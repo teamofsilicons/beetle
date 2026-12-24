@@ -1,0 +1,254 @@
+namespace Beetle.App.Talk;
+
+/// <summary>What a message in the thread can ask of its chat.</summary>
+public interface IThread
+{
+    Core.Chat Chat { get; }
+    double Wide { get; }
+    bool Selecting { get; }
+    bool Picked(Entry e);
+    void Pick(Entry e);
+    void Do(Act act, Entry e);
+    void React(Entry e, React r);
+    void PickEmoji(Entry e, UIElement by);
+    void GoTo(string id);
+    void Person(string id);
+    /// <summary>One a silicon added to a message's menu.</summary>
+    void Run(ChatAction a, Entry? about);
+}
+
+/// <summary>One message: who said it (in a group), what it answers, what came with it, its words, its reactions and where it has got to.</summary>
+public sealed class Bubble : Grid
+{
+    private readonly IThread _t;
+    private readonly Entry _e;
+    private readonly Flex _acts;
+    private readonly Border _flash;
+
+    public static CornerRadius Corners(bool mine, bool first) => mine ? new(18, first ? 18 : 5, 5, 18) : new(first ? 18 : 5, 18, 18, 5);
+
+    public Bubble(IThread t, Entry e, bool first, bool last, string? receipt)
+    {
+        (_t, _e) = (t, e);
+        var chat = t.Chat;
+        var (mine, group) = (e.Mine, chat.Group);
+        var avatar = group && !mine;
+        var sender = e.Role == "silicon" && chat.Silicon ? chat.Who : e.From;
+        var wide = t.Wide - (avatar ? 42 : 0);
+        Background = Skin.Clear;
+        Margin = new(0, first ? 9 : 2, 0, 0);
+        var body = Col(3).With(c => { c.HorizontalAlignment = mine ? HorizontalAlignment.Right : HorizontalAlignment.Left; c.MaxWidth = wide; });
+        void Put(FrameworkElement x) { x.HorizontalAlignment = mine ? HorizontalAlignment.Right : HorizontalAlignment.Left; body.Children.Add(x); }
+        if (e.Forwarded) Put(Row(4, Icon("arrow-bend-up-right", 12, Skin.Faint), Tiny("Forwarded", Skin.Faint)));
+        if (e.Reply is { } r) Put(Quote(r, () => { if (!t.Selecting && !r.Gone) t.GoTo(r.Id); }));
+        foreach (var a in e.Attachments) Put(Media.Of(a, mine, wide));
+        if (!e.Text.IsBlank())
+        {
+            if (Ui.Emoji.Only(e.Text)) Put(Row(4, [.. Ui.Emoji.Split(e.Text.Trim()).Where(p => p.Emoji).Select(p => (UIElement)Ui.Emoji.Show(p.Text, 46))]));
+            else Put(Said(chat, e.Text, e.Marked, mine, sender, first, e.Emojis, t.Person));
+        }
+        if (e.Failed && e.ErrorText is { } bad) Put(Row(5, Icon("warning", 13, Skin.Soft), Small(bad).AtMost(wide - 24)));
+
+        // Beside the bubble while the pointer is on it: react, answer, and the rest.
+        _acts = Row(1).With(x => { x.Opacity = 0; x.VerticalAlignment = VerticalAlignment.Center; x.Margin = new(6, 0, 6, 0); });
+        var line = mine ? Row(0, _acts, body) : Row(0, body, _acts);
+        line.HorizontalAlignment = body.HorizontalAlignment;
+        var all = Col(0);
+        if (group && !mine && first) all.Children.Add(Tiny(sender?.Label ?? "Someone").Pad(avatar ? 46 : 12, 0, 0, 2).Left());
+        all.Children.Add(avatar ? Row(6, new Border { Width = 36, Child = last && sender is not null ? Tap(new Avatar(sender, 28), () => t.Person(sender.Id)).Left().Called(sender.Label) : null }.Bottom(), line.Grow()) : line);
+        if (e.Reactions.Count > 0) all.Children.Add(Reactions(e).Pad(avatar ? 44 : 2, 3, 2, 0));
+        var known = e.Code is not null;
+        var foot = Row(4,
+            e.Edited ? known ? Tap(Tiny("Edited"), () => t.Do(Act.Edits, e)).With(b => b.Hover = b.Down = Skin.Clear).Tip("What it said before") : Tiny("Edited") : null,
+            e.Edited && receipt is not null ? Tiny("·") : null, receipt is null ? null : Tiny(receipt).Id("receipt"),
+            e.Pinned is null ? null : Icon("push-pin", 11, Skin.Soft).With(i => { i.IsHitTestVisible = true; i.ToolTip = "Pinned"; }));
+        if (foot.Children.Count > 0) all.Children.Add(foot.At(mine ? HorizontalAlignment.Right : HorizontalAlignment.Left).Pad(avatar ? 46 : 8, 2, 6, 0));
+
+        _flash = new Border { CornerRadius = new(12), Background = Skin.AccentSoft, Opacity = 0, IsHitTestVisible = false, Margin = new(-8, -3, -8, -3) };
+        Children.Add(_flash);
+        if (t.Selecting)
+        {
+            all.IsHitTestVisible = false;
+            var on = t.Picked(e);
+            var check = Round(on ? Icon("check", 12, Skin.White) : null, on ? Skin.Accent : Skin.White, 11, null, on ? Skin.Accent : Skin.LineStrong).Wide(22).Tall(22);
+            Children.Add(Row(10, check, all.Grow()));
+            Cursor = Cursors.Hand;
+            MouseLeftButtonUp += (_, _) => t.Pick(e);
+            Focusable = true;
+            KeyDown += (_, k) => { if (k.Key is Key.Space or Key.Enter) { k.Handled = true; t.Pick(e); } };
+            this.Called($"{(on ? "Picked" : "Not picked")}: {Acts.Snippet(e, 80)}");
+            return;
+        }
+        Children.Add(all);
+        MouseEnter += (_, _) => { Fill(); _acts.Opacity = 1; };
+        MouseLeave += (_, _) => { if (!_open) _acts.Opacity = 0; };
+        PreviewMouseRightButtonUp += (_, k) => { k.Handled = true; Menu(null); };
+        ContextMenuOpening += (_, k) => { k.Handled = true; Menu(null); };
+    }
+
+    private bool _open;
+
+    private void Fill()
+    {
+        if (_acts.Children.Count > 0) return;
+        Press more = null!;
+        more = IconBtn("dots-three", "More", () => Menu(more), 28, Skin.Soft);
+        Press face = null!;
+        face = IconBtn("smiley", "React", () => { _open = true; Faces(face); }, 28, Skin.Soft);
+        var list = new List<UIElement?> { Acts.Reactable(_e) ? face : null, IconBtn("arrow-bend-up-left", "Reply", () => _t.Do(Act.Reply, _e), 28, Skin.Soft), more };
+        if (_e.Mine) list.Reverse();
+        Make.Fill(_acts, list);
+    }
+
+    /// <summary>The quick reactions, and a way to all of them.</summary>
+    private void Faces(UIElement by)
+    {
+        var p = new System.Windows.Controls.Primitives.Popup { PlacementTarget = by, Placement = System.Windows.Controls.Primitives.PlacementMode.Top, StaysOpen = false, AllowsTransparency = true, VerticalOffset = -4 };
+        p.Child = Round(FaceRow(() => p.IsOpen = false), Skin.White, 20, new(5), Skin.Line);
+        p.Closed += (_, _) => { _open = false; if (!IsMouseOver) _acts.Opacity = 0; };
+        p.IsOpen = true;
+    }
+
+    private Flex FaceRow(Action close)
+    {
+        var row = Row(1);
+        foreach (var x in Acts.Quick)
+        {
+            var given = _e.Reactions.Any(r => r.Mine && Acts.Same(r.Emoji, x));
+            var b = Tap(Ui.Emoji.Show(x, 23), () => { close(); _t.React(_e, Acts.Tapped(x, _e)); }, 14, new(6)).Called((given ? "Take back " : "React with ") + x);
+            if (given) b.Background = Skin.AccentSoft;
+            row.Children.Add(b);
+        }
+        row.Children.Add(IconBtn("plus", "More emoji", () => { close(); _t.PickEmoji(_e, this); }, 35, Skin.Soft));
+        return row;
+    }
+
+    private void Menu(UIElement? by)
+    {
+        var m = Make.Menu();
+        if (Acts.Reactable(_e)) { m.Items.Add(new MenuItem { Header = FaceRow(() => m.IsOpen = false), StaysOpenOnClick = true, Focusable = false }); m.Items.Add(new Separator()); }
+        // Words selected with the pointer are copied alone.
+        var chosen = Find(this)?.Chosen ?? "";
+        if (chosen.Length > 0) m.Items.Add(Item("Copy selection", "copy", () => Pasteboard.Put(chosen)));
+        foreach (var a in Acts.For(_e, Here.Repo.Features))
+        {
+            var (words, icon) = Words(a);
+            if (a == Act.Delete) m.Items.Add(new Separator());
+            m.Items.Add(Item(words, icon, () => _t.Do(a, _e), a == Act.Delete));
+        }
+        foreach (var a in _t.Chat.Interface.Now.At("message")) m.Items.Add(Item(a.Label, Skin.HasIcon(a.Icon) ? a.Icon : "squares-four", () => _t.Run(a, _e)));
+        _open = true;
+        m.Closed += (_, _) => { _open = false; if (!IsMouseOver) _acts.Opacity = 0; };
+        if (by is null) m.IsOpen = true; else m.Open(by);
+    }
+
+    private static Selectable? Find(DependencyObject o)
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(o); i++) { var c = VisualTreeHelper.GetChild(o, i); if (c is Selectable { Chosen.Length: > 0 } s) return s; if (Find(c) is { } f) return f; }
+        return null;
+    }
+
+    public static (string, string) Words(Act a) => a switch
+    {
+        Act.Reply => ("Reply", "arrow-bend-up-left"), Act.Copy => ("Copy", "copy"), Act.Forward => ("Forward", "arrow-bend-up-right"), Act.Edit => ("Edit", "pencil-simple"), Act.Pin => ("Pin", "push-pin"), Act.Unpin => ("Unpin", "push-pin-slash"),
+        Act.Select => ("Select", "check-circle"), Act.Save => ("Save file", "download-simple"), Act.Reactions => ("Who reacted", "smiley"), Act.Info => ("Info", "info"), Act.Edits => ("Earlier versions", "clock-counter-clockwise"),
+        Act.Inspect => ("Inspect", "code"), _ => ("Delete", "trash"),
+    };
+
+    /// <summary>The words of a message in its bubble.</summary>
+    public static Border Said(Core.Chat chat, string text, bool marked, bool mine, Who? sender, bool first, IReadOnlyDictionary<string, string>? emojis = null, Action<string>? person = null)
+    {
+        var theme = chat.Interface.Now.Theme;
+        var own = mine ? Tones.Fill(theme.GetValueOrDefault("bubble") ?? theme.GetValueOrDefault("accent")) : Tones.Ground(theme.GetValueOrDefault("reply"));
+        Brush ground = own is { } o ? Skin.Of(o) : mine ? Skin.Accent : sender?.IsSilicon == true ? Skin.Of(Skin.Bubble(sender)) : Skin.Other;
+        var light = own is { } g ? Tones.On(g) == 0xffffff : mine;
+        return new Border
+        {
+            Background = ground, CornerRadius = Corners(mine, first), Padding = new(12, 7, 12, 8),
+            Child = Rich.Make(text, new RichHow(light ? Skin.White : Skin.Ink, marked, light) { Name = id => chat.Known(id)?.Label, Person = person, Emojis = emojis ?? new Dictionary<string, string>() }),
+        };
+    }
+
+    public static FrameworkElement Quote(Reply r, Action? go)
+    {
+        var words = Col(0, Text(r.From.Label, 12.5, Skin.Second, FontWeights.SemiBold, false), Ui.Emoji.Line(r.Gone ? "Deleted message" : r.Text.ReplaceLineEndings(" "), 13, Skin.Soft));
+        return Tap(new Border { BorderBrush = Skin.LineStrong, BorderThickness = new(3, 0, 0, 0), Padding = new(8, 1, 8, 1), Child = words, MaxHeight = 42 }, go, 6).AtMost(320).Called($"Answers {r.From.Label}: {r.Text}");
+    }
+
+    private Wrap Reactions(Entry e)
+    {
+        var w = new Wrap { Gap = 4, Right = e.Mine, HorizontalAlignment = e.Mine ? HorizontalAlignment.Right : HorizontalAlignment.Left };
+        foreach (var r in e.Reactions)
+        {
+            var chip = Row(4, Ui.Emoji.Show(r.Emoji, 16, r.Image), r.Count > 1 ? Text($"{r.Count}", 11.5, r.Mine ? Skin.Accent : Skin.Soft, FontWeights.Medium) : null);
+            var b = new Press { Content = chip, Background = r.Mine ? Skin.AccentSoft : Skin.White, BorderBrush = r.Mine ? Skin.B(0x3460F0, 0.45) : Skin.Line, BorderThickness = new(1), Radius = new(8), Padding = new(6, 0, 6, 0), MinHeight = 24 }.Tip(r.Names.Count > 0 ? Core.Words.Listed(r.Names) : r.Emoji);
+            b.Click += (_, _) => _t.React(e, Acts.Tapped(r));
+            w.Children.Add(b);
+        }
+        return w;
+    }
+
+    /// <summary>Shown where it is, for the one who came to see it.</summary>
+    public void Flash() => _flash.BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(1, 0, TimeSpan.FromSeconds(1.8)) { BeginTime = TimeSpan.FromSeconds(0.4) });
+}
+
+/// <summary>The rows of a thread that are not a message.</summary>
+public static class Lines
+{
+    public static FrameworkElement Day(string text) => Text(text, 12, Skin.Soft, FontWeights.Medium).Middle().Pad(0, 18, 0, 5);
+    public static FrameworkElement Divider(string text) => Row(10, new Border { Height = 1, Background = Skin.Line }.Grow(), Text(text, 12, Skin.Soft, FontWeights.Medium), new Border { Height = 1, Background = Skin.Line }.Grow()).Pad(12, 12);
+
+    /// <summary>What a turn did when its words came by themselves: a quiet line, opened to see its steps.</summary>
+    public static FrameworkElement Work(Entry e)
+    {
+        var bad = e.ErrorText;
+        var n = e.Steps.Count;
+        var took = e.Ms is { } ms ? $" {Math.Round(ms / 1000.0)} s" : "";
+        var steps = Steps(e.Steps).Show(false);
+        var caret = n == 0 ? null : Icon("caret-down", 11, Skin.Faint);
+        var head = Tap(Row(6, Icon(bad is null ? "sparkle" : "warning", 14, Skin.Soft), Small(bad ?? $"Worked{took} · {n} step{(n == 1 ? "" : "s")}"), caret), n == 0 ? null : () => { steps.Show(!steps.IsVisible); caret!.Text = Skin.Glyph(steps.Visibility == Visibility.Visible ? "caret-up" : "caret-down"); }, 8, new(6, 3, 6, 3)).Left();
+        return Col(2, head, steps).Pad(0, 5, 0, 1);
+    }
+
+    public static FrameworkElement Steps(IEnumerable<Step> list) => Col(5, [.. list.Select(s => (UIElement)Col(1,
+        Row(7, Icon(s.Status switch { "done" or "ok" or "completed" => "check", "failed" or "error" => "warning", _ => "circle-notch" }, 12, Skin.Faint), Small(s.Label.OrNull() ?? s.Kind, Skin.Second, false)),
+        s.Detail.IsBlank() || s.Kind == "think" ? null : Text(s.Detail.Length > 400 ? s.Detail[..400] + "…" : s.Detail, 12, Skin.Soft).With(t => { t.FontFamily = Skin.Mono; t.Margin = new(19, 0, 0, 0); t.MaxHeight = 66; })))]).Pad(12, 2, 0, 4);
+
+    public static FrameworkElement Stuck(Blocked b, Action fix) => Row(6, Icon("warning", 14, Skin.Soft), Small(b.Words()), b.Button is { } w ? Btn(w, Kind.Quiet, null, fix).With(x => { x.MinHeight = 26; x.Padding = new(8, 0, 8, 0); }) : null).Left().Pad(6, 8, 0, 2);
+
+    /// <summary>A silicon working on a reply: its words as they come, or what it is doing now.</summary>
+    public static FrameworkElement Live(Core.Chat chat, Live live)
+    {
+        FrameworkElement body = live.Text.IsBlank() ? Wait(Skin.Of(Skin.Bubble(chat.Who))) : Bubble.Said(chat, live.Text, true, false, chat.Who, true).AtMost(680).Left();
+        return Col(3, body, LiveLine(live)).Pad(0, 9, 0, 0).Called($"{chat.Title} is working");
+    }
+
+    public static string? LiveWords(Live live)
+    {
+        if (live.Steps.Count == 0) return null;
+        if (!live.Text.IsBlank()) return $"Working · {live.Steps.Count} step{(live.Steps.Count == 1 ? "" : "s")}";
+        return (live.Steps[^1].Label.OrNull() ?? "Working").TrimEnd(' ', '.', ':', '…') + "…";
+    }
+
+    private static FrameworkElement? LiveLine(Live live)
+    {
+        if (LiveWords(live) is not { } words) return null;
+        var steps = Steps(live.Steps).Show(false);
+        return Col(0, Tap(Tiny(words), () => steps.Show(!steps.IsVisible), 6, new(8, 2, 8, 2)).Left(), steps);
+    }
+
+    private static Border Wait(Brush ground) => new Border { Background = ground, CornerRadius = Bubble.Corners(false, true), Padding = new(15, 11, 13, 11), Child = new Dots(Skin.B(0x1b1b1b, 0.5), 7) }.Left();
+    public static FrameworkElement Typing(IReadOnlyList<string> names) => Row(8, Wait(Skin.Other), Tiny(string.Join(", ", names) + (names.Count == 1 ? " is typing" : " are typing"))).Left().Pad(0, 9, 0, 0);
+
+    /// <summary>One of the carbon's own on its way.</summary>
+    public static FrameworkElement Going(Core.Chat chat, Outgoing o, double wide)
+    {
+        var body = Col(3).With(c => { c.HorizontalAlignment = HorizontalAlignment.Right; c.MaxWidth = wide; });
+        foreach (var a in o.Attachments) body.Children.Add(Media.Of(a, true, wide, a.Local is { } l ? chat.Uploads.GetValueOrDefault(l) : null, !o.Failed && !o.Waiting).Right());
+        if (!o.Text.IsBlank()) body.Children.Add((Ui.Emoji.Only(o.Text) ? Ui.Emoji.Line(o.Text.Trim(), 36) : (FrameworkElement)Bubble.Said(chat, o.Text, false, true, null, true)).Right());
+        UIElement Act(string w, Brush ink, Action go) => Tap(Text(w, 11.5, ink, FontWeights.SemiBold), go, 5, new(4, 1, 4, 1));
+        var foot = o.Failed ? Row(3, Icon("warning-circle", 12, Skin.Bad), Tiny("Not delivered", Skin.Bad), Act("Retry", Skin.Accent, () => chat.Retry(o.Nonce)), Act("Delete", Skin.Soft, () => chat.Discard(o.Nonce)))
+            : o.Waiting ? Row(3, Icon("clock", 12, Skin.Faint), Tiny("Sends when you’re online"), Act("Delete", Skin.Soft, () => chat.Discard(o.Nonce))) : Row(3, Icon("clock", 12, Skin.Faint).Tip("Sending"));
+        return Col(2, body, foot.Right().Pad(0, 0, 5, 0)).Pad(0, 7, 0, 0);
+    }
+}

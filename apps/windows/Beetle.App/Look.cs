@@ -1,0 +1,222 @@
+using System.Windows.Media.Imaging;
+using Beetle.App.Views;
+using Beetle.Core.Computer;
+
+namespace Beetle.App;
+
+/// <summary>
+/// Goes through Beetle page by page against a local dev server and keeps a picture of each, for the
+/// build machine: <c>Beetle.exe --shots folder</c> with BEETLE_SERVER and BEETLE_HOME set. It works only
+/// with a server on this machine, and ends with 1 when a page broke or was not there.
+/// </summary>
+internal static class Look
+{
+    public static bool Failed { get; private set; }
+    private static string _to = "";
+    private static int _n;
+
+    public static async Task Take(string to, App app)
+    {
+        _to = to;
+        Directory.CreateDirectory(to);
+        var log = new List<string>();
+        try
+        {
+            if (!new Uri(Here.Api.Server).IsLoopback) throw new InvalidOperationException("Only with a server on this machine.");
+            await All(log);
+        }
+        catch (Exception e) { Failed = true; log.Add("BROKE " + e); }
+        foreach (var e in App.Broke) log.Add("UNHANDLED " + e);
+        File.WriteAllLines(Path.Combine(to, "log.txt"), log);
+        app.Shutdown(Failed || App.Broke.Count > 0 ? 1 : 0);
+    }
+
+    private static async Task Settle(int ms = 900) { await Task.Delay(ms); await Application.Current.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle); }
+
+    private static async Task<bool> Until(Func<bool> so, int ms = 15_000) { for (var i = 0; i < ms / 100; i++) { if (so()) return true; await Task.Delay(100); } return false; }
+
+    private static async Task Shot(string name, Window? of = null)
+    {
+        await Settle();
+        var w = of ?? Here.Shell;
+        var c = (FrameworkElement)w.Content;
+        var b = new RenderTargetBitmap(Math.Max(1, (int)(c.ActualWidth * 1.5)), Math.Max(1, (int)(c.ActualHeight * 1.5)), 144, 144, PixelFormats.Pbgra32);
+        var under = new DrawingVisual();
+        using (var d = under.RenderOpen()) d.DrawRectangle(w.Background == Brushes.Transparent ? Skin.White : w.Background, null, new(0, 0, c.ActualWidth, c.ActualHeight));
+        b.Render(under);
+        b.Render(c);
+        var png = new PngBitmapEncoder { Frames = { BitmapFrame.Create(b) } };
+        using var f = File.Create(Path.Combine(_to, $"{++_n:00}-{name}.png"));
+        png.Save(f);
+    }
+
+    /// <summary>The pages at this size, also on a build machine whose screen is smaller.</summary>
+    private static void Size_(double w, double h)
+    {
+        (Here.Shell.Width, Here.Shell.Height) = (w, h);
+        var c = (FrameworkElement)Here.Shell.Content;
+        (c.Width, c.Height, c.HorizontalAlignment, c.VerticalAlignment) = (w, h, HorizontalAlignment.Left, VerticalAlignment.Top);
+    }
+
+    /// <summary>One part of the walk. What breaks in it is written down, and the rest is looked at all the same.</summary>
+    private static async Task Part_(string name, List<string> log, Func<Task> look)
+    {
+        try { await look(); }
+        catch (Exception e) { Failed = true; log.Add($"WRONG {name}: {e}"); }
+        Here.Shell.CloseSheets();
+    }
+
+    private static void Must(bool so, string what, List<string> log) { log.Add((so ? "ok    " : "WRONG ") + what); if (!so) Failed = true; }
+
+    private static async Task All(List<string> log)
+    {
+        var shell = Here.Shell;
+        Size_(1240, 820);
+        Must(!Core.Computer.Parts.Here.Any(p => Here.Pc.May.All().Any(a => a.Parts.ContainsKey(p))), "nothing is allowed at first", log);
+        await Shot("sign-in");
+
+        // As the browser would: Beetle answers with a link to this app, which is handed over as Windows does it.
+        var flow = new SignInFlow();
+        using (var web = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }))
+        {
+            var r = await web.GetAsync(flow.Address(Here.Api.Server));
+            var (code, problem) = SignInFlow.Read(r.Headers.Location?.OriginalString);
+            if (code is null) throw new InvalidOperationException($"No sign-in: {problem ?? r.StatusCode.ToString()}");
+            await Here.Repo.Redeem(Here.Api.Server, code, flow.Verifier);
+        }
+        App.Began();
+        shell.SignedIn();
+        Must(await Until(() => Here.Repo.Loaded && Here.Repo.Me?.Account is not null), "signed in and read", log);
+        await Shot("first-look");
+
+        var api = Here.Api;
+        await Part_("Home and a new silicon", log, async () =>
+        {
+            shell.Go("home");
+            await Shot("home-empty");
+            await api.Post("/api/home/connect", J.Obj(("plugin", "claude-code")));
+            var account = (await api.Get("/api/home"))["providers"].Items.SelectMany(p => p["accounts"].Items).First().S("id");
+            await api.Post($"/api/dev/home/accounts/{account.Enc()}", J.Obj(("connected", true)));
+            shell.Go("");
+            shell.Go("home");
+            await Shot("home");
+            Press_("Advanced: which model does what");
+            await Shot("home-advanced");
+            shell.Go("new");
+            await Shot("new-silicon");
+            Press_("Advanced");
+            await Settle(2500);
+            await Shot("new-silicon-advanced");
+        });
+
+        await api.Post("/api/silicons", J.Obj(("handle", "scout-look"), ("displayName", "Scout"), ("description", "Keeps an eye on things"), ("timezone", Sys.PcFacts.Zone)));
+        await api.Post("/api/silicons", J.Obj(("handle", "juno-look"), ("displayName", "Juno"), ("description", "Writes with you"), ("timezone", Sys.PcFacts.Zone)));
+        await Here.Repo.Load();
+        Must(await Until(() => Here.Repo.Items.Count >= 2), "both silicons are in the list", log);
+        try { await api.Request("POST", "/api/silicons/scout-look/deploy", J.Obj(), default, 60); log.Add("ok    Scout started"); } catch (ApiError e) { log.Add($"note  Scout did not start here: {e.Saying}"); }
+        await Here.Repo.Load();
+
+        const string key = "s:scout-look";
+        shell.OpenChat(key);
+        await Settle(1500);
+        await Shot("chat-empty");
+        var chat = Here.Hub.Chats.Of(key);
+        chat.Typed("Hello Scout", 11);
+        chat.Send();
+        await Settle(4000);
+        await Shot("chat-sent");
+        var me = Here.Repo.Me!.Account!.Who.Json;
+        var scout = Here.Repo.Item(key)!.Who.Json;
+        var at = DateTimeOffset.UtcNow.AddMinutes(1);
+        void Say_(string role, J from, string text, params (string, J?)[] more)
+        {
+            at = at.AddSeconds(40);
+            Here.Repo.OnFeed(J.Obj(("type", "message"), ("key", key), ("entry", J.Obj([("id", $"look-{at.Ticks}"), ("role", role), ("from", from), ("text", text), ("at", When.Iso(at)), .. more]))));
+        }
+        Say_("user", me, "What’s my day like? And how is the disk on this PC?");
+        Say_("silicon", scout, "Two things today:\n\n1. **Design review** at 14:00, with Noor\n2. Call the *dentist* before 17:00\n\nThe disk is at `71%`. The biggest folder:\n\n```powershell\nGet-ChildItem ~ -Directory | Sort-Object Length -Descending\n```\n\n| Folder | Size |\n|---|---|\n| Videos | 212 GB |\n| Projects | 48 GB |\n\nWant me to clear the old builds? 🧹");
+        Say_("user", me, "Yes please 🙌");
+        await Shot("chat");
+        Must(chat.Entries.Count(e => e.Id.StartsWith("look-", StringComparison.Ordinal)) == 3, "what arrives is shown", log);
+        chat.Typed("/", 1);
+        await Shot("chat-commands");
+        chat.Typed("", 0);
+        foreach (var side in new[] { "pins", "shared", "info", "search" }) { shell.Chat!.Side(side); await Shot("chat-" + side); }
+        shell.Chat!.Side(null);
+
+        await Part_("settings", log, async () =>
+        {
+            shell.Go("silicon/scout-look");
+            await Settle(1500);
+            await Shot("silicon");
+            Press_("Advanced");
+            await Shot("silicon-advanced");
+            shell.Go("settings");
+            await Settle(1200);
+            await Shot("settings");
+            SettingsPage.ShowKeys();
+            await Shot("shortcuts");
+            shell.CloseSheets();
+        });
+
+        await Part_("this PC", log, async () =>
+        {
+            // This PC. The permissions are given as the page gives them, by hand of this run, on a machine that is thrown away.
+            shell.Go("pc");
+            await Settle(1500);
+            await Shot("pc");
+            var who = Here.Repo.Item(key)!.Who;
+            Here.Pc.May.Allow(who, Parts.Terminal, new Grant(Level.Ask, []));
+            Here.Pc.May.Allow(who, Parts.Files, new Grant(Level.Folders, [Here.Hub.Places.Files]));
+            shell.Go("pc/" + who.Id);
+            await Shot("pc-silicon");
+            var ask = new Core.Computer.Item(new Job("look1", "run", Parts.Terminal, J.Obj(("command", "winget upgrade --all"), ("cwd", "~")), "Three of your apps have security updates.", who, false, 600, false, 0));
+            AskWindow.Open(ask);
+            if (Application.Current.Windows.OfType<AskWindow>().FirstOrDefault() is { } q) { await Shot("ask", q); q.Close(); }
+            else Must(false, "the question is shown", log);
+            Here.Pc.May.TakeAll();
+        });
+
+        await Part_("terminals", log, async () =>
+        {
+            shell.Go("pc/terminals");
+            if (!Sys.Elevation.On)
+            {
+                var t = Here.Pc.Runner.OpenOwn("powershell");
+                shell.Go("pc/terminals");
+                await Settle(5000);
+                Here.Pc.Runner.Type(t, "Get-Date -Format yyyy; whoami\r");
+                Must(await Until(() => t.Output.All().Contains(DateTime.Now.Year.ToString())), "a terminal runs and prints", log);
+                await Settle(1500);
+                await Shot("terminal");
+                Here.Pc.Runner.StopIt(t);
+                Must(await Until(() => t.Over), "and ends when stopped", log);
+            }
+            else { log.Add("note  started as administrator, so no terminal was opened"); await Shot("terminals"); }
+        });
+
+        await Part_("activity", log, async () =>
+        {
+            shell.Go("pc/activity");
+            await Shot("activity");
+        });
+
+        await Part_("widgets", log, async () =>
+        {
+            var widget = J.Obj(("key", "look"), ("title", "Today"), ("tone", "blue"), ("silicon", scout), ("rows", J.Arr([J.Obj(("id", "a"), ("text", "Design review"), ("check", true), ("checked", true)), J.Obj(("id", "b"), ("text", "Call the dentist"), ("check", true))])), ("text", "2 things"));
+            shell.Sheet("Widgets", Col(12, WidgetPage.Look(widget, "medium"), WidgetPage.Look(widget, "small")), 460);
+            await Shot("widgets");
+            shell.CloseSheets();
+        });
+
+        Size_(700, 640);
+        shell.OpenChat(key);
+        await Shot("narrow");
+    }
+
+    private static void Press_(string name)
+    {
+        static IEnumerable<DependencyObject> Down(DependencyObject o) { for (var i = 0; i < VisualTreeHelper.GetChildrenCount(o); i++) { var c = VisualTreeHelper.GetChild(o, i); yield return c; foreach (var x in Down(c)) yield return x; } }
+        if (Down(Here.Shell).OfType<Press>().FirstOrDefault(p => System.Windows.Automation.AutomationProperties.GetName(p) == name) is { } b) b.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+    }
+}

@@ -1,0 +1,14 @@
+global using System.IO;
+global using System.Net.Http;
+global using System.Windows;
+global using System.Windows.Controls;
+global using System.Windows.Input;
+global using System.Windows.Media;
+global using System.Windows.Threading;
+global using Beetle.App.Ui;
+global using Beetle.App.Views;
+global using Beetle.Core;
+global using Panel = System.Windows.Controls.Panel;
+global using Image = System.Windows.Controls.Image;
+global using Part = Beetle.Core.Part;
+global using static Beetle.App.Ui.Make;

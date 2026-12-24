@@ -1,0 +1,361 @@
+using System.Windows.Interop;
+using Beetle.App.Sys;
+using Beetle.App.Talk;
+
+namespace Beetle.App.Views;
+
+/// <summary>Something open over the window.</summary>
+public interface ISheet { void Close(); }
+
+/// <summary>Beetle's window: the chats on the left, and what is chosen beside them.</summary>
+public sealed class Shell : Window
+{
+    private readonly Grid _root = new(), _main = new(), _over = new();
+    private readonly Border _side = new() { Width = 312, BorderBrush = Skin.Line, BorderThickness = new(0, 0, 1, 0), Background = Skin.Canvas };
+    private readonly Border _page = new() { Background = Skin.White };
+    private readonly StackPanel _lines = new() { VerticalAlignment = VerticalAlignment.Bottom, HorizontalAlignment = HorizontalAlignment.Center, Margin = new(0, 0, 0, 22) };
+    private readonly Border _top = new();
+    private readonly List<Sheet_> _sheets = [];
+    private SideBar? _bar;
+    private SignInPage? _signIn;
+
+    /// <summary>What is on the right: "" (nothing chosen), "chat", "home", "pc", "settings", "new", "silicon/…".</summary>
+    public string At { get; private set; } = "";
+    public ChatView? Chat => _page.Child as ChatView;
+
+    public Shell()
+    {
+        Title = "Beetle";
+        Icon = System.Windows.Media.Imaging.BitmapFrame.Create(new Uri("pack://application:,,,/Assets/beetle.ico"));
+        Background = Skin.Canvas;
+        FontFamily = Skin.Font;
+        FontSize = 15;
+        Foreground = Skin.Ink;
+        MinWidth = 640;
+        MinHeight = 480;
+        UseLayoutRounding = true;
+        TextOptions.SetTextFormattingMode(this, TextFormattingMode.Ideal);
+        TextOptions.SetTextHintingMode(this, TextHintingMode.Fixed);
+        Place();
+        _main.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        _main.ColumnDefinitions.Add(new());
+        Grid.SetColumn(_page, 1);
+        _main.Children.Add(_side);
+        _main.Children.Add(_page);
+        _root.Children.Add(Col(0, _top, _main.Grow()));
+        _root.Children.Add(_over);
+        _root.Children.Add(_lines);
+        Content = _root;
+        Say.Said += Line;
+        Here.Hub.Said += Say.Line_;
+        Here.Repo.SignedOut += Shown;
+        Here.Repo.RailChanged += Counted;
+        Here.Repo.InvitationsChanged += Counted;
+        Here.Updates.Changed += Strips_;
+        Here.Pc.Changed += Strips_;
+        Here.Repo.LetIn += Talk.PersonCard.Offer;
+        Here.Calls.Changed += CallNow;
+        Activated += (_, _) => { Here.Hub.Foreground = true; if (Chat is { } c) { c.Chat.Resumed(); Here.Repo.Focus(c.Chat.Key, c.Chat.Cid); Toasts.Clear(c.Chat.Key); } };
+        Deactivated += (_, _) => { Here.Hub.Foreground = ChatWindow.AnyActive; if (!Here.Hub.Foreground) Here.Repo.Focus(null, null); };
+        SourceInitialized += (_, _) => Native.Frame(this, 0xFAFAFA);
+        SizeChanged += (_, _) => _side.Width = ActualWidth < 820 ? 256 : 312;
+        Closing += Closes;
+        PreviewKeyDown += Shortcuts;
+        Shown();
+    }
+
+    // ---------- where the window is ----------
+
+    private void Place()
+    {
+        var p = Here.Hub.Prefs["window"];
+        Width = Math.Clamp(p.D("w") ?? 1160, 640, Math.Max(700, SystemParameters.VirtualScreenWidth));
+        Height = Math.Clamp(p.D("h") ?? 780, 480, Math.Max(500, SystemParameters.VirtualScreenHeight));
+        // Where it was, unless that screen is gone.
+        if (p.D("x") is { } x && p.D("y") is { } y && x > SystemParameters.VirtualScreenLeft - Width + 120 && x < SystemParameters.VirtualScreenLeft + SystemParameters.VirtualScreenWidth - 120 && y >= SystemParameters.VirtualScreenTop && y < SystemParameters.VirtualScreenTop + SystemParameters.VirtualScreenHeight - 80)
+            { Left = x; Top = y; }
+        else WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        if (p.B("max")) WindowState = WindowState.Maximized;
+    }
+
+    private bool _closing;
+    private async void Closes(object? s, System.ComponentModel.CancelEventArgs e)
+    {
+        var b = RestoreBounds;
+        if (!b.IsEmpty) Here.Hub.Prefs["window"] = J.Obj(("x", b.X), ("y", b.Y), ("w", b.Width), ("h", b.Height), ("max", WindowState == WindowState.Maximized));
+        if (_closing || Here.Pc.Runner.Running.Count == 0) return;
+        e.Cancel = true;
+        var who = Words.Listed(Here.Pc.Runner.Running.Select(i => i.Silicon.Label).Distinct().ToList());
+        if (await Confirm("Close Beetle?", $"{who} still works on this PC. Closing ends that.", "Close and stop", true)) { _closing = true; Close(); }
+    }
+
+    // ---------- signed in or not ----------
+
+    private void Shown()
+    {
+        CloseSheets();
+        if (Here.Repo.SignedIn)
+        {
+            _signIn = null;
+            if (_root.Children.OfType<SignInPage>().FirstOrDefault() is { } page) _root.Children.Remove(page);
+            _bar ??= new SideBar(this);
+            _side.Child = _bar;
+            if (_page.Child is null) Go("");
+        }
+        else
+        {
+            LeavePage();
+            _page.Child = null;
+            _bar = null;
+            _side.Child = null;
+            At = "";
+            if (_signIn is null) { _signIn = new SignInPage(); _root.Children.Insert(1, _signIn); }
+        }
+        Strips_();
+    }
+
+    public void SignedIn()
+    {
+        Shown();
+        if (Here.Hub.Prefs["chat"].Text is { Length: > 0 } key && Here.Repo.Item(key) is not null) OpenChat(key);
+    }
+
+    private void Counted()
+    {
+        var n = Here.Repo.Unread;
+        Title = n > 0 ? $"({n}) Beetle" : "Beetle";
+        TaskBar.Count(this, n);
+        JumpLists.Set(Here.Repo.Items);
+    }
+
+    // ---------- going places ----------
+
+    private void LeavePage() { if (_page.Child is ChatView c) c.Close(); else (_page.Child as IDisposable)?.Dispose(); }
+
+    public void Go(string where)
+    {
+        if (!Here.Repo.SignedIn) return;
+        CloseSheets();
+        LeavePage();
+        At = where;
+        var parts = where.Split('/', 3);
+        _page.Child = parts[0] switch
+        {
+            "home" => new HomePage(),
+            "pc" => new PcPage(parts.ElementAtOrDefault(1)),
+            "settings" => new SettingsPage(),
+            "new" => new CreatePage(parts.ElementAtOrDefault(1)),
+            "silicon" => new SiliconPage(parts[1], parts.ElementAtOrDefault(2)),
+            _ => Here.Repo.Items.Count == 0 && Here.Repo.Loaded ? new Welcome() : Empty("chats-circle", "Choose a chat", null, Btn("New chat", Kind.Second, "note-pencil", NewChat.Open)),
+        };
+        _bar?.Mark();
+    }
+
+    public void OpenChat(string key)
+    {
+        if (!Here.Repo.SignedIn || key.Length == 0) return;
+        if (ChatWindow.Raise(key)) return;
+        if (Here.Repo.Item(key) is { Unfinished: true, Handle: { } h }) { Go("new/" + h); return; }
+        CloseSheets();
+        if (Chat?.Chat.Key == key) { Chat.Composer.Focus_(); return; }
+        LeavePage();
+        At = "chat";
+        var v = new ChatView(Here.Hub.Chats.Of(key));
+        _page.Child = v;
+        Here.Hub.Prefs["chat"] = key;
+        Toasts.Clear(key);
+        _bar?.Mark();
+        v.Start();
+    }
+
+    /// <summary>A chat that is gone, or is shown in a window of its own.</summary>
+    public void LeaveChat(string key) { if (Chat?.Chat.Key == key) Go(""); }
+
+    public void Raise()
+    {
+        if (!IsVisible) Show();
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        Activate();
+        Native.Front(this);
+    }
+
+    // ---------- over the window ----------
+
+    private sealed class Sheet_ : ISheet
+    {
+        public required Grid Box;
+        public required Action Closes;
+        public Action? After;
+        public IInputElement? Was;
+        public void Close() => Closes();
+    }
+
+    public ISheet Sheet(string title, FrameworkElement content, double width = 440, Action? closed = null)
+    {
+        var body = Scroll(content).With(s => s.Margin = new(0, 0, -10, 0));
+        s_pad(content);
+        ISheet me = null!;
+        var card = Round(Col(14, Row(8, Ui.Make.Title(title).Grow(), IconBtn("x", "Close", () => me.Close(), 30, Skin.Second)), body.Grow()), Skin.White, 20, new(20, 15, 20, 20), Skin.Line);
+        card.Width = width;
+        card.VerticalAlignment = VerticalAlignment.Center;
+        card.HorizontalAlignment = HorizontalAlignment.Center;
+        card.Margin = new(16, 24, 16, 24);
+        me = Over(card, title, closed);
+        return me;
+        static void s_pad(FrameworkElement c) => c.Margin = new(c.Margin.Left, c.Margin.Top, c.Margin.Right + 10, c.Margin.Bottom);
+    }
+
+    private Sheet_ Over(FrameworkElement card, string name, Action? closed = null)
+    {
+        var box = new Grid { Background = Skin.Dim }.Called(name);
+        KeyboardNavigation.SetTabNavigation(box, KeyboardNavigationMode.Cycle);
+        box.Children.Add(card);
+        Sheet_ s = null!;
+        s = new Sheet_
+        {
+            Box = box, After = closed, Was = Keyboard.FocusedElement,
+            Closes = () => { if (!_sheets.Remove(s)) return; _over.Children.Remove(box); s.After?.Invoke(); if (_sheets.Count == 0) (s.Was as UIElement)?.Focus(); },
+        };
+        box.MouseLeftButtonDown += (_, e) => { if (e.OriginalSource == box) s.Close(); };
+        _sheets.Add(s);
+        _over.Children.Add(box);
+        this.Later(() => { if (!box.IsKeyboardFocusWithin) card.MoveFocus(new TraversalRequest(FocusNavigationDirection.First)); }, DispatcherPriority.Input);
+        return s;
+    }
+
+    /// <summary>One that has to be read first.</summary>
+    public ISheet SheetFrom(string title, Func<Task<FrameworkElement>> make, double width = 440)
+    {
+        var box = new Border { Child = new Dots { HorizontalAlignment = HorizontalAlignment.Center, Height = 60 } };
+        var s = Sheet(title, box, width);
+        async void Read() { try { box.Child = await make(); } catch (ApiError e) { box.Child = Col(12, Small(e.Saying), Btn("Try again", Kind.Second, null, () => { box.Child = new Dots { HorizontalAlignment = HorizontalAlignment.Center, Height = 60 }; Read(); }).Left()); } }
+        Read();
+        return s;
+    }
+
+    public Task<bool> Confirm(string title, string words, string yes, bool danger = false)
+    {
+        var done = new TaskCompletionSource<bool>();
+        ISheet s = null!;
+        var go = Btn(yes, danger ? Kind.Danger : Kind.Primary, null, () => { done.TrySetResult(true); s.Close(); }).Id("confirm-yes");
+        s = Sheet(title, Col(18, Text(words, 14.5, Skin.Second), Row(8, Btn("Cancel", Kind.Second, null, () => s.Close()), go).Right()), 400, () => done.TrySetResult(false));
+        this.Later(() => go.Focus(), DispatcherPriority.Input);
+        return done.Task;
+    }
+
+    /// <summary>A few words asked for. Null when they changed their mind.</summary>
+    public Task<string?> AskFor(string title, string hint, string had, string yes)
+    {
+        var done = new TaskCompletionSource<string?>();
+        ISheet s = null!;
+        var box = new Box { Hint = hint, Text = had };
+        void Go() { if (box.Text.Trim().Length == 0) return; done.TrySetResult(box.Text.Trim()); s.Close(); }
+        box.Done(_ => Go());
+        s = Sheet(title, Col(16, box, Row(8, Btn("Cancel", Kind.Second, null, () => s.Close()), Btn(yes, Kind.Primary, null, Go)).Right()), 400, () => done.TrySetResult(null));
+        this.Later(() => { box.Focus(); box.SelectAll(); }, DispatcherPriority.Input);
+        return done.Task;
+    }
+
+    public void View(Attachment a)
+    {
+        var v = new Viewer(a);
+        var s = Over(v, a.Name.OrNull() ?? "Picture");
+        s.Box.Background = Skin.B(0x101010, 0.94);
+        v.Closed += s.Close;
+    }
+
+    public void CloseSheets() { foreach (var s in _sheets.ToList()) s.Close(); }
+
+    // ---------- lines that come up for a moment ----------
+
+    private void Line(string words, string? act, Action? go)
+    {
+        var line = Round(Row(12, Text(words, 14, Skin.White).AtMost(460), act is null ? null : Btn(act, Kind.Quiet, null, null).With(b => { b.Hover = Skin.B(0x3a3a3a); b.Down = Skin.B(0x4a4a4a); b.MinHeight = 26; b.Padding = new(8, 0, 8, 0); foreach (var t in ((Flex)b.Content).Children.OfType<TextBlock>()) t.Foreground = Skin.White; b.Click += (_, _) => go?.Invoke(); })), Skin.B(0x1f1f1f), 13, new(15, 9, act is null ? 15 : 8, 9)).With(b => b.Margin = new(0, 6, 0, 0));
+        System.Windows.Automation.AutomationProperties.SetLiveSetting(line, System.Windows.Automation.AutomationLiveSetting.Polite);
+        line.Called(words);
+        _lines.Children.Add(line);
+        while (_lines.Children.Count > 3) _lines.Children.RemoveAt(0);
+        var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(act is null ? 4 : 7) };
+        t.Tick += (_, _) => { if (line.IsMouseOver) return; t.Stop(); _lines.Children.Remove(line); };
+        t.Start();
+    }
+
+    // ---------- the one strip at the top ----------
+
+    private string _topIs = "";
+    private void Strips_()
+    {
+        var run = Here.Pc.Runner.Running;
+        var up = Here.Updates;
+        var want = !Here.Repo.SignedIn ? "" : run.Count > 0 ? "run:" + string.Join('|', run.Select(i => i.Id + i.Job.What)) : Here.Calls.Elsewhere is { } on ? $"on:{on}" : up.Ready is { } u ? $"up:{u.Code}:{up.Part}:{up.Problem}" : "";
+        RunSign.Show(run);
+        if (want == _topIs) return;
+        _topIs = want;
+        _top.Child = run.Count > 0 && Here.Repo.SignedIn ? RunSign.Strip(run) : want.StartsWith("on:", StringComparison.Ordinal) ? CallStrip.Make(Here.Calls.Elsewhere!) : want.StartsWith("up:", StringComparison.Ordinal) ? UpdateStrip.Make() : null;
+    }
+
+    private void CallNow() { CallWindow.Follow(); Strips_(); }
+
+    // ---------- keys ----------
+
+    private void Shortcuts(object s, KeyEventArgs e)
+    {
+        var (key, mods) = (e.Key == Key.System ? e.SystemKey : e.Key, Keyboard.Modifiers);
+        if (key == Key.Escape && _sheets.Count > 0) { _sheets[^1].Close(); e.Handled = true; return; }
+        if (!Here.Repo.SignedIn || _sheets.Count > 0) return;
+        var hit = true;
+        switch (key, mods)
+        {
+            case (Key.K, ModifierKeys.Control): _bar?.Find(); break;
+            case (Key.N, ModifierKeys.Control): NewChat.Open(); break;
+            case (Key.N, ModifierKeys.Control | ModifierKeys.Shift): Go("new"); break;
+            case (Key.OemComma, ModifierKeys.Control): Go("settings"); break;
+            case (Key.H, ModifierKeys.Control | ModifierKeys.Shift): Go("home"); break;
+            case (Key.OemPeriod, ModifierKeys.Control | ModifierKeys.Shift): Here.Pc.Runner.StopAll(); break;
+            case (Key.OemQuestion, ModifierKeys.Control): SettingsPage.ShowKeys(); break;
+            case (Key.Down, ModifierKeys.Alt) or (Key.Tab, ModifierKeys.Control): _bar?.Step(1); break;
+            case (Key.Up, ModifierKeys.Alt) or (Key.Tab, ModifierKeys.Control | ModifierKeys.Shift): _bar?.Step(-1); break;
+            case (Key.W, ModifierKeys.Control): Go(""); break;
+            case (>= Key.D1 and <= Key.D9, ModifierKeys.Control): _bar?.Nth(key - Key.D1); break;
+            default: hit = false; break;
+        }
+        e.Handled = hit;
+    }
+}
+
+/// <summary>The first thing someone new sees: the one step that makes the rest work.</summary>
+public sealed class Welcome : Grid
+{
+    public Welcome() => Children.Add(Col(0, new Avatar(new Who("si:beetle", "Beetle", null, "silicon"), 84).Middle(), Heading("Make your first silicon").With(t => t.TextAlignment = TextAlignment.Center).Pad(0, 18, 0, 0),
+        Text("An AI of your own, with a name and a place to work. You talk to it here.", 15, Skin.Second).With(t => t.TextAlignment = TextAlignment.Center).AtMost(380).Pad(0, 6, 0, 0),
+        Btn("New silicon", Kind.Primary, "plus", () => Here.Shell.Go("new")).Middle().Pad(0, 20, 0, 0).Id("welcome-new"), Btn("Chat with someone instead", Kind.Quiet, null, NewChat.Open).Middle().Pad(0, 6, 0, 0)).At(HorizontalAlignment.Center, VerticalAlignment.Center));
+}
+
+/// <summary>One chat in a window of its own.</summary>
+public sealed class ChatWindow : Window
+{
+    private static readonly Dictionary<string, ChatWindow> All = [];
+    public static bool AnyActive => All.Values.Any(w => w.IsActive);
+
+    public static bool Raise(string key) { if (!All.TryGetValue(key, out var w)) return false; if (w.WindowState == WindowState.Minimized) w.WindowState = WindowState.Normal; w.Activate(); return true; }
+    public static void CloseAll() { foreach (var w in All.Values.ToList()) w.Close(); }
+
+    public static void Open(string key)
+    {
+        if (Raise(key)) return;
+        Here.Shell.LeaveChat(key);
+        var chat = Here.Hub.Chats.Of(key);
+        var v = new ChatView(chat);
+        var w = new ChatWindow
+        {
+            Title = chat.Title, Icon = Here.Shell.Icon, Content = v, Width = 560, Height = 720, MinWidth = 400, MinHeight = 380, Background = Skin.White, FontFamily = Skin.Font, FontSize = 15, UseLayoutRounding = true,
+        };
+        All[key] = w;
+        w.SourceInitialized += (_, _) => Native.Frame(w, 0xFFFFFF);
+        w.Activated += (_, _) => { Here.Hub.Foreground = true; Here.Repo.Focus(key, chat.Cid); Toasts.Clear(key); };
+        w.Deactivated += (_, _) => { Here.Hub.Foreground = Here.Shell.IsActive || AnyActive; if (!Here.Hub.Foreground) Here.Repo.Focus(null, null); };
+        w.Closed += (_, _) => { All.Remove(key); v.Close(); };
+        w.Show();
+        v.Start();
+    }
+}

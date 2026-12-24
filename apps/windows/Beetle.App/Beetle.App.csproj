@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+    <UseWPF>true</UseWPF>
+    <AssemblyName>Beetle</AssemblyName>
+    <RootNamespace>Beetle.App</RootNamespace>
+    <StartupObject>Beetle.App.Program</StartupObject>
+    <ApplicationIcon>Assets/beetle.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <NoWarn>$(NoWarn);CA1416;NU1701</NoWarn>
+    <Description>Beetle for Windows</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Beetle.Core/Beetle.Core.csproj" />
+    <PackageReference Include="Livekit.Rtc.Dotnet" Version="1.0.0" />
+    <PackageReference Include="Markdig" Version="0.37.0" />
+    <PackageReference Include="Microsoft.Toolkit.Uwp.Notifications" Version="7.1.3" />
+    <PackageReference Include="NAudio" Version="2.2.1" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
+    <PackageReference Include="Vortice.Direct2D1" Version="3.6.2" />
+  </ItemGroup>
+  <ItemGroup>
+    <Resource Include="Assets/**" />
+    <Resource Include="Fonts/*.ttf" />
+    <EmbeddedResource Include="Fonts/phosphor_names.txt" LogicalName="phosphor_names.txt" />
+    <EmbeddedResource Include="../../../web/vendor/emoji/emoji.json" LogicalName="emoji.json" Visible="false" />
+    <EmbeddedResource Include="Sounds/*.wav" LogicalName="%(Filename)%(Extension)" />
+    <Content Include="Fonts/Allo-OFL.txt" CopyToOutputDirectory="PreserveNewest" Link="licenses/Allo-OFL.txt" />
+    <Content Include="Assets/beetle.ico" CopyToOutputDirectory="PreserveNewest" Link="beetle.ico" />
+    <Content Include="Assets/beetle.png" CopyToOutputDirectory="PreserveNewest" Link="beetle.png" />
+  </ItemGroup>
+  <ItemGroup>
+    <AssemblyMetadata Include="BeetleVersionCode" Value="$(BeetleVersionCode)" />
+    <InternalsVisibleTo Include="Beetle.App.Tests" />
+  </ItemGroup>
+</Project>
