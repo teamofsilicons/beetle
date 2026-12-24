@@ -1,0 +1,8 @@
+data/
+node_modules/
+.DS_Store
+*.log
+dist/
+apps/beetle-interface/package/
+.claude/
+manuj-silicon-msg-log.*

@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- The stage: where a file someone sent is drawn. It runs in a frame with sandbox="allow-scripts"
+     and nothing else, so it has no origin: no cookies, no storage, no way to call Beetle. And this
+     policy lets it load nothing but Beetle's own library files: what a file asks for (a picture on
+     another site, a font, a script) is never fetched. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' blob: 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' blob:; img-src data: blob:; media-src data: blob:; font-src 'self' data: blob:; connect-src 'self' data: blob:; worker-src 'self' blob:; child-src blob:; frame-src blob: data:; form-action 'none'; base-uri 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light dark">
+<title>Preview</title>
+<link rel="stylesheet" href="/vendor/phosphor/regular.css">
+<link rel="stylesheet" href="/open/stage.css">
+</head>
+<body>
+<main id="stage" tabindex="-1"></main>
+<script src="/open/old.js"></script>
+<script src="/open/stage.js"></script>
+</body>
+</html>

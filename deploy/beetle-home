@@ -1,0 +1,798 @@
+#!/usr/bin/python3 -I
+"""beetle-home: the one root helper Beetle uses to run a Home's processes in their sandbox.
+
+Beetle runs as an ordinary user and may run exactly this file as root (one sudoers line). This file
+only ever:
+  - makes a Home's Linux user (bh-...), its folder, its systemd slice and its network namespace;
+  - starts a process as that user, always inside the sandbox below, never outside it;
+  - stops those processes, and hands folders to a Home user (or all of them back to Beetle).
+
+Every unit gets the same sandbox: Beetle can't ask for less. Nothing secret is ever put on a command
+line or in a unit's properties (`systemctl show` is readable by anyone on the host); secrets go over
+the unit's stdin.
+
+Usage, as Beetle's user, through `sudo -n`:
+  beetle-home setup                        network table and the Homes' parent slice (at boot)
+  beetle-home ensure USER HOME             the user, /var/lib/beetle/homes/HOME, its slice and network
+  beetle-home run USER HOME KIND NAME [--cwd DIR] [-e NAME=VALUE]... -- ARGV...
+                                           KIND: agent (NAME is "agent") or silicon (NAME is its handle)
+  beetle-home stop USER HOME KIND NAME     stops that unit
+  beetle-home reset                        stops every Home unit (Beetle starting)
+  beetle-home adopt USER HOME DIR          hands DATA/silicons/<handle>, a folder from before Homes, to USER
+  beetle-home trash USER HOME DIR NAME     moves one of USER's silicon folders to DATA/trash/NAME
+  beetle-home release-all                  hands every Home folder back to Beetle's user (rollback)
+  beetle-home status                       the Homes and their units, as JSON
+
+Settings: /etc/beetle/home.conf (root-owned, NAME=value lines); the defaults are below.
+"""
+import ipaddress, json, os, pwd, grp, re, shutil, stat, subprocess, sys
+
+CONF_FILE = "/etc/beetle/home.conf"
+DEFAULTS = {
+    "BEETLE_USER": "ubuntu",
+    "DATA": "/var/lib/beetle",
+    "APP": "/opt/beetle",
+    # Shared tools, mounted read-only into every Home: the Silicon apps, and what ~/.local/bin holds (agy).
+    "TOOLS": "/home/ubuntu/.apps/bin:/home/ubuntu/.apps/installed:/home/ubuntu/.local/bin",
+    "UID_MIN": "20000",
+    "UID_MAX": "36383",                 # 16384 Homes: one /30 each in NET
+    "NET": "10.77.0.0/16",
+    # Stopping or restarting this unit stops every Home unit (never starts one again).
+    "STOP_WITH": "beetle.service",
+    "RESOLV": "/etc/beetle/homes-resolv.conf",
+    "TMP": "/var/lib/beetle-tmp",       # each Home's /tmp and /var/tmp: TMP/<uid>, shared by its units
+    # Every Home together, then each Home. A Home over its MemoryMax has its largest process killed.
+    # No soft limit (MemoryHigh) by default: with no swap it can't free a Home's memory, only slow the
+    # Home down, so a runaway process would freeze every silicon of its Home instead of being stopped.
+    "HOMES_MEMORY_MAX": "2816M",
+    "HOMES_CPU": "170%",
+    "HOMES_TASKS": "3072",
+    "HOME_MEMORY_HIGH": "infinity",
+    "HOME_MEMORY_MAX": "1280M",
+    "HOME_CPU": "100%",
+    "HOME_TASKS": "768",
+    # Connections each Home may have open through the host at once. The host's connection tracking
+    # table is shared: without this, one Home could fill it and cut everyone off, Beetle's visitors too.
+    "HOME_CONNECTIONS": "2048",
+}
+
+USER_RE = re.compile(r"^bh-[a-z0-9][a-z0-9-]{0,27}\Z")
+HOME_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,79}\Z")
+HANDLE_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{1,28}[a-z0-9]\Z")
+TRASH_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,40}-[0-9]{1,16}\Z")
+ENV_NAME_RE = re.compile(r"^[A-Z_][A-Z0-9_]{0,63}\Z")
+UNIT_RE = re.compile(r"^beetle-(home|si)-[0-9]{1,6}(-[a-z0-9_-]{1,30})?\.service\Z")
+SIZE_RE = re.compile(r"^([0-9]{1,12}[KMGT]?|infinity|[0-9]{1,3}%)\Z")
+# Where no Home may send anything, nor take anything from: the host, the other Homes, the cloud's
+# metadata service, every private and special range. The internet is everything else.
+PRIVATE = ["0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12",
+           "192.0.0.0/24", "192.168.0.0/16", "198.18.0.0/15", "224.0.0.0/3"]
+
+
+class Refused(Exception):
+    pass
+
+
+def conf():
+    c = dict(DEFAULTS)
+    try:
+        st = os.stat(CONF_FILE)
+        if st.st_uid != 0 or st.st_mode & 0o022:
+            raise Refused(f"{CONF_FILE} must belong to root and be writable by root only")
+        with open(CONF_FILE) as f:
+            for line in f:
+                line = line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                k, v = line.split("=", 1)
+                if k.strip() in DEFAULTS:
+                    c[k.strip()] = v.strip()
+    except FileNotFoundError:
+        pass
+    for k in ("HOMES_MEMORY_MAX", "HOMES_CPU", "HOMES_TASKS", "HOME_MEMORY_HIGH", "HOME_MEMORY_MAX", "HOME_CPU", "HOME_TASKS"):
+        if not SIZE_RE.match(c[k]):
+            raise Refused(f"{k}={c[k]} is not a size, a count or a percentage")
+    if not re.fullmatch(r"[1-9][0-9]{0,6}", c["HOME_CONNECTIONS"]):
+        raise Refused(f"HOME_CONNECTIONS={c['HOME_CONNECTIONS']} is not a count")
+    for k in ("DATA", "APP", "RESOLV"):
+        if not os.path.isabs(c[k]) or os.path.normpath(c[k]) != c[k]:
+            raise Refused(f"{k} must be an absolute, normal path")
+    return c
+
+
+C = None
+
+
+def sh(*argv, check=True, quiet=False, input=None):
+    r = subprocess.run(argv, input=input, capture_output=True, text=True)
+    if check and r.returncode != 0:
+        raise Refused(f"{' '.join(argv[:3])}: {(r.stderr or r.stdout).strip()[-300:]}")
+    return r
+
+
+def beetle_uid():
+    return pwd.getpwnam(C["BEETLE_USER"]).pw_uid
+
+
+# ---------- names and the Home's user ----------
+
+def home_dir(home):
+    if not HOME_RE.match(home) or home in (".", ".."):
+        raise Refused("that is not a Home's folder name")
+    return os.path.join(C["DATA"], "homes", home)
+
+
+def uid_range():
+    return int(C["UID_MIN"]), int(C["UID_MAX"])
+
+
+def home_user(user, home, create=False):
+    """The Home's user, checked: a bh- name, a uid in Beetle's range, and that Home's folder as its home."""
+    if not USER_RE.match(user):
+        raise Refused("that is not a Home user's name")
+    want = home_dir(home)
+    lo, hi = uid_range()
+    try:
+        pw = pwd.getpwnam(user)
+    except KeyError:
+        if not create:
+            raise Refused(f"{user} does not exist; run ensure first")
+        for p in pwd.getpwall():
+            if os.path.normpath(p.pw_dir) == want:
+                raise Refused(f"{want} already belongs to {p.pw_name}")
+        taken = {p.pw_uid for p in pwd.getpwall()} | {g.gr_gid for g in grp.getgrall()}
+        uid = next((u for u in range(lo, hi + 1) if u not in taken), None)
+        if uid is None:
+            raise Refused("no Home user ids are left")
+        sh("groupadd", "-g", str(uid), user)
+        sh("useradd", "-u", str(uid), "-g", str(uid), "-d", want, "-M", "-s", "/usr/sbin/nologin", "-c", "Beetle Home", user)
+        pw = pwd.getpwnam(user)
+    if not (lo <= pw.pw_uid <= hi) or pw.pw_gid != pw.pw_uid or os.path.normpath(pw.pw_dir) != want:
+        raise Refused(f"{user} is not a Beetle Home user")
+    return pw
+
+
+# ---------- folders, without ever following a link as root ----------
+
+NOFOLLOW_DIR = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+
+
+def open_dir(path):
+    """Opens an absolute path one part at a time, never following a link."""
+    parts = [p for p in path.split("/") if p]
+    fd = os.open("/", NOFOLLOW_DIR)
+    try:
+        for p in parts:
+            nxt = os.open(p, NOFOLLOW_DIR, dir_fd=fd)
+            os.close(fd)
+            fd = nxt
+        return fd
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+MAX_DEPTH = 512                                    # deeper folders are left as they are, and listed
+
+
+def walk(top, dev, on_dir, on_other, before=False, left=None, where=""):
+    """Visits everything under an open folder without recursion, never following a link: on_dir(fd)
+    for each folder, the top too (before what it holds with `before`, else after), and
+    on_other(dir_fd, name, st, path) for anything else. Nothing on another filesystem is touched, and
+    a folder deeper than MAX_DEPTH is left out (its path put in `left`), so no tree can exhaust this."""
+    stack = []
+    try:
+        if before:
+            on_dir(top)
+        stack.append((top, where, iter(os.listdir(top))))
+        while stack:
+            fd, path, names = stack[-1]
+            name = next(names, None)
+            if name is None:
+                stack.pop()
+                if not before:
+                    on_dir(fd)
+                if fd != top:
+                    os.close(fd)
+                continue
+            try:
+                st = os.stat(name, dir_fd=fd, follow_symlinks=False)
+            except FileNotFoundError:
+                continue
+            if st.st_dev != dev:
+                continue
+            sub_path = os.path.join(path, name)
+            if not stat.S_ISDIR(st.st_mode):
+                on_other(fd, name, st, sub_path)
+                continue
+            if len(stack) >= MAX_DEPTH:
+                if left is not None:
+                    left.append(sub_path)
+                continue
+            try:
+                sub = os.open(name, NOFOLLOW_DIR, dir_fd=fd)
+            except OSError:
+                continue                                    # swapped for a link meanwhile: left alone
+            try:
+                if before:
+                    on_dir(sub)
+                stack.append((sub, sub_path, iter(os.listdir(sub))))
+            except BaseException:
+                os.close(sub)
+                raise
+    finally:
+        for fd, _, _ in stack:
+            if fd != top:
+                os.close(fd)
+
+
+def chown_tree(fd, uid, gid, dev, kept=None, where=""):
+    """Gives everything under an open folder to uid:gid. Links are changed themselves, never followed,
+    and nothing on another filesystem is touched, so a race can't lead it out of the folder.
+    With `kept` (a list), a file with more than one name is left as it is and its path added there:
+    another of its names may be outside the folder (Beetle's code, say, linked before the walls).
+    Each folder goes after what it holds, the top last: if this is cut short, the top still has its
+    old owner, and the next `ensure` or `adopt` does it all again."""
+    def other(dfd, name, st, path):
+        if kept is not None and st.st_nlink > 1:
+            kept.append(path)
+        else:
+            os.chown(name, uid, gid, dir_fd=dfd, follow_symlinks=False)
+    walk(fd, dev, lambda d: os.fchown(d, uid, gid), other, left=kept, where=where)
+
+
+ACLS = ("system.posix_acl_access", "system.posix_acl_default")
+
+
+def seal_tree(fd, uid, gid, dev):
+    """Makes a folder uid's alone, for Beetle's trash. Each folder is closed (its owner, mode 0700, no
+    ACLs) before what it holds is read, so nothing new can appear in it behind the walk. A process of
+    the Home that sat in it, had it open or had it mounted can then neither read it nor add to it; a
+    file it already had open stays open to it until it stops. Deeper than MAX_DEPTH, folders stay
+    as they were, behind closed ones."""
+    def close_dir(d):
+        os.fchown(d, uid, gid)
+        os.fchmod(d, 0o700)
+        for a in ACLS:
+            try:
+                os.removexattr(d, a)
+            except OSError:
+                pass
+    walk(fd, dev, close_dir, lambda dfd, name, st, path: os.chown(name, uid, gid, dir_fd=dfd, follow_symlinks=False),
+         before=True, left=[])
+
+
+def give(path, uid, gid, mode=0o700):
+    """Hands a folder to uid:gid. Handed to a Home's user, files with more than one name stay as they
+    are; their paths are returned."""
+    kept = [] if uid != beetle_uid() else None
+    fd = open_dir(path)
+    try:
+        st = os.fstat(fd)
+        chown_tree(fd, uid, gid, st.st_dev, kept, path)
+        os.fchmod(fd, mode)
+    finally:
+        os.close(fd)
+    return kept or []
+
+
+def legacy_dirs(uid):
+    """Folders of silicons made before Homes (DATA/silicons/<handle>) that were handed to this Home."""
+    base = os.path.join(C["DATA"], "silicons")
+    out = []
+    try:
+        names = sorted(os.listdir(base))
+    except FileNotFoundError:
+        return out
+    for n in names:
+        p = os.path.join(base, n)
+        try:
+            st = os.lstat(p)
+        except FileNotFoundError:
+            continue
+        if HANDLE_RE.match(n) and stat.S_ISDIR(st.st_mode) and st.st_uid == uid:
+            out.append(p)
+    return out
+
+
+def tmp_parent():
+    """TMP, root's alone: no Home or Beetle can put a link where a Home's /tmp is taken from."""
+    try:
+        fd = open_dir(C["TMP"])
+    except FileNotFoundError:
+        os.makedirs(C["TMP"], mode=0o700, exist_ok=True)
+        fd = open_dir(C["TMP"])
+    st = os.fstat(fd)
+    if st.st_uid != 0 or st.st_mode & 0o077:
+        os.close(fd)
+        raise Refused(f"{C['TMP']} must be root's, and no one else's")
+    return fd
+
+
+def home_tmp(pw):
+    """The Home's own /tmp, made if it is not there: one folder that every unit of the Home mounts
+    as /tmp and /var/tmp, so what one of its processes leaves there the others find, as on any
+    machine."""
+    pfd = tmp_parent()
+    try:
+        name = str(pw.pw_uid)
+        try:
+            os.mkdir(name, 0o700, dir_fd=pfd)
+        except FileExistsError:
+            pass
+        fd = os.open(name, NOFOLLOW_DIR, dir_fd=pfd)
+        try:
+            os.fchown(fd, pw.pw_uid, pw.pw_gid)
+            os.fchmod(fd, 0o700)
+        finally:
+            os.close(fd)
+    finally:
+        os.close(pfd)
+    return os.path.join(C["TMP"], name)
+
+
+def clear_tmps():
+    """Empties every Home's /tmp, only when none of its units runs (reset). Each is made again when its
+    Home next runs something. rm walks without following links, however deep the tree."""
+    pfd = tmp_parent()
+    try:
+        names = [n for n in os.listdir(pfd) if re.fullmatch(r"[0-9]{1,10}", n)]
+    finally:
+        os.close(pfd)
+    for n in names:
+        sh("rm", "-rf", "--one-file-system", "--", os.path.join(C["TMP"], n), check=False)
+    return names
+
+
+# ---------- network: one namespace per Home ----------
+
+def addresses(uid):
+    lo, _ = uid_range()
+    net = ipaddress.ip_network(C["NET"])
+    base = net.network_address + 4 * (uid - lo)
+    if base + 3 not in net:
+        raise Refused("this Home has no room in the network")
+    return str(base + 1), str(base + 2)                   # the host's end, the Home's end (a /30)
+
+
+def netns_of(uid):
+    return f"beetle-{uid}"
+
+
+def ensure_net(uid):
+    ns, host_if = netns_of(uid), f"bhv{uid}"
+    gw, me = addresses(uid)
+    if sh("nft", "list", "table", "inet", "beetle_homes", check=False).returncode != 0:
+        raise Refused("the Homes' network table is not loaded; run: beetle-home setup")
+    if os.path.exists(f"/run/netns/{ns}") and os.path.exists(f"/sys/class/net/{host_if}"):
+        return
+    sh("ip", "netns", "del", ns, check=False)
+    sh("ip", "link", "del", host_if, check=False)
+    sh("ip", "netns", "add", ns)
+    sh("ip", "link", "add", host_if, "type", "veth", "peer", "name", "eth0", "netns", ns)
+    sh("ip", "addr", "add", f"{gw}/30", "dev", host_if)
+    sh("ip", "link", "set", host_if, "up")
+    sh("ip", "-n", ns, "addr", "add", f"{me}/30", "dev", "eth0")
+    sh("ip", "-n", ns, "link", "set", "lo", "up")
+    sh("ip", "-n", ns, "link", "set", "eth0", "up")
+    sh("ip", "-n", ns, "route", "add", "default", "via", gw)
+    sh("ip", "netns", "exec", ns, "sysctl", "-qw", "net.ipv6.conf.all.disable_ipv6=1")
+
+
+NFT = """table inet beetle_homes
+delete table inet beetle_homes
+table inet beetle_homes {
+  set dns { type ipv4_addr; }
+  set conns { type ipv4_addr; size 65535; flags dynamic; }
+  chain input {
+    type filter hook input priority 0; policy accept;
+    iifname "bhv*" ct state established,related accept
+    iifname "bhv*" counter drop
+  }
+  chain forward {
+    type filter hook forward priority 0; policy drop;
+    ct state established,related accept
+    iifname "bhv*" oifname "bhv*" counter drop
+    iifname "bhv*" ct state new add @conns { ip saddr ct count over %(conns)s } counter drop
+    iifname "bhv*" ip daddr @dns meta l4proto { tcp, udp } th dport 53 accept
+    iifname "bhv*" ip daddr { %(private)s } counter drop
+    iifname "bhv*" tcp dport 25 counter drop
+    iifname "bhv*" accept
+  }
+  chain postrouting {
+    type nat hook postrouting priority 100;
+    ip saddr %(net)s oifname != "bhv*" masquerade
+  }
+}
+"""
+
+
+def upstream_dns():
+    """The resolvers systemd-resolved itself asks (never its 127.0.0.53 stub, which a Home can't reach)."""
+    found = []
+    for f in ("/run/systemd/resolve/resolv.conf", "/etc/resolv.conf"):
+        try:
+            for line in open(f):
+                parts = line.split()
+                if len(parts) >= 2 and parts[0] == "nameserver":
+                    try:
+                        a = ipaddress.ip_address(parts[1])
+                    except ValueError:
+                        continue
+                    if a.version == 4 and not a.is_loopback and str(a) not in found:
+                        found.append(str(a))
+        except FileNotFoundError:
+            continue
+        if found:
+            break
+    return found
+
+
+def setup():
+    os.makedirs(os.path.dirname(C["RESOLV"]), mode=0o755, exist_ok=True)
+    dns = upstream_dns()
+    if not dns:
+        raise Refused("no upstream DNS resolver found for the Homes")
+    tmp = C["RESOLV"] + ".tmp"
+    with open(tmp, "w") as f:
+        f.write("".join(f"nameserver {d}\n" for d in dns) + "options edns0\n")
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, C["RESOLV"])
+    sh("nft", "-f", "-", input=NFT % {"net": C["NET"], "private": ", ".join(PRIVATE), "conns": C["HOME_CONNECTIONS"]})
+    for d in dns:
+        sh("nft", "add", "element", "inet", "beetle_homes", "dns", "{ %s }" % d)
+    # Only now, with the table that filters it in place, does the host forward anything.
+    sh("sysctl", "-qw", "net.ipv4.ip_forward=1")
+    sh("systemctl", "set-property", "--runtime", "beetle-homes.slice",
+       f"MemoryMax={C['HOMES_MEMORY_MAX']}", f"CPUQuota={C['HOMES_CPU']}", f"TasksMax={C['HOMES_TASKS']}")
+    return {"dns": dns}
+
+
+def resolvers():
+    """The resolvers in the Homes' resolv.conf: of the private addresses, the only ones a Home reaches."""
+    found = []
+    try:
+        with open(C["RESOLV"]) as f:
+            for line in f:
+                parts = line.split()
+                if len(parts) >= 2 and parts[0] == "nameserver":
+                    try:
+                        found.append(str(ipaddress.ip_address(parts[1])))
+                    except ValueError:
+                        pass
+    except FileNotFoundError:
+        pass
+    return found
+
+
+def resolv_props():
+    """The Homes' resolv.conf, where a Home's programs look for one.
+
+    On most hosts /etc/resolv.conf is a link into a folder the host's resolver owns
+    (/run/systemd/resolve), and the resolver writes its file there by renaming a new one over the
+    old. A file bound onto that name is unmounted by that rename, in every unit already running,
+    and the Home is left reading the host's stub address, which it can't reach. (An upgrade that
+    restarted systemd-resolved cut every Home off from DNS this way, 2026-12-09.) So a Home gets that
+    folder as an empty one of its own, with only its file in it: nothing the host does there shows."""
+    real = os.path.realpath("/etc/resolv.conf")
+    folder = os.path.dirname(real)
+    if real != "/etc/resolv.conf" and folder.startswith("/run/") and folder != "/run/systemd":
+        return [f"TemporaryFileSystem={folder}:ro", f"BindReadOnlyPaths={C['RESOLV']}:{real}"]
+    return [f"BindReadOnlyPaths={C['RESOLV']}:/etc/resolv.conf"]
+
+
+def slice_of(uid):
+    return f"beetle-homes-{uid}.slice"
+
+
+def ensure(user, home):
+    pw = home_user(user, home, create=True)
+    homes = os.path.join(C["DATA"], "homes")
+    bu = beetle_uid()
+    try:
+        fd = open_dir(homes)
+        os.close(fd)
+    except FileNotFoundError:
+        os.makedirs(homes, mode=0o700, exist_ok=True)
+        os.chown(homes, bu, pwd.getpwuid(bu).pw_gid)
+    st = os.lstat(homes)
+    if not stat.S_ISDIR(st.st_mode) or st.st_uid != bu:
+        raise Refused(f"{homes} must be a folder of {C['BEETLE_USER']}'s")
+    path = home_dir(home)
+    try:
+        st = os.lstat(path)
+    except FileNotFoundError:
+        os.mkdir(path, 0o700)
+        st = os.lstat(path)
+    if not stat.S_ISDIR(st.st_mode):
+        raise Refused(f"{path} is not a folder")
+    kept = []
+    if st.st_uid == bu:
+        kept = give(path, pw.pw_uid, pw.pw_gid)            # a Home from before walls: handed to its user
+    elif st.st_uid == pw.pw_uid or st.st_uid == 0:
+        fd = open_dir(path)
+        try:
+            os.fchown(fd, pw.pw_uid, pw.pw_gid)
+            os.fchmod(fd, 0o700)
+        finally:
+            os.close(fd)
+    else:
+        raise Refused(f"{path} belongs to someone else")
+    sh("systemctl", "set-property", "--runtime", slice_of(pw.pw_uid),
+       f"MemoryHigh={C['HOME_MEMORY_HIGH']}", f"MemoryMax={C['HOME_MEMORY_MAX']}",
+       f"CPUQuota={C['HOME_CPU']}", f"TasksMax={C['HOME_TASKS']}")
+    ensure_net(pw.pw_uid)
+    return {"user": user, "uid": pw.pw_uid, "home": path, "kept": kept}
+
+
+# ---------- units ----------
+
+def unit_of(uid, kind, name):
+    if kind == "agent":
+        if name != "agent":
+            raise Refused("an agent is called agent")
+        return f"beetle-home-{uid}.service"
+    if kind == "silicon":
+        if not HANDLE_RE.match(name):
+            raise Refused("that is not a silicon's handle")
+        return f"beetle-si-{uid}-{name}.service"
+    raise Refused("kinds are agent and silicon")
+
+
+def inside(base, target):
+    rel = os.path.relpath(target, base)
+    return rel == "." or not (rel.startswith("..") or os.path.isabs(rel))
+
+
+def sandbox(pw, home, kind, unit):
+    """The properties every unit of a Home gets. Beetle chooses none of them."""
+    uid = pw.pw_uid
+    path = home_dir(home)
+    tmp = home_tmp(pw)
+    writable = [path] + legacy_dirs(uid)
+    tools = [t for t in C["TOOLS"].split(":") if t and os.path.isabs(t)]
+    props = [
+        f"User={pw.pw_name}", f"Group={pw.pw_name}", f"Slice={slice_of(uid)}",
+        "NoNewPrivileges=yes", "RestrictSUIDSGID=yes", "CapabilityBoundingSet=", "AmbientCapabilities=",
+        "ProtectSystem=strict", "ProtectHome=tmpfs", f"TemporaryFileSystem={C['DATA']}:ro",
+        f"BindPaths={tmp}:/tmp", f"BindPaths={tmp}:/var/tmp",
+        "PrivateIPC=yes", "PrivateDevices=yes", "TemporaryFileSystem=/dev/shm:mode=1777",
+        "ProtectProc=invisible", "ProtectKernelTunables=yes", "ProtectKernelModules=yes", "ProtectKernelLogs=yes",
+        "ProtectControlGroups=yes", "ProtectClock=yes", "ProtectHostname=yes", "LockPersonality=yes",
+        "RestrictRealtime=yes", "RestrictNamespaces=yes", "SystemCallArchitectures=native",
+        # Kernel interfaces no silicon needs, and where most of the kernel's local holes have been. A
+        # call to one fails (EPERM) instead of killing the process, so a program can fall back.
+        "SystemCallFilter=~io_uring_setup io_uring_enter io_uring_register keyctl add_key request_key "
+        "bpf perf_event_open userfaultfd @obsolete",
+        "SystemCallErrorNumber=EPERM",
+        "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK",
+        f"NetworkNamespacePath=/run/netns/{netns_of(uid)}",
+        # The network table's walls again, kept by the kernel for each unit: they hold even if the table
+        # is gone (nftables reloaded, say). Of the private addresses only its own loopback and its DNS
+        # resolvers are reachable.
+        "IPAddressDeny=" + " ".join(PRIVATE + ["::/0"]),
+        "IPAddressAllow=" + " ".join(["127.0.0.0/8", "::1/128"] + resolvers()),     # (not "localhost": systemd-run reads no names)
+        # Other Homes' units (/run/systemd/transient: their settings), the host's logs, logins and cloud data.
+        f"InaccessiblePaths=-/etc/beetle.env -/etc/beetle/home.conf -/var/backups -{C['APP']}/data -/run/dbus "
+        "-/run/snapd.socket -/run/snapd-snap.socket -/run/systemd/transient -/run/log -/var/log -/run/utmp -/var/lib/cloud "
+        "-/run/cloud-init",
+        "UMask=0077", "LimitCORE=0", "TimeoutStopSec=8", "SendSIGKILL=yes",
+        "KillSignal=SIGINT" if kind == "silicon" else "KillSignal=SIGTERM",
+        "OOMPolicy=continue" if kind == "agent" else "OOMPolicy=stop",
+    ]
+    props += resolv_props()
+    props += [f"BindPaths={p}" for p in writable]
+    props += [f"BindReadOnlyPaths=-{t}" for t in tools]
+    if C["STOP_WITH"]:
+        # Not PartOf=: that passes a restart on too, and systemd would start the unit again, with the
+        # pipes of a Beetle that has gone. StopPropagatedFrom= only ever stops it.
+        props += [f"StopPropagatedFrom={C['STOP_WITH']}", f"After={C['STOP_WITH']}"]
+    # Not JoinsNamespaceOf= to share /tmp: that ties the units together both ways, and an agent that
+    # stopped could not start again while one of the Home's silicons ran (its unit stays loaded).
+    return props, writable
+
+
+def run(args):
+    if len(args) < 4:
+        raise Refused("run USER HOME KIND NAME [--cwd DIR] [-e NAME=VALUE]... -- ARGV...")
+    user, home, kind, name = args[:4]
+    rest = args[4:]
+    pw = home_user(user, home)
+    path = home_dir(home)
+    st = os.lstat(path)
+    if not stat.S_ISDIR(st.st_mode) or st.st_uid != pw.pw_uid:
+        raise Refused(f"{path} is not {user}'s yet; run ensure first")
+    unit = unit_of(pw.pw_uid, kind, name)
+    ensure_net(pw.pw_uid)
+    props, writable = sandbox(pw, home, kind, unit)
+    cwd, env, argv = path, {}, []
+    i = 0
+    while i < len(rest):
+        a = rest[i]
+        if a == "--":
+            argv = rest[i + 1:]
+            break
+        if a == "--cwd" and i + 1 < len(rest):
+            cwd = os.path.normpath(rest[i + 1])
+            i += 2
+            continue
+        if a == "-e" and i + 1 < len(rest):
+            k, sep, v = rest[i + 1].partition("=")
+            if not sep or not ENV_NAME_RE.match(k) or k in ("HOME", "USER", "LOGNAME", "SHELL") or any(c in v for c in "\n\r\0"):
+                raise Refused(f"that environment value is not allowed: {k}")
+            env[k] = v
+            i += 2
+            continue
+        raise Refused(f"unknown option {a}")
+    if not argv or not os.path.isabs(argv[0]):
+        raise Refused("give the command after --, starting with an absolute path")
+    if not os.path.isabs(cwd) or not any(inside(w, cwd) for w in writable):
+        raise Refused("the working folder must be inside the Home")
+    tools = [t for t in C["TOOLS"].split(":") if t]
+    base_env = {
+        "HOME": path, "USER": pw.pw_name, "LOGNAME": pw.pw_name, "SHELL": "/bin/bash", "LANG": "C.UTF-8",
+        "PATH": ":".join([os.path.join(C["APP"], "bin")] + [t for t in tools if t.endswith("/bin")]
+                         + [os.path.join(t, "silicon", "bin") for t in tools if t.endswith("/installed")]
+                         + [os.path.join(path, ".apps", "bin"), os.path.join(path, ".local", "bin"), "/usr/local/bin", "/usr/bin", "/bin"]),
+        "PYTHONUNBUFFERED": "1", "BEETLE_HOME_USER": pw.pw_name,
+    }
+    base_env.update(env)
+    sh("systemctl", "reset-failed", unit, check=False, quiet=True)
+    cmd = ["systemd-run", "--quiet", "--pipe", "--wait", "--collect", "--service-type=exec",
+           f"--unit={unit}", f"--working-directory={cwd}"]
+    cmd += [f"--property={p}" for p in props]
+    cmd += [f"--setenv={k}={v}" for k, v in base_env.items()]
+    cmd += ["--"] + argv
+    sys.stdout.flush()
+    os.execv("/usr/bin/systemd-run", cmd)
+
+
+def stop(args):
+    if len(args) != 4:
+        raise Refused("stop USER HOME KIND NAME")
+    user, home, kind, name = args
+    pw = home_user(user, home)
+    unit = unit_of(pw.pw_uid, kind, name)
+    sh("systemctl", "stop", unit, check=False)
+    return {"stopped": unit}
+
+
+def our_units():
+    r = sh("systemctl", "list-units", "--all", "--plain", "--no-legend", "--no-pager", "beetle-home-*", "beetle-si-*", check=False)
+    return [line.split()[0] for line in r.stdout.splitlines() if line.split() and UNIT_RE.match(line.split()[0])]
+
+
+def reset():
+    units = our_units()
+    if units:
+        sh("systemctl", "stop", *units, check=False)
+        sh("systemctl", "reset-failed", *units, check=False)
+    return {"stopped": units, "tmp_cleared": clear_tmps()}
+
+
+def adopt(args):
+    if len(args) != 3:
+        raise Refused("adopt USER HOME DIR")
+    user, home, d = args
+    pw = home_user(user, home)
+    handle = os.path.basename(d)
+    want = os.path.join(C["DATA"], "silicons", handle)
+    if os.path.normpath(d) != want or not HANDLE_RE.match(handle):
+        raise Refused("only a silicon folder from before Homes (DATA/silicons/<handle>) can be adopted")
+    st = os.lstat(want)
+    if not stat.S_ISDIR(st.st_mode):
+        raise Refused(f"{want} is not a folder")
+    if st.st_uid not in (beetle_uid(), pw.pw_uid):
+        raise Refused(f"{want} belongs to someone else")
+    return {"adopted": want, "user": user, "kept": give(want, pw.pw_uid, pw.pw_gid)}
+
+
+def trash(args):
+    if len(args) != 4:
+        raise Refused("trash USER HOME DIR NAME")
+    user, home, d, name = args
+    pw = home_user(user, home)
+    d = os.path.normpath(d)
+    handle = os.path.basename(d)
+    parent = os.path.dirname(d)
+    if not HANDLE_RE.match(handle) or not TRASH_RE.match(name):
+        raise Refused("that is not a silicon's folder, or not a name in the trash")
+    if parent not in (os.path.join(home_dir(home), "silicons"), os.path.join(C["DATA"], "silicons")):
+        raise Refused("only a silicon's own folder can go to the trash")
+    trash_dir = os.path.join(C["DATA"], "trash")
+    bu = beetle_uid()
+    if not os.path.isdir(trash_dir):
+        os.makedirs(trash_dir, mode=0o700, exist_ok=True)
+        os.chown(trash_dir, bu, pwd.getpwuid(bu).pw_gid)
+    src = open_dir(parent)
+    dst = open_dir(trash_dir)
+    try:
+        st = os.stat(handle, dir_fd=src, follow_symlinks=False)
+        if not stat.S_ISDIR(st.st_mode) or st.st_uid != pw.pw_uid:
+            raise Refused(f"{d} is not one of {user}'s silicons")
+        try:
+            os.stat(name, dir_fd=dst, follow_symlinks=False)
+            raise Refused("that name is taken in the trash")
+        except FileNotFoundError:
+            pass
+        os.rename(handle, name, src_dir_fd=src, dst_dir_fd=dst)
+        # In Beetle's own trash it is Beetle's again, closed to the Home even where the Home still has it
+        # mounted or open: emptying the trash never needs root.
+        moved = os.open(name, NOFOLLOW_DIR, dir_fd=dst)
+        try:
+            seal_tree(moved, bu, pwd.getpwuid(bu).pw_gid, os.fstat(moved).st_dev)
+        finally:
+            os.close(moved)
+    finally:
+        os.close(src)
+        os.close(dst)
+    return {"trashed": d, "into": os.path.join(trash_dir, name)}
+
+
+def release_all():
+    bu = beetle_uid()
+    bg = pwd.getpwuid(bu).pw_gid
+    lo, hi = uid_range()
+    done = []
+    for p in pwd.getpwall():
+        if not (USER_RE.match(p.pw_name) and lo <= p.pw_uid <= hi):
+            continue
+        for d in [p.pw_dir] + legacy_dirs(p.pw_uid):
+            if os.path.isdir(d) and not os.path.islink(d) and inside(C["DATA"], d):
+                give(d, bu, bg)
+                done.append(d)
+    return {"released": done}
+
+
+def status():
+    lo, hi = uid_range()
+    homes = [{"user": p.pw_name, "uid": p.pw_uid, "home": p.pw_dir} for p in pwd.getpwall()
+             if USER_RE.match(p.pw_name) and lo <= p.pw_uid <= hi]
+    return {"homes": homes, "units": our_units()}
+
+
+def main(argv):
+    global C
+    if os.geteuid() != 0:
+        print("beetle-home: run me as root (sudo -n)", file=sys.stderr)
+        return 2
+    os.umask(0o022)
+    os.environ["PATH"] = "/usr/sbin:/usr/bin:/sbin:/bin"
+    try:
+        C = conf()
+        if not argv:
+            raise Refused(__doc__.strip().split("\n\n")[2])
+        verb, args = argv[0], argv[1:]
+        if verb == "run":
+            run(args)                                       # becomes systemd-run; never returns
+            return 1
+        if verb == "setup" and not args:
+            out = setup()
+        elif verb == "ensure" and len(args) == 2:
+            out = ensure(*args)
+        elif verb == "stop":
+            out = stop(args)
+        elif verb == "reset" and not args:
+            out = reset()
+        elif verb == "adopt":
+            out = adopt(args)
+        elif verb == "trash":
+            out = trash(args)
+        elif verb == "release-all" and not args:
+            out = release_all()
+        elif verb == "status" and not args:
+            out = status()
+        else:
+            raise Refused(f"no such use: {verb}")
+        print(json.dumps(out))
+        return 0
+    except Refused as e:
+        print(f"beetle-home: {e}", file=sys.stderr)
+        return 1
+    except OSError as e:
+        print(f"beetle-home: {e}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

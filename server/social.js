@@ -1,0 +1,626 @@
+// People, groups and sharing. Nothing here is Beetle's own messaging: chats with people, groups
+// and their invitations are Silicon DM's, asked for with the carbon's own DM sign-in. What Beetle
+// adds is who a silicon was shared with (its guests) and the links that invite them.
+//
+//   data/invites.json    invite links and pending email invites, and when each guest got in
+//   spec.guests          the carbons a silicon was shared with (silicons.js reads it)
+import path from 'node:path';
+import { config } from './config.js';
+import * as dm from './dm.js';
+import * as media from './media.js';
+import * as silicons from './silicons.js';
+import { tokenFor } from './auth.js';
+import { HttpError, api, bad, decoded, id, notFound, now, readJson, realPhoto, unmark, webLink, writeJson } from './util.js';
+
+const ID = /^(c|si):[a-z0-9][a-z0-9_.-]{0,62}$/;
+const EMAIL = /^[^\s@<>"']{1,64}@[^\s@<>"']{1,180}\.[a-z]{2,24}$/i;
+const key = (what) => `beetle-${what}-${id(10)}`;
+const at = (cid) => encodeURIComponent(String(cid));
+const isGroupId = (cid) => String(cid).startsWith('g:');
+
+// ---------- accounts, as Beetle's pages show them ----------
+
+export const pic = (a) => (/^https?:\/\//.test(a?.pfp_url || '') && !a.photo_id ? realPhoto(a.pfp_url) : null);
+export function person(a, session) {
+  if (!a) return null;
+  const kind = a.type || a.kind || (String(a.id).startsWith('si:') ? 'silicon' : 'carbon');
+  const out = { id: a.id, name: a.display_name || a.id, pfp: pic(a), kind, ...(a.uuid ? { uuid: a.uuid } : {}) };     // uuid: the same colour in the list and the chat
+  if (session && ((a.uuid && a.uuid === session.account.uuid) || a.id === session.account.id)) out.me = true;
+  if (a.deleted) out.deleted = true;
+  if (a.custodian?.id && /^c:/.test(a.custodian.id)) out.custodian = { id: a.custodian.id, name: a.custodian.display_name || a.custodian.id };
+  return out;
+}
+
+// ---------- the carbon's own photo ----------
+// A sign-in does not always carry the carbon's photo (or even their name). Silicon DM has both,
+// from when they signed in there, so it is asked now and then and remembered for the sign-in.
+// Asking never holds a page up for long: past 1.5 s the account is answered as it is, and the
+// photo is there next time.
+
+const photos = new Map();                 // session id -> { at, pfp, name, asking }
+const PHOTO_FRESH = 30 * 60000;
+const PHOTO_RETRY = 2 * 60000;
+const after = (ms) => new Promise((done) => { setTimeout(done, ms).unref?.(); });
+
+function askPhoto(session, known) {
+  known.at = Date.now();
+  known.asking = (async () => {
+    if (!(await dm.available(session))) return;
+    const a = (await dm.me(session))?.account || {};
+    known.pfp = pic(a) || known.pfp;
+    known.name = String(a.display_name || '').trim() || known.name;
+  })().catch(() => { known.at = Date.now() - PHOTO_FRESH + PHOTO_RETRY; })     // DM did not answer: ask again in a while
+    .finally(() => { known.asking = null; });
+}
+
+export async function withPhoto(session) {
+  const account = session.account;
+  if (account.pfp_url && account.display_name) return account;
+  let known = photos.get(session.sid);
+  if (!known) {
+    known = { at: 0, pfp: null, name: '', asking: null };
+    photos.set(session.sid, known);
+    if (photos.size > 2000) photos.delete(photos.keys().next().value);      // the oldest sign-ins are asked again if they come back
+  }
+  if (!known.asking && Date.now() - known.at > PHOTO_FRESH) askPhoto(session, known);
+  if (known.asking) await Promise.race([known.asking, after(1500)]);
+  return { ...account, pfp_url: account.pfp_url || known.pfp || null, display_name: account.display_name || known.name || account.id };
+}
+const photoOf = (session) => session.account.pfp_url || photos.get(session.sid)?.pfp || null;
+
+// What a silicon is to this carbon on this host: theirs, shared with them, or neither.
+function siliconHere(member, session) {
+  const handle = String(member.id).replace(/^si:/, '');
+  let here = false;
+  let role = null;
+  try {
+    if (silicons.exists(handle)) {
+      const spec = silicons.load(handle);
+      here = true;
+      role = spec.owner === session.account.id ? 'custodian' : silicons.isGuest(spec, session) ? 'guest' : null;
+    }
+  } catch { /* not on this host */ }
+  return { ...member, handle, here, role };
+}
+
+// DM's errors already say what happened. A few are reworded for someone who has never seen DM.
+export function plain(e, who = 'This account') {
+  if (!(e instanceof HttpError)) return e;
+  const said = {
+    chat_request_pending: [`${who} only takes messages from contacts.`, 'They have been asked. The chat opens when they accept.'],
+    first_contact_limit: ['You have started a lot of new chats in the last hour.', 'Wait a little, then try again.'],
+    invitation_pending: ['You have been invited to this group but have not joined yet.', 'Accept the invitation first.'],
+    last_owner: ['You are the only owner of this group.', 'Make someone else an owner in Silicon DM before you leave.'],
+    recipient_deleted: ['That account was deleted, so it can’t be messaged.'],
+    dm_unavailable: ['Chats with people use Silicon DM, and Beetle is not signed in to it for you.', 'Sign out and in again, and allow Silicon DM when Silicon Accounts asks.'],
+  }[e.code];
+  if (said) return new HttpError(e.status, e.code, said[0], said[1]);
+  if (e.code === 'validation_error' && /letter or (a )?digit/i.test(e.message)) return new HttpError(400, e.code, 'A group’s name needs at least one letter or number.');
+  if (e.code === 'not_found') return new HttpError(404, e.code, e.message || 'That could not be found on Silicon DM.');
+  return e;
+}
+const ask = async (session, method, p, opts, who) => { try { return await dm.request(session, method, p, opts); } catch (e) { throw plain(e, who); } };
+
+// The one DM call that needs a header dm.request does not send: renaming a group (If-Match).
+async function dmWith(session, method, p, { type, data, key: idem, headers }) {
+  const call = async (fresh) => {
+    const token = await tokenFor(session, 'dm', { fresh });
+    if (!token) throw plain(new HttpError(409, 'dm_unavailable', ''));
+    return api(`${config.dmApiUrl}${p}`, { method, json: { type, data }, headers: { Authorization: `Bearer ${token}`, 'x-dm-contract-version': '4', 'Idempotency-Key': idem, ...headers } });
+  };
+  let r = await call(false);
+  if (r.status === 401) r = await call(true);
+  if (!r.ok) {
+    const e = r.data?.data?.error || r.error || {};
+    throw plain(new HttpError(r.status || 503, e.code || 'dm_error', e.message || 'Silicon DM did not answer.', e.hint || undefined));
+  }
+  return r.data && typeof r.data === 'object' && 'data' in r.data ? r.data.data : r.data;
+}
+
+// ---------- the inbox: every chat the carbon has on Silicon DM ----------
+
+// What a message with no words says in the chat list: what it carries.
+const LAST_WORD = { gif: 'GIF', image: 'Photo', video: 'Video', audio: 'Audio', link: 'Link' };
+// A mention ("@c:bo") as the chat shows it: "@" and their name among the chat's people, else their handle.
+const MENTION = /(^|[\s(>])@((?:c|si):[a-z0-9](?:[a-z0-9_.-]*[a-z0-9_])?)(?![\p{L}\p{N}_])/gu;
+const mentionWords = (text, people) => String(text).replace(MENTION, (m, pre, id) => `${pre}@${(people || []).find((a) => a?.id === id)?.display_name || id.replace(/^(c|si):/, '')}`);
+
+// Who a chat's newest message is from, with their picture: a notification shows the same face the
+// chat does (a silicon here whose picture Beetle drew is drawn from its seed, not from its id).
+function senderOf(from) {
+  const out = { id: from.id, name: from.name, pfp: from.pfp || null, kind: from.kind, uuid: from.uuid || null };
+  if (from.kind !== 'silicon') return out;
+  try {
+    const handle = String(from.id).replace(/^si:/, '');
+    if (silicons.exists(handle)) { const spec = silicons.load(handle); Object.assign(out, { uuid: spec.uuid || out.uuid }, silicons.faceOf(spec)); }
+  } catch { /* not on this host */ }
+  return out;
+}
+
+// `people`: the chat's participants, as DM gives them, to name whoever a message mentions.
+export function lastOf(m, session, people) {
+  if (!m) return null;
+  const from = person(m.sender, session);
+  let text = '';
+  if (m.deleted_at) text = 'Message deleted';
+  else if (from?.me && /^\/model\s+\S+\s*$/.test(m.message || '')) text = '';        // Beetle's own model switch
+  else text = (m.sender?.type === 'silicon' || /^si:/.test(m.sender?.id || '') || m.metadata?.beetle?.forwarded?.silicon === true ? unmark(m.message) : m.message) || m.voice_transcript || (m.gif ? 'GIF' : m.voice ? 'Voice note' : (m.attachments || []).length ? LAST_WORD[media.kindOfUrl(m.attachments[0])] || 'File' : '');
+  text = mentionWords(text, people).replace(/\s+/g, ' ').trim();
+  return { text: text.length > 140 ? `${text.slice(0, 139)}\u2026` : text, at: m.created_at || null, from: from ? senderOf(from) : null, mine: !!from?.me };
+}
+
+export function chatOf(c, session) {
+  const members = (c.participants || []).map((a) => person(a, session)).filter(Boolean);
+  const others = members.filter((m) => !m.me);
+  const group = !!c.group || isGroupId(c.id) || members.length > 2;
+  const title = c.group?.name || others.map((m) => m.name).join(', ') || 'Just you';
+  const one = !group && others.length === 1 ? others[0] : null;
+  return {
+    id: c.id, kind: group ? 'group' : 'direct', title, named: !!c.group, picture: c.group?.picture_url || null, members,
+    last: lastOf(c.last_message, session, c.participants), unread: Number(c.unread_count) || 0, updated_at: c.updated_at || c.created_at || null,
+    silicon: one?.kind === 'silicon' ? siliconHere(one, session) : null,
+  };
+}
+
+const NO_INBOX = () => ({ available: false, chats: [], invitations: [], unread: 0 });
+
+// A contacts-only request can arrive before DM has delivered any words. Only use content
+// supplied to the recipient, never a sender's draft or a link fetched on their behalf.
+const sameAccount = (a, b) => !!a && !!b && (a.uuid && b.uuid ? a.uuid === b.uuid : !!a.id && a.id === b.id);
+function previewOf(message, sender, source) {
+  if (!message || message.deleted_at || (message.sender && !sameAccount(message.sender, sender))) return {};
+  const text = typeof message === 'string' ? message : message.message;
+  const words = typeof text === 'string' && text.trim() ? text : message.voice_transcript;
+  const preview = typeof words === 'string' && words.trim() ? words.trim()
+    : message.gif ? 'GIF' : message.voice ? 'Voice note'
+    : message.attachments?.length ? LAST_WORD[media.kindOfUrl(message.attachments[0])] || 'File' : '';
+  return preview ? { preview, previewAt: message.created_at || null, previewSource: source } : {};
+}
+
+// Prior messages are context, distinct from a message attached to a request. Use the
+// recipient's existing DM page without opening a conversation or sending read receipts.
+export function requestPreviews(session, invitations, conversations) {
+  return invitations.map((inv) => {
+    if (inv.kind !== 'request' || inv.preview || !inv.with) return inv;
+    const direct = conversations.find((c) => !c.group && !isGroupId(c.id) && c.participants?.length === 2
+      && c.participants.some((a) => sameAccount(a, session.account))
+      && c.participants.some((a) => sameAccount(a, inv.with)) && sameAccount(c.last_message?.sender, inv.with));
+    return direct ? { ...inv, ...previewOf(direct.last_message, inv.with, 'history') } : inv;
+  });
+}
+
+// Invitations and requests that wait for an answer on DM.
+export async function invitations(session) {
+  const [groups, chats, requests] = await Promise.all([
+    dm.request(session, 'GET', '/invitations').catch(() => null),
+    dm.request(session, 'GET', '/chat-invitations').catch(() => null),
+    dm.request(session, 'GET', '/chat-requests').catch(() => null),
+  ]);
+  if (!groups && !chats && !requests) return null;
+  reconcileMine(session).catch(() => {});                       // email invites someone has answered since
+  return [
+    ...(requests?.items || []).map((i) => ({
+      kind: 'request', id: i.id, title: i.sender?.display_name || i.sender?.id || 'Chat request', with: person(i.sender), at: i.created_at || null,
+      ...previewOf(i.message ?? i.last_message, i.sender, 'request'),
+    })),
+    ...((groups?.items || []).map((i) => ({ kind: 'group', id: i.conversation_id, title: i.name, about: i.description || '', by: person(i.invited_by || (i.owners || [])[0]), at: i.invited_at || null }))),
+    ...((chats?.items || []).filter((i) => i.status === 'pending').map((i) => ({ kind: 'chat', id: i.id, title: i.partner?.display_name || i.partner?.id || 'A chat', with: person(i.partner), by: person(i.inviter), at: i.created_at || null }))),
+  ];
+}
+
+export async function inbox(session) {
+  if (!(await dm.available(session))) return NO_INBOX();
+  const waiting = invitations(session);                         // never fails: read alongside the list
+  let page;
+  try { page = await dm.request(session, 'GET', '/conversations?limit=100'); } catch (e) {
+    if (e.code === 'dm_unavailable' || e.status === 401) return NO_INBOX();
+    throw plain(e);
+  }
+  return {
+    available: true,
+    chats: (page.items || []).map((c) => chatOf(c, session)),
+    invitations: requestPreviews(session, (await waiting) || [], page.items || []),
+    unread: Number(page.unread?.messages) || 0,
+  };
+}
+
+// ---------- one chat: who is in it ----------
+
+// Other active members, as DM named them. Ring calls a person first when possible.
+export function recipients(info) {
+  const out = new Map();
+  for (const m of info?.members || []) {
+    const id = String(m?.id || '');
+    if (!/^(c|si):/.test(id) || m.me || m.pending || m.deleted || id === info.me?.id || out.has(id)) continue;
+    out.set(id, { id, name: m.name || id, silicon: m.kind === 'silicon' || id.startsWith('si:') });
+  }
+  const all = [...out.values()];
+  return [...all.filter((m) => !m.silicon), ...all.filter((m) => m.silicon)].map(({ id, name }) => ({ id, name }));
+}
+
+export async function chatInfo(session, cid) {
+  let c;
+  let details = null;
+  if (isGroupId(cid)) {
+    c = await ask(session, 'GET', `/groups/${at(cid)}`);
+    details = c.group || null;
+  } else {
+    c = await ask(session, 'GET', `/conversations/${at(cid)}`);
+  }
+  const chat = chatOf(c, session);
+  if (details?.picture_url) chat.picture = details.picture_url;
+  const owners = new Set(((details || c.group)?.owners || []).map((a) => a.uuid || a.id));
+  let members = chat.members;
+  if (details) {
+    members = [
+      ...(details.members || []).map((a) => ({ ...person(a, session), owner: owners.has(a.uuid || a.id) })),
+      ...(details.pending_invitations || []).map((a) => ({ ...person(a, session), pending: true })),
+    ];
+  }
+  const mine = members.find((m) => m.me);
+  const me = { id: session.account.id, name: session.account.display_name || session.account.id, owner: !!mine?.owner };
+  return {
+    id: chat.id, kind: chat.kind, title: details?.name || chat.title, named: !!(details || c.group), description: (details || c.group)?.description || '',
+    pfp: media.picture(chat.picture),                      // the group's picture, so Group info shows it however it was opened
+    members, me, canManage: !!details && me.owner, silicon: chat.silicon,
+  };
+}
+
+function cleanIds(list, session) {
+  const out = [];
+  for (const raw of Array.isArray(list) ? list : []) {
+    const v = String(raw || '').trim().toLowerCase();
+    if (!ID.test(v)) throw bad(`“${String(raw).slice(0, 60)}” is not an id.`, 'An id looks like c:ana for a person or si:scout for a silicon.');
+    if (v !== session.account.id && !out.includes(v)) out.push(v);
+  }
+  return out;
+}
+
+// One other account makes a direct chat. More make a group when it has a name (people accept an
+// invitation, and it can be renamed and changed later), or a plain chat of several when it has none.
+// Answers DM's conversation as it is; createChat answers it as Beetle's pages show it.
+export async function startChat(session, { members, title } = {}) {
+  const ids = cleanIds(members, session);
+  if (!ids.length) throw bad('Add at least one person or silicon to chat with.');
+  if (ids.length > 99) throw bad('A chat can have up to 100 accounts.');
+  const name = String(title || '').trim().slice(0, 120);
+  return name
+    ? ask(session, 'POST', '/groups', { type: 'create_group', data: { name, member_ids: ids }, key: key('group') })
+    : ask(session, 'POST', '/conversations', { type: 'create_conversation', data: { participant_ids: ids }, key: key('chat') }, ids[0]);
+}
+export const createChat = async (session, body) => chatOf(await startChat(session, body), session);
+
+const groupOnly = (cid, what) => { if (!isGroupId(cid)) throw bad(`Only a group can ${what}.`, 'A chat between a fixed set of people stays as it is. Start a group to change who is in it.'); };
+
+// A group's picture: a link anyone can open (Beetle keeps the file, see /api/chats/:cid/picture),
+// or '' for none. Only its owners can; Silicon DM says so. Answers what it was before, and the chat.
+export async function setPicture(session, cid, url) {
+  groupOnly(cid, 'have a picture');
+  const g = (await ask(session, 'GET', `/groups/${at(cid)}`)).group;
+  if (!g) throw notFound('That group could not be read.');
+  await dmWith(session, 'PATCH', `/groups/${at(cid)}`, { type: 'update_group', data: { name: g.name, description: g.description || '', picture_url: String(url || '') }, key: key('picture'), headers: { 'If-Match': String(g.version) } });
+  return { before: g.picture_url || '', info: await chatInfo(session, cid) };
+}
+
+export async function renameChat(session, cid, title) {
+  groupOnly(cid, 'be renamed');
+  const name = String(title || '').trim();
+  if (!name || name.length > 120) throw bad('A group’s name is 1 to 120 characters.');
+  const g = (await ask(session, 'GET', `/groups/${at(cid)}`)).group;
+  if (!g) throw notFound('That group could not be read.');
+  await dmWith(session, 'PATCH', `/groups/${at(cid)}`, { type: 'update_group', data: { name, description: g.description || '' }, key: key('rename'), headers: { 'If-Match': String(g.version) } });
+  return chatInfo(session, cid);
+}
+
+export async function addMember(session, cid, who) {
+  groupOnly(cid, 'have people added');
+  const ids = cleanIds([who], session);
+  if (!ids.length) throw bad('You are already in this group.');
+  await ask(session, 'POST', `/groups/${at(cid)}/members`, { type: 'invite_group_members', data: { member_ids: ids }, key: key('invite') });
+  return chatInfo(session, cid);
+}
+
+// Removing yourself is leaving.
+export async function removeMember(session, cid, who) {
+  groupOnly(cid, 'have people removed');
+  const v = String(who || '').trim().toLowerCase();
+  if (v === session.account.id || v === 'me') {
+    await ask(session, 'POST', `/groups/${at(cid)}/leave`, { key: key('leave') });
+    return { left: true };
+  }
+  if (!ID.test(v)) throw bad('Who? Give their id.');
+  await ask(session, 'DELETE', `/groups/${at(cid)}/members`, { type: 'remove_group_members', data: { member_ids: [v] }, key: key('remove') });
+  return chatInfo(session, cid);
+}
+
+// An invitation waiting for the carbon: to a group, or to a chat someone set up for them.
+export async function answerInvitation(session, kind, which, accept) {
+  if (kind === 'group') {
+    if (!isGroupId(which)) throw bad('That is not a group invitation.');
+    if (!accept) { await ask(session, 'POST', `/groups/${at(which)}/decline`, {}); return { ok: true }; }
+    const c = await ask(session, 'POST', `/groups/${at(which)}/accept`, {});
+    return { ok: true, chat: { id: c?.id || which } };
+  }
+  if (kind === 'request') {
+    if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(which)) throw bad('That is not a chat request.');
+    const r = await ask(session, 'PUT', `/chat-requests/${at(which)}`, { type: 'chat_request.answer', data: { accept } });
+    return { ok: true, chat: accept && r?.conversation_id ? { id: r.conversation_id } : undefined };
+  }
+  if (kind === 'chat') {
+    if (!/^[0-9a-f-]{8,64}$/i.test(which)) throw bad('That is not a chat invitation.');
+    const r = await ask(session, 'POST', `/chat-invitations/${at(which)}/${accept ? 'accept' : 'decline'}`, { type: `chat_invitation.${accept ? 'accept' : 'decline'}`, data: {}, key: key('answer') });
+    return { ok: true, chat: accept && r?.conversation_id ? { id: r.conversation_id } : undefined };
+  }
+  throw bad('Invitations are to a group or to a chat.');
+}
+
+// ---------- finding people ----------
+
+export async function lookup(session, q) {
+  const v = String(q || '').trim().toLowerCase();
+  if (!ID.test(v)) return { found: false, reason: 'invalid', message: 'An id looks like c:ana for a person or si:scout for a silicon.' };
+  if (await dm.available(session).catch(() => false)) {
+    try {
+      const p = await dm.request(session, 'GET', `/people/lookup?q=${encodeURIComponent(v)}`);
+      if (p?.id) return { found: true, account: person(p, session) };
+    } catch (e) {
+      if (e.status === 404 || e.code === 'not_found') return { found: false, reason: 'unknown', message: `Nobody has the id ${v}.` };
+      /* anything else: fall through to Silicon Accounts */
+    }
+  }
+  // Silicon Accounts says in public whether an id is taken. That is enough to know it exists.
+  const r = await api(`${config.accountsUrl}/v1/ids/available?id=${encodeURIComponent(v)}`);
+  if (!r.ok) return { found: false, reason: 'unchecked', message: 'Could not check that id right now.' };
+  if (r.data.available || r.data.reason !== 'taken') return { found: false, reason: 'unknown', message: `Nobody has the id ${v}.` };
+  const account = { id: v, name: v, pfp: null, kind: v.startsWith('si:') ? 'silicon' : 'carbon' };
+  if (v === session.account.id) account.me = true;
+  return { found: true, account };
+}
+
+// People the carbon already knows on DM (saved contacts and people they have talked to), in DM's
+// order: up to 8 of each kind, or of `kind` ('carbon' or 'silicon') alone. DM is asked for more than
+// that, so a silicon is still found when many people share its name, and the other way round. The
+// first 8 are the first 8 DM gave, whatever the kind. `stale` when DM did not answer.
+const SUGGEST_EACH = 8;
+export async function suggest(session, q, kind) {
+  if (!(await dm.available(session).catch(() => false))) return { items: [] };
+  let r;
+  try {
+    r = await dm.request(session, 'GET', `/people?limit=50&q=${encodeURIComponent(String(q || '').slice(0, 50))}`);
+  } catch { return { items: [], stale: true }; }
+  const only = kind === 'carbon' || kind === 'silicon' ? kind : null;
+  const taken = { carbon: 0, silicon: 0 };
+  const items = [];
+  for (const p of (Array.isArray(r?.items) ? r.items : []).map((a) => person(a, session))) {
+    const k = p?.kind === 'silicon' || /^si:/.test(p?.id || '') ? 'silicon' : 'carbon';   // as the page tells them apart
+    if (!p || p.me || (only && k !== only) || taken[k] >= SUGGEST_EACH) continue;
+    taken[k] += 1;
+    items.push(p);
+  }
+  return { items };
+}
+
+// ---------- sharing a silicon ----------
+
+const file = path.join(config.dataDir, 'invites.json');
+function read() {
+  const d = readJson(file, null) || {};
+  return { version: 1, invites: Array.isArray(d.invites) ? d.invites : [], guests: d.guests && typeof d.guests === 'object' ? d.guests : {} };
+}
+const write = (d) => writeJson(file, d);                      // mode 600: the tokens in it let people in
+
+const baseUrl = (origin) => config.publicUrl || origin || '';
+const linkOf = (origin, token) => `${baseUrl(origin)}/#/invite/${token}`;
+const openLink = (origin, spec) => `${baseUrl(origin)}/#/s/${spec.handle}`;
+const who = (session) => ({ id: session.account.id, name: session.account.display_name || session.account.id, pfp: photoOf(session) });
+
+// A silicon taken off this host: its invite links stop working, so one made later with the same id
+// lets nobody in by them.
+export function forget(handle) {
+  const d = read();
+  const invites = d.invites.filter((i) => i.handle !== handle);
+  if (invites.length === d.invites.length && !d.guests[handle]) return;
+  d.invites = invites;
+  delete d.guests[handle];
+  write(d);
+}
+
+// The silicon a request began with, read again: null when it was removed while another service was
+// asked, or removed and made again with its id (another one: its own uuid and time it was made).
+function stillHere(spec) {
+  try { const cur = silicons.load(spec.handle); return cur.uuid === spec.uuid && cur.createdAt === spec.createdAt ? cur : null; } catch { return null; }
+}
+
+function letIn(d, spec, account, via) {
+  if (account.id === spec.owner) return false;
+  // Read again: it may have changed, been removed, or been made again, while another service was asked.
+  const cur = stillHere(spec);
+  if (!cur) throw notFound(`${spec.id} is no longer here.`);
+  cur.guests = Array.isArray(cur.guests) ? cur.guests : [];
+  const fresh = !cur.guests.includes(account.id);
+  if (fresh) { cur.guests.push(account.id); silicons.save(cur); }
+  spec.guests = cur.guests;
+  d.guests[spec.handle] = d.guests[spec.handle] || {};
+  if (fresh || !d.guests[spec.handle][account.id]) d.guests[spec.handle][account.id] = { name: account.name || account.id, pfp: account.pfp || null, since: now(), via };
+  return fresh;
+}
+
+function stateOf(d, spec, origin) {
+  const mine = d.invites.filter((i) => i.handle === spec.handle);
+  const link = mine.find((i) => i.kind === 'link');
+  const meta = d.guests[spec.handle] || {};
+  return {
+    link: link ? linkOf(origin, link.token) : null,
+    guests: (spec.guests || []).map((g) => ({ id: g, name: meta[g]?.name || g, pfp: meta[g]?.pfp || null, since: meta[g]?.since || null, via: meta[g]?.via || null })),
+    invites: mine.map((i) => ({ id: i.id, kind: i.kind, to: i.to || null, created_at: i.created_at, sent: i.kind === 'email' ? !!i.dm?.sent : undefined })),
+  };
+}
+
+// Email invites go out through Silicon DM, which also knows when one was answered. Whoever
+// accepted becomes a guest; a declined or expired one is dropped.
+const checked = new Map();
+async function reconcile(session, spec) {
+  const waiting = read().invites.filter((i) => i.handle === spec.handle && i.kind === 'email' && i.dm?.id);
+  if (!waiting.length || Date.now() - (checked.get(spec.handle) || 0) < 30000) return;
+  checked.set(spec.handle, Date.now());
+  if (!(await dm.available(session).catch(() => false))) return;
+  const done = new Set();
+  const accepted = [];
+  for (const inv of waiting) {
+    let got;
+    try { got = await dm.request(session, 'GET', `/chat-invitations/${at(inv.dm.id)}`); } catch (e) {
+      if (e.status === 410 || e.status === 404) done.add(inv.id);
+      continue;
+    }
+    if (got.status === 'accepted' && /^c:/.test(got.recipient?.id || '')) {
+      accepted.push({ id: got.recipient.id, name: got.recipient.display_name, pfp: pic(got.recipient) });
+      done.add(inv.id);
+    } else if (got.status === 'declined') {
+      done.add(inv.id);
+    }
+  }
+  // Applied to a fresh read: what changed while Silicon DM was asked (another invite, a removal) stays.
+  if (!done.size || !stillHere(spec)) return;
+  const d = read();
+  for (const person of accepted) letIn(d, spec, person, 'email');
+  d.invites = d.invites.filter((x) => !done.has(x.id));
+  write(d);
+}
+async function reconcileMine(session) {
+  const d = read();
+  const handles = [...new Set(d.invites.filter((i) => i.kind === 'email' && i.dm?.id).map((i) => i.handle))];
+  for (const h of handles) {
+    let spec;
+    try { spec = silicons.load(h); } catch { continue; }
+    if (spec.owner === session.account.id) await reconcile(session, spec);
+  }
+}
+
+export async function shareState(session, spec, origin) {
+  await reconcile(session, spec).catch(() => {});
+  return stateOf(read(), spec, origin);
+}
+
+// The link anyone can use to get in, until it is replaced.
+export function shareLink(session, spec, origin, { renew = false } = {}) {
+  const d = read();
+  let link = d.invites.find((i) => i.handle === spec.handle && i.kind === 'link');
+  if (link && renew) { d.invites = d.invites.filter((i) => i !== link); link = null; }
+  if (!link) {
+    link = { id: id(6), token: id(20), kind: 'link', handle: spec.handle, to: null, by: who(session), created_at: now() };
+    d.invites.push(link);
+    write(d);
+  }
+  return stateOf(d, spec, origin);
+}
+
+// By id: they are in straight away, and get a DM from the inviter saying where to go.
+export async function inviteCarbon(session, spec, carbon, origin) {
+  const v = String(carbon || '').trim().toLowerCase();
+  if (!/^c:/.test(v) || !ID.test(v)) throw bad('Give a person’s id, like c:ana.', 'Only people can be invited. Silicons message each other on Silicon DM.');
+  if (v === spec.owner) throw bad('That is you. You already look after this silicon.');
+  const found = await lookup(session, v);
+  if (!found.found && found.reason !== 'unchecked') throw new HttpError(404, 'no_such_account', `Nobody has the id ${v}.`, 'Check the spelling, or invite them by email instead.');
+  if (found.found && found.account.kind !== 'carbon') throw bad('Only people can be invited.');
+  const d = read();
+  const fresh = letIn(d, spec, found.account || { id: v }, 'id');
+  write(d);
+  let messaged = false;
+  if (fresh && await dm.available(session).catch(() => false)) {
+    const text = `I’ve invited you to talk to ${spec.displayName} (${spec.id}) on Beetle. Open it here: ${openLink(origin, spec)}`;
+    try {
+      await dm.request(session, 'POST', '/messages', { type: 'message.create', data: { recipient_id: v, message: text }, key: key('invited') });
+      messaged = true;
+    } catch { /* they are in either way; the page says the message did not go */ }
+  }
+  return { ok: true, already: !fresh, messaged, guest: { id: v, name: found.account?.name || v }, ...stateOf(d, spec, origin) };
+}
+
+// By email: Silicon DM sends the invitation (it can reach people who have no account yet). When
+// it can't, the answer carries a ready message for the inviter's own mail app instead.
+export async function inviteEmail(session, spec, email, origin) {
+  const to = String(email || '').trim();
+  if (!EMAIL.test(to) || to.length > 254) throw bad('That does not look like an email address.');
+  const mine = (d) => d.invites.find((i) => i.handle === spec.handle && i.kind === 'email' && i.to.toLowerCase() === to.toLowerCase());
+  let d = read();
+  let inv = mine(d) || { id: id(6), token: id(20), kind: 'email', handle: spec.handle, to, by: who(session), created_at: now() };
+  let reason = '';
+  if (!inv.dm?.sent) {
+    if (await dm.available(session).catch(() => false)) {
+      try {
+        const got = await dm.request(session, 'POST', '/chat-invitations', { type: 'chat_invitation.create', data: { to, with: spec.id }, key: key('mail') });
+        inv.dm = { id: got.id, url: got.url || null, mail: got.mail_status || 'none', sent: ['queued', 'sent'].includes(got.mail_status) };
+        if (!inv.dm.sent) reason = 'Silicon DM stored the invitation but did not send an email.';
+      } catch (e) {
+        reason = e.code === 'rate_limited' ? 'You have sent a lot of invitations in the last hour.' : e.message || 'Silicon DM could not send the email.';
+      }
+    } else {
+      reason = 'Beetle is not signed in to Silicon DM for you, and DM is what sends invitation emails.';
+    }
+  }
+  // Written from a fresh read: what changed while Silicon DM was asked (another invite, a removal) stays.
+  if (!stillHere(spec)) throw notFound(`${spec.id} is no longer here.`);
+  d = read();
+  const kept = mine(d);
+  if (kept) { if (inv.dm) kept.dm = inv.dm; inv = kept; } else d.invites.push(inv);
+  write(d);
+  const link = linkOf(origin, inv.token);
+  const subject = `Talk to ${spec.displayName} on Beetle`;
+  const body = `Hi,\n\nI’d like you to meet ${spec.displayName} (${spec.id}), a silicon I run on Beetle.\n\nOpen this link and sign in with Silicon Accounts (making an account is free) to talk to it:\n\n${link}\n`;
+  return {
+    ok: true, sent: !!inv.dm?.sent, reason: inv.dm?.sent ? '' : reason, link,
+    mailto: `mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`,
+    invite: { id: inv.id, kind: 'email', to, created_at: inv.created_at },
+    ...stateOf(d, spec, origin),
+  };
+}
+
+export function removeGuest(session, spec, carbon, origin) {
+  const v = decoded(carbon || '');
+  spec.guests = (spec.guests || []).filter((g) => g !== v);
+  silicons.save(spec);
+  const d = read();
+  if (d.guests[spec.handle]) { delete d.guests[spec.handle][v]; write(d); }
+  return stateOf(d, spec, origin);
+}
+
+export function removeInvite(session, spec, which, origin) {
+  const d = read();
+  const before = d.invites.length;
+  d.invites = d.invites.filter((i) => !(i.handle === spec.handle && i.id === which));
+  if (d.invites.length !== before) write(d);
+  return stateOf(d, spec, origin);
+}
+
+// A silicon that was removed takes its invites with it.
+function inviteFor(token) {
+  if (!/^[a-f0-9]{40}$/.test(String(token || ''))) throw notFound('That invite link is not valid.');
+  const d = read();
+  const inv = d.invites.find((i) => i.token === token);
+  if (!inv) throw new HttpError(404, 'invite_gone', 'That invite link no longer works.', 'Ask whoever sent it for a new one.');
+  let spec;
+  try { spec = silicons.load(inv.handle); } catch { throw new HttpError(404, 'invite_gone', 'That silicon is no longer here.'); }
+  return { d, inv, spec };
+}
+
+// What anyone holding the link may know before signing in: who invites them, to which silicon.
+export function inviteInfo(session, token) {
+  const { inv, spec } = inviteFor(token);
+  const role = !session ? null : spec.owner === session.account.id ? 'custodian' : silicons.isGuest(spec, session) ? 'guest' : null;
+  return {
+    valid: true, kind: inv.kind,
+    silicon: { id: spec.id, handle: spec.handle, name: spec.displayName, ...silicons.faceOf(spec), uuid: spec.uuid || null, description: String(spec.description || '').slice(0, 240) },
+    by: { id: inv.by?.id || spec.owner, name: inv.by?.name || spec.owner, pfp: inv.by?.pfp || null },
+    me: session ? { id: session.account.id, role } : null,
+  };
+}
+
+export function acceptInvite(session, token) {
+  const { d, inv, spec } = inviteFor(token);
+  if (session.account.kind && session.account.kind !== 'carbon') throw new HttpError(403, 'carbon_only', 'Only people can accept an invite.');
+  if (spec.owner === session.account.id) return { ok: true, handle: spec.handle, role: 'custodian', silicon: { id: spec.id, name: spec.displayName } };
+  letIn(d, spec, { id: session.account.id, name: session.account.display_name, pfp: photoOf(session) }, inv.kind);
+  if (inv.kind === 'email') d.invites = d.invites.filter((i) => i !== inv);        // an emailed link is for one person
+  write(d);
+  return { ok: true, handle: spec.handle, role: 'guest', silicon: { id: spec.id, name: spec.displayName } };
+}

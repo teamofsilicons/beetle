@@ -1,0 +1,267 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Beetle chat layout checks</title>
+<!-- Serve this folder and web/ from the project root. Open this page in a browser.
+     The real chat runs with a stand-in host, so we control when files and history arrive. -->
+<style>iframe { border: 0; height: 680px; width: 880px } pre { white-space: pre-wrap }</style>
+<pre>Checking chat layout…</pre>
+<iframe title="Test thread"></iframe>
+<script type="module">
+import { savePart, readParts, forgetParts } from '../web/draft-media.js';
+const frame = document.querySelector('iframe');
+const log = document.querySelector('pre');
+const tick = () => new Promise((resolve) => requestAnimationFrame(resolve));
+async function settle() { for (let i = 0; i < 4; i++) await tick(); }
+async function until(ready) {
+  for (let i = 0; i < 180; i++) { if (ready()) return; await tick(); }
+  throw Error('Timed out waiting for ' + ready);
+}
+const post = (data) => frame.contentWindow.postMessage({ beetle: 1, ...data }, '*');
+const tell = (event) => post({ event });
+const row = (i) => frame.contentDocument.querySelector('[data-id="m' + i + '"]');
+const top = (el) => el.getBoundingClientRect().top;
+const size = (el) => el.getBoundingClientRect().height;
+const entry = (i, text = ('Line ' + i + ' — some text that wraps on a phone.\n').repeat(i % 5 === 0 ? 9 : 1)) =>
+  ({ id: 'm' + i, role: i % 2 ? 'user' : 'silicon', text, at: new Date(Date.UTC(2026, 4, 1, 0, i)).toISOString() });
+const page = (start) => Array.from({ length: 100 }, (_, i) => entry(start + i));
+const picture = (id, shape) => ({ kind: 'image', url: '/api/media?' + id, ...shape });
+const latest = page(100);
+latest[99].code = '005';
+latest[25].text = 'https://present.teamofsilicons.com/deck';
+latest[40].attachments = [picture(1)];
+latest[41].attachments = [picture(2, { width: 800, height: 400 })];
+latest[42].attachments = [picture(3), picture(4), picture(5)];
+latest[43].attachments = [{ kind: 'video', url: '/api/media?clip' }];
+latest[44].attachments = [{ kind: 'video', url: '/api/media?large', name: 'large.mp4', mime: 'video/mp4', size: 150e6 }];
+const files = new Map();
+let opened, uploaded, draft, failUpload;
+let older;
+let card;
+let ready = false;
+window.addEventListener('message', ({ source, data }) => {
+  if (source !== frame.contentWindow || data?.beetle !== 1) return;
+  if (data.ready) ready = true;
+  if (data.method === 'files') post({ reply: data.id, result: { css: '', fonts: [] } });
+  if (data.method === 'media') files.set(data.args[0], data.id);
+  if (data.method === 'draft') { draft = data.args[0]; post({ reply: data.id, result: true }); }
+  if (data.method === 'open') {
+    opened = data.args[0];
+    post({ reply: data.id, result: true });
+  }
+  if (data.method === 'upload') {
+    uploaded = data.args[0];
+    if (failUpload) { post({ reply: data.id, error: 'Offline' }); return; }
+    post({ reply: data.id, result: { kind: 'file', name: uploaded.name, size: uploaded.size, url: '/api/media?file', ref: 'test' } });
+  }
+  if (data.method === 'older') older = data.id;
+  if (data.method === 'card') card = data.id;
+});
+let failures = 0;
+function check(label, actual, expected) {
+  const pass = Math.abs(actual - expected) <= 1;
+  if (!pass) failures++;
+  log.textContent += '\n' + (pass ? 'PASS ' : 'FAIL ') + label + ' (' + actual + ' vs ' + expected + ')';
+}
+async function run(width) {
+  log.textContent += '\n\n' + width + 'px';
+  ready = false;
+  older = null;
+  card = null;
+  files.clear();
+  frame.style.width = width + 'px';
+  const init = { silicon: { id: 'si:test', name: 'Test' }, carbon: { id: 'c:test' }, history: { entries: latest, older: 'm100' } };
+  init.features = { briefcase: true, maxBytes: 5 * 1024 ** 4, maxInline: 100e6 };
+  frame.srcdoc = '<!doctype html><link rel="stylesheet" href="../web/tab/tab.css"><body><script>window.__BEETLE_INIT__=' + JSON.stringify(init) +
+    '<\/script><script src="../web/tab/glide.js"><\/script><script src="../web/tab/tab.js"><\/script>';
+  await until(() => ready);
+  const doc = frame.contentDocument;
+  const sc = doc.querySelector('.bt-messages');
+  const gap = () => sc.scrollHeight - sc.clientHeight - sc.scrollTop;
+  await doc.fonts.ready;
+  await settle();
+  check('opens at latest', gap(), 0);
+  const height = sc.scrollHeight;
+  row(141).scrollIntoView({ block: 'center' });
+  await until(() => files.size === 5);
+  await settle();
+  check('scrolling through long messages leaves the height alone', sc.scrollHeight, height);
+  const pictures = [140, 141, 142].map((i) => row(i).querySelector('.bt-gallery'));
+  const before = pictures.map(size);
+  const media = await (await fetch('../web/beetle-192.png')).blob();
+  const neighbour = pictures[2].children[1];
+  const left = neighbour.getBoundingClientRect().left;
+  pictures[2].firstElementChild.focus({ preventScroll: true });
+  for (const [url, reply] of files) post(url === '/api/media?3' ? { reply, error: 'Missing' } : { reply, result: media });
+  await until(() => !doc.querySelector('.bt-att-img.loading'));
+  await settle();
+  pictures.forEach((el, i) => check(['unsized photo', 'sized photo', 'gallery'][i], size(el), before[i]));
+  check('failed image leaves the next tile in place', neighbour.getBoundingClientRect().left, left);
+  check('failed image keeps keyboard focus on the file', Number(doc.activeElement.matches('.bt-file')), 1);
+  const video = row(143).querySelector('.bt-att-video');
+  const tile = size(video);
+  video.querySelector('.bt-att-video-go').click();
+  await until(() => files.has('/api/media?clip'));
+  post({ reply: files.get('/api/media?clip'), result: media });
+  await until(() => video.querySelector('.bt-file'));
+  check('video playback error keeps its frame', size(video), tile);
+  tell({ type: 'message', entry: { ...latest[42], edited: true, changed: true } });
+  await until(() => !pictures[2].isConnected);
+  check('redrawing a partially loaded gallery', size(row(142).querySelector('.bt-gallery')), before[2]);
+  tell({ type: 'message', entry: { ...latest[40], edited: true, changed: true } });
+  await until(() => !pictures[0].isConnected);
+  check('redrawing a loaded photo', size(row(140).querySelector('.bt-gallery')), before[0]);
+  await until(() => card);
+  await settle();
+  const previous = top(row(141));
+  post({ reply: card, result: { title: 'Presentation', picture: media } });
+  await until(() => row(125).querySelector('.bt-card'));
+  await settle();
+  check('late link preview above the reader', top(row(141)), previous);
+  const was = top(row(141));
+  tell({ type: 'message', entry: { ...entry(110, 'edited\n'.repeat(65)), changed: true } });
+  await settle();
+  check('edit above the reader', top(row(141)), was);
+  row(103).scrollIntoView({ block: 'start' });
+  if (sc.scrollTop >= 600) sc.scrollTop = 250;
+  await until(() => older);
+  await settle();
+  const spot = top(row(103));
+  post({ reply: older, result: { entries: page(0), older: null } });
+  await until(() => row(0));
+  await settle();
+  check('prepend earlier page', top(row(103)), spot);
+  row(70).scrollIntoView({ block: 'start' });
+  await settle();
+  const here = top(row(70));
+  tell({ type: 'history', entries: latest, older: 'm100' });
+  await settle();
+  check('refresh keeps earlier history', row(70) ? top(row(70)) : NaN, here);
+  tell({ type: 'message', entry: entry(200) });
+  await settle();
+  check('incoming message while reading', row(70) ? top(row(70)) : NaN, here);
+  if (row(70)) {
+    frame.style.width = (width === 880 ? 360 : 880) + 'px';
+    await settle();
+    check('reflow at a different width', top(row(70)), here);
+    const spare = top(row(71).querySelector('.bt-line'));
+    tell({ type: 'message.gone', id: 'm70' });
+    await settle();
+    check('deletion of the anchor message', top(row(71).querySelector('.bt-line')), spare);
+  }
+  sc.scrollTop = sc.scrollHeight;
+  await settle();
+  tell({ type: 'message', entry: entry(201) });
+  await settle();
+  check('follows incoming messages at the end', gap(), 0);
+  // A scroll offset changes immediately, but the scroll event waits for the next frame.
+  for (const i of [202, 203]) {
+    sc.scrollTop -= 230;
+    const offset = sc.scrollTop;
+    frame.contentWindow.dispatchEvent(new MessageEvent('message', {
+      source: window, data: { beetle: 1, event: { type: 'message', entry: entry(i) } },
+    }));
+    await until(() => row(i));
+    await settle();
+    check('scroll and delivery in one frame ' + (i - 201), sc.scrollTop, offset);
+  }
+  opened = uploaded = null;
+  row(144).querySelector('.bt-file').click();
+  await until(() => opened);
+  check('large video opens the streaming viewer', opened.size, 150e6);
+  if (!doc.querySelector('button.bt-id[aria-label="Settings for Test"]') || doc.querySelector('button[data-part="settings"]')) throw Error('Missing profile settings control');
+  const composer = doc.querySelector('textarea');
+  const key = (key) => composer.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+  key('ArrowUp');
+  if (composer.value !== latest[99].text) throw Error('Could not enter message editing');
+  tell({ type: 'draft', draft: { text: 'Typed on the phone' }, mine: true });
+  await settle();
+  if (composer.value !== latest[99].text) throw Error('Remote draft replaced the message being edited');
+  key('Escape');
+  if (composer.value !== 'Typed on the phone') throw Error('Remote draft lost while editing');
+  draft = null;
+  tell({ type: 'attach.files', files: [new File(['photo'], 'walk.png', { type: 'image/png' })] });
+  await until(() => draft?.files[0]?.ref === 'test');
+  if (draft.text !== 'Typed on the phone' || draft.files.length !== 1 || uploaded.name !== 'walk.png') throw Error('Sidebar drop lost the destination draft');
+  log.textContent += '\nPASS sidebar attachment added to the remote draft';
+  uploaded = null;
+  tell({ type: 'draft', draft: null, mine: true });
+  await until(() => !composer.value);
+  log.textContent += '\nPASS profile settings and remote drafts during editing';
+  const input = doc.querySelector('input[type=file]');
+  failUpload = true;
+  draft = null;
+  const selection = new DataTransfer();
+  selection.items.add(new File([new Uint8Array(26 * 1024 * 1024)], 'large.bin'));
+  input.files = selection.files;
+  input.dispatchEvent(new Event('change'));
+  await until(() => uploaded);
+  check('composer accepts files over 25 MB', uploaded.size, 26 * 1024 * 1024);
+  await until(() => draft?.files[0]?.local && doc.querySelector('.bt-chip.failed'));
+  failUpload = false;
+  tell({ type: 'draft.retry' });
+  await until(() => draft?.files[0]?.ref === 'test' && !draft.files[0].local);
+}
+async function customDraft() {
+  // The custom conversation tries to read and overwrite a phone draft.
+  let denied = false, leaked = false, delivered = false;
+  const report = ({ source, data }) => {
+    if (source !== frame.contentDocument.querySelector('iframe')?.contentWindow) return;
+    if (data === 'denied') denied = true;
+    if (data === 'leak') leaked = true;
+    if (data === 'message') delivered = true;
+  };
+  window.addEventListener('message', report);
+  const threadDoc = `<script>
+    try { if (parent.document.querySelector('textarea')) top.postMessage('leak', '*'); } catch {}
+    onmessage = ({ data }) => {
+      if (data.reply === 51 && data.error) top.postMessage('denied', '*');
+      if (data.event?.type === 'message') top.postMessage('message', '*');
+      if (data.event?.type.startsWith('draft')) top.postMessage('leak', '*');
+    };
+    parent.postMessage({ beetle: 1, ready: true }, '*');
+    parent.postMessage({ beetle: 1, method: 'draft', id: 51, args: [{ text: 'replacement' }] }, '*');
+  <\/script>`;
+  const init = { silicon: { name: 'Scout' }, carbon: { id: 'c:test' }, draft: { text: 'heyyy' }, threadDoc };
+  ready = false;
+  draft = null;
+  frame.srcdoc = '<!doctype html><body><script>window.__BEETLE_INIT__=' + JSON.stringify(init).replace(/</g, '\\u003c') +
+    '<\/script><script src="../web/tab/tab.js"><\/script>';
+  await until(() => ready && denied);
+  const input = frame.contentDocument.querySelector('textarea');
+  if (input.value !== 'heyyy' || draft) throw Error('Custom conversation changed the private draft');
+  tell({ type: 'draft', draft: { text: 'phone edit' }, mine: true });
+  tell({ type: 'message', entry: entry(500) });
+  await until(() => delivered && input.value === 'phone edit');
+  if (leaked) throw Error('Custom conversation received a private draft');
+  input.value = 'web edit';
+  input.dispatchEvent(new Event('input'));
+  await until(() => draft?.text === 'web edit');
+  window.removeEventListener('message', report);
+  log.textContent += '\nPASS private composer in a customized conversation';
+}
+async function recording() {
+  const me = 'test-' + crypto.randomUUID(), other = me + '-other';
+  try {
+    await savePart(me, 'chat', 'mic', 1, new Blob(['B']));
+    await savePart(me, 'chat', 'mic', 0, new Blob(['A']));
+    await savePart(other, 'chat', 'mic', 0, new Blob(['C']));
+    if (await (await readParts(me, 'chat', 'mic')).text() !== 'AB') throw Error('Recording parts out of order');
+    await forgetParts(me, 'chat', 'mic');
+    if (await readParts(me, 'chat', 'mic').then(() => true, () => false)) throw Error('Recording survived discard');
+    if (await (await readParts(other, 'chat', 'mic')).text() !== 'C') throw Error('Wrong account affected');
+  } finally {
+    await forgetParts(me);
+    await forgetParts(other);
+  }
+}
+try {
+  await recording();
+  await run(880);
+  await run(360);
+  await customDraft();
+  document.title = failures ? failures + ' failed' : 'Passed';
+} catch (error) {
+  log.textContent += '\n' + error + '\n' + error.stack;
+  document.title = 'Error';
+}
+</script>

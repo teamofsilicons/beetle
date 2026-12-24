@@ -1,0 +1,379 @@
+// What a carbon does with a chat: talking to a silicon, watching it work, calling it, and reading
+// the tab it made. `on` is index.js's route table; a handler gets { req, res, params, query, body, session }.
+import { config } from './config.js';
+import * as silicons from './silicons.js';
+import * as sup from './supervisor.js';
+import * as custom from './custom.js';
+import * as ring from './ring.js';
+import * as ringing from './ringing.js';
+import * as dmchat from './dmchat.js';
+import * as chats from './chats.js';
+import * as reactions from './reactions.js';
+import * as media from './media.js';
+import * as dm from './dm.js';
+import * as rail from './rail.js';
+import * as auth from './auth.js';
+import * as social from './social.js';
+import * as blocked from './blocked.js';
+import { HttpError, bad, decoded } from './util.js';
+
+// A stream whose sign-in ended (signed out on another page, or by Silicon Accounts) is closed at its
+// next beat: the page asks again, hears 401 and starts over.
+function ended(session, res, beat) {
+  if (auth.signedIn(session)) return false;
+  clearInterval(beat);
+  res.destroy();
+  return true;
+}
+
+const SSE = { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache, no-transform', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' };
+// What the browser says about the file it is sending.
+function uploadOf(req, query) {
+  let name = '';
+  try { name = decodeURIComponent(String(req.headers['x-name'] || '')); } catch { /* an odd name: one is made up */ }
+  return { name, mime: String(req.headers['content-type'] || ''), voice: query.voice === '1', duration: Number(query.duration) || 0, width: Number(query.w) || 0, height: Number(query.h) || 0 };
+}
+// What a send carries besides its words: the entry it answers, and the page's own name for it.
+const extrasOf = (body) => ({ replyTo: body.reply_to ? String(body.reply_to).slice(0, 100) : null, nonce: body.nonce });
+// The page's key for a call it places, kept through its tries: Ring then places it once.
+const callKey = (body) => (/^[\x21-\x7e]{8,200}$/.test(String(body?.key || '')) ? String(body.key) : undefined);
+// Calls from chats with people being placed, by carbon and key: a page that hangs up before Beetle
+// answers says so (POST .../call/stop), and a group call then rings nobody more (ring.callAll).
+const placing = new Map();
+
+function checkAccount(session, account) {
+  if (account !== session.account.id) throw new HttpError(403, 'wrong_account', 'The signed-in account changed. Reopen this chat.');
+}
+
+export default function register(on) {
+  // ---------- talking to it ----------
+
+  // The chat is the carbon's Silicon DM conversation with the silicon whenever their sign-in
+  // carries a DM token (a registered Interface). Without one, as in dev mode, it is a channel of
+  // Beetle's own between this host and the silicon.
+  // ?peek=1 reads without marking anything read (a chat read ahead, or read again out of sight).
+  // The answer's `older` (null at the chat's start) asks for the messages before these:
+  // ?before=<older> answers { entries, older } for that earlier page, oldest first.
+  on('GET', '/api/silicons/:h/chat', async ({ params, session, query }) => {
+    const spec = silicons.reachable(session, params.h);
+    const before = typeof query.before === 'string' ? query.before : '';
+    const got = (await dmchat.enabled(session)) ? await dmchat.history(session, spec, { peek: query.peek === '1', before }) : chats.localHistory(params.h, session.account.id, before);
+    if (before) return got;
+    const stuck = blocked.last(spec, session);            // it can't think now (blocked.js): absent when it can
+    const page = stuck ? { ...got, blocked: stuck } : got;
+    return silicons.roleOf(spec, session) === 'custodian' ? page : { ...page, background: [] };     // its work for other people is its custodian's to see
+  });
+  // { text, attachments, model?, reply_to?, nonce? }: reply_to is the entry id answered; a nonce
+  // makes a send that is tried again arrive once, and comes back as entry.nonce.
+  on('POST', '/api/silicons/:h/chat', async ({ params, session, body, query }) => {
+    if (query.account != null) checkAccount(session, query.account);
+    const spec = silicons.reachable(session, params.h);
+    const model = body.model ? String(body.model) : '';
+    blocked.chose(spec, session, model);
+    if (await dmchat.enabled(session)) return dmchat.say(session, spec, body.text, model, body.attachments, extrasOf(body));
+    return chats.localSay(params.h, session, { text: body.text, attachments: body.attachments, ...extrasOf(body) }, model);
+  });
+  // A file for the next message: the body is the file itself, its type in Content-Type and its
+  // name in X-Name. `?voice=1&duration=<ms>` marks a voice note recorded in the composer. For a
+  // video, `?w=<px>&h=<px>&duration=<ms>` say how big it is and how long it lasts.
+  on('POST', '/api/silicons/:h/chat/upload', async ({ params, session, req, query }) => {
+    if (query.account != null) checkAccount(session, query.account);
+    const spec = silicons.reachable(session, params.h);
+    return { attachment: await media.take(session, spec.id, req, uploadOf(req, query)) };
+  }, { rawBody: true });
+  on('POST', '/api/silicons/:h/chat/stop', async ({ params, session }) => {
+    const spec = silicons.reachable(session, params.h);
+    if (await dmchat.enabled(session)) await dmchat.halt(session, spec);
+    else await sup.halt(params.h, session.account);
+    return { ok: true };
+  });
+  on('POST', '/api/silicons/:h/chat/fresh', async ({ params, session }) => {
+    const spec = silicons.reachable(session, params.h);
+    if (await dmchat.enabled(session)) return dmchat.fresh(session, spec);
+    return sup.fresh(params.h, session.account);
+  });
+
+  // Everything live about one silicon, for the carbon looking at it: status, turns, logs, its tab,
+  // and receipts for the carbon's messages. A guest gets their own chat and whether it is there,
+  // as everywhere else: never its logs, deploys, models or its work for other people.
+  on('GET', '/api/silicons/:h/events', ({ params, session, req, res }) => {
+    const spec = silicons.reachable(session, params.h);
+    const me = session.account.id;
+    const guest = silicons.roleOf(spec, session) === 'guest';
+    const statusOf = (status) => (guest ? { state: status.state, since: status.since } : status);
+    res.writeHead(200, SSE);
+    res.on('error', () => {});
+    const send = (event) => { if (!res.destroyed) res.write(`data: ${JSON.stringify(event)}\n\n`); };
+    send({ type: 'status', status: statusOf(sup.status(params.h)) });
+    // On Beetle's own channel a message is read once the silicon answers after it. Over DM the
+    // receipts come from DM instead; `waiting` is null then.
+    let waiting = new Set(chats.localHistory(params.h, me).entries.filter((e) => e.role === 'user' && e.status === 'sent').map((e) => e.id));
+    const offReactions = reactions.watch(reactions.localPlace(params.h, me), (id) => send({ type: 'reaction', id, reactions: reactions.shown(session.account, reactions.localPlace(params.h, me), id) }));
+    const off = sup.subscribe(params.h, (event) => {
+      if (event.carbon && event.carbon !== me) return;           // another carbon's conversation
+      if (guest && !event.carbon) {                              // the silicon's own work: logs, deploys, other people's DMs
+        if (event.type === 'status') send({ type: 'status', status: statusOf(event.status) });
+        return;
+      }
+      const shown = chats.localEvent(params.h, event);
+      send(shown);
+      if (!waiting || event.carbon !== me) return;
+      if (shown.type === 'message' && shown.entry?.role === 'user') waiting.add(shown.entry.id);
+      else if (shown.type === 'turn.end' && chats.answers(shown.entry) && waiting.size) {
+        for (const done of waiting) send({ type: 'receipt', id: done, status: 'read', at: shown.entry.at });
+        waiting.clear();
+      }
+    });
+    const beat = setInterval(() => { if (ended(session, res, beat)) return; if (!res.destroyed) res.write(': keep\n\n'); }, 25000);
+    // Over DM, replies arrive from the carbon's DM feed for as long as the tab is open.
+    let unwatch = null;
+    let closed = false;
+    dmchat.enabled(session).then((yes) => {
+      if (!yes) return;
+      waiting = null;
+      if (!closed) unwatch = dmchat.watch(session, spec, send);
+    }).catch(() => {});
+    const offBlocked = blocked.watch(spec, session, send);      // { type: 'blocked', blocked }: whether it can think, now and whenever that changes
+    req.on('close', () => { closed = true; clearInterval(beat); off(); offReactions(); offBlocked(); unwatch?.(); });
+  }, { raw: true });
+
+  // ---------- chats with people and groups ----------
+  // Any other Silicon DM conversation of the carbon's: a person, someone else's silicon, a group.
+  // The same shapes as a silicon's chat. Who is in it and what it is called: routes-social.js.
+
+  const thread = async (session, params) => {
+    if (!(await chats.enabled(session))) throw chats.needsDm();
+    return decoded(params.cid);
+  };
+  on('GET', '/api/chats/:cid/chat', async ({ params, session, query }) => ({ ...(await chats.historyPage(session, await thread(session, params), undefined, { peek: query.peek === '1', before: typeof query.before === 'string' ? query.before : '' })), via: 'dm' }));
+  // Takes the same { text, attachments, reply_to?, nonce? } as a silicon's chat. Writing in a chat
+  // puts it in the carbon's list, when it was not there yet: before the message goes, so the
+  // carbon's other pages hear of it through their feed like any message of a listed chat.
+  on('POST', '/api/chats/:cid/chat', async ({ params, session, body, query }) => {
+    if (query.account != null) checkAccount(session, query.account);
+    const cid = await thread(session, params);
+    chats.contentOf(session, body.text, body.attachments, `chat:${cid}`);    // an empty message adds nothing to the list
+    if (!rail.keyOf(session, cid)) await rail.add(session, cid).catch(() => {});
+    return chats.say(session, cid, { text: body.text, attachments: body.attachments, ...extrasOf(body) });
+  });
+  on('POST', '/api/chats/:cid/chat/upload', async ({ params, session, req, query }) => {
+    if (query.account != null) checkAccount(session, query.account);
+    const cid = await thread(session, params);
+    return { attachment: await media.take(session, `chat:${cid}`, req, uploadOf(req, query)) };
+  }, { rawBody: true });
+  // New and changed messages of one chat, and receipts for the carbon's own, while it is open.
+  on('GET', '/api/chats/:cid/events', ({ params, session, req, res }) => {
+    const cid = decoded(params.cid);
+    res.writeHead(200, SSE);
+    res.on('error', () => {});
+    const send = (event) => { if (!res.destroyed) res.write(`data: ${JSON.stringify(event)}\n\n`); };
+    const beat = setInterval(() => { if (ended(session, res, beat)) return; if (!res.destroyed) res.write(': keep\n\n'); }, 25000);
+    let unwatch = null;
+    let closed = false;
+    chats.enabled(session).then((yes) => {
+      if (closed) return;
+      if (yes) unwatch = chats.follow(session, cid, send);
+      else send({ type: 'unavailable', message: chats.needsDm().message });
+    }).catch(() => {});
+    req.on('close', () => { closed = true; clearInterval(beat); unwatch?.(); });
+  }, { raw: true });
+
+  // ---------- one message: change it, delete it, pass it on, look into it ----------
+  // All of it is Silicon DM's, so none of it is there on Beetle's own channel (dev mode).
+
+  const inSilicon = async (session, params) => {
+    const spec = silicons.reachable(session, params.h);
+    if (!(await dmchat.enabled(session))) throw chats.needsDm();
+    return { cid: await dmchat.conversation(session, spec), opts: { silicon: true, target: spec.id }, spec };
+  };
+  const inChat = async (session, params) => ({ cid: await thread(session, params), opts: undefined, spec: null });
+  for (const [base, where] of [['/api/silicons/:h/chat', inSilicon], ['/api/chats/:cid/chat', inChat]]) {
+    for (const method of ['GET', 'PUT']) on(method, `${base}/draft`, async ({ params, session, query, body }) => {
+      checkAccount(session, query.account);
+      const { cid, spec } = await where(session, params);
+      return chats.syncDraft(session, cid, spec?.id || `chat:${cid}`, method === 'PUT' ? body : null, rail.rememberDraft(session, cid));
+    });
+    // The message as DM holds it, for "Inspect".
+    on('GET', `${base}/messages/:code`, async ({ params, session }) => {
+      const { cid } = await where(session, params);
+      return { conversation: cid, message: await chats.raw(session, cid, params.code) };
+    });
+    // What an edited message said before: { versions }, oldest first, what it says now last.
+    on('GET', `${base}/messages/:code/edits`, async ({ params, session }) => {
+      const { cid } = await where(session, params);
+      return chats.edits(session, cid, params.code);
+    });
+    // { text }: new words for one of the carbon's own messages.
+    on('PATCH', `${base}/messages/:code`, async ({ params, session, body }) => {
+      const { cid, opts } = await where(session, params);
+      return chats.edit(session, cid, params.code, body.text, opts);
+    });
+    on('DELETE', `${base}/messages/:code`, async ({ params, session }) => {
+      const { cid } = await where(session, params);
+      return chats.remove(session, cid, params.code);
+    });
+  }
+  // { emoji }: the carbon gives a message that emoji, beside any they gave it before (any emoji, or
+  // a custom one of Silicon DM's as ":name:", with `image` when it is one seen elsewhere);
+  // { emoji, remove: true } takes that one back; { emoji: null } takes all of theirs away.
+  // Answers { id, reactions: [{ emoji, count, mine, names, image? }] }; everyone with the chat open
+  // hears of it on its events (`reaction { id, reactions }`, or the message again, changed).
+  // `:code` is the entry's id. A message takes 20 different reactions (409 reaction_limit).
+  const how = (body) => ({ remove: body.remove === true, image: typeof body.image === 'string' ? body.image : '' });
+  on('PUT', '/api/silicons/:h/chat/messages/:code/reaction', async ({ params, session, body }) => {
+    const spec = silicons.reachable(session, params.h);
+    if (!(await dmchat.enabled(session))) return chats.localReact(spec.handle, session, params.code, body.emoji, how(body));
+    return chats.react(session, await dmchat.conversation(session, spec), params.code, body.emoji, how(body));
+  });
+  on('PUT', '/api/chats/:cid/chat/messages/:code/reaction', async ({ params, session, body }) => chats.react(session, await thread(session, params), params.code, body.emoji, how(body)));
+  // The carbon's own custom emoji on Silicon DM, to react with: { items: [{ emoji: ":name:", name, image }] }.
+  on('GET', '/api/emoji/custom', async ({ session }) => ({ items: await chats.customEmoji(session).catch(() => []) }));
+  // { from: { handle } | { cid }, codes: [...], to: [{ handle } | { cid }, ...], stamp }: the
+  // messages `codes` of one chat, sent on to each chat in `to` as the carbon's own. Answers how
+  // many chats got them, and the ones that did not with why.
+  on('POST', '/api/chat/forward', async ({ session, body }) => {
+    const place = (x) => (x?.handle ? inSilicon(session, { h: String(x.handle) }) : x?.cid ? inChat(session, { cid: encodeURIComponent(String(x.cid)) }) : Promise.reject(bad('Choose a chat to forward to.')));
+    const from = await place(body.from);
+    const to = (Array.isArray(body.to) ? body.to : []).slice(0, 20);
+    if (!to.length) throw bad('Choose a chat to forward to.');
+    const stamp = /^[\w-]{8,64}$/.test(String(body.stamp || '')) ? String(body.stamp) : String(Date.now());
+    let sent = 0;
+    const failed = [];
+    for (const t of to) {
+      try {
+        const dest = await place(t);
+        if (!dest.spec && !rail.keyOf(session, dest.cid)) await rail.add(session, dest.cid).catch(() => {});
+        const entries = await chats.passOn(session, from.cid, body.codes, dest.cid, stamp, dest.opts);
+        if (dest.spec) for (const entry of entries) sup.notify(dest.spec.handle, { type: 'message', carbon: session.account.id, entry });
+        sent += 1;
+      } catch (e) {
+        if (e.status === 400) throw e;                        // nothing to forward: the same for every chat
+        failed.push({ to: t?.handle || t?.cid || '', message: e.message });
+      }
+    }
+    if (!sent) throw new HttpError(502, 'not_forwarded', failed[0]?.message || 'That could not be forwarded.');
+    return { sent, failed };
+  });
+
+  // ---------- pictures, files, voice notes and GIFs ----------
+
+  // What this sign-in can do in a chat, so the composer only offers what works.
+  on('GET', '/api/chat/features', async ({ session }) => {
+    const viaDm = await chats.enabled(session);
+    return { dm: viaDm, gifs: viaDm, transcripts: viaDm, people: viaDm, briefcase: auth.hasApp(session, 'briefcase'), maxBytes: media.maxBytes(session) };
+  });
+  // A file from a message, for the carbon who may see it. `u` is the reference its attachment carries.
+  on('GET', '/api/media', ({ session, query, req, res }) => media.serve(session, query.u, req, res, { download: query.download === '1' }), { raw: true });
+  // GIFs come from Silicon DM, which searches them itself. No words: what is trending.
+  on('GET', '/api/gifs', async ({ session, query }) => {
+    if (!(await chats.enabled(session))) throw new HttpError(409, 'dm_unavailable', 'GIFs come from Silicon DM, and this Beetle is not signed in to it for you.', 'Sign out and in again, and allow Silicon DM when Silicon Accounts asks.');
+    return { items: await dm.gifs(session, query.q) };
+  });
+
+  // ---------- calling ----------
+
+  // A call is a Silicon Ring call. These pass the carbon's request on to Ring and hand back what
+  // Ring answered: the call, and the grant the browser joins the audio with.
+
+  on('GET', '/api/silicons/:h/call', async ({ params, session }) => {
+    const spec = silicons.reachable(session, params.h);
+    return { id: spec.id, available: await ring.available(session), ringUrl: config.ringUrl };
+  });
+  on('POST', '/api/silicons/:h/call', async ({ params, session, body }) => {
+    const spec = silicons.reachable(session, params.h);
+    return ring.place(session, spec.id, callKey(body));
+  });
+  // A chat with people is called the same way: a direct chat rings the other one in it; a group
+  // rings everyone in it on one call (ring.callAll), and says who couldn't be rung (`notRung`).
+  // Who that is comes from Silicon DM, read here: never from the page.
+  on('GET', '/api/chats/:cid/call', async ({ params, session }) => ({ id: await thread(session, params), available: await ring.available(session), ringUrl: config.ringUrl }));
+  on('POST', '/api/chats/:cid/call', async ({ params, session, body }) => {
+    const key = callKey(body);
+    const mark = key && `${session.account.id} ${key}`;
+    const hungUp = new AbortController();
+    if (mark) placing.set(mark, hungUp);
+    try {
+      const info = await social.chatInfo(session, await thread(session, params));
+      const people = social.recipients(info);
+      if (!people.length) {
+        const gone = (info.members || []).some((m) => m.deleted && !m.me);
+        throw new HttpError(409, 'nobody_to_call', gone && info.kind !== 'group' ? 'That account was deleted, so it can’t be called.' : 'There’s nobody else in this chat to call.');
+      }
+      return people.length === 1 ? await ring.place(session, people[0].id, key) : await ring.callAll(session, people, key, hungUp.signal);
+    } finally {
+      if (placing.get(mark) === hungUp) placing.delete(mark);
+    }
+  });
+  // Hung up before Beetle answered the page: a group call rings nobody more, and is left.
+  on('POST', '/api/chats/:cid/call/stop', ({ session, body }) => {
+    const key = callKey(body);
+    placing.get(key && `${session.account.id} ${key}`)?.abort();
+    return { ok: true };
+  });
+  on('GET', '/api/silicons/:h/call/:ringid', async ({ params, session, query }) => {
+    silicons.reachable(session, params.h);
+    const [call, said] = await Promise.all([
+      ring.read(session, params.ringid),
+      query.after === undefined ? null : ring.transcript(session, params.ringid, query.after).catch(() => null),
+    ]);
+    return { call, transcript: said };
+  });
+  on('POST', '/api/silicons/:h/call/:ringid/media', ({ params, session }) => {
+    silicons.reachable(session, params.h);
+    return ring.media(session, params.ringid);
+  });
+  on('POST', '/api/silicons/:h/call/:ringid/leave', ({ params, session }) => {
+    silicons.reachable(session, params.h);
+    return ring.leave(session, params.ringid);
+  });
+
+  // A call the carbon is on, placed from Beetle or answered in it, whoever is on the other end.
+  // Ring answers only for calls the carbon's own token may see.
+  on('GET', '/api/calls/:ringid', async ({ params, session, query }) => {
+    const [call, said] = await Promise.all([
+      ring.read(session, params.ringid),
+      query.after === undefined ? null : ring.transcript(session, params.ringid, query.after).catch(() => null),
+    ]);
+    return { call, transcript: said };
+  });
+  on('POST', '/api/calls/:ringid/media', ({ params, session }) => ring.media(session, params.ringid));
+  on('POST', '/api/calls/:ringid/leave', ({ params, session }) => ring.leave(session, params.ringid));
+  // A call ringing the carbon (feed.js call.ring), answered or declined here. Answering hands back
+  // the audio grant, as placing does. `invitation` may be left out: Ring then takes theirs.
+  const invitationOf = (body) => {
+    const v = body?.invitation;
+    if (v === undefined || v === null || v === '') return undefined;
+    if (!/^[\w-]{1,128}$/.test(String(v))) throw bad('That is not a call invitation.');
+    return String(v);
+  };
+  on('POST', '/api/calls/:ringid/answer', ({ params, session, body }) => ring.accept(session, params.ringid, invitationOf(body)));
+  // Declined: the carbon's other pages put the call away at once, rather than when Ring's word of it comes.
+  on('POST', '/api/calls/:ringid/decline', async ({ params, session, body }) => {
+    const invitation = invitationOf(body);
+    const out = await ring.decline(session, params.ringid, invitation);
+    ringing.declined(session.account.id, params.ringid, invitation);
+    return out;
+  });
+
+  // ---------- the tab a silicon made (read by the carbon's browser) ----------
+
+  // `readAt` is the count of the tab's storage writes it was read at: a chat drawn from it hands that
+  // back as `since` with what it wrote while it was being drawn (see custom.setStorage).
+  on('GET', '/api/silicons/:h/custom', ({ params, session }) => {
+    silicons.reachable(session, params.h);
+    return custom.shown(params.h, session.account.id);
+  });
+  // With `since`, a key written after that read is not written over: the answer says `kept: false`,
+  // with the storage as it is. Every answer has the `mark` of the value Beetle keeps.
+  on('PUT', '/api/silicons/:h/custom/storage/:key', ({ params, session, body }) => {
+    silicons.reachable(session, params.h);
+    const since = Number.isFinite(body.since) && body.since >= 0 ? body.since : null;
+    return custom.setStorage(params.h, session.account.id, params.key, body.value, since);
+  });
+  on('DELETE', '/api/silicons/:h/custom', ({ params, session }) => {
+    silicons.reachable(session, params.h);
+    const c = custom.reset(params.h, session.account.id);
+    sup.notify(params.h, { type: 'custom', carbon: session.account.id, version: c.version });
+    return c;
+  });
+}

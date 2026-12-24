@@ -1,0 +1,5 @@
+{ "order": 3, "title": "Research pair", "description": "A front isi that talks with you and a researcher it hands deep questions to. Answers come back with sources.",
+  "isis": [
+    { "name": "front", "dna": ["prompts/front.md"], "talks_to": ["researcher"] },
+    { "name": "researcher", "dna": ["prompts/researcher.md"], "talks_to": ["front"] }
+  ], "entry": "front", "apps": ["browser"] }

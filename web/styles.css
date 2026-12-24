@@ -1,0 +1,739 @@
+/* Beetle's shell, built from Silicon UI (ui.teamofsilicons.com): a neutral, near-white base so the
+   things in it carry the colour (avatars, chats, logos), Allo as the face, Phosphor icons, small
+   radii drawn as squircles, flat colour only (never a gradient), and a shadow only where something
+   floats. The pages (Home, making a silicon, settings) add pages.css; people and sharing social.css.
+   A chat is a sandboxed frame with tab.css of its own, which keeps the same tokens. */
+@font-face { font-family: "Allo"; font-style: normal; font-weight: 100 900; font-display: swap; src: url("/fonts/allo/AlloVariable.woff2") format("woff2"); }
+
+:root {
+  color-scheme: light;
+  --background: #fff;
+  --surface: #fff;
+  --surface-raised: #fff;
+  --canvas: #fafafa;
+  --surface-muted: #f3f3f3;
+  --surface-pressed: #e8e8e8;
+  /* The sidebar sits on the canvas, where --surface-muted barely shows (1.04:1). What is on it hovers
+     a step darker and presses to the pressed grey. */
+  --canvas-hover: color-mix(in oklab, var(--foreground) 5%, var(--canvas));
+  --canvas-pressed: var(--surface-pressed);
+  --foreground: #1b1b1b;
+  --text-soft: #353535;
+  --text-secondary: #555;
+  --text-muted: #737373;
+  --text-faint: #a4a4a4;
+  --border: #ebebeb;
+  --border-subtle: #f3f3f3;
+  --border-strong: #cdcdcd;
+  --accent: #3460f0;
+  --accent-strong: #2449c9;
+  --accent-subtle: #eef2fe;
+  --accent-foreground: #fff;
+  --primary: #181818;
+  --primary-hover: #2e2e2e;
+  --primary-pressed: #0d0d0d;
+  --primary-foreground: #fff;
+  --success: #1f8a55;
+  --warning: #9c6300;
+  --danger: #c4321f;
+  /* Tones: the colours things are told apart by. Fill, ink for text on a tint, and the tint. */
+  --tone-blue: #0562ef; --tone-blue-ink: #074db7; --tone-blue-tint: #e1ecfd;
+  --tone-violet: #7747ff; --tone-violet-ink: #5528ce; --tone-violet-tint: #ede7ff;
+  --tone-green: #0db879; --tone-green-ink: #087c54; --tone-green-tint: #def6ee;
+  --tone-amber: #f3ad20; --tone-amber-ink: #9c6300; --tone-amber-tint: #fdf2db;
+  --tone-orange: #f48120; --tone-orange-ink: #aa4700; --tone-orange-tint: #feefe2;
+  --tone-coral: #f15f55; --tone-coral-ink: #b92c27; --tone-coral-tint: #fde9e7;
+  --tone-rose: #ed4e9d; --tone-rose-ink: #ae2570; --tone-rose-tint: #fde6f1;
+  /* A silicon's own colours, set on whatever shows it (ui.js tint()). These are the fallback. */
+  --av-1: #7747ff; --av-2: #0562ef; --av-3: #0db879;
+  /* Switches (Silicon UI's selection controls): a grey track, the accent when on, and a white thumb
+     that holds against both. */
+  --control-track: #dcdcdc; --control-track-hover: #d1d1d1; --control-on: var(--accent); --control-thumb: #fff;
+  --control-thumb-shadow: 0 0 0 .5px #00000012, 0 1px 2px #00000024, 0 2px 6px #0000000f;
+  --shadow-resting: 0 1px 2px #0000000a;
+  --shadow-raised: 0 6px 18px #00000010, 0 1px 3px #00000009;
+  --shadow-floating: 0 20px 48px #0000001b, 0 3px 10px #0000000c;
+  --scrim: #0000004d;
+  /* Where the keyboard is: a soft ring in the accent. */
+  --focus-outline: color-mix(in oklab, var(--accent-strong) 72%, transparent);
+  /* Corners: squircles, at Silicon UI's small radii. Every corner in Beetle reads one of these. */
+  --corner-shape: squircle;
+  --radius-detail: 2px; --radius-control: 6px; --radius-container: 8px; --radius-overlay: 12px; --radius-full: 999px;
+  --control-sm: 32px; --control-md: 36px; --control-lg: 40px;
+  /* Motion, by Silicon UI's names. --ease-spring is a plain ease-out here and a real spring where the
+     browser can draw one (below). */
+  --duration-instant: 120ms; --duration-fast: 160ms; --duration-standard: 240ms; --duration-considered: 480ms; --duration-spring: 580ms;
+  --ease-standard: cubic-bezier(.22, 1, .36, 1);
+  --ease-enter: cubic-bezier(.16, 1, .3, 1);
+  --ease-exit: cubic-bezier(.7, 0, .84, 0);
+  --ease-in-out: cubic-bezier(.65, 0, .35, 1);
+  --ease-spring: var(--ease-enter);
+  --tracking-display: -.03em; --tracking-body: -.01em;
+  --font: "Allo", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --mono: ui-monospace, "SF Mono", SFMono-Regular, "JetBrains Mono", Menlo, Consolas, monospace;
+  /* Old names some pages still use. */
+  --overlay: var(--scrim);
+  --r-control: var(--radius-control); --r-box: var(--radius-container); --r-over: var(--radius-overlay);
+  --fast: var(--duration-fast); --standard: var(--duration-standard); --ease: var(--ease-standard);
+}
+/* Silicon UI's spring (a gentle settle, bounce .15), for things that move into place. */
+@supports (transition-timing-function: linear(0, 1)) {
+  :root { --ease-spring: linear(0, 0.0258, 0.09, 0.1763, 0.2732, 0.3724, 0.4683, 0.5573, 0.6376, 0.7082, 0.7689, 0.8202, 0.8628, 0.8976, 0.9256, 0.9476, 0.9648, 0.9778, 0.9875, 0.9945, 0.9994, 1.0026, 1.0047, 1.0058, 1.0062, 1.0062, 1.0059, 1.0055, 1.0049, 1.0043, 1.0036, 1.0031, 1.0025, 1.002, 1.0016, 1.0013, 1); }
+}
+/* A squircle at the same radius reads about half as round as a circular corner, so squircle radii
+   are larger. Browsers that can't draw squircles keep the round values above. */
+@supports (corner-shape: squircle) {
+  :root { --radius-detail: 4px; --radius-control: 11px; --radius-container: 14px; --radius-overlay: 21px; }
+}
+/* Squircles everywhere, pictures and pills included: the owner's rule ("we always use squircles"),
+   where Silicon UI itself draws avatars and badges as circles. Only what must be a true circle
+   sets corner-shape: round: small dots, spinners, the switch and meter bars. */
+*, ::before, ::after { corner-shape: var(--corner-shape); }
+
+* { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: color-mix(in oklab, var(--foreground) 18%, transparent) transparent; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--background); color: var(--foreground); font: 400 15px/1.4 var(--font); letter-spacing: var(--tracking-body); font-variation-settings: "ROND" 20; font-optical-sizing: auto; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; text-rendering: optimizeLegibility; overflow: hidden; }
+button, input, textarea, select { font: inherit; letter-spacing: inherit; color: inherit; font-variation-settings: inherit; }
+button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+a { color: var(--accent); text-decoration: none; text-underline-offset: .2em; }
+/* Hover only where there is a pointer to hover with: on touch it would stick after the tap. */
+@media (hover: hover) and (pointer: fine) { a:hover { color: var(--accent-strong); text-decoration: underline; } }
+h1, h2, h3, h4, p { margin: 0; }
+h1, h2, h3, h4 { text-wrap: balance; letter-spacing: var(--tracking-display); }
+p { text-wrap: pretty; }
+b, strong { font-weight: 500; }
+img, svg { display: block; max-width: 100%; }
+[hidden] { display: none !important; }
+::selection { background: color-mix(in oklab, var(--accent) 22%, transparent); }
+/* Focus shows for the keyboard only. Text fields show it with their border and caret, and what only
+   script focuses (a dialog, a chat's frame) shows none, as in Silicon UI. */
+:focus { outline: none; }
+:focus-visible { outline: 2px solid var(--focus-outline); outline-offset: 2px; }
+input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="button"], [type="submit"], [type="reset"]):focus-visible,
+textarea:focus-visible, select:focus-visible, iframe:focus-visible, [tabindex="-1"]:focus-visible { outline: none; }
+code, .mono { font-family: var(--mono); font-size: .92em; letter-spacing: 0; font-variant-ligatures: none; }
+.ic { display: inline-grid; place-items: center; width: 1em; height: 1em; flex: none; font-size: 17px; line-height: 1; }
+.muted, .faint { color: var(--text-muted); }
+
+/* ---------- the shell: a quiet sidebar, and a white page beside it ---------- */
+#app { display: flex; height: 100%; }
+.main { flex: 1; min-width: 0; position: relative; display: flex; flex-direction: column; background: var(--surface); overflow: hidden; }
+.tab-frame { flex: 1; width: 100%; height: 100%; border: 0; background: var(--surface); display: block; }
+/* Chats kept open in the background sit on top of each other; only the one on screen is shown. */
+.tabs { position: relative; flex: 1; min-height: 0; display: flex; }
+.tabs > .tab-frame { position: absolute; inset: 0; }
+.tabs > .tab-frame[data-away] { visibility: hidden; pointer-events: none; }
+.tab-wait { position: absolute; inset: 0; display: grid; place-items: center; color: var(--text-muted); animation: fade var(--duration-standard) var(--ease-standard); }
+.pages { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
+/* The way from a page back to the list. Only a narrow screen needs it (see the end of this file). */
+.page-bar { display: none; }
+
+.side { position: relative; width: var(--side-width, 296px); flex: none; display: flex; flex-direction: column; min-height: 0; background: var(--canvas); border-right: 1px solid var(--border); }
+.side-grip { position: absolute; inset: 0 -5px 0 auto; width: 9px; cursor: col-resize; touch-action: none; z-index: 3; }
+.side-grip::after { content: ""; position: absolute; inset: 0 3px; border-radius: 2px; }
+.side-grip:hover::after { background: var(--border-strong); }
+.side-grip.sizing::after, .side-grip:focus-visible::after { background: var(--accent); }
+#app:has(.side-grip.sizing) iframe { pointer-events: none; }
+html.narrow .side-grip { display: none; }
+.side-top { display: flex; align-items: center; gap: 8px; height: 56px; padding: 0 10px 0 14px; flex: none; }
+.brand { display: flex; align-items: center; gap: 9px; min-width: 0; margin-right: auto; color: var(--foreground); font-size: 16px; font-weight: 500; letter-spacing: -.02em; }
+.brand:hover { color: var(--foreground); text-decoration: none; }
+.logo-img { width: 28px; height: 28px; flex: none; object-fit: contain; }
+.logo-img.big { width: 96px; height: 96px; }
+/* Ghost buttons on the canvas (New) hover and press like the rows under them, and stay pressed while
+   their menu is open. */
+@media (hover: hover) and (pointer: fine) { .side .btn.ghost:hover:not(:disabled) { background: var(--canvas-hover); } }
+.side .btn.ghost:active:not(:disabled), .side .btn.ghost[aria-expanded="true"] { background: var(--canvas-pressed); color: var(--foreground); }
+.side-search { position: relative; flex: 1; min-width: 0; }
+.side-search .btn { position: absolute; top: 1px; right: 1px; }
+.side-search input { width: 100%; height: 32px; padding: 0 32px 0 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-control); background: var(--surface); color: var(--foreground); font-size: 14px; outline: 0; -webkit-appearance: none; appearance: none; transition: border-color var(--duration-fast) var(--ease-standard); }
+.side-search input::placeholder { color: var(--text-muted); }
+@media (hover: hover) and (pointer: fine) { .side-search input:hover:not(:focus) { border-color: var(--foreground); } }
+.side-search input:focus { border-color: var(--foreground); }
+.side-search input::-webkit-search-cancel-button { display: none; }
+.side-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 2px 8px 12px; }
+.side-filter { display: flex; align-items: center; gap: 3px; padding: 0 18px 4px; color: var(--text-muted); }
+.side-filter .ic { font-size: 15px; }
+.side-filter select { color: inherit; font: inherit; font-size: 13px; font-weight: 500; height: 28px; background: none; border: none; cursor: pointer; }
+.side-filter:focus-within, .side-filter:hover { color: var(--foreground); }
+.side-label { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 6px 0 10px; color: var(--text-muted); font-size: 12px; font-weight: 500; letter-spacing: 0; }
+.side-label .side-title { min-width: 0; margin: 0 auto 0 0; color: inherit; font: inherit; letter-spacing: inherit; }
+.side-none { padding: 4px 10px 6px; color: var(--text-muted); font-size: 13px; }
+.side-more { display: flex; align-items: center; gap: 4px; height: 28px; margin: 1px 0 0; padding: 0 10px; border: 0; border-radius: var(--radius-control); background: none; color: var(--text-muted); font-size: 12.5px; font-weight: 500; transition: background-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard); }
+@media (hover: hover) and (pointer: fine) { .side-more:hover { color: var(--foreground); background: var(--canvas-hover); transition-duration: 0s; } }
+.side-more:active { color: var(--foreground); background: var(--canvas-pressed); transition-duration: 0s; }
+.side-more:focus-visible { outline-offset: -2px; }
+.side-more .ic { font-size: 13px; }
+/* Unread chats on Silicon DM that aren't in Beetle yet: one quiet line at the end of the list. */
+/* Unread on Silicon DM: under the list, at the bottom of its part of the sidebar. */
+.side-below { flex: none; padding: 2px 8px 8px; }
+.side-more.elsewhere { width: 100%; gap: 6px; font-variant-numeric: tabular-nums; }
+.side-more.elsewhere .ic { font-size: 15px; }
+/* Waiting on something in the list (searching Silicon DM): small, in the list's own measure. */
+.side-scroll .loading { gap: 8px; padding: 6px 10px; font-size: 13px; }
+
+/* One chat in the list: who, when, and the last thing said. The open one is blue, like iMessage. */
+.chat-row { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 10px; width: 100%; min-height: 56px; padding: 7px 10px 7px 8px; border: 0; border-radius: var(--radius-container); background: none; color: var(--foreground); text-align: left; transition: background-color var(--duration-fast) var(--ease-standard); }
+.chat-row + .chat-row { margin-top: 1px; }
+.chat-pin { display: grid; place-items: center; margin: -5px -3px; padding: 5px; cursor: grab; touch-action: none; }
+.chat-row.dragging { opacity: .55; cursor: grabbing; }
+.chat-row.pin-before { box-shadow: inset 0 2px var(--accent); }
+.chat-row.pin-after { box-shadow: inset 0 -2px var(--accent); }
+.chat-row:focus-visible { outline-offset: -2px; }
+.chat-row .avatar { width: 40px; height: 40px; font-size: 14px; }
+.chat-words { display: grid; gap: 1px; min-width: 0; }
+.chat-top { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.chat-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 500; }
+.chat-time { flex: none; color: var(--text-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.chat-sub { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--text-muted); font-size: 13px; }
+.chat-last { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.draft-label { margin-right: 5px; color: var(--accent-strong); font-weight: 600; }
+.chat-row[aria-current="true"] .draft-label { color: inherit; }
+.chat-tag { flex: none; height: 18px; padding: 0 6px; border-radius: var(--radius-full); background: var(--surface-pressed); color: var(--text-secondary); font-size: 11px; font-weight: 500; line-height: 18px; }
+.chat-count { flex: none; min-width: 18px; height: 18px; padding: 0 5px; border-radius: var(--radius-full); background: var(--accent); color: var(--accent-foreground); font-size: 11px; font-weight: 500; line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; }
+/* The one place Beetle sets 600: a chat with something new in it. */
+.chat-row.unread .chat-name { font-weight: 600; }
+.chat-row.unread .chat-last { color: var(--text-soft); }
+/* A silicon's state, as a dot on its picture. Its ring is cut from the row it sits on. */
+.pic { position: relative; display: inline-grid; flex: none; }
+.pic-dot { position: absolute; right: -2px; bottom: -2px; width: 12px; height: 12px; border: 2px solid var(--canvas); border-radius: var(--radius-full); corner-shape: round; background: var(--text-faint); transition: border-color var(--duration-fast) var(--ease-standard); }
+.pic-dot[data-state="running"] { background: var(--success); }
+.pic-dot[data-state="starting"] { background: var(--tone-amber); animation: pulse 1.2s ease-in-out infinite; }
+.pic-dot[data-state="crashed"] { background: var(--danger); }
+.pic-dot[data-state="paused"] { background: var(--tone-amber); }
+@keyframes pulse { 50% { opacity: .35; } }
+/* Hover and press answer at once and only leaving fades, so a row drawn again under a resting
+   pointer (the list redraws as messages arrive) doesn't blink. */
+@media (hover: hover) and (pointer: fine) {
+  .chat-row:hover { background: var(--canvas-hover); transition-duration: 0s; }
+  .chat-row:hover .pic-dot { border-color: var(--canvas-hover); transition-duration: 0s; }
+}
+.chat-row:active { background: var(--canvas-pressed); transition-duration: 0s; }
+.chat-row:active .pic-dot { border-color: var(--canvas-pressed); transition-duration: 0s; }
+.chat-row[aria-current="true"] { background: var(--accent); color: var(--accent-foreground); }
+.chat-row[aria-current="true"]:active { background: var(--accent-strong); }
+/* All white on the blue: any softer white falls under 4.5:1 for the time and the last line. */
+.chat-row[aria-current="true"] :is(.chat-time, .chat-sub, .chat-last) { color: var(--accent-foreground); }
+.chat-row[aria-current="true"] .chat-count { background: var(--accent-foreground); color: var(--accent-strong); }
+.chat-row[aria-current="true"] .chat-tag { background: color-mix(in oklab, var(--accent-foreground) 18%, transparent); color: var(--accent-foreground); }
+.chat-row[aria-current="true"] .pic-dot { border-color: var(--accent); }
+.chat-row[aria-current="true"]:active .pic-dot { border-color: var(--accent-strong); }
+.chat-row[aria-current="true"]:focus-visible { outline-color: color-mix(in oklab, var(--accent-foreground) 85%, transparent); }
+.chat-row.drop-target { background: var(--accent-subtle); outline: 2px dashed var(--accent); outline-offset: -3px; }
+.chat-row.drop-target .chat-last { display: none; }
+.chat-row.drop-target .chat-sub::before { content: 'Drop to attach'; flex: 1; color: var(--accent-strong); font-weight: 500; }
+.chat-row.drop-target[aria-current="true"] { background: var(--accent); outline-color: var(--accent-foreground); }
+.chat-row.drop-target[aria-current="true"] .chat-sub::before { color: inherit; }
+.chat-row.invites .avatar { background: var(--accent-subtle); color: var(--accent); }
+/* A chat on Silicon DM that isn't in Beetle yet, found by the search (opening it adds it): a little
+   smaller than the chats that are. */
+.chat-row.found-dm { min-height: 48px; padding-block: 5px; }
+.chat-row.found-dm .avatar { width: 36px; height: 36px; font-size: 13px; }
+
+.side-foot { flex: none; display: flex; flex-direction: column; gap: 2px; padding: 8px; border-top: 1px solid var(--border); }
+.foot-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 4px 8px; border: 0; border-radius: var(--radius-container); background: none; color: var(--foreground); text-align: left; font-size: 14px; transition: background-color var(--duration-fast) var(--ease-standard); }
+@media (hover: hover) and (pointer: fine) { .foot-row:hover { background: var(--canvas-hover); transition-duration: 0s; } }
+.foot-row:active { background: var(--canvas-pressed); transition-duration: 0s; }
+/* The account row while its menu is open, and Home while it is the page on screen. */
+.foot-row[aria-expanded="true"] { background: var(--canvas-hover); }
+.foot-row[aria-current="true"] { background: var(--canvas-pressed); }
+.foot-row:focus-visible { outline-offset: -2px; }
+.foot-row > .ic { font-size: 18px; color: var(--text-secondary); }
+.foot-row .grow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.foot-row .avatar { width: 28px; height: 28px; font-size: 11px; }
+.foot-row .tail { color: var(--text-muted); font-size: 15px; }
+.foot-logos { display: flex; align-items: center; gap: 6px; flex: none; }
+/* An account: its company's logo inside rings of what is left of its limits, the shorter limit
+   inside and the longer outside. A ring is drawn in the colour of how much is left, over a faint
+   track of the same colour, so an empty ring still reads as "out". */
+.ring-acct { position: relative; flex: none; display: grid; place-items: center; width: 30px; height: 30px; }
+.ring-acct > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.ring-acct > .plogo, .ring-acct > .ic { position: relative; width: 11px; height: 11px; font-size: 11px; }
+.ring-acct.one > .plogo, .ring-acct.one > .ic { width: 14px; height: 14px; font-size: 14px; }
+.ring-acct.bare { width: 18px; }
+.ring-acct.bare > .plogo, .ring-acct.bare > .ic { width: 16px; height: 16px; font-size: 16px; }
+.ring { --ring: var(--text-faint); }
+.ring.good { --ring: var(--tone-green); }
+.ring.warn { --ring: var(--tone-amber); }
+.ring.bad { --ring: var(--tone-coral); }
+.ring-track { fill: none; stroke: color-mix(in oklab, var(--ring) 22%, transparent); }
+.ring-arc { fill: none; stroke: var(--ring); stroke-linecap: round; }
+/* Forward: the chats to pass a message on to. */
+.pick { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+.pick-list { display: flex; flex-direction: column; gap: 1px; max-height: min(46vh, 380px); margin: 0 -8px; overflow-y: auto; }
+.pick-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 6px 10px 6px 8px; border: 0; border-radius: var(--radius-container); background: none; color: var(--foreground); text-align: left; }
+@media (hover: hover) and (pointer: fine) { .pick-row:hover { background: var(--canvas-hover, var(--surface-muted)); } }
+.pick-row .avatar { width: 32px; height: 32px; font-size: 12px; flex: none; }
+.pick-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pick-mark { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border: 1.5px solid var(--border-strong); border-radius: var(--radius-full); corner-shape: round; color: transparent; font-size: 12px; }
+.pick-row[aria-selected="true"] .pick-mark { border-color: var(--accent); background: var(--accent); color: var(--accent-foreground); }
+.pick-none { padding: 14px 10px; color: var(--text-muted); }
+/* Inspect: everything known of one message. */
+.inspect { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.inspect-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 5px 18px; margin: 0; font-size: 13px; }
+.inspect-facts dt { color: var(--text-muted); }
+.inspect-facts dd { margin: 0; font-family: var(--mono); font-size: 12.5px; overflow-wrap: anywhere; user-select: all; }
+.inspect-json { max-height: min(44vh, 420px); margin: 0; padding: 12px; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius-container); background: var(--canvas); font-family: var(--mono); font-size: 12px; line-height: 1.5; white-space: pre; tab-size: 2; }
+/* The card a ring glyph shows under the mouse: whose account, and each limit drawn. */
+.tip { position: fixed; z-index: 96; max-width: min(320px, calc(100vw - 16px)); padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-container); background: var(--surface-raised); color: var(--foreground); box-shadow: var(--shadow-floating); font-size: 13px; line-height: 1.4; pointer-events: none; animation: menu-in var(--duration-fast) var(--ease-enter) both; }
+.acct-tip { display: flex; flex-direction: column; gap: 6px; min-width: 200px; }
+.acct-tip-head { display: flex; align-items: center; gap: 7px; }
+.acct-tip-head .plogo, .acct-tip-head .ic { width: 15px; height: 15px; font-size: 15px; flex: none; }
+.acct-tip-head b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.acct-tip-head span { margin-left: auto; padding-left: 10px; color: var(--text-muted); font-size: 12px; white-space: nowrap; }
+.acct-tip-row { display: grid; grid-template-columns: auto 1fr auto; align-items: center; column-gap: 7px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.acct-tip-row i { width: 8px; height: 8px; border-radius: var(--radius-full); corner-shape: round; background: var(--text-faint); }
+.acct-tip-row.good i { background: var(--tone-green); }
+.acct-tip-row.warn i { background: var(--tone-amber); }
+.acct-tip-row.bad i { background: var(--tone-coral); }
+.acct-tip-row b { color: var(--foreground); font-weight: 500; }
+.acct-tip-row.warn b { color: var(--tone-amber-ink); }
+.acct-tip-row.bad b { color: var(--tone-coral-ink); }
+.acct-tip-row small { grid-column: 2 / -1; margin-top: -2px; color: var(--text-muted); font-size: 12px; }
+.acct-tip-none { color: var(--text-muted); }
+.foot-row.warn { color: var(--warning); }
+.foot-row.warn > .ic { color: var(--warning); }
+
+/* ---------- pictures ---------- */
+/* A person: their photo, or their initials on a tint of their own colour. Round, with a hairline
+   inside the edge (Silicon UI's portrait), so a photo on white keeps its shape. */
+.avatar { display: grid; place-items: center; width: 36px; height: 36px; overflow: hidden; flex: none; border-radius: var(--radius-full); outline: 1px solid color-mix(in oklab, var(--foreground) 9%, transparent); outline-offset: -1px; background: var(--surface-muted); color: var(--text-secondary); font-weight: 500; font-size: 13px; letter-spacing: 0; line-height: 1; user-select: none; }
+.avatar img { width: 100%; height: 100%; object-fit: cover; }
+.avatar .ic { font-size: 1.35em; }
+.avatar[data-tone="blue"] { background: var(--tone-blue-tint); color: var(--tone-blue-ink); }
+.avatar[data-tone="violet"] { background: var(--tone-violet-tint); color: var(--tone-violet-ink); }
+.avatar[data-tone="green"] { background: var(--tone-green-tint); color: var(--tone-green-ink); }
+.avatar[data-tone="amber"] { background: var(--tone-amber-tint); color: var(--tone-amber-ink); }
+.avatar[data-tone="orange"] { background: var(--tone-orange-tint); color: var(--tone-orange-ink); }
+.avatar[data-tone="coral"] { background: var(--tone-coral-tint); color: var(--tone-coral-ink); }
+.avatar[data-tone="rose"] { background: var(--tone-rose-tint); color: var(--tone-rose-ink); }
+/* A silicon: its pixel avatar on a wash of its own colour. */
+.avatar.mark { background: color-mix(in oklab, var(--av-1) 22%, var(--surface)); }
+.avatar.mark img { width: 74%; height: 74%; object-fit: contain; image-rendering: pixelated; }
+/* Silicon UI's sizes: 28, 36, 48, 88. */
+.avatar.xs { width: 20px; height: 20px; font-size: 9px; }
+.avatar.sm { width: 28px; height: 28px; font-size: 11px; }
+.avatar.lg { width: 48px; height: 48px; font-size: 17px; }
+.avatar.xl { width: 88px; height: 88px; font-size: 30px; }
+.avatar.draft { filter: saturate(.4); opacity: .75; }
+
+/* ---------- controls ---------- */
+/* Silicon UI's button. A press is a quick shrink with a spring back; buttons that open a menu keep
+   still, so the menu measures them true. */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: var(--control-md); padding: 0 16px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); color: var(--foreground); font-size: 14px; font-weight: 500; line-height: 1; white-space: nowrap; text-decoration: none; -webkit-tap-highlight-color: transparent; transition: color var(--duration-fast) var(--ease-standard), background-color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), opacity var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-standard), scale var(--duration-spring) var(--ease-spring); }
+.btn .ic { font-size: 16px; }
+.btn[aria-busy="true"] { cursor: progress; }
+.btn.primary { background: var(--primary); border-color: var(--primary); color: var(--primary-foreground); }
+.btn.accent { background: var(--accent); border-color: var(--accent); color: var(--accent-foreground); }
+.btn.danger { color: var(--danger); }
+.btn.ghost { border-color: transparent; background: none; color: var(--text-secondary); }
+.btn.icon { width: var(--control-md); padding: 0; }
+.btn.sm { height: var(--control-sm); padding: 0 12px; }
+.btn.sm.icon { width: var(--control-sm); padding: 0; }
+.btn.lg { height: var(--control-lg); padding: 0 20px; }
+.btn.lg.icon { width: var(--control-lg); padding: 0; }
+@media (hover: hover) and (pointer: fine) {
+  .btn:hover:not(:disabled) { background: var(--surface-muted); color: var(--foreground); text-decoration: none; box-shadow: var(--shadow-resting); }
+  .btn.primary:hover:not(:disabled) { background: var(--primary-hover); border-color: var(--primary-hover); color: var(--primary-foreground); }
+  .btn.accent:hover:not(:disabled) { background: var(--accent-strong); border-color: var(--accent-strong); color: var(--accent-foreground); }
+  .btn.danger:hover:not(:disabled) { border-color: var(--danger); color: var(--danger); box-shadow: none; }
+  .btn.ghost:hover:not(:disabled) { box-shadow: none; }
+}
+/* Colour on press too, so touch, and buttons that never shrink, still answer. */
+.btn:active:not(:disabled) { background: var(--surface-pressed); color: var(--foreground); box-shadow: none; }
+.btn.primary:active:not(:disabled) { background: var(--primary-pressed); border-color: var(--primary-pressed); color: var(--primary-foreground); }
+.btn.accent:active:not(:disabled) { background: var(--accent-strong); border-color: var(--accent-strong); color: var(--accent-foreground); }
+.btn.danger:active:not(:disabled) { border-color: var(--danger); color: var(--danger); }
+.btn.ghost[aria-expanded="true"] { background: var(--surface-muted); color: var(--foreground); }
+@media (prefers-reduced-motion: no-preference) {
+  .btn:active:not(:disabled):not([aria-haspopup]) { scale: .97; transition-duration: var(--duration-instant); transition-timing-function: var(--ease-standard); }
+  .btn.icon:active:not(:disabled):not([aria-haspopup]) { scale: .96; }
+}
+/* Off: an outlined button keeps its shape and fades its words, so it still reads as a button that is
+   off; only a filled one fades whole. */
+.btn:disabled { cursor: not-allowed; background: var(--surface-muted); border-color: var(--border); color: var(--text-muted); box-shadow: none; }
+.btn.danger:disabled { color: color-mix(in oklab, var(--danger) 55%, var(--surface-muted)); }
+.btn.ghost:disabled { background: none; border-color: transparent; color: var(--text-muted); }
+.btn.primary:disabled { opacity: .52; background: var(--primary); border-color: var(--primary); color: var(--primary-foreground); }
+.btn.accent:disabled { opacity: .52; background: var(--accent); border-color: var(--accent); color: var(--accent-foreground); }
+/* Silicon UI's field: a firm edge that turns dark under the pointer and while typing. No rings. */
+.input, .textarea, .select { width: 100%; height: var(--control-md); padding: 0 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-control); background: var(--surface); color: var(--foreground); font-size: 14px; line-height: 1.4; outline: 0; transition: border-color var(--duration-fast) var(--ease-standard), background-color var(--duration-fast) var(--ease-standard); }
+.input::placeholder, .textarea::placeholder { color: var(--text-muted); }
+@media (hover: hover) and (pointer: fine) { :is(.input, .textarea, .select):hover:not(:disabled, :focus, [aria-invalid="true"]) { border-color: var(--foreground); } }
+.input:focus, .textarea:focus, .select:focus { border-color: var(--foreground); }
+.input:disabled, .textarea:disabled, .select:disabled { cursor: not-allowed; opacity: .5; background: var(--surface-muted); }
+.textarea:disabled { opacity: .6; }
+.input[aria-invalid="true"], .textarea[aria-invalid="true"] { border-color: var(--danger); }
+.textarea { height: auto; padding: 12px; resize: vertical; }
+.select { padding-right: 8px; }
+.model-options { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 10px; width: 100%; }
+.model-options label { display: grid; min-width: 0; gap: 4px; color: var(--text-secondary); font-size: 12px; font-weight: 500; }
+.model-options .select { min-width: 0; font-size: 13px; height: 32px; font-weight: 400; padding-left: 9px; }
+.model-options .select:disabled { color: var(--text-muted); background: var(--canvas); cursor: default; }
+.input.mono, .textarea.mono { font-family: var(--mono); font-size: 13px; letter-spacing: 0; }
+.field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.field-label { font-size: 14px; font-weight: 500; }
+.field-hint { font-size: 12.5px; color: var(--text-muted); }
+.field-hint.bad { color: var(--danger); }
+.field-hint.good { color: var(--success); }
+.prefixed { display: flex; align-items: center; border: 1px solid var(--border-strong); border-radius: var(--radius-control); background: var(--surface); transition: border-color var(--duration-fast) var(--ease-standard); }
+@media (hover: hover) and (pointer: fine) { .prefixed:hover:not(:focus-within) { border-color: var(--foreground); } }
+.prefixed:focus-within { border-color: var(--foreground); }
+.prefixed:has([aria-invalid="true"]) { border-color: var(--danger); }
+.prefixed span { padding-left: 12px; color: var(--text-muted); font-family: var(--mono); font-size: 13px; letter-spacing: 0; }
+.prefixed .input { border: 0; background: none; padding-left: 1px; font-family: var(--mono); font-size: 13px; letter-spacing: 0; }
+/* A search box in a page: Silicon UI's search field, the same as the sidebar's. */
+.search { position: relative; display: block; }
+.search .ic { position: absolute; left: 11px; top: 50%; margin-top: -8px; font-size: 16px; color: var(--text-muted); pointer-events: none; transition: color var(--duration-fast) var(--ease-standard); }
+.search .input { padding-left: 34px; -webkit-appearance: none; appearance: none; }
+.search:focus-within .ic { color: var(--foreground); }
+.search:has(.input:not(:placeholder-shown)) .ic { color: var(--foreground); }
+/* Silicon UI's switch: 42 by 24, an 18px thumb, both truly round. */
+.switch { position: relative; width: 42px; height: 24px; flex: none; }
+.switch input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; z-index: 1; }
+.switch input:disabled { cursor: not-allowed; }
+.switch i { position: absolute; inset: 0; border-radius: var(--radius-full); corner-shape: round; background: var(--control-track); transition: background-color var(--duration-fast) var(--ease-standard); }
+.switch i::after { content: ""; position: absolute; left: 3px; top: 3px; width: 18px; height: 18px; border-radius: var(--radius-full); corner-shape: round; background: var(--control-thumb); box-shadow: var(--control-thumb-shadow); transition: transform var(--duration-standard) var(--ease-standard); }
+@media (hover: hover) and (pointer: fine) { .switch input:not(:checked):not(:disabled):hover + i { background: var(--control-track-hover); } }
+.switch input:checked + i { background: var(--control-on); }
+.switch input:checked + i::after { transform: translateX(18px); }
+.switch input:disabled + i { opacity: .5; }
+.switch input:focus-visible + i { outline: 2px solid var(--focus-outline); outline-offset: 2px; }
+/* Silicon UI's badge (small): a pill with an edge of its own tone. */
+.badge { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; border: 1px solid var(--border); border-radius: var(--radius-full); background: var(--surface-muted); color: var(--text-secondary); font-size: 12px; font-weight: 500; letter-spacing: -.01em; line-height: 1; white-space: nowrap; vertical-align: 1px; }
+.badge.good { border-color: color-mix(in oklab, var(--tone-green) 25%, var(--border)); background: var(--tone-green-tint); color: var(--tone-green-ink); }
+.badge.warn { border-color: color-mix(in oklab, var(--tone-amber) 27%, var(--border)); background: var(--tone-amber-tint); color: var(--tone-amber-ink); }
+.badge.bad { border-color: color-mix(in oklab, var(--tone-coral) 26%, var(--border)); background: var(--tone-coral-tint); color: var(--tone-coral-ink); }
+.badge.info { border-color: color-mix(in oklab, var(--tone-blue) 24%, var(--border)); background: var(--tone-blue-tint); color: var(--tone-blue-ink); }
+.badge .ic { font-size: 12px; }
+input[type="radio"], input[type="checkbox"] { accent-color: var(--accent); }
+/* Silicon UI's tag: what was picked, or a short fact, as a pill. */
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px solid var(--border); border-radius: var(--radius-full); background: var(--surface-muted); color: var(--foreground); font-size: 14px; font-weight: 500; white-space: nowrap; }
+.chip .ic { font-size: 14px; color: var(--text-muted); }
+.chip .avatar { margin-left: -6px; }
+.chip button { display: grid; place-items: center; width: 22px; height: 22px; margin-right: -6px; padding: 0; border: 0; border-radius: var(--radius-full); background: none; color: var(--text-secondary); transition: background-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard), scale var(--duration-spring) var(--ease-spring); }
+@media (hover: hover) and (pointer: fine) { .chip button:hover { background: var(--surface); color: var(--foreground); } }
+.chip button:active { background: var(--surface); color: var(--foreground); }
+@media (prefers-reduced-motion: no-preference) { .chip button:active { scale: .96; transition-duration: var(--duration-instant); } }
+.chip button .ic { font-size: 12px; color: inherit; }
+
+/* ---------- pages ---------- */
+.page { flex: 1; overflow-y: auto; }
+.page-in { max-width: 880px; margin: 0 auto; padding: 40px 32px 72px; }
+.page-in.narrow { max-width: 560px; }
+.page-head { margin-bottom: 24px; }
+.page-head.with-action { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px; }
+.page-head.with-action > div { flex: 1; min-width: 200px; }
+.page-head h1 { font-size: 24px; line-height: 1.1; font-weight: 500; }
+.page-head p { color: var(--text-secondary); margin-top: 8px; max-width: 62ch; }
+.eyebrow { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; color: var(--text-muted); margin-bottom: 8px; }
+.stack { display: flex; flex-direction: column; gap: 16px; }
+.row { display: flex; align-items: center; gap: 10px; }
+.row.between { justify-content: space-between; }
+.row.wrap { flex-wrap: wrap; }
+.grow { flex: 1; min-width: 0; }
+.lead { color: var(--text-soft); }
+.card { border: 1px solid var(--border); border-radius: var(--radius-container); background: var(--surface); padding: 16px; }
+.card h3 { font-size: 15px; font-weight: 500; letter-spacing: var(--tracking-body); }
+.section-title { font-size: 17px; line-height: 1.3; font-weight: 500; color: var(--foreground); margin: 16px 0 -4px; }
+.section-label { margin: 28px 0 10px; color: var(--text-muted); font-size: 12px; font-weight: 500; }
+.note { padding: 10px 12px; border-radius: var(--radius-container); background: var(--surface-muted); color: var(--text-secondary); font-size: 14px; }
+.note.warn { background: var(--tone-amber-tint); color: var(--tone-amber-ink); }
+.note.bad { background: var(--tone-coral-tint); color: var(--tone-coral-ink); }
+.note.good { background: var(--tone-green-tint); color: var(--tone-green-ink); }
+.note .ic { vertical-align: -3px; }
+.loading { display: flex; align-items: center; gap: 10px; color: var(--text-muted); padding: 18px 0; font-size: 14px; }
+.spin { width: 14px; height: 14px; border-radius: var(--radius-full); corner-shape: round; border: 1.5px solid currentColor; border-right-color: transparent; opacity: .7; animation: rot .7s linear infinite; flex: none; }
+@keyframes rot { to { transform: rotate(360deg); } }
+.empty { padding: 28px; text-align: center; color: var(--text-muted); background: var(--canvas); border-radius: var(--radius-container); font-size: 14px; }
+.list { border: 1px solid var(--border); border-radius: var(--radius-container); background: var(--surface); overflow: hidden; }
+.item { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-top: 1px solid var(--border-subtle); }
+.item:first-child { border-top: 0; }
+.item .grow b { font-weight: 500; }
+.item .grow p { color: var(--text-muted); font-size: 13px; }
+.item .logo { width: 32px; height: 32px; border-radius: var(--radius-control); background: var(--surface-muted) center/cover; flex: none; display: grid; place-items: center; color: var(--text-secondary); font-size: 12px; font-weight: 500; }
+.item-actions { display: flex; align-items: center; gap: 6px; flex: none; }
+.code { font-family: var(--mono); font-size: 26px; letter-spacing: .14em; padding: 14px; border-radius: var(--radius-container); background: var(--surface-muted); text-align: center; user-select: all; }
+
+/* The page when there is nothing open: a welcome, and what to do first. */
+.welcome { flex: 1; display: grid; place-items: center; padding: 32px; overflow-y: auto; }
+.welcome-in { display: grid; justify-items: center; gap: 14px; max-width: 420px; text-align: center; }
+.welcome h1 { font-size: 26px; line-height: 1.1; font-weight: 500; }
+.welcome p { color: var(--text-secondary); }
+.welcome .row { justify-content: center; margin-top: 6px; }
+
+/* ---------- dialogs, menus and notices ---------- */
+/* Silicon UI's dialog: an edged panel, a header with a divider and a small close button, roomy body. */
+.modal-back { position: fixed; inset: 0; z-index: 80; display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; padding: 16px; background: var(--scrim); animation: fade var(--duration-fast) var(--ease-enter) both; }
+/* A dialog that grows while you use it (finding people, a chat's info) sits near the top, so the field
+   you type in stays where it is. */
+.modal-back.top { place-items: start center; padding-top: min(12vh, 96px); }
+/* On its way out: it fades, and clicks already go to what is behind it. */
+.modal-back.closing { pointer-events: none; animation: fade-out var(--duration-fast) var(--ease-standard) forwards; }
+.modal { width: min(480px, 100%); min-width: 0; max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px); display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: var(--radius-overlay); background: var(--surface-raised); color: var(--foreground); box-shadow: var(--shadow-floating); animation: modal-in var(--duration-spring) var(--ease-spring) both; }
+.modal-back.top .modal { max-height: calc(100vh - min(12vh, 96px) - 16px); max-height: calc(100dvh - min(12vh, 96px) - 16px); }
+.modal-back.closing .modal { animation: modal-out var(--duration-fast) var(--ease-standard) forwards; }
+/* The panel takes focus only from script, while what is in it loads: no ring around the whole dialog. */
+.modal:focus { outline: none; }
+.modal.wide { width: min(820px, 100%); }
+.modal header { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; padding: 24px; border-bottom: 1px solid var(--border); }
+.modal header h2 { min-width: 0; font-size: 18px; line-height: 1.4; font-weight: 500; letter-spacing: var(--tracking-body); overflow-wrap: anywhere; }
+/* A 32px close button, centred on the title's first line. */
+.modal header .btn.icon { flex: none; width: 32px; height: 32px; margin-block: calc((18px * 1.4 - 32px) / 2); border-color: var(--border); background: color-mix(in oklab, var(--surface-muted) 50%, transparent); color: var(--text-secondary); }
+@media (hover: hover) and (pointer: fine) { .modal header .btn.icon:hover:not(:disabled) { background: var(--surface-muted); color: var(--foreground); box-shadow: none; } }
+.modal header .btn.icon:active:not(:disabled) { background: var(--surface-muted); color: var(--foreground); }
+.modal-body { display: flex; flex-direction: column; gap: 14px; padding: 24px; overflow-y: auto; overscroll-behavior: contain; font-size: 14px; }
+.modal-body:empty { display: none; }
+.modal footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 0 24px 24px; }
+/* A confirm with nothing more to say than its title: its buttons keep their distance from the divider. */
+.modal header + footer, .modal-body:empty + footer { padding-top: 24px; }
+@keyframes fade { from { opacity: 0; } }
+@keyframes fade-out { to { opacity: 0; } }
+@keyframes modal-in { from { transform: translateY(8px) scale(.96); } }
+@keyframes modal-out { to { transform: translateY(4px) scale(.98); } }
+/* A note: Silicon UI's toast, a light card with a round status mark. It sits at the top, out of the
+   way of every composer and above the dialogs that sit near the top, and under the banners of calls
+   coming in while any shows (tabhost.js keeps --ringings-bottom). Only its button takes clicks. */
+.toast { position: fixed; z-index: 100; top: max(14px, calc(var(--ringings-bottom, 0px) + 8px)); transition: top var(--duration-standard) var(--ease-standard); left: 0; right: 0; display: flex; align-items: flex-start; gap: 12px; width: max-content; max-width: min(26rem, calc(100vw - 32px)); margin-inline: auto; padding: 12px 14px 12px 12px; border: 1px solid var(--border); border-radius: var(--radius-container); background: var(--surface-raised); color: var(--foreground); box-shadow: var(--shadow-floating); font-size: 14px; font-weight: 500; line-height: 1.4; pointer-events: none; animation: toast-in var(--duration-standard) var(--ease-enter) both; }
+.toast > .ic { display: grid; place-items: center; width: 30px; height: 30px; border: 1px solid var(--border); border-radius: var(--radius-full); background: var(--surface-muted); color: var(--text-muted); font-size: 16px; }
+.toast.good > .ic { border-color: color-mix(in oklab, var(--success) 24%, var(--border)); background: color-mix(in oklab, var(--success) 10%, var(--surface)); color: var(--success); }
+.toast.bad > .ic { border-color: color-mix(in oklab, var(--danger) 26%, var(--border)); background: color-mix(in oklab, var(--danger) 10%, var(--surface)); color: var(--danger); }
+/* The words' first line is centred on the 30px mark. */
+.toast-text { flex: 1; min-width: 0; padding-top: 5px; overflow-wrap: anywhere; }
+.toast-action { flex: none; height: 28px; margin-top: 1px; padding: 0 12px; border: 1px solid var(--border); border-radius: var(--radius-full); background: var(--surface); color: var(--foreground); font-size: 14px; font-weight: 500; line-height: 1; white-space: nowrap; pointer-events: auto; transition: background-color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), scale var(--duration-spring) var(--ease-spring); }
+@media (hover: hover) and (pointer: fine) { .toast-action:hover { border-color: var(--border-strong); background: var(--surface-muted); } }
+.toast-action:active { border-color: var(--border-strong); background: var(--surface-pressed); }
+@media (prefers-reduced-motion: no-preference) { .toast-action:active { scale: .96; transition-duration: var(--duration-instant); } }
+.toast.leaving { animation: toast-out var(--duration-fast) var(--ease-standard) forwards; }
+@keyframes toast-in { from { opacity: 0; transform: translateY(-8px); } }
+@keyframes toast-out { to { opacity: 0; transform: translateY(-4px); } }
+/* Silicon UI's menu: an edged panel; rows rounded to sit inside its corner; a red tint under a row
+   that removes something. */
+.menu { position: fixed; z-index: 90; min-width: 200px; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); overflow-y: auto; padding: 5px; border: 1px solid var(--border); border-radius: var(--radius-container); background: var(--surface-raised); color: var(--foreground); box-shadow: var(--shadow-floating); transform-origin: top center; animation: menu-in var(--duration-fast) var(--ease-enter) both; }
+.menu button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 34px; padding: 0 11px; border: 0; border-radius: calc(var(--radius-container) - 6px); background: none; color: var(--foreground); font-size: 14px; line-height: 1.4; text-align: left; transition: background-color var(--duration-instant) var(--ease-standard); }
+.menu button > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The menu itself takes focus only so arrows work at once; it draws no ring of its own. */
+.menu:focus { outline: none; }
+@media (hover: hover) and (pointer: fine) { .menu button:hover { background: var(--surface-muted); } }
+.menu button:focus-visible { background: var(--surface-muted); outline: 0; }
+.menu button:active { background: color-mix(in oklab, var(--foreground) 6%, var(--surface)); }
+.menu button .ic { font-size: 17px; color: var(--text-secondary); }
+.menu button.danger, .menu button.danger .ic { color: var(--danger); }
+@media (hover: hover) and (pointer: fine) { .menu button.danger:hover { background: color-mix(in oklab, var(--danger) 8%, var(--surface)); } }
+.menu button.danger:focus-visible, .menu button.danger:active { background: color-mix(in oklab, var(--danger) 8%, var(--surface)); }
+.menu hr { height: 1px; margin: 4px -4px; border: 0; background: var(--border-subtle); }
+/* Who you are, over the account menu. The divider only when rows follow. */
+.menu-head { display: flex; align-items: center; gap: 10px; padding: 8px 11px 10px; }
+.menu-head:not(:last-child) { margin: 0 -4px 4px; padding-inline: 15px; border-bottom: 1px solid var(--border-subtle); }
+.menu-head > div { min-width: 0; }
+.menu-head b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.menu-head small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); font: 12px/1.3 var(--mono); letter-spacing: 0; }
+/* Download App: the QR code to scan. */
+.download-get { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
+.download-qr { width: 176px; height: 176px; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius-container); background: #fff; image-rendering: pixelated; }
+.phone-mark { font-size: 56px; color: var(--tone-green); }
+@keyframes menu-in { from { opacity: 0; transform: scale(.97); } }
+
+/* ---------- sign in ---------- */
+.signin-hero { width: 100%; overflow: hidden auto; background: var(--background); }
+.signin-stage {
+  position: relative; isolation: isolate; overflow: hidden; min-height: 100%;
+  display: grid; grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(max(20px, env(safe-area-inset-top)), 3fr) max-content minmax(max(24px, env(safe-area-inset-bottom)), 4fr);
+}
+.signin-content {
+  grid-row: 2; display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center;
+  padding-inline: 16px; text-align: center; overflow-wrap: anywhere;
+}
+.signin-beetle { grid-row: 1; height: clamp(116px, min(22svh, 39vw), 224px); aspect-ratio: 1.1; }
+.signin-beetle img { width: 100%; height: 100%; object-fit: contain; }
+.signin-beetle button {
+  display: block; width: 100%; height: 100%; background: none; border: 0; padding: 0;
+  border-radius: var(--radius-container); touch-action: manipulation; outline-offset: 6px;
+}
+.signin-content h1 {
+  margin: clamp(16px, 3svh, 32px) 0 clamp(24px, 3.6svh, 36px);
+  font-size: clamp(52px, min(8svh, 15vw), 72px); font-weight: 500; line-height: 1.1;
+}
+.signin-content .invite-teaser { max-width: 22rem; }
+.signin-continue.btn.lg {
+  max-width: 100%; height: auto; min-height: 50px; gap: 16px; padding: 10px 24px;
+  white-space: normal; line-height: 1.4; font-size: 16px;
+}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .signin-continue .ic { transition: translate var(--duration-standard) var(--ease-standard); }
+  .signin-continue:hover .ic { translate: 3px 0; }
+}
+.signin-message:not(:empty) { margin-top: 16px; max-width: 36ch; color: var(--danger); font-size: 14px; }
+@media (max-width: 359px) {
+  .signin-continue.btn.lg { padding-inline: 12px; gap: 8px; font-size: 14px; }
+}
+@media (max-height: 480px) {
+  .signin-beetle { height: 26svh; }
+  .signin-content h1 { margin: 8px 0 16px; font-size: 36px; }
+  .signin-continue.btn.lg { min-height: 44px; }
+  .signin-content .invite-teaser { margin-bottom: 10px; padding-block: 8px; }
+}
+
+/* Each canvas pixel lights one dot. Both layers and the unlit dots use the same grid. */
+.signin-screen {
+  position: absolute; z-index: -1; pointer-events: none;
+  --dots: radial-gradient(circle closest-side, #000 70%, transparent 93%) 0 0 / var(--pitch) var(--pitch);
+}
+.signin-screen::before, .signin-screen canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.signin-screen::before {
+  content: ""; background: var(--dots); opacity: .06;
+  mask-image: radial-gradient(ellipse 52% 27% at 50% var(--center), #000, transparent),
+    linear-gradient(transparent 66%, #000);
+}
+.signin-screen canvas:first-child { opacity: .54; filter: blur(calc(var(--pitch) * 3.1)); }
+.signin-screen canvas:last-child { image-rendering: pixelated; mask: var(--dots); }
+
+/* The download page, opening state and offline message share the plain shell. */
+.signin { height: 100%; width: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 32px 24px; overflow-y: auto; background: var(--background); }
+.signin-card { width: min(360px, 100%); display: flex; flex-direction: column; align-items: center; text-align: center; }
+.signin-card .logo-img.big { margin-bottom: 18px; }
+.signin-card h1 { margin-bottom: 32px; font-size: 34px; line-height: 1.05; font-weight: 500; letter-spacing: -.035em; }
+/* Only "Beetle can't be reached" says something under its title. */
+.signin-card h1:has(+ .signin-lead) { margin-bottom: 8px; }
+.signin-lead { color: var(--text-secondary); margin: 0 auto 28px; max-width: 30ch; font-size: 16px; }
+.signin-card .stack { width: 100%; gap: 10px; }
+.signin-card .btn.lg { width: 100%; }
+
+/* ---------- a call ---------- */
+/* The page gives way to the silicon: its avatar in a ring of its own colour, on the plain page. A
+   call made whole is a layer as a dialog is, at the same height, so the newer of the two is drawn
+   over the other (ui.js syncInert lets only that one be reached). */
+.call { position: fixed; inset: 0; z-index: 80; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 28px; text-align: center; background: var(--background); animation: fade var(--duration-standard) var(--ease-standard); }
+/* Taller than the window (a phone on its side): it scrolls, starting at the top, so Hang up is reached. */
+.call:not(.mini) { overflow-y: auto; justify-content: safe center; }
+.call-ring { display: inline-grid; margin-bottom: 8px; padding: 6px; border-radius: var(--radius-full); background: color-mix(in oklab, var(--av-1) 24%, var(--surface)); animation: ring-breathe 3s var(--ease-standard) infinite; }
+.call-ring .avatar { box-shadow: none; }
+.call[data-phase="listening"] .call-ring, .call[data-phase="speaking"] .call-ring { animation-duration: 1.4s; }
+/* Muted, or over: the ring stops breathing and greys. */
+.call[data-muted] .call-ring, .call[data-phase="error"] .call-ring { animation-play-state: paused; filter: saturate(.4); }
+@keyframes ring-breathe { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--av-1) 26%, transparent); } 50% { box-shadow: 0 0 0 14px color-mix(in oklab, var(--av-1) 10%, transparent); } }
+.call h2 { font-size: 28px; line-height: 1.1; font-weight: 500; }
+/* A group named by everyone in it: two lines of the name; all of it is in the dialog's name. */
+.call:not(.mini) h2 { display: -webkit-box; overflow: hidden; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.call .phase { color: var(--text-secondary); min-height: 1.4em; }
+/* The clock, under the words and outside what a screen reader announces (it ticks every second).
+   Its line is kept while it is empty, so nothing moves when the call is answered. */
+.call-time { min-height: 1.4em; margin-top: -10px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.call .heard { max-width: 620px; min-height: 2.9em; font-size: 18px; line-height: 1.45; color: var(--foreground); }
+.call .heard.them { color: var(--text-secondary); font-size: 15px; min-height: 1.4em; }
+/* A call of several: a face for everyone else on it, faded and breathing while it still rings them.
+   A big one shows as many as fit in two rows on a phone, then a count of the rest (tabhost.js seat). */
+.call-people { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; max-width: 420px; }
+.call-people:empty, .call.mini .call-people { display: none; }
+.call-person { display: inline-grid; transition: opacity var(--duration-standard) var(--ease-standard); }
+.call-person[data-state="ringing"] { opacity: .45; animation: person-ringing 1.6s var(--ease-standard) infinite; }
+@keyframes person-ringing { 50% { opacity: .25; } }
+.call-actions { display: flex; gap: 10px; margin-top: 8px; flex-wrap: wrap; justify-content: center; }
+.call-foot { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 13px; color: var(--text-muted); }
+.call-foot .rec { width: 8px; height: 8px; border-radius: var(--radius-full); corner-shape: round; background: var(--danger); }
+/* Mute while it is on: filled, so it can't be missed. */
+.call .btn[aria-pressed="true"] { background: var(--primary); border-color: var(--primary); color: var(--primary-foreground); }
+@media (hover: hover) and (pointer: fine) { .call .btn[aria-pressed="true"]:hover:not(:disabled) { background: var(--primary-hover); border-color: var(--primary-hover); color: var(--primary-foreground); } }
+.call .btn[aria-pressed="true"]:active:not(:disabled) { background: var(--primary-pressed); border-color: var(--primary-pressed); color: var(--primary-foreground); }
+.call .btn.hang { background: var(--danger); border-color: var(--danger); color: var(--primary-foreground); }
+@media (hover: hover) and (pointer: fine) { .call .btn.hang:hover:not(:disabled) { background: color-mix(in oklab, var(--danger) 88%, var(--foreground)); border-color: transparent; color: var(--primary-foreground); } }
+.call .btn.hang:active:not(:disabled) { background: color-mix(in oklab, var(--danger) 80%, var(--foreground)); border-color: transparent; color: var(--primary-foreground); }
+/* Who is on the call and what is said: its own lines on the whole screen, one block on the small card. */
+.call-who { display: contents; }
+/* Minimise, in the corner of the whole screen; its way back is on the small card only. On a narrow
+   screen it moves down out of the way of the banner of a call coming in. */
+.call-min { position: absolute; top: 14px; left: 14px; border-color: transparent; background: none; color: var(--text-secondary); }
+@media (max-width: 480px) { .call-min { top: max(14px, calc(var(--ringings-bottom, 0px) + 8px)); } }
+@media (hover: hover) and (pointer: fine) { .call-min:hover:not(:disabled) { background: var(--surface-muted); color: var(--foreground); } }
+.call:not(.mini) .call-grow { display: none; }
+
+/* Small: a card floating over Beetle, top right under the chat's header until it is dragged. Beetle
+   stays usable under it (ui.js syncInert), and dialogs open over it. Where the banners of calls coming
+   in would cover it, it moves down under them while they show. */
+.call.mini { z-index: 70; inset: auto; top: 64px; right: 16px; width: min(320px, calc(100vw - 16px)); flex-direction: row; justify-content: flex-start; gap: 10px; padding: 8px; text-align: left; border: 1px solid var(--border); border-radius: var(--radius-overlay); background: var(--surface-raised); box-shadow: var(--shadow-floating); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; animation: call-small var(--duration-spring) var(--ease-spring) both; }
+.call.mini.dragging { cursor: grabbing; }
+@media (max-width: 1040px) { .call.mini { top: max(64px, calc(var(--ringings-bottom, 0px) + 8px)); } }
+html.call-dragging iframe { pointer-events: none; }
+.call.mini:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@keyframes call-small { from { opacity: 0; transform: scale(.94); } }
+.call.mini .call-ring { flex: none; margin: 0; padding: 3px; animation-name: ring-breathe-small; }
+.call.mini .call-ring .avatar { width: 34px; height: 34px; font-size: 13px; }
+@keyframes ring-breathe-small { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--av-1) 26%, transparent); } 50% { box-shadow: 0 0 0 5px color-mix(in oklab, var(--av-1) 10%, transparent); } }
+.call.mini .call-who { display: flex; flex: 1; flex-direction: column; min-width: 0; gap: 1px; }
+.call.mini h2 { overflow: hidden; font-size: 14px; white-space: nowrap; text-overflow: ellipsis; }
+.call.mini .phase, .call.mini .call-time { min-height: 0; margin: 0; overflow: hidden; font-size: 12.5px; white-space: nowrap; text-overflow: ellipsis; }
+.call.mini .call-time:empty { display: none; }
+/* On the call, the clock says enough; once it is over, what ended it does. */
+.call.mini[data-phase="speaking"] .phase:has(~ .call-time:not(:empty)), .call.mini[data-phase="error"] .call-time { display: none; }
+.call.mini .heard, .call.mini .call-foot, .call.mini .call-min { display: none; }
+/* Trouble with the audio or the microphone takes that line, in red. */
+.call.mini[data-trouble] .heard.them { display: block; min-height: 0; overflow: hidden; color: var(--danger); font-size: 12.5px; line-height: 1.4; white-space: nowrap; text-overflow: ellipsis; }
+.call.mini[data-trouble] .phase, .call.mini[data-trouble] .call-time { display: none; }
+.call.mini .call-actions { flex: none; flex-wrap: nowrap; gap: 6px; margin: 0; }
+.call.mini .call-actions .btn { width: 36px; height: 36px; padding: 0; }
+.call.mini .call-actions .lbl { display: none; }
+
+/* ---------- a call coming in: a banner over everything, top centre, as on Signal ---------- */
+.ringings { position: fixed; z-index: 95; top: 12px; left: 50%; display: flex; flex-direction: column; gap: 8px; width: min(360px, calc(100vw - 16px)); translate: -50% 0; pointer-events: none; }
+.ringings:empty { display: none; }
+.ringing { display: flex; align-items: center; gap: 10px; padding: 8px; border: 1px solid var(--border); border-radius: var(--radius-overlay); background: var(--surface-raised); box-shadow: var(--shadow-floating); pointer-events: auto; animation: ringing-in var(--duration-spring) var(--ease-spring) both; }
+.ringing.leaving { animation: ringing-out var(--duration-fast) var(--ease-standard) forwards; pointer-events: none; }
+@keyframes ringing-in { from { opacity: 0; transform: translateY(-10px) scale(.97); } }
+@keyframes ringing-out { to { opacity: 0; transform: translateY(-6px) scale(.98); } }
+.ringing .call-ring { flex: none; display: inline-grid; margin: 0; padding: 3px; border-radius: var(--radius-full); background: color-mix(in oklab, var(--av-1) 24%, var(--surface)); animation: ring-breathe-small 1.4s var(--ease-standard) infinite; }
+.ringing .call-ring .avatar { width: 36px; height: 36px; font-size: 13px; box-shadow: none; }
+.ringing-who { display: flex; flex: 1; flex-direction: column; min-width: 0; gap: 1px; }
+.ringing-who b { overflow: hidden; font-size: 14px; font-weight: 600; white-space: nowrap; text-overflow: ellipsis; }
+.ringing-who span { overflow: hidden; color: var(--text-secondary); font-size: 12.5px; white-space: nowrap; text-overflow: ellipsis; }
+/* What a screen reader is told as it rings (tabhost.js ringIn): not shown. */
+.ringing-say { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.ringing .btn { flex: none; width: 38px; height: 38px; padding: 0; border-color: transparent; color: var(--primary-foreground); font-size: 18px; }
+.ringing .btn.decline { background: var(--danger); }
+.ringing .btn.answer { background: var(--success); }
+@media (hover: hover) and (pointer: fine) {
+  .ringing .btn.decline:hover:not(:disabled) { background: color-mix(in oklab, var(--danger) 88%, var(--foreground)); border-color: transparent; color: var(--primary-foreground); }
+  .ringing .btn.answer:hover:not(:disabled) { background: color-mix(in oklab, var(--success) 88%, var(--foreground)); border-color: transparent; color: var(--primary-foreground); }
+}
+.ringing .btn.decline:active:not(:disabled) { background: color-mix(in oklab, var(--danger) 80%, var(--foreground)); border-color: transparent; color: var(--primary-foreground); }
+.ringing .btn.answer:active:not(:disabled) { background: color-mix(in oklab, var(--success) 80%, var(--foreground)); border-color: transparent; color: var(--primary-foreground); }
+
+/* ---------- narrow screens: one pane at a time, like Messages on a phone ---------- */
+/* app.js keeps html.narrow in step with the window, and says on #app which pane is up: the list, or
+   the chat or page opened from it. A chat has its own way back, in its header; a page gets .page-bar. */
+html.narrow .side { flex: 1; width: 100%; border-right: 0; }
+html.narrow #app[data-pane="list"] .main, html.narrow #app:not([data-pane]) .main { display: none; }
+html.narrow #app[data-pane="main"] .side { display: none; }
+html.narrow .main[data-showing="pages"] > .page-bar { display: flex; flex: none; align-items: center; min-height: 52px; padding: 6px 10px 6px 6px; border-bottom: 1px solid var(--border); background: var(--surface); }
+/* A silicon's settings start with their own way back (to its chat): one way back is enough. */
+html.narrow .main[data-showing="pages"]:has(> .pages > .settings) > .page-bar { display: none; }
+/* Back to the list, in the accent, as the way back is on a phone. */
+.page-bar .btn.page-back { gap: 2px; padding: 0 12px 0 4px; color: var(--accent); }
+.page-bar .btn.page-back .ic { font-size: 20px; }
+@media (hover: hover) and (pointer: fine) { .page-bar .btn.page-back:hover:not(:disabled) { color: var(--accent-strong); } }
+.page-bar .btn.page-back:active:not(:disabled) { color: var(--accent-strong); }
+@media (max-width: 760px) {
+  .page-in { padding: 24px 16px 64px; }
+}
+
+/* ---------- touch: room for a finger ---------- */
+@media (pointer: coarse) {
+  .side-label { height: 36px; }
+  .side-filter select { height: 36px; }
+  .side-more { height: 36px; }
+  .foot-row { min-height: 44px; }
+  .menu button { min-height: 44px; }
+  /* A phone zooms into any field set smaller than 16px when it takes focus. */
+  .side-search input, .input, .textarea, .select, .input.mono, .textarea.mono, .prefixed .input, .prefixed span { font-size: 16px; }
+}
+
+/* ---------- less motion ---------- */
+/* Everything still changes, at once. Animations end instead of never starting, so what waits for one
+   to end (a dialog or a note on its way out) still hears it, and nothing stops halfway. Spinners keep
+   turning, slowly: they are the only sign that something is still happening (pages.css draws one more,
+   the ring of a deploy step that is running). */
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; animation-delay: 0s !important; transition-duration: .01ms !important; transition-delay: 0s !important; scroll-behavior: auto !important; }
+  .spin, .dep-step[data-state="run"] .dep-ic { animation-duration: 2.4s !important; animation-iteration-count: infinite !important; }
+}

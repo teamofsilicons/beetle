@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Beetle flow today</title>
+<style>
+/* Beetle's own look: flat neutral page, near-black ink, blue accent, Allo. Light only, as Beetle is.
+   Layout: one column. The chart first, then each screen as a row: words on the left, screenshot on the right. */
+@font-face { font-family: "Allo"; font-style: normal; font-weight: 100 900; font-display: swap; src: url("fonts/AlloVariable.woff2") format("woff2"); }
+:root {
+  color-scheme: light;
+  --canvas: #f8f8f8;
+  --surface: #ffffff;
+  --surface-muted: #f1f1f1;
+  --ink: #1b1b1b;
+  --ink-soft: #505050;
+  --ink-muted: #6b6b6b;
+  --border: #e4e4e4;
+  --border-strong: #c4c4c4;
+  --accent: #3460f0;
+  --accent-subtle: #eef2fe;
+  --warning: #8f560d;
+  --warning-subtle: #fbf3e6;
+  --success: #2b7148;
+  --success-subtle: #e9f4ee;
+  --font: "Allo", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+body { margin: 0; background: var(--canvas); color: var(--ink); font: 400 16px/1.5 var(--font); letter-spacing: -.01em; font-variation-settings: "ROND" 20; -webkit-font-smoothing: antialiased; }
+main { max-width: 1180px; margin: 0 auto; padding: 48px 24px 96px; display: flex; flex-direction: column; gap: 56px; }
+h1, h2, h3 { margin: 0; text-wrap: balance; letter-spacing: -.02em; }
+h1 { font-size: 34px; line-height: 1.15; font-weight: 650; }
+h2 { font-size: 22px; line-height: 1.25; font-weight: 650; }
+h3 { font-size: 18px; line-height: 1.3; font-weight: 650; }
+p { margin: 0; }
+code { font-family: var(--mono); font-size: .9em; letter-spacing: 0; }
+a { color: var(--accent); }
+a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
+
+.top { display: flex; flex-direction: column; gap: 14px; }
+.top p { max-width: 68ch; color: var(--ink-soft); font-size: 17px; }
+.eyebrow { font-size: 13px; color: var(--ink-muted); }
+.section { display: flex; flex-direction: column; gap: 20px; }
+.section > p { max-width: 68ch; color: var(--ink-soft); }
+
+/* the chart */
+.chart { margin: 0; display: flex; flex-direction: column; gap: 12px; }
+.chart-box { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 16px; overflow-x: auto; }
+.chart svg { display: block; width: 100%; min-width: 940px; height: auto; color: var(--ink); font-family: var(--font); }
+.chart figcaption { color: var(--ink-muted); font-size: 14px; max-width: 78ch; }
+.n rect { fill: var(--surface); stroke: var(--border-strong); stroke-width: 1.2; }
+.n text { font-size: 13px; font-weight: 600; fill: currentColor; }
+.n .sub { font-size: 11px; font-weight: 400; fill: var(--ink-muted); }
+.n .badge { fill: var(--accent); }
+.n .num { fill: #fff; font-size: 11px; font-weight: 650; }
+a.n:hover rect, a.n:focus-visible rect { stroke: var(--accent); stroke-width: 1.8; }
+a.n { cursor: pointer; text-decoration: none; }
+.ext rect { fill: var(--canvas); stroke: var(--ink-muted); stroke-dasharray: 5 4; }
+.grp { fill: var(--surface-muted); stroke: var(--border); }
+.grp-dash { fill: none; stroke: var(--border-strong); stroke-dasharray: 3 4; }
+.wire { fill: none; stroke: currentColor; stroke-width: 1.3; }
+.lbl { font-size: 11px; fill: var(--ink-soft); }
+.lane { font-size: 11px; font-weight: 650; letter-spacing: .08em; fill: var(--ink-muted); }
+
+/* the screens */
+.screens { display: flex; flex-direction: column; gap: 20px; }
+.phase { display: flex; align-items: baseline; gap: 12px; padding-top: 16px; border-top: 1px solid var(--border); }
+.phase h3 { font-size: 13px; font-weight: 650; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-muted); }
+.screen { display: grid; grid-template-columns: minmax(0, 320px) minmax(0, 1fr); gap: 28px; align-items: start; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 24px; scroll-margin-top: 16px; }
+.screen:target { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-subtle); }
+.words { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.step { flex: none; width: 28px; height: 28px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 13px; font-weight: 650; display: grid; place-items: center; font-variant-numeric: tabular-nums; }
+.tag { font-size: 12px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); color: var(--ink-muted); white-space: nowrap; }
+.tag.live { background: var(--success-subtle); border-color: transparent; color: var(--success); }
+.tag.local { background: var(--warning-subtle); border-color: transparent; color: var(--warning); }
+.words dl { margin: 0; display: flex; flex-direction: column; gap: 10px; }
+.words dt { font-size: 12px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-muted); }
+.words dd { margin: 2px 0 0; color: var(--ink-soft); font-size: 15px; }
+.shot { margin: 0; min-width: 0; }
+.shot img { display: block; max-width: 100%; height: auto; border: 1px solid var(--border); border-radius: 10px; background: var(--canvas); }
+@media (max-width: 860px) { .screen { grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 16px; } main { padding: 32px 16px 64px; gap: 40px; } h1 { font-size: 28px; } }
+
+/* lists at the end */
+.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 24px; display: flex; flex-direction: column; gap: 14px; }
+.card ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 10px; color: var(--ink-soft); font-size: 15px; }
+.card li b { color: var(--ink); font-weight: 600; }
+.where { font-size: 12px; color: var(--ink-muted); white-space: nowrap; }
+</style>
+</head>
+<body>
+<main>
+
+<header class="top">
+  <span class="eyebrow">beetles.teamofsilicons.com · walked on 6 December 2026</span>
+  <h1>Beetle flow today</h1>
+  <p>This is what a person goes through in Beetle right now, from the sign-in card to talking with a silicon and changing it later. The chart shows the paths. Below it, each numbered box has its screenshot, what you do there and what Beetle does next.</p>
+  <p>Screens marked <span class="tag live">Live site</span> are the real site with catso-doggy. Screens marked <span class="tag local">Local copy</span> are the same code run on this Mac with a throwaway silicon called Juno, so that no real Silicon account was made for the walk-through.</p>
+</header>
+
+<section class="section" aria-labelledby="chart-title">
+  <h2 id="chart-title">The flow</h2>
+  <figure class="chart">
+    <div class="chart-box">
+      <svg viewBox="0 0 1080 632" role="img" aria-label="Beetle's flow: sign in through Silicon Accounts, create a silicon in six steps (identity, base, genes, apps, models, deploy), then chat with it, call it, and change it in settings. Provider sign-in and the first approval happen on other sites.">
+        <defs>
+          <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker>
+        </defs>
+
+        <text class="lane" x="1060" y="24" text-anchor="end">GET IN</text>
+        <text class="lane" x="1060" y="222" text-anchor="end">MAKE A SILICON</text>
+        <text class="lane" x="1060" y="436" text-anchor="end">LIVE WITH IT</text>
+
+        <!-- wires -->
+        <path class="wire" d="M188,110 H300" marker-end="url(#ah)"/>
+        <text class="lbl" x="244" y="102" text-anchor="middle">not signed in</text>
+        <path class="wire" d="M448,110 H560" marker-end="url(#ah)"/>
+        <text class="lbl" x="504" y="102" text-anchor="middle">Sign in</text>
+        <path class="wire" d="M644,84 C644,36 114,36 114,84" marker-end="url(#ah)"/>
+        <text class="lbl" x="379" y="40" text-anchor="middle">comes back signed in</text>
+
+        <path class="wire" d="M114,136 V258" marker-end="url(#ah)"/>
+        <text class="lbl" x="124" y="200">signed in, no silicon yet</text>
+        <path class="wire" d="M40,122 H20 V478 H40" marker-end="url(#ah)"/>
+        <text class="lbl" x="13" y="300" text-anchor="middle" transform="rotate(-90 13 300)">signed in: opens the silicon you used last</text>
+
+        <path class="wire" d="M188,284 H260" marker-end="url(#ah)"/>
+        <text class="lbl" x="224" y="276" text-anchor="middle">New silicon</text>
+        <path class="wire" d="M334,310 V340" marker-start="url(#ah)" marker-end="url(#ah)"/>
+
+        <rect class="grp" x="440" y="232" width="620" height="88" rx="14"/>
+        <text class="lbl" x="452" y="251">Setup: it stays a draft until you deploy</text>
+        <path class="wire" d="M408,284 H452" marker-end="url(#ah)"/>
+        <path class="wire" d="M556,284 H575" marker-end="url(#ah)"/>
+        <path class="wire" d="M679,284 H698" marker-end="url(#ah)"/>
+        <path class="wire" d="M802,284 H821" marker-end="url(#ah)"/>
+        <path class="wire" d="M925,284 H944" marker-end="url(#ah)"/>
+        <text class="lbl" x="873" y="338" text-anchor="middle">signs in to providers, as in 13</text>
+
+        <path class="wire" d="M996,306 V408 H160 V452" marker-end="url(#ah)"/>
+        <text class="lbl" x="600" y="400" text-anchor="middle">Deploy writes its files, installs its apps and starts it</text>
+        <path class="wire" d="M114,310 V452" marker-end="url(#ah)"/>
+        <text class="lbl" x="106" y="384" text-anchor="end">open one</text>
+
+        <path class="wire" d="M114,504 V552" marker-start="url(#ah)" marker-end="url(#ah)"/>
+        <text class="lbl" x="124" y="532">Call button</text>
+        <path class="wire" d="M188,478 H260" marker-end="url(#ah)"/>
+        <text class="lbl" x="224" y="470" text-anchor="middle">gear</text>
+        <path class="wire" d="M408,478 H452" marker-end="url(#ah)"/>
+        <path class="wire" d="M600,478 H644" marker-end="url(#ah)"/>
+        <path class="wire" d="M808,478 H868" marker-start="url(#ah)" marker-end="url(#ah)"/>
+
+        <rect class="grp-dash" x="248" y="530" width="364" height="86" rx="14"/>
+        <text class="lbl" x="260" y="548">In the sidebar, on every screen</text>
+
+        <!-- get in -->
+        <g class="n"><rect x="40" y="84" width="148" height="52" rx="10"/><text x="114" y="114" text-anchor="middle">Open Beetle</text></g>
+        <a class="n" href="#s1"><rect x="300" y="84" width="148" height="52" rx="10"/><circle class="badge" cx="322" cy="110" r="11"/><text class="num" x="322" y="114" text-anchor="middle">1</text><text x="340" y="114">Sign in</text></a>
+        <g class="n ext"><rect x="560" y="84" width="168" height="52" rx="10"/><text x="644" y="107" text-anchor="middle">Silicon Accounts</text><text class="sub" x="644" y="123" text-anchor="middle">you approve Beetle</text></g>
+
+        <!-- make a silicon -->
+        <a class="n" href="#s2"><rect x="40" y="258" width="148" height="52" rx="10"/><circle class="badge" cx="62" cy="284" r="11"/><text class="num" x="62" y="288" text-anchor="middle">2</text><text x="80" y="288">All silicons</text></a>
+        <a class="n" href="#s3"><rect x="260" y="258" width="148" height="52" rx="10"/><circle class="badge" cx="282" cy="284" r="11"/><text class="num" x="282" y="288" text-anchor="middle">3</text><text x="300" y="288">Identity</text></a>
+        <g class="n ext"><rect x="236" y="340" width="196" height="48" rx="10"/><text x="334" y="361" text-anchor="middle">One more approval</text><text class="sub" x="334" y="377" text-anchor="middle">on Silicon Accounts, first time only</text></g>
+        <a class="n" href="#s4"><rect x="452" y="262" width="104" height="44" rx="10"/><circle class="badge" cx="470" cy="284" r="10"/><text class="num" x="470" y="288" text-anchor="middle">4</text><text x="486" y="288">Base</text></a>
+        <a class="n" href="#s5"><rect x="575" y="262" width="104" height="44" rx="10"/><circle class="badge" cx="593" cy="284" r="10"/><text class="num" x="593" y="288" text-anchor="middle">5</text><text x="609" y="288">Genes</text></a>
+        <a class="n" href="#s6"><rect x="698" y="262" width="104" height="44" rx="10"/><circle class="badge" cx="716" cy="284" r="10"/><text class="num" x="716" y="288" text-anchor="middle">6</text><text x="732" y="288">Apps</text></a>
+        <a class="n" href="#s7"><rect x="821" y="262" width="104" height="44" rx="10"/><circle class="badge" cx="839" cy="284" r="10"/><text class="num" x="839" y="288" text-anchor="middle">7</text><text x="855" y="288">Models</text></a>
+        <a class="n" href="#s8"><rect x="944" y="262" width="104" height="44" rx="10"/><circle class="badge" cx="962" cy="284" r="10"/><text class="num" x="962" y="288" text-anchor="middle">8</text><text x="978" y="288">Deploy</text></a>
+
+        <!-- live with it -->
+        <a class="n" href="#s9"><rect x="40" y="452" width="148" height="52" rx="10"/><rect class="badge" x="52" y="467" width="42" height="22" rx="11" stroke="none"/><text class="num" x="73" y="482" text-anchor="middle">9–10</text><text x="102" y="482">Chat</text></a>
+        <g class="n"><rect x="40" y="552" width="148" height="52" rx="10"/><text x="114" y="575" text-anchor="middle">Call</text><text class="sub" x="114" y="591" text-anchor="middle">over Silicon Ring</text></g>
+        <a class="n" href="#s11"><rect x="260" y="452" width="148" height="52" rx="10"/><circle class="badge" cx="282" cy="478" r="11"/><text class="num" x="282" y="482" text-anchor="middle">11</text><text x="300" y="482">Settings</text></a>
+        <a class="n" href="#s12"><rect x="452" y="452" width="148" height="52" rx="10"/><circle class="badge" cx="474" cy="478" r="11"/><text class="num" x="474" y="482" text-anchor="middle">12</text><text x="492" y="482">Models</text></a>
+        <a class="n" href="#s13"><rect x="644" y="452" width="164" height="52" rx="10"/><circle class="badge" cx="666" cy="478" r="11"/><text class="num" x="666" y="482" text-anchor="middle">13</text><text x="684" y="482">Provider sign-in</text></a>
+        <g class="n ext"><rect x="868" y="452" width="180" height="52" rx="10"/><text x="958" y="475" text-anchor="middle">The provider’s site</text><text class="sub" x="958" y="491" text-anchor="middle">sign in there, copy a code</text></g>
+        <a class="n" href="#s14"><rect x="260" y="556" width="148" height="48" rx="10"/><circle class="badge" cx="282" cy="580" r="11"/><text class="num" x="282" y="584" text-anchor="middle">14</text><text x="300" y="584">This host</text></a>
+        <g class="n"><rect x="452" y="556" width="148" height="48" rx="10"/><text x="526" y="577" text-anchor="middle">Your account</text><text class="sub" x="526" y="593" text-anchor="middle">sign out</text></g>
+      </svg>
+    </div>
+    <figcaption>Blue numbers are Beetle screens with a screenshot below; click one to jump to it. Dashed boxes happen on another site, in another tab. A new silicon takes eight screens and up to two trips to other sites before its first message.</figcaption>
+  </figure>
+</section>
+
+<section class="section" aria-labelledby="screens-title">
+  <h2 id="screens-title">Screen by screen</h2>
+  <div class="screens">
+
+    <div class="phase"><h3>Get in</h3></div>
+
+    <article class="screen" id="s1">
+      <div class="words">
+        <div class="head"><span class="step">1</span><h3>Sign in</h3><span class="tag live">Live site</span></div>
+        <dl>
+          <div><dt>You do</dt><dd>Press “Sign in with Silicon Accounts”, or “Use a code instead”.</dd></div>
+          <div><dt>Then</dt><dd>Beetle sends you to Silicon Accounts to approve it and brings you back signed in. With the code option, Beetle shows a code and waits while you approve it on Silicon Accounts.</dd></div>
+          <div><dt>Lands on</dt><dd>The silicon you used last. With no silicons yet, screen 2.</dd></div>
+        </dl>
+      </div>
+      <figure class="shot"><img src="shots/01-sign-in.jpg" width="760" height="560" alt="Beetle's sign-in card with the buttons Sign in with Silicon Accounts and Use a code instead"></figure>
+    </article>
+
+    <div class="phase"><h3>Make a silicon</h3></div>
+
+    <article class="screen" id="s2">
+      <div class="words">
+        <div class="head"><span class="step">2</span><h3>All silicons</h3><span class="tag live">Live site</span></div>
+        <dl>
+          <div><dt>You do</dt><dd>Open a silicon to talk to it, or press “New silicon”.</dd></div>
+          <div><dt>Then</dt><dd>A silicon opens its chat. “New silicon” opens screen 3. The same two choices are always in the sidebar.</dd></div>
+        </dl>
+      </div>
+      <figure class="shot"><img src="shots/02-all-silicons.jpg" width="1383" height="868" alt="The Your silicons page with one card, catso-doggy, and a New silicon card"></figure>
+    </article>
+
+    <article class="screen" id="s3">
+      <div class="words">
+        <div class="head"><span class="step">3</span><h3>Identity</h3><span class="tag local">Local copy</span></div>
+        <dl>
+          <div><dt>You do</dt><dd>Type a name. Beetle fills in the id and checks it as you type (“si:juno is free”). Add what it is for, then press “Create its identity”.</dd></div>
+          <div><dt>Then</dt><dd>The silicon gets its own Silicon account, with you as its custodian. The first time, Beetle stops with “One more approval” and sends you to Silicon Accounts once more.</dd></div>
+          <div><dt>Also here</dt><dd>“Bring one you already have” moves an existing silicon to this host.</dd></div>
+        </dl>
+      </div>
+      <figure class="shot"><img src="shots/03-identity.jpg" width="1383" height="868" alt="The Who is it form with Name, Id and About filled in for Juno"></figure>
+    </article>
+
+    <article class="screen" id="s4">
+      <div class="words">
+        <div class="head"><span class="step">4</span><h3>Base</h3><span class="tag local">Local copy</span></div>
+        <dl>
+          <div><dt>You do</dt><dd>Pick a base silicon to start from. Four ship with Beetle; the rest come from the registry. “Look inside” shows what a base holds.</dd></div>
+          <div><dt>Then</dt><dd>Its isis and prompt files become the silicon’s starting point. Skip it and the silicon starts from Assistant.</dd></div>
+          <div><dt>From here on</dt><dd>The silicon sits in the sidebar as a draft. You can leave and come back to it.</dd></div>
+        </dl>
+      </div>
+      <figure class="shot"><img src="shots/04-base.jpg" width="1383" height="868" alt="Setup step 2, a grid of base silicons such as Assistant, Blank, Research pair and Builder"></figure>
+    </article>
+
+    <article class="screen" id="s5">
+      <div class="words">
+        <div class="head"><span class="step">5</span><h3>Genes</h3><span class="tag local">Local copy</span></div>
+        <dl>
+          <div><dt>You do</dt><dd>Switch on the genes it should read at the start of every session. Guide is on already. “Write a gene” adds one of your own.</dd></div>
+          <div><dt>Then</dt><dd>Nothing yet. Choices are saved to the draft and take effect at deploy.</dd></div>
+        </dl>
+      </div>
+      <figure class="shot"><img src="shots/05-genes.jpg" width="1383" height="868" alt="Setup step 3, a list of genes with switches: Careful hands, Guide, Memory, Plain words"></figure>
+    </article>
+
+    <article class="screen" id="s6">
+      <div class="words">
+        <div class="head"><span class="step">6</span><h3>Apps</h3><span class="tag local">Local copy</span></div>
+        <dl>
+          <div><dt>You do</dt><dd>Scroll past seven apps that are always on (Beetle Interface, DM, Ring, Accounts, Apps, Stream, Ting) to “More it can use”, and switch on what you want.</dd></div>
+          <div><dt>Then</dt><dd>Nothing yet. The apps are installed at deploy. The silicon can also install more by itself later.</dd></div>
+        </dl>
+      </div>
+      <figure class="shot"><img src="shots/06-apps.jpg" width="1383" height="868" alt="Setup step 4, the list of always-on apps with locked switches"></figure>
+    </article>
+
+    <article class="screen" id="s7">
+      <div class="words">
+        <div class="head"><span class="step">7</span><h3>Models</h3><span class="tag local">Local copy</span></div>
+        <dl>
+          <div><dt>You do</dt><dd>Press “Sign in” on each provider it should use (Claude Code, Codex, Antigravity). Each one opens the dialog in screen 13. Then name its models and choose the default.</dd></div>
+          <div><dt>Then</dt><dd>Signed-in providers turn green. With none signed in, Beetle warns that it has nothing to think with, but still lets you continue.</dd></div>
+        </dl>
+      </div>
+      <figure class="shot"><img src="shots/07-models-step.jpg" width="1383" height="868" alt="Setup step 5 with three providers not signed in, a warning, and a table of models"></figure>
+    </article>
+
+    <article class="screen" id="s8">
+      <div class="words">
+        <div class="head"><span class="step">8</span><h3>Deploy</h3><span class="tag local">Local copy</span></div>
+        <dl>
+          <div><dt>You do</dt><dd>Check the summary. “See and edit the silicon file” shows the file Beetle wrote. Press “Deploy Juno”.</dd></div>
+          <div><dt>Then</dt><dd>A “Deploying” dialog shows each step while Beetle writes the files, installs the apps and starts the silicon. If the silicon file has problems, it lists them and does not deploy.</dd></div>
+          <div><dt>Lands on</dt><dd>The silicon’s chat, screen 9.</dd></div>
+        </dl>
+      </div>
+      <figure class="shot"><img src="shots/08-deploy.jpg" width="1383" height="868" alt="Setup step 6, a summary of identity, base, genes, apps, models and custodian with a Deploy Juno button"></figure>
+    </article>
+
+    <div class="phase"><h3>Live with it</h3></div>
+
+    <article class="screen" id="s9">
+      <div class="words">
+        <div class="head"><span class="step">9</span><h3>First chat</h3><span class="tag local">Local copy</span></div>
+        <dl>
+          <div><dt>You see</dt><dd>The silicon’s avatar, its name and what you wrote about it, and a message box. A note at the bottom says “Juno is running.”</dd></div>
+          <div><dt>You do</dt><dd>Type a message and press Enter.</dd></div>
+          <div><dt>Note</dt><dd>“Stand-in mode” in the corner is only on the local copy, which has no real models.</dd></div>
+        </dl>
+      </div>
+      <figure class="shot"><img src="shots/09-first-chat.jpg" width="1383" height="868" alt="A new silicon's empty chat with its pixel avatar, name, description and a message box"></figure>
+    </article>
+
+    <article class="screen" id="s10">
+      <div class="words">
+        <div class="head"><span class="step">10</span><h3>Chat, later on</h3><span class="tag live">Live site</span></div>
+        <dl>
+          <div><dt>You do</dt><dd>Talk. Pick the model for this chat in the header. Click your silicon’s name or picture to open settings, or use the phone button to call it.</dd></div>
+          <div><dt>Then</dt><dd>Messages go over Silicon DM and calls over Silicon Ring. The silicon can reshape its own tab: the orange banner, the card and the quick buttons here are catso-doggy’s own work.</dd></div>
+        </dl>
+      </div>
+      <figure class="shot"><img src="shots/10-chat.jpg" width="1383" height="868" alt="catso-doggy's chat with its own orange styling and the model picker open showing opus, sonnet and fable"></figure>
+    </article>
+
+    <article class="screen" id="s11">
+      <div class="words">
+        <div class="head"><span class="step">11</span><h3>Settings</h3><span class="tag live">Live site</span></div>
+        <dl>
+          <div><dt>You do</dt><dd>Pause, restart or deploy again from Overview. The other sections are the setup steps again (Profile, Base and isis, Genes, Apps, Models), plus Silicon file, Prompts and memory, Logs and Remove.</dd></div>
+          <div><dt>Then</dt><dd>A change is saved at once, but the running silicon does not have it until you press “Deploy now” in the bar at the top.</dd></div>
+        </dl>
+      </div>
+      <figure class="shot"><img src="shots/11-settings.jpg" width="1383" height="868" alt="Settings overview for catso-doggy: running, with Pause, Restart and Deploy again, and a Deploy now bar"></figure>
+    </article>
+
+    <article class="screen" id="s12">
+      <div class="words">
+        <div class="head"><span class="step">12</span><h3>Models, in settings</h3><span class="tag live">Live site</span></div>
+        <dl>
+          <div><dt>You do</dt><dd>The same panel as screen 7: sign providers in or out, add or rename models, change the default.</dd></div>
+          <div><dt>Then</dt><dd>catso-doggy is signed in to Claude Code only, so only claude models can answer today.</dd></div>
+        </dl>
+      </div>
+      <figure class="shot"><img src="shots/12-models.jpg" width="1383" height="868" alt="Models settings: Claude Code signed in, Codex and Antigravity not signed in, and three claude models"></figure>
+    </article>
+
+    <article class="screen" id="s13">
+      <div class="words">
+        <div class="head"><span class="step">13</span><h3>Provider sign-in</h3><span class="tag live">Live site</span></div>
+        <dl>
+          <div><dt>You do</dt><dd>Press “Open Google”, sign in on Google’s page in a new tab, copy the code it shows, come back, paste it and press “Finish sign-in”.</dd></div>
+          <div><dt>Then</dt><dd>The provider turns green. A wrong or used code gives “Google did not accept that code” and a “Get a new link” button. Closing the dialog cancels the sign-in.</dd></div>
+          <div><dt>Same for</dt><dd>Claude Code and Codex, with their own sites. Once per provider, per silicon.</dd></div>
+        </dl>
+      </div>
+      <figure class="shot"><img src="shots/13-provider-sign-in.jpg" width="1383" height="868" alt="The Sign in to Antigravity dialog with an Open Google button, a Code field and Finish sign-in"></figure>
+    </article>
+
+    <article class="screen" id="s14">
+      <div class="words">
+        <div class="head"><span class="step">14</span><h3>This host</h3><span class="tag live">Live site</span></div>
+        <dl>
+          <div><dt>You see</dt><dd>What is installed on the computer your silicons run on: the runtime, Silicon Apps, omni, and the three providers. Below, who can use this host.</dd></div>
+          <div><dt>You do</dt><dd>Nothing much. It is a status page, reached from the bottom of the sidebar.</dd></div>
+        </dl>
+      </div>
+      <figure class="shot"><img src="shots/14-host.jpg" width="1383" height="868" alt="This host page listing software versions and three installed model providers"></figure>
+    </article>
+
+  </div>
+</section>
+
+<section class="section" aria-labelledby="rough-title">
+  <h2 id="rough-title">What I noticed on the way</h2>
+  <p>Not asked for yet, but written down while it was in front of me. Each one is something I saw on a screen above or read in the code behind it.</p>
+  <div class="cols">
+    <div class="card">
+      <h3>Rough spots</h3>
+      <ul>
+        <li><b>Eight screens before the first message.</b> Base, Genes and Apps all work with their defaults, but only Base says you can skip it. <span class="where">3 to 8</span></li>
+        <li><b>“Create its identity” goes grey and silent.</b> On the local copy it sat there for several seconds with no sign of progress before moving on. <span class="where">3</span></li>
+        <li><b>The apps you can choose are below the fold.</b> The step opens on seven locked “Always on” rows. <span class="where">6</span></li>
+        <li><b>“Checking its sign-ins” takes a while.</b> More than four seconds on the local copy before the providers appeared. <span class="where">7</span></li>
+        <li><b>Provider sign-in leaves Beetle.</b> New tab, sign in, copy a code, come back, paste. Up to three times per silicon. <span class="where">13</span></li>
+        <li><b>The deploy summary lists app ids,</b> such as <code>silicon-accounts</code> and <code>dm</code>, not the names used one step earlier. <span class="where">8</span></li>
+        <li><b>Registry bases say “No description.”</b> Four of the nine cards in view. <span class="where">4</span></li>
+        <li><b>Two header buttons have no words.</b> “+” is New session; the gear reads as a sun at that size. <span class="where">10</span></li>
+        <li><b>Saving and deploying are two acts.</b> The “Deploy now” bar is remembered by the browser, not the server, so another browser would not show it. <span class="where">11</span></li>
+        <li><b>“Sign out” does not sign Antigravity out.</b> Omni only removes a saved API key for it, not the Google sign-in. <span class="where">12</span></li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Not in the pictures</h3>
+      <ul>
+        <li><b>Silicon Accounts pages.</b> The approval after “Sign in” and the “One more approval” for creating silicons are on another site.</li>
+        <li><b>The “Deploying” dialog.</b> On the local copy the deploy finished before I could capture it. On the live server it stays up while apps install.</li>
+        <li><b>A call.</b> I did not ring catso-doggy.</li>
+        <li><b>“Bring one you already have”</b> and the other settings sections (Profile, Base and isis, Genes, Apps, Silicon file, Prompts and memory, Logs, Remove).</li>
+        <li><b>A finished Google sign-in.</b> Nobody has completed a real one yet, so what Beetle shows right after it is untested.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+</main>
+</body>
+</html>

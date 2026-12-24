@@ -1,0 +1,91 @@
+/* Parts of the shell added together: the Logs page's bar, and the sliding hover (glide.js). */
+
+/* ---------- Settings → Logs ---------- */
+.logs-panel { display: flex; flex-direction: column; gap: 10px; }
+.logs-bar { display: flex; align-items: center; gap: 8px; }
+/* The filter is Silicon UI's search field, as the sidebar's is. */
+.logs-filter { position: relative; display: block; flex: 1; min-width: 0; max-width: 340px; margin-right: auto; }
+.logs-filter .ic { position: absolute; left: 10px; top: 50%; margin-top: -8px; font-size: 16px; color: var(--text-muted); pointer-events: none; transition: color var(--duration-fast) var(--ease-standard); }
+.logs-filter input { width: 100%; height: var(--control-sm); padding: 0 10px 0 32px; border: 1px solid var(--border-strong); border-radius: var(--radius-control); background: var(--surface); color: var(--foreground); font-size: 14px; outline: 0; -webkit-appearance: none; appearance: none; transition: border-color var(--duration-fast) var(--ease-standard); }
+.logs-filter input::placeholder { color: var(--text-muted); }
+.logs-filter input::-webkit-search-cancel-button { filter: grayscale(1); opacity: .5; }
+@media (hover: hover) and (pointer: fine) { .logs-filter input:hover:not(:focus) { border-color: var(--foreground); } }
+.logs-filter input:focus { border-color: var(--foreground); }
+.logs-filter:focus-within .ic, .logs-filter:has(input:not(:placeholder-shown)) .ic { color: var(--foreground); }
+.logs:focus-visible { outline-offset: -2px; }
+/* Above the first line shown: a spinner while the lines before are read, or where the log begins. Its
+   height is kept either way, so nothing moves when it changes. */
+.logs .logs-top { display: grid; place-items: center; min-height: 24px; margin-bottom: 4px; color: var(--text-faint); white-space: normal; text-align: center; }
+.logs .logs-day { margin: 10px 0 2px; color: var(--text-muted); font-weight: 500; }
+.logs .logs-day:first-child { margin-top: 0; }
+
+/* ---------- the sliding hover (web/glide.js, web/tab/glide.js) ----------
+   One highlight per list glides to the row nearest the pointer; a second marker sits under the
+   selected row and glides when another row is selected. Both are put under the rows (z-index below
+   the list's own content, above its background), take the row's corners, and never take a click.
+   A row in such a list has no hover fill of its own: the highlight is it. */
+.glide { isolation: isolate; }
+.side-scroll, .side-foot, .settings-nav, .pick-list, .found-list, .app-pick-list { position: relative; }
+.glide-hl, .glide-active { position: absolute; top: 0; left: 0; pointer-events: none; }
+.glide-hl { z-index: -2; background: var(--glide-bg, var(--surface-muted)); }
+.glide-hl[data-tone="danger"] { background: color-mix(in oklab, var(--danger) 8%, var(--surface)); }
+.glide-active { z-index: -1; background: var(--glide-active-bg, var(--surface-pressed)); }
+
+/* The chats: the hover is the sidebar's own, the selected chat's box its blue. */
+.side-scroll.glide, .side-foot.glide { --glide-bg: var(--canvas-hover); }
+.side-scroll.glide { --glide-active-bg: var(--accent); }
+.side-scroll.glide .chat-row:hover:not(:active), .side-foot.glide .foot-row:hover { background: none; }
+.side-scroll.glide .chat-row:not([data-glide-lit], [aria-current="true"], :active) .pic-dot { border-color: var(--canvas); }
+.side-scroll.glide .chat-row[data-glide-lit]:not([aria-current="true"], :active) .pic-dot { border-color: var(--canvas-hover); transition-duration: 0s; }
+.side-scroll[data-glide-active] .chat-row[aria-current="true"]:not(:active) { background: none; }
+/* Menus: the highlight follows the pointer and the arrow keys, red under a row that removes something. */
+.menu.glide > button[role="menuitem"]:hover, .menu.glide > button[role="menuitem"]:focus-visible { background: none; }
+/* A silicon's settings: the open section's box is the stronger one, as in Silicon Accounts. */
+.settings-nav.glide .nav-item:hover { background: none; }
+.settings-nav[data-glide-active] .nav-item[aria-current="page"] { background: none; }
+/* Pickers and suggestions. */
+.pick-list.glide { --glide-bg: var(--canvas-hover, var(--surface-muted)); }
+.pick-list.glide .pick-row:hover { background: none; }
+.found-list.glide button.found:hover:not(:disabled), .found-list.glide button.found:focus-visible { background: none; }
+.app-pick-list.glide .app-pick-row:hover, .app-pick-list.glide .app-pick-row:focus-visible { background: none; }
+
+/* ---------- your Home on a phone ---------- */
+/* The first setup is a computer's (home.js): on a phone the page only says so. */
+.home-first { display: grid; justify-items: center; gap: 12px; max-width: 360px; margin: 12vh auto 0; text-align: center; }
+.home-first h1 { font-size: 22px; line-height: 1.15; font-weight: 500; }
+.home-first p { color: var(--text-secondary); }
+.home-first-ic, .home-bare-ic { display: grid; place-items: center; width: 52px; height: 52px; border: 1px solid var(--border); border-radius: var(--radius-container); background: var(--canvas); color: var(--text-secondary); }
+.home-first-ic .ic, .home-bare-ic .ic { font-size: 26px; }
+/* The Home on its own page, in a phone app's web view (home.html): the whole screen, inside the
+   phone's safe area, laid out as a narrow screen whatever the web view's width. */
+body.home-bare #app { padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); background: var(--surface); }
+body.home-bare .page-in { padding: 20px 16px calc(40px + env(safe-area-inset-bottom)); }
+body.home-bare .page-head h1 { font-size: 26px; }
+@media (max-width: 760px) {
+  /* The foot of the board: what is connected, then Done across the screen, easy for a thumb. */
+  .home-foot { flex-direction: column; align-items: stretch; }
+  .home-foot .btn { width: 100%; height: 44px; justify-content: center; }
+  .page-head.with-action .more-select { width: 100%; height: 44px; }
+  .acct .btn.acct-more { width: 40px; height: 40px; }
+}
+
+/* ---------- a muted chat (web/app.js) ----------
+   A small bell with a line through it at the end of the row, and its count of unread in grey. */
+.chat-muted { flex: none; font-size: 14px; color: var(--text-faint); }
+.chat-row.muted .chat-count { background: var(--surface-pressed); color: var(--text-secondary); }
+.chat-row.muted.unread .chat-name, .chat-row.muted.unread .chat-last { font-weight: inherit; }
+.chat-row[aria-current="true"] .chat-muted { color: color-mix(in oklab, var(--accent-foreground) 70%, transparent); }
+.chat-row { -webkit-touch-callout: none; }
+/* The row a menu was opened for, and a menu's row whose dialog is open. */
+.menu [role="menuitem"].on { background: var(--surface-muted); }
+.chat-row.menu-for:not([aria-current="true"]), .side-scroll.glide .chat-row.menu-for:not([aria-current="true"]):hover:not(:active) { background: var(--canvas-hover); }
+/* A menu whose row opened a dialog stays under the dialog's shade until the dialog closes (ui.js menu()). */
+.menu.under { z-index: 70; }
+/* Mute, in Chat info: a row with a switch. */
+.info-mute { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 4px; font-size: 14px; cursor: pointer; }
+.info-mute > .ic { font-size: 18px; color: var(--text-secondary); }
+/* ---------- a silicon's details on a narrow screen ----------
+   The logs take the screen that is left under their bar. */
+@media (max-width: 760px) {
+  .logs { height: calc(100dvh - 236px); min-height: 280px; }
+}

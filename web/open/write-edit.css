@@ -1,0 +1,121 @@
+/* The Write editor in the viewer page (write-edit.js). The page's own tokens (open.css); the
+   document's type follows Write's reading column (silicon-write editor.module.css): one calm
+   column, headings in the body face, quotes in a serif. */
+.we { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--bg); }
+.we.busy { cursor: progress; }
+
+/* The bar: Write's buttons in Write's order. One row; it scrolls sideways when it must. */
+.we-bar { flex: none; display: flex; align-items: center; gap: 1px; padding: 6px 10px; border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; }
+.we-bar::-webkit-scrollbar { display: none; }
+.we-low .we-bar { border-bottom: 0; border-top: 1px solid var(--border); padding: 6px 8px; gap: 2px; }
+.we-tool { flex: none; min-width: 30px; height: 30px; padding: 0 6px; display: inline-flex; align-items: center; justify-content: center; gap: 4px; border: 0; border-radius: var(--r); corner-shape: squircle; background: transparent; color: var(--soft); cursor: pointer; font-size: 17px; }
+.we-low .we-tool { min-width: 38px; height: 38px; font-size: 19px; }
+.we-tool:hover { background: var(--muted); color: var(--fg); }
+.we-tool:active { background: var(--pressed); }
+.we-tool[aria-pressed="true"] { background: var(--accent-tint); color: var(--accent); }
+.we-tool:disabled { opacity: .35; cursor: default; background: transparent; }
+.we-drop { padding: 0 6px 0 8px; }
+.we-drop-word { font-size: 13.5px; font-weight: 500; color: var(--fg); white-space: nowrap; }
+.we-drop[aria-label="Text"] .we-drop-word { min-width: 66px; text-align: left; }
+.we-drop .ph-caret-down { font-size: 11px; color: var(--faint); }
+.we-sep { flex: none; width: 1px; height: 18px; margin: 0 5px; background: var(--border); }
+
+/* Only to read: the same page with no bar, and nothing that looks like it can be typed in. */
+.we-read .we-scroll, .we-read .we-page { cursor: auto; }
+.we-read .we-prose a, .we-read .we-toc li { cursor: pointer; }
+.we-read .we-prose [data-type="block-math"], .we-read .we-prose [data-type="inline-math"] { cursor: auto; }
+.we-read .we-prose .tiptap-mathematics-render:hover { background: none; }
+.we-read .we-prose ul[data-type="taskList"] li > label input { cursor: default; }
+
+/* The page: a title, then the text. */
+.we-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; cursor: text; }
+.we-page { max-width: 760px; margin: 0 auto; padding: 28px 24px 96px; cursor: text; }
+.we-title { display: block; width: 100%; margin: 0 0 18px; padding: 0; border: 0; outline: none; background: transparent; color: var(--fg); font: 400 34px/1.15 "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif; letter-spacing: -.02em; }
+.we-title::placeholder { color: var(--strong); }
+.we-prose { outline: none; min-height: 40vh; font-size: 16.5px; line-height: 1.65; letter-spacing: -.005em; color: var(--fg); caret-color: currentColor; overflow-wrap: anywhere; }
+.we-prose > * + * { margin-top: .75em; }
+.we-prose > :first-child { margin-top: 0; }
+.we-prose p { margin: 0; }
+.we-prose p + p { margin-top: 1em; }
+.we-prose h1, .we-prose h2, .we-prose h3, .we-prose h4, .we-prose h5, .we-prose h6 { font-weight: 550; letter-spacing: -.015em; line-height: 1.2; margin: 1.5em 0 .5em; text-wrap: balance; }
+.we-prose h1 { font-size: 1.8em; }
+.we-prose h2 { font-size: 1.45em; }
+.we-prose h3 { font-size: 1.18em; }
+.we-prose h4, .we-prose h5, .we-prose h6 { font-size: 1em; }
+.we-prose a { color: var(--accent); text-decoration: underline; text-underline-offset: .18em; text-decoration-thickness: 1px; cursor: text; }
+.we-prose strong { font-weight: 650; }
+.we-prose code { font-family: var(--mono); font-size: .86em; letter-spacing: 0; padding: .1em .32em; border-radius: 5px; background: var(--muted); border: 1px solid var(--border); }
+.we-prose pre { margin: 1em 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--r); corner-shape: squircle; background: var(--canvas); font: 13.5px/1.6 var(--mono); letter-spacing: 0; overflow-x: auto; white-space: pre; }
+.we-prose pre code { background: none; border: 0; padding: 0; font-size: inherit; }
+.we-prose blockquote { margin: 1em 0; padding-left: 1.1em; border-left: 2px solid var(--fg); font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif; font-style: italic; }
+.we-prose ul, .we-prose ol { padding-left: 1.5em; margin: .6em 0; }
+.we-prose li { margin: .2em 0; }
+.we-prose li > p { margin: 0; }
+.we-prose ul[data-type="taskList"] { list-style: none; padding-left: .2em; }
+.we-prose ul[data-type="taskList"] li { display: flex; gap: .55em; align-items: flex-start; }
+.we-prose ul[data-type="taskList"] li > label { margin-top: .32em; flex: none; line-height: 0; }
+.we-prose ul[data-type="taskList"] li > label input { width: 1rem; height: 1rem; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.we-prose ul[data-type="taskList"] li > div { flex: 1; min-width: 0; }
+.we-prose ul[data-type="taskList"] li[data-checked="true"] > div { color: var(--faint); text-decoration: line-through; text-decoration-color: var(--strong); }
+.we-prose hr { border: 0; border-top: 1px solid var(--strong); margin: 2em 0; }
+.we-prose .ProseMirror-selectednode { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
+.we-prose .tableWrapper { overflow-x: auto; margin: 1em 0; }
+.we-prose table { border-collapse: collapse; width: 100%; margin: 0; font-size: .94em; table-layout: fixed; }
+.we-prose th, .we-prose td { border: 1px solid var(--border); padding: .45em .65em; vertical-align: top; position: relative; min-width: 3em; }
+.we-prose th { background: var(--muted); font-weight: 600; text-align: left; }
+.we-prose .selectedCell::after { content: ""; position: absolute; inset: 0; background: color-mix(in oklab, var(--accent) 14%, transparent); pointer-events: none; }
+.we-prose mark { background: #FFF1A8; color: #242424; border-radius: 3px; padding: 0 .08em; }
+.we-prose p.is-editor-empty:first-child::before, .we-prose .is-empty::before { content: attr(data-placeholder); float: left; height: 0; color: var(--strong); pointer-events: none; }
+.we-prose [data-type="block-math"] { text-align: center; margin: 1em 0; overflow-x: auto; cursor: pointer; }
+.we-prose [data-type="inline-math"] { cursor: pointer; }
+.we-prose .tiptap-mathematics-render { font-family: initial; letter-spacing: 0; border-radius: 4px; }
+.we-prose .tiptap-mathematics-render:hover { background: var(--muted); }
+/* What someone suggested: added text underlined in green, removed text struck in red. */
+.we-prose ins.suggest-insert { text-decoration: underline; text-decoration-color: #2b7148; text-decoration-thickness: 2px; text-underline-offset: .2em; background: color-mix(in srgb, #2b7148 10%, transparent); }
+.we-prose del.suggest-delete { text-decoration: line-through; text-decoration-color: var(--danger); text-decoration-thickness: 2px; background: color-mix(in srgb, var(--danger) 8%, transparent); color: var(--danger); }
+.we-prose [data-suggested="insert"] { box-shadow: -3px 0 0 #2b7148; }
+.we-prose [data-suggested="delete"] { box-shadow: -3px 0 0 var(--danger); opacity: .7; }
+
+/* Pictures, notes, links to docs, the table of contents. */
+.we-pic { display: block; margin: 1em 0; text-align: center; }
+.we-pic img { max-width: 100%; height: auto; border-radius: var(--r3); vertical-align: middle; }
+.we-pic.inline { display: inline-block; margin: 0; vertical-align: middle; }
+.we-pic.inline img { max-height: 1.6em; border-radius: 3px; }
+.we-pic-none { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border: 1px dashed var(--strong); border-radius: var(--r); corner-shape: squircle; color: var(--faint); font-size: 13.5px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.we-pic.inline .we-pic-none { padding: 0 6px; }
+.we-note { counter-increment: we-note; cursor: pointer; font-size: .72em; line-height: 0; vertical-align: super; }
+.we-note::after { content: counter(we-note); padding: .12em .32em; border-radius: 5px; background: var(--accent-tint); color: var(--accent); font-weight: 600; }
+.we-prose { counter-reset: we-note; }
+.we-prose [data-doc-link] { padding: 0 .25em; border-radius: 4px; background: var(--accent-tint); color: var(--accent); }
+.we-toc { display: grid; gap: 4px; margin: 1em 0; padding: 12px 16px; border-left: 2px solid var(--accent); font-size: .92em; user-select: none; }
+.we-toc strong { font-weight: 600; }
+.we-toc ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; color: var(--soft); }
+.we-toc li { margin: 0; }
+.we-toc li.l2 { padding-left: 1em; }
+.we-toc li.l3 { padding-left: 2em; }
+.we-toc-none { color: var(--faint); }
+
+/* What floats: the link box, the colours, the list of blocks. */
+.we-pop { position: fixed; z-index: 60; padding: 8px; background: var(--bg); border: 1px solid var(--border); border-radius: 10px; corner-shape: squircle; box-shadow: var(--shadow-big); }
+.we-link { width: min(320px, calc(100vw - 16px)); display: grid; gap: 8px; }
+.we-pop-row { display: flex; justify-content: flex-end; gap: 6px; }
+.we-colors { display: grid; gap: 6px; }
+.we-swatches { display: grid; grid-template-columns: repeat(4, 28px); gap: 6px; padding: 2px; }
+.we-swatch { width: 28px; height: 28px; padding: 0; border: 1px solid #0000001f; border-radius: 50%; cursor: pointer; }
+.we-swatch[aria-pressed="true"] { outline: 2px solid var(--accent); outline-offset: 2px; }
+.we-slash { max-height: min(320px, 50vh); overflow-y: auto; }
+.we-slash .op-menu-item[aria-selected="true"] { background: var(--muted); }
+.we-ask-box { display: grid; gap: 12px; padding: 14px 16px 16px; }
+.we-ask-box p { margin: 0; }
+.we-ask { height: auto; padding: 8px 10px; resize: vertical; line-height: 1.5; }
+.we-ask.mono { font-family: var(--mono); font-size: 13.5px; letter-spacing: 0; }
+.we-ask-row { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+/* Where the keyboard is kept up while the editor loads (a press must be answered with a focus at once). */
+.we-hold { position: absolute; left: 0; top: 0; width: 1px; height: 1px; opacity: 0; overflow: hidden; outline: none; }
+
+@media (max-width: 560px) {
+  .we-page { padding: 20px 16px 72px; }
+  .we-title { font-size: 28px; }
+  .we-prose { font-size: 16px; }
+}
+.we-read .we-prose .ProseMirror-selectednode { outline: none; }

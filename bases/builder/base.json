@@ -1,0 +1,2 @@
+{ "order": 4, "title": "Builder", "description": "A silicon for software work: it reads the code, makes the change, runs the tests and tells you exactly what happened.",
+  "isis": [{ "name": "main", "dna": ["prompts/main.md"] }], "entry": "main", "apps": ["commit"] }

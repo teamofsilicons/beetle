@@ -1,0 +1,13 @@
+{
+  "name": "beetle",
+  "version": "0.1.0",
+  "description": "A Silicon Interface for making, deploying and talking to silicons",
+  "type": "module",
+  "private": true,
+  "engines": { "node": ">=20.11" },
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "BEETLE_DEV=1 BEETLE_FAKE_OMNI=1 node server/index.js",
+    "dev:models": "BEETLE_DEV=1 node server/index.js"
+  }
+}

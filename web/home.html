@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- Your Home, on its own: the page Beetle's phone apps show in a web view, signed in with a one-use
+     ticket (POST /api/open/ticket { "to": "home" }, then /auth/open?t=…&to=home lands here). It is
+     the web app's Home page (web/home.js) and nothing else: no list of chats, no way into the rest
+     of Beetle. What must leave (a provider's own sign-in page) is handed to the app (homebare.js). -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#ffffff">
+<meta name="robots" content="noindex">
+<title>Home · Beetle</title>
+<link rel="icon" type="image/png" href="/favicon.png">
+<link rel="preload" href="/fonts/allo/AlloVariable.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/vendor/phosphor/regular.css">
+<link rel="stylesheet" href="/vendor/phosphor/fill.css">
+<link rel="stylesheet" href="/styles.css">
+<link rel="stylesheet" href="/pages.css">
+<link rel="stylesheet" href="/basics.css">
+<link rel="stylesheet" href="/home.css">
+</head>
+<body class="home-bare">
+<div id="app"><main class="main" data-showing="pages"><div class="pages" id="home"></div></main></div>
+<noscript>Beetle needs JavaScript.</noscript>
+<script type="module" src="/homebare.js"></script>
+</body>
+</html>

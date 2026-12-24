@@ -1,0 +1,2 @@
+pdfjs-dist@6.5.438 Apache-2.0
+legacy/build (for older browsers): pdf.min.mjs as pdf.legacy.min.js, pdf.worker.min.mjs as pdf.worker.legacy.min.js

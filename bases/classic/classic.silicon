@@ -1,0 +1,79 @@
+# classic: one silicon with three minds. intuit talks to everyone, advisor thinks a problem through,
+# worker does a task from start to end.
+#
+#   silicon check   classic.silicon      find mistakes without running
+#   silicon connect classic.silicon      sign in, pick the models, and run
+
+id    = "anon"
+token = ""                        # empty: the runtime reads $SI_<HANDLE>_TOKEN instead
+apps  = [dm, briefcase, browser, waveform, hook, remind, commit]
+
+isi intuit:
+    model       = fast
+    dna         = [prompts/silicon.md, prompts/intuit.md, prompts/tools.md, ! sh prompts/members.sh 2>/dev/null || echo "Team directory: not available on this device (iam is not set up).", memories/worker_skills.md, memories/surface.md, "The worker runs one session per task. Add a session name as the last argument of the command below to start or continue a separate worker; without one you reach the worker session 'main'."]
+    talks_to    = [advisor, worker]
+    refresh     = 30m
+    heartbeat   = 13m, "This is a heartbeat. Make it count."
+    new_session = 2h and 25messages, "Good time to start a new session? Don't have to if not much is in context. If you want to then write anything in context into memories before starting a new session. To start a new session, end your reply with {\"new_session\": true}"
+
+isi advisor:
+    model       = research
+    dna         = [prompts/silicon.md, prompts/advisor.md, prompts/tools.md, ! sh prompts/members.sh 2>/dev/null || echo "Team directory: not available on this device (iam is not set up).", memories/worker_skills.md, memories/surface.md, "The worker runs one session per task. Add a session name as the last argument of the command below to start or continue a separate worker; without one you reach the worker session 'main'."]
+    talks_to    = [intuit, worker]
+    refresh     = 30m
+    new_session = 1h and 10messages, "Good time to start a new session? Don't have to if not much is in context. If you want to then write anything in context into memories before starting a new session. To start a new session, end your reply with {\"new_session\": true}"
+
+isi worker:
+    model       = code
+    dna         = [prompts/silicon.md, prompts/worker.md, prompts/tools.md, ! sh prompts/members.sh 2>/dev/null || echo "Team directory: not available on this device (iam is not set up).", memories/worker_skills.md, memories/surface.md, memories/creativity-algo.md]
+    talks_to    = [intuit, advisor]
+    refresh     = 30m
+    heartbeat   = 13m, "This is a heartbeat. Make it count."
+
+# A message on Silicon DM. It goes to intuit, in intuit's one session. The exception: a message sent to
+# another isi (worker@si:id, worker:task@si:id, advisor@si:id) or answering a message that isi sent goes
+# straight to that isi, and intuit gets a receipt.
+on ting.dm.new:
+    chat = ting.conversation
+    to = ting.addresses[0] or isi.intuit
+    if to.isi == isi.worker and not to.session and not chat:
+        to = isi.intuit                                 # a worker needs a session, and there is nothing to name one after
+    if to.isi == isi.intuit:
+        pick = state[f"{chat}:model"]                   # the model this chat asked for with /model, if any
+        if pick not in models:
+            pick = ""
+        if ting.command != "model" or not models:
+            send(isi.intuit, ting, session="main", model=pick)
+        elif ting.args in models:
+            state[f"{chat}:model"] = ting.args
+            send(isi.intuit, f"{ting.by} switched the chat {chat} to the model '{ting.args}'. Tell them it is done, in one short message.", session="main", model=ting.args)
+        else:
+            send(isi.intuit, f"{ting.by} wrote '{ting.message}' in the chat {chat}, but this device can't run that. It can run {models}. If they mistyped, tell them the exact /model line to send.", session="main", model=pick)
+    elif to.isi == isi.worker:
+        send(to, ting, session=to.session or f"dm:{chat}")
+        send(isi.intuit, f"Receipt: this message went straight to {to}, because it was sent to it or answers its message.\n{ting}", session="main")
+    else:
+        send(to.isi, ting, session="main")
+        send(isi.intuit, f"Receipt: this message went straight to {to.isi}, because it was sent to it or answers its message.\n{ting}", session="main")
+
+# A message this silicon sent. intuit's own are not news to it. When another isi sent one, intuit gets a receipt.
+on ting.dm.ack:
+    who = ting.by.isi
+    if who and who != isi.intuit:
+        send(isi.intuit, f"Receipt: {ting.by.session or who} sent a message to {ting.to}\n{ting}", session="main")
+
+# Everything else any app tells this silicon goes to intuit, as it came.
+on ting.unknown:
+    send(isi.intuit, ting, session="main")
+
+# intuit and advisor start a fresh session by ending a reply with {"new_session": true}.
+on isi.intuit.reply:
+    if reply.json.new_session:
+        restart(isi.intuit.session(reply.session))
+
+on isi.advisor.reply:
+    if reply.json.new_session:
+        restart(isi.advisor.session(reply.session))
+
+on failed:
+    log(f"{event.what}: {event.error}")

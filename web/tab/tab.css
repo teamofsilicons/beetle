@@ -1,0 +1,889 @@
+/* A chat in Beetle, drawn the way iMessage draws one, from Silicon UI's tokens: a white page, your
+   messages on the right in the accent, everyone else's on the left, a silicon's tinted with its own
+   colour. No gradients anywhere. Everything here can be restyled by the silicon:
+   `beetle-interface css`. */
+@font-face { font-family: "Allo"; font-style: normal; font-weight: 100 900; font-display: swap; src: url("/fonts/allo/AlloVariable.woff2") format("woff2"); }
+/* Shown once the typeface and the icons are in, so nothing jumps. */
+html:not(.bt-on) body { visibility: hidden; }
+
+:root {
+  color-scheme: light;
+  /* Silicon UI */
+  --background: #fff;
+  --surface: #fff;
+  --canvas: #fafafa;
+  --surface-muted: #f3f3f3;
+  --surface-pressed: #e8e8e8;
+  --foreground: #1b1b1b;
+  --text-soft: #353535;
+  --text-secondary: #555;
+  --text-muted: #737373;
+  --text-faint: #a4a4a4;
+  --border: #ebebeb;
+  --border-subtle: #f3f3f3;
+  --border-strong: #cdcdcd;
+  --accent: #3460f0;
+  --accent-strong: #2449c9;
+  --accent-subtle: #eef2fe;
+  --accent-foreground: #fff;
+  --primary: #181818;
+  --primary-hover: #2e2e2e;
+  --primary-pressed: #0d0d0d;
+  --primary-foreground: #fff;
+  --success: #1f8a55;
+  --warning: #9c6300;
+  --danger: #c4321f;
+  --tone-blue: #0562ef; --tone-blue-ink: #074db7; --tone-blue-tint: #e1ecfd;
+  --tone-violet: #7747ff; --tone-violet-ink: #5528ce; --tone-violet-tint: #ede7ff;
+  --tone-green: #0db879; --tone-green-ink: #087c54; --tone-green-tint: #def6ee;
+  --tone-amber: #f3ad20; --tone-amber-ink: #9c6300; --tone-amber-tint: #fdf2db;
+  --tone-orange: #f48120; --tone-orange-ink: #aa4700; --tone-orange-tint: #feefe2;
+  --tone-coral: #f15f55; --tone-coral-ink: #b92c27; --tone-coral-tint: #fde9e7;
+  --tone-rose: #ed4e9d; --tone-rose-ink: #ae2570; --tone-rose-tint: #fde6f1;
+  --shadow-resting: 0 1px 2px #0000000a;
+  --shadow-raised: 0 6px 18px #00000010, 0 1px 3px #00000009;
+  --shadow-floating: 0 20px 48px #0000001b, 0 3px 10px #0000000c;
+  --scrim: #0000004d;
+  --control-sm: 32px; --control-md: 36px; --control-lg: 40px;
+  --radius-detail: 2px;
+  --radius-control: 6px;
+  --radius-container: 8px;
+  --radius-overlay: 12px;
+  --radius-full: 999px;
+  --corner-shape: squircle;
+  --duration-fast: 160ms;
+  --duration-standard: 240ms;
+  --ease-standard: cubic-bezier(.22, 1, .36, 1);
+  --ease-enter: cubic-bezier(.16, 1, .3, 1);
+
+  /* The names a silicon's theme sets (beetle-interface), drawn from the tokens above. Every rule
+     below reads these, so one theme recolours the whole chat. */
+  --bg: var(--background);
+  --panel: var(--canvas);
+  --panel-2: var(--surface-muted);
+  --line: var(--border);
+  --line-strong: var(--border-strong);
+  --text: var(--foreground);
+  --muted: var(--text-secondary);
+  --faint: var(--text-muted);
+  --fainter: var(--text-faint);
+  --accent-text: var(--primary-foreground);       /* words on --primary */
+  --good: var(--success);
+  --warn: var(--warning);
+  --radius: var(--radius-container);              /* a theme's `radius` and `shadow` are put on the */
+  --shadow: var(--shadow-resting);                /* roles by tab.js: container, overlay, card; raised */
+  --font: "Allo", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --mono: ui-monospace, "SF Mono", SFMono-Regular, "JetBrains Mono", Menlo, Consolas, monospace;
+  --max: 760px;
+  /* Bubbles. A silicon's are a tint of its own colour unless the theme sets --silicon-bubble. */
+  --user-bubble: var(--accent);
+  --user-bubble-text: var(--accent-foreground);
+  --other-bubble: #f0f0f2;
+  --other-bubble-text: var(--text);
+  --bubble-r: 18px;
+  --bubble-tight: 5px;
+  /* The colour behind the thread. The tail of a bubble is cut out with it, so a silicon that
+     paints the thread another colour sets this too. */
+  --thread-bg: var(--bg);
+  /* The silicon's own colours, from its avatar. */
+  --av-1: #7747ff; --av-2: #0562ef; --av-3: #0db879;
+}
+/* A squircle needs a larger radius to look as round as a circle's arc. */
+@supports (corner-shape: squircle) {
+  :root {
+    --radius-detail: 4px;
+    --radius-control: 11px;
+    --radius-container: 14px;
+    --radius-overlay: 21px;
+    --bubble-r: 24px;
+    --bubble-tight: 7px;
+  }
+}
+*, ::before, ::after { corner-shape: var(--corner-shape); }
+
+/* Everyone's colour: their name, their face, the line of a quote. */
+[data-tone="blue"] { --who: var(--tone-blue); --who-ink: var(--tone-blue-ink); --who-tint: var(--tone-blue-tint); }
+[data-tone="violet"] { --who: var(--tone-violet); --who-ink: var(--tone-violet-ink); --who-tint: var(--tone-violet-tint); }
+[data-tone="green"] { --who: var(--tone-green); --who-ink: var(--tone-green-ink); --who-tint: var(--tone-green-tint); }
+[data-tone="amber"] { --who: var(--tone-amber); --who-ink: var(--tone-amber-ink); --who-tint: var(--tone-amber-tint); }
+[data-tone="orange"] { --who: var(--tone-orange); --who-ink: var(--tone-orange-ink); --who-tint: var(--tone-orange-tint); }
+[data-tone="coral"] { --who: var(--tone-coral); --who-ink: var(--tone-coral-ink); --who-tint: var(--tone-coral-tint); }
+[data-tone="rose"] { --who: var(--tone-rose); --who-ink: var(--tone-rose-ink); --who-tint: var(--tone-rose-tint); }
+
+* { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: color-mix(in oklab, var(--text) 20%, transparent) transparent; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--text); font: 400 15px/1.35 var(--font); letter-spacing: -.01em; font-variation-settings: "ROND" 20; font-optical-sizing: auto; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; text-rendering: optimizeLegibility; overflow: hidden; }
+/* A silicon's own page in place of the chat scrolls like any page (its own css can still say otherwise). */
+:where(.bt-own) body { overflow: auto; }
+button, textarea, input, select { font: inherit; letter-spacing: inherit; color: inherit; font-variation-settings: inherit; }
+button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+button[disabled] { cursor: default; }
+a { color: var(--accent); text-underline-offset: .16em; }
+b, strong { font-weight: 600; }
+[hidden] { display: none !important; }
+::selection { background: color-mix(in oklab, var(--accent) 22%, transparent); }
+.ph, .ph-fill { font-size: 18px; line-height: 1; flex: none; }
+/* The focus ring is for the keyboard only. Text fields show focus with their border. */
+:focus:not(:focus-visible) { outline: none; }
+:focus-visible { outline: 2px solid color-mix(in oklab, var(--accent-strong) 72%, transparent); outline-offset: 2px; }
+textarea:focus-visible, input:focus-visible { outline: none; }
+.bt-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+.bt { display: flex; flex-direction: column; height: 100%; min-width: 0; background: var(--bg); }
+[data-slot]:empty { display: none; }
+
+/* ---------- the top: who it is, and a few quiet buttons ---------- */
+.bt-header { position: relative; z-index: 2; flex: none; display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 6px 10px 6px 14px; border-bottom: 1px solid var(--line); background: var(--bg); }
+.bt-id-wrap { display: flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; }
+.bt-back { width: 32px; height: 32px; display: grid; place-items: center; flex: none; margin: 0 -2px 0 -6px; padding: 0; border: 0; border-radius: var(--radius-control); background: none; color: var(--accent); }
+.bt-back[hidden] { display: none; }
+/* Hover only where there is a pointer that hovers: a finger leaves it on after a tap. A press
+   answers everywhere. */
+@media (hover: hover) and (pointer: fine) { .bt-back:hover { background: var(--panel-2); } }
+.bt-back:active { background: var(--panel-2); }
+.bt-back .ph { font-size: 22px; }
+.bt-id { display: flex; align-items: center; gap: 10px; min-width: 0; max-width: 100%; padding: 0; border: 0; background: none; color: inherit; text-align: left; }
+button.bt-id { padding: 4px 10px 4px 4px; margin: -4px 0 -4px -4px; border-radius: var(--radius-container); transition: background-color var(--duration-fast) var(--ease-standard); }
+@media (hover: hover) and (pointer: fine) { button.bt-id:hover { background: var(--panel-2); } }
+button.bt-id:active { background: var(--panel-2); }
+/* Who the chat is with: a photo, a silicon's pixel avatar on a wash of its own colour, or initials
+   (people on a group) on their colour. */
+/* Faces are squircles, as they are in Beetle's list, with the same faint edge. */
+.bt-avatar, .bt-empty-art, .bt-face { display: grid; place-items: center; flex: none; overflow: hidden; border-radius: 50%; outline: 1px solid color-mix(in oklab, var(--text) 9%, transparent); outline-offset: -1px; background: color-mix(in oklab, var(--av-1) 22%, var(--bg)); color: var(--muted); font-weight: 500; letter-spacing: 0; line-height: 1; user-select: none; }
+.bt-avatar { width: 34px; height: 34px; font-size: 13px; }
+.bt-avatar img, .bt-empty-art img { width: 74%; height: 74%; object-fit: contain; image-rendering: pixelated; }
+.bt-avatar.photo, .bt-empty-art.photo { background: var(--panel-2); }
+.bt-avatar.photo img, .bt-empty-art.photo img { width: 100%; height: 100%; object-fit: cover; image-rendering: auto; }
+.bt-avatar[data-tone], .bt-empty-art[data-tone], .bt-face[data-tone] { background: var(--who-tint); color: var(--who-ink); }
+.bt-avatar .ph-fill { font-size: 18px; }
+.bt-who { display: flex; flex-direction: column; min-width: 0; }
+.bt-name { font-size: 15px; font-weight: 500; line-height: 1.25; letter-spacing: -.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bt-sub { display: flex; align-items: center; min-width: 0; font-size: 12px; line-height: 1.3; color: var(--faint); white-space: nowrap; }
+.bt-status { display: inline-flex; align-items: center; gap: 5px; }
+.bt-dot { width: 7px; height: 7px; flex: none; border-radius: 50%; corner-shape: round; background: var(--fainter); }
+.bt-status[data-state="running"] .bt-dot { background: var(--good); }
+.bt-status[data-state="working"] { color: var(--accent); }
+.bt-status[data-state="working"] .bt-dot { background: var(--accent); animation: bt-pulse 1.2s ease-in-out infinite; }
+.bt-status[data-state="starting"] { color: var(--warn); }
+.bt-status[data-state="starting"] .bt-dot, .bt-status[data-state="paused"] .bt-dot { background: var(--tone-amber); }
+.bt-status[data-state="starting"] .bt-dot { animation: bt-pulse 1.2s ease-in-out infinite; }
+.bt-status[data-state="crashed"] { color: var(--danger); }
+.bt-status[data-state="crashed"] .bt-dot { background: var(--danger); }
+@keyframes bt-pulse { 50% { opacity: .35; } }
+
+.bt-actions { display: flex; align-items: center; gap: 2px; flex: none; margin-left: auto; }
+.bt-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 34px; padding: 0 10px; border: 0; border-radius: var(--radius-control); background: transparent; color: var(--muted); font-size: 13.5px; font-weight: 500; white-space: nowrap; transition: background-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard); }
+@media (hover: hover) and (pointer: fine) { .bt-btn:hover { background: var(--panel-2); color: var(--text); } }
+.bt-btn:active { background: color-mix(in oklab, var(--text) 9%, var(--bg)); color: var(--text); }
+.bt-btn.icon { width: 34px; padding: 0; }
+.bt-btn .ph { font-size: 19px; }
+.bt-model { display: inline-flex; align-items: center; gap: 4px; height: 28px; max-width: 200px; margin-right: 4px; padding: 0 8px 0 11px; border: 1px solid var(--line); border-radius: var(--radius-full); background: var(--bg); color: var(--muted); font-size: 12.5px; font-weight: 500; white-space: nowrap; transition: background-color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard); }
+.bt-model > span { overflow: hidden; text-overflow: ellipsis; }
+@media (hover: hover) and (pointer: fine) { .bt-model:hover { background: var(--panel); border-color: var(--line-strong); color: var(--text); } }
+.bt-model:active { background: var(--panel); border-color: var(--line-strong); color: var(--text); }
+.bt-model .ph { font-size: 12px; }
+
+/* ---------- menus ---------- */
+.bt-menu { position: fixed; z-index: 40; min-width: 200px; max-width: min(340px, calc(100vw - 16px)); max-height: calc(100vh - 16px); overflow-y: auto; padding: 4px; border: 1px solid var(--line); border-radius: var(--radius-container); background: var(--bg); box-shadow: var(--shadow-floating); animation: bt-menu-in var(--duration-fast) var(--ease-enter); }
+@keyframes bt-menu-in { from { opacity: 0; transform: scale(.97); } }
+.bt-menu-title { padding: 7px 10px 4px; font-size: 12px; font-weight: 500; color: var(--faint); }
+.bt-menu button { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; width: 100%; min-height: 32px; padding: 6px 10px; border: 0; border-radius: var(--radius-control); background: none; color: var(--text); font-size: 13.5px; text-align: left; }
+@media (hover: hover) and (pointer: fine) { .bt-menu button:hover:not([disabled]) { background: var(--panel-2); } }
+.bt-menu button:focus-visible, .bt-menu button:active:not([disabled]) { background: var(--panel-2); outline: none; }
+.bt-menu button[aria-checked="true"] { color: var(--accent); font-weight: 500; }
+.bt-menu button[disabled] { opacity: .45; }
+.bt-menu small { color: var(--faint); font-size: 11.5px; font-weight: 400; }
+.bt-ctx { min-width: 168px; }
+.bt-react-row { display: flex; gap: 2px; padding: 2px 2px 4px; margin-bottom: 4px; border-bottom: 1px solid var(--line); }
+.bt-menu .bt-react-pick { flex: 1; justify-content: center; align-items: center; width: auto; min-width: 34px; min-height: 34px; padding: 0; font-size: 19px; line-height: 1; }
+.bt-menu .bt-react-pick[aria-pressed="true"] { background: var(--panel-2); }
+.bt-reacts { display: flex; flex-wrap: wrap; gap: 4px; padding: 3px 2px 0; }
+.bt-msg.user .bt-reacts { justify-content: flex-end; }
+.bt-group .bt-msg.other .bt-reacts { padding-left: 38px; }
+.bt-react { display: inline-flex; align-items: center; gap: 4px; min-height: 24px; padding: 0 7px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); font-size: 13.5px; line-height: 1; cursor: pointer; }
+.bt-react-img { width: 18px; height: 18px; object-fit: contain; }
+.bt-whos { min-width: 220px; max-height: 320px; padding: 6px; }
+.bt-reactor, .bt-menu button.bt-reactor { display: flex; flex-direction: row; align-items: center; justify-content: flex-start; gap: 9px; width: 100%; min-height: 36px; padding: 4px 8px; }
+.bt-reactor .bt-face { width: 24px; height: 24px; flex: none; font-size: 10px; }
+.bt-reactor-name { flex: 1; min-width: 0; overflow: hidden; color: var(--text); font-size: 13.5px; white-space: nowrap; text-overflow: ellipsis; }
+.bt-reactor small { color: var(--faint); font-size: 12px; }
+.bt-reactor-emoji { font-size: 18px; line-height: 1; }
+.bt-menu.bt-react-only { min-width: 0; }
+.bt-menu.bt-react-only .bt-react-row { margin: 0; padding: 0; border: 0; }
+.bt-menu .bt-react-pick.more { color: var(--muted); font-size: 15px; }
+/* A custom emoji of Silicon DM's, in the words and in the picker. */
+.bt-cemoji { display: inline-block; width: 1.35em; height: 1.35em; vertical-align: -0.3em; object-fit: contain; }
+.bt-emoji .bt-cemoji { width: 24px; height: 24px; vertical-align: middle; }
+.bt-jumbo .bt-cemoji { width: 1.2em; height: 1.2em; vertical-align: -0.2em; }
+.bt-react b { font-size: 11.5px; font-weight: 500; color: var(--faint); }
+.bt-react.mine { border-color: color-mix(in oklab, var(--accent) 45%, transparent); background: color-mix(in oklab, var(--accent) 10%, var(--bg)); }
+.bt-react.mine b { color: var(--accent); }
+@media (hover: hover) and (pointer: fine) { .bt-react:hover { background: var(--panel-2); } }
+.bt-ctx button { align-items: center; justify-content: flex-start; gap: 10px; }
+.bt-ctx .ph { font-size: 17px; color: var(--muted); }
+.bt-menu hr { height: 1px; margin: 4px 6px; border: 0; background: var(--line); }
+.bt-menu button.danger, .bt-menu button.danger .ph { color: var(--danger); }
+/* "Info" on a message: a few facts to read, nothing to press. */
+.bt-info { min-width: 220px; padding: 8px 12px; font-size: 13px; }
+.bt-info:focus { outline: none; }
+.bt-info-row { display: flex; align-items: baseline; justify-content: space-between; gap: 20px; padding: 3px 0; }
+.bt-info-row span { color: var(--muted); }
+.bt-info-row b { font-weight: 500; font-variant-numeric: tabular-nums; text-align: right; overflow-wrap: anywhere; }
+/* "Edited" under a message, and what it said before. */
+.bt-edited { padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; }
+.bt-edited:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+@media (hover: hover) and (pointer: fine) { .bt-edited:hover { color: var(--muted); text-decoration: underline; } }
+.bt-edits { width: min(340px, calc(100vw - 16px)); max-height: min(420px, calc(100vh - 16px)); overflow-y: auto; }
+.bt-edit-row { padding: 6px 0; }
+.bt-edit-row + .bt-edit-row { border-top: 1px solid var(--line); }
+.bt-edit-row small { display: block; margin-bottom: 2px; font-size: 11.5px; color: var(--faint); }
+.bt-edit-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.4; }
+.bt-edit-row:not(:first-child) .bt-edit-text { color: var(--muted); }
+/* Share: the one button in the bar with its word, tinted so it is found. Just its icon where
+   the bar is short of room. */
+.bt-btn.bt-share { padding: 0 12px 0 10px; background: var(--accent-subtle); color: var(--accent-strong); }
+@media (hover: hover) and (pointer: fine) { .bt-btn.bt-share:hover { background: color-mix(in oklab, var(--accent) 16%, var(--bg)); color: var(--accent-strong); } }
+.bt-btn.bt-share:active { background: color-mix(in oklab, var(--accent) 22%, var(--bg)); color: var(--accent-strong); }
+@media (max-width: 560px) {
+  .bt-btn.bt-share { width: 34px; padding: 0; }
+  .bt-btn.bt-share span { display: none; }
+}
+
+/* ---------- the body ---------- */
+.bt-body { flex: 1; display: flex; min-height: 0; }
+.bt-main { position: relative; flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.bt-view { flex: 1; width: 100%; min-height: 0; border: 0; }
+.bt-view ~ .bt-viewport { flex: 0 1 auto; max-height: 40%; }
+.bt-view ~ .bt-viewport .bt-messages { flex-basis: auto; }
+.bt-view ~ .bt-drop { pointer-events: auto; }
+.bt-thread-only .bt-compose-wrap { padding: 0; }
+.bt-thread-only .bt-dock, .bt-thread-only .bt-notice { display: none; }
+.bt-thread-only .bt-compose-wrap > [data-slot]:not(:empty), .bt-thread-only .bt-selbar { margin: 6px 12px; }
+.bt-sidebar { width: 300px; flex: none; display: flex; flex-direction: column; gap: 12px; padding: 16px; overflow-y: auto; border-left: 1px solid var(--line); }
+.bt-sidebar:empty { display: none; }
+.bt-block { min-width: 0; }
+.bt-sidebar .bt-block { padding: 14px; border: 1px solid var(--line); border-radius: var(--radius-container); background: var(--bg); font-size: 14px; }
+.bt-block > :first-child { margin-top: 0; }
+.bt-block > :last-child { margin-bottom: 0; }
+.bt-block-title { color: var(--text); font-size: 15px !important; font-weight: 500 !important; letter-spacing: -.02em !important; }
+.bt-block button, .bt-block input, .bt-block select, .bt-block textarea { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line-strong); border-radius: var(--radius-control); padding: 5px 11px; }
+.bt-block button { cursor: pointer; font-weight: 500; }
+@media (hover: hover) and (pointer: fine) { .bt-block button:hover { background: var(--panel); } }
+.bt-block button:active { background: var(--panel); }
+.bt-block a { color: var(--accent); }
+.bt-block img, .bt-block video, .bt-block canvas { max-width: 100%; }
+.bt-block h1, .bt-block h2, .bt-block h3 { font-size: 15px; font-weight: 600; margin: 0 0 8px; }
+
+/* ---------- the thread ---------- */
+.bt-viewport { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.bt-messages { position: relative; flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; overflow-anchor: none; overscroll-behavior: contain; background: var(--thread-bg); }
+.bt-thread { max-width: var(--max); margin: 0 auto; padding: 10px 0 16px; }
+
+/* The time over a stretch of messages, after a quiet half hour: "Today 3:42 PM". */
+.bt-time { padding: 18px 16px 4px; text-align: center; font-size: 11.5px; line-height: 1.3; color: var(--faint); font-variant-numeric: tabular-nums; }
+.bt-time b { font-weight: 500; color: var(--muted); }
+.bt-thread > .bt-time:first-child { padding-top: 8px; }
+.bt-divider { display: flex; align-items: center; gap: 10px; padding: 18px 16px 4px; font-size: 11.5px; font-weight: 500; color: var(--faint); }
+.bt-divider::before, .bt-divider::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+
+/* Nothing said yet: who it is, and the composer. */
+.bt-empty { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 14vh 16px 24px; text-align: center; }
+.bt-empty-art { width: 72px; height: 72px; font-size: 26px; }
+.bt-empty-art .ph-fill { font-size: 32px; }
+.bt-empty h2 { margin: 0; font-size: 20px; line-height: 1.2; font-weight: 500; letter-spacing: -.03em; color: var(--text); }
+
+/* Lay out the real text and attachment boxes even offscreen. Only the media loads lazily. */
+.bt-msg { padding: 2px 14px 0; contain: layout style; }
+.bt-msg[data-first] { padding-top: 10px; }
+.bt-line { display: flex; align-items: flex-end; gap: 8px; min-width: 0; }
+.bt-msg.user .bt-line { justify-content: flex-end; }
+.bt-stack { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; max-width: 72%; }
+.bt-msg.user .bt-stack { align-items: flex-end; }
+.bt-msg.wide .bt-stack, .bt-msg.live .bt-stack { max-width: 85%; }
+.bt-content { display: flex; flex-direction: column; align-items: inherit; gap: 3px; min-width: 0; max-width: 100%; }
+
+/* In a group: who wrote a run, over its first message, and their face beside its last. */
+.bt-from { max-width: 80%; padding: 0 0 2px 48px; font-size: 11.5px; font-weight: 500; line-height: 1.3; color: var(--who-ink, var(--faint)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bt-msg:not([data-first]) > .bt-from { display: none; }
+.bt-gutter { position: relative; z-index: 1; width: 28px; flex: none; align-self: flex-end; }
+.bt-face { width: 28px; height: 28px; font-size: 11px; background: var(--panel-2); }
+.bt-face img { width: 100%; height: 100%; object-fit: cover; }
+.bt-face.art { background: color-mix(in oklab, var(--face, var(--av-1)) 22%, var(--bg)); }
+.bt-face.art img { width: 74%; height: 74%; object-fit: contain; image-rendering: pixelated; }
+.bt-msg.si.av > .bt-from { color: color-mix(in oklab, var(--si) 75%, var(--text)); }
+
+/* The bubble. --b is its colour and --b-ink the words on it; the tail is cut from the same colour. */
+.bt-bubble {
+  --b0: var(--other-bubble);
+  --b: var(--b0);
+  --b-ink: var(--other-bubble-text);
+  position: relative;
+  z-index: 0;
+  min-width: 0;
+  max-width: 100%;
+  padding: 7px 12px 8px;
+  border-radius: var(--bubble-r);
+  background: var(--b);
+  color: var(--b-ink);
+  font-size: 15px;
+  line-height: 1.35;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  transition: background-color var(--duration-standard) var(--ease-standard);
+}
+.bt-msg.user .bt-bubble { --b0: var(--user-bubble); --b-ink: var(--user-bubble-text); }
+.bt-msg.si { --si: var(--av-1); }
+.bt-msg.si[data-tone]:not(.av) { --si: var(--who); }
+.bt-msg.si .bt-bubble { --b0: var(--silicon-bubble, color-mix(in oklab, var(--si) 15%, var(--bg))); --b-ink: var(--silicon-bubble-text, var(--text)); }
+.bt-msg.user .bt-bubble ::selection, .bt-msg.user .bt-bubble::selection { background: color-mix(in oklab, var(--b-ink) 32%, transparent); }
+
+/* A run reads as one: the corners where two of its messages meet are tight, the outer ones round. */
+.bt-msg.user .bt-bubble { border-top-right-radius: var(--bubble-tight); border-bottom-right-radius: var(--bubble-tight); }
+.bt-msg.user[data-first] .bt-bubble.bt-top { border-top-right-radius: var(--bubble-r); }
+.bt-msg.user[data-last] .bt-bubble.bt-end { border-bottom-right-radius: var(--bubble-r); }
+.bt-msg:not(.user) .bt-bubble { border-top-left-radius: var(--bubble-tight); border-bottom-left-radius: var(--bubble-tight); }
+.bt-msg:not(.user)[data-first] .bt-bubble.bt-top { border-top-left-radius: var(--bubble-r); }
+.bt-msg:not(.user)[data-last] .bt-bubble.bt-end { border-bottom-left-radius: var(--bubble-r); }
+
+/* The tail, on the last bubble of a run: a corner of the bubble's colour, cut into a curve by a
+   piece of the thread's colour. Both sit behind the words. */
+.bt-msg[data-last] .bt-bubble.bt-end:not(.bt-typing)::before,
+.bt-msg[data-last] .bt-bubble.bt-end:not(.bt-typing)::after { content: ""; position: absolute; z-index: -1; bottom: 0; height: 17px; corner-shape: round; pointer-events: none; }
+.bt-msg[data-last] .bt-bubble.bt-end:not(.bt-typing)::before { width: 17px; background: var(--b); transition: background-color var(--duration-standard) var(--ease-standard); }
+.bt-msg[data-last] .bt-bubble.bt-end:not(.bt-typing)::after { width: 10px; background: var(--thread-bg); }
+.bt-msg.user[data-last] .bt-bubble.bt-end:not(.bt-typing)::before { right: -6px; border-bottom-left-radius: 14px 12px; }
+.bt-msg.user[data-last] .bt-bubble.bt-end:not(.bt-typing)::after { right: -10px; border-bottom-left-radius: 10px; }
+.bt-msg:not(.user)[data-last] .bt-bubble.bt-end:not(.bt-typing)::before { left: -6px; border-bottom-right-radius: 14px 12px; }
+.bt-msg:not(.user)[data-last] .bt-bubble.bt-end:not(.bt-typing)::after { left: -10px; border-bottom-right-radius: 10px; }
+
+/* A few emoji alone: large, without a bubble. */
+.bt-jumbo { padding: 0 2px; font-size: 44px; line-height: 1.15; letter-spacing: 0; }
+
+/* A silicon's words are Markdown. */
+.bt-bubble.bt-prose { white-space: normal; }
+.bt-prose > :first-child { margin-top: 0; }
+.bt-prose > :last-child { margin-bottom: 0; }
+.bt-prose p { margin: 0 0 .55em; }
+.bt-prose h1, .bt-prose h2, .bt-prose h3, .bt-prose h4 { margin: .8em 0 .3em; font-size: 1em; line-height: 1.3; font-weight: 600; letter-spacing: -.02em; }
+.bt-prose h1 { font-size: 1.2em; letter-spacing: -.03em; }
+.bt-prose h2 { font-size: 1.08em; }
+.bt-prose ul, .bt-prose ol { margin: 0 0 .55em; padding-left: 1.3em; }
+.bt-prose li { margin: .15em 0; }
+.bt-prose li::marker { color: color-mix(in oklab, var(--b-ink) 55%, transparent); }
+/* A list as it was written: each row's own mark is real text ("8)" stays "8)", and is copied with
+   its row), hung in a column as wide as the longest mark. Rows written further in sit further in. */
+.bt-prose ul.bt-list { --hang: calc(var(--m, 1) * 1ch + .25em); padding-left: 0; list-style: none; }
+.bt-prose ul.bt-list li { padding-left: calc(var(--hang) + var(--d, 0) * 1.2em); text-indent: calc(-1 * var(--hang)); }
+.bt-li-mark { display: inline-block; min-width: var(--hang); text-indent: 0; white-space: pre; color: color-mix(in oklab, var(--b-ink) 55%, transparent); font-variant-numeric: tabular-nums; }
+.bt-prose code { padding: .1em .35em; border-radius: var(--radius-detail); background: color-mix(in oklab, var(--b-ink) 8%, transparent); font-family: var(--mono); font-size: .86em; letter-spacing: 0; }
+.bt-prose pre { margin: .25em 0 .6em; padding: 10px 12px; overflow-x: auto; border-radius: var(--radius-container); background: color-mix(in oklab, var(--bg) 72%, var(--b)); white-space: pre; }
+.bt-prose pre code { padding: 0; background: none; font-size: 12.5px; line-height: 1.5; }
+.bt-prose blockquote { margin: 0 0 .55em; padding-left: 10px; border-left: 2px solid color-mix(in oklab, var(--b-ink) 22%, transparent); color: color-mix(in oklab, var(--b-ink) 76%, transparent); }
+.bt-prose hr { margin: .8em 0; border: 0; border-top: 1px solid color-mix(in oklab, var(--b-ink) 14%, transparent); }
+.bt-prose table { display: block; max-width: 100%; margin: .25em 0 .6em; overflow-x: auto; border-collapse: collapse; font-size: .93em; }
+.bt-prose th, .bt-prose td { padding: 5px 10px; border: 1px solid color-mix(in oklab, var(--b-ink) 14%, transparent); text-align: left; vertical-align: top; }
+.bt-prose th { background: color-mix(in oklab, var(--b-ink) 5%, transparent); font-weight: 600; }
+.bt-bubble a:not(.bt-link) { color: inherit; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: .16em; }
+.bt-msg:not(.user) .bt-bubble a:not(.bt-link) { color: color-mix(in oklab, var(--accent) 85%, var(--b-ink)); }
+
+/* A link is a chip that says where it goes: an icon, then the host and the path, or its own words
+   and then its host. In your own bubbles it is a faint wash of white with a white edge, so its words
+   stay as readable as the bubble's. Never underlined: it is a tag. It always reads left to right,
+   host first, whatever the words around it, and it can't turn those words around either. */
+.bt-link { display: inline-flex; align-items: baseline; min-width: 0; max-width: 100%; padding: .04em .34em .08em .3em; border-radius: var(--radius-control); background: color-mix(in oklab, var(--accent) 11%, transparent); color: color-mix(in oklab, var(--accent) 72%, var(--b-ink, var(--text))); font-size: .96em; font-weight: 500; line-height: 1.3; text-decoration: none; white-space: nowrap; direction: ltr; unicode-bidi: isolate; transition: background-color var(--duration-fast) var(--ease-standard); }
+@media (hover: hover) and (pointer: fine) { .bt-link:hover { background: color-mix(in oklab, var(--accent) 19%, transparent); } }
+.bt-link:active { background: color-mix(in oklab, var(--accent) 19%, transparent); }
+.bt-link > .ph { align-self: center; margin-right: .26em; font-size: 1.04em; }
+/* When it doesn't fit, the path gives way first, then a link's own words, then the names before the
+   site's own. The site's own name ("evil.example") always shows, on a second line if it must. */
+.bt-link-text { display: flex; align-items: baseline; min-width: 0; }
+.bt-link-host { display: flex; flex: none; max-width: 100%; }
+.bt-link-sub, .bt-link-path, .bt-link-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.bt-link-site { flex: none; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.bt-link-label { unicode-bidi: plaintext; }
+.bt-link-path { font-weight: 400; opacity: .8; }
+.bt-link.named .bt-link-host { padding-left: .45em; font-size: .88em; font-weight: 400; opacity: .78; }
+.bt-msg.user .bt-bubble .bt-link { background: color-mix(in oklab, var(--b-ink) 6%, transparent); outline: 1px solid color-mix(in oklab, var(--b-ink) 32%, transparent); outline-offset: -1px; color: var(--b-ink); }
+@media (hover: hover) and (pointer: fine) { .bt-msg.user .bt-bubble .bt-link:hover { background: color-mix(in oklab, var(--b-ink) 14%, transparent); } }
+.bt-msg.user .bt-bubble .bt-link:active { background: color-mix(in oklab, var(--b-ink) 14%, transparent); }
+.bt-msg.user .bt-bubble .bt-link-path, .bt-msg.user .bt-bubble .bt-link.named .bt-link-host { opacity: .88; }
+/* A message that is only links: the tags themselves, bare like a few emoji, a little larger. Links
+   that came as attachments are the same tags. */
+.bt-lone { display: flex; flex-direction: column; align-items: inherit; gap: 4px; min-width: 0; max-width: 100%; }
+/* The accent is its icon, its edge and its wash; its words are the page's ink, so they read
+   whatever the accent (a pale one, catso's orange or a yellow, would not). */
+.bt-link.big { align-items: center; margin: 0; padding: 7px 13px 7px 10px; border: 1px solid color-mix(in oklab, var(--accent) 15%, var(--line)); border-radius: var(--radius-container); background: color-mix(in oklab, var(--accent) 7%, var(--bg)); color: var(--text); font-size: 15px; line-height: 1.3; }
+@media (hover: hover) and (pointer: fine) { .bt-link.big:hover { background: color-mix(in oklab, var(--accent) 13%, var(--bg)); } }
+.bt-link.big:active { background: color-mix(in oklab, var(--accent) 13%, var(--bg)); }
+.bt-link.big > .ph { margin-right: 8px; color: color-mix(in oklab, var(--accent) 86%, var(--text)); font-size: 18px; }
+.bt-link.big .bt-link-path, .bt-link.big.named .bt-link-host { color: var(--muted); opacity: 1; }
+/* A mention: "@" and their name, on a wash of their colour, the way a group names them. Not a link.
+   On your own coloured bubbles it is a light tag of its own. It stays whole on a line, but a long
+   name wraps like words, so it never runs out of its bubble. The words around it keep their own
+   direction. */
+.bt-mention { --m: var(--who, var(--accent)); padding: .04em .24em .08em; border-radius: var(--radius-detail); background: color-mix(in oklab, var(--m) 16%, transparent); color: color-mix(in oklab, var(--m) 55%, var(--b-ink, var(--text))); font-weight: 500; white-space: nowrap; box-decoration-break: clone; -webkit-box-decoration-break: clone; unicode-bidi: isolate; }
+.bt-mention.long { white-space: normal; }
+.bt-mention.own { --m: var(--own); }
+.bt-msg.user .bt-bubble .bt-mention { background: color-mix(in oklab, var(--m) 16%, #fff); color: color-mix(in oklab, var(--m) 72%, #000); }
+
+/* What a reply answers: small and quiet over its bubble, joined to it by a thin line. Quotes,
+   pictures and files have the control corners, as in Silicon UI's chat (--radius-card is set
+   only by a theme from before the radius roles, whose one radius shapes them too). */
+.bt-quote { position: relative; display: flex; flex-direction: column; gap: 1px; min-width: 0; max-width: 100%; margin: 0 0 5px; padding: 5px 10px 6px; border: 1px solid var(--line); border-radius: var(--radius-card, var(--radius-control)); background: var(--bg); color: var(--faint); font-size: 13px; line-height: 1.3; text-align: left; transition: background-color var(--duration-fast) var(--ease-standard); }
+@media (hover: hover) and (pointer: fine) { .bt-quote:hover { background: var(--panel); } }
+.bt-quote:active { background: var(--panel); }
+.bt-quote::after { content: ""; position: absolute; bottom: -6px; width: 1px; height: 5px; background: var(--line-strong); }
+.bt-msg.user .bt-quote::after { right: 18px; }
+.bt-msg:not(.user) .bt-quote::after { left: 18px; }
+.bt-quote-who { font-size: 11.5px; font-weight: 500; color: var(--muted); }
+.bt-quote-who[data-tone] { color: var(--who-ink); }
+.bt-quote-who.si { color: color-mix(in oklab, var(--av-1) 75%, var(--text)); }
+.bt-quote-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.bt-quote.gone .bt-quote-text { font-style: italic; }
+
+/* What a silicon did for a reply: one quiet line, "Worked 12s · 5 steps", that opens to the steps. */
+.bt-work { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; max-width: 100%; margin: 0 0 3px; color: var(--faint); font-size: 12px; }
+.bt-work-head { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; height: 22px; padding: 0 6px; border: 0; border-radius: var(--radius-control); background: none; color: inherit; font-size: 12px; font-weight: 500; transition: background-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard); }
+@media (hover: hover) and (pointer: fine) { .bt-work-head:hover { background: var(--panel-2); color: var(--text); } }
+.bt-work-head:active { background: var(--panel-2); color: var(--text); }
+.bt-work-now { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bt-chev { display: grid; flex: none; transition: transform var(--duration-fast) var(--ease-standard); }
+.bt-chev .ph { font-size: 11px; }
+.bt-work[open-state="open"] .bt-chev { transform: rotate(90deg); }
+.bt-steps { display: none; flex-direction: column; max-width: 100%; min-width: 0; margin: 4px 0 4px; padding: 4px 12px; list-style: none; border: 1px solid var(--line); border-radius: var(--radius-container); background: var(--panel); color: var(--text); font-size: 13px; }
+.bt-work[open-state="open"] .bt-steps { display: flex; }
+.bt-step { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 8px; align-items: start; padding: 4px 0; }
+.bt-step > .ph { margin-top: 2px; font-size: 15px; color: var(--faint); }
+.bt-step.active > .ph { color: var(--accent); }
+.bt-step.failed > .ph { color: var(--danger); }
+.bt-step-body { min-width: 0; }
+.bt-step-line { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.bt-step-tool { flex: none; font-weight: 500; }
+.bt-step-dot { flex: none; color: var(--fainter); }
+.bt-step-what { min-width: 0; overflow: hidden; color: var(--muted); font-family: var(--mono); font-size: 12px; letter-spacing: 0; white-space: nowrap; text-overflow: ellipsis; }
+.bt-steps .bt-step-what { max-height: 4.6em; white-space: pre-wrap; overflow-wrap: anywhere; }
+.bt-step-detail { max-height: 7.5em; overflow: hidden; color: var(--faint); font-size: 12.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.bt-step.think .bt-step-detail { font-style: italic; }
+
+/* Under a message: edited, stopped, sending, not delivered; and under your last one, its receipt. */
+.bt-meta { display: flex; align-items: baseline; gap: 4px; padding: 3px 4px 0; font-size: 11.5px; line-height: 1.3; color: var(--faint); }
+.bt-msg.user .bt-meta { justify-content: flex-end; }
+.bt-group .bt-msg.other .bt-meta { padding-left: 40px; }
+.bt-failed { color: var(--danger); font-weight: 500; }
+.bt-retry { padding: 0; border: 0; background: none; color: var(--danger); font-weight: 500; text-decoration: underline; text-underline-offset: .16em; }
+.bt-receipt { padding: 3px 4px 0; text-align: right; font-size: 11.5px; font-weight: 500; line-height: 1.3; color: var(--faint); font-variant-numeric: tabular-nums; }
+.bt-msg[data-pending="sending"] .bt-content { opacity: .55; transition: opacity var(--duration-standard) var(--ease-standard); }
+/* A turn that failed, and a silicon that can't think (its provider signed out, or at its limit):
+   said where its "Thinking…" line would be, as quietly, with a warning mark and at most one small button. */
+.bt-error { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; max-width: 100%; min-height: 22px; margin-top: 3px; padding: 0 6px; color: var(--muted); font-size: 12.5px; line-height: 1.45; }
+.bt-error > .ph { flex: none; align-self: flex-start; margin-top: 2px; font-size: 14px; color: var(--warn); }
+.bt-error-text { flex: 1 1 0; min-width: min(100%, 15em); white-space: pre-wrap; overflow-wrap: anywhere; text-wrap: pretty; }
+.bt-error-go { flex: none; height: 24px; margin-left: 2px; padding: 0 10px; border: 0; border-radius: var(--radius-control); background: color-mix(in oklab, var(--warn) 13%, var(--bg)); color: var(--warn); font-size: 12.5px; font-weight: 500; white-space: nowrap; transition: background-color var(--duration-fast) var(--ease-standard); }
+@media (hover: hover) and (pointer: fine) { .bt-error-go:hover { background: color-mix(in oklab, var(--warn) 20%, var(--bg)); } }
+.bt-error-go:active { background: color-mix(in oklab, var(--warn) 24%, var(--bg)); }
+@media (pointer: coarse) { .bt-error-go { height: 32px; padding: 0 12px; font-size: 13.5px; } }
+.bt-msg.stuck { margin-top: 4px; }
+.bt-msg.stuck .bt-stack { max-width: 100%; }
+/* The same line where the thread isn't Beetle's to draw in: above the composer, or at the foot of a silicon's own page. */
+.bt-msg.bt-stuck-out { max-width: calc(var(--max) - 20px); margin: 0 auto 8px; }
+body > .bt-msg.bt-stuck-out { position: fixed; left: 12px; right: 12px; bottom: 12px; z-index: 40; margin: 0 auto; padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--radius-container); background: var(--bg); }
+
+/* A message just arrived, and the original of a quote that was clicked. */
+.bt-msg.bt-in .bt-line { animation: bt-arrive var(--duration-standard) var(--ease-enter) both; transform-origin: 0 100%; }
+.bt-msg.user.bt-in .bt-line { transform-origin: 100% 100%; }
+@keyframes bt-arrive { from { opacity: 0; transform: translateY(6px) scale(.97); } }
+.bt-flash .bt-bubble { --b: color-mix(in oklab, var(--b0) 80%, var(--b-ink)); }
+.bt-flash .bt-content { animation: bt-flash .6s var(--ease-standard); }
+@keyframes bt-flash { 30% { transform: scale(1.025); } }
+
+/* ---------- pictures, sound and files in a message ---------- */
+.bt-atts { display: flex; flex-direction: column; align-items: inherit; gap: 3px; min-width: 0; max-width: 100%; }
+.bt-gallery { display: flex; flex-direction: column; align-items: inherit; gap: 3px; max-width: 100%; }
+.bt-gallery.many { display: grid; width: 279px; grid-template-columns: repeat(2, minmax(0, 138px)); }
+/* Pictures and videos keep a faint edge, as faces do, so a white one never melts into the page. */
+/* A photo without dimensions keeps the same 4:3 frame when it loads. Neither images nor
+   video controls can make the frame grow to their intrinsic size. */
+.bt-att-img { position: relative; display: block; width: 240px; max-width: 100%; aspect-ratio: 4 / 3; padding: 0; overflow: hidden; border: 0; border-radius: var(--radius-card, var(--radius-control)); outline: 1px solid color-mix(in oklab, var(--text) 11%, transparent); outline-offset: -1px; background: var(--panel-2); cursor: zoom-in; }
+.bt-att-img > img, .bt-att-video .bt-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.bt-att-img.loading img { opacity: 0; }
+.bt-att-img.unshown { cursor: default; }
+.bt-att-img.unshown > *, .bt-att-video.playing > :not(video) { position: absolute; inset: 0; margin: auto; height: fit-content; max-height: 100%; }
+.bt-gallery.many .bt-att-img.unshown .bt-chip-icon { display: none; }
+.bt-gallery.many .bt-att-img { width: 100%; aspect-ratio: 1; }
+.bt-gallery.many .bt-att-img > img { object-fit: cover; }
+
+/* A voice note: a bubble with play, how far along, and how long. */
+.bt-bubble.bt-audio { width: 260px; max-width: 100%; padding: 7px 12px 7px 7px; white-space: normal; }
+.bt-audio-row { display: flex; align-items: center; gap: 10px; }
+.bt-audio-play { width: 32px; height: 32px; display: grid; place-items: center; flex: none; padding: 0; border: 0; border-radius: 50%; corner-shape: round; background: color-mix(in oklab, var(--b-ink) 14%, transparent); color: var(--b-ink); transition: background-color var(--duration-fast) var(--ease-standard); }
+@media (hover: hover) and (pointer: fine) { .bt-audio-play:hover { background: color-mix(in oklab, var(--b-ink) 22%, transparent); } }
+.bt-audio-play:active { background: color-mix(in oklab, var(--b-ink) 22%, transparent); }
+.bt-audio-play .ph-fill { font-size: 15px; }
+.bt-audio-play.busy { opacity: .5; }
+.bt-audio-mid { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+.bt-audio-label { overflow: hidden; font-size: 12.5px; font-weight: 500; opacity: .85; white-space: nowrap; text-overflow: ellipsis; }
+.bt-audio-bar { height: 4px; overflow: hidden; border-radius: 2px; background: color-mix(in oklab, var(--b-ink) 22%, transparent); cursor: pointer; }
+.bt-audio-fill { width: 0; height: 100%; border-radius: inherit; background: var(--b-ink); }
+.bt-audio-time { flex: none; min-width: 3.2ch; font-size: 12px; font-variant-numeric: tabular-nums; opacity: .8; }
+.bt-audio-save { width: 28px; height: 28px; display: grid; place-items: center; flex: none; padding: 0; border: 0; border-radius: var(--radius-control); background: none; color: inherit; opacity: .8; }
+@media (hover: hover) and (pointer: fine) { .bt-audio-save:hover { background: color-mix(in oklab, var(--b-ink) 10%, transparent); opacity: 1; } }
+.bt-audio-save:active { background: color-mix(in oklab, var(--b-ink) 10%, transparent); opacity: 1; }
+.bt-audio-said { margin-top: 6px; padding: 6px 0 0 4px; border-top: 1px solid color-mix(in oklab, var(--b-ink) 16%, transparent); font-size: 13.5px; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.bt-audio-said.open { white-space: pre-wrap; overflow-wrap: anywhere; overflow: visible; }
+
+/* A file Beetle can download: a card with its type, its name, "PDF · 2.1 MB", and the button. */
+.bt-file { display: flex; align-items: center; gap: 10px; width: 264px; min-width: 0; max-width: 100%; padding: 7px 8px 7px 7px; border: 1px solid var(--line); border-radius: var(--radius-card, var(--radius-control)); background: var(--bg); color: var(--muted); text-align: left; transition: background-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard); }
+@media (hover: hover) and (pointer: fine) { button.bt-file:hover { background: var(--panel); color: var(--text); } }
+button.bt-file:active { background: var(--panel); color: var(--text); }
+.bt-file-get { width: 30px; height: 30px; display: grid; place-items: center; flex: none; margin-left: auto; border-radius: var(--radius-control); background: var(--panel-2); color: var(--muted); transition: background-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard); }
+@media (hover: hover) and (pointer: fine) { .bt-file:hover .bt-file-get { background: var(--accent); color: var(--accent-foreground); } }
+.bt-file:active .bt-file-get { background: var(--accent); color: var(--accent-foreground); }
+.bt-file-get .ph { font-size: 16px; }
+.bt-file.dead { padding-right: 12px; }
+/* A link Beetle opens itself, as its card (carded in tab.js): a file card's look, and a deck's first slide above. */
+.bt-link.big.bt-card { display: flex; flex-direction: column; align-items: stretch; width: 264px; max-width: 100%; padding: 0; overflow: hidden; border-color: var(--line); background: var(--bg); white-space: normal; text-decoration: none; }
+.bt-card-row { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 7px 12px 7px 7px; }
+.bt-card .bt-chip-icon .ph { margin: 0; font-size: 18px; color: var(--muted); }
+.bt-card-pic { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-bottom: 1px solid var(--line); background: var(--panel-2); }
+@media (hover: hover) and (pointer: fine) { .bt-link.big.bt-card:hover { background: var(--panel); } }
+.bt-link.big.bt-card:active { background: var(--panel); }
+/* A file's card: its small picture where the icon was, and its download button. */
+.bt-card-peek { width: 40px; height: 40px; flex: none; margin: -3px 0; border-radius: var(--radius-container); object-fit: cover; background: var(--panel-2); box-shadow: 0 0 0 1px var(--line); animation: bt-fade var(--duration-fast, .15s) ease-out; }
+.bt-card-row:has(.bt-card-get) { padding-right: 7px; }
+.bt-card-get { cursor: pointer; }
+@media (hover: hover) and (pointer: fine) { .bt-card-get:hover { background: var(--accent); color: var(--accent-foreground); } }
+.bt-card-get:active, .bt-card-get:focus-visible { background: var(--accent); color: var(--accent-foreground); outline: none; }
+.bt-card-get.busy { background: var(--panel-2); color: var(--muted); cursor: progress; }
+.bt-card-get.busy .ph { display: none; }
+.bt-card-get.busy::after { content: ''; width: 14px; height: 14px; border: 2px solid var(--line); border-top-color: var(--muted); border-radius: 50%; animation: bt-rot .7s linear infinite; }
+.bt-chip-icon { width: 34px; height: 34px; display: grid; place-items: center; flex: none; border-radius: var(--radius-container); background: var(--panel-2); color: var(--muted); }
+/* A video: a dark tile with a play button, its name and size. It plays right there. */
+.bt-att-video { position: relative; display: flex; align-items: center; justify-content: center; width: 248px; max-width: 100%; aspect-ratio: 16 / 10; overflow: hidden; border-radius: var(--radius-card, var(--radius-control)); background: #1b1b1b; color: #fff; }
+.bt-att-video-go { position: absolute; inset: 0; display: grid; place-items: center; padding: 0 0 26px; border: 0; background: none; color: inherit; }
+.bt-att-video-go:disabled { cursor: progress; }
+.bt-att-video-play { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 50%; corner-shape: round; background: var(--accent); color: var(--accent-foreground); transition: background-color var(--duration-fast) var(--ease-standard); }
+@media (hover: hover) and (pointer: fine) { .bt-att-video-go:hover .bt-att-video-play { background: var(--accent-strong); } }
+.bt-att-video-go:active .bt-att-video-play { background: var(--accent-strong); }
+.bt-att-video-play .ph-fill { margin-left: 2px; font-size: 19px; }
+.bt-att-video-about { position: absolute; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; min-width: 0; padding: 0 12px 9px; line-height: 1.3; pointer-events: none; }
+.bt-att-video-about .bt-chip-name { color: #fff; }
+.bt-att-video-about .bt-chip-size { color: rgb(255 255 255 / .64); }
+.bt-att-get { position: absolute; top: 6px; right: 6px; z-index: 1; width: 30px; height: 30px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-control); background: rgb(0 0 0 / .45); color: #fff; }
+@media (hover: hover) and (pointer: fine) { .bt-att-get:hover { background: rgb(0 0 0 / .65); } }
+.bt-att-get:active { background: rgb(0 0 0 / .65); }
+.bt-att-get .ph { font-size: 16px; }
+.bt-att-video.playing { background: #000; }
+.bt-att-video.playing .bt-video { border-radius: 0; outline: 0; }
+.bt-chip-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }
+.bt-chip-name { overflow: hidden; color: var(--text); font-size: 13.5px; font-weight: 500; white-space: nowrap; text-overflow: ellipsis; }
+.bt-chip-size { color: var(--faint); font-size: 12px; }
+
+/* ---------- a silicon at work, and people typing ---------- */
+.bt-bubble.bt-typing { display: flex; align-items: center; height: 35px; padding: 0 13px; }
+.bt-bubble.bt-typing::before, .bt-bubble.bt-typing::after { content: ""; position: absolute; z-index: -1; border-radius: 50%; corner-shape: round; background: var(--b); }
+.bt-bubble.bt-typing::before { left: -2px; bottom: -2px; width: 12px; height: 12px; }
+.bt-bubble.bt-typing::after { left: -7px; bottom: -7px; width: 6px; height: 6px; }
+.bt-dots { display: inline-flex; align-items: center; gap: 4px; }
+.bt-dots i { width: 7px; height: 7px; border-radius: 50%; corner-shape: round; background: color-mix(in oklab, var(--b-ink) 45%, transparent); animation: bt-breathe 1.3s ease-in-out infinite; }
+.bt-dots i:nth-child(2) { animation-delay: .16s; }
+.bt-dots i:nth-child(3) { animation-delay: .32s; }
+@keyframes bt-breathe { 0%, 60%, 100% { opacity: .4; transform: translateY(0); } 30% { opacity: 1; transform: translateY(-3px); } }
+/* While it works the step line sits under the dots; once it writes, the steps fold above the words. */
+.bt-msg.live .bt-content { order: 1; }
+.bt-msg.live .bt-work { order: 2; margin: 9px 0 0; }
+.bt-msg.live.writing .bt-work { order: 0; margin: 0 0 3px; }
+.bt-work.live .bt-work-head { color: var(--muted); }
+.bt-msg.typing { padding-bottom: 6px; }
+
+/* ---------- what floats over the thread ---------- */
+.bt-new { position: absolute; left: 50%; bottom: 12px; z-index: 6; display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 14px 0 11px; border: 0; border-radius: var(--radius-full); background: var(--accent); color: var(--accent-foreground); box-shadow: var(--shadow-raised); font-size: 13px; font-weight: 500; transform: translateX(-50%); animation: bt-pill-in var(--duration-standard) var(--ease-enter); }
+@media (hover: hover) and (pointer: fine) { .bt-new:hover { background: var(--accent-strong); } }
+.bt-new:active { background: var(--accent-strong); }
+.bt-new .ph { font-size: 15px; }
+@keyframes bt-pill-in { from { opacity: 0; transform: translate(-50%, 6px); } }
+.bt-jump { position: absolute; right: 16px; bottom: 12px; z-index: 6; width: 36px; height: 36px; display: grid; place-items: center; padding: 0; border: 1px solid var(--line); border-radius: 50%; corner-shape: round; background: var(--bg); color: var(--muted); box-shadow: var(--shadow-raised); animation: bt-rise var(--duration-standard) var(--ease-enter); }
+@media (hover: hover) and (pointer: fine) { .bt-jump:hover { background: var(--panel); color: var(--text); } }
+.bt-jump:active { background: var(--panel); color: var(--text); }
+@keyframes bt-rise { from { opacity: 0; transform: translateY(6px); } }
+/* Reply and copy, beside the message under the pointer. A squircle box, and each button lights up as
+   a smaller squircle inside it: its corners sit the box's padding and border in from the box's. */
+.bt-acts { position: absolute; z-index: 5; display: flex; gap: 1px; padding: 2px; border: 1px solid var(--line); border-radius: var(--radius-container); background: var(--bg); box-shadow: var(--shadow-raised); transform: translateY(-50%); }
+.bt-acts[data-side="left"] { transform: translate(-100%, -50%); }
+.bt-act { width: 28px; height: 28px; display: grid; place-items: center; padding: 0; border: 0; border-radius: calc(var(--radius-container) - 3px); background: none; color: var(--muted); }
+@media (hover: hover) and (pointer: fine) { .bt-act:hover { background: var(--panel-2); color: var(--text); } }
+.bt-act:active { background: var(--panel-2); color: var(--text); }
+.bt-act .ph { font-size: 16px; }
+
+/* A short note, under the header: out of the way of the composer and the "New message" pill. */
+/* A light card at the top, the same as Beetle's own toasts. */
+.bt-toast { position: fixed; left: 50%; top: max(14px, calc(var(--ringings-bottom, 0px) + 8px)); transition: top var(--duration-standard) var(--ease-standard); z-index: 70; width: max-content; max-width: min(26rem, calc(100% - 32px)); padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--radius-container); background: var(--bg); color: var(--text); box-shadow: var(--shadow-floating); font-size: 14px; font-weight: 500; line-height: 1.4; overflow-wrap: anywhere; pointer-events: none; transform: translateX(-50%); animation: bt-toast-in var(--duration-standard) var(--ease-enter); }
+@keyframes bt-toast-in { from { opacity: 0; transform: translate(-50%, -6px); } }
+.bt-lightbox { position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; background: rgb(0 0 0 / .84); animation: bt-fade var(--duration-fast) var(--ease-standard); }
+.bt-lightbox img { max-width: 100%; max-height: calc(100% - 60px); border-radius: var(--radius-overlay); }
+.bt-lightbox-bar { display: flex; gap: 8px; }
+.bt-lightbox .bt-btn { background: var(--bg); color: var(--text); }
+@keyframes bt-fade { from { opacity: 0; } }
+
+/* ---------- the composer ---------- */
+.bt-compose-wrap { flex: none; padding: 6px 12px 12px; background: var(--bg); }
+.bt-dock { position: relative; max-width: calc(var(--max) - 20px); margin: 0 auto; }
+.bt-composer { display: flex; flex-direction: column; }
+.bt-row { display: flex; align-items: flex-end; gap: 4px; }
+.bt-side { display: flex; align-items: center; height: 38px; flex: none; }
+.bt-side.end { padding-left: 2px; }
+/* One field that grows to eight lines, with the emoji button inside it. Its corners are the small
+   container ones, as in Silicon UI's chat composer; only bubbles are rounder. */
+.bt-field { flex: 1; min-width: 0; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--radius-container); background: var(--bg); transition: border-color var(--duration-fast) var(--ease-standard); }
+.bt-field:focus-within { border-color: var(--line-strong); }
+.bt-input { display: flex; align-items: flex-end; min-height: 36px; padding: 0 3px 0 14px; }
+.bt-input textarea { flex: 1; min-width: 0; display: block; min-height: 36px; max-height: 176px; margin: 0; padding: 8px 0; overflow-y: auto; border: 0; outline: 0; background: none; resize: none; font-size: 15px; line-height: 20px; field-sizing: content; }
+.bt-input textarea::placeholder { color: var(--fainter); }
+.bt-input [data-slot="composer-actions"] { display: flex; align-items: center; gap: 2px; height: 36px; }
+.bt-input .bt-tool { width: 30px; height: 30px; margin: 3px 0; }
+.bt-tool { width: 34px; height: 34px; display: grid; place-items: center; flex: none; padding: 0; border: 0; border-radius: var(--radius-control); background: none; color: var(--muted); transition: background-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard); }
+@media (hover: hover) and (pointer: fine) { .bt-tool:hover:not([disabled]) { background: var(--panel-2); color: var(--text); } }
+.bt-tool:active:not([disabled]) { background: var(--panel-2); color: var(--text); }
+.bt-tool[disabled] { opacity: .4; }
+.bt-tool .ph { font-size: 20px; }
+/* Send, round and filled, once there is something to send. */
+.bt-send { width: 32px; height: 32px; margin: 3px 2px; display: grid; place-items: center; flex: none; padding: 0; border: 0; border-radius: 50%; corner-shape: round; background: var(--accent); color: var(--accent-foreground); transition: background-color var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard), opacity var(--duration-fast) var(--ease-standard); animation: bt-send-in var(--duration-fast) var(--ease-enter); }
+@media (hover: hover) and (pointer: fine) { .bt-send:hover:not([disabled]) { background: var(--accent-strong); } }
+.bt-send:active:not([disabled]) { background: var(--accent-strong); transform: scale(.92); }
+.bt-send[disabled] { opacity: .4; }
+.bt-send .ph-fill { font-size: 17px; }
+.bt-send.stop { background: var(--text); color: var(--bg); }
+@media (hover: hover) and (pointer: fine) { .bt-send.stop:hover:not([disabled]) { background: color-mix(in oklab, var(--text) 85%, var(--bg)); } }
+.bt-send.stop:active:not([disabled]) { background: color-mix(in oklab, var(--text) 85%, var(--bg)); }
+.bt-send.stop .ph-fill { font-size: 13px; }
+@keyframes bt-send-in { from { opacity: 0; transform: scale(.6); } }
+
+/* The message the next one answers. */
+/* Messages being picked: a mark before each, and what to do with them where the composer was. */
+.bt-selecting .bt-dock { display: none; }
+.bt-selecting .bt-msg[data-id] { position: relative; padding-left: 46px; cursor: pointer; -webkit-user-select: none; user-select: none; }
+.bt-selecting .bt-msg[data-id].live, .bt-selecting .bt-msg[data-id].typing, .bt-selecting .bt-msg[data-id][data-pending] { cursor: default; }
+.bt-selecting .bt-msg[data-id]::before { content: ""; position: absolute; left: 16px; top: calc(50% + 1px); width: 18px; height: 18px; margin-top: -9px; box-sizing: border-box; border: 1.5px solid var(--border-strong); border-radius: 50%; corner-shape: round; background: var(--bg); }
+.bt-selecting .bt-msg[data-id].live::before, .bt-selecting .bt-msg[data-id].typing::before, .bt-selecting .bt-msg[data-id][data-pending]::before { content: none; }
+.bt-selecting .bt-msg[data-id][data-first]::before { top: calc(50% + 5px); }
+.bt-selecting .bt-msg[data-id].picked::before { border-color: var(--accent); background: var(--accent); }
+.bt-selecting .bt-msg[data-id].picked::after { content: ""; position: absolute; left: 22.5px; top: calc(50% + 1px); width: 5px; height: 9px; margin-top: -6px; box-sizing: border-box; border: solid var(--accent-foreground); border-width: 0 1.8px 1.8px 0; transform: rotate(45deg); }
+.bt-selecting .bt-msg[data-id].picked[data-first]::after { top: calc(50% + 5px); }
+.bt-selecting .bt-msg * { pointer-events: none; }
+.bt-selbar { display: flex; align-items: center; gap: 6px; max-width: calc(var(--max) - 20px); min-height: 44px; margin: 0 auto; padding: 4px 6px; border: 1px solid var(--line); border-radius: var(--radius-container); background: var(--panel); animation: bt-rise var(--duration-standard) var(--ease-enter); }
+.bt-selbar-count { flex: 1; min-width: 0; padding-left: 4px; color: var(--text); font-size: 13.5px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.bt-selbar-acts { display: flex; gap: 2px; }
+.bt-selbar .bt-btn[disabled] { opacity: .35; pointer-events: none; }
+.bt-selbar .bt-btn.danger { color: var(--danger); }
+/* A message passed on from another chat says so, over its bubble. */
+.bt-fwd { display: flex; align-items: center; gap: 4px; padding: 0 4px 2px; color: var(--faint); font-size: 11.5px; line-height: 1.3; }
+.bt-fwd .ph { font-size: 12px; }
+.bt-replybar { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; padding: 6px 4px 6px 12px; border: 1px solid var(--line); border-radius: var(--radius-container); background: var(--panel); animation: bt-rise var(--duration-standard) var(--ease-enter); }
+.bt-replybar-body { flex: 1; min-width: 0; display: flex; flex-direction: column; padding-left: 10px; border-left: 2px solid var(--who, var(--accent)); line-height: 1.3; }
+.bt-replybar-who { color: var(--who-ink, var(--accent)); font-size: 12px; font-weight: 500; }
+.bt-replybar-text { overflow: hidden; color: var(--muted); font-size: 13px; white-space: nowrap; text-overflow: ellipsis; }
+.bt-replybar .bt-tool { width: 28px; height: 28px; }
+.bt-replybar .bt-tool .ph { font-size: 15px; }
+
+/* Files waiting to be sent, inside the field. */
+.bt-tray { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 8px 2px; }
+.bt-chip { position: relative; display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 220px; padding: 4px; border: 1px solid var(--line); border-radius: var(--radius-container); background: var(--panel); }
+.bt-chip .bt-chip-name { max-width: 140px; }
+.bt-chip.pic { width: 64px; height: 64px; padding: 0; overflow: hidden; border: 0; outline: 1px solid color-mix(in oklab, var(--text) 11%, transparent); outline-offset: -1px; }
+.bt-chip.pic > img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.bt-chip.uploading .bt-chip-icon, .bt-chip.uploading.pic > img { opacity: .6; }
+.bt-chip.uploading .bt-chip-size { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bt-chip.uploading:not(.pic) { max-width: 280px; padding-bottom: 7px; overflow: hidden; }
+/* How much of a file has gone: a line along the chip's foot, a ring over a picture. */
+.bt-chip-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: color-mix(in oklab, var(--text) 9%, transparent); }
+.bt-chip-bar > i { display: block; width: 0; height: 100%; background: var(--accent); transition: width .18s linear; }
+.bt-chip-ring { position: absolute; left: 50%; top: 50%; width: 34px; height: 34px; margin: -17px 0 0 -17px; display: grid; place-items: center; border-radius: 50%; corner-shape: round;
+  background: radial-gradient(closest-side, rgb(0 0 0 / .62) 79%, transparent 81%), conic-gradient(#fff calc(var(--part, 0) * 1turn), rgb(255 255 255 / .32) 0); }
+.bt-chip-ring > b { color: #fff; font-size: 10px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.bt-chip-ring.done { animation: bt-rot .7s linear infinite; background: radial-gradient(closest-side, rgb(0 0 0 / .62) 79%, transparent 81%), conic-gradient(#fff .25turn, rgb(255 255 255 / .32) 0); }
+@media (prefers-reduced-motion: reduce) { .bt-chip-bar > i { transition: none; } }
+.bt-chip-x { width: 24px; height: 24px; display: grid; place-items: center; flex: none; padding: 0; border: 0; border-radius: var(--radius-control); background: none; color: var(--faint); }
+@media (hover: hover) and (pointer: fine) { .bt-chip-x:hover { background: var(--panel-2); color: var(--text); } }
+.bt-chip-x:active { background: var(--panel-2); color: var(--text); }
+.bt-chip-x .ph { font-size: 13px; }
+.bt-chip.pic .bt-chip-x { position: absolute; top: 3px; right: 3px; width: 20px; height: 20px; border-radius: 50%; corner-shape: round; background: rgb(0 0 0 / .55); color: #fff; }
+@media (hover: hover) and (pointer: fine) { .bt-chip.pic .bt-chip-x:hover { background: rgb(0 0 0 / .7); color: #fff; } }
+.bt-chip.pic .bt-chip-x:active { background: rgb(0 0 0 / .7); color: #fff; }
+.bt-spin { width: 14px; height: 14px; flex: none; border: 2px solid rgb(255 255 255 / .45); border-top-color: #fff; border-radius: 50%; corner-shape: round; animation: bt-rot .7s linear infinite; }
+.bt-chip.pic .bt-spin { position: absolute; left: 50%; top: 50%; margin: -7px 0 0 -7px; }
+@keyframes bt-rot { to { transform: rotate(360deg); } }
+.bt-drop { position: absolute; inset: 8px; z-index: 20; display: flex; align-items: center; justify-content: center; gap: 10px; border: 2px dashed var(--accent); border-radius: var(--radius-container); background: color-mix(in oklab, var(--bg) 92%, transparent); color: var(--accent); font-size: 17px; font-weight: 500; pointer-events: none; }
+.bt-drop .ph { font-size: 24px; }
+
+/* A voice note being recorded takes the composer's place. */
+.bt-composer.recording .bt-row { display: none; }
+.bt-rec { display: flex; align-items: center; gap: 10px; height: 38px; padding: 0 2px; border: 1px solid var(--line-strong); border-radius: var(--radius-container); background: var(--bg); }
+.bt-rec-dot { width: 9px; height: 9px; flex: none; border-radius: 50%; corner-shape: round; background: var(--danger); animation: bt-pulse 1.1s ease-in-out infinite; }
+.bt-rec-time { min-width: 4ch; flex: none; font-size: 14px; font-variant-numeric: tabular-nums; }
+.bt-rec-meter { flex: 1; min-width: 0; height: 26px; display: flex; align-items: center; justify-content: flex-end; gap: 3px; overflow: hidden; }
+.bt-rec-meter span { width: 3px; height: 12%; flex: none; border-radius: 2px; background: var(--accent); }
+.bt-rec .bt-send { animation: none; }
+/* One that did not upload waits, still, to be sent again or thrown away. */
+.bt-rec.unsent .bt-rec-dot { animation: none; }
+.bt-rec.unsent .bt-rec-time { color: var(--danger); font-weight: 500; }
+
+/* ---------- what opens over the composer: emoji and GIFs ---------- */
+.bt-pop { position: absolute; left: 0; bottom: calc(100% + 8px); z-index: 25; width: min(360px, 100%); overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-container); background: var(--bg); box-shadow: var(--shadow-floating); animation: bt-rise var(--duration-fast) var(--ease-enter); }
+/* Each opens over its own button: GIFs on the left, emoji on the right. */
+.bt-pop[data-kind="emoji"] { left: auto; right: 0; }
+.bt-pop[data-kind="suggest"] { width: min(280px, 100%); }
+/* People and commands: a name and a muted note beside it need a little more room than emoji. */
+.bt-pop[data-kind="suggest"]:has(> .bt-suggest:not([data-of="emoji"])) { width: min(320px, 100%); }
+/* Over a short window it scrolls rather than climbing past the top: it never covers the field, nor
+   the header (--room: the room above the composer, set as it opens and as the window changes). */
+.bt-suggest { display: flex; flex-direction: column; max-height: min(336px, 46vh, var(--room, 336px)); overflow-y: auto; overscroll-behavior: contain; padding: 4px; }
+.bt-suggest-item { display: flex; align-items: center; gap: 10px; flex: none; padding: 5px 10px; border: 0; border-radius: var(--radius-control); background: none; font-size: 13.5px; text-align: left; }
+.bt-suggest-item[aria-selected="true"], .bt-suggest-item:active { background: var(--panel-2); }
+@media (hover: hover) and (pointer: fine) { .bt-suggest-item:hover { background: var(--panel-2); } }
+.bt-suggest-emoji { width: 24px; font-size: 20px; line-height: 1; text-align: center; }
+.bt-suggest-name { overflow: hidden; color: var(--muted); font-family: var(--mono); font-size: 12px; letter-spacing: 0; white-space: nowrap; text-overflow: ellipsis; }
+.bt-suggest .bt-face { width: 24px; height: 24px; font-size: 10px; }
+.bt-suggest-icon { width: 24px; display: grid; place-items: center; flex: none; color: var(--muted); }
+.bt-suggest-icon .ph { font-size: 18px; }
+.bt-suggest-label { flex: none; max-width: 62%; overflow: hidden; color: var(--text); white-space: nowrap; text-overflow: ellipsis; }
+.bt-suggest-hint { min-width: 0; overflow: hidden; color: var(--faint); font-size: 12.5px; white-space: nowrap; text-overflow: ellipsis; }
+.bt-picker { display: flex; flex-direction: column; height: min(360px, 52vh); }
+.bt-picker-top { flex: none; display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--line); color: var(--faint); }
+.bt-picker-top input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; font-size: 14px; }
+.bt-picker-top input::placeholder { color: var(--fainter); }
+.bt-picker-foot { flex: none; padding: 6px 10px 5px; border-top: 1px solid var(--line); color: var(--faint); font-size: 11.5px; }
+.bt-picker-note { grid-column: 1 / -1; padding: 28px 20px; color: var(--muted); font-size: 13.5px; text-align: center; }
+.bt-emoji-grid { flex: 1; overflow-y: auto; padding: 4px 8px 10px; }
+.bt-emoji-cat { position: sticky; top: -4px; padding: 8px 4px 4px; background: var(--bg); color: var(--faint); font-size: 12px; font-weight: 500; }
+.bt-emoji-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(36px, 1fr)); gap: 2px; content-visibility: auto; contain-intrinsic-size: auto 400px; }
+.bt-emoji { height: 36px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-control); background: none; font-size: 22px; line-height: 1; }
+@media (hover: hover) and (pointer: fine) { .bt-emoji:hover { background: var(--panel-2); } }
+.bt-emoji:focus-visible, .bt-emoji:active { background: var(--panel-2); outline: none; }
+/* Two columns of GIFs, each shown whole at its own shape (tab.js keeps the columns even). */
+.bt-gif-grid { flex: 1; display: flex; align-items: flex-start; gap: 6px; overflow-y: auto; padding: 8px; }
+.bt-gif-col { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.bt-gif-grid > .bt-picker-note { flex: 1; }
+.bt-gif { display: block; width: 100%; padding: 0; overflow: hidden; border: 0; border-radius: var(--radius-container); outline: 1px solid color-mix(in oklab, var(--text) 9%, transparent); outline-offset: -1px; background: var(--panel-2); }
+.bt-gif img { display: block; width: 100%; height: 100%; }
+@media (hover: hover) and (pointer: fine) { .bt-gif:hover { outline: 2px solid var(--accent); outline-offset: -2px; } }
+.bt-gif:active { outline: 2px solid var(--accent); outline-offset: -2px; }
+/* The hairline that keeps media from melting into a white page stays on a picture or video that
+   was clicked (the focus rule above would take it away), and gives way to the focus ring for the
+   keyboard. */
+.bt-att-img:focus:not(:focus-visible), .bt-video:focus:not(:focus-visible) { outline: 1px solid color-mix(in oklab, var(--text) 11%, transparent); outline-offset: -1px; }
+.bt-gif:focus:not(:focus-visible):not(:hover):not(:active) { outline: 1px solid color-mix(in oklab, var(--text) 9%, transparent); outline-offset: -1px; }
+.bt-att-img:focus-visible, .bt-video:focus-visible { outline: 2px solid color-mix(in oklab, var(--accent-strong) 72%, transparent); outline-offset: 2px; }
+.bt-gif:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+/* ---------- notices over the composer ---------- */
+.bt-notice, .bt-nudge { max-width: calc(var(--max) - 20px); margin: 0 auto 8px; }
+.bt-notice { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; padding: 6px 6px 6px 14px; border: 1px solid var(--line); border-radius: var(--radius-container); background: var(--panel); color: var(--muted); font-size: 13.5px; }
+.bt-notice button, .bt-nudge-go { flex: none; height: 32px; padding: 0 12px; border: 0; border-radius: var(--radius-control); background: var(--primary); color: var(--accent-text); font-size: 13.5px; font-weight: 500; white-space: nowrap; }
+.bt-notice button:active, .bt-nudge-go:active { background: color-mix(in oklab, var(--primary) 80%, #000); }
+.bt-draft-choice { flex-wrap: wrap; gap: 6px; }
+.bt-draft-choice .bt-replybar-text { flex: 1 1 160px; min-width: 0; }
+.bt-draft-choice button:first-of-type { background: transparent; color: var(--text); }
+.bt-nudge { display: flex; align-items: center; gap: 12px; padding: 10px 6px 10px 14px; border: 1px solid color-mix(in oklab, var(--accent) 22%, var(--line)); border-radius: var(--radius-container); background: var(--accent-subtle); font-size: 13.5px; }
+.bt-nudge > .ph { font-size: 22px; color: var(--accent); }
+.bt-nudge-text { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.35; }
+.bt-nudge-text strong { font-weight: 500; }
+.bt-nudge-text span { color: var(--muted); font-size: 12.5px; }
+
+/* On a touch screen a long press opens the message's menu (with Copy), as on a phone, instead of
+   starting a text selection. */
+@media (hover: none) {
+  .bt-content { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+}
+@media (max-width: 860px) {
+  .bt-sidebar { display: none; }
+}
+@media (max-width: 640px) {
+  .bt-header { gap: 8px; padding: 6px 6px 6px 10px; }
+  .bt-msg { padding-left: 10px; padding-right: 10px; }
+  .bt-stack { max-width: 80%; }
+  .bt-msg.wide .bt-stack, .bt-msg.live .bt-stack { max-width: 92%; }
+  .bt-compose-wrap { padding: 6px 8px 10px; }
+  .bt-model { max-width: 120px; }
+  .bt-side .bt-tool { width: 32px; }
+}
+/* ---------- touch: room for a finger ---------- */
+@media (pointer: coarse) {
+  .bt-menu button { min-height: 44px; align-items: center; }
+  .bt-suggest:not([data-of="emoji"]) .bt-suggest-item { min-height: 44px; }
+  .bt-back, .bt-tool, .bt-side .bt-tool { width: 40px; height: 40px; }
+  .bt-input .bt-tool, .bt-rec .bt-tool, .bt-replybar .bt-tool, .bt-send, .bt-act, .bt-audio-play { width: 36px; height: 36px; }
+  .bt-chip-x { width: 32px; height: 32px; }
+  .bt-chip.pic .bt-chip-x { width: 26px; height: 26px; }
+  /* The header's buttons, the model pill and the notice's buttons: taller for a finger. Not wider:
+     on a phone the name, the model pill and four buttons already fill the bar. */
+  .bt-btn { height: 40px; }
+  .bt-model { height: 36px; }
+  .bt-notice button, .bt-nudge-go { height: 40px; }
+  /* The field and the buttons beside it line up at 40px. */
+  .bt-side, .bt-rec { height: 40px; }
+  .bt-input, .bt-input textarea, .bt-input [data-slot="composer-actions"] { min-height: 38px; }
+  .bt-input textarea { padding: 9px 0; }
+  .bt-input .bt-tool { margin: 1px 0; }
+  .bt-send { margin: 2px; }
+  .bt-rec .bt-send { margin: 1px 2px; }
+  /* A phone zooms into a field set smaller than 16px when it takes focus. */
+  .bt-input textarea, .bt-picker-top input { font-size: 16px; }
+}
+/* More of the chat before what is shown: a row at the top of the thread keeps the place of a small
+   spinner, which shows while the page before is read. */
+.bt-older { display: grid; place-items: center; height: 34px; }
+.bt-older > i { width: 14px; height: 14px; border: 2px solid var(--line); border-top-color: var(--faint); border-radius: 50%; corner-shape: round; opacity: 0; transition: opacity .16s; }
+.bt-older.busy > i { opacity: 1; animation: bt-rot .7s linear infinite; }
+/* The sliding hover (glide.js): one highlight per menu or list glides to the row nearest the pointer,
+   and follows the arrow keys. It sits under the rows, takes their corners, and never takes a click;
+   a row in such a list has no hover fill of its own. */
+.glide { isolation: isolate; }
+.bt-suggest { position: relative; }
+.glide-hl, .glide-active { position: absolute; top: 0; left: 0; z-index: -1; pointer-events: none; background: var(--panel-2); }
+.glide-hl[data-tone="danger"] { background: color-mix(in oklab, var(--danger) 8%, var(--bg)); }
+.bt-menu.glide > button:hover:not([disabled]), .bt-menu.glide > button:focus-visible { background: none; }
+.bt-suggest.glide .bt-suggest-item:hover, .bt-suggest.glide .bt-suggest-item[aria-selected="true"] { background: none; }
+/* A chat that listed itself (from another person who uses this Beetle): keep it or remove it. */
+.bt-request { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; max-width: calc(var(--max) - 20px); margin: 0 auto 8px; padding: 8px 8px 8px 14px; border: 1px solid var(--line); border-radius: var(--radius-container); background: var(--panel-2); font-size: 13.5px; }
+.bt-request[hidden] { display: none; }
+.bt-request-text { flex: 1 1 180px; min-width: 0; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.bt-request-text strong { font-weight: 500; color: var(--text); margin-right: 5px; }
+.bt-request button { flex: none; height: 32px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--bg); color: var(--text); font-size: 13.5px; font-weight: 500; white-space: nowrap; }
+.bt-request button:active { background: var(--panel-2); }
+.bt-request button.bt-request-yes { border-color: transparent; background: var(--primary); color: var(--accent-text); }
+.bt-request button.bt-request-yes:active { background: color-mix(in oklab, var(--primary) 80%, #000); }
+.bt-request.busy button { opacity: .6; pointer-events: none; }
+@media (pointer: coarse) { .bt-request button { height: 40px; } }
+@media (max-width: 560px) { .bt-request { padding: 10px; } .bt-request-text { flex-basis: 100%; padding: 0 4px; } .bt-request button { flex: 1; } }
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
+
+/* ---------- round 6: menus that stay joined, voice notes on their way, mute ---------- */
+/* The pill's pressed button, the chosen row of a menu, and the header button whose menu is open. */
+.bt-act.on, .bt-act[aria-expanded="true"] { background: var(--panel-2); color: var(--text); }
+.bt-menu button.on, .bt-menu .bt-react-pick.on { background: var(--panel-2); }
+.bt-menu button.danger.on { background: color-mix(in oklab, var(--danger) 8%, var(--bg)); }
+.bt-ctx button > .ph-caret-right { margin-left: auto; font-size: 12px; color: var(--faint); }
+.bt-model[aria-expanded="true"] { background: var(--panel); border-color: var(--line-strong); color: var(--text); }
+/* The message an open menu is about: a faint light, for as long as the menu is open. */
+.bt-msg.bt-menu-for .bt-bubble { --b: color-mix(in oklab, var(--b0) 93%, var(--b-ink)); }
+.bt-msg.bt-menu-for .bt-att-img, .bt-msg.bt-menu-for .bt-file { filter: brightness(.95); }
+/* Every emoji, as a menu's second level. */
+.bt-menu.bt-sub-picker { width: min(336px, calc(100vw - 16px)); max-width: none; padding: 0; overflow: hidden; }
+.bt-menu.bt-sub-picker .bt-picker { height: min(340px, calc(100vh - 32px)); }
+.bt-menu.bt-sub-picker button { display: grid; width: auto; min-height: 0; padding: 0; }
+/* A voice note on its way: the shape of what was said, moving a little while it is sent. */
+.bt-audio-wave { display: flex; align-items: center; gap: 2px; height: 22px; }
+.bt-audio-wave i { flex: 1; min-width: 2px; max-width: 4px; min-height: 3px; border-radius: 2px; background: color-mix(in oklab, var(--b-ink) 60%, transparent); }
+.bt-msg[data-pending="sending"] .bt-audio-wave i { animation: bt-wave 1.1s ease-in-out infinite; }
+.bt-msg[data-pending="sending"] .bt-audio-wave i:nth-child(3n + 2) { animation-delay: .18s; }
+.bt-msg[data-pending="sending"] .bt-audio-wave i:nth-child(3n) { animation-delay: .36s; }
+@keyframes bt-wave { 50% { opacity: .35; } }
+.bt-audio-play[disabled] { opacity: .5; }
+.bt-audio-said.bt-audio-wait { display: flex; align-items: center; gap: 7px; cursor: default; opacity: .8; }
+.bt-msg[data-pending="failed"] .bt-audio-wait { display: none; }
+.bt-audio-dots { display: inline-flex; gap: 3px; }
+.bt-audio-dots i { width: 4px; height: 4px; border-radius: 50%; background: currentColor; animation: bt-wave 1.1s ease-in-out infinite; }
+.bt-audio-dots i:nth-child(2) { animation-delay: .18s; }
+.bt-audio-dots i:nth-child(3) { animation-delay: .36s; }
+div.bt-file { cursor: default; }
+/* Muted: a quiet bell in the header; a press unmutes. */
+.bt-btn.bt-mute { color: var(--faint); }

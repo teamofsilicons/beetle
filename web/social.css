@@ -1,0 +1,88 @@
+/* People, groups, sharing and invites. Uses the tokens in styles.css. */
+
+.item.request { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px 12px; padding-block: 16px; overflow-wrap: anywhere; }
+.request > small, .request-message, .request > .item-actions { grid-column: 1 / -1; }
+.request > small { color: var(--text-muted); font-size: 13px; }
+.request-message { background: var(--surface-muted); border-radius: var(--radius-container); padding: 10px 12px; white-space: pre-wrap; line-height: 1.5; user-select: text; }
+.request > .item-actions { justify-content: flex-end; }
+
+/* Finding someone: the box, and what it found underneath. */
+.finder { display: flex; flex-direction: column; gap: 6px; }
+.found-list { display: flex; flex-direction: column; gap: 2px; }
+.found-list:empty { display: none; }
+/* Headings and hints start where the rows' pictures do, not at the rows' edges. */
+.found-head { padding: 8px 8px 2px; color: var(--text-muted); font-size: 12px; font-weight: 500; }
+.found { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 6px 8px; border: 0; border-radius: var(--radius-container); background: none; color: var(--foreground); text-align: left; font-size: 14px; transition: background-color var(--duration-fast) var(--ease-standard); }
+button.found { cursor: pointer; }
+/* Hover and press answer at once (the rows are drawn again as you type, and a fade-in would blink). */
+@media (hover: hover) and (pointer: fine) { button.found:hover:not(:disabled) { background: var(--surface-muted); transition-duration: 0s; } }
+button.found:focus-visible { background: var(--surface-muted); outline: 0; }
+button.found:active:not(:disabled) { background: var(--surface-pressed); transition-duration: 0s; }
+button.found:disabled { cursor: default; background: none; }
+button.found:disabled b { color: var(--text-muted); }
+/* A pick on its way: its row stays lit with a spinner in it, and the others wait. */
+button.found[aria-busy="true"] { background: var(--surface-muted); }
+.finder[aria-busy="true"] button.found { cursor: progress; }
+.found b { font-weight: 500; }
+.found .grow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.found .mono { color: var(--text-muted); font-size: 12px; }
+.found .badge { flex: none; }
+/* When a chat last had a message, as in the sidebar. */
+.found-time { flex: none; color: var(--text-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+/* "New silicon" or "New group", on top of everything of that kind. */
+.found-make .avatar { outline: 0; background: var(--accent-subtle); color: var(--accent); }
+.found-make b { color: var(--accent); }
+/* A quiet way to more of them, under everything ("Show all my silicons"). */
+.found-more { color: var(--text-muted); }
+.found-more .avatar { outline: 0; background: var(--surface-muted); color: var(--text-muted); }
+.found-hint { padding: 6px 8px; color: var(--text-muted); font-size: 13px; }
+.found-hint.bad { color: var(--danger); }
+/* More rows are on their way. It fades in only when they take a moment, so a quick answer never blinks it. */
+.found-wait { display: flex; justify-content: center; padding: 8px; color: var(--text-muted); animation: fade var(--duration-fast) var(--ease-standard) 150ms both; }
+
+/* New chat: who is picked, and the one switch for a group. */
+.new-chat { gap: 12px; }
+.new-chat .found-list { max-height: min(52vh, 420px); overflow-y: auto; overscroll-behavior: contain; margin: 0 -8px; padding: 0 8px; }
+.new-chat .chips:empty { display: none; }
+.picked-name { display: flex; gap: 8px; }
+
+/* Chat info: the group's picture and name on top. */
+.info-head { display: flex; align-items: center; gap: 12px; }
+.info-head > b { font-size: 16px; font-weight: 500; }
+.info-pic-wrap { flex: none; }
+.info-pic { position: relative; display: block; padding: 0; border: 0; border-radius: 50%; corner-shape: round; background: none; cursor: pointer; }
+.info-pic-edit { position: absolute; right: -3px; bottom: -3px; width: 22px; height: 22px; display: grid; place-items: center; border-radius: 50%; corner-shape: round; background: var(--bg); color: var(--muted); box-shadow: 0 0 0 1px var(--line); font-size: 12px; }
+.info-pic:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.info-head .input { flex: 1; min-width: 0; }
+
+/* Share a silicon: a link, by id, by email, then who has access. */
+.share { gap: 18px; }
+.way { display: flex; flex-direction: column; gap: 8px; }
+.way h3, .way-head { font-size: 14px; font-weight: 500; letter-spacing: var(--tracking-body); }
+.way .row .input { flex: 1; min-width: 0; }
+.way .row .btn { flex: none; }
+.share > .stack { gap: 10px; padding-top: 16px; border-top: 1px solid var(--border); }
+.way-ic { display: grid; place-items: center; width: 32px; height: 32px; flex: none; border-radius: var(--radius-full); background: var(--accent-subtle); color: var(--accent); font-size: 16px; }
+.linklike { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+@media (hover: hover) and (pointer: fine) { .linklike:hover { color: var(--accent-strong); } }
+.field-hint a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+
+/* The page an invite link opens. */
+.invite-card { display: flex; flex-direction: column; align-items: center; gap: 12px; margin-top: 6vh; text-align: center; }
+.invite-card h1 { font-size: 24px; line-height: 1.15; font-weight: 500; max-width: 22ch; }
+.invite-card > p { color: var(--text-secondary); }
+.invite-card .avatar.xl { margin-bottom: 6px; }
+.invite-about { max-width: 46ch; }
+.invite-ic { display: grid; place-items: center; width: 56px; height: 56px; border-radius: var(--radius-full); background: var(--surface-muted); color: var(--text-muted); font-size: 26px; }
+.invite-points { list-style: none; margin: 6px 0 8px; padding: 0; display: flex; flex-direction: column; gap: 10px; max-width: 420px; text-align: left; font-size: 14px; color: var(--text-soft); }
+.invite-points li { display: flex; gap: 10px; align-items: flex-start; }
+.invite-points .ic { flex: none; margin-top: 2px; font-size: 17px; color: var(--accent); }
+
+/* The same invite, as one line on the sign-in screen. */
+.invite-teaser { display: flex; align-items: center; gap: 12px; width: 100%; margin-bottom: 18px; padding: 12px 14px; border-radius: var(--radius-container); background: var(--accent-subtle); text-align: left; font-size: 14px; }
+.invite-teaser b { font-weight: 500; }
+.invite-teaser p { color: var(--text-secondary); font-size: 13px; }
+
+@media (max-width: 560px) {
+  .way .row { flex-wrap: wrap; }
+}
