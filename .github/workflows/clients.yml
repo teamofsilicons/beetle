@@ -24,7 +24,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build macOS app
         working-directory: apps/macos
-        run: swift build -c release
+        run: xcodebuild -project Beetle.xcodeproj -scheme Beetle -configuration Debug CODE_SIGNING_ALLOWED=NO build
 
   ios:
     runs-on: macos-latest
