@@ -144,7 +144,7 @@ html.narrow .side-grip { display: none; }
    their menu is open. */
 @media (hover: hover) and (pointer: fine) { .side .btn.ghost:hover:not(:disabled) { background: var(--canvas-hover); } }
 .side .btn.ghost:active:not(:disabled), .side .btn.ghost[aria-expanded="true"] { background: var(--canvas-pressed); color: var(--foreground); }
-.side-search { position: relative; flex: 1; min-width: 0; }
+.side-search { position: relative; flex: 1; min-width: 0; overflow: hidden; }
 .side-search .btn { position: absolute; top: 1px; right: 1px; }
 .side-search input { width: 100%; height: 32px; padding: 0 32px 0 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-control); background: var(--surface); color: var(--foreground); font-size: 14px; outline: 0; -webkit-appearance: none; appearance: none; transition: border-color var(--duration-fast) var(--ease-standard); }
 .side-search input::placeholder { color: var(--text-muted); }
@@ -153,7 +153,6 @@ html.narrow .side-grip { display: none; }
 .side-search input::-webkit-search-cancel-button { display: none; }
 .side-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 2px 8px 12px; }
 .side-filter { display: flex; align-items: flex-start; gap: 6px; padding: 0 12px 6px 18px; color: var(--text-muted); }
-.side-filter .ic { font-size: 15px; }
 .side-filter-pills { display: flex; min-width: 0; gap: 4px; overflow-x: auto; scrollbar-width: none; }
 .side-filter-pills::-webkit-scrollbar { display: none; }
 .side-filter-pill { flex: none; height: 28px; padding: 0 9px; border: 1px solid transparent; border-radius: var(--radius-full); background: none; color: inherit; font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; white-space: nowrap; }
@@ -333,6 +332,7 @@ html.narrow .side-grip { display: none; }
 .btn.icon { width: var(--control-md); padding: 0; }
 .btn.sm { height: var(--control-sm); padding: 0 12px; }
 .btn.sm.icon { width: var(--control-sm); padding: 0; }
+.side-search .btn.sm.icon { width: min(var(--control-sm), calc(100% - 2px)); height: calc(100% - 2px); padding: 0; }
 .btn.lg { height: var(--control-lg); padding: 0 20px; }
 .btn.lg.icon { width: var(--control-lg); padding: 0; }
 @media (hover: hover) and (pointer: fine) {

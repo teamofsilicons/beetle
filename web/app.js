@@ -1042,7 +1042,7 @@ function renderShell() {
   app.below = h('div', { class: 'side-below', hidden: true });
   app.foot = h('div', { class: 'side-foot' });
   const filterPills = h('div', { class: 'side-filter-pills', role: 'toolbar', 'aria-label': 'Chat filters' },
-    Object.entries(FILTERS).map(([value, name]) => h('button', {
+    VISIBLE_FILTERS.map((value) => h('button', {
       class: 'side-filter-pill', type: 'button', 'data-filter': value,
       'aria-pressed': String(value === app.kind), onclick: () => {
         if (app.kind === value) return;
@@ -1050,13 +1050,13 @@ function renderShell() {
         app.list.scrollTop = 0;
         setFilter(search.value, true);
       },
-    }, name)));
+    }, FILTERS[value])));
   app.side.append(
     h('div', { class: 'side-top' },
       h('a', { class: 'brand', href: '#/', title: 'Beetle', 'aria-label': 'Beetle' }, logo(), h('span', {}, 'Beetle')),
       app.searchToggle, field,
       app.compose),
-    h('div', { class: 'side-filter' }, icon('funnel-simple'), filterPills),
+    h('div', { class: 'side-filter' }, filterPills),
     app.list, app.below, app.foot, sideGrip());
   root.replaceChildren(app.side, app.main);
   root.dataset.pane = narrow() && parseRoute().name === 'start' ? 'list' : 'main';   // until the first route says
@@ -1112,7 +1112,8 @@ function composeMenu(at) {
   else if (items.length) menu(at, items);
 }
 
-const FILTERS = { all: 'All chats', unread: 'Unread', pinned: 'Pinned', silicon: 'Silicons', carbon: 'People', group: 'Groups', requests: 'Requests', hidden: 'Hidden' };
+const FILTERS = { all: 'All Chats', requests: 'Requests', unread: 'Unread', group: 'Groups', silicon: 'Silicons', carbon: 'Carbons', pinned: 'Pinned', hidden: 'Hidden' };
+const VISIBLE_FILTERS = ['all', 'requests', 'unread', 'group', 'silicon', 'carbon'];
 
 function currentKey() {
   const r = app.route;
