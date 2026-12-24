@@ -35,6 +35,100 @@ public sealed record DeployStep(string Key, string Label, StepState State = Step
 /// <summary>Silicon Accounts asking the carbon, once, to let Beetle manage their silicons.</summary>
 public sealed record Approval(string? Code = null, string? Link = null, string? Problem = null);
 
+/// <summary>What the minds of a silicon are told, to show and to change: of one that exists, or of one about to be made.</summary>
+public interface IMinds
+{
+    /// <summary>{ minds: [{ name, model, dna, defaultDna }], files: [{ path, text, default }], genes: [{ id, title, description, on }] }</summary>
+    J? View { get; }
+    /// <summary>Its file is written by hand: shown, not changed.</summary>
+    bool Locked { get; }
+    bool CanUndo { get; }
+    Task<bool> SaveDna(string mind, IEnumerable<J> parts);
+    Task<bool> SavePrompt(string path, string text);
+    Task<bool> SaveGenes(IEnumerable<string> ids);
+    Task Undo();
+}
+
+/// <summary>
+/// The advanced level of making a silicon: what each mind thinks with and is told, its genes and its apps.
+/// Starts as what every new silicon is (GET /api/blueprint); only what was changed is sent.
+/// </summary>
+public sealed class Setup(Api api) : IMinds
+{
+    private J _models = J.Obj(), _options = J.Obj(), _dna = J.Obj(), _files = J.Obj();
+    private List<string>? _genes, _apps;
+    private readonly Stack<(J Dna, J Files, List<string>? Genes)> _was = new();
+    private J _blueprint = J.Null;
+
+    public event Action? Changed;
+    /// <summary>Null until it was asked for; false when this Beetle has none (then only the usual silicon can be made, and changed afterwards).</summary>
+    public bool? Here { get; private set; }
+
+    public async Task Load()
+    {
+        if (Here is not null) return;
+        try { _blueprint = await api.Get("/api/blueprint"); Here = true; }
+        catch (ApiError e) when (e.Status == 404) { Here = false; }
+        Changed?.Invoke();
+    }
+
+    public IReadOnlyList<J> Minds => _blueprint["minds"].Items;
+    public string ModelOf(string mind) => _models.Said(mind) ?? "";
+    public J OptionsOf(string mind) => _options[mind].IsObject ? _options[mind] : J.Obj();
+    public void SetModel(string mind, string model) { _models = _models.With(mind, model.OrNull()); Changed?.Invoke(); }
+    public void SetOptions(string mind, J options) { _options = _options.With(mind, options); Changed?.Invoke(); }
+
+    /// <summary>The apps it gets besides the ones every silicon has.</summary>
+    public IReadOnlyList<string> Apps => _apps ?? [.. _blueprint["apps"].Strings("default")];
+    public IReadOnlyList<string> CoreApps => [.. _blueprint["apps"].Strings("core")];
+    public void SetApp(string id, bool on) { _apps = [.. Apps.Where(a => a != id)]; if (on) _apps.Add(id); Changed?.Invoke(); }
+
+    public bool Locked => false;
+    public bool CanUndo => _was.Count > 0;
+    public J? View
+    {
+        get
+        {
+            if (Here != true) return null;
+            var files = _blueprint["files"].Items.Select(f => f.With("default", f["text"]).With("text", _files[f.S("path")].IsText ? _files[f.S("path")] : f["text"]));
+            return J.Obj(("minds", J.Arr(Minds.Select(m => m.With("defaultDna", m["dna"]).With("dna", _dna[m.S("name")].IsArray ? _dna[m.S("name")] : m["dna"])))),
+                ("files", J.Arr(files)), ("genes", J.Arr(_blueprint["genes"].Items.Select(g => g.With("on", _genes?.Contains(g.S("id")) ?? g.B("default"))))));
+        }
+    }
+
+    private Task<bool> Do(Action how) { _was.Push((_dna, _files, _genes)); how(); Changed?.Invoke(); return Task.FromResult(true); }
+    public Task<bool> SaveDna(string mind, IEnumerable<J> parts) { var all = J.Arr(parts); return Do(() => _dna = _dna.With(mind, all)); }
+    public Task<bool> SavePrompt(string path, string text) => Do(() => _files = _files.With(path, text == _blueprint["files"].Items.FirstOrDefault(f => f.S("path") == path)?.S("text") ? null : text));
+    public Task<bool> SaveGenes(IEnumerable<string> ids) { var all = ids.ToList(); return Do(() => _genes = all); }
+    public Task Undo() { if (_was.TryPop(out var was)) { (_dna, _files, _genes) = was; Changed?.Invoke(); } return Task.CompletedTask; }
+
+    /// <summary>What is sent with the new silicon. Null when nothing was changed.</summary>
+    public J? Sent
+    {
+        get
+        {
+            if (Here != true) return null;
+            var minds = J.Obj();
+            foreach (var name in Minds.Select(m => m.S("name")))
+            {
+                var m = J.Obj(("model", ModelOf(name).OrNull()), ("modelOptions", OptionsOf(name).Fields.Count > 0 ? OptionsOf(name) : null), ("dna", _dna[name].IsArray ? J.Arr(_dna[name].Items.Select(SiliconSettings.Wire)) : null));
+                if (m.Fields.Count > 0) minds = minds.With(name, m);
+            }
+            var all = J.Obj(("minds", minds.Fields.Count > 0 ? minds : null), ("files", _files.Fields.Count > 0 ? _files : null), ("genes", _genes is null ? null : J.Texts(_genes)), ("apps", _apps is null ? null : J.Texts(_apps)));
+            return all.Fields.Count > 0 ? all : null;
+        }
+    }
+
+    /// <summary>Whether it could be made like this. Null when it could; else what is wrong, in Beetle's words.</summary>
+    public async Task<string?> Check()
+    {
+        if (Sent is not { } sent) return null;
+        try { await api.Post("/api/blueprint/check", J.Obj(("advanced", sent))); return null; }
+        catch (ApiError e) when (e.Offline || e.Status == 404) { return null; }                 // checked again when it is made
+        catch (ApiError e) { return e.Saying; }
+    }
+}
+
 /// <summary>
 /// A silicon being made, or (with <c>resume</c>) one made earlier and never deployed, being finished:
 /// who it is, then it is deployed with each step shown.
@@ -57,10 +151,9 @@ public sealed class Creating(Hub hub, string? resume = null)
     /// <summary>Null: neither. True: the id is free. False: it can't be used.</summary>
     public bool? HintGood { get; private set; }
     public bool IdOk { get; private set; }
-    /// <summary>The advanced level: another time zone, chosen apps and a model.</summary>
     public string TimeZone { get; set; } = IanaZone();
-    public List<string>? Apps { get; set; }
-    public string? Model { get; set; }
+    /// <summary>The advanced level.</summary>
+    public Setup Setup { get; } = new(hub.Api);
 
     public SiliconSpec? Spec { get; private set; }
     public List<DeployStep> Steps { get; private set; } = [];
@@ -186,7 +279,7 @@ public sealed class Creating(Hub hub, string? resume = null)
             Mark("account", StepState.Run);
             try
             {
-                s = await AlreadyMade() ?? new SiliconSpec(await Approved(() => Api.Post("/api/silicons", J.Obj(("handle", Handle), ("displayName", Name.Trim()), ("description", About.Trim()), ("timezone", TimeZone), ("pfpSeed", Seed)))));
+                s = await AlreadyMade() ?? new SiliconSpec(await Approved(() => Api.Post("/api/silicons", J.Obj(("handle", Handle), ("displayName", Name.Trim()), ("description", About.Trim()), ("timezone", TimeZone), ("pfpSeed", Seed), ("advanced", Setup.Sent)))));
             }
             catch (ApiError e)
             {
@@ -202,11 +295,6 @@ public sealed class Creating(Hub hub, string? resume = null)
             {
                 try { s = Spec = new SiliconSpec(await Approved(() => Api.Upload($"/api/silicons/{s.Handle.Enc()}/photo", p.Mime, "photo", new MemoryStream(p.Data), default, null, "PUT"))); }
                 catch (ApiError e) { hub.Say($"{e.Message} You can add its photo later in its settings."); }
-            }
-            if (Apps is not null || Model is not null)
-            {
-                try { s = Spec = new SiliconSpec(await Api.Patch($"/api/silicons/{s.Handle.Enc()}", J.Obj(("apps", Apps is null ? null : J.Texts(Apps)), ("models", Model is null ? null : J.Obj(("default", Model)))))); }
-                catch (ApiError e) { hub.Say($"{e.Message} It was made with the usual apps and model; change them in its settings."); }
             }
         }
         var at = $"/api/silicons/{s.Handle.Enc()}";

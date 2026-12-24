@@ -18,7 +18,7 @@ public sealed class Rules
     }
 
     private static readonly string[] Days = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
-    private static int? Minute(string t) { var p = t.Split(':'); return p.Length == 2 && int.TryParse(p[0], out var h) && int.TryParse(p[1], out var m) && h is >= 0 and < 24 && m is >= 0 and < 60 ? h * 60 + m : null; }
+    private static int? Minute(string t) { var p = t.Split(':'); return p.Length == 2 && int.TryParse(p[0], out var h) && int.TryParse(p[1], out var m) && (h is >= 0 and < 24 && m is >= 0 and < 60 || h == 24 && m == 0) ? h * 60 + m : null; }
 
     /// <summary>Whether it is so now; null when this PC can not tell.</summary>
     public static bool? Is(J when, J signals, DateTimeOffset now)
@@ -48,19 +48,25 @@ public sealed class Rules
             case "app":
                 if (!signals["apps"].IsArray) return null;
                 return signals.Strings("apps").Any(a => a.Equals(when.S("name"), StringComparison.OrdinalIgnoreCase)) == (when["installed"].Flag ?? true);
-            case "battery": return signals.D("battery") is { } b ? when.D("below") is { } lo ? b * 100 < Percent(lo) : when.D("above") is { } hi ? b * 100 > Percent(hi) : null : null;
+            // Told as a part of one ("0.18"); a rule says percent ("20"), or a part of one as well.
+            case "battery": return signals.D("battery") is { } b ? Between(Percent(b), when, Percent) : null;
             case "charging": return signals["charging"].Flag is { } c ? c == (when["on"].Flag ?? true) : null;
             case "signal":
             {
                 var s = signals[when.S("name")];
                 if (s.IsNull || s.IsArray) return null;
                 if (when.Has("is")) return s.Text is { } x && x.Equals(when.S("is"), StringComparison.OrdinalIgnoreCase);
-                return s.Number is { } n ? when.D("above") is { } hi2 ? n > hi2 : when.D("below") is { } lo2 ? n < lo2 : null : null;
+                return s.Number is { } n ? Between(n, when) : null;
             }
             default: return null;
         }
     }
 
+    private static bool? Between(double v, J when, Func<double, double>? by = null)
+    {
+        by ??= x => x;
+        return when.D("above") is null && when.D("below") is null ? null : (when.D("above") is not { } hi || v > by(hi)) && (when.D("below") is not { } lo || v < by(lo));
+    }
     private static double Percent(double v) => v <= 1 ? v * 100 : v;
 
     /// <summary>The events to send for the rules that just came true.</summary>
@@ -81,11 +87,13 @@ public sealed class Rules
             _was[id] = so;
             // The first look only learns how it is, but a time that is now is now.
             if (!so || (first ? !time : was)) continue;
-            if (_fired.TryGetValue(id, out var last) && last == minute) continue;
+            if (_fired.TryGetValue(id, out var last) && minute - last < Math.Max(1, w.Io("again") ?? 1)) continue;
             _fired[id] = minute;
             // The same name for the same minute on every device: they hear of a time once.
             var e = J.Obj(("id", time ? $"ru-{id}-{minute}" : $"ru-{id}-{Guid.NewGuid():N}"), ("kind", "rule"), ("rule", id), ("at", When.Iso(now)));
             if (w.S("kind") == "wifi") e = e.With("network", w.S("network")).With("event", w.S("event") == "disconnect" ? "disconnect" : "connect");
+            // One of the newer conditions, or several put together: it began to hold.
+            else if (!time) e = e.With("event", "began");
             fired.Add((r, e));
         }
         foreach (var gone in _was.Keys.Where(k => !here.Contains(k)).ToList()) { _was.Remove(gone); _fired.Remove(gone); }

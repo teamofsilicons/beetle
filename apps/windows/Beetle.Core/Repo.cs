@@ -103,6 +103,22 @@ public sealed class Repo(Hub hub)
         await Load();
     }
 
+    /// <summary>The same person signs in once more, so Beetle may use the apps it did not ask for before. Everything on this PC stays.</summary>
+    public async Task RedeemAgain(string server, string code, string verifier)
+    {
+        var had = hub.Session.Current ?? throw new ApiError(401, "unauthenticated", "Sign in again.");
+        var r = await Api.Post("/api/auth/app/redeem", J.Obj(("code", code), ("verifier", verifier)));
+        if (r.Said("sid") is not { } sid) throw new ApiError(500, "bad_answer", "Beetle didn’t finish the sign-in.", "Try again.");
+        var id = r["account"].S("id");
+        if (id != had.AccountId) { await Close(new SignIn(server, sid, id)); throw new ApiError(403, "other_account", $"That was {id}. You are signed in here as {had.AccountId}.", "Use the same account, or sign out first."); }
+        hub.Session.Save(new SignIn(server, sid, id));
+        await Close(had);
+        await Load();
+    }
+
+    // Ends a sign-in that is not the one in use.
+    private async Task Close(SignIn s) { try { await Api.Request("POST", "/api/auth/logout", null, default, 20, s); } catch (ApiError) { } }
+
     public async Task SignOut()
     {
         try { await Api.Delete($"/api/phone/devices/{hub.Prefs.DeviceId.Enc()}"); } catch (ApiError) { }
@@ -136,7 +152,7 @@ public sealed class Repo(Hub hub)
         Me = me;
         hub.Prefs["me"] = j;
         MeChanged?.Invoke();
-        await Task.WhenAll(LoadRail(), LoadInvitations(), LoadSilicons(), LoadFeatures(), me.Member ? LoadHome() : Task.CompletedTask);
+        await Task.WhenAll(LoadRail(), LoadInvitations(), LoadSilicons(), LoadFeatures(), LoadNames(), me.Member ? LoadHome() : Task.CompletedTask);
         return true;
     }
 
@@ -419,9 +435,20 @@ public sealed class Repo(Hub hub)
     }
 
     /// <summary>A message went out in this chat: writing in a chat that listed itself keeps it.</summary>
-    public void Wrote(string key) { if (Item(key)?.Request == true) Change(key, i => i with { Request = false }); }
+    public void Wrote(string key)
+    {
+        if (Item(key)?.Request == true) Change(key, i => i with { Request = false });
+        // Writing back lets them in: the request leaves the list, and Beetle says the rest.
+        if (key.StartsWith("c:", StringComparison.Ordinal) && RequestOf(key[2..]) is { } inv) { Invitations = Invitations.Where(i => i.Key != inv.Key).ToList(); InvitationsChanged?.Invoke(); _ = LoadRail(); }
+    }
 
     /// <summary>An invitation answered: it leaves the list at once; Beetle's refusal puts it back.</summary>
+    /// <summary>The request that a chat is, while it waits for an answer.</summary>
+    public Invitation? RequestOf(string? cid) => cid is null ? null : Invitations.FirstOrDefault(i => i.Kind == "request" && (i.Cid ?? i.Id) == cid);
+
+    /// <summary>Someone let in, who could be saved under the name they go by.</summary>
+    public event Action<Who>? LetIn;
+
     public async Task<string?> Answer(Invitation inv, bool accept)
     {
         var was = Invitations;
@@ -431,7 +458,8 @@ public sealed class Repo(Hub hub)
         {
             var r = await Api.Post($"/api/chat-invitations/{inv.Kind}/{inv.Id.Enc()}/{(accept ? "accept" : "decline")}");
             await LoadRail();
-            return r["chat"].So("id") is { } id ? $"c:{id}" : null;
+            if (accept && r["contact"].Said("id") is not null) LetIn?.Invoke(new Who(r["contact"]));
+            return (r["chat"].So("id") ?? (accept ? inv.Cid : null)) is { } id ? $"c:{id}" : null;
         }
         catch (ApiError e) { Invitations = was; InvitationsChanged?.Invoke(); hub.Say(e); return null; }
     }
@@ -451,6 +479,29 @@ public sealed class Repo(Hub hub)
         try { return (await Api.Get($"/api/people/search?q={q.Enc()}")).List("items", x => new Who(x)); } catch (ApiError) { return []; }
     }
     private bool _noMentions;
+
+    // Whom a mention calls by name: contacts, and silicons of the carbon's own. Null until a Beetle that knows said so.
+    private Dictionary<string, string>? _named;
+    public bool KnowsNames => _named is not null;
+    public string? NameOf(string id) => _named?.GetValueOrDefault(id);
+    public async Task LoadNames()
+    {
+        try { _named = (await Api.Get("/api/people/mentions?q=")).List("items", x => new Who(x)).Where(w => w.Saved).GroupBy(w => w.Id).ToDictionary(g => g.Key, g => g.First().Label); NamesChanged?.Invoke(); }
+        catch (ApiError e) { if (e.Status == 404) _named = null; }
+    }
+    public event Action? NamesChanged;
+
+    public async Task<List<Who>> Contacts() => (await Api.Get("/api/contacts")).List("items", x => new Who(x) with { Saved = true });
+    /// <summary>Saves someone, or calls someone saved something else.</summary>
+    public async Task<Who> SaveContact(string id, string? name)
+    {
+        var c = (await Api.Post("/api/contacts", J.Obj(("id", id), ("name", name.OrNull()))))["contact"];
+        _ = LoadNames();
+        _ = LoadRail();
+        return new Who(c.IsObject ? c : J.Obj(("id", id), ("name", name)));
+    }
+    public async Task ForgetContact(string id) { await Api.Delete($"/api/contacts/{id.Enc()}"); _ = LoadNames(); _ = LoadRail(); }
+    public async Task<List<StickerPack>> Stickers() => (await Api.Get("/api/stickers")).List("items", x => new StickerPack(x)).Where(p => p.Stickers.Count > 0).ToList();
 
     public async Task<List<Who>> Search(string q, string? kind = null) =>
         (await Api.Get($"/api/people/search?q={q.Enc()}{(kind is null ? "" : $"&kind={kind}")}")).List("items", x => new Who(x));

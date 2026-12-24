@@ -23,10 +23,12 @@ public sealed record Who(string Id, string Name, string? Pfp = null, string? Kin
     public bool Owner { get; init; }
     public bool Pending { get; init; }
     public bool Deleted { get; init; }
+    /// <summary>In the carbon's contacts, or a silicon of theirs: called by name in a mention. Anyone else by id.</summary>
+    public bool Saved { get; init; }
 
     public Who(J j) : this(j.S("id"), j.S("name"), j.So("pfp"), j.So("kind"), j.So("uuid"), j.So("seed"))
     {
-        Me = j.B("me"); Owner = j.B("owner"); Pending = j.B("pending"); Deleted = j.B("deleted");
+        Me = j.B("me"); Owner = j.B("owner"); Pending = j.B("pending"); Deleted = j.B("deleted"); Saved = j.B("saved") || j.B("mine");
     }
 
     public J Json => J.Obj(("id", Id), ("name", Name), ("pfp", Pfp), ("kind", Kind),
@@ -128,10 +130,10 @@ public sealed record Rail(bool Dm, List<RailItem> Items, List<RailItem> Hidden, 
 }
 
 /// <summary>What waits for the carbon's answer on Silicon DM: a chat, a group or a request to talk.</summary>
-public sealed record Invitation(string Kind, string Id, string Title, string About, Who? By, Who? With, string? At, string? Preview, string? PreviewAt, string? PreviewSource)
+public sealed record Invitation(string Kind, string Id, string Title, string About, Who? By, Who? With, string? At, string? Preview, string? PreviewAt, string? PreviewSource, string? Cid = null, int Unread = 0)
 {
     public Invitation(J j) : this(j.So("kind") ?? "chat", j.S("id"), j.S("title"), j.S("about"), j.Opt("by", x => new Who(x)), j.Opt("with", x => new Who(x)),
-        j.So("at"), j.So("kind") == "request" ? j.Said("preview") : null, j.So("previewAt"), j.So("previewSource")) { }
+        j.So("at"), j.So("kind") == "request" ? j.Said("preview") : null, j.So("previewAt"), j.So("previewSource"), j.So("cid"), j.I("unread")) { }
 
     public string Key => $"{Kind}:{Id}";
     public Who Sender => With ?? By ?? new Who("", Title);
@@ -143,6 +145,17 @@ public sealed record Gif(string ProviderId, string Url, string? PreviewUrl, stri
     public Gif(J j) : this(j.S("provider_id"), j.S("url"), j.So("preview_url"), j.S("title"), j.Io("width"), j.Io("height")) { }
     public J Json => J.Obj(("provider_id", ProviderId), ("url", Url), ("preview_url", PreviewUrl), ("title", Title),
         ("width", Width), ("height", Height));
+}
+
+public sealed record Sticker(string Id, string Url, string Emoji)
+{
+    public Sticker(J j) : this(j.S("id"), j.S("url"), j.S("emoji")) { }
+    public J Json => J.Obj(("id", Id), ("url", Url), ("emoji", Emoji));
+}
+
+public sealed record StickerPack(string Id, string Name, List<Sticker> Stickers)
+{
+    public StickerPack(J j) : this(j.S("id"), j.S("name"), j.List("stickers", x => new Sticker(x))) { }
 }
 
 public sealed record Attachment
@@ -162,6 +175,8 @@ public sealed record Attachment
     /// <summary>What a send carries back: Beetle's sealed reference to an uploaded file.</summary>
     public string? Ref { get; init; }
     public Gif? Gif { get; init; }
+    /// <summary>One of the carbon's stickers (Silicon DM's): it goes by itself.</summary>
+    public Sticker? Sticker { get; init; }
     /// <summary>Only on this PC: the path of a file still uploading, or a picture shown before it is sent.</summary>
     public string? Local { get; init; }
 
@@ -171,17 +186,17 @@ public sealed record Attachment
     {
         Kind = j.So("kind") ?? "file"; Url = j.S("url"); Link = j.So("link"); Name = j.S("name"); Mime = j.So("mime"); Size = j.Lo("size");
         Voice = j.B("voice"); Duration = j.I("duration"); Transcript = j.S("transcript"); Preview = j.So("preview"); Width = j.Io("width");
-        Height = j.Io("height"); Ref = j.So("ref"); Gif = j.Opt("gif", x => new Gif(x)); Local = j.So("local");
+        Height = j.Io("height"); Ref = j.So("ref"); Gif = j.Opt("gif", x => new Gif(x)); Sticker = j.Opt("sticker", x => new Sticker(x)); Local = j.So("local");
     }
 
     public J Json => J.Obj(("kind", Kind), ("url", Url), ("link", Link), ("name", Name), ("mime", Mime),
         ("size", Size), ("voice", Voice), ("duration", Duration), ("transcript", Transcript), ("preview", Preview),
-        ("width", Width), ("height", Height), ("ref", Ref), ("gif", Gif?.Json), ("local", Local));
+        ("width", Width), ("height", Height), ("ref", Ref), ("gif", Gif?.Json), ("sticker", Sticker?.Json), ("local", Local));
 
     /// <summary>With Beetle already, so a message that carries it can go.</summary>
-    public bool Ready => Ref is not null || Gif is not null;
+    public bool Ready => Ref is not null || Gif is not null || Sticker is not null;
 
-    public string Label => Voice ? "Voice note" : Kind switch
+    public string Label => Voice ? "Voice note" : Sticker is not null ? "Sticker" : Kind switch
     {
         "image" => "Photo", "gif" => "GIF", "video" => "Video", "link" => "Link", "audio" => "Audio", _ => "File",
     };
@@ -333,10 +348,10 @@ public sealed record ChatInfo(string Id, string Kind, string Title, bool Named, 
 }
 
 /// <summary>What this sign-in can do in a chat, so only what works is offered.</summary>
-public sealed record Features(bool Dm, bool Gifs, bool Transcripts, bool People, bool Pins, bool Shared, bool Search, long MaxBytes)
+public sealed record Features(bool Dm, bool Gifs, bool Transcripts, bool People, bool Pins, bool Shared, bool Search, long MaxBytes, bool Contacts = false, bool Stickers = false, bool Briefcase = false)
 {
     public static readonly Features None = new(false, false, false, false, false, false, false, 25 * 1024 * 1024);
-    public Features(J j) : this(j.B("dm"), j.B("gifs"), j.B("transcripts"), j.B("people"), j.B("pins"), j.B("shared"), j.B("search"), j.Lo("maxBytes") ?? 25 * 1024 * 1024) { }
+    public Features(J j) : this(j.B("dm"), j.B("gifs"), j.B("transcripts"), j.B("people"), j.B("pins"), j.B("shared"), j.B("search"), j.Lo("maxBytes") ?? 25 * 1024 * 1024, j.B("contacts"), j.B("stickers"), j["briefcase"].Flag != false) { }
 }
 
 // ---------- the Home ----------
@@ -386,6 +401,12 @@ public sealed record RingCall(string RingId, string State, string? AnsweredAt, s
 {
     public RingCall(J j) : this(j.S("ringid"), j.S("state"), j.So("answered_at"), j.So("end_reason"), j.Opt("created_by", x => new RingAccount(x)),
         j.List("participants", x => (new RingAccount(x["account"]), x.S("state"))), j.List("invitations", x => new RingInvitation(x))) { }
+}
+
+/// <summary>A call the carbon is on somewhere (server/oncall.js), and which Beetle has it.</summary>
+public sealed record OnCall(string RingId, Who With, bool Group, List<Who> Others, string? Device, string? Client)
+{
+    public OnCall(J j) : this(j.S("ringid"), j.Opt("with", x => new Who(x)) ?? new Who("", ""), j.B("group"), j.List("others", x => new Who(x)), j["device"].Said("name") ?? j.Said("device"), j.Said("client")) { }
 }
 
 /// <summary>A call ringing this carbon, as Beetle's feed says it (server/ringing.js).</summary>

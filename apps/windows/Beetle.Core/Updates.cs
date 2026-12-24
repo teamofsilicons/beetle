@@ -5,13 +5,16 @@ namespace Beetle.Core;
 /// <summary>A newer Beetle for Windows, as <c>GET /api/get</c> says it.</summary>
 public sealed record Update(string Name, int Code, string Url, string? Sha256, string? MinOs)
 {
-    public static Update? From(J get, int have, Version? os = null)
+    /// <param name="server">Beetle's own address: a file it keeps itself is said without one.</param>
+    public static Update? From(J get, int have, string server, Version? os = null)
     {
         var w = get["windows"];
-        if (w.S("url").Length == 0 || (w.Io("versionCode") ?? 0) <= have || !w.S("url").StartsWith("https://", StringComparison.Ordinal)) return null;
+        var url = w.S("url");
+        if (url.StartsWith('/') && !url.StartsWith("//", StringComparison.Ordinal)) url = server.TrimEnd('/') + url;
+        if ((w.Io("versionCode") ?? 0) <= have || !Uri.TryCreate(url, UriKind.Absolute, out var at) || at.Scheme != "https" && !(at.Scheme == "http" && at.IsLoopback)) return null;
         if (os is not null && Version.TryParse(w.S("minOS"), out var min) && os < min) return null;
         var sha = w.S("sha256").ToLowerInvariant();
-        return new(w.So("versionName") ?? "", w.I("versionCode"), w.S("url"), sha.Length == 64 && sha.All(Uri.IsHexDigit) ? sha : null, w.Said("minOS"));
+        return new(w.So("versionName") ?? "", w.I("versionCode"), url, sha.Length == 64 && sha.All(Uri.IsHexDigit) ? sha : null, w.Said("minOS"));
     }
 }
 
@@ -27,7 +30,7 @@ public sealed class Updates(Hub hub, int have, Version? os = null)
     {
         try
         {
-            var u = Update.From(await hub.Api.Get("/api/get"), have, os);
+            var u = Update.From(await hub.Api.Get("/api/get"), have, hub.Api.Base, os);
             // The same one put away once stays away; a newer one is said again.
             Ready = u is not null && (hub.Prefs["update_later"].Number ?? 0) >= u.Code ? null : u;
             Changed?.Invoke();

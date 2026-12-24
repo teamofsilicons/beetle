@@ -69,6 +69,7 @@ public sealed class FakeBeetle : HttpMessageHandler
         Func<Asked, object>? answer;
         lock (_routes) answer = _routes.FirstOrDefault(r => r.Method == a.Method && (r.Path.EndsWith('*') ? a.Path.StartsWith(r.Path[..^1], StringComparison.Ordinal) : r.Path == a.Path || r.Path == req.RequestUri.AbsolutePath)).Answer;
         var got = answer?.Invoke(a) ?? new HttpResponseMessage(HttpStatusCode.NotFound) { Content = new StringContent("""{"error":{"code":"not_found","message":"There is nothing here."}}""") };
+        if (got is Task<J> later) got = await later;
         return got switch
         {
             HttpResponseMessage m => m,

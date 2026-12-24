@@ -142,10 +142,46 @@ public sealed class HomeModel(Hub hub)
         await hub.Api.Put($"/api/home/routing/{category.S("id").Enc()}", J.Obj(("revision", category["revision"]), ("models", category["models"]), ("options", J.Obj()), ("reset", true)));
         await LoadRouting();
     }
+
+    /// <summary>Which lists would change, and how: back to the usual ones ("defaults"), or on to the newest ("latest"). Changes nothing.</summary>
+    public Task<J> PreviewReset(string to) => hub.Api.Post("/api/home/routing/reset/preview", J.Obj(("to", to)));
+    /// <summary>Does it for the lists picked in that preview, and only while nothing changed since.</summary>
+    public async Task Reset(J preview, IEnumerable<string> only)
+    {
+        await hub.Api.Post("/api/home/routing/reset", J.Obj(("to", preview["to"]), ("only", J.Texts(only)), ("stamp", preview["stamp"])));
+        await LoadRouting();
+    }
+
+    /// <summary>Null when this Beetle can't say (then a change is for one silicon).</summary>
+    public async Task<Reach?> Reaches(string kind, string handle)
+    {
+        try
+        {
+            var (all, lists) = (hub.Api.Get("/api/home/followers"), hub.Api.Get("/api/home/routing"));
+            var uses = (await all)["silicons"].Items.Where(s => s.S("handle") == handle || s["minds"].Items.Any(m => m.S("kind") == kind)).ToList();
+            var list = (await lists)["categories"].Items.FirstOrDefault(c => c.S("id") == kind);
+            Who Of(J s) => new(s.With("name", s["displayName"]).With("kind", "silicon"));
+            bool Follows(J s) => s.S("handle") == handle || s["minds"].Items.Any(m => m.S("kind") == kind && m.B("follows"));
+            return list is null ? null : new(list, [.. uses.Where(Follows).Select(Of)], [.. uses.Where(s => !Follows(s)).Select(Of)]);
+        }
+        catch (ApiError e) when (e.Status == 404) { return null; }
+    }
+
+    /// <summary>For every silicon that follows the Home: this model first, the others behind it for when it runs out. Answers how to put it back.</summary>
+    public async Task<Func<Task>> ForAll(Reach reach, string? model, J options)
+    {
+        var (id, was, had) = (reach.List.S("id"), reach.List.Strings("models").ToList(), reach.List["options"].IsObject ? reach.List["options"] : J.Obj());
+        async Task<J> Put(J revision, IEnumerable<string> models, J o) => (await hub.Api.Put("/api/home/routing", J.Obj(("lists", J.Obj((id, J.Obj(("revision", revision), ("models", J.Texts(models)), ("options", o))))))))["categories"][0];
+        var saved = await Put(reach.List["revision"], model is null ? was : [model, .. was.Where(m => m != model)], had.Merge(options));
+        return () => Put(saved["revision"], was, had);
+    }
 }
 
+/// <summary>Whom a change of model reaches: the silicons that let the Home pick for this kind of work, and those with a choice of their own.</summary>
+public sealed record Reach(J List, IReadOnlyList<Who> Follow, IReadOnlyList<Who> Own);
+
 /// <summary>A silicon's settings. A change is saved as it is made; one that needs a restart says so, and waits for the press.</summary>
-public sealed class SiliconSettings(Hub hub, string handle)
+public sealed class SiliconSettings(Hub hub, string handle) : IMinds
 {
     private string At => $"/api/silicons/{Handle.Enc()}";
     public string Handle { get; } = handle;
@@ -231,7 +267,10 @@ public sealed class SiliconSettings(Hub hub, string handle)
         Changed?.Invoke();
         return true;
     }
-    public async Task UndoPrompts() { try { Prompts = await hub.Api.Post($"{At}/minds/undo"); Changed?.Invoke(); } catch (ApiError e) { Said?.Invoke(e.Saying); } }
+    public J? View => Prompts;
+    public bool Locked => Prompts?.S("mode") == "manual";
+    public bool CanUndo => !Locked && Prompts?["canUndo"].IsObject == true;
+    public async Task Undo() { try { Prompts = await hub.Api.Post($"{At}/minds/undo"); Changed?.Invoke(); } catch (ApiError e) { Said?.Invoke(e.Saying); } }
 
     // ---------- who else may talk to it ----------
 

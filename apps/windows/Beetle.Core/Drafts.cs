@@ -48,7 +48,7 @@ public sealed record Outgoing(string Nonce, string Text, List<Attachment> Attach
     public bool Ready => Attachments.All(a => a.Ready);
 
     /// <summary>What Beetle's chat route takes for it (server/routes-chat.js).</summary>
-    public J Body => J.Obj(("text", Text), ("attachments", J.Arr(Attachments.Select(a => a.Gif is { } g ? J.Obj(("gif", g.Json)) : J.Obj(("ref", a.Ref))))),
+    public J Body => J.Obj(("text", Text), ("attachments", J.Arr(Attachments.Select(a => a.Sticker is { } s ? J.Obj(("sticker", J.Obj(("id", s.Id)))) : a.Gif is { } g ? J.Obj(("gif", g.Json)) : J.Obj(("ref", a.Ref))))),
         ("reply_to", ReplyTo), ("nonce", Nonce), ("model", Model));
 }
 

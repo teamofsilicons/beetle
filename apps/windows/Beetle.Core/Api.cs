@@ -43,6 +43,11 @@ public sealed class Api : IDisposable
 
     /// <summary>Beetle answered 401: the sign-in ended (signed out elsewhere, or by Silicon Accounts).</summary>
     public event Action? SignedOut;
+    // Only the sign-in in use can end: an answer to the one before it says nothing about this one.
+    private void Ended(HttpRequestMessage asked)
+    {
+        if (_store.Current is { } s && asked.Headers.TryGetValues("Cookie", out var c) && c.Contains($"beetle_sid={s.Sid}")) SignedOut?.Invoke();
+    }
     /// <summary>The build Beetle says it is, when an answer carries it.</summary>
     public string? Build { get; private set; }
 
@@ -67,12 +72,12 @@ public sealed class Api : IDisposable
 
     public Uri Url(string path) => new(path.StartsWith("http", StringComparison.OrdinalIgnoreCase) ? path : Base + path);
 
-    private HttpRequestMessage Make(HttpMethod method, string path)
+    private HttpRequestMessage Make(HttpMethod method, string path, SignIn? by = null)
     {
         var req = new HttpRequestMessage(method, Url(path));
         req.Headers.TryAddWithoutValidation("User-Agent", _agent);
         // The sign-in goes to Beetle itself and nowhere else: same scheme, host and port.
-        if (_store.Current is { } s && Uri.Compare(req.RequestUri, new Uri(Base), UriComponents.SchemeAndServer, UriFormat.Unescaped, StringComparison.OrdinalIgnoreCase) == 0)
+        if ((by ?? _store.Current) is { } s && Uri.Compare(req.RequestUri, new Uri(Base), UriComponents.SchemeAndServer, UriFormat.Unescaped, StringComparison.OrdinalIgnoreCase) == 0)
             req.Headers.TryAddWithoutValidation("Cookie", $"beetle_sid={s.Sid}");
         return req;
     }
@@ -83,10 +88,11 @@ public sealed class Api : IDisposable
     public Task<J> Patch(string path, J body, CancellationToken ct = default) => Request("PATCH", path, body, ct);
     public Task<J> Delete(string path, J? body = null, CancellationToken ct = default) => Request("DELETE", path, body, ct);
 
+    /// <param name="by">Another sign-in than the one in use: the one before it, to end it.</param>
     /// <param name="seconds">How long to wait: a few answers take minutes (deploying a silicon installs its apps first).</param>
-    public async Task<J> Request(string method, string path, J? body = null, CancellationToken ct = default, int seconds = 45)
+    public async Task<J> Request(string method, string path, J? body = null, CancellationToken ct = default, int seconds = 45, SignIn? by = null)
     {
-        using var req = Make(new HttpMethod(method), path);
+        using var req = Make(new HttpMethod(method), path, by);
         req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         if (body is not null || method is "POST" or "PUT" or "PATCH")
         {
@@ -104,19 +110,19 @@ public sealed class Api : IDisposable
         {
             using var res = await _http.SendAsync(req, HttpCompletionOption.ResponseContentRead, limit.Token).ConfigureAwait(false);
             var data = await res.Content.ReadAsByteArrayAsync(limit.Token).ConfigureAwait(false);
-            return Read(res, data);
+            return Read(req, res, data);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception e) when (e is HttpRequestException or OperationCanceledException or IOException) { throw ApiError.Unreachable(); }
     }
 
-    private J Read(HttpResponseMessage res, byte[] data)
+    private J Read(HttpRequestMessage req, HttpResponseMessage res, byte[] data)
     {
         if (res.Headers.TryGetValues("x-beetle-build", out var b)) Build = b.FirstOrDefault() ?? Build;
         var json = J.Parse(data);
         var status = (int)res.StatusCode;
         if (status is >= 200 and < 300) return json ?? J.Null;
-        if (status == 401 && _store.Current is not null) SignedOut?.Invoke();
+        if (status == 401) Ended(req);
         var err = json?["error"] ?? J.Null;
         throw new ApiError(status, err.Said("code") ?? $"http_{status}", err.Said("message") ?? $"Beetle answered {status}.", err.So("hint"), json);
     }
@@ -162,7 +168,7 @@ public sealed class Api : IDisposable
                 using var req = Make(HttpMethod.Get, at.AbsoluteUri);
                 using var res = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
                 if ((int)res.StatusCode is 301 or 302 or 303 or 307 or 308 && res.Headers.Location is { } next && hop < 5) { at = new Uri(at, next); continue; }
-                if (!res.IsSuccessStatusCode) { Read(res, await res.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false)); return; }
+                if (!res.IsSuccessStatusCode) { Read(req, res, await res.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false)); return; }
                 var size = res.Content.Headers.ContentLength;
                 await using var from = await res.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
                 var piece = new byte[64 * 1024];
@@ -211,7 +217,7 @@ public sealed class Api : IDisposable
                 using var opening = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 opening.CancelAfter(TimeSpan.FromSeconds(30));
                 res = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, opening.Token).ConfigureAwait(false);
-                if (res.StatusCode == HttpStatusCode.Unauthorized) { res.Dispose(); if (_store.Current is not null) SignedOut?.Invoke(); yield break; }
+                if (res.StatusCode == HttpStatusCode.Unauthorized) { Ended(req); res.Dispose(); yield break; }
                 if (res.StatusCode == HttpStatusCode.NotFound && stopAt404) { res.Dispose(); yield break; }
                 if (res.IsSuccessStatusCode) reader = new StreamReader(await res.Content.ReadAsStreamAsync(ct).ConfigureAwait(false), Encoding.UTF8);
                 else { res.Dispose(); res = null; }

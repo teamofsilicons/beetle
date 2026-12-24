@@ -91,7 +91,7 @@ public sealed class PcLink
     {
         var s = _facts.Signals(May.All().Any(x => x.Parts.ContainsKey(Parts.Apps)) || Allowed(Parts.Apps));
         return J.Obj(("platform", "windows"), ("name", _facts.Name), ("model", _facts.Model), ("os", _facts.Os), ("app", _version), ("app_code", _code), ("tz", s.So("tz")), ("home", Folders.Home), ("phone_asks", May.PhoneAsks),
-            ("can", _facts.Can), ("conditions", J.Texts(["time", "between", "wifi", "app", "battery", "charging", "signal"])), ("signals", s), ("battery", s.D("battery")), ("charging", s["charging"].IsBool ? s["charging"] : null), ("wifi", s.So("wifi")));
+            ("can", _facts.Can), ("conditions", J.Texts(["time", "between", "wifi", "app", "battery", "charging", "signal", "all", "any", "not"])), ("signals", s), ("battery", s.D("battery")), ("charging", s["charging"].IsBool ? s["charging"] : null), ("wifi", s.So("wifi")));
     }
 
     /// <summary>Tells Beetle about this PC when something about it changed, and once in a while anyway.</summary>

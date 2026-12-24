@@ -61,6 +61,15 @@ public sealed class Calls
     public bool Busy => Now is { Over: false };
     public TimeSpan Beat { get; set; } = TimeSpan.FromSeconds(1.5);
 
+    /// <summary>Which of the carbon's Beetles this is, and what they call it: Beetle keeps track of who has a call.</summary>
+    public string Client => _hub.Repo.Tab;
+    public string Device { get; init; } = Environment.MachineName;
+    private List<OnCall> _on = [];
+    /// <summary>A call the carbon is on somewhere else, that could be moved here.</summary>
+    public OnCall? Elsewhere => Busy ? null : _on.FirstOrDefault(c => c.Client != Client);
+    /// <summary>Silicon Ring's own app is here and rings: Beetle shows a call and stays quiet.</summary>
+    public bool RingRings { get; private set; }
+
     public event Action? Changed;
     /// <summary>A call started ringing here (for the notification and the incoming window).</summary>
     public event Action<Ringing>? Rang;
@@ -86,12 +95,39 @@ public sealed class Calls
                 var list = ev.List("ringing", x => new Ringing(x));
                 foreach (var r in Rings.Where(r => list.All(x => x.RingId != r.RingId)).ToList()) RingGone(r.RingId);
                 foreach (var r in list) RingIn(r);
+                if (ev["on"].IsArray) On(ev);
                 break;
+            case "call.on": On(ev); break;
             case "call.ring" when ev["call"].IsObject: RingIn(new Ringing(ev["call"])); break;
             case "call.gone" when ev.So("ringid") is { } id: RingGone(id); break;
-            case "call.moved" when ev.So("ringid") is { } id && id == Now?.RingId && Busy: Finish(ev.Said("device") is { } d ? $"Moved to {d}" : "Moved to another device", true); break;
+            // Only the audio is let go of: leaving the call would end it for the carbon where it is now.
+            case "call.moved" when ev.So("ringid") is { } id && id == Now?.RingId && Busy && ev.So("client") != Client: Finish(ev.Said("device") is { } d ? $"Moved to {d}" : "Moved to another device", true); break;
         }
     }
+
+    private void On(J ev) { _on = ev.List("on", x => new OnCall(x)).Where(c => c.RingId.Length > 0).ToList(); Changed?.Invoke(); }
+
+    private J Me(params (string, J?)[] more) => J.Obj([("client", Client), ("name", Device), .. more]);
+
+    /// <summary>Asked at the start and when Ring's app comes or goes: one of the two rings, not both.</summary>
+    public async Task WhoRings(bool ringApp)
+    {
+        try { RingRings = (await _hub.Api.Get($"/api/calls/rings?platform=windows&ring_app={(ringApp ? "true" : "false")}")).S("by") == "ring"; }
+        catch (ApiError e) { RingRings = ringApp && e.Status != 404; }
+    }
+
+    /// <summary>The call goes on here, and the other device lets go of it.</summary>
+    public void MoveHere(OnCall c) => Agreed(() =>
+    {
+        if (Busy) return;
+        _invitation = null;
+        Begin(new CallNow(null, c.With.Label, c.With, c.Group) { RingId = c.RingId, Phase = CallPhase.Joining, Words = "Moving here…" }, async () =>
+        {
+            var media = await _hub.Api.Post($"/api/calls/{c.RingId.Enc()}/media", Me(("take", true)));
+            var call = await _hub.Api.Get($"/api/calls/{c.RingId.Enc()}?after=0");
+            return J.Obj(("call", call["call"]), ("media", media["media"]));
+        });
+    });
 
     public void RingIn(Ringing r)
     {
@@ -101,8 +137,7 @@ public sealed class Calls
         Changed?.Invoke();
         if (known) return;
         if (!_hub.Prefs.On("ring_here", true)) return;
-        _audio.Tone("ring");
-        Rang?.Invoke(r);
+        if (!RingRings) { _audio.Tone("ring"); Rang?.Invoke(r); }
         // Ring stops a ring after a minute and says so; it goes by itself too, in case that word is lost.
         Expire(r);
     }
@@ -141,7 +176,7 @@ public sealed class Calls
         if (Busy) HangUp();
         _invitation = r.Invitation;
         Begin(new CallNow(null, r.From.Label, r.From, r.Group) { Incoming = true, RingId = ringid, Phase = CallPhase.Joining, Words = "Joining…" },
-            () => _hub.Api.Post($"/api/calls/{ringid.Enc()}/answer", J.Obj(("invitation", r.Invitation))));
+            () => _hub.Api.Post($"/api/calls/{ringid.Enc()}/answer", Me(("invitation", r.Invitation))));
     });
 
     // ---------- the recording notice ----------
@@ -176,7 +211,7 @@ public sealed class Calls
                         ? "Calling needs Silicon Ring. Sign out and in again, and allow Silicon Ring when Silicon Accounts asks." : "Calling from Beetle isn’t set up here.");
                 // A group is rung one person after another while this waits (server/routes-chat.js).
                 if (people) _placing = ($"{at}/call/stop", callKey);
-                try { return await _hub.Api.Request("POST", $"{at}/call", J.Obj(("key", callKey)), default, people ? 180 : 45); }
+                try { return await _hub.Api.Request("POST", $"{at}/call", Me(("key", callKey)), default, people ? 180 : 45); }
                 finally { if (_placing?.Key == callKey) _placing = null; }
             });
         });
@@ -232,9 +267,11 @@ public sealed class Calls
             if (!Alive(g)) break;
             try
             {
-                var j = await _hub.Api.Post($"/api/calls/{c.RingId.Enc()}/media");
+                var j = await _hub.Api.Post($"/api/calls/{c.RingId.Enc()}/media", Me());
                 if (j["media"].IsObject) { var mic = await _audio.Join(new MediaGrant(j["media"]), Now?.Muted == true); Set(u => u with { MicOff = !mic }); ok = true; }
             }
+            // It is on another device now, and stays there.
+            catch (ApiError e) when (e.Code == "call_moved") { if (Alive(g)) Finish(e.Body["error"]["details"].Said("device") is { } d ? $"Moved to {d}" : "Moved to another device", true); break; }
             catch (Exception e) when (e is not OutOfMemoryException) { }
         }
         _rejoining = false;

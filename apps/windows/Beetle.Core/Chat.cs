@@ -189,7 +189,7 @@ public sealed class Chat
     /// <summary>In use though not on screen: something of it is still on its way.</summary>
     public bool Busy => _syncing || _delayed || Uploads.Count > 0 || _sending.Count > 0;
     /// <summary>Someone on this Beetle wrote first, and the carbon has not kept or removed the chat yet.</summary>
-    public bool Asked => (Repo.Loaded ? Repo.Item(Key) : Item)?.Asks == true;
+    public bool Asked => (Repo.Loaded ? Repo.Item(Key) : Item)?.Asks == true || Repo.RequestOf(Cid) is not null;
 
     internal Chat(Hub hub, string key)
     {
@@ -578,6 +578,9 @@ public sealed class Chat
         SaveDraft();
     }
 
+    /// <summary>A link on a line of its own after what is written; it is shown as a card once sent.</summary>
+    public void AddLink(string link) { SetInput($"{Input.TrimEnd()}{(Input.IsBlank() ? "" : "\n")}{link}"); Suggest(); SaveDraft(); }
+
     private async void TypingOut(bool on) { if (Cid is { } c) try { await Api.Post($"/api/chats/{c.Enc()}/typing", J.Obj(("on", on))); } catch (ApiError) { } }
 
     private void Restore(DraftState s)
@@ -784,6 +787,7 @@ public sealed class Chat
                         if (!Mine) return;
                         Take(e with { Nonce = e.Nonce ?? m.Nonce });
                         if (Item?.Request == true) { Item = Item with { Request = false }; Repo.Wrote(Key); Tell(Part.Header); }
+                        else if (Repo.RequestOf(Cid) is not null) { Repo.Wrote(Key); Tell(Part.Header); }
                         return;
                     }
                     catch (ApiError e)
@@ -934,6 +938,14 @@ public sealed class Chat
         Tell(Part.Composer);
     }
 
+    /// <summary>A sticker goes at once and by itself; what is in the composer stays there.</summary>
+    public void Send(Sticker s)
+    {
+        var reply = Reply?.Id;
+        if (!Go([Outgoing.New("", [new Attachment { Kind = "gif", Url = s.Url, Preview = s.Url, Name = s.Emoji.Length > 0 ? $"Sticker {s.Emoji}" : "Sticker", Sticker = s }], reply, null)])) return;
+        CancelReply();
+    }
+
     /// <summary>A file of this PC, to go with the next message: shown at once and sent to Beetle now.</summary>
     public void Attach(string file, string? name = null, string? mime = null)
     {
@@ -1049,8 +1061,18 @@ public sealed class Chat
 
     // ---------- a chat that listed itself ----------
 
-    public async Task Keep() { if (Item is { Request: true } it) { Item = it with { Request = false }; Tell(Part.Header); if (!await Repo.Keep(it)) { Item = it; Tell(Part.Header); } } }
-    public async Task RemoveChat() { Gone = true; Tell(Part.Header); if (!await Repo.Remove(Key)) { Gone = false; Tell(Part.Header); } }
+    public async Task Keep()
+    {
+        if (Repo.RequestOf(Cid) is { } inv) { var a = Repo.Answer(inv, true); Tell(Part.Header); await a; Tell(Part.Header); return; }
+        await KeepIt();
+    }
+    private async Task KeepIt() { if (Item is { Request: true } it) { Item = it with { Request = false }; Tell(Part.Header); if (!await Repo.Keep(it)) { Item = it; Tell(Part.Header); } } }
+    public async Task RemoveChat()
+    {
+        if (Repo.RequestOf(Cid) is { } inv) { Gone = true; Tell(Part.Header); await Repo.Answer(inv, false); return; }
+        await RemoveIt();
+    }
+    private async Task RemoveIt() { Gone = true; Tell(Part.Header); if (!await Repo.Remove(Key)) { Gone = false; Tell(Part.Header); } }
 
     // ---------- "/" and "@" ----------
 
@@ -1064,8 +1086,10 @@ public sealed class Chat
         if (Silicon && Live is not null) o.Add(new("stop", "stop", "Stop the reply"));
         if (own && Models().Names.Count > 1) o.Add(new("model", "brain", "Change the model"));
         if (Repo.Features.Gifs && talk) o.Add(new("gif", "gif", "Add a GIF"));
+        if (Repo.Features.Stickers && talk) o.Add(new("sticker", "sticker", "Send a sticker"));
         o.Add(new("emoji", "smiley", "Pick an emoji"));
         if (talk) o.Add(new("attach", "paperclip", "Attach files"));
+        if (talk && !Guest && Repo.Features.Briefcase) o.Add(new("briefcase", "briefcase", "Attach from Briefcase"));
         if (talk) o.Add(new("voice", "microphone", "Record a voice note"));
         if (talk) o.Add(new("camera", "camera", "Take a photo"));
         if (Repo.Features.Pins) o.Add(new("pinned", "push-pin", "Pinned messages"));
@@ -1139,7 +1163,9 @@ public sealed class Chat
         Info?.Members.FirstOrDefault(m => m.Id == id) ?? (Silicon && Who.Id == id ? Who : null) ?? Repo.Items.FirstOrDefault(i => i.AccountId == id && !i.IsGroup)?.Who
         ?? _found.FirstOrDefault(w => w.Id == id) ?? (Repo.Me?.Account is { } a && a.Id == id ? a.Who : null);
 
-    public string Shown(Entry e) => ChatWords.WithNames(e.Text, id => Known(id)?.Label);
+    public string Shown(Entry e) => ChatWords.WithNames(e.Text, Named);
+    /// <summary>What a mention says: the name of someone saved or of a silicon of the carbon's, else null and the id stands.</summary>
+    public string? Named(string id) => !Repo.KnowsNames ? Known(id)?.Label : Repo.NameOf(id) ?? (id == Repo.MyId ? Repo.Me?.Account?.Who.Label : Silicon && Who.Id == id ? Title : null);
 }
 
 /// <summary>Messages written with no connection wait on this PC and go by themselves once it is online again.</summary>

@@ -93,11 +93,14 @@ public class ModelTests
     public void An_update_is_offered_only_when_it_is_newer_and_fits()
     {
         J Get(int code, string url = "https://beetle.test/Beetle.exe", string min = "10.0.19041") => J.Obj(("windows", J.Obj(("versionName", "2.0"), ("versionCode", code), ("url", url), ("sha256", new string('a', 64)), ("minOS", min))));
-        Assert.Null(Update.From(J.Obj(), 1));
-        Assert.Null(Update.From(Get(1), 1));
-        Assert.Null(Update.From(Get(2, "http://beetle.test/Beetle.exe"), 1));
-        Assert.Null(Update.From(Get(2, min: "10.0.26100"), 1, new Version(10, 0, 22631)));
-        Assert.Equal("2.0", Update.From(Get(2), 1, new Version(10, 0, 22631))!.Name);
+        Assert.Null(Update.From(J.Obj(), 1, "https://beetle.test"));
+        Assert.Null(Update.From(Get(1), 1, "https://beetle.test"));
+        Assert.Null(Update.From(Get(2, "http://beetle.test/Beetle.exe"), 1, "https://beetle.test"));
+        Assert.Null(Update.From(Get(2, min: "10.0.26100"), 1, "https://beetle.test", new Version(10, 0, 22631)));
+        Assert.Equal("2.0", Update.From(Get(2), 1, "https://beetle.test", new Version(10, 0, 22631))!.Name);
+        // The server keeps the setup itself and says only where: from its own address, and no other's.
+        Assert.Equal("https://beetle.test/windows/Beetle-Setup.exe", Update.From(Get(2, "/windows/Beetle-Setup.exe"), 1, "https://beetle.test/")!.Url);
+        Assert.Null(Update.From(Get(2, "//elsewhere.test/x.exe"), 1, "https://beetle.test"));
     }
 
     [Fact]
