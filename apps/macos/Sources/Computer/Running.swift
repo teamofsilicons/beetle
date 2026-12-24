@@ -1,0 +1,220 @@
+import SwiftUI
+
+/// What a silicon does here now, in a line along the bottom of the window, with the one button that ends it all.
+struct RunningStrip: View {
+    private var mac: ThisMac { Beetle.mac }
+    var body: some View {
+        let all = mac.running.filter { $0.asker != nil }
+        VStack(spacing: 0) {
+            if !mac.wishes.isEmpty || !mac.requests.isEmpty, mac.looking == nil {
+                Button { mac.review(nil) } label: {
+                    HStack(spacing: 8) {
+                        PhIcon(Ph.handPalm, size: 16, tint: Ui.accentStrong)
+                        Text(verbatim: waiting).type(Txt.label.color(Ui.accentStrong)).lineLimit(1)
+                        Spacer()
+                        Text("Review").type(Txt.label.color(Ui.accentStrong).weight(600))
+                    }
+                    .padding(.horizontal, 16).frame(height: 38).background(Ui.accentSubtle).contentShape(Rectangle())
+                }
+                .buttonStyle(PlainPress())
+            }
+            if let r = all.last(where: \.active) ?? all.last {
+                HStack(spacing: 10) {
+                    RunningFaces(rows: all)
+                    Text(verbatim: RunningStrip.words(all, r)).type(Txt.small.color(Ui.ink)).lineLimit(1).truncationMode(.middle)
+                    Spacer(minLength: 8)
+                    if all.contains(where: \.isTerminal) { Btn("Watch", look: .ghost) { Beetle.nav.go(.terminals) } }
+                    Btn("Stop everything", look: .danger) { mac.stopEverything() }
+                }
+                .padding(.leading, 16).padding(.trailing, 8).frame(height: 42)
+                .background(Ui.background).overlay(alignment: .top) { Ui.borderSubtle.frame(height: 1) }
+                .transition(.move(edge: .bottom))
+            }
+        }
+        .animation(.snappy(duration: 0.25), value: all.count)
+    }
+
+    private var waiting: String {
+        let n = mac.wishes.count + mac.requests.count
+        return n == 1 ? mac.wishes.first?.title ?? mac.requests.first.map { "\($0.who.name) would like to \($0.parts.map(\.wish).joined(separator: " and "))" } ?? "" : "\(n) things wait for you"
+    }
+
+    static func words(_ all: [ThisMac.Row], _ r: ThisMac.Row) -> String {
+        let who = r.asker?.name ?? "You"
+        let what = r.isTerminal ? (r.standing.busy ? "\(r.standing.program.isEmpty ? "something" : r.standing.program) in “\(r.name)”" : "has “\(r.name)” open") : r.what.components(separatedBy: "\n").first ?? r.what
+        let more = all.count > 1 ? "  and \(all.count - 1) more" : ""
+        return "\(who)\(r.isTerminal && !r.standing.busy ? " " : ": ")\(what)\(more)"
+    }
+}
+
+struct RunningFaces: View {
+    var rows: [ThisMac.Row]
+    var size: CGFloat = 22
+    var body: some View {
+        let who = rows.compactMap(\.asker).reduce(into: [Asker]()) { l, a in if !l.contains(where: { $0.id == a.id }) { l.append(a) } }
+        HStack(spacing: -6) { ForEach(who.prefix(3), id: \.id) { Avatar(ThisMac.who($0), size: size) } }
+    }
+}
+
+/// The same while Beetle is not in front: a small sign over everything, on every space, that can be moved but not dismissed.
+@MainActor
+final class RunningPanel {
+    static let shared = RunningPanel()
+    private var panel: NSPanel?
+    private var watching = false
+
+    func look() {
+        if !watching {
+            watching = true
+            for n in [NSApplication.didBecomeActiveNotification, NSApplication.didResignActiveNotification] {
+                NotificationCenter.default.addObserver(forName: n, object: nil, queue: .main) { _ in Task { @MainActor in RunningPanel.shared.look() } }
+            }
+        }
+        let on = Beetle.mac.running.contains { $0.asker != nil } && !(NSApp.isActive && Windows.visible)
+        if on, panel == nil {
+            let p = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 360, height: 48), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+            p.level = .statusBar
+            p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+            p.isOpaque = false; p.backgroundColor = .clear; p.hasShadow = true
+            p.isMovableByWindowBackground = true
+            p.hidesOnDeactivate = false
+            p.isReleasedWhenClosed = false
+            p.contentView = NSHostingView(rootView: Sign().environment(\.colorScheme, .dark))
+            if let s = NSScreen.main?.visibleFrame { p.setFrameOrigin(NSPoint(x: s.maxX - 376, y: s.minY + 16)) }
+            p.setFrameAutosaveName("beetle.running")
+            p.orderFrontRegardless()
+            panel = p
+        } else if !on, let p = panel { p.orderOut(nil); panel = nil }
+    }
+
+    private struct Sign: View {
+        var body: some View {
+            let all = Beetle.mac.running.filter { $0.asker != nil }
+            if let r = all.last(where: \.active) ?? all.last {
+                HStack(spacing: 10) {
+                    Button { Windows.main(); if all.contains(where: \.isTerminal) { Beetle.nav.go(.terminals) } } label: {
+                        HStack(spacing: 10) {
+                            RunningFaces(rows: all, size: 26)
+                            Text(verbatim: RunningStrip.words(all, r)).type(Txt.small.color(.white)).lineLimit(2).truncationMode(.middle).frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(PlainPress()).help("Show in Beetle")
+                    Button { Beetle.mac.stopEverything() } label: { Text("Stop everything").type(Txt.small.color(.white).weight(600)).padding(.horizontal, 10).frame(height: 28).background(Ui.dangerFill, in: Capsule()) }
+                        .buttonStyle(PlainPress())
+                }
+                .padding(.horizontal, 10).frame(width: 360, height: 48)
+                .background(Color(hex: 0x1B1C20), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            }
+        }
+    }
+}
+
+// ---------- what waits for a tap ----------
+
+/// Brings up what a silicon asks for over the window, one thing at a time.
+struct AskHost: ViewModifier {
+    private var mac: ThisMac { Beetle.mac }
+
+    func body(content: Content) -> some View {
+        content.sheet(isPresented: Binding(get: { mac.looking != nil && (wish != nil || request != nil) }, set: { if !$0 { mac.looking = nil } })) {
+            if let wish { WishSheet(wish: wish).id(wish.id) } else if let request { RequestSheet(q: request).id(request.id) }
+        }
+    }
+
+    private var wish: Wish? { mac.wishes.first { $0.id == mac.looking } }
+    private var request: PartRequest? { mac.requests.first { $0.id == mac.looking } }
+}
+
+/// One command or one thing to do: exactly what, and where.
+private struct WishSheet: View {
+    var wish: Wish
+    /// Nothing is allowed by a key or a click that was already on its way when this came up.
+    @State private var ready = false
+
+    var body: some View {
+        let mac = Beetle.mac
+        SheetBody(width: 500) {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 12) {
+                    Avatar(ThisMac.who(wish.asker), size: 40)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(verbatim: wish.title).type(Txt.title).fixedSize(horizontal: false, vertical: true)
+                        if !wish.why.isBlank { Text(verbatim: wish.why).type(Txt.small).fixedSize(horizontal: false, vertical: true) }
+                    }
+                }
+                ScrollView {
+                    Text(verbatim: wish.what).type(Txt.mono).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(12)
+                }
+                .frame(maxHeight: 220).fixedSize(horizontal: false, vertical: true)
+                .background(Ui.muted, in: Shapes.container)
+                if let f = wish.folder {
+                    Label { Text(verbatim: Paths.short(f)).type(Txt.small.color(Ui.ink)).textSelection(.enabled) } icon: { PhIcon(Ph.folder, size: 15, tint: Ui.secondary) }
+                }
+                HStack(spacing: 8) {
+                    Menu {
+                        if wish.part.hasFolders, let f = wish.folder { Button("Always in \(Paths.short(f))") { mac.decide(wish.id, .inFolder) } }
+                        Button("Always Allow \(wish.asker.name) \(wish.part.label)") { mac.decide(wish.id, .always) }
+                    } label: { Text("Always…").type(Txt.label).padding(.horizontal, 12).frame(height: 32) }
+                        .menuStyle(.button).buttonStyle(RoundPress()).menuIndicator(.hidden).fixedSize()
+                    Spacer()
+                    Btn("Don’t allow", look: .secondary) { mac.decide(wish.id, .no) }.keyboardShortcut(.cancelAction)
+                    Btn("Allow once", look: .accent) { mac.decide(wish.id, .once) }
+                }
+                .disabled(!ready)
+            }
+            .padding(.horizontal, 20).padding(.top, 6)
+        }
+        .task { try? await Task.sleep(nanoseconds: 700_000_000); ready = true }
+    }
+}
+
+/// A part of this Mac a silicon would like: yes with a tap, details one step away.
+private struct RequestSheet: View {
+    var q: PartRequest
+    @State private var more = false
+    @State private var grants: [Part: Grant] = [:]
+    @State private var ready = false
+    @State private var busy = false
+
+    var body: some View {
+        let mac = Beetle.mac
+        SheetBody(width: 460) {
+            VStack(spacing: 14) {
+                Avatar(ThisMac.who(q.who), size: 56)
+                Text(verbatim: "\(q.who.name) would like to \(q.parts.map(\.wish).joined(separator: " and ")) on \(ThisMac.name)").type(Txt.title).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                if !q.why.isBlank { Text(verbatim: "“\(q.why)”").type(Txt.body.color(Ui.secondary)).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true) }
+                if more {
+                    Card { ForEach(q.parts) { p in LevelRow(part: p, grant: Binding(get: { grants[p] ?? .first(p) }, set: { grants[p] = $0 }), last: p == q.parts.last) } }
+                    Fine()
+                } else {
+                    Text(q.parts.contains { Grant.first($0).level == .ask } ? "You see each command first and say yes or no. You can change that any time." : "You can take it back any time.").type(Txt.small).multilineTextAlignment(.center)
+                }
+                HStack(spacing: 8) {
+                    if !more { Btn("Details", look: .ghost) { withAnimation(.snappy(duration: 0.25)) { more = true } } }
+                    Spacer()
+                    Btn("Not now", look: .secondary) { mac.refuse(request: q.id) }.keyboardShortcut(.cancelAction)
+                    Btn("Allow", look: .accent, busy: busy) {
+                        busy = true
+                        Task {
+                            let all = Dictionary(uniqueKeysWithValues: q.parts.map { ($0, grants[$0] ?? .first($0)) })
+                            if await mac.allow(q.who, all, request: q.id) { mac.looking = nil; Permission.ask(for: q.parts) }
+                            busy = false
+                        }
+                    }
+                }
+                .disabled(!ready)
+                if more { Button { mac.refuse(request: q.id, never: true) } label: { Text("Don’t let \(q.who.name) ask again").type(Txt.small) }.buttonStyle(PlainPress()) }
+            }
+            .padding(.horizontal, 20).padding(.top, 10)
+        }
+        .task { try? await Task.sleep(nanoseconds: 700_000_000); ready = true }
+    }
+}
+
+/// The rules that hold whatever is allowed, in small print.
+struct Fine: View {
+    var body: some View {
+        Text("Never as an administrator, never your passwords, never Beetle’s own settings. You always see what runs and can stop it.").type(Txt.small).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+    }
+}

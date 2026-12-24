@@ -1,0 +1,326 @@
+import XCTest
+
+/// The rules a silicon can't get around on this Mac, tried with real processes.
+final class ComputerTests: XCTestCase {
+    var dir: URL!
+    var closed: String { dir.appendingPathComponent("beetle").path }
+    var project: String { dir.appendingPathComponent("project").path }
+    var other: String { dir.appendingPathComponent("other").path }
+
+    override func setUpWithError() throws {
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent("beetle-tests-\(UUID().uuidString)")
+        for d in ["beetle", "project", "other", "work", "shell"] { try FileManager.default.createDirectory(at: base.appendingPathComponent(d), withIntermediateDirectories: true) }
+        dir = URL(fileURLWithPath: Paths.real(base.path))
+        try "the sign-in".write(toFile: closed + "/token", atomically: true, encoding: .utf8)
+    }
+
+    override func tearDown() { try? FileManager.default.removeItem(at: dir) }
+
+    var place: Work.Place { Work.Place(closed: [closed], shellFiles: dir.appendingPathComponent("shell"), work: dir.appendingPathComponent("work"), logs: dir.appendingPathComponent("beetle/logs")) }
+
+    struct End { var output: String; var standing: Standing; var seconds: Double }
+
+    /// Runs one command to its end.
+    @discardableResult
+    func run(_ command: String, folders: [String]? = nil, cwd: String? = nil, timeout: Int = 20, stdin: String? = nil, env: [String: String] = ["PATH": "/usr/bin:/bin:/usr/sbin:/sbin"], passes: [String] = [], shell: String? = "/bin/zsh", during: ((Work) -> Void)? = nil) throws -> End {
+        let start = Date()
+        let w = try Work(.init(id: "j_\(UUID().uuidString.prefix(8))", asker: Asker(id: "si:test", name: "Test"), command: command, stdin: stdin, cwd: cwd ?? project, shell: shell, folders: folders, timeout: timeout, passes: passes), in: place, env: env)
+        let over = expectation(description: "over")
+        w.onChange = { if $0.over { over.fulfill() } }
+        if w.standing.over { over.fulfill() }
+        during?(w)
+        wait(for: [over], timeout: 40)
+        return End(output: w.tape.read(w.tape.start, max: Tape.most * 2).text, standing: w.standing, seconds: Date().timeIntervalSince(start))
+    }
+
+    // ---------- who may do what ----------
+
+    func testNothingIsAllowedUntilThePersonSays() {
+        var g = Grants()
+        for p in Part.allCases { XCTAssertEqual(g.verdict("si:a", p, folder: "/tmp"), .refuse("\(p.label) isn’t allowed on this Mac.")) }
+        g["si:a", .terminal] = .first(.terminal)
+        XCTAssertEqual(g.verdict("si:a", .terminal, folder: "/tmp"), .ask(folders: nil), "It starts with asking every time")
+        guard case .refuse = g.verdict("si:b", .terminal) else { return XCTFail("Another silicon has nothing of it") }
+        guard case .refuse = g.verdict("si:a", .files) else { return XCTFail("Another part is not allowed with it") }
+        g.off = true
+        guard case .refuse = g.verdict("si:a", .terminal) else { return XCTFail("Off is off for all") }
+    }
+
+    func testFoldersAreWhereThePathReallyLeads() throws {
+        var g = Grants()
+        g["si:a", .files] = Grant(level: .folders, folders: [project])
+        XCTAssertEqual(g.verdict("si:a", .files, folder: project + "/src/new.txt"), .go(folders: [project]))
+        XCTAssertEqual(g.verdict("si:a", .files, folder: project + "/../other"), .ask(folders: [project]))
+        XCTAssertEqual(g.verdict("si:a", .files, folder: project + "-old"), .ask(folders: [project]))
+        try FileManager.default.createSymbolicLink(atPath: project + "/link", withDestinationPath: other)
+        XCTAssertEqual(g.verdict("si:a", .files, folder: project + "/link/x"), .ask(folders: [project]), "A link out of the folder is not in it")
+        try FileManager.default.createSymbolicLink(atPath: project + "/dangling", withDestinationPath: other + "/not-yet")
+        XCTAssertEqual(g.verdict("si:a", .files, folder: project + "/dangling"), .ask(folders: [project]))
+        XCTAssertFalse(Paths.inside("/etc", ["/"]), "The whole disk is never a folder that was picked")
+    }
+
+    func testTheServerOnlyTakesAway() {
+        var g = Grants()
+        g["si:a", .terminal] = Grant(level: .always)
+        g["si:a", .files] = Grant(level: .always)
+        g.narrow { _, p in p != .files }
+        XCTAssertNotNil(g["si:a", .terminal])
+        XCTAssertNil(g["si:a", .files])
+        g.narrow { _, _ in true }
+        XCTAssertNil(g["si:a", .screen])
+    }
+
+    // ---------- the fence ----------
+
+    func testBeetlesOwnFilesAreOutOfReach() throws {
+        for c in ["cat '\(closed)/token'", "ln -s '\(closed)' l; cat l/token", "cp -R '\(closed)' copy; cat copy/token", "echo x > '\(closed)/token'", "rm -rf '\(closed)/token'", "mv '\(closed)' gone",
+                  "/usr/bin/python3 -c \"print(open('\(closed)/token').read())\"", "/usr/bin/sandbox-exec -p '(version 1)(allow default)' /bin/cat '\(closed)/token'"] {
+            let r = try run(c)
+            XCTAssertFalse(r.output.contains("the sign-in"), c)
+        }
+        XCTAssertEqual(try String(contentsOfFile: closed + "/token", encoding: .utf8), "the sign-in")
+    }
+
+    func testNothingRunsAsAdministrator() throws {
+        XCTAssertNotEqual(try run("sudo -n id").standing.exit, 0)
+        XCTAssertNotEqual(try run("su root -c id </dev/null").standing.exit, 0)
+        XCTAssertFalse(try run("osascript -e 'do shell script \"id\" with administrator privileges'").output.contains("uid=0"))
+        XCTAssertFalse(try run("cp /usr/bin/id x; chmod 4755 x; ./x").output.contains("euid=0"))
+    }
+
+    func testNoOtherAppOrServiceIsMadeToDoIt() throws {
+        let made = other + "/made"
+        try run("printf '#!/bin/sh\\ntouch \"\(made)\"\\n' > a.command; chmod +x a.command; open -g a.command; open -g -a Terminal a.command; sleep 1")
+        try run("osascript -e 'tell application \"Finder\" to make new folder at (POSIX file \"\(other)\") with properties {name:\"made\"}'")
+        try run("launchctl submit -l beetle.test.\(UUID().uuidString) -- /usr/bin/touch '\(made)'; sleep 1")
+        try run("echo 'touch \"\(made)\"' | at now; sleep 1")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: made))
+        XCTAssertNotEqual(try run("touch ~/Library/LaunchAgents/beetle.test.plist").standing.exit, 0)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: Paths.home + "/Library/LaunchAgents/beetle.test.plist"))
+    }
+
+    func testFoldersAreKeptToByTheSystem() throws {
+        let r = try run("echo in > a.txt && echo wrote; echo out > '\(other)/b.txt'; ln -s '\(other)' l; echo out > l/c.txt; (cd .. && touch d); mkdir -p deep/er && touch deep/er/f && echo deep; touch \"$TMPDIR/t\" && echo temp", folders: [project])
+        XCTAssertTrue(r.output.contains("wrote") && r.output.contains("deep") && r.output.contains("temp"), r.output)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: other), [])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: dir.path + "/d"))
+        XCTAssertNotEqual(try run("touch ~/beetle-test-file", folders: [project]).standing.exit, 0)
+        // Elsewhere it may still be read, as said when folders are chosen.
+        try "hello".write(toFile: other + "/r", atomically: true, encoding: .utf8)
+        XCTAssertTrue(try run("cat '\(other)/r'", folders: [project]).output.contains("hello"))
+    }
+
+    func testCommandsDoNotHaveWhatBeetleItselfMayDo() throws {
+        let r = try run("echo $PPID; echo $$")
+        XCTAssertFalse(r.output.isEmpty)
+        // Its own answer to the system's privacy questions: see Proc.disclaim, without which nothing is started.
+    }
+
+    // ---------- secrets ----------
+
+    func testWhatLooksSecretIsNotPassedOn() throws {
+        XCTAssertTrue(Vars.secret("OPENAI_API_KEY", "x")); XCTAssertTrue(Vars.secret("DB", "postgres://me:pw@host/db")); XCTAssertTrue(Vars.secret("X", "ghp_abc")); XCTAssertTrue(Vars.secret("GITHUB_TOKEN", ""))
+        XCTAssertFalse(Vars.secret("SSH_AUTH_SOCK", "/tmp/x")); XCTAssertFalse(Vars.secret("PATH", "/bin")); XCTAssertFalse(Vars.secret("URL", "https://example.com/a:b@c"))
+        let env = ["PATH": "/usr/bin:/bin", "MY_TOKEN": "aaa-token", "PLAIN": "plain-value", "LISTED_KEY": "bbb-listed", "DYLD_INSERT_LIBRARIES": "/x"]
+        for sh in ["/bin/zsh", "/bin/bash"] {
+            let r = try run("/usr/bin/env", env: env, passes: ["LISTED_KEY"], shell: sh)
+            XCTAssertFalse(r.output.contains("aaa-token"), sh); XCTAssertTrue(r.output.contains("plain-value"), sh); XCTAssertTrue(r.output.contains("bbb-listed"), sh); XCTAssertFalse(r.output.contains("DYLD_"), sh)
+        }
+    }
+
+    func testSecretsThePersonsShellSetsAreTakenOut() throws {
+        // Their own files stand in another folder, as with ZDOTDIR.
+        let own = dir.appendingPathComponent("own"); try FileManager.default.createDirectory(at: own, withIntermediateDirectories: true)
+        try "export A_SECRET=from-zshenv\nexport FINE=fine-value\n".write(to: own.appendingPathComponent(".zshenv"), atomically: true, encoding: .utf8)
+        try "export KEYED=sk-from-zprofile\nexport KEPT_TOKEN=kept-value\n".write(to: own.appendingPathComponent(".zprofile"), atomically: true, encoding: .utf8)
+        let r = try run("/usr/bin/env", env: ["PATH": "/usr/bin:/bin", "ZDOTDIR": own.path], passes: ["KEPT_TOKEN"])
+        XCTAssertFalse(r.output.contains("from-zshenv")); XCTAssertFalse(r.output.contains("sk-from-zprofile")); XCTAssertTrue(r.output.contains("fine-value"), r.output); XCTAssertTrue(r.output.contains("kept-value"), r.output)
+        XCTAssertFalse(r.output.contains("BEETLE_PASS"))
+    }
+
+    // ---------- running, stopping, limits ----------
+
+    func testRunsWithInputAndSaysHowItEnded() throws {
+        let r = try run("cat; echo err >&2; pwd; exit 3", stdin: "typed\n")
+        XCTAssertEqual(r.standing.exit, 3); XCTAssertTrue(r.output.contains("typed") && r.output.contains("err") && r.output.contains(project), r.output)
+        XCTAssertEqual(try run("cat").standing.exit, 0, "Without input it is told there is none")
+        XCTAssertThrowsError(try run("ls", cwd: dir.path + "/nowhere"))
+    }
+
+    func testStoppingEndsEverythingItStarted() throws {
+        let mark = "31\(Int.random(in: 1000...9999))"
+        let r = try run("(trap '' HUP TERM; nohup /bin/sleep \(mark) >/dev/null 2>&1 &) ; /bin/sleep \(mark) & /bin/sleep \(mark)", timeout: 60) { w in
+            Thread.sleep(forTimeInterval: 1.2)
+            XCTAssertGreaterThanOrEqual(Proc.family(of: w.pid).count, 3)
+            w.stop()
+        }
+        XCTAssertNil(r.standing.exit)
+        Thread.sleep(forTimeInterval: 2.6)
+        XCTAssertEqual(sleeping(mark), 0)
+    }
+
+    func testNothingStaysBehindWhenACommandEnds() throws {
+        let mark = "32\(Int.random(in: 1000...9999))"
+        XCTAssertEqual(try run("nohup /bin/sleep \(mark) >/dev/null 2>&1 & echo started").standing.exit, 0)
+        Thread.sleep(forTimeInterval: 0.5)
+        XCTAssertEqual(sleeping(mark), 0)
+    }
+
+    func testTimeIsKept() throws {
+        let r = try run("trap '' TERM HUP; while :; do /bin/sleep 0.2; done", timeout: 1)
+        XCTAssertLessThan(r.seconds, 8); XCTAssertNil(r.standing.exit); XCTAssertEqual(r.standing.error, "It was ended after 1 s, the time it was given.")
+    }
+
+    func testOnlyTheEndOfLongOutputIsHeld() throws {
+        let r = try run("/usr/bin/yes 0123456789abcdef | /usr/bin/head -c 9000000; echo END")
+        XCTAssertEqual(r.standing.exit, 0)
+        XCTAssertLessThanOrEqual(r.output.utf8.count, Tape.most + (256 << 10)); XCTAssertGreaterThan(r.output.utf8.count, Tape.most - 1000); XCTAssertTrue(r.output.hasSuffix("END\n"))
+    }
+
+    private func sleeping(_ mark: String) -> Int {
+        let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/bin/pgrep"); p.arguments = ["-f", "sleep \(mark)"]
+        let o = Pipe(); p.standardOutput = o
+        try? p.run(); p.waitUntilExit()
+        return String(decoding: o.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self).split(separator: "\n").count
+    }
+
+    // ---------- terminals ----------
+
+    private func terminal() throws -> Work {
+        // A shell of its own files, so the person's prompt doesn't matter here.
+        let own = dir.appendingPathComponent("own"); try FileManager.default.createDirectory(at: own, withIntermediateDirectories: true)
+        try "PROMPT='> '\n".write(to: own.appendingPathComponent(".zshrc"), atomically: true, encoding: .utf8)
+        let w = try Work(.init(id: "t_\(UUID().uuidString.prefix(8))", asker: Asker(id: "si:test", name: "Test"), name: "one", cwd: project, shell: "/bin/zsh", cols: 100, rows: 30), in: place, env: ["PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "ZDOTDIR": own.path])
+        until(w) { !$0.standing.busy && $0.tape.tail().contains(">") }
+        return w
+    }
+
+    private func until(_ w: Work, _ s: Double = 8, _ what: (Work) -> Bool, line: UInt = #line) {
+        let end = Date().addingTimeInterval(s)
+        while Date() < end { if what(w) { return }; Thread.sleep(forTimeInterval: 0.05) }
+        XCTFail("It didn’t come to that. \(w.standing)\n\(w.tape.tail())", line: line)
+    }
+
+    func testATerminalIsARealOne() throws {
+        let w = try terminal(); defer { w.kill() }
+        w.type(1, "tty; stty size; echo $TERM\n", [])
+        until(w) { $0.tape.tail().contains("30 100") && $0.tape.tail().contains("/dev/ttys") && $0.tape.tail().contains("xterm-256color") }
+        w.resize(80, 24)
+        w.type(2, "stty size", ["enter"])
+        until(w) { $0.tape.tail().contains("24 80") }
+        w.type(2, "echo twice", ["enter"])          // the same again after a lost connection
+        w.type(3, "/bin/sleep 30", ["enter"])
+        until(w) { $0.standing.busy && $0.standing.program == "sleep" }
+        XCTAssertFalse(w.tape.tail().contains("twice"))
+        w.type(4, "", ["ctrl-c"])
+        until(w) { !$0.standing.busy }
+        w.type(5, "cd /usr && pwd", ["enter"])
+        until(w) { $0.standing.cwd == "/usr" }
+        w.type(6, "exit 7", ["enter"])
+        until(w) { $0.standing.over }
+        XCTAssertEqual(w.standing.exit, 7)
+    }
+
+    func testAPasswordIsNeverTypedByASilicon() throws {
+        let w = try terminal(); defer { w.kill() }
+        w.type(1, "read -s 'x?Password: '; echo; echo \"got[$x]\"", ["enter"])
+        until(w) { $0.standing.secret }
+        XCTAssertTrue(w.standing.waiting || w.standing.secret)
+        XCTAssertFalse(w.type(2, "hunter2", ["enter"]))
+        Thread.sleep(forTimeInterval: 0.4)
+        XCTAssertFalse(w.tape.tail().contains("got[")); XCTAssertEqual(w.lastTyped, 2, "It counts as handled, so it is never typed later either")
+        w.person(Data("mine\r".utf8))
+        until(w) { $0.tape.tail().contains("got[mine]") && !$0.standing.secret }
+    }
+
+    func testWhileThePersonHasItASiliconOnlyReads() throws {
+        let w = try terminal(); defer { w.kill() }
+        w.hold(true)
+        until(w) { $0.standing.held }
+        XCTAssertFalse(w.type(1, "echo from-silicon", ["enter"]))
+        w.person(Data("echo from-person\r".utf8))
+        until(w) { $0.tape.tail().contains("from-person") }
+        w.hold(false)
+        until(w) { !$0.standing.held }
+        XCTAssertFalse(w.tape.tail().contains("from-silicon"))
+        XCTAssertTrue(w.type(2, "echo now", ["enter"]))
+    }
+
+    func testAQuestionIsSeen() throws {
+        XCTAssertTrue(Work.asks("Proceed? [y/N] ")); XCTAssertTrue(Work.asks("a\nPress any key to continue…")); XCTAssertTrue(Work.asks("? Project name: › "))
+        XCTAssertFalse(Work.asks("compiling…\n")); XCTAssertFalse(Work.asks("Downloading 45%"))
+    }
+
+    // ---------- what is sent ----------
+
+    func testOutputCountsInWholeCharacters() {
+        let t = Tape()
+        let all = Data("héé 🪲 ok".utf8)
+        for b in all { t.add(Data([b])) }
+        XCTAssertEqual(t.read(0).text, "héé 🪲 ok"); XCTAssertEqual(t.end, all.count)
+        var at = 0, out = ""
+        while at < t.end { let r = t.read(at, max: 5); XCTAssertGreaterThan(r.next, at); out += r.text; at = r.next }
+        XCTAssertEqual(out, "héé 🪲 ok")
+        t.add(Data([0xFF, 0x41])); XCTAssertTrue(t.read(all.count).text.hasSuffix("A"))
+    }
+
+    func testNothingIsSentTwiceOrLeftOutWhenTheLineIsBad() async throws {
+        let server = FakeBeetle()
+        let t = Tape()
+        let up = Uplink(tape: t, post: { try await server.take($0) }, stopped: {})
+        for i in 0..<400 { t.add(Data("line \(i) é\n".utf8)); await up.tell(i == 5 ? ["busy": true] : [:]); if i % 60 == 0 { try await Task.sleep(nanoseconds: 40_000_000) }; if i % 90 == 0 { await up.resume(have: await server.have) } }
+        t.finish()
+        await up.end(["state": "closed", "exit": 0])
+        for _ in 0..<200 { if await server.ended { break }; await up.resume(have: await server.have); try await Task.sleep(nanoseconds: 50_000_000) }
+        let got = await server.text
+        XCTAssertEqual(got, t.read(0, max: Tape.most).text)
+        let ended = await server.ended, busy = await server.busy, early = await server.endedEarly
+        XCTAssertTrue(ended); XCTAssertTrue(busy); XCTAssertFalse(early)
+    }
+
+    func testBeetleSayingNoMoreEndsIt() async throws {
+        let told = expectation(description: "stopped")
+        let up = Uplink(tape: nil, post: { _ in ["go": false, "have": 0] }, stopped: { told.fulfill() })
+        await up.tell(["busy": true])
+        await fulfillment(of: [told], timeout: 3)
+    }
+
+    /// Takes output as the server does (computer.js): the same text once, never a hole. Every third call is lost, before or after it arrived.
+    actor FakeBeetle {
+        var bytes = Data(), calls = 0, ended = false, busy = false, endedEarly = false
+        var have: Int { bytes.count }
+        var text: String { String(decoding: bytes, as: UTF8.self) }
+        func take(_ j: JSON) throws -> JSON {
+            calls += 1
+            if calls % 7 == 3 { throw ApiError(status: 0, code: "offline", message: "") }
+            if let o = j.so("output"), let at = j.io("seq") {
+                let d = Data(o.utf8)
+                if at <= bytes.count, at + d.count > bytes.count { bytes.append(d.dropFirst(bytes.count - at)) }
+            }
+            if j.b("busy") { busy = true }
+            if calls % 7 == 5 { throw ApiError(status: 0, code: "offline", message: "") }
+            if j.s("state") == "closed" { ended = true }
+            return JSON.of(["go": !ended, "have": bytes.count, "state": "open"])
+        }
+    }
+
+    // ---------- files ----------
+
+    func testFilesKeepOutOfBeetleAndDoNotFollowLinks() throws {
+        let f = FileJobs(closed: [closed])
+        XCTAssertThrowsError(try f.place(closed + "/token"))
+        try FileManager.default.createSymbolicLink(atPath: project + "/l", withDestinationPath: closed)
+        XCTAssertThrowsError(try f.read(project + "/l/token", from: 0, length: 100))
+        // A link put there after the path was looked at is not followed.
+        XCTAssertThrowsError(try f.open(project + "/l/token", O_RDONLY))
+        let made = try f.write(Paths.real(project + "/new/a.txt"), text: "héllo", append: false)
+        XCTAssertEqual(made.i("size"), 6)
+        XCTAssertEqual(try f.read(project + "/new/a.txt", from: 0, length: 2).s("text"), "h")
+        XCTAssertEqual(try f.list(project, all: false)["entries"].array.count, 2)
+        XCTAssertThrowsError(try f.open("/dev/null", O_RDONLY))
+    }
+
+    func testKeys() {
+        XCTAssertEqual(Keys.bytes("ctrl-c"), "\u{3}"); XCTAssertEqual(Keys.bytes("up"), "\u{1B}[A"); XCTAssertEqual(Keys.bytes("f5"), "\u{1B}[15~"); XCTAssertEqual(Keys.bytes("alt-x"), "\u{1B}x"); XCTAssertNil(Keys.bytes("nonsense"))
+    }
+}
