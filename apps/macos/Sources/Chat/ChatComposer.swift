@@ -1,0 +1,547 @@
+import SwiftUI
+
+/// The composer's text box, for whoever wants to write in it.
+@MainActor
+final class ChatFocus {
+    fileprivate weak var view: ChatTextView?
+    private var wanted = false
+
+    var focused: Bool { view.map { $0.window?.firstResponder === $0 } ?? false }
+
+    func focus() {
+        if let view, let w = view.window { w.makeFirstResponder(view) } else { wanted = true }
+    }
+
+    func blur() { wanted = false; if focused { view?.window?.makeFirstResponder(nil) } }
+
+    fileprivate func arrived() {
+        guard wanted else { return }
+        wanted = false
+        DispatchQueue.main.async { [weak self] in self?.focus() }
+    }
+}
+
+/// The text box itself: the system's own, so the caret, dictation, spelling and services behave as
+/// everywhere else. What is pasted that is not words goes with the message.
+final class ChatTextView: NSTextView {
+    var onSend: () -> Void = {}
+    var onEscape: () -> Bool = { false }
+    var onFiles: ([URL]) -> Void = { _ in }
+    var onPicture: (Data, String) -> Void = { _, _ in }
+    var onWindow: () -> Void = {}
+    /// Moves in the "/" or "@" list; true when there is one.
+    var onMove: (Int) -> Bool = { _ in false }
+    /// Takes what is marked in that list; true when there is one.
+    var onTake: () -> Bool = { false }
+    /// The arrow up in an empty box: the last message written, to change it.
+    var onLast: () -> Void = {}
+    /// Whether Return sends (else ⌘Return does, and Return is a new line).
+    var enterSends = true
+
+    override func keyDown(with e: NSEvent) {
+        guard !hasMarkedText() else { super.keyDown(with: e); return }
+        let mods = e.modifierFlags.intersection([.shift, .option, .control, .command])
+        switch e.keyCode {
+        case 36, 76:            // Return, Enter
+            if mods.isEmpty, onTake() { return }
+            if mods == .command || (mods.isEmpty && enterSends) { onSend(); return }
+            if mods == .shift || mods == .option || mods.isEmpty { insertNewlineIgnoringFieldEditor(nil); return }
+        case 48 where mods.isEmpty: if onTake() { return }
+        case 53 where mods.isEmpty: if onEscape() { return }
+        case 125 where mods.isEmpty: if onMove(1) { return }
+        case 126 where mods.isEmpty:
+            if onMove(-1) { return }
+            if string.isEmpty { onLast(); return }
+        default: break
+        }
+        super.keyDown(with: e)
+    }
+
+    override func cancelOperation(_ sender: Any?) { if !onEscape() { super.cancelOperation(sender) } }
+
+    override func paste(_ sender: Any?) {
+        let board = NSPasteboard.general
+        if let files = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !files.isEmpty { onFiles(files); return }
+        if board.string(forType: .string) == nil {
+            if let png = board.data(forType: .png) { onPicture(png, "png"); return }
+            if let tiff = board.data(forType: .tiff), let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) { onPicture(png, "png"); return }
+        }
+        pasteAsPlainText(sender)
+    }
+
+    override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
+        if item.action == #selector(paste(_:)), NSPasteboard.general.availableType(from: [.string, .fileURL, .png, .tiff]) != nil { return true }
+        return super.validateUserInterfaceItem(item)
+    }
+
+    /// Files dropped on it are the chat's to take, as anywhere else on the page: only words land here.
+    override func updateDragTypeRegistration() { registerForDraggedTypes([.string]) }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window != nil { onWindow() }
+    }
+}
+
+private struct ChatInput: NSViewRepresentable {
+    var text: String
+    var cursor: Int
+    /// Changes when the words were put there by the app, not typed: only then are they set in the box.
+    var rev: Int
+    var label: String
+    var focus: ChatFocus
+    var onEdit: (String, Int) -> Void
+    var with: (ChatTextView) -> Void
+
+    static let inset: CGFloat = 7
+    private static let lines: CGFloat = 10
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeNSView(context: Context) -> NSScrollView {
+        let v = ChatTextView(usingTextLayoutManager: false)
+        v.delegate = context.coordinator
+        v.isRichText = false
+        v.importsGraphics = false
+        v.allowsUndo = true
+        v.font = Txt.bubble.nsFont
+        v.textColor = NSColor(Ui.ink)
+        v.insertionPointColor = NSColor(Ui.accent)
+        v.drawsBackground = false
+        v.textContainerInset = NSSize(width: 0, height: Self.inset)
+        v.textContainer?.lineFragmentPadding = 0
+        v.textContainer?.widthTracksTextView = true
+        v.isVerticallyResizable = true
+        v.isHorizontallyResizable = false
+        v.autoresizingMask = [.width]
+        v.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
+        // What is written to a silicon is often a command or a path: quotes and dashes stay as typed.
+        v.isAutomaticQuoteSubstitutionEnabled = false
+        v.isAutomaticDashSubstitutionEnabled = false
+        v.isContinuousSpellCheckingEnabled = true
+        v.setAccessibilityLabel(label)
+        v.onWindow = { [weak focus] in focus?.arrived() }
+        with(v)
+        let s = NSScrollView()
+        s.documentView = v
+        s.drawsBackground = false
+        s.hasVerticalScroller = true
+        s.scrollerStyle = .overlay
+        s.autohidesScrollers = true
+        s.verticalScrollElasticity = .none
+        focus.view = v
+        return s
+    }
+
+    func updateNSView(_ s: NSScrollView, context: Context) {
+        guard let v = s.documentView as? ChatTextView else { return }
+        let c = context.coordinator
+        c.parent = self
+        with(v)
+        focus.view = v
+        guard c.rev != rev else { return }
+        c.rev = rev
+        c.updating = true
+        defer { c.updating = false }
+        if v.string != text { v.string = text }
+        let at = NSRange(location: min(max(0, cursor), (text as NSString).length), length: 0)
+        if v.selectedRange() != at { v.setSelectedRange(at) }
+        v.scrollRangeToVisible(at)
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView s: NSScrollView, context: Context) -> CGSize? {
+        guard let v = s.documentView as? NSTextView, let lm = v.layoutManager, let box = v.textContainer else { return nil }
+        let width = max(40, proposal.width ?? 240)
+        if abs(v.frame.width - width) > 0.5 { v.setFrameSize(NSSize(width: width, height: v.frame.height)) }
+        lm.ensureLayout(for: box)
+        let line = lm.defaultLineHeight(for: v.font ?? Txt.bubble.nsFont)
+        let fit = max(line, lm.usedRect(for: box).height) + Self.inset * 2
+        return CGSize(width: width, height: min(fit, line * Self.lines + Self.inset * 2).rounded(.up))
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, NSTextViewDelegate {
+        var parent: ChatInput
+        var updating = false
+        var rev = -1  // Apply the restored draft and its caret together on the first update.
+        init(_ p: ChatInput) { parent = p }
+
+        func textDidChange(_ n: Notification) {
+            guard !updating, let v = n.object as? NSTextView else { return }
+            parent.onEdit(v.string, v.selectedRange().location)
+        }
+
+        func textViewDidChangeSelection(_ n: Notification) {
+            guard !updating, let v = n.object as? NSTextView else { return }
+            let text = v.string, at = v.selectedRange().location
+            // After the text view has settled: this is also called in the middle of its own changes.
+            DispatchQueue.main.async { [weak self, weak v] in
+                guard let self, let v, !self.updating, v.string == text, v.selectedRange().location == at else { return }
+                if self.parent.cursor != at { self.parent.onEdit(text, at) }
+            }
+        }
+    }
+}
+
+/// Where a message is written: what "@" and "/" offer, what is being answered or edited, the files
+/// that go with it, the words, and Send (or the microphone while there is nothing to send).
+struct ChatComposer: View {
+    @Bindable var page: ChatPage
+    var m: ChatModel
+
+    /// Which line of the "/" or "@" list is marked.
+    @State private var at = 0
+    /// Files, a GIF and the rest: the plus is open.
+    @State private var adding = false
+
+    var body: some View {
+        let recorder = page.recorder
+        VStack(spacing: 0) {
+            if recorder.recording {
+                ChatRecordingBar(recorder: recorder, onDone: page.recorded)
+                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+            } else {
+                if let other = m.otherDraft, m.editing == nil {
+                    HStack(spacing: 8) {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("You wrote another draft elsewhere").type(Txt.small.color(Ui.ink).weight(500))
+                            Text(verbatim: other.text.isBlank ? (other.attachments.count == 1 ? "1 file" : "\(other.attachments.count) files") : other.text).type(Txt.small).lineLimit(1)
+                        }
+                        Spacer(minLength: 8)
+                        Btn("Keep this one", look: .ghost) { m.resolveDraft(useOther: false) }
+                        Btn("Use that one", look: .secondary) { m.resolveDraft(useOther: true) }
+                    }
+                    .padding(.leading, 12).padding(.trailing, 6).padding(.vertical, 6)
+                    .background(Ui.muted, in: Shapes.container).padding(.horizontal, 12).padding(.top, 6)
+                } else if let issue = m.draftIssue, m.editing == nil {
+                    HStack(spacing: 6) {
+                        Text(verbatim: issue).type(Txt.tiny)
+                        Button { m.retryDraft() } label: { Text("Retry").type(Txt.tiny.color(Ui.accentStrong).weight(600)) }.buttonStyle(PlainPress())
+                    }
+                    .padding(.top, 6)
+                }
+                if let e = m.editing {
+                    banner("Editing", e.snippet, cancel: "Cancel (esc)") { m.endEdit() }
+                } else if let r = m.reply {
+                    banner("Replying to \(r.from.label)", r.text, cancel: "Cancel reply (esc)") { m.cancelReply() }
+                }
+                if !m.attachments.isEmpty && m.editing == nil { tray }
+                box
+            }
+        }
+        .animation(.snappy(duration: 0.22), value: m.reply)
+        .animation(.snappy(duration: 0.22), value: m.editing)
+        .animation(.snappy(duration: 0.22), value: recorder.recording)
+        .overlay(alignment: .top) {
+            // Over the thread, not pushing it: what "@" or "/" offers, right above the box.
+            if !m.suggestions.isEmpty && !recorder.recording {
+                ChatSuggestionList(m: m, at: $at).alignmentGuide(.top) { $0[.bottom] + 4 }
+                    .transition(.opacity.combined(with: .offset(y: 8)))
+            }
+        }
+        .animation(.snappy(duration: 0.18), value: m.suggestions.isEmpty)
+        .onChange(of: m.suggestions) { at = 0 }
+    }
+
+    private func banner(_ title: String, _ text: String, cancel: String, _ onCancel: @escaping () -> Void) -> some View {
+        HStack(spacing: 10) {
+            Capsule().fill(Ui.accent).frame(width: 2, height: 28)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(verbatim: title).type(Txt.tiny.color(Ui.accentStrong).weight(600)).lineLimit(1)
+                Text(verbatim: text.isBlank ? "Message" : text).type(Txt.small).lineLimit(1)
+            }
+            Spacer(minLength: 0)
+            IconBtn(Ph.x, cancel, tint: Ui.textMuted, size: 26, action: onCancel)
+        }
+        .padding(.leading, 22).padding(.trailing, 16).padding(.top, 8)
+        .transition(.opacity.combined(with: .move(edge: .bottom)))
+        .accessibilityElement(children: .contain)
+    }
+
+    private var tray: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(Array(m.attachments.enumerated()), id: \.offset) { _, a in
+                    ChatTrayItem(a: a, up: a.ref == nil ? a.local.flatMap { m.uploads[$0] } : nil) { m.removeAttachment(a) }
+                        .transition(.scale(scale: 0.8).combined(with: .opacity))
+                }
+            }
+            .padding(.horizontal, 20).padding(.top, 8)
+        }
+    }
+
+    private var canSend: Bool { !m.input.isBlank || !m.attachments.isEmpty || m.editing != nil }
+    private func send() { if canSend { m.send() } }
+
+    private var plus: some View {
+        Menu {
+            Button { page.files() } label: { Label { Text("File or Photo…") } icon: { ChatGlyph.image(Ph.paperclip) } }
+            Button { page.sheet = .camera } label: { Label { Text("Camera…") } icon: { ChatGlyph.image(Ph.camera) } }
+            if !m.guest && Access.shared.offers("briefcase") { Button { page.briefcase() } label: { Label { Text("Briefcase…") } icon: { ChatGlyph.image(Ph.briefcase) } } }
+            if Beetle.repo.features.gifs, !m.standard.hides("gif") { Button { page.pop = .gifs("") } label: { Label { Text("GIF…") } icon: { ChatGlyph.image(Ph.gif) } } }
+            if !m.standard.hides("voice") { Button { page.record() } label: { Label { Text("Voice Note") } icon: { ChatGlyph.image(Ph.microphone) } } }
+            let ms = m.models()
+            if m.silicon && !m.guest && ms.names.count > 1 && !m.standard.hides("model") {
+                Divider()
+                Menu {
+                    ForEach(ms.names, id: \.self) { n in
+                        Toggle(isOn: Binding(get: { n == (m.model ?? ms.def) }, set: { _ in m.model = n })) { Text(verbatim: n == ms.def ? "\(n) (default)" : n) }
+                    }
+                } label: { Label { Text(verbatim: "Model: \(m.model ?? ms.def ?? "default")") } icon: { ChatGlyph.image(Ph.brain) } }
+            }
+        } label: {
+            PhIcon(Ph.plus, size: 18, tint: Ui.secondary).frame(width: 32, height: 32)
+        }
+        .menuStyle(.button).buttonStyle(RoundPress()).menuIndicator(.hidden).fixedSize()
+        .help("Attach").accessibilityLabel("Attach")
+    }
+
+    private var box: some View {
+        HStack(alignment: .bottom, spacing: 6) {
+            if m.editing == nil, !m.standard.hides("attach") { plus.popover(item: gifs, arrowEdge: .top) { q in ChatGifPicker(start: q.words) { g in page.pop = nil; m.attachGif(g) } } }
+            if m.editing == nil { StandardButtons(list: m.standard.now.buttons("composer"), fits: 4, size: 32) { page.press($0) } }
+            HStack(alignment: .bottom, spacing: 4) {
+                ZStack(alignment: .topLeading) {
+                    if m.input.isEmpty {
+                        Text(verbatim: m.editing != nil || m.group ? "Message" : "Message \(m.title)")
+                            .type(Txt.bubble.color(Ui.faint)).lineLimit(1).padding(.top, ChatInput.inset).allowsHitTesting(false).accessibilityHidden(true)
+                    }
+                    ChatInput(text: m.input, cursor: m.cursor, rev: m.inputRev, label: "Message \(m.title)", focus: page.focus, onEdit: { t, c in m.edited(t, cursor: c) }, with: wire)
+                }
+                if !m.standard.hides("emoji") { IconBtn(Ph.smiley, "Emoji", tint: Ui.textMuted, size: 26) { page.pop = .emoji }
+                    .padding(.bottom, 4)
+                    .popover(isPresented: Binding(get: { page.pop == .emoji }, set: { if !$0 { page.pop = nil } }), arrowEdge: .top) {
+                        // A custom one is written by its name, with room after it.
+                        ChatEmojiPicker { emoji, image in m.insertText(image == nil ? emoji : "\(emoji) ") }
+                    } }
+            }
+            .padding(.leading, 13).padding(.trailing, 5)
+            .frame(minHeight: 34)
+            .background(Ui.muted, in: RoundedRectangle(cornerRadius: 17, style: .continuous))
+            .contentShape(Rectangle())
+            .onTapGesture { page.focus.focus() }
+            ZStack {
+                if canSend {
+                    Button(action: send) {
+                        PhIcon(m.editing != nil ? Ph.check : Ph.arrowUp, size: 16, tint: m.standard.theme.accent.map(ChatTheme.on) ?? .white).frame(width: 32, height: 32).background(m.standard.theme.accent ?? Ui.accentFill, in: Circle()).contentShape(Circle())
+                    }
+                    .buttonStyle(PlainPress())
+                    .help(m.editing != nil ? "Save" : "Send").accessibilityLabel(m.editing != nil ? "Save" : "Send")
+                    .transition(.scale(scale: 0.5).combined(with: .opacity))
+                } else if !m.standard.hides("voice") {
+                    IconBtn(Ph.microphone, "Record a voice note", tint: Ui.secondary, size: 32) { page.record() }
+                        .transition(.scale(scale: 0.5).combined(with: .opacity))
+                }
+            }
+            .animation(.spring(response: 0.26, dampingFraction: 0.75), value: canSend)
+        }
+        .padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 12)
+    }
+
+    private struct GifWords: Identifiable { var words: String; var id: String { words } }
+    private var gifs: Binding<GifWords?> {
+        Binding(get: { if case .gifs(let q)? = page.pop { return GifWords(words: q) }; return nil }, set: { if $0 == nil, case .gifs? = page.pop { page.pop = nil } })
+    }
+
+    private func wire(_ v: ChatTextView) {
+        v.enterSends = Beetle.prefs.enterSends
+        v.onSend = send
+        v.onEscape = { [page, m] in
+            if !m.suggestions.isEmpty { m.closeSuggestions(); return true }
+            return page.escape()
+        }
+        v.onFiles = { [m] files in files.forEach(m.attachFile) }
+        v.onPicture = { [m] data, ext in
+            guard let file = ChatFiles.write(data, named: "pasted-\(Int(Date().timeIntervalSince1970)).\(ext)") else { return }
+            m.attach(file: file, mime: "image/\(ext)")
+        }
+        v.onMove = { [m] by in
+            guard !m.suggestions.isEmpty else { return false }
+            at = (at + by + m.suggestions.count) % m.suggestions.count
+            return true
+        }
+        v.onTake = { [m] in
+            guard m.suggestions.indices.contains(at) else { return false }
+            m.pick(m.suggestions[at])
+            return true
+        }
+        v.onLast = { [m] in
+            guard m.editing == nil, m.attachments.isEmpty, let e = m.entries.last(where: { $0.mine && $0.bubbly }), ChatActs.acts(for: e, dm: Beetle.repo.features.dm).contains(.edit) else { return }
+            m.startEdit(e)
+        }
+    }
+}
+
+/// What "@" or "/" offers, right above the box: the arrow keys mark one, Return or Tab takes it.
+private struct ChatSuggestionList: View {
+    var m: ChatModel
+    @Binding var at: Int
+
+    var body: some View {
+        let list = m.suggestions
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(spacing: 0) {
+                    ForEach(Array(list.enumerated()), id: \.element.id) { i, s in
+                        Button { m.pick(s) } label: {
+                            HStack(spacing: 10) {
+                                if let who = s.who { Avatar(who, size: 24) } else { PhIcon(s.icon ?? Ph.caretRight, size: 17, tint: Ui.secondary).frame(width: 24, height: 24) }
+                                Text(verbatim: s.title).type(Txt.label).lineLimit(1)
+                                Text(verbatim: s.detail).type(Txt.small).lineLimit(1)
+                                Spacer(minLength: 0)
+                            }
+                            .padding(.horizontal, 10).frame(height: 34)
+                            .background(i == at ? Ui.accentSubtle : .clear, in: Squircle(8))
+                        }
+                        .buttonStyle(PlainPress())
+                        .onHover { if $0 { at = i } }
+                        .id(s.id)
+                        .accessibilityAddTraits(i == at ? .isSelected : [])
+                    }
+                }
+                .padding(5)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(height: min(CGFloat(list.count) * 34 + 10, 248))
+            .onChange(of: at) { _, i in if list.indices.contains(i) { proxy.scrollTo(list[i].id) } }
+        }
+        .background(Ui.raised, in: Shapes.container)
+        .overlay { Shapes.container.strokeBorder(Ui.border, lineWidth: 1) }
+        .shadow(color: .black.opacity(0.12), radius: 14, y: 4)
+        .padding(.horizontal, 12)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(list.first?.kind == "command" ? "Commands" : "People")
+    }
+}
+
+/// One file waiting to go with the message. While it is still on its way to Beetle it says how
+/// that is going: a file with the words under its name and a bar along its foot, a picture with a
+/// ring and the percent over it (web/tab/tab.js renderTray, paintUpload).
+private struct ChatTrayItem: View {
+    var a: Attachment
+    /// Its upload, while it is going.
+    var up: ChatUpload?
+    var onRemove: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    var body: some View {
+        let waiting = a.ref == nil && a.gif == nil && up != nil
+        let name = a.name.isBlank ? "File" : a.name
+        let words = waiting ? (up?.words ?? "Starting…") : ChatActs.sizeWords(a.size)
+        let part = up?.part ?? 0
+        ZStack(alignment: .topTrailing) {
+            Group {
+                if a.kind == "image" || a.kind == "gif" {
+                    Color.clear.frame(width: 64, height: 64)
+                        .overlay { ChatPicture(a: a, preview: true, pixels: 200) }
+                        .overlay { if waiting { ZStack { Color.black.opacity(0.18); ChatUploadRing(part: part) } } }
+                        .clipShape(Shapes.control)
+                } else {
+                    HStack(spacing: 8) {
+                        PhIcon(a.kind == "video" ? Ph.filmStrip : a.kind == "audio" ? Ph.waveform : Ph.file, size: 18, tint: Ui.secondary)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(verbatim: name).type(Txt.small.color(Ui.ink)).lineLimit(1).truncationMode(.middle)
+                            if !words.isEmpty {
+                                Text(verbatim: words).type(Txt.tiny.color(Ui.faint)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 12)
+                    .frame(maxWidth: waiting ? 236 : 180).frame(height: 64)
+                    .background(Ui.muted, in: Shapes.control)
+                    .overlay(alignment: .bottomLeading) {
+                        if waiting {
+                            GeometryReader { g in
+                                ZStack(alignment: .leading) {
+                                    Ui.ink.opacity(0.09)
+                                    Ui.accent.frame(width: g.size.width * part)
+                                }
+                            }
+                            .frame(height: 3)
+                            .animation(still ? nil : .linear(duration: 0.18), value: part)
+                        }
+                    }
+                    .clipShape(Shapes.control)
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(waiting ? "\(name), uploading: \(words)" : words.isEmpty ? name : "\(name), \(words)")
+            Button(action: onRemove) {
+                PhIcon(Ph.x, size: 11, tint: .white).frame(width: 20, height: 20).background(Ui.plate.opacity(0.85), in: Circle())
+                    .frame(width: 26, height: 26).contentShape(Rectangle())
+            }
+            .buttonStyle(PlainPress())
+            .offset(x: 8, y: -8)
+            .accessibilityLabel("\(waiting ? "Stop uploading" : "Remove") \(a.name.isBlank ? "file" : a.name)")
+        }
+        .padding(.top, 4).padding(.trailing, 4)
+        .accessibilityElement(children: .contain)
+    }
+}
+
+/// Over a picture on its way to Beetle: a ring that fills as it goes, with the percent in it; all
+/// gone, it turns until Beetle has put the picture away.
+struct ChatUploadRing: View {
+    var part: Double
+    @Environment(\.accessibilityReduceMotion) private var still
+    @State private var turn = false
+
+    var body: some View {
+        let done = part >= 1
+        ZStack {
+            Circle().fill(Color.black.opacity(0.62))
+            Circle().strokeBorder(Color.white.opacity(0.32), lineWidth: 3.5)
+            Circle().inset(by: 1.75).trim(from: 0, to: done ? 0.25 : part)
+                .stroke(Color.white, style: StrokeStyle(lineWidth: 3.5, lineCap: .butt))
+                .rotationEffect(.degrees(-90 + (done && turn ? 360 : 0)))
+                .animation(done ? (still ? nil : .linear(duration: 0.7).repeatForever(autoreverses: false)) : (still ? nil : .linear(duration: 0.18)), value: done ? (turn ? 1 : 0) : part)
+            if !done {
+                Text(verbatim: "\(Int(part * 100))%").font(.system(size: 10, weight: .semibold)).monospacedDigit().foregroundStyle(.white)
+            }
+        }
+        .frame(width: 34, height: 34)
+        .onChange(of: done, initial: true) { turn = done }
+    }
+}
+
+/// A voice note being recorded: how long so far, how loud, throw it away or send it.
+private struct ChatRecordingBar: View {
+    var recorder: ChatRecorder
+    var onDone: (VoiceAction) -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            IconBtn(Ph.trash, "Throw away", tint: Ui.danger) { onDone(.discard) }
+            Circle().fill(Ui.danger).frame(width: 8, height: 8)
+                .phaseAnimator([1.0, 0.3]) { v, o in v.opacity(o) } animation: { _ in .easeInOut(duration: 0.7) }
+            TimelineView(.periodic(from: .now, by: 0.5)) { t in
+                Text(verbatim: When.duration(ms: Int(max(0, t.date.timeIntervalSince(recorder.startedAt)) * 1000)))
+                    .type(Txt.label).monospacedDigit()
+            }
+            Canvas { ctx, size in
+                let levels = recorder.levels
+                let w: CGFloat = 3, gap: CGFloat = 2
+                let fits = Int(size.width / (w + gap))
+                let shown = levels.suffix(fits)
+                var x = size.width - CGFloat(shown.count) * (w + gap)
+                for l in shown {
+                    let h = max(3, l * size.height)
+                    ctx.fill(Path(roundedRect: CGRect(x: x, y: (size.height - h) / 2, width: w, height: h), cornerRadius: 1.5), with: .color(Ui.accent.opacity(0.75)))
+                    x += w + gap
+                }
+            }
+            .frame(height: 26).frame(maxWidth: .infinity)
+            .accessibilityHidden(true)
+            IconBtn(Ph.stop, "Stop and save voice note as draft", tint: Ui.secondary) { onDone(.save) }
+            Button { onDone(.send) } label: {
+                PhIcon(Ph.paperPlaneRight, size: 16, tint: .white, fill: true)
+                    .frame(width: 32, height: 32).background(Ui.accentFill, in: Circle()).contentShape(Circle())
+            }
+            .buttonStyle(PlainPress()).keyboardShortcut(.defaultAction)
+            .accessibilityLabel("Send voice note")
+        }
+        .padding(.horizontal, 6).padding(.vertical, 8)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Recording")
+    }
+}
