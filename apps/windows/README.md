@@ -20,6 +20,10 @@ dotnet test Beetle.App.Tests           # Windows, not as administrator
 dotnet run --project Beetle.App        # Windows
 ```
 
+Two of the Core tests want a real dev server on this machine and are skipped without one: set `BEETLE_LIVE` to its
+address and `BEETLE_LIVE_DATA` to its data folder. They sign in, make a silicon and talk to it, and let it use this
+"PC" as far as it is allowed.
+
 `BEETLE_SERVER` points the app at another Beetle (`http://127.0.0.1:4747` for a dev server) and
 `BEETLE_HOME` keeps its files somewhere else than `%LOCALAPPDATA%\Beetle`.
 `Beetle.exe --shots <folder>` walks through every page against a local dev server and keeps a picture of each.
