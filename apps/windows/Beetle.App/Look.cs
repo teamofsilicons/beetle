@@ -166,8 +166,19 @@ internal static class Look
             await Settle(1500);
             await Shot("pc");
             var who = Here.Repo.Item(key)!.Who;
-            Here.Pc.May.Allow(who, Parts.Terminal, new Grant(Level.Ask, []));
-            Here.Pc.May.Allow(who, Parts.Files, new Grant(Level.Folders, [Here.Hub.Places.Files]));
+            Grant ask_ = new(Level.Ask, []), picked = new(Level.Folders, [Directory.CreateDirectory(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "For Scout")).FullName]);
+            if (await Until(() => Here.Pc.Target.Length > 0, 5000))
+            {
+                await Here.Pc.Allow(who, Parts.Terminal, ask_);
+                await Here.Pc.Allow(who, Parts.Files, picked);
+                Must(Here.Pc.Allowed(who, Parts.Terminal) && Here.Pc.Allowed(who, Parts.Files), "Beetle took what was allowed here", log);
+            }
+            else
+            {
+                log.Add("note  this Beetle knows no computers yet, so what is allowed was kept on this PC only");
+                Here.Pc.May.Allow(who, Parts.Terminal, ask_);
+                Here.Pc.May.Allow(who, Parts.Files, picked);
+            }
             shell.Go("pc/" + who.Id);
             await Shot("pc-silicon");
             var ask = new Core.Computer.Item(new Job("look1", "run", Parts.Terminal, J.Obj(("command", "winget upgrade --all"), ("cwd", "~")), "Three of your apps have security updates.", who, false, 600, false, 0));

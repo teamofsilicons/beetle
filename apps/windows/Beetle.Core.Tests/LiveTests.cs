@@ -17,16 +17,6 @@ public sealed class LiveFact : FactAttribute
 
 public class LiveTests
 {
-    private sealed class Facts : IPcFacts
-    {
-        public string Name => "TEST-PC";
-        public string? Model => null;
-        public string Os => "Windows 11";
-        public J Can => J.Obj(Parts.Here.Append(Parts.Apps).Append("notify").Select(p => (p, (J?)true)).ToArray());
-        public J Signals(bool apps) => J.Obj(("tz", "Asia/Kolkata"), ("battery", 0.8), ("charging", true));
-        public Task<bool> Settle(string part) => Task.FromResult(true);
-    }
-
     private static async Task<Hub> SignIn(Temp t)
     {
         var hub = new Hub(new Places(t["beetle"]), new PlainSeal(), LiveFact.At!, "test");
@@ -98,7 +88,7 @@ public class LiveTests
             var home = Directory.CreateDirectory(t["home"]).FullName;
             if (OperatingSystem.IsMacOS() && home.StartsWith("/var/", StringComparison.Ordinal)) home = "/private" + home;
             var pc = new TestPc();
-            var link = new PcLink(hub, new Facts(), pc, new Folders(home, [hub.Places.Root]), () => false, "1.0", 1);
+            var link = new PcLink(hub, new TestFacts(), pc, new Folders(home, [hub.Places.Root]), () => false, "1.0", 1);
             link.Start();
             await Until.True(() => link.Connected && link.Target.Length > 0, "This PC never got its line.");
             await link.Reread();
@@ -173,8 +163,13 @@ public class LiveTests
             var file = pull.Body["result"]["file"].S("id");
             Assert.True(file.Length > 0, pull.Body.ToString());
             Assert.Equal("inside", await it.GetStringAsync("/api/interface/v1/computer/files/" + file));
-            var out_ = await Ask("POST", "/jobs", J.Obj(("kind", "file.pull"), ("args", J.Obj(("path", Path.Combine(home, "b.txt"))))));
-            Assert.True(out_.Status >= 400 || out_.Body.S("state") is "refused" or "failed", out_.Body.ToString());
+            // Anywhere else it asks first, and a no means that nothing of it leaves this PC.
+            var elsewhere = Ask("POST", "/jobs", J.Obj(("kind", "file.pull"), ("args", J.Obj(("path", Path.Combine(home, "b.txt"))))));
+            await Until.True(() => link.Runner.Waiting.Count == 1, "A file outside the folder was not asked about.");
+            link.Runner.Answer(link.Runner.Waiting[0], false);
+            var kept = (await elsewhere).Body;
+            Assert.Equal("refused", kept.S("state"));
+            Assert.True(kept["result"]["file"].IsNull, kept.ToString());
 
             // Taken back in the middle of something: it ends, and the next one is refused.
             slow = Ask("POST", "/jobs", Run("sleep 60"));
@@ -184,7 +179,7 @@ public class LiveTests
             await slow;
             Assert.Equal(403, (await Ask("POST", "/jobs", Run("echo hi"))).Status);
 
-            Assert.Contains(link.Log.Read(), l => l.S("what").Contains("echo héllo"));
+            Assert.Contains(link.Log.Read(), l => l.S("about").Contains("echo héllo"));
             await link.SignOut();
         }, 120);
     }

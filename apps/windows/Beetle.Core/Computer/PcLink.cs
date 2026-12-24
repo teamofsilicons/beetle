@@ -26,7 +26,8 @@ public sealed class PcLink
     private readonly HashSet<string> _choosing = [];
     private CancellationTokenSource? _run;
     private J _told = J.Null;
-    private bool _reading, _again;
+    private Task? _reading;
+    private bool _again, _switching;
 
     public Permissions May { get; }
     public Runner Runner { get; }
@@ -101,7 +102,7 @@ public sealed class PcLink
         var now = Registration();
         var gist = now.With("signals", now["signals"].With("idle_s", null).With("volume", null));
         if (!anyway && gist.Equals(_told)) return;
-        try { Read(await _hub.Api.Put(At, now)); _told = gist; Available ??= true; }
+        try { await _hub.Api.Put(At, now); _told = gist; Available ??= true; await Reread(); }
         catch (ApiError e) when (e.Status == 404) { Available = false; Changed?.Invoke(); }
         catch (ApiError) { }
     }
@@ -144,14 +145,25 @@ public sealed class PcLink
 
     // ---------- who may use what ----------
 
-    /// <summary>Beetle said something about this PC changed (the feed's `phone`, or `access` on the line).</summary>
-    public async Task Reread()
+    /// <summary>
+    /// Reads how this PC stands. Beetle answers a change with the whole account's view, where this PC is not told
+    /// apart from the others, so every change ends with this. It is done when what was read is newer than the call:
+    /// an older answer that comes late must never take back what was just allowed.
+    /// </summary>
+    public Task Reread()
     {
-        if (_reading) { _again = true; return; }
-        _reading = true;
-        try { do { _again = false; Read(await _hub.Api.Get($"/api/phone?device={Device.Enc()}")); await Inbox(); } while (_again); }
-        catch (ApiError) { }
-        finally { _reading = false; }
+        _again = true;
+        return _reading is { IsCompleted: false } t ? t : _reading = ReadAll();
+    }
+
+    private async Task ReadAll()
+    {
+        while (_again)
+        {
+            _again = false;
+            try { Read(await _hub.Api.Get($"/api/phone?device={Device.Enc()}")); await Inbox(); }
+            catch (ApiError) { }
+        }
     }
 
     private J Mine => State["devices"].Items.FirstOrDefault(d => d.B("this")) ?? J.Null;
@@ -162,7 +174,8 @@ public sealed class PcLink
     {
         if (!state.IsObject) return;
         State = state;
-        if (Mine.B("off") && !May.Off) { May.Off = true; Runner.StopAll("Everything was turned off on this PC."); }
+        if (_switching) { }
+        else if (Mine.B("off") && !May.Off) { May.Off = true; Runner.StopAll("Everything was turned off on this PC."); }
         else if (!Mine.IsNull && May.Off && !Mine.B("off")) _ = Quietly(_hub.Api.Put($"/api/phone/access/devices/{Target.Enc()}", J.Obj(("on", false), ("device", Device))));
         var here = state["silicons"].Items.ToDictionary(s => s.S("id"), s => s);
         foreach (var (who, parts) in May.All())
@@ -182,7 +195,7 @@ public sealed class PcLink
     private static string Key(Who w, string part) => $"{w.Uuid ?? w.Id}|{part}";
     private bool Allowed(string part) => State["silicons"].Items.Any(s => s["access"].S(part) == "yes");
     /// <summary>For the parts that phones have too, which Beetle keeps: whether this silicon may.</summary>
-    public bool Allowed(Who silicon, string part) => Parts.Here.Contains(part) ? May.Chosen(silicon, part) is not null : State["silicons"].Items.Any(s => s.S("id") == silicon.Id && s["access"].S(part) == "yes");
+    public bool Allowed(Who silicon, string part) => Parts.Here.Contains(part) ? May.Chosen(Known(silicon), part) is not null : State["silicons"].Items.Any(s => s.S("id") == silicon.Id && s["access"].S(part) == "yes");
     public IReadOnlyList<J> Silicons => State["silicons"].Items;
     public IReadOnlyList<J> Requests => State["requests"].Items.Where(q => q["source"].S("id") == "" || q["source"].S("id") == Target).ToList();
     /// <summary>What this PC has, in the order the page shows it.</summary>
@@ -190,18 +203,23 @@ public sealed class PcLink
 
     private string HandleOf(Who w) => State["silicons"].Items.FirstOrDefault(s => s.S("id") == w.Id)?.S("handle").OrNull() ?? (w.Id.StartsWith("si:", StringComparison.Ordinal) ? w.Id[3..] : w.Id);
 
+    /// <summary>What is allowed goes by a silicon's permanent id, never by a name another one could get later.</summary>
+    private Who Known(Who w) => w.Uuid is null && State["silicons"].Items.FirstOrDefault(s => s.S("id") == w.Id) is { } s ? new Who(s) : w;
+
     /// <summary>Only from a press in Beetle's own window. Kept here first; undone when Beetle does not take it.</summary>
     public async Task Allow(Who silicon, string part, Grant? grant = null)
     {
+        silicon = Known(silicon);
         var body = J.Obj((part, "yes"), ("device", Device));
-        if (!Parts.Here.Contains(part)) { await _facts.Settle(part); Read(await _hub.Api.Put($"/api/phone/access/silicons/{HandleOf(silicon).Enc()}", body)); _ = Register(); return; }
+        if (!Parts.Here.Contains(part)) { await _facts.Settle(part); await _hub.Api.Put($"/api/phone/access/silicons/{HandleOf(silicon).Enc()}", body); await Reread(); _ = Register(); return; }
         var was = May.Chosen(silicon, part);
         grant ??= new Grant(Parts.First(part), []);
         _choosing.Add(Key(silicon, part));
         try
         {
             May.Allow(silicon, part, grant);
-            Read(await _hub.Api.Put($"/api/phone/access/silicons/{HandleOf(silicon).Enc()}", body.With("levels", J.Obj((part, grant.Json)))));
+            await _hub.Api.Put($"/api/phone/access/silicons/{HandleOf(silicon).Enc()}", body.With("levels", J.Obj((part, grant.Json))));
+            await Reread();
         }
         catch { if (was is null) May.Take(silicon, part); else May.Allow(silicon, part, was); throw; }
         finally { _choosing.Remove(Key(silicon, part)); }
@@ -210,8 +228,10 @@ public sealed class PcLink
     /// <summary>Ends here at once, whether or not Beetle can be reached.</summary>
     public async Task Take(Who silicon, string part)
     {
+        silicon = Known(silicon);
         if (Parts.Here.Contains(part)) May.Take(silicon, part);
-        Read(await _hub.Api.Put($"/api/phone/access/silicons/{HandleOf(silicon).Enc()}", J.Obj((part, "ask"), ("device", Device))));
+        await _hub.Api.Put($"/api/phone/access/silicons/{HandleOf(silicon).Enc()}", J.Obj((part, "ask"), ("device", Device)));
+        await Reread();
     }
 
     /// <summary>The one switch for all of it.</summary>
@@ -219,7 +239,10 @@ public sealed class PcLink
     {
         May.Off = off;
         if (off) Runner.StopAll();
-        if (Target.Length > 0) Read(await _hub.Api.Put($"/api/phone/access/devices/{Target.Enc()}", J.Obj(("on", !off), ("device", Device))));
+        if (Target.Length == 0) return;
+        _switching = true;
+        try { await _hub.Api.Put($"/api/phone/access/devices/{Target.Enc()}", J.Obj(("on", !off), ("device", Device))); await Reread(); }
+        finally { _switching = false; }
     }
 
     public async Task SetPhoneAsks(bool on) { May.PhoneAsks = on; await Register(true); }
@@ -227,7 +250,7 @@ public sealed class PcLink
     /// <param name="answer">allow, later or never</param>
     public async Task Answer(J request, string answer, IReadOnlyDictionary<string, Grant>? grants = null)
     {
-        var who = new Who(request["silicon"]);
+        var who = Known(new Who(request["silicon"]));
         var caps = grants?.Keys.ToList() ?? request.Strings("caps");
         var here = answer == "allow" ? caps.Where(Parts.Here.Contains).ToList() : [];
         Grant Of(string p) => grants?.GetValueOrDefault(p) ?? Grant.From(request["levels"][p]) ?? new Grant(Parts.First(p), []);
@@ -236,7 +259,8 @@ public sealed class PcLink
         {
             foreach (var p in here) May.Allow(who, p, Of(p));
             if (answer == "allow") foreach (var p in caps.Except(here)) await _facts.Settle(p);
-            Read(await _hub.Api.Post($"/api/phone/requests/{request.S("id").Enc()}", J.Obj(("answer", answer), ("caps", J.Texts(caps)), ("device", Device), ("levels", here.Count > 0 ? J.Obj(here.Select(p => KeyValuePair.Create(p, Of(p).Json))) : null))));
+            await _hub.Api.Post($"/api/phone/requests/{request.S("id").Enc()}", J.Obj(("answer", answer), ("caps", J.Texts(caps)), ("device", Device), ("levels", here.Count > 0 ? J.Obj(here.Select(p => KeyValuePair.Create(p, Of(p).Json))) : null)));
+            await Reread();
         }
         catch { foreach (var p in here) May.Take(who, p); throw; }
         finally { foreach (var p in here) _choosing.Remove(Key(who, p)); }
