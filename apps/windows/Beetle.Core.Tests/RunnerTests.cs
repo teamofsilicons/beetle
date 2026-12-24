@@ -1,0 +1,446 @@
+using System.Diagnostics;
+using System.Text;
+using Beetle.Core;
+using Beetle.Core.Computer;
+
+namespace Beetle.Core.Tests;
+
+/// <summary>A stand-in for this PC: real programs of the machine the tests run on, started plainly.</summary>
+public sealed class TestPc : IPc
+{
+    public List<Launch> Started { get; } = [];
+    public List<Job> Done { get; } = [];
+    public Func<Job, (J?, byte[]?)>? Doing;
+    public string? InShell;                         // what runs in the terminal, as a test says
+
+    public string? ShellPath(string name) => name == "wsl" ? null : OperatingSystem.IsWindows() ? "cmd.exe" : "/bin/sh";
+
+    public Task<(J? Result, byte[]? File)> Do(Job job, CancellationToken ct) { Done.Add(job); return Task.FromResult(Doing?.Invoke(job) ?? (J.Obj(("ok", true)), null)); }
+
+    public IRunning Start(Launch l, Action<string> output, Action<int> ended)
+    {
+        Started.Add(l);
+        var win = OperatingSystem.IsWindows();
+        var info = new ProcessStartInfo(l.Shell) { RedirectStandardOutput = true, RedirectStandardInput = true, RedirectStandardError = true, UseShellExecute = false, WorkingDirectory = l.Cwd };
+        if (l.Command is not null) { info.ArgumentList.Add(win ? "/c" : "-c"); info.ArgumentList.Add(win ? l.Command : l.Command + " 2>&1"); }
+        info.Environment.Clear();
+        foreach (var (k, v) in l.Environment) info.Environment[k] = v;
+        var p = Process.Start(info)!;
+        if (l.Stdin is not null) p.StandardInput.Write(l.Stdin);
+        if (!l.Terminal) p.StandardInput.Close();
+        var text = new TextIn();
+        var reading = Task.Run(async () =>
+        {
+            var b = new byte[16 << 10];
+            int n;
+            while ((n = await p.StandardOutput.BaseStream.ReadAsync(b)) > 0) output(text.Take(b.AsSpan(0, n)));
+        });
+        _ = Task.Run(async () => { await p.WaitForExitAsync(); await Task.WhenAny(reading, Task.Delay(500)); ended(p.ExitCode); });
+        return new Running(this, p, l.Terminal);
+    }
+
+    private sealed class Running(TestPc pc, Process p, bool terminal) : IRunning
+    {
+        public void Write(string text) { if (terminal) { p.StandardInput.Write(text.Replace('\r', '\n')); p.StandardInput.Flush(); } }
+        public void Resize(int cols, int rows) { }
+        public void Kill() { if (!p.HasExited) p.Kill(true); }
+        public string? Program() => pc.InShell;
+    }
+}
+
+/// <summary>The job half of a Beetle, as server/computer.js keeps it.</summary>
+public sealed class JobServer
+{
+    public sealed class Item_ { public string State = "queued"; public List<byte> Got = []; public long Gap; public J Last = J.Obj(); public List<J> Said = []; public bool Go = true; public int Typed; }
+    public Dictionary<string, Item_> Items { get; } = [];
+    public FakeBeetle Beetle { get; } = new();
+    public int Drop;                                 // so many answers are lost on their way back
+
+    public JobServer()
+    {
+        Beetle.On("POST", "/api/phone/devices/pc-12345678/jobs/*", Answer).On("POST", "/api/phone/devices/pc-12345678/terminals/*", Answer);
+    }
+
+    public Item_ this[string id] { get { lock (Items) { if (!Items.TryGetValue(id, out var i)) Items[id] = i = new(); return i; } } }
+
+    private object Answer(FakeBeetle.Asked a)
+    {
+        var i = this[a.Path[(a.Path.LastIndexOf('/') + 1)..]];
+        lock (i)
+        {
+            i.Said.Add(a.Body);
+            i.Last = i.Last.Merge(a.Body);
+            if (a.Body.So("output") is { Length: > 0 } o)
+            {
+                var b = Encoding.UTF8.GetBytes(o);
+                var at = a.Body.Lo("seq")!.Value;
+                var end = i.Got.Count + i.Gap;
+                if (at > end && a.Body.B("gap")) { i.Gap += at - end; end = at; }
+                if (at <= end && at + b.Length > end) i.Got.AddRange(b.Skip((int)(end - at)));
+            }
+            if (a.Body.Io("input") is { } n) i.Typed = n;
+            if (a.Body.So("state") is { } s && i.State is not ("done" or "failed" or "refused" or "stopped" or "closed")) i.State = s;
+            if (Drop > 0) { Drop--; return FakeBeetle.Wrong(502, "bad_gateway", "Lost."); }
+            return J.Obj(("go", i.Go && i.State is not ("done" or "failed" or "refused" or "stopped" or "closed")), ("state", i.State), ("have", i.Got.Count + i.Gap), ("input", i.Typed));
+        }
+    }
+
+    public string Output(string id) { var i = this[id]; lock (i) return Encoding.UTF8.GetString(i.Got.ToArray()); }
+    public string State(string id) { var i = this[id]; lock (i) return i.State; }
+}
+
+public class RunnerTests
+{
+    private static readonly Who Scout = new("si:scout", "Scout", null, "silicon", "u-1");
+    private static readonly bool Win = OperatingSystem.IsWindows();
+
+    private sealed record Bench(Runner R, Permissions May, JobServer S, TestPc Pc, Temp T, JobLog Log);
+
+    private static void With(Func<Bench, Task> what, int seconds = 40)
+    {
+        using var t = new Temp();
+        Directory.CreateDirectory(t["work"]);
+        var s = new JobServer();
+        var hub = Make.Hub(t, s.Beetle);
+        using var may = new Permissions(hub.Places, new PlainSeal());
+        var folders = new Folders(t.Dir, [t["beetle"]]);
+        var pc = new TestPc();
+        var log = new JobLog(hub.Places);
+        Pump.Run(async () =>
+        {
+            var r = new Runner(hub.Api, may, new Gate(may, folders, () => false), folders, log, pc, "pc-12345678") { Look = TimeSpan.FromMilliseconds(40), Settle = TimeSpan.FromMilliseconds(120), Retry = TimeSpan.FromMilliseconds(60) };
+            try { await what(new(r, may, s, pc, t, log)); } finally { r.CloseAll(); }
+        }, seconds);
+    }
+
+    private static J Ev(string id, string kind, J args, int? timeout = null, string? needs = null) =>
+        J.Obj(("type", "job"), ("id", id), ("kind", kind), ("args", args), ("timeout", timeout), ("needs", needs), ("why", "to try"), ("silicon", Scout.Json), ("have", 0));
+    private static J Cmd(string id, string unix, string win, int? timeout = null) => Ev(id, "run", J.Obj(("command", Win ? win : unix)), timeout);
+    private static void Allow(Bench b, string part, Level level = Level.Always) => b.May.Allow(Scout, part, new Grant(level, []));
+
+    [Fact]
+    public void What_is_not_allowed_never_starts() => With(async b =>
+    {
+        b.R.On(Cmd("j1", "touch made", "echo x>made"));
+        await Until.True(() => b.S.State("j1") == "refused");
+        Assert.Contains("not allowed", b.S["j1"].Last.S("error"));
+        Assert.Empty(b.Pc.Started);
+        Assert.Contains(b.Log.Read(), l => l.S("id") == "j1" && l.S("what") == "refused");
+    });
+
+    [Fact]
+    public void A_command_says_it_starts_before_it_does_and_everything_it_printed() => With(async b =>
+    {
+        Allow(b, Parts.Terminal);
+        b.R.On(Cmd("j1", "echo héllo; echo wrong >&2; exit 3", "echo hello& exit 3"));
+        await Until.True(() => b.S.State("j1") == "failed");
+        Assert.Equal("running", b.S["j1"].Said[0].S("state"));
+        Assert.False(b.S["j1"].Said[0].Has("output"));
+        Assert.StartsWith(Win ? "hello" : "héllo", b.S.Output("j1"));
+        Assert.Equal(3, b.S["j1"].Last.Io("exit"));
+        Assert.Equal(["asked", "started", "failed"], new[] { "asked" }.Concat(b.Log.Read().Where(l => l.S("id") == "j1").Reverse().Select(l => l.S("what"))));
+        Assert.Contains(Win ? "hello" : "héllo", b.Log.Printed("j1"));
+    });
+
+    [Fact]
+    public void Nothing_starts_when_Beetle_does_not_say_go() => With(async b =>
+    {
+        Allow(b, Parts.Terminal);
+        b.S["j1"].Go = false;
+        b.R.On(Cmd("j1", "echo x", "echo x"));
+        await Until.True(() => b.R.Find("j1")?.Over == true);
+        Assert.Empty(b.Pc.Started);
+    });
+
+    [Fact]
+    public void One_that_asks_waits_for_a_tap_here() => With(async b =>
+    {
+        Allow(b, Parts.Terminal, Level.Ask);
+        var asked = new List<Item>();
+        b.R.Asked += asked.Add;
+        b.R.On(Cmd("yes", "echo ok", "echo ok"));
+        b.R.On(Cmd("no", "echo ok", "echo ok"));
+        b.R.On(Cmd("phone", "echo ok", "echo ok"));
+        await Until.True(() => b.S.State("yes") == "asking" && b.S.State("no") == "asking" && b.S.State("phone") == "asking");
+        await Task.Delay(150);
+        Assert.Empty(b.Pc.Started);
+        Assert.Equal(3, asked.Count);
+        // Said to have been tapped on a phone, which they did not turn on here.
+        b.R.On(J.Obj(("type", "allowed"), ("id", "phone")));
+        await Task.Delay(150);
+        Assert.Empty(b.Pc.Started);
+        b.R.Answer(asked[0], true);
+        b.R.Answer(asked[1], false);
+        await Until.True(() => b.S.State("yes") == "done" && b.S.State("no") == "refused");
+        Assert.Single(b.Pc.Started);
+        b.May.PhoneAsks = true;
+        b.R.On(J.Obj(("type", "allowed"), ("id", "phone")));
+        await Until.True(() => b.S.State("phone") == "done");
+    });
+
+    [Fact]
+    public void Taking_the_permission_back_ends_what_runs_and_what_waits() => With(async b =>
+    {
+        Allow(b, Parts.Terminal);
+        b.R.On(Cmd("long", "sleep 60", "ping -n 60 127.0.0.1 >nul"));
+        await Until.True(() => b.S.State("long") == "running" && b.Pc.Started.Count == 1);
+        b.May.Take(Scout, Parts.Terminal);
+        await Until.True(() => b.S.State("long") == "stopped", seconds: 5);
+        Allow(b, Parts.Terminal, Level.Ask);
+        b.R.On(Cmd("waits", "echo x", "echo x"));
+        await Until.True(() => b.S.State("waits") == "asking");
+        b.May.Off = true;
+        await Until.True(() => b.S.State("waits") == "refused");
+        Assert.Single(b.Pc.Started);
+    });
+
+    [Fact]
+    public void Stop_everything_ends_all_of_it_with_all_it_started() => With(async b =>
+    {
+        Allow(b, Parts.Terminal);
+        var mark = b.T["work/alive"];
+        b.R.On(Cmd("a", $"(while true; do date > '{mark}'; sleep 0.05; done) & wait", "ping -n 60 127.0.0.1 >nul"));
+        b.R.On(Cmd("b", "sleep 60", "ping -n 60 127.0.0.1 >nul"));
+        await Until.True(() => b.Pc.Started.Count == 2 && (Win || File.Exists(mark)));
+        b.R.StopAll();
+        await Until.True(() => b.S.State("a") == "stopped" && b.S.State("b") == "stopped");
+        if (Win) return;
+        await Task.Delay(200);
+        File.Delete(mark);
+        await Task.Delay(300);
+        Assert.False(File.Exists(mark), "What it started is still running.");
+    });
+
+    [Fact]
+    public void Cancelled_from_afar_ends_here() => With(async b =>
+    {
+        Allow(b, Parts.Terminal);
+        b.R.On(Cmd("j", "sleep 60", "ping -n 60 127.0.0.1 >nul"));
+        await Until.True(() => b.Pc.Started.Count == 1);
+        b.R.On(J.Obj(("type", "cancel"), ("id", "j"), ("why", "stopped")));
+        await Until.True(() => b.S.State("j") == "stopped", seconds: 5);
+        Assert.Empty(b.R.Running);
+    });
+
+    [Fact]
+    public void One_that_takes_too_long_is_ended() => With(async b =>
+    {
+        Allow(b, Parts.Terminal);
+        var at = Stopwatch.StartNew();
+        b.R.On(Cmd("j", "echo first; sleep 60", "echo first& ping -n 60 127.0.0.1 >nul", 1));
+        await Until.True(() => b.S.State("j") == "failed", seconds: 8);
+        Assert.InRange(at.Elapsed.TotalSeconds, 0.8, 8);
+        Assert.Contains("longer than 1 second", b.S["j"].Last.S("error"));
+        Assert.StartsWith("first", b.S.Output("j"));
+    });
+
+    [Fact]
+    public void Very_long_output_keeps_its_end_and_says_what_is_missing() => With(async b =>
+    {
+        if (Win) return;
+        Allow(b, Parts.Terminal);
+        // Beetle hears nothing while it prints ten megabytes.
+        b.S.Beetle.On("POST", "/api/phone/devices/pc-12345678/jobs/*", a => a.Body.Has("output") && b.R.Find("j")!.Live ? FakeBeetle.Wrong(503, "busy", "Later.") : null!);
+        b.S.Beetle.On("POST", "/api/phone/devices/pc-12345678/jobs/j", a => b.R.Find("j") is { Live: true } && a.Body.Has("output") ? FakeBeetle.Wrong(503, "busy", "Later.") : AnswerOf(b, a));
+        b.R.On(Cmd("j", "yes 0123456789abcdef0123456789abcdef | head -c 10000000; echo; echo the end", ""));
+        await Until.True(() => b.S.State("j") == "done", seconds: 30);
+        var got = b.S["j"];
+        Assert.EndsWith("the end\n", b.S.Output("j"));
+        Assert.True(got.Gap > 7_000_000);
+        Assert.Equal(10_000_009, got.Gap + got.Got.Count);
+        Assert.InRange(got.Got.Count, 2 << 20, (2 << 20) + (64 << 10));
+    }, 60);
+
+    private static object AnswerOf(Bench b, FakeBeetle.Asked a) => typeof(JobServer).GetMethod("Answer", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(b.S, [a])!;
+
+    [Fact]
+    public void A_command_goes_on_while_the_line_is_away_and_says_the_rest_after() => With(async b =>
+    {
+        Allow(b, Parts.Terminal);
+        b.R.On(Cmd("j", "echo one; sleep 0.6; echo two", "echo one& ping -n 2 127.0.0.1 >nul& echo two"));
+        await Until.True(() => b.S.Output("j").Contains("one"));
+        b.S.Beetle.Offline = true;
+        await Until.True(() => b.R.Find("j")!.Over);
+        Assert.DoesNotContain("two", b.S.Output("j"));
+        b.S.Beetle.Offline = false;
+        await Until.True(() => b.S.State("j") == "done");
+        Assert.Equal(Win ? "one\r\ntwo\r\n" : "one\ntwo\n", b.S.Output("j"));
+    });
+
+    [Fact]
+    public void An_answer_lost_on_the_way_says_nothing_twice() => With(async b =>
+    {
+        Allow(b, Parts.Terminal);
+        b.R.On(Cmd("j", "for i in 1 2 3 4 5; do echo $i; sleep 0.05; done", "for %i in (1 2 3 4 5) do @echo %i"));
+        await Until.True(() => b.Pc.Started.Count == 1);
+        b.S.Drop = 3;
+        await Until.True(() => b.S.State("j") == "done");
+        await Until.True(() => b.R.Items.All(i => i.Over));
+        Assert.Equal("12345", string.Concat(b.S.Output("j").Where(char.IsDigit)));
+    });
+
+    [Fact]
+    public void After_a_new_line_what_was_stopped_meanwhile_ends_and_what_is_unknown_is_said() => With(async b =>
+    {
+        Allow(b, Parts.Terminal);
+        b.R.On(Cmd("kept", "sleep 60", "ping -n 60 127.0.0.1 >nul"));
+        b.R.On(Cmd("gone", "sleep 60", "ping -n 60 127.0.0.1 >nul"));
+        await Until.True(() => b.Pc.Started.Count == 2);
+        b.R.On(J.Obj(("type", "resume"), ("jobs", J.Arr(J.Obj(("id", "kept"), ("have", 0), ("state", "running")), J.Obj(("id", "before"), ("have", 9), ("state", "running")))), ("terminals", J.Arr(J.Obj(("id", "term"), ("have", 0), ("input", 0), ("state", "open"))))));
+        await Until.True(() => b.R.Find("gone")!.Over && b.S.State("before") == "stopped" && b.S.State("term") == "closed");
+        Assert.True(b.R.Find("kept")!.Live);
+    });
+
+    private static J Open(string id, string? needs = null) => J.Obj(("type", "terminal.open"), ("id", id), ("name", "dev"), ("cwd", "~"), ("cols", 100), ("rows", 30), ("silicon", Scout.Json), ("needs", needs), ("have", 0));
+    private static J Input(string id, int n, string text, params string[] keys) => J.Obj(("type", "terminal.input"), ("id", id), ("n", n), ("text", text), ("keys", J.Texts(keys)));
+
+    [Fact]
+    public void A_terminal_takes_what_is_typed_in_order_and_once() => With(async b =>
+    {
+        Allow(b, Parts.Terminal);
+        b.R.On(Open("t"));
+        await Until.True(() => b.S.State("t") == "open");
+        b.R.On(Input("t", 1, "echo a1b", "enter"));
+        b.R.On(Input("t", 1, "echo a1b", "enter"));
+        b.R.On(Input("t", 2, "echo c2d", "enter"));
+        await Until.True(() => b.S.Output("t").Contains("c2d") && b.S["t"].Typed == 2);
+        if (!Win) Assert.Equal("a1b\nc2d\n", b.S.Output("t"));
+        await Until.True(() => b.S["t"].Last["busy"].Flag == false);
+        b.R.On(J.Obj(("type", "terminal.close"), ("id", "t"), ("why", "stopped")));
+        await Until.True(() => b.S.State("t") == "closed");
+    });
+
+    [Fact]
+    public void A_terminal_the_person_holds_or_that_asks_for_a_password_takes_nothing_from_a_silicon() => With(async b =>
+    {
+        if (Win) return;
+        Allow(b, Parts.Terminal);
+        b.R.On(Open("t"));
+        await Until.True(() => b.S.State("t") == "open");
+        var t = b.R.Find("t")!;
+        b.R.Hold(t, true);
+        await Until.True(() => b.S["t"].Last["held"].Flag == true);
+        b.R.On(Input("t", 1, "echo later", "enter"));
+        await Task.Delay(200);
+        Assert.Equal((0, ""), (b.S["t"].Typed, b.S.Output("t")));
+        b.R.Hold(t, false);
+        await Until.True(() => b.S.Output("t").Contains("later"));
+        b.Pc.InShell = "ssh";
+        b.R.On(Input("t", 2, "printf 'Password: '; read x; echo got-$x", "enter"));
+        await Until.True(() => b.S["t"].Last["secret"].Flag == true);
+        b.R.On(Input("t", 3, "hunter2", "enter"));
+        await Task.Delay(300);
+        Assert.Equal(2, b.S["t"].Typed);
+        Assert.DoesNotContain("hunter2", b.S.Output("t"));
+        // The person types it themself, and the terminal is theirs until they hand it back.
+        b.R.Type(t, "mine\r");
+        await Until.True(() => b.S.Output("t").Contains("got-mine"));
+        Assert.True(t.Held);
+        Assert.DoesNotContain(b.Log.Read(), l => l.S("about").Contains("mine"));
+    });
+
+    [Fact]
+    public void Nothing_that_would_be_administrator_is_typed() => With(async b =>
+    {
+        Allow(b, Parts.Terminal);
+        b.R.On(Open("t"));
+        await Until.True(() => b.S.State("t") == "open");
+        b.R.On(Input("t", 1, "sudo echo x7x", "enter"));
+        await Until.True(() => b.S.Output("t").Contains("Nothing runs as administrator"));
+        await Task.Delay(150);
+        Assert.DoesNotContain("x7x", b.S.Output("t"));
+    });
+
+    [Fact]
+    public void A_terminal_of_ones_own_is_nobody_elses_until_it_is_handed_over() => With(async b =>
+    {
+        b.S.Beetle.On("POST", "/api/phone/devices/pc-12345678/terminals", J.Obj(("id", "t_new"), ("go", true), ("have", 0)));
+        var own = b.R.OpenOwn();
+        b.R.Type(own, Win ? "echo hi\r\n" : "echo hi\r");
+        await Until.True(() => own.Output.All().Contains("hi"));
+        Assert.Empty(b.S.Beetle.Heard);
+        await Assert.ThrowsAsync<PcException>(() => b.R.HandOver(own, Scout));
+        Allow(b, Parts.Terminal);
+        await b.R.HandOver(own, Scout);
+        await Until.True(() => b.S.Output("t_new").Contains("hi"));
+        b.R.On(Input("t_new", 1, "echo two", "enter"));
+        await Until.True(() => b.S.Output("t_new").Contains("two"));
+    });
+
+    [Fact]
+    public void Files_are_listed_read_and_written_where_allowed() => With(async b =>
+    {
+        b.May.Allow(Scout, Parts.Files, new Grant(Level.Folders, [b.T["work"]]));
+        b.R.On(Ev("w", "file.write", J.Obj(("path", b.T["work/sub/a.txt"]), ("text", "héllo"))));
+        await Until.True(() => b.S.State("w") == "done");
+        b.R.On(Ev("a", "file.write", J.Obj(("path", b.T["work/sub/a.txt"]), ("text", "!"), ("append", true))));
+        await Until.True(() => b.S.State("a") == "done");
+        Assert.Equal("héllo!", File.ReadAllText(b.T["work/sub/a.txt"]));
+        b.R.On(Ev("r", "file.read", J.Obj(("path", b.T["work/sub/a.txt"]), ("from", 0), ("length", 2))));
+        await Until.True(() => b.S.State("r") == "done");
+        Assert.Equal(("h", 1), (b.S["r"].Last["result"].S("text"), b.S["r"].Last["result"].I("next")));
+        b.R.On(Ev("l", "file.list", J.Obj(("path", b.T["work"]))));
+        await Until.True(() => b.S.State("l") == "done");
+        Assert.Equal(("sub", "folder"), (b.S["l"].Last["result"]["items"].Items[0].S("name"), b.S["l"].Last["result"]["items"].Items[0].S("kind")));
+        b.R.On(Ev("x", "file.write", J.Obj(("path", b.T["beetle/Private/permissions"]), ("text", "{}"))));
+        await Until.True(() => b.S.State("x") == "refused");
+        b.R.On(Ev("n", "file.read", J.Obj(("path", b.T["work/none.txt"]))));
+        await Until.True(() => b.S.State("n") == "failed");
+    });
+
+    [Fact]
+    public void Files_go_and_come_whole_in_parts() => With(async b =>
+    {
+        Allow(b, Parts.Files);
+        var big = new byte[9 << 20];
+        new Random(1).NextBytes(big);
+        var up = new MemoryStream();
+        var cut = 1;
+        b.S.Beetle.On("PUT", "/api/phone/devices/pc-12345678/files/f_up*", a =>
+        {
+            Assert.EndsWith($"at={up.Length}&total={big.Length}", a.Path);
+            if (up.Length > 0 && cut-- > 0) return FakeBeetle.Wrong(502, "bad_gateway", "Lost.");
+            up.Write(a.Raw);
+            return J.Obj(("have", up.Length));
+        });
+        b.S.Beetle.On("GET", "/api/phone/devices/pc-12345678/files/f_down*", a => big);
+        File.WriteAllBytes(b.T["work/big.bin"], big);
+        b.R.On(Ev("up", "file.pull", J.Obj(("path", b.T["work/big.bin"]), ("file", "f_up"))));
+        await Until.True(() => b.S.State("up") == "done");
+        Assert.Equal(big, up.ToArray());
+        b.R.On(Ev("down", "file.push", J.Obj(("path", b.T["work/new.bin"]), ("file", "f_down"), ("size", big.Length))));
+        await Until.True(() => b.S.State("down") == "done");
+        Assert.Equal(big, File.ReadAllBytes(b.T["work/new.bin"]));
+        b.R.On(Ev("short", "file.push", J.Obj(("path", b.T["work/short.bin"]), ("file", "f_down"), ("size", big.Length + 5))));
+        await Until.True(() => b.S.State("short") == "failed");
+        Assert.Equal(["big.bin", "new.bin"], Directory.GetFiles(b.T["work"]).Select(Path.GetFileName).Order());
+    });
+
+    [Fact]
+    public void A_picture_of_the_screen_goes_as_a_file() => With(async b =>
+    {
+        Allow(b, Parts.Screen);
+        byte[]? got = null;
+        b.S.Beetle.On("PUT", "/api/phone/devices/pc-12345678/files/f_shot*", a => { got = a.Raw; return J.Obj(("have", a.Raw.Length)); });
+        b.Pc.Doing = _ => (J.Obj(("width", 1)), [1, 2, 3]);
+        b.R.On(Ev("s", "screenshot", J.Obj(("file", "f_shot"))));
+        await Until.True(() => b.S.State("s") == "done");
+        Assert.Equal([1, 2, 3], got!);
+    });
+
+    [Fact]
+    public void Secrets_in_Beetles_environment_stay_with_Beetle() => With(async b =>
+    {
+        Environment.SetEnvironmentVariable("SOME_TEST_TOKEN", "do-not-pass");
+        Allow(b, Parts.Terminal);
+        b.R.On(Cmd("j", "env", "set"));
+        await Until.True(() => b.S.State("j") == "done");
+        Assert.DoesNotContain("do-not-pass", b.S.Output("j"));
+    });
+
+    [Fact]
+    public void Keys_are_what_a_terminal_hears()
+    {
+        Assert.Equal(("\r", "\x03", "\x1b[A", "\x1bx", ""), (Keys.Bytes("enter"), Keys.Bytes("ctrl-c"), Keys.Bytes("up"), Keys.Bytes("alt-x"), Keys.Bytes("nonsense")));
+    }
+}

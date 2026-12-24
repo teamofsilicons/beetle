@@ -1,0 +1,249 @@
+namespace Beetle.Core;
+
+public sealed record Field(string Name, string Label, string Placeholder, bool Secret, bool Required)
+{
+    public Field(J j) : this(j.S("name"), j.So("label") ?? j.S("name"), j.S("placeholder"), j.B("secret"), j.B("required")) { }
+}
+
+/// <summary>What a provider asks next of someone signing in there: a code to enter, one to bring back, or a form.</summary>
+public sealed record SignInStep(string Account, string Kind, string Id, string Url, string UserCode, bool CodeOnly, string Title, int Every, List<Field> Fields)
+{
+    public SignInStep(J j) : this(j.S("account"), j.S("kind"), j.S("id"), j.S("url"), j.S("userCode"), j.B("codeOnly"), j.S("title"), Math.Max(1500, j.Io("every") ?? 2000), j.List("fields", x => new Field(x))) { }
+}
+
+/// <summary>Signing an AI account in to the Home. It happens on the provider's own page, in the browser.</summary>
+public sealed class Connecting(Api api, Provider provider, string? account = null)
+{
+    private readonly CancellationTokenSource _stop = new();
+    private int _misses;
+
+    public Provider Provider { get; } = provider;
+    public SignInStep? Step { get; private set; }
+    public string? Problem { get; private set; }
+    public string? Note { get; private set; }
+    public bool Working { get; private set; }
+    public bool Interrupted => _misses > 0;
+    public string? Connected { get; private set; }
+    public bool Over => Connected is not null || Problem is not null;
+    public event Action? Changed;
+
+    public async Task Start()
+    {
+        try
+        {
+            var r = await api.Request("POST", "/api/home/connect", J.Obj(("plugin", Provider.Plugin), ("account", account)), _stop.Token, 90);
+            Step = new SignInStep(r["step"]);
+            if (_stop.IsCancellationRequested) { await Cancel(); return; }
+            if (!Took(r["step"]) && Step.Kind == "device_code") _ = Watch();
+        }
+        catch (ApiError e) { Problem = e.Saying; }
+        catch (OperationCanceledException) { return; }
+        Changed?.Invoke();
+    }
+
+    private Task<J> Post(string action, params (string, J?)[] more) =>
+        api.Request("POST", "/api/home/auth", J.Obj([("action", action), ("account", Step!.Account), ("step", Step.Id), .. more]), default, 90);
+
+    private bool Took(J r)
+    {
+        if (r.S("kind") != "done") return false;
+        if (r.S("status") == "authenticated") Connected = r.So("account") ?? Step?.Account ?? "";
+        else Problem = r.Said("message") ?? "That sign-in didn’t go through.";
+        _stop.Cancel();
+        Changed?.Invoke();
+        return true;
+    }
+
+    private async Task Watch()
+    {
+        while (!Over)
+        {
+            try { await Task.Delay(Step!.Every, _stop.Token); } catch (OperationCanceledException) { return; }
+            try
+            {
+                var r = await Post("poll");
+                if (Over || Took(r)) return;
+                if (_misses > 0) { _misses = 0; Changed?.Invoke(); }
+            }
+            catch (ApiError e)
+            {
+                if (Over) return;
+                if (++_misses >= 3 || e.Status == 400) { Problem = e.Saying; _stop.Cancel(); }
+                Changed?.Invoke();
+            }
+        }
+    }
+
+    public Task Submit(string code) => Send(("code", code.Trim()), "Not finished yet. Check what you pasted and try again.");
+    public Task Submit(IReadOnlyDictionary<string, string> fields) => Send(("fields", J.Obj(fields.Select(f => KeyValuePair.Create(f.Key, (J)f.Value.Trim()!)))), "That wasn’t accepted. Check it and try again.");
+
+    private async Task Send((string, J?) what, string otherwise)
+    {
+        if (Working || Over) return;
+        (Working, Note) = (true, null);
+        Changed?.Invoke();
+        try { if (!Took(await Post("submit", what))) Note = otherwise; }
+        catch (ApiError e) { if (e.Code == "sign_in_over") Problem = e.Saying; else Note = e.Saying; }
+        Working = false;
+        Changed?.Invoke();
+    }
+
+    public async Task Cancel()
+    {
+        _stop.Cancel();
+        if (Step is not null && !Over) try { await Post("cancel"); } catch (ApiError) { }
+    }
+}
+
+/// <summary>The Home: the carbon's AI accounts, and what is left on each.</summary>
+public sealed class HomeModel(Hub hub)
+{
+    public HomeView? View { get; private set; } = hub.Prefs["home"] is { IsObject: true } kept ? new HomeView(kept) : null;
+    public string? Problem { get; private set; }
+    public bool Loading { get; private set; }
+    public J Routing { get; private set; } = J.Null;
+    public event Action? Changed;
+
+    public async Task Load(bool refresh = false)
+    {
+        if (Loading) return;
+        Loading = true;
+        Changed?.Invoke();
+        try
+        {
+            var r = await hub.Api.Request("GET", refresh ? "/api/home?refresh=1" : "/api/home", null, default, 90);
+            hub.Prefs["home"] = r;
+            (View, Problem) = (new HomeView(r), null);
+        }
+        catch (ApiError e) { Problem = e.Saying; }
+        Loading = false;
+        Changed?.Invoke();
+    }
+
+    public async Task Rename(HomeAccount a, string name) { await hub.Api.Patch($"/api/home/accounts/{a.Id.Enc()}", J.Obj(("name", name.Trim()))); await Load(); }
+    public async Task Remove(HomeAccount a) { await hub.Api.Delete($"/api/home/accounts/{a.Id.Enc()}"); await Load(); }
+    /// <summary>Asks the account to say something, so it is known to work.</summary>
+    public async Task<(bool Ok, string Words)> Try(HomeAccount a)
+    {
+        var r = await hub.Api.Request("POST", $"/api/home/accounts/{a.Id.Enc()}/ping", null, default, 120);
+        return (r.B("ok"), r.Said("text") ?? r.Said("message") ?? (r.B("ok") ? "It works." : "It didn’t answer."));
+    }
+
+    // Which model does which kind of work, for every silicon that follows the Home.
+    public async Task LoadRouting() { try { Routing = await hub.Api.Get("/api/home/routing"); } catch (ApiError) { Routing = J.Null; } Changed?.Invoke(); }
+    /// <summary>The models of one kind of work, in the order they are tried.</summary>
+    public async Task SaveRouting(J category, IReadOnlyList<string> models)
+    {
+        await hub.Api.Put($"/api/home/routing/{category.S("id").Enc()}", J.Obj(("revision", category["revision"]), ("models", J.Texts(models)), ("options", category["options"].IsObject ? category["options"] : J.Obj()), ("automatic", false)));
+        await LoadRouting();
+    }
+    public async Task ResetRouting(J category)
+    {
+        await hub.Api.Put($"/api/home/routing/{category.S("id").Enc()}", J.Obj(("revision", category["revision"]), ("models", category["models"]), ("options", J.Obj()), ("reset", true)));
+        await LoadRouting();
+    }
+}
+
+/// <summary>A silicon's settings. A change is saved as it is made; one that needs a restart says so, and waits for the press.</summary>
+public sealed class SiliconSettings(Hub hub, string handle)
+{
+    private string At => $"/api/silicons/{Handle.Enc()}";
+    public string Handle { get; } = handle;
+    public SiliconSpec? Spec { get; private set; }
+    public string? Problem { get; private set; }
+    public bool Busy { get; private set; }
+    public List<string> Issues { get; private set; } = [];
+    public event Action? Changed;
+    public event Action<string>? Said;
+
+    public static readonly IReadOnlyDictionary<string, (string Name, string About)> Minds = new Dictionary<string, (string, string)>
+    {
+        ["intuit"] = ("Talks with you", "Reads every message and answers. Quick by default."), ["advisor"] = ("Thinks things through", "Called in for hard questions and plans. Careful by default."),
+        ["worker"] = ("Does the work", "Runs tasks from start to end: files, code, the web."), ["main"] = ("Its one mind", "Talks with you and does the work."),
+    };
+    public static (string Name, string About) Mind(string id) => Minds.TryGetValue(id, out var m) ? m : (id, "One of this silicon’s minds.");
+
+    private void Take(J r) { Spec = new SiliconSpec((Spec?.Raw ?? J.Obj()).Merge(r)); Problem = null; Changed?.Invoke(); }
+
+    public async Task Load() { try { Take(await hub.Api.Get(At)); } catch (ApiError e) { Problem = e.Saying; Changed?.Invoke(); } }
+
+    private async Task<bool> Do(Func<Task<J>> how)
+    {
+        if (Busy) return false;
+        Busy = true;
+        Changed?.Invoke();
+        try { Take(await how()); return true; }
+        catch (ApiError e) { Said?.Invoke(e.Saying); return false; }
+        finally { Busy = false; Changed?.Invoke(); }
+    }
+
+    public Task<bool> Save(J patch) => Do(() => hub.Api.Patch(At, patch));
+    public Task<bool> Rename(string name) => Save(J.Obj(("displayName", name.Trim())));
+    public Task<bool> Describe(string about) => Save(J.Obj(("description", about.Trim())));
+    public Task<bool> SetApps(IEnumerable<string> apps) => Save(J.Obj(("apps", J.Texts(apps))));
+    public Task<bool> SetModel(string mind, string model) => Save(J.Obj(("models", J.Obj((mind, model)))));
+    public Task<bool> SetOptions(string mind, J options) => Save(J.Obj(("modelOptions", J.Obj((mind, options)))));
+    public Task<bool> Photo(byte[] data, string mime, string name) => Do(() => hub.Api.Upload($"{At}/photo", mime, name, new MemoryStream(data), method: "PUT"));
+    public Task<bool> NoPhoto() => Do(() => hub.Api.Delete($"{At}/photo"));
+    public Task<bool> Creature(string seed) => Do(() => hub.Api.Put($"{At}/avatar", J.Obj(("pfpSeed", seed))));
+    /// <param name="what">start, stop, pause, resume or restart</param>
+    public Task<bool> Act(string what) => Do(() => hub.Api.Request("POST", $"{At}/action", J.Obj(("action", what)), default, 120));
+
+    /// <summary>Restarts it with what was changed.</summary>
+    public async Task Apply()
+    {
+        Issues = [];
+        await Do(async () =>
+        {
+            var r = await hub.Api.Request("POST", $"{At}/deploy", J.Obj(), default, 900);
+            if (!r.B("ok")) Issues = r["check"]["issues"].Items.Take(8).Select(i => $"Line {i.S("line")}: {i.S("message")}").ToList();
+            Said?.Invoke(r.B("ok") ? $"{Spec?.Name} restarted with your changes." : "It wasn’t restarted: its files didn’t pass the check, so it keeps running as it was.");
+            return r["silicon"].IsObject ? r["silicon"] : J.Obj();
+        });
+    }
+
+    public async Task Delete(bool account) => await hub.Api.Delete(At, J.Obj(("confirm", Spec!.Id), ("deleteAccount", account)));
+
+    // ---------- the advanced level ----------
+
+    public Task<J> Models() => hub.Api.Get("/api/home/models");
+    public Task<J> ModelsNow() => hub.Api.Get($"{At}/models/now");
+    public Task<J> Catalog(string q = "") => hub.Api.Get("/api/catalog/apps" + (q.IsBlank() ? "" : $"?q={q.Enc()}"));
+    public async Task<List<string>> Files() => (await hub.Api.Get($"{At}/files"))["items"].Items.Select(f => f.IsText ? f.Text! : f.S("path")).ToList();
+    public async Task<string> FileText(string? path) => (await hub.Api.Get(path is null ? $"{At}/file" : $"{At}/files/{string.Join('/', path.Split('/').Select(p => p.Enc()))}")).S("text");
+    public Task<J> Logs(string query = "") => hub.Api.Get($"{At}/logs{query}");
+
+    /// <summary>What each of its minds is told (server/minds.js). Null when this Beetle has no such editor yet.</summary>
+    public J? Prompts { get; private set; }
+    public async Task LoadPrompts() { try { Prompts = await hub.Api.Get($"{At}/minds"); } catch (ApiError e) when (e.Status == 404) { Prompts = null; } Changed?.Invoke(); }
+    public Task<bool> SavePrompt(string path, string text) => EditPrompts(J.Obj(("files", J.Obj((path, text)))));
+    /// <summary>One part of what a mind reads, as the server takes it back.</summary>
+    public static J Wire(J p) => !p["entry"].IsNull ? p["entry"] : p.S("kind") switch { "words" => J.Obj(("words", p.S("text"))), "command" => J.Obj(("command", p.S("text"))), _ => J.Obj(("file", p.S("path"))) };
+    /// <summary>What a mind reads, in this order.</summary>
+    public Task<bool> SaveDna(string mind, IEnumerable<J> parts) => EditPrompts(J.Obj(("dna", J.Obj((mind, J.Arr(parts.Select(Wire)))))));
+    public Task<bool> SaveGenes(IEnumerable<string> ids) => EditPrompts(J.Obj(("genes", J.Texts(ids))));
+    private async Task<bool> EditPrompts(J edit)
+    {
+        if (Prompts is null) return false;
+        try { Prompts = await hub.Api.Patch($"{At}/minds", edit.With("revision", Prompts["revision"])); }
+        catch (ApiError e) { Said?.Invoke(e.Saying); if (e.Code == "changed") await LoadPrompts(); return false; }
+        if (Prompts["pending"].IsBool) Take(J.Obj(("pending", Prompts["pending"])));
+        Changed?.Invoke();
+        return true;
+    }
+    public async Task UndoPrompts() { try { Prompts = await hub.Api.Post($"{At}/minds/undo"); Changed?.Invoke(); } catch (ApiError e) { Said?.Invoke(e.Saying); } }
+
+    // ---------- who else may talk to it ----------
+
+    public J Share { get; private set; } = J.Null;
+    public async Task LoadShare() { try { Share = await hub.Api.Get($"{At}/share"); } catch (ApiError e) { Said?.Invoke(e.Saying); } Changed?.Invoke(); }
+    /// <summary>By a person's id (they are in at once) or by email (they get a letter).</summary>
+    public Task<bool> ShareWith(string to) => ShareDo(J.Obj(("action", "invite"), (to.Contains('@') ? "email" : "carbon", to.Trim())));
+    /// <summary>The link anyone can use to get in. <paramref name="renew"/> makes a new one, and the old one stops working.</summary>
+    public Task<bool> ShareLink(bool renew = false) => ShareDo(J.Obj(("action", "link"), ("renew", renew ? true : null)));
+    private async Task<bool> ShareDo(J body)
+    {
+        try { Share = await hub.Api.Post($"{At}/share", body); Changed?.Invoke(); return true; } catch (ApiError e) { Said?.Invoke(e.Saying); return false; }
+    }
+    public async Task Unshare(string id, bool invite) { try { await hub.Api.Delete($"{At}/share/{(invite ? "invites" : "guests")}/{id.Enc()}"); await LoadShare(); } catch (ApiError e) { Said?.Invoke(e.Saying); } }
+}

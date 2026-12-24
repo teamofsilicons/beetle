@@ -1,0 +1,601 @@
+using System.Collections;
+using System.Text;
+using System.Text.RegularExpressions;
+
+namespace Beetle.Core.Computer;
+
+public enum Stage { Asking, Starting, Running, Done, Failed, Refused, Stopped }
+
+/// <summary>One job or terminal, from the asking to the end.</summary>
+public sealed class Item(Job job, OutputLog? output = null)
+{
+    public Job Job { get; internal set; } = job;
+    public string Id => Job.Id;
+    public Who Silicon => Job.Silicon;
+    public bool IsTerminal => Job.IsTerminal;
+    public Stage Stage { get; internal set; } = Stage.Starting;
+    public OutputLog Output { get; } = output ?? new();
+    public DateTimeOffset At { get; } = DateTimeOffset.Now;
+    public DateTimeOffset? Started { get; internal set; }
+    public DateTimeOffset? Ended { get; internal set; }
+    public int? Exit { get; internal set; }
+    public string? Error { get; internal set; }
+    public string Name { get; internal set; } = job.Args.Said("name") ?? "Terminal";
+    public string Cwd { get; internal set; } = "";
+    public string Shell { get; internal set; } = "";
+    public int Cols { get; internal set; } = Math.Clamp(job.Args.Io("cols") ?? 120, 20, 500);
+    public int Rows { get; internal set; } = Math.Clamp(job.Args.Io("rows") ?? 32, 5, 300);
+    /// <summary>Kept to the picked folders by Windows.</summary>
+    public IReadOnlyList<string>? Confined { get; internal set; }
+    /// <summary>The person took it over, or paused it: a silicon only reads.</summary>
+    public bool Held { get; internal set; }
+    public bool? Busy { get; internal set; }
+    public bool Waiting { get; internal set; }
+    public bool Secret { get; internal set; }
+    public string? Program { get; internal set; }
+    public (long Done, long? Total)? Progress { get; internal set; }
+
+    public bool Over => Stage is Stage.Done or Stage.Failed or Stage.Refused or Stage.Stopped;
+    public bool Live => Stage is Stage.Running;
+    /// <summary>One the person opened for themself. Beetle's server knows nothing of it.</summary>
+    public bool Own => Silicon.Id.Length == 0;
+
+    internal IRunning? Run;
+    internal readonly CancellationTokenSource Stop = new();
+    internal readonly SortedDictionary<int, (string Text, List<string> Keys)> Inputs = [];
+    internal int Typed;
+    internal long Have;
+    internal J Said = J.Obj();                 // what Beetle has heard of its state
+    internal J? Result;
+    internal bool Talking, More, Told, Looking;
+    internal int? Code;
+    internal bool Finished;                    // the program is over, its last output may still be on its way
+    internal DateTimeOffset Changed = DateTimeOffset.Now;
+}
+
+/// <summary>
+/// The silicons' jobs on this PC. Everything Beetle sends is looked at by the <see cref="Gate"/> before it
+/// starts, and nothing starts before Beetle said to go on. Stopping, or taking a permission back, ends what
+/// runs there and then. What runs goes on while the connection is away, and says the rest when it is back.
+/// </summary>
+public sealed class Runner
+{
+    private readonly Api _api;
+    private readonly Permissions _may;
+    private readonly Gate _gate;
+    private readonly Folders _folders;
+    private readonly JobLog _log;
+    private readonly IPc _pc;
+    private readonly string _device;
+    private readonly SynchronizationContext? _home = SynchronizationContext.Current;
+    private readonly Dictionary<string, Item> _items = [];
+
+    /// <summary>How often a terminal is looked at, and how long quiet means settled.</summary>
+    public TimeSpan Look { get; init; } = TimeSpan.FromMilliseconds(400);
+    public TimeSpan Settle { get; init; } = TimeSpan.FromMilliseconds(900);
+    public TimeSpan Retry { get; init; } = TimeSpan.FromSeconds(3);
+
+    public event Action? Changed;
+    /// <summary>Something waits for the person's tap.</summary>
+    public event Action<Item>? Asked;
+    public event Action<Item>? Ended;
+    /// <summary>More came out of a terminal or a command.</summary>
+    public event Action<Item, string>? Printed;
+
+    public Runner(Api api, Permissions may, Gate gate, Folders folders, JobLog log, IPc pc, string device)
+    {
+        (_api, _may, _gate, _folders, _log, _pc, _device) = (api, may, gate, folders, log, pc, device);
+        _may.Changed += () => Post(CheckAgain);
+    }
+
+    private void Post(Action a) { if (_home is null || SynchronizationContext.Current == _home) a(); else _home.Post(_ => a(), null); }
+
+    public IReadOnlyList<Item> Items => _items.Values.OrderByDescending(i => i.At).ToList();
+    public IReadOnlyList<Item> Waiting => _items.Values.Where(i => i.Stage == Stage.Asking).OrderBy(i => i.At).ToList();
+    public IReadOnlyList<Item> Running => _items.Values.Where(i => i.Live && !i.Own).OrderBy(i => i.At).ToList();
+    public Item? Find(string id) => _items.GetValueOrDefault(id);
+
+    private string At(Item i) => $"/api/phone/devices/{_device.Enc()}/{(i.IsTerminal ? "terminals" : "jobs")}/{i.Id.Enc()}";
+
+    // ---------- what Beetle sends ----------
+
+    public void On(J e)
+    {
+        switch (e.Type)
+        {
+            case "resume": Resume(e); break;
+            case "job": Take(Job.From(e)); break;
+            case "terminal.open": Take(Job.Open(e)); break;
+            // The tap was on their phone. It counts only when they said, here, that it may.
+            case "allowed": if (Find(e.S("id")) is { Stage: Stage.Asking } a && _may.PhoneAsks) { Note(a, "allowed on their phone"); _ = Begin(a); } break;
+            case "terminal.input": if (Find(e.S("id")) is { Over: false } t) { Queue(t, e); TypeNext(t); } break;
+            case "terminal.size": if (Find(e.S("id")) is { Live: true } s) Resize(s, e.Io("cols") ?? s.Cols, e.Io("rows") ?? s.Rows, false); break;
+            case "cancel": case "terminal.close":
+                if (Find(e.S("id")) is { Over: false } c) End(c, Stage.Stopped, e.S("why") switch { "revoked" => "It is not allowed any more.", "expired" => "Nobody answered.", "timeout" => "It took too long.", _ => "Stopped." });
+                break;
+        }
+    }
+
+    private void Resume(J e)
+    {
+        var known = e["jobs"].Items.Concat(e["terminals"].Items).ToDictionary(x => x.S("id"), x => x);
+        foreach (var i in _items.Values.Where(i => !i.Own && !i.Told).ToList())
+        {
+            if (known.TryGetValue(i.Id, out var k)) { i.Have = k.Lo("have") ?? i.Have; i.Said = J.Obj(); Talk(i); }
+            // Stopped while this PC was out of reach.
+            else if (!i.Over) { i.Told = true; End(i, Stage.Stopped, "Stopped while this PC was offline."); }
+        }
+        foreach (var (id, k) in known)
+            if (Find(id) is null && k.S("state") is "running" or "open")
+                _ = Quietly(_api.Post($"/api/phone/devices/{_device.Enc()}/{(k.Has("input") ? "terminals" : "jobs")}/{id.Enc()}", J.Obj(("state", k.Has("input") ? "closed" : "stopped"), ("error", "Beetle was started again on that PC."))));
+    }
+
+    private void Take(Job job)
+    {
+        if (Find(job.Id) is { } had) { had.Said = J.Obj(); Talk(had); return; }
+        var i = new Item(job) { Have = job.Have };
+        _items[job.Id] = i;
+        Trim();
+        var r = _gate.Check(job);
+        if (r.Verdict == Verdict.Refuse) { End(i, Stage.Refused, r.Reason); return; }
+        i.Confined = r.Confine;
+        i.Cwd = _folders.Real(job.Folder ?? r.Grant?.Folders.FirstOrDefault() ?? "~") ?? _folders.Home;
+        if (r.Verdict == Verdict.Run) { _ = Begin(i); return; }
+        i.Stage = Stage.Asking;
+        Note(i, "asked");
+        Talk(i);
+        Asked?.Invoke(i);
+        Changed?.Invoke();
+    }
+
+    // The list does not grow for ever; the log keeps all of it.
+    private void Trim() { foreach (var i in _items.Values.Where(i => i.Told && i.Over).OrderByDescending(i => i.At).Skip(200).ToList()) _items.Remove(i.Id); }
+
+    /// <summary>The person's answer to what waits, given in Beetle's own window on this PC.</summary>
+    public void Answer(Item i, bool yes)
+    {
+        if (i.Stage != Stage.Asking) return;
+        Note(i, yes ? "allowed" : "not allowed");
+        if (yes) _ = Begin(i); else End(i, Stage.Refused, "They said no.");
+    }
+
+    private async Task Begin(Item i)
+    {
+        // What was allowed when it was asked for may not be any more.
+        if (_gate.Check(i.Job) is { Verdict: Verdict.Refuse } no) { End(i, Stage.Refused, no.Reason); return; }
+        i.Stage = Stage.Starting;
+        Changed?.Invoke();
+        for (var tries = 0; ; tries++)
+        {
+            try
+            {
+                var go = await _api.Post(At(i), J.Obj(("state", i.IsTerminal ? "open" : "running")), i.Stop.Token);
+                if (i.Over) return;
+                if (!go.B("go")) { i.Told = true; End(i, Stage.Stopped, "Stopped."); return; }
+                i.Have = go.Lo("have") ?? i.Have;
+                break;
+            }
+            catch (OperationCanceledException) { return; }
+            catch (ApiError e) when (e.Soft && tries < 40) { if (await Task.Delay(Retry, i.Stop.Token).ContinueWith(t => t.IsCanceled)) return; }
+            catch (ApiError e) { i.Told = true; End(i, Stage.Failed, e.Message); return; }
+        }
+        if (i.Over) return;
+        if (_gate.Check(i.Job) is { Verdict: Verdict.Refuse } late) { End(i, Stage.Refused, late.Reason); return; }
+        i.Stage = Stage.Running;
+        i.Started = DateTimeOffset.Now;
+        i.Said = J.Obj(("state", "running"));
+        Note(i, "started");
+        Changed?.Invoke();
+        if (i.Job.Timeout is > 0 and var limit) _ = Limit(i, TimeSpan.FromSeconds(limit));
+        try
+        {
+            if (i.IsTerminal || i.Job.IsCommand) Launch(i);
+            else { await Do(i); }
+        }
+        catch (PcException e) { End(i, Stage.Failed, e.Message); }
+        catch (ApiError e) { End(i, Stage.Failed, e.Saying); }
+        catch (OperationCanceledException) { }
+        catch (UnauthorizedAccessException) { End(i, Stage.Failed, "Windows doesn’t let Beetle do that there."); }
+        catch (Exception e) when (e is IOException or InvalidOperationException or ArgumentException or NotSupportedException or System.ComponentModel.Win32Exception) { End(i, Stage.Failed, e.Message); }
+    }
+
+    private async Task Limit(Item i, TimeSpan after)
+    {
+        try { await Task.Delay(after, i.Stop.Token); } catch (OperationCanceledException) { return; }
+        End(i, Stage.Failed, $"It took longer than {When.Length(after)}, so it was stopped.");
+    }
+
+    // ---------- commands and terminals ----------
+
+    private void Launch(Item i)
+    {
+        var script = i.Job.Kind == "script.run";
+        var name = script ? "powershell" : Gate.Shell(i.Job.Args.Said("shell")) ?? "";
+        var shell = _pc.ShellPath(name) ?? throw new PcException(name.Length == 0 ? "No shell was found on this PC." : $"{name} is not installed on this PC.");
+        i.Shell = shell;
+        var env = Environment.GetEnvironmentVariables().Cast<DictionaryEntry>().Select(e => new KeyValuePair<string, string>((string)e.Key, (string?)e.Value ?? ""));
+        var launch = new Launch(shell, i.IsTerminal ? null : script ? i.Job.Args.S("text") : i.Job.Args.S("command"), i.Job.Args.So("stdin"), i.Cwd, i.Confined, SafeEnvironment.For(env, _may.Passed), i.IsTerminal, i.Cols, i.Rows) { Reaches = script };
+        i.Run = _pc.Start(launch, s => { i.Output.Add(s); if (!i.Own) _log.Print(i.Id, s); Post(() => { i.Changed = DateTimeOffset.Now; Printed?.Invoke(i, s); Talk(i); }); },
+            code => Post(() => { i.Code = code; i.Finished = true; if (!i.Over) End(i, i.IsTerminal ? Stage.Stopped : code == 0 ? Stage.Done : Stage.Failed, null, code); }));
+        if (i.Over) i.Run.Kill();
+        if (i.IsTerminal) { _ = Watch(i); TypeNext(i); }
+    }
+
+    private static readonly Regex Escapes = new(@"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(\x07|\x1b\\)|\x1b[PX^_].*?\x1b\\|\x1b[ -/]*[0-~]|[\x00-\x08\x0b-\x1f\x7f]", RegexOptions.Singleline | RegexOptions.CultureInvariant);
+    public static string Plain(string s) => Escapes.Replace(s.Replace("\r\n", "\n"), "");
+    private static readonly Regex AsksSecret = new(@"(password|passphrase|passcode|verification code|one-time code|\bPIN\b|secret|token)[^\n]{0,80}[:?]\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    private static readonly Regex AsksInput = new(@"([?:>\]\)]|\by/n\b.*|press any key.*|continue.*)\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    public static string LastLine(string printed) { var t = Plain(printed); var n = t.TrimEnd('\n', ' ').LastIndexOf('\n'); return t[(n + 1)..]; }
+    /// <summary>Whether what was printed last asks for something only its owner should type.</summary>
+    public static bool WantsSecret(string printed) => AsksSecret.IsMatch(LastLine(printed));
+    public static bool WantsInput(string printed) { var l = LastLine(printed); return !l.EndsWith('\n') && AsksInput.IsMatch(l); }
+
+    /// <summary>Says how a terminal is doing: whether something runs in it, asks for input, or for a password.</summary>
+    private async Task Watch(Item i)
+    {
+        if (i.Looking) return;
+        i.Looking = true;
+        while (!i.Over)
+        {
+            try { await Task.Delay(Look, i.Stop.Token); } catch (OperationCanceledException) { return; }
+            if (i.Over || i.Run is null) return;
+            var tail = i.Output.Tail(4000);
+            var quiet = DateTimeOffset.Now - i.Changed >= Settle;
+            string? program = null;
+            try { program = i.Run.Program(); } catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+            var secret = WantsSecret(tail) && (program is not null || i.Secret);
+            var was = (i.Busy, i.Waiting, i.Secret, i.Program);
+            i.Program = program;
+            i.Secret = secret;
+            if (secret || quiet) { i.Busy = program is not null; i.Waiting = program is not null && (secret || WantsInput(tail)); }
+            if (was == (i.Busy, i.Waiting, i.Secret, i.Program)) continue;
+            TypeNext(i);
+            Talk(i);
+            Changed?.Invoke();
+        }
+    }
+
+    private static void Queue(Item i, J e)
+    {
+        var n = e.I("n");
+        if (n > i.Typed) i.Inputs[n] = (e.S("text"), e.Strings("keys"));
+    }
+
+    private static readonly string[] Always = ["ctrl-c", "ctrl-d", "esc"];
+
+    // In order, one by one, and nothing while the person has the terminal or it asks for a password.
+    private void TypeNext(Item i)
+    {
+        while (i.Live && i.Run is not null && i.Inputs.Count > 0)
+        {
+            var (n, x) = i.Inputs.First();
+            if (n <= i.Typed) { i.Inputs.Remove(n); continue; }
+            if (i.Held) break;
+            if ((i.Secret || WantsSecret(i.Output.Tail(4000)) && i.Program is not null) && (x.Text.Length > 0 || x.Keys.Any(k => !Always.Contains(k)))) break;
+            i.Inputs.Remove(n);
+            i.Typed = n;
+            if (Gate.Raised(x.Text) is { } no)
+            {
+                Note(i, "not typed", x.Text);
+                var said = $"\r\n[Beetle] {no}\r\n";
+                i.Output.Add(said);
+                Printed?.Invoke(i, said);
+            }
+            else
+            {
+                Note(i, "typed", x.Text + (x.Keys.Count > 0 ? $" [{string.Join(' ', x.Keys)}]" : ""));
+                i.Run.Write(x.Text.Replace("\r\n", "\r").Replace('\n', '\r') + string.Concat(x.Keys.Select(Keys.Bytes)));
+            }
+            i.Busy = null;
+            i.Waiting = false;
+            i.Changed = DateTimeOffset.Now;
+            Talk(i);
+        }
+    }
+
+    /// <summary>The person types in it themself. From then on it is theirs, until they hand it back.</summary>
+    public void Type(Item i, string text)
+    {
+        if (!i.Live || i.Run is null) return;
+        if (!i.Own && !i.Held) Hold(i, true);
+        i.Run.Write(text);
+        i.Changed = DateTimeOffset.Now;
+    }
+
+    public void Hold(Item i, bool held)
+    {
+        if (i.Over || i.Held == held) return;
+        i.Held = held;
+        Note(i, held ? "taken over" : "handed back");
+        TypeNext(i);
+        Talk(i);
+        Changed?.Invoke();
+    }
+
+    public void Resize(Item i, int cols, int rows, bool tell = true)
+    {
+        cols = Math.Clamp(cols, 20, 500);
+        rows = Math.Clamp(rows, 5, 300);
+        if (i.Over || (cols, rows) == (i.Cols, i.Rows)) return;
+        (i.Cols, i.Rows) = (cols, rows);
+        i.Run?.Resize(cols, rows);
+        if (tell) Talk(i);
+        Changed?.Invoke();
+    }
+
+    /// <summary>A terminal of the person's own.</summary>
+    public Item OpenOwn(string? shell = null, string? cwd = null, int cols = 120, int rows = 32)
+    {
+        var n = _items.Values.Count(x => x.Own && !x.Over) + 1;
+        var i = new Item(new Job($"own-{Guid.NewGuid():N}", "terminal", Parts.Terminal, J.Obj(("name", $"Terminal {n}"), ("shell", shell), ("cols", cols), ("rows", rows)), "", new Who("", ""), false, null, true, 0))
+        { Stage = Stage.Running, Started = DateTimeOffset.Now, Cwd = _folders.Real(cwd ?? "~") ?? _folders.Home, Told = true };
+        _items[i.Id] = i;
+        try { Launch(i); } catch (Exception e) when (e is PcException or IOException or System.ComponentModel.Win32Exception) { End(i, Stage.Failed, e.Message); }
+        Changed?.Invoke();
+        return i;
+    }
+
+    /// <summary>Gives a terminal of the person's own to a silicon, which goes on in it from there.</summary>
+    public async Task<Item> HandOver(Item own, Who silicon)
+    {
+        if (_may.For(silicon, Parts.Terminal) is not { } grant) throw new PcException($"Allow {silicon.Label} the terminal on this PC first.");
+        if (grant.Level == Level.Folders) throw new PcException($"{silicon.Label} may only use the folders you picked, and this terminal is not kept to them.");
+        var handle = silicon.Id.StartsWith("si:", StringComparison.Ordinal) ? silicon.Id[3..] : silicon.Id;
+        var r = await _api.Post($"/api/phone/devices/{_device.Enc()}/terminals", J.Obj(("silicon", handle), ("name", own.Name), ("cwd", own.Cwd), ("shell", own.Shell), ("cols", own.Cols), ("rows", own.Rows)));
+        if (r.Said("id") is not { } id) throw new PcException("It ended meanwhile.");
+        _items.Remove(own.Id);
+        own.Job = own.Job with { Id = id, Silicon = silicon };
+        own.Told = false;
+        own.Said = J.Obj(("state", "running"));
+        own.Have = r.Lo("have") ?? 0;
+        _items[id] = own;
+        Note(own, "handed over");
+        Talk(own);
+        Changed?.Invoke();
+        return own;
+    }
+
+    // ---------- files, apps, the screen ----------
+
+    private async Task Do(Item i)
+    {
+        var ct = i.Stop.Token;
+        if (i.Job.Part == Parts.Files) i.Result = await FileJob(i, ct);
+        else
+        {
+            var (result, file) = await _pc.Do(i.Job, ct);
+            i.Result = result;
+            if (file is not null && i.Job.Args.Said("file") is { } id) await SendFile(i, id, new MemoryStream(file), file.Length, ct);
+        }
+        End(i, Stage.Done, null);
+    }
+
+    private string FilePath(string name) => $"/api/phone/devices/{_device.Enc()}/files/{name.Enc()}";
+
+    // Checked when it was asked for, and once more with the file in hand: a link may have been put there since.
+    private string Checked(Item i)
+    {
+        var p = _folders.Real(i.Job.Args.S("path")) ?? throw new PcException("That is not a file or folder of this PC.");
+        if (_gate.Check(i.Job).Verdict == Verdict.Refuse || _folders.Beetles(p) || _folders.Secrets(p)) throw new PcException("That is out of reach.");
+        return p;
+    }
+    private void Same(string checkedPath) { if (_folders.Real(checkedPath) != checkedPath) throw new PcException("That path leads somewhere else now."); }
+
+    private async Task<J> FileJob(Item i, CancellationToken ct)
+    {
+        var a = i.Job.Args;
+        var p = Checked(i);
+        switch (i.Job.Kind)
+        {
+            case "file.list":
+            {
+                if (File.Exists(p)) return J.Obj(("path", p), ("items", J.Arr(Row(new FileInfo(p)))));
+                if (!Directory.Exists(p)) throw new PcException($"There is no folder {p}.");
+                var rows = new DirectoryInfo(p).EnumerateFileSystemInfos().Where(f => a.B("all") || !f.Name.StartsWith('.') && (f.Attributes & (FileAttributes.Hidden | FileAttributes.System)) == 0)
+                    .OrderBy(f => f is FileInfo).ThenBy(f => f.Name, StringComparer.OrdinalIgnoreCase).ToList();
+                return J.Obj(("path", p), ("count", rows.Count), ("items", J.Arr(rows.Take(5000).Select(Row))));
+            }
+            case "file.read":
+            {
+                await using var f = new FileStream(p, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                Same(p);
+                var from = Math.Clamp(a.Lo("from") ?? 0, 0, f.Length);
+                f.Position = from;
+                var b = new byte[Math.Clamp(a.I("length"), 1, 1 << 20)];
+                var n = await f.ReadAtLeastAsync(b, b.Length, false, ct);
+                var end = n;
+                if (from + n < f.Length) while (end > n - 4 && end > 0 && (b[end - 1] & 0xC0) == 0x80) end--;
+                if (from + n < f.Length && end > 0 && b[end - 1] >= 0xC0) end--; else end = n;
+                if (b.AsSpan(0, n).IndexOf((byte)0) >= 0) return J.Obj(("path", p), ("size", f.Length), ("binary", true));
+                return J.Obj(("path", p), ("size", f.Length), ("from", from), ("next", from + end), ("text", Encoding.UTF8.GetString(b, 0, end)));
+            }
+            case "file.write":
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(p)!);
+                Same(p);
+                await using var f = new FileStream(p, a.B("append") ? FileMode.Append : FileMode.Create, FileAccess.Write, FileShare.Read);
+                await f.WriteAsync(Encoding.UTF8.GetBytes(a.S("text")), ct);
+                return J.Obj(("path", p), ("size", f.Length));
+            }
+            case "file.push":
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(p)!);
+                var tmp = $"{p}.{Guid.NewGuid():N}.part";
+                try
+                {
+                    await using (var f = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write))
+                    {
+                        var total = a.Lo("size");
+                        for (var tries = 0; ; tries++)
+                        {
+                            var had = f.Length;
+                            try { await _api.Download($"{FilePath(a.S("file"))}?from={had}", f, ct, (n, _) => Post(() => Step(i, had + n, total))); break; }
+                            catch (ApiError e) when (e.Soft && tries < 20) { await Task.Delay(Retry, ct); }
+                        }
+                        if (total is { } t && f.Length != t) throw new PcException("The file did not arrive whole.");
+                    }
+                    Same(p);
+                    File.Move(tmp, p, true);
+                }
+                finally { File.Delete(tmp); }
+                return J.Obj(("path", p), ("size", new FileInfo(p).Length));
+            }
+            case "file.pull":
+            {
+                if (Directory.Exists(p)) throw new PcException("That is a folder. Pack it into one file first.");
+                await using var f = new FileStream(p, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                Same(p);
+                await SendFile(i, a.S("file"), f, f.Length, ct);
+                return J.Obj(("path", p), ("size", f.Length));
+            }
+            default: throw new PcException("This PC does not know that.");
+        }
+    }
+
+    private static J Row(FileSystemInfo f) => J.Obj(("name", f.Name), ("kind", f.LinkTarget is not null ? "link" : f is DirectoryInfo ? "folder" : "file"), ("size", f is FileInfo { Exists: true } x ? x.Length : null), ("modified", When.Iso(f.LastWriteTimeUtc)));
+
+    private void Step(Item i, long done, long? total)
+    {
+        var was = i.Progress?.Done ?? 0;
+        i.Progress = (done, total);
+        if (total is { } t && done < t && done - was < Math.Max(256 << 10, t / 50)) { i.Progress = (was, total); return; }
+        Talk(i);
+        Changed?.Invoke();
+    }
+
+    private async Task SendFile(Item i, string id, Stream f, long total, CancellationToken ct)
+    {
+        long at = 0;
+        for (var tries = 0; ; )
+        {
+            f.Position = at;
+            try
+            {
+                // In parts, so a broken connection costs little.
+                var part = new byte[Math.Min(4 << 20, total - at)];
+                await f.ReadExactlyAsync(part, ct);
+                var r = await _api.Upload($"{FilePath(id)}?at={at}&total={total}", "application/octet-stream", "", new MemoryStream(part), ct, null, "PUT");
+                at = r.Lo("have") ?? at + part.Length;
+                tries = 0;
+                Step(i, at, total);
+                if (at >= total) return;
+            }
+            catch (ApiError e) when (e.Soft && tries++ < 20) { await Task.Delay(Retry, ct); }
+        }
+    }
+
+    // ---------- saying it ----------
+
+    private J Now(Item i)
+    {
+        var j = J.Obj(("state", i.Stage switch { Stage.Asking => "asking", Stage.Running or Stage.Starting => i.IsTerminal ? "open" : "running", _ => null }));
+        if (i.IsTerminal && i.Live)
+            j = j.Merge(J.Obj(("input", i.Typed), ("held", i.Held), ("waiting", i.Waiting), ("secret", i.Secret), ("busy", i.Busy is { } b ? b : (J?)null), ("program", i.Program), ("cwd", i.Cwd), ("cols", i.Cols), ("rows", i.Rows)));
+        if (i.Progress is { } p) j = j.With("progress", J.Obj(("done", p.Done), ("total", p.Total)));
+        return j;
+    }
+
+    // One at a time for each item: what is new of it, until Beetle has all of it.
+    private async void Talk(Item i)
+    {
+        if (i.Told || i.Own || i.Stage == Stage.Starting) return;
+        i.More = true;
+        if (i.Talking) return;
+        i.Talking = true;
+        try
+        {
+            while (i.More && !i.Told)
+            {
+                i.More = false;
+                var now = Now(i);
+                var body = J.Obj(now.Fields.Where(f => !i.Said[f.Key].Equals(f.Value)));
+                var began = i.Started is not null;
+                long next = i.Have;
+                if (began && i.Have < i.Output.End)
+                {
+                    var (from, text, to) = i.Output.Read(i.Have);
+                    body = body.With("seq", from).With("output", text);
+                    if (from > i.Have) body = body.With("gap", true);
+                    next = to;
+                    if (to < i.Output.End) i.More = true;
+                }
+                var last = i.Over && !i.More;
+                if (last)
+                {
+                    if (i.Result is { } r) body = body.With("result", r);
+                    body = body.Merge(J.Obj(("state", i.Stage switch { Stage.Done => "done", Stage.Failed => "failed", Stage.Refused => "refused", _ => i.IsTerminal ? "closed" : "stopped" }), ("exit", i.Exit), ("error", i.Error)));
+                }
+                if (body.Fields.Count == 0) continue;
+                try
+                {
+                    var a = await _api.Post(At(i), body);
+                    i.Said = i.Said.Merge(now);
+                    if (last) { i.Told = true; break; }
+                    if (a.Lo("have") is { } have) { if (have < next && next > i.Have) i.More = true; i.Have = Math.Max(have, 0); }
+                    if (!a.B("go") && !i.Over) { i.Told = true; End(i, Stage.Stopped, "Stopped."); }
+                }
+                catch (ApiError e) when (e.Soft) { i.More = true; await Task.Delay(Retry); }
+                catch (ApiError e) when (e.Status is 401 or 403 or 404) { i.Told = true; if (!i.Over) End(i, Stage.Stopped, e.Message); }
+                catch (ApiError) { i.Told = i.Over; break; }
+            }
+        }
+        finally { i.Talking = false; }
+    }
+
+    // ---------- the end ----------
+
+    private void End(Item i, Stage how, string? why, int? exit = null)
+    {
+        if (i.Over) return;
+        i.Stage = how;
+        i.Error = why;
+        i.Exit = exit;
+        i.Ended = DateTimeOffset.Now;
+        i.Busy = null;
+        i.Waiting = i.Secret = false;
+        i.Stop.Cancel();
+        try { if (exit is null) i.Run?.Kill(); } catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+        Note(i, how switch { Stage.Done => "done", Stage.Failed => "failed", Stage.Refused => "refused", _ => "stopped" }, null, J.Obj(("exit", exit), ("why", why)));
+        Talk(i);
+        Ended?.Invoke(i);
+        Changed?.Invoke();
+    }
+
+    public void StopIt(Item i) => End(i, Stage.Stopped, "They stopped it on this PC.");
+
+    /// <summary>Everything silicons have going on this PC, ended now.</summary>
+    public void StopAll(string why = "They stopped everything on this PC.") { foreach (var i in _items.Values.Where(i => !i.Over && !i.Own).ToList()) End(i, Stage.Stopped, why); }
+    /// <summary>The person's own terminals too: Beetle is closing.</summary>
+    public void CloseAll() { foreach (var i in _items.Values.Where(i => !i.Over).ToList()) End(i, Stage.Stopped, "Beetle was closed on this PC."); }
+
+    /// <summary>After any change of what is allowed: what may not go on ends here, whatever the server says.</summary>
+    public void CheckAgain()
+    {
+        foreach (var i in _items.Values.Where(i => !i.Over && !i.Own).ToList())
+        {
+            if (_may.For(i.Silicon, i.Job.Part) is not { } grant) { End(i, i.Stage == Stage.Asking ? Stage.Refused : Stage.Stopped, "It is not allowed any more."); continue; }
+            // Kept to fewer folders than it was started with.
+            if (grant.Level == Level.Folders && i.Live && (i.IsTerminal || i.Job.IsCommand) && !(i.Confined is { } c && c.All(f => _folders.Inside(f, grant.Folders)))) End(i, Stage.Stopped, "It may use other folders now.");
+        }
+    }
+
+    private void Note(Item i, string what, string? about = null, J? more = null) { if (!i.Own) _log.Note(i.Id, i.Silicon, what, about ?? i.Job.What, J.Obj(("kind", i.Job.Kind), ("cwd", i.Cwd.OrNull()), ("reason", i.Job.Why.OrNull())).Merge(more ?? J.Obj())); }
+
+    private static async Task Quietly(Task t) { try { await t; } catch (ApiError) { } }
+}
+
+/// <summary>A key's name as the server writes it, as a terminal hears it.</summary>
+public static class Keys
+{
+    public static string Bytes(string key) => key switch
+    {
+        "enter" => "\r", "tab" => "\t", "shift-tab" => "\x1b[Z", "esc" => "\x1b", "backspace" => "\x7f", "delete" => "\x1b[3~", "insert" => "\x1b[2~", "space" => " ",
+        "up" => "\x1b[A", "down" => "\x1b[B", "right" => "\x1b[C", "left" => "\x1b[D", "home" => "\x1b[H", "end" => "\x1b[F", "page-up" => "\x1b[5~", "page-down" => "\x1b[6~",
+        "f1" => "\x1bOP", "f2" => "\x1bOQ", "f3" => "\x1bOR", "f4" => "\x1bOS", "f5" => "\x1b[15~", "f6" => "\x1b[17~", "f7" => "\x1b[18~", "f8" => "\x1b[19~", "f9" => "\x1b[20~", "f10" => "\x1b[21~", "f11" => "\x1b[23~", "f12" => "\x1b[24~",
+        "ctrl-space" => "\0",
+        _ when key.StartsWith("ctrl-", StringComparison.Ordinal) && key.Length == 6 => ((char)(char.ToUpperInvariant(key[5]) & 0x1f)).ToString(),
+        _ when key.StartsWith("alt-", StringComparison.Ordinal) && key.Length == 5 => "\x1b" + key[4],
+        _ => "",
+    };
+}

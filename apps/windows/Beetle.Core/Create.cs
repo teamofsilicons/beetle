@@ -1,0 +1,315 @@
+using System.Globalization;
+using System.Text;
+using System.Text.RegularExpressions;
+
+namespace Beetle.Core;
+
+/// <summary>A new silicon's id, by the rules Silicon Accounts and Beetle's web have for it.</summary>
+public static partial class SiliconId
+{
+    public const string Hint = "Its address on Silicon. Can’t be changed later.";
+    public const string Invalid = "Use 3 to 30 lowercase letters, numbers, - or _, starting and ending with a letter or number.";
+    public static bool Valid(string id) => Regex.IsMatch(id, "^[a-z0-9][a-z0-9_-]{1,28}[a-z0-9]$");
+
+    /// <summary>The id a name suggests.</summary>
+    public static string Slug(string name)
+    {
+        var plain = string.Concat(name.ToLowerInvariant().Normalize(NormalizationForm.FormKD).Where(c => CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark));
+        var s = Regex.Replace(plain, "[^a-z0-9]+", "-").TrimStart('-');
+        return (s.Length > 30 ? s[..30] : s).TrimEnd('-');
+    }
+
+    /// <summary>What is typed into the id's box, as it is kept: lowercase, without "si:", anything else a hyphen.</summary>
+    public static string Clean(string typed)
+    {
+        var s = typed.ToLowerInvariant();
+        if (s.StartsWith("si:", StringComparison.Ordinal)) s = s[3..];
+        s = Regex.Replace(s, "[^a-z0-9_-]", "-");
+        return s.Length > 30 ? s[..30] : s;
+    }
+}
+
+public enum StepState { Wait, Run, Done, Bad }
+public sealed record DeployStep(string Key, string Label, StepState State = StepState.Wait, string Detail = "");
+
+/// <summary>Silicon Accounts asking the carbon, once, to let Beetle manage their silicons.</summary>
+public sealed record Approval(string? Code = null, string? Link = null, string? Problem = null);
+
+/// <summary>
+/// A silicon being made, or (with <c>resume</c>) one made earlier and never deployed, being finished:
+/// who it is, then it is deployed with each step shown.
+/// </summary>
+public sealed class Creating(Hub hub, string? resume = null)
+{
+    private Api Api => hub.Api;
+    private bool _touched, _maybeMade, _ran;
+    private int _seq;
+    private TaskCompletionSource<bool>? _approving;
+    private CancellationTokenSource? _approval;
+
+    public string? Resume { get; } = resume;
+    public string Name { get; private set; } = "";
+    public string Handle { get; private set; } = "";
+    public string About { get; set; } = "";
+    public string Seed { get; private set; } = Creature.NewSeed();
+    public (byte[] Data, string Mime)? Photo { get; private set; }
+    public string Hint { get; private set; } = SiliconId.Hint;
+    /// <summary>Null: neither. True: the id is free. False: it can't be used.</summary>
+    public bool? HintGood { get; private set; }
+    public bool IdOk { get; private set; }
+    /// <summary>The advanced level: another time zone, chosen apps and a model.</summary>
+    public string TimeZone { get; set; } = IanaZone();
+    public List<string>? Apps { get; set; }
+    public string? Model { get; set; }
+
+    public SiliconSpec? Spec { get; private set; }
+    public List<DeployStep> Steps { get; private set; } = [];
+    public bool Deploying { get; private set; }
+    public bool Failed { get; private set; }
+    public string? Problem { get; private set; }
+    public List<string> Issues { get; private set; } = [];
+    public bool NeedsHome { get; private set; }
+    public bool IdTaken { get; private set; }
+    public Approval? Asks { get; private set; }
+    public SiliconSpec? Made { get; private set; }
+    /// <summary>Said once it is live: the apps that couldn't be installed.</summary>
+    public string? Missed { get; private set; }
+
+    public bool Ready => Name.Trim().Length > 0 && IdOk;
+    public event Action? Changed;
+    private void Tell() => Changed?.Invoke();
+
+    public static string IanaZone() => TimeZoneInfo.TryConvertWindowsIdToIanaId(TimeZoneInfo.Local.Id, out var iana) ? iana : TimeZoneInfo.Local.Id;
+
+    public async Task Load()
+    {
+        if (Resume is null) return;
+        try { Spec = new SiliconSpec(await Api.Get($"/api/silicons/{Resume.Enc()}")); Problem = null; } catch (ApiError e) { Problem = e.Saying; }
+        Tell();
+    }
+
+    public void Named(string v)
+    {
+        Name = v.Length > 60 ? v[..60] : v;
+        if (!_touched && SiliconId.Slug(Name) is var s && s != Handle) { Handle = s; Check(); }
+        Tell();
+    }
+
+    public void Handled(string v)
+    {
+        var s = SiliconId.Clean(v);
+        if (s == Handle) return;
+        _touched = true;
+        Handle = s;
+        Check();
+    }
+
+    private void Hinted(string text, bool? good = null) { Hint = text; HintGood = good; Tell(); }
+
+    private async void Check()
+    {
+        var mine = ++_seq;
+        IdOk = false;
+        var v = Handle;
+        if (v.Length == 0) { Hinted(SiliconId.Hint); return; }
+        if (!SiliconId.Valid(v)) { Hinted(SiliconId.Invalid, false); return; }
+        Hinted("Checking…");
+        await Task.Delay(350);
+        if (mine != _seq) return;
+        try
+        {
+            var r = await Api.Get($"/api/ids/available?id={$"si:{v}".Enc()}");
+            if (mine != _seq) return;
+            IdOk = r["available"].Flag != false;
+            Hinted(IdOk ? $"si:{v} is free." : r.Said("message") ?? $"si:{v} is taken. Try another.", IdOk);
+        }
+        catch (ApiError)
+        {
+            if (mine != _seq) return;
+            IdOk = true;                       // checked again when the account is made
+            Hinted("Couldn’t check it right now. It’s checked again when you make it.");
+        }
+    }
+
+    /// <summary>Another creature; a chosen photo makes way for the creature it had.</summary>
+    public void Shuffle() { if (Photo is not null) Photo = null; else Seed = Creature.NewSeed(); Tell(); }
+    public void Pick(byte[] data, string mime) { Photo = (data, mime); Tell(); }
+
+    /// <summary>Back to who it is, for another id when this one was taken.</summary>
+    public void Edit()
+    {
+        if (Deploying || Spec is not null) return;
+        if (IdTaken) { IdOk = false; Hint = Problem ?? $"si:{Handle} is taken. Try another."; HintGood = false; }
+        Steps = []; Failed = false; Problem = null; IdTaken = NeedsHome = false;
+        Tell();
+    }
+
+    // ---------- deploying ----------
+
+    private static readonly (string, string)[] All =
+        [("account", "Creating its account"), ("files", "Writing its files"), ("check", "Checking everything"), ("apps", "Installing its apps"), ("start", "Starting it")];
+
+    private static readonly Dictionary<string, string> AppNames = new()
+    {
+        ["dm"] = "Silicon DM", ["ring"] = "Ring", ["beetle-interface"] = "Beetle", ["briefcase"] = "Briefcase", ["write"] = "Write", ["present"] = "Present", ["browser"] = "Browser", ["waveform"] = "Waveform",
+        ["hook"] = "Hook", ["remind"] = "Remind", ["commit"] = "Commit", ["calc"] = "Calc", ["ting"] = "Ting", ["silicon-stream"] = "Stream", ["silicon-accounts"] = "Accounts", ["silicon-apps"] = "Apps",
+    };
+    public static string AppName(string id) => AppNames.GetValueOrDefault(id) ?? id;
+
+    public async Task Deploy()
+    {
+        if (Deploying) return;
+        Deploying = true; Failed = false; Problem = null; Issues = []; NeedsHome = IdTaken = false;
+        Steps = All.Where(s => s.Item1 != "account" || Spec is null).Select(s => new DeployStep(s.Item1, s.Item2)).ToList();
+        Tell();
+        var made = await Run();
+        Deploying = false;
+        if (made is not null) Made = made; else Failed = true;
+        Tell();
+    }
+
+    private void Mark(string key, StepState state, string? detail = null)
+    {
+        var at = Steps.FindIndex(s => s.Key == key);
+        if (at < 0) return;
+        Steps = Steps.Select((s, i) => i < at && s.State != StepState.Bad ? s with { State = StepState.Done, Detail = "" } : i == at ? s with { State = state, Detail = detail ?? s.Detail } : s).ToList();
+        Tell();
+    }
+
+    private SiliconSpec? Fail(string key, string text, List<string>? lines = null) { Mark(key, StepState.Bad); Problem = text; Issues = lines ?? []; Tell(); return null; }
+
+    private async Task<SiliconSpec?> Run()
+    {
+        var s = Spec;
+        if (s is null)
+        {
+            Mark("account", StepState.Run);
+            try
+            {
+                s = await AlreadyMade() ?? new SiliconSpec(await Approved(() => Api.Post("/api/silicons", J.Obj(("handle", Handle), ("displayName", Name.Trim()), ("description", About.Trim()), ("timezone", TimeZone), ("pfpSeed", Seed)))));
+            }
+            catch (ApiError e)
+            {
+                _maybeMade |= e.Offline;
+                NeedsHome = e.Code == "home_not_ready";
+                IdTaken = e.Code == "exists";
+                return Fail("account", e.Saying);
+            }
+            Spec = s;
+            if (s.Raw.Said("seed") is { } kept) Seed = kept;
+            _ = hub.Repo.LoadRail();
+            if (Photo is { } p)
+            {
+                try { s = Spec = new SiliconSpec(await Approved(() => Api.Upload($"/api/silicons/{s.Handle.Enc()}/photo", p.Mime, "photo", new MemoryStream(p.Data), default, null, "PUT"))); }
+                catch (ApiError e) { hub.Say($"{e.Message} You can add its photo later in its settings."); }
+            }
+            if (Apps is not null || Model is not null)
+            {
+                try { s = Spec = new SiliconSpec(await Api.Patch($"/api/silicons/{s.Handle.Enc()}", J.Obj(("apps", Apps is null ? null : J.Texts(Apps)), ("models", Model is null ? null : J.Obj(("default", Model)))))); }
+                catch (ApiError e) { hub.Say($"{e.Message} It was made with the usual apps and model; change them in its settings."); }
+            }
+        }
+        var at = $"/api/silicons/{s.Handle.Enc()}";
+        Mark("files", StepState.Run);
+        _ran = false;
+        using var follow = new CancellationTokenSource();
+        _ = Follow(at, follow.Token);
+        J r;
+        try { r = await Approved(() => Api.Request("POST", $"{at}/deploy", J.Obj(), default, 900)); }
+        catch (ApiError e)
+        {
+            // The line dropped while it was deploying: it may have got there all the same.
+            var there = e.Offline ? await Settled(at) : null;
+            follow.Cancel();
+            if (there is null) return Fail(Steps.FirstOrDefault(x => x.State == StepState.Run)?.Key ?? "files", e.Saying);
+            Finished();
+            return there;
+        }
+        follow.Cancel();
+        if (!r.B("ok")) return Fail("check", "Its files didn’t pass the check, so it wasn’t started.", r["check"]["issues"].Items.Select(x => x.S("message")).Where(x => x.Length > 0).Take(4).ToList());
+        Finished();
+        var missing = r["apps"].Items.Where(x => x.IsObject && !x.B("ok")).Select(x => AppName(x.S("app"))).ToList();
+        if (missing.Count > 0) Missed = $"It’s running, but {Words.Listed(missing)} couldn’t be installed.";
+        return r.Opt("silicon", x => new SiliconSpec(x)) ?? s;
+    }
+
+    private async Task Follow(string at, CancellationToken ct)
+    {
+        try
+        {
+            await foreach (var ev in Api.Stream($"{at}/events", ct))
+            {
+                if (ct.IsCancellationRequested) return;
+                if (ev.Type != "deploy" || ev.So("step") is not { } step) continue;
+                if (step == "done") { _ran = true; continue; }
+                var d = ev.S("detail");
+                Mark(step, StepState.Run, step == "apps" && d.StartsWith("Installing ", StringComparison.Ordinal) ? AppName(d[11..].Trim().TrimEnd('…')) : null);
+            }
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    private void Finished() { Steps = Steps.Select(s => s with { State = StepState.Done, Detail = "" }).ToList(); Tell(); }
+
+    /// <summary>One this PC asked for and never heard back about: it is there to deploy, not to make again.</summary>
+    private async Task<SiliconSpec?> AlreadyMade()
+    {
+        if (!_maybeMade) return null;
+        try { var s = new SiliconSpec(await Api.Get($"/api/silicons/{Handle.Enc()}")); return s is { Stage: "setup", Role: "custodian" } ? s : null; } catch (ApiError) { return null; }
+    }
+
+    private async Task<SiliconSpec?> Settled(string at)
+    {
+        for (var i = 0; i < 6; i++)
+        {
+            await Task.Delay(2500);
+            try { var s = new SiliconSpec(await Api.Get(at)); if (s.Stage == "deployed" && (_ran || s.State == "running")) return s; } catch (ApiError) { }
+        }
+        return null;
+    }
+
+    // ---------- the one approval Silicon Accounts may ask for ----------
+
+    private async Task<J> Approved(Func<Task<J>> ask)
+    {
+        try { return await ask(); }
+        catch (ApiError e) when (e.Code == "needs_account_approval")
+        {
+            _approving = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            BeginApproval();
+            var ok = await _approving.Task;
+            _approval?.Cancel();
+            Asks = null;
+            Tell();
+            if (!ok) throw;
+            return await ask();
+        }
+    }
+
+    public async void BeginApproval()
+    {
+        _approval?.Cancel();
+        var stop = _approval = new CancellationTokenSource();
+        Asks = new Approval();
+        Tell();
+        try
+        {
+            var d = await Api.Post("/api/auth/manage/start");
+            Asks = new Approval(d.So("user_code"), d.Said("verification_uri_complete") ?? d.So("verification_uri"));
+            Tell();
+            var until = DateTimeOffset.UtcNow.AddSeconds(d.Io("expires_in") ?? 600);
+            while (DateTimeOffset.UtcNow < until)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(Math.Max(2, d.Io("interval") ?? 5)), stop.Token);
+                try { if ((await Api.Post("/api/auth/manage/poll", J.Obj(("handle", d.So("handle"))))).S("status") == "done") { _approving?.TrySetResult(true); return; } }
+                catch (ApiError e) when (e.Offline) { }
+            }
+            Asks = new Approval(Problem: "That approval expired.");
+        }
+        catch (OperationCanceledException) { return; }
+        catch (ApiError e) { Asks = new Approval(Problem: e.Saying); }
+        Tell();
+    }
+
+    public void CloseApproval() => _approving?.TrySetResult(false);
+}
