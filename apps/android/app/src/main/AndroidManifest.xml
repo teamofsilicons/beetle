@@ -1,0 +1,330 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Voice notes and calls. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_PHONE_CALL" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <!-- A call's foreground service is a phone call's: Android 14 asks for this (granted at install). -->
+    <uses-permission android:name="android.permission.MANAGE_OWN_CALLS" />
+    <!-- Phone tools a carbon turns on for their silicons: where they are, places, and rules. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <!-- Rules on Bluetooth devices (the car, headphones), once the carbon allows "Nearby devices". -->
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <!-- Rules on Wi-Fi networks (home, the office): the name of the network the phone is on. Android
+         tells it only with precise location, all the time, which the carbon allows above. -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <!-- Alarms and timers a silicon offers, set in the phone's own clock app with a tap. -->
+    <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
+    <!-- Live Updates: a silicon at work on the carbon's message, followed from the status bar. -->
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING" />
+
+    <!-- Beetle is audio only: drop what LiveKit's video and screen-share support would add. -->
+    <uses-permission android:name="android.permission.CAMERA" tools:node="remove" tools:ignore="PermissionImpliesUnsupportedChromeOsHardware" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" tools:node="remove" />
+
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <uses-feature android:name="android.hardware.location.gps" android:required="false" />
+    <uses-feature android:name="android.hardware.telephony" android:required="false" />
+    <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
+    <uses-feature android:name="android.hardware.wifi" android:required="false" />
+
+    <queries>
+        <!-- Custom Tabs: a browser that can host the Silicon Accounts sign-in page. -->
+        <intent>
+            <action android:name="android.support.customtabs.action.CustomTabsService" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="https" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:mimeType="*/*" />
+        </intent>
+        <!-- Silicon Ring's own app: when it is here, it rings for calls instead of Beetle. -->
+        <package android:name="com.teamofsilicons.ring" />
+    </queries>
+
+    <application
+        android:name=".BeetleApp"
+        android:allowBackup="false"
+        android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:networkSecurityConfig="@xml/network_security_config"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.Beetle"
+        tools:targetApi="36">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:theme="@style/Theme.Beetle.Starting"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- Beetle hands the sign-in back here: <package>://signed-in?code=… (the debug build has its own). -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="${applicationId}" android:host="signed-in" />
+            </intent-filter>
+            <!-- Shared from any app: to a chat picked in Beetle, or straight to one from the share sheet's
+                 row of conversations (res/xml/shortcuts.xml). -->
+            <!-- Any kind at all, one or many: a kind left out here (several text files or contacts, a mail,
+                 a font, a 3D model) is a share sheet without Beetle in it. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity>
+
+        <!-- A chat floating over other apps (a bubble). -->
+        <activity
+            android:name=".conv.BubbleActivity"
+            android:exported="false"
+            android:allowEmbedded="true"
+            android:resizeableActivity="true"
+            android:documentLaunchMode="always"
+            android:windowSoftInputMode="adjustResize"
+            android:label="@string/app_name" />
+
+        <!-- A silicon over whatever is on screen: the phone's assistant, "Ask Beetle" on selected
+             text in any app (with Replace where the text can change), the Quick Settings tile. -->
+        <activity
+            android:name=".ask.AskActivity"
+            android:exported="true"
+            android:label="Ask Beetle"
+            android:theme="@style/Theme.Beetle.Ask"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTop"
+            android:taskAffinity="com.teamofsilicons.beetle.ask"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.ASSIST" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter android:label="Ask Beetle">
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
+        <service
+            android:name=".ask.AskTile"
+            android:exported="true"
+            android:label="Ask"
+            android:icon="@drawable/ic_ask"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <!-- A widget one of the carbon's silicons keeps up to date: which one it shows is picked as it
+             goes on the home screen (or later, from its settings); taps go back to the silicon. -->
+        <receiver
+            android:name=".widget.SiliconWidgetReceiver"
+            android:exported="true"
+            android:label="Silicon widget">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_silicon" />
+        </receiver>
+
+        <activity
+            android:name=".widget.WidgetChooser"
+            android:exported="true"
+            android:theme="@style/Theme.Beetle.Ask"
+            android:excludeFromRecents="true"
+            android:taskAffinity="com.teamofsilicons.beetle.widgets">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".widget.PinActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Beetle.Clear"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity="com.teamofsilicons.beetle.pin" />
+
+        <receiver
+            android:name=".widget.SiliconWidgetEvents"
+            android:exported="false" />
+
+        <service
+            android:name=".ui.chat.VoiceService"
+            android:exported="false"
+            android:foregroundServiceType="microphone|mediaPlayback" />
+
+        <service
+            android:name=".live.WorkingService"
+            android:exported="false"
+            android:foregroundServiceType="remoteMessaging" />
+
+        <activity
+            android:name=".call.CallActivity"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:taskAffinity="com.teamofsilicons.beetle.call"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:theme="@style/Theme.Beetle" />
+
+        <service
+            android:name=".call.CallService"
+            android:exported="false"
+            android:foregroundServiceType="phoneCall|microphone" />
+
+        <receiver
+            android:name=".call.CallActionReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".notify.ReplyReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".notify.ReadReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".phone.GeofenceReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".phone.AlarmReceiver"
+            android:exported="false" />
+
+        <!-- Bluetooth connections, for rules on a device; only Android sends these (protected broadcasts). -->
+        <receiver
+            android:name=".phone.BluetoothReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.bluetooth.device.action.ACL_CONNECTED" />
+                <action android:name="android.bluetooth.device.action.ACL_DISCONNECTED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- The phone got on Wi-Fi, for rules on a network: sent by Android to Beetle's own PendingIntent. -->
+        <receiver
+            android:name=".phone.WifiReceiver"
+            android:exported="false" />
+
+        <!-- "Not now" to what a silicon asked to use, from its notification. -->
+        <receiver
+            android:name=".phone.AccessReceiver"
+            android:exported="false" />
+
+        <!-- What a silicon asks on the phone: a question's answers, a photo, an alarm or timer. -->
+        <receiver
+            android:name=".phone.AnswerReceiver"
+            android:exported="false" />
+
+        <activity
+            android:name=".phone.PhotoActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Beetle.Clear"
+            android:excludeFromRecents="true"
+            android:taskAffinity="com.teamofsilicons.beetle.photo" />
+
+        <activity
+            android:name=".phone.ClockActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Beetle.Clear"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity="com.teamofsilicons.beetle.clock" />
+
+        <receiver
+            android:name=".phone.BootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
+            </intent-filter>
+        </receiver>
+
+        <service
+            android:name=".push.PushService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
+        <service
+            android:name="io.livekit.android.room.track.screencapture.ScreenCaptureService"
+            tools:node="remove" />
+
+        <!-- Beetle sends no telemetry: every Firebase collection switch stays off. The push token
+             is made at runtime, only while signed in. -->
+        <meta-data android:name="firebase_data_collection_default_enabled" android:value="false" />
+        <meta-data android:name="firebase_analytics_collection_deactivated" android:value="true" />
+        <meta-data android:name="firebase_analytics_collection_enabled" android:value="false" />
+        <meta-data android:name="google_analytics_adid_collection_enabled" android:value="false" />
+        <meta-data android:name="firebase_messaging_auto_init_enabled" android:value="false" />
+        <meta-data android:name="delivery_metrics_exported_to_big_query_enabled" android:value="false" />
+        <meta-data android:name="firebase_crashlytics_collection_enabled" android:value="false" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@drawable/ic_stat_beetle" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="messages" />
+        <!-- Messages read out and answered by voice in the car (Android Auto). -->
+        <meta-data
+            android:name="com.google.android.gms.car.application"
+            android:resource="@xml/automotive_app_desc" />
+    </application>
+</manifest>

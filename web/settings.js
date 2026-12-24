@@ -1,6 +1,5 @@
-// A silicon's settings. Its custodian can change its name, photo and description, its apps, and
-// the model each of its minds uses. What it is made from (its base and genes) is fixed; the Info
-// page shows all of it, to read.
+// A silicon's settings. Its custodian can change its name, photo and description, its apps, its
+// models, and the managed DNA entries each mind reads. The selected base and genes stay fixed.
 // The shell calls settingsPage(ctx, main, s, section) with
 // ctx = { me, home, silicons, go, events, onLeave, patch, dropped, share(s) }.
 import { api, h, icon, avatar, toast, oops, spinner, field, modal, debounce, ago } from './ui.js';
@@ -16,6 +15,7 @@ const saying = (e) => (e.hint ? `${e.message} ${e.hint}` : e.message || String(e
 const SECTIONS = [
   ['general', 'General', 'identification-card'],
   ['models', 'Models', 'brain'],
+  ['dna', 'DNA', 'file-code'],
   ['apps', 'Apps', 'squares-four'],
   ['share', 'Share', 'share-network'],
   ['info', 'Info', 'info'],
@@ -109,6 +109,7 @@ export async function settingsPage(ctx, main, s, section = '') {
   function draw() {
     if (current === 'general') body.replaceChildren(head('General'), general(e));
     else if (current === 'models') body.replaceChildren(head('Models'), models(e));
+    else if (current === 'dna') body.replaceChildren(head('DNA'), dna(e));
     else if (current === 'apps') body.replaceChildren(head('Apps'), apps(e));
     else if (current === 'info') body.replaceChildren(head('Info'), info(e));
     else if (current === 'logs') body.replaceChildren(head('Logs'), logsPanel(e));
@@ -439,6 +440,41 @@ function models(e) {
   }
   loadCatalog();
   return box;
+}
+
+// ---------- DNA ----------
+
+function dna(e) {
+  const { s } = e;
+  const minds = Array.isArray(s.isis) ? s.isis : [];
+  if (!minds.length) return h('p', { class: 'note' }, 'This silicon has no managed minds to edit.');
+  const manual = s.fileMode === 'manual';
+  const areas = new Map();
+  const cards = minds.map((isi) => {
+    const [title, about] = MINDS[isi.name] || [isi.name, 'Instructions read by this mind.'];
+    const area = h('textarea', { class: 'textarea mono', rows: '6', spellcheck: 'false', disabled: manual, 'aria-label': `DNA for ${isi.name}` });
+    area.value = (isi.dna || []).join('\n');
+    areas.set(isi.name, area);
+    return h('div', { class: 'card stack' },
+      h('div', { class: 'row between' }, h('div', {}, h('h2', {}, title), h('p', { class: 'field-hint' }, about)), h('span', { class: 'badge' }, isi.name)),
+      field('One DNA entry per line', area, 'Paths, quoted instructions, or commands beginning with !.'),
+    );
+  });
+  const saved = h('span', { class: 'field-hint saved', 'aria-live': 'polite' });
+  const save = h('button', { class: 'btn primary', type: 'button', disabled: manual }, 'Save DNA');
+  save.addEventListener('click', async () => {
+    save.disabled = true;
+    save.replaceChildren(h('span', { class: 'spin' }), 'Saving…');
+    const edits = Object.fromEntries([...areas].map(([name, area]) => [name, area.value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean)]));
+    const ok = await e.save({ dna: edits });
+    save.replaceChildren('Save DNA');
+    save.disabled = manual;
+    if (ok) { saved.textContent = 'Saved'; setTimeout(() => { saved.textContent = ''; }, 1600); }
+  });
+  return h('div', { class: 'stack' },
+    h('p', { class: 'note' }, manual ? 'This silicon has a hand-written file. Edit that file directly to change its DNA.' : 'These instructions are added to each mind when Beetle writes the silicon file. Beetle keeps its own interface prompt and selected genes in place.'),
+    ...cards,
+    h('div', { class: 'row' }, save, saved));
 }
 
 // ---------- apps ----------

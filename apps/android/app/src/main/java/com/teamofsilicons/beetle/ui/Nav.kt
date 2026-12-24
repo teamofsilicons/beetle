@@ -1,0 +1,61 @@
+package com.teamofsilicons.beetle.ui
+
+import androidx.compose.runtime.mutableStateListOf
+
+/** Where the carbon is in the app. */
+sealed interface Screen {
+    data object Chats : Screen
+    data class Chat(val key: String) : Screen
+    data object NewChat : Screen
+    data object NewGroup : Screen
+    /** Making a silicon; with [resume], finishing one that was made and never deployed. [visit] tells one opening from the next. */
+    data class NewSilicon(val resume: String? = null, val visit: Long = 0) : Screen
+    data object Usage : Screen
+    data object Settings : Screen
+    data object PhoneTools : Screen
+    data object HomeSetup : Screen
+    data class Info(val key: String) : Screen
+    /** A silicon's custodian's pages: what each mind runs on, its apps, what it is made of, its logs. */
+    data class Minds(val handle: String) : Screen
+    data class SiliconApps(val handle: String) : Screen
+    data class Facts(val handle: String) : Screen
+    data class Logs(val handle: String) : Screen
+    /** What another app shared, waiting for the chat it goes to. */
+    data object ShareTo : Screen
+}
+
+/** A plain back stack: the list at the bottom, each page on top of the one it was opened from. */
+class Nav(start: Screen = Screen.Chats) {
+    val stack = mutableStateListOf<Screen>(start)
+    val top: Screen get() = stack.last()
+
+    /** Hears each page as it leaves the stack, however it left. */
+    var onGone: ((Screen) -> Unit)? = null
+
+    private fun pop() { onGone?.invoke(stack.removeAt(stack.lastIndex)) }
+
+    fun go(s: Screen) {
+        if (stack.last() == s) return
+        // Opening a chat that is already open somewhere below goes back to it.
+        val at = stack.indexOf(s)
+        if (at >= 0) { while (stack.size > at + 1) pop(); return }
+        stack.add(s)
+    }
+
+    /** Opens a chat on top of the list, whatever was open. */
+    fun openChat(key: String) {
+        while (stack.size > 1) pop()
+        stack.add(Screen.Chat(key))
+    }
+
+    /** A silicon's chat, or the page that finishes one that was never deployed. */
+    fun openSilicon(key: String, unfinished: Boolean) {
+        if (unfinished) go(Screen.NewSilicon(resume = key.removePrefix("s:"), visit = System.nanoTime())) else go(Screen.Chat(key))
+    }
+
+    fun back(): Boolean {
+        if (stack.size <= 1) return false
+        pop()
+        return true
+    }
+}

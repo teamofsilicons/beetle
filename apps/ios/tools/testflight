@@ -1,0 +1,20 @@
+#!/bin/sh
+# Archives Beetle in Release and uploads it to TestFlight (App Store Connect app "Silicon Beetle").
+# Every upload needs a new build number: bump CURRENT_PROJECT_VERSION in project.yml first.
+# Needs the team's App Store Connect key in ~/.appstoreconnect/private_keys/ and its issuer ID in
+# secrets/asc-issuer. Logs go to build/archive.log and build/export.log.
+set -e
+cd "$(dirname "$0")/.."
+K=$(ls ~/.appstoreconnect/private_keys/AuthKey_*.p8 | head -1)
+KID=$(basename "$K" .p8 | sed 's/AuthKey_//')
+ISS=$(cat secrets/asc-issuer)
+xcodegen >/dev/null
+rm -rf build/Beetle.xcarchive build/export
+xcodebuild -project Beetle.xcodeproj -scheme Beetle -configuration Release -destination 'generic/platform=iOS' \
+  -archivePath build/Beetle.xcarchive -derivedDataPath build/dd-archive -allowProvisioningUpdates \
+  -authenticationKeyPath "$K" -authenticationKeyID "$KID" -authenticationKeyIssuerID "$ISS" -jobs 5 archive > build/archive.log 2>&1
+tail -2 build/archive.log
+xcodebuild -exportArchive -archivePath build/Beetle.xcarchive -exportOptionsPlist tools/export-appstore.plist -exportPath build/export \
+  -allowProvisioningUpdates -authenticationKeyPath "$K" -authenticationKeyID "$KID" -authenticationKeyIssuerID "$ISS" > build/export.log 2>&1
+tail -2 build/export.log
+echo "After the public group receives the build, run node tools/ios-release.mjs and deploy the updated web/ios/version.json."

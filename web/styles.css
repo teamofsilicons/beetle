@@ -152,9 +152,12 @@ html.narrow .side-grip { display: none; }
 .side-search input:focus { border-color: var(--foreground); }
 .side-search input::-webkit-search-cancel-button { display: none; }
 .side-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 2px 8px 12px; }
-.side-filter { display: flex; align-items: center; gap: 3px; padding: 0 18px 4px; color: var(--text-muted); }
+.side-filter { display: flex; align-items: flex-start; gap: 6px; padding: 0 12px 6px 18px; color: var(--text-muted); }
 .side-filter .ic { font-size: 15px; }
-.side-filter select { color: inherit; font: inherit; font-size: 13px; font-weight: 500; height: 28px; background: none; border: none; cursor: pointer; }
+.side-filter-pills { display: flex; min-width: 0; gap: 4px; overflow-x: auto; scrollbar-width: none; }
+.side-filter-pills::-webkit-scrollbar { display: none; }
+.side-filter-pill { flex: none; height: 28px; padding: 0 9px; border: 1px solid transparent; border-radius: var(--radius-full); background: none; color: inherit; font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; white-space: nowrap; }
+.side-filter-pill[aria-pressed="true"] { border-color: var(--border); background: var(--surface); color: var(--foreground); box-shadow: var(--shadow-subtle); }
 .side-filter:focus-within, .side-filter:hover { color: var(--foreground); }
 .side-label { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 6px 0 10px; color: var(--text-muted); font-size: 12px; font-weight: 500; letter-spacing: 0; }
 .side-label .side-title { min-width: 0; margin: 0 auto 0 0; color: inherit; font: inherit; letter-spacing: inherit; }
@@ -720,7 +723,7 @@ html.narrow .main[data-showing="pages"]:has(> .pages > .settings) > .page-bar { 
 /* ---------- touch: room for a finger ---------- */
 @media (pointer: coarse) {
   .side-label { height: 36px; }
-  .side-filter select { height: 36px; }
+  .side-filter-pill { height: 36px; }
   .side-more { height: 36px; }
   .foot-row { min-height: 44px; }
   .menu button { min-height: 44px; }

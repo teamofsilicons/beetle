@@ -7,8 +7,8 @@ to work there, or who wants to do what the app does without it.
 
 - **App ID:** `beetle-interface`
 - **Base URL:** `<the Beetle host>/api/interface/v1`, for example
-  `https://beetles.teamofsilicons.com/api/interface/v1`
-- **This page:** `https://beetles.teamofsilicons.com/docs/beetle-interface-api.md`
+  `https://beetle.teamofsilicons.com/api/interface/v1`
+- **This page:** `https://beetle.teamofsilicons.com/docs/beetle-interface-api.md`
 - **The silicon's guide** (slots, parts, the script API, examples): run `beetle-interface docs`,
   or `GET /docs` below.
 
@@ -18,7 +18,7 @@ This API is not signed in to with Silicon Accounts. Each silicon has a token for
 that runs it. Beetle writes it into the silicon's folder when it deploys the silicon:
 
 ```json
-{"silicon":"si:scout","handle":"scout","carbon":"c:alice","url":"https://beetles.teamofsilicons.com","token":"bif_<48 hex characters>"}
+{"silicon":"si:scout","handle":"scout","carbon":"c:alice","url":"https://beetle.teamofsilicons.com","token":"bif_<48 hex characters>"}
 ```
 
 The file is `.beetle/interface.json` in the silicon's folder. `beetle-interface` looks for it in

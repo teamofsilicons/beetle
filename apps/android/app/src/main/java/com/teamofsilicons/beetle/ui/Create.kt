@@ -1,0 +1,708 @@
+package com.teamofsilicons.beetle.ui
+
+import android.content.Context
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.viewModel
+import coil3.compose.AsyncImage
+import com.teamofsilicons.beetle.Beetle
+import com.teamofsilicons.beetle.data.SiliconId
+import com.teamofsilicons.beetle.data.SiliconSpec
+import com.teamofsilicons.beetle.data.arr
+import com.teamofsilicons.beetle.data.bool
+import com.teamofsilicons.beetle.data.decode
+import com.teamofsilicons.beetle.data.json
+import com.teamofsilicons.beetle.data.long
+import com.teamofsilicons.beetle.data.obj
+import com.teamofsilicons.beetle.data.str
+import com.teamofsilicons.beetle.data.type
+import com.teamofsilicons.beetle.feel.Feel
+import com.teamofsilicons.beetle.net.Api
+import com.teamofsilicons.beetle.net.ApiError
+import com.teamofsilicons.beetle.ui.chat.Links
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.jsonObject
+import java.util.TimeZone
+
+// Making a silicon from the phone, as the web does (web/create.js): one page to say who it is, one
+// to check it, then it is deployed with each step shown. It gets the usual apps and models; they
+// can be changed later.
+
+enum class StepState { Wait, Run, Done, Bad }
+
+class DeployStep(val key: String, val label: String) {
+    var state by mutableStateOf(StepState.Wait)
+    var detail by mutableStateOf("")
+}
+
+/** Silicon Accounts asking the carbon, once, to let Beetle manage their silicons (web/app.js setApprover). */
+class Approval {
+    var code by mutableStateOf<String?>(null)
+    var link by mutableStateOf<String?>(null)
+    var problem by mutableStateOf<String?>(null)
+    internal val answer = CompletableDeferred<Boolean>()
+    internal var job: Job? = null
+}
+
+enum class HintTone { Plain, Good, Bad }
+
+/** A silicon being made (or, with [resume], one made earlier and never deployed, being finished). */
+class CreateModel(val resume: String?) : ViewModel() {
+    private val api = Beetle.api
+
+    var page by mutableIntStateOf(if (resume != null) 2 else 1)
+    var name by mutableStateOf("")
+        private set
+    var handle by mutableStateOf("")
+        private set
+    var about by mutableStateOf("")
+        private set
+    private var touched = false
+
+    /** Its creature, kept through Back and Continue: the server draws the same one from this seed. */
+    var seed by mutableStateOf(Creature.newSeed())
+        private set
+    var photo by mutableStateOf<Uri?>(null)
+        private set
+    private var photoBytes: ByteArray? = null
+    private var photoMime: String? = null
+
+    var hint by mutableStateOf(SiliconId.HINT)
+        private set
+    var hintTone by mutableStateOf(HintTone.Plain)
+        private set
+    var idOk by mutableStateOf(false)
+        private set
+    val canContinue: Boolean get() = name.isNotBlank() && idOk
+
+    /** The silicon once its account is there: from then on, trying again only deploys it. */
+    var spec by mutableStateOf<SiliconSpec?>(null)
+        private set
+    var loading by mutableStateOf(resume != null)
+        private set
+    var loadProblem by mutableStateOf<String?>(null)
+        private set
+
+    val steps = mutableStateListOf<DeployStep>()
+    var deploying by mutableStateOf(false)
+        private set
+    var failed by mutableStateOf(false)
+        private set
+    var problem by mutableStateOf<String?>(null)
+        private set
+    var issues by mutableStateOf<List<String>>(emptyList())
+        private set
+    /** Their Home has no model account yet: the way to set it up is offered. */
+    var needsHome by mutableStateOf(false)
+        private set
+    /** The id was taken after all: back to the first page to pick another. */
+    var idTaken by mutableStateOf(false)
+        private set
+    var approval by mutableStateOf<Approval?>(null)
+        private set
+    /** Deployed and running: the screen opens its chat. */
+    var done by mutableStateOf<SiliconSpec?>(null)
+        private set
+    var notice by mutableStateOf<String?>(null)
+    /** Said once it is live, in place of the hello: the apps that couldn't be installed. */
+    var missed: String? = null
+
+    private var seq = 0
+    private var checking: Job? = null
+    /** The request that makes its account was cut off: it may have been made all the same. */
+    private var maybeMade = false
+
+    init {
+        if (resume != null) viewModelScope.launch { load() }
+    }
+
+    suspend fun load() {
+        val h = resume ?: return
+        loading = true
+        loadProblem = null
+        try { spec = api.get("/api/silicons/${Api.enc(h)}").decode<SiliconSpec>() } catch (e: ApiError) { loadProblem = e.saying }
+        loading = false
+    }
+
+    // ---------- who it is ----------
+
+    fun named(v: String) {
+        name = v.take(60)
+        if (!touched) { handle = SiliconId.slug(name); onId() }
+    }
+
+    fun handled(v: String) {
+        touched = true
+        handle = SiliconId.clean(v)
+        onId()
+    }
+
+    fun described(v: String) { about = v.take(400) }
+
+    private fun hinted(text: String, tone: HintTone = HintTone.Plain) { hint = text; hintTone = tone }
+
+    /** The id changed: its shape is checked here, and whether it is free with Silicon Accounts, a moment after the last key. */
+    private fun onId() {
+        seq += 1
+        idOk = false
+        checking?.cancel()
+        val v = handle.trim()
+        when {
+            v.isEmpty() -> hinted(SiliconId.HINT)
+            !SiliconId.valid(v) -> hinted(SiliconId.INVALID, HintTone.Bad)
+            else -> {
+                hinted("Checking…")
+                val mine = seq
+                checking = viewModelScope.launch {
+                    delay(350)
+                    try {
+                        val r = api.get("/api/ids/available?id=${Api.enc("si:$v")}").jsonObject
+                        if (mine != seq) return@launch
+                        idOk = (r["available"] as? JsonPrimitive)?.booleanOrNull != false
+                        if (idOk) hinted("si:$v is free.", HintTone.Good) else hinted(r.str("message") ?: "si:$v is taken. Try another.", HintTone.Bad)
+                    } catch (e: ApiError) {
+                        if (mine != seq) return@launch
+                        idOk = true                                  // it is checked again when the account is made
+                        hinted("Couldn’t check it right now. It’s checked again when you deploy.")
+                    }
+                }
+            }
+        }
+    }
+
+    /** Another creature; a chosen photo makes way for the creature it had. */
+    fun shuffle() {
+        if (photo != null) { photo = null; photoBytes = null; photoMime = null } else seed = Creature.newSeed()
+        Feel.tick()
+    }
+
+    /** A photo picked instead of the creature: kept to upload once the silicon exists. */
+    fun pick(context: Context, uri: Uri) {
+        val mime = context.contentResolver.getType(uri)
+        if (mime !in SiliconId.PHOTO_TYPES) { notice = "Use a PNG, JPEG, WebP or GIF."; return }
+        val bytes = runCatching { context.contentResolver.openInputStream(uri)?.use { it.readNBytesCompat(SiliconId.PHOTO_MAX + 1) } }.getOrNull()
+        if (bytes == null) { notice = "That photo can’t be read."; return }
+        if (bytes.size > SiliconId.PHOTO_MAX) { notice = "That photo is over 2 MB. Choose a smaller one."; return }
+        // A file that can't be drawn (cut off, or not a picture at all) isn't taken: every app would show it broken.
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth <= 0) { notice = "That file isn’t a photo Beetle can show."; return }
+        photo = uri
+        photoBytes = bytes
+        photoMime = mime
+    }
+
+    fun review() {
+        name = name.trim()
+        about = about.trim()
+        page = 2
+    }
+
+    /** Back to the first page: to change something, or for another id when this one was taken. */
+    fun edit() {
+        if (deploying || spec != null) return
+        if (idTaken) { idOk = false; hinted(problem ?: "si:$handle is taken. Try another.", HintTone.Bad) }
+        steps.clear()
+        failed = false
+        problem = null
+        idTaken = false
+        needsHome = false
+        page = 1
+    }
+
+    // ---------- deploying, with each step shown ----------
+
+    fun deploy() {
+        if (deploying) return
+        deploying = true
+        failed = false
+        problem = null
+        issues = emptyList()
+        needsHome = false
+        idTaken = false
+        steps.clear()
+        steps.addAll(STEPS.filter { (k, _) -> k != "account" || spec == null }.map { (k, label) -> DeployStep(k, label) })
+        viewModelScope.launch {
+            val made = run()
+            deploying = false
+            if (made != null) done = made else failed = true
+        }
+    }
+
+    private fun mark(key: String, state: StepState, detail: String? = null) {
+        val at = steps.indexOfFirst { it.key == key }
+        steps.forEachIndexed { i, s -> if (at >= 0 && i < at && s.state != StepState.Bad) s.state = StepState.Done }
+        val step = steps.getOrNull(at) ?: return
+        step.state = state
+        if (detail != null) step.detail = detail
+    }
+
+    private fun fail(key: String, text: String, lines: List<String> = emptyList()): SiliconSpec? {
+        mark(key, StepState.Bad)
+        problem = text
+        issues = lines
+        return null
+    }
+
+    private suspend fun run(): SiliconSpec? {
+        var s = spec
+        if (s == null) {
+            mark("account", StepState.Run)
+            try {
+                s = alreadyMade() ?: approved {
+                    api.post("/api/silicons", json("handle" to handle, "displayName" to name, "description" to about, "timezone" to TimeZone.getDefault().id, "pfpSeed" to seed)).decode<SiliconSpec>()
+                }
+            } catch (e: ApiError) {
+                if (e.offline) maybeMade = true
+                needsHome = e.code == "home_not_ready"
+                idTaken = e.code == "exists"
+                return fail("account", e.saying)
+            }
+            spec = s
+            // The seed Beetle kept is the one its creature is drawn from (it picks another for a grey one).
+            s.seed?.takeIf { it.isNotBlank() }?.let { seed = it }
+            viewModelScope.launch { Beetle.repo.loadRail(); Beetle.repo.loadSilicons() }
+            val bytes = photoBytes
+            if (bytes != null) {
+                try {
+                    s = approved { api.upload("/api/silicons/${Api.enc(s!!.handle)}/photo", photoMime ?: "image/jpeg", "photo", bytes.size.toLong(), method = "PUT") { bytes.inputStream() }.decode<SiliconSpec>() }
+                    spec = s
+                } catch (e: ApiError) {
+                    notice = "${e.message} You can add it later on a computer."
+                }
+            }
+        }
+        val made = s!!
+        val base = "/api/silicons/${Api.enc(made.handle)}"
+        mark("files", StepState.Run)
+        var ran = false
+        val follow = viewModelScope.launch {
+            api.stream("$base/events").collect { ev ->
+                if (ev.type != "deploy") return@collect
+                val step = ev.str("step") ?: return@collect
+                if (step == "done") { ran = true; return@collect }
+                val detail = ev.str("detail").orEmpty()
+                mark(step, StepState.Run, if (step == "apps" && detail.startsWith("Installing ")) detail.removePrefix("Installing ").trim().removeSuffix("…") else null)
+            }
+        }
+        val r: JsonObject
+        try {
+            r = approved { api.request("POST", "$base/deploy", json(), slow = true).jsonObject }
+        } catch (e: ApiError) {
+            // The line dropped while it was deploying: it may have got there all the same.
+            val there = if (e.offline) settled(base) { ran } else null
+            follow.cancel()
+            if (there != null) { finished(); return there }
+            return fail(steps.firstOrNull { it.state == StepState.Run }?.key ?: "files", e.saying)
+        }
+        follow.cancel()
+        if (!r.bool("ok")) {
+            val lines = r.obj("check")?.arr("issues")?.mapNotNull { (it as? JsonObject)?.str("message") }.orEmpty().take(4)
+            return fail("check", "Its files didn’t pass the check, so it wasn’t started.", lines)
+        }
+        finished()
+        val missing = r.arr("apps")?.mapNotNull { it as? JsonObject }?.filter { !it.bool("ok") }?.mapNotNull { it.str("app") }.orEmpty()
+        if (missing.isNotEmpty()) missed = "It’s running, but ${missing.joinToString(", ") { APP_NAMES[it] ?: it }} couldn’t be installed."
+        return r.obj("silicon")?.let { runCatching { it.decode<SiliconSpec>() }.getOrNull() } ?: made
+    }
+
+    private fun finished() = steps.forEach { it.state = StepState.Done; it.detail = "" }
+
+    /** One the phone asked for and never heard back about: it is there to deploy, not to make again. */
+    private suspend fun alreadyMade(): SiliconSpec? {
+        if (!maybeMade) return null
+        return runCatching { api.get("/api/silicons/${Api.enc(handle)}").decode<SiliconSpec>() }.getOrNull()?.takeIf { it.stage == "setup" && it.role == "custodian" }
+    }
+
+    /** After a dropped line: whether the deploy finished anyway (asked a few times, a little apart). */
+    private suspend fun settled(base: String, ran: () -> Boolean): SiliconSpec? {
+        repeat(6) {
+            delay(2_500)
+            val now = runCatching { api.get(base).decode<SiliconSpec>() }.getOrNull()
+            if (now != null && now.stage == "deployed" && (ran() || now.status?.state == "running")) return now
+        }
+        return null
+    }
+
+    // ---------- the one approval Silicon Accounts may ask for ----------
+
+    /** Runs [block]; when Accounts needs the carbon's approval first, asks for it and runs it once more. */
+    private suspend fun <T> approved(block: suspend () -> T): T = try { block() } catch (e: ApiError) {
+        if (e.code != "needs_account_approval" || !askApproval()) throw e
+        block()
+    }
+
+    private suspend fun askApproval(): Boolean {
+        val a = Approval()
+        approval = a
+        beginApproval()
+        val ok = a.answer.await()
+        a.job?.cancel()
+        approval = null
+        return ok
+    }
+
+    fun beginApproval() {
+        val a = approval ?: return
+        a.job?.cancel()
+        a.problem = null
+        a.code = null
+        a.job = viewModelScope.launch {
+            try {
+                val d = api.post("/api/auth/manage/start", json()).jsonObject
+                a.link = d.str("verification_uri_complete") ?: d.str("verification_uri")
+                a.code = d.str("user_code")
+                val until = System.currentTimeMillis() + (d.long("expires_in") ?: 600) * 1000
+                val every = maxOf(2, d.long("interval") ?: 5) * 1000
+                while (System.currentTimeMillis() < until) {
+                    delay(every)
+                    val r = try { api.post("/api/auth/manage/poll", json("handle" to d.str("handle"))).jsonObject } catch (e: ApiError) { if (e.offline) continue else throw e }
+                    if (r.str("status") == "done") { a.answer.complete(true); return@launch }
+                }
+                a.code = null
+                a.problem = "That approval expired."
+            } catch (e: ApiError) {
+                a.code = null
+                a.problem = e.saying
+            }
+        }
+    }
+
+    fun closeApproval() { approval?.answer?.complete(false) }
+
+    companion object {
+        val STEPS = listOf("account" to "Creating its account", "files" to "Writing its files", "check" to "Checking everything", "apps" to "Installing its apps", "start" to "Starting it")
+
+        /** The apps a silicon may be told it lacks, by the names people know (web/create.js APP_WORDS). */
+        private val APP_NAMES = mapOf(
+            "dm" to "Silicon DM", "ring" to "Ring", "beetle-interface" to "Beetle", "briefcase" to "Briefcase", "write" to "Write", "present" to "Present",
+            "browser" to "Browser", "waveform" to "Waveform", "hook" to "Hook", "remind" to "Remind", "commit" to "Commit", "calc" to "Calc", "ting" to "Ting",
+            "silicon-stream" to "Stream", "silicon-accounts" to "Accounts", "silicon-apps" to "Apps",
+        )
+    }
+}
+
+/** InputStream.readNBytes is newer than the oldest Android this app runs on. */
+private fun java.io.InputStream.readNBytesCompat(max: Int): ByteArray {
+    val out = java.io.ByteArrayOutputStream()
+    val buf = ByteArray(16 * 1024)
+    while (out.size() < max) {
+        val n = read(buf, 0, minOf(buf.size, max - out.size()))
+        if (n < 0) break
+        out.write(buf, 0, n)
+    }
+    return out.toByteArray()
+}
+
+@Composable
+fun NewSiliconScreen(screen: Screen.NewSilicon, nav: Nav) {
+    val m: CreateModel = viewModel(key = "create:${screen.resume.orEmpty()}:${screen.visit}") { CreateModel(screen.resume) }
+    val context = LocalContext.current
+
+    LaunchedEffect(m.notice) {
+        val n = m.notice ?: return@LaunchedEffect
+        Toast.makeText(context, n, Toast.LENGTH_LONG).show()
+        m.notice = null
+    }
+    // Live: its chat opens, with the list already knowing it.
+    LaunchedEffect(m.done) {
+        val s = m.done ?: return@LaunchedEffect
+        Feel.receive()
+        Beetle.repo.loadRail()
+        Beetle.scope.launch { Beetle.repo.loadSilicons() }
+        delay(350)                                              // the last tick is seen before the page turns
+        val missed = m.missed
+        Toast.makeText(context, missed ?: "${s.name} is live. Say hello.", if (missed != null) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
+        nav.openChat("s:${s.handle}")
+    }
+    // One that was deployed meanwhile (from a computer, say) has nothing left to finish here.
+    LaunchedEffect(m.spec?.stage, m.resume) {
+        val s = m.spec ?: return@LaunchedEffect
+        if (m.resume != null && s.stage == "deployed" && !m.deploying && m.done == null) nav.openChat("s:${s.handle}")
+    }
+    // While it deploys the page stays; from Review, back goes to the first page until its account is there.
+    BackHandler(enabled = m.deploying || m.done != null || (m.page == 2 && m.spec == null && m.resume == null)) { m.edit() }
+
+    Column(Modifier.fillMaxSize().background(Ui.background)) {
+        val still = m.deploying || m.done != null
+        TopBar(if (m.page == 1) "New silicon" else "Review", onBack = if (still) null else ({ if (m.page == 2 && m.spec == null && m.resume == null) m.edit() else nav.back() }))
+        when {
+            m.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Dots() }
+            m.resume != null && m.spec == null -> Empty(Ph.WarningCircle, "It can’t be read right now", m.loadProblem, Modifier.padding(top = 40.dp)) {
+                Button("Try again", { Beetle.scope.launch { m.load() } }, look = Look.Secondary)
+            }
+            m.page == 1 -> WhoPage(m)
+            else -> ReviewPage(m, nav)
+        }
+    }
+    m.approval?.let { ApprovalSheet(it, onAgain = { m.beginApproval() }, onClose = { m.closeApproval() }) }
+}
+
+@Composable
+private fun WhoPage(m: CreateModel) {
+    val context = LocalContext.current
+    val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> if (uri != null) m.pick(context, uri) }
+    Column(Modifier.fillMaxSize().imePadding()) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp)) {
+            Spacer(Modifier.height(20.dp))
+            // Its picture: the creature it will have, another one with a tap, or a photo.
+            Box(Modifier.align(Alignment.CenterHorizontally).size(132.dp, 124.dp)) {
+                Box(Modifier.align(Alignment.TopCenter).size(112.dp).clip(Shapes.avatar).border(1.dp, Ui.ink.copy(alpha = 0.09f), Shapes.avatar).clickable { m.shuffle() }) {
+                    AnimatedContent(
+                        targetState = m.photo ?: m.seed, label = "picture",
+                        transitionSpec = { (fadeIn(tween(140)) + scaleIn(spring(dampingRatio = 0.6f, stiffness = 520f), initialScale = 0.82f)) togetherWith fadeOut(tween(90)) },
+                    ) { shown ->
+                        if (shown is Uri) AsyncImage(model = shown, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                        else CreatureFace(shown as String, 112.dp)
+                    }
+                }
+                RoundTool(Ph.Camera, "Choose a photo", Modifier.align(Alignment.BottomStart)) { photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+                RoundTool(Ph.Shuffle, "Another picture", Modifier.align(Alignment.BottomEnd)) { m.shuffle() }
+            }
+            Spacer(Modifier.height(18.dp))
+            Labeled("Name") {
+                Input(m.name, m::named, "Pebble", keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Next))
+            }
+            Labeled("Id") {
+                Input(
+                    m.handle, m::handled, "pebble", prefix = "si:",
+                    keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next),
+                )
+                val tone = when (m.hintTone) { HintTone.Good -> Ui.success; HintTone.Bad -> Ui.danger; HintTone.Plain -> Ui.textMuted }
+                Text(m.hint, style = Type.small.copy(color = tone), modifier = Modifier.padding(start = 2.dp, top = 6.dp))
+            }
+            Labeled("About") {
+                Input(
+                    m.about, m::described, "Helps me plan my week and keeps track of what I promised people.", lines = 3,
+                    keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                )
+            }
+            Spacer(Modifier.height(16.dp))
+        }
+        Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 18.dp, vertical = 12.dp)) {
+            Button("Continue", { Feel.tap(); m.review() }, Modifier.fillMaxWidth(), look = Look.Primary, big = true, enabled = m.canContinue)
+        }
+    }
+}
+
+@Composable
+private fun RoundTool(icon: String, label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Box(modifier.size(38.dp).clip(CircleShape).background(Ui.background).border(1.dp, Ui.border, CircleShape)) {
+        IconButton(icon, onClick, size = 38.dp, tint = Ui.soft, label = label)
+    }
+}
+
+@Composable
+private fun Labeled(label: String, content: @Composable () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(top = 14.dp)) {
+        Text(label, style = Type.small.copy(color = Ui.secondary), modifier = Modifier.padding(start = 2.dp, bottom = 6.dp))
+        content()
+    }
+}
+
+/** Silicon UI's text box: a muted squircle; with [prefix] the part of the value that is always there. */
+@Composable
+private fun Input(value: String, onChange: (String) -> Unit, placeholder: String, prefix: String? = null, lines: Int = 1, keyboard: KeyboardOptions = KeyboardOptions.Default) {
+    Row(Modifier.fillMaxWidth().clip(Shapes.control).background(Ui.muted).heightIn(min = if (lines > 1) (22 * lines + 22).dp else 44.dp).padding(horizontal = 12.dp, vertical = 11.dp), verticalAlignment = if (lines > 1) Alignment.Top else Alignment.CenterVertically) {
+        if (prefix != null) Text(prefix, style = Type.body.copy(color = Ui.textMuted))
+        Box(Modifier.weight(1f)) {
+            if (value.isEmpty()) Text(placeholder, style = Type.body.copy(color = Ui.faint), maxLines = lines, overflow = TextOverflow.Ellipsis)
+            BasicTextField(
+                value = value, onValueChange = onChange, singleLine = lines == 1, maxLines = if (lines == 1) 1 else 8,
+                textStyle = Type.body, cursorBrush = SolidColor(Ui.accent), keyboardOptions = keyboard, modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ReviewPage(m: CreateModel, nav: Nav) {
+    val home by Beetle.repo.home.collectAsState()
+    val spec = m.spec
+    val name = spec?.name ?: m.name
+    val id = spec?.id ?: "si:${m.handle}"
+    val about = spec?.description ?: m.about
+    val accounts = home?.providers.orEmpty().flatMap { p -> p.accounts.filter { it.connected }.map { a -> a.name.ifBlank { p.name } } }.distinct()
+    val shown = m.steps.isNotEmpty()
+
+    Column(Modifier.fillMaxSize()) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp)) {
+            Spacer(Modifier.height(20.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(72.dp).clip(Shapes.avatar).border(1.dp, Ui.ink.copy(alpha = 0.09f), Shapes.avatar)) {
+                    val photo = m.photo
+                    when {
+                        photo != null -> AsyncImage(model = photo, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                        // One made earlier has its account's picture; a new one the creature picked for it,
+                        // which is the one its account gets.
+                        m.resume != null && spec != null -> Avatar(spec.who, size = 72.dp)
+                        else -> CreatureFace(m.seed, 72.dp)
+                    }
+                }
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(name, style = Type.heading, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(id, style = Type.small)
+                }
+            }
+            if (about.isNotBlank()) Text(about, style = Type.body.copy(color = Ui.secondary), modifier = Modifier.padding(top = 12.dp))
+            Spacer(Modifier.height(18.dp))
+            Card {
+                ListRow("Apps", trailing = { Fact("The usual ones") })
+                ListRow("Thinks with", trailing = { Fact(if (accounts.isEmpty()) "The accounts in your Home" else accounts.joinToString(", ")) })
+                ListRow("Custodian", divider = false, trailing = { Fact("You") })
+            }
+            if (shown) {
+                Spacer(Modifier.height(18.dp))
+                m.steps.forEach { StepRow(it) }
+            }
+            m.problem?.let { text ->
+                Column(Modifier.padding(top = 12.dp).fillMaxWidth().clip(Shapes.container).background(Ui.coral.tint).padding(12.dp)) {
+                    Text(text, style = Type.body.copy(color = Ui.coral.ink))
+                    m.issues.forEach { Text(it, style = Type.small.copy(color = Ui.coral.ink), modifier = Modifier.padding(top = 6.dp)) }
+                }
+                if (m.needsHome) Button("Set up your Home", { nav.go(Screen.HomeSetup) }, Modifier.padding(top = 10.dp), look = Look.Secondary, icon = Ph.Desktop)
+            }
+            Spacer(Modifier.height(16.dp))
+        }
+        Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 18.dp, vertical = 12.dp)) {
+            when {
+                m.idTaken -> Button("Change the id", { m.edit() }, Modifier.fillMaxWidth(), look = Look.Primary, big = true)
+                m.failed -> Button("Try again", { Feel.tap(); m.deploy() }, Modifier.fillMaxWidth(), look = Look.Primary, big = true, icon = Ph.ArrowClockwise)
+                else -> Button("Deploy", { Feel.send(); m.deploy() }, Modifier.fillMaxWidth(), look = Look.Primary, big = true, icon = Ph.RocketLaunch, busy = m.deploying || m.done != null)
+            }
+        }
+    }
+}
+
+@Composable
+private fun Fact(text: String) {
+    Text(text, style = Type.body.copy(color = Ui.textMuted), maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End, modifier = Modifier.width(190.dp))
+}
+
+@Composable
+private fun StepRow(step: DeployStep) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) {
+            when (step.state) {
+                StepState.Wait -> PhIcon(Ph.Circle, size = 20.dp, tint = Ui.track)
+                StepState.Run -> {
+                    val turn by rememberInfiniteTransition(label = "step").animateFloat(0f, 360f, infiniteRepeatable(tween(800, easing = LinearEasing)), label = "turn")
+                    PhIcon(Ph.CircleNotch, size = 20.dp, tint = Ui.accent, modifier = Modifier.rotate(turn))
+                }
+                StepState.Done -> PhIcon(Ph.CheckCircle, size = 20.dp, tint = Ui.success)
+                StepState.Bad -> PhIcon(Ph.WarningCircle, size = 20.dp, tint = Ui.danger)
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        Text(step.label, style = Type.body.copy(color = if (step.state == StepState.Wait) Ui.textMuted else Ui.ink), modifier = Modifier.weight(1f))
+        if (step.detail.isNotBlank()) Text(step.detail, style = Type.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun ApprovalSheet(a: Approval, onAgain: () -> Unit, onClose: () -> Unit) {
+    val context = LocalContext.current
+    Sheet(onClose, title = "One more approval") {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            val code = a.code
+            val problem = a.problem
+            when {
+                problem != null -> {
+                    Text(problem, style = Type.body.copy(color = Ui.danger))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button("Start again", onAgain, look = Look.Primary)
+                        Button("Close", onClose, look = Look.Secondary)
+                    }
+                }
+                code == null -> Row(Modifier.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Dots()
+                    Spacer(Modifier.width(10.dp))
+                    Text("Asking Silicon Accounts…", style = Type.small)
+                }
+                else -> {
+                    Text("Making and managing your silicons needs your approval on Silicon Accounts, once. Check the code there matches.", style = Type.body.copy(color = Ui.secondary))
+                    Text(
+                        code, style = Type.mono.copy(fontSize = Type.heading.fontSize, lineHeight = Type.heading.lineHeight, letterSpacing = Type.heading.fontSize * 0.12f), textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth().clip(Shapes.container).background(Ui.muted).padding(vertical = 16.dp),
+                    )
+                    Button("Open Silicon Accounts", { a.link?.let { Links.open(context, it) } }, Modifier.fillMaxWidth(), look = Look.Primary, big = true, icon = Ph.ArrowSquareOut)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Dots(dot = 5.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Text("Waiting for you to approve", style = Type.small)
+                    }
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+        }
+    }
+}

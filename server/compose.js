@@ -155,8 +155,30 @@ export function blocksOf(text) {
 export function isisOf(text) {
   return blocksOf(text).filter((b) => b.kind === 'isi').map((b) => {
     const model = b.lines.map((l) => /^\s+model\s*=\s*(.+?)\s*(#.*)?$/.exec(l)).find(Boolean);
-    return { name: b.name, model: model ? model[1].replace(/^["']|["']$/g, '') : '' };
+    const line = b.lines.join(' ');
+    const found = /\bdna\s*=\s*\[/.exec(line);
+    const close = found ? line.lastIndexOf(']') : -1;
+    const dna = found && close > found.index ? listItems(line.slice(found.index + found[0].length, close)) : undefined;
+    return { name: b.name, model: model ? model[1].replace(/^["']|["']$/g, '') : '', ...(dna ? { dna } : {}) };
   });
+}
+
+// A DNA list is intentionally kept in the form the .silicon file uses. Quoted instructions stay
+// quoted, while paths and commands remain readable to the interpreter and to the editor.
+function listItems(text) {
+  const out = [];
+  let item = '';
+  let quote = '';
+  let escaped = false;
+  for (const c of text) {
+    if (escaped) { item += c; escaped = false; continue; }
+    if (quote === '"' && c === '\\') { item += c; escaped = true; continue; }
+    if (quote ? c === quote : c === '"' || c === "'") quote = quote ? '' : c;
+    if (c === ',' && !quote) { if (item.trim()) out.push(item.trim()); item = ''; }
+    else item += c;
+  }
+  if (item.trim()) out.push(item.trim());
+  return out;
 }
 export const appsOf = (text) => {
   const b = blocksOf(text).find((x) => x.kind === 'set' && x.name === 'apps');
@@ -187,6 +209,32 @@ function addToList(lines, name, items) {
     }
   }
   return lines;
+}
+
+// Replace a base list when its owner has edited that DNA. Multi-line lists are flattened only when
+// the editor saves them, keeping the generated file easy to read.
+function setList(lines, name, items) {
+  const at = lines.findIndex((l) => new RegExp(`^\\s+${name}\\s*=`).test(l));
+  if (at < 0) return [lines[0], `    ${name} = ${list(items)}`, ...lines.slice(1)];
+  let end = at;
+  let depth = 0;
+  for (; end < lines.length; end += 1) {
+    const code = stripComment(lines[end]);
+    for (const c of code) {
+      if (c === '[') depth += 1;
+      else if (c === ']') depth -= 1;
+    }
+    if (depth <= 0) break;
+  }
+  const first = lines[at];
+  const start = first.indexOf('[');
+  if (start < 0 || end >= lines.length) return lines;
+  const last = lines[end];
+  const close = last.lastIndexOf(']');
+  const out = lines.slice(0, at);
+  out.push(`${first.slice(0, start + 1)}${items.join(', ')}${last.slice(close)}`);
+  out.push(...lines.slice(end + 1));
+  return out;
 }
 
 // Calls and voicemail from Silicon Ring. A call rings for only 60 s, and Ring's representative on it
@@ -325,13 +373,17 @@ export function composeFromBase(template, spec, { coreApps, anon = false, geneRe
     if (b.kind === 'isi' || b.kind === 'on') modelsBlock();
     let lines = b.lines;
     if (b.kind === 'isi') {
-      const want = (spec.isis || []).find((i) => i.name === b.name)?.model || '';
+      const configured = (spec.isis || []).find((i) => i.name === b.name);
+      const want = configured?.model || '';
       if (want && (names.has(want) || MODEL_WORD.test(want))) {
         const at = lines.findIndex((l) => /^\s+model\s*=/.test(l));
         const line = `    model = ${want}`;
         lines = at >= 0 ? lines.map((l, i) => (i === at ? line : l)) : [lines[0], line, ...lines.slice(1)];
       }
-      lines = addToList(lines, 'dna', [...(b.name === entry ? ['prompts/beetle.md'] : []), ...geneRefs]);
+      const generated = [...(b.name === entry ? ['prompts/beetle.md'] : []), ...geneRefs];
+      lines = Array.isArray(configured?.dna)
+        ? setList(lines, 'dna', [...generated, ...configured.dna])
+        : addToList(lines, 'dna', generated);
     }
     out.push(...b.lead.filter((l, i, all) => l.trim() || (i > 0 && all[i - 1].trim())), ...lines, '');
   }

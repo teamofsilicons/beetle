@@ -59,6 +59,13 @@ export function load(handle) {
   const spec = records.spec(handle);
   if (!spec || typeof spec !== 'object') throw notFound(`si:${handle} is not on this host.`);
   if (spec.omni) spec.omni.mode = 'home';       // accounts live in the carbon's Home, not in the silicon
+  // Older records did not keep a copy of each mind's DNA. Read it from the base once so the
+  // settings page can show and edit the effective list without changing those records on read.
+  if (spec.fileMode === 'managed' && spec.base && spec.isis?.length) {
+    const base = isisOf(records.baseText(handle));
+    const byName = new Map(base.map((i) => [i.name, i.dna]));
+    spec.isis = spec.isis.map((i) => Array.isArray(i.dna) ? i : { ...i, dna: byName.get(i.name) || [] });
+  }
   spec.pfp = realPhoto(spec.pfp);               // Iris's default picture is no photo: it is drawn (faceOf)
   return spec;
 }
@@ -212,8 +219,7 @@ export function keyOf(handle) {
 
 // ---------- settings ----------
 
-// What settings may change: its name, what it is for, its apps, and the model each isi thinks
-// with. Its base and genes are fixed when it is made.
+// What settings may change: its name, what it is for, its apps, each mind's DNA and model.
 export async function update(spec, patch) {
   const before = JSON.stringify([spec.displayName, spec.description, spec.apps, spec.isis, spec.stream]);
   if (typeof patch.displayName === 'string' && patch.displayName.trim()) spec.displayName = patch.displayName.trim().slice(0, 60);
@@ -234,6 +240,22 @@ export async function update(spec, patch) {
       const model = want || isi.baseModel || '';
       if (isi.model !== model || !want) delete isi.modelOptions;
       isi.model = model;
+    }
+  }
+  if (patch.dna !== undefined) {
+    if (!patch.dna || typeof patch.dna !== 'object' || Array.isArray(patch.dna)) throw bad('Choose a mind to edit.');
+    if (spec.fileMode === 'manual') throw bad('A hand-written silicon file cannot edit DNA here.');
+    for (const [name, items] of Object.entries(patch.dna)) {
+      const isi = (spec.isis || []).find((i) => i.name === name);
+      if (!isi) throw bad('Choose a mind to edit.');
+      if (!Array.isArray(items) || items.length > 64 || items.some((item) => typeof item !== 'string')) throw bad('Give a mind up to 64 DNA entries.');
+      const clean = items.map((item) => item.trim());
+      if (clean.some((item) => !item || item.length > 1000 || /[\u0000-\u001f\u007f]/.test(item))) throw bad('Each DNA entry must be one readable line, up to 1000 characters.');
+      if (clean.some((item) => item.split('/').some((part) => part === '.' || part === '..')
+        || (!/^(?:[\w.-]+\/)*[\w.-]+$/.test(item) && !/^g:[\w.-]+$/.test(item) && !/^!\s+\S/.test(item) && !/^(?:"(?:[^"\\]|\\.)*"|'[^']*')$/.test(item)))) {
+        throw bad('DNA entries must be file paths, quoted instructions, or commands starting with !.');
+      }
+      isi.dna = clean;
     }
   }
   if (patch.modelOptions !== undefined) {
@@ -299,7 +321,7 @@ export async function applyBase(spec, baseId) {
   records.saveBase(spec.handle, null);
   if (meta.template) {                                    // a base with its own file: Beetle fills it in
     records.saveBase(spec.handle, meta.template);
-    spec.isis = isisOf(meta.template).map((i) => ({ name: i.name, model: i.model, baseModel: i.model }));
+    spec.isis = isisOf(meta.template).map((i) => ({ name: i.name, model: i.model, baseModel: i.model, dna: i.dna || [] }));
     spec.entry = spec.isis.some((i) => i.name === 'intuit') ? 'intuit' : spec.isis[0]?.name || 'main';
     spec.oneSession = /session\s*=\s*"main"/.test(meta.template);     // it answers every DM in one session
     // Only a base with a models: block has a list of models to switch a chat between. Without one,

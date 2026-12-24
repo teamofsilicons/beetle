@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The share sheet's row of conversations: Beetle's chat shortcuts (conv/Shortcuts.kt) carry this
+     category, so sharing to one opens that chat with what was shared, ready to send. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <share-target android:targetClass="com.teamofsilicons.beetle.MainActivity">
+        <data android:mimeType="*/*" />
+        <category android:name="com.teamofsilicons.beetle.category.SHARE_TARGET" />
+    </share-target>
+</shortcuts>

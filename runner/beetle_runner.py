@@ -35,7 +35,7 @@ NATIVE_LEVELS = ("minimal", "ultra", "persistent")   # session metadata only
 
 
 def model_plan(client, models, title, settings):
-    """Set options at session creation. Keep Omni in charge of picking accounts and failover."""
+    """Build route options for a session while leaving account choice and failover to Omni."""
     if not models:
         return models, {}
     category = settings.get("categoryOptions", {}).get(models[0], {})
@@ -69,17 +69,27 @@ def model_plan(client, models, title, settings):
 def install_model_options(omni, settings, session_key):
     plain_new = omni.OmniClient.new_session
     plain_set = omni.OmniClient.set_models
+    sessions = {}
+
+    def remember(client, sid, models):
+        if sid is not None:
+            sessions[str(sid)] = (client, sid, list(models) if isinstance(models, (list, tuple)) else models)
 
     def new_session(self, title, system_prompt, models, cwd, options=None):
         route, prefs = model_plan(self, models, title, settings)
         if not prefs:
-            return plain_new(self, title, system_prompt, models, cwd, options)
+            sid = plain_new(self, title, system_prompt, models, cwd, options)
+            remember(self, sid, models)
+            return sid
         # The interpreter sends both models and fallbackTargets for a list. Omni
         # concatenates them, so pass the full ordered list once through metadata.
-        return plain_new(self, title, system_prompt, route[:1], cwd, {**(options or {}), **prefs, "models": route})
+        sid = plain_new(self, title, system_prompt, route[:1], cwd, {**(options or {}), **prefs, "models": route})
+        remember(self, sid, models)
+        return sid
 
     def set_models(self, sid, models):
         # A base with named models can switch the model for a single turn.
+        remember(self, sid, models)
         route, prefs = model_plan(self, models, session_key(sid), settings)
         if not prefs:
             return plain_set(self, sid, models)
@@ -94,6 +104,17 @@ def install_model_options(omni, settings, session_key):
 
     omni.OmniClient.new_session = new_session
     omni.OmniClient.set_models = set_models
+
+    def refresh_sessions():
+        # Home routing can change while a silicon stays alive. Reapply the original selectors so
+        # Omni changes the active session without requiring a new chat. A busy or closed session is
+        # safe to skip; its next turn still gets the updated settings through model_plan.
+        for client, sid, models in list(sessions.values()):
+            try:
+                set_models(client, sid, models)
+            except Exception:
+                pass
+    return refresh_sessions
 
 
 class Lines:
@@ -222,8 +243,7 @@ def main():
         emit({"kind": "omni", "session": session_key(sid), "update": trim(event)})
         plain_emit(self, sid, event)
     omni.OmniClient._emit = omni_emit
-    if not a.fake:
-        install_model_options(omni, first, session_key)
+    refresh_sessions = None if a.fake else install_model_options(omni, first, session_key)
 
     # ---- the port tings arrive on ----
     plain_serve = cli.serve
@@ -253,6 +273,8 @@ def main():
                 break
             if isinstance(msg.get("categoryOptions"), dict):
                 first["categoryOptions"] = msg["categoryOptions"]
+                if refresh_sessions:
+                    refresh_sessions()
                 continue
             ting = msg.get("ting")
             if isinstance(ting, dict) and "tings" in ting:

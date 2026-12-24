@@ -1041,17 +1041,22 @@ function renderShell() {
   app.list = h('nav', { class: 'side-scroll', 'aria-label': 'Chats', onkeydown: listKeys });
   app.below = h('div', { class: 'side-below', hidden: true });
   app.foot = h('div', { class: 'side-foot' });
+  const filterPills = h('div', { class: 'side-filter-pills', role: 'toolbar', 'aria-label': 'Chat filters' },
+    Object.entries(FILTERS).map(([value, name]) => h('button', {
+      class: 'side-filter-pill', type: 'button', 'data-filter': value,
+      'aria-pressed': String(value === app.kind), onclick: () => {
+        if (app.kind === value) return;
+        app.kind = value;
+        app.list.scrollTop = 0;
+        setFilter(search.value, true);
+      },
+    }, name)));
   app.side.append(
     h('div', { class: 'side-top' },
       h('a', { class: 'brand', href: '#/', title: 'Beetle', 'aria-label': 'Beetle' }, logo(), h('span', {}, 'Beetle')),
       app.searchToggle, field,
       app.compose),
-    h('div', { class: 'side-filter' }, icon('funnel-simple'),
-      h('select', { 'aria-label': 'Filter chats', onchange: (e) => {
-        app.kind = e.target.value;
-        app.list.scrollTop = 0;
-        setFilter(search.value, true);
-      } }, Object.entries(FILTERS).map(([value, name]) => h('option', { value, selected: value === app.kind }, name)))),
+    h('div', { class: 'side-filter' }, icon('funnel-simple'), filterPills),
     app.list, app.below, app.foot, sideGrip());
   root.replaceChildren(app.side, app.main);
   root.dataset.pane = narrow() && parseRoute().name === 'start' ? 'list' : 'main';   // until the first route says
@@ -1107,7 +1112,7 @@ function composeMenu(at) {
   else if (items.length) menu(at, items);
 }
 
-const FILTERS = { all: 'All chats', unread: 'Unread', pinned: 'Pinned', silicon: 'Silicons', carbon: 'People', group: 'Groups', hidden: 'Hidden' };
+const FILTERS = { all: 'All chats', unread: 'Unread', pinned: 'Pinned', silicon: 'Silicons', carbon: 'People', group: 'Groups', requests: 'Requests', hidden: 'Hidden' };
 
 function currentKey() {
   const r = app.route;
@@ -1141,7 +1146,7 @@ function setFilter(text, changed = false) {
   const q = text.trim().toLowerCase();
   if (!changed && q === app.filter) return;
   app.filter = q;
-  const remote = q && app.rail.dm && app.kind !== 'hidden' && app.kind !== 'pinned';
+  const remote = q && app.rail.dm && !['hidden', 'pinned', 'requests'].includes(app.kind);
   Object.assign(dmFind, { q, items: [], done: !remote, enter: null, turn: dmFind.turn + 1 });
   if (remote) askDm();
   renderList();
@@ -1152,16 +1157,19 @@ const foundOnDm = (match) => (app.rail.dm ? dmFind.items.filter((it) => match(it
 
 function renderList() {
   if (dropRow) { sideOwed = true; return; }
+  app.side?.querySelectorAll('.side-filter-pill').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.filter === app.kind)));
   const cur = currentKey();
   const q = app.filter;
   const { kind, rail } = app;
   const hidden = kind === 'hidden';
-  const match = (it) => (kind === 'all' || hidden || kind === it.kind || (kind === 'unread' && it.unread > 0) || (kind === 'pinned' && it.pin))
+  const requests = kind === 'requests';
+  const match = (it) => !requests && (kind === 'all' || hidden || kind === it.kind || (kind === 'unread' && it.unread > 0) || (kind === 'pinned' && it.pin))
     && (!q || `${it.title} ${it.id || ''}`.toLowerCase().includes(q));
   const kids = [];
-  if (!q && kind === 'all') {
-    for (const request of [true, false]) {
-      const items = rail.invitations.filter((i) => (i.kind === 'request') === request);
+  if (kind === 'all' || requests) {
+    for (const request of requests ? [true] : [true, false]) {
+      const items = rail.invitations.filter((i) => (i.kind === 'request') === request)
+        .filter((i) => !q || `${i.title || ''} ${i.with?.id || ''}`.toLowerCase().includes(q));
       if (items.length) kids.push(invitesRow(items, request));
     }
   }
@@ -1184,7 +1192,7 @@ function renderList() {
     kids.push(h('button', { class: 'side-more', type: 'button', 'data-key': 'browse', onclick: () => addTo(kind), onpointerenter: (e) => warmAdd(e, kind) },
       icon('plus'), 'Browse on Silicon DM'));
   } else if (!kids.length) {
-    kids.push(h('div', { class: 'side-none' }, kind === 'all' ? 'No chats yet' : `No ${FILTERS[kind].toLowerCase()} chats`));
+    kids.push(h('div', { class: 'side-none' }, kind === 'all' ? 'No chats yet' : kind === 'requests' ? 'No requests' : `No ${FILTERS[kind].toLowerCase()} chats`));
   }
   draw(app.list, kids);
   // Unread on Silicon DM, in chats that are not in Beetle: one quiet line under the list, always in

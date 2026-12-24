@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- Compose draws everything; the window only needs Beetle's near-white behind it. -->
+    <style name="Theme.Beetle" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/surface</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">true</item>
+        <item name="android:colorAccent">@color/accent</item>
+    </style>
+
+    <!-- Opening Beetle: the beetle on Beetle's white, until the list is there (core-splashscreen). -->
+    <style name="Theme.Beetle.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/surface</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_launcher_fg</item>
+        <item name="postSplashScreenTheme">@style/Theme.Beetle</item>
+    </style>
+
+    <!-- The Ask sheet: no window of its own to see, only the sheet Compose draws over what is open. -->
+    <style name="Theme.Beetle.Ask" parent="Theme.Beetle">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
+
+    <!-- Nothing of its own to show: a step between a notification and the camera or the clock. -->
+    <style name="Theme.Beetle.Clear" parent="Theme.Beetle.Ask" />
+</resources>

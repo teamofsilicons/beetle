@@ -1,0 +1,451 @@
+import SwiftUI
+import UserNotifications
+import Intents
+import BackgroundTasks
+
+/// A time rule's notification, set ahead for iOS to show on the minute.
+struct PlannedNotice: Sendable {
+    var id: String
+    var at: Date
+    var silicon: Who?
+    var title: String
+    var text: String
+    var chat: String?
+}
+
+/// Notifications: messages (dressed by the notification extension), replies from them, what the
+/// phone tools show, and the app's badge.
+@MainActor
+final class Notifier: NSObject, UNUserNotificationCenterDelegate {
+    private let center = UNUserNotificationCenter.current()
+    private var donated: [String: Date] = [:]
+
+    /// Once, as the app starts: the categories, and this as the notification centre's delegate.
+    func start() {
+        center.delegate = self
+        NotifyKit.register()
+    }
+
+    func foreground() {
+        badge()
+        // The chat on screen needs no notification of its own.
+        clearChat(Beetle.repo.focusedKey)
+    }
+
+    func background() {
+        badge()
+        PhoneLook.remember()
+        PhoneLook.schedule()
+    }
+
+    func clearAll() {
+        center.removeAllDeliveredNotifications()
+        center.removeAllPendingNotificationRequests()
+        center.setBadgeCount(0)
+        donated.removeAll()
+        INInteraction.deleteAll()
+    }
+
+    /// The notifications of one chat go away (it was opened or read).
+    func clearChat(_ key: String?) {
+        guard let key else { return }
+        Task {
+            let ids = await center.deliveredNotifications()
+                .filter { $0.request.content.threadIdentifier == key && $0.request.content.categoryIdentifier == NotifyKit.Category.message }
+                .map(\.request.identifier)
+            if !ids.isEmpty { center.removeDeliveredNotifications(withIdentifiers: ids) }
+            badge()
+        }
+    }
+
+    /// The app's badge: how many messages wait unread.
+    func badge() {
+        guard Beetle.repo.signedIn, Beetle.repo.railLoaded else { return }
+        center.setBadgeCount(Beetle.repo.unread)
+    }
+
+    /// Siri or a notification handed the app something to continue (a message intent).
+    func continued(_ activity: NSUserActivity) {
+        guard let intent = activity.interaction?.intent as? INSendMessageIntent, let key = intent.conversationIdentifier else { return }
+        Links.open(Links.chat(key))
+    }
+
+    /// Whether the carbon lets Beetle show notifications.
+    func allowed() async -> Bool {
+        switch await center.notificationSettings().authorizationStatus {
+        case .authorized, .provisional, .ephemeral: return true
+        default: return false
+        }
+    }
+
+    /// Asks the carbon to allow notifications (the system's own question, once). True when allowed.
+    @discardableResult
+    func ask() async -> Bool {
+        Beetle.prefs.notifyAsked = true
+        let ok = (try? await center.requestAuthorization(options: [.alert, .sound, .badge])) ?? false
+        Push.refresh()
+        Beetle.phone.settingsChanged()
+        return ok
+    }
+
+    /// The carbon sent a message in this chat: told to the system, so the chat is offered in the
+    /// share sheet and by Siri.
+    func sent(key: String, title: String, who: Who, group: Bool) {
+        guard let owner = SessionStore.shared.current else { return }
+        Beetle.prefs.sent(to: key)
+        if let last = donated[key], Date().timeIntervalSince(last) < 600 { return }
+        donated[key] = Date()
+        Task {
+            let intent = await NotifyKit.intent(key: key, title: title, group: group, from: who, text: "", incoming: false)
+            guard SessionStore.shared.current == owner else { return }
+            let interaction = INInteraction(intent: intent, response: nil)
+            interaction.direction = .outgoing
+            interaction.groupIdentifier = key
+            try? await interaction.donate()
+        }
+    }
+
+    // ---------- messages ----------
+
+    /// A message in `key`'s chat that no push told of (Beetle's look in the background found it).
+    /// Nothing shows for the chat on screen.
+    func message(key: String, title: String, group: Bool, picture: String? = nil, from: Who, text: String, at: Double) async {
+        if !Beetle.foreground { Bridge.save() }
+        guard await allowed() else { return }
+        if Beetle.foreground && Beetle.repo.focusedKey == key { return }
+        // A muted chat is never told of.
+        if Beetle.repo.muted(key) || MutedChats.has(key) { return }
+        let id = "chat:\(key):\(Int(at))"
+        // Told twice of one message: it shows once.
+        if await center.deliveredNotifications().contains(where: { $0.request.identifier == id }) { return }
+        let content = await NotifyKit.message(UNMutableNotificationContent(), key: key, title: title, group: group, picture: picture, from: from, text: text, at: at)
+        try? await center.add(UNNotificationRequest(identifier: id, content: content, trigger: nil))
+    }
+
+    // ---------- from silicons, through the phone tools ----------
+
+    private func noticeContent(id: String, silicon: Who?, title: String, text: String, link: String?, chat: String?, urgent: Bool) async -> UNNotificationContent? {
+        let item = InboxItem(.of(["id": id, "kind": "notify", "silicon": silicon?.json, "title": title, "text": text, "link": link, "chat": chat]))
+        guard let made = await NotifyKit.fill(UNMutableNotificationContent(), item: item, state: Beetle.phone.state, deviceId: Beetle.prefs.deviceId, placed: nil) else { return nil }
+        guard urgent, let m = made.mutableCopy() as? UNMutableNotificationContent else { return made }
+        // A reminder the carbon asked for: through a Focus, as Reminders' own are.
+        m.interruptionLevel = .timeSensitive
+        return m
+    }
+
+    /// What a silicon sends this phone: a reminder, a heads-up. Tapping it opens `link` if it has
+    /// one, else the silicon's chat.
+    func notice(id: String, silicon: Who?, title: String, text: String, link: String?, chat: String?, urgent: Bool = false) async {
+        guard await allowed(), let content = await noticeContent(id: id, silicon: silicon, title: title, text: text, link: link, chat: chat, urgent: urgent) else { return }
+        try? await center.add(UNNotificationRequest(identifier: id, content: content, trigger: nil))
+    }
+
+    /// Something a silicon put on the phone (a notice, a question, a photo request, an alarm, a
+    /// widget, a request for access, settings to turn on), unless it shows already. `quiet` puts it
+    /// back without a sound.
+    func show(_ item: InboxItem, state: PhoneState, quiet: Bool = false) async {
+        guard await allowed() else { return }
+        // One per silicon for settings to turn on: asked again for more, the newer one takes its place.
+        let id = item.kind == "setup" ? "setup:\(item.handle ?? item.silicon?.id ?? "all")" : item.id
+        if !quiet {
+            // The notification extension showed it from its push a moment ago.
+            if NotifyKit.wasShown(item.id) { return }
+            if await center.deliveredNotifications().contains(where: { $0.request.identifier == id || NotifyKit.beetle($0.request.content.userInfo).so("id") == item.id }) { return }
+        }
+        guard var content = await NotifyKit.fill(UNMutableNotificationContent(), item: item, state: state, deviceId: Beetle.prefs.deviceId, placed: await Bridge.placed()) else { return }
+        if quiet, let m = content.mutableCopy() as? UNMutableNotificationContent {
+            m.sound = nil
+            m.interruptionLevel = .passive
+            content = m
+        }
+        NotifyKit.markShown(item.id)
+        try? await center.add(UNNotificationRequest(identifier: id, content: content, trigger: nil))
+        // A push that said only "A silicon has something for you" has had its say.
+        let plain = await center.deliveredNotifications().filter { NotifyKit.beetle($0.request.content.userInfo).type == "phone" }.map(\.request.identifier)
+        if !plain.isEmpty { center.removeDeliveredNotifications(withIdentifiers: plain) }
+    }
+
+    /// What a silicon put on the phone is answered, or gone: its notification goes too.
+    func cancel(_ id: String) {
+        center.removeDeliveredNotifications(withIdentifiers: [id])
+        Task {
+            // One the extension showed has an identifier of iOS's own choosing.
+            let ids = await center.deliveredNotifications().filter { NotifyKit.beetle($0.request.content.userInfo).so("id") == id }.map(\.request.identifier)
+            if !ids.isEmpty { center.removeDeliveredNotifications(withIdentifiers: ids) }
+        }
+    }
+
+    /// The "turn on…" notices are answered in the app: their notifications go.
+    func cancelSetups() {
+        Task {
+            let ids = await center.deliveredNotifications().filter { NotifyKit.beetle($0.request.content.userInfo).type == "setup" }.map(\.request.identifier)
+            if !ids.isEmpty { center.removeDeliveredNotifications(withIdentifiers: ids) }
+        }
+    }
+
+    /// Sets iOS to show exactly `notices`, each at its moment, and nothing else of the kind.
+    func plan(_ notices: [PlannedNotice]) async {
+        let waiting = await center.pendingNotificationRequests().map(\.identifier).filter { $0.hasPrefix("rule:") }
+        let want = Set(notices.map(\.id))
+        let gone = waiting.filter { !want.contains($0) }
+        if !gone.isEmpty { center.removePendingNotificationRequests(withIdentifiers: gone) }
+        guard !notices.isEmpty, await allowed() else { return }
+        for n in notices where !waiting.contains(n.id) && n.at > Date() {
+            guard let content = await noticeContent(id: n.id, silicon: n.silicon, title: n.title, text: n.text, link: nil, chat: n.chat, urgent: true) else { continue }
+            let parts = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second], from: n.at)
+            try? await center.add(UNNotificationRequest(identifier: n.id, content: content, trigger: UNCalendarNotificationTrigger(dateMatching: parts, repeats: false)))
+        }
+    }
+
+    // ---------- what iOS asks ----------
+
+    /// What a notification is, read where iOS hands it over (it may not cross to the main actor itself).
+    private struct Told: Sendable {
+        var id: String
+        var beetle: JSON
+        var thread: String
+        var pushed: Bool
+        var action = ""
+        var typed: String?
+
+        init(_ n: UNNotification) {
+            id = n.request.identifier
+            beetle = NotifyKit.beetle(n.request.content.userInfo)
+            thread = n.request.content.threadIdentifier
+            pushed = n.request.trigger is UNPushNotificationTrigger
+        }
+    }
+
+    // The completion-handler forms, answered on the main thread: UIKit takes the answer to a tap
+    // there and nowhere else (the async forms answer from wherever they ran, and the app stops).
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                            withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        let told = Told(notification)
+        Task { @MainActor in completionHandler(await self.present(told)) }
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                            withCompletionHandler completionHandler: @escaping () -> Void) {
+        var told = Told(response.notification)
+        told.action = response.actionIdentifier
+        told.typed = (response as? UNTextInputNotificationResponse)?.userText
+        let all = told
+        Task { @MainActor in
+            await self.act(all)
+            completionHandler()
+        }
+    }
+
+    /// Beetle is on screen and a notification arrives: whether it shows.
+    private func present(_ n: Told) async -> UNNotificationPresentationOptions {
+        let b = n.beetle
+        let show: UNNotificationPresentationOptions = [.banner, .list, .sound]
+        guard Beetle.repo.signedIn else { return [] }
+        if let f = b.so("for"), let me = Beetle.store.current?.accountId, !me.isEmpty, f != me { return [] }
+        switch b.type {
+        case "message":
+            // Nothing for the chat on screen.
+            if let key = b.so("key"), key == Beetle.repo.focusedKey || Beetle.repo.muted(key) {
+                center.removeDeliveredNotifications(withIdentifiers: [n.id])
+                return []
+            }
+            return show
+        case "access", "setup", "phone":
+            // With Beetle open, what a silicon asks to use (or to turn on) shows over the page (PhoneHost); and a
+            // push that says only "something" (the extension could not read what) is read here,
+            // and shown as what it is.
+            Task { await Beetle.phone.sync() }
+            center.removeDeliveredNotifications(withIdentifiers: [n.id])
+            return []
+        default:
+            if n.id.hasPrefix("rule:") { Task { await Beetle.phone.due() } }
+            if n.pushed {
+                // The app read the same thing from Beetle a moment ago and shows it already.
+                if let id = b.so("id"), await center.deliveredNotifications().contains(where: { $0.request.identifier == id }) { return [] }
+                // What a push told of: the phone tools read the rest (and what else changed).
+                Task { await Beetle.phone.sync() }
+            }
+            return show
+        }
+    }
+
+    /// A notification was tapped, answered or swiped away.
+    private func act(_ n: Told) async {
+        let b = n.beetle
+        let key = b.so("key")
+        let id = b.so("id") ?? n.id
+        let item = NotifyKit.item(b)
+        guard Beetle.repo.signedIn else { return }
+        switch n.action {
+        case UNNotificationDefaultActionIdentifier:
+            switch b.type {
+            case "message": if let key { Links.open(Links.chat(key)) }
+            case "ask", "alarm", "widget": if let item { Beetle.phone.offer = item } else if let key { Links.open(Links.chat(key)) }
+            case "photo": if let item { Beetle.phone.camera = item }
+            case "access": if let u = URL(string: "beetle://access/\(id.enc)") { Links.open(u) }
+            case "setup": if let u = URL(string: "beetle://setup?caps=\(b.strings("caps").joined(separator: ","))&id=\(id.enc)") { Links.open(u) }
+            case "phone": await Beetle.phone.sync()
+            default:
+                if let link = b.so("link"), let u = URL(string: link), ["http", "https"].contains(u.scheme ?? "") { await UIApplication.shared.open(u) }
+                else if let key { Links.open(Links.chat(key)) }
+            }
+        case UNNotificationDismissActionIdentifier:
+            // Swiped away: its silicon hears "not now".
+            if ["ask", "photo", "alarm"].contains(b.type) { await Beetle.phone.answer(id, choice: nil, dismissed: true) }
+        case NotifyKit.Action.reply:
+            guard let key, let text = n.typed?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return }
+            let sent = await Outbox.send(key: key, text: text)
+            if !sent, await allowed() {
+                // Kept with the chat: it goes by itself once the phone is online.
+                let c = UNMutableNotificationContent()
+                c.title = b.so("title") ?? Beetle.repo.item(key)?.name ?? "Beetle"
+                c.body = "“\(text)” sends when you’re online."
+                c.threadIdentifier = key
+                c.interruptionLevel = .passive
+                c.userInfo = NotifyKit.info(["type": "message", "key": key])
+                try? await center.add(UNNotificationRequest(identifier: "waiting:\(key)", content: c, trigger: nil))
+            }
+        case NotifyKit.Action.read:
+            guard let key else { return }
+            Beetle.repo.readHere(key)
+            // Reading a chat's history (not just peeking at it) is what marks it read (server/chats.js).
+            _ = try? await Beetle.api.get("\(chatPath(key))/chat")
+            clearChat(key)
+        case NotifyKit.Action.typed:
+            if let text = n.typed?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty { await Beetle.phone.answer(id, choice: text, typed: true) }
+        case NotifyKit.Action.take:
+            if let item { Beetle.phone.camera = item }
+        case NotifyKit.Action.set:
+            guard let item else { return }
+            if let problem = await Beetle.phone.setClock(item) {
+                if Beetle.foreground { Toast.show(problem) } else { Beetle.phone.offer = item }
+            } else if Beetle.foreground {
+                Toast.show(item.alarm?.timer != nil ? "Timer started" : "Alarm set")
+            }
+        case NotifyKit.Action.allow:
+            Beetle.phone.opened(request: id, allow: true)
+        case NotifyKit.Action.later:
+            _ = await Beetle.phone.answerRequest(id, "later")
+        default:
+            guard n.action.hasPrefix(NotifyKit.Action.choice), let i = Int(n.action.dropFirst(NotifyKit.Action.choice.count)) else { return }
+            let options = b.strings("options")
+            if options.indices.contains(i) { await Beetle.phone.answer(id, choice: options[i]) }
+        }
+        badge()
+    }
+}
+
+/// Push: APNs' token for this install, told to Beetle with the phone's registration.
+@MainActor
+enum Push {
+    static func start() { PhoneLook.register() }
+
+    /// Asks APNs for a token again (after signing in, or once notifications are allowed).
+    static func refresh() {
+        guard Beetle.repo.signedIn else { return }
+        UIApplication.shared.registerForRemoteNotifications()
+    }
+
+    nonisolated static func took(_ token: Data) {
+        let hex = token.map { String(format: "%02x", $0) }.joined()
+        Task { @MainActor in
+            // A new token: Beetle hears of it with the phone's registration.
+            guard hex != Beetle.prefs.pushToken else { return }
+            Beetle.prefs.pushToken = hex
+            Beetle.phone.checkIn(force: true)
+        }
+    }
+
+    nonisolated static func failed(_ error: Error) {
+        NSLog("[beetle] No push token: %@", error.localizedDescription)
+    }
+
+    /// A push woke the app in the background. Beetle pushes only that something happened, never
+    /// the words: `read` and `phone` (what a silicon changed or sent) come this way, and
+    /// `call.gone` when a call stopped ringing.
+    /// `b` is what the push carries for Beetle (`NotifyKit.beetle`).
+    static func arrived(_ b: JSON) async -> UIBackgroundFetchResult {
+        guard Beetle.repo.signedIn else { return .noData }
+        // Each push names the carbon it is for: one sent before this phone changed accounts is dropped.
+        if let f = b.so("for"), let me = Beetle.store.current?.accountId, !me.isEmpty, f != me { return .noData }
+        switch b.type {
+        case "message":
+            if Beetle.repo.me != nil { await Beetle.repo.loadRail() }
+            Beetle.notifier.badge()
+            Bridge.save()
+        case "read":
+            if let key = b.so("key") { Beetle.repo.readHere(key); Beetle.notifier.clearChat(key) }
+        case "phone":
+            await Beetle.phone.sync()
+        case "call":
+            let r = b["ringing"].isObject ? b["ringing"] : (b.so("ringing").flatMap(JSON.parse) ?? .null)
+            if r.isObject { Beetle.calls.ringIn(Ringing(r)) }
+        case "call.gone":
+            if let id = b.so("ringid") { Beetle.calls.gone(id) }
+        default:
+            return .noData
+        }
+        return .newData
+    }
+
+    static func forget() { PhoneLook.cancel() }
+}
+
+/// Beetle's look in the background, when iOS lets it (every quarter of an hour at best): what
+/// silicons asked of this phone, the rules whose moment passed, and, where no push tells of them,
+/// new messages.
+@MainActor
+enum PhoneLook {
+    static let id = "com.teamofsilicons.beetle.look"
+
+    /// Once, before the app has finished starting (iOS insists).
+    static func register() {
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: id, using: nil) { task in
+            Task { @MainActor in
+                schedule()
+                let work = Task { @MainActor in
+                    await run()
+                    task.setTaskCompleted(success: true)
+                }
+                task.expirationHandler = { work.cancel() }
+            }
+        }
+    }
+
+    static func schedule() {
+        guard Beetle.repo.signedIn else { return }
+        let r = BGAppRefreshTaskRequest(identifier: id)
+        r.earliestBeginDate = Date().addingTimeInterval(15 * 60)
+        try? BGTaskScheduler.shared.submit(r)
+    }
+
+    static func cancel() { BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: id) }
+
+    static func run() async {
+        guard Beetle.repo.signedIn, !Beetle.foreground else { return }
+        await Beetle.phone.sync()
+        if !Beetle.phone.pushes { await unread() }
+    }
+
+    /// Chats with more unread than at the last look get a notification with their newest line.
+    private static func unread() async {
+        guard let j = try? await Beetle.api.get("/api/rail") else { return }
+        let rail = Rail(j)
+        let before = Beetle.prefs.lastUnread.flatMap(JSON.parse)
+        Beetle.prefs.lastUnread = JSON.object(Dictionary(rail.items.map { ($0.key, JSON.number(Double($0.unread))) }, uniquingKeysWith: { a, _ in a })).text
+        guard let before, before.isObject else { return }
+        for item in rail.items {
+            guard let last = item.last, item.unread > before.i(item.key), !last.mine, !item.muted else { continue }
+            let at = (When.parse(last.at ?? item.at) ?? Date()).timeIntervalSince1970 * 1000
+            await Beetle.notifier.message(key: item.key, title: item.name, group: item.isGroup, picture: item.pfp, from: item.sender(last), text: last.text, at: at)
+        }
+        try? await UNUserNotificationCenter.current().setBadgeCount(rail.badge)
+    }
+
+    /// What the list says now, so the next look in the background tells only of what is newer.
+    static func remember() {
+        let items = Beetle.repo.items
+        guard !items.isEmpty else { return }
+        Beetle.prefs.lastUnread = JSON.object(Dictionary(items.map { ($0.key, JSON.number(Double($0.unread))) }, uniquingKeysWith: { a, _ in a })).text
+    }
+}

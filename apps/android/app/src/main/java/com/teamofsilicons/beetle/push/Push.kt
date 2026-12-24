@@ -1,0 +1,104 @@
+package com.teamofsilicons.beetle.push
+
+import android.app.Application
+import android.util.Log
+import com.google.firebase.FirebaseApp
+import com.google.firebase.FirebaseOptions
+import com.google.firebase.messaging.FirebaseMessaging
+import com.google.firebase.messaging.FirebaseMessagingService
+import com.google.firebase.messaging.RemoteMessage
+import com.teamofsilicons.beetle.Beetle
+import com.teamofsilicons.beetle.BuildConfig
+import com.teamofsilicons.beetle.data.BeetleJson
+import com.teamofsilicons.beetle.data.Ringing
+import com.teamofsilicons.beetle.notify.SyncWorker
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+
+/**
+ * Push through Firebase Cloud Messaging, when this build has its (public) client settings
+ * (secrets/firebase.properties). Without them Beetle has no push: the feed while it is open, and a
+ * look every quarter hour otherwise (notify/SyncWorker).
+ */
+object Push {
+    val enabled: Boolean get() = BuildConfig.FCM_APPLICATION_ID.isNotBlank()
+
+    fun init(app: Application) {
+        if (!enabled) return
+        try {
+            if (FirebaseApp.getApps(app).isEmpty()) {
+                val options = FirebaseOptions.Builder()
+                    .setProjectId(BuildConfig.FCM_PROJECT_ID)
+                    .setApplicationId(BuildConfig.FCM_APPLICATION_ID)
+                    .setApiKey(BuildConfig.FCM_API_KEY)
+                    .setGcmSenderId(BuildConfig.FCM_SENDER_ID)
+                    .build()
+                FirebaseApp.initializeApp(app, options)
+            }
+            FirebaseMessaging.getInstance().isAutoInitEnabled = true
+        } catch (e: Exception) {
+            Log.w(TAG, "Push could not start", e)
+        }
+    }
+
+    /** Asks for this install's push token; a new one is sent to Beetle with the phone's registration. */
+    fun refresh() {
+        if (!enabled) return
+        runCatching {
+            val fcm = FirebaseMessaging.getInstance()
+            // FCM 26 hands the token to PushService.onRegistered; older services still answer getToken.
+            fcm.register()
+            @Suppress("DEPRECATION")
+            fcm.token.addOnSuccessListener { took(it) }
+        }.onFailure { Log.w(TAG, "No push token", it) }
+    }
+
+    /** A push token for this install: Beetle hears of it when it is new. */
+    fun took(token: String?) {
+        if (token.isNullOrBlank() || token == Beetle.prefs.pushToken) return
+        Beetle.prefs.pushToken = token
+        Beetle.phone.checkIn(force = true)
+    }
+
+    const val TAG = "BeetlePush"
+}
+
+/**
+ * What Beetle pushes (server/push.js): all data, no notification of Firebase's own, so this app
+ * decides what shows. `message` (only which chat: the words come from Beetle itself) and `read`
+ * for chats; `call` and `call.gone` for calls ringing;
+ * `phone` when a silicon changed what it asked of this phone, or sent it something.
+ */
+class PushService : FirebaseMessagingService() {
+    override fun onRegistered(token: String) = Push.took(token)
+
+    @Deprecated("FCM 26 calls onRegistered; kept for the services that still call this")
+    override fun onNewToken(token: String) = Push.took(token)
+
+    override fun onMessageReceived(message: RemoteMessage) {
+        val d = message.data
+        if (!Beetle.repo.signedIn) return
+        // Each push names the carbon it is for: one sent before this phone changed accounts is dropped.
+        val forWhom = d["for"]
+        if (forWhom != null && forWhom != Beetle.store.signIn.value?.accountId) return
+        // Runs on Firebase's own thread, with about ten seconds to do its work.
+        runBlocking {
+            withTimeoutOrNull(9_000) {
+                when (d["type"]) {
+                    "message" -> {
+                        val key = d["key"] ?: return@withTimeoutOrNull
+                        SyncWorker.arrived(key, d["at"]?.toLongOrNull())
+                    }
+                    "read" -> Beetle.notifier.clearChat(d["key"])
+                    "call" -> d["ringing"]?.let { runCatching { BeetleJson.decodeFromString(Ringing.serializer(), it) }.getOrNull() }?.let { r ->
+                        withContext(Dispatchers.Main) { Beetle.calls.ringIn(r) }
+                    }
+                    "call.gone" -> d["ringid"]?.let { id -> withContext(Dispatchers.Main) { Beetle.calls.gone(id) } }
+                    "phone" -> Beetle.phone.sync()
+                }
+            }
+        }
+    }
+}

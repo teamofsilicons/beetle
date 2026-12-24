@@ -1,8 +1,25 @@
-data/
+/data/
 node_modules/
 .DS_Store
 *.log
 dist/
 apps/beetle-interface/package/
 .claude/
+# Native clients keep credentials and generated output outside the monorepo index.
+apps/android/.gradle/
+apps/android/build/
+apps/android/app/build/
+apps/android/local.properties
+apps/android/secrets/
+apps/android/release/
+apps/ios/build/
+apps/ios/secrets/
+apps/ios/shots/
+apps/ios-parts/*/build/
+apps/ios-parts/*/secrets/
+apps/macos/.build/
+apps/macos/build/
+apps/windows/bin/
+apps/windows/obj/
+apps/windows/.vs/
 manuj-silicon-msg-log.*

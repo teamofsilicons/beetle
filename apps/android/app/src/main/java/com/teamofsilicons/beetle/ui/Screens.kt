@@ -1,0 +1,677 @@
+package com.teamofsilicons.beetle.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import com.teamofsilicons.beetle.feel.Feel
+import android.app.Activity
+import android.content.ClipData
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.util.Base64
+import android.widget.Toast
+import androidx.browser.customtabs.CustomTabsIntent
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.edit
+import com.teamofsilicons.beetle.Beetle
+import com.teamofsilicons.beetle.R
+import com.teamofsilicons.beetle.RootModel
+import com.teamofsilicons.beetle.data.asksAnswer
+import com.teamofsilicons.beetle.data.Invitation
+import com.teamofsilicons.beetle.data.Lookup
+import com.teamofsilicons.beetle.data.PeopleFound
+import com.teamofsilicons.beetle.data.RailItem
+import com.teamofsilicons.beetle.data.Who
+import com.teamofsilicons.beetle.data.decode
+import com.teamofsilicons.beetle.data.draftText
+import com.teamofsilicons.beetle.data.json
+import com.teamofsilicons.beetle.data.newChatBody
+import com.teamofsilicons.beetle.data.str
+import com.teamofsilicons.beetle.net.Api
+import com.teamofsilicons.beetle.net.ApiError
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.jsonObject
+import java.security.MessageDigest
+import java.security.SecureRandom
+
+// ---------- signing in ----------
+
+/**
+ * Signing in goes through Beetle, which signs the phone in with Silicon Accounts as it does a
+ * browser (so the sign-in carries Silicon DM and Ring), then hands a one-time code back to this app
+ * at com.teamofsilicons.beetle://signed-in. Only this app holds the secret the code is redeemed with.
+ */
+object SignInFlow {
+    private fun prefs(c: Context) = c.getSharedPreferences("beetle-signin", Context.MODE_PRIVATE)
+
+    fun start(activity: Activity) {
+        val bytes = ByteArray(32).also { SecureRandom().nextBytes(it) }
+        val verifier = Base64.encodeToString(bytes, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
+        val challenge = Base64.encodeToString(MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray()), Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
+        prefs(activity).edit(commit = true) { putString("verifier", verifier) }
+        // Beetle sends the browser back to this app (its package is the link's scheme) with a one-time code.
+        val url = Uri.parse("${Beetle.api.base}/auth/app?challenge=$challenge&app=${Uri.encode(activity.packageName)}")
+        runCatching { CustomTabsIntent.Builder().setShowTitle(true).build().launchUrl(activity, url) }
+            .onFailure { activity.startActivity(Intent(Intent.ACTION_VIEW, url)) }
+    }
+
+    suspend fun finish(context: Context, code: String): String? {
+        val verifier = prefs(context).getString("verifier", null) ?: return "That sign-in was started somewhere else. Try again."
+        return try {
+            if (Beetle.repo.redeem(code, verifier)) null else "Beetle didn’t sign you in. Try again."
+        } catch (e: ApiError) {
+            e.saying
+        } finally {
+            prefs(context).edit(commit = true) { remove("verifier") }
+        }
+    }
+}
+
+@Composable
+private fun UpdateBanner() {
+    val model = androidx.lifecycle.viewmodel.compose.viewModel<RootModel>()
+    val version = model.update ?: return
+    val context = LocalContext.current
+    Row(
+        Modifier.fillMaxWidth().clip(Shapes.container).background(Ui.accentSubtle).padding(start = 14.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("Beetle $version is available", style = Type.label.copy(color = Ui.accentStrong), modifier = Modifier.weight(1f).padding(end = 8.dp))
+        Button("Update", {
+            val url = Uri.parse("${Beetle.api.base}/get")
+            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url)) }
+                .onFailure { Toast.makeText(context, "Open $url in your browser to update Beetle.", Toast.LENGTH_LONG).show() }
+        }, look = Look.Accent)
+        IconButton(Ph.X, model::dismissUpdate, tint = Ui.accentStrong, label = "Dismiss update")
+    }
+}
+
+@Composable
+fun SignInScreen(busy: Boolean, problem: String?, onSignIn: () -> Unit) {
+    Column(Modifier.fillMaxSize().background(Ui.background).systemBarsPadding().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        UpdateBanner()
+        Spacer(Modifier.weight(1f))
+        Image(painterResource(R.drawable.beetle_mark), contentDescription = null, modifier = Modifier.size(132.dp))
+        Spacer(Modifier.height(20.dp))
+        Text("Beetle", style = Type.display)
+        Spacer(Modifier.height(8.dp))
+        Text("Your silicons, and everyone you talk to.", style = Type.body.copy(color = Ui.secondary), textAlign = TextAlign.Center)
+        Spacer(Modifier.weight(1f))
+        if (problem != null) {
+            Text(problem, style = Type.small.copy(color = Ui.danger), textAlign = TextAlign.Center, modifier = Modifier.padding(bottom = 12.dp))
+        }
+        Button("Sign in with Silicon Accounts", onSignIn, Modifier.fillMaxWidth(), look = Look.Primary, big = true, busy = busy)
+        Spacer(Modifier.height(10.dp))
+        Text("Signing in for the first time makes your account.", style = Type.tiny, textAlign = TextAlign.Center)
+    }
+}
+
+// ---------- the Home is set up on a computer ----------
+
+/** Setting up a Home means copying codes and links between sites: that happens on a computer. */
+@Composable
+fun HomeSetupScreen(onLater: () -> Unit, onDone: () -> Unit) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
+    val link = "${Beetle.api.base}/#/home"
+    var checking by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize().background(Ui.background).systemBarsPadding().verticalScroll(rememberScrollState()).padding(24.dp)) {
+        Spacer(Modifier.height(32.dp))
+        Box(Modifier.size(64.dp).clip(Shapes.overlay).background(Ui.accentSubtle), contentAlignment = Alignment.Center) { PhIcon(Ph.Desktop, size = 32.dp, tint = Ui.accent) }
+        Spacer(Modifier.height(20.dp))
+        Text("Set up your Home on a computer", style = Type.heading)
+        Spacer(Modifier.height(8.dp))
+        Text("Your silicons think with the AI accounts in your Home. Connecting them takes a browser on a computer. Open this there:", style = Type.body.copy(color = Ui.secondary))
+        Spacer(Modifier.height(18.dp))
+        Row(
+            Modifier.fillMaxWidth().clip(Shapes.container).background(Ui.muted).padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            PhIcon(Ph.BugBeetle, size = 18.dp, tint = Ui.secondary)
+            Spacer(Modifier.width(10.dp))
+            Text(link.removePrefix("https://"), style = Type.label, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            IconButton(Ph.Copy, {
+                scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Beetle Home", link))) }
+                Toast.makeText(context, "Link copied", Toast.LENGTH_SHORT).show()
+            }, label = "Copy link")
+        }
+        Spacer(Modifier.height(10.dp))
+        Button("Send the link to my computer", {
+            context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, link), "Send the link"))
+        }, Modifier.fillMaxWidth(), look = Look.Secondary, icon = Ph.ShareNetwork)
+        Spacer(Modifier.height(28.dp))
+        Text("Once it’s set up, come back here: your silicons work from the phone too.", style = Type.small)
+        Spacer(Modifier.height(16.dp))
+        Button("I’ve set it up", {
+            checking = true
+            scope.launch {
+                val home = Beetle.repo.loadHome()
+                Beetle.repo.loadSilicons()
+                checking = false
+                if (home?.ready == true) onDone() else Toast.makeText(context, "Your Home has no AI account connected yet.", Toast.LENGTH_SHORT).show()
+            }
+        }, Modifier.fillMaxWidth(), look = Look.Primary, big = true, busy = checking)
+        Spacer(Modifier.height(6.dp))
+        Button("Not now", onLater, Modifier.fillMaxWidth(), look = Look.Ghost)
+    }
+}
+
+// ---------- the list of chats ----------
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ChatsScreen(nav: Nav) {
+    val repo = Beetle.repo
+    val rail by repo.rail.collectAsState()
+    val me by repo.me.collectAsState()
+    val invitations by repo.invitations.collectAsState()
+    val home by repo.home.collectAsState()
+    val silicons by repo.silicons.collectAsState()
+    val scope = rememberCoroutineScope()
+    var refreshing by remember { mutableStateOf(false) }
+    var filter by remember { mutableStateOf("") }
+    val context = LocalContext.current
+    // The chat pressed and held (its key): what can be done with it from the list.
+    var held by remember { mutableStateOf<String?>(null) }
+    var creating by remember { mutableStateOf(false) }
+    var hidden by remember { mutableStateOf(false) }
+    var requests by remember(invitations.isEmpty()) { mutableStateOf(false) }
+    var searching by remember { mutableStateOf(false) }
+    val list = rememberLazyListState()
+    val needsHome = remember(me, home, silicons) { repo.needsHome() }
+    val shown = remember(rail, filter) {
+        val q = filter.trim().lowercase()
+        if (q.isEmpty()) rail.items else rail.items.filter { it.title.lowercase().contains(q) || (it.id ?: "").lowercase().contains(q) }
+    }
+
+    val pins = remember(rail.items) { rail.items.takeWhile { it.pin != null }.map { it.key } }
+    val drag = remember(pins, filter) { PinDrag() }
+    var reordering by remember(pins.size > 1) { mutableStateOf(false) }
+    fun closeSearch() { filter = ""; searching = false }
+    BackHandler(searching || reordering) { closeSearch(); reordering = false }
+    fun failed(message: String) { Toast.makeText(context, message, Toast.LENGTH_LONG).show() }
+    fun move(key: String, target: String) { repo.pin(key, true, target, ::failed) }
+
+    Column(Modifier.fillMaxSize().background(Ui.background)) {
+        Column(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).padding(start = 18.dp, end = 8.dp, top = 8.dp)) {
+            if (searching) Row(verticalAlignment = Alignment.CenterVertically) {
+                val focus = remember { FocusRequester() }
+                Field(filter, { filter = it }, "Search chats", modifier = Modifier.weight(1f).focusRequester(focus), icon = Ph.MagnifyingGlass)
+                IconButton(Ph.X, ::closeSearch, label = "Close search")
+                LaunchedEffect(Unit) { focus.requestFocus() }
+            } else if (reordering) Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Reorder pins", style = Type.title, modifier = Modifier.weight(1f))
+                Button("Done", { reordering = false }, look = Look.Ghost)
+            } else Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Chats", style = Type.display, modifier = Modifier.weight(1f))
+                if (rail.hidden.isNotEmpty()) IconButton(Ph.EyeSlash, { hidden = true }, label = "Hidden chats")
+                IconButton(Ph.MagnifyingGlass, { searching = true }, label = "Search")
+                if (rail.dm || me?.member == true) IconButton(Ph.Plus, { creating = true }, label = "New")
+                Box(Modifier.padding(end = 8.dp).clip(Shapes.avatar).clickable { nav.go(Screen.Settings) }) {
+                    me?.account?.let { a -> Avatar(Who(id = a.id, name = a.name, pfp = a.pfpUrl, uuid = a.uuid, kind = "carbon"), size = 34.dp) }
+                }
+            }
+        }
+        Box(Modifier.padding(horizontal = 14.dp)) { UpdateBanner() }
+        PullToRefreshBox(isRefreshing = refreshing, onRefresh = {
+            refreshing = true
+            scope.launch { repo.loadRail(); repo.loadInbox(); repo.loadHome(); refreshing = false }
+        }, modifier = Modifier.weight(1f)) {
+            LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = 24.dp)) {
+                // Keep the top anchored when requests arrive above the first chat.
+                item("top") { Spacer(Modifier.height(4.dp)) }
+                if (needsHome && !reordering) item("home") {
+                    Row(
+                        Modifier.padding(horizontal = 14.dp, vertical = 8.dp).fillMaxWidth().clip(Shapes.container).background(Ui.accentSubtle).clickable { nav.go(Screen.HomeSetup) }.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        PhIcon(Ph.Desktop, size = 22.dp, tint = Ui.accent)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("Set up your Home on a computer", style = Type.label.copy(color = Ui.accentStrong))
+                            Text("So your silicons have something to think with", style = Type.small.copy(color = Ui.accentStrong.copy(alpha = 0.75f)))
+                        }
+                        PhIcon(Ph.CaretRight, size = 16.dp, tint = Ui.accent)
+                    }
+                }
+                if (invitations.isNotEmpty() && !searching && !reordering) item("requests") {
+                    ListRow("Requests", chevron = true, onClick = { requests = true },
+                        leading = { Box(Modifier.width(48.dp), contentAlignment = Alignment.Center) { PhIcon(Ph.UserPlus, size = 22.dp, tint = Ui.soft) } },
+                        trailing = { UnreadCount(invitations.size) })
+                }
+                items(if (reordering) shown.take(pins.size) else shown, key = { it.key }) { item ->
+                    val key = item.key
+                    val dragging = drag.key == key
+                    Row(
+                        Modifier.fillMaxWidth().zIndex(if (dragging) 1f else 0f)
+                            .then(if (dragging) Modifier.graphicsLayer { translationY = drag.distance; alpha = 0.8f } else Modifier)
+                            .background(if (dragging || drag.target == key) Ui.accentSubtle else Color.Transparent),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(Modifier.weight(1f)) {
+                            ChatRow(item, onLong = { Feel.tick(context); held = key }) {
+                                if (reordering) held = key else nav.openSilicon(key, item.unfinished)
+                            }
+                        }
+                        if (reordering) {
+                            IconButton(Ph.DotsSixVertical, { held = key }, tint = Ui.textMuted, label = "Reorder " + item.title,
+                                modifier = Modifier.pointerInput(key, drag) {
+                                    detectDragGestures(
+                                        onDragStart = { drag.key = key; Feel.tick(context) },
+                                        onDragCancel = drag::reset,
+                                        onDragEnd = {
+                                            drag.target?.takeIf { it != key }?.let { move(key, it) }
+                                            drag.reset()
+                                        },
+                                    ) { change, delta ->
+                                        change.consume()
+                                        drag.distance += delta.y
+                                        val visible = list.layoutInfo.visibleItemsInfo
+                                        val source = visible.firstOrNull { it.key == key } ?: return@detectDragGestures
+                                        val center = source.offset + source.size / 2 + drag.distance
+                                        drag.target = visible.filter { it.key in pins }.minByOrNull {
+                                            kotlin.math.abs(it.offset + it.size / 2 - center)
+                                        }?.key as? String
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
+                if (rail.loaded && rail.items.isEmpty()) item("empty") {
+                    Empty(Ph.ChatCircle, "No chats yet", "Start one with a silicon or a person.", Modifier.padding(top = 40.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (rail.dm) Button("New chat", { nav.go(Screen.NewChat) }, look = Look.Primary, icon = Ph.NotePencil)
+                            // Members have a Home here and make silicons; a guest talks to the ones they were invited to.
+                            if (me?.member == true) Button("New silicon", { nav.go(Screen.NewSilicon(visit = System.nanoTime())) }, look = Look.Secondary, icon = Ph.Plus)
+                        }
+                    }
+                }
+                rail.error?.let { err -> item("err") { Text(err, style = Type.small.copy(color = Ui.warning), modifier = Modifier.padding(18.dp)) } }
+            }
+        }
+    }
+    if (requests) Sheet({ requests = false }, title = "Requests") {
+        LazyColumn {
+            items(invitations, key = { it.kind + it.id }) { inv -> InvitationRow(inv) }
+        }
+    }
+    if (creating) Sheet({ creating = false }) {
+        if (rail.dm) {
+            SheetItem(Ph.ChatCircle, "New chat") { creating = false; nav.go(Screen.NewChat) }
+            SheetItem(Ph.UsersThree, "New group") { creating = false; nav.go(Screen.NewGroup) }
+        }
+        if (me?.member == true) SheetItem(Ph.Sparkle, "New silicon") {
+            creating = false
+            nav.go(Screen.NewSilicon(visit = System.nanoTime()))
+        }
+    }
+    if (hidden) Sheet({ hidden = false }, title = "Hidden chats") {
+        val pending by Beetle.drafts.pending.collectAsState()
+        if (rail.hidden.isEmpty()) Text("No hidden chats", style = Type.small, modifier = Modifier.padding(20.dp))
+        LazyColumn {
+            items(rail.hidden, key = { it.key }) { item ->
+                ListRow(item.title.ifBlank { item.id ?: "Chat" }, detail = item.draftText(pending)?.let { "Draft · $it" },
+                    leading = { Avatar(item.who, group = item.isGroup) },
+                    trailing = { Button("Restore", { repo.hide(item.key, false, ::failed) }, look = Look.Accent) })
+            }
+        }
+    }
+    rail.items.firstOrNull { it.key == held }?.let { item ->
+        Sheet({ held = null }, title = item.title.ifBlank { item.id ?: "Chat" }) {
+            val pinned = item.pin != null
+            SheetItem(if (pinned) Ph.PushPinSlash else Ph.PushPin, if (pinned) "Unpin" else "Pin to top") {
+                held = null
+                repo.pin(item.key, !pinned, said = ::failed)
+            }
+            if (pinned) {
+                val at = pins.indexOf(item.key)
+                if (pins.size > 1 && !reordering) SheetItem(Ph.DotsSixVertical, "Reorder pins") {
+                    held = null
+                    closeSearch()
+                    reordering = true
+                    scope.launch { list.scrollToItem(0) }
+                }
+                pins.getOrNull(at - 1)?.let { above -> SheetItem(Ph.ArrowUp, "Move up") { held = null; move(item.key, above) } }
+                pins.getOrNull(at + 1)?.let { below -> SheetItem(Ph.ArrowDown, "Move down") { held = null; move(item.key, below) } }
+            }
+            SheetItem(if (item.muted) Ph.Bell else Ph.BellSlash, if (item.muted) "Unmute" else "Mute", if (item.muted) null else "No notifications for this chat") {
+                held = null
+                repo.mute(item.key, !item.muted) { said -> Toast.makeText(context, said, Toast.LENGTH_LONG).show() }
+            }
+            SheetItem(Ph.EyeSlash, "Hide from Beetle", "Restore it from Hidden chats") {
+                held = null
+                repo.hide(item.key, true, ::failed)
+            }
+            if (!item.unfinished) SheetItem(Ph.Info, if (item.isSilicon) "About this silicon" else "About this chat") { held = null; nav.go(Screen.Info(item.key)) }
+        }
+    }
+}
+
+private class PinDrag {
+    var key by mutableStateOf<String?>(null)
+    var target by mutableStateOf<String?>(null)
+    var distance by mutableStateOf(0f)
+    fun reset() { key = null; target = null; distance = 0f }
+}
+
+private fun stateTone(state: String?): Color? = when (state) {
+    "running" -> Ui.green.fill
+    "starting", "paused" -> Ui.amber.fill
+    "crashed", "error", "failed" -> Ui.danger
+    else -> null
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun ChatRow(item: RailItem, onLong: (() -> Unit)? = null, onClick: () -> Unit) {
+    val pending by Beetle.drafts.pending.collectAsState()
+    val draft = item.draftText(pending)
+    Row(
+        Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClickLabel = if (onLong != null) "More" else null, onLongClick = onLong).padding(horizontal = 14.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box {
+            Avatar(item.who, size = 48.dp, group = item.isGroup, modifier = Modifier.sharedFace(item.key))
+            if (item.isSilicon) stateTone(item.state)?.let { c ->
+                Box(Modifier.align(Alignment.BottomEnd).size(14.dp).clip(CircleShape).background(Ui.background).padding(2.5.dp).clip(CircleShape).background(c))
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        val loud = item.unread > 0 && !item.muted
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                    Text(item.title.ifBlank { item.id ?: "Chat" }, style = Type.label.copy(fontWeight = FontWeight(if (loud) 650 else 550)), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    if (item.pin != null) PhIcon(Ph.PushPin, size = 14.dp, tint = Ui.soft, modifier = Modifier.padding(start = 5.dp).semantics { contentDescription = "Pinned" })
+                    if (item.muted) PhIcon(Ph.BellSlash, size = 13.dp, tint = Ui.faint, modifier = Modifier.padding(start = 5.dp).semantics { contentDescription = "Muted" })
+                }
+                item.last?.at?.let { at ->
+                    Text(When.short(at), style = Type.tiny.copy(fontSize = 12.sp, color = if (loud) Ui.accent else Ui.textMuted), maxLines = 1)
+                }
+            }
+            val last = item.last
+            val words = when {
+                draft != null -> draft
+                item.unfinished -> "Not deployed yet"
+                last == null -> if (item.isSilicon) (item.id ?: "") else ""
+                last.mine -> "You: ${last.text}"
+                item.isGroup && last.from != null -> "${last.from.name.substringBefore(' ')}: ${last.text}"
+                else -> last.text
+            }
+            if (words.isNotBlank() || item.unread > 0 || item.asksAnswer()) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    val preview = buildAnnotatedString {
+                        if (draft != null) withStyle(SpanStyle(color = Ui.accentStrong, fontWeight = FontWeight.SemiBold)) {
+                            append("Draft · ")
+                        }
+                        append(words)
+                    }
+                    Text(preview, style = Type.small.copy(color = if (loud) Ui.ink else Ui.textMuted), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    if (item.unread > 0) UnreadCount(item.unread, item.muted)
+                    else if (item.asksAnswer()) Text("New", style = Type.tiny.copy(color = Ui.accent, fontWeight = FontWeight(600)))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun UnreadCount(count: Int, muted: Boolean = false) {
+    Box(
+        Modifier.clip(CircleShape).background(if (muted) Ui.borderStrong else Ui.accent)
+            .sizeIn(minWidth = 20.dp, minHeight = 20.dp).padding(horizontal = 5.dp, vertical = 1.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(count.toString(), style = Type.tiny.copy(color = Color.White, fontWeight = FontWeight(600)), maxLines = 1)
+    }
+}
+
+@Composable
+private fun InvitationRow(inv: Invitation) {
+    val context = LocalContext.current.applicationContext
+    var busy by remember { mutableStateOf(false) }
+    fun answer(a: String) {
+        if (busy) return
+        busy = true
+        // Accepting removes this row. Finish refreshing the chat list even after it leaves composition.
+        Beetle.scope.launch {
+            try {
+                Beetle.api.post("/api/chat-invitations/${inv.kind}/${Api.enc(inv.id)}/$a")
+                Beetle.repo.loadInbox()
+                Beetle.repo.loadRail()
+            } catch (e: ApiError) {
+                Toast.makeText(context, e.saying, Toast.LENGTH_SHORT).show()
+            }
+            busy = false
+        }
+    }
+    if (inv.kind == "request") {
+        val sender = inv.with ?: inv.by ?: Who(name = inv.title)
+        val message = inv.requestMessage
+        Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Avatar(sender, size = 44.dp)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    val name = sender.name.ifBlank { inv.title.ifBlank { sender.id } }
+                    Text(name, style = Type.label)
+                    if (sender.id.isNotBlank() && sender.id != name) Text(sender.id, style = Type.small)
+                }
+            }
+            Column(Modifier.fillMaxWidth().clip(Shapes.container).background(Ui.muted).padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                val label = if (inv.fromHistory) "Last message" else "Chat request"
+                val at = When.exact(inv.previewAt ?: inv.at.takeUnless { inv.fromHistory })
+                Text(if (at == null) label else "$label · $at", style = Type.tiny)
+                // Plain text keeps links and attachment labels inert. The sheet scrolls through the whole message.
+                if (message != null) Text(message, style = Type.body)
+                else Text("No message was delivered with this request.", style = Type.small)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button("Accept", { answer("accept") }, Modifier.weight(1f), look = Look.Accent, busy = busy)
+                Button("Decline", { answer("decline") }, Modifier.weight(1f), look = Look.Secondary, enabled = !busy)
+            }
+        }
+        return
+    }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Avatar(inv.with ?: inv.by ?: Who(id = inv.id, name = inv.title), size = 44.dp, group = inv.kind == "group")
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(inv.title, style = Type.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(inv.by?.let { "From ${it.label}" } ?: "An invitation", style = Type.small, maxLines = 1)
+        }
+        Button("Join", { answer("accept") }, look = Look.Accent, busy = busy)
+        Spacer(Modifier.width(4.dp))
+        IconButton(Ph.X, { answer("decline") }, tint = Ui.textMuted, label = "Decline", enabled = !busy)
+    }
+}
+
+// ---------- a new chat ----------
+
+@Composable
+fun NewChatScreen(nav: Nav, group: Boolean = false) {
+    val repo = Beetle.repo
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var q by remember { mutableStateOf("") }
+    var found by remember { mutableStateOf<List<Who>>(emptyList()) }
+    val picked = remember { mutableStateListOf<Who>() }
+    var name by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    val rail by repo.rail.collectAsState()
+    val me by repo.me.collectAsState()
+    val mineSilicons = rail.items.filter { it.isSilicon }
+
+    LaunchedEffect(q) {
+        delay(200)
+        val v = q.trim()
+        val people = runCatching { Beetle.api.get("/api/people/search?q=${Api.enc(v)}").decode<PeopleFound>().items }.getOrDefault(emptyList())
+        val exact = if (Regex("^(c|si):[a-z0-9][a-z0-9_.-]{0,62}$").matches(v.lowercase())) runCatching { Beetle.api.get("/api/people/lookup?q=${Api.enc(v.lowercase())}").decode<Lookup>().account }.getOrNull() else null
+        found = (listOfNotNull(exact) + people).distinctBy { it.id }.filter { !it.me }
+    }
+
+    fun select(who: Who) {
+        toggle(picked, who)
+        if (q.isNotEmpty()) found = emptyList()
+        q = ""
+    }
+    val body = newChatBody(picked, name, group)
+    fun start() {
+        if (body == null || busy) return
+        // One of the carbon's own silicons here already has its chat.
+        if (!group && picked.size == 1) mineSilicons.firstOrNull { it.id == picked[0].id }?.let { if (it.unfinished) nav.openSilicon(it.key, true) else nav.openChat(it.key); return }
+        busy = true
+        scope.launch {
+            try {
+                val chat = Beetle.api.post("/api/chats", body).jsonObject
+                val cid = chat.str("id") ?: error("no chat")
+                runCatching { Beetle.api.post("/api/rail", json("cid" to cid)) }
+                repo.loadRail()
+                nav.openChat("c:$cid")
+            } catch (e: ApiError) {
+                Toast.makeText(context, e.saying, Toast.LENGTH_LONG).show()
+            } catch (e: Exception) {
+                Toast.makeText(context, "That chat couldn’t be started.", Toast.LENGTH_SHORT).show()
+            }
+            busy = false
+        }
+    }
+
+    Column(Modifier.fillMaxSize().background(Ui.background)) {
+        TopBar(if (group) "New group" else "New chat", onBack = { nav.back() }) {
+            Button(if (group) "Create" else "Start", { start() }, look = Look.Accent, enabled = body != null, busy = busy, modifier = Modifier.padding(end = 8.dp))
+        }
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+            if (group || picked.size > 1) {
+                Field(name, { name = it }, if (picked.size > 1) "Group name (optional)" else "Group name", icon = Ph.UsersThree)
+                if (name.isNotBlank()) Text("People join when they accept.", style = Type.small)
+                Spacer(Modifier.height(10.dp))
+            }
+            Field(q, { q = it }, "Name or id (c:ana, si:scout)", icon = Ph.MagnifyingGlass, keyboard = KeyboardOptions(imeAction = ImeAction.Search), actions = KeyboardActions())
+            if (picked.isNotEmpty()) {
+                Row(Modifier.padding(top = 10.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    picked.forEach { w ->
+                        Row(Modifier.clip(CircleShape).background(Ui.accentSubtle).clickable { picked.remove(w) }.padding(start = 4.dp, end = 10.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Avatar(w, size = 22.dp)
+                            Spacer(Modifier.width(6.dp))
+                            Text(w.label.substringBefore(' '), style = Type.small.copy(color = Ui.accentStrong))
+                            PhIcon(Ph.X, size = 12.dp, tint = Ui.accentStrong, modifier = Modifier.padding(start = 4.dp))
+                        }
+                    }
+                }
+            }
+        }
+        LazyColumn(Modifier.weight(1f).navigationBarsPadding()) {
+            // Members have a Home here and make silicons; a guest talks to the ones they were invited to.
+            if (!group && q.isBlank() && picked.isEmpty() && me?.member == true) item("new-silicon") {
+                Row(Modifier.fillMaxWidth().clickable { nav.go(Screen.NewSilicon(visit = System.nanoTime())) }.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(40.dp).clip(CircleShape).background(Ui.muted), contentAlignment = Alignment.Center) { PhIcon(Ph.Plus, size = 18.dp, tint = Ui.soft) }
+                    Spacer(Modifier.width(12.dp))
+                    Text("New silicon", style = Type.label, modifier = Modifier.weight(1f))
+                    PhIcon(Ph.CaretRight, size = 16.dp, tint = Ui.faint)
+                }
+            }
+            if (q.isBlank() && mineSilicons.isNotEmpty()) {
+                item { SectionLabel("Your silicons", Modifier.padding(start = 14.dp)) }
+                items(mineSilicons, key = { "s-" + it.key }) { s -> PersonRow(s.who, picked.any { it.id == s.id }) { select(s.who) } }
+            }
+            if (found.isNotEmpty()) item { SectionLabel(if (q.isBlank()) "People you know" else "Found", Modifier.padding(start = 14.dp)) }
+            items(found, key = { "p-" + it.id }) { w -> PersonRow(w, picked.any { it.id == w.id }) { select(w) } }
+        }
+    }
+}
+
+private fun toggle(list: MutableList<Who>, w: Who) {
+    val i = list.indexOfFirst { it.id == w.id }
+    if (i >= 0) list.removeAt(i) else list.add(w)
+}
+
+@Composable
+fun PersonRow(w: Who, on: Boolean, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Avatar(w, size = 40.dp)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(w.label, style = Type.label, maxLines = 1)
+            Text(w.id, style = Type.small, maxLines = 1)
+        }
+        Box(Modifier.size(22.dp).clip(CircleShape).background(if (on) Ui.accent else Color.Transparent).border(1.5.dp, if (on) Ui.accent else Ui.borderStrong, CircleShape), contentAlignment = Alignment.Center) {
+            if (on) PhIcon(Ph.Check, size = 13.dp, tint = Color.White)
+        }
+    }
+}
+
+@Suppress("unused")
+private val keep = ContentScale.Crop

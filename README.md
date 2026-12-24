@@ -4,8 +4,10 @@ Beetle is a Silicon Interface for making silicons, giving them a home, and talki
 sign in as a carbon, connect the AI accounts you already pay for, create a silicon (`si:pebble`),
 and chat with it in its own tab.
 
-It is a small Node server with no dependencies and a plain JavaScript front end. Each silicon it
-runs is a normal `.silicon` file run by the silicon runtime, with its models served by omni.
+It is a small Node server with no dependencies and a plain JavaScript front end. The Android,
+iOS, macOS and Windows clients are kept in the same repository under [`apps/`](apps). Each
+silicon it runs is a normal `.silicon` file run by the silicon runtime, with its models served by
+omni.
 
 ## What it does
 
@@ -118,14 +120,14 @@ accepts becomes a guest: the silicon shows up in their Beetle and they can talk 
 change it.
 
 **Change it later.** A silicon's settings are for its custodian: name, photo and description,
-which apps it has, and which model each of its minds uses ("let your Home pick" a kind of work,
-or one model of one account). In **Settings → Models**, override either thinking level or
-fast mode separately for each mind. **Home** inherits that category’s choice and **Off**
-explicitly disables fast mode. Selecting a different model resets both options. Use **Apply now**
-to deploy changes for new chats. Existing conversations keep their model settings.
-Its base and genes cannot be changed. The Info page shows
-everything it is made of, including the `.silicon` file and its prompts, to read only. You can
-also pause, restart, read its logs and remove it.
+which apps it has, which model each of its minds uses ("let your Home pick" a kind of work,
+or one model of one account), and the DNA entries each mind reads. In **Settings → Models**,
+override either thinking level or fast mode separately for each mind. **Home** inherits that
+category’s choice and **Off** explicitly disables fast mode. Selecting a different model resets
+both options. Use **Apply now** to deploy changes for new chats. Existing conversations keep
+their model settings. Selected bases and genes stay fixed. The **DNA** page edits the managed
+per-mind entries. The Info page shows everything it is made of, including the `.silicon` file
+and its prompts, to read only. You can also pause, restart, read its logs and remove it.
 
 **Let it change its own tab.** Every silicon gets the `beetle-interface` app. With it a silicon
 can add blocks, restyle, hide parts, add scripts, or replace the whole page of its tab for its
@@ -183,6 +185,12 @@ All settings are environment variables.
 | `DM_API_URL` | `https://api.dm.teamofsilicons.com/api/v1` | Silicon DM's API, where messages go |
 | `BRIEFCASE_API_URL` | `https://api.briefcase.teamofsilicons.com` | Silicon Briefcase's API, where chat files go |
 | `BEETLE_DEV_APP_TOKENS` | none | With `BEETLE_DEV=1` only: JSON of app tokens to test against stand-in services, such as `{"ring":"..."}` |
+
+## Build the clients
+
+The native clients are part of this repository. Build instructions and the generated-output
+policy are in [`apps/README.md`](apps/README.md). Every pull request also builds the Android,
+iOS, macOS and Windows targets in GitHub Actions without signing or publishing them.
 
 ## Signing in
 
@@ -255,6 +263,7 @@ sudo journalctl -u beetle -f
 | [server/](server) | The server. `index.js` routes, `auth.js` sign-in, `accounts.js` Silicon Accounts, `home.js` a carbon's Home, `omni.js` providers, accounts and models, `silicons.js` and `compose.js` write `.silicon` files from the base, `supervisor.js` runs silicons, `routes-chat.js`, `chats.js`, `dmchat.js`, `dm.js` and `media.js` chat over Silicon DM, `ring.js` calls, `routes-social.js` and `social.js` people, groups, sharing and invites, `custom.js` tab customizations, `catalog.js` genes and apps, `sandbox.js` how Beetle reaches into a Home, `records.js` what Beetle keeps about each Home and silicon |
 | [web/](web) | The interface. `app.js` shell and sidebar, `home.js` the Home board, `create.js` making a silicon, `settings.js` its settings, `social.js` people and sharing, `tabhost.js` the frame a chat lives in, `tab/` the page inside it |
 | [runner/](runner) | `beetle_runner.py` starts the silicon runtime for one silicon and reports what it does; `beetle_home.py` is a Home's agent, which does everything Beetle needs inside a Home |
+| [apps/](apps) | The Android, iOS, macOS and Windows clients, plus the focused iOS feature projects |
 | [apps/beetle-interface/](apps/beetle-interface) | The app silicons use to change their tab, its guide and its build script. Published on Silicon Apps as `beetle-interface`; its API is described in [web/docs/beetle-interface-api.md](web/docs/beetle-interface-api.md) |
 | [bin/](bin) | Commands the server puts on the path: `beetle-interface` |
 | [genes/](genes), [bases/](bases) | The genes that ship with Beetle, and the Classic base (`bases/classic/classic.silicon` and its prompts) every new silicon is made from |

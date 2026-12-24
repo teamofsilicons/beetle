@@ -211,6 +211,16 @@ $HOST {
 }
 CADDY
 
+# Keep old Beetle links working after the public host moved from plural to singular.
+OLD_HOST=${HOST/#beetle./beetles.}
+if [ "$OLD_HOST" != "$HOST" ]; then
+  sudo tee -a /etc/caddy/Caddyfile >/dev/null <<CADDY
+$OLD_HOST {
+	redir https://$HOST{uri} permanent
+}
+CADDY
+fi
+
 sudo systemctl daemon-reload
 sudo systemctl enable -q beetle caddy $HOMES_UNIT
 [ -n "$HOMES_UNIT" ] && sudo systemctl restart "$HOMES_UNIT"

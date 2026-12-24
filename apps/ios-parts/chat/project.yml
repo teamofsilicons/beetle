@@ -1,0 +1,219 @@
+# Beetle for iPhone. Generate the Xcode project with `xcodegen` in this directory.
+name: Beetle
+options:
+  bundleIdPrefix: com.teamofsilicons
+  createIntermediateGroups: true
+  developmentLanguage: en
+  deploymentTarget:
+    iOS: "26.0"
+  groupSortPosition: top
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    DEVELOPMENT_TEAM: LTBSK59BJ2
+    CODE_SIGN_STYLE: Automatic
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    TARGETED_DEVICE_FAMILY: "1"
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    DEAD_CODE_STRIPPING: YES
+    ASSETCATALOG_COMPILER_GENERATE_ASSET_SYMBOLS: NO
+    # The Beetle a build talks to. Release is always the live one; a debug build takes another
+    # from the launch argument `-beetle_url http://localhost:4770` (see Shared/Core/Config.swift).
+    BEETLE_URL: https://beetle.teamofsilicons.com
+  configs:
+    Debug:
+      SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEBUG
+      BEETLE_URL: http://localhost:4770
+
+packages:
+  LiveKit:
+    url: https://github.com/livekit/client-sdk-swift
+    exactVersion: "2.17.0"
+
+targets:
+  Beetle:
+    type: application
+    platform: iOS
+    sources:
+      - path: Shared
+      - path: Beetle
+      - path: Resources
+    dependencies:
+      - package: LiveKit
+        product: LiveKit
+      - target: BeetleWidgets
+      - target: BeetleNotify
+      - target: BeetleShare
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.teamofsilicons.beetle
+        PRODUCT_NAME: Beetle
+        CODE_SIGN_ENTITLEMENTS: Beetle/Beetle.entitlements
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        INFOPLIST_FILE: Beetle/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+    info:
+      path: Beetle/Info.plist
+      properties:
+        CFBundleDisplayName: Beetle
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        BeetleURL: $(BEETLE_URL)
+        ITSAppUsesNonExemptEncryption: false
+        LSApplicationCategoryType: public.app-category.social-networking
+        UILaunchScreen:
+          UIColorName: Canvas
+          UIImageName: LaunchMark
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UIUserInterfaceStyle: Light
+        UIBackgroundModes: [audio, voip, remote-notification, location, fetch, processing]
+        BGTaskSchedulerPermittedIdentifiers:
+          - com.teamofsilicons.beetle.look
+          - com.teamofsilicons.beetle.outbox
+        CFBundleURLTypes:
+          - CFBundleURLName: com.teamofsilicons.beetle
+            CFBundleURLSchemes: [com.teamofsilicons.beetle, beetle]
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        NSSupportsLiveActivities: true
+        NSSupportsLiveActivitiesFrequentUpdates: true
+        NSUserActivityTypes: [INSendMessageIntent, INStartCallIntent]
+        NSMicrophoneUsageDescription: Beetle uses the microphone for calls and voice notes.
+        NSCameraUsageDescription: Beetle uses the camera for the photos and videos you send.
+        NSPhotoLibraryAddUsageDescription: Beetle saves the pictures you choose to keep.
+        NSSpeechRecognitionUsageDescription: Beetle turns what you say into a message for your silicon.
+        NSLocationWhenInUseUsageDescription: Your silicons can remind you at places you name, and answer “where are you?”, once you let them.
+        NSLocationAlwaysAndWhenInUseUsageDescription: Reminders at a place fire as you arrive or leave, even with Beetle closed.
+        NSBluetoothAlwaysUsageDescription: Your silicons can act when your car or headphones connect, once you let them.
+        NSAlarmKitUsageDescription: Your silicons can set the alarms and timers you agree to.
+        NSLocalNetworkUsageDescription: Beetle talks to a Beetle running on this network.
+
+  BeetleWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Shared
+      - path: Widgets
+      - path: Resources/Fonts
+      - path: Resources/phosphor_names.txt
+      - path: Resources/Assets.xcassets
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.teamofsilicons.beetle.widgets
+        CODE_SIGN_ENTITLEMENTS: Widgets/Widgets.entitlements
+        APPLICATION_EXTENSION_API_ONLY: YES
+        INFOPLIST_FILE: Widgets/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) BEETLE_EXTENSION
+        ASSETCATALOG_COMPILER_WIDGET_BACKGROUND_COLOR_NAME: WidgetBackground
+    info:
+      path: Widgets/Info.plist
+      properties:
+        CFBundleDisplayName: Beetle
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        BeetleURL: $(BEETLE_URL)
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+
+  BeetleNotify:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Shared
+      - path: NotifyService
+      - path: Resources/Fonts
+      - path: Resources/phosphor_names.txt
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.teamofsilicons.beetle.notify
+        CODE_SIGN_ENTITLEMENTS: NotifyService/Notify.entitlements
+        APPLICATION_EXTENSION_API_ONLY: YES
+        INFOPLIST_FILE: NotifyService/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) BEETLE_EXTENSION
+    info:
+      path: NotifyService/Info.plist
+      properties:
+        CFBundleDisplayName: Beetle
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        BeetleURL: $(BEETLE_URL)
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.usernotifications.service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService
+
+  BeetleShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Shared
+      - path: Share
+      - path: Resources/Fonts
+      - path: Resources/phosphor_names.txt
+      - path: Resources/Assets.xcassets
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.teamofsilicons.beetle.share
+        CODE_SIGN_ENTITLEMENTS: Share/Share.entitlements
+        APPLICATION_EXTENSION_API_ONLY: YES
+        INFOPLIST_FILE: Share/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) BEETLE_EXTENSION
+    info:
+      path: Share/Info.plist
+      properties:
+        CFBundleDisplayName: Beetle
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        BeetleURL: $(BEETLE_URL)
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
+          NSExtensionAttributes:
+            IntentsSupported: [INSendMessageIntent]
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsText: true
+              NSExtensionActivationSupportsWebURLWithMaxCount: 1
+              NSExtensionActivationSupportsImageWithMaxCount: 10
+              NSExtensionActivationSupportsMovieWithMaxCount: 4
+              NSExtensionActivationSupportsFileWithMaxCount: 10
+
+  BeetleTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Tests
+    dependencies:
+      - target: Beetle
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.teamofsilicons.beetle.tests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/Beetle.app/Beetle
+        BUNDLE_LOADER: $(TEST_HOST)
+
+schemes:
+  Beetle:
+    build:
+      targets:
+        Beetle: all
+        BeetleTests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets: [BeetleTests]
+    archive:
+      config: Release

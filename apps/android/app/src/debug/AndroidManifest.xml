@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Debug builds only: a stand-in for a Bluetooth device connecting, sent from the shell (which holds DUMP). -->
+        <receiver
+            android:name=".phone.FakeBluetoothReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP" />
+    </application>
+</manifest>

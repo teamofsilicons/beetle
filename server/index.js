@@ -152,7 +152,7 @@ on('DELETE', '/api/home/accounts/:id', async ({ session, params }) => {
 // What the Home can think with: every model on every connected account, and the kinds of work omni picks for,
 // each with the models omni would run it on now, in order.
 on('GET', '/api/home/models', ({ session }) => catalog.homeModels(home.omniHome(session.account.id)), { member: true });
-const modelsChanged = (carbon) => { catalog.forgetModels(home.omniHome(carbon)); blocked.changed(carbon); };
+const modelsChanged = (carbon) => { catalog.forgetModels(home.omniHome(carbon)); blocked.changed(carbon); sup.refreshModelOptions(carbon); };
 // Dev only (stand-in mode): a pretend account signed out, signed in again, or at its limit for
 // { limit } seconds, to see what a chat says when its silicon can't think.
 if (config.fakeOmni) on('POST', '/api/dev/home/accounts/:id', ({ session, params, body }) => { try { return home.pretend(session.account.id, params.id, body); } finally { modelsChanged(session.account.id); } }, { member: true });
@@ -295,11 +295,11 @@ on('GET', '/api/silicons/:h', ({ params, session }) => {
   return withStatus(spec, session);
 });
 
-// Settings: name, about, apps, and the model each isi thinks with. Nothing else can be changed.
+// Settings: name, about, apps, DNA and the model each isi thinks with.
 on('PATCH', '/api/silicons/:h', async ({ params, session, body }) => {
   const spec = silicons.owned(session, params.h);
   const nameBefore = spec.displayName;
-  await silicons.update(spec, { displayName: body.displayName, description: body.description, apps: body.apps, models: body.models, modelOptions: body.modelOptions, stream: body.stream });
+  await silicons.update(spec, { displayName: body.displayName, description: body.description, apps: body.apps, dna: body.dna, models: body.models, modelOptions: body.modelOptions, stream: body.stream });
   if (spec.displayName !== nameBefore && spec.uuid) accounts.updateSilicon(session, spec.uuid, { display_name: spec.displayName }).catch(() => {});
   return withStatus(spec, session);
 });

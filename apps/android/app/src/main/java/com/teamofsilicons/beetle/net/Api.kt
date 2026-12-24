@@ -1,0 +1,278 @@
+package com.teamofsilicons.beetle.net
+
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resumeWithException
+import okhttp3.Callback
+import android.net.Uri
+import android.os.Build
+import com.teamofsilicons.beetle.BuildConfig
+import com.teamofsilicons.beetle.data.BeetleJson
+import com.teamofsilicons.beetle.data.SessionStore
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.DeserializationStrategy
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.Call
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import okio.BufferedSink
+import okio.source
+import java.io.IOException
+import java.io.InputStream
+import java.util.concurrent.TimeUnit
+import kotlin.math.min
+
+/** What Beetle said went wrong: `{ error: { code, message, hint } }`, or a network failure (status 0). */
+class ApiError(val status: Int, val code: String, message: String, val hint: String? = null) : IOException(message) {
+    val offline: Boolean get() = status == 0
+    /** The words to show: the message, then what to do about it. */
+    val saying: String get() = listOfNotNull(message, hint).joinToString(" ")
+}
+
+/**
+ * Beetle's API, as this phone's sign-in. Every request carries the session as Beetle's own cookie,
+ * and only to Beetle: never to another host (a picture's link, say).
+ */
+class Api(private val store: SessionStore) {
+    val base: String = BuildConfig.BASE_URL.trimEnd('/')
+    private val origin = base.toHttpUrl()
+    private fun ours(url: HttpUrl) = url.scheme == origin.scheme && url.host == origin.host && url.port == origin.port
+    private val agent = "BeetleAndroid/${BuildConfig.VERSION_NAME} (Android ${Build.VERSION.RELEASE}; ${Build.MODEL})"
+
+    private val _signedOut = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
+    /** Beetle answered 401: the sign-in ended (signed out elsewhere, or by Silicon Accounts). */
+    val signedOut: SharedFlow<Unit> = _signedOut.asSharedFlow()
+
+    val http: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(45, TimeUnit.SECONDS)
+        .writeTimeout(120, TimeUnit.SECONDS)
+        // Recheck the destination on every redirect before attaching the session.
+        .addNetworkInterceptor { chain ->
+            val req = chain.request()
+            val b = req.newBuilder().header("User-Agent", agent)
+            val sid = store.current?.sid
+            if (sid != null && ours(req.url)) b.header("Cookie", "beetle_sid=$sid")
+            chain.proceed(b.build())
+        }
+        .build()
+
+    /** For streams: Beetle sends a keep-alive every 25 s, so 75 s of silence means the line is gone. */
+    private val streaming: OkHttpClient = http.newBuilder().readTimeout(75, TimeUnit.SECONDS).build()
+
+    /** For the few answers that take minutes (deploying a silicon installs its apps before it answers). */
+    private val patient: OkHttpClient = http.newBuilder().readTimeout(15, TimeUnit.MINUTES).build()
+
+    fun url(path: String): String = if (path.startsWith("http")) path else base + path
+
+    suspend fun request(method: String, path: String, body: JsonElement? = null, slow: Boolean = false): JsonElement = withContext(Dispatchers.IO) {
+        val rb = when {
+            body != null -> BeetleJson.encodeToString(JsonElement.serializer(), body).toRequestBody(JSON)
+            method == "GET" || method == "DELETE" -> null
+            else -> "{}".toRequestBody(JSON)
+        }
+        val req = Request.Builder().url(url(path)).method(method, rb).header("Accept", "application/json").build()
+        execute(req, if (slow) patient else http)
+    }
+
+    suspend fun get(path: String) = request("GET", path)
+    suspend fun post(path: String, body: JsonElement? = null) = request("POST", path, body)
+    suspend fun patch(path: String, body: JsonElement) = request("PATCH", path, body)
+    suspend fun put(path: String, body: JsonElement) = request("PUT", path, body)
+    suspend fun delete(path: String) = request("DELETE", path)
+
+    suspend fun <T> get(path: String, as_: DeserializationStrategy<T>): T = BeetleJson.decodeFromJsonElement(as_, get(path))
+    suspend fun <T> post(path: String, body: JsonElement?, as_: DeserializationStrategy<T>): T = BeetleJson.decodeFromJsonElement(as_, post(path, body))
+
+    /**
+     * Sends a file as the body itself, as Beetle's upload routes take it. [onSent] hears how many
+     * bytes have gone, as they go (on another thread). Giving up on it (the coroutine cancelled)
+     * stops the request: no use sending the rest.
+     */
+    suspend fun upload(path: String, mime: String, name: String, size: Long, method: String = "POST", onSent: ((Long) -> Unit)? = null, open: () -> InputStream): JsonElement {
+        var unreadable = false
+        val body = object : RequestBody() {
+            override fun contentType() = mime.toMediaTypeOrNull() ?: "application/octet-stream".toMediaType()
+            override fun contentLength() = size
+            override fun writeTo(sink: BufferedSink) {
+                // A file that can't be opened (gone, or its app took back the leave to read it) must not take the
+                // app down with it: anything but an IOException thrown here would, on OkHttp's own thread.
+                val input = try { open() } catch (e: Exception) { unreadable = true; throw IOException("The file can’t be read.", e) }
+                input.source().use { source ->
+                    var sent = 0L
+                    while (true) {
+                        val n = source.read(sink.buffer, 16 * 1024L)
+                        if (n < 0) break
+                        sink.flush()
+                        sent += n
+                        onSent?.invoke(sent)
+                        slowUploads.takeIf { it > 0 }?.let { Thread.sleep(n * 1000 / it) }
+                    }
+                }
+            }
+        }
+        val req = Request.Builder().url(url(path)).method(method, body)
+            .header("X-Name", Uri.encode(name))
+            .header("Accept", "application/json")
+            .build()
+        // Voice uploads wait for transcription after the last byte reaches Beetle.
+        val call = (if (req.url.queryParameter("voice") == "1") patient else http).newCall(req)
+        return suspendCancellableCoroutine { cont ->
+            cont.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    if (!cont.isActive) return
+                    if (unreadable) cont.resumeWithException(ApiError(400, "unreadable", "$name can’t be read any more.", "Attach it again."))
+                    else cont.resumeWithException(ApiError(0, "offline", "Can’t reach Beetle right now.", "Check your connection."))
+                }
+                override fun onResponse(call: Call, response: Response) {
+                    val got = runCatching { response.use { read(it) } }
+                    if (cont.isActive) cont.resumeWith(got)
+                }
+            })
+        }
+    }
+
+    /**
+     * Brings [path] into [to] piece by piece, so a file of any size never sits in memory (a silicon's
+     * whole log can be tens of megabytes). [onGot] hears how much has come, and the whole when Beetle said it.
+     * A refusal is Beetle's own words; a file half-brought is taken away.
+     */
+    suspend fun fetch(path: String, to: java.io.File, onGot: ((got: Long, of: Long?) -> Unit)? = null): java.io.File = withContext(Dispatchers.IO) {
+        val target = url(path).toHttpUrlOrNull() ?: throw ApiError(400, "invalid_file", "That file can’t be downloaded.")
+        val call = patient.newCall(Request.Builder().url(target).build())
+        val res = try { call.execute() } catch (e: IOException) {
+            throw ApiError(0, "offline", "Can’t reach Beetle right now.", "Check your connection.")
+        }
+        res.use { r ->
+            if (!r.isSuccessful) {
+                if (!ours(r.request.url)) throw ApiError(r.code, "unavailable", "That file can’t be downloaded.")
+                read(r)
+            }
+            val body = r.body ?: throw ApiError(r.code, "empty", "Nothing came.")
+            val of = body.contentLength().takeIf { it >= 0 }
+            to.parentFile?.mkdirs()
+            try {
+                body.byteStream().use { i ->
+                    to.outputStream().use { o ->
+                        val buf = ByteArray(64 * 1024)
+                        var got = 0L
+                        var told = 0L
+                        while (true) {
+                            if (!isActive) { call.cancel(); throw kotlinx.coroutines.CancellationException() }
+                            val n = i.read(buf)
+                            if (n < 0) break
+                            o.write(buf, 0, n)
+                            got += n
+                            if (onGot != null && (got - told >= 128 * 1024)) { told = got; onGot(got, of) }
+                        }
+                        onGot?.invoke(got, of)
+                    }
+                }
+            } catch (e: Exception) {
+                to.delete()
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                throw ApiError(0, "offline", "It stopped part of the way.", "Try again.")
+            }
+        }
+        to
+    }
+
+    /** Only a debug build sets this (MainActivity, a launch extra): uploads held to so many bytes a second, to watch one go. */
+    @Volatile var slowUploads: Long = 0
+
+    private fun execute(req: Request, client: OkHttpClient = http): JsonElement {
+        val res = try { client.newCall(req).execute() } catch (e: IOException) {
+            throw ApiError(0, "offline", "Can’t reach Beetle right now.", "Check your connection.")
+        }
+        return res.use { read(it) }
+    }
+
+    private fun read(res: Response): JsonElement {
+        val text = res.body?.string().orEmpty()
+        val json = runCatching { if (text.isBlank()) JsonNull else BeetleJson.parseToJsonElement(text) }.getOrNull()
+        if (res.isSuccessful) return json ?: JsonNull
+        if (res.code == 401) _signedOut.tryEmit(Unit)
+        val err = (json as? JsonObject)?.get("error")?.let { runCatching { it.jsonObject }.getOrNull() }
+        throw ApiError(
+            res.code,
+            err?.get("code")?.jsonPrimitive?.contentOrNull ?: "http_${res.code}",
+            err?.get("message")?.jsonPrimitive?.contentOrNull ?: "Beetle answered ${res.code}.",
+            err?.get("hint")?.jsonPrimitive?.contentOrNull,
+        )
+    }
+
+    /**
+     * A Beetle event stream (`data: <json>` lines), followed for as long as it is collected. It opens
+     * again by itself after a drop, waiting a little longer each time, and says so with a synthetic
+     * `{"type":"_open"}` each time it is (re)connected: whoever reads it reads the state again then.
+     */
+    fun stream(path: String): Flow<JsonObject> = channelFlow {
+        var current: Call? = null
+        val job = launch(Dispatchers.IO) {
+            var attempt = 0
+            while (isActive) {
+                val call = streaming.newCall(Request.Builder().url(url(path)).header("Accept", "text/event-stream").build())
+                current = call
+                try {
+                    call.execute().use { res ->
+                        if (res.code == 401) { _signedOut.tryEmit(Unit); return@launch }
+                        if (!res.isSuccessful) throw IOException("HTTP ${res.code}")
+                        attempt = 0
+                        send(OPEN)
+                        val source = res.body!!.source()
+                        val data = StringBuilder()
+                        while (isActive) {
+                            val line = source.readUtf8Line() ?: break
+                            when {
+                                line.isEmpty() -> {
+                                    if (data.isNotEmpty()) {
+                                        runCatching { BeetleJson.parseToJsonElement(data.toString()).jsonObject }.getOrNull()?.let { send(it) }
+                                        data.setLength(0)
+                                    }
+                                }
+                                line.startsWith("data:") -> data.append(line.substring(5).trimStart())
+                            }
+                        }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // dropped: open it again below
+                }
+                if (!isActive) break
+                delay(min(30_000L, 1_000L shl min(attempt++, 5)))
+            }
+        }
+        awaitClose { job.cancel(); current?.cancel() }
+    }
+
+    companion object {
+        private val JSON = "application/json; charset=utf-8".toMediaType()
+        val OPEN = JsonObject(mapOf("type" to kotlinx.serialization.json.JsonPrimitive("_open")))
+        fun enc(v: String): String = Uri.encode(v)
+    }
+}

@@ -583,7 +583,7 @@ function unwatchRing(s, w = s.ringWatch) {
 
 // ---------- processes ----------
 
-// Home defaults apply to new conversations, including those on already running silicons.
+// Home defaults are handed to every running silicon so its runner can update live and new sessions.
 export function refreshModelOptions(owner) {
   const categoryOptions = records.home(owner)?.categoryOptions || {};
   for (const s of procs.values()) {

@@ -1,5 +1,5 @@
 // Only loaded by the web shell. A draft survives account refreshes and switching categories.
-import { api, h, icon, spinner, toast, confirmBox } from './ui.js';
+import { api, h, icon, spinner, toast, modal } from './ui.js';
 import { modelControls, optionSummary } from './model-options.js';
 
 const glyphs = { fast: 'lightning', code: 'code', general: 'chats-circle', design: 'paint-brush', writing: 'pen-nib', research: 'books', economy: 'coins', 'open-weight': 'cube' };
@@ -64,28 +64,48 @@ export function routingEditor(providerIcon) {
       draw();
       if (focus) node.querySelector(focus)?.focus({ preventScroll: true });
     };
-    const move = (i, offset) => {
-      const list = [...rows];
-      const j = i + offset;
-      [list[i], list[j]] = [list[j], list[i]];
-      edit(list, '[data-step="' + j + '"]');
-    };
     const control = (symbol, name, run, disabled) => h('button', {
       class: 'btn sm icon ghost', type: 'button', disabled: saving || disabled, 'aria-label': name, title: name, onclick: run,
     }, icon(symbol));
+    let dragging = -1;
     const target = (address, i) => {
       const m = byAddress.get(address);
       const rule = !m && address.match(/^([^/]+\/[^/]+\/[^/]+)\/(default|none|low|medium|high|xhigh|max)(?:\/(fast|off))?$/);
       const name = m ? m.label + ' on ' + m.name : friendly(rule?.[1] || address);
       const detail = optionSummary({ effort: options.effort || rule?.[2], fast: options.fastMode ?? (rule?.[3] === 'fast') }, m);
-      return h('li', { class: 'route-target', 'data-step': String(i), tabindex: '-1' },
+      return h('li', {
+        class: 'route-target', 'data-step': String(i), tabindex: '0', draggable: !saving, 'aria-label': `Drag to reorder ${name}`,
+        title: 'Drag to change the fallback order',
+        onkeydown: (e) => {
+          if (!['ArrowUp', 'ArrowDown'].includes(e.key)) return;
+          e.preventDefault();
+          const to = i + (e.key === 'ArrowUp' ? -1 : 1);
+          if (to < 0 || to >= rows.length) return;
+          const list = [...rows];
+          [list[i], list[to]] = [list[to], list[i]];
+          edit(list, '[data-step="' + to + '"]');
+        },
+        ondragstart: (e) => { dragging = i; e.dataTransfer?.setData('text/plain', address); if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move'; },
+        ondragover: (e) => { if (dragging < 0 || dragging === i) return; e.preventDefault(); e.currentTarget.classList.add('drag-over'); },
+        ondragleave: (e) => e.currentTarget.classList.remove('drag-over'),
+        ondrop: (e) => {
+          e.preventDefault();
+          e.currentTarget.classList.remove('drag-over');
+          if (dragging < 0 || dragging === i) return;
+          const list = [...rows];
+          const [picked] = list.splice(dragging, 1);
+          list.splice(i, 0, picked);
+          dragging = -1;
+          edit(list, '[data-step="' + i + '"]');
+        },
+        ondragend: () => { dragging = -1; node.querySelectorAll('.drag-over').forEach((x) => x.classList.remove('drag-over')); },
+      },
+        h('span', { class: 'route-drag', 'aria-hidden': 'true' }, icon('dots-six-vertical')),
         h('span', { class: 'route-number' }, String(i + 1)),
         m ? providerIcon(m.provider) : icon('arrows-split'),
         h('div', { class: 'grow', title: address }, h('b', {}, m?.label || name),
           h('small', {}, [m ? m.name + ' · ' + m.providerName : rule?.[1] || address, detail].filter(Boolean).join(' · '))),
         h('div', { class: 'route-actions' },
-          control('arrow-up', 'Move ' + name + ' up', () => move(i, -1), i === 0),
-          control('arrow-down', 'Move ' + name + ' down', () => move(i, 1), i === rows.length - 1),
           control('x', 'Remove ' + name, () => edit(rows.filter((_, j) => j !== i), '.route-add select'), false)));
     };
 
@@ -121,7 +141,6 @@ export function routingEditor(providerIcon) {
     preview.disabled = saving || !!conflict || (!auto && !rows.length);
     const commit = async (reset) => {
       if (saving) return;
-      if (reset && !await confirmBox({ title: 'Restore ' + cat.label + '?', text: 'This resets the order, thinking level and fast mode to Omni’s defaults.', action: 'Restore default' })) return;
       saving = true;
       reading++;
       draw();
@@ -135,12 +154,26 @@ export function routingEditor(providerIcon) {
         if (e.code === 'routing_changed') { saving = false; await refresh(); }
       } finally { saving = false; draw(); }
     };
+    const restore = async () => {
+      if (saving || conflict) return;
+      let order;
+      try {
+        ({ order } = await api(path(cat.id) + '/preview', { method: 'POST', body: { ...payload(), reset: true } }));
+      } catch (e) { toast(e.message, 'bad'); return; }
+      const list = order.length
+        ? h('div', { class: 'stack' }, h('p', {}, 'This is the order Omni will use after restoring the default.'), order.map(({ address, healthy }, i) => {
+          const m = byAddress.get(address);
+          return h('div', { class: 'route-resolved' }, h('span', {}, `${i + 1}.`), h('span', { class: 'grow' }, [m?.label || address, m?.name].filter(Boolean).join(' · ')), h('small', { class: healthy ? 'good' : 'bad' }, healthy ? 'Ready' : 'Unavailable'));
+        }))
+        : h('p', { class: 'note warn' }, 'Omni will choose an eligible model automatically.');
+      if (await modal({ title: 'Preview restore for ' + cat.label, body: list, actions: [{ label: 'Cancel' }, { label: 'Restore default', kind: 'primary', value: true }] })) commit(true);
+    };
     const save = button(saving ? 'Saving…' : 'Save changes', () => commit(false), 'btn primary', saving ? h('span', { class: 'spin' }) : null);
     save.disabled = saving || !draft || !!conflict || (!auto && !rows.length);
     const form = h('div', { class: 'route-form' },
       h('div', { class: 'row wrap' }, h('h2', {}, cat.label), h('span', { class: 'badge' }, draft ? 'Unsaved' : cat.custom ? 'Custom' : 'Omni default')),
       h('p', {}, cat.about),
-      h('p', { class: 'route-hint' }, 'Omni tries these choices in order and skips unavailable accounts. Changes apply to new chats.'),
+      h('p', { class: 'route-hint' }, 'Omni tries these choices in order and skips unavailable accounts. Saved routes reach active sessions when available and all new chats.'),
       modelControls({ name: cat.label, options, pins, model: pins.length === 1 ? pins[0] : undefined,
         onChange: (prefs, key) => edit(rows, '[data-option="' + key + '"]', prefs) }),
       h('p', { class: 'route-hint' }, 'Default keeps each model’s settings. Overrides apply across the order where supported. Fast mode can use more of your plan.'),
@@ -151,7 +184,7 @@ export function routingEditor(providerIcon) {
         h('div', { class: 'route-auto' }, icon('arrows-split'), auto ? 'Omni picks across eligible accounts. Add a model to set a specific order.' : 'Add the first model to try.'),
       h('div', { class: 'route-add' }, pick, add),
       models.length ? null : h('p', { class: 'note warn' }, 'Connect an account to choose a specific model.'),
-      h('div', { class: 'row wrap' }, preview, cat.custom && cat.resettable && !saving && !conflict ? button('Restore default', () => commit(true), 'btn sm ghost') : null),
+      h('div', { class: 'row wrap' }, preview, cat.custom && cat.resettable && !saving && !conflict ? button('Restore default', restore, 'btn sm ghost') : null),
       result,
       h('div', { class: 'route-save' }, draft && !saving ? button('Discard', () => edit(cat.models, null, cat.options || {}), 'btn ghost') : null, save));
     form.inert = saving;
