@@ -65,7 +65,9 @@ public sealed class J : IEquatable<J>
 
     public List<T> List<T>(string key, Func<J, T> make) => this[key].Items.Select(make).ToList();
     public T? Opt<T>(string key, Func<J, T> make) where T : class => this[key].IsObject ? make(this[key]) : null;
-    public List<string> Strings(string key) => this[key].Items.Select(x => x.Text).OfType<string>().ToList();
+    public List<string> Strings(string key) => this[key].Strings();
+    /// <summary>The texts of a list.</summary>
+    public List<string> Strings() => Items.Select(x => x.Text).OfType<string>().ToList();
 
     // ---------- making ----------
 
@@ -215,6 +217,9 @@ public static class Words
     /// <summary>"Location", "Location and Triggers", "Location, Bluetooth and Triggers"</summary>
     public static string Listed(IReadOnlyList<string> words) =>
         words.Count < 2 ? string.Concat(words) : $"{string.Join(", ", words.Take(words.Count - 1))} and {words[^1]}";
+
+    /// <summary>"1 file", "3 files"</summary>
+    public static string Count(int n, string what) => $"{n} {what}{(n == 1 ? "" : "s")}";
 
     public static string Bytes(long? n)
     {

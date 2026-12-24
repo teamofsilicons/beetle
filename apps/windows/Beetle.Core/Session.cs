@@ -104,10 +104,12 @@ public sealed class Prefs
         if (!_all.IsObject) _all = J.Obj();
     }
 
+    /// <summary>Null or nothing takes it out.</summary>
+    [System.Diagnostics.CodeAnalysis.AllowNull]
     public J this[string key]
     {
         get { lock (_lock) return _all[key]; }
-        set { lock (_lock) { _all = _all.With(key, value.IsNull ? null : value); Places.Write(_file, _all.Utf8(true)); } }
+        set { lock (_lock) { _all = _all.With(key, value is null || value.IsNull ? null : value); Places.Write(_file, _all.Utf8(true)); } }
     }
 
     public bool On(string key, bool otherwise = false) => this[key].Flag ?? otherwise;

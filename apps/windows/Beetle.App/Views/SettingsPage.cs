@@ -12,6 +12,7 @@ public sealed class SettingsPage : Page_
     {
         Draw();
         While(() => Here.Updates.Changed += Draw, () => Here.Updates.Changed -= Draw);
+        While(() => SignInPage.SignedAgain += ReadAccess, () => SignInPage.SignedAgain -= ReadAccess);
         ReadAccess();
     }
 

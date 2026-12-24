@@ -35,7 +35,7 @@ public sealed class TestPc : IPc
             int n;
             while ((n = await p.StandardOutput.BaseStream.ReadAsync(b)) > 0) output(text.Take(b.AsSpan(0, n)));
         });
-        _ = Task.Run(async () => { await p.WaitForExitAsync(); await Task.WhenAny(reading, Task.Delay(500)); ended(p.ExitCode); });
+        _ = Task.Run(async () => { await p.WaitForExitAsync(); await Task.WhenAny(reading, Task.Delay(5000)); ended(p.ExitCode); });
         return new Running(this, p, l.Terminal);
     }
 

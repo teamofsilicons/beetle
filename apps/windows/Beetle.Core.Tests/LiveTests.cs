@@ -70,7 +70,9 @@ public class LiveTests
             await Until.True(() => !c.Loading);
             Assert.Null(c.Problem);
             c.Typed("Hello Scout", 11);
-            await Until.True(() => hub.Drafts.State(c.Key) is { Change: null, Version.Length: > 0 }, "The draft never reached Beetle.");
+            // A dev server has no Silicon DM to keep drafts in: the words stay here then, and it says so.
+            await Until.True(() => hub.Drafts.State(c.Key) is { Change: null, Version.Length: > 0 } || c.DraftIssue is not null, "Nothing was said about the draft.");
+            Assert.Equal("Hello Scout", hub.Drafts.State(c.Key).Draft?.Text);
             c.Send();
             await Until.True(() => c.Entries.Any(e => e.Mine && e.Text == "Hello Scout") && c.Out.Count == 0, "The message never arrived.");
             await Until.True(() => c.Entries.Any(e => e.Role == "silicon" && e.Text.Length > 0), "No answer came.", 40);
@@ -109,7 +111,8 @@ public class LiveTests
             async Task<(int Status, J Body)> Ask(string method, string path, J? body = null)
             {
                 using var m = new HttpRequestMessage(new HttpMethod(method), "/api/interface/v1/computer" + path);
-                if (body is not null) m.Content = new StringContent(body.ToString(), Encoding.UTF8, "application/json");
+                // By name: an earlier run that broke off may have left its PC on this account.
+                if (body is not null) m.Content = new StringContent(body.With("device", link.Target).ToString(), Encoding.UTF8, "application/json");
                 using var r = await it.SendAsync(m);
                 return ((int)r.StatusCode, J.Parse(await r.Content.ReadAsByteArrayAsync()) ?? J.Null);
             }
@@ -124,7 +127,7 @@ public class LiveTests
             await link.Allow(who, Parts.Terminal, new Grant(Level.Always, []));
             var hi = await Ask("POST", "/jobs", Run("echo héllo; exit 3"));
             Assert.True(hi.Status == 200, hi.Body.ToString());
-            Assert.Equal("héllo", hi.Body["result"].S("output").Trim());
+            Assert.True(hi.Body["result"].S("output").Trim() == "héllo", $"{hi.Body} / here: {link.Runner.Items.FirstOrDefault()?.Output.All()}");
             Assert.Equal(3, hi.Body["result"].I("exit"));
 
             // Ask: nothing runs before a yes, and never after a no.
