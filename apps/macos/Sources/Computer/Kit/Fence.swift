@@ -9,6 +9,8 @@ import Foundation
 struct Fence: Sendable {
     /// Beetle's own places on this Mac.
     var closed: [String]
+    /// What in them a command has to read all the same (the files its shell starts with). Never written.
+    var opened: [String] = []
     /// Only here may be written; nil: anywhere but `closed`.
     var folders: [String]?
     /// A place of its own for temporary files and caches, always writable.
@@ -40,11 +42,20 @@ struct Fence: Sendable {
         }
         // Last, so nothing above opens it again.
         p.append("(deny file-read* file-write* \(Self.list(closed)))")
+        if !opened.isEmpty { p.append("(allow file-read* \(Self.list(opened)))"); p.append("(deny file-write* \(Self.list(opened)))") }
+        // Nor is a folder they are in moved away, which would have them under another path.
+        p.append("(deny file-write-unlink \(Self.above(closed + opened).map { "(literal \(Self.quoted($0)))" }.joined(separator: " ")))")
         return p.joined(separator: "\n")
     }
 
     static func quoted(_ s: String) -> String { "\"" + s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\"" }
     private static func list(_ paths: [String]) -> String { paths.map { "(subpath \(quoted(Paths.real($0))))" }.joined(separator: " ") }
+    /// Every folder these are in, up to the top.
+    static func above(_ paths: [String]) -> [String] {
+        var out = Set<String>(["/"])
+        for p in paths { var d = (Paths.real(p) as NSString).deletingLastPathComponent; while d.count > 1, out.insert(d).inserted { d = (d as NSString).deletingLastPathComponent } }
+        return out.sorted()
+    }
     private static func sockets(_ paths: [String]) -> String { paths.map { "(remote unix-socket (subpath \(quoted($0))))" }.joined(separator: " ") }
 
     /// Where Beetle keeps things: what is closed to every command.

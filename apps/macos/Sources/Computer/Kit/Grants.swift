@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// The parts of this Mac a silicon can be allowed, each by itself and off until then.
@@ -74,6 +75,8 @@ struct Grants: Codable, Equatable, Sendable {
     var passes: [String] = []
     /// Everything off in one press; what was allowed is kept for when it is on again.
     var off = false
+    /// Their own signed-in phone may answer too when this Mac asks.
+    var phoneAsks = false
 
     enum Verdict: Equatable, Sendable {
         /// Now, without asking. With folders, writing outside them is refused by the system.
@@ -110,6 +113,25 @@ struct Grants: Codable, Equatable, Sendable {
     mutating func narrow(to allowed: (_ silicon: String, _ part: Part) -> Bool) {
         for (s, parts) in silicons { for p in parts.keys where !allowed(s, p) { self[s, p] = nil } }
     }
+}
+
+/// The grants as a file, under a seal made with a key only Beetle has. What a command runs can't reach
+/// the file, but something it talks to might (a container, another account's shell): a file changed by
+/// any other hand, or an older one put back in another Beetle's place, counts for nothing.
+enum Seal {
+    static func close(_ g: Grants, key: Data) -> Data? {
+        let e = JSONEncoder(); e.outputFormatting = .sortedKeys
+        guard let d = try? e.encode(g) else { return nil }
+        return try? JSONEncoder().encode(["allowed": d.base64EncodedString(), "seal": mark(d, key)])
+    }
+
+    static func open(_ file: Data, key: Data) -> Grants? {
+        guard let f = try? JSONDecoder().decode([String: String].self, from: file), let d = f["allowed"].flatMap({ Data(base64Encoded: $0) }), let seal = f["seal"].flatMap({ Data(base64Encoded: $0) }),
+              HMAC<SHA256>.isValidAuthenticationCode(seal, authenticating: d, using: SymmetricKey(data: key)) else { return nil }
+        return try? JSONDecoder().decode(Grants.self, from: d)
+    }
+
+    private static func mark(_ d: Data, _ key: Data) -> String { Data(HMAC<SHA256>.authenticationCode(for: d, using: SymmetricKey(data: key))).base64EncodedString() }
 }
 
 /// Paths as the disk has them: "~", "..", links and case never make one folder pass for another.

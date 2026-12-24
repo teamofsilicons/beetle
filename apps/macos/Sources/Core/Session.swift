@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Observation
 import Security
@@ -62,7 +63,9 @@ struct SignIn: Hashable, Sendable {
 }
 
 /// Keeps the session id in the Keychain. It never leaves this Mac (not synced), and only this app
-/// (by its signature) reads it without the person being asked.
+/// (by its signature) reads it without the person being asked. It is of no use alone: it is locked with
+/// a key in Beetle's own folder, which no command a silicon runs can read (Fence.swift), so also a
+/// person who lets such a command have the entry gives nothing away.
 final class SessionStore: @unchecked Sendable {
     static let shared = SessionStore()
     static let changed = Notification.Name("beetle.session.changed")
@@ -84,7 +87,8 @@ final class SessionStore: @unchecked Sendable {
         lock.lock()
         SecItemDelete(base() as CFDictionary)
         var add = base()
-        add[kSecValueData as String] = value.json.data
+        guard let locked = Self.locked(value.json.data, with: Self.key(make: true)) else { cached = value; loaded = true; lock.unlock(); return false }
+        add[kSecValueData as String] = locked
         add[kSecAttrLabel as String] = "Beetle sign-in"
         add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         let ok = SecItemAdd(add as CFDictionary, nil) == errSecSuccess
@@ -94,9 +98,31 @@ final class SessionStore: @unchecked Sendable {
         return ok
     }
 
+    /// What Beetle seals its grants with (Grants.swift): 32 bytes, made once and kept beside the sign-in.
+    /// nil when the Keychain gives nothing: then nothing is allowed for longer than Beetle is open.
+    func sealing() -> Data? {
+        lock.lock(); defer { lock.unlock() }
+        if held { return Data("a development sign-in".utf8) }
+        var q = base()
+        q[kSecAttrAccount as String] = "seal" + (Config.realm.isEmpty ? "" : " " + Config.realm)
+        var find = q
+        find[kSecReturnData as String] = true
+        var out: AnyObject?
+        let found = SecItemCopyMatching(find as CFDictionary, &out)
+        if found == errSecSuccess, let d = out as? Data, d.count == 32 { return d }
+        guard found == errSecItemNotFound else { return nil }
+        var fresh = Data(count: 32)
+        guard fresh.withUnsafeMutableBytes({ SecRandomCopyBytes(kSecRandomDefault, 32, $0.baseAddress!) }) == errSecSuccess else { return nil }
+        q[kSecValueData as String] = fresh
+        q[kSecAttrLabel as String] = "Beetle computer access"
+        q[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        return SecItemAdd(q as CFDictionary, nil) == errSecSuccess ? fresh : nil
+    }
+    private var held = false
+
     /// A development sign-in, held only while the app runs: the Keychain is not touched.
     func hold(_ value: SignIn) {
-        lock.lock(); cached = value; loaded = true; lock.unlock()
+        lock.lock(); cached = value; loaded = true; held = true; lock.unlock()
         NotificationCenter.default.post(name: Self.changed, object: nil)
     }
 
@@ -118,9 +144,20 @@ final class SessionStore: @unchecked Sendable {
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         var out: AnyObject?
-        guard SecItemCopyMatching(query as CFDictionary, &out) == errSecSuccess, let data = out as? Data, let j = JSON.parse(data) else { return nil }
+        guard SecItemCopyMatching(query as CFDictionary, &out) == errSecSuccess, let data = out as? Data, let open = Self.opened(data, with: Self.key(make: false)), let j = JSON.parse(open) else { return nil }
         return SignIn(j)
     }
+
+    private static let keyFile = Config.support.appendingPathComponent("key")
+    private static func key(make: Bool) -> Data? {
+        if let k = try? Data(contentsOf: keyFile), k.count == 32 { return k }
+        guard make else { return nil }
+        let k = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
+        guard FileManager.default.createFile(atPath: keyFile.path, contents: k, attributes: [.posixPermissions: 0o600]) else { return nil }
+        return k
+    }
+    static func locked(_ d: Data, with key: Data?) -> Data? { key.flatMap { try? AES.GCM.seal(d, using: SymmetricKey(data: $0)).combined } }
+    static func opened(_ d: Data, with key: Data?) -> Data? { key.flatMap { k in (try? AES.GCM.SealedBox(combined: d)).flatMap { try? AES.GCM.open($0, using: SymmetricKey(data: k)) } } }
 }
 
 /// Small things the app remembers on this Mac. Nothing here is secret, and nothing here lets a

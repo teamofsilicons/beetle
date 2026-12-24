@@ -46,10 +46,12 @@ Everything is off until the person allows it, per silicon and per part, on this 
 from before these routes answers 404 and the app shows nothing of it.
 
 - **Grants** (`Kit/Grants.swift`) are the only thing that decides. `ask`, `folders` or `always` for each part.
-  They live in a protected file in the app's own folder. No message from the server can widen them.
+  They live in a file in the app's own folder, sealed with a key only Beetle has: a file changed by another
+  hand counts for nothing. No message from the server can widen them.
 - **Every command runs in a fence** (`Kit/Fence.swift`, `sandbox-exec`): it can't reach Beetle's own files,
-  settings, logs or Keychain items, can't run setuid programs (`sudo`), and can't start apps, launchd jobs or
+  settings or logs, can't run setuid programs (`sudo`), and can't start apps, launchd jobs or
   Apple events, which belong to `control` and `automation`. In `folders` it can write only inside them.
+- **The sign-in is in the Keychain**, locked with a second key in Beetle's folder, so the entry alone is of no use.
 - **Its environment is cleaned**: variables that look like secrets are left out unless the person lists them.
 - **A password prompt is never answered.** When a terminal asks for one, what a silicon types is refused and the
   person is told.

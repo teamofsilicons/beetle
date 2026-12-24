@@ -97,7 +97,7 @@ struct ProviderMark: View {
     static let logos = ["claude": "Logo-claude", "codex": "Logo-openai", "agy": "Logo-antigravity", "gemini": "Logo-gemini"]
     var body: some View {
         Group {
-            if let logo = Self.logos[id] { Image(logo).resizable().scaledToFit() } else { PhIcon(Ph.plugs, size: size, tint: Ui.secondary) }
+            if let logo = Self.logos[id] { Image(logo).resizable().scaledToFit().foregroundStyle(Ui.ink) } else { PhIcon(Ph.plugs, size: size, tint: Ui.secondary) }
         }
         .frame(width: size, height: size).accessibilityHidden(true)
     }

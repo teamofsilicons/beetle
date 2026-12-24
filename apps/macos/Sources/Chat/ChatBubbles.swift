@@ -210,19 +210,23 @@ struct ChatMessageRow: View, Equatable {
         .allowsHitTesting(over || picking)
     }
 
+    @ViewBuilder private var pin: some View {
+        if e.pinned != nil { PhIcon(Ph.pushPinSimple, size: 12, tint: Ui.textMuted).padding(.bottom, 7).help("Pinned") }
+    }
+
     @ViewBuilder private var message: some View {
         VStack(alignment: mine ? .trailing : .leading, spacing: 0) {
             if group && !mine && first {
                 Text(verbatim: sender?.label ?? "Someone").type(Txt.tiny.size(11.5)).padding(.leading, showAvatar ? 46 : 12).padding(.bottom, 2)
             }
             HStack(alignment: .bottom, spacing: 6) {
-                if mine { tools }
+                if mine { tools; pin }
                 if showAvatar {
                     ZStack(alignment: .bottomLeading) { if last, let sender { Avatar(sender, size: 28) } }.frame(width: 36, alignment: .leading)
                 }
                 ChatBubbleBody(e: e, first: first, last: last, silicon: silicon, names: names, wide: wide - (showAvatar ? 42 : 0), on: on)
-                    .frame(maxWidth: wide - (showAvatar ? 42 : 0), alignment: mine ? .trailing : .leading).fixedSize(horizontal: false, vertical: true)
-                if !mine { tools }
+                    .modifier(AtMost(width: wide - (showAvatar ? 42 : 0))).fixedSize(horizontal: false, vertical: true)
+                if !mine { pin; tools }
             }
             if !e.reactions.isEmpty {
                 ChatReactions(list: e.reactions, mine: mine, enabled: !selecting) { r in on.react(e, ChatActs.tapped(r)) }
@@ -246,6 +250,21 @@ struct ChatMessageRow: View, Equatable {
             }
         }
         .animation(.easeOut(duration: 0.2), value: receipt)
+    }
+}
+
+/// No wider than this, and no wider than it needs: what stands beside a short bubble is beside it.
+private struct AtMost: ViewModifier {
+    var width: CGFloat
+    func body(content: Content) -> some View { Hug(width: width) { content } }
+
+    private struct Hug: Layout {
+        var width: CGFloat
+        private func room(_ p: ProposedViewSize) -> ProposedViewSize { ProposedViewSize(width: min(p.width ?? width, width), height: p.height) }
+        func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { subviews.first?.sizeThatFits(room(proposal)) ?? .zero }
+        func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+            subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: bounds.height))
+        }
     }
 }
 

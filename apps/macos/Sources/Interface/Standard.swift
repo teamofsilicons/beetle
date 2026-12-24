@@ -138,7 +138,7 @@ struct Standard: Sendable, Equatable {
     mutating func put(_ key: String, _ v: JSON, mark: Double) {
         guard mark >= marks[key] ?? -1 else { return }
         marks[key] = mark
-        storage[key] = v.isNull ? nil : v
+        if v.isNull { storage.removeValue(forKey: key) } else { storage[key] = v }
     }
 
     mutating func start(_ t: StandardTap) { going.append(t) }

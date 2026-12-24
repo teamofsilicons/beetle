@@ -221,7 +221,7 @@ struct Sidebar: View {
                     Text(a.who.id)
                     Divider()
                     if repo.me?.member == true { Button("Usage") { nav.go(.usage) } }
-                    Button("Computer Access") { nav.go(.computer) }
+                    if Beetle.mac.available { Button("Computer Access") { nav.go(.computer) } }
                     Button("Settings…") { Windows.settings() }
                     Divider()
                     Button("Sign Out") { SignOut.ask() }

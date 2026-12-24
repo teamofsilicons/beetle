@@ -101,7 +101,14 @@ struct TerminalScreen: NSViewRepresentable {
     var row: ThisMac.Row
     var work: Work
 
+    @Environment(\.colorScheme) private var scheme
+
     static let paper = SwiftUI.Color(0xFFFFFF, 0x101114)
+    /// The sixteen colours programs name, readable on white and on near-black.
+    private static let onLight: [UInt32] = [0x1A1A1A, 0xC0322B, 0x1F7A3D, 0x8A6100, 0x2557D6, 0x9333A8, 0x0E7490, 0x6B6B6B,
+                                            0x555555, 0xD93A32, 0x15803D, 0xA16207, 0x3B6CF0, 0xA83FC0, 0x0891B2, 0x8A8A8A]
+    private static let onDark: [UInt32] = [0x2A2C31, 0xF26D66, 0x6CC98A, 0xE0B557, 0x7AA2FF, 0xD28BE4, 0x5CC8DB, 0xD0D2D6,
+                                           0x7A7D85, 0xFF8A83, 0x8ADFA5, 0xF2CB74, 0x9BB9FF, 0xE3A6F1, 0x80DDEC, 0xFFFFFF]
 
     func makeCoordinator() -> Pipe { Pipe(row, work) }
 
@@ -113,7 +120,7 @@ struct TerminalScreen: NSViewRepresentable {
         v.getTerminal().resetToInitialState()
         v.allowMouseReporting = false
         v.setAccessibilityLabel("Terminal \(row.name)")
-        Self.dress(v)
+        dress(v, context.coordinator)
         context.coordinator.view = v
         // What was printed so far, then what comes.
         let past = work.tape.read(max(0, work.tape.end - (512 << 10)), max: 512 << 10)
@@ -125,16 +132,27 @@ struct TerminalScreen: NSViewRepresentable {
         return v
     }
 
-    func updateNSView(_ v: TerminalView, context: Context) { Self.dress(v) }
+    func updateNSView(_ v: TerminalView, context: Context) { dress(v, context.coordinator) }
 
     static func dismantleNSView(_ v: TerminalView, coordinator: Pipe) { coordinator.row.show = nil }
 
-    private static func dress(_ v: TerminalView) {
-        let dark = NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        v.nativeBackgroundColor = dark ? NSColor(srgbRed: 0.063, green: 0.067, blue: 0.078, alpha: 1) : .white
+    /// Once at the start and again when light turns to dark: it draws all of its lines anew.
+    private func dress(_ v: TerminalView, _ pipe: Pipe) {
+        let dark = scheme == .dark
+        guard pipe.dark != dark else { return }
+        pipe.dark = dark
+        let paper = dark ? NSColor(srgbRed: 0.063, green: 0.067, blue: 0.078, alpha: 1) : .white
+        v.nativeBackgroundColor = paper
         v.nativeForegroundColor = dark ? NSColor(white: 0.92, alpha: 1) : NSColor(white: 0.1, alpha: 1)
+        // Where nothing is printed its layer shows, which it paints only when it is made.
+        v.wantsLayer = true
+        v.layer?.backgroundColor = paper.cgColor
         v.caretColor = NSColor(Ui.accent)
         v.selectedTextBackgroundColor = NSColor(Ui.accent).withAlphaComponent(0.25)
+        v.installColors((dark ? Self.onDark : Self.onLight).map { c in
+            SwiftTerm.Color(red: UInt16(c >> 16 & 0xFF) * 257, green: UInt16(c >> 8 & 0xFF) * 257, blue: UInt16(c & 0xFF) * 257)
+        })
+        v.needsDisplay = true
     }
 
     @MainActor
@@ -142,6 +160,7 @@ struct TerminalScreen: NSViewRepresentable {
         let row: ThisMac.Row
         let work: Work
         weak var view: TerminalView?
+        var dark: Bool?
         /// Old output is drawn again: the answers it draws out of the terminal are not typed.
         var replaying = false
 

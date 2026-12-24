@@ -13,6 +13,9 @@ final class Proc: @unchecked Sendable {
     /// Its input, when that is a pipe.
     private(set) var input: Int32
     let pty: Bool
+    /// The terminal's other side, held until it ends: before the shell has opened it (which takes a
+    /// while on a busy Mac) and with no one at it, reading would say that all is over.
+    private var kept: Int32 = -1
     private let lock = NSLock()
     private var over = false
 
@@ -56,7 +59,8 @@ final class Proc: @unchecked Sendable {
             var w = winsize(ws_row: UInt16(size.rows), ws_col: UInt16(size.cols), ws_xpixel: 0, ws_ypixel: 0)
             guard openpty(&master, &slave, &name, nil, &w) == 0 else { throw Failed(what: "No terminal could be opened.") }
             _ = fcntl(master, F_SETFD, FD_CLOEXEC)
-            parent = [master]; child = [slave]
+            _ = fcntl(slave, F_SETFD, FD_CLOEXEC)
+            parent = [master, slave]; kept = slave
             let tty = String(cString: name)
             posix_spawn_file_actions_addopen(&acts, 0, "/dev/null", O_RDWR, 0)
             posix_spawn_file_actions_adddup2(&acts, 0, 1)
@@ -107,7 +111,7 @@ final class Proc: @unchecked Sendable {
                 if gone != nil { break }
                 gone = wait(block: false)
             }
-            lock.withLock { over = true; close(out); if input >= 0 { close(input); input = -1 } }
+            lock.withLock { over = true; close(out); if kept >= 0 { close(kept); kept = -1 }; if input >= 0 { close(input); input = -1 } }
             let code = gone ?? -1
             queue.async { ended(code) }
         }

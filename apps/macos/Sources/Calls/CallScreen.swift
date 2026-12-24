@@ -29,6 +29,7 @@ final class CallWindow: NSObject, NSWindowDelegate {
             p.standardWindowButton(.zoomButton)?.isHidden = true
             let host = NSHostingView(rootView: CallScreen(calls: Beetle.calls).ignoresSafeArea().tint(Ui.accent))
             host.sizingOptions = []
+            host.safeAreaRegions = []   // The bar is Beetle's own: nothing may spread up into it.
             p.contentView = host
             p.delegate = self
             if let s = NSScreen.main?.visibleFrame { p.setFrameOrigin(NSPoint(x: s.maxX - 356, y: s.maxY - 516)) }

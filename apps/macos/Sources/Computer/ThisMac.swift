@@ -97,7 +97,7 @@ final class ThisMac {
     private(set) var online = false
     /// The wish or request looked at now, over the window.
     var looking: String?
-    private(set) var phoneAsks = Prefs.shared.d.bool(forKey: "phone_asks") ?? false
+    var phoneAsks: Bool { grants.phoneAsks }
 
     @ObservationIgnored private let signals = Signals()
     @ObservationIgnored private var stream: Task<Void, Never>?
@@ -122,7 +122,7 @@ final class ThisMac {
         try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         return d
     }()
-    nonisolated static let logs = folder.appendingPathComponent("output", isDirectory: true)
+    nonisolated static var logs: URL { place.logs }
     private nonisolated static let kept = folder.appendingPathComponent("allowed.json")
     private nonisolated static let children = folder.appendingPathComponent("running.json")
 
@@ -133,19 +133,21 @@ final class ThisMac {
         return Fence.beetle(bundle: Bundle.main.bundlePath, ids: [id, id + ".widgets", Config.group, Config.caches.lastPathComponent], more: [support, Config.support.path])
     }()
     nonisolated static var place: Work.Place {
-        Work.Place(closed: closed, shellFiles: folder.appendingPathComponent("shell"), work: URL(fileURLWithPath: Paths.home + "/Library/Caches/com.teamofsilicons.beetle.work" + (Config.realm.isEmpty ? "" : "-" + Config.realm)), logs: logs)
+        .inside(folder, closed: closed, work: URL(fileURLWithPath: Paths.home + "/Library/Caches/com.teamofsilicons.beetle.work" + (Config.realm.isEmpty ? "" : "-" + Config.realm)))
     }
     private nonisolated static let files = FileJobs(closed: closed + [Paths.home + "/Library/Keychains"])
 
-    init() {
-        if let d = try? Data(contentsOf: Self.kept), let g = try? JSONDecoder().decode(Grants.self, from: d) { grants = g }
+    /// Once someone is signed in: what they allowed here, if the file is as Beetle left it.
+    private func recall() {
+        guard let d = try? Data(contentsOf: Self.kept) else { return }
+        if let key = SessionStore.shared.sealing(), let g = Seal.open(d, key: key) { grants = g } else { grants = Grants() }
     }
 
     private func keep(_ g: Grants) {
         guard g != grants else { return }
         grants = g
-        guard let d = try? JSONEncoder().encode(g) else { return }
-        try? d.write(to: Self.kept, options: .atomic)
+        // Not kept, the old one goes too: what was taken back must not be there again.
+        guard let key = SessionStore.shared.sealing(), let d = Seal.close(g, key: key), (try? d.write(to: Self.kept, options: .atomic)) != nil else { try? FileManager.default.removeItem(at: Self.kept); return }
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: Self.kept.path)
     }
 
@@ -159,6 +161,7 @@ final class ThisMac {
         signals.changed = { [weak self] in self?.tellSoon() }
         signals.start()
         guard stream == nil else { return }
+        recall()
         stream = Task { [weak self] in
             // An older Beetle would take a Mac for a phone: only one that has computers hears of it.
             while !Task.isCancelled {
@@ -756,8 +759,9 @@ final class ThisMac {
     func setPhoneAsks(_ on: Bool) {
         Task {
             if on { guard await Self.itsYou("let your phone answer for this Mac") else { return } }
-            phoneAsks = on
-            Prefs.shared.d.set(on, forKey: "phone_asks")
+            var g = grants
+            g.phoneAsks = on
+            keep(g)
             await register()
         }
     }

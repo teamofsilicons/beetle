@@ -205,6 +205,8 @@ targets:
         group: iPhone
       - path: ../ios/Shared/Look/Shapes.swift
         group: iPhone
+      - path: ../ios/Shared/Everywhere/SiliconLayout.swift
+        group: iPhone
       - path: ../ios/Shared/Everywhere/WidgetDesign.swift
         group: iPhone
       - path: ../ios/Beetle/Features/Chat/ChatRich.swift

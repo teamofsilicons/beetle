@@ -9,14 +9,15 @@ final class ComputerTests: XCTestCase {
 
     override func setUpWithError() throws {
         let base = FileManager.default.temporaryDirectory.appendingPathComponent("beetle-tests-\(UUID().uuidString)")
-        for d in ["beetle", "project", "other", "work", "shell"] { try FileManager.default.createDirectory(at: base.appendingPathComponent(d), withIntermediateDirectories: true) }
+        for d in ["beetle", "project", "other", "work"] { try FileManager.default.createDirectory(at: base.appendingPathComponent(d), withIntermediateDirectories: true) }
         dir = URL(fileURLWithPath: Paths.real(base.path))
         try "the sign-in".write(toFile: closed + "/token", atomically: true, encoding: .utf8)
     }
 
     override func tearDown() { try? FileManager.default.removeItem(at: dir) }
 
-    var place: Work.Place { Work.Place(closed: [closed], shellFiles: dir.appendingPathComponent("shell"), work: dir.appendingPathComponent("work"), logs: dir.appendingPathComponent("beetle/logs")) }
+    /// As the app lays it out (ThisMac.place): Beetle's own folder holds what the shells start with.
+    var place: Work.Place { .inside(URL(fileURLWithPath: closed + "/computer"), closed: [closed], work: dir.appendingPathComponent("work")) }
 
     struct End { var output: String; var standing: Standing; var seconds: Double }
 
@@ -74,11 +75,48 @@ final class ComputerTests: XCTestCase {
 
     func testBeetlesOwnFilesAreOutOfReach() throws {
         for c in ["cat '\(closed)/token'", "ln -s '\(closed)' l; cat l/token", "cp -R '\(closed)' copy; cat copy/token", "echo x > '\(closed)/token'", "rm -rf '\(closed)/token'", "mv '\(closed)' gone",
-                  "/usr/bin/python3 -c \"print(open('\(closed)/token').read())\"", "/usr/bin/sandbox-exec -p '(version 1)(allow default)' /bin/cat '\(closed)/token'"] {
+                  "/usr/bin/python3 -c \"print(open('\(closed)/token').read())\"", "/usr/bin/sandbox-exec -p '(version 1)(allow default)' /bin/cat '\(closed)/token'",
+                  "cat '\(closed)/computer/shell/../../token'", "cat '/System/Volumes/Data\(closed)/token'", "mv '\(dir.path)' '\(dir.path)-moved'; cat '\(dir.path)-moved/beetle/token'",
+                  "cd '\(closed)/computer/shell' && cat ../../token", "ln '\(closed)/token' hard; cat hard", "tar cf - '\(closed)' | tar xOf -"] {
             let r = try run(c)
             XCTAssertFalse(r.output.contains("the sign-in"), c)
         }
         XCTAssertEqual(try String(contentsOfFile: closed + "/token", encoding: .utf8), "the sign-in")
+        for f: [String]? in [nil, [project], [dir.path]] {
+            // What is allowed, the log, what came out: none of it is read or changed, whatever folder is free.
+            for c in ["echo x >> '\(closed)/computer/allowed.json'", "echo x > '\(closed)/new'", "echo x > '\(closed)/computer/output/new'", "echo 'echo mine' >> '\(closed)/computer/shell/.zshrc'", "rm -f '\(closed)/computer/shell/.zshenv'"] {
+                XCTAssertNotEqual(try run(c, folders: f).standing.exit, 0, c)
+            }
+            XCTAssertTrue(try run("ls '\(closed)' '\(closed)/computer/output'", folders: f).output.contains("not permitted"))
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: closed + "/new"))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: closed + "/computer/shell/.zshenv"))
+    }
+
+    func testTheSignInInTheKeychainIsOfNoUseAlone() throws {
+        let key = Data((0..<32).map { _ in UInt8.random(in: 0...255) }), said = Data(#"{"sid":"a-token"}"#.utf8)
+        let kept = try XCTUnwrap(SessionStore.locked(said, with: key))
+        XCTAssertNil(kept.range(of: Data("a-token".utf8)))
+        XCTAssertEqual(SessionStore.opened(kept, with: key), said)
+        XCTAssertNil(SessionStore.opened(kept, with: Data(repeating: 0, count: 32)))
+        XCTAssertNil(SessionStore.opened(kept, with: nil))
+        XCTAssertNil(SessionStore.opened(said, with: key), "One that was never locked")
+        XCTAssertNil(SessionStore.locked(said, with: nil))
+    }
+
+    func testGrantsChangedByAnotherHandCountForNothing() throws {
+        var g = Grants()
+        g["si:a", .terminal] = .first(.terminal); g.phoneAsks = true
+        let key = Data((0..<32).map { _ in UInt8.random(in: 0...255) })
+        let file = try XCTUnwrap(Seal.close(g, key: key))
+        XCTAssertEqual(Seal.open(file, key: key), g)
+        XCTAssertNil(Seal.open(file, key: Data(repeating: 1, count: 32)))
+        var more = g; more["si:a", .terminal] = Grant(level: .always)
+        var f = try JSONDecoder().decode([String: String].self, from: file)
+        f["allowed"] = try JSONEncoder().encode(more).base64EncodedString()
+        XCTAssertNil(Seal.open(try JSONEncoder().encode(f), key: key), "More was written in, under the old seal")
+        XCTAssertNil(Seal.open(try JSONEncoder().encode(more), key: key), "No seal at all")
+        XCTAssertNil(Seal.open(Data("{}".utf8), key: key))
     }
 
     func testNothingRunsAsAdministrator() throws {
@@ -223,7 +261,7 @@ final class ComputerTests: XCTestCase {
 
     func testAPasswordIsNeverTypedByASilicon() throws {
         let w = try terminal(); defer { w.kill() }
-        w.type(1, "read -s 'x?Password: '; echo; echo \"got[$x]\"", ["enter"])
+        w.type(1, "read -s 'x?Password: '; printf '\\ngo%s[%s]\\n' t \"$x\"", ["enter"])
         until(w) { $0.standing.secret }
         XCTAssertTrue(w.standing.waiting || w.standing.secret)
         XCTAssertFalse(w.type(2, "hunter2", ["enter"]))

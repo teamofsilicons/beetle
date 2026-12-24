@@ -1,17 +1,20 @@
 import SwiftUI
 import Quartz
 
+/// Beetle is an AppKit app that draws with SwiftUI: its windows (Windows) come back as they were when
+/// they are closed and opened again, and its menus (MenuBar) are looked at whenever they are used.
 @main
-struct BeetleApp: App {
-    @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+@MainActor
+enum BeetleApp {
+    private static let delegate = AppDelegate()
 
-    init() { Fonts.register() }
-
-    /// The windows are AppKit's own (Windows): one for the chats that comes back as it was when it
-    /// is closed and opened again, one for Settings. SwiftUI keeps the menus.
-    var body: some Scene {
-        Settings { EmptyView() }
-            .commands { BeetleCommands() }
+    static func main() {
+        Fonts.register()
+        let app = NSApplication.shared
+        app.setActivationPolicy(.regular)
+        app.delegate = delegate
+        app.mainMenu = MenuBar.make()
+        app.run()
     }
 }
 
@@ -20,6 +23,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSWindow.allowsAutomaticWindowTabbing = false
         Appearance.apply()
     }
+
+    /// Messages and calls come, and a silicon's terminals go on, also while Beetle is behind other
+    /// windows: macOS would otherwise slow it to nearly nothing (App Nap). The Mac itself may sleep.
+    private let unslowed = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "Messages and calls can come at any time")
 
     func applicationDidFinishLaunching(_ n: Notification) {
         AppHooks.launched()
@@ -118,6 +125,7 @@ enum Windows {
         w.contentMinSize = least
         let host = NSHostingView(rootView: content().ignoresSafeArea().tint(Ui.accent))
         host.sizingOptions = []
+        host.safeAreaRegions = []   // The bar is Beetle's own: nothing may spread up into it.
         w.contentView = host
         w.center()
         return w
@@ -358,15 +366,4 @@ enum DockMenu {
         if Beetle.mac.runningCount > 0 { add("Stop Everything") { Beetle.mac.stopEverything() } }
         return menu
     }
-}
-
-final class MenuAction: NSMenuItem {
-    private let run: @MainActor () -> Void
-    init(title: String, run: @escaping @MainActor () -> Void) {
-        self.run = run
-        super.init(title: title, action: #selector(fire), keyEquivalent: "")
-        target = self
-    }
-    required init(coder: NSCoder) { fatalError("not kept in a file") }
-    @objc private func fire() { let run = run; Task { @MainActor in run() } }
 }
