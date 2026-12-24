@@ -1,0 +1,21 @@
+name: Beetle
+options:
+  bundleIdPrefix: com.teamofsilicons
+  deploymentTarget:
+    macOS: "14.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MACOSX_DEPLOYMENT_TARGET: "14.0"
+targets:
+  Beetle:
+    type: application
+    platform: macOS
+    sources:
+      - path: Sources/Beetle
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.teamofsilicons.beetle.mac
+        PRODUCT_NAME: Beetle
+        GENERATE_INFOPLIST_FILE: YES
