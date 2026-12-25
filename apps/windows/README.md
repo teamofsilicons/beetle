@@ -21,9 +21,9 @@ dotnet test Beetle.App.Tests           # Windows, not as administrator
 dotnet run --project Beetle.App        # Windows
 ```
 
-Four of the Core tests want a real dev server on this machine and are skipped without one: set `BEETLE_LIVE` to its
+Five of the Core tests want a real dev server on this machine and are skipped without one: set `BEETLE_LIVE` to its
 address and `BEETLE_LIVE_DATA` to its data folder. They sign in, make a silicon and talk to it, take a ticket for the viewer, let it add buttons and
-panels to its chat and hear their taps, and let it use this "PC" as far as it is allowed.
+panels to its chat and hear their taps, let it use this "PC" as far as it is allowed, and see which of two PCs is told to speak.
 The tests of calls with a camera (two in Core, two in the app's) want [LiveKit's server](https://github.com/livekit/livekit) on the
 PATH, or its path in `BEETLE_LIVEKIT`; they start it themselves, for this computer only, and are skipped without it.
 `fixtures/standard-interface.md` is a copy of `docs/standard-interface.md`: take the new one when that page changes.
