@@ -15,7 +15,7 @@ public sealed class RoomFact : FactAttribute
     public RoomFact() { if (Server is null) Skip = "Needs livekit-server, on the PATH or at BEETLE_LIVEKIT."; }
 }
 
-/// <summary>A LiveKit server of a test's own, heard on this computer only, with a key made for it.</summary>
+/// <summary>A LiveKit server of a test's own, asked on this computer only, with a key made for it.</summary>
 public sealed class RoomServer : IDisposable
 {
     private readonly Process _it;
@@ -25,13 +25,25 @@ public sealed class RoomServer : IDisposable
 
     private static int Free() { using var l = new TcpListener(IPAddress.Loopback, 0); l.Start(); return ((IPEndPoint)l.LocalEndpoint).Port; }
 
+    /// <summary>
+    /// Where the media goes. The library sends it from this computer's own address, and Windows lets nothing go from there
+    /// to 127.0.0.1: there it is that address itself. (Naming a place to go chooses the address; nothing is sent.)
+    /// </summary>
+    private static string Media()
+    {
+        if (!OperatingSystem.IsWindows()) return "127.0.0.1";
+        try { using var s = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp); s.Connect(IPAddress.Parse("192.0.2.1"), 9); return ((IPEndPoint)s.LocalEndPoint!).Address.ToString(); }
+        catch (SocketException) { return "127.0.0.1"; }
+    }
+
     public RoomServer()
     {
+        var media = Media();
         var (port, udp) = (Free(), Free());
         Url = $"ws://127.0.0.1:{port}";
         // Its settings by the environment, so that the key is in no list of programs.
         var how = new ProcessStartInfo(RoomFact.Server!) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
-        how.Environment["LIVEKIT_CONFIG"] = $"port: {port}\nbind_addresses: [\"127.0.0.1\"]\nrtc:\n  tcp_port: 0\n  udp_port: {udp}\n  node_ip: 127.0.0.1\n  use_external_ip: false\n  enable_loopback_candidate: true\n  ips:\n    includes: [\"127.0.0.1/32\"]\nlogging:\n  level: warn\nkeys:\n  test: {_secret}\n";
+        how.Environment["LIVEKIT_CONFIG"] = $"port: {port}\nbind_addresses: [\"127.0.0.1\"]\nrtc:\n  tcp_port: 0\n  udp_port: {udp}\n  node_ip: {media}\n  use_external_ip: false\n  enable_loopback_candidate: true\n  ips:\n    includes: [\"{media}/32\"]\nlogging:\n  level: warn\nkeys:\n  test: {_secret}\n";
         _it = Process.Start(how)!;
         void Heard(object _, DataReceivedEventArgs e) { lock (_said) if (_said.Length < 20_000) _said.AppendLine(e.Data); }
         _it.OutputDataReceived += Heard;

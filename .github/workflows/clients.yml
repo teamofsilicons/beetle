@@ -65,11 +65,13 @@ jobs:
       - name: Test what is behind the app
         run: dotnet test apps/windows/Beetle.Core.Tests -c Release --logger "trx;LogFileName=core-tests.trx" --results-directory proof
       - name: Build the app, its setup and their checksums
+        if: ${{ !cancelled() }}   # one fault does not hide the others
         run: |
           choco install innosetup --no-progress -y
           ./apps/windows/packaging/pack.ps1 -Out artifacts
           dotnet build apps/windows/Beetle.App.Tests -c Release -o windows-tests
       - name: Start a local Beetle with stand-in models
+        if: ${{ !cancelled() }}
         run: |
           # The server is written for Linux and macOS: what little Windows lacks is filled in for this run only.
           Copy-Item apps/windows/packaging/devserver/sitecustomize.py (python -c "import sysconfig; print(sysconfig.get_paths()['purelib'])")
@@ -80,12 +82,14 @@ jobs:
           foreach ($i in 1..60) { try { Invoke-RestMethod http://127.0.0.1:4747/api/me | Out-Null; $up = $true; break } catch { Start-Sleep 1 } }
           if (-not $up) { Get-Content proof/server.txt, proof/server.err.txt; throw 'The dev server did not start.' }
       - name: See that WebView2 is here, for the documents
+        if: ${{ !cancelled() }}
         run: |
           function Version { (Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}' -ErrorAction SilentlyContinue).pv }
           if (-not (Version)) { Start-Process artifacts/MicrosoftEdgeWebview2Setup.exe -ArgumentList '/silent', '/install' -Wait }
           if (-not (Version)) { throw 'No WebView2 on this machine.' }
           "WebView2 $(Version)"
       - name: Prove it on Windows, as an ordinary account
+        if: ${{ !cancelled() }}
         run: |
           $app = (Get-ChildItem artifacts -Directory -Filter 'Beetle-*' | Select-Object -First 1).FullName
           ./apps/windows/packaging/prove.ps1 -Tests windows-tests -App $app -Out proof
