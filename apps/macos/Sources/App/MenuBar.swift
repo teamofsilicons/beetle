@@ -69,6 +69,7 @@ enum MenuBar {
             line,
             MenuAction(title: "Attach File…", key: "a", with: [.command, .shift], on: { page != nil }) { page?.files() },
             line, theirs("Close", "performClose:", "w"),
+            line, MenuAction(title: "Print…", key: "p", on: { OpenWindow.front.map { !$0.loading && !$0.printing && $0.problem == nil } ?? false }) { OpenWindow.front?.print() },
         ])
     }
 

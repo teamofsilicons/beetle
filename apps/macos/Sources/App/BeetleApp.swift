@@ -210,6 +210,15 @@ enum AppHooks {
         Handed.flush()
     }
 
+    /// Signed in again as the same carbon.
+    static func again() {
+        Beetle.repo.startFeed()
+        Beetle.mac.woke()
+        OpenCards.shared.forget()
+        OpenWindow.again()
+        Task { await Access.shared.load(now: true) }
+    }
+
     static func signedOut() {
         Beetle.notifier.clearAll()
         Beetle.mac.forget()
@@ -241,7 +250,8 @@ enum AppHooks {
 
 /// Links into the app: the end of signing in, a chat from a notification or a widget, a page.
 /// `beetle://chat/<key>`, `beetle://home`, `beetle://usage`, `beetle://settings`, `beetle://computer`,
-/// `beetle://terminals`, `beetle://new`, `beetle://silicon/<handle>[/<part>]`, `beetle://ask[?text=…]`.
+/// `beetle://terminals`, `beetle://new`, `beetle://silicon/<handle>[/<part>]`, `beetle://ask[?text=…]`,
+/// `beetle://web?u=<https address>`.
 @MainActor
 enum Links {
     static let chatActivity = "com.teamofsilicons.beetle.chat"
@@ -275,6 +285,11 @@ enum Links {
         let parts = url.pathComponents.filter { $0 != "/" }
         let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
         func q(_ name: String) -> String? { query.first { $0.name == name }?.value }
+        // A link in a widget: opened as the same link in a chat is.
+        if url.host == "web" {
+            if let to = q("u").flatMap(URL.init(string:)), to.scheme == "https" { Open.link(to) }
+            return
+        }
         Windows.main()
         switch url.host {
         case "chat":

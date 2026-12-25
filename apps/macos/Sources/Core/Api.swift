@@ -110,11 +110,11 @@ final class Api: @unchecked Sendable {
                 req.httpBodyStream = body
                 req.setValue(String(size), forHTTPHeaderField: "Content-Length")
                 let (data, res) = try await http.data(for: req, delegate: watch)
-                return try read(data, res)
+                return try read(data, res, req)
             }
             #endif
             let (data, res) = try await transfers.upload(for: req, fromFile: file, delegate: watch)
-            return try read(data, res)
+            return try read(data, res, req)
         } catch let e as ApiError { throw e } catch {
             if error is CancellationError || (error as? URLError)?.code == .cancelled { throw CancellationError() }
             throw ApiError.unreachable
@@ -127,7 +127,7 @@ final class Api: @unchecked Sendable {
         dress(&req)
         do {
             let (data, res) = try await http.upload(for: req, from: body)
-            return try read(data, res)
+            return try read(data, res, req)
         } catch let e as ApiError { throw e } catch { if error is CancellationError { throw error }; throw ApiError.unreachable }
     }
 
@@ -147,7 +147,7 @@ final class Api: @unchecked Sendable {
         dress(&req)
         do {
             let (data, res) = try await transfers.upload(for: req, from: body)
-            return try read(data, res)
+            return try read(data, res, req)
         } catch let e as ApiError { throw e } catch { if error is CancellationError || (error as? URLError)?.code == .cancelled { throw CancellationError() }; throw ApiError.unreachable }
     }
 
@@ -183,7 +183,7 @@ final class Api: @unchecked Sendable {
     private func run(_ req: URLRequest, on session: URLSession) async throws -> JSON {
         do {
             let (data, res) = try await session.data(for: req)
-            return try read(data, res)
+            return try read(data, res, req)
         } catch let e as ApiError {
             throw e
         } catch {
@@ -192,13 +192,34 @@ final class Api: @unchecked Sendable {
         }
     }
 
-    private func read(_ data: Data, _ res: URLResponse) throws -> JSON {
+    /// The sign-in ended, as far as this request shows: one made with an earlier session of the same
+    /// carbon (they signed in again meanwhile) says nothing about the one held now.
+    private func refused(_ req: URLRequest) {
+        if let sid = store.current?.sid, req.value(forHTTPHeaderField: "Cookie") != "beetle_sid=\(sid)" { return }
+        NotificationCenter.default.post(name: Api.signedOut, object: nil)
+    }
+
+    /// Whether a request carried the sign-in held now.
+    private func sent(_ req: URLRequest) -> Bool { store.current.map { req.value(forHTTPHeaderField: "Cookie") == "beetle_sid=\($0.sid)" } ?? false }
+
+    /// Ends an earlier session of this Mac at Beetle, once another has taken its place.
+    func leave(_ old: SignIn) async {
+        guard let url = URL(string: old.base + "/api/auth/logout") else { return }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.httpBody = Data("{}".utf8)
+        req.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
+        req.setValue("beetle_sid=\(old.sid)", forHTTPHeaderField: "Cookie")
+        _ = try? await http.data(for: req)
+    }
+
+    private func read(_ data: Data, _ res: URLResponse, _ req: URLRequest) throws -> JSON {
         let status = (res as? HTTPURLResponse)?.statusCode ?? 0
         let json = JSON.parse(data)
         // Beetle was updated while this ran: whoever shows an update asks again (App/Updates).
         if let b = (res as? HTTPURLResponse)?.value(forHTTPHeaderField: "x-beetle-build"), !b.isEmpty { Api.heard(build: b) }
         if (200..<300).contains(status) { return json ?? .null }
-        if status == 401 { NotificationCenter.default.post(name: Api.signedOut, object: nil) }
+        if status == 401 { refused(req) }
         let err = json?["error"] ?? .null
         throw ApiError(status: status, code: err.so("code") ?? "http_\(status)", message: err.so("message") ?? "Beetle answered \(status).", hint: err.so("hint"), at: err["details"].so("at"), device: err["details"].so("device"))
     }
@@ -231,7 +252,7 @@ final class Api: @unchecked Sendable {
                     do {
                         let (bytes, res) = try await self.streaming.bytes(for: req)
                         let status = (res as? HTTPURLResponse)?.statusCode ?? 0
-                        if status == 401 { NotificationCenter.default.post(name: Api.signedOut, object: nil); break }
+                        if status == 401 { self.refused(req); if self.store.current == nil || self.sent(req) { break }; throw URLError(.userAuthenticationRequired) }
                         guard (200..<300).contains(status) else { throw URLError(.badServerResponse) }
                         attempt = 0
                         continuation.yield(Api.open)

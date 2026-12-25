@@ -62,8 +62,9 @@ struct Root: View {
 @Observable
 final class SignInFlow: NSObject, ASWebAuthenticationPresentationContextProviding {
     static let shared = SignInFlow()
-    var busy = false
+    var busy = false { didSet { if !busy { waiting.forEach { $0.resume() }; waiting = [] } } }
     var problem: String?
+    @ObservationIgnored private var waiting: [CheckedContinuation<Void, Never>] = []
     @ObservationIgnored private var verifier: String?
     @ObservationIgnored private var session: ASWebAuthenticationSession?
 
@@ -92,6 +93,12 @@ final class SignInFlow: NSObject, ASWebAuthenticationPresentationContextProvidin
         session = s
         busy = true
         if !s.start() { busy = false; problem = "The sign-in page couldn’t be opened." }
+    }
+
+    /// Signs in again, and is done when that is over: well, turned back from, or with a `problem`.
+    func again() async {
+        if !busy { start() }
+        if busy { await withCheckedContinuation { waiting.append($0) } }
     }
 
     /// Beetle sent the browser back: with a one-time code, or with what went wrong.

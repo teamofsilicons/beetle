@@ -77,6 +77,7 @@ final class Repo {
         guard me.account != nil else { return false }
         self.me = me
         prefs.set(j.text, "me_cache")
+        if let newer = j["download"].so("macosUpdate") { Beetle.updates.told(of: newer) }
         Task { await loadRail() }
         Task { await loadInbox() }
         Task { await loadSilicons() }
@@ -452,9 +453,20 @@ final class Repo {
         let r = try await api.post("/api/auth/app/redeem", .of(["code": code, "verifier": verifier]))
         guard let sid = r.so("sid") else { return false }
         let s = SignIn(base: Config.baseURL, sid: sid, accountId: r["account"].s("id"))
+        let old = signIn
+        // Somebody else: what this Mac holds of the last one goes first, as when signing out.
+        if let old, old.owner != s.owner { await signOut() }
         Beetle.store.save(s)
         signIn = s
-        return await load()
+        guard await load() else { return false }
+        // The same carbon, signed in again: everything open stays as it is, drafts and all, and goes
+        // on under the new session. The old one is ended.
+        if let old, old.owner == s.owner {
+            stopFeed()
+            AppHooks.again()
+            if old.sid != s.sid { Task { await api.leave(old) } }
+        }
+        return true
     }
 
     #if DEBUG

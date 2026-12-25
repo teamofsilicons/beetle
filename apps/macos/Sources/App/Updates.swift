@@ -62,6 +62,9 @@ final class Updates {
         }
     }
 
+    /// Beetle says at each start and sign-in that a newer one is out (`/api/me`): the banner needn't wait for the next look.
+    func told(of name: String) { if release?.name != name { Task { await look() } } }
+
     private func look() async {
         // An older Beetle has no word for the Mac app, or none has been published: nothing is offered.
         guard let j = try? await Api.shared.get("/api/get") else { return }
