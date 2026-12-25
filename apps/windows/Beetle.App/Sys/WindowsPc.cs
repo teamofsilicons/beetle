@@ -181,7 +181,10 @@ public sealed class WindowsPc : IPc
 
     // ---------- installed apps ----------
 
-    /// <summary>What the Start menu lists: a name, and how the shell knows it. With <paramref name="one"/>, also where that one leads.</summary>
+    /// <summary>
+    /// What the Start menu lists: a name, and how the shell knows it. The apps of the Store's kind first, then the shortcuts everybody
+    /// here has, then this account's own. With <paramref name="one"/>, also where that one leads.
+    /// </summary>
     private static (List<(string Name, string Id)> All, string? Target, string Arguments) InStart(Func<List<(string Name, string Id)>, int>? one)
     {
         var o = new List<(string, string)>();
@@ -192,16 +195,27 @@ public sealed class WindowsPc : IPc
             {
                 dynamic shell = Activator.CreateInstance(System.Type.GetTypeFromProgID("Shell.Application")!)!;
                 var items = new List<dynamic>();
-                foreach (var i in shell.NameSpace("shell:AppsFolder").Items()) { o.Add(((string)i.Name, (string)i.Path)); items.Add(i); }
-                if (one is null || one(o) is var n && n < 0) return;
-                target = items[n].ExtendedProperty("System.Link.TargetParsingPath") as string;
-                arguments = items[n].ExtendedProperty("System.Link.Arguments") as string;
+                foreach (var i in shell.NameSpace("shell:AppsFolder").Items()) if ((string)i.Path is var id && id.Contains('!')) { o.Add(((string)i.Name, id)); items.Add(i); }
+                void Look(dynamic? folder, int deep)
+                {
+                    if (folder is null || deep > 6) return;
+                    foreach (var i in folder.Items())
+                    {
+                        if (((string)i.Path).EndsWith(".lnk", StringComparison.OrdinalIgnoreCase)) { o.Add(((string)i.Name, (string)i.Path)); items.Add(i); }
+                        else if ((bool)i.IsFolder) Look(i.GetFolder, deep + 1);
+                    }
+                }
+                foreach (var at in new[] { Environment.SpecialFolder.CommonStartMenu, Environment.SpecialFolder.StartMenu })
+                    if (Environment.GetFolderPath(at) is { Length: > 0 } dir) Look(shell.NameSpace(dir), 0);
+                if (one is null || one(o) is var n && (n < 0 || !o[n].Item2.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase))) return;
+                var link = items[n].GetLink;
+                (target, arguments) = ((string?)link.Path, (string?)link.Arguments);
             }
-            catch (Exception e) when (e is System.Runtime.InteropServices.COMException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException or ArgumentException) { }
+            catch (Exception e) when (e is System.Runtime.InteropServices.COMException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException or ArgumentException or UnauthorizedAccessException) { }
         });
         t.SetApartmentState(ApartmentState.STA);
         t.Start();
-        return t.Join(10_000) ? (o, target, arguments?.Trim() ?? "") : ([], null, "");
+        return t.Join(15_000) ? (o, target, arguments?.Trim() ?? "") : ([], null, "");
     }
 
     internal static List<(string Name, string Id)> Installed() => InStart(null).All;
@@ -232,9 +246,8 @@ public sealed class WindowsPc : IPc
     internal static Found Judge(string name, string id, string? target, string arguments)
     {
         if ((Gate.OutOfReach(name, true) ?? Gate.OutOfReach(id.Split('!')[0], true)) is { } why) throw new PcException(why);
-        if (id.StartsWith("http", StringComparison.OrdinalIgnoreCase)) throw new PcException($"{name} is a link, not an app.");
         if (Packaged(id)) return new Found(name, id, null, "") { Trusted = true };
-        if (target is null || !target.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || new Folders("", []).Real(target) is not { } real) throw new PcException($"{name} is not a program that can be opened this way.");
+        if (string.IsNullOrEmpty(target) || !target.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || new Folders("", []).Real(target) is not { } real) throw new PcException($"{name} is not a program that can be opened this way.");
         if (Gate.OutOfReach(real, true) is { } no) throw new PcException(no);
         string Of(Environment.SpecialFolder f) => Environment.GetFolderPath(f).TrimEnd('\\');
         var windows = Of(Environment.SpecialFolder.Windows);

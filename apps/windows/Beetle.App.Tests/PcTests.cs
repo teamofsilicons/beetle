@@ -87,7 +87,6 @@ public class PcTests
         {
             var (made, code) = Pc.Run($"$s = (New-Object -ComObject WScript.Shell).CreateShortcut('{link}'); $s.TargetPath = '{exe}'; $s.Arguments = '/d /c echo ran> \"{mark}\"'; $s.Save()");
             Assert.True(code == 0 && File.Exists(link), made);
-            for (var i = 0; i < 60 && !WindowsPc.Installed().Any(a => a.Name == "Beetle test notes"); i++) Thread.Sleep(500);
             Assert.Contains(WindowsPc.Installed(), a => a.Name == "Beetle test notes");
             var job = new Job("t", "open", Parts.Control, J.Obj(("app", "Beetle test notes")), "", new Who("si:scout", "Scout"), false, null, false, 0);
             var leads = It.Leads(job, default).GetAwaiter().GetResult();
@@ -108,13 +107,16 @@ public class PcTests
     [Fact]
     public void A_terminals_window_is_looked_at_and_not_typed_into()
     {
-        using var n = Process.Start(new ProcessStartInfo("conhost.exe", "ping.exe -t 127.0.0.1") { UseShellExecute = true })!;
+        // Not one that is known by its name.
+        var exe = Path.Combine(Pc.One.Folder("own app"), "beetle-tool.exe");
+        File.Copy(Path.Combine(Environment.SystemDirectory, "cmd.exe"), exe, true);
+        using var n = Process.Start(new ProcessStartInfo(exe, "/d /k title beetle console test") { UseShellExecute = true })!;
         try
         {
-            string? Title() => Do("window.list").Result["windows"].Items.Select(w => w.S("title")).FirstOrDefault(t => t.Contains("ping", StringComparison.OrdinalIgnoreCase));
-            for (var i = 0; i < 100 && Title() is null; i++) Thread.Sleep(100);
-            var title = Title();
-            Assert.NotNull(title);
+            List<string> Titles() => Do("window.list").Result["windows"].Items.Select(w => $"{w.S("title")} ({w.S("app")})").ToList();
+            const string title = "beetle console test";
+            for (var i = 0; i < 100 && !Titles().Any(t => t.Contains(title)); i++) Thread.Sleep(100);
+            Assert.True(Titles().Any(t => t.Contains(title)), $"Open are: {string.Join(", ", Titles())}. It {(n.HasExited ? "has ended" : "runs")}.");
             foreach (var act in new[] { "type", "press", "set" }) Assert.Contains("takes", Assert.Throws<PcException>(() => Do("ui.act", ("app", title), ("target", "1"), ("action", act), ("text", "echo no"))).Message);
         }
         finally { if (!n.HasExited) n.Kill(true); }

@@ -203,7 +203,7 @@ public static class AskCard
         var run = Here.Pc.Runner;
         void Answer(bool yes) { run.Answer(i, yes); answered?.Invoke(); }
         return Round(Col(11, Row(10, new Avatar(i.Silicon, 34), Col(0, Text($"{i.Silicon.Label} wants to {Doing(i.Job)}", 15, null, FontWeights.SemiBold), i.Job.Why.IsBlank() ? null : Small(Words.Clip(i.Job.Why, 400))).Grow()),
-            Whole(i.Job.Shown), i.Leads is { } to ? Small("That leads to " + to).Id("leads") : null, i.Job.Folder is null && i.Job.Args.Said("shell") is null ? null : Small(string.Join(" · ", new[] { i.Job.Folder is null ? null : "In " + i.Cwd, i.Job.Args.Said("shell") }.OfType<string>())),
+            Whole(i.Job.Shown), i.Leads is { } to ? Small("That leads to " + to).Id("leads") : null, i.Job.Folder is null && i.Job.Args.Said("shell") is null ? null : Small(string.Join(" · ", new[] { i.Job.Folder is { } f ? "In " + (i.Cwd.OrNull() ?? f) : null, i.Job.Args.Said("shell") }.OfType<string>())),
             i.Job.IsTerminal ? Small($"Once it is open, {i.Silicon.Label} types in it without asking again.").Id("freely") : null, Row(8, Btn("Don’t allow", Kind.Second, null, () => Answer(false)).With(b => b.MinHeight = 36).Id("dont-allow"), Allow("Allow once", () => Answer(true))).Right()), Skin.White, 18, new(15), Skin.LineStrong).Called($"{i.Silicon.Label} asks").Id("ask-job");
     }
 
