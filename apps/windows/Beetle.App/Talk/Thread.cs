@@ -52,7 +52,8 @@ public sealed class Thread_ : Grid
     {
         var o = new List<Item>();
         if (_chat.LoadingOlder) o.Add(new("older", "older"));
-        var list = _chat.Entries.Where(e => e.Bubbly || e.Role == "divider" || e.Role == "silicon" && (e.Steps.Count > 0 || e.ErrorText is not null)).ToList();
+        var work = !_chat.Interface.Now.Hides("activity");
+        var list = _chat.Entries.Where(e => e.Bubbly || e.Role == "divider" || e.Role == "silicon" && (e.Steps.Count > 0 && work || e.ErrorText is not null)).ToList();
         var mine = list.LastOrDefault(e => e.Mine)?.Id;
         string? day = null;
         for (var i = 0; i < list.Count; i++)

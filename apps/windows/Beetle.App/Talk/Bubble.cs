@@ -220,7 +220,7 @@ public static class Lines
     public static FrameworkElement Live(Core.Chat chat, Live live)
     {
         FrameworkElement body = live.Text.IsBlank() ? Wait(Skin.Of(Skin.Bubble(chat.Who))) : Bubble.Said(chat, live.Text, true, false, chat.Who, true).AtMost(680).Left();
-        return Col(3, body, LiveLine(live)).Pad(0, 9, 0, 0).Called($"{chat.Title} is working");
+        return Col(3, body, chat.Interface.Now.Hides("activity") ? null : LiveLine(live)).Pad(0, 9, 0, 0).Called($"{chat.Title} is working");
     }
 
     public static string? LiveWords(Live live)

@@ -74,7 +74,7 @@ public sealed class ChatView : Grid, IThread
     }
 
     public void Start() { Chat.Start(); Thread.Refresh(); this.Later(Composer.Focus_, DispatcherPriority.ContextIdle); }
-    public void Close() { Chat.Changed -= OnChat; Chat.Ran -= Ran; Chat.Interface.Said -= Say.Line_; Composer.Close(); Chat.Stop(); Player.Stop(); }
+    public void Close() { Chat.Changed -= OnChat; Chat.Ran -= Ran; Chat.Interface.Said -= Say.Line_; _panel?.Sheet.Close(); Composer.Close(); Chat.Stop(); Player.Stop(); }
 
     private void Over(object s, DragEventArgs e)
     {
@@ -90,7 +90,9 @@ public sealed class ChatView : Grid, IThread
         if (p.HasFlag(Part.Thread) && !Chat.Loading) Pins();
         if ((p & (Part.Header | Part.Live | Part.Typing)) != 0) Head();
         if ((p & (Part.Header | Part.Thread)) != 0) Foot();
-        if (p.HasFlag(Part.Custom)) { Head(); Custom(); Thread.Again(); }
+        if (p.HasFlag(Part.Custom)) { Head(); Thread.Again(); }
+        // Also when the names of those in a group arrive.
+        if ((p & (Part.Custom | Part.Header)) != 0) Custom();
         if (Chat.Gone && p.HasFlag(Part.Header)) Here.Shell.LeaveChat(Chat.Key);
     }
 
@@ -119,7 +121,7 @@ public sealed class ChatView : Grid, IThread
     {
         var c = Chat;
         var state = c.Silicon ? StateOf(c.State) : null;
-        var under = c.Typing.Names.Count > 0 && !c.Group ? "Typing…" : c.Live is { } l ? Lines.LiveWords(l) ?? "Working…" : c.Disconnected ? "Connecting…" : state?.Words ?? (c.Group && c.Info is { } i ? $"{i.Members.Count(m => !m.Deleted)} people" : c.Who.Id);
+        var under = c.Typing.Names.Count > 0 && !c.Group ? "Typing…" : c.Live is { } l ? (Can("activity") ? Lines.LiveWords(l) : null) ?? "Working…" : c.Disconnected ? "Connecting…" : state?.Words ?? (c.Group && c.Info is { } i ? $"{i.Members.Count(m => !m.Deleted)} people" : c.Who.Id);
         var custom = c.Interface.Now;
         var who = Tap(Row(11, Can("avatar") ? new Avatar(c.Who, 36) { Dot = Can("status") ? c.Live is not null ? Skin.Accent : state?.Dot : null } : null, Col(0, Text(c.Title, 16, null, FontWeights.SemiBold, false), Can("status") ? Tiny(under) : null).At(v: VerticalAlignment.Center)), () => Side("info"), 10, new(7, 5, 12, 5)).Called($"About {c.Title}").Id("chat-title");
         var acts = Row(1);
@@ -324,39 +326,77 @@ public sealed class ChatView : Grid, IThread
 
     // ---------- what a silicon added ----------
 
+    // What they have open and half written in each panel, wherever it is shown.
+    private readonly Dictionary<string, Held> _held = [];
+    private readonly Dictionary<string, Board> _strips = [], _columns = [];
+    private (Board Board, ISheet Sheet)? _panel;
+
     private void Custom()
     {
         var c = Chat.Interface.Now;
-        var strips = c.Panels.Where(p => p.Place == "banner").ToList();
-        _banners.Child = strips.Count == 0 ? null : Col(0, [.. strips.Select(p => (UIElement)new Border { Child = Named(p, Drawn.Of(p.Layout, From(p))), Padding = new(20, 9, 20, 9), Background = Skin.Canvas, BorderBrush = Skin.Line, BorderThickness = new(0, 0, 0, 1) })]);
-        var beside = c.Panels.Where(p => p.Place == "sidebar").ToList();
-        _custom.Child = beside.Count == 0 || _wide == 1 || _open is not null ? null : new Border { Width = 300, BorderBrush = Skin.Line, BorderThickness = new(1, 0, 0, 0), Background = Skin.Canvas, Child = Scroll(Col(24, [.. beside.Select(p => (UIElement)Col(12, Head(p), Drawn.Of(p.Layout, From(p))))]).Pad(18)) };
+        Place(_banners, _strips, c.Panels.Where(p => p.Place == "banner").ToList(), (p, x) => new Border { Child = Named(p, x), Padding = new(20, 9, 20, 9), Background = Skin.Canvas, BorderBrush = Skin.Line, BorderThickness = new(0, 0, 0, 1) }, all => Col(0, all));
+        Place(_custom, _columns, _wide == 1 || _open is not null ? [] : c.Panels.Where(p => p.Place == "sidebar").ToList(), (p, x) => Col(12, Head(p), x),
+            all => new Border { Width = 300, BorderBrush = Skin.Line, BorderThickness = new(1, 0, 0, 0), Background = Skin.Canvas, Child = Scroll(Col(24, all).Pad(18)) });
+        // One that is open changes as its silicon changes it, and closes only when it is gone.
+        if (_panel is { } open)
+        {
+            if (c.Panel(open.Board.Is!.Id) is { } p) { open.Sheet.Name(p.Title); open.Board.Show(p, With_(p)); }
+            else open.Sheet.Close();
+        }
         Background = Tones.Ground(c.Theme.GetValueOrDefault("bg")) is { } bg ? Skin.Of(bg) : Skin.White;
     }
 
-    private FrameworkElement Head(Core.Panel p) => Row(8, Skin.HasIcon(p.Icon) ? Icon(p.Icon, 18) : null, Named(p, Title(p.Title)));
-    private FrameworkElement Named(Core.Panel p, FrameworkElement x) => Chat.Interface.Group && p.By is { } by && Chat.Known(by)?.Label is { } name ? Col(1, x, Tiny(name)) : x;
-    private PanelFrom From(Core.Panel p) => new(Chat, p, Goes);
+    /// <summary>The panels that are always there. The place itself is put together again only when there are others in it, or in another order.</summary>
+    private void Place(Border at, Dictionary<string, Board> had, IReadOnlyList<Core.Panel> now, Func<Core.Panel, FrameworkElement, FrameworkElement> frame, Func<UIElement[], FrameworkElement> around)
+    {
+        foreach (var gone in had.Keys.Where(k => now.All(p => p.Id != k)).ToList()) had.Remove(gone);
+        foreach (var p in now) { if (!had.TryGetValue(p.Id, out var b)) had[p.Id] = b = new Board(From, frame); b.Show(p, With_(p)); }
+        var ids = string.Join(' ', now.Select(p => p.Id));
+        if (ids == (at.Tag as string ?? "")) return;
+        at.Tag = ids;
+        foreach (var b in had.Values) (b.Parent as Panel)?.Children.Remove(b);
+        at.Child = now.Count == 0 ? null : around([.. now.Select(p => (UIElement)had[p.Id])]);
+    }
 
-    private ISheet? _panel;
+    private FrameworkElement Head(Core.Panel p) => Row(8, Skin.HasIcon(p.Icon) ? Icon(p.Icon, 18) : null, Named(p, Title(p.Title)));
+    private string? Maker(Core.Panel p) => Chat.Interface.Group && p.By is { } by ? Chat.Known(by)?.Label : null;
+    private FrameworkElement Named(Core.Panel p, FrameworkElement x) => Maker(p) is { } name ? Col(1, x, Tiny(name)) : x;
+    private PanelFrom From(Core.Panel p)
+    {
+        if (!_held.TryGetValue(p.Id, out var held)) _held[p.Id] = held = new();
+        return new(Chat, p, Goes) { Held = held };
+    }
+    // What a panel is drawn with besides itself: its colour, who made it, and whether the people in the group are known yet.
+    private string With_(Core.Panel p) => $"{Chat.Interface.Now.Theme.GetValueOrDefault("accent")}|{Maker(p)}|{Chat.Info?.Members.Count}";
+
     public void OpenPanel(Core.Panel p)
     {
-        _panel?.Close();
-        _panel = Here.Shell.Sheet(p.Title, Col(10, Named(p, new Border()), Drawn.Of(p.Layout, From(p))), 460);
+        _panel?.Sheet.Close();
+        var board = new Board(From, (now, x) => Maker(now) is { } name ? Col(10, Tiny(name), x) : x);
+        board.Show(p, With_(p));
+        var sheet = Here.Shell.Sheet(p.Title, board, 460, () => { if (_panel?.Board == board) _panel = null; });
+        _panel = (board, sheet);
     }
 
     private void Goes(Core.Panel p, Node n)
     {
-        if (n.Raw.B("closes")) { _panel?.Close(); _panel = null; }
+        if (n.Raw.B("closes")) _panel?.Sheet.Close();
         if (n.Raw.Said("sends") is { } words) { Chat.Say(words); Thread.ToEnd(); }
-        if (n.Raw.Said("opens") is { } id && Chat.Interface.Now.Panel(id) is { } to) OpenPanel(to);
+        if (n.Raw.Said("opens") is { } id && Chat.Interface.Now.Panel(id) is { } to) Show(to);
+    }
+
+    /// <summary>A panel someone asked for: over the chat, or in the column beside it when it is there already and there is something to do in it.</summary>
+    private void Show(Core.Panel p)
+    {
+        if (_columns.GetValueOrDefault(p.Id) is { } there && there.MoveFocus(new TraversalRequest(FocusNavigationDirection.First))) there.BringIntoView();
+        else OpenPanel(p);
     }
 
     public void Run(ChatAction a, Entry? about = null)
     {
-        if (a.Opens is { } id && Chat.Interface.Now.Panel(id) is { } p) { if (p.Place == "sidebar" && _wide == 2 && _open is null) { _custom.Child?.Focus(); return; } OpenPanel(p); }
+        if (a.Opens is { } id && Chat.Interface.Now.Panel(id) is { } p) Show(p);
         else if (a.Sends is { } words) { Chat.Say(words); Thread.ToEnd(); }
-        else if (a.Tells) _ = Chat.Interface.Tap(a, about?.Code ?? about?.Id);
+        else if (a.Tells) _ = Chat.Interface.Tap(a, about);
     }
 
     protected override void OnPreviewKeyDown(KeyEventArgs e)

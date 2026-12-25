@@ -165,11 +165,11 @@ public static class Make
     }
 
     /// <summary>A choice out of a few: shows the one chosen, and opens as a menu.</summary>
-    public static Press Choice(IReadOnlyList<(string Value, string Words)> options, string? chosen, Action<string> pick, string? none = null)
+    public static Press Choice(IReadOnlyList<(string Value, string Words)> options, string? chosen, Action<string> pick, string? none = null, Func<string, string?>? icon = null)
     {
         var words = Text(options.FirstOrDefault(o => o.Value == chosen).Words ?? none ?? chosen ?? "Choose", 14, null, null, false);
-        var b = new Press { Background = Skin.White, BorderBrush = Skin.Line, BorderThickness = new(1), Padding = new(11, 0, 9, 0), MinHeight = 32, Content = Row(8, words, Icon("caret-down", 12, Skin.Soft)) };
-        b.Click += (_, _) => Menu([.. options.Select(o => (object)Item(o.Words, o.Value == chosen ? "check" : null, () => { chosen = o.Value; words.Text = o.Words; pick(o.Value); }))]).Open(b);
+        var b = new Press { Background = Skin.White, BorderBrush = Skin.Line, BorderThickness = new(1), Padding = new(11, 0, 9, 0), MinHeight = 32, Content = Row(8, chosen is not null && icon?.Invoke(chosen) is { } own ? Icon(own, 16, Skin.Second) : null, words, Icon("caret-down", 12, Skin.Soft)) };
+        b.Click += (_, _) => Menu([.. options.Select(o => (object)Item(o.Words, o.Value == chosen ? "check" : icon?.Invoke(o.Value), () => { chosen = o.Value; words.Text = o.Words; pick(o.Value); }))]).Open(b);
         return b;
     }
 
@@ -181,6 +181,29 @@ public static class Make
     }
 
     public static void Later(this DispatcherObject o, Action what, DispatcherPriority p = DispatcherPriority.Loaded) => o.Dispatcher.BeginInvoke(p, what);
+
+    /// <summary>All that is drawn in it, from the outside in.</summary>
+    public static IEnumerable<DependencyObject> Under(DependencyObject o)
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(o); i++) { var c = VisualTreeHelper.GetChild(o, i); yield return c; foreach (var x in Under(c)) yield return x; }
+    }
+
+    /// <summary>The words a line shows, also when they were put together from pieces.</summary>
+    public static string WordsOf(TextBlock t) => new TextRange(t.ContentStart, t.ContentEnd).Text;
+
+    /// <summary>Puts a new drawing where the old one was, and the keyboard back on what has the same id in it.</summary>
+    public static void Swap(this Border b, FrameworkElement now)
+    {
+        var had = b.IsKeyboardFocusWithin ? Keyboard.FocusedElement as FrameworkElement : null;
+        var id = had is null ? "" : AutomationProperties.GetAutomationId(had);
+        var (from, length) = had is TextBox t ? (t.SelectionStart, t.SelectionLength) : (0, 0);
+        b.Child = now;
+        if (id.Length == 0) return;
+        b.UpdateLayout();
+        if (Under(b).OfType<FrameworkElement>().FirstOrDefault(e => AutomationProperties.GetAutomationId(e) == id) is not { } to) return;
+        to.Focus();
+        if (to is TextBox box) { from = Math.Min(from, box.Text.Length); box.Select(from, Math.Min(length, box.Text.Length - from)); }
+    }
 
     public static T? Above<T>(DependencyObject? o) where T : DependencyObject
     {

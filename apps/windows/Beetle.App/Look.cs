@@ -69,8 +69,7 @@ internal static class Look
     /// <summary>The words of what has this id on the page now.</summary>
     private static string? Said(string id)
     {
-        static IEnumerable<DependencyObject> In(DependencyObject o) { for (var i = 0; i < VisualTreeHelper.GetChildrenCount(o); i++) { var c = VisualTreeHelper.GetChild(o, i); yield return c; foreach (var x in In(c)) yield return x; } }
-        return In(Here.Shell).OfType<TextBlock>().FirstOrDefault(t => System.Windows.Automation.AutomationProperties.GetAutomationId(t) == id)?.Text;
+        return Under(Here.Shell).OfType<TextBlock>().FirstOrDefault(t => System.Windows.Automation.AutomationProperties.GetAutomationId(t) == id)?.Text;
     }
 
     private static void Must(bool so, string what, List<string> log) { log.Add((so ? "ok    " : "WRONG ") + what); if (!so) Failed = true; }
@@ -150,6 +149,36 @@ internal static class Look
         chat.Typed("", 0);
         foreach (var side in new[] { "pins", "shared", "info", "search" }) { shell.Chat!.Side(side); await Shot("chat-" + side); }
         shell.Chat!.Side(null);
+
+        await Part_("what a silicon adds", log, async () =>
+        {
+            J Has(string title, string left) => J.Parse($$$"""
+                {"theme":{"accent":"violet"},"hidden":["model"],
+                 "actions":[{"id":"trip","label":"Trip","icon":"airplane-tilt","place":"header","opens":"trip"}],
+                 "panels":[{"id":"trip","title":"{{{title}}}","icon":"airplane-tilt","place":"sheet","layout":{"type":"col","gap":16,"children":[
+                    {"type":"row","gap":12,"align":"center","children":[{"type":"icon","icon":"airplane-takeoff","size":28,"color":"violet"},{"type":"col","gap":2,"grow":true,"children":[{"type":"text","text":"6E 512 to Goa","weight":"bold","size":17},{"type":"text","key":"gate","text":"Gate not announced yet","color":"muted"}]}]},
+                    {"type":"progress","key":"packed","value":0.4,"color":"violet","label":"Packed"},{"type":"divider"},{"type":"toggle","id":"remind","key":"remind","text":"Remind me","detail":"The evening before","checked":true},{"type":"input","id":"note","label":"Anything else?","placeholder":"A window seat","button":"Send"},
+                    {"type":"row","gap":8,"children":[{"type":"button","id":"leaving","label":"Leaving now","icon":"car","style":"fill","tells":true,"closes":true,"grow":true},{"type":"button","id":"ask","label":"{{{left}}}","style":"soft","sends":"What do I still need to pack?","closes":true,"grow":true}]}]}},
+                   {"id":"todos","title":"To-dos","icon":"list-checks","place":"sidebar","layout":{"type":"tabs","id":"when","labels":["This week","Later"],"children":[{"type":"list","id":"week","key":"todos","check":true,"add":"Add a to-do","remove":true,"empty":"Nothing left this week"},{"type":"list","id":"later","key":"later","add":"Something for later","empty":"Nothing here yet"}]}},
+                   {"id":"launch","title":"Launch","place":"banner","layout":{"type":"row","gap":8,"align":"center","children":[{"type":"icon","icon":"rocket-launch","color":"orange"},{"type":"text","text":"Launch is on Friday","weight":"medium"}]}}]}
+                """)!;
+            var version = 0;
+            void Made(J standard) => chat.Interface.Take(J.Obj(("version", ++version), ("scope", "carbon"), ("standard", standard), ("storage", J.Parse("""{"todos":[{"id":"a","text":"Book the hall","checked":true},{"id":"b","text":"Send the invitations","detail":"before Friday"}]}"""))));
+            bool Sees(string words) => Under(shell).OfType<TextBlock>().Any(t => t.IsVisible && WordsOf(t) == words);
+            Made(Has("Goa", "What’s left?"));
+            await Shot("interface");
+            Must(Sees("This week") && Sees("6E 512 to Goa") is false, "its column is beside the chat, and its sheet is not open yet", log);
+            Press_("Trip");
+            await Shot("interface-panel");
+            Must(Sees("6E 512 to Goa"), "its button opens its panel", log);
+            Made(Has("Goa, with Noor", "What is left?"));
+            await Settle();
+            Must(Sees("Goa, with Noor") && Sees("What is left?"), "an open panel changes as its silicon changes it", log);
+            Made(J.Obj());
+            await Settle();
+            Must(!Sees("6E 512 to Goa") && !Sees("This week"), "and closes when it is gone", log);
+            await chat.Interface.Load();
+        });
 
         await Part_("settings", log, async () =>
         {
@@ -235,7 +264,6 @@ internal static class Look
 
     private static void Press_(string name)
     {
-        static IEnumerable<DependencyObject> Down(DependencyObject o) { for (var i = 0; i < VisualTreeHelper.GetChildrenCount(o); i++) { var c = VisualTreeHelper.GetChild(o, i); yield return c; foreach (var x in Down(c)) yield return x; } }
-        if (Down(Here.Shell).OfType<Press>().FirstOrDefault(p => System.Windows.Automation.AutomationProperties.GetName(p) == name) is { } b) b.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        if (Under(Here.Shell).OfType<Press>().FirstOrDefault(p => System.Windows.Automation.AutomationProperties.GetName(p) == name) is { } b) b.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
     }
 }

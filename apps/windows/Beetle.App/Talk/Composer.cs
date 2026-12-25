@@ -89,6 +89,11 @@ public sealed class Composer : Grid
         _modelAt.Child = _c is { Silicon: true, Guest: false } && names.Count > 1 && Can("model") && _c.Editing is null
             ? Choice([.. names.Select(n => (n, NiceModel(n)))], _c.Model ?? def, m => _c.Model = m).With(b => { b.Background = Skin.Clear; b.BorderThickness = new(0); b.Margin = new(0, 2, 2, 2); }).Tip("Model").Id("model") : null;
         _plus.Show(Can("attach") || Can("gif") || Can("emoji"));
+        var accent = Tones.Fill(_c.Interface.Now.Theme.GetValueOrDefault("accent"));
+        _send.Background = accent is { } a1 ? Skin.Of(a1) : Skin.Accent;
+        _send.Hover = accent is { } a2 ? Skin.Of(Skin.Mix(a2, 0xffffff, 0.12)) : Skin.B(0x4A72F3);
+        _send.Down = accent is { } a3 ? Skin.Of(Skin.Mix(a3, 0, 0.13)) : Skin.AccentStrong;
+        ((TextBlock)_send.Content).Foreground = accent is { } a4 ? Skin.Of(Tones.On(a4)) : Skin.White;
         _box.Hint = _c.Silicon || !_c.Group ? $"Message {(_c.Who.IsSilicon ? _c.Title : _c.Who.FirstName)}" : "Message";
         Buttons();
     }

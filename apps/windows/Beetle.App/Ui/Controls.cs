@@ -77,6 +77,9 @@ public class Box : TextBox
 
 public class Switch : ToggleButton
 {
+    public static readonly DependencyProperty LitProperty = DependencyProperty.Register(nameof(Lit), typeof(Brush), typeof(Switch), new(Skin.Accent));
+    /// <summary>Its colour while it is on.</summary>
+    public Brush Lit { get => (Brush)GetValue(LitProperty); set => SetValue(LitProperty, value); }
     public Switch() { SetResourceReference(StyleProperty, typeof(Switch)); }
     /// <summary>As <see cref="Press.Sure"/>, for turning it on. Off is always one press.</summary>
     public bool Sure { get; init; }
@@ -97,7 +100,15 @@ public sealed class SureItem : MenuItem
     protected override System.Windows.Automation.Peers.AutomationPeer OnCreateAutomationPeer() => new Quiet(this, System.Windows.Automation.Peers.AutomationControlType.MenuItem);
     protected override void OnClick() { if (Sys.Hand.Real()) base.OnClick(); }
 }
-public class Tick : CheckBox { public Tick() { SetResourceReference(StyleProperty, typeof(Tick)); } }
+public class Tick : CheckBox
+{
+    public static readonly DependencyProperty LitProperty = DependencyProperty.Register(nameof(Lit), typeof(Brush), typeof(Tick), new(Skin.Accent));
+    public static readonly DependencyProperty MarkProperty = DependencyProperty.Register(nameof(Mark), typeof(Brush), typeof(Tick), new(Skin.White));
+    /// <summary>Its colour while it is ticked, and that of the mark on it.</summary>
+    public Brush Lit { get => (Brush)GetValue(LitProperty); set => SetValue(LitProperty, value); }
+    public Brush Mark { get => (Brush)GetValue(MarkProperty); set => SetValue(MarkProperty, value); }
+    public Tick() { SetResourceReference(StyleProperty, typeof(Tick)); }
+}
 
 /// <summary>Three moving dots: Beetle's "working" and "typing".</summary>
 public sealed class Dots(Brush? ink = null, double size = 5) : FrameworkElement

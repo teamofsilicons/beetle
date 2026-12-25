@@ -5,7 +5,12 @@ using Beetle.App.Talk;
 namespace Beetle.App.Views;
 
 /// <summary>Something open over the window.</summary>
-public interface ISheet { void Close(); }
+public interface ISheet
+{
+    void Close();
+    /// <summary>Another title, while it is open.</summary>
+    void Name(string title);
+}
 
 /// <summary>Beetle's window: the chats on the left, and what is chosen beside them.</summary>
 public sealed class Shell : Window
@@ -184,23 +189,29 @@ public sealed class Shell : Window
     private sealed class Sheet_ : ISheet
     {
         public required Grid Box;
+        /// <summary>What it lies over: Beetle's window, or a chat's own.</summary>
+        public required Grid On;
         public required Action Closes;
+        public TextBlock? Title;
         public Action? After;
         public IInputElement? Was;
         public void Close() => Closes();
+        public void Name(string title) { Box.Called(title); if (Title is { } t) t.Text = title; }
     }
 
     public ISheet Sheet(string title, FrameworkElement content, double width = 440, Action? closed = null)
     {
         var body = Scroll(content).With(s => s.Margin = new(0, 0, -10, 0));
         s_pad(content);
-        ISheet me = null!;
-        var card = Round(Col(14, Row(8, Ui.Make.Title(title).Grow(), IconBtn("x", "Close", () => me.Close(), 30, Skin.Second)), body.Grow()), Skin.White, 20, new(20, 15, 20, 20), Skin.Line);
+        Sheet_ me = null!;
+        var name = Ui.Make.Title(title);
+        var card = Round(Col(14, Row(8, name.Grow(), IconBtn("x", "Close", () => me.Close(), 30, Skin.Second)), body.Grow()), Skin.White, 20, new(20, 15, 20, 20), Skin.Line);
         card.Width = width;
         card.VerticalAlignment = VerticalAlignment.Center;
         card.HorizontalAlignment = HorizontalAlignment.Center;
         card.Margin = new(16, 24, 16, 24);
         me = Over(card, title, closed);
+        me.Title = name;
         return me;
         static void s_pad(FrameworkElement c) => c.Margin = new(c.Margin.Left, c.Margin.Top, c.Margin.Right + 10, c.Margin.Bottom);
     }
@@ -210,15 +221,16 @@ public sealed class Shell : Window
         var box = new Grid { Background = Skin.Dim }.Called(name);
         KeyboardNavigation.SetTabNavigation(box, KeyboardNavigationMode.Cycle);
         box.Children.Add(card);
+        var on = ChatWindow.Active?.Over ?? _over;
         Sheet_ s = null!;
         s = new Sheet_
         {
-            Box = box, After = closed, Was = Keyboard.FocusedElement,
-            Closes = () => { if (!_sheets.Remove(s)) return; _over.Children.Remove(box); s.After?.Invoke(); if (_sheets.Count == 0) (s.Was as UIElement)?.Focus(); },
+            Box = box, On = on, After = closed, Was = Keyboard.FocusedElement,
+            Closes = () => { if (!_sheets.Remove(s)) return; on.Children.Remove(box); s.After?.Invoke(); if (on.Children.Count == 0) (s.Was as UIElement)?.Focus(); },
         };
         box.MouseLeftButtonDown += (_, e) => { if (e.OriginalSource == box) s.Close(); };
         _sheets.Add(s);
-        _over.Children.Add(box);
+        on.Children.Add(box);
         this.Later(() => { if (!box.IsKeyboardFocusWithin) card.MoveFocus(new TraversalRequest(FocusNavigationDirection.First)); }, DispatcherPriority.Input);
         return s;
     }
@@ -264,7 +276,9 @@ public sealed class Shell : Window
         v.Closed += s.Close;
     }
 
-    public void CloseSheets() { foreach (var s in _sheets.ToList()) s.Close(); }
+    /// <summary>Those over Beetle's window, or over a chat's own.</summary>
+    public void CloseSheets(Grid? on = null) { foreach (var s in _sheets.Where(s => s.On == (on ?? _over)).ToList()) s.Close(); }
+    public bool CloseTop(Grid on) { if (_sheets.LastOrDefault(s => s.On == on) is not { } top) return false; top.Close(); return true; }
 
     // ---------- lines that come up for a moment ----------
 
@@ -301,8 +315,8 @@ public sealed class Shell : Window
     private void Shortcuts(object s, KeyEventArgs e)
     {
         var (key, mods) = (e.Key == Key.System ? e.SystemKey : e.Key, Keyboard.Modifiers);
-        if (key == Key.Escape && _sheets.Count > 0) { _sheets[^1].Close(); e.Handled = true; return; }
-        if (!Here.Repo.SignedIn || _sheets.Count > 0) return;
+        if (key == Key.Escape && CloseTop(_over)) { e.Handled = true; return; }
+        if (!Here.Repo.SignedIn || _over.Children.Count > 0) return;
         var hit = true;
         switch (key, mods)
         {
@@ -335,7 +349,10 @@ public sealed class Welcome : Grid
 public sealed class ChatWindow : Window
 {
     private static readonly Dictionary<string, ChatWindow> All = [];
-    public static bool AnyActive => All.Values.Any(w => w.IsActive);
+    public static bool AnyActive => Active is not null;
+    public static ChatWindow? Active => All.Values.FirstOrDefault(w => w.IsActive);
+    /// <summary>What comes over this chat: its panels, and what is asked in it.</summary>
+    public Grid Over { get; } = new();
 
     public static bool Raise(string key) { if (!All.TryGetValue(key, out var w)) return false; if (w.WindowState == WindowState.Minimized) w.WindowState = WindowState.Normal; w.Activate(); return true; }
     public static void CloseAll() { foreach (var w in All.Values.ToList()) w.Close(); }
@@ -348,13 +365,15 @@ public sealed class ChatWindow : Window
         var v = new ChatView(chat);
         var w = new ChatWindow
         {
-            Title = chat.Title, Icon = Here.Shell.Icon, Content = v, Width = 560, Height = 720, MinWidth = 400, MinHeight = 380, Background = Skin.White, FontFamily = Skin.Font, FontSize = 15, UseLayoutRounding = true,
+            Title = chat.Title, Icon = Here.Shell.Icon, Width = 560, Height = 720, MinWidth = 400, MinHeight = 380, Background = Skin.White, FontFamily = Skin.Font, FontSize = 15, UseLayoutRounding = true,
         };
+        w.Content = Fill(new Grid(), [v, w.Over]);
+        w.PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape && Here.Shell.CloseTop(w.Over)) e.Handled = true; };
         All[key] = w;
         w.SourceInitialized += (_, _) => Native.Frame(w, 0xFFFFFF);
         w.Activated += (_, _) => { Here.Hub.Foreground = true; Here.Repo.Focus(key, chat.Cid); Toasts.Clear(key); };
         w.Deactivated += (_, _) => { Here.Hub.Foreground = Here.Shell.IsActive || AnyActive; if (!Here.Hub.Foreground) Here.Repo.Focus(null, null); };
-        w.Closed += (_, _) => { All.Remove(key); v.Close(); };
+        w.Closed += (_, _) => { All.Remove(key); Here.Shell.CloseSheets(w.Over); v.Close(); };
         w.Show();
         v.Start();
     }
