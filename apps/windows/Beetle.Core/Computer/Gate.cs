@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace Beetle.Core.Computer;
@@ -6,14 +8,18 @@ namespace Beetle.Core.Computer;
 public sealed record Job(string Id, string Kind, string Part, J Args, string Why, Who Silicon, bool AsksThere, int? Timeout, bool Background, long Have)
 {
     public bool IsTerminal => Kind == "terminal";
+    /// <summary>"phone": they said yes there while this PC did not hear it.</summary>
+    public string? Approved { get; init; }
+    /// <summary>What opening an app would start, where that is not a program that only an installer could have put there.</summary>
+    public string? Really { get; init; }
 
-    public static Job From(J j) => new(j.S("id"), j.S("kind"), Gate.PartOf(j.S("kind")) ?? "", j["args"], j.S("why"), new Who(j["silicon"]), j.S("needs") == "ask", j.Io("timeout"), j.B("background"), j.Lo("have") ?? 0);
+    public static Job From(J j) => new(j.S("id"), j.S("kind"), Gate.PartOf(j.S("kind")) ?? "", j["args"], j.S("why"), new Who(j["silicon"]), j.S("needs") == "ask", j.Io("timeout"), j.B("background"), j.Lo("have") ?? 0) { Approved = j.Said("approved") };
 
     public static Job Open(J j) => new(j.S("id"), "terminal", Parts.Terminal,
         J.Obj(("name", j.So("name")), ("cwd", j.So("cwd")), ("shell", j.So("shell")), ("cols", j.Io("cols")), ("rows", j.Io("rows"))),
-        j.S("why"), new Who(j["silicon"]), j.S("needs") == "ask", null, true, j.Lo("have") ?? 0);
+        j.S("why"), new Who(j["silicon"]), j.S("needs") == "ask", null, true, j.Lo("have") ?? 0) { Approved = j.Said("approved") };
 
-    /// <summary>What it is, in the words a person reads before they allow it: the exact command, never a summary of it.</summary>
+    /// <summary>What it is, in one line: the exact command, never a summary of it.</summary>
     public string What => Kind switch
     {
         "terminal" => $"Open a terminal{(Args.Said("name") is { } n ? $" “{n}”" : "")}",
@@ -23,12 +29,35 @@ public sealed record Job(string Id, string Kind, string Part, J Args, string Why
         "app.list" => "See which apps are open", "app.focus" => $"Bring {Args.S("app")} to the front", "app.quit" => $"Quit {Args.S("app")}",
         "window.list" => "See which windows are open", "ui.tree" => $"See what {Args.S("app")} shows",
         "ui.act" => $"{(Args.S("action") is { Length: > 0 } x ? char.ToUpperInvariant(x[0]) + x[1..] : "Press")} “{Args.S("target")}” in {Args.S("app")}{(Args.Said("text") is { } t ? $": {t}" : "")}",
-        "clipboard.read" => "Read what you copied", "clipboard.write" => $"Copy “{Words.Clip(Args.S("text"), 300)}”",
+        "clipboard.read" => "Read what you copied", "clipboard.write" => $"Copy “{Args.S("text")}”",
         "script.run" => Args.S("text"),
         "file.list" => $"List {Args.S("path")}", "file.read" => $"Read {Args.S("path")}", "file.write" => $"{(Args.B("append") ? "Add to" : "Write")} {Args.S("path")}",
         "file.push" => $"Save {Args.Said("name") ?? "a file"} as {Args.S("path")}", "file.pull" => $"Send {Args.S("path")}",
         _ => Kind,
     };
+
+    /// <summary>All of what a yes is given to: with what is typed into it, what a file will say, and what an app's name leads to.</summary>
+    public string Whole => Kind switch
+    {
+        "run" when Args.So("stdin") is { Length: > 0 } s => $"{What}\n\nThis is typed into it:\n{s}",
+        "file.write" => Args.S("text") is { Length: > 0 } t ? $"{What}\n\n{t}" : $"{What}\n\n(nothing in it)",
+        "file.push" when Args.Lo("size") is { } n => $"{What} ({Words.Bytes(n)})",
+        "open" when Really is { } r => $"{What}\n\nThat starts:\n{r}",
+        _ => What,
+    };
+
+    private const int Most = 60_000;
+    /// <summary>The same, as it is put before the person. Marks that turn or hide letters are written out, so that nothing reads as what it is not; what does not fit is counted.</summary>
+    public string Shown
+    {
+        get
+        {
+            var all = string.Concat(Whole.ReplaceLineEndings("\n").EnumerateRunes().Select(r => r.Value is '\n' or '\t' || !Rune.IsControl(r) && Rune.GetUnicodeCategory(r) is not (UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator) || r.Value == 0x200D ? r.ToString() : $"⟨U+{r.Value:X4}⟩"));
+            if (all.Length <= Most) return all;
+            var end = char.IsHighSurrogate(all[Most - 1]) ? Most - 1 : Most;
+            return $"{all[..end]}\n\n… and {(all.Length - end).ToString("N0", CultureInfo.InvariantCulture)} more characters that are not shown.";
+        }
+    }
 
     public string? Folder => Args.Said("cwd");
     public bool IsCommand => Kind is "run" or "script.run";
@@ -67,7 +96,9 @@ public sealed class Gate(Permissions permissions, Folders folders, Func<bool> el
         if (job.Silicon.Id.Length == 0 || permissions.For(job.Silicon, part) is not { } grant) return Refuse($"{Parts.Name(part)} is not allowed to {job.Silicon.Label} on this PC.");
         if (Never(job) is { } why) return Refuse(why);
 
-        var ask = grant.Level == Level.Ask || job.AsksThere;
+        var ask = grant.Level == Level.Ask || job.AsksThere || job.Really is not null;
+        // A script is a whole PowerShell, and no folder holds it: without a tap it takes a terminal that is allowed just as far.
+        if (part == Parts.Automation && permissions.For(job.Silicon, Parts.Terminal)?.Level != Level.Always) ask = true;
         string? place = job.Part switch { Parts.Files => job.Args.S("path"), Parts.Terminal => job.Folder ?? (grant.Level == Level.Folders ? grant.Folders[0] : "~"), _ => null };
         if (place is not null)
         {
@@ -97,8 +128,11 @@ public sealed class Gate(Permissions permissions, Folders folders, Func<bool> el
     private static readonly Regex Guarded = new(
         @"^(silicon[ .-]?)?beetle(\.app)?$|^(credential ?manager|user account control|windows security|consent|credentialuibroker|logonui|lockapp|securityhealth\w*|lsass|1password|bitwarden|keepass\w*|lastpass|dashlane)$",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    // Terminals, what runs a script or any program by its name (Explorer's address bar, the Start menu and its search do), and Windows' own settings.
     private static readonly Regex Shells = new(
-        @"^(windows ?terminal|wt|command prompt|cmd|powershell(_ise)?|windows powershell|pwsh|conhost|openconsole|wsl|bash|mintty|alacritty|wezterm(-gui)?|hyper|tabby|run|taskmgr|task manager|regedit|registry editor|mmc|control panel|control|gpedit|secpol|taskschd|task scheduler|services|systemsettings|settings)$",
+        @"^((windows ?)?terminal|wt|command prompt|cmd|(windows )?powershell(_ise| ise)?( \(x86\))?|powershell \d.*|pwsh|conhost|openconsole|wsl|bash|git[ -](bash|cmd)|mintty|alacritty|wezterm(-gui)?|hyper|tabby|putty|run|"
+        + @"explorer|(windows|file) explorer|start|startmenuexperiencehost|search(host|app|ui)?|(windows )?shell ?experience ?host|shellhost|mshta|[wc]script|rundll32|"
+        + @"taskmgr|task manager|regedit|registry editor|mmc|control panel|control|gpedit|secpol|taskschd|task scheduler|services|systemsettings|settings)$",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     private static string Bare(string app) { var a = Path.GetFileName(app.Trim().Replace('\\', '/')); return a.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? a[..^4] : a; }
@@ -108,7 +142,7 @@ public sealed class Gate(Permissions permissions, Folders folders, Func<bool> el
     {
         var a = Bare(app);
         if (Guarded.IsMatch(a)) return $"{a} is out of reach: only the person changes permissions and passwords.";
-        return act && Shells.IsMatch(a) ? $"{a} is not one to use this way: it would be a terminal, or Windows’ own settings, without that permission." : null;
+        return act && Shells.IsMatch(a) ? $"{a} is not one to use this way: it starts programs or changes Windows’ own settings, which takes more than this permission." : null;
     }
 
     private static string? Never(Job job)

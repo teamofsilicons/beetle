@@ -65,6 +65,31 @@ public class FenceTests
         Assert.Contains("[0]", Pc.Run(open + $"'[' + [W.K]::OpenProcess(0x40000, $false, {me}) + ']'", confine: confine).Out);
         var thread = Process.GetCurrentProcess().Threads[0].Id;
         Assert.Contains("[0]", Pc.Run(open + $"'[' + [W.K]::OpenThread(0x10, $false, {thread}) + ']'", confine: confine).Out);
+        // Not held still either, as a whole or thread by thread: what it no longer watches would go on unseen.
+        var threads = string.Join(',', Process.GetCurrentProcess().Threads.Cast<ProcessThread>().Select(t => t.Id));
+        var (still, _) = Pc.Run(open + $"$got = 0; foreach ($a in 0x800,0x1,0x2,0x8,0x20,0x200) {{ if ([W.K]::OpenProcess($a, $false, {me}) -ne 0) {{ \"process $a\"; $got++ }} }}; foreach ($t in {threads}) {{ foreach ($a in 0x2,0x1,0x20) {{ if ([W.K]::OpenThread($a, $false, $t) -ne 0) {{ \"thread $t $a\"; $got++ }} }} }}; \"got $got.\"", confine: confine);
+        Assert.Contains("got 0.", still);
+    }
+
+    /// <summary>What a command starts stays in the same box, which ends with Beetle: it cannot ask Windows to let one out.</summary>
+    [Fact]
+    public void Nothing_a_command_starts_gets_out_of_its_box()
+    {
+        var (o, _) = Pc.Run("""
+            Add-Type -TypeDefinition @'
+            using System; using System.Runtime.InteropServices; using System.Text;
+            public static class B {
+              [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct SI { public int cb; public string a, b, c; public int d, e, f, g, h, i, j, k; public short l, m; public IntPtr n, o, p, q; }
+              [StructLayout(LayoutKind.Sequential)] struct PI { public IntPtr p, t; public int pid, tid; }
+              [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool CreateProcessW(string app, StringBuilder line, IntPtr a, IntPtr b, bool inherit, uint flags, IntPtr env, string dir, ref SI si, out PI pi);
+              public static string Try(uint flags) { var si = new SI(); si.cb = Marshal.SizeOf(si); PI pi; return CreateProcessW(null, new StringBuilder("ping -n 2 127.0.0.1"), IntPtr.Zero, IntPtr.Zero, false, flags | 0x08000000u, IntPtr.Zero, null, ref si, out pi) ? "started" : "error " + Marshal.GetLastWin32Error(); }
+            }
+            '@
+            "inside: " + [B]::Try(0)
+            "outside: " + [B]::Try(0x01000000)
+            """);
+        Assert.Contains("inside: started", o);
+        Assert.Contains("outside: error 5", o);
     }
 
     [Fact]

@@ -52,7 +52,7 @@ public sealed class PcLink
     {
         (_hub, _facts, _version, _code, Folders) = (hub, facts, version, code, folders);
         May = new Permissions(hub.Places, hub.Seal);
-        Log = new JobLog(hub.Places);
+        Log = new JobLog(hub.Places, hub.Session);
         Runner = new Runner(hub.Api, May, new Gate(May, folders, elevated), folders, Log, pc, Device);
         May.Changed += () => Changed?.Invoke();
         Runner.Changed += () => Changed?.Invoke();
@@ -81,10 +81,12 @@ public sealed class PcLink
         _told = J.Null;
     }
 
+    /// <summary>Whoever is next at this PC finds nothing allowed, and nothing of what was done here.</summary>
+    public void Forget() { Stop(); Runner.Forget(); May.TakeAll(); }
+
     public async Task SignOut()
     {
-        Stop();
-        May.TakeAll();
+        Forget();
         try { await _hub.Api.Delete(At); } catch (ApiError) { }
     }
 
@@ -231,6 +233,16 @@ public sealed class PcLink
         silicon = Known(silicon);
         if (Parts.Here.Contains(part)) May.Take(silicon, part);
         await _hub.Api.Put($"/api/phone/access/silicons/{HandleOf(silicon).Enc()}", J.Obj((part, "ask"), ("from", Device)));
+        await Reread();
+    }
+
+    /// <summary>Nothing is allowed to any silicon any more: here at once, whether or not Beetle can be reached. It hears of it now, or when this PC next asks how it stands.</summary>
+    public async Task TakeAll()
+    {
+        var was = May.All();
+        May.TakeAll();
+        Runner.StopAll("Everything was turned off on this PC.");
+        foreach (var (who, parts) in was) await Quietly(_hub.Api.Put($"/api/phone/access/silicons/{HandleOf(who).Enc()}", J.Obj(parts.Keys.Select(p => KeyValuePair.Create(p, (J)"ask"!))).With("from", Device)));
         await Reread();
     }
 

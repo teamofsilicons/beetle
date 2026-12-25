@@ -16,6 +16,8 @@ public sealed record SignIn(string Base, string Sid, string AccountId)
 {
     public static SignIn? From(J j) => j.So("base") is { } b && j.So("sid") is { } s ? new(b, s, j.S("accountId")) : null;
     public J Json => J.Obj(("base", Base), ("sid", Sid), ("accountId", AccountId));
+    /// <summary>What an account's own folders on this PC are called.</summary>
+    public string Name => Places.Hash($"{Base}|{AccountId}")[..32];
     // Never in a log or an error by accident.
     public override string ToString() => $"SignIn({Base}, {AccountId})";
 }
@@ -33,6 +35,17 @@ public sealed class Places(string root)
     public string Web => Made(Root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + " web view");
 
     private static string Made(string dir) { Directory.CreateDirectory(dir); return dir; }
+
+    /// <summary>Takes away what is in a folder. A file that a program has open stays, and goes the next time.</summary>
+    public static void Empty(string dir)
+    {
+        try
+        {
+            foreach (var d in Directory.GetDirectories(dir)) { if (new DirectoryInfo(d).LinkTarget is null) Empty(d); try { Directory.Delete(d); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } }
+            foreach (var f in Directory.GetFiles(dir)) try { File.Delete(f); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
 
     public static string Hash(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text))).ToLowerInvariant();
 

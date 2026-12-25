@@ -111,7 +111,7 @@ public sealed class App(Places places, string[] args) : Application
         Fence.Kept = hub.Prefs;
         Pictures.Use(hub);
         Pictures.Tidy();
-        var folders = new Folders(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), [places.Root, places.Web]);
+        var folders = new Folders(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), [places.Root, places.Web, AppContext.BaseDirectory]);
         var facts = new PcFacts();
         var pc = Here.Pc = new PcLink(hub, facts, new WindowsPc(), folders, () => Elevation.On, Here.Version, Here.Code);
         Here.Calls = new Calls(hub, new CallAudio(), new Eyes()) { Device = facts.Name };
@@ -126,6 +126,8 @@ public sealed class App(Places places, string[] args) : Application
         hub.Attention.Read += Toasts.Read;
         hub.Attention.Sweep += Toasts.Sweep;
         hub.Repo.Fed += ev => { if (ev.Type is "phone" or "computer") _ = pc.Reread(); };
+        // There again, or for the first time: what is only read as Beetle starts may have found nobody.
+        hub.Repo.Fed += ev => { if (ev.Type == "hello") { _ = hub.Access.Load(); WhoRings(5); } };
         hub.Repo.SignedOut += Ended;
         SignInPage.SignedAgain += Talk.OpenWindow.Renewed;
         Here.Calls.Rang += r => { if (!hub.Foreground) Toasts.Ringing(r); };
@@ -164,7 +166,8 @@ public sealed class App(Places places, string[] args) : Application
         Here.Pc.Start();
         WhoRings();
         _ = Here.Hub.Access.Load(true);
-        Here.Hub.Outbox.Later();
+        // Once the chat that was open is open again: that one sends its own.
+        Here.Shell.Dispatcher.BeginInvoke(() => Here.Hub.Outbox.Start(), DispatcherPriority.Background);
         Clocks.Plan();
     }
 
@@ -186,8 +189,9 @@ public sealed class App(Places places, string[] args) : Application
     // However it ended: here, on the web, or by Silicon Accounts.
     private static void Ended()
     {
-        Here.Pc.Stop();
-        Here.Pc.May.TakeAll();
+        Here.Pc.Forget();
+        TermView.ForgetAll();
+        Pictures.Forget();
         Toasts.ClearAll();
         WidgetWindow.CloseAll();
         ChatWindow.CloseAll();

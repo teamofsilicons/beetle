@@ -111,12 +111,14 @@ public sealed class PcPage : Page_
             var fine = d.FolderNames.Where(f => { if (Pc.Folders.Beetles(f)) { Say.Line("Beetle’s own folder stays closed."); return false; } if (Pc.Folders.HoldsSecrets(f)) { Say.Line("Saved passwords are in there. Pick another folder."); return false; } if (Path.GetPathRoot(f) == f || string.Equals(f.TrimEnd('\\'), Pc.Folders.Home.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) { Say.Line("That is nearly everything. Pick a folder inside it."); return false; } return true; });
             await Set(new Grant(Level.Folders, [.. g.Folders.Concat(fine).Distinct(StringComparer.OrdinalIgnoreCase)]));
         }
-        var words = g.Level switch { Level.Ask => "Asks you each time", Level.Folders => "In these folders", _ => "Always" };
+        // A script is a whole PowerShell: it is asked about for as long as a terminal is.
+        var still = part == Parts.Automation && Pc.May.For(w, Parts.Terminal)?.Level != Level.Always;
+        var words = g.Level switch { Level.Ask => "Asks you each time", Level.Folders => "In these folders", _ => still ? "Asks until Terminal is at Always" : "Always" };
         Press b = null!;
         b = new Press { Background = Skin.White, BorderBrush = Skin.Line, BorderThickness = new(1), Padding = new(11, 0, 9, 0), MinHeight = 30, Content = Row(8, Text(words, 13.5, null, null, false), Icon("caret-down", 12, Skin.Soft)) }.Called($"How far: {words}").Id($"level:{part}");
         SureItem Level_(string t, string detail, Func<Task> go, bool on) { var i = new SureItem { Header = Col(0, Text(t, 14), Tiny(detail)), Icon = on ? Icon("check", 15) : null }; i.Click += (_, _) => Here.Do(go); return i; }
-        b.Click += (_, _) => Menu(Level_("Asks you each time", "You see the exact words before it runs.", () => Set(new Grant(Level.Ask, [])), g.Level == Level.Ask),
-            Parts.HasFolders(part) ? Level_("In folders you pick", Parts.InFolders(part), Pick, g.Level == Level.Folders) : null, Level_("Always", "Without asking. You still see it while it runs.", () => Set(new Grant(Level.Always, [])), g.Level == Level.Always)).Open(b);
+        b.Click += (_, _) => Menu(Level_("Asks you each time", part == Parts.Terminal ? "You see each command first. In a terminal you allow, it types freely." : "You see the exact words before it runs.", () => Set(new Grant(Level.Ask, [])), g.Level == Level.Ask),
+            Parts.HasFolders(part) ? Level_("In folders you pick", Parts.InFolders(part), Pick, g.Level == Level.Folders) : null, Level_("Always", still ? "Without asking, once Terminal is at Always too." : "Without asking. You still see it while it runs.", () => Set(new Grant(Level.Always, [])), g.Level == Level.Always)).Open(b);
         var c = Col(6, b.Left());
         if (g.Level == Level.Folders)
         {
@@ -137,7 +139,7 @@ public sealed class PcPage : Page_
                 if (await Here.Shell.AskFor("Names to pass on, with commas", "GITHUB_TOKEN, NPM_TOKEN", string.Join(", ", Pc.May.Passed), "Save") is { } t) { Pc.May.Passed = [.. t.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)]; _drawn = ""; Draw(); }
             }))),
             ListRow("What Beetle knows about this PC", null, "info", click: () => Here.Shell.Sheet("What Beetle knows about this PC", Col(10, Small("Told to your silicons only as far as you allow it."), Rich.Code(Pc.Registration().Indented())), 560)),
-            Pc.May.Any ? ListRow("Turn everything off", "For every silicon.", "prohibit", click: () => Here.Do(async () => { if (await Here.Shell.Confirm("Turn everything off?", "No silicon may do anything on this PC until you turn it on again.", "Turn off", true)) { foreach (var (who, parts) in Pc.May.All()) foreach (var p in parts.Keys) await Pc.Take(who, p); } }), danger: true) : null));
+            Pc.May.Any ? ListRow("Turn everything off", "For every silicon.", "prohibit", click: () => Here.Do(async () => { if (await Here.Shell.Confirm("Turn everything off?", "No silicon may do anything on this PC until you turn it on again.", "Turn off", true)) await Pc.TakeAll(); }), danger: true) : null));
         var rules = Pc.State["rules"].Items.Where(r => r.Said("target") is not { } t || t == Pc.Target).ToList();
         if (rules.Count > 0)
         {
@@ -176,7 +178,7 @@ public sealed class PcPage : Page_
         c.Children.Add(log.Count == 0 ? Card(ListRow("Nothing yet", "Each thing a silicon does on this PC is written down here, on this PC only.", "list-checks"))
             : Card([.. log.Take(200).Select(l => (UIElement)Tap(Row(10, Icon(l.S("what") switch { "done" => "check", "failed" => "warning", "refused" or "not allowed" => "prohibit", "stopped" => "stop", "asked" => "question", _ => "dot-outline" }, 16, l.S("what") is "failed" or "refused" ? Skin.Warn : Skin.Soft).Top().Pad(0, 3, 0, 0),
                 Col(1, Mono(l.S("about"), 2), Tiny($"{l.S("name")} · {l.S("what")} · {When.Exact(l.S("at"))}")).Grow()).Pad(14, 8), () => Detail(l), 0))]));
-        if (log.Count > 0) c.Children.Add(Row(6, Btn("Open the folder", Kind.Quiet, "folder-open", () => Talk.ChatFiles.Reveal(Path.Combine(Here.Hub.Places.Private, "Log", "log.jsonl"))), Btn("Forget it all", Kind.Quiet, "trash", () => Here.Do(async () => { if (await Here.Shell.Confirm("Forget what silicons did here?", "The list and what their commands printed go from this PC.", "Forget it", true)) Pc.Log.Clear(); }))).Pad(0, 8, 0, 0));
+        if (log.Count > 0) c.Children.Add(Row(6, Btn("Open the folder", Kind.Quiet, "folder-open", () => Talk.ChatFiles.Reveal(Pc.Log.At)), Btn("Forget it all", Kind.Quiet, "trash", () => Here.Do(async () => { if (await Here.Shell.Confirm("Forget what silicons did here?", "The list and what their commands printed go from this PC.", "Forget it", true)) Pc.Log.Clear(); }))).Pad(0, 8, 0, 0));
         return c;
     }
 
@@ -185,7 +187,9 @@ public sealed class PcPage : Page_
     private static void Detail(J l)
     {
         var printed = Pc.Log.Printed(l.S("id"));
-        Here.Shell.Sheet(l.S("name"), Col(12, Rich.Code(l.S("about")), Small(string.Join(" · ", new[] { l.S("what"), l.Io("exit") is { } x ? $"exit {x}" : null, l.Said("cwd"), When.Exact(l.S("at")) }.OfType<string>())), l.Said("why") is { } why ? Text(why, 14, Skin.Warn) : null, printed.IsBlank() ? null : Section("What it printed").With(t => t.Margin = new(0)), printed.IsBlank() ? null : Rich.Code(Words.Clip(printed!, 200_000))), 680);
+        // It is written down whole as it starts, with what was typed into it and what a file was to say.
+        var all = Pc.Log.Read(10_000).FirstOrDefault(x => x.S("id") == l.S("id") && x.S("what") == "started") ?? l;
+        Here.Shell.Sheet(l.S("name"), Col(12, Rich.Code(all.S("about")), Small(string.Join(" · ", new[] { l.S("what"), l.Io("exit") is { } x ? $"exit {x}" : null, l.Said("cwd"), When.Exact(l.S("at")) }.OfType<string>())), l.Said("why") is { } why ? Text(why, 14, Skin.Warn) : null, printed.IsBlank() ? null : Section("What it printed").With(t => t.Margin = new(0)), printed.IsBlank() ? null : Rich.Code(Words.Clip(printed!, 200_000))), 680);
     }
 }
 
@@ -198,8 +202,20 @@ public static class AskCard
     {
         var run = Here.Pc.Runner;
         void Answer(bool yes) { run.Answer(i, yes); answered?.Invoke(); }
-        return Round(Col(11, Row(10, new Avatar(i.Silicon, 34), Col(0, Text($"{i.Silicon.Label} wants to {Doing(i.Job)}", 15, null, FontWeights.SemiBold), i.Job.Why.IsBlank() ? null : Small(i.Job.Why)).Grow()),
-            Rich.Code(i.Job.What), i.Job.Folder is { } f ? Small("In " + f) : null, Row(8, Btn("Don’t allow", Kind.Second, null, () => Answer(false)).With(b => b.MinHeight = 36).Id("dont-allow"), Allow("Allow once", () => Answer(true))).Right()), Skin.White, 18, new(15), Skin.LineStrong).Called($"{i.Silicon.Label} asks").Id("ask-job");
+        return Round(Col(11, Row(10, new Avatar(i.Silicon, 34), Col(0, Text($"{i.Silicon.Label} wants to {Doing(i.Job)}", 15, null, FontWeights.SemiBold), i.Job.Why.IsBlank() ? null : Small(Words.Clip(i.Job.Why, 400))).Grow()),
+            Whole(i.Job.Shown), i.Leads is { } to ? Small("That leads to " + to).Id("leads") : null, i.Job.Folder is null && i.Job.Args.Said("shell") is null ? null : Small(string.Join(" · ", new[] { i.Job.Folder is null ? null : "In " + i.Cwd, i.Job.Args.Said("shell") }.OfType<string>())),
+            i.Job.IsTerminal ? Small($"Once it is open, {i.Silicon.Label} types in it without asking again.").Id("freely") : null, Row(8, Btn("Don’t allow", Kind.Second, null, () => Answer(false)).With(b => b.MinHeight = 36).Id("dont-allow"), Allow("Allow once", () => Answer(true))).Right()), Skin.White, 18, new(15), Skin.LineStrong).Called($"{i.Silicon.Label} asks").Id("ask-job");
+    }
+
+    /// <summary>All of what the yes is for. It wraps and scrolls inside its own box, so that the answers stay in reach, and says when there is more below.</summary>
+    private static FrameworkElement Whole(string words)
+    {
+        var s = Scroll(new Selectable { Text = words, FontFamily = Skin.Mono, FontSize = 13, Foreground = Skin.Ink, LineHeight = 19, TextWrapping = TextWrapping.Wrap });
+        (s.MaxHeight, s.Padding, s.Focusable) = (236, new(11, 9, 11, 9), true);
+        var more = Tiny("There is more below.").Id("more-below");
+        more.Visibility = Visibility.Collapsed;
+        s.ScrollChanged += (_, _) => more.Show(s.VerticalOffset < s.ScrollableHeight - 1);
+        return Col(4, Round(s.Called("What it is, whole").Id("whole"), Skin.B(0xF7F7F8), 9, null, Skin.Line), more);
     }
 
     private static string Doing(Job j) => j.Part switch { Parts.Terminal => j.IsTerminal ? "open a terminal" : "run this", Parts.Files => "use these files", Parts.Control => "use an app", Parts.Screen => "see your screen", Parts.Clipboard => "use the clipboard", Parts.Automation => "run this script", _ => "do this" };
@@ -211,7 +227,7 @@ public static class AskCard
         var picked = caps.ToHashSet();
         void Answer(string a) => Here.Do(async () => { if (a == "allow" && picked.Count == 0) a = "later"; await Here.Pc.Answer(r, a, a == "allow" ? picked.ToDictionary(p => p, p => new Grant(Parts.First(p), [])) : null); });
         return Round(Col(11, Row(10, new Avatar(who, 34), Col(0, Text($"{who.Label} would like to use this PC", 15, null, FontWeights.SemiBold), r.Said("why") is { } why ? Small(why) : null).Grow()),
-            Card([.. caps.Select(c => (UIElement)ListRow(Parts.Name(c), Parts.About(c) + (Parts.Here.Contains(c) && Parts.First(c) == Level.Ask ? ". Asks you each time." : ""), null, null, Toggle(true, on => { if (on) picked.Add(c); else picked.Remove(c); }, Parts.Name(c))))]),
+            Card([.. caps.Select(c => (UIElement)ListRow(Parts.Name(c), Parts.About(c) + (!Parts.Here.Contains(c) ? "" : Parts.First(c) != Level.Ask ? ". From now on, without asking." : c == Parts.Terminal ? ". Asks you each time. In a terminal you allow, it types freely." : ". Asks you each time."), null, null, Toggle(true, on => { if (on) picked.Add(c); else picked.Remove(c); }, Parts.Name(c))))]),
             Row(8, Btn("Never", Kind.Quiet, null, () => Answer("never")), Btn("Not now", Kind.Second, null, () => Answer("later")).With(b => b.MinHeight = 36), Allow("Allow", () => Answer("allow"))).Right()), Skin.White, 18, new(15), Skin.LineStrong).Called($"{who.Label} asks").Id("ask-access");
     }
 }
@@ -221,7 +237,7 @@ public static class Consent
 {
     public static async Task<bool> For(Who w, string part) => part switch
     {
-        Parts.Control => await Here.Shell.Confirm($"Let {w.Label} control apps?", "It can see what is in your windows, click and type for you. Beetle’s own windows, password fields and anything that runs as administrator stay closed to it. You see a sign while it does.", "Allow"),
+        Parts.Control => await Here.Shell.Confirm($"Let {w.Label} control apps?", "It can see what is in your windows, click and type for you. Beetle’s own windows, terminals, password fields and anything that runs as administrator stay closed to it. Some apps can run programs themselves, as code editors do. You see a sign while it does.", "Allow"),
         Parts.Automation => await Here.Shell.Confirm($"Let {w.Label} run automation scripts?", "A script can do in other apps whatever you can. You are shown each one before it runs.", "Allow"),
         _ => true,
     };
@@ -232,9 +248,9 @@ public static class Consent
         if (part is not (Parts.Terminal or Parts.Automation or Parts.Files)) return true;
         var words = part switch
         {
-            Parts.Terminal => "It runs any command as you, without asking: it can change or delete what you can, and send it anywhere.", Parts.Files => "It reads and writes any of your files without asking, but for keys and saved passwords.", _ => "Its scripts run without you seeing them first.",
+            Parts.Terminal => "It runs any command as you, without asking: it can change or delete what you can, and send it anywhere.", Parts.Files => "It reads and writes any of your files without asking, but for keys and saved passwords.", _ => "Its scripts can do whatever you can, and run without you seeing them first once Terminal is at Always too.",
         };
-        return await Here.Shell.Confirm($"Never ask for {w.Label}?", words + " Picked folders are safer.", "Never ask", true) && await Hello.Sure($"{w.Label} may use this PC without asking");
+        return await Here.Shell.Confirm($"Never ask for {w.Label}?", words + (Parts.HasFolders(part) ? " Picked folders are safer." : ""), "Never ask", true) && await Hello.Sure($"{w.Label} may use this PC without asking");
     }
 }
 

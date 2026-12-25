@@ -29,6 +29,8 @@ public interface IPc
     IRunning Start(Launch launch, Action<string> output, Action<int> ended);
     /// <summary>Apps, windows, the screen and the clipboard. A picture comes back as a file.</summary>
     Task<(J? Result, byte[]? File)> Do(Job job, CancellationToken ct);
+    /// <summary>Which program an app's name leads to, with what is passed to it, when a person should see that first: null for one that Windows or an installer put there.</summary>
+    Task<string?> Leads(Job job, CancellationToken ct) => Task.FromResult<string?>(null);
     /// <summary>The shell a name (from <see cref="Gate.Shell"/>) means here, "" for the one the person uses. Null when it is not installed.</summary>
     string? ShellPath(string name);
 }

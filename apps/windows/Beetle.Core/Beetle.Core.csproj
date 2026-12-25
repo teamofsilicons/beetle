@@ -6,5 +6,6 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Livekit.Rtc.Dotnet" Version="1.0.0" />
+    <InternalsVisibleTo Include="Beetle.Core.Tests" />
   </ItemGroup>
 </Project>

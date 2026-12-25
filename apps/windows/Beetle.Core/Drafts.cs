@@ -116,7 +116,7 @@ public sealed class Drafts(Places places, SessionStore session)
 {
     private readonly object _lock = new();
 
-    private string? Folder => session.Current is { } s ? Path.Combine(places.Drafts, Places.Hash($"{s.Base}|{s.AccountId}")[..32]) : null;
+    private string? Folder => session.Current is { } s ? Path.Combine(places.Drafts, s.Name) : null;
 
     private J? Read(string key)
     {
@@ -163,6 +163,14 @@ public sealed class Drafts(Places places, SessionStore session)
     {
         var s = State(item.Key);
         return item with { DraftPreview = s.Draft?.Preview, DraftVersion = s.Version };
+    }
+
+    /// <summary>What other accounts left here goes: somebody else signed in. False when nobody else had anything.</summary>
+    public bool ClearOthers()
+    {
+        if (Folder is not { } mine) return false;
+        try { var others = Directory.GetDirectories(places.Drafts).Where(d => !Path.GetFileName(d).Equals(Path.GetFileName(mine), StringComparison.OrdinalIgnoreCase)).ToList(); foreach (var d in others) Directory.Delete(d, true); return others.Count > 0; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return true; }
     }
 
     /// <summary>Everything kept of this account's chats, at sign-out.</summary>

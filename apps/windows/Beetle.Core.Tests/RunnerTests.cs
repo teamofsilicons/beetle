@@ -12,6 +12,8 @@ public sealed class TestPc : IPc
     public List<Job> Done { get; } = [];
     public Func<Job, (J?, byte[]?)>? Doing;
     public string? InShell;                         // what runs in the terminal, as a test says
+    public string? Lead;                            // what an app's name leads to
+    public Task<string?> Leads(Job job, CancellationToken ct) => Task.FromResult(Lead);
 
     public string? ShellPath(string name) => name == "wsl" ? null : OperatingSystem.IsWindows() ? "cmd.exe" : "/bin/sh";
 
@@ -176,6 +178,92 @@ public class RunnerTests
         b.May.PhoneAsks = true;
         b.R.On(J.Obj(("type", "allowed"), ("id", "phone")));
         await Until.True(() => b.S.State("phone") == "done");
+    });
+
+    /// <summary>The line to Beetle was down as they tapped on their phone: it says so with the job, once it is back.</summary>
+    [Fact]
+    public void A_yes_from_the_phone_that_came_while_the_line_was_down_counts_where_that_is_on() => With(async b =>
+    {
+        Allow(b, Parts.Terminal, Level.Ask);
+        J With_(string id, string by) => Cmd(id, "echo ok", "echo ok").With("approved", by);
+        b.R.On(With_("off", "phone"));
+        b.R.On(With_("word", "computer"));
+        await Until.True(() => b.S.State("off") == "asking" && b.S.State("word") == "asking");
+        await Task.Delay(150);
+        Assert.Empty(b.Pc.Started);
+        b.May.PhoneAsks = true;
+        // It is handed over once more while it still asks here.
+        b.R.On(With_("off", "phone"));
+        await Until.True(() => b.S.State("off") == "done");
+        var asked = 0;
+        b.R.Asked += _ => asked++;
+        b.R.On(With_("on", "phone"));
+        await Until.True(() => b.S.State("on") == "done");
+        Assert.Equal((0, 2), (asked, b.Pc.Started.Count));
+        Assert.Contains(b.Log.Read(), l => l.S("id") == "on" && l.S("what") == "allowed on their phone");
+        // Not for what the phone could not show them: which program that name leads to here.
+        Allow(b, Parts.Control);
+        b.Pc.Lead = @"C:\x\notes.exe";
+        b.R.On(Ev("app", "open", J.Obj(("app", "Notes"))).With("approved", "phone"));
+        await Until.True(() => b.S.State("app") == "asking");
+        b.R.On(J.Obj(("type", "allowed"), ("id", "app")));
+        await Task.Delay(150);
+        Assert.Empty(b.Pc.Done);
+        b.R.Answer(b.R.Find("app")!, true);
+        await Until.True(() => b.S.State("app") == "done");
+        Assert.Equal(@"C:\x\notes.exe", Assert.Single(b.Pc.Done).Really);
+    });
+
+    /// <summary>Beetle takes its time to say go, and meanwhile they choose otherwise.</summary>
+    [Fact]
+    public void What_was_chosen_while_it_waited_for_Beetle_counts() => With(async b =>
+    {
+        Allow(b, Parts.Terminal);
+        Allow(b, Parts.Automation);
+        foreach (var (id, change) in new (string, Action)[]
+        {
+            ("asks", () => Allow(b, Parts.Terminal, Level.Ask)),
+            ("folder", () => b.May.Allow(Scout, Parts.Terminal, new Grant(Level.Folders, [b.T["work"]]))),
+            ("taken", () => b.May.Take(Scout, Parts.Terminal)),
+            ("off", () => b.May.Off = true),
+            ("stopped", () => b.R.StopAll()),
+        })
+        {
+            b.May.Off = false;
+            Allow(b, Parts.Terminal);
+            var before = b.Pc.Started.Count;
+            var go = new TaskCompletionSource();
+            var there = 0;
+            b.S.Beetle.On("POST", "/api/phone/devices/pc-12345678/jobs/" + id, _ => { there++; return Late(); });
+            async Task<J> Late() { await go.Task; return J.Obj(("go", true), ("state", "running"), ("have", 0), ("input", 0)); }
+            b.R.On(Cmd(id, "echo x", "echo x"));
+            await Until.True(() => there == 1, id);
+            change();
+            go.SetResult();
+            if (id == "folder")
+            {
+                // Allowed still, and no further than the folder.
+                await Until.True(() => b.R.Find(id)!.Over, id);
+                Assert.Equal([b.T["work"]], b.Pc.Started.Last().Confine!);
+                continue;
+            }
+            await Until.True(() => b.R.Find(id)!.Over, id);
+            await Task.Delay(100);
+            Assert.True(b.Pc.Started.Count == before, $"{id} was started all the same");
+        }
+    });
+
+    [Fact]
+    public void Nothing_is_left_of_what_was_done_for_the_one_before() => With(async b =>
+    {
+        Allow(b, Parts.Terminal);
+        b.R.On(Cmd("j1", "echo secret", "echo secret"));
+        b.R.On(Cmd("long", "sleep 60", "ping -n 60 127.0.0.1 >nul"));
+        var own = b.R.OpenOwn("powershell");
+        await Until.True(() => b.S.State("j1") == "done" && b.S.State("long") == "running");
+        b.R.Forget();
+        Assert.Empty(b.R.Items);
+        await Until.True(() => own.Over);
     });
 
     [Fact]
@@ -428,6 +516,11 @@ public class RunnerTests
         b.R.On(Ev("l", "file.list", J.Obj(("path", b.T["work"]))));
         await Until.True(() => b.S.State("l") == "done");
         Assert.Equal(("sub", "folder"), (b.S["l"].Last["result"]["items"].Items[0].S("name"), b.S["l"].Last["result"]["items"].Items[0].S("kind")));
+        // A shorter one leaves nothing of the longer behind it.
+        b.R.On(Ev("s", "file.write", J.Obj(("path", b.T["work/sub/a.txt"]), ("text", "ho"))));
+        await Until.True(() => b.S.State("s") == "done");
+        Assert.Equal("ho", File.ReadAllText(b.T["work/sub/a.txt"]));
+        Assert.Contains(b.Log.Read(), l => l.S("id") == "s" && l.S("what") == "started" && l.S("about").EndsWith("\n\nho", StringComparison.Ordinal));
         b.R.On(Ev("x", "file.write", J.Obj(("path", b.T["beetle/Private/permissions"]), ("text", "{}"))));
         await Until.True(() => b.S.State("x") == "refused");
         b.R.On(Ev("n", "file.read", J.Obj(("path", b.T["work/none.txt"]))));

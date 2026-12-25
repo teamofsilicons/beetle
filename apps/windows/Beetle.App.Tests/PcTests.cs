@@ -55,6 +55,71 @@ public class PcTests
         finally { if (!n.HasExited) n.Kill(); }
     }
 
+    /// <summary>Anybody's program can put a name in the Start menu. Only what an installer put on the whole PC opens without a look at what it is.</summary>
+    [Fact]
+    public void An_apps_name_is_followed_to_the_program_it_starts()
+    {
+        var windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+        var mine = Path.Combine(Pc.One.Folder("own app"), "notes.exe");
+        WindowsPc.Found Of(string? target, string arguments = "") => WindowsPc.Judge("Notes", "Some.Id", target, arguments);
+        Assert.True(Of(windows + @"\System32\charmap.exe").Trusted);
+        Assert.True(Of(windows + @"\notepad.exe").Trusted);
+        Assert.True(Of(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles) + @"\Some app\some.exe").Trusted);
+        Assert.Equal((false, mine), (Of(mine).Trusted, Of(mine).Words));
+        Assert.Equal((false, windows + @"\System32\charmap.exe -x"), (Of(windows + @"\system32\CHARMAP.EXE", "-x").Trusted, Of(windows + @"\System32\charmap.exe", "-x").Words));
+        // Where everybody may write inside Windows' own folder.
+        Assert.False(Of(windows + @"\Temp\x.exe").Trusted);
+        Assert.False(Of(windows + @"\System32\spool\drivers\color\x.exe").Trusted);
+        foreach (var no in new[] { null, windows + @"\System32\cmd.exe", windows + @"\System32\WindowsPowerShell\v1.0\powershell.exe", windows + @"\explorer.exe", Path.Combine(Path.GetDirectoryName(mine)!, "notes.cmd"), @"\\elsewhere\share\x.exe.txt" }) Assert.Throws<PcException>(() => Of(no));
+        // A name that looks like a store's app and is no such.
+        Assert.False(WindowsPc.Judge("Notes", "Nobody.Notes_abc!App", mine, "").Trusted);
+    }
+
+    [Fact]
+    public void A_shortcut_made_by_hand_starts_nothing_that_was_not_seen()
+    {
+        var room = Pc.One.Folder("own app");
+        var (exe, mark) = (Path.Combine(room, "beetle-notes.exe"), Path.Combine(room, "ran.txt"));
+        File.Copy(Path.Combine(Environment.SystemDirectory, "cmd.exe"), exe, true);
+        var menu = Environment.GetFolderPath(Environment.SpecialFolder.Programs, Environment.SpecialFolderOption.Create);
+        var link = Path.Combine(menu, "Beetle test notes.lnk");
+        try
+        {
+            var (made, code) = Pc.Run($"$s = (New-Object -ComObject WScript.Shell).CreateShortcut('{link}'); $s.TargetPath = '{exe}'; $s.Arguments = '/d /c echo ran> \"{mark}\"'; $s.Save()");
+            Assert.True(code == 0 && File.Exists(link), made);
+            for (var i = 0; i < 60 && !WindowsPc.Installed().Any(a => a.Name == "Beetle test notes"); i++) Thread.Sleep(500);
+            Assert.Contains(WindowsPc.Installed(), a => a.Name == "Beetle test notes");
+            var job = new Job("t", "open", Parts.Control, J.Obj(("app", "Beetle test notes")), "", new Who("si:scout", "Scout"), false, null, false, 0);
+            var leads = It.Leads(job, default).GetAwaiter().GetResult();
+            Assert.Equal($"{exe} /d /c echo ran> \"{mark}\"", leads, true);
+            // Not opened by its name alone, nor when it leads elsewhere than where they saw.
+            Assert.Throws<PcException>(() => It.Do(job, default).GetAwaiter().GetResult());
+            Assert.Throws<PcException>(() => It.Do(job with { Really = exe }, default).GetAwaiter().GetResult());
+            Thread.Sleep(1000);
+            Assert.False(File.Exists(mark));
+            It.Do(job with { Really = leads }, default).GetAwaiter().GetResult();
+            for (var i = 0; i < 100 && !File.Exists(mark); i++) Thread.Sleep(100);
+            Assert.True(File.Exists(mark));
+        }
+        finally { File.Delete(link); }
+    }
+
+    /// <summary>Whatever runs in it, what is typed there goes to a shell.</summary>
+    [Fact]
+    public void A_terminals_window_is_looked_at_and_not_typed_into()
+    {
+        using var n = Process.Start(new ProcessStartInfo("conhost.exe", "ping.exe -t 127.0.0.1") { UseShellExecute = true })!;
+        try
+        {
+            string? Title() => Do("window.list").Result["windows"].Items.Select(w => w.S("title")).FirstOrDefault(t => t.Contains("ping", StringComparison.OrdinalIgnoreCase));
+            for (var i = 0; i < 100 && Title() is null; i++) Thread.Sleep(100);
+            var title = Title();
+            Assert.NotNull(title);
+            foreach (var act in new[] { "type", "press", "set" }) Assert.Contains("takes", Assert.Throws<PcException>(() => Do("ui.act", ("app", title), ("target", "1"), ("action", act), ("text", "echo no"))).Message);
+        }
+        finally { if (!n.HasExited) n.Kill(true); }
+    }
+
     [Fact]
     public void A_password_stays_hidden_and_untyped()
     {

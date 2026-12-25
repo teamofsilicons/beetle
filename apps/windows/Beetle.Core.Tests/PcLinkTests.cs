@@ -151,6 +151,27 @@ public class PcLinkTests
         Assert.True(link.May.Off);
     });
 
+    /// <summary>Turning everything off needs nobody's leave, and no connection.</summary>
+    [Fact]
+    public void Everything_is_off_at_once_also_while_Beetle_is_out_of_reach() => With(async (link, a, t) =>
+    {
+        await link.Allow(Scout, Parts.Terminal, new Grant(Level.Always, []));
+        await link.Allow(Scout, Parts.Files, new Grant(Level.Always, []));
+        a.Beetle.On("POST", "/api/phone/devices/*", J.Obj(("go", true), ("state", "running"), ("have", 0), ("input", 0)));
+        link.Runner.On(J.Obj(("type", "job"), ("id", "long"), ("kind", "run"), ("args", J.Obj(("command", OperatingSystem.IsWindows() ? "ping -n 60 127.0.0.1 >nul" : "sleep 60"))), ("silicon", Scout.Json), ("have", 0)));
+        await Until.True(() => link.Runner.Running.Count == 1);
+        a.Beetle.Offline = true;
+        await link.TakeAll();
+        Assert.Empty(link.May.All());
+        await Until.True(() => link.Runner.Running.Count == 0);
+        // Beetle hears of it when this PC next asks how it stands.
+        Assert.Equal("yes", a.Access[Parts.Terminal]);
+        a.Beetle.Offline = false;
+        await link.Reread();
+        await Until.True(() => a.Access[Parts.Terminal] == "ask" && a.Access[Parts.Files] == "ask");
+        Assert.Empty(link.May.All());
+    });
+
     [Fact]
     public void Every_change_says_that_this_PC_asks_for_it() => With(async (link, a, t) =>
     {

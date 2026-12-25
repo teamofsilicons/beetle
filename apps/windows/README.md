@@ -104,10 +104,20 @@ silicon. Beetle's server cannot allow anything, and neither can a silicon.
   logins of browsers and password managers are closed to it (the list is `Folders.Logins`) in the same way, with more groups
   off. (Windows' "restricted" tokens would be simpler, but nothing that has one can use https: `FenceTests` asks for a page.) SSH keys and cloud credentials stay readable, because git and deploys need them.
 - **Pressing Allow** takes a real key or mouse press. Presses made by programs do not count, and "Always" for the
-  terminal, files or automation asks Windows Hello where the PC has it.
+  terminal, files or automation asks Windows Hello where the PC has it. The question shows all of what will run, with what is
+  typed into it and what a file will say (`Job.Shown`); past 60,000 characters it says how many are not shown. A terminal is
+  one yes: the silicon types in it freely after that, and the question says so.
+- **A script** (automation) is a whole PowerShell, so it runs without a tap only where the terminal may as well.
+- **Opening an app** by its name follows the name to its program. One from a store, or that an installer put on the whole PC,
+  opens; for any other the person first sees which program it is. Terminals, Explorer, the Start menu and Windows' settings
+  are never opened or typed into this way. An app that can run programs itself, as code editors do, still can: the words
+  before "Control apps" is allowed say that.
+- **Paths** are compared by where the opened file really is (`Opened`), not by how they are written, and before anything in
+  the file is read or changed.
 - **While a job runs** a bar names the silicon and the command, with Stop. "Stop everything" ends all of it, and so does
   closing Beetle: Windows ends a job's programs with it, also after a crash or when it is killed (`HardTests` does both).
-- **Everything is written down** on this PC, under This PC → Activity.
+- **Everything is written down** on this PC, under This PC → Activity, for each account apart. Whoever signs in next sees
+  nothing of it, nor any message, picture or file of the one before.
 - Beetle runs nothing for silicons while it is itself started as administrator.
 
 What this does not do: at "Ask" and "Always" a program runs as you, and could ask another program of yours (the

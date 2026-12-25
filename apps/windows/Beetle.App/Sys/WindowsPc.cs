@@ -43,7 +43,7 @@ public sealed class WindowsPc : IPc
             case "clipboard.write": if (!await OnScreen(() => Pasteboard.Put(a.S("text")))) throw new PcException("Another app holds the clipboard. Try again."); return (J.Obj(("copied", true)), null);
             case "screenshot": return await Task.Run(() => Picture(a), ct);
             case "open" when a.Said("url") is { } url: Process.Start(new ProcessStartInfo(new Uri(url).AbsoluteUri) { UseShellExecute = true })?.Dispose(); return (J.Obj(("opened", url)), null);
-            case "open": return (await OpenApp(a.S("app"), ct), null);
+            case "open": return (await OpenApp(a.S("app"), job.Really, ct), null);
             case "app.list": return (await Task.Run(OpenApps, ct), null);
             case "app.focus": return (await Task.Run(() => { var w = Find(a.S("app"), true); Raise(w.Hwnd); return J.Obj(("app", w.App), ("title", w.Title), ("front", Win.GetForegroundWindow() == w.Hwnd)); }, ct), null);
             case "app.quit": return (await Quit(a.S("app"), ct), null);
@@ -146,8 +146,12 @@ public sealed class WindowsPc : IPc
             throw new PcException($"{app} is not open. Open now: {Words.Listed(all.Select(x => x.App).Distinct().Take(20).ToList())}.");
         }
         if ((Gate.OutOfReach(w.Process, act) ?? Gate.OutOfReach(w.App, act)) is { } why) throw new PcException(why);
+        // Whatever program is in it, a terminal takes what is typed as a terminal does.
+        if (act && IsTerminal(w.Hwnd)) throw new PcException($"{w.App} is open in a terminal. That takes the terminal part.");
         return w;
     }
+
+    private static bool IsTerminal(IntPtr h) { var c = new StringBuilder(64); Win.GetClassNameW(h, c, c.Capacity); return c.ToString() is "ConsoleWindowClass" or "CASCADIA_HOSTING_WINDOW_CLASS" or "PseudoConsoleWindow"; }
 
     internal static void Raise(IntPtr h)
     {
@@ -177,34 +181,94 @@ public sealed class WindowsPc : IPc
 
     // ---------- installed apps ----------
 
-    /// <summary>What the Start menu lists: a name, and how the shell opens it.</summary>
-    internal static List<(string Name, string Id)> Installed()
+    /// <summary>What the Start menu lists: a name, and how the shell knows it. With <paramref name="one"/>, also where that one leads.</summary>
+    private static (List<(string Name, string Id)> All, string? Target, string Arguments) InStart(Func<List<(string Name, string Id)>, int>? one)
     {
         var o = new List<(string, string)>();
+        string? target = null, arguments = null;
         var t = new Thread(() =>
         {
             try
             {
                 dynamic shell = Activator.CreateInstance(System.Type.GetTypeFromProgID("Shell.Application")!)!;
-                foreach (var i in shell.NameSpace("shell:AppsFolder").Items()) o.Add(((string)i.Name, (string)i.Path));
+                var items = new List<dynamic>();
+                foreach (var i in shell.NameSpace("shell:AppsFolder").Items()) { o.Add(((string)i.Name, (string)i.Path)); items.Add(i); }
+                if (one is null || one(o) is var n && n < 0) return;
+                target = items[n].ExtendedProperty("System.Link.TargetParsingPath") as string;
+                arguments = items[n].ExtendedProperty("System.Link.Arguments") as string;
             }
-            catch (Exception e) when (e is System.Runtime.InteropServices.COMException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException or ArgumentNullException) { }
+            catch (Exception e) when (e is System.Runtime.InteropServices.COMException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException or ArgumentException) { }
         });
         t.SetApartmentState(ApartmentState.STA);
         t.Start();
-        t.Join(10_000);
-        return o.ToList();
+        return t.Join(10_000) ? (o, target, arguments?.Trim() ?? "") : ([], null, "");
     }
 
-    private static async Task<J> OpenApp(string app, CancellationToken ct)
+    internal static List<(string Name, string Id)> Installed() => InStart(null).All;
+
+    /// <summary>An app of the Start menu, and what it would really start. A shortcut there may be anybody's, also one that a silicon made.</summary>
+    internal sealed record Found(string Name, string Id, string? Target, string Arguments)
+    {
+        /// <summary>From a store or an installer of the whole PC, which only an administrator lets in: nothing a silicon could have put there, and nothing passed to it.</summary>
+        public bool Trusted { get; init; }
+        public string Words => Arguments.Length > 0 ? $"{Target} {Arguments}" : Target ?? "";
+    }
+
+    private static Found Lookup(string app)
     {
         var bare = Bare(app);
-        var all = await Task.Run(Installed, ct);
-        var hit = all.Where(a => a.Name.Equals(bare, StringComparison.OrdinalIgnoreCase)).Concat(all.Where(a => Path.GetFileNameWithoutExtension(a.Id).Equals(bare, StringComparison.OrdinalIgnoreCase))).Concat(all.Where(a => a.Name.StartsWith(bare, StringComparison.OrdinalIgnoreCase))).Select(a => ((string Name, string Id)?)a).FirstOrDefault();
-        if (hit is not { } h) throw new PcException($"No app called {app} is installed here.");
-        if ((Gate.OutOfReach(h.Name, true) ?? Gate.OutOfReach(h.Id.Split('!')[0], true)) is { } why) throw new PcException(why);
-        if (h.Id.StartsWith("http", StringComparison.OrdinalIgnoreCase)) throw new PcException($"{h.Name} is a link, not an app.");
-        Process.Start(new ProcessStartInfo("explorer.exe") { ArgumentList = { "shell:AppsFolder\\" + h.Id } })?.Dispose();
+        var at = -1;
+        var (all, target, arguments) = InStart(l =>
+        {
+            at = l.FindIndex(a => a.Name.Equals(bare, StringComparison.OrdinalIgnoreCase));
+            if (at < 0) at = l.FindIndex(a => Path.GetFileNameWithoutExtension(a.Id).Equals(bare, StringComparison.OrdinalIgnoreCase));
+            if (at < 0) at = l.FindIndex(a => a.Name.StartsWith(bare, StringComparison.OrdinalIgnoreCase));
+            return at;
+        });
+        if (at < 0 || at >= all.Count) throw new PcException($"No app called {app} is installed here.");
+        return Judge(all[at].Name, all[at].Id, target, arguments);
+    }
+
+    internal static Found Judge(string name, string id, string? target, string arguments)
+    {
+        if ((Gate.OutOfReach(name, true) ?? Gate.OutOfReach(id.Split('!')[0], true)) is { } why) throw new PcException(why);
+        if (id.StartsWith("http", StringComparison.OrdinalIgnoreCase)) throw new PcException($"{name} is a link, not an app.");
+        if (Packaged(id)) return new Found(name, id, null, "") { Trusted = true };
+        if (target is null || !target.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || new Folders("", []).Real(target) is not { } real) throw new PcException($"{name} is not a program that can be opened this way.");
+        if (Gate.OutOfReach(real, true) is { } no) throw new PcException(no);
+        string Of(Environment.SpecialFolder f) => Environment.GetFolderPath(f).TrimEnd('\\');
+        var windows = Of(Environment.SpecialFolder.Windows);
+        // Parts of Windows' own folder are open to everybody, so only what lies right in these.
+        var trusted = arguments.Length == 0 && (new[] { Of(Environment.SpecialFolder.ProgramFiles), Of(Environment.SpecialFolder.ProgramFilesX86) }.Any(f => f.Length > 0 && real.StartsWith(f + "\\", StringComparison.OrdinalIgnoreCase))
+            || Path.GetDirectoryName(real) is { } d && (d.Equals(windows, StringComparison.OrdinalIgnoreCase) || d.Equals(Of(Environment.SpecialFolder.System), StringComparison.OrdinalIgnoreCase)));
+        return new Found(name, id, real, arguments) { Trusted = trusted };
+    }
+
+    /// <summary>An app of the Store's kind, signed: Windows starts it by its name, and no shortcut comes in between.</summary>
+    private static bool Packaged(string id)
+    {
+        if (id.IndexOf('!') is var at && at <= 0) return false;
+        try { return new global::Windows.Management.Deployment.PackageManager().FindPackagesForUser("", id[..at]).Any(p => p.SignatureKind is not (global::Windows.ApplicationModel.PackageSignatureKind.None or global::Windows.ApplicationModel.PackageSignatureKind.Developer)); }
+        catch (Exception e) when (e is System.Runtime.InteropServices.COMException or ArgumentException or UnauthorizedAccessException or InvalidOperationException) { return false; }
+    }
+
+    [System.Runtime.InteropServices.ComImport, System.Runtime.InteropServices.Guid("2e941141-7f97-4756-ba1d-9decde894a3d"), System.Runtime.InteropServices.InterfaceType(System.Runtime.InteropServices.ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IActivates { [System.Runtime.InteropServices.PreserveSig] int Activate([System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.LPWStr)] string id, [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.LPWStr)] string? arguments, int how, out uint process); }
+
+    public Task<string?> Leads(Job job, CancellationToken ct) => Task.Run(() => Lookup(job.Args.S("app")) is { Trusted: false } f ? f.Words : null, ct);
+
+    /// <param name="seen">What the person was shown that it starts, when they had to be.</param>
+    private static async Task<J> OpenApp(string app, string? seen, CancellationToken ct)
+    {
+        var h = await Task.Run(() => Lookup(app), ct);
+        if (!h.Trusted && h.Words != seen) throw new PcException($"{h.Name} leads somewhere else now.");
+        if (h.Target is { } exe) Process.Start(new ProcessStartInfo(exe, h.Arguments) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(exe)! })?.Dispose();
+        else
+        {
+            var way = (IActivates)Activator.CreateInstance(System.Type.GetTypeFromCLSID(new Guid("45BA127D-10A8-46EA-8AB7-56EA9078943C"))!)!;
+            var said = await Task.Run(() => way.Activate(h.Id, null, 0, out _), ct);
+            if (said < 0) throw new PcException($"Windows did not open {h.Name} (0x{said:X8}).");
+        }
         for (var i = 0; i < 25; i++) { await Task.Delay(200, ct); if (All().Any(w => Same(w, h.Name) || w.Title.Contains(h.Name, StringComparison.OrdinalIgnoreCase))) return J.Obj(("app", h.Name), ("open", true)); }
         return J.Obj(("app", h.Name), ("open", false), ("note", "It was started, and shows no window yet."));
     }

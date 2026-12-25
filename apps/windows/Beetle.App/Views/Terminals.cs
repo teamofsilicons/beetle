@@ -26,6 +26,9 @@ public sealed class TermView : FrameworkElement
         return s;
     }
 
+    /// <summary>Signed out: what the last one saw in them is nobody else's.</summary>
+    public static void ForgetAll() => Screens.Clear();
+
     static TermView() => Here.Pc.Runner.Printed += (i, t) => { if (Screens.TryGetValue(i, out var s)) s.Write(t); };
 
     public TermView(Core.Computer.Item i)

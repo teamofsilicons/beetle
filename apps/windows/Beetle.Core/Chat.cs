@@ -210,6 +210,8 @@ public sealed class Chat
 
     private void Tell(Part p) => Changed?.Invoke(p);
     private bool Mine => Owner is not null && Owner == _hub.Session.Current;
+    // Never under the name of whoever signed in after them.
+    private void KeepThread() { if (Mine) Drafts.SaveThread(Key, Entries); }
 
     // ---------- on screen, and off it ----------
 
@@ -248,7 +250,7 @@ public sealed class Chat
         _typingWatch?.Cancel();
         Typing.Clear();
         Suggestions = [];
-        Drafts.SaveThread(Key, Entries);
+        KeepThread();
     }
 
     /// <summary>Beetle's window is in front again with this chat open: what came for it is read here.</summary>
@@ -291,7 +293,7 @@ public sealed class Chat
             _refresh = false;
             if (Silicon) { Live = h.Live; if (!_blockedSaid) Blocked = h.Blocked; }
             Problem = null;
-            Drafts.SaveThread(Key, Entries);
+            KeepThread();
         }
         catch (ApiError e)
         {
@@ -422,7 +424,7 @@ public sealed class Chat
                     _read++;
                     Loading = _refresh = false;
                     Take(ev.List("entries", x => new Entry(x)), ev.Has("older"), ev.Said("older"));
-                    Drafts.SaveThread(Key, Entries);
+                    KeepThread();
                 }
                 if (Silicon && ev.Has("live")) Live = ev.Opt("live", x => new Live(x));
                 if (Silicon && ev.Has("blocked")) Blocked = ev.Opt("blocked", x => new Blocked(x));
@@ -1178,6 +1180,17 @@ public sealed class Outbox(Hub hub)
     private int _tries;
 
     public bool Waiting => hub.Drafts.OutboxKeys().Any(k => hub.Drafts.Outbox(k).Any(o => o.Waiting));
+
+    /// <summary>Beetle was started: what was on its way when it was last closed waits like the rest, and all of it goes now. Beetle knows each by its nonce, so none arrives twice.</summary>
+    public void Start()
+    {
+        foreach (var key in hub.Drafts.OutboxKeys())
+        {
+            foreach (var o in hub.Drafts.Outbox(key).Where(o => !o.Waiting && !o.Failed)) hub.Drafts.Update(key, o.Nonce, x => x with { Waiting = true });
+            hub.Chats.Known(key)?.OutChanged();
+        }
+        Online();
+    }
 
     /// <summary>The PC is online again: what waits goes now.</summary>
     public void Online() { _tries = 0; Later(); hub.Chats.ResumeDrafts(); }

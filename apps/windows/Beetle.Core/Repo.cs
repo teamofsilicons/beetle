@@ -91,7 +91,8 @@ public sealed class Repo(Hub hub)
     /// <summary>What was known last time shows at once; Beetle's answer replaces it a moment later.</summary>
     public void Restore()
     {
-        if (!SignedIn) return;
+        if (hub.Session.Current is not { } s) return;
+        hub.Prefs[Last] = s.Name;
         if (hub.Prefs["me"] is { IsObject: true } m) Me = new Me(m);
         if (hub.Prefs["features"] is { IsObject: true } f) Features = new Features(f);
         if (hub.Prefs["rail"] is { IsObject: true } r)
@@ -109,9 +110,15 @@ public sealed class Repo(Hub hub)
     {
         var r = await Api.Post("/api/auth/app/redeem", J.Obj(("code", code), ("verifier", verifier)));
         if (r.Said("sid") is not { } sid) throw new ApiError(500, "bad_answer", "Beetle didn’t finish the sign-in.", "Try again.");
-        hub.Session.Save(new SignIn(server, sid, r["account"].S("id")));
+        var now = new SignIn(server, sid, r["account"].S("id"));
+        // Whoever was here before may have left things for their own next sign-in. They are nobody else's.
+        if (hub.Prefs[Last].Text != now.Name) { Places.Empty(hub.Places.Files); Places.Empty(hub.Places.Cache); }
+        hub.Prefs[Last] = now.Name;
+        hub.Session.Save(now);
+        hub.Drafts.ClearOthers();
         await Load();
     }
+    private const string Last = "last_account";
 
     /// <summary>The same person signs in once more, so Beetle may use the apps it did not ask for before. Everything on this PC stays.</summary>
     public async Task RedeemAgain(string server, string code, string verifier)
@@ -135,6 +142,7 @@ public sealed class Repo(Hub hub)
         try { await Api.Post("/api/auth/logout"); } catch (ApiError) { }
         hub.Drafts.Clear();
         Forget();
+        Places.Empty(hub.Places.Files);
     }
 
     /// <summary>Forgets everything of the sign-in on this PC (it ended, or the carbon signed out).</summary>
@@ -144,32 +152,62 @@ public sealed class Repo(Hub hub)
         hub.Session.Clear();
         hub.Prefs.ClearForSignOut();
         hub.Chats.ForgetAll();
+        _owed.Clear();
+        _named = null;
         hub.Attention.Forget();
         Me = null; _railRead++; Items = []; Hidden = []; _pendingPreviews.Clear(); Loaded = false; Problem = null;
         Invitations = []; Home = null; Silicons = []; Features = Features.None; Focused = null; _onScreenCid = null; _doings.Clear();
         SignedOut?.Invoke();
+        Places.Empty(hub.Places.Cache);
     }
 
     // ---------- reading ----------
 
+    // What could not be read for want of a connection. The list and the invitations are not among it: they are read at every "hello".
+    private readonly HashSet<string> _owed = [];
+    private void Read(string what, ApiError? wrong = null) { if (wrong is { Soft: true }) _owed.Add(what); else _owed.Remove(what); }
+
+    /// <summary>Beetle can be reached again, or for the first time since the start: what is still unread is read now.</summary>
+    private async Task Owed()
+    {
+        if (_owed.Count == 0 || !SignedIn) return;
+        if (_owed.Contains("me") && !await LoadMe()) return;
+        await Task.WhenAll(_owed.ToList().Select(what => what switch { "features" => LoadFeatures(), "names" => LoadNames(), "silicons" => LoadSilicons(), "home" => LoadHome(), _ => Task.CompletedTask }));
+    }
+
     /// <summary>Reads everything the app opens on. False when Beetle could not be reached or the sign-in is over.</summary>
     public async Task<bool> Load()
     {
+        if (!await LoadMe()) return false;
+        await Task.WhenAll(LoadRail(), LoadInvitations(), LoadSilicons(), LoadFeatures(), LoadNames(), Me!.Member ? LoadHome() : Task.CompletedTask);
+        return true;
+    }
+
+    private async Task<bool> LoadMe()
+    {
         J j;
         try { j = await Api.Get("/api/me"); }
-        catch (ApiError e) { Problem = e.Saying; RailChanged?.Invoke(); return false; }
+        catch (ApiError e)
+        {
+            Problem = e.Saying;
+            // None of the rest was even asked for.
+            if (e.Soft) _owed.UnionWith(["me", "features", "names", "silicons", "home"]);
+            RailChanged?.Invoke();
+            return false;
+        }
         var me = new Me(j);
         if (me.Account is null) { if (SignedIn) Forget(); return false; }
         Me = me;
+        Read("me");
+        if (!me.Member) Read("home");
         hub.Prefs["me"] = j;
         MeChanged?.Invoke();
-        await Task.WhenAll(LoadRail(), LoadInvitations(), LoadSilicons(), LoadFeatures(), LoadNames(), me.Member ? LoadHome() : Task.CompletedTask);
         return true;
     }
 
     private async Task LoadFeatures()
     {
-        try { var f = await Api.Get("/api/chat/features"); Features = new Features(f); hub.Prefs["features"] = f; MeChanged?.Invoke(); } catch (ApiError) { }
+        try { var f = await Api.Get("/api/chat/features"); Features = new Features(f); hub.Prefs["features"] = f; Read("features"); MeChanged?.Invoke(); } catch (ApiError e) { Read("features", e); }
     }
 
     public async Task LoadRail()
@@ -221,12 +259,12 @@ public sealed class Repo(Hub hub)
 
     public async Task<HomeView?> LoadHome()
     {
-        try { Home = new HomeView(await Api.Get("/api/home")); HomeChanged?.Invoke(); return Home; } catch (ApiError) { return null; }
+        try { Home = new HomeView(await Api.Get("/api/home")); Read("home"); HomeChanged?.Invoke(); return Home; } catch (ApiError e) { Read("home", e); return null; }
     }
 
     public async Task LoadSilicons()
     {
-        try { Silicons = (await Api.Get("/api/silicons")).List("items", x => new SiliconSpec(x)); HomeChanged?.Invoke(); } catch (ApiError) { }
+        try { Silicons = (await Api.Get("/api/silicons")).List("items", x => new SiliconSpec(x)); Read("silicons"); HomeChanged?.Invoke(); } catch (ApiError e) { Read("silicons", e); }
     }
 
     public RailItem? Item(string key) => Items.FirstOrDefault(i => i.Key == key) ?? Hidden.FirstOrDefault(i => i.Key == key);
@@ -346,6 +384,7 @@ public sealed class Repo(Hub hub)
                 _ = Greet();
                 _ = LoadRail();
                 _ = LoadInvitations();
+                _ = Owed();
                 break;
             case "rail" when ev["item"].IsObject:
                 var next = new RailItem(ev["item"]);
@@ -546,8 +585,8 @@ public sealed class Repo(Hub hub)
     public string? NameOf(string id) => _named?.GetValueOrDefault(id);
     public async Task LoadNames()
     {
-        try { _named = (await Api.Get("/api/people/mentions?q=")).List("items", x => new Who(x)).Where(w => w.Saved).GroupBy(w => w.Id).ToDictionary(g => g.Key, g => g.First().Label); NamesChanged?.Invoke(); }
-        catch (ApiError e) { if (e.Status == 404) _named = null; }
+        try { _named = (await Api.Get("/api/people/mentions?q=")).List("items", x => new Who(x)).Where(w => w.Saved).GroupBy(w => w.Id).ToDictionary(g => g.Key, g => g.First().Label); Read("names"); NamesChanged?.Invoke(); }
+        catch (ApiError e) { if (e.Status == 404) _named = null; Read("names", e); }
     }
     public event Action? NamesChanged;
 

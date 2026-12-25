@@ -70,24 +70,30 @@ public sealed class TextIn(Encoding? encoding = null)
     public string Take(ReadOnlySpan<byte> b) { var c = new char[b.Length + 4]; var n = _d.GetChars(b, c, false); return new string(c, 0, n).Replace("\0", ""); }
 }
 
-/// <summary>Every job a silicon asked of this PC, kept on this PC: who, what, where, when, and how it ended.</summary>
-public sealed class JobLog(Places places)
+/// <summary>Every job a silicon asked of this PC, kept on this PC: who, what, where, when, and how it ended. Each account has its own, and sees no other's.</summary>
+public sealed class JobLog(Places places, SessionStore? session = null)
 {
     private readonly object _lock = new();
-    private string Folder { get { var d = Path.Combine(places.Private, "Log"); Directory.CreateDirectory(d); return d; } }
-    private string File_ => Path.Combine(Folder, "log.jsonl");
+    /// <summary>Whose it is that something is written to now. A job keeps the one it began with.</summary>
+    public string Now => session?.Current is { } s ? s.Name : "nobody";
+    private string Folder(string of) { var d = Path.Combine(places.Private, "Log", of); Directory.CreateDirectory(d); return d; }
+    /// <summary>Its file, for the person who wants to look.</summary>
+    public string At => InFolder(Now);
+    private string InFolder(string of) => Path.Combine(Folder(of), "log.jsonl");
 
     public event Action? Changed;
 
-    public void Note(string id, Who silicon, string what, string about, J? more = null)
+    public void Note(string id, Who silicon, string what, string about, J? more = null, string? of = null)
     {
-        var line = J.Obj(("at", When.Iso()), ("id", id), ("silicon", silicon.Id), ("name", silicon.Label), ("what", what), ("about", Words.Clip(about, 20_000))).Merge(more ?? J.Obj());
+        of ??= Now;
+        var line = J.Obj(("at", When.Iso()), ("id", id), ("silicon", silicon.Id), ("name", silicon.Label), ("what", what), ("about", about.Length <= 20_000 ? about : $"{about[..20_000]}\n\n… and {about.Length - 20_000} more characters.")).Merge(more ?? J.Obj());
         lock (_lock)
         {
             try
             {
-                if (File.Exists(File_) && new FileInfo(File_).Length > 8 << 20) File.Move(File_, File_ + ".1", true);
-                File.AppendAllText(File_, line + "\n");
+                var f = InFolder(of);
+                if (File.Exists(f) && new FileInfo(f).Length > 8 << 20) File.Move(f, f + ".1", true);
+                File.AppendAllText(f, line + "\n");
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         }
@@ -95,21 +101,21 @@ public sealed class JobLog(Places places)
     }
 
     /// <summary>What it printed, in full, beside the log.</summary>
-    public void Print(string id, string text)
+    public void Print(string id, string text, string? of = null)
     {
         if (id.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('_' or '-'))) return;
         lock (_lock)
         {
             try
             {
-                var f = Path.Combine(Folder, id + ".txt");
+                var f = Path.Combine(Folder(of ?? Now), id + ".txt");
                 if (!File.Exists(f) || new FileInfo(f).Length < 64 << 20) File.AppendAllText(f, text);
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         }
     }
 
-    public string? Printed(string id) { try { return File.ReadAllText(Path.Combine(Folder, Path.GetFileName(id) + ".txt")); } catch (IOException) { return null; } }
+    public string? Printed(string id) { try { return File.ReadAllText(Path.Combine(Folder(Now), Path.GetFileName(id) + ".txt")); } catch (IOException) { return null; } }
 
     /// <summary>Newest first.</summary>
     public List<J> Read(int max = 500)
@@ -117,12 +123,12 @@ public sealed class JobLog(Places places)
         lock (_lock)
         {
             var o = new List<J>();
-            foreach (var f in new[] { File_ + ".1", File_ })
+            foreach (var f in new[] { At + ".1", At })
                 try { if (File.Exists(f)) o.AddRange(File.ReadLines(f).Select(l => J.Parse(l)).OfType<J>()); } catch (IOException) { }
             o.Reverse();
             return o.Take(max).ToList();
         }
     }
 
-    public void Clear() { lock (_lock) try { Directory.Delete(Folder, true); } catch (IOException) { } Changed?.Invoke(); }
+    public void Clear() { lock (_lock) try { Directory.Delete(Folder(Now), true); } catch (IOException) { } Changed?.Invoke(); }
 }

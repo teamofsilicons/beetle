@@ -52,7 +52,7 @@ public static class Toasts
         var stay = unread.Select(Tag).ToHashSet();
         try { foreach (var t in ToastNotificationManagerCompat.History.GetHistory()) if (t.Group == "chat" && !stay.Contains(t.Tag)) ToastNotificationManagerCompat.History.Remove(t.Tag, "chat"); } catch (Exception e) when (Fails(e)) { }
     }
-    public static void ClearAll() { _said.Clear(); if (_dead) return; try { ToastNotificationManagerCompat.History.Clear(); } catch (Exception e) when (Fails(e)) { } }
+    public static void ClearAll() { _said.Clear(); _items.Clear(); if (_dead) return; try { ToastNotificationManagerCompat.History.Clear(); } catch (Exception e) when (Fails(e)) { } }
 
     // ---------- messages ----------
 

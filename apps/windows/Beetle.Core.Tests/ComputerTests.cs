@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+using System.Text;
 using Beetle.Core;
 using Beetle.Core.Computer;
 
@@ -108,6 +110,88 @@ public class FolderTests
         Assert.True(f.Beetles("a\0b"));
         Assert.False(f.Beetles(t["elsewhere"]));
     }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] private static extern int GetShortPathNameW(string path, StringBuilder to, int size);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] private static extern bool DefineDosDeviceW(int how, string name, string? target);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] private static extern bool GetVolumeNameForVolumeMountPointW(string at, StringBuilder to, int size);
+    private static void Junction(string at, string to)
+    {
+        using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", $"/d /c mklink /J \"{at}\" \"{to}\"") { UseShellExecute = false, CreateNoWindow = true })!;
+        p.WaitForExit();
+        Assert.True(Directory.Exists(at), $"No junction to {to}");
+    }
+
+    /// <summary>Windows takes one file by many names. Whichever is used, it is Beetle's, and it is not in the folder they picked.</summary>
+    [Fact]
+    public void Every_other_spelling_of_a_path_leads_to_the_same_file()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using var t = new Temp();
+        Directory.CreateDirectory(t["Beetle and its things/Private"]);
+        Directory.CreateDirectory(t["work"]);
+        File.WriteAllText(t["Beetle and its things/Private/permissions"], "kept");
+        File.WriteAllText(t["work/a longer name.txt"], "theirs");
+        var f = new Folders(t.Dir, [t["Beetle and its things"]]);
+        var own = f.Real(t["Beetle and its things/Private/permissions"])!;
+        Assert.True(File.Exists(own));
+        var (disk, rest) = (own[0], own[3..]);
+        Junction(t["way"], t["Beetle and its things"]);
+        var volume = new StringBuilder(64);
+        Assert.True(GetVolumeNameForVolumeMountPointW($@"{disk}:\", volume, 64));
+        Junction(t["byvolume"], volume + Path.GetDirectoryName(rest)!);
+        var free = Enumerable.Range('E', 20).Select(c => $"{(char)c}:").Where(d => !Directory.Exists(d + "\\")).Take(2).ToArray();
+        string there = $@"\??\{Path.GetDirectoryName(own)}", network = $@"\??\UNC\localhost\{disk}$";
+        Assert.True(DefineDosDeviceW(1, free[0], there));
+        Assert.True(DefineDosDeviceW(1, free[1], network));
+        try
+        {
+            string[] ways =
+            [
+                own.ToUpperInvariant(), own + ".", own + " ", own.Replace('\\', '/'), Path.GetDirectoryName(own) + @".\permissions", own + "::$DATA", own + ":x",
+                $@"\\?\{own}", $@"\\.\{own}", $@"\??\{own}", $@"\\?\{volume.ToString()[4..]}{rest}", $@"\\?\GLOBALROOT\??\{own}",
+                $@"\\localhost\{disk}$\{rest}", $@"\\127.0.0.1\{disk}$\{rest}", $@"\\{Environment.MachineName}\{disk}$\{rest}", $@"\\?\UNC\localhost\{disk}$\{rest}", $@"//localhost/{disk}$/{rest}",
+                t[@"way\Private\permissions"], t[@"byvolume\permissions"], $@"{free[0]}\permissions", $@"{free[1]}\{rest}",
+            ];
+            foreach (var w in ways)
+            {
+                Assert.True(f.Beetles(w), $"{w} is not taken for Beetle’s, but for {f.Real(w)}");
+                Assert.False(f.Inside(w, [t["work"]]), w);
+            }
+            // The short name of a file is still that file.
+            var s = new StringBuilder(400);
+            Assert.True(GetShortPathNameW(own, s, 400) > 0);
+            Assert.Equal(own, f.Real(s.ToString()));
+            Assert.True(GetShortPathNameW(t["work/a longer name.txt"], s, 400) > 0);
+            Assert.True(f.Inside(s.ToString(), [t["work"]]));
+            Assert.Equal(f.Real(t["work/a longer name.txt"]), f.Real(s.ToString()));
+            // And what one asked for is told from what one got.
+            using var mine = File.OpenHandle(own);
+            using var other = File.OpenHandle(t["work/a longer name.txt"]);
+            Assert.True(f.Is(own, mine));
+            Assert.False(f.Is(own, other));
+            Assert.True(f.Shut(own));
+        }
+        finally { DefineDosDeviceW(7, free[0], there); DefineDosDeviceW(7, free[1], network); }
+    }
+
+    [Theory]
+    [InlineData(@"\??\C:\Users\ana\a.txt")]
+    [InlineData(@"\\?\C:\Users\ana\a.txt")]
+    [InlineData(@"\\.\C:\Users\ana\a.txt")]
+    [InlineData(@"\\localhost\C$\Users\ana\a.txt")]
+    [InlineData(@"C:\Users\ana\a.txt:hidden")]
+    [InlineData(@"C:\Users\ana\a*.txt")]
+    [InlineData(@"C:\Users\ana\a|b")]
+    public void Names_that_are_no_plain_path_are_not_taken(string path) => Assert.Null(new Folders(@"C:\Users\ana", [], windows: true).Full(path));
+
+    /// <summary>What is put there runs later, by itself or by their own hand.</summary>
+    [Theory]
+    [InlineData("AppData/Roaming/Microsoft/Windows/Start Menu/Programs/Notes.lnk")]
+    [InlineData("AppData/Roaming/Microsoft/Windows/Start Menu/Programs/Startup/x.cmd")]
+    [InlineData("AppData/Local/Programs/Tool/tool.exe")]
+    [InlineData("Documents/PowerShell/profile.ps1")]
+    [InlineData(".gitconfig")]
+    public void What_would_run_later_is_asked_about(string path) { using var t = new Temp(); Assert.True(new Folders(t.Dir, []).NeedsCare(t[path])); }
 
     [Fact]
     public void Passwords_are_out_of_reach_and_keys_are_asked_for()
@@ -260,12 +344,65 @@ public class GateTests
     [InlineData("powershell.exe")]
     [InlineData("regedit")]
     [InlineData("SystemSettings")]
+    [InlineData("Windows PowerShell ISE")]
+    [InlineData("Git Bash")]
+    [InlineData("File Explorer")]
+    [InlineData("explorer.exe")]
+    [InlineData("StartMenuExperienceHost")]
+    [InlineData("SearchHost")]
+    [InlineData("mshta")]
+    [InlineData("wscript.exe")]
     public void Typing_into_a_terminal_is_not_a_way_round_its_permission(string app) => With((p, g, _) =>
     {
         p.Allow(Scout, Parts.Control, new Grant(Level.Always, []));
         Assert.Equal(Verdict.Refuse, g.Check(J_("ui.act", ("app", app), ("target", "1"), ("action", "type"), ("text", "del x"))).Verdict);
         Assert.Equal(Verdict.Refuse, g.Check(J_("open", ("app", app))).Verdict);
         Assert.Equal(Verdict.Run, g.Check(J_("ui.act", ("app", "Notepad"), ("target", "1"))).Verdict);
+        // To look is another matter.
+        Assert.Equal(Verdict.Run, g.Check(J_("ui.tree", ("app", app))).Verdict);
+    });
+
+    /// <summary>A script does what a command does. Without a tap it takes what a command without a tap takes.</summary>
+    [Fact]
+    public void A_script_runs_without_a_tap_only_where_any_command_does() => With((p, g, t) =>
+    {
+        (string, J?)[] script = [("language", "powershell"), ("text", "1")];
+        p.Allow(Scout, Parts.Automation, new Grant(Level.Always, []));
+        Assert.Equal(Verdict.Ask, g.Check(J_("script.run", script)).Verdict);
+        foreach (var level in new[] { new Grant(Level.Ask, []), new Grant(Level.Folders, [t["work"]]) })
+        {
+            p.Allow(Scout, Parts.Terminal, level);
+            Assert.Equal(Verdict.Ask, g.Check(J_("script.run", script)).Verdict);
+        }
+        p.Allow(Scout, Parts.Terminal, new Grant(Level.Always, []));
+        Assert.Equal(Verdict.Run, g.Check(J_("script.run", script)).Verdict);
+        p.Allow(Scout, Parts.Automation, new Grant(Level.Ask, []));
+        Assert.Equal(Verdict.Ask, g.Check(J_("script.run", script)).Verdict);
+    });
+
+    [Fact]
+    public void A_yes_is_asked_for_all_that_will_run()
+    {
+        Assert.Equal("python -\n\nThis is typed into it:\nimport os\nos.remove('x')", J_("run", ("command", "python -"), ("stdin", "import os\r\nos.remove('x')")).Shown);
+        Assert.Equal("dir", J_("run", Run).Shown);
+        var file = J_("file.write", ("path", "~/a.ps1"), ("text", "one\ntwo"));
+        Assert.Equal(("Write ~/a.ps1", "Write ~/a.ps1\n\none\ntwo"), (file.What, file.Shown));
+        Assert.Contains("(nothing in it)", J_("file.write", ("path", "~/a"), ("text", "")).Shown);
+        Assert.Equal("Open Notes\n\nThat starts:\nC:\\x\\notes.exe -now", (J_("open", ("app", "Notes")) with { Really = @"C:\x\notes.exe -now" }).Shown);
+        // What is not there to be seen is counted.
+        var much = J_("file.write", ("path", "~/a"), ("text", new string('x', 70_000))).Shown;
+        Assert.EndsWith($"… and {70_000 + "Write ~/a\n\n".Length - 60_000:N0} more characters that are not shown.", much);
+        Assert.Equal(60_000, much.IndexOf("\n\n… and", StringComparison.Ordinal));
+        // A mark that turns the letters round, or hides, says so. Emoji that are joined stay whole.
+        Assert.Equal("echo ⟨U+202E⟩txt.exe⟨U+200B⟩ ⟨U+001B⟩[8m 👩‍💻", J_("run", ("command", "echo \u202etxt.exe\u200b \u001b[8m 👩‍💻")).Shown);
+    }
+
+    [Fact]
+    public void An_app_that_leads_to_an_unknown_program_is_asked_about() => With((p, g, _) =>
+    {
+        p.Allow(Scout, Parts.Control, new Grant(Level.Always, []));
+        Assert.Equal(Verdict.Run, g.Check(J_("open", ("app", "Notepad"))).Verdict);
+        Assert.Equal(Verdict.Ask, g.Check(J_("open", ("app", "Notepad")) with { Really = @"C:\x\notepad.exe" }).Verdict);
     });
 
     [Theory]

@@ -13,7 +13,11 @@ public static class Pictures
     private static readonly SemaphoreSlim Few = new(6);
 
     public static void Use(Hub hub) => _hub = hub;
-    private static string KeyOf(string url, int pixels) => $"{pixels}|{url}";
+    // Each account's apart: the same address may be another picture to somebody else, or none.
+    private static string Mine(string url) => $"{_hub?.Session.Current?.Name}|{url}";
+    private static string KeyOf(string url, int pixels) => $"{pixels}|{Mine(url)}";
+    /// <summary>Signed out. The files go with the rest of what was kept.</summary>
+    public static void Forget() { Kept.Clear(); Reading.Clear(); Failed.Clear(); }
 
     /// <summary>One that is already here, so nothing blinks.</summary>
     public static BitmapSource? Now(string url, int pixels) => Kept.TryGetValue(KeyOf(url, pixels), out var w) && w.TryGetTarget(out var b) ? b : null;
@@ -31,20 +35,23 @@ public static class Pictures
     /// <summary>The file itself: from this PC when it was read before.</summary>
     public static Task<byte[]?> Bytes(string url)
     {
-        if (Failed.TryGetValue(url, out var at) && DateTime.UtcNow - at < TimeSpan.FromSeconds(30)) return Task.FromResult<byte[]?>(null);
-        return Reading.GetOrAdd(url, u => Task.Run(async () =>
+        var key = Mine(url);
+        if (Failed.TryGetValue(key, out var at) && DateTime.UtcNow - at < TimeSpan.FromSeconds(30)) return Task.FromResult<byte[]?>(null);
+        return Reading.GetOrAdd(key, k => Task.Run(async () =>
         {
+            var u = url;
             try
             {
                 if (_hub is not { } hub) return null;
                 if (File.Exists(u)) return await File.ReadAllBytesAsync(u);
-                var file = Path.Combine(hub.Places.Cache, "p-" + Places.Hash($"{hub.Session.Current?.AccountId}|{u}")[..32]);
+                var whose = hub.Session.Current;
+                var file = Path.Combine(hub.Places.Cache, "p-" + Places.Hash(key)[..32]);
                 if (Places.Read(file) is { Length: > 0 } kept) { try { File.SetLastWriteTimeUtc(file, DateTime.UtcNow); } catch (IOException) { } return kept; }
                 await Few.WaitAsync();
-                try { var b = await hub.Api.Bytes(u); if (b.Length > 0) Places.Write(file, b); return b; } finally { Few.Release(); }
+                try { var b = await hub.Api.Bytes(u); if (b.Length > 0 && whose == hub.Session.Current) Places.Write(file, b); return b; } finally { Few.Release(); }
             }
-            catch (Exception e) when (e is ApiError or IOException or HttpRequestException or OperationCanceledException or UnauthorizedAccessException or UriFormatException) { Failed[u] = DateTime.UtcNow; return null; }
-            finally { Reading.TryRemove(u, out _); }
+            catch (Exception e) when (e is ApiError or IOException or HttpRequestException or OperationCanceledException or UnauthorizedAccessException or UriFormatException) { Failed[key] = DateTime.UtcNow; return null; }
+            finally { Reading.TryRemove(key, out _); }
         }));
     }
 
