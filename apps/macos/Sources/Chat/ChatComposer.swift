@@ -37,8 +37,12 @@ final class ChatTextView: NSTextView {
     var onLast: () -> Void = {}
     /// Whether Return sends (else ⌘Return does, and Return is a new line).
     var enterSends = true
+    /// Has the box hold what the app put in it last. SwiftUI does that only once no key is waiting any more:
+    /// typed on while Send was pressed, the next letters would land behind the words that have gone.
+    var catchUp: () -> Void = {}
 
     override func keyDown(with e: NSEvent) {
+        catchUp()
         guard !hasMarkedText() else { super.keyDown(with: e); return }
         let mods = e.modifierFlags.intersection([.shift, .option, .control, .command])
         switch e.keyCode {
@@ -60,6 +64,7 @@ final class ChatTextView: NSTextView {
     override func cancelOperation(_ sender: Any?) { if !onEscape() { super.cancelOperation(sender) } }
 
     override func paste(_ sender: Any?) {
+        catchUp()
         let board = NSPasteboard.general
         if let files = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !files.isEmpty { onFiles(files); return }
         if board.string(forType: .string) == nil {
@@ -88,6 +93,8 @@ private struct ChatInput: NSViewRepresentable {
     var cursor: Int
     /// Changes when the words were put there by the app, not typed: only then are they set in the box.
     var rev: Int
+    /// The same three as they are at this moment, which may be ahead of the view.
+    var now: () -> (text: String, cursor: Int, rev: Int)
     var label: String
     var focus: ChatFocus
     var onEdit: (String, Int) -> Void
@@ -121,6 +128,7 @@ private struct ChatInput: NSViewRepresentable {
         v.isContinuousSpellCheckingEnabled = true
         v.setAccessibilityLabel(label)
         v.onWindow = { [weak focus] in focus?.arrived() }
+        v.catchUp = { [weak v, weak c = context.coordinator] in if let v { c?.catchUp(v) } }
         with(v)
         let s = NSScrollView()
         s.documentView = v
@@ -139,14 +147,7 @@ private struct ChatInput: NSViewRepresentable {
         c.parent = self
         with(v)
         focus.view = v
-        guard c.rev != rev else { return }
-        c.rev = rev
-        c.updating = true
-        defer { c.updating = false }
-        if v.string != text { v.string = text }
-        let at = NSRange(location: min(max(0, cursor), (text as NSString).length), length: 0)
-        if v.selectedRange() != at { v.setSelectedRange(at) }
-        v.scrollRangeToVisible(at)
+        c.put(text, cursor, rev, in: v)
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView s: NSScrollView, context: Context) -> CGSize? {
@@ -165,6 +166,23 @@ private struct ChatInput: NSViewRepresentable {
         var updating = false
         var rev = -1  // Apply the restored draft and its caret together on the first update.
         init(_ p: ChatInput) { parent = p }
+
+        /// Words from the app, once each.
+        func put(_ text: String, _ cursor: Int, _ rev: Int, in v: NSTextView) {
+            guard self.rev != rev else { return }
+            self.rev = rev
+            updating = true
+            defer { updating = false }
+            if v.string != text { v.string = text }
+            let at = NSRange(location: min(max(0, cursor), (text as NSString).length), length: 0)
+            if v.selectedRange() != at { v.setSelectedRange(at) }
+            v.scrollRangeToVisible(at)
+        }
+
+        func catchUp(_ v: NSTextView) {
+            let now = parent.now()
+            put(now.text, now.cursor, now.rev, in: v)
+        }
 
         func textDidChange(_ n: Notification) {
             guard !updating, let v = n.object as? NSTextView else { return }
@@ -309,7 +327,7 @@ struct ChatComposer: View {
                         Text(verbatim: m.editing != nil || m.group ? "Message" : "Message \(m.title)")
                             .type(Txt.bubble.color(Ui.faint)).lineLimit(1).padding(.top, ChatInput.inset).allowsHitTesting(false).accessibilityHidden(true)
                     }
-                    ChatInput(text: m.input, cursor: m.cursor, rev: m.inputRev, label: "Message \(m.title)", focus: page.focus, onEdit: { t, c in m.edited(t, cursor: c) }, with: wire)
+                    ChatInput(text: m.input, cursor: m.cursor, rev: m.inputRev, now: { (m.input, m.cursor, m.inputRev) }, label: "Message \(m.title)", focus: page.focus, onEdit: { t, c in m.edited(t, cursor: c) }, with: wire)
                 }
                 if !m.standard.hides("emoji") { IconBtn(Ph.smiley, "Emoji", tint: Ui.textMuted, size: 26) { page.pop = .emoji }
                     .padding(.bottom, 4)
