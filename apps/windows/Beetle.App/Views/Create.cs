@@ -63,6 +63,7 @@ public sealed class CreatePage : Page_
     {
         var zone = new Box { Text = _m.TimeZone, Hint = "Europe/Berlin" }.Changes(v => _m.TimeZone = v.Trim());
         var (minds, apps, told) = (new Border { Child = new Dots() }, new Border { Child = new Dots() }, new Border());
+        var chosen = new Border { Child = Col(16, Col(6, Small("What it thinks with"), minds), Col(6, Small("Prompts and DNA"), told), Col(6, Small("Apps it can use"), apps)) };
         var bad = new Border();
         var set = _m.Setup;
         var models = J.Null;
@@ -73,7 +74,7 @@ public sealed class CreatePage : Page_
         Here.Do(async () =>
         {
             await set.Load();
-            if (set.Here != true) { minds.Child = apps.Child = Small("What it thinks with, is told and may use can be changed in its settings once it is made."); return; }
+            if (set.Here != true) { chosen.Child = Small("What it thinks with, is told and may use can be changed in its settings once it is made."); return; }
             models = await Here.Api.Get("/api/home/models");
             Thinks();
             var editor = new MindsEditor(set, _m.Name.OrNull() ?? "it");
@@ -83,7 +84,7 @@ public sealed class CreatePage : Page_
             var all = (await Here.Api.Get("/api/catalog/apps"))["items"].Items.Where(a => !a.B("core") && !set.CoreApps.Contains(a.S("id"))).OrderByDescending(a => set.Apps.Contains(a.S("id"))).ToList();
             apps.Child = Card([.. all.Select(a => (UIElement)ListRow(Creating.AppName(a.S("id")) is var n && n != a.S("id") ? n : a.Said("name") ?? n, a.Said("tagline"), null, null, Toggle(set.Apps.Contains(a.S("id")), on => set.SetApp(a.S("id"), on), a.S("id"))))]);
         });
-        return Col(16, bad, Col(6, Small("What it thinks with"), minds), Col(6, Small("Prompts and DNA"), told), Col(6, Small("Apps it can use"), apps), Col(5, Small("Its time zone"), zone, Small("Its own clock, for reminders and mornings.")));
+        return Col(16, bad, chosen, Col(5, Small("Its time zone"), zone, Small("Its own clock, for reminders and mornings.")));
     }
 
     // ---------- being made ----------

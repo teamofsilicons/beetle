@@ -14,6 +14,7 @@ internal static class Look
     public static bool Failed { get; private set; }
     private static string _to = "";
     private static int _n;
+    private static bool _wide;
 
     /// <summary>How far it came, written at once: of a start that hangs nothing else would be known.</summary>
     public static void Reached(string what) { if (_to.Length > 0) File.AppendAllText(Path.Combine(_to, "reached.txt"), $"{DateTime.UtcNow:HH:mm:ss.f} {what}\n"); }
@@ -57,6 +58,12 @@ internal static class Look
     /// <summary>The pages at this size, also on a build machine whose screen is smaller.</summary>
     private static void Size_(double w, double h)
     {
+        // Windows makes no window larger than the screen by itself: what it would allow is asked of the window first.
+        if (!_wide && System.Windows.Interop.HwndSource.FromHwnd(new System.Windows.Interop.WindowInteropHelper(Here.Shell).Handle) is { } source)
+        {
+            _wide = true;
+            source.AddHook((IntPtr _, int msg, IntPtr _, IntPtr at, ref bool _) => { if (msg == 0x24) { System.Runtime.InteropServices.Marshal.WriteInt32(at, 32, 4000); System.Runtime.InteropServices.Marshal.WriteInt32(at, 36, 4000); } return 0; });
+        }
         (Here.Shell.Width, Here.Shell.Height) = (w, h);
         var c = (FrameworkElement)Here.Shell.Content;
         (c.Width, c.Height, c.HorizontalAlignment, c.VerticalAlignment) = (w, h, HorizontalAlignment.Left, VerticalAlignment.Top);

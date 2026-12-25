@@ -34,8 +34,8 @@ public sealed class HomePage : Page_
 
     private bool _routing;
 
-    /// <summary>A provider's mark: its two letters on a quiet tile.</summary>
-    public static FrameworkElement Mark(string id, double size) => Round(Text(id switch { "claude" => "Cl", "codex" => "Cx", "agy" => "Ag", "grok" => "Gr", "glm" => "Gl", _ => id.Length > 1 ? char.ToUpperInvariant(id[0]) + id[1..2] : id }, size * 0.42, Skin.Ink, FontWeights.SemiBold, false).Middle(), Skin.Muted, size * 0.28).Wide(size + 6).Tall(size + 6);
+    /// <summary>A provider's logo on a quiet tile.</summary>
+    public static FrameworkElement Mark(string id, double size) => Round(Logos.Of(id, size * 0.75).Middle(), Skin.Muted, size * 0.28).Wide(size + 6).Tall(size + 6);
 
     private FrameworkElement Account(Provider p, HomeAccount a)
     {

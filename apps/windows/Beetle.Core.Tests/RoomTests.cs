@@ -5,12 +5,25 @@ using TrackPublishOptions = LiveKit.Rtc.TrackPublishOptions;
 
 namespace Beetle.Core.Tests;
 
+/// <summary>Pictures are made, sent and read in real time: nothing else is tested meanwhile.</summary>
+[CollectionDefinition("alone", DisableParallelization = true)]
+public class Alone;
+
 /// <summary>Cameras in a real room: LiveKit's own server and library, two people on this computer, and a made-up picture.</summary>
+[Collection("alone")]
 public class RoomTests
 {
+    /// <summary>What the library says of a picture that is sent: which sizes, and what holds a larger one back.</summary>
+    private static async Task<string> Sending(Room room)
+    {
+        var all = await room.LocalParticipant!.TrackPublications.Values.Single().Track!.GetStatsAsync();
+        return string.Join("\n", all.Select(s => s.ToString()).Where(s => s!.Contains("outbound", StringComparison.OrdinalIgnoreCase) || s.Contains("availableOutgoing", StringComparison.OrdinalIgnoreCase)));
+    }
+
     private static (int R, int G, int B) At(VideoFeed f, double x, double y) { var got = (0, 0, 0); f.Read((b, w, h, _) => { var i = ((int)(y * h) * w + (int)(x * w)) * 4; got = (b[i + 2], b[i + 1], b[i]); }); return got; }
 
     private static async Task Come(Func<bool> so, Func<string> saying) { for (var i = 0; i < 1500; i++) { if (so()) return; await Task.Delay(20); } Assert.Fail(saying()); }
+    private static async Task Come(Func<bool> so, Func<Task<string>> saying) { for (var i = 0; i < 1500; i++) { if (so()) return; await Task.Delay(20); } Assert.Fail(await saying()); }
 
     private static async Task<(Room, RoomSight)> Join(RoomServer s, string who)
     {
@@ -40,7 +53,7 @@ public class RoomTests
             // The smallest first, and a larger one as soon as it is drawn larger.
             await Come(() => feed.Count > 2 && feed.Width < 700, () => $"no picture came: {feed.Count}, {feed.Width} wide");
             noor.Drawn("carbon:u-ana:pc", 1280, 720);
-            await Come(() => feed.Width == 1280, () => $"no whole picture came: {feed.Count}, {feed.Width} wide");
+            await Come(() => feed.Width == 1280, async () => $"no whole picture came: {feed.Count}, {feed.Width} wide. {await Sending(a)}");
             var (l, r) = (At(feed, 0.2, 0.5), At(feed, 0.8, 0.5));
             Assert.True(l is { R: > 200, G: < 60, B: < 60 } && r is { B: > 200, R: < 60, G: < 60 }, $"left {l}, right {r}");
             var sent = b.RemoteParticipants.Values.Single().TrackPublications.Values.Single();
@@ -52,7 +65,7 @@ public class RoomTests
             noor.Drawn("carbon:u-ana:pc", 0, 0);
             await Until.True(() => feed.Age > TimeSpan.FromSeconds(1), "it still came with nobody looking", 20);
             noor.Drawn("carbon:u-ana:pc", 1280, 720);
-            await Come(() => feed.Width == 1280 && feed.Age < TimeSpan.FromMilliseconds(500), () => $"it did not come back: {feed.Width} wide");
+            await Come(() => feed.Width == 1280 && feed.Age < TimeSpan.FromMilliseconds(500), async () => $"it did not come back: {feed.Width} wide. {await Sending(a)}");
 
             await ana.Unpublish();
             await Until.True(() => noor.On.Count == 0, "it was still there after it was turned off", 10);
