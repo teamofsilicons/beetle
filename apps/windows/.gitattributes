@@ -1,0 +1,2 @@
+# The same bytes on Windows as elsewhere: texts in the source and the pages the tests read are compared as they are.
+* text=auto eol=lf
