@@ -128,7 +128,7 @@ struct ConnectSheet: View {
 
     private func row<V: View>(_ n: Int, _ title: String, @ViewBuilder _ v: () -> V) -> some View {
         HStack(alignment: .top, spacing: 12) {
-            Text("\(n)").type(Txt.small.color(Ui.accentStrong).weight(650)).frame(width: 24, height: 24).background(Ui.accentSubtle, in: Circle())
+            Text("\(n)").type(Txt.small.color(Ui.accentStrong).weight(650)).frame(width: 24, height: 24).background(Ui.accentSubtle, in: Shapes.avatar)
             VStack(alignment: .leading, spacing: 8) { Text(verbatim: title).type(Txt.label).padding(.top, 3); v() }.frame(maxWidth: .infinity, alignment: .leading)
         }
     }
@@ -237,7 +237,7 @@ struct TrySheet: View {
             .defaultScrollAnchor(.bottom)
             HStack(spacing: 8) {
                 Field($text, "Send a test message", onSubmit: send)
-                IconBtn(Ph.arrowUp, "Send", tint: Ui.onPrimary, background: Ui.primary, action: send).disabled(busy || text.isBlank || model.isEmpty)
+                ChatBoxButton(Ph.arrowUp, "Send", tint: Ui.onPrimary, fill: Ui.primary, side: 32, shape: Squircle(9), action: send).disabled(busy || text.isBlank || model.isEmpty)
             }
             .padding(12)
         }

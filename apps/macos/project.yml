@@ -196,6 +196,7 @@ targets:
       - path: Sources/Look
       - path: Sources/Computer/Kit
       - path: Sources/Chat/ChatActs.swift
+      - path: Sources/Chat/ChatEmojiWords.swift
       - path: Sources/Interface/Standard.swift
       - path: ../ios/Shared/Core/JSON.swift
         group: iPhone

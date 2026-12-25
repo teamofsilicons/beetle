@@ -131,6 +131,7 @@ struct StandardButtons: View {
     var list: [StandardAction]
     var fits: Int
     var size: CGFloat = 30
+    var shape = Squircle(9)
     var press: (StandardAction) -> Void
 
     var body: some View {
@@ -142,11 +143,11 @@ struct StandardButtons: View {
                     Text(verbatim: a.label).type(Txt.label.color(ChatTheme.words(a.color) ?? Ui.ink)).lineLimit(1).padding(.horizontal, 8).frame(height: size)
                 }
             }
-            .buttonStyle(RoundPress()).help(a.label).accessibilityLabel(a.label)
+            .buttonStyle(RoundPress(shape: shape)).help(a.label).accessibilityLabel(a.label)
         }
         if !rest.isEmpty {
-            Menu { StandardMenu(list: rest, press: press) } label: { PhIcon(Ph.squaresFour, size: 18, tint: Ui.secondary).frame(width: size, height: size).contentShape(Rectangle()).aloneInMenu() }
-                .plainMenu().fixedSize().accessibilityLabel("More from your silicon")
+            Menu { StandardMenu(list: rest, press: press) } label: { PhIcon(Ph.squaresFour, size: 18, tint: Ui.secondary).frame(width: size, height: size).aloneInMenu() }
+                .menuStyle(.button).buttonStyle(RoundPress(shape: shape)).menuIndicator(.hidden).fixedSize().accessibilityLabel("More from your silicon")
         }
     }
 }
@@ -568,7 +569,7 @@ private struct StandardInput: View {
                         .font(Txt.body.font).foregroundStyle(Ui.ink).lineLimit(lines...max(lines, 8))
                         .textFieldStyle(.plain)
                         .focused($focused).onSubmit { p.j.so("button") == nil ? keep() : hand() }
-                        .padding(.horizontal, 10).padding(.vertical, 7).background(Ui.muted, in: Squircle(9))
+                        .padding(.horizontal, 10).padding(.vertical, 6).frame(minHeight: 32).background(Ui.muted, in: Shapes.control)
                 }
                 if let b = p.j.so("button") {
                     Btn(b, look: .accent, busy: s.busy.contains("\(panel)/\(p.id)"), accent: s.theme.accent.map { ($0, ChatTheme.on($0)) }) { hand() }.disabled(text.isBlank)

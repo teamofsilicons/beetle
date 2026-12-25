@@ -29,7 +29,7 @@ final class ChatTextView: NSTextView {
     var onFiles: ([URL]) -> Void = { _ in }
     var onPicture: (Data, String) -> Void = { _, _ in }
     var onWindow: () -> Void = {}
-    /// Moves in the "/" or "@" list; true when there is one.
+    /// Moves in the "/", "@" or ":" list; true when there is one.
     var onMove: (Int) -> Bool = { _ in false }
     /// Takes what is marked in that list; true when there is one.
     var onTake: () -> Bool = { false }
@@ -50,7 +50,13 @@ final class ChatTextView: NSTextView {
             if mods.isEmpty, onTake() { return }
             if mods == .command || (mods.isEmpty && enterSends) { onSend(); return }
             if mods == .shift || mods == .option || mods.isEmpty { insertNewlineIgnoringFieldEditor(nil); return }
-        case 48 where mods.isEmpty: if onTake() { return }
+        case 48 where mods.isEmpty || mods == .shift:
+            if mods.isEmpty, onTake() { return }
+            // Who goes through windows with the keyboard gets out of the box with Tab, to the plus and the rest of the row.
+            if NSApp.isFullKeyboardAccessEnabled {
+                if mods.isEmpty { window?.selectKeyView(following: self) } else { window?.selectKeyView(preceding: self) }
+                return
+            }
         case 53 where mods.isEmpty: if onEscape() { return }
         case 125 where mods.isEmpty: if onMove(1) { return }
         case 126 where mods.isEmpty:
@@ -97,10 +103,10 @@ private struct ChatInput: NSViewRepresentable {
     var now: () -> (text: String, cursor: Int, rev: Int)
     var label: String
     var focus: ChatFocus
-    var onEdit: (String, Int) -> Void
+    /// The words, where the caret is, and whether some are selected or still being composed.
+    var onEdit: (String, Int, Bool) -> Void
     var with: (ChatTextView) -> Void
 
-    static let inset: CGFloat = 7
     private static let lines: CGFloat = 10
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -111,11 +117,15 @@ private struct ChatInput: NSViewRepresentable {
         v.isRichText = false
         v.importsGraphics = false
         v.allowsUndo = true
-        v.font = Txt.bubble.nsFont
-        v.textColor = NSColor(Ui.ink)
+        ChatBox.line.dress(v)
+        // No writing assistant: its button floated over the plus, and took its clicks.
+        if #available(macOS 15.0, *) { v.writingToolsBehavior = .none }
+        // Nor its grey guess at the rest of a word: that is in the box as if it were being composed, so it
+        // kept the ":" list closed, was in the draft, and emptying the box under it hung the text view.
+        v.inlinePredictionType = .no
         v.insertionPointColor = NSColor(Ui.accent)
         v.drawsBackground = false
-        v.textContainerInset = NSSize(width: 0, height: Self.inset)
+        v.textContainerInset = NSSize(width: 0, height: ChatBox.inset)
         v.textContainer?.lineFragmentPadding = 0
         v.textContainer?.widthTracksTextView = true
         v.isVerticallyResizable = true
@@ -151,13 +161,9 @@ private struct ChatInput: NSViewRepresentable {
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView s: NSScrollView, context: Context) -> CGSize? {
-        guard let v = s.documentView as? NSTextView, let lm = v.layoutManager, let box = v.textContainer else { return nil }
-        let width = max(40, proposal.width ?? 240)
-        if abs(v.frame.width - width) > 0.5 { v.setFrameSize(NSSize(width: width, height: v.frame.height)) }
-        lm.ensureLayout(for: box)
-        let line = lm.defaultLineHeight(for: v.font ?? Txt.bubble.nsFont)
-        let fit = max(line, lm.usedRect(for: box).height) + Self.inset * 2
-        return CGSize(width: width, height: min(fit, line * Self.lines + Self.inset * 2).rounded(.up))
+        guard let v = s.documentView as? NSTextView else { return nil }
+        let width = max(40, proposal.width ?? 240), line = ChatBox.line
+        return CGSize(width: width, height: min(line.tall(v.string, width: width), line.height * Self.lines) + ChatBox.inset * 2)
     }
 
     @MainActor
@@ -173,10 +179,30 @@ private struct ChatInput: NSViewRepresentable {
             self.rev = rev
             updating = true
             defer { updating = false }
-            if v.string != text { v.string = text }
+            if v.string != text { write(text, in: v) }
             let at = NSRange(location: min(max(0, cursor), (text as NSString).length), length: 0)
             if v.selectedRange() != at { v.setSelectedRange(at) }
             v.scrollRangeToVisible(at)
+        }
+
+        /// ⌘Z here is about this box alone. Sent (or its draft put back), there is nothing to undo; what is
+        /// put in while writing (an emoji, a name) is undone like something typed.
+        private let undo = UndoManager()
+        func undoManager(for view: NSTextView) -> UndoManager? { undo }
+
+        private func write(_ text: String, in v: NSTextView) {
+            guard !text.isEmpty, !v.string.isEmpty, !v.hasMarkedText(), let words = v.textStorage else {
+                v.string = text
+                v.typingAttributes = ChatBox.line.attributes
+                undo.removeAllActions()
+                return
+            }
+            let (place, new) = v.string.changed(to: text)
+            v.breakUndoCoalescing()
+            guard v.shouldChangeText(in: place, replacementString: new) else { return }
+            words.replaceCharacters(in: place, with: NSAttributedString(string: new, attributes: ChatBox.line.attributes))
+            v.didChangeText()
+            v.breakUndoCoalescing()
         }
 
         func catchUp(_ v: NSTextView) {
@@ -184,9 +210,27 @@ private struct ChatInput: NSViewRepresentable {
             put(now.text, now.cursor, now.rev, in: v)
         }
 
+        /// ":smi", "@ana" and "/gif" are no words of a language: nothing is made of them but what is picked.
+        func textView(_ v: NSTextView, willCheckTextIn range: NSRange, options: [NSSpellChecker.OptionKey: Any], types: UnsafeMutablePointer<NSTextCheckingTypes>) -> [NSSpellChecker.OptionKey: Any] {
+            let words = v.string as NSString
+            if ChatEmojiWord.special(words.substring(to: min(v.selectedRange().location, words.length))) {
+                types.pointee &= ~(NSTextCheckingResult.CheckingType.correction.rawValue | NSTextCheckingResult.CheckingType.spelling.rawValue | NSTextCheckingResult.CheckingType.replacement.rawValue)
+            }
+            return options
+        }
+
         func textDidChange(_ n: Notification) {
             guard !updating, let v = n.object as? NSTextView else { return }
-            parent.onEdit(v.string, v.selectedRange().location)
+            tell(v)
+        }
+
+        private var busy = false
+        private func tell(_ v: NSTextView) {
+            // (Emptied, a box may forget how its next line looks.)
+            if v.string.isEmpty { v.typingAttributes = ChatBox.line.attributes }
+            busy = v.hasMarkedText() || v.selectedRange().length > 0
+            // (What was undone isn't done again: ":smile:" taken back stays as it was written.)
+            parent.onEdit(v.string, v.selectedRange().location, busy || undo.isUndoing || undo.isRedoing)
         }
 
         func textViewDidChangeSelection(_ n: Notification) {
@@ -195,22 +239,20 @@ private struct ChatInput: NSViewRepresentable {
             // After the text view has settled: this is also called in the middle of its own changes.
             DispatchQueue.main.async { [weak self, weak v] in
                 guard let self, let v, !self.updating, v.string == text, v.selectedRange().location == at else { return }
-                if self.parent.cursor != at { self.parent.onEdit(text, at) }
+                if self.parent.cursor != at || self.busy != (v.hasMarkedText() || v.selectedRange().length > 0) { self.tell(v) }
             }
         }
     }
 }
 
-/// Where a message is written: what "@" and "/" offer, what is being answered or edited, the files
+/// Where a message is written: what "@", "/" and ":" offer, what is being answered or edited, the files
 /// that go with it, the words, and Send (or the microphone while there is nothing to send).
 struct ChatComposer: View {
     @Bindable var page: ChatPage
     var m: ChatModel
 
-    /// Which line of the "/" or "@" list is marked.
+    /// Which line of the "/", "@" or ":" list is marked.
     @State private var at = 0
-    /// Files, a GIF and the rest: the plus is open.
-    @State private var adding = false
 
     var body: some View {
         let recorder = page.recorder
@@ -251,7 +293,7 @@ struct ChatComposer: View {
         .animation(.snappy(duration: 0.22), value: m.editing)
         .animation(.snappy(duration: 0.22), value: recorder.recording)
         .overlay(alignment: .top) {
-            // Over the thread, not pushing it: what "@" or "/" offers, right above the box.
+            // Over the thread, not pushing it: what "@", "/" or ":" offers, right above the box.
             Color.clear.frame(height: 0).overlay(alignment: .bottom) {
                 if !m.suggestions.isEmpty && !recorder.recording {
                     ChatSuggestionList(m: m, at: $at).padding(.bottom, 4).transition(.opacity.combined(with: .offset(y: 8)))
@@ -297,8 +339,9 @@ struct ChatComposer: View {
             Button { page.files() } label: { Label { Text("File or Photo…") } icon: { ChatGlyph.image(Ph.paperclip) } }
             Button { page.sheet = .camera } label: { Label { Text("Camera…") } icon: { ChatGlyph.image(Ph.camera) } }
             if !m.guest && Access.shared.offers("briefcase") { Button { page.briefcase() } label: { Label { Text("Briefcase…") } icon: { ChatGlyph.image(Ph.briefcase) } } }
-            if Beetle.repo.features.gifs, !m.standard.hides("gif") { Button { page.pop = .gifs("") } label: { Label { Text("GIF…") } icon: { ChatGlyph.image(Ph.gif) } } }
-            if Beetle.repo.features.stickers, !m.standard.hides("gif") { Button { page.pop = .stickers } label: { Label { Text("Sticker…") } icon: { ChatGlyph.image(Ph.sticker) } } }
+            let kinds = ChatPicker.offered(m)
+            if kinds.contains(.gif) { Button { page.add(.gif) } label: { Label { Text("GIF…") } icon: { ChatGlyph.image(Ph.gif) } } }
+            if kinds.contains(.sticker) { Button { page.add(.sticker) } label: { Label { Text("Sticker…") } icon: { ChatGlyph.image(Ph.sticker) } } }
             if !m.standard.hides("voice") { Button { page.record() } label: { Label { Text("Voice Note") } icon: { ChatGlyph.image(Ph.microphone) } } }
             let ms = m.models()
             if m.silicon && !m.guest && ms.names.count > 1 && !m.standard.hides("model") {
@@ -310,47 +353,47 @@ struct ChatComposer: View {
                 } label: { Label { Text(verbatim: "Model: \(m.model ?? ms.def ?? "default")") } icon: { ChatGlyph.image(Ph.brain) } }
             }
         } label: {
-            PhIcon(Ph.plus, size: 18, tint: Ui.secondary).frame(width: 32, height: 32).aloneInMenu()
+            PhIcon(Ph.plus, size: ChatBox.icon, tint: Ui.secondary).frame(width: ChatBox.side, height: ChatBox.side).aloneInMenu()
         }
-        .menuStyle(.button).buttonStyle(RoundPress()).menuIndicator(.hidden).fixedSize()
+        .menuStyle(.button).buttonStyle(RoundPress(shape: ChatBox.shape)).menuIndicator(.hidden).fixedSize()
         .help("Attach").accessibilityLabel("Attach")
     }
 
     private var box: some View {
         HStack(alignment: .bottom, spacing: 6) {
-            if m.editing == nil, !m.standard.hides("attach") { plus.popover(item: gifs, arrowEdge: .top) { q in ChatGifPicker(start: q.words) { g in page.pop = nil; m.attachGif(g) } }
-                .popover(isPresented: Binding(get: { page.pop == .stickers }, set: { if !$0, page.pop == .stickers { page.pop = nil } }), arrowEdge: .top) { ChatStickerPicker { s in page.pop = nil; m.sendSticker(s) } } }
-            if m.editing == nil { StandardButtons(list: m.standard.now.buttons("composer"), fits: 4, size: 32) { page.press($0) } }
+            if m.editing == nil, !m.standard.hides("attach") { plus }
+            if m.editing == nil { StandardButtons(list: m.standard.now.buttons("composer"), fits: 4, size: ChatBox.side, shape: ChatBox.shape) { page.press($0) } }
             HStack(alignment: .bottom, spacing: 4) {
                 ZStack(alignment: .topLeading) {
                     if m.input.isEmpty {
                         Text(verbatim: m.editing != nil || m.group ? "Message" : "Message \(m.title)")
-                            .type(Txt.bubble.color(Ui.faint)).lineLimit(1).padding(.top, ChatInput.inset).allowsHitTesting(false).accessibilityHidden(true)
+                            .type(Txt.bubble.color(Ui.faint)).lineLimit(1).frame(height: ChatBox.line.height).padding(.top, ChatBox.inset).allowsHitTesting(false).accessibilityHidden(true)
                     }
-                    ChatInput(text: m.input, cursor: m.cursor, rev: m.inputRev, now: { (m.input, m.cursor, m.inputRev) }, label: "Message \(m.title)", focus: page.focus, onEdit: { t, c in m.edited(t, cursor: c) }, with: wire)
+                    ChatInput(text: m.input, cursor: m.cursor, rev: m.inputRev, now: { (m.input, m.cursor, m.inputRev) }, label: "Message \(m.title)", focus: page.focus, onEdit: { t, c, busy in m.edited(t, cursor: c, busy: busy) }, with: wire)
                 }
-                if !m.standard.hides("emoji") { IconBtn(Ph.smiley, "Emoji", tint: Ui.textMuted, size: 26) { page.pop = .emoji }
-                    .padding(.bottom, 4)
-                    .popover(isPresented: Binding(get: { page.pop == .emoji }, set: { if !$0 { page.pop = nil } }), arrowEdge: .top) {
-                        // A custom one is written by its name, with room after it.
-                        ChatEmojiPicker { emoji, image in m.insertText(image == nil ? emoji : "\(emoji) ") }
-                    } }
+                if !m.standard.hides("emoji") {
+                    Button { page.add() } label: { PhIcon(Ph.smiley, size: ChatBox.icon, tint: Ui.textMuted).frame(width: 26, height: 26) }
+                        .buttonStyle(RoundPress(shape: Shapes.control)).padding(.bottom, 4)
+                        .help(kinds).accessibilityLabel(kinds)
+                }
             }
-            .padding(.leading, 13).padding(.trailing, 5)
-            .frame(minHeight: 34)
-            .background(Ui.muted, in: RoundedRectangle(cornerRadius: 17, style: .continuous))
+            .padding(.leading, 12).padding(.trailing, 4)
+            .frame(minHeight: ChatBox.side)
+            .background(Ui.muted, in: ChatBox.shape)
+            // The picker opens at the field's end, also from the plus and "/gif", and where a silicon's page hides the button there.
+            .overlay(alignment: .bottomTrailing) {
+                Color.clear.frame(width: 26, height: 26).padding(4).allowsHitTesting(false)
+                    .popover(isPresented: Binding(get: { page.pop != nil }, set: { if !$0 { page.pop = nil } }), arrowEdge: .top) { ChatPicker(page: page, m: m) }
+            }
             .contentShape(Rectangle())
             .onTapGesture { page.focus.focus() }
             ZStack {
                 if canSend {
-                    Button(action: send) {
-                        PhIcon(m.editing != nil ? Ph.check : Ph.arrowUp, size: 16, tint: m.standard.theme.accent.map(ChatTheme.on) ?? .white).frame(width: 32, height: 32).background(m.standard.theme.accent ?? Ui.accentFill, in: Circle()).contentShape(Circle())
-                    }
-                    .buttonStyle(PlainPress())
-                    .help(m.editing != nil ? "Save" : "Send").accessibilityLabel(m.editing != nil ? "Save" : "Send")
+                    ChatBoxButton(m.editing != nil ? Ph.check : Ph.arrowUp, m.editing != nil ? "Save" : "Send", tint: m.standard.theme.accent.map(ChatTheme.on) ?? .white,
+                                  fill: m.standard.theme.accent ?? Ui.accentFill, action: send)
                     .transition(.scale(scale: 0.5).combined(with: .opacity))
                 } else if !m.standard.hides("voice") {
-                    IconBtn(Ph.microphone, "Record a voice note", tint: Ui.secondary, size: 32) { page.record() }
+                    ChatBoxButton(Ph.microphone, "Record a voice note") { page.record() }
                         .transition(.scale(scale: 0.5).combined(with: .opacity))
                 }
             }
@@ -359,10 +402,8 @@ struct ChatComposer: View {
         .padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 12)
     }
 
-    private struct GifWords: Identifiable { var words: String; var id: String { words } }
-    private var gifs: Binding<GifWords?> {
-        Binding(get: { if case .gifs(let q)? = page.pop { return GifWords(words: q) }; return nil }, set: { if $0 == nil, case .gifs? = page.pop { page.pop = nil } })
-    }
+    /// What the button in the field opens.
+    private var kinds: String { ChatPicker.offered(m).contains(.gif) ? "Emoji and GIFs" : "Emoji" }
 
     private func wire(_ v: ChatTextView) {
         v.enterSends = Beetle.prefs.enterSends
@@ -393,10 +434,12 @@ struct ChatComposer: View {
     }
 }
 
-/// What "@" or "/" offers, right above the box: the arrow keys mark one, Return or Tab takes it.
+/// What "@", "/" or ":" offers, right above the box: the arrow keys mark one, Return or Tab takes it.
 private struct ChatSuggestionList: View {
     var m: ChatModel
     @Binding var at: Int
+    /// Where the pointer was last seen: one that only rests where the list opens marks nothing.
+    @State private var pointer = NSEvent.mouseLocation
 
     var body: some View {
         let list = m.suggestions
@@ -406,7 +449,11 @@ private struct ChatSuggestionList: View {
                     ForEach(Array(list.enumerated()), id: \.element.id) { i, s in
                         Button { m.pick(s) } label: {
                             HStack(spacing: 10) {
-                                if let who = s.who { Avatar(who, size: 24) } else { PhIcon(s.icon ?? Ph.caretRight, size: 17, tint: Ui.secondary).frame(width: 24, height: 24) }
+                                if let who = s.who { Avatar(who, size: 24) } else if s.kind == "emoji" {
+                                    if let image = s.image { RemoteImage(image, pixels: 72, fit: true) { Color.clear }.frame(width: 20, height: 20).frame(width: 24, height: 24) } else {
+                                        Text(verbatim: s.id).font(.system(size: 18)).frame(width: 24, height: 24)
+                                    }
+                                } else { PhIcon(s.icon ?? Ph.caretRight, size: 17, tint: Ui.secondary).frame(width: 24, height: 24) }
                                 Text(verbatim: s.title).type(Txt.label).lineLimit(1)
                                 Text(verbatim: s.detail).type(Txt.small).lineLimit(1)
                                 Spacer(minLength: 0)
@@ -415,7 +462,11 @@ private struct ChatSuggestionList: View {
                             .background(i == at ? Ui.accentSubtle : .clear, in: Squircle(8))
                         }
                         .buttonStyle(PlainPress())
-                        .onHover { if $0 { at = i } }
+                        .onContinuousHover {
+                            guard case .active = $0, NSEvent.mouseLocation != pointer else { return }
+                            pointer = NSEvent.mouseLocation
+                            if at != i { at = i }
+                        }
                         .id(s.id)
                         .accessibilityAddTraits(i == at ? .isSelected : [])
                     }
@@ -423,15 +474,15 @@ private struct ChatSuggestionList: View {
                 .padding(5)
             }
             .scrollBounceBehavior(.basedOnSize)
-            .frame(height: min(CGFloat(list.count) * 34 + 10, 248))
+            .frame(height: min(CGFloat(list.count) * 34 + 10, 8 * 34 + 10))
             .onChange(of: at) { _, i in if list.indices.contains(i) { proxy.scrollTo(list[i].id) } }
         }
-        .background(Ui.raised, in: Shapes.container)
+        // (On the whole list, the marked line would cast one of its own on those under it.)
+        .background { Shapes.container.fill(Ui.raised).shadow(color: .black.opacity(0.12), radius: 14, y: 4) }
         .overlay { Shapes.container.strokeBorder(Ui.border, lineWidth: 1) }
-        .shadow(color: .black.opacity(0.12), radius: 14, y: 4)
         .padding(.horizontal, 12)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(list.first?.kind == "command" ? "Commands" : "People")
+        .accessibilityLabel(list.first.map { ["command": "Commands", "emoji": "Emoji"][$0.kind] ?? "People" } ?? "")
     }
 }
 
@@ -531,37 +582,35 @@ private struct ChatRecordingBar: View {
     var onDone: (VoiceAction) -> Void
 
     var body: some View {
-        HStack(spacing: 10) {
-            IconBtn(Ph.trash, "Throw away", tint: Ui.danger) { onDone(.discard) }
-            Circle().fill(Ui.danger).frame(width: 8, height: 8)
-                .phaseAnimator([1.0, 0.3]) { v, o in v.opacity(o) } animation: { _ in .easeInOut(duration: 0.7) }
-            TimelineView(.periodic(from: .now, by: 0.5)) { t in
-                Text(verbatim: When.duration(ms: Int(max(0, t.date.timeIntervalSince(recorder.startedAt)) * 1000)))
-                    .type(Txt.label).monospacedDigit()
-            }
-            Canvas { ctx, size in
-                let levels = recorder.levels
-                let w: CGFloat = 3, gap: CGFloat = 2
-                let fits = Int(size.width / (w + gap))
-                let shown = levels.suffix(fits)
-                var x = size.width - CGFloat(shown.count) * (w + gap)
-                for l in shown {
-                    let h = max(3, l * size.height)
-                    ctx.fill(Path(roundedRect: CGRect(x: x, y: (size.height - h) / 2, width: w, height: h), cornerRadius: 1.5), with: .color(Ui.accent.opacity(0.75)))
-                    x += w + gap
+        HStack(spacing: 6) {
+            ChatBoxButton(Ph.trash, "Throw away", tint: Ui.danger) { onDone(.discard) }
+            HStack(spacing: 10) {
+                Circle().fill(Ui.danger).frame(width: 8, height: 8)
+                    .phaseAnimator([1.0, 0.3]) { v, o in v.opacity(o) } animation: { _ in .easeInOut(duration: 0.7) }
+                TimelineView(.periodic(from: .now, by: 0.5)) { t in
+                    Text(verbatim: When.duration(ms: Int(max(0, t.date.timeIntervalSince(recorder.startedAt)) * 1000)))
+                        .type(Txt.label).monospacedDigit()
                 }
+                Canvas { ctx, size in
+                    let levels = recorder.levels
+                    let w: CGFloat = 3, gap: CGFloat = 2
+                    let fits = Int(size.width / (w + gap))
+                    let shown = levels.suffix(fits)
+                    var x = size.width - CGFloat(shown.count) * (w + gap)
+                    for l in shown {
+                        let h = max(3, l * size.height)
+                        ctx.fill(Path(roundedRect: CGRect(x: x, y: (size.height - h) / 2, width: w, height: h), cornerRadius: 1.5), with: .color(Ui.accent.opacity(0.75)))
+                        x += w + gap
+                    }
+                }
+                .frame(height: 22).frame(maxWidth: .infinity)
+                .accessibilityHidden(true)
             }
-            .frame(height: 26).frame(maxWidth: .infinity)
-            .accessibilityHidden(true)
-            IconBtn(Ph.stop, "Stop and save voice note as draft", tint: Ui.secondary) { onDone(.save) }
-            Button { onDone(.send) } label: {
-                PhIcon(Ph.paperPlaneRight, size: 16, tint: .white, fill: true)
-                    .frame(width: 32, height: 32).background(Ui.accentFill, in: Circle()).contentShape(Circle())
-            }
-            .buttonStyle(PlainPress()).keyboardShortcut(.defaultAction)
-            .accessibilityLabel("Send voice note")
+            .padding(.horizontal, 12).frame(height: ChatBox.side).background(Ui.muted, in: ChatBox.shape)
+            ChatBoxButton(Ph.stop, "Stop and save voice note as draft") { onDone(.save) }
+            ChatBoxButton(Ph.arrowUp, "Send voice note", tint: .white, fill: Ui.accentFill) { onDone(.send) }.keyboardShortcut(.defaultAction)
         }
-        .padding(.horizontal, 6).padding(.vertical, 8)
+        .padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 12)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Recording")
     }

@@ -20,6 +20,8 @@ struct ChatSuggestion: Hashable, Identifiable {
     var detail = ""
     var icon: String?
     var who: Who?
+    /// One of the carbon's own emoji: its picture.
+    var image: String?
 }
 
 /// Who is typing in a chat, in the order they started. Beetle says so again every few seconds for
@@ -753,18 +755,22 @@ final class ChatModel {
 
     // ---------- writing ----------
 
-    /// The words in the composer changed (or the caret moved).
-    func edited(_ text: String, cursor c: Int) {
+    /// The words in the composer changed (or the caret moved). `busy`: an input method is still composing
+    /// some of them, or some are selected.
+    func edited(_ text: String, cursor c: Int, busy: Bool = false) {
         let changed = text != input
         input = text
         cursor = c
-        suggest()
+        composing = busy
+        if !(changed && !busy && spelled()) { suggest() }
         guard changed else { return }
         saveDraft()
-        if editing == nil && !silicon && !text.isBlank {
+        if editing == nil && !silicon && !input.isBlank {
             if Date().timeIntervalSince(lastTyping) > 3 { lastTyping = Date(); typingOut(true) }
         }
     }
+
+    @ObservationIgnored private var composing = false
 
     /// Counts each time the words were put in the composer from here (not typed): only then does
     /// the text box take them, so what is typed is never overwritten by an older echo of itself.
@@ -1560,7 +1566,7 @@ final class ChatModel {
         return Models(names: names, def: def ?? names.first)
     }
 
-    // ---------- "/" and "@" ----------
+    // ---------- "/", "@" and ":" ----------
 
     func commands() -> [ChatCommand] {
         var out: [ChatCommand] = []
@@ -1597,29 +1603,78 @@ final class ChatModel {
             let all = commands()
             let first = all.filter { $0.name.hasPrefix(q) }
             let rest = all.filter { c in !first.contains(c) && c.name.split(separator: "-").contains { $0.hasPrefix(q) } }
-            show((first + rest).map { ChatSuggestion(kind: "command", id: $0.name, title: "/\($0.name)", detail: $0.hint, icon: $0.icon) })
+            show((first + rest).map { ChatSuggestion(kind: "command", id: $0.name, title: "/\($0.name)", detail: $0.hint, icon: $0.icon) }, at: "command:\(m.range(at: 1).location)")
             return
         }
         guard let m = Self.at.first(before) else {
+            if !composing, let w = ChatEmojiWord.typing(before) {
+                show(emoji(for: w.name), at: "emoji:\(w.start)")
+                fetchEmoji()
+                return
+            }
+            if ChatEmojiWord.begins(before) { fetchEmoji() }
+            shut = nil
             if !suggestions.isEmpty { suggestions = [] }
             return
         }
-        let q = (before as NSString).substring(with: m.range(at: 2)).lowercased()
-        show(mentions(for: q))
+        let q = (before as NSString).substring(with: m.range(at: 2)).lowercased(), place = "mention:\(m.range(at: 2).location)"
+        show(mentions(for: q), at: place)
         looking?.cancel()
         looking = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 150_000_000)
             guard let self, !Task.isCancelled else { return }
             guard let list = await Mentions.shared.find(q), !Task.isCancelled else { return }
             self.found = list
-            if self.beforeCaret.hasSuffix("@\(q)") || q.isEmpty, Self.at.test(self.beforeCaret) { self.show(self.mentions(for: q)) }
+            if self.beforeCaret.hasSuffix("@\(q)") || q.isEmpty, Self.at.test(self.beforeCaret) { self.show(self.mentions(for: q), at: place) }
         }
     }
 
-    /// The "/" or "@" list opening is felt, lightly, as a tick.
-    private func show(_ list: [ChatSuggestion]) {
+    /// The list closed with Esc: its kind and where its word begins. Closed until that word is left.
+    @ObservationIgnored private var shut: String?
+    @ObservationIgnored private var openedAt = ""
+
+    /// The list opening is felt, lightly, as a tick.
+    private func show(_ all: [ChatSuggestion], at place: String) {
+        if shut != place { shut = nil }
+        openedAt = place
+        let list = shut == nil ? all : []
         if suggestions.isEmpty && !list.isEmpty { Feel.tick() }
         if suggestions != list { suggestions = list }
+    }
+
+    /// The carbon's own that fit first, then everyone's.
+    private func emoji(for q: String) -> [ChatSuggestion] {
+        let store = ChatEmojiStore.shared
+        let own = store.named(q).map { ChatSuggestion(kind: "emoji", id: $0.emoji, title: $0.emoji, image: $0.image) }
+        let all = (store.set?.named(q) ?? []).map { ChatSuggestion(kind: "emoji", id: $0.emoji, title: ":\($0.name):") }
+        return Array((own + all).prefix(8))
+    }
+
+    /// ":smile:" written in full becomes the emoji at once. One of the carbon's own stays as written.
+    private func spelled() -> Bool {
+        guard let w = ChatEmojiWord.full(beforeCaret) else { return false }
+        let store = ChatEmojiStore.shared
+        guard let set = store.set else { fetchEmoji(); return false }
+        guard !store.own.contains(where: { $0.name.lowercased() == w.name }), let e = set.exact[w.name] else { return false }
+        write(e, from: w.start)
+        return true
+    }
+
+    /// In place of the word that began at `start`, up to the caret.
+    private func write(_ s: String, from start: Int) {
+        let ns = input as NSString, c = min(max(0, cursor), ns.length)
+        guard start <= c else { return }
+        setInput(ns.substring(to: start) + s + ns.substring(from: c), cursor: start + (s as NSString).length)
+        suggestions = []
+        saveDraft()
+    }
+
+    /// The list of emoji is read once, when the first of them is begun: then what was typed meanwhile is looked at.
+    private func fetchEmoji() {
+        Task { [weak self] in
+            guard await ChatEmojiStore.shared.warm(), let self, !self.composing else { return }
+            if !self.spelled(), ChatEmojiWord.typing(self.beforeCaret) != nil { self.suggest() }
+        }
     }
 
     private func mentions(for q: String) -> [ChatSuggestion] {
@@ -1637,7 +1692,8 @@ final class ChatModel {
             .prefix(40).map { ChatSuggestion(kind: "mention", id: $0.id, title: $0.label, detail: $0.id, who: $0) }
     }
 
-    func closeSuggestions() { looking?.cancel(); suggestions = [] }
+    /// Closed with Esc.
+    func closeSuggestions() { looking?.cancel(); shut = openedAt; suggestions = [] }
 
     func pick(_ s: ChatSuggestion) {
         Feel.tap()
@@ -1651,6 +1707,14 @@ final class ChatModel {
         }
         let ns = input as NSString
         let c = min(max(0, cursor), ns.length)
+        if s.kind == "emoji" {
+            guard let w = ChatEmojiWord.typing(beforeCaret) else { suggestions = []; return }
+            // A space already there isn't doubled: the caret goes past it.
+            let spaced = c < ns.length && ns.character(at: c) == 0x20
+            write(spaced ? s.id : s.id + " ", from: w.start)
+            if spaced { cursor += 1 }
+            return
+        }
         let start = (ns.substring(to: c) as NSString).range(of: "@", options: .backwards).location
         guard start != NSNotFound else { return }
         setInput(ns.substring(to: start) + "@\(s.id) " + ns.substring(from: c), cursor: start + (s.id as NSString).length + 2)

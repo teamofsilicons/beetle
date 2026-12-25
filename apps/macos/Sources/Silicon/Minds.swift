@@ -394,7 +394,7 @@ private struct FileText: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            WritingBox(text: $text, least: 220).frame(maxHeight: 420).disabled(store.locked)
+            WritingBox(text: $text, least: 220).noWritingTools(false).frame(maxHeight: 420).disabled(store.locked)
                 .onChange(of: text) { if text != file.text || dirty { dirty = true; later() } }
             HStack(spacing: 8) {
                 Text([file.missing && !dirty ? "Nothing is written here yet." : nil, file.kind == "memory" && store.running ? "It writes here itself. What you save takes the place of what it wrote." : nil,
@@ -437,7 +437,7 @@ private struct InlineText: View {
     @State private var busy = false
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if part.kind == .command { Field($text, "date", mono: true, onSubmit: go) } else { WritingBox(text: $text, least: 80).frame(maxHeight: 240) }
+            if part.kind == .command { Field($text, "date", mono: true, onSubmit: go) } else { WritingBox(text: $text, least: 80).noWritingTools(false).frame(maxHeight: 240) }
             HStack {
                 Text(part.kind == .command ? "It runs each time a conversation starts, and the mind reads what it answers." : "Read exactly as written.").type(Txt.small)
                 Spacer()
@@ -482,7 +482,7 @@ private struct AddPart: View {
             SheetTitle(kind == .words ? "Add words" : kind == .command ? "Add a command" : "Add a file") { done(nil) }
             VStack(alignment: .leading, spacing: 12) {
                 switch kind {
-                case .words: Text("What it should know or do").type(Txt.small); WritingBox(text: $text, least: 100)
+                case .words: Text("What it should know or do").type(Txt.small); WritingBox(text: $text, least: 100).noWritingTools(false)
                 case .command: Text("A command on its computer. The mind reads what it answers.").type(Txt.small); Field($text, "date", mono: true, onSubmit: add)
                 case .file:
                     Text("A new file").type(Txt.small); Field($text, "Tone of voice", onSubmit: add)

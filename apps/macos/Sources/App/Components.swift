@@ -96,15 +96,73 @@ struct IconBtn: View {
 
 struct RoundPress: ButtonStyle {
     var background: Color = .clear
+    var shape = Squircle(9)
     @Environment(\.isEnabled) private var enabled
     @State private var over = false
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .background(configuration.isPressed ? Ui.pressed : over && enabled ? Ui.pressed.opacity(0.7) : background, in: Squircle(9))
+            .background(configuration.isPressed ? Ui.pressed : over && enabled ? Ui.pressed.opacity(0.7) : background, in: shape)
             .contentShape(Rectangle())
             .onHover { over = $0 }
             .opacity(enabled ? 1 : 0.4)
+    }
+}
+
+/// The message box's row: the field with one line in it and every button beside it are equally tall and
+/// have the same corner.
+enum ChatBox {
+    static let side: CGFloat = 34
+    static let icon: CGFloat = 18
+    static var shape: Squircle { Shapes.container }
+    static let line = EvenLine(font: Txt.bubble.nsFont, height: 20, ink: NSColor(Ui.ink))
+    /// Over and under the words.
+    static let inset: CGFloat = (side - 20) / 2
+}
+
+/// An icon on that row. One with a fill (Send) darkens under the pointer; the others light up.
+struct ChatBoxButton: View {
+    var icon: String
+    var label: String
+    var tint: Color = Ui.secondary
+    var fill: Color?
+    /// Beside a smaller field: as tall as that one, with its corner.
+    var side = ChatBox.side
+    var shape = ChatBox.shape
+    var action: () -> Void
+
+    init(_ icon: String, _ label: String, tint: Color = Ui.secondary, fill: Color? = nil, side: CGFloat = ChatBox.side, shape: Squircle = ChatBox.shape, action: @escaping () -> Void) {
+        self.icon = icon; self.label = label; self.tint = tint; self.fill = fill; self.side = side; self.shape = shape; self.action = action
+    }
+
+    var body: some View {
+        let face = Button(action: action) { PhIcon(icon, size: ChatBox.icon, tint: tint).frame(width: side, height: side) }
+        Group {
+            if let fill { face.buttonStyle(FilledPress(fill: fill, shape: shape)) } else { face.buttonStyle(RoundPress(shape: shape)) }
+        }
+        .help(label)
+        .accessibilityLabel(label)
+    }
+}
+
+private struct FilledPress: ButtonStyle {
+    var fill: Color
+    var shape: Squircle
+    @State private var over = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background { shape.fill(fill).overlay { shape.fill(.black.opacity(configuration.isPressed ? 0.16 : over ? 0.08 : 0)) } }
+            .contentShape(Rectangle())
+            .onHover { over = $0 }
+    }
+}
+
+extension View {
+    /// No writing assistant from the system: its button floats over whatever is beside the caret. Where a
+    /// document is written (a silicon’s mind) it stays.
+    @ViewBuilder func noWritingTools(_ off: Bool = true) -> some View {
+        if #available(macOS 15.0, *) { writingToolsBehavior(off ? .disabled : .automatic) } else { self }
     }
 }
 
@@ -266,7 +324,7 @@ struct Badge: View {
     var body: some View {
         Text(text).type(Txt.tiny.color(tone?.ink ?? Ui.secondary))
             .padding(.horizontal, 8).padding(.vertical, 3)
-            .background(tone?.tint ?? Ui.muted, in: Capsule())
+            .background(tone?.tint ?? Ui.muted, in: Shapes.avatar)
     }
 }
 
@@ -386,16 +444,18 @@ struct Toggler: View {
 struct Segments<Value: Hashable>: View {
     var options: [(Value, String)]
     @Binding var chosen: Value
+    /// As wide as there is room for, each as wide as the next.
+    var fill = false
     @Namespace private var place
 
-    init(_ options: [(Value, String)], _ chosen: Binding<Value>) { self.options = options; _chosen = chosen }
+    init(_ options: [(Value, String)], _ chosen: Binding<Value>, fill: Bool = false) { self.options = options; _chosen = chosen; self.fill = fill }
 
     var body: some View {
         HStack(spacing: 2) {
             ForEach(options, id: \.0) { v, name in
                 Button { withAnimation(.snappy(duration: 0.2)) { chosen = v } } label: {
                     Text(name).type(Txt.small.weight(chosen == v ? 550 : 450).color(chosen == v ? Ui.ink : Ui.secondary)).lineLimit(1)
-                        .padding(.horizontal, 11).frame(height: 26)
+                        .padding(.horizontal, 11).frame(maxWidth: fill ? .infinity : nil).frame(height: 26).contentShape(Rectangle())
                         .background { if chosen == v { Squircle(8).fill(Color(0xFFFFFF, 0x3F3F43)).shadow(color: .black.opacity(0.08), radius: 1.5, y: 0.5).matchedGeometryEffect(id: "on", in: place) } }
                 }
                 .buttonStyle(PlainPress())

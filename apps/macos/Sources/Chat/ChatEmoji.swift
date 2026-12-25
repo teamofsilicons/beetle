@@ -1,58 +1,9 @@
 import SwiftUI
 import Observation
 
-// Every emoji, for the picker; and Silicon DM's custom ones (":name:" with a picture), which are
-// drawn as their pictures in reactions and in a message's words.
-
-// ---------- every emoji ----------
-
-struct EmojiItem: Hashable, Identifiable {
-    var emoji: String
-    var about: String
-    var names: [String]
-    var category: Int
-    var tags: [String]
-
-    var id: String { emoji }
-    /// What VoiceOver calls it.
-    var spoken: String { about.isEmpty ? (names.first ?? emoji).replacingOccurrences(of: "_", with: " ") : about }
-}
-
-/// Every emoji, as Beetle's web pages have them (web/vendor/emoji/emoji.json): by category, with the
-/// names and words they are found by. The Mac draws them in its own emoji.
-struct EmojiSet {
-    var categories: [String]
-    var items: [EmojiItem]
-    /// Each category that has any, with its emoji, in the file's order.
-    var byCategory: [(name: String, items: [EmojiItem])]
-
-    init?(_ j: JSON) {
-        categories = j.strings("categories")
-        items = j["items"].array.compactMap { row in
-            let r = row.array
-            guard r.count >= 4, let e = r[0].string, !e.isEmpty else { return nil }
-            return EmojiItem(emoji: e, about: r[1].string ?? "", names: r[2].array.compactMap(\.string), category: r[3].int ?? 0, tags: r.count > 4 ? r[4].array.compactMap(\.string) : [])
-        }
-        if items.isEmpty { return nil }
-        let all = items
-        byCategory = categories.enumerated().map { i, name in (name, all.filter { $0.category == i }) }.filter { !$0.items.isEmpty }
-    }
-
-    /// The emoji `q` finds: every word of it somewhere in an emoji's name, description or tags.
-    /// Those whose name starts with it come first, then the rest in the file's order.
-    func search(_ q: String, most: Int = 64) -> [EmojiItem] {
-        let words = q.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init)
-        if words.isEmpty { return [] }
-        let whole = words.joined(separator: "_")
-        var first: [EmojiItem] = [], rest: [EmojiItem] = []
-        for item in items {
-            let hay = (item.names + item.tags + [item.about]).joined(separator: " ").lowercased().replacingOccurrences(of: "_", with: " ")
-            guard words.allSatisfy({ hay.contains($0) }) else { continue }
-            if item.names.contains(where: { $0.hasPrefix(whole) }) { first.append(item) } else { rest.append(item) }
-        }
-        return Array((first + rest).prefix(most))
-    }
-}
+// The emoji kept here for the picker and the ":" list (what they are: ChatEmojiWords.swift); and Silicon
+// DM's custom ones (":name:" with a picture), which are drawn as their pictures in reactions and in a
+// message's words.
 
 /// The emoji, fetched from Beetle once; and the carbon's own custom ones, asked for each time the picker opens.
 @MainActor @Observable
@@ -63,6 +14,23 @@ final class ChatEmojiStore {
     private(set) var failed = false
     private(set) var own: [CustomEmoji] = []
     @ObservationIgnored private var loading = false
+    @ObservationIgnored private var warming: Task<Void, Never>?
+    @ObservationIgnored private var tried = Date.distantPast
+    /// Both were read since signing in.
+    @ObservationIgnored private var read = false
+
+    /// Read once, for ":smile" while typing. True when it was read by this call: there is something new to
+    /// look at. Not there, nothing is said; it is tried again with a later word.
+    func warm() async -> Bool {
+        if read { return false }
+        if warming == nil {
+            guard Date().timeIntervalSince(tried) > 5 else { return false }
+            tried = Date()
+            warming = Task { await load(); warming = nil }
+        }
+        await warming?.value
+        return read
+    }
 
     func load() async {
         async let mine = try? Api.shared.get("/api/emoji/custom")
@@ -77,9 +45,18 @@ final class ChatEmojiStore {
             loading = false
         }
         own = (await mine)?["items"].array.compactMap(CustomEmoji.init) ?? []
+        if set != nil { read = true }
     }
 
-    func forget() { own = [] }
+    /// Signed out: whose own these are is no longer the carbon here.
+    func forget() { own = []; read = false; tried = .distantPast }
+
+    /// The carbon's own for ":q": the whole name, then those that start with it, then those it is in.
+    func named(_ q: String) -> [CustomEmoji] {
+        let q = q.lowercased()
+        func rank(_ c: CustomEmoji) -> Int { let n = c.name.lowercased(); return n == q ? 0 : n.hasPrefix(q) ? 1 : n.contains(q) ? 2 : 3 }
+        return own.enumerated().filter { rank($0.element) < 3 }.sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }.map(\.element)
+    }
 
     /// The carbon's own whose name has `q` in it.
     func mine(_ q: String) -> [CustomEmoji] {

@@ -140,15 +140,21 @@ final class ChatPage {
         return false
     }
 
+    /// Opens the picker at this kind, or where it was left.
+    func add(_ asked: ChatKind? = nil, _ words: String = "") {
+        guard let k = ChatKind.opening(asked, left: UserDefaults.standard.string(forKey: ChatPicker.left) ?? "", of: ChatPicker.offered(model)) else { return }
+        pop = k == .gif ? .gifs(words) : ChatPop(k)
+    }
+
     func run(_ cmd: ChatCommand, _ words: String) {
         switch cmd.name {
         case "new-session": fresh()
         case "call": call()
         case "stop": stop()
         case "model": if model.models().names.contains(words) { model.model = words; Toast.show("Replies use \(words) now.") } else { sheet = .models }
-        case "gif": pop = .gifs(words)
-        case "sticker": pop = .stickers
-        case "emoji": pop = .emoji
+        case "gif": add(.gif, words)
+        case "sticker": add(.sticker)
+        case "emoji": add(.emoji)
         case "attach": files()
         case "briefcase": briefcase()
         case "voice": record()
@@ -160,8 +166,13 @@ final class ChatPage {
     }
 }
 
-/// What opens beside the composer.
-enum ChatPop: Hashable { case gifs(String), stickers, emoji }
+/// What the picker at the composer is open at.
+enum ChatPop: Hashable {
+    case gifs(String), stickers, emoji
+
+    init(_ k: ChatKind) { switch k { case .emoji: self = .emoji; case .gif: self = .gifs(""); case .sticker: self = .stickers } }
+    var kind: ChatKind { switch self { case .emoji: return .emoji; case .gifs: return .gif; case .stickers: return .sticker } }
+}
 
 /// What the plus beside the composer offers.
 enum VoiceAction { case discard, save, send }
@@ -466,11 +477,11 @@ struct ChatView: View {
             .overlay(alignment: .bottomTrailing) {
                 if !atBottom && !items.isEmpty {
                     Button { page.jump.go(.spring(response: 0.4, dampingFraction: 0.9)) } label: {
-                        PhIcon(Ph.arrowDown, size: 15, tint: Ui.secondary).frame(width: 32, height: 32)
-                            .background(Ui.raised, in: Circle())
-                            .overlay { Circle().strokeBorder(Ui.border, lineWidth: 1) }
+                        PhIcon(Ph.arrowDown, size: ChatBox.icon, tint: Ui.secondary).frame(width: ChatBox.side, height: ChatBox.side)
+                            .background(Ui.raised, in: ChatBox.shape)
+                            .overlay { ChatBox.shape.strokeBorder(Ui.border, lineWidth: 1) }
                             .shadow(color: .black.opacity(0.1), radius: 7, y: 2)
-                            .contentShape(Circle())
+                            .contentShape(ChatBox.shape)
                     }
                     .buttonStyle(PlainPress())
                     .help("Newest messages").accessibilityLabel("Newest messages")
@@ -482,7 +493,7 @@ struct ChatView: View {
             .overlay(alignment: .top) {
                 if m.reaching {
                     Text("Finding it…").type(Txt.small.color(Ui.secondary)).padding(.horizontal, 14).padding(.vertical, 7)
-                        .background(Ui.raised, in: Capsule()).overlay { Capsule().strokeBorder(Ui.border, lineWidth: 1) }
+                        .background(Ui.raised, in: Shapes.avatar).overlay { Shapes.avatar.strokeBorder(Ui.border, lineWidth: 1) }
                         .padding(.top, 10).transition(.opacity)
                 }
             }

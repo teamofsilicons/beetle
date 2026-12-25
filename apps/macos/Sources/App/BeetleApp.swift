@@ -125,7 +125,7 @@ enum Windows {
         w.titlebarSeparatorStyle = .none
         w.backgroundColor = NSColor(Ui.background)
         w.contentMinSize = least
-        let host = NSHostingView(rootView: content().ignoresSafeArea().tint(Ui.accent))
+        let host = NSHostingView(rootView: content().ignoresSafeArea().tint(Ui.accent).noWritingTools())
         host.sizingOptions = []
         host.safeAreaRegions = []   // The bar is Beetle's own: nothing may spread up into it.
         w.contentView = host

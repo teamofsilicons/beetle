@@ -54,7 +54,7 @@ struct ChatSheetBody: View {
             // A pick gives it, beside any given before, and closes.
             VStack(spacing: 0) {
                 SheetTitle("React", close: close).padding(.top, 14)
-                ChatEmojiPicker { emoji, image in close(); m.react(e, ChatReact(emoji: emoji, image: image)) }
+                ChatEmojiPicker { emoji, image in close(); m.react(e, ChatReact(emoji: emoji, image: image)) }.frame(width: 380, height: 380)
             }
         case .reactions(let id):
             SheetBody(width: 340) {
@@ -101,6 +101,38 @@ struct ChatSheetBody: View {
 
 // ---------- GIFs and emoji ----------
 
+/// What there is to add to a message: emoji, GIFs and stickers, one at a time, with the tabs on top. It
+/// opens where it was left.
+struct ChatPicker: View {
+    var page: ChatPage
+    var m: ChatModel
+    @AppStorage(Self.left) private var left = ""
+
+    static let left = "chat_picker"
+    @MainActor static func offered(_ m: ChatModel) -> [ChatKind] {
+        let f = Beetle.repo.features
+        return ChatKind.offered(gifs: f.gifs, stickers: f.stickers) { m.standard.hides($0) }
+    }
+
+    var body: some View {
+        // (Closing, it stays as it was.)
+        let all = Self.offered(m), now = page.pop ?? ChatPop(ChatKind(rawValue: left) ?? .emoji)
+        VStack(spacing: 0) {
+            if all.count > 1 {
+                Segments(all.map { ($0, $0.label) }, Binding(get: { now.kind }, set: { page.pop = ChatPop($0) }), fill: true).padding([.horizontal, .top], 12)
+            }
+            switch now {
+            // A custom one is written by its name, with room after it.
+            case .emoji: ChatEmojiPicker { emoji, image in m.insertText(image == nil ? emoji : "\(emoji) ") }
+            case .gifs(let words): ChatGifPicker(start: words) { g in page.pop = nil; m.attachGif(g); page.focus.focus() }
+            case .stickers: ChatStickerPicker { s in page.pop = nil; m.sendSticker(s); page.focus.focus() }
+            }
+        }
+        .frame(width: 380, height: 420)
+        .onChange(of: now.kind, initial: true) { _, k in left = k.rawValue }
+    }
+}
+
 struct ChatGifPicker: View {
     var start: String
     var onPick: (Gif) -> Void
@@ -130,10 +162,10 @@ struct ChatGifPicker: View {
                     }
                 }
                 .padding(.horizontal, 12)
-                Text("GIFs come from Silicon DM").type(Txt.tiny).frame(maxWidth: .infinity).padding(.vertical, 10)
-            }
+                }
+            Text("Powered by GIPHY").type(Txt.tiny).frame(maxWidth: .infinity).padding(.vertical, 7)
         }
-        .frame(width: 380, height: 420)
+        .frame(maxHeight: .infinity)
         .onAppear { if q.isEmpty { q = start } }
         .task(id: q) {
             if !q.isEmpty { try? await Task.sleep(nanoseconds: 300_000_000) }
@@ -189,7 +221,7 @@ struct ChatStickerPicker: View {
                 .padding(12)
             }
         }
-        .frame(width: 360, height: 340)
+        .frame(maxHeight: .infinity)
         .task { await load() }
     }
 
@@ -251,7 +283,7 @@ struct ChatEmojiPicker: View {
                 }
             }
         }
-        .frame(width: 380, height: 380)
+        .frame(maxHeight: .infinity)
         .task { await store.load() }
     }
 
@@ -597,14 +629,14 @@ struct ChatSelectBar: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            IconBtn(Ph.x, "Cancel", action: onCancel)
+            ChatBoxButton(Ph.x, "Cancel", action: onCancel)
             Text("\(count) selected").type(Txt.label).padding(.leading, 6).contentTransition(.numericText())
             Spacer(minLength: 0)
-            IconBtn(Ph.copy, "Copy", action: onCopy).disabled(!acts.copy).opacity(acts.copy ? 1 : 0.35)
-            if acts.forwards { IconBtn(Ph.arrowBendUpRight, "Forward", action: onForward).disabled(!acts.forward).opacity(acts.forward ? 1 : 0.35) }
-            if acts.deletes { IconBtn(Ph.trash, "Delete", tint: Ui.danger, action: onDelete).disabled(!acts.delete).opacity(acts.delete ? 1 : 0.35) }
+            ChatBoxButton(Ph.copy, "Copy", action: onCopy).disabled(!acts.copy)
+            if acts.forwards { ChatBoxButton(Ph.arrowBendUpRight, "Forward", action: onForward).disabled(!acts.forward) }
+            if acts.deletes { ChatBoxButton(Ph.trash, "Delete", tint: Ui.danger, action: onDelete).disabled(!acts.delete) }
         }
-        .padding(.horizontal, 6).padding(.vertical, 6)
+        .padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 12)
         .animation(.snappy(duration: 0.2), value: count)
     }
 }
