@@ -52,6 +52,17 @@ what the page says of itself.
 `Beetle.Core.Tests/fixtures/open-said.jsonl` is what the real page said, taken down by
 `node Beetle.Core.Tests/viewer/said.mjs <a checkout of Beetle>`: do it again when `web/open` changes.
 
+## The message box
+
+`Talk/Composer.cs`, with what is typed in `Beetle.Core/Chat.cs`.
+
+- **One height, one corner.** The buttons, one line of words and the row of a voice note are 38 tall with a corner of 14 (`Composer.Tall_`, `Corner`); the
+  card's corner is that and the distance around them. Corners are Windows' own rounded ones, as everywhere in this app.
+- **A line is 22 tall**, whatever is in it: an emoji or another script comes from a taller font. `ComposerTests` measures it.
+- **The smiley** opens one picker with Emoji, GIFs and Stickers, as far as Beetle has them and the silicon's page shows them, where it was left. The plus, "/gif" and "/sticker" open it at theirs.
+- **":smile"** lists what fits (`Beetle.Core/Emojis.cs`), ":smile:" becomes it at once, and Undo brings the name back.
+- The walk uses all of it with a real mouse and real keys (`Look.Writing`). GIFs, stickers and Briefcase are stand-ins there (`packaging/devserver/windows.cjs`).
+
 ## Calls
 
 A call has a window of its own (`Views/CallWindow.cs`). With sound it is a small card. When somebody's camera is on it grows,

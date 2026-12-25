@@ -1,83 +1,77 @@
-using System.Reflection;
 using System.Windows.Controls.Primitives;
 
 namespace Beetle.App.Talk;
 
-/// <summary>Every emoji as Beetle's web pages have them (web/vendor/emoji), and Silicon DM's custom ones.</summary>
-public static class AllEmoji
-{
-    public sealed record One(string Emoji, string About, string Names, int Category, string? Image = null);
-    private static readonly Lazy<(List<string> Categories, List<One> Items)> Set = new(() =>
-    {
-        using var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("emoji.json")!;
-        using var m = new MemoryStream();
-        s.CopyTo(m);
-        var j = J.Parse(m.ToArray()) ?? J.Null;
-        return (j.Strings("categories"), j["items"].Items.Where(r => r[0].Text is { Length: > 0 }).Select(r => new One(r[0].Text!, r[1].Text ?? "", string.Join(' ', r[2].Items.Concat(r[4].Items).Select(x => x.Text)).Replace('_', ' ').ToLowerInvariant(), (int)(r[3].Number ?? 0))).ToList());
-    });
-    public static List<string> Categories => Set.Value.Categories;
-    public static IEnumerable<One> In(int category) => Set.Value.Items.Where(i => i.Category == category);
-    public static List<One> Find(string q)
-    {
-        var words = q.ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        return Set.Value.Items.Where(i => words.All(w => i.Names.Contains(w) || i.About.Contains(w, StringComparison.OrdinalIgnoreCase))).OrderByDescending(i => i.Names.StartsWith(q, StringComparison.OrdinalIgnoreCase)).Take(96).ToList();
-    }
-}
+/// <summary>One kind of thing the picker has: its tab, and what is under it. That is given a way to close the picker.</summary>
+public sealed record Kinds(string Id, string Words, Func<Action, FrameworkElement> Show);
 
 public static class Pickers
 {
-    private static Popup Pop(UIElement by, FrameworkElement content, double w, double h)
+    private static string _left = "", _pack = "";
+
+    /// <summary>Emoji, GIFs and stickers side by side, as far as they are there. It opens at <paramref name="at"/>, or where it was left.</summary>
+    /// <param name="right">Its right side is that of what it belongs to, else its left.</param>
+    public static Popup? Open(UIElement by, IReadOnlyList<Kinds> kinds, string? at = null, bool right = true)
     {
-        var p = new Popup { PlacementTarget = by, Placement = PlacementMode.Top, StaysOpen = false, AllowsTransparency = true, VerticalOffset = -6 };
-        p.Child = Round(content, Skin.White, 16, new(10), Skin.Line).Wide(w).Tall(h);
+        if (kinds.Count == 0) return null;
+        const double w = 352;
+        var (tabs, body) = (Row(2), new Border());
+        var p = new Popup { PlacementTarget = by, Placement = PlacementMode.Top, StaysOpen = false, AllowsTransparency = true, VerticalOffset = -8, HorizontalOffset = right ? by.RenderSize.Width - w : 0 };
+        void To(Kinds k)
+        {
+            if (kinds.Count > 1) _left = k.Id;
+            tabs.Children.Clear();
+            foreach (var x in kinds) tabs.Children.Add(Btn(x.Words, Kind.Quiet, null, () => { if (x != k) To(x); }).With(b => { b.MinHeight = 30; b.Padding = new(12, 0, 12, 0); if (x == k) b.Background = b.Hover = Skin.White; }).Id("pick-" + x.Id));
+            body.Child = k.Show(() => p.IsOpen = false);
+            // Where nothing is typed, the keyboard is on its tab: Esc and the arrows are for the picker.
+            p.Later(() => { if (p.IsOpen && !body.IsKeyboardFocusWithin) tabs.Children.OfType<Press>().ElementAtOrDefault(kinds.ToList().IndexOf(k))?.Focus(); }, DispatcherPriority.ContextIdle);
+        }
+        To(kinds.FirstOrDefault(k => k.Id == (at ?? _left)) ?? kinds[0]);
+        p.Child = Round(Col(8, kinds.Count > 1 ? Round(tabs, Skin.Muted, 12, new(3)).Left() : null, body.Grow()), Skin.White, 16, new(10), Skin.Line).Wide(w).Tall(kinds.Count > 1 ? 420 : 380).Id("picker");
         p.PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) { p.IsOpen = false; e.Handled = true; } };
+        p.IsOpen = true;
         return p;
     }
 
-    public static void Emoji(UIElement by, Action<string, string?> pick, bool stays = false)
+    private static Box Search(string hint) => new Box { Hint = hint, MinHeight = 32 }.With(b => b.Loaded += (_, _) => b.Focus());
+
+    /// <summary>One emoji for something that is there already: a reaction.</summary>
+    public static void Emoji(UIElement by, Action<string, string?> pick) => Open(by, [new("emoji", "Emoji", shut => AllEmoji((e, image) => { pick(e, image); shut(); }))], null, false);
+
+    public static FrameworkElement AllEmoji(Action<string, string?> pick)
     {
-        var box = new Box { Hint = "Search emoji", MinHeight = 32 };
+        var box = Search("Search emoji");
         var grid = new Border();
         var icons = new[] { "smiley", "hand-waving", "paw-print", "fork-knife", "soccer-ball", "airplane", "lightbulb", "heart", "flag" };
-        Popup p = null!;
-        void Fill_(IEnumerable<AllEmoji.One> items)
+        void Fill_(IEnumerable<Emojis.One> items)
         {
             var w = new WrapPanel();
             foreach (var i in items)
             {
-                var b = Tap(Ui.Emoji.Show(i.Emoji, 24, i.Image), () => { pick(i.Emoji, i.Image); if (!stays) p.IsOpen = false; }, 8, new(5)).Called(i.About.OrNull() ?? i.Emoji);
-                b.ToolTip = i.About.OrNull() ?? i.Emoji;
+                var b = Tap(Ui.Emoji.Show(i.Emoji, 24, i.Image), () => pick(i.Emoji, i.Image), 8, new(5)).Called(i.About.OrNull() ?? i.Emoji);
+                b.ToolTip = i.Names.Count > 0 ? $":{i.Name}:" : i.About;
                 w.Children.Add(b);
             }
             grid.Child = w.Children.Count == 0 ? Small("No emoji like that.").Middle().Pad(20) : Scroll(w);
         }
         var tabs = Row(1);
-        List<AllEmoji.One> own = [];
         void Tabs()
         {
             tabs.Children.Clear();
-            if (own.Count > 0) tabs.Children.Add(IconBtn("star", "Yours", () => Fill_(own), 30, Skin.Second));
-            for (var i = 0; i < AllEmoji.Categories.Count; i++) { var at = i; tabs.Children.Add(IconBtn(icons[Math.Min(i, icons.Length - 1)], AllEmoji.Categories[i], () => { box.Text = ""; Fill_(AllEmoji.In(at)); }, 30, Skin.Second)); }
+            if (Here.Repo.OwnEmoji.Count > 0) tabs.Children.Add(IconBtn("star", "Yours", () => { box.Text = ""; Fill_(Here.Repo.OwnEmoji); }, 30, Skin.Second));
+            for (var i = 0; i < Emojis.Categories.Count; i++) { var at = i; tabs.Children.Add(IconBtn(icons[Math.Min(i, icons.Length - 1)], Emojis.Categories[i], () => { box.Text = ""; Fill_(Emojis.In(at)); }, 30, Skin.Second)); }
         }
         Tabs();
-        box.Changes(q => Fill_(q.IsBlank() ? AllEmoji.In(0) : [.. own.Where(o => o.Names.Contains(q.Trim(), StringComparison.OrdinalIgnoreCase)), .. AllEmoji.Find(q.Trim())]));
-        p = Pop(by, Col(6, box, tabs, grid.Grow()), 336, 360);
-        Fill_(AllEmoji.In(0));
-        p.IsOpen = true;
-        box.Focus();
-        Here.Do(async () =>
-        {
-            var r = await Here.Api.Get("/api/emoji/custom");
-            own = r["items"].Items.Where(x => x.Said("image") is not null).Select(x => new AllEmoji.One($":{x.S("name").Trim(':')}:", x.S("name"), x.S("name"), -1, x.S("image"))).ToList();
-            if (own.Count > 0) Tabs();
-        });
+        box.Changes(q => Fill_(q.IsBlank() ? Emojis.In(0) : [.. Here.Repo.OwnEmoji.Where(o => o.Name.Contains(q.Trim(), StringComparison.OrdinalIgnoreCase)), .. Emojis.Find(q.Trim())]));
+        Fill_(Emojis.In(0));
+        Here.Do(async () => { await Here.Repo.ReadOwnEmoji(true); Tabs(); });
+        return Col(6, box, tabs, grid.Grow());
     }
 
-    public static void Gif(UIElement by, Action<Gif> pick)
+    public static FrameworkElement Gifs(Action<Gif> pick)
     {
-        var box = new Box { Hint = "Search GIFs", MinHeight = 32 };
+        var box = Search("Search GIFs");
         var grid = new Border();
-        Popup p = null!;
         var turn = 0;
         async void Look(string q)
         {
@@ -93,27 +87,22 @@ public static class Pickers
                 foreach (var g in r["items"].Items.Select(x => new Gif(x)))
                 {
                     var (gw, gh) = Acts.Fit(g.Width, g.Height, 156, 160);
-                    w.Children.Add(Tap(new Picture(g.PreviewUrl ?? g.Url, 9, false, 320, true) { Width = 156, Height = Math.Max(70, gh * 156 / Math.Max(1, gw)) }, () => { p.IsOpen = false; pick(g); }, 9).Called(g.Title.OrNull() ?? "GIF"));
+                    w.Children.Add(Tap(new Picture(g.PreviewUrl ?? g.Url, 9, false, 320, true) { Width = 156, Height = Math.Max(70, gh * 156 / Math.Max(1, gw)) }, () => pick(g), 9).Called(g.Title.OrNull() ?? "GIF"));
                 }
                 grid.Child = w.Children.Count == 0 ? Small("No GIFs like that.").Middle() : Scroll(w);
             }
             catch (ApiError e) { if (mine == turn) grid.Child = Small(e.Saying).Middle(); }
         }
         box.Changes(Look);
-        p = Pop(by, Col(8, box, grid.Grow()), 352, 400);
-        p.IsOpen = true;
-        box.Focus();
         Look("");
+        return Col(8, box, grid.Grow(), Tiny("Powered by GIPHY").Middle());
     }
 
-    private static string _pack = "";
-
     /// <summary>The carbon's sticker packs, one at a time. A press sends the sticker.</summary>
-    public static void Sticker(UIElement by, Action<Sticker> pick)
+    public static FrameworkElement Stickers(Action<Sticker> pick)
     {
         var tabs = Row(3);
         var grid = new Border { Child = new Dots { HorizontalAlignment = HorizontalAlignment.Center } };
-        Popup p = null!;
         async void Read()
         {
             try
@@ -126,16 +115,15 @@ public static class Pickers
                     tabs.Children.Clear();
                     foreach (var x in packs) tabs.Children.Add(Tap(new Picture(x.Stickers[0].Url, 8, false, 96, true) { Width = 32, Height = 32 }, () => Show(x), 10, new(4)).Called(x.Name).With(b => b.Background = x.Id == now.Id ? Skin.Muted : Skin.Clear));
                     var w = new Wrap { Gap = 6 };
-                    foreach (var s in now.Stickers) w.Children.Add(Tap(new Picture(s.Url, 8, false, 200, true) { Width = 70, Height = 70 }, () => { p.IsOpen = false; pick(s); }, 10, new(3)).Called(s.Emoji.Length > 0 ? $"Send sticker {s.Emoji}" : "Send sticker"));
+                    foreach (var s in now.Stickers) w.Children.Add(Tap(new Picture(s.Url, 8, false, 200, true) { Width = 70, Height = 70 }, () => pick(s), 10, new(3)).Called(s.Emoji.Length > 0 ? $"Send sticker {s.Emoji}" : "Send sticker"));
                     grid.Child = Scroll(w);
                 }
                 Show(packs.FirstOrDefault(x => x.Id == _pack) ?? packs[0]);
             }
             catch (ApiError e) { grid.Child = Col(10, Small(e.Saying), Btn("Try again", Kind.Second, null, Read)).Middle(); }
         }
-        p = Pop(by, Col(8, tabs, grid.Grow()), 352, 380);
-        p.IsOpen = true;
         Read();
+        return Col(8, tabs, grid.Grow());
     }
 
     /// <summary>People and chats to choose from: to forward to, to add, to start with.</summary>

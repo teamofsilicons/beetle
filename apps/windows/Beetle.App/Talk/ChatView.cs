@@ -161,10 +161,10 @@ public sealed class ChatView : Grid, IThread
         _head.Child = new Border { BorderBrush = Skin.Line, BorderThickness = new(0, 0, 0, 1), Child = Row(6, who.Left().Grow(), acts.At(v: VerticalAlignment.Center)).Pad(9, 5, 11, 5), MinHeight = 56, Background = Skin.White };
     }
 
-    public static Press ActionButton(ChatAction a, Action go)
+    public static Press ActionButton(ChatAction a, Action go, bool row = false)
     {
         var ink = Tones.Text(a.Color) is { } t ? Skin.Of(t) : Skin.Ink;
-        return Skin.HasIcon(a.Icon) ? IconBtn(a.Icon!, a.Label, go, 36, ink) : Btn(a.Label, Kind.Quiet, null, go).With(b => { b.Padding = new(9, 0, 9, 0); ((TextBlock)((Flex)b.Content).Children[0]).Foreground = ink; });
+        return Skin.HasIcon(a.Icon) ? row ? Composer.Tool(a.Icon!, a.Label, go, ink) : IconBtn(a.Icon!, a.Label, go, 36, ink) : Btn(a.Label, Kind.Quiet, null, go).With(b => { b.Padding = new(9, 0, 9, 0); ((TextBlock)((Flex)b.Content).Children[0]).Foreground = ink; if (row) Composer.OfRow(b); });
     }
 
     private IEnumerable<object?> Rest(IEnumerable<ChatAction> own)

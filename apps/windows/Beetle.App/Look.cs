@@ -39,13 +39,13 @@ internal static class Look
 
     private static async Task<bool> Until(Func<bool> so, int ms = 15_000) { for (var i = 0; i < ms / 100; i++) { if (so()) return true; await Task.Delay(100); } return false; }
 
-    private static async Task Shot(string name, Window? of = null)
+    private static async Task Shot(string name, Window? of = null, FrameworkElement? only = null)
     {
         Reached(name);
         await Settle();
-        await Until(() => !Under(of ?? Here.Shell).OfType<Dots>().Any(d => d.IsVisible), 10_000);
+        await Until(() => !Under(only ?? (DependencyObject)(of ?? Here.Shell)).OfType<Dots>().Any(d => d.IsVisible), 10_000);
         var w = of ?? Here.Shell;
-        var c = (FrameworkElement)w.Content;
+        var c = only ?? (FrameworkElement)w.Content;
         var b = new RenderTargetBitmap(Math.Max(1, (int)(c.ActualWidth * 1.5)), Math.Max(1, (int)(c.ActualHeight * 1.5)), 144, 144, PixelFormats.Pbgra32);
         var under = new DrawingVisual();
         using (var d = under.RenderOpen()) d.DrawRectangle(w.Background == Brushes.Transparent ? Skin.White : w.Background, null, new(0, 0, c.ActualWidth, c.ActualHeight));
@@ -204,6 +204,8 @@ internal static class Look
         chat.Typed("/", 1);
         await Shot("chat-commands");
         chat.Typed("", 0);
+        await Part_("the message box", log, () => Writing(shell, chat, log));
+        Size_(1240, 820);
         foreach (var side in new[] { "pins", "shared", "info", "search" }) { shell.Chat!.Side(side); await Shot("chat-" + side); }
         shell.Chat!.Side(null);
 
@@ -334,6 +336,121 @@ internal static class Look
         Size_(700, 640);
         shell.OpenChat(key);
         await Shot("narrow");
+    }
+
+    /// <summary>The message box as a hand uses it: a real mouse and real keys, which go to whatever is really there.</summary>
+    private static async Task Writing(Shell shell, Core.Chat chat, List<string> log)
+    {
+        // All of it has to be on the screen of the machine.
+        (shell.Left, shell.Top) = (0, 0);
+        Size_(860, 600);
+        shell.Activate();
+        await Settle();
+        static string IdOf(DependencyObject e) => System.Windows.Automation.AutomationProperties.GetAutomationId(e);
+        // Menus and the picker are windows of their own.
+        static IEnumerable<FrameworkElement> All_() => PresentationSource.CurrentSources.OfType<System.Windows.Interop.HwndSource>().Select(s => s.RootVisual).OfType<Visual>().ToList().SelectMany(v => Under(v)).OfType<FrameworkElement>().Where(e => e.IsVisible);
+        static FrameworkElement? Id_(string id) => All_().FirstOrDefault(e => IdOf(e) == id);
+        static FrameworkElement? Named(string name) => All_().OfType<Press>().FirstOrDefault(e => System.Windows.Automation.AutomationProperties.GetName(e) == name);
+        async Task Click(FrameworkElement? e, string what)
+        {
+            if (e is null) throw new InvalidOperationException($"There is no {what} to press.");
+            Sys.WindowsPc.Press(e.PointToScreen(new(e.ActualWidth / 2, e.ActualHeight / 2)));
+            await Settle(350);
+        }
+        async Task Type(string words) { foreach (var c in words) { Sys.WindowsPc.Strike([c]); await Settle(30); } await Settle(200); }
+        async Task Key_(ushort key) { Sys.WindowsPc.Key(key); await Settle(300); }
+        var box = (Box)Id_("composer")!;
+        List<Rect> Parts_() => [.. new[] { "add", "composer", "send" }.Select(i => Id_(i)!).Select(e => e.TransformToAncestor(shell).TransformBounds(new Rect(e.RenderSize)))];
+        string Heights() => string.Join(", ", Parts_().Select(r => $"{r.Top:0.##} to {r.Bottom:0.##}"));
+        bool Level() { var all = Parts_(); return all.All(r => Math.Abs(r.Height - Talk.Composer.Tall_) < 0.01 && Math.Abs(r.Top - all[0].Top) < 0.01); }
+
+        await Click(box, "message box");
+        await Type("On my way");
+        Must(box.Text == "On my way", $"words typed on the keyboard are in the box: “{box.Text}”", log);
+        await Shot("box-one-line");
+        Must(Level(), $"plus, words and Send stand on one line, {Talk.Composer.Tall_} tall: {Heights()}", log);
+        await Type(" :smil");
+        Must(chat.Suggestions.Count > 1 && Id_("suggestions") is not null, $"“:smil” lists what fits: {string.Join(' ', chat.Suggestions.Select(s => s.Id))}", log);
+        await Shot("box-names");
+        await Key_(0x28);
+        await Key_(0x26);
+        await Type("e\r");
+        Must(box.Text == "On my way 😄 ", $"Return takes it: “{box.Text}”", log);
+        await Type(":tada:");
+        Must(box.Text == "On my way 😄 🎉", $"one typed in full becomes it by itself: “{box.Text}”", log);
+        await Shot("box-emoji");
+        Must(Level(), $"and the box is as tall as before: {Heights()}", log);
+        chat.InsertText(string.Concat(Enumerable.Range(2, 7).Select(n => $"\n{n}. नमस्ते 😋 line")));
+        await Shot("box-eight-lines");
+        Must(Math.Abs(box.ActualHeight - (Talk.Composer.Tall_ + 7 * Talk.Composer.Line_)) < 0.01, $"eight lines are eight times as tall: {box.ActualHeight}", log);
+        Must(Parts_().Select(r => Math.Round(r.Bottom, 2)).Distinct().Count() == 1, $"the buttons stay at its foot: {Heights()}", log);
+        box.Text = "";
+
+        foreach (var reply in new[] { false, true })
+        {
+            var with = reply ? ", with a reply above" : "";
+            if (reply) { chat.StartReply(chat.Entries.Last(e => e.Role == "silicon")); await Shot("box-reply"); }
+            async Task Line_(string words)
+            {
+                await Click(Id_("add"), "plus");
+                var i = await Until(() => All_().OfType<MenuItem>().Any(m => m.Header as string == words), 4000) ? All_().OfType<MenuItem>().First(m => m.Header as string == words) : null;
+                if (!reply && words == "GIF" && Above<ContextMenu>(i) is { } menu) await Shot("box-plus", only: menu);
+                await Click(i, $"line “{words}” under the plus");
+            }
+            await Line_("Photo or file");
+            var dialog = IntPtr.Zero;
+            Must(await Until(() => (dialog = Titled("Attach files")) != 0, 8000), "plus → Photo or file asks for files" + with, log);
+            if (dialog != 0) Sys.Win.PostMessageW(dialog, 0x10, 0, 0);
+            Must(await Until(() => Titled("Attach files") == 0, 8000), "and goes away again", log);
+            shell.Activate();
+            await Line_("Camera");
+            Must(await Until(() => Under(shell).OfType<TextBlock>().Any(t => t.IsVisible && WordsOf(t).Contains("camera", StringComparison.OrdinalIgnoreCase)) || Named("Take photo") is not null, 12_000), "plus → Camera opens it, or says that there is none" + with, log);
+            shell.CloseSheets();
+            await Line_("From Briefcase");
+            Must(await Until(() => All_().OfType<Box>().Any(b => b.Hint == "Search Briefcase"), 6000), "plus → From Briefcase opens it" + with, log);
+            shell.CloseSheets();
+            await Settle();
+            await Line_("GIF");
+            Must(await Until(() => Named("Sunrise") is not null, 8000) && Id_("pick-emoji") is not null, "plus → GIF opens the picker at its GIFs" + with, log);
+            if (!reply) await Shot("picker-gifs", only: Id_("picker"));
+            await Click(Named("Sunrise"), "GIF");
+            Must(chat.Attachments.Any(a => a.Kind == "gif") && Id_("picker") is null, "and one pressed is in the message" + with, log);
+            foreach (var a in chat.Attachments.ToList()) chat.Detach(a);
+            await Line_("Sticker");
+            Must(await Until(() => All_().Any(e => System.Windows.Automation.AutomationProperties.GetName(e).StartsWith("Send sticker", StringComparison.Ordinal)), 8000), "plus → Sticker opens it at the stickers" + with, log);
+            if (!reply) await Shot("picker-stickers", only: Id_("picker"));
+            await Key_(0x1B);
+            Must(Id_("picker") is null && (chat.Reply is not null) == reply, "Esc closes the picker, and only that" + with, log);
+            await Click(Id_("pick"), "smiley");
+            Must(await Until(() => All_().Any(e => System.Windows.Automation.AutomationProperties.GetName(e).StartsWith("Send sticker", StringComparison.Ordinal)), 8000), "the smiley opens the picker where it was left" + with, log);
+            await Click(Id_("pick-emoji"), "tab of emoji");
+            await Shot(reply ? "picker-reply" : "picker", only: reply ? null : Id_("picker"));
+            await Click(Named("grinning face"), "emoji");
+            Must(box.Text == "😀" && Id_("picker") is not null, $"an emoji pressed is in the box, and the picker stays: “{box.Text}”" + with, log);
+            await Click(Id_("pick"), "smiley");
+            Must(await Until(() => Id_("picker") is null, 2000), "the smiley closes it again" + with, log);
+            box.Text = "";
+        }
+        // By the keyboard alone.
+        Id_("add")!.Focus();
+        await Key_(0x20);
+        Must(await Until(() => All_().OfType<MenuItem>().Any(m => m.Header as string == "GIF"), 3000), "the space bar opens the plus as well", log);
+        await Key_(0x1B);
+        chat.CancelReply();
+    }
+
+    private static IntPtr Titled(string title)
+    {
+        var found = IntPtr.Zero;
+        Sys.Win.EnumWindows((h, _) =>
+        {
+            var t = new System.Text.StringBuilder(200);
+            Sys.Win.GetWindowTextW(h, t, 200);
+            Sys.Win.GetWindowThreadProcessId(h, out var p);
+            if (p == Environment.ProcessId && t.ToString() == title && Sys.Win.IsWindowVisible(h)) { found = h; return false; }
+            return true;
+        }, 0);
+        return found;
     }
 
     private static void Press_(string name)

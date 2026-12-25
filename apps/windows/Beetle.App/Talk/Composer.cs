@@ -5,14 +5,19 @@ namespace Beetle.App.Talk;
 /// <summary>Where a message is written: words, files, a GIF, a voice note, with "/" and "@" as one types.</summary>
 public sealed class Composer : Grid
 {
+    /// <summary>Everything on the row is as tall, and has the same corner: the buttons, the words while they are one line, and the row of a voice note.</summary>
+    public const double Tall_ = 38, Corner = 14, Line_ = 22;
+    // The card's corner goes around theirs. Windows draws an edge half outside of its corner.
+    private const double Edge = 5, Around = Corner + Edge + 0.5, Glyph = 20;
+
     private readonly Core.Chat _c;
     private readonly ChatView _view;
     private readonly Box _box;
     private readonly Flex _above = Col(8), _suggest = Col(0), _extra = Row(0);
     private readonly Border _suggestBox;
-    private readonly Press _send, _plus, _voice;
+    private readonly Press _send, _plus, _voice, _smile;
     private readonly Border _modelAt = new(), _card, _recordAt = new();
-    private bool _setting;
+    private bool _setting, _composing;
     private int _picked;
     private VoiceRecorder? _recorder;
 
@@ -20,30 +25,52 @@ public sealed class Composer : Grid
     {
         _view = view;
         _c = view.Chat;
-        _box = new Box { Bare = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MaxHeight = 220, MinHeight = 38, FontSize = 15.5, Padding = new(4, 8, 4, 8), VerticalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalContentAlignment = VerticalAlignment.Center, Hint = "Message" }.Id("composer");
+        // Nine lines at most, and then it scrolls.
+        const double pad = (Tall_ - Line_) / 2;
+        _box = new Box { Bare = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MaxHeight = Line_ * 9 + pad * 2, MinHeight = Tall_, FontSize = 15.5, Padding = new(4, pad, 4, pad), VerticalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalContentAlignment = VerticalAlignment.Center, Hint = "Message" }.Id("composer");
+        // An emoji and other scripts come from other fonts, which are taller: a line is as tall with them as without.
+        TextBlock.SetLineHeight(_box, Line_);
+        TextBlock.SetLineStackingStrategy(_box, LineStackingStrategy.BlockLineHeight);
         SpellCheck.SetIsEnabled(_box, true);
-        _box.TextChanged += (_, _) => { if (!_setting) _c.Typed(_box.Text, _box.CaretIndex); Buttons(); };
-        _box.SelectionChanged += (_, _) => { if (!_setting && _box.CaretIndex != _c.Caret) _c.Typed(_box.Text, _box.CaretIndex); };
+        _box.TextChanged += (_, _) => { if (!_setting) Typed(); Buttons(); };
+        _box.SelectionChanged += (_, _) => { if (!_setting) Typed(); };
+        TextCompositionManager.AddPreviewTextInputStartHandler(_box, (_, e) => _composing = e.TextComposition.CompositionText.Length > 0);
+        TextCompositionManager.AddPreviewTextInputUpdateHandler(_box, (_, e) => _composing = e.TextComposition.CompositionText.Length > 0);
+        _box.PreviewTextInput += (_, _) => _composing = false;
         _box.PreviewKeyDown += Keys_;
         DataObject.AddPastingHandler(_box, Pasting);
         CommandManager.AddPreviewCanExecuteHandler(_box, (_, e) => { if (e.Command == ApplicationCommands.Paste && Pasteboard.Try(() => Clipboard.ContainsImage() || Clipboard.ContainsFileDropList())) { e.CanExecute = true; e.Handled = true; } });
         CommandManager.AddPreviewExecutedHandler(_box, (_, e) => { if (e.Command == ApplicationCommands.Paste && PasteFiles()) e.Handled = true; });
-        _plus = IconBtn("plus", "Add", Add, 36, Skin.Second).Id("add");
-        _voice = IconBtn("microphone", "Record a voice note", () => Record(), 36, Skin.Second).Id("voice");
-        _send = new Press { Content = Icon("arrow-up", 18, Skin.White), Background = Skin.Accent, Hover = Skin.B(0x4A72F3), Down = Skin.AccentStrong, Width = 34, Height = 34, Radius = new(11), Margin = new(4, 1, 1, 1) }.Tip("Send").Id("send");
-        _send.Click += (_, _) => Send();
-        _suggestBox = Round(_suggest, Skin.White, 14, new(5), Skin.Line).With(b => { b.Margin = new(0, 0, 0, 6); b.Visibility = Visibility.Collapsed; b.MaxHeight = 320; });
-        var line = Row(2, _plus.Bottom(), _extra.Bottom(), _box.Grow(), _modelAt.Bottom(), _voice.Bottom(), _send.Bottom());
-        _card = Round(Col(0, _above, line), Skin.White, 19, new(5), Skin.Line);
+        _plus = Tool("plus", "Add", Add).Id("add");
+        _voice = Tool("microphone", "Record a voice note", Record).Id("voice");
+        _smile = IconBtn("smiley", "Emoji", () => Pick(null), 30, Skin.Second).Pad(0, 0, 2, (Tall_ - 30) / 2).Id("pick");
+        _send = Go("Send", Send).Id("send");
+        _suggestBox = Round(_suggest, Skin.White, 14, new(5), Skin.Line).With(b => { b.Margin = new(0, 0, 0, 6); b.Visibility = Visibility.Collapsed; b.MaxHeight = 320; }).Id("suggestions");
+        var line = Row(2, _plus.Bottom(), _extra.Bottom(), _box.Grow(), _smile.Bottom(), _modelAt.Bottom(), _voice.Bottom(), _send.Bottom());
+        _card = Round(Col(0, _above, line), Skin.White, Around, new(Edge), Skin.Line).Id("composer-card");
         Children.Add(Col(0, _suggestBox, _recordAt, _card).With(c => { c.MaxWidth = 860; c.Margin = new(22, 0, 22, 16); }));
         _recordAt.Visibility = Visibility.Collapsed;
         InputFromChat();
         Refresh();
         _c.Changed += OnChat;
+        Here.Repo.MeChanged += Refresh;
         Unloaded += (_, _) => { _recorder?.Dispose(); _recorder = null; };
     }
 
-    public void Close() { _c.Changed -= OnChat; _recorder?.Dispose(); _recorder = null; }
+    /// <summary>A button of the row.</summary>
+    public static Press Tool(string icon, string tip, Action go, Brush? ink = null) => OfRow(IconBtn(icon, tip, go, Tall_).With(b => b.Content = Icon(icon, Glyph, ink ?? Skin.Second)));
+    /// <summary>As tall as the row, with its corner.</summary>
+    public static Press OfRow(Press b) { (b.MinHeight, b.Radius) = (Tall_, new(Corner)); b.SetResourceReference(FocusVisualStyleProperty, "FocusRow"); return b; }
+    private static Press Go(string tip, Action go) => Tool("arrow-up", tip, go, Skin.White).With(b => { b.Background = Skin.Accent; b.Hover = Skin.B(0x4A72F3); b.Down = Skin.AccentStrong; });
+
+    private void Typed()
+    {
+        var plain = _box.SelectionLength == 0 && !_composing;
+        if (_box.Text != _c.Input || _box.CaretIndex != _c.Caret || plain != _was) _c.Typed(_box.Text, _box.CaretIndex, _was = plain);
+    }
+    private bool _was = true;
+
+    public void Close() { _c.Changed -= OnChat; Here.Repo.MeChanged -= Refresh; _recorder?.Dispose(); _recorder = null; }
     public void Focus_() { _box.Focus(); _box.CaretIndex = _box.Text.Length; }
 
     private void OnChat(Part p)
@@ -57,7 +84,16 @@ public sealed class Composer : Grid
     {
         if (_box.Text == _c.Input && _box.CaretIndex == _c.Caret) return;
         _setting = true;
-        _box.Text = _c.Input;
+        // A word that became a name or an emoji is changed alone, so that Undo brings back what was typed.
+        string was = _box.Text, now = _c.Input;
+        int same = 0, end = 0;
+        while (same < Math.Min(was.Length, now.Length) && was[same] == now[same]) same++;
+        while (end < Math.Min(was.Length, now.Length) - same && was[^(end + 1)] == now[^(end + 1)]) end++;
+        // Never half of an emoji.
+        if (same > 0 && char.IsHighSurrogate(now[same - 1])) same--;
+        if (end > 0 && char.IsLowSurrogate(now[^end])) end--;
+        if (IsLoaded && was.Length > 0 && now.Length > 0 && was != now) { _box.Select(same, was.Length - same - end); _box.SelectedText = now[same..^end]; }
+        if (_box.Text != now) _box.Text = now;
         _box.CaretIndex = Math.Clamp(_c.Caret, 0, _box.Text.Length);
         _setting = false;
         Buttons();
@@ -83,12 +119,15 @@ public sealed class Composer : Grid
         if (_c.DraftIssue is { } issue) _above.Children.Add(Tiny(issue, Skin.Warn).Pad(10, 3, 0, 0));
         _extra.Children.Clear();
         var mine = _c.Interface.Now.At("composer").ToList();
-        foreach (var a in mine.Take(3)) _extra.Children.Add(ChatView.ActionButton(a, () => _view.Run(a)));
-        if (mine.Count > 3) { Press more = null!; more = IconBtn("dots-three", "More", () => Menu([.. mine.Skip(3).Select(a => (object)Item(a.Label, Skin.HasIcon(a.Icon) ? a.Icon : null, () => _view.Run(a)))]).Open(more, true), 36, Skin.Second); _extra.Children.Add(more); }
+        foreach (var a in mine.Take(3)) _extra.Children.Add(ChatView.ActionButton(a, () => _view.Run(a), true));
+        if (mine.Count > 3) { Press more = null!; more = Tool("dots-three", "More", () => Menu([.. mine.Skip(3).Select(a => (object)Item(a.Label, Skin.HasIcon(a.Icon) ? a.Icon : null, () => _view.Run(a)))]).Open(more, true)); _extra.Children.Add(more); }
         var (names, def) = _c.Models();
         _modelAt.Child = _c is { Silicon: true, Guest: false } && names.Count > 1 && Can("model") && _c.Editing is null
-            ? Choice([.. names.Select(n => (n, NiceModel(n)))], _c.Model ?? def, m => _c.Model = m).With(b => { b.Background = Skin.Clear; b.BorderThickness = new(0); b.Margin = new(0, 2, 2, 2); }).Tip("Model").Id("model") : null;
-        _plus.Show(Can("attach") || Can("gif") || Can("emoji"));
+            ? Choice([.. names.Select(n => (n, NiceModel(n)))], _c.Model ?? def, m => _c.Model = m).With(b => { b.Background = Skin.Clear; b.BorderThickness = new(0); OfRow(b); }).Tip("Model").Id("model") : null;
+        _plus.Show(Adds().Any(x => x is not null));
+        var kinds = Kinds_();
+        _smile.Show(kinds.Count > 0);
+        _smile.Tip(kinds.Count > 1 ? "Emoji and GIFs" : kinds.FirstOrDefault()?.Words);
         var accent = Tones.Fill(_c.Interface.Now.Theme.GetValueOrDefault("accent"));
         _send.Background = accent is { } a1 ? Skin.Of(a1) : Skin.Accent;
         _send.Hover = accent is { } a2 ? Skin.Of(Skin.Mix(a2, 0xffffff, 0.12)) : Skin.B(0x4A72F3);
@@ -150,7 +189,7 @@ public sealed class Composer : Grid
         for (var i = 0; i < _c.Suggestions.Count; i++)
         {
             var x = _c.Suggestions[i];
-            var b = Tap(Row(10, x.Who is { } w ? new Avatar(w, 26) : Icon(x.Icon ?? "slash", 17, Skin.Second).With(t => t.Width = 26), Text(x.Title, 14.5, null, FontWeights.Medium, false), Small(x.Detail, null, false).Grow()).Pad(8, 5), () => { _c.Pick(x); _box.Focus(); }).Called(x.Title);
+            var b = Tap(Row(10, x.Who is { } w ? new Avatar(w, 26) : x.Kind == "emoji" ? Emoji.Show(x.Id, 22, x.Image).Pad(2) : Icon(x.Icon ?? "slash", 17, Skin.Second).With(t => t.Width = 26), Text(x.Title, 14.5, null, FontWeights.Medium, false), Small(x.Detail, null, false).Grow()).Pad(8, 5), () => { _c.Pick(x); _box.Focus(); }).Called(x.Title);
             if (i == _picked) b.Background = Skin.Muted;
             _suggest.Children.Add(b);
         }
@@ -159,11 +198,24 @@ public sealed class Composer : Grid
 
     // ---------- files ----------
 
-    private void Add() => Menu(
+    private void Add() => Menu(Adds()).Open(_plus, true);
+
+    private object?[] Adds() =>
+    [
         Can("attach") ? Item("Photo or file", "paperclip", PickFiles) : null, Can("attach") ? Item("Camera", "camera", TakePhoto) : null,
         Can("attach") && !_c.Guest && Here.Repo.Features.Briefcase ? Item("From Briefcase", "briefcase", PickBriefcase) : null,
         Can("gif") && Here.Repo.Features.Gifs ? Item("GIF", "gif", PickGif) : null, Can("gif") && Here.Repo.Features.Stickers ? Item("Sticker", "sticker", PickSticker) : null,
-        Can("emoji") ? Item("Emoji", "smiley", PickEmoji) : null).Open(_plus, true);
+    ];
+
+    /// <summary>What the picker has beside each other here: what Beetle offers and the silicon's page does not hide.</summary>
+    private List<Kinds> Kinds_()
+    {
+        var all = new List<Kinds>();
+        if (Can("emoji")) all.Add(new("emoji", "Emoji", _ => Pickers.AllEmoji((e, image) => { _c.InsertText(image is null ? e : e + " "); _box.Focus(); })));
+        if (Can("gif") && Here.Repo.Features.Gifs) all.Add(new("gif", "GIFs", shut => Pickers.Gifs(g => { shut(); _c.AttachGif(g); _box.Focus(); })));
+        if (Can("gif") && Here.Repo.Features.Stickers) all.Add(new("sticker", "Stickers", shut => Pickers.Stickers(s => { shut(); _c.Send(s); _view.Thread.ToEnd(); _box.Focus(); })));
+        return all;
+    }
 
     public void PickFiles()
     {
@@ -171,10 +223,12 @@ public sealed class Composer : Grid
         if (d.ShowDialog(Here.Shell) == true) Attach(d.FileNames);
     }
 
-    public void PickGif() => Pickers.Gif(_plus, g => { _c.AttachGif(g); _box.Focus(); });
-    public void PickSticker() => Pickers.Sticker(_plus, s => { _c.Send(s); _view.Thread.ToEnd(); _box.Focus(); });
+    /// <summary>The picker, at one of its kinds or where it was left.</summary>
+    public void Pick(string? at) => Pickers.Open(_smile.IsVisible ? _smile : _plus, Kinds_(), at);
+    public void PickGif() => Pick("gif");
+    public void PickSticker() => Pick("sticker");
+    public void PickEmoji() => Pick("emoji");
     public void PickBriefcase() => BriefcaseSheet.Open(link => { _c.AddLink(link); _box.Focus(); });
-    public void PickEmoji() => Pickers.Emoji(_plus, (e, _) => { _c.InsertText(e); _box.Focus(); }, true);
     public void TakePhoto() => CameraSheet.Open(f => { _c.Attach(f, "Photo.jpg", "image/jpeg"); _box.Focus(); });
 
     public void Attach(IEnumerable<string> files)
@@ -221,9 +275,8 @@ public sealed class Composer : Grid
         async void Finish(bool send) { Here.Calls.Changed -= Called; var ms = r.Ms; var f = await r.Finish(); End(); if (f is null || ms < 400) return; _c.Voice(f, ms, send); if (send) _view.Thread.ToEnd(); }
         // The microphone is the call's now. What was said so far is kept, to listen to and send later.
         void Called() { if (_recorder != r) Here.Calls.Changed -= Called; else if (Here.Calls.Busy) Finish(false); }
-        var go = new Press { Content = Icon("arrow-up", 18, Skin.White), Background = Skin.Accent, Hover = Skin.B(0x4A72F3), Down = Skin.AccentStrong, Width = 34, Height = 34, Radius = new(11) }.Tip("Send").Id("voice-send");
-        go.Click += (_, _) => Finish(true);
-        _recordAt.Child = Round(Row(10, IconBtn("trash", "Throw away", () => { r.Dispose(); End(); }, 34, Skin.Soft), dot.At(v: VerticalAlignment.Center), time, bars.Grow(), Btn("Listen first", Kind.Quiet, null, () => Finish(false)), go), Skin.White, 19, new(6), Skin.Line);
+        var go = Go("Send", () => Finish(true)).Id("voice-send");
+        _recordAt.Child = Round(Row(10, Tool("trash", "Throw away", () => { r.Dispose(); End(); }), dot.At(v: VerticalAlignment.Center), time, bars.Grow(), OfRow(Btn("Listen first", Kind.Quiet, null, () => Finish(false))), go), Skin.White, Around, new(Edge), Skin.Line);
         Media.Every(TimeSpan.FromMilliseconds(80), time, () => { time.Text = When.Duration(r.Ms); bars.Add(r.Level); dot.Opacity = r.Ms / 500 % 2 == 0 ? 1 : 0.35; });
         r.Broke += () => Dispatcher.BeginInvoke(() => { if (_recorder == r) { Say.Line("The microphone went away."); Finish(false); } });
         _card.Show(false);

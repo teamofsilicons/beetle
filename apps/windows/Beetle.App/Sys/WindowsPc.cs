@@ -463,6 +463,12 @@ public sealed class WindowsPc : IPc
         Win.GetWindowThreadProcessId(Win.WindowFromPoint(new() { X = (int)at.X, Y = (int)at.Y }), out var p);
         if (p != e.Current.ProcessId && p != w.Pid) throw new PcException("Something else lies over it.");
         StillThere(w);
+        Press(at, right);
+    }
+
+    /// <summary>The mouse goes there and presses what lies there, as a hand would.</summary>
+    internal static void Press(System.Windows.Point at, bool right = false)
+    {
         var (vx, vy, vw, vh) = Screens();
         uint down = right ? 0x8u : 0x2u, up = right ? 0x10u : 0x4u;
         const uint move = 0x1 | 0x8000 | 0x4000;
@@ -486,13 +492,20 @@ public sealed class WindowsPc : IPc
             StillThere(w);
             // Where the letters go may have moved to a password field by itself.
             if (AutomationElement.FocusedElement is { } f && f.Current.IsPassword) throw new PcException("That is for a password. Only the person types those.");
-            var all = piece.SelectMany(c => c is '\r' or '\t'
-                ? new[] { K((ushort)(c == '\r' ? 0x0D : 0x09), 0, 0), K((ushort)(c == '\r' ? 0x0D : 0x09), 0, 2) }
-                : [K(0, c, 4), K(0, c, 4 | 2)]).ToArray();
-            if (Win.SendInput((uint)all.Length, all, System.Runtime.InteropServices.Marshal.SizeOf<Win.INPUT>()) != all.Length) throw new PcException("Windows did not let Beetle type there. The app may run as administrator.");
+            Strike(piece);
             Thread.Sleep(15);
         }
     }
+
+    /// <summary>These letters on the keyboard; Return and Tab as their own keys.</summary>
+    internal static void Strike(IEnumerable<char> letters)
+    {
+        var all = letters.SelectMany(c => c is '\r' or '\t' ? new[] { K((ushort)(c == '\r' ? 0x0D : 0x09), 0, 0), K((ushort)(c == '\r' ? 0x0D : 0x09), 0, 2) } : [K(0, c, 4), K(0, c, 4 | 2)]).ToArray();
+        if (Win.SendInput((uint)all.Length, all, System.Runtime.InteropServices.Marshal.SizeOf<Win.INPUT>()) != all.Length) throw new PcException("Windows did not let Beetle type there. The app may run as administrator.");
+    }
+
+    /// <summary>One key by its number.</summary>
+    internal static void Key(ushort key) { Win.INPUT[] all = [K(key, 0, 0), K(key, 0, 2)]; _ = Win.SendInput(2, all, System.Runtime.InteropServices.Marshal.SizeOf<Win.INPUT>()); }
 
     private static Win.INPUT K(ushort key, ushort scan, uint flags) => new() { Type = 1, U = new() { Key = new() { Key = key, Scan = scan, Flags = flags } } };
 }
