@@ -256,7 +256,7 @@ private struct LaneView: View {
                 Menu {
                     Button("Thinking and Speed…", action: tune)
                     if lane.custom && lane.resettable { Button("Reset This List…") { m.preview("defaults", only: lane.id) } }
-                } label: { PhIcon(Ph.dotsThree, size: 16, tint: Ui.textMuted).frame(width: 24, height: 24).contentShape(Rectangle()) }
+                } label: { PhIcon(Ph.dotsThree, size: 16, tint: Ui.textMuted).frame(width: 24, height: 24).contentShape(Rectangle()).aloneInMenu() }
                     .plainMenu().fixedSize().accessibilityLabel("More for \(lane.label)")
             }
             .help(lane.about)

@@ -471,7 +471,7 @@ struct OpenWindowView: View {
                             ForEach(more, id: \.self) { a in
                                 Button { m.press(a) } label: { Label { Text(verbatim: a.label) } icon: { ChatGlyph.image(Ph.named(a.icon) ?? Ph.dotsThree) } }.disabled(a.disabled)
                             }
-                        } label: { PhIcon(Ph.dotsThree, size: 18).frame(width: 30, height: 30) }
+                        } label: { PhIcon(Ph.dotsThree, size: 18).frame(width: 30, height: 30).aloneInMenu() }
                             .menuStyle(.button).buttonStyle(RoundPress()).menuIndicator(.hidden).fixedSize().accessibilityLabel("More")
                     }
                 }

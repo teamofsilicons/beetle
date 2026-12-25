@@ -206,7 +206,7 @@ struct SiliconParts: View {
                 if rest.isEmpty { Text("It has everything") }
                 Divider()
                 Button("Take Back Everything", role: .destructive) { for p in has.keys { mac.take(back: p, from: who.asker) } }
-            } label: { PhIcon(Ph.plus, size: 16).frame(width: 28, height: 28) }
+            } label: { PhIcon(Ph.plus, size: 16).frame(width: 28, height: 28).aloneInMenu() }
                 .menuStyle(.button).buttonStyle(RoundPress()).menuIndicator(.hidden).fixedSize().accessibilityLabel("Allow \(who.name) more")
         }
         .padding(.top, 22).padding(.bottom, 8)

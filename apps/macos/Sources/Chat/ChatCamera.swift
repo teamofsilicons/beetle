@@ -123,7 +123,7 @@ struct ChatCamera: View {
                     if c.cameras.count > 1 && c.recording == nil {
                         Menu {
                             ForEach(c.cameras, id: \.uniqueID) { d in Button(d.localizedName) { c.use(d) } }
-                        } label: { PhIcon(Ph.cameraRotate, size: 18).frame(width: 32, height: 32) }
+                        } label: { PhIcon(Ph.cameraRotate, size: 18).frame(width: 32, height: 32).aloneInMenu() }
                             .menuStyle(.button).buttonStyle(RoundPress()).menuIndicator(.hidden).fixedSize().accessibilityLabel("Camera")
                     }
                 } else {

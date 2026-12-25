@@ -292,7 +292,7 @@ struct ChatComposer: View {
                 } label: { Label { Text(verbatim: "Model: \(m.model ?? ms.def ?? "default")") } icon: { ChatGlyph.image(Ph.brain) } }
             }
         } label: {
-            PhIcon(Ph.plus, size: 18, tint: Ui.secondary).frame(width: 32, height: 32)
+            PhIcon(Ph.plus, size: 18, tint: Ui.secondary).frame(width: 32, height: 32).aloneInMenu()
         }
         .menuStyle(.button).buttonStyle(RoundPress()).menuIndicator(.hidden).fixedSize()
         .help("Attach").accessibilityLabel("Attach")

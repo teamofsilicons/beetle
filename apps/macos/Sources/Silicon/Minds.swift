@@ -284,7 +284,7 @@ struct MindsEditor: View {
                     if i < m.dna.count - 1 { Button("Move Down") { move(m, i, i + 1) } }
                     Divider()
                     Button("Take Out", role: .destructive) { change(m, m.dna.filter { $0.id != p.id }, said: "\(title.prefix(60)) was taken out.", was: m.dna) }
-                } label: { PhIcon(Ph.dotsThree, size: 16, tint: Ui.textMuted).frame(width: 26, height: 26).contentShape(Rectangle()) }
+                } label: { PhIcon(Ph.dotsThree, size: 16, tint: Ui.textMuted).frame(width: 26, height: 26).contentShape(Rectangle()).aloneInMenu() }
                     .plainMenu().fixedSize().disabled(store.locked).padding(.trailing, 10).accessibilityLabel("More for \(title.prefix(60))")
             }
             .opacity(dragging == p.id ? 0.4 : 1)

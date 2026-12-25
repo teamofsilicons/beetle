@@ -218,6 +218,12 @@ struct PhIcon: View {
     }
 }
 
+extension View {
+    /// An icon that is a menu's whole label. Icons are hidden from VoiceOver, and a menu with nothing else in
+    /// its label would be no button to it at all; the name comes from the menu's own `accessibilityLabel`.
+    func aloneInMenu() -> some View { accessibilityHidden(false) }
+}
+
 extension Ph {
     private static let names: [String: String] = {
         guard let url = Bundle.main.url(forResource: "phosphor_names", withExtension: "txt"), let text = try? String(contentsOf: url, encoding: .utf8) else { return [:] }

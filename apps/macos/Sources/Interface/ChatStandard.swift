@@ -145,7 +145,7 @@ struct StandardButtons: View {
             .buttonStyle(RoundPress()).help(a.label).accessibilityLabel(a.label)
         }
         if !rest.isEmpty {
-            Menu { StandardMenu(list: rest, press: press) } label: { PhIcon(Ph.squaresFour, size: 18, tint: Ui.secondary).frame(width: size, height: size).contentShape(Rectangle()) }
+            Menu { StandardMenu(list: rest, press: press) } label: { PhIcon(Ph.squaresFour, size: 18, tint: Ui.secondary).frame(width: size, height: size).contentShape(Rectangle()).aloneInMenu() }
                 .plainMenu().fixedSize().accessibilityLabel("More from your silicon")
         }
     }

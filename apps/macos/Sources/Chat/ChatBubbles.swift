@@ -203,7 +203,7 @@ struct ChatMessageRow: View, Equatable {
                     }
             }
             if acts.contains(.reply) { IconBtn(Ph.arrowBendUpLeft, "Reply", tint: Ui.textMuted, size: 26) { on.act(.reply, e) } }
-            Menu { menu } label: { PhIcon(Ph.dotsThree, size: 16, tint: Ui.textMuted).frame(width: 26, height: 26) }
+            Menu { menu } label: { PhIcon(Ph.dotsThree, size: 16, tint: Ui.textMuted).frame(width: 26, height: 26).aloneInMenu() }
                 .menuStyle(.button).buttonStyle(RoundPress()).menuIndicator(.hidden).fixedSize().accessibilityLabel("More")
         }
         .opacity((over || picking) && !selecting ? 1 : 0)

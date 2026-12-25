@@ -197,7 +197,7 @@ struct AccountCard: View {
                     Button("Rename") { startNaming() }
                     Divider()
                     Button("Remove…", role: .destructive, action: remove)
-                } label: { PhIcon(Ph.dotsThree, size: 16, tint: Ui.textMuted).frame(width: 24, height: 24).contentShape(Rectangle()) }
+                } label: { PhIcon(Ph.dotsThree, size: 16, tint: Ui.textMuted).frame(width: 24, height: 24).contentShape(Rectangle()).aloneInMenu() }
                     .plainMenu().fixedSize().accessibilityLabel("More for \(account.name)")
             }
             if account.named, let plan = account.plan, !plan.isBlank { Text(verbatim: plan).type(Txt.tiny) }
