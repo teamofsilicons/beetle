@@ -135,9 +135,18 @@ public sealed class App(Places places, string[] args) : Application
     {
         Here.Repo.StartFeed();
         Here.Pc.Start();
-        Here.Do(async () => await Here.Calls.WhoRings(await Task.Run(() => WindowsPc.Installed().Any(a => a.Name.Equals("Silicon Ring", StringComparison.OrdinalIgnoreCase)))));
+        WhoRings();
         Here.Hub.Outbox.Later();
         Clocks.Plan();
+    }
+
+    private static DateTime _askedWhoRings;
+    /// <summary>Ring's own app may have been installed, removed, signed in or silenced since: asked again as they come back to Beetle or the PC wakes, a few minutes apart.</summary>
+    public static void WhoRings(int apart = 0)
+    {
+        if (!Here.Repo.SignedIn || DateTime.UtcNow - _askedWhoRings < TimeSpan.FromMinutes(apart)) return;
+        _askedWhoRings = DateTime.UtcNow;
+        Here.Do(async () => await Here.Calls.WhoRings(await Task.Run(() => WindowsPc.Installed().Any(a => a.Name.Equals("Silicon Ring", StringComparison.OrdinalIgnoreCase)))));
     }
 
     public static async Task SignOut()
@@ -177,7 +186,7 @@ public sealed class App(Places places, string[] args) : Application
     }
 
     private void Locks(object s, SessionSwitchEventArgs e) { if (e.Reason is SessionSwitchReason.SessionLock or SessionSwitchReason.SessionUnlock) { PcFacts.Locked = e.Reason == SessionSwitchReason.SessionLock; Dispatcher.BeginInvoke(() => _ = Here.Pc.Register()); } }
-    private void Wakes(object s, PowerModeChangedEventArgs e) { if (e.Mode == PowerModes.Resume) Dispatcher.BeginInvoke(async () => { await Task.Delay(2000); Here.Hub.Outbox.Online(); if (Here.Repo.SignedIn) await Here.Repo.Load(); }); }
+    private void Wakes(object s, PowerModeChangedEventArgs e) { if (e.Mode == PowerModes.Resume) Dispatcher.BeginInvoke(async () => { await Task.Delay(2000); Here.Hub.Outbox.Online(); WhoRings(); if (Here.Repo.SignedIn) await Here.Repo.Load(); }); }
 
     protected override void OnExit(ExitEventArgs e)
     {

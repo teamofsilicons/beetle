@@ -96,6 +96,8 @@ public sealed class Interface(Api api, string at)
     /// <summary>A value it keeps changed: which one.</summary>
     public event Action<string>? Kept;
     public event Action<string>? Said;
+    /// <summary>What the person calls someone, by id.</summary>
+    public Func<string, string?>? NameOf { get; init; }
 
     public async Task Load()
     {
@@ -186,6 +188,7 @@ public sealed class Interface(Api api, string at)
                 var r = await api.Post($"{at}/custom/tap", body);
                 foreach (var (k, v) in r["storage"].Fields) { var mark = r["marks"].Lo(k) ?? 0; if (mark >= Mark(k)) Set(k, v, mark); }
                 if (r["told"].Flag == false && r.Said("why") is { } why) Said?.Invoke(why);
+                else if (r.B("later")) Said?.Invoke($"{(r.Said("by") is { } by ? NameOf?.Invoke(by) : null) ?? "The silicon"} is starting. It will hear this.");
                 return;
             }
             // The same id again does nothing twice.

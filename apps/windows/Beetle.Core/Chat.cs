@@ -197,7 +197,7 @@ public sealed class Chat
         Key = key;
         Handle = HandleOf(key);
         Base = PathOf(key);
-        Interface = new Interface(hub.Api, Base);
+        Interface = new Interface(hub.Api, Base) { NameOf = id => Named(id) };
         Interface.Changed += () => Tell(Part.Custom);
         Owner = hub.Session.Current;
         Item = Repo.Item(key);

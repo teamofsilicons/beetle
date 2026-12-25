@@ -47,11 +47,25 @@ public class InterfaceTests
         b.On("GET", "/api/chats/x/custom", J.Obj(("version", 3), ("scope", "group"), ("readAt", 10), ("standard", Examples()[1]), ("storage", J.Obj(("todos", J.Arr(J.Obj(("id", "r1"), ("text", "Hall"), ("checked", false))))))));
         Pump.Run(async () =>
         {
-            var i = new Interface(hub.Api, "/api/chats/x");
+            var i = new Interface(hub.Api, "/api/chats/x") { NameOf = id => id == "si:scout" ? "Scout" : null };
             await i.Load();
             await what(i, b, i.Now.Panel("todos")!);
         });
     }
+
+    [Fact]
+    public void A_silicon_that_does_not_hear_a_tap_yet_or_at_all_is_said() => With(async (i, b, p) =>
+    {
+        var said = new List<string>();
+        i.Said += said.Add;
+        b.On("POST", "/api/chats/x/custom/tap", _ => J.Obj(("ok", true), ("told", true), ("later", true), ("by", "si:scout")));
+        await i.Tap(p, "any");
+        b.On("POST", "/api/chats/x/custom/tap", _ => J.Obj(("ok", true), ("told", false), ("why", "Scout is off.")));
+        await i.Tap(p, "any");
+        b.On("POST", "/api/chats/x/custom/tap", _ => J.Obj(("ok", true), ("told", true), ("by", "si:scout")));
+        await i.Tap(p, "any");
+        Assert.Equal(["Scout is starting. It will hear this.", "Scout is off."], said);
+    });
 
     [Fact]
     public void A_list_changes_at_once_and_then_as_Beetle_says() => With(async (i, b, p) =>

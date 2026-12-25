@@ -442,13 +442,13 @@ public sealed class Repo(Hub hub)
         if (key.StartsWith("c:", StringComparison.Ordinal) && RequestOf(key[2..]) is { } inv) { Invitations = Invitations.Where(i => i.Key != inv.Key).ToList(); InvitationsChanged?.Invoke(); _ = LoadRail(); }
     }
 
-    /// <summary>An invitation answered: it leaves the list at once; Beetle's refusal puts it back.</summary>
     /// <summary>The request that a chat is, while it waits for an answer.</summary>
     public Invitation? RequestOf(string? cid) => cid is null ? null : Invitations.FirstOrDefault(i => i.Kind == "request" && (i.Cid ?? i.Id) == cid);
 
     /// <summary>Someone let in, who could be saved under the name they go by.</summary>
     public event Action<Who>? LetIn;
 
+    /// <summary>An invitation answered: it leaves the list at once; Beetle's refusal puts it back.</summary>
     public async Task<string?> Answer(Invitation inv, bool accept)
     {
         var was = Invitations;
