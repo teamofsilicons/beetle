@@ -35,7 +35,16 @@ public static class Make
 
     public static Flex Col(double gap, params UIElement?[] c) => Fill(new Flex { Down = true, Gap = gap }, c);
     public static Flex Row(double gap, params UIElement?[] c) => Fill(new Flex { Gap = gap }, c);
-    public static T Fill<T>(T p, IEnumerable<UIElement?> c) where T : Panel { foreach (var x in c) if (x is not null) p.Children.Add(x); return p; }
+    public static T Fill<T>(T p, IEnumerable<UIElement?> c) where T : Panel
+    {
+        foreach (var x in c)
+        {
+            // One that a page keeps while it is drawn again leaves where it was first.
+            if (x is FrameworkElement { Parent: Panel was }) was.Children.Remove(x);
+            if (x is not null) p.Children.Add(x);
+        }
+        return p;
+    }
 
     public static T Grow<T>(this T e) where T : UIElement { Flex.SetGrow(e, true); return e; }
     public static T With<T>(this T e, Action<T> how) { how(e); return e; }
