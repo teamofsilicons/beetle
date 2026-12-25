@@ -357,7 +357,8 @@ final class ChatModel {
         let version = readVersion
         let last = entries.last?.id
         do {
-            let h = History(try await api.get("\(base)/chat"))
+            // Read again with nobody there to see it (a feed that came back, an empty desk), it stays unread.
+            let h = History(try await api.get("\(base)/chat" + (repo.seeing(key) ? "" : "?peek=1")))
             guard version == readVersion, !Task.isCancelled else { return }
             // A live arrival or deletion overtook this request. Read again from the new end.
             if entries.last?.id != last {

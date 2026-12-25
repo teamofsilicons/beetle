@@ -222,7 +222,9 @@ enum Apps {
         usleep(150_000)
         let at = CGPoint(x: p.x + s.width / 2, y: p.y + s.height / 2)
         guard AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(at.x), Float(at.y), &there) == .success, let there, AXUIElementGetPid(there, &owner) == .success, owner == pid else { throw No(what: "Something else is in front of it.") }
-        for t in [CGEventType.leftMouseDown, .leftMouseUp] { CGEvent(mouseEventSource: nil, mouseType: t, mouseCursorPosition: at, mouseButton: .left)?.post(tap: .cghidEventTap) }
+        // Into the session, not as a mouse would: nobody is at the Mac because a silicon clicked (AtDesk.idle).
+        let hand = CGEventSource(stateID: .privateState)
+        for t in [CGEventType.leftMouseDown, .leftMouseUp] { CGEvent(mouseEventSource: hand, mouseType: t, mouseCursorPosition: at, mouseButton: .left)?.post(tap: .cgSessionEventTap) }
     }
 
     /// Typed to that app alone, whatever comes to the front meanwhile.

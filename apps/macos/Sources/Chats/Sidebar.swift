@@ -88,7 +88,7 @@ struct Sidebar: View {
                         Divider()
                         Button("Hidden Chats") { nav.over = .hidden }
                     }
-                } label: { PhIcon(Ph.notePencil, size: 18, tint: Ui.secondary).frame(width: 30, height: 30) }
+                } label: { PhIcon(Ph.notePencil, size: 18, tint: Ui.secondary).frame(width: 30, height: 30).aloneInMenu() }
                 .menuStyle(.button).buttonStyle(RoundPress()).menuIndicator(.hidden).fixedSize()
                 .help("New chat, group or silicon")
                 .accessibilityLabel("New")
@@ -323,6 +323,64 @@ func stateTone(_ state: String?) -> Color? {
     }
 }
 
+/// How a silicon is, as a dot: green while it is there, blue and breathing while it works. Only the dot looks at what
+/// it does, so nothing around it is drawn again for that.
+struct StateDot: View {
+    var state: String?
+    var handle: String?
+    var size: CGFloat = 9
+    /// The ground it is cut out of, when it sits on a picture.
+    var on: Color?
+
+    var body: some View {
+        let does = Beetle.repo.doing(handle, state: state)
+        if does != nil || stateTone(state) != nil {
+            Group {
+                if does != nil { Breathing(color: NSColor(Ui.accent)) } else { Circle().fill(stateTone(state) ?? .clear) }
+            }
+            .frame(width: size, height: size)
+            .padding(on == nil ? 0 : 2).background(on ?? .clear, in: Circle())
+            .help(does ?? "")
+        }
+    }
+}
+
+/// Says what a silicon does with the row or line it is on.
+struct DoesNow: ViewModifier {
+    var state: String?
+    var handle: String?
+    func body(content: Content) -> some View { content.accessibilityValue(Beetle.repo.doing(handle, state: state) ?? "") }
+}
+
+/// A dot that breathes, drawn by the system's own compositor: it costs Beetle nothing while it goes on.
+private struct Breathing: NSViewRepresentable {
+    @Environment(\.accessibilityReduceMotion) private var still
+    var color: NSColor
+
+    func makeNSView(context: Context) -> Dot { let v = Dot(); v.color = color; v.still = still; return v }
+    func updateNSView(_ v: Dot, context: Context) { v.still = still }
+
+    final class Dot: NSView {
+        var color = NSColor.controlAccentColor
+        var still = false { didSet { if still != oldValue { go() } } }
+        override var wantsUpdateLayer: Bool { true }
+        override init(frame: NSRect) { super.init(frame: frame); wantsLayer = true }
+        required init?(coder: NSCoder) { nil }
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        override func updateLayer() { layer?.backgroundColor = color.cgColor; layer?.cornerRadius = min(bounds.width, bounds.height) / 2 }
+        override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); go() }
+
+        private func go() {
+            layer?.removeAnimation(forKey: "breath")
+            guard !still, window != nil else { return }
+            let a = CABasicAnimation(keyPath: "opacity")
+            a.fromValue = 1; a.toValue = 0.35; a.duration = 1.1; a.autoreverses = true; a.repeatCount = .infinity
+            a.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            layer?.add(a, forKey: "breath")
+        }
+    }
+}
+
 struct ChatRow: View {
     var item: RailItem
     var draft: String?
@@ -344,15 +402,14 @@ struct ChatRow: View {
             .background(on ? Ui.accentSubtle : .clear, in: Squircle(11))
             .accessibilityLabel("\(item.name)\(item.pin != nil ? ", pinned" : "")\(item.request ? ", new" : "")\(item.muted ? ", muted" : ""). \(draft != nil ? "Draft. " : "")\(words)\(item.unread > 0 ? ". \(item.unread) unread" : "")")
             .accessibilityAddTraits(on ? .isSelected : [])
+            .modifier(DoesNow(state: item.state, handle: item.isSilicon ? item.handle : nil))
     }
 
     private var row: some View {
         HStack(spacing: 10) {
             Avatar(item.who, size: 40, group: item.isGroup)
                 .overlay(alignment: .bottomTrailing) {
-                    if item.isSilicon, let c = stateTone(item.state) {
-                        Circle().fill(c).frame(width: 9, height: 9).padding(2).background(on ? Ui.accentSubtle : Ui.canvas, in: Circle())
-                    }
+                    if item.isSilicon { StateDot(state: item.state, handle: item.handle, on: on ? Ui.accentSubtle : Ui.canvas) }
                 }
             VStack(alignment: .leading, spacing: 1) {
                 HStack(alignment: .firstTextBaseline, spacing: 5) {

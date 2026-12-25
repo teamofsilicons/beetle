@@ -1,4 +1,4 @@
-import AVFAudio
+import AVFoundation
 import Foundation
 import LiveKit
 import os
@@ -8,8 +8,8 @@ private let callLogger = Logger(subsystem: "com.teamofsilicons.beetle", category
 /// A line in the log about a call (Console, under Beetle's subsystem).
 func callLog(_ text: String) { callLogger.info("\(text, privacy: .public)") }
 
-/// This Mac's audio on a call: a LiveKit room with one published microphone track that hears
-/// everyone else, as Silicon Ring's own app does it.
+/// This Mac's part of a call's LiveKit room: one published microphone, the camera while the carbon wants
+/// it on, and everyone else's sound and cameras, as Silicon Ring's own app does it.
 @MainActor
 final class CallMedia: NSObject {
     enum State: Equatable {
@@ -25,6 +25,12 @@ final class CallMedia: NSObject {
     var onTaken: (() -> Void)?
     /// The microphone could not start for lack of access (true), or has started since (false).
     var onMicrophoneUnavailable: ((Bool) -> Void)?
+    /// The cameras that are on, by LiveKit identity, without this Mac's own.
+    var onCameras: (([String: CameraFeed]) -> Void)?
+    /// This Mac's camera started; nil once it is off.
+    var onOwnCamera: ((OwnCamera?) -> Void)?
+    /// The camera could not start, or was unplugged, and is off again.
+    var onCameraFailed: ((CameraTrouble) -> Void)?
 
     private(set) var state: State = .idle {
         didSet { if state != oldValue { onState?(state) } }
@@ -40,10 +46,36 @@ final class CallMedia: NSObject {
     /// goes, until the microphone is published.
     private var preroll: CallPreroll?
     private var prerollTo: String?
+    /// The carbon wants the camera on; it runs, published and not muted.
+    private var cameraWanted = false
+    private var cameraRuns = false
+    /// Published when the camera first starts, with the camera it shows. Off mutes it, which stops the camera itself too.
+    private var cameraTrack: LocalVideoTrack?
+    /// One that is still starting: its light is on already.
+    private var cameraStarting: LocalVideoTrack?
+    private var cameraID: String?
+    private var cameraWork: Task<Void, Never>?
+
+    override init() {
+        super.init()
+        NotificationCenter.default.addObserver(forName: AVCaptureDevice.wasDisconnectedNotification, object: nil, queue: .main) { [weak self] n in
+            guard let id = (n.object as? AVCaptureDevice)?.uniqueID else { return }
+            MainActor.assumeIsolated { self?.unplugged(id) }
+        }
+        NotificationCenter.default.addObserver(forName: AVCaptureSession.runtimeErrorNotification, object: nil, queue: .main) { [weak self] n in
+            let s = (n.object as? AVCaptureSession).map(ObjectIdentifier.init)
+            MainActor.assumeIsolated { self?.broke(s) }
+        }
+    }
 
     /// No microphone until access is decided: LiveKit would ask for it itself while the app is on
     /// screen, over the recording notice. Calls asks after the notice, then retries.
-    private static var micUndecided: Bool { AVAudioApplication.shared.recordPermission == .undetermined }
+    private static var micUndecided: Bool {
+        #if DEBUG
+        if Calls.noMic { return true }
+        #endif
+        return AVAudioApplication.shared.recordPermission == .undetermined
+    }
 
     var localIdentity: String? { room?.localParticipant.identity?.stringValue }
 
@@ -51,11 +83,19 @@ final class CallMedia: NSObject {
     /// published for speech quality: the platform's echo cancellation, noise suppression and gain
     /// control (Apple's voice processing), Opus at 32 kbps rather than LiveKit's 24 kbps speech preset,
     /// redundant audio (RED) against packet loss, and no DTX, which clips the start of words.
+    ///
+    /// The camera goes out as VP8, which every client can show, in layers up to 1280x720 at 30. Adaptive stream
+    /// asks for others at the size they are shown, and for nothing while they are not; dynacast stops the layers
+    /// nobody watches. Where the line is thin the sound comes first.
     private static var roomOptions: RoomOptions {
         RoomOptions(
+            defaultCameraCaptureOptions: cameraOptions,
             defaultAudioCaptureOptions: AudioCaptureOptions(echoCancellation: true, autoGainControl: true, noiseSuppression: true),
-            defaultAudioPublishOptions: AudioPublishOptions(encoding: AudioEncoding(maxBitrate: 32_000), dtx: false, red: true))
+            defaultVideoPublishOptions: VideoPublishOptions(encoding: VideoEncoding(maxBitrate: 1_700_000, maxFps: 30, bitratePriority: .low, networkPriority: .low), simulcast: true, preferredCodec: .vp8),
+            defaultAudioPublishOptions: AudioPublishOptions(encoding: AudioEncoding(maxBitrate: 32_000, bitratePriority: .high, networkPriority: .high), dtx: false, red: true),
+            adaptiveStream: true, dynacast: true, suspendLocalVideoTracksInBackground: false)
     }
+    private static var cameraOptions: CameraCaptureOptions { CameraCaptureOptions(device: CallCameras.device, position: .front, dimensions: .h720_169, fps: 30) }
 
     func connect(_ grant: MediaGrant, muted: Bool) async throws {
         await disconnect()
@@ -76,6 +116,7 @@ final class CallMedia: NSObject {
             // alone the room this instance carries now.
             guard self.room === room else { throw CancellationError() }
             state = .connected
+            lookForCameras()
             try await publishMicrophoneOrRemember(room, muted: muted)
             guard self.room === room else { throw CancellationError() }
         } catch {
@@ -198,11 +239,157 @@ final class CallMedia: NSObject {
         prerollTo = nil
         preroll?.discard()
         preroll = nil
-        guard let room else { return }
+        cameraWanted = false
+        let lit = forgetCameras()
+        guard let room else { await Self.stop(lit); return }
         self.room = nil
         generation += 1
         state = .idle
+        // The camera's light goes out at once, whatever the room takes to close.
+        async let dark: Void = Self.stop(lit)
         await room.disconnect()
+        await dark
+    }
+
+    private static func stop(_ cameras: [LocalVideoTrack]) async { for c in cameras { _ = try? await c.stop() } }
+
+    // ---------- the camera ----------
+
+    /// Turns this Mac's camera on or off, once the room is joined. Access to it was given already.
+    func setCamera(_ on: Bool) { cameraWanted = on; bringCamera() }
+
+    /// Another camera was chosen: it takes over from the one that runs.
+    func changeCamera() async {
+        guard cameraRuns, let track = cameraTrack else { return }
+        #if DEBUG
+        if FakeCamera.used { cameraID = CallCameras.chosen; return }
+        #endif
+        do {
+            _ = try await (track.capturer as? CameraCapturer)?.set(options: Self.cameraOptions)
+            cameraID = CallCameras.chosen
+        } catch {
+            callLog("the camera could not be changed: \(error)")
+            guard cameraTrack === track else { return }
+            cameraWanted = false
+            bringCamera()
+            onCameraFailed?(CameraTrouble(error))
+        }
+        // Over, or off, while it was changed: whatever that started again is stopped.
+        if cameraTrack !== track || !cameraRuns { try? await track.stop() }
+    }
+
+    private func unplugged(_ id: String) {
+        guard cameraRuns, id == cameraID else { return }
+        cameraWanted = false
+        bringCamera()
+        onCameraFailed?(.unplugged)
+    }
+
+    private func broke(_ session: ObjectIdentifier?) {
+        guard cameraRuns, let session, (cameraTrack?.capturer as? CameraCapturer).map({ ObjectIdentifier($0.captureSession) }) == session else { return }
+        cameraWanted = false
+        bringCamera()
+        onCameraFailed?(.busy)
+    }
+
+    /// Brings the camera to what is wanted, a step at a time: what changes while it starts or stops is seen when that is done.
+    private func bringCamera() {
+        guard cameraWork == nil else { return }
+        cameraWork = Task {
+            while let room, cameraRuns != cameraWanted {
+                if cameraRuns {
+                    cameraRuns = false
+                    onOwnCamera?(nil)
+                    do { try await cameraTrack?.mute() } catch { callLog("the camera could not be stopped: \(error)"); try? await cameraTrack?.stop() }
+                } else {
+                    // Nothing can be published while it reconnects: `handleConnection` comes back to it.
+                    guard state == .connected else { break }
+                    do {
+                        try await startCamera(in: room)
+                        callLog("camera on")
+                    } catch {
+                        callLog("the camera did not start: \(error)")
+                        guard room === self.room else { continue }
+                        cameraRuns = false
+                        onOwnCamera?(nil)
+                        // Turned off meanwhile: no failure.
+                        guard cameraWanted, state == .connected else { continue }
+                        cameraWanted = false
+                        onCameraFailed?(CameraTrouble(error))
+                    }
+                }
+            }
+            cameraWork = nil
+        }
+    }
+
+    /// The camera runs, and its first picture is there, before its track is published: LiveKit publishes one
+    /// track at a time, and a mute pressed meanwhile must not wait for a camera.
+    private func startCamera(in room: Room) async throws {
+        if let track = cameraTrack, cameraID == CallCameras.chosen {
+            try await track.unmute()
+            guard room === self.room else { try? await track.stop(); return }
+            cameraRuns = true
+            onOwnCamera?(OwnCamera(track: track))
+            return
+        }
+        // Another one was chosen, or plugged in, while it was off.
+        if let old = cameraTrack {
+            cameraTrack = nil
+            if let p = room.localParticipant.localVideoTracks.first(where: { $0.track === old }) { try? await room.localParticipant.unpublish(publication: p) }
+        }
+        let id = CallCameras.chosen
+        let track = try await Self.makeCamera()
+        cameraStarting = track
+        defer { if cameraStarting === track { cameraStarting = nil } }
+        do {
+            try await track.start()
+            for _ in 0..<100 where track.capturer.dimensions == nil && room === self.room { try await Task.sleep(for: .milliseconds(50)) }
+            guard room === self.room, cameraWanted else { throw CancellationError() }
+            onOwnCamera?(OwnCamera(track: track))
+            try await room.localParticipant.publish(videoTrack: track)
+        } catch {
+            try? await track.stop()
+            throw error
+        }
+        // Over while it was published: this one belongs to nothing any more.
+        guard room === self.room else { try? await track.stop(); return }
+        cameraTrack = track
+        cameraID = id
+        cameraRuns = true
+        #if DEBUG
+        if FakeCamera.trouble == .unplugged { Task { try? await Task.sleep(for: .seconds(6)); if let id { unplugged(id) } } }
+        #endif
+    }
+
+    private static func makeCamera() async throws -> LocalVideoTrack {
+        #if DEBUG
+        if FakeCamera.used { return try await FakeCamera.track() }
+        #endif
+        guard CallCameras.device != nil else { throw LiveKitError(.deviceNotFound) }
+        return await LocalVideoTrack.createCameraTrack(options: cameraOptions)
+    }
+
+    /// Whose camera is on right now, read from the room itself: the order its events come in never matters.
+    private func lookForCameras() {
+        guard let room else { return }
+        var on: [String: CameraFeed] = [:]
+        for p in room.remoteParticipants.values {
+            guard let id = p.identity?.stringValue, let t = p.videoTracks.first(where: { $0.source == .camera && !$0.isMuted }) else { continue }
+            on[id] = CameraFeed(track: t.track as? VideoTrack)
+        }
+        onCameras?(on)
+    }
+
+    /// The room is gone, and every camera with it. Answers this Mac's own, still to be stopped.
+    private func forgetCameras() -> [LocalVideoTrack] {
+        let own = [cameraTrack, cameraStarting].compactMap { $0 }
+        cameraTrack = nil
+        cameraStarting = nil
+        cameraRuns = false
+        onOwnCamera?(nil)
+        onCameras?([:])
+        return own
     }
 
     private func handleConnection(_ connectionState: ConnectionState, room: Room) {
@@ -211,12 +398,16 @@ final class CallMedia: NSObject {
         case .connected:
             state = .connected
             retryMicrophoneIfAllowed()
+            lookForCameras()
+            bringCamera()
         case .reconnecting: state = .reconnecting
         case .connecting: state = .connecting
         case .disconnected, .disconnecting:
             if state == .connected || state == .reconnecting {
                 self.room = nil
                 state = .disconnected
+                let lit = forgetCameras()
+                Task { await Self.stop(lit) }
                 switch room.disconnectError?.type {
                 case .duplicateIdentity, .participantRemoved: onTaken?()
                 default: onLost?()
@@ -245,6 +436,21 @@ extension CallMedia: RoomDelegate {
         Task { @MainActor [weak self] in
             guard let self, room === self.room else { return }
             self.preroll?.subscribed()
+        }
+    }
+
+    // Any of these can turn somebody's camera on or off.
+    nonisolated func room(_ room: Room, participant: RemoteParticipant, didPublishTrack publication: RemoteTrackPublication) { camerasChanged(room) }
+    nonisolated func room(_ room: Room, participant: RemoteParticipant, didUnpublishTrack publication: RemoteTrackPublication) { camerasChanged(room) }
+    nonisolated func room(_ room: Room, participant: RemoteParticipant, didSubscribeTrack publication: RemoteTrackPublication) { camerasChanged(room) }
+    nonisolated func room(_ room: Room, participant: RemoteParticipant, didUnsubscribeTrack publication: RemoteTrackPublication) { camerasChanged(room) }
+    nonisolated func room(_ room: Room, participant: LiveKit.Participant, trackPublication: TrackPublication, didUpdateIsMuted isMuted: Bool) { camerasChanged(room) }
+    nonisolated func room(_ room: Room, participantDidDisconnect participant: RemoteParticipant) { camerasChanged(room) }
+
+    private nonisolated func camerasChanged(_ room: Room) {
+        Task { @MainActor [weak self] in
+            guard let self, room === self.room else { return }
+            self.lookForCameras()
         }
     }
 }

@@ -9,6 +9,8 @@ enum CallPhase: Sendable { case starting, ringing, joining, on, voicemail, over 
 struct CallFace: Hashable, Identifiable, Sendable {
     var who: Who
     var on: Bool
+    /// Who they are in the call's room.
+    var media: String?
     var id: String { who.uuid ?? who.id }
 }
 
@@ -32,6 +34,10 @@ struct CallUi: Equatable, Sendable {
     var note: String?
     var heard: String?
     var people: [CallFace] = []
+    /// It rang, or was placed, as a video call.
+    var video = false
+    /// A camera has somebody to be seen by: the button for it shows.
+    var canVideo = false
 
     var over: Bool { phase == .over }
     /// Nobody hears this Mac now.
@@ -47,12 +53,15 @@ struct CallElsewhere: Equatable, Sendable {
     var key: String?
     /// Where it is, when that is known ("iPhone 17").
     var device: String?
+    /// On this Mac itself, from before Beetle was started again.
+    var here = false
 }
 
 /// What a call waits to do until the carbon has agreed to the recording notice and the microphone.
 enum CallAsk: Equatable, Sendable {
-    case place(key: String, title: String, who: Who, group: Bool)
-    case answer(Ringing)
+    case place(key: String, title: String, who: Who, group: Bool, video: Bool)
+    /// `camera`: answered with video.
+    case answer(Ringing, camera: Bool)
     /// A call on another device, moved here.
     case move(CallElsewhere)
     /// A call already on, whose microphone was refused.
@@ -92,6 +101,24 @@ final class Calls {
     private(set) var elsewhere: CallElsewhere?
     /// Someone else on the call is speaking right now.
     private(set) var voice = false
+    // (Sending it elsewhere: CallsMoves.swift. The camera: CallsCamera.swift.)
+    /// Their other devices, while a call is on; the one asked to take it; and a call this Mac is asked to take.
+    var devices: [CallDevice] = []
+    var sent: CallOffer?
+    var offered: CallOffer?
+    /// The carbon wants their camera on; it, while it runs; and everyone else's that is on, by who they are in the room.
+    var camera = false
+    var ownCamera: OwnCamera?
+    var cameras: [String: CameraFeed] = [:]
+    var cameraTrouble: CameraTrouble?
+    /// Everyone else who is on the call, a call of two's one too.
+    var faces: [CallFace] = []
+    /// The chats that can be called with video.
+    var videoChats: Set<String> = []
+    /// What of the call is on screen (CallWindow): its window, or the small picture above the other apps.
+    var small = false
+    @ObservationIgnored var askingCamera = false
+    @ObservationIgnored var awake: (any NSObjectProtocol)?
 
     /// A call is going on (ringing out, joining or on).
     var busy: Bool { now.map { !$0.over } ?? false }
@@ -105,15 +132,15 @@ final class Calls {
     private static func from(_ more: KeyValuePairs<String, Any?> = [:]) -> JSON {
         JSON.of(["client": client, "name": Device.name]).merging(JSON.of(more))
     }
-    private static let ringApp = "com.teamofsilicons.ring"
+    static let ringApp = "com.teamofsilicons.ring"
     static var ringInstalled: Bool { NSWorkspace.shared.urlForApplication(withBundleIdentifier: ringApp) != nil }
 
-    @ObservationIgnored private let media = CallMedia()
+    @ObservationIgnored let media = CallMedia()
     @ObservationIgnored private let tones = CallTones.shared
-    @ObservationIgnored private var api: Api { Beetle.api }
+    @ObservationIgnored var api: Api { Beetle.api }
     @ObservationIgnored private var started = false
     /// Each call placed or answered here is a generation; what an older one still does is dropped.
-    @ObservationIgnored private var gen = 0
+    @ObservationIgnored var gen = 0
     @ObservationIgnored private var call: RingCall?
     @ObservationIgnored private var seq = 0
     @ObservationIgnored private var me: RingAccount?
@@ -126,10 +153,10 @@ final class Calls {
     /// A call to a chat with people being placed (its stop route and key): hanging up before Beetle answers stops it ringing more.
     @ObservationIgnored private var placing: (stop: String, key: String)?
     @ObservationIgnored private var expiries: [String: Task<Void, Never>] = [:]
-    @ObservationIgnored private var pretending = false
+    @ObservationIgnored var pretending = false
     /// The calls the carbon is on, wherever, and those they chose to leave where they are.
     @ObservationIgnored private var on: [OnCall] = []
-    @ObservationIgnored private var leftThere: Set<String> = []
+    @ObservationIgnored var leftThere: Set<String> = []
     /// The call (by its generation) that went to another device: it goes on there, so it is never left from here.
     @ObservationIgnored private var letGo = 0
     @ObservationIgnored private var askedWho = Date.distantPast
@@ -156,7 +183,15 @@ final class Calls {
             let heard = ids.contains { $0 != mine }
             if heard != self.voice { self.voice = heard }
         }
-        media.onMicrophoneUnavailable = { [weak self] off in self?.set { $0.micOff = off } }
+        media.onMicrophoneUnavailable = { [weak self] off in
+            #if DEBUG
+            if Calls.noMic { return }
+            #endif
+            self?.set { $0.micOff = off }
+        }
+        media.onCameras = { [weak self] on in self?.cameras = on; self?.videoChanged() }
+        media.onOwnCamera = { [weak self] c in self?.ownCamera = c; self?.videoChanged() }
+        media.onCameraFailed = { [weak self] why in self?.cameraFailed(why) }
         Task { [weak self] in
             for await ev in Beetle.repo.events() { self?.onFeed(ev) }
         }
@@ -164,9 +199,14 @@ final class Calls {
         nc.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
             // Back from System Settings, perhaps with the microphone allowed.
             Task { @MainActor in
+                CallWindow.shared.look()
                 if Beetle.calls.now?.micOff == true { await Beetle.calls.restoreMicrophone(asking: false) }
                 await Beetle.calls.askWhoRings()
             }
+        }
+        // Behind other apps a video call goes small.
+        nc.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { _ in
+            Task { @MainActor in CallWindow.shared.look() }
         }
         for n in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
             NSWorkspace.shared.notificationCenter.addObserver(forName: n, object: nil, queue: .main) { note in
@@ -187,6 +227,9 @@ final class Calls {
         card = nil
         on = []
         elsewhere = nil
+        offered = nil
+        CallAsked.shared.look()
+        videoChats = []
         leftThere = []
         Beetle.prefs.whoRings = nil
         askedWho = .distantPast
@@ -213,6 +256,7 @@ final class Calls {
             for r in ringing where !ids.contains(r.ringid) && !Calls.isPretend(r.ringid) { gone(r.ringid) }
             list.forEach(ringIn)
             heardOn(ev["on"])
+            if ev["offers"].arrayOrNil != nil { offersNow(ev.list("offers", CallOffer.init)) }
             Task { await askWhoRings() }
         case "call.on": heardOn(ev["on"])
         case "call.ring":
@@ -220,7 +264,9 @@ final class Calls {
         case "call.gone":
             if let id = ev.so("ringid") { gone(id) }
         case "call.moved":
-            if let id = ev.so("ringid"), ev.so("client") != Calls.client, id == now?.ringid, busy { movedAway(ev.so("device")) }
+            if let id = ev.so("ringid"), ev.so("client") != Calls.client, id == now?.ringid, busy { movedAway(ev["to"].isObject ? CallDevice(ev["to"]).label : ev.so("device")) }
+        case "call.offer": offerCame(CallOffer(ev["offer"]), here: ev.b("here"))
+        case "call.offer.gone": if let id = ev.so("ringid") { offerGone(id, reason: ev.so("reason"), here: ev.b("here")) }
         default: break
         }
     }
@@ -236,11 +282,8 @@ final class Calls {
     }
 
     /// What of them can be moved here now: only while this Mac is on no call itself.
-    private func offer() {
-        let next = busy ? nil : OnCall.offered(on, client: Calls.client, left: leftThere).map { c in
-            CallElsewhere(ringid: c.ringid, who: c.with, title: c.group ? Calls.namesOf(([c.with] + c.others.filter { $0.id != c.with.id }).map(\.label)) : c.with.label,
-                          group: c.group, key: c.group ? nil : Beetle.repo.items.first { !$0.isGroup && $0.accountId == c.with.id }?.key, device: c.device)
-        }
+    func offer() {
+        let next = busy ? nil : OnCall.offered(on, client: Calls.client, left: leftThere).map(CallElsewhere.init)
         if next != elsewhere { elsewhere = next }
     }
 
@@ -300,12 +343,14 @@ final class Calls {
         guard !r.ringid.isBlank else { return }
         if let n = now, n.ringid == r.ringid, !n.over { return }
         let known = ringing.contains { $0.ringid == r.ringid }
+        // (It comes again when it becomes a video call.)
+        if incoming?.ringid == r.ringid, incoming != r { incoming = r }
         ringing.removeAll { $0.ringid == r.ringid }
         ringing.append(r)
         guard !known, ringsHere else { return }
         expire(r)
         callLog("call \(r.ringid) rings")
-        if !Beetle.foreground || busy || incoming != nil { Beetle.notifier.ringing(r, words: Calls.wordsFor(r)) }
+        if !Beetle.here.looking || busy || incoming != nil { Beetle.notifier.ringing(r, words: Calls.wordsFor(r)) }
         guard !busy, incoming == nil, card == nil else { return }
         incoming = r
         tones.startRingtone()
@@ -328,7 +373,7 @@ final class Calls {
             incoming = nil
             tones.stopRingtone()
         }
-        if case .answer(let a) = card?.ask, a.ringid == ringid { card = nil }
+        if case .answer(let a, _) = card?.ask, a.ringid == ringid { card = nil }
         showWaiting()
         CallWindow.shared.look()
     }
@@ -361,11 +406,12 @@ final class Calls {
     }
 
     /// Answer: the recording notice first if it was never agreed to, then the microphone.
-    func answer(_ r: Ringing) { proceed(.answer(r)) }
-    func answer(ringid: String) { if let r = ringing.first(where: { $0.ringid == ringid }) { answer(r) } }
+    /// The camera opens only when it was answered with video.
+    func answer(_ r: Ringing, camera: Bool = false) { proceed(.answer(r, camera: camera)) }
+    func answer(ringid: String, camera: Bool = false) { if let r = ringing.first(where: { $0.ringid == ringid }) { answer(r, camera: camera) } }
 
     /// Answers a call ringing here; a call on now ends, as answering another does on a phone.
-    private func beginAnswer(_ r: Ringing) {
+    private func beginAnswer(_ r: Ringing, camera: Bool) {
         let inv = r.invitation ?? ringing.first { $0.ringid == r.ringid }?.invitation
         tones.stopRingtone()
         expiries.removeValue(forKey: r.ringid)?.cancel()
@@ -379,8 +425,9 @@ final class Calls {
         ui.ringid = r.ringid
         ui.phase = .joining
         ui.words = "Joining…"
+        ui.video = r.video
         let pretend = Calls.isPretend(r.ringid)
-        begin(ui) { [api] in
+        begin(ui, camera: camera) { [api] in
             if pretend { throw CallPretendSignal() }
             return PlacedCall(try await api.post("/api/calls/\(r.ringid.enc)/answer", Calls.from(["invitation": inv])))
         }
@@ -390,19 +437,22 @@ final class Calls {
 
     /// Calls the chat `key`: a silicon here (`s:`), or the people of a chat (`c:`), one or several.
     /// The first time it asks for Ring's recording notice, then for the microphone.
-    func place(key: String, title: String, who: Who, group: Bool) {
+    func place(key: String, title: String, who: Who, group: Bool, video: Bool = false) {
         if busy {
             // One call at a time: the one that is on comes forward.
             expanded = true
             return
         }
         guard card == nil, incoming == nil else { return }
-        proceed(.place(key: key, title: title, who: who, group: group))
+        proceed(.place(key: key, title: title, who: who, group: group, video: video))
     }
 
     /// The recording notice, the first time; then the microphone; then the call.
-    private func proceed(_ ask: CallAsk) {
+    func proceed(_ ask: CallAsk) {
         guard Beetle.prefs.recordingConsent else { card = .notice(ask); CallWindow.shared.look(); return }
+        #if DEBUG
+        if Calls.noMic { go(ask); return }
+        #endif
         switch AVAudioApplication.shared.recordPermission {
         case .granted:
             go(ask)
@@ -418,16 +468,15 @@ final class Calls {
 
     private func go(_ ask: CallAsk) {
         switch ask {
-        case .place(let key, let title, let who, let group):
+        case .place(let key, let title, let who, let group, let video):
             guard !busy else { expanded = true; return }
-            startPlacing(key: key, title: title, who: who, group: group)
-        case .answer(let r):
+            startPlacing(key: key, title: title, who: who, group: group, video: video)
+        case .answer(let r, let camera):
             // It may have stopped ringing while the notice or the microphone was asked.
             guard ringing.contains(where: { $0.ringid == r.ringid }) else { return }
-            beginAnswer(r)
+            beginAnswer(r, camera: camera)
         case .move(let e):
-            // It may have ended, or moved on, meanwhile.
-            guard !busy, on.contains(where: { $0.ringid == e.ringid && $0.client != Calls.client }) else { return }
+            guard !busy else { expanded = true; return }
             beginMove(e)
         case .answered:
             break
@@ -449,19 +498,23 @@ final class Calls {
         CallWindow.shared.look()
     }
 
-    /// The microphone was refused: macOS lets it be allowed only in System Settings.
-    func openSettings() {
+    /// The microphone or the camera was refused: macOS lets it be allowed only in System Settings.
+    func openSettings(camera: Bool = false) {
         if case .microphone(let ask) = card, ask != .answered { card = nil }
-        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")!)
+        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_\(camera ? "Camera" : "Microphone")")!)
         CallWindow.shared.look()
     }
 
-    private func startPlacing(key: String, title: String, who: Who, group: Bool) {
+    private func startPlacing(key: String, title: String, who: Who, group: Bool, video: Bool) {
         let at = chatPath(key)
         let callKey = UUID().uuidString.lowercased()
         invitation = nil
         let people = group && !key.hasPrefix("s:")
-        begin(CallUi(key: key, title: title, who: who, group: group)) { [weak self, api] in
+        var ui = CallUi(key: key, title: title, who: who, group: group)
+        ui.video = video
+        // They see themselves from the first ring on, as in a mirror, and can turn it off before anyone answers.
+        ui.canVideo = video
+        begin(ui, camera: video) { [weak self, api] in
             let info = try await api.get("\(at)/call")
             if !info.b("available") {
                 #if DEBUG
@@ -474,13 +527,13 @@ final class Calls {
             // A group is rung one person after another while this waits (server/routes-chat.js), as on the desktop.
             if people { self?.placing = ("\(at)/call/stop", callKey) }
             defer { if self?.placing?.key == callKey { self?.placing = nil } }
-            return PlacedCall(try await api.request("POST", "\(at)/call", Calls.from(["key": callKey]), slow: people))
+            return PlacedCall(try await api.request("POST", "\(at)/call", Calls.from(["key": callKey, "video": video ? true : nil]), slow: people))
         }
     }
 
-    private func alive(_ g: Int) -> Bool { g == gen && busy }
+    func alive(_ g: Int) -> Bool { g == gen && busy }
 
-    private func begin(_ ui: CallUi, ask: @escaping () async throws -> PlacedCall) {
+    private func begin(_ ui: CallUi, camera wanted: Bool = false, ask: @escaping () async throws -> PlacedCall) {
         gen += 1
         let g = gen
         call = nil
@@ -493,6 +546,9 @@ final class Calls {
         saidConnected = false
         pretending = false
         card = nil
+        forgetExtras()
+        camera = wanted
+        if offered?.ringid == ui.ringid { offered = nil; CallAsked.shared.look() }
         now = ui
         expanded = true
         Task {
@@ -515,6 +571,11 @@ final class Calls {
                 if !id.isBlank { _ = try? await api.post("/api/calls/\(id.enc)/leave", .object([:])) }
                 return
             }
+            // Moved here: as it was on the device it came from.
+            if let h = placed.handoff {
+                if h.muted { set { $0.muted = true } }
+                if h.camera { camera = true }
+            }
             show(placed.call)
             let missed = placed.notRung.map(\.label).filter { !$0.isBlank }
             if !missed.isEmpty { note("Couldn’t ring \(Calls.namesOf(missed)).") }
@@ -522,6 +583,12 @@ final class Calls {
                 while alive(g) {
                     try? await Task.sleep(for: .milliseconds(1_500))
                     if alive(g) { await look(g) }
+                }
+            }
+            Task {
+                while alive(g) {
+                    if now?.phase == .on { await askDevices() }
+                    try? await Task.sleep(for: .seconds(now?.phase == .on ? 20 : 2))
                 }
             }
             if let grant = placed.media { await join(g, grant) } else { await rejoin(g) }
@@ -546,6 +613,8 @@ final class Calls {
             set { $0.joined = true }
             if let call { show(call) }
             await restoreMicrophone(asking: true)
+            // The voice first; then the camera, if they want it.
+            if alive(g) { await startCamera() }
         } else {
             await rejoin(g)
         }
@@ -586,6 +655,7 @@ final class Calls {
         if ok {
             joinedAt = Date()
             set { $0.joined = true; $0.note = nil }
+            Task { await startCamera() }
         } else {
             lost = true
             note("The audio could not be joined. Hang up and call again.")
@@ -619,6 +689,10 @@ final class Calls {
         call = c
         guard let ui = now, !ui.over else { return }
         let people = seat(c, ui)
+        let there = others(on: c, ui)
+        if there != faces { faces = there }
+        if c.video == true, !ui.video { set { $0.video = true } }
+        defer { videoMay(c.hasEyes(on: there.map(\.who), calling: !ui.incoming && ui.video)) }
         switch c.state {
         case "ringing":
             set { $0.ringid = c.ringid; $0.phase = .ringing; $0.words = "Ringing…"; $0.people = people }
@@ -653,9 +727,8 @@ final class Calls {
 
     /// Who else is on a call of several: joined, or still rung, in the order they were rung.
     private func seat(_ c: RingCall, _ ui: CallUi) -> [CallFace] {
+        if me == nil { me = whoIAm(c, ui) }
         guard c.invitations.count >= 2 else { return [] }
-        func keyOf(_ a: RingAccount?) -> String { a?.uuid ?? a?.id ?? "" }
-        if me == nil { me = ui.incoming ? c.invitations.first { $0.invitationId == invitation }?.to : c.createdBy }
         var seen: Set<String> = []
         var out: [CallFace] = []
         for a in [c.createdBy] + c.invitations.map(\.to) {
@@ -671,6 +744,22 @@ final class Calls {
         return out
     }
 
+    private func keyOf(_ a: RingAccount?) -> String { a?.uuid ?? a?.id ?? "" }
+
+    /// The carbon themself on `c`: by their account, else as whoever placed it or was rung here.
+    private func whoIAm(_ c: RingCall, _ ui: CallUi) -> RingAccount? {
+        let mine = Beetle.repo.me?.account?.id
+        return ([c.createdBy] + c.invitations.map(\.to) + c.participants.map(\.account)).compactMap { $0 }.first { $0.id == mine }
+            ?? (ui.incoming ? c.invitations.first { $0.invitationId == invitation }?.to : c.createdBy)
+    }
+
+    /// Everyone else who is on it now, each with who they are in its room.
+    private func others(on c: RingCall, _ ui: CallUi) -> [CallFace] {
+        var seen: Set<String> = [keyOf(me)]
+        return c.participants.filter { $0.state == "joined" && !keyOf($0.account).isEmpty && seen.insert(keyOf($0.account)).inserted }
+            .map { CallFace(who: $0.account.who, on: true, media: $0.media) }
+    }
+
     // ---------- on the call ----------
 
     func setMuted(_ on: Bool) {
@@ -684,6 +773,9 @@ final class Calls {
     /// Publishes a microphone that had no access when the call was joined : asks for access if that was never decided, and says so if it was refused.
     fileprivate func restoreMicrophone(asking: Bool) async {
         guard busy else { return }
+        #if DEBUG
+        if Calls.noMic { return }
+        #endif
         switch AVAudioApplication.shared.recordPermission {
         case .granted:
             await media.retryMicrophone()
@@ -702,7 +794,21 @@ final class Calls {
         hangUp()
     }
 
-    private func hangUp() {
+    /// Beetle quits: Ring is told before it does, for as long as that takes a moment.
+    func leaveForGood() async {
+        guard busy else { return }
+        let ringid = call?.ringid ?? now?.ringid, asked = !pretending
+        gen += 1
+        finish("Call ended", here: true)
+        await withTaskGroup(of: Void.self) { t in
+            t.addTask { [api] in if asked, let ringid { _ = try? await api.post("/api/calls/\(ringid.enc)/leave", .object([:])) } }
+            t.addTask { try? await Task.sleep(for: .seconds(2)) }
+            await t.next()
+            t.cancelAll()
+        }
+    }
+
+    func hangUp() {
         guard let ui = now, !ui.over else { return }
         let ringid = call?.ringid ?? ui.ringid
         let wasPretend = pretending
@@ -733,6 +839,7 @@ final class Calls {
         now = ui
         voice = false
         pretending = false
+        forgetExtras()
         if case .answered = card?.ask { card = nil }
         let id = ui.id
         offer()
@@ -746,13 +853,35 @@ final class Calls {
 
     private func note(_ text: String?) { set { $0.note = text } }
 
-    private func set(_ change: (inout CallUi) -> Void) {
+    /// A line on the call's screen that goes by itself.
+    func say(_ text: String?) {
+        guard let text else { return }
+        note(text)
+        Task {
+            try? await Task.sleep(for: .seconds(5))
+            if now?.note == text { note(nil) }
+        }
+    }
+
+    /// What goes with one call and no other: its camera, who was asked to take it.
+    private func forgetExtras() {
+        camera = false
+        ownCamera = nil
+        cameras = [:]
+        cameraTrouble = nil
+        faces = []
+        sent = nil
+        devices = []
+        videoChanged()
+    }
+
+    func set(_ change: (inout CallUi) -> Void) {
         guard var ui = now, !ui.over else { return }
         change(&ui)
         if ui != now { now = ui }
     }
 
-    private func background(_ work: @escaping @Sendable () async -> Void) { Task { await work() } }
+    func background(_ work: @escaping @Sendable () async -> Void) { Task { await work() } }
 
     // ---------- words ----------
 
@@ -779,8 +908,9 @@ final class Calls {
     /// What an incoming call's screen says under the caller's name.
     static func wordsFor(_ r: Ringing) -> String {
         let others = r.others.map { o in o.id.hasPrefix("c:") ? (o.label.split(whereSeparator: \.isWhitespace).first.map(String.init) ?? o.label) : o.label }
-        if !r.group { return r.from.isSilicon ? "Silicon calling…" : "Calling…" }
-        return others.isEmpty ? "Group call" : "Group call with \(namesOf(others))"
+        if !r.group { return r.from.isSilicon ? "Silicon calling…" : r.video ? "Video call" : "Calling…" }
+        let kind = r.video ? "Group video call" : "Group call"
+        return others.isEmpty ? kind : "\(kind) with \(namesOf(others))"
     }
 
     static func saying(_ error: Error) -> String {
@@ -798,7 +928,10 @@ final class Calls {
     /// A development Beetle has no Silicon Ring: a call there plays itself out with nobody on it, so
     /// every state of the call screen can be looked at. Also from launch arguments:
     /// `-beetle_fake_ring app|group|elsewhere` (a call comes in a moment after launch, or is on another device) and
-    /// `-beetle_call_consent 0|1` (the recording notice not yet, or already, agreed to).
+    /// `-beetle_call_consent 0|1` (the recording notice not yet, or already, agreed to). `-beetle_no_mic 1`: calls
+    /// neither ask for nor use this Mac's microphone, and nobody hears it.
+    static let noMic = UserDefaults.standard.bool(forKey: "beetle_no_mic")
+
     private func pretendFromLaunch() {
         let d = UserDefaults.standard
         if let c = d.string(forKey: "beetle_call_consent") { Beetle.prefs.recordingConsent = c == "1" }

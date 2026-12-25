@@ -725,7 +725,9 @@ struct RingParticipant: Hashable, Sendable {
     var account: RingAccount
     var state = ""
     var representative: JSON = .null
-    init(_ j: JSON) { account = RingAccount(j["account"]); state = j.s("state"); representative = j["representative"] }
+    /// Who they are in the call's room: a camera is matched to a person by it.
+    var media: String?
+    init(_ j: JSON) { account = RingAccount(j["account"]); state = j.s("state"); representative = j["representative"]; media = j.so("media_identity")?.nilIfBlank }
 }
 
 struct RingInvitation: Hashable, Sendable {
@@ -750,11 +752,26 @@ struct RingCall: Hashable, Sendable {
     var createdBy: RingAccount?
     var participants: [RingParticipant] = []
     var invitations: [RingInvitation] = []
+    /// It rang as a video call, or somebody's camera has been on. nil from a Ring that has no video.
+    var video: Bool?
 
     init(_ j: JSON) {
+        video = j["video"].boolOrNil
         ringid = j.s("ringid"); state = j.s("state"); answeredAt = j.so("answered_at"); endedAt = j.so("ended_at")
         endReason = j.so("end_reason"); createdBy = j.opt("created_by", RingAccount.init)
         participants = j.list("participants", RingParticipant.init); invitations = j.list("invitations", RingInvitation.init)
+    }
+
+    /// Whether a camera has anybody to be seen by. A silicon hears and does not see, voicemail takes sound
+    /// only, and a Ring without video says nothing of it. `calling`: the carbon placed it with video, so a
+    /// person who is still being rung counts too, whoever picks up first.
+    func hasEyes(on there: [Who], calling: Bool) -> Bool {
+        guard video != nil else { return false }
+        switch state {
+        case "ringing": return calling
+        case "active": return there.contains { !$0.isSilicon } || calling && invitations.contains { $0.state == "ringing" && $0.to?.who.isSilicon == false }
+        default: return false
+        }
     }
 }
 
@@ -763,8 +780,11 @@ struct PlacedCall: Sendable {
     var invitation: RingInvitation?
     var media: MediaGrant?
     var notRung: [Who] = []
+    /// It came from another of their devices, and how it was there.
+    var handoff: CallHandoff?
 
     init(_ j: JSON) {
+        handoff = j.opt("handoff", CallHandoff.init)
         call = RingCall(j["call"]); invitation = j.opt("invitation", RingInvitation.init)
         media = j.opt("media", MediaGrant.init); notRung = j.list("notRung", Who.init)
     }
@@ -786,32 +806,18 @@ struct Ringing: Hashable, Sendable, Identifiable {
     var from = Who()
     var group = false
     var others: [Who] = []
+    var video = false
 
     var id: String { ringid }
 
     init(_ j: JSON) {
+        video = j.b("video")
         ringid = j.s("ringid"); invitation = j.so("invitation"); expiresInMs = j.io("expires_in_ms")
         from = j.opt("from", Who.init) ?? Who(); group = j.b("group"); others = j.list("others", Who.init)
     }
 }
 
 // ---------- phone tools ----------
-
-struct Place: Hashable, Sendable, Identifiable {
-    var name = ""
-    var lat = 0.0
-    var lng = 0.0
-    var radius = 150.0
-    var setBy: String?
-
-    var id: String { name }
-
-    init(_ j: JSON) {
-        name = j.s("name"); lat = j.d("lat") ?? 0; lng = j.d("lng") ?? 0; radius = j.d("radius") ?? 150; setBy = j.so("set_by")
-    }
-
-    var json: JSON { .of(["name": name, "lat": lat, "lng": lng, "radius": radius, "set_by": setBy]) }
-}
 
 struct RuleWhen: Hashable, Sendable {
     var kind = "place"
@@ -908,56 +914,6 @@ struct Rule: Hashable, Sendable, Identifiable {
     }
 }
 
-struct PhoneSilicon: Hashable, Sendable, Identifiable {
-    var handle = ""
-    var id = ""
-    var name = ""
-    var uuid: String?
-    var seed: String?
-    var pfp: String?
-    /// Whether it may use any part of the phone at all.
-    var allowed = true
-    /// Part by part (notify, location…): "yes" (on the allow list), "no" (blocked), "ask" (neither: it has to ask).
-    var access: [String: String] = [:]
-
-    init(_ j: JSON) {
-        handle = j.s("handle"); id = j.s("id"); name = j.s("name"); uuid = j.so("uuid"); seed = j.so("seed"); pfp = j.so("pfp")
-        allowed = j["allowed"].boolOrNil ?? true
-        access = (j["access"].object ?? [:]).compactMapValues { $0.string }
-    }
-
-    var who: Who { Who(id: id, name: name, pfp: pfp, kind: "silicon", uuid: uuid, seed: seed) }
-}
-
-/// A part of the phone silicons may be let into: notify, location, bluetooth, wifi, triggers, widgets.
-/// `mode` says who may use it: "list" (only silicons on the allow list; the others ask), "all"
-/// (every silicon but the blocked ones) or "off" (nobody, and nobody may ask).
-struct PhoneCap: Hashable, Sendable, Identifiable {
-    var id = ""
-    var label = ""
-    var about = ""
-    var mode = "list"
-    /// The mode it has until the carbon picks one: "all" for what tells silicons little (widgets,
-    /// rules, Bluetooth, Wi-Fi), "list" for notifications and location.
-    var normal = "list"
-    init(_ j: JSON) { id = j.s("id"); label = j.s("label"); about = j.s("about"); normal = j.so("default") ?? "list"; mode = j.so("mode") ?? normal }
-}
-
-/// A silicon asks to use parts of the phone (`caps`), with its reason (`why`); waiting for the carbon's answer.
-struct AccessRequest: Hashable, Sendable, Identifiable {
-    var id = ""
-    var handle = ""
-    var silicon: Who?
-    var caps: [String] = []
-    var why = ""
-    var at: String?
-
-    init(_ j: JSON) {
-        id = j.s("id"); handle = j.s("handle"); silicon = j.opt("silicon", Who.init); caps = j.strings("caps")
-        why = j.s("why"); at = j.so("at")
-    }
-}
-
 /// A line of a silicon's widget; with `check` (true or false) it is a tick box.
 struct WidgetRow: Hashable, Sendable, Identifiable {
     var id = ""
@@ -1026,72 +982,6 @@ struct SiliconWidget: Hashable, Sendable, Identifiable {
              "progress_label": progressLabel, "rows": JSON.array(rows.map(\.json)), "buttons": JSON.array(buttons.map(\.json)),
              "link": link, "updated_at": updatedAt, "layout": layout.isObject ? layout : nil, "layouts": layouts.isObject ? layouts : nil,
              "background": background])
-    }
-}
-
-struct PhoneState: Sendable {
-    var places: [Place] = []
-    var rules: [Rule] = []
-    var silicons: [PhoneSilicon] = []
-    /// The widgets the carbon's silicons keep for their home screen.
-    var widgets: [SiliconWidget] = []
-    var push = false
-    /// The parts of the phone, and who each is open to.
-    var caps: [PhoneCap] = []
-    /// What silicons asked for and the carbon has not answered yet, oldest first.
-    var requests: [AccessRequest] = []
-    /// What each Beetle widget on this phone's home screen shows (spot id: widget key); only in an
-    /// answer to a question that named this phone.
-    var spots: [String: String] = [:]
-    var raw: JSON = .null
-
-    init() {}
-    init(_ j: JSON) {
-        places = j.list("places", Place.init); rules = j.list("rules", Rule.init); silicons = j.list("silicons", PhoneSilicon.init)
-        widgets = j.list("widgets", SiliconWidget.init); push = j.b("push"); caps = j.list("caps", PhoneCap.init)
-        requests = j.list("requests", AccessRequest.init); raw = j
-        spots = (j["spots"].object ?? [:]).compactMapValues { $0.string }
-    }
-}
-
-/// An alarm (`time`, HH:MM, on `days` or the next one) or a timer (`timer` seconds) for the phone's clock.
-struct ClockOffer: Hashable, Sendable {
-    var time: String?
-    var days: [String] = []
-    var timer: Int?
-    init(_ j: JSON) { time = j.so("time"); days = j.strings("days"); timer = j.io("timer") }
-}
-
-/// Something a silicon sent this phone. `kind`: notify, locate, ask (a question: `options` as buttons),
-/// photo (a photo of `title`), alarm, widget (a new `widget` to put on the home screen), access (a
-/// silicon asks for `caps`; `id` is the request's), setup (`caps` were allowed and may still be off
-/// in this phone's settings).
-struct InboxItem: Hashable, Sendable, Identifiable {
-    var seq = 0
-    var id = ""
-    var kind = ""
-    var silicon: Who?
-    var handle: String?
-    var title = ""
-    var text = ""
-    var link: String?
-    var chat: String?
-    var ask: String?
-    var options: [String] = []
-    var alarm: ClockOffer?
-    /// For a widget: its key (handle/id) in `PhoneState.widgets`.
-    var widget: String?
-    /// For access and setup: the parts of the phone it is about.
-    var caps: [String] = []
-    /// For setup: the phone that already took care of it (this one does nothing then), or nil.
-    var device: String?
-    var at: String?
-
-    init(_ j: JSON) {
-        seq = j.i("seq"); id = j.s("id"); kind = j.s("kind"); silicon = j.opt("silicon", Who.init); handle = j.so("handle")
-        title = j.s("title"); text = j.s("text"); link = j.so("link"); chat = j.so("chat"); ask = j.so("ask")
-        options = j.strings("options"); alarm = j.opt("alarm", ClockOffer.init); widget = j.so("widget")
-        caps = j.strings("caps"); device = j.so("device"); at = j.so("at")
     }
 }
 

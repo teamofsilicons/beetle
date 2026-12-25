@@ -151,6 +151,8 @@ enum AppHooks {
         guard !started else { return }
         started = true
         Beetle.notifier.start()
+        Beetle.here.turned = { Beetle.repo.looking() }
+        Beetle.desk.start()
         Beetle.calls.start()
         Outbox.start()
         NotificationCenter.default.addObserver(forName: Api.signedOut, object: nil, queue: .main) { _ in
@@ -180,6 +182,7 @@ enum AppHooks {
         let now = active && Windows.visible
         guard now != Beetle.foreground else { return }
         Beetle.foreground = now
+        Beetle.here.look()
         Beetle.repo.looking()
         if now {
             ChatModel.resumeDrafts()
@@ -193,9 +196,7 @@ enum AppHooks {
 
     private static func woke() {
         guard Beetle.repo.signedIn else { return }
-        Beetle.repo.stopFeed()
-        Beetle.repo.startFeed()
-        Task { await Beetle.repo.loadRail() }
+        Beetle.repo.refeed()
         Beetle.mac.woke()
     }
 
@@ -238,11 +239,16 @@ enum AppHooks {
         a.informativeText = Beetle.calls.busy ? "The call ends." : "What they are running stops."
         a.addButton(withTitle: "Quit")
         a.addButton(withTitle: "Cancel")
-        return a.runModal() == .alertFirstButtonReturn ? .terminateNow : .terminateCancel
+        guard a.runModal() == .alertFirstButtonReturn else { return .terminateCancel }
+        guard Beetle.calls.busy else { return .terminateNow }
+        // The others on the call hear at once that they left.
+        Task { await Beetle.calls.leaveForGood(); NSApp.reply(toApplicationShouldTerminate: true) }
+        return .terminateLater
     }
 
     static func quitting() {
         ChatModel.backgroundDrafts()
+        if let word = Beetle.here.goodbye { Beetle.api.goodbye("/api/feed/\(Beetle.repo.tab)/here", word.json) }
         Beetle.mac.quit()
         Beetle.calls.end()
     }

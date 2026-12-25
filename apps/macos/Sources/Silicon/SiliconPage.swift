@@ -571,9 +571,9 @@ private struct InfoPart: View {
                 fact("Apps", (r.strings("coreApps") + r.strings("apps").filter { !r.strings("coreApps").contains($0) }).map(SiliconApps.name).joined(separator: ", "))
                 fact("Created", date(r.so("createdAt")))
                 fact("Last deployed", r.so("deployedAt").map(date) ?? "Never")
-                if let u = r["status"].so("streamUrl").flatMap(URL.init(string:)), u.scheme == "https" {
-                    HStack(alignment: .top) { Text("Live work").type(Txt.small).frame(width: 120, alignment: .leading); Link("Watch on Silicon Stream", destination: u).type(Txt.body.color(Ui.accent)); Spacer() }.padding(.horizontal, 14).padding(.vertical, 8)
-                }
+                live("Live work", "Watch on Silicon Stream", r["status"].so("streamUrl"))
+                // The same for everyone who can see it: that it works, in a few words, and never on what.
+                live("For everyone", "See when it’s at work", r["status"].so("activityUrl"))
             }.padding(.vertical, 6) }
             SectionLabel("Files")
             HStack(alignment: .top, spacing: 12) {
@@ -600,6 +600,11 @@ private struct InfoPart: View {
     }
 
     private func date(_ iso: String?) -> String { When.parse(iso)?.formatted(date: .abbreviated, time: .shortened) ?? "" }
+    @ViewBuilder private func live(_ name: String, _ words: String, _ to: String?) -> some View {
+        if let u = to.flatMap(URL.init(string:)), u.scheme == "https" {
+            HStack(alignment: .top) { Text(name).type(Txt.small).frame(width: 120, alignment: .leading); Link(words, destination: u).type(Txt.body.color(Ui.accent)); Spacer() }.padding(.horizontal, 14).padding(.vertical, 8)
+        }
+    }
     private func fact(_ name: String, _ v: any StringProtocol, mono: Bool = false) -> some View {
         HStack(alignment: .top) { Text(name).type(Txt.small).frame(width: 120, alignment: .leading); Text(verbatim: String(v)).type(mono ? Txt.mono : Txt.body).textSelection(.enabled).fixedSize(horizontal: false, vertical: true); Spacer(minLength: 0) }
             .padding(.horizontal, 14).padding(.vertical, 6)

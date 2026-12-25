@@ -95,6 +95,8 @@ final class ThisMac {
     /// Beetle has this. A Beetle from before it answers 404, and nothing of it is shown.
     private(set) var available = false
     private(set) var online = false
+    /// Whether their phones stay quiet while they are at a computer. For the person, on every device; nil from a Beetle that doesn't say.
+    private(set) var phoneWaits: Bool?
     /// The wish or request looked at now, over the window.
     var looking: String?
     var phoneAsks: Bool { grants.phoneAsks }
@@ -130,9 +132,9 @@ final class ThisMac {
 
     /// What is closed to everything a silicon runs or reads: all of Beetle's own on this Mac.
     nonisolated static let closed: [String] = {
-        let id = Bundle.main.bundleIdentifier ?? "com.teamofsilicons.beetle.mac"
+        let id = Bundle.main.bundleIdentifier ?? "com.teamofsilicons.beetle"
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!.appendingPathComponent("Beetle").path
-        return Fence.beetle(bundle: Bundle.main.bundlePath, ids: [id, id + ".widgets", Config.group, Config.caches.lastPathComponent], more: [support, Config.support.path])
+        return Fence.beetle(bundle: Bundle.main.bundlePath, ids: [id, id + ".widgets.mac", Config.group, Config.caches.lastPathComponent], more: [support, Config.support.path])
     }()
     nonisolated static var place: Work.Place {
         .inside(folder, closed: closed, work: URL(fileURLWithPath: Paths.home + "/Library/Caches/com.teamofsilicons.beetle.work" + (Config.realm.isEmpty ? "" : "-" + Config.realm)))
@@ -233,11 +235,18 @@ final class ThisMac {
     /// Something about devices changed on Beetle: a silicon asked, or access was taken back.
     func nudged() { guard available else { return }; Task { await read() } }
 
+    func phone(waits: Bool) {
+        let was = phoneWaits
+        phoneWaits = waits
+        Task { do { try await Beetle.api.put("/api/phone/attention", .of(["phone": waits ? "waits" : "always"])) } catch { phoneWaits = was; Toast.show(error.saying) } }
+    }
+
     private func read() async { if let j = try? await Beetle.api.get("/api/phone?device=\(device.enc)") { took(j) } }
 
     private func took(_ j: JSON) {
         guard j.isObject else { return }
         Beetle.widgets.took(j)
+        phoneWaits = j["attention"].so("phone").map { $0 != "always" }
         let me = j["devices"].array.first { $0.b("this") }
         target = me?.so("id") ?? target
         let all = j["silicons"].array
@@ -253,7 +262,8 @@ final class ThisMac {
         requests = j["requests"].array.filter { q in target != nil && q["source"].so("id") == target }.compactMap(PartRequest.init)
         for q in requests where !was.contains(q.id) && !seen.contains(q.id) {
             seen.insert(q.id)
-            if Beetle.foreground { if looking == nil { looking = q.id } } else {
+            if Beetle.foreground, looking == nil { looking = q.id }
+            if !Beetle.here.looking {
                 Beetle.notifier.say("access:\(q.id)", q.says.nilIfBlank ?? "\(q.who.name) would like to \(q.parts.map(\.wish).joined(separator: " and "))", q.why, who: Self.who(q.who), kind: Notifier.Kind.access, info: ["id": q.id])
             }
         }
@@ -273,7 +283,7 @@ final class ThisMac {
         for r in running { r.work?.kill() }
         stream?.cancel(); stream = nil; beat?.cancel(); beat = nil; registering?.cancel(); registering = nil
         rules.forget()
-        rows = []; wishes = []; requests = []; silicons = []; available = false; online = false; looking = nil; target = nil; seen = []; early = [:]
+        rows = []; wishes = []; requests = []; silicons = []; available = false; online = false; phoneWaits = nil; looking = nil; target = nil; seen = []; early = [:]
         keep(Grants())
         // Another person signing in on this Mac is another computer to Beetle.
         Prefs.shared.d.removeObject(forKey: "device_id")
@@ -357,7 +367,8 @@ final class ThisMac {
             let wish = w(folders)
             wishes.append(wish)
             say(path, id, ["state": "asking"])
-            if Beetle.foreground { if looking == nil { looking = id } } else {
+            if Beetle.foreground, looking == nil { looking = id }
+            if !Beetle.here.looking {
                 Beetle.notifier.say("job:\(id)", wish.title, [wish.what, wish.folder.map { "In \(Paths.short($0))" }].compactMap { $0 }.joined(separator: "\n"), who: Self.who(who), kind: Notifier.Kind.job, info: ["id": id])
             }
         }

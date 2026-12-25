@@ -42,7 +42,7 @@ enum Config {
 
     static let caches: URL = {
         let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first ?? FileManager.default.temporaryDirectory
-        let dir = base.appendingPathComponent("com.teamofsilicons.beetle.mac" + (realm.isEmpty ? "" : "-" + realm), isDirectory: true)
+        let dir = base.appendingPathComponent("com.teamofsilicons.beetle" + (realm.isEmpty ? "" : "-" + realm), isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }()
@@ -73,7 +73,7 @@ final class SessionStore: @unchecked Sendable {
     private let lock = NSLock()
     private var cached: SignIn?
     private var loaded = false
-    private let service = "com.teamofsilicons.beetle.mac.session"
+    private let service = "com.teamofsilicons.beetle.session"
     private var account: String { Config.realm.isEmpty ? "sign-in" : "sign-in " + Config.realm }
 
     var current: SignIn? {

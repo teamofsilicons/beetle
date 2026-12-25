@@ -1,7 +1,7 @@
 import Foundation
 
-// The calls the carbon is on, on whichever of their devices (server/oncall.js). To Silicon Ring every
-// Beetle is one and the same device, so each says who it is (`client`), and Beetle keeps which has a call.
+// The calls the carbon is on, on whichever of their devices (server/oncall.js). Each
+// run of a Beetle says who it is (`client`), and the server keeps which has a call.
 
 /// A call the carbon is on now, and where.
 struct OnCall: Hashable, Sendable {
@@ -16,11 +16,15 @@ struct OnCall: Hashable, Sendable {
     var beetle = true
     /// The Beetle that has it; nil when that is not known.
     var client: String?
+    /// On this very Mac: from before Beetle was started again.
+    var here = false
+    var video = false
 
     init(_ j: JSON) {
         ringid = j.s("ringid"); state = j.s("state"); with = Who(j["with"]); group = j.b("group"); others = j.list("others", Who.init)
         device = j["device"].so("name")?.nilIfBlank; platform = j["device"].so("platform")?.nilIfBlank
         beetle = j["beetle"].boolOrNil ?? true; client = j.so("client")?.nilIfBlank
+        here = j["device"].b("here") || j.b("here"); video = j.b("video")
     }
 
     /// The one to offer as "Move here": going on, not in this Beetle, and not put aside by the carbon.

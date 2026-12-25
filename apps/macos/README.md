@@ -24,6 +24,10 @@ open -n Beetle.app --args -beetle_url http://localhost:4790 -beetle_open beetle:
 ```
 
 `-beetle_fake_ring app|group|elsewhere` rings a call that isn't there, or has one on another device.
+`-beetle_no_mic 1` keeps calls away from this Mac's microphone and `-beetle_fake_camera 1` from its camera: a
+picture that moves stands in for it, and the log (category `calls`) says how many run. `-beetle_camera_trouble
+refused|none|busy|unplugged` is what a real one can fail with. None of these are in release builds. Calls with
+other people need Silicon Ring; `.claude/dev/fakering.mjs` in the repository stands in for it.
 `-beetle_widget_pictures <folder>` draws every widget there as pictures, in each size, light and dark.
 
 ## Where things are
@@ -41,6 +45,33 @@ open -n Beetle.app --args -beetle_url http://localhost:4790 -beetle_open beetle:
 
 Fonts, icons, sounds and the smallest pure files come from `../ios` by reference (`project.yml`). The rest
 that is shared with the iPhone was copied and shaped for the Mac.
+
+## Notifications: one place makes the sound
+
+Beetle decides which of the person's devices speaks (`server/attention.js`); the Mac says whether they are at it and does as told.
+
+- `Core/Here.swift` is all of that without macOS around it (`Tests/HereTests.swift`): what is told and when, how to sound, what to
+  sweep away, what is news after the feed was cut off. `App/AtDesk.swift` reads the Mac: seconds since the last input by hand, the
+  lock, the screen, the user switched to. What a silicon clicks is posted into the session, so it never counts as somebody here.
+- `App/Notifier.swift` shows them. `quiet` goes to the list only; several within three seconds make one sound; calls, and what asks to
+  run something on this very Mac, are always aloud. `App/Notices.swift` shows what silicons send (`phone notify`, `ask`).
+- A chat is read only while Beetle is in front of somebody. `ChatModel.load` asks with `?peek=1` otherwise.
+- **The bundle identifier is the iPhone app's** (`com.teamofsilicons.beetle`): macOS leaves out the copies of the iPhone's
+  notifications only for a Mac app with the same one. Its widgets are `com.teamofsilicons.beetle.widgets.mac`.
+
+`-beetle_idle <seconds>` (Debug) makes it as if nobody had touched the Mac for that long.
+
+## Calls
+
+`Calls` is one state for everything a call shows; `CallMedia` is this Mac's part of the LiveKit room.
+
+- **Moving a call** (`CallsMoves.swift`): "Send to…" asks one of the person's other devices, and nothing moves until that one
+  takes it. Being asked here is a small panel (`CallAsked`), without a ring.
+- **Video** (`CallsCamera.swift`, `CallCamera.swift`, `CallVideo.swift`): the camera is the person's own choice every time. It runs only
+  while the room is joined, starts after the voice, and stops before the room closes. `CallMedia.forgetCameras` is the one way out
+  of a room, so no way a call ends leaves the light on; quitting waits up to two seconds for Ring to hear of it.
+- **The window** (`CallWindow`): narrow for sound, wide for pictures. With Beetle behind other apps it is a small one
+  (`CallSmall`) with the other person in it, which a click makes whole again.
 
 ## What silicons may do on this Mac
 
@@ -65,4 +96,5 @@ from before these routes answers 404 and the app shows nothing of it.
   is dropped. The app names who runs what while it runs, with one "Stop everything".
 
 Known limits: with `always`, a command can change the person's own files, their shell's startup files among
-them. In `folders`, reading elsewhere is allowed; writing is not.
+them. In `folders`, writing elsewhere is not allowed; reading is, except the browsers' and the password managers' own
+folders (`Fence.personal`). `~/.ssh` and cloud credentials stay readable: git and deploys need them.

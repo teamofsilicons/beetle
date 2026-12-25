@@ -11,6 +11,12 @@ enum Beetle {
     static let repo = Repo()
     static let nav = Nav()
     static let notifier = Notifier()
+    /// Whether somebody is at this Mac, and whether it is the place that makes the sound.
+    static let desk = AtDesk()
+    static let here = Here(desk: { desk.now() }, mayNotify: { await notifier.speaks() }) { word in
+        do { try await api.post("/api/feed/\(repo.tab)/here", word.json); return true } catch { return (error as? ApiError)?.status == 404 }
+    }
+    static let inbox = Inbox()
     static let mac = ThisMac()
     static let widgets = MacWidgets()
     static let calls = Calls()
@@ -40,6 +46,10 @@ final class Repo {
     /// Beetle has said what it can do here (before that, nothing extra is offered).
     private(set) var featuresKnown = false
     private(set) var silicons: [SiliconSpec] = []
+    /// What the silicons at work are doing, by handle (`doing`).
+    private var doings: [String: Doing] = [:]
+    /// What a silicon does just now, for whoever can see it. nil unless it runs.
+    func doing(_ handle: String?, state: String?) -> String? { state == "running" ? handle.flatMap { doings[$0]?.say } : nil }
 
     /// This app's name for its feed, which Beetle uses to know which chat is on screen.
     let tab = "mac-" + UUID().uuidString.lowercased().prefix(8)
@@ -86,16 +96,19 @@ final class Repo {
         return true
     }
 
-    func loadRail() async {
+    /// `missed`: the feed was cut off, and is back. What came meanwhile is told of, once.
+    func loadRail(missed: Bool = false) async {
         guard let owner = signIn else { return }
         railRead += 1
         let read = railRead
         do {
             var version = railRevision
+            var asked = Date()
             var j = try await api.get("/api/rail")
             // A feed event overtook this snapshot. Retry once to include both changes.
             if read == railRead && version != railRevision {
                 version = railRevision
+                asked = Date()
                 j = try await api.get("/api/rail")
             }
             guard owner == signIn, read == railRead, version == railRevision || !railLoaded else { return }
@@ -105,8 +118,11 @@ final class Repo {
                 setItems(r.items.map { $0.keepingPreview(of: previous[$0.key]) }.sorted(by: RailItem.precedes))
                 hidden = r.hidden.map { $0.keepingPreview(of: previous[$0.key]) }
             } else {
+                let news = (missed || cutOff) && railLoaded ? Telling.news(in: r.items, since: items) : []
                 setItems(r.items)
                 hidden = r.hidden
+                Beetle.notifier.sweep(items + hidden, asked: asked)
+                news.forEach { Beetle.notifier.tell(of: $0) }
                 prefs.set(Rail.cache(j).text, "rail_cache")
                 ChatModel.refreshDrafts(in: items + hidden)
             }
@@ -230,9 +246,9 @@ final class Repo {
         feed = Task { [weak self] in
             guard let self else { return }
             var disconnected = false
-            for await ev in api.stream("/api/feed?tab=\(tab)") {
+            for await ev in api.stream("/api/feed?tab=\(tab)&says=1") {
                 if Task.isCancelled || owner != signIn { break }
-                if ev.type == "_disconnected" { disconnected = true }
+                if ev.type == "_disconnected" { disconnected = true; cutOff = true }
                 if ev.type == "_open" && disconnected {
                     disconnected = false
                     ChatModel.resumeDrafts()
@@ -245,18 +261,43 @@ final class Repo {
     func stopFeed() {
         feed?.cancel()
         feed = nil
+        cutOff = false
+        doings = [:]
+        Beetle.here.closed()
     }
+
+    /// The Mac slept: the feed is opened anew, and what came meanwhile is told of.
+    func refeed() {
+        stopFeed()
+        cutOff = true
+        startFeed()
+    }
+
+    /// The feed was lost while Beetle ran, and what came meanwhile is not known yet.
+    @ObservationIgnored private var cutOff = false
 
     private func onFeed(_ ev: JSON) async {
         switch ev.type {
-        case "_open":
-            if let cid = onScreenCid { await focusNow(cid) }
         case "hello":
-            Task { await loadRail() }
+            // Who is there first, then what they look at: a chat left open at an empty desk is not read.
+            Beetle.here.opened()
+            if onScreenCid != nil { focusing.say() }
+            let missed = cutOff
+            cutOff = false
+            Task { await loadRail(missed: missed) }
             Task { await loadInbox() }
+            Beetle.inbox.look()
+        case "attention":
+            Beetle.here.heard(ev)
+        case "doings":
+            let all = (ev["doings"].object ?? [:]).compactMapValues(Doing.init)
+            if all != doings { doings = all }
+        case "doing":
+            if let handle = ev.so("handle") { note(handle, ev["doing"]) }
         case "phone":
             // A silicon asked for a part of this Mac, or something it may do here changed.
             Beetle.mac.nudged()
+            Beetle.inbox.look()
         case "rail":
             railRevision += 1
             if ev["item"].isObject {
@@ -266,7 +307,7 @@ final class Repo {
             }
         case "rail.gone":
             railRevision += 1
-            if let k = ev.so("key") { items.removeAll { $0.key == k } }
+            if let k = ev.so("key") { items.removeAll { $0.key == k }; Beetle.notifier.clearChat(k) }
         case "rail.hidden":
             railRevision += 1
             hidden = ev.list("items", RailItem.init)
@@ -277,6 +318,7 @@ final class Repo {
         case "status":
             if let handle = ev.so("handle") {
                 let state = ev["status"].so("state")
+                if ev["status"].object?["doing"] != nil { note(handle, ev["status"]["doing"]) }
                 items = items.map { var i = $0; if i.handle == handle { i.state = state }; return i }
                 // Its own page reads the same word: "Starting" becomes "Running" there too, unasked.
                 if ev["status"].isObject, let i = silicons.firstIndex(where: { $0.handle == handle }) {
@@ -294,7 +336,9 @@ final class Repo {
                    (entry.at ?? "") >= (items[i].last?.at ?? "") {
                     railRevision += 1
                     var item = items[i]
-                    if !(entry.mine || key == focusedKey) && !entry.changed { item.unread += 1 }
+                    // Beetle says which were seen: not one that lands at an empty desk. (An older one doesn't say.)
+                    let seen = ev.b("seen") || !Beetle.here.knows && key == focusedKey
+                    if !(entry.mine || seen) { item.unread += 1 }
                     item.last = Last(text: entry.text.isBlank ? entry.label : entry.text, at: entry.at, from: entry.from, mine: entry.mine)
                     item.at = entry.at ?? item.at
                     upsert(item)
@@ -304,6 +348,11 @@ final class Repo {
         }
         Beetle.notifier.heard(ev)
         for l in listeners.values { l.yield(ev) }
+    }
+
+    private func note(_ handle: String, _ j: JSON) {
+        let new = Doing(j)
+        if doings[handle] != new { doings[handle] = new }
     }
 
     // ---------- a chat that listed itself ----------
@@ -417,21 +466,24 @@ final class Repo {
     /// The chat that is open, whether or not Beetle is the app in front.
     @ObservationIgnored private var openChat: (key: String, cid: String?)?
 
-    /// Which chat is open: while Beetle is in front, what arrives there is marked read and shows no notification.
+    /// Which chat is open: while Beetle is in front with somebody there, what arrives is marked read and shows no notification.
     func focus(_ key: String?, cid: String?) {
         openChat = key.map { ($0, cid) }
         looking()
     }
 
-    /// The app came to the front or left it: a chat behind another app is not being read.
+    /// The app came to the front or left it, or the Mac was locked: a chat behind another app is not being read.
     func looking() {
-        let seen = Beetle.foreground ? openChat : nil
+        let seen = Beetle.foreground && Beetle.desk.now().open ? openChat : nil
         guard seen?.key != focusedKey || seen?.cid != onScreenCid else { return }
         focusedKey = seen?.key
         onScreenCid = seen?.cid
         if let key = seen?.key { readHere(key); Beetle.notifier.clearChat(key) }
-        Task { await focusNow(seen?.cid) }
+        focusing.say()
     }
+
+    /// That chat is on screen, with somebody there to see it.
+    func seeing(_ key: String) -> Bool { focusedKey == key && Beetle.here.attended }
 
     /// Read from outside the chat (a notification's "Mark as read"): the list stops counting it.
     func readHere(_ key: String) {
@@ -442,8 +494,11 @@ final class Repo {
     /// How many unread messages there are, for the app's badge. A muted chat's are not counted.
     var unread: Int { items.reduce(0) { $0 + ($1.muted ? 0 : $1.unread) } }
 
-    private func focusNow(_ cid: String?) async {
-        _ = try? await api.post("/api/feed/\(tab)/focus", .of(["cid": cid]))
+    /// Tells Beetle which chat is looked at, once it knows who is there.
+    @ObservationIgnored private lazy var focusing = Latest { [weak self] in
+        guard let self else { return }
+        await Beetle.here.told()
+        _ = try? await api.post("/api/feed/\(tab)/focus", .object(["cid": onScreenCid.map { .string($0) } ?? .null]))
     }
 
     // ---------- signing in and out ----------
@@ -498,6 +553,7 @@ final class Repo {
         home = nil
         silicons = []
         openChat = nil
+        Beetle.inbox.forget()
         focusedKey = nil
         onScreenCid = nil
         Beetle.nav.reset()

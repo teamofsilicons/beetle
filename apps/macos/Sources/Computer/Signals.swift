@@ -42,13 +42,13 @@ final class Signals {
     /// `apps`: only when a silicon was allowed to know them.
     func read(apps: Bool) -> JSON {
         let p = Self.power
-        let idle = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
+        let idle = AtDesk.idle
         let out = Self.output
         return JSON.of(["tz": TimeZone.current.identifier, "locale": Locale.current.identifier.replacingOccurrences(of: "_", with: "-"),
                         "battery": p.level, "charging": p.charging, "low_power": ProcessInfo.processInfo.isLowPowerModeEnabled,
                         "network": network, "os": Device.os, "model": Device.model,
                         "dark": NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua,
-                        "screen_on": screenOn, "idle_s": idle.isFinite ? Int(idle) : nil, "headphones": out.headphones, "volume": out.volume,
+                        "screen_on": screenOn, "idle_s": Int(idle), "headphones": out.headphones, "volume": out.volume,
                         "apps": apps ? JSON.array(Apps.installed().map { .string($0) }) : nil])
     }
 

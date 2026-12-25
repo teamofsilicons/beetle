@@ -84,7 +84,7 @@ enum WidgetShelf {
     static let sentFor = 2.5
     /// What it says: the app sends it on, so with the app closed it waits for it.
     static var sent: String { appRuns ? "Sent" : "Waits for Beetle" }
-    static var appRuns: Bool { !NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier?.replacingOccurrences(of: ".widgets", with: "") ?? "").isEmpty }
+    static var appRuns: Bool { !NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier?.replacingOccurrences(of: ".widgets.mac", with: "") ?? "").isEmpty }
 
     static func tap(_ key: String, _ button: String) {
         var all = (read("taps.json")?.object ?? [:]).filter { now - ($0.value.double ?? 0) < 60_000 }

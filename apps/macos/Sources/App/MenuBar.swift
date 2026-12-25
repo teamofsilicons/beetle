@@ -120,6 +120,7 @@ enum MenuBar {
             line,
             MenuAction(title: "Write a Message", key: "l", on: { page != nil }) { nav.writing += 1 },
             MenuAction(title: "Call", key: "c", with: [.command, .control], on: { page?.canCall == true }) { page?.call() },
+            MenuAction(title: "Video Call", key: "v", with: [.command, .control], on: { page?.canVideo == true }) { page?.call(video: true) },
             MenuAction(title: "Stop Reply", key: ".", on: { page?.replying == true }) { page?.stop() },
             MenuAction(title: "Start Fresh…", on: { page?.model.silicon == true }) { page?.fresh() },
             line,

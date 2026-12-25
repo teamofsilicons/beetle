@@ -71,8 +71,6 @@ targets:
         group: iPhone
       - path: ../ios/Beetle/Features/Chat/ChatWords.swift
         group: iPhone
-      - path: ../ios/Beetle/Features/Open/OpenLinks.swift
-        group: iPhone
     dependencies:
       - package: LiveKit
         product: LiveKit
@@ -81,7 +79,8 @@ targets:
       - target: BeetleWidgets
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.teamofsilicons.beetle.mac
+        # The iPhone app's own: macOS leaves out the copies of a phone's notifications only for a Mac app with the same one.
+        PRODUCT_BUNDLE_IDENTIFIER: com.teamofsilicons.beetle
         PRODUCT_NAME: Beetle
         CODE_SIGN_ENTITLEMENTS: Beetle.entitlements
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
@@ -120,7 +119,8 @@ targets:
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
         NSMicrophoneUsageDescription: Beetle uses the microphone for calls and voice notes.
-        NSCameraUsageDescription: Beetle uses the camera for the photos and videos you send.
+        NSCameraUsageDescription: Beetle uses the camera for video calls, and for the photos and videos you send.
+        NSCameraUseContinuityCameraDeviceType: true
         NSLocationUsageDescription: Your silicons can answer “where are you?”, once you let them.
         NSAppleEventsUsageDescription: A command you allowed a silicon to run wants to talk to another app.
     entitlements:
@@ -159,7 +159,7 @@ targets:
         group: iPhone
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.teamofsilicons.beetle.mac.widgets
+        PRODUCT_BUNDLE_IDENTIFIER: com.teamofsilicons.beetle.widgets.mac
         CODE_SIGN_ENTITLEMENTS: Widgets/Widgets.entitlements
         APPLICATION_EXTENSION_API_ONLY: YES
         INFOPLIST_FILE: Widgets/Info.plist
@@ -215,7 +215,7 @@ targets:
         group: iPhone
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.teamofsilicons.beetle.mac.tests
+        PRODUCT_BUNDLE_IDENTIFIER: com.teamofsilicons.beetle.tests.mac
         GENERATE_INFOPLIST_FILE: YES
         ENABLE_HARDENED_RUNTIME: NO
 

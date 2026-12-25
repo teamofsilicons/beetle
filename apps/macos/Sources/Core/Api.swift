@@ -89,6 +89,18 @@ final class Api: @unchecked Sendable {
     }
 
     @discardableResult func get(_ path: String) async throws -> JSON { try await request("GET", path) }
+    /// The last thing said as Beetle quits: waited for here, a second at most.
+    func goodbye(_ path: String, _ body: JSON) {
+        var req = URLRequest(url: url(path))
+        req.httpMethod = "POST"
+        req.httpBody = body.data
+        req.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
+        dress(&req)
+        let said = DispatchSemaphore(value: 0)
+        http.dataTask(with: req) { _, _, _ in said.signal() }.resume()
+        _ = said.wait(timeout: .now() + 1)
+    }
+
     @discardableResult func post(_ path: String, _ body: JSON? = nil) async throws -> JSON { try await request("POST", path, body) }
     @discardableResult func patch(_ path: String, _ body: JSON) async throws -> JSON { try await request("PATCH", path, body) }
     @discardableResult func put(_ path: String, _ body: JSON) async throws -> JSON { try await request("PUT", path, body) }

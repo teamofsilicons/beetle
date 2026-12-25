@@ -42,8 +42,11 @@ final class ChatPage {
     var replying: Bool { model.silicon && model.live != nil }
     var canCall: Bool { Access.shared.offers("ring") }
 
-    func call() {
-        Access.shared.with("ring") { Beetle.calls.place(key: model.key, title: model.title, who: model.who, group: model.group) }
+    /// There is a person to see, and Ring has video: never a silicon alone.
+    var canVideo: Bool { canCall && Beetle.calls.videoChats.contains(model.key) }
+
+    func call(video: Bool = false) {
+        Access.shared.with("ring") { Beetle.calls.place(key: model.key, title: model.title, who: model.who, group: model.group, video: video) }
     }
 
     func stop() { model.stopReply() }
@@ -324,6 +327,7 @@ struct ChatView: View {
             Task { await go(to: goal) }
         }
         .task(id: "\(m.entries.first?.id ?? "")|\(m.entries.last?.id ?? "")|\(m.pins.first?.id ?? "")") { m.nameMentions() }
+        .task(id: page.canCall) { if page.canCall { await Beetle.calls.askVideo(m.key) } }
         .onAppear(perform: appeared)
         .onDisappear {
             page.recorded(.save)
@@ -552,10 +556,13 @@ struct ChatBar: View {
     /// There is room for the panels beside the messages, so they need no button.
     var fits = true
 
+    /// What it is doing for whoever it works for, while it isn't answering here.
+    private var does: String? { m.live == nil && m.typing.isEmpty ? Beetle.repo.doing(m.handle, state: m.state) : nil }
+
     private var subtitle: String? {
         if m.live != nil { return "Working…" }
         if !m.typing.isEmpty { return "typing…" }
-        if m.silicon { return m.state.map(ChatBar.state) }
+        if m.silicon { return does ?? m.state.map(ChatBar.state) }
         if m.group, let n = m.info?.members.filter({ !$0.pending && !$0.deleted }).count { return n == 1 ? "1 person" : "\(n) people" }
         return nil
     }
@@ -580,7 +587,12 @@ struct ChatBar: View {
                     if !s.hides("avatar") { Avatar(m.who, size: 30, group: m.group) }
                     VStack(alignment: .leading, spacing: 0) {
                         Text(verbatim: m.title).type(Txt.label.weight(600)).lineLimit(1)
-                        if let subtitle, !s.hides("status") { Text(verbatim: subtitle).type(Txt.tiny.color(m.live != nil ? Ui.accentStrong : Ui.textMuted)).lineLimit(1).contentTransition(.opacity) }
+                        if let subtitle, !s.hides("status") {
+                            HStack(spacing: 5) {
+                                if does != nil { StateDot(state: m.state, handle: m.handle, size: 7) }
+                                Text(verbatim: subtitle).type(Txt.tiny.color(m.live != nil ? Ui.accentStrong : Ui.textMuted)).lineLimit(1).contentTransition(.opacity)
+                            }
+                        }
                     }
                     .animation(.easeOut(duration: 0.2), value: subtitle)
                 }
@@ -601,7 +613,10 @@ struct ChatBar: View {
                 .transition(.opacity)
             }
             StandardButtons(list: added, fits: 4) { page.press($0) }
-            if page.canCall, !s.hides("call") { IconBtn(Ph.phone, "Call", tint: Ui.secondary) { page.call() } }
+            if page.canCall, !s.hides("call") {
+                IconBtn(Ph.phone, "Call", tint: Ui.secondary) { page.call() }
+                if page.canVideo { IconBtn(Ph.videoCamera, "Video call", tint: Ui.secondary) { page.call(video: true) } }
+            }
             if f.search { IconBtn(Ph.magnifyingGlass, "Search in this chat", tint: Ui.secondary) { page.beside(.search) } }
             IconBtn(Ph.sidebarSimple, "Details", tint: Beetle.nav.beside != nil ? Ui.accentStrong : Ui.secondary) { page.beside(Beetle.nav.beside ?? .info) }
                 .scaleEffect(x: -1)

@@ -75,6 +75,9 @@ final class Rules {
         pending += [.of(["id": "ru-\(r.id)-\(stamp)", "kind": "rule", "at": iso, "rule": r.id, "event": Conditions.evaluated(r.when) ? "began" : nil])]
     }
 
+    /// Something else that happened here for Beetle to hear, in its turn.
+    func tell(_ event: JSON) { pending += [event]; Task { await flush() } }
+
     /// Tells Beetle what fired; what fails for now waits for the next time.
     func flush() async {
         let list = pending

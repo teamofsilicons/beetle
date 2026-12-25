@@ -66,7 +66,9 @@
 	<key>NSAppleEventsUsageDescription</key>
 	<string>A command you allowed a silicon to run wants to talk to another app.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Beetle uses the camera for the photos and videos you send.</string>
+	<string>Beetle uses the camera for video calls, and for the photos and videos you send.</string>
+	<key>NSCameraUseContinuityCameraDeviceType</key>
+	<true/>
 	<key>NSLocationUsageDescription</key>
 	<string>Your silicons can answer “where are you?”, once you let them.</string>
 	<key>NSMicrophoneUsageDescription</key>

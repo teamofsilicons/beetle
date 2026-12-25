@@ -118,6 +118,14 @@ private struct NotificationSettings: View {
                 ListRow("Show the words") { } trailing: { Toggler("Show the words", on: $prefs.notifyWords) }
                 ListRow("Sounds", divider: false) { } trailing: { Toggler("Sounds", on: $prefs.sounds) }
             }
+            if let waits = Beetle.mac.phoneWaits {
+                SectionLabel("Your phone")
+                Card {
+                    ListRow("Quiet my phone while I’m at a computer", detail: "Your phone stays quiet while you’re at a computer. What you haven’t read reaches it when you leave.", divider: false) { } trailing: {
+                        Toggler("Quiet my phone while I’m at a computer", on: Binding { waits } set: { Beetle.mac.phone(waits: $0) })
+                    }
+                }
+            }
             SectionLabel("Calls")
             Card {
                 ListRow("Ring on this Mac", detail: Calls.ringInstalled && !Beetle.calls.ringsHere ? "The Silicon Ring app rings for you" : nil, divider: false) { } trailing: {
