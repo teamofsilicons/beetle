@@ -105,13 +105,28 @@ public static class Toasts
     {
         var face = await Face(r.From);
         if (Here.Calls.Rings.All(x => x.RingId != r.RingId)) return;
-        var b = new ToastContentBuilder().SetToastScenario(ToastScenario.IncomingCall).AddArgument("ring", r.RingId).AddText(r.From.Label, hintMaxLines: 1).AddText(r.Group ? "Group call" : "Beetle call").AddAudio(null, silent: true);
+        var b = new ToastContentBuilder().SetToastScenario(ToastScenario.IncomingCall).AddArgument("ring", r.RingId).AddText(r.From.Label, hintMaxLines: 1).AddText(r.Group ? r.Video ? "Group video call" : "Group call" : r.Video ? "Beetle video call" : "Beetle call").AddAudio(null, silent: true);
         if (face is not null) b.AddAppLogoOverride(new Uri(face), ToastGenericAppLogoCrop.Default);
         b.AddButton(new ToastButton().SetContent("Decline").AddArgument("do", "decline").AddArgument("ring", r.RingId).SetBackgroundActivation());
-        b.AddButton(new ToastButton().SetContent("Answer").AddArgument("do", "answer").AddArgument("ring", r.RingId));
+        // Two ways to take a video call. The one with sound only never opens the camera.
+        if (r.Video) b.AddButton(new ToastButton().SetContent("Video").AddArgument("do", "answer").AddArgument("video", "1").AddArgument("ring", r.RingId));
+        b.AddButton(new ToastButton().SetContent(r.Video ? "Sound only" : "Answer").AddArgument("do", "answer").AddArgument("ring", r.RingId));
         Show(b, r.RingId, "call", DateTimeOffset.Now.AddMinutes(2));
     }
     public static void RingGone(string id) => Gone(id, "call");
+
+    /// <summary>A call they sent here from another of their devices. Silent: they asked for it themselves.</summary>
+    public static async void Offered(CallOffer o)
+    {
+        var face = await Face(o.With);
+        if (Here.Calls.Offers.All(x => x.RingId != o.RingId)) return;
+        var b = new ToastContentBuilder().SetToastScenario(ToastScenario.Reminder).AddArgument("offer", o.RingId).AddText("Take your call here?", hintMaxLines: 1).AddText(o.With.Label).AddAudio(null, silent: true);
+        if (face is not null) b.AddAppLogoOverride(new Uri(face), ToastGenericAppLogoCrop.Default);
+        b.AddButton(new ToastButton().SetContent("Not here").AddArgument("do", "not-here").AddArgument("offer", o.RingId).SetBackgroundActivation());
+        b.AddButton(new ToastButton().SetContent("Take it").AddArgument("do", "take").AddArgument("offer", o.RingId));
+        Show(b, o.RingId, "offer", DateTimeOffset.Now.AddMinutes(1));
+    }
+    public static void OfferGone(string id) => Gone(id, "offer");
 
     // ---------- what silicons send to this PC ----------
 
@@ -162,7 +177,9 @@ public static class Toasts
                 if (await Here.Hub.Outbox.Send(key, typed!)) { Here.Repo.ReadHere(key); _said.Remove(key); }
                 else Show(new ToastContentBuilder().AddArgument("chat", key).AddText("Not sent yet").AddText(Words.Clip(typed!, 200)), key, "chat");
                 return;
-            case "answer" when Of("ring") is { } ring: Here.Shell.Raise(); Here.Calls.Answer(ring); return;
+            case "answer" when Of("ring") is { } ring: Here.Shell.Raise(); Here.Calls.Answer(ring, Of("video") is not null); return;
+            case "take" when Of("offer") is { } offer: Here.Shell.Raise(); Here.Calls.Take(offer); return;
+            case "not-here" when Of("offer") is { } offer: Here.Calls.NotHere(offer); return;
             case "decline" when Of("ring") is { } ring: Here.Calls.Decline(ring); return;
             case "answer-ask": await Here.Pc.AnswerAsk(id, Of("choice")); return;
             case "typed": if (!typed.IsBlank()) await Here.Pc.AnswerAsk(id, typed, true); return;
@@ -177,7 +194,7 @@ public static class Toasts
         if (Of("link") is { } link) { Talk.Opening.Link(link); return; }
         Here.Shell.Raise();
         if (Of("chat") is { } c) Here.Shell.OpenChat(c);
-        else if (Of("ring") is not null) CallWindow.Follow();
+        else if (Of("ring") is not null || Of("offer") is not null) CallWindow.Follow();
         else if (Of("go") is { } go) Here.Shell.Go(go);
     }
 

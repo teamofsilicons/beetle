@@ -9,7 +9,7 @@ native bar.
 | `Beetle.Core` | Everything that is not Windows: Beetle's API, models, live events, drafts and the outbox, calls, the rules for jobs and permissions, terminal screens, and what a silicon's `standard` interface (`docs/standard-interface.md`) and widgets say. Plain `net8.0`. |
 | `Beetle.Core.Tests` | Its tests. They run on any computer. |
 | `Beetle.App` | The app (`Beetle.exe`). `Ui` has the look, `Talk` the chats, `Views` the pages, `Sys` what is asked of Windows. |
-| `Beetle.App.Tests` | What only Windows can prove: the limits a silicon's programs run in, terminals, other apps' windows, a silicon's panels as they are drawn, and documents in their window. |
+| `Beetle.App.Tests` | What only Windows can prove: the limits a silicon's programs run in, terminals, other apps' windows, a silicon's panels as they are drawn, documents in their window, and video calls in theirs. |
 | `packaging` | The setup and its checksums (`pack.ps1`), and the proof on a build machine (`prove.ps1`). |
 
 ## Build and test
@@ -24,6 +24,8 @@ dotnet run --project Beetle.App        # Windows
 Four of the Core tests want a real dev server on this machine and are skipped without one: set `BEETLE_LIVE` to its
 address and `BEETLE_LIVE_DATA` to its data folder. They sign in, make a silicon and talk to it, take a ticket for the viewer, let it add buttons and
 panels to its chat and hear their taps, and let it use this "PC" as far as it is allowed.
+The tests of calls with a camera (two in Core, two in the app's) want [LiveKit's server](https://github.com/livekit/livekit) on the
+PATH, or its path in `BEETLE_LIVEKIT`; they start it themselves, for this computer only, and are skipped without it.
 `fixtures/standard-interface.md` is a copy of `docs/standard-interface.md`: take the new one when that page changes.
 
 `BEETLE_SERVER` points the app at another Beetle (`http://127.0.0.1:4747` for a dev server) and
@@ -49,6 +51,24 @@ what the page says of itself.
 
 `Beetle.Core.Tests/fixtures/open-said.jsonl` is what the real page said, taken down by
 `node Beetle.Core.Tests/viewer/said.mjs <a checkout of Beetle>`: do it again when `web/open` changes.
+
+## Calls
+
+A call has a window of its own (`Views/CallWindow.cs`). With sound it is a small card. When somebody's camera is on it grows,
+their picture fills it and the controls go away after a while; made small, it stays on top of everything.
+
+- **The room.** Calls are Silicon Ring's, in a LiveKit room (`Livekit.Rtc.Dotnet`, the same library Ring's own app is built
+  on). `Beetle.Core/Calls.cs` is what a call does, `Sight.cs` the cameras of its room, `Sys/Sound.cs` the microphone and speakers.
+- **Your camera** (`Cameras.cs`, `Sys/Eyes.cs`) is on only when you turned it on, starts after your voice is in, and is off
+  after every way a call can end: `CameraTests` goes through them. It is sent as VP8 at up to 1280 by 720 in several sizes, and
+  only the sizes that somebody looks at are made. Others' pictures come as large as they are drawn, and not at all while the
+  window is minimised. Video is not recorded, and silicons don't see it.
+- **Refused by Windows** (Settings → Privacy → Camera), taken by another app or pulled out: the call goes on with sound and
+  says why, with a way to that page.
+- **Another device.** "Send to…" asks one of your devices to take the call, silently and for a minute; it stays here until that
+  one does. What was muted, or on camera, is so there too.
+
+Build machines have no camera. The app's tests have a made-up one, which is in the tests and not in the app.
 
 ## A new version
 

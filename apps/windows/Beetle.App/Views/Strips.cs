@@ -45,7 +45,7 @@ public static class RunSign
 /// <summary>They are on a call on another device: it can go on here.</summary>
 public static class CallStrip
 {
-    public static FrameworkElement Make(OnCall c) => new Border { Background = Skin.GoodSoft, BorderBrush = Skin.Line, BorderThickness = new(0, 0, 0, 1), Padding = new(16, 6, 8, 6), Child = Row(10, new Avatar(c.With, 24), Text($"On a call with {(c.Group && c.Others.Count > 0 ? Calls.NamesOf([c.With.FirstName, .. c.Others.Select(o => o.FirstName)]) : c.With.Label)}{(c.Device is { } d ? $" · {d}" : "")}", 14, null, null, false).Grow(), Btn("Move here", Kind.Accent, "phone-incoming", () => Here.Calls.MoveHere(c)).Id("move-call-here")) };
+    public static FrameworkElement Make(OnCall c) => new Border { Background = Skin.GoodSoft, BorderBrush = Skin.Line, BorderThickness = new(0, 0, 0, 1), Padding = new(16, 6, 8, 6), Child = Row(10, new Avatar(c.With, 24), Text($"On a call with {(c.Group && c.Others.Count > 0 ? Calls.NamesOf([c.With.FirstName, .. c.Others.Select(o => o.FirstName)]) : c.With.Label)}{(c.Device is { } d && !c.Here ? $" · {d}" : "")}", 14, null, null, false).Grow(), Btn(c.Here ? "Go on" : "Move here", Kind.Accent, "phone-incoming", () => Here.Calls.MoveHere(c)).Id("move-call-here")) };
 }
 
 /// <summary>The one offer of a newer Beetle. Nothing is fetched before a press.</summary>

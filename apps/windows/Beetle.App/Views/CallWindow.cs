@@ -2,87 +2,299 @@ using Beetle.App.Sys;
 
 namespace Beetle.App.Views;
 
-/// <summary>Calls have a window of their own: small, on top while it rings, and out of the way of the chat.</summary>
+/// <summary>
+/// Calls have a window of their own. With sound it is a small card, on top while it rings and out of the way of the chat.
+/// When somebody's camera is on it grows, their picture fills it, and the controls go away after a while. Made small, it
+/// stays on top of everything and shows the other person.
+/// </summary>
 public sealed class CallWindow : Window
 {
+    private enum As { Card, Large, Small }
     private static CallWindow? _open;
-    private readonly Border _in = new() { Padding = new(22, 26, 22, 22) };
-    private string _is = "";
-    private TextBlock? _time;
+    private readonly Grid _root = new();
+    private readonly Border _card = new() { Padding = new(22, 26, 22, 18) }, _head = new(), _foot = new(), _coming = new();
+    private readonly CallStage _stage = new();
+    private readonly SelfView _self = new();
+    private readonly DispatcherTimer _hush = new() { Interval = TimeSpan.FromSeconds(4) }, _said = new() { Interval = TimeSpan.FromSeconds(6) };
+    private readonly Border _heard = new() { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom, IsHitTestVisible = false };
+    private As _as = As.Card;
+    private bool _small, _keys;
+    private System.Windows.Size _large = new(900, 560);
+    private string _isCard = "", _isOver = "", _isComing = "", _isHeard = "";
+    private TextBlock? _time, _timeOver;
+    private Point? _press;
+    private Point _mouse;
 
-    private CallWindow()
+    internal CallWindow()
     {
         Title = "Call";
-        Icon = Here.Shell.Icon;
-        Width = 330;
-        Height = 430;
+        Icon = Here.Shell?.Icon;
+        (Width, Height) = Card_;
         ResizeMode = ResizeMode.CanMinimize;
         Background = Skin.White;
         FontFamily = Skin.Font;
         UseLayoutRounding = true;
         ShowActivated = false;
-        Content = _in;
-        SourceInitialized += (_, _) => Native.Frame(this, 0xFFFFFF);
+        Content = _root;
+        foreach (var e in new UIElement[] { _stage, _card, _self, _heard, _head, _foot, _coming }) _root.Children.Add(e);
+        SourceInitialized += (_, _) => Native.Frame(this, _as == As.Card ? 0xFFFFFF : 0x161616);
         var a = SystemParameters.WorkArea;
         (Left, Top) = (a.Right - Width - 24, a.Bottom - Height - 24);
-        Media_();
+        Talk.Media.Every(TimeSpan.FromSeconds(1), _root, Time);
+        _hush.Tick += (_, _) => Hush();
+        _said.Tick += (_, _) => { _said.Stop(); _heard.Show(false); };
+        StateChanged += (_, _) => _stage.Ask();
         Closing += (_, _) =>
         {
             _open = null;
-            foreach (var r in Here.Calls.Rings.ToList()) Here.Calls.Decline(r.RingId);
-            if (Here.Calls.Waiting is not null) Here.Calls.NotNow();
-            if (Here.Calls.Now is not null) Here.Calls.End();
+            (_hush.IsEnabled, _said.IsEnabled) = (false, false);
+            Awake.Watched(false);
+            var c = Here.Calls;
+            foreach (var r in c.Rings.ToList()) c.Decline(r.RingId);
+            foreach (var o in c.Offers.ToList()) c.NotHere(o.RingId);
+            if (c.Waiting is not null) c.NotNow();
+            if (c.Now is not null) c.End();
         };
-        KeyDown += (_, e) => { if (e.Key == Key.M && Here.Calls.Now is { Over: false } n) Here.Calls.Mute(!n.Muted); else if (e.Key == Key.Escape && Here.Calls.Now is { Over: true }) Close(); };
+        PreviewKeyDown += (_, e) => { _keys = true; Stir(); };
+        PreviewMouseDown += (_, _) => { _keys = false; Stir(); };
+        // WPF says that the mouse moved also when only what is under it did, as when the controls go away.
+        MouseMove += (_, e) => { var at = e.GetPosition(this); if (at == _mouse) return; _mouse = at; _keys = false; Stir(); };
+        MouseLeave += (_, _) => { if (_as == As.Small) _foot.Show(false); };
+        KeyDown += (_, e) =>
+        {
+            if (Here.Calls.Now is not { } n) return;
+            if (e.Key == Key.Escape && n.Over) { Close(); return; }
+            if (n.Over || Keyboard.Modifiers != ModifierKeys.None) return;
+            if (e.Key == Key.M) Here.Calls.Mute(!n.Muted);
+            else if (e.Key == Key.V && n.Films) Here.Calls.Film(Here.Calls.Camera?.Wanted != true);
+        };
+        // The small one is moved by its picture, and a press on it makes it large again.
+        MouseLeftButtonDown += (_, e) => { if (_as == As.Small) { _press = new(Left, Top); DragMove(); if (_press is { } p && Math.Abs(p.X - Left) + Math.Abs(p.Y - Top) < 4) Shrink(false); _press = null; } };
     }
 
-    private void Media_() => Talk.Media.Every(TimeSpan.FromSeconds(1), _in, () => { if (_time is not null && Here.Calls.Now?.AnsweredAt is { } at) _time.Text = When.Duration((int)(DateTimeOffset.Now - at).TotalMilliseconds); });
+    private static readonly (double, double) Card_ = (360, 470);
 
     /// <summary>Opens, changes and closes with what the calls say.</summary>
     public static void Follow()
     {
         var c = Here.Calls;
-        if (c.Now is null && c.Rings.Count == 0 && c.Waiting is null) { var w = _open; _open = null; w?.Close(); return; }
-        if (_open is null) { _open = new(); _open.Show(); }
-        _open.Topmost = c.Rings.Count > 0;
+        if (c.Now is null && c.Rings.Count == 0 && c.Offers.Count == 0 && c.Waiting is null) { var w = _open; _open = null; w?.Close(); return; }
+        if (_open is null) { _open = new(); _open.Draw(); _open.Show(); }
         if (c.Rings.Count > 0) Native.Flash(_open);
         if (c.Waiting is not null) _open.Activate();
         _open.Draw();
     }
 
-    private static Press Round_(string icon, string words, Brush ground, Brush ink, Action go) =>
-        new Press { Content = Icon(icon, 23, ink), Background = ground, Hover = Skin.Of(Skin.Mix(Rgb(ground), 0, 0.08)), Down = Skin.Of(Skin.Mix(Rgb(ground), 0, 0.16)), Width = 56, Height = 56, Radius = new(18) }.Tip(words).With(b => b.Click += (_, _) => go());
-    private static int Rgb(Brush b) { var c = ((SolidColorBrush)b).Color; return c.R << 16 | c.G << 8 | c.B; }
+    internal static CallWindow? Now => _open;
 
-    private void Draw()
+    // ---------- how large it is ----------
+
+    private void Be(As now)
+    {
+        Topmost = now == As.Small || Here.Calls.Rings.Count > 0;
+        if (_as == now) return;
+        if (_as == As.Large && WindowState == WindowState.Normal) _large = new(ActualWidth, ActualHeight);
+        _as = now;
+        if (WindowState == WindowState.Maximized) WindowState = WindowState.Normal;
+        var a = SystemParameters.WorkArea;
+        var (right, bottom) = (Left + ActualWidth, Top + ActualHeight);
+        (MinWidth, MinHeight) = (0, 0);
+        WindowStyle = now == As.Small ? WindowStyle.None : WindowStyle.SingleBorderWindow;
+        ResizeMode = now switch { As.Card => ResizeMode.CanMinimize, As.Large => ResizeMode.CanResize, _ => ResizeMode.NoResize };
+        (Width, Height) = now switch { As.Card => Card_, As.Large => (Math.Min(_large.Width, a.Width - 20), Math.Min(_large.Height, a.Height - 20)), _ => (320, 180) };
+        if (now == As.Large) (MinWidth, MinHeight) = (480, 340);
+        // Its far corner stays where it was, as far as the screen goes.
+        (Left, Top) = (Math.Clamp(right - Width, a.Left, Math.Max(a.Left, a.Right - Width)), Math.Clamp(bottom - Height, a.Top, Math.Max(a.Top, a.Bottom - Height)));
+        Background = now == As.Card ? Skin.White : _stage.Background;
+        if (IsLoaded) Native.Frame(this, now == As.Card ? 0xFFFFFF : 0x161616);
+        _isOver = "";
+    }
+
+    internal void Shrink(bool on) { _small = on; Draw(); Stir(); }
+
+    // ---------- the controls go away, and come back ----------
+
+    private void Stir()
+    {
+        _hush.Stop();
+        if (_as == As.Card) return;
+        Cursor = null;
+        _head.Show(_as == As.Large);
+        _foot.Show(true);
+        if (_as == As.Large) _hush.Start();
+    }
+
+    private void Hush()
+    {
+        // Not while a button is about to be pressed, or the keyboard is on one.
+        if (_as != As.Large || _foot.IsMouseOver || _head.IsMouseOver || _self.IsMouseOver || (_keys && _foot.IsKeyboardFocusWithin) || Here.Calls.Now is not { Over: false } || Mouse.Captured is not null) return;
+        _hush.Stop();
+        _head.Show(false);
+        _foot.Show(false);
+        if (_stage.IsMouseOver) Cursor = Cursors.None;
+    }
+    internal bool Quiet => _foot.Visibility != Visibility.Visible;
+
+    // ---------- what it shows ----------
+
+    private static string Words_(CallNow n) => n.Sending is { } to && n.Phase == CallPhase.On ? $"Waiting for {to}…" : n.Phase == CallPhase.On && n.AnsweredAt is { } at ? When.Duration((int)(DateTimeOffset.Now - at).TotalMilliseconds) : n.Words;
+    private void Time() { if (Here.Calls.Now is { } n) foreach (var t in new[] { _time, _timeOver }) if (t is not null) t.Text = Words_(n); }
+
+    internal void Draw()
     {
         var c = Here.Calls;
-        var sign = $"{c.Now}|{string.Join(',', c.Now?.People.Select(p => p.ToString()) ?? [])}|{string.Join(',', c.Rings.Select(r => r.RingId))}|{c.Waiting is null}|{c.Voice}";
-        if (sign == _is) return;
-        _is = sign;
+        var n = c.Now;
+        var filmed = n is { Over: false } && (c.Seen || (_small && n.Phase == CallPhase.On)) && c.Waiting is null;
+        if (!filmed) _small = false;
+        Be(!filmed ? As.Card : _small ? As.Small : As.Large);
+        _stage.Show(filmed);
+        _card.Show(!filmed);
+        if (c.Camera is { } cam && n is { Over: false }) { _self.Foot = filmed ? 12 : 96; _self.Take(cam); if (_as == As.Small || (!filmed && (c.Rings.Count > 0 || c.Offers.Count > 0 || c.Waiting is not null))) _self.Show(false); } else _self.Show(false);
+        Awake.Watched(n is { Over: false } && (c.Seen || c.Camera?.Wanted == true));
+        if (filmed && c.Sight is { } s) { _stage.Take(n!, s, _small); Over(n!); } else { _head.Show(false); _foot.Show(false); _heard.Show(false); _coming.Show(false); (_isOver, _isComing) = ("", ""); _timeOver = null; Card(); }
+    }
+
+    private static Press Round_(string icon, string words, Brush ground, Brush ink, Action go, double size = 56, bool fill = false)
+    {
+        var light = ((SolidColorBrush)ground).Color.A < 255;
+        return new Press { Content = Icon(icon, size * 0.41, ink, fill), Background = ground, Hover = light ? Skin.B(0xFFFFFF, 0.28) : Skin.Of(Skin.Mix(Rgb(ground), 0, 0.08)), Down = light ? Skin.B(0xFFFFFF, 0.36) : Skin.Of(Skin.Mix(Rgb(ground), 0, 0.16)), Width = size, Height = size, Radius = new(size * 0.32) }.Tip(words).With(b => b.Click += (_, _) => go());
+    }
+    private static int Rgb(Brush b) { var c = ((SolidColorBrush)b).Color; return c.R << 16 | c.G << 8 | c.B; }
+
+    /// <summary>The buttons of a call that is on, on the card or over the picture.</summary>
+    private Flex Buttons(CallNow n, bool dark, double size, double gap)
+    {
+        var c = Here.Calls;
+        var (ground, ink) = dark ? (Skin.B(0xFFFFFF, 0.18), Skin.White) : (Skin.Muted, Skin.Ink);
+        var (lit, on) = dark ? (Skin.White, Skin.Ink) : (Skin.Primary, Skin.White);
+        var row = Row(gap, Round_(n.Muted || n.MicOff ? "microphone-slash" : "microphone", n.MicOff ? "The microphone is off" : n.Muted ? "Unmute (M)" : "Mute (M)", n.Muted ? lit : ground, n.Muted ? on : ink, () => { if (n.MicOff) Settings_.Open("ms-settings:privacy-microphone"); else c.Mute(!n.Muted); }, size).Id("call-mute"));
+        if (n.Films)
+        {
+            var film = c.Camera?.Wanted == true;
+            row.Children.Add(Round_(film ? "video-camera" : "video-camera-slash", film ? "Stop video (V)" : "Start video (V)", film ? lit : ground, film ? on : ink, () => c.Film(!film), size, film).Id("call-video"));
+        }
+        if (n.Joined && n.Phase == CallPhase.On && (n.Sending is not null || c.Places.Count > 0))
+        {
+            Press send = null!;
+            send = n.Sending is not null ? Round_("arrow-u-up-left", "Take back", lit, on, c.TakeBack, size) : Round_("phone-transfer", "Send to…", ground, ink, () =>
+            {
+                Menu([.. c.Places.Select(d => (object)Item(d.Label, d.Icon, () => c.SendTo(d)))]).Open(send, true);
+                _ = c.FindPlaces();
+            }, size);
+            row.Children.Add(send.Id("call-send"));
+        }
+        if (n.Key is { } k && _as != As.Small) row.Children.Add(Round_("chat-circle", "Open the chat", ground, ink, () => { if (_as == As.Large) Shrink(true); Here.Shell.Raise(); Here.Shell.OpenChat(k); }, size));
+        if (_as == As.Large) row.Children.Add(Round_("picture-in-picture", "Make it small, on top of everything", ground, ink, () => Shrink(true), size).Id("call-small"));
+        if (_as == As.Small) row.Children.Add(Round_("arrows-out-simple", "Make it large", ground, ink, () => Shrink(false), size).Id("call-large"));
+        row.Children.Add(Round_("phone-disconnect", "End", Skin.Bad, Skin.White, c.End, size, true).Id("call-end"));
+        return row;
+    }
+
+    /// <summary>What there is to say about the call, a line each.</summary>
+    private static IEnumerable<FrameworkElement> Lines_(CallNow n, bool dark)
+    {
+        var c = Here.Calls;
+        if (n.Trouble is { } t)
+        {
+            var words = Small(CameraException.Words(t), dark ? Skin.White : Skin.Warn).Id("camera-trouble");
+            yield return t == CameraTrouble.Refused ? Row(8, words, Tap(Text("Open Settings", 13, dark ? Skin.White : Skin.Accent, FontWeights.SemiBold, false), () => Settings_.Open("ms-settings:privacy-webcam"), 6, new(5, 2, 5, 2)).Id("camera-settings")) : words;
+        }
+        if (n.Note is { } note) yield return Small(note, dark ? Skin.White : Skin.Warn).With(x => x.TextAlignment = dark ? TextAlignment.Left : TextAlignment.Center);
+        if (c.Blind is { } blind) yield return Small(blind, dark ? Skin.White : null).Id("call-blind");
+    }
+    private static string Kept(CallNow n) => n.Phase is CallPhase.On or CallPhase.Voicemail ? Here.Calls.Seen || Here.Calls.Camera?.Wanted == true ? "Recorded and transcribed. Video is not recorded." : "Recorded and transcribed" : "";
+
+    private string Sign(CallNow? n)
+    {
+        var c = Here.Calls;
+        return $"{(n is null ? "" : n with { Heard = null, People = [], Others = [] })}|{string.Join(',', n?.People.Select(p => p.ToString()) ?? [])}|{c.Camera?.Wanted}|{c.Blind}|{c.Places.Count}|{string.Join(',', c.Places.Select(p => p.Id))}|{c.Seen}";
+    }
+
+    // Over the picture: who and how long at the top, the buttons at the foot, and for a while what was just said.
+    private void Over(CallNow n)
+    {
+        Coming();
+        var heard = n.Heard is { } h && _as == As.Large ? h : "";
+        if (heard != _isHeard)
+        {
+            _isHeard = heard;
+            if (heard.Length > 0) { _heard.Child = Round(Text(Words.Clip(heard, 180), 15, Skin.White).AtMost(560).With(t => t.TextAlignment = TextAlignment.Center), Skin.B(0x000000, 0.5), 10, new(12, 7, 12, 8)); _heard.Margin = new(12, 0, 12, 88); _heard.Show(true); _said.Stop(); _said.Start(); } else _heard.Show(false);
+        }
+        var sign = $"{_as}|{Sign(n)}|{_stage.Lead?.Key}";
+        if (sign == _isOver) return;
+        _isOver = sign;
+        _time = null;
+        var col = Col(3, Text(n.Title, 16, Skin.White, FontWeights.SemiBold, false), _timeOver = Text(Words_(n), 13, Skin.B(0xFFFFFF, 0.85), null, false));
+        foreach (var l in Lines_(n, true)) col.Children.Add(l);
+        col.Children.Add(Text(Kept(n), 11.5, Skin.B(0xFFFFFF, 0.7), null, false));
+        _head.Child = Round(col, Skin.B(0x000000, 0.42), 12, new(13, 9, 13, 10));
+        _head.At(HorizontalAlignment.Left, VerticalAlignment.Top).Pad(12);
+        _foot.Child = Round(Buttons(n, true, _as == As.Small ? 34 : 48, _as == As.Small ? 8 : 12), Skin.B(0x000000, 0.42), _as == As.Small ? 13 : 20, new(_as == As.Small ? 6 : 10));
+        _foot.At(HorizontalAlignment.Center, VerticalAlignment.Bottom).Pad(0, 0, 0, _as == As.Small ? 8 : 16);
+        if (_as == As.Small) { _head.Show(false); _foot.Show(IsMouseOver); }
+        else Stir();
+    }
+
+    // Somebody else calls, or a call is sent here, while there is a picture: said above it, and nothing is taken away.
+    private void Coming()
+    {
+        var c = Here.Calls;
+        var r = c.Rings.LastOrDefault();
+        var o = r is null ? c.Offers.LastOrDefault() : null;
+        var sign = $"{_as}|{r}|{o}";
+        if (sign == _isComing) return;
+        _isComing = sign;
+        _coming.Show((r is not null || o is not null) && _as == As.Large);
+        if (r is null && o is null) return;
+        if (_as == As.Small) { Shrink(false); return; }
+        var who = r?.From ?? o!.With;
+        _coming.Child = Round(Row(12, new Avatar(who, 40), Col(1, Text(who.Label, 15, null, FontWeights.SemiBold, false), Small(r is null ? "Take your call here?" : Calls.WordsFor(r))).At(v: VerticalAlignment.Center), r is not null
+            ? Row(8, Btn("Decline", Kind.Second, null, () => c.Decline(r.RingId)), Btn("End and answer", Kind.Primary, null, () => c.Answer(r.RingId)))
+            : Row(8, Btn("Not here", Kind.Second, null, () => c.NotHere(o!.RingId)), Btn("End and take it", Kind.Primary, null, () => c.Take(o!.RingId)))), Skin.White, 14, new(12, 9, 9, 9));
+        _coming.At(HorizontalAlignment.Center, VerticalAlignment.Top).Pad(0, 12, 0, 0);
+    }
+
+    private void Card()
+    {
+        var c = Here.Calls;
+        var sign = $"{Sign(c.Now)}|{c.Now?.Heard}|{string.Join(',', c.Rings.Select(r => $"{r.RingId}{r.Video}{r.Others.Count}"))}|{string.Join(',', c.Offers.Select(o => o.RingId))}|{c.Waiting is null}|{c.Voice}";
+        if (sign == _isCard) return;
+        _isCard = sign;
         _time = null;
         if (c.Waiting is not null)
         {
-            _in.Child = Col(14, Icon("record", 34, Skin.Bad).Middle(), Title("Calls are recorded").Middle(), Text("Silicon Ring records calls and writes them down, so that you and your silicons can look back at them. Everyone on the call is told.", 14, Skin.Second).With(t => t.TextAlignment = TextAlignment.Center),
+            _card.Child = Col(14, Icon("record", 34, Skin.Bad).Middle(), Title("Calls are recorded").Middle(), Text("Silicon Ring records calls and writes them down, so that you and your silicons can look back at them. Everyone on the call is told. Video is not recorded.", 14, Skin.Second).With(t => t.TextAlignment = TextAlignment.Center),
                 new Border().Grow(), Btn("Agree and go on", Kind.Primary, null, c.Agree).With(b => b.MinHeight = 40).Id("call-agree"), Btn("Not now", Kind.Quiet, null, c.NotNow));
             return;
         }
         if (c.Rings.LastOrDefault() is { } r)
         {
             var busy = c.Busy;
-            _in.Child = Col(6, new Avatar(r.From, 96).Middle(), Title(r.From.Label).With(t => t.TextAlignment = TextAlignment.Center).Pad(0, 14, 0, 0), Small(Calls.WordsFor(r)).With(t => t.TextAlignment = TextAlignment.Center), new Border().Grow(),
-                Row(46, Col(6, Round_("phone-disconnect", "Decline", Skin.Bad, Skin.White, () => c.Decline(r.RingId)).Id("call-decline"), Small("Decline").Middle()), Col(6, Round_("phone", "Answer", Skin.Good, Skin.White, () => { c.Answer(r.RingId); Activate(); }).Id("call-answer"), Small(busy ? "End and answer" : "Answer").Middle())).Middle());
+            FrameworkElement Way(string icon, string words, Brush ground, Action go, string id) => Col(6, Round_(icon, words, ground, Skin.White, go, 56, true).Id(id).Middle(), Small(words).Middle());
+            void Take(bool video) { c.Answer(r.RingId, video); Activate(); }
+            // Two ways to take a video call. With sound only the camera stays off.
+            var ways = Row(r.Video ? 26 : 46, Way("phone-disconnect", "Decline", Skin.Bad, () => c.Decline(r.RingId), "call-decline"),
+                Way("phone", r.Video ? "Sound only" : busy ? "End and answer" : "Answer", Skin.Good, () => Take(false), "call-answer"),
+                r.Video ? Way("video-camera", "Video", Skin.Good, () => Take(true), "call-answer-video") : null);
+            _card.Child = Col(6, new Avatar(r.From, 96).Middle(), Title(r.From.Label).With(t => t.TextAlignment = TextAlignment.Center).Pad(0, 14, 0, 0), Small(Calls.WordsFor(r)).With(t => t.TextAlignment = TextAlignment.Center), busy && r.Video ? Small("The call you are on ends when you answer.").Middle() : null, new Border().Grow(), ways.Middle());
+            return;
+        }
+        if (c.Offers.LastOrDefault() is { } o)
+        {
+            _card.Child = Col(6, new Avatar(o.With, 96).Middle(), Title("Take your call here?").With(t => t.TextAlignment = TextAlignment.Center).Pad(0, 14, 0, 0), Small(o.Group && o.Others.Count > 0 ? Calls.NamesOf([o.With.FirstName, .. o.Others.Select(x => x.FirstName)]) : o.With.Label).With(t => t.TextAlignment = TextAlignment.Center), Small($"It is on {o.From.Called} now.").Middle(), new Border().Grow(),
+                Btn(c.Busy ? "End this one and take it" : "Take it here", Kind.Primary, "phone", () => { c.Take(o.RingId); Activate(); }).With(b => b.MinHeight = 40).Id("offer-take"), Btn("Not here", Kind.Quiet, null, () => c.NotHere(o.RingId)).Id("offer-not"));
             return;
         }
         if (c.Now is not { } n) return;
-        var words = n.Phase == CallPhase.On && n.AnsweredAt is { } at ? When.Duration((int)(DateTimeOffset.Now - at).TotalMilliseconds) : n.Words;
-        var state = Small(words).With(t => t.TextAlignment = TextAlignment.Center);
+        var state = Small(Words_(n)).With(t => t.TextAlignment = TextAlignment.Center).Id("call-state");
         if (n.Phase == CallPhase.On) _time = state;
         var people = n.Group && n.People.Count > 0 ? (FrameworkElement)new WrapPanel { HorizontalAlignment = HorizontalAlignment.Center }.With(w => { foreach (var p in n.People.Take(12)) w.Children.Add(Col(4, new Avatar(p.Who, 48) { Opacity = p.On ? 1 : 0.4 }, Tiny(p.Who.FirstName).Middle()).Pad(7)); }) : new Avatar(n.Who, 96).Middle();
-        _in.Child = Col(6, people, Title(n.Title).With(t => t.TextAlignment = TextAlignment.Center).Pad(0, 14, 0, 0), state, c.Voice && n.Phase == CallPhase.On ? Row(6, new Dots(Skin.Good), Tiny("Talking")).Middle() : null,
-            n.Note is { } note ? Small(note, Skin.Warn).With(t => t.TextAlignment = TextAlignment.Center) : null, n.Heard is { } heard ? Small("“" + Words.Clip(heard, 160) + "”").With(t => t.TextAlignment = TextAlignment.Center) : null, new Border().Grow(),
-            n.Over ? Row(8, n.Key is { } key ? Btn("Call again", Kind.Second, "phone", () => { c.End(); c.Place(key, n.Title, n.Who, n.Group); }) : null, Btn("Close", Kind.Primary, null, c.End)).Middle()
-                : Row(22, Round_(n.Muted || n.MicOff ? "microphone-slash" : "microphone", n.MicOff ? "The microphone is off" : n.Muted ? "Unmute (M)" : "Mute (M)", n.Muted ? Skin.Primary : Skin.Muted, n.Muted ? Skin.White : Skin.Ink, () => { if (n.MicOff) Settings_.Open("ms-settings:privacy-microphone"); else c.Mute(!n.Muted); }),
-                    n.Key is { } k ? Round_("chat-circle", "Open the chat", Skin.Muted, Skin.Ink, () => { Here.Shell.Raise(); Here.Shell.OpenChat(k); }) : null, Round_("phone-disconnect", "End", Skin.Bad, Skin.White, c.End).Id("call-end")).Middle());
+        var col = Col(6, people, Title(n.Title).With(t => t.TextAlignment = TextAlignment.Center).Pad(0, 14, 0, 0), state, c.Voice && n.Phase == CallPhase.On ? Row(6, new Dots(Skin.Good), Tiny("Talking")).Middle() : null);
+        foreach (var l in Lines_(n, false)) col.Children.Add(l.Middle());
+        if (n.Heard is { } heard) col.Children.Add(Small("“" + Words.Clip(heard, 160) + "”").With(t => t.TextAlignment = TextAlignment.Center));
+        col.Children.Add(new Border().Grow());
+        if (!n.Over && Kept(n) is { Length: > 0 } kept) col.Children.Add(Tiny(kept).Middle().Pad(0, 0, 0, 8));
+        col.Children.Add(n.Over ? Row(8, n.Key is { } key ? Btn("Call again", Kind.Second, "phone", () => { c.End(); c.Place(key, n.Title, n.Who, n.Group); }) : null, Btn("Close", Kind.Primary, null, c.End)).Middle() : Buttons(n, false, 50, 13).Middle());
+        _card.Child = col;
     }
 }

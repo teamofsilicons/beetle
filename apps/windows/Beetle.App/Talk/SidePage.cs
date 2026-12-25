@@ -120,7 +120,7 @@ public sealed class SidePage : Grid
             col.Children.Add(Heading(c.Title).With(t => t.TextAlignment = TextAlignment.Center).Pad(0, 10, 0, 0));
             if (!c.Group) col.Children.Add(new Selectable { Text = c.Who.Id, FontFamily = Skin.Font, FontSize = 13, Foreground = Skin.Soft, HorizontalAlignment = HorizontalAlignment.Center });
             if (!words.IsBlank()) col.Children.Add(Small(words, Skin.Second).With(t => t.TextAlignment = TextAlignment.Center).Pad(0, 6, 0, 0));
-            col.Children.Add(Row(8, Btn("Call", Kind.Second, "phone", _v.Call), manage ? Btn("Edit", Kind.Second, "pencil-simple", EditGroup) : null, c is { Silicon: true, Guest: false } ? Btn("Settings", Kind.Second, "gear-six", () => Here.Shell.Go("silicon/" + c.Handle)) : null).Middle().Pad(0, 14, 0, 0));
+            col.Children.Add(Row(8, Btn("Call", Kind.Second, "phone", () => _v.Call()), manage ? Btn("Edit", Kind.Second, "pencil-simple", EditGroup) : null, c is { Silicon: true, Guest: false } ? Btn("Settings", Kind.Second, "gear-six", () => Here.Shell.Go("silicon/" + c.Handle)) : null).Middle().Pad(0, 14, 0, 0));
             col.Children.Add(Section("This chat"));
             col.Children.Add(Card(
                 f.Pins ? ListRow("Pinned messages", null, "push-pin", click: () => _v.Side("pins")) : null, f.Shared ? ListRow("Files, links and audio", null, "files", click: () => _v.Side("shared")) : null,

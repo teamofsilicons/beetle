@@ -30,7 +30,8 @@ public static class Native
     public static void Frame(Window w, int rgb)
     {
         var h = Handle(w);
-        int bgr = (rgb & 0xff) << 16 | rgb & 0xff00 | rgb >> 16, ink = 0x1b1b1b, round = 2, light = 0;
+        var dark = rgb < 0x808080;
+        int bgr = (rgb & 0xff) << 16 | rgb & 0xff00 | rgb >> 16, ink = dark ? 0xf3f3f3 : 0x1b1b1b, round = 2, light = dark ? 1 : 0;
         DwmSetWindowAttribute(h, 20, ref light, 4);
         DwmSetWindowAttribute(h, 33, ref round, 4);
         DwmSetWindowAttribute(h, 35, ref bgr, 4);
@@ -139,10 +140,13 @@ public static class TaskBar
 public static class Awake
 {
     [DllImport("kernel32.dll")] private static extern uint SetThreadExecutionState(uint flags);
+    /// <summary>A video call is looked at, not touched: the screen stays on with it.</summary>
+    public static void Watched(bool on) { if (_watched == on) return; _watched = on; Look(); }
+    private static bool _watched;
     public static void Look()
     {
         var on = Here.Hub.Prefs.On("awake", true) && Here.Pc.Runner.Running.Count > 0;
-        SetThreadExecutionState(on ? 0x80000001 : 0x80000000);
+        SetThreadExecutionState(0x80000000 | (on || _watched ? 1u : 0) | (_watched ? 2u : 0));
     }
 }
 

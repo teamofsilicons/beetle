@@ -73,7 +73,7 @@ public sealed class ChatView : Grid, IThread
         _pinned.Child = new Border { Child = line, BorderBrush = Skin.Line, BorderThickness = new(0, 0, 0, 1), Background = Skin.Canvas };
     }
 
-    public void Start() { Chat.Start(); Thread.Refresh(); this.Later(Composer.Focus_, DispatcherPriority.ContextIdle); }
+    public void Start() { Chat.Start(); Films(); Thread.Refresh(); this.Later(Composer.Focus_, DispatcherPriority.ContextIdle); }
     public void Close() { Chat.Changed -= OnChat; Chat.Ran -= Ran; Chat.Interface.Said -= Say.Line_; _panel?.Sheet.Close(); Composer.Close(); Chat.Stop(); Player.Stop(); }
 
     private void Over(object s, DragEventArgs e)
@@ -131,7 +131,11 @@ public sealed class ChatView : Grid, IThread
         // A column the window has no room for gets a button, so that nobody loses it.
         if (_wide == 1) foreach (var p in custom.Panels.Where(p => p.Place == "sidebar" && own.Take(room).All(a => a.Opens != p.Id))) acts.Children.Add(IconBtn(Skin.HasIcon(p.Icon) ? p.Icon! : "squares-four", p.Title, () => OpenPanel(p), 36));
         if (c.Live is not null && c.Silicon) acts.Children.Add(IconBtn("stop", "Stop the reply", () => _ = c.StopReply(), 36));
-        if (Can("call") && (c.Cid is not null || c.Silicon)) acts.Children.Add(IconBtn("phone", "Call", Call, 36).Id("call"));
+        if (Can("call") && (c.Cid is not null || c.Silicon))
+        {
+            acts.Children.Add(IconBtn("phone", "Call", () => Call(), 36).Id("call"));
+            if (_films) acts.Children.Add(IconBtn("video-camera", "Video call", () => Call(true), 36).Id("video-call"));
+        }
         Press more = null!;
         more = IconBtn("dots-three", "More", () => Menu([.. Rest(own.Skip(room))]).Open(more), 36).Id("chat-more");
         acts.Children.Add(more);
@@ -175,7 +179,11 @@ public sealed class ChatView : Grid, IThread
         yield return Item("Open in its own window", "arrow-square-out", () => Views.ChatWindow.Open(c.Key));
     }
 
-    public void Call() { var c = Chat; if (c.Cid is { } || c.Silicon) Here.Calls.Place(c.Key, c.Title, c.Who, c.Group); }
+    public void Call(bool video = false) { var c = Chat; if (c.Cid is { } || c.Silicon) Here.Calls.Place(c.Key, c.Title, c.Who, c.Group, video); }
+
+    // Whether there is a person here to see, and a Ring that has video.
+    private bool _films;
+    private async void Films() { if (await Here.Calls.Films(Chat.Key) != _films) { _films = !_films; Head(); } }
 
     private async void Fresh()
     {

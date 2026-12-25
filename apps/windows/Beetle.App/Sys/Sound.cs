@@ -14,8 +14,9 @@ public static class Privacy
     private const string At = @"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\";
     public static bool Denied(string what)
     {
-        static bool No(string key) { using var k = Registry.CurrentUser.OpenSubKey(key); return k?.GetValue("Value") as string == "Deny"; }
-        try { return No(At + what) || No(At + what + @"\NonPackaged"); } catch (Exception e) when (e is IOException or System.Security.SecurityException) { return false; }
+        static bool No(RegistryKey who, string key) { using var k = who.OpenSubKey(key); return k?.GetValue("Value") as string == "Deny"; }
+        // For everyone on the PC, for this person, and for apps that are not from the Store.
+        try { return No(Registry.LocalMachine, At + what) || No(Registry.CurrentUser, At + what) || No(Registry.CurrentUser, At + what + @"\NonPackaged"); } catch (Exception e) when (e is IOException or System.Security.SecurityException) { return false; }
     }
 }
 
@@ -109,7 +110,9 @@ public sealed class CallAudio : ICallAudio
     private WaveOutEvent? _toneOut;
     private CancellationTokenSource _stop = new();
     private volatile bool _muted;
+    private RoomSight? _sight;
 
+    public ICallSight? Sight => _sight;
     public event Action? Lost;
     public event Action<bool>? Speaking;
 
@@ -119,14 +122,16 @@ public sealed class CallAudio : ICallAudio
         _muted = muted;
         var stop = _stop = new CancellationTokenSource();
         var room = _room = new Room();
+        var sight = _sight = new RoomSight(room, _on);
         room.TrackSubscribed += (_, e) => { if (e.Track is RemoteAudioTrack t) _ = Hear(t, stop.Token); };
         room.Disconnected += (_, _) => { if (!stop.IsCancellationRequested) _on.Post(_ => { if (_room == room) Lost?.Invoke(); }, null); };
         room.ActiveSpeakersChanged += (_, e) => { var on = e.Speakers.Any(s => s.Identity != room.LocalParticipant?.Identity); _on.Post(_ => { if (_room == room) Speaking?.Invoke(on); }, null); };
         Speakers();
-        await room.ConnectAsync(grant.Url, grant.Token, new RoomOptions { AutoSubscribe = true }, stop.Token);
+        await room.ConnectAsync(grant.Url, grant.Token, new RoomOptions { AutoSubscribe = true, Dynacast = true, AdaptiveStream = true }, stop.Token);
         try { Microphone(); }
         catch (Exception e) when (e is System.Runtime.InteropServices.COMException or PcProblem or ArgumentException or InvalidOperationException) { return false; }
-        await room.LocalParticipant!.PublishTrackAsync(_source!.CreateTrack("microphone"), new TrackPublishOptions { Source = LiveKit.Proto.TrackSource.SourceMicrophone, Dtx = true, Red = true }, stop.Token);
+        // Without DTX: it would leave out the first syllable after each pause, which the transcript hears too.
+        await room.LocalParticipant!.PublishTrackAsync(_source!.CreateTrack("microphone"), new TrackPublishOptions { Source = LiveKit.Proto.TrackSource.SourceMicrophone, Dtx = false, Red = true, AudioEncoding = new AudioEncodingOptions { MaxBitrate = 32_000 } }, stop.Token);
         return true;
     }
 
@@ -207,8 +212,9 @@ public sealed class CallAudio : ICallAudio
     public async Task Leave()
     {
         _stop.Cancel();
-        var (room, mic, o, source) = (_room, _mic, _out, _source);
-        (_room, _mic, _out, _source, _mix) = (null, null, null, null, null);
+        var (room, mic, o, source, sight) = (_room, _mic, _out, _source, _sight);
+        (_room, _mic, _out, _source, _mix, _sight) = (null, null, null, null, null, null);
+        sight?.Dispose();
         AudioProcessingModule? clean;
         lock (_lock) { clean = _clean; _clean = null; _played.Clear(); }
         await Task.Run(async () =>

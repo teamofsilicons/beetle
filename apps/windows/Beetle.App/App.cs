@@ -100,7 +100,7 @@ public sealed class App(Places places, string[] args) : Application
         var folders = new Folders(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), [places.Root, places.Web]);
         var facts = new PcFacts();
         var pc = Here.Pc = new PcLink(hub, facts, new WindowsPc(), folders, () => Elevation.On, Here.Version, Here.Code);
-        Here.Calls = new Calls(hub, new CallAudio()) { Device = facts.Name };
+        Here.Calls = new Calls(hub, new CallAudio(), new Eyes()) { Device = facts.Name };
         Here.Updates = new Updates(hub, Here.Code, Environment.OSVersion.Version);
         hub.Repo.Restore();
         Toasts.Start();
@@ -110,6 +110,8 @@ public sealed class App(Places places, string[] args) : Application
         SignInPage.SignedAgain += Talk.OpenWindow.Renewed;
         Here.Calls.Rang += r => { if (!hub.Foreground) Toasts.Ringing(r); };
         Here.Calls.RingStopped += Toasts.RingGone;
+        Here.Calls.Offered += o => { if (!hub.Foreground) Toasts.Offered(o); };
+        Here.Calls.OfferEnded += Toasts.OfferGone;
         pc.Arrived += Toasts.Arrived;
         pc.RuleFired += r => { if (r["notify"].IsObject) Toasts.Arrived(J.Obj(("id", $"r_{Guid.NewGuid():N}"), ("kind", "notify"), ("silicon", r["who"]), ("title", r["notify"].S("title")), ("text", r["notify"].S("text")), ("chat", $"s:{r.S("handle")}"))); };
         pc.Runner.Asked += i => { AskWindow.Open(i); Native.Flash(Here.Shell); };
@@ -197,6 +199,10 @@ public sealed class App(Places places, string[] args) : Application
         SystemEvents.SessionSwitch -= Locks;
         SystemEvents.PowerModeChanged -= Wakes;
         Here.Pc.Stop();
+        // A call that is on is left, and its camera is off, before Beetle is gone; not for longer than two seconds.
+        var f = new DispatcherFrame();
+        Task.WhenAny(Here.Calls.Close(), Task.Delay(2000)).ContinueWith(_ => f.Continue = false, TaskScheduler.Default);
+        Dispatcher.PushFrame(f);
         Here.Hub.Dispose();
         if (Shots is not null) e.ApplicationExitCode = Look.Failed || Broke.Count > 0 ? 1 : 0;
         base.OnExit(e);
