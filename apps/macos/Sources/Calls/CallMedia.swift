@@ -41,7 +41,9 @@ final class CallMedia: NSObject {
     /// The microphone could not be published (no access yet, or denied): the call goes on without
     /// it, and `retryMicrophone` publishes it once access is granted.
     private var micFailed = false
-    private var muted = false
+    /// Which join counts, and whether they are muted.
+    private let turns = CallTurn()
+    private var muted: Bool { get { turns.muted } set { turns.muted = newValue } }
     /// What the microphone hears before its track is published (see `CallPreroll`), and where that
     /// goes, until the microphone is published.
     private var preroll: CallPreroll?
@@ -98,13 +100,14 @@ final class CallMedia: NSObject {
     private static var cameraOptions: CameraCaptureOptions { CameraCaptureOptions(device: CallCameras.device, position: .front, dimensions: .h720_169, fps: 30) }
 
     func connect(_ grant: MediaGrant, muted: Bool) async throws {
-        await disconnect()
+        // Throws when they hung up, or another call began, while the room before this one was let go of.
+        // A press of Mute meanwhile stands: from here on only `self.muted` is right.
+        try await turns.join(muted: muted) { await self.disconnect() }
         generation += 1
         let room = Room(delegate: self, connectOptions: ConnectOptions(autoSubscribe: true), roomOptions: Self.roomOptions)
         self.room = room
         state = .connecting
-        self.muted = muted
-        prerollTo = muted ? nil : grant.prerollTo
+        prerollTo = self.muted ? nil : grant.prerollTo
         // The microphone starts while the room is joined rather than after: what it hears meanwhile
         // (often the first words after answering) is the pre-roll, which ring-media puts in front
         // of the published track. Joining does not wait for it.
@@ -117,7 +120,7 @@ final class CallMedia: NSObject {
             guard self.room === room else { throw CancellationError() }
             state = .connected
             lookForCameras()
-            try await publishMicrophoneOrRemember(room, muted: muted)
+            try await publishMicrophoneOrRemember(room, muted: self.muted)
             guard self.room === room else { throw CancellationError() }
         } catch {
             await starting?.value
@@ -235,6 +238,7 @@ final class CallMedia: NSObject {
     }
 
     func disconnect() async {
+        turns.out()
         micFailed = false
         prerollTo = nil
         preroll?.discard()

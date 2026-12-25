@@ -77,4 +77,69 @@ final class CallTests: XCTestCase {
         XCTAssertFalse(CallTiles.fills(CGSize(width: 720, height: 1280), CGSize(width: 800, height: 520)))
         XCTAssertTrue(CallTiles.fills(CGSize(width: 720, height: 1280), CGSize(width: 146, height: 260)))
     }
+
+    // ---------- joining again, and what the person does meanwhile ----------
+
+    /// The room before, which takes its time to be let go of.
+    @MainActor private final class OldRoom {
+        let turn = CallTurn()
+        private var waits: [CheckedContinuation<Void, Never>] = []
+        var isWaiting: Bool { !waits.isEmpty }
+        func leave() async { turn.out(); await withCheckedContinuation { waits.append($0) } }
+        func gone() { let w = waits; waits = []; w.forEach { $0.resume() } }
+        func waiting() async { while !isWaiting { await Task.yield() } }
+    }
+
+    @MainActor func testAJoinGoesOnWhenNothingHappensMeanwhile() async throws {
+        let r = OldRoom()
+        let join = Task { try await r.turn.join(muted: true) { await r.leave() } }
+        await r.waiting(); r.gone()
+        try await join.value
+        XCTAssertTrue(r.turn.muted)
+    }
+
+    @MainActor func testHangingUpWhileTheOldRoomIsLetGoOfEndsTheJoin() async {
+        let r = OldRoom()
+        let join = Task { try await r.turn.join(muted: false) { await r.leave() } }
+        await r.waiting()
+        r.turn.out()
+        r.gone()
+        do { try await join.value; XCTFail("the microphone would go into a call that is over") } catch { XCTAssertTrue(error is CancellationError) }
+    }
+
+    @MainActor func testOnlyTheLastOfTwoJoinsGoesOn() async throws {
+        let r = OldRoom()
+        let old = Task { try await r.turn.join(muted: false) { await r.leave() } }
+        await r.waiting()
+        // Another call is answered: it finds nothing left to wait for.
+        try await r.turn.join(muted: true) { r.turn.out() }
+        r.gone()
+        do { try await old.value; XCTFail("two calls would be joined") } catch { XCTAssertTrue(error is CancellationError) }
+        XCTAssertTrue(r.turn.muted, "as the call that is on has it")
+    }
+
+    @MainActor func testMutingWhileTheOldRoomIsLetGoOfStands() async throws {
+        let r = OldRoom()
+        let join = Task { try await r.turn.join(muted: false) { await r.leave() } }
+        await r.waiting()
+        r.turn.muted = true
+        r.gone()
+        try await join.value
+        XCTAssertTrue(r.turn.muted)
+    }
+
+    @MainActor func testAWayInCountsOnlyWhileItsCallIsOn() async throws {
+        // As Calls counts them: each call has its number, and one that is hung up or followed by another is not on.
+        var on = 1, asked = 0
+        let ring: @MainActor (@escaping @MainActor () -> Void) async throws -> String = { meanwhile in
+            try await CallTurn.asked(while: { on == 1 }) { asked += 1; await Task.yield(); meanwhile(); return "a way in" }
+        }
+        let got = try await ring {}
+        XCTAssertEqual(got, "a way in")
+        for what in ["hung up": 0, "another answered": 2] {
+            on = 1
+            do { _ = try await ring { on = what.value }; XCTFail(what.key) } catch { XCTAssertTrue(error is CancellationError, what.key) }
+        }
+        XCTAssertEqual(asked, 3)
+    }
 }

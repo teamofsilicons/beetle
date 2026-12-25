@@ -596,6 +596,7 @@ final class Calls {
     }
 
     private func join(_ g: Int, _ grant: MediaGrant) async {
+        guard alive(g) else { return }
         var ok = true
         do {
             try await media.connect(grant, muted: now?.muted == true)
@@ -633,8 +634,12 @@ final class Calls {
             try? await Task.sleep(for: .milliseconds(800 * tries))
             if !alive(g) { break }
             let j: JSON
-            do { j = try await api.post("/api/calls/\(c.ringid.enc)/media", Calls.from()) } catch let e as ApiError where e.code == "call_moved" {
+            do {
+                // Hung up, or on another call, while Ring answered: this one is not joined again.
+                j = try await CallTurn.asked(while: { alive(g) }) { try await api.post("/api/calls/\(c.ringid.enc)/media", Calls.from()) }
+            } catch let e as ApiError where e.code == "call_moved" {
                 // It is on another of their devices now: it is not taken back by joining again.
+                guard g == gen else { return }
                 rejoining = false
                 if alive(g) { movedAway(e.device) }
                 return
@@ -647,11 +652,10 @@ final class Calls {
                 callLog("could not rejoin: \(error)")
             }
         }
+        // Another call is on: what is joined again now is that one's.
+        guard g == gen else { return }
         rejoining = false
-        guard alive(g) else {
-            if g == gen { await media.disconnect() }
-            return
-        }
+        guard alive(g) else { await media.disconnect(); return }
         if ok {
             joinedAt = Date()
             set { $0.joined = true; $0.note = nil }
