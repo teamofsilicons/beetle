@@ -152,10 +152,14 @@ public sealed class Attention(Hub hub, Func<DateTimeOffset>? clock = null)
     private readonly Dictionary<string, string> _last = [];
     private void Note(string key, string? at) { if (at is not null && string.CompareOrdinal(at, _last.GetValueOrDefault(key) ?? "") > 0) _last[key] = at; }
 
-    private void Message(string key, Entry e, bool seen)
+    private async void Message(string key, Entry e, bool seen)
     {
         Note(key, e.At);
-        if (seen || !Worth(e, hub.Repo.Item(key), hub.Repo.Muted(key)) || !hub.Prefs.On("notify", true)) return;
+        if (seen || !hub.Prefs.On("notify", true)) return;
+        // Not in the list: a new chat, whose item follows, or a stranger's that waits in Requests and says nothing.
+        bool Asks() => key.StartsWith("c:", StringComparison.Ordinal) && hub.Repo.RequestOf(key[2..]) is not null;
+        for (var n = 0; n < 40 && hub.Repo.Item(key) is null && !Asks(); n++) await Task.Delay(250);
+        if (hub.Repo.Item(key) is not { } item || !Worth(e, item, hub.Repo.Muted(key))) return;
         // Open in front of them. Beetle said that they see it, or it is nobody's yet and stays unread.
         if (OnScreen(key)) { if (Knows && hub.Prefs.On("notify_sound", true) && Now() is { Sound: true }) Ping?.Invoke(); return; }
         Tell?.Invoke(key, e, Now());

@@ -40,6 +40,14 @@ public sealed class Hub : IDisposable
         Outbox = new Outbox(this);
         Access = new Access(this);
         Openings = new Openings(this);
+        // The sign-in ended elsewhere. It is said on any thread, and of the one that was in use then: what they saw goes from this PC at once.
+        var home = SynchronizationContext.Current;
+        Api.SignedOut += () =>
+        {
+            var ended = Session.Current;
+            void Go() { if (ended is not null && Session.Current == ended) Repo.Forget(); }
+            if (home is null) Go(); else home.Post(_ => Go(), null);
+        };
     }
 
     public void Say(string text) => Said?.Invoke(text);
@@ -129,6 +137,8 @@ public sealed class Repo(Hub hub)
         var id = r["account"].S("id");
         if (id != had.AccountId) { await Close(new SignIn(server, sid, id)); throw new ApiError(403, "other_account", $"That was {id}. You are signed in here as {had.AccountId}.", "Use the same account, or sign out first."); }
         hub.Session.Save(new SignIn(server, sid, id));
+        // The feed was the old sign-in's, and ends with it.
+        if (_feed is not null) { hub.Attention.Dropped(); Reconnect(); }
         await Close(had);
         await Load();
     }
@@ -220,7 +230,8 @@ public sealed class Repo(Hub hub)
             var j = await Api.Get("/api/rail");
             // News of the feed overtook this answer: asked once more, so both are in it.
             if (read == _railRead && version != _railRevision) { version = _railRevision; j = await Api.Get("/api/rail"); }
-            if (owner != hub.Session.Current || read != _railRead || (version != _railRevision && Loaded)) return;
+            if (owner != hub.Session.Current || read != _railRead) return;
+            if (version != _railRevision && Loaded) { _ = Later(read); return; }
             var r = new Rail(j);
             if (r.Stale)
             {
@@ -248,6 +259,9 @@ public sealed class Repo(Hub hub)
         }
         RailChanged?.Invoke();
     }
+
+    // Overtaken twice: once more when it is quieter, unless the list was read since.
+    private async Task Later(int read) { await Task.Delay(1500); if (read == _railRead) await LoadRail(); }
 
     private static J WithoutDrafts(J rows) => J.Arr(rows.Items.Select(i => i.With("draftPreview", null).With("draftVersion", null)));
     private static List<RailItem> Sorted(IEnumerable<RailItem> items) { var l = items.ToList(); return l.OrderBy(x => x, Comparer<RailItem>.Create(RailItem.Compare)).ToList(); }
@@ -445,7 +459,7 @@ public sealed class Repo(Hub hub)
     {
         Focused = key;
         _onScreenCid = cid;
-        if (key is not null) ReadHere(key);
+        if (key is not null && hub.Attention.InFront) ReadHere(key);
         _ = FocusNow(cid);
     }
 
@@ -455,7 +469,8 @@ public sealed class Repo(Hub hub)
     private async Task FocusNow(string? cid)
     {
         if (_greeting) return;
-        if (hub.Desk.Away) cid = null;
+        // Nobody looks at it behind other windows or on a dark screen, and one that waits in Requests is not said to be read.
+        if (!hub.Attention.InFront || RequestOf(cid) is not null) cid = null;
         try { await Api.Post($"/api/feed/{Tab}/focus", J.Obj(("cid", cid ?? J.Null))); } catch (ApiError) { }
     }
 
@@ -538,7 +553,7 @@ public sealed class Repo(Hub hub)
     {
         if (Item(key)?.Request == true) Change(key, i => i with { Request = false });
         // Writing back lets them in: the request leaves the list, and Beetle says the rest.
-        if (key.StartsWith("c:", StringComparison.Ordinal) && RequestOf(key[2..]) is { } inv) { Invitations = Invitations.Where(i => i.Key != inv.Key).ToList(); InvitationsChanged?.Invoke(); _ = LoadRail(); }
+        if (key.StartsWith("c:", StringComparison.Ordinal) && RequestOf(key[2..]) is { } inv) { Invitations = Invitations.Where(i => i.Key != inv.Key).ToList(); InvitationsChanged?.Invoke(); _ = Refocus(); _ = LoadRail(); }
     }
 
     /// <summary>The request that a chat is, while it waits for an answer.</summary>
@@ -557,6 +572,8 @@ public sealed class Repo(Hub hub)
         {
             var r = await Api.Post($"/api/chat-invitations/{inv.Kind}/{inv.Id.Enc()}/{(accept ? "accept" : "decline")}");
             await LoadRail();
+            // Theirs now, and perhaps on screen already.
+            if (accept) _ = Refocus();
             if (accept && r["contact"].Said("id") is not null) LetIn?.Invoke(new Who(r["contact"]));
             return (r["chat"].So("id") ?? (accept ? inv.Cid : null)) is { } id ? $"c:{id}" : null;
         }

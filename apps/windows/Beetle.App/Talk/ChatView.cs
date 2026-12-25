@@ -34,7 +34,7 @@ public sealed class ChatView : Grid, IThread
         Foot();
         Custom();
         chat.Changed += OnChat;
-        chat.Arrived += _ => Thread.Arrived();
+        chat.Arrived += Came;
         chat.Ran += Ran;
         chat.Interface.Said += Say.Line_;
         Here.Repo.DoingChanged += Does;
@@ -75,7 +75,8 @@ public sealed class ChatView : Grid, IThread
     }
 
     public void Start() { Chat.Start(); Films(); Thread.Refresh(); this.Later(Composer.Focus_, DispatcherPriority.ContextIdle); }
-    public void Close() { Chat.Changed -= OnChat; Chat.Ran -= Ran; Chat.Interface.Said -= Say.Line_; Here.Repo.DoingChanged -= Does; _panel?.Sheet.Close(); Composer.Close(); Chat.Stop(); Player.Stop(); }
+    private void Came(Entry _) => Thread.Arrived();
+    public void Close() { Chat.Changed -= OnChat; Chat.Arrived -= Came; Chat.Ran -= Ran; Chat.Interface.Said -= Say.Line_; Here.Repo.DoingChanged -= Does; _panel?.Sheet.Close(); Composer.Close(); Chat.Stop(); Player.Stop(); }
 
     private void Over(object s, DragEventArgs e)
     {

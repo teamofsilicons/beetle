@@ -10,7 +10,7 @@ native bar.
 | `Beetle.Core.Tests` | Its tests. They run on any computer. |
 | `Beetle.App` | The app (`Beetle.exe`). `Ui` has the look, `Talk` the chats, `Views` the pages, `Sys` what is asked of Windows. |
 | `Beetle.App.Tests` | What only Windows can prove: the limits a silicon's programs run in, terminals, other apps' windows, a silicon's panels as they are drawn, documents in their window, and video calls in theirs. |
-| `packaging` | The setup and its checksums (`pack.ps1`), and the proof on a build machine (`prove.ps1`). |
+| `packaging` | The setup and its checksums (`pack.ps1`), and the proof on a build machine (`prove.ps1`; `update.ps1` for the setup, an update and taking Beetle off). |
 
 ## Build and test
 
@@ -65,6 +65,8 @@ their picture fills it and the controls go away after a while; made small, it st
   window is minimised. Video is not recorded, and silicons don't see it.
 - **Refused by Windows** (Settings → Privacy → Camera), taken by another app or pulled out: the call goes on with sound and
   says why, with a way to that page.
+- **The microphone** is only the call's on screen. One that was hung up while it was joining again is not joined, Mute pressed meanwhile
+  counts, and a voice note stops when a call starts. A headset that goes away makes the call join again, with what Windows uses then.
 - **Another device.** "Send to…" asks one of your devices to take the call, silently and for a minute; it stays here until that
   one does. What was muted, or on camera, is so there too.
 
@@ -79,7 +81,8 @@ One place tells them of what is new: the one they used last. Beetle's server pic
   and the PC is not locked, asleep, dark or somebody else's. What a silicon clicks or types is not a hand. Then Beetle says how loud to be.
 - **Quiet** means Windows' list of notifications only: nothing comes up and nothing sounds. What waits for a press on this very PC is said
   aloud wherever they are, and calls always ring.
-- **A chat left open at an empty desk** stays unread, with one soft sound. The next touch reads it.
+- **A chat left open at an empty desk** stays unread, with one soft sound. The next touch reads it. So does one in a window that is not in front.
+- **A stranger's chat** that waits in Requests says nothing, and whoever wrote is not told that it was read.
 - **What was read anywhere** goes from Windows' list, also what an earlier run left there. After a break they are told once of what came in it.
 - "Quiet my phone while I'm at a computer" in Settings is the person's, not this PC's.
 
@@ -89,6 +92,9 @@ One place tells them of what is new: the one they used last. Beetle's server pic
 2. CI's `beetle-windows` artifact has `Beetle-Setup-<version>-x64.exe`, a zip, their `.sha256` files and `version.json`.
 3. The setup and `version.json` go to `web/windows/` on the server. `GET /api/get` then says so, and every older
    app shows its one update bar. An update whose checksum is not the one Beetle said is thrown away.
+
+CI does this once for real: `packaging/update.ps1` sets this version up, has a local Beetle offer a newer one, presses Update,
+sees that one come back signed in, and takes it off the PC while it is open (it ends first, and nothing stays).
 
 The setup is not signed, so Windows SmartScreen warns the first time it is run.
 
@@ -100,13 +106,18 @@ silicon. Beetle's server cannot allow anything, and neither can a silicon.
 - **How it is held.** Every program a silicon starts gets a token that Beetle cuts down first: no administrator, no
   privileges, and a few groups switched off that everybody who signs in is in ("This Organization", "LOCAL"). Beetle's own
   folder, program and process are open only where one of them is on. "In folders you pick" also runs it at Windows'
-  low integrity level: it can change files only in these, and can still read others. As it starts without a tap there, the saved
+  low integrity level: it can change files only in these, and can still read others, but not the clipboard, which is a part of its own. As it starts without a tap there, the saved
   logins of browsers and password managers are closed to it (the list is `Folders.Logins`) in the same way, with more groups
   off. (Windows' "restricted" tokens would be simpler, but nothing that has one can use https: `FenceTests` asks for a page.) SSH keys and cloud credentials stay readable, because git and deploys need them.
 - **Pressing Allow** takes a real key or mouse press. Presses made by programs do not count, and "Always" for the
   terminal, files or automation asks Windows Hello where the PC has it. The question shows all of what will run, with what is
   typed into it and what a file will say (`Job.Shown`); past 60,000 characters it says how many are not shown. A terminal is
   one yes: the silicon types in it freely after that, and the question says so.
+  A press in an app that is asked for by a number says what the number stands for, and the yes is for that only.
+- **A folder with what starts by itself** (the PowerShell profile's Documents, the Start menu) cannot be picked for commands, and
+  Files asks each time there, also where OneDrive has Documents.
+- **What was copied as private**, by any of the four marks that password managers use, is not given out.
+- **A yes is kept** until Beetle can be told of it, however long that takes. One given on the phone counts only for what the phone could show.
 - **A script** (automation) is a whole PowerShell, so it runs without a tap only where the terminal may as well.
 - **Opening an app** by its name follows the name to its program. One from a store, or that an installer put on the whole PC,
   opens; for any other the person first sees which program it is. Terminals, Explorer, the Start menu and Windows' settings
@@ -115,7 +126,7 @@ silicon. Beetle's server cannot allow anything, and neither can a silicon.
 - **Paths** are compared by where the opened file really is (`Opened`), not by how they are written, and before anything in
   the file is read or changed.
 - **While a job runs** a bar names the silicon and the command, with Stop. "Stop everything" ends all of it, and so does
-  closing Beetle: Windows ends a job's programs with it, also after a crash or when it is killed (`HardTests` does both).
+  closing Beetle, or taking it off this PC: Windows ends a job's programs with it, also after a crash or when it is killed (`HardTests` does both).
 - **Everything is written down** on this PC, under This PC → Activity, for each account apart. Whoever signs in next sees
   nothing of it, nor any message, picture or file of the one before.
 - Beetle runs nothing for silicons while it is itself started as administrator.

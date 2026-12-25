@@ -395,6 +395,139 @@ public class AttentionTests
         c.Stop();
     });
 
+    /// <summary>As after a start with Windows: the last chat is open, in a window that nobody has looked at.</summary>
+    [Fact]
+    public void A_chat_in_a_window_nobody_sees_is_not_on_screen() => With(async h =>
+    {
+        h.B.On("GET", "/api/chats/k1/chat", J.Obj(("entries", J.Arr()), ("older", J.Null)));
+        h.Item("c:k1", 2, T1, "Hi");
+        await h.Open();
+        var c = h.Hub.Chats.Of("c:k1");
+        c.Start();
+        await Until.True(() => !c.Loading);
+        await h.Hello();
+        Assert.All(h.Focus, f => Assert.True(f.Body["cid"].IsNull));
+        Assert.Contains(h.B.Heard, a => a.Path == "/api/chats/k1/chat?peek=1");
+        Assert.Equal(2, h.Hub.Repo.Item("c:k1")!.Unread);
+        h.Message("c:k1", T2);
+        Assert.Equal("c:k1", Assert.Single(h.Told).Key);
+        // They bring it up.
+        h.Hub.Foreground = true;
+        c.Resumed();
+        await Until.True(() => h.Focus[^1].Body.So("cid") == "k1", "Beetle never heard that they look at it.");
+        Assert.Equal(0, h.Hub.Repo.Item("c:k1")!.Unread);
+        c.Stop();
+    });
+
+    private static J Stranger => J.Obj(("type", "invitations"), ("items", J.Arr([J.Obj(("kind", "request"), ("id", "k9"), ("cid", "k9"), ("from", J.Obj(("id", "c:zed"), ("name", "Zed"))))])));
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_request_is_read_without_a_word_to_whoever_wrote_it(bool answered) => With(async h =>
+    {
+        h.B.On("GET", "/api/chats/k9/chat", J.Obj(("entries", J.Arr()), ("older", J.Null)));
+        h.B.On("GET", "/api/inbox", Stranger.With("invitations", Stranger["items"]));
+        h.B.On("POST", "/api/chat-invitations/request/k9/accept", J.Obj(("chat", J.Obj(("id", "k9")))));
+        await h.Open();
+        h.Hub.Foreground = true;
+        await Until.True(() => h.Hub.Repo.RequestOf("k9") is not null);
+        var c = h.Hub.Chats.Of("c:k9");
+        c.Start();
+        await Until.True(() => !c.Loading);
+        c.Resumed();
+        await Until.True(() => !c.Loading);
+        await Task.Delay(60);
+        Assert.All(h.Focus, f => Assert.True(f.Body["cid"].IsNull));
+        Assert.All(h.B.Heard.Where(a => a.Path.StartsWith("/api/chats/k9/chat") && !a.Path.Contains("draft")), a => Assert.EndsWith("?peek=1", a.Path));
+        // Let in, or written to: theirs now, and on screen already.
+        h.B.On("GET", "/api/inbox", J.Obj(("invitations", J.Arr())));
+        if (answered) await h.Hub.Repo.Answer(h.Hub.Repo.RequestOf("k9")!, true); else h.Hub.Repo.Wrote("c:k9");
+        await Until.True(() => h.Focus[^1].Body.So("cid") == "k9", "Beetle never heard that it is on screen.");
+        c.Stop();
+    });
+
+    [Fact]
+    public void A_strangers_message_says_nothing_and_a_new_chats_first_one_does() => With(async h =>
+    {
+        await h.Open();
+        h.Hub.Repo.OnFeed(Stranger);
+        h.Message("c:k9", T2, "Hello, you do not know me");
+        // Or the message comes first, and then that it waits in Requests.
+        h.Hub.Repo.OnFeed(J.Obj(("type", "invitations"), ("items", J.Arr())));
+        h.Message("c:k9", T3, "Are you there?");
+        h.Hub.Repo.OnFeed(Stranger);
+        h.Message("c:new", T2, "It is me, Noor");
+        await Task.Delay(350);
+        Assert.Empty(h.Told);
+        h.Hub.Repo.OnFeed(J.Obj(("type", "rail"), ("item", h.Item("c:new", 1, T2, "It is me, Noor"))));
+        await Until.True(() => h.Told.Count > 0, "Nothing was said of a new chat.");
+        await Task.Delay(300);
+        Assert.Equal(("c:new", "It is me, Noor"), (Assert.Single(h.Told).Key, h.Told[0].Text));
+    });
+
+    /// <summary>As Beetle starts anew it sends much at once, and the list is out of date twice before it is here.</summary>
+    [Fact]
+    public void A_list_that_was_overtaken_twice_is_read_once_more() => With(async h =>
+    {
+        await h.Open();
+        h.Item("s:scout", 2, T3, "While you were gone");
+        var late = 2;
+        h.B.On("GET", "/api/rail", _ =>
+        {
+            if (late-- > 0) h.Hub.Repo.OnFeed(J.Obj(("type", "status"), ("handle", "scout"), ("status", J.Obj(("state", "running")))));
+            return J.Obj(("dm", true), ("items", J.Arr(h.List.Values)));
+        });
+        h.Feed.Cut();
+        await Until.True(() => h.Feed.Times == 2, "It never came back.");
+        await h.Hello();
+        await Until.True(() => h.Told.Count > 0, "What came meanwhile was never told.");
+        Assert.Equal("While you were gone", Assert.Single(h.Told).Text);
+        Assert.Equal(2, h.Hub.Repo.Item("s:scout")!.Unread);
+    });
+
+    // ---------- the sign-in ----------
+
+    [Fact]
+    public void A_sign_in_that_ended_elsewhere_is_forgotten_here() => With(async h =>
+    {
+        await h.Open();
+        var (ended, thread, on) = (0, Environment.CurrentManagedThreadId, 0);
+        h.Hub.Repo.SignedOut += () => { ended++; on = Environment.CurrentManagedThreadId; };
+        h.B.On("GET", "/api/feed", _ => FakeBeetle.Wrong(401, "session_expired", "Your sign-in ended."));
+        h.Feed.Cut();
+        await Until.True(() => ended > 0, "Beetle went on as if they were signed in.");
+        await Task.Delay(100);
+        Assert.Equal((1, thread), (ended, on));
+        Assert.False(h.Hub.Repo.SignedIn);
+        Assert.Empty(h.Hub.Repo.Items);
+    });
+
+    /// <summary>The same person, once more: what arrives goes on arriving, and what was open can be written in.</summary>
+    [Fact]
+    public void Signing_in_again_goes_on_with_the_new_sign_in() => With(async h =>
+    {
+        h.B.On("GET", "/api/me", J.Obj(("account", J.Obj(("id", "c:ana"), ("name", "Ana")))));
+        h.B.On("POST", "/api/auth/app/redeem", J.Obj(("sid", "sid-2"), ("account", J.Obj(("id", "c:ana"))))).On("POST", "/api/auth/logout", J.Obj(("ok", true)));
+        h.B.On("GET", "/api/chats/k1/chat", J.Obj(("entries", J.Arr()), ("older", J.Null)));
+        h.B.On("POST", "/api/chats/k1/chat?account=c%3Aana", a => J.Obj(("id", "m-9"), ("role", "user"), ("text", a.Body.S("text")), ("nonce", a.Body.So("nonce")), ("at", T9)));
+        await h.Open();
+        var c = h.Hub.Chats.Of("c:k1");
+        c.Start();
+        await Until.True(() => !c.Loading);
+        await h.Hub.Repo.RedeemAgain("https://beetle.test", "code", "verifier");
+        await Until.True(() => h.Feed.Times == 2, "The feed ended with the old sign-in.");
+        Assert.Equal("beetle_sid=sid-2", h.B.Heard.Last(a => a.Path.StartsWith("/api/feed?")).Request.Headers.GetValues("Cookie").Single());
+        await h.Hello();
+        await h.Feed.Send(J.Obj(("type", "message"), ("key", "s:scout"), ("entry", J.Obj(("id", "m-2"), ("role", "silicon"), ("text", "Still here"), ("at", T2)))));
+        await Until.True(() => h.Told.Count == 1, "Nothing arrives any more.");
+        Assert.Same(c, h.Hub.Chats.Of("c:k1"));
+        c.Typed("Me too", 6);
+        c.Send();
+        await Until.True(() => h.B.Heard.Any(a => a.Method == "POST" && a.Path.StartsWith("/api/chats/k1/chat?") && a.Body.S("text") == "Me too"), "It could not be sent.");
+        c.Stop();
+    });
+
     // ---------- who is at work ----------
 
     [Fact]

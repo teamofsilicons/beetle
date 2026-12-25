@@ -18,6 +18,8 @@ public sealed record SignIn(string Base, string Sid, string AccountId)
     public J Json => J.Obj(("base", Base), ("sid", Sid), ("accountId", AccountId));
     /// <summary>What an account's own folders on this PC are called.</summary>
     public string Name => Places.Hash($"{Base}|{AccountId}")[..32];
+    /// <summary>The same person at the same Beetle, whichever sign-in of theirs it is.</summary>
+    public bool Same(SignIn? o) => o is not null && (o.Base, o.AccountId) == (Base, AccountId);
     // Never in a log or an error by accident.
     public override string ToString() => $"SignIn({Base}, {AccountId})";
 }

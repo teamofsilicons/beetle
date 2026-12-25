@@ -32,6 +32,13 @@ public static class Program
     /// <summary>It is being taken off this PC: what it left in Windows goes too. The folder itself goes with the setup.</summary>
     private static void Goodbye(string root)
     {
+        // One that is open ends first: silicons would keep this PC, and its files would stay.
+        using var one = new Mutex(true, Name(root), out var first);
+        if (!first)
+        {
+            HandOver(root, ["--quit"]);
+            try { one.WaitOne(15000); } catch (AbandonedMutexException) { }
+        }
         try
         {
             Startup.On = false;
@@ -147,7 +154,8 @@ public sealed class App(Places places, string[] args) : Application
 
         var shell = Here.Shell = new Shell();
         MainWindow = shell;
-        if (args.Contains("--quiet")) shell.WindowState = WindowState.Minimized;
+        // In the taskbar only, and not as the window they are in: nothing in it is on screen yet.
+        if (args.Contains("--quiet")) (shell.WindowState, shell.ShowActivated) = (WindowState.Minimized, false);
         shell.Show();
         Desk.Watch(shell, () => hub.Attention.Look());
         Look.Reached("its window");
@@ -209,6 +217,8 @@ public sealed class App(Places places, string[] args) : Application
         {
             var next = i + 1 < words.Count ? words[i + 1] : null;
             if (words[i].StartsWith(SignInFlow.Scheme + ":", StringComparison.OrdinalIgnoreCase)) { Here.Shell.Raise(); _ = SignInPage.Returned(words[i]); }
+            // Beetle is being removed from this PC.
+            else if (words[i] == "--quit") { Shutdown(); return; }
             else if (words[i] == "--raise") Here.Shell.Raise();
             else if (words[i] == "--chat" && next is not null) { Here.Shell.Raise(); Here.Shell.OpenChat(next); i++; }
             else if (words[i] == "--go" && next is "new" or "home" or "pc" or "settings") { Here.Shell.Raise(); Here.Shell.Go(next); i++; }

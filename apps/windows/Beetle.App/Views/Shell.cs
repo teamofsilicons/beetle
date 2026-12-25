@@ -54,6 +54,7 @@ public sealed class Shell : Window
         Say.Said += Line;
         Here.Hub.Said += Say.Line_;
         Here.Repo.SignedOut += Shown;
+        Here.Repo.SignedOut += Counted;
         Here.Repo.RailChanged += Counted;
         Here.Repo.InvitationsChanged += Counted;
         Here.Updates.Changed += Strips_;

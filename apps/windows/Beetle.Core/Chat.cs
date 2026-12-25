@@ -77,7 +77,7 @@ public sealed class Chats(Hub hub)
     {
         _recent.Remove(key);
         _recent.Add(key);
-        if (_known.TryGetValue(key, out var m) && m.Owner == hub.Session.Current) return m;
+        if (_known.TryGetValue(key, out var m) && m.Owner is { } had && had.Same(hub.Session.Current)) return m;
         m = _known[key] = new Chat(hub, key);
         while (_recent.Count > 6 && _recent.Select(k => _known.GetValueOrDefault(k)).FirstOrDefault(c => c is { Visible: false, Busy: false }) is { } old) { _recent.Remove(old.Key); _known.Remove(old.Key); }
         return m;
@@ -209,7 +209,7 @@ public sealed class Chat
     }
 
     private void Tell(Part p) => Changed?.Invoke(p);
-    private bool Mine => Owner is not null && Owner == _hub.Session.Current;
+    private bool Mine => Owner is not null && Owner.Same(_hub.Session.Current);
     // Never under the name of whoever signed in after them.
     private void KeepThread() { if (Mine) Drafts.SaveThread(Key, Entries); }
 
@@ -279,7 +279,8 @@ public sealed class Chat
     public async Task Load(bool looked = false)
     {
         Loading = true;
-        _peeked = !(looked && _hub.Attention.InFront);
+        // One that waits in Requests is only looked at: whoever wrote is not told.
+        _peeked = !(looked && _hub.Attention.InFront) || Repo.RequestOf(Cid) is not null;
         var version = ++_read;
         var last = Entries.LastOrDefault()?.Id;
         try
@@ -1221,7 +1222,7 @@ public sealed class Outbox(Hub hub)
         {
             foreach (var o in hub.Drafts.Outbox(key).Where(o => o.Waiting))
             {
-                if (owner != hub.Session.Current) return false;
+                if (!owner.Same(hub.Session.Current)) return false;
                 // An open chat, or one with files that never reached Beetle: the chat itself sends it.
                 if (!o.Ready || hub.Chats.Known(key)?.Visible == true) { if (await hub.Chats.Of(key).Resend(o.Nonce)) again = true; continue; }
                 if (await Post(key, o, owner) == false) again = true;
@@ -1236,12 +1237,12 @@ public sealed class Outbox(Hub hub)
         try
         {
             await hub.Api.Post($"{Chat.PathOf(key)}/chat?account={owner.AccountId.Enc()}", o.Body);
-            if (owner == hub.Session.Current) { hub.Drafts.Update(key, o.Nonce, _ => null); hub.Chats.Known(key)?.OutChanged(); }
+            if (owner.Same(hub.Session.Current)) { hub.Drafts.Update(key, o.Nonce, _ => null); hub.Chats.Known(key)?.OutChanged(); }
             return true;
         }
         catch (ApiError e)
         {
-            if (owner != hub.Session.Current) return null;
+            if (!owner.Same(hub.Session.Current)) return null;
             hub.Drafts.Update(key, o.Nonce, x => x with { Waiting = e.Soft, Failed = !e.Soft });
             hub.Chats.Known(key)?.OutChanged();
             return e.Soft ? false : null;

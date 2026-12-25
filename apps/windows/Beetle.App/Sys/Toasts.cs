@@ -156,14 +156,16 @@ public static class Toasts
                 if (options.Count <= 2) { t.AddInputTextBox("reply", "Or type an answer"); t.AddButton(new ToastButton().SetContent("Send").SetTextBoxId("reply").AddArgument("do", "typed").AddArgument("item", id).SetBackgroundActivation()); }
                 foreach (var o in options) t.AddButton(new ToastButton().SetContent(o).AddArgument("do", "answer-ask").AddArgument("item", id).AddArgument("choice", o).SetBackgroundActivation());
                 break;
-            case "photo": t = New($"{who.Label} asks for a photo", i.S("title")).AddButton(Say_("Take photo", "photo", false)).AddButton(Say_("Not now", "dismiss")); break;
-            case "alarm": t = New(i.Said("title") ?? "Alarm", Clocks.InWords(i["alarm"])).AddButton(Say_("Set it", "alarm")).AddButton(Say_("Not now", "dismiss")); break;
+            case "photo": t = New($"{who.Label} asks for a photo", i.S("title")).AddButton(Say_("Take photo", "photo", false).AddArgument("chat", i.S("chat"))).AddButton(Say_("Not now", "dismiss")); break;
+            case "alarm": t = New(i.Said("title") ?? "Alarm", Clocks.InWords(i["alarm"])).AddButton(Say_("Set it", "alarm").AddArgument("it", J.Obj(("alarm", i["alarm"]), ("title", i.Said("title"))).ToString())).AddButton(Say_("Not now", "dismiss")); break;
             case "access" or "setup": t = New(i.Said("title") ?? $"{who.Label} would like to use this PC", i.S("text")).AddArgument("go", "pc").AddButton(new ToastButton().SetContent("Look").AddArgument("go", "pc")); break;
         }
         if (t is null) return;
         _items[id] = i;
         // Only on this PC can they allow what is asked of it: said aloud wherever they are.
-        Show(t, id, "item", null, Here.Hub.Attention.Now(i.S("kind") == "access" && i.Said("target") is { } at && at == Here.Pc.Target));
+        var how = Here.Hub.Attention.Now(i.S("kind") == "access" && i.Said("target") is { } at && at == Here.Pc.Target);
+        if (!Here.Hub.Prefs.On("notify_sound", true)) how = how with { Sound = false };
+        Show(t, id, "item", null, how);
     }
     /// <summary>Answered on another device, or gone.</summary>
     public static void ItemGone(string id) { _items.Remove(id); Gone(id, "item"); }
@@ -192,11 +194,12 @@ public static class Toasts
             case "answer-ask": await Here.Pc.AnswerAsk(id, Of("choice")); return;
             case "typed": if (!typed.IsBlank()) await Here.Pc.AnswerAsk(id, typed, true); return;
             case "dismiss": await Here.Pc.AnswerAsk(id, null); return;
-            case "alarm": if (Clocks.Set(id, ItemOf(id))) await Here.Pc.AnswerAsk(id, "set"); return;
+            // The notification brings along what it was about: Beetle may have been closed since it came.
+            case "alarm": if (Clocks.Set(id, J.Parse(Of("it")) ?? ItemOf(id))) await Here.Pc.AnswerAsk(id, "set"); return;
             case "photo":
-                var item = ItemOf(id);
+                var chat = Of("chat").OrNull();
                 Here.Shell.Raise();
-                CameraSheet.Open(f => { if (item.Said("chat") is not { } chat) return; Here.Shell.OpenChat(chat); Here.Hub.Chats.Of(chat).Attach(f, Path.GetFileName(f), "image/jpeg"); });
+                CameraSheet.Open(f => { if (chat is null) return; Here.Shell.OpenChat(chat); Here.Hub.Chats.Of(chat).Attach(f, Path.GetFileName(f), "image/jpeg"); });
                 return;
         }
         if (Of("link") is { } link) { Talk.Opening.Link(link); return; }

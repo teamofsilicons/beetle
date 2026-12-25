@@ -228,7 +228,14 @@ public sealed class SideBar : Grid
         row.Drop += (_, e) =>
         {
             e.Handled = true;
-            if (e.Data.GetData(DataFormats.FileDrop) is string[] files) { _shell.OpenChat(i.Key); _shell.Chat?.Composer.Attach(files); }
+            if (e.Data.GetData(DataFormats.FileDrop) is string[] files)
+            {
+                _shell.OpenChat(i.Key);
+                if (Here.Repo.Item(i.Key)?.Unfinished == true) return;
+                // It may be open in a window of its own, with another chat in this one.
+                var to = Here.Hub.Chats.Of(i.Key);
+                foreach (var f in files) if (File.Exists(f)) to.Attach(f); else if (Directory.Exists(f)) Say.Line("A folder can’t be sent. Send the files in it.");
+            }
             else if (e.Data.GetData("beetle/chat") is string key && key != i.Key && Here.Repo.Item(key) is { } moved) _ = Here.Repo.PinAt(moved, i);
         };
     }
@@ -285,7 +292,7 @@ public sealed class SideBar : Grid
         var t = new TextBlock { FontFamily = Skin.Font, FontSize = 13.5, Foreground = Skin.Soft, TextWrapping = TextWrapping.Wrap, MaxHeight = 38, TextTrimming = TextTrimming.CharacterEllipsis };
         if (at >= 0) { var from = Math.Max(0, at - 24); t.Inlines.Add(new System.Windows.Documents.Run((from > 0 ? "…" : "") + text[from..at])); t.Inlines.Add(new System.Windows.Documents.Run(text.Substring(at, q.Length)) { Foreground = Skin.Ink, FontWeight = FontWeights.SemiBold }); t.Inlines.Add(new System.Windows.Documents.Run(text[(at + q.Length)..])); }
         else t.Text = text;
-        return Tap(Row(11, new Avatar(i.Who, 32).Top(), Col(1, Row(6, Text(i.Name, 14, null, FontWeights.Medium, false).Grow(), Tiny(When.Short(e.At))), t).Grow()).Pad(9, 7), () => { _shell.OpenChat(i.Key); if (_shell.Chat is { } c) Here.Do(() => c.Thread.GoTo(e)); }, 12).Called($"{i.Name}: {text}");
+        return Tap(Row(11, new Avatar(i.Who, 32).Top(), Col(1, Row(6, Text(i.Name, 14, null, FontWeights.Medium, false).Grow(), Tiny(When.Short(e.At))), t).Grow()).Pad(9, 7), () => { _shell.OpenChat(i.Key); if (_shell.Chat is { } c && c.Chat.Key == i.Key) Here.Do(() => c.Thread.GoTo(e)); }, 12).Called($"{i.Name}: {text}");
     }
 }
 
