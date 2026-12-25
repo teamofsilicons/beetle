@@ -66,9 +66,12 @@ public sealed class Composer : Grid
     private void Typed()
     {
         var plain = _box.SelectionLength == 0 && !_composing;
-        if (_box.Text != _c.Input || _box.CaretIndex != _c.Caret || plain != _was) _c.Typed(_box.Text, _box.CaretIndex, _was = plain);
+        if (_box.Text == _c.Input && _box.CaretIndex == _c.Caret && plain == _was) return;
+        _telling = true;
+        try { _c.Typed(_box.Text, _box.CaretIndex, _was = plain); }
+        finally { _telling = false; }
     }
-    private bool _was = true;
+    private bool _was = true, _telling;
 
     public void Close() { _c.Changed -= OnChat; Here.Repo.MeChanged -= Refresh; _recorder?.Dispose(); _recorder = null; }
     public void Focus_() { _box.Focus(); _box.CaretIndex = _box.Text.Length; }
@@ -83,22 +86,41 @@ public sealed class Composer : Grid
     private void InputFromChat()
     {
         if (_box.Text == _c.Input && _box.CaretIndex == _c.Caret) return;
-        _setting = true;
-        // A word that became a name or an emoji is changed alone, so that Undo brings back what was typed.
         string was = _box.Text, now = _c.Input;
+        // A word that became a name or an emoji is changed alone, so that Undo brings back what was typed.
         int same = 0, end = 0;
         while (same < Math.Min(was.Length, now.Length) && was[same] == now[same]) same++;
         while (end < Math.Min(was.Length, now.Length) - same && was[^(end + 1)] == now[^(end + 1)]) end++;
         // Never half of an emoji.
         if (same > 0 && char.IsHighSurrogate(now[same - 1])) same--;
         if (end > 0 && char.IsLowSurrogate(now[^end])) end--;
-        if (IsLoaded && was.Length > 0 && now.Length > 0 && was != now) { _box.Select(same, was.Length - same - end); _box.SelectedText = now[same..^end]; }
-        if (_box.Text != now) _box.Text = now;
-        _box.CaretIndex = Math.Clamp(_c.Caret, 0, _box.Text.Length);
-        _setting = false;
-        Buttons();
-    }
+        void Change() { _box.Select(same, was.Length - same - end); _box.SelectedText = now[same..^end]; }
+        _setting = true;
+        // While the box is still at the letter that brought it about, a change of the text would be one step with the typing for Undo.
+        if (_telling) { Dispatcher.BeginInvoke(DispatcherPriority.Send, Put); return; }
+        Put();
 
+        void Put()
+        {
+            _setting = true;
+            if (_box.Text != was && _box.Text != now)
+            {
+                // More was typed after the word meanwhile: that stays.
+                var caret = _box.CaretIndex + now.Length - was.Length;
+                if (_box.Text.StartsWith(was[..^end], StringComparison.Ordinal)) { Change(); _box.CaretIndex = Math.Clamp(caret, 0, _box.Text.Length); }
+                _setting = false;
+                Typed();
+            }
+            else
+            {
+                if (IsLoaded && was.Length > 0 && now.Length > 0 && _box.Text != now) Change();
+                if (_box.Text != now) _box.Text = now;
+                _box.CaretIndex = Math.Clamp(_c.Caret, 0, now.Length);
+                _setting = false;
+            }
+            Buttons();
+        }
+    }
     private bool Can(string part) => !_c.Interface.Now.Hides(part);
 
     /// <summary>What is above the field: an answer, an edit, another device's draft, and the files that go with it.</summary>

@@ -18,7 +18,8 @@ public sealed class Shell : Window
     private readonly Grid _root = new(), _main = new(), _over = new();
     private readonly Border _side = new() { Width = 312, BorderBrush = Skin.Line, BorderThickness = new(0, 0, 1, 0), Background = Skin.Canvas };
     private readonly Border _page = new() { Background = Skin.White };
-    private readonly StackPanel _lines = new() { VerticalAlignment = VerticalAlignment.Bottom, HorizontalAlignment = HorizontalAlignment.Center, Margin = new(0, 0, 0, 22) };
+    // Under a chat's name and above what is said: at the foot they would lie over the message box, and its buttons could not be pressed.
+    private readonly StackPanel _lines = new() { VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Center, Margin = new(0, 68, 0, 0) };
     private readonly Border _top = new();
     private readonly List<Sheet_> _sheets = [];
     private SideBar? _bar;

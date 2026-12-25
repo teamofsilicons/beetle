@@ -8,6 +8,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using Beetle.App.Talk;
 using Beetle.App.Ui;
 
@@ -34,7 +35,17 @@ public class ComposerTests
         public Rect At(FrameworkElement e) => e.TransformToAncestor(w).TransformBounds(new Rect(e.RenderSize));
         public void Write(string text) { box.Text = text; box.CaretIndex = text.Length; w.UpdateLayout(); }
         /// <summary>Letter by letter, as the keyboard hands them to the box.</summary>
-        public void Type(string letters) { box.Focus(); foreach (var c in letters) TextCompositionManager.StartComposition(new TextComposition(InputManager.Current, box, c.ToString())); w.UpdateLayout(); }
+        public async Task Type(string letters, bool atOnce = false)
+        {
+            box.Focus();
+            foreach (var c in letters)
+            {
+                TextCompositionManager.StartComposition(new TextComposition(InputManager.Current, box, c.ToString()));
+                if (!atOnce) await Dispatcher.Yield(DispatcherPriority.Background);
+            }
+            await Dispatcher.Yield(DispatcherPriority.Background);
+            w.UpdateLayout();
+        }
         public void Press(Key key) => box.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(box)!, 0, key) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
         public Window Window => w;
     }
@@ -59,7 +70,7 @@ public class ComposerTests
         finally { view.Close(); w.Close(); Here.Hub = was; }
     }).Task.Unwrap().Wait(TimeSpan.FromSeconds(60)), "It did not end.");
 
-    /// <summary>The rows of the picture in which the first letter has ink.</summary>
+    /// <summary>The rows of the picture in which the left half of the first letter has ink: what comes next may reach into the right one.</summary>
     private static (int From, int To) Ink(Box box)
     {
         const int k = 4;
@@ -68,7 +79,7 @@ public class ComposerTests
         var v = new DrawingVisual();
         using (var d = v.RenderOpen()) d.DrawRectangle(new VisualBrush(box) { Stretch = Stretch.None, AlignmentX = AlignmentX.Left, AlignmentY = AlignmentY.Top }, null, new(box.RenderSize));
         b.Render(v);
-        int from = (int)Math.Ceiling(box.GetRectFromCharacterIndex(0).X * k), to = (int)(box.GetRectFromCharacterIndex(0, true).X * k);
+        int from = (int)Math.Ceiling(box.GetRectFromCharacterIndex(0).X * k), to = (int)((box.GetRectFromCharacterIndex(0).X + box.GetRectFromCharacterIndex(0, true).X) / 2 * k);
         var px = new byte[b.PixelWidth * b.PixelHeight * 4];
         b.CopyPixels(px, b.PixelWidth * 4, 0);
         var rows = Enumerable.Range(0, b.PixelHeight).Where(y => Enumerable.Range(from, Math.Max(1, to - from)).Any(x => px[(y * b.PixelWidth + x) * 4 + 3] > 128)).ToList();
@@ -104,7 +115,7 @@ public class ComposerTests
     public void All_of_the_row_has_one_height_one_corner_and_one_foot() => With(a =>
     {
         var (_, chat, _, box) = a.All;
-        chat.Interface.Take(J.Obj(("version", 1), ("scope", "carbon"), ("standard", J.Parse("""{"actions":[{"id":"a","label":"Trip","icon":"airplane-tilt","place":"composer"},{"id":"b","label":"Later","place":"composer"}]}""")), ("storage", J.Obj())));
+        chat.Interface.Take(J.Obj(("version", 1), ("scope", "carbon"), ("standard", J.Parse("""{"actions":[{"id":"a","label":"Trip","icon":"airplane-tilt","place":"composer","tells":true},{"id":"b","label":"Later","place":"composer","sends":"Later"}]}""")), ("storage", J.Obj())));
         foreach (var words in new[] { "", "a", "a\nb\nc" })
         {
             a.Write(words);
@@ -132,36 +143,41 @@ public class ComposerTests
     public void The_name_of_an_emoji_becomes_it_and_undo_brings_the_name_back() => With(async a =>
     {
         var (house, chat, _, box) = a.All;
-        a.Type("Hi :smil");
+        await a.Type("Hi :smil");
         Assert.Contains(chat.Suggestions, s => s is { Id: "😄", Title: ":smile:" });
         // Their own comes first, once Beetle said which there are.
         for (var i = 0; i < 100 && chat.Suggestions[0].Image is null; i++) await Task.Delay(30);
         Assert.Equal(":smiling_ana:", chat.Suggestions[0].Id);
         a.Window.UpdateLayout();
         Assert.True(a.Of<Border>("suggestions").IsVisible);
-        a.Type("e:");
+        await a.Type("e:");
         Assert.Equal("Hi 😄", box.Text);
         Assert.Equal(box.Text.Length, box.CaretIndex);
         Assert.False(a.Of<Border>("suggestions").IsVisible);
         Assert.True(box.Undo());
         Assert.Equal("Hi :smile:", box.Text);
+        Assert.Equal("Hi :smile:", chat.Input);
+        // What comes so fast that the box had no time for it in between is not lost.
+        a.Write("");
+        await a.Type("So :tada: now", true);
+        Assert.Equal(("So 🎉 now", "So 🎉 now", 9), (box.Text, chat.Input, box.CaretIndex));
         // Return with the list closed sends, also right after a name.
         a.Write("");
-        a.Type("Hi :smil");
+        await a.Type("Hi :smil");
         a.Press(Key.Escape);
         Assert.Empty(chat.Suggestions);
-        a.Type("e");
+        await a.Type("e");
         Assert.Empty(chat.Suggestions);
         a.Press(Key.Enter);
         for (var i = 0; i < 100 && house.Sent.IsEmpty; i++) await Task.Delay(30);
         Assert.Equal("Hi :smile", Assert.Single(house.Sent).S("text"));
         Assert.Equal("", box.Text);
         // With the list open it takes the first.
-        a.Type(":tad");
+        await a.Type(":tad");
         a.Press(Key.Tab);
         Assert.Equal("🎉 ", box.Text);
         // Nothing is listed while something is selected.
-        a.Type(":smil");
+        await a.Type(":smil");
         Assert.NotEmpty(chat.Suggestions);
         box.Select(0, 1);
         Assert.Empty(chat.Suggestions);

@@ -395,7 +395,7 @@ internal static class Look
                 await Click(Id_("add"), "plus");
                 var i = await Until(() => All_().OfType<MenuItem>().Any(m => m.Header as string == words), 4000) ? All_().OfType<MenuItem>().First(m => m.Header as string == words) : null;
                 if (!reply && words == "GIF" && Above<ContextMenu>(i) is { } menu) await Shot("box-plus", only: menu);
-                await Click(i, $"line “{words}” under the plus");
+                await Click(i, $"line “{words}” under the plus, but: {string.Join(", ", All_().OfType<MenuItem>().Select(m => m.Header))}");
             }
             await Line_("Photo or file");
             var dialog = IntPtr.Zero;
@@ -406,6 +406,7 @@ internal static class Look
             await Line_("Camera");
             Must(await Until(() => Under(shell).OfType<TextBlock>().Any(t => t.IsVisible && WordsOf(t).Contains("camera", StringComparison.OrdinalIgnoreCase)) || Named("Take photo") is not null, 12_000), "plus → Camera opens it, or says that there is none" + with, log);
             shell.CloseSheets();
+            await Settle();
             await Line_("From Briefcase");
             Must(await Until(() => All_().OfType<Box>().Any(b => b.Hint == "Search Briefcase"), 6000), "plus → From Briefcase opens it" + with, log);
             shell.CloseSheets();
