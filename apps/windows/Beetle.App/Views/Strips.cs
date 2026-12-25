@@ -67,6 +67,7 @@ public static class UpdateStrip
         if (r.Sha256 is null) { Web.Open(r.Url); return; }
         if (await Talk.OpenWindow.Keeps() || await Here.Updates.Fetch() is not { } file) return;
         if (Here.Pc.Runner.Running.Count > 0 && !await Here.Shell.Confirm("Update now?", "A silicon still works on this PC. Updating ends that.", "Update")) return;
+        if (Here.Calls.Busy && !await Here.Shell.Confirm("Update now?", "You are on a call. Updating ends it.", "Update")) return;
         if (file.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(file, "/SILENT /NOCANCEL /update=1") { UseShellExecute = true }); Application.Current.Shutdown(); }
         else Talk.ChatFiles.Reveal(file);
     }

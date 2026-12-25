@@ -27,7 +27,7 @@ internal static class Look
         try
         {
             if (!new Uri(Here.Api.Server).IsLoopback) throw new InvalidOperationException("Only with a server on this machine.");
-            await All(log);
+            await (Environment.GetEnvironmentVariable("BEETLE_LOOK") == "update" ? Newer(log) : All(log));
         }
         catch (Exception e) { Failed = true; log.Add("BROKE " + e); }
         foreach (var e in App.Broke) log.Add("UNHANDLED " + e);
@@ -87,13 +87,26 @@ internal static class Look
 
     private static void Must(bool so, string what, List<string> log) { log.Add((so ? "ok    " : "WRONG ") + what); if (!so) Failed = true; }
 
-    private static async Task All(List<string> log)
+    /// <summary>Beetle updates itself (packaging/update.ps1): a newer one is offered, comes, and is started. Beetle ends for it, and with it this.</summary>
+    private static async Task Newer(List<string> log)
     {
-        var shell = Here.Shell;
         Size_(1240, 820);
-        Must(!Core.Computer.Parts.Here.Any(p => Here.Pc.May.All().Any(a => a.Parts.ContainsKey(p))), "nothing is allowed at first", log);
-        await Shot("sign-in");
+        await SignIn(log);
+        await Here.Updates.Look();
+        Must(Here.Updates.Ready is not null, "a newer Beetle is offered", log);
+        await Shot("update-offered");
+        var steps = 0;
+        Here.Updates.Changed += () => { if (Here.Updates.Part is { } p) { steps++; if (p > 0.9 && steps > 5) Reached($"{p * 100:0}% of the update, after {steps} steps on the strip"); } };
+        Press_("Update");
+        await Task.Delay(1500);
+        await Shot("update-coming");
+        Must(await Until(() => Here.Updates.Part is null, 180_000) && Here.Updates.Problem is null, $"it came: {Here.Updates.Problem}", log);
+        await Until(() => false, 30_000);
+        Must(false, "its setup was started, and this Beetle ended", log);
+    }
 
+    private static async Task SignIn(List<string> log)
+    {
         // As the browser would: Beetle answers with a link to this app, which is handed over as Windows does it.
         var flow = new SignInFlow();
         using (var web = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }))
@@ -104,8 +117,17 @@ internal static class Look
             await Here.Repo.Redeem(Here.Api.Server, code, flow.Verifier);
         }
         App.Began();
-        shell.SignedIn();
+        Here.Shell.SignedIn();
         Must(await Until(() => Here.Repo.Loaded && Here.Repo.Me?.Account is not null), "signed in and read", log);
+    }
+
+    private static async Task All(List<string> log)
+    {
+        var shell = Here.Shell;
+        Size_(1240, 820);
+        Must(!Core.Computer.Parts.Here.Any(p => Here.Pc.May.All().Any(a => a.Parts.ContainsKey(p))), "nothing is allowed at first", log);
+        await Shot("sign-in");
+        await SignIn(log);
         await Shot("first-look");
 
         var api = Here.Api;
@@ -267,11 +289,12 @@ internal static class Look
                 Must(Said("folders:terminal") == Parts.InFolders(Parts.Terminal), "the page says what picked folders mean", log);
             }
             else log.Add("note  this Beetle knows no computers yet: what a silicon may do here is looked at in the tests of the pages only");
-            // It is a window of its own only while this page is not looked at.
-            shell.Go("home");
+            // It comes up wherever they are, also on the tab where they watch a silicon work.
+            shell.Go("pc/terminals");
+            shell.Activate();
             var ask = new Core.Computer.Item(new Job("look1", "run", Parts.Terminal, J.Obj(("command", "winget upgrade --all"), ("cwd", "~")), "Three of your apps have security updates.", who, false, 600, false, 0));
             AskWindow.Open(ask);
-            if (Application.Current.Windows.OfType<AskWindow>().FirstOrDefault() is { } q) { await Shot("ask", q); q.Close(); }
+            if (Application.Current.Windows.OfType<AskWindow>().FirstOrDefault() is { } q) { log.Add($"ok    a question comes up over the terminals, with Beetle {(shell.IsActive ? "" : "not ")}in front"); await Shot("ask", q); q.Close(); }
             else Must(false, "the question is shown", log);
             Here.Pc.May.TakeAll();
         });

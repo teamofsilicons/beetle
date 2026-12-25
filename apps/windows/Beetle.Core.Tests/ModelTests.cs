@@ -126,6 +126,46 @@ public class ModelTests
             u.Later();
             await u.Look();
             Assert.Null(u.Ready);
+            // Asked for by hand it is offered again, and without Beetle that is what is said.
+            await u.Look(true);
+            Assert.NotNull(u.Ready);
+            b.Offline = true;
+            await u.Look();
+            await Assert.ThrowsAsync<ApiError>(() => u.Look(true));
+        });
+    }
+
+    /// <summary>What shows it is a window, which only its own thread may touch. The pieces come on others.</summary>
+    [Fact]
+    public void An_update_counts_up_on_the_thread_of_whoever_shows_it()
+    {
+        using var t = new Temp();
+        var b = new FakeBeetle();
+        var hub = Make.Hub(t, b);
+        var setup = new byte[4 << 20];
+        new Random(1).NextBytes(setup);
+        b.On("GET", "/api/get", J.Obj(("windows", J.Obj(("versionName", "2.0"), ("versionCode", 5), ("url", "/windows/w.exe"), ("sha256", Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(setup)))))));
+        b.On("GET", "/windows/w.exe", _ => setup);
+        Pump.Run(async () =>
+        {
+            var u = new Updates(hub, 1);
+            var window = Environment.CurrentManagedThreadId;
+            var parts = new List<double?>();
+            u.Changed += () =>
+            {
+                if (Environment.CurrentManagedThreadId != window) throw new InvalidOperationException("The calling thread cannot access this object because a different thread owns it.");
+                parts.Add(u.Part);
+            };
+            await u.Look();
+            Assert.Equal(setup, File.ReadAllBytes((await u.Fetch())!));
+            Assert.Null(u.Problem);
+            // Looked for, begun, steps that only go up, and over.
+            await Task.Delay(50);
+            Assert.Equal((null, 0d, null), (parts[0], parts[1], parts[^1]));
+            var steps = parts[2..^1];
+            Assert.True(steps.Count > 10, $"{steps.Count} steps");
+            Assert.Equal(steps.Order(), steps);
+            Assert.InRange(steps[^1]!.Value, 0.9, 1);
         });
     }
 }

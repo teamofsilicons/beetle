@@ -1,22 +1,26 @@
 # Builds what people download: the app with everything it needs, a zip of it, its setup, their
 # sha256 and version.json (what GET /api/get needs to say). Nothing is signed or sent anywhere.
-param([string]$Out = "$PSScriptRoot/../artifacts", [string]$Arch = 'x64')
+# With -Version and -Code it is made as that one, with its setup only: a newer Beetle to update to (update.ps1).
+param([string]$Out = "$PSScriptRoot/../artifacts", [string]$Arch = 'x64', [string]$Version, [int]$Code)
 $ErrorActionPreference = 'Stop'
 $root = Resolve-Path "$PSScriptRoot/.."
 [xml]$props = Get-Content "$root/Directory.Build.props"
-$version = "$($props.Project.PropertyGroup.Version)".Trim()
-$code = [int]"$($props.Project.PropertyGroup.BeetleVersionCode)".Trim()
+$as = [bool]$Version
+if (-not $as) {
+  $Version = "$($props.Project.PropertyGroup.Version)".Trim()
+  $Code = [int]"$($props.Project.PropertyGroup.BeetleVersionCode)".Trim()
+}
 New-Item -ItemType Directory -Force $Out | Out-Null
 $Out = (Resolve-Path $Out).Path
 $app = Join-Path $Out "Beetle-$version-$Arch"
 if (Test-Path $app) { Remove-Item -Recurse -Force $app }
 
-dotnet publish "$root/Beetle.App/Beetle.App.csproj" -c Release -r "win-$Arch" --self-contained true -p:PublishReadyToRun=true -p:DebugType=embedded -o $app -nologo
+dotnet publish "$root/Beetle.App/Beetle.App.csproj" -c Release -r "win-$Arch" --self-contained true "-p:Version=$version" "-p:BeetleVersionCode=$code" "-p:PublishReadyToRun=$(-not $as)" -p:DebugType=embedded -o $app -nologo
 if ($LASTEXITCODE) { throw 'It did not build.' }
 
 $zip = Join-Path $Out "Beetle-$version-$Arch.zip"
 if (Test-Path $zip) { Remove-Item $zip }
-Compress-Archive "$app/*" $zip
+if (-not $as) { Compress-Archive "$app/*" $zip }
 
 # What puts WebView2 on a PC that lacks it (Windows 11 has it, and nearly every Windows 10): Microsoft's own small
 # installer, from Microsoft's own address, and taken only with Microsoft's signature on it.
@@ -32,7 +36,7 @@ if ($LASTEXITCODE) { throw 'The setup was not made.' }
 
 $setup = Join-Path $Out "Beetle-Setup-$version-$Arch.exe"
 $sha = (Get-FileHash $setup -Algorithm SHA256).Hash.ToLowerInvariant()
-foreach ($f in $setup, $zip) { "$((Get-FileHash $f -Algorithm SHA256).Hash.ToLowerInvariant())  $(Split-Path $f -Leaf)" | Set-Content -Encoding ascii "$f.sha256" }
+foreach ($f in @($setup) + @(if (-not $as) { $zip })) { "$((Get-FileHash $f -Algorithm SHA256).Hash.ToLowerInvariant())  $(Split-Path $f -Leaf)" | Set-Content -Encoding ascii "$f.sha256" }
 # As the server reads it (server/versions.js): the setup and this file go to web/windows together.
 [ordered]@{ versionName = $version; versionCode = $code; url = (Split-Path $setup -Leaf); sha256 = $sha; size = (Get-Item $setup).Length; minOS = '10.0.19041'; arch = $Arch } | ConvertTo-Json | Set-Content -Encoding utf8 (Join-Path $Out 'version.json')
 Get-Content (Join-Path $Out 'version.json')

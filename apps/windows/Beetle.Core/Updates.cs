@@ -26,8 +26,10 @@ public sealed class Updates(Hub hub, int have, Version? os = null)
     public string? Problem { get; private set; }
     public event Action? Changed;
 
-    public async Task Look()
+    /// <param name="asked">By hand: one put away is offered again, and what went wrong is said.</param>
+    public async Task Look(bool asked = false)
     {
+        if (asked) hub.Prefs["update_later"] = J.Null;
         try
         {
             var u = Update.From(await hub.Api.Get("/api/get"), have, hub.Api.Base, os);
@@ -35,7 +37,7 @@ public sealed class Updates(Hub hub, int have, Version? os = null)
             Ready = u is not null && (hub.Prefs["update_later"].Number ?? 0) >= u.Code ? null : u;
             Changed?.Invoke();
         }
-        catch (ApiError) { }
+        catch (ApiError) when (!asked) { }
     }
 
     public async Task Keep(CancellationToken ct)
@@ -60,7 +62,18 @@ public sealed class Updates(Hub hub, int have, Version? os = null)
         {
             await using (var f = new FileStream(file, FileMode.Create, FileAccess.ReadWrite))
             {
-                await hub.Api.Download(u.Url, f, ct, (n, all) => { if (all is > 0 && (double)n / all.Value - Part > 0.02) { Part = (double)n / all.Value; Changed?.Invoke(); } });
+                // The pieces come on any thread, and what shows them has one of its own.
+                var on = SynchronizationContext.Current;
+                var told = 0.0;
+                await hub.Api.Download(u.Url, f, ct, (n, all) =>
+                {
+                    if (all is not > 0) return;
+                    var p = (double)n / all.Value;
+                    if (p - told <= 0.02) return;
+                    told = p;
+                    void Show() { if (Part is null) return; Part = p; Changed?.Invoke(); }
+                    if (on is null) Show(); else on.Post(_ => Show(), null);
+                });
                 f.Position = 0;
                 if (Convert.ToHexString(await SHA256.HashDataAsync(f, ct)).Equals(sha, StringComparison.OrdinalIgnoreCase)) return file;
             }

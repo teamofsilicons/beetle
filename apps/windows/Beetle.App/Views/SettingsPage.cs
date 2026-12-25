@@ -63,7 +63,7 @@ public sealed class SettingsPage : Page_
                 ListRow("What silicons may do here", null, "desktop", click: () => Here.Shell.Go("pc"))),
             Section("Your Silicon apps"), _apps,
             More("Advanced", Advanced),
-            Row(10, Small($"Beetle {Here.Version}").Grow(), u.Ready is not null ? Small("A newer one is ready, above.") : Btn("Look for updates", Kind.Quiet).Does(async () => { await u.Look(); if (u.Ready is null) Say.Line(u.Problem ?? "This is the newest one."); })).Pad(4, 26, 0, 0));
+            Row(10, Small($"Beetle {Here.Version}").Grow(), u.Ready is not null ? Small("A newer one is ready, above.") : Btn("Look for updates", Kind.Quiet).Does(async () => { await u.Look(true); if (u.Ready is null) Say.Line(u.Problem ?? "This is the newest one."); })).Pad(4, 26, 0, 0));
         Apps();
         Phone();
     }
