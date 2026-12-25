@@ -31,3 +31,8 @@ __pycache__/
 web/macos/*.dmg
 web/macos/*.zip
 web/windows/*.exe
+
+# What the DNA editor gathers when it is built
+tools/dev/dna-editor/AlloVariable.woff2
+tools/dev/dna-editor/data.json
+tools/dev/dna-editor/fflate.js
