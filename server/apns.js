@@ -120,7 +120,7 @@ export async function send({ token, env, type = 'alert', kind = '', priority, tt
     topic: `${topic()}${kind ? `.${kind}` : ''}`,
     priority: priority || (type === 'background' ? 5 : 10),
     expiration: ttl > 0 ? Math.floor(Date.now() / 1000) + Math.round(ttl) : 0,
-    ...(collapse ? { collapse: String(collapse).slice(0, 64) } : {}),
+    ...(collapse ? { collapse: String(collapse).length > 64 ? crypto.createHash('sha256').update(String(collapse)).digest('hex') : String(collapse) } : {}),
     payload,
   };
   if (standIn) return standIn(message);
@@ -176,8 +176,11 @@ export function messagesFor(device, data, { show = false, ttl = 86400, collapse 
   if (!device.push) return out;
   const to = { field: 'push', token: device.push, env, ttl, collapse };
   const quiet = () => ({ ...to, type: 'background', payload: { aps: { 'content-available': 1 }, beetle: data } });
-  const shown = (alert, aps = {}, beetle = data) => ({ ...to, type: 'alert', payload: { aps: { alert, sound: 'default', 'mutable-content': 1, ...aps }, beetle } });
+  // `quiet`: they are somewhere else, or heard it there: it is on the phone when they look, and nothing sounds.
+  const shown = (alert, aps = {}, beetle = data) => ({ ...to, type: 'alert', payload: { aps: { alert, ...(data.quiet ? { 'interruption-level': 'passive' } : { sound: 'default' }), 'mutable-content': 1, ...aps }, beetle } });
   if (data.type === 'message') out.push(shown({ title: 'Beetle', body: 'New message' }, data.key ? { 'thread-id': String(data.key) } : {}));
+  // A call they are on, sent to this phone. Not by the call screen: nothing rings until they take it here.
+  else if (data.type === 'call.offer') out.push(shown({ title: 'Beetle', body: 'Take your call here?' }, data.offer?.ringid ? { 'thread-id': `call-${data.offer.ringid}` } : {}));
   else if (data.type === 'phone' && show) out.push(shown({ title: 'Beetle', body: 'A silicon has something for you' }, {}, { ...data, urgent: true }));   // `collapse` is its item's id: only a newer push of the same item replaces it
   else out.push(quiet());
   return out;

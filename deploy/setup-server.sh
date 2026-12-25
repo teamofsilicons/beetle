@@ -39,18 +39,41 @@ if ! command -v caddy >/dev/null; then
   sudo apt-get install -y -qq caddy >/dev/null
 fi
 
+# Chrome draws the pictures silicons take of the interfaces they make (beetle-interface screenshot):
+# started for each picture, never left running. From Google's own repository, which keeps it updated.
+# Without it only those pictures are missing. BEETLE_PICTURES=0 leaves it out (it takes about 400 MB).
+if [ "${BEETLE_PICTURES:-1}" = 1 ] && ! command -v google-chrome-stable >/dev/null; then
+  if [ "$(dpkg --print-architecture)" = amd64 ]; then
+    echo "== chrome, for pictures of interfaces"
+    { curl -fsSL https://dl.google.com/linux/linux_signing_key.pub | sudo gpg --dearmor --yes -o /usr/share/keyrings/google-chrome.gpg \
+      && echo "deb [arch=amd64 signed-by=/usr/share/keyrings/google-chrome.gpg] https://dl.google.com/linux/chrome/deb/ stable main" | sudo tee /etc/apt/sources.list.d/google-chrome.list >/dev/null \
+      && sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends google-chrome-stable >/dev/null; } \
+      || echo "   could not install Chrome: silicons can't take pictures of their interfaces until it is"
+  else
+    echo "   Google has no Chrome for this kind of machine: silicons can't take pictures of their interfaces"
+  fi
+fi
+
 echo "== silicon tools"
 export PATH="$HOME/.apps/bin:$PATH"
 if ! command -v silicon-apps >/dev/null; then
   curl -fsSL https://apps.teamofsilicons.com/install.sh -o /tmp/install-apps.sh
   bash /tmp/install-apps.sh --server https://apps.teamofsilicons.com
 fi
-for app in silicon-accounts silicon omni dm ring briefcase ting silicon-stream starter; do
+for app in silicon-accounts silicon omni dm ring briefcase ting silicon-stream starter write present; do
   command -v "$app" >/dev/null || silicon-apps install "$app" --yes || echo "   could not install $app; Beetle will try again when a silicon needs it"
 done
-# The model providers omni drives. Each carbon connects their own accounts to them, in their Home.
-command -v claude >/dev/null || sudo npm install -g --silent @anthropic-ai/claude-code || true
-command -v codex >/dev/null || sudo npm install -g --silent @openai/codex || true
+# Those that were here already are brought to their newest release too (their own updater does it as well, within
+# a minute of each). The apps a Home installed itself are Beetle's to update (server/updates.js).
+silicon-apps update >/dev/null || echo "   some Silicon Apps could not be updated now; their updater goes on trying"
+# The model providers omni drives, the newest of each at every setup. Each carbon connects their own accounts to
+# them, in their Home. One that can't be had now stays as it is.
+for package in @anthropic-ai/claude-code @openai/codex opencode-ai @earendil-works/pi-coding-agent; do
+  sudo npm install -g --silent "$package@latest" || echo "   $package could not be updated"
+done
+for program in claude codex opencode pi; do printf '   %s %s\n' "$program" "$("$program" --version 2>/dev/null | head -1)"; done
+# What lets omni use them, for every Home. Without it no Home has a provider.
+bash "$APP/deploy/omni-plugins.sh" || echo "   omni's plugins could not be brought up to date"
 # Antigravity's command, agy, from Google's own installer (it checks the download's SHA-512), in
 # ~/.local/bin. Omni runs it with each account's own home folder, so each silicon has its own
 # Google sign-in.
@@ -59,11 +82,9 @@ if [ -x "$HOME/.local/share/agy/agy" ] && [ ! -e "$HOME/.local/bin/agy" ]; then
   mkdir -p "$HOME/.local/bin" && mv "$HOME/.local/share/agy/agy" "$HOME/.local/bin/agy" && rmdir "$HOME/.local/share/agy" 2>/dev/null || true
 fi
 [ "$(readlink /usr/local/bin/agy 2>/dev/null)" = "$APP/bin/agy" ] && sudo rm -f /usr/local/bin/agy
-if [ ! -x "$HOME/.local/bin/agy" ]; then
-  agy_installer="$(mktemp)"
-  curl -fsSL https://antigravity.google/cli/install.sh -o "$agy_installer" && bash "$agy_installer" --dir "$HOME/.local/bin" || echo "   could not install agy; Antigravity will show as not installed"
-  rm -f "$agy_installer"
-fi
+agy_installer="$(mktemp)"
+curl -fsSL https://antigravity.google/cli/install.sh -o "$agy_installer" && bash "$agy_installer" --dir "$HOME/.local/bin" || echo "   could not get the newest agy; without one Antigravity shows as not installed"
+rm -f "$agy_installer"
 bash -lc 'command -v agy' >/dev/null 2>&1 || echo "   agy is not on the path of a login shell: Antigravity will show as not installed"
 
 echo "== beetle"
@@ -97,8 +118,8 @@ if [ "$ISOLATE" = 1 ]; then
 BEETLE_USER=$ME
 DATA=$DATA
 APP=$APP
-# Mounted read-only into every Home: the Silicon apps, and agy.
-TOOLS=$HOME/.apps/bin:$HOME/.apps/installed:$HOME/.local/bin
+# Mounted read-only into every Home: the Silicon apps, agy, and omni's plugins.
+TOOLS=$HOME/.apps/bin:$HOME/.apps/installed:$HOME/.local/bin:$HOME/.local/omni-plugins
 # All Homes together.
 HOMES_MEMORY_MAX=${homes_mem}M
 HOMES_CPU=${homes_cpu}%
@@ -114,6 +135,8 @@ CONF
     sudo chmod 0644 /etc/beetle/home.conf.new
     sudo mv /etc/beetle/home.conf.new /etc/beetle/home.conf
   fi
+  # Set up before omni's plugins had a folder of their own.
+  grep -q '^TOOLS=.*/omni-plugins' /etc/beetle/home.conf || sudo sed -i "s|^TOOLS=.*|&:$HOME/.local/omni-plugins|" /etc/beetle/home.conf
   # Beetle may run the helper as root, and nothing else through this line. (A name with a dot in
   # it is one sudo skips, so the line is only read once visudo has passed it.)
   echo "$ME ALL=(root) NOPASSWD: $HELPER" | sudo tee /etc/sudoers.d/beetle-home.new >/dev/null
@@ -223,6 +246,7 @@ fi
 
 sudo systemctl daemon-reload
 sudo systemctl enable -q beetle caddy $HOMES_UNIT
+[ ! -e "$APP/runner/beetle_runner.new" ] || mv -f "$APP/runner/beetle_runner.new" "$APP/runner/beetle_runner.py"   # see push.sh
 [ -n "$HOMES_UNIT" ] && sudo systemctl restart "$HOMES_UNIT"
 sudo systemctl restart beetle
 sudo systemctl reload caddy || sudo systemctl restart caddy

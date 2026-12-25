@@ -407,8 +407,8 @@ test('with push: new messages, reads and calls reach the phone; a dead token is 
   assert.equal(pushed.length, count);
 
   // Read elsewhere: the phone clears the chat's notification.
-  phone.onFeed(ME.id, k, { type: 'rail', item: { key: 'c:c:ana::c:dev', unread: 2 } });
-  phone.onFeed(ME.id, k, { type: 'rail', item: { key: 'c:c:ana::c:dev', unread: 0 } });
+  phone.onFeed(ME.id, k, { type: 'rail', item: { key: 'c:c:ana::c:dev', cid: 'c:ana::c:dev', unread: 2 } });
+  phone.onFeed(ME.id, k, { type: 'rail', item: { key: 'c:c:ana::c:dev', cid: 'c:ana::c:dev', unread: 0 } });
   await tick();
   assert.equal(pushed.at(-1).data.type, 'read');
   assert.equal(pushed.at(-1).android.priority, 'NORMAL');
@@ -417,43 +417,6 @@ test('with push: new messages, reads and calls reach the phone; a dead token is 
   phone.onFeed(ME.id, k, { type: 'rail', item: { key: 's:scout', unread: 0 } });
   await tick();
   assert.equal(pushed.length, n);
-
-  // At their computer, where a Beetle page notifies them itself: the phone stays quiet about a
-  // message, and hears of it when they leave, unless they read it there first.
-  const feed = await import('../server/feed.js');
-  const routes = {};
-  feed.register((method, path, fn) => { routes[`${method} ${path}`] = fn; });
-  const req = { on: (name, fn) => { if (name === 'close') req.close = fn; } };
-  const res = { writeHead() {}, on() {}, write() {}, destroy() {}, destroyed: false };
-  routes['GET /api/feed']({ session: SESSION, query: { tab: 'tab-1' }, req, res });
-  await tick();
-  const said = (here) => routes['POST /api/feed/:tab/here']({ session: SESSION, params: { tab: 'tab-1' }, body: { here } });
-  const from = (key, id) => phone.onFeed(ME.id, k, { type: 'message', cid: key.slice(2), key, entry: { id, role: 'other', text: 'Hi', at: '2026-12-08T10:05:00Z' } });
-  assert.equal(feed.atComputer(ME.id), false);
-  assert.deepEqual(said(true), { ok: true, here: true });
-  assert.equal(feed.atComputer(ME.id), true);
-  assert.equal(feed.atComputer(ME.id, Date.now() + 80000), false);          // a page that went silent stops counting
-  const held = pushed.length;
-  from('c:one', 'dm-5');
-  from('c:two', 'dm-6');
-  from('c:two', 'dm-7');
-  await tick();
-  assert.equal(pushed.length, held);
-  phone.onFeed(ME.id, k, { type: 'rail', item: { key: 'c:one', unread: 1 } });
-  phone.onFeed(ME.id, k, { type: 'rail', item: { key: 'c:one', unread: 0 } });      // read at the computer
-  await tick();
-  assert.deepEqual(pushed.slice(held).map((x) => x.data.type), ['read']);
-  phone.onFeed(ME.id, k, { type: 'call.ring', call: { ringid: 'rg_0', expires_in_ms: 30000, from: { name: 'Ana' } } });   // a call is never held
-  await tick();
-  assert.equal(pushed.at(-1).data.type, 'call');
-  const before = pushed.length;
-  said(false);                                                               // they left: what is still unread goes
-  await tick();
-  assert.deepEqual(pushed.slice(before).map((x) => [x.data.type, x.data.key]), [['message', 'c:two']]);
-  from('c:two', 'dm-8');
-  await tick();
-  assert.equal(pushed.at(-1).data.key, 'c:two');                             // and the phone is told at once again
-  req.close();
 
   phone.onFeed(ME.id, k, { type: 'call.ring', call: { ringid: 'rg_1', invitation: 'inv_1', expires_in_ms: 30000, from: { id: 'c:ana', name: 'Ana' } } });
   await tick();

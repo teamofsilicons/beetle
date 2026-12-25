@@ -1,0 +1,73 @@
+/* Devices (devices.js): the carbon's phones and computers, who may use what, and terminals live. */
+.devices { display: flex; flex-direction: column; gap: 20px; min-height: min(440px, 60vh); }
+.dev-back { align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; margin: -8px 0 -8px -6px; padding: 6px 10px 6px 4px; border: 0; border-radius: var(--radius-control); background: none; color: var(--text-secondary); font-size: 13px; font-weight: 500; }
+.dev-group { display: flex; flex-direction: column; gap: 8px; }
+.dev-group h3, .dev-log h3 { display: flex; align-items: center; justify-content: space-between; min-height: 24px; color: var(--text-muted); font-size: 13px; font-weight: 500; }
+.dev-rows { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: var(--radius-container); overflow: hidden; }
+.dev-rows > * + * { border-top: 1px solid var(--border-subtle); }
+.dev-rows > .access-cap { border-width: 0; border-radius: 0; }
+.dev-rows > .access-cap + .access-cap { border-top: 1px solid var(--border-subtle); }
+.dev-row, .dev-open { display: flex; align-items: center; gap: 12px; width: 100%; min-width: 0; text-align: left; }
+.dev-row { min-height: 56px; padding: 10px 14px; background: none; color: inherit; border: 0; }
+.dev-row.work { padding: 0 14px 0 0; }
+.dev-row.work > .avatar { margin-left: 14px; }
+.dev-open { flex: 1; min-height: 56px; padding: 10px 0 10px 14px; border: 0; background: none; color: inherit; }
+.devices .grow { flex: 1; min-width: 0; }
+.dev-row .grow, .dev-top .grow { display: flex; flex-direction: column; gap: 2px; }
+.dev-row b, .dev-top b, .dev-line b { font-weight: 500; }
+.dev-row b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dev-row b.mono { font-family: var(--mono); font-size: 13px; }
+.dev-row small, .dev-top small, .dev-ask small { color: var(--text-muted); font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+.dev-row .tail { flex: none; color: var(--text-faint); font-size: 14px; }
+.dev-icon { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: var(--radius-control); background: var(--accent-subtle); color: var(--accent); font-size: 19px; }
+.dev-icon.lg { width: 44px; height: 44px; font-size: 24px; border-radius: var(--radius-container); }
+@media (hover: hover) and (pointer: fine) {
+  button.dev-code:hover { background: var(--surface-pressed); }
+  button.dev-row:hover, .dev-open:hover, .dev-more > summary:hover, .dev-back:hover { background: var(--surface-muted); }
+}
+button.dev-row:focus-visible, .dev-open:focus-visible, .dev-back:focus-visible, .dev-more > summary:focus-visible, .term:focus-visible { outline: 2px solid var(--focus-outline); outline-offset: -2px; }
+.dev-top { display: flex; align-items: center; gap: 14px; }
+.dev-switch { flex: none; display: flex; align-items: center; gap: 10px; color: var(--text-secondary); font-size: 13px; font-weight: 500; }
+.dev-note { color: var(--text-muted); font-size: 13px; line-height: 1.45; }
+.dev-note.foot:empty { display: none; }
+.dev-note .link { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-weight: 500; }
+.dev-empty { padding: 20px 14px; border: 1px dashed var(--border-strong); border-radius: var(--radius-container); color: var(--text-muted); font-size: 14px; text-align: center; }
+.dev-foot { display: flex; flex-wrap: wrap; gap: 8px; }
+.dev-more { display: flex; flex-direction: column; }
+.dev-more > summary { display: flex; align-items: center; gap: 8px; min-height: 36px; margin-inline: -8px; padding: 6px 8px; border-radius: var(--radius-control); color: var(--text-secondary); font-size: 13px; font-weight: 500; list-style: none; cursor: pointer; }
+.dev-more > summary::-webkit-details-marker { display: none; }
+.dev-more > summary small { flex: 1; color: var(--text-muted); font-size: 13px; }
+.dev-more > summary .tail { font-size: 14px; color: var(--text-muted); transition: rotate var(--duration-fast) var(--ease-standard); }
+.dev-more[open] > summary .tail { rotate: 180deg; }
+.dev-more > .dev-rows { margin-top: 8px; }
+
+.dev-asks { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.dev-ask { display: flex; align-items: flex-start; gap: 12px; padding: 14px; border: 1px solid color-mix(in oklab, var(--accent) 24%, var(--border)); border-radius: var(--radius-container); background: var(--accent-subtle); }
+.dev-ask .grow { display: flex; flex-direction: column; gap: 6px; }
+.dev-ask p { line-height: 1.45; overflow-wrap: anywhere; }
+.dev-ask-do { flex: none; display: flex; gap: 8px; }
+.ask-there { display: flex; align-items: center; gap: 10px; color: var(--text-secondary); font-size: 14px; }
+.ask-there .ic { color: var(--accent); font-size: 18px; }
+label.cap-line { cursor: pointer; }
+.cap-list li + li .cap-line { border-top: 1px solid var(--border-subtle); }
+.dev-code { display: block; padding: 8px 10px; border-radius: var(--radius-control); background: var(--surface); font-family: var(--mono); font-size: 12.5px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.dev-log { display: flex; flex-direction: column; gap: 12px; }
+.dev-log h3:not(:first-child) { margin-top: 12px; }
+.dev-line { display: flex; gap: 14px; font-size: 14px; line-height: 1.45; }
+.dev-line time { flex: none; width: 66px; white-space: nowrap; color: var(--text-muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.dev-line .grow { display: flex; flex-direction: column; gap: 6px; }
+.dev-line .dev-code { width: 100%; border: 0; background: var(--surface-muted); color: inherit; text-align: left; }
+.dev-line small { color: var(--text-muted); font-size: 13px; }
+
+/* A terminal, live (terminal.js). */
+.term { height: min(480px, 56vh); padding: 14px; overflow: auto; overscroll-behavior: contain; border: 1px solid var(--border); border-radius: var(--radius-container); background: var(--canvas); color: var(--foreground); font-family: var(--mono); font-size: 12.5px; line-height: 1.5; font-variant-ligatures: none; tab-size: 8; }
+.term-lines { width: max-content; min-width: 100%; }
+.term-row { white-space: pre; }
+.term-row a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+.term-cursor { background: var(--foreground); color: var(--canvas); border-radius: 1px; }
+@media (max-width: 640px) {
+  .dev-ask { flex-wrap: wrap; }
+  .dev-ask .grow { flex-basis: calc(100% - 60px); }
+  .dev-ask-do { width: 100%; justify-content: flex-end; }
+  .term { height: 58vh; padding: 10px; }
+}

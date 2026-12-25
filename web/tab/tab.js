@@ -46,6 +46,10 @@
       parent.postMessage({ beetle: 1, id, method, args }, '*');
     });
   }
+  // Someone is at it: Beetle's page hears no input inside a frame (web/here.js).
+  let usedAt = 0;
+  const used = () => { if (Date.now() - usedAt < 5000) return; usedAt = Date.now(); parent.postMessage({ beetle: 1, used: true }, '*'); };
+  for (const name of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart']) window.addEventListener(name, used, { passive: true, capture: true });
   const emit = (name, data) => (listeners[name] || []).slice().forEach((fn) => { try { fn(data); } catch (e) { console.error(e); } });
 
   // The icons (Phosphor: <i class="ph ph-gear"></i>) and the typeface are Beetle's own files,
@@ -56,7 +60,7 @@
     style.textContent = css;
     document.head.prepend(style);
     return Promise.all(fonts.map(([family, bytes, about]) => { const face = new FontFace(family, bytes, about || {}); document.fonts.add(face); return face.load(); }));
-  }).catch(() => {});
+  }).then(() => window.sx?.dressed()).catch(() => {});
 
   // ---------- small helpers ----------
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -178,7 +182,7 @@
   }
   const readable = (s) => { let t = s; try { t = decodeURI(s); } catch { /* shown as it is */ } return printable(t); };
   const cut = (s, n) => { const c = [...s]; return c.length > n ? `${c.slice(0, n - 1).join('')}…` : s; };
-  // A long path loses its middle, never its first folder or its end: "/unlikefraction/…/tab/tab.js".
+  // A long path loses its middle, never its first folder or its end: "/you/…/tab/tab.js".
   // A name too long by itself loses its own middle: "/…/today-and…-after.md".
   const middle = (s, n) => {
     const c = [...s];
@@ -255,15 +259,15 @@
     }
     return [raw.slice(0, end), raw.slice(end)];
   }
-  // A mention: "@" and the name the chat knows them by (else their handle), in their colour, their id
-  // as its tooltip. It is not a link. Nothing invisible in a name reaches the words around it, and a
-  // name too long to keep on one line of a phone's bubble wraps like words.
+  // A mention: "@" and what the carbon calls them (their saved name, or their own silicon's), else the
+  // id, in their colour. A press says who it is, and can start a chat. Nothing invisible in a name
+  // reaches the words around it, and a name too long to keep on one line of a phone's bubble wraps like words.
   function mentionHtml(id) {
-    const who = memberOf(id) || [state.silicon, state.me, state.carbon].find((x) => x?.id === id) || { id };
+    const who = memberOf(id) || folk.get(id) || [state.silicon, state.me, state.carbon].find((x) => x?.id === id) || { id };
     const own = /^si:/.test(id) ? ownColor(who) : null;
     const tint = own && /^#[0-9a-f]{3,8}$/i.test(own) ? ` style="--own:${own}"` : '';
-    const name = printable(String(who.name || '')) || id.replace(/^(c|si):/, '');
-    return `<span class="bt-mention${tint ? ' own' : ''}${[...name].length > 16 ? ' long' : ''}" data-tone="${toneOf(toneKey(who))}" title="${esc(id)}"${tint}>@${esc(name)}</span>`;
+    const name = printable(calledOf(id)) || id;
+    return `<span class="bt-mention${tint ? ' own' : ''}${[...name].length > 16 ? ' long' : ''}" role="button" tabindex="0" data-who="${esc(id)}" data-tone="${toneOf(toneKey(who))}" title="${esc(id)}"${tint}>@${esc(name)}</span>`;
   }
   // Bare addresses and mentions (after a space, a bracket, a quote or Markdown's marks), in escaped
   // text, as chips kept by `put`. A ">" there is the end of a <br> that joined two lines.
@@ -521,6 +525,27 @@
   }
 
   // ---------- who and what ----------
+  // Everyone the carbon may mention (their contacts and chat list), and what they call the ones they
+  // know: only those are named in a mention. Beetle hands this over; never to a silicon's own code.
+  const named = new Map(Object.entries(init.named || {}));
+  let folk = new Map();                                  // id -> { id, name, pfp, kind, known? }
+  let namesRev = 0;
+  const calledOf = (id) => String((id === state.me.id || id === state.carbon?.id ? state.me.name || state.carbon?.name : !chatMode && id === state.silicon.id ? state.silicon.name : named.get(id)) || '');
+  function loadFolk() {
+    if (init.threadOnly || custom.page != null || !features.people) return;
+    ask('everyone').then((list) => {
+      folk = new Map((Array.isArray(list) ? list : []).filter((p) => p?.id).map((p) => [p.id, p]));
+      const next = [...folk.values()].filter((p) => p.known).map((p) => [p.id, p.name]);
+      if (JSON.stringify(next) === JSON.stringify([...named])) return;
+      named.clear();
+      for (const [id, name] of next) named.set(id, name);
+      namesRev += 1;
+      for (const e of state.entries) if (/@(c|si):/.test(`${e.text || ''} ${e.reply?.text || ''}`)) sigs.delete(e);
+      renderThread();
+      renderPins();
+      if (pop?.kind === 'suggest' && sug?.type === 'mention') suggest();
+    }).catch(() => {});
+  }
   const isGroup = () => chatMode && (init.chat?.kind === 'group' || state.members.length > 2);
   const nameOf = () => custom.title || (chatMode ? state.title || state.silicon.name : state.silicon.name);
   const memberOf = (id) => (id ? state.members.find((m) => m.id === id) : null);
@@ -548,7 +573,7 @@
   }
   const KIND_WORD = { image: 'Photo', gif: 'GIF', video: 'Video', link: 'Link', file: 'File' };
   // Mentions in plain words (a quote, the reply bar): "@" and the name, as the bubble's chip says it.
-  const mentionWords = (t) => String(t || '').replace(MENTION, (m, pre, id) => `${pre}@${(memberOf(id) || [state.silicon, state.me, state.carbon].find((x) => x?.id === id))?.name || id.replace(/^(c|si):/, '')}`);
+  const mentionWords = (t) => String(t || '').replace(MENTION, (m, pre, id) => `${pre}@${calledOf(id) || id}`);
   // A message in a few words, as a quote shows it.
   function snippetOf(e) {
     let t = String(e.text || '');
@@ -558,7 +583,7 @@
     const a = e.attachments?.[0];
     if (!a) return '';
     if (a.kind === 'audio') return a.voice ? 'Voice note' : a.name || 'Audio';
-    return KIND_WORD[a.kind] || a.name || 'File';
+    return a.sticker ? a.name : KIND_WORD[a.kind] || a.name || 'File';
   }
   // The quote a message being sent carries, until Beetle's own copy of it arrives.
   function quoteOf(e) {
@@ -588,11 +613,12 @@
     upload: (file, opts = {}) => ask('upload', file, { name: opts.name || file?.name || '' }),
     media: (url) => mediaUrl(url),
     gifs: (query) => ask('gifs', query || ''),
+    stickers: () => ask('stickers'),
     emoji: (query, count) => ask('emoji', query, count || 8),
     stop: () => ask('stop'),
     fresh: () => ask('fresh'),
     setModel(name) { state.model = name; ask('setModel', name).catch(() => {}); tellThread({ type: 'model', name }); emit('model', name); renderModel(); },
-    call: () => ask('call'),
+    call: (how) => ask('call', how === 'video' ? 'video' : ''),   // call('video') where there is someone to see
     share: () => ask('share'),
     openSettings: (section) => ask('settings', section || ''),
     toast: (text) => toast(text),
@@ -601,19 +627,39 @@
     storage: {
       get: (key) => state.storage[key],
       all: () => ({ ...state.storage }),
-      set(key, value) { if (value == null) delete state.storage[key]; else state.storage[key] = value; return ask('storage', key, value ?? null); },
+      set(key, value) { if (value == null) delete state.storage[key]; else state.storage[key] = value; std?.changed(key); return ask('storage', key, value ?? null); },
     },
     markdown: (text) => md(text),
     slot: (name) => document.querySelector(`[data-slot="${name}"]`),
   };
   window.beetle = beetle;
 
+  // The standard part of its interface (standard.js). The frame with the message box keeps its panels;
+  // a conversation drawn apart asks that one for what a button does.
+  const std = window.beetleStandard && custom.standard && custom.page == null ? window.beetleStandard({
+    standard: custom.standard, version: custom.version || 0, group: chatMode && init.chat?.kind === 'group', me: state.me.id, el, ic, inkOn, toast: (t) => toast(t),
+    get: (key) => state.storage[key],
+    set(key, value) { if (value == null) delete state.storage[key]; else state.storage[key] = value; emit('storage', { key, value: value ?? null }); },
+    tap: (body) => ask('tap', body),
+    send: (words) => Promise.resolve(beetle.send(words)).then(() => true, (e) => { toast(e.message); return false; }),
+    open: (link) => ask('open', link).then((ok) => { if (!ok) window.open(link, '_blank', 'noopener'); }, () => window.open(link, '_blank', 'noopener')),
+    nameOf: (id) => (id ? memberOf(id)?.name || (id === state.silicon.id ? nameOf() : id === state.me.id ? 'You' : id.replace(/^(c|si):/, '')) : ''),
+    menu(anchor, items) {
+      const r = anchor.getBoundingClientRect();
+      const list = el('div', { class: 'bt-menu bt-ctx', role: 'menu' }, items.map(([icon, label, run]) => el('button', { type: 'button', role: 'menuitem', onclick: () => { closeMenu(); run(); } }, ic(icon), el('span', {}, label))));
+      openMenu(list, r.right, r.bottom + 6, true);
+      list.querySelector('button')?.focus({ preventScroll: true });
+    },
+  }) : null;
+  const stdAct = (id, message = '') => Promise.resolve(init.threadOnly ? ask('standard', id, message) : std.act(id, message)).catch((e) => toast(e.message));
+
   // Customized conversations run in a separate sandbox. Only the outer frame owns the
   // composer, uploads and drafts. Never relay arbitrary events or requests across this boundary.
-  const threadEvents = new Set(['status', 'message', 'message.gone', 'history', 'blocked', 'reaction', 'receipt', 'typing', 'shown', 'unavailable',
-    'turn.start', 'turn.step', 'turn.text', 'turn.end', 'storage', 'delete.going', 'muted', 'layout', 'inset', 'emoji.ready']);
-  const threadMethods = new Set(['files', 'media', 'download', 'open', 'copy', 'card', 'preview', 'saveLink', 'gifs', 'emoji', 'emojiAll',
-    'forward', 'edits', 'react', 'deleteMessages', 'inspect', 'back', 'find', 'call', 'mute', 'stop', 'fresh', 'settings', 'home', 'storage', 'action', 'share']);
+  const threadEvents = new Set(['status', 'doing', 'message', 'message.gone', 'history', 'blocked', 'reaction', 'receipt', 'typing', 'shown', 'unavailable',
+    'turn.start', 'turn.step', 'turn.text', 'turn.end', 'storage', 'standard', 'delete.going', 'muted', 'layout', 'inset', 'emoji.ready', 'jump']);
+  const threadMethods = new Set(['files', 'media', 'download', 'open', 'copy', 'card', 'preview', 'warm', 'saveLink', 'gifs', 'emoji', 'emojiAll',
+    'forward', 'edits', 'react', 'deleteMessages', 'inspect', 'back', 'find', 'call', 'mute', 'stop', 'fresh', 'settings', 'home', 'storage', 'action', 'share',
+    'pins', 'pin', 'lookIn', 'who']);
   let toThread = [];
   function tellThread(event) {
     if (!refs.view) return;
@@ -651,11 +697,18 @@
         return true;
       }
       case 'drag': showFileDrop(); return true;
+      // A button of the standard part, in its header or a message's menu: only by a press in there.
+      case 'standard': {
+        if (document.activeElement !== refs.view || !navigator.userActivation?.isActive) throw Error('Press the button.');
+        Promise.resolve(std?.act(String(a), String(b || ''))).catch((e) => toast(e.message));
+        return true;
+      }
       default: throw Error('This action is unavailable in the conversation.');
     }
   }
   window.addEventListener('message', (e) => {
     if (refs.view && e.source === refs.view.contentWindow && e.data?.beetle === 1) {
+      if (e.data.used === true) { used(); return; }
       const { ready, method, id, args } = e.data;
       if (ready && toThread) {
         const pending = toThread;
@@ -672,7 +725,7 @@
     if (m.reply) {
       const p = pending.get(m.reply);
       pending.delete(m.reply);
-      if (p) (m.error ? p.reject(Object.assign(new Error(m.error), { quiet: !!m.quiet })) : p.resolve(m.result));   // quiet: the carbon said no, nothing to tell them
+      if (p) (m.error ? p.reject(Object.assign(new Error(m.error), { quiet: !!m.quiet, status: m.status || 0 })) : p.resolve(m.result));   // quiet: the carbon said no, nothing to tell them
       return;
     }
     if (m.event) {
@@ -764,17 +817,17 @@
     } : {}) },
       picture('bt-avatar', { 'data-part': 'avatar', 'aria-hidden': 'true' }),
       el('span', { class: 'bt-who' }, refs.name, refs.status ? el('span', { class: 'bt-sub' }, refs.status) : null));
-    refs.model = chatMode ? null : el('button', { class: 'bt-model', 'data-part': 'model', type: 'button', 'aria-haspopup': 'menu', onclick: (e) => modelMenu(e.currentTarget) });
     // On a narrow screen the chat fills the window: a way back to the list sits before the name.
     refs.back = el('button', { class: 'bt-back', type: 'button', title: 'Chats', 'aria-label': 'Back to chats', hidden: !init.back, onclick: () => ask('back').catch(() => {}) }, ic('caret-left'));
     const header = el('header', { class: 'bt-header', 'data-part': 'header' },
       el('div', { class: 'bt-id-wrap' }, refs.back, refs.id, el('div', { 'data-slot': 'header-left' })),
       el('div', { class: 'bt-actions' },
         el('div', { 'data-slot': 'header-right' }),
-        refs.model,
         refs.mute = Object.assign(iconBtn('mute', 'bell-slash', 'Muted. Unmute', 'Muted. Press to unmute', () => setMute(false), ' bt-mute'), { hidden: !state.muted }),
+        refs.video = Object.assign(iconBtn('call', 'video-camera', `Video call ${name}`, `Video call ${name}`, () => beetle.call('video').catch((e) => toast(e.message)), ' bt-call bt-video-call'), { hidden: !state.video }),
         iconBtn('call', 'phone', `Call ${name}`, `Call ${name}`, () => beetle.call().catch((e) => toast(e.message)), ' bt-call'),
-        chatMode || guest || !features.share ? null : el('button', { class: 'bt-btn bt-share', type: 'button', 'data-part': 'share', title: 'Share this silicon', 'aria-label': 'Share', onclick: () => beetle.share() }, ic('users'), el('span', {}, 'Share'))));
+        // Everything else about the chat is in here: finding things in it, its model, muting, settings.
+        refs.more = el('button', { class: 'bt-btn icon bt-more', type: 'button', 'data-part': 'menu', title: 'More', 'aria-label': 'More', 'aria-haspopup': 'menu', onclick: (e) => chatMenu(e.currentTarget) }, ic('dots-three'))));
 
     // The conversation, and what floats over it.
     refs.thread = el('div', { class: 'bt-thread', role: 'log', 'aria-label': 'Messages', 'aria-relevant': 'additions' });
@@ -801,19 +854,19 @@
     refs.sr = el('div', { class: 'bt-sr', role: 'status' });
     refs.receipt = el('div', { class: 'bt-receipt' });
 
-    // The composer, the way iMessage has it: a field that grows, with what to add around it.
+    // The composer, the way iMessage has it: a field that grows, one button with everything that can
+    // be added to a message, and the microphone.
     refs.input = el('textarea', { rows: '1', placeholder: `Message ${name}`, 'aria-label': `Message ${name}`, enterkeyhint: 'send' });
-    refs.attach = tool('attach', 'paperclip', 'Attach files', () => refs.file.click());
-    if (features.briefcase) refs.attach.title = 'Attach files · Saved in your Briefcase under beetle/ and shared when you send';
-    refs.gif = tool('gif', 'gif', 'GIF', () => (pop?.kind === 'gif' ? closePop() : gifPicker()), { 'data-pop': 'gif' });
-    refs.emoji = tool('emoji', 'smiley', 'Emoji', () => (pop?.kind === 'emoji' ? closePop() : emojiPicker()), { 'data-pop': 'emoji' });
+    refs.attach = tool('attach', 'plus', 'Attach', (e) => (pop && pop.kind !== 'suggest' ? closePop() : addMenu(e.currentTarget)), { 'data-pop': 'add', 'aria-haspopup': 'menu' });
     refs.mic = el('button', { class: 'bt-tool bt-mic', type: 'button', 'data-part': 'voice', title: 'Voice note', 'aria-label': 'Record a voice note', onclick: () => startVoice() }, ic('microphone'));
     refs.send = el('button', { class: 'bt-send', type: 'submit', title: 'Send', 'aria-label': 'Send' }, ic('arrow-up', true));
     refs.file = el('input', { type: 'file', multiple: true, hidden: true, tabindex: '-1', onchange: () => { addFiles(refs.file.files); refs.file.value = ''; } });
     refs.tray = el('div', { class: 'bt-tray', hidden: true });
+    // Emoji, GIFs and stickers, in sight at the field's end: the picker opens where it was left.
+    refs.pick = tool('emoji', 'smiley', kindsNow().length > 1 ? 'Emoji and GIFs' : 'Emoji', () => (pop && pop.kind !== 'suggest' ? closePop() : openPicker()), { 'data-pop': 'pick', 'aria-haspopup': 'dialog' });
     refs.field = el('div', { class: 'bt-field' }, refs.tray,
-      el('div', { class: 'bt-input' }, refs.input, el('div', { 'data-slot': 'composer-actions' }), refs.emoji));
-    refs.row = el('div', { class: 'bt-row' }, el('div', { class: 'bt-side' }, refs.attach, refs.gif), refs.field, el('div', { class: 'bt-side end' }, refs.mic, refs.send));
+      el('div', { class: 'bt-input' }, refs.input, el('div', { 'data-slot': 'composer-actions' }), refs.pick));
+    refs.row = el('div', { class: 'bt-row' }, el('div', { class: 'bt-side' }, refs.attach), refs.field, el('div', { class: 'bt-side end' }, refs.mic, refs.send));
     refs.recTime = el('span', { class: 'bt-rec-time' }, '0:00');
     refs.recMeter = el('div', { class: 'bt-rec-meter', 'aria-hidden': 'true' });
     refs.recSend = el('button', { class: 'bt-send', type: 'button', title: 'Send voice note', 'aria-label': 'Send voice note', onclick: () => stopVoice(true) }, ic('arrow-up', true));
@@ -845,11 +898,14 @@
     refs.request = el('div', { class: 'bt-request', role: 'group', hidden: true });
     refs.pop =el('div', { class: 'bt-pop', hidden: true });
     refs.drop = el('div', { class: 'bt-drop', hidden: true }, ic('paperclip'), 'Drop to attach');
-    if (features.gifs === false) refs.gif.hidden = true;            // GIFs come from Silicon DM
+    refs.pinbar = init.threadDoc || !features.pins ? null : el('div', { class: 'bt-pins', role: 'group', 'aria-label': 'Pinned messages', hidden: true });
+    refs.seek = el('div', { class: 'bt-seek', role: 'status', hidden: true }, el('span', { class: 'bt-spin' }), el('span', {}, 'Finding that message…'),
+      el('button', { type: 'button', class: 'bt-tool', title: 'Stop', 'aria-label': 'Stop looking', onclick: () => seek(null) }, ic('x')));
 
     refs.main = el('main', { class: 'bt-main' },
+      refs.pinbar,
       el('div', { 'data-slot': 'above-messages' }),
-      el('div', { class: 'bt-viewport' }, refs.messages, refs.newPill, refs.jump, refs.sr),
+      el('div', { class: 'bt-viewport' }, refs.messages, refs.newPill, refs.jump, refs.seek, refs.sr),
       el('div', { 'data-slot': 'below-messages' }),
       el('div', { class: 'bt-compose-wrap' }, el('div', { 'data-slot': 'above-composer' }), refs.nudge, refs.request, refs.notice, refs.draftStatus, refs.conflict,
         el('div', { class: 'bt-dock' }, refs.pop, refs.replybar, refs.form), refs.selbar, el('div', { 'data-slot': 'footer' })),
@@ -861,8 +917,10 @@
       el('div', { 'data-slot': 'overlay' }));
     document.body.prepend(refs.app);
 
+    placeStandard();
+
     if (init.threadDoc) {
-      header.remove();
+      if (!init.keepHeader) header.remove();
       refs.view = el('iframe', { class: 'bt-view', title: `${name} messages`, srcdoc: init.threadDoc,
         sandbox: 'allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads', allow: 'clipboard-write' });
       refs.main.prepend(refs.view);
@@ -935,7 +993,10 @@
     }
 
     for (const p of custom.hidden || []) for (const n of document.querySelectorAll(`[data-part="${p}"]`)) n.hidden = true;
+    refs.attach.hidden = !addItems().length;               // it also holds GIFs and emoji, each a part of its own
     renderAll();
+    loadPins();
+    loadFolk();
     grow();
     toBottom(false);
     focusInput({ preventScroll: true });
@@ -951,6 +1012,17 @@
   }
 
   // Blocks the silicon added. Scripts inside them are re-made so they run.
+  // Before any block in the same place. Again when only this part of the interface changed.
+  function placeStandard() {
+    if (!std) return;
+    const put = (slot, nodes) => { const n = beetle.slot(slot); if (!n) return; for (const old of n.querySelectorAll(':scope > .bt-std, :scope > .bt-panel')) old.remove(); n.prepend(...nodes); };
+    put('header-right', std.buttons('header', stdAct));
+    if (init.threadOnly) return;
+    put('composer-actions', std.buttons('composer', stdAct));
+    put('banner', std.banners());
+    put('sidebar', std.columns());
+  }
+
   function mountBlocks() {
     const blocks = (custom.blocks || []).slice().sort((a, b) => (a.order || 0) - (b.order || 0));
     for (const b of blocks) {
@@ -976,9 +1048,10 @@
   function renderStatus() {
     const st = state.status.state;
     if (refs.status) {
-      const working = !!state.live && st === 'running';
+      // At work, whoever it is for: what it does in this chat, or the few fixed words anyone may see.
+      const working = st === 'running' && !!(state.live || state.status.doing);
       refs.status.dataset.state = working ? 'working' : st;
-      refs.status.querySelector('.bt-status-text').textContent = working ? 'Working' : STATE_WORDS[st] || st;
+      refs.status.querySelector('.bt-status-text').textContent = working ? (state.live ? '' : state.status.doing.say) || 'Working' : STATE_WORDS[st] || st;
       const why = st === 'crashed' ? `Stopped unexpectedly${state.status.lastError ? `: ${state.status.lastError.split('\n').pop()}` : ''}` : state.status.fake ? 'Stand-in mode: no model is connected' : '';
       if (why) refs.status.title = why; else refs.status.removeAttribute('title');
     }
@@ -996,13 +1069,12 @@
     }
     renderSend();
   }
+  const modelNow = () => (state.model && (state.models.names || []).includes(state.model) ? state.model : state.models.default || state.models.names?.[0] || '');
+  const picksModel = () => !chatMode && !hiddenPart('model') && !!state.models.names?.length;
+  // The model shows in the chat's menu: one that is open is told of a change.
   function renderModel() {
-    if (!refs.model) return;
-    const names = state.models.names || [];
-    refs.model.hidden = hiddenPart('model') || !names.length;
-    const cur = state.model && names.includes(state.model) ? state.model : state.models.default || names[0] || '';
-    refs.model.replaceChildren(el('span', {}, cur || 'model'), ic('caret-down'));
-    refs.model.title = state.status.fake ? 'Stand-in mode: no model is connected' : 'Model for this chat';
+    const n = menu?.dataset.kind === 'chat' ? menu.querySelector('[data-note="model"]') : null;
+    if (n) n.textContent = modelNow();
   }
   // The round button at the end: send when there is something to send, stop while the silicon
   // works and there is nothing, the microphone otherwise.
@@ -1024,7 +1096,7 @@
       refs.send.setAttribute('aria-label', refs.send.title);
     }
     setOn(refs.send, 'disabled', off);                   // files still uploading go with the message (deliverFiles)
-    for (const b of [refs.attach, refs.gif, refs.mic]) setOn(b, 'disabled', off);
+    for (const b of [refs.attach, refs.mic]) setOn(b, 'disabled', off);
   }
 
   // ---------- menus: the model, and what can be done with a message ----------
@@ -1151,19 +1223,87 @@
     });
     document.addEventListener('pointerdown', outside, true);
   }
+  // Rows of a menu: [icon, words, run(row), 'danger' or '', 'sub' (opens beside it) or 'stay', a note at its end].
+  // What opens beside the menu ('sub'), or on Beetle's own page ('stay': a dialog), leaves the menu
+  // on screen with this row chosen, so the way there stays in sight. Anything else closes it first.
+  const menuRows = (items) => items.filter((it, i, all) => it && !(it === 'sep' && (!i || i === all.length - 1 || all[i - 1] === 'sep'))).map((it) => (it === 'sep' ? el('hr', { role: 'separator' }) : el('button', { type: 'button', role: 'menuitem', class: it[3] || null, 'aria-haspopup': it[4] === 'sub' ? 'true' : null, onclick: (ev) => {
+    const from = ev.currentTarget;
+    if (it[4] === 'sub') { it[2](from); return; }
+    if (it[4] !== 'stay') { closeMenu(); it[2](); return; }
+    if (from.classList.contains('on')) return;
+    closeSub();
+    const mine = menu;
+    from.classList.add('on');
+    Promise.resolve(it[2]()).finally(() => { if (menu === mine) closeMenu(); });
+  } }, ic(it[0]), el('span', {}, it[1]), it[5] ? el('small', { 'data-note': it[0] === 'brain' ? 'model' : null }, it[5]) : null, it[4] === 'sub' ? ic('caret-right') : null)));
+  const say = (e) => toast(e.message);
+  const lookIn = (what) => ask('lookIn', what).catch(say);
+  // The chat's own menu: finding things in it first, then how it works, then the chat itself.
+  function chatItems() {
+    const mine = !chatMode && !guest;
+    return [
+      features.search ? ['magnifying-glass', 'Search', () => lookIn('search')] : null,
+      features.shared ? ['images', 'Shared files', () => lookIn('shared')] : null,
+      features.pins && pins.list.length ? ['push-pin', 'Pinned messages', () => lookIn('pins')] : null,
+      'sep',
+      picksModel() ? ['brain', 'Model', (from) => { const list = modelList(); if (openSub(from, list)) list.querySelector('[aria-checked="true"]')?.focus({ preventScroll: true }); }, '', 'sub', modelNow()] : null,
+      mine && !hiddenPart('fresh') ? ['note-pencil', 'Start fresh', () => ask('fresh', true).catch(say)] : null,
+      'sep',
+      state.request ? null : state.muted ? ['bell', 'Unmute', () => setMute(false)] : ['bell-slash', 'Mute', () => setMute(true)],
+      mine && features.share && !hiddenPart('share') ? ['users', 'Share', () => beetle.share().catch(say)] : null,
+      mine && !hiddenPart('settings') ? ['gear-six', 'Settings', () => beetle.openSettings().catch(say)] : null,
+      chatMode && features.chatInfo ? ['info', isGroup() ? 'Group info' : 'Chat info', () => ask('chatInfo').catch(say)] : null,
+    ].filter(Boolean);
+  }
+  function chatMenu(anchor) {
+    if (menu?.dataset.kind === 'chat') { closeMenu(); return; }
+    const list = el('div', { class: 'bt-menu bt-ctx', role: 'menu', 'data-kind': 'chat', 'aria-label': 'This chat' }, menuRows(chatItems()));
+    const r = anchor.getBoundingClientRect();
+    openMenu(list, r.right, r.bottom + 6, true, anchor);
+    list.querySelector('button')?.focus({ preventScroll: true });
+  }
+  // What can be added to a message, from the one button beside the box.
+  const openCamera = () => ask('camera').catch(say);
+  const pickBriefcase = () => ask('briefcasePick').then((link) => {
+    if (!link) return;
+    refs.input.value = `${refs.input.value.trimEnd()}${refs.input.value.trim() ? '\n' : ''}${link}`;
+    typed();
+    focusInput();
+  }, say);
+  function addItems() {
+    const files = !hiddenPart('attach');
+    return [
+      files ? ['image', 'Photo or file', () => refs.file.click()] : null,
+      files ? ['camera', 'Camera', openCamera] : null,
+      files && !guest && features.briefcase !== false ? ['briefcase', 'From Briefcase', pickBriefcase] : null,
+      files ? 'sep' : null,
+      hiddenPart('gif') || features.gifs === false ? null : ['gif', 'GIF', () => gifPicker()],
+      hiddenPart('gif') || !features.stickers ? null : ['sticker', 'Sticker', () => stickerPicker()],
+    ].filter(Boolean);
+  }
+  function addMenu(anchor) {
+    if (menu?.dataset.kind === 'add') { closeMenu(); return; }
+    const list = el('div', { class: 'bt-menu bt-ctx', role: 'menu', 'data-kind': 'add', 'aria-label': 'Attach' }, menuRows(addItems()));
+    const r = anchor.getBoundingClientRect();
+    openMenu(list, r.left, r.top - 8, false, anchor);
+    list.querySelector('button')?.focus({ preventScroll: true });
+  }
   function modelMenu(anchor) {
     if (menu?.dataset.kind === 'model') return closeMenu();
-    const cur = state.model || state.models.default;
-    const list = el('div', { class: 'bt-menu', role: 'menu', 'data-kind': 'model' }, el('div', { class: 'bt-menu-title' }, 'Model for this chat'),
+    const list = modelList();
+    const r = anchor.getBoundingClientRect();
+    openMenu(list, r.right, r.bottom + 6, r.left > innerWidth / 2, anchor);
+    list.querySelector('[aria-checked="true"]')?.focus({ preventScroll: true });
+    return undefined;
+  }
+  function modelList() {
+    const cur = modelNow();
+    return el('div', { class: 'bt-menu', role: 'menu', 'data-kind': 'model' }, el('div', { class: 'bt-menu-title' }, 'Model for this chat'),
       state.models.names.map((n) => {
         const usable = !state.models.usable.length || state.models.usable.includes(n);
         return el('button', { type: 'button', role: 'menuitemradio', 'aria-checked': String(n === cur), disabled: !usable, title: usable ? null : 'It is not signed in to a provider that can run this. Sign it in under Settings, Models.', onclick: () => { beetle.setModel(n); closeMenu(); } },
           el('span', {}, n + (n === state.models.default ? ' · default' : '')), el('small', {}, usable ? (state.models.map[n] || []).join(', ') : 'not signed in'));
       }));
-    const r = anchor.getBoundingClientRect();
-    openMenu(list, r.right, r.bottom + 6, true, anchor);
-    list.querySelector('[aria-checked="true"]')?.focus({ preventScroll: true });
-    return undefined;
   }
   // What can be done with a message: the pill beside it offers the first two and "More", which
   // opens this, as do a right-click and a long press. What Silicon DM does (forward, edit, delete)
@@ -1176,10 +1316,12 @@
     if (copyable(e)) items.push(['copy', 'Copy', () => copy(copyable(e))]);
     if (held(e) && features.forward && bubbly(e)) items.push(['arrow-bend-up-right', 'Forward', () => forward([e.id]), '', 'stay']);
     if (held(e) && e.role === 'user' && e.text && refs.replybar) items.push(['pencil-simple', 'Edit', () => startEdit(e)]);
+    if (held(e) && features.pins && bubbly(e)) items.push(e.pinned ? ['push-pin-slash', 'Unpin', () => setPin(e, false)] : ['push-pin', 'Pin for everyone', () => setPin(e, true)]);
     if (selectable(e)) items.push(['check-circle', 'Select', () => togglePick(e.id)]);
+    if (std && replyable(e) && !e.pending) items.push(...std.forMessage(e.id, stdAct));
     if (e.pending === 'failed') items.push(['arrow-clockwise', 'Send again', () => retry(e.id)], ['trash', 'Delete', () => discard(e.id), 'danger']);
     if (e.reactions?.length) items.push(['smiley', 'Reactions', (from) => reactionsCard(e, x, y, from), '', 'sub']);
-    if (bubbly(e) && !e.pending) items.push('sep', ['info', 'Info', (from) => infoCard(e, x, y, from), '', 'sub'], ['code', 'Inspect', () => ask('inspect', e.id, e).catch((err) => toast(err.message))]);
+    if (bubbly(e) && !e.pending) items.push('sep', ['info', 'Info', (from) => infoCard(e, x, y, from), '', 'sub']);
     if (held(e) && e.deletable) items.push('sep', ['trash', 'Delete', () => removeMessages([e.id]), 'danger', 'stay']);
     return items;
   }
@@ -1207,24 +1349,13 @@
     if (!items.length && !reactable(e)) return false;
     pinActs(row, btn || refs.actMore);                     // a right-click is "More" pressed, when the pill is on this message
     const list = el('div', { class: 'bt-menu bt-ctx', role: 'menu', 'data-kind': 'message' },
-      reactable(e) ? reactRow(e) : null,
-      items.map((it) => (it === 'sep' ? el('hr', { role: 'separator' }) : el('button', { type: 'button', role: 'menuitem', class: it[3] || null, 'aria-haspopup': it[4] === 'sub' ? 'true' : null, onclick: (ev) => {
-        // What opens beside the menu ('sub'), or on Beetle's own page ('stay': a dialog), leaves the menu
-        // on screen with this row chosen, so the way there stays in sight. Anything else closes it first.
-        const from = ev.currentTarget;
-        if (it[4] === 'sub') { it[2](from); return; }
-        if (it[4] !== 'stay') { closeMenu(); it[2](); return; }
-        if (from.classList.contains('on')) return;
-        closeSub();
-        const mine = list;
-        from.classList.add('on');
-        Promise.resolve(it[2]()).finally(() => { if (menu === mine) closeMenu(); });
-      } }, ic(it[0]), el('span', {}, it[1]), it[4] === 'sub' ? ic('caret-right') : null))));
+      reactable(e) ? reactRow(e) : null, menuRows(items));
     openMenu(list, x, y, alignRight);
     list.querySelector('button')?.focus({ preventScroll: true });
     return true;
   }
   // A reaction: the carbon gives a message an emoji, beside any they gave before, or takes that one back.
+  const reacting = new Map();                            // message id -> how many of the carbon's reactions are on their way
   async function react(id, emoji, { remove = false, image = '' } = {}) {
     // Shown at once, as it will stand; what Beetle answers takes its place, and a failure puts it back.
     const e = entryById(id);
@@ -1243,12 +1374,96 @@
       } else if (!remove && at < 0) next.push({ emoji, count: 1, mine: true, names: ['You'], who: [mine], ...(image ? { image } : {}) });
       setReactions(id, next);
     }
+    // With several on their way, the last answer has them all: until then what is shown stays.
+    reacting.set(id, (reacting.get(id) || 0) + 1);
+    const last = () => { const left = reacting.get(id) - 1; if (left) reacting.set(id, left); else reacting.delete(id); return !left; };
     try {
       const got = await ask('react', id, emoji, { remove, image });
-      setReactions(id, got?.reactions);
+      if (last()) setReactions(id, got?.reactions);
     } catch (err) {
+      last();
       if (e) setReactions(id, before);
-      toast(err.message);
+      toast(err.message, () => react(id, emoji, { remove, image }));
+    }
+  }
+
+  // ---------- pinned messages ----------
+  // Pinning is for everyone in the chat. The bar at the top shows one at a time, the newest pin first:
+  // a press goes to it, and the next press to the one before. With several, a list has them all.
+  const pins = { list: [], at: 0, more: false, going: false, stale: false };
+  function loadPins() {
+    if (!refs.pinbar || pins.going) return;
+    pins.going = true;
+    pins.stale = false;
+    ask('pins').then((got) => {
+      pins.going = false;
+      if (pins.stale) { loadPins(); return; }            // something was pinned or unpinned while it was read
+      const now = pins.list[pins.at]?.id;
+      pins.list = (got?.items || []).filter((e) => e?.id && e.pinned);
+      pins.more = !!got?.older;
+      pins.at = Math.max(0, pins.list.findIndex((x) => x.id === now));
+      renderPins();
+    }, () => { pins.going = false; });                                        // read again with the thread, when Silicon DM answers
+  }
+  // A message came, or changed: pinned, unpinned, or a pinned one with other words.
+  function pinSeen(entry) {
+    if (!refs.pinbar || !entry?.id) return;
+    const had = pins.list.findIndex((x) => x.id === entry.id);
+    if (had < 0 && !entry.pinned) return;
+    pins.stale = true;                                   // a list on its way is older than this
+    const now = pins.list[pins.at]?.id;
+    if (had >= 0) pins.list.splice(had, 1);
+    if (entry.pinned) pins.list.push(entry);
+    pins.list.sort((a, b) => tsOf(b.pinned?.at) - tsOf(a.pinned?.at));
+    pins.at = entry.pinned && had < 0 ? pins.list.indexOf(entry) : Math.max(0, pins.list.findIndex((x) => x.id === now));
+    renderPins();
+  }
+  function renderPins() {
+    if (!refs.pinbar) return;
+    const n = pins.list.length;
+    refs.pinbar.hidden = !n;
+    if (!n) { refs.pinbar.replaceChildren(); return; }
+    const e = pins.list[pins.at] || pins.list[0];
+    const count = `${n}${pins.more ? '+' : ''}`;
+    // One mark for each (four at most), the one on show filled: how many there are, and where you are.
+    const marks = Math.min(n, 4);
+    const lit = n <= 4 ? pins.at : Math.min(3, Math.floor((pins.at / n) * 4));
+    const kept = refs.pinbar.contains(document.activeElement) ? document.activeElement.className : '';
+    refs.pinbar.replaceChildren(
+      el('button', { type: 'button', class: 'bt-pin', title: 'Go to this message', 'aria-label': `Pinned message ${pins.at + 1} of ${count}: ${snippetOf(e)}`, onclick: () => {
+        pins.at = (pins.at + 1) % pins.list.length;
+        renderPins();
+        jumpTo(e.id);
+      }, oncontextmenu: (ev) => {
+        ev.preventDefault();
+        openMenu(el('div', { class: 'bt-menu bt-ctx', role: 'menu', 'data-kind': 'pin' }, menuRows([['push-pin-slash', 'Unpin', () => setPin(e, false)], ['list-bullets', 'All pinned messages', () => lookIn('pins')]])), ev.clientX, ev.clientY);
+      } },
+        el('span', { class: 'bt-pin-marks', 'aria-hidden': 'true' }, Array.from({ length: marks }, (_, i) => el('i', { class: i === lit ? 'on' : null }))),
+        el('span', { class: 'bt-pin-words' }, el('b', {}, n > 1 ? `Pinned · ${pins.at + 1} of ${count}` : 'Pinned'), el('span', { dir: 'auto' }, snippetOf(e) || 'Message'))),
+      n > 1 ? el('button', { type: 'button', class: 'bt-btn icon', title: 'All pinned messages', 'aria-label': 'All pinned messages', onclick: () => lookIn('pins') }, ic('list-bullets')) : '');
+    if (kept) refs.pinbar.querySelector(`.${kept.split(' ')[0]}`)?.focus({ preventScroll: true });
+  }
+  // Shown at once; put back, with a way to try again, if Silicon DM could not.
+  async function setPin(e, on) {
+    const { id } = e;
+    const before = e.pinned || null;
+    const show = (pinned) => {
+      const at = state.entries.findIndex((x) => x.id === id);
+      const next = { ...(at >= 0 ? state.entries[at] : e), pinned };
+      if (at >= 0) state.entries[at] = next;
+      pinSeen(next);
+      renderThread();
+    };
+    show(on ? { by: { id: state.me.id, name: state.me.name }, at: new Date().toISOString() } : null);
+    try {
+      const entry = await ask('pin', id, on);
+      if (entry?.id !== id) return;
+      if (entryById(id)) take(entry);
+      pinSeen(entry);
+      renderThread();
+    } catch (err) {
+      show(before);
+      toast(err.message, () => setPin(entryById(id) || e, on));
     }
   }
   function setReactions(id, reactions) {
@@ -1282,6 +1497,8 @@
       add('Read', exact(e.read_at) || (e.status === 'read' ? 'Yes' : 'Not yet'));
     }
     if (e.edited) add('Edited', exact(e.edited_at) || 'Yes');
+    // All that is kept about it, as it is kept: a step further, for the few who want it.
+    rows.push(el('button', { type: 'button', class: 'bt-info-all', onclick: () => { closeMenu(); ask('inspect', e.id, e).catch((err) => toast(err.message)); } }, 'Inspect'));
     const card = el('div', { class: 'bt-menu bt-info', role: 'dialog', 'aria-label': 'Message info', tabindex: '-1' }, rows);
     if (from) { if (openSub(from, card)) card.focus({ preventScroll: true }); return; }
     openMenu(card, x, y);
@@ -1331,7 +1548,7 @@
   // ---------- forward, delete, edit ----------
   // The chats to forward to are picked on Beetle's own page, which also says how it went.
   async function forward(ids) {
-    try { if (await ask('forward', ids)) endSelect(); } catch (err) { toast(err.message); }
+    try { if (await ask('forward', ids)) endSelect(); } catch (err) { toast(err.message, () => forward(ids)); }
   }
   // Out of the thread; a reply that quoted it says it is gone, as a thread read again would. New
   // objects, so they are drawn again.
@@ -1373,7 +1590,7 @@
       renderThread();
       syncSel();
       for (const id of gone) emit('message.gone', { id });
-    } catch (err) { backFrom([]); renderThread(); toast(err.message); }
+    } catch (err) { backFrom([]); renderThread(); toast(err.message, () => removeMessages(ids)); }
   }
   // Editing: the message's words go in the box, under a bar that says so, and Send saves them.
   // What was in the box comes back after.
@@ -1412,6 +1629,11 @@
     endEdit();
     focusInput();
     if (text === String(e.text || '').trim()) return;
+    sendEdit(id, text);
+  }
+  async function sendEdit(id, text) {
+    const e = entryById(id);
+    if (!e) return;
     // Shown at once, and put back if it did not go.
     const before = { text: e.text, edited: e.edited };
     const show = (now) => { const at = entryById(id); if (at) { Object.assign(at, now); sigs.delete(at); renderThread(); } };
@@ -1421,7 +1643,7 @@
       if (entry?.id === id) { take(entry); renderThread(); tellThread({ type: 'message', entry }); }
     } catch (err) {
       show(before);
-      toast(err.message);
+      toast(err.message, () => sendEdit(id, text));
     }
   }
 
@@ -1631,19 +1853,22 @@
   }
 
   // ---------- who to mention: "@" ----------
-  // Known here without asking: the chat's members but you, whoever spoke last first, or in a
-  // silicon's own chat the silicon itself. Someone fits when their name or id, or a word of either,
-  // begins with what was typed, accents aside.
+  // Known here without asking: the chat's members but you, whoever spoke last first (in a silicon's
+  // own chat the silicon itself), then everyone else in the carbon's contacts and chat list. Someone
+  // fits when their name or id, or a word of either, begins with what was typed, accents aside.
   const plainOf = (s) => String(s || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
   const fits = (p, q) => [plainOf(p.name), plainOf(p.id)].some((s) => s.startsWith(q) || s.split(/[\s:._-]+/).some((part) => part.startsWith(q)));
   function mentionsFor(q) {
     const said = new Map();                              // id -> where their last message is
     state.entries.forEach((e, i) => { if (e.from?.id) said.set(e.from.id, i); });
-    const people = chatMode ? state.members.filter((m) => m.id && m.id !== state.me.id) : [state.silicon];
-    return people.filter((p) => fits(p, plainOf(q))).sort((a, b) => (said.get(b.id) ?? -1) - (said.get(a.id) ?? -1)).slice(0, 8);
+    const here = chatMode ? state.members.filter((m) => m.id) : [state.silicon];
+    const ids = new Set([state.me.id]);
+    const want = plainOf(q);
+    return [...here.sort((a, b) => (said.get(b.id) ?? -1) - (said.get(a.id) ?? -1)), ...folk.values()]
+      .filter((p) => p.id && !ids.has(p.id) && ids.add(p.id) && fits(p, want)).slice(0, MOST);
   }
-  // From the second letter on, people the carbon knows on Silicon DM come after them, once each,
-  // eight rows in all.
+  const MOST = 60;                                       // rows in the list: it scrolls
+  // From the second letter on, anyone else on Silicon DM comes after them, once each.
   const looked = new Map();                              // what was typed after "@" -> the people Beetle found for it
   let lookTimer = 0;
   function lookPeople(w, mine) {
@@ -1654,7 +1879,7 @@
       if (mine !== sugSeq || now?.type !== 'mention' || now.q !== w.q) return;
       const have = mentionsFor(now.q);
       const ids = new Set([state.me.id, ...have.map((p) => p.id)]);
-      showSuggest(now, [...have, ...found.filter((p) => p?.id && !ids.has(p.id) && ids.add(p.id))].slice(0, 8));
+      showSuggest(now, [...have, ...found.filter((p) => p?.id && !ids.has(p.id) && ids.add(p.id))].slice(0, MOST));
     };
     if (looked.has(w.q)) { looked.get(w.q).then(show, () => {}); return; }
     lookTimer = setTimeout(() => {
@@ -1674,19 +1899,22 @@
   const COMMANDS = [
     { name: 'new-session', icon: 'note-pencil', hint: 'Start fresh, keep messages', tip: 'It starts over with a clear head. The messages stay here.', when: () => !chatMode && !guest, run: () => beetle.fresh().catch((e) => toast(e.message)) },
     { name: 'call', icon: 'phone', hint: 'Start a call', part: 'call', when: () => true, run: () => beetle.call().catch((e) => toast(e.message)) },
+    { name: 'video', icon: 'video-camera', hint: 'Start a video call', part: 'call', when: () => !!state.video, run: () => beetle.call('video').catch((e) => toast(e.message)) },
     { name: 'stop', icon: 'stop', hint: 'Stop the reply', when: () => !chatMode && !!state.live, run: () => (state.live ? beetle.stop().catch((e) => toast(e.message)) : toast('Nothing to stop.')) },
-    { name: 'model', icon: 'brain', hint: 'Change the model', words: (w) => !w || modelsBegun(w).length > 0, sure: (w) => !!modelNamed(w), when: () => !!refs.model?.offsetParent, run: (words, done) => pickModel(words, done) },
+    { name: 'model', icon: 'brain', hint: 'Change the model', words: (w) => !w || modelsBegun(w).length > 0, sure: (w) => !!modelNamed(w), when: picksModel, run: (words, done) => pickModel(words, done) },
+    { name: 'sticker', icon: 'sticker', hint: 'Send a sticker', part: 'gif', when: () => !!features.stickers && canTalk(), run: () => stickerPicker() },
     { name: 'gif', icon: 'gif', hint: 'Add a GIF', part: 'gif', words: (w) => w.length <= 50, when: () => features.gifs !== false && canTalk(), run: (words, done) => gifPicker(words, done) },
     { name: 'emoji', icon: 'smiley', hint: 'Pick an emoji', part: 'emoji', when: () => true, run: () => emojiPicker() },
     { name: 'attach', icon: 'paperclip', hint: 'Attach files', part: 'attach', when: canTalk, run: () => refs.file.click() },
+    { name: 'camera', icon: 'camera', hint: 'Take a photo or video', part: 'attach', when: canTalk, run: () => openCamera() },
     // A file chosen in Briefcase (beside the chat) goes in as its link, which the chat shows as a card.
-    { name: 'briefcase', icon: 'briefcase', hint: 'Attach from Briefcase', part: 'attach', when: () => canTalk() && !guest, run: () => ask('briefcasePick').then((link) => {
-      if (!link) return;
-      refs.input.value = `${refs.input.value.trimEnd()}${refs.input.value.trim() ? '\n' : ''}${link}`;
-      typed();
-      focusInput();
-    }, (e) => toast(e.message)) },
+    { name: 'briefcase', icon: 'briefcase', hint: 'Attach from Briefcase', part: 'attach', when: () => canTalk() && !guest && features.briefcase !== false, run: () => pickBriefcase() },
     { name: 'voice', icon: 'microphone', hint: 'Record a voice note', part: 'voice', when: canTalk, run: () => startVoice() },
+    { name: 'search', icon: 'magnifying-glass', hint: 'Search this chat', when: () => !!features.search, run: () => lookIn('search') },
+    { name: 'files', icon: 'images', hint: 'Files, links and audio', when: () => !!features.shared, run: () => lookIn('shared') },
+    { name: 'pinned', icon: 'push-pin', hint: 'Pinned messages', when: () => !!features.pins, run: () => lookIn('pins') },
+    { name: 'mute', icon: 'bell-slash', hint: 'Mute this chat', when: () => !state.muted && !state.request, run: () => setMute(true) },
+    { name: 'unmute', icon: 'bell', hint: 'Unmute this chat', when: () => state.muted, run: () => setMute(false) },
     { name: 'settings', icon: 'gear-six', hint: 'Open settings', part: 'settings', when: () => !chatMode && !guest, run: () => beetle.openSettings().catch((e) => toast(e.message)) },
     { name: 'share', icon: 'users', hint: 'Share this silicon', part: 'share', when: () => !chatMode && !guest && !!features.share, run: () => beetle.share().catch((e) => toast(e.message)) },
     { name: 'info', icon: 'info', hint: 'About this chat', when: () => chatMode && !!features.chatInfo, run: () => ask('chatInfo').catch(() => {}) },
@@ -1737,11 +1965,29 @@
     const name = modelNamed(words);
     if (name && (!state.models.usable?.length || state.models.usable.includes(name))) { beetle.setModel(name); done(); return; }
     closeMenu();
-    modelMenu(refs.model);
+    modelMenu(refs.more?.isConnected ? refs.more : refs.attach);
     const m = menu;
     const back = (picked) => setTimeout(() => { if (m.isConnected) return; if (picked) done(); focusInput(); });
     m?.addEventListener('click', () => back(true));
     m?.addEventListener('keydown', (e) => { if (e.key === 'Escape') back(false); });
+  }
+
+  // The three that share one picker, as far as Beetle has them and this silicon's page shows them.
+  const kindsNow = () => [
+    hiddenPart('emoji') ? null : ['emoji', 'Emoji', () => emojiPicker()],
+    hiddenPart('gif') || features.gifs === false ? null : ['gif', 'GIFs', () => gifPicker()],
+    hiddenPart('gif') || !features.stickers ? null : ['sticker', 'Stickers', () => stickerPicker()],
+  ].filter(Boolean);
+  let kindLast = 'emoji';                                // where the picker was left
+  function openPicker() {
+    const all = kindsNow();
+    (all.find(([k]) => k === kindLast) || all[0])?.[2]();
+  }
+  function kindTabs(now) {
+    kindLast = now;
+    const all = kindsNow();
+    return all.length < 2 ? null : el('div', { class: 'bt-kinds', role: 'tablist', 'aria-label': 'Add to your message' },
+      all.map(([kind, label, open]) => el('button', { type: 'button', role: 'tab', class: 'bt-kind', 'aria-selected': String(kind === now), onclick: () => { if (kind !== now) open(); } }, label)));
   }
 
   let pickerSearch = null;                               // run again when search by meaning becomes ready
@@ -1750,7 +1996,7 @@
   async function emojiPicker({ onPick = null, custom = !!features.dm, beside = null } = {}) {
     const search = el('input', { type: 'search', placeholder: 'Search emoji', 'aria-label': 'Search emoji' });
     const grid = el('div', { class: 'bt-emoji-grid' }, el('div', { class: 'bt-picker-note' }, 'Loading emoji…'));
-    const picker = el('div', { class: 'bt-picker' }, el('div', { class: 'bt-picker-top' }, ic('magnifying-glass'), search), grid);
+    const picker = el('div', { class: 'bt-picker' }, onPick ? null : kindTabs('emoji'), el('div', { class: 'bt-picker-top' }, ic('magnifying-glass'), search), grid);
     // From a menu's "+" (`beside`): its second level, beside the menu. Else over the composer.
     const holder = beside ? el('div', { class: 'bt-menu bt-sub-picker', role: 'dialog', 'aria-label': 'Emoji' }, picker) : null;
     const live = () => (holder ? sub?.node === holder : pop?.kind === 'emoji');
@@ -1787,12 +2033,49 @@
     everything();
   }
 
+  // The carbon's sticker packs, one at a time. A press sends the sticker: it goes by itself, and what
+  // is written or attached stays for the next message.
+  let stickerPack = '';                                  // the pack last looked at
+  async function stickerPicker() {
+    const top = el('div', { class: 'bt-picker-top bt-packs', role: 'tablist', 'aria-label': 'Sticker packs' });
+    const grid = el('div', { class: 'bt-sticker-grid' });
+    const note = (text, again = null) => grid.replaceChildren(el('div', { class: 'bt-picker-note' }, text, again ? el('button', { type: 'button', class: 'bt-btn', onclick: again }, 'Try again') : null));
+    const box = el('div', { class: 'bt-picker' }, kindTabs('sticker'), top, grid);
+    openPop('sticker', box);
+    const picture = (s) => {
+      const img = el('img', { src: s.url, alt: s.emoji || 'Sticker', referrerpolicy: 'no-referrer', decoding: 'async', loading: 'lazy' });
+      img.addEventListener('error', () => img.replaceWith(el('span', {}, s.emoji || '?')), { once: true });      // its art can't be had: what it stands for
+      return img;
+    };
+    const load = async () => {
+      top.hidden = true;
+      note('Loading…');
+      let packs;
+      try { packs = await ask('stickers'); } catch (e) { note(e.message, load); return; }
+      if (!box.isConnected) return;
+      if (!packs?.length) { note('No stickers yet.'); return; }
+      const show = (pack) => {
+        stickerPack = pack.id;
+        top.replaceChildren(...packs.map((p) => el('button', { type: 'button', role: 'tab', class: 'bt-pack', 'aria-selected': String(p === pack), title: p.name, 'aria-label': p.name, onclick: () => { show(p); top.querySelector('[aria-selected="true"]')?.focus(); } }, picture(p.stickers[0]))));
+        grid.replaceChildren(...pack.stickers.map((s) => el('button', { type: 'button', class: 'bt-sticker', 'aria-label': s.emoji ? `Send sticker ${s.emoji}` : 'Send sticker', onclick: () => {
+          closePop();
+          deliver('', [{ sticker: { id: s.id, url: s.url, emoji: s.emoji } }], { replyTo: takeReply() }).catch((e) => toast(e.message));
+          focusInput();
+        } }, picture(s))));
+        grid.scrollTop = 0;
+      };
+      top.hidden = false;
+      show(packs.find((p) => p.id === stickerPack) || packs[0]);
+      grid.querySelector('button')?.focus({ preventScroll: true });
+    };
+    load();
+  }
   // `words`: searched for at once ("/gif cats"). `done`: told when a GIF is sent.
   function gifPicker(words = '', done = () => {}) {
     const search = el('input', { type: 'search', placeholder: 'Search GIFs', 'aria-label': 'Search GIFs', maxlength: '50', value: words.slice(0, 50) || null });
     const grid = el('div', { class: 'bt-gif-grid' });
     const foot = el('div', { class: 'bt-picker-foot' }, 'Powered by GIPHY');
-    openPop('gif', el('div', { class: 'bt-picker' }, el('div', { class: 'bt-picker-top' }, ic('magnifying-glass'), search), grid, foot));
+    openPop('gif', el('div', { class: 'bt-picker' }, kindTabs('gif'), el('div', { class: 'bt-picker-top' }, ic('magnifying-glass'), search), grid, foot));
     search.focus();
     search.setSelectionRange(search.value.length, search.value.length); // "/gif cats": typing goes on after "cats"
     let n = 0;
@@ -1864,7 +2147,7 @@
   const tray = [];                                       // { key, file, name, size, thumb, status, attachment }
   let trayKey = 0;
   function uploadItem(item) {
-    Object.assign(item, { status: 'uploading', sent: 0, began: Date.now() });
+    Object.assign(item, { status: 'uploading', sent: 0, began: Date.now(), refused: false });
     item.done = ask('upload', item.file, { name: item.name, ref: item.ref, mime: item.mime, voice: item.voice, duration: item.duration });
     item.done.then((a) => {
       item.status = 'ready';
@@ -1872,11 +2155,16 @@
       if (item.pic && !item.thumb) mediaUrl(a.url).then((url) => { item.thumb = url; renderTray(); }, () => { item.pic = false; renderTray(); });
     }, (e) => {
       item.status = 'failed';
-      if (tray.includes(item) && item.file && !e.quiet) toast('Upload paused. Beetle will retry.');
+      // Refused (its Briefcase is full, say), it would be again: why, and a way to try once that is put
+      // right. Anything else is a connection that comes back, and it goes on by itself.
+      item.refused = e.status >= 400 && e.status < 500 && e.status !== 408 && e.status !== 429;
+      if (!tray.includes(item) || e.quiet) return;
+      if (item.refused) toast(e.message, () => { if (tray.includes(item)) { uploadItem(item); renderTray(); } });
+      else if (item.file) toast('Upload paused. Beetle will retry.');
     }).finally(() => { if (tray.includes(item)) { renderTray(); keepDraft(); } });
   }
-  function retryTray() {
-    for (const t of tray) if (t.status === 'failed') uploadItem(t);
+  function retryTray(alone = false) {
+    for (const t of tray) if (t.status === 'failed' && !(alone && t.refused)) uploadItem(t);
     renderTray();
   }
   function addFiles(list) {
@@ -1945,16 +2233,17 @@
     refs.tray.replaceChildren(...tray.map((t) => {
       const up = t.status === 'uploading';
       const pic = !!(t.thumb || t.pic);
-      const words = el('div', { class: 'bt-chip-size' }, t.status === 'failed' ? 'Upload paused' : up ? '' : sizeOf(t.size));
+      const words = el('div', { class: 'bt-chip-size' }, t.status === 'failed' ? (t.refused ? 'Not uploaded' : 'Upload paused') : up ? '' : sizeOf(t.size));
       const bar = up && !pic ? el('i', {}) : null;
       const ring = up && t.thumb ? el('span', { class: 'bt-chip-ring', role: 'progressbar' }, el('b', {})) : null;
-      const chip = el('div', { class: `bt-chip ${t.status}${pic ? ' pic' : ''}`, title: t.name },
+      const chip = el('div', { class: `bt-chip ${t.status}${t.refused ? ' refused' : ''}${pic ? ' pic' : ''}`, title: t.name },
         t.thumb ? el('img', { src: t.thumb, alt: '', onload: ({ target }) => {
           if (target.naturalWidth && target.naturalHeight) t.shape = [target.naturalWidth, target.naturalHeight];
         } }) : t.pic ? null : el('span', { class: 'bt-chip-icon' }, ic('file')),
         pic ? null : el('div', { class: 'bt-chip-text' }, el('div', { class: 'bt-chip-name' }, t.name), words),
         ring,
         t.pic && !t.thumb ? el('span', { class: 'bt-spin' }) : null,
+        t.status === 'failed' ? el('button', { type: 'button', class: 'bt-chip-x bt-chip-again', title: 'Try again', 'aria-label': `Upload ${t.name} again`, onclick: () => { uploadItem(t); renderTray(); } }, ic('arrow-clockwise')) : null,
         bar ? el('span', { class: 'bt-chip-bar' }, bar) : null,
         el('button', { type: 'button', class: 'bt-chip-x', title: up ? 'Stop and remove' : 'Remove', 'aria-label': `${up ? 'Stop uploading' : 'Remove'} ${t.name}`, onclick: () => drop(t) }, ic('x')));
       t.ui = up ? { chip, words: pic ? null : words, bar, ring } : null;
@@ -2383,8 +2672,8 @@
     const what = a.name || (a.kind === 'gif' ? 'GIF' : 'Picture');
     const had = painted.get(a.url);
     const img = el('img', { alt: '', referrerpolicy: 'no-referrer', decoding: 'async' });
-    const box = el('button', { type: 'button', class: `bt-att-img${a.kind === 'gif' ? ' gif' : ''}${had ? '' : ' loading'}`, title: a.name || null, 'aria-label': what, onclick: () => { if (img.src) lightbox(img.src, a); } }, img);
-    if (!many) sizeMedia(box, a);
+    const box = el('button', { type: 'button', class: `bt-att-img${a.kind === 'gif' ? ' gif' : ''}${a.sticker ? ' sticker' : ''}${had ? '' : ' loading'}`, title: a.name || null, 'aria-label': what, onclick: () => { if (img.src) lightbox(img.src, a); } }, img);
+    if (!many && !a.sticker) sizeMedia(box, a);
     const unshown = () => {
       unshowable.set(a.url, Date.now());
       painted.delete(a.url);
@@ -2547,6 +2836,11 @@
           el('span', { class: 'bt-chip-text' }, el('span', { class: 'bt-chip-name' }, printable(String(c.title)).slice(0, 160)), el('span', { class: 'bt-chip-size' }, printable(String(c.sub || '')).slice(0, 120))),
           c.download && c.file ? cardGet(a) : null)].filter(Boolean));
         if (c.kind === 'briefcase' && c.file && !pic) nearby?.observe(a);
+        if (c.kind === 'briefcase' && c.file) {                       // a mouse resting on it: the shell starts to load it
+          let rest = 0;
+          a.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') rest = setTimeout(() => ask('warm', a.href).catch(() => {}), 120); });
+          a.addEventListener('pointerleave', () => clearTimeout(rest));
+        }
       }, () => {});
     }
     return node;
@@ -2688,6 +2982,7 @@
   }
   function metaNode(e) {
     const bits = [];
+    if (e.pinned) bits.push(el('span', { class: 'bt-pinned', title: 'Pinned' }, ic('push-pin', true), el('span', { class: 'bt-sr' }, 'Pinned')));
     // "Edited" opens what it said before, where Silicon DM holds the message.
     if (e.edited) bits.push(held(e) ? el('button', { type: 'button', class: 'bt-edited', title: 'See what it said before', onclick: (ev) => { ev.stopPropagation(); editsCard(e, ev.currentTarget); } }, 'Edited') : el('span', {}, 'Edited'));
     if (e.stopReason === 'cancelled') bits.push(el('span', {}, 'Stopped'));
@@ -2762,7 +3057,7 @@
         e.reply ? [e.reply.id, e.reply.text, !!e.reply.gone, e.reply.from?.id, e.reply.from?.name] : 0, e.pending || '', e.problem || '',
         e.from ? [e.from.id, e.from.name, e.from.pfp, e.from.kind] : 0, e.forwarded ? (e.forwarded.silicon ? 2 : 1) : 0,
         e.reactions?.length ? e.reactions.map((r) => [r.emoji, r.count, !!r.mine, (r.names || []).join(','), r.image || '', (r.who || []).map((w) => w.pfp || w.seed || '').join(',')]) : 0,
-        e.emojis?.length ? e.emojis.map((x) => [x.name, x.image]) : 0]);
+        e.emojis?.length ? e.emojis.map((x) => [x.name, x.image]) : 0, e.pinned ? 1 : 0, /@(c|si):/.test(`${e.text || ''} ${e.reply?.text || ''}`) ? namesRev : 0]);
       sigs.set(e, s);
     }
     return s;
@@ -3392,22 +3687,39 @@
     t.remove();
     return ok;
   }
-  // The original of a quote: scrolled to and lit for a moment.
+  // A message far back: the pages before are read until it is there. Said only once it takes a moment,
+  // and it can be stopped.
+  let seeking = null;
+  let seekLater = 0;
+  function seek(id) {
+    seeking = id;
+    clearTimeout(seekLater);
+    if (!id) { refs.seek.hidden = true; return; }
+    if (refs.seek.hidden) seekLater = setTimeout(() => { refs.seek.hidden = false; }, 250);
+  }
+  // The original of a quote, a pinned message, one that was found: scrolled to and lit for a moment.
   function jumpTo(id, gone, pages = 0) {
     const node = refs.thread && [...refs.thread.children].find((n) => n.dataset?.id === id && !n.classList.contains('live'));
-    // One from further back than what is shown: the pages before are read until it is there (ten at most).
-    if (!node && !gone && state.older && pages < 10) {
-      if (!pages) toast('Finding that message…');
-      loadOlder().then((ok) => (ok ? jumpTo(id, gone, pages + 1) : toast('That message couldn’t be loaded.')));
+    // One from further back than what is shown: the pages before are read until it is there (sixty at most).
+    if (!node && !gone && state.older && !refs.view && pages < 60) {
+      if (!pages) seek(id);
+      loadOlder().then((ok) => {
+        if (seeking !== id) return;                      // stopped, or another one is looked for
+        if (ok) { jumpTo(id, gone, pages + 1); return; }
+        seek(null);
+        toast('That message couldn’t be loaded.', () => jumpTo(id, gone));
+      });
       return;
     }
-    if (!node) { toast(gone ? 'That message was deleted.' : 'That message isn’t loaded here.'); return; }
+    seek(null);
+    if (!node) { toast(gone || !state.older ? 'That message isn’t here any more.' : 'That message is too far back to show here.'); return; }
     // Going up to it leaves the bottom, even if another message arrives during the jump.
     const sc = refs.messages;
     const r = node.getBoundingClientRect();
     const box = sc.getBoundingClientRect();
     if (sc.scrollTop > 0 && r.top + r.height / 2 < box.top + box.height / 2) { stick = false; glideUntil = 0; }
-    node.scrollIntoView({ block: 'center', behavior: reduced() ? 'auto' : 'smooth' });
+    const far = Math.abs(r.top - box.top) > box.height * 3;                 // a long way is gone at once, not flown over
+    node.scrollIntoView({ block: 'center', behavior: far || reduced() ? 'auto' : 'smooth' });
     node.classList.remove('bt-flash');
     void node.offsetWidth;
     node.classList.add('bt-flash');
@@ -3467,7 +3779,7 @@
     if (cameAt.size > 200) cameAt.delete(cameAt.keys().next().value);
   }
   // An attachment as the waiting bubble shows it.
-  const shownAs = (a) => (a?.gif ? { kind: 'gif', url: a.gif.url, preview: a.gif.preview_url || a.gif.url, name: a.gif.title || 'GIF', ...(a.gif.width > 0 && a.gif.height > 0 ? { width: a.gif.width, height: a.gif.height } : {}) } : a);
+  const shownAs = (a) => (a?.sticker ? { kind: 'gif', url: a.sticker.url, preview: a.sticker.url, name: a.sticker.emoji ? `Sticker ${a.sticker.emoji}` : 'Sticker', sticker: a.sticker } : a?.gif ? { kind: 'gif', url: a.gif.url, preview: a.gif.preview_url || a.gif.url, name: a.gif.title || 'GIF', ...(a.gif.width > 0 && a.gif.height > 0 ? { width: a.gif.width, height: a.gif.height } : {}) } : a);
   function deliver(text, attachments = [], { model = state.model, replyTo = null, composer = false } = {}) {
     const nonce = nonceOf();
     const target = replyTo ? entryById(replyTo) : null;
@@ -3567,6 +3879,7 @@
   }
   // A receipt only moves forward, even when an older copy of the message arrives later.
   function merge(old, entry) {
+    if (reacting.has(entry.id)) entry = { ...entry, reactions: old.reactions };
     if (old.role !== 'user' || !((RANK[old.status] || 0) > (RANK[entry.status] || 0))) return entry;
     return { ...entry, status: old.status, delivered_at: entry.delivered_at || old.delivered_at, read_at: entry.read_at || old.read_at };
   }
@@ -3737,20 +4050,23 @@
         refs.request.classList.remove('busy');
       }
     };
-    refs.request.setAttribute('aria-label', `${name} wrote to you`);
+    refs.request.setAttribute('aria-label', `${name} isn’t in your contacts`);
     refs.request.replaceChildren(
-      el('div', { class: 'bt-request-text' }, el('strong', {}, name), el('span', {}, 'wrote to you on Beetle')),
-      el('button', { type: 'button', class: 'bt-request-no', onclick: act('remove') }, 'Remove from Beetle'),
-      el('button', { type: 'button', class: 'bt-request-yes', onclick: act('keep') }, 'Continue chat'));
+      el('div', { class: 'bt-request-text' }, el('strong', {}, name), el('span', {}, 'isn’t in your contacts')),
+      el('button', { type: 'button', class: 'bt-request-no', onclick: act('remove') }, 'Decline'),
+      el('button', { type: 'button', class: 'bt-request-yes', onclick: act('keep') }, 'Accept'));
   }
 
   let toastTimer = null;
-  function toast(text) {
+  // `again`: what failed can be tried again from the note itself.
+  function toast(text, again = null) {
     document.querySelector('.bt-toast')?.remove();
-    const t = el('div', { class: 'bt-toast', role: 'status' }, String(text));
+    const retryable = typeof again === 'function';
+    const t = el('div', { class: `bt-toast${retryable ? ' act' : ''}`, role: retryable ? 'alert' : 'status' }, el('span', {}, String(text)),
+      retryable ? el('button', { type: 'button', onclick: () => { t.remove(); again(); } }, 'Try again') : null);
     document.body.append(t);
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => t.remove(), 4200);
+    toastTimer = setTimeout(() => t.remove(), retryable ? 8000 : 4200);
   }
 
   function renderAll() { renderStatus(); renderModel(); renderThread(); renderSend(); }
@@ -3761,7 +4077,7 @@
     const was = state.muted;
     state.muted = !!on;
     renderMute();
-    ask('mute', !!on).catch((e) => { state.muted = was; renderMute(); toast(e.message); });
+    ask('mute', !!on).catch((e) => { state.muted = was; renderMute(); toast(e.message, () => setMute(on)); });
   }
 
   // ---------- what Beetle tells the chat ----------
@@ -3777,8 +4093,10 @@
         if (ev.models) { state.models = ev.models; if (!state.models.names.includes(state.model)) state.model = state.models.default; }
         renderStatus(); renderModel(); emit('status', ev.status);
         break;
+      case 'doing': state.status = { ...state.status, doing: ev.doing || null }; renderStatus(); emit('status', state.status); break;
       case 'message': {
         const { changed, ...entry } = ev.entry;
+        pinSeen(entry);
         // An old message handed over again (someone reacted to it) that is not among those read here: not a new one.
         if (changed && !state.entries.some((x) => x.id === entry.id)) break;
         stoppedTyping(entry);
@@ -3790,6 +4108,7 @@
         break;
       }
       case 'message.gone':
+        if (pins.list.some((x) => x.id === ev.id)) pinSeen({ id: ev.id, pinned: null });
         if (!state.entries.some((x) => x.id === ev.id || (x.reply?.id === ev.id && !x.reply.gone))) break;      // deleted from here: already out
         dropEntry(ev.id);
         renderThread(); syncSel(); emit('message.gone', { id: ev.id });
@@ -3797,6 +4116,7 @@
       case 'history':
         takeHistory(ev.entries, ev.older);
         setTimeout(fillOlder);
+        loadPins();                                      // pinned or unpinned while the thread was away
         // Beetle hands the thread over only after a read that worked: what kept the chat from talking is over.
         if (state.problem) { state.problem = ''; renderStatus(); }
         // A silicon's thread read again also says whether it is still working on a reply.
@@ -3810,7 +4130,13 @@
         renderThread();
         break;
       case 'reaction':
-        setReactions(ev.id, ev.reactions);
+        if (!reacting.has(ev.id)) setReactions(ev.id, ev.reactions);
+        break;
+      case 'jump':                                       // a message picked in a search, a pin, what was shared
+        if (!refs.view && refs.thread) jumpTo(String(ev.id || ''));
+        break;
+      case 'people':                                     // someone was saved or renamed: mentions are named again
+        loadFolk();
         break;
       case 'receipt': {
         const e = entryById(ev.id);
@@ -3888,8 +4214,10 @@
         if (ev.entry) emit('message', ev.entry);
         break;
       }
+      case 'standard': if (std) { std.update(ev.standard, ev.version); placeStandard(); } break;
       case 'storage':
         if (ev.value == null) delete state.storage[ev.key]; else state.storage[ev.key] = ev.value;
+        std?.changed(ev.key);
         emit('storage', { key: ev.key, value: ev.value });
         break;
       case 'toast':
@@ -3924,6 +4252,11 @@
       case 'delete.going':
         if (Array.isArray(ev.ids)) hideGoing(ev.ids.map(String));
         break;
+      // There is somebody here who can be called with video.
+      case 'video':
+        state.video = !!ev.on;
+        if (refs.video && !hiddenPart('call')) refs.video.hidden = !state.video;
+        break;
       // Muted or not, as the list has it.
       case 'muted':
         state.muted = !!ev.on;
@@ -3952,7 +4285,7 @@
         if (refs.draftStatus) refs.draftStatus.hidden = !ev.failed;
         break;
       case 'draft.retry':
-        if (navigator.onLine && tray.some((t) => t.status === 'failed')) retryTray();
+        if (navigator.onLine && tray.some((t) => t.status === 'failed' && !t.refused)) retryTray(true);
         break;
       case 'draft':
         // This chat's draft, changed in another window, or typed in the chat this one replaced.
@@ -4043,10 +4376,20 @@
   if (custom.page == null) {
     mount();
     mountBlocks();
+    if (init.open) { if (std && !init.threadOnly) std.act(init.open); document.getElementById(init.open)?.show?.(); }   // a picture of what a button opens (server/interface-shot.js)
     window.addEventListener('resize', grow);
   } else { root.classList.add('bt-own'); renderThread(); }   // the silicon's own page scrolls like any page; Beetle still says when it can't think
   // Safari on a phone shows a press (:active) only where something listens for touches.
   document.addEventListener('touchstart', () => {}, { passive: true });
+  // A press on a mention says who it is.
+  const whoIs = (e) => {
+    const n = e.target.closest?.('.bt-mention[data-who]');
+    if (!n || e.defaultPrevented || (e.type === 'keydown' && e.key !== 'Enter' && e.key !== ' ')) return;
+    e.preventDefault();
+    ask('who', n.dataset.who).catch((err) => toast(err.message));
+  };
+  document.addEventListener('click', whoIs);
+  document.addEventListener('keydown', whoIs);
   // Links open outside the chat, except what Beetle shows itself (opensHere): beside the chat, or as
   // a window. If Beetle can't after all, the link opens in a tab as any other.
   document.addEventListener('click', (e) => {

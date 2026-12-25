@@ -1,0 +1,5 @@
+.beetle-view { height: 100%; }
+.beetle-page { height: 100%; overflow: auto; }
+/* The deck's bar: Beetle's tab or window closes the deck, so its "Back to your decks" is not needed. */
+.beetle-view > div > header:first-child { padding-inline-end: calc(12px + var(--beetle-end, 0px)); }
+.beetle-view > div > header:first-child a[aria-label="Back to your decks"], .beetle-view > div > header:first-child a[aria-label="Silicon Present"] { display: none; }

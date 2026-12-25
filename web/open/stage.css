@@ -1,6 +1,6 @@
 /* The stage's look: Beetle's tokens (Silicon UI: near-white base, small squircle radii, flat
    colour), light and dark. Dark is only used where the viewer is shown by a phone app. */
-@font-face { font-family: "Allo"; font-style: normal; font-weight: 100 900; font-display: swap; src: url("/fonts/allo/AlloVariable.woff2") format("woff2"); }
+/* The fonts (Allo, and Phosphor for the icons) are put in by stage.js. */
 :root {
   color-scheme: light dark;
   --st-bg: #fff; --st-canvas: #fafafa; --st-muted: #f3f3f3; --st-pressed: #e8e8e8;
@@ -63,17 +63,65 @@ button { font: inherit; color: inherit; }
 
 /* ---------- PDF ---------- */
 html[data-kind="pdf"] body { background: var(--st-canvas); }
-.st-pdf-pages { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 16px 16px 72px; min-width: min-content; }
-.st-pdf-page { position: relative; flex: none; background: #fff; box-shadow: 0 0 0 1px var(--st-border), 0 1px 3px #0000000f; overflow: hidden; }
-.st-pdf-page canvas { display: block; }
-.textLayer { color-scheme: only light; position: absolute; text-align: initial; inset: 0; overflow: clip; opacity: 1; line-height: 1; letter-spacing: normal; word-spacing: normal; text-size-adjust: none; -webkit-text-size-adjust: none; forced-color-adjust: none; transform-origin: 0 0; caret-color: CanvasText; z-index: 0;
-  --user-unit: 1; --total-scale-factor: calc(var(--scale-factor) * var(--user-unit)); --min-font-size: 1; --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size)); --min-font-size-inv: calc(1 / var(--min-font-size)); }
-.textLayer :is(span, br) { color: transparent; position: absolute; white-space: pre; cursor: text; transform-origin: 0% 0%; user-select: text; -webkit-user-select: text; }
-.textLayer > :not(.markedContent), .textLayer .markedContent span:not(.markedContent) { z-index: 1; --font-height: 0; font-size: calc(var(--text-scale-factor) * var(--font-height)); --scale-x: 1; --rotate: 0deg; transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv)); }
-.textLayer .markedContent { display: contents; }
-.textLayer span[role="img"] { user-select: none; cursor: default; }
-.textLayer ::selection { background: rgb(52 96 240 / .28); }
-.textLayer .endOfContent { display: block; position: absolute; inset: 100% 0 0; z-index: 0; cursor: default; user-select: none; }
+/* The pages themselves are pdf.js's own viewer, with its style sheet; these are the parts around them. */
+.st-pdf { position: relative; height: 100%; }
+.st-pdf-app { position: absolute; inset: 0; display: flex; }
+.st-pdf-main { flex: 1; min-width: 0; position: relative; }
+.st-pdf-scroll { position: absolute; inset: 0; overflow: auto; outline: none; overscroll-behavior: contain; }
+.st-pdf .pdfViewer { padding-bottom: 64px; --page-border: 0; --page-margin: 12px auto 0; --page-bg-color: #fff; }
+.st-pdf .pdfViewer .page { box-shadow: 0 0 0 1px var(--st-border), 0 1px 3px #0000000f; background-color: #fff; }
+.st-pdf .pdfViewer .page.loadingIcon::after { background: none; }
+.st-pdf .textLayer .highlight { --highlight-bg-color: rgb(255 209 71 / .55); --highlight-selected-bg-color: rgb(255 132 38 / .62); }
+.st-pdf .textLayer ::selection { background: rgb(52 96 240 / .28); }
+.st-pdf .annotationLayer .linkAnnotation > a:hover { background: rgb(52 96 240 / .12); box-shadow: none; opacity: 1; border-radius: 3px; }
+.st-pdf-where { display: flex; align-items: center; gap: 5px; padding: 0 8px 0 4px; color: var(--st-soft); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.st-pdf-at { box-sizing: content-box; min-width: 2ch; height: 26px; padding: 0 5px; text-align: center; border: 1px solid transparent; border-radius: var(--st-r); background: var(--st-muted); color: var(--st-fg); font: inherit; font-variant-numeric: tabular-nums; outline: none; field-sizing: content; }
+.st-pdf-at:focus { border-color: var(--st-strong); background: var(--st-bg); }
+.st-pdf-zoom { display: flex; align-items: center; }
+.st-pdf-pct { border: 0; background: transparent; cursor: pointer; }
+.st-pdf-pct:hover { background: var(--st-muted); }
+.st-pdf-side { flex: none; width: 184px; display: flex; flex-direction: column; background: var(--st-bg); border-right: 1px solid var(--st-border); }
+.st-pdf-side > .st-tabs { flex: none; padding: 6px; border-bottom: 1px solid var(--st-border); }
+.st-pdf-side > .st-tabs .st-tab { flex: 1; }
+.st-pdf-thumbs { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 0 72px; }
+.st-pdf-thumb { flex: none; width: 144px; display: grid; justify-items: center; gap: 4px; padding: 8px 12px 6px; border: 0; border-radius: var(--st-r2); corner-shape: squircle; background: transparent; cursor: pointer; font-size: 12px; color: var(--st-faint); font-variant-numeric: tabular-nums; }
+.st-pdf-thumb:hover { background: var(--st-muted); }
+.st-pdf-thumb.on { background: var(--st-accent-tint); color: var(--st-accent); }
+.st-pdf-small { display: block; width: 120px; background: #fff; box-shadow: 0 0 0 1px var(--st-border); overflow: hidden; }
+.st-pdf-small canvas { display: block; width: 100%; height: 100%; }
+.st-pdf-tree { flex: 1; min-height: 0; overflow: auto; padding: 6px 6px 72px; font-size: 13px; line-height: 1.35; }
+.st-pdf-tree ul { list-style: none; margin: 0; padding: 0; }
+.st-pdf-tree ul ul { padding-left: 12px; }
+.st-pdf-item { display: flex; align-items: flex-start; }
+.st-pdf-fold { flex: none; width: 18px; height: 28px; display: grid; place-items: center; padding: 0; border: 0; background: transparent; color: var(--st-faint); font-size: 11px; }
+button.st-pdf-fold { cursor: pointer; }
+.st-pdf-fold[aria-expanded="true"] .ph { transform: rotate(90deg); }
+.st-pdf-to { flex: 1; min-width: 0; padding: 5px 6px; border: 0; border-radius: var(--st-r); background: transparent; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.st-pdf-to:hover { background: var(--st-muted); }
+.st-pdf-to.strong { font-weight: 600; }
+.st-pdf-findbox { position: absolute; top: 10px; right: 14px; z-index: 5; display: flex; align-items: center; gap: 2px; max-width: calc(100% - 28px); padding: 4px; background: var(--st-bg); border: 1px solid var(--st-border); border-radius: 10px; corner-shape: squircle; box-shadow: var(--st-shadow); }
+.st-pdf-find { width: 200px; min-width: 80px; height: 32px; padding: 0 8px; border: 0; outline: none; background: transparent; color: var(--st-fg); font: 400 14px var(--st-ui); }
+.st-pdf-count { min-width: 62px; padding: 0 6px; text-align: right; font-size: 12.5px; color: var(--st-faint); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.st-pdf-findbox.none .st-pdf-count { color: var(--st-danger); }
+.st-pdf-lock { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 10px; background: var(--st-bg); }
+.st-pdf-lock-icon { width: 52px; height: 52px; display: grid; place-items: center; border-radius: var(--st-r2); corner-shape: squircle; background: var(--st-muted); font-size: 24px; color: var(--st-soft); }
+.st-pdf-key { width: 220px; height: 36px; padding: 0 10px; border: 1px solid var(--st-border); border-radius: var(--st-r); background: var(--st-bg); color: var(--st-fg); font-size: 16px; outline: none; }
+.st-pdf-go { height: 34px; padding: 0 16px; border: 0; border-radius: var(--st-r); corner-shape: squircle; background: var(--st-fg); color: var(--st-bg); cursor: pointer; font-weight: 500; }
+.st-menu { position: fixed; left: 50%; bottom: calc(62px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 1001; min-width: 180px; padding: 4px; background: var(--st-bg); border: 1px solid var(--st-border); border-radius: 10px; corner-shape: squircle; box-shadow: var(--st-shadow); }
+.st-menu-item { display: flex; align-items: center; gap: 9px; width: 100%; height: 36px; padding: 0 10px; border: 0; border-radius: var(--st-r); background: transparent; cursor: pointer; font-size: 14px; text-align: left; }
+.st-menu-item > .ph { font-size: 17px; color: var(--st-soft); }
+.st-menu-item > .ph-check { margin-left: auto; }
+.st-menu-item:hover { background: var(--st-muted); }
+@media (max-width: 640px) {
+  .st-pdf-side { position: absolute; inset: 0; z-index: 4; width: auto; border: 0; }
+  .st-pdf-thumbs { flex-direction: row; flex-wrap: wrap; justify-content: center; align-content: flex-start; }
+  .st-pdf-tree { font-size: 15px; }
+  .st-pdf-pct { display: none; }
+  .st-pdf-findbox { left: 10px; right: 10px; }
+  .st-pdf:has(.st-pdf-findbox) .st-pdf-scroll { top: 58px; }                /* what was found is never under the box */
+  .st-pdf-find { flex: 1; font-size: 16px; }
+  .st-pdf-at { font-size: 16px; height: 28px; }
+}
 
 /* ---------- words ---------- */
 .st-prose { max-width: 760px; margin: 0 auto; padding: 28px 24px 96px; font-size: 16px; line-height: 1.6; overflow-wrap: anywhere; }
@@ -93,8 +141,10 @@ html[data-kind="pdf"] body { background: var(--st-canvas); }
 .st-prose pre code, .st-prose pre code.hljs { padding: 0; background: transparent; font-size: 13px; white-space: pre; }
 .st-table-wrap { overflow-x: auto; }
 .st-prose table { border-collapse: collapse; font-size: .93em; }
-.st-prose th, .st-prose td { padding: 6px 12px; border: 1px solid var(--st-border); text-align: left; vertical-align: top; }
+.st-prose th, .st-prose td { padding: 6px 12px; border: 1px solid var(--st-border); text-align: left; vertical-align: top; overflow-wrap: break-word; }
 .st-prose th { background: var(--st-canvas); font-weight: 600; }
+.st-odt p, .st-rtf p { margin: 0 0 .5em; }
+.st-odt td > p:last-child { margin: 0; }
 .st-front { color: var(--st-faint); font: 12.5px/1.5 var(--st-mono); white-space: pre-wrap; }
 .st-math { font-family: var(--st-mono); }
 div.st-math { margin: 0 0 1em; overflow-x: auto; text-align: center; }
@@ -190,6 +240,7 @@ div.st-math { margin: 0 0 1em; overflow-x: auto; text-align: center; }
 html[data-kind="docx"] body, html[data-kind="pptx"] body { background: var(--st-canvas); }
 .st-docx .docx-wrapper { background: transparent !important; padding: 16px 12px 96px !important; }
 .st-docx .docx-wrapper > section.docx { box-shadow: 0 0 0 1px var(--st-border), 0 1px 3px #0000000f !important; margin-bottom: 12px !important; background: #fff; color: #000; }
+.st-docx section.docx:not([style*="padding"]) { padding: clamp(20px, 8vw, 72pt) !important; }      /* the file names no margins: Word's own, or less on a small screen */
 .st-slides { max-width: 980px; margin: 0 auto; padding: 16px 12px 96px; display: grid; gap: 16px; }
 .st-slide-wrap { position: relative; padding-left: 30px; }
 .st-slide-n { position: absolute; left: 0; top: 2px; width: 22px; text-align: right; color: var(--st-faint); font-size: 12px; font-variant-numeric: tabular-nums; }

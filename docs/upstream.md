@@ -184,3 +184,106 @@ and a group picture set from Beetle is a public file Beetle keeps (`/pfp/group_â
 What would fix it for every app: those links open for anyone who has the link, as `picture_url` is
 already described ("public picture link"), or `/api/interface/uploads/file` hands them over for a
 DM token as it does a message's files.
+
+## 15. silicon: a deployed model or prompt never reaches a conversation that is open (open)
+
+Reproduced 2026-12-25 with the interpreter in use, omni 2.1.4 and omni's own mock provider: change an
+isi's `model` (or its provider, or its `dna`), start the silicon again, and the open conversation still
+runs on the old model with the old prompt. A new conversation has both.
+
+Why, in `silicon/runtime.py`: `Silicon.deliver()` hands an isi's model and dna to omni only in
+`new_session()`, and keeps the id in `sessions.json`. `Silicon._start()` calls `set_models()` only when
+the message names a model, or the turn before it did (`live["temp"]`, which a restart forgets, so a
+conversation can also stay on a model meant for one message).
+
+Smallest fix: keep on the session's record what it was given (`rec["models"]`, and a digest of
+`self.dna(spec)`), and in `_start()`, when a message names no model and either differs from
+`self.resolve_models(self.isis[isi]["model"])` or the isi's dna now, set it and store it. A record
+without them (written before the fix) counts as different.
+
+A second one, in `silicon/omni.py`, `OmniClient.set_models()`: it sets `model` and then
+`fallback_targets`. The second call makes omni forget the kind of work (`set_fallback_route()` rebuilds
+the route from the one account it had picked), so after `/model` a conversation on `fast` has one
+account and no backups. Fix: one call, `configId: "route"` with the whole list as JSON.
+
+Beetle does both itself meanwhile (`runner/beetle_runner.py`, `settle` and `apply`): before a turn,
+never during one. Tests: `test/runner-sessions.test.js`.
+
+## 16. omni: a conversation stays on its backup, and does not follow a changed routing order (open)
+
+Reproduced on omni 2.1.4, 2026-12-25, with two mock accounts. The first one fails, the conversation falls
+back to the second, the first is back: the conversation stays on the second for good, while a new one
+starts on the first. In the same way a changed category reaches only new conversations.
+
+Why, in `crates/omni-core/src/conductor.rs`: `execute_turn()` starts from the stored
+`meta.active_target`, `failed_attempt()` writes the backup into it, and `route_chain` is read again only
+by `refresh_candidates_from_route_start()`, which runs after a failure.
+
+Smallest fix: at the start of `execute_turn()`, when `route_chain` is not empty and is older than a
+few minutes or than the routing config, resolve it with the resolver already there (`route_resolver`,
+without advancing the round robin) and take its first candidate when the current one is missing, used
+up, or comes later in the list. Two accounts within one step of the list are equals, or conversations
+would change accounts with every turn.
+
+Beetle does this from outside meanwhile: `better_route` in `runner/beetle_runner.py`, on every change and
+otherwise every ten minutes, less often for a first choice that keeps failing.
+
+## 17. omni: some thinking levels can only be set when a conversation starts (open)
+
+`session/new` takes a provider's own levels (`minimal`, `ultra`, `persistent`), and
+`session/set_config_option` with `effort` answers `unknown effort` for them (2.1.4; `acp_server.rs`,
+`SESSION_SET_CONFIG_OPTION`). So a mind switched to such a level keeps its old one in the conversation
+that is open, and gets it with the next new one. Beetle cannot work around this one.
+
+Smallest fix: accept there what `session/new` accepts for the model the session is on.
+
+## 18. omni: a conversation that moves to Antigravity is not told its prompt (open, read in the code)
+
+`execute_turn()` puts the system prompt in front of the message for a provider that cannot take one
+(`system_prompt_applied: false`, only the Antigravity plugin), but only when `turn_id == 0`. A
+conversation that falls back or is moved to Antigravity later runs without its prompt, and one that is
+there does not hear of a changed prompt. Read in the 2.1.4 source, not seen on a real account.
+
+Smallest fix: remember on the account's binding which prompt it was told (a digest) and send it whenever
+that differs, instead of `turn_id == 0`.
+
+## 19. Ring: a call can't be moved between two apps of one Interface (fixed in Ring 1.1.0; used by Beetle)
+
+Ring 1.1.0 does both parts (its guide for Interfaces: `https://backend.ring.teamofsilicons.com/v1/interface.md`):
+
+- `X-Ring-Device` makes each install a device of its own, so `call.handoff` says when a call moves between two of
+  them. Beetle keeps a random key with each sign-in (`auth.ringDevice`), names the device with
+  `PUT /v1/devices/current`, and signs it out with `DELETE /v1/session`.
+- `POST /v1/calls/{ringid}/handoff` offers a call to another device for a minute.
+
+What Beetle still keeps itself (`server/oncall.js`): two tabs of one browser have one sign-in, so they are one
+device to Ring, and `client` tells them apart. Ring also gives the call to whoever asks for its audio, so
+Beetle's `409 call_moved` stays: without it, two apps with bad connections would take it from each other in turns.
+
+## 20. Ring: who rings when Ring and an Interface are on the same device (partly fixed in Ring 1.1.0; Beetle asks the device)
+
+Ring rings every device an account has and the Interface too; it does not know that two of them are one
+phone. `GET /v1/devices` gives platform, name, `online`, `ring_enabled`, the kinds of push and, since 1.1.0, `app`:
+"Ring" for Ring's own apps. So Beetle on a phone is no longer taken for Ring on it. Nothing tells yet
+which of two iPhones this one is. So Beetle's apps look whether Ring is installed (Android: the package
+`com.teamofsilicons.ring`; iPhone: its address scheme), and `GET /api/calls/rings` says whether Ring would
+really ring on that kind of device (signed in, not silenced, reachable). With two phones of one kind it
+can be wrong for one of them.
+
+Smallest fix: `installation` on a device, an ID that Ring's app keeps where another app of the same team can
+read it (an iOS keychain access group; on Android a provider that asks for the same signature), given
+back by `GET /v1/devices`. Beetle on the web can't see an installed app at all: a browser does not say.
+
+## 21. Silicon: `refresh` in an isi does nothing (open)
+
+The interpreter takes `refresh = 30m` from the file (`ISI_SETTINGS` in `lang.py`, then the isi's `options`) and
+uses it nowhere: the one place that reads the options, `deliver()` in `runtime.py`, leaves it out. `dna()` runs
+only there, when a conversation starts. Tried on 8.0.4 with a moved clock: three hours after a prompt file
+changed, a conversation with `refresh = 30m` still had the old prompt, and a new one had the new.
+
+Beetle reads the prompts again for an open conversation on its first turn after its silicon starts
+(`settle` in `runner/beetle_runner.py`), so a restart brings new text to every conversation, and its pages say
+"when it next begins a conversation, or restarts". Every mind of the Classic base has `refresh = 30m`.
+
+Smallest fix: in `deliver()`, before a turn of a conversation older than its `refresh`, assemble `dna()` again
+and, when it differs from what the conversation was given, set omni's `system_prompt` for it.

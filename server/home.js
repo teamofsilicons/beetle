@@ -46,7 +46,11 @@ function fakeOverview(carbon) {
     ] : [],
     error: '',
   }));
-  const more = [{ id: 'opencode', plugin: 'opencode', name: 'OpenCode', product: 'OpenCode', by: '', family: '', method: '', known: false, about: 'OpenRouter, API keys and local models' }];
+  const key = (slot, name) => ({ slot, method: 'api_key', name: `${name} API Key` });
+  const more = [
+    { id: 'opencode', plugin: 'opencode', name: 'OpenCode', product: 'OpenCode', by: '', family: '', method: '', known: false, about: 'Many companies’ models, with your own keys', ways: [key('openrouter', 'OpenRouter'), key('anthropic', 'Anthropic'), { slot: 'openai', method: 'device_code', name: 'OpenAI / Codex Device Code' }] },
+    { id: 'pi', plugin: 'pi', name: 'Pi', product: 'Pi', by: '', family: '', method: '', known: false, about: 'A small, quick agent, with your own keys', ways: [key('openrouter', 'OpenRouter'), key('groq', 'Groq'), { slot: 'ollama', method: 'local', name: 'Local Ollama Server' }] },
+  ];
   const usage24h = {};
   for (const [i, p] of omni.PROVIDERS.entries()) {
     if (!accounts(p.plugin).some((a) => a.connected)) continue;
@@ -56,7 +60,7 @@ function fakeOverview(carbon) {
   }
   return {
     omni: true, usage24h,
-    providers: [...omni.PROVIDERS.map((p) => ({ ...p, known: true })), ...more].map((p) => ({ ...p, ready: p.known, message: p.known ? '' : 'Not installed on this Home yet', hint: '', accounts: accounts(p.plugin) })),
+    providers: [...omni.PROVIDERS.map((p) => ({ ...p, known: true })), ...more].map((p) => ({ ways: [], ...p, ready: true, message: '', hint: '', accounts: accounts(p.plugin) })),
   };
 }
 
@@ -92,7 +96,7 @@ async function readBoard(carbon, force) {
   }
   const s = state(carbon);
   const providers = o.providers.map((p) => ({
-    id: p.id, plugin: p.plugin, name: p.name, product: p.product, by: p.by, known: !!p.known, ready: p.ready, about: p.about || '',
+    id: p.id, plugin: p.plugin, name: p.name, product: p.product, by: p.by, known: !!p.known, ready: p.ready, about: p.about || '', ways: p.ways || [],
     usage: o.usage24h ? (Object.hasOwn(o.usage24h, p.plugin) ? o.usage24h[p.plugin] : { requests: 0, failed: 0, tokens: 0, hours: [] }) : null,
     message: p.ready ? '' : p.hint || p.message || 'Not installed on this Home yet',
     accounts: p.accounts.map((a, i) => ({
@@ -209,7 +213,8 @@ export async function connect(carbon, plugin, { account, method, slot } = {}) {
       save(carbon, s);
       changed(carbon);
     }
-    const device = p.plugin === 'codex';
+    const device = p.plugin === 'codex' || method === 'device_code';
+    if (method === 'api_key' || method === 'local') return { provider: p.id, step: { account: id, kind: 'form', id: `fake:${id}`, title: '', fields: [method === 'local' ? { name: 'base_url', label: 'Base URL', placeholder: 'http://localhost:11434', secret: false, required: true } : { name: 'api_key', label: 'API Key', placeholder: '', secret: true, required: true }] } };
     return { provider: p.id, step: { account: id, kind: device ? 'device_code' : 'oauth', id: `fake:${id}`, url: 'https://example.com/sign-in', userCode: device ? 'BTLE-2026' : null, paste: !device, codeOnly: true, prompt: '', every: 2000, standIn: true } };
   }
   if (!id) {

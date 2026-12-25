@@ -12,6 +12,7 @@ import * as silicons from './silicons.js';
 import * as omni from './omni.js';
 import * as homes from './home.js';
 import * as records from './records.js';
+import { lateWords } from './news.js';
 import { deployedOptions } from './model-options.js';
 import * as sandbox from './sandbox.js';
 import * as logbook from './logbook.js';
@@ -59,8 +60,39 @@ export function status(handle) {
     fake: !!s.fake, isis: i.isis || [], apps: i.apps || [], signedIn: i.signed_in || [], models: i.models || {},
     usable: i.usable || [], default: (i.default || [])[0] || null, accounts: i.accounts || [], streamUrl: i.stream_url || '',
     busy: [...s.turns.keys()].filter((k) => !s.turns.get(k).ended),
+    doing: s.doing || null, activityUrl: s.activityUrl || '',
   };
 }
+// The same for someone it is only shared with: whether it is there and at work, never its logs or models.
+export const guestStatus = ({ state, since, doing, activityUrl }) => ({ state, since, doing, activityUrl });
+
+// ---------- at work, for everyone ----------
+// What anyone who can see a silicon may know of its work, whoever it is for: that it is at it, in one of the
+// runtime's fixed phrases ("Reading a file", "Using git"), which its runner puts beside each event. Never a
+// name, a path or a word of what is said. { say, since }, or null while it does nothing.
+const OFTEN = 1000;
+const PHRASE = /^[A-Z][A-Za-z -]{2,39}$/;
+function doing(s, session, say) {
+  s.work ||= new Map();
+  s.work.delete(session);
+  if (say) s.work.set(session, say);                       // the latest of them is what is shown
+  const latest = [...s.work.values()].at(-1) || null;
+  if ((s.doing?.say || null) === latest) return;
+  s.doing = latest && { say: latest, since: s.doing?.since || now() };
+  // Told at most once a second: a silicon can go through many files in one.
+  s.doingTimer ||= setTimeout(() => {
+    s.doingTimer = null;
+    s.doingAt = Date.now();
+    publish(s, { type: 'doing', doing: s.doing || null });
+  }, Math.max(0, OFTEN - (Date.now() - (s.doingAt || 0))));
+}
+function atWork(s, e) {
+  const session = String(e.session || '');
+  if (e.update?.sessionUpdate === 'turn_end') return doing(s, session, null);
+  if (typeof e.say !== 'string' || !PHRASE.test(e.say) || e.say === 'Finished') return undefined;
+  return doing(s, session, e.say === 'Started working' ? 'Working' : e.say);
+}
+function atRest(s) { for (const session of [...(s.work?.keys() || [])]) doing(s, session, null); }
 
 export function subscribe(handle, fn) {
   const s = stateOf(handle);
@@ -262,6 +294,9 @@ function endTurn(s, session, { stopReason, error }) {
 }
 
 function onLog(s, e) {
+  // Where anyone may watch it work, once its public room is open. The runtime itself says so (`start`).
+  const open = e.level === 'start' && /^public activity: (\S+)$/.exec(e.line || '');
+  if (open && open[1].startsWith(config.streamWatchUrl)) { s.activityUrl = open[1]; publish(s, { type: 'status', status: status(s.handle) }); }
   const failed = /^beetle-failed\|([^|]*)\|([^|]*)\|(.*)$/.exec(e.line || '');
   if (failed) {
     const [, where, what, error] = failed;
@@ -275,13 +310,22 @@ function onLog(s, e) {
     }
     return log(s, 'error', `${what} failed${where ? ` in ${where}` : ''}: ${error}`);
   }
-  return log(s, e.level || 'log', e.line || '');
+  log(s, e.level || 'log', e.line || '');
+  // The runtime let go of this session (a new session was asked for, or a send failed): the end of its turn, if one
+  // comes at all, no longer comes under its name. The Beetle chat's own failed send is ended above.
+  const over = (e.level === 'session' && /^(\S+) restarted$/.exec(e.line || '')) || (e.level === 'error' && /^send to (\S+) failed: /.exec(e.line || ''));
+  if (!over) return undefined;
+  doing(s, over[1], null);
+  if (e.level === 'session') endTurn(s, over[1], { stopReason: 'cancelled' });
+  else if (!carbonOf(over[1])) endTurn(s, over[1], { stopReason: 'error', error: e.line.slice(over[0].length) });
+  return undefined;
 }
 
 function onEvent(s, e) {
   if (!e || typeof e !== 'object') return undefined;
-  if (e.kind === 'omni') return onOmni(s, e.session, e.update || {});
+  if (e.kind === 'omni') { atWork(s, e); return onOmni(s, e.session, e.update || {}); }
   if (e.kind === 'log') return onLog(s, e);
+  if (e.kind === 'news') return onNews(s, e);
   if (e.kind === 'out') {
     const line = String(e.line || '');
     if (!/^\d\d:\d\d:\d\d \[/.test(line) && line.trim()) log(s, 'out', line);     // stamped lines also arrive as events
@@ -301,6 +345,7 @@ function onEvent(s, e) {
     s.state = 'running';
     s.since = now();
     s.healthy = setTimeout(() => { s.restarts = 0; }, 60000);
+    handOver(s);
     log(s, 'start', `si:${s.handle} is running${s.child?.pid ? ` (process ${s.child.pid})` : ''}.`);
     tingStep(s, () => attachTing(s)).catch((err) => log(s, 'error', `Could not set up notifications: ${err.message}`));
     try { watchRing(s, silicons.load(s.handle)); } catch { /* removed while it started */ }
@@ -496,9 +541,13 @@ function watchRing(s, spec) {
     if (!r.ok || !out) throw new Error(tryJson(r.stderr, null)?.error?.message || r.stderr.split('\n').pop() || `ring exited (${r.code})`);
     return out;
   };
-  const tell = async (type, data, line) => {
+  // A call is only worth something while it rings, so one it did not hear is told again by its next run,
+  // if it still rings. The rest is kept until it has it (`key`).
+  const tell = async (type, data, line, key, moment) => {
     if (!live()) return false;
-    await ting(s, type, data);
+    if (!key) await ting(s, type, data);
+    else if (!keep(s, { key, type, data, moment })) return true;
+    else if (isUp(s)) hand(s, [key], type, data);
     log(s, 'event', line);
     return true;
   };
@@ -530,14 +579,14 @@ function watchRing(s, spec) {
     for (const d of open) {
       if (d.status !== 'open' || seen.delegations.has(d.delegation_id) || !news(d.created_at)) continue;
       const data = { ringid: d.ringid || call.ringid, delegation_id: d.delegation_id, request: d.request ?? null, context: d.context || [], to: spec.id, by: other };
-      if (await tell('ring.delegation.created', data, `Its representative on the call${other ? ` with ${other}` : ''} asked for help.`)) { remember(seen.delegations, d.delegation_id); keepSeen(s); }
+      if (await tell('ring.delegation.created', data, `Its representative on the call${other ? ` with ${other}` : ''} asked for help.`, `ring|${d.delegation_id}`, true)) { remember(seen.delegations, d.delegation_id); keepSeen(s); }
     }
   };
   const voicemail = async () => {
     for (const vm of (await ring(['voicemail', 'ls', '--limit', '20'])).items || []) {
       if (vm.read || seen.voicemail.has(vm.voicemail_id) || !news(vm.created_at)) continue;
       const data = { voicemail_id: vm.voicemail_id, ringid: vm.ringid, from: vm.from, reason: vm.reason, transcript: vm.transcript ?? null, to: vm.to?.id || spec.id, by: vm.from?.id || '' };
-      if (await tell('ring.voicemail.received', data, `${vm.from?.id || 'Someone'} left a voicemail on Ring.`)) { remember(seen.voicemail, vm.voicemail_id); keepSeen(s); }
+      if (await tell('ring.voicemail.received', data, `${vm.from?.id || 'Someone'} left a voicemail on Ring.`, `ring|${vm.voicemail_id}`)) { remember(seen.voicemail, vm.voicemail_id); keepSeen(s); }
     }
   };
   const signedIn = path.join(env.SILICON_HOME, '.ring', 'session.json');
@@ -599,6 +648,7 @@ export function start(handle) {
   if (s.child) return status(handle);
   if (!config.interpreter) throw new HttpError(503, 'no_interpreter', 'Silicon is not installed on this host.', 'Install it: silicon-apps install silicon --yes');
   clearTimeout(s.timer);
+  s.timer = null;
   s.fake = config.fakeOmni;
   s.owner = spec.owner;
   // It runs in its carbon's Home, on the Home's omni, where their accounts are. The Home's agent has
@@ -655,6 +705,7 @@ export function start(handle) {
     throw e;
   }
   s.child = child;
+  s.handed = null;                                  // nothing given to this run yet (handOver)
   // Its key is the first line it reads: never in its arguments or its environment, where others on
   // this host could see it.
   child.stdin.on('error', () => {});
@@ -692,6 +743,8 @@ export function start(handle) {
     unwatchRing(s);
     tingStep(s, () => detachTing(s)).catch(() => {});
     for (const key of [...s.turns.keys()]) endTurn(s, key, { stopReason: 'error', error: 'The silicon stopped while it was working.' });
+    atRest(s);
+    s.activityUrl = '';
     const wanted = s.stopping;
     const never = s.state === 'starting';
     s.since = now();
@@ -700,6 +753,7 @@ export function start(handle) {
       log(s, 'stop', `${spec.id} ${s.pausedByCarbon ? 'is paused' : 'stopped'}${code || signal ? ` (${signal || `exit ${code}`})` : ''}.`);
     } else {
       s.state = 'crashed';
+      crashedOn(s);
       const last = [...s.logs].reverse().find((l) => l.level === 'error' || l.level === 'out');
       s.lastError = errLines.slice(-3).join('\n') || (never && last ? last.line : '') || `It exited (${signal || `code ${code}`}).`;
       log(s, 'error', `${spec.id} stopped unexpectedly (${signal || `exit ${code}`}).`);
@@ -721,6 +775,7 @@ export function start(handle) {
 export function stop(handle, { paused = false } = {}) {
   const s = stateOf(handle);
   clearTimeout(s.timer);
+  s.timer = null;
   unwatchRing(s);
   s.pausedByCarbon = paused;
   if (!s.child) {
@@ -765,11 +820,102 @@ export function history(handle, carbon, limit = 200) {
 }
 
 // A ting for the runtime, handed over its stdin: its local port is reachable only inside its Home.
-async function ting(s, type, data) {
+// `once`: the keys of what it is, which its runner answers for (onNews).
+async function ting(s, type, data, once) {
   if (!s.child || !s.port) throw new HttpError(409, 'not_running', 'This silicon is not running.', 'Start it, then try again.');
   const pipe = s.child.stdin;
   if (!pipe || pipe.destroyed || !pipe.writable) throw new HttpError(503, 'not_reachable', 'The silicon did not take the message.', 'Restart it from its settings.');
-  pipe.write(`${JSON.stringify({ ting: { type, id: id(8), data } })}\n`);
+  pipe.write(`${JSON.stringify({ ting: { type, id: id(8), data, ...(once ? { once } : {}) } })}\n`);
+}
+
+// What a person did or wrote here (a tap on an interface, a message in the Beetle chat), news from their phone
+// or computer, and what Ring says while Beetle watches for it, must not be lost because
+// it came while the silicon starts, restarts, is being deployed or gets over a crash, or while Beetle itself
+// does. It is written down with the silicon's record first, handed over in order while it is up, and struck
+// off when its runner says it is in the conversation it is for (runner/beetle_runner.py, follow_news). What
+// had not got there when it stopped is handed over at its next start, however long that takes.
+//   { key, type, at, tries, moment, data }   a ting as it goes, or, in place of data:
+//   { news: { carbon, message, data, needs, chat } }   worded, and given a chat, as it goes (newsWords)
+// `moment`: it was only worth something then, which one that comes late says.
+const isUp = (s) => !!s.child && s.state === 'running' && !s.stopping && !!s.child.stdin?.writable;
+function isComing(s) {
+  const spec = silicons.exists(s.handle) ? silicons.load(s.handle) : null;
+  return spec?.stage === 'deployed' && spec.desired === 'running' && !(s.state === 'crashed' && !s.timer);
+}
+const TAKES = 30000;                       // a runtime its runner can't follow: running on this long, it took it
+const KEYS = 500;                          // how many keys of what it took are remembered
+// Written down, unless it is already, or it took it before: an app may send a thing again.
+function keep(s, one) {
+  const { waiting, done } = records.held(s.handle);
+  if (done.includes(one.key) || waiting.some((x) => x.key === one.key)) return false;
+  return records.saveHeld(s.handle, { waiting: [...waiting, { ...one, at: now(), tries: 0 }], done });
+}
+async function give(s, type, data, key) {
+  const { waiting, done } = records.held(s.handle);
+  if (done.includes(key)) return { later: false };         // the app sent it again
+  if (waiting.some((x) => x.key === key)) return { later: !isUp(s) };
+  // Paused, or told to pause: what is written to it now is read by nobody.
+  if (!isUp(s) && !isComing(s)) throw new HttpError(409, 'not_running', 'This silicon is not running.', 'Start it, then try again.');
+  keep(s, { key, type, data });
+  if (!isUp(s)) return { later: true };
+  hand(s, [key], type, data);
+  return { later: false };
+}
+function hand(s, keys, type, data) {
+  const child = s.child;
+  const it = { keys, waits: false };
+  s.handed ||= new Map();
+  for (const k of keys) s.handed.set(k, it);
+  if (!s.info?.news) setTimeout(() => { if (s.child === child && !s.stopping) strike(s, keys); }, TAKES).unref();
+  ting(s, type, data, keys).catch((e) => log(s, 'error', `Something kept for it could not be handed over: ${e.message}`));
+}
+function strike(s, keys) {
+  const { waiting, done } = records.held(s.handle);
+  const gone = waiting.filter((x) => keys.includes(x.key)).map((x) => x.key);
+  for (const k of gone) s.handed?.delete(k);
+  if (gone.length) records.saveHeld(s.handle, { waiting: waiting.filter((x) => !gone.includes(x.key)), done: [...done, ...gone].slice(-KEYS) });
+}
+// Behind a reply it is only in the runtime's memory, so it stays written down until it goes in. One that
+// could not be sent (the log says why) stays too, for its next start; not a chat message, whose writer was told.
+function onNews(s, e) {
+  const keys = Array.isArray(e.keys) ? e.keys.filter((k) => s.handed?.has(k)) : [];
+  for (const k of keys) s.handed.get(k).waits = true;
+  if (e.state === 'in') strike(s, keys);
+  if (e.state === 'failed') strike(s, records.held(s.handle).waiting.filter((x) => x.type === 'beetle.message' && keys.includes(x.key)).map((x) => x.key));
+}
+// It takes them one by one, so it crashed on the first it had not said a word of. One it stops on three times is let go.
+function crashedOn(s) {
+  const it = [...(s.handed?.values() || [])].find((x) => !x.waits);
+  if (!it) return;
+  const { waiting, done } = records.held(s.handle);
+  const left = waiting.map((x) => (it.keys.includes(x.key) ? { ...x, tries: (x.tries || 0) + 1 } : x));
+  records.saveHeld(s.handle, { waiting: left.filter((x) => !(x.tries >= 3)), done });
+  if (left.some((x) => x.tries >= 3)) log(s, 'error', 'Something kept for it was let go: it stopped each time it was given it.');
+}
+function handOver(s) {
+  s.handed = new Map();
+  if (Array.isArray(s.info?.news)) strike(s, s.info.news);            // in already, as Beetle was killed or cut off
+  if (!isUp(s)) return;                                               // told to stop while it started
+  const { waiting } = records.held(s.handle);
+  for (const one of waiting.filter((x) => !x.news)) hand(s, [one.key], one.type, { ...one.data, message: [one.data.message, lateWords(one)].filter(Boolean).join('\n') });
+  handNews(s, waiting.filter((x) => x.news));
+}
+
+// phone.js words news, and finds the chat it goes to: (handle, ones) -> [{ keys, carbon, conversation, message,
+// data }], or only its keys and `not`, why it is not to be told any more.
+let wording = async () => [];
+export const newsWords = (fn) => { wording = fn; };
+// One after another, so it hears them as they happened. What it stops before it is given stays kept.
+function handNews(s, ones) {
+  const { child } = s;
+  if (!ones.length) return;
+  s.newsLine = (s.newsLine || Promise.resolve()).then(async () => {
+    for (const x of await wording(s.handle, ones)) {
+      if (s.child !== child || !isUp(s)) return;
+      if (x.not) { strike(s, x.keys); log(s, 'event', `Not told something from a phone or computer: ${x.not}`); continue; }
+      hand(s, x.keys, 'beetle.phone', { from: x.carbon, message: x.message, conversation_id: x.conversation || conversationOf(x.carbon), phone: x.data, trust: 255 });
+    }
+  }).catch((e) => log(s, 'error', `News kept for it could not be handed over yet: ${e.message}`));
 }
 
 export async function say(handle, account, text, model) {
@@ -781,7 +927,7 @@ export async function say(handle, account, text, model) {
   const entry = { id: id(8), role: 'user', text, at: now(), model: model || undefined };
   // Dev only: a stand-in whose pretend accounts are all out fails the turn as a provider would (blocked.js).
   const refused = s.fake && refusal ? await refusal(silicons.load(handle), model) : null;
-  if (!refused) await ting(s, 'beetle.message', { from: carbon, message: text, conversation_id: conversationOf(carbon), model: model || '', trust: 255 });
+  if (!refused) await give(s, 'beetle.message', { from: carbon, message: text, conversation_id: conversationOf(carbon), model: model || '', trust: 255 }, entry.id);
   appendJsonl(chatFile(handle, carbon), entry);
   publish(s, { type: 'message', carbon, entry });
   if (refused) {
@@ -817,13 +963,41 @@ export async function fresh(handle, account) {
   return entry;
 }
 
-// Something from the carbon's phone (the Beetle app): a rule the silicon set that fired, or the
-// answer to "where are you?". It goes into the carbon's chat with the silicon: their DM chat when
-// there is one (`conversation`), else the Beetle chat, whose reply they read.
-export async function phoneTing(handle, carbon, message, data, conversation = null) {
+// Something from the carbon's phone or computer (the Beetle app): a rule the silicon set that fired, their
+// answer to something, a command that ended. It goes into the carbon's chat with the silicon: their DM chat
+// when there is one, else the Beetle chat, whose reply they read. One that is not up, paused too, hears it at
+// its next start. `key` is the thing's own, so it is heard once also when it is told here twice; `needs`: the
+// parts of the device it tells of, which the silicon must still be allowed when it hears.
+export function phoneTing(handle, carbon, message, data, { key = id(12), needs, moment, chat } = {}) {
   const s = stateOf(handle);
-  await ting(s, 'beetle.phone', { from: carbon, message: String(message), conversation_id: conversation || conversationOf(carbon), phone: data, trust: 255 });
-  log(s, 'event', `From ${carbon}’s phone: ${data.kind}`);
+  if (!keep(s, { key, type: 'beetle.phone', moment, news: { carbon, message: String(message), data, needs, chat } })) return;
+  const up = isUp(s);
+  log(s, 'event', `From ${carbon}’s ${data.kind === 'computer' ? 'computer' : `phone: ${data.kind}`}${up ? '' : ' (kept until it is up)'}`);
+  if (up) handNews(s, records.held(handle).waiting.filter((x) => x.key === key));
+}
+
+// What someone did with an interface it made (interface-live.js): in the session of the chat it is in.
+// A silicon whose file was written before there was a handler for these hears it as from the phone.
+// `key` is this tap's own. Answers { later }: whether it waits for the silicon to be up.
+export async function interfaceTing(handle, carbon, message, data, conversation, key) {
+  const s = stateOf(handle);
+  const text = await silicons.readFile(silicons.load(handle)).then((f) => f.text, () => '');
+  const known = !text || /^on\s+ting\.beetle\.interface\s*:/m.test(text);
+  const given = await give(s, known ? 'beetle.interface' : 'beetle.phone', { from: carbon, message: known ? String(message) : `(from your Beetle interface, not a phone) ${message}`, conversation_id: conversation || conversationOf(carbon), interface: data, trust: 255 }, key);
+  log(s, 'event', `${carbon} used its interface: ${data.kind}${given.later ? ' (kept until it is up)' : ''}`);
+  return given;
+}
+
+// What changed under it with a new Beetle, and what to try (updates.js): where it hears everything else when
+// that is one session, and otherwise in a session of its own. Nobody's chat shows it. `key`: heard once.
+export async function updateTing(handle, message, key) {
+  const s = stateOf(handle);
+  const spec = silicons.load(handle);
+  const text = await silicons.readFile(spec).then((f) => f.text, () => '');
+  const known = !text || /^on\s+ting\.beetle\.update\s*:/m.test(text);
+  const given = await give(s, known ? 'beetle.update' : 'beetle.phone', { from: spec.owner, message: known ? message : `(from Beetle itself, not a phone) ${message}`, conversation_id: spec.oneSession ? 'main' : 'beetle-update', trust: 255 }, key);
+  log(s, 'event', 'It was told what changed with this Beetle.');
+  return given;
 }
 
 // A message the silicon sends on its own, through the beetle-interface app.
@@ -850,6 +1024,7 @@ async function refreshFile(spec) {
     if (r.error) say('warning', `Its silicon file was kept as it was: the one this Beetle writes does not check (${r.error}).`);
   } catch (e) {
     say('warning', `Its silicon file was kept as it was: ${e.message}`);
+    if (['home_unavailable', 'sandbox_failed'].includes(e.code)) return;       // its Home does not come up: not asked twice more
   }
   try {
     if ((await silicons.refreshPrompt(spec)).written) say('start', 'Its Beetle prompt was brought up to date with this Beetle.');
@@ -865,7 +1040,8 @@ async function refreshFile(spec) {
 
 const ownedByBeetle = (dir) => { try { return fs.lstatSync(dir).uid === process.getuid(); } catch { return false; } };
 
-export async function boot() {
+// `before`: what is brought up to date before any of them starts (updates.js). They start whatever comes of it.
+export async function boot(before = async () => {}) {
   // No Home's agent starts before this is done (wallsReady), even for a request that comes in
   // meanwhile: an agent sees only the folders its Home had when it started.
   try {
@@ -881,6 +1057,7 @@ export async function boot() {
   // Each silicon is started, or kept paused, once its file is up to date, by its settings as they are
   // then: Beetle already answers while files are checked, so its custodian may have paused, resumed or
   // removed it meanwhile.
+  await before().catch((e) => console.error(`[beetle] Not everything could be brought up to date before the silicons start: ${e.stack || e.message}`));
   const specNow = (handle) => { try { return silicons.exists(handle) ? silicons.load(handle) : null; } catch { return null; } };
   for (const { handle } of silicons.all()) {
     const was = specNow(handle);

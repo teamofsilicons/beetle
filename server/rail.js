@@ -4,6 +4,7 @@ import path from 'node:path';
 import { config } from './config.js';
 import * as dm from './dm.js';
 import * as chats from './chats.js';
+import * as contacts from './contacts.js';
 import * as dmchat from './dmchat.js';
 import * as silicons from './silicons.js';
 import * as social from './social.js';
@@ -34,6 +35,8 @@ function changed(carbon) {
   }
 }
 
+contacts.watch(changed);                  // someone saved, or called something else: the list says so
+
 // ---------- the chats the carbon added ----------
 
 const files = new Map();                  // carbon id -> what is in their file
@@ -57,6 +60,9 @@ function store(carbon, d) {
   files.set(carbon, d);
   changed(carbon);
 }
+// The chats in a carbon's list that came from DM, for what reads them with no sign-in at hand
+// (interface-whose.js: which carbons a silicon has a chat with here).
+export const recordsOf = (carbon) => stored(carbon).chats;
 
 // ---------- reading a DM conversation ----------
 
@@ -163,20 +169,98 @@ function wanted(session, d, c) {
 function admit(session, d, convs) {
   let added = false;
   for (const c of convs) {
-    if (!wanted(session, d, c)) continue;
+    if (!wanted(session, d, c) || held(session, c)) continue;
     d.chats.push(recordFrom(c, session));
     added = true;
   }
   return added;
 }
 
+// ---------- requests ----------
+// Someone who is not in the carbon's contacts and writes to them for the first time does not go into
+// the list: their chat waits in Requests, where the carbon reads it and accepts or declines. Whoever
+// is saved comes straight through, and so does anyone the carbon ever wrote to, their own silicons,
+// and everyone in a group (joining one is accepted on its own). The chats already in the list stay.
+// No message is ever kept from the carbon for want of an answer: when their contacts can't be read,
+// everything comes straight through; when it can't be told whether they wrote there, it waits in Requests.
+
+const lastCode = (c) => String(c?.last_message?.['message-id'] || '');
+function strange(session, c) {
+  const one = shapeOf(c, session).one;
+  if (!one || !contacts.readable(session) || contacts.saved(session, one)) return false;
+  return one.custodian?.id !== session.account.id;
+}
+// Whether a chat that would list itself waits in Requests instead (see judge).
+const held = (session, c) => strange(session, c) && !slotOf(session.account.id).wrote.get(c.id)?.yes;
+
+// Finds out whether the carbon ever wrote in the chats strangers started, before the list is brought
+// up to date: the newest ones, a few at a time. In a long chat they surely did.
+const JUDGED = 40;
+async function judge(session, convs) {
+  await contacts.read(session);
+  if (!contacts.readable(session)) return;
+  const slot = slotOf(session.account.id);
+  const d = stored(session.account.id);
+  const all = convs.filter((c) => wanted(session, d, c) && strange(session, c) && !slot.wrote.get(c.id)?.yes && slot.wrote.get(c.id)?.upTo !== lastCode(c));
+  for (const c of all.splice(JUDGED)) slot.wrote.set(c.id, { yes: true });       // far down an old list: as it always was
+  const next = async () => {
+    for (let c = all.shift(); c; c = all.shift()) {
+      const upTo = lastCode(c);
+      try {
+        const { items, next: more } = await dm.page(session, c.id, { limit: 100 });
+        slot.wrote.set(c.id, { upTo, yes: !!more || items.some((m) => isMe(m.sender, session)) });
+      } catch { /* not known yet: it waits in Requests, and is looked at again with the next read */ }
+    }
+  };
+  await Promise.all(Array.from({ length: 6 }, next));
+}
+
+// The chats waiting for the carbon's word, as the invitations beside them are given: `id` is the
+// conversation, which can be read before it is answered.
+function requests(session, slot, others) {
+  const d = stored(session.account.id);
+  return (slot?.page?.items || []).filter((c) => wanted(session, d, c) && held(session, c)).map((c) => {
+    const one = shapeOf(c, session).one;
+    const last = social.lastOf(c.last_message, session, c.participants);
+    const words = last && !last.mine ? last.text : '';
+    return {
+      kind: 'request', id: c.id, cid: c.id, title: one.display_name || one.id, with: social.person(one, session), at: c.last_message?.created_at || c.created_at || null,
+      unread: Number(c.unread_count) || 0, ...(words ? { preview: words, previewAt: last.at, previewSource: 'request' } : {}),
+    };
+  }).filter((r) => !others.some((o) => o.kind === 'request' && o.with?.id === r.with.id));
+}
+// Whether a conversation waits in Requests now.
+export function waiting(session, cid) {
+  const c = kept(session, cid);
+  return !!c && wanted(session, stored(session.account.id), c) && held(session, c);
+}
+// Accepted, the chat goes into the list, and `contact` is who may be saved now. Declined, it does not
+// come back by itself; nothing changes on Silicon DM, where searching finds it.
+export async function answerRequest(session, cid, accept) {
+  const c = kept(session, cid) || await dm.conversation(session, cid).catch((e) => { if ([403, 404].includes(e.status)) throw notMine(); throw social.plain(e); });
+  const one = shapeOf(c, session).one;
+  if (accept) {
+    await add(session, cid, c);
+    return { ok: true, chat: { id: cid }, ...offer(session, one) };
+  }
+  const d = stored(session.account.id);
+  if (!d.declined.some((x) => x.cid === cid)) store(session.account.id, { ...d, declined: [...d.declined, { cid, uuid: one?.uuid || null, at: now() }] });
+  return { ok: true };
+}
+// Who accepting a request offers to save: { contact }, or nothing when they are saved already.
+export const offer = (session, account) => (account?.id && contacts.readable(session) && !contacts.saved(session, account) ? { contact: social.person(account, session) } : {});
+export const invitationOf = (session, kind, id) => slotOf(session.account.id).invitations.find((i) => i.kind === kind && i.id === id) || null;
+
 // A first message on the feed can arrive before the next list refresh.
 export async function incoming(session, cid, read) {
   const before = stored(session.account.id);
   if (before.declined.some((x) => x.cid === cid) || before.hidden.includes(chatKey(session, cid))) return null;
   const c = await read();
+  if (c?.id !== cid) return keyOf(session, cid);
+  await judge(session, [c]);
   const d = stored(session.account.id);
-  if (c?.id === cid && admit(session, d, [c])) store(session.account.id, d);
+  if (admit(session, d, [c])) store(session.account.id, d);
+  else if (wanted(session, d, c)) { note(session, c); changed(session.account.id); }      // it waits in Requests
   return keyOf(session, cid);
 }
 
@@ -197,7 +281,7 @@ const TTL = 15000;
 const FIRST_WAIT = 3000;
 const pages = new Map();                  // carbon id -> { at, askedAt, page, invitations, failedAt, reading, timer, touched, invitedAt, older, slid, left, listenSince }
 const slotOf = (carbon) => {
-  if (!pages.has(carbon)) pages.set(carbon, { at: 0, askedAt: 0, page: null, invitations: [], failedAt: 0, reading: null, timer: null, touched: new Map(), drafts: new Map(), invitedAt: 0, slid: new Map(), left: new Set(), listenSince: 0 });
+  if (!pages.has(carbon)) pages.set(carbon, { at: 0, askedAt: 0, page: null, invitations: [], failedAt: 0, reading: null, timer: null, touched: new Map(), drafts: new Map(), invitedAt: 0, slid: new Map(), left: new Set(), wrote: new Map(), listenSince: 0 });
   return pages.get(carbon);
 };
 
@@ -243,11 +327,13 @@ export function refresh(session) {
       slide(slot, items, !!page?.next_cursor, at, heard);
       Object.assign(slot, { at, askedAt: asked, page: { ...page, items }, failedAt: 0 });
       if (invitations && slot.invitedAt < asked) slot.invitations = invitations;
+      await judge(session, slot.page.items);
       learn(session, slot.page.items);
       changed(carbon);
       await Promise.all(items.map((c) => refreshDraft(session, slot, c)));
     } catch (e) {
       slot.failedAt = Date.now();
+      changed(carbon);                    // what is kept is old now: the feed says so
       throw e;
     } finally {
       slot.reading = null;
@@ -299,6 +385,12 @@ export function soon(session) {
 // A conversation as DM answered it just now, put into the kept list.
 export function patch(session, c) {
   if (!c?.id) return;
+  const slot = note(session, c);
+  learn(session, [c]);
+  changed(session.account.id);
+  refreshDraft(session, slot, c);
+}
+function note(session, c) {
   const slot = slotOf(session.account.id);
   let now = c;
   if (slot.page) {
@@ -308,9 +400,7 @@ export function patch(session, c) {
   }
   slot.slid.delete(c.id);                                       // back on the first page
   touch(slot, c.id, now);
-  learn(session, [c]);
-  changed(session.account.id);
-  refreshDraft(session, slot, c);
+  return slot;
 }
 
 // Only this account's list gets a preview. Never put the private text in a conversation,
@@ -427,9 +517,10 @@ function chatItem(session, rec, conv) {
   const group = kind === 'group';
   const peer = known?.one && !known.one.deleted ? peerOf(known.one, rec.peer) : rec.peer;
   const last = lastOf(conv, session);
+  const called = !group ? contacts.nameOf(session, peer) : known && !conv.group ? known.others.map((a) => contacts.nameOf(session, a) || a.display_name || a.id).join(', ') : '';
   return {
     key: `c:${rec.cid}`, kind, href: `#/c/${encodeURIComponent(rec.cid)}`, cid: rec.cid,
-    title: rec.title || peer?.name || rec.cid,
+    title: called || rec.title || peer?.name || rec.cid,
     id: group ? rec.cid : peer?.id || rec.cid, uuid: group ? null : peer?.uuid || null,
     pfp: group ? media.picture(conv?.group ? pictureOf(conv) : rec.picture) : peer?.pfp || null,
     handle: null, role: null, stage: null, state: null,
@@ -469,7 +560,8 @@ function build(session, page, viaDm) {
   // Creating a silicon or group isn't a message. Keep empty chats below conversations.
   items.sort((a, b) => (a.pin || Infinity) - (b.pin || Infinity)
     || when(b.last?.at) - when(a.last?.at) || when(b.at) - when(a.at));
-  const elsewhere = convs.filter((c) => !listed(session, c, records, reach)).reduce((n, c) => n + (Number(c.unread_count) || 0), 0);
+  const d = stored(session.account.id);
+  const elsewhere = convs.filter((c) => !listed(session, c, records, reach) && !(wanted(session, d, c) && held(session, c))).reduce((n, c) => n + (Number(c.unread_count) || 0), 0);
   return { items: items.filter((i) => !away.has(i.key)), hidden: items.filter((i) => away.has(i.key)), elsewhere };
 }
 
@@ -478,11 +570,51 @@ function build(session, page, viaDm) {
 export async function view(session, { cached = false, dm: viaDm } = {}) {
   if (viaDm === undefined) viaDm = await dm.available(session).catch(() => false);
   const slot = !viaDm ? null : cached ? pages.get(session.account.id) || null : await load(session);
+  // Someone saved since: a chat of theirs that waited in Requests comes through.
+  if (slot?.page && slot.book !== contacts.list(session)) { slot.book = contacts.list(session); learn(session, slot.page.items); }
   const { items, hidden, elsewhere } = build(session, slot?.page, viaDm);
-  const invitations = social.requestPreviews(session, slot?.invitations || [], slot?.page?.items || []);
+  const asked = social.requestPreviews(session, slot?.invitations || [], slot?.page?.items || []);
+  const invitations = viaDm && slot ? [...requests(session, slot, asked), ...asked] : asked;
   const out = { dm: viaDm, items, hidden, invitations, unread: items.reduce((n, i) => n + (i.muted ? 0 : i.unread), 0), elsewhere };   // a muted chat's unread is its item's alone
   if (viaDm && (!slot?.page || slot.failedAt > slot.at)) out.stale = true;
   return out;
+}
+
+// The list as it is kept, once DM's first page of it was read.
+export const ready = (session) => load(session);
+
+// Everyone in the chats of the carbon's list, as DM names them: the newest chat's people first.
+export function people(session) {
+  const d = stored(session.account.id);
+  const on = new Map(d.chats.map((r) => [r.cid, r]));
+  const out = [];
+  for (const c of pages.get(session.account.id)?.page?.items || []) {
+    if (!on.has(c.id)) continue;
+    out.push(...shapeOf(c, session).others);
+    on.delete(c.id);
+  }
+  for (const r of on.values()) if (r.kind !== 'group' && r.peer) out.push({ id: r.peer.id, display_name: r.peer.name, uuid: r.peer.uuid, pfp_url: r.peer.pfp, type: r.peer.kind });
+  return out;
+}
+
+// Which chat a message found by searching is in, listed or not: { key, title, kind, cid, ... } as its
+// item has them; null when it still waits in Requests, or can't be read.
+export async function place(session, cid) {
+  if (waiting(session, cid)) return null;
+  const page = pages.get(session.account.id)?.page || null;
+  const { items, hidden } = build(session, page, true);
+  let item = [...items, ...hidden].find((i) => i.cid === cid);
+  if (!item) {
+    const key = chatKey(session, cid);
+    item = key && [...items, ...hidden].find((i) => i.key === key);
+  }
+  if (!item) {
+    const c = kept(session, cid) || await dm.conversation(session, cid);
+    if (!c?.id) return null;
+    item = chatItem(session, recordFrom(c, session), c);
+  }
+  const { key, title, kind, id, uuid, pfp, seed, handle, href } = item;
+  return { key, title, kind, cid, id, uuid: uuid || null, pfp: pfp || null, ...(seed ? { seed } : {}), ...(handle ? { handle } : {}), href };
 }
 
 // Which item of the list a conversation is: "s:<handle>" for one of the carbon's silicons here,

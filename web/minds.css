@@ -1,0 +1,112 @@
+/* What a silicon's minds are made of (minds.js), whom a model change is for (model-scope.js), and the
+   advanced form of a new silicon (create.js). */
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+
+/* Which mind: one row of buttons, which scrolls sideways when there is no room. */
+.parts-edit { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.parts-bar p { min-width: min(100%, 300px); color: var(--text-secondary); font-size: 14px; }
+.mind-seg { align-self: flex-start; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.mind-seg::-webkit-scrollbar { display: none; }
+.mind-seg button { flex: none; }
+
+/* The parts it reads, in order. */
+.parts ol { margin: 0; padding: 0; list-style: none; }
+.part { border-top: 1px solid var(--border-subtle); }
+.parts > ol:first-child > .part:first-child, .part.added { border-top: 0; }
+.part-row { display: flex; align-items: center; gap: 8px; padding-right: 10px; }
+.part-main { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; min-height: 52px; padding: 8px 4px 8px 14px; border: 0; background: none; color: var(--foreground); font-size: 14px; text-align: left; cursor: pointer; }
+.part-main > .ic { flex: none; font-size: 18px; color: var(--text-muted); }
+.part-main .grow { display: block; min-width: 0; }
+.part-main b, .part-main small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.part-main b { font-weight: 500; }
+.part-main small { color: var(--text-muted); font-size: 12px; }
+.part-main:focus-visible { outline-offset: -2px; }
+@media (hover: hover) and (pointer: fine) { .part-row:hover, .part.added > summary:hover { background: var(--canvas); } }
+.part-row .badge { flex: none; }
+.part-row .badge[hidden] { display: none; }
+.part.added > summary { list-style: none; color: var(--text-secondary); }
+.part.added > summary::-webkit-details-marker { display: none; }
+.part.added > pre.file { margin: 0 14px 14px; white-space: pre-wrap; }
+.part-open { display: flex; flex-direction: column; gap: 10px; padding: 0 14px 14px; }
+.part-open .row { gap: 6px; justify-content: flex-end; }
+.part-open .note .grow { flex-basis: 190px; }
+.part-open .field-hint { min-width: 0; }
+/* As tall as its text, up to most of the window. */
+.textarea.prose { field-sizing: content; min-height: 200px; max-height: 62vh; line-height: 1.55; }
+.textarea.prose.short { min-height: 76px; }
+@supports not (field-sizing: content) { .textarea.prose { height: 44vh; } .textarea.prose.short { height: 110px; } }
+.gene { align-items: flex-start; }
+.gene details { margin-top: 6px; }
+.gene summary, .mind-deep summary { width: fit-content; color: var(--text-muted); font-size: 12.5px; cursor: pointer; }
+.gene pre.file { margin-top: 8px; white-space: pre-wrap; }
+
+/* What changed: what went in red, what came in green, and only the lines around them. */
+.diff { max-height: 52vh; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); font: 12.5px/1.6 var(--mono); letter-spacing: 0; }
+.diff > div { padding: 0 12px 0 26px; white-space: pre-wrap; overflow-wrap: anywhere; text-indent: 0; position: relative; }
+.diff > .del, .diff > .add { color: var(--foreground); }
+.diff > .del { background: var(--tone-coral-tint); }
+.diff > .add { background: var(--tone-green-tint); }
+.diff > .del::before, .diff > .add::before { position: absolute; left: 11px; }
+.diff > .del::before { content: "−"; color: var(--tone-coral-ink); }
+.diff > .add::before { content: "+"; color: var(--tone-green-ink); }
+.diff > .skip { padding-block: 2px; background: var(--canvas); color: var(--text-muted); font-family: var(--font); font-size: 12px; }
+
+/* What every new silicon starts with (default-dna.js): the kind of work a mind is for, and the
+   silicons here that still have the former text. */
+.mind-role { display: flex; align-items: center; gap: 12px; font-size: 14px; }
+.mind-role span { flex: none; color: var(--text-secondary); }
+.mind-role .select { width: auto; min-width: 0; max-width: 100%; }
+.default-dna .page-head .lead { margin-top: 6px; }
+.default-dna .apply-bar > span:last-child { flex: none; }
+.default-here { display: flex; flex-direction: column; gap: 6px; margin-bottom: 24px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-container); background: var(--surface); }
+.default-here b { font-weight: 500; }
+
+/* A mind's model: thinking and speed fold away under it. */
+.mind-deep { width: 100%; }
+.mind-deep summary .badge { margin-left: 8px; }
+.mind-deep .model-options { margin-top: 8px; }
+
+/* The settings' sections few people need, behind one row. */
+.nav-item[hidden] { display: none; }
+.nav-item.more { color: var(--text-muted); }
+.nav-item.more .ic { font-size: 13px; width: 17px; text-align: center; transition: rotate var(--duration-fast) var(--ease-standard); }
+.nav-item.more[aria-expanded="false"] .ic { rotate: -90deg; }
+
+/* Only this silicon, or every one in the Home. */
+.scope { display: flex; align-items: flex-start; gap: 12px; padding: 14px; border: 1px solid var(--border); border-radius: var(--radius-container); cursor: pointer; }
+.scope:has(input:checked) { border-color: var(--accent); background: var(--accent-subtle); }
+.scope:has(input:disabled) { cursor: default; }
+.scope:has(input:focus-visible) { outline: 2px solid var(--focus-outline); outline-offset: 2px; }
+.scope input { flex: none; margin: 3px 0 0; }
+.scope input:focus-visible { outline: none; }
+.scope b { font-weight: 500; }
+.scope-who { display: flex; flex-direction: column; gap: 8px; margin-top: 2px; }
+.scope-who .loading { padding: 4px 0; font-size: 13px; }
+.scope-faces { display: flex; flex-wrap: wrap; gap: 6px 14px; max-height: 30vh; margin: 0; padding: 0; overflow-y: auto; list-style: none; font-size: 13px; }
+.scope-faces li { display: flex; align-items: center; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
+
+/* Making one: the id as a line under the name, and the full version folded under the simple one. */
+.create-id { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 8px; font-size: 13px; color: var(--text-muted); }
+.create-id .mono { color: var(--text-secondary); overflow-wrap: anywhere; }
+.create-id button { padding: 0; border: 0; background: none; color: var(--accent); font-size: 13px; }
+.create-more { display: flex; flex-direction: column; gap: 28px; margin-top: 28px; padding-top: 24px; border-top: 1px solid var(--border); }
+.create-more[hidden] { display: none; }
+.adv-btn .ic { transition: rotate var(--duration-fast) var(--ease-standard); }
+.adv-btn[aria-expanded="true"] .ic { rotate: 180deg; }
+.create-more > section > header { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; min-height: 32px; margin-bottom: 10px; }
+.create-more h2 { font-size: 16px; font-weight: 500; }
+.create-more header p { flex-basis: 100%; color: var(--text-muted); font-size: 13px; }
+/* The form is narrower than a settings page: each picker goes under its mind's name. */
+.create-more .mind { flex-direction: column; align-items: stretch; gap: 8px; }
+.create-more .mind-title { flex-direction: row; align-items: center; justify-content: space-between; min-height: 32px; }
+.create-more .mind-title > div { line-height: 1.4; }
+.create-more .mind-title .btn { margin: 0 -8px 0 0; }
+.create-more .mind-pick { width: auto; align-items: stretch; }
+.create-more section > .note { margin-bottom: 12px; }
+.create-more section.wrong { scroll-margin-top: 24px; }
+.create-more section.wrong > header h2 { color: var(--danger); }
+.row.end { align-items: flex-end; }
+@media (pointer: coarse) {
+  .part-main { min-height: 56px; }
+  .gene summary, .mind-deep summary { padding: 6px 0; }
+}

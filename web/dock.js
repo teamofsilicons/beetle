@@ -15,6 +15,8 @@ let box = null;
 let refs = {};
 const frames = new Map();                  // item id -> its iframe
 let picking = null;                        // someone is choosing a Briefcase file: { id, done }
+let states = {};                           // what this sign-in may use: app -> 'allowed' | 'not_asked' | 'denied'
+let known = Promise.resolve();
 const channel = 'BroadcastChannel' in window ? new BroadcastChannel('beetle-open') : null;
 
 const storeKey = () => `beetle:dock:${on?.me?.()?.id || 'me'}`;
@@ -108,6 +110,11 @@ function popOut(hash, id = '') {
 const hashOf = (link) => `u=${enc(link)}`;
 // Opens `what` inside Beetle if Beetle can: a link (string), or a file sent in a chat
 // ({ media: '/api/media?u=…', name, mime, size }). Answers whether it did.
+//
+// An app the carbon said no to isn't offered here: its links open its own website. One Beetle never
+// asked for opens beside the chat with the way to add it (web/open/access-view.js).
+const stateOf = (app) => states[app] || 'allowed';
+export const appStates = () => known.then(() => states);
 export function open(what) {
   if (!box) return false;
   if (what && typeof what === 'object') {
@@ -118,7 +125,8 @@ export function open(what) {
     return true;
   }
   const c = classify(String(what || ''), sites);
-  const how = opensAs(c);
+  if (c && stateOf(c.kind) === 'denied') return false;
+  const how = c && stateOf(c.kind) === 'not_asked' ? 'viewer' : opensAs(c);
   if (how === 'viewer') { add(hashOf(c.web), { title: c.name || '', icon: c.kind === 'briefcase' ? 'briefcase' : c.kind === 'write' ? 'pencil-simple-line' : 'file' }); return true; }
   if (how === 'window') { if (!popOut(hashOf(c.web))) add(hashOf(c.web), { title: c.name || '', icon: c.kind === 'calc' ? 'table' : 'presentation-chart' }); return true; }
   if (how === 'chat') {
@@ -134,7 +142,7 @@ export function open(what) {
 export function browse() { if (box) add('browse=1', { title: 'Briefcase', icon: 'briefcase' }); }
 // Choose a Briefcase file: answers its link, or null when the carbon closed it instead.
 export function pick() {
-  if (!box) return Promise.resolve(null);
+  if (!box || stateOf('briefcase') === 'denied') return Promise.resolve(null);
   if (picking) { picking.done(null); drop(picking.id); }
   const item = add('browse=1', { title: 'Choose from Briefcase', icon: 'briefcase', pick: true });
   return new Promise((done) => { picking = { id: item.id, done }; });
@@ -224,6 +232,16 @@ function build() {
     h('header', { class: 'dock-head' }, refs.back, refs.tabs, h('div', { class: 'dock-acts' }, refs.pin, refs.out, refs.shut)), refs.body);
 }
 
+// What was left open from an app they have since said no to is not shown again.
+function dropDenied() {
+  const appOf = (i) => (i.hash.startsWith('browse=') ? 'briefcase' : classify(new URLSearchParams(i.hash).get('u') || '', sites)?.kind);
+  const out = state.items.filter((i) => stateOf(appOf(i)) === 'denied');
+  if (!out.length) return;
+  for (const i of out) drop(i.id);
+  save();
+  draw();
+}
+
 // app.js starts it once the carbon is known: { root, items, picOf, go, me }.
 export function start(given) {
   if (on) return;
@@ -242,6 +260,6 @@ export function start(given) {
     if (m.type === 'attach' && typeof m.hash === 'string' && /^(u|m|browse)=/.test(m.hash)) { add(m.hash.replace(/&?(id|win)=[^&]*/g, ''), { title: String(m.title || ''), icon: /^[a-z0-9-]{1,40}$/.test(m.icon || '') ? m.icon : 'file' }); channel.postMessage({ type: 'attached' }); window.focus(); }
     if (m.type === 'share' && typeof m.link === 'string' && document.visibilityState === 'visible') shareTo(m.link, String(m.title || ''));
   });
-  api('/api/open/sites').then((got) => { sites = sitesFrom({ ...got.sites, beetle: location.origin }); }).catch(() => {});
+  known = api('/api/open/sites').then((got) => { sites = sitesFrom({ ...got.sites, beetle: location.origin }); states = got.access || {}; dropDenied(); }).catch(() => {});
   draw();
 }

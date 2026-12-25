@@ -11,6 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { start, TOKENS, png } from './standins/services.js';
 import { toMarkdown } from '../web/open/write-md.js';
+import { zip } from './standins/zip.js';
 
 const ME = { sid: 'dev', mode: 'dev', account: { id: 'c:dev' } };
 const B = 'https://briefcase.teamofsilicons.com/c:dev';
@@ -56,6 +57,9 @@ before(async () => {
   fs.writeFileSync(path.join(dir, 'Media', 'clip.mp4'), Buffer.alloc(2048));
   fs.writeFileSync(path.join(dir, 'Plans', 'people.csv'), 'name,city\n"Ana, the first",Lisbon\nBo,"Oslo ""N"""\n');
   fs.writeFileSync(path.join(dir, 'Plans', 'long.md'), `# Title\n\n${'A line of the story, told plainly.\n'.repeat(400)}`);
+  fs.writeFileSync(path.join(dir, 'Media', 'letter.docx'), zip({ '[Content_Types].xml': '<Types/>', 'word/media/big.bin': Buffer.alloc(300000, 3), 'word/document.xml': '<w:document><w:body><w:p><w:pPr><w:pStyle w:val="Title"/></w:pPr><w:r><w:t>Dear </w:t></w:r><w:r><w:t xml:space="preserve">Ana</w:t></w:r></w:p><w:p/><w:p><w:r><w:t>Thank you &amp; goodbye</w:t></w:r></w:p></w:body></w:document>' }));
+  fs.writeFileSync(path.join(dir, 'Media', 'orders.xlsx'), zip({ 'xl/sharedStrings.xml': '<sst><si><t>Item</t></si><si><t>Price</t></si><si><r><t>Te</t></r><r><t>a</t></r></si></sst>', 'xl/worksheets/sheet1.xml': '<worksheet><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c></row><row r="2"><c r="A2" t="s"><v>2</v></c><c r="B2"><v>4.5</v></c></row></sheetData></worksheet>' }));
+  fs.writeFileSync(path.join(dir, 'Media', 'broken.docx'), Buffer.alloc(5000, 65));
   standins = await start({ dir });
   Object.assign(process.env, {
     BEETLE_DATA: data,
@@ -74,8 +78,8 @@ before(async () => {
   beetle = http.createServer(async (req, res) => {
     const q = new URL(req.url, 'http://beetle.test');
     try {
-      if (q.pathname === '/thumb') await open.thumb(ME, q.searchParams.get('u'), res);
-      else if (q.pathname === '/file') await open.serve(ME, q.searchParams.get('u'), req, res, { download: q.searchParams.get('download') === '1' });
+      if (q.pathname === '/thumb') await open.thumb(ME, q.searchParams.get('u'), res, { version: q.searchParams.get('v') || '' });
+      else if (q.pathname === '/file') await open.serve(ME, q.searchParams.get('u'), req, res, { download: q.searchParams.get('download') === '1', version: q.searchParams.get('v') || '' });
       else await suite.asset(ME, open.understand(q.searchParams.get('u'), ''), q.searchParams.get('name'), req, res);
     } catch (e) {
       if (!res.headersSent) { res.writeHead(e.status || 500, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ code: e.code, message: e.message })); } else res.destroy();
@@ -148,9 +152,49 @@ test('a file’s card says what kind it is, how big, and where one request downl
   assert.match(web.download, /&download=1$/);
 });
 
+test('a file’s bytes under its stamp: kept by the browser, and never two versions of it put together', async () => {
+  const at = path.join(dir, 'Plans', 'turns.txt');
+  fs.writeFileSync(at, 'one '.repeat(100));
+  const link = `${B}/Plans/turns.txt`;
+  open.forget(ME);
+  const c = await open.card(ME, link);
+  const mine = c.file.src.replace('/api/open', base);
+  assert.match(mine, /&v=[\w-]{10}$/);
+  assert.notEqual(open.stamp({ account: { id: 'c:other' } }, c.entry), open.stamp(ME, c.entry), 'someone else’s address for it is another one');
+  const got = await fetch(mine);
+  assert.equal(got.headers.get('cache-control'), 'private, max-age=604800, immutable');
+  assert.equal(got.headers.get('vary'), 'Cookie');
+  assert.equal(await got.text(), 'one '.repeat(100));
+  // A mark of its own, the same for the whole and for a part: without one a browser keeps no parts.
+  const tag = got.headers.get('etag');
+  assert.match(tag, /^"[\w-]{10}"$/);
+  const some = await fetch(mine, { headers: { Range: 'bytes=0-3' } });
+  assert.deepEqual([some.status, some.headers.get('etag'), await some.text()], [206, tag, 'one ']);
+  assert.equal((await fetch(mine, { headers: { 'If-None-Match': tag } })).status, 304);
+  assert.equal(await (await fetch(mine, { headers: { Range: 'bytes=4-7' } })).text(), 'one ');
+  // Without its stamp, nothing is kept.
+  const plain = await fetch(mine.replace(/&v=.*/, ''));
+  assert.equal(plain.headers.get('cache-control'), 'private, no-store');
+  await plain.arrayBuffer();
+  // It changes: its old address answers with what it is now, kept by nobody, and never with a part of it.
+  fs.writeFileSync(at, 'two two '.repeat(100));
+  fs.utimesSync(at, new Date(), new Date(Date.now() + 60000));
+  open.forget(ME);
+  const now = await fetch(mine);
+  assert.equal(now.headers.get('cache-control'), 'private, no-store');
+  assert.equal(await now.text(), 'two two '.repeat(100));
+  const rest = await fetch(mine, { headers: { Range: 'bytes=200-' } });
+  assert.equal(rest.status, 409);
+  assert.equal((await rest.json()).code, 'changed');
+  fs.rmSync(at);
+  open.forget(ME);
+});
+
 test('a small picture is its own thumbnail; a photograph gives the small one inside it', async () => {
   const c = await open.card(ME, `${B}/Media/photo.png`);
-  assert.match(c.thumb, /^\/api\/open\/thumb\?u=https%3A%2F%2Fbriefcase\.[^&]+&v=[\w-]{10}$/);
+  // Small already: it is its own small picture, under the one address its bytes have.
+  assert.match(c.thumb, /^\/api\/open\/file\?u=https%3A%2F%2Fbriefcase\.[^&]+&v=[\w-]{10}$/);
+  assert.equal(c.thumb, c.file.src);
   assert.equal(c.peek, undefined);
   const got = await fetch(`${base}/thumb?u=${encodeURIComponent(`${B}/Media/photo.png`)}`);
   assert.equal(got.status, 200);
@@ -194,27 +238,82 @@ test('a card’s first lines: text as lines, a table as cells, and only the star
 });
 
 test('a quick card asks no service', async () => {
-  const before = standins.asked.length;
+  // Not counted: whether Briefcase draws a kind of file by now, asked on the side by an earlier card.
+  const others = () => standins.asked.filter((r) => !/\/preview$/.test(r.path)).length;
+  const before = others();
   const c = await open.card(ME, `${B}/Plans/notes.txt`, { quick: true });
   assert.equal(c.title, 'notes.txt');
   assert.equal(c.sub, 'Briefcase');
   assert.equal(c.entry, undefined);
   const d = await open.card(ME, DECK, { quick: true });
   assert.equal(d.thumb, undefined);
-  assert.equal(standins.asked.length, before);
+  assert.equal(others(), before);
 });
 
-test('a card says so when the sign-in can’t reach Briefcase, and still names the file', async () => {
+test('without Briefcase, a file’s card still names it and is a plain link to the website', async () => {
+  const { pretend } = await import('../server/access.js');
   await withoutTokens(async () => {
-    const c = await open.card(ME, `${B}/Plans/notes.txt`);
-    assert.equal(c.needs, 'briefcase_sign_in');
-    assert.equal(c.title, 'notes.txt');
+    const no = await open.card(ME, `${B}/Plans/notes.txt`);
+    assert.deepEqual([no.title, no.how, no.access, no.needs], ['notes.txt', 'web', 'denied', undefined]);
+    // Never asked: the same link, and the one thing that would fix it is known.
+    pretend.briefcase = 'not_asked';
+    pretend.calc = 'not_asked';
+    try {
+      const old = await open.card(ME, `${B}/Plans/notes.txt`);
+      assert.deepEqual([old.title, old.how, old.access, old.needs], ['notes.txt', 'web', 'not_asked', 'briefcase_sign_in']);
+      const sheet = await open.card(ME, SHEET, { quick: true });
+      assert.deepEqual([sheet.how, sheet.access], ['web', 'not_asked']);
+    } finally { delete pretend.briefcase; delete pretend.calc; }
   });
+  assert.equal((await open.card(ME, `${B}/Plans/notes.txt`)).access, undefined);
+});
+
+test('a Word file’s and a workbook’s first words are read from the parts that hold them', async () => {
+  const doc = await open.card(ME, `${B}/Media/letter.docx`);
+  assert.match(doc.peek, /^\/api\/open\/peek\?/);
+  const before = standins.asked.length;
+  assert.deepEqual((await open.peek(ME, `${B}/Media/letter.docx`)).lines, ['# Dear Ana', 'Thank you & goodbye']);
+  assert.ok(standins.asked.slice(before).filter((r) => /\/content$/.test(r.path)).every((r) => r.range), 'never the whole file');
+  const book = await open.peek(ME, `${B}/Media/orders.xlsx`);
+  assert.deepEqual([book.kind, book.rows], ['table', [['Item', 'Price'], ['Tea', '4.5']]]);
+  // Not a zip after all: no preview, not an error of Beetle's own.
+  await assert.rejects(open.peek(ME, `${B}/Media/broken.docx`), (e) => e.code === 'no_preview');
+});
+
+test('Briefcase’s own picture of a file is used once it is more than a placeholder', async () => {
+  const previews = await import('../server/previews.js');
+  const link = `${B}/Plans/notes.txt`;
+  previews.learned('text', false);
+  open.forget(ME);
+  assert.equal((await open.card(ME, link)).thumb, undefined, 'a placeholder is no picture');
+  await assert.rejects(open.thumb(ME, link, null), (e) => e.code === 'no_preview');
+  // Briefcase learns to draw text files: Beetle notices by itself.
+  standins.state.preview = { type: 'image/png', bytes: png(64, 36, [200, 40, 40]) };
+  previews.learned('text', false);
+  const entry = await briefcase.stat(ME, target(link));
+  assert.ok(await previews.made(ME, entry));
+  previews.learned('text', true);
+  open.forget(ME);
+  const c = await open.card(ME, link);
+  assert.match(c.thumb, /&v=[\w-]{10}$/);
+  const drawn = () => standins.asked.filter((r) => r.path.endsWith(`/${entry.id}/preview`)).length;       // of this file: others may still be asked about
+  const before = drawn();
+  for (let i = 0; i < 3; i += 1) {
+    const res = await fetch(`${base}/thumb?u=${encodeURIComponent(link)}&v=${/v=([\w-]+)$/.exec(c.thumb)[1]}`);
+    assert.equal(res.headers.get('content-type'), 'image/png');
+    assert.match(res.headers.get('cache-control'), /immutable/);
+    assert.ok((await res.arrayBuffer()).byteLength > 50);
+  }
+  assert.equal(drawn(), before + 1, 'asked of Briefcase once');
+  standins.state.preview = null;
+  previews.learned('text', false);
+  open.forget(ME);
 });
 
 test('a file that isn’t there is a card that says so, not an error', async () => {
   const c = await open.card(ME, `${B}/Plans/gone.txt`);
   assert.equal(c.missing, true);
+  assert.equal(c.download, undefined, 'there is nothing to download');
 });
 
 test('cards for a Write document, a Calc sheet and a Present deck carry their titles', async () => {

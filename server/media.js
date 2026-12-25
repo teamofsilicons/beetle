@@ -260,7 +260,9 @@ export function accept(list, session, scope) {
   if (Array.isArray(list) && list.length > MAX_ATTACHMENTS) throw bad('Send up to 100 files per message.');
   const files = [];
   let gif = null;
+  let sticker = null;
   for (const a of Array.isArray(list) ? list : []) {
+    if (a?.sticker?.id) { sticker = { id: String(a.sticker.id).slice(0, 64) }; continue; }      // DM knows it by its id
     if (a?.gif && webLink(a.gif.url) && a.gif.provider_id) {
       gif = { provider_id: String(a.gif.provider_id).slice(0, 255), url: String(a.gif.url).slice(0, 8192), title: String(a.gif.title || '').slice(0, 1000) };
       if (webLink(a.gif.preview_url)) gif.preview_url = String(a.gif.preview_url).slice(0, 8192);
@@ -275,11 +277,12 @@ export function accept(list, session, scope) {
     }
     if (p.k === 'local' || p.k === 'dm' || p.k === 'briefcase') files.push(p);
   }
-  return { files, gif };
+  return { files, gif, ...(sticker ? { sticker } : {}) };
 }
 
 // The same, as Silicon DM takes it in a message.
-export function forDm({ files, gif }) {
+export function forDm({ files, gif, sticker }) {
+  if (sticker) return { sticker };                       // it goes alone
   const out = {};
   const remote = files.filter((p) => p.k === 'dm' || p.k === 'briefcase');
   const voice = remote.find((p) => p.v);
@@ -337,6 +340,12 @@ export function fromDm(m) {
   const details = Array.isArray(m.attachment_details) && m.attachment_details.length ? m.attachment_details : (m.attachments || []).map((url) => ({ kind: url === voiceUrl ? 'voice' : url === gifUrl ? 'gif' : 'attachment', url }));
   for (const d of details) {
     if (!webLink(d.url)) continue;
+    // A sticker is a picture shown as it is, small: `sticker` says which, and what it stands for.
+    if (d.kind === 'sticker' || d.url === m.sticker?.image_url) {
+      const s = m.sticker || {};
+      out.push({ kind: 'gif', url: d.url, preview: d.url, name: s.emoji ? `Sticker ${s.emoji}` : 'Sticker', sticker: { id: s.id || '', pack: s.pack_id || '', emoji: s.emoji || '' }, ...dm.sizeOf(d) });
+      continue;
+    }
     if (d.kind === 'gif' || d.url === gifUrl) {
       out.push({ kind: 'gif', url: d.url, preview: m.gif?.preview_url || d.url, name: m.gif?.title || d.name || 'GIF', ...dm.sizeOf(m.gif), ...dm.sizeOf(d) });
       continue;

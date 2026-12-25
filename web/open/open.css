@@ -40,6 +40,15 @@ button, input, select, textarea { font: inherit; color: inherit; letter-spacing:
 #open { height: 100%; display: flex; flex-direction: column; }
 .op-head { flex: none; display: flex; align-items: center; gap: 8px; min-height: 52px; padding: 8px 10px 8px 12px; padding-top: max(8px, env(safe-area-inset-top)); border-bottom: 1px solid var(--border); }
 html.bare .op-head { display: none; }
+/* An app's own front end (suite-view.js) brings its bar: Beetle's buttons sit at the end of it. */
+.op-head.over { position: absolute; z-index: 3; top: 0; right: 0; min-height: 0; height: 52px; padding: 0 8px 0 0; border: 0; background: none; }
+.op-head.over.quiet { display: none; }
+/* What is under them is the app, light or dark as it is, whatever the viewer around it is. */
+.op-head.over { --muted: #f3f3f3; --pressed: #e8e8e8; --fg: #1b1b1b; --soft: #555; }
+.op-head.over.dark { --muted: #2e2e2e; --pressed: #3a3a3a; --fg: #f2f2f2; --soft: #b8b8b8; }
+.op-suite { position: absolute; inset: 0; background: var(--bg); }
+.op-suite-frame { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; opacity: 0; }
+.op-suite-frame.on { opacity: 1; }
 .op-icon { flex: none; width: 32px; height: 32px; display: grid; place-items: center; border-radius: var(--r); corner-shape: squircle; background: var(--muted); color: var(--soft); font-size: 17px; }
 .op-name { flex: 1; min-width: 0; display: grid; line-height: 1.25; }
 .op-name strong { font-weight: 600; font-size: 14.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -60,13 +69,22 @@ html.bare .op-head { display: none; }
 .op-wait { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 10px; }
 .op-spin { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--border); border-top-color: var(--soft); animation: op-turn .8s linear infinite; }
 .op-wait-word { font-size: 12.5px; color: var(--faint); font-variant-numeric: tabular-nums; min-height: 1em; }
+/* How much of a file has arrived. */
+.op-load { gap: 12px; animation: op-soon .2s .18s both; }
+@keyframes op-soon { from { opacity: 0; } }
+.op-load-bar { display: block; width: min(240px, 60vw); height: 4px; border-radius: 2px; background: var(--border); overflow: hidden; }
+.op-load-fill { display: block; width: 100%; height: 100%; border-radius: 2px; background: var(--primary); transform: scaleX(0); transform-origin: 0 50%; transition: transform .16s linear; }
+.op-load.low { inset: auto 0 calc(20px + env(safe-area-inset-bottom)); justify-self: center; width: max-content; margin: 0 auto; padding: 12px 16px; background: var(--bg); border: 1px solid var(--border); border-radius: 10px; corner-shape: squircle; box-shadow: var(--shadow); }
+.op-thin { position: absolute; left: 0; right: 0; top: 0; height: 2px; background: var(--accent); transform: scaleX(0); transform-origin: 0 50%; transition: transform .16s linear; pointer-events: none; }
+.op-pic-soon { position: absolute; inset: 0; width: 100%; height: 100%; padding: 12px; object-fit: contain; filter: blur(6px); }
 @keyframes op-turn { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .op-spin { animation-duration: 2.4s; } }
-.op-stage { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; opacity: 0; background: var(--bg); }
-.op-stage.on { opacity: 1; }
+.op-stage { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; opacity: .01; pointer-events: none; background: var(--bg); }      /* not 0: a browser gives a frame it doesn't paint one tick a second, and its first page waits for one */
+.op-stage.on { opacity: 1; pointer-events: auto; }
 
 .op-card { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 6px; padding: 24px; text-align: center; overflow: auto; }
 .op-card-icon { width: 56px; height: 56px; display: grid; place-items: center; margin-bottom: 8px; border-radius: var(--r3); corner-shape: squircle; background: var(--muted); color: var(--soft); font-size: 26px; }
+.op-card-pic { display: block; max-width: min(320px, 70vw); max-height: 38vh; margin-bottom: 12px; border: 1px solid var(--border); border-radius: var(--r2); object-fit: contain; background: #fff; }
 .op-card h2 { margin: 0; font-size: 17px; font-weight: 600; letter-spacing: -.02em; overflow-wrap: anywhere; }
 .op-card p { margin: 0; max-width: 360px; color: var(--soft); font-size: 14px; }
 .op-card p.op-dim { color: var(--faint); font-size: 13px; }
@@ -76,6 +94,8 @@ html.bare .op-head { display: none; }
 .op-kind-image, .op-kind-video { background: var(--canvas); }
 .op-pic-box { position: absolute; inset: 0; overflow: auto; display: grid; place-items: center; padding: 12px; }
 .op-pic-box.zoomed { place-items: start; cursor: grab; }
+.op-pic-box.held { cursor: grabbing; }
+.op-pic-box { touch-action: pan-x pan-y; }
 .op-pic { display: block; max-width: none; height: auto; user-select: none; -webkit-user-drag: none; background-image: conic-gradient(#0000000a 25%, transparent 0 50%, #0000000a 0 75%, transparent 0); background-size: 16px 16px; }
 .op-media { position: absolute; inset: 0; width: 100%; height: 100%; background: #000; }
 .op-audio { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 12px; padding: 24px; text-align: center; }

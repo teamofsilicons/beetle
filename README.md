@@ -24,24 +24,31 @@ before you go on. The sidebar shows up to three connected accounts; it and the H
 back to this page.
 
 Home shows the latest reading while it checks active Homes every minute. Refresh asks Omni for
-fresh limits and clears the model catalog cache. Ping checks a provider's sign-in and available
-limits without sending a prompt. Test chat pins a temporary session to the selected account and
+fresh limits and clears the model catalog cache. In an account's menu, **Check that it works**
+checks its sign-in and limits without sending a prompt, and **Try it in a chat** pins a temporary session to the selected account and
 model. Messages count toward that account's usage. Closing the chat or leaving it idle for ten
 minutes ends the session. Provider and Omni logs can remain. Activity counts successful requests,
 failed attempts and reported tokens by provider over the past 24 hours, when traces are available.
 
-On the web, open **Home → Advanced** to choose a category such as Design or Claude. Add models
-from connected accounts in the order Omni should try them. Preview the order, save it for that
-Home or restore the defaults. **Thinking level** and **Fast mode** apply to new Beetle chats
-across that category’s fallback order where supported. **Default** keeps each route’s own
-setting. You can change these options without pinning the order or disabling Omni’s updates.
+On the web, **Home → Advanced** is a board: a column for each kind of work (Fast, Code, Design),
+a card for each model, tried from the top. Drag cards within a column or to another one, with a
+mouse, a finger (hold, then drag) or the keyboard (Space, arrows, Space); each card’s menu does
+the same. Every change is saved at once and can be undone. **Thinking and speed** in a column’s
+menu applies to its whole order where supported, without pinning the order. **Reset** shows each
+list as it is now and as it would be, before anything changes. When Omni publishes newer lists,
+**Switch to the latest** shows the same and leaves the lists you changed alone unless you tick them.
+Silicons follow a change with their next message.
 
-**Create a silicon.** One page: its name, its id, a photo if you want one, and what it is for.
+**Create a silicon.** One page: its name, a photo if you want one, and what it is for. Its id comes
+from its name, and can be changed until it is made.
 Without a photo it gets a pixel creature in colour (shuffle for another); Beetle paints it into a
-picture of its own, so Silicon Accounts and every other app show the same one. A
-second page shows what will be made, and Deploy does the rest: the `si:` account is created in
+picture of its own, so Silicon Accounts and every other app show the same one. **Create** does
+the rest: the `si:` account is created in
 Silicon Accounts with you as custodian, its files are written and checked, its apps are installed
-and it starts. Every silicon is made from the Classic base (three minds: `intuit` talks, `advisor`
+and it starts. **Advanced** unfolds the full version on the same page: each mind’s model, thinking
+level and fast mode, its prompts and DNA, the genes and the apps, each with its default and a way
+back to it. Beetle checks all of it before the account is made, and a refused create keeps what was
+typed. Every silicon is made from the Classic base (three minds: `intuit` talks, `advisor`
 thinks, `worker` does), the default genes, and the apps Classic uses plus Ring, Write, Present and
 Briefcase. Open **Settings → General → Customize avatar** on the web, or tap the silicon’s
 picture in its info screen on a phone, to shuffle and save a new pixel face.
@@ -87,6 +94,17 @@ separate, and removing an attachment from a draft leaves your private copy in Br
 Briefcase storage and upload limits apply. Beetle allows up to an hour for a transfer and
 closes an upload if no data arrives for five minutes.
 
+**Hear it once, where you are.** Beetle knows which device you used last. That one plays the
+sound. Your other computers show the message without one, a browser tab stays silent beside
+the Mac or Windows app, and your phone waits. When you leave, your phone gets what is still
+unread. It comes without a sound if you already heard it. Calls ring on every phone and
+computer app. To hear everything on your phone too, choose **Notify my phone too** in the
+account menu. How it decides is in [server/attention.js](server/attention.js).
+
+**See who is at work.** A silicon's dot turns blue while it is busy, and its chat says what it
+is doing in a few fixed words, such as "Reading a file" or "Using git". Everyone it is shared
+with sees that much. Only its custodian sees which file, and the whole of its work.
+
 **Leave a draft.** The composer saves text, replies, GIFs, files and voice notes on this
 device. Use Stop to keep a recording for later, Send to send it, or the trash button to
 discard it. On iOS and Android, an active voice note keeps recording through screen lock.
@@ -115,6 +133,21 @@ Silicon DM and wake the silicon through Ting like any other DM. The call button 
 call and joins its audio in the page. Both need Beetle to be a registered Silicon Interface (see
 "Signing in"); until then chat runs on a channel of Beetle's own and calls are not available.
 
+**Let a silicon use your devices.** With Beetle's app on a phone, tablet, Mac or PC, a silicon can
+ask to use a part of it: your location, your calendar, a terminal, the screen. It asks in a
+sentence, you allow it or not, and everything beyond a phone's basics is off until you do. What a
+silicon may do on a Mac or PC can only be allowed on that computer. **Devices** in your account
+menu shows what is allowed and for whom, what is running now and what was done, and turns a device
+off for every silicon at once.
+
+**Move a call.** While you are on a call on one device, Beetle on your others shows it with
+**Move here**. **Send to…** in the call does it the other way: your other device asks whether to take
+it. Both also work with Silicon Ring's own app.
+
+**See each other.** Calls with people can have video: the camera beside the call button, or **Start
+video** during any call with a person. Your camera is on only when you turn it on, video is never recorded,
+and a silicon on the call hears it but can't see it.
+
 **Share it.** A custodian can share a silicon with a link, by carbon id, or by email. Whoever
 accepts becomes a guest: the silicon shows up in their Beetle and they can talk to it, but not
 change it.
@@ -124,16 +157,40 @@ which apps it has, which model each of its minds uses ("let your Home pick" a ki
 or one model of one account), and the DNA entries each mind reads. In **Settings → Models**,
 override either thinking level or fast mode separately for each mind. **Home** inherits that
 category’s choice and **Off** explicitly disables fast mode. Selecting a different model resets
-both options. Use **Apply now** to deploy changes for new chats. Existing conversations keep
-their model settings. Selected bases and genes stay fixed. The **DNA** page edits the managed
-per-mind entries. The Info page shows everything it is made of, including the `.silicon` file
+both options. A new pick asks whom it is for: only this silicon, or every silicon in your Home,
+showing which ones follow the Home and which have a choice of their own. **Apply now** deploys what
+was changed; open conversations go on where they were, with the new models and prompts.
+**Advanced → Prompts and DNA** edits what each mind reads: its prompts, words, commands and genes.
+It shows what changed against the default, and can reset one part, undo what was not applied, and
+go back to what the last deploy replaced. The Info page shows everything it is made of, including the `.silicon` file
 and its prompts, to read only. You can also pause, restart, read its logs and remove it.
 
-**Let it change its own tab.** Every silicon gets the `beetle-interface` app. With it a silicon
-can add blocks, restyle, hide parts, add scripts, or replace the whole page of its tab for its
-carbon. There is no limit on what it does inside its tab, and it cannot reach outside it: the tab
-is a sandboxed frame with its own origin, and the app only ever signs in as that silicon. The
-silicon's guide is [apps/beetle-interface/GUIDE.md](apps/beetle-interface/GUIDE.md).
+**What every new silicon starts with.** The owners of a Beetle edit it under **Default DNA** in the account
+menu: each mind's list, its kind of work, the prompts and memories, and which genes are on. Nothing is in use
+until they save. Their changes are kept in `data/defaults.json`, part by part over the files that ship, so a new
+release still brings its text for every part they left alone, and each part can go back to what ships. Silicons
+that are here already keep theirs, until an owner presses **Update them too**: that replaces prompts and minds'
+lists that are exactly an earlier default, never one that somebody changed, and never memories. It can be put
+back. A silicon reads new text when it next begins a conversation, and a new list when it restarts; none is
+restarted for it.
+
+**Let it change your chat.** Every silicon gets the `beetle-interface` app. With it a silicon can add
+buttons and panels, which every Beetle app draws ([docs/standard-interface.md](docs/standard-interface.md)),
+and on the web restyle the chat, hide parts, add HTML and scripts, or replace the whole page. It does so
+for any carbon it has a chat with and any group it is in, tries things in a draft, looks at a picture of
+them, and can go back to any version. Its HTML runs in a sandboxed frame with its own origin, and the app
+only ever signs in as that silicon. The silicon's guide is [apps/beetle-interface/GUIDE.md](apps/beetle-interface/GUIDE.md).
+
+**See everything it can do.** `/all-features` lists it all, for anyone, with what is new marked. Programs get the same list
+as plain text (`/all-features.md`), and a silicon's `beetle-interface features` marks what its custodian already uses, so it
+looks before it suggests something. All three come from [server/features.js](server/features.js): whoever adds a feature to
+Beetle, or takes one away, changes it there too.
+
+**The site around it.** Whoever isn't signed in lands on `/`; `/power-users`, `/guides` and `/blog` are open to all, and
+`/about` is the front page for someone already signed in. The words are plain files: a guide or a field note is one Markdown file
+in `site/words/`, live as soon as it is saved, and also served as text at its address plus `.md`. The pages are in
+`site/pages/`, their looks and drawings in `web/site/`, and [server/site.js](server/site.js) puts them together, with the sitemap
+and `/llms.txt`. A new field note needs its picture: add it to `site/plates/make.mjs` and run that.
 
 ## Run it on your machine
 
@@ -184,6 +241,8 @@ All settings are environment variables.
 | `BEETLE_RING_WATCH` | automatic | Beetle tells its silicons about Ring calls, voicemail and requests itself while Ring's own notices can't reach them through Ting, and stops once Ring's replacement types are listed. `0`: never, `1`: always |
 | `DM_API_URL` | `https://api.dm.teamofsilicons.com/api/v1` | Silicon DM's API, where messages go |
 | `BRIEFCASE_API_URL` | `https://api.briefcase.teamofsilicons.com` | Silicon Briefcase's API, where chat files go |
+| `BEETLE_INTERFACE_APPS` | `dm,ring,briefcase,write,calc,present` | The apps the Interface registration asks for. Keep it the same as the registration, so Beetle can tell "never asked" from "refused" |
+| `BEETLE_DEV_ACCESS` | none | With `BEETLE_DEV=1` only: JSON of app states to try, such as `{"calc":"not_asked"}` |
 | `BEETLE_DEV_APP_TOKENS` | none | With `BEETLE_DEV=1` only: JSON of app tokens to test against stand-in services, such as `{"ring":"..."}` |
 
 ## Build the clients
@@ -203,7 +262,7 @@ Register the Interface with the `silicon-interfaces` app (a carbon or a silicon 
 app IDs `silicon-account-management`, `dm`, `ring`, `silicon-stream`, `briefcase`, `write`, `calc` and
 `present`, the redirect URI
 `<public address>/auth/callback` and the public address as an allowed origin. `create` shows the
-secret once. If you signed in before Briefcase was added, sign out and back in to attach files.
+secret once. If you signed in before one of these was added, Beetle offers **Sign in again**, which keeps your drafts.
 
 To create and manage silicons through the Interface, allow "Create and manage your Silicons"
 when Silicon Accounts asks at sign-in. If you leave it off, Beetle shows a code to approve on
@@ -238,6 +297,14 @@ two services, `beetle-homes` and `beetle`. Run it this way the first time, and a
 address or the owners (give the owners every time: the unit is written afresh). Point the name's
 DNS at the server first, so Caddy can get its certificate.
 
+It also brings the Silicon Apps, omni, its plugins and every model program to their newest version.
+
+A new Beetle reaches the silicons that are already there ([server/updates.js](server/updates.js)).
+When it first starts, each one gets the new default DNA wherever theirs was never changed, and the
+apps its Home installed are updated. Then each is told once, one after another, what changed and
+what to try. Those words are `RELEASE` in [server/features.js](server/features.js): give it a new
+`id` when there is something to tell them.
+
 Server-only settings go in `/etc/beetle.env`, one `NAME=value` per line, owned by root with mode
 0600 (the setup script sets that; systemd reads it as root). The Homes' limits are root's, in
 `/etc/beetle/home.conf` (see below).
@@ -260,11 +327,11 @@ sudo journalctl -u beetle -f
 
 | Path | What is there |
 | --- | --- |
-| [server/](server) | The server. `index.js` routes, `auth.js` sign-in, `accounts.js` Silicon Accounts, `home.js` a carbon's Home, `omni.js` providers, accounts and models, `silicons.js` and `compose.js` write `.silicon` files from the base, `supervisor.js` runs silicons, `routes-chat.js`, `chats.js`, `dmchat.js`, `dm.js` and `media.js` chat over Silicon DM, `ring.js` calls, `routes-social.js` and `social.js` people, groups, sharing and invites, `custom.js` tab customizations, `catalog.js` genes and apps, `sandbox.js` how Beetle reaches into a Home, `records.js` what Beetle keeps about each Home and silicon |
-| [web/](web) | The interface. `app.js` shell and sidebar, `home.js` the Home board, `create.js` making a silicon, `settings.js` its settings, `social.js` people and sharing, `tabhost.js` the frame a chat lives in, `tab/` the page inside it |
+| [server/](server) | The server. `index.js` routes, `auth.js` sign-in, `accounts.js` Silicon Accounts, `home.js` a carbon's Home, `omni.js` providers, accounts and models, `silicons.js` and `compose.js` write `.silicon` files from the base, `minds.js` the prompts, DNA and genes in them, `defaults.js` and `default-dna.js` what every new silicon starts with, `supervisor.js` runs silicons, `routes-chat.js`, `chats.js`, `dmchat.js`, `dm.js` and `media.js` chat over Silicon DM, `ring.js` calls, `routes-social.js` and `social.js` people, groups, sharing and invites, `custom.js` and `interface-*.js` what silicons make of their chats, `catalog.js` genes and apps, `sandbox.js` how Beetle reaches into a Home, `records.js` what Beetle keeps about each Home and silicon |
+| [web/](web) | The interface. `app.js` shell and sidebar, `home.js` the Home page, `home-board.js` which model does what, `create.js` making a silicon, `minds.js` the prompts and DNA editor, `default-dna.js` the page of what new silicons start with, `model-scope.js` whom a model change is for, `settings.js` a silicon's settings, `social.js` people and sharing, `tabhost.js` the frame a chat lives in, `tab/` the page inside it |
 | [runner/](runner) | `beetle_runner.py` starts the silicon runtime for one silicon and reports what it does; `beetle_home.py` is a Home's agent, which does everything Beetle needs inside a Home |
 | [apps/](apps) | The Android, iOS, macOS and Windows clients, plus the focused iOS feature projects |
-| [apps/beetle-interface/](apps/beetle-interface) | The app silicons use to change their tab, its guide and its build script. Published on Silicon Apps as `beetle-interface`; its API is described in [web/docs/beetle-interface-api.md](web/docs/beetle-interface-api.md) |
+| [apps/beetle-interface/](apps/beetle-interface) | The app silicons use to change their chats and reach phones and computers, its guide and its build script. Published on Silicon Apps as `beetle-interface`; its API is described in [web/docs/beetle-interface-api.md](web/docs/beetle-interface-api.md) |
 | [bin/](bin) | Commands the server puts on the path: `beetle-interface` |
 | [genes/](genes), [bases/](bases) | The genes that ship with Beetle, and the Classic base (`bases/classic/classic.silicon` and its prompts) every new silicon is made from |
 | [deploy/](deploy) | The AWS scripts, and `beetle-home`, the root helper that walls Homes in |

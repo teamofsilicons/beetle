@@ -98,7 +98,7 @@ test('it asks; the request waits for the phone and the web, once', async () => {
   assert.deepEqual([state.requests[0].id, state.requests[0].handle, state.requests[0].why], [asked.request, 'scout', 'To remind you when you get home']);
   assert.equal(state.requests[0].silicon.id, 'si:scout');
   const item = phone.inbox(SESSION, before).items[0];
-  assert.deepEqual([item.kind, item.id, item.caps, item.title], ['access', asked.request, ['location', 'triggers'], 'Scout asks to use Location and Triggers']);
+  assert.deepEqual([item.kind, item.id, item.caps, item.title], ['access', asked.request, ['location', 'triggers'], 'Scout would like to see your location and set triggers on your phone']);
   assert.equal(stateOf(scout, 'location'), 'waiting');
   // Asking for the same again adds nothing; using it meanwhile says they have not answered.
   const again = phone.request(scout, ME.id, { caps: 'location' }, ORIGIN);
@@ -333,4 +333,46 @@ test('a known account can grant a silicon access on just one of two devices with
   assert.equal(status(one).access.wifi.state, 'off');
   assert.equal(phone.stateFor(carbon, mobile).rules.length, 0);
   assert.equal(stateOf(scout, 'wifi'), ownWifi);
+});
+
+test('allowed on another device than the one that must turn it on: that phone is told', async () => {
+  const DESK = 'mac-of-the-tests-1';
+  phone.register(SESSION, DESK, { name: 'Studio', platform: 'macos', tz: 'Asia/Kolkata', can: {} });
+  phone.register(SESSION, PHONE, { name: 'Pixel 9', tz: 'Asia/Kolkata', can: { ...ON, location: 'foreground' } });
+  const of = (name) => phone.status(scout, ME.id, ORIGIN).devices.find((d) => d.name === name).id;
+  const pixel = of('Pixel 9');
+  phone.setAccess(SESSION, 'scout', { location: 'no', target: pixel });
+  // On the Mac, for the phone: the phone is told, and not taken to have done it itself.
+  let before = phone.inbox(SESSION, 0).seq;
+  await phone.setAccess(SESSION, 'scout', { location: 'yes', target: pixel, device: DESK });
+  let [item] = phone.inbox(SESSION, before).items;
+  assert.deepEqual([item.kind, item.caps, item.device], ['setup', ['location'], null]);
+  // On the phone itself: it turns it on as they go.
+  phone.setAccess(SESSION, 'scout', { location: 'no', target: pixel });
+  before = phone.inbox(SESSION, 0).seq;
+  await phone.setAccess(SESSION, 'scout', { location: 'yes', target: pixel, device: PHONE });
+  [item] = phone.inbox(SESSION, before).items;
+  assert.equal(item.device, PHONE);
+  phone.unregister(SESSION, DESK);
+});
+
+test('a phone sees how each silicon stands on every other device, and every part they have', () => {
+  const DESK = 'mac-of-the-tests-2';
+  phone.register(SESSION, DESK, { name: 'Studio', platform: 'macos', tz: 'Asia/Kolkata', can: { terminal: true, clipboard: true } });
+  phone.register(SESSION, PHONE, { name: 'Pixel 9', tz: 'Asia/Kolkata', can: { ...ON, clipboard: true } });
+  const on = (state, name) => state.devices.find((d) => d.name === name);
+  const seen = () => phone.stateFor(ME.id, SESSION, PHONE);
+  phone.setAccess(SESSION, 'scout', { terminal: 'yes', clipboard: 'yes', target: on(seen(), 'Studio').id, device: DESK });
+  phone.setAccess(SESSION, 'scout', { clipboard: 'no', target: on(seen(), 'Pixel 9').id, device: PHONE });
+  const state = seen();
+  // What the phone has not got is not among its own parts, but is said.
+  assert.equal(state.caps.some((c) => c.id === 'terminal'), false);
+  assert.deepEqual(state.all_caps.find((c) => c.id === 'terminal'), { ...state.all_caps.find((c) => c.id === 'terminal'), mode: 'list', here_only: true });
+  // Blocked here, allowed there.
+  assert.deepEqual([on(state, 'Pixel 9').marks.scout.clipboard, on(state, 'Studio').marks.scout.clipboard], ['no', 'yes']);
+  assert.deepEqual([on(state, 'Studio').marks.scout.terminal, on(state, 'Pixel 9').marks.scout.terminal], ['yes', undefined]);
+  // Taken back from the phone: that is always allowed.
+  phone.setAccess(SESSION, 'scout', { terminal: 'no', target: on(state, 'Studio').id, device: PHONE });
+  assert.equal(on(seen(), 'Studio').marks.scout.terminal, 'no');
+  phone.unregister(SESSION, DESK);
 });

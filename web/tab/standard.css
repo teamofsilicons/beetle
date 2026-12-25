@@ -1,0 +1,52 @@
+/* What a silicon adds to a chat with the standard part of an interface (standard.js), in the chat's
+   own colours. Only in a chat that has some. */
+.bt-std.words { width: auto; padding: 0 10px; font-size: 13.5px; font-weight: 500; white-space: nowrap; }
+.bt-actions > [data-slot="header-right"] { display: flex; align-items: center; gap: 2px; }
+.bt-std-narrow { display: none; }
+@media (max-width: 860px) { .bt-std-narrow { display: inline-flex; } }
+
+.bt-panel { min-width: 0; font-size: 14px; line-height: 1.4; }
+.bt-panel.banner { padding: 9px 14px; border-bottom: 1px solid var(--line); background: var(--bg); }
+.bt-panel.sidebar { padding: 14px; border: 1px solid var(--line); border-radius: var(--radius-container); background: var(--bg); }
+.bt-panel.sidebar > header { display: flex; align-items: center; gap: 7px; margin-bottom: 12px; color: var(--muted); }
+.bt-panel.sidebar > header .ph { font-size: 16px; }
+.bt-panel.sidebar > header h3 { flex: 1; min-width: 0; margin: 0; overflow: hidden; color: var(--text); font-size: 14px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.bt-panel.sidebar > header small { color: var(--faint); font-size: 12px; }
+/* A chat whose own code runs apart from the message box keeps this column beside both. */
+.bt-sidebar:has(> .bt-panel):not(:has(> .bt-block)) { background: var(--panel); }
+
+.bt-p { min-width: 0; }
+.bt-p.grow { flex: 1 1 0; }
+.bt-p.col, .bt-p.pages { display: flex; flex-direction: column; gap: 8px; }
+.bt-p.row { display: flex; align-items: center; gap: 8px; }
+.bt-p.stack { display: grid; } .bt-p.stack > * { grid-area: 1 / 1; }
+.bt-p.grid { display: grid; gap: 8px; }
+.bt-p.tap { cursor: pointer; transition: opacity var(--duration-fast); } .bt-p.tap:hover { opacity: .82; }
+.bt-p.text { overflow-wrap: anywhere; white-space: pre-line; }
+.bt-p.text.num { font-variant-numeric: tabular-nums; }
+.bt-p.text.mono { font-family: var(--mono); font-size: .92em; }
+.bt-p.text.strike { text-decoration: line-through; }
+.bt-p.text.clamp { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; }
+.bt-p.image { display: block; max-width: 100%; border-radius: var(--radius-control); background: var(--panel-2); }
+.bt-p.spacer { flex: 1 1 8px; min-height: 8px; }
+hr.bt-p { width: 100%; height: 1px; margin: 4px 0; border: 0; background: var(--line); } .bt-p.row > hr.bt-p { width: 1px; height: auto; margin: 0 4px; align-self: stretch; }
+.bt-p.ring { position: relative; flex: none; display: grid; place-items: center; font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.bt-p.ring svg { position: absolute; inset: 0; } .bt-p.ring .track { stroke: var(--panel-2); } .bt-p.ring circle { transition: stroke-dasharray .4s var(--ease-standard); }
+.bt-p.chart svg { display: block; width: 100%; overflow: visible; }
+.bt-p.chart .bars { display: flex; align-items: flex-end; gap: 4px; }
+.bt-p.chart .bars span { display: flex; flex: 1; height: 100%; align-items: flex-end; border-radius: 4px; background: var(--panel-2); }
+.bt-p.chart .bars i { width: 100%; border-radius: 4px; transition: height .4s var(--ease-standard); }
+.bt-p.chart .labels { display: flex; gap: 4px; margin-top: 5px; color: var(--faint); font-size: 11px; text-align: center; } .bt-p.chart .labels span { flex: 1; min-width: 0; overflow: hidden; }
+.bt-p.pages .dots { display: flex; justify-content: center; gap: 2px; }
+.bt-p.pages .dots button { width: 18px; height: 18px; padding: 6px; border: 0; background: var(--line-strong); background-clip: content-box; border-radius: 9px; cursor: pointer; } .bt-p.pages .dots [aria-current="true"] { background-color: var(--accent); }
+.bt-p.field { display: grid; gap: 8px; } .bt-p-label { font-size: 14px; font-weight: 500; }
+.bt-p.hand.line { grid-template-columns: minmax(0, 1fr) auto; align-items: end; } .bt-p.hand:not(.line) > sx-button { justify-self: end; }
+.bt-p.list { display: grid; gap: 8px; }
+.bt-p.list sx-checkbox { width: 100%; }
+.bt-p-x { display: grid; width: 26px; height: 26px; place-items: center; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--faint); cursor: pointer; } .bt-p-x .ph { font-size: 14px; }
+.bt-p-x:hover { background: var(--panel-2); color: var(--text); }
+@media (hover: hover) { .bt-p.list sx-row:not(:hover):not(:focus-within) .bt-p-x { opacity: 0; } }
+.bt-p-none { padding: 6px 2px; color: var(--faint); font-size: 13.5px; }
+.bt-p-adder { display: flex; align-items: center; gap: 9px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--radius-control); color: var(--faint); transition: border-color var(--duration-fast); }
+.bt-p-adder:focus-within { border-color: var(--text); } .bt-p-adder .ph { font-size: 15px; }
+.bt-p-add { flex: 1; min-width: 0; height: 38px; padding: 0; border: 0; outline: 0; background: none; color: var(--text); font: inherit; font-size: 14px; } .bt-p-add::placeholder { color: var(--faint); }

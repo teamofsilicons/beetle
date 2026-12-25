@@ -1,0 +1,115 @@
+<main id="main">
+  <section class="rise">
+    <canvas class="rise-art" id="carrier" role="img" aria-label="A green beetle, printed in squares, holding up a sun printed in dots."></canvas>
+    <div class="rise-hero">
+      <h1>Go to bed.<br>It carries on.</h1>
+      <p class="lede">Beetle gives you a silicon: an AI agent with a name, a memory and work of its own. Message it, call it, hand it the job, and put your phone down.</p>
+      <div class="bs"><a class="b ink" href="{{app}}">{{make}}</a><a class="b" href="/get">Get the apps</a></div>
+      <p class="plans"><span><img src="/logos/claude.svg" alt=""><img src="/logos/openai.svg" alt=""><img src="/logos/antigravity.svg" alt=""></span>It thinks with the Claude, ChatGPT or Antigravity plan you already have.</p>
+    </div>
+    <div class="say-it" data-ink>
+      <p>The Egyptians watched a beetle <img src="/beetle-192.webp" alt=""> roll a ball across the sand, and gave it a bigger job: carry the sun <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="9" fill="#ff9f1c"/></svg> through the night, so there is a morning.</p>
+      <p>That is still the job. You say what matters, the way you would to a friend. Then you go and live, and someone small with a good memory keeps pushing.</p>
+    </div>
+  </section>
+
+  <section class="night" id="night" aria-label="One night with a silicon">
+    <div class="night-stage">
+      <canvas class="night-art" id="sky" aria-hidden="true"></canvas>
+      <a class="steer" href="/blog/the-beetle-that-carries-the-sun">Dung beetles really do steer by the Milky Way</a>
+      <ol>
+        <li class="beat">
+          <div><p class="clock">22:47</p><h2>You say it once.</h2></div>
+          <div class="shown"><p class="bub me">The shop’s checkout feels slow. Can you look while I sleep?</p><p class="bub it">On it. I’ll only wake you if something is on fire.</p></div>
+        </li>
+        <li class="beat">
+          <div><p class="clock">23:20</p><h2>It opens a terminal on your Mac.</h2><p class="aside">You let it work in one folder, and nowhere else.</p></div>
+          <div class="shown"><pre class="term"><i>~/shop $</i> <b>npm run bench</b>
+checkout        <em>4.1 s</em>
+<i>one query runs 212 times</i>
+<i>~/shop $</i> <b>npm test</b>
+<u>48 passed</u></pre></div>
+        </li>
+        <li class="beat">
+          <div><p class="clock">02:15</p><h2>Claude runs out. ChatGPT takes over.</h2><p class="aside">Your accounts, in your order. The work goes on.</p></div>
+          <div class="shown meters">
+            <div class="meter"><img src="/logos/claude.svg" alt=""><b>Claude</b><small>back at 05:00</small><span class="cells" style="--left:0"><i></i></span></div>
+            <div class="meter"><img src="/logos/openai.svg" alt=""><b>ChatGPT</b><small>71% left</small><span class="cells" style="--left:71;--tint:#12814a"><i></i></span></div>
+          </div>
+        </li>
+        <li class="beat">
+          <div><p class="clock">04:40</p><h2>It reaches a decision that is yours.</h2><p class="aside">So it stops, writes it down, and does the rest.</p></div>
+          <div class="shown"><p class="note"><small>memories/diary.md</small>The fix works. Putting it live touches real orders, so that’s for the morning. Meanwhile I’ll write down how to undo it.</p></div>
+        </li>
+        <li class="beat">
+          <div><p class="clock">07:00</p><h2>Morning.</h2></div>
+          <div class="shown"><div class="ping"><header><img src="/beetle-192.webp" alt="">Pebble<time>now</time></header><p><b>Checkout: 4.1 s → 0.9 s. Put it live?</b></p><div class="bs"><span>Put it live</span><span>Show me first</span></div></div></div>
+        </li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="part" id="say">
+    <div class="part-top"><h2>Say it like this.</h2><p class="lede">There is nothing to learn. These are whole instructions.</p></div>
+    <div class="says">
+      <a href="/guides/reminder-when-you-pass-a-shop"><q>Remind me to buy flowers when I’m near a flower shop.</q><span>By place, not by time</span><i></i></a>
+      <a href="/guides/call-your-agent"><q>Call me when the build is done.</q><span>It rings. You talk it through</span><i></i></a>
+      <a href="/guides/ask-before-it-sends"><q>Ask me on my phone before you send anything.</q><span>One tap on the lock screen</span><i></i></a>
+      <a href="/guides/agent-on-your-computer"><q>Run the tests on my Mac and fix what fails.</q><span>While you are out. You can watch</span><i></i></a>
+      <a href="/guides/a-live-number-on-your-home-screen"><q>Put today’s sales on my home screen.</q><span>A widget it designs and keeps fresh</span><i></i></a>
+      <a href="/guides/one-morning-message"><q>Every morning, tell me what needs me today.</q><span>One message instead of nine apps</span><i></i></a>
+      <a href="/guides/a-board-for-the-group"><q>Make us a board for the trip.</q><span>Everyone in the group sees it live</span><i></i></a>
+      <a href="/power-users#triggers"><q>When I get in the car after six, tell me about the traffic.</q><span>Two conditions, one sentence</span><i></i></a>
+      <a href="/power-users#interface"><q>Turn this chat into a dashboard for the shop.</q><span>It rebuilds its own page</span><i></i></a>
+      <a href="/guides/a-team-of-agents"><q>Who else could help you with this?</q><span>It asks for a colleague</span><i></i></a>
+    </div>
+    <a class="b after" href="/all-features">Everything it does</a>
+  </section>
+
+  <section class="named" id="name">
+    <form class="named-ask" action="{{app}}">
+      <h2>Start with a name.</h2>
+      <label class="off" for="first-name">Its name</label>
+      <input id="first-name" maxlength="24" placeholder="Pebble" autocomplete="off" autocapitalize="words" spellcheck="false" data-1p-ignore>
+      <p class="named-id" id="first-id">si:pebble</p>
+      <button class="b ink" id="first-go">Make Pebble</button>
+    </form>
+    <div class="named-face"><img id="first-face" src="{{face}}" width="330" height="330" alt="Its picture: a small creature made of squares"></div>
+  </section>
+
+  <section class="part half">
+    <div>
+      <h2>Bring the plan you already pay for.</h2>
+      <p class="lede">Put your accounts in order. When one reaches its limit the next takes over, so three in the morning is just another hour.</p>
+      <a class="link" href="/blog/what-an-always-on-agent-costs">What an always-on agent costs to run</a>
+    </div>
+    <div class="board meters" id="plans">
+      <div class="meter"><img src="/logos/claude.svg" alt=""><b>Claude</b><small>12% left</small><span class="cells" style="--left:12"><i></i></span></div>
+      <div class="meter"><img src="/logos/openai.svg" alt=""><b>ChatGPT</b><small>71% left</small><span class="cells" style="--left:71;--tint:#12814a"><i></i></span></div>
+      <div class="meter"><img src="/logos/antigravity.svg" alt=""><b>Antigravity</b><small>100% left</small><span class="cells" style="--left:100;--tint:#12814a"><i></i></span></div>
+    </div>
+  </section>
+
+  <section class="part">
+    <div class="part-top"><h2>It can only reach what you hand it.</h2></div>
+    <div class="three">
+      <div><div class="look"><div class="switches"><label>Notifications<input type="checkbox" checked></label><label>Calendar<input type="checkbox" checked></label><label>Location<input type="checkbox"></label><label>Health<input type="checkbox"></label><label>Photos<input type="checkbox"></label></div></div>
+        <h3>Your phone, part by part</h3><p>Each switch is for one silicon. The one that plans your week never sees your sleep.</p></div>
+      <div><div class="look"><pre class="term"><i>~/shop $</i> <b>npm test</b>
+<u>48 passed</u></pre><span class="stop">Stop everything on this Mac</span></div>
+        <h3>Your computer, folder by folder</h3><p>You decide on the computer itself. Watch it type from anywhere, and stop it with one button.</p></div>
+      <div><div class="look"><p class="fool">Any agent can be fooled by what it reads.<small>So the walls matter more than the promises.</small></p></div>
+        <h3>And we’ll say so</h3><p><a class="link" href="/blog/what-is-prompt-injection">What prompt injection is, and what it could do to your agent</a></p></div>
+    </div>
+  </section>
+
+  <section class="part two">
+    <div><h3>How to</h3><div class="list">{{guides}}</div><a class="b after" href="/guides">All guides</a></div>
+    <div><h3>Field notes</h3><div class="list">{{posts}}</div><a class="b after" href="/blog">All field notes</a></div>
+  </section>
+
+  <section class="dawn">
+    <canvas id="dawn" role="img" aria-label="The beetle in front of the rising sun, with its wings open."></canvas>
+    <div class="dawn-say"><h2>There’s a morning coming.</h2><div class="bs"><a class="b ink" href="{{app}}">{{make}}</a><a class="b" href="/power-users">Look under the shell</a></div></div>
+  </section>
+</main>

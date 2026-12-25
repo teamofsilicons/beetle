@@ -9,23 +9,35 @@ import * as accounts from './accounts.js';
 import * as catalog from './catalog.js';
 import * as silicons from './silicons.js';
 import * as sup from './supervisor.js';
-import * as custom from './custom.js';
+import * as interfaces from './interface-routes.js';
+import * as whose from './interface-whose.js';
 import * as omni from './omni.js';
 import * as home from './home.js';
 import * as homeChat from './home-chat.js';
 import * as homeRouting from './home-routing.js';
+import * as minds from './minds.js';
 import { mindOptions } from './model-options.js';
 import * as blocked from './blocked.js';
 import registerChat from './routes-chat.js';
 import registerSocial from './routes-social.js';
 import registerOpen from './routes-open.js';
+import registerAccess from './access.js';
+import registerSuite from './suite-proxy.js';
+import registerDefaults from './default-dna.js';
+import * as updates from './updates.js';
 import * as rail from './rail.js';
 import * as feed from './feed.js';
 import * as social from './social.js';
+import * as explored from './explored.js';
+import * as features from './features.js';
+import * as site from './site.js';
 import * as phone from './phone.js';
+import * as computer from './computer.js';
+import * as actions from './actions.js';
+import * as versions from './versions.js';
 import * as creature from './creature.js';
 import * as logbook from './logbook.js';
-import { HttpError, bad, decoded, id, notFound, readJson, readRaw, readText, realPhoto, run } from './util.js';
+import { HttpError, bad, decoded, id, notFound, readRaw, realPhoto, run } from './util.js';
 
 const routes = [];
 const on = (method, pattern, handler, opts = {}) => {
@@ -55,6 +67,7 @@ on('GET', '/api/me', async ({ req }) => {
     mode: s?.mode || null,
     // A member has a Home here and makes silicons; a guest talks to the ones they were invited to.
     member: s ? auth.isMember(s.account) : false,
+    owner: s ? auth.isOwner(s.account) : false,            // runs this Beetle: also what new silicons start with (default-dna.js)
     host: {
       dev: config.dev, fakeOmni: config.fakeOmni, interface: !!config.interfaceId, owners: s ? (config.owners.length ? config.owners : auth.host().owners) : [],      // not for someone who hasn't signed in
       accountsUrl: config.accountsUrl, ringUrl: config.ringUrl, dmUrl: config.dmUrl, interpreter: !!config.interpreter,
@@ -64,31 +77,25 @@ on('GET', '/api/me', async ({ req }) => {
   };
 }, { open: true });
 
-// Beetle's app: the Android one is a file here (web/android/Beetle.apk), the iPhone and iPad one
-// a link (BEETLE_IOS_URL). One page, /get, sends a phone to its own; the QR code (web/get/qr.svg)
-// is that page's address.
-const webFile = (rel) => (fs.existsSync(path.join(config.webDir, rel)) ? `/${rel}` : null);
-function appLinks() {
-  const ios = config.iosUrl || null;
-  const iosRelease = ios && phone.availableIOS(ios, readJson(path.join(config.webDir, 'ios/version.json'), null));
-  return { android: webFile('android/Beetle.apk'), ios, qr: webFile('get/qr.svg'), ...(iosRelease ? { iosRelease } : {}) };
-}
+// Beetle's apps (versions.js): the Android, Mac and Windows ones are files here (web/android/Beetle.apk
+// and so on), the iPhone and iPad one a link (BEETLE_IOS_URL). One page, /get, gives a device its own;
+// the QR code (web/get/qr.svg) is that page's address.
 function downloadApp(carbon) {
-  const app = appLinks();
-  if (!app.android && !app.ios) return null;
-  const release = app.android && readJson(path.join(config.webDir, 'android/version.json'), null);
-  return { url: '/get', qr: app.qr, ...phone.appStatus(carbon, release, app.iosRelease) };
+  const app = versions.links();
+  if (!app.android && !app.ios && !app.macos && !app.windows) return null;
+  return { url: '/get', qr: app.qr, macos: app.macos, windows: app.windows, ...phone.appStatus(carbon, app.android && versions.androidRelease(), app.iosRelease, app) };
 }
-on('GET', '/api/get', () => appLinks(), { open: true });
+on('GET', '/api/get', () => versions.links(), { open: true });
 
-on('GET', '/auth/start', ({ res, origin }) => {
-  res.writeHead(302, { Location: auth.interfaceStart(origin) });
+// `back`: signing in again from somewhere in Beetle comes back there.
+on('GET', '/auth/start', ({ res, origin, query }) => {
+  res.writeHead(302, { Location: auth.interfaceStart(origin, null, query.back) });
   res.end();
 }, { open: true, raw: true });
-on('GET', '/auth/callback', async ({ res, query, secure }) => {
+on('GET', '/auth/callback', async ({ req, res, query, secure }) => {
   const app = auth.appFlow(query.state);          // the Android app's sign-in goes back to the app, however it ends
   try {
-    const { back } = await auth.interfaceCallback(query, res, secure);
+    const { back } = await auth.interfaceCallback(query, res, secure, req);
     res.writeHead(302, { Location: back || '/' });
   } catch (e) {
     res.writeHead(302, { Location: app ? auth.appError(app, e) : `/?signin_error=${encodeURIComponent(e.message)}` });
@@ -128,13 +135,27 @@ on('POST', '/api/home/chats', ({ session, body }) => homeChat.start(session, bod
 on('POST', '/api/home/chats/:key', ({ session, params, body }) => homeChat.send(session, params.key, body), { member: true });
 on('DELETE', '/api/home/chats/:key', ({ session, params }) => homeChat.close(session, params.key), { member: true });
 on('GET', '/api/home/routing', ({ session }) => homeRouting.editor(session.account.id), { member: true });
+// Back to Omni's lists, or on to its newest: what would change ({ to: 'defaults' | 'latest' }), then do it
+// for the lists picked there ({ to, only: [ids], stamp }).
+on('POST', '/api/home/routing/reset/preview', ({ session, body }) => homeRouting.resetPreview(session.account.id, body), { member: true });
+on('POST', '/api/home/routing/reset', ({ session, body }) => routed(session, homeRouting.reset(session.account.id, body)), { member: true });
 on('POST', '/api/home/routing/:id/preview', ({ session, params, body }) => homeRouting.preview(session.account.id, params.id, body), { member: true });
-on('PUT', '/api/home/routing/:id', async ({ session, params, body }) => {
-  const saved = await homeRouting.save(session.account.id, params.id, body);
+// Every silicon that follows the Home has a changed list with its next message (beetle_runner.py, settle).
+const routed = async (session, done) => {
+  const saved = await done;
   sup.refreshModelOptions(session.account.id);
   blocked.changed(session.account.id);
   return saved;
-}, { member: true });
+};
+on('PUT', '/api/home/routing/:id', ({ session, params, body }) => routed(session, homeRouting.save(session.account.id, params.id, body)), { member: true });
+// Several lists in one go: { lists: { id: { revision, models, options } } }.
+on('PUT', '/api/home/routing', async ({ session, body }) => ({ categories: await routed(session, homeRouting.saveAll(session.account.id, body.lists)) }), { member: true });
+// Which of the carbon's silicons think with what the Home decides, and which have a choice of their own.
+on('GET', '/api/home/followers', ({ session }) => ({ silicons: minds.followers(session.account.id) }), { member: true });
+// What a new silicon is made of when nothing is changed: its minds, their prompts, genes and apps.
+on('GET', '/api/blueprint', () => minds.blueprint(), { member: true });
+// Whether { advanced } would be taken by POST /api/silicons, as someone fills it in. Nothing is made.
+on('POST', '/api/blueprint/check', async ({ session, body }) => { await minds.readSetup(session.account.id, body.advanced); return { ok: true }; }, { member: true });
 // A new account for a provider and the first step of signing it in (a link, and a code to type
 // there or to bring back). `account` continues one that was started and not finished.
 on('POST', '/api/home/connect', async ({ session, body }) => {
@@ -191,6 +212,7 @@ on('GET', '/api/silicons', ({ session, origin }) => {
 // and apps, and the models the carbon's Home can run. Then it is checked, ready to deploy.
 async function prepare(spec, session) {
   await silicons.applyBase(spec, DEFAULT_BASE);
+  await minds.applySetup(spec);
   if (spec.modelList) {
     spec.omni.models = await silicons.defaultModels(session.account.id);
     spec.omni.default = spec.omni.models[0]?.name || '';
@@ -206,6 +228,7 @@ function startClean(handle) {
   if (silicons.exists(handle)) return;
   silicons.vacate(handle);
   social.forget(handle);
+  updates.forget(handle);
 }
 
 const deploying = new Set();
@@ -236,6 +259,8 @@ on('POST', '/api/silicons', async ({ body, session, origin }) => {
   if (silicons.exists(handle)) throw new HttpError(409, 'exists', `si:${handle} already exists here.`);
   return withDeployment(handle, async () => {
     await requireHome(session);
+    // What the advanced form changed is checked first: a mistake there leaves no account behind.
+    const setup = await minds.readSetup(session.account.id, body.advanced);
     startClean(handle);
     const displayName = String(body.displayName || handle).trim().slice(0, 60);
     const photo = paint(handle, pfpSeed, origin);
@@ -249,10 +274,14 @@ on('POST', '/api/silicons', async ({ body, session, origin }) => {
     const { silicon, stk } = made;
     // Should Accounts not have taken the picture, it is given it again when its custodian next opens it (syncPhoto).
     const pfpSynced = !/^https:/.test(photo.pfp) || silicon.pfp_url === photo.pfp;
-    const spec = silicons.draft({ handle, account: session.account, silicon, description: String(body.description || '').slice(0, 400), displayName, pfpSeed, photo: { ...photo, pfpSynced } });
+    const spec = silicons.draft({ handle, account: session.account, silicon, description: String(body.description || '').slice(0, 400), displayName, pfpSeed, photo: { ...photo, pfpSynced }, setup });
     silicons.storeKey(handle, stk);
     setFace(handle);
-    return prepare(spec, session);
+    // It exists from here on. Should writing its files fail, its next deploy writes them.
+    try { return await prepare(spec, session); } catch (e) {
+      console.error(`si:${handle}: its files were not written yet (${e.message}).`);
+      return withStatus(silicons.load(handle), session);
+    }
   });
 }, { member: true });
 
@@ -303,6 +332,11 @@ on('PATCH', '/api/silicons/:h', async ({ params, session, body }) => {
   if (spec.displayName !== nameBefore && spec.uuid) accounts.updateSilicon(session, spec.uuid, { display_name: spec.displayName }).catch(() => {});
   return withStatus(spec, session);
 });
+
+// What its minds are made of: every prompt, part and gene, now and as it began (minds.js).
+on('GET', '/api/silicons/:h/minds', ({ params, session }) => minds.read(silicons.owned(session, params.h)));
+on('PATCH', '/api/silicons/:h/minds', async ({ params, session, body }) => minds.read(await minds.change(silicons.owned(session, params.h), body)));
+on('POST', '/api/silicons/:h/minds/undo', async ({ params, session }) => minds.read(await minds.undo(silicons.owned(session, params.h))));
 
 // Its photo. The picture is kept here and Silicon Accounts is given its address, so every app shows it.
 const PHOTO = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif' };
@@ -527,13 +561,14 @@ on('POST', '/api/silicons/:h/deploy', async ({ params, session, body }) => {
     // name, a pick). What was deployed is the spec as it was read; a setting changed since isn't in
     // the file, so it stays pending.
     const cur = silicons.load(spec.handle);
-    const settings = (x) => JSON.stringify([x.displayName, x.description, x.apps, x.isis, x.stream]);
     cur.omni = spec.omni;
     cur.stage = 'deployed';
-    cur.pending = settings(cur) !== settings(spec);
+    cur.pending = silicons.settingsOf(cur) !== silicons.settingsOf(spec);
+    cur.deployedAs = silicons.digestOf(spec);
     // What its minds run on until the next deploy, so a pick saved meanwhile is told apart from it.
     cur.deployedModels = Object.fromEntries((spec.isis || []).map((i) => [i.name, i.model || '']));
     cur.deployedOptions = mindOptions(spec);
+    minds.deployed(cur, spec);
     cur.desired = 'running';
     cur.deployedAt = new Date().toISOString();
     silicons.save(cur);
@@ -617,6 +652,9 @@ on('GET', '/api/silicons/:h/files/:path*', async ({ params, session }) => {
 registerChat(on);
 registerSocial(on);
 registerOpen(on);
+registerAccess(on);
+registerSuite(on);                // Write's, Calc's and Present's own front ends ask their APIs here
+registerDefaults(on, withDeployment);      // what every new silicon starts with, for this Beetle's owners
 rail.register(on);                // the carbon's list of chats
 feed.register(on);                // the live feed of their pages, and typing
 
@@ -628,59 +666,39 @@ function asSilicon(req) {
   if (!spec) throw new HttpError(401, 'unauthenticated', 'This is not a silicon on this Beetle host.', 'Run beetle-interface from the silicon’s own folder.');
   return spec;
 }
-// The carbon whose tab is meant. A silicon has one custodian today, so it is the default.
-function carbonFor(spec, wanted) {
-  if (wanted && wanted !== spec.owner) throw new HttpError(403, 'not_your_carbon', `${wanted} does not use ${spec.id} in Beetle.`, `Its carbons: ${spec.owner}`);
-  return spec.owner;
-}
-const changed = (spec, carbon, c) => {
-  sup.notify(spec.handle, { type: 'custom', carbon, version: c.version });
-  return { ok: true, version: c.version, carbon };
-};
-const iface = (method, pattern, handler) => on(method, `/api/interface/v1${pattern}`, (ctx) => {
+// Whose interface is meant (interface-whose.js): `at`, a carbon it has a chat with, or a group it is in.
+const iface = (method, pattern, handler, opts = {}) => on(method, `/api/interface/v1${pattern}`, async (ctx) => {
   const spec = asSilicon(ctx.req);
   const wanted = ctx.query.carbon ?? ctx.body.carbon;
   if (pattern === '/phone' || pattern.startsWith('/phone/')) {
     const { carbon, target } = phone.select(spec, wanted, ctx.query.device ?? ctx.body.device, pattern === '/phone');
     return handler({ ...ctx, spec: { ...spec, target }, carbon });
   }
-  return handler({ ...ctx, spec, carbon: carbonFor(spec, wanted) });
-}, { open: true, silicon: true });
-
-iface('GET', '/whoami', ({ spec }) => ({ silicon: spec.id, name: spec.displayName, carbons: [spec.owner], slots: custom.SLOTS, hideable: custom.SHOWN_HIDEABLE }));
-iface('GET', '/docs', () => ({ text: readText(path.join(config.root, 'apps', 'beetle-interface', 'GUIDE.md')) }));
-iface('GET', '/custom', ({ spec, carbon }) => custom.shown(spec.handle, carbon));
-iface('PUT', '/custom/:part', ({ spec, carbon, params, body }) => changed(spec, carbon, custom.setPart(spec.handle, carbon, params.part, body.content, body.mode)));
-iface('PUT', '/blocks/:id', ({ spec, carbon, params, body }) => changed(spec, carbon, custom.putBlock(spec.handle, carbon, params.id, body)));
-iface('DELETE', '/blocks/:id', ({ spec, carbon, params }) => changed(spec, carbon, custom.removeBlock(spec.handle, carbon, params.id)));
-iface('PUT', '/hidden', ({ spec, carbon, body }) => changed(spec, carbon, custom.setHidden(spec.handle, carbon, body)));
-iface('PUT', '/theme', ({ spec, carbon, body }) => changed(spec, carbon, custom.setTheme(spec.handle, carbon, body.values, body.replace)));
-iface('PUT', '/title', ({ spec, carbon, body }) => changed(spec, carbon, custom.setTitle(spec.handle, carbon, body.title)));
-iface('DELETE', '/custom', ({ spec, carbon }) => changed(spec, carbon, custom.reset(spec.handle, carbon)));
-iface('GET', '/storage', ({ spec, carbon }) => ({ storage: custom.read(spec.handle, carbon).storage }));
-iface('PUT', '/storage/:key', ({ spec, carbon, params, body }) => {
-  const { storage, mark } = custom.setStorage(spec.handle, carbon, params.key, body.value);
-  sup.notify(spec.handle, { type: 'storage', carbon, key: params.key, value: body.value ?? null, mark });
-  return { ok: true, storage };
-});
-iface('POST', '/say', ({ spec, carbon, body }) => {
-  if (!String(body.text || '').trim()) throw bad('Say what? Send the text.');
-  return { ok: true, id: sup.fromSilicon(spec.handle, carbon, body.text).id };
-});
-iface('POST', '/toast', ({ spec, carbon, body }) => {
-  sup.notify(spec.handle, { type: 'toast', carbon, text: String(body.text || '').slice(0, 300), tone: body.tone || 'info' });
-  return { ok: true };
-});
+  // Their Macs and PCs: computer.js finds the one meant, and who its silicon is to them.
+  if (pattern === '/computer' || pattern.startsWith('/computer/')) return handler({ ...ctx, spec, carbon: wanted, device: ctx.query.device ?? ctx.body.device });
+  const at = await whose.target(spec, { carbon: wanted, group: ctx.query.group ?? ctx.body.group });
+  return handler({ ...ctx, spec, at, carbon: at.carbon });
+}, { ...opts, open: true, silicon: true });
+interfaces.routes(on, iface);     // what it shows in its chats: changes, versions, taps, screenshots
 
 // ---------- the carbon's phone: the Beetle app for Android (phone.js) ----------
 // The app registers the phone and keeps what silicons set on it; a silicon reaches it with
 // `beetle-interface phone …` (notifications, where they are, rules by place or time).
 
 phone.routes(on, iface);
+// Everything Beetle can do, with what its own carbon uses already (explored.js).
+iface('GET', '/features', async ({ spec, origin }) => {
+  const used = await explored.of(spec, origin);
+  return { carbon: spec.owner, page: features.address(origin), used, text: features.markdown({ used, carbon: spec.owner, origin }) };
+});
+actions.routes(on, iface);        // and what they do with its calendar, contacts, clipboard… (actions.js)
+computer.routes(on, iface);       // and their Macs and PCs (computer.js): terminals, commands, files, the screen
 
 // ---------- http ----------
 
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.md': 'text/markdown; charset=utf-8', '.wasm': 'application/wasm', '.vec': 'application/octet-stream', '.apk': 'application/vnd.android.package-archive' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.md': 'text/markdown; charset=utf-8', '.wasm': 'application/wasm', '.vec': 'application/octet-stream', '.apk': 'application/vnd.android.package-archive', '.dmg': 'application/x-apple-diskimage', '.zip': 'application/zip', '.exe': 'application/vnd.microsoft.portable-executable', '.msi': 'application/x-msi', '.msix': 'application/msix', '.msixbundle': 'application/msixbundle' };
+// Beetle's apps are downloads, never pages; with their size, so what fetches them shows progress.
+const APP_FILE = /^\/(android|macos|windows)\/[^/]+\.(apk|dmg|zip|exe|msi|msix|msixbundle)$/;
 
 // A file the browser already has is not sent again: every file is answered with a weak ETag
 // (its size and when it changed) and Last-Modified, and a request that names the same answers
@@ -725,8 +743,7 @@ function serveStatic(req, res, pathname) {
   const font = path.extname(file) === '.woff2';
   return sendFile(req, res, file, st, {
     'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream',
-    // The Android app (web/android/Beetle.apk) is a download, never a page; with its size, so phones show progress.
-    ...(path.extname(file) === '.apk' ? { 'Content-Disposition': `attachment; filename="${path.basename(file)}"`, 'Content-Length': String(st.size) } : {}),
+    ...(APP_FILE.test(rel) ? { 'Content-Disposition': `attachment; filename="${path.basename(file)}"`, 'Content-Length': String(st.size) } : {}),
     'Cache-Control': font || rel.startsWith('/vendor/') ? 'public, max-age=604800' : 'no-cache',      // fonts, icons and the emoji search engine rarely change
     // A silicon's tab is a sandboxed frame with no origin of its own, and fonts are only lent across origins when allowed.
     // The viewer's stage (web/open/stage.html) is one too, and loads its libraries from /vendor and /open.
@@ -735,9 +752,20 @@ function serveStatic(req, res, pathname) {
     'Referrer-Policy': 'same-origin',
     // The shell may only be framed by itself; silicon tabs are sandboxed frames inside it.
     // The viewer's stage draws files from strangers: it is sandboxed here too, whatever frames it
-    // (a developer's Beetle leaves this to the frame's own sandbox attribute).
-    'Content-Security-Policy': rel === '/open/stage.html' && !config.dev ? "sandbox allow-scripts; frame-ancestors 'self'" : "frame-ancestors 'self'",
+    // (a developer's Beetle leaves this to the frame's own sandbox attribute). So are the empty pages
+    // a sheet's JavaScript and a slide's HTML run in (web/open/sandbox, Calc's and Present's own).
+    'Content-Security-Policy': (rel === '/open/stage.html' || rel.startsWith('/open/sandbox/')) && !config.dev ? "sandbox allow-scripts; frame-ancestors 'self'" : "frame-ancestors 'self'",
   });
+}
+
+function serveFeatures(req, res, pathname, origin) {
+  const plain = pathname.endsWith('.md') || !/text\/html/.test(req.headers.accept || '');
+  const text = plain ? features.markdown({ origin }) : features.page(fs.readFileSync(path.join(config.webDir, 'all-features', 'index.html'), 'utf8'), origin, { guides: site.guideFor(), top: site.top('/all-features', auth.sessionOf(req)), foot: site.foot(auth.sessionOf(req)) });
+  res.writeHead(200, {
+    'Content-Type': plain ? 'text/markdown; charset=utf-8' : TYPES['.html'], 'Content-Length': Buffer.byteLength(text), 'Cache-Control': 'no-cache', Vary: 'Accept, Cookie',
+    'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'Content-Security-Policy': "frame-ancestors 'self'",
+  });
+  res.end(req.method === 'HEAD' ? undefined : text);
 }
 
 function readBody(req) {
@@ -768,7 +796,12 @@ async function handle(req, res) {
   const secure = req.headers['x-forwarded-proto'] === 'https';
   const origin = `${secure ? 'https' : 'http'}://${req.headers.host}`;
   const isApi = url.pathname.startsWith('/api/') || url.pathname.startsWith('/auth/');
+  // Everything Beetle can do (features.js): a page for people, plain text for a silicon that asks for it.
+  if (/^\/all-features(\.md|\/)?$/.test(url.pathname) && (req.method === 'GET' || req.method === 'HEAD')) return serveFeatures(req, res, url.pathname, origin);
+  // Beetle's site (site.js): "/" for whoever isn't signed in, the guides, the field notes. The rest is the app.
+  if (!isApi && site.serve(req, res, url, { origin, session: auth.sessionOf(req) })) return undefined;
   if (!isApi) return serveStatic(req, res, url.pathname);
+  res.setHeader('x-beetle-build', versions.build());
   const route = routes.find((r) => r.method === req.method && r.re.test(url.pathname));
   try {
     if (!route) throw notFound('No such endpoint.');
@@ -822,7 +855,7 @@ server.listen(config.port, config.bind, () => {
   console.log(`[beetle] http://${config.bind}:${config.port}  data: ${config.dataDir}${config.dev ? '  (dev mode: no sign-in, local only)' : ''}${config.fakeOmni ? '  (stand-in models)' : ''}`);
   if (!config.interpreter) console.log('[beetle] Silicon is not installed here yet: silicon-apps install silicon --yes');
   linkInterfaceApp();
-  sup.boot().then(() => home.warm()).catch((e) => console.error('[beetle] Could not start the silicons or warm Homes:', e));
+  sup.boot(() => updates.beforeStart(withDeployment)).then(() => { updates.start(); return home.warm(); }).catch((e) => console.error('[beetle] Could not start the silicons or warm Homes:', e));
   phone.boot();                   // pushes to the carbons' phones, for what comes while no page is open
 });
 

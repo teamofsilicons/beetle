@@ -5,12 +5,16 @@
 // kept (the browser's Cache storage) under an address that changes when the file does:
 //   a picture        the server's small one (`thumb`), else the picture itself drawn small
 //   a video          one frame from near its start: the browser reads only what it needs
-//   a PDF            its first page, drawn in the stage (a frame with no origin, as in the viewer)
+//   a PDF            Briefcase's own picture of it (`thumb`) when there is one, else its first page,
+//                    drawn in the stage (a frame with no origin, as in the viewer) from only the
+//                    parts of the file that page needs
 //   text, a table    its first lines or cells (`peek`: the server reads only the file's first 4 KB)
 // Anything else, anything too big, and anything that fails keeps its icon.
 
+import { files, answerPart, warmKind, sparing, WARM_MOST } from './open/files.js';
+
 const SIDE = 144;                          // pixels a side; a card shows it at 40, sharp on any screen
-const MOST = { image: 20e6, svg: 2e6, pdf: 12e6 };
+const MOST = { image: 20e6, svg: 2e6, pdf: 150e6 };
 const STORE = 'beetle-preview-1';
 const enc = encodeURIComponent;
 
@@ -64,12 +68,6 @@ async function small(blob, top = false) {
     await img.decode();
     return await square(img, img.naturalWidth, img.naturalHeight, top);
   } finally { URL.revokeObjectURL(url); }
-}
-async function bytes(src, most) {
-  const res = await fetch(src, { credentials: 'same-origin' });
-  if (!res.ok) throw new Error('not there');
-  if (Number(res.headers.get('content-length')) > most) { res.body?.cancel().catch(() => {}); throw new Error('too big'); }
-  return res.arrayBuffer();
 }
 
 function poster(src) {
@@ -140,12 +138,15 @@ function staged() {
   frame.setAttribute('aria-hidden', 'true');
   frame.tabIndex = -1;
   frame.style.cssText = 'position:fixed;left:0;bottom:0;width:2px;height:2px;border:0;opacity:0;pointer-events:none';
-  const mine = { frame, asks: new Map(), n: 0, idle: 0 };
+  const mine = { frame, asks: new Map(), loads: new Map(), n: 0, idle: 0 };
+  mine.want = (ask, from, to) => { if (from >= 0 && to > from) mine.loads.get(ask)?.(from, to); };
   mine.up = new Promise((ok, no) => {
     const wait = setTimeout(() => no(new Error('slow')), 20000);
     mine.hear = (e) => {
       if (e.source !== frame.contentWindow || e.data?.beetleStage !== 1) return;
       if (e.data.type === 'ready') { clearTimeout(wait); ok(); }
+      if (e.data.type === 'part') answerPart(frame, e.data);
+      if (e.data.type === 'want') mine.want?.(e.data.ask, e.data.from, e.data.to);
       if (e.data.type === 'small') { const done = mine.asks.get(e.data.ask); mine.asks.delete(e.data.ask); done?.(e.data.failed || !(e.data.buffer instanceof ArrayBuffer) ? null : new Blob([e.data.buffer], { type: 'image/jpeg' })); }
     };
     window.addEventListener('message', mine.hear);
@@ -163,7 +164,7 @@ function unstage() {
   stage.frame.remove();
   stage = null;
 }
-async function firstPage(buffer) {
+async function firstPage(load) {
   const s = staged();
   await s.up;
   clearTimeout(s.idle);
@@ -171,8 +172,11 @@ async function firstPage(buffer) {
   const blob = await new Promise((done) => {
     s.asks.set(ask, done);
     setTimeout(() => { if (s.asks.delete(ask)) done(null); }, 30000);
-    s.frame.contentWindow.postMessage({ beetleStage: 1, type: 'small', ask, file: { kind: 'pdf' }, buffer, width: 220 }, '*', [buffer]);
+    const say = (msg, more = []) => s.frame.contentWindow?.postMessage({ beetleStage: 1, ask, ...msg }, '*', more);
+    s.loads.set(ask, (from, to) => load.range(from, to).then((part) => { const buffer = part.slice().buffer; say({ type: 'bytes', from, buffer }, [buffer]); }, () => { if (s.asks.delete(ask)) done(null); }));
+    say({ type: 'small', file: { kind: 'pdf' }, feed: { length: load.total, whole: false }, width: 220 });
   });
+  s.loads.delete(ask);
   // The frame, and pdf.js in it, go once no card has asked for a while.
   s.idle = setTimeout(() => { if (stage === s && !s.asks.size) unstage(); }, 60000);
   return blob ? small(blob, true) : null;
@@ -182,16 +186,20 @@ async function firstPage(buffer) {
 async function draw(c) {
   const f = c.file;
   const size = Number.isFinite(c.size) ? c.size : null;
+  // The picture the service has of it, of whatever kind it is.
+  if (c.thumb && !/\.svg$/i.test(f.name || '')) {
+    const res = await fetch(c.thumb, { credentials: 'same-origin' }).catch(() => null);
+    if (res?.ok) { const made = await small(await res.blob(), f.kind !== 'image' && f.kind !== 'video').catch(() => null); if (made) return made; }
+  }
   if (f.kind === 'image') {
     const svg = /\.svg$/i.test(f.name || '');
-    if (c.thumb && !svg) { const res = await fetch(c.thumb, { credentials: 'same-origin' }); if (res.ok) return small(await res.blob()); }
     if (size === null || size > (svg ? MOST.svg : MOST.image)) return null;
-    const buffer = await bytes(f.src, svg ? MOST.svg : MOST.image);
+    const buffer = await files.get(f.src, { size, most: svg ? MOST.svg : MOST.image }).all();
     // A drawing is only ever shown as a picture, which runs nothing in it.
     return small(new Blob([buffer], { type: svg ? 'image/svg+xml' : f.mime && /^image\//.test(f.mime) ? f.mime : 'image/png' }));
   }
   if (f.kind === 'video') return poster(f.src);
-  if (f.kind === 'pdf') return size !== null && size <= MOST.pdf ? firstPage(await bytes(f.src, MOST.pdf)) : null;
+  if (f.kind === 'pdf') return size && size <= MOST.pdf ? firstPage(files.get(f.src, { size, most: MOST.pdf })) : null;
   if (c.peek) return page(await json(c.peek));
   return null;
 }
@@ -218,6 +226,18 @@ export function cardPreview(link) {
   return made.get(key);
 }
 
+// A pointer rests on the card of `link`: what opens it, and the file itself when it isn't big, are
+// fetched now, so the press finds them here. Only a Briefcase file, and nothing on a connection
+// that is paid for by the byte.
+let warming = 0;
+export async function cardWarm(link) {
+  if (sparing() || warming >= 2) return;
+  const c = await cardOf(link).catch(() => null);
+  if (c?.kind !== 'briefcase' || !c.file || c.needs || c.missing || c.access) return;
+  warmKind(c.file.kind);
+  if (c.size && c.size <= WARM_MOST && !['video', 'audio', 'unknown'].includes(c.file.kind)) { warming += 1; files.warm(c.file.src, { size: c.size }).finally(() => { warming -= 1; }); }
+}
+
 function hand(url, name) {
   const a = Object.assign(document.createElement('a'), { href: url, download: name || '' });
   document.body.append(a);
@@ -229,6 +249,14 @@ function hand(url, name) {
 export async function cardSave(link) {
   const c = await cardOf(link);
   if (!c?.download || c.missing) throw new Error(c?.missing ? 'That file isn’t there any more, or it wasn’t shared with you.' : 'Beetle can’t download that.');
+  // Opened a moment ago: it is here already.
+  const had = c.file?.src && files.had(c.file.src);
+  if (had) {
+    const url = URL.createObjectURL(new Blob([had.buf], { type: 'application/octet-stream' }));
+    hand(url, c.file.name || c.title || 'file');
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    return true;
+  }
   let res;
   try { res = await fetch(c.download, { credentials: 'same-origin' }); } catch { throw new Error('Beetle could not be reached.'); }
   if (!res.ok) {

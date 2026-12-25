@@ -1,0 +1,117 @@
+/* Video in a call (call-video.js). The call's own look is in styles.css; this only adds to it, by what its box says:
+   data-own (your camera is on), data-video (somebody else's is), data-quiet (the controls are away). */
+.call-stage, .call-pip { display: none; }
+.call .call-cam[hidden], .call-self[hidden] { display: none; }
+
+/* ---------- your own picture, in a corner ---------- */
+.call-self { --shape: 1.333; position: absolute; z-index: 3; width: clamp(96px, 16vw, 200px); max-height: 40%; aspect-ratio: var(--shape); overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-container); background: var(--surface-muted); box-shadow: var(--shadow-raised); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.call-self[data-corner^="top"] { top: calc(62px + env(safe-area-inset-top)); }
+.call-self[data-corner^="bottom"] { bottom: calc(var(--call-low, 14px) + env(safe-area-inset-bottom)); transition: bottom var(--duration-standard) var(--ease-standard); }
+.call-self[data-corner$="left"] { left: calc(14px + env(safe-area-inset-left)); }
+.call-self[data-corner$="right"] { right: calc(14px + env(safe-area-inset-right)); }
+.call-self[data-dragging] { cursor: grabbing; box-shadow: var(--shadow-floating); }
+.call-self:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.call-own { display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+.call-own[data-mirrored] { transform: scaleX(-1); }
+.call-self[data-waiting] .call-own { visibility: hidden; }
+.call-self-wait { position: absolute; inset: 0; display: none; place-items: center; color: var(--text-muted); font-size: 22px; }
+.call-self[data-waiting] .call-self-wait { display: grid; animation: person-ringing 1.6s var(--ease-standard) infinite; }
+.call-self .call-other { position: absolute; right: 6px; bottom: 6px; width: 30px; height: 30px; font-size: 16px; }
+.call-self[data-waiting] .call-other, .call-other[hidden] { display: none; }
+
+/* A silicon hears the call and sees nothing of it. */
+.call-blind { color: var(--text-secondary); font-size: 13px; }
+.call-blind:empty, .call-unrecorded { display: none; }
+@media (min-width: 640px) {
+  .call[data-video] .call-unrecorded, .call[data-own] .call-unrecorded { display: inline; }
+  .call-unrecorded::before { content: "·"; margin-right: 8px; }
+}
+
+/* ---------- somebody's picture: the whole screen ---------- */
+.call[data-video] .call-stage { display: flex; }
+.call[data-video]:not(.mini) { --call-low: 112px; justify-content: flex-end; gap: 10px; padding: 14px calc(14px + env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left)); overflow: hidden; background: var(--canvas); }
+.call[data-video][data-quiet] { --call-low: 48px; }
+.call[data-video]:not(.mini) .call-stage { position: absolute; inset: 0; z-index: 0; flex-wrap: wrap; align-content: center; justify-content: center; gap: 8px; }
+/* Several: under the line at the top and above the one at the foot, so no name is ever covered. */
+.call[data-video]:not(.mini) .call-stage:not([data-count="1"]) { padding: calc(60px + env(safe-area-inset-top)) calc(8px + env(safe-area-inset-right)) calc(44px + env(safe-area-inset-bottom)) calc(8px + env(safe-area-inset-left)); }
+.call[data-video]:has(.call-stage:not([data-count="1"])) .call-self[data-corner^="top"] { top: calc(68px + env(safe-area-inset-top)); }
+.call[data-video]:has(.call-stage:not([data-count="1"])) .call-self[data-corner$="left"] { left: calc(16px + env(safe-area-inset-left)); }
+.call[data-video]:has(.call-stage:not([data-count="1"])) .call-self[data-corner$="right"] { right: calc(16px + env(safe-area-inset-right)); }
+.call-stage[data-scrolls] { align-content: flex-start !important; overflow-y: auto; }
+
+.call-tile { position: relative; flex: none; width: var(--tile-w, 100%); height: var(--tile-h, 100%); overflow: hidden; container: call-tile / size; border-radius: var(--radius-container); background: color-mix(in oklab, var(--av-1) 9%, var(--surface-muted)); }
+.call-tile[hidden] { display: none; }
+.call-stage[data-count="1"] .call-tile { width: 100%; height: 100%; border-radius: 0; }
+.call-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity var(--duration-fast) var(--ease-standard); }
+.call-tile[data-camera][data-playing] .call-video { opacity: 1; }
+/* A picture held upright in a wide place would lose the face: it is shown whole. */
+@container call-tile (min-aspect-ratio: 1 / 1) { .call-tile[data-upright] .call-video { object-fit: contain; } }
+.call-face { position: absolute; inset: 0; display: grid; place-items: center; }
+.call-face .call-ring { margin: 0; }
+.call-tile[data-camera][data-playing] .call-face { visibility: hidden; }
+@container call-tile (max-height: 150px) { .call-face .avatar.xl { width: 48px; height: 48px; font-size: 17px; } }
+.call-name { position: absolute; top: 8px; left: 8px; max-width: calc(100% - 16px); padding: 4px 8px; overflow: hidden; border-radius: var(--radius-control); background: var(--surface); font-size: 13px; font-weight: 500; line-height: 1.3; white-space: nowrap; text-overflow: ellipsis; }
+.call-stage[data-count="1"] .call-name { display: none; }
+.call-tile::after { content: ""; position: absolute; inset: 0; border: 2px solid transparent; border-radius: inherit; pointer-events: none; transition: border-color var(--duration-fast) var(--ease-standard); }
+.call-stage:not([data-count="1"]) .call-tile[data-speaking]::after { border-color: var(--accent); }
+
+/* What is over the picture. The name and the clock are one small line at the top. */
+.call[data-video]:not(.mini) > .call-ring { display: none; }
+.call[data-video]:not(.mini) .call-min { top: calc(12px + env(safe-area-inset-top)); left: calc(14px + env(safe-area-inset-left)); z-index: 2; border-color: var(--border); background: var(--surface); color: var(--foreground); }
+.call[data-video]:not(.mini) .call-pip:not([hidden]) { position: absolute; z-index: 2; top: calc(12px + env(safe-area-inset-top)); left: calc(56px + env(safe-area-inset-left)); display: inline-flex; }
+.call[data-video]:not(.mini) .call-who { --from: 56px; position: absolute; z-index: 1; top: calc(12px + env(safe-area-inset-top)); left: calc(var(--from) + env(safe-area-inset-left)); display: flex; align-items: center; gap: 8px; max-width: calc(100% - var(--from) - 14px); height: 36px; padding: 0 12px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); font-size: 14px; white-space: nowrap; transition: left var(--duration-standard) var(--ease-standard); }
+.call[data-video]:not(.mini):has(.call-pip:not([hidden])) .call-who { --from: 98px; }
+.call[data-video][data-quiet] .call-who { left: calc(14px + env(safe-area-inset-left)) !important; }
+.call[data-video]:not(.mini) h2 { display: block; min-width: 0; overflow: hidden; font-size: 14px; font-weight: 600; line-height: 1.3; white-space: nowrap; text-overflow: ellipsis; }
+.call[data-video]:not(.mini) .phase, .call[data-video]:not(.mini) .call-time { min-height: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; }
+/* On the call, the clock says enough. */
+.call[data-video][data-phase="speaking"]:not(.mini) .phase:has(~ .call-time:not(:empty)) { display: none; }
+/* Who is on it has a tile: here only who it still rings. */
+.call[data-video]:not(.mini) .call-people { flex-wrap: nowrap; }
+.call[data-video]:not(.mini) .call-person[data-state="on"] { display: none; }
+.call[data-video]:not(.mini) .call-people:not(:has([data-state="ringing"])) { display: none; }
+.call[data-video]:not(.mini) .call-people .avatar.sm { width: 24px; height: 24px; font-size: 10px; }
+.call[data-video]:not(.mini) .heard { position: fixed; z-index: 1; bottom: calc(var(--call-low) + env(safe-area-inset-bottom)); left: 50%; width: max-content; max-width: min(560px, calc(100vw - 28px)); min-height: 0; padding: 8px 12px; border-radius: var(--radius-control); background: var(--surface); font-size: 15px; line-height: 1.4; text-wrap: pretty; translate: -50% 0; opacity: 0; pointer-events: none; transition: opacity var(--duration-standard) var(--ease-standard), bottom var(--duration-standard) var(--ease-standard); }
+.call[data-video]:not(.mini) .heard[data-fresh]:not(:empty), .call[data-video]:not(.mini) .heard.them:not(:empty) { opacity: 1; }
+.call[data-video][data-trouble]:not(.mini) .heard:not(.them) { opacity: 0; }
+.call[data-video]:not(.mini) .call-actions, .call[data-video]:not(.mini) .call-foot, .call[data-video]:not(.mini) .call-blind { position: relative; z-index: 2; margin: 0; }
+.call[data-video]:not(.mini) .call-actions .btn { box-shadow: var(--shadow-raised); }
+.call[data-video]:not(.mini) .call-foot, .call[data-video]:not(.mini) .call-blind { padding: 4px 10px; border-radius: var(--radius-control); background: var(--surface); color: var(--text-secondary); font-size: 12.5px; }
+.call[data-video]:not(.mini):has(.call-blind:not(:empty)) { --call-low: 148px; }
+.call[data-video][data-quiet]:has(.call-blind:not(:empty)) { --call-low: 84px; }
+
+.call[data-video] .call-actions, .call[data-video] .call-min, .call[data-video] .call-pip, .call-self .call-other { transition: opacity var(--duration-standard) var(--ease-standard), background-color var(--duration-fast) var(--ease-standard); }
+.call[data-quiet] .call-actions, .call[data-quiet] .call-min, .call[data-quiet] .call-pip, .call[data-quiet] .call-other { opacity: 0; pointer-events: none; }
+/* Away, they leave their place to what is under them. */
+.call[data-video][data-quiet]:not(.mini) .call-actions { position: absolute; bottom: calc(44px + env(safe-area-inset-bottom)); }
+
+/* On a phone's width: the buttons as icons, so they stay on one line. */
+@media (max-width: 560px) {
+  .call[data-video]:not(.mini) .call-actions { flex-wrap: nowrap; gap: 14px; }
+  .call[data-video]:not(.mini) .call-actions .btn { width: 52px; height: 52px; padding: 0; font-size: 22px; }
+  .call[data-video]:not(.mini) .call-actions .lbl { display: none; }
+  .call[data-video]:not(.mini) { --call-low: 124px; }
+  .call[data-video]:not(.mini):has(.call-blind:not(:empty)) { --call-low: 160px; }
+}
+
+/* A call as it always was, with one button more: on a phone the three of them still take one line. */
+@media (max-width: 420px) {
+  .call:not([data-video]):not(.mini):has(.call-cam:not([hidden])) .call-actions { gap: 8px; }
+  .call:not([data-video]):not(.mini):has(.call-cam:not([hidden])) .call-actions .btn { padding-inline: 11px; }
+}
+
+/* ---------- made small: the other person, over the same line as always ---------- */
+.call.mini .call-self, .call.mini .call-blind, .call.mini .call-cam { display: none; }
+.call.mini[data-own] .call-cam { display: inline-flex; }
+.call.mini[data-video]:not([data-pip]) { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding: 0 0 8px; overflow: hidden; }
+.call.mini[data-video]:not([data-pip]) .call-stage { grid-column: 1 / -1; aspect-ratio: 16 / 10; }
+.call.mini[data-video]:not([data-pip]) > .call-ring { display: none; }
+.call.mini[data-video]:not([data-pip]) .call-who { padding-left: 12px; }
+.call.mini[data-video]:not([data-pip]) .call-actions { padding-right: 8px; }
+/* The picture is over everything already, on its own: the card is the line alone. It keeps its size, which is how
+   large it is asked for. */
+.call.mini[data-pip] { overflow: hidden; }
+.call.mini[data-pip] .call-stage { position: absolute; top: 0; left: 0; width: 640px; height: 360px; opacity: 0; pointer-events: none; }
+
+/* ---------- a video call coming in: two ways to take it ---------- */
+.ringing .btn[hidden] { display: none; }

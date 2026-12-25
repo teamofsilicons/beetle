@@ -13,6 +13,7 @@ import * as reactions from './reactions.js';
 import * as media from './media.js';
 import * as briefcase from './briefcase.js';
 import * as social from './social.js';
+import * as contacts from './contacts.js';
 import { safe } from './records.js';
 import * as sandbox from './sandbox.js';
 import * as silicons from './silicons.js';
@@ -35,7 +36,7 @@ const LABEL = { gif: 'GIF', image: 'Photo', video: 'Video', audio: 'Audio', link
 export const labelOf = (attachments) => {
   const a = (attachments || [])[0];
   if (!a) return '';
-  return a.voice ? 'Voice note' : LABEL[a.kind] || 'File';
+  return a.voice ? 'Voice note' : a.sticker ? a.name : LABEL[a.kind] || 'File';
 };
 
 // A quote carries only the links of what was attached, so their kind is read from the link.
@@ -48,7 +49,7 @@ function guessLabel(content) {
 
 // What a message answers, as the bubble above it shows it: who said it and how it began. `page`
 // holds the messages read with it, where the original says more than DM's quote of it does.
-function replyOf(r, page) {
+function replyOf(session, r, page) {
   const code = r?.['message-id'];
   if (!code) return null;
   const original = page?.get(code) || null;
@@ -57,8 +58,12 @@ function replyOf(r, page) {
   const who = r.sender || original?.sender || {};
   const words = kindOf(who) === 'silicon' ? unmark(content?.message) : content?.message;
   const text = gone ? '' : snippet(words) || (original ? labelOf(media.fromDm(original)) : guessLabel(content));
-  return { id: `dm-${code}`, code, from: { id: who.id || '', name: who.display_name || who.id || '', kind: kindOf(who) }, text, gone };
+  return { id: `dm-${code}`, code, from: { id: who.id || '', name: contacts.nameOf(session, who) || who.display_name || who.id || '', kind: kindOf(who) }, text, gone };
 }
+
+// A message pinned for everyone in its chat: { by, at }, else null. Silicon DM says when it was
+// pinned and not who by, so `by` is null until it does.
+const pinnedOf = (m) => (m.pinned ? { by: m.pinned_by?.id ? { id: m.pinned_by.id, name: m.pinned_by.display_name || m.pinned_by.id } : null, at: m.pinned_at || null } : null);
 
 // Where one of the carbon's own messages has got to: sent, on their devices, or read.
 const receiptsOf = (m) => ({
@@ -99,12 +104,13 @@ export function entryOf(session, m, { silicon = false, page = null } = {}) {
   const text = m.message || '';
   if (!text && !attachments.length) return null;
   const pfp = webLink(m.sender?.pfp_url) ? realPhoto(m.sender.pfp_url) : null;
-  const reply = replyOf(m.reply, page);
+  const reply = replyOf(session, m.reply, page);
   const nonce = nonceOf(m);
   const forwarded = forwardedOf(m);
   return {
     id: `dm-${m['message-id']}`, code: m['message-id'], role: own ? 'user' : silicon ? 'silicon' : 'other', text, at: m.created_at, steps: [],
-    from: { id: m.sender?.id || '', name: m.sender?.display_name || m.sender?.id || '', pfp, kind: kindOf(m.sender) },
+    from: { id: m.sender?.id || '', name: contacts.nameOf(session, m.sender) || m.sender?.display_name || m.sender?.id || '', pfp, kind: kindOf(m.sender) },
+    pinned: pinnedOf(m),
     ...(attachments.length ? { attachments } : {}),
     ...(m.updated_at && m.history?.length ? { edited: true, edited_at: m.updated_at } : {}),
     ...(reply ? { reply } : {}),
@@ -127,15 +133,15 @@ export function reactionsOf(session, m) {
     const me = (a) => (a?.uuid && a.uuid === session.account.uuid) || a?.id === session.account.id;
     return {
       emoji: String(r.emoji), count: Number(r.count) || who.length || 1, mine: who.some(me),
-      names: who.map((a) => (me(a) ? 'You' : a?.display_name || a?.id || '')).filter(Boolean),
-      who: who.filter((a) => a?.id).slice(0, 50).map((a) => reactorOf(a, me(a))),
+      names: who.map((a) => (me(a) ? 'You' : contacts.nameOf(session, a) || a?.display_name || a?.id || '')).filter(Boolean),
+      who: who.filter((a) => a?.id).slice(0, 50).map((a) => reactorOf(a, me(a), contacts.nameOf(session, a))),
       ...(webLink(r.image_url) ? { image: r.image_url } : {}),
     };
   });
 }
 // One who reacted, with the face the chat shows for them (a silicon here that Beetle drew: its seed).
-function reactorOf(a, me) {
-  const out = { id: a.id, name: a.display_name || a.id, kind: kindOf(a), uuid: a.uuid || null, pfp: webLink(a.pfp_url) ? realPhoto(a.pfp_url) : null, ...(me ? { me: true } : {}) };
+function reactorOf(a, me, saved = '') {
+  const out = { id: a.id, name: saved || a.display_name || a.id, kind: kindOf(a), uuid: a.uuid || null, pfp: webLink(a.pfp_url) ? realPhoto(a.pfp_url) : null, ...(me ? { me: true } : {}) };
   if (out.kind !== 'silicon') return out;
   try {
     const handle = String(a.id).replace(/^si:/, '');
@@ -171,7 +177,7 @@ export function compare(seen, session, m, opts) {
     if (was === '') return null;
     return m.deleted_at || was ? { gone: true, id: `dm-${code}` } : null;
   }
-  const is = JSON.stringify([entry.text, entry.attachments || null, entry.reply || null]);
+  const is = JSON.stringify([entry.text, entry.attachments || null, entry.reply || null, entry.pinned?.at || !!entry.pinned]);
   if (was === is) return null;
   seen.set(code, is);
   if (seen.size > 500) seen.delete(seen.keys().next().value);
@@ -183,7 +189,8 @@ export function contentOf(session, text, attachments, scope) {
   text = String(text || '').trim();
   if (text.length > 40000) throw new HttpError(400, 'too_long', 'That message is too long (40,000 characters at most).');
   const got = media.accept(attachments, session, scope);
-  if (!text && !got.files.length && !got.gif) throw new HttpError(400, 'empty', 'Write something first.');
+  if (got.sticker && (text || got.files.length || got.gif)) throw new HttpError(400, 'sticker_alone', 'A sticker is sent by itself.');
+  if (!text && !got.files.length && !got.gif && !got.sticker) throw new HttpError(400, 'empty', 'Write something first.');
   return { text, ...got };
 }
 
@@ -210,7 +217,7 @@ export async function historyPage(session, conversation, opts, { peek = false, b
   return { entries, older: next || null };
 }
 export const history = async (session, conversation, opts, how) => (await historyPage(session, conversation, opts, how)).entries;
-const cursorOf = (v) => {
+export const cursorOf = (v) => {
   v = String(v ?? '');
   if (v.length > 1000 || /[\s\x00-\x1f]/.test(v)) throw bad('That place in the chat can’t be found.');
   return v;
@@ -360,7 +367,7 @@ export async function say(session, conversation, { text, attachments, replyTo, n
   const content = contentOf(session, text, attachments, opts?.target || `chat:${conversation}`);
   const reply = dmReply(replyTo);
   const once = cleanNonce(nonce);
-  const data = { message: content.text, ...media.forDm(content), ...(reply ? { reply } : {}), ...(once ? { metadata: { beetle: { nonce: once } } } : {}) };
+  const data = { ...(content.sticker ? {} : { message: content.text }), ...media.forDm(content), ...(reply ? { reply } : {}), ...(once ? { metadata: { beetle: { nonce: once } } } : {}) };
   const key = sendKey(session, conversation, once);
   let going = once ? onTheWay.get(key) : null;
   if (!going) {
@@ -389,6 +396,7 @@ const hashed = (...parts) => crypto.createHash('sha256').update(parts.join('|'))
 // What a message is made of, in the shape DM takes to send it again: its words, files, voice note
 // and GIF. A Briefcase link can require a separate grant.
 export function carry(m) {
+  if (m.sticker?.id) return { sticker: { id: m.sticker.id } };
   const data = { message: m.message || '' };
   const files = (Array.isArray(m.attachment_details) ? m.attachment_details : []).filter((d) => d.kind === 'attachment' && webLink(d.url));
   // How it is laid out goes with it: an edit or a forward that left it out would lose it.
@@ -402,7 +410,7 @@ export function carry(m) {
   if (m.gif?.url && m.gif.provider_id) data.gif = { provider_id: m.gif.provider_id, url: m.gif.url, ...(m.gif.preview_url ? { preview_url: m.gif.preview_url } : {}), ...(m.gif.title ? { title: m.gif.title } : {}), ...(m.gif.width > 0 && m.gif.height > 0 ? { width: m.gif.width, height: m.gif.height } : {}) };
   return data;
 }
-const hasContent = (data) => !!(data.message || data.attachments?.length || data.voice || data.gif);
+const hasContent = (data) => !!(data.message || data.attachments?.length || data.voice || data.gif || data.sticker);
 
 // The messages `codes` of one conversation, as DM holds them now, oldest first.
 async function originals(session, conversation, codes) {
@@ -495,6 +503,21 @@ export async function remove(session, conversation, code) {
   return { ok: true, id: `dm-${code}` };
 }
 
+// Pins a message for everyone in the chat, or takes its pin off: { entry }, as it is now. Anyone in
+// the chat may. Everyone's open pages are handed the message again, as after an edit.
+export async function pin(session, conversation, code, on, opts) {
+  code = codeOf(code);
+  let m;
+  try { m = await (on ? dm.pin : dm.unpin)(session, conversation, code, `beetle-pin-${id(12)}`); } catch (e) {
+    if (e.status === 409 || e.status === 410) throw new HttpError(404, 'not_found', 'That message was deleted.');
+    throw e;
+  }
+  if (!m?.['message-id']) m = await dm.message(session, conversation, code);
+  const entry = entryOf(session, m, opts);
+  if (!entry) throw new HttpError(404, 'not_found', 'That message was deleted.');
+  return { entry };
+}
+
 // A message as Silicon DM holds it, for "Inspect".
 export const raw = async (session, conversation, code) => dm.message(session, conversation, codeOf(code));
 
@@ -557,8 +580,8 @@ export function follow(session, conversation, send, opts) {
       const mark = JSON.stringify(shown);
       if (got) {
         // DM hands a message over again when someone reacts to it: one not shown here before is
-        // still not a new one when it carries reactions, or is older than what came already.
-        const again = got.changed || (unseen && (shown.length > 0 || (!!newest && String(m.created_at || '') < newest)));
+        // still not a new one when it carries reactions, is pinned, or is older than what came already.
+        const again = got.changed || (unseen && (shown.length > 0 || !!m.pinned || (!!newest && String(m.created_at || '') < newest)));
         if (!again && String(m.created_at || '') > newest) newest = String(m.created_at || '');
         reacted.set(e.message_id, mark);
         if (reacted.size > 500) reacted.delete(reacted.keys().next().value);
@@ -590,7 +613,7 @@ export function follow(session, conversation, send, opts) {
 // ---------- chats with people and groups ----------
 
 export const enabled = (session) => dm.available(session);
-export const needsDm = () => new HttpError(409, 'dm_unavailable', 'Chats with people go through Silicon DM, and this Beetle is not signed in to it for you.', 'Sign out and in again, and allow Silicon DM when Silicon Accounts asks.');
+export const needsDm = () => new HttpError(409, 'dm_unavailable', 'Chats with people go through Silicon DM, and this Beetle is not signed in to it for you.', 'Sign in again and allow Silicon DM when Silicon Accounts asks.');
 
 // ---------- a silicon reached without DM ----------
 // Beetle's own channel carries text only. What was attached, and the message a reply answers, are
@@ -674,6 +697,7 @@ export function localSay(handle, session, { text, attachments, replyTo, nonce },
 async function sendLocal(handle, session, { text, attachments, replyTo, nonce }, model) {
   const target = `si:${handle}`;
   const content = contentOf(session, text, attachments, target);
+  if (content.sticker) throw new HttpError(409, 'dm_unavailable', 'Stickers come from Silicon DM, and this chat isn’t on it.');
   const reply = replyTo ? localReply(handle, session, replyTo) : null;
   await shareFiles(session, content.files.filter((p) => p.k === 'briefcase'), target);
   const quote = reply ? `> ${reply.from.name}: ${reply.text}` : '';

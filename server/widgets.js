@@ -130,7 +130,7 @@ const TEXT_SIZES = { xs: 11, s: 13, m: 15, l: 20, xl: 28, xxl: 40 };
 const KINDS = ['col', 'row', 'stack', 'grid', 'pages', 'text', 'countdown', 'icon', 'image', 'progress', 'chart', 'check', 'button', 'spacer', 'divider'];
 const KIND_ALIASES = { column: 'col', vstack: 'col', hstack: 'row', zstack: 'stack', layer: 'stack', carousel: 'pages', pager: 'pages', label: 'text', timer: 'countdown', img: 'image', picture: 'image', bar: 'progress', ring: 'progress', gauge: 'progress', graph: 'chart', sparkline: 'chart', checkbox: 'check', tick: 'check', todo: 'check', space: 'spacer', line: 'divider', rule: 'divider' };
 
-function colour(v, where) {
+export function colour(v, where) {
   if (v === undefined || v === null || v === '') return null;
   const c = String(v).trim().toLowerCase();
   if (TONES.includes(c) || INKS.includes(c)) return c;
@@ -162,8 +162,13 @@ function textSize(v, where) {
 }
 
 // One part of a design and everything in it, checked and tidied. `ctx` counts the parts and keeps
-// the ids of what can be tapped (a tick, a tap name them).
+// the ids of what can be tapped (a tick, a tap name them). `ctx.extra` is a chat's own parts and what
+// it adds to these (interface-standard.js); a widget has none.
 function nodeOf(raw, ctx, depth, where) {
+  const node = partOf(raw, ctx, depth, where);
+  return ctx.extra ? ctx.extra.after(node, raw, where, ctx) : node;
+}
+function partOf(raw, ctx, depth, where) {
   if (typeof raw === 'string' || typeof raw === 'number') raw = { type: 'text', text: String(raw) };
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw bad(`A part of a design is { "type": …, … } or plain words (${where}).`);
   if (depth > LIMIT.depth) throw bad(`A design nests ${LIMIT.depth} deep at most (${where}).`);
@@ -172,7 +177,8 @@ function nodeOf(raw, ctx, depth, where) {
   let type = String(raw.type ?? (Array.isArray(raw.children) ? 'col' : raw.text !== undefined ? 'text' : '')).trim().toLowerCase();
   const said = type;
   type = KIND_ALIASES[type] || type;
-  if (!KINDS.includes(type)) throw bad(`“${raw.type ?? ''}” is not a part of a design (${where}).`, `Parts: ${KINDS.join(', ')}.`);
+  const more = ctx.extra?.kinds || [];
+  if (!KINDS.includes(type) && !more.includes(type)) throw bad(`“${raw.type ?? ''}” is not a part of a design (${where}).`, `Parts: ${[...KINDS, ...more].join(', ')}.`);
   const at = `${where} › ${type}`;
   const kids = (min = 0, max = 60) => {
     const list = raw.children ?? raw.items ?? [];
@@ -202,6 +208,7 @@ function nodeOf(raw, ctx, depth, where) {
     size: textSize(raw.size, at), weight: oneOf(raw.weight, ['regular', 'medium', 'bold'], 'weight', at), color: colour(raw.color ?? raw.colour ?? raw.tone, at),
     align: oneOf(raw.align, ['start', 'center', 'end'], 'way to align', at),
   });
+  if (more.includes(type)) return ctx.extra.part(type, raw, { at, kids, named, ctx });
   switch (type) {
     case 'col': case 'row': case 'stack': {
       // A box that is tapped tells its silicon, like a button, under the id it names.
@@ -277,8 +284,8 @@ function nodeOf(raw, ctx, depth, where) {
 }
 
 // A whole design: one tree, counted on its own (the same tick box may be in each size's).
-export function layoutOf(raw, { tz = 'UTC', moment } = {}, where = 'layout') {
-  const ctx = { count: 0, ids: new Set(), checks: new Set(), taps: new Map(), tz, moment };
+export function layoutOf(raw, { tz = 'UTC', moment, extra = null } = {}, where = 'layout') {
+  const ctx = { count: 0, ids: new Set(), checks: new Set(), taps: new Map(), tz, moment, extra };
   const tree = nodeOf(raw, ctx, 1, where);
   return { tree, checks: ctx.checks, taps: ctx.taps };
 }

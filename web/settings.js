@@ -1,12 +1,14 @@
 // A silicon's settings. Its custodian can change its name, photo and description, its apps, its
-// models, and the managed DNA entries each mind reads. The selected base and genes stay fixed.
+// models, and under Advanced what each mind reads: its prompts, DNA and genes.
 // The shell calls settingsPage(ctx, main, s, section) with
 // ctx = { me, home, silicons, go, events, onLeave, patch, dropped, share(s) }.
 import { api, h, icon, avatar, toast, oops, spinner, field, modal, debounce, ago } from './ui.js';
 import { photoPicker, uploadPhoto, newAvatarSeed, appName, APP_WORDS } from './create.js';
 import { providerIcon } from './home.js';
 import { logsPanel } from './logs.js';
-import { modelControls, optionSummary } from './model-options.js';
+import { KINDS, firstUp, modelControls, modelSelect, optionSummary } from './model-options.js';
+import { askScope } from './model-scope.js';
+import { hostStore, mindWords, mindsEditor } from './minds.js';
 
 const enc = encodeURIComponent;
 const url = (s) => `/api/silicons/${enc(s.handle)}`;
@@ -15,25 +17,15 @@ const saying = (e) => (e.hint ? `${e.message} ${e.hint}` : e.message || String(e
 const SECTIONS = [
   ['general', 'General', 'identification-card'],
   ['models', 'Models', 'brain'],
-  ['dna', 'DNA', 'file-code'],
   ['apps', 'Apps', 'squares-four'],
   ['share', 'Share', 'share-network'],
-  ['info', 'Info', 'info'],
-  ['logs', 'Logs', 'terminal-window'],
+  // Behind "Advanced", which stays open while one of them is.
+  ['dna', 'Prompts and DNA', 'file-code', true],
+  ['info', 'Info', 'info', true],
+  ['logs', 'Logs', 'terminal-window', true],
 ];
+let advancedOpen = false;
 const STATE_WORD = { running: 'Running', starting: 'Starting', paused: 'Paused', stopped: 'Stopped', crashed: 'Stopped unexpectedly' };
-// What each mind of a Classic silicon does, for people who have never heard the word "isi".
-// The first words are the row's title; the rest shows on hover.
-const MINDS = {
-  intuit: ['Talks with you', 'Reads every message and answers. Quick by default.'],
-  advisor: ['Thinks things through', 'Called in for hard questions and plans. Careful by default.'],
-  worker: ['Does the work', 'Runs tasks from start to end: files, code, the web.'],
-  main: ['Its one mind', 'Talks with you and does the work.'],
-};
-const KINDS = {
-  fast: 'Fast', code: 'Good at code', research: 'Careful and thorough', design: 'Good at design', economy: 'Cheapest that does the job', 'open-weight': 'Open models only',
-  general: 'General', writing: 'Writing', gpt: 'GPT', gemini: 'Gemini', claude: 'Claude',
-};
 
 function switchBox(on, onChange, { disabled = false, label = '' } = {}) {
   const input = h('input', { type: 'checkbox', checked: on, disabled, 'aria-label': label });
@@ -74,6 +66,7 @@ export async function settingsPage(ctx, main, s, section = '') {
   async function applyNow(btn) {
     btn.disabled = true;
     btn.replaceChildren(h('span', { class: 'spin' }), 'Restarting');
+    await e.beforeApply?.();                               // text still being typed goes with it
     try {
       const r = await api(`${url(e.s)}/deploy`, { method: 'POST', body: {} });
       if (!r.ok) {
@@ -90,15 +83,23 @@ export async function settingsPage(ctx, main, s, section = '') {
     drawBar();
   }
 
+  if (SECTIONS.find(([id]) => id === current)[3]) advancedOpen = true;
+  const tab = ([id, label, ic, deep]) => h('button', {
+    class: 'nav-item', type: 'button', 'aria-current': id === current ? 'page' : null, 'data-deep': deep || null, hidden: deep && !advancedOpen,
+    onclick: () => (id === 'share' ? ctx.share(e.s) : ctx.go(`#/s/${e.s.handle}/settings/${id}`)),
+  }, icon(ic), label);
+  const more = h('button', { class: 'nav-item more', type: 'button', 'aria-expanded': String(advancedOpen), onclick: () => {
+    advancedOpen = !advancedOpen;
+    more.setAttribute('aria-expanded', String(advancedOpen));
+    for (const b of nav.querySelectorAll('[data-deep]')) b.hidden = !advancedOpen;
+    if (advancedOpen) nav.querySelector('[data-deep]').scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  } }, icon('caret-down'), 'Advanced');
   const nav = h('nav', { class: 'settings-nav', 'aria-label': 'Settings' },
     h('button', { class: 'nav-item back', type: 'button', onclick: () => ctx.go(`#/s/${e.s.handle}`) }, icon('caret-left'), 'Back to chat'),
     who,
     // On a narrow screen the sections are one row that scrolls sideways on its own, so the way
     // back beside it never scrolls out of reach.
-    h('div', { class: 'settings-tabs' }, SECTIONS.map(([id, label, ic]) => h('button', {
-      class: 'nav-item', type: 'button', 'aria-current': id === current ? 'page' : null,
-      onclick: () => (id === 'share' ? ctx.share(e.s) : ctx.go(`#/s/${e.s.handle}/settings/${id}`)),
-    }, icon(ic), label))));
+    h('div', { class: 'settings-tabs' }, SECTIONS.filter((x) => !x[3]).map(tab), more, SECTIONS.filter((x) => x[3]).map(tab)));
   main.replaceChildren(h('div', { class: 'settings' }, nav, h('div', { class: 'settings-body' }, bar, body)));
   // Keep the open section in view (in that row, on a narrow screen).
   nav.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -109,7 +110,7 @@ export async function settingsPage(ctx, main, s, section = '') {
   function draw() {
     if (current === 'general') body.replaceChildren(head('General'), general(e));
     else if (current === 'models') body.replaceChildren(head('Models'), models(e));
-    else if (current === 'dna') body.replaceChildren(head('DNA'), dna(e));
+    else if (current === 'dna') body.replaceChildren(head('Prompts and DNA'), dna(e));
     else if (current === 'apps') body.replaceChildren(head('Apps'), apps(e));
     else if (current === 'info') body.replaceChildren(head('Info'), info(e));
     else if (current === 'logs') body.replaceChildren(head('Logs'), logsPanel(e));
@@ -118,8 +119,8 @@ export async function settingsPage(ctx, main, s, section = '') {
   draw();
   // Its state changes while the page is open.
   ctx.onLeave(ctx.events(e.s.handle, (ev) => {
-    if (ev.type !== 'status') return;
-    e.s.status = ev.status;
+    if (ev.type !== 'status' && ev.type !== 'doing') return;
+    e.s.status = ev.type === 'doing' ? { ...e.s.status, doing: ev.doing } : ev.status;
     body.querySelector('[data-live="status"]')?.replaceWith(statusLine(e));
   }));
 }
@@ -127,8 +128,9 @@ export async function settingsPage(ctx, main, s, section = '') {
 // ---------- general ----------
 
 function statusLine(e) {
-  const st = e.s.status?.state || 'stopped';
-  return h('div', { class: 'status-line', 'data-live': 'status', 'data-state': st }, h('i', {}), STATE_WORD[st] || st,
+  const { state: st = 'stopped', doing } = e.s.status || {};
+  const working = st === 'running' && doing;
+  return h('div', { class: 'status-line', 'data-live': 'status', 'data-state': working ? 'working' : st }, h('i', {}), working ? doing.say : STATE_WORD[st] || st,
     e.s.status?.lastError && st !== 'running' ? h('small', {}, e.s.status.lastError) : null);
 }
 
@@ -253,10 +255,6 @@ async function removeBox(ctx, s) {
 
 // ---------- models ----------
 
-// Where a kind of work or a mind's next chat runs: the first place omni would use that has not
-// run out, else the first.
-const firstUp = (order = []) => order.find((x) => x.healthy) || order[0];
-
 function models(e) {
   const { s, ctx } = e;
   const box = h('div', { class: 'stack' }, spinner('Looking at what your Home can run…'));
@@ -269,6 +267,7 @@ function models(e) {
   let retried = false;
   let retry = 0;
   const lines = new Map();                                 // a mind's name → the line under its picker
+  const tuning = new Set();                                // minds whose thinking and speed are open
   let fill = () => {};
   const refresh = async () => {
     if (reading) { more = true; return; }
@@ -345,8 +344,9 @@ function models(e) {
       return !a ? ' (can’t run now)' : a.connected ? ' (used up)' : ' (signed out)';
     };
     // "Now" is the newest conversation of the mind. One started on another setting, or moved to
-    // another model when its own ran out, stays there until a fresh chat; a silicon with its own
-    // list moves its conversations along by itself. A pick saved while it runs waits for a restart
+    // another model when its own ran out, moves to what comes after "then" with a message soon
+    // (beetle_runner.py, settle); a silicon with its own list does so by itself. A pick saved while
+    // it runs waits for a restart
     // (m.waits): until then the mind runs what it was deployed with, which is what is shown.
     fill = (isi, line) => {
       const m = now?.live && Object.hasOwn(now.minds || {}, isi.name) ? now.minds[isi.name] : null;
@@ -359,19 +359,13 @@ function models(e) {
       const tail = (text) => [', ', h('span', { class: 'faint' }, text)];
       const picked = !!m?.waits;
       if (!m) line.replaceChildren();
-      else if (chat) line.replaceChildren(`Now: ${place(chat)}`, ...(picked ? tail('your pick after it restarts') : stays ? tail('until a fresh chat') : []));
+      else if (chat) line.replaceChildren(`Now: ${place(chat)}`, ...(picked ? tail('your pick after it restarts') : stays ? tail(`then ${place(upcoming)}`) : []));
       else if (!next) line.replaceChildren('Couldn’t check right now');
       else if (next.length) line.replaceChildren(`Next chat: ${place(firstUp(next))}`, ...(picked ? tail('your pick after it restarts') : []));
       else line.replaceChildren(picked ? 'Your pick applies after it restarts' : 'Nothing in your Home can run this yet');
     };
-    const byAccount = new Map();
-    for (const m of got.models) {
-      const key = m.account || m.provider;
-      if (!byAccount.has(key)) byAccount.set(key, { title: names.get(m.account) || m.accountLabel || m.provider, items: [] });
-      byAccount.get(key).items.push(m);
-    }
     const save = async (patch, focus) => {
-      if (saving) return;
+      if (saving) return false;
       saving = true;
       box.inert = true;
       box.setAttribute('aria-busy', 'true');
@@ -381,27 +375,44 @@ function models(e) {
       saving = false;
       redraw(focus);
       if (ok && box.isConnected) refresh();
+      return ok;
+    };
+    // A model, a thinking level or a speed someone picked can be this silicon's own or the Home's, for
+    // every silicon that follows it: it asks which. Going back to the Home's, or to another kind of
+    // work, is only ever about this one.
+    const kindOf = (id) => got.categories?.find((c) => c.id === id);
+    const choose = async (isi, { model = isi.model, options = isi.modelOptions || {} }, focus) => {
+      const kind = kindOf(isi.model) || kindOf(isi.baseModel);
+      const had = isi.modelOptions || {};
+      const pinned = model !== isi.model && !kindOf(model);
+      const set = Object.keys(options).some((k) => options[k] !== had[k]);
+      if (!own.length && kind && (pinned || (model === isi.model && set))) {
+        const scope = await askScope({ s, kind: kind.id, model: pinned || !kindOf(model) ? byAddress.get(model) : null, options });
+        if (!scope) { redraw(focus); return; }
+        if (scope === 'all') {
+          // This one follows the Home like the rest from here on.
+          if (isi.model !== kind.id || isi.modelOptions) await save({ models: { [isi.name]: kind.id }, modelOptions: { [isi.name]: {} } }, focus);
+          else redraw(focus);
+          loadCatalog();
+          refresh();
+          return;
+        }
+      }
+      const patch = model !== isi.model ? { models: { [isi.name]: model } } : { modelOptions: { [isi.name]: options } };
+      if (await save(patch, focus) && kindOf(model) && model !== isi.baseModel && patch.models) toast(`Only ${s.displayName} changed. It now follows your Home’s “${KINDS[model] || model}” list here.`);
     };
     const picker = (isi) => {
       if (own.length) {
-        const sel = h('select', { class: 'select', 'aria-label': `Model for ${isi.name}` },
+        const sel = h('select', { class: 'select', 'aria-label': `Model for ${mindWords(isi.name)[0]}` },
           h('option', { value: '', selected: !own.some((m) => m.name === isi.model) }, `Its default (${s.omni.default || own[0].name})`),
           own.map((m) => h('option', { value: m.name, selected: isi.model === m.name }, `${m.name} · ${m.address}`)));
         return sel;
       }
-      const known = new Set([...(got.categories || []).map((c) => c.id), ...got.models.map((m) => m.address)]);
-      // Each kind of work says what it runs on now.
-      const kind = (c) => [`${KINDS[c.id] || c.label || c.id}${c.id === isi.baseModel ? ' (default)' : ''}`, firstUp(c.order)?.label].filter(Boolean).join(' · ');
-      const sel = h('select', { class: 'select', 'aria-label': `Model for ${isi.name}` },
-        h('optgroup', { label: 'Let your Home pick' }, (got.categories || []).map((c) => h('option', { value: c.id, selected: isi.model === c.id }, kind(c)))),
-        [...byAccount.values()].map((g) => h('optgroup', { label: g.title }, g.items.map((m) => h('option', { value: m.address, selected: isi.model === m.address }, m.label || m.name)))),
-        isi.model && !known.has(isi.model) ? h('option', { value: isi.model, selected: true }, `${isi.model} (no longer in your Home)`) : null);
-      return sel;
+      return modelSelect({ name: mindWords(isi.name)[0], value: isi.model, base: isi.baseModel, got, names });
     };
     // Most people have never met "Let your Home pick", so it says once what it does.
     const hint = [
-      own.length ? null : 'Choose Home to follow the category’s settings as it switches between accounts. ',
-      'Changes apply to new chats after you use Apply now. Fast mode can use more of your plan. ',
+      own.length ? null : 'With “Let your Home pick”, it moves to the next model by itself when one runs out. ',
       got.models.length ? h('a', { href: '#/home' }, 'Add an account for more models') : null,
     ].filter(Boolean);
     redraw = (focus) => {
@@ -411,26 +422,30 @@ function models(e) {
       box.replaceChildren(...[
         got.models.length ? null : h('div', { class: 'note warn' }, 'No account is connected to your Home, so there are no models to pick from. ', h('a', { href: '#/home' }, 'Open your Home')),
         h('div', { class: 'list' }, (s.isis || []).map((isi) => {
-          const [title, text] = MINDS[isi.name] || [isi.name, 'One of this silicon’s minds.'];
+          const [title, text] = mindWords(isi.name);
           const sel = picker(isi);
           const address = own.length ? own.find((m) => m.name === (sel.value || s.omni.default))?.address || own[0].address : sel.value;
           const category = got.categories?.find((c) => c.id === address);
           const top = category && firstUp(category.order);
           const inherited = category && { effort: top?.effort, fastMode: top?.fast, ...category.options };
-          const controls = modelControls({ name: isi.name, options: isi.modelOptions, model: byAddress.get(address), inherited,
-            onChange: (options, key, focus) => save({ modelOptions: { [isi.name]: options } }, focus),
+          const controls = modelControls({ name: title, options: isi.modelOptions, model: byAddress.get(address), inherited,
+            onChange: (options, key, focus) => choose(isi, { options }, focus),
           });
           const pick = (model) => save({ models: { [isi.name]: model } }, sel.getAttribute('aria-label'));
-          sel.addEventListener('change', () => pick(sel.value));
+          sel.addEventListener('change', () => choose(isi, { model: sel.value }, sel.getAttribute('aria-label')));
           const line = h('div', { class: 'mind-now' });
+          // Its thinking and speed are for the few who want them; what is set shows without opening it.
+          const set = isi.modelOptions && optionSummary({ effort: isi.modelOptions.effort, fast: isi.modelOptions.fastMode });
+          const deep = h('details', { class: 'mind-deep', open: tuning.has(isi.name) }, h('summary', {}, 'Thinking and speed', set ? h('span', { class: 'badge info' }, set) : null), controls);
+          deep.addEventListener('toggle', () => { if (deep.open) tuning.add(isi.name); else tuning.delete(isi.name); });
           lines.set(isi.name, line);
           fill(isi, line);
           return h('div', { class: 'mind' },
             h('div', { class: 'grow mind-title' },
-              h('div', { title: text }, h('b', {}, title), h('span', { class: 'mind-name mono' }, isi.name)),
+              h('div', {}, h('b', { title: `${text} (${isi.name})` }, title)),
               (isi.baseModel && isi.model !== isi.baseModel) || isi.modelOptions
-                ? h('button', { class: 'btn sm ghost', type: 'button', 'aria-label': 'Reset model and options for ' + isi.name, onclick: () => pick('') }, icon('arrow-counter-clockwise'), 'Reset') : null),
-            h('div', { class: 'mind-pick' }, sel, controls, line));
+                ? h('button', { class: 'btn sm ghost', type: 'button', 'aria-label': 'Reset the model for ' + title, onclick: () => pick('') }, icon('arrow-counter-clockwise'), 'Reset') : null),
+            h('div', { class: 'mind-pick' }, sel, line, deep));
         })),
         hint.length ? h('p', { class: 'field-hint' }, hint) : null,
       ].filter(Boolean));
@@ -442,39 +457,52 @@ function models(e) {
   return box;
 }
 
-// ---------- DNA ----------
+// ---------- prompts and DNA ----------
 
+// Each change is saved as it is made and waits for a restart, like the rest of these pages.
 function dna(e) {
-  const { s } = e;
-  const minds = Array.isArray(s.isis) ? s.isis : [];
-  if (!minds.length) return h('p', { class: 'note' }, 'This silicon has no managed minds to edit.');
-  const manual = s.fileMode === 'manual';
-  const areas = new Map();
-  const cards = minds.map((isi) => {
-    const [title, about] = MINDS[isi.name] || [isi.name, 'Instructions read by this mind.'];
-    const area = h('textarea', { class: 'textarea mono', rows: '6', spellcheck: 'false', disabled: manual, 'aria-label': `DNA for ${isi.name}` });
-    area.value = (isi.dna || []).join('\n');
-    areas.set(isi.name, area);
-    return h('div', { class: 'card stack' },
-      h('div', { class: 'row between' }, h('div', {}, h('h2', {}, title), h('p', { class: 'field-hint' }, about)), h('span', { class: 'badge' }, isi.name)),
-      field('One DNA entry per line', area, 'Paths, quoted instructions, or commands beginning with !.'),
-    );
-  });
-  const saved = h('span', { class: 'field-hint saved', 'aria-live': 'polite' });
-  const save = h('button', { class: 'btn primary', type: 'button', disabled: manual }, 'Save DNA');
-  save.addEventListener('click', async () => {
-    save.disabled = true;
-    save.replaceChildren(h('span', { class: 'spin' }), 'Saving…');
-    const edits = Object.fromEntries([...areas].map(([name, area]) => [name, area.value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean)]));
-    const ok = await e.save({ dna: edits });
-    save.replaceChildren('Save DNA');
-    save.disabled = manual;
-    if (ok) { saved.textContent = 'Saved'; setTimeout(() => { saved.textContent = ''; }, 1600); }
-  });
-  return h('div', { class: 'stack' },
-    h('p', { class: 'note' }, manual ? 'This silicon has a hand-written file. Edit that file directly to change its DNA.' : 'These instructions are added to each mind when Beetle writes the silicon file. Beetle keeps its own interface prompt and selected genes in place.'),
-    ...cards,
-    h('div', { class: 'row' }, save, saved));
+  const { s, ctx } = e;
+  const box = h('div', { class: 'stack' }, spinner('Reading its prompts…'));
+  const at = `${url(s)}/minds`;
+  let editor = null;
+  const bar = h('div', { class: 'row wrap parts-bar' });
+  const saved = h('span', { class: 'field-hint', 'aria-live': 'polite' });
+  const took = (v, justSaved) => {
+    const dnaOf = new Map(v.minds.map((m) => [m.name, m.dna.map((p) => p.entry)]));
+    e.took({ pending: v.pending, genes: v.genes.filter((g) => g.on).map((g) => ({ ref: g.id })), isis: (s.isis || []).map((i) => ({ ...i, dna: dnaOf.get(i.name) || i.dna })) });
+    drawBar(v);
+    if (!justSaved) return;
+    saved.textContent = 'Saved';
+    setTimeout(() => { saved.textContent = ''; }, 1600);
+  };
+  const store = hostStore(at, { running: s.stage === 'deployed', took, clash: (patch) => editor.clash(patch) });
+  // Undo is what waits, dropped; once nothing waits, what the last restart replaced, put back.
+  function drawBar(view) {
+    const waits = !!view.canUndo?.waiting;
+    const undo = !store.locked && view.canUndo ? h('button', { class: 'btn sm', type: 'button', onclick: async () => {
+      await editor.flush();
+      undo.disabled = true;
+      try { store.take(await api(`${at}/undo`, { method: 'POST' })); editor.draw(); toast(waits ? 'Your changes were dropped.' : 'What it had before is back. It applies when it restarts.'); } catch (err) { oops(err); }
+      undo.disabled = false;
+    } }, icon('arrow-u-up-left'), waits ? 'Undo my changes' : `Go back to before ${view.canUndo.by === 'default' ? 'the new default' : new Date(view.canUndo.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}`) : null;
+    bar.replaceChildren(...[h('p', { class: 'grow' }, `What ${s.displayName} is told, part by part. A mind is one of the ways it thinks; its DNA is the list it reads first.`), saved, undo].filter(Boolean));
+  }
+  (async () => {
+    try { await store.load(); } catch (err) { box.replaceChildren(h('div', { class: 'note bad' }, saying(err))); return; }
+    if (!box.isConnected) return;
+    editor = mindsEditor(store);
+    box.replaceChildren(...[
+      store.locked ? h('p', { class: 'note' }, 'This silicon has a hand-written file. Edit that file directly to change what it reads.') : null,
+      bar, editor.node].filter(Boolean));
+  })();
+  ctx.onLeave(() => editor?.flush());
+  // Applied, here or elsewhere: what was waiting is in use now.
+  ctx.onLeave(ctx.events(s.handle, async (ev) => {
+    if (ev.type !== 'deploy' || ev.step !== 'done' || !editor || !box.isConnected) return;
+    try { await store.load(); if (!editor.node.contains(document.activeElement)) editor.draw(); } catch { /* the next change reads it again */ }
+  }));
+  e.beforeApply = () => editor?.flush();
+  return box;
 }
 
 // ---------- apps ----------
@@ -568,7 +596,8 @@ function info(e) {
       h('dt', {}, 'Created'), h('dd', {}, date(s.createdAt)),
       h('dt', {}, 'Last deployed'), h('dd', {}, s.deployedAt ? `${date(s.deployedAt)} · ${ago(s.deployedAt)}` : 'Never'),
       h('dt', {}, 'State'), h('dd', {}, `${STATE_WORD[st.state] || st.state || 'Stopped'}${st.since ? ` since ${date(st.since)}` : ''}`),
-      st.streamUrl ? [h('dt', {}, 'Live work'), h('dd', {}, h('a', { href: st.streamUrl, target: '_blank', rel: 'noopener' }, 'Watch on Silicon Stream'))] : null)),
+      st.streamUrl ? [h('dt', {}, 'Live work'), h('dd', {}, h('a', { href: st.streamUrl, target: '_blank', rel: 'noopener' }, 'Watch on Silicon Stream'), h('span', { class: 'muted' }, ' · everything it does, only for you'))] : null,
+      st.activityUrl ? [h('dt', {}, 'For everyone'), h('dd', {}, h('a', { href: st.activityUrl, target: '_blank', rel: 'noopener' }, 'See when it’s at work'), h('span', { class: 'muted' }, ' · only that it reads a file or uses git, never which or for whom'))] : null)),
     h('div', {}, h('div', { class: 'section-label' }, 'Files'), files));
 }
 

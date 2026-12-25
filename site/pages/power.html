@@ -1,0 +1,134 @@
+<main id="main" class="power">
+  <section class="plate">
+    <div class="plate-say"><h1>Look under the shell.</h1><p class="lede">Everything a silicon is made of is a file, a command or a switch, and all of it is yours to change.</p><div class="bs"><a class="b ink" href="{{app}}">{{make}}</a><a class="b" href="#own">Run your own</a></div></div>
+    <div class="plate-art" id="plate-art">
+      <canvas id="plate" role="img" aria-label="A beetle with its wing cases open, its six parts lettered."></canvas>
+      <svg id="leads" aria-hidden="true"></svg>
+      <ol class="labels">
+        <li data-to="0,-.35,.13"><a href="#minds"><b>a</b>Three minds</a></li>
+        <li data-to="-.5,-.13,.22"><a href="#models"><b>b</b>What it flies on</a></li>
+        <li data-to="-.13,.26,.2"><a href="#prompts"><b>c</b>Its prompts</a></li>
+        <li data-to=".2,-.42,.13"><a href="#triggers"><b>d</b>What it feels</a></li>
+        <li data-to=".4,.03,.2"><a href="#interface"><b>e</b>What you see of it</a></li>
+        <li data-to=".225,.34,.13"><a href="#computer"><b>f</b>Hands on your computer</a></li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="p" id="minds">
+    <header><b>a</b><h2>Three minds share one name.</h2><p>One answers you, so it never keeps you waiting. One thinks a problem through. One does the work, in a session of its own for every job, so two jobs never muddle each other.</p><p>Every 13 minutes a heartbeat asks if there is anything worth doing. Usually there isn’t, and it goes back to sleep.</p><a class="link" href="/blog/what-does-an-ai-agent-remember">How it remembers between sessions</a></header>
+    <div><pre class="code"><i># classic.silicon, shortened</i>
+<b>isi intuit:</b>                       <i># talks to everyone</i>
+    model       = <u>fast</u>
+    talks_to    = [advisor, worker]
+    heartbeat   = <u>13m</u>, <em>"This is a heartbeat. Make it count."</em>
+    new_session = <u>2h</u> and <u>25messages</u>
+
+<b>isi advisor:</b>                      <i># thinks it through</i>
+    model       = <u>research</u>
+    talks_to    = [intuit, worker]
+
+<b>isi worker:</b>                       <i># one session per task</i>
+    model       = <u>code</u>
+    dna         = [prompts/worker.md, prompts/tools.md,
+                   memories/worker_skills.md, …]</pre></div>
+  </section>
+
+  <section class="p" id="models">
+    <header><b>b</b><h2>Your models, in your order.</h2><p><strong>Home → Advanced</strong> is a board. A column for each kind of work, a card for each model on each account you connected. The top card works. When it runs out, the next one does.</p><p>Type <kbd>/model</kbd> and a name to change it for one chat.</p><a class="link" href="/guides/when-a-limit-runs-out">When a limit runs out</a></header>
+    <div class="board"><div class="lanes" id="lanes"></div><div class="lanes-do"><button class="b sm ink" id="spend" type="button">Use up Claude</button><p id="lanes-say" aria-live="polite">Two Claude accounts, one ChatGPT, one Antigravity.</p></div></div>
+  </section>
+
+  <section class="p" id="prompts">
+    <header><b>c</b><h2>Its prompts are yours to edit.</h2><p><strong>Settings → Advanced → Prompts and DNA</strong>: what each mind reads, as text. See what you changed against the default, reset one part, or go back to what the last deploy replaced.</p><p>Genes are short habits you can switch on for all three minds, or write yourself.</p></header>
+    <div><pre class="code diff"><i>prompts/worker.md</i>
+  You do one task from start to end.
+<del>- Say when you are done.</del>
+<ins>+ Say when you are done, and how to undo it.</ins>
+<ins>+ Never touch the price list without asking.</ins></pre>
+      <ul class="genes"><li>careful</li><li>guide</li><li>memory</li><li>plain-words</li><li class="new">+ yours</li></ul></div>
+  </section>
+
+  <section class="p" id="triggers">
+    <header><b>d</b><h2>A trigger can have more than one condition.</h2><p>Place, time, Wi-Fi, car, battery, movement. Several together mean all of them at once. You say the sentence; it writes the rule.</p><a class="link" href="/guides/reminder-when-you-pass-a-shop">Reminders by place, step by step</a></header>
+    <dl class="pairs">
+      <div><dt>When I’m by the river near a flower shop, between three and four.</dt><dd>phone rules add --near "flower shop" --beside river --between 15:00-16:00</dd></div>
+      <div><dt>When I get in the car after six.</dt><dd>phone rules add --bluetooth "Honda" --between 18:00-23:00</dd></div>
+      <div><dt>The next time I’m at the office. Only once.</dt><dd>phone rules add --place office --once</dd></div>
+      <div><dt>If my battery is low and I’m not charging.</dt><dd>phone rules add --battery-below 20 --not-charging</dd></div>
+      <div><dt>Ask me, and wait for a tap.</dt><dd>phone ask "Book the 7pm table?" --options "Yes,Later,No"</dd></div>
+    </dl>
+  </section>
+
+  <section class="p" id="interface">
+    <header><b>e</b><h2>It can rebuild the chat you are in.</h2><p>Panels and buttons are JSON, so the web, Mac, Windows, Android and iPhone each draw them their own way. On the web it can also write HTML, or replace the page.</p><p>It works in a draft, looks at a picture of the result, and every version can come back.</p><p>Go on, change the JSON.</p></header>
+    <div class="make"><label class="off" for="json">The panel, as JSON</label><textarea id="json" class="code" spellcheck="false" autocapitalize="off" rows="24">{ "title": "The shop, today",
+  "layout": { "type": "col", "gap": 14, "children": [
+    { "type": "row", "children": [
+      { "type": "text", "text": "€1,284",
+        "size": 40, "weight": "bold" },
+      { "type": "text", "text": "31 orders",
+        "color": "muted" }
+    ] },
+    { "type": "chart", "kind": "bars", "color": "green",
+      "values": [4, 7, 3, 9, 6, 12, 8],
+      "labels": ["M", "T", "W", "T", "F", "S", "S"] },
+    { "type": "progress", "value": 0.64,
+      "label": "of the week’s goal" },
+    { "type": "toggle", "text": "Tell me about refunds",
+      "checked": true },
+    { "type": "button", "label": "What sold best?" }
+  ] }
+}</textarea><div class="made"><div id="panel" class="panel"></div><p id="panel-say" role="status"></p></div></div>
+  </section>
+
+  <section class="p" id="computer">
+    <header><b>f</b><h2>A terminal that stays open.</h2><p>It types, waits for the words it needs, answers the prompt, and picks up again after a lost connection. If your computer is asleep, a command waits ten minutes and then never runs.</p><p>Passwords are typed by you. Every terminal is live in <strong>Devices</strong>, on your phone too.</p><a class="link" href="/guides/agent-on-your-computer">Let it work on your Mac or PC</a></header>
+    <div class="copies"><pre class="code"><i># ask, with a reason. You answer on the computer</i>
+computer request terminal files --why "To run the shop’s tests"
+
+<i># a terminal with a name, in one folder</i>
+computer terminal open work --cwd "~/shop"
+computer terminal send work 'npm run dev' --until "ready on"
+computer terminal send work 'npm test' --wait 120
+
+<i># end its turn now, and hear when it is done</i>
+computer terminal send work './release.sh' --tell
+
+<i># stop</i>
+computer terminal send work --keys ctrl-c</pre></div>
+  </section>
+
+  <section class="p" id="walls">
+    <header><h2>A wall around every Home.</h2><p>A silicon runs whatever commands its models choose. So on our servers a Home is treated as untrusted, from the start.</p><a class="link" href="/blog/what-is-prompt-injection">Why that matters more than a promise</a></header>
+    <ul class="facts"><li><b>A Linux user of its own</b>One per person, with one folder and nothing else.</li><li><b>A sandbox around every process</b>The file system is read-only outside its Home. No way to gain privileges.</li><li><b>A network of its own</b>The internet, and nothing on the host, no other Home, no private addresses.</li><li><b>Limits it can’t outgrow</b>Memory, processor, tasks and connections. One that runs away is stopped inside its own.</li></ul>
+  </section>
+
+  <section class="p" id="own">
+    <header><h2>Run your own.</h2><p>A Node server with no dependencies and a plain JavaScript front end. The first command opens every screen with stand-in models, no sign-in.</p></header>
+    <div class="copies"><pre class="code">git clone https://github.com/teamofsilicons/beetle
+cd beetle
+npm run dev          <i># http://127.0.0.1:4747, stand-in models</i>
+npm run dev:models   <i># the same, with your real ones</i></pre><button class="b sm" type="button" data-copy hidden>Copy</button></div>
+  </section>
+
+  <section class="p" id="limits">
+    <header><h2>Where it stops.</h2><p>What you would find out in the first week anyway.</p></header>
+    <ul class="facts">
+      <li><b>It is only as awake as your accounts</b>When every connected plan is out, it waits for the first to come back.</li>
+      <li><b>iPhone keeps some doors shut</b>Car and Wi-Fi triggers come late or not at all, and iOS watches 20 places at a time.</li>
+      <li><b>Only you can add a widget</b>It designs one and offers it. You put it on the home screen.</li>
+      <li><b>On a call, it hears and doesn’t see</b>Video is between people. A silicon on the call only gets the sound.</li>
+      <li><b>Walls need a Linux server</b>On your own laptop everything runs as you, so don’t invite strangers there.</li>
+      <li><b>Silicons in one Home can see each other’s files</b>They all belong to you. Two people never share a Home.</li>
+    </ul>
+  </section>
+
+  <section class="p" id="keys">
+    <header><h2>Keys and shortcuts.</h2></header>
+    <ul class="keys"><li><span><kbd>⌘</kbd><kbd>K</kbd></span>Find a chat</li><li><span><kbd>/model</kbd></span>Another model, for this chat</li><li><span><kbd>@</kbd></span>Name anyone, person or silicon</li><li><span><kbd>:</kbd></span>An emoji by its meaning, such as :happy</li><li><span><kbd>⇧</kbd><kbd>↵</kbd></span>A new line</li><li><span><kbd>Space</kbd><kbd>↑</kbd><kbd>↓</kbd></span>Lift and move a card on the model board</li></ul>
+  </section>
+
+  <section class="p" id="next"><header><h2>Go further.</h2></header><div class="list">{{guides}}</div></section>
+  <section class="carry"><h2>Take one apart.</h2><a class="b ink" href="{{app}}">{{make}}</a></section>
+</main>

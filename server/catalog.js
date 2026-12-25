@@ -3,9 +3,10 @@
 // working (with only the built-ins) when a registry can't be reached.
 import fs from 'node:fs';
 import path from 'node:path';
-import { config, CORE_APPS, SUGGESTED_APPS } from './config.js';
+import { config, CORE_APPS, DEFAULT_BASE, SUGGESTED_APPS } from './config.js';
 import { api, readText } from './util.js';
 import { isisOf } from './compose.js';
+import * as defaultDna from './defaults.js';
 import * as omni from './omni.js';
 import { PROVIDERS } from './omni.js';
 import * as records from './records.js';
@@ -47,7 +48,13 @@ function frontMatter(text) {
 
 // ---------- genes ----------
 
+// Beetle's own genes, and which ones a new silicon starts with here: this Beetle's owners may turn one
+// on or off (defaults.js).
 export function builtinGenes() {
+  const on = defaultDna.genes();
+  return shippedGenes().map((g) => (Object.hasOwn(on, g.id) ? { ...g, default: on[g.id] } : g));
+}
+function shippedGenes() {
   if (!fs.existsSync(config.genesDir)) return [];
   return fs.readdirSync(config.genesDir).filter((f) => f.endsWith('.md')).sort().map((f) => {
     const { meta, body } = frontMatter(readText(path.join(config.genesDir, f)));
@@ -114,20 +121,27 @@ export async function bases(q) {
   return { items: [...own, ...fromRegistry], registry_ok: remote !== undefined };
 }
 
+function shippedFiles(dir) {
+  const out = {};
+  const walk = (d, rel = '') => {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      if (e.isDirectory()) walk(path.join(d, e.name), `${rel}${e.name}/`);
+      else if (e.name !== 'base.json') out[rel + e.name] = readText(path.join(d, e.name));
+    }
+  };
+  walk(dir);
+  return out;
+}
+// What a new silicon would start with had this Beetle's owners changed nothing (defaults.js).
+export const shipped = () => ({ files: shippedFiles(path.join(config.basesDir, DEFAULT_BASE.slice(7))), genes: Object.fromEntries(shippedGenes().map((g) => [g.id, g.default])) });
+
 // A base's files: { path: content }. Built-ins come from disk, registry starters from the registry.
+// The one every new silicon starts from has the owners' changes in it.
 export async function baseFiles(bid) {
   if (bid.startsWith('beetle:')) {
     const dir = path.join(config.basesDir, bid.slice(7));
     if (!fs.existsSync(path.join(dir, 'base.json'))) return null;
-    const out = {};
-    const walk = (d, rel = '') => {
-      for (const e of fs.readdirSync(d, { withFileTypes: true })) {
-        if (e.isDirectory()) walk(path.join(d, e.name), `${rel}${e.name}/`);
-        else if (e.name !== 'base.json') out[rel + e.name] = readText(path.join(d, e.name));
-      }
-    };
-    walk(dir);
-    return { files: out, meta: JSON.parse(readText(path.join(dir, 'base.json'), '{}')) };
+    return { files: bid === DEFAULT_BASE ? defaultDna.files(shipped()) : shippedFiles(dir), meta: JSON.parse(readText(path.join(dir, 'base.json'), '{}')) };
   }
   const name = bid.replace(/^s:/, '');
   const r = await api(`${config.starterUrl}/api/v1/starters/s.${encodeURIComponent(name)}/files`, { timeout: 30000 });
@@ -314,8 +328,9 @@ export async function homeModels(omniHome) {
   const names = accountNames(omniHome);
   const defaults = records.homeAt(omniHome)?.categoryOptions;
   if (config.fakeOmni) {
-    for (const [id, c] of Object.entries(records.homeAt(omniHome)?.fakeCategories || {})) {
-      orders[id] = c.models.flatMap((spec) => list.filter((x) => x.address === spec).map((x) => ({ spec, accountId: x.account, ...at(defaults, id) })));
+    const { fakeConfig } = await import('./home-routing.js');      // which reads this file, so it is asked for here
+    for (const [id, c] of Object.entries(fakeConfig(records.homeAt(omniHome)).categories)) {
+      orders[id] = c.models.flatMap((spec) => list.filter((x) => x.address === spec || (x.account && spec === `${x.canonical}/latest`)).map((x) => ({ spec: x.address, accountId: x.account, ...at(defaults, id) })));
     }
   }
   return { models: list, categories: categories.map((c) => ({ ...c, options: at(defaults, c.id) || {}, order: (at(orders, c.id) || []).map((x) => placeOf(x, list, names)) })) };

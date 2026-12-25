@@ -12,7 +12,7 @@ const saying = (e) => (e.hint ? `${e.message} ${e.hint}` : e.message || String(e
 // from its own site, in its blue), so people find the account they pay for at a glance.
 // The logo carries .ic too, so it is sized like any icon wherever it sits; where it stands alone
 // (a renamed account, the sidebar) its alt text still says whose it is.
-const MARKS = { claude: ['claude', 'Claude'], codex: ['openai', 'ChatGPT'], agy: ['antigravity', 'Antigravity'] };
+const MARKS = { claude: ['claude', 'Claude'], codex: ['openai', 'ChatGPT'], agy: ['antigravity', 'Antigravity'], opencode: ['opencode', 'OpenCode'], pi: ['pi', 'Pi'] };
 export const providerIcon = (id) => (MARKS[id]
   ? h('img', { class: 'ic plogo', src: `/logos/${MARKS[id][0]}.svg`, alt: MARKS[id][1], decoding: 'async', draggable: 'false' })
   : icon('plugs'));
@@ -106,12 +106,36 @@ function meterRow(m) {
     m.resetAt ? h('div', { class: 'meter-reset' }, `Resets in ${until(m.resetAt)}`) : null);
 }
 
+// ---------- which way to connect ----------
+
+// Omni's own names for the ways, in plain words: a key is a key, a device code is a sign-in.
+const wayName = (w) => (w.method === 'local' ? 'Your own Ollama server'
+  : w.method === 'api_key' ? w.name.replace(/API Key$/i, 'key')
+    : w.method === 'device_code' ? 'ChatGPT subscription' : w.name.replace(/\s*\(OAuth\)$/i, ''));
+// A provider that runs many others' models can be connected in several ways. One of them is chosen first; the three
+// everyone knows go straight to their own sign-in. Resolves to the way, or null when it is closed.
+const wayDialog = (p) => new Promise((resolve) => {
+  // The same subscription by a code or by an address to paste back: the code is the easier one.
+  const ways = p.ways.filter((w) => !(w.method === 'oauth' && p.ways.some((x) => x.slot === w.slot && x.method === 'device_code')));
+  let picked = null;
+  modal({
+    title: `Connect ${p.name}`,
+    body: (close) => h('div', { class: 'connect' }, h('p', { class: 'connect-ask' }, 'What do you want to use it with?'),
+      h('div', { class: 'connect-ways' }, ways.map((w) => h('button', { class: 'connect-way', type: 'button', onclick: () => { picked = w; close(); } },
+        icon(w.method === 'api_key' ? 'key' : w.method === 'local' ? 'desktop' : 'user-circle'), h('span', { class: 'grow' }, wayName(w)), icon('caret-right'))))),
+  }).then(() => resolve(picked));
+});
+
 // ---------- signing an account in, with the steps shown first ----------
 
 // A provider's sign-in happens on its own website, in the person's own browser. What they have to
 // bring back differs: a code the page shows, the address the browser lands on, or nothing at all.
 // So before sending them over, the dialog says what will happen there, in three steps.
-function connectDialog(p, { account } = {}) {
+async function connectDialog(p, { account, way } = {}) {
+  if (!way && !p.known && p.ways?.length > 1) {
+    way = await wayDialog(p);
+    if (!way) return { ok: false };
+  }
   return new Promise((resolve) => {
     const box = h('div', { class: 'connect', 'aria-live': 'polite' }, spinner(`Starting ${p.name} sign-in…`));
     let step = null;
@@ -127,7 +151,7 @@ function connectDialog(p, { account } = {}) {
     const finish = (r) => { result = r; stop(); close(); resolve(r); };
     const failed = (err, again = true) => box.replaceChildren(
       h('div', { class: 'note bad' }, saying(err)),
-      again ? h('div', {}, h('button', { class: 'btn primary', type: 'button', onclick: () => { stop(); close(); resolve(connectDialog(p, { account: step?.account || account })); } }, 'Start again')) : null);
+      again ? h('div', {}, h('button', { class: 'btn primary', type: 'button', onclick: () => { stop(); close(); resolve(connectDialog(p, { account: step?.account || account, way })); } }, 'Start again')) : null);
     const took = (r) => {
       if (r.kind !== 'done') return false;
       if (r.status === 'authenticated') finish({ ok: true, account: r.account });
@@ -174,7 +198,7 @@ function connectDialog(p, { account } = {}) {
 
     (async () => {
       let started;
-      try { started = await api('/api/home/connect', { method: 'POST', body: { plugin: p.plugin, account } }); } catch (err) { return failed(err); }
+      try { started = await api('/api/home/connect', { method: 'POST', body: { plugin: p.plugin, account, ...(way ? { method: way.method, slot: way.slot } : {}) } }); } catch (err) { return failed(err); }
       step = started.step;
       if (!open) return post('cancel').catch(() => {});
       if (took(step)) return undefined;
@@ -246,7 +270,7 @@ function connectDialog(p, { account } = {}) {
           save.textContent = 'Connect';
         });
         box.replaceChildren(
-          ...inputs.map(([f, input]) => field(f.label, input)),
+          ...inputs.map(([f, input]) => field(way?.method === 'api_key' && inputs.length === 1 ? wayName(way) : f.label, input)),
           h('p', { class: 'field-hint' }, 'Kept in your Home, used only by your silicons.'),
           h('div', {}, save));
         return undefined;
@@ -346,8 +370,8 @@ export async function homePage(ctx, main) {
     refresh.disabled = !!loading;
     refresh.replaceChildren(loading ? h('span', { class: 'spin' }) : icon('arrow-clockwise'), error && !view ? 'Try again' : 'Refresh');
     message.replaceChildren(error ? h('div', { class: 'note bad' }, error, view ? ' Showing the last available data.' : '') :
-      loading && !last ? spinner(loading) : view && !view.omni ? h('div', { class: 'note bad' }, 'Omni isn’t installed on this Beetle.') :
-        view && !view.live ? h('div', { class: 'note warn' }, 'Omni is offline. Refresh to reconnect.') :
+      loading && !last ? spinner(loading) : view && !view.omni ? h('div', { class: 'note bad' }, 'This Beetle can’t run any models yet: Omni isn’t installed on it.') :
+        view && !view.live ? h('div', { class: 'note warn' }, 'Your Home is offline. Refresh to reconnect.') :
           view?.limitsAvailable === false ? h('div', { class: 'note warn' }, 'Account limits are unavailable right now.') : null);
   }
   function progress(text) {
@@ -365,7 +389,7 @@ export async function homePage(ctx, main) {
       if (!advanced && !(reason === 'idle' && busy()) && !renaming()) draw();
       status();
     };
-    progress(reason === 'connected' ? 'Connected. Reading your limits…' : view ? 'Checking accounts and limits…' : 'Connecting to Omni and checking accounts…');
+    progress(reason === 'connected' ? 'Connected. Reading your limits…' : view ? 'Checking accounts and limits…' : 'Opening your Home…');
     try {
       const v = await readHome({ refresh: reason === 'refresh', cached: show });
       if (!current()) return;
@@ -435,36 +459,29 @@ export async function homePage(ctx, main) {
     if (alive) load();
   }
 
-  function tools(p, a) {
-    const box = h('div', { class: 'acct-tools' });
-    const result = h('div', { class: 'ping-result', role: 'status' });
-    const ping = h('button', { type: 'button', class: 'btn sm', 'data-key': 'ping:' + a.id, title: 'Check sign-in and limits without sending a message' });
-    const talk = h('button', { type: 'button', class: 'btn sm', 'data-key': 'test:' + a.id, onclick: async () => {
-      const sent = await testChat(p, a, view.standIn);
-      if (alive && sent) load();
-    } }, icon('chats-circle'), 'Test chat');
-    const paint = () => {
-      const r = checks.get(a.id);
-      ping.disabled = !!r?.pending;
-      ping.replaceChildren(r?.pending ? h('span', { class: 'spin' }) : icon('pulse'), r?.pending ? 'Pinging…' : 'Ping');
-      result.className = 'ping-result' + (r && !r.pending ? r.ok ? ' good' : ' bad' : '');
-      result.replaceChildren(!r ? null : r.pending ? 'Checking sign-in and limits…' :
-        [icon(r.ok ? 'check-circle' : 'warning-circle'), r.message, r.ms == null ? '' : ' · ' + r.ms + ' ms']);
-    };
-    ping.addEventListener('click', async () => {
-      const pending = { pending: true };
-      checks.set(a.id, pending);
-      paint();
-      let report;
-      try { report = await api('/api/home/accounts/' + enc(a.id) + '/ping', { method: 'POST' }); }
-      catch (e) { report = { ok: false, message: saying(e) }; }
-      if (!alive || checks.get(a.id) !== pending) return;
-      checks.set(a.id, report);
-      if (box.isConnected) paint(); else if (!advanced && !busy()) draw();
-    });
+  // Whether an account works, asked from its menu: a look at its sign-in and limits, which sends no
+  // message, or a chat to try. What the look found stays on its card.
+  async function talk(p, a) {
+    const sent = await testChat(p, a, view.standIn);
+    if (alive && sent) load();
+  }
+  function checkLine(a) {
+    const r = checks.get(a.id);
+    const line = h('div', { class: 'ping-result' + (r && !r.pending ? r.ok ? ' good' : ' bad' : ''), role: 'status', 'data-check': a.id });
+    if (r) line.append(...(r.pending ? ['Checking sign-in and limits…'] : [icon(r.ok ? 'check-circle' : 'warning-circle'), r.message]));
+    return line;
+  }
+  async function ping(a) {
+    const pending = { pending: true };
+    const paint = () => { const line = sheet.querySelector(`[data-check="${CSS.escape(a.id)}"]`); if (line) line.replaceWith(checkLine(a)); else if (!advanced && !busy()) draw(); };
+    checks.set(a.id, pending);
     paint();
-    box.append(h('div', { class: 'row' }, ping, talk), result);
-    return box;
+    let report;
+    try { report = await api('/api/home/accounts/' + enc(a.id) + '/ping', { method: 'POST' }); }
+    catch (e) { report = { ok: false, message: saying(e) }; }
+    if (!alive || checks.get(a.id) !== pending) return;
+    checks.set(a.id, report);
+    paint();
   }
 
   // One account: its name (click to rename), what is left of each limit, and a menu for the rest.
@@ -473,6 +490,9 @@ export async function homePage(ctx, main) {
     name.addEventListener('click', () => rename(a, name));
     const more = h('button', { class: 'btn sm ghost icon acct-more', type: 'button', title: 'More', 'aria-label': `More for ${a.name}`, 'aria-haspopup': 'menu', 'data-key': `more:${a.id}` }, icon('dots-three'));
     more.addEventListener('click', () => menu(more, [
+      a.connected ? { label: 'Check that it works', icon: 'pulse', run: () => ping(a) } : null,
+      a.connected ? { label: 'Try it in a chat', icon: 'chats-circle', run: () => talk(p, a) } : null,
+      'sep',
       a.connected ? { label: 'Sign in again', icon: 'arrow-clockwise', run: () => connect(p, a.id) } : null,
       { label: 'Rename', icon: 'pencil-simple', run: () => rename(a, name) },
       'sep',
@@ -486,7 +506,7 @@ export async function homePage(ctx, main) {
       metered ? h('div', { class: 'meters' }, a.meters.map(meterRow))
         : a.connected ? h('p', { class: 'acct-note' }, a.error ? 'Usage can’t be read right now' : 'No usage reported')
           : h('div', {}, h('button', { class: 'btn sm primary', type: 'button', 'data-key': `sign-in:${a.id}`, onclick: () => connect(p, a.id) }, 'Sign in')),
-      a.connected ? tools(p, a) : null);
+      a.connected ? checkLine(a) : null);
   }
 
   function column(p) {
@@ -525,9 +545,9 @@ export async function homePage(ctx, main) {
           draw();
           if (!editor) {
             try {
-              const { routingEditor } = await import('./home-routing.js');
+              const { homeBoard } = await import('./home-board.js');
               if (!alive) return;
-              editor ||= routingEditor(providerIcon);
+              editor ||= homeBoard(providerIcon);
             } catch (e) {
               advanced = false;
               oops(e);
@@ -567,9 +587,9 @@ export async function homePage(ctx, main) {
       view.standIn ? h('p', { class: 'home-sample' }, 'Accounts, replies and activity are simulated in stand-in mode.') : null,
       any || advanced ? null : h('p', { class: 'home-intro' }, 'Connect the AI accounts you already pay for. Your silicons think with them.'),
       tabs(rest),
-      advanced ? editor?.node || spinner('Opening routing settings…') : [
+      advanced ? [editor?.node || spinner('Opening your Home’s lists…'), activity(view)] : [
       h('div', { class: 'board' }, cols.map(column)),
-      activity(view),
+      ctx.bare ? activity(view) : null,
       h('div', { class: 'home-foot' },
         h('div', { class: 'grow' }, count
           ? h('span', { class: 'home-ok' }, icon('check-circle', 'fill'), `${count} account${count === 1 ? '' : 's'} connected`)

@@ -10,6 +10,8 @@ apps/android/.gradle/
 apps/android/build/
 apps/android/app/build/
 apps/android/local.properties
+# Keys and certificates, also where such a folder is only a link to one
+secrets
 apps/android/secrets/
 apps/android/release/
 apps/ios/build/
@@ -23,3 +25,9 @@ apps/windows/bin/
 apps/windows/obj/
 apps/windows/.vs/
 manuj-silicon-msg-log.*
+
+# What Python leaves behind, and the apps people download: they are built, not written
+__pycache__/
+web/macos/*.dmg
+web/macos/*.zip
+web/windows/*.exe

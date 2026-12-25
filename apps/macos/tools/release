@@ -1,0 +1,66 @@
+#!/bin/bash
+# Makes the Mac app people download: built for both kinds of Mac, signed with the team's Developer ID, checked
+# by Apple (notarized), and put where Beetle's download page finds it (web/macos: Beetle.dmg and version.json).
+#
+#   apps/macos/tools/release 1.0.0 1          version and build number; the build number goes up each time
+#   apps/macos/tools/release --check          only: are the certificate and Apple's key here, and do they work?
+#
+# Needs, on this Mac: the "Developer ID Application" certificate with its key in the keychain, and an App Store
+# Connect key in ~/.appstoreconnect/private_keys with its issuer in apps/ios/secrets/asc-issuer. Neither is in git.
+set -euo pipefail
+here=$(cd "$(dirname "$0")/.." && pwd); root=$(cd "$here/../.." && pwd)
+team=LTBSK59BJ2
+key=$(ls "$HOME"/.appstoreconnect/private_keys/AuthKey_*.p8 2>/dev/null | head -1)
+issuer=$root/apps/ios/secrets/asc-issuer
+[ -n "$key" ] && [ -s "$issuer" ] || { echo "No App Store Connect key here: Apple can't be asked to check the app." >&2; exit 1; }
+id=$(basename "$key" .p8); id=${id#AuthKey_}
+apple() { xcrun notarytool "$@" --key "$key" --key-id "$id" --issuer "$(tr -d '[:space:]' < "$issuer")"; }
+who=$(security find-identity -v -p codesigning | grep "Developer ID Application" | grep "($team)" | head -1 | awk '{print $2}')
+[ -n "$who" ] || { echo "The team's Developer ID certificate is not in this Mac's keychain." >&2; exit 1; }
+if [ "${1:-}" = --check ]; then apple history --output-format json | python3 -c 'import json,sys; print("Certificate and key are here; Apple answers, with", len(json.load(sys.stdin).get("history", [])), "apps checked before")'; exit; fi
+
+version=${1:?Give the version, such as 1.0.0}; build=${2:?Give the build number}
+[[ $version =~ ^[0-9]+(\.[0-9]+){1,2}$ && $build =~ ^[1-9][0-9]*$ ]] || { echo "A version is like 1.0.0, a build number like 12." >&2; exit 1; }
+last=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["versionCode"])' "$root/web/macos/version.json" 2>/dev/null || echo 0)
+[ "$build" -gt "$last" ] || { echo "Build $last is out already: apps only take a higher number." >&2; exit 1; }
+out=$(mktemp -d "${TMPDIR:-/tmp}/beetle-mac.XXXXXX"); trap 'rm -rf "$out"' EXIT
+
+echo "== build"
+xcodebuild -quiet -project "$here/Beetle.xcodeproj" -scheme Beetle -configuration Release -destination 'generic/platform=macOS' \
+  -archivePath "$out/Beetle.xcarchive" -derivedDataPath "$out/build" ARCHS='arm64 x86_64' ONLY_ACTIVE_ARCH=NO \
+  MARKETING_VERSION="$version" CURRENT_PROJECT_VERSION="$build" DEVELOPMENT_TEAM=$team CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="$who" \
+  OTHER_CODE_SIGN_FLAGS=--timestamp CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO archive
+app=$out/dmg/Beetle.app; mkdir -p "$out/dmg"
+ditto "$(ls -d "$out"/Beetle.xcarchive/Products/Applications/*.app | head -1)" "$app"
+
+echo "== signature"
+codesign --verify --deep --strict "$app"
+say() { codesign -d --verbose=4 "$1" 2>&1; }
+say "$app" | grep -q "TeamIdentifier=$team" && say "$app" | grep -q "flags=.*runtime" && say "$app" | grep -q "^Timestamp=" || { echo "Not signed as Apple wants it." >&2; exit 1; }
+if codesign -d --entitlements - --xml "$app" 2>/dev/null | grep -q get-task-allow; then echo "This is a build for debugging: Apple refuses it." >&2; exit 1; fi
+lipo -archs "$app/Contents/MacOS/"* | grep -q x86_64 && lipo -archs "$app/Contents/MacOS/"* | grep -q arm64 || { echo "Not built for both kinds of Mac." >&2; exit 1; }
+min=$(/usr/libexec/PlistBuddy -c 'Print LSMinimumSystemVersion' "$app/Contents/Info.plist")
+
+ask() { # FILE: Apple's check, with its reasons when it refuses
+  local answer; answer=$(apple submit "$1" --wait --timeout 30m --output-format json) || true
+  local state; state=$(python3 -c 'import json,sys; d=json.loads(sys.argv[1]); print(d.get("status",""), d.get("id",""))' "$answer" 2>/dev/null || echo "none")
+  [ "${state%% *}" = Accepted ] || { echo "Apple did not accept it: ${state%% *}" >&2; [ -n "${state#* }" ] && apple log "${state#* }" >&2 || true; exit 1; }
+}
+echo "== Apple's check of the app"
+ditto -c -k --keepParent "$app" "$out/app.zip"; ask "$out/app.zip"; xcrun stapler staple -q "$app"
+echo "== disk image, and Apple's check of it"
+ln -s /Applications "$out/dmg/Applications"
+hdiutil create -quiet -volname Beetle -srcfolder "$out/dmg" -fs APFS -format ULFO "$out/Beetle.dmg"
+codesign --sign "$who" --timestamp "$out/Beetle.dmg"; ask "$out/Beetle.dmg"; xcrun stapler staple -q "$out/Beetle.dmg"
+spctl --assess --type open --context context:primary-signature "$out/Beetle.dmg" && spctl --assess --type execute "$app"
+
+mkdir -p "$root/web/macos"
+cp "$out/Beetle.dmg" "$root/web/macos/Beetle.dmg"
+python3 - "$root/web/macos" "$version" "$build" "$min" <<'P'
+import hashlib, json, os, sys
+d, version, build, low = sys.argv[1:]
+f = os.path.join(d, 'Beetle.dmg')
+row = {'versionName': version, 'versionCode': int(build), 'url': 'Beetle.dmg', 'sha256': hashlib.sha256(open(f, 'rb').read()).hexdigest(), 'minOS': low}
+json.dump(row, open(os.path.join(d, 'version.json'), 'w'), indent=2)
+print(f"web/macos/Beetle.dmg: {version} ({build}), {os.path.getsize(f) / 1e6:.1f} MB, macOS {low} or later")
+P

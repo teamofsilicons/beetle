@@ -154,6 +154,8 @@ html.narrow .side-grip { display: none; }
 .side-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 2px 8px 12px; }
 .side-filter { display: flex; align-items: flex-start; gap: 6px; padding: 0 12px 6px 18px; color: var(--text-muted); }
 .side-filter-pills { display: flex; min-width: 0; gap: 4px; overflow-x: auto; scrollbar-width: none; }
+/* With a mouse nothing says the row goes on, so there every filter is in sight. On a phone it is swiped. */
+html:not(.narrow) .side-filter .side-filter-pills { flex-wrap: wrap; gap: 2px; overflow: visible; }
 .side-filter-pills::-webkit-scrollbar { display: none; }
 .side-filter-pill { flex: none; height: 28px; padding: 0 9px; border: 1px solid transparent; border-radius: var(--radius-full); background: none; color: inherit; font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; white-space: nowrap; }
 .side-filter-pill[aria-pressed="true"] { border-color: var(--border); background: var(--surface); color: var(--foreground); box-shadow: var(--shadow-subtle); }
@@ -200,6 +202,7 @@ html.narrow .side-grip { display: none; }
 .pic { position: relative; display: inline-grid; flex: none; }
 .pic-dot { position: absolute; right: -2px; bottom: -2px; width: 12px; height: 12px; border: 2px solid var(--canvas); border-radius: var(--radius-full); corner-shape: round; background: var(--text-faint); transition: border-color var(--duration-fast) var(--ease-standard); }
 .pic-dot[data-state="running"] { background: var(--success); }
+.pic-dot[data-state="working"] { background: var(--accent); animation: pulse 1.2s ease-in-out infinite; }
 .pic-dot[data-state="starting"] { background: var(--tone-amber); animation: pulse 1.2s ease-in-out infinite; }
 .pic-dot[data-state="crashed"] { background: var(--danger); }
 .pic-dot[data-state="paused"] { background: var(--tone-amber); }
@@ -495,6 +498,21 @@ input[type="radio"], input[type="checkbox"] { accent-color: var(--accent); }
 @keyframes fade-out { to { opacity: 0; } }
 @keyframes modal-in { from { transform: translateY(8px) scale(.96); } }
 @keyframes modal-out { to { transform: translateY(4px) scale(.98); } }
+/* A new Beetle is ready (fresh.js): one line above everything, which moves down to make room. */
+body:has(> .fresh) { display: flex; flex-direction: column; }
+body:has(> .fresh) > #app { flex: 1; min-height: 0; height: auto; }
+/* The same bar for a call they are on on another device (oncall.js). */
+.fresh.oncall { background: color-mix(in oklab, var(--success) 10%, var(--surface)); }
+.fresh.oncall > .ic { color: var(--success); }
+.fresh.oncall > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fresh.oncall .btn { flex: none; }
+.fresh + .fresh { padding-top: 6px; }
+.fresh { flex: none; display: flex; align-items: center; justify-content: center; gap: 10px; padding: calc(6px + env(safe-area-inset-top)) 12px 6px; border-bottom: 1px solid var(--border); background: var(--accent-subtle); font-size: 14px; animation: fade var(--duration-standard) var(--ease-enter) both; }
+.fresh > .ic { color: var(--accent); font-size: 17px; }
+.fresh > span { min-width: 0; }
+.fresh .btn.primary { margin-left: 4px; }
+@media (max-width: 420px) { .fresh { justify-content: flex-start; } .fresh > span { flex: 1; } }
+
 /* A note: Silicon UI's toast, a light card with a round status mark. It sits at the top, out of the
    way of every composer and above the dialogs that sit near the top, and under the banners of calls
    coming in while any shows (tabhost.js keeps --ringings-bottom). Only its button takes clicks. */
@@ -540,58 +558,25 @@ input[type="radio"], input[type="checkbox"] { accent-color: var(--accent); }
 
 /* ---------- sign in ---------- */
 .signin-hero { width: 100%; overflow: hidden auto; background: var(--background); }
-.signin-stage {
-  position: relative; isolation: isolate; overflow: hidden; min-height: 100%;
-  display: grid; grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: minmax(max(20px, env(safe-area-inset-top)), 3fr) max-content minmax(max(24px, env(safe-area-inset-bottom)), 4fr);
-}
-.signin-content {
-  grid-row: 2; display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center;
-  padding-inline: 16px; text-align: center; overflow-wrap: anywhere;
-}
-.signin-beetle { grid-row: 1; height: clamp(116px, min(22svh, 39vw), 224px); aspect-ratio: 1.1; }
-.signin-beetle img { width: 100%; height: 100%; object-fit: contain; }
-.signin-beetle button {
-  display: block; width: 100%; height: 100%; background: none; border: 0; padding: 0;
-  border-radius: var(--radius-container); touch-action: manipulation; outline-offset: 6px;
-}
-.signin-content h1 {
-  margin: clamp(16px, 3svh, 32px) 0 clamp(24px, 3.6svh, 36px);
-  font-size: clamp(52px, min(8svh, 15vw), 72px); font-weight: 500; line-height: 1.1;
-}
-.signin-content .invite-teaser { max-width: 22rem; }
-.signin-continue.btn.lg {
-  max-width: 100%; height: auto; min-height: 50px; gap: 16px; padding: 10px 24px;
-  white-space: normal; line-height: 1.4; font-size: 16px;
-}
+.signin-stage { position: relative; overflow: hidden; min-height: max(100%, 480px); display: flex; align-items: center; }
+.signin-art { position: absolute; top: 0; right: 0; width: 58%; height: 100%; }
+.signin-content { position: relative; display: flex; flex-direction: column; align-items: flex-start; width: min(42%, 30rem); margin-left: clamp(20px, 8vw, 128px); padding-block: 40px; overflow-wrap: anywhere; }
+.signin-content h1 { margin-bottom: clamp(24px, 4svh, 40px); font-size: clamp(60px, 8.3vw, 132px); font-weight: 500; line-height: .96; letter-spacing: -.055em; }
+.signin-content .invite-teaser { max-width: 24rem; }
+.signin-continue.btn.lg { max-width: 100%; height: auto; min-height: 52px; gap: 14px; padding: 10px 22px; white-space: normal; line-height: 1.4; font-size: 17px; }
 @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
   .signin-continue .ic { transition: translate var(--duration-standard) var(--ease-standard); }
   .signin-continue:hover .ic { translate: 3px 0; }
 }
 .signin-message:not(:empty) { margin-top: 16px; max-width: 36ch; color: var(--danger); font-size: 14px; }
-@media (max-width: 359px) {
-  .signin-continue.btn.lg { padding-inline: 12px; gap: 8px; font-size: 14px; }
+.signin-about { margin-top: 20px; color: var(--text-muted); font-size: 15px; text-decoration: none; }
+.signin-about:hover { color: var(--text); text-decoration: underline; text-underline-offset: 4px; }
+@media (max-width: 860px) {
+  .signin-stage { flex-direction: column; align-items: stretch; }
+  .signin-content { width: auto; margin: 0; padding: max(9svh, env(safe-area-inset-top)) 24px 8px; }
+  .signin-content h1 { font-size: clamp(60px, 19vw, 96px); }
+  .signin-art { position: relative; order: 2; flex: 1; width: 100%; min-height: 60svh; }
 }
-@media (max-height: 480px) {
-  .signin-beetle { height: 26svh; }
-  .signin-content h1 { margin: 8px 0 16px; font-size: 36px; }
-  .signin-continue.btn.lg { min-height: 44px; }
-  .signin-content .invite-teaser { margin-bottom: 10px; padding-block: 8px; }
-}
-
-/* Each canvas pixel lights one dot. Both layers and the unlit dots use the same grid. */
-.signin-screen {
-  position: absolute; z-index: -1; pointer-events: none;
-  --dots: radial-gradient(circle closest-side, #000 70%, transparent 93%) 0 0 / var(--pitch) var(--pitch);
-}
-.signin-screen::before, .signin-screen canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-.signin-screen::before {
-  content: ""; background: var(--dots); opacity: .06;
-  mask-image: radial-gradient(ellipse 52% 27% at 50% var(--center), #000, transparent),
-    linear-gradient(transparent 66%, #000);
-}
-.signin-screen canvas:first-child { opacity: .54; filter: blur(calc(var(--pitch) * 3.1)); }
-.signin-screen canvas:last-child { image-rendering: pixelated; mask: var(--dots); }
 
 /* The download page, opening state and offline message share the plain shell. */
 .signin { height: 100%; width: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 32px 24px; overflow-y: auto; background: var(--background); }
@@ -670,7 +655,7 @@ html.call-dragging iframe { pointer-events: none; }
 .call.mini .call-time:empty { display: none; }
 /* On the call, the clock says enough; once it is over, what ended it does. */
 .call.mini[data-phase="speaking"] .phase:has(~ .call-time:not(:empty)), .call.mini[data-phase="error"] .call-time { display: none; }
-.call.mini .heard, .call.mini .call-foot, .call.mini .call-min { display: none; }
+.call.mini .heard, .call.mini .call-foot, .call.mini .call-min, .call.mini .send { display: none; }
 /* Trouble with the audio or the microphone takes that line, in red. */
 .call.mini[data-trouble] .heard.them { display: block; min-height: 0; overflow: hidden; color: var(--danger); font-size: 12.5px; line-height: 1.4; white-space: nowrap; text-overflow: ellipsis; }
 .call.mini[data-trouble] .phase, .call.mini[data-trouble] .call-time { display: none; }
@@ -694,6 +679,8 @@ html.call-dragging iframe { pointer-events: none; }
 .ringing-say { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .ringing .btn { flex: none; width: 38px; height: 38px; padding: 0; border-color: transparent; color: var(--primary-foreground); font-size: 18px; }
 .ringing .btn.decline { background: var(--danger); }
+/* Not here, of a call sent to this device: nothing ends by it. */
+.ringing .btn.later { background: var(--surface-muted); color: var(--foreground); }
 .ringing .btn.answer { background: var(--success); }
 @media (hover: hover) and (pointer: fine) {
   .ringing .btn.decline:hover:not(:disabled) { background: color-mix(in oklab, var(--danger) 88%, var(--foreground)); border-color: transparent; color: var(--primary-foreground); }

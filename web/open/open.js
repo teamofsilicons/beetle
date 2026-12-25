@@ -20,6 +20,9 @@
 //   holder -> page   window.beetleOpen.act('download' | 'external' | 'share' | 'back' | 'do:<an action's id>' | 'theme:dark' …)
 import { classify, sitesFrom, SITE_NAMES, opensAs } from './links.js';
 import { kindOf, sizeText } from './kinds.js';
+import { suiteView, canRun, APPS } from './suite-view.js';
+import { accessCard } from './access-view.js';
+import { files, answerPart, warmKind, sparing, WARM_MOST } from './files.js';
 
 const root = document.getElementById('open');
 const params = new URLSearchParams(location.hash.slice(1));
@@ -49,7 +52,7 @@ const textBtn = (label, onclick, cls = '', icon = '') => el('button', { type: 'b
 const enc = encodeURIComponent;
 
 class ApiError extends Error {
-  constructor(status, data) { super(data?.error?.message || 'Beetle could not be reached.'); this.status = status; this.code = data?.error?.code || ''; this.hint = data?.error?.hint || ''; }
+  constructor(status, data) { super(data?.error?.message || 'Beetle could not be reached.'); this.status = status; this.code = data?.error?.code || ''; this.hint = data?.error?.hint || ''; this.details = data?.error?.details || null; }
 }
 async function api(path, { method = 'GET', body } = {}) {
   let res;
@@ -72,6 +75,10 @@ async function copy(text, said = 'Link copied') {
 }
 
 // ---------- the bridge ----------
+// Someone is at it: Beetle's page hears no input inside a frame (web/here.js), nor this one what its stage hears.
+let usedAt = 0;
+const used = () => { if (!framed || Date.now() - usedAt < 5000) return; usedAt = Date.now(); window.parent.postMessage({ beetle: 1, used: true }, '*'); };
+for (const name of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart']) window.addEventListener(name, used, { passive: true, capture: true });
 function tell(type, more = {}) {
   const msg = { beetleOpen: 1, type, id: params.get('id') || '', ...more };
   if (framed) { try { window.parent.postMessage(msg, location.origin); } catch { /* not ours */ } return; }
@@ -104,6 +111,7 @@ function save(url, name) {
 
 // ---------- the frame of the page: a bar, and views one over another ----------
 let sites = sitesFrom();
+let may = {};                              // what this sign-in may use: app -> 'allowed' | 'not_asked' | 'denied'
 const stack = [];                          // views: { title, sub, icon, node, actions, web, site, download, onShow }
 const head = el('header', { class: 'op-head' });
 const body = el('main', { class: 'op-body' });
@@ -115,12 +123,15 @@ function draw() {
   const acts = [];
   if (v.actions) acts.push(...v.actions());
   if (own && !v.noAttach) acts.push(btn('arrow-square-in', 'Attach back to Beetle', attachBack));
-  head.replaceChildren(...[
+  // One bar: a front end that draws its own keeps it, and only these buttons go over its end.
+  head.classList.toggle('over', !!v.over);
+  head.classList.remove('quiet', 'dark');
+  head.replaceChildren(...(v.over ? [el('div', { class: 'op-acts' }, stack.length > 1 ? btn('caret-left', 'Back', back) : null, acts)] : [
     stack.length > 1 ? btn('caret-left', 'Back', back) : null,
     el('span', { class: 'op-icon' }, ic(v.icon || 'file')),
     el('div', { class: 'op-name' }, el('strong', { title: v.title || '' }, v.title || ''), v.sub ? el('span', {}, v.sub) : null),
     el('div', { class: 'op-acts' }, acts),
-  ].filter(Boolean));
+  ].filter(Boolean)));
   // A view under the one on top stays in the page, hidden: a frame taken out of the page comes
   // back empty, so going back to an archive's list or a document would show nothing.
   const kept = new Set(stack.map((s) => s.node));
@@ -164,9 +175,9 @@ function go(target) {
 }
 
 // What the usual actions are for a thing with an address: save it, share it, open it where it lives.
-function usual({ download, name, web, site, share = true, access = false, title = '' }) {
+function usual({ download, keep = null, name, web, site, share = true, access = false, title = '' }) {
   return () => [
-    download ? btn('download-simple', 'Download', () => save(download, name)) : null,
+    download ? btn('download-simple', 'Download', keep || (() => save(download, name))) : null,
     access ? btn('users', 'Who can open this', () => accessSheet(web, title || name)) : null,
     share && web ? btn('share-network', 'Share', (e) => shareMenu(e.currentTarget, web, title || name)) : null,
     web ? btn('arrow-square-out', site ? `Open in ${site}` : 'Open in your browser', () => external(web)) : null,
@@ -174,18 +185,44 @@ function usual({ download, name, web, site, share = true, access = false, title 
 }
 
 // A plain message in the middle: what went wrong, or what can't be shown, and what to do instead.
-function card({ icon = 'file', title, text = '', hint = '', buttons = [] }) {
-  return el('div', { class: 'op-card' }, el('span', { class: 'op-card-icon' }, ic(icon)), el('h2', {}, title), text ? el('p', {}, text) : null, hint ? el('p', { class: 'op-dim' }, hint) : null, buttons.length ? el('div', { class: 'op-card-btns' }, buttons) : null);
+function card({ icon = 'file', title, text = '', hint = '', buttons = [], picture = '' }) {
+  const mark = el('span', { class: 'op-card-icon' }, ic(icon));
+  // What Briefcase drew of a file that can't be shown whole.
+  return el('div', { class: 'op-card' }, picture ? el('img', { class: 'op-card-pic', alt: '', src: picture, onerror: (e) => e.target.replaceWith(mark) }) : mark, el('h2', {}, title), text ? el('p', {}, text) : null, hint ? el('p', { class: 'op-dim' }, hint) : null, buttons.length ? el('div', { class: 'op-card-btns' }, buttons) : null);
 }
 const waiting = (word = '') => el('div', { class: 'op-wait', role: 'status' }, el('span', { class: 'op-spin' }), word ? el('span', { class: 'op-wait-word' }, word) : null);
-function failure(e, { web, site } = {}) {
-  const sign = e?.code === 'briefcase_sign_in' || e?.code === 'suite_sign_in';
+function failure(e, { web, site, retry } = {}) {
+  // An app this sign-in can't use says which of the reasons it is: never asked, refused, not answering.
+  if (e?.details?.app && e.details.state) return accessCard(access, e.details.app, e.details.state, { web, retry });
+  const again = retry && (!e?.status || e.status >= 500);
   return card({
-    icon: sign ? 'lock-key' : e?.status === 404 ? 'question' : 'warning-circle',
-    title: sign ? 'Beetle can’t open this yet' : e?.status === 404 ? 'Not found' : 'That didn’t open',
+    icon: e?.status === 404 ? 'question' : 'warning-circle',
+    title: e?.status === 404 ? 'Not found' : 'That didn’t open',
     text: e?.message || 'Something went wrong.', hint: e?.hint || '',
-    buttons: [web ? textBtn(site ? `Open in ${site}` : 'Open in your browser', () => external(web), 'primary', 'arrow-square-out') : null],
+    buttons: [again ? textBtn('Try again', retry, 'primary', 'arrow-clockwise') : null, web ? textBtn(site ? `Open in ${site}` : 'Open in your browser', () => external(web), again ? '' : 'primary', 'arrow-square-out') : null],
   });
+}
+const access = { card, textBtn, external, framed, bare, tell };
+// How much of a file has arrived: a bar when its size is known, a turning ring only when it isn't.
+// Nothing is drawn for the first moment, so what opens at once opens without a flicker.
+function loading(size = 0) {
+  const fill = el('span', { class: 'op-load-fill' });
+  const word = el('span', { class: 'op-wait-word' }, size ? sizeText(size) : '');
+  const track = el('span', { class: 'op-load-bar', role: 'progressbar', 'aria-label': 'Opening', 'aria-valuemin': '0', 'aria-valuemax': '100' }, fill);
+  const ring = el('span', { class: 'op-spin' });
+  const node = el('div', { class: 'op-wait op-load', role: 'status' }, size ? track : ring, word);
+  return {
+    node,
+    // `got` of `total` bytes are here.
+    at(got, total) {
+      if (total && !track.isConnected) ring.replaceWith(track);
+      const part = total ? Math.min(1, got / total) : 0;
+      fill.style.transform = `scaleX(${part})`;
+      track.setAttribute('aria-valuenow', String(Math.round(part * 100)));
+      word.textContent = total ? (got >= total ? sizeText(total) : `${sizeText(got)} of ${sizeText(total)}`) : got ? sizeText(got) : '';
+    },
+    say(text) { word.textContent = text; },
+  };
 }
 
 // ---------- menus and sheets ----------
@@ -262,33 +299,42 @@ function fileView(f) {
   const kind = kindOf(f.name, f.mime);
   const blobUrl = f.buffer ? URL.createObjectURL(new Blob([f.buffer], { type: 'application/octet-stream' })) : '';
   const download = f.buffer ? blobUrl : f.src ? `${f.src}${f.src.includes('?') ? '&' : '?'}download=1` : '';
+  // Fetched once: the viewer, its Download button and the chat's card share one Load (files.js).
+  const load = f.buffer || !f.src || kind.where === 'none' || kind.kind === 'video' || kind.kind === 'audio' ? null : files.get(f.src, { size: f.size || 0, most: kind.max });
+  // What is already here is saved from here. A phone app saves by itself, from the address.
+  const keep = () => {
+    if (bare || !load?.done) { save(download, f.name); return; }
+    const url = URL.createObjectURL(new Blob([load.buf], { type: 'application/octet-stream' }));
+    save(url, f.name);
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  };
   const node = el('div', { class: `op-file op-kind-${kind.kind}` });
   const sub = () => [kind.word, sizeText(f.size ?? f.buffer?.byteLength)].filter(Boolean).join(' · ');
   const view = {
-    title: f.name || 'File', sub: sub(), icon: kind.icon, kind: kind.kind, node, web: f.web || '', site: f.site || '', download,
-    actions: usual({ download, name: f.name, web: f.web, site: f.site, share: !!f.web, access: !!f.manage, title: f.name }),
+    title: f.name || 'File', sub: sub(), icon: kind.icon, kind: kind.kind, node, web: f.web || '', site: f.site || '', download, keep,
+    actions: usual({ download, keep, name: f.name, web: f.web, site: f.site, share: !!f.web, access: !!f.manage, title: f.name }),
     more: () => [f.manage && f.web ? accessAct(f.web, f.name) : null],
     onGone: () => { if (blobUrl) URL.revokeObjectURL(blobUrl); },
   };
   const cant = (title, text) => node.replaceChildren(card({
-    icon: kind.icon, title, text, hint: sub(),
-    buttons: [download ? textBtn('Download', () => save(download, f.name), 'primary', 'download-simple') : null, f.web ? textBtn(f.site ? `Open in ${f.site}` : 'Open in your browser', () => external(f.web), '', 'arrow-square-out') : null],
+    icon: kind.icon, title, text, hint: sub(), picture: f.thumb || '',
+    buttons: [download ? textBtn('Download', keep, 'primary', 'download-simple') : null, f.web ? textBtn(f.site ? `Open in ${f.site}` : 'Open in your browser', () => external(f.web), '', 'arrow-square-out') : null],
   }));
   const size = f.size ?? f.buffer?.byteLength ?? null;
 
   if (kind.where === 'none') cant('No preview for this kind of file', 'Download it to open it on your device.');
   else if (size !== null && size > kind.max) cant('Too big to preview', `Beetle previews ${kind.word.toLowerCase()} files up to ${sizeText(kind.max)}.`);
-  else if (kind.where === 'native') native(f, kind, node, cant, blobUrl);
-  else staged(f, kind, node, cant, view);
+  else if (kind.where === 'native') native(f, kind, node, cant, view, load);
+  else staged(f, kind, node, cant, view, load);
   return view;
 }
 
 // Pictures, video and sound are the browser's own to draw.
-function native(f, kind, node, cant, blobUrl) {
+function native(f, kind, node, cant, view, load) {
   const typed = (type) => (f.buffer ? URL.createObjectURL(new Blob([f.buffer], { type })) : '');
   if (kind.kind === 'video' || kind.kind === 'audio') {
     const type = /^(video|audio)\//.test(f.mime || '') ? f.mime : '';
-    const m = el(kind.kind, { class: 'op-media', controls: true, playsinline: true, preload: 'metadata', src: f.buffer ? typed(type || `${kind.kind}/mp4`) : f.src });
+    const m = el(kind.kind, { class: 'op-media', controls: true, playsinline: true, preload: 'metadata', poster: kind.kind === 'video' && f.thumb ? f.thumb : null, src: f.buffer ? typed(type || `${kind.kind}/mp4`) : f.src });
     m.addEventListener('error', () => cant('This can’t be played here', 'Download it to play it on your device.'));
     node.replaceChildren(kind.kind === 'audio' ? el('div', { class: 'op-audio' }, el('span', { class: 'op-card-icon' }, ic('music-notes')), el('strong', {}, f.name), m) : m);
     return;
@@ -306,17 +352,71 @@ function native(f, kind, node, cant, blobUrl) {
   };
   const set = (z) => { zoom = z ? Math.max(0.05, Math.min(16, z)) : 0; apply(); };
   pct.addEventListener('click', () => set(0));
+  let real = '';                           // the picture's own address, once all of it is here
   img.addEventListener('load', () => { node.replaceChildren(box, el('div', { class: 'op-bar', role: 'toolbar' }, btn('minus', 'Smaller', () => set((zoom || fit()) / 1.3)), pct, btn('plus', 'Bigger', () => set((zoom || fit()) * 1.3)))); apply(); });
-  img.addEventListener('error', () => cant('This picture can’t be shown here', 'Download it to open it on your device.'));
+  // One this browser can't draw (HEIC, outside Safari): Briefcase's small picture of it is better than none.
+  img.addEventListener('error', () => {
+    if (f.thumb && img.src !== new URL(f.thumb, location.href).href) { img.src = f.thumb; toast('A small picture of it: this browser can’t draw the whole one.'); return; }
+    cant('This picture can’t be shown here', 'Download it to open it on your device.');
+  });
   img.addEventListener('dblclick', () => set(zoom ? 0 : 1));
   box.addEventListener('wheel', (e) => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); set((zoom || fit()) * (e.deltaY < 0 ? 1.15 : 1 / 1.15)); } }, { passive: false });
   new ResizeObserver(() => { if (!zoom) apply(); }).observe(box);
-  node.replaceChildren(waiting());
+  // Bigger than the window: it is moved by dragging it. Two fingers on it make it bigger or smaller.
+  const down = new Map();
+  let apart = 0;
+  const far = () => { const [a, b] = [...down.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+  box.addEventListener('pointerdown', (e) => {
+    down.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (down.size === 2) apart = far();
+    if (e.pointerType === 'mouse' && box.classList.contains('zoomed')) { box.setPointerCapture(e.pointerId); box.classList.add('held'); }
+  });
+  box.addEventListener('pointermove', (e) => {
+    const was = down.get(e.pointerId);
+    if (!was) return;
+    if (e.pointerType === 'mouse') { if (box.classList.contains('held')) { box.scrollLeft -= e.clientX - was.x; box.scrollTop -= e.clientY - was.y; } }
+    down.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (down.size !== 2 || !apart) return;
+    const now = far();
+    const [a, b] = [...down.values()];
+    const r = box.getBoundingClientRect();
+    const at = { x: (a.x + b.x) / 2 - r.left, y: (a.y + b.y) / 2 - r.top };
+    const old = zoom || fit();
+    set(old * now / apart);
+    // What is under the fingers stays under them.
+    const k = (zoom || fit()) / old;
+    box.scrollLeft = (box.scrollLeft + at.x) * k - at.x;
+    box.scrollTop = (box.scrollTop + at.y) * k - at.y;
+    apart = now;
+  });
+  for (const type of ['pointerup', 'pointercancel']) box.addEventListener(type, (e) => { down.delete(e.pointerId); apart = 0; box.classList.remove('held'); });
+  box.addEventListener('touchmove', (e) => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
   // A drawing (SVG) is only ever shown as a picture, which runs nothing in it.
-  if (f.buffer) img.src = typed(kind.ext === 'svg' ? 'image/svg+xml' : f.mime && /^image\//.test(f.mime) ? f.mime : `image/${kind.ext === 'jpg' ? 'jpeg' : kind.ext || 'png'}`);
-  else if (kind.ext === 'svg') fetch(f.src, { credentials: 'same-origin' }).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject())).then((b) => { img.src = URL.createObjectURL(new Blob([b], { type: 'image/svg+xml' })); }).catch(() => cant('This picture can’t be shown here', ''));
-  else img.src = f.src;
-  void blobUrl;
+  const type = kind.ext === 'svg' ? 'image/svg+xml' : f.mime && /^image\//.test(f.mime) ? f.mime : `image/${kind.ext === 'jpg' ? 'jpeg' : kind.ext || 'png'}`;
+  const show = (bytes) => { real = URL.createObjectURL(new Blob([bytes], { type })); img.src = real; };
+  view.onGone = ((was) => () => { was?.(); if (real) URL.revokeObjectURL(real); })(view.onGone);
+  if (f.buffer) { node.replaceChildren(waiting()); show(f.buffer); return; }
+  // The small one the card already had stands in for it while the rest arrives.
+  const bar = loading(f.size);
+  node.replaceChildren(bar.node);
+  // Of a picture that isn't big the small one may be the picture itself: only shown if the browser has it already.
+  if (f.thumb && f.thumb !== f.src && kind.ext !== 'svg' && !load.done) {
+    fetch(f.thumb, { credentials: 'same-origin', mode: 'same-origin', cache: f.size > 3 * 1048576 ? 'default' : 'only-if-cached' }).then((r) => (r.ok ? r.blob() : null)).then((b) => {
+      if (!b || !bar.node.isConnected) return;
+      const url = URL.createObjectURL(b);
+      node.prepend(el('img', { class: 'op-pic-soon', alt: '', src: url, onload: () => URL.revokeObjectURL(url) }));
+      bar.node.classList.add('low');
+    }).catch(() => {});
+  }
+  fetched(load, bar, view).then(show, (e) => { if (e.gone) return; if (e.tooBig) cant('Too big to preview', ''); else node.replaceChildren(failure(e, { web: f.web, site: f.site, retry: () => native(f, kind, node, cant, view, load) })); });
+}
+// All of a file, with `bar` saying how much of it is here.
+async function fetched(load, bar, view) {
+  const stop = load.watch(() => bar?.at(load.got, load.total));
+  const left = new AbortController();
+  view.onGone = ((was) => () => { was?.(); left.abort(); stop(); })(view.onGone);
+  if (load.got) bar?.at(load.got, load.total);
+  try { return await load.all(left.signal); } finally { stop(); }
 }
 
 // Everything else is drawn in the stage: a frame with no origin, which can reach nothing of Beetle's.
@@ -327,74 +427,102 @@ function stageFrame(node, onMessage) {
   frame.setAttribute('referrerpolicy', 'no-referrer');
   frame.setAttribute('title', 'Preview');
   frame.setAttribute('allow', 'fullscreen');
-  const hear = (e) => { if (e.source === frame.contentWindow && e.data?.beetleStage === 1) onMessage(e.data); };
+  const hear = (e) => {
+    if (e.source !== frame.contentWindow || e.data?.beetleStage !== 1) return;
+    if (e.data.type === 'used') used(); else if (e.data.type === 'part') answerPart(frame, e.data); else onMessage(e.data);
+  };
   window.addEventListener('message', hear);
   frame.src = '/open/stage.html';
   node.append(frame);
   return { frame, send: (msg, transfer = []) => frame.contentWindow?.postMessage({ beetleStage: 1, ...msg }, '*', transfer), end: () => window.removeEventListener('message', hear) };
 }
-async function bytesOf(f, kind, node) {
-  if (f.buffer) return f.buffer;
-  const res = await fetch(f.src, { credentials: 'same-origin' });
-  if (!res.ok) { let data = null; try { data = await res.json(); } catch { /* bytes */ } throw new ApiError(res.status, data); }
-  const total = Number(res.headers.get('content-length')) || f.size || 0;
-  if (total > kind.max) { res.body?.cancel(); throw Object.assign(new Error('too big'), { tooBig: true }); }
-  const word = node.querySelector('.op-wait-word');
-  const reader = res.body.getReader();
-  const parts = [];
-  let got = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    got += value.length;
-    if (got > kind.max) { reader.cancel(); throw Object.assign(new Error('too big'), { tooBig: true }); }
-    parts.push(value);
-    if (word && total > 2e6) word.textContent = `${Math.round((got / total) * 100)}%`;
-  }
-  const out = new Uint8Array(got);
-  let at = 0;
-  for (const p of parts) { out.set(p, at); at += p.length; }
-  return out.buffer;
-}
-function staged(f, kind, node, cant, view, data = null) {
-  node.replaceChildren(waiting(' '));
-  let stage = null;
+// Up to this much of a PDF is read through while its first pages are drawn; of a bigger one only the
+// parts that are looked at are fetched.
+const READ_THROUGH = 24e6;
+function staged(f, kind, node, cant, view, load, data = null) {
+  const bar = loading(f.size || f.buffer?.byteLength || 0);
+  node.replaceChildren(bar.node);
+  // The frame, and the library that draws this kind, get ready while the file is on its way.
+  const thin = el('span', { class: 'op-thin', 'aria-hidden': 'true' });
   let shown = false;
-  view.onGone = ((was) => () => { was?.(); stage?.end(); })(view.onGone);
-  (async () => {
-    let buffer;
-    try { buffer = data ? new ArrayBuffer(0) : await bytesOf(f, kind, node); } catch (e) {
-      if (e.tooBig) cant('Too big to preview', `Beetle previews ${kind.word.toLowerCase()} files up to ${sizeText(kind.max)}.`);
-      else node.replaceChildren(failure(e, { web: f.web, site: f.site }));
-      return;
+  let over = false;
+  let ready = null;
+  const up = new Promise((ok) => { ready = ok; });
+  const file = { kind: kind.kind, name: f.name, ext: kind.ext, mime: f.mime || '' };
+  const feeding = kind.kind === 'pdf' && load && !load.done && load.total > 0;
+  const lost = (e) => {
+    if (over) return;
+    over = true;
+    stage.end();
+    if (e.tooBig) cant('Too big to preview', `Beetle previews ${kind.word.toLowerCase()} files up to ${sizeText(kind.max)}.`);
+    else node.replaceChildren(failure(e, { web: f.web, site: f.site, retry: () => staged(f, kind, node, cant, view, load, data) }));
+  };
+  const stage = stageFrame(node, (msg) => {
+    if (msg.type === 'ready') ready();
+    else if (msg.type === 'shown') { shown = true; bar.node.remove(); stage.frame.classList.add('on'); if (feeding && !load.done && whole) node.append(thin); }
+    else if (msg.type === 'failed') { over = true; stage.end(); cant('This file can’t be shown', msg.message || ''); }
+    else if (msg.type === 'link') follow(String(msg.href || ''));
+    else if (msg.type === 'inner' && msg.buffer instanceof ArrayBuffer) push(fileView({ name: String(msg.name || 'file').slice(0, 200), mime: String(msg.mime || ''), buffer: msg.buffer }));
+    else if (msg.type === 'want' && feeding && msg.from >= 0 && msg.to > msg.from && msg.to <= load.total + 262144) {
+      load.range(msg.from, msg.to).then((part) => { const buffer = part.slice().buffer; stage.send({ type: 'bytes', from: msg.from, buffer }, [buffer]); }, lost);
     }
-    const wait = node.firstChild;
-    stage = stageFrame(node, (msg) => {
-      if (msg.type === 'ready' && buffer) { const b = buffer; buffer = null; stage.send({ type: 'show', file: { kind: kind.kind, name: f.name, ext: kind.ext, mime: f.mime || '' }, buffer: b, theme, data }, [b]); }
-      else if (msg.type === 'shown') { shown = true; wait?.remove(); stage.frame.classList.add('on'); }
-      else if (msg.type === 'failed') { stage.frame.remove(); cant('This file can’t be shown', msg.message || ''); }
-      else if (msg.type === 'link') follow(String(msg.href || ''));
-      else if (msg.type === 'inner' && msg.buffer instanceof ArrayBuffer) push(fileView({ name: String(msg.name || 'file').slice(0, 200), mime: String(msg.mime || ''), buffer: msg.buffer }));
-    });
-    setTimeout(() => { if (!shown && node.contains(stage.frame) && !stage.frame.classList.contains('on')) wait?.querySelector('.op-wait-word')?.replaceChildren('Still opening…'); }, 12000);
-  })();
+  });
+  view.act = (what) => stage.send({ type: 'act', what });
+  up.then(() => stage.send({ type: 'prepare', kind: kind.kind }));
+  const slow = setTimeout(() => { if (!shown && !over && (!load || load.done)) bar.say('Still opening…'); }, 12000);
+  view.onGone = ((was) => () => { was?.(); over = true; clearTimeout(slow); stage.end(); })(view.onGone);
+  const whole = feeding && load.total <= READ_THROUGH;
+
+  if (feeding) {
+    let sent = 0;
+    const length = load.total;
+    const more = () => {
+      // It was replaced since its card was made: half of one and half of the other is no PDF.
+      if (load.total !== length) { stop(); lost(Object.assign(new Error('That file changed a moment ago.'), { status: 409, hint: 'Close it and open it again.' })); return; }
+      if (!shown) bar.at(load.held, load.total);
+      if (!whole || over) return;
+      thin.style.transform = `scaleX(${load.got / load.total})`;
+      if (load.got > sent) { const buffer = load.buf.slice(sent, load.got).buffer; sent = load.got; stage.send({ type: 'more', buffer }, [buffer]); }
+      if (load.done) { stop(); stage.send({ type: 'end' }); thin.remove(); }
+    };
+    const stop = load.watch(() => up.then(more));
+    const left = new AbortController();
+    view.onGone = ((was) => () => { was?.(); left.abort(); stop(); })(view.onGone);
+    if (whole) load.all(left.signal).then(() => up.then(more), lost);
+    up.then(() => { stage.send({ type: 'show', file, theme, feed: { length, whole } }); more(); });
+    return;
+  }
+  (data ? Promise.resolve(new ArrayBuffer(0)) : f.buffer ? Promise.resolve(f.buffer) : fetched(load, bar, view)).then(async (got) => {
+    await up;
+    if (over) return;
+    // A copy: what is kept stays kept.
+    const buffer = got instanceof ArrayBuffer ? got.slice(0) : got.slice().buffer;
+    stage.send({ type: 'show', file, buffer, theme, data }, [buffer]);
+  }, lost);
 }
 
 // ---------- Briefcase ----------
 const when = (iso) => { try { return iso ? new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : ''; } catch { return ''; } };
 function entryRow(e, onOpen, extra = '') {
   const k = e.type === 'folder' ? { icon: 'folder', word: 'Folder' } : kindOf(e.name, e.mime);
-  return el('button', { type: 'button', class: `op-entry${e.type === 'folder' ? ' folder' : ''}`, onclick: () => onOpen(e) },
+  // A pointer resting on a file: it starts to load, so the press finds it here.
+  let rest = 0;
+  const warm = { onpointerenter: (ev) => {
+    if (e.type === 'folder' || picking || ev.pointerType !== 'mouse' || sparing()) return;
+    rest = setTimeout(() => { warmKind(k.kind); if (e.size && e.size <= WARM_MOST && e.size <= k.max && !['video', 'audio', 'unknown'].includes(k.kind)) files.warm(srcOf(e, e.web), { size: e.size, most: k.max }); }, 120);
+  }, onpointerleave: () => clearTimeout(rest) };
+  return el('button', { type: 'button', class: `op-entry${e.type === 'folder' ? ' folder' : ''}`, onclick: () => onOpen(e), ...warm },
     el('span', { class: 'op-entry-icon' }, ic(k.icon)),
     el('span', { class: 'op-entry-name' }, el('strong', {}, e.name), el('span', {}, [extra, e.type === 'folder' ? '' : sizeText(e.size), when(e.updated)].filter(Boolean).join(' · '))),
     e.type === 'folder' ? ic('caret-right') : null);
 }
 const picking = params.get('pick') === '1';
+const srcOf = (e, link) => `/api/open/file?u=${enc(link)}${e.v ? `&v=${enc(e.v)}` : ''}`;
 function openEntry(e) {
   if (!e.web) return;
   if (e.type === 'folder') { push(folderView(e.web, e)); return; }
   if (picking) { tell('picked', { link: e.web, name: e.name }); return; }
-  push(fileView({ name: e.name, mime: e.mime, size: e.size, src: `/api/open/file?u=${enc(e.web)}`, web: e.web, site: 'Briefcase', manage: e.can?.manage }));
+  push(fileView({ name: e.name, mime: e.mime, size: e.size, src: srcOf(e, e.web), web: e.web, site: 'Briefcase', manage: e.can?.manage }));
 }
 function folderView(link, known = null) {
   const list = el('div', { class: 'op-list' }, waiting());
@@ -403,7 +531,7 @@ function folderView(link, known = null) {
   const load = async (cursor = '') => {
     try {
       const got = await api(`/api/open/briefcase?u=${enc(link)}${cursor ? `&cursor=${enc(cursor)}` : ''}`);
-      if (got.entry.type !== 'folder') { stack.splice(stack.indexOf(view), 1, fileView({ name: got.entry.name, mime: got.entry.mime, size: got.entry.size, src: `/api/open/file?u=${enc(link)}`, web: got.entry.web || link, site: 'Briefcase', manage: got.entry.can?.manage })); draw(); return; }
+      if (got.entry.type !== 'folder') { stack.splice(stack.indexOf(view), 1, fileView({ name: got.entry.name, mime: got.entry.mime, size: got.entry.size, src: srcOf(got.entry, link), web: got.entry.web || link, site: 'Briefcase', manage: got.entry.can?.manage })); draw(); return; }
       if (!cursor) { list.replaceChildren(); retitle(view, { title: got.entry.path ? got.entry.name : got.entry.owner ? `${got.entry.owner}’s Briefcase` : got.entry.name, web: got.entry.web || link, manage: got.entry.can?.manage && !!got.entry.path }); }
       list.querySelector('.op-more')?.remove();
       const items = [...got.items].sort((a, b) => (a.type === b.type ? 0 : a.type === 'folder' ? -1 : 1));
@@ -423,7 +551,7 @@ function briefcaseHome() {
   let home = null;
   const showHome = () => {
     if (!home) return;
-    if (!home.signedIn) { list.replaceChildren(card({ icon: 'lock-key', title: 'Beetle can’t open your Briefcase yet', text: 'Sign out of Beetle and in again, and allow Silicon Briefcase when Silicon Accounts asks.', buttons: [textBtn('Open Briefcase', () => external(sites.briefcase), 'primary', 'arrow-square-out')] })); return; }
+    if (!home.signedIn) { api('/api/access').then((got) => got.apps?.briefcase?.state, () => 'unavailable').then((state) => list.replaceChildren(accessCard(access, 'briefcase', !state || state === 'allowed' ? 'unavailable' : state, { web: sites.briefcase, retry: load }))); return; }
     list.replaceChildren(...[
       ...home.drives.map((d) => el('button', { type: 'button', class: 'op-entry folder', onclick: () => push(folderView(d.web, { name: d.relation === 'own' ? 'My Briefcase' : `${d.owner.name}’s Briefcase` })) },
         el('span', { class: 'op-entry-icon' }, ic(d.relation === 'own' ? 'briefcase' : 'robot')), el('span', { class: 'op-entry-name' }, el('strong', {}, d.relation === 'own' ? 'My Briefcase' : `${d.owner.name}’s Briefcase`), el('span', {}, d.owner.id)), ic('caret-right'))),
@@ -446,7 +574,11 @@ function briefcaseHome() {
       } catch (e) { if (mine === turn) list.replaceChildren(failure(e)); }
     }, 250);
   });
-  api('/api/open/briefcase/home').then((got) => { home = got; if (!find.value.trim()) showHome(); }).catch((e) => list.replaceChildren(failure(e, { web: sites.briefcase, site: 'Briefcase' })));
+  function load() {
+    list.replaceChildren(waiting());
+    api('/api/open/briefcase/home').then((got) => { home = got; if (!find.value.trim()) showHome(); }).catch((e) => list.replaceChildren(failure(e, { web: sites.briefcase, site: 'Briefcase', retry: load })));
+  }
+  load();
   return view;
 }
 
@@ -534,7 +666,7 @@ function writeView(link) {
     view.extra = () => (d.can.edit && !d.pdf ? btn('pencil-simple', 'Edit', edit) : null);
     view.extraActs = () => (d.can.edit && !d.pdf ? { id: 'edit', label: 'Edit', icon: 'pencil-simple', run: edit } : null);
     retitle(view, { title: d.title, sub: ['Write', d.owner?.name].filter(Boolean).join(' · ') });
-    if (d.pdf) { staged({ name: `${d.title}.pdf`, mime: 'application/pdf', src: assetUrl(link, 'original'), web: link, site: 'Write' }, kindOf('x.pdf'), node, cant, view); return; }
+    if (d.pdf) { staged({ name: `${d.title}.pdf`, mime: 'application/pdf', src: assetUrl(link, 'original'), web: link, site: 'Write' }, kindOf('x.pdf'), node, cant, view, files.get(assetUrl(link, 'original'), { most: kindOf('x.pdf').max })); return; }
     if (!d.markdown.trim()) { node.replaceChildren(card({ icon: 'pencil-simple-line', title: 'Nothing written yet', buttons: [d.can.edit ? textBtn('Write something', edit, 'primary', 'pencil-simple') : null] })); return; }
     if (!node.querySelector('.we')) node.replaceChildren(waiting());
     try {
@@ -546,7 +678,7 @@ function writeView(link) {
       node.replaceChildren(page.node);
     } catch {
       if (view.doc !== d || editing || opening || !stack.includes(view)) return;
-      staged({ name: d.title }, { kind: 'document', ext: 'md', word: 'Document', max: Infinity }, node, cant, view, { markdown: await withPictures(d.markdown) });
+      staged({ name: d.title }, { kind: 'document', ext: 'md', word: 'Document', max: Infinity }, node, cant, view, null, { markdown: await withPictures(d.markdown) });
     }
   };
   async function edit() {
@@ -763,6 +895,30 @@ function presentView(link, c) {
   return view;
 }
 
+// ---------- Write, Calc and Present as they are on their own sites ----------
+const PLAIN = { write: writeView, calc: calcView, present: presentView };
+const refused = (kind, state, v) => ({
+  title: v.title, sub: v.sub, icon: v.icon, kind, web: v.web, site: v.site,
+  node: el('div', { class: 'op-file' }, accessCard(access, kind, !state || state === 'allowed' ? 'unavailable' : state, { web: v.web, retry: () => go({ u: v.web }) })),
+});
+function suite(link, c) {
+  // Known before anything of the app is fetched: it isn't this sign-in's to use here.
+  if (may[c.kind] === 'denied' || may[c.kind] === 'not_asked') return refused(c.kind, may[c.kind], { title: APPS[c.kind].word, sub: APPS[c.kind].name, icon: APPS[c.kind].icon, web: link, site: APPS[c.kind].name });
+  if (!canRun()) return PLAIN[c.kind](link, c);
+  const swap = (view, next) => { const i = stack.indexOf(view); if (i < 0) return; view.onGone?.(); stack[i] = next; if (i === stack.length - 1) draw(); };
+  const view = suiteView({ el, waiting, retitle, tell, follow, save: (href, name) => save(href, name), leave: back }, link, c, {
+    // Beetle has no token for it, or not any more: which of the reasons it is decides what is offered.
+    signin: (v) => api('/api/access').then((got) => got.apps?.[c.kind]?.state, () => 'unavailable').then((state) => swap(v, refused(c.kind, state, v))),
+    // It did not start in this browser: the simple views read the same document through Beetle's server.
+    plain: (v) => swap(v, PLAIN[c.kind](link, c)),
+  });
+  view.actions = () => [
+    btn('paper-plane-tilt', 'Send in a chat', () => { if (framed || bare) tell('share', { link: view.web, title: view.title }); else { channel?.postMessage({ type: 'share', link: view.web, title: view.title }); toast('Pick the chat in Beetle'); } }),
+    btn('arrow-square-out', `Open in ${view.site}`, () => external(view.web)),
+  ];
+  return view;
+}
+
 // ---------- which of these a target is ----------
 async function open(target) {
   if (target.expired) { push({ title: 'Beetle', icon: 'clock', node: card({ icon: 'clock', title: 'That link expired', text: 'Open it again from the app.' }), noAttach: true }); return; }
@@ -775,9 +931,7 @@ async function open(target) {
   const link = target.u || '';
   const c = classify(link, sites);
   if (!c) { push({ title: 'Beetle', icon: 'link-break', node: card({ icon: 'link-break', title: 'Beetle can’t open that' }) }); return; }
-  if (c.kind === 'write' && c.what === 'doc') { push(writeView(c.web)); return; }
-  if (c.kind === 'calc' && c.what === 'doc') { push(calcView(c.web)); return; }
-  if (c.kind === 'present' && (c.what === 'doc' || c.what === 'live')) { push(presentView(c.web, c)); return; }
+  if (['write', 'calc', 'present'].includes(c.kind) && (c.what === 'doc' || c.what === 'live')) { push(suite(c.web, c)); return; }
   if (c.kind !== 'briefcase' && c.kind !== 'file') {
     push({ title: c.name || 'Link', sub: SITE_NAMES[c.kind] || '', icon: 'link', web: c.web, node: card({ icon: 'link', title: c.name || 'Link', text: 'This opens in your browser.', buttons: [textBtn('Open', () => external(c.web), 'primary', 'arrow-square-out')] }) });
     return;
@@ -791,10 +945,10 @@ async function open(target) {
   if (stack[0] !== first) return;
   let next;
   if (made.entry?.type === 'folder') next = folderView(made.web || c.web, { name: made.title });
-  else if (made.file && !made.needs && !made.missing) next = fileView({ ...made.file, web: made.web || c.web, site: made.site || '', manage: made.entry?.can?.manage });
+  else if (made.file && !made.needs && !made.missing) next = fileView({ ...made.file, thumb: made.thumb || '', web: made.web || c.web, site: made.site || '', manage: made.entry?.can?.manage });
   else {
-    const e = made.needs ? { code: made.needs, message: 'This is private, and Beetle can’t open your Briefcase yet.', hint: 'Sign out of Beetle and in again, and allow Silicon Briefcase when Silicon Accounts asks.' } : { status: 404, message: 'That isn’t in Briefcase, or it wasn’t shared with you.' };
-    node.replaceChildren(failure(e, { web: c.web, site: 'Briefcase' }));
+    const e = made.access ? { details: { app: 'briefcase', state: made.access } } : { status: 404, message: 'That isn’t in Briefcase, or it wasn’t shared with you.' };
+    node.replaceChildren(failure(e, { web: c.web, site: 'Briefcase', retry: () => go(target) }));
     return;
   }
   next.told = false;
@@ -817,14 +971,16 @@ function attachBack() {
 
 // ---------- what the holder may ask ----------
 window.beetleOpen = {
+  // What a front end in its frame (suite/suite.js) needs to know to start.
+  suite: async (app) => ({ me: await account(), site: sites[app], theme: document.documentElement.dataset.theme, bare }),
   act(what) {
     const v = stack[stack.length - 1];
     if (what === 'back') back();
-    else if (what === 'download' && v?.download) save(v.download, v.title);
+    else if (what === 'download' && v?.download) { if (v.keep) v.keep(); else save(v.download, v.title); }
     else if (what === 'external' && v?.web) external(v.web);
     else if (what === 'share' && v?.web) tell('share', { link: v.web, title: v.title });
     else if (/^do:[\w-]{1,40}$/.test(String(what))) { const a = moreOf(v).find((x) => x.id === what.slice(3)); if (a && !a.disabled) a.run(); }
-    else if (/^theme:(dark|light|auto)$/.test(String(what))) { document.documentElement.dataset.theme = what.slice(6); for (const f of document.querySelectorAll('.op-stage')) f.contentWindow?.postMessage({ beetleStage: 1, type: 'theme', theme: what.slice(6) }, '*'); }
+    else if (/^theme:(dark|light|auto)$/.test(String(what))) { document.documentElement.dataset.theme = what.slice(6); for (const f of document.querySelectorAll('.op-suite-write .op-suite-frame')) f.contentWindow?.beetleSuiteTheme?.(what.slice(6)); for (const f of document.querySelectorAll('.op-stage')) f.contentWindow?.postMessage({ beetleStage: 1, type: 'theme', theme: what.slice(6) }, '*'); }
   },
   canGoBack: () => stack.length > 1,
 };
@@ -832,12 +988,15 @@ window.addEventListener('message', (e) => {
   if (e.origin !== location.origin || e.source !== window.parent || e.data?.beetleOpen !== 1) return;
   if (e.data.type === 'act') window.beetleOpen.act(e.data.what);
 });
+window.addEventListener('keydown', (e) => { const v = stack[stack.length - 1]; if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f' && v?.act && v.kind === 'pdf') { e.preventDefault(); v.act('find'); } });
 window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !document.querySelector('.op-sheet-back, .op-menu') && !document.fullscreenElement) { if (stack.length > 1) back(); else if (framed) tell('escape'); } });
 // Another thing asked for in this same page: its address after the # changed.
 const targetOf = (q) => ({ u: q.get('u') || '', m: q.get('m') || '', n: q.get('n') || '', t: q.get('t') || '', s: q.get('s') || '', browse: q.get('browse') === '1' || picking, expired: q.get('expired') === '1' });
 window.addEventListener('hashchange', () => go(targetOf(new URLSearchParams(location.hash.slice(1)))));
 
-api('/api/open/sites').then((got) => { sites = sitesFrom(got.sites); }).catch((e) => { if (e.status === 401) throw e; }).then(() => {
+let who = null;
+const account = () => (who ||= api('/api/me').then((got) => got.account || null, () => { who = null; return null; }));
+api('/api/open/sites').then((got) => { sites = sitesFrom(got.sites); may = got.access || {}; }).catch((e) => { if (e.status === 401) throw e; }).then(() => {
   open(targetOf(params));
 }).catch(() => {
   push({ title: 'Beetle', icon: 'lock-key', noAttach: true, node: card({ icon: 'lock-key', title: 'Sign in to Beetle first', text: bare ? 'Open this again from the app.' : '', buttons: [bare ? null : textBtn('Open Beetle', () => { location.href = '/'; }, 'primary')] }) });

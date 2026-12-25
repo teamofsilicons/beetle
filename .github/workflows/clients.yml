@@ -6,6 +6,17 @@ on:
   pull_request:
 
 jobs:
+  # The server and the website, on the Node the live server runs.
+  server:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test Beetle
+        run: node --test test/*.test.js
+
   android:
     runs-on: ubuntu-latest
     steps:
@@ -27,7 +38,8 @@ jobs:
         run: xcodebuild -project Beetle.xcodeproj -scheme Beetle -configuration Debug CODE_SIGNING_ALLOWED=NO build
 
   ios:
-    runs-on: macos-latest
+    # The Xcode the app is released with.
+    runs-on: xcode-27
     steps:
       - uses: actions/checkout@v4
       - name: Build iOS app

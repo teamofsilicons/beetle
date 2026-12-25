@@ -35,13 +35,18 @@ export const askApproval = (error) => {
   return approving;
 };
 
+let sawBuild = null;                        // fresh.js: each answer names the host's build
+let whileSending = (work) => work;
+export const onBuild = (saw, sending) => { sawBuild = saw; whileSending = sending; };
 export async function api(path, { method = 'GET', body, again = false, keepalive = false } = {}) {
   let res;
   try {
-    res = await fetch(path, { method, headers: body !== undefined ? { 'Content-Type': 'application/json' } : {}, body: body !== undefined ? JSON.stringify(body) : undefined, credentials: 'same-origin', keepalive });
+    const sent = (work) => (method === 'GET' ? work : whileSending(work));
+    res = await sent(fetch(path, { method, headers: body !== undefined ? { 'Content-Type': 'application/json' } : {}, body: body !== undefined ? JSON.stringify(body) : undefined, credentials: 'same-origin', keepalive }));
   } catch {
     throw new ApiError(0);
   }
+  sawBuild?.(res.headers.get('x-beetle-build'));
   const text = await res.text();
   let data = null;
   try { data = text ? JSON.parse(text) : null; } catch { /* not JSON */ }

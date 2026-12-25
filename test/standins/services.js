@@ -38,6 +38,13 @@ export function png(w, h, [r, g, b]) {
 }
 
 // ---------- Briefcase ----------
+// What Briefcase answers for a file's preview until it can draw the format (its domain/preview.rs).
+const placeholder = (e) => `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360" role="img" aria-label="${e.name} preview">
+  <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#172033"/><stop offset="1" stop-color="#34476b"/></linearGradient></defs>
+  <rect width="640" height="360" rx="22" fill="url(#bg)"/>
+  <text x="40" y="184" class="title">${e.name}</text>
+  <text x="40" y="224" class="kind">${e.content_type}</text>
+</svg>`;
 function briefcase(dir, state, asked) {
   const rootId = uuidOf('root');
   const invitations = new Map();                       // idempotency key -> invitation
@@ -127,6 +134,8 @@ function briefcase(dir, state, asked) {
       const rel = ids.get(id);
       if (rel === undefined || !statOf(rel)) return refuse(res, 404, 'not_found');
       if (parts.length === 2) return send(res, 200, entry(rel));
+      // Its picture of the file: the placeholder it answers with today, or what a test put there.
+      if (parts[2] === 'preview') { const p = state.preview || { type: 'image/svg+xml', bytes: Buffer.from(placeholder(entry(rel))) }; res.writeHead(200, { 'Content-Type': p.type, 'Cache-Control': 'private, no-store' }); return res.end(p.bytes); }
       if (parts[2] === 'content' || parts[2] === 'download') return bytes(req, res, rel, parts[2] === 'download');
       if (parts[2] === 'link-access') {
         if (req.method === 'PUT') { const b = await bodyOf(req); state.links.set(id, !!b.enabled); }

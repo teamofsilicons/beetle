@@ -1,0 +1,6 @@
+/* The sheet's bar: Beetle's tab or window closes the sheet, so its "Back to sheets" is not needed. */
+main#main > header { padding-inline-end: calc(12px + var(--beetle-end, 0px)); }
+main#main > header > a[aria-label="Back to sheets"] { display: none; }
+@media (max-width: 520px) {
+  main#main > header { grid-template-columns: minmax(0, 1fr) var(--beetle-end, 0px); padding-inline: 8px; }
+}

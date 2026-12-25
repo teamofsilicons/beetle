@@ -10,74 +10,39 @@
   <title>Download Beetle</title>
   <link rel="icon" type="image/png" href="/favicon.png">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="stylesheet" href="/vendor/phosphor/regular.css">
   <link rel="stylesheet" href="/styles.css">
   <style>
-    .get-qr { width: 176px; height: 176px; padding: 10px; margin-bottom: 20px; border: 1px solid var(--border); border-radius: var(--radius-container); background: #fff; }
-    .get-note { margin-top: 16px; color: var(--text-muted); font-size: 13px; max-width: 32ch; }
     .signin-card h1 { margin-bottom: 8px; }
+    .get-qr { display: block; width: 176px; height: 176px; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius-container); background: #fff; }
+    .get-note { margin-top: 12px; color: var(--text-muted); font-size: 13px; max-width: 34ch; }
+    .get-more { width: 100%; margin-top: 28px; padding-top: 24px; border-top: 1px solid var(--border); }
+    .get-more h2 { margin-bottom: 12px; color: var(--text-muted); font-size: 13px; font-weight: 500; }
+    .get-list { display: grid; gap: 8px; }
+    .get-phone + .get-list { margin-top: 20px; }
+    .get-list a { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 8px 14px; border: 1px solid var(--border); border-radius: var(--radius-container); color: inherit; text-align: left; text-decoration: none; font-weight: 500; }
+    .get-list a:hover { background: var(--surface-muted); }
+    .get-list a:focus-visible { outline: 2px solid var(--focus-outline); outline-offset: 2px; }
+    .get-list .ic { font-size: 20px; color: var(--text-secondary); }
+    .get-list small { margin-left: auto; color: var(--text-muted); font-weight: 400; }
+    .get-phone { display: flex; flex-direction: column; align-items: center; gap: 12px; }
   </style>
 </head>
 <body>
-  <!-- The one address for Beetle's app (the QR code in "Download App" opens it): it looks at the
-       phone it is opened on and sends it to its own app. The links come from the host (/api/get). -->
+  <!-- The one address for Beetle's apps (the QR code in "Download App" opens it): it looks at the device
+       it is opened on and gives it its own app first. A phone starts at once; a computer has a button,
+       and the code to scan with a phone. The rest is below. What there is comes from the host (/api/get). -->
   <div class="signin">
     <div class="signin-card" id="card">
       <img class="logo-img big" src="/beetle-192.webp" srcset="/beetle-192.webp 192w, /beetle-384.webp 384w" sizes="96px" alt="">
       <h1>Beetle</h1>
-      <p class="signin-lead" id="lead">Finding the app for this phone…</p>
+      <p class="signin-lead" id="lead">Finding the app for this device…</p>
       <div class="stack" id="area"></div>
       <p class="get-note" id="note" hidden></p>
+      <section class="get-more" id="more" hidden></section>
     </div>
   </div>
   <noscript>Beetle’s download page needs JavaScript.</noscript>
-  <script>
-    (async () => {
-      const $ = (id) => document.getElementById(id);
-      const ua = navigator.userAgent || '';
-      // An iPad says it is a Mac; a Mac has no touch screen.
-      const apple = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
-      const android = !apple && /Android/i.test(ua);
-      const button = (label, href, primary) => {
-        const a = document.createElement('a');
-        a.className = `btn lg${primary ? ' primary' : ''}`;
-        a.href = href;
-        a.textContent = label;
-        $('area').append(a);
-      };
-      const say = (lead, note) => {
-        $('lead').textContent = lead;
-        if (note) { $('note').textContent = note; $('note').hidden = false; }
-      };
-      let app = {};
-      try { app = await (await fetch('/api/get', { cache: 'no-store' })).json(); } catch { /* said below */ }
-      const none = 'is not out yet. You can use Beetle in this browser meanwhile.';
-      if (android) {
-        if (!app.android) return say(`Beetle for Android ${none}`);
-        say('Your download is starting.', 'Open the file when it is done. Android asks once to allow installs from your browser.');
-        button('Download again', app.android, true);
-        window.location.href = app.android;
-      } else if (apple) {
-        if (!app.ios) return say(`Beetle for iPhone and iPad ${none}`);
-        say('Opening Beetle for iPhone and iPad…');
-        button('Get Beetle', app.ios, true);
-        window.location.replace(app.ios);
-      } else {
-        // A computer: the phone is what this is for.
-        if (!app.android && !app.ios) return say(`Beetle’s app ${none}`);
-        say('Scan this with your phone’s camera.');
-        if (app.qr) {
-          const qr = document.createElement('img');
-          qr.className = 'get-qr';
-          qr.src = app.qr;
-          qr.alt = 'QR code for this page';
-          qr.width = qr.height = 176;
-          $('lead').after(qr);
-        }
-        if (app.android) button('Download for Android', app.android);
-        if (app.ios) button('Get it for iPhone and iPad', app.ios);
-      }
-      return undefined;
-    })();
-  </script>
+  <script type="module" src="/get/get.js"></script>
 </body>
 </html>
