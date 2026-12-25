@@ -48,7 +48,7 @@ final class Work: Identifiable, @unchecked Sendable {
     let tape: Tape
 
     /// Raw output as it comes, and how it stands when that changed. On its queue.
-    var onOutput: (@Sendable (Data) -> Void)?
+    var onOutput: (@Sendable (_ at: Int, Data) -> Void)?
     var onChange: (@Sendable (Standing) -> Void)?
 
     private let q: DispatchQueue
@@ -136,8 +136,8 @@ final class Work: Identifiable, @unchecked Sendable {
 
     private func came(_ d: Data) {
         lastOutput = Date()
-        tape.add(d)
-        onOutput?(d)
+        let text = Data(tape.add(d).utf8)
+        if !text.isEmpty { onOutput?(tape.end - text.count, text) }
         if !isTerminal { onChange?(state) }
     }
 
@@ -146,6 +146,7 @@ final class Work: Identifiable, @unchecked Sendable {
         limit?.cancel()
         // Nothing it started stays behind out of sight.
         proc?.end()
+        if let proc { Leash.shared.drop(proc.pid) }
         tape.finish()
         state.over = true; state.busy = false; state.waiting = false; state.secret = false
         state.exit = why == nil ? code : nil

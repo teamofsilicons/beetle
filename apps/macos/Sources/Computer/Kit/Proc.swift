@@ -39,7 +39,7 @@ final class Proc: @unchecked Sendable {
         var attr: posix_spawnattr_t?
         posix_spawnattr_init(&attr)
         defer { posix_spawnattr_destroy(&attr) }
-        posix_spawnattr_setflags(&attr, Int16(POSIX_SPAWN_SETSID | POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK))
+        posix_spawnattr_setflags(&attr, Int16(POSIX_SPAWN_SETSID | POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_START_SUSPENDED))
         var all = sigset_t(), none = sigset_t()
         sigfillset(&all); sigemptyset(&none)
         posix_spawnattr_setsigdefault(&attr, &all)
@@ -87,6 +87,9 @@ final class Proc: @unchecked Sendable {
         closeAll(child)
         guard rc == 0 else { closeAll(parent); throw Failed(what: "It could not be started: \(String(cString: strerror(rc))).") }
         pid = p
+        // It stands still until what ends it, should Beetle go, knows of it.
+        do { try Leash.shared.take(p) } catch { kill(p, SIGKILL); var st: Int32 = 0; waitpid(p, &st, 0); closeAll(parent); throw error }
+        kill(p, SIGCONT)
     }
 
     // ---------- talking to it ----------
@@ -180,6 +183,14 @@ final class Proc: @unchecked Sendable {
         guard proc_pidinfo(pid, PROC_PIDVNODEPATHINFO, 0, &info, size) == size else { return nil }
         let p = withUnsafePointer(to: &info.pvi_cdir.vip_path) { $0.withMemoryRebound(to: CChar.self, capacity: Int(MAXPATHLEN)) { String(cString: $0) } }
         return p.isEmpty ? nil : p
+    }
+
+    /// When it was started, to tell it from a later process with the same number.
+    static func began(_ p: pid_t) -> Double? {
+        var i = proc_bsdinfo()
+        let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+        guard proc_pidinfo(p, PROC_PIDTBSDINFO, 0, &i, size) == size else { return nil }
+        return Double(i.pbi_start_tvsec) + Double(i.pbi_start_tvusec) / 1e6
     }
 
     static func name(_ p: pid_t) -> String? {

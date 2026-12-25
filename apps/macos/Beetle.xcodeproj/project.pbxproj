@@ -37,6 +37,7 @@
 		3B747E039EAAA5EEAAD7AC4C /* Finds.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C68D480CE21FB9483355688 /* Finds.swift */; };
 		3BA11AB0133CDA51BD101EE5 /* SiliconPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9252515496642B476CCC376B /* SiliconPage.swift */; };
 		3BF34A6FF4E0CEA752F8B807 /* WidgetDesign.swift in Sources */ = {isa = PBXBuildFile; fileRef = 15712A24569AD7443B46DF5C /* WidgetDesign.swift */; };
+		3DDB7DB8F84648580E06CBBF /* Leash.swift in Sources */ = {isa = PBXBuildFile; fileRef = A08C897F9C996D57668B6E26 /* Leash.swift */; };
 		3E9E2D823C5E83384F20A6B7 /* SettingsWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF85D2EA49194C37138EE188 /* SettingsWindow.swift */; };
 		41A1323A8671C3FA6DAE6D39 /* ended.wav in Resources */ = {isa = PBXBuildFile; fileRef = B80DDCFA623B5DC7C07D1BF5 /* ended.wav */; };
 		41F55E90F38931027869E775 /* StoreApps.swift in Sources */ = {isa = PBXBuildFile; fileRef = 513518625D3C219099421B17 /* StoreApps.swift */; };
@@ -99,6 +100,7 @@
 		9A8B620B41D00287DF96B775 /* ComputerPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98E82EC098257F4ED5ABD245 /* ComputerPage.swift */; };
 		9C44D66646203FBCBA72E660 /* ChatStandard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76AE6D7D8A2560A308DB6649 /* ChatStandard.swift */; };
 		9E6331E4C2DE4C90BD737118 /* Work.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1922D652AF5BE39FA8E9B4B /* Work.swift */; };
+		9FC200C555FADF11F527F804 /* Leash.swift in Sources */ = {isa = PBXBuildFile; fileRef = A08C897F9C996D57668B6E26 /* Leash.swift */; };
 		A278E0B7C60633492C4EE835 /* Updates.swift in Sources */ = {isa = PBXBuildFile; fileRef = 115EE3FD83AD25BB5A85C497 /* Updates.swift */; };
 		A512173DF4C1BADE373B47D3 /* JSON.swift in Sources */ = {isa = PBXBuildFile; fileRef = 65658A3C222FF7F41BFE418B /* JSON.swift */; };
 		A7874C1FFB7A3C6E0DCEF03B /* ChatFinds.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82489B22D188235F2D3B043A /* ChatFinds.swift */; };
@@ -252,6 +254,7 @@
 		98FE285BF6C5E52B4553252C /* Drafts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Drafts.swift; sourceTree = "<group>"; };
 		9C68D480CE21FB9483355688 /* Finds.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Finds.swift; sourceTree = "<group>"; };
 		9D3673E3E94C7D33B3D5C1DE /* Minds.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Minds.swift; sourceTree = "<group>"; };
+		A08C897F9C996D57668B6E26 /* Leash.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Leash.swift; sourceTree = "<group>"; };
 		A74D97749C37AB106ADFA21E /* Widgets.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Widgets.entitlements; sourceTree = "<group>"; };
 		A8BB6794A6E75C4EA9303EC2 /* QuickKey.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickKey.swift; sourceTree = "<group>"; };
 		AA448C5CB183D39F6F45B3C6 /* ChatModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatModel.swift; sourceTree = "<group>"; };
@@ -334,6 +337,7 @@
 				1E1E28EE1451650D3C26A628 /* Fence.swift */,
 				2887905F82206C606110AD7D /* Files.swift */,
 				C18FC0682327B4B8C21D0285 /* Grants.swift */,
+				A08C897F9C996D57668B6E26 /* Leash.swift */,
 				B51E235992B7C8D6A4C50EB5 /* Proc.swift */,
 				05DC31D9CC704E406219BFE2 /* Tape.swift */,
 				E1922D652AF5BE39FA8E9B4B /* Work.swift */,
@@ -810,6 +814,7 @@
 				475B5EA8AE96E16F38367995 /* HomePage.swift in Sources */,
 				5D3232DF0C93135FBC692CEF /* InterfacePart.swift in Sources */,
 				AAB36DA1D47F3F78B672D9C7 /* JSON.swift in Sources */,
+				3DDB7DB8F84648580E06CBBF /* Leash.swift in Sources */,
 				D14E2CC561C2CE65C5EBD90F /* Logs.swift in Sources */,
 				BE47881CDF366557DCDF6399 /* MacWidgets.swift in Sources */,
 				7B3FDFCFF250FD6B3658304F /* MenuBar.swift in Sources */,
@@ -876,6 +881,7 @@
 				76512BA55A3C60D3AFB728D9 /* Grants.swift in Sources */,
 				D6B8F293AE3300C91E8ACE6A /* InterfaceTests.swift in Sources */,
 				C9191B619CC6C9C655554411 /* JSON.swift in Sources */,
+				9FC200C555FADF11F527F804 /* Leash.swift in Sources */,
 				F8EF35B6D62C652941343DA1 /* Models.swift in Sources */,
 				3B0D733509486A609B7B7161 /* Ph.swift in Sources */,
 				243B05AC49D1A472690C4DD7 /* Proc.swift in Sources */,

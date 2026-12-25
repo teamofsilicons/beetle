@@ -259,6 +259,43 @@ final class ComputerTests: XCTestCase {
         XCTAssertEqual(w.standing.exit, 7)
     }
 
+    /// Beetle killed outright: the other end of the line is gone, and with it everything it started.
+    func testWhenBeetleIsKilledNothingItStartedGoesOn() throws {
+        let mark = "leash-\(UUID().uuidString.prefix(8))"
+        let file = dir.appendingPathComponent(mark).path
+        // One in its session, one that no hang-up reaches, and one that left for a session of its own.
+        let run = "(sleep 300 &) ; (trap '' HUP TERM; sleep 300) & perl -MPOSIX -e 'if (!fork) { setsid(); open F, \">$ARGV[0]\"; print F $$; close F; sleep 300 }' '\(file)'; sleep 300"
+        let one = try Proc(["/bin/sh", "-c", run], env: ["PATH": "/usr/bin:/bin"], cwd: dir.path, size: nil)
+        let two = try Proc(["/bin/sh", "-c", "sleep 300"], env: ["PATH": "/usr/bin:/bin"], cwd: dir.path, size: (80, 24))
+        let other = try Proc(["/bin/sleep", "300"], env: [:], cwd: dir.path, size: nil)
+        var ended = false
+        defer { other.end(); if !ended { one.end(); two.end() } }
+        let end = Date().addingTimeInterval(8)
+        while Date() < end, (one.family.count < 5 || !FileManager.default.fileExists(atPath: file)) { usleep(50_000) }
+        let all = one.family + two.family
+        XCTAssertGreaterThanOrEqual(all.count, 6)
+        let far = try XCTUnwrap(pid_t(String(contentsOfFile: file, encoding: .utf8)))
+        XCTAssertTrue(all.contains(far)); XCTAssertNotEqual(getsid(far), one.pid)
+
+        var line: [Int32] = [-1, -1]; pipe(&line)
+        let done = expectation(description: "It let go")
+        Thread.detachNewThread { [read = line[0]] in Leash.hold(read); close(read); done.fulfill() }
+        func say(_ s: String) { _ = s.withCString { write(line[1], $0, strlen($0)) } }
+        say("\(one.pid):\(Proc.began(one.pid)!)\n")
+        usleep(200_000)
+        XCTAssertEqual(kill(far, 0), 0, "While Beetle is there, nothing is ended")
+        // A list that comes in two parts, with a number that belongs to something else by now.
+        say("\(one.pid):\(Proc.began(one.pid)!) \(other.pid):1.5 "); say("\(two.pid):\(Proc.began(two.pid)!)\n")
+        close(line[1])
+        wait(for: [done], timeout: 10)
+        for p in all where p != one.pid && p != two.pid { XCTAssertEqual(kill(p, 0), -1, "\(p) goes on") }
+        var st: Int32 = 0
+        XCTAssertEqual(waitpid(one.pid, &st, 0), one.pid); XCTAssertEqual(st & 0x7F, SIGKILL)
+        XCTAssertEqual(waitpid(two.pid, &st, 0), two.pid); XCTAssertEqual(st & 0x7F, SIGKILL)
+        ended = true
+        XCTAssertEqual(kill(other.pid, 0), 0, "It was started at another time than was said, so it is not the one meant")
+    }
+
     func testAPasswordIsNeverTypedByASilicon() throws {
         let w = try terminal(); defer { w.kill() }
         w.type(1, "read -s 'x?Password: '; printf '\\ngo%s[%s]\\n' t \"$x\"", ["enter"])

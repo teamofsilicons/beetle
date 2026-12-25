@@ -9,6 +9,8 @@ enum BeetleApp {
     private static let delegate = AppDelegate()
 
     static func main() {
+        // Not the app, but what waits beside it and ends what it started if it is cut off (Leash.swift).
+        if CommandLine.arguments.dropFirst().first == Leash.word { Leash.hold(0); return }
         Fonts.register()
         let app = NSApplication.shared
         app.setActivationPolicy(.regular)

@@ -68,7 +68,7 @@ struct TerminalPane: View {
                 } else { handMenu }
             }
             .padding(.horizontal, 14).frame(height: 44)
-            if let w = row.work { TerminalScreen(row: row, work: w).padding(.leading, 12).padding(.vertical, 8).background(TerminalScreen.paper) }
+            if let w = row.work { TerminalScreen(row: row, work: w, theirs: row.asker == nil || s.held || s.secret).padding(.leading, 12).padding(.vertical, 8).background(TerminalScreen.paper) }
         }
     }
 
@@ -100,6 +100,8 @@ struct TerminalPane: View {
 struct TerminalScreen: NSViewRepresentable {
     var row: ThisMac.Row
     var work: Work
+    /// The person types here now, not a silicon: it has the keyboard.
+    var theirs: Bool
 
     @Environment(\.colorScheme) private var scheme
 
@@ -112,8 +114,30 @@ struct TerminalScreen: NSViewRepresentable {
 
     func makeCoordinator() -> Pipe { Pipe(row, work) }
 
+    /// While a page is laid out it is a moment next to nothing wide. A terminal of two columns would
+    /// cut what it shows, and tell the shell so: such sizes are passed over.
+    final class Sized: TerminalView {
+        var begin: (() -> Void)?
+        private static func fits(_ s: NSSize) -> Bool { s.width > 120 && s.height > 40 }
+        override var frame: NSRect {
+            get { super.frame }
+            set { guard Self.fits(newValue.size) else { return }; super.frame = newValue; start() }
+        }
+        override func setFrameSize(_ s: NSSize) {
+            guard Self.fits(s) else { return }
+            super.setFrameSize(s)
+            start()
+        }
+        override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); start() }
+        /// Once it is in a window, at the size it stays.
+        private func start() {
+            guard begin != nil, window != nil else { return }
+            DispatchQueue.main.async { [self] in let b = begin; begin = nil; b?() }
+        }
+    }
+
     func makeNSView(context: Context) -> TerminalView {
-        let v = TerminalView(frame: NSRect(x: 0, y: 0, width: 640, height: 400))
+        let v = Sized(frame: NSRect(x: 0, y: 0, width: 640, height: 400))
         v.font = NSFont.monospacedSystemFont(ofSize: 12.5, weight: .regular)
         v.terminalDelegate = context.coordinator
         v.getTerminal().options.scrollback = 10_000
@@ -123,16 +147,33 @@ struct TerminalScreen: NSViewRepresentable {
         dress(v, context.coordinator)
         context.coordinator.view = v
         // What was printed so far, then what comes.
-        let past = work.tape.read(max(0, work.tape.end - (512 << 10)), max: 512 << 10)
-        context.coordinator.replaying = true
-        v.feed(text: past.text)
-        context.coordinator.replaying = false
-        row.show = { [weak v] d in v?.feed(byteArray: ArraySlice(d)) }
-        DispatchQueue.main.async { if row.asker == nil { v.window?.makeFirstResponder(v) } }
+        v.begin = { [weak v, row, work, pipe = context.coordinator] in
+            guard let v else { return }
+            let past = work.tape.read(max(0, work.tape.end - (512 << 10)), max: 512 << 10)
+            pipe.replaying = true
+            v.feed(text: past.text)
+            pipe.replaying = false
+            // (What is on its way here and was read just now already is not shown twice.)
+            var from = past.next
+            row.show = { [weak v] at, d in
+                let skip = max(0, from - at)
+                guard skip < d.count else { return }
+                from = at + d.count
+                v?.feed(byteArray: ArraySlice(d.dropFirst(skip)))
+            }
+            if pipe.theirs == true { v.window?.makeFirstResponder(v) }
+        }
         return v
     }
 
-    func updateNSView(_ v: TerminalView, context: Context) { dress(v, context.coordinator) }
+    func updateNSView(_ v: TerminalView, context: Context) {
+        let pipe = context.coordinator
+        dress(v, pipe)
+        if pipe.theirs != theirs {
+            pipe.theirs = theirs
+            if theirs { DispatchQueue.main.async { v.window?.makeFirstResponder(v) } }
+        }
+    }
 
     static func dismantleNSView(_ v: TerminalView, coordinator: Pipe) { coordinator.row.show = nil }
 
@@ -161,6 +202,7 @@ struct TerminalScreen: NSViewRepresentable {
         let work: Work
         weak var view: TerminalView?
         var dark: Bool?
+        var theirs: Bool?
         /// Old output is drawn again: the answers it draws out of the terminal are not typed.
         var replaying = false
 

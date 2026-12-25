@@ -74,7 +74,7 @@ final class ThisMac {
         @ObservationIgnored fileprivate var uplink: Uplink?
         @ObservationIgnored fileprivate var task: Task<Void, Never>?
         /// Raw output, for whoever shows it now.
-        @ObservationIgnored var show: ((Data) -> Void)?
+        @ObservationIgnored var show: ((Int, Data) -> Void)?
         var isTerminal: Bool { kind == "terminal" }
         /// Something is happening, not only a shell that waits.
         var active: Bool { !standing.over && (!isTerminal || standing.busy) }
@@ -157,6 +157,7 @@ final class ThisMac {
     private var mine: String { "/api/phone/devices/\(device)" }
 
     func start() {
+        Leash.shared.program = Bundle.main.executablePath
         Self.endLeftovers()
         signals.changed = { [weak self] in self?.tellSoon() }
         signals.start()
@@ -466,9 +467,9 @@ final class ThisMac {
         row.work = work
         row.uplink = up
         let terminal = work.isTerminal
-        work.onOutput = { [weak row] d in
+        work.onOutput = { [weak row] at, d in
             Task { await up?.tell() }
-            Task { @MainActor in row?.show?(d) }
+            DispatchQueue.main.async { MainActor.assumeIsolated { row?.show?(at, d) } }
         }
         let said = Said()
         work.onChange = { [weak self, weak row] s in
@@ -804,21 +805,15 @@ final class ThisMac {
 
     /// The processes started here, so that a Beetle that was cut off finds and ends them when it starts again.
     private nonisolated static func note(_ pids: [pid_t]) {
-        let list = pids.compactMap { p in started(p).map { JSON.of(["pid": Int(p), "at": $0]) } }
+        let list = pids.compactMap { p in Proc.began(p).map { JSON.of(["pid": Int(p), "at": $0]) } }
         try? JSON.array(list).data.write(to: children, options: .atomic)
-    }
-    private nonisolated static func started(_ p: pid_t) -> Double? {
-        var i = proc_bsdinfo()
-        let size = Int32(MemoryLayout<proc_bsdinfo>.size)
-        guard proc_pidinfo(p, PROC_PIDTBSDINFO, 0, &i, size) == size else { return nil }
-        return Double(i.pbi_start_tvsec) + Double(i.pbi_start_tvusec) / 1e6
     }
     private static var cleaned = false
     private static func endLeftovers() {
         guard !cleaned else { return }
         cleaned = true
         guard let list = (try? Data(contentsOf: children)).flatMap(JSON.parse)?.array else { return }
-        for x in list { let p = pid_t(x.i("pid")); if p > 1, let at = started(p), at == x.d("at") { for k in Proc.family(of: p) { kill(k, SIGKILL) } } }
+        for x in list { let p = pid_t(x.i("pid")); if p > 1, let at = Proc.began(p), at == x.d("at") { for k in Proc.family(of: p) { kill(k, SIGKILL) } } }
         note([])
     }
 }
