@@ -1,0 +1,17 @@
+
+/* ---------- in Beetle (tools/suite/css/write/comments.css) ---------- */
+.panel, .composerCard, .commentPill, .focused.focused { --radius-control: 11px; --radius-container: 14px; }
+.panel.panel { gap: 16px; padding: 14px 16px 16px; }
+.panelHead h2 { font-size: 15px; font-weight: 600; }
+.iconButton, .iconButton:last-child { background: transparent; border-radius: 11px; corner-shape: squircle; }
+.focused.focused, .composerCard.composerCard { border-radius: 14px; corner-shape: squircle; }
+.threadQuote q, .composerQuote { font: 400 14px/1.45 var(--font-body); }
+.commentPill > button { border-radius: 11px; corner-shape: squircle; }
+.marker, .marker .markerPhoto, .markerChoice .markerPhoto { border-radius: 50%; corner-shape: round; }
+/* Where the margin is narrow the faces stand in it on the right, small, and the text keeps its width. */
+@media (max-width: 860px) {
+  .markerRail { left: auto; right: -21px; width: 20px; }
+  .marker { width: 20px; height: 20px; padding: 0; }
+  .marker .markerPhoto { width: 20px; height: 20px; min-width: 20px; border-width: 1.5px; font-size: 10px; }
+}
+.panelFoot { display: none; }

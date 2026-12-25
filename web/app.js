@@ -16,6 +16,7 @@ import * as phone from './phone.js';
 import * as devices from './devices.js';
 import * as fresh from './fresh.js';
 import * as oncall from './oncall.js';
+import { notice } from './call-notice.js';
 import * as people from './people.js';
 import { sharedDialog, searchDialog, pinsDialog, plainLine, marked } from './chat-finds.js';
 import { newSilicon, resumeSilicon } from './create.js';
@@ -726,6 +727,7 @@ const shell = {
     touch(key);
     scheduleSide();
     saveSnap();
+    dock.sent(it, entry.text);
   },
   back: () => goList(),
   find: () => findChat(),
@@ -735,6 +737,8 @@ const shell = {
   // A link or a file opened inside Beetle (dock.js), and choosing a Briefcase file to send.
   open: (what) => dock.open(what),
   briefcasePick: () => dock.pick(),
+  makeDoc: (kind) => dock.make(kind),
+  named: (link, title) => dock.named(link, title),
   appStates: () => dock.appStates(),
   lookIn: (chat, what) => { lookIn(chat, what).catch(oops); },
   who: (id) => { whoIs(id).catch(oops); },
@@ -1996,6 +2000,7 @@ async function boot() {
   }
   if (run !== boots) return undefined;
   app.me = me;
+  notice.of(me.account?.id);
   if (!app.me.account) {
     const err = new URLSearchParams(location.search).get('signin_error');
     if (err) history.replaceState(null, '', location.pathname + location.hash);
@@ -2012,7 +2017,7 @@ async function boot() {
   if (!known) await fresh;
   if (run !== boots) return undefined;
   renderShell();
-  dock.start({ root, items: () => app.rail.items, picOf, go, me: () => app.me?.account, resizeSide: () => app.resizeSide() });
+  dock.start({ root, items: () => app.rail.items, picOf, go, renamed: (key, link) => tabhost.deliver(key, { type: 'card.again', link }), me: () => app.me?.account, resizeSide: () => app.resizeSide() });
   openFeed();
   fresh.then(() => { if (app.rail.dm) people.everyone(app.me.account.id).catch(() => {}); });   // who can be mentioned, read before it is asked for
   homeRead.then(() => {

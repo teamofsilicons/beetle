@@ -24,7 +24,7 @@ dotnet run --project Beetle.App        # Windows
 Five of the Core tests want a real dev server on this machine and are skipped without one: set `BEETLE_LIVE` to its
 address and `BEETLE_LIVE_DATA` to its data folder. They sign in, make a silicon and talk to it, take a ticket for the viewer, let it add buttons and
 panels to its chat and hear their taps, let it use this "PC" as far as it is allowed, and see which of two PCs is told to speak.
-The tests of calls with a camera (two in Core, two in the app's) want [LiveKit's server](https://github.com/livekit/livekit) on the
+The tests of calls with a camera (two in Core, three in the app's) want [LiveKit's server](https://github.com/livekit/livekit) on the
 PATH, or its path in `BEETLE_LIVEKIT`; they start it themselves, for this computer only, and are skipped without it.
 `fixtures/standard-interface.md` is a copy of `docs/standard-interface.md`: take the new one when that page changes.
 
@@ -73,7 +73,11 @@ their picture fills it and the controls go away after a while; made small, it st
 - **Your camera** (`Cameras.cs`, `Sys/Eyes.cs`) is on only when you turned it on, starts after your voice is in, and is off
   after every way a call can end: `CameraTests` goes through them. It is sent as VP8 at up to 1280 by 720 in several sizes, and
   only the sizes that somebody looks at are made. Others' pictures come as large as they are drawn, and not at all while the
-  window is minimised. Video is not recorded, and silicons don't see it.
+  window is minimised. Video is not recorded.
+- **Silicons see a camera** only with a yes to today's notice, asked before a first call (`CallNotice.cs`). `silicon_video` in the
+  requests that place, answer and join a call is this app's word for that yes, so it is made in one place (`Calls.Me`) from the yes as it is
+  kept. What Beetle hands back says whether they do: from the moment a camera is on, a line in the call says it too. With only silicons
+  that don't, there is no camera button. New words in the notice need a new number (`CallNotice.Today`): then everybody is asked again.
 - **Refused by Windows** (Settings → Privacy → Camera), taken by another app or pulled out: the call goes on with sound and
   says why, with a way to that page.
 - **The microphone** is only the call's on screen. One that was hung up while it was joining again is not joined, Mute pressed meanwhile

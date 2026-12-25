@@ -18,12 +18,16 @@ import * as auth from './auth.js';
 
 export const APPS = { briefcase: 'Silicon Briefcase', write: 'Silicon Write', calc: 'Silicon Calc', present: 'Silicon Present', dm: 'Silicon DM', ring: 'Silicon Ring' };
 
+// Apps whose things only ever open on their own website. The carbon's sign-in there plays no part
+// in Beetle, so their state is always 'denied', whatever the sign-in was asked or holds: every
+// version of the phone apps takes that as "its links open the website", with nothing to sign in for.
+const ON_THE_WEB = new Set(['present']);
+
 const trim = (u) => String(u).replace(/\/$/, '');
 const HEALTH = {
   briefcase: () => trim(process.env.BRIEFCASE_API_URL || 'https://api.briefcase.teamofsilicons.com'),
   write: () => trim(process.env.WRITE_API_URL || 'https://api.write.teamofsilicons.com'),
   calc: () => trim(process.env.CALC_API_URL || 'https://calc-api.teamofsilicons.com'),
-  present: () => trim(process.env.PRESENT_API_URL || 'https://backend.present.teamofsilicons.com'),
   dm: () => trim(config.dmApiUrl),
   ring: () => trim(config.ringApiUrl),
 };
@@ -33,6 +37,7 @@ export const pretend = (() => { try { return JSON.parse(process.env.BEETLE_DEV_A
 
 // What the sign-in itself says of one app; nothing is asked anywhere.
 export function granted(session, app) {
+  if (ON_THE_WEB.has(app)) return 'denied';
   if (session?.mode === 'dev') return pretend[app] || (auth.hasApp(session, app) ? 'allowed' : 'denied');
   if (auth.hasApp(session, app)) return 'allowed';
   if (!config.interfaceId) return 'denied';                          // this host has no Interface to ask with

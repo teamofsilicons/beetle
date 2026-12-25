@@ -6,15 +6,16 @@ import { usePathname, useSearchParams } from "./next";
 
 export const seg = (value: string | number) => encodeURIComponent(String(value));
 
-/** What `load` answers for each address (null: there is nothing to draw, the viewer was told why). A newer address wins over a slower old one. */
-export function usePage<T>(load: (path: string, query: URLSearchParams) => Promise<T | null>, keys: string[]): { key: string; data: T } | null {
+/** What `load` answers for each address (null: there is nothing to draw, the viewer was told why). A newer address wins over a slower old one.
+ *  `ready`: drawn as soon as it is loaded; else the page says itself when it is (host.ready). */
+export function usePage<T>(load: (path: string, query: URLSearchParams) => Promise<T | null>, keys: string[], ready = true): { key: string; data: T } | null {
   const path = usePathname();
   const query = useSearchParams();
   const key = [path, ...keys.map(k => query.get(k) ?? "")].join("|");
   const [page, setPage] = useState<{ key: string; data: T } | null>(null);
   useEffect(() => {
     let old = false;
-    void load(path, query).then(data => { if (!old && data) { setPage({ key, data }); window.beetleSuite.tell("ready"); } });
+    void load(path, query).then(data => { if (!old && data) { setPage({ key, data }); if (ready) host.ready(); } });
     return () => { old = true; };
     // The address is the whole input.
     // eslint-disable-next-line react-hooks/exhaustive-deps

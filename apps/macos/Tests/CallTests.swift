@@ -79,6 +79,93 @@ final class CallTests: XCTestCase {
         XCTAssertTrue(CallTiles.fills(CGSize(width: 720, height: 1280), CGSize(width: 146, height: 260)))
     }
 
+    // ---------- silicons see video: only with a yes to today's notice ----------
+
+    private func shelf() -> Shelf { Shelf(FileManager.default.temporaryDirectory.appendingPathComponent("beetle-notice-\(UUID().uuidString).json")) }
+    /// The three requests that hand back a way into a call, joining again and moving it here both.
+    private func asks(_ kept: Shelf, _ account: String?) -> [String: CallWays.Ask] {
+        let w = CallWays(client: "me", name: "Mac", notice: CallNotice(kept: kept, account: account))
+        return ["place": w.place("/api/silicons/scout", key: "k1", video: true), "place with sound": w.place("/api/chats/7", key: "k2", video: false),
+                "answer": w.answer("ring_1", invitation: "inv_1"), "join again": w.media("ring_1"), "move here": w.media("ring_1", take: true)]
+    }
+    private func says(_ kept: Shelf, _ account: String?, _ word: JSON, _ why: String, line: UInt = #line) {
+        for (what, a) in asks(kept, account) { XCTAssertEqual(a.body["silicon_video"], word, "\(what), \(why)", line: line) }
+    }
+
+    func testSiliconsAreLetToSeeOnlyWithAYesToTodaysNotice() {
+        let kept = shelf()
+        says(kept, "c:ana", .null, "nothing agreed to")
+        kept.set(true, forKey: "recording_consent")
+        says(kept, "c:ana", .null, "only the notice before agreed to")
+        for odd in [JSON.number(2), .bool(true), ["c:ana": true], ["c:ana": 1], ["c:ana": 3], ["": 2]] {
+            kept["call_notice"] = odd
+            says(kept, "c:ana", .null, "kept: \(odd.text)")
+            says(kept, "", .null, "nobody is known"); says(kept, nil, .null, "nobody is signed in")
+        }
+        CallNotice(kept: kept, account: nil).agree()
+        says(kept, "c:ana", .null, "a yes of nobody")
+        CallNotice(kept: kept, account: "c:bo").agree()
+        says(kept, "c:bo", true, "agreed")
+        says(kept, "c:ana", .null, "another account agreed")
+        CallNotice(kept: kept, account: "c:ana").agree()
+        says(kept, "c:ana", true, "agreed"); says(kept, "c:bo", true, "still agreed")
+        XCTAssertEqual(kept.bool(forKey: "recording_consent"), true, "the yes to the one before stays as it was")
+    }
+
+    func testAYesIsKeptAndTheNoticeBeforeIsKnown() {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("beetle-notice-\(UUID().uuidString).json")
+        CallNotice(kept: Shelf(file), account: "c:ana").agree()
+        let later = CallNotice(kept: Shelf(file), account: "c:ana")
+        XCTAssertTrue(later.agreed); XCTAssertFalse(later.agreedBefore)
+        XCTAssertFalse(CallNotice(kept: Shelf(file), account: "c:bo").agreed)
+        let old = shelf(); old.set(true, forKey: "recording_consent")
+        XCTAssertTrue(CallNotice(kept: old, account: "c:ana").agreedBefore); XCTAssertFalse(CallNotice(kept: old, account: "c:ana").agreed)
+    }
+
+    func testTheRestOfWhatIsAskedIsAsItWas() {
+        let all = asks(shelf(), "c:ana")
+        XCTAssertEqual(all["place"], .init(path: "/api/silicons/scout/call", body: ["client": "me", "name": "Mac", "key": "k1", "video": true]))
+        XCTAssertEqual(all["place with sound"], .init(path: "/api/chats/7/call", body: ["client": "me", "name": "Mac", "key": "k2"]))
+        XCTAssertEqual(all["answer"], .init(path: "/api/calls/ring_1/answer", body: ["client": "me", "name": "Mac", "invitation": "inv_1"]))
+        XCTAssertEqual(all["join again"], .init(path: "/api/calls/ring_1/media", body: ["client": "me", "name": "Mac"]))
+        XCTAssertEqual(all["move here"], .init(path: "/api/calls/ring_1/media", body: ["client": "me", "name": "Mac", "take": true]))
+    }
+
+    func testTheVideoButtonComesAndGoesWithWhatBeetleSays() {
+        XCTAssertEqual(CallChoice.path("/api/silicons/scout"), "/api/silicons/scout/call?silicon_video=1")
+        XCTAssertTrue(CallChoice(["available": true, "video": true]).video)
+        XCTAssertFalse(CallChoice(["available": true]).video)
+        XCTAssertFalse(CallChoice(["available": false, "video": true]).video)
+        XCTAssertFalse(CallChoice(.null).available)
+    }
+
+    func testTheLineFollowsTheNewestGrant() {
+        let scout = Who(id: "si:scout", name: "Scout"), ana = Who(id: "si:ana", name: "Ana"), bo = Who(id: "c:bo", name: "Bo")
+        func line(_ grant: JSON, _ who: [Who]) -> String? { CallWords.sight(who, see: MediaGrant(grant).siliconVideo) }
+        XCTAssertEqual(line(["silicon_video": true], [scout]), "Scout can see your video")
+        XCTAssertEqual(line(["silicon_video": false], [scout]), "Scout can’t see your video")
+        XCTAssertEqual(line(["url": "wss://ring"], [scout]), "Scout can’t see your video", "an older Ring says nothing of it")
+        XCTAssertEqual(line(["silicon_video": true], [scout, ana]), "Scout and Ana can see your video")
+        XCTAssertNil(line(["silicon_video": true], []))
+        let c = RingCall(.of(["state": "active", "invitations": JSON.array([.of(["to": JSON.of(["id": "si:ana", "display_name": "Ana"]), "state": "ringing"]), .of(["to": JSON.of(["id": "si:max"]), "state": "declined"])])]))
+        XCTAssertEqual(c.silicons(on: [scout, bo]).map(\.id), ["si:scout", "si:ana"], "one still rung is named before it picks up")
+    }
+
+    func testTheCameraWithASiliconAloneFollowsTheGrant() {
+        let scout = Who(id: "si:scout", name: "Scout"), bo = Who(id: "c:bo", name: "Bo")
+        func call(_ state: String, _ to: String = "ringing", video: Bool? = false) -> RingCall {
+            RingCall(.of(["ringid": "ring_1", "state": state, "video": video, "invitations": JSON.array([.of(["to": JSON.of(["id": "si:scout", "kind": "silicon"]), "state": to])])]))
+        }
+        for see in [true, false] {
+            XCTAssertEqual(call("active", "accepted").hasEyes(on: [scout], calling: false, silicons: see), see)
+            XCTAssertEqual(call("active", "accepted", video: true).hasEyes(on: [scout], calling: true, silicons: see), see)
+            XCTAssertEqual(call("ringing").hasEyes(on: [], calling: true, silicons: see), see, "placed with video, and still rung")
+            XCTAssertTrue(call("active", "accepted").hasEyes(on: [scout, bo], calling: false, silicons: see), "with a person on it, as before")
+            XCTAssertFalse(call("voicemail").hasEyes(on: [], calling: true, silicons: see))
+            XCTAssertFalse(call("active", "accepted", video: nil).hasEyes(on: [scout], calling: true, silicons: see), "a Ring without video")
+        }
+    }
+
     // ---------- joining again, and what the person does meanwhile ----------
 
     /// The room before, which takes its time to be let go of.

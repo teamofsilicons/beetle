@@ -262,6 +262,24 @@ export function othersOn(call, mine, me = null) {
   return [...out.values()];
 }
 
+// The silicons it still rings for, or that picked up and are about to be on it. They see from the moment they join, which
+// this page hears a little later: so they are named from the first ring on.
+export function awaited(call) {
+  const been = new Set((call?.participants || []).map((p) => p.account?.uuid || p.account?.id));
+  const silicon = (a) => a?.kind === 'silicon' || /^si:/.test(a?.id || '');
+  return (call?.invitations || []).filter((i) => silicon(i.to) && (i.state === 'ringing' || (i.state === 'accepted' && !been.has(i.to.uuid || i.to.id))))
+    .map((i) => ({ key: i.to.uuid || i.to.id, name: i.to.display_name || i.to.id, silicon: true }));
+}
+
+// Whether there is a camera button: once somebody is on it who can see, a person or, with `sees` (what the newest grant
+// says of silicons), a silicon; before that, for a call begun with video. A camera that is on can always be turned off.
+export const hasButton = ({ others, sees, on, began }) => on || (others.length ? sees || others.some((o) => !o.silicon) : began);
+// What is said of the silicons on it while any camera is on. `list(names)`: names, as a sentence has them.
+export function seenLine({ others, sees, on }, list) {
+  const silicons = others.filter((o) => o.silicon).map((o) => o.name);
+  return on && silicons.length ? `${list(silicons)} ${sees ? 'can' : 'can’t'} see your video` : '';
+}
+
 // ---------- where they go ----------
 // Even tiles for `n` people in `w`×`h`, `gap` apart, with as much room for a face as they can have: the largest square
 // in one wins. Below `least` they keep that size and the rest is scrolled to.

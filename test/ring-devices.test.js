@@ -52,7 +52,7 @@ async function open(who, tab = who) {
   return page;
 }
 const inRing = (name) => ring.devices().find((d) => d.name === name);
-const start = async (env = {}) => createHost({ silicons: [], data, env: { BEETLE_DEV: '0', BEETLE_OWNERS: 'c:dev', RING_API_URL: ring.url, ACCOUNTS_URL: ring.url, DM_API_URL: 'http://127.0.0.1:9', BEETLE_INTERFACE_ID: 'beetle-test', ...env } });
+const start = async (env = {}) => createHost({ silicons: ['scout'], data, env: { BEETLE_DEV: '0', BEETLE_OWNERS: 'c:dev', RING_API_URL: ring.url, ACCOUNTS_URL: ring.url, DM_API_URL: 'http://127.0.0.1:9', BEETLE_INTERFACE_ID: 'beetle-test', ...env } });
 
 let mac;
 let phone;
@@ -131,6 +131,47 @@ test('a video call says so wherever it is told of, and one moved with the camera
   assert.equal((await mac.next('call.ring')).call.video, true);
   for (const x of [id, later]) ring.end(x);
   await until('over', async () => (await ok('mac', 'GET', '/api/calls')).calls.length === 1);
+  mac.clear(); phone.clear();
+});
+
+test('silicons see their camera only on a device whose app said it may, for each grant anew', async () => {
+  const from = ring.asked.length;
+  const yes = { silicon_video: true };
+  const web = { client: 'web-1', name: 'Chrome on Mac' };
+  const last = () => ring.asked.filter((r) => r.path.startsWith('/v1/calls')).at(-1);
+  // Before calling: only an app that asks hears of it.
+  assert.equal('video' in await ok('mac', 'GET', '/api/silicons/scout/call'), false);
+  assert.equal((await ok('mac', 'GET', '/api/silicons/scout/call?silicon_video=1')).video, true);
+  const refused = await ask('mac', 'POST', '/api/silicons/scout/call', { ...web, video: true });
+  assert.deepEqual([refused.status, refused.body.error.message], [400, 'Silicons can’t see video.']);
+  assert.equal(ring.asked.slice(from).filter((r) => r.path === '/v1/calls').length, 0);
+  // Placed, and joined again: with the word, without it, and with it again.
+  const placed = await ok('mac', 'POST', '/api/silicons/scout/call', { ...web, ...yes, video: true });
+  assert.deepEqual([placed.media.silicon_video, placed.call.video, last().sees], [true, true, true]);
+  const again = async (who, body) => (await ok(who, 'POST', `/api/calls/${placed.call.ringid}/media`, body)).media.silicon_video;
+  assert.deepEqual([await again('mac', web), last().sees], [false, false]);
+  assert.deepEqual([await again('mac', { ...web, silicon_video: 'true' }), last().sees], [false, false]);
+  assert.deepEqual([await again('mac', { ...web, ...yes }), last().sees], [true, true]);
+  // Moved: the other device says it for itself, or doesn't.
+  const ios = { client: 'ios-1', name: 'Ana’s iPhone', take: true };
+  assert.equal(await again('phone', ios), false);
+  assert.equal(await again('mac', { ...web, take: true, ...yes }), true);
+  // An older Ring says nothing of it.
+  ring.old = true;
+  assert.equal(await again('mac', { ...web, ...yes }), undefined);
+  ring.old = false;
+  ring.end(placed.call.ringid);
+  // Answered.
+  for (const [body, sees] of [[{}, false], [yes, true]]) {
+    const id = ring.calls();
+    const got = await ok('phone', 'POST', `/api/calls/${id}/answer`, { client: 'ios-1', name: 'Ana’s iPhone', ...body });
+    assert.deepEqual([got.media.silicon_video, last().path, last().sees], [sees, `/v1/calls/${id}/accept`, sees]);
+    ring.end(id);
+  }
+  // Nothing Beetle asks by itself, and nothing that brings no grant, ever said it.
+  for (const r of ring.asked.filter((x) => x.sees)) assert.ok(r.method === 'POST' && /^\/v1\/calls(\/[^/]+\/(accept|media))?$/.test(r.path), `${r.method} ${r.path}`);
+  await until('over', async () => (await ok('mac', 'GET', '/api/calls')).calls.length === 1);
+  await wait(200);
   mac.clear(); phone.clear();
 });
 

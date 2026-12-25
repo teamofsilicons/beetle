@@ -438,7 +438,7 @@ public class CallTests
         var t = new Temp();
         var b = new FakeBeetle();
         var hub = Make.Hub(t, b);
-        hub.Prefs["recording_consent"] = true;
+        new CallNotice(hub).Agree();
         b.On("GET", "/api/silicons/scout/call", J.Obj(("available", true)));
         b.On("POST", "/api/calls/*", J.Obj(("ok", true)));
         var a = new Quiet();
@@ -475,7 +475,7 @@ public class CallTests
     {
         var (t, b, hub, _, calls) = Ready();
         using var _t = t;
-        hub.Prefs["recording_consent"] = J.Null;
+        calls.Notice.AskAgain();
         Pump.Run(async () =>
         {
             calls.Place("s:scout", "Scout", new Who("si:scout", "Scout"), false);

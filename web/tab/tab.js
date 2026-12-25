@@ -169,7 +169,7 @@
     'soundcloud.com': 'soundcloud-logo', 'patreon.com': 'patreon-logo', 'linktr.ee': 'linktree-logo', 'framer.com': 'framer-logo', 'coda.io': 'coda-logo', 'tumblr.com': 'tumblr-logo',
   }));
   const SILICON_APPS = new Map(Object.entries({
-    briefcase: 'briefcase', dm: 'chat-circle', ring: 'phone', accounts: 'user-circle', apps: 'squares-four', write: 'pencil-simple-line', present: 'presentation-chart',
+    briefcase: 'briefcase', dm: 'chat-circle', ring: 'phone', accounts: 'user-circle', apps: 'squares-four', write: 'pencil-simple-line', calc: 'table', present: 'presentation-chart',
     stream: 'broadcast', ting: 'bell', beetle: 'bug-beetle', beetles: 'bug-beetle', docs: 'book-open', developers: 'code', ui: 'palette',
   }));
   function linkIcon(hostname) {
@@ -1264,18 +1264,23 @@
   }
   // What can be added to a message, from the one button beside the box.
   const openCamera = () => ask('camera').catch(say);
-  const pickBriefcase = () => ask('briefcasePick').then((link) => {
-    if (!link) return;
+  const linked = (link) => {
+    if (!link) return false;
     refs.input.value = `${refs.input.value.trimEnd()}${refs.input.value.trim() ? '\n' : ''}${link}`;
     typed();
-    focusInput();
-  }, say);
+    return true;
+  };
+  const pickBriefcase = () => ask('briefcasePick').then((link) => { if (linked(link)) focusInput(); }, say);
+  // A new document or sheet opens beside the chat, ready to be named; its link waits in the box.
+  const makeDoc = (kind) => ask('makeDoc', kind).then(linked, say);
   function addItems() {
     const files = !hiddenPart('attach');
     return [
       files ? ['image', 'Photo or file', () => refs.file.click()] : null,
       files ? ['camera', 'Camera', openCamera] : null,
       files && !guest && features.briefcase !== false ? ['briefcase', 'From Briefcase', pickBriefcase] : null,
+      files && !guest && features.write ? ['pencil-simple-line', 'New document', () => makeDoc('write')] : null,
+      files && !guest && features.calc ? ['table', 'New sheet', () => makeDoc('calc')] : null,
       files ? 'sep' : null,
       hiddenPart('gif') || features.gifs === false ? null : ['gif', 'GIF', () => gifPicker()],
       hiddenPart('gif') || !features.stickers ? null : ['sticker', 'Sticker', () => stickerPicker()],
@@ -2814,29 +2819,34 @@
       el('span', { class: 'bt-chip-text' }, el('span', { class: 'bt-chip-name' }, a.name || 'File'), el('span', { class: 'bt-chip-size' }, [t.word, sizeOf(a.size)].filter(Boolean).join(' · '))),
       el('span', { class: 'bt-file-get', title: 'Download' }, ic('download-simple')));
   }
-  // What Beetle shows itself, told from the address alone: Briefcase, Write, Calc, Present, a chat on
+  // What Beetle shows itself, told from the address alone: Briefcase, Write, Calc, a chat on
   // Silicon DM, or a file by its ending. The shell has the last word (it answers false).
-  const opensHere = (href) => /^https:\/\/(?:briefcase|write|calc|present|dm)\.teamofsilicons\.com\/./i.test(href)
+  const opensHere = (href) => /^https:\/\/(?:briefcase|write|calc|dm)\.teamofsilicons\.com\/./i.test(href)
     || (/^https?:\/\/[^/]+\/[^?#]*\.[a-z0-9]{1,8}(?:[?#]|$)/i.test(href) && !/\.(?:html?|php|aspx?|jsp|cgi)(?:[?#]|$)/i.test(href));
   // A link's tag that Beetle can open becomes its card once the shell says what it is: its name,
-  // its kind and size and whose it is, a deck's first slide. Until then, and if nothing is known,
-  // it stays the tag. `node` is one tag, or a box of them.
+  // its kind and size and whose it is. Until then, and if nothing is known, it stays the tag. `node` is one tag, or a box of them.
   const cards = new Map();                               // address -> what the shell said of it
+  const cardOf = (href) => { if (!cards.has(href)) { const p = ask('card', href); p.catch(() => cards.delete(href)); cards.set(href, p); } return cards.get(href); };
+  // A document or a sheet linked in the middle of a sentence says its name, not its address.
+  function titled(node) {
+    for (const a of node.querySelectorAll('a.bt-link:not(.big, .named)')) {
+      if (!/^https:\/\/(?:write\.teamofsilicons\.com\/d|calc\.teamofsilicons\.com\/s)\/./i.test(a.href)) continue;
+      cardOf(a.href).then((c) => { if (c?.title && c.how !== 'web' && !c.missing && !c.needs && !c.access) { a.classList.add('named'); a.querySelector('.bt-link-text').replaceChildren(el('span', { class: 'bt-link-label' }, printable(String(c.title)).slice(0, 80))); } }, () => {});
+    }
+    return node;
+  }
   function carded(node) {
     for (const a of node.matches?.('a.bt-link.big') ? [node] : node.querySelectorAll('a.bt-link.big')) {
       if (!opensHere(a.href)) continue;
-      if (!cards.has(a.href)) { const p = ask('card', a.href); p.catch(() => cards.delete(a.href)); cards.set(a.href, p); }
-      cards.get(a.href).then((c) => {
+      cardOf(a.href).then((c) => {
         if (!c || c.how === 'web' || !c.title) return;
-        const pic = c.picture instanceof Blob ? el('img', { class: 'bt-card-pic', alt: '', src: URL.createObjectURL(c.picture) }) : null;
         a.classList.add('bt-card');
-        if (pic) a.classList.add('pictured');
-        a.replaceChildren(...[pic, el('span', { class: 'bt-card-row' },
+        a.replaceChildren(el('span', { class: 'bt-card-row' },
           el('span', { class: 'bt-chip-icon' }, ic(/^[a-z0-9-]{1,40}$/.test(c.icon || '') ? c.icon : 'link')),
           el('span', { class: 'bt-chip-text' }, el('span', { class: 'bt-chip-name' }, printable(String(c.title)).slice(0, 160)), el('span', { class: 'bt-chip-size' }, printable(String(c.sub || '')).slice(0, 120))),
-          c.download && c.file ? cardGet(a) : null)].filter(Boolean));
-        if (c.kind === 'briefcase' && c.file && !pic) nearby?.observe(a);
-        if (c.kind === 'briefcase' && c.file) {                       // a mouse resting on it: the shell starts to load it
+          c.download && c.file ? cardGet(a) : null));
+        if (c.kind === 'briefcase' && c.file) nearby?.observe(a);
+        if (['write', 'calc'].includes(c.kind) || (c.kind === 'briefcase' && c.file)) {      // a mouse resting on it: the shell starts to load it
           let rest = 0;
           a.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') rest = setTimeout(() => ask('warm', a.href).catch(() => {}), 120); });
           a.addEventListener('pointerleave', () => clearTimeout(rest));
@@ -2962,9 +2972,9 @@
     if (lone) return carded(el('div', { class: 'bt-lone', html: lone }));
     if (marked(e)) {
       const html = md(e.text);
-      return el('div', { class: `bt-bubble bt-prose${/<(pre|table)\b/.test(html) ? ' wide' : ''}`, dir: 'auto', html });
+      return titled(el('div', { class: `bt-bubble bt-prose${/<(pre|table)\b/.test(html) ? ' wide' : ''}`, dir: 'auto', html }));
     }
-    return el('div', { class: 'bt-bubble', dir: 'auto', html: plain(e.text) });
+    return titled(el('div', { class: 'bt-bubble', dir: 'auto', html: plain(e.text) }));
   }
   // Attachments, then the words. The first and the last piece learn whether they are bubbles, for
   // the corners that join a run and for the tail.
@@ -4329,6 +4339,9 @@
         break;
       case 'inset':
         setInset(ev.top);
+        break;
+      case 'card.again':                                         // it has a new name
+        if (cards.delete(ev.link)) for (const a of refs.thread?.querySelectorAll('a.bt-link') || []) if (a.href === ev.link) { a.classList.remove('named'); (a.classList.contains('big') ? carded : titled)(a.parentNode); }
         break;
       case 'emoji.ready':
         if (pop?.kind === 'suggest') suggest();

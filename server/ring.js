@@ -28,12 +28,16 @@ const detailsOf = (error) => {
 // `fresh: false` never asks Accounts for a new token when Ring turns this one away: what follows
 // calls on its own (ringing.js) must not undo a sign-out from Ring.
 const { tokenFor } = auth;
-async function ring(session, method, path, { json, key, fresh = true } = {}) {
+// `sees`: silicons on the call may see this person's camera. Ring sends it to OpenAI, which runs a silicon's voice,
+// only for an app that says so, and it may say so only for a person who agreed to today's call notice in it and
+// is shown whether they are seen (Ring's guide, "Let silicons see video"). So it is each request's own word, from
+// the app that asks: an older Beetle, and a person who agreed to the older notice, never say it.
+async function ring(session, method, path, { json, key, fresh = true, sees = false } = {}) {
   let token = await tokenFor(session, 'ring');
   if (!token) throw NO_RING();
   const ask = () => api(`${config.ringApiUrl}${path}`, {
     method, json,
-    headers: { Authorization: `Bearer ${token}`, 'X-Ring-Device': auth.ringDevice(session), ...(key ? { 'Idempotency-Key': key } : {}) },
+    headers: { Authorization: `Bearer ${token}`, 'X-Ring-Device': auth.ringDevice(session), ...(key ? { 'Idempotency-Key': key } : {}), ...(sees === true ? { 'X-Ring-Supports': 'silicon_video' } : {}) },
   });
   let r = await ask();
   if (fresh && r.status === 401 && r.error?.code === 'session_expired') {   // the token ran out between refreshes
@@ -49,20 +53,22 @@ async function ring(session, method, path, { json, key, fresh = true } = {}) {
 const at = (ringid) => `/v1/calls/${encodeURIComponent(String(ringid))}`;
 
 export const available = async (session) => !!(await tokenFor(session, 'ring').catch(() => null));
-// Whether this Ring has video (its /v1/meta). Kept a while; Ring not answering is asked again soon, and is a no
-// until it has said so once.
-let meta = { video: false, until: 0, asking: null };
-export async function hasVideo(session) {
-  if (Date.now() < meta.until) return meta.video;
-  meta.asking ||= ring(session, 'GET', '/v1/meta').then(
-    (m) => ({ video: !!m?.features?.includes?.('video'), until: Date.now() + 10 * 60000 }),
-    () => ({ video: meta.video, until: Date.now() + 20000 }),
-  ).then((m) => { meta = { ...m, asking: null }; return m.video; });
+// What this Ring has (its /v1/meta): video, and silicons that can see it. Kept a while; Ring not answering is asked
+// again soon, and is a no until it has said so once.
+let meta = { video: false, siliconVideo: false, until: 0, asking: null };
+async function features(session) {
+  if (Date.now() < meta.until) return meta;
+  meta.asking ||= ring(session, 'GET', '/v1/meta').then((m) => {
+    const has = (name) => !!m?.features?.includes?.(name);
+    return { video: has('video'), siliconVideo: has('video') && has('silicon_video'), until: Date.now() + 10 * 60000 };
+  }, () => ({ video: meta.video, siliconVideo: meta.siliconVideo, until: Date.now() + 20000 })).then((m) => { meta = { ...m, asking: null }; return meta; });
   return meta.asking;
 }
+export const hasVideo = async (session) => (await features(session)).video;
+export const siliconsSee = async (session) => (await features(session)).siliconVideo;
 // `video`: it rings as a video call. The caller's own camera is turned on in the room, by whoever placed it.
 // Not said to a Ring that has none.
-export const place = async (session, to, key, video = false) => ring(session, 'POST', '/v1/calls', { json: { to, ...(video && await hasVideo(session) ? { video: true } : {}) }, key });
+export const place = async (session, to, key, { video = false, sees = false } = {}) => ring(session, 'POST', '/v1/calls', { json: { to, ...(video && await hasVideo(session) ? { video: true } : {}) }, key, sees });
 // The carbon's own devices in Ring: each Beetle of theirs, their Ring apps, Ring on the web. `current` is this one.
 export const devices = (session) => ring(session, 'GET', '/v1/devices');
 // What this install is, in the carbon's list of devices: { name, platform, app_version }, each where it is known.
@@ -80,7 +86,7 @@ export async function goodbye(session, token) {
 }
 export const read = (session, ringid) => ring(session, 'GET', at(ringid));
 export const leave = (session, ringid) => ring(session, 'POST', `${at(ringid)}/leave`);
-export const media = (session, ringid) => ring(session, 'POST', `${at(ringid)}/media`);
+export const media = (session, ringid, sees = false) => ring(session, 'POST', `${at(ringid)}/media`, { sees });
 export const transcript = (session, ringid, after) => ring(session, 'GET', `${at(ringid)}/transcript?after_seq=${Number(after) || 0}&limit=200`);
 // Anyone on a call may ask Ring to ring one more account into it.
 export const invite = (session, ringid, to, key) => ring(session, 'POST', `${at(ringid)}/invite`, { json: { to }, key });
@@ -109,8 +115,8 @@ async function inTurns(items, size, fn) {
 // media }), the call as it is with everyone invited, and `notRung`: who wasn't rung, and why
 // ({ id, name, code, message }). Someone who can't be rung doesn't stop the call. `signal`: the caller
 // hung up meanwhile. Nobody more is asked for, and the call is left at once: Ring stops ringing the
-// ones already asked when whoever placed a call leaves it before anyone answered. `video`: as in `place`.
-export async function callAll(session, people, key, signal, video = false) {
+// ones already asked when whoever placed a call leaves it before anyone answered. `how`: as in `place`.
+export async function callAll(session, people, key, signal, how = {}) {
   const missed = [];
   let placed = null;
   let next = 0;
@@ -121,7 +127,7 @@ export async function callAll(session, people, key, signal, video = false) {
     next += 1;
     let got;
     try {
-      got = await place(session, who.id, first ? key : stepKey(key, `call ${who.id}`), video);
+      got = await place(session, who.id, first ? key : stepKey(key, `call ${who.id}`), how);
     } catch (e) {
       // Only this account is the trouble (gone, or no id Ring knows): the next one is called instead.
       if (e.status !== 404 && e.status !== 400) throw e;
@@ -174,5 +180,5 @@ export const socketUrl = () => `${config.ringApiUrl.replace(/^http/, 'ws')}/v1/w
 export const me = (session) => ring(session, 'GET', '/v1/me', { fresh: false });
 export const ringing = (session) => ring(session, 'GET', '/v1/calls?state=ringing,active,voicemail&direction=all&limit=50', { fresh: false });
 const which = (invitation) => (invitation ? { invitation_id: String(invitation) } : {});
-export const accept = (session, ringid, invitation) => ring(session, 'POST', `${at(ringid)}/accept`, { json: which(invitation) });
+export const accept = (session, ringid, invitation, sees = false) => ring(session, 'POST', `${at(ringid)}/accept`, { json: which(invitation), sees });
 export const decline = (session, ringid, invitation) => ring(session, 'POST', `${at(ringid)}/decline`, { json: which(invitation) });

@@ -1,4 +1,4 @@
-// Write's, Calc's and Present's own front ends in Beetle's viewer talk to their APIs through
+// Write's and Calc's own front ends in Beetle's viewer talk to their APIs through
 // server/suite-proxy.js, as the signed-in carbon. No network: each app is a stand-in on this machine.
 //   node --test test/suite-proxy.test.js
 import { test, before, after } from 'node:test';
@@ -42,7 +42,7 @@ before(async () => {
   await new Promise((done) => { app.listen(0, '127.0.0.1', done); });
   const at = `http://127.0.0.1:${app.address().port}`;
   data = fs.mkdtempSync(path.join(os.tmpdir(), 'beetle-suite-test-'));
-  Object.assign(process.env, { BEETLE_DATA: data, BEETLE_DEV_APP_TOKENS: JSON.stringify({ write: 'write-token', calc: 'calc-token' }), WRITE_API_URL: at, CALC_API_URL: at, PRESENT_API_URL: at });
+  Object.assign(process.env, { BEETLE_DATA: data, BEETLE_DEV_APP_TOKENS: JSON.stringify({ write: 'write-token', calc: 'calc-token' }), WRITE_API_URL: at, CALC_API_URL: at });
   delete process.env.BEETLE_DEV;
   proxy = await import('../server/suite-proxy.js');
   beetle = http.createServer(async (req, res) => {
@@ -135,15 +135,26 @@ test('a document that asks for an email first: the receipt stays here and goes o
   }
 });
 
-test('Present is told the email itself, only a real one, and only by Beetle', async () => {
-  const leave = (email) => fetch(`${base}/present/viewer-email`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email }) });
-  const no = await leave('not an email');
-  assert.deepEqual([no.status, (await no.json()).code], [400, 'invalid_email']);
-  await fetch(`${base}/present/v1/decks/d1`, { headers: { 'X-Present-Viewer-Email': 'made@up.co' } });
-  assert.equal(heard.at(-1).headers['x-present-viewer-email'], undefined);
-  assert.equal(heard.at(-1).headers.authorization, undefined, 'no token for Present: asked as anyone');
-  assert.equal((await leave(' Ana@Example.com ')).status, 200);
-  await fetch(`${base}/present/v1/decks/d1`);
-  assert.equal(heard.at(-1).headers['x-present-viewer-email'], 'ana@example.com');
-  for (const bad of ['a@b', '.a@b.co', 'a..b@c.co', 'a@b@c.co', `${'x'.repeat(65)}@b.co`, 'a@-b.co', 'a b@c.co', null]) assert.equal(proxy.viewerEmail(bad), null, String(bad));
+test('a new name is on its card at once', async () => {
+  const open = await import('../server/open.js');
+  const link = 'https://write.teamofsilicons.com/d/d_named1';
+  const asked = () => heard.filter((h) => h.method === 'GET' && h.path.endsWith('/docs/d_named1')).length;
+  await open.cardFor(ME, link);
+  await open.cardFor(ME, link);
+  assert.equal(asked(), 1, 'a card is kept for a minute');
+  assert.equal((await fetch(`${base}/write/v1/docs/d_named1`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: '{"title":"Harbour"}' })).status, 200);
+  await open.cardFor(ME, link);
+  assert.equal(asked(), 2, 'renamed: asked again');
+});
+
+test('only Write and Calc are passed on: Present lives on its own website', async () => {
+  const before = heard.length;
+  assert.equal((await fetch(`${base}/briefcase/v1/entries`)).status, 400);
+  // What a deck still open in an older page is told, so that it loads itself again (web/open/suite/present.html).
+  for (const path of ['present/v1/decks/d1', 'present/viewer-email']) {
+    const r = await fetch(`${base}/${path}`);
+    assert.equal(r.status, 403, path);
+    assert.equal((await r.json()).code, 'email_required', path);
+  }
+  assert.equal(heard.length, before);
 });

@@ -95,8 +95,17 @@ class SessionStore(context: Context) {
     }
 }
 
+/** What was agreed to on this phone before a call (call/CallNotice.kt). */
+interface Agreements {
+    /** The notice from before silicons saw video. Its yes stays as it is, and nothing gives it any more. */
+    val recordingConsent: Boolean
+    /** The number of the notice [account] agreed to, 0 for none. */
+    fun callNotice(account: String): Int
+    fun agreed(account: String, notice: Int)
+}
+
 /** Small things the app remembers on this phone. Nothing here is secret. */
-class Prefs(context: Context) {
+class Prefs(context: Context) : Agreements {
     private val p = context.getSharedPreferences("beetle", Context.MODE_PRIVATE)
 
     /** This install's own id, sent with the phone's registration: one per install, never reused. */
@@ -112,9 +121,11 @@ class Prefs(context: Context) {
         get() = p.getBoolean("talked_to_silicon", false)
         set(v) = p.edit { putBoolean("talked_to_silicon", v) }
 
-    var recordingConsent: Boolean
-        get() = p.getBoolean("recording_consent", false)
-        set(v) = p.edit { putBoolean("recording_consent", v) }
+    override val recordingConsent: Boolean get() = p.getBoolean("recording_consent", false)
+
+    // Kept through a sign-out: it is theirs, and another account is asked itself.
+    override fun callNotice(account: String): Int = p.getInt("call_notice:$account", 0)
+    override fun agreed(account: String, notice: Int) = p.edit(commit = true) { putInt("call_notice:$account", notice) }
 
     var homeSetupLater: Long
         get() = p.getLong("home_setup_later", 0)

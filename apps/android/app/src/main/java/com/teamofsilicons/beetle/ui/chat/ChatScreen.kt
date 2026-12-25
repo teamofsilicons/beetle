@@ -350,7 +350,7 @@ fun ChatScreen(
     val notifyAsk = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { Beetle.phone.checkIn(force = true) }   // so silicons know at once
     fun call(video: Boolean = false) = Calls.open(context, key, m.title, m.who, m.group, video)
     val films by Beetle.calls.video.collectAsState()
-    LaunchedEffect(key) { if (!m.silicon) Beetle.calls.askVideo(key) }
+    LaunchedEffect(key) { Beetle.calls.askVideo(key) }
 
     var starting by remember { mutableStateOf(false) }
 

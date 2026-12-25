@@ -42,7 +42,7 @@ final class ChatPage {
     var replying: Bool { model.silicon && model.live != nil }
     var canCall: Bool { Access.shared.offers("ring") }
 
-    /// There is a person to see, and Ring has video: never a silicon alone.
+    /// Ring has video, and there is somebody in it to see or to be seen by, a silicon too.
     var canVideo: Bool { canCall && Beetle.calls.videoChats.contains(model.key) }
 
     func call(video: Bool = false) {

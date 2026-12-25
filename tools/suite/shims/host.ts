@@ -4,16 +4,17 @@
 export interface Account { uuid: string; id: string; kind: "carbon" | "silicon"; display_name: string; pfp_url: string | null; custodian: null }
 
 declare global {
-  interface Window { beetleSuite: { app: string; site: string; me: Account | null; theme: "light" | "dark"; bare: boolean; tell(type: string, more?: Record<string, unknown>): void } }
+  interface Window { beetleSuite: { app: string; site: string; me: Account | null; theme: "light" | "dark"; bare: boolean; fresh: boolean; alone: boolean; more?: () => void; rename?: (title: string) => void; flush?: () => void; tell(type: string, more?: Record<string, unknown>): void } }
 }
 const at = () => window.beetleSuite;
+let row: { row: number; first: number; at: number } | null = null;
+const told = { ready: false, unsaved: false };
 
 export const API = (app: string) => `/api/open/suite/${app}`;
 /** Paths each front end draws here; the rest of its site opens on its site. */
 const INSIDE: Record<string, RegExp> = {
   calc: /^\/s\/[\w-]+(\/c\/[\w-]+)?$/,
   write: /^\/d\/[\w-]+$/,
-  present: /^(\/decks\/[\w-]+(\/(present|presenter|history))?|\/p\/[\w-]+)$/,
 };
 
 export const host = {
@@ -34,23 +35,58 @@ export const host = {
     const u = new URL(href, at().site);
     if (!host.inside(href)) {
       // "Back to your sheets": out of the document, which in Beetle is out of the viewer.
-      if (u.origin === at().site && /^\/(sheets|decks|library|recent|shared)?\/?$/.test(u.pathname)) at().tell("leave");
+      if (u.origin === at().site && /^\/(sheets|library|recent|shared)?\/?$/.test(u.pathname)) at().tell("leave");
       else host.open(u.href);
       return;
     }
+    // Another document: beside this one, which stays where it was read.
+    const doc = (path: string | null) => (path ?? "").split("/").slice(0, 3).join("/");
+    if (!replace && doc(u.pathname) !== doc(new URLSearchParams(window.location.search).get("path"))) { host.open(u.href); return; }
     window.history[replace ? "replaceState" : "pushState"](null, "", host.address(href));
     host.changed();
   },
   changed() { for (const fn of [...host.listeners]) fn(); at().tell("at", { path: new URLSearchParams(window.location.search).get("path") }); },
-  /** Another place: the presenter's window is one of Beetle's, everything else goes by the viewer's rules. */
-  open(href: string, name?: string, features?: string): Window | null {
-    const u = new URL(href, at().site);
-    if (features?.startsWith("popup") && host.inside(u.href)) return window.open(host.address(u.href), name, features);
-    at().tell("link", { href: u.href });
+  /** Another place: the viewer decides whether it opens in Beetle or in the browser. */
+  open(href: string): Window | null {
+    at().tell("link", { href: new URL(href, at().site).href });
     return null;
   },
   set title(value: string) { document.title = value; at().tell("title", { title: value }); },
   reload: () => window.location.reload(),
+  /** It is on screen, text and all: the viewer takes away what it drew in its place. */
+  ready() { if (!told.ready) { told.ready = true; at().tell("ready"); } },
+  /** It can't be shown: why is the viewer's to say, the same way for everything it opens. */
+  failed(why: { status?: number; message?: string; hint?: string | null }) { at().tell("failed", { status: why.status ?? 0, message: why.message ?? "", hint: why.hint ?? "" }); },
+  /** Beetle's own sheets and chats: who can open it, sending it, its own site, asking whoever shares it. */
+  share: () => at().tell("share"),
+  send: () => at().tell("send"),
+  external: () => at().tell("external"),
+  ask: (what: "open" | "edit") => at().tell("ask", { what }),
+  leave: (why = "") => at().tell("leave", { why }),
+  /** Whether the name can be changed from around it (web/dock.js), and asking for that. */
+  named: (rename: boolean) => at().tell("name", { rename }),
+  rename: () => at().tell("rename"),
+  /** Whether closing it now would lose what was typed. */
+  unsaved(on: boolean) { if (told.unsaved !== on) { told.unsaved = on; at().tell("unsaved", { on }); } },
+  /** Where Tab and Enter lead while a sheet is filled in row by row. */
+  entry<T extends { row: number; col: number }>(from: T, next: T, dir: string): T {
+    const going = row !== null && row.row === from.row && row.at === from.col ? row : null;
+    row = dir === "right" ? { row: from.row, first: going?.first ?? from.col, at: next.col } : null;
+    return dir === "down" && going ? { ...next, col: going.first } : next;
+  },
+  /** Sends a change to a sheet. With no connection it waits for one, and what was typed stays in its cells. One that
+      may have been lost on the way is sent again only when twice is the same as once. */
+  async sent<T>(edits: { type: string }[], send: () => Promise<T>): Promise<T> {
+    const again = edits.every(edit => /^(set|values|style|clear|merge|unmerge|names|rename_tab|tab_props|col_width|row_height|(hide|show)_(rows|cols))$/.test(edit.type));
+    for (let tries = 0; ; tries++) {
+      if (!navigator.onLine) await new Promise(ok => window.addEventListener("online", ok, { once: true }));
+      try { return await send(); } catch (error) {
+        const { status, code } = error as { status?: number; code?: string };
+        if (!again || tries > 7 || !(code === "network_error" || [502, 503, 504].includes(status ?? 0))) throw error;
+        await new Promise(ok => setTimeout(ok, Math.min(1000 * 2 ** tries, 15000)));
+      }
+    }
+  },
   /** A download the app starts itself. */
   save(href: string) {
     if (at().bare) at().tell("save", { href });

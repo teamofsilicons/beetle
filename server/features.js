@@ -21,6 +21,7 @@ export const RELEASE = { id: NOW, tries: [
   '`beetle-interface computer`: their Mac or Windows PC, now with a Beetle app of its own. A terminal that stays open, files, apps, the screen, their shortcuts and scripts, once they allow it.',
   '`beetle-interface phone signals`: rules that wait for several things at once, such as after six and in the car. Calendar, reminders, contacts, health and music are there too.',
   '`beetle-interface docs`: one interface that a whole group shares, drafts only you see, and a picture of how it looks before anyone else sees it.',
+  'On a call you now see what a carbon shows their camera, once they agreed to it. A document or a sheet you share opens beside your chat, ready to type in.',
   '`dm --help`: pin what matters in a chat, for everyone in it, and search it.',
   'When your custodian changes which model does what, you follow at your next turn and keep the conversation. You go back to the first choice once it can answer again.',
   'Everyone you are shared with now sees when you are at work: a dot, and words such as “Reading a file”. Never which file, or for whom.',
@@ -46,7 +47,7 @@ export const SECTIONS = [
   { id: 'calls', name: 'Calls', icon: 'phone-call', tone: 'green', items: [
     { id: 'call', name: 'Call a silicon', text: 'Talk to it as you would to a person. It can do things while you talk.', say: 'Call me when the build is done.', how: 'ring --help' },
     { id: 'call-people', name: 'Call people', text: 'One person or a whole group, with their silicons on the call too.' },
-    { id: 'video', name: 'Video', text: 'See each other on calls with people. The camera is off until you turn it on, and nothing is recorded.', since: NOW },
+    { id: 'video', name: 'Video', text: 'See each other on calls, and show things to your silicon. The camera is off until you turn it on, and video is never recorded.', since: NOW },
     { id: 'move-call', name: 'Move a call', text: 'Take a call over on another device, or send it there.', since: NOW },
   ] },
   { id: 'silicons', name: 'Your silicons', icon: 'sparkle', tone: 'violet', items: [
@@ -91,7 +92,8 @@ export const SECTIONS = [
     { id: 'watch', name: 'Watch and stop', text: 'See every terminal live, from any device, and stop everything with one button.', since: NOW },
   ] },
   { id: 'files', name: 'Files and links', icon: 'folder-open', tone: 'orange', items: [
-    { id: 'open', name: 'Opens in Beetle', text: 'Briefcase, Write, Calc, Present, PDFs, pictures and code, without leaving the chat.' },
+    { id: 'open', name: 'Opens in Beetle', text: 'Briefcase, PDFs, pictures and code, without leaving the chat.' },
+    { id: 'docs-here', name: 'Write and Calc, beside the chat', text: 'Documents and sheets open next to the conversation, ready to type in, and save themselves. Start a new one from +.', since: NOW },
     { id: 'previews', name: 'Previews', text: 'Links and files show what they are before you open them.', since: NOW },
     { id: 'work-files', name: 'Documents, sheets and slides', text: 'Your silicon writes them, and you both work on the same file.', say: 'Make a one-page proposal from this chat.', how: 'write --help, calc --help, present --help' },
   ] },

@@ -311,34 +311,45 @@ export default function register(on) {
 
   // A call is a Silicon Ring call. These pass the carbon's request on to Ring and hand back what
   // Ring answered: the call, and the grant the browser joins the audio with. `video: true` rings as a video
-  // call; only where a person is called, as silicons hear a call and don't see it. A camera is turned on and off
-  // in the call's room, not here.
+  // call. A camera is turned on and off in the call's room, not here.
+  // `silicon_video: true` with placing, answering and joining: the person agreed, in the app that asks, to the
+  // notice that says a silicon sees them while their camera is on, so silicons may (ring.js, `sees`). The grant says
+  // whether they can: `media.silicon_video`. An app that never says it goes on as it did: silicons hear, and don't see.
   const seen = (people) => people.some((p) => /^c:/.test(p.id));
-  const wantsVideo = (body, people) => {
+  const maySee = (body) => body?.silicon_video === true;
+  const wantsVideo = async (session, body, people) => {
     if (body?.video !== true) return false;
-    if (!seen(people)) throw bad('Silicons can’t see video.', 'Call them with sound.');
-    return true;
+    if (seen(people)) return true;
+    if (!maySee(body)) throw bad('Silicons can’t see video.', 'Call them with sound.');
+    return ring.siliconsSee(session);                    // a Ring that lost it since: a call with sound
   };
 
-  on('GET', '/api/silicons/:h/call', async ({ params, session }) => {
+  // Before calling. `video` only where it is to be had. With a silicon, only for an app that asks with
+  // `?silicon_video=1`: one that can show what silicons see, and has the notice that says so.
+  on('GET', '/api/silicons/:h/call', async ({ params, session, query }) => {
     const spec = silicons.reachable(session, params.h);
-    return { id: spec.id, available: await ring.available(session), ringUrl: config.ringUrl };
+    const available = await ring.available(session);
+    const video = available && query.silicon_video === '1' && await ring.siliconsSee(session);
+    return { id: spec.id, available, ringUrl: config.ringUrl, ...(video ? { video: true } : {}) };
   });
   on('POST', '/api/silicons/:h/call', async ({ params, session, body }) => {
     const spec = silicons.reachable(session, params.h);
-    wantsVideo(body, [spec]);
-    const placed = await ring.place(session, spec.id, callKey(body));
+    const video = await wantsVideo(session, body, [spec]);
+    const placed = await ring.place(session, spec.id, callKey(body), { video, sees: maySee(body) });
     oncall.has(session, placed?.call?.ringid, body);
     return placed;
   });
   // A chat with people is called the same way: a direct chat rings the other one in it; a group
   // rings everyone in it on one call (ring.callAll), and says who couldn't be rung (`notRung`).
   // Who that is comes from Silicon DM, read here: never from the page.
-  on('GET', '/api/chats/:cid/call', async ({ params, session }) => {
+  on('GET', '/api/chats/:cid/call', async ({ params, session, query }) => {
     const cid = await thread(session, params);
     const available = await ring.available(session);
-    // `video` only where it is to be had: Ring has it, and there is a person to see.
-    const video = available && await ring.hasVideo(session) && await social.chatInfo(session, cid).then((info) => seen(social.recipients(info)), () => false);
+    // Ring has it, and there is a person to see, or a silicon that can.
+    const video = available && await ring.hasVideo(session) && await social.chatInfo(session, cid).then(async (info) => {
+      const people = social.recipients(info);
+      return seen(people) || (people.length > 0 && query.silicon_video === '1' && ring.siliconsSee(session));
+    }).catch(() => false);
     return { id: cid, available, ringUrl: config.ringUrl, ...(video ? { video: true } : {}) };
   });
   on('POST', '/api/chats/:cid/call', async ({ params, session, body }) => {
@@ -353,8 +364,8 @@ export default function register(on) {
         const gone = (info.members || []).some((m) => m.deleted && !m.me);
         throw new HttpError(409, 'nobody_to_call', gone && info.kind !== 'group' ? 'That account was deleted, so it can’t be called.' : 'There’s nobody else in this chat to call.');
       }
-      const video = wantsVideo(body, people);
-      const placed = people.length === 1 ? await ring.place(session, people[0].id, key, video) : await ring.callAll(session, people, key, hungUp.signal, video);
+      const how = { video: await wantsVideo(session, body, people), sees: maySee(body) };
+      const placed = people.length === 1 ? await ring.place(session, people[0].id, key, how) : await ring.callAll(session, people, key, hungUp.signal, how);
       oncall.has(session, placed?.call?.ringid, body);
       return placed;
     } finally {
@@ -407,7 +418,7 @@ export default function register(on) {
   on('POST', '/api/calls/:ringid/answer', async ({ params, session, body }) => {
     const invitation = invitationOf(body);
     const undo = oncall.has(session, params.ringid, body);      // before Ring's own word that they are on it
-    try { return await ring.accept(session, params.ringid, invitation); } catch (e) { undo(); throw e; }
+    try { return await ring.accept(session, params.ringid, invitation, maySee(body)); } catch (e) { undo(); throw e; }
   });
   // Declined: the carbon's other pages put the call away at once, rather than when Ring's word of it comes.
   on('POST', '/api/calls/:ringid/decline', async ({ params, session, body }) => {

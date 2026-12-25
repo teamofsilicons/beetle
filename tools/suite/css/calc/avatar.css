@@ -1,0 +1,3 @@
+
+/* ---------- in Beetle (tools/suite/css/calc/avatar.css): faces are round, as in its chats ---------- */
+.avatar, .avatar img { border-radius: 50%; corner-shape: round; }

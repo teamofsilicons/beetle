@@ -2,17 +2,19 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<!-- Silicon Present's own front end, in a frame of the viewer (docs/open-natively.md, "Write, Calc and
-     Present"). The policy is the one Present's own site sends (web/proxy.ts there). -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src * data: blob:; font-src 'self' data: https://fonts.gstatic.com; connect-src 'self'; media-src * data: blob:; worker-src 'self' blob:; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<!-- Present is on its own website, and nothing here opens this page any more. A Beetle page that was open when Present
+     left still asks for it: in the viewer it says so, and the viewer offers the website; a window of its own goes there. -->
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex">
 <title>Present</title>
 <link rel="icon" type="image/png" href="/favicon.png">
 </head>
 <body>
-<div id="root"></div>
-<script type="module" src="/open/suite/suite.js"></script>
+<script>
+  const path = new URLSearchParams(location.search).get('path') || '/';
+  if (window.parent !== window) window.parent.postMessage({ beetleSuite: 1, type: 'signin' }, location.origin);
+  else location.replace(`https://present.teamofsilicons.com${/^\/(?!\/)/.test(path) ? path : '/'}`);
+</script>
 </body>
 </html>

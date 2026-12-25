@@ -1,14 +1,12 @@
-// Silicon Write, Calc and Present, as the signed-in carbon. None of the three sites lets itself be
-// framed, so Beetle reads a document, a sheet or a deck from the service's interface API and draws
-// it itself (docs/open-natively.md). Each takes the carbon's Accounts token for that app
-// (auth.js tokenFor(session, 'write' | 'calc' | 'present')); what is public by its link is read
-// with no token at all.
+// Silicon Write and Calc, as the signed-in carbon. Neither site lets itself be framed, so Beetle
+// reads a document or a sheet from the service's interface API and draws it itself
+// (docs/open-natively.md). Each takes the carbon's Accounts token for that app
+// (auth.js tokenFor(session, 'write' | 'calc')); what is public by its link is read with no token
+// at all.
 //
-//   Write    https://api.write.teamofsilicons.com/v1        snake_case
-//   Calc     https://calc-api.teamofsilicons.com/v1         snake_case
-//   Present  https://backend.present.teamofsilicons.com/v1  camelCase
+//   Write  https://api.write.teamofsilicons.com/v1
+//   Calc   https://calc-api.teamofsilicons.com/v1
 import './devservices.js';
-import crypto from 'node:crypto';
 import { Readable } from 'node:stream';
 import * as apps from './access.js';
 import { HttpError, bad, tryJson } from './util.js';
@@ -18,9 +16,8 @@ const base = (given, usual) => `${String(given || usual).replace(/\/$/, '')}/v1`
 export const API = {
   write: base(env.WRITE_API_URL, 'https://api.write.teamofsilicons.com'),
   calc: base(env.CALC_API_URL, 'https://calc-api.teamofsilicons.com'),
-  present: base(env.PRESENT_API_URL, 'https://backend.present.teamofsilicons.com'),
 };
-const NAMES = { write: 'Silicon Write', calc: 'Silicon Calc', present: 'Silicon Present' };
+const NAMES = { write: 'Silicon Write', calc: 'Silicon Calc' };
 const enc = encodeURIComponent;
 
 export const NEEDS_SIGN_IN = 'suite_sign_in';
@@ -32,7 +29,6 @@ async function send(app, method, path, { token, json, form, timeout = 30000 } = 
   const headers = { Accept: 'application/json', 'User-Agent': 'beetle-interface/0.1' };
   if (token) headers.Authorization = `Bearer ${token}`;
   if (json !== undefined) headers['Content-Type'] = 'application/json';
-  if (json !== undefined && app === 'present') headers['Idempotency-Key'] = `beetle-${crypto.randomUUID()}`;
   try {
     const res = await fetch(`${API[app]}${path}`, { method, headers, body: form || (json !== undefined ? JSON.stringify(json) : undefined), signal: AbortSignal.timeout(timeout) });
     apps.answered(app, ![502, 503, 504].includes(res.status));
@@ -66,7 +62,7 @@ async function call(app, session, method, path, opts = {}) {
 const get = async (app, session, path) => tryJson(await (await call(app, session, 'GET', path)).text(), null) || {};
 const put = async (app, session, method, path, json) => { const res = await call(app, session, method, path, { json }); return res.status === 204 ? {} : tryJson(await res.text(), null) || {}; };
 
-const person = (a) => (a ? { id: a.id || '', name: a.display_name || a.displayName || a.id || '', kind: a.kind || '' } : { id: '', name: '', kind: '' });
+const person = (a) => (a ? { id: a.id || '', name: a.display_name || a.id || '', kind: a.kind || '' } : { id: '', name: '', kind: '' });
 const canOf = (role) => ({ edit: role === 'owner' || role === 'editor', comment: role === 'owner' || role === 'editor' || role === 'commenter', share: role === 'owner' || role === 'editor', link: role === 'owner' });
 const idOk = (id) => { if (!/^[A-Za-z0-9_-]{4,80}$/.test(String(id || ''))) throw bad('That is not a document Beetle can open.'); return enc(id); };
 // A sheet or one of its copies.
@@ -74,19 +70,10 @@ const lineOf = (c) => `/sheets/${idOk(c.id)}${c.copy ? `/copies/${idOk(c.copy)}`
 const assetSrc = (c, a) => `/api/open/doc/asset?u=${enc(c.web)}&a=${enc(a)}`;
 
 // ---------- what a card says ----------
-// { title, owner, thumb? } for a document, a sheet, a deck or a live presentation.
+// { title, owner } for a document or a sheet.
 export async function about(session, c) {
   if (c.kind === 'write') { const d = await get('write', session, `/docs/${idOk(c.id)}`); return { title: d.title || 'Untitled', owner: person(d.owner).name }; }
   if (c.kind === 'calc') { const s = await get('calc', session, `/sheets/${idOk(c.id)}`); return { title: s.title || 'Untitled', owner: person(s.owner).name }; }
-  if (c.kind === 'present') {
-    if (c.what === 'live') {
-      const p = await get('present', session, `/presentations/${idOk(c.id)}`);
-      const d = await get('present', session, `/decks/${idOk(p.deck?.id || p.deck)}`).catch(() => ({}));
-      return { title: d.title || 'Presentation', owner: person(p.presenter).name, live: !p.endedAt };
-    }
-    const d = await get('present', session, `/decks/${idOk(c.id)}`);
-    return { title: d.title || 'Untitled', owner: person(d.owner).name, thumb: assetSrc(c, 'first:640') };
-  }
   return null;
 }
 
@@ -148,54 +135,17 @@ async function readCalc(session, c, query) {
     version: grid?.version ?? sheet.version ?? 0, tabs, tab: grid, web: c.web, exports: ['xlsx', 'csv', 'pdf'],
   };
 }
-const liveOf = (p) => ({ id: p.id, deck: p.deck?.id || p.deck || '', slide: p.slide || '', number: p.slideNumber || 0, step: p.step || 0, ended: !!p.endedAt, presenter: person(p.presenter).name });
-async function readPresent(session, c, query) {
-  let live = null;
-  let deckId = c.id;
-  if (c.what === 'live') {
-    live = liveOf(await get('present', session, `/presentations/${idOk(c.id)}`));
-    if (query.state === '1') return { kind: 'present', live };
-    deckId = live.deck;
-  }
-  const id = idOk(deckId);
-  const [deck, content] = await Promise.all([get('present', session, `/decks/${id}`), get('present', session, `/decks/${id}/content?format=json&comments=false`)]);
-  const at = { ...c, what: 'doc', id: deckId };
-  const version = content.version ?? deck.version ?? 0;
-  const slides = (content.slides || []).filter((s) => s && /^[\w-]{1,40}$/.test(String(s.id || ''))).slice(0, 600).map((s, i) => ({
-    id: s.id, n: i + 1, skipped: !!s.skipped, notes: typeof s.notes === 'string' ? s.notes.slice(0, 20000) : '',
-    src: `${assetSrc(c, `slide:${s.id}:1600`)}&v=${version}`, thumb: `${assetSrc(c, `slide:${s.id}:400`)}&v=${version}`,
-  }));
-  firsts.set(`${session.account.id} ${deckId}`, { at: Date.now(), slide: slides[0]?.id || '' });
-  return {
-    kind: 'present', id: deckId, title: deck.title || content.title || 'Untitled', owner: person(deck.owner), role: deck.role || 'viewer', can: canOf(deck.role),
-    version, size: { width: content.size?.width || 1920, height: content.size?.height || 1080 }, slides, live,
-    web: deck.link || at.web, exports: ['pdf', 'pptx'],
-  };
-}
 // What the viewer needs to draw `c` (what links.js classify gave). See each read* above.
 export function read(session, c, query = {}) {
   if (c.kind === 'write') return query.as === 'prosemirror' ? writeDoc(session, c, query) : readWrite(session, c);
   if (c.kind === 'calc') return readCalc(session, c, query);
-  if (c.kind === 'present') return readPresent(session, c, query);
   throw bad('That is not a document Beetle can open.');
 }
 
 // ---------- pictures and files of it ----------
-const firsts = new Map();                  // `${carbon} ${deck}` -> { at, slide }: a card's thumbnail is the first slide
-async function firstSlide(session, deckId) {
-  const k = `${session.account.id} ${deckId}`;
-  const hit = firsts.get(k);
-  if (hit && Date.now() - hit.at < 300000) return hit.slide;
-  const content = await get('present', session, `/decks/${idOk(deckId)}/content?format=json&comments=false`);
-  const slide = String(content.slides?.[0]?.id || '');
-  if (firsts.size > 1000) firsts.clear();
-  firsts.set(k, { at: Date.now(), slide });
-  return slide;
-}
 const EXPORTS = {
   write: { pdf: 'application/pdf', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', doc: 'application/msword', odt: 'application/vnd.oasis.opendocument.text', rtf: 'application/rtf', md: 'text/markdown', html: 'text/html', txt: 'text/plain' },
   calc: { xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', csv: 'text/csv', pdf: 'application/pdf' },
-  present: { pdf: 'application/pdf', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' },
 };
 function pipe(from, res, headers) {
   for (const h of ['content-length']) if (from.headers.get(h)) headers[h] = from.headers.get(h);
@@ -204,26 +154,15 @@ function pipe(from, res, headers) {
   return Readable.fromWeb(from.body).on('error', () => res.destroy()).pipe(res);
 }
 // One picture or file of `c`, by name:
-//   slide:<slide id>:<width>   a slide, drawn by Present (jpg)
-//   first:<width>              a deck's first slide (a card's thumbnail)
-//   export:<format>            the whole thing as a file to keep (pdf, docx, xlsx, pptx, …)
-//   original                   a Write document that is an uploaded PDF
-//   asset:<id>                 a picture inside a Write document
+//   export:<format>  the whole thing as a file to keep (pdf, docx, xlsx, …)
+//   original         a Write document that is an uploaded PDF
+//   asset:<id>       a picture inside a Write document
 export async function asset(session, c, name, req, res) {
-  const [what, a, b] = String(name).split(':');
-  if (c.kind === 'present' && (what === 'slide' || what === 'first')) {
-    let deckId = c.id;
-    if (c.what === 'live') deckId = liveOf(await get('present', session, `/presentations/${idOk(c.id)}`)).deck;
-    const slide = what === 'first' ? await firstSlide(session, deckId) : a;
-    const width = Math.max(160, Math.min(1920, Math.round(Number(what === 'first' ? a : b) || 1280)));
-    if (!/^[\w-]{1,40}$/.test(String(slide || ''))) throw new HttpError(404, 'not_found', 'That slide isn’t there.');
-    const from = await call('present', session, 'GET', `/decks/${idOk(deckId)}/slides/${enc(slide)}/render?format=jpg&width=${width}`, { timeout: 60000 });
-    return pipe(from, res, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'private, max-age=300' });
-  }
+  const [what, a] = String(name).split(':');
   if (what === 'export') {
     const type = EXPORTS[c.kind]?.[a];
     if (!type) throw bad('Beetle can’t save it as that.');
-    const path = c.kind === 'write' ? `/docs/${idOk(c.id)}/export?format=${a}` : c.kind === 'calc' ? `${lineOf(c)}/download?format=${a}` : `/decks/${idOk(c.id)}/export?format=${a}`;
+    const path = c.kind === 'write' ? `/docs/${idOk(c.id)}/export?format=${a}` : `${lineOf(c)}/download?format=${a}`;
     const from = await call(c.kind, session, 'GET', path, { timeout: 120000 });
     const given = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(from.headers.get('content-disposition') || '');
     let file = `${c.kind}.${a}`;
@@ -287,7 +226,7 @@ export async function edit(session, c, body = {}) {
 }
 
 // ---------- who may open it ----------
-// The same shape for all three: { shares: [{ id, who: { id, name, kind }, level, pending }],
+// The same shape for both: { shares: [{ id, who: { id, name, kind }, level, pending }],
 // link: { on, level, url, canManage }, levels, linkLevels, can: { share } }.
 const LEVELS = ['viewer', 'commenter', 'editor'];
 const levelOk = (l) => { if (!LEVELS.includes(l)) throw bad('That is not a level of access.'); return l; };
@@ -296,7 +235,7 @@ const toOk = (to) => {
   if (!/^(?:(?:c|si):[a-z0-9][\w.-]{0,77}|[^\s@]{1,64}@[^\s@]{1,200}\.[a-z]{2,24})$/i.test(who)) throw bad('Give a person’s or a silicon’s id, like c:ana or si:scout, or an email address.');
   return who;
 };
-const pathOfAccess = (c) => (c.kind === 'write' ? `/docs/${idOk(c.id)}/sharing` : c.kind === 'calc' ? `/sheets/${idOk(c.id)}/sharing` : `/decks/${idOk(c.id)}/access`);
+const pathOfAccess = (c) => (c.kind === 'write' ? `/docs/${idOk(c.id)}/sharing` : `/sheets/${idOk(c.id)}/sharing`);
 export async function access(session, c) {
   const got = await get(c.kind, session, pathOfAccess(c));
   let shares = [];
@@ -304,15 +243,12 @@ export async function access(session, c) {
   if (c.kind === 'write') {
     shares = (got.members || []).map((m) => ({ id: m.id, who: m.account ? person(m.account) : { id: m.email || '', name: m.email || '', kind: 'email' }, level: m.role, pending: !!m.pending, inherited: m.via && m.via !== 'doc' }));
     link = { on: !!got.public_access && got.public_access !== 'none', level: got.public_access === 'edit' ? 'editor' : got.public_access === 'comment' ? 'commenter' : 'viewer' };
-  } else if (c.kind === 'calc') {
+  } else {
     shares = [
       ...(got.members || []).map((m) => ({ id: m.account?.uuid || '', who: person(m.account), level: m.role, pending: false, inherited: m.via && m.via !== 'direct' })),
       ...(got.invites || []).map((i) => ({ id: `invite:${i.email}`, who: { id: i.email, name: i.email, kind: 'email' }, level: i.role, pending: true })),
     ];
     link = { on: !!got.public?.enabled, level: got.public?.access === 'edit' ? 'editor' : got.public?.access === 'comment' ? 'commenter' : 'viewer' };
-  } else {
-    shares = (got.members || []).map((m) => ({ id: m.member || m.account?.uuid || '', who: m.account ? person(m.account) : { id: m.email || '', name: m.email || '', kind: 'email' }, level: m.role, pending: !!m.pending, inherited: !!m.via }));
-    link = { on: !!got.publicMode && got.publicMode !== 'off', level: got.publicMode === 'edit' ? 'editor' : got.publicMode === 'comment' ? 'commenter' : 'viewer' };
   }
   const owner = person(got.owner);
   return {
@@ -345,7 +281,6 @@ export async function setLink(session, c, { on, level = 'viewer' } = {}) {
   levelOk(level);
   const word = level === 'editor' ? 'edit' : level === 'commenter' ? 'comment' : 'view';
   if (c.kind === 'write') await put('write', session, 'PUT', `/docs/${idOk(c.id)}/public`, { access: on ? word : 'none' });
-  else if (c.kind === 'calc') await put('calc', session, 'PUT', `/sheets/${idOk(c.id)}/public`, { enabled: !!on, access: word });
-  else await put('present', session, 'PUT', `/decks/${idOk(c.id)}/public`, { mode: on ? word : 'off' });
+  else await put('calc', session, 'PUT', `/sheets/${idOk(c.id)}/public`, { enabled: !!on, access: word });
   return { on: !!on, level, url: c.web, canManage: true };
 }

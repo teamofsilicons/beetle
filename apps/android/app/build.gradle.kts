@@ -46,8 +46,8 @@ android {
         applicationId = "com.teamofsilicons.beetle"
         minSdk = 26
         targetSdk = 36
-        versionCode = 19
-        versionName = "1.12.0"
+        versionCode = 20
+        versionName = "1.13.0"
         // Tries the message box on a real Android, with no test library (src/androidTest).
         testInstrumentationRunner = "com.teamofsilicons.beetle.BoxCheck"
         buildConfigField("String", "FCM_PROJECT_ID", fb("project_id"))

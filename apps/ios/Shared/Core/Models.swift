@@ -706,10 +706,12 @@ struct MediaGrant: Hashable, Sendable {
     var identity: String?
     var expiresAt: String?
     var prerollTo: String?
+    /// Silicons on the call can see this carbon's camera on this device. An older Ring says nothing: they can't.
+    var siliconVideo = false
 
     init(_ j: JSON) {
         url = j.s("url"); token = j.s("token"); room = j.so("room"); identity = j.so("identity")
-        expiresAt = j.so("expires_at"); prerollTo = j.so("preroll_to")
+        expiresAt = j.so("expires_at"); prerollTo = j.so("preroll_to"); siliconVideo = j.b("silicon_video")
     }
 }
 

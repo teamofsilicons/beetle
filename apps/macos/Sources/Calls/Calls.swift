@@ -38,6 +38,8 @@ struct CallUi: Equatable, Sendable {
     var video = false
     /// A camera has somebody to be seen by: the button for it shows.
     var canVideo = false
+    /// Silicons on the call can see this Mac's camera, as the newest way into its room says.
+    var siliconsSee = false
 
     var over: Bool { phase == .over }
     /// Nobody hears this Mac now.
@@ -113,6 +115,8 @@ final class Calls {
     var cameraTrouble: CameraTrouble?
     /// Everyone else who is on the call, a call of two's one too.
     var faces: [CallFace] = []
+    /// The silicons on it, or still rung.
+    var silicons: [Who] = []
     /// The chats that can be called with video.
     var videoChats: Set<String> = []
     /// What of the call is on screen (CallWindow): its window, or the small picture above the other apps.
@@ -128,10 +132,8 @@ final class Calls {
 
     /// This run of the app, told apart from the carbon's other Beetles (server/oncall.js).
     static let client = UUID().uuidString.lowercased()
-    /// What goes with placing a call, answering one and asking for its audio.
-    private static func from(_ more: KeyValuePairs<String, Any?> = [:]) -> JSON {
-        JSON.of(["client": client, "name": Device.name]).merging(JSON.of(more))
-    }
+    /// Placing a call, answering one and asking for its audio. Made for each request: what they agreed to is read then.
+    private static var ways: CallWays { CallWays(client: client, name: Device.name, notice: Beetle.prefs.callNotice) }
     static let ringApp = "com.teamofsilicons.ring"
     static var ringInstalled: Bool { NSWorkspace.shared.urlForApplication(withBundleIdentifier: ringApp) != nil }
 
@@ -332,7 +334,8 @@ final class Calls {
         let pretend = Calls.isPretend(e.ringid)
         begin(ui) { [api] in
             if pretend { throw CallPretendSignal() }
-            return PlacedCall(try await api.post("/api/calls/\(e.ringid.enc)/media", Calls.from(["take": true])))
+            let ask = Calls.ways.media(e.ringid, take: true)
+            return PlacedCall(try await api.post(ask.path, ask.body))
         }
         elsewhere = nil
     }
@@ -405,7 +408,7 @@ final class Calls {
         background { [api] in _ = try? await api.post("/api/calls/\(ringid.enc)/decline", .of(["invitation": inv])) }
     }
 
-    /// Answer: the recording notice first if it was never agreed to, then the microphone.
+    /// Answer: the notice first if today's was never agreed to, then the microphone.
     /// The camera opens only when it was answered with video.
     func answer(_ r: Ringing, camera: Bool = false) { proceed(.answer(r, camera: camera)) }
     func answer(ringid: String, camera: Bool = false) { if let r = ringing.first(where: { $0.ringid == ringid }) { answer(r, camera: camera) } }
@@ -429,14 +432,15 @@ final class Calls {
         let pretend = Calls.isPretend(r.ringid)
         begin(ui, camera: camera) { [api] in
             if pretend { throw CallPretendSignal() }
-            return PlacedCall(try await api.post("/api/calls/\(r.ringid.enc)/answer", Calls.from(["invitation": inv])))
+            let ask = Calls.ways.answer(r.ringid, invitation: inv)
+            return PlacedCall(try await api.post(ask.path, ask.body))
         }
     }
 
     // ---------- calls placed ----------
 
     /// Calls the chat `key`: a silicon here (`s:`), or the people of a chat (`c:`), one or several.
-    /// The first time it asks for Ring's recording notice, then for the microphone.
+    /// The first time it asks for a yes to the notice, then for the microphone.
     func place(key: String, title: String, who: Who, group: Bool, video: Bool = false) {
         if busy {
             // One call at a time: the one that is on comes forward.
@@ -447,9 +451,13 @@ final class Calls {
         proceed(.place(key: key, title: title, who: who, group: group, video: video))
     }
 
-    /// The recording notice, the first time; then the microphone; then the call.
+    /// The notice, until today's is agreed to; then the microphone; then the call.
     func proceed(_ ask: CallAsk) {
-        guard Beetle.prefs.recordingConsent else { card = .notice(ask); CallWindow.shared.look(); return }
+        guard Beetle.prefs.callNotice.agreed else { card = .notice(ask); CallWindow.shared.look(); return }
+        listen(ask)
+    }
+
+    private func listen(_ ask: CallAsk) {
         #if DEBUG
         if Calls.noMic { go(ask); return }
         #endif
@@ -483,12 +491,12 @@ final class Calls {
         }
     }
 
-    /// "Agree" on the recording notice.
+    /// "Agree" on the notice.
     func agree() {
         guard case .notice(let ask) = card else { return }
-        Beetle.prefs.recordingConsent = true
+        Beetle.prefs.callNotice.agree()
         card = nil
-        proceed(ask)
+        listen(ask)
     }
 
     /// "Not now" on the notice or the microphone: a call that waited for it is not made.
@@ -515,8 +523,8 @@ final class Calls {
         // They see themselves from the first ring on, as in a mirror, and can turn it off before anyone answers.
         ui.canVideo = video
         begin(ui, camera: video) { [weak self, api] in
-            let info = try await api.get("\(at)/call")
-            if !info.b("available") {
+            let there = CallChoice(try await api.get(CallChoice.path(at)))
+            if !there.available {
                 #if DEBUG
                 if Beetle.repo.me?.host.dev == true { throw CallPretendSignal() }
                 #endif
@@ -527,7 +535,8 @@ final class Calls {
             // A group is rung one person after another while this waits (server/routes-chat.js), as on the desktop.
             if people { self?.placing = ("\(at)/call/stop", callKey) }
             defer { if self?.placing?.key == callKey { self?.placing = nil } }
-            return PlacedCall(try await api.request("POST", "\(at)/call", Calls.from(["key": callKey, "video": video ? true : nil]), slow: people))
+            let ask = Calls.ways.place(at, key: callKey, video: video)
+            return PlacedCall(try await api.request("POST", ask.path, ask.body, slow: people))
         }
     }
 
@@ -576,6 +585,7 @@ final class Calls {
                 if h.muted { set { $0.muted = true } }
                 if h.camera { camera = true }
             }
+            if let grant = placed.media { took(grant) }
             show(placed.call)
             let missed = placed.notRung.map(\.label).filter { !$0.isBlank }
             if !missed.isEmpty { note("Couldn’t ring \(Calls.namesOf(missed)).") }
@@ -594,6 +604,9 @@ final class Calls {
             if let grant = placed.media { await join(g, grant) } else { await rejoin(g) }
         }
     }
+
+    /// Whether silicons can see is decided with each way into the room: the newest one is right.
+    private func took(_ grant: MediaGrant) { set { $0.siliconsSee = grant.siliconVideo } }
 
     private func join(_ g: Int, _ grant: MediaGrant) async {
         guard alive(g) else { return }
@@ -636,7 +649,8 @@ final class Calls {
             let j: JSON
             do {
                 // Hung up, or on another call, while Ring answered: this one is not joined again.
-                j = try await CallTurn.asked(while: { alive(g) }) { try await api.post("/api/calls/\(c.ringid.enc)/media", Calls.from()) }
+                let ask = Calls.ways.media(c.ringid)
+                j = try await CallTurn.asked(while: { alive(g) }) { try await api.post(ask.path, ask.body) }
             } catch let e as ApiError where e.code == "call_moved" {
                 // It is on another of their devices now: it is not taken back by joining again.
                 guard g == gen else { return }
@@ -645,8 +659,10 @@ final class Calls {
                 return
             } catch { continue }
             guard j["media"].isObject else { continue }
+            let grant = MediaGrant(j["media"])
+            took(grant)
             do {
-                try await media.connect(MediaGrant(j["media"]), muted: now?.muted == true)
+                try await media.connect(grant, muted: now?.muted == true)
                 ok = true
             } catch {
                 callLog("could not rejoin: \(error)")
@@ -695,8 +711,10 @@ final class Calls {
         let people = seat(c, ui)
         let there = others(on: c, ui)
         if there != faces { faces = there }
+        let watching = c.silicons(on: there.map(\.who))
+        if watching != silicons { silicons = watching }
         if c.video == true, !ui.video { set { $0.video = true } }
-        defer { videoMay(c.hasEyes(on: there.map(\.who), calling: !ui.incoming && ui.video)) }
+        defer { videoMay(c.hasEyes(on: there.map(\.who), calling: !ui.incoming && ui.video, silicons: ui.siliconsSee)) }
         switch c.state {
         case "ringing":
             set { $0.ringid = c.ringid; $0.phase = .ringing; $0.words = "Ringing…"; $0.people = people }
@@ -874,6 +892,7 @@ final class Calls {
         cameras = [:]
         cameraTrouble = nil
         faces = []
+        silicons = []
         sent = nil
         devices = []
         videoChanged()
@@ -900,14 +919,7 @@ final class Calls {
         return ended[c.endReason ?? ""] ?? "Call ended"
     }
 
-    /// Names as a sentence lists them: "Bo", "Bo and Cy", "Bo, Cy and Dee", "Bo, Cy and 3 others".
-    static func namesOf(_ names: [String]) -> String {
-        switch names.count {
-        case 0, 1: return names.joined()
-        case 2, 3: return names.dropLast().joined(separator: ", ") + " and " + names[names.count - 1]
-        default: return names.prefix(2).joined(separator: ", ") + " and \(names.count - 2) others"
-        }
-    }
+    static func namesOf(_ names: [String]) -> String { CallWords.names(names) }
 
     /// What an incoming call's screen says under the caller's name.
     static func wordsFor(_ r: Ringing) -> String {
@@ -932,13 +944,19 @@ final class Calls {
     /// A development Beetle has no Silicon Ring: a call there plays itself out with nobody on it, so
     /// every state of the call screen can be looked at. Also from launch arguments:
     /// `-beetle_fake_ring app|group|elsewhere` (a call comes in a moment after launch, or is on another device) and
-    /// `-beetle_call_consent 0|1` (the recording notice not yet, or already, agreed to). `-beetle_no_mic 1`: calls
-    /// neither ask for nor use this Mac's microphone, and nobody hears it.
+    /// `-beetle_call_consent 0|1|2` (no notice agreed to yet, only the one before silicons could see, today's).
+    /// `-beetle_no_mic 1`: calls neither ask for nor use this Mac's microphone, and nobody hears it.
     static let noMic = UserDefaults.standard.bool(forKey: "beetle_no_mic")
 
     private func pretendFromLaunch() {
         let d = UserDefaults.standard
-        if let c = d.string(forKey: "beetle_call_consent") { Beetle.prefs.recordingConsent = c == "1" }
+        // (Once the development sign-in is there: a yes belongs to an account.)
+        if let c = d.string(forKey: "beetle_call_consent") {
+            Task {
+                Beetle.prefs.d.set(c != "0", forKey: CallNotice.before)
+                if c == "2" { Beetle.prefs.callNotice.agree() } else { Beetle.prefs.d.removeObject(forKey: CallNotice.key) }
+            }
+        }
         guard let kind = d.string(forKey: "beetle_fake_ring") else { return }
         Task {
             try? await Task.sleep(for: .seconds(2))

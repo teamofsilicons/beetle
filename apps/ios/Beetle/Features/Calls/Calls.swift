@@ -74,7 +74,7 @@ enum CallAsk: Equatable, Sendable {
     case answered
 }
 
-/// What stands in front of a call: Ring's recording notice, or the microphone being refused.
+/// What stands in front of a call: the call notice, or the microphone being refused.
 enum CallCard: Equatable, Sendable {
     case notice(CallAsk)
     case microphone(CallAsk)
@@ -126,6 +126,10 @@ final class Calls {
     /// The chats that can be called with video.
     var videoChats: Set<String> = []
     @ObservationIgnored var askingCamera = false
+    /// Silicons on the call see this phone's camera while it is on, as the newest grant for its sound says.
+    private(set) var siliconsSee = false
+    /// The silicons on the call, and those it still rings for: one that picks up sees at once, before this phone hears that it did.
+    private(set) var silicons: [Who] = []
 
     /// A call is going on (ringing out, joining or on).
     var busy: Bool { now.map { !$0.over } ?? false }
@@ -137,9 +141,12 @@ final class Calls {
 
     /// This run of the app, told apart from the carbon's other Beetles (server/oncall.js).
     static let client = UUID().uuidString.lowercased()
-    /// What goes with placing a call, answering one and asking for its audio.
+    /// The carbon signed in said yes to the call notice as it reads today, on this phone.
+    static var agreed: Bool { Beetle.prefs.agreedToCalls(Beetle.store.owner) }
+    /// What goes with placing a call, answering one and asking for its audio. `silicon_video` is the promise that this
+    /// carbon agreed to silicons seeing their camera: looked up for each request, and said nowhere else.
     static func from(_ more: KeyValuePairs<String, Any?> = [:]) -> JSON {
-        JSON.of(["client": client, "name": EverywhereDevice.name]).merging(JSON.of(more))
+        JSON.of(["client": client, "name": EverywhereDevice.name, "silicon_video": agreed ? true : nil]).merging(JSON.of(more))
     }
 
     @ObservationIgnored let media = CallMedia()
@@ -538,8 +545,9 @@ final class Calls {
         if incoming?.ringid == r.ringid { incoming = nil }
         if busy { hangUp() }
         invitation = inv
-        // Answered on the system's screen before this phone agreed to the notice: on, but unheard.
-        held = viaSystem && !Beetle.prefs.recordingConsent
+        // Answered on the system's screen, where the notice can't be shown. Never agreed to: on, but unheard. Agreed to
+        // before silicons could see: on with its sound, and no silicon sees (`from`). Beetle asks before the next call.
+        held = viaSystem && !Calls.agreed && !Beetle.prefs.recordingConsent
         var ui = CallUi(uuid: Calls.uuid(for: r.ringid), key: nil, title: r.from.label, who: r.from, group: r.group)
         ui.incoming = true
         ui.video = r.video
@@ -571,7 +579,7 @@ final class Calls {
 
     /// The recording notice, the first time; then the microphone; then the call.
     func proceed(_ ask: CallAsk) {
-        guard Beetle.prefs.recordingConsent else { card = .notice(ask); return }
+        guard Calls.agreed else { card = .notice(ask); return }
         #if DEBUG
         if Calls.noMic { go(ask); return }
         #endif
@@ -608,7 +616,7 @@ final class Calls {
     /// "Agree" on the recording notice.
     func agree() {
         guard case .notice(let ask) = card else { return }
-        Beetle.prefs.recordingConsent = true
+        Beetle.prefs.agreeToCalls(Beetle.store.owner)
         card = nil
         Feel.success()
         if ask == .answered {
@@ -645,7 +653,7 @@ final class Calls {
         // They are seen from the first ring on, as in a mirror, and can turn it off before anyone answers.
         ui.canVideo = video
         begin(ui, origin: .outgoing, camera: video) { [weak self, api] in
-            let info = try await api.get("\(at)/call")
+            let info = try await api.get("\(at)/call?silicon_video=1")
             if !info.b("available") {
                 #if DEBUG
                 if Beetle.repo.me?.host.dev == true { throw CallPretendSignal() }
@@ -720,6 +728,7 @@ final class Calls {
                 if h.muted { set { $0.muted = true }; if !kit.setMuted(ui.uuid, true) { applyMute(true) } }
                 if h.camera { camera = true }
             }
+            if let grant = placed.media { siliconsSee = grant.siliconVideo }
             show(placed.call)
             let missed = placed.notRung.map(\.label).filter { !$0.isBlank }
             if !missed.isEmpty { note("Couldn’t ring \(Calls.namesOf(missed)).") }
@@ -786,8 +795,10 @@ final class Calls {
             // Hung up, or on another call, while Ring answered: this one is not joined again.
             guard alive(g) else { break }
             guard j["media"].isObject else { continue }
+            let grant = MediaGrant(j["media"])
+            siliconsSee = grant.siliconVideo
             do {
-                try await media.connect(MediaGrant(j["media"]), muted: now?.muted == true, held: held)
+                try await media.connect(grant, muted: now?.muted == true, held: held)
                 ok = true
             } catch {
                 callLog("could not rejoin: \(error)")
@@ -839,11 +850,19 @@ final class Calls {
         let there = others(on: c)
         if there != faces { faces = there; CallPiP.shared.follow(self) }
         if c.video == true, !ui.video { set { $0.video = true } }
-        // A silicon hears and does not see; voicemail takes sound only; a Ring without video says nothing of it.
-        // Placed with video, the camera waits for the first person: a silicon that picks up first does not end it.
+        // Who is still rung, or picked up and is about to be on it.
+        let called = c.invitations.filter { !["declined", "missed", "cancelled", "busy"].contains($0.state) }
+        let rung = called.filter { $0.state == "ringing" }.compactMap { $0.to?.who }
+        var known: Set<String> = []
+        let list = (there.map(\.who) + rung).filter { $0.isSilicon && known.insert($0.uuid ?? $0.id).inserted }
+        if list != silicons { silicons = list }
+        // A person sees; a silicon does where the grant says so; voicemail takes sound only; a Ring without video says nothing of it.
+        // Placed with video, the camera waits for the first who sees: a silicon that can't and picks up first does not end it.
         let person = c.state == "active" && there.contains { !$0.who.isSilicon }
         if person { met = true }
-        videoMay(c.video != nil && (person || !met && ["ringing", "active"].contains(c.state) && !ui.incoming && ui.video))
+        let silicon = c.state == "active" && siliconsSee && there.contains(where: \.who.isSilicon)
+        let awaited = !met && ["ringing", "active"].contains(c.state) && !ui.incoming && ui.video && called.contains { siliconsSee || $0.to?.who.isSilicon == false }
+        videoMay(c.video != nil && (person || silicon || awaited))
         switch c.state {
         case "ringing":
             set { $0.ringid = c.ringid; $0.phase = .ringing; $0.words = "Ringing…"; $0.people = people }
@@ -1057,6 +1076,8 @@ final class Calls {
     /// What goes with one call and no other: its camera, who was asked to take it.
     private func forgetExtras() {
         met = false
+        siliconsSee = false
+        silicons = []
         camera = false
         ownCamera = nil
         cameras = [:]
@@ -1102,10 +1123,10 @@ final class Calls {
         let item = items.first { $0.key == handle }
             ?? items.first { !$0.isGroup && ($0.accountId == handle || ($0.handle.map { "si:\($0)" } == handle)) }
         if let item, !item.unfinished {
-            place(key: item.key, title: item.name, who: item.who, group: item.isGroup, video: video && !item.who.isSilicon)
+            place(key: item.key, title: item.name, who: item.who, group: item.isGroup, video: video)
         } else if handle.hasPrefix("si:") {
             let h = String(handle.dropFirst(3))
-            place(key: "s:\(h)", title: intent.contacts?.first?.displayName ?? h, who: Who(id: handle, name: intent.contacts?.first?.displayName ?? h, kind: "silicon"), group: false)
+            place(key: "s:\(h)", title: intent.contacts?.first?.displayName ?? h, who: Who(id: handle, name: intent.contacts?.first?.displayName ?? h, kind: "silicon"), group: false, video: video)
         }
         return true
     }
@@ -1177,14 +1198,13 @@ final class Calls {
     /// A development Beetle has no Silicon Ring: a call there plays itself out with nobody on it, so
     /// every state of the call screen can be looked at. Also from launch arguments:
     /// `-beetle_fake_ring app|group|system` (a call comes in a moment after launch) and
-    /// `-beetle_call_consent 0|1` (the recording notice not yet, or already, agreed to). A pretend call shows one of
+    /// `-beetle_call_consent 0|old|1` (the call notice not yet agreed to, before silicons could see, or as it is now). A pretend call shows one of
     /// the cards that come up during a call with `-beetle_call_card notice|microphone`. `-beetle_no_mic 1`: calls
     /// neither ask for nor use this device's microphone, and nobody hears it (a simulator's is the Mac's own).
     static var noMic = UserDefaults.standard.bool(forKey: "beetle_no_mic")
 
     private func pretendFromLaunch() {
         let d = UserDefaults.standard
-        if let c = d.string(forKey: "beetle_call_consent") { Beetle.prefs.recordingConsent = c == "1" }
         guard let kind = d.string(forKey: "beetle_fake_ring") else { return }
         Task {
             while UIApplication.shared.applicationState != .active { try? await Task.sleep(for: .milliseconds(300)) }

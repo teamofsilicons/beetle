@@ -110,6 +110,9 @@ In `secrets/` (kept out of Beetle's folder, which is synced to the server). Neve
   another device can be moved here, and one here sent to another device, which is asked first (`Handoff.kt`, `Offers.kt`).
   Video: when the camera is offered and runs (`Camera.kt`), the pictures (`Stage.kt`), and the camera itself, which
   `CallMedia.kt` opens and closes for the room, so its light is off on every way out.
+  `CallNotice.kt`: what everybody agrees to before a first call, with its number, kept per account. Only with a yes to
+  today's do the requests that hand back a grant say `silicon_video`, which lets silicons see the carbon's camera; the
+  grant says whether they do, and the call says it on the screen while a camera is on.
 - `notify/`, `push/`: notifications, replies from them, and push.
 - `phone/`: phone tools: places (geofences), time, Bluetooth and Wi-Fi rules, questions answered
   from the notification, photo requests (the camera, then the chat), alarms and timers offered for

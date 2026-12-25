@@ -1,0 +1,27 @@
+
+/* ---------- in Beetle (tools/suite/css/write/editor.css) ---------- */
+.prose { min-height: 60vh; padding-bottom: 96px; font-size: 1.0625rem; line-height: 1.62; }
+.prose p + p { margin-top: .75em; }
+.prose h1, .prose h2, .prose h3, .prose h4, .prose h5, .prose h6 { margin: 1.5em 0 .4em; font-weight: 600; letter-spacing: -.025em; line-height: 1.22; }
+.prose h1 { font-size: 1.75rem; }
+.prose h2 { font-size: 1.375rem; }
+.prose h3 { font-size: 1.1875rem; }
+.prose h4, .prose h5, .prose h6 { font-size: 1.0625rem; }
+.prose blockquote { border-left: 3px solid var(--border-strong); color: var(--text-secondary); font-family: inherit; font-style: normal; }
+.prose code { padding: .12em .34em; border: 0; border-radius: 6px; font-size: .875em; }
+.prose pre { padding: 14px 16px; border-radius: var(--radius-container); font-size: .875rem; line-height: 1.55; }
+.prose table { font-size: 1rem; }
+.prose th { font-size: 1rem; }
+.prose th, .prose td { padding: .5em .7em; }
+.prose img { border-radius: var(--radius-container); }
+.prose mark { background: #fdf2db; color: #1b1b1b; border-radius: 4px; }
+.docLink a, .toc { font-family: inherit; }
+.toc { border-left: 3px solid var(--border-strong); }
+.footnoteLabel, .tocTitle { text-transform: none; letter-spacing: 0; font: 500 .8125rem/1.4 var(--font-body); }
+.footnoteText { border-radius: var(--radius-control); }
+.menu { padding: 4px; border-radius: var(--radius-container); }
+.menuItem { min-height: 36px; padding: 4px 8px; border-radius: 10px; font-size: .875rem; }
+.menuIcon { background: none; width: 20px; }
+/* A passage someone commented on is marked where it is, as well as by the face beside it. */
+.prose :global(.comment-anchor:not(.comment-anchor-block)) { background: color-mix(in oklab, #f3ad20 20%, transparent); }
+.prose :global(.comment-anchor-active:not(.comment-anchor-block)) { background: color-mix(in oklab, #f3ad20 42%, transparent); }

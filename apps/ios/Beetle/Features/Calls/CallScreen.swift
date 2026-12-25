@@ -108,7 +108,8 @@ struct CallScreen: View {
                 }
                 .frame(width: g.size.width, height: g.size.height)
                 if foot == .live, let own = calls.ownCamera {
-                    CallOwnPicture(camera: own, top: filmed && bare ? 4 : 52, bottom: filmed ? (bare ? 8 : footHigh) : room.sideways ? 8 : footHigh, flip: calls.flipCamera)
+                    CallOwnPicture(camera: own, top: filmed && bare ? 4 : 52, bottom: filmed ? (bare ? 8 : footHigh) : room.sideways ? 8 : footHigh,
+                                   leading: !filmed && room.sideways, flip: calls.flipCamera)
                         .id(ObjectIdentifier(own.track)).transition(.opacity)
                 }
                 if canMinimise, !bare { corners(filmed: filmed) }
@@ -213,6 +214,8 @@ struct CallScreen: View {
                 recorded.padding(.bottom, 10).padding(.top, 2)
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { footHigh = $0 }
+            // The notice is read whole where there is room for it: the face gives way first.
+            .layoutPriority(1)
         }
         // On a big screen the call keeps together in the middle rather than reaching for the edges.
         .frame(maxWidth: 720, maxHeight: 920)
@@ -307,6 +310,7 @@ struct CallScreen: View {
             case .card(let card):
                 CallCardView(card: card, calls: calls, face: (face.title, face.who.label), tight: room.sideways || room.size.height < 620)
                     .frame(maxWidth: 440)
+                    .layoutPriority(1)
             case nil: EmptyView()
             }
         }
@@ -616,7 +620,18 @@ private struct CallPress: ButtonStyle {
     }
 }
 
-/// What stands before a call: Ring's recording notice, or the microphone refused.
+/// The call notice, the same words before every call in all of Beetle's apps. A yes to it is what lets silicons see a
+/// camera: other words need another number (Prefs.callNotice), so that everybody is asked again.
+enum CallNotice {
+    /// First, to somebody who agreed to it before silicons could see.
+    static let changed = "This has changed: silicons can now see video on calls."
+    static let words = [
+        "Silicon Ring records and transcribes every call. Everyone on it can play it back and read the transcript. Video is not recorded.",
+        "Deepgram transcribes what is said. When a silicon is on the call, OpenAI hears it, and sees your video while your camera is on.",
+    ]
+}
+
+/// What stands before a call: the call notice, or the microphone refused.
 private struct CallCardView: View {
     var card: CallCard
     var calls: Calls
@@ -624,6 +639,7 @@ private struct CallCardView: View {
     var face: (title: String, name: String)
     /// Little height to spare.
     var tight = false
+    @Environment(\.dynamicTypeSize) private var reader
 
     var body: some View {
         VStack(spacing: 0) {
@@ -631,8 +647,12 @@ private struct CallCardView: View {
             case .notice(let ask):
                 Circle().fill(Ui.danger).frame(width: 10, height: 10)
                 Text(heading(ask)).type(Txt.title).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true).padding(.top, 10)
-                Text("Silicon Ring records and transcribes every call. Everyone on it can play it back and read the transcript.\(video(ask) ? " Video isn’t recorded." : "")")
-                    .type(Txt.body.color(Ui.secondary)).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true).padding(.top, 6)
+                // Where all of it doesn't fit it scrolls, and the buttons stay.
+                ViewThatFits(in: .vertical) {
+                    notice
+                    ScrollView { notice }.scrollBounceBehavior(.basedOnSize).scrollIndicatorsFlash(onAppear: true)
+                }
+                .padding(.top, 6)
                 Btn(agree(ask), look: .accent, big: true, stretch: true) { calls.agree() }.padding(.top, tight ? 12 : 18)
                 Btn(ask == .answered ? "Hang up" : "Not now", look: .ghost, stretch: true) { calls.notNow() }.padding(.top, 6)
             case .microphone(let ask):
@@ -660,13 +680,15 @@ private struct CallCardView: View {
         }
     }
 
-    private func video(_ ask: CallAsk) -> Bool {
-        switch ask {
-        case .place(_, _, _, _, let video): return video
-        case .answer(let r, _): return r.video
-        case .move: return false
-        case .answered: return calls.now?.video == true
+    /// Smaller where there is little room (a phone on its side, very large text): it is there to be read whole.
+    private var notice: some View {
+        let small = tight || reader.isAccessibilitySize
+        let type = small ? Txt.small : Txt.body
+        return VStack(spacing: small ? 6 : 10) {
+            if Beetle.prefs.recordingConsent { Text(CallNotice.changed).type(type.color(Ui.ink)) }
+            ForEach(CallNotice.words, id: \.self) { Text($0).type(type.color(Ui.secondary)) }
         }
+        .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity)
     }
 
     private func agree(_ ask: CallAsk) -> String {

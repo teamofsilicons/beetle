@@ -114,13 +114,15 @@ struct CallOwnPicture: View {
     /// What lies at the top and the bottom now, to keep clear of.
     var top: CGFloat
     var bottom: CGFloat
+    /// Whether it keeps to the leading side: beside a face on a phone on its side, the buttons have the other.
+    var leading: Bool
     var flip: () -> Void
     @State private var corner = UnitPoint.topTrailing
     @GestureState private var drag = CGSize.zero
     @StateObject private var seen: TrackDelegateObserver
 
-    init(camera: OwnCamera, top: CGFloat, bottom: CGFloat, flip: @escaping () -> Void) {
-        self.camera = camera; self.top = top; self.bottom = bottom; self.flip = flip
+    init(camera: OwnCamera, top: CGFloat, bottom: CGFloat, leading: Bool, flip: @escaping () -> Void) {
+        self.camera = camera; self.top = top; self.bottom = bottom; self.leading = leading; self.flip = flip
         _seen = StateObject(wrappedValue: TrackDelegateObserver(track: camera.track))
     }
 
@@ -162,7 +164,7 @@ struct CallOwnPicture: View {
     }
 
     private func place(_ s: CGSize, _ room: CGSize) -> CGPoint {
-        CGPoint(x: corner.x == 0 ? 12 + s.width / 2 : room.width - 12 - s.width / 2, y: corner.y == 0 ? top + 8 + s.height / 2 : room.height - bottom - 8 - s.height / 2)
+        CGPoint(x: leading || corner.x == 0 ? 12 + s.width / 2 : room.width - 12 - s.width / 2, y: corner.y == 0 ? top + 8 + s.height / 2 : room.height - bottom - 8 - s.height / 2)
     }
 }
 
@@ -245,7 +247,7 @@ struct CallTileHolder: View {
     }
 }
 
-/// What there is to say about the call now, a line each: who was asked to take it, what is wrong with the camera, who can't see it.
+/// What there is to say about the call now, a line each: who was asked to take it, what is wrong with the camera, whether silicons see it.
 struct CallLines: View {
     var calls: Calls
 
@@ -253,16 +255,10 @@ struct CallLines: View {
         VStack(spacing: 6) {
             if let o = calls.sent { line("Waiting for \(o.to.label)…", "Take back") { Feel.tap(); calls.takeBack() } }
             if let t = calls.cameraTrouble { line(t.words, t == .refused ? "Settings" : nil) { calls.openSettings() } }
-            if calls.showsVideo, let blind { line(blind, nil) {} }
+            if let sight = calls.sight { line(sight, nil) {} }
         }
         .animation(.snappy(duration: 0.25), value: calls.sent)
         .animation(.snappy(duration: 0.25), value: calls.cameraTrouble)
-    }
-
-    /// Silicons hear a call and don't see it.
-    private var blind: String? {
-        let them = calls.faces.filter(\.who.isSilicon).map(\.who.label)
-        return them.isEmpty ? nil : "\(Calls.namesOf(them)) can’t see video"
     }
 
     private func line(_ words: String, _ act: String?, _ go: @escaping () -> Void) -> some View {

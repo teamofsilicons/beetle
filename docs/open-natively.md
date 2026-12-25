@@ -1,7 +1,8 @@
 # Opening things natively in Beetle
 
 What Beetle opens itself instead of sending people to another site: files (a viewer for many kinds),
-Silicon Briefcase, Write, Calc, Present, and links to Silicon DM and Ring. Researched 2026-12-12 from each
+Silicon Briefcase, Write, Calc, and links to Silicon DM and Ring. Present opens on its own website, like any
+link on the web (since round 8). Researched 2026-12-12 from each
 service's published docs, public response headers and CLIs; nothing was signed in to or changed.
 
 ## The services
@@ -11,24 +12,23 @@ service's published docs, public response headers and CLIs; nothing was signed i
 | Briefcase | `briefcase.teamofsilicons.com` | `api.briefcase.teamofsilicons.com/api/v1` | `briefcase` | `docs.briefcase.teamofsilicons.com/openapi.yaml`, `/interfaces.md` |
 | Write | `write.teamofsilicons.com` | `api.write.teamofsilicons.com/v1` | `write` | `api.write…/openapi.json`, `/v1/interface-api` |
 | Calc | `calc.teamofsilicons.com` | `calc-api.teamofsilicons.com/v1` | `calc` | `calc-api…/docs/interface-api.md` |
-| Present | `present.teamofsilicons.com` | `backend.present.teamofsilicons.com/v1` | `present` | `backend.present…/openapi.json`, `/interface-api` |
 | DM | `dm.teamofsilicons.com` | `api.dm.teamofsilicons.com/api/v1` | `dm` (already held) | `api.dm…/api/v1/openapi.yaml` |
 | Ring | `ring.teamofsilicons.com` | `backend.ring.teamofsilicons.com` | `ring` (already held) | |
 
-**None of the sites may be framed.** Every page of all six (public-link pages included) answers
+**None of the sites may be framed.** Every page of all of them (public-link pages included) answers
 `X-Frame-Options: DENY` and `Content-Security-Policy: … frame-ancestors 'none'`, and each signs people in
-with a cookie of its own origin. So no site is shown in a frame. Since round 7 Write, Calc and Present are
+with a cookie of its own origin. So no site is shown in a frame. Since round 7 Write and Calc are
 drawn by their own front ends all the same: built from their repositories, served by Beetle, and talking
 to their APIs through Beetle's server (see "Round 7").
 
-**All four file/document services take the person's own token.** A registered Silicon Interface is given one
+**All three file/document services take the person's own token.** A registered Silicon Interface is given one
 access token per app its registration names (`apps["<id>"].access_token`, what `server/auth.js`
-`tokenFor(session, '<id>')` already returns for `dm` and `ring`). Briefcase, Write, Calc and Present accept
+`tokenFor(session, '<id>')` already returns for `dm` and `ring`). Briefcase, Write and Calc accept
 that token as `Authorization: Bearer`. There are no scopes: the token carries the person's own rights there.
 None of the APIs can be called from Beetle's pages directly with the token (it stays on the server), and
 Briefcase sends no CORS headers at all, so every call goes through Beetle's server.
 
-Beetle's registration includes all four apps. A session without the app token can only read public
+Beetle's registration includes all three (and Present, which silicons work with). A session without the app token can only read public
 links for that app. Which of the reasons it is (never asked, refused, not answering) is told apart since
 round 7: `GET /api/access`.
 
@@ -58,8 +58,7 @@ attachment metadata from chat history.
 | `api.briefcase…/api/v1/public/{owner}/{path}?view=inline` | The public API form (what Silicon DM writes into messages) |
 | `write…/d/{d_…}` | A document (public link: the same address) |
 | `calc…/s/{12 chars}[/c/{copy}][?tab=&version=]` | A sheet, or a copy of one |
-| `present…/decks/{12 chars}[/present][?slide=]` | A deck |
-| `present…/p/{12 chars}` | A live presentation to follow |
+| `present…/…` | A page on the web like any other: it opens Present's website |
 | `ring…/call?id={ringid}` | A call |
 | `dm…/c/{conversation}`, `dm…/invite/{uuid}` | A chat; an invitation to chat |
 | `<this Beetle>/#/c/…`, `#/s/…`, `#/invite/…` | Beetle's own links |
@@ -82,10 +81,6 @@ both load it); anything else ending in a known file extension is a file on the w
 - **Calc**: sheet metadata and tabs, cells as JSON with formatted text, formulas, styles, merges, widths
   (`GET {sheet}/tabs/{tab}/cells?range=`), edits (`POST {sheet}/edits` with `set`), exports (xlsx, csv…),
   sharing. Charts are data only (the client draws them); JavaScript cells run only in Calc's own page.
-- **Present**: deck metadata, deck JSON, a server-rendered picture of any slide
-  (`GET /decks/{id}/slides/{slide}/render?format=jpg&width=`), exports (pdf, pptx…), edit ops, sharing,
-  live presentations (`/presentations/{p}`). Live HTML elements run only in Present's own page; the render
-  is a picture taken after they ran.
 
 ## How Beetle does it
 
@@ -114,7 +109,7 @@ both load it); anything else ending in a known file extension is a file on the w
 | Library | Version | Licence | For |
 |---|---|---|---|
 | pdf.js (`pdfjs/`) | 6.5.438, its `legacy` build (`pdf.legacy.min.js`, `pdf.worker.legacy.min.js`) and its own viewer parts (`pdf_viewer.legacy.min.js`, `pdf_viewer.min.css`) | Apache-2.0 | PDF (with its cmaps, standard fonts and image decoders) |
-| Write, Calc and Present (`suite/`) | the commits in `suite/VERSION` | the owner's own; every package inside is in `suite/<app>-licences.txt` | their own front ends, see "Round 7" |
+| Write and Calc (`suite/`) | the commits in `suite/VERSION` | the owner's own; every package inside is in `suite/<app>-licences.txt` | their own front ends, see "Round 7" and "Round 8" |
 | marked | 18.4.1 | MIT | Markdown |
 | DOMPurify | 3.5.1 | Apache-2.0 (or MPL-2.0) | cleaning every bit of HTML before it is shown |
 | highlight.js (`hljs/`) | 11.12.0 | BSD-3-Clause | code highlighting |
@@ -167,12 +162,11 @@ and a Markdown file with a diagram should still draw through it.
 ## In the web app
 
 - **Cards.** A message that is only a link, and a file that came as a link, is drawn as a card when Beetle
-  can open it (`carded` in `web/tab/tab.js`): name, kind · size · owner, and a deck's first slide. The chat
+  can open it (`carded` in `web/tab/tab.js`): name, kind · size · owner. The chat
   asks the shell (`card` in `web/tabhost.js`), which asks `GET /api/open/card`. A chat that runs a silicon's
   own code or CSS gets the *quick* card: only what the address itself says.
-- **A click** on a link Beetle can open asks the shell (`open`), only right after a press. Files, Briefcase
-  and Write open in the side window; Calc and Present open as a pop-up window (they are wide; if the browser
-  stops the window they open in the side window instead); a link to a chat of this Beetle or of Silicon DM
+- **A click** on a link Beetle can open asks the shell (`open`), only right after a press. Files, Briefcase,
+  Write and Calc open in the side window; a link to a chat of this Beetle or of Silicon DM
   that this Beetle has goes to that chat; anything else opens in a tab as before. A file card opens the
   viewer; its arrow downloads.
 - **The side window** (`web/dock.js`, `web/dock.css`): tabs of viewer pages beside the chat. It stays as
@@ -192,18 +186,18 @@ All need the person's session (cookie), answer JSON unless said, and take the li
 
 | Route | Answers |
 |---|---|
-| `GET /api/open/card?u=&quick=1` | The card: `{ kind, what, how, web, site, icon, title, sub, owner?, thumb?, peek?, size?, download?, file?: { name, mime, size, src, kind, word }, entry?, id?, hash?, needs?, missing? }` (the file fields are in "Round 6" below). `kind`: briefcase, write, calc, present, ring, dm, beetle, file, page. `how`: viewer, window, chat, call, web. `needs: 'briefcase_sign_in' \| 'suite_sign_in'` when more would show had the sign-in a token for that service. `quick=1` asks no service. Kept 60 s. |
-| `GET /api/open/sites` | `{ sites, access, briefcase, write, calc, present }`: where each service lives, what this sign-in was asked and allowed (`access`: app → `allowed`, `not_asked`, `denied`), and whether it can act in each now. |
+| `GET /api/open/card?u=&quick=1` | The card: `{ kind, what, how, web, site, icon, title, sub, owner?, thumb?, peek?, size?, download?, file?: { name, mime, size, src, kind, word }, entry?, id?, hash?, needs?, missing? }` (the file fields are in "Round 6" below). `kind`: briefcase, write, calc, ring, dm, beetle, file, page. `how`: viewer, chat, call, web (a Present link is a `page`, `web`). `needs: 'briefcase_sign_in' \| 'suite_sign_in'` when more would show had the sign-in a token for that service. `quick=1` asks no service. Kept 60 s. |
+| `GET /api/open/sites` | `{ sites, access, briefcase, write, calc }`: where each service lives, what this sign-in was asked and allowed (`access`: app → `allowed`, `not_asked`, `denied`), and whether it can act in each now. |
 | `GET /api/access` | `{ apps: { <id>: { state, name } }, signin }`: see "Round 7". |
 | `GET /api/open/file?u=&v=&download=1` | The bytes of a Briefcase file or a file on the web. Ranges pass through. Always `nosniff`, `Content-Security-Policy: sandbox`, a type from a short safe list (else `application/octet-stream`), and `X-Open-Name` / `X-Open-Type`. |
 | `GET /api/open/thumb?u=&v=` | A Briefcase picture small enough for a card, as the picture itself (`image/png`, `jpeg`, `gif`, `webp` or `avif`); 404 `no_preview` when there is none. See "Round 6". |
 | `GET /api/open/peek?u=&v=` | How a Briefcase text file begins: `{ kind: 'text' \| 'table', lines, rows?, cut }`; 404 `no_preview` otherwise. See "Round 6". |
 | `GET /api/open/briefcase?u=&cursor=` | An entry and, for a folder, what it holds: `{ entry, items, next, signedIn }`. `/api/open/briefcase/home`: `{ signedIn, drives, shared, site }`. `/api/open/briefcase/search?q=`: `{ items }`. |
-| `GET /api/open/access?u=` | Who can open it, one shape for Briefcase, Write, Calc and Present: `{ owner, shares: [{ id, who: { id, name, kind }, level, pending, inherited }], link: { on, level, url, canManage }, levels, linkLevels, can: { share } }`. Levels: Briefcase `view, edit, add, full`; the others `viewer, commenter, editor`. |
+| `GET /api/open/access?u=` | Who can open it, one shape for Briefcase, Write and Calc: `{ owner, shares: [{ id, who: { id, name, kind }, level, pending, inherited }], link: { on, level, url, canManage }, levels, linkLevels, can: { share } }`. Levels: Briefcase `view, edit, add, full`; the others `viewer, commenter, editor`. |
 | `POST /api/open/access` `{ u, to, level, grant? }` | Share with `to` (`c:…`, `si:…`, or an email where the service takes one), or with `grant` change that share's level. `DELETE` `{ u, grant }` removes it. |
 | `PUT /api/open/link` `{ u, on, level?, minutes? }` | "Anyone with the link" on or off. |
-| `GET /api/open/doc?u=&tab=&state=1` | A Write document `{ kind, title, owner, role, can, seq, markdown, pdf, web, exports }`, a Calc sheet `{ …, tabs, tab: { id, rows, cols, version, cut, cells: [{ r, c, t, f, n, e }], … } }` (at most 500 rows × 52 columns a tab), or a Present deck `{ …, size, slides: [{ id, n, notes, src, thumb }], live }`. `state=1`: only `{ kind, live }`, for following a presenter. |
-| `GET /api/open/doc/asset?u=&a=` | A slide's picture (`slide:<id>:<width>`, `first:<width>`), an export (`export:<format>`), a Write PDF (`original`) or picture (`asset:<id>`). |
+| `GET /api/open/doc?u=&tab=` | A Write document `{ kind, title, owner, role, can, seq, markdown, pdf, web, exports }`, a Calc sheet `{ …, tabs, tab: { id, rows, cols, version, cut, cells: [{ r, c, t, f, n, e }], … } }` (at most 500 rows × 52 columns a tab). Anything on Present is `400`. |
+| `GET /api/open/doc/asset?u=&a=` | An export (`export:<format>`), a Write PDF (`original`) or picture (`asset:<id>`). |
 | `GET /api/open/doc?u=&as=prosemirror&seq=` | A Write document in the editor's own shape, `{ seq, doc }` (Write's `GET /v1/docs/{id}/prosemirror`); `seq` asks for that very version. |
 | `POST /api/open/doc` `{ u, markdown, seq }` or `{ u, tab, cells: [{ a: 'B2', input }], version }` | Saves a Write document (merged by Write with what others typed since `seq`) or sets Calc cells. |
 | `POST /api/open/doc` `{ u, title }` | Renames a Write document; answers `{ title }`. |
@@ -268,12 +262,15 @@ must not have it:
 | `copy` | `text` | Put it on the clipboard (sent only when the web view would not let the page do it). |
 | `link` | `href` | A link inside a document was tapped: open it as any link (card rules above). |
 | `signin` | `app` | Since round 7. "Sign in again" was pressed: this sign-in never asked for `app`. Start the app's own sign-in again, keeping drafts. A holder that doesn't know the type does nothing. |
+| `ask` | `link, title, what` | Since round 8. "Ask for access" (`what: 'open'`) or "Ask to edit" (`'edit'`) was pressed: offer a chat to ask in. Not sent with `bare=1`: installed apps would do nothing. |
+| `unsaved` | `on` | Since round 8. `true` while something typed isn't saved yet: ask before closing. |
+| `rename` | | Since round 8. "Rename" was pressed in a sheet whose name the holder shows: let them edit it there, then call `window.beetleOpen.rename(name)`. `ready` and `title` carry `rename: true` when that works. With `bare=1` the page has the name in its own bar instead. |
 | `close` | | Close the sheet. |
 
 The sheet tells the page things by running script in it: `window.beetleOpen.act(what)` with `'back'` (one
 step back inside the page; `window.beetleOpen.canGoBack()` says whether there is one, for the system back
-gesture), `'download'`, `'external'`, `'share'`, `'do:<id>'` (one of `actions`), and `'theme:dark'`,
-`'theme:light'`, `'theme:auto'`.
+gesture), `'download'`, `'external'`, `'share'`, `'do:<id>'` (one of `actions`), `'theme:dark'`,
+`'theme:light'`, `'theme:auto'`, and `'flush'` (before closing: a cell still being typed in is kept).
 
 **`actions`** is what the page's own bar would offer beyond download, share, "open in", back and close:
 an array, in the order to show, of `{ id, label, icon, primary?, disabled? }`; empty when there is
@@ -287,7 +284,7 @@ on the one to stress, `disabled: true` on one that can't be pressed just now. Pr
 | `done`, `save` | Done, Save | While editing a Write document (since round 6; before it `cancel`, `save`). `save` is `primary`, and `disabled` when there is nothing to save or it is saving; a save keeps the editor open. `done` leaves the editor, asking "Save your changes?" first when there are any; then `actions` is `edit` again. |
 | `cancel`, `save` | Cancel, Save | Only when the editor couldn't open a document and its Markdown is edited instead: as before round 6, a save leaves the editor. |
 | `export` | Download as… | A Write document (since round 6): the page draws the sheet of formats itself, and answers the one picked with `save`. |
-| `export-<format>` | Download as PDF, … | A Calc sheet (`xlsx`, `csv`, …), a Present deck (`pdf`, `pptx`, …): whatever the service offers. The page answers with `save`. |
+| `export-<format>` | Download as PDF, … | A Calc sheet (`xlsx`, `csv`, …): whatever the service offers. The page answers with `save`. |
 | `access` | Who can open this | Something the person may share: the page draws the sheet itself. |
 
 The keyboard for Write's editor: the page focuses the text in the same turn as `do:edit`, but a web view
@@ -455,7 +452,7 @@ PDFs were outside those checks.
 |---|---|---|
 | `allowed` | A token is held. | Opens it here. |
 | `not_asked` | This sign-in was made before Beetle asked for the app. | One button, "Sign in again". The session stays the same, and so do drafts and what is open. |
-| `denied` | They were asked and said no. | The app isn't offered inside Beetle, and its links open its own website. |
+| `denied` | They were asked and said no. Always so for Present, whose things only open on its own website (round 8). | The app isn't offered inside Beetle, and its links open its own website. |
 | `unavailable` | The app, or Silicon Accounts, isn't answering. | Says so, with "Try again". |
 
 Silicon Accounts answers a sign-in with a token for each app that was allowed, and nothing about the others.
@@ -463,7 +460,7 @@ So `server/auth.js` writes down at sign-in which apps were asked for (`tokens.as
 refreshes): asked for and no token is `denied`; never asked is `not_asked`. Sign-ins from before that record
 count as never asked, so a person who once said no is asked one more time. A card for a thing in an app
 that isn't `allowed` has `access` (the state) and `how: 'web'`. An error for that reason carries
-`details: { app, state, signin }`. To try them: `BEETLE_DEV_ACCESS='{"calc":"not_asked","present":"denied"}'`
+`details: { app, state, signin }`. To try them: `BEETLE_DEV_ACCESS='{"calc":"not_asked","write":"denied"}'`
 in dev mode.
 
 ### Files arrive once, and show how much has
@@ -507,24 +504,64 @@ New: OpenDocument text (`.odt`) and rich text (`.rtf`), read by `web/open/r-odt.
 column widths and fills. A picture bigger than the window is dragged, and two fingers zoom it. A file with no
 viewer shows Briefcase's picture of it when there is one, and Download.
 
-### Write, Calc and Present: their own front ends
+### Write and Calc: their own front ends
 
 | Where | What |
 |---|---|
-| `web/vendor/suite/` | The three front ends, built. `VERSION` has the commit of each repository, `<app>-licences.txt` every package inside. |
-| `tools/suite/` | How they are built: `build.mjs` and one entry per app, with stand-ins for what Next.js gave them (`shims/`). Copy its `package.json` to a folder outside this one, `npm install` there, then `node tools/suite/build.mjs --src <the three clones> --modules <that folder>/node_modules`. Beetle itself still has no build step. |
+| `web/vendor/suite/` | The two front ends, built. `VERSION` has the commit of each repository, `<app>-licences.txt` every package inside. |
+| `tools/suite/` | How they are built: `build.mjs` and one entry per app, with stand-ins for what Next.js gave them (`shims/`). Copy its `package.json` to a folder outside this one, `npm install` there, then `node tools/suite/build.mjs --src <the two clones> --modules <that folder>/node_modules`. Beetle itself still has no build step. |
 | `web/open/suite/<app>.html` | The page each runs in: a frame of the viewer, same origin, so its styles, address and keys stay its own. |
-| `web/open/suite-view.js` | The viewer's side. Beetle's few buttons sit at the end of the app's own bar. |
+| `web/open/suite-view.js` | The viewer's side. Since round 8 the bar in the frame is Beetle's own. |
 | `server/suite-proxy.js` | `/api/open/suite/<app>/v1/…` goes to that app's API as the signed-in carbon. The token never reaches the page. Only `/v1`, only a known list of headers, streams passed on as they come. |
 
 The frame tells the viewer `{ beetleSuite: 1, app, type }`: `ready`, `title`, `at` (its address on its own site),
 `link`, `save`, `leave`, `theme`, `escape`, `signin`, `broken`. Browsers these front ends weren't built for get the
 plain views of round 6. Their lists, libraries, trash and transfers stay on their own sites: Beetle opens a
-document, a sheet or a deck.
+document or a sheet.
 
 Signing out removes what they kept in the browser (`web/open/forget.js`).
 
-To try them with nothing live: `node tools/suite/try.mjs --src <the three clones> --modules <node_modules>`.
+To try them with nothing live: `node tools/suite/try.mjs --src <the two clones> --modules <node_modules>`.
+
+## Round 8: Write and Calc as part of Beetle, Present on its own website
+
+**One press, and it is there.** A Write or Calc link opens beside the chat (all of the window on a phone), at its
+own shape while it loads (`shape` in `suite-view.js`), with the text ready to type in. No Edit, no Save: it saves
+itself. The + beside the message box makes a new document or sheet; its link is put in the message.
+
+**The bar is Beetle's** (`tools/suite/write-bar.tsx`, `calc-bar.tsx`, `write-title.tsx`, on `parts.tsx`): it takes the
+place of the app's own header, and works the app's own editor. What doesn't fit goes under ⋮, the rest under ⋯.
+`tokens.css` gives the app Beetle's colours, type and corners; `css/<app>/` adds to its own styles by the names
+they have; `shims/icons.tsx` answers its icons with Phosphor's. The writing face and the cells keep the app's font.
+
+**States** (`SaveState`): saved, Saving…, Offline (typing goes on and is sent later), Not saved. In a sheet a change
+the service refuses stays in its cells, with "Try again" and "Put back what was there"; a change the network lost
+is sent again when it is safe to send twice (`host.sent`). Closing something not saved yet brings it back, with
+"Close anyway"; before a reload or a closed browser tab the browser asks (`beforeunload` in `suite.js`).
+
+**Who may do what.** View only and comment only say so in the bar, with "Ask to edit". Something that isn't shared
+says so, with "Ask for access". Both write the message in a chat and leave the sending to the person. Share offers
+the person the chat is with first, at "Can edit". When a link to something they can't open is sent in a direct chat,
+a toast offers "Let them edit". Nothing is shared without a press.
+
+**In the chat** a link in the middle of a sentence shows the document's name. When something is renamed beside the
+chat its card asks again (`card.again` from `app.js` to the chat), and the proxy forgets the old one.
+
+**Frame to viewer**, on top of round 7: `name { rename }` (the holder may edit the name), `rename`, `ask { what }`,
+`share`, `send`, `external`, `unsaved { on }`, `leave { why: 'trashed' }`, `failed { status, message, hint }`, `used`
+(someone typed or pressed: passed on as `{ beetle: 1, used: true }`). Viewer to frame: `window.beetleSuite`
+(`more`, `rename(name)`, `flush()`).
+
+**A new version of Write or Calc** is built as before. `build.mjs` stops when a file, a line or a class name that
+Beetle builds on is gone, and names it. It copies only the fonts and pictures the built files ask for.
+One of those lines puts right something in Write itself: its page uploads a pasted or dropped picture and then doesn't
+put it in the text (`insertUploaded` in `editor.tsx` keeps the editor from before there was one). The day Write does,
+the build says that line is gone, and it can go here too.
+
+**Present** opens at its website. Its viewer, editor, live presentations, proxy, build and stand-in are gone.
+`/api/access` answers `denied` for it, and its links are plain pages: that is what sends the phone apps already
+installed to the website too. Silicons still work with Present as an app of theirs, so the registration still asks
+for it. `.pptx` files open here as before.
 
 ## Server setup
 
@@ -547,7 +584,7 @@ outside dev mode.
 
 ## For developers
 
-- Stand-ins for the four services: `test/standins/services.js` (`start({ dir })`; `dir` becomes `c:dev`'s
+- Stand-ins for the three services: `test/standins/services.js` (`start({ dir })`; `dir` becomes `c:dev`'s
   drive). Tests: `test/open-links.test.js`, `test/open.test.js`, `test/open-files.test.js`, `test/app-access.test.js`,
   `test/suite-proxy.test.js`.
 - A developer's Beetle (`npm run dev`) reads `<BEETLE_DATA>/dev-services.json`,

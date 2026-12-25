@@ -1,8 +1,9 @@
 // The viewer page (/open/): one thing opened inside Beetle. See docs/open-natively.md.
 //
 // What to open is in the address after the #:
-//   u=<link>                 any link Beetle understands (links.js): a Briefcase file or folder, a
-//                            Write document, a Calc sheet, a Present deck, a file on the web
+//   u=<link>&n=&new=1        any link Beetle understands (links.js): a Briefcase file or folder, a
+//                            Write document, a Calc sheet, a file on the web; its name if it is
+//                            known; new=1: just made, so it starts at its title
 //   m=<ref>&n=&t=&s=         a file sent in a chat (the sealed name /api/media takes), with its
 //                            name, type and size
 //   browse=1                 Briefcase, from the top;  pick=1  …to choose a file to send
@@ -13,9 +14,10 @@
 // The bridge, for whatever holds this page (the side window, a phone's web view):
 //   page -> holder   { beetleOpen: 1, type, … }   ready and title { title, sub, icon, kind, web, site,
 //                                                   download, depth, actions: [{ id, label, icon, primary?, disabled? }] }
-//                                                 link { href }   close {}
+//                                                 link { href }   close { why?, link?, title? }
 //                                                 share { link, title }  picked { link, name }
 //                                                 external { url }       save { url, name }
+//                                                 ask { link, title, what: 'open' | 'edit' }   unsaved { on }
 //     to window.parent (same origin only), webkit.messageHandlers.beetleOpen, and BeetleOpen.postMessage(json)
 //   holder -> page   window.beetleOpen.act('download' | 'external' | 'share' | 'back' | 'do:<an action's id>' | 'theme:dark' …)
 import { classify, sitesFrom, SITE_NAMES, opensAs } from './links.js';
@@ -125,7 +127,6 @@ function draw() {
   if (own && !v.noAttach) acts.push(btn('arrow-square-in', 'Attach back to Beetle', attachBack));
   // One bar: a front end that draws its own keeps it, and only these buttons go over its end.
   head.classList.toggle('over', !!v.over);
-  head.classList.remove('quiet', 'dark');
   head.replaceChildren(...(v.over ? [el('div', { class: 'op-acts' }, stack.length > 1 ? btn('caret-left', 'Back', back) : null, acts)] : [
     stack.length > 1 ? btn('caret-left', 'Back', back) : null,
     el('span', { class: 'op-icon' }, ic(v.icon || 'file')),
@@ -155,13 +156,13 @@ function say() {
   // `ready` the first time, and again whenever the actions are not what was last said.
   const type = (stack.length === 1 && !v.told) || key !== saidActions ? 'ready' : 'title';
   saidActions = key;
-  tell(type, { title: v.title || '', sub: v.sub || '', icon: v.icon || 'file', kind: v.kind || '', web: v.web || '', site: v.site || '', download: v.download ? new URL(v.download, location.origin).href : '', depth: stack.length, actions });
+  tell(type, { title: v.title || '', sub: v.sub || '', icon: v.icon || 'file', kind: v.kind || '', web: v.web || '', site: v.site || '', download: v.download ? new URL(v.download, location.origin).href : '', depth: stack.length, actions, ...(v.rename ? { rename: true } : {}) });
   v.told = true;
 }
 const accessAct = (link, title) => ({ id: 'access', label: 'Who can open this', icon: 'users', run: () => accessSheet(link, title) });
 function push(view) { stack.push(view); draw(); return view; }
 function back() {
-  if (stack.length < 2) { tell('close'); return; }
+  if (stack.length < 2) { tell('close'); if (own) window.close(); return; }
   const gone = stack.pop();
   gone.onGone?.();
   draw();
@@ -259,35 +260,64 @@ function sheet(title, node) {
   return { shut };
 }
 
-// Who can open it: the people it is shared with, adding one, and "anyone with the link".
+// Who can open it: the people it is shared with, adding one, and "anyone with the link". `more`: what
+// only the document's own app offers (Write's and Calc's own sharing sheet).
 const LEVEL_WORDS = { view: 'Can view', edit: 'Can edit', add: 'Can add', full: 'Can edit and add', viewer: 'Can view', commenter: 'Can comment', editor: 'Can edit' };
-function accessSheet(link, title) {
+let knownPeople = null;
+const everyone = () => (knownPeople ||= api('/api/people/mentions?q=').then((r) => r?.items || [], () => { knownPeople = null; return []; }));
+// Whoever the chat beside this is with (dock.js): most likely who it is for.
+const beside = () => { try { return (framed && window.parent.beetleHere?.()) || null; } catch { return null; } };
+let avatar = null;                         // the face Beetle draws of someone (ui.js), once it is asked for
+const face = (p) => (p.kind === 'email' ? el('span', { class: 'op-avatar' }, ic('envelope-simple')) : avatar({ id: p.id, uuid: p.uuid, displayName: p.name || p.id, pfp: p.pfp, seed: p.seed }));
+function accessSheet(link, title, more = null) {
   const box = el('div', { class: 'op-access' }, waiting());
-  sheet(title ? `Who can open “${title}”` : 'Who can open this', box);
+  const { shut } = sheet(title ? `Share “${title}”` : 'Share', box);
   const levelPick = (levels, at, onchange) => el('select', { class: 'op-select', 'aria-label': 'Access', onchange: (e) => onchange(e.target.value) }, levels.map((l) => el('option', { value: l, selected: l === at }, LEVEL_WORDS[l] || l)));
-  const load = async () => {
+  const foot = (url) => el('div', { class: 'op-row op-foot' }, textBtn('Copy link', () => copy(url), '', 'link'), more ? textBtn('More options', () => { shut(); more(); }, 'plain') : null);
+  let level = '';
+  const load = async (focus = true) => {
     let a;
-    try { a = await api(`/api/open/access?u=${enc(link)}`); } catch (e) { box.replaceChildren(el('p', { class: 'op-dim op-pad' }, e.status === 403 || e.status === 404 ? 'Only people who manage this can see who it is shared with.' : e.message), el('div', { class: 'op-row' }, textBtn('Copy link', () => copy(link), '', 'link'))); return; }
+    try { a = await api(`/api/open/access?u=${enc(link)}`); } catch (e) { box.replaceChildren(el('p', { class: 'op-dim op-pad' }, e.status === 403 || e.status === 404 ? 'Only people who manage this can see who it is shared with.' : e.message), foot(link)); return; }
+    const [all] = await Promise.all([everyone(), avatar || import('../ui.js').then((m) => { avatar = m.avatar; })]);
+    const known = new Map(all.map((p) => [p.id, p]));
+    const called = (who) => known.get(who.id)?.name || who.name || who.id;
     const busy = async (work) => { box.classList.add('busy'); try { await work(); await load(); } catch (e) { toast(e.message || 'That didn’t work.'); box.classList.remove('busy'); } };
-    const to = el('input', { class: 'op-input', type: 'text', placeholder: 'c:ana or si:scout', 'aria-label': 'Who to share with', autocapitalize: 'off', spellcheck: 'false' });
-    let level = a.levels[0];
-    const add = () => { const who = to.value.trim(); if (who) busy(() => api('/api/open/access', { method: 'POST', body: { u: link, to: who, level } })); };
-    to.addEventListener('keydown', (e) => { if (e.key === 'Enter') add(); });
-    const people = a.shares.length ? a.shares.map((s) => el('div', { class: 'op-row' },
-      el('span', { class: 'op-avatar' }, ic(s.who.kind === 'silicon' ? 'robot' : s.who.kind === 'email' ? 'envelope-simple' : 'user')),
-      el('div', { class: 'op-row-name' }, el('strong', {}, s.who.name || s.who.id), el('span', {}, [s.who.name && s.who.name !== s.who.id ? s.who.id : '', s.pending ? 'Invited' : '', s.inherited ? 'From its folder' : ''].filter(Boolean).join(' · '))),
-      s.inherited ? el('span', { class: 'op-dim' }, LEVEL_WORDS[s.level] || s.level) : levelPick(a.levels.includes(s.level) ? a.levels : [s.level, ...a.levels], s.level, (lv) => busy(() => api('/api/open/access', { method: 'POST', body: { u: link, grant: s.id, to: s.who.id, level: lv } }))),
-      s.inherited ? null : btn('x', `Remove ${s.who.name || s.who.id}`, () => busy(() => api('/api/open/access', { method: 'DELETE', body: { u: link, grant: s.id } }))))) : el('p', { class: 'op-dim op-pad' }, 'Only you so far.');
+    // Write and Calc are for working in together: Can edit is offered first there.
+    level ||= a.levels.includes('editor') ? 'editor' : a.levels[0];
+    const share = (who) => busy(async () => { await api('/api/open/access', { method: 'POST', body: { u: link, to: who, level } }); toast(`Shared with ${known.get(who)?.name || who}`); });
+    const have = new Set([a.owner?.id, ...a.shares.map((s) => s.who.id)]);
+    const with_ = beside();
+    const others = [...(with_ ? [known.get(with_.id) || with_] : []), ...all.filter((p) => p.id !== with_?.id)].filter((p) => !have.has(p.id));
+    const list = el('div', { class: 'op-suggest', role: 'listbox', 'aria-label': 'People you know' });
+    const idLike = (t) => /^(?:c|si):\S+$|^\S+@\S+\.\S+$/i.test(t);
+    let found = [];
+    const offer = () => {
+      const t = to.value.trim().toLowerCase();
+      found = others.filter((p) => !t || `${p.name} ${p.id}`.toLowerCase().includes(t)).slice(0, t ? 5 : 3);
+      list.replaceChildren(...found.map((p) => el('button', { type: 'button', role: 'option', class: 'op-entry', onclick: () => share(p.id) }, face(p), el('span', { class: 'op-entry-name' }, el('strong', {}, p.name || p.id), el('span', {}, p.id)), el('span', { class: 'op-suggest-do' }, 'Share'))));
+      list.hidden = !found.length;
+    };
+    const to = el('input', { class: 'op-input', type: 'text', placeholder: 'Name, id or email', 'aria-label': 'Who to share with', autocapitalize: 'off', autocomplete: 'off', spellcheck: 'false', oninput: offer });
+    const add = () => { const who = to.value.trim(); if (!who) return; if (idLike(who)) share(who); else if (found.length) share(found[0].id); else toast('Nobody you know by that name. Use their id or email.'); };
+    to.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } });
+    offer();
+    const row = (s) => el('div', { class: 'op-row' }, face({ ...known.get(s.who.id), id: s.who.id, name: called(s.who), kind: s.who.kind }),
+      el('div', { class: 'op-row-name' }, el('strong', {}, called(s.who)), el('span', {}, [called(s.who) !== s.who.id ? s.who.id : '', s.pending ? 'Invited' : '', s.inherited ? 'From its folder' : ''].filter(Boolean).join(' · '))),
+      s.owner ? el('span', { class: 'op-dim' }, 'Owner') : s.inherited ? el('span', { class: 'op-dim' }, LEVEL_WORDS[s.level] || s.level) : levelPick(a.levels.includes(s.level) ? a.levels : [s.level, ...a.levels], s.level, (lv) => busy(() => api('/api/open/access', { method: 'POST', body: { u: link, grant: s.id, to: s.who.id, level: lv } }))),
+      s.inherited || s.owner ? null : btn('x', `Remove ${called(s.who)}`, () => busy(() => api('/api/open/access', { method: 'DELETE', body: { u: link, grant: s.id } }))));
+    const people = [a.owner?.id ? { who: a.owner, owner: true } : null, ...a.shares].filter(Boolean);
     const sw = el('button', { type: 'button', class: 'op-switch', role: 'switch', 'aria-checked': String(!!a.link.on), 'aria-label': 'Anyone with the link', disabled: a.link.canManage === false, onclick: () => busy(() => api('/api/open/link', { method: 'PUT', body: { u: link, on: !a.link.on, level: a.link.level } })) });
     box.classList.remove('busy');
     box.replaceChildren(
       el('div', { class: 'op-add' }, to, levelPick(a.levels, level, (lv) => { level = lv; }), textBtn('Share', add, 'primary')),
-      el('div', { class: 'op-people' }, people),
+      list,
+      el('div', { class: 'op-people' }, people.length ? people.map(row) : el('p', { class: 'op-dim op-pad' }, 'Only you so far.')),
       el('div', { class: 'op-row op-link-row' }, el('span', { class: 'op-avatar' }, ic('globe-simple')),
         el('div', { class: 'op-row-name' }, el('strong', {}, 'Anyone with the link'), el('span', {}, a.link.on ? (a.link.inherited ? 'On, from its folder' : LEVEL_WORDS[a.link.level] || 'Can view') : a.link.inherited ? 'On, from its folder' : 'Off')),
         a.link.on && a.linkLevels.length > 1 ? levelPick(a.linkLevels, a.link.level, (lv) => busy(() => api('/api/open/link', { method: 'PUT', body: { u: link, on: true, level: lv } }))) : null, sw),
-      el('div', { class: 'op-row' }, textBtn('Copy link', () => copy(a.link.url || link), '', 'link')),
+      foot(a.link.url || link),
     );
+    if (focus && matchMedia('(pointer: fine)').matches) to.focus();
   };
   load();
 }
@@ -582,16 +612,16 @@ function briefcaseHome() {
   return view;
 }
 
-// ---------- Write, Calc, Present ----------
+// ---------- Write, Calc ----------
 const docApi = (link, more = '') => `/api/open/doc?u=${enc(link)}${more}`;
 const assetUrl = (link, name) => `/api/open/doc/asset?u=${enc(link)}&a=${enc(name)}`;
-const EXPORT_WORDS = { pdf: 'PDF', docx: 'Word', md: 'Markdown', xlsx: 'Excel', csv: 'CSV', pptx: 'PowerPoint', html: 'a web page' };
+const EXPORT_WORDS = { pdf: 'PDF', docx: 'Word', md: 'Markdown', xlsx: 'Excel', csv: 'CSV', html: 'a web page' };
 const exportWord = (f) => EXPORT_WORDS[f] || String(f).toUpperCase();
 // Write's own "Download as": its names, in its order (silicon-write web/components/doc/top-bar.tsx).
 const WRITE_FORMATS = { docx: ['Word (.docx)', 'file-doc'], doc: ['Word 97–2003 (.doc)', 'file-doc'], pdf: ['PDF (.pdf)', 'file-pdf'], md: ['Markdown (.md)', 'file-md'], odt: ['OpenDocument (.odt)', 'file-text'], rtf: ['Rich text (.rtf)', 'file-text'], html: ['Web page (.html)', 'file-html'], txt: ['Plain text (.txt)', 'file-text'] };
 // What the page's own small tools are, for the parts loaded when asked for (write-edit.js, write-pdf.js).
 const kit = () => ({ el, ic, btn, textBtn, menu, sheet, toast, api, assetUrl, external, follow, bare });
-// What a document, a sheet or a deck can be saved as: { id, label, icon, run }, and 'line' where
+// What a document or a sheet can be saved as: { id, label, icon, run }, and 'line' where
 // a line is drawn. `view.beforeExport()` may save what is being edited first (false: don't).
 function exportItems(view, link) {
   const formats = (view.doc?.exports || []).filter((f) => /^[a-z0-9]{1,12}$/.test(f));
@@ -622,7 +652,7 @@ function suiteActions(view, link, site) {
 }
 const suiteMore = (view, link) => () => [
   view.extraActs?.(),
-  // Write has many formats: one action that opens the list. Calc and Present: one action each.
+  // Write has many formats: one action that opens the list. Calc: one action each.
   view.kind === 'write' ? (view.doc?.exports?.length ? { id: 'export', label: 'Download as…', icon: 'download-simple', run: () => exportSheet(view, link) } : null)
     : exportItems(view, link).map((it) => ({ ...it, label: `Download as ${it.label}` })),
   view.doc?.can?.share ? accessAct(link, view.title) : null,
@@ -835,88 +865,37 @@ function calcView(link) {
   return view;
 }
 
-// A Present deck: its slides as Present draws them. Arrow keys move; "Present" fills the screen.
-// A live presentation (/p/…) follows the presenter.
-function presentView(link, c) {
-  const node = el('div', { class: 'op-deck' }, waiting());
-  const view = { title: c.what === 'live' ? 'Presentation' : 'Deck', sub: 'Present', icon: 'presentation-chart', kind: 'present', node, web: link, site: 'Present' };
-  view.actions = suiteActions(view, link, 'Present');
-  view.more = suiteMore(view, link);
-  let timer = 0;
-  view.onGone = () => clearInterval(timer);
-  api(docApi(link)).then((d) => {
-    view.doc = d;
-    retitle(view, { title: d.title, sub: ['Present', d.live ? `${d.live.presenter || 'Someone'} is presenting` : d.owner?.name].filter(Boolean).join(' · '), web: d.web || link });
-    if (!d.slides.length) { node.replaceChildren(card({ icon: 'presentation-chart', title: 'This deck has no slides' })); return; }
-    let at = Math.max(0, d.slides.findIndex((s) => s.id === (d.live?.slide || c.slide)));
-    let following = !!d.live && !d.live.ended;
-    const img = el('img', { class: 'op-slide', alt: '', draggable: 'false' });
-    const count = el('span', { class: 'op-chip' });
-    const notes = el('div', { class: 'op-notes', hidden: true });
-    const strip = el('div', { class: 'op-strip' }, d.slides.map((s, i) => el('button', { type: 'button', class: 'op-thumb', 'aria-label': `Slide ${s.n}`, onclick: () => { following = false; show(i); } }, el('span', {}, String(s.n)), el('img', { loading: 'lazy', alt: '', src: s.thumb }))));
-    const stageBox = el('div', { class: 'op-slide-box' }, img);
-    const liveTag = d.live ? el('button', { type: 'button', class: 'op-live', title: 'Follow the presenter', onclick: () => { following = true; poll(); } }, 'Live') : null;
-    function show(i) {
-      at = Math.max(0, Math.min(d.slides.length - 1, i));
-      const s = d.slides[at];
-      img.src = s.src;
-      img.alt = `Slide ${s.n}`;
-      img.style.aspectRatio = `${d.size.width} / ${d.size.height}`;
-      count.textContent = `${s.n} / ${d.slides.length}`;
-      notes.textContent = s.notes || 'No notes for this slide.';
-      [...strip.children].forEach((b, k) => b.classList.toggle('on', k === at));
-      strip.children[at]?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-      liveTag?.classList.toggle('on', following);
-    }
-    const full = () => { if (document.fullscreenElement) document.exitFullscreen(); else stageBox.requestFullscreen?.().catch(() => external(`${d.web || link}`)); };
-    node.replaceChildren(strip, el('div', { class: 'op-deck-main' }, stageBox, notes,
-      el('div', { class: 'op-bar op-deck-bar', role: 'toolbar' }, liveTag, btn('caret-left', 'Previous slide', () => { following = false; show(at - 1); }), count, btn('caret-right', 'Next slide', () => { following = false; show(at + 1); }), btn('note', 'Notes', (e) => { notes.hidden = !notes.hidden; e.currentTarget.setAttribute('aria-pressed', String(!notes.hidden)); }), btn('play', 'Present', full))));
-    stageBox.addEventListener('click', () => { if (document.fullscreenElement) { following = false; show(at + 1); } });
-    const keys = (e) => {
-      if (stack[stack.length - 1] !== view || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
-      if (['ArrowRight', 'ArrowDown', 'PageDown', ' '].includes(e.key)) { e.preventDefault(); following = false; show(at + 1); }
-      if (['ArrowLeft', 'ArrowUp', 'PageUp'].includes(e.key)) { e.preventDefault(); following = false; show(at - 1); }
-    };
-    window.addEventListener('keydown', keys);
-    view.onGone = () => { clearInterval(timer); window.removeEventListener('keydown', keys); };
-    show(at);
-    async function poll() {
-      if (!following) return;
-      try {
-        const got = await api(docApi(link, '&state=1'));
-        if (got.live.ended) { following = false; clearInterval(timer); liveTag.textContent = 'Ended'; liveTag.disabled = true; liveTag.classList.remove('on'); return; }
-        const i = d.slides.findIndex((s) => s.id === got.live.slide);
-        if (i >= 0 && i !== at && following) show(i);
-      } catch { /* the next one may answer */ }
-    }
-    if (d.live && !d.live.ended) timer = setInterval(poll, 2000);
-    if (c.play) full();
-  }).catch((e) => node.replaceChildren(failure(e, { web: link, site: 'Present' })));
-  return view;
-}
-
-// ---------- Write, Calc and Present as they are on their own sites ----------
-const PLAIN = { write: writeView, calc: calcView, present: presentView };
+// ---------- Write and Calc, as part of Beetle ----------
+const PLAIN = { write: writeView, calc: calcView };
 const refused = (kind, state, v) => ({
   title: v.title, sub: v.sub, icon: v.icon, kind, web: v.web, site: v.site,
   node: el('div', { class: 'op-file' }, accessCard(access, kind, !state || state === 'allowed' ? 'unavailable' : state, { web: v.web, retry: () => go({ u: v.web }) })),
 });
-function suite(link, c) {
+function suite(link, c, known = {}) {
   // Known before anything of the app is fetched: it isn't this sign-in's to use here.
   if (may[c.kind] === 'denied' || may[c.kind] === 'not_asked') return refused(c.kind, may[c.kind], { title: APPS[c.kind].word, sub: APPS[c.kind].name, icon: APPS[c.kind].icon, web: link, site: APPS[c.kind].name });
   if (!canRun()) return PLAIN[c.kind](link, c);
   const swap = (view, next) => { const i = stack.indexOf(view); if (i < 0) return; view.onGone?.(); stack[i] = next; if (i === stack.length - 1) draw(); };
-  const view = suiteView({ el, waiting, retitle, tell, follow, save: (href, name) => save(href, name), leave: back }, link, c, {
+  const view = suiteView({ el, retitle, tell, follow, save, leave: back, used: () => window.dispatchEvent(new Event('wheel')), external }, link, c, {
+    title: known.title, fresh: known.fresh,
+    share: (v, more) => accessSheet(v.web, v.title, more),
+    send: (v) => { if (framed || bare) tell('share', { link: v.web, title: v.title }); else { channel?.postMessage({ type: 'share', link: v.web, title: v.title }); toast('Pick the chat in Beetle'); } },
+    // It can't be shown: why, and the one thing to do about it.
+    failed: (v, why) => swap(v, { title: v.title, sub: v.sub, icon: v.icon, kind: c.kind, web: v.web, site: v.site, over: true, noAttach: true, node: el('div', { class: 'op-file' }, cantOpen(v, why)) }),
     // Beetle has no token for it, or not any more: which of the reasons it is decides what is offered.
     signin: (v) => api('/api/access').then((got) => got.apps?.[c.kind]?.state, () => 'unavailable').then((state) => swap(v, refused(c.kind, state, v))),
     // It did not start in this browser: the simple views read the same document through Beetle's server.
     plain: (v) => swap(v, PLAIN[c.kind](link, c)),
   });
-  view.actions = () => [
-    btn('paper-plane-tilt', 'Send in a chat', () => { if (framed || bare) tell('share', { link: view.web, title: view.title }); else { channel?.postMessage({ type: 'share', link: view.web, title: view.title }); toast('Pick the chat in Beetle'); } }),
-    btn('arrow-square-out', `Open in ${view.site}`, () => external(view.web)),
-  ];
   return view;
+}
+function cantOpen(v, { status, message, hint }) {
+  if (status !== 403 && status !== 404) return failure({ status, message, hint }, { web: v.web, site: v.site, retry: () => go({ u: v.web, n: v.title }) });
+  return card({
+    icon: 'lock-simple', title: status === 403 ? 'This isn’t shared with you' : `You can’t open this ${APPS[v.kind].word.toLowerCase()}`,
+    text: status === 403 ? 'Ask whoever shared the link to let you in.' : 'It isn’t shared with you, or it was deleted.',
+    buttons: [framed ? textBtn('Ask for access', () => tell('ask', { link: v.web, title: '', what: 'open' }), 'primary') : null, textBtn(`Open in ${v.site}`, () => external(v.web), framed ? '' : 'primary', 'arrow-square-out')],
+  });
 }
 
 // ---------- which of these a target is ----------
@@ -931,8 +910,14 @@ async function open(target) {
   const link = target.u || '';
   const c = classify(link, sites);
   if (!c) { push({ title: 'Beetle', icon: 'link-break', node: card({ icon: 'link-break', title: 'Beetle can’t open that' }) }); return; }
-  if (['write', 'calc', 'present'].includes(c.kind) && (c.what === 'doc' || c.what === 'live')) { push(suite(c.web, c)); return; }
+  if (['write', 'calc'].includes(c.kind) && c.what === 'doc') { push(suite(c.web, c, { title: target.n || '', fresh: !!target.fresh })); return; }
   if (c.kind !== 'briefcase' && c.kind !== 'file') {
+    // A Beetle page from before Present had its own website asks for a window for a deck: it goes there. Only there:
+    // no link of Beetle's leads to another site by itself.
+    if (own && new URL(c.web).origin === 'https://present.teamofsilicons.com') { location.replace(c.web); return; }
+    // A page on the web. A phone app holding this page came here by an older rule: it hands the
+    // page to the phone's browser and puts its sheet away.
+    if (bare) { tell('external', { url: c.web }); tell('close'); }
     push({ title: c.name || 'Link', sub: SITE_NAMES[c.kind] || '', icon: 'link', web: c.web, node: card({ icon: 'link', title: c.name || 'Link', text: 'This opens in your browser.', buttons: [textBtn('Open', () => external(c.web), 'primary', 'arrow-square-out')] }) });
     return;
   }
@@ -972,12 +957,15 @@ function attachBack() {
 // ---------- what the holder may ask ----------
 window.beetleOpen = {
   // What a front end in its frame (suite/suite.js) needs to know to start.
-  suite: async (app) => ({ me: await account(), site: sites[app], theme: document.documentElement.dataset.theme, bare }),
+  suite: async (app, from) => { const v = stack.find((x) => x.frame && x.frame.contentWindow === from); const fresh = !!v?.fresh; if (v) v.fresh = false; return { me: await account(), site: sites[app], theme: document.documentElement.dataset.theme, bare, fresh, alone: !framed && !bare }; },
+  // The name, changed from around it (web/dock.js).
+  rename: (title) => stack[stack.length - 1]?.rename?.(String(title).slice(0, 200)),
   act(what) {
     const v = stack[stack.length - 1];
     if (what === 'back') back();
     else if (what === 'download' && v?.download) { if (v.keep) v.keep(); else save(v.download, v.title); }
     else if (what === 'external' && v?.web) external(v.web);
+    else if (what === 'flush') v?.flush?.();
     else if (what === 'share' && v?.web) tell('share', { link: v.web, title: v.title });
     else if (/^do:[\w-]{1,40}$/.test(String(what))) { const a = moreOf(v).find((x) => x.id === what.slice(3)); if (a && !a.disabled) a.run(); }
     else if (/^theme:(dark|light|auto)$/.test(String(what))) { document.documentElement.dataset.theme = what.slice(6); for (const f of document.querySelectorAll('.op-suite-write .op-suite-frame')) f.contentWindow?.beetleSuiteTheme?.(what.slice(6)); for (const f of document.querySelectorAll('.op-stage')) f.contentWindow?.postMessage({ beetleStage: 1, type: 'theme', theme: what.slice(6) }, '*'); }
@@ -991,7 +979,7 @@ window.addEventListener('message', (e) => {
 window.addEventListener('keydown', (e) => { const v = stack[stack.length - 1]; if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f' && v?.act && v.kind === 'pdf') { e.preventDefault(); v.act('find'); } });
 window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !document.querySelector('.op-sheet-back, .op-menu') && !document.fullscreenElement) { if (stack.length > 1) back(); else if (framed) tell('escape'); } });
 // Another thing asked for in this same page: its address after the # changed.
-const targetOf = (q) => ({ u: q.get('u') || '', m: q.get('m') || '', n: q.get('n') || '', t: q.get('t') || '', s: q.get('s') || '', browse: q.get('browse') === '1' || picking, expired: q.get('expired') === '1' });
+const targetOf = (q) => ({ u: q.get('u') || '', m: q.get('m') || '', n: q.get('n') || '', t: q.get('t') || '', s: q.get('s') || '', fresh: q.get('new') === '1', browse: q.get('browse') === '1' || picking, expired: q.get('expired') === '1' });
 window.addEventListener('hashchange', () => go(targetOf(new URLSearchParams(location.hash.slice(1)))));
 
 let who = null;

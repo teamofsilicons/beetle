@@ -1,7 +1,7 @@
 // An app this sign-in can't use: which of the reasons it is (server/access.js), and the one thing to
 // do about it. `state`: 'not_asked' (Beetle never asked, or asked before this app was one of
 // its apps), 'denied' (the carbon said no) or 'unavailable' (the app or Accounts isn't answering).
-export const NAMES = { briefcase: 'Briefcase', write: 'Write', calc: 'Calc', present: 'Present', dm: 'Silicon DM', ring: 'Ring' };
+export const NAMES = { briefcase: 'Briefcase', write: 'Write', calc: 'Calc', dm: 'Silicon DM', ring: 'Ring' };
 
 // Signing in again keeps the session, so what is typed and open stays; it comes back to this page.
 export function signIn({ framed, bare, tell }, app) {

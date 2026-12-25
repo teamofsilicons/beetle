@@ -447,7 +447,8 @@ your final reply to that one is what they read.
 - Keep each DM to 140 characters or fewer. A \`conversation_id\` starting with \`g:\` is a group.
 
 **Silicon Ring** is voice. When a call or voicemail reaches you, it arrives as a message from ring. \`ring --help\` shows
-what you can do during and after a call. Carbons can have their cameras on: you hear them, but you can't see video.
+what you can do during and after a call. You see a carbon while their camera is on, if their app lets you. Video is never
+recorded: say what you see, and it is in the transcript.
 
 **Their phone.** Phone commands default to ${spec.owner}. With any known Beetle account ID, run
 \`beetle-interface phone devices --carbon c:ID\`. No previous chat is required. Choose the intended device, then

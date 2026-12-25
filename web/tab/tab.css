@@ -531,11 +531,10 @@ button.bt-file:active { background: var(--panel); color: var(--text); }
 .bt-file:active .bt-file-get { background: var(--accent); color: var(--accent-foreground); }
 .bt-file-get .ph { font-size: 16px; }
 .bt-file.dead { padding-right: 12px; }
-/* A link Beetle opens itself, as its card (carded in tab.js): a file card's look, and a deck's first slide above. */
+/* A link Beetle opens itself, as its card (carded in tab.js): a file card's look. */
 .bt-link.big.bt-card { display: flex; flex-direction: column; align-items: stretch; width: 264px; max-width: 100%; padding: 0; overflow: hidden; border-color: var(--line); background: var(--bg); white-space: normal; text-decoration: none; }
 .bt-card-row { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 7px 12px 7px 7px; }
 .bt-card .bt-chip-icon .ph { margin: 0; font-size: 18px; color: var(--muted); }
-.bt-card-pic { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-bottom: 1px solid var(--line); background: var(--panel-2); }
 @media (hover: hover) and (pointer: fine) { .bt-link.big.bt-card:hover { background: var(--panel); } }
 .bt-link.big.bt-card:active { background: var(--panel); }
 /* A file's card: its small picture where the icon was, and its download button. */

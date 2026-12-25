@@ -19,7 +19,7 @@ const env = process.env;
 // Where each service lives. `origin` is this Beetle's own address as the request came in.
 export const sitesFor = (origin = '') => sitesFrom({
   briefcase: briefcase.sites.web, briefcaseApi: briefcase.sites.api,
-  write: env.WRITE_URL, calc: env.CALC_URL, present: env.PRESENT_URL,
+  write: env.WRITE_URL, calc: env.CALC_URL,
   ring: config.ringUrl, dm: config.dmUrl, beetle: config.publicUrl || origin,
 });
 
@@ -29,7 +29,7 @@ export function understand(link, origin) {
   return c;
 }
 
-const ICONS = { briefcase: 'briefcase', write: 'pencil-simple-line', calc: 'table', present: 'presentation-chart', ring: 'phone', dm: 'chat-circle', beetle: 'bug-beetle', file: 'file', page: 'link' };
+const ICONS = { briefcase: 'briefcase', write: 'pencil-simple-line', calc: 'table', ring: 'phone', dm: 'chat-circle', beetle: 'bug-beetle', file: 'file', page: 'link' };
 const size = (n) => (!Number.isFinite(n) || n === null ? '' : n < 1024 ? `${n} B` : n < 1048576 ? `${Math.round(n / 1024)} KB` : n < 1073741824 ? `${(n / 1048576).toFixed(1)} MB` : `${(n / 1073741824).toFixed(1)} GB`);
 const fileSrc = (web, more = '') => `/api/open/file?u=${encodeURIComponent(web)}${more}`;
 
@@ -71,7 +71,7 @@ function fileFacts(out, name, mime) {
 
 // The card a link is drawn as, and what a click does:
 //   { kind, what, how, web, site, icon, title, sub, owner?, file?: { name, mime, size, src }, entry?, needs? }
-// `how` is links.js opensAs(): viewer | window | chat | call | web. `needs: 'briefcase_sign_in'` when
+// `how` is links.js opensAs(): viewer | chat | call | web. `needs: 'briefcase_sign_in'` when
 // more could be shown had Beetle the carbon's Briefcase. `quick`: from the link alone, asking nobody.
 //
 // `access` is there when the thing lives in an app this sign-in can't use (access.js): 'not_asked',
@@ -132,18 +132,16 @@ async function plainCard(session, c, { quick = false } = {}) {
     }
     return out;
   }
-  // Write, Calc, Present.
+  // Write, Calc.
   out.sub = out.site;
   out.id = c.id;
-  if (c.what !== 'doc' && c.what !== 'live') return out;
-  if (quick) return out;
+  if (c.what !== 'doc' || quick) return out;
   try {
     const about = await suite.about(session, c);
     if (about) {
       out.title = about.title || out.title;
       out.sub = [out.site, about.owner].filter(Boolean).join(' · ');
       out.owner = about.owner || '';
-      if (about.thumb) out.thumb = about.thumb;
     }
   } catch (err) {
     if (err.code === suite.NEEDS_SIGN_IN) out.needs = suite.NEEDS_SIGN_IN;

@@ -24,6 +24,7 @@ open -n Beetle.app --args -beetle_url http://localhost:4790 -beetle_open beetle:
 ```
 
 `-beetle_fake_ring app|group|elsewhere` rings a call that isn't there, or has one on another device.
+`-beetle_call_consent 0|1|2`: nothing agreed to before calls yet, only the notice from before silicons could see, or today's.
 `-beetle_no_mic 1` keeps calls away from this Mac's microphone and `-beetle_fake_camera 1` from its camera: a
 picture that moves stands in for it, and the log (category `calls`) says how many run. `-beetle_camera_trouble
 refused|none|busy|unplugged` is what a real one can fail with. None of these are in release builds. Calls with
@@ -70,6 +71,9 @@ Beetle decides which of the person's devices speaks (`server/attention.js`); the
 - **Video** (`CallsCamera.swift`, `CallCamera.swift`, `CallVideo.swift`): the camera is the person's own choice every time. It runs only
   while the room is joined, starts after the voice, and stops before the room closes. `CallMedia.forgetCameras` is the one way out
   of a room, so no way a call ends leaves the light on; quitting waits up to two seconds for Ring to hear of it.
+- **What silicons see** (`Core/CallNotice.swift`): a silicon sees a camera only where its person agreed to today's notice, as the
+  account signed in, on this Mac. `CallWays` makes the three requests that hand back a way into a call and says so in them, or says
+  nothing; each grant answers whether silicons can see, and the newest one decides the camera's button and the line on the call.
 - **The window** (`CallWindow`): narrow for sound, wide for pictures. With Beetle behind other apps it is a small one
   (`CallSmall`) with the other person in it, which a click makes whole again.
 

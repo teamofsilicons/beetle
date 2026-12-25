@@ -145,6 +145,10 @@ enum AppHooks {
         if !Beetle.repo.signedIn || Beetle.api.base != Config.baseURL, let sid = UserDefaults.standard.string(forKey: "beetle_sid"), !sid.isEmpty {
             Beetle.repo.adopt(SignIn(base: Config.baseURL, sid: sid, accountId: "c:dev"))
         }
+        // `-beetle_call_consent 0|old|1` (Calls): now that somebody is signed in, whose yes it is, and before a link calls.
+        if let c = UserDefaults.standard.string(forKey: "beetle_call_consent") {
+            Beetle.prefs.recordingConsent = c == "old"; Beetle.prefs.agreeToCalls(Beetle.store.owner, c == "1")
+        }
         // `-beetle_open beetle://settings` opens a page at launch, without the system asking first.
         if let link = UserDefaults.standard.string(forKey: "beetle_open"), let url = URL(string: link) { Links.open(url) }
         #endif
@@ -309,7 +313,8 @@ enum Links {
         case "call":
             // Right after signing in, the list is still on its way.
             if let key = parts.first, Beetle.repo.item(key) == nil, !Beetle.repo.railLoaded { Task { await Beetle.repo.loadRail(); if Beetle.repo.item(key) != nil { go(url) } }; return }
-            if let key = parts.first, let item = Beetle.repo.item(key) { Beetle.calls.place(key: key, title: item.name, who: item.who, group: item.isGroup, video: q("video") == "1" && !item.who.isSilicon) }
+            // With sound, whatever the link says: anybody can write one, and a camera is on only by its owner's own choice.
+            if let key = parts.first, let item = Beetle.repo.item(key) { Beetle.calls.place(key: key, title: item.name, who: item.who, group: item.isGroup) }
         #if DEBUG
         case "info":
             if let key = parts.first { nav.go(.info(key)) }

@@ -52,7 +52,9 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -108,7 +110,7 @@ import kotlinx.coroutines.delay
 
 /**
  * The call screen: a call being placed or on, or one ringing here. It also asks what a call needs
- * first, once: Ring's recording notice, then the microphone.
+ * first, once: the call notice (CallNotice), then the microphone.
  */
 class CallActivity : com.teamofsilicons.beetle.notify.FrontWindow() {
     private sealed interface Ask {
@@ -239,9 +241,9 @@ class CallActivity : com.teamofsilicons.beetle.notify.FrontWindow() {
     private fun next(ringid: String): Ringing? = if (!Beetle.calls.ringsHere) null
         else Beetle.calls.ringing.value.lastOrNull { it.ringid != ringid }?.let { r -> r.copy(from = Beetle.repo.known(r.from)) }
 
-    /** The recording notice, the first time; then the microphone; then the call. */
+    /** The call notice, until they agreed to today's; then the microphone; then the call. */
     private fun proceed(ask: Ask) {
-        if (!Beetle.prefs.recordingConsent) { notice = ask; return }
+        if (!Beetle.calls.notice.agreed) { notice = ask; return }
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             waiting = ask
             mic.launch(Manifest.permission.RECORD_AUDIO)
@@ -345,9 +347,9 @@ class CallActivity : com.teamofsilicons.beetle.notify.FrontWindow() {
             is Ask.Move -> Triple(ask.c.with, ask.c.with.label, ask.c.group)
         }
         Backdrop(who, group) {
-            Column(Modifier.fillMaxSize()) {
+            // On a small phone the words come before the buttons, however far down those are.
+            BoxWithConstraints(Modifier.fillMaxSize()) { Column(Modifier.verticalScroll(rememberScrollState()).fillMaxWidth().heightIn(min = maxHeight), verticalArrangement = Arrangement.SpaceBetween) {
                 Heading(who, title, group, if (ask is Ask.Answer) (if (ask.r.video == true) "Video call" else "Calling…") else "")
-                Spacer(Modifier.weight(1f))
                 Column(
                     Modifier.padding(16.dp).fillMaxWidth().clip(Shapes.overlay).background(Ui.background).border(1.dp, Ui.border, Shapes.overlay).padding(20.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -359,10 +361,16 @@ class CallActivity : com.teamofsilicons.beetle.notify.FrontWindow() {
                         style = Type.title, textAlign = TextAlign.Center,
                     )
                     Spacer(Modifier.height(6.dp))
-                    Text("Silicon Ring records and transcribes every call. Everyone on it can play it back and read the transcript.", style = Type.body.copy(color = Ui.secondary), textAlign = TextAlign.Center)
+                    if (Beetle.calls.notice.before) {
+                        Text(CallNotice.CHANGED, style = Type.body, textAlign = TextAlign.Center)
+                        Spacer(Modifier.height(10.dp))
+                    }
+                    Text(CallNotice.RECORDED, style = Type.body.copy(color = Ui.secondary), textAlign = TextAlign.Center)
+                    Spacer(Modifier.height(10.dp))
+                    Text(CallNotice.HEARD, style = Type.body.copy(color = Ui.secondary), textAlign = TextAlign.Center)
                     Spacer(Modifier.height(18.dp))
                     Button(when (ask) { is Ask.Answer -> "Agree and answer"; is Ask.Move -> "Agree and move"; is Ask.Place -> "Agree and call" }, {
-                        Beetle.prefs.recordingConsent = true
+                        Beetle.calls.notice.agree()
                         notice = null
                         proceed(ask)
                     }, Modifier.fillMaxWidth(), look = Look.Accent, big = true)
@@ -372,7 +380,7 @@ class CallActivity : com.teamofsilicons.beetle.notify.FrontWindow() {
                         if (ask !is Ask.Answer) finish()
                     }, Modifier.fillMaxWidth(), look = Look.Ghost)
                 }
-            }
+            } }
         }
     }
 
@@ -432,7 +440,7 @@ class CallActivity : com.teamofsilicons.beetle.notify.FrontWindow() {
         // Their own picture stays above what is said at the foot (the call on its way elsewhere, with "Take back").
         var notes by remember { mutableIntStateOf(0) }
         val raised = (with(LocalDensity.current) { notes.toDp() } - 12.dp).coerceAtLeast(0.dp)
-        val bottom by animateDpAsState(bars.calculateBottomPadding() + (if (bare) 36.dp else 172.dp) + raised, label = "bottom")
+        val bottom by animateDpAsState(bars.calculateBottomPadding() + (if (!bare) 172.dp else if (sight.watched != null) 52.dp else 36.dp) + raised, label = "bottom")
         BoxWithConstraints(Modifier.fillMaxSize().background(Night)) {
             val several = sight.people.size > 1
             Stage(
@@ -456,11 +464,15 @@ class CallActivity : com.teamofsilicons.beetle.notify.FrontWindow() {
             }
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Notes(ui.note ?: said, ui.note != null, sight, sent, Modifier.onSizeChanged { notes = it.height }.padding(horizontal = 16.dp).padding(bottom = if (bare) 12.dp else 4.dp), onDark = true)
-                // That it is recorded stays to be read, whatever else is put away.
-                if (bare) Row(
-                    Modifier.padding(bottom = bars.calculateBottomPadding() + 6.dp).clip(Shapes.avatar).background(Shade).padding(horizontal = 10.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) { RecordedDot(); Text("Recorded and transcribed", style = Type.tiny.copy(color = Color.White.copy(alpha = 0.9f))) }
+                // That it is recorded, and whether silicons see, stays to be read, whatever else is put away.
+                if (bare) Column(
+                    Modifier.padding(bottom = bars.calculateBottomPadding() + 6.dp).clip(if (sight.watched != null) Shapes.container else Shapes.avatar).background(Shade).padding(horizontal = 10.dp, vertical = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    val ink = Type.tiny.copy(color = Color.White.copy(alpha = 0.9f))
+                    sight.watched?.let { Text(it, style = ink, textAlign = TextAlign.Center) }
+                    Row(verticalAlignment = Alignment.CenterVertically) { RecordedDot(); Text("Recorded and transcribed", style = ink) }
+                }
                 AnimatedVisibility(!bare, enter = fadeIn(), exit = fadeOut()) {
                     Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Shade))).navigationBarsPadding().padding(top = 20.dp)) {
                         Buttons(ui, speaker, sight, onDark = true) { touched++ }
@@ -586,7 +598,7 @@ class CallActivity : com.teamofsilicons.beetle.notify.FrontWindow() {
     private fun Recorded(sight: Sight? = null, onDark: Boolean = false) {
         val ink = if (onDark) Type.tiny.copy(color = Color.White.copy(alpha = 0.85f)) else Type.tiny
         Column(Modifier.fillMaxWidth().padding(bottom = if (onDark) 10.dp else 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            sight?.blind?.let { Text(it, style = ink, modifier = Modifier.padding(bottom = 4.dp)) }
+            sight?.watched?.let { Text(it, style = ink, textAlign = TextAlign.Center, modifier = Modifier.padding(bottom = 4.dp)) }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 RecordedDot()
                 Text(if (sight?.any == true) "Recorded and transcribed. Video is not recorded." else "Recorded and transcribed by Silicon Ring", style = ink)

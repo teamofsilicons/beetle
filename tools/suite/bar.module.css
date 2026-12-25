@@ -1,0 +1,64 @@
+/* The one bar over a document or a sheet, in Beetle: tools at the start, what belongs to the whole of it at the end. */
+.bar { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 8px; height: 48px; flex: none; padding: 0 calc(8px + var(--beetle-end, 0px)) 0 8px; background: var(--background); border-bottom: 1px solid var(--border); }
+.tools { flex: 1; min-width: 0; height: 32px; position: relative; }
+.end { flex: none; display: flex; align-items: center; gap: 2px; }
+
+/* A row of tools: what has no room waits behind the button at its end, one press away. */
+.rowBox { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: flex-start; }
+.row { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 2px; max-height: 32px; overflow: hidden; }
+.row:not([data-open]) > [data-off] { visibility: hidden; }
+.rowBox[data-open] { margin: -9px -8px 0; padding: 8px; background: var(--surface-raised); border: 1px solid var(--border); border-radius: 0 0 var(--radius-overlay) var(--radius-overlay); border-top-color: transparent; box-shadow: var(--shadow-raised); }
+.row[data-open] { max-height: none; row-gap: 6px; }
+.rowMore { flex: none; }
+.gap { margin-left: 8px; }
+
+.tool { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-width: 30px; height: 32px; padding: 0 6px; border: 0; border-radius: var(--radius-control); background: none; color: var(--text-secondary); font: 500 13.5px/1 var(--font-body); letter-spacing: inherit; white-space: nowrap; cursor: pointer; }
+.tool svg { flex: none; display: block; }
+.tool[data-active], .tool[aria-expanded="true"] { background: var(--surface-pressed); color: var(--foreground); }
+.tool:disabled { opacity: .35; cursor: default; }
+.tool:active:not(:disabled) { background: var(--surface-pressed); color: var(--foreground); }
+@media (hover: hover) and (pointer: fine) { .tool:hover:not(:disabled, [data-active], [aria-expanded="true"]) { background: var(--surface-muted); color: var(--foreground); } }
+.word { padding: 0 8px; }
+.pick { justify-content: space-between; width: 104px; padding: 0 6px 0 9px; color: var(--foreground); }
+.pick > span { overflow: hidden; text-overflow: ellipsis; }
+.pick svg, .word svg:last-child:not(:first-child) { color: var(--text-muted); }
+.swatchTool { flex-direction: column; gap: 2px; }
+.swatchTool > span { width: 15px; height: 3px; border-radius: 1px; background: var(--swatch, currentColor); }
+
+.share { height: 32px; margin-left: 4px; padding: 0 12px; border: 0; border-radius: var(--radius-control); background: var(--accent); color: var(--accent-foreground); display: inline-flex; align-items: center; gap: 6px; font: 500 13.5px/1 var(--font-body); letter-spacing: inherit; cursor: pointer; }
+.share:active { background: var(--accent-strong); }
+@media (hover: hover) and (pointer: fine) { .share:hover { background: var(--accent-strong); } }
+.count { min-width: 1.1em; font-variant-numeric: tabular-nums; }
+.people { display: flex; align-items: center; margin-right: 4px; }
+
+/* How it is saved: a quiet cloud. Words only when there is something to know. */
+.save { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-width: 30px; height: 32px; padding: 0 6px; color: var(--text-faint); font: 500 12.5px/1 var(--font-body); white-space: nowrap; }
+.save[data-tone="busy"] { color: var(--text-muted); }
+.save[data-tone="warn"] { padding: 0 8px; border-radius: var(--radius-control); background: color-mix(in oklab, var(--warning) 12%, var(--surface)); color: var(--warning); }
+.save[data-tone="bad"] { padding: 0 8px; border-radius: var(--radius-control); background: color-mix(in oklab, var(--danger) 10%, var(--surface)); color: var(--danger); }
+
+.said { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 8px; color: var(--text-secondary); font: 500 13.5px/1 var(--font-body); white-space: nowrap; }
+.link { height: 32px; padding: 0 8px; border: 0; border-radius: var(--radius-control); background: none; color: var(--accent-strong); font: 500 13.5px/1 var(--font-body); letter-spacing: inherit; cursor: pointer; white-space: nowrap; }
+@media (hover: hover) and (pointer: fine) { .link:hover { background: var(--accent-subtle); } }
+.left { display: flex; align-items: center; gap: 2px; height: 100%; }
+
+@media (pointer: coarse) {
+  .tool, .save { min-width: 36px; }
+  .tool { height: 36px; }
+  .tools { height: 36px; }
+  .row { max-height: 36px; }
+  .rowBox[data-open] { margin-top: -7px; padding-top: 6px; }
+}
+@media (max-width: 480px) {
+  .bar { gap: 4px; padding-inline: 4px calc(4px + var(--beetle-end, 0px)); }
+  .shareWord { display: none; }
+  .share { padding: 0 10px; }
+  .end { gap: 0; }
+  .people { display: none; }                    /* their carets say who is here */
+  .rowBox[data-open] { position: fixed; inset: 0 0 auto; z-index: 1; margin: 0; padding: 6px 4px 8px; border-radius: 0 0 var(--radius-overlay) var(--radius-overlay); border-width: 0 0 1px; }
+  /* What a phone has room for: undo, the style and what can be added. The keyboard has bold and the like. */
+  .soon { order: -1; }
+  .late { order: 1; }
+  .gap { margin-left: 0; }
+  .pick { width: 84px; }
+}

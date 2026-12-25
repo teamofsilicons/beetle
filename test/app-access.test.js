@@ -79,13 +79,20 @@ test('allowed and denied are told apart by what the sign-in asked for', async ()
 
 test('a sign-in from before Beetle asked says so, and signing in again fixes it in place', async () => {
   const old = 'a'.repeat(48);
-  assert.deepEqual(await states(old), { briefcase: 'not_asked', write: 'not_asked', calc: 'not_asked', present: 'not_asked', dm: 'allowed', ring: 'allowed' });
+  assert.deepEqual(await states(old), { briefcase: 'not_asked', write: 'not_asked', calc: 'not_asked', present: 'denied', dm: 'allowed', ring: 'allowed' });
   const again = await signIn(['dm', 'ring', 'briefcase', 'write', 'calc'], { from: old, back: '/#/s/scout' });
   assert.equal(again.sid, old, 'the same sign-in goes on: what holds it (a phone, an open tab) keeps working');
   assert.equal(again.back, '/#/s/scout');
   assert.equal((await states(old)).calc, 'allowed');
-  assert.equal((await states(old)).present, 'denied', 'asked now, and left out');
+  assert.equal((await states(old)).ring, 'allowed');
   await until(() => asked.some((r) => r.path === '/v1/interface-auth/revoke' && r.body.refresh_token === 'rt-old'), 'the old tokens are given back');
+});
+
+test('Present opens on its own website, whatever the sign-in was asked or holds', async () => {
+  // Every installed phone app takes "denied" as "its links open the website", with nothing to sign in for.
+  const { sid } = await signIn(all);
+  assert.equal((await states(sid)).present, 'denied');
+  assert.equal(access.granted(auth.sessionFor(sid), 'write'), 'allowed');
 });
 
 test('signing in again as someone else is a sign-in of its own', async () => {

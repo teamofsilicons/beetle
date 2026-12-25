@@ -19,6 +19,7 @@ const PIXEL = { device_id: 'dev_pixel', name: 'Pixel 9', platform: 'android' };
 const call = { ringid: 'ring_1', state: 'active', created_at: '2026-12-25T10:00:00Z', answered_at: '2026-12-25T10:00:05Z', created_by: ME, participants: [{ account: ME, state: 'joined', device: US }, { account: SCOUT, state: 'joined', device: null }], invitations: [{ invitation_id: 'inv_1', from: ME, to: SCOUT, state: 'accepted' }] };
 let devices = [];
 let grants = 0;
+const saw = [];                             // of each request for a call's audio: whether it said silicons may see video
 const ring = http.createServer((req, res) => {
   const p = new URL(req.url, 'http://ring.test').pathname;
   const send = (v, status = 200) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(v)); };
@@ -29,6 +30,7 @@ const ring = http.createServer((req, res) => {
   if (p === '/v1/calls/ring_1/media') {
     if (call.state === 'ended') return send({ error: { code: 'call_ended', message: 'The call ended.' } }, 409);
     grants += 1;
+    saw.push(req.headers['x-ring-supports'] || null);
     call.participants[0].device = US;
     return send({ call, media: { url: 'ws://127.0.0.1:1', token: `t${grants}` } });
   }
@@ -94,6 +96,16 @@ test('moved here from another Beetle: the other lets go, and can’t take it bac
   assert.equal(heard.filter((e) => e.type === 'moved').length, 0);
   await media({ ...mac, take: true });
   assert.equal((await next('moved')).client, 'web-1');
+});
+
+test('joining and moving here say that silicons may see them only when that request does', async () => {
+  saw.length = 0;
+  await media({ ...mac, silicon_video: true });
+  await media(mac);
+  await media({ ...phone, take: true, silicon_video: 1 });
+  await media({ ...mac, take: true, silicon_video: true });
+  assert.deepEqual(saw, ['silicon_video', null, null, 'silicon_video']);
+  heard.length = 0;
 });
 
 test('to Ring’s own app and back', async () => {

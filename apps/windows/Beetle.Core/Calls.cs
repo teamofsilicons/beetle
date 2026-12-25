@@ -35,7 +35,7 @@ public sealed record CallNow(string? Key, string Title, Who Who, bool Group)
     public List<Face> People { get; init; } = [];
     /// <summary>Who else is on it now, wherever their camera may be on.</summary>
     public List<Other> Others { get; init; } = [];
-    /// <summary>A camera can be turned on in it: another person is on it, and this Ring has video.</summary>
+    /// <summary>A camera can be turned on in it: somebody is on it who can see, and this Ring has video.</summary>
     public bool Films { get; init; }
     /// <summary>What became of the camera, until it is tried again.</summary>
     public CameraTrouble? Trouble { get; init; }
@@ -59,7 +59,8 @@ public sealed class Calls
     private CallCamera? _camera;
     private ICallSight? _sight;
     private string _identity = "";
-    private bool _began;
+    private bool _began, _sees;
+    private List<string> _silicons = [];
     private DateTimeOffset _looked;
     private int _gen, _seq, _tries;
     private RingCall? _call;
@@ -72,8 +73,9 @@ public sealed class Calls
     public CallNow? Now { get; private set; }
     /// <summary>Calls ringing this carbon now, newest last.</summary>
     public List<Ringing> Rings { get; } = [];
-    /// <summary>What waits for the carbon to agree to the recording notice (asked once, before the first call).</summary>
+    /// <summary>What waits for the carbon to agree to the notice (asked once, before the first call).</summary>
     public Action? Waiting { get; private set; }
+    public CallNotice Notice { get; }
     public bool Voice { get; private set; }
     public bool Busy => Now is { Over: false };
     // Somebody else's call rings here: nothing of this one's is played over it.
@@ -95,8 +97,8 @@ public sealed class Calls
     public ICallSight? Sight => _sight;
     /// <summary>Whose picture there is, of those on the call. Nobody's: the call looks as one with sound does.</summary>
     public bool Seen => Now is { Phase: CallPhase.On } n && _sight is { } s && n.Others.Any(o => s.On.ContainsKey(o.Identity));
-    /// <summary>Silicons hear a call and don't see it, which is said while a camera is on.</summary>
-    public string? Blind => Now is { Phase: CallPhase.On } n && (Seen || _camera?.Wanted == true) && n.Others.Where(o => o.Who.IsSilicon).Select(o => o.Who.Label).ToList() is { Count: > 0 } who ? $"{NamesOf(who)} can’t see video" : null;
+    /// <summary>Whether the call's silicons can see this person's video: said from the moment a camera is on, theirs or somebody's.</summary>
+    public string? SeenBy => Busy && (Seen || _camera?.Wanted == true) && _silicons.Count > 0 ? $"{NamesOf(_silicons)} {(_sees ? "can" : "can’t")} see your video" : null;
     /// <summary>Silicon Ring's own app is here and rings: Beetle shows a call and stays quiet.</summary>
     public bool RingRings { get; private set; }
 
@@ -113,10 +115,12 @@ public sealed class Calls
         _hub = hub;
         _audio = audio;
         _cameras = cameras;
+        Notice = new CallNotice(hub);
         audio.Lost += () => _ = Rejoin(_gen);
         audio.Speaking += on => { if (Voice != on) { Voice = on; Changed?.Invoke(); } };
         hub.Repo.Fed += OnFeed;
-        hub.Repo.SignedOut += () => { if (Busy) HangUp(); foreach (var r in Rings.ToList()) RingGone(r.RingId); foreach (var o in Offers.ToList()) OfferGone(o.RingId, null); _films.Clear(); Places = []; };
+        // A notice left on screen was theirs: the next person is asked themself.
+        hub.Repo.SignedOut += () => { if (Waiting is not null) NotNow(); if (Busy) HangUp(); foreach (var r in Rings.ToList()) RingGone(r.RingId); foreach (var o in Offers.ToList()) OfferGone(o.RingId, null); _films.Clear(); Places = []; };
     }
 
     // ---------- calls coming in ----------
@@ -146,7 +150,11 @@ public sealed class Calls
 
     private void On(J ev) { _on = ev.List("on", x => new OnCall(x)).Where(c => c.RingId.Length > 0).ToList(); Changed?.Invoke(); }
 
-    private J Me(params (string, J?)[] more) => J.Obj([("client", Client), ("name", Device), .. more]);
+    /// <summary>
+    /// What goes with each request that hands back a grant. "silicon_video" is this app's word that they agreed to today's
+    /// notice, and Ring lets silicons see their camera because of it: it is there with that yes, and never without.
+    /// </summary>
+    private J Me(params (string, J?)[] more) => J.Obj([("client", Client), ("name", Device), ("silicon_video", Notice.Agreed ? (J)true : null), .. more]);
 
     /// <summary>Asked at the start and when Ring's app comes or goes: one of the two rings, not both.</summary>
     public async Task WhoRings(bool ringApp)
@@ -258,14 +266,17 @@ public sealed class Calls
     // ---------- video ----------
 
     private readonly Dictionary<string, Task<bool>> _films = [];
-    /// <summary>Whether this chat's people can be called with video. Asked once; never so for a silicon.</summary>
+    /// <summary>Whether this chat can be called with video: its people, or a silicon where Ring lets it see. Asked once.</summary>
     public async Task<bool> Films(string key)
     {
-        if (_cameras is null || key.StartsWith("s:", StringComparison.Ordinal)) return false;
-        async Task<bool> Ask() { var j = await _hub.Api.Get($"{Chat.PathOf(key)}/call"); return j.B("available") && j.B("video"); }
+        if (_cameras is null) return false;
+        async Task<bool> Ask() { var j = await What(key); return j.B("available") && j.B("video"); }
         if (!_films.TryGetValue(key, out var asked)) asked = _films[key] = Ask();
         try { return await asked; } catch (ApiError) { if (_films.GetValueOrDefault(key) == asked) _films.Remove(key); return false; }
     }
+
+    // Asked before a call, also of somebody who agreed to nothing yet: this app can show what silicons see.
+    private Task<J> What(string key) => _hub.Api.Get($"{Chat.PathOf(key)}/call?silicon_video=1");
 
     public Task<List<CameraInfo>> AllCameras() => _cameras?.All() ?? Task.FromResult(new List<CameraInfo>());
 
@@ -281,7 +292,7 @@ public sealed class Calls
     private void NewCamera(bool video)
     {
         _ = _camera?.End();
-        (_camera, _sight, _began, _identity) = (null, null, video, "");
+        (_camera, _sight, _began, _identity, _sees, _silicons) = (null, null, video, "", false, []);
         _asked.Clear();
         if (_cameras is null) return;
         var c = _camera = new CallCamera(_cameras, _hub.Prefs["camera"].Text);
@@ -363,16 +374,16 @@ public sealed class Calls
             () => _hub.Api.Post($"/api/calls/{ringid.Enc()}/answer", Me(("invitation", r.Invitation))), video);
     });
 
-    // ---------- the recording notice ----------
+    // ---------- the notice ----------
 
     private void Agreed(Action then)
     {
-        if (_hub.Prefs.On("recording_consent")) { then(); return; }
+        if (Notice.Agreed) { then(); return; }
         Waiting = then;
         Changed?.Invoke();
     }
 
-    public void Agree() { _hub.Prefs["recording_consent"] = true; var then = Waiting; Waiting = null; Changed?.Invoke(); then?.Invoke(); }
+    public void Agree() { if (Waiting is not { } then) return; Notice.Agree(); Waiting = null; Changed?.Invoke(); then(); }
     public void NotNow() { Waiting = null; Changed?.Invoke(); }
 
     // ---------- calls placed ----------
@@ -390,7 +401,7 @@ public sealed class Calls
             var people = !key.StartsWith("s:", StringComparison.Ordinal);
             Begin(new CallNow(key, title, who, group), async () =>
             {
-                if (!(await _hub.Api.Get($"{at}/call")).B("available"))
+                if (!(await What(key)).B("available"))
                     throw new ApiError(409, "ring_unavailable", _hub.Repo.Me?.ViaInterface == true
                         ? "Calling needs Silicon Ring. Sign out and in again, and allow Silicon Ring when Silicon Accounts asks." : "Calling from Beetle isn’t set up here.");
                 // A group is rung one person after another while this waits (server/routes-chat.js).
@@ -422,13 +433,16 @@ public sealed class Calls
             if (j["handoff"].B("muted")) Set(u => u with { Muted = true });
             if (j["handoff"].B("camera")) { _began = true; _ = _camera?.Want(true); }
         }
-        _identity = new MediaGrant(j["media"]).Identity;
+        Granted(new MediaGrant(j["media"]));
         Show(placed);
         var missed = j["notRung"].Items.Select(x => x.Said("name") ?? x.S("id")).Where(x => x.Length > 0).ToList();
         if (missed.Count > 0) Set(u => u with { Note = $"Couldn’t ring {NamesOf(missed)}." });
         _ = Watch(g);
         if (j["media"].IsObject) await Join(g, new MediaGrant(j["media"])); else await Rejoin(g);
     }
+
+    // The newest one counts: what it says of silicons can be another thing than the one before it said.
+    private MediaGrant Granted(MediaGrant m) { (_identity, _sees) = (m.Identity, m.Sees); return m; }
 
     private async Task Watch(int g)
     {
@@ -475,7 +489,7 @@ public sealed class Calls
                 var j = await _hub.Api.Post($"/api/calls/{c.RingId.Enc()}/media", Me());
                 // Hung up, or on another call by now: the microphone is not this one's any more.
                 if (!Alive(g)) break;
-                if (j["media"].IsObject) { var grant = new MediaGrant(j["media"]); _identity = grant.Identity; var mic = await _audio.Join(grant, Now?.Muted == true); Set(u => u with { MicOff = !mic }); ok = true; }
+                if (j["media"].IsObject) { var grant = Granted(new MediaGrant(j["media"])); var mic = await _audio.Join(grant, Now?.Muted == true); Set(u => u with { MicOff = !mic }); ok = true; }
             }
             // It is on another device now, and stays there.
             catch (ApiError e) when (e.Code == "call_moved") { if (Alive(g)) Finish(e.Body["error"]["details"].Said("device") is { } d ? $"Moved to {d}" : "Moved to another device", true); break; }
@@ -517,9 +531,13 @@ public sealed class Calls
         var me = _sight?.Me is { Length: > 0 } known ? known : _identity;
         var others = c.State == "active" ? c.Others(me) : [];
         if (!others.SequenceEqual(ui.Others)) { Set(u => u with { Others = others }); ui = Now!; }
+        var company = c.Company(me);
+        _silicons = company.Where(w => w.IsSilicon).Select(w => w.Label).ToList();
+        // Only silicons, and they don't see: a camera would be on for nobody, without a button to turn it off.
+        var unseen = !_sees && company.Count > 0 && company.All(w => w.IsSilicon);
         // A message is sound only.
-        if (c.State == "voicemail" && _camera is { Wanted: true } cam) _ = cam.Want(false);
-        var films = _cameras is not null && !_lost && ui.Joined && c.State != "voicemail" && c.Video is not null && (_began || others.Any(o => !o.Who.IsSilicon));
+        if ((c.State == "voicemail" || unseen) && _camera is { Wanted: true } cam) _ = cam.Want(false);
+        var films = _cameras is not null && !_lost && ui.Joined && c.State != "voicemail" && c.Video is not null && !unseen && (_began || others.Any(o => _sees || !o.Who.IsSilicon));
         if (films != ui.Films) { Set(u => u with { Films = films }); ui = Now!; }
         switch (c.State)
         {
