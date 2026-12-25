@@ -9,12 +9,12 @@ public static class RunSign
     private static Window? _window;
     private static string _is = "";
 
-    private static string About(Core.Computer.Item i) => i.IsTerminal ? $"has a terminal open{(i.Program is { } p ? $", running {p}" : "")}" : i.Job.What.ReplaceLineEndings(" ");
+    private static string About(Core.Computer.Item i) => i.IsTerminal ? $"has a terminal open{(i.Program is { } p ? $", running {p}" : "")}" : Words.Clip(i.Job.What, 400).ReplaceLineEndings(" ");
 
     private static FrameworkElement Body(IReadOnlyList<Core.Computer.Item> run, bool floats)
     {
         var first = run[^1];
-        var words = new TextBlock { FontFamily = Skin.Font, FontSize = 13.5, Foreground = Skin.Ink, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center, ToolTip = first.Job.What };
+        var words = new TextBlock { FontFamily = Skin.Font, FontSize = 13.5, Foreground = Skin.Ink, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center, ToolTip = Words.Clip(first.Job.What, 2000) };
         words.Inlines.Add(new System.Windows.Documents.Run(first.Silicon.Label + " ") { FontWeight = FontWeights.SemiBold });
         if (first.IsTerminal) words.Inlines.Add(new System.Windows.Documents.Run(About(first)));
         else { words.Inlines.Add(new System.Windows.Documents.Run("on this PC: ")); words.Inlines.Add(new System.Windows.Documents.Run(About(first)) { FontFamily = Skin.Mono, FontSize = 12.5 }); }
@@ -65,7 +65,7 @@ public static class UpdateStrip
         var r = Here.Updates.Ready!;
         // Without a checksum from Beetle nothing is run from here: the browser fetches it, and the person decides.
         if (r.Sha256 is null) { Web.Open(r.Url); return; }
-        if (Talk.OpenWindow.Keeps() || await Here.Updates.Fetch() is not { } file) return;
+        if (await Talk.OpenWindow.Keeps() || await Here.Updates.Fetch() is not { } file) return;
         if (Here.Pc.Runner.Running.Count > 0 && !await Here.Shell.Confirm("Update now?", "A silicon still works on this PC. Updating ends that.", "Update")) return;
         if (file.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(file, "/SILENT /NOCANCEL /update=1") { UseShellExecute = true }); Application.Current.Shutdown(); }
         else Talk.ChatFiles.Reveal(file);

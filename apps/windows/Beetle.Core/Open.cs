@@ -209,6 +209,23 @@ public static class OpenGate
         "(() => { if (window !== window.top || location.origin !== " + Js(new Uri(beetle).GetLeftPart(UriPartial.Authority)) + ") return;" +
         " const to = window.chrome.webview; Object.defineProperty(window, 'BeetleOpen', { value: Object.freeze({ postMessage: (said) => to.postMessage(String(said)) }) }); })();";
 
+    /// <summary>
+    /// Whether closing it would lose something: asked of the page and of each frame in it as a browser asks before it leaves. An app's own
+    /// editor in a frame says it nowhere else. One of them keeps still while it is offline, counting on a store that a window here does not have.
+    /// </summary>
+    public const string Unsaved = """
+        (() => {
+          const all = [window];
+          for (let i = 0; i < all.length; i++) for (const f of all[i].document.querySelectorAll('iframe')) { try { if (f.contentWindow.document) all.push(f.contentWindow); } catch { /* nobody's */ } }
+          return all.map((w) => {
+            const e = new w.Event('beforeunload', { cancelable: true });
+            Object.defineProperty(w.navigator, 'onLine', { value: true, configurable: true });
+            try { w.dispatchEvent(e); } finally { delete w.navigator.onLine; }
+            return e.defaultPrevented;
+          }).includes(true);
+        })()
+        """;
+
     /// <summary>Asks the page for something: back, download, external, share, or one of its own actions.</summary>
     public static string Ask(string what) => $"window.beetleOpen && window.beetleOpen.act({Js(what)}); null";
 }

@@ -83,17 +83,26 @@ public sealed class Shell : Window
         if (p.B("max")) WindowState = WindowState.Maximized;
     }
 
-    private bool _closing;
+    private bool _closing, _asking;
     private async void Closes(object? s, System.ComponentModel.CancelEventArgs e)
     {
         var b = RestoreBounds;
         if (!b.IsEmpty) Here.Hub.Prefs["window"] = J.Obj(("x", b.X), ("y", b.Y), ("w", b.Width), ("h", b.Height), ("max", WindowState == WindowState.Maximized));
-        // Something typed in an open document goes with it: that window asks first.
-        if (Talk.OpenWindow.Keeps()) { e.Cancel = true; return; }
-        if (_closing || Here.Pc.Runner.Running.Count == 0) return;
+        if (_closing || !Talk.OpenWindow.Any && Here.Pc.Runner.Running.Count == 0) return;
         e.Cancel = true;
-        var who = Words.Listed(Here.Pc.Runner.Running.Select(i => i.Silicon.Label).Distinct().ToList());
-        if (await Confirm("Close Beetle?", $"{who} still works on this PC. Closing ends that.", "Close and stop", true)) { _closing = true; Close(); }
+        if (_asking) return;
+        _asking = true;
+        try
+        {
+            // Not while Windows is still in the middle of closing it.
+            await Dispatcher.Yield();
+            // Something typed in an open document goes with it: that window asks first.
+            if (await Talk.OpenWindow.Keeps()) return;
+            if (Here.Pc.Runner.Running.Count > 0 && !await Confirm("Close Beetle?", $"{Words.Listed(Here.Pc.Runner.Running.Select(i => i.Silicon.Label).Distinct().ToList())} still works on this PC. Closing ends that.", "Close and stop", true)) return;
+        }
+        finally { _asking = false; }
+        _closing = true;
+        Close();
     }
 
     // ---------- signed in or not ----------

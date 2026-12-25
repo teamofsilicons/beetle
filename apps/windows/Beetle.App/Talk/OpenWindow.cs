@@ -49,8 +49,48 @@ public sealed class OpenWindow : Window
     public static void CloseAll() { foreach (var w in All.Values.ToList()) { w._sure = true; w.Close(); } }
     /// <summary>Signed in again: the one that asked opens its document anew, and the others go on where they are.</summary>
     public static void Renewed() { foreach (var w in All.Values.ToList()) _ = w._asked ? w.Fresh() : w.Again(); }
+    public static bool Any => All.Count > 0;
     /// <summary>Beetle is about to end: the first with something not saved asks, and it does not end yet.</summary>
-    public static bool Keeps() { if (All.Values.FirstOrDefault(w => w._says.Unsaved && !w._sure) is not { } w) return false; w.Activate(); w.AskFirst(); return true; }
+    public static async Task<bool> Keeps()
+    {
+        foreach (var w in All.Values.ToList())
+        {
+            if (w._sure || !await w.Unsaved() || w._gone) continue;
+            w.Activate();
+            w.AskFirst();
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>Whether something in it is not saved: the page says so of its own, and is asked for what is in its frames.</summary>
+    private async Task<bool> Unsaved()
+    {
+        if (_says.Unsaved) return true;
+        if (_loading || Page is not { } web) return false;
+        try { return await web.ExecuteScriptAsync(OpenGate.Unsaved).WaitAsync(TimeSpan.FromSeconds(1)) == "true"; }
+        catch (Exception e) when (e is TimeoutException or COMException or InvalidOperationException or ObjectDisposedException) { return false; }
+    }
+
+    private void Closes(CancelEventArgs e)
+    {
+        if (_sure) return;
+        if (_says.Unsaved) { e.Cancel = true; AskFirst(); return; }
+        if (_loading || Page is null) return;
+        e.Cancel = true;
+        if (!_looks) Look();
+        async void Look()
+        {
+            _looks = true;
+            var keeps = await Unsaved();
+            _looks = false;
+            if (_gone) return;
+            if (keeps) { AskFirst(); return; }
+            _sure = true;
+            Close();
+        }
+    }
+    private bool _looks;
 
     private readonly OpenWhat _what;
     private readonly OpenHost _host;
@@ -88,7 +128,7 @@ public sealed class OpenWindow : Window
         SourceInitialized += (_, _) => Native.Frame(this, 0xFFFFFF);
         PreviewKeyDown += (_, e) => { if (e.Key == Key.W && Keyboard.Modifiers == ModifierKeys.Control) { e.Handled = true; Close(); } };
         _lineGoes.Tick += (_, _) => { _lineGoes.Stop(); _line.Show(false); };
-        Closing += (_, e) => { if (_says.Unsaved && !_sure) { e.Cancel = true; AskFirst(); } };
+        Closing += (_, e) => Closes(e);
         Closed += (_, _) => { _gone = true; _turn++; _lineGoes.Stop(); All.Remove(_what.Hash); Clear(); };
         Draw();
     }
