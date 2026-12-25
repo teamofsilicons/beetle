@@ -106,9 +106,9 @@ public sealed class PcPage : Page_
         }
         async Task Pick()
         {
-            var d = new Microsoft.Win32.OpenFolderDialog { Title = $"A folder {w.Label} may use", Multiselect = true };
+            var d = new Microsoft.Win32.OpenFolderDialog { Title = $"Folders for {w.Label}. {Parts.InFolders(part)}", Multiselect = true };
             if (d.ShowDialog(Here.Shell) != true) return;
-            var fine = d.FolderNames.Where(f => { if (Pc.Folders.Beetles(f)) { Say.Line("Beetle’s own folder stays closed."); return false; } if (Path.GetPathRoot(f) == f || string.Equals(f.TrimEnd('\\'), Pc.Folders.Home.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) { Say.Line("That is nearly everything. Pick a folder inside it."); return false; } return true; });
+            var fine = d.FolderNames.Where(f => { if (Pc.Folders.Beetles(f)) { Say.Line("Beetle’s own folder stays closed."); return false; } if (Pc.Folders.HoldsSecrets(f)) { Say.Line("Saved passwords are in there. Pick another folder."); return false; } if (Path.GetPathRoot(f) == f || string.Equals(f.TrimEnd('\\'), Pc.Folders.Home.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) { Say.Line("That is nearly everything. Pick a folder inside it."); return false; } return true; });
             await Set(new Grant(Level.Folders, [.. g.Folders.Concat(fine).Distinct(StringComparer.OrdinalIgnoreCase)]));
         }
         var words = g.Level switch { Level.Ask => "Asks you each time", Level.Folders => "In these folders", _ => "Always" };
@@ -116,10 +116,11 @@ public sealed class PcPage : Page_
         b = new Press { Background = Skin.White, BorderBrush = Skin.Line, BorderThickness = new(1), Padding = new(11, 0, 9, 0), MinHeight = 30, Content = Row(8, Text(words, 13.5, null, null, false), Icon("caret-down", 12, Skin.Soft)) }.Called($"How far: {words}").Id($"level:{part}");
         SureItem Level_(string t, string detail, Func<Task> go, bool on) { var i = new SureItem { Header = Col(0, Text(t, 14), Tiny(detail)), Icon = on ? Icon("check", 15) : null }; i.Click += (_, _) => Here.Do(go); return i; }
         b.Click += (_, _) => Menu(Level_("Asks you each time", "You see the exact words before it runs.", () => Set(new Grant(Level.Ask, [])), g.Level == Level.Ask),
-            Parts.HasFolders(part) ? Level_("In folders you pick", "Windows itself keeps it to these.", Pick, g.Level == Level.Folders) : null, Level_("Always", "Without asking. You still see it while it runs.", () => Set(new Grant(Level.Always, [])), g.Level == Level.Always)).Open(b);
+            Parts.HasFolders(part) ? Level_("In folders you pick", Parts.InFolders(part), Pick, g.Level == Level.Folders) : null, Level_("Always", "Without asking. You still see it while it runs.", () => Set(new Grant(Level.Always, [])), g.Level == Level.Always)).Open(b);
         var c = Col(6, b.Left());
         if (g.Level == Level.Folders)
         {
+            c.Children.Add(Tiny(Parts.InFolders(part)).Id($"folders:{part}"));
             foreach (var f in g.Folders) c.Children.Add(Row(6, Icon("folder", 15, Skin.Second), Small(Pc.Folders.Home is var h && f.StartsWith(h, StringComparison.OrdinalIgnoreCase) ? "~" + f[h.Length..] : f, Skin.Second, false).Grow().Tip(f), IconBtn("x", "Take out", () => Here.Do(() => { var left = g.Folders.Where(x => x != f).ToList(); return Pc.Allow(w, part, left.Count == 0 ? new Grant(Level.Ask, []) : new Grant(Level.Folders, left)); }), 24, Skin.Soft)));
             c.Children.Add(new Press { Sure = true, Background = Skin.Clear, Padding = new(8, 4, 8, 4), Content = Row(6, Icon("plus", 14, Skin.Accent), Text("Another folder", 13.5, Skin.Accent)) }.Left().Called("Another folder").With(p => p.Click += (_, _) => Here.Do(Pick)));
         }

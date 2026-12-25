@@ -2,7 +2,7 @@ namespace Beetle.Core.Computer;
 
 /// <summary>A program to start: a command, a script, or a terminal's shell.</summary>
 /// <param name="Command">The exact text the shell gets; null for a terminal.</param>
-/// <param name="Confine">Windows keeps it to these folders (it can read elsewhere only what any low program may, and write nowhere else).</param>
+/// <param name="Confine">It can change files only in these folders. It can still read others, but for what <see cref="Folders.Saved"/> names.</param>
 public sealed record Launch(string Shell, string? Command, string? Stdin, string Cwd, IReadOnlyList<string>? Confine, IReadOnlyDictionary<string, string> Environment, bool Terminal, int Cols = 120, int Rows = 32)
 {
     /// <summary>A script the person let reach into other apps. Everything else cannot touch a window it did not open.</summary>
@@ -23,6 +23,8 @@ public interface IRunning
 /// <summary>What only the PC itself can do. Windows does it in the app; the tests do it their own way.</summary>
 public interface IPc
 {
+    /// <summary>Opens the picked folders to what is kept to them, which takes a moment for a big one, and closes the rest.</summary>
+    Task Ready(IReadOnlyList<string>? confine, CancellationToken ct) => Task.CompletedTask;
     /// <summary><paramref name="output"/> and <paramref name="ended"/> (with the exit code) may come on any thread, and never before this returns.</summary>
     IRunning Start(Launch launch, Action<string> output, Action<int> ended);
     /// <summary>Apps, windows, the screen and the clipboard. A picture comes back as a file.</summary>

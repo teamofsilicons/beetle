@@ -9,6 +9,7 @@ namespace Beetle.App.Sys;
 /// <summary>What Windows does for a silicon that was allowed it: programs, other apps, the screen and the clipboard.</summary>
 public sealed class WindowsPc : IPc
 {
+    public Task Ready(IReadOnlyList<string>? confine, CancellationToken ct) => confine is not { Count: > 0 } ? Task.CompletedTask : Task.Run(() => { Fence.Open(confine); Fence.CloseLogins(); }, ct);
     public IRunning Start(Launch launch, Action<string> output, Action<int> ended) => Running.Start(launch, output, ended);
 
     // ---------- shells ----------

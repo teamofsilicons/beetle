@@ -223,7 +223,7 @@ public sealed class Terminals : Grid, IDisposable
         else
         {
             _bar.Children.Add(Small(n.Over ? "It is over." : n.Held ? "You have it. The silicon can only read." : n.Program is { } p ? $"{n.Silicon.Label} runs {p}" : $"{n.Silicon.Label} works here. Type to take it over.", null, false).Grow());
-            if (n.Confined is { Count: > 0 } f) _bar.Children.Add(Badge("Kept to its folders").Tip(string.Join("\n", f)));
+            if (n.Confined is { Count: > 0 } f) _bar.Children.Add(Badge("Changes only its folders").Tip($"{Parts.InFolders(Parts.Terminal)}\n\n{string.Join("\n", f)}"));
             if (!n.Over) { _bar.Children.Add(Btn(n.Held ? "Hand it back" : "Take it over", Kind.Second, null, () => Run.Hold(n, !n.Held))); _bar.Children.Add(Btn("Stop", Kind.Danger, null, () => Run.StopIt(n))); }
         }
         if (_view.Child is not FrameworkElement { Tag: Core.Computer.Item had } || had != n) _view.Child = new TermView(n) { Tag = n };

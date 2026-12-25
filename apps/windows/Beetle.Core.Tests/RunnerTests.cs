@@ -328,15 +328,61 @@ public class RunnerTests
         b.Pc.InShell = "ssh";
         b.R.On(Input("t", 2, "printf 'Password: '; read x; echo got-$x", "enter"));
         await Until.True(() => b.S["t"].Last["secret"].Flag == true);
+        // What comes in that moment is answered, and typed neither then nor after.
         b.R.On(Input("t", 3, "hunter2", "enter"));
-        await Task.Delay(300);
-        Assert.Equal(2, b.S["t"].Typed);
+        await Until.True(() => b.S["t"].Typed == 3);
+        Assert.True(b.S["t"].Last["secret"].Flag);
         Assert.DoesNotContain("hunter2", b.S.Output("t"));
         // The person types it themself, and the terminal is theirs until they hand it back.
         b.R.Type(t, "mine\r");
         await Until.True(() => b.S.Output("t").Contains("got-mine"));
         Assert.True(t.Held);
         Assert.DoesNotContain(b.Log.Read(), l => l.S("about").Contains("mine"));
+        b.Pc.InShell = null;
+        b.R.Hold(t, false);
+        b.R.On(Input("t", 4, "echo after", "enter"));
+        await Until.True(() => b.S.Output("t").Contains("after"));
+        Assert.DoesNotContain("hunter2", b.S.Output("t"));
+    });
+
+    [Fact]
+    public void A_shell_that_asks_for_a_password_itself_is_held_as_well() => With(async b =>
+    {
+        if (Win) return;
+        Allow(b, Parts.Terminal);
+        b.R.On(Open("t"));
+        // No program runs: PowerShell's own Read-Host, or `read -s`.
+        b.R.On(Input("t", 1, "printf 'Password: '; read x; echo got-$x", "enter"));
+        await Until.True(() => b.S["t"].Last["secret"].Flag == true && b.S["t"].Last["waiting"].Flag == true);
+        b.R.On(Input("t", 2, "", "ctrl-c"));
+        await Until.True(() => b.S["t"].Typed == 2);
+    });
+
+    [Fact]
+    public void After_each_thing_typed_it_says_again_whether_it_is_busy() => With(async b =>
+    {
+        if (Win) return;
+        Allow(b, Parts.Terminal);
+        b.R.On(Open("t"));
+        await Until.True(() => b.S.State("t") == "open");
+        // A shell that shows a prompt, as those of Windows do.
+        const string ps = "printf 'PS C:\\\\code> '";
+        for (var n = 1; n < 4; n++)
+        {
+            var said = b.S["t"].Said.Count;
+            var at = DateTimeOffset.Now;
+            b.R.On(Input("t", n, $"echo; echo out{n}; {ps}", "enter"));
+            await Until.True(() => b.S["t"].Said.Skip(said).Any(s => s["busy"].Flag == false));
+            // At once, as the prompt says so: not after the long wait for a shell that shows nothing known.
+            Assert.True(DateTimeOffset.Now - at < TimeSpan.FromMilliseconds(850), (DateTimeOffset.Now - at).ToString());
+            Assert.Equal(n, b.S["t"].Typed);
+        }
+        // Now that its prompt is known, a shell without one is at work, though no program runs in it.
+        var before = b.S["t"].Said.Count;
+        b.R.On(Input("t", 4, $"echo; sleep 1.5; {ps}", "enter"));
+        await Until.True(() => b.S["t"].Said.Skip(before).Any(s => s["busy"].Flag == true));
+        Assert.DoesNotContain(b.S["t"].Said.Skip(before), s => s["busy"].Flag == false);
+        await Until.True(() => b.S["t"].Said.Skip(before).Any(s => s["busy"].Flag == false));
     });
 
     [Fact]

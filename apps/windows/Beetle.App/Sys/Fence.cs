@@ -16,6 +16,8 @@ public static class Fence
 {
     /// <summary>Of no account and no group: it only ever says "a silicon's program".</summary>
     internal static readonly SecurityIdentifier Mark = new("S-1-9-3125842019-1874460215-2968301477-1402719836");
+    /// <summary>Carried too by programs kept to folders, which start without a tap: saved logins are closed to it.</summary>
+    internal static readonly SecurityIdentifier Unasked = new("S-1-9-3125842019-1874460215-2968301477-1402719837");
     private static readonly SecurityIdentifier OwnerRights = new("S-1-3-4");
     private const int File_ = 1, Kernel = 6;
     private const uint Dacl = 4, Label = 0x10;
@@ -128,20 +130,70 @@ public static class Fence
 
     /// <summary>
     /// Programs kept to folders run at Windows' "low" level: they can write nothing on this PC but what is
-    /// marked low as well. The folders the person picked are, for as long as a silicon has them.
+    /// marked low as well. The folders the person picked are, for as long as a silicon has them. A big one takes a
+    /// moment, as Windows marks each file in it.
     /// </summary>
     public static void Open(IEnumerable<string> folders)
     {
-        var had = Kept?["opened"].Strings() ?? [];
-        var n = had.Count;
-        foreach (var f in folders)
+        var all = folders.ToList();
+        foreach (var f in all) if (!Directory.Exists(f)) throw new PcException($"{f} is not there any more.");
+        // One that was cut short is not remembered, and is done again.
+        bool Is(string f) => (Kept is not { } k || k["opened"].Strings().Contains(f, StringComparer.OrdinalIgnoreCase)) && LabelOf(f) is { } l && l.Contains("OICI") && l.EndsWith(";;;LW)");
+        if (all.All(Is)) return;
+        lock (Working)
+            foreach (var f in all.Where(f => !Is(f)))
+            {
+                if (Of.HoldsSecrets(f)) throw new PcException($"{f} holds saved passwords, so it cannot be one of the picked folders. Ask for another.");
+                LabelIt(f, "S:(ML;OICI;NW;;;LW)");
+                Remember("opened", f);
+            }
+    }
+
+    private static readonly object Working = new();
+    private static void Remember(string list, string folder) { if (Kept is { } k && k[list].Strings() is var had && !had.Contains(folder, StringComparer.OrdinalIgnoreCase)) k[list] = J.Texts([.. had, folder]); }
+
+    /// <summary>Whose saved logins these are. The tests have a person of their own.</summary>
+    internal static Folders Of { get; set; } = new(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), []);
+
+    /// <summary>
+    /// The browsers' and password managers' own folders, closed to what is kept to folders: it starts without a tap and
+    /// may read the rest, and no work needs these. Nobody else carries the mark, so nothing changes for the browsers, for
+    /// the person, or for a command they were shown first. New files in there are closed as they are made.
+    /// </summary>
+    public static void CloseLogins()
+    {
+        bool Is(string f) => (Kept is not { } k || k["closed"].Strings().Contains(f, StringComparer.OrdinalIgnoreCase)) && IsClosed(f);
+        var saved = Of.Saved();
+        try
         {
-            if (!Directory.Exists(f)) throw new PcException($"{f} is not there any more.");
-            if (LabelOf(f) is { } l && l.Contains("OICI") && l.EndsWith(";;;LW)")) continue;
-            LabelIt(f, "S:(ML;OICI;NW;;;LW)");
-            if (!had.Contains(f, StringComparer.OrdinalIgnoreCase)) had.Add(f);
+            if (saved.All(Is)) return;
+            lock (Working)
+                foreach (var f in saved.Where(f => !Is(f)))
+                {
+                    var d = new DirectoryInfo(f);
+                    var s = d.GetAccessControl(AccessControlSections.Access);
+                    s.AddAccessRule(new FileSystemAccessRule(Unasked, FileSystemRights.FullControl, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Deny));
+                    d.SetAccessControl(s);
+                    Remember("closed", f);
+                }
         }
-        if (had.Count != n && Kept is { } k) k["opened"] = J.Texts(had);
+        catch (Exception e) when (e is UnauthorizedAccessException or IOException or SystemException and not OutOfMemoryException) { throw new PcException($"Beetle could not close the browsers’ saved logins to it, so it did not start: {e.Message}"); }
+    }
+
+    private static bool IsClosed(string folder) => new DirectoryInfo(folder).GetAccessControl(AccessControlSections.Access).GetAccessRules(true, false, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>().Any(r => r.IdentityReference.Equals(Unasked) && r.AccessControlType == AccessControlType.Deny);
+
+    internal static void OpenLogins()
+    {
+        foreach (var f in Of.Saved())
+            try
+            {
+                if (!IsClosed(f)) continue;
+                var d = new DirectoryInfo(f);
+                var s = d.GetAccessControl(AccessControlSections.Access);
+                s.PurgeAccessRules(Unasked);
+                d.SetAccessControl(s);
+            }
+            catch (Exception e) when (e is UnauthorizedAccessException or IOException or SystemException and not OutOfMemoryException) { }
     }
 
     /// <summary>Where the folders opened so far are remembered.</summary>
@@ -159,11 +211,11 @@ public static class Fence
     }
 
     /// <summary>All of them, at once: Beetle is being removed.</summary>
-    public static void CloseAll(Prefs kept) { foreach (var f in kept["opened"].Strings()) try { if (Directory.Exists(f)) LabelIt(f, "S:"); } catch (PcException) { } kept["opened"] = J.Null; }
+    public static void CloseAll(Prefs kept) { foreach (var f in kept["opened"].Strings()) try { if (Directory.Exists(f)) LabelIt(f, "S:"); } catch (PcException) { } kept["opened"] = J.Null; OpenLogins(); kept["closed"] = J.Null; }
 
     // ---------- the rights a silicon's program starts with ----------
 
-    /// <summary>The person's own rights, less: no privileges, no administrator, the mark; and the low level when it is kept to folders.</summary>
+    /// <summary>The person's own rights, less: no privileges, no administrator, the mark; and the low level and the second mark when it is kept to folders.</summary>
     internal static unsafe SafeAccessTokenHandle Token(bool low)
     {
         const uint duplicate = 2, assign = 1, query = 8, adjustDefault = 0x80;
@@ -174,7 +226,7 @@ public static class Fence
             var user = me.User!;
             var groups = Groups(mine);
             var admin = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
-            var limits = groups.Where(g => (g.Attributes & 0x30) == 0 && !g.Sid.Equals(admin)).Select(g => g.Sid).Append(user).Append(new SecurityIdentifier(WellKnownSidType.RestrictedCodeSid, null)).Append(Mark).Distinct().ToList();
+            var limits = groups.Where(g => (g.Attributes & 0x30) == 0 && !g.Sid.Equals(admin)).Select(g => g.Sid).Append(user).Append(new SecurityIdentifier(WellKnownSidType.RestrictedCodeSid, null)).Append(Mark).Concat(low ? [Unasked] : Array.Empty<SecurityIdentifier>()).Distinct().ToList();
             var pins = new List<GCHandle>();
             Win.SID_AND_ATTRIBUTES Native(SecurityIdentifier s) { var b = new byte[s.BinaryLength]; s.GetBinaryForm(b, 0); var h = GCHandle.Alloc(b, GCHandleType.Pinned); pins.Add(h); return new() { Sid = h.AddrOfPinnedObject() }; }
             try

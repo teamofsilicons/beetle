@@ -98,6 +98,70 @@ public class FenceTests
     }
 
     [Fact]
+    public void Picked_folders_mean_what_the_page_says()
+    {
+        Assert.Equal("It can change files only in these. It can still read others.", Parts.InFolders(Parts.Terminal));
+        var picked = Pc.One.Folder("picked");
+        var other = Path.Combine(Pc.One.Folder("outside"), "other.txt");
+        File.WriteAllText(other, "read by all");
+        var inside = Pc.Run("$ErrorActionPreference='Stop'\nSet-Content mine.txt x; Get-Content mine.txt; Remove-Item mine.txt", picked, [picked]);
+        Assert.True(inside.Code == 0, inside.Out);
+        Assert.Contains("read by all", Pc.Run($"Get-Content {Q(other)}", picked, [picked]).Out);
+        foreach (var c in new[] { $"Set-Content {Q(other)} x", $"Add-Content {Q(other)} x", $"Remove-Item {Q(other)}", $"Rename-Item {Q(other)} gone.txt", $"New-Item {Q(other + ".new")}" })
+        {
+            var r = Pc.Run("$ErrorActionPreference='Stop'\n" + c, picked, [picked]);
+            Assert.True(r.Code != 0, $"{c} went through: {r.Out}");
+        }
+        Assert.Equal("read by all", File.ReadAllText(other));
+        // The other sentence, for the files Beetle itself fetches.
+        Assert.Contains("it asks you", Parts.InFolders(Parts.Files));
+    }
+
+    [Fact]
+    public void Saved_logins_are_closed_to_what_is_kept_to_folders_and_keys_are_not()
+    {
+        var home = Pc.One.Folder("person");
+        string Put(string at) { var f = Path.Combine(home, at); Directory.CreateDirectory(Path.GetDirectoryName(f)!); File.WriteAllText(f, "kept in " + at); return f; }
+        string[] logins =
+        [
+            Put(@"AppData\Local\Google\Chrome\User Data\Default\Login Data"), Put(@"AppData\Local\Google\Chrome\User Data\Default\Network\Cookies"), Put(@"AppData\Local\Microsoft\Edge\User Data\Default\Login Data"),
+            Put(@"AppData\Local\BraveSoftware\Brave-Browser\User Data\Local State"), Put(@"AppData\Roaming\Mozilla\Firefox\Profiles\x.default\logins.json"), Put(@"AppData\Local\Packages\Mozilla.Firefox_n80bbvh6b1yt2\LocalCache\Roaming\Mozilla\Firefox\Profiles\y\cookies.sqlite"),
+            Put(@"AppData\Local\1Password\data\1password.sqlite"), Put(@"AppData\Roaming\Bitwarden\data.json"), Put(@"AppData\Roaming\KeePass\KeePass.config.xml"),
+        ];
+        string[] fine = [Put(@".ssh\id_ed25519"), Put(@".aws\credentials"), Put(@"AppData\Local\1Password\app\8\op-ssh-sign.exe"), Put(@"AppData\Local\Google\Chrome\Application\chrome.exe")];
+        var picked = Pc.One.Folder("picked");
+        var was = Fence.Of;
+        Fence.Of = new Folders(home, []);
+        try
+        {
+            // The first start is what closes them, and what a browser makes after that is closed as well.
+            Assert.Contains("kept in", Pc.Run($"Get-Content {Q(fine[0])}", picked, [picked]).Out);
+            var all = logins.Append(Put(@"AppData\Local\Google\Chrome\User Data\Profile 2\Login Data")).ToList();
+            foreach (var f in all)
+            {
+                var r = Pc.Run($"Get-Content {Q(f)}; cmd /c type {Q(f)}; Copy-Item {Q(f)} copy.txt; Get-Content copy.txt; Get-ChildItem {Q(Path.GetDirectoryName(f)!)}", picked, [picked]);
+                Assert.DoesNotContain("kept in", r.Out);
+                Assert.False(File.Exists(Path.Combine(picked, "copy.txt")), f);
+            }
+            // Not a way around it: what it starts carries the mark on, and it cannot take the mark off the folder.
+            var around = Pc.Run($"powershell -NoProfile -Command \"Get-Content {Q(logins[0])}\"; icacls {Q(Path.GetDirectoryName(logins[0])!)} /reset /T; Get-Content {Q(logins[0])}", picked, [picked]);
+            Assert.DoesNotContain("kept in", around.Out);
+            // Git and deploys need these.
+            foreach (var f in fine) Assert.Contains("kept in", Pc.Run($"Get-Content {Q(f)}", picked, [picked]).Out);
+            // The browser itself, the person, and a command they were shown first find all as it was.
+            Assert.All(all, f => Assert.StartsWith("kept in", File.ReadAllText(f)));
+            Assert.Contains("kept in", Pc.Run($"Get-Content {Q(logins[0])}").Out);
+            // No picked folder opens them again.
+            Assert.Contains("saved passwords", Assert.Throws<PcException>(() => new Going(Pc.Launch("dir", picked, [Path.Combine(home, "AppData", "Local")]))).Message);
+            // And taking Beetle off this PC leaves nothing of it.
+            Fence.OpenLogins();
+            var s = new FileInfo(logins[0]).GetAccessControl();
+            Assert.DoesNotContain(s.GetAccessRules(true, true, typeof(System.Security.Principal.SecurityIdentifier)).Cast<System.Security.AccessControl.FileSystemAccessRule>(), r => r.IdentityReference.Equals(Fence.Unasked));
+        }
+        finally { Fence.Of = was; }
+    }
+
+    [Fact]
     public void Linux_is_not_kept_to_folders_and_so_does_not_start() =>
         Assert.Contains("WSL", Assert.Throws<PcException>(() => new Going(new Launch(@"C:\Windows\System32\wsl.exe", "ls", null, Pc.One.Room, [Pc.One.Folder("picked")], new Dictionary<string, string>(), false))).Message);
 

@@ -84,16 +84,38 @@ public sealed class Folders(string home, IReadOnlyList<string> beetle, bool? win
     /// <summary>Beetle's own things on this PC: never a silicon's, whatever was allowed.</summary>
     public bool Beetles(string? path) => Real(path) is not { } p || beetle.Any(b => Under(p, Real(b) ?? b) || Under(Real(b) ?? b, p) && File.Exists(p));
 
-    // Where Windows and browsers keep passwords and keys, and what starts by itself at sign-in.
+    // Where browsers and password managers keep saved logins: their data only, not the programs, which a build may start.
+    // "*" is any ending: the number Windows gives an app from its Store.
+    private static readonly string[] Logins =
+    [
+        .. new[] { @"Google\Chrome", @"Google\Chrome Beta", @"Google\Chrome Dev", @"Google\Chrome SxS", "Chromium", @"Microsoft\Edge", @"Microsoft\Edge Beta", @"Microsoft\Edge Dev", @"Microsoft\Edge SxS",
+            @"BraveSoftware\Brave-Browser", @"BraveSoftware\Brave-Browser-Beta", @"BraveSoftware\Brave-Browser-Nightly", "Vivaldi", @"Yandex\YandexBrowser" }.Select(b => $@"AppData\Local\{b}\User Data"),
+        @"AppData\Local\Packages\TheBrowserCompany.Arc_*", @"AppData\Roaming\Opera Software", @"AppData\Local\Opera Software",
+        @"AppData\Roaming\Mozilla\Firefox", @"AppData\Local\Mozilla\Firefox", @"AppData\Local\Packages\Mozilla.Firefox_*", @"AppData\Roaming\librewolf", @"AppData\Roaming\zen", @"AppData\Roaming\Thunderbird",
+        @"AppData\Local\1Password\data", @"AppData\Local\1Password\backups", @"AppData\Local\Packages\AgileBits.1Password_*", @"AppData\Roaming\Bitwarden", @"AppData\Local\Packages\8bitSolutionsLLC.bitwardendesktop_*",
+        @"AppData\Roaming\KeePass", @"AppData\Roaming\KeePassXC", @"AppData\Local\KeePassXC", @"AppData\Roaming\Dashlane", @"AppData\Local\LastPass", @"AppData\LocalLow\LastPass", @"AppData\Roaming\NordPass",
+        @"AppData\Roaming\Proton Pass", @"AppData\Local\Proton\Proton Pass", @"AppData\Local\Enpass", @"AppData\Local\Packages\SinewSoftwareSystems.EnpassPasswordManager_*", @"AppData\Local\RoboForm", @"AppData\Roaming\Keeper Password Manager",
+    ];
+    // And Windows itself. Programs need these to open what they sealed, so only files are refused there, not reading by a command.
     private static readonly string[] Secret =
     [
         @"AppData\Roaming\Microsoft\Credentials", @"AppData\Local\Microsoft\Credentials", @"AppData\Roaming\Microsoft\Protect", @"AppData\Local\Microsoft\Vault", @"AppData\Roaming\Microsoft\Vault",
-        @"AppData\Local\Google\Chrome\User Data", @"AppData\Local\Microsoft\Edge\User Data", @"AppData\Roaming\Mozilla\Firefox\Profiles", @"AppData\Local\BraveSoftware",
     ];
     private static readonly string[] Careful = [".ssh", ".aws", ".gnupg", ".azure", ".kube", @"AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup", @"Documents\PowerShell", @"Documents\WindowsPowerShell"];
 
     private string At(string p) => Path.Combine(Home, _win ? p : p.Replace('\\', '/'));
-    public bool Secrets(string? path) => Real(path) is not { } p || Secret.Any(s => Under(p, Real(At(s)) ?? At(s)));
+    /// <summary>The browsers and password managers that are on this PC, by the folders of theirs that hold saved logins.</summary>
+    public IReadOnlyList<string> Saved() => Logins.SelectMany(Found).Select(p => Real(p) ?? p).Distinct(_win ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal).ToList();
+    private IEnumerable<string> Found(string s)
+    {
+        var p = At(s);
+        if (!p.EndsWith('*')) return Directory.Exists(p) ? [p] : [];
+        try { return Path.GetDirectoryName(p) is { } up && Directory.Exists(up) ? Directory.GetDirectories(up, Path.GetFileName(p)) : []; } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return []; }
+    }
+    public bool Secrets(string? path) => Real(path) is not { } p || Secret.Concat(Logins).Any(s => s.EndsWith('*') ? p.StartsWith(Path.Combine(Up(s), Path.GetFileName(At(s))[..^1]), Case) : Under(p, Real(At(s)) ?? At(s)));
+    private string Up(string s) => Path.GetDirectoryName(At(s)) is { } up ? Real(up) ?? up : Home;
+    /// <summary>Whether a folder has any of those in it, or is in one: not one to pick, as picking opens all of it.</summary>
+    public bool HoldsSecrets(string? path) => Real(path) is not { } p || Secrets(p) || Secret.Concat(Logins).Select(s => s.EndsWith('*') ? Up(s) : At(s)).Any(s => Under(Real(s) ?? s, p));
     /// <summary>Keys and what starts by itself: asked for each time, also when the rest of the part is always allowed.</summary>
     public bool NeedsCare(string? path) => Real(path) is not { } p || Careful.Any(s => Under(p, Real(At(s)) ?? At(s)));
 }

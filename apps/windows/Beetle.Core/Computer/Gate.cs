@@ -38,7 +38,7 @@ public enum Verdict { Run, Ask, Refuse }
 
 public sealed record Ruling(Verdict Verdict, string? Reason = null, Grant? Grant = null)
 {
-    /// <summary>Windows itself keeps what it starts out of every folder but these.</summary>
+    /// <summary>What it starts can change files only in these folders. It can still read others.</summary>
     public List<string>? Confine { get; init; }
 }
 
@@ -77,7 +77,7 @@ public sealed class Gate(Permissions permissions, Folders folders, Func<bool> el
             if (grant.Level == Level.Folders && !folders.Inside(place, grant.Folders)) ask = true;
             if (part == Parts.Files && folders.NeedsCare(place)) ask = true;
         }
-        // In the folders they picked, Windows keeps it there. Outside of them each command was looked at by the person.
+        // In the folders they picked, Windows lets it change nothing else. Outside of them each command was looked at by the person.
         var confine = part == Parts.Terminal && grant.Level == Level.Folders ? grant.Folders : null;
         return new Ruling(ask ? Verdict.Ask : Verdict.Run, null, grant) { Confine = confine };
     }

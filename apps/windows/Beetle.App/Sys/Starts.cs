@@ -32,6 +32,7 @@ internal sealed class Running : IRunning
             // Linux runs beside Windows, where these limits do not hold.
             if (Path.GetFileNameWithoutExtension(l.Shell).Equals("wsl", StringComparison.OrdinalIgnoreCase)) throw new PcException("Linux (WSL) cannot be kept to the picked folders. Use PowerShell.");
             Fence.Open(l.Confine!);
+            Fence.CloseLogins();
             // Under LocalLow everything has the low mark from the start.
             Directory.CreateDirectory(Passing);
             env["TEMP"] = env["TMP"] = Passing;

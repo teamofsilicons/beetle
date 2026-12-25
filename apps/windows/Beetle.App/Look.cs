@@ -66,6 +66,13 @@ internal static class Look
         Here.Shell.CloseSheets();
     }
 
+    /// <summary>The words of what has this id on the page now.</summary>
+    private static string? Said(string id)
+    {
+        static IEnumerable<DependencyObject> In(DependencyObject o) { for (var i = 0; i < VisualTreeHelper.GetChildrenCount(o); i++) { var c = VisualTreeHelper.GetChild(o, i); yield return c; foreach (var x in In(c)) yield return x; } }
+        return In(Here.Shell).OfType<TextBlock>().FirstOrDefault(t => System.Windows.Automation.AutomationProperties.GetAutomationId(t) == id)?.Text;
+    }
+
     private static void Must(bool so, string what, List<string> log) { log.Add((so ? "ok    " : "WRONG ") + what); if (!so) Failed = true; }
 
     private static async Task All(List<string> log)
@@ -169,18 +176,19 @@ internal static class Look
             Grant ask_ = new(Level.Ask, []), picked = new(Level.Folders, [Directory.CreateDirectory(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "For Scout")).FullName]);
             if (await Until(() => Here.Pc.Target.Length > 0, 5000))
             {
-                await Here.Pc.Allow(who, Parts.Terminal, ask_);
-                await Here.Pc.Allow(who, Parts.Files, picked);
+                await Here.Pc.Allow(who, Parts.Terminal, picked);
+                await Here.Pc.Allow(who, Parts.Files, ask_);
                 Must(Here.Pc.Allowed(who, Parts.Terminal) && Here.Pc.Allowed(who, Parts.Files), "Beetle took what was allowed here", log);
             }
             else
             {
                 log.Add("note  this Beetle knows no computers yet, so what is allowed was kept on this PC only");
-                Here.Pc.May.Allow(who, Parts.Terminal, ask_);
-                Here.Pc.May.Allow(who, Parts.Files, picked);
+                Here.Pc.May.Allow(who, Parts.Terminal, picked);
+                Here.Pc.May.Allow(who, Parts.Files, ask_);
             }
             shell.Go("pc/" + who.Id);
             await Shot("pc-silicon");
+            Must(Said("folders:terminal") == Parts.InFolders(Parts.Terminal), "the page says what picked folders mean", log);
             var ask = new Core.Computer.Item(new Job("look1", "run", Parts.Terminal, J.Obj(("command", "winget upgrade --all"), ("cwd", "~")), "Three of your apps have security updates.", who, false, 600, false, 0));
             AskWindow.Open(ask);
             if (Application.Current.Windows.OfType<AskWindow>().FirstOrDefault() is { } q) { await Shot("ask", q); q.Close(); }

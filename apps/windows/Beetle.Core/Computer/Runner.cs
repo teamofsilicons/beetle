@@ -44,6 +44,9 @@ public sealed class Item(Job job, OutputLog? output = null)
     internal readonly CancellationTokenSource Stop = new();
     internal readonly SortedDictionary<int, (string Text, List<string> Keys)> Inputs = [];
     internal int Typed;
+    internal long TypedAt;                     // how much it had printed when something was typed last, and when that was
+    internal DateTimeOffset TypedWhen = DateTimeOffset.Now;
+    internal bool Entered, Prompted;           // that ended with enter; its shell's prompt was seen before
     internal long Have;
     internal J Said = J.Obj();                 // what Beetle has heard of its state
     internal J? Result;
@@ -71,8 +74,10 @@ public sealed class Runner
     private readonly Dictionary<string, Item> _items = [];
 
     /// <summary>How often a terminal is looked at, and how long quiet means settled.</summary>
-    public TimeSpan Look { get; init; } = TimeSpan.FromMilliseconds(400);
-    public TimeSpan Settle { get; init; } = TimeSpan.FromMilliseconds(900);
+    public TimeSpan Look { get; init; } = TimeSpan.FromMilliseconds(120);
+    public TimeSpan Settle { get; init; } = TimeSpan.FromMilliseconds(150);
+    /// <summary>Quiet for this long is taken as settled also where nothing on the screen says so.</summary>
+    public TimeSpan Sure { get; init; } = TimeSpan.FromMilliseconds(900);
     public TimeSpan Retry { get; init; } = TimeSpan.FromSeconds(3);
 
     public event Action? Changed;
@@ -189,7 +194,12 @@ public sealed class Runner
         if (i.Job.Timeout is > 0 and var limit) _ = Limit(i, TimeSpan.FromSeconds(limit));
         try
         {
-            if (i.IsTerminal || i.Job.IsCommand) Launch(i);
+            if (i.IsTerminal || i.Job.IsCommand)
+            {
+                await _pc.Ready(i.Confined, i.Stop.Token);
+                if (i.Over) return;
+                Launch(i);
+            }
             else { await Do(i); }
         }
         catch (PcException e) { End(i, Stage.Failed, e.Message); }
@@ -223,32 +233,64 @@ public sealed class Runner
 
     private static readonly Regex Escapes = new(@"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(\x07|\x1b\\)|\x1b[PX^_].*?\x1b\\|\x1b[ -/]*[0-~]|[\x00-\x08\x0b-\x1f\x7f]", RegexOptions.Singleline | RegexOptions.CultureInvariant);
     public static string Plain(string s) => Escapes.Replace(s.Replace("\r\n", "\n"), "");
-    private static readonly Regex AsksSecret = new(@"(password|passphrase|passcode|verification code|one-time code|\bPIN\b|secret|token)[^\n]{0,80}[:?]\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    // Windows' own console tells nobody that what is typed is hidden, so the words on the line have to. When in doubt it is one.
+    private const string Hidden = @"password|passphrase|passcode|verification code|one-time (pass)?code|\bPIN\b|\b(otp|2fa|mfa)\b|credentials?|recovery (code|key)|(api|access|private|secret|encryption) key|passwort|kennwort|mot de passe|contraseña|senha|wachtwoord|parola|hasło|пароль|密码|密碼|パスワード|비밀번호|암호";
+    private static readonly Regex AsksSecret = new($@"({Hidden}|secret|token)[^\n]{{0,80}}[:?：][\s*•●]*$|({Hidden})\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     private static readonly Regex AsksInput = new(@"([?:>\]\)]|\by/n\b.*|press any key.*|continue.*)\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    // PowerShell's and cmd's, those of Linux's shells, and the marks people put in their own.
+    private static readonly Regex Prompt = new(@"^\s*(\([^)\n]{1,60}\)\s*)?(PS [^>\n]*>|[A-Za-z]:\\[^<>|""\n]*>|[\w.-]+@[\w.-]+:[^\n$#]*[$#](?=\s|$)|(?<own>[^\n]{0,80}[❯➜λ»])(?=\s|$))(?<typed>[^\n]*)$", RegexOptions.CultureInvariant);
 
     public static string LastLine(string printed) { var t = Plain(printed); var n = t.TrimEnd('\n', ' ').LastIndexOf('\n'); return t[(n + 1)..]; }
     /// <summary>Whether what was printed last asks for something only its owner should type.</summary>
-    public static bool WantsSecret(string printed) => AsksSecret.IsMatch(LastLine(printed));
+    public static bool WantsSecret(string printed) => Asks(LastLine(printed), true);
+    // Programs draw their menus with the marks of people's own prompts: with one running, such a mark is no prompt.
+    private static bool AtPrompt(Match at, bool running) => at.Success && !(running && at.Groups["own"].Success);
+    private static bool Asks(string line, bool running) => AsksSecret.IsMatch(line) && !AtPrompt(Prompt.Match(line), running);
+    private static string? ProgramIn(Item i) { try { return i.Run?.Program(); } catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { return null; } }
     public static bool WantsInput(string printed) { var l = LastLine(printed); return !l.EndsWith('\n') && AsksInput.IsMatch(l); }
+
+    /// <summary>The line the cursor is on, as it is seen: Windows draws a terminal again in parts, so the last thing printed need not be it.</summary>
+    internal static string Line(Item i)
+    {
+        var s = new TermScreen(i.Cols, i.Rows, 0);
+        s.Write(i.Output.Tail(8000));
+        var y = s.Y;
+        var line = s.TextOf(y);
+        while (y > 0 && s.Line(y - 1)[^1].Text is not null) line = s.TextOf(--y) + line;
+        return line;
+    }
 
     /// <summary>Says how a terminal is doing: whether something runs in it, asks for input, or for a password.</summary>
     private async Task Watch(Item i)
     {
         if (i.Looking) return;
         i.Looking = true;
+        (long End, int Cols, string Line) seen = (-1, 0, "");
         while (!i.Over)
         {
             try { await Task.Delay(Look, i.Stop.Token); } catch (OperationCanceledException) { return; }
             if (i.Over || i.Run is null) return;
-            var tail = i.Output.Tail(4000);
-            var quiet = DateTimeOffset.Now - i.Changed >= Settle;
-            string? program = null;
-            try { program = i.Run.Program(); } catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { }
-            var secret = WantsSecret(tail) && (program is not null || i.Secret);
+            var still = DateTimeOffset.Now - i.Changed;
+            // While it prints there is nothing to say of it.
+            if (still < Settle && DateTimeOffset.Now - i.TypedWhen < Sure) continue;
+            if (seen.End != i.Output.End || seen.Cols != i.Cols) seen = (i.Output.End, i.Cols, Line(i));
+            var line = seen.Line;
+            var program = ProgramIn(i);
+            var at = Prompt.Match(line);
+            var prompt = AtPrompt(at, program is not null);
             var was = (i.Busy, i.Waiting, i.Secret, i.Program);
             i.Program = program;
-            i.Secret = secret;
-            if (secret || quiet) { i.Busy = program is not null; i.Waiting = program is not null && (secret || WantsInput(tail)); }
+            i.Secret = Asks(line, program is not null);
+            if (prompt && program is null) i.Prompted = true;
+            // Quiet for a moment, or a server that never is.
+            if (still >= Settle || !prompt && DateTimeOffset.Now - i.TypedWhen >= Sure)
+            {
+                // What stood there before the last thing typed says nothing of what that did.
+                var answered = still >= Sure || i.Output.End > i.TypedAt && !(i.Entered && at.Groups["typed"].Value.Trim().Length > 0);
+                bool? busy = !answered ? null : prompt ? false : program is not null || i.Prompted || i.Secret ? true : still >= Sure ? false : null;
+                if (busy is not null || i.Secret) i.Busy = busy ?? true;
+                i.Waiting = i.Busy == true && (i.Secret || WantsInput(line));
+            }
             if (was == (i.Busy, i.Waiting, i.Secret, i.Program)) continue;
             TypeNext(i);
             Talk(i);
@@ -264,7 +306,8 @@ public sealed class Runner
 
     private static readonly string[] Always = ["ctrl-c", "ctrl-d", "esc"];
 
-    // In order, one by one, and nothing while the person has the terminal or it asks for a password.
+    // In order, one by one, and nothing while the person has the terminal. What comes while it asks for
+    // a password is never typed, then or later: it was not meant for what comes after it.
     private void TypeNext(Item i)
     {
         while (i.Live && i.Run is not null && i.Inputs.Count > 0)
@@ -272,9 +315,15 @@ public sealed class Runner
             var (n, x) = i.Inputs.First();
             if (n <= i.Typed) { i.Inputs.Remove(n); continue; }
             if (i.Held) break;
-            if ((i.Secret || WantsSecret(i.Output.Tail(4000)) && i.Program is not null) && (x.Text.Length > 0 || x.Keys.Any(k => !Always.Contains(k)))) break;
             i.Inputs.Remove(n);
             i.Typed = n;
+            if ((x.Text.Length > 0 || x.Keys.Any(k => !Always.Contains(k))) && (i.Secret = Asks(Line(i), ProgramIn(i) is not null)))
+            {
+                (i.Busy, i.Waiting) = (true, true);
+                Note(i, "not typed", "It asks for a password.");
+                Talk(i);
+                continue;
+            }
             if (Gate.Raised(x.Text) is { } no)
             {
                 Note(i, "not typed", x.Text);
@@ -290,6 +339,7 @@ public sealed class Runner
             i.Busy = null;
             i.Waiting = false;
             i.Changed = DateTimeOffset.Now;
+            (i.TypedAt, i.TypedWhen, i.Entered) = (i.Output.End, DateTimeOffset.Now, x.Keys.Count > 0 ? x.Keys[^1] == "enter" : x.Text.EndsWith('\n') || x.Text.EndsWith('\r'));
             Talk(i);
         }
     }
@@ -299,6 +349,8 @@ public sealed class Runner
     {
         if (!i.Live || i.Run is null) return;
         if (!i.Own && !i.Held) Hold(i, true);
+        (i.TypedAt, i.TypedWhen, i.Entered) = (i.Output.End, DateTimeOffset.Now, text.EndsWith('\r'));
+        (i.Busy, i.Waiting) = (null, false);
         i.Run.Write(text);
         i.Changed = DateTimeOffset.Now;
     }
@@ -340,7 +392,7 @@ public sealed class Runner
     public async Task<Item> HandOver(Item own, Who silicon)
     {
         if (_may.For(silicon, Parts.Terminal) is not { } grant) throw new PcException($"Allow {silicon.Label} the terminal on this PC first.");
-        if (grant.Level == Level.Folders) throw new PcException($"{silicon.Label} may only use the folders you picked, and this terminal is not kept to them.");
+        if (grant.Level == Level.Folders) throw new PcException($"{silicon.Label} may change files only in the folders you picked, and this terminal is not kept to them.");
         var handle = silicon.Id.StartsWith("si:", StringComparison.Ordinal) ? silicon.Id[3..] : silicon.Id;
         var r = await _api.Post($"/api/phone/devices/{_device.Enc()}/terminals", J.Obj(("silicon", handle), ("name", own.Name), ("cwd", own.Cwd), ("shell", own.Shell), ("cols", own.Cols), ("rows", own.Rows)));
         if (r.Said("id") is not { } id) throw new PcException("It ended meanwhile.");
@@ -509,6 +561,8 @@ public sealed class Runner
             {
                 i.More = false;
                 var now = Now(i);
+                // With each thing typed Beetle forgets whether it is busy, and wants to hear it again, the same or not.
+                if (i.IsTerminal && !i.Said["input"].Equals(now["input"])) i.Said = i.Said.With("busy", null).With("waiting", null);
                 var body = J.Obj(now.Fields.Where(f => !i.Said[f.Key].Equals(f.Value)));
                 var began = i.Started is not null;
                 long next = i.Have;

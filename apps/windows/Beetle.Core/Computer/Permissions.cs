@@ -27,6 +27,9 @@ public static class Parts
     };
 
     public static bool HasFolders(string part) => part is Terminal or Files;
+    /// <summary>What picked folders mean, wherever that level is offered or shown. A command runs by itself and Windows
+    /// holds only its writing; a file is fetched by Beetle, which asks about any other.</summary>
+    public static string InFolders(string part) => part == Files ? "It reads and changes files in these. For any other it asks you." : "It can change files only in these. It can still read others.";
     /// <summary>What a part starts with when it is first allowed: what can do harm asks each time.</summary>
     public static Level First(string part) => part is Terminal or Files or Automation ? Level.Ask : Level.Always;
 }

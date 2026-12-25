@@ -43,15 +43,18 @@ Nothing, until you allow it on this PC: each part (terminal, files, screen, apps
 silicon. Beetle's server cannot allow anything, and neither can a silicon.
 
 - **How it is held.** Every program a silicon starts gets a token that Beetle cuts down first: no administrator, no
-  privileges, and a mark that Beetle's own folder, process and windows refuse. "Only in chosen folders" also runs it at Windows'
-  low integrity level, so Windows itself refuses writes anywhere else.
+  privileges, and a mark that Beetle's own folder, process and windows refuse. "In folders you pick" also runs it at Windows'
+  low integrity level: it can change files only in these, and can still read others. As it starts without a tap there, the saved
+  logins of browsers and password managers are closed to it (the list is `Folders.Logins`), with a second mark that nothing
+  else on the PC carries. SSH keys and cloud credentials stay readable, because git and deploys need them.
 - **Pressing Allow** takes a real key or mouse press. Presses made by programs do not count, and "Always" for the
   terminal, files or automation asks Windows Hello where the PC has it.
 - **While a job runs** a bar names the silicon and the command, with Stop. "Stop everything" ends all of it, and so does
-  closing Beetle: Windows ends a job's programs with it, also after a crash.
+  closing Beetle: Windows ends a job's programs with it, also after a crash or when it is killed (`HardTests` does both).
 - **Everything is written down** on this PC, under This PC → Activity.
 - Beetle runs nothing for silicons while it is itself started as administrator.
 
 What this does not do: at "Ask" and "Always" a program runs as you, and could ask another program of yours (the
-Task Scheduler, say) to run something outside of these limits. Only "chosen folders" is held by Windows itself, for
-writing; reading is open. Linux (WSL) cannot be kept to folders, so it does not start at that level.
+Task Scheduler, say) to run something outside of these limits. Only "In folders you pick" is held by Windows itself, for
+writing; reading is open but for saved logins in their usual places (a portable browser's, or a vault kept elsewhere, is not
+known to Beetle). Linux (WSL) cannot be kept to folders, so it does not start at that level.

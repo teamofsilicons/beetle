@@ -115,8 +115,31 @@ public class FolderTests
         using var t = new Temp();
         var f = new Folders(t.Dir, []);
         Assert.True(f.Secrets(t["AppData/Local/Google/Chrome/User Data/Default/Login Data"]));
+        Assert.True(f.Secrets(t["AppData/Local/Packages/Mozilla.Firefox_n80bbvh6b1yt2/LocalCache/x"]));
+        Assert.True(f.Secrets(t["AppData/Roaming/Bitwarden/data.json"]));
+        Assert.False(f.Secrets(t["AppData/Local/Google/Chrome/Application/chrome.exe"]));
+        Assert.False(f.Secrets(t[".ssh/id_ed25519"]));
         Assert.True(f.NeedsCare(t[".ssh/id_ed25519"]));
         Assert.False(f.NeedsCare(t["code/app.js"]));
+    }
+
+    [Fact]
+    public void Saved_logins_are_found_where_they_are_and_never_in_a_picked_folder()
+    {
+        using var t = new Temp();
+        var f = new Folders(t.Dir, []);
+        Assert.Empty(f.Saved());
+        foreach (var d in new[] { "AppData/Local/Google/Chrome/User Data/Default", "AppData/Roaming/Mozilla/Firefox/Profiles", "AppData/Local/Packages/Mozilla.Firefox_abc/LocalCache", "AppData/Local/Packages/Other.App_abc", ".ssh", "code/app" }) Directory.CreateDirectory(t[d]);
+        Assert.Equal(new[] { "AppData/Local/Google/Chrome/User Data", "AppData/Local/Packages/Mozilla.Firefox_abc", "AppData/Roaming/Mozilla/Firefox" }.Select(x => f.Real(t[x])), f.Saved().Order(StringComparer.Ordinal));
+        foreach (var no in new[] { ".", "AppData", "AppData/Local", "AppData/Local/Packages", "AppData/Local/Google/Chrome/User Data/Default" }) Assert.True(f.HoldsSecrets(t[no]), no);
+        foreach (var yes in new[] { "code", "code/app", "AppData/Local/Packages/Other.App_abc", ".ssh", "AppData/Local/Google/Chrome/Application" }) Assert.False(f.HoldsSecrets(t[yes]), yes);
+    }
+
+    [Fact]
+    public void What_picked_folders_mean_is_said_as_it_is()
+    {
+        Assert.Equal("It can change files only in these. It can still read others.", Parts.InFolders(Parts.Terminal));
+        Assert.Equal("It reads and changes files in these. For any other it asks you.", Parts.InFolders(Parts.Files));
     }
 
     [Theory]
@@ -344,6 +367,19 @@ public class OutputTests
     [InlineData("Enter PIN: ", true)]
     [InlineData("password: ok\r\nPS C:\\> ", false)]
     [InlineData("Name: ", false)]
+    [InlineData("? Enter one-time password: ", true)]
+    [InlineData("ana@example.com's password: ", true)]
+    [InlineData("❯ Password: ", true)]
+    [InlineData("Password: ****", true)]
+    [InlineData("Enter password", true)]
+    [InlineData("Passwort für ana: ", true)]
+    [InlineData("mot de passe : ", true)]
+    [InlineData("パスワード：", true)]
+    [InlineData("Enter your API key: ", true)]
+    [InlineData("PS C:\\code> echo password:", false)]
+    [InlineData("ana@pc:~/code$ echo token:", false)]
+    [InlineData("Enter file in which to save the key (C:\\Users\\ana/.ssh/id_ed25519): ", false)]
+    [InlineData("Downloading token-service 30%", false)]
     public void A_question_for_a_password_is_noticed(string printed, bool secret) => Assert.Equal(secret, Runner.WantsSecret(printed));
 
     [Fact]
