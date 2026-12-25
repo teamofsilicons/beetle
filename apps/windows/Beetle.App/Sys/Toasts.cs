@@ -27,34 +27,39 @@ public static class Toasts
 
     private static string Tag(string key) => Places.Hash(key)[..32];
 
-    private static void Show(ToastContentBuilder b, string tag, string group, DateTimeOffset? until = null)
+    /// <summary>This Windows has no notifications at all.</summary>
+    public static bool None => _dead;
+
+    /// <param name="how">Quiet, it goes to Windows' list of notifications only: nothing comes up, and nothing sounds.</param>
+    private static void Show(ToastContentBuilder b, string tag, string group, DateTimeOffset? until = null, Loud? how = null)
     {
         if (_dead) return;
-        try { b.Show(t => { t.Tag = Tag(tag); t.Group = group; if (until is { } u) t.ExpirationTime = u; }); } catch (Exception e) when (Fails(e)) { }
+        if (how is { Sound: false }) b.AddAudio(null, silent: true);
+        try { b.Show(t => { t.Tag = Tag(tag); t.Group = group; t.SuppressPopup = how is { Popup: false }; if (until is { } u) t.ExpirationTime = u; }); } catch (Exception e) when (Fails(e)) { }
     }
 
     private static void Gone(string tag, string group) { if (_dead) return; try { ToastNotificationManagerCompat.History.Remove(Tag(tag), group); } catch (Exception e) when (Fails(e)) { } }
     /// <summary>The chat is on screen now: what was said of it goes.</summary>
-    public static void Clear(string key) { _said.Remove(key); Gone(key, "chat"); }
+    public static void Clear(string key) { _said.Remove(key); Gone(key, "chat"); Gone(key, "unsent"); }
+    /// <summary>It was read, here or on another of their devices.</summary>
+    public static void Read(string key) { if (_said.ContainsKey(key)) Clear(key); }
+
+    /// <summary>What Windows still shows of chats that have nothing unread goes, also what an earlier Beetle left there.</summary>
+    public static void Sweep(IReadOnlyCollection<string> unread)
+    {
+        foreach (var k in _said.Keys.Where(k => !unread.Contains(k)).ToList()) _said.Remove(k);
+        if (_dead) return;
+        var stay = unread.Select(Tag).ToHashSet();
+        try { foreach (var t in ToastNotificationManagerCompat.History.GetHistory()) if (t.Group == "chat" && !stay.Contains(t.Tag)) ToastNotificationManagerCompat.History.Remove(t.Tag, "chat"); } catch (Exception e) when (Fails(e)) { }
+    }
     public static void ClearAll() { _said.Clear(); if (_dead) return; try { ToastNotificationManagerCompat.History.Clear(); } catch (Exception e) when (Fails(e)) { } }
 
     // ---------- messages ----------
 
     private static readonly Dictionary<string, List<string>> _said = [];
 
-    /// <summary>One event of the feed. A chat that is muted, open in front, or not theirs yet says nothing.</summary>
-    public static void Fed(J ev)
-    {
-        if (ev.Type != "message" || ev.So("key") is not { } key || !Here.Hub.Prefs.On("notify", true)) return;
-        var e = new Entry(ev["entry"]);
-        if (!Worth(e, key, Here.Repo.Item(key), Here.Repo.Focused, Here.Hub.Foreground, Here.Repo.Muted(key))) return;
-        _ = Message(key, e);
-    }
-
-    internal static bool Worth(Entry e, string key, RailItem? item, string? focused, bool foreground, bool muted) =>
-        e.Bubbly && !e.Mine && !e.Changed && !muted && item?.Request != true && !(foreground && focused == key);
-
-    private static async Task Message(string key, Entry e)
+    /// <summary>One message, of a chat that isn't in front of them (Core/Attention.cs decides).</summary>
+    public static async void Message(string key, Entry e, Loud how)
     {
         var item = Here.Repo.Item(key);
         var chat = item?.Title ?? e.From?.Label ?? "Beetle";
@@ -66,7 +71,7 @@ public static class Toasts
         all.Add(words);
         if (all.Count > 4) all.RemoveAt(0);
         var face = await Face(who);
-        if (Here.Hub.Foreground && Here.Repo.Focused == key) return;
+        if (!Here.Hub.Attention.Still(key)) { Read(key); return; }
         var b = new ToastContentBuilder().AddArgument("chat", key).AddText(chat, hintMaxLines: 1);
         // Two lines of words are all Windows has: the newest, and those before it.
         if (all.Count > 1) b.AddText(string.Join("\n", all.SkipLast(1)));
@@ -74,8 +79,8 @@ public static class Toasts
         if (face is not null) b.AddAppLogoOverride(new Uri(face), ToastGenericAppLogoCrop.Default);
         b.AddInputTextBox("reply", $"Message {who.FirstName}");
         b.AddButton(new ToastButton().SetContent("Send").SetTextBoxId("reply").AddArgument("do", "reply").AddArgument("chat", key).AddArgument("to", e.Id).SetBackgroundActivation());
-        if (!Here.Hub.Prefs.On("notify_sound", true)) b.AddAudio(null, silent: true);
-        Show(b, key, "chat", DateTimeOffset.Now.AddDays(2));
+        if (!Here.Hub.Prefs.On("notify_sound", true)) how = how with { Sound = false };
+        Show(b, key, "chat", DateTimeOffset.Now.AddDays(2), how);
     }
 
     /// <summary>Someone's face as a file, which is the only way Windows takes one.</summary>
@@ -157,8 +162,11 @@ public static class Toasts
         }
         if (t is null) return;
         _items[id] = i;
-        Show(t, id, "item");
+        // Only on this PC can they allow what is asked of it: said aloud wherever they are.
+        Show(t, id, "item", null, Here.Hub.Attention.Now(i.S("kind") == "access" && i.Said("target") is { } at && at == Here.Pc.Target));
     }
+    /// <summary>Answered on another device, or gone.</summary>
+    public static void ItemGone(string id) { _items.Remove(id); Gone(id, "item"); }
 
     private static readonly Dictionary<string, J> _items = [];
     private static J ItemOf(string id) => _items.GetValueOrDefault(id) ?? J.Null;
@@ -175,7 +183,7 @@ public static class Toasts
             case "reply" when Of("chat") is { } key:
                 if (typed.IsBlank()) return;
                 if (await Here.Hub.Outbox.Send(key, typed!)) { Here.Repo.ReadHere(key); _said.Remove(key); }
-                else Show(new ToastContentBuilder().AddArgument("chat", key).AddText("Not sent yet").AddText(Words.Clip(typed!, 200)), key, "chat");
+                else Show(new ToastContentBuilder().AddArgument("chat", key).AddText("Not sent yet").AddText(Words.Clip(typed!, 200)), key, "unsent");
                 return;
             case "answer" when Of("ring") is { } ring: Here.Shell.Raise(); Here.Calls.Answer(ring, Of("video") is not null); return;
             case "take" when Of("offer") is { } offer: Here.Shell.Raise(); Here.Calls.Take(offer); return;

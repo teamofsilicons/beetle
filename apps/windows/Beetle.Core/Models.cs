@@ -326,6 +326,12 @@ public sealed record History(List<Entry> Entries, Live? Live, Blocked? Blocked, 
     public History(J j) : this(j.List("entries", x => new Entry(x)), j.Opt("live", x => new Live(x)), j.Opt("blocked", x => new Blocked(x)), j.Said("older")) { }
 }
 
+/// <summary>What a silicon is at now, whoever it is for, in a few words that are ready to show: "Reading a file". Never which file, or for whom.</summary>
+public sealed record Doing(string Say, string? Since)
+{
+    public static Doing? Of(J j) => j.Said("say") is { } say ? new(Words.Clip(say.ReplaceLineEndings(" ").Trim(), 60), j.So("since")) : null;
+}
+
 public sealed record SiliconSpec(J Raw)
 {
     public string Handle => Raw.S("handle");

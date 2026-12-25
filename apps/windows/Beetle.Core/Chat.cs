@@ -178,7 +178,7 @@ public sealed class Chat
     private DateTimeOffset _lastTyping = DateTimeOffset.MinValue;
     private string? _pageFirst;
     private int _read;
-    private bool _blockedSaid, _refresh, _syncing, _again, _delayed;
+    private bool _blockedSaid, _refresh, _peeked, _syncing, _again, _delayed;
 
     public string? Cid => Item?.Cid ?? (Silicon ? null : Key[2..]);
     public string Title => Item?.Title.OrNull() ?? Info?.Title.OrNull() ?? Spec?.Name ?? Key[2..];
@@ -225,7 +225,7 @@ public sealed class Chat
         Loading = true;
         SyncDraft();
         Repo.Fed += OnFeed;
-        _ = Load();
+        _ = Load(true);
         _ = Follow(open.Token);
         _ = Silicon ? LoadSpec() : LoadInfo();
         _ = Interface.Load();
@@ -257,7 +257,7 @@ public sealed class Chat
         if (!Visible) return;
         SyncDraft();
         Repo.Focus(Key, Cid);
-        if (!Loading || _refresh) _ = Load();
+        if (!Loading || _refresh || _peeked) _ = Load(true);
     }
 
     private async Task Every12(CancellationToken ct)
@@ -273,18 +273,20 @@ public sealed class Chat
 
     // ---------- reading ----------
 
-    public async Task Load()
+    /// <param name="looked">They opened it, or came back to it. Read again for any other reason it stays as unread as it was.</param>
+    public async Task Load(bool looked = false)
     {
         Loading = true;
+        _peeked = !(looked && _hub.Attention.InFront);
         var version = ++_read;
         var last = Entries.LastOrDefault()?.Id;
         try
         {
-            var h = new History(await Api.Get($"{Base}/chat"));
+            var h = new History(await Api.Get($"{Base}/chat{(_peeked ? "?peek=1" : "")}"));
             if (version != _read) return;
             Loading = false;
             // A live arrival or deletion overtook this answer: read again from the new end.
-            if (Entries.LastOrDefault()?.Id != last && last is not null) { _ = Again(); Tell(Part.Thread); return; }
+            if (Entries.LastOrDefault()?.Id != last && last is not null) { _ = Again(looked); Tell(Part.Thread); return; }
             Take(h.Entries, true, h.Older);
             _refresh = false;
             if (Silicon) { Live = h.Live; if (!_blockedSaid) Blocked = h.Blocked; }
@@ -296,16 +298,16 @@ public sealed class Chat
             if (version != _read) return;
             Loading = false;
             if (Entries.Count == 0) Problem = e.Saying;
-            if (e.Soft) { _refresh = true; _ = Again(); }
+            if (e.Soft) { _refresh = true; _ = Again(looked); }
         }
         Tell(Part.Thread | Part.Live | Part.Header);
     }
 
-    private async Task Again()
+    private async Task Again(bool looked)
     {
         var at = _read;
         await Task.Delay(TimeSpan.FromSeconds(4));
-        if (Visible && at == _read) await Load();
+        if (Visible && at == _read) await Load(looked);
     }
 
     private async Task LoadSpec()

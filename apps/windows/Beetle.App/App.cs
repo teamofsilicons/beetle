@@ -120,7 +120,12 @@ public sealed class App(Places places, string[] args) : Application
         Toasts.Start();
         Look.Reached("notifications");
 
-        hub.Repo.Fed += ev => { Toasts.Fed(ev); if (ev.Type is "phone" or "computer") _ = pc.Reread(); };
+        hub.Desk = new Desk();
+        hub.Attention.Tell += Toasts.Message;
+        hub.Attention.Ping += Soft.Play;
+        hub.Attention.Read += Toasts.Read;
+        hub.Attention.Sweep += Toasts.Sweep;
+        hub.Repo.Fed += ev => { if (ev.Type is "phone" or "computer") _ = pc.Reread(); };
         hub.Repo.SignedOut += Ended;
         SignInPage.SignedAgain += Talk.OpenWindow.Renewed;
         Here.Calls.Rang += r => { if (!hub.Foreground) Toasts.Ringing(r); };
@@ -128,6 +133,7 @@ public sealed class App(Places places, string[] args) : Application
         Here.Calls.Offered += o => { if (!hub.Foreground) Toasts.Offered(o); };
         Here.Calls.OfferEnded += Toasts.OfferGone;
         pc.Arrived += Toasts.Arrived;
+        pc.Over += Toasts.ItemGone;
         pc.RuleFired += r => { if (r["notify"].IsObject) Toasts.Arrived(J.Obj(("id", $"r_{Guid.NewGuid():N}"), ("kind", "notify"), ("silicon", r["who"]), ("title", r["notify"].S("title")), ("text", r["notify"].S("text")), ("chat", $"s:{r.S("handle")}"))); };
         pc.Runner.Asked += i => { AskWindow.Open(i); Native.Flash(Here.Shell); };
         pc.Changed += () => { Hand.Watch(pc.Runner.Running.Count > 0); Awake.Look(); WidgetWindow.Follow(); };
@@ -141,6 +147,7 @@ public sealed class App(Places places, string[] args) : Application
         MainWindow = shell;
         if (args.Contains("--quiet")) shell.WindowState = WindowState.Minimized;
         shell.Show();
+        Desk.Watch(shell, () => hub.Attention.Look());
         Look.Reached("its window");
         if (hub.Prefs["hotkey"].Text is { Length: > 0 } hot) HotKey.Set(hot);
         _ = Here.Updates.Keep(_ends.Token);
@@ -153,6 +160,7 @@ public sealed class App(Places places, string[] args) : Application
     public static void Began()
     {
         Here.Repo.StartFeed();
+        Here.Hub.Attention.Start();
         Here.Pc.Start();
         WhoRings();
         _ = Here.Hub.Access.Load(true);
@@ -206,8 +214,36 @@ public sealed class App(Places places, string[] args) : Application
         if (files.Count > 0) SendFiles.Take(files);
     }
 
-    private void Locks(object s, SessionSwitchEventArgs e) { if (e.Reason is SessionSwitchReason.SessionLock or SessionSwitchReason.SessionUnlock) { PcFacts.Locked = e.Reason == SessionSwitchReason.SessionLock; Dispatcher.BeginInvoke(() => _ = Here.Pc.Register()); } }
-    private void Wakes(object s, PowerModeChangedEventArgs e) { if (e.Mode == PowerModes.Resume) Dispatcher.BeginInvoke(async () => { await Task.Delay(2000); Here.Hub.Outbox.Online(); WhoRings(); if (Here.Repo.SignedIn) await Here.Repo.Load(); }); }
+    private void Locks(object s, SessionSwitchEventArgs e)
+    {
+        if (!Desk.Switched(e.Reason)) return;
+        Dispatcher.BeginInvoke(() => { Here.Hub.Attention.Look(); if (e.Reason is SessionSwitchReason.SessionLock or SessionSwitchReason.SessionUnlock) _ = Here.Pc.Register(); });
+    }
+
+    private void Wakes(object s, PowerModeChangedEventArgs e)
+    {
+        if (e.Mode == PowerModes.Suspend)
+        {
+            Desk.Asleep = true;
+            // What comes from here on was missed, whenever the line is found to be gone.
+            Dispatcher.Invoke(() => { Here.Hub.Attention.Dropped(); Here.Hub.Attention.Look(); });
+            // A moment for the word to leave: Windows waits for this, two seconds at most.
+            Thread.Sleep(300);
+        }
+        if (e.Mode != PowerModes.Resume) return;
+        Desk.Asleep = false;
+        Dispatcher.BeginInvoke(async () =>
+        {
+            // The line from before the night is gone, though nobody has said so yet.
+            Here.Repo.StopFeed();
+            await Task.Delay(2000);
+            Here.Hub.Outbox.Online();
+            WhoRings();
+            if (!Here.Repo.SignedIn) return;
+            Here.Repo.Reconnect();
+            await Here.Repo.Load();
+        });
+    }
 
     protected override void OnExit(ExitEventArgs e)
     {
@@ -215,9 +251,9 @@ public sealed class App(Places places, string[] args) : Application
         SystemEvents.SessionSwitch -= Locks;
         SystemEvents.PowerModeChanged -= Wakes;
         Here.Pc.Stop();
-        // A call that is on is left, and its camera is off, before Beetle is gone; not for longer than two seconds.
+        // A call that is on is left, and its camera is off, and Beetle knows that nobody is here, before it is gone; not for longer than two seconds.
         var f = new DispatcherFrame();
-        Task.WhenAny(Here.Calls.Close(), Task.Delay(2000)).ContinueWith(_ => f.Continue = false, TaskScheduler.Default);
+        Task.WhenAny(Task.WhenAll(Here.Calls.Close(), Here.Repo.SignedIn ? Here.Hub.Attention.Leave() : Task.CompletedTask), Task.Delay(2000)).ContinueWith(_ => f.Continue = false, TaskScheduler.Default);
         Dispatcher.PushFrame(f);
         Here.Hub.Dispose();
         if (Shots is not null) e.ApplicationExitCode = Look.Failed || Broke.Count > 0 ? 1 : 0;

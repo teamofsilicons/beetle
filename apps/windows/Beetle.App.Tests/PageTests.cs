@@ -21,15 +21,26 @@ public class PageTests
         public bool Older;
         /// <summary>How often the Home's lists were asked for.</summary>
         public int Lists;
+        /// <summary>What the phone does while they are at a computer.</summary>
+        public string Phone = "waits";
+        /// <summary>Whether they have a phone with Beetle.</summary>
+        public bool HasPhone = true;
+        public readonly List<J> Asked = [];
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage q, CancellationToken ct)
         {
             var (m, path) = (q.Method.Method, q.RequestUri!.AbsolutePath);
             if (Older) return new(HttpStatusCode.NotFound) { Content = new StringContent("""{"error":{"code":"not_found","message":"There is nothing here."}}""") };
             if (path == "/api/home") return Said("""{"ready":true,"providers":[{"id":"claude","plugin":"claude-code","name":"Claude","ready":true,"accounts":[{"id":"a1","name":"Claude Max #1","connected":true}]}]}""");
             if (path == "/api/home/routing") { Lists++; return Said("""{"models":[{"address":"claude/opus/latest","label":"Claude Opus","name":"opus"}],"categories":[{"id":"fast","label":"Fast","models":["claude/opus/latest"],"revision":"r1"},{"id":"code","label":"Good at code","models":[],"revision":"r2"},{"id":"research","label":"Research","models":["gpt/sol/latest","claude/opus/latest"],"revision":"r3"}]}"""); }
+            if (path == "/api/home/connect")
+            {
+                Asked.Add(J.Parse(await q.Content!.ReadAsByteArrayAsync(ct))!);
+                return Said("""{"step":{"account":"a7","kind":"form","id":"st1","fields":[{"name":"key","label":"API key","placeholder":"sk-…","secret":true,"required":true}]}}""");
+            }
+            if (m == "PUT" && path == "/api/phone/attention") Phone = (J.Parse(await q.Content!.ReadAsByteArrayAsync(ct)) ?? J.Null).S("phone");
             if (m == "PUT" && path == "/api/phone/access/silicons/scout")
                 foreach (var (k, v) in (J.Parse(await q.Content!.ReadAsByteArrayAsync(ct)) ?? J.Null).Fields) if (v.Text is "yes" or "ask") Access[k] = v.Text;
-            var seen = J.Obj(("devices", J.Arr([J.Obj(("id", "ref1"), ("name", "This PC"), ("computer", true), ("this", true)), J.Obj(("id", "ref2"), ("name", "Ana’s iPhone"), ("platform", "ios"))])),
+            var seen = J.Obj(("attention", J.Obj(("phone", Phone))), ("devices", J.Arr([J.Obj(("id", "ref1"), ("name", "This PC"), ("computer", true), ("this", true)), .. HasPhone ? [J.Obj(("id", "ref2"), ("name", "Ana’s iPhone"), ("platform", "ios"))] : Array.Empty<J>()])),
                 ("silicons", J.Arr([J.Obj(("id", "si:scout"), ("handle", "scout"), ("name", "Scout"), ("uuid", "u-1"), ("access", J.Obj(Access.Select(x => KeyValuePair.Create(x.Key, (J)x.Value!)))))])),
                 ("requests", J.Arr([J.Obj(("id", "q1"), ("silicon", Scout.Json), ("caps", J.Texts([Parts.Screen])), ("why", "To see what the installer says."))])));
             return Said(seen.ToString());
@@ -107,6 +118,93 @@ public class PageTests
         Assert.InRange(house.Lists, 2, 3);
         Assert.Contains("Add a model", Words(w));
         Proof.Keep(w, "home-kinds");
+    });
+
+    [Fact]
+    public void Quieting_the_phone_is_one_switch_and_is_kept_by_beetle() => With(async (house, pc, w) =>
+    {
+        var was = Here.Updates;
+        Here.Updates = new Updates(Here.Hub, 1);
+        try
+        {
+            w.Content = new SettingsPage();
+            await Until(() => Find<Switch>(w, "quiet-phone") is not null, "the switch");
+            var s = Find<Switch>(w, "quiet-phone")!;
+            Assert.True(s.IsChecked);
+            Assert.Contains("Quiet my phone while I’m at a computer", Words(w));
+            Proof.Keep(w, "settings-notifications");
+            s.IsChecked = false;
+            s.RaiseEvent(new(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            await Until(() => house.Phone == "always" && pc.State["attention"].S("phone") == "always", "that it is kept");
+            Assert.False(Find<Switch>(w, "quiet-phone")!.IsChecked);
+
+            // Changed on another device, it is changed here.
+            house.Phone = "waits";
+            await pc.Reread();
+            Assert.True(Find<Switch>(w, "quiet-phone")!.IsChecked);
+            // The page is drawn again as soon as a newer Beetle was looked for, and keeps it.
+            var page = Find<FrameworkElement>(w, "sign-out");
+            await Here.Updates.Look();
+            Assert.NotSame(page, Find<FrameworkElement>(w, "sign-out"));
+            Assert.True(Find<Switch>(w, "quiet-phone")!.IsChecked);
+            // With no phone there is nothing to quiet.
+            house.HasPhone = false;
+            await pc.Reread();
+            w.UpdateLayout();
+            Assert.Null(Find<Switch>(w, "quiet-phone"));
+        }
+        finally { (w.Content as IDisposable)?.Dispose(); w.Content = null; Here.Updates = was; }
+    });
+
+    [Fact]
+    public void An_account_that_can_be_connected_in_several_ways_asks_which() => With(async (house, _, w) =>
+    {
+        var pi = new Provider(J.Parse("""
+            {"id":"pi","plugin":"pi","name":"Pi","known":false,"ready":true,"accounts":[],"ways":[
+             {"slot":"openai","method":"device_code","name":"OpenAI / Codex Device Code"},{"slot":"openai","method":"oauth","name":"OpenAI / Codex (OAuth)"},
+             {"slot":"openrouter","method":"api_key","name":"OpenRouter API Key"},{"slot":"copilot","method":"oauth","name":"GitHub Copilot (OAuth)"},{"slot":"ollama","method":"local","name":"Local Ollama Server"}]}
+            """)!);
+        ConnectWay? picked = null;
+        w.Width = 460; w.Height = 420;
+        w.Content = new Border { Padding = new(20), Child = ConnectSheet.Ways(pi.Choices, x => picked = x) };
+        w.UpdateLayout();
+        Assert.Contains("ChatGPT subscription", Words(w));
+        Assert.Null(Find<FrameworkElement>(w, "way:openai:oauth"));
+        Proof.Keep(w, "connect-ways");
+        Find<Press>(w, "way:openrouter:api_key")!.RaiseEvent(new(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        Assert.Equal("OpenRouter key", picked?.Words);
+
+        var c = new Connecting(Here.Api, pi, null, picked);
+        var (box, off) = ConnectSheet.Steps(c, () => { }, () => { });
+        w.Content = new Border { Padding = new(20), Child = box };
+        await c.Start();
+        await Until(() => Find<PasswordBox>(w, "field:key") is not null, "the field for the key");
+        Assert.Contains("OpenRouter key", Words(w));
+        Assert.Equal(("api_key", "openrouter"), (house.Asked.Single().S("method"), house.Asked[0].S("slot")));
+        Proof.Keep(w, "connect-key");
+        off();
+    });
+
+    [Fact]
+    public void A_silicon_at_work_has_a_blue_mark_that_breathes() => With(async (_, _, w) =>
+    {
+        var a = new Avatar(Scout, 48);
+        w.Content = new StackPanel { Children = { a } };
+        await Task.Delay(100);
+        a.State(Skin.Good, new Doing("Reading a file", null));
+        Assert.Equal((true, SystemParameters.ClientAreaAnimation), a.Works);
+        Assert.Equal("Reading a file", a.ToolTip);
+        a.State(Skin.Good, new Doing("Using git", null));
+        Assert.Equal("Using git", a.ToolTip);
+        a.State(Skin.Good, null);
+        Assert.Equal((false, false), a.Works);
+        Assert.Same(Skin.Good, a.Dot);
+        Assert.Null(a.ToolTip);
+        // Off the screen nothing moves.
+        a.State(Skin.Good, new Doing("Thinking", null));
+        w.Content = null;
+        await Until(() => !a.Works.Moves, "that it stands still");
+        Assert.True(a.Works.At);
     });
 
     [Fact]

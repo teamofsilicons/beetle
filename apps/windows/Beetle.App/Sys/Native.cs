@@ -73,17 +73,39 @@ public static class Hand
     private static uint _id;
     // When a hand last pressed something in Beetle; 0 after anything else.
     private static long _at;
+    // When a hand last did anything at all, and when a program last did as if it were one.
+    private static long _real, _made;
+    private static void Did(bool made) => Interlocked.Exchange(ref made ? ref _made : ref _real, Environment.TickCount64);
+
+    /// <summary>
+    /// Seconds since a hand last did anything on this PC. Windows' own count takes what a program sends for input
+    /// too: where that is all it saw, it goes by the last that was a hand's.
+    /// </summary>
+    public static double Idle
+    {
+        get
+        {
+            var i = new Win.LASTINPUT { Size = 8 };
+            if (!Win.GetLastInputInfo(ref i)) return 0;
+            var now = Environment.TickCount64;
+            var last = now - unchecked(Win.GetTickCount() - i.Time);
+            if (last <= Interlocked.Read(ref _made) + 200) last = Interlocked.Read(ref _real);
+            return Math.Max(0, now - last) / 1000.0;
+        }
+    }
 
     private static bool Ours(IntPtr hwnd) => Win.GetWindowThreadProcessId(hwnd, out var p) != 0 && p == Environment.ProcessId;
     private static void Seen(bool made, bool ours) => Interlocked.Exchange(ref _at, !made && ours ? Environment.TickCount64 : 0);
 
     private static IntPtr MouseSeen(int code, IntPtr w, IntPtr l)
     {
-        // Buttons, not movement. In the flags, bit 0: made by a program; bit 1: by one with fewer rights.
+        // In the flags, bit 0: made by a program; bit 1: by one with fewer rights.
+        if (code >= 0) Did((Marshal.ReadInt32(l, 12) & 3) != 0);
+        // A press is a button, not movement.
         if (code >= 0 && (int)w is 0x201 or 0x202 or 0x204 or 0x205) Seen((Marshal.ReadInt32(l, 12) & 3) != 0, Ours(Win.WindowFromPoint(new() { X = Marshal.ReadInt32(l), Y = Marshal.ReadInt32(l, 4) })));
         return CallNextHookEx(0, code, w, l);
     }
-    private static IntPtr KeySeen(int code, IntPtr w, IntPtr l) { if (code >= 0) Seen((Marshal.ReadInt32(l, 8) & 0x12) != 0, Ours(Win.GetForegroundWindow())); return CallNextHookEx(0, code, w, l); }
+    private static IntPtr KeySeen(int code, IntPtr w, IntPtr l) { if (code >= 0) Did((Marshal.ReadInt32(l, 8) & 0x12) != 0); if (code >= 0) Seen((Marshal.ReadInt32(l, 8) & 0x12) != 0, Ours(Win.GetForegroundWindow())); return CallNextHookEx(0, code, w, l); }
 
     /// <summary>On while anything of a silicon's runs here.</summary>
     public static void Watch(bool on)
@@ -91,6 +113,7 @@ public static class Hand
         if (on == _thread is not null) return;
         if (!on) { PostThreadMessageW(_id, 0x12, 0, 0); _thread = null; return; }
         Interlocked.Exchange(ref _at, 0);
+        Interlocked.Exchange(ref _real, Environment.TickCount64 - (long)(Idle * 1000));
         var ready = new ManualResetEventSlim();
         _thread = new Thread(() =>
         {

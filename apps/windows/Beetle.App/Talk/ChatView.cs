@@ -37,6 +37,7 @@ public sealed class ChatView : Grid, IThread
         chat.Arrived += _ => Thread.Arrived();
         chat.Ran += Ran;
         chat.Interface.Said += Say.Line_;
+        Here.Repo.DoingChanged += Does;
         DragEnter += Over;
         DragOver += Over;
         DragLeave += (_, _) => _drop.Show(false);
@@ -74,7 +75,7 @@ public sealed class ChatView : Grid, IThread
     }
 
     public void Start() { Chat.Start(); Films(); Thread.Refresh(); this.Later(Composer.Focus_, DispatcherPriority.ContextIdle); }
-    public void Close() { Chat.Changed -= OnChat; Chat.Ran -= Ran; Chat.Interface.Said -= Say.Line_; _panel?.Sheet.Close(); Composer.Close(); Chat.Stop(); Player.Stop(); }
+    public void Close() { Chat.Changed -= OnChat; Chat.Ran -= Ran; Chat.Interface.Said -= Say.Line_; Here.Repo.DoingChanged -= Does; _panel?.Sheet.Close(); Composer.Close(); Chat.Stop(); Player.Stop(); }
 
     private void Over(object s, DragEventArgs e)
     {
@@ -113,17 +114,34 @@ public sealed class ChatView : Grid, IThread
 
     public static (string Words, Brush Dot)? StateOf(string? state) => state switch
     {
-        null or "" => null, "running" => ("Active", Skin.Good), "starting" => ("Starting…", Skin.Warn), "paused" => ("Paused", Skin.Faint), "stopped" => ("Stopped", Skin.Faint), "crashed" or "error" or "failed" => ("Stopped working", Skin.Bad),
+        null or "" => null, "running" => ("Online", Skin.Good), "starting" => ("Starting…", Skin.Warn), "paused" => ("Paused", Skin.Faint), "stopped" => ("Stopped", Skin.Faint), "crashed" or "error" or "failed" => ("Stopped working", Skin.Bad),
         _ => (char.ToUpperInvariant(state[0]) + state[1..], Skin.Faint),
     };
+
+    // What it is at changes every few seconds: only its dot and these words are drawn again for it.
+    private Avatar? _face;
+    private TextBlock? _under;
+    private void Does(string handle) { if (handle == Chat.Handle) How(); }
+
+    private void How()
+    {
+        var c = Chat;
+        var state = c.Silicon ? StateOf(c.State) : null;
+        // Answering this carbon, its steps are in the chat already; what it does otherwise is in Beetle's own few words.
+        var doing = c.Silicon && Can("activity") ? Here.Repo.DoingOf(c.Handle, c.State) : null;
+        if (c.Live is not null) doing = new Doing("Working", null);
+        if (_under is not null) _under.Text = c.Typing.Names.Count > 0 && !c.Group ? "Typing…" : c.Live is not null ? "Working" : c.Disconnected ? "Connecting…" : doing?.Say ?? state?.Words ?? (c.Group && c.Info is { } i ? $"{i.Members.Count(m => !m.Deleted)} people" : c.Who.Id);
+        _face?.State(Can("status") ? state?.Dot : null, Can("status") ? doing : null);
+    }
 
     private void Head()
     {
         var c = Chat;
-        var state = c.Silicon ? StateOf(c.State) : null;
-        var under = c.Typing.Names.Count > 0 && !c.Group ? "Typing…" : c.Live is { } l ? (Can("activity") ? Lines.LiveWords(l) : null) ?? "Working…" : c.Disconnected ? "Connecting…" : state?.Words ?? (c.Group && c.Info is { } i ? $"{i.Members.Count(m => !m.Deleted)} people" : c.Who.Id);
+        _face = Can("avatar") ? new Avatar(c.Who, 36) : null;
+        _under = Can("status") ? Tiny("").Id("chat-state") : null;
+        How();
         var custom = c.Interface.Now;
-        var who = Tap(Row(11, Can("avatar") ? new Avatar(c.Who, 36) { Dot = Can("status") ? c.Live is not null ? Skin.Accent : state?.Dot : null } : null, Col(0, Text(c.Title, 16, null, FontWeights.SemiBold, false), Can("status") ? Tiny(under) : null).At(v: VerticalAlignment.Center)), () => Side("info"), 10, new(7, 5, 12, 5)).Called($"About {c.Title}").Id("chat-title");
+        var who = Tap(Row(11, _face, Col(0, Text(c.Title, 16, null, FontWeights.SemiBold, false), _under).At(v: VerticalAlignment.Center)), () => Side("info"), 10, new(7, 5, 12, 5)).Called($"About {c.Title}").Id("chat-title");
         var acts = Row(1);
         var own = custom.At("header").ToList();
         var room = _wide == 1 ? 1 : 4;

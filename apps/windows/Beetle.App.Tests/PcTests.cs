@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using System.Windows.Automation;
 using System.Windows.Automation.Peers;
 using Beetle.App.Ui;
+using Microsoft.Win32;
 using Switch = Beetle.App.Ui.Switch;
 
 namespace Beetle.App.Tests;
@@ -119,6 +120,58 @@ public class PcTests
     }
 
     [Fact]
+    public void What_a_silicon_types_is_not_the_person()
+    {
+        _ = Pc.One;
+        Hand.Watch(true);
+        try
+        {
+            // As after a while without a hand: a silicon types, twice, and nobody is taken to be back.
+            var before = Hand.Idle;
+            Thread.Sleep(1500);
+            for (var i = 0; i < 2; i++) { keybd_event(0x7E, 0, 0, 0); keybd_event(0x7E, 0, 2, 0); Thread.Sleep(700); }
+            Assert.InRange(Hand.Idle, before + 2.5, before + 6);
+        }
+        finally { Hand.Watch(false); }
+        Assert.True(Hand.Idle >= 2.5, $"{Hand.Idle}");
+    }
+
+    [Fact]
+    public void The_lock_the_screen_and_another_user_each_come_and_go()
+    {
+        var d = new Desk();
+        Assert.False(d.Away);
+        try
+        {
+            Assert.True(Desk.Switched(SessionSwitchReason.SessionLock));
+            Assert.True(d.Away);
+            Desk.Switched(SessionSwitchReason.ConsoleDisconnect);
+            Desk.Switched(SessionSwitchReason.ConsoleConnect);
+            Assert.True(d.Away);                  // back at the lock
+            Desk.Switched(SessionSwitchReason.SessionUnlock);
+            Assert.False(d.Away);
+            Desk.Switched(SessionSwitchReason.RemoteDisconnect);
+            Assert.True(d.Away);
+            Desk.Switched(SessionSwitchReason.RemoteConnect);
+            Assert.False(d.Away);
+            Assert.False(Desk.Switched(SessionSwitchReason.SessionLogon));
+        }
+        finally { Desk.Locked = Desk.Elsewhere = false; }
+    }
+
+    [Fact]
+    public void The_soft_sound_is_two_quiet_notes()
+    {
+        var wav = Soft.Notes();
+        using var r = new NAudio.Wave.WaveFileReader(new MemoryStream(wav));
+        Assert.Equal((44100, 16, 1), (r.WaveFormat.SampleRate, r.WaveFormat.BitsPerSample, r.WaveFormat.Channels));
+        Assert.InRange(r.TotalTime.TotalSeconds, 0.45, 0.55);
+        var loudest = 0f;
+        while (r.ReadNextSampleFrame() is { } f) loudest = Math.Max(loudest, Math.Abs(f[0]));
+        Assert.InRange(loudest, 0.03f, 0.2f);
+    }
+
+    [Fact]
     public void The_sign_in_is_sealed_for_this_account()
     {
         var s = new DpapiSeal();
@@ -166,17 +219,5 @@ public class PcTests
         Assert.Equal(new DateTime(2026, 12, 25, 7, 0, 0), Clocks.Next(A("07:00", "fri"), monday)!.Value.LocalDateTime);
         Assert.Equal(monday.AddMinutes(25), Clocks.Next(J.Obj(("timer", 1500)), monday));
         Assert.Null(Clocks.Next(J.Obj(("time", "7 o’clock")), monday));
-    }
-
-    [Fact]
-    public void Which_messages_notify()
-    {
-        Entry E(string role = "other", bool changed = false) => new(J.Obj(("id", "1"), ("role", role), ("text", "Hi"), ("changed", changed)));
-        Assert.True(Toasts.Worth(E(), "d:1", null, null, false, false));
-        Assert.False(Toasts.Worth(E(), "d:1", null, "d:1", true, false));
-        Assert.True(Toasts.Worth(E(), "d:1", null, "d:1", false, false));
-        Assert.False(Toasts.Worth(E(), "d:1", null, null, false, true));
-        Assert.False(Toasts.Worth(E(changed: true), "d:1", null, null, false, false));
-        Assert.False(Toasts.Worth(E("user"), "d:1", null, null, false, false));
     }
 }

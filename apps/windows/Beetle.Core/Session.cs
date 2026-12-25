@@ -128,7 +128,7 @@ public sealed class Prefs
         }
     }
 
-    private static readonly string[] OfTheAccount = ["me", "rail", "features", "inbox_seq", "recording_consent", "ask_key", "desktop_widgets", "rules", "phone", Access.Kept];
+    private static readonly string[] OfTheAccount = ["me", "rail", "features", "inbox_seq", "inbox_up", "recording_consent", "ask_key", "desktop_widgets", "rules", "phone", Access.Kept];
     public void ClearForSignOut() { foreach (var k in OfTheAccount) this[k] = J.Null; }
 }
 

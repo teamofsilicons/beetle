@@ -45,17 +45,13 @@ public sealed class PcFacts : IPcFacts
     {
         Win.GetSystemPowerStatus(out var p);
         var battery = p.Flag != 128 && p.Percent <= 100 ? p.Percent / 100.0 : (double?)null;
-        var last = new Win.LASTINPUT { Size = 8 };
-        Win.GetLastInputInfo(ref last);
         if (apps && (_apps is null || DateTime.Now - _appsAt > TimeSpan.FromMinutes(10))) { _appsAt = DateTime.Now; _apps ??= []; Task.Run(() => _apps = WindowsPc.Installed().Select(a => a.Name).Distinct().ToList()); }
         return J.Obj(("tz", Zone), ("locale", System.Globalization.CultureInfo.CurrentUICulture.Name), ("battery", battery), ("charging", battery is null ? null : p.Ac == 1), ("low_power", p.Saver == 1), ("wifi", Wifi()), ("network", Network), ("os", "Windows"), ("model", Model),
-            ("dark", (Reg(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme") as int?) == 0), ("screen_on", !Locked), ("idle_s", (Win.GetTickCount() - last.Time) / 1000), ("volume", Volume()), ("apps", apps && _apps is { Count: > 0 } a ? J.Texts(a) : null));
+            ("dark", (Reg(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme") as int?) == 0), ("screen_on", !Desk.Locked && !Desk.Dark), ("idle_s", (int)Hand.Idle), ("volume", Volume()), ("apps", apps && _apps is { Count: > 0 } a ? J.Texts(a) : null));
     }
 
     /// <summary>The zone by the name the rest of the world uses: Windows has its own.</summary>
     public static string Zone { get { var z = TimeZoneInfo.Local.Id; return TimeZoneInfo.TryConvertWindowsIdToIanaId(z, out var iana) ? iana : z; } }
-
-    internal static bool Locked { get; set; }
 
     private static string? Network
     {

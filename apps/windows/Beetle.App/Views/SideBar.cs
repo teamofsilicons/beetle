@@ -34,14 +34,23 @@ public sealed class SideBar : Grid
         _head = Row(4).Pad(12, 11, 9, 8);
         _scroll = Scroll(_list.Pad(7, 0, 7, 10));
         Children.Add(Col(0, _head, _find.Pad(12, 0), new ScrollViewer { Content = _chips.Pad(12, 8, 12, 8), HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false }.With(SideWheel), _scroll.Grow(), new Border { BorderBrush = Skin.Line, BorderThickness = new(0, 1, 0, 0), Child = _foot.Pad(8, 6) }));
-        Loaded += (_, _) => { Off(); Here.Repo.RailChanged += Draw; Here.Repo.InvitationsChanged += Draw; Here.Repo.MeChanged += Head; Here.Pc.Changed += Foot; Head(); Draw(); };
+        Loaded += (_, _) => { Off(); Here.Repo.RailChanged += Draw; Here.Repo.DoingChanged += Does; Here.Repo.InvitationsChanged += Draw; Here.Repo.MeChanged += Head; Here.Pc.Changed += Foot; Head(); Draw(); };
         Unloaded += (_, _) => Off();
         SizeChanged += (_, _) => { if (_slim != ActualWidth < 290) { _slim = !_slim; Foot(); } };
         // "3 min" goes on by itself.
         Media.Every(TimeSpan.FromSeconds(45), this, Draw);
     }
 
-    private void Off() { Here.Repo.RailChanged -= Draw; Here.Repo.InvitationsChanged -= Draw; Here.Repo.MeChanged -= Head; Here.Pc.Changed -= Foot; }
+    // Only its dot: the list isn't drawn again for what a silicon does.
+    private void Does(string handle) { foreach (var i in Here.Repo.Items) if (i.Handle == handle && _faces.TryGetValue(i.Key, out var f)) How(f.Face, f.Row, i); }
+    private static void How(Avatar face, FrameworkElement row, RailItem i)
+    {
+        var doing = i.IsSilicon ? Here.Repo.DoingOf(i.Handle, i.State) : null;
+        face.State(i.IsSilicon ? ChatView.StateOf(i.State)?.Dot : null, doing);
+        System.Windows.Automation.AutomationProperties.SetHelpText(row, doing?.Say ?? "");
+    }
+
+    private void Off() { Here.Repo.RailChanged -= Draw; Here.Repo.DoingChanged -= Does; Here.Repo.InvitationsChanged -= Draw; Here.Repo.MeChanged -= Head; Here.Pc.Changed -= Foot; }
     private static void SideWheel(ScrollViewer s) => s.PreviewMouseWheel += (_, e) => { s.ScrollToHorizontalOffset(s.HorizontalOffset - e.Delta / 2.0); e.Handled = true; };
 
     public void Find() { _find.Focus(); _find.SelectAll(); }
@@ -118,6 +127,7 @@ public sealed class SideBar : Grid
     // ---------- the list ----------
 
     private readonly Dictionary<string, (string Is, UIElement Row)> _rows = [];
+    private readonly Dictionary<string, (Avatar Face, FrameworkElement Row)> _faces = [];
 
     private void Draw()
     {
@@ -156,7 +166,7 @@ public sealed class SideBar : Grid
             _list.Children.Insert(Math.Min(n, _list.Children.Count), rows[n]);
         }
         while (_list.Children.Count > rows.Count) _list.Children.RemoveAt(_list.Children.Count - 1);
-        foreach (var gone in _rows.Keys.Except(items.Select(i => i.Key).Concat(repo.Invitations.Select(i => "i:" + i.Key)).Append("away")).ToList()) _rows.Remove(gone);
+        foreach (var gone in _rows.Keys.Except(items.Select(i => i.Key).Concat(repo.Invitations.Select(i => "i:" + i.Key)).Append("away")).ToList()) { _rows.Remove(gone); _faces.Remove(gone); }
     }
 
     private UIElement Keep(string key, string sign, Func<UIElement> make)
@@ -169,11 +179,11 @@ public sealed class SideBar : Grid
 
     private FrameworkElement Line(RailItem i, bool on, string? draft)
     {
-        var state = i.IsSilicon ? ChatView.StateOf(i.State) : null;
+        var face = new Avatar(i.Who, 42);
         var words = i.Unfinished ? "Not finished. Press to go on." : draft is not null ? draft : i.Last is { } l ? (l.Mine ? "You: " : i.IsGroup && l.From is { } f ? f.FirstName + ": " : "") + l.Text.ReplaceLineEndings(" ") : i.Asks ? "Wants to chat" : i.IsSilicon ? "Say hello" : "";
         var under = Emoji.Line(words, 13.5, i.Unread > 0 && !i.Muted ? Skin.Second : Skin.Soft);
         if (draft is not null) under.Inlines.InsertBefore(under.Inlines.FirstInline ?? Added(under), new System.Windows.Documents.Run("Draft: ") { Foreground = Skin.Accent });
-        var row = Tap(Row(11, new Avatar(i.Who, 42) { Dot = state?.Dot },
+        var row = Tap(Row(11, face,
             Col(2, Row(5, Text(i.Name, 15, null, i.Unread > 0 ? FontWeights.SemiBold : FontWeights.Medium, false).Grow(), i.Muted ? Icon("bell-slash", 13, Skin.Faint) : null, i.Pin is not null ? Icon("push-pin", 13, Skin.Faint) : null, Tiny(When.Short(i.Last?.At ?? i.At))),
                 Row(6, under.Grow(), i.Asks ? Badge("New", Skin.AccentStrong, Skin.AccentSoft) : null, i.Unread > 0 ? Round(Text(i.Unread > 99 ? "99+" : $"{i.Unread}", 11.5, Skin.White, FontWeights.SemiBold, false).Middle(), i.Muted ? Skin.Faint : Skin.Accent, 7, new(5, 1, 5, 1)).With(b => b.MinWidth = 19) : null)).Grow().At(v: VerticalAlignment.Center)).Pad(9, 8), () => _shell.OpenChat(i.Key), 12)
             .Called($"{i.Name}{(i.Unread > 0 ? $", {i.Unread} new" : "")}. {words}").Id("chat:" + i.Key);
@@ -182,6 +192,8 @@ public sealed class SideBar : Grid
         row.ContextMenuOpening += (_, e) => { row.ContextMenu = MenuOf(i); row.ContextMenu.PlacementTarget = row; row.ContextMenu.IsOpen = true; e.Handled = true; };
         row.MouseDoubleClick += (_, _) => ChatWindow.Open(i.Key);
         Drag(row, i);
+        _faces[i.Key] = (face, row);
+        How(face, row, i);
         return row;
         static System.Windows.Documents.Inline Added(TextBlock t) { var r = new System.Windows.Documents.Run(""); t.Inlines.Add(r); return r; }
     }

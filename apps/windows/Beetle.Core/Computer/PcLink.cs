@@ -276,14 +276,45 @@ public sealed class PcLink
         _hub.Prefs["inbox_seq"] = seq;
         // What was there before this PC joined is not news.
         if (after is null) return;
-        foreach (var i in r["items"].Items) Arrived?.Invoke(i);
+        await StillUp();
+        foreach (var i in r["items"].Items)
+        {
+            // Answered on another device already, or meant for one.
+            if (i["answered"].IsObject || i.Said("target") is { } t && t != Target) continue;
+            _hub.Prefs["inbox_up"] = J.Obj(_hub.Prefs["inbox_up"].Fields.Append(KeyValuePair.Create(i.S("id"), J.Obj(("seq", i["seq"]), ("kind", i.S("kind"))))).DistinctBy(x => x.Key).TakeLast(40));
+            Arrived?.Invoke(i);
+        }
         if (r["items"].Items.Count == 50) await Inbox();
     }
 
+    /// <summary>One that was shown here needs nobody any more: answered on another device, or gone.</summary>
+    public event Action<string>? Over;
+
+    // What this PC shows of it, also since an earlier start: Windows keeps a notification longer than Beetle runs.
+    private async Task StillUp()
+    {
+        var up = _hub.Prefs["inbox_up"].Fields;
+        if (up.Count == 0) return;
+        var there = State["requests"].Items.Select(q => q.S("id")).ToHashSet();
+        var asked = up.Where(x => x.Value.S("kind") != "access").ToDictionary(x => x.Key, x => x.Value.Lo("seq") ?? 0);
+        for (var from = asked.Values.DefaultIfEmpty(0).Min() - 1; asked.Count > 0;)
+        {
+            var r = await _hub.Api.Get($"/api/phone/inbox?after={from}&device={Device.Enc()}");
+            foreach (var i in r["items"].Items.Where(i => !i["answered"].IsObject)) there.Add(i.S("id"));
+            if (r["items"].Items.Count < 50 || r.Lo("seq") is not { } seq || seq <= from) break;
+            from = seq;
+        }
+        foreach (var id in up.Keys.Where(id => !there.Contains(id))) { Down(id); Over?.Invoke(id); }
+    }
+    private void Down(string id) { if (_hub.Prefs["inbox_up"].Fields.ContainsKey(id)) _hub.Prefs["inbox_up"] = J.Obj(_hub.Prefs["inbox_up"].Fields.Where(x => x.Key != id)); }
+
     public Task Tell(params J[] events) => Quietly(_hub.Api.Post("/api/phone/events", J.Obj(("device", Device), ("events", J.Arr(events)))));
     /// <summary>Their answer to a silicon's question, or that they put it away.</summary>
-    public Task AnswerAsk(string id, string? choice, bool typed = false) =>
-        Tell(J.Obj(("id", $"an-{id}"), ("kind", "answer"), ("answer", id), ("choice", choice), ("typed", typed ? true : null), ("dismissed", choice is null ? true : null), ("at", When.Iso())));
+    public Task AnswerAsk(string id, string? choice, bool typed = false)
+    {
+        Down(id);
+        return Tell(J.Obj(("id", $"an-{id}"), ("kind", "answer"), ("answer", id), ("choice", choice), ("typed", typed ? true : null), ("dismissed", choice is null ? true : null), ("at", When.Iso())));
+    }
 
     public Task TapWidget(string key, string button) => Tell(J.Obj(("id", $"wt-{Guid.NewGuid():N}"), ("kind", "widget"), ("widget", key), ("button", button), ("at", When.Iso())));
     public Task TickWidget(string key, string row, bool on) => Tell(J.Obj(("id", $"wt-{Guid.NewGuid():N}"), ("kind", "widget"), ("widget", key), ("row", row), ("checked", on), ("at", When.Iso())));

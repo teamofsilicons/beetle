@@ -20,7 +20,8 @@ public sealed class SiliconPage : Page_
         _m = new SiliconSettings(Here.Hub, handle);
         Body.Child = Col(0, _bar, _tabs, _in);
         void Status(string h) { if (h == handle) _ = _m.Load(); }
-        While(() => { _m.Changed += Draw; _m.Said += Say.Line_; Here.Repo.SiliconChanged += Status; }, () => { _m.Changed -= Draw; _m.Said -= Say.Line_; Here.Repo.SiliconChanged -= Status; });
+        void Does(string h) { if (h == handle && _tab == "general") _how?.Invoke(); }
+        While(() => { _m.Changed += Draw; _m.Said += Say.Line_; Here.Repo.SiliconChanged += Status; Here.Repo.DoingChanged += Does; }, () => { Here.Repo.DoingChanged -= Does; _m.Changed -= Draw; _m.Said -= Say.Line_; Here.Repo.SiliconChanged -= Status; });
         _in.Child = new Dots { HorizontalAlignment = HorizontalAlignment.Center, Margin = new(0, 50, 0, 0) };
         _ = _m.Load();
     }
@@ -66,6 +67,9 @@ public sealed class SiliconPage : Page_
 
     // ---------- general ----------
 
+    /// <summary>What it is at now, drawn alone: the page isn't, for that.</summary>
+    private Action? _how;
+
     private FrameworkElement General(SiliconSpec s)
     {
         var name = new Box { Text = s.Name, MaxLength = 60 }.Done(v => { if (v.Trim().Length > 0) _ = _m.Rename(v); }, true);
@@ -73,6 +77,9 @@ public sealed class SiliconPage : Page_
         var on = s.State is "running" or "starting";
         var paused = s.State == "paused";
         var state = ChatView.StateOf(s.State) ?? ("Stopped", Skin.Faint);
+        var (dot, words) = (Round(null, state.Item2, 5).Wide(9).Tall(9).At(v: VerticalAlignment.Center), Text(state.Item1, 14.5, null, FontWeights.Medium).Id("how"));
+        _how = () => { var doing = Here.Repo.DoingOf(_handle, s.State); (dot.Background, words.Text) = (doing is null ? state.Item2 : Skin.Accent, doing?.Say ?? state.Item1); };
+        _how();
         Press Act(string words, string icon, string what) => Btn(words, Kind.Second, icon).Does(() => _m.Act(what));
         return Col(0,
             Row(22, Col(8, new Avatar(s.Who, 96).Middle(), Btn("Change", Kind.Quiet).With(b => b.Click += (_, _) => Menu(
@@ -80,7 +87,7 @@ public sealed class SiliconPage : Page_
                     s.Who.Photo is not null ? Item("Use its pixel face", "user-square", () => _ = _m.NoPhoto()) : null).Open(b))).Top(),
                 Col(14, Col(5, Small("Name"), name), Col(5, Small("About"), about)).Grow()),
             Section("How it is"),
-            Card(Row(10, Round(null, state.Item2, 5).Wide(9).Tall(9).At(v: VerticalAlignment.Center), Col(0, Text(state.Item1, 14.5, null, FontWeights.Medium), s.Raw["status"].Said("lastError") is { } bad && s.State != "running" ? Small(bad, Skin.Warn) : null).Grow(),
+            Card(Row(10, dot, Col(0, words, s.Raw["status"].Said("lastError") is { } bad && s.State != "running" ? Small(bad, Skin.Warn) : null).Grow(),
                 on ? Act("Restart", "arrow-clockwise", "restart") : null, on ? Act("Pause", "pause", "pause") : paused ? Act("Go on", "play", "resume") : Act("Start", "play", "start"), on || paused ? Act("Stop", "stop", "stop") : null).Pad(14, 10, 10, 10)),
             Section("Removing it"),
             Card(ListRow($"Remove {s.Name}", "It’s stopped and taken out of your Home.", "trash", click: Remove, danger: true)));
@@ -184,7 +191,8 @@ public sealed class SiliconPage : Page_
             files.Child = all.Count == 0 ? Small("No files.") : Choice([.. all.Select(f => (f, f))], null, Read, "Choose a file").Left();
         });
         return Col(0, Card(Fact("Id", s.Id), Fact("Looked after by", s.Owner), Fact("Its minds", string.Join(", ", r["isis"].Items.Select(i => i.S("name")))), Fact("Apps", string.Join(", ", r.Strings("apps").Select(Creating.AppName))), Fact("Created", When.Exact(r.Said("createdAt"))),
-                Fact("Last restarted", When.Exact(r.Said("deployedAt"))), Fact("How it is", ChatView.StateOf(s.State)?.Words), r["status"].Said("streamUrl") is { } url ? ListRow("Watch it work", "On Silicon Stream", "broadcast", click: () => Web.Open(url)) : null),
+                Fact("Last restarted", When.Exact(r.Said("deployedAt"))), Fact("How it is", ChatView.StateOf(s.State)?.Words), r["status"].Said("streamUrl") is { } url ? ListRow("Watch it work", "Everything it does, only for you", "broadcast", click: () => Web.Open(url)) : null,
+                r["status"].Said("activityUrl") is { } open ? ListRow("See when it’s at work", "For everyone: only that it reads a file or uses git, never which or for whom", "users", click: () => Web.Open(open)).Id("activity") : null),
             Section("Its files"), Col(10, files, file));
     }
 

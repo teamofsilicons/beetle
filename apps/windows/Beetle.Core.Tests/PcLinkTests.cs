@@ -150,4 +150,48 @@ public class PcLinkTests
         await link.Reread();
         Assert.True(link.May.Off);
     });
+
+    [Fact]
+    public void Every_change_says_that_this_PC_asks_for_it() => With(async (link, a, t) =>
+    {
+        a.Beetle.On("POST", "/api/phone/requests/*", _ => a.Seen(false));
+        await link.Allow(Scout, Parts.Terminal, new Grant(Level.Ask, []));
+        await link.Allow(Scout, "notify");
+        await link.Take(Scout, Parts.Terminal);
+        await link.SetOff(true);
+        await link.Answer(J.Obj(("id", "q1"), ("silicon", Scout.Json), ("caps", J.Texts([Parts.Files]))), "never");
+        var asked = a.Beetle.Heard.Where(h => h.Method is "PUT" or "POST" && (h.Path.StartsWith("/api/phone/access/") || h.Path.StartsWith("/api/phone/requests/"))).ToList();
+        Assert.Equal(5, asked.Count);
+        Assert.All(asked, h => { Assert.Equal(link.Device, h.Body.S("from")); Assert.True(h.Body["device"].IsNull, h.Path); });
+    });
+
+    [Fact]
+    public void What_was_answered_elsewhere_is_taken_away_here() => With(async (link, a, t) =>
+    {
+        List<J> box = [];
+        J One(string id, int seq, string kind, params (string, J?)[] more) => J.Obj([("id", id), ("seq", seq), ("kind", kind), ("title", id), .. more]);
+        a.Beetle.On("GET", "/api/phone/inbox*", q =>
+        {
+            Assert.Contains($"device={link.Device}", q.Path);
+            var after = int.Parse(System.Text.RegularExpressions.Regex.Match(q.Path, "after=(-?[0-9]+)").Groups[1].Value);
+            return J.Obj(("seq", box.Count == 0 ? 100 : 106), ("items", J.Arr(box.Where(i => i.I("seq") > after))));
+        });
+        List<string> came = [], over = [];
+        link.Arrived += i => came.Add(i.S("id"));
+        link.Over += over.Add;
+        await link.Reread();                       // from here on it is news
+        box.AddRange([One("ask", 102, "ask"), One("done", 103, "ask", ("answered", J.Obj(("choice", "Yes")))), One("theirs", 104, "ask", ("target", "ref2")), One("note", 105, "notify", ("target", "ref1")), One("mine", 106, "ask")]);
+        await link.Reread();
+        Assert.Equal(["ask", "note", "mine"], came);
+        Assert.Empty(over);
+        await link.AnswerAsk("mine", "Yes");       // answered here: its notification goes by the press itself
+        box[0] = box[0].With("answered", J.Obj(("choice", "No")));
+        await link.Reread();
+        Assert.Equal(["ask"], over);
+        box.RemoveAll(i => i.S("id") == "note");
+        await link.Reread();
+        Assert.Equal(["ask", "note"], over);
+        await link.Reread();
+        Assert.Equal((3, 2), (came.Count, over.Count));
+    });
 }

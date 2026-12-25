@@ -70,6 +70,19 @@ their picture fills it and the controls go away after a while; made small, it st
 
 Build machines have no camera. The app's tests have a made-up one, which is in the tests and not in the app.
 
+## Notifications
+
+One place tells them of what is new: the one they used last. Beetle's server picks it (`server/attention.js`);
+`Beetle.Core/Attention.cs` is this app's half, `Sys/Desk.cs` what it asks of Windows, `Sys/Toasts.cs` what Windows shows.
+
+- **Whether they are here** is said every half minute, and at once when that changes: a hand moved something in the last ten minutes,
+  and the PC is not locked, asleep, dark or somebody else's. What a silicon clicks or types is not a hand. Then Beetle says how loud to be.
+- **Quiet** means Windows' list of notifications only: nothing comes up and nothing sounds. What waits for a press on this very PC is said
+  aloud wherever they are, and calls always ring.
+- **A chat left open at an empty desk** stays unread, with one soft sound. The next touch reads it.
+- **What was read anywhere** goes from Windows' list, also what an earlier run left there. After a break they are told once of what came in it.
+- "Quiet my phone while I'm at a computer" in Settings is the person's, not this PC's.
+
 ## A new version
 
 1. Raise `Version` and `BeetleVersionCode` in `Directory.Build.props`.

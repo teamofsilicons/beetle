@@ -12,8 +12,36 @@ public sealed class SettingsPage : Page_
     {
         Draw();
         While(() => Here.Updates.Changed += Draw, () => Here.Updates.Changed -= Draw);
+        While(() => Here.Pc.Changed += Phone, () => Here.Pc.Changed -= Phone);
         While(() => SignInPage.SignedAgain += ReadAccess, () => SignInPage.SignedAgain -= ReadAccess);
         ReadAccess();
+        // It may have been changed on another device.
+        _ = Here.Pc.Reread();
+    }
+
+    // ---------- the phone, while they are at a computer ----------
+
+    private readonly Border _phone = new();
+    private Switch? _waits;
+    private bool _changing;
+
+    /// <summary>For the person, not for this PC. Only where there is a phone with Beetle to be quiet.</summary>
+    private void Phone()
+    {
+        var a = Here.Pc.State["attention"];
+        if (!a.IsObject || Here.Pc.State["devices"].Items.All(d => d.B("computer"))) { _phone.Child = null; _waits = null; return; }
+        if (_changing) return;
+        var on = a.S("phone") != "always";
+        if (_waits is not null) { _waits.IsChecked = on; return; }
+        _waits = Toggle(on, async to =>
+        {
+            _changing = true;
+            try { await Here.Api.Put("/api/phone/attention", J.Obj(("phone", to ? "waits" : "always"))); await Here.Pc.Reread(); }
+            catch (ApiError e) { Say.Line(e.Saying); }
+            _changing = false;
+            Phone();
+        }, "Quiet my phone while I’m at a computer").Id("quiet-phone");
+        _phone.Child = Card(ListRow("Quiet my phone while I’m at a computer", "Your phone stays quiet while you’re at a computer. What you haven’t read reaches it when you leave.", "device-mobile", null, _waits)).Pad(0, 10, 0, 0);
     }
 
     private static FrameworkElement Pref(string key, bool usual, string title, string? about, string icon, Action<bool>? also = null) =>
@@ -27,7 +55,7 @@ public sealed class SettingsPage : Page_
             Card(ListRow(me?.Name ?? "", me?.Id, null, new Avatar(me?.Who ?? new Who("", ""), 40), Btn("Sign out", Kind.Second, null, SignOut).Id("sign-out"))),
             Section("Notifications"),
             Card(Pref("notify", true, "Show new messages", null, "bell"), Pref("notify_words", true, "Show what they say", "Off: only who wrote.", "text-aa"), Pref("notify_sound", true, "Play a sound", null, "speaker-high"),
-                ListRow("Windows’ own settings for Beetle", null, "arrow-square-out", click: () => Settings_.Open("ms-settings:notifications"))),
+                ListRow("Windows’ own settings for Beetle", null, "arrow-square-out", click: () => Settings_.Open("ms-settings:notifications"))), _phone,
             Section("On this PC"),
             Card(ListRow("Open Beetle when Windows starts", "It starts small, in the taskbar.", "power", null, Toggle(Startup.On, on => Startup.On = on, "Open Beetle when Windows starts")),
                 ListRow("Keep the PC awake while a silicon works on it", null, "coffee", null, Toggle(Here.Hub.Prefs.On("awake", true), on => { Here.Hub.Prefs["awake"] = on; Awake.Look(); }, "Keep awake")),
@@ -37,6 +65,7 @@ public sealed class SettingsPage : Page_
             More("Advanced", Advanced),
             Row(10, Small($"Beetle {Here.Version}").Grow(), u.Ready is not null ? Small("A newer one is ready, above.") : Btn("Look for updates", Kind.Quiet).Does(async () => { await u.Look(); if (u.Ready is null) Say.Line(u.Problem ?? "This is the newest one."); })).Pad(4, 26, 0, 0));
         Apps();
+        Phone();
     }
 
     private FrameworkElement Advanced()

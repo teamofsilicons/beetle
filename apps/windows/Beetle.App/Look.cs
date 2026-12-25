@@ -161,6 +161,18 @@ internal static class Look
         Say_("user", me, "Yes please 🙌");
         await Shot("chat");
         Must(chat.Entries.Count(e => e.Id.StartsWith("look-", StringComparison.Ordinal)) == 3, "what arrives is shown", log);
+        await Part_("at work", log, async () =>
+        {
+            var was = Here.Repo.Item(key)!.State;
+            void State(string? s) => Here.Repo.OnFeed(J.Obj(("type", "status"), ("handle", "scout-look"), ("status", J.Obj(("state", s)))));
+            State("running");
+            Here.Repo.OnFeed(J.Obj(("type", "doing"), ("handle", "scout-look"), ("doing", J.Obj(("say", "Using git"), ("since", When.Iso(DateTimeOffset.UtcNow))))));
+            await Shot("chat-at-work");
+            Must(Under(shell).OfType<Avatar>().Count(a => a.Works.At && a.ToolTip is "Using git") >= 2 && Said("chat-state") == "Using git", "a silicon at work says so in the list and over its chat", log);
+            State(was);
+            await Settle();
+            Must(!Under(shell).OfType<Avatar>().Any(a => a.Works.At), "and no longer once it isn't", log);
+        });
         chat.Typed("/", 1);
         await Shot("chat-commands");
         chat.Typed("", 0);

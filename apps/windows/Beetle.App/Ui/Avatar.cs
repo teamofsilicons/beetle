@@ -1,4 +1,5 @@
 using System.Windows.Automation;
+using System.Windows.Media.Animation;
 
 namespace Beetle.App.Ui;
 
@@ -19,13 +20,38 @@ public sealed class Avatar : FrameworkElement
         VerticalAlignment = VerticalAlignment.Center;
         SnapsToDevicePixels = true;
         AutomationProperties.SetName(this, who.Label);
-        Loaded += (_, _) => Ask();
+        Loaded += (_, _) => { Ask(); Breathe(true); };
+        Unloaded += (_, _) => Breathe(false);
         Ask();
     }
 
     public Who Who { get => _who; set { if (_who == value) return; _who = value; _photo = null; _asked = null; Ask(); InvalidateVisual(); } }
-    /// <summary>A small mark at its corner: here, working, stopped.</summary>
+    /// <summary>A small mark at its corner: here, stopped.</summary>
     public Brush? Dot { get => _dot; set { if (_dot == value) return; _dot = value; InvalidateVisual(); } }
+
+    /// <summary>How a silicon is: its mark, and at work what it does, as its tip. The mark is blue then and breathes, unless Windows' animations are off.</summary>
+    public void State(Brush? dot, Doing? doing)
+    {
+        ToolTip = doing?.Say;
+        if (doing is null) { Breathe(false); _blue = null; Dot = dot; return; }
+        if (_blue is not null) return;
+        Dot = _blue = Skin.Accent.CloneCurrentValue();
+        Breathe(true);
+    }
+
+    // Its own, so that it can move while the others stay. Still while it isn't on screen.
+    private Brush? _blue;
+    private void Breathe(bool on)
+    {
+        if (_blue is null || on && (!IsLoaded || !SystemParameters.ClientAreaAnimation)) return;
+        if (!on) { _blue.BeginAnimation(Brush.OpacityProperty, null); return; }
+        var breath = new DoubleAnimation(1, 0.35, TimeSpan.FromSeconds(1.1)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut } };
+        // Slow enough for few frames: a list of them costs next to nothing.
+        Timeline.SetDesiredFrameRate(breath, 15);
+        _blue.BeginAnimation(Brush.OpacityProperty, breath);
+    }
+    /// <summary>Whether its mark says that it is at work, and whether that mark moves.</summary>
+    internal (bool At, bool Moves) Works => (_blue is not null, _blue?.HasAnimatedProperties == true);
 
     private double Radius => _size * 0.29;
 

@@ -21,8 +21,12 @@ public sealed class Hub : IDisposable
     public event Action<string>? Said;
     /// <summary>Whether Beetle's window is in front now.</summary>
     public bool Foreground { get; set; }
+    /// <summary>What this computer knows of who is in front of it.</summary>
+    public IDesk Desk { get; set; } = new AnyDesk();
+    /// <summary>Who is here, what there is to tell them of, and how loudly.</summary>
+    public Attention Attention { get; }
 
-    public Hub(Places places, ISeal seal, string server, string version = "dev", HttpMessageHandler? handler = null)
+    public Hub(Places places, ISeal seal, string server, string version = "dev", HttpMessageHandler? handler = null, Func<DateTimeOffset>? clock = null)
     {
         Places = places;
         Seal = seal;
@@ -30,6 +34,7 @@ public sealed class Hub : IDisposable
         Prefs = new Prefs(places);
         Api = new Api(Session, server, version, handler);
         Drafts = new Drafts(places, Session);
+        Attention = new Attention(this, clock);
         Repo = new Repo(this);
         Chats = new Chats(this);
         Outbox = new Outbox(this);
@@ -40,7 +45,7 @@ public sealed class Hub : IDisposable
     public void Say(string text) => Said?.Invoke(text);
     public void Say(Exception e) { if (e is not OperationCanceledException) Said?.Invoke(Saying.Of(e)); }
 
-    public void Dispose() { Repo.StopFeed(); Chats.ForgetAll(); Api.Dispose(); }
+    public void Dispose() { Repo.StopFeed(); Attention.Forget(); Chats.ForgetAll(); Api.Dispose(); }
 }
 
 public enum Filter { All, Requests, Unread, Groups, Silicons, Carbons }
@@ -139,8 +144,9 @@ public sealed class Repo(Hub hub)
         hub.Session.Clear();
         hub.Prefs.ClearForSignOut();
         hub.Chats.ForgetAll();
+        hub.Attention.Forget();
         Me = null; _railRead++; Items = []; Hidden = []; _pendingPreviews.Clear(); Loaded = false; Problem = null;
-        Invitations = []; Home = null; Silicons = []; Features = Features.None; Focused = null; _onScreenCid = null;
+        Invitations = []; Home = null; Silicons = []; Features = Features.None; Focused = null; _onScreenCid = null; _doings.Clear();
         SignedOut?.Invoke();
     }
 
@@ -190,6 +196,7 @@ public sealed class Repo(Hub hub)
                 Hidden = r.Hidden;
                 hub.Prefs["rail"] = J.Obj(("dm", r.Dm), ("items", WithoutDrafts(j["items"])), ("hidden", WithoutDrafts(j["hidden"])));
                 hub.Chats.RefreshDrafts(Items.Concat(Hidden));
+                hub.Attention.Listed(r);
             }
             Loaded = true;
             Problem = null;
@@ -251,6 +258,23 @@ public sealed class Repo(Hub hub)
         return items.Where(i => Fits(i) && (words.Length == 0 || $"{i.Title} {i.AccountId} {i.Last?.Text}".ToLowerInvariant().Contains(words))).ToList();
     }
 
+    // ---------- who is at work ----------
+
+    // Whoever it is for, as the feed last said it. A Beetle from before there was this says nothing.
+    private readonly Dictionary<string, Doing> _doings = [];
+    /// <summary>What a silicon does now changed. Apart from the list, which isn't drawn again for it.</summary>
+    public event Action<string>? DoingChanged;
+
+    /// <summary>What it is at, while it runs; null when it is at nothing, or nobody said.</summary>
+    public Doing? DoingOf(string? handle, string? state) => state == "running" && handle is not null ? _doings.GetValueOrDefault(handle) : null;
+
+    private void Does(string handle, Doing? now)
+    {
+        if (_doings.GetValueOrDefault(handle) == now) return;
+        if (now is null) _doings.Remove(handle); else _doings[handle] = now;
+        DoingChanged?.Invoke(handle);
+    }
+
     public string? DraftPreview(RailItem item) => _pendingPreviews.TryGetValue(item.Key, out var local) ? local.OrNull() : item.DraftPreview;
 
     /// <summary>A change made here wins over the list until Beetle has it.</summary>
@@ -289,19 +313,17 @@ public sealed class Repo(Hub hub)
         _ = Follow();
         async Task Follow()
         {
-            var dropped = false;
             try
             {
-                await foreach (var ev in Api.Stream($"/api/feed?tab={Tab}", stop.Token))
+                await foreach (var ev in Api.Stream($"/api/feed?tab={Tab}&says=1", stop.Token))
                 {
                     if (stop.IsCancellationRequested || owner != hub.Session.Current) return;
-                    if (ev.Type == Api.Dropped) { dropped = true; Connected = false; RailChanged?.Invoke(); continue; }
+                    if (ev.Type == Api.Dropped) { _dropped = true; Connected = false; hub.Attention.Dropped(); RailChanged?.Invoke(); continue; }
                     if (ev.Type == Api.Opened)
                     {
                         Connected = true;
-                        if (dropped) { hub.Chats.ResumeDrafts(); hub.Outbox.Later(); }
-                        dropped = false;
-                        await FocusNow(_onScreenCid);
+                        if (_dropped) { hub.Chats.ResumeDrafts(); hub.Outbox.Later(); }
+                        _dropped = false;
                     }
                     OnFeed(ev);
                 }
@@ -310,7 +332,10 @@ public sealed class Repo(Hub hub)
         }
     }
 
+    private bool _dropped;
     public void StopFeed() { _feed?.Cancel(); _feed = null; Connected = false; }
+    /// <summary>The PC slept: the line from before is gone, though nobody has said so yet.</summary>
+    public void Reconnect() { StopFeed(); _dropped = true; StartFeed(); }
 
     /// <summary>One event of the feed. (Open to tests, which have no server to say it.)</summary>
     public void OnFeed(J ev)
@@ -318,6 +343,7 @@ public sealed class Repo(Hub hub)
         switch (ev.Type)
         {
             case "hello":
+                _ = Greet();
                 _ = LoadRail();
                 _ = LoadInvitations();
                 break;
@@ -338,20 +364,41 @@ public sealed class Repo(Hub hub)
                 break;
             case "status" when ev.So("handle") is { } h:
                 Change($"s:{h}", i => i with { State = ev["status"].So("state") });
+                if (ev["status"].Fields.ContainsKey("doing")) Does(h, Doing.Of(ev["status"]["doing"]));
                 if (Silicon(h) is { } s) Took(new SiliconSpec(s.Raw.Merge(J.Obj(("status", ev["status"])))));
                 break;
+            // The whole set, on every new stream: what isn't in it is over.
+            case "doings":
+                foreach (var gone in _doings.Keys.Where(k => !ev["doings"].Fields.ContainsKey(k)).ToList()) Does(gone, null);
+                foreach (var (who, now) in ev["doings"].Fields) Does(who, Doing.Of(now));
+                break;
+            case "doing" when ev.So("handle") is { } at: Does(at, Doing.Of(ev["doing"])); break;
             case "message" when ev.So("key") is { } key && ev["entry"].IsObject:
                 // The list's own item arrives as `rail` too; until then the newest line moves the chat up.
                 var e = new Entry(ev["entry"]);
                 if (e.Bubbly && !e.Changed && Items.FirstOrDefault(i => i.Key == key) is { } it && string.CompareOrdinal(e.At ?? "", it.Last?.At ?? "") >= 0)
                     Upsert(it with
                     {
-                        Unread = e.Mine || (key == Focused && hub.Foreground) ? it.Unread : it.Unread + 1,
+                        Unread = e.Mine || (hub.Attention.Knows ? ev.B("seen") : hub.Attention.OnScreen(key)) ? it.Unread : it.Unread + 1,
                         Last = new Last(e.Text.IsBlank() ? e.Label : e.Text, e.At, e.From, e.Mine), At = e.At ?? it.At,
                     });
                 break;
         }
+        hub.Attention.Heard(ev);
         Fed?.Invoke(ev);
+    }
+
+    // First who is here, then the chat on screen: one left open at an empty desk is not read by it.
+    private int _greets;
+    private bool _greeting;
+    private async Task Greet()
+    {
+        var mine = ++_greets;
+        _greeting = true;
+        await hub.Attention.Opened();
+        if (mine != _greets) return;
+        _greeting = false;
+        await FocusNow(_onScreenCid);
     }
 
     /// <summary>Which chat is on screen: Beetle marks what arrives there read, and nothing notifies for it.</summary>
@@ -363,7 +410,15 @@ public sealed class Repo(Hub hub)
         _ = FocusNow(cid);
     }
 
-    private async Task FocusNow(string? cid) { try { await Api.Post($"/api/feed/{Tab}/focus", J.Obj(("cid", cid ?? J.Null))); } catch (ApiError) { } }
+    /// <summary>The screen was locked or went off, or they are back: the chat on it is nobody's meanwhile.</summary>
+    public Task Refocus() => FocusNow(_onScreenCid);
+
+    private async Task FocusNow(string? cid)
+    {
+        if (_greeting) return;
+        if (hub.Desk.Away) cid = null;
+        try { await Api.Post($"/api/feed/{Tab}/focus", J.Obj(("cid", cid ?? J.Null))); } catch (ApiError) { }
+    }
 
     public void ReadHere(string key) { if (Items.Any(i => i.Key == key && i.Unread != 0)) Change(key, i => i with { Unread = 0 }); }
 
