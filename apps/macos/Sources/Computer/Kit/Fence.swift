@@ -37,6 +37,8 @@ struct Fence: Sendable {
         p.append("(deny signal)")
         p.append("(allow signal (target same-sandbox))")
         p.append("(deny mach-lookup (global-name \(Self.quoted(Proc.markName(mark)))))")
+        // What the person copied, a password perhaps, is for the clipboard part, which looks at how it is marked.
+        p.append("(deny mach-lookup (global-name-prefix \"com.apple.pasteboard\") (global-name-prefix \"com.apple.pboard\"))")
         if !mayAutomate { p.append("(deny lsopen)"); p.append("(deny appleevent-send)") }
         let agents = [Paths.home + "/Library/LaunchAgents", "/Library/LaunchAgents", "/Library/LaunchDaemons"]
         // The Keychain's files are read by anything that uses it (git, codesign), and each entry asks the

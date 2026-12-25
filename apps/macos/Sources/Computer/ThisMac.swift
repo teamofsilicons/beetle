@@ -627,7 +627,7 @@ final class ThisMac {
             let p = try await Apps.picture(app: a.so("app"), display: a.io("display"))
             try await send(p.data, as: a.s("file"))
             return JSON.of(["width": p.width, "height": p.height])
-        case "clipboard.read": return JSON.of(["text": NSPasteboard.general.string(forType: .string) ?? ""])
+        case "clipboard.read": do { return JSON.of(["text": try Copied.text()]) } catch { throw Apps.No(what: error.localizedDescription, refused: true) }
         case "clipboard.write": Board.copy(a.s("text")); return JSON.of(["copied": true])
         case "shortcut.list": return .array(try await tool("/usr/bin/shortcuts", ["list"], w).split(separator: "\n").map { .string(String($0)) })
         case "shortcut.run":

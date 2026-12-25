@@ -84,6 +84,8 @@ from before these routes answers 404 and the app shows nothing of it.
 - **Every command runs in a fence** (`Kit/Fence.swift`, `sandbox-exec`): it can't reach Beetle's own files,
   settings or logs, can't run setuid programs (`sudo`), and can't start apps, launchd jobs or
   Apple events, which belong to `control` and `automation`. In `folders` it can write only inside them.
+  It has no clipboard either (`pbpaste`, `pbcopy`), also in a terminal the person opened here: that is the part `clipboard`,
+  which gives out nothing a password manager marked as private (`Kit/Copied.swift`).
 - **A script** (`script.run`) starts commands only where commands are `always`, and writes files only where files or commands are.
   It can have nothing opened by the system, and never talks to terminals, Script Editor, Automator, Shortcuts, Xcode, Finder,
   System Events or Beetle (`Fence.runners`, `Fence.keepers`): each of them would run things for it outside the fence.
