@@ -190,7 +190,8 @@ enum Working {
         case "turn.end":
             if let e = ev.opt("entry", Entry.init), e.bubbly { done(run, e) } else { finish(run, answer: nil, linger: 0) }
         case "message":
-            if let e = ev.opt("entry", Entry.init), !e.mine, e.bubbly { done(run, e) }
+            // Not one that only changed (a reaction, a pin, an edit): that is no answer.
+            if let e = ev.opt("entry", Entry.init), !e.mine, e.bubbly, !e.changed, !ev.b("changed") { done(run, e) }
         default: break
         }
     }

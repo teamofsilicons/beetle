@@ -12,8 +12,18 @@ struct Root: View {
     @State private var setupLater = Beetle.prefs.homeSetupLater
     /// Wide enough for the list and a page side by side: an iPad, an iPhone that unfolds or lies on its side.
     @Environment(\.horizontalSizeClass) private var width
+    @Environment(\.scenePhase) private var phase
+    @State private var token = Windows.Token()
+    /// Another window is the main one: this one holds a chat of its own.
+    @State private var spare = false
 
     var body: some View {
+        Group { if spare { ChatWindow() } else { main.background(MainWindowMark()) } }
+            .onAppear { spare = !Windows.shared.claim(token) }
+            .onChange(of: phase) { _, now in if spare, now == .active, Windows.shared.claim(token) { spare = false } }
+    }
+
+    private var main: some View {
         ZStack {
             Ui.background.ignoresSafeArea()
             if repo.signIn == nil {
@@ -49,6 +59,7 @@ struct Root: View {
         .modifier(AskHost())
         .overlay { ToastHost() }
         .task(id: repo.signIn) { load() }
+        .onChange(of: width, initial: true) { _, now in nav.wide = now == .regular }
     }
 
     private func later() {
@@ -82,11 +93,19 @@ struct Page: View {
         case .usage: UsageScreen().readable()
         case .settings: SettingsScreen().readable()
         case .phoneTools: PhoneToolsScreen().readable()
+        case .computers: ComputersScreen().readable()
+        case .terminal(let id): TerminalScreenPage(id: id)
+        case .computerLog: ComputerLogScreen().readable()
+        case .device(let id): PhoneDeviceScreen(id: id).readable()
         case .homeSetup: HomeSetupScreen(onLater: { Beetle.nav.back() }, onDone: { Beetle.nav.back() }).readable(560)
         case .info(let key): InfoScreen(key: key).readable()
+        case .shared(let key): ChatSharedScreen(key: key).readable(760)
+        case .pins(let key): ChatPinsScreen(key: key).readable()
+        case .search(let key): ChatSearchScreen(key: key).readable()
         case .logs(let handle): LogsScreen(handle: handle).readable(760)
         case .siliconModels(let handle): SiliconModelsScreen(handle: handle).readable()
         case .siliconApps(let handle): SiliconAppsScreen(handle: handle).readable()
+        case .siliconMinds(let handle): SiliconMindsScreen(handle: handle).readable(760)
         case .siliconDetails(let handle): SiliconDetailsScreen(handle: handle).readable(760)
         case .shareTo: ShareToScreen().readable()
         }
@@ -99,13 +118,16 @@ struct Page: View {
 struct WideShell: View {
     @Bindable private var nav = Beetle.nav
 
+    /// The chats' width, in a window this wide.
+    nonisolated static func list(in width: CGFloat) -> CGFloat { min(400, max(300, width * 0.36)) }
+
     var body: some View {
         // Two columns of our own rather than the system's split view, which hides the list behind a
         // button on an iPad held upright: the chats are always there, as on a Mac.
         GeometryReader { geo in
             HStack(spacing: 0) {
-                NavigationStack { ChatsScreen(beside: true) }
-                    .frame(width: min(400, max(300, geo.size.width * 0.36)))
+                NavigationStack { ChatsScreen(beside: true).background(BarMargins()) }
+                    .frame(width: Self.list(in: geo.size.width))
                     .environment(\.horizontalSizeClass, .compact)
                 Rectangle().fill(Ui.border).frame(width: 1).ignoresSafeArea()
                 NavigationStack(path: rest) {
@@ -165,7 +187,10 @@ private struct NothingOpen: View {
 @Observable
 final class SignInFlow: NSObject, ASWebAuthenticationPresentationContextProviding {
     static let shared = SignInFlow()
-    var busy = false
+    var busy = false {
+        didSet { if oldValue && !busy { let w = waiting; waiting = []; w.forEach { $0.resume() } } }
+    }
+    @ObservationIgnored private var waiting: [CheckedContinuation<Void, Never>] = []
     var problem: String?
     @ObservationIgnored private var verifier: String?
     @ObservationIgnored private var session: ASWebAuthenticationSession?
@@ -202,6 +227,12 @@ final class SignInFlow: NSObject, ASWebAuthenticationPresentationContextProvidin
         if !s.start() { busy = false; problem = "The sign-in page couldn’t be opened." }
     }
 
+    /// Signs in again, and is done when that is over: well, turned back from, or with a `problem`.
+    func again() async {
+        if !busy { start() }
+        if busy { await withCheckedContinuation { waiting.append($0) } }
+    }
+
     /// Beetle sent the browser back: with a one-time code, or with what went wrong.
     func returned(_ url: URL) {
         let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
@@ -227,8 +258,7 @@ final class SignInFlow: NSObject, ASWebAuthenticationPresentationContextProvidin
 
     nonisolated func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
         MainActor.assumeIsolated {
-            let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-            return scenes.flatMap(\.windows).first { $0.isKeyWindow } ?? ASPresentationAnchor(windowScene: scenes.first!)
+            Windows.keyWindow ?? ASPresentationAnchor()
         }
     }
 }
@@ -301,6 +331,7 @@ struct HomeSetupScreen: View {
                         PhIcon(Ph.shareNetwork, size: 18)
                         Text("Send the link to my computer").type(Txt.label)
                     }
+                    .padding(.horizontal, 16).padding(.vertical, 8)
                     .frame(maxWidth: .infinity, minHeight: 40)
                     .overlay { Shapes.control.strokeBorder(Ui.border, lineWidth: 1) }
                 }

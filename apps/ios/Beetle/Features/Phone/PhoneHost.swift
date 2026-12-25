@@ -11,6 +11,8 @@ private enum PhoneFront: Identifiable, Hashable {
     case request(AccessRequest)
     /// Parts allowed somewhere else that this phone still has off.
     case owed(PhoneOwed)
+    /// A command on one of their computers waits for a tap.
+    case command(ComputerWork)
 
     var id: String {
         switch self {
@@ -18,6 +20,7 @@ private enum PhoneFront: Identifiable, Hashable {
         case .offer(let i): return "offer:" + i.id
         case .request(let q): return "request:" + q.id
         case .owed(let o): return o.id
+        case .command(let w): return "command:" + w.id
         }
     }
 }
@@ -26,6 +29,7 @@ private enum PhoneFront: Identifiable, Hashable {
 struct PhoneHost: ViewModifier {
     private var phone = Beetle.phone
     private var repo = Beetle.repo
+    private var computers = Computers.shared
     /// Answered here, with Beetle still to hear of it (or out of reach: it shows again next time).
     @State private var aside: [String] = []
     @State private var busy: String?
@@ -39,6 +43,8 @@ struct PhoneHost: ViewModifier {
         if let step = phone.setup.asking { return .step(step) }
         if let item = phone.offer { return .offer(item) }
         if phone.setup.running || phone.camera != nil { return nil }
+        // Someone waits at the other end of this one: before what can wait.
+        if let w = computers.asking { return .command(w) }
         if let q = phone.state.requests.first(where: { !aside.contains($0.id) && $0.id != phone.answering }) { return .request(q) }
         if let o = phone.owed, !PhoneWords.lacking(o.caps, phone.can).isEmpty { return .owed(o) }
         return nil
@@ -56,6 +62,7 @@ struct PhoneHost: ViewModifier {
                     case .offer(let item): PhoneOfferSheet(item: item)
                     case .request(let q): requestSheet(q)
                     case .owed(let o): owedSheet(o)
+                    case .command(let w): ComputerAskSheet(work: w)
                     }
                 }
                 .onAppear { shown.front = item }
@@ -73,8 +80,10 @@ struct PhoneHost: ViewModifier {
         case .offer(let item):
             phone.offer = nil
             if item.kind == "ask" || item.kind == "alarm" { Task { await phone.answer(item.id, choice: nil, dismissed: true) } }
-        case .request(let q): answer(q, "later")
+        // Swiped away where it can't be allowed anyway: it still waits at the computer.
+        case .request(let q): if q.onlyThere.isEmpty { answer(q, "later") } else { aside.append(q.id) }
         case .owed: phone.notNow()
+        case .command(let w): computers.notNow(w.id)
         }
     }
 
@@ -102,7 +111,7 @@ struct PhoneHost: ViewModifier {
         if busy == q.id { aside.append(q.id); return }
         if a == "allow" { busy = q.id } else { aside.append(q.id) }
         Task {
-            let caps = await phone.answerRequest(q.id, a) { said in if a == "allow" { Toast.show(said) } }
+            let caps = await phone.answerRequest(q.id, a, parts: q.caps) { said in if a == "allow" { Toast.show(said) } }
             if busy == q.id { busy = nil }
             if a == "allow" {
                 if caps == nil { aside.append(q.id) } else { Feel.success() }
@@ -113,21 +122,20 @@ struct PhoneHost: ViewModifier {
 
     private func requestSheet(_ q: AccessRequest) -> some View {
         let who = q.silicon ?? phone.state.silicons.first { $0.handle == q.handle }?.who ?? Who(id: q.handle, name: q.handle, kind: "silicon")
-        let caps = PhoneWords.ordered(q.caps)
+        let there = q.onlyThere.isEmpty ? nil : q.device ?? "that computer"
         return VStack(spacing: 0) {
             Avatar(who, size: 56)
-            Text("\(who.label) asks to use").type(Txt.heading).multilineTextAlignment(.center).padding(.top, 14)
-            Card {
-                ForEach(Array(caps.enumerated()), id: \.element) { i, cap in
-                    ListRow(PhoneWords.label(cap, phone.state.caps), icon: phoneCapIcon(cap), iconTint: Ui.accent, divider: i < caps.count - 1)
-                }
+            Text(q.sentence(phone.state)).type(Txt.title).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true).padding(.top, 14)
+            // What the system leaves of it, where that is less than the words promise.
+            if there == nil, q.caps.count == 1, let limit = PhoneWords.limits(q.caps[0]) { Text(limit).type(Txt.small).multilineTextAlignment(.center).padding(.top, 8) }
+            if let there {
+                // Only the computer itself can allow it: said plainly, with no button that would fail.
+                Text("To allow it, open Beetle on \(there).").type(Txt.body.color(Ui.secondary)).multilineTextAlignment(.center).padding(.top, 8)
+                Btn("OK", look: .primary, big: true, stretch: true) { Feel.tap(); aside.append(q.id) }.padding(.top, 20)
+            } else {
+                Btn("Allow", look: .accent, busy: busy == q.id, big: true, stretch: true) { answer(q, "allow") }.padding(.top, 20)
+                Btn("Not now", look: .ghost, stretch: true) { Feel.tap(); answer(q, "later") }.padding(.top, 6)
             }
-            .padding(.top, 14)
-            if !q.why.isBlank {
-                Text("“\(q.why.trimmingCharacters(in: .whitespacesAndNewlines))”").type(Txt.body.color(Ui.secondary)).multilineTextAlignment(.center).padding(.top, 12)
-            }
-            Btn("Allow", look: .accent, busy: busy == q.id, big: true, stretch: true) { answer(q, "allow") }.padding(.top, 20)
-            Btn("Not now", look: .ghost, stretch: true) { Feel.tap(); answer(q, "later") }.padding(.top, 6)
             Button { answer(q, "never") } label: {
                 Text("Don’t ask again").type(Txt.small).padding(.horizontal, 12).padding(.vertical, 8)
             }
@@ -135,7 +143,26 @@ struct PhoneHost: ViewModifier {
         }
         .padding(.horizontal, 24).padding(.vertical, 8)
         // Asked here, on screen, so not in a notification as well.
-        .onAppear { Beetle.notifier.cancel(q.id); Feel.ting() }
+        .modifier(WhenSeen { Beetle.notifier.cancel(q.id); Feel.ting() })
+    }
+}
+
+/// Does something once a sheet is seen: the window it came up in can be behind another of Beetle's on an iPad.
+struct WhenSeen: ViewModifier {
+    var act: () -> Void
+    @Environment(\.scenePhase) private var phase
+    @State private var done = false
+
+    init(_ act: @escaping () -> Void) { self.act = act }
+
+    func body(content: Content) -> some View {
+        content.onAppear(perform: look).onChange(of: phase) { look() }
+    }
+
+    private func look() {
+        guard !done, phase != .background, Windows.mainShows else { return }
+        done = true
+        act()
     }
 }
 
@@ -147,6 +174,21 @@ func phoneCapIcon(_ cap: String) -> String {
     case "wifi": return Ph.wifiHigh
     case "triggers": return Ph.lightning
     case "widgets": return Ph.squaresFour
+    case "sensors": return Ph.personSimpleWalk
+    case "apps": return Ph.appWindow
+    case "calendar": return Ph.calendarBlank
+    case "reminders": return Ph.listChecks
+    case "contacts": return Ph.addressBook
+    case "health": return Ph.heart
+    case "photos": return Ph.image
+    case "media": return Ph.musicNotes
+    case "device": return Ph.slidersHorizontal
+    case "clipboard": return Ph.clipboardText
+    case "terminal": return Ph.terminalWindow
+    case "files": return Ph.folder
+    case "control": return Ph.cursorClick
+    case "screen": return Ph.monitor
+    case "automation": return Ph.magicWand
     default: return Ph.deviceMobile
     }
 }

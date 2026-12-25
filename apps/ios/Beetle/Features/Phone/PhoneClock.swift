@@ -45,12 +45,10 @@ enum PhoneClock {
         guard await ask() else { return "Beetle may not set alarms on this \(PhoneWords.device). Turn Alarms on for Beetle in Settings." }
         NotifyKit.alarmsOK = true
         let title = LocalizedStringResource(stringLiteral: name)
-        let alert: AlarmPresentation.Alert
-        if #available(iOS 26.1, *) {
-            alert = AlarmPresentation.Alert(title: title)
-        } else {
-            alert = AlarmPresentation.Alert(title: title, stopButton: AlarmButton(text: "Stop", textColor: .white, systemImageName: "stop.fill"))
-        }
+        var alert = AlarmPresentation.Alert(title: title, stopButton: AlarmButton(text: "Stop", textColor: .white, systemImageName: "stop.fill"))
+        #if compiler(>=6.2.1)
+        if #available(iOS 26.1, *) { alert = AlarmPresentation.Alert(title: title) }
+        #endif
         let attributes = AlarmAttributes<BeetleAlarmNote>(presentation: AlarmPresentation(alert: alert), tintColor: Ui.accent)
         let schedule: Alarm.Schedule
         if let seconds = a.timer {

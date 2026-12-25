@@ -54,7 +54,7 @@ struct UsageScreen: View {
         }
         .background(Ui.canvas)
         .navigationTitle("Usage")
-        .navigationBarTitleDisplayMode(.large)
+        .navigationBarTitleDisplayMode(Beetle.nav.wide ? .inline : .large)
         .refreshable { await reload() }
         .task { await reload() }
     }

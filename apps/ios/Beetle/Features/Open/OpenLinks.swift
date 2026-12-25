@@ -6,7 +6,7 @@ import Foundation
 
 /// What Beetle says of a link (`GET /api/open/card?u=`).
 struct OpenCard: Hashable, Sendable {
-    /// briefcase, write, calc, present, ring, dm, beetle, file, page.
+    /// briefcase, write, calc, ring, dm, beetle, file, page.
     var kind = "page"
     var what = ""
     /// viewer, window, chat, call, web.
@@ -17,7 +17,7 @@ struct OpenCard: Hashable, Sendable {
     var icon = "link"
     var title = ""
     var sub = ""
-    /// A picture of it (a deck's first slide), as a path on this Beetle.
+    /// A picture of it, as a path on this Beetle.
     var thumb: String?
     /// A Silicon DM chat or person, or a Ring call.
     var id: String?
@@ -41,6 +41,8 @@ struct OpenCard: Hashable, Sendable {
     var needs: String?
     /// The file is not there, or not shared with this carbon.
     var missing = false
+    /// The app it lives in can't be used by this sign-in: not_asked, denied or unavailable.
+    var access: String?
 
     /// It is drawn as a file: a small preview where the icon is, its kind and size, a download button.
     var isFile: Bool { fileKind != nil }
@@ -63,13 +65,15 @@ struct OpenCard: Hashable, Sendable {
         updated = j["entry"]["updated"].string ?? j["entry"]["updated"].int.map(String.init)
         needs = j.so("needs").flatMap { $0.isEmpty ? nil : $0 }
         missing = j.b("missing")
+        access = j.so("access").flatMap { $0.isEmpty || $0 == "allowed" ? nil : $0 }
         size = j["size"].int ?? j["file"]["size"].int
         if let t = thumb, !t.hasPrefix("/") { thumb = nil }
     }
 
     /// Worth a card of its own: Beetle opens it itself and knows what to call it (the web's rule,
     /// web/tab/tab.js carded). Anything else stays the plain tag of its address.
-    var drawn: Bool { how != "web" && !title.isBlank }
+    /// One in an app this sign-in can't use is a plain link too: what is there can't be told.
+    var drawn: Bool { how != "web" && !title.isBlank && needs == nil && access == nil }
     /// It opens in the sheet.
     var sheet: Bool { how == "viewer" || how == "window" }
 }
@@ -83,7 +87,7 @@ enum OpenChat: Equatable {
 }
 
 enum OpenLinks {
-    private static let services: Set<String> = ["briefcase", "api.briefcase", "write", "calc", "present", "dm", "ring"]
+    private static let services: Set<String> = ["briefcase", "api.briefcase", "write", "calc", "dm", "ring"]
     private static let pages: Set<String> = ["html", "htm", "php", "asp", "aspx", "jsp", "cgi"]
     private static let fileEnd = ChatRx("\\.([a-z0-9]{1,8})$", [.caseInsensitive])
 
@@ -92,6 +96,12 @@ enum OpenLinks {
         guard h.hasSuffix(".teamofsilicons.com") else { return nil }
         let name = String(h.dropLast(".teamofsilicons.com".count))
         return services.contains(name) ? name : nil
+    }
+
+    /// Which of the carbon's apps a link leads into (access.js), or nil for any other link.
+    static func app(_ url: URL) -> String? {
+        guard let host = url.host, let s = service(host) else { return nil }
+        return s == "api.briefcase" ? "briefcase" : s
     }
 
     /// The scheme, host and port of an address, as one comparable piece.
@@ -136,6 +146,18 @@ enum OpenLinks {
         if url.host?.lowercased() == "api.briefcase.teamofsilicons.com",
            !url.path.hasPrefix("/api/v1/paths/"), !url.path.hasPrefix("/api/v1/public/") { return nil }
         return url
+    }
+
+    /// A Briefcase file for a sign-in that can't use Briefcase: as Silicon DM alone has it, or, when
+    /// DM has no copy of its own, a plain link to it. Nothing of it is asked of Briefcase.
+    static func withoutBriefcase(_ a: Attachment) -> Attachment {
+        guard let url = briefcaseFile(a) else { return a }
+        var b = a
+        b.link = nil
+        if a.kind != "link", !a.url.isEmpty, briefcaseFile(b) == nil { return b }
+        b.kind = "link"
+        b.link = url.absoluteString
+        return b
     }
 
     static func attachmentPath(_ a: Attachment, preview: Bool = false) -> String {
@@ -221,6 +243,15 @@ enum OpenWhat: Hashable, Sendable {
         return .media(ref: ref, name: a.name.isBlank ? "File" : a.name, mime: a.mime ?? "", size: a.size)
     }
 
+    /// What to open once the carbon has signed in again: the document that was in front, by its own
+    /// address (it may have been opened from inside something else), else what the sheet came up with.
+    /// Choosing a file to send stays that.
+    func again(showing web: String) -> OpenWhat {
+        if case .browse(pick: true) = self { return self }
+        guard let url = URL(string: web), OpenLinks.app(url) != nil, url.path.count > 1 else { return self }
+        return .link(web)
+    }
+
     /// What the bar says before the page has told its own.
     var title: String {
         switch self {
@@ -267,6 +298,8 @@ enum OpenMessage: Equatable {
     case link(String)
     /// Something of the Home changed (an account connected, signed in again, renamed, removed).
     case changed
+    /// "Sign in again" was pressed: this sign-in never asked for that app (write, calc, …).
+    case signin(app: String)
     case close
 
     /// nil for anything that is not the page's own message, or a kind this app does not know.
@@ -294,6 +327,7 @@ enum OpenMessage: Equatable {
             guard !s("href").isEmpty else { return nil }
             self = .link(s("href"))
         case "changed": self = .changed
+        case "signin": self = .signin(app: s("app"))
         case "close": self = .close
         default: return nil
         }
@@ -359,6 +393,24 @@ enum OpenGate: Equatable {
         }
         if main && (scheme == "mailto" || scheme == "tel") { return .outside }
         return .refuse
+    }
+
+    /// A file the page asks to have saved by clicking a link of its own: this Beetle's, or one the page
+    /// made (`blob:`, which names the page it is of). Never one of the frame a person's file is drawn in.
+    static func saves(_ url: URL?, base: String) -> Bool {
+        guard let url, let scheme = url.scheme?.lowercased() else { return false }
+        if scheme == "blob" { return OpenLinks.sameOrigin(URL(string: String(url.absoluteString.dropFirst(5))), base: base) }
+        return OpenLinks.sameOrigin(url, base: base) && url.path.hasPrefix("/api/")
+    }
+
+    /// A window of its own that one of the suite's front ends asked for:
+    /// the same place on the app's own site, since the browser has no sign-in to this Beetle.
+    static func window(_ url: URL, web: String, base: String) -> URL {
+        guard OpenLinks.sameOrigin(url, base: base), url.path.hasPrefix("/open/suite/"),
+              let path = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "path" })?.value,
+              path.hasPrefix("/"), !path.hasPrefix("//"),
+              let site = URL(string: web), OpenLinks.app(site) != nil, let origin = OpenLinks.origin(site), let there = URL(string: origin + path) else { return url }
+        return there
     }
 
     /// The viewer says the ticket was spent or too old: `/open/#expired=1`.

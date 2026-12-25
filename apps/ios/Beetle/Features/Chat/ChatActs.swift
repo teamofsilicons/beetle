@@ -5,7 +5,7 @@ import Foundation
 // draws: it is the part that can be tried without a phone.
 
 /// What a message's menu offers, in its order.
-enum ChatAct: Hashable { case reply, copy, forward, edit, select, info, inspect, delete, reactions, react, edits }
+enum ChatAct: Hashable { case reply, copy, forward, edit, pin, unpin, select, info, inspect, delete, reactions, react, edits }
 
 /// An emoji given to a message, beside any the carbon gave it before, or (`remove`) that one taken
 /// back. `image`: a custom emoji's picture, sent with it so it is given as that picture.
@@ -23,6 +23,8 @@ struct ChatActItem: Identifiable, Hashable {
     var act: ChatAct?
     var save: Attachment?
     var danger = false
+    /// One a silicon added (its action's id).
+    var iface: String?
 }
 
 enum ChatActs {
@@ -93,7 +95,7 @@ enum ChatActs {
     /// What a held message offers, in the order it is listed (web/tab/tab.js messageItems): what
     /// Silicon DM does (forward, edit, delete) only for a message it holds, saving a file where
     /// there is one, and deleting last.
-    static func items(for e: Entry, acts: [ChatAct]) -> [ChatActItem] {
+    static func items(for e: Entry, acts: [ChatAct], extra: [ChatActItem] = []) -> [ChatActItem] {
         var out: [ChatActItem] = []
         func add(_ act: ChatAct, _ title: String, _ icon: String, danger: Bool = false) {
             if acts.contains(act) { out.append(ChatActItem(id: title, title: title, icon: icon, act: act, danger: danger)) }
@@ -102,23 +104,28 @@ enum ChatActs {
         add(.copy, "Copy", Ph.copy)
         add(.forward, "Forward", Ph.arrowBendUpRight)
         add(.edit, "Edit", Ph.pencilSimple)
+        add(.pin, "Pin", Ph.pushPin)
+        add(.unpin, "Unpin", Ph.pushPinSlash)
         add(.select, "Select", Ph.checkCircle)
         if !acts.isEmpty, let a = e.attachments.first(where: { $0.kind == "file" || $0.kind == "image" || $0.kind == "video" || ($0.kind == "audio" && !$0.voice) }) {
             out.append(ChatActItem(id: "Save", title: "Save \(a.name.isBlank ? "file" : a.name)", icon: Ph.downloadSimple, save: a))
         }
         if !acts.isEmpty, !e.reactions.isEmpty { out.append(ChatActItem(id: "Reactions", title: "Reactions", icon: Ph.smiley, act: .reactions)) }
+        if !acts.isEmpty { out += extra }
         add(.info, "Info", Ph.info)
         add(.inspect, "Inspect", Ph.code)
         add(.delete, "Delete", Ph.trash, danger: true)
         return out
     }
 
-    static func acts(for e: Entry, dm: Bool) -> [ChatAct] {
+    static func acts(for e: Entry, dm: Bool, pins: Bool = false) -> [ChatAct] {
         guard e.bubbly else { return [] }
         var out: [ChatAct] = [.reply]
         if !copyable(e).isEmpty { out.append(.copy) }
         if held(e, dm: dm) { out.append(.forward) }
         if held(e, dm: dm) && e.mine && !e.text.isBlank { out.append(.edit) }
+        // Anyone in the chat pins, for everyone in it.
+        if pins && held(e, dm: dm) { out.append(e.pinned == nil ? .pin : .unpin) }
         out.append(contentsOf: [.select, .info, .inspect])
         if held(e, dm: dm) && e.deletable { out.append(.delete) }
         return out
@@ -265,7 +272,7 @@ enum ChatActs {
         switch a.kind {
         case "audio": return a.voice ? "Voice note" : (a.name.isBlank ? "Audio" : a.name)
         case "image": return "Photo"
-        case "gif": return "GIF"
+        case "gif": return a.sticker?.label ?? "GIF"
         case "video": return "Video"
         case "link": return "Link"
         default: return "File"
@@ -344,6 +351,7 @@ extension Entry {
             "edited_at": editedAt, "delivered_at": deliveredAt, "read_at": readAt,
             "reactions": reactions.isEmpty ? nil : JSON.array(reactions.map(\.json)),
             "emojis": emojis.isEmpty ? nil : JSON.array(emojis.map(\.json)),
+            "pinned": pinned?.json,
         ])
     }
 }

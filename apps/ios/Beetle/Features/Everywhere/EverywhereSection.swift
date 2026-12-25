@@ -70,7 +70,7 @@ struct EverywhereSection: View {
                     ListRow("Try it", icon: Ph.sparkle, iconTint: Ui.accent, chevron: true) { Ask.summon() }
                     ListRow("Where to ask from", detail: EverywhereDevice.actionButton ? "Siri, the Action button, Control Centre, the lock screen" : "Siri, Control Centre, the lock screen", icon: Ph.handTap, chevron: true, divider: false) { howAsk = true }
                 } else {
-                    ListRow("No silicons yet", detail: "Once you have one, you can ask it from anywhere on your phone.", icon: Ph.sparkle, divider: false)
+                    ListRow("No silicons yet", detail: "Once you have one, you can ask it from anywhere on your \(Device.noun).", icon: Ph.sparkle, divider: false)
                 }
             }
 
@@ -181,6 +181,9 @@ struct EverywhereSection: View {
 @MainActor
 enum EverywhereDevice {
     static var pad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+
+    /// "iPhone 17 Pro", else what the device calls itself.
+    static var name: String { DeviceName.of(model) ?? UIDevice.current.name }
 
     private static let model: String = {
         if let sim = ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] { return sim }

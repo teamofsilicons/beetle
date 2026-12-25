@@ -14,7 +14,7 @@ final class NotificationService: UNNotificationServiceExtension {
     override func didReceive(_ request: UNNotificationRequest, withContentHandler contentHandler: @escaping (UNNotificationContent) -> Void) {
         lock.lock()
         handler = contentHandler
-        best = request.content
+        best = Self.plain(request.content)
         lock.unlock()
         let content = (request.content.mutableCopy() as? UNMutableNotificationContent) ?? UNMutableNotificationContent()
         let id = request.identifier
@@ -41,8 +41,11 @@ final class NotificationService: UNNotificationServiceExtension {
         if let h, let content { h(content) }
     }
 
-    /// Nothing to show: iOS shows no notification that has no words, no sound and no badge change.
-    private static var nothing: UNNotificationContent { UNMutableNotificationContent() }
+    /// The push as it came, for when Beetle can't be asked: what the app last knew of the chat holds.
+    private static func plain(_ c: UNNotificationContent) -> UNNotificationContent {
+        let b = NotifyKit.beetle(c.userInfo)
+        return b.type == "message" && b.so("key").map(MutedChats.has) == true ? NotifyKit.hush(c) : c
+    }
 
     /// What happened to a push, for whoever reads the phone's log (never what it said).
     private static func note(_ what: String) {
@@ -55,17 +58,18 @@ final class NotificationService: UNNotificationServiceExtension {
         let b = NotifyKit.beetle(content.userInfo)
         guard b.isObject else { return content }
         // The app may have signed in or out since this extension last ran.
-        guard let me = SessionStore.shared.reload() else { note("\(b.type): not signed in"); return nothing }
-        // Each push names the carbon it is for: one sent before this phone changed accounts shows nothing.
-        if let f = b.so("for"), !me.accountId.isEmpty, f != me.accountId { note("\(b.type): for another account"); return nothing }
+        guard let me = SessionStore.shared.reload() else { note("\(b.type): not signed in"); return NotifyKit.hush(content) }
+        // Each push names the carbon it is for: one sent before this phone changed accounts says no more than it came with.
+        if let f = b.so("for"), !me.accountId.isEmpty, f != me.accountId { note("\(b.type): for another account"); return NotifyKit.hush(content) }
         NotifyKit.register()
         let made: UNNotificationContent
         switch b.type {
         case "message": made = await message(content, b)
         case "phone": made = await phone(content, b, id: id)
+        case "call.offer": made = NotifyKit.call(content, CallOffer(b["offer"]))
         default: return content
         }
-        note("\(b.type): \(made === content ? "plain" : made.body.isEmpty ? "nothing to show" : "dressed, category \(made.categoryIdentifier)")")
+        note("\(b.type): \(made === content ? "plain" : "dressed"), \(made.interruptionLevel == .passive ? "quiet" : made.sound == nil ? "no sound" : "aloud"), category \(made.categoryIdentifier)")
         return made
     }
 
@@ -74,46 +78,49 @@ final class NotificationService: UNNotificationServiceExtension {
     private static func message(_ content: UNMutableNotificationContent, _ b: JSON) async -> UNNotificationContent {
         guard let key = b.so("key") else { return content }
         content.threadIdentifier = key
+        content.filterCriteria = key
         content.categoryIdentifier = NotifyKit.Category.message
-        guard let j = try? await Api.shared.get("/api/rail") else {
-            // Beetle can't be asked: what the app last knew of the chat holds.
-            return MutedChats.has(key) ? UNMutableNotificationContent() : content
-        }
+        let asked = Date()
+        guard let j = try? await Api.shared.get("/api/rail") else { return plain(content) }
         let rail = Rail(j)
-        content.badge = NSNumber(value: rail.badge)
-        guard let item = rail.items.first(where: { $0.key == key }), let last = item.last else { return content }
-        // Read somewhere else by now (or it was the carbon's own, from another device): nothing to tell.
-        // Nor for a muted chat (a push that was already on its way when it was muted).
-        if item.unread == 0 || last.mine || item.muted {
-            let quiet = UNMutableNotificationContent()
-            quiet.badge = content.badge
-            return quiet
-        }
-        let at = b.d("at") ?? When.parse(last.at ?? item.at).map { $0.timeIntervalSince1970 * 1000 }
-        return await NotifyKit.message(content, key: key, title: item.name, group: item.isGroup, picture: item.pfp, from: item.sender(last), text: last.text, at: at)
+        // What was read on another device by now goes with it.
+        if !rail.stale { await away(NotifyKit.read(await NotifyKit.shown(), in: rail.items + rail.hidden, asked: asked)) }
+        return await NotifyKit.message(content, key: key, rail: rail)
+    }
+
+    /// Takes notifications away. iOS does it a moment after it was asked, and only while this runs.
+    private static func away(_ ids: [String]) async {
+        guard !ids.isEmpty else { return }
+        NotifyKit.take(ids)
+        note("\(ids.count) taken away")
+        try? await Task.sleep(nanoseconds: 1_000_000_000)
     }
 
     // ---------- what a silicon put on the phone ----------
 
     private static func phone(_ content: UNMutableNotificationContent, _ b: JSON, id: String) async -> UNNotificationContent {
         let prefs = Prefs.shared
-        async let stateJ = try? Api.shared.get("/api/phone")
-        async let inboxJ = try? Api.shared.get("/api/phone/inbox?after=\(prefs.inboxSeq)")
+        let asked = Date()
+        let shown = await NotifyKit.shown()
+        async let stateJ = try? Api.shared.get(prefs.phonePath)
+        async let inboxJ = try? Api.shared.get(prefs.inboxPath(after: min(prefs.inboxSeq, NotifyKit.from(shown) ?? .max)))
         guard let sj = await stateJ, let ij = await inboxJ else { return content }
         let state = PhoneState(sj)
-        let waiting = ij["items"].array.filter { !$0["answered"].isObject }.map(InboxItem.init).filter { $0.kind != "locate" }
+        let all = ij["items"].array
+        await away(NotifyKit.over(shown, inbox: all, requests: state.requests, asked: asked))
+        let waiting = all.filter { !$0["answered"].isObject }.map(InboxItem.init).filter { $0.kind != "locate" }
         // The one the push names, else the newest this phone has not shown.
         let named = b.so("item").flatMap { want in waiting.first { $0.id == want } }
-        let delivered = await UNUserNotificationCenter.current().deliveredNotifications()
-        func showing(_ i: InboxItem) -> Bool {
-            delivered.contains { $0.request.identifier != id && ($0.request.identifier == i.id || NotifyKit.beetle($0.request.content.userInfo).so("id") == i.id) }
-        }
-        for item in ([named].compactMap { $0 } + waiting.sorted { $0.seq > $1.seq }) where !NotifyKit.wasShown(item.id) && !showing(item) {
-            guard let made = await NotifyKit.fill(content, item: item, state: state, deviceId: prefs.deviceId, placed: nil) else { continue }
+        let newer = waiting.filter { $0.seq > prefs.inboxSeq }.sorted { $0.seq > $1.seq }
+        for item in [named].compactMap({ $0 }) + newer where !NotifyKit.wasShown(item.id) && !shown.contains(where: { $0.item == item.id }) {
+            guard let made = await NotifyKit.fill(content, item: item, state: state, deviceId: prefs.deviceId, placed: nil, voice: NotifyKit.voice(quiet: b.b("quiet"))) else { continue }
             NotifyKit.markShown(item.id)
             return made
         }
-        // The app showed it already, or it is gone.
-        return nothing
+        // The app showed it already, or it was answered or taken back: what it was, without a sound or its buttons.
+        let old = b.so("item").flatMap { want in all.first { $0.s("id") == want } }.map(InboxItem.init)
+        content.title = old?.silicon?.label ?? content.title
+        content.body = [old?.title, old?.text].compactMap { $0?.nilIfBlank }.joined(separator: "\n").nilIfBlank ?? content.body
+        return NotifyKit.hush(content)
     }
 }

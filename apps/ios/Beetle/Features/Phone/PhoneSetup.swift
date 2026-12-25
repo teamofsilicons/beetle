@@ -63,6 +63,8 @@ final class PhoneSetup {
         case .notifications: return await UNUserNotificationCenter.current().notificationSettings().authorizationStatus != .notDetermined
         case .location: return places.asked
         case .always, .precise, .services: return true
+        // iOS asks each of these once; after a no, only Settings is left.
+        default: return step.part.map { PhoneParts.state($0) == "denied" } ?? false
         }
     }
 
@@ -104,6 +106,9 @@ final class PhoneSetup {
             if await !answered(), places.level == before { await settings(UIApplication.openSettingsURLString) }
         case .precise, .services:
             await settings(UIApplication.openSettingsURLString)
+        default:
+            guard let part = step.part else { break }
+            if PhoneParts.state(part) == "denied" { await settings(UIApplication.openSettingsURLString) } else { await PhoneParts.ask(part) }
         }
         Beetle.phone.settingsChanged()
         await next()
@@ -153,6 +158,11 @@ final class PhoneSetup {
             return (Ph.crosshair, "Turn on Precise Location", "\(PhoneWords.os) names the Wi-Fi network only for apps that know exactly where the \(PhoneWords.device) is. Settings opens next: tap Location, then turn Precise Location on.", "Open Settings")
         case .services:
             return (Ph.mapPinSimpleLine, "Location Services are off", "They’re off for the whole \(PhoneWords.device). Turn them on in Settings, under Privacy & Security, then come back.", "Open Settings")
+        default:
+            let part = step.part ?? ""
+            // The switch's own name on Beetle's page in Settings.
+            let name = ["sensors": "Motion & Fitness", "calendar": "Calendars", "media": "Media & Apple Music", "device": "Focus"][part] ?? PhoneWords.label(part)
+            return (phoneCapIcon(part), "Turn on \(name)", "It’s off for Beetle. Settings opens next: \(["calendar", "reminders", "photos"].contains(part) ? "tap \(name), then Full Access" : "turn \(name) on").", "Open Settings")
         }
     }
 }

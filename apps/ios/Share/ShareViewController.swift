@@ -18,6 +18,7 @@ final class ShareViewController: UIViewController {
         mark.image = UIImage(named: "BeetleMark")
         mark.contentMode = .scaleAspectFit
         line.font = Txt.label.uiFont()
+        line.adjustsFontForContentSizeCategory = true
         line.textColor = UIColor(Ui.secondary)
         line.textAlignment = .center
         line.numberOfLines = 0

@@ -20,6 +20,10 @@ enum CallScene: Equatable {
     case full
     /// A call that goes on while the carbon does something else.
     case pill
+    /// A call on another of the carbon's devices, that can come here.
+    case elsewhere
+    /// One they sent here from there.
+    case offer
 }
 
 @MainActor
@@ -29,6 +33,8 @@ final class CallStageModel {
     var visible = false
     /// How far the open call's screen has been dragged down, on its way to the pill.
     var drag: CGFloat = 0
+    /// The corner a call with video sits in once minimised.
+    var corner = UnitPoint.topTrailing
 }
 
 @MainActor
@@ -38,7 +44,27 @@ enum CallStage {
     /// else pass to the app underneath. (Its size, not its frame: a frame read while the pill is
     /// still coming in is where it came from.)
     static var pillSize: CGSize = .zero
-    static let pillTop: CGFloat = 2
+    /// How wide the chats beside the page are, in a window this wide; none in a narrow one, or in a chat's own window.
+    static func list(in width: CGFloat) -> CGFloat {
+        guard Beetle.nav.wide, let s = window?.windowScene, s === Windows.shared.scene else { return 0 }
+        return WideShell.list(in: width)
+    }
+    /// Where the pill, or a line that asks, has its top's middle. On a phone a line that asks sits under the page's bar,
+    /// so its way back stays free. Beside the chats it is over the page that is open and under
+    /// its bar: in the window's middle it would lie on the list's "+" and on the name of the chat.
+    /// An iPad's window has its own buttons in the bar's corner, however narrow it is.
+    nonisolated static func spot(_ scene: CallScene, width: CGFloat, list: CGFloat, pad: Bool) -> CGPoint {
+        CGPoint(x: list + (width - list) / 2, y: scene == .pill && !pad ? 2 : 50)
+    }
+    /// Kept free over and under a small picture: the page's bar, and where one writes.
+    static let tileTop: CGFloat = 50
+    static let tileBottom: CGFloat = 66
+
+    /// Where a minimised call's picture is, in a window this big (inside its safe area).
+    static func tile(in room: CGSize, _ corner: UnitPoint) -> CGRect {
+        let s = CallTile.size
+        return CGRect(x: corner.x == 0 ? CallTile.edge : room.width - CallTile.edge - s.width, y: corner.y == 0 ? tileTop : room.height - tileBottom - s.height, width: s.width, height: s.height)
+    }
 
     private static var window: CallWindow?
     private static var closing: Task<Void, Never>?
@@ -47,7 +73,7 @@ enum CallStage {
 
     static func scene(_ calls: Calls) -> CallScene {
         if calls.incoming != nil || calls.card != nil { return .full }
-        guard calls.now != nil else { return .none }
+        guard calls.now != nil else { return calls.offered != nil ? .offer : calls.elsewhere == nil ? .none : .elsewhere }
         return calls.expanded ? .full : .pill
     }
 
@@ -56,8 +82,9 @@ enum CallStage {
         guard !following else { return }
         following = true
         watch(calls)
-        // A call answered from the lock screen has no window to show on until the app is opened.
-        for name in [UIScene.didActivateNotification, UIScene.didDisconnectNotification] {
+        // A call answered from the lock screen has no window to show on until the app is opened; and on an iPad the
+        // window it shows on can go behind another of Beetle's, or be closed.
+        for name in [UIScene.didActivateNotification, UIScene.didEnterBackgroundNotification, UIScene.didDisconnectNotification] {
             NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
                 Task { @MainActor in sync(Beetle.calls) }
             }
@@ -70,6 +97,10 @@ enum CallStage {
             _ = calls.incoming
             _ = calls.card
             _ = calls.expanded
+            _ = calls.elsewhere
+            _ = calls.offered
+            _ = calls.showsVideo
+            _ = calls.seesVideo
             _ = CallAudioRoute.shared.output
         } onChange: {
             Task { @MainActor in
@@ -98,34 +129,43 @@ enum CallStage {
             }
         }
         if scene != .full { model.drag = 0 }
+        (window?.rootViewController as? CallHostController)?.dark = scene == .full && calls.incoming == nil && calls.card == nil && calls.seesVideo
         window?.rootViewController?.view.accessibilityViewIsModal = scene == .full
 
         // The screen stays on while a call's screen is open, and goes dark against the ear while
-        // the call plays through the earpiece.
+        // the call plays through the earpiece. Never while there is something to see.
         let live = calls.busy
-        let awake = live && scene == .full
+        let awake = live && (scene == .full || calls.showsVideo)
         if awake != keptAwake {
             keptAwake = awake
             UIApplication.shared.isIdleTimerDisabled = awake
         }
-        let ear = live && calls.now?.phase != .starting && CallAudioRoute.shared.output == .receiver
+        let ear = live && !calls.showsVideo && calls.now?.phase != .starting && CallAudioRoute.shared.output == .receiver
         if UIDevice.current.isProximityMonitoringEnabled != ear { UIDevice.current.isProximityMonitoringEnabled = ear }
     }
 
+    /// Whether the call leaves the window it is on: that is closed, or behind while another of Beetle's is in front.
+    /// Not when all of Beetle went behind.
+    nonisolated static func moves(from now: UIScene.ActivationState?, others: [UIScene.ActivationState]) -> Bool {
+        guard let now, now != .unattached else { return true }
+        return now == .background && others.contains(.foregroundActive)
+    }
+
     private static func open(_ calls: Calls) {
-        // An iPad window that was closed took the call's window with it: it opens on another.
-        if let w = window, w.windowScene == nil || w.windowScene?.activationState == .unattached {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        // An iPad window that was closed took the call's window with it, and one that went behind another of Beetle's
+        // hides it: it opens on the one in front.
+        if let w = window, moves(from: w.windowScene?.activationState, others: scenes.filter { $0 !== w.windowScene }.map(\.activationState)) {
             w.isHidden = true
             window = nil
             model.visible = false
         }
         guard window == nil else { return }
-        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        guard let scene = scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first(where: { $0.activationState == .foregroundInactive }) ?? scenes.first else { return }
+        guard let scene = Windows.inUse else { return }
         let w = CallWindow(windowScene: scene)
         w.windowLevel = .normal + 20
         w.backgroundColor = .clear
-        let host = UIHostingController(rootView: CallStageView(calls: calls, model: model))
+        let host = CallHostController(rootView: CallStageView(calls: calls, model: model))
         host.view.backgroundColor = .clear
         w.rootViewController = host
         w.isHidden = false
@@ -141,14 +181,23 @@ enum CallStage {
         guard model.visible else { return false }
         switch scene(Beetle.calls) {
         case .full: return true
-        case .pill:
-            guard let w = window, pillSize.width > 0 else { return false }
+        case .pill, .elsewhere, .offer:
+            guard let w = window else { return false }
             let safe = w.bounds.inset(by: w.safeAreaInsets)
-            let frame = CGRect(x: safe.midX - pillSize.width / 2, y: safe.minY + pillTop, width: pillSize.width, height: pillSize.height)
+            if scene(Beetle.calls) == .pill, Beetle.calls.seesVideo { return tile(in: safe.size, model.corner).offsetBy(dx: safe.minX, dy: safe.minY).contains(point) }
+            guard pillSize.width > 0 else { return false }
+            let at = spot(scene(Beetle.calls), width: safe.width, list: list(in: safe.width), pad: Device.isPad)
+            let frame = CGRect(x: safe.minX + at.x - pillSize.width / 2, y: safe.minY + at.y, width: pillSize.width, height: pillSize.height)
             return frame.insetBy(dx: -8, dy: -8).contains(point)
         case .none: return false
         }
     }
+}
+
+/// Over a camera's picture the time and the battery are white, as in any camera.
+private final class CallHostController: UIHostingController<CallStageView> {
+    var dark = false { didSet { if dark != oldValue { setNeedsStatusBarAppearanceUpdate() } } }
+    override var preferredStatusBarStyle: UIStatusBarStyle { dark ? .lightContent : super.preferredStatusBarStyle }
 }
 
 /// A window that takes only the touches meant for the call: the rest fall through to the app.
@@ -191,26 +240,40 @@ struct CallStageView: View {
     }()
     #endif
 
+    @State private var width: CGFloat = 0
+
     private var stage: some View {
         let scene = model.visible ? CallStage.scene(calls) : .none
+        let list = CallStage.list(in: width), top = CallStage.spot(scene, width: width, list: list, pad: Device.isPad).y
         return ZStack(alignment: .top) {
             if scene == .full {
                 CallScreen(calls: calls, model: model)
                     .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .move(edge: .bottom).combined(with: .opacity)))
                     .zIndex(1)
             }
-            if scene == .pill, let ui = calls.now {
+            if scene == .pill, calls.seesVideo {
+                CallTileHolder(calls: calls, model: model).transition(.opacity.combined(with: .scale(scale: 0.9))).zIndex(2)
+            } else if scene == .pill, let ui = calls.now {
                 CallPill(ui: ui) {
                     Feel.tap()
                     calls.expanded = true
                 }
                 .onGeometryChange(for: CGSize.self) { $0.size } action: { CallStage.pillSize = $0 }
-                .padding(.top, CallStage.pillTop).padding(.horizontal, 10)
+                .padding(.top, top).padding(.horizontal, 10).padding(.leading, list)
                 .transition(.move(edge: .top).combined(with: .opacity).combined(with: .scale(scale: 0.86, anchor: .top)))
                 .zIndex(2)
             }
+            if scene == .offer || scene == .elsewhere, let e = scene == .offer ? calls.offered.map(CallElsewhere.init) : calls.elsewhere {
+                CallElsewherePill(call: e, asked: scene == .offer, move: { Feel.tap(); if scene == .offer { calls.takeOffer() } else { calls.moveHere() } },
+                                  leave: { Feel.tick(); if scene == .offer { calls.declineOffer() } else { calls.leaveThere() } })
+                    .onGeometryChange(for: CGSize.self) { $0.size } action: { CallStage.pillSize = $0 }
+                    .padding(.top, top).padding(.horizontal, 10).padding(.leading, list)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .zIndex(2)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .animation(.spring(response: 0.46, dampingFraction: 0.86), value: scene)
         .preferredColorScheme(.light)
         .tint(Ui.accent)

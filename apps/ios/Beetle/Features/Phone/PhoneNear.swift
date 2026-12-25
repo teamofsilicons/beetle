@@ -84,11 +84,28 @@ enum Near {
         return (r, n, min(max(others, 0), most - r - n))
     }
 
-    static func rules(_ rules: [Rule]) -> [Rule] { rules.filter { !$0.paused && $0.when.kind == "near" && !($0.when.what ?? "").isBlank } }
+    /// The rules on a kind of place, and each kind of place inside a rule's longer condition as a
+    /// rule of its own ("<rule>#<which>"): its places are looked up and watched the same way.
+    static func rules(_ rules: [Rule]) -> [Rule] {
+        rules.filter { !$0.paused }.flatMap { r -> [Rule] in
+            guard Conditions.composed(r.when) else { return [r] }
+            return Conditions.leaves(r.when).filter { $0.kind == "near" }.enumerated().map { i, w in var x = r; x.id = "\(r.id)#\(i)"; x.when = w; return x }
+        }.filter { $0.when.kind == "near" && !($0.when.what ?? "").isBlank }
+    }
+
+    /// Whether it is a place inside a longer condition: reaching it fires nothing by itself.
+    static func inner(_ id: String) -> Bool { id.contains("#") }
+
+    /// The nearest of the places a rule's longer condition was waiting for that the phone is at now.
+    static func reached(_ r: Rule, _ k: NearKept?) -> NearPlace? {
+        guard let k, Conditions.composed(r.when) else { return nil }
+        return rules([r]).flatMap { one in (k.found[one.id] ?? []).filter { k.inside.contains(key(one.id, $0)) } }
+            .min { ($0.meters ?? .greatestFiniteMagnitude) < ($1.meters ?? .greatestFiniteMagnitude) }
+    }
 
     /// What the rules look for, as words: when they change, the places are looked up again.
     static func wanted(_ all: [Rule]) -> String {
-        rules(all).map { "\($0.id):\($0.when.what ?? ""):\(Int(within($0))):\($0.when.tags.joined(separator: ","))" }.sorted().joined(separator: "|")
+        rules(all).map { "\($0.id):\($0.when.what ?? ""):\(Int(within($0))):\($0.when.tags.joined(separator: ","))" + ($0.when.beside.map { "+\($0.what):\(Int($0.within))" } ?? "") }.sorted().joined(separator: "|")
     }
 
     static func within(_ r: Rule) -> Double { min(max(r.when.within ?? 400, 50), 3_000) }
@@ -158,20 +175,32 @@ enum Near {
     /// What Apple's map finds for a rule around `here`: the nearest first. Empty when it finds
     /// nothing, cannot be reached, or does not know the words.
     @MainActor static func search(_ when: RuleWhen, around here: CLLocation) async -> [NearPlace] {
-        guard let what = when.what, !what.isBlank else { return [] }
         let reach = max(around, within(when) + 200)
+        let found = await ask(when.what, when.tags, around: here, reach: reach)
+        guard let b = when.beside, !found.isEmpty else { return pick(found, around: here, reach: reach) }
+        // "A flower shop next to a river": only the ones with such a place beside them.
+        return pick(beside(found, await ask(b.what, b.tags, around: here, reach: reach + b.within), within: b.within), around: here, reach: reach)
+    }
+
+    /// Those of `places` with one of `others` within some metres.
+    static func beside(_ places: [NearPlace], _ others: [NearPlace], within: Double) -> [NearPlace] {
+        places.filter { p in others.contains { p.spot.distance(from: $0.spot) <= within } }
+    }
+
+    @MainActor private static func ask(_ what: String?, _ tags: [String], around here: CLLocation, reach: Double) async -> [NearPlace] {
+        guard let what, !what.isBlank else { return [] }
         let request = MKLocalSearch.Request()
         request.naturalLanguageQuery = what
         request.region = MKCoordinateRegion(center: here.coordinate, latitudinalMeters: reach * 2, longitudinalMeters: reach * 2)
         request.resultTypes = .pointOfInterest
-        let only = categories(when.tags)
+        let only = categories(tags)
         if !only.isEmpty { request.pointOfInterestFilter = MKPointOfInterestFilter(including: only) }
         guard let answer = try? await MKLocalSearch(request: request).start() else { return [] }
-        return pick(answer.mapItems.compactMap { item in
+        return answer.mapItems.compactMap { item in
             guard let name = item.name, !name.isBlank else { return nil }
             let c = item.placemark.coordinate
             return NearPlace(name: name, lat: c.latitude, lng: c.longitude)
-        }, around: here, reach: reach)
+        }
     }
 
     private static func within(_ w: RuleWhen) -> Double { min(max(w.within ?? 400, 50), 3_000) }

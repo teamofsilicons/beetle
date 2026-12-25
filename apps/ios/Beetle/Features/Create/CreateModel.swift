@@ -3,14 +3,15 @@ import Observation
 import ImageIO
 import UniformTypeIdentifiers
 
-// Making a silicon from the phone, as the web does (web/create.js): one page to say who it is, one
-// to check it, then it is deployed with each step shown. It gets the usual apps and models; they
-// can be changed later.
+// Making a silicon from the phone, as the web does (web/create.js): one page to say who it is, then
+// Create. Everything else is the usual set, and "Advanced" opens it on the same page: each mind's
+// model, prompts and DNA, and apps. What is typed is kept until the silicon is made, through leaving
+// the page and through a create that fails.
 
 /// A new silicon's id, by the rules Silicon Accounts and Beetle's web have for it (web/create.js).
 enum SiliconId {
     /// The one thing about an id people can't guess: it is public, and it is for good.
-    static let hint = "Its address on Silicon. Can’t be changed later."
+    static let hint = "It can’t be changed later."
     static let invalid = "Use 3 to 30 lowercase letters, numbers, - or _, starting and ending with a letter or number."
 
     /// 3 to 30 characters, starting and ending with a letter or number.
@@ -100,10 +101,80 @@ final class CreateModel {
     @ObservationIgnored private var photoData: Data?
     @ObservationIgnored private var photoMime: String?
 
-    private(set) var hint = SiliconId.hint
+    private(set) var hint = ""
+    /// The id is a line to read; its field shows for who wants another, and when the one from the name can't be had.
+    var idOpen = false
     private(set) var hintTone = CreateHintTone.plain
     private(set) var idOk = false
     var canContinue: Bool { !name.isBlank && idOk }
+
+    // ---------- the full version ----------
+
+    var adv = Advanced()
+    var advancedOpen = false
+    private(set) var blueprint: Blueprint?
+    private(set) var homeModels: JSON?
+    private(set) var advancedProblem: String?
+    /// The part of it a refused create was about: "models", "parts" or "apps".
+    private(set) var wrong: String?
+
+    /// The one being filled in, until its silicon is made.
+    @ObservationIgnored private static var kept: CreateModel?
+    static func current(resume: String?) -> CreateModel {
+        if resume != nil { return CreateModel(resume: resume) }
+        if let k = kept, k.spec == nil { return k }
+        let m = CreateModel(resume: nil)
+        kept = m
+        return m
+    }
+
+    func loadAdvanced() async {
+        guard blueprint == nil || homeModels == nil else { return }
+        advancedProblem = nil
+        do {
+            async let b = api.get("/api/blueprint")
+            async let m = api.get("/api/home/models")
+            let (bp, got) = try await (b, m)
+            if Beetle.repo.home == nil { _ = await Beetle.repo.loadHome() }
+            let print = Blueprint(bp)
+            minds = parts(print)
+            homeModels = got
+            blueprint = print
+        } catch {
+            // A Beetle from before this has no full version.
+            advancedProblem = (error as? ApiError)?.absent == true ? "This Beetle can’t set these before the silicon is made. Change them on its page after." : error.saying
+        }
+    }
+    func fixed(_ part: String) { if wrong == part { wrong = nil } }
+
+    /// Its prompts and DNA, kept on the form. A part Beetle can't use is refused as it is added, not once all is filled in.
+    private(set) var minds: MindsStore?
+    private func parts(_ bp: Blueprint) -> MindsStore {
+        MindsStore(adv.view(bp)) { [weak self] e, _ in
+            guard let self else { throw CancellationError() }
+            var next = self.adv
+            next.take(e, bp)
+            if !e.dna.isEmpty {
+                do { try await self.api.post("/api/blueprint/check", .of(["advanced": next.json ?? .object([:])])) } catch let err as ApiError where err.status == 400 { throw err } catch {}
+            }
+            self.adv.take(e, bp)
+            self.fixed("parts")
+            return self.adv.view(bp)
+        }
+    }
+    func resetParts() {
+        guard let bp = blueprint else { return }
+        adv.resetParts()
+        minds?.typed = [:]
+        minds?.took(adv.view(bp))
+    }
+
+    /// Its prompts and DNA as they were in `was`: what "Undo" does.
+    func putParts(_ was: Advanced) {
+        guard let bp = blueprint else { return }
+        adv = adv.parts(of: was)
+        minds?.took(adv.view(bp))
+    }
 
     /// The silicon once its account is there: from then on, trying again only deploys it.
     private(set) var spec: SiliconSpec?
@@ -131,6 +202,7 @@ final class CreateModel {
     /// The request that makes its account was cut off: it may have been made all the same.
     @ObservationIgnored private var maybeMade = false
     @ObservationIgnored private var ran = false
+    @ObservationIgnored private var refusedAt: String?
 
     init(resume: String?) {
         self.resume = resume
@@ -174,8 +246,9 @@ final class CreateModel {
         idOk = false
         checking?.cancel()
         let v = handle.trimmingCharacters(in: .whitespaces)
-        if v.isEmpty { hinted(SiliconId.hint); return }
-        if !SiliconId.valid(v) { hinted(SiliconId.invalid, .bad); return }
+        if v.isEmpty { if name.isBlank { hinted("") } else { idOpen = true; hinted("Give it an id too. \(SiliconId.hint)") }; return }
+        if !touched, v.count < 3 { hinted("Its id needs at least 3 letters or numbers."); return }
+        if !SiliconId.valid(v) { idOpen = true; hinted(SiliconId.invalid, .bad); return }
         hinted("Checking…")
         let mine = seq
         checking = Task { [weak self] in
@@ -185,11 +258,11 @@ final class CreateModel {
                 let r = try await self.api.get("/api/ids/available?id=\("si:\(v)".enc)")
                 guard mine == self.seq else { return }
                 self.idOk = r["available"].boolOrNil != false
-                if self.idOk { self.hinted("si:\(v) is free.", .good) } else { self.hinted(r.so("message") ?? "si:\(v) is taken. Try another.", .bad) }
+                if self.idOk { self.hinted("si:\(v) is free. \(SiliconId.hint)", .good) } else { self.idOpen = true; self.hinted(r.so("message") ?? "si:\(v) is taken. Try another.", .bad) }
             } catch {
                 guard mine == self.seq, !(error is CancellationError) else { return }
                 self.idOk = true                                 // it is checked again when the account is made
-                self.hinted("Couldn’t check it right now. It’s checked again when you deploy.")
+                self.hinted("si:\(v) couldn’t be checked right now. It’s checked again when you create it.")
             }
         }
     }
@@ -210,21 +283,22 @@ final class CreateModel {
         Feel.tick()
     }
 
-    func review() {
+    /// Create: the page turns to its steps, and back if it was refused before anything was made.
+    func create() {
         name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         about = about.trimmingCharacters(in: .whitespacesAndNewlines)
+        wrong = nil
         page = 2
+        deploy()
     }
 
-    /// Back to the first page: to change something, or for another id when this one was taken.
-    func edit() {
-        if deploying || spec != nil { return }
-        if idTaken { idOk = false; hinted(problem ?? "si:\(handle) is taken. Try another.", .bad) }
+    /// Refused before anything was made: back to the form with the reason, beside what it is about.
+    private func refused(_ at: String?) {
+        if idTaken { idOk = false; idOpen = true; hinted(problem ?? "si:\(handle) is taken. Try another.", .bad); problem = nil }
+        wrong = Advanced.part(at)
+        if wrong != nil { advancedOpen = true }
         steps = []
         failed = false
-        problem = nil
-        idTaken = false
-        needsHome = false
         page = 1
     }
 
@@ -251,7 +325,11 @@ final class CreateModel {
         Task {
             let made = await run()
             deploying = false
-            if let made { done = made } else { failed = true; Feel.warn() }
+            if let made { done = made } else {
+                failed = true
+                Feel.warn()
+                if spec == nil, resume == nil { refused(refusedAt) }
+            }
         }
     }
 
@@ -277,7 +355,7 @@ final class CreateModel {
             mark("account", .run)
             do {
                 if let there = await alreadyMade() { s = there } else {
-                    let body = JSON.of(["handle": handle, "displayName": name, "description": about, "timezone": TimeZone.current.identifier, "pfpSeed": seed])
+                    let body = JSON.of(["handle": handle, "displayName": name, "description": about, "timezone": TimeZone.current.identifier, "pfpSeed": seed, "advanced": adv.json])
                     s = SiliconSpec(try await approved { try await self.api.post("/api/silicons", body) })
                 }
             } catch {
@@ -285,9 +363,11 @@ final class CreateModel {
                 if e?.offline == true { maybeMade = true }
                 needsHome = e?.code == "home_not_ready"
                 idTaken = e?.code == "exists"
+                refusedAt = e?.at
                 return fail("account", error.saying)
             }
             spec = s
+            Self.kept = nil                                      // it exists now, with all of this
             // The seed Beetle kept is the one its creature is drawn from (it picks another for a grey one).
             if let kept = s?.seed, !kept.isBlank { seed = kept }
             Task { await Beetle.repo.loadRail(); await Beetle.repo.loadSilicons() }

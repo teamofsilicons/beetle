@@ -248,7 +248,7 @@ final class ChatPlayer: NSObject, AVAudioPlayerDelegate {
         fetch?.cancel(); fetch = nil
         ticker?.cancel(); ticker = nil
         let was = player != nil
-        player?.stop()
+        player?.letGo()
         player = nil
         playing = nil
         fetching = nil
@@ -289,6 +289,13 @@ final class ChatRecorder {
         turn += 1
         let request = turn
         if Beetle.calls.busy { Toast.show("You’re on a call."); return false }
+        #if DEBUG
+        // `-beetle_fake_recording 1`: the bar as it is while recording, with no microphone and nothing kept.
+        if UserDefaults.standard.bool(forKey: "beetle_fake_recording") {
+            startedAt = Date(); levels = (0..<48).map { 0.15 + 0.6 * abs(sin(CGFloat($0) * 0.7)) }; recording = true
+            return true
+        }
+        #endif
         guard await AVAudioApplication.requestRecordPermission() else {
             Toast.show("Beetle can’t use the microphone. Allow it in Settings.")
             return false
@@ -344,7 +351,7 @@ final class ChatRecorder {
     @discardableResult
     func end(keep: Bool) -> (URL, Int)? {
         turn += 1
-        guard let r = rec else { return nil }
+        guard let r = rec else { recording = false; return nil }
         meter?.cancel(); meter = nil
         let ms = Int(r.currentTime * 1000)
         r.stop()
@@ -540,7 +547,7 @@ struct ChatViewer: View {
         ZStack {
             Color.black.opacity(fade).ignoresSafeArea()
             Group {
-                if a.kind == "video" { ChatVideo(a: a) } else { ChatZoomPicture(a: a, zoomed: $zoomed) }
+                if a.kind == "video" { ChatVideo(a: a) } else { ChatZoomPicture(a: a, zoomed: $zoomed).dragsOut(a) }
             }
             .offset(y: drag)
             .scaleEffect(max(0.86, 1 - abs(drag) / 1800))
@@ -642,6 +649,8 @@ private struct ChatZoom: UIViewRepresentable {
         s.contentInsetAdjustmentBehavior = .never
         s.backgroundColor = .clear
         s.bouncesZoom = true
+        // The system would blur the picture's top, as under a bar.
+        if #available(iOS 26.0, *) { s.topEdgeEffect.isHidden = true; s.bottomEdgeEffect.isHidden = true }
         let v = UIImageView(image: image)
         v.contentMode = .scaleAspectFit
         v.translatesAutoresizingMaskIntoConstraints = false

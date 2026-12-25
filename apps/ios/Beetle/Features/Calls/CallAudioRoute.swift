@@ -32,6 +32,10 @@ final class CallAudioRoute {
     private var speakerOn = false
     /// Until then, a route change that undoes `speakerOn` is the session being reconfigured.
     private var reassertUntil = Date.distantPast
+    /// The call's audio session runs.
+    private var active = false
+    /// A camera showed on this call: true until the loudspeaker was put on for it, then false. Nil: none did.
+    private var speakerForVideo: Bool?
     private static let reconfiguring: TimeInterval = 3
     @ObservationIgnored private var observer: NSObjectProtocol?
 
@@ -100,12 +104,29 @@ final class CallAudioRoute {
     /// A new call starts on the earpiece, or on a headset that is connected.
     func callStarting() {
         speakerOn = false
+        speakerForVideo = nil
         try? AVAudioSession.sharedInstance().setPreferredInput(nil)
     }
 
     func sessionActivated() {
+        active = true
         reassertUntil = Date().addingTimeInterval(Self.reconfiguring)
         apply()
+        if speakerForVideo == true { speakForVideo() }
+    }
+
+    /// A camera shows on this call: a phone held away from the ear plays through its loudspeaker. Once a call,
+    /// and only from the earpiece; after that, and with a headset or a car, it is the carbon's own choice.
+    func videoStarted() {
+        guard hasReceiver, speakerForVideo == nil else { return }
+        speakerForVideo = true
+        if active { speakForVideo() }
+    }
+
+    private func speakForVideo() {
+        speakerForVideo = false
+        refresh()
+        if output == .receiver { setSpeaker(true) }
     }
 
     /// The microphone started or changed, so LiveKit is reconfiguring the session.
@@ -115,6 +136,8 @@ final class CallAudioRoute {
     }
 
     func sessionDeactivated() {
+        active = false
+        speakerForVideo = nil
         speakerOn = false
         refresh()
     }

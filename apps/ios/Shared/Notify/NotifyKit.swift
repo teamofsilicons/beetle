@@ -21,6 +21,12 @@ enum NotifyKit {
         static let access = "beetle.access"
         static let setup = "beetle.setup"
         static let widget = "beetle.widget"
+        /// A command on a computer that waits for a tap. `.long`: too long to read whole in a
+        /// notification, so it is allowed only where all of it shows (Beetle opens).
+        static let computer = "beetle.computer"
+        static let computerLong = "beetle.computer.long"
+        /// A call sent here from another of their devices.
+        static let call = "beetle.call.offer"
         /// A question: one category per set of answers, since iOS fixes a category's buttons.
         static let ask = "beetle.ask."
     }
@@ -34,6 +40,10 @@ enum NotifyKit {
         static let later = "later"
         static let typed = "typed"
         static let choice = "choice."
+        static let runIt = "computer.allow"
+        static let dontRun = "computer.deny"
+        static let takeCall = "call.take"
+        static let notHere = "call.nothere"
     }
 
     private static var defaults: UserDefaults { Config.defaults }
@@ -77,7 +87,17 @@ enum NotifyKit {
                 action(Action.later, "Not now", "clock"),
             ], intentIdentifiers: [], options: []),
             UNNotificationCategory(identifier: Category.setup, actions: [], intentIdentifiers: [], options: []),
+            // Allowing something on a computer takes the phone unlocked.
+            UNNotificationCategory(identifier: Category.computer, actions: [
+                action(Action.runIt, "Allow", "checkmark", [.authenticationRequired]),
+                action(Action.dontRun, "Don’t allow", "xmark"),
+            ], intentIdentifiers: [], options: []),
+            UNNotificationCategory(identifier: Category.computerLong, actions: [action(Action.dontRun, "Don’t allow", "xmark")], intentIdentifiers: [], options: []),
             UNNotificationCategory(identifier: Category.widget, actions: [], intentIdentifiers: [], options: []),
+            UNNotificationCategory(identifier: Category.call, actions: [
+                action(Action.takeCall, "Take", "phone", [.foreground]),
+                action(Action.notHere, "Not here", "xmark"),
+            ], intentIdentifiers: [], options: []),
         ]
         for options in asks {
             var actions = options.enumerated().map { action(Action.choice + String($0.offset), $0.element, "hand.tap") }
@@ -86,6 +106,18 @@ enum NotifyKit {
             all.insert(UNNotificationCategory(identifier: askCategory(options), actions: actions, intentIdentifiers: [], options: [.customDismissAction]))
         }
         return all
+    }
+
+    /// "Take your call here?": who it is with and where it is, and the two answers.
+    static func call(_ content: UNMutableNotificationContent, _ o: CallOffer) -> UNNotificationContent {
+        guard !o.ringid.isBlank else { return content }
+        let who = o.group && !o.others.isEmpty ? "\(o.with.label) and \(o.others.count) more" : o.with.label
+        content.title = "Take your call here?"
+        content.body = "\(o.video ? "Video call" : "Call") with \(who)\(o.from.name.nilIfBlank.map { ", on \($0)" } ?? "")"
+        content.categoryIdentifier = Category.call
+        content.threadIdentifier = "call-\(o.ringid)"
+        content.interruptionLevel = .timeSensitive
+        return content
     }
 
     static func register() { UNUserNotificationCenter.current().setNotificationCategories(categories()) }
@@ -147,7 +179,7 @@ enum NotifyKit {
             "seq": i.seq, "id": i.id, "kind": i.kind, "silicon": i.silicon?.json, "handle": i.handle, "title": i.title, "text": i.text,
             "link": i.link, "chat": i.chat, "options": i.options,
             "alarm": i.alarm.map { JSON.of(["time": $0.time, "days": $0.days, "timer": $0.timer]) },
-            "widget": i.widget, "caps": i.caps, "device": i.device, "at": i.at,
+            "widget": i.widget, "caps": i.caps, "device": i.device, "at": i.at, "ask": i.ask,
         ]).text
     }
 
@@ -247,14 +279,15 @@ enum NotifyKit {
     // ---------- messages ----------
 
     /// A message in `key`'s chat: a communication notification, grouped with the chat's others.
-    static func message(_ content: UNMutableNotificationContent, key: String, title: String, group: Bool, picture: String? = nil, from: Who, text: String, at: Double?) async -> UNNotificationContent {
+    static func message(_ content: UNMutableNotificationContent, key: String, title: String, group: Bool, picture: String? = nil, from: Who, text: String, at: Double?, voice: Voice = .aloud) async -> UNNotificationContent {
         let line = text.isBlank ? "Sent something" : text
         content.title = group ? title : from.label
         content.subtitle = group ? from.label : ""
         content.body = line
         content.threadIdentifier = key
+        content.filterCriteria = key                             // a Focus set to only some chats (BeetleFocusFilter)
         content.categoryIdentifier = Category.message
-        content.sound = .default
+        give(content, voice)
         var b = (content.userInfo["beetle"] as? [String: Any]) ?? [:]
         b["type"] = "message"; b["key"] = key; b["title"] = title; b["group"] = group
         if let at { b["at"] = at }
@@ -268,7 +301,7 @@ enum NotifyKit {
     /// Fills `content` with what a silicon sent this phone. Nil when there is nothing to show for it
     /// (it is for another phone, it was answered already, its widget is on the home screen).
     /// `placed` are the silicons' widgets on the home screen, when that is known here.
-    static func fill(_ content: UNMutableNotificationContent, item: InboxItem, state: PhoneState, deviceId: String, placed: [String]?) async -> UNNotificationContent? {
+    static func fill(_ content: UNMutableNotificationContent, item: InboxItem, state: PhoneState, deviceId: String, placed: [String]?, voice: @autoclosure () -> Voice = .aloud) async -> UNNotificationContent? {
         let who = item.silicon
         let name = who?.label ?? "Your silicon"
         let chat = item.chat ?? item.handle.map { "s:\($0)" }
@@ -287,6 +320,11 @@ enum NotifyKit {
             plainBody = item.text
             if item.title.isBlank { headline = ""; body = item.text }
             if item.text.isBlank { headline = ""; body = item.title }
+        // Something iOS does only with Beetle open: a tap opens it, and it is done.
+        case "action":
+            body = item.text.nilIfBlank ?? PhoneWords.wants(item.part, item.action, item.args)
+            plainTitle = name
+            plainBody = body
         case "ask":
             let options = Array((item.options.isEmpty ? ["Yes", "No"] : item.options).prefix(3))
             category = await ensureAsk(options)
@@ -320,13 +358,20 @@ enum NotifyKit {
             plainBody = "\(name) made this widget for your home screen. Touch and hold the home screen, tap Edit, then Add Widget, and pick Beetle."
         case "access":
             guard let q = state.requests.first(where: { $0.id == item.id }) else { return nil }
-            let what = PhoneWords.capWords(q.caps, state.caps)
-            let why = q.why.trimmingCharacters(in: .whitespacesAndNewlines)
-            category = Category.access
-            headline = why.isEmpty ? "" : "Asks to use \(what)"
-            body = why.isEmpty ? "Asks to use \(what)" : why
-            plainTitle = "\(name) asks to use"
-            plainBody = [what, why].filter { !$0.isEmpty }.joined(separator: ": ")
+            // Only the computer itself can allow it: there is nothing to press here.
+            category = q.onlyThere.isEmpty ? Category.access : Category.setup
+            // The parts these words name: its buttons answer for those and no others.
+            extra["caps"] = q.caps
+            body = q.sentence(state) + (q.onlyThere.isEmpty ? "" : " Open Beetle on \(q.device ?? "that computer") to allow it.")
+            plainTitle = name
+            plainBody = body
+        case "computer":
+            category = item.text.count > 160 || item.text.split(separator: "\n").count > 4 ? Category.computerLong : Category.computer
+            headline = item.title
+            body = item.text
+            plainTitle = item.title
+            plainBody = item.text
+            extra["ask"] = item.ask ?? ""
         case "setup":
             // Allowed somewhere else (the web, another phone): this phone's own settings may still be off.
             guard item.device != deviceId else { return nil }
@@ -349,10 +394,10 @@ enum NotifyKit {
         content.subtitle = ""
         content.body = plainBody
         content.categoryIdentifier = category
-        content.sound = .default
+        give(content, voice())
         content.threadIdentifier = "silicon:" + (item.handle ?? who?.id ?? "all")
         var b: [String: Any] = ["type": item.kind, "id": item.id, "item": pack(item)]
-        if let chat { b["key"] = chat }
+        if let chat { b["key"] = chat; content.filterCriteria = chat }
         if let link = item.link { b["link"] = link }
         if let old = content.userInfo["beetle"] as? [String: Any], let f = old["for"] { b["for"] = f }
         for (k, v) in extra { b[k] = v }

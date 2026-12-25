@@ -119,7 +119,7 @@ struct WidgetDesignView: View {
 }
 
 private func glyph(_ g: String, _ size: CGFloat, _ color: Color, fill: Bool = false) -> some View {
-    Text(verbatim: g).font(Font(Fonts.phosphor(size, fill: fill))).foregroundColor(color).frame(width: size, height: size).accessibilityHidden(true)
+    Text(verbatim: g).font(Font(Fonts.phosphor(size, fill: fill, for: g))).foregroundColor(color).frame(width: size, height: size).accessibilityHidden(true)
 }
 
 private extension Optional where Wrapped == Double {
@@ -454,7 +454,7 @@ struct DesignNode: View {
 }
 
 /// Bars or a line through `values`, as tall and wide as the room it gets.
-private struct DesignChart: View {
+struct DesignChart: View {
     var bars: Bool
     var values: [Double]
     var top: Double?

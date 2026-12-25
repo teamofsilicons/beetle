@@ -67,7 +67,7 @@ struct Outgoing: Hashable, Sendable, Identifiable {
     /// What Beetle's chat route takes for it (server/routes-chat.js).
     var body: JSON {
         .of(["text": text,
-             "attachments": JSON.array(attachments.map { a in a.gif != nil ? JSON.of(["gif": a.gif?.json]) : JSON.of(["ref": a.ref]) }),
+             "attachments": JSON.array(attachments.map { a in a.sticker != nil ? JSON.of(["sticker": JSON.of(["id": a.sticker?.id])]) : a.gif != nil ? JSON.of(["gif": a.gif?.json]) : JSON.of(["ref": a.ref]) }),
              "reply_to": replyTo, "nonce": nonce, "model": model])
     }
 }

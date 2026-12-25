@@ -118,6 +118,12 @@ final class Prefs: @unchecked Sendable {
         return v
     }
 
+    /// What of the phone's is read from Beetle, by the app and by what fills in its notifications: always as
+    /// this device, since what a silicon sends to one device is left out for who doesn't say which it is.
+    var phonePath: String { "/api/phone?device=\(deviceId.enc)" }
+    var inboxPath: String { inboxPath(after: inboxSeq) }
+    func inboxPath(after seq: Int) -> String { "/api/phone/inbox?after=\(seq)&device=\(deviceId.enc)" }
+
     var notifyAsked: Bool { get { d.bool(forKey: "notify_asked") } set { d.set(newValue, forKey: "notify_asked") } }
     /// The carbon talked to a silicon and it answered: the moment to offer notifications.
     var talkedToSilicon: Bool { get { d.bool(forKey: "talked_to_silicon") } set { d.set(newValue, forKey: "talked_to_silicon") } }
@@ -128,7 +134,9 @@ final class Prefs: @unchecked Sendable {
     var voipToken: String? { get { d.string(forKey: "voip_token") } set { d.set(newValue, forKey: "voip_token") } }
     var phoneState: String? { get { d.string(forKey: "phone_state") } set { d.set(newValue, forKey: "phone_state") } }
     var inboxSeq: Int { get { d.integer(forKey: "inbox_seq") } set { d.set(newValue, forKey: "inbox_seq") } }
-    /// Calls ring in Beetle: nil leaves it to whether Silicon Ring's own app is on this phone.
+    /// Who Beetle last said rings for calls here ("ring" or "beetle"): a call that comes can't wait to ask.
+    var whoRings: String? { get { d.string(forKey: "who_rings") } set { d.set(newValue, forKey: "who_rings") } }
+    /// Calls ring in Beetle: nil leaves it to whether Silicon Ring's own app would ring on this phone.
     var ringHere: Bool? {
         get { d.object(forKey: "ring_here") == nil ? nil : d.bool(forKey: "ring_here") }
         set { if let newValue { d.set(newValue, forKey: "ring_here") } else { d.removeObject(forKey: "ring_here") } }

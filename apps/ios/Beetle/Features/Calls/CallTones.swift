@@ -20,13 +20,14 @@ final class CallTones {
     /// audio session CallKit activated, so it is heard at the ear like the call itself.
     func startRingback() {
         guard ringback?.isPlaying != true else { return }
+        ringback?.letGo()
         ringback = loop("ringback")
         ringback?.volume = 0.7
         ringback?.play()
     }
 
     func stopRingback() {
-        ringback?.stop()
+        ringback?.letGo()
         ringback = nil
     }
 
@@ -50,7 +51,7 @@ final class CallTones {
 
     func stopRingtone() {
         let wasPlaying = ringtone != nil
-        ringtone?.stop()
+        ringtone?.letGo()
         ringtone = nil
         vibration?.cancel()
         vibration = nil
@@ -64,6 +65,7 @@ final class CallTones {
               let player = try? AVAudioPlayer(contentsOf: url) else { return }
         player.volume = 0.6
         player.play()
+        self.tick?.letGo()
         self.tick = player
     }
 
@@ -78,5 +80,18 @@ final class CallTones {
         player.numberOfLoops = -1
         player.prepareToPlay()
         return player
+    }
+}
+
+extension AVAudioPlayer {
+    /// Stops it for good. It stays for a moment longer: iOS tells a player that it finished a little
+    /// after it did, without holding on to it, and one already gone by then brings the app down (two
+    /// tones close together, as in a call that is over at once).
+    @MainActor func letGo() {
+        stop()
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(2))
+            withExtendedLifetime(self) {}
+        }
     }
 }

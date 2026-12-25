@@ -64,6 +64,7 @@ enum Bridge {
 
         if !changed.isEmpty { redraw(changed) }
         quickActions(repo.items, ask: ask)
+        if repo.railLoaded { Spotlight.save(repo.items) }
         around(ask: ask)
     }
 
@@ -134,6 +135,7 @@ enum Bridge {
         lastAsk = nil
         lastSilicons = []
         WidgetStore.clear()
+        Spotlight.clear()
         UIApplication.shared.shortcutItems = []
         reloadControls()
         BeetleShortcuts.updateAppShortcutParameters()
@@ -160,9 +162,7 @@ enum Bridge {
 
     /// Beetle's widgets as they are on this phone now.
     private static func widgetInfos() async -> [WidgetInfo] {
-        await withCheckedContinuation { c in
-            WidgetCenter.shared.getCurrentConfigurations { c.resume(returning: (try? $0.get()) ?? []) }
-        }
+        await answered(within: 5) { got in WidgetCenter.shared.getCurrentConfigurations { got(try? $0.get()) } } ?? []
     }
 
     /// The Ask controls in Control Centre (iOS 18 on) are drawn again, with the silicon's name.

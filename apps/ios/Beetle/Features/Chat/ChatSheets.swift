@@ -2,7 +2,12 @@ import SwiftUI
 
 /// What can open over a chat, one at a time.
 enum ChatSheet: Identifiable, Hashable {
+    /// A panel a silicon added, by its id.
+    case panel(String)
     case gifs(String)
+    case stickers
+    /// "Start fresh?"
+    case fresh
     case emoji
     case models
     case forward([String])
@@ -14,12 +19,17 @@ enum ChatSheet: Identifiable, Hashable {
     case reactions(String)
     /// What an edited message said before.
     case edits(Entry)
+    /// A message too far back to scroll to.
+    case found(Entry)
     case share
     case notify
 
     var id: String {
         switch self {
+        case .panel(let id): return "panel-\(id)"
         case .gifs: return "gifs"
+        case .stickers: return "stickers"
+        case .fresh: return "fresh"
         case .emoji: return "emoji"
         case .models: return "models"
         case .forward(let codes): return "forward-\(codes.joined(separator: ","))"
@@ -28,6 +38,7 @@ enum ChatSheet: Identifiable, Hashable {
         case .react(let e): return "react-\(e.id)"
         case .reactions(let id): return "reactions-\(id)"
         case .edits(let e): return "edits-\(e.id)"
+        case .found(let e): return "found-\(e.id)"
         case .share: return "share"
         case .notify: return "notify"
         }
@@ -47,12 +58,17 @@ private struct ChatSheetTitle: View {
 }
 
 /// A sheet that keeps its own height and scrolls inside (a search, a long list).
-private struct ChatTallSheet<Content: View>: View {
+struct ChatTallSheet<Content: View>: View {
     var detents: Set<PresentationDetent> = [.medium, .large]
     @ViewBuilder var content: () -> Content
+    @Environment(\.chatKinds) private var kinds
 
     var body: some View {
-        VStack(spacing: 0) { content() }
+        VStack(spacing: 0) {
+            // What else there is to add to a message, beside this.
+            if let kinds { Pills(items: kinds.all.map { ($0, $0.label) }, on: Binding(get: { kinds.now }, set: { kinds.pick($0) })).padding(.bottom, 10) }
+            content()
+        }
             .padding(.top, 22)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .presentationDetents(detents)
@@ -93,7 +109,7 @@ struct ChatGifSheet: View {
                     }
                 }
                 .padding(.horizontal, 12)
-                Text("GIFs come from Silicon DM").type(Txt.tiny).frame(maxWidth: .infinity).padding(.vertical, 10)
+                Text("Powered by GIPHY").type(Txt.tiny).frame(maxWidth: .infinity).padding(.vertical, 10)
             }
             .scrollDismissesKeyboard(.immediately)
         }
@@ -508,14 +524,14 @@ struct ChatSelectBar: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            IconBtn(Ph.x, "Cancel", action: onCancel)
+            ChatBoxButton(icon: Ph.x, label: "Cancel", action: onCancel)
             Text("\(count) selected").type(Txt.label).padding(.leading, 6).contentTransition(.numericText())
             Spacer(minLength: 0)
-            IconBtn(Ph.copy, "Copy", action: onCopy).disabled(!acts.copy).opacity(acts.copy ? 1 : 0.35)
-            if acts.forwards { IconBtn(Ph.arrowBendUpRight, "Forward", action: onForward).disabled(!acts.forward).opacity(acts.forward ? 1 : 0.35) }
-            if acts.deletes { IconBtn(Ph.trash, "Delete", tint: Ui.danger, action: onDelete).disabled(!acts.delete).opacity(acts.delete ? 1 : 0.35) }
+            ChatBoxButton(icon: Ph.copy, label: "Copy", action: onCopy).disabled(!acts.copy)
+            if acts.forwards { ChatBoxButton(icon: Ph.arrowBendUpRight, label: "Forward", action: onForward).disabled(!acts.forward) }
+            if acts.deletes { ChatBoxButton(icon: Ph.trash, label: "Delete", tint: Ui.danger, action: onDelete).disabled(!acts.delete) }
         }
-        .padding(.horizontal, 6).padding(.vertical, 6)
+        .padding(.horizontal, 6).padding(.vertical, 8)
         .animation(.snappy(duration: 0.2), value: count)
     }
 }

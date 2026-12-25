@@ -78,8 +78,7 @@ enum ChatLift {
     @discardableResult
     static func show(_ held: ChatHeld) -> Bool {
         guard window == nil else { return false }
-        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        guard let scene = scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first(where: { $0.activationState == .foregroundInactive }) else { return false }
+        guard let scene = Windows.inUse, Windows.shows(scene.activationState) else { return false }
         // The composer's keyboard is not Beetle's to cover: it goes, and comes back with the bubble.
         held.on.lift(true)
         let w = UIWindow(windowScene: scene)
@@ -90,7 +89,7 @@ enum ChatLift {
         // What the status bar and the home bar need, from the window the chat is in (a window that
         // ignores its safe area is told of none).
         let safe = (scene.keyWindow ?? scene.windows.first)?.safeAreaInsets ?? .zero
-        let host = UIHostingController(rootView: ChatLiftView(held: held, safe: safe).tint(Ui.accent))
+        let host = UIHostingController(rootView: ChatLiftView(held: held, safe: safe).environment(\.chatTheme, held.on.theme).tint(Ui.accent))
         host.view.backgroundColor = .clear
         host.view.accessibilityViewIsModal = true
         w.rootViewController = host
@@ -126,7 +125,7 @@ private struct ChatLiftView: View {
 
     private var e: Entry { held.e }
     private var mine: Bool { e.mine }
-    private var items: [ChatActItem] { ChatActs.items(for: e, acts: held.acts) }
+    private var items: [ChatActItem] { ChatActs.items(for: e, acts: held.acts, extra: held.on.extra) }
 
     private static let cell: CGFloat = 38
     private static let row: CGFloat = 44
@@ -300,7 +299,7 @@ private struct ChatLiftView: View {
                         // What goes on to the composer or to a page of its own takes the keyboard from there.
                         let refocus = item.act == .copy || item.save != nil
                         close(refocus: refocus) {
-                            if let act = item.act { held.on.act(act, e) } else if let a = item.save { held.on.share(a) }
+                            if let act = item.act { held.on.act(act, e) } else if let a = item.save { held.on.share(a) } else if let i = item.iface { held.on.iface(i, e) }
                         }
                     } label: {
                         HStack(spacing: 12) {
@@ -368,7 +367,7 @@ final class ChatHolds: NSObject, UIGestureRecognizerDelegate {
     private weak var scroll: UIScrollView?
     /// The view that is that column, in UIKit: what turns a place in it into one on screen.
     private weak var ground: UIView?
-    private var press: UILongPressGestureRecognizer?
+    private var press: [UIGestureRecognizer] = []
 
     func add(_ s: ChatSpot) { spots[ObjectIdentifier(s)] = s }
     func remove(_ s: ChatSpot) { spots[ObjectIdentifier(s)] = nil }
@@ -376,13 +375,16 @@ final class ChatHolds: NSObject, UIGestureRecognizerDelegate {
     func watch(_ s: UIScrollView, ground g0: UIView) {
         ground = g0
         guard scroll !== s else { return }
-        if let press { scroll?.removeGestureRecognizer(press) }
+        for g in press { scroll?.removeGestureRecognizer(g) }
         let g = UILongPressGestureRecognizer(target: self, action: #selector(pressed(_:)))
         g.minimumPressDuration = 0.35
-        g.delegate = self
-        s.addGestureRecognizer(g)
+        // A pointer's right click opens the same, at once.
+        let click = UITapGestureRecognizer(target: self, action: #selector(pressed(_:)))
+        click.allowedTouchTypes = [UITouch.TouchType.indirectPointer.rawValue as NSNumber]
+        click.buttonMaskRequired = .secondary
+        press = [g, click]
+        for g in press { g.delegate = self; s.addGestureRecognizer(g) }
         scroll = s
-        press = g
         position = s.observe(\.contentOffset) { [weak self] _, _ in
             MainActor.assumeIsolated { self?.rememberRow() }
         }
@@ -443,8 +445,8 @@ final class ChatHolds: NSObject, UIGestureRecognizerDelegate {
         !(other is UIPanGestureRecognizer)
     }
 
-    @objc private func pressed(_ g: UILongPressGestureRecognizer) {
-        if g.state == .began { under(g)?.held += 1 }
+    @objc private func pressed(_ g: UIGestureRecognizer) {
+        if g.state == (g is UITapGestureRecognizer ? .ended : .began) { under(g)?.held += 1 }
     }
 }
 

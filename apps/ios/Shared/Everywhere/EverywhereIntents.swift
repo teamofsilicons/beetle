@@ -276,9 +276,7 @@ extension WidgetSpot {
     /// of them: one spot for each size left on Any, one for each size and widget its carbon
     /// picked. nil when iOS would not say.
     static func placed() async -> [WidgetSpot]? {
-        let infos: [WidgetInfo]? = await withCheckedContinuation { c in
-            WidgetCenter.shared.getCurrentConfigurations { c.resume(returning: try? $0.get()) }
-        }
+        let infos: [WidgetInfo]? = await answered(within: 5) { got in WidgetCenter.shared.getCurrentConfigurations { got(try? $0.get()) } }
         guard let infos else { return nil }
         var seen = Set<String>()
         var out: [WidgetSpot] = []

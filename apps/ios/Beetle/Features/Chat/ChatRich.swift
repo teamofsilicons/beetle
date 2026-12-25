@@ -45,7 +45,7 @@ enum ChatLinks {
         "soundcloud.com": "soundcloud-logo", "patreon.com": "patreon-logo", "linktr.ee": "linktree-logo", "framer.com": "framer-logo", "coda.io": "coda-logo", "tumblr.com": "tumblr-logo",
     ]
     private static let siliconApps: [String: String] = [
-        "briefcase": "briefcase", "dm": "chat-circle", "ring": "phone", "accounts": "user-circle", "apps": "squares-four", "write": "pencil-simple-line", "present": "presentation-chart",
+        "briefcase": "briefcase", "dm": "chat-circle", "ring": "phone", "accounts": "user-circle", "apps": "squares-four", "write": "pencil-simple-line",
         "stream": "broadcast", "ting": "bell", "beetle": "bug-beetle", "beetles": "bug-beetle", "docs": "book-open", "developers": "code", "ui": "palette",
     ]
 
@@ -351,7 +351,7 @@ enum ChatInline {
             let end = g.location + g.length
             guard free(start, end) else { continue }
             let id = ns.substring(with: g)
-            let who = names(id) ?? Who(id: id, name: String(id.split(separator: ":", maxSplits: 1).last ?? Substring(id)))
+            let who = names(id) ?? Who(id: id)      // nobody saved here: the id itself
             parts.append(Part(start: start, end: end, chip: ChatChip(kind: "mention", label: "@" + who.label, who: who)))
         }
         parts.sort { $0.start < $1.start }

@@ -33,7 +33,7 @@ final class CallKitCenter: NSObject {
 
     override init() {
         let c = CXProviderConfiguration()
-        c.supportsVideo = false
+        c.supportsVideo = true
         c.maximumCallGroups = 1
         c.maximumCallsPerCallGroup = 1
         c.supportedHandleTypes = [.generic]
@@ -75,7 +75,7 @@ final class CallKitCenter: NSObject {
     private static func icon() -> UIImage? {
         Fonts.register()
         let side: CGFloat = 40
-        let text = NSAttributedString(string: Ph.bugBeetle, attributes: [.font: Fonts.phosphor(32, fill: true), .foregroundColor: UIColor.black])
+        let text = NSAttributedString(string: Ph.bugBeetle, attributes: [.font: Fonts.phosphor(32, fill: true, for: Ph.bugBeetle), .foregroundColor: UIColor.black])
         let size = text.size()
         let format = UIGraphicsImageRendererFormat()
         format.scale = 3
@@ -95,11 +95,11 @@ final class CallKitCenter: NSObject {
         CallAudioRoute.shared.callStarting()
     }
 
-    private func update(name: String, handle: String) -> CXCallUpdate {
+    private func update(name: String, handle: String, video: Bool = false) -> CXCallUpdate {
         let u = CXCallUpdate()
         u.remoteHandle = CXHandle(type: .generic, value: handle.isBlank ? "Beetle" : handle)
         u.localizedCallerName = name.isBlank ? "Beetle" : name
-        u.hasVideo = false
+        u.hasVideo = video
         u.supportsHolding = false
         u.supportsGrouping = false
         u.supportsUngrouping = false
@@ -115,7 +115,7 @@ final class CallKitCenter: NSObject {
         } else {
             name = r.from.label
         }
-        return update(name: name, handle: r.from.id)
+        return update(name: name, handle: r.from.id, video: r.video)
     }
 
     // ---------- what Calls tells the system ----------
@@ -137,6 +137,11 @@ final class CallKitCenter: NSObject {
             }
             completion?()
         }
+    }
+
+    /// What rings on the system's screen changed: it is a video call now.
+    func changed(_ uuid: UUID, _ r: Ringing) {
+        if ringing.contains(uuid) { provider.reportCall(with: uuid, updated: update(for: r)) }
     }
 
     /// Ringing stopped without this phone answering.
@@ -176,7 +181,7 @@ final class CallKitCenter: NSObject {
     }
 
     /// This phone started carrying a call the system did not ring for: one placed here.
-    func began(_ uuid: UUID, handle: String, name: String) {
+    func began(_ uuid: UUID, handle: String, name: String, video: Bool = false) {
         guard !isKnown(uuid) else { return }
         guard Self.carries else {
             byHand.insert(uuid)
@@ -186,7 +191,8 @@ final class CallKitCenter: NSObject {
         carrying.insert(uuid)
         names[uuid] = (name, handle)
         let action = CXStartCallAction(call: uuid, handle: CXHandle(type: .generic, value: handle.isBlank ? "Beetle" : handle))
-        action.isVideo = false
+        action.isVideo = video
+        if video { videoSaid = uuid }
         action.contactIdentifier = nil
         controller.request(CXTransaction(action: action)) { error in
             guard let error else { return }
@@ -205,6 +211,17 @@ final class CallKitCenter: NSObject {
     }
 
     private var names: [UUID: (name: String, handle: String)] = [:]
+    /// The call the system knows as a video call.
+    private var videoSaid: UUID?
+
+    /// A camera is on: the system's call screen and Recents say it is a video call.
+    func videoStarted(_ uuid: UUID) {
+        guard carrying.contains(uuid), videoSaid != uuid else { return }
+        videoSaid = uuid
+        let u = CXCallUpdate()
+        u.hasVideo = true
+        provider.reportCall(with: uuid, updated: u)
+    }
 
     /// The call this phone carries was answered.
     func connected(_ uuid: UUID) {
@@ -335,7 +352,7 @@ extension CallKitCenter: @preconcurrency CXProviderDelegate {
         action.fulfill()
         startPerformed.insert(uuid)
         provider.reportOutgoingCall(with: uuid, startedConnectingAt: Date())
-        if let n = names[uuid] { provider.reportCall(with: uuid, updated: update(name: n.name, handle: n.handle)) }
+        if let n = names[uuid] { provider.reportCall(with: uuid, updated: update(name: n.name, handle: n.handle, video: videoSaid == uuid)) }
         if pendingConnected.remove(uuid) != nil, reportedConnected.insert(uuid).inserted {
             provider.reportOutgoingCall(with: uuid, connectedAt: Date())
         }
@@ -404,10 +421,12 @@ extension CallKitCenter: @preconcurrency PKPushRegistryDelegate {
 
     /// iOS 26.4 and later: the system says whether this push must be reported (not while Beetle is
     /// in front, nor with a call already on).
+    #if compiler(>=6.3)
     @available(iOS 26.4, *)
     func pushRegistry(_ registry: PKPushRegistry, didReceiveIncomingVoIPPushWith payload: PKPushPayload, metadata: PKVoIPPushMetadata, withCompletionHandler completion: @escaping () -> Void) {
         took(payload.dictionaryPayload, mustReport: metadata.mustReport, completion: completion)
     }
+    #endif
 
     /// Beetle's VoIP push: `{"aps":{},"beetle":{"type":"call","for":"<account id>","ringing":{…}}}`,
     /// `ringing` being what the feed's call.ring carries (server/ringing.js).
@@ -423,6 +442,7 @@ extension CallKitCenter: @preconcurrency PKPushRegistryDelegate {
             return
         }
         if isKnown(uuid) || (calls.now?.uuid == uuid && calls.busy) {
+            changed(uuid, r)
             if mustReport, isKnown(uuid) {
                 // A duplicate PushKit still wants reported; CallKit turns the same UUID away, which is fine.
                 nonisolated(unsafe) let completion = completion

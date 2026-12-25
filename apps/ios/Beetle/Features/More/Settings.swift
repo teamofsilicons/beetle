@@ -13,6 +13,14 @@ struct SettingsScreen: View {
         Beetle.api.base.replacingOccurrences(of: "https://", with: "").replacingOccurrences(of: "http://", with: "")
     }
 
+    private var computers: Computers { Computers.shared }
+
+    private var computerWords: String {
+        let s = computers.state
+        if !s.asking.isEmpty { return "\(s.asking.count == 1 ? "Something waits" : "\(s.asking.count) things wait") for you" }
+        return s.going.isEmpty ? "What silicons do on them" : "\(s.going.count) running now"
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
@@ -26,6 +34,7 @@ struct SettingsScreen: View {
                     }
                 }
 
+                AccessRow().padding(.top, 16)
                 SectionLabel("Your Home")
                 Card {
                     if repo.me?.member == true {
@@ -43,17 +52,28 @@ struct SettingsScreen: View {
                     ListRow("Notifications", detail: notifications ? "On for messages and calls" : "Off", icon: Ph.bell, trailing: {
                         Toggle("Notifications", isOn: Binding(get: { notifications }, set: { setNotifications($0) })).labelsHidden().tint(Ui.accent)
                     })
+                    // For the carbon, not this device: it holds for each phone of theirs.
+                    if notifications, let waits = Beetle.phone.state.waits {
+                        ListRow(quietWords, detail: Device.isPad ? "What you haven’t read reaches them when you leave. Beside your phone, this iPad is always quiet." : "Your phone stays quiet while you’re at a computer. What you haven’t read reaches it when you leave.", icon: Ph.moon, trailing: {
+                            Toggle(quietWords, isOn: Binding(get: { waits }, set: { on in Feel.tick(); Task { await Beetle.phone.setWaits(on) } })).labelsHidden().tint(Ui.accent)
+                        })
+                    }
                     ListRow("Calls ring in Beetle", detail: ringHere ? "Answer calls here" : "Off", icon: Ph.phoneIncoming, trailing: {
                         Toggle("Calls ring in Beetle", isOn: Binding(get: { ringHere }, set: { on in
                             ringHere = on
-                            Beetle.prefs.ringHere = on
+                            // As it would be anyway: left to follow Silicon Ring's app.
+                            Beetle.prefs.ringHere = on == Beetle.calls.ringsHereAnyway ? nil : on
                             Feel.tick()
                             // Whether this phone takes calls is part of what Beetle knows of it.
                             Beetle.calls.publishToken()
                             Beetle.phone.checkIn(force: true)
                         })).labelsHidden().tint(Ui.accent)
                     })
-                    ListRow("Phone tools", detail: "What your silicons can do with this \(Device.noun)", icon: Ph.deviceMobile, chevron: true, divider: false, action: { Beetle.nav.go(.phoneTools) })
+                    ListRow("Phone tools", detail: "What your silicons can do with this \(Device.noun)", icon: Ph.deviceMobile, chevron: true, divider: !computers.state.computers.isEmpty, action: { Beetle.nav.go(.phoneTools) })
+                    // Only for who has Beetle on a computer.
+                    if !computers.state.computers.isEmpty {
+                        ListRow("Computers", detail: computerWords, icon: Ph.laptop, chevron: true, divider: false, action: { Beetle.nav.go(.computers) })
+                    }
                 }
 
                 EverywhereSection()
@@ -74,18 +94,20 @@ struct SettingsScreen: View {
         }
         .background(Ui.canvas)
         .navigationTitle("Settings")
-        .navigationBarTitleDisplayMode(.large)
-        .confirmationDialog("Sign out of Beetle on this iPhone?", isPresented: $confirmOut, titleVisibility: .visible) {
+        .navigationBarTitleDisplayMode(Beetle.nav.wide ? .inline : .large)
+        .confirmationDialog("Sign out of Beetle on this \(Device.kind)?", isPresented: $confirmOut, titleVisibility: .visible) {
             Button("Sign out", role: .destructive) { signOut() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Signing out deletes unsynced drafts and unsent messages from this phone. Synced drafts stay in your account.")
+            Text("Signing out deletes unsynced drafts and unsent messages from this \(Device.noun). Synced drafts stay in your account.")
         }
         .task { await readNotifications() }
         .task { if repo.me?.member == true { _ = await repo.loadHome() } }
         // Back from the system's own settings: what was changed there shows here.
         .onChange(of: phase) { _, new in if new == .active { Task { await readNotifications() } } }
     }
+
+    private var quietWords: String { "Quiet my \(Device.isPad ? "phone and iPad" : "phone") while I’m at a computer" }
 
     private func readNotifications() async {
         let on = await Beetle.notifier.allowed()
