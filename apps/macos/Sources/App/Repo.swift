@@ -40,7 +40,9 @@ final class Repo {
     private(set) var railLoaded = false
     private(set) var railDM = false
     var railError: String?
-    private(set) var invitations: [Invitation] = []
+    private(set) var invitations: [Invitation] = [] { didSet { strangers.heard(invitations); looking() } }
+    /// The chats that wait in Requests: opened, they are read without the one who wrote being told.
+    @ObservationIgnored private var strangers = Strangers()
     private(set) var home: HomeView?
     private(set) var features = Features()
     /// Beetle has said what it can do here (before that, nothing extra is offered).
@@ -91,7 +93,6 @@ final class Repo {
         prefs.set(j.text, "me_cache")
         if let newer = j["download"].so("macosUpdate") { Beetle.updates.told(of: newer) }
         Task { await loadRail() }
-        Task { await loadInbox() }
         Task { await loadSilicons() }
         Task {
             do { features = Features(try await api.get("/api/chat/features")); settled = true } catch {
@@ -127,6 +128,8 @@ final class Repo {
                 hidden = r.hidden.map { $0.keepingPreview(of: previous[$0.key]) }
             } else {
                 let news = (missed || cutOff) && railLoaded ? Telling.news(in: r.items, since: items) : []
+                // First, so that a stranger's chat on screen is known as one before the list is.
+                if r.dm { invitations = r.invitations }
                 setItems(r.items)
                 hidden = r.hidden
                 Beetle.notifier.sweep(items + hidden, asked: asked)
@@ -144,10 +147,6 @@ final class Repo {
             railLoaded = true
             if !(error is CancellationError) { railError = error.saying }
         }
-    }
-
-    func loadInbox() async {
-        if let j = try? await api.get("/api/inbox") { invitations = j.list("invitations", Invitation.init) }
     }
 
     @discardableResult
@@ -234,7 +233,7 @@ final class Repo {
     }
 
     private func setItems(_ new: [RailItem]) {
-        if new != items { items = new }
+        if new != items { items = new; if !strangers.isEmpty { looking() } }
     }
 
     // ---------- the live feed ----------
@@ -293,7 +292,6 @@ final class Repo {
             let missed = cutOff
             cutOff = false
             Task { await loadRail(missed: missed) }
-            Task { await loadInbox() }
             Beetle.inbox.look()
             // Beetle answers (again): what waits to be sent goes now, not at its next try.
             Outbox.later()
@@ -324,6 +322,7 @@ final class Repo {
             ChatModel.refreshDrafts(in: hidden)
             saveMuted()
         case "invitations":
+            railRevision += 1
             if let list = ev["items"].arrayOrNil { invitations = list.map(Invitation.init) }
         case "status":
             if let handle = ev.so("handle") {
@@ -447,7 +446,6 @@ final class Repo {
                 guard owner == signIn else { return }
                 // Someone who is not in their contacts: they may be saved now.
                 if said["contact"].isObject { Contacts.offer(Who(said["contact"])) }
-                await loadInbox()
                 await loadRail()
             } catch {
                 guard owner == signIn else { return }
@@ -470,6 +468,8 @@ final class Repo {
         rest.append(item)
         rest.sort(by: RailItem.precedes)
         withAnimation(.snappy(duration: 0.3)) { items = rest }
+        // Accepted, the chat on screen is in the list now, and read as any other.
+        if !strangers.isEmpty { looking() }
         saveMuted()
     }
 
@@ -484,7 +484,8 @@ final class Repo {
 
     /// The app came to the front or left it, or the Mac was locked: a chat behind another app is not being read.
     func looking() {
-        let seen = Beetle.foreground && Beetle.desk.now().open ? openChat : nil
+        let chat = openChat.flatMap { strangers.wait(cid: $0.cid, listed: items) ? nil : $0 }
+        let seen = Beetle.foreground && Beetle.desk.now().open ? chat : nil
         guard seen?.key != focusedKey || seen?.cid != onScreenCid else { return }
         focusedKey = seen?.key
         onScreenCid = seen?.cid
@@ -560,13 +561,14 @@ final class Repo {
         railLoaded = false
         settled = false
         railError = nil
-        invitations = []
-        home = nil
-        silicons = []
         openChat = nil
-        Beetle.inbox.forget()
         focusedKey = nil
         onScreenCid = nil
+        invitations = []
+        strangers = Strangers()
+        home = nil
+        silicons = []
+        Beetle.inbox.forget()
         Beetle.nav.reset()
         AppHooks.signedOut()
         // Now, not when it is noticed: somebody else may be signed in a moment later.

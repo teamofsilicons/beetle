@@ -253,4 +253,25 @@ final class HereTests: XCTestCase {
         XCTAssertNil(Doing(.null))
         XCTAssertNil(Doing(.of(["say": ""])))
     }
+
+    // ---------- chats that wait in Requests ----------
+
+    func testAChatInRequestsIsReadWithoutTellingWhoWrote() {
+        let request = Invitation(.of(["kind": "request", "id": "cid-1", "cid": "cid-1", "title": "Hal"]))
+        let group = Invitation(.of(["kind": "group", "id": "g-1", "cid": "cid-2", "title": "Friends"]))
+        // They come with the list of chats, beside what Silicon DM holds back, which has no chat yet.
+        let list = Rail(.of(["dm": true, "items": JSON.array([]), "invitations": JSON.array([.of(["kind": "request", "id": "cid-1", "cid": "cid-1"]), .of(["kind": "request", "id": "r-9"])])])).invitations
+        XCTAssertEqual(list.map(\.cid), ["cid-1", nil])
+        var s = Strangers()
+        XCTAssertTrue(s.isEmpty)
+        s.heard([request, group])
+        XCTAssertTrue(s.wait(cid: "cid-1", listed: []))
+        XCTAssertFalse(s.wait(cid: "cid-2", listed: []), "an invitation to a group is no chat of a stranger's")
+        XCTAssertFalse(s.wait(cid: "cid-3", listed: []), "a chat that is only new")
+        XCTAssertFalse(s.wait(cid: nil, listed: []))
+        // Answered, it is out of Requests: declined it still tells nobody, accepted it is in the list.
+        s.heard([])
+        XCTAssertTrue(s.wait(cid: "cid-1", listed: []))
+        XCTAssertFalse(s.wait(cid: "cid-1", listed: [RailItem(.of(["key": "c:cid-1", "cid": "cid-1"]))]))
+    }
 }

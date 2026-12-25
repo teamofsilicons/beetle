@@ -192,11 +192,13 @@ struct Rail: Sendable {
     var dm = false
     var items: [RailItem] = []
     var hidden: [RailItem] = []
+    /// What waits in Requests, a stranger's chat too. (`GET /api/inbox` leaves those out.)
+    var invitations: [Invitation] = []
     var stale = false
     var partial = false
 
     init(_ j: JSON) {
-        hidden = j.list("hidden", RailItem.init)
+        hidden = j.list("hidden", RailItem.init); invitations = j.list("invitations", Invitation.init)
         dm = j.b("dm"); items = j.list("items", RailItem.init); stale = j.b("stale"); partial = j.b("partial")
     }
 
@@ -220,6 +222,8 @@ struct Rail: Sendable {
 struct Invitation: Hashable, Sendable, Identifiable {
     var kind = "chat"
     var invitationId = ""
+    /// The chat of a request, which can be read before it is answered.
+    var cid: String?
     var title = ""
     var about = ""
     var by: Who?
@@ -232,7 +236,7 @@ struct Invitation: Hashable, Sendable, Identifiable {
     var id: String { kind + ":" + invitationId }
 
     init(_ j: JSON) {
-        kind = j.so("kind") ?? "chat"; invitationId = j.s("id"); title = j.s("title"); about = j.s("about")
+        kind = j.so("kind") ?? "chat"; invitationId = j.s("id"); cid = j.so("cid")?.nilIfBlank; title = j.s("title"); about = j.s("about")
         by = j.opt("by", Who.init); with = j.opt("with", Who.init); at = j.so("at")
         if kind == "request", case .string(let message) = j["preview"], !message.isBlank {
             preview = message
@@ -250,6 +254,20 @@ struct Invitation: Hashable, Sendable, Identifiable {
         guard let preview else { return requestText }
         let first = preview.prefix(160).split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).prefix(3)
         return first.joined(separator: "\n")
+    }
+}
+
+/// Chats someone who isn't in the carbon's contacts began. They wait in Requests, and also once declined:
+/// until such a chat is in the list, opening it is not told to the one who wrote.
+struct Strangers {
+    private var cids: Set<String> = []
+    var isEmpty: Bool { cids.isEmpty }
+
+    mutating func heard(_ list: [Invitation]) { cids.formUnion(list.filter { $0.kind == "request" }.compactMap(\.cid)) }
+
+    func wait(cid: String?, listed: [RailItem]) -> Bool {
+        guard let cid, cids.contains(cid) else { return false }
+        return !listed.contains { $0.cid == cid }
     }
 }
 
