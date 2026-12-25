@@ -50,10 +50,13 @@ enum Apps {
     }
 
     static func start(_ name: String) async throws -> JSON {
+        guard !name.contains("/") else { throw No(what: "Give the app’s name, not a path.", refused: true) }
         let n = name.hasSuffix(".app") ? String(name.dropLast(4)) : name
         let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: n)
             ?? ["/Applications", "/System/Applications", "/System/Applications/Utilities", Paths.home + "/Applications"].map { URL(fileURLWithPath: "\($0)/\(n).app") }.first { FileManager.default.fileExists(atPath: $0.path) }
         guard let url else { throw No(what: "There is no app called \(name) here.") }
+        // The system also knows apps by what a project folder holds: one a silicon made would run outside its fence.
+        guard Paths.inside(Paths.plain(url.path), ["/Applications", "/System", Paths.home + "/Applications"]) else { throw No(what: "\(n) is not among the apps of this Mac.", refused: true) }
         let id = Bundle(url: url)?.bundleIdentifier
         if isGuarded(id: id, name: n) { throw No(what: "\(n) is out of reach.", refused: true) }
         if shells.contains((id ?? "").lowercased()) { throw No(what: "Use a terminal of your own for that, not \(n).", refused: true) }

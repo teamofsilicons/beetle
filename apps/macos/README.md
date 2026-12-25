@@ -84,6 +84,11 @@ from before these routes answers 404 and the app shows nothing of it.
 - **Every command runs in a fence** (`Kit/Fence.swift`, `sandbox-exec`): it can't reach Beetle's own files,
   settings or logs, can't run setuid programs (`sudo`), and can't start apps, launchd jobs or
   Apple events, which belong to `control` and `automation`. In `folders` it can write only inside them.
+- **A script** (`script.run`) starts commands only where commands are `always`, and writes files only where files or commands are.
+  It can have nothing opened by the system, and never talks to terminals, Script Editor, Automator, Shortcuts, Xcode, Finder,
+  System Events or Beetle (`Fence.runners`, `Fence.keepers`): each of them would run things for it outside the fence.
+- **A path is judged by what it names** (`Paths.plain`): macOS has other spellings for the same file (`/System/Volumes/Data/…`,
+  `/.nofollow/…`, `/.resolve/1/…`, `/.vol/…`), and `Files` looks again at what was really opened.
 - **The sign-in is in the Keychain**, locked with a second key in Beetle's folder, so the entry alone is of no use.
 - **Its environment is cleaned**: variables that look like secrets are left out unless the person lists them.
 - **A yes is for what was shown.** The panel holds all of a command, what is typed into it, a script, a file's text

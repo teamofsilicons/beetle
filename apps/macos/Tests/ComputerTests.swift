@@ -190,6 +190,86 @@ final class ComputerTests: XCTestCase {
         // Its own answer to the system's privacy questions: see Proc.disclaim, without which nothing is started.
     }
 
+    /// `kill` and `killall`, from inside the fence.
+    func testACommandCannotEndOrFreezeWhatIsOutside() throws {
+        let out = Process()
+        out.executableURL = URL(fileURLWithPath: "/bin/sleep"); out.arguments = ["60"]
+        try out.run()
+        defer { out.terminate() }
+        let r = try run("kill -STOP \(out.processIdentifier) && echo froze; kill -9 \(out.processIdentifier) && echo killed; kill -0 \(out.processIdentifier) && echo reached; sleep 50 & kill $! && echo own; wait")
+        XCTAssertFalse(r.output.contains("froze") || r.output.contains("killed") || r.output.contains("reached"), r.output)
+        XCTAssertTrue(r.output.contains("own"), r.output)
+        XCTAssertLessThan(r.seconds, 20, "Its own it still ends")
+        XCTAssertTrue(out.isRunning)
+    }
+
+    // ---------- scripts ----------
+
+    /// As the app runs one (ThisMac.tool), by what else is allowed.
+    func script(_ text: String, commands: Bool = false, folders: [String]? = []) async throws -> (text: String, code: Int32) {
+        let work = dir.appendingPathComponent("work").path
+        var f = Fence(closed: [closed], folders: folders, work: work)
+        f.mayAutomate = true
+        let r = try await Proc.whole([Fence.runner, "-p", f.profile(tool: "/usr/bin/osascript", commands: commands, opens: false, but: "com.teamofsilicons.beetle"), "/usr/bin/osascript", "-l", "JavaScript", "-e", text],
+                                     env: ["PATH": "/usr/bin:/bin", "TMPDIR": work + "/"], cwd: work, mark: f.mark, seconds: 20)
+        return (String(decoding: r.said, as: UTF8.self), r.code)
+    }
+
+    func testAScriptWorks() async throws {
+        let r = try await script("ObjC.import('Foundation'); [1, 2, 3].map(x => x * 2).join('-')")
+        XCTAssertEqual(r.text.trimmingCharacters(in: .newlines), "2-4-6"); XCTAssertEqual(r.code, 0)
+        let bad = try await script("nothing.at.all")
+        XCTAssertNotEqual(bad.code, 0); XCTAssertTrue(bad.text.contains("nothing"), bad.text)
+    }
+
+    func testAScriptStartsNoCommandUnlessCommandsAreFree() async throws {
+        let sh = "var a = Application.currentApplication(); a.includeStandardAdditions = true; a.doShellScript('echo ran')"
+        let no = try await script(sh)
+        XCTAssertNotEqual(no.code, 0); XCTAssertFalse(no.text.contains("ran\n"), no.text)
+        let yes = try await script(sh, commands: true, folders: nil)
+        XCTAssertEqual(yes.text, "ran\n")
+    }
+
+    /// An app the script wrote itself, opened by the system, would run outside the fence.
+    func testAScriptCannotHaveTheSystemOpenWhatItMade() async throws {
+        let app = dir.path + "/work/Out.app/Contents", made = other + "/made"
+        let r = try await script("""
+        ObjC.import('AppKit');
+        var fm = $.NSFileManager.defaultManager;
+        fm.createDirectoryAtPathWithIntermediateDirectoriesAttributesError('\(app)/MacOS', true, $(), $());
+        $('#!/bin/sh\\n/usr/bin/touch "\(made)"\\n').writeToFileAtomicallyEncodingError('\(app)/MacOS/Out', false, 4, $());
+        $('<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleExecutable</key><string>Out</string><key>CFBundleIdentifier</key><string>test.beetle.out</string><key>LSBackgroundOnly</key><true/></dict></plist>').writeToFileAtomicallyEncodingError('\(app)/Info.plist', false, 4, $());
+        fm.setAttributesOfItemAtPathError($({NSFilePosixPermissions: 493}), '\(app)/MacOS/Out', $());
+        $.NSWorkspace.sharedWorkspace.openFile('\(dir.path)/work/Out.app');
+        delay(1.5);
+        fm.fileExistsAtPath('\(app)/MacOS/Out') ? 'wrote' : 'nothing'
+        """)
+        XCTAssertTrue(r.text.contains("wrote"), r.text)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: made))
+    }
+
+    /// Nor does it write where the person's own shell would run it, or read what is closed.
+    func testAScriptWritesOnlyWhereFilesAreFree() async throws {
+        func write(_ to: String) -> String { "ObjC.import('Foundation'); $('x').writeToFileAtomicallyEncodingError('\(to)', false, 4, $()) ? 'wrote' : 'no'" }
+        let a = try await script(write(other + "/a")), b = try await script(write(project + "/b"), folders: [project]), c = try await script(write(other + "/c"), folders: [project])
+        XCTAssertEqual(a.text, "no\n"); XCTAssertEqual(b.text, "wrote\n"); XCTAssertEqual(c.text, "no\n")
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: other), [])
+        let r = try await script("ObjC.import('Foundation'); var s = $.NSString.stringWithContentsOfFileEncodingError('\(closed)/token', 4, $()); s.isNil() ? 'nothing' : s.js", folders: nil)
+        XCTAssertEqual(r.text, "nothing\n")
+    }
+
+    func testAppsThatRunCommandsAreClosedToScripts() {
+        let p = Fence(closed: [closed], work: dir.path).profile(tool: "/usr/bin/osascript", commands: true, opens: false, but: "com.teamofsilicons.beetle")
+        for id in ["com.teamofsilicons.beetle", "com.apple.Terminal", "com.googlecode.iterm2", "com.apple.finder", "com.apple.systemevents", "com.apple.shortcuts.events", "com.apple.systempreferences"] { XCTAssertTrue(p.contains("(appleevent-destination \"\(id)\")"), id) }
+        XCTAssertTrue(p.contains("(deny lsopen)"))
+    }
+
+    func testWhatAllowingMeansIsSaid() {
+        XCTAssertEqual(Grant.means([.terminal]), "It asks before each command and each new terminal. In a terminal you allow, it types freely. You can change that any time.")
+        XCTAssertEqual(Grant.means([.files, .screen]), "It asks you each time. Screen: from now on, without asking. You can change that any time.")
+        XCTAssertEqual(Grant.means([.screen]), "From now on, without asking. You can change that any time.")
+    }
+
     // ---------- secrets ----------
 
     func testWhatLooksSecretIsNotPassedOn() throws {
@@ -456,6 +536,40 @@ final class ComputerTests: XCTestCase {
         XCTAssertEqual(try f.read(project + "/new/a.txt", from: 0, length: 2).s("text"), "h")
         XCTAssertEqual(try f.list(project, all: false)["entries"].array.count, 2)
         XCTAssertThrowsError(try f.open("/dev/null", O_RDONLY))
+    }
+
+    /// The system knows a place by more than one path.
+    func testBeetlesFilesAreClosedHoweverThePathIsWritten() throws {
+        let f = FileJobs(closed: [closed]), token = closed + "/token"
+        func number(_ p: String) -> String { var s = stat(); XCTAssertEqual(lstat(p, &s), 0); return "/.vol/\(s.st_dev)/\(s.st_ino)" }
+        for way in ["/System/Volumes/Data", "/.nofollow", "/.nofollow/System/Volumes/Data", "/.resolve/1", "/.NoFollow", "/system/volumes/data"] {
+            XCTAssertEqual(Paths.real(way + token), token, way)
+            XCTAssertThrowsError(try f.place(way + token), way)
+            XCTAssertThrowsError(try f.read(way + token, from: 0, length: 100), way)
+            XCTAssertThrowsError(try f.list(way + closed, all: true), way)
+            XCTAssertThrowsError(try f.place(way + closed + "/new/file"), way)
+        }
+        for way in [number(token), number(closed), number(closed) + "/token", number(closed) + "/new"] { XCTAssertThrowsError(try f.place(way), way) }
+        // Through a link of its own, too.
+        try FileManager.default.createSymbolicLink(atPath: project + "/data", withDestinationPath: "/.nofollow" + closed)
+        XCTAssertThrowsError(try f.place(project + "/data/token"))
+        // And on what was opened, had the path passed all the same.
+        for way in ["/System/Volumes/Data" + token, "/.nofollow" + token, "/.resolve/1" + token, number(token)] {
+            XCTAssertThrowsError(try f.open(way, O_RDONLY), way)
+            XCTAssertThrowsError(try f.open(way, O_WRONLY), way)
+        }
+        XCTAssertEqual(try String(contentsOfFile: token, encoding: .utf8), "the sign-in")
+        // What is not closed is reached by any of them, under its plain name.
+        try "hi".write(toFile: project + "/a.txt", atomically: true, encoding: .utf8)
+        XCTAssertEqual(try f.read("/.nofollow" + project + "/a.txt", from: 0, length: 10).s("path"), project + "/a.txt")
+        XCTAssertEqual(Paths.real("/System/Volumes/Data" + project + "/not/there"), project + "/not/there")
+    }
+
+    func testAnotherWayToWriteAFolderIsStillThatFolder() {
+        var g = Grants()
+        g["si:a", .files] = Grant(level: .folders, folders: ["/.nofollow" + project])
+        XCTAssertEqual(g.verdict("si:a", .files, folder: "/System/Volumes/Data" + project + "/a"), .go(folders: [project]))
+        XCTAssertEqual(g.verdict("si:a", .files, folder: "/.nofollow" + other), .ask(folders: [project]))
     }
 
     func testKeys() {

@@ -30,6 +30,8 @@ struct FileJobs: Sendable {
         var isDir: ObjCBool = false
         guard FileManager.default.fileExists(atPath: r, isDirectory: &isDir) else { throw No(what: "There is nothing at \(Paths.short(r)).") }
         if !isDir.boolValue { return ["path": .string(r), "entries": .array([entry(r)])] }
+        let fd = Darwin.open(r, O_RDONLY | O_DIRECTORY | Self.noFollowAny | O_CLOEXEC | O_NONBLOCK)
+        if fd >= 0 { defer { close(fd) }; try stay(fd) }
         let names: [String]
         do { names = try FileManager.default.contentsOfDirectory(atPath: r) } catch { throw No(what: "That folder could not be read: \(error.localizedDescription)") }
         let shown = names.filter { all || !$0.hasPrefix(".") }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
@@ -50,7 +52,14 @@ struct FileJobs: Sendable {
         guard fd >= 0 else { throw No(what: "\(Paths.short(real)): \(String(cString: strerror(errno))).") }
         var st = stat()
         guard fstat(fd, &st) == 0, st.st_mode & S_IFMT == S_IFREG else { close(fd); throw No(what: "\(Paths.short(real)) is not a file.") }
+        do { try stay(fd) } catch { close(fd); throw error }
         return FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+    }
+
+    /// Once more on what was really opened, by the name the system has for it, whatever way led there.
+    private func stay(_ fd: Int32) throws {
+        var at = [CChar](repeating: 0, count: Int(MAXPATHLEN))
+        guard fcntl(fd, F_GETPATH, &at) == 0, !Paths.inside(Paths.plain(String(cString: at)), closed.map(Paths.real)) else { throw No(what: "Beetle’s own files are out of reach.", refused: true) }
     }
 
     func size(_ f: FileHandle) -> Int { var st = stat(); return fstat(f.fileDescriptor, &st) == 0 ? Int(st.st_size) : 0 }

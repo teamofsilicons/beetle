@@ -128,6 +128,19 @@ final class Proc: @unchecked Sendable {
         reader.start()
     }
 
+    /// Runs it to its end, or until its time is up or the task is ended: all it printed, and how it ended.
+    static func whole(_ args: [String], env: [String: String], cwd: String, mark: String, seconds: Int) async throws -> (said: Data, code: Int32) {
+        final class All: @unchecked Sendable { var data = Data() }
+        let p = try Proc(args, env: env, cwd: cwd, size: nil, mark: mark), all = All()
+        p.closeInput()
+        let limit = Task { try await Task.sleep(nanoseconds: UInt64(seconds) * 1_000_000_000); p.end() }
+        defer { limit.cancel(); p.end(); Leash.shared.drop(p.pid, mark) }
+        let code = await withTaskCancellationHandler {
+            await withCheckedContinuation { c in p.follow(DispatchQueue(label: "beetle.tool"), output: { all.data.append($0) }, ended: { c.resume(returning: $0) }) }
+        } onCancel: { p.end() }
+        return (all.data, code)
+    }
+
     private func wait(block: Bool) -> Int32? {
         var st: Int32 = 0
         while true {

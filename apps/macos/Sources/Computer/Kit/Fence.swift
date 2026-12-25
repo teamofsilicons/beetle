@@ -33,6 +33,9 @@ struct Fence: Sendable {
         // An administrator's rights, a job for launchd, another app told to do it: the ways out.
         p.append("(deny authorization-right-obtain)")
         p.append("(deny job-creation)")
+        // Beetle, and what waits beside it, can't be ended or frozen by what they are there to end.
+        p.append("(deny signal)")
+        p.append("(allow signal (target same-sandbox))")
         p.append("(deny mach-lookup (global-name \(Self.quoted(Proc.markName(mark)))))")
         if !mayAutomate { p.append("(deny lsopen)"); p.append("(deny appleevent-send)") }
         let agents = [Paths.home + "/Library/LaunchAgents", "/Library/LaunchAgents", "/Library/LaunchDaemons"]
@@ -54,6 +57,25 @@ struct Fence: Sendable {
         if !opened.isEmpty { p.append("(allow file-read* \(Self.list(opened)))"); p.append("(deny file-write* \(Self.list(opened)))") }
         // Nor is a folder they are in moved away, which would have them under another path.
         p.append("(deny file-write-unlink \(Self.above(closed + opened).map { "(literal \(Self.quoted($0)))" }.joined(separator: " ")))")
+        return p.joined(separator: "\n")
+    }
+
+    /// Apps that run commands for whoever tells them to, open whatever they are given, or press keys for others.
+    /// One of them told by a script would be the terminal, outside the fence.
+    static let runners = ["com.apple.Terminal", "com.googlecode.iterm2", "dev.warp.Warp-Stable", "com.mitchellh.ghostty", "net.kovidgoyal.kitty", "org.alacritty", "com.github.wez.wezterm", "co.zeit.hyper", "org.tabby",
+                          "com.apple.ScriptEditor2", "com.apple.Automator", "com.apple.dt.Xcode", "com.apple.shortcuts", "com.apple.shortcuts.events", "com.apple.finder", "com.apple.systemevents"]
+    /// Where permissions and passwords are.
+    static let keepers = ["com.apple.systempreferences", "com.apple.keychainaccess", "com.apple.Passwords"]
+
+    /// The same for one tool that talks to other apps (`osascript`, `shortcuts`).
+    /// - `commands`: it may start others. Only where commands are free: elsewhere the person says yes to each.
+    /// - `opens`: it may have the system open an app or a file. A script could have it open what it wrote itself.
+    func profile(tool: String, commands: Bool, opens: Bool, but own: String?) -> String {
+        var p = [profile]
+        let shut = Self.runners + Self.keepers + [own ?? ""].filter { !$0.isEmpty }
+        p.append("(deny appleevent-send \(shut.map { "(appleevent-destination \(Self.quoted($0)))" }.joined(separator: " ")))")
+        if !opens { p.append("(deny lsopen)") }
+        if !commands { p.append("(deny process-exec)"); p.append("(allow process-exec (literal \(Self.quoted(tool))))") }
         return p.joined(separator: "\n")
     }
 

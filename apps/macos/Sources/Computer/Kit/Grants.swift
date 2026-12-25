@@ -66,6 +66,16 @@ struct Grant: Codable, Hashable, Sendable {
 
     /// What a part starts with once it is allowed.
     static func first(_ p: Part) -> Grant { Grant(level: [.terminal, .files, .automation].contains(p) ? .ask : .always) }
+
+    /// What allowing these means, as they start out.
+    static func means(_ parts: [Part]) -> String {
+        let free = parts.filter { first($0).level == .always }, asks = parts.filter { first($0).level == .ask }
+        var says: [String] = []
+        if asks.contains(.terminal) { says.append("It asks before each command and each new terminal. In a terminal you allow, it types freely.") } else if !asks.isEmpty { says.append("It asks you each time.") }
+        if !free.isEmpty { says.append(asks.isEmpty ? "From now on, without asking." : "\(ListFormatter.localizedString(byJoining: free.map(\.label))): from now on, without asking.") }
+        says.append("You can change that any time.")
+        return says.joined(separator: " ")
+    }
 }
 
 /// Which silicon may use what on this Mac. It is kept here and changed only by the person at this Mac:
@@ -144,7 +154,39 @@ enum Paths {
     static func full(_ p: String) -> String {
         var s = p.trimmingCharacters(in: .newlines)
         if s == "~" || s.hasPrefix("~/") { s = home + s.dropFirst() } else if !s.hasPrefix("/") { s = home + "/" + s }
-        return URL(fileURLWithPath: s).standardizedFileURL.path
+        return plain(URL(fileURLWithPath: s).standardizedFileURL.path)
+    }
+
+    /// The system takes other spellings for the same place ("/.nofollow/Users/…", "/.resolve/1/Users/…",
+    /// "/.vol/<disk>/<number>", "/System/Volumes/Data/Users/…"), and `realpath` leaves them as they are.
+    static func plain(_ p: String) -> String {
+        var s = p
+        while true {
+            let l = s.lowercased(), was = s
+            if l.hasPrefix("/.nofollow/") { s = String(s.dropFirst(10)) } else if l.hasPrefix("/.resolve/") {
+                s = "/" + s.dropFirst(10).drop { $0 != "/" }.drop { $0 == "/" }
+            } else if l.hasPrefix("/.vol/") || l == "/system/volumes/data" || l.hasPrefix("/system/volumes/data/") {
+                // As far down as something is there: a new file's folder is, the file is not.
+                var at = s, rest: [String] = []
+                while at.count > 1, at != "/" {
+                    if let f = named(at) { s = ([f == "/" && !rest.isEmpty ? "" : f] + rest).joined(separator: "/"); break }
+                    rest.insert((at as NSString).lastPathComponent, at: 0)
+                    at = (at as NSString).deletingLastPathComponent
+                }
+            }
+            if s == was { return s }
+        }
+    }
+
+    /// What the disk calls what is there. (Asked without opening it, which could make macOS ask the person.)
+    private static func named(_ p: String) -> String? {
+        var want = attrlist()
+        want.bitmapcount = u_short(ATTR_BIT_MAP_COUNT)
+        want.commonattr = attrgroup_t(ATTR_CMN_FULLPATH)
+        var b = [UInt8](repeating: 0, count: 12 + Int(MAXPATHLEN) * 4)
+        guard getattrlist(p, &want, &b, b.count, UInt32(FSOPT_NOFOLLOW)) == 0 else { return nil }
+        // Its length, then where the name is (counted from there) and how long.
+        return b.withUnsafeBytes { r in String(cString: r.baseAddress!.advanced(by: 4 + Int(r.loadUnaligned(fromByteOffset: 4, as: Int32.self))).assumingMemoryBound(to: CChar.self)) }.nilIfBlank
     }
 
     /// Where it really is. Of something not there yet, the part that is there, with the rest after it.
@@ -154,7 +196,10 @@ enum Paths {
         while true {
             if let r = realpath(at, nil) {
                 defer { free(r) }
-                return ([String(cString: r) == "/" && !rest.isEmpty ? "" : String(cString: r)] + rest).joined(separator: "/")
+                let s = String(cString: r), p = plain(s)
+                let whole = ([p == "/" && !rest.isEmpty ? "" : p] + rest).joined(separator: "/")
+                // A link led to another spelling: what that names may be reached by a link again.
+                return p == s || rest.count > 64 ? whole : real(whole)
             }
             // A link that leads nowhere yet: what it names is what would be written.
             if let to = try? FileManager.default.destinationOfSymbolicLink(atPath: at) {

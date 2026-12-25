@@ -173,6 +173,8 @@ final class ThisMac {
         Self.endLeftovers()
         signals.changed = { [weak self] in self?.rules.weigh(); self?.tellSoon() }
         signals.start()
+        // Not cleared when they sign out: what ends a moment later is still theirs.
+        Prefs.shared.d.set(Beetle.repo.signIn?.accountId, forKey: "log_of")
         guard stream == nil else { return }
         recall()
         stream = Task { [weak self] in
@@ -314,7 +316,7 @@ final class ThisMac {
         case "allowed":
             // Their phone only counts when they said so here.
             guard phoneAsks, let w = wishes.first(where: { $0.id == id }) else { return }
-            drop(w); Task { await go(w, folders: w.folders) }
+            tapped(w)
         case "terminal.input":
             guard let row, row.work != nil else { if !refused.contains(id) { early[id, default: []].append(ev) }; return }
             type(row, ev)
@@ -359,14 +361,18 @@ final class ThisMac {
     private func asked(_ ev: JSON, kind: String) {
         let id = ev.s("id"), path = kind == "terminal" ? "terminal" : "job"
         guard !id.isEmpty, !rows.contains(where: { $0.id == id && !$0.standing.over }), !refused.contains(id) else { return }
-        if wishes.contains(where: { $0.id == id }) { say(path, id, ["state": "asking"]); return }
+        // "phone": they said yes there while this Mac didn't hear it.
+        let phoned = phoneAsks && ev.s("approved") == "phone"
+        if let w = wishes.first(where: { $0.id == id }) { if phoned { tapped(w) } else { say(path, id, ["state": "asking"]) }; return }
         guard let part = Self.parts[kind] else { say(path, id, ["state": "failed", "error": "This Beetle is too old for that. The person can update it."]); return }
         var who = Asker(ev["silicon"])
         if who.handle.isEmpty { who.handle = silicons.first { $0.id == who.id }?.handle ?? "" }
         let a = ev["args"]
         let folder: String? = part == .terminal ? (kind == "terminal" ? ev.so("cwd") : a.so("cwd"))?.nilIfBlank ?? "~" : part == .files ? a.s("path") : nil
         let real = folder.map(Paths.real)
-        let verdict = grants.verdict(who.id, part, folder: real)
+        var verdict = grants.verdict(who.id, part, folder: real)
+        // Beetle's own files, however the path is written: no one is asked about what a yes could not give.
+        if part == .files, case .ask = verdict { do { _ = try Self.files.place(a.s("path")) } catch { verdict = .refuse(error.localizedDescription) } }
         let w: (([String]?) -> Wish) = { Wish(id: id, asker: who, part: part, kind: kind, whole: Shown.plain(Self.words(kind, ev)), folder: real, why: ev.s("why"), folders: $0, event: ev) }
         switch verdict {
         case .refuse(let why):
@@ -375,9 +381,9 @@ final class ThisMac {
         case .go(let folders): let wish = w(folders); Task { await go(wish, folders: folders) }
         case .ask(let folders):
             let wish = w(folders)
-            // They said yes already: on their phone while this Mac didn't hear it, or here while Beetle couldn't be told.
+            // They said yes already: here while Beetle couldn't be told, or on their phone.
             if let yes = unheard.removeValue(forKey: id), yes.wish.same(as: wish) { Task { await go(wish, folders: yes.folders) }; return }
-            if ev.s("approved") == "phone", phoneAsks { Task { await go(wish, folders: folders) }; return }
+            if phoned { tapped(wish); return }
             wishes.append(wish)
             say(path, id, ["state": "asking"])
             if Beetle.foreground, looking == nil { looking = id }
@@ -426,7 +432,7 @@ final class ThisMac {
             drop(w)
             Log.add(w.id, w.asker, w.kind, w.what, folder: w.folder, "refused", note: "You said no")
             say(w.isTerminal ? "terminal" : "job", w.id, ["state": "refused"])
-        case .once: drop(w); Task { await go(w, folders: w.folders.map { $0 + [w.folder ?? ""].filter { !$0.isEmpty } }) }
+        case .once: tapped(w)
         case .always, .inFolder:
             Task {
                 let was = grants[w.asker.id, w.part]
@@ -436,6 +442,12 @@ final class ThisMac {
                 await go(w, folders: level.level == .folders ? level.folders.map(Paths.real) : nil)
             }
         }
+    }
+
+    /// Allowed once, here or on their phone: where it is about is added to the folders it is kept to.
+    private func tapped(_ w: Wish) {
+        drop(w)
+        Task { await go(w, folders: w.folders.map { $0 + [w.folder ?? ""].filter { !$0.isEmpty } }) }
     }
 
     private func drop(_ w: Wish) {
@@ -464,6 +476,13 @@ final class ThisMac {
         // Beetle hands it over again once it is back; the yes is kept until then.
         if !heard, !refused.contains(w.id) { unheard[w.id] = (w, folders) }
         guard let answer, answer.b("go"), !refused.contains(w.id) else { rows.removeAll { $0.id == w.id }; return }
+        // Taken back, or all turned off, while Beetle was asked.
+        if case .refuse(let why) = grants.verdict(w.asker.id, w.part, folder: w.folder) {
+            say(kind, w.id, ["state": "stopped"])
+            Log.add(w.id, w.asker, w.kind, w.what, folder: w.folder, "stopped", note: why)
+            rows.removeAll { $0.id == w.id }
+            return
+        }
         Log.add(w.id, w.asker, w.kind, w.what, folder: w.folder, "began")
         awake()
         RunningPanel.shared.look()
@@ -631,37 +650,26 @@ final class ThisMac {
         }
     }
 
-    /// Shortcuts and scripts: inside the fence too, and without `terminal` no command comes of them.
+    /// Shortcuts and scripts: inside the fence too. Commands come of them only where commands are free, and
+    /// files are written only where files (or commands) are: elsewhere the person is asked, by `terminal` and `files`.
     private func tool(_ path: String, _ args: [String], _ w: Wish) async throws -> String {
-        let terminal = grants[w.asker.id, .terminal] != nil, control = grants[w.asker.id, .control] != nil
-        var fence = Fence(closed: Self.closed, folders: nil, work: NSTemporaryDirectory())
+        let script = w.kind == "script.run", work = Paths.real(NSTemporaryDirectory()) + "/beetle-script-\(UUID().uuidString)"
+        let terminal = grants[w.asker.id, .terminal], files = grants[w.asker.id, .files], commands = terminal?.level == .always
+        var fence = Fence(closed: Self.closed, folders: nil, work: work)
         fence.mayAutomate = true
-        var profile = fence.profile
-        let shells = ["com.apple.Terminal", "com.googlecode.iterm2", "com.apple.ScriptEditor2", "com.apple.Automator"]
-        let closedApps = [Bundle.main.bundleIdentifier ?? "", "com.apple.systempreferences", "com.apple.keychainaccess", "com.apple.Passwords"] + (terminal ? [] : shells) + (control ? [] : ["com.apple.systemevents"])
-        profile += "\n" + closedApps.filter { !$0.isEmpty }.map { "(deny appleevent-send (appleevent-destination \(Fence.quoted($0))))" }.joined(separator: "\n")
-        if !terminal { profile += "\n(deny process-exec)(allow process-exec (literal \(Fence.quoted(path))))" }
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: Fence.runner)
-        p.arguments = ["-p", profile, path] + args
-        p.environment = Vars.clean(ProcessInfo.processInfo.environment, passing: [])
-        let out = Pipe(), err = Pipe()
-        p.standardOutput = out; p.standardError = err; p.standardInput = FileHandle.nullDevice
-        let seconds = max(1, w.event.io("timeout") ?? 600), mark = fence.mark
-        // Everything that came of it, not only what was started first.
-        @Sendable func end() { p.terminate(); for x in Proc.family(of: nil, mark: mark) { kill(x, SIGKILL) } }
-        try Leash.shared.take(0, mark)
-        defer { Leash.shared.drop(0, mark) }
-        try p.run()
-        let limit = Task { try await Task.sleep(nanoseconds: UInt64(seconds) * 1_000_000_000); end() }
-        defer { limit.cancel(); end() }
-        return try await withTaskCancellationHandler {
-            let (o, e) = await Task.detached { (out.fileHandleForReading.readDataToEndOfFile(), err.fileHandleForReading.readDataToEndOfFile()) }.value
-            p.waitUntilExit()
-            if Task.isCancelled { throw CancellationError() }
-            guard p.terminationStatus == 0 else { throw Apps.No(what: String(decoding: e.suffix(1000), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines).nilIfBlank ?? "It ended with \(p.terminationStatus).") }
-            return String(decoding: o.suffix(200_000), as: UTF8.self).trimmingCharacters(in: .newlines)
-        } onCancel: { end() }
+        if script, !commands, files?.level != .always { fence.folders = files?.level == .folders ? files!.folders.map(Paths.real) : [] }
+        try FileManager.default.createDirectory(atPath: work, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        defer { try? FileManager.default.removeItem(atPath: work) }
+        var env = Vars.clean(ProcessInfo.processInfo.environment, passing: [])
+        env["TMPDIR"] = work + "/"
+        let profile = fence.profile(tool: path, commands: commands, opens: !script, but: Bundle.main.bundleIdentifier)
+        // Answered for by itself: what macOS lets Beetle do (press keys, see the screen) is not a script's.
+        let (said, code) = try await Proc.whole([Fence.runner, "-p", profile, path] + args, env: env, cwd: work, mark: fence.mark, seconds: max(1, w.event.io("timeout") ?? 600))
+        if Task.isCancelled { throw CancellationError() }
+        let text = String(decoding: said.suffix(200_000), as: UTF8.self).trimmingCharacters(in: .newlines)
+        if code != 0, script, !commands, w.event["args"].s("text").range(of: "do\\s*shell\\s*script", options: [.regularExpression, .caseInsensitive]) != nil { throw Apps.No(what: "A script starts no commands on this Mac. Use “beetle-interface computer run” for them: the person may say yes to each.", refused: true) }
+        guard code == 0 else { throw Apps.No(what: String(text.suffix(1000)).trimmingCharacters(in: .whitespacesAndNewlines).nilIfBlank ?? "It ended with \(code).") }
+        return text
     }
 
     // ---------- files on their way ----------
@@ -742,13 +750,22 @@ final class ThisMac {
         } catch { Toast.show(error.saying) }
     }
 
-    func close(_ row: Row) { if row.standing.over { rows.removeAll { $0 === row } } else { row.work?.stop() } }
-    func stop(_ row: Row) { row.task?.cancel(); row.work?.stop() }
+    func close(_ row: Row) { if row.standing.over { rows.removeAll { $0 === row } } else { stop(row) } }
+    func stop(_ row: Row) {
+        row.task?.cancel(); row.work?.stop()
+        // Beetle was asked whether it may start and has not answered yet: it never does.
+        guard row.work == nil, row.task == nil, !row.standing.over else { return }
+        refused.insert(row.id)
+        unheard[row.id] = nil
+        say(row.isTerminal ? "terminal" : "job", row.id, ["state": "stopped"])
+        Log.add(row.id, row.asker, row.kind, row.what, folder: nil, "stopped", note: "Before it started")
+        over(row)
+    }
 
     /// Whatever silicons have going here ends, and what waits is refused. The person's own terminals stay.
     func stopEverything() {
         for w in wishes { drop(w); say(w.isTerminal ? "terminal" : "job", w.id, ["state": "refused"]) }
-        for r in running where r.asker != nil { r.task?.cancel(); r.work?.stop() }
+        for r in running where r.asker != nil { stop(r) }
     }
 
     /// Nothing outlives the app: what still runs is ended before it goes.
@@ -829,7 +846,7 @@ final class ThisMac {
     }
 
     private func endWhatIsNotAllowed() {
-        for r in running { if let a = r.asker, let p = Self.parts[r.kind], grants.off || grants[a.id, p] == nil { r.task?.cancel(); r.work?.stop() } }
+        for r in running { if let a = r.asker, let p = Self.parts[r.kind], grants.off || grants[a.id, p] == nil { stop(r) } }
         for w in wishes { if case .refuse = grants.verdict(w.asker.id, w.part, folder: w.folder) { drop(w) } }
     }
 
@@ -879,9 +896,11 @@ enum Log {
     private static let file = ThisMac.folder.appendingPathComponent("log.jsonl")
     private static let q = DispatchQueue(label: "beetle.log")
     static let changed = Notification.Name("beetle.log.changed")
+    /// Whose silicons it was: the next person to sign in on this Mac doesn't see it.
+    private static var of: String { Prefs.shared.d.string(forKey: "log_of") ?? "" }
 
     static func add(_ id: String, _ who: Asker?, _ kind: String, _ what: String, folder: String?, _ how: String, note: String? = nil, exit: Int? = nil) {
-        let j = JSON.of(["id": id, "at": Date().timeIntervalSince1970, "asker": who?.name ?? "You", "asker_id": who?.id ?? "", "kind": kind, "what": String(what.prefix(20000)), "folder": folder, "how": how, "note": note, "exit": exit])
+        let j = JSON.of(["id": id, "at": Date().timeIntervalSince1970, "asker": who?.name ?? "You", "asker_id": who?.id ?? "", "kind": kind, "what": String(what.prefix(20000)), "folder": folder, "how": how, "note": note, "exit": exit, "of": of])
         q.async {
             if !FileManager.default.fileExists(atPath: file.path) { FileManager.default.createFile(atPath: file.path, contents: nil, attributes: [.posixPermissions: 0o600]) }
             if let h = try? FileHandle(forWritingTo: file) { _ = try? h.seekToEnd(); try? h.write(contentsOf: j.data + Data("\n".utf8)); try? h.close() }
@@ -891,11 +910,12 @@ enum Log {
 
     /// Newest first, each thing once, as it stands last.
     static func read(_ most: Int = 300) async -> [Line] {
-        await withCheckedContinuation { c in
+        let mine = of
+        return await withCheckedContinuation { c in
             q.async {
                 var out: [String: Line] = [:], order: [String] = []
                 for l in ((try? String(contentsOf: file, encoding: .utf8)) ?? "").split(separator: "\n").suffix(4000) {
-                    guard let j = JSON.parse(String(l)) else { continue }
+                    guard let j = JSON.parse(String(l)), j.s("of") == mine else { continue }
                     let id = j.s("id")
                     if out[id] == nil { order.append(id); out[id] = Line(id: id, at: Date(timeIntervalSince1970: j.d("at") ?? 0), asker: j.s("asker"), askerId: j.s("asker_id"), kind: j.s("kind"), what: j.s("what"), folder: j.so("folder"), how: j.s("how"), note: j.so("note"), exit: j.io("exit")) }
                     else { out[id]!.how = j.s("how"); out[id]!.note = j.so("note") ?? out[id]!.note; out[id]!.exit = j.io("exit") ?? out[id]!.exit }
@@ -908,5 +928,20 @@ enum Log {
         }
     }
 
-    static func clear() { q.async { try? FileManager.default.removeItem(at: file); try? FileManager.default.removeItem(at: ThisMac.logs); DispatchQueue.main.async { NotificationCenter.default.post(name: changed, object: nil) } } }
+    /// Only their own: what another person's silicons did here stays theirs.
+    static func clear() {
+        let mine = of
+        q.async {
+            var keep: [Substring] = [], gone = Set<String>()
+            for l in ((try? String(contentsOf: file, encoding: .utf8)) ?? "").split(separator: "\n") {
+                if let j = JSON.parse(String(l)), j.s("of") != mine { keep.append(l) } else if let id = JSON.parse(String(l))?.so("id") { gone.insert(id) }
+            }
+            if keep.isEmpty { try? FileManager.default.removeItem(at: file); try? FileManager.default.removeItem(at: ThisMac.logs) } else {
+                try? Data((keep.joined(separator: "\n") + "\n").utf8).write(to: file, options: .atomic)
+                try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+                for id in gone { try? FileManager.default.removeItem(at: ThisMac.logs.appendingPathComponent("\(id).txt")) }
+            }
+            DispatchQueue.main.async { NotificationCenter.default.post(name: changed, object: nil) }
+        }
+    }
 }

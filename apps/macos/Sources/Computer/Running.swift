@@ -226,7 +226,7 @@ private struct RequestSheet: View {
                     Card { ForEach(q.parts) { p in LevelRow(part: p, grant: Binding(get: { grants[p] ?? .first(p) }, set: { grants[p] = $0 }), last: p == q.parts.last) } }
                     Fine()
                 } else {
-                    Text(q.parts.contains { Grant.first($0).level == .ask } ? "You see each command first and say yes or no. You can change that any time." : "You can take it back any time.").type(Txt.small).multilineTextAlignment(.center)
+                    Text(verbatim: Grant.means(q.parts)).type(Txt.small).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                 }
                 HStack(spacing: 8) {
                     if !more { Btn("Details", look: .ghost) { withAnimation(.snappy(duration: 0.25)) { more = true } } }
