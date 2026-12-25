@@ -1,0 +1,110 @@
+# Beetle for Mac
+
+A native Mac app (SwiftUI and AppKit, macOS 14 and later). No web view draws the interface; the only
+pages it shows are files and links that Beetle opens natively everywhere.
+
+```sh
+xcodegen generate          # after project.yml or a new file
+xcodebuild -project Beetle.xcodeproj -scheme Beetle -configuration Debug -destination 'platform=macOS' build
+xcodebuild -project Beetle.xcodeproj -scheme Beetle -configuration Debug -destination 'platform=macOS' test
+```
+
+A signed build needs the team's "Apple Development" certificate and no provisioning profile.
+`CODE_SIGNING_ALLOWED=NO` builds without a certificate (CI does). Such a build can't use the app group,
+so its widgets stay empty, and macOS asks for each permission again after every build.
+
+## Trying it
+
+A Debug build takes its Beetle and a development sign-in from launch arguments, and keeps everything
+of that Beetle (sign-in, settings, drafts, logs) apart from the real one's:
+
+```sh
+open -n Beetle.app --args -beetle_url http://localhost:4790 -beetle_sid dev
+open -n Beetle.app --args -beetle_url http://localhost:4790 -beetle_open beetle://home
+```
+
+`-beetle_fake_ring app|group|elsewhere` rings a call that isn't there, or has one on another device.
+`-beetle_no_mic 1` keeps calls away from this Mac's microphone and `-beetle_fake_camera 1` from its camera: a
+picture that moves stands in for it, and the log (category `calls`) says how many run. `-beetle_camera_trouble
+refused|none|busy|unplugged` is what a real one can fail with. None of these are in release builds. Calls with
+other people need Silicon Ring; `.claude/dev/fakering.mjs` in the repository stands in for it.
+`-beetle_widget_pictures <folder>` draws every widget there as pictures, in each size, light and dark.
+
+## Where things are
+
+| Folder | What |
+| --- | --- |
+| `Sources/Core` | Sign-in (Keychain), the API and its streams, models, drafts and the outbox |
+| `Sources/Look` | Colours, type, pictures and creatures, light and dark |
+| `Sources/App` | Windows, the menu bar's menus, navigation, notifications, updates, Shortcuts, Services |
+| `Sources/Chats`, `Chat`, `Open`, `Calls` | The list, a chat, files and links opened natively, Ring calls |
+| `Sources/Home`, `Silicon` | AI accounts, the model board, making a silicon and its settings |
+| `Sources/Interface` | What a silicon adds to its chat ([standard interface](../../docs/standard-interface.md)) |
+| `Sources/Computer` | What silicons may do on this Mac. `Kit` has no interface and is what the tests try |
+| `Sources/Everywhere`, `Widgets` | The silicons' widgets; the app keeps what they draw in the app group |
+
+Fonts, icons, sounds and the smallest pure files come from `../ios` by reference (`project.yml`). The rest
+that is shared with the iPhone was copied and shaped for the Mac.
+
+## Notifications: one place makes the sound
+
+Beetle decides which of the person's devices speaks (`server/attention.js`); the Mac says whether they are at it and does as told.
+
+- `Core/Here.swift` is all of that without macOS around it (`Tests/HereTests.swift`): what is told and when, how to sound, what to
+  sweep away, what is news after the feed was cut off. `App/AtDesk.swift` reads the Mac: seconds since the last input by hand, the
+  lock, the screen, the user switched to. What a silicon clicks is posted into the session, so it never counts as somebody here.
+- `App/Notifier.swift` shows them. `quiet` goes to the list only; several within three seconds make one sound; calls, and what asks to
+  run something on this very Mac, are always aloud. `App/Notices.swift` shows what silicons send (`phone notify`, `ask`).
+- A chat is read only while Beetle is in front of somebody. `ChatModel.load` asks with `?peek=1` otherwise.
+- **The bundle identifier is the iPhone app's** (`com.teamofsilicons.beetle`): macOS leaves out the copies of the iPhone's
+  notifications only for a Mac app with the same one. Its widgets are `com.teamofsilicons.beetle.widgets.mac`.
+
+`-beetle_idle <seconds>` (Debug) makes it as if nobody had touched the Mac for that long.
+
+## Calls
+
+`Calls` is one state for everything a call shows; `CallMedia` is this Mac's part of the LiveKit room.
+
+- **Moving a call** (`CallsMoves.swift`): "Send to…" asks one of the person's other devices, and nothing moves until that one
+  takes it. Being asked here is a small panel (`CallAsked`), without a ring.
+- **Video** (`CallsCamera.swift`, `CallCamera.swift`, `CallVideo.swift`): the camera is the person's own choice every time. It runs only
+  while the room is joined, starts after the voice, and stops before the room closes. `CallMedia.forgetCameras` is the one way out
+  of a room, so no way a call ends leaves the light on; quitting waits up to two seconds for Ring to hear of it.
+- **The window** (`CallWindow`): narrow for sound, wide for pictures. With Beetle behind other apps it is a small one
+  (`CallSmall`) with the other person in it, which a click makes whole again.
+
+## What silicons may do on this Mac
+
+Everything is off until the person allows it, per silicon and per part, on this Mac. A Beetle server
+from before these routes answers 404 and the app shows nothing of it.
+
+- **Grants** (`Kit/Grants.swift`) are the only thing that decides. `ask`, `folders` or `always` for each part.
+  They live in a file in the app's own folder, sealed with a key only Beetle has: a file changed by another
+  hand counts for nothing. No message from the server can widen them.
+- **Every command runs in a fence** (`Kit/Fence.swift`, `sandbox-exec`): it can't reach Beetle's own files,
+  settings or logs, can't run setuid programs (`sudo`), and can't start apps, launchd jobs or
+  Apple events, which belong to `control` and `automation`. In `folders` it can write only inside them.
+  It has no clipboard either (`pbpaste`, `pbcopy`), also in a terminal the person opened here: that is the part `clipboard`,
+  which gives out nothing a password manager marked as private (`Kit/Copied.swift`).
+- **A script** (`script.run`) starts commands only where commands are `always`, and writes files only where files or commands are.
+  It can have nothing opened by the system, and never talks to terminals, Script Editor, Automator, Shortcuts, Xcode, Finder,
+  System Events or Beetle (`Fence.runners`, `Fence.keepers`): each of them would run things for it outside the fence.
+- **A path is judged by what it names** (`Paths.plain`): macOS has other spellings for the same file (`/System/Volumes/Data/…`,
+  `/.nofollow/…`, `/.resolve/1/…`, `/.vol/…`), and `Files` looks again at what was really opened.
+- **The sign-in is in the Keychain**, locked with a second key in Beetle's folder, so the entry alone is of no use.
+- **Its environment is cleaned**: variables that look like secrets are left out unless the person lists them.
+- **A yes is for what was shown.** The panel holds all of a command, what is typed into it, a script, a file's text
+  (`Kit/Shown.swift`), with invisible and reordering characters as marks. A notification has "Allow Once" only when all of it fits
+  there. A yes that Beetle could not be told of is kept and not asked for again, for the very same thing only.
+- **A password prompt is never answered.** When a terminal asks for one, what a silicon types is refused and the
+  person is told.
+- **Nothing outlives the command or Beetle.** Each fence has a secret mark, which the kernel hands on to all that comes of
+  the command, also to a service that forked away (`Proc.family`): stopping ends all of it. A small process of Beetle's own
+  (`Kit/Leash.swift`) knows of each command before its first line, and ends them all when Beetle is gone, also after a
+  crash or `kill -9`.
+- **Every job is on a tape** (`Kit/Tape.swift`) kept on this Mac. Long output goes to disk; the oldest scrollback
+  is dropped. The app names who runs what while it runs, with one "Stop everything".
+
+Known limits: with `always`, a command can change the person's own files, their shell's startup files among
+them. In `folders`, writing elsewhere is not allowed; reading is, except the browsers' and the password managers' own
+folders (`Fence.personal`). `~/.ssh` and cloud credentials stay readable: git and deploys need them.

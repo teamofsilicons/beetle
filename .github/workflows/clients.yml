@@ -30,12 +30,18 @@ jobs:
         run: ./gradlew :app:testDebugUnitTest :app:assembleDebug
 
   macos:
-    runs-on: macos-latest
+    # `macos-latest` seldom gets a machine. The app needs Xcode 16.3 or later (LiveKit's Swift 6.1); this one is on the image.
+    runs-on: macos-15
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     steps:
       - uses: actions/checkout@v4
       - name: Build macOS app
         working-directory: apps/macos
-        run: xcodebuild -project Beetle.xcodeproj -scheme Beetle -configuration Debug CODE_SIGNING_ALLOWED=NO build
+        run: xcodebuild -project Beetle.xcodeproj -scheme Beetle -configuration Debug -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO build
+      - name: Test macOS app
+        working-directory: apps/macos
+        run: xcodebuild -project Beetle.xcodeproj -scheme Beetle -configuration Debug -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO test
 
   ios:
     # The Xcode the app is released with.

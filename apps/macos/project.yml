@@ -1,21 +1,235 @@
+# Beetle for Mac. Generate the Xcode project with `xcodegen` in this directory after adding files.
+#
+# What the iPhone app already solves and has nothing of the iPhone in it (JSON, times, Markdown,
+# link rules, icons, squircles, the widget description) is compiled straight from ../ios, so there is
+# one version of it. What touches the system (sign-in, chat model, look) is adapted in Sources.
 name: Beetle
 options:
   bundleIdPrefix: com.teamofsilicons
+  createIntermediateGroups: true
+  developmentLanguage: en
   deploymentTarget:
     macOS: "14.0"
-  createIntermediateGroups: true
+  groupSortPosition: top
+
 settings:
   base:
     SWIFT_VERSION: "5.0"
     MACOSX_DEPLOYMENT_TARGET: "14.0"
+    DEVELOPMENT_TEAM: LTBSK59BJ2
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGN_IDENTITY: "Apple Development"
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    DEAD_CODE_STRIPPING: YES
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    ENABLE_HARDENED_RUNTIME: YES
+    ASSETCATALOG_COMPILER_GENERATE_ASSET_SYMBOLS: NO
+    # The Beetle a build talks to. A debug build takes another with `-beetle_url http://localhost:4790`.
+    BEETLE_URL: https://beetle.teamofsilicons.com
+    # Shared with the widgets. With the team in front it needs no provisioning profile on a Mac.
+    BEETLE_GROUP: LTBSK59BJ2.com.teamofsilicons.beetle
+  configs:
+    Debug:
+      SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEBUG
+
+packages:
+  LiveKit:
+    url: https://github.com/livekit/client-sdk-swift
+    exactVersion: "2.17.0"
+  # Draws what a terminal prints (Computer/Terminals.swift). What runs in it is Beetle's own (Computer/Kit).
+  SwiftTerm:
+    url: https://github.com/migueldeicaza/SwiftTerm
+    exactVersion: "1.5.0"
+
 targets:
   Beetle:
     type: application
     platform: macOS
-    sources:
-      - path: Sources/Beetle
+    sources: &app
+      - path: Sources
+      - path: Resources
+      - path: ../ios/Resources/Fonts
+        group: iPhone
+      - path: ../ios/Resources/phosphor_names.txt
+        group: iPhone
+      - path: ../ios/Resources/Sounds
+        group: iPhone
+      - path: ../ios/Shared/Core/JSON.swift
+        group: iPhone
+      - path: ../ios/Shared/Core/When.swift
+        group: iPhone
+      - path: ../ios/Shared/Look/Ph.swift
+        group: iPhone
+      - path: ../ios/Shared/Look/Shapes.swift
+        group: iPhone
+      - path: ../ios/Shared/Everywhere/WidgetDesign.swift
+        group: iPhone
+      - path: ../ios/Shared/Everywhere/SiliconLayout.swift
+        group: iPhone
+      - path: ../ios/Beetle/Features/Chat/ChatRich.swift
+        group: iPhone
+      - path: ../ios/Beetle/Features/Chat/ChatWords.swift
+        group: iPhone
+    dependencies:
+      - package: LiveKit
+        product: LiveKit
+      - package: SwiftTerm
+        product: SwiftTerm
+      - target: BeetleWidgets
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.teamofsilicons.beetle.mac
+        # The iPhone app's own: macOS leaves out the copies of a phone's notifications only for a Mac app with the same one.
+        PRODUCT_BUNDLE_IDENTIFIER: com.teamofsilicons.beetle
         PRODUCT_NAME: Beetle
+        CODE_SIGN_ENTITLEMENTS: Beetle.entitlements
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        INFOPLIST_FILE: Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        COMBINE_HIDPI_IMAGES: YES
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/../Frameworks"
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: Beetle
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
+        LSApplicationCategoryType: public.app-category.social-networking
+        NSPrincipalClass: NSApplication
+        BeetleURL: $(BEETLE_URL)
+        BeetleGroup: $(BEETLE_GROUP)
+        ITSAppUsesNonExemptEncryption: false
+        CFBundleURLTypes:
+          - CFBundleURLName: com.teamofsilicons.beetle
+            CFBundleURLSchemes: [com.teamofsilicons.beetle, beetle]
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Anything
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: None
+            LSItemContentTypes: [public.data, public.folder]
+        NSUserActivityTypes: [com.teamofsilicons.beetle.chat]
+        NSServices:
+          - NSMenuItem: { default: Send to a Silicon }
+            NSMessage: sendToBeetle
+            NSPortName: Beetle
+            NSSendTypes: [public.utf8-plain-text, NSStringPboardType, public.file-url, NSFilenamesPboardType]
+            NSRequiredContext: {}
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        NSMicrophoneUsageDescription: Beetle uses the microphone for calls and voice notes.
+        NSCameraUsageDescription: Beetle uses the camera for video calls, and for the photos and videos you send.
+        NSCameraUseContinuityCameraDeviceType: true
+        NSLocationUsageDescription: Your silicons can answer “where are you?”, once you let them.
+        NSAppleEventsUsageDescription: A command you allowed a silicon to run wants to talk to another app.
+    entitlements:
+      path: Beetle.entitlements
+      properties:
+        com.apple.security.application-groups: [$(BEETLE_GROUP)]
+        com.apple.security.device.audio-input: true
+        com.apple.security.device.camera: true
+        com.apple.security.personal-information.location: true
+        com.apple.security.automation.apple-events: true
+
+  BeetleWidgets:
+    type: app-extension
+    platform: macOS
+    sources:
+      - path: Widgets
+      - path: Sources/Core
+      - path: Sources/Look
+      - path: Sources/Everywhere
+      - path: Resources
+      - path: ../ios/Resources/Fonts
+        group: iPhone
+      - path: ../ios/Resources/phosphor_names.txt
+        group: iPhone
+      - path: ../ios/Shared/Core/JSON.swift
+        group: iPhone
+      - path: ../ios/Shared/Core/When.swift
+        group: iPhone
+      - path: ../ios/Shared/Look/Ph.swift
+        group: iPhone
+      - path: ../ios/Shared/Look/Shapes.swift
+        group: iPhone
+      - path: ../ios/Shared/Everywhere/WidgetDesign.swift
+        group: iPhone
+      - path: ../ios/Shared/Everywhere/SiliconLayout.swift
+        group: iPhone
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.teamofsilicons.beetle.widgets.mac
+        CODE_SIGN_ENTITLEMENTS: Widgets/Widgets.entitlements
+        APPLICATION_EXTENSION_API_ONLY: YES
+        INFOPLIST_FILE: Widgets/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) BEETLE_EXTENSION
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/../Frameworks @executable_path/../../../../Frameworks"
+    info:
+      path: Widgets/Info.plist
+      properties:
+        CFBundleDisplayName: Beetle
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
+        BeetleURL: $(BEETLE_URL)
+        BeetleGroup: $(BEETLE_GROUP)
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: Widgets/Widgets.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.security.application-groups: [$(BEETLE_GROUP)]
+
+  # No app is launched for these: they compile the parts they try.
+  BeetleTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: Tests
+      - path: Sources/Core
+      - path: Sources/Look
+      - path: Sources/Computer/Kit
+      - path: Sources/Chat/ChatActs.swift
+      - path: Sources/Chat/ChatEmojiWords.swift
+      - path: Sources/Interface/Standard.swift
+      - path: ../ios/Shared/Core/JSON.swift
+        group: iPhone
+      - path: ../ios/Shared/Core/When.swift
+        group: iPhone
+      - path: ../ios/Shared/Look/Ph.swift
+        group: iPhone
+      - path: ../ios/Shared/Look/Shapes.swift
+        group: iPhone
+      - path: ../ios/Shared/Everywhere/SiliconLayout.swift
+        group: iPhone
+      - path: ../ios/Shared/Everywhere/WidgetDesign.swift
+        group: iPhone
+      - path: ../ios/Beetle/Features/Chat/ChatRich.swift
+        group: iPhone
+      - path: ../ios/Beetle/Features/Chat/ChatWords.swift
+        group: iPhone
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.teamofsilicons.beetle.tests.mac
         GENERATE_INFOPLIST_FILE: YES
+        ENABLE_HARDENED_RUNTIME: NO
+
+schemes:
+  Beetle:
+    build:
+      targets:
+        Beetle: all
+        BeetleTests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets: [BeetleTests]
+    archive:
+      config: Release
