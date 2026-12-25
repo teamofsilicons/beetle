@@ -7,7 +7,7 @@
 //   data-video       somebody else's is on: they fill the screen, several of them as even tiles, and the controls go
 //                    away after a while (data-quiet). Made small, or as picture in picture, it shows the other person.
 import { h, icon, avatar, menu, modal, toast, tint } from './ui.js';
-import { ROOM, camera, camerasIn, othersOn, hasButton, seenLine, tiles, cornerOf, cornerAfter, isHandheld, canFilm, wayToAllow } from './call-camera.js';
+import { ROOM, camera, camerasIn, othersOn, awaited, hasButton, seenLine, tiles, cornerOf, cornerAfter, isHandheld, canFilm, wayToAllow } from './call-camera.js';
 
 const QUIET = 4000;                                // the controls stay this long after the last move
 const SAID = 6000;                                 // and what was said, over the picture
@@ -228,7 +228,8 @@ export function callVideo({ refresh, small, list }) {
   const line = h('div', { class: 'call-blind', role: 'status' });
   const more = h('span', { class: 'call-unrecorded' }, 'Video is not recorded');
   function showLine() {
-    const text = seenLine({ others: shown, sees, on: cam.on || onStage }, list);
+    const coming = over ? [] : awaited(call).filter((o) => !shown.some((s) => s.key === o.key));
+    const text = seenLine({ others: [...shown, ...coming], sees, on: cam.on || onStage }, list);
     if (line.textContent !== text) line.textContent = text;
   }
   // Over a picture, what was just said shows for a while.

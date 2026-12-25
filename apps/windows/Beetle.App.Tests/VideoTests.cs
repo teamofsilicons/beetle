@@ -223,6 +223,42 @@ public class VideoTests
     });
 
     [RoomFact]
+    public void Whether_a_silicon_sees_stays_to_be_read_when_the_controls_go_away() => Do(async a =>
+    {
+        (a.Ring.Scout, a.Ring.Sees) = (true, true);
+        await a.On(true);
+        var w = a.Window;
+        var (room, noor) = await a.Noor();
+        var picture = Paint.Halves(1280, 720, Paint.Blue, Paint.Red, 1280);
+        using var stop = new CancellationTokenSource();
+        var film = Task.Run(async () => { while (!stop.IsCancellationRequested) { noor.Push(Paint.Made(1280, 720, picture, 1280)); await Task.Delay(33); } });
+        await noor.Publish(1280, 720);
+        await Until(() => a.Calls.Seen && a.Eyes.Lit == 1 && w.ActualWidth > 700, () => $"a large window ({w.ActualWidth}, seen: {a.Calls.Seen}, cameras: {a.Eyes.Lit})");
+        bool Recorded() => Make.Under(w).OfType<TextBlock>().Any(t => t.IsVisible && t.Text.StartsWith("Recorded and transcribed", StringComparison.Ordinal));
+
+        await Until(() => w.Quiet, () => "a picture without controls");
+        w.UpdateLayout();
+        Assert.Equal("Scout can see your video", Find<TextBlock>(w, "call-seen-by")?.Text);
+        Assert.Null(Find<ButtonBase>(w, "call-end"));
+        Assert.False(Recorded());
+        Proof.Keep(w, "call-large-quiet-silicon-sees");
+
+        // A key brings the rest back.
+        w.RaiseEvent(new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice, PresentationSource.FromVisual(w)!, 0, System.Windows.Input.Key.LeftShift) { RoutedEvent = System.Windows.Input.Keyboard.PreviewKeyDownEvent });
+        w.UpdateLayout();
+        Assert.True(Recorded());
+        Assert.NotNull(Find<TextBlock>(w, "call-seen-by"));
+
+        Press(w, "call-end");
+        await Until(() => a.Eyes.Lit == 0 && CallWindow.Now is null, () => "that it is over");
+        stop.Cancel();
+        await film;
+        noor.Dispose();
+        await room.DisconnectAsync();
+        room.Dispose();
+    });
+
+    [RoomFact]
     public void A_video_call_that_rings_can_be_taken_with_sound_only_and_sent_to_another_device() => Do(async a =>
     {
         a.Hub.Repo.OnFeed(J.Obj(("type", "call.ring"), ("call", J.Obj(("ringid", "r1"), ("invitation", "i1"), ("video", true), ("from", J.Obj(("id", "c:noor"), ("name", "Noor")))))));

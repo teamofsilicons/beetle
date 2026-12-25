@@ -122,7 +122,7 @@ public sealed class CallWindow : Window
         _hush.Stop();
         if (_as == As.Card) return;
         Cursor = null;
-        _head.Show(_as == As.Large);
+        Bare(false);
         _foot.Show(true);
         if (_as == As.Large) _hush.Start();
     }
@@ -132,9 +132,16 @@ public sealed class CallWindow : Window
         // Not while a button is about to be pressed, or the keyboard is on one.
         if (_as != As.Large || _foot.IsMouseOver || _head.IsMouseOver || _self.IsMouseOver || (_keys && _foot.IsKeyboardFocusWithin) || Here.Calls.Now is not { Over: false } || Mouse.Captured is not null) return;
         _hush.Stop();
-        _head.Show(false);
+        Bare(true);
         _foot.Show(false);
         if (_stage.IsMouseOver) Cursor = Cursors.None;
+    }
+    // Whether silicons see them stays to be read when the rest at the top goes away: the camera goes on being sent.
+    private void Bare(bool on)
+    {
+        var stays = false;
+        if (_head.Child is Border { Child: Flex col }) foreach (UIElement l in col.Children) { var seen = System.Windows.Automation.AutomationProperties.GetAutomationId(l) == "call-seen-by"; stays |= seen; l.Show(!on || seen); }
+        _head.Show(_as == As.Large && (!on || stays));
     }
     internal bool Quiet => _foot.Visibility != Visibility.Visible;
 

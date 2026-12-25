@@ -105,6 +105,22 @@ it('a link in a document opens beside it, and the page says things once', () => 
   assert.deepEqual(told, [['ready', undefined], ['unsaved', { on: true }], ['unsaved', { on: false }]]);
 });
 
+test('leaving with something not saved yet asks first, in Beetle and in a window of its own', () => {
+  const page = read('web/open/suite/suite.js');
+  const part = /\nlet lost = [\s\S]*?(?=\nconst sheet = )/.exec(page)[0];
+  for (const holder of [null, { postMessage() {} }]) {
+    const window = new EventTarget();
+    const tell = new Function('window', 'holder', 'app', 'location', `${part}; return tell;`)(window, holder, 'calc', { origin: 'https://beetle.example' });
+    const asks = () => { const e = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; };
+    assert.equal(asks(), false);
+    tell('unsaved', { on: true });
+    tell('used');
+    assert.equal(asks(), true);
+    tell('unsaved', { on: false });
+    assert.equal(asks(), false);
+  }
+});
+
 // web/dock.js runs in the page; these few lines of it are run here as they are.
 const dock = read('web/dock.js');
 const about = /\/\/ ---------- who can open what is sent ----------\n([\s\S]*?)\n\/\/ Sends a link into chats/.exec(dock)[1].replace(/^export /gm, '');

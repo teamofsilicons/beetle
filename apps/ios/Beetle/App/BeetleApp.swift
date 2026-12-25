@@ -313,7 +313,8 @@ enum Links {
         case "call":
             // Right after signing in, the list is still on its way.
             if let key = parts.first, Beetle.repo.item(key) == nil, !Beetle.repo.railLoaded { Task { await Beetle.repo.loadRail(); if Beetle.repo.item(key) != nil { go(url) } }; return }
-            if let key = parts.first, let item = Beetle.repo.item(key) { Beetle.calls.place(key: key, title: item.name, who: item.who, group: item.isGroup, video: q("video") == "1") }
+            // With sound, whatever the link says: anybody can write one, and a camera is on only by its owner's own choice.
+            if let key = parts.first, let item = Beetle.repo.item(key) { Beetle.calls.place(key: key, title: item.name, who: item.who, group: item.isGroup) }
         #if DEBUG
         case "info":
             if let key = parts.first { nav.go(.info(key)) }

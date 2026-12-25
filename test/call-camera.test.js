@@ -3,7 +3,7 @@
 // Run from the project folder: node --test test/
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { camera, camerasIn, othersOn, hasButton, seenLine, tiles, cornerOf, cornerAfter, isHandheld, publishing, wayToAllow, wordsOf } from '../web/call-camera.js';
+import { camera, camerasIn, othersOn, awaited, hasButton, seenLine, tiles, cornerOf, cornerAfter, isHandheld, publishing, wayToAllow, wordsOf } from '../web/call-camera.js';
 
 const LK = { Track: { Source: { Camera: 'camera' } }, VideoPresets: { h720: { encoding: { maxBitrate: 1700000, maxFramerate: 30 } } } };
 const until = async (what, fn) => { for (let i = 0; i < 400; i += 1) { if (fn()) return; await new Promise((r) => { setImmediate(r); }); } assert.fail(`not in time: ${what}`); };
@@ -331,6 +331,13 @@ test('who else is on it: joined, never this person on any device, silicons known
   // LiveKit hasn't named this browser: their account still tells them apart, so a call with a silicon alone has nobody to see.
   const alone = { participants: [{ account: { id: 'c:me', uuid: 'u-me', kind: 'carbon' }, state: 'joined' }, { account: { id: 'si:scout', uuid: 'u-scout', kind: 'silicon' }, state: 'joined' }] };
   assert.deepEqual(othersOn(alone, '', { id: 'c:me', uuid: 'u-me' }).map((o) => [o.key, o.silicon]), [['u-scout', true]]);
+});
+
+test('silicons are named from the first ring on: those it rings for, and those who picked up and are not on it yet', () => {
+  const to = (uuid, state, kind = 'silicon') => ({ state, to: { uuid, id: `${kind === 'silicon' ? 'si' : 'c'}:${uuid}`, kind, display_name: uuid } });
+  const call = { invitations: [to('Scout', 'ringing'), to('Wren', 'accepted'), to('Juniper', 'accepted'), to('Pip', 'declined'), to('Ana', 'ringing', 'carbon')], participants: [{ account: { uuid: 'Juniper', kind: 'silicon' }, state: 'left' }] };
+  assert.deepEqual(awaited(call).map((o) => o.name), ['Scout', 'Wren']);
+  assert.deepEqual([awaited(null), awaited({}), awaited({ invitations: [{ state: 'ringing' }] })], [[], [], []]);
 });
 
 test('the camera button, and the line about silicons, go by who is on it and by what the grant says of silicons', () => {

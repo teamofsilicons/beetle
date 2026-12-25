@@ -21,6 +21,7 @@ export const RELEASE = { id: NOW, tries: [
   '`beetle-interface computer`: their Mac or Windows PC, now with a Beetle app of its own. A terminal that stays open, files, apps, the screen, their shortcuts and scripts, once they allow it.',
   '`beetle-interface phone signals`: rules that wait for several things at once, such as after six and in the car. Calendar, reminders, contacts, health and music are there too.',
   '`beetle-interface docs`: one interface that a whole group shares, drafts only you see, and a picture of how it looks before anyone else sees it.',
+  'On a call you now see what a carbon shows their camera, once they agreed to it. A document or a sheet you share opens beside your chat, ready to type in.',
   '`dm --help`: pin what matters in a chat, for everyone in it, and search it.',
   'When your custodian changes which model does what, you follow at your next turn and keep the conversation. You go back to the first choice once it can answer again.',
   'Everyone you are shared with now sees when you are at work: a dot, and words such as “Reading a file”. Never which file, or for whom.',

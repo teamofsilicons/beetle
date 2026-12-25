@@ -16,12 +16,17 @@ async function setting() {
   return { me: me?.account || null, site: sites?.sites?.[app] || `https://${app}.teamofsilicons.com`, theme: 'light', bare: false, alone: true };
 }
 
+let lost = false;                          // something typed isn't saved yet: leaving now would lose it
 function tell(type, more = {}) {
+  if (type === 'unsaved') lost = !!more.on;
   if (holder) { holder.postMessage({ beetleSuite: 1, app, type, ...more }, location.origin); return; }
   if (type === 'link' && /^https?:/i.test(more.href)) window.open(more.href, '_blank', 'noopener,noreferrer');
   if (type === 'leave') window.close();
   if (type === 'signin') location.assign('/auth/start?again=1');
 }
+
+// A reload, a closed tab or a closed window asks first. The Mac and Windows apps ask each frame the same way.
+window.addEventListener('beforeunload', (e) => { if (lost) { e.preventDefault(); e.returnValue = ''; } });
 
 const sheet = (href) => new Promise((ok) => { const l = Object.assign(document.createElement('link'), { rel: 'stylesheet', href }); l.onload = ok; l.onerror = ok; document.head.append(l); });
 

@@ -537,7 +537,7 @@ they have; `shims/icons.tsx` answers its icons with Phosphor's. The writing face
 **States** (`SaveState`): saved, Saving…, Offline (typing goes on and is sent later), Not saved. In a sheet a change
 the service refuses stays in its cells, with "Try again" and "Put back what was there"; a change the network lost
 is sent again when it is safe to send twice (`host.sent`). Closing something not saved yet brings it back, with
-"Close anyway".
+"Close anyway"; before a reload or a closed browser tab the browser asks (`beforeunload` in `suite.js`).
 
 **Who may do what.** View only and comment only say so in the bar, with "Ask to edit". Something that isn't shared
 says so, with "Ask for access". Both write the message in a chat and leave the sending to the person. Share offers
