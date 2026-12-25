@@ -49,9 +49,9 @@ struct ChatChipRenderer: TextRenderer {
             }
             for b in boxes {
                 let box = b.rect.insetBy(dx: 0, dy: 0.5)
-                let path = Path(roundedRect: box, cornerRadius: b.mark.radius, style: .continuous)
+                let path = squirclePath(box, b.mark.radius, b.mark.radius, b.mark.radius, b.mark.radius)
                 ctx.fill(path, with: .color(b.mark.fill))
-                if let edge = b.mark.edge { ctx.stroke(Path(roundedRect: box.insetBy(dx: 0.5, dy: 0.5), cornerRadius: b.mark.radius, style: .continuous), with: .color(edge), lineWidth: 1) }
+                if let edge = b.mark.edge { ctx.stroke(squirclePath(box.insetBy(dx: 0.5, dy: 0.5), b.mark.radius, b.mark.radius, b.mark.radius, b.mark.radius), with: .color(edge), lineWidth: 1) }
             }
             ctx.draw(line)
         }

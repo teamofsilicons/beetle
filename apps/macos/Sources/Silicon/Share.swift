@@ -131,7 +131,7 @@ struct ShareSilicon: View {
                 }
                 ForEach(m.invites) { i in
                     HStack(spacing: 10) {
-                        PhIcon(Ph.envelopeSimple, size: 15, tint: Ui.textMuted).frame(width: 28, height: 28).background(Ui.muted, in: Circle())
+                        PhIcon(Ph.envelopeSimple, size: 15, tint: Ui.textMuted).frame(width: 28, height: 28).background(Ui.muted, in: Shapes.avatar)
                         Text(verbatim: i.to).type(Txt.label).lineLimit(1)
                         Badge("Invited", tone: Ui.amber)
                         Spacer(minLength: 0)

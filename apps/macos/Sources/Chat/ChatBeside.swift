@@ -393,7 +393,7 @@ struct ChatShared: View {
                         if a.kind == "video" && a.preview == nil { Ui.plate } else { ChatPicture(a: a, preview: true, pixels: 300) }
                     }
                 }
-                .overlay { if t.a?.kind == "video" { PhIcon(Ph.play, size: 15, tint: .white, fill: true).frame(width: 28, height: 28).background(.black.opacity(0.35), in: Circle()) } }
+                .overlay { if t.a?.kind == "video" { PhIcon(Ph.play, size: 15, tint: .white, fill: true).frame(width: 28, height: 28).background(.black.opacity(0.35), in: Shapes.avatar) } }
                 .clipShape(Shapes.detail)
                 .contentShape(Shapes.detail)
         }

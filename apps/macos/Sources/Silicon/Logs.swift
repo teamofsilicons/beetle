@@ -425,7 +425,7 @@ struct LogsPart: View {
             .overlay(alignment: .bottom) {
                 if !m.waiting.isEmpty && !m.following {
                     Button { m.flush(); scroll.scrollTo("end", anchor: .bottom) } label: {
-                        Text(m.waiting.count == 1 ? "1 new line" : "\(m.waiting.count) new lines").type(Txt.small.color(.white)).padding(.horizontal, 12).frame(height: 28).background(Ui.plate, in: Capsule())
+                        Text(m.waiting.count == 1 ? "1 new line" : "\(m.waiting.count) new lines").type(Txt.small.color(.white)).padding(.horizontal, 12).frame(height: 28).background(Ui.plate, in: Shapes.avatar)
                     }
                     .buttonStyle(RoundPress()).padding(.bottom, 12)
                 }

@@ -100,11 +100,11 @@ final class RunningPanel {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(PlainPress()).help("Show in Beetle")
-                    Button { Beetle.mac.stopEverything() } label: { Text("Stop everything").type(Txt.small.color(.white).weight(600)).padding(.horizontal, 10).frame(height: 28).background(Ui.dangerFill, in: Capsule()) }
+                    Button { Beetle.mac.stopEverything() } label: { Text("Stop everything").type(Txt.small.color(.white).weight(600)).padding(.horizontal, 10).frame(height: 28).background(Ui.dangerFill, in: Shapes.avatar) }
                         .buttonStyle(PlainPress())
                 }
                 .padding(.horizontal, 10).frame(width: 360, height: 48)
-                .background(Color(hex: 0x1B1C20), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .background(Color(hex: 0x1B1C20), in: Squircle(16))
             }
         }
     }

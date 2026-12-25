@@ -128,9 +128,9 @@ struct Sidebar: View {
                         Button { withAnimation(.snappy(duration: 0.2)) { filter = f; place.scrollTo(f, anchor: .center) } } label: {
                             Text(f.rawValue).type(Txt.small.weight(on ? 550 : 450).color(on ? Ui.ink : Ui.textMuted)).lineLimit(1)
                                 .padding(.horizontal, 10).frame(height: 26)
-                                .background { if on { Squircle(8).fill(Ui.pressed).matchedGeometryEffect(id: "filter", in: pills) } }
+                                .background { if on { Shapes.avatar.fill(Ui.pressed).matchedGeometryEffect(id: "filter", in: pills) } }
                         }
-                        .buttonStyle(RowPress(radius: 8))
+                        .buttonStyle(RowPress(radius: 999))
                         .id(f)
                         .accessibilityAddTraits(on ? .isSelected : [])
                     }
@@ -285,7 +285,7 @@ struct Count: View {
         Text(n > 99 ? "99+" : "\(n)").type(Txt.tiny.color(.white).weight(600)).monospacedDigit()
             .padding(.horizontal, 6).frame(minWidth: 18, minHeight: 18)
             // A muted chat's count is grey: it is not what the Dock says.
-            .background(quiet ? Ui.faint : Ui.accentFill, in: Capsule())
+            .background(quiet ? Ui.faint : Ui.accentFill, in: Shapes.avatar)
     }
 }
 

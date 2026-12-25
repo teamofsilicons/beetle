@@ -110,7 +110,7 @@ struct ChatCamera: View {
                 if let since = c.recording {
                     TimelineView(.periodic(from: since, by: 0.5)) { t in
                         Text(When.duration(ms: Int(max(0, t.date.timeIntervalSince(since)) * 1000))).type(Txt.label.color(.white)).monospacedDigit()
-                            .padding(.horizontal, 10).padding(.vertical, 4).background(Ui.dangerFill, in: Capsule())
+                            .padding(.horizontal, 10).padding(.vertical, 4).background(Ui.dangerFill, in: Shapes.avatar)
                     }
                     .frame(maxHeight: .infinity, alignment: .top).padding(12)
                 }

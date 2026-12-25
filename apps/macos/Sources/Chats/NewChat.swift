@@ -36,7 +36,7 @@ struct NewChat: View {
                                     PhIcon(Ph.x, size: 10, tint: Ui.accent)
                                 }
                                 .padding(.leading, 4).padding(.trailing, 8).padding(.vertical, 3)
-                                .background(Ui.accentSubtle, in: Capsule())
+                                .background(Ui.accentSubtle, in: Shapes.avatar)
                             }
                             .buttonStyle(PlainPress())
                             .accessibilityLabel("Remove \(w.label)")
