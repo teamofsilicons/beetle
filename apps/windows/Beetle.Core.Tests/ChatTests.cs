@@ -51,6 +51,69 @@ public class ChatTests
         });
     }
 
+    /// <summary>Letter by letter, as the box tells of it.</summary>
+    private static void Type(Beetle.Core.Chat c, string letters) { foreach (var l in letters) c.Typed(c.Input[..c.Caret] + l + c.Input[c.Caret..], c.Caret + 1); }
+
+    [Fact]
+    public void Smile_between_colons_is_an_emoji_and_half_of_it_lists_them()
+    {
+        var (t, b, hub) = Scout();
+        using var _t = t;
+        b.On("GET", "/api/emoji/custom", J.Obj(("items", J.Arr(J.Obj(("name", "smirk"), ("image", "https://dm.test/smirk.png")), J.Obj(("name", "old"), ("image", "http://dm.test/old.png"))))));
+        Pump.Run(async () =>
+        {
+            var c = hub.Chats.Of("s:scout");
+            Type(c, "Hi :smil");
+            Assert.All(c.Suggestions, s => Assert.Equal("emoji", s.Kind));
+            Assert.Contains(c.Suggestions, s => s is { Id: "😄", Title: ":smile:" });
+            Type(c, "e:");
+            Assert.Equal(("Hi 😄", 5), (c.Input, c.Caret));
+            Assert.Empty(c.Suggestions);
+            // Undone, the name is there again and stays.
+            c.Typed("Hi :smile:", 10);
+            Assert.Equal("Hi :smile:", c.Input);
+            // Pasted, or gone back to, it is not typed.
+            c.Typed("", 0);
+            c.Typed("See :tada:", 10);
+            Assert.Equal("See :tada:", c.Input);
+            // The change may be told before the caret has moved.
+            c.Typed(":tada", 5);
+            c.Typed(":tada:", 5);
+            c.Typed(":tada:", 6);
+            Assert.Equal("🎉", c.Input);
+
+            // One of their own by its name stays as written: Silicon DM shows it as its picture.
+            await Until.True(() => hub.Repo.OwnEmoji.Count == 1);
+            c.Typed("", 0);
+            Type(c, "Well :smirk");
+            Assert.Equal((":smirk:", "https://dm.test/smirk.png"), (c.Suggestions[0].Id, c.Suggestions[0].Image));
+            Type(c, ":");
+            Assert.Equal("Well :smirk:", c.Input);
+            c.Typed("Well :smir there", 10);
+            c.Pick(c.Suggestions[0]);
+            Assert.Equal(("Well :smirk: there", 13), (c.Input, c.Caret));
+            // Another, with a space after it.
+            c.Typed("(:tad", 5);
+            c.Pick(c.Suggestions.First(s => s.Id == "🎉"));
+            Assert.Equal(("(🎉 ", 4), (c.Input, c.Caret));
+            Assert.Single(b.Heard, a => a.Path == "/api/emoji/custom");
+
+            // Closed with Esc it stays closed until that word is left.
+            c.Typed("", 0);
+            Type(c, "a :smi");
+            Assert.NotEmpty(c.Suggestions);
+            c.CloseSuggestions();
+            Type(c, "l");
+            Assert.Empty(c.Suggestions);
+            Type(c, " :smi");
+            Assert.NotEmpty(c.Suggestions);
+            // Nor while something is selected, or a word is still being put together.
+            c.Typed(c.Input, c.Caret, false);
+            Assert.Empty(c.Suggestions);
+            foreach (var none in new[] { "at 10:30", "http://smile", "si:ana", "well:smile", "at 10:30:" }) { c.Typed("", 0); Type(c, none); Assert.Equal((none, 0), (c.Input, c.Suggestions.Count)); }
+        });
+    }
+
     [Fact]
     public void What_was_on_its_way_when_Beetle_closed_goes_with_the_same_nonce()
     {

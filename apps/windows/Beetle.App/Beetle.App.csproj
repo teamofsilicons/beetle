@@ -28,7 +28,6 @@
     <Resource Include="Assets/**" />
     <Resource Include="Fonts/*.ttf" />
     <EmbeddedResource Include="Fonts/phosphor_names.txt" LogicalName="phosphor_names.txt" />
-    <EmbeddedResource Include="../../../web/vendor/emoji/emoji.json" LogicalName="emoji.json" Visible="false" />
     <EmbeddedResource Include="Sounds/*.wav" LogicalName="%(Filename)%(Extension)" />
     <Content Include="Fonts/Allo-OFL.txt" CopyToOutputDirectory="PreserveNewest" Link="licenses/Allo-OFL.txt" />
     <!-- Beside the program too, for Windows. Not as Content: WPF then looks for the one inside there as well, under its old name. -->

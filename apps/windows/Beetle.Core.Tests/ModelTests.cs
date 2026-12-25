@@ -71,6 +71,46 @@ public class ModelTests
         Assert.Equal("hi @Ana", ChatWords.WithNames("hi @c:ana", id => id == "c:ana" ? "Ana" : null));
     }
 
+    [Theory]
+    [InlineData(":smi", "smi", 0)]
+    [InlineData("hi :Smi", "smi", 3)]
+    [InlineData("(:+1", "+1", 1)]
+    [InlineData("two\n:sm", "sm", 4)]
+    [InlineData(":s", null, 0)]
+    [InlineData("10:30", null, 0)]
+    [InlineData("http://smile", null, 0)]
+    [InlineData("si:ana", null, 0)]
+    [InlineData("word:smile", null, 0)]
+    [InlineData(":smile:", null, 0)]
+    [InlineData(":not a", null, 0)]
+    public void The_name_of_an_emoji_is_found_where_it_is_typed(string text, string? word, int at)
+    {
+        var t = ChatWords.Typed(text, text.Length);
+        if (word is null) Assert.Null(t);
+        else Assert.Equal((':', at, word), (t!.Value.Mark, t.Value.At, t.Value.Word.ToLowerInvariant()));
+    }
+
+    [Fact]
+    public void Emoji_are_found_by_name_and_then_by_what_they_are_for()
+    {
+        List<string> For(string q, params Emojis.One[] own) => Emojis.For(q, own).Select(x => $"{x.Emoji.Emoji} {x.Name}").ToList();
+        // The whole name, then one that begins with it, then a tag, then what has it somewhere.
+        Assert.Equal("😄 smile", For("smile")[0]);
+        Assert.Equal("👍 thumbsup", For("thumbsu")[0]);
+        var how = Emojis.For("happy", []).Select(x => (Name: x.Emoji.Names.Any(n => n.StartsWith("happy")), Tag: x.Emoji.Tags.Contains("happy"))).ToList();
+        Assert.Contains(how, h => h.Tag);
+        Assert.Equal(how.OrderByDescending(h => h.Name).ToList(), how);
+        Assert.Equal(8, For("sm").Count);
+        Assert.Empty(For("nothing_like_it"));
+        // Their own come before all others, as far as they fit.
+        Emojis.One Own(string n) => new($":{n}:", n, [n], [], -1, "https://dm.test/" + n);
+        Assert.Equal([":smiling_ana: smiling_ana"], For("smi", Own("party_ana"), Own("smiling_ana"))[..1]);
+        Assert.Equal(("😄", "🎉", null), (Emojis.Exact("Smile"), Emojis.Exact("tada"), Emojis.Exact("happy")));
+        Assert.Equal(9, Emojis.Categories.Count);
+        Assert.NotEmpty(Emojis.In(8));
+        Assert.Contains(Emojis.Find("face joy"), e => e.Emoji == "😂");
+    }
+
     [Fact]
     public void Times_read_as_people_say_them()
     {

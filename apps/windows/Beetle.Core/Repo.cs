@@ -164,6 +164,8 @@ public sealed class Repo(Hub hub)
         hub.Chats.ForgetAll();
         _owed.Clear();
         _named = null;
+        _own = null;
+        OwnEmoji = [];
         hub.Attention.Forget();
         Me = null; _railRead++; Items = []; Hidden = []; _pendingPreviews.Clear(); Loaded = false; Problem = null;
         Invitations = []; Home = null; Silicons = []; Features = Features.None; Focused = null; _onScreenCid = null; _doings.Clear();
@@ -617,6 +619,27 @@ public sealed class Repo(Hub hub)
         return new Who(c.IsObject ? c : J.Obj(("id", id), ("name", name)));
     }
     public async Task ForgetContact(string id) { await Api.Delete($"/api/contacts/{id.Enc()}"); _ = LoadNames(); _ = LoadRail(); }
+    /// <summary>Their own emoji on Silicon DM, as last read.</summary>
+    public List<Emojis.One> OwnEmoji { get; private set; } = [];
+    private Task? _own;
+    /// <summary>Reads them, once unless it is asked for again.</summary>
+    public Task ReadOwnEmoji(bool again = false)
+    {
+        if (!again && _own is not null) return _own;
+        return _own = Read();
+        async Task Read()
+        {
+            await Task.Yield();
+            var whose = hub.Session.Current;
+            try
+            {
+                var got = (await Api.Get("/api/emoji/custom"))["items"].Items.Select(x => (Name: x.S("name").Trim(':'), Image: x.S("image")))
+                    .Where(x => x.Name.Length > 0 && x.Image.StartsWith("https://", StringComparison.Ordinal)).Select(x => new Emojis.One($":{x.Name}:", x.Name, [x.Name], [], -1, x.Image)).ToList();
+                if (whose is not null && whose.Same(hub.Session.Current)) OwnEmoji = got;
+            }
+            catch (ApiError) { _own = null; }
+        }
+    }
     public async Task<List<StickerPack>> Stickers() => (await Api.Get("/api/stickers")).List("items", x => new StickerPack(x)).Where(p => p.Stickers.Count > 0).ToList();
 
     public async Task<List<Who>> Search(string q, string? kind = null) =>

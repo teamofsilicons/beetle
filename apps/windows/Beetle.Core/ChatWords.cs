@@ -73,7 +73,18 @@ public static partial class ChatWords
         return Kept.Replace(s, m => int.TryParse(m.Groups[1].Value, out var n) && n < keep.Count ? keep[n] : "");
     }
 
-    // ---------- "@" ----------
+    // ---------- ":smile" and "@" ----------
+
+    // At the start, or after a space or "(": not in "10:30", "http://", "si:ana" nor inside a word.
+    private static readonly Regex Smiling = new(@"(?:^|[\s(]):([a-z0-9_+-]{2,32})\z", I);
+    private static readonly Regex Smile = new(@"(?:^|[\s(]):([a-z0-9_+-]{1,40}):\z", I);
+
+    /// <summary>The name in ":smile:" when it was typed in full and ends at the caret, and where it begins.</summary>
+    public static (int At, string Name)? Whole(string text, int caret)
+    {
+        caret = Math.Clamp(caret, 0, text.Length);
+        return caret > 2 && text[caret - 1] == ':' && Smile.Match(text[..caret]) is { Success: true } m ? (m.Groups[1].Index - 1, m.Groups[1].Value) : null;
+    }
 
     /// <summary>An id named in a message: "@c:ana", "@si:scout". The reader sees their own name for it.</summary>
     private static readonly Regex Mention = new(@"(?<![\w@/])@((?:c|si|g):[a-z0-9][a-z0-9_-]{0,63})", I);
@@ -84,7 +95,7 @@ public static partial class ChatWords
     /// <summary>The text with each mention as the reader knows them; an id nobody knows stays as it was sent.</summary>
     public static string WithNames(string text, Func<string, string?> name) => Mention.Replace(text, m => name(m.Groups[1].Value.ToLowerInvariant()) is { } n ? "@" + n : m.Value);
 
-    /// <summary>What is being typed at the caret when it starts with "@" or a "/" that opens the message.</summary>
+    /// <summary>What is being typed at the caret when it starts with "@", with a "/" that opens the message, or with the ":" of an emoji's name.</summary>
     public static (char Mark, int At, string Word)? Typed(string text, int caret)
     {
         caret = Math.Clamp(caret, 0, text.Length);
@@ -93,6 +104,7 @@ public static partial class ChatWords
         if (from == caret) return null;
         var word = text[from..caret];
         if (word[0] == '/' && from == 0) return ('/', from, word[1..]);
-        return word[0] == '@' ? ('@', from, word[1..]) : null;
+        if (word[0] == '@') return ('@', from, word[1..]);
+        return word.Contains(':') && Smiling.Match(text[..caret]) is { Success: true } m ? (':', m.Groups[1].Index - 1, m.Groups[1].Value) : null;
     }
 }

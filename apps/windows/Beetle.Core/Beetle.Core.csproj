@@ -7,5 +7,6 @@
   <ItemGroup>
     <PackageReference Include="Livekit.Rtc.Dotnet" Version="1.0.0" />
     <InternalsVisibleTo Include="Beetle.Core.Tests" />
+    <EmbeddedResource Include="../../../web/vendor/emoji/emoji.json" LogicalName="emoji.json" Visible="false" />
   </ItemGroup>
 </Project>

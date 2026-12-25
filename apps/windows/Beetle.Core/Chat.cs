@@ -1,7 +1,7 @@
 namespace Beetle.Core;
 
 public sealed record Command(string Name, string Icon, string Hint);
-public sealed record Suggestion(string Kind, string Id, string Title, string Detail = "", string? Icon = null, Who? Who = null);
+public sealed record Suggestion(string Kind, string Id, string Title, string Detail = "", string? Icon = null, Who? Who = null, string? Image = null);
 public sealed record Editing(string Id, string Was, string Snippet);
 
 /// <summary>Who is typing. Beetle says so again every few seconds, so one not heard about for ten goes by itself.</summary>
@@ -561,19 +561,36 @@ public sealed class Chat
 
     // ---------- writing ----------
 
+    // Whether the last change was one letter more; whether nothing is selected or half composed; the list that was closed with Esc.
+    private bool _letter, _plain = true;
+    private (char Mark, int At)? _shut;
+
     /// <summary>The words in the composer changed, or the caret moved.</summary>
-    public void Typed(string text, int caret)
+    /// <param name="plain">Nothing is selected, and no word is being put together (Japanese, Chinese).</param>
+    public void Typed(string text, int caret, bool plain = true)
     {
         var changed = text != Input;
+        // The change and the caret after it may come one after the other.
+        if (changed) _letter = text.Length == Input.Length + 1;
+        var letter = _letter;
+        if (!changed) _letter = false;
         Input = text;
         Caret = caret;
+        _plain = plain;
+        // ":smile:" typed in full becomes it at once. The name of one of their own stays: Silicon DM shows it as its picture.
+        if (letter && plain && ChatWords.Whole(text, caret) is { } w && Repo.OwnEmoji.All(o => !o.Name.Equals(w.Name, StringComparison.OrdinalIgnoreCase)) && Emojis.Exact(w.Name) is { } e)
+        {
+            changed = true;
+            SetInput(text[..w.At] + e + text[caret..], w.At + e.Length);
+        }
+        text = Input;
         Suggest();
         if (!changed) return;
         SaveDraft();
         if (Editing is null && !Silicon && !text.IsBlank() && DateTimeOffset.UtcNow - _lastTyping > TimeSpan.FromSeconds(3)) { _lastTyping = DateTimeOffset.UtcNow; TypingOut(true); }
     }
 
-    private void SetInput(string text, int? caret = null) { Input = text; Caret = caret ?? text.Length; Tell(Part.Input); }
+    private void SetInput(string text, int? caret = null) { Input = text; Caret = caret ?? text.Length; (_letter, _plain, _shut) = (false, true, null); Tell(Part.Input); }
 
     public void InsertText(string s)
     {
@@ -1109,10 +1126,20 @@ public sealed class Chat
     private async void Suggest()
     {
         _looking?.Cancel();
-        var t = ChatWords.Typed(Input, Caret);
+        var t = _plain ? ChatWords.Typed(Input, Caret) : null;
+        // A list closed with Esc stays so until its word is left.
+        if (t is null) _shut = null;
         // A message being edited is never a command: Send saves its words.
-        if (t is not { } w || (w.Mark == '/' && Editing is not null)) { Offer([]); return; }
+        if (t is not { } w || (w.Mark == '/' && Editing is not null) || (w.Mark, w.At) == _shut) { Offer([]); return; }
         var q = w.Word.ToLowerInvariant();
+        if (w.Mark == ':')
+        {
+            void Fits() => Offer([.. Emojis.For(q, Repo.OwnEmoji).Select(x => new Suggestion("emoji", x.Emoji.Emoji, $":{x.Name}:", Image: x.Emoji.Image))]);
+            Fits();
+            var still = _looking = new CancellationTokenSource();
+            if (Repo.ReadOwnEmoji() is { IsCompleted: false } own) { await own; if (!still.IsCancellationRequested) Fits(); }
+            return;
+        }
         if (w.Mark == '/')
         {
             var all = Commands();
@@ -1156,12 +1183,17 @@ public sealed class Chat
             if (cmd is not null) Ran?.Invoke(cmd, "");
             return;
         }
-        if (ChatWords.Typed(Input, Caret) is { Mark: '@' } t) SetInput($"{Input[..t.At]}@{s.Id} {Input[Math.Clamp(Caret, 0, Input.Length)..].TrimStart(' ')}", t.At + s.Id.Length + 2);
+        if (s.Kind == "emoji")
+        {
+            // With a space after it: the one that is there already, or a new one.
+            if (ChatWords.Typed(Input, Caret) is { Mark: ':' } c && Input[Math.Clamp(Caret, 0, Input.Length)..] is var rest) SetInput($"{Input[..c.At]}{s.Id} {(rest.StartsWith(' ') ? rest[1..] : rest)}", c.At + s.Id.Length + 1);
+        }
+        else if (ChatWords.Typed(Input, Caret) is { Mark: '@' } t) SetInput($"{Input[..t.At]}@{s.Id} {Input[Math.Clamp(Caret, 0, Input.Length)..].TrimStart(' ')}", t.At + s.Id.Length + 2);
         SaveDraft();
         Tell(Part.Suggestions);
     }
 
-    public void CloseSuggestions() { _looking?.Cancel(); Offer([]); }
+    public void CloseSuggestions() { _looking?.Cancel(); _shut = ChatWords.Typed(Input, Caret) is { } t ? (t.Mark, t.At) : null; Offer([]); }
 
     /// <summary>Who an id is, as this carbon knows them: for a mention, a pin, a sender.</summary>
     public Who? Known(string id) =>
