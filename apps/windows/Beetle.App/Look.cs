@@ -43,6 +43,7 @@ internal static class Look
     {
         Reached(name);
         await Settle();
+        await Until(() => !Under(of ?? Here.Shell).OfType<Dots>().Any(d => d.IsVisible), 10_000);
         var w = of ?? Here.Shell;
         var c = (FrameworkElement)w.Content;
         var b = new RenderTargetBitmap(Math.Max(1, (int)(c.ActualWidth * 1.5)), Math.Max(1, (int)(c.ActualHeight * 1.5)), 144, 144, PixelFormats.Pbgra32);
@@ -64,7 +65,8 @@ internal static class Look
             _wide = true;
             source.AddHook((IntPtr _, int msg, IntPtr _, IntPtr at, ref bool _) => { if (msg == 0x24) { System.Runtime.InteropServices.Marshal.WriteInt32(at, 32, 4000); System.Runtime.InteropServices.Marshal.WriteInt32(at, 36, 4000); } return 0; });
         }
-        (Here.Shell.Width, Here.Shell.Height) = (w, h);
+        // With room for its frame.
+        (Here.Shell.Width, Here.Shell.Height) = (w + 40, h + 60);
         var c = (FrameworkElement)Here.Shell.Content;
         (c.Width, c.Height, c.HorizontalAlignment, c.VerticalAlignment) = (w, h, HorizontalAlignment.Left, VerticalAlignment.Top);
     }
@@ -148,7 +150,10 @@ internal static class Look
         void Say_(string role, J from, string text, params (string, J?)[] more)
         {
             at = at.AddSeconds(40);
-            Here.Repo.OnFeed(J.Obj(("type", "message"), ("key", key), ("entry", J.Obj([("id", $"look-{at.Ticks}"), ("role", role), ("from", from), ("text", text), ("at", When.Iso(at)), .. more]))));
+            // As both lines of Beetle say it: the one of all chats, and the one of the chat that is open.
+            var ev = J.Obj(("type", "message"), ("key", key), ("entry", J.Obj([("id", $"look-{at.Ticks}"), ("role", role), ("from", from), ("text", text), ("at", When.Iso(at)), .. more])));
+            Here.Repo.OnFeed(ev);
+            chat.OnEvent(ev);
         }
         Say_("user", me, "What’s my day like? And how is the disk on this PC?");
         Say_("silicon", scout, "Two things today:\n\n1. **Design review** at 14:00, with Noor\n2. Call the *dentist* before 17:00\n\nThe disk is at `71%`. The biggest folder:\n\n```powershell\nGet-ChildItem ~ -Directory | Sort-Object Length -Descending\n```\n\n| Folder | Size |\n|---|---|\n| Videos | 212 GB |\n| Projects | 48 GB |\n\nWant me to clear the old builds? 🧹");
@@ -238,16 +243,13 @@ internal static class Look
                 await Here.Pc.Allow(who, Parts.Terminal, picked);
                 await Here.Pc.Allow(who, Parts.Files, ask_);
                 Must(Here.Pc.Allowed(who, Parts.Terminal) && Here.Pc.Allowed(who, Parts.Files), "Beetle took what was allowed here", log);
+                shell.Go("pc/" + who.Id);
+                await Shot("pc-silicon");
+                Must(Said("folders:terminal") == Parts.InFolders(Parts.Terminal), "the page says what picked folders mean", log);
             }
-            else
-            {
-                log.Add("note  this Beetle knows no computers yet, so what is allowed was kept on this PC only");
-                Here.Pc.May.Allow(who, Parts.Terminal, picked);
-                Here.Pc.May.Allow(who, Parts.Files, ask_);
-            }
-            shell.Go("pc/" + who.Id);
-            await Shot("pc-silicon");
-            Must(Said("folders:terminal") == Parts.InFolders(Parts.Terminal), "the page says what picked folders mean", log);
+            else log.Add("note  this Beetle knows no computers yet: what a silicon may do here is looked at in the tests of the pages only");
+            // It is a window of its own only while this page is not looked at.
+            shell.Go("home");
             var ask = new Core.Computer.Item(new Job("look1", "run", Parts.Terminal, J.Obj(("command", "winget upgrade --all"), ("cwd", "~")), "Three of your apps have security updates.", who, false, 600, false, 0));
             AskWindow.Open(ask);
             if (Application.Current.Windows.OfType<AskWindow>().FirstOrDefault() is { } q) { await Shot("ask", q); q.Close(); }
@@ -281,7 +283,7 @@ internal static class Look
 
         await Part_("widgets", log, async () =>
         {
-            var widget = J.Obj(("key", "look"), ("title", "Today"), ("tone", "blue"), ("silicon", scout), ("rows", J.Arr([J.Obj(("id", "a"), ("text", "Design review"), ("check", true), ("checked", true)), J.Obj(("id", "b"), ("text", "Call the dentist"), ("check", true))])), ("text", "2 things"));
+            var widget = J.Obj(("key", "look"), ("title", "Today"), ("tone", "blue"), ("silicon", scout), ("rows", J.Arr([J.Obj(("id", "a"), ("text", "Design review"), ("check", true)), J.Obj(("id", "b"), ("text", "Call the dentist"), ("check", false))])), ("text", "2 things"));
             shell.Sheet("Widgets", Col(12, WidgetPage.Look(widget, "medium"), WidgetPage.Look(widget, "small")), 460);
             await Shot("widgets");
             shell.CloseSheets();

@@ -64,11 +64,6 @@ jobs:
           "BEETLE_LIVEKIT=$pwd\livekit\livekit-server.exe" | Add-Content $env:GITHUB_ENV
       - name: Test what is behind the app
         run: dotnet test apps/windows/Beetle.Core.Tests -c Release --logger "trx;LogFileName=core-tests.trx" --results-directory proof
-      - name: LAB the room, again and again
-        if: ${{ !cancelled() }}
-        run: |
-          foreach ($i in 1..12) { dotnet test apps/windows/Beetle.Core.Tests -c Release --no-build --filter "FullyQualifiedName~A_picture_sent_by_one" 2>&1 | Select-String 'Passed!|Failed!|whole picture|come back|bound' | ForEach-Object { $_.Line.Substring(0, [Math]::Min(1500, $_.Line.Length)) } }
-          exit 0
       - name: Build the app, its setup and their checksums
         if: ${{ !cancelled() }}   # one fault does not hide the others
         run: |

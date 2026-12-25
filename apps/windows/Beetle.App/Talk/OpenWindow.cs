@@ -305,11 +305,14 @@ public sealed class OpenWindow : Window
             var to = Path.Combine(Room(), ChatFiles.SafeName(OpenFile.Name(name, null, _says.Title), null));
             e.ResultFilePath = to;
             var it = e.DownloadOperation;
-            it.StateChanged += (_, _) =>
+            void Look()
             {
                 if (it.State == CoreWebView2DownloadState.Completed) made.TrySetResult(to);
                 else if (it.State == CoreWebView2DownloadState.Interrupted) made.TrySetException(new IOException("That file can’t be saved now."));
-            };
+            }
+            it.StateChanged += (_, _) => Look();
+            // A small one may be there already.
+            Look();
             return;
         }
         var called = Path.GetFileName(e.ResultFilePath);

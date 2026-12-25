@@ -122,22 +122,6 @@ public class VideoTests
         b.CopyPixels(new Int32Rect((int)(x * (b.PixelWidth - 1)), (int)(y * (b.PixelHeight - 1)), 1, 1), p, 4, 0);
         return p switch { [< 80, < 80, > 170, _] => "red", [> 170, < 80, < 80, _] => "blue", _ => $"{p[2]},{p[1]},{p[0]}" };
     }
-    /// <summary>For the eyes of whoever looks at the build's results.</summary>
-    private static void Keep(Window w, string name)
-    {
-        if (Environment.GetEnvironmentVariable("BEETLE_PROOF") is not { Length: > 0 } to) return;
-        var c = (FrameworkElement)w.Content;
-        c.UpdateLayout();
-        var under = new DrawingVisual();
-        using (var d = under.RenderOpen()) d.DrawRectangle(w.Background, null, new(0, 0, c.ActualWidth, c.ActualHeight));
-        var b = new RenderTargetBitmap((int)(c.ActualWidth * 1.5), (int)(c.ActualHeight * 1.5), 144, 144, PixelFormats.Pbgra32);
-        b.Render(under);
-        b.Render(c);
-        var png = new PngBitmapEncoder { Frames = { BitmapFrame.Create(b) } };
-        Directory.CreateDirectory(to);
-        using var f = File.Create(Path.Combine(to, $"call-{name}.png"));
-        png.Save(f);
-    }
 
     [RoomFact]
     public void Each_sees_the_other_the_window_grows_for_it_and_the_camera_is_off_at_the_end() => Do(async a =>
@@ -147,7 +131,7 @@ public class VideoTests
         Assert.InRange(w.ActualWidth, 340, 380);
         Assert.NotNull(Find<ButtonBase>(w, "call-video"));
         Assert.Equal(0, a.Eyes.Lit);
-        Keep(w, "card");
+        Proof.Keep(w, "call-card");
 
         // Noor's camera: the window grows, and nothing of ours turns on.
         var (room, noor) = await a.Noor();
@@ -171,11 +155,11 @@ public class VideoTests
         var own = Make.Under(w).OfType<SelfView>().Single();
         await Until(() => own.IsVisible && At(own, 0.2, 0.5) == "blue" && At(own, 0.8, 0.5) == "red", () => $"our own picture, mirrored: {At(own, 0.2, 0.5)} and {At(own, 0.8, 0.5)}");
         await Until(() => Find<ButtonBase>(w, "choose-camera") is not null, () => "a choice of cameras");
-        Keep(w, "large");
+        Proof.Keep(w, "call-large");
 
         // The controls go away by themselves.
         await Until(() => w.Quiet, () => "a picture without controls");
-        Keep(w, "large-quiet");
+        Proof.Keep(w, "call-large-quiet");
 
         // Small, on top of everything, and it still shows Noor.
         w.Shrink(true);
@@ -184,7 +168,7 @@ public class VideoTests
         await Task.Delay(400);
         Assert.Equal(("blue", "red"), (At(stage, 0.2, 0.3), At(stage, 0.8, 0.3)));
         Assert.False(own.IsVisible);
-        Keep(w, "small");
+        Proof.Keep(w, "call-small");
         var feed = a.Calls.Sight!.On["carbon:u-noor:pc"];
         await Until(() => feed.Width is > 0 and < 1000, () => $"a smaller picture for the small window ({feed.Width})", 25);
         w.Shrink(false);
@@ -201,7 +185,7 @@ public class VideoTests
         await Until(() => !a.Calls.Seen && w.ActualWidth < 400, () => "the card");
         Assert.True(own.IsVisible);
         Assert.Equal(1, a.Eyes.Lit);
-        Keep(w, "card-own-camera");
+        Proof.Keep(w, "call-card-own-camera");
 
         Press(w, "call-end");
         await Until(() => a.Eyes.Lit == 0, () => "a camera that is off");
@@ -223,7 +207,7 @@ public class VideoTests
         w.UpdateLayout();
         Assert.NotNull(Find<ButtonBase>(w, "call-answer-video"));
         Assert.True(w.Topmost);
-        Keep(w, "rings");
+        Proof.Keep(w, "call-rings");
         a.Ring.Scout = true;
         Press(w, "call-answer");
         await Until(() => a.Calls.Now is { Phase: CallPhase.On, Films: true }, () => "the call");
@@ -233,7 +217,7 @@ public class VideoTests
         a.Calls.SendTo(a.Calls.Places[0]);
         w.UpdateLayout();
         Assert.Equal("Waiting for Ana’s iPhone…", Find<TextBlock>(w, "call-state")!.Text);
-        Keep(w, "sent");
+        Proof.Keep(w, "call-sent");
         await Until(() => a.Ring.Heard.Any(h => h.Path == "/api/calls/r1/send" && h.Body.S("device") == "d-1"), () => "that it was sent");
         a.Hub.Repo.OnFeed(J.Obj(("type", "call.offer.gone"), ("ringid", "r1"), ("reason", "declined")));
         Assert.Equal("Not taken on Ana’s iPhone.", a.Calls.Now!.Note);
@@ -255,7 +239,7 @@ public class VideoTests
         a.Hub.Repo.OnFeed(J.Obj(("type", "call.offer"), ("here", true), ("offer", J.Obj(("ringid", "r1"), ("with", J.Obj(("id", "c:noor"), ("name", "Noor"))), ("from", J.Obj(("id", "d-1"), ("name", "Ana’s iPhone"), ("app", "Beetle"))), ("to", J.Obj(("id", "d-9"), ("name", "This PC"))), ("expires_in_ms", 60000)))));
         w = a.Window;
         w.UpdateLayout();
-        Keep(w, "offer");
+        Proof.Keep(w, "call-offer");
         Press(w, "offer-take");
         await Until(() => a.Calls.Now is { Phase: CallPhase.On }, () => "the call, here again");
         Assert.True(a.Ring.Heard.Last(h => h.Path == "/api/calls/r1/media").Body.B("take"));

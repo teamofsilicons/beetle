@@ -43,7 +43,8 @@
           <Border x:Name="Ground" Background="{TemplateBinding Background}" BorderThickness="1.5" BorderBrush="Transparent" CornerRadius="10">
             <Grid>
               <TextBlock x:Name="Hint" Text="{TemplateBinding Hint}" Foreground="{x:Static ui:Skin.Faint}" Margin="{TemplateBinding Padding}" Padding="2,0" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" IsHitTestVisible="False" TextTrimming="CharacterEllipsis" Visibility="Collapsed" />
-              <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" Focusable="False" />
+              <!-- A text box hands its padding on to this by itself. -->
+              <ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" Focusable="False" />
             </Grid>
           </Border>
           <ControlTemplate.Triggers>

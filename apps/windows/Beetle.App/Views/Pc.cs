@@ -55,7 +55,7 @@ public sealed class PcPage : Page_
         foreach (var w in Pc.Runner.Waiting) c.Children.Add(AskCard.Job(w).Pad(0, 0, 0, 12));
         foreach (var r in Pc.Requests) c.Children.Add(AskCard.Request(r).Pad(0, 0, 0, 12));
         c.Children.Add(Card(ListRow("Silicons may use this PC", Pc.May.Off ? "Off. Nobody does anything here, whatever is chosen below." : "Only what you turn on below, one silicon at a time.", "desktop", null, new Switch { Sure = true, IsChecked = !Pc.May.Off, VerticalAlignment = VerticalAlignment.Center }.Called("Silicons may use this PC").Id("pc-on").With(s => s.Click += (_, _) => Here.Do(() => Pc.SetOff(s.IsChecked != true))))));
-        if (Pc.Available == false) c.Children.Add(Note("Your Beetle can’t send work to a PC yet. What you choose here is kept for when it can.").Pad(0, 12, 0, 0));
+        if (Pc.Available == false) { c.Children.Add(Note("Your Beetle can’t send work to a PC yet.").Pad(0, 12, 0, 0)); return c; }
         var all = Pc.Silicons.Select(s => new Who(s)).ToList();
         foreach (var s in Here.Repo.Items.Where(i => i.IsSilicon && !i.Unfinished && i.AccountId is not null)) if (all.All(a => a.Id != s.AccountId)) all.Add(s.Who);
         if (all.Count == 0) { c.Children.Add(Empty("sparkle", "No silicons yet", "Make one, and it can work here too.", Btn("New silicon", Kind.Primary, null, () => Here.Shell.Go("new")))); return c; }

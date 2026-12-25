@@ -69,7 +69,7 @@ public sealed class TermView : FrameworkElement
 
     protected override void OnRender(DrawingContext d)
     {
-        d.DrawRectangle(Skin.White, null, new Rect(RenderSize));
+        d.DrawRoundedRectangle(Skin.White, null, new Rect(RenderSize), 13, 13);
         d.PushTransform(new TranslateTransform(8, 6));
         var rows = Math.Min((int)Math.Ceiling(ActualHeight / _h), _s.Rows);
         // A terminal taller than the view shows its lower part, where things happen.
