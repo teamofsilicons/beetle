@@ -257,7 +257,7 @@ struct CallScreen: View {
     private func portrait(_ face: Face, _ colour: Color, _ avatar: CGFloat) -> some View {
         let ring = avatar * 1.9
         return Avatar(face.who, size: avatar, group: face.group)
-            .overlay { Shapes.avatar.strokeBorder(Ui.background, lineWidth: 3) }
+            .overlay { Shapes.AvatarRim(out: -1.5).stroke(Ui.background, lineWidth: 3) }
             .scaleEffect(face.on && calls.voice ? 1.03 : 1)
             .animation(.spring(response: 0.3, dampingFraction: 0.6), value: calls.voice)
             .frame(minHeight: avatar + 20, maxHeight: ring)
@@ -427,6 +427,7 @@ enum CallLook {
 }
 
 /// Rings going out from the face while it rings; one ring that breathes with the voice once it is on.
+/// Each follows the face's own edge, so it is as wide all the way round.
 private struct CallPulse: View {
     var colour: Color
     /// How big the face in the middle is.
@@ -442,24 +443,21 @@ private struct CallPulse: View {
                 TimelineView(.animation) { t in
                     let now = t.date.timeIntervalSinceReferenceDate
                     Canvas { g, area in
-                        let c = CGPoint(x: area.width / 2, y: area.height / 2)
+                        let face = CGRect(x: (area.width - size) / 2, y: (area.height - size) / 2, width: size, height: size)
                         for i in 0..<3 {
                             let p = (now / 2.4 + Double(i) / 3).truncatingRemainder(dividingBy: 1)
-                            let r = size / 2 + p * size * 0.42
                             let ease = 1 - p
-                            g.stroke(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)),
-                                     with: .color(colour.opacity(0.34 * ease * ease)), lineWidth: 1.5)
+                            g.stroke(Shapes.AvatarRim(out: p * size * 0.42).path(in: face), with: .color(colour.opacity(0.34 * ease * ease)), lineWidth: 1.5)
                         }
                     }
                 }
                 .transition(.opacity)
             } else if ringing {
-                Circle().strokeBorder(colour.opacity(0.25), lineWidth: 1.5).frame(width: size * 1.3, height: size * 1.3)
+                Shapes.AvatarRim(out: size * 0.15).stroke(colour.opacity(0.25), lineWidth: 1.5).frame(width: size, height: size)
             }
             if on {
-                Circle().fill(colour.opacity(voice ? 0.2 : 0.1))
+                Shapes.AvatarRim(out: size * (voice && !still ? 0.12 : 0.05)).fill(colour.opacity(voice ? 0.2 : 0.1))
                     .frame(width: size, height: size)
-                    .scaleEffect(voice && !still ? 1.24 : 1.1)
                     .animation(.spring(response: 0.32, dampingFraction: 0.55), value: voice)
                     .transition(.opacity.combined(with: .scale(scale: 0.9)))
             }
@@ -509,13 +507,14 @@ private struct CallFaces: View {
             ForEach(people.prefix(shown)) { f in
                 Avatar(f.who, size: 32)
                     .opacity(f.on ? 1 : 0.45)
+                    .background { Shapes.AvatarRim(out: 2).fill(Ui.background) }
                     .padding(2)
-                    .background(Ui.background, in: Shapes.avatar)
             }
             if people.count > shown {
                 Text("+\(people.count - shown)").type(Txt.tiny.color(Ui.secondary))
-                    .frame(width: 36, height: 36)
-                    .background(Ui.background, in: Circle())
+                    .frame(width: 32, height: 32)
+                    .background { Shapes.AvatarRim(out: 2).fill(Ui.background) }
+                    .padding(2)
             }
         }
     }
@@ -528,8 +527,8 @@ private struct CallFaces: View {
             ForEach(shown) { f in
                 VStack(spacing: 6) {
                     Avatar(f.who, size: 56)
+                        .background { Shapes.AvatarRim(out: 3).fill(Ui.background) }
                         .padding(3)
-                        .background(Ui.background, in: Shapes.avatar)
                     Text(f.who.label).type(Txt.tiny.color(Ui.secondary)).lineLimit(1)
                 }
                 .frame(width: tile - 8)

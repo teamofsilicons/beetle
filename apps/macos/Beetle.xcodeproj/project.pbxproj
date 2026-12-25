@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		00D0B829B308E9766F97491C /* AvatarRim.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B697202977995C9EDAC1518 /* AvatarRim.swift */; };
 		01B12AE6178F846E961A4C93 /* ChatSheets.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EBDC27F2669E5F3AB31A9B /* ChatSheets.swift */; };
 		0751DE639502C2F0B18F5E9E /* Work.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1922D652AF5BE39FA8E9B4B /* Work.swift */; };
 		094C8090167FCA9E3EFF9467 /* Share.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31EBF6BD60E64FA148EF9816 /* Share.swift */; };
@@ -19,6 +20,7 @@
 		1462CD777BA646264AC4F85D /* Copied.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0EC5D44172AF757F621C471 /* Copied.swift */; };
 		176323FC5FD02EFA211D2F3F /* ChatMedia.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCE3E84C4615D982C285E3AF /* ChatMedia.swift */; };
 		187027B597BA5EC145C4A4B1 /* BeetleApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 641E580DDF354E18FB654390 /* BeetleApp.swift */; };
+		1912650FCD0A281237DC92F3 /* AvatarRim.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B697202977995C9EDAC1518 /* AvatarRim.swift */; };
 		197C3D050775A702498A5DD9 /* ChatRich.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD8FEBEA76FA6561E58D44A0 /* ChatRich.swift */; };
 		19A55CB7B05F7FF1E21CE5C9 /* Here.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2FA981F734AB3D539436F4C5 /* Here.swift */; };
 		1A7E30CFDA46717A81787271 /* CallTurn.swift in Sources */ = {isa = PBXBuildFile; fileRef = F813F266405E1A4501150738 /* CallTurn.swift */; };
@@ -132,6 +134,7 @@
 		9E6331E4C2DE4C90BD737118 /* Work.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1922D652AF5BE39FA8E9B4B /* Work.swift */; };
 		9FC200C555FADF11F527F804 /* Leash.swift in Sources */ = {isa = PBXBuildFile; fileRef = A08C897F9C996D57668B6E26 /* Leash.swift */; };
 		A278E0B7C60633492C4EE835 /* Updates.swift in Sources */ = {isa = PBXBuildFile; fileRef = 115EE3FD83AD25BB5A85C497 /* Updates.swift */; };
+		A3C5BD64446CD3D3F107952C /* AvatarRim.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B697202977995C9EDAC1518 /* AvatarRim.swift */; };
 		A512173DF4C1BADE373B47D3 /* JSON.swift in Sources */ = {isa = PBXBuildFile; fileRef = 65658A3C222FF7F41BFE418B /* JSON.swift */; };
 		A7874C1FFB7A3C6E0DCEF03B /* ChatFinds.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82489B22D188235F2D3B043A /* ChatFinds.swift */; };
 		A8CE857CC3F17C5362E94808 /* Conditions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 254C323EFFD81225A5E1B753 /* Conditions.swift */; };
@@ -247,6 +250,7 @@
 		254C323EFFD81225A5E1B753 /* Conditions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Conditions.swift; sourceTree = "<group>"; };
 		26A5BF215F8A096084C998BE /* RulesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RulesTests.swift; sourceTree = "<group>"; };
 		2887905F82206C606110AD7D /* Files.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Files.swift; sourceTree = "<group>"; };
+		2B697202977995C9EDAC1518 /* AvatarRim.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AvatarRim.swift; sourceTree = "<group>"; };
 		2E9DA189CB719885487F5C8B /* Api.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Api.swift; sourceTree = "<group>"; };
 		2FA981F734AB3D539436F4C5 /* Here.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Here.swift; sourceTree = "<group>"; };
 		2FFED39BAF8527A56696141B /* ModelParts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelParts.swift; sourceTree = "<group>"; };
@@ -602,6 +606,7 @@
 		8D9FB9D19F0169133EC102B2 /* Look */ = {
 			isa = PBXGroup;
 			children = (
+				2B697202977995C9EDAC1518 /* AvatarRim.swift */,
 				080BAA329EB15C7638E91E34 /* Creature.swift */,
 				3883DDA929402DB6A1942A77 /* RemoteImage.swift */,
 				AC636B978F44B77F1F101D2E /* Theme.swift */,
@@ -859,6 +864,7 @@
 				CADDE9FF64D87CD97CC37B48 /* Apps.swift in Sources */,
 				FD805FA1A9CFD41CF725150C /* AppsAccess.swift in Sources */,
 				2905118B12B19131726773FD /* AtDesk.swift in Sources */,
+				00D0B829B308E9766F97491C /* AvatarRim.swift in Sources */,
 				187027B597BA5EC145C4A4B1 /* BeetleApp.swift in Sources */,
 				9085706F6E698F33D6602896 /* CallCamera.swift in Sources */,
 				6E076CA94FEB399441D20033 /* CallMedia.swift in Sources */,
@@ -970,6 +976,7 @@
 			files = (
 				E0701EFBD8CA14183B7AA015 /* Api.swift in Sources */,
 				22B26B53E8D517C7CC536E78 /* AppsAccess.swift in Sources */,
+				A3C5BD64446CD3D3F107952C /* AvatarRim.swift in Sources */,
 				538D3D481D55F7AA347DD4C7 /* CallMoves.swift in Sources */,
 				7923CC15603EB06513311A8F /* CallTests.swift in Sources */,
 				B0EE25D62A8C07029ECE9B2B /* CallTiles.swift in Sources */,
@@ -1019,6 +1026,7 @@
 			files = (
 				5080C5F6328CE050A57CB529 /* Api.swift in Sources */,
 				77E3B3F07A78B85B9F733600 /* AppsAccess.swift in Sources */,
+				1912650FCD0A281237DC92F3 /* AvatarRim.swift in Sources */,
 				4C6901A318EA7004AB83A95E /* BeetleWidgets.swift in Sources */,
 				33D9230E6DE7042663AE15D0 /* CallMoves.swift in Sources */,
 				F0EAE4E0D4438431DBDC5266 /* CallTiles.swift in Sources */,

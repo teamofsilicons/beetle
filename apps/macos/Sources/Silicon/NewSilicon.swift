@@ -119,7 +119,7 @@ struct NewSiliconPage: View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(spacing: 10) {
                 Group { if let p = m.photo { Image(nsImage: p).resizable().scaledToFill() } else { CreatureFace(seed: m.spec?.who.creature ?? m.seed) } }
-                    .frame(width: 96, height: 96).clipShape(Circle())
+                    .frame(width: 96, height: 96).clipShape(Shapes.avatar)
                 Text(verbatim: m.spec?.name ?? m.name).type(Txt.heading)
                 Text(verbatim: m.spec?.id ?? "si:\(m.handle)").type(Txt.mono.color(Ui.textMuted))
             }
@@ -179,8 +179,8 @@ struct FaceTile: View {
         VStack(spacing: 10) {
             Button(action: choose) {
                 Group { if let photo { photo.resizable().scaledToFill() } else { CreatureFace(seed: seed) } }
-                    .frame(width: size, height: size).clipShape(Circle())
-                    .overlay { Circle().strokeBorder(over ? Ui.accent : .clear, lineWidth: 3) }
+                    .frame(width: size, height: size).clipShape(Shapes.avatar)
+                    .overlay { Shapes.AvatarRim(out: -1.5).stroke(over ? Ui.accent : .clear, lineWidth: 3) }
                     .overlay(alignment: .bottomTrailing) { PhIcon(Ph.camera, size: 15, tint: Ui.ink).frame(width: 30, height: 30).background(Ui.raised, in: Circle()).shadow(color: .black.opacity(0.14), radius: 3, y: 1) }
             }
             .buttonStyle(PlainPress()).accessibilityLabel("Choose a photo")

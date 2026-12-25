@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 
 /// Sending a call to another device, and video in one: what Beetle says of them, read and put into words.
@@ -141,5 +142,41 @@ final class CallTests: XCTestCase {
             do { _ = try await ring { on = what.value }; XCTFail(what.key) } catch { XCTAssertTrue(error is CancellationError, what.key) }
         }
         XCTAssertEqual(asked, 3)
+    }
+
+    // ---------- what is around a face ----------
+
+    func testARimIsAsWideAllTheWayRound() {
+        let face = CGRect(x: 40, y: 40, width: 132, height: 132)
+        func points(_ p: Path) -> [CGPoint] {
+            var all: [CGPoint] = []
+            p.forEach { e in switch e { case .move(let to), .line(let to): all.append(to); default: break } }
+            return all
+        }
+        /// How far a point is from the line between two others.
+        func far(_ p: CGPoint, _ a: CGPoint, _ b: CGPoint) -> CGFloat {
+            let dx: CGFloat = b.x - a.x, dy: CGFloat = b.y - a.y
+            let l: CGFloat = dx * dx + dy * dy
+            let along: CGFloat = (p.x - a.x) * dx + (p.y - a.y) * dy
+            let t: CGFloat = l > 0 ? min(1, max(0, along / l)) : 0
+            return hypot(p.x - a.x - t * dx, p.y - a.y - t * dy)
+        }
+        let edge = points(Shapes.avatar.path(in: face))
+        func widths(_ rim: Path) -> [CGFloat] {
+            points(rim).map { p in
+                var least = CGFloat.greatestFiniteMagnitude
+                for i in edge.indices { least = min(least, far(p, edge[i], edge[(i + 1) % edge.count])) }
+                return least
+            }
+        }
+        for out in [CGFloat(3), 6.6, 16, 55] {
+            let w = widths(Shapes.AvatarRim(out: out).path(in: face))
+            XCTAssertGreaterThan(w.count, 90)
+            XCTAssertLessThan((w.max() ?? 99) - (w.min() ?? 0), 0.6, "\(out)")
+            XCTAssertEqual(w.min() ?? 0, out, accuracy: 0.6)
+        }
+        // The same shape, only bigger, is not.
+        let bigger = widths(Shapes.avatar.path(in: face.insetBy(dx: -16, dy: -16)))
+        XCTAssertGreaterThan((bigger.max() ?? 0) - (bigger.min() ?? 0), 2)
     }
 }

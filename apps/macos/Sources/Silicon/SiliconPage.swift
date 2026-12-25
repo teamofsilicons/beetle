@@ -267,7 +267,7 @@ private struct GeneralPart: View {
             SheetBody(width: 320) {
                 SheetTitle("Its creature") { seed = nil }
                 VStack(spacing: 16) {
-                    CreatureFace(seed: x.id).frame(width: 120, height: 120).clipShape(Circle())
+                    CreatureFace(seed: x.id).frame(width: 120, height: 120).clipShape(Shapes.avatar)
                     HStack { Btn("Shuffle", look: .secondary, icon: Ph.shuffle) { seed = Creature.newSeed() }; Btn("Use this one", look: .accent) { seed = nil; Task { await m.creature(x.id) } }.keyboardShortcut(.defaultAction) }
                 }
             }
