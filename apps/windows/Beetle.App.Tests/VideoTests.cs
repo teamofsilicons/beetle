@@ -187,8 +187,7 @@ public class VideoTests
         w.Shrink(true);
         w.UpdateLayout();
         Assert.True(w.Topmost && w.WindowStyle == WindowStyle.None && w.ActualWidth < 400);
-        await Task.Delay(400);
-        Assert.Equal(("blue", "red"), (At(stage, 0.2, 0.3), At(stage, 0.8, 0.3)));
+        await Until(() => (At(stage, 0.2, 0.3), At(stage, 0.8, 0.3)) == ("blue", "red"), () => $"Noor, in the small window: {At(stage, 0.2, 0.3)} and {At(stage, 0.8, 0.3)}");
         Assert.False(own.IsVisible);
         Proof.Keep(w, "call-small");
         var feed = a.Calls.Sight!.On["carbon:u-noor:pc"];

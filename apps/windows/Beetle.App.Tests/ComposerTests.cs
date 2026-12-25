@@ -136,12 +136,11 @@ public class ComposerTests
         var (outer, plus) = (a.At(card), a.At(a.Of<Press>("add")));
         Assert.Equal(outer.Bottom - plus.Bottom, plus.Left - outer.Left, 2);
         Assert.Equal(Composer.Corner + plus.Left - outer.Left - 0.5, card.CornerRadius.BottomLeft, 2);
-        // The row of a voice note takes its place, and is the same.
-        a.Write("");
+        // The row of a voice note takes the place of the box with one line, and is the same.
         var note = Composer.Recording(() => { }, () => { }, () => { }).Row;
         a.Window.Content = note.Top();
         a.Window.UpdateLayout();
-        Assert.Equal(outer.Height - 2 * Composer.Line_, note.ActualHeight, 2);
+        Assert.Equal(Composer.Tall_ + 2 * (outer.Bottom - plus.Bottom), note.ActualHeight, 2);
         Assert.Equal((card.CornerRadius, card.Padding), (note.CornerRadius, note.Padding));
         var its = Make.Under(note).OfType<Press>().ToList();
         Assert.Equal(3, its.Count);
