@@ -5,6 +5,11 @@
     <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
     <UseWPF>true</UseWPF>
     <IsPackable>false</IsPackable>
+    <!-- Its own start: a test ends such a process the hard way (HardTests.cs). -->
+    <OutputType>Exe</OutputType>
+    <DisableWinExeOutputInference>true</DisableWinExeOutputInference>
+    <GenerateProgramFile>false</GenerateProgramFile>
+    <StartupObject>Beetle.App.Tests.Hold</StartupObject>
     <NoWarn>$(NoWarn);CA1416;NU1701;xUnit1031</NoWarn>
   </PropertyGroup>
   <ItemGroup>

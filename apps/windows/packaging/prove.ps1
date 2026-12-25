@@ -47,7 +47,7 @@ function As-Person([string]$Label, [string]$Script, [int]$Minutes) {
 }
 
 $dotnet = (Get-Command dotnet).Source
-$tested = As-Person 'windows-tests' "& '$dotnet' vstest '$Tests\Beetle.App.Tests.dll' --logger:'console;verbosity=normal' --logger:'trx;LogFileName=$Out\windows-tests.trx' --ResultsDirectory:'$Out'; exit `$LASTEXITCODE" 15
+$tested = As-Person 'windows-tests' "& '$dotnet' vstest '$Tests\Beetle.App.Tests.dll' --logger:'console;verbosity=normal' --logger:'trx;LogFileName=$Out\windows-tests.trx' --ResultsDirectory:'$Out'; exit `$LASTEXITCODE" 20
 $looked = As-Person 'look' @"
 `$env:BEETLE_SERVER = 'http://127.0.0.1:$Port'
 `$env:BEETLE_HOME = Join-Path `$env:LOCALAPPDATA 'BeetleLook'

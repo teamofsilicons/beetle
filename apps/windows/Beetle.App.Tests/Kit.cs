@@ -17,7 +17,7 @@ public sealed class Pc : IDisposable
 {
     public static Pc One { get; } = new();
     public Places Places { get; }
-    public string Room { get; } = Directory.CreateDirectory(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "beetle-test-" + Guid.NewGuid().ToString("N")[..8])).FullName;
+    public string Room { get; } = Directory.CreateDirectory(Environment.GetEnvironmentVariable("BEETLE_TEST_ROOM") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "beetle-test-" + Guid.NewGuid().ToString("N")[..8])).FullName;
     public Dispatcher On { get; }
 
     private Pc()
