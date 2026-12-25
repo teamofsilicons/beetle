@@ -29,12 +29,12 @@ public class PcTests
     [Fact]
     public void What_was_copied_as_private_is_not_given_out()
     {
-        void Copy(params (string Mark, int Value)[] marks) => Pc.One.On.Invoke(() =>
+        void Copy(params (string Mark, int Value)[] marks) => Pc.Copy(() =>
         {
             var o = new System.Windows.DataObject();
             o.SetText("a password");
             foreach (var (mark, value) in marks) o.SetData(mark, new MemoryStream(BitConverter.GetBytes(value)));
-            System.Windows.Clipboard.SetDataObject(o, true);
+            return o;
         });
         foreach (var mark in new[] { "CanIncludeInClipboardHistory", "CanUploadToCloudClipboard", "ExcludeClipboardContentFromMonitorProcessing", "Clipboard Viewer Ignore" })
         {

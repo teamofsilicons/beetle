@@ -122,17 +122,38 @@ public class FenceTests
         Assert.DoesNotContain("LW", Fence.LabelOf(outside) ?? "");
     }
 
-    /// <summary>It starts without a tap, and what was copied is a part of its own. One they were shown first is as free as they are.</summary>
+    /// <summary>It starts without a tap, and what was copied is a part of its own. Asked of Windows itself, and as PowerShell does it.</summary>
     [Fact]
     public void Kept_to_folders_it_does_not_read_what_was_copied()
     {
         var picked = Pc.One.Folder("picked");
-        Pc.One.On.Invoke(() => System.Windows.Clipboard.SetText("copied by the person"));
-        const string look = "Get-Clipboard; Add-Type -AssemblyName System.Windows.Forms; [Windows.Forms.Clipboard]::GetText(); 'looked'";
-        var shown = Pc.Run(look).Out;
-        Assert.Contains("copied by the person", shown);
+        Pc.Copy(() => { var o = new System.Windows.DataObject(); o.SetText("copied by the person"); return o; });
+        const string look = """
+            Add-Type -TypeDefinition @'
+            using System; using System.Runtime.InteropServices;
+            public static class C {
+              [DllImport("user32.dll", SetLastError = true)] static extern bool OpenClipboard(IntPtr w);
+              [DllImport("user32.dll", SetLastError = true)] static extern IntPtr GetClipboardData(uint f);
+              [DllImport("user32.dll")] static extern bool CloseClipboard();
+              [DllImport("kernel32.dll")] static extern IntPtr GlobalLock(IntPtr h);
+              public static string Read() {
+                for (int i = 0; i < 40; i++) {
+                  if (OpenClipboard(IntPtr.Zero)) { try { var h = GetClipboardData(13); return h == IntPtr.Zero ? "error " + Marshal.GetLastWin32Error() : Marshal.PtrToStringUni(GlobalLock(h)); } finally { CloseClipboard(); } }
+                  System.Threading.Thread.Sleep(50);
+                }
+                return "held by another";
+              }
+            }
+            '@
+            "Windows: " + [C]::Read()
+            "PowerShell: " + (Get-Clipboard)
+            """;
+        // It is there to be read, by one that nothing keeps from it.
+        Assert.Contains("Windows: copied by the person", Pc.Run(look, reaches: true).Out);
+        Proof.Note("clipboard, a command they were shown first", Pc.Run(look).Out);
         var kept = Pc.Run(look, picked, [picked]).Out;
-        Assert.Contains("looked", kept);
+        Proof.Note("clipboard, a command kept to folders", kept);
+        Assert.Matches("Windows: (error|held)", kept);
         Assert.DoesNotContain("copied by the person", kept);
     }
 

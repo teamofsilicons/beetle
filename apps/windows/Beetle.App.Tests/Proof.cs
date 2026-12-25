@@ -6,6 +6,14 @@ namespace Beetle.App.Tests;
 
 public static class Proof
 {
+    /// <summary>What Windows did, in words, where that is worth knowing and not a matter of right or wrong.</summary>
+    public static void Note(string what, string said)
+    {
+        if (Environment.GetEnvironmentVariable("BEETLE_PROOF") is not { Length: > 0 } to) return;
+        Directory.CreateDirectory(to);
+        File.AppendAllText(Path.Combine(to, "notes.txt"), $"{what}:\n{said.Trim()}\n\n");
+    }
+
     /// <summary>For the eyes of whoever looks at the build's results.</summary>
     public static void Keep(Window w, string name)
     {

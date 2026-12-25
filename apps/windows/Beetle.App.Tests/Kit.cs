@@ -46,6 +46,16 @@ public sealed class Pc : IDisposable
 
     public void Dispose() { Fence.LetGo(); try { Directory.Delete(Room, true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } }
 
+    /// <summary>Puts something on the clipboard as an app does. Whoever looks at it at that moment holds it, so it is tried again.</summary>
+    public static void Copy(Func<System.Windows.DataObject> what)
+    {
+        for (var n = 0; ; n++)
+        {
+            try { One.On.Invoke(() => System.Windows.Clipboard.SetDataObject(what(), true)); return; }
+            catch (System.Runtime.InteropServices.COMException) when (n < 20) { Thread.Sleep(200); }
+        }
+    }
+
     public string Folder(string name) => Directory.CreateDirectory(Path.Combine(Room, name)).FullName;
 
     public static Launch Launch(string? command, string? cwd = null, string[]? confine = null, string shell = "powershell", string? stdin = null, bool reaches = false)

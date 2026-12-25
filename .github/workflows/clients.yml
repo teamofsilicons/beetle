@@ -84,6 +84,7 @@ jobs:
           $app = (Get-ChildItem artifacts -Directory -Filter 'Beetle-*' | Select-Object -First 1).FullName
           ./apps/windows/packaging/prove.ps1 -Tests windows-tests -App $app -Out proof
       - name: Try the setup, an update of itself to a newer one, and taking it off while it is open
+        if: ${{ !cancelled() }}
         run: |
           ./apps/windows/packaging/pack.ps1 -Out newer -Version 1.0.999 -Code 999
           ./apps/windows/packaging/devserver/start.ps1 -Out proof
