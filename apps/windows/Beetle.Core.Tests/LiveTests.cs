@@ -310,6 +310,48 @@ public class LiveTests
         }, 120);
     }
 
+    [LiveFact]
+    public void Of_two_computers_the_one_used_last_speaks_and_the_other_is_quiet()
+    {
+        using var t = new Temp();
+        using var u = new Temp();
+        Pump.Run(async () =>
+        {
+            using var here = await SignIn(t);
+            using var there = await SignIn(u);
+            if (!await Has(here)) return;
+            var (desk, other) = (new AttentionTests.TestDesk(), new AttentionTests.TestDesk { Idle = 300 });
+            (here.Desk, there.Desk) = (desk, other);
+            here.Repo.StartFeed();
+            there.Repo.StartFeed();
+            await Until.True(() => here.Attention.Knows && there.Attention.Knows, "Beetle never said how loud to be.", 20);
+            async Task Say(string one, string two, string when)
+            {
+                here.Attention.Look();
+                there.Attention.Look();
+                await Until.True(() => (here.Attention.How, there.Attention.How) == (one, two), $"Not so {when}.", 20);
+            }
+            await Say("aloud", "quiet", "while this one is used");
+            desk.Away = true;                      // locked
+            await Say("quiet", "aloud", "once this one is locked");
+            (desk.Away, desk.Idle) = (false, 0);
+            await Say("aloud", "quiet", "back here");
+            desk.Speaks = false;                   // a game over the whole screen
+            await Say("quiet", "aloud", "while nothing can come up here");
+            (desk.Speaks, other.Idle) = (true, 0);
+            (desk.Idle, desk.Away) = (900, false);
+            await Say("quiet", "aloud", "once they sit there");
+            await there.Attention.Leave();
+            desk.Idle = 0;
+            await Say("aloud", "quiet", "after Beetle was closed there");
+
+            // The switch for the phone, as Settings turns it.
+            Assert.Equal("always", (await here.Api.Put("/api/phone/attention", J.Obj(("phone", "always"))))["attention"].S("phone"));
+            Assert.Equal("always", (await there.Api.Get("/api/phone"))["attention"].S("phone"));
+            Assert.Equal("waits", (await here.Api.Put("/api/phone/attention", J.Obj(("phone", "waits"))))["attention"].S("phone"));
+        }, 120);
+    }
+
     // The branch this app was made on has no computers in its server yet.
     private static async Task<bool> Has(Hub hub) { try { await hub.Api.Get("/api/computers"); return true; } catch (ApiError e) when (e.Status == 404) { return false; } }
 }

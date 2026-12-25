@@ -35,7 +35,7 @@ public sealed class Attention(Hub hub, Func<DateTimeOffset>? clock = null)
     private (bool Here, bool Speaks, bool Front)? _told;
     private DateTimeOffset _at, _sounded;
     private double _idle;
-    private bool _failed, _older, _again, _away;
+    private bool _failed, _older, _again, _away, _left;
     private Task _saying = Task.CompletedTask;
     private CancellationTokenSource? _on;
 
@@ -63,6 +63,7 @@ public sealed class Attention(Hub hub, Func<DateTimeOffset>? clock = null)
     public void Start()
     {
         if (_on is not null) return;
+        _left = false;
         var on = _on = new CancellationTokenSource();
         _ = Go();
         async Task Go() { try { while (true) { await Task.Delay(1000, on.Token); Look(); } } catch (OperationCanceledException) { } }
@@ -75,6 +76,7 @@ public sealed class Attention(Hub hub, Func<DateTimeOffset>? clock = null)
         _idle = idle;
         var gone = hub.Desk.Away;
         // The chat on screen is nobody's while the screen is locked or off, and theirs again when they are back.
+        if (_left) return;
         if (gone != _away) { _away = gone; _ = Moved(); return; }
         if (!hub.Repo.Connected || _older) return;
         var now = (Here, Speaks, hub.Foreground);
@@ -90,16 +92,19 @@ public sealed class Attention(Hub hub, Func<DateTimeOffset>? clock = null)
     /// <summary>Says how it is now. One word at a time, so that the last one that arrives is the last that was true.</summary>
     public Task Say()
     {
-        if (!hub.Repo.Connected || _older) return Task.CompletedTask;
+        if (!hub.Repo.Connected || _older || _left) return Task.CompletedTask;
         if (!_saying.IsCompleted) { _again = true; return _saying; }
         return _saying = Go();
-        async Task Go() { do { _again = false; await One(Here); } while (_again && !_older); }
+        async Task Go() { do { _again = false; await One(Here); } while (_again && !_older && !_left); }
     }
 
     /// <summary>Beetle is closed: a page of it that is in front of them speaks from now on.</summary>
     public async Task Leave()
     {
         _on?.Cancel();
+        _left = true;
+        // After a word that is still on its way: this one is the last.
+        await Task.WhenAny(_saying, Task.Delay(500));
         if (hub.Repo.Connected && !_older) await One(false);
     }
 

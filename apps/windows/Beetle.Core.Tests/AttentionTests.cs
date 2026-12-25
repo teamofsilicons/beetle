@@ -5,7 +5,7 @@ namespace Beetle.Core.Tests;
 /// <summary>Who is at this PC, said to Beetle; what there is to tell them of, and how loudly (the contract's section 19); and who is at work (section 20).</summary>
 public class AttentionTests
 {
-    private sealed class TestDesk : IDesk { public double Idle { get; set; } public bool Away { get; set; } public bool Speaks { get; set; } = true; }
+    internal sealed class TestDesk : IDesk { public double Idle { get; set; } public bool Away { get; set; } public bool Speaks { get; set; } = true; }
 
     private const string T1 = "2026-12-25T10:00:01Z", T2 = "2026-12-25T10:00:02Z", T3 = "2026-12-25T10:00:03Z", T9 = "2026-12-25T10:00:09Z";
 
@@ -209,8 +209,13 @@ public class AttentionTests
     public void Closing_beetle_says_that_nobody_is_there() => With(async h =>
     {
         await h.Open();
+        var n = h.Words.Count;
         await h.Hub.Attention.Leave();
         Assert.False(Of(h.Words[^1]).Here);
+        // And nothing takes that back while it closes.
+        h.Look(30);
+        await Task.Delay(60);
+        Assert.Equal(n + 1, h.Words.Count);
     });
 
     [Fact]
