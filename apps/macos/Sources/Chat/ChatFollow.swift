@@ -22,8 +22,9 @@ struct ChatFit: Equatable {
     /// `calm`: no answer is being written out right now.
     static func move(from old: ChatFit, to new: ChatFit, calm: Bool) -> ChatMove? {
         let grew = new.content - old.content
-        // Much less to show than before (messages deleted, a shorter history): never left looking past the end.
-        if grew < -0.5 && new.gap < -0.5 { return .jump }
+        // Much less to show than before (messages deleted, a shorter history), or more room (a taller window):
+        // never left looking past the end.
+        if new.gap < -0.5 && (grew < -0.5 || new.height > old.height) { return .jump }
         // The newest button has a generous threshold. Following needs the actual bottom:
         // a reader who just started scrolling up mustn't get pulled back by a streaming reply.
         guard old.gap <= 1, new.gap > 1 else { return nil }
@@ -143,7 +144,9 @@ private struct ChatFollowScroll: ViewModifier {
                 if top != nearTop { nearTop = top }
                 guard let move else { return }
                 DispatchQueue.main.async {
-                    if gap.follow.enabled && !gap.reading { end(move.animation) }
+                    guard gap.follow.enabled && !gap.reading else { return }
+                    end(move.animation)
+                    settle()
                 }
             }
             .onChange(of: jump) { _, j in
@@ -151,6 +154,17 @@ private struct ChatFollowScroll: ViewModifier {
                 gap.follow.enabled = false
                 withAnimation(j.animation) { toRow(row) }
             }
+    }
+
+    /// Several messages at once, each on its way while the one before still glides, can leave the thread a
+    /// little short of its end, with nothing more to say so. Looked at once more when it is quiet.
+    private func settle() {
+        gap.settling?.cancel()
+        gap.settling = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(500))
+            guard !Task.isCancelled, gap.follow.enabled, !gap.reading, gap.now > 1 else { return }
+            end(nil)
+        }
     }
 
     /// `told`: the carbon asked for it (the arrow, a send), rather than the thread following its own end.
@@ -169,4 +183,5 @@ private final class ChatGap {
     var now: CGFloat = 0
     var reading = false
     var follow = ChatFollowing()
+    var settling: Task<Void, Never>?
 }
