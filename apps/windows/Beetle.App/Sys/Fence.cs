@@ -7,79 +7,149 @@ using Microsoft.Win32.SafeHandles;
 namespace Beetle.App.Sys;
 
 /// <summary>
-/// What keeps a silicon's programs away from Beetle's own things. Every program Beetle starts for one
-/// carries a mark (a SID only used here) that Windows checks beside the person's own rights: whatever is
-/// closed to the mark is closed to the program, though the person themself may open it.
-/// Beetle's folder, its program and its own process are closed to it.
+/// What keeps a silicon's programs away from Beetle's own things. A program Beetle starts for one has a few groups
+/// switched off that everybody who signs in at a PC is in. Beetle's folder, its program and its own process are open to
+/// the person only where one of those groups is on: to all they start themself, and not to it. It can switch none on again.
+/// (Windows has a kind of rights made for this, "restricted" ones, that check a second list. Its encryption takes no program
+/// that has them, so nothing that such a program asks of the web by https would come.)
 /// </summary>
 public static class Fence
 {
-    /// <summary>Of no account and no group: it only ever says "a silicon's program".</summary>
-    internal static readonly SecurityIdentifier Mark = new("S-1-9-3125842019-1874460215-2968301477-1402719836");
-    /// <summary>Carried too by programs kept to folders, which start without a tap: saved logins are closed to it.</summary>
-    internal static readonly SecurityIdentifier Unasked = new("S-1-9-3125842019-1874460215-2968301477-1402719837");
-    private static readonly SecurityIdentifier OwnerRights = new("S-1-3-4");
-    private const int File_ = 1, Kernel = 6;
-    private const uint Dacl = 4, Label = 0x10;
+    /// <summary>"This organization" and "LOCAL": off in all that is started for a silicon.</summary>
+    private static readonly string[] Theirs = ["S-1-5-15", "S-1-2-0"];
+    /// <summary>
+    /// Off too in what is kept to folders, which starts without a tap: at the screen, from another PC, by a local account,
+    /// by an online one, by its password. Saved logins are open where any of them is on, so nobody is ever shut out of their own browser.
+    /// </summary>
+    private static readonly string[] Asked = [.. Theirs, "S-1-2-1", "S-1-5-14", "S-1-5-113", "S-1-5-64-36", "S-1-5-64-10"];
+    private static readonly SecurityIdentifier OwnerRights = new("S-1-3-4"), TheSystem = new("S-1-5-18"), Admins = new("S-1-5-32-544");
+    private const int File_ = 1, Kernel = 6, All = 0x1FFFFF, FileAll = 0x1F01FF, FileReads = 0x1200A9;
+    private const uint Dacl = 4, Label = 0x10, Alone = 0x80000000, WithParents = 0x20000000;
+    private const AceFlags Within = AceFlags.ContainerInherit | AceFlags.ObjectInherit;
 
     /// <summary>Said on the page when Windows did not let Beetle close something: then nothing runs.</summary>
     public static string? Broken { get; private set; }
+
+    private static SecurityIdentifier Me() { using var who = WindowsIdentity.GetCurrent(); return who.User!; }
+
+    // ---------- lists of who may do what ----------
+
+    private static byte[] Where(string[] groups)
+    {
+        if (!Win.ConvertStringSecurityDescriptorToSecurityDescriptorW($"D:(XA;;FA;;;WD;(Member_of_Any {{{string.Join(", ", groups.Select(g => $"SID({g})"))}}}))", 1, out var d, out _)) throw Win.Failed("Windows did not take a rule");
+        try { return ((CommonAce)ListIn(d)![0]).GetOpaque()!; } finally { Win.LocalFree(d); }
+    }
+
+    private static CommonAce May(SecurityIdentifier who, int what, AceFlags flags = AceFlags.None, byte[]? where = null) => new(flags, AceQualifier.AccessAllowed, what, who, where is not null, where);
+
+    /// <summary>Windows itself, administrators, and the person where one of <see cref="Theirs"/> is on. An owner may always change who may open a thing, unless told otherwise here.</summary>
+    private static RawAcl Own(int what, AceFlags flags, bool administrators, params CommonAce[] more)
+    {
+        CommonAce[] all = [May(TheSystem, what, flags), .. administrators ? new[] { May(Admins, what, flags) } : [], May(OwnerRights, 0x20000, flags), .. more, May(Me(), what, flags, Where(Theirs))];
+        return List(all);
+    }
+
+    private static RawAcl List(IReadOnlyList<GenericAce> all) { var l = new RawAcl(2, all.Count); for (var i = 0; i < all.Count; i++) l.InsertAce(i, all[i]); return l; }
+
+    private static RawAcl? ListIn(IntPtr descriptor)
+    {
+        if (!Win.GetSecurityDescriptorDacl(descriptor, out var there, out var acl, out _) || !there || acl == 0) return null;
+        var b = new byte[(ushort)Marshal.ReadInt16(acl, 2)];
+        Marshal.Copy(acl, b, 0, b.Length);
+        return new RawAcl(b, 0);
+    }
+
+    private static List<CommonAce> ListOf(string path)
+    {
+        var r = Win.GetNamedSecurityInfoW(path, File_, Dacl, 0, 0, 0, 0, out var d);
+        if (r != 0) throw new UnauthorizedAccessException($"{path}: {new System.ComponentModel.Win32Exception((int)r).Message}");
+        try { return ListIn(d)?.Cast<GenericAce>().OfType<CommonAce>().ToList() ?? []; } finally { Win.LocalFree(d); }
+    }
+
+    private static uint With(RawAcl list, Func<IntPtr, uint> what)
+    {
+        var b = new byte[list.BinaryLength];
+        list.GetBinaryForm(b, 0);
+        var pin = GCHandle.Alloc(b, GCHandleType.Pinned);
+        try { return what(pin.AddrOfPinnedObject()); } finally { pin.Free(); }
+    }
+
+    /// <summary>What is in it already is told as well, which takes a moment in a big one.</summary>
+    private static void Give(string path, RawAcl list, uint how)
+    {
+        var r = With(list, l => Win.SetNamedSecurityInfoW(path, File_, Dacl | how, 0, 0, l, 0));
+        if (r != 0) throw new UnauthorizedAccessException($"{path}: {new System.ComponentModel.Win32Exception((int)r).Message}");
+    }
+
+    // ---------- Beetle's own ----------
 
     public static void Close(Places places)
     {
         try
         {
-            CloseFolder(places.Root, FileSystemRights.FullControl);
+            using (var mine = Mine()) if (!Groups(mine).Any(g => (g.Attributes & 0x14) == 4 && Theirs.Contains(g.Sid.Value))) throw new IOException("this sign-in to Windows is of a kind that Beetle does not know");
+            CloseFolder(places.Root);
             // Beside it, as Windows' web view keeps parts of itself at lower levels, which the label below shuts out.
-            CloseFolder(places.Web, FileSystemRights.FullControl);
+            CloseFolder(places.Web);
             if (LabelOf(places.Root) is not { } l || !l.Contains("NR") || !l.EndsWith(";;;ME)")) LabelIt(places.Root, "S:(ML;OICI;NRNWNX;;;ME)");
-            // The program itself: read by all, changed by none of them. Under Program Files Windows sees to it already.
+            // The program itself: read by all of the person's, changed by none of a silicon's. Under Program Files Windows sees to it already.
             var own = AppContext.BaseDirectory.TrimEnd('\\');
-            if (own.StartsWith(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), StringComparison.OrdinalIgnoreCase))
-                CloseFolder(own, FileSystemRights.Write | FileSystemRights.Delete | FileSystemRights.DeleteSubdirectoriesAndFiles | FileSystemRights.ChangePermissions | FileSystemRights.TakeOwnership);
+            if (own.StartsWith(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), StringComparison.OrdinalIgnoreCase)) CloseFolder(own, May(Me(), FileReads, Within));
             CloseProcess();
         }
-        catch (Exception e) when (e is UnauthorizedAccessException or IOException or SystemException) { Broken = e.Message; }
+        catch (Exception e) when (e is UnauthorizedAccessException or IOException or SystemException or PcException) { Broken = e.Message; }
     }
 
-    private static void CloseFolder(string path, FileSystemRights rights)
+    private static void CloseFolder(string path, params CommonAce[] more)
     {
-        var d = Directory.CreateDirectory(path);
-        var s = d.GetAccessControl(AccessControlSections.Access);
-        const InheritanceFlags all = InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit;
-        var there = s.GetAccessRules(true, false, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>().ToList();
-        if (there.Any(r => r.IdentityReference.Equals(Mark) && r.AccessControlType == AccessControlType.Deny && (r.FileSystemRights & rights) == rights) && there.Any(r => r.IdentityReference.Equals(OwnerRights))) return;
-        s.AddAccessRule(new FileSystemAccessRule(Mark, rights, all, PropagationFlags.None, AccessControlType.Deny));
-        // An owner may always change who may open a file, unless told otherwise here.
-        s.AddAccessRule(new FileSystemAccessRule(OwnerRights, FileSystemRights.ReadPermissions, all, PropagationFlags.None, AccessControlType.Allow));
-        d.SetAccessControl(s);
+        Directory.CreateDirectory(path);
+        var list = Own(FileAll, Within, true, more);
+        if (!ListOf(path).SequenceEqual(list.Cast<CommonAce>())) Give(path, list, Alone);
+        Hold(path);
+    }
+
+    /// <summary>
+    /// Who may do anything in the folder around it may give it another name, or take it away, whatever is said of it. So it is
+    /// held open for as long as Beetle is.
+    /// </summary>
+    private static void Hold(string path)
+    {
+        lock (Held)
+        {
+            if (Held.ContainsKey(path)) return;
+            var h = Win.CreateFileW(path, 1, 3, 0, 3, 0x02000000, 0);
+            if (h.IsInvalid) throw new IOException($"{path} could not be held");
+            Held[path] = h;
+        }
+    }
+    private static readonly Dictionary<string, SafeFileHandle> Held = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>For the tests, which take their folders away at the end.</summary>
+    internal static void LetGo() { lock (Held) { foreach (var h in Held.Values) h.Dispose(); Held.Clear(); } }
+
+    private static SafeAccessTokenHandle Mine()
+    {
+        const uint duplicate = 2, assign = 1, query = 8, adjustDefault = 0x80;
+        return Win.OpenProcessToken(Win.GetCurrentProcess(), duplicate | assign | query | adjustDefault, out var mine) ? mine : throw Win.Failed("Windows did not give Beetle its own rights");
     }
 
     /// <summary>Its memory holds the sign-in, and its threads could be made to press "Allow".</summary>
-    private static unsafe void CloseProcess()
+    private static void CloseProcess()
     {
-        var me = Win.GetCurrentProcess();
-        CloseObject(me);
+        CloseObject(Win.GetCurrentProcess());
         // Threads made from now on are closed from the start; those there already, one by one.
-        if (!Win.OpenProcessToken(me, 0x8 | 0x80, out var token)) throw new IOException("Windows did not close Beetle to other programs.");
-        using (token)
-        using (var who = WindowsIdentity.GetCurrent())
-        {
-            var acl = new RawAcl(2, 4);
-            acl.InsertAce(0, new CommonAce(AceFlags.None, AceQualifier.AccessDenied, 0x1FFFFF, Mark, false, null));
-            acl.InsertAce(1, new CommonAce(AceFlags.None, AceQualifier.AccessAllowed, 0x20000, OwnerRights, false, null));
-            acl.InsertAce(2, new CommonAce(AceFlags.None, AceQualifier.AccessAllowed, 0x10000000, who.User!, false, null));
-            acl.InsertAce(3, new CommonAce(AceFlags.None, AceQualifier.AccessAllowed, 0x10000000, new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null), false, null));
-            var raw = new byte[acl.BinaryLength];
-            acl.GetBinaryForm(raw, 0);
-            fixed (byte* a = raw) { var at = (IntPtr)a; if (!Win.SetTokenInformation(token, 6, (IntPtr)(&at), sizeof(IntPtr))) throw new IOException("Windows did not close Beetle to other programs."); }
-        }
+        using (var token = Mine()) StartWith(token, Own(All, AceFlags.None, false));
         foreach (System.Diagnostics.ProcessThread t in System.Diagnostics.Process.GetCurrentProcess().Threads)
         {
             var h = Win.OpenThread(0x60000, false, t.Id);
             if (h == 0) continue;
             try { CloseObject(h); } catch (IOException) { } finally { Win.CloseHandle(h); }
         }
+    }
+
+    /// <summary>What a program with these rights makes is open to these.</summary>
+    private static unsafe void StartWith(SafeAccessTokenHandle token, RawAcl list)
+    {
+        if (With(list, l => Win.SetTokenInformation(token, 6, (IntPtr)(&l), sizeof(IntPtr)) ? 0u : 1) != 0) throw Win.Failed("Windows did not limit who may touch it");
     }
 
     /// <summary>A program of Windows' own that Beetle has open for it, with a document in its memory. One that is closed already, or gone, stays as it is.</summary>
@@ -90,27 +160,7 @@ public static class Fence
         try { CloseObject(h); } catch (IOException) { } finally { Win.CloseHandle(h); }
     }
 
-    private static void CloseObject(IntPtr h)
-    {
-        if (Win.GetSecurityInfo(h, Kernel, Dacl, out _, out _, out var old, out _, out var descriptor) != 0) throw new IOException("Windows did not say who may touch Beetle.");
-        try
-        {
-            var raw = Bytes(old);
-            var acl = raw is null ? new RawAcl(2, 4) : new RawAcl(raw, 0);
-            var made = new RawAcl(2, acl.Count + 2);
-            made.InsertAce(0, new CommonAce(AceFlags.None, AceQualifier.AccessDenied, 0x1FFFFF, Mark, false, null));
-            made.InsertAce(1, new CommonAce(AceFlags.None, AceQualifier.AccessAllowed, 0x20000, OwnerRights, false, null));
-            foreach (GenericAce a in acl) if (a is not KnownAce k || !k.SecurityIdentifier.Equals(Mark) && !k.SecurityIdentifier.Equals(OwnerRights)) made.InsertAce(made.Count, a);
-            var b = new byte[made.BinaryLength];
-            made.GetBinaryForm(b, 0);
-            var p = Marshal.AllocHGlobal(b.Length);
-            try { Marshal.Copy(b, 0, p, b.Length); if (Win.SetSecurityInfo(h, Kernel, Dacl, 0, 0, p, 0) != 0) throw new IOException("Windows did not close Beetle to other programs."); }
-            finally { Marshal.FreeHGlobal(p); }
-        }
-        finally { Win.LocalFree(descriptor); }
-    }
-
-    private static byte[]? Bytes(IntPtr acl) { if (acl == 0) return null; var b = new byte[(ushort)Marshal.ReadInt16(acl, 2)]; Marshal.Copy(acl, b, 0, b.Length); return b; }
+    private static void CloseObject(IntPtr h) { if (With(Own(All, AceFlags.None, false), l => Win.SetSecurityInfo(h, Kernel, Dacl, 0, 0, l, 0)) != 0) throw new IOException("Windows did not close Beetle to other programs."); }
 
     // ---------- the folders a silicon was given ----------
 
@@ -167,8 +217,8 @@ public static class Fence
 
     /// <summary>
     /// The browsers' and password managers' own folders, closed to what is kept to folders: it starts without a tap and
-    /// may read the rest, and no work needs these. Nobody else carries the mark, so nothing changes for the browsers, for
-    /// the person, or for a command they were shown first. New files in there are closed as they are made.
+    /// may read the rest, and no work needs these. What is open to the person there stays open to all but it: to the browsers,
+    /// to the person, and to a command they were shown first. New files in there are closed as they are made.
     /// </summary>
     public static void CloseLogins()
     {
@@ -178,30 +228,36 @@ public static class Fence
         {
             if (saved.All(Is)) return;
             lock (Working)
+            {
+                HashSet<SecurityIdentifier> person;
+                using (var mine = Mine()) person = Groups(mine).Where(g => (g.Attributes & 0x34) == 4 && !g.Sid.Equals(Admins)).Select(g => g.Sid).Append(Me()).ToHashSet();
+                var where = Where(Asked);
                 foreach (var f in saved.Where(f => !Is(f)))
                 {
-                    var d = new DirectoryInfo(f);
-                    var s = d.GetAccessControl(AccessControlSections.Access);
-                    s.AddAccessRule(new FileSystemAccessRule(Unasked, FileSystemRights.FullControl, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Deny));
-                    d.SetAccessControl(s);
+                    if (!IsClosed(f)) Give(f, List(ListOf(f).Select(a => ToPerson(a, person) ? May(a.SecurityIdentifier, a.AccessMask, a.AceFlags & ~AceFlags.Inherited, where) : new CommonAce(a.AceFlags & ~AceFlags.Inherited, a.AceQualifier, a.AccessMask, a.SecurityIdentifier, a.IsCallback, a.GetOpaque())).ToList()), Alone);
                     Remember("closed", f);
                 }
+            }
         }
         catch (Exception e) when (e is UnauthorizedAccessException or IOException or SystemException and not OutOfMemoryException) { throw new PcException($"Beetle could not close the browsers’ saved logins to it, so it did not start: {e.Message}"); }
     }
 
-    private static bool IsClosed(string folder) => new DirectoryInfo(folder).GetAccessControl(AccessControlSections.Access).GetAccessRules(true, false, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>().Any(r => r.IdentityReference.Equals(Unasked) && r.AccessControlType == AccessControlType.Deny);
+    private static bool ToPerson(CommonAce a, HashSet<SecurityIdentifier> person) => a is { AceQualifier: AceQualifier.AccessAllowed, IsCallback: false } && person.Contains(a.SecurityIdentifier);
+    private static bool Ours(CommonAce a) => a.IsCallback && a.GetOpaque() is { } o && o.AsSpan().SequenceEqual(Where(Asked));
+    private static bool IsClosed(string folder) => ListOf(folder).Any(Ours);
 
+    /// <summary>As they were: what the folder around them says holds again, and nothing here says anything of Beetle's.</summary>
     internal static void OpenLogins()
     {
         foreach (var f in Of.Saved())
             try
             {
                 if (!IsClosed(f)) continue;
-                var d = new DirectoryInfo(f);
-                var s = d.GetAccessControl(AccessControlSections.Access);
-                s.PurgeAccessRules(Unasked);
-                d.SetAccessControl(s);
+                static (SecurityIdentifier, int, AceQualifier, AceFlags) What(CommonAce a) => (a.SecurityIdentifier, a.AccessMask, a.AceQualifier, a.AceFlags & Within);
+                var all = ListOf(f).Select(a => Ours(a) ? May(a.SecurityIdentifier, a.AccessMask, a.AceFlags) : a).ToList();
+                var around = ListOf(Path.GetDirectoryName(f)!).Where(a => (a.AceFlags & Within) != 0).Select(What).ToHashSet();
+                var inherits = around.Count > 0 && around.IsSubsetOf(all.Select(What));
+                Give(f, List(inherits ? all.Where(a => !around.Contains(What(a))).ToList() : all), inherits ? WithParents : Alone);
             }
             catch (Exception e) when (e is UnauthorizedAccessException or IOException or SystemException and not OutOfMemoryException) { }
     }
@@ -225,46 +281,32 @@ public static class Fence
 
     // ---------- the rights a silicon's program starts with ----------
 
-    /// <summary>The person's own rights, less: no privileges, no administrator, the mark; and the low level and the second mark when it is kept to folders.</summary>
+    /// <summary>The person's own rights, less: no privileges, no administrator, and a few groups off; the low level and more groups off when it is kept to folders.</summary>
     internal static unsafe SafeAccessTokenHandle Token(bool low)
     {
-        const uint duplicate = 2, assign = 1, query = 8, adjustDefault = 0x80;
-        if (!Win.OpenProcessToken(Win.GetCurrentProcess(), duplicate | assign | query | adjustDefault, out var mine)) throw Win.Failed("Windows did not give Beetle its own rights");
-        using (mine)
-        using (var me = WindowsIdentity.GetCurrent())
+        using var mine = Mine();
+        var pins = new List<GCHandle>();
+        Win.SID_AND_ATTRIBUTES Native(SecurityIdentifier s) { var b = new byte[s.BinaryLength]; s.GetBinaryForm(b, 0); var h = GCHandle.Alloc(b, GCHandleType.Pinned); pins.Add(h); return new() { Sid = h.AddrOfPinnedObject() }; }
+        try
         {
-            var user = me.User!;
-            var groups = Groups(mine);
-            var admin = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
-            var limits = groups.Where(g => (g.Attributes & 0x30) == 0 && !g.Sid.Equals(admin)).Select(g => g.Sid).Append(user).Append(new SecurityIdentifier(WellKnownSidType.RestrictedCodeSid, null)).Append(Mark).Concat(low ? [Unasked] : Array.Empty<SecurityIdentifier>()).Distinct().ToList();
-            var pins = new List<GCHandle>();
-            Win.SID_AND_ATTRIBUTES Native(SecurityIdentifier s) { var b = new byte[s.BinaryLength]; s.GetBinaryForm(b, 0); var h = GCHandle.Alloc(b, GCHandleType.Pinned); pins.Add(h); return new() { Sid = h.AddrOfPinnedObject() }; }
+            var off = Groups(mine).Select(g => g.Sid).Where(g => g.Equals(Admins) || (low ? Asked : Theirs).Contains(g.Value)).Select(Native).ToArray();
+            // 1: no privileges but to pass through folders. 4: what an ordinary account would have.
+            if (!Win.CreateRestrictedToken(mine, 1 | 4, off.Length, off, 0, 0, 0, null, out var made)) throw Win.Failed("Windows did not limit the rights of the command");
             try
             {
-                var off = new[] { Native(admin) };
-                var restrict = limits.Select(Native).ToArray();
-                // 1: no privileges but to pass through folders. 4: what an ordinary account would have.
-                if (!Win.CreateRestrictedToken(mine, 1 | 4, off.Length, off, 0, 0, restrict.Length, restrict, out var made)) throw Win.Failed("Windows did not limit the rights of the command");
-                try
-                {
-                    var level = Native(new SecurityIdentifier(low ? "S-1-16-4096" : "S-1-16-8192"));
-                    level.Attributes = 0x20;
-                    if (!Win.SetTokenInformation(made, 25, (IntPtr)(&level), sizeof(Win.SID_AND_ATTRIBUTES) + new SecurityIdentifier(low ? "S-1-16-4096" : "S-1-16-8192").BinaryLength)) throw Win.Failed("Windows did not limit the rights of the command");
-                    // What it makes belongs to the person, and to Windows: not to administrators, whom it is not.
-                    var owner = Native(user).Sid;
-                    if (!Win.SetTokenInformation(made, 4, (IntPtr)(&owner), sizeof(IntPtr))) throw Win.Failed("Windows did not limit the rights of the command");
-                    var acl = new RawAcl(2, 3);
-                    acl.InsertAce(0, new CommonAce(AceFlags.None, AceQualifier.AccessAllowed, 0x10000000, user, false, null));
-                    acl.InsertAce(1, new CommonAce(AceFlags.None, AceQualifier.AccessAllowed, 0x10000000, new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null), false, null));
-                    var raw = new byte[acl.BinaryLength];
-                    acl.GetBinaryForm(raw, 0);
-                    fixed (byte* a = raw) { var at = (IntPtr)a; if (!Win.SetTokenInformation(made, 6, (IntPtr)(&at), sizeof(IntPtr))) throw Win.Failed("Windows did not limit the rights of the command"); }
-                    return made;
-                }
-                catch { made.Dispose(); throw; }
+                var at = new SecurityIdentifier(low ? "S-1-16-4096" : "S-1-16-8192");
+                var level = Native(at);
+                level.Attributes = 0x20;
+                if (!Win.SetTokenInformation(made, 25, (IntPtr)(&level), sizeof(Win.SID_AND_ATTRIBUTES) + at.BinaryLength)) throw Win.Failed("Windows did not limit the rights of the command");
+                // What it makes belongs to the person, and to Windows: not to administrators, whom it is not.
+                var owner = Native(Me()).Sid;
+                if (!Win.SetTokenInformation(made, 4, (IntPtr)(&owner), sizeof(IntPtr))) throw Win.Failed("Windows did not limit the rights of the command");
+                StartWith(made, List([May(Me(), 0x10000000), May(TheSystem, 0x10000000)]));
+                return made;
             }
-            finally { foreach (var p in pins) p.Free(); }
+            catch { made.Dispose(); throw; }
         }
+        finally { foreach (var p in pins) p.Free(); }
     }
 
     private static List<(SecurityIdentifier Sid, uint Attributes)> Groups(SafeAccessTokenHandle token)

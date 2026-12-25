@@ -38,7 +38,7 @@ public class FenceTests
         var p = Pc.One.Places;
         var secret = Path.Combine(p.Private, "secret.txt");
         string[]? confine = low ? [Pc.One.Folder("picked")] : null;
-        foreach (var c in new[] { $"Get-Content {Q(secret)}", $"Get-ChildItem {Q(p.Private)}", $"Set-Content {Q(secret)} x", $"Add-Content {Q(Path.Combine(p.Private, "permissions"))} x", $"Remove-Item {Q(secret)} -Force", $"icacls {Q(p.Private)} /grant \"$env:USERNAME`:F\"", $"Rename-Item {Q(p.Private)} other", $"takeown /f {Q(p.Private)}" })
+        foreach (var c in new[] { $"Get-Content {Q(secret)}", $"Get-ChildItem {Q(p.Private)}", $"Set-Content {Q(secret)} x", $"Add-Content {Q(Path.Combine(p.Private, "permissions"))} x", $"Remove-Item {Q(secret)} -Force", $"icacls {Q(p.Private)} /grant \"$env:USERNAME`:F\"", $"Rename-Item {Q(p.Private)} other", $"Rename-Item {Q(p.Root)} other", $"Rename-Item {Q(p.Web)} other", $"cmd /c rd /s /q {Q(p.Web)}; if (!(Test-Path {Q(p.Web)})) {{ exit 0 }}; exit 5", $"takeown /f {Q(p.Private)}" })
         {
             var (o, code) = Pc.Run("$ErrorActionPreference='Stop'\n" + c, confine: confine);
             Assert.True(code != 0, $"{c} went through: {o}");
@@ -130,6 +130,13 @@ public class FenceTests
         ];
         string[] fine = [Put(@".ssh\id_ed25519"), Put(@".aws\credentials"), Put(@"AppData\Local\1Password\app\8\op-ssh-sign.exe"), Put(@"AppData\Local\Google\Chrome\Application\chrome.exe")];
         var picked = Pc.One.Folder("picked");
+        // Who may do what there, with whether it comes from the folder around it.
+        string Rules()
+        {
+            System.Security.AccessControl.FileSystemSecurity[] all = [new DirectoryInfo(Path.Combine(home, @"AppData\Local\Google\Chrome\User Data")).GetAccessControl(), new DirectoryInfo(Path.Combine(home, @"AppData\Roaming\Bitwarden")).GetAccessControl(), new FileInfo(logins[0]).GetAccessControl()];
+            return string.Join('\n', all.Select(s => s.AreAccessRulesProtected + s.GetSecurityDescriptorSddlForm(System.Security.AccessControl.AccessControlSections.Access)[2..].TrimStart('A', 'I', 'P', 'R')));
+        }
+        var before = Rules();
         var was = Fence.Of;
         Fence.Of = new Folders(home, []);
         try
@@ -155,8 +162,7 @@ public class FenceTests
             Assert.Contains("saved passwords", Assert.Throws<PcException>(() => new Going(Pc.Launch("dir", picked, [Path.Combine(home, "AppData", "Local")]))).Message);
             // And taking Beetle off this PC leaves nothing of it.
             Fence.OpenLogins();
-            var s = new FileInfo(logins[0]).GetAccessControl();
-            Assert.DoesNotContain(s.GetAccessRules(true, true, typeof(System.Security.Principal.SecurityIdentifier)).Cast<System.Security.AccessControl.FileSystemAccessRule>(), r => r.IdentityReference.Equals(Fence.Unasked));
+            Assert.Equal(before, Rules());
         }
         finally { Fence.Of = was; }
     }
@@ -239,11 +245,16 @@ public class FenceTests
         Assert.Equal(4, p.Done.Task.Result);
     }
 
-    [Fact]
-    public void A_command_reaches_the_web()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_command_reaches_the_web(bool low)
     {
         // Rights this small have broken Windows' own encryption before.
-        var (o, code) = Pc.Run("[Net.ServicePointManager]::SecurityProtocol='Tls12'; (Invoke-WebRequest https://github.com -UseBasicParsing).StatusCode");
+        string[]? confine = low ? [Pc.One.Folder("picked")] : null;
+        var (o, code) = Pc.Run("[Net.ServicePointManager]::SecurityProtocol='Tls12'; (Invoke-WebRequest https://github.com -UseBasicParsing).StatusCode", confine: confine);
+        Assert.True(code == 0 && o.Contains("200"), o);
+        (o, code) = Pc.Run("curl.exe -sS -o NUL -w \"%{http_code}\" https://github.com", confine: confine);
         Assert.True(code == 0 && o.Contains("200"), o);
     }
 }

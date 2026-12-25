@@ -31,8 +31,10 @@
     <EmbeddedResource Include="../../../web/vendor/emoji/emoji.json" LogicalName="emoji.json" Visible="false" />
     <EmbeddedResource Include="Sounds/*.wav" LogicalName="%(Filename)%(Extension)" />
     <Content Include="Fonts/Allo-OFL.txt" CopyToOutputDirectory="PreserveNewest" Link="licenses/Allo-OFL.txt" />
-    <Content Include="Assets/beetle.ico" CopyToOutputDirectory="PreserveNewest" Link="beetle.ico" />
-    <Content Include="Assets/beetle.png" CopyToOutputDirectory="PreserveNewest" Link="beetle.png" />
+    <!-- Beside the program too, for Windows. Not as Content: WPF then looks for the one inside there as well, under its old name. -->
+    <None Remove="Assets/**" />
+    <None Include="Assets/beetle.ico" CopyToOutputDirectory="PreserveNewest" Link="beetle.ico" />
+    <None Include="Assets/beetle.png" CopyToOutputDirectory="PreserveNewest" Link="beetle.png" />
   </ItemGroup>
   <ItemGroup>
     <AssemblyMetadata Include="BeetleVersionCode" Value="$(BeetleVersionCode)" />

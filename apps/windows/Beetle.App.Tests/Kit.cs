@@ -44,7 +44,7 @@ public sealed class Pc : IDisposable
         AppDomain.CurrentDomain.ProcessExit += (_, _) => Dispose();
     }
 
-    public void Dispose() { try { Directory.Delete(Room, true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } }
+    public void Dispose() { Fence.LetGo(); try { Directory.Delete(Room, true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } }
 
     public string Folder(string name) => Directory.CreateDirectory(Path.Combine(Room, name)).FullName;
 

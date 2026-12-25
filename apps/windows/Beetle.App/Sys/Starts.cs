@@ -38,6 +38,9 @@ internal sealed class Running : IRunning
             env["TEMP"] = env["TMP"] = Passing;
             env["npm_config_cache"] = Path.Combine(Passing, "npm");
             env["PIP_CACHE_DIR"] = Path.Combine(Passing, "pip");
+            // Windows' PowerShell keeps a list of what every module holds, and takes half a minute to make one. It can read the
+            // person's; where there is none yet, a list of its own is one it can write.
+            if (!File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "Windows", "PowerShell", "ModuleAnalysisCache"))) env["PSModuleAnalysisCachePath"] = Path.Combine(Passing, "modules");
         }
         var r = new Running();
         var line = Line(l, low ? Passing : Path.GetTempPath(), ref script);
@@ -72,8 +75,9 @@ internal sealed class Running : IRunning
             case "cmd": return $"{exe} /d /s /c \"chcp 65001>nul & {c}\"";
             case "wsl": return $"{exe} -e bash -lc {Quote(c)}";
             default:
-                // Its words are read as UTF-8, and its own end is the command's end, as in a terminal.
-                var whole = "$OutputEncoding=[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false);$ProgressPreference='SilentlyContinue'\n" + c + "\nif($?){exit 0}elseif($LASTEXITCODE){exit $LASTEXITCODE}else{exit 1}";
+                // Its words are read as UTF-8, and its own end is the command's end, as in a terminal. The usual commands are named
+                // first: where PowerShell was never used, it would look for them in every module there is, for half a minute.
+                var whole = "$OutputEncoding=[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false);$ProgressPreference='SilentlyContinue';Import-Module Microsoft.PowerShell.Management,Microsoft.PowerShell.Utility\n" + c + "\nif($?){exit 0}elseif($LASTEXITCODE){exit $LASTEXITCODE}else{exit 1}";
                 const string how = " -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass ";
                 if (whole.Length < 20_000) return exe + how + "-Command " + Quote(whole);
                 // Longer than a line may be.

@@ -50,7 +50,6 @@ function As-Person([string]$Label, [string]$Script, [int]$Minutes) {
 }
 
 $dotnet = (Get-Command dotnet).Source
-$null = As-Person 'lab' "`$env:BEETLE_LAB = '$Out\seen.txt'; & '$dotnet' vstest '$Tests\Beetle.App.Tests.dll' --TestCaseFilter:'FullyQualifiedName~LabTests'" 12; Get-Content "$Out\seen.txt"
 $tested = As-Person 'windows-tests' "`$env:BEETLE_LIVEKIT = '$env:BEETLE_LIVEKIT'; `$env:BEETLE_PROOF = '$Out\pictures'; & '$dotnet' vstest '$Tests\Beetle.App.Tests.dll' --logger:'console;verbosity=normal' --logger:'trx;LogFileName=$Out\windows-tests.trx' --ResultsDirectory:'$Out'; exit `$LASTEXITCODE" 20
 $looked = As-Person 'look' @"
 `$env:BEETLE_SERVER = 'http://127.0.0.1:$Port'

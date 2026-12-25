@@ -294,7 +294,7 @@ public sealed class CallWindow : Window
         if (n.Heard is { } heard) col.Children.Add(Small("“" + Words.Clip(heard, 160) + "”").With(t => t.TextAlignment = TextAlignment.Center));
         col.Children.Add(new Border().Grow());
         if (!n.Over && Kept(n) is { Length: > 0 } kept) col.Children.Add(Tiny(kept).Middle().Pad(0, 0, 0, 8));
-        col.Children.Add(n.Over ? Row(8, n.Key is { } key ? Btn("Call again", Kind.Second, "phone", () => { c.End(); c.Place(key, n.Title, n.Who, n.Group); }) : null, Btn("Close", Kind.Primary, null, c.End)).Middle() : Buttons(n, false, 50, 13).Middle());
+        col.Children.Add(n.Over ? Row(8, n.Key is { } key ? Btn("Call again", Kind.Second, "phone", () => { c.End(); c.Place(key, n.Title, n.Who, n.Group); }) : null, Btn("Close", Kind.Primary, null, c.End)).Middle() : Buttons(n, false, 50, 9).Middle());
         _card.Child = col;
     }
 }

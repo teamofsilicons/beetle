@@ -9,10 +9,10 @@ public static class Skin
         Line = B(0xEBEBEB), LineStrong = B(0xD4D4D4), Accent = B(0x3460F0), AccentStrong = B(0x2449C9), AccentSoft = B(0xEEF2FE), Primary = B(0x181818), PrimaryDown = B(0x0D0D0D),
         Good = B(0x1F8A55), GoodSoft = B(0xE9F6EF), Warn = B(0x9C6300), WarnSoft = B(0xFDF4E3), Bad = B(0xC4321F), BadSoft = B(0xFDEEEC), Other = B(0xF0F0F2), Clear = B(0xFFFFFF, 0), Dim = B(0x000000, 0.28);
 
-    public static readonly FontFamily Font = new(new Uri("pack://application:,,,/"), "./Fonts/#Allo, Segoe UI Variable Text, Segoe UI, Segoe UI Emoji");
+    public static readonly FontFamily Font = new(new Uri("pack://application:,,,/Beetle;component/"), "./Fonts/#Allo, Segoe UI Variable Text, Segoe UI, Segoe UI Emoji");
     public static readonly FontFamily Mono = new("Cascadia Mono, Consolas, Courier New");
-    public static readonly FontFamily Icons = new(new Uri("pack://application:,,,/"), "./Fonts/#Phosphor");
-    public static readonly FontFamily IconsFill = new(new Uri("pack://application:,,,/"), "./Fonts/#Phosphor-Fill");
+    public static readonly FontFamily Icons = new(new Uri("pack://application:,,,/Beetle;component/"), "./Fonts/#Phosphor");
+    public static readonly FontFamily IconsFill = new(new Uri("pack://application:,,,/Beetle;component/"), "./Fonts/#Phosphor-Fill");
 
     private static readonly Dictionary<int, SolidColorBrush> Brushes_ = [];
 

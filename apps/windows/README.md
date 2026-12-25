@@ -85,10 +85,11 @@ Nothing, until you allow it on this PC: each part (terminal, files, screen, apps
 silicon. Beetle's server cannot allow anything, and neither can a silicon.
 
 - **How it is held.** Every program a silicon starts gets a token that Beetle cuts down first: no administrator, no
-  privileges, and a mark that Beetle's own folder, process and windows refuse. "In folders you pick" also runs it at Windows'
+  privileges, and a few groups switched off that everybody who signs in is in ("This Organization", "LOCAL"). Beetle's own
+  folder, program and process are open only where one of them is on. "In folders you pick" also runs it at Windows'
   low integrity level: it can change files only in these, and can still read others. As it starts without a tap there, the saved
-  logins of browsers and password managers are closed to it (the list is `Folders.Logins`), with a second mark that nothing
-  else on the PC carries. SSH keys and cloud credentials stay readable, because git and deploys need them.
+  logins of browsers and password managers are closed to it (the list is `Folders.Logins`) in the same way, with more groups
+  off. (Windows' "restricted" tokens would be simpler, but nothing that has one can use https: `FenceTests` asks for a page.) SSH keys and cloud credentials stay readable, because git and deploys need them.
 - **Pressing Allow** takes a real key or mouse press. Presses made by programs do not count, and "Always" for the
   terminal, files or automation asks Windows Hello where the PC has it.
 - **While a job runs** a bar names the silicon and the command, with Stop. "Stop everything" ends all of it, and so does
