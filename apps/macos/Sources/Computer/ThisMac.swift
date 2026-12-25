@@ -99,6 +99,8 @@ final class ThisMac {
     var looking: String?
     var phoneAsks: Bool { grants.phoneAsks }
 
+    /// What silicons wait for on this Mac.
+    let rules = Rules()
     @ObservationIgnored private let signals = Signals()
     @ObservationIgnored private var stream: Task<Void, Never>?
     @ObservationIgnored private var beat: Task<Void, Never>?
@@ -159,7 +161,7 @@ final class ThisMac {
     func start() {
         Leash.shared.program = Bundle.main.executablePath
         Self.endLeftovers()
-        signals.changed = { [weak self] in self?.tellSoon() }
+        signals.changed = { [weak self] in self?.rules.weigh(); self?.tellSoon() }
         signals.start()
         guard stream == nil else { return }
         recall()
@@ -170,6 +172,7 @@ final class ThisMac {
             }
             guard let self, !Task.isCancelled else { return }
             self.available = true
+            self.rules.start { [weak self] in self?.facts() ?? DeviceFacts() }
             while !Task.isCancelled { if await self.register() { break }; try? await Task.sleep(nanoseconds: 10_000_000_000) }
             for await ev in Beetle.api.stream(self.mine + "/jobs/stream") {
                 if Task.isCancelled { break }
@@ -194,11 +197,27 @@ final class ThisMac {
     @discardableResult
     private func register() async -> Bool {
         let anyApps = grants.silicons.values.contains { $0[.apps] != nil } && !grants.off
-        let can = JSON.of(["terminal": true, "files": true, "clipboard": true, "automation": true, "apps": true, "widgets": true, "control": Apps.trusted, "screen": Apps.seesScreen])
+        let can = JSON.of(["triggers": true, "terminal": true, "files": true, "clipboard": true, "automation": true, "apps": true, "widgets": true, "control": Apps.trusted, "screen": Apps.seesScreen])
         let p = Signals.power
         let body = JSON.of(["platform": "macos", "name": Self.name, "os": Device.os, "model": Device.model, "app": Config.version, "app_code": Config.build, "tz": TimeZone.current.identifier,
-                            "home": Paths.home, "phone_asks": phoneAsks, "can": can, "battery": p.level, "charging": p.charging, "signals": signals.read(apps: anyApps)])
+                            "home": Paths.home, "phone_asks": phoneAsks, "can": can, "battery": p.level, "charging": p.charging, "signals": signals.read(apps: anyApps),
+                            "conditions": JSON.array(Conditions.kinds.map { .string($0) })])
         do { took(try await Beetle.api.put(mine, body)); return true } catch { return (error as? ApiError)?.status == 400 }
+    }
+
+    /// What this Mac knows of itself now, for the rules kept here.
+    private func facts() -> DeviceFacts {
+        var f = DeviceFacts()
+        let p = Signals.power, leaves = rules.all.flatMap { Conditions.leaves($0.when) }
+        let mayApps = grants.silicons.values.contains { $0[.apps] != nil }
+        f.battery = p.level
+        f.charging = p.charging
+        if leaves.contains(where: { $0.kind == "signal" }) { f.signals = (signals.read(apps: false).object ?? [:]) }
+        if mayApps, leaves.contains(where: { $0.kind == "app" }) {
+            let have = Set(Apps.installed().map { $0.lowercased() })
+            for l in leaves { if l.kind == "app", let n = l.name?.lowercased() { f.apps[n] = have.contains(n) } }
+        }
+        return f
     }
 
     /// Changes are told together, a moment after the last.
@@ -229,6 +248,7 @@ final class ThisMac {
         if me?.b("off") == true { g.off = true }
         keep(g)
         endWhatIsNotAllowed()
+        rules.took(g.off ? [] : j["rules"].array)
         let was = Set(requests.map(\.id))
         requests = j["requests"].array.filter { q in target != nil && q["source"].so("id") == target }.compactMap(PartRequest.init)
         for q in requests where !was.contains(q.id) && !seen.contains(q.id) {
@@ -252,6 +272,7 @@ final class ThisMac {
         stopEverything()
         for r in running { r.work?.kill() }
         stream?.cancel(); stream = nil; beat?.cancel(); beat = nil; registering?.cancel(); registering = nil
+        rules.forget()
         rows = []; wishes = []; requests = []; silicons = []; available = false; online = false; looking = nil; target = nil; seen = []; early = [:]
         keep(Grants())
         // Another person signing in on this Mac is another computer to Beetle.
@@ -715,8 +736,8 @@ final class ThisMac {
         let levels = JSON.object(Dictionary(uniqueKeysWithValues: parts.filter { $0.key != .apps }.map { ($0.key.rawValue, JSON.of(["level": $0.value.level.rawValue, "folders": JSON.array($0.value.folders.map { .string($0) })])) }))
         do {
             let j: JSON
-            if let request { j = try await Beetle.api.post("/api/phone/requests/\(request.enc)", JSON.of(["answer": "allow", "device": device, "caps": JSON.array(parts.keys.map { .string($0.rawValue) }), "levels": levels])) } else {
-                var body = JSON.of(["device": device, "levels": levels])
+            if let request { j = try await Beetle.api.post("/api/phone/requests/\(request.enc)", JSON.of(["answer": "allow", "from": device, "caps": JSON.array(parts.keys.map { .string($0.rawValue) }), "levels": levels])) } else {
+                var body = JSON.of(["from": device, "levels": levels])
                 for p in parts.keys { body = body.merging([p.rawValue: "yes"]) }
                 j = try await Beetle.api.put("/api/phone/access/silicons/\(handle.enc)", body)
             }
@@ -736,13 +757,13 @@ final class ThisMac {
         keep(g)
         endWhatIsNotAllowed()
         let handle = who.handle.nilIfBlank ?? silicons.first { $0.id == who.id }?.handle ?? ""
-        Task { do { took(try await Beetle.api.put("/api/phone/access/silicons/\(handle.enc)", .of(["device": device, part.rawValue: "ask"]))) } catch { Toast.show("It is off here. \(error.saying)") } }
+        Task { do { took(try await Beetle.api.put("/api/phone/access/silicons/\(handle.enc)", .of(["from": device, part.rawValue: "ask"]))) } catch { Toast.show("It is off here. \(error.saying)") } }
     }
 
     func refuse(request id: String, never: Bool = false) {
         if looking == id { looking = nil }
         Beetle.notifier.take(back: "access:\(id)")
-        Task { do { took(try await Beetle.api.post("/api/phone/requests/\(id.enc)", .of(["answer": never ? "never" : "later", "device": device]))) } catch { Toast.show(error.saying) } }
+        Task { do { took(try await Beetle.api.post("/api/phone/requests/\(id.enc)", .of(["answer": never ? "never" : "later", "from": device]))) } catch { Toast.show(error.saying) } }
     }
 
     /// Everything off in one press; on again asks who it is.
@@ -754,7 +775,7 @@ final class ThisMac {
             if off { keep(g); stopEverything() }
             guard let target else { if !off { keep(g) }; return }
             do {
-                let j = try await Beetle.api.put("/api/phone/access/devices/\(target.enc)", .of(["on": !off, "device": device]))
+                let j = try await Beetle.api.put("/api/phone/access/devices/\(target.enc)", .of(["on": !off, "from": device]))
                 keep(g)
                 took(j)
             } catch { Toast.show(off ? "Everything is off here. \(error.saying)" : error.saying) }

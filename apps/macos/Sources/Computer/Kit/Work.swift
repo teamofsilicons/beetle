@@ -84,6 +84,8 @@ final class Work: Identifiable, @unchecked Sendable {
     /// Where Beetle's own things are and where a command keeps its temporary ones.
     struct Place: Sendable {
         var closed: [String]
+        /// Closed too where a command is kept to folders.
+        var personal: [String] = Fence.personal
         var shellFiles: URL
         var work: URL
         var logs: URL
@@ -109,7 +111,7 @@ final class Work: Identifiable, @unchecked Sendable {
         let real = Paths.real(work.path)
         var vars = shell.variables(env, passing: p.passes, files: Paths.real(place.shellFiles.path), work: real, id: p.id, pty: isTerminal)
         if p.folders != nil { vars.merge(LoginShell.caches(real)) { _, new in new } }
-        let fence = Fence(closed: place.closed, opened: [place.shellFiles.path], folders: p.folders, work: real)
+        let fence = Fence(closed: place.closed, opened: [place.shellFiles.path], folders: p.folders, personal: place.personal, work: real)
         let args = [Fence.runner, "-p", fence.profile] + shell.arguments(p.command, files: Paths.real(place.shellFiles.path))
         let proc = try Proc(args, env: vars, cwd: cwd, size: isTerminal ? (p.cols, p.rows) : nil, mark: fence.mark)
         self.proc = proc

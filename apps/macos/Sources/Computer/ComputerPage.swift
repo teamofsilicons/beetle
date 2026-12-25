@@ -31,6 +31,7 @@ struct ComputerPage: View {
                 ForEach(allowed) { s in SiliconParts(who: s) }
                 Btn("Allow a silicon", look: .secondary, icon: Ph.plus) { adding = true }.padding(.top, 14)
                 permissions
+                waitsFor
                 rules
                 happened
             }
@@ -50,6 +51,32 @@ struct ComputerPage: View {
         if !missing.isEmpty {
             SectionLabel("macOS has to allow this too")
             Card { ForEach(missing) { p in ListRow(p.name, detail: p.why, icon: Ph.warningCircle, iconTint: Ui.warning, divider: p != missing.last) { } trailing: { Btn("Open Settings", look: .secondary) { p.open() } } } }
+        }
+    }
+
+    /// What silicons wait for here: each in Beetle's own words, held back or taken away with a click.
+    @ViewBuilder private var waitsFor: some View {
+        let all = mac.rules.all
+        if !all.isEmpty {
+            SectionLabel("What they wait for")
+            Card {
+                ForEach(all) { r in
+                    let says = r.says?.nilIfBlank ?? r.label
+                    let title = r.label.nilIfBlank ?? r.notifyTitle?.nilIfBlank ?? r.notifyText?.nilIfBlank
+                    HStack(spacing: 10) {
+                        if let who = r.who { Avatar(who, size: 24) } else { PhIcon(Ph.bell, size: 18, tint: Ui.secondary) }
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(verbatim: title ?? says).type(Txt.label).lineLimit(1)
+                            if title != nil { Text(verbatim: says).type(Txt.small).lineLimit(2) }
+                        }
+                        Spacer(minLength: 8)
+                        Toggler(title ?? says, on: Binding(get: { !r.paused }, set: { mac.rules.pause(r, !$0) }))
+                        IconBtn(Ph.x, "Remove", tint: Ui.textMuted, size: 26) { mac.rules.remove(r) }
+                    }
+                    .padding(.leading, 14).padding(.trailing, 8).padding(.vertical, 9)
+                    if r.id != all.last?.id { Ui.borderSubtle.frame(height: 1).padding(.leading, 48) }
+                }
+            }
         }
     }
 
@@ -206,6 +233,7 @@ struct LevelRow: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(part.label).type(Txt.label)
                     Text(verbatim: grant.level == .folders ? grant.folders.map(Paths.short).joined(separator: ", ") : part.about).type(Txt.small).lineLimit(2).truncationMode(.middle)
+                    if grant.level == .folders { Text(Grant.reach(part)).type(Txt.small).fixedSize(horizontal: false, vertical: true) }
                 }
                 Spacer(minLength: 8)
                 if part != .apps {
@@ -233,7 +261,7 @@ struct LevelRow: View {
         let p = NSOpenPanel()
         p.canChooseDirectories = true; p.canChooseFiles = false; p.allowsMultipleSelection = true; p.canCreateDirectories = true
         p.prompt = "Allow"
-        p.message = "Choose the folders. Elsewhere it asks you, and commands can’t write outside them."
+        p.message = part == .terminal ? "Choose the folders. It can change files only in these. It can still read others." : "Choose the folders. It asks you about any file elsewhere."
         guard p.runModal() == .OK else { return }
         let folders = p.urls.map { Paths.real($0.path) }.filter { $0 != "/" }
         if folders.contains(where: { $0 == Paths.home || Paths.inside(Paths.home, [$0]) }) { Toast.show("That is your whole home folder. Pick one inside it."); return }

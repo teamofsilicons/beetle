@@ -61,6 +61,9 @@ struct Grant: Codable, Hashable, Sendable {
     var level: Level
     var folders: [String] = []
 
+    /// What "free in folders" does not say by its name: a command there is kept from writing elsewhere, not from reading.
+    static func reach(_ p: Part) -> String { p == .terminal ? "It can change files only in these. It can still read others." : "It asks you about any file elsewhere." }
+
     /// What a part starts with once it is allowed.
     static func first(_ p: Part) -> Grant { Grant(level: [.terminal, .files, .automation].contains(p) ? .ask : .always) }
 }

@@ -831,8 +831,51 @@ struct RuleWhen: Hashable, Sendable {
     var within: Double?
     var again: Double?
     var tags: [String] = []
+    /// For `near`: only the ones with this beside them ("a flower shop next to a river").
+    var beside: Beside?
+    /// For `all`, `any` and `not` (kind is that word): the conditions it is made of.
+    var parts: [RuleWhen] = []
+    /// `between`: from one time of the day to another, on `days`.
+    var from: String?
+    var to: String?
+    /// `app` and `signal`: which one; `installed` for an app, `equals` for a signal.
+    var name: String?
+    var installed: Bool?
+    var equals: JSON?
+    /// `battery` and `signal`.
+    var below: Double?
+    var above: Double?
+    /// `charging`.
+    var on: Bool?
+
+    struct Beside: Hashable, Sendable {
+        var what = ""
+        var tags: [String] = []
+        var within = 100.0
+        init(_ j: JSON) { what = j.s("what"); tags = j.strings("tags"); within = j.d("within") ?? 100 }
+    }
+
+    /// The whole condition as a short word, to tell it from another.
+    var hashed: String { String(UInt64(bitPattern: Int64(words.unicodeScalars.reduce(5381) { ($0 &* 33) &+ Int($1.value) })), radix: 36) }
+    private var words: String {
+        [kind, place, device, network, event, at, time, days.joined(), tz, what, key, from, to, name, installed.map { "\($0)" }, equals?.text, below.map { "\($0)" }, above.map { "\($0)" }, on.map { "\($0)" }]
+            .compactMap { $0 }.joined(separator: ";") + "(" + parts.map(\.words).joined(separator: ",") + ")"
+    }
+
+    /// The same for two conditions that look for the same thing.
+    var key: String { [kind, what ?? "", tags.joined(separator: ","), within.map { "\(Int($0))" } ?? "", beside.map { "\($0.what)/\($0.tags.joined(separator: ","))/\(Int($0.within))" } ?? ""].joined(separator: "|") }
 
     init(_ j: JSON) {
+        for k in ["all", "any", "not"] where j[k].isObject || j[k].arrayOrNil != nil {
+            kind = k
+            parts = (j[k].arrayOrNil ?? [j[k]]).map(RuleWhen.init)
+            again = j.d("again")
+            return
+        }
+        beside = j["beside"].isObject ? Beside(j["beside"]) : nil
+        from = j.so("from"); to = j.so("to"); name = j.so("name"); installed = j["installed"].boolOrNil
+        below = j.d("below"); above = j.d("above"); on = j["on"].boolOrNil
+        equals = j["is"].isNull ? nil : j["is"]
         kind = j.so("kind") ?? "place"; place = j.so("place"); device = j.so("device"); network = j.so("network")
         event = j.so("event"); at = j.so("at"); time = j.so("time"); days = j.strings("days"); tz = j.so("tz")
         what = j.so("what"); within = j.d("within"); again = j.d("again"); tags = j.strings("tags")
@@ -852,8 +895,12 @@ struct Rule: Hashable, Sendable, Identifiable {
     var paused = false
     var createdAt: String?
     var firedAt: String?
+    /// What it waits for as a sentence, and whose it is, as Beetle says them.
+    var says: String?
+    var who: Who?
 
     init(_ j: JSON) {
+        says = j.so("says")?.nilIfBlank; who = j.opt("who", Who.init)
         id = j.s("id"); silicon = j.s("silicon"); handle = j.so("handle"); label = j.s("label"); when = RuleWhen(j["when"])
         notifyTitle = j["notify"].so("title"); notifyText = j["notify"].so("text")
         ting = j["ting"].boolOrNil ?? true; once = j.b("once"); paused = j.b("paused")

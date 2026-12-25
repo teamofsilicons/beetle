@@ -17,7 +17,13 @@ final class ComputerTests: XCTestCase {
     override func tearDown() { try? FileManager.default.removeItem(at: dir) }
 
     /// As the app lays it out (ThisMac.place): Beetle's own folder holds what the shells start with.
-    var place: Work.Place { .inside(URL(fileURLWithPath: closed + "/computer"), closed: [closed], work: dir.appendingPathComponent("work")) }
+    var place: Work.Place {
+        var p = Work.Place.inside(URL(fileURLWithPath: closed + "/computer"), closed: [closed], work: dir.appendingPathComponent("work"))
+        if let personal { p.personal = personal }
+        return p
+    }
+    /// Stands in for the browsers' folders.
+    var personal: [String]?
 
     struct End { var output: String; var standing: Standing; var seconds: Double }
 
@@ -91,6 +97,36 @@ final class ComputerTests: XCTestCase {
         }
         XCTAssertFalse(FileManager.default.fileExists(atPath: closed + "/new"))
         XCTAssertTrue(FileManager.default.fileExists(atPath: closed + "/computer/shell/.zshenv"))
+    }
+
+    func testKeptToFoldersItCannotReadBrowsersAndPasswordManagers() throws {
+        let browser = other + "/Chrome", elsewhere = other + "/notes.txt"
+        try FileManager.default.createDirectory(atPath: browser + "/Default", withIntermediateDirectories: true)
+        try "a cookie".write(toFile: browser + "/Default/Cookies", atomically: true, encoding: .utf8)
+        try "a note".write(toFile: elsewhere, atomically: true, encoding: .utf8)
+        personal = [browser]
+        for c in ["cat '\(browser)/Default/Cookies'", "ln -s '\(browser)' l; cat l/Default/Cookies", "cp -R '\(browser)' copy; cat copy/Default/Cookies", "tar cf - '\(browser)' | tar xOf -", "ls '\(browser)'", "/usr/bin/python3 -c \"print(open('\(browser)/Default/Cookies').read())\"",
+                  "mv '\(other)' '\(other)-moved'; cat '\(other)-moved/Chrome/Default/Cookies'"] {
+            // Also when a folder that was picked holds it.
+            for f in [[project], [project, other], [dir.path]] {
+                let r = try run(c, folders: f)
+                XCTAssertFalse(r.output.contains("a cookie") || r.output.contains("Default\n"), c)
+            }
+        }
+        XCTAssertTrue(try run("cat '\(elsewhere)'", folders: [project]).output.contains("a note"), "Other files can still be read, as the level says")
+        XCTAssertNotEqual(try run("echo x >> '\(elsewhere)'", folders: [project]).standing.exit, 0, "And not changed")
+        XCTAssertTrue(try run("cat '\(browser)/Default/Cookies'").output.contains("a cookie"), "What the person said yes to, seeing the command, is not held back")
+    }
+
+    func testWhatIsClosedInFoldersNamesTheCommonOnes() {
+        let app = Fence(closed: [closed], folders: [project], work: dir.path).profile, free = Fence(closed: [closed], work: dir.path).profile
+        let lib = Paths.home + "/Library"
+        for p in ["Application Support/Google/Chrome", "Application Support/Arc", "Application Support/BraveSoftware", "Application Support/Microsoft Edge", "Application Support/Firefox", "Safari", "Containers/com.apple.Safari",
+                  "Application Support/1Password", "Group Containers/2BUA8C4S2C.com.1password", "Application Support/Bitwarden", "Application Support/KeePassXC"] {
+            XCTAssertTrue(app.contains("(subpath \"\(Paths.real(lib + "/" + p))\")"), p)
+            XCTAssertFalse(free.contains("/Library/\(p)\""), p)
+        }
+        for p in [".ssh", ".aws", ".config"] { XCTAssertFalse(app.contains(Paths.home + "/" + p + "\""), "\(p) is needed for work, and the level says that others can be read") }
     }
 
     func testTheSignInInTheKeychainIsOfNoUseAlone() throws {

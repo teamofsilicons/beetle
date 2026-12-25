@@ -5,7 +5,7 @@ import Foundation
 ///
 /// Always: Beetle's sign-in, settings, chats and logs can't be read or changed, nothing runs as an
 /// administrator, and nothing gets out of the fence by having another app or the system run it.
-/// With folders: writing anywhere else is refused.
+/// With folders: writing anywhere else is refused, and so is reading what browsers and password managers keep.
 struct Fence: Sendable {
     /// Beetle's own places on this Mac.
     var closed: [String]
@@ -13,6 +13,9 @@ struct Fence: Sendable {
     var opened: [String] = []
     /// Only here may be written; nil: anywhere but `closed`.
     var folders: [String]?
+    /// With folders a command runs without a tap, so what no work needs to read is closed to it too:
+    /// what browsers and password managers keep. (`~/.ssh` and the like stay readable: git needs them.)
+    var personal: [String] = Fence.personal
     /// A place of its own for temporary files and caches, always writable.
     var work: String
     var mayAutomate = false
@@ -46,6 +49,7 @@ struct Fence: Sendable {
             p.append("(deny file-write* \(Self.list(kept)))")
         }
         // Last, so nothing above opens it again.
+        let closed = folders == nil ? closed : closed + personal
         p.append("(deny file-read* file-write* \(Self.list(closed)))")
         if !opened.isEmpty { p.append("(allow file-read* \(Self.list(opened)))"); p.append("(deny file-write* \(Self.list(opened)))") }
         // Nor is a folder they are in moved away, which would have them under another path.
@@ -62,6 +66,20 @@ struct Fence: Sendable {
         return out.sorted()
     }
     private static func sockets(_ paths: [String]) -> String { paths.map { "(remote unix-socket (subpath \(quoted($0))))" }.joined(separator: " ") }
+
+    /// What browsers keep of a person (history, cookies, saved passwords) and the common password managers.
+    /// Folders only: an SSH agent's socket in one of them still answers, and asks the person itself.
+    static let personal: [String] = {
+        let lib = Paths.home + "/Library"
+        let browsers = ["Google/Chrome", "Google/Chrome Beta", "Google/Chrome Dev", "Google/Chrome Canary", "Chromium", "Arc", "Dia", "BraveSoftware", "Microsoft Edge", "Microsoft Edge Beta", "Microsoft Edge Dev", "Microsoft Edge Canary",
+                        "Firefox", "LibreWolf", "Waterfox", "zen", "TorBrowser-Data", "Vivaldi", "com.operasoftware.Opera", "com.operasoftware.OperaGX", "Orion", "DuckDuckGo", "Comet", "com.openai.atlas"]
+        let managers = ["1Password", "Bitwarden", "Bitwarden CLI", "KeePassXC", "KeePassXC-Browser", "Dashlane", "LastPass", "Enpass", "NordPass", "Proton Pass", "Strongbox"]
+        let sandboxed = ["com.apple.Safari", "com.apple.Passwords", "com.duckduckgo.mobile.ios", "com.1password.1password", "com.1password.safari", "com.agilebits.onepassword7", "com.bitwarden.desktop", "com.markmcguill.strongbox.mac", "in.sinew.Enpass-Desktop"]
+        let groups = ["group.com.apple.Safari.SandboxBroker", "2BUA8C4S2C.com.1password", "2BUA8C4S2C.com.agilebits", "LTZ2PFU5D6.com.bitwarden.desktop"]
+        return (browsers + managers).flatMap { ["\(lib)/Application Support/\($0)", "\(lib)/Caches/\($0)"] }
+            + sandboxed.map { "\(lib)/Containers/\($0)" } + groups.map { "\(lib)/Group Containers/\($0)" }
+            + ["Safari", "Cookies", "WebKit/com.apple.Safari", "Caches/com.apple.Safari", "HTTPStorages/com.apple.Safari"].map { "\(lib)/\($0)" }
+    }()
 
     /// Where Beetle keeps things: what is closed to every command.
     static func beetle(bundle: String, ids: [String], more: [String]) -> [String] {

@@ -153,7 +153,12 @@ private struct WishSheet: View {
                 }
                 HStack(spacing: 8) {
                     Menu {
-                        if wish.part.hasFolders, let f = wish.folder { Button("Always in \(Paths.short(f))") { mac.decide(wish.id, .inFolder) } }
+                        if wish.part.hasFolders, let f = wish.folder {
+                            Button { mac.decide(wish.id, .inFolder) } label: {
+                                Text("Always in \(Paths.short(f))")
+                                if wish.part == .terminal { Text("It can change files only here. It can still read others.") }
+                            }
+                        }
                         Button("Always Allow \(wish.asker.name) \(wish.part.label)") { mac.decide(wish.id, .always) }
                     } label: { Text("Always…").type(Txt.label).padding(.horizontal, 12).frame(height: 32) }
                         .menuStyle(.button).buttonStyle(RoundPress()).menuIndicator(.hidden).fixedSize()
@@ -215,6 +220,6 @@ private struct RequestSheet: View {
 /// The rules that hold whatever is allowed, in small print.
 struct Fine: View {
     var body: some View {
-        Text("Never as an administrator, never your passwords, never Beetle’s own settings. You always see what runs and can stop it.").type(Txt.small).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+        Text("Never as an administrator, never with your password, never Beetle’s own settings. You always see what runs and can stop it.").type(Txt.small).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
     }
 }
