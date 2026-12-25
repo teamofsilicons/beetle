@@ -10,8 +10,6 @@
 	<true/>
 	<key>com.apple.developer.healthkit</key>
 	<true/>
-	<key>com.apple.developer.focus-status</key>
-	<true/>
 	<key>com.apple.developer.networking.wifi-info</key>
 	<true/>
 	<key>com.apple.security.application-groups</key>
