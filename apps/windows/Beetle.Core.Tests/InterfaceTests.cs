@@ -7,7 +7,7 @@ namespace Beetle.Core.Tests;
 public class InterfaceTests
 {
     // The three examples of docs/standard-interface.md, which the server's own tests run too.
-    private static List<J> Examples() => Regex.Matches(File.ReadAllText("fixtures/standard-interface.md"), "```json\n(.*?)\n```", RegexOptions.Singleline).Select(m => J.Parse(m.Groups[1].Value)!).Where(j => j.Has("panels")).ToList();
+    internal static List<J> Examples() => Regex.Matches(File.ReadAllText("fixtures/standard-interface.md"), "```json\n(.*?)\n```", RegexOptions.Singleline).Select(m => J.Parse(m.Groups[1].Value)!).Where(j => j.Has("panels")).ToList();
 
     [Fact]
     public void The_pages_own_examples_are_understood_whole()
@@ -19,10 +19,24 @@ public class InterfaceTests
             var s = Standard.Read(x);
             Assert.Equal(x["actions"].Items.Count, s.Actions.Count);
             Assert.Equal(x["panels"].Items.Count, s.Panels.Count);
-            Assert.All(s.Panels.SelectMany(p => p.Layout.Walk()), n => Assert.True(n.IsKnown, n.Type));
+            var parts = s.Panels.SelectMany(p => p.Layout.Walk()).ToList();
+            Assert.All(parts, n => Assert.True(n.IsKnown, n.Type));
+            Assert.Equal(Regex.Matches(x.ToString(), "\"type\":").Count, parts.Count);
+            Assert.Equal(x["theme"].Fields.Keys.Order(), s.Theme.Keys.Order());
+            foreach (var (a, raw) in s.Actions.Zip(x["actions"].Items)) Assert.Equal((raw.S("id"), raw.S("label"), raw.S("icon"), raw.S("place"), raw.So("opens"), raw.B("tells")), (a.Id, a.Label, a.Icon, a.Place, a.Opens, a.Tells));
+            foreach (var (p, raw) in s.Panels.Zip(x["panels"].Items)) Assert.Equal((raw.S("id"), raw.S("title"), raw.So("icon"), raw.S("place")), (p.Id, p.Title, p.Icon, p.Place));
         }
         var trip = Standard.Read(all[0]);
         Assert.Equal(("violet", true, "trip"), (trip.Theme["accent"], trip.Hides("model"), trip.At("header").Single().Opens));
+    }
+
+    [Fact]
+    public void Every_part_the_page_names_is_one_this_app_draws()
+    {
+        var page = File.ReadAllText("fixtures/standard-interface.md");
+        var tables = page[page.IndexOf("### `layout`", StringComparison.Ordinal)..page.IndexOf("**Values.**", StringComparison.Ordinal)];
+        var named = Regex.Matches(tables, @"^\| ((?:`\w+` ?)+)\|", RegexOptions.Multiline).SelectMany(m => Regex.Matches(m.Groups[1].Value, @"\w+")).Select(m => m.Value).Where(w => w != "type").ToList();
+        Assert.Equal(named.Order(), Node.Known.Order());
     }
 
     [Fact]
@@ -84,6 +98,72 @@ public class InterfaceTests
         Assert.Equal(2, i.Rows(list).Count);
         i.OnEvent(J.Obj(("type", "storage"), ("key", "todos"), ("value", J.Null), ("mark", 13)));
         Assert.Empty(i.Rows(list));
+    });
+
+    [Fact]
+    public void A_new_version_is_read_at_once_and_one_that_is_the_same_is_the_same() => With(async (i, b, p) =>
+    {
+        // The rows were changed while the line was away, and the banner's words with them: all of it is said by itself.
+        var next = Examples()[1];
+        next = next.With("panels", J.Arr(next["panels"].Items.Select(x => x.S("id") == "launch" ? x.With("title", "Launch day") : x)));
+        b.On("GET", "/api/chats/x/custom", J.Obj(("version", 4), ("scope", "group"), ("readAt", 20), ("standard", next), ("storage", J.Obj(("launch", "Launch is today")))));
+        var (kept, changed) = (new List<string>(), 0);
+        i.Kept += kept.Add;
+        i.Changed += () => changed++;
+        var launch = i.Now.Panel("launch");
+        i.OnEvent(J.Obj(("type", "custom"), ("version", 4)));
+        await Until.True(() => i.Version == 4);
+        Assert.Equal((1, "Launch day"), (changed, i.Now.Panel("launch")!.Title));
+        Assert.Equal(["launch", "todos"], kept.Order());
+        Assert.NotEqual(launch, i.Now.Panel("launch"));
+        Assert.Equal(p, i.Now.Panel("todos"));
+        Assert.Equal("Launch is today", i.Text(i.Now.Panel("launch")!.Layout.Walk().First(n => n.Key == "launch")));
+        // The same version again is no news.
+        i.OnEvent(J.Obj(("type", "custom"), ("version", 4)));
+        await Task.Delay(50);
+        Assert.Equal(2, b.Heard.Count(a => a.Method == "GET"));
+    });
+
+    [Fact]
+    public void A_tap_in_a_messages_menu_names_the_message_as_the_thread_does() => With(async (i, b, p) =>
+    {
+        b.On("POST", "/api/chats/x/custom/tap", J.Obj(("ok", true), ("told", true)));
+        await i.Tap(new ChatAction(J.Obj(("id", "save"), ("label", "Save"), ("place", "message"), ("tells", true))), new Entry(J.Obj(("id", "dm-m1"), ("code", "m1"), ("role", "user"), ("text", "Hi"))));
+        var sent = b.Heard.Last().Body;
+        Assert.Equal(("save", "dm-m1", 3), (sent.S("action"), sent.S("message"), sent.I("version")));
+        Assert.True(sent.S("id").Length >= 6);
+    });
+
+    [Fact]
+    public void Going_back_while_the_other_version_is_still_on_its_way_ends_where_it_should() => With(async (i, b, p) =>
+    {
+        var slow = new TaskCompletionSource<J>();
+        var n = 0;
+        J At(int v) => J.Obj(("version", v), ("scope", "group"), ("readAt", 20), ("standard", Examples()[v == 3 ? 1 : 0]), ("storage", J.Obj()));
+        b.On("GET", "/api/chats/x/custom", _ => ++n == 1 ? slow.Task : At(3));
+        i.OnEvent(J.Obj(("type", "custom"), ("version", 4)));
+        i.OnEvent(J.Obj(("type", "custom"), ("version", 3)));       // back to the one that is here
+        await Until.True(() => n == 2);
+        slow.SetResult(At(4));
+        await Task.Delay(50);
+        Assert.Equal((3, true), (i.Version, i.Now.Panel("todos") is not null));
+    });
+
+    [Fact]
+    public void Values_and_rows_of_the_wrong_kind_count_as_missing() => With((i, b, p) =>
+    {
+        J N(string json) => J.Parse(json)!;
+        void Has(string key, string json) => i.OnEvent(J.Obj(("type", "storage"), ("key", key), ("value", N(json)), ("mark", 50)));
+        Has("t", "true"); Has("c", "[1,\"two\"]"); Has("g", "\"99\""); Has("p", "\"0.9\""); Has("k", "\"yes\"");
+        Has("r", """["Milk",{"text":" "},{"id":"no spaces","text":"Eggs"},{"id":"ok-1","text":"Tea"},{"id":"x"}]""");
+        Assert.Equal("Said", i.Text(new(N("""{"type":"text","key":"t","text":"Said"}"""))));
+        Assert.Equal([3, 5], i.Values(new(N("""{"type":"chart","key":"c","values":[3,5]}"""))));
+        Assert.Equal("15", i.Chosen(new(N("""{"type":"select","key":"g","value":"15","options":[{"value":"15"},{"value":"10"}]}"""))));
+        Assert.Equal(0.4, i.Progress(new(N("""{"type":"progress","key":"p","value":0.4}"""))));
+        Assert.True(i.On(new(N("""{"type":"toggle","key":"k","checked":true}"""))));
+        // The ids Beetle itself gives those without one, so that a tick lands on the row that was meant.
+        Assert.Equal([("r1", "Milk"), ("r2", "Eggs"), ("ok-1", "Tea")], i.Rows(new(N("""{"type":"list","key":"r"}"""))).Select(r => (r.Id, r.Text)));
+        return Task.CompletedTask;
     });
 
     [Fact]

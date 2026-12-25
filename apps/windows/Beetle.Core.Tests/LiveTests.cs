@@ -42,6 +42,15 @@ public class LiveTests
         return handle;
     }
 
+    /// <summary>What the silicon itself asks Beetle with.</summary>
+    private static HttpClient As(string h)
+    {
+        var it = new HttpClient { BaseAddress = new Uri(LiveFact.At!) };
+        var token = J.Parse(File.ReadAllText(Path.Combine(Environment.GetEnvironmentVariable("BEETLE_LIVE_DATA")!, "records", "silicons", h, "interface.json")))!.S("token");
+        it.DefaultRequestHeaders.Add("Authorization", "Bearer " + token);
+        return it;
+    }
+
     private static string Fresh() => "t" + Guid.NewGuid().ToString("N")[..10];
 
     [LiveFact]
@@ -77,6 +86,93 @@ public class LiveTests
     }
 
     [LiveFact]
+    public void What_a_silicon_adds_to_its_chat_is_seen_changes_and_hears_a_tap()
+    {
+        using var t = new Temp();
+        Pump.Run(async () =>
+        {
+            using var hub = await SignIn(t);
+            var h = await Silicon(hub, Fresh());
+            using var it = As(h);
+            // The branch this app was made on has none of this in its server yet.
+            if (!(await it.GetAsync("/api/interface/v1/docs?topic=standard")).IsSuccessStatusCode) return;
+            async Task Put(string path, J body)
+            {
+                using var r = await it.PutAsync("/api/interface/v1" + path, new StringContent(body.ToString(), Encoding.UTF8, "application/json"));
+                Assert.True(r.IsSuccessStatusCode, await r.Content.ReadAsStringAsync());
+            }
+            async Task Heard(string words)
+            {
+                for (var n = 0; ; n++)
+                {
+                    var log = await hub.Api.Get($"/api/silicons/{h}/logs?limit=500");
+                    if (log["items"].Items.Any(l => l.S("line").Contains(words))) return;
+                    Assert.True(n < 150, "It never heard: " + words);
+                    await Task.Delay(200);
+                }
+            }
+            var c = hub.Chats.Of("s:" + h);
+            var i = c.Interface;
+            var said = new List<string>();
+            i.Said += said.Add;
+            c.Start();
+            await Until.True(() => !c.Loading);
+
+            // Each of the three from the page, shown whole as soon as it is made.
+            var all = InterfaceTests.Examples();
+            foreach (var x in all.Append(all[0]))
+            {
+                await Put("/standard", J.Obj(("standard", x)));
+                await Until.True(() => i.Now.Panels.Select(p => p.Title).SequenceEqual(x["panels"].Items.Select(p => p.S("title"))), "It is not shown.");
+                Assert.Equal(x["actions"].Items.Select(a => a.S("id")), i.Now.Actions.Select(a => a.Id));
+                Assert.Equal(Standard.Read(x).Panels.SelectMany(p => p.Layout.Walk()).Select(n => (n.Type, n.Id)), i.Now.Panels.SelectMany(p => p.Layout.Walk()).Select(n => (n.Type, n.Id)));
+            }
+
+            // A value, and the panel itself, while they are open.
+            var gate = i.Now.Panel("trip")!.Layout.Walk().First(n => n.Key == "gate");
+            Assert.Equal("Gate not announced yet", i.Text(gate));
+            await Put("/storage/gate", J.Obj(("value", "Gate 12")));
+            await Until.True(() => i.Text(gate) == "Gate 12", "The value never came.");
+            await Put("/panels/trip", J.Obj(("item", all[0]["panels"][0].With("title", "Goa, again"))));
+            await Until.True(() => i.Now.Panel("trip")?.Title == "Goa, again", "The change never came.");
+            Assert.Equal("Gate 12", i.Text(gate));
+
+            // Heard by nobody while it is not up, and it says so; kept for it while it starts.
+            await i.Tap(i.Now.Panel("trip")!, "leaving");
+            Assert.Contains("not running", Assert.Single(said));
+            said.Clear();
+            await hub.Api.Request("POST", $"/api/silicons/{h}/deploy", J.Obj(), default, 60);
+            await i.Tap(i.Now.Panel("trip")!, "leaving");
+            Assert.All(said, s => Assert.Equal("Scout is starting. It will hear this.", s));
+            await Heard("tapped “Leaving now” in “Goa, again”");
+
+            // One about a message: it hears which words are meant.
+            await Until.True(() => hub.Repo.Item("s:" + h) is not null);
+            c.Typed("The hotel is booked", 19);
+            c.Send();
+            await Until.True(() => c.Entries.Any(e => e.Mine && e.Text == "The hotel is booked") && c.Out.Count == 0, "The message never arrived.");
+            var hotel = c.Entries.Last(e => e.Mine);
+            await i.Tap(i.Now.Actions.Single(a => a.Id == "save"), hotel);
+            // The stand-in answers with what it was told.
+            await Until.True(() => c.Entries.Any(e => e.Role == "silicon" && e.Text.Contains($"tapped “Save to trip” on the message {hotel.Id}, “The hotel is booked”")), "It never heard which message.", 40);
+
+            // A shared list, as it is then for everyone.
+            await Put("/standard", J.Obj(("standard", all[1])));
+            await Until.True(() => i.Now.Panel("todos") is not null);
+            var week = i.Now.Panel("todos")!.Layout.Walk().First(n => n.Id == "week");
+            await i.Add(i.Now.Panel("todos")!, week, "Book the hall");
+            await i.Check(i.Now.Panel("todos")!, week, i.Rows(week).Single(), true);
+            var there = (await hub.Api.Get($"/api/silicons/{h}/custom?on=desktop"))["storage"]["todos"].Items.Single();
+            Assert.Equal(("Book the hall", true, hub.Repo.MyId), (there.S("text"), there.B("checked"), there.S("by")));
+            Assert.Equal((there.S("id"), true), (i.Rows(week).Single().Id, i.Rows(week).Single().Checked));
+
+            await Put("/standard", J.Obj(("standard", J.Obj())));
+            await Until.True(() => i.Now.IsEmpty, "It never went away.");
+            c.Stop();
+        }, 120);
+    }
+
+    [LiveFact]
     public void A_silicon_uses_this_PC_as_far_as_it_is_allowed()
     {
         using var t = new Temp();
@@ -95,9 +191,7 @@ public class LiveTests
             var who = new Who("si:" + h, "Scout");
             await Until.True(() => link.Silicons.Any(s => s.S("id") == who.Id), "The silicon is not in this PC's list.");
 
-            using var it = new HttpClient { BaseAddress = new Uri(LiveFact.At!) };
-            var token = J.Parse(File.ReadAllText(Path.Combine(Environment.GetEnvironmentVariable("BEETLE_LIVE_DATA")!, "records", "silicons", h, "interface.json")))!.S("token");
-            it.DefaultRequestHeaders.Add("Authorization", "Bearer " + token);
+            using var it = As(h);
             async Task<(int Status, J Body)> Ask(string method, string path, J? body = null)
             {
                 using var m = new HttpRequestMessage(new HttpMethod(method), "/api/interface/v1/computer" + path);

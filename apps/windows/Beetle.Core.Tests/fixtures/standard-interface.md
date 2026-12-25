@@ -34,13 +34,16 @@ Add `?on=mobile` (phones, tablets) or `?on=desktop`. The server then leaves out 
 - `version` changes when the interface does. Read again when it is **different**, not only higher:
   going back to an earlier version gives its number back.
 - The other fields (`css`, `js`, `head`, `page`, `blocks`, `hidden`, `theme`) are the web's own HTML
-  parts. Other apps ignore them.
+  parts. Other apps ignore them. So is `without`: silicons who left the group, whose HTML the web no longer runs.
 
 Two events on the chat's stream:
 
 - `{ "type": "custom", "version": 13 }`: read it again. Keep an open panel open if it still exists.
 - `{ "type": "storage", "key": "todos", "value": …, "mark": 32 }`: put the value in `storage`.
   Ignore it when its `mark` is lower than the last one you had for that key. `value: null` removes it.
+
+On `/api/feed`, the one stream for all chats, both also carry the chat as `cid`. There `key` is the
+chat's own key, so the value's key is in `item`.
 
 ## The description
 
@@ -54,7 +57,7 @@ Two events on the chat's stream:
 | --- | --- |
 | `accent` | buttons, links, switches, ticks |
 | `bg` | behind the messages |
-| `bubble` | your own bubbles |
+| `bubble` | your own bubbles. Missing: they take `accent` |
 | `reply` | everyone else's bubbles |
 
 A colour is a tone (`blue violet green amber orange coral rose gray`), `ink muted faint white black`,
@@ -188,10 +191,12 @@ POST /api/silicons/:h/custom/tap      POST /api/chats/:cid/custom/tap
 It answers with the values that changed:
 
 ```json
-{ "ok": true, "told": true, "storage": { "todos": [] }, "marks": { "todos": 33 } }
+{ "ok": true, "told": true, "by": "si:scout", "storage": { "todos": [] }, "marks": { "todos": 33 } }
 ```
 
-- `told` says whether the silicon got it. `false` with `"why"` when it is not running: show that.
+- `told` says whether the silicon got it, and `by` which one. `false` with `"why"` when it is not running: show that.
+- `later: true` comes with `told: true` while the silicon is starting: the tap is kept, and it hears it as
+  soon as it is up. Say so ("Scout is starting. It will hear this.") or show it as any other.
 - Sending the same `id` again does nothing twice, so it is safe to retry.
 - `409` `changed`: the part is gone. Read the interface again.
 - Do not post `opens`, `sends`, `link` or a change of tab. Those are the app's to do.
@@ -200,7 +205,7 @@ It answers with the values that changed:
 The silicon reads it as a message:
 
 ```
-[Beetle interface] c:ana (Ana) tapped “Leaving now” in “Trip” on your interface for c:ana.
+[Beetle interface] c:ana (Ana) tapped “Leaving now” in “Goa”, on your interface for them.
 ```
 
 ## Three examples

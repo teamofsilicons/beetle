@@ -85,6 +85,7 @@ public sealed class Interface(Api api, string at)
     private readonly Dictionary<string, J> _kept = [];
     private readonly Dictionary<string, long> _marks = [];
     private int _reading;
+    private bool _due;
 
     public Standard Now { get; private set; } = Standard.None;
     public int Version { get; private set; }
@@ -102,21 +103,32 @@ public sealed class Interface(Api api, string at)
     public async Task Load()
     {
         var turn = ++_reading;
-        J r;
-        try { r = await api.Get($"{at}/custom?on=desktop"); }
-        catch (ApiError) { return; }                                 // none yet, or out of reach: the chat stays as it is
-        if (turn != _reading) return;
-        Take(r);
+        _due = true;
+        for (var tries = 0; ; tries++)
+        {
+            try
+            {
+                var r = await api.Get($"{at}/custom?on=desktop");
+                if (turn == _reading) Take(r);
+                return;
+            }
+            catch (ApiError e) when (e.Soft && tries < 3) { await Task.Delay(1500); if (turn != _reading) return; }
+            catch (ApiError) { return; }                             // none yet, or out of reach: the chat stays as it is, and it is read again with the next line
+        }
     }
 
     public void Take(J r)
     {
+        _due = false;
         Version = r.I("version");
         Group = r.S("scope") == "group";
         Now = Standard.Read(r["standard"]);
         var mark = r.Lo("readAt") ?? 0;
-        foreach (var k in _kept.Keys.Where(k => !r["storage"].Has(k) && Mark(k) <= mark).ToList()) _kept.Remove(k);
-        foreach (var (k, v) in r["storage"].Fields) if (Mark(k) <= mark) { _kept[k] = v; _marks[k] = mark; }
+        var news = new List<string>();
+        foreach (var k in _kept.Keys.Where(k => !r["storage"].Has(k) && Mark(k) <= mark).ToList()) { _kept.Remove(k); news.Add(k); }
+        foreach (var (k, v) in r["storage"].Fields) if (Mark(k) <= mark) { if (!Value(k).Equals(v)) news.Add(k); _kept[k] = v; _marks[k] = mark; }
+        // A panel that is still the same is not drawn again, so what it shows has to hear of a new value by itself.
+        foreach (var k in news) Kept?.Invoke(k);
         Changed?.Invoke();
     }
 
@@ -124,7 +136,8 @@ public sealed class Interface(Api api, string at)
 
     public void OnEvent(J e)
     {
-        if (e.Type == "custom" && e.I("version") != Version) _ = Load();
+        // Also when it names the version that is here, while another is on its way: that one may be old by now.
+        if (e.Type == "custom" && (_due || e.I("version") != Version)) _ = Load();
         else if (e.Type == "storage" && e.Said("key") is { } k)
         {
             var mark = e.Lo("mark") ?? 0;
@@ -143,19 +156,26 @@ public sealed class Interface(Api api, string at)
     // ---------- values ----------
 
     public J Value(string? key) => key is not null && _kept.TryGetValue(key, out var v) ? v : J.Null;
-    public string Text(Node n) => Value(n.Key) is { IsNull: false, IsArray: false, IsObject: false } v ? v.Text ?? "" : n.Raw.S("text");
+    // One of the wrong kind counts as missing.
+    public string Text(Node n) => Value(n.Key) is { } v && (v.IsText || v.IsNumber) ? v.Text ?? "" : n.Raw.S("text");
     public bool On(Node n) => Value(n.Key).Flag ?? n.Raw.B("checked");
     public double? Progress(Node n) => Value(n.Key) is { IsNumber: true } v ? Math.Clamp(v.Number!.Value, 0, 1) : n.Raw.D("value") is { } d ? Math.Clamp(d, 0, 1) : null;
-    public List<double> Values(Node n) => (Value(n.Key) is { IsArray: true } v ? v : n.Raw["values"]).Items.Select(x => x.Number ?? 0).ToList();
+    public List<double> Values(Node n) => (Value(n.Key) is { IsArray: true } v && v.Items.Count > 0 && v.Items.All(x => x.IsNumber) ? v : n.Raw["values"]).Items.Select(x => x.Number ?? 0).ToList();
     public string? Chosen(Node n) => Value(n.Key) is { IsNull: false } v && n.Raw["options"].Items.Any(o => o.S("value") == v.Text) ? v.Text : n.Raw.Said("value");
-    public string Typed(Node n) => Value(n.Key) is { IsArray: false, IsObject: false, IsNull: false } v ? v.Text ?? "" : "";
+    public string Typed(Node n) => Value(n.Key) is { } v && (v.IsText || v.IsNumber) ? v.Text ?? "" : "";
 
     public sealed record Row(string Id, string Text, string? Detail, bool Checked, string? By);
-    public List<Row> Rows(Node n) => Value(n.Key).Items.Select((r, i) => r.IsText ? new Row($"r{i + 1}", r.Text!, null, false, null) : new Row(r.Said("id") ?? $"r{i + 1}", r.S("text"), r.Said("detail"), r.B("checked"), r.Said("by"))).Where(r => !r.Text.IsBlank()).Take(200).ToList();
+    public List<Row> Rows(Node n) => RowsOf(Value(n.Key)).Select(r => new Row(r.S("id"), r.S("text"), r.Said("detail"), r.B("checked"), r.Said("by"))).ToList();
+
+    // As Beetle reads them (server/interface-standard.js): those without words are none, and one without an id is known by its place among the rest.
+    private static List<J> RowsOf(J v) => v.Items.Select(r => r.IsText ? J.Obj(("text", r)) : r).Where(r => r.IsObject && r["text"].IsText && !r.S("text").IsBlank())
+        .Select((r, i) => r["id"].Text is { } id && RowId.IsMatch(id) ? r.With("id", id) : r.With("id", $"r{i + 1}")).Take(200).ToList();
+    private static readonly System.Text.RegularExpressions.Regex RowId = new(@"^[A-Za-z0-9_-]{1,40}\z");
 
     // ---------- what a person does ----------
 
-    public Task Tap(ChatAction a, string? message = null) => Post(J.Obj(("action", a.Id), ("message", message)), null);
+    /// <summary>One of its buttons, and the message whose menu it was in. Beetle finds that one's words by the id the thread has for it, not by its code.</summary>
+    public Task Tap(ChatAction a, Entry? about = null) => Post(J.Obj(("action", a.Id), ("message", about?.Id)), null);
     public Task Tap(Panel p, string part) => Post(J.Obj(("panel", p.Id), ("part", part)), null);
     public Task Put(Panel p, Node n, J value) => Post(J.Obj(("panel", p.Id), ("part", n.Id), ("value", value)), n.Key is { } k ? (k, value) : null);
     public Task Submit(Panel p, Node n, string text) => Post(J.Obj(("panel", p.Id), ("part", n.Id), ("value", text), ("submit", true)), null);
@@ -164,16 +184,14 @@ public sealed class Interface(Api api, string at)
     {
         var id = Guid.NewGuid().ToString("N")[..12];
         var row = J.Obj(("id", id), ("text", text.Trim()), ("checked", n.Raw.B("check") ? false : null));
-        return Post(J.Obj(("panel", p.Id), ("part", n.Id), ("do", "add"), ("text", text.Trim()), ("item", id)), (n.Key!, J.Arr(Value(n.Key).Items.Append(row))));
+        return Post(J.Obj(("panel", p.Id), ("part", n.Id), ("do", "add"), ("text", text.Trim()), ("item", id)), (n.Key!, J.Arr(RowsOf(Value(n.Key)).Append(row))));
     }
 
     public Task Check(Panel p, Node n, Row row, bool on) =>
-        Post(J.Obj(("panel", p.Id), ("part", n.Id), ("do", "check"), ("item", row.Id), ("value", on)), (n.Key!, J.Arr(Value(n.Key).Items.Select((r, i) => IdOf(r, i) == row.Id ? (r.IsObject ? r : J.Obj(("id", row.Id), ("text", row.Text))).With("checked", on) : r))));
+        Post(J.Obj(("panel", p.Id), ("part", n.Id), ("do", "check"), ("item", row.Id), ("value", on)), (n.Key!, J.Arr(RowsOf(Value(n.Key)).Select(r => r.S("id") == row.Id ? r.With("checked", on) : r))));
 
     public Task Remove(Panel p, Node n, Row row) =>
-        Post(J.Obj(("panel", p.Id), ("part", n.Id), ("do", "remove"), ("item", row.Id)), (n.Key!, J.Arr(Value(n.Key).Items.Where((r, i) => IdOf(r, i) != row.Id))));
-
-    private static string IdOf(J r, int i) => r.Said("id") ?? $"r{i + 1}";
+        Post(J.Obj(("panel", p.Id), ("part", n.Id), ("do", "remove"), ("item", row.Id)), (n.Key!, J.Arr(RowsOf(Value(n.Key)).Where(r => r.S("id") != row.Id))));
 
     // Shown at once, then told; put back when it did not work.
     private async Task Post(J body, (string Key, J Value)? shown)

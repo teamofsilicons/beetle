@@ -5,10 +5,10 @@ calls, and let a silicon work on this PC when you allow it.
 
 | Folder | What it is |
 | --- | --- |
-| `Beetle.Core` | Everything that is not Windows: Beetle's API, models, live events, drafts and the outbox, calls, the rules for jobs and permissions, terminal screens, and what a silicon's `standard` interface and widgets say. Plain `net8.0`. |
+| `Beetle.Core` | Everything that is not Windows: Beetle's API, models, live events, drafts and the outbox, calls, the rules for jobs and permissions, terminal screens, and what a silicon's `standard` interface (`docs/standard-interface.md`) and widgets say. Plain `net8.0`. |
 | `Beetle.Core.Tests` | Its tests. They run on any computer. |
 | `Beetle.App` | The app (`Beetle.exe`). `Ui` has the look, `Talk` the chats, `Views` the pages, `Sys` what is asked of Windows. |
-| `Beetle.App.Tests` | What only Windows can prove: the limits a silicon's programs run in, terminals, other apps' windows. |
+| `Beetle.App.Tests` | What only Windows can prove: the limits a silicon's programs run in, terminals, other apps' windows, and a silicon's panels as they are drawn. |
 | `packaging` | The setup and its checksums (`pack.ps1`), and the proof on a build machine (`prove.ps1`). |
 
 ## Build and test
@@ -20,9 +20,10 @@ dotnet test Beetle.App.Tests           # Windows, not as administrator
 dotnet run --project Beetle.App        # Windows
 ```
 
-Two of the Core tests want a real dev server on this machine and are skipped without one: set `BEETLE_LIVE` to its
-address and `BEETLE_LIVE_DATA` to its data folder. They sign in, make a silicon and talk to it, and let it use this
-"PC" as far as it is allowed.
+Three of the Core tests want a real dev server on this machine and are skipped without one: set `BEETLE_LIVE` to its
+address and `BEETLE_LIVE_DATA` to its data folder. They sign in, make a silicon and talk to it, let it add buttons and
+panels to its chat and hear their taps, and let it use this "PC" as far as it is allowed.
+`fixtures/standard-interface.md` is a copy of `docs/standard-interface.md`: take the new one when that page changes.
 
 `BEETLE_SERVER` points the app at another Beetle (`http://127.0.0.1:4747` for a dev server) and
 `BEETLE_HOME` keeps its files somewhere else than `%LOCALAPPDATA%\Beetle`.
