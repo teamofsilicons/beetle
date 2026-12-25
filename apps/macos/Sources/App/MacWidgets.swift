@@ -17,6 +17,9 @@ final class MacWidgets {
         guard state["widgets"].arrayOrNil != nil else { return }
         let m = WidgetShelf.Made(at: WidgetShelf.now, signedIn: true, widgets: state.list("widgets", SiliconWidget.init), spots: (state["spots"].object ?? [:]).compactMapValues(\.string))
         if WidgetShelf.save(m) { WidgetCenter.shared.reloadAllTimelines() }
+        #if DEBUG
+        draw(m.widgets)
+        #endif
         fetch(m)
         tellSpots()
         flush()
@@ -92,4 +95,28 @@ final class MacWidgets {
         CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), nil, { _, _, _, _, _ in Task { @MainActor in Beetle.widgets.flush() } },
                                         WidgetShelf.bell as CFString, nil, .deliverImmediately)
     }
+
+    #if DEBUG
+    /// `-beetle_widget_pictures <folder>` draws each widget there, in every size, light and dark: a widget
+    /// on the desktop needs a signed build and someone to put it there.
+    private func draw(_ widgets: [SiliconWidget]) {
+        guard let to = UserDefaults.standard.string(forKey: "beetle_widget_pictures").map({ URL(fileURLWithPath: $0) }) else { return }
+        for w in widgets {
+            for (family, size) in [(WidgetFamily.systemSmall, CGSize(width: 165, height: 165)), (.systemMedium, CGSize(width: 345, height: 165)), (.systemLarge, CGSize(width: 345, height: 345))] {
+                for scheme in [ColorScheme.light, .dark] {
+                    let view = SiliconWidgetView(kind: .made, widget: w, family: family, live: false)
+                        .frame(width: size.width, height: size.height).background(Ui.background).clipShape(Squircle(22)).environment(\.colorScheme, scheme)
+                    let host = NSHostingView(rootView: view)
+                    host.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+                    host.frame = CGRect(origin: .zero, size: size)
+                    host.layoutSubtreeIfNeeded()
+                    guard let r = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { continue }
+                    host.cacheDisplay(in: host.bounds, to: r)
+                    let name = "\(w.key.replacingOccurrences(of: "/", with: "-"))-\(SiliconWidgetView.size(family))-\(scheme == .dark ? "dark" : "light").png"
+                    try? r.representation(using: .png, properties: [:])?.write(to: to.appendingPathComponent(name))
+                }
+            }
+        }
+    }
+    #endif
 }

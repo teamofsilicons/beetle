@@ -9,6 +9,7 @@ xcodebuild -project Beetle.xcodeproj -scheme Beetle -configuration Debug -destin
 xcodebuild -project Beetle.xcodeproj -scheme Beetle -configuration Debug -destination 'platform=macOS' test
 ```
 
+A signed build needs the team's "Apple Development" certificate and no provisioning profile.
 `CODE_SIGNING_ALLOWED=NO` builds without a certificate (CI does). Such a build can't use the app group,
 so its widgets stay empty, and macOS asks for each permission again after every build.
 
@@ -23,6 +24,7 @@ open -n Beetle.app --args -beetle_url http://localhost:4790 -beetle_open beetle:
 ```
 
 `-beetle_fake_ring app|group|elsewhere` rings a call that isn't there, or has one on another device.
+`-beetle_widget_pictures <folder>` draws every widget there as pictures, in each size, light and dark.
 
 ## Where things are
 
