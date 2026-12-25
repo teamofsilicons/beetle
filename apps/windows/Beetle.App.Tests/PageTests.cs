@@ -19,17 +19,22 @@ public class PageTests
         public readonly Dictionary<string, string> Access = [];
         /// <summary>Whether it knows what a computer is.</summary>
         public bool Older;
+        /// <summary>How often the Home's lists were asked for.</summary>
+        public int Lists;
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage q, CancellationToken ct)
         {
             var (m, path) = (q.Method.Method, q.RequestUri!.AbsolutePath);
             if (Older) return new(HttpStatusCode.NotFound) { Content = new StringContent("""{"error":{"code":"not_found","message":"There is nothing here."}}""") };
+            if (path == "/api/home") return Said("""{"ready":true,"providers":[{"id":"claude","plugin":"claude-code","name":"Claude","ready":true,"accounts":[{"id":"a1","name":"Claude Max #1","connected":true}]}]}""");
+            if (path == "/api/home/routing") { Lists++; return Said("""{"models":[{"address":"claude/opus/latest","label":"Claude Opus","name":"opus"}],"categories":[{"id":"fast","label":"Fast","models":["claude/opus/latest"],"revision":"r1"},{"id":"code","label":"Good at code","models":[],"revision":"r2"}]}"""); }
             if (m == "PUT" && path == "/api/phone/access/silicons/scout")
                 foreach (var (k, v) in (J.Parse(await q.Content!.ReadAsByteArrayAsync(ct)) ?? J.Null).Fields) if (v.Text is "yes" or "ask") Access[k] = v.Text;
             var seen = J.Obj(("devices", J.Arr([J.Obj(("id", "ref1"), ("name", "This PC"), ("computer", true), ("this", true)), J.Obj(("id", "ref2"), ("name", "Ana’s iPhone"), ("platform", "ios"))])),
                 ("silicons", J.Arr([J.Obj(("id", "si:scout"), ("handle", "scout"), ("name", "Scout"), ("uuid", "u-1"), ("access", J.Obj(Access.Select(x => KeyValuePair.Create(x.Key, (J)x.Value!)))))])),
                 ("requests", J.Arr([J.Obj(("id", "q1"), ("silicon", Scout.Json), ("caps", J.Texts([Parts.Screen])), ("why", "To see what the installer says."))])));
-            return new(HttpStatusCode.OK) { Content = new StringContent(seen.ToString()) };
+            return Said(seen.ToString());
         }
+        private static HttpResponseMessage Said(string words) => new(HttpStatusCode.OK) { Content = new StringContent(words) };
     }
 
     private static void With(Func<House, PcLink, Window, Task> what) => Assert.True(Pc.One.On.InvokeAsync(async () =>
@@ -45,7 +50,7 @@ public class PageTests
     }).Task.Unwrap().Wait(TimeSpan.FromSeconds(60)), "It did not end.");
 
     private static T? Find<T>(Window w, string id) where T : FrameworkElement => Make.Under(w).OfType<T>().FirstOrDefault(e => AutomationProperties.GetAutomationId(e) == id && e.IsVisible);
-    private static List<string> Words(Window w) => Make.Under(w).OfType<TextBlock>().Where(t => t.IsVisible).Select(Make.WordsOf).ToList();
+    private static List<string> Words(Window w) { w.UpdateLayout(); return Make.Under(w).OfType<TextBlock>().Where(t => t.IsVisible).Select(Make.WordsOf).ToList(); }
     private static async Task Until(Func<bool> so, string what)
     {
         for (var i = 0; i < 200; i++) { if (so()) return; await Task.Delay(50); }
@@ -79,6 +84,28 @@ public class PageTests
         await pc.Reread();
         await Until(() => Find<Switch>(w, "part:terminal")?.IsChecked == false, "that the terminal is off again");
         Assert.True(Find<Switch>(w, "part:files")!.IsChecked);
+    });
+
+    [Fact]
+    public void Which_model_does_what_is_read_once_and_stays_open_while_the_page_is_drawn_again() => With(async (house, _, w) =>
+    {
+        void Click(string name) => Make.Under(w).OfType<Press>().Single(p => p.IsVisible && AutomationProperties.GetName(p) == name).RaiseEvent(new(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        w.Content = new HomePage();
+        await Until(() => Words(w).Contains("Claude Max #1"), "the account");
+        Click("Advanced: which model does what");
+        await Until(() => Find<Press>(w, "kind:fast") is not null, "the kinds of work");
+        await Task.Delay(700);
+        Assert.Equal(1, house.Lists);
+        Assert.Contains("Picked by your Home", Words(w));
+        Find<Press>(w, "kind:fast")!.RaiseEvent(new(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        await Until(() => Words(w).Contains("Add a model"), "what is in one of them");
+
+        Click("Look again");
+        await Until(() => house.Lists > 1, "that it was read again");
+        await Task.Delay(700);
+        Assert.InRange(house.Lists, 2, 3);
+        Assert.Contains("Add a model", Words(w));
+        Proof.Keep(w, "home-kinds");
     });
 
     [Fact]

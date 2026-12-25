@@ -120,6 +120,7 @@ internal static class Look
             shell.Go("home");
             await Shot("home");
             Press_("Advanced: which model does what");
+            Must(await Until(() => Under(shell).OfType<FrameworkElement>().Any(e => e.IsVisible && System.Windows.Automation.AutomationProperties.GetAutomationId(e).StartsWith("kind:", StringComparison.Ordinal))), "which model does what is shown", log);
             await Shot("home-advanced");
             shell.Go("new");
             await Shot("new-silicon");

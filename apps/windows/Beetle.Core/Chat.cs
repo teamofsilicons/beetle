@@ -673,11 +673,9 @@ public sealed class Chat
             }
             return next.Change is not null && next.Change != sent.Change && next.Other is null;
         }
-        catch (ApiError e)
+        catch (ApiError)
         {
             if (!Mine) return false;
-            // An older Beetle keeps no drafts, and then there is nothing to say about it: it is here all the same.
-            if (e.NotThere) { SetIssue(null); return false; }
             var now = Drafts.State(Key);
             if (now.Change is not null && now.Draft is not null) SetIssue("Draft saved only on this PC");
             else if (now.Change is not null || now.Draft is not null || Repo.Item(Key)?.DraftPreview is not null) SetIssue("Couldn’t sync draft");

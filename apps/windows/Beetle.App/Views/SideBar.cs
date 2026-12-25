@@ -13,7 +13,7 @@ public sealed class SideBar : Grid
     private List<string> _order = [];
     private List<(RailItem Chat, Entry Entry)> _found = [];
     private string _foundFor = "";
-    private bool _searching;
+    private bool _searching, _slim;
     private int _turn;
     private Point _down;
 
@@ -36,6 +36,7 @@ public sealed class SideBar : Grid
         Children.Add(Col(0, _head, _find.Pad(12, 0), new ScrollViewer { Content = _chips.Pad(12, 8, 12, 8), HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false }.With(SideWheel), _scroll.Grow(), new Border { BorderBrush = Skin.Line, BorderThickness = new(0, 1, 0, 0), Child = _foot.Pad(8, 6) }));
         Loaded += (_, _) => { Off(); Here.Repo.RailChanged += Draw; Here.Repo.InvitationsChanged += Draw; Here.Repo.MeChanged += Head; Here.Pc.Changed += Foot; Head(); Draw(); };
         Unloaded += (_, _) => Off();
+        SizeChanged += (_, _) => { if (_slim != ActualWidth < 290) { _slim = !_slim; Foot(); } };
         // "3 min" goes on by itself.
         Media.Every(TimeSpan.FromSeconds(45), this, Draw);
     }
@@ -75,7 +76,11 @@ public sealed class SideBar : Grid
         void One(string to, string icon, string words, int count = 0)
         {
             var on = _shell.At.Split('/')[0] == to || to == "" && _shell.At == "chat";
-            var b = Tap(Row(7, Icon(icon, 18, on ? Skin.Ink : Skin.Second), Text(words, 13.5, on ? Skin.Ink : Skin.Second, FontWeights.Medium, false), count > 0 ? Badge($"{count}", Skin.White, Skin.Accent) : null).Middle().Pad(4, 7), () => _shell.Go(to), 10).Called(words).Id("go-" + (to.Length == 0 ? "chats" : to)).Grow();
+            var (mark, badge) = (Icon(icon, 18, on ? Skin.Ink : Skin.Second), count > 0 ? Badge($"{count}", Skin.White, Skin.Accent) : null);
+            var name = Text(words, _slim ? 11.5 : 13.5, on ? Skin.Ink : Skin.Second, FontWeights.Medium, false);
+            // In a narrow window the words go under their icons.
+            FrameworkElement what = _slim ? Col(2, Row(4, mark, badge).Middle(), name.Middle()) : Row(7, mark, name, badge);
+            var b = Tap(what.Middle().Pad(4, _slim ? 4 : 7), () => _shell.Go(to), 10).Called(words).Id("go-" + (to.Length == 0 ? "chats" : to)).Grow();
             if (on) b.Background = Skin.Muted;
             _foot.Children.Add(b);
         }

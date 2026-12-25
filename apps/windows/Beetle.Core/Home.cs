@@ -129,8 +129,8 @@ public sealed class HomeModel(Hub hub)
         return (r.B("ok"), r.Said("text") ?? r.Said("message") ?? (r.B("ok") ? "It works." : "It didn’t answer."));
     }
 
-    // Which model does which kind of work, for every silicon that follows the Home.
-    public async Task LoadRouting() { try { Routing = await hub.Api.Get("/api/home/routing"); } catch (ApiError) { Routing = J.Null; } Changed?.Invoke(); }
+    /// <summary>Which model does which kind of work, for every silicon that follows the Home. Whoever asks shows it: the rest of the Home is as it was.</summary>
+    public async Task LoadRouting() { try { Routing = await hub.Api.Get("/api/home/routing"); } catch (ApiError) { Routing = J.Null; } }
     /// <summary>The models of one kind of work, in the order they are tried.</summary>
     public async Task SaveRouting(J category, IReadOnlyList<string> models)
     {

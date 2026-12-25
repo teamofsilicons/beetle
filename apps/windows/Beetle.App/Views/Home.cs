@@ -33,6 +33,7 @@ public sealed class HomePage : Page_
     }
 
     private bool _routing;
+    private string? _kind;
 
     /// <summary>A provider's logo on a quiet tile.</summary>
     public static FrameworkElement Mark(string id, double size) => Round(Logos.Of(id, size * 0.75).Middle(), Skin.Muted, size * 0.28).Wide(size + 6).Tall(size + 6);
@@ -63,7 +64,6 @@ public sealed class HomePage : Page_
     {
         var box = new Border { Child = new Dots { Margin = new(14) } };
         async void Read() { await _m.LoadRouting(); Show(); }
-        string? open = null;
         void Reset(string to) => Here.Do(async () => { if (await ResetSheet(to)) { await _m.LoadRouting(); Show(); } });
         void Show()
         {
@@ -76,8 +76,8 @@ public sealed class HomePage : Page_
             {
                 var id = cat.S("id");
                 var list = cat.Strings("models");
-                var head = ListRow(cat.Said("label") ?? id, list.Count == 0 ? "Picked by your Home" : NameOf(list[0]) + (list.Count > 1 ? $", then {list.Count - 1} more" : ""), null, null, Icon(open == id ? "caret-down" : "caret-right", 13, Skin.Faint), () => { open = open == id ? null : id; Show(); });
-                if (open != id) return head;
+                var head = ListRow(cat.Said("label") ?? id, list.Count == 0 ? "Picked by your Home" : NameOf(list[0]) + (list.Count > 1 ? $", then {list.Count - 1} more" : ""), null, null, Icon(_kind == id ? "caret-down" : "caret-right", 13, Skin.Faint), () => { _kind = _kind == id ? null : id; Show(); }).Id("kind:" + id);
+                if (_kind != id) return head;
                 async void Save(List<string> next) { try { await _m.SaveRouting(cat, next); } catch (ApiError e) { Say.Line(e.Saying); } await _m.LoadRouting(); Show(); }
                 var rows = list.Select((m, i) => (UIElement)Row(4, Small($"{i + 1}").Wide(18), Text(NameOf(m), 14).Grow(),
                     i > 0 ? IconBtn("arrow-up", "Earlier", () => { var n = list.ToList(); (n[i - 1], n[i]) = (n[i], n[i - 1]); Save(n); }, 28, Skin.Second) : null,
@@ -88,6 +88,8 @@ public sealed class HomePage : Page_
             })]));
             box.Child = c;
         }
+        // Drawn again with the page, which is every minute: what is known stays where it is meanwhile.
+        if (!_m.Routing.IsNull) Show();
         Read();
         return box;
     }
