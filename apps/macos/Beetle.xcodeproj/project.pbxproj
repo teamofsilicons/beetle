@@ -83,6 +83,7 @@
 		7B318F7221D33768DBD27470 /* Session.swift in Sources */ = {isa = PBXBuildFile; fileRef = F18D77931DE6BC0F71073C52 /* Session.swift */; };
 		7B3FDFCFF250FD6B3658304F /* MenuBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 17FD9FBA47192702AA425C52 /* MenuBar.swift */; };
 		7B5FD0A32D1ED36B68E23E8D /* LiveKit in Frameworks */ = {isa = PBXBuildFile; productRef = B997F6A8EACF364E7D834BB8 /* LiveKit */; };
+		7C1F1310BB895DEADCFD0947 /* Contacts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E5DE35C65BED91871F34BD5 /* Contacts.swift */; };
 		7C87F82F71E780083E8FBF07 /* NewChat.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7EB30247CAD81D099A86C43E /* NewChat.swift */; };
 		7EB56FF7815614578016D9F6 /* phosphor_fill.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 880F3735F2D3B6CE30FB0F6F /* phosphor_fill.ttf */; };
 		7F86F0A9F832386B7F7F8F6F /* Terminals.swift in Sources */ = {isa = PBXBuildFile; fileRef = 681C926605D04689F7883773 /* Terminals.swift */; };
@@ -216,6 +217,7 @@
 		475192551FDBFDA48D3EE17F /* Access.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Access.swift; sourceTree = "<group>"; };
 		488B0F5544A097E2474A817C /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
 		49A21CA139C16CC522467BC8 /* WidgetIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetIntents.swift; sourceTree = "<group>"; };
+		4E5DE35C65BED91871F34BD5 /* Contacts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Contacts.swift; sourceTree = "<group>"; };
 		513518625D3C219099421B17 /* StoreApps.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoreApps.swift; sourceTree = "<group>"; };
 		52DCAB9BD2A292CC1039C73F /* ChatFollow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatFollow.swift; sourceTree = "<group>"; };
 		533DA53C6A5B66C01BE8F164 /* AppsAccess.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppsAccess.swift; sourceTree = "<group>"; };
@@ -612,6 +614,7 @@
 		EFF674273894AEEB70F7FE59 /* Chats */ = {
 			isa = PBXGroup;
 			children = (
+				4E5DE35C65BED91871F34BD5 /* Contacts.swift */,
 				7EB30247CAD81D099A86C43E /* NewChat.swift */,
 				B9CB8626AF119713EFBEACC0 /* Sidebar.swift */,
 			);
@@ -805,6 +808,7 @@
 				EE22233BD6E27CEA97D21F71 /* Components.swift in Sources */,
 				9A8B620B41D00287DF96B775 /* ComputerPage.swift in Sources */,
 				C721160F2F81C8702DB988EA /* Connect.swift in Sources */,
+				7C1F1310BB895DEADCFD0947 /* Contacts.swift in Sources */,
 				28D9F15C03A154A38A649D66 /* CreateModel.swift in Sources */,
 				B82CE89E412BDB1288F4380B /* Creature.swift in Sources */,
 				1B5CA92ADE662F687BF6323E /* Drafts.swift in Sources */,

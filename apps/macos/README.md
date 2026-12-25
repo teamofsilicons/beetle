@@ -22,7 +22,7 @@ open -n Beetle.app --args -beetle_url http://localhost:4790 -beetle_sid dev
 open -n Beetle.app --args -beetle_url http://localhost:4790 -beetle_open beetle://home
 ```
 
-`-beetle_fake_ring app|group` rings a call that isn't there.
+`-beetle_fake_ring app|group|elsewhere` rings a call that isn't there, or has one on another device.
 
 ## Where things are
 
@@ -55,6 +55,8 @@ from before these routes answers 404 and the app shows nothing of it.
 - **Its environment is cleaned**: variables that look like secrets are left out unless the person lists them.
 - **A password prompt is never answered.** When a terminal asks for one, what a silicon types is refused and the
   person is told.
+- **Nothing outlives Beetle.** A small process of its own (`Kit/Leash.swift`) knows of each command before it runs its first
+  line, and ends them all when Beetle is gone, also after a crash or `kill -9`.
 - **Every job is on a tape** (`Kit/Tape.swift`) kept on this Mac. Long output goes to disk; the oldest scrollback
   is dropped. The app names who runs what while it runs, with one "Stop everything".
 

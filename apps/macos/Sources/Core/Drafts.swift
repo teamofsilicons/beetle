@@ -29,7 +29,7 @@ struct Draft: Hashable, Sendable {
         let line = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
         if !line.isEmpty { return line.count > 160 ? String(line.prefix(159)) + "…" : line }
         if attachments.contains(where: \.voice) { return "Voice note" }
-        if attachments.contains(where: { $0.gif != nil }) { return "GIF" }
+        if attachments.contains(where: { $0.gif != nil }) { return attachments.contains { $0.sticker } ? "Sticker" : "GIF" }
         if let first = attachments.first { return first.name.nilIfBlank ?? "Attachment" }
         return replyTo == nil ? nil : "Reply"
     }
@@ -67,7 +67,7 @@ struct Outgoing: Hashable, Sendable, Identifiable {
     /// What Beetle's chat route takes for it (server/routes-chat.js).
     var body: JSON {
         .of(["text": text,
-             "attachments": JSON.array(attachments.map { a in a.gif != nil ? JSON.of(["gif": a.gif?.json]) : JSON.of(["ref": a.ref]) }),
+             "attachments": JSON.array(attachments.map { a in a.gif?.sent ?? JSON.of(["ref": a.ref]) }),
              "reply_to": replyTo, "nonce": nonce, "model": model])
     }
 }

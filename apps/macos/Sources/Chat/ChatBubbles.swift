@@ -717,10 +717,10 @@ struct ChatAttachmentView: View {
     @State private var near = false
 
     @ViewBuilder private var picture: some View {
-        let most = Double(min(wide, 340))
+        let most = Double(min(wide, a.sticker ? 140 : 340))
         let fit = ChatActs.fitMedia(a.width, a.height, maxWidth: most, maxHeight: most * 1.33)
         Button { if !still { on.open(a) } } label: {
-            Ui.muted.frame(width: fit.width, height: fit.height)
+            (a.sticker ? Color.clear : Ui.muted).frame(width: a.sticker ? most : fit.width, height: a.sticker ? most : fit.height)
                 // Lay out the frame with the thread. Only fetch and animate nearby pictures.
                 .onGeometryChange(for: Bool.self) { g in
                     guard let viewport = g.bounds(of: .scrollView(axis: .vertical)) else { return true }
@@ -734,7 +734,7 @@ struct ChatAttachmentView: View {
                 .contentShape(Shapes.overlay)
         }
         .buttonStyle(PlainPress())
-        .accessibilityLabel(a.kind == "gif" ? "GIF\(a.name.isBlank ? "" : ": \(a.name)")" : "Photo\(a.name.isBlank ? "" : ": \(a.name)")")
+        .accessibilityLabel(a.kind == "gif" ? a.sticker ? a.name : "GIF\(a.name.isBlank ? "" : ": \(a.name)")" : "Photo\(a.name.isBlank ? "" : ": \(a.name)")")
     }
 
     private var video: some View {

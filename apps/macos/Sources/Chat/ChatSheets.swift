@@ -152,6 +152,58 @@ struct ChatGifPicker: View {
     }
 }
 
+/// The carbon's sticker packs on Silicon DM, one at a time. A press sends the sticker.
+struct ChatStickerPicker: View {
+    var onPick: (Sticker) -> Void
+    @State private var packs: [StickerPack] = []
+    @State private var problem: String?
+    @State private var loaded = false
+    @AppStorage("sticker_pack") private var last = ""
+
+    var body: some View {
+        let pack = packs.first { $0.id == last } ?? packs.first
+        VStack(spacing: 0) {
+            if packs.count > 1 {
+                ScrollView(.horizontal) {
+                    HStack(spacing: 4) {
+                        ForEach(packs) { p in
+                            Button { last = p.id } label: { art(p.stickers.first, 26).padding(5).background(p.id == pack?.id ? Ui.muted : .clear, in: Shapes.control) }
+                                .buttonStyle(PlainPress()).help(p.name).accessibilityLabel(p.name)
+                        }
+                    }
+                    .padding(.horizontal, 12).padding(.vertical, 8)
+                }
+                .scrollIndicators(.hidden)
+                Ui.borderSubtle.frame(height: 1)
+            }
+            ScrollView {
+                if let problem { VStack(spacing: 8) { Text(verbatim: problem).type(Txt.small); Btn("Try again", look: .secondary) { Task { await load() } } }.padding(24) } else if !loaded {
+                    Dots().padding(40)
+                } else if packs.isEmpty { Text("No stickers yet.").type(Txt.small).padding(28) }
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
+                    ForEach(pack?.stickers ?? []) { s in
+                        Button { onPick(s) } label: { art(s, 72).contentShape(Rectangle()) }
+                            .buttonStyle(PlainPress()).accessibilityLabel(s.emoji.isEmpty ? "Send sticker" : "Send sticker \(s.emoji)")
+                    }
+                }
+                .padding(12)
+            }
+        }
+        .frame(width: 360, height: 340)
+        .task { await load() }
+    }
+
+    private func art(_ s: Sticker?, _ size: CGFloat) -> some View {
+        RemoteImage(s?.url ?? "", pixels: size * 2, fit: true) { Text(verbatim: s?.emoji ?? "").font(.system(size: size * 0.6)) }.frame(width: size, height: size)
+    }
+
+    private func load() async {
+        problem = nil
+        do { packs = try await Beetle.api.get("/api/stickers").list("items", StickerPack.init).filter { !$0.stickers.isEmpty } } catch { problem = error.saying }
+        loaded = true
+    }
+}
+
 /// Every emoji, to search and to browse by kind; the carbon's own custom ones (Silicon DM's) first,
 /// under "Yours". A pick is told with its picture when it is a custom one.
 struct ChatEmojiPicker: View {

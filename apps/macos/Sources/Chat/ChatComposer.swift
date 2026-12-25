@@ -279,6 +279,7 @@ struct ChatComposer: View {
             Button { page.sheet = .camera } label: { Label { Text("Camera…") } icon: { ChatGlyph.image(Ph.camera) } }
             if !m.guest && Access.shared.offers("briefcase") { Button { page.briefcase() } label: { Label { Text("Briefcase…") } icon: { ChatGlyph.image(Ph.briefcase) } } }
             if Beetle.repo.features.gifs, !m.standard.hides("gif") { Button { page.pop = .gifs("") } label: { Label { Text("GIF…") } icon: { ChatGlyph.image(Ph.gif) } } }
+            if Beetle.repo.features.stickers, !m.standard.hides("gif") { Button { page.pop = .stickers } label: { Label { Text("Sticker…") } icon: { ChatGlyph.image(Ph.sticker) } } }
             if !m.standard.hides("voice") { Button { page.record() } label: { Label { Text("Voice Note") } icon: { ChatGlyph.image(Ph.microphone) } } }
             let ms = m.models()
             if m.silicon && !m.guest && ms.names.count > 1 && !m.standard.hides("model") {
@@ -298,7 +299,8 @@ struct ChatComposer: View {
 
     private var box: some View {
         HStack(alignment: .bottom, spacing: 6) {
-            if m.editing == nil, !m.standard.hides("attach") { plus.popover(item: gifs, arrowEdge: .top) { q in ChatGifPicker(start: q.words) { g in page.pop = nil; m.attachGif(g) } } }
+            if m.editing == nil, !m.standard.hides("attach") { plus.popover(item: gifs, arrowEdge: .top) { q in ChatGifPicker(start: q.words) { g in page.pop = nil; m.attachGif(g) } }
+                .popover(isPresented: Binding(get: { page.pop == .stickers }, set: { if !$0, page.pop == .stickers { page.pop = nil } }), arrowEdge: .top) { ChatStickerPicker { s in page.pop = nil; m.sendSticker(s) } } }
             if m.editing == nil { StandardButtons(list: m.standard.now.buttons("composer"), fits: 4, size: 32) { page.press($0) } }
             HStack(alignment: .bottom, spacing: 4) {
                 ZStack(alignment: .topLeading) {

@@ -1173,6 +1173,21 @@ final class ChatModel {
         saveDraft()
     }
 
+    /// A sticker goes at once and by itself; what is written or attached stays for the next message.
+    func sendSticker(_ s: Sticker) {
+        var a = Attachment()
+        a.kind = "gif"; a.url = s.url; a.preview = s.url; a.gif = Gif(sticker: s); a.name = a.gif?.title ?? "Sticker"; a.sticker = true
+        let messages = Self.messages(text: "", attachments: [a], replyTo: reply?.id, model: silicon ? model : nil)
+        outbox.append(contentsOf: messages)
+        guard saveOutbox() else { outbox.removeLast(messages.count); return }
+        lastSent = messages.last?.nonce
+        reply = nil
+        saveDraft()
+        sentHere = true
+        for o in messages { deliver(o) }
+        sent()
+    }
+
     // ---------- one message: its words changed, or deleted for everyone ----------
 
     /// The message whose words are in the composer, and what was there before (`was`) to put back after.
@@ -1536,6 +1551,7 @@ final class ChatModel {
         if silicon && live != nil { out.append(ChatCommand(name: "stop", icon: Ph.stop, hint: "Stop the reply")) }
         if silicon && !guest && models().names.count > 1 { out.append(ChatCommand(name: "model", icon: Ph.brain, hint: "Change the model", words: true)) }
         if repo.features.gifs && talk { out.append(ChatCommand(name: "gif", icon: Ph.gif, hint: "Add a GIF", words: true)) }
+        if repo.features.stickers && talk { out.append(ChatCommand(name: "sticker", icon: Ph.sticker, hint: "Send a sticker")) }
         out.append(ChatCommand(name: "emoji", icon: Ph.smiley, hint: "Pick an emoji"))
         if talk { out.append(ChatCommand(name: "attach", icon: Ph.paperclip, hint: "Attach files")) }
         if talk { out.append(ChatCommand(name: "voice", icon: Ph.microphone, hint: "Record a voice note")) }

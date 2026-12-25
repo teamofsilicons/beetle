@@ -82,6 +82,7 @@ struct ChatAbout: View {
                     Text(verbatim: about).type(Txt.small.color(Ui.secondary)).multilineTextAlignment(.center).padding(.top, 8).textSelection(.enabled)
                 }
                 actions.padding(.top, 14)
+                if !m.group, !owner, repo.features.contacts, !m.who.id.isBlank { ContactPart(who: m.who).padding(.top, 8).id(m.who.id) }
                 if owner { silicon }
                 chat
                 if m.group { people }

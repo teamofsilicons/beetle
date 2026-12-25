@@ -47,7 +47,15 @@ final class ChatPage {
     }
 
     func stop() { model.stopReply() }
-    func fresh() { model.fresh() }
+    /// It asks first: what the silicon had in mind of this chat is gone after.
+    func fresh() {
+        let a = NSAlert()
+        a.messageText = "Start fresh?"
+        a.informativeText = "\(model.title) starts over with a clear head. The messages stay here."
+        a.addButton(withTitle: "Start Fresh")
+        a.addButton(withTitle: "Cancel")
+        if a.runModal() == .alertFirstButtonReturn { model.fresh() }
+    }
 
     /// The Mac's own open panel; folders go as a .zip.
     func files() {
@@ -136,6 +144,7 @@ final class ChatPage {
         case "stop": stop()
         case "model": if model.models().names.contains(words) { model.model = words; Toast.show("Replies use \(words) now.") } else { sheet = .models }
         case "gif": pop = .gifs(words)
+        case "sticker": pop = .stickers
         case "emoji": pop = .emoji
         case "attach": files()
         case "briefcase": briefcase()
@@ -149,7 +158,7 @@ final class ChatPage {
 }
 
 /// What opens beside the composer.
-enum ChatPop: Hashable { case gifs(String), emoji }
+enum ChatPop: Hashable { case gifs(String), stickers, emoji }
 
 /// What the plus beside the composer offers.
 enum VoiceAction { case discard, save, send }

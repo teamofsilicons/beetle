@@ -120,7 +120,7 @@ enum MenuBar {
             MenuAction(title: "Write a Message", key: "l", on: { page != nil }) { nav.writing += 1 },
             MenuAction(title: "Call", key: "c", with: [.command, .control], on: { page?.canCall == true }) { page?.call() },
             MenuAction(title: "Stop Reply", key: ".", on: { page?.replying == true }) { page?.stop() },
-            MenuAction(title: "New Session", on: { page?.model.silicon == true }) { page?.fresh() },
+            MenuAction(title: "Start Fresh…", on: { page?.model.silicon == true }) { page?.fresh() },
             line,
             MenuAction(title: "Pin Chat", name: { item?.pin == nil ? "Pin Chat" : "Unpin Chat" }, on: { item != nil }) { if let item { repo.pin(item, item.pin == nil) } },
             MenuAction(title: "Mute", key: "m", with: [.command, .option, .shift], name: { item?.muted == true ? "Unmute" : "Mute" }, on: { item != nil && item?.unfinished != true }) { if let item { repo.mute(item.key, !item.muted) } },

@@ -274,9 +274,12 @@ struct Attachment: Hashable, Sendable {
     var gif: Gif?
     /// Only on this phone: a file still uploading or a picture shown before it is sent.
     var local: String?
+    /// A sticker: shown as it is, small.
+    var sticker = false
 
     init() {}
     init(_ j: JSON) {
+        sticker = j["sticker"].isObject || j.b("sticker")
         kind = j.so("kind") ?? "file"; url = j.s("url"); link = j.so("link"); name = j.s("name"); mime = j.so("mime")
         size = j.io("size"); voice = j.b("voice"); spoken = j.b("spoken"); duration = j.i("duration")
         transcript = j.s("transcript"); preview = j.so("preview"); width = j.io("width"); height = j.io("height")
@@ -286,8 +289,18 @@ struct Attachment: Hashable, Sendable {
     var json: JSON {
         .of(["kind": kind, "url": url, "link": link, "name": name, "mime": mime, "size": size, "voice": voice, "spoken": spoken,
              "duration": duration, "transcript": transcript, "preview": preview, "width": width, "height": height,
-             "ref": ref, "gif": gif?.json, "local": local])
+             "ref": ref, "gif": gif?.json, "local": local, "sticker": sticker ? true : nil])
     }
+}
+
+struct Sticker: Hashable, Sendable, Identifiable {
+    var id = "", url = "", emoji = ""
+    init(_ j: JSON) { id = j.s("id"); url = j.s("url"); emoji = j.s("emoji") }
+}
+
+struct StickerPack: Hashable, Sendable, Identifiable {
+    var id = "", name = "", stickers: [Sticker] = []
+    init(_ j: JSON) { id = j.s("id"); name = j.s("name"); stickers = j.list("stickers", Sticker.init) }
 }
 
 struct Gif: Hashable, Sendable {
@@ -298,13 +311,19 @@ struct Gif: Hashable, Sendable {
     /// How big it is, as the search said: it goes with the GIF, so every chat keeps its place.
     var width: Int?
     var height: Int?
+    /// A sticker of the carbon's, which Silicon DM knows by this.
+    var sticker: String?
 
     init(_ j: JSON) {
         providerId = j.s("provider_id"); url = j.s("url"); previewUrl = j.so("preview_url"); title = j.s("title")
-        width = j.io("width"); height = j.io("height")
+        width = j.io("width"); height = j.io("height"); sticker = j.so("sticker")
     }
+    init(sticker s: Sticker) { url = s.url; title = s.emoji.isEmpty ? "Sticker" : "Sticker \(s.emoji)"; sticker = s.id }
 
-    var json: JSON { .of(["provider_id": providerId, "url": url, "preview_url": previewUrl, "title": title, "width": width, "height": height]) }
+    /// How a message carries it.
+    var sent: JSON { sticker.map { JSON.of(["sticker": JSON.of(["id": $0])]) } ?? JSON.of(["gif": json]) }
+
+    var json: JSON { .of(["provider_id": providerId, "url": url, "preview_url": previewUrl, "title": title, "width": width, "height": height, "sticker": sticker]) }
 }
 
 struct Reply: Hashable, Sendable {
@@ -575,9 +594,12 @@ struct Features: Hashable, Sendable {
     var pins = false
     var shared = false
     var search = false
+    var stickers = false
+    var contacts = false
 
     init() {}
     init(_ j: JSON) {
+        stickers = j.b("stickers"); contacts = j.b("contacts")
         pins = j.b("pins"); shared = j.b("shared"); search = j.b("search")
         dm = j.b("dm"); gifs = j.b("gifs"); transcripts = j.b("transcripts"); people = j.b("people")
         maxBytes = j.io("maxBytes") ?? 25 * 1024 * 1024

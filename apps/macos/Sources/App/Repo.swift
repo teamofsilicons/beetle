@@ -383,8 +383,10 @@ final class Repo {
         Task {
             guard owner == signIn else { return }
             do {
-                try await api.post("/api/chat-invitations/\(inv.kind)/\(inv.invitationId.enc)/\(how)")
+                let said = try await api.post("/api/chat-invitations/\(inv.kind)/\(inv.invitationId.enc)/\(how)")
                 guard owner == signIn else { return }
+                // Someone who is not in their contacts: they may be saved now.
+                if said["contact"].isObject { Contacts.offer(Who(said["contact"])) }
                 await loadInbox()
                 await loadRail()
             } catch {
