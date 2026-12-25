@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Default DNA</title>
+<style>
+@font-face { font-family: Allo; src: url(AlloVariable.woff2) format("woff2"); font-weight: 100 900; }
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { display: flex; font: 15px/1.5 Allo, system-ui, sans-serif; color: #1b1b1b; background: #fff; }
+button { font: inherit; color: inherit; cursor: pointer; }
+:focus-visible { outline: 2px solid #3460f0; outline-offset: 1px; }
+nav { width: 280px; flex: none; overflow-y: auto; background: #fafafa; border-right: 1px solid #ebebeb; padding: 16px 10px 24px; }
+h1 { margin: 0 8px; font-size: 20px; letter-spacing: -.02em; }
+nav h2 { margin: 18px 8px 4px; font-size: 12px; font-weight: 500; color: #737373; }
+nav button { display: flex; align-items: center; width: 100%; gap: 8px; padding: 7px 8px; border: 0; border-radius: 6px; background: none; text-align: left; }
+nav button:hover { background: #f1f1f1; }
+nav button[aria-current="true"] { background: #1b1b1b; color: #fff; }
+nav button span { flex: 1; min-width: 0; }
+nav button i { width: 7px; height: 7px; border-radius: 9px; background: #3460f0; visibility: hidden; }
+nav button.changed i { visibility: visible; }
+nav button[aria-current="true"] i { background: #fff; }
+main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+header { display: flex; align-items: center; gap: 10px; padding: 14px 20px; border-bottom: 1px solid #ebebeb; }
+header div { flex: 1; min-width: 0; }
+header b { font-size: 17px; font-weight: 600; }
+header p { margin: 0; color: #737373; font-size: 13px; }
+.b { flex: none; height: 36px; padding: 0 14px; border: 1px solid #ebebeb; border-radius: 6px; background: #fff; font-weight: 500; }
+.b.main { background: #1b1b1b; border-color: #1b1b1b; color: #fff; }
+.b:disabled { opacity: .4; cursor: default; }
+textarea { flex: 1; width: 100%; min-height: 0; padding: 20px; border: 0; outline: 0; resize: none; font: 14px/1.65 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: inherit; background: #fff; tab-size: 4; }
+footer { display: flex; gap: 14px; padding: 8px 20px; border-top: 1px solid #ebebeb; color: #737373; font-size: 13px; }
+footer span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bad { color: #b3261e; }
+@media (max-width: 720px) { body { flex-direction: column; } nav { width: 100%; max-height: 36vh; border-right: 0; border-bottom: 1px solid #ebebeb; } header { flex-wrap: wrap; } header div { flex-basis: 100%; } }
+</style></head>
+<body>
+<nav aria-label="Files"><h1>Default DNA</h1><div id="files"></div></nav>
+<main>
+  <header><div><b id="title"></b><p id="about"></p></div><button class="b" id="back" type="button">Back to default</button><button class="b main" id="zip" type="button">Download zip</button></header>
+  <textarea id="text" spellcheck="true" aria-labelledby="title" aria-describedby="about"></textarea>
+  <footer><span id="path"></span><span id="words"></span><span id="saved" role="status"></span></footer>
+</main>
+<script src="fflate.js"></script>
+<script>
+const KEY = 'beetle-default-dna:';
+const $ = (id) => document.getElementById(id);
+const get = (p) => { const v = localStorage.getItem(KEY + p); return v === null ? data.texts[p] : v; };
+const changed = (p) => get(p) !== data.texts[p];
+let data, now, before = null;
+const files = () => data.groups.flatMap((g) => g.files);
+function put(p, text) {
+  try {
+    if (text === data.texts[p]) localStorage.removeItem(KEY + p); else localStorage.setItem(KEY + p, text);
+    $('saved').className = ''; $('saved').textContent = 'Saved in this browser';
+  } catch { $('saved').className = 'bad'; $('saved').textContent = 'Not saved. Download the zip now.'; }
+}
+function marks() {
+  for (const b of document.querySelectorAll('nav button')) { b.classList.toggle('changed', changed(b.dataset.path)); b.setAttribute('aria-current', String(b.dataset.path === now)); b.title = changed(b.dataset.path) ? 'Changed' : ''; }
+  $('back').disabled = !changed(now) && before === null;
+  $('back').textContent = before !== null ? 'Undo' : 'Back to default';
+  const n = $('text').value.trim(); $('words').textContent = `${n ? n.split(/\s+/).length : 0} words`;
+}
+function open(p) {
+  now = p; before = null; const f = files().find((x) => x.path === p);
+  $('title').textContent = f.title; $('about').textContent = f.about; $('path').textContent = p; $('text').value = get(p); $('text').scrollTop = 0; $('saved').textContent = '';
+  try { localStorage.setItem(KEY + '@open', p); } catch {}
+  marks();
+}
+$('text').addEventListener('input', () => { before = null; put(now, $('text').value); marks(); });
+$('text').addEventListener('keydown', (e) => { if ((e.metaKey || e.ctrlKey) && e.key === 's') { e.preventDefault(); put(now, $('text').value); } });
+$('back').addEventListener('click', () => {
+  if (before !== null) { const t = before; before = null; put(now, t); } else { before = get(now); put(now, data.texts[now]); }
+  $('text').value = get(now); marks();
+});
+$('zip').addEventListener('click', () => {
+  const list = files().map((f) => f.path);
+  const out = Object.fromEntries(list.map((p) => [p, fflate.strToU8(get(p))]));
+  out['changed.txt'] = fflate.strToU8(list.filter(changed).join('\n') + '\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([fflate.zipSync(out)], { type: 'application/zip' }));
+  a.download = `beetle-dna-${new Date().toISOString().slice(0, 10)}.zip`; document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  $('saved').className = ''; $('saved').textContent = 'Zip downloaded';
+});
+addEventListener('storage', (e) => { if (e.key?.startsWith(KEY) && e.key === KEY + now) $('text').value = get(now); marks(); });   // the same page in another tab
+fetch('data.json', { cache: 'no-store' }).then((r) => r.json()).then((d) => {
+  data = d;
+  for (const g of data.groups) {
+    const h = document.createElement('h2'); h.textContent = g.name; $('files').append(h);
+    for (const f of g.files) { const b = document.createElement('button'); b.type = 'button'; b.dataset.path = f.path; const s = document.createElement('span'); s.textContent = f.title; b.append(s, document.createElement('i')); b.onclick = () => { open(f.path); $('text').focus(); }; $('files').append(b); }
+  }
+  const last = localStorage.getItem(KEY + '@open'); open(files().some((f) => f.path === last) ? last : files()[0].path);
+});
+</script></body></html>
