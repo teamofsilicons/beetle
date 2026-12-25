@@ -23,7 +23,9 @@ version=${1:?Give the version, such as 1.0.0}; build=${2:?Give the build number}
 [[ $version =~ ^[0-9]+(\.[0-9]+){1,2}$ && $build =~ ^[1-9][0-9]*$ ]] || { echo "A version is like 1.0.0, a build number like 12." >&2; exit 1; }
 last=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["versionCode"])' "$root/web/macos/version.json" 2>/dev/null || echo 0)
 [ "$build" -gt "$last" ] || { echo "Build $last is out already: apps only take a higher number." >&2; exit 1; }
-out=$(mktemp -d "${TMPDIR:-/tmp}/beetle-mac.XXXXXX"); trap 'rm -rf "$out"' EXIT
+# BEETLE_MAC_OUT keeps what is built in a folder of yours, so a second try is quick.
+if [ -n "${BEETLE_MAC_OUT:-}" ]; then out=$BEETLE_MAC_OUT; mkdir -p "$out"; rm -rf "$out/Beetle.xcarchive" "$out/dmg" "$out/Beetle.dmg" "$out/app.zip"
+else out=$(mktemp -d "${TMPDIR:-/tmp}/beetle-mac.XXXXXX"); trap 'rm -rf "$out"' EXIT; fi
 
 echo "== build"
 xcodebuild -quiet -project "$here/Beetle.xcodeproj" -scheme Beetle -configuration Release -destination 'generic/platform=macOS' \
@@ -35,10 +37,12 @@ ditto "$(ls -d "$out"/Beetle.xcarchive/Products/Applications/*.app | head -1)" "
 
 echo "== signature"
 codesign --verify --deep --strict "$app"
-say() { codesign -d --verbose=4 "$1" 2>&1; }
-say "$app" | grep -q "TeamIdentifier=$team" && say "$app" | grep -q "flags=.*runtime" && say "$app" | grep -q "^Timestamp=" || { echo "Not signed as Apple wants it." >&2; exit 1; }
-if codesign -d --entitlements - --xml "$app" 2>/dev/null | grep -q get-task-allow; then echo "This is a build for debugging: Apple refuses it." >&2; exit 1; fi
-lipo -archs "$app/Contents/MacOS/"* | grep -q x86_64 && lipo -archs "$app/Contents/MacOS/"* | grep -q arm64 || { echo "Not built for both kinds of Mac." >&2; exit 1; }
+signed=$(codesign -d --verbose=4 "$app" 2>&1); rights=$(codesign -d --entitlements - --xml "$app" 2>/dev/null || true); kinds=$(lipo -archs "$app/Contents/MacOS/Beetle")
+for want in "TeamIdentifier=$team" 'flags=.*runtime' '^Timestamp='; do
+  grep -q -- "$want" <<< "$signed" || { echo "Not signed as Apple wants it: no $want in" >&2; grep -E "Identifier|flags|Timestamp|Authority|Signed" <<< "$signed" >&2; exit 1; }
+done
+if grep -q get-task-allow <<< "$rights"; then echo "This is a build for debugging: Apple refuses it." >&2; exit 1; fi
+[[ $kinds == *x86_64* && $kinds == *arm64* ]] || { echo "Not built for both kinds of Mac: $kinds" >&2; exit 1; }
 min=$(/usr/libexec/PlistBuddy -c 'Print LSMinimumSystemVersion' "$app/Contents/Info.plist")
 
 ask() { # FILE: Apple's check, with its reasons when it refuses
