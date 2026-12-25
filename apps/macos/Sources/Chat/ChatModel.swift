@@ -136,7 +136,6 @@ final class ChatModel {
         return m
     }
 
-    /// Signed out: nothing of the carbon's chats stays.
     /// The outbox sent, or gave up on, one of a chat's waiting messages: a model of that chat, on screen or not, knows.
     static func changed(_ key: String, _ nonce: String) {
         guard let m = known[key], m.owner == SessionStore.shared.owner, let i = m.outbox.firstIndex(where: { $0.nonce == nonce }) else { return }
@@ -146,6 +145,7 @@ final class ChatModel {
     /// Off the screen, what waits here may have changed on the disk, which every change of the chat's own is in at once.
     private func reread() { if tasks.isEmpty, owner == SessionStore.shared.owner { outbox = drafts.outbox(key) } }
 
+    /// Signed out: nothing of the carbon's chats stays.
     static func forgetAll() {
         for m in known.values { m.stop() }
         known = [:]
@@ -1113,9 +1113,17 @@ final class ChatModel {
             }
             return
         }
+        // One after another, as they were written. Only one whose files are still on their way is overtaken.
+        let before = outbox.prefix { $0.nonce != o.nonce }.last { sending[$0.nonce] != nil }.flatMap { sending[$0.nonce] }
         sending[o.nonce] = Task { [weak self] in
+            await before?.value
             guard let self, let owner = self.owner else { return }
             defer { self.sending[o.nonce] = nil }
+            if !Task.isCancelled, owner == SessionStore.shared.owner, self.outbox.prefix(while: { $0.nonce != o.nonce }).contains(where: \.waiting) {
+                self.mark(o.nonce, waiting: true, failed: false)
+                Outbox.later()
+                return
+            }
             var tries = 0
             while !Task.isCancelled && owner == SessionStore.shared.owner {
                 do {

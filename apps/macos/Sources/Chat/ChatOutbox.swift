@@ -60,7 +60,9 @@ enum Outbox {
         guard Beetle.repo.signedIn, waiting else { return }
         again?.cancel()
         again = Task {
-            let waits = await flush()
+            var waits = await flush()
+            // One more came to wait while those went.
+            if !waits, waiting, !Task.isCancelled { waits = await flush() }
             guard waits, !Task.isCancelled else { tries = 0; return }
             // Still no way through: tried again, a little later each time.
             tries += 1
@@ -69,7 +71,8 @@ enum Outbox {
         }
     }
 
-    /// Tries each waiting message once. True when something still waits for a better moment (no
+    /// Tries each waiting message once, a chat's in the order they were written: when one can't go, those after
+    /// it wait with it. True when something still waits for a better moment (no
     /// connection after all, or Beetle busy); a message Beetle refuses is marked not sent instead.
     @discardableResult
     static func flush() async -> Bool {
@@ -82,7 +85,7 @@ enum Outbox {
                     guard owner == SessionStore.shared.owner else { return false }
                     // With files that never reached Beetle: its chat sends those first, then it.
                     if !ChatModel.ready(o) {
-                        if await ChatModel.of(key).resend(o.nonce) { again = true }
+                        if await ChatModel.of(key).resend(o.nonce) { again = true; break }
                         continue
                     }
                     do {
@@ -95,10 +98,9 @@ enum Outbox {
                     } catch {
                         guard owner == SessionStore.shared.owner else { return false }
                         let e = error as? ApiError ?? .unreachable
-                        if e.offline || e.status >= 500 { again = true } else {
-                            Beetle.drafts.update(key, o.nonce) { var x = $0; x.waiting = false; x.failed = true; return x }
-                            ChatModel.changed(key, o.nonce)
-                        }
+                        if e.offline || e.status >= 500 { again = true; break }
+                        Beetle.drafts.update(key, o.nonce) { var x = $0; x.waiting = false; x.failed = true; return x }
+                        ChatModel.changed(key, o.nonce)
                     }
                 }
             }
