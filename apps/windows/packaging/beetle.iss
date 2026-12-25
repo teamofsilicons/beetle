@@ -1,5 +1,5 @@
 ; Beetle for this Windows account: no administrator, nothing in the system's own folders.
-; iscc /DVersion=1.0.0 /DSource=<published folder> /DOut=<folder> /DArch=x64 beetle.iss
+; iscc /DVersion=1.0.0 /DSource=<published folder> /DOut=<folder> /DArch=x64 /DWeb=<MicrosoftEdgeWebview2Setup.exe> beetle.iss
 #ifndef Arch
   #define Arch "x64"
 #endif
@@ -38,6 +38,7 @@ RestartApplications=no
 
 [Files]
 Source: "{#Source}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#Web}"; DestDir: "{tmp}"; DestName: "webview2.exe"; Flags: deleteafterinstall; Check: NeedsWeb
 
 [InstallDelete]
 ; What an older version left behind.
@@ -50,16 +51,34 @@ Name: "{userprograms}\Beetle"; Filename: "{app}\Beetle.exe"
 Filename: "{app}\Beetle.exe"; Description: "Open Beetle"; Flags: nowait postinstall skipifsilent
 ; Beetle updating itself: /SILENT /update=1
 Filename: "{app}\Beetle.exe"; Flags: nowait; Check: Updating
+; WebView2 shows documents inside Beetle. It fetches itself from Microsoft, for this account only and without asking for an
+; administrator. Without the internet nothing comes, and Beetle works all the same: documents open in other programs.
+Filename: "{tmp}\webview2.exe"; Parameters: "/silent /install"; StatusMsg: "Getting WebView2 from Microsoft, to show documents..."; Check: NeedsWeb
 
 [UninstallRun]
 Filename: "{app}\Beetle.exe"; Parameters: "--goodbye"; RunOnceId: "goodbye"; Flags: runhidden waituntilterminated
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{localappdata}\Beetle"
+Type: filesandordirs; Name: "{localappdata}\Beetle web view"
 Type: filesandordirs; Name: "{%USERPROFILE}\AppData\LocalLow\Beetle"
 
 [Code]
 function Updating: Boolean;
 begin
   Result := ExpandConstant('{param:update|0}') = '1';
+end;
+
+{ Where Microsoft says to look: its version, for the whole PC or for this account. }
+function HasWeb(Root: Integer): Boolean;
+var
+  Version: String;
+begin
+  Result := RegQueryStringValue(Root, 'Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}', 'pv', Version)
+    and (Version <> '') and (Version <> '0.0.0.0');
+end;
+
+function NeedsWeb: Boolean;
+begin
+  Result := not HasWeb(HKLM32) and not HasWeb(HKCU);
 end;

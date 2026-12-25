@@ -1,14 +1,15 @@
 # Beetle for Windows
 
-A native Windows app: .NET 8 and WPF, no web view. Sign in with the browser, chat, make silicons, take
-calls, and let a silicon work on this PC when you allow it.
+A native Windows app: .NET 8 and WPF. Sign in with the browser, chat, make silicons, take calls, and let a
+silicon work on this PC when you allow it. Its one web view shows documents: Beetle's own viewer page, under a
+native bar.
 
 | Folder | What it is |
 | --- | --- |
 | `Beetle.Core` | Everything that is not Windows: Beetle's API, models, live events, drafts and the outbox, calls, the rules for jobs and permissions, terminal screens, and what a silicon's `standard` interface (`docs/standard-interface.md`) and widgets say. Plain `net8.0`. |
 | `Beetle.Core.Tests` | Its tests. They run on any computer. |
 | `Beetle.App` | The app (`Beetle.exe`). `Ui` has the look, `Talk` the chats, `Views` the pages, `Sys` what is asked of Windows. |
-| `Beetle.App.Tests` | What only Windows can prove: the limits a silicon's programs run in, terminals, other apps' windows, and a silicon's panels as they are drawn. |
+| `Beetle.App.Tests` | What only Windows can prove: the limits a silicon's programs run in, terminals, other apps' windows, a silicon's panels as they are drawn, and documents in their window. |
 | `packaging` | The setup and its checksums (`pack.ps1`), and the proof on a build machine (`prove.ps1`). |
 
 ## Build and test
@@ -20,14 +21,34 @@ dotnet test Beetle.App.Tests           # Windows, not as administrator
 dotnet run --project Beetle.App        # Windows
 ```
 
-Three of the Core tests want a real dev server on this machine and are skipped without one: set `BEETLE_LIVE` to its
-address and `BEETLE_LIVE_DATA` to its data folder. They sign in, make a silicon and talk to it, let it add buttons and
+Four of the Core tests want a real dev server on this machine and are skipped without one: set `BEETLE_LIVE` to its
+address and `BEETLE_LIVE_DATA` to its data folder. They sign in, make a silicon and talk to it, take a ticket for the viewer, let it add buttons and
 panels to its chat and hear their taps, and let it use this "PC" as far as it is allowed.
 `fixtures/standard-interface.md` is a copy of `docs/standard-interface.md`: take the new one when that page changes.
 
 `BEETLE_SERVER` points the app at another Beetle (`http://127.0.0.1:4747` for a dev server) and
 `BEETLE_HOME` keeps its files somewhere else than `%LOCALAPPDATA%\Beetle`.
 `Beetle.exe --shots <folder>` walks through every page against a local dev server and keeps a picture of each.
+
+## Documents
+
+Briefcase files and folders, Write, Calc and Present links, PDFs and files from a chat open in a window of their own
+(`Talk/OpenWindow.cs`). In it is Beetle's viewer page (`/open/`, `docs/open-natively.md`) in WebView2; the bar is drawn from
+what the page says of itself.
+
+- **Signing it in.** Each window gets a store of its own, in private and gone with it, and a ticket that works once
+  (`POST /api/open/ticket`). The app gives the web view nothing else: the cookie it then has is Beetle's answer to the ticket,
+  which no page can read, and it goes with the window.
+- **Who is listened to.** Only the viewer page itself, on this Beetle's address. A file somebody sent is drawn in a frame
+  inside it, and a frame is not heard. The web view loads the viewer and nothing else.
+- **What stays outside.** An app you said no to opens on its website, with nothing fetched first. "Open with another
+  program" and "Open in browser" are in the menus. Programs are saved, never started.
+- **No WebView2?** Windows 11 and nearly every Windows 10 have it. The setup carries Microsoft's small installer (about
+  2 MB) and runs it only where it is missing: it fetches the rest from Microsoft, for this account, without an
+  administrator. Without it documents open in other programs and the browser, and Beetle says once where to get it.
+
+`Beetle.Core.Tests/fixtures/open-said.jsonl` is what the real page said, taken down by
+`node Beetle.Core.Tests/viewer/said.mjs <a checkout of Beetle>`: do it again when `web/open` changes.
 
 ## A new version
 
