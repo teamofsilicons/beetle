@@ -4,4 +4,7 @@
     <RootNamespace>Beetle.Core</RootNamespace>
     <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
   </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Livekit.Rtc.Dotnet" Version="1.0.0" />
+  </ItemGroup>
 </Project>

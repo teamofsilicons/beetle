@@ -359,6 +359,7 @@ public class CallTests
         public event Action<bool>? Speaking;
         public List<string> Did { get; } = [];
         public bool Mic = true;
+        public ICallSight? Sight => null;
         public Task<bool> Join(MediaGrant grant, bool muted) { Did.Add("join " + grant.Token); return Task.FromResult(Mic); }
         public Task Leave() { Did.Add("leave"); return Task.CompletedTask; }
         public void Mute(bool on) => Did.Add("mute " + on);

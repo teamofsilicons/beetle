@@ -379,9 +379,9 @@ public sealed record HomeView(bool Ready, bool StandIn, List<Provider> Providers
 
 // ---------- calls ----------
 
-public sealed record MediaGrant(string Url, string Token)
+public sealed record MediaGrant(string Url, string Token, string Identity = "")
 {
-    public MediaGrant(J j) : this(j.S("url"), j.S("token")) { }
+    public MediaGrant(J j) : this(j.S("url"), j.S("token"), j.S("identity")) { }
 }
 
 public sealed record RingAccount(string? Uuid, string Id, string? Kind, string? DisplayName, string? PfpUrl)
@@ -397,20 +397,59 @@ public sealed record RingInvitation(string Id, RingAccount? From, RingAccount? T
     public RingInvitation(J j) : this(j.S("invitation_id"), j.Opt("from", x => new RingAccount(x)), j.Opt("to", x => new RingAccount(x)), j.S("state")) { }
 }
 
-public sealed record RingCall(string RingId, string State, string? AnsweredAt, string? EndReason, RingAccount? CreatedBy, List<(RingAccount Account, string State)> Participants, List<RingInvitation> Invitations)
+/// <summary>Somebody on a call. <paramref name="Identity"/>: what they are called in its room, where their camera is.</summary>
+public sealed record RingPerson(RingAccount Account, string State, string Identity);
+
+public sealed record RingCall(string RingId, string State, string? AnsweredAt, string? EndReason, RingAccount? CreatedBy, List<RingPerson> Participants, List<RingInvitation> Invitations)
 {
+    /// <summary>It began with video, or somebody turned a camera on. Null: this Ring has no video.</summary>
+    public bool? Video { get; init; }
+
+    /// <summary>Who else is on it now. <paramref name="me"/>: this Beetle in the room, "carbon:uuid:device", which tells the person's own entry on another device too.</summary>
+    public List<Other> Others(string me)
+    {
+        var uuid = me.Split(':') is { Length: > 1 } parts ? parts[1] : "";
+        var o = new List<Other>();
+        foreach (var p in Participants)
+        {
+            if (p.State != "joined" || p.Account.Key.Length == 0 || (uuid.Length > 0 && p.Account.Uuid == uuid) || (me.Length > 0 && p.Identity == me) || o.Any(x => x.Key == p.Account.Key)) continue;
+            o.Add(new Other(p.Account.Key, p.Identity, p.Account.Who));
+        }
+        return o;
+    }
+
     public RingCall(J j) : this(j.S("ringid"), j.S("state"), j.So("answered_at"), j.So("end_reason"), j.Opt("created_by", x => new RingAccount(x)),
-        j.List("participants", x => (new RingAccount(x["account"]), x.S("state"))), j.List("invitations", x => new RingInvitation(x))) { }
+        j.List("participants", x => new RingPerson(new RingAccount(x["account"]), x.S("state"), x.S("media_identity"))), j.List("invitations", x => new RingInvitation(x))) => Video = j["video"].Flag;
+}
+
+public sealed record Other(string Key, string Identity, Who Who);
+
+/// <summary>One of the person's devices that a call can be on: a Beetle, or Silicon Ring's own app.</summary>
+public sealed record RingDevice(string Id, string? Name, string? Platform, string App, bool Reachable)
+{
+    public RingDevice(J j) : this(j.S("id"), j.Said("name"), j.Said("platform"), j.Said("app") ?? "Ring", j.B("reachable")) { }
+    public string Called => Name ?? App;
+    public string Label => App == "Ring" ? $"{Name ?? "Ring"} · Ring" : Called;
+    public string Icon => Platform switch { "ios" or "android" => "device-mobile", "ipados" => "device-tablet", "macos" => "laptop", "windows" or "linux" => "desktop", "web" => "browser", _ => "devices" };
+}
+
+/// <summary>A call sent from one of the person's devices to another, which has a minute to take it (server/oncall.js).</summary>
+public sealed record CallOffer(string RingId, Who With, bool Group, List<Who> Others, bool Video, RingDevice From, RingDevice To, int? ExpiresInMs)
+{
+    public CallOffer(J j) : this(j.S("ringid"), j.Opt("with", x => new Who(x)) ?? new Who("", "Your call"), j.B("group"), j.List("others", x => new Who(x)), j.B("video"), new RingDevice(j["from"]), new RingDevice(j["to"]), j.Io("expires_in_ms")) { }
 }
 
 /// <summary>A call the carbon is on somewhere (server/oncall.js), and which Beetle has it.</summary>
 public sealed record OnCall(string RingId, Who With, bool Group, List<Who> Others, string? Device, string? Client)
 {
-    public OnCall(J j) : this(j.S("ringid"), j.Opt("with", x => new Who(x)) ?? new Who("", ""), j.B("group"), j.List("others", x => new Who(x)), j["device"].Said("name") ?? j.Said("device"), j.Said("client")) { }
+    /// <summary>It is on this very PC: Beetle was started again while it was on.</summary>
+    public bool Here { get; init; }
+    public OnCall(J j) : this(j.S("ringid"), j.Opt("with", x => new Who(x)) ?? new Who("", ""), j.B("group"), j.List("others", x => new Who(x)), j["device"].Said("name") ?? j["device"].Said("app") ?? j.Said("device"), j.Said("client")) => Here = j.B("here");
 }
 
 /// <summary>A call ringing this carbon, as Beetle's feed says it (server/ringing.js).</summary>
 public sealed record Ringing(string RingId, string? Invitation, int? ExpiresInMs, Who From, bool Group, List<Who> Others)
 {
-    public Ringing(J j) : this(j.S("ringid"), j.So("invitation"), j.Io("expires_in_ms"), j.Opt("from", x => new Who(x)) ?? new Who("", ""), j.B("group"), j.List("others", x => new Who(x))) { }
+    public bool Video { get; init; }
+    public Ringing(J j) : this(j.S("ringid"), j.So("invitation"), j.Io("expires_in_ms"), j.Opt("from", x => new Who(x)) ?? new Who("", ""), j.B("group"), j.List("others", x => new Who(x))) => Video = j.B("video");
 }
