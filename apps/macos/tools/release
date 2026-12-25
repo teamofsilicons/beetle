@@ -55,7 +55,10 @@ ditto -c -k --keepParent "$app" "$out/app.zip"; ask "$out/app.zip"; xcrun staple
 echo "== disk image, and Apple's check of it"
 ln -s /Applications "$out/dmg/Applications"
 hdiutil create -quiet -volname Beetle -srcfolder "$out/dmg" -fs APFS -format ULFO "$out/Beetle.dmg"
-codesign --sign "$who" --timestamp "$out/Beetle.dmg"; ask "$out/Beetle.dmg"; xcrun stapler staple -q "$out/Beetle.dmg"
+codesign --sign "$who" --timestamp "$out/Beetle.dmg"
+# A copy goes on from here: a helper of macOS can keep hold of the image it just made, and Apple's tool then waits for it for ever.
+cp "$out/Beetle.dmg" "$out/copy.dmg"; mv -f "$out/copy.dmg" "$out/Beetle.dmg"
+ask "$out/Beetle.dmg"; xcrun stapler staple -q "$out/Beetle.dmg"
 spctl --assess --type open --context context:primary-signature "$out/Beetle.dmg" && spctl --assess --type execute "$app"
 
 mkdir -p "$root/web/macos"
