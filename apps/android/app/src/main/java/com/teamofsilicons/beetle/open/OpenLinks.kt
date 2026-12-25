@@ -31,7 +31,7 @@ data class OpenCard(
     val icon: String = "link",
     val title: String = "",
     val sub: String = "",
-    /** A picture for it (a deck's first slide): a path on this Beetle. */
+    /** A picture for it: a path on this Beetle. */
     val thumb: String? = null,
     /** A Silicon DM chat or person, or a Ring call. */
     val id: String? = null,
@@ -100,6 +100,8 @@ fun OpenBar.plan(room: Int = 3, drawable: (String) -> Boolean = { true }): BarPl
 }
 
 sealed interface OpenMessage {
+    /** "Sign in again", for an app the sign-in does not have yet. */
+    data object SignIn : OpenMessage
     /** `ready` and `title`: the bar as it is now ([from] is what the bar was). */
     data class Bar(val ready: Boolean, private val said: JsonObject) : OpenMessage {
         fun over(from: OpenBar): OpenBar = from.copy(
@@ -136,7 +138,7 @@ sealed interface OpenMessage {
 object OpenLinks {
     internal val ICON = Regex("^[a-z0-9-]{1,40}$")
     internal val ACTION = Regex("^[\\w-]{1,40}$")
-    private val SERVICE = Regex("^https://(?:write|calc|present|dm)\\.teamofsilicons\\.com/.", RegexOption.IGNORE_CASE)
+    private val SERVICE = Regex("^https://(?:write|calc|dm)\\.teamofsilicons\\.com/.", RegexOption.IGNORE_CASE)
     private val BRIEFCASE = Regex("^https://(?:briefcase\\.teamofsilicons\\.com/|api\\.briefcase\\.teamofsilicons\\.com/api/v1/(?:public|paths)/).", RegexOption.IGNORE_CASE)
     private val CALL = Regex("^https://ring\\.teamofsilicons\\.com/call\\?", RegexOption.IGNORE_CASE)
     private val FILE = Regex("^https?://[^/]+/[^?#]*\\.[a-z0-9]{1,8}(?:[?#]|$)", RegexOption.IGNORE_CASE)
@@ -161,7 +163,7 @@ object OpenLinks {
 
     /**
      * What Beetle may show itself, told from the address alone (`opensHere` in web/tab/tab.js):
-     * Briefcase, Write, Calc, Present, a chat on Silicon DM, a file by its ending; and here also a
+     * Briefcase, Write, Calc, a chat on Silicon DM, a file by its ending; and here also a
      * Ring call and a chat of this Beetle. Beetle has the last word: its card says `how`.
      */
     fun opensHere(link: String, base: String): Boolean {
@@ -249,6 +251,7 @@ object OpenLinks {
             "copy" -> OpenMessage.Copy(s("text", 100_000))
             "link" -> s("href").takeIf { it.isNotEmpty() }?.let { OpenMessage.Link(it) }
             "close" -> OpenMessage.Close
+            "signin" -> OpenMessage.SignIn
             "changed" -> OpenMessage.Changed
             "piece" -> OpenMessage.Piece(s("key", 40), o.str("data") ?: "", o.bool("done"), o.bool("failed"))
             else -> null

@@ -58,12 +58,18 @@ object Outbox {
     val progress = mutableStateMapOf<String, Upload>()
 
     private val jobs = HashMap<String, Job>()
+    /**
+     * Those that go in turn, after what was written before them in their chat: after a break they would all go at
+     * the same moment, and arrive as it happens. Their files go up meanwhile. With a connection all along, words
+     * don't wait for a long video.
+     */
+    private val inTurn = HashSet<String>()
     private val uploads = mutableMapOf<String, Deferred<Attachment>>()
 
     /** What Beetle's chat route takes for [o] (server/routes-chat.js). */
     fun body(o: Outgoing): JsonObject = json(
         "text" to o.text,
-        "attachments" to JsonArray(o.attachments.map { a -> if (a.gif != null) json("gif" to a.gif.encode()) else json("ref" to a.ref) }),
+        "attachments" to JsonArray(o.attachments.map { a -> when { a.gif != null -> json("gif" to a.gif.encode()); a.sticker != null -> json("sticker" to json("id" to a.sticker.id)); else -> json("ref" to a.ref) } }),
         "reply_to" to o.replyTo,
         "nonce" to o.nonce,
         "model" to o.model,
@@ -93,14 +99,17 @@ object Outbox {
         if (!Beetle.drafts.saveOutbox(key, items(key) + batch)) return false
         changed.tryEmit(key)
         Shortcuts.used(Beetle.app, key)
-        batch.forEach { start(key, it.nonce) }
+        // What still waits for a connection is tried again first, and this goes behind it.
+        if (held(key)) go(key) else batch.forEach { start(key, it.nonce) }
+        later(Beetle.app, fresh = true)   // the app closed before it went: it still goes, without being opened again
         return true
     }
 
-    /** Sends [nonce] of [key] unless it is being sent already. */
-    fun start(key: String, nonce: String): Job {
+    /** Sends [nonce] of [key] unless it is being sent already. With [turn], after what was written before it. */
+    fun start(key: String, nonce: String, turn: Boolean = false): Job {
+        if (turn) inTurn += nonce
         jobs[nonce]?.takeIf { it.isActive }?.let { return it }
-        val job = Beetle.scope.launch { try { run(key, nonce) } finally { if (jobs[nonce] === coroutineContext[Job]) jobs.remove(nonce) } }
+        val job = Beetle.scope.launch { try { run(key, nonce) } finally { if (jobs[nonce] === coroutineContext[Job]) jobs.remove(nonce); inTurn -= nonce } }
         if (job.isActive) jobs[nonce] = job
         return job
     }
@@ -127,8 +136,9 @@ object Outbox {
     /** The app started (or signed in): whatever was on its way when it last closed goes now, and files nothing refers to are cleared out. */
     fun resume() {
         DraftSync.resume()
-        for (key in Beetle.drafts.outboxKeys()) for (o in items(key)) {
-            if (!o.failed) start(key, o.nonce)
+        Changes.resume()
+        for (key in Beetle.drafts.outboxKeys()) items(key).filter { !it.failed }.let { all ->
+            all.forEach { start(key, it.nonce, turn = all.size > 1 || it.waiting) }
         }
         Beetle.scope.launch(Dispatchers.IO) { runCatching { Locals.sweep(Beetle.app, Beetle.drafts.keptFiles()) } }
     }
@@ -142,6 +152,12 @@ object Outbox {
             try {
                 val ready = upload(key, o)
                 if (owner != Beetle.store.current) return
+                if (nonce in inTurn) {
+                    val before = items(key).takeWhile { it.nonce != nonce }.filter { !it.failed }.map { it.nonce }
+                    val turn = afterThose(before, { jobs[it]?.join() }, { n -> item(key, n)?.waiting == true })
+                    if (owner != Beetle.store.current) return
+                    if (!turn) { waits(key, nonce); return }
+                }
                 val e = Beetle.api.post(route, body(ready)).decode<Entry>()
                 if (owner != Beetle.store.current) return
                 // Its own pictures stay drawn from the phone's copies: nothing blinks as the message settles.
@@ -158,13 +174,10 @@ object Outbox {
                 if (err == null) Log.w("BeetleOutbox", "Could not send a message", e)
                 tries++
                 // Offline, or Beetle busy: tried again a few times; anything else is the message's own trouble.
-                val soft = err != null && (err.offline || err.status >= 500)
+                val soft = err != null && Pending.soft(err)
+                if (soft) inTurn += nonce
                 if (soft && tries < 4) { delay(1500L * tries); continue }
-                if (soft) {
-                    // No connection (or Beetle busy): it waits, and goes by itself once it can.
-                    update(key, nonce) { it.copy(waiting = true, failed = false, error = null) }
-                    later(Beetle.app)
-                } else {
+                if (soft) waits(key, nonce) else {
                     update(key, nonce) { it.copy(failed = true, waiting = false, error = err?.saying ?: "It couldn’t be sent.") }
                 }
                 return
@@ -172,11 +185,17 @@ object Outbox {
         }
     }
 
+    /** No connection (or Beetle busy): it waits, and goes by itself once it can. */
+    private fun waits(key: String, nonce: String) {
+        update(key, nonce) { it.copy(waiting = true, failed = false, error = null) }
+        later(Beetle.app)
+    }
+
     /** Puts up each file of [o] Beetle does not have yet, saving as it goes; answers [o] with all of them up. */
     private suspend fun upload(key: String, o: Outgoing): Outgoing {
         var cur = o
         for ((i, a) in o.attachments.withIndex()) {
-            if (a.ref != null || a.gif != null) continue
+            if (a.ref != null || a.gif != null || a.sticker != null) continue
             val up = uploadFile(key, a)
             cur = cur.copy(attachments = cur.attachments.toMutableList().also { it[i] = up })
             update(key, o.nonce) { it.copy(attachments = cur.attachments) }
@@ -221,13 +240,16 @@ object Outbox {
         return job.await()
     }
 
-    /** Sends what waits as soon as there is a connection (now, if there is one). */
-    fun later(context: Context) {
+    /**
+     * Sends what waits as soon as there is a connection (now, if there is one). [fresh]: something new was
+     * said, which does not wait out the pause an older one had come to.
+     */
+    fun later(context: Context, fresh: Boolean = false) {
         val work = OneTimeWorkRequestBuilder<OutboxWorker>()
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+            .setBackoffCriteria(BackoffPolicy.LINEAR, 10, TimeUnit.SECONDS)
             .build()
-        runCatching { WorkManager.getInstance(context).enqueueUniqueWork(WORK, ExistingWorkPolicy.KEEP, work) }
+        runCatching { WorkManager.getInstance(context).enqueueUniqueWork(WORK, if (fresh) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP, work) }
     }
 
     fun cancel(context: Context) {
@@ -236,6 +258,7 @@ object Outbox {
         jobs.clear()
         uploads.clear()
         progress.clear()
+        Changes.cancel()
         runCatching { WorkManager.getInstance(context).cancelUniqueWork(WORK) }
     }
 
@@ -247,18 +270,45 @@ object Outbox {
      * connection after all, or Beetle busy); a message Beetle refuses is marked not delivered instead.
      */
     suspend fun flush(): Boolean = withContext(Dispatchers.Main.immediate) {
-        for (key in Beetle.drafts.outboxKeys()) for (o in items(key).filter { it.waiting }) {
-            update(key, o.nonce) { it.copy(waiting = false) }
-            start(key, o.nonce).join()
-        }
+        // One sent while these go is waited for too: nothing is left behind when the app is closed.
+        for (round in 1..5) { nudge().ifEmpty { break }.forEach { it.join() }; if (waiting()) break }
         waiting()
     }
+
+    /** There is a connection: whatever waited goes now, with everything else on its way. Chats go side by side. */
+    fun nudge(): List<Job> {
+        Changes.nudge()
+        return Beetle.drafts.outboxKeys().flatMap { go(it) }
+    }
+
+    /** Whether something in [key]'s chat waits for a connection, or goes in turn since it did: what is written next goes behind it. */
+    private fun held(key: String): Boolean = items(key).any { !it.failed && (it.waiting || it.nonce in inTurn) }
+
+    /** What is still to go in [key]'s chat goes now: one after another, as it was written, once something of it waited. */
+    private fun go(key: String): List<Job> {
+        val turn = held(key)
+        return items(key).filter { !it.failed }.map { o ->
+            if (o.waiting) update(key, o.nonce) { it.copy(waiting = false) }
+            start(key, o.nonce, turn)
+        }
+    }
+}
+
+/**
+ * Until each of [before] is done, as they were written: gone, or given up. False when one of them still
+ * [waits] for a connection: what comes after it waits behind it.
+ */
+internal suspend fun afterThose(before: List<String>, done: suspend (String) -> Unit, waits: (String) -> Boolean): Boolean {
+    for (n in before) { done(n); if (waits(n)) return false }
+    return true
 }
 
 class OutboxWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         if (!Beetle.repo.signedIn) return Result.success()
         val drafts = DraftSync.flush()
-        return if ((Outbox.flush() || drafts) && runAttemptCount < 12) Result.retry() else Result.success()
+        val changes = Changes.flush()
+        // A quarter of an hour of tries, then the regular look in the background starts it over (SyncWorker).
+        return if ((Outbox.flush() || drafts || changes) && runAttemptCount < 12) Result.retry() else Result.success()
     }
 }

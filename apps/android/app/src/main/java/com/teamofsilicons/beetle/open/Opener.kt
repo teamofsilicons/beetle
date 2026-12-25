@@ -25,6 +25,7 @@ import com.teamofsilicons.beetle.data.Attachment
 import com.teamofsilicons.beetle.net.ApiError
 import com.teamofsilicons.beetle.ui.Nav
 import com.teamofsilicons.beetle.ui.Screen
+import com.teamofsilicons.beetle.ui.Told
 import com.teamofsilicons.beetle.ui.chat.Links
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -92,11 +93,13 @@ class Opener(
             if (url.startsWith("mailto:", true)) runCatching { context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             return
         }
-        if (!OpenLinks.opensHere(url, Beetle.api.base)) { Links.open(context, url); return }
+        if (!OpenLinks.opensHere(url, Beetle.api.base) || Apps.leaves(url)) { Links.open(context, url); return }
         scope.launch {
             // Keep Briefcase in the viewer even if its card timed out.
             val card = withTimeoutOrNull(4000) { Cards.how(url) }
             when {
+                // The sign-in is from before this app: the viewer says so, with the one press that mends it.
+                Apps.appOf(url)?.let { it in Apps.VIEWED && Apps.of(it) == Apps.NOT_ASKED } == true -> ask = OpenAsk.Link(url)
                 card != null -> follow(card, url)
                 OpenLinks.briefcase(url) -> ask = OpenAsk.Link(url)
                 else -> Links.open(context, url)
@@ -107,6 +110,7 @@ class Opener(
     /** What a tap on [card] does: its `how`. */
     fun follow(card: OpenCard, url: String) {
         val web = card.web.ifEmpty { url }
+        if (Apps.leaves(web)) { Links.open(context, web); return }
         when (card.how) {
             "viewer", "window" -> ask = OpenAsk.Link(web, card.title, card.icon)
             "chat" -> {
@@ -142,7 +146,7 @@ class Opener(
                 ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase()) ?: "application/octet-stream"
             saveFile(file, type)
         } catch (e: ApiError) {
-            Toast.makeText(context, e.saying, Toast.LENGTH_LONG).show()
+            if (!Told.oldSignIn(e)) Toast.makeText(context, e.saying, Toast.LENGTH_LONG).show()
         } finally {
             if (!file.exists()) file.parentFile?.delete()
         }

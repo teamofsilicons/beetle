@@ -41,10 +41,14 @@ object Near {
     /** Android gives an app 100 geofences, and the carbon's own places come first. */
     const val MOST = 40
 
-    fun rules(rules: List<Rule>): List<Rule> = rules.filter { !it.paused && it.whenOf.kind == "near" && !it.whenOf.what.isNullOrBlank() }
+    /** Every kind of place the rules wait for, also inside several conditions (named "<rule>#0", "#1"…). */
+    fun rules(rules: List<Rule>): List<Rule> = Conditions.nears(rules).filter { !it.paused && it.whenOf.kind == "near" && !it.whenOf.what.isNullOrBlank() }
 
     /** What the rules look for, as words: when they change, the places are asked for again. */
-    fun wanted(rules: List<Rule>): String = rules(rules).map { "${it.id}:${it.whenOf.what}:${withinOf(it)}" }.sorted().joinToString("|")
+    fun wanted(rules: List<Rule>): String = rules(rules).map { r ->
+        val b = r.whenOf.beside
+        "${r.id}:${r.whenOf.what}:${withinOf(r)}" + r.whenOf.tags.joinToString("") { ":$it" } + (b?.let { ":by ${it.what} ${it.tags} ${it.within}" } ?: "")
+    }.sorted().joinToString("|")
 
     fun withinOf(r: Rule): Float = (r.whenOf.within ?: 400.0).toFloat().coerceIn(50f, 3000f)
     private fun againOf(r: Rule): Long = (r.whenOf.again ?: 180.0).toLong().coerceIn(1, 10080)
@@ -54,6 +58,7 @@ object Near {
 
     /** The geofences to watch: around each place Beetle found for each rule, the nearest first, [most] at most. */
     fun fences(rules: List<Rule>, found: Map<String, List<NearPlace>>, most: Int = MOST): List<NearFence> =
+        // Given the rules or what [rules] made of them: taken apart once is taken apart.
         rules(rules).flatMap { r -> found[r.id].orEmpty().mapIndexed { i, p -> NearFence("near|${r.id}|$i", r.id, p, withinOf(r)) } }
             .sortedBy { it.place.meters ?: Double.MAX_VALUE }.take(most.coerceAtLeast(0))
 

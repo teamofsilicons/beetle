@@ -87,6 +87,9 @@ object Shapes {
     val control = SquircleShape(Ui.rControl)
     val container = SquircleShape(Ui.rContainer)
     val overlay = SquircleShape(Ui.rOverlay)
+    /** The message box and every button beside it. */
+    val box = SquircleShape(Ui.rBox)
+    /** As round as a squircle gets: pictures of who it is, badges, chips, tags and pills (the web's `--radius-full`). */
     val avatar = SquircleShape(999.dp)
     /** A sheet that comes up from the bottom: only its top corners are round. */
     val sheet = SquircleShape(Ui.rOverlay * 1.5f, Ui.rOverlay * 1.5f, 0.dp, 0.dp)

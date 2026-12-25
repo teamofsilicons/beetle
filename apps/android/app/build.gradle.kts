@@ -1,4 +1,5 @@
 import groovy.json.JsonSlurper
+import java.security.MessageDigest
 import java.util.Properties
 
 plugins {
@@ -24,8 +25,9 @@ val releaseKey: ReleaseKey? = run {
     ReleaseKey(store, fields["alias"] as String, fields["store_password"] as String, fields["key_password"] as String)
 }
 
+// -Pbeetle.firebase=<file> gives a debug build other settings (a stand-in's, to try a push without Google).
 val firebase = Properties().apply {
-    File(secretsDir, "firebase.properties").takeIf { it.isFile }?.inputStream()?.use { load(it) }
+    ((project.findProperty("beetle.firebase") as String?)?.let { File(it) } ?: File(secretsDir, "firebase.properties")).takeIf { it.isFile }?.inputStream()?.use { load(it) }
 }
 fun fb(key: String) = "\"${firebase.getProperty(key, "").replace("\"", "")}\""
 // The .debug builds (debug, minidev) are their own app in Firebase when debug_application_id is set.
@@ -44,8 +46,10 @@ android {
         applicationId = "com.teamofsilicons.beetle"
         minSdk = 26
         targetSdk = 36
-        versionCode = 18
-        versionName = "1.11.1"
+        versionCode = 19
+        versionName = "1.12.0"
+        // Tries the message box on a real Android, with no test library (src/androidTest).
+        testInstrumentationRunner = "com.teamofsilicons.beetle.BoxCheck"
         buildConfigField("String", "FCM_PROJECT_ID", fb("project_id"))
         buildConfigField("String", "FCM_APPLICATION_ID", fb("application_id"))
         buildConfigField("String", "FCM_API_KEY", fb("api_key"))
@@ -140,6 +144,7 @@ dependencies {
     implementation(libs.androidx.work)
     implementation(libs.androidx.glance)
     implementation(libs.androidx.splashscreen)
+    implementation(libs.androidx.telecom)
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.messaging)
     implementation(libs.play.location)
@@ -159,7 +164,7 @@ dependencies {
 tasks.register("stageRelease") {
     dependsOn("assembleRelease")
     val output = layout.buildDirectory.dir("outputs/apk/release")
-    val copies = listOf(rootDir.resolve("release"), rootDir.resolve("../beetle/web/android"))
+    val copies = listOf(rootDir.resolve("release"), rootDir.resolve("../../web/android"))
     doLast {
         val dir = output.get().asFile
         val apk = dir.resolve("app-release.apk")
@@ -167,7 +172,9 @@ tasks.register("stageRelease") {
         val metadata = JsonSlurper().parse(dir.resolve("output-metadata.json")) as Map<*, *>
         val build = (metadata["elements"] as List<*>).single() as Map<*, *>
         check(build["outputFile"] == apk.name)
-        val version = groovy.json.JsonOutput.toJson(build.filterKeys { it == "versionCode" || it == "versionName" })
+        // With the file's own sum, so the app can tell a whole download from a broken one (update/Updater.kt).
+        val sum = MessageDigest.getInstance("SHA-256").digest(apk.readBytes()).joinToString("") { b -> "%02x".format(b) }
+        val version = groovy.json.JsonOutput.toJson(build.filterKeys { it == "versionCode" || it == "versionName" } + mapOf("sha256" to sum))
         for (dest in copies) {
             dest.mkdirs()
             apk.copyTo(dest.resolve("Beetle.apk"), overwrite = true)

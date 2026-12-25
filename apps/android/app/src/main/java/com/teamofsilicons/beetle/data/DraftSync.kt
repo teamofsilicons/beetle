@@ -16,6 +16,8 @@ object DraftSync {
     private val drafts get() = Beetle.drafts
     private data class Worker(val job: Job, val schedule: DraftSchedule)
     private val jobs = mutableMapOf<String, Worker>()
+    /** Drafts Beetle said no to (their chat is gone, say): trying them again soon would change nothing. */
+    private val refused = mutableSetOf<String>()
     val changed = MutableSharedFlow<String>(extraBufferCapacity = 32)
 
     fun stop() {
@@ -53,7 +55,7 @@ object DraftSync {
     suspend fun flush() = withContext(Dispatchers.Main.immediate) {
         resume()
         jobs.values.map { it.job }.joinAll()
-        drafts.draftKeys().any { drafts.state(it).let { s -> s.change != null && s.other == null } }
+        drafts.draftKeys().any { it !in refused && drafts.state(it).let { s -> s.change != null && s.other == null } }
     }
 
     /** The DM draft contains sealed file references and GIFs. Keep local paths, URLs and transcripts off the wire. */
@@ -102,6 +104,7 @@ object DraftSync {
                     if (sent !== saved) check(drafts.save(key, sent))
                     val reply = (if (sent.change == null) Beetle.api.get(url) else Beetle.api.put(url, body(sent))).jsonObject
                     if (owner != Beetle.store.current) return@launch
+                    refused.remove(key)
                     val version = requireNotNull(reply.str("version"))
                     // A newer feed hint arrived during this read. Never flash the superseded draft in the composer.
                     if (sent.change == null && schedule.refresh && Beetle.repo.item(key)?.draftVersion.orEmpty() != version) continue
@@ -123,7 +126,7 @@ object DraftSync {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (e !is ApiError || e.offline || e.status >= 500) Outbox.later(Beetle.app)
+                if (e !is ApiError || Pending.soft(e)) Outbox.later(Beetle.app) else refused += key
             } finally {
                 if (jobs[key]?.job === coroutineContext[Job]) jobs.remove(key)
             }

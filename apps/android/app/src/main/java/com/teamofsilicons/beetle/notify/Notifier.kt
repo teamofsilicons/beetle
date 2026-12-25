@@ -15,6 +15,8 @@ import android.media.AudioAttributes
 import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
+import android.os.SystemClock
 import android.util.Log
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.app.NotificationCompat
@@ -29,12 +31,20 @@ import com.teamofsilicons.beetle.conv.Shortcuts
 import com.teamofsilicons.beetle.MainActivity
 import com.teamofsilicons.beetle.R
 import com.teamofsilicons.beetle.call.CallActionReceiver
+import com.teamofsilicons.beetle.computers.CommandReceiver
 import com.teamofsilicons.beetle.call.CallActivity
 import com.teamofsilicons.beetle.call.CallUi
 import com.teamofsilicons.beetle.call.Calls
 import com.teamofsilicons.beetle.call.Phase
+import com.teamofsilicons.beetle.call.asCall
+import com.teamofsilicons.beetle.call.callWith
+import com.teamofsilicons.beetle.call.offerFrom
+import com.teamofsilicons.beetle.call.offerLasts
 import com.teamofsilicons.beetle.data.AccessRequest
+import com.teamofsilicons.beetle.data.CallOffer
 import com.teamofsilicons.beetle.data.InboxItem
+import com.teamofsilicons.beetle.data.Rail
+import com.teamofsilicons.beetle.data.RailItem
 import com.teamofsilicons.beetle.data.Ringing
 import com.teamofsilicons.beetle.data.Who
 import com.teamofsilicons.beetle.phone.AccessReceiver
@@ -45,6 +55,7 @@ import com.teamofsilicons.beetle.ui.Ui
 import com.teamofsilicons.beetle.widget.PinActivity
 import com.teamofsilicons.beetle.widget.SiliconWidgets
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Everything Beetle says outside the app: messages (with a reply right from the notification),
@@ -77,6 +88,14 @@ class Notifier(private val app: Application) {
                     vibrationPattern = longArrayOf(0, 700, 400, 700, 1400)
                     lockscreenVisibility = Notification.VISIBILITY_PUBLIC
                 },
+                // It doesn't ring: they asked for it themselves, on their other device.
+                NotificationChannel(SENT_HERE, "Calls sent to this phone", NotificationManager.IMPORTANCE_HIGH).apply {
+                    description = "Asks to take a call you are on with another of your devices"
+                    setSound(null, null)
+                    enableVibration(true)
+                    vibrationPattern = longArrayOf(0, 60)
+                    lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                },
                 NotificationChannel(ONGOING, "Call on now", NotificationManager.IMPORTANCE_LOW).apply {
                     description = "The call you are on"
                     setSound(null, null)
@@ -96,28 +115,73 @@ class Notifier(private val app: Application) {
      * draws it ([com.teamofsilicons.beetle.data.RailItem.who]) and [from] who wrote it
      * ([com.teamofsilicons.beetle.data.RailItem.senderOf]), so every face here is the list's.
      */
-    suspend fun message(key: String, title: String, group: Boolean, face: Who, from: Who, text: String, at: Long) {
+    suspend fun message(key: String, title: String, group: Boolean, face: Who, from: Who, text: String, at: Long, hush: Boolean) =
+        messages(key, title, group, face, listOf(Line(from, text, at)), hush)
+
+    /**
+     * What came in [key]'s chat, beside what its notification says already ([Arrivals.merge]). [hush]: without a
+     * sound, since they are somewhere else; told once more without that word, it is heard ([Tellings.of]).
+     */
+    suspend fun messages(key: String, title: String, group: Boolean, face: Who, lines: List<Line>, hush: Boolean) {
         if (!allowed(app)) return
-        if (Beetle.foreground && Beetle.repo.focusedKey == key) return
+        if (Beetle.here.looking && Beetle.repo.focusedKey == key) return
         val id = idOf(key)
-        val me = Person.Builder().setName("You").setKey("me").build()
-        val before = manager.activeNotifications.firstOrNull { it.id == id && it.tag == TAG_CHAT }?.notification
+        val add = lines.map { it.copy(text = it.text.ifBlank { "Sent something" }) }
+        val before = up(TAG_CHAT, id)
         val style = before?.let { NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(it) }
-            ?: NotificationCompat.MessagingStyle(me)
-        val line = text.ifBlank { "Sent something" }
-        // Told twice of one message (two pushes that each found it newest): it shows once.
-        if (style.messages.any { it.timestamp == at && it.text?.toString() == line }) return
+            ?: NotificationCompat.MessagingStyle(Person.Builder().setName("You").setKey("me").build())
+        // What it held, by place: a line that stays keeps the message Android drew.
+        val held = style.messages.map { Line(null, it.text?.toString().orEmpty(), it.timestamp, it.extras.getBoolean(PLACE)) to it }
+        val told = Tellings.of(held.map { it.first }, before?.extras?.getBoolean(HUSHED) == true, add, hush) ?: return
         style.setConversationTitle(if (group) title else null)
         style.setGroupConversation(group)
-        // A line of a group that names nobody is the group's own.
-        val person = Person.Builder().setName(from.label).setKey(from.id.ifBlank { key }).setBot(from.isSilicon)
-            .setIcon(runCatching { Pictures.icon(app, from, group && from.id == face.id) }.getOrNull()).build()
-        style.addMessage(line, at, person)
-        while (style.messages.size > 8) style.messages.removeAt(0)
+        val drawn = told.lines.map { l ->
+            held.firstOrNull { it.first === l }?.second ?: run {
+                // A line of a group that names nobody is the group's own.
+                val from = l.from ?: face
+                val person = Person.Builder().setName(from.label).setKey(from.id.ifBlank { key }).setBot(from.isSilicon)
+                    .setIcon(runCatching { Pictures.icon(app, from, group && from.id == face.id) }.getOrNull()).build()
+                NotificationCompat.MessagingStyle.Message(l.text, l.at, person).apply { if (l.place) extras.putBoolean(PLACE, true) }
+            }
+        }
+        style.messages.clear()
+        drawn.forEach { style.addMessage(it) }
         // A conversation in Android's sense: its shortcut first, so the notification can name it.
         Shortcuts.ensure(app, key, title, face, group)
         val icon = runCatching { Pictures.adaptive(app, face, group) }.getOrNull()
-        post(TAG_CHAT, id, chat(key, title, group, style, text, icon))
+        post(TAG_CHAT, id, chat(key, title, group, style, told.lines.last().text, icon, quiet = told.quiet || !sounds(), hushed = told.hushed))
+    }
+
+    private var sounded = 0L
+
+    /** Several within a moment make one sound: true for the first of them. */
+    @Synchronized
+    fun sounds(): Boolean {
+        val now = SystemClock.elapsedRealtime()
+        if (sounded > 0 && now - sounded < Tellings.TOGETHER) return false
+        sounded = now
+        return true
+    }
+
+    private fun up(tag: String, id: Int): Notification? = runCatching { manager.activeNotifications.firstOrNull { it.id == id && it.tag == tag }?.notification }.getOrNull()
+
+    /** The chats' notifications that are up. */
+    private fun chatsUp(): List<Shown> = runCatching { manager.activeNotifications.filter { it.tag == TAG_CHAT } }.getOrDefault(emptyList()).map { s ->
+        val theirs = NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(s.notification)?.messages?.lastOrNull { it.person != null }
+        Shown(s.id, theirs?.timestamp ?: s.postTime, s.postTime)
+    }
+
+    /** The whole list was read: what it says is read, or no longer has, is not told of here any more. */
+    fun sweep(rail: Rail) {
+        if (rail.stale || rail.partial) return
+        Tellings.read(chatsUp(), rail.items + rail.hidden, System.currentTimeMillis()).forEach { clear(it.id) }
+    }
+
+    /** One chat of the list changed: read on another device, its notification goes here too. */
+    fun readElsewhere(item: RailItem) {
+        if (item.unread > 0) return
+        val id = idOf(item.key)
+        Tellings.read(chatsUp().filter { it.id == id }, listOf(item), System.currentTimeMillis()).forEach { clear(it.id) }
     }
 
     /** The carbon replied from the notification: it shows there, sent or not. */
@@ -156,7 +220,7 @@ class Notifier(private val app: Application) {
 
     private fun chat(
         key: String, title: String, group: Boolean, style: NotificationCompat.MessagingStyle, text: String,
-        icon: IconCompat?, quiet: Boolean = false, expand: Boolean = false,
+        icon: IconCompat?, quiet: Boolean = false, expand: Boolean = false, hushed: Boolean = false,
     ): Notification {
         val id = idOf(key)
         val open = PendingIntent.getActivity(app, id, MainActivity.chatIntent(app, key), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
@@ -188,6 +252,7 @@ class Notifier(private val app: Application) {
             .setAutoCancel(true)
             .setOnlyAlertOnce(quiet)
             .setSilent(quiet)
+            .addExtras(Bundle().apply { putBoolean(HUSHED, hushed) })
         if (icon != null && Build.VERSION.SDK_INT >= 30) {
             // Android 12 and later want a bubble's intent mutable (it fills in the bubble's size).
             val float = PendingIntent.getActivity(app, id, BubbleActivity.intent(app, key), PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
@@ -223,11 +288,13 @@ class Notifier(private val app: Application) {
      * out of the shade and without its dot (cancelling it would pop the bubble).
      */
     fun clearChat(key: String?) {
-        if (key == null) return
-        val id = idOf(key)
-        val live = runCatching { manager.activeNotifications.firstOrNull { it.id == id && it.tag == TAG_CHAT } }.getOrNull()
-        if (live != null && Build.VERSION.SDK_INT >= 30 && live.notification.flags and Notification.FLAG_BUBBLE != 0) {
-            tuck(id, live.notification)
+        if (key != null) clear(idOf(key))
+    }
+
+    private fun clear(id: Int) {
+        val live = up(TAG_CHAT, id)
+        if (live != null && Build.VERSION.SDK_INT >= 30 && live.flags and Notification.FLAG_BUBBLE != 0) {
+            tuck(id, live)
             return
         }
         manager.cancel(TAG_CHAT, id)
@@ -254,15 +321,21 @@ class Notifier(private val app: Application) {
         if (!allowed(app)) return
         Beetle.scope.launch {
             val screen = PendingIntent.getActivity(app, idOf("ring:" + r.ringid), CallActivity.incoming(app, r).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-            val answer = PendingIntent.getActivity(app, idOf("answer:" + r.ringid), CallActivity.answer(app, r).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            val video = r.video == true
+            fun answering(camera: Boolean) = PendingIntent.getActivity(app, idOf((if (camera) "video:" else "answer:") + r.ringid), CallActivity.answer(app, r, camera).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            val answer = answering(video)
             val decline = PendingIntent.getBroadcast(app, idOf("decline:" + r.ringid), CallActionReceiver.intent(app, CallActionReceiver.DECLINE, r.ringid, r.invitation), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             // A call names its caller without the seed of its creature: the list of chats has it.
-            val person = Person.Builder().setName(r.from.label).setImportant(true).setBot(r.from.isSilicon)
-                .setIcon(runCatching { Pictures.icon(app, Beetle.repo.known(r.from)) }.getOrNull()).build()
+            // A photo that takes its time doesn't hold up the ringing: their drawn face stands in.
+            val caller = Beetle.repo.known(r.from)
+            val face = runCatching { withTimeoutOrNull(1_200) { Pictures.icon(app, caller) } ?: Pictures.icon(app, caller.copy(pfp = null)) }.getOrNull()
+            // Answered, declined or given up while the picture came.
+            if (Beetle.calls.ringing.value.none { it.ringid == r.ringid }) return@launch
+            val person = Person.Builder().setName(r.from.label).setImportant(true).setBot(r.from.isSilicon).setIcon(face).build()
             val words = when {
-                !r.group -> if (r.from.isSilicon) "Silicon calling" else "Calling"
-                r.others.isNotEmpty() -> "Group call with ${Calls.namesOf(r.others.map { it.label })}"
-                else -> "Group call"
+                !r.group -> if (video) "Video call" else if (r.from.isSilicon) "Silicon calling" else "Calling"
+                r.others.isNotEmpty() -> "Group ${if (video) "video " else ""}call with ${Calls.namesOf(r.others.map { it.label })}"
+                else -> if (video) "Group video call" else "Group call"
             }
             val left = r.expiresInMs?.takeIf { it > 0 }?.coerceAtMost(120_000) ?: 60_000
             val builder = NotificationCompat.Builder(app, CALLS)
@@ -277,15 +350,57 @@ class Notifier(private val app: Application) {
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
                 .setOngoing(true)
                 .setTimeoutAfter(left + 3_000)
-            val styled = runCatching { builder.setStyle(NotificationCompat.CallStyle.forIncomingCall(person, decline, answer)).build() }.getOrNull()
-                ?: builder.setStyle(null).addAction(0, "Decline", decline).addAction(0, "Answer", answer).build()
+            // A video call can be taken with sound only as well: the camera stays off then.
+            if (video) builder.addAction(0, "Sound only", answering(false))
+            val styled = runCatching { builder.setStyle(NotificationCompat.CallStyle.forIncomingCall(person, decline, answer).setIsVideo(video)).build() }.getOrNull()
+                ?: builder.setStyle(null).addAction(0, "Decline", decline).addAction(0, if (video) "With video" else "Answer", answer).build()
             // Rings until it is answered, declined or stops ringing (the channel's sound is the ringtone).
             styled.flags = styled.flags or Notification.FLAG_INSISTENT
             post(TAG_CALL, idOf(r.ringid), styled)
         }
     }
 
+    /** The call that rings became a video call, or rings someone more: its notification says so, where there is one. */
+    fun incomingCallChanged(r: Ringing) {
+        if (up(TAG_CALL, idOf(r.ringid)) != null) incomingCall(r)
+    }
+
+    /** Its screen was left while it rings: it goes on here, unless it already does. */
+    fun incomingCallLeft(r: Ringing) { if (up(TAG_CALL, idOf(r.ringid)) == null) incomingCall(r) }
+
     fun cancelCall(ringid: String) = manager.cancel(TAG_CALL, idOf(ringid))
+
+    /** A call they are on, on another of their devices, asks to come to this phone. */
+    fun callOffer(o: CallOffer) {
+        if (!allowed(app)) return
+        Beetle.scope.launch {
+            val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            val open = PendingIntent.getActivity(app, idOf("sent:${o.ringid}:open"), MainActivity.chatIntent(app, null).setAction("com.teamofsilicons.beetle.SENT.${o.ringid}").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), flags)
+            val take = PendingIntent.getActivity(app, idOf("sent:${o.ringid}:take"), CallActivity.move(app, o.asCall()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), flags)
+            val not = PendingIntent.getBroadcast(app, idOf("sent:${o.ringid}:not"), CallActionReceiver.intent(app, CallActionReceiver.NOT_HERE, o.ringid), flags)
+            val face = withTimeoutOrNull(1_200) { runCatching { Pictures.of(app, o.with) }.getOrNull() }
+            // Taken, or taken back, while the picture came.
+            if (Beetle.calls.offers.value.none { it.ringid == o.ringid }) return@launch
+            val n = NotificationCompat.Builder(app, SENT_HERE)
+                .setSmallIcon(R.drawable.ic_stat_beetle)
+                .setColor(Ui.accent.toArgb())
+                .setContentTitle("Take your call here?")
+                .setContentText(listOfNotNull(callWith(o), offerFrom(o)).joinToString(" · "))
+                .setLargeIcon(face)
+                .setContentIntent(open)
+                .addAction(0, "Take the call", take)
+                .addAction(0, "Not here", not)
+                .setCategory(NotificationCompat.CATEGORY_CALL)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setOnlyAlertOnce(true)
+                .setTimeoutAfter(offerLasts(o.expiresInMs) + 1_000)
+                .build()
+            post(TAG_SENT, idOf(o.ringid), n)
+        }
+    }
+
+    fun cancelCallOffer(ringid: String) = manager.cancel(TAG_SENT, idOf(ringid))
 
     fun ongoingCall(ui: CallUi): Notification {
         val screen = PendingIntent.getActivity(app, 7101, CallActivity.show(app).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
@@ -293,6 +408,7 @@ class Notifier(private val app: Application) {
         val person = Person.Builder().setName(ui.title.ifBlank { ui.who.label }).setImportant(true).build()
         val status = when {
             ui.over -> ui.words
+            ui.held -> "On hold"
             ui.phase == Phase.On && ui.muted -> "On the call · muted"
             else -> ui.words
         }
@@ -320,7 +436,7 @@ class Notifier(private val app: Application) {
      * What a silicon sends this phone: a reminder, a heads-up. Tapping it opens [link] if it has
      * one, else the silicon's chat.
      */
-    suspend fun notice(id: String, silicon: Who?, title: String, text: String, link: String?, chatKey: String?) {
+    suspend fun notice(id: String, silicon: Who?, title: String, text: String, link: String?, chatKey: String?, seq: Long = 0, hush: Boolean = false) {
         if (!allowed(app)) return
         val target = when {
             link != null && Uri.parse(link).scheme in setOf("http", "https") -> Intent(Intent.ACTION_VIEW, Uri.parse(link))
@@ -342,13 +458,34 @@ class Notifier(private val app: Application) {
             builder.setSubText(silicon.label)
             runCatching { builder.setLargeIcon(Pictures.of(app, silicon)) }
         }
-        post(TAG_NOTICE, idOf(id), builder.build())
+        put(idOf(id), builder, id, "notify", seq, hush)
     }
+
+    /**
+     * One from a silicon goes up. It holds what it is of, so it goes again once that is answered or gone
+     * ([settle]); told quietly before and to be heard now, it is heard.
+     */
+    private fun put(id: Int, builder: NotificationCompat.Builder, item: String, kind: String, seq: Long, hush: Boolean) {
+        val was = up(TAG_NOTICE, id)
+        val again = was != null && was.extras.getBoolean(HUSHED) && !hush
+        builder.setOnlyAlertOnce(!again).setSilent(hush || !sounds())
+            .addExtras(Bundle().apply { putString(ITEM, item); putString(KIND, kind); putLong(SEQ, seq); putBoolean(HUSHED, hush) })
+        post(TAG_NOTICE, id, builder.build())
+    }
+
+    /** What silicons sent that is up here now. */
+    fun itemsUp(): List<ShownItem> = runCatching { manager.activeNotifications.filter { it.tag == TAG_NOTICE } }.getOrDefault(emptyList()).mapNotNull { s ->
+        val x = s.notification.extras
+        x.getString(ITEM)?.let { ShownItem(s.id, it, x.getString(KIND).orEmpty(), x.getLong(SEQ), x.getBoolean(HUSHED)) }
+    }
+
+    /** Answered somewhere, or gone. */
+    fun settle(items: List<ShownItem>) = items.forEach { manager.cancel(TAG_NOTICE, it.notification) }
 
     // ---------- what silicons ask, answered right here ----------
 
     /** A question from a silicon: its answers as buttons, and with two or fewer, a box to type another. */
-    suspend fun question(item: InboxItem) {
+    suspend fun question(item: InboxItem, hush: Boolean) {
         if (!allowed(app)) return
         val title = "${item.silicon?.label ?: "Your silicon"} asks"
         val builder = offer(item, title, item.title, listOfNotNull(item.title, item.text.takeIf { it.isNotBlank() }).joinToString("\n"), chatOpener(item))
@@ -365,21 +502,21 @@ class Notifier(private val app: Application) {
                     .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY).setShowsUserInterface(false).build(),
             )
         }
-        post(TAG_NOTICE, idOf("offer:${item.id}"), builder.build())
+        put(idOf("offer:${item.id}"), builder, item.id, item.kind, item.seq, hush)
     }
 
     /** A silicon asks for a photo: one tap opens the camera, and the photo waits in its chat to be sent. */
-    suspend fun photoAsk(item: InboxItem) {
+    suspend fun photoAsk(item: InboxItem, hush: Boolean) {
         if (!allowed(app)) return
         val take = PendingIntent.getActivity(app, idOf("offer:${item.id}:take"), PhotoActivity.intent(app, item.id, item.chat), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val what = item.title.replaceFirstChar { it.uppercase() }
         val builder = offer(item, "${item.silicon?.label ?: "Your silicon"} asks for a photo", what, what, take)
         builder.addAction(NotificationCompat.Action.Builder(0, "Take photo", take).build())
-        post(TAG_NOTICE, idOf("offer:${item.id}"), builder.build())
+        put(idOf("offer:${item.id}"), builder, item.id, item.kind, item.seq, hush)
     }
 
     /** An alarm or a timer a silicon offers: one tap sets it on the phone's own clock. */
-    suspend fun clockOffer(item: InboxItem) {
+    suspend fun clockOffer(item: InboxItem, hush: Boolean) {
         val a = item.alarm ?: return
         if (!allowed(app)) return
         val title = ClockActivity.words(app, a)
@@ -388,14 +525,14 @@ class Notifier(private val app: Application) {
         val set = PendingIntent.getActivity(app, idOf("offer:${item.id}:set"), ClockActivity.intent(app, item.id, a, item.title, title), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val builder = offer(item, title, text, text, chatOpener(item))
         builder.addAction(NotificationCompat.Action.Builder(0, if (a.timer != null) "Start timer" else "Set alarm", set).build())
-        post(TAG_NOTICE, idOf("offer:${item.id}"), builder.build())
+        put(idOf("offer:${item.id}"), builder, item.id, item.kind, item.seq, hush)
     }
 
     /**
      * A silicon made a widget for the home screen: one tap asks the home screen to add it (which
      * asks the carbon to be sure). Nothing when it is there already, or gone again.
      */
-    suspend fun widgetOffer(item: InboxItem) {
+    suspend fun widgetOffer(item: InboxItem, hush: Boolean) {
         val key = item.widget ?: return
         if (!allowed(app)) return
         if (key in SiliconWidgets.placedKeys(app) || Beetle.phone.state.value.widgets.none { it.key == key }) return
@@ -415,7 +552,7 @@ class Notifier(private val app: Application) {
             .setOnlyAlertOnce(true)
         item.silicon?.let { s -> runCatching { builder.setLargeIcon(Pictures.of(app, s)) } }
         if (canPin) builder.addAction(NotificationCompat.Action.Builder(0, "Add to home screen", add).build())
-        post(TAG_NOTICE, idOf("widget:$key"), builder.build())
+        put(idOf("widget:$key"), builder, item.id, item.kind, item.seq, hush)
     }
 
     fun cancelWidgetOffer(key: String) = manager.cancel(TAG_NOTICE, idOf("widget:$key"))
@@ -428,27 +565,27 @@ class Notifier(private val app: Application) {
      * waits in Beetle. The parts go under the title: beside the silicon's face a title has room for
      * little more than "Scout asks to use".
      */
-    suspend fun accessAsk(q: AccessRequest, what: String) {
+    suspend fun accessAsk(q: AccessRequest, hush: Boolean) {
         if (!allowed(app)) return
         val who = q.silicon?.label ?: "Your silicon"
         val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         val open = PendingIntent.getActivity(app, idOf("access:${q.id}:open"), MainActivity.accessIntent(app, q.id, allow = false), flags)
-        val allow = PendingIntent.getActivity(app, idOf("access:${q.id}:allow"), MainActivity.accessIntent(app, q.id, allow = true), flags)
+        val allow = PendingIntent.getActivity(app, idOf("access:${q.id}:allow"), MainActivity.accessIntent(app, q.id, allow = true, caps = q.caps), flags)
         val later = PendingIntent.getBroadcast(app, idOf("access:${q.id}:later"), AccessReceiver.later(app, q.id), flags)
         val builder = NotificationCompat.Builder(app, SILICONS)
             .setSmallIcon(R.drawable.ic_stat_beetle)
             .setColor(Ui.accent.toArgb())
-            .setContentTitle("$who asks to use")
-            .setContentText(listOf(what, q.why.trim()).filter { it.isNotEmpty() }.joinToString(": "))
-            .setStyle(NotificationCompat.BigTextStyle().bigText(listOf(what, q.why.trim()).filter { it.isNotEmpty() }.joinToString("\n")))
+            .setContentTitle(who)
+            .setContentText(q.says ?: com.teamofsilicons.beetle.phone.asks(who, q.caps, q.why))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(q.says ?: com.teamofsilicons.beetle.phone.asks(who, q.caps, q.why)))
             .setContentIntent(open)
             .setCategory(NotificationCompat.CATEGORY_RECOMMENDATION)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setOnlyAlertOnce(true)
-            .addAction(NotificationCompat.Action.Builder(0, "Allow", allow).build())
+            .apply { if (q.caps.any { it !in q.onlyThere }) addAction(NotificationCompat.Action.Builder(0, "Allow", allow).build()) }
             .addAction(NotificationCompat.Action.Builder(0, "Not now", later).setShowsUserInterface(false).build())
         q.silicon?.let { s -> runCatching { builder.setLargeIcon(Pictures.of(app, s)) } }
-        post(TAG_NOTICE, idOf("access:${q.id}"), builder.build())
+        put(idOf("access:${q.id}"), builder, q.id, "access", 0, hush)
     }
 
     fun cancelAccess(id: String) = manager.cancel(TAG_NOTICE, idOf("access:$id"))
@@ -457,7 +594,7 @@ class Notifier(private val app: Application) {
      * A silicon was allowed parts of the phone whose Android settings are off here ([caps], in
      * words [what]): a tap opens Beetle, which asks Android for them.
      */
-    suspend fun setupAsk(item: InboxItem, caps: List<String>, what: String, note: String) {
+    suspend fun setupAsk(item: InboxItem, caps: List<String>, what: String, note: String, hush: Boolean) {
         if (!allowed(app)) return
         // No silicon named: the part was opened to all of them.
         val who = item.silicon?.label ?: "Your silicons"
@@ -475,8 +612,67 @@ class Notifier(private val app: Application) {
             .setOnlyAlertOnce(true)
         item.silicon?.let { s -> runCatching { builder.setLargeIcon(Pictures.of(app, s)) } }
         // One per silicon: asked again for more, the newer one takes its place.
-        post(TAG_NOTICE, idOf("setup:$note"), builder.build())
+        put(idOf("setup:$note"), builder, item.id, item.kind, item.seq, hush)
     }
+
+    /** A silicon wants something done that takes the carbon ([need]): a tap opens Beetle, which goes on from there. */
+    suspend fun actionAsk(item: InboxItem, need: com.teamofsilicons.beetle.phone.Need, hush: Boolean) {
+        if (!allowed(app)) return
+        val open = PendingIntent.getActivity(app, idOf("action:${item.id}"), MainActivity.chatIntent(app, null).setAction("com.teamofsilicons.beetle.ACTION.${item.id}").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val builder = NotificationCompat.Builder(app, SILICONS)
+            .setSmallIcon(R.drawable.ic_stat_beetle)
+            .setColor(Ui.accent.toArgb())
+            .setContentTitle(item.silicon?.label ?: "Your silicon")
+            .setContentText(com.teamofsilicons.beetle.ui.actionWords(item, need))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(com.teamofsilicons.beetle.ui.actionWords(item, need)))
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .setCategory(NotificationCompat.CATEGORY_RECOMMENDATION)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setOnlyAlertOnce(true)
+        item.silicon?.let { s -> runCatching { builder.setLargeIcon(Pictures.of(app, s)) } }
+        put(idOf("action:${item.id}"), builder, item.id, item.kind, item.seq, hush)
+    }
+
+    fun cancelAction(id: String) = manager.cancel(TAG_NOTICE, idOf("action:$id"))
+
+    /** A silicon wants to run a command on a computer of theirs: exactly what, where, and Allow (with the phone unlocked). */
+    suspend fun commandAsk(item: InboxItem, hush: Boolean) {
+        val id = item.ask ?: return
+        if (!allowed(app)) return
+        val open = commandPage(id)
+        fun tap(allow: Boolean) = PendingIntent.getBroadcast(app, idOf("command:$id:$allow"), CommandReceiver.intent(app, id, allow), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val builder = NotificationCompat.Builder(app, SILICONS)
+            .setSmallIcon(R.drawable.ic_stat_beetle)
+            .setColor(Ui.accent.toArgb())
+            .setContentTitle(item.title)
+            // On one line, so that what comes after the first is not left out without a sign.
+            .setContentText(item.text.replace("\n", " \u23CE "))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(item.text))
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .setCategory(NotificationCompat.CATEGORY_RECOMMENDATION)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setOnlyAlertOnce(true)
+            // Allow stands only beside all of what will run; else a tap opens Beetle, where it can be read.
+            // Below Android 12 a button like this works from the lock screen without the unlock: there a tap opens Beetle too.
+            .apply {
+                if (Build.VERSION.SDK_INT >= 31 && shownWhole(item.text, app.resources.configuration.fontScale))
+                    addAction(NotificationCompat.Action.Builder(0, "Allow", tap(true)).setAuthenticationRequired(true).setShowsUserInterface(false).build())
+            }
+            .addAction(NotificationCompat.Action.Builder(0, "Don’t", tap(false)).setShowsUserInterface(false).build())
+        item.silicon?.let { s -> runCatching { builder.setLargeIcon(Pictures.of(app, s)) } }
+        put(idOf("command:$id"), builder, item.id, item.kind, item.seq, hush)
+    }
+
+    /** Beetle where the command [id] can be read and answered. */
+    private fun commandPage(id: String): PendingIntent = PendingIntent.getActivity(app, idOf("command:$id"), Intent(app, MainActivity::class.java).setAction("com.teamofsilicons.beetle.COMMAND.$id").putExtra(MainActivity.SCREEN, "devices").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+
+    /** The answer didn't get there: a tap opens Beetle, where it can be given again. */
+    fun commandFailed(id: String, why: String) = post(TAG_NOTICE, idOf("command:$id"), NotificationCompat.Builder(app, SILICONS)
+        .setSmallIcon(R.drawable.ic_stat_beetle).setColor(Ui.accent.toArgb()).setContentTitle("That was not answered").setContentText(why).setContentIntent(commandPage(id)).setAutoCancel(true).setTimeoutAfter(60_000).build())
+
+    fun cancelCommand(id: String) = manager.cancel(TAG_NOTICE, idOf("command:$id"))
 
     fun cancelSetup(note: String) = manager.cancel(TAG_NOTICE, idOf("setup:$note"))
 
@@ -537,11 +733,21 @@ class Notifier(private val app: Application) {
         const val MESSAGES = "messages"
         const val CALLS = "calls"
         const val ONGOING = "ongoing"
+        const val SENT_HERE = "calls_sent_here"
         const val SILICONS = "silicons"
         const val WORKING = "working"
         const val CALL_ID = 7100
         private const val TAG_CHAT = "chat"
+        /** On a line that only stands in for words still to be read. */
+        private const val PLACE = "beetle.place"
+        /** On one that went up without a sound because they were somewhere else. */
+        private const val HUSHED = "beetle.hushed"
+        /** On one from a silicon: what it is of (InboxItem). */
+        private const val ITEM = "beetle.item"
+        private const val KIND = "beetle.kind"
+        private const val SEQ = "beetle.seq"
         private const val TAG_CALL = "call"
+        private const val TAG_SENT = "call-sent"
         private const val TAG_NOTICE = "notice"
 
         fun idOf(key: String): Int = key.hashCode() and 0x7fffffff

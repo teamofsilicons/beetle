@@ -37,7 +37,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -57,6 +56,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -68,6 +68,9 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
 import com.teamofsilicons.beetle.Beetle
+import com.teamofsilicons.beetle.data.Blueprint
+import com.teamofsilicons.beetle.data.HomeModels
+import com.teamofsilicons.beetle.data.Setup
 import com.teamofsilicons.beetle.data.SiliconId
 import com.teamofsilicons.beetle.data.SiliconSpec
 import com.teamofsilicons.beetle.data.arr
@@ -92,9 +95,9 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.jsonObject
 import java.util.TimeZone
 
-// Making a silicon from the phone, as the web does (web/create.js): one page to say who it is, one
-// to check it, then it is deployed with each step shown. It gets the usual apps and models; they
-// can be changed later.
+// Making a silicon from the phone, as the web does (web/create.js): one page with its face, its name
+// and what it is for, and Create. What it thinks with, what it is told and its apps unfold under
+// that for who wants them (Advanced.kt). Then each step of making it is shown.
 
 enum class StepState { Wait, Run, Done, Bad }
 
@@ -126,6 +129,22 @@ class CreateModel(val resume: String?) : ViewModel() {
     var about by mutableStateOf("")
         private set
     private var touched = false
+    /** The id's own field: only for who wants another than their name gives, and when that one can't be had. */
+    var idOpen by mutableStateOf(false)
+        private set
+
+    /** What a new silicon starts from; null while it is read, and where this Beetle has no Advanced yet. */
+    var blueprint by mutableStateOf<Blueprint?>(null)
+        private set
+    var models by mutableStateOf<HomeModels?>(null)
+        private set
+    var setup by mutableStateOf(Setup())
+    var advanced by mutableStateOf(false)
+    /** The part of Advanced a refusal was about ("models", "dna", "apps"), and the mind it named. */
+    var wrong by mutableStateOf<String?>(null)
+        private set
+    var wrongMind by mutableStateOf<String?>(null)
+        private set
 
     /** Its creature, kept through Back and Continue: the server draws the same one from this seed. */
     var seed by mutableStateOf(Creature.newSeed())
@@ -163,9 +182,7 @@ class CreateModel(val resume: String?) : ViewModel() {
     /** Their Home has no model account yet: the way to set it up is offered. */
     var needsHome by mutableStateOf(false)
         private set
-    /** The id was taken after all: back to the first page to pick another. */
-    var idTaken by mutableStateOf(false)
-        private set
+
     var approval by mutableStateOf<Approval?>(null)
         private set
     /** Deployed and running: the screen opens its chat. */
@@ -182,7 +199,32 @@ class CreateModel(val resume: String?) : ViewModel() {
 
     init {
         if (resume != null) viewModelScope.launch { load() }
+        else {
+            kept?.let { f ->
+                name = f.name; handle = f.handle; about = f.about; seed = f.seed; photo = f.photo; photoBytes = f.bytes; photoMime = f.mime
+                touched = f.touched; idOpen = f.idOpen; setup = f.setup; advanced = f.advanced
+                if (handle.isNotEmpty()) onId()
+            }
+            kept = null
+            viewModelScope.launch {
+                blueprint = runCatching { api.get("/api/blueprint").decode<Blueprint>() }.getOrNull()?.takeIf { it.minds.isNotEmpty() }
+                models = Beetle.kept.read("home-models", HomeModels.serializer())
+                runCatching { api.get("/api/home/models").decode<HomeModels>() }.getOrNull()?.let { models = it; Beetle.kept.write("home-models", HomeModels.serializer(), it) }
+            }
+        }
     }
+
+    /** Left before it was made: what was filled in is there the next time. */
+    override fun onCleared() {
+        if (resume == null && spec == null && (name.isNotBlank() || about.isNotBlank() || photo != null || setup != Setup())) {
+            kept = Form(Beetle.store.current?.accountId, name, handle, about, seed, photo, photoBytes, photoMime, touched, idOpen, setup, advanced)
+        }
+    }
+
+    private class Form(
+        val owner: String?, val name: String, val handle: String, val about: String, val seed: String, val photo: Uri?, val bytes: ByteArray?, val mime: String?,
+        val touched: Boolean, val idOpen: Boolean, val setup: Setup, val advanced: Boolean,
+    )
 
     suspend fun load() {
         val h = resume ?: return
@@ -206,6 +248,9 @@ class CreateModel(val resume: String?) : ViewModel() {
     }
 
     fun described(v: String) { about = v.take(400) }
+    fun openId() { idOpen = true }
+    /** What a refusal was about was put right. */
+    fun settled() { wrong = null; wrongMind = null; problem = null }
 
     private fun hinted(text: String, tone: HintTone = HintTone.Plain) { hint = text; hintTone = tone }
 
@@ -216,8 +261,9 @@ class CreateModel(val resume: String?) : ViewModel() {
         checking?.cancel()
         val v = handle.trim()
         when {
-            v.isEmpty() -> hinted(SiliconId.HINT)
-            !SiliconId.valid(v) -> hinted(SiliconId.INVALID, HintTone.Bad)
+            // A name that gives no id (one in another alphabet, say) needs one written.
+            v.isEmpty() -> { if (name.isNotBlank()) idOpen = true; hinted(if (name.isBlank()) SiliconId.HINT else "Give it an id too. It can’t be changed later.") }
+            !SiliconId.valid(v) -> { if (touched) idOpen = true; hinted(if (v.length < 3) "Its id needs at least 3 letters or numbers." else SiliconId.INVALID, if (touched) HintTone.Bad else HintTone.Plain) }
             else -> {
                 hinted("Checking…")
                 val mine = seq
@@ -227,11 +273,11 @@ class CreateModel(val resume: String?) : ViewModel() {
                         val r = api.get("/api/ids/available?id=${Api.enc("si:$v")}").jsonObject
                         if (mine != seq) return@launch
                         idOk = (r["available"] as? JsonPrimitive)?.booleanOrNull != false
-                        if (idOk) hinted("si:$v is free.", HintTone.Good) else hinted(r.str("message") ?: "si:$v is taken. Try another.", HintTone.Bad)
+                        if (idOk) hinted("si:$v is free. It can’t be changed later.", HintTone.Good) else { idOpen = true; hinted(r.str("message") ?: "si:$v is taken. Try another.", HintTone.Bad) }
                     } catch (e: ApiError) {
                         if (mine != seq) return@launch
                         idOk = true                                  // it is checked again when the account is made
-                        hinted("Couldn’t check it right now. It’s checked again when you deploy.")
+                        hinted("Couldn’t check si:$v right now. It’s checked again when you create it.")
                     }
                 }
             }
@@ -260,21 +306,24 @@ class CreateModel(val resume: String?) : ViewModel() {
         photoMime = mime
     }
 
-    fun review() {
+    fun create() {
+        if (!canContinue || deploying) return
         name = name.trim()
         about = about.trim()
+        settled()
         page = 2
+        deploy()
     }
 
-    /** Back to the first page: to change something, or for another id when this one was taken. */
-    fun edit() {
-        if (deploying || spec != null) return
-        if (idTaken) { idOk = false; hinted(problem ?: "si:$handle is taken. Try another.", HintTone.Bad) }
+    /** Refused before anything was made: the form again, with why, at the part it is about. */
+    private fun refused(e: ApiError) {
+        val at = e.details?.str("at")
+        wrong = Setup.section(at)
+        wrongMind = at?.substringBefore('.')?.takeIf { it != at }
+        if (wrong != null) advanced = true
+        if (e.code == "exists") { idOk = false; idOpen = true; hinted(e.saying, HintTone.Bad) }
+        problem = e.saying
         steps.clear()
-        failed = false
-        problem = null
-        idTaken = false
-        needsHome = false
         page = 1
     }
 
@@ -287,7 +336,6 @@ class CreateModel(val resume: String?) : ViewModel() {
         problem = null
         issues = emptyList()
         needsHome = false
-        idTaken = false
         steps.clear()
         steps.addAll(STEPS.filter { (k, _) -> k != "account" || spec == null }.map { (k, label) -> DeployStep(k, label) })
         viewModelScope.launch {
@@ -318,13 +366,13 @@ class CreateModel(val resume: String?) : ViewModel() {
             mark("account", StepState.Run)
             try {
                 s = alreadyMade() ?: approved {
-                    api.post("/api/silicons", json("handle" to handle, "displayName" to name, "description" to about, "timezone" to TimeZone.getDefault().id, "pfpSeed" to seed)).decode<SiliconSpec>()
+                    api.post("/api/silicons", json("handle" to handle, "displayName" to name, "description" to about, "timezone" to TimeZone.getDefault().id, "pfpSeed" to seed, "advanced" to setup.wire())).decode<SiliconSpec>()
                 }
             } catch (e: ApiError) {
                 if (e.offline) maybeMade = true
                 needsHome = e.code == "home_not_ready"
-                idTaken = e.code == "exists"
-                return fail("account", e.saying)
+                refused(e)
+                return null
             }
             spec = s
             // The seed Beetle kept is the one its creature is drawn from (it picks another for a grey one).
@@ -336,7 +384,7 @@ class CreateModel(val resume: String?) : ViewModel() {
                     s = approved { api.upload("/api/silicons/${Api.enc(s!!.handle)}/photo", photoMime ?: "image/jpeg", "photo", bytes.size.toLong(), method = "PUT") { bytes.inputStream() }.decode<SiliconSpec>() }
                     spec = s
                 } catch (e: ApiError) {
-                    notice = "${e.message} You can add it later on a computer."
+                    notice = "${e.message} You can add it later."
                 }
             }
         }
@@ -370,7 +418,7 @@ class CreateModel(val resume: String?) : ViewModel() {
         }
         finished()
         val missing = r.arr("apps")?.mapNotNull { it as? JsonObject }?.filter { !it.bool("ok") }?.mapNotNull { it.str("app") }.orEmpty()
-        if (missing.isNotEmpty()) missed = "It’s running, but ${missing.joinToString(", ") { APP_NAMES[it] ?: it }} couldn’t be installed."
+        if (missing.isNotEmpty()) missed = "It’s running, but ${missing.joinToString(", ", transform = ::appName)} couldn’t be installed."
         return r.obj("silicon")?.let { runCatching { it.decode<SiliconSpec>() }.getOrNull() } ?: made
     }
 
@@ -439,14 +487,11 @@ class CreateModel(val resume: String?) : ViewModel() {
     fun closeApproval() { approval?.answer?.complete(false) }
 
     companion object {
-        val STEPS = listOf("account" to "Creating its account", "files" to "Writing its files", "check" to "Checking everything", "apps" to "Installing its apps", "start" to "Starting it")
+        /** What was filled in and not made yet, kept while the app runs, for the account that wrote it. */
+        private var kept: Form? = null
+            get() = field?.takeIf { it.owner == Beetle.store.current?.accountId }
 
-        /** The apps a silicon may be told it lacks, by the names people know (web/create.js APP_WORDS). */
-        private val APP_NAMES = mapOf(
-            "dm" to "Silicon DM", "ring" to "Ring", "beetle-interface" to "Beetle", "briefcase" to "Briefcase", "write" to "Write", "present" to "Present",
-            "browser" to "Browser", "waveform" to "Waveform", "hook" to "Hook", "remind" to "Remind", "commit" to "Commit", "calc" to "Calc", "ting" to "Ting",
-            "silicon-stream" to "Stream", "silicon-accounts" to "Accounts", "silicon-apps" to "Apps",
-        )
+        val STEPS = listOf("account" to "Creating its account", "files" to "Writing its files", "check" to "Checking everything", "apps" to "Installing its apps", "start" to "Starting it")
     }
 }
 
@@ -488,26 +533,26 @@ fun NewSiliconScreen(screen: Screen.NewSilicon, nav: Nav) {
         val s = m.spec ?: return@LaunchedEffect
         if (m.resume != null && s.stage == "deployed" && !m.deploying && m.done == null) nav.openChat("s:${s.handle}")
     }
-    // While it deploys the page stays; from Review, back goes to the first page until its account is there.
-    BackHandler(enabled = m.deploying || m.done != null || (m.page == 2 && m.spec == null && m.resume == null)) { m.edit() }
+    // While it is being made the page stays.
+    BackHandler(enabled = m.deploying || m.done != null) { }
 
     Column(Modifier.fillMaxSize().background(Ui.background)) {
         val still = m.deploying || m.done != null
-        TopBar(if (m.page == 1) "New silicon" else "Review", onBack = if (still) null else ({ if (m.page == 2 && m.spec == null && m.resume == null) m.edit() else nav.back() }))
+        TopBar(if (m.page == 1) "New silicon" else m.spec?.name ?: m.name, onBack = if (still) null else ({ nav.back() }))
         when {
             m.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Dots() }
             m.resume != null && m.spec == null -> Empty(Ph.WarningCircle, "It can’t be read right now", m.loadProblem, Modifier.padding(top = 40.dp)) {
                 Button("Try again", { Beetle.scope.launch { m.load() } }, look = Look.Secondary)
             }
-            m.page == 1 -> WhoPage(m)
-            else -> ReviewPage(m, nav)
+            m.page == 1 -> FormPage(m, nav)
+            else -> MakingPage(m, nav)
         }
     }
     m.approval?.let { ApprovalSheet(it, onAgain = { m.beginApproval() }, onClose = { m.closeApproval() }) }
 }
 
 @Composable
-private fun WhoPage(m: CreateModel) {
+private fun FormPage(m: CreateModel, nav: Nav) {
     val context = LocalContext.current
     val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> if (uri != null) m.pick(context, uri) }
     Column(Modifier.fillMaxSize().imePadding()) {
@@ -531,31 +576,55 @@ private fun WhoPage(m: CreateModel) {
             Labeled("Name") {
                 Input(m.name, m::named, "Pebble", keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Next))
             }
-            Labeled("Id") {
+            if (m.idOpen) Labeled("Id") {
                 Input(
                     m.handle, m::handled, "pebble", prefix = "si:",
                     keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next),
                 )
-                val tone = when (m.hintTone) { HintTone.Good -> Ui.success; HintTone.Bad -> Ui.danger; HintTone.Plain -> Ui.textMuted }
-                Text(m.hint, style = Type.small.copy(color = tone), modifier = Modifier.padding(start = 2.dp, top = 6.dp))
             }
-            Labeled("About") {
+            if (m.name.isNotBlank() || m.idOpen) Row(verticalAlignment = Alignment.CenterVertically) {
+                val tone = when (m.hintTone) { HintTone.Good -> Ui.success; HintTone.Bad -> Ui.danger; HintTone.Plain -> Ui.textMuted }
+                Text(m.hint, style = Type.small.copy(color = tone), modifier = Modifier.weight(1f).padding(start = 2.dp, top = 8.dp, bottom = 8.dp))
+                if (!m.idOpen) Text("Change", style = Type.small.copy(color = Ui.accent), modifier = Modifier.clip(Shapes.control).clickable { m.openId() }.padding(horizontal = 10.dp, vertical = 8.dp))
+            }
+            Labeled("What is it for?") {
                 Input(
                     m.about, m::described, "Helps me plan my week and keeps track of what I promised people.", lines = 3,
                     keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 )
             }
-            Spacer(Modifier.height(16.dp))
+            if (m.wrong == null) m.problem?.let { Problem(it, m, nav) }
+            val bp = m.blueprint
+            if (m.advanced && bp != null) AdvancedParts(m, bp)
+            Spacer(Modifier.height(24.dp))
         }
-        Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 18.dp, vertical = 12.dp)) {
-            Button("Continue", { Feel.tap(); m.review() }, Modifier.fillMaxWidth(), look = Look.Primary, big = true, enabled = m.canContinue)
+        Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 8.dp, end = 18.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (m.blueprint != null) Row(
+                Modifier.clip(Shapes.control).clickable(role = Role.Button, onClickLabel = if (m.advanced) "Hide" else "Show") { Feel.tap(); m.advanced = !m.advanced }.heightIn(min = 48.dp).padding(horizontal = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Advanced", style = Type.label.copy(color = Ui.secondary))
+                Spacer(Modifier.width(6.dp))
+                PhIcon(if (m.advanced) Ph.CaretUp else Ph.CaretDown, size = 14.dp, tint = Ui.textMuted)
+            }
+            Spacer(Modifier.weight(1f))
+            Button("Create", { Feel.send(); m.create() }, Modifier.width(150.dp), look = Look.Primary, big = true, enabled = m.canContinue)
         }
     }
 }
 
 @Composable
+private fun Problem(text: String, m: CreateModel, nav: Nav) {
+    Column(Modifier.padding(top = 14.dp).fillMaxWidth().clip(Shapes.container).background(Ui.coral.tint).padding(12.dp)) {
+        Text(text, style = Type.body.copy(color = Ui.coral.ink))
+        m.issues.forEach { Text(it, style = Type.small.copy(color = Ui.coral.ink), modifier = Modifier.padding(top = 6.dp)) }
+    }
+    if (m.needsHome) Button("Set up your Home", { nav.go(Screen.HomeSetup) }, Modifier.padding(top = 10.dp), look = Look.Secondary, icon = Ph.Desktop)
+}
+
+@Composable
 private fun RoundTool(icon: String, label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Box(modifier.size(38.dp).clip(CircleShape).background(Ui.background).border(1.dp, Ui.border, CircleShape)) {
+    Box(modifier.size(38.dp).clip(Shapes.avatar).background(Ui.background).border(1.dp, Ui.border, Shapes.avatar)) {
         IconButton(icon, onClick, size = 38.dp, tint = Ui.soft, label = label)
     }
 }
@@ -583,8 +652,9 @@ private fun Input(value: String, onChange: (String) -> Unit, placeholder: String
     }
 }
 
+/** Its account, its files and its apps being made, step by step; also where one left half made is finished. */
 @Composable
-private fun ReviewPage(m: CreateModel, nav: Nav) {
+private fun MakingPage(m: CreateModel, nav: Nav) {
     val home by Beetle.repo.home.collectAsState()
     val spec = m.spec
     val name = spec?.name ?: m.name
@@ -614,30 +684,23 @@ private fun ReviewPage(m: CreateModel, nav: Nav) {
                 }
             }
             if (about.isNotBlank()) Text(about, style = Type.body.copy(color = Ui.secondary), modifier = Modifier.padding(top = 12.dp))
-            Spacer(Modifier.height(18.dp))
-            Card {
-                ListRow("Apps", trailing = { Fact("The usual ones") })
-                ListRow("Thinks with", trailing = { Fact(if (accounts.isEmpty()) "The accounts in your Home" else accounts.joinToString(", ")) })
-                ListRow("Custodian", divider = false, trailing = { Fact("You") })
-            }
-            if (shown) {
+            if (!shown) {
+                Spacer(Modifier.height(18.dp))
+                Card {
+                    ListRow("Thinks with", trailing = { Fact(if (accounts.isEmpty()) "The accounts in your Home" else accounts.joinToString(", ")) })
+                    ListRow("Custodian", divider = false, trailing = { Fact("You") })
+                }
+            } else {
                 Spacer(Modifier.height(18.dp))
                 m.steps.forEach { StepRow(it) }
             }
-            m.problem?.let { text ->
-                Column(Modifier.padding(top = 12.dp).fillMaxWidth().clip(Shapes.container).background(Ui.coral.tint).padding(12.dp)) {
-                    Text(text, style = Type.body.copy(color = Ui.coral.ink))
-                    m.issues.forEach { Text(it, style = Type.small.copy(color = Ui.coral.ink), modifier = Modifier.padding(top = 6.dp)) }
-                }
-                if (m.needsHome) Button("Set up your Home", { nav.go(Screen.HomeSetup) }, Modifier.padding(top = 10.dp), look = Look.Secondary, icon = Ph.Desktop)
-            }
+            m.problem?.let { Problem(it, m, nav) }
             Spacer(Modifier.height(16.dp))
         }
         Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 18.dp, vertical = 12.dp)) {
             when {
-                m.idTaken -> Button("Change the id", { m.edit() }, Modifier.fillMaxWidth(), look = Look.Primary, big = true)
                 m.failed -> Button("Try again", { Feel.tap(); m.deploy() }, Modifier.fillMaxWidth(), look = Look.Primary, big = true, icon = Ph.ArrowClockwise)
-                else -> Button("Deploy", { Feel.send(); m.deploy() }, Modifier.fillMaxWidth(), look = Look.Primary, big = true, icon = Ph.RocketLaunch, busy = m.deploying || m.done != null)
+                else -> Button("Finish making it", { Feel.send(); m.deploy() }, Modifier.fillMaxWidth(), look = Look.Primary, big = true, busy = m.deploying || m.done != null)
             }
         }
     }

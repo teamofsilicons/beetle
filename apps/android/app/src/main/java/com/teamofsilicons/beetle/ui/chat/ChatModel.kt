@@ -7,6 +7,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -18,6 +19,8 @@ import com.teamofsilicons.beetle.Beetle
 import com.teamofsilicons.beetle.data.turnElsewhere
 import com.teamofsilicons.beetle.data.Attachment
 import com.teamofsilicons.beetle.data.BeetleJson
+import com.teamofsilicons.beetle.data.Change
+import com.teamofsilicons.beetle.data.Changes
 import com.teamofsilicons.beetle.data.ChatInfo
 import com.teamofsilicons.beetle.data.Draft
 import com.teamofsilicons.beetle.data.DraftState
@@ -30,6 +33,8 @@ import com.teamofsilicons.beetle.data.LocalError
 import com.teamofsilicons.beetle.data.Locals
 import com.teamofsilicons.beetle.data.Outbox
 import com.teamofsilicons.beetle.data.Outgoing
+import com.teamofsilicons.beetle.data.Pending
+import com.teamofsilicons.beetle.data.People
 import com.teamofsilicons.beetle.data.PeopleFound
 import com.teamofsilicons.beetle.data.Reaction
 import com.teamofsilicons.beetle.data.Reply
@@ -40,16 +45,21 @@ import com.teamofsilicons.beetle.data.arr
 import com.teamofsilicons.beetle.data.decode
 import com.teamofsilicons.beetle.data.encode
 import com.teamofsilicons.beetle.data.json
+import com.teamofsilicons.beetle.data.matching
 import com.teamofsilicons.beetle.data.obj
+import com.teamofsilicons.beetle.data.requestIn
 import com.teamofsilicons.beetle.data.str
 import com.teamofsilicons.beetle.data.type
 import com.teamofsilicons.beetle.feel.Feel
 import com.teamofsilicons.beetle.live.Working
 import com.teamofsilicons.beetle.net.Api
 import com.teamofsilicons.beetle.net.ApiError
+import com.teamofsilicons.beetle.ui.EmojiSet
+import com.teamofsilicons.beetle.ui.Emojis
 import com.teamofsilicons.beetle.ui.Ph
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -68,8 +78,11 @@ import java.util.UUID
 /** A "/" command of the composer, as the web's (web/tab/tab.js COMMANDS). */
 data class Command(val name: String, val icon: String, val hint: String, val words: Boolean = false)
 
-/** What the list above the composer offers: a command, someone to mention. */
-data class Suggestion(val kind: String, val id: String, val title: String, val detail: String = "", val icon: String? = null, val who: Who? = null)
+/** What the list above the composer offers: a command, someone to mention, an emoji ([image]: one of the carbon's own). */
+data class Suggestion(
+    val kind: String, val id: String, val title: String, val detail: String = "", val icon: String? = null, val who: Who? = null,
+    val emoji: String? = null, val image: String? = null,
+)
 
 /**
  * One chat on screen: a silicon's (`s:<handle>`) or any Silicon DM chat (`c:<conversation>`). It reads
@@ -90,10 +103,19 @@ class ChatModel(val key: String) : ViewModel() {
     private val cidOfKey: String? = if (!silicon) key.removePrefix("c:") else null
     val base = if (silicon) "/api/silicons/${Api.enc(handle!!)}" else "/api/chats/${Api.enc(cidOfKey!!)}"
 
+    /** What a silicon made of this chat: buttons, panels and colours of its own (custom/Custom.kt). */
+    val custom = com.teamofsilicons.beetle.custom.ChatCustom(base, api, viewModelScope, ::called) { com.teamofsilicons.beetle.ui.Told.say(it) }
+
     var item by mutableStateOf(repo.item(key))
     var spec by mutableStateOf<SiliconSpec?>(null)
     var info by mutableStateOf<ChatInfo?>(null)
-    val entries = mutableStateListOf<Entry>()
+    /** The thread as Beetle last said it. */
+    private val truth = mutableStateListOf<Entry>()
+    /** What the carbon changed in it that Beetle has not answered for yet, or refused (data/Changes.kt). */
+    var changes by mutableStateOf(Changes.of(key))
+        private set
+    /** The thread as they left it, which the screen draws: an edit, an emoji or a pin is there the moment it is made. */
+    val entries: List<Entry> by derivedStateOf { Pending.thread(truth.toList(), changes, repo.me.value?.account?.let { Who(id = it.id, name = it.name, uuid = it.uuid, me = true) }) }
     val outbox = mutableStateListOf<Outgoing>()
     var live by mutableStateOf<Live?>(null)
     var state by mutableStateOf(item?.state)
@@ -129,7 +151,11 @@ class ChatModel(val key: String) : ViewModel() {
     var editing by mutableStateOf<Editing?>(null)
         private set
 
-    var input by mutableStateOf(TextFieldValue(""))
+    /** The box and what is written in it. Read and changed as [input]. */
+    val words = BoxWords(named = ::emojiOf, typed = ::typed)
+    var input: TextFieldValue
+        get() = words.value
+        set(v) { words.value = v }
     var reply by mutableStateOf<Reply?>(null)
     /** What waits in the composer: GIFs, and files in Beetle's own storage ([Locals]) that go up when the message is sent. */
     val attachments = mutableStateListOf<Attachment>()
@@ -150,9 +176,19 @@ class ChatModel(val key: String) : ViewModel() {
     private var lastTyping = 0L
 
     val cid: String? get() = item?.cid ?: cidOfKey
-    val title: String get() = item?.title?.takeIf { it.isNotBlank() } ?: info?.title?.takeIf { it.isNotBlank() } ?: spec?.name ?: key.substringAfter(':')
+    /** The stranger's request this chat is, while it waits for the carbon's word. */
+    var asked by mutableStateOf(repo.invitations.value.requestIn(key))
+        private set
+    /** Who that was, once it is answered: they keep their name here until the list has them. */
+    private var stranger = asked
+    private var known by mutableStateOf(repo.inboxRead.value)
+
+    /** Whether opening this chat reads it: a stranger's is only looked at, and they are not told. */
+    private val reads: Boolean get() = silicon || item != null || (known && asked == null)
+
+    val title: String get() = item?.title?.takeIf { it.isNotBlank() } ?: stranger?.title?.takeIf { it.isNotBlank() } ?: info?.title?.takeIf { it.isNotBlank() } ?: spec?.name ?: key.substringAfter(':')
     val group: Boolean get() = item?.isGroup == true || info?.kind == "group"
-    val who: Who get() = item?.who ?: spec?.who ?: Who(id = key.substringAfter(':'), name = title, pfp = info?.pfp?.takeIf { group }, kind = if (group) "group" else null)
+    val who: Who get() = item?.who ?: spec?.who ?: stranger?.with ?: info?.takeIf { it.kind != "group" }?.members?.firstOrNull { !it.me } ?: Who(id = key.substringAfter(':'), name = title, pfp = info?.pfp?.takeIf { group }, kind = if (group) "group" else null)
     val guest: Boolean get() = (item?.role ?: spec?.role) == "guest"
 
     init {
@@ -173,13 +209,25 @@ class ChatModel(val key: String) : ViewModel() {
         }
         // The newest page as the phone kept it: the thread is there at once, and is read again behind it.
         Beetle.kept.read("chat:$key", History.serializer())?.let { h ->
-            if (h.entries.isNotEmpty()) { entries.addAll(h.entries); older = h.older; via = h.via; loading = false }
+            if (h.entries.isNotEmpty()) { truth.addAll(h.entries); older = h.older; via = h.via; loading = false }
         }
+        runCatching { Beetle.kept.read("custom:$key", JsonObject.serializer())?.let(custom::show) }
         viewModelScope.launch { load() }
+        viewModelScope.launch { loadCustom() }
         viewModelScope.launch { follow() }
         viewModelScope.launch { repo.events.collect { onFeed(it) } }
         // The chat as the list has it now: a group's new picture or name shows in the header too.
-        viewModelScope.launch { repo.rail.collect { repo.item(key)?.let { now -> if (now != item) item = now } } }
+        viewModelScope.launch { repo.rail.collect { repo.item(key)?.let { now -> if (now != item) { val before = reads; item = now; if (reads != before) look() } } } }
+        // Answered here or on another device: from then on it is a chat like any other, and it is read.
+        viewModelScope.launch {
+            repo.invitations.combine(repo.inboxRead) { all, read -> all.requestIn(key) to read }.collect { (now, read) ->
+                val before = reads
+                asked = now
+                if (now != null) stranger = now
+                known = read
+                if (reads != before) look()
+            }
+        }
         viewModelScope.launch { if (silicon) loadSpec() else loadInfo() }
         // What is on its way from this chat (data/Outbox.kt sends it, chat open or not): shown as it stands,
         // and taken into the thread the moment Beetle has it.
@@ -192,13 +240,27 @@ class ChatModel(val key: String) : ViewModel() {
             }
         }
         outbox.filter { !it.failed && !it.waiting }.forEach { Outbox.start(key, it.nonce) }
+        viewModelScope.launch { Changes.all.collect { changes = Changes.of(key) } }
+        viewModelScope.launch {
+            Changes.done.collect { d ->
+                if (d.change.key != key) return@collect
+                when {
+                    d.change.kind == Change.DELETE -> drop(d.change.message)
+                    d.reactions != null -> setReactions(d.change.message, d.reactions)
+                    d.entry?.id == d.change.message -> take(d.entry)
+                    // Taken, with an answer this app can't read: as it was asked, until the thread says it.
+                    else -> truth.indexOfFirst { it.id == d.change.message }.takeIf { it >= 0 }?.let { i -> Pending.over(truth[i], listOf(d.change))?.let { truth[i] = it } }
+                }
+            }
+        }
     }
 
     // ---------- reading ----------
 
     suspend fun load() {
         try {
-            val h = api.get("$base/chat").decode<History>()
+            // Read without a peek, Beetle takes the chat as read: only while someone looks at it.
+            val h = api.get("$base/chat" + if (reads && looked) "" else "?peek=1").decode<History>()
             via = h.via
             takeHistory(h.entries, h.older)
             if (silicon) live = h.live
@@ -216,6 +278,21 @@ class ChatModel(val key: String) : ViewModel() {
         runCatching { spec = api.get("/api/silicons/${Api.enc(handle!!)}").decode<SiliconSpec>(); state = spec?.status?.state ?: state }
         if (model == null) model = models().default
         if (item?.cid != null) loadInfo()
+    }
+
+    private var customRead = false
+    private suspend fun loadCustom() {
+        val said = custom.read()
+        customRead = true
+        if (said != null && owner == Beetle.store.current) Beetle.kept.write("custom:$key", JsonObject.serializer(), said)
+    }
+
+    /** What the carbon calls someone, for a line of a silicon's own panel. */
+    fun called(id: String): String = if (id == repo.me.value?.account?.id) "You" else name(id)?.label ?: id.substringAfter(':')
+
+    /** Words a silicon's own button sends: the carbon's message, as if they typed it. */
+    fun say(words: String) {
+        if (words.isNotBlank()) post(listOf(Outgoing(nonce = nonce(), text = words, model = if (silicon) model else null, at = Instant.now().toString())))
     }
 
     suspend fun loadInfo() {
@@ -236,8 +313,8 @@ class ChatModel(val key: String) : ViewModel() {
                 val h = api.get("$base/chat?before=${Api.enc(asked)}").decode<History>()
                 // Read again from its end meanwhile: this page belongs to the thread as it was.
                 if (older == asked) {
-                    val add = olderOnly(entries, h.entries)
-                    entries.addAll(0, add)
+                    val add = olderOnly(truth, h.entries)
+                    truth.addAll(0, add)
                     older = nextOlder(asked, h.older, add.size)
                     olderPages++
                     olderTries = 0
@@ -251,20 +328,31 @@ class ChatModel(val key: String) : ViewModel() {
         }
     }
 
+    /** Whether the message [id] is in the thread, reading back through earlier pages until it is or there are no more. */
+    suspend fun reach(id: String): Boolean {
+        while (truth.none { it.id == id }) {
+            val was = older ?: return false
+            loadOlder()
+            androidx.compose.runtime.snapshotFlow { olderLoading }.first { !it }
+            if (older == was) return false                  // that page can't be read right now
+        }
+        return true
+    }
+
     private fun takeHistory(list: List<Entry>, before: String?) {
         // The earlier pages the reader went back through stay above the newest one.
-        val above = if (startAgain) emptyList() else keptAbove(entries, list)
+        val above = if (startAgain) emptyList() else keptAbove(truth, list)
         startAgain = false
         val ids = list.map { it.id }.toSet()
         // What arrived in the last moments while it was read stays; anything older it lacks was deleted.
         val newest = list.maxOfOrNull { it.at.orEmpty() }.orEmpty()
-        val extra = entries.filter { it.id !in ids && it.at.orEmpty() > newest }
+        val extra = truth.filter { it.id !in ids && it.at.orEmpty() > newest }
         // A send's own name stays with its entry, also when a later read comes without it.
-        val named = entries.mapNotNull { e -> e.nonce?.let { e.id to it } }.toMap()
-        entries.clear()
-        entries.addAll(above)
+        val named = truth.mapNotNull { e -> e.nonce?.let { e.id to it } }.toMap()
+        truth.clear()
+        truth.addAll(above)
         if (above.isEmpty()) { older = before; olderPages = 0; olderTries = 0 }
-        entries.addAll(list.map { e0 ->
+        truth.addAll(list.map { e0 ->
             val e = if (e0.nonce == null && named[e0.id] != null) e0.copy(nonce = named[e0.id]) else e0
             early.remove(e.id)?.let { (s, at) -> bump(e, s, at) } ?: e
         })
@@ -292,8 +380,11 @@ class ChatModel(val key: String) : ViewModel() {
 
     private suspend fun onEvent(ev: JsonObject) {
         if (ev.turnElsewhere) return
+        if (handle != null) Beetle.repo.atWork.on(ev, handle)
         when (ev.type) {
-            "_open" -> if (!loading) load()
+            "_open" -> { if (!loading) load(); if (customRead) viewModelScope.launch { loadCustom() } }
+            "custom" -> viewModelScope.launch { loadCustom() }
+            "storage" -> custom.onStorage(ev)
             "status" -> ev.obj("status")?.str("state")?.let { state = it }
             "message" -> ev.obj("entry")?.let { runCatching { it.decode<Entry>() }.getOrNull() }?.let { take(it) }
             "message.gone" -> ev.str("id")?.let { drop(it) }
@@ -354,9 +445,9 @@ class ChatModel(val key: String) : ViewModel() {
     )
 
     private fun receipt(id: String, status: String, at: String?) {
-        val i = entries.indexOfFirst { it.id == id }
+        val i = truth.indexOfFirst { it.id == id }
         if (i >= 0) {
-            if (entries[i].mine) entries[i] = bump(entries[i], status, at)
+            if (truth[i].mine) truth[i] = bump(truth[i], status, at)
         } else {
             early[id] = status to at
         }
@@ -365,16 +456,16 @@ class ChatModel(val key: String) : ViewModel() {
     private fun take(e0: Entry) {
         // One handed over again (edited, or given an emoji) takes the place of the one held, its
         // reactions with it; one this thread does not hold (older than what is loaded) is nothing new.
-        if (stray(e0, entries.any { it.id == e0.id })) return
+        if (stray(e0, truth.any { it.id == e0.id })) return
         var e = e0
         if (e.role == "divider") live = null                 // a fresh session: whatever it was working on is over (web/tab/tab.js)
         early.remove(e.id)?.let { (s, at) -> e = bump(e, s, at) }
         if (e.mine && e.nonce != null && outbox.removeAll { it.nonce == e.nonce }) Outbox.arrived(key, e.nonce)
         typing = typing - (e.from?.id ?: "")
-        val i = entries.indexOfFirst { it.id == e.id }
+        val i = truth.indexOfFirst { it.id == e.id }
         if (i >= 0) {
-            val was = entries[i]
-            entries[i] = e.copy(
+            val was = truth[i]
+            truth[i] = e.copy(
                 status = higher(was.status, e.status), changed = false, nonce = e.nonce ?: was.nonce, deliveredAt = e.deliveredAt ?: was.deliveredAt, readAt = e.readAt ?: was.readAt,
                 // Its own pictures stay drawn from the phone's copies while the thread holds them.
                 attachments = e.attachments.mapIndexed { n, a -> was.attachments.getOrNull(n)?.local?.takeIf { a.local == null && was.attachments.size == e.attachments.size }?.let { a.copy(local = it) } ?: a },
@@ -383,7 +474,8 @@ class ChatModel(val key: String) : ViewModel() {
             insert(e)
             if (!e.mine && e.bubbly) {
                 if (silicon) Working.answered(key)
-                if (visible && Beetle.foreground) {
+                // Not while they are at a computer: this phone only lies there with the chat open.
+                if (looked && Beetle.here.how.let { it == null || it == "aloud" }) {
                     val me = repo.me.value?.account?.id
                     if (me != null && e.text.contains("@$me")) Feel.mention() else Feel.receive()
                 }
@@ -397,18 +489,35 @@ class ChatModel(val key: String) : ViewModel() {
 
     private fun insert(e: Entry) {
         val at = e.at.orEmpty()
-        var i = entries.size
-        while (i > 0 && entries[i - 1].at.orEmpty() > at && at.isNotEmpty()) i--
-        entries.add(i, e)
+        var i = truth.size
+        while (i > 0 && truth[i - 1].at.orEmpty() > at && at.isNotEmpty()) i--
+        truth.add(i, e)
     }
 
     // ---------- writing ----------
 
+    /** The app wrote [v] for them (dictation, a shared text, an emoji from the picker): as if they had. */
     fun edited(v: TextFieldValue) {
         input = v
+        written = true
+        heed()
+    }
+
+    /** Whether something was written that [heed] has not seen. */
+    private var written = false
+    private fun typed() {
+        written = true
+        Beetle.scope.launch(Dispatchers.Main) { heed() }            // once it stands in the box, even as the chat closes
+    }
+
+    /** What follows from what was written: the draft, the list over the box, "is typing". */
+    private fun heed() {
+        if (!written) return
+        written = false
+        Beetle.here.touch()
         saveDraft()
         suggest()
-        if (editing == null && !silicon && v.text.isNotBlank()) {
+        if (editing == null && !silicon && input.text.isNotBlank()) {
             val now = System.currentTimeMillis()
             if (now - lastTyping > 3000) { lastTyping = now; typingOut(true) }
         }
@@ -422,6 +531,7 @@ class ChatModel(val key: String) : ViewModel() {
     /** What is in the composer, kept on the phone. Not a message's words while they are edited: the draft is what comes back after. */
     private fun readDraft() {
         if (editing != null || owner != Beetle.store.current) return
+        heed()                                                       // the last letters are kept before anything is read over them
         val state = drafts.state(key)
         otherDraft = state.other
         val d = state.draft ?: Draft()
@@ -457,6 +567,17 @@ class ChatModel(val key: String) : ViewModel() {
         if (!drafts.save(key, state.edited(d))) { notice = STORAGE; return false }
         DraftSync.sync(key, soon = !d.isEmpty())
         return true
+    }
+
+    /** What is attached, kept. While a message is being edited, [change] is made in the draft that comes back after it. */
+    private fun keepAttached(change: (List<Attachment>) -> List<Attachment>): Boolean {
+        if (editing == null) return saveDraft()
+        if (owner != Beetle.store.current) return false
+        val state = drafts.state(key)
+        val d = state.draft ?: Draft()
+        if (drafts.save(key, state.edited(d.copy(attachments = change(d.attachments))))) return true
+        notice = STORAGE
+        return false
     }
 
     fun startReply(e: Entry) {
@@ -521,6 +642,8 @@ class ChatModel(val key: String) : ViewModel() {
     private fun sent() {
         Feel.send()
         if (silicon) Working.expect(key, title, who)
+        // Writing back lets a stranger in.
+        asked?.let { a -> repo.settled(a); People.offer(a.with) }
     }
 
     /** A command picked or typed; the screen runs it (some open a sheet or the call). */
@@ -540,7 +663,19 @@ class ChatModel(val key: String) : ViewModel() {
     fun attachGif(g: Gif) {
         if (attachments.any { it.gif != null }) { notice = "Send one GIF at a time."; return }
         if (attachments.size >= com.teamofsilicons.beetle.conv.ShareIntake.PER_MESSAGE) { notice = "Up to 100 files in one message."; return }
-        attachments.add(Attachment(kind = "gif", url = g.url, preview = g.previewUrl, name = g.title.ifBlank { "GIF" }, width = g.width, height = g.height, gif = g))
+        val a = Attachment(kind = "gif", url = g.url, preview = g.previewUrl, name = g.title.ifBlank { "GIF" }, width = g.width, height = g.height, gif = g)
+        attachments.add(a)
+        keepAttached { it + a }
+    }
+
+    /** A sticker goes by itself, at once: what is written or attached stays for the next message. */
+    fun sticker(s: PackSticker) {
+        val o = Outgoing(
+            nonce = nonce(), text = "", at = Instant.now().toString(), replyTo = reply?.id,
+            attachments = listOf(Attachment(kind = "gif", url = s.url, preview = s.url, name = if (s.emoji.isBlank()) "Sticker" else "Sticker ${s.emoji}", sticker = com.teamofsilicons.beetle.data.Sticker(id = s.id, emoji = s.emoji))),
+        )
+        if (!post(listOf(o))) return
+        reply = null
         saveDraft()
     }
 
@@ -575,69 +710,50 @@ class ChatModel(val key: String) : ViewModel() {
         if (e == null || code == null) { endEdit(); return }
         if (text.isEmpty()) { notice = "Write something, or delete the message."; return }
         if (text.length > 40_000) { notice = "That message is too long (40,000 characters at most)."; return }
+        val before = truth.firstOrNull { it.id == id }
+        // Back to the words Beetle has, with an edit of it still to go: that one is taken back. Nothing else to say.
+        if (text == e.text.trim() && changes.none { it.message == id && it.kind == Change.EDIT && it.failed }) { endEdit(); return }
         endEdit()
-        if (text == e.text.trim()) return
-        // Shown at once, and put back if it did not go.
-        fun show(words: String, edited: Boolean) {
-            val i = entries.indexOfFirst { it.id == id }
-            if (i >= 0) entries[i] = entries[i].copy(text = words, edited = edited)
-        }
-        show(text, true)
-        viewModelScope.launch {
-            try {
-                val got = api.patch("$base/chat/messages/${Api.enc(code)}", json("text" to text)).decode<Entry>()
-                if (got.id == id) take(got)
-            } catch (err: ApiError) {
-                show(e.text, e.edited)
-                notice = err.saying
-            }
-        }
+        if (text == before?.text?.trim() && changes.any { it.message == id && it.kind == Change.EDIT && it.failed }) { changes.filter { it.message == id && it.kind == Change.EDIT }.forEach { Changes.undo(it.id) }; return }
+        change(Change(key = key, kind = Change.EDIT, message = id, code = code, text = text))
     }
+
+    /** Shown at once and kept on the phone; sent behind that, tried again without a word, and only marked when Beetle says no (data/Changes.kt). */
+    private fun change(c: Change) {
+        if (owner != Beetle.store.current || !Changes.add(c)) { notice = STORAGE; return }
+        changes = Changes.of(key)
+    }
+
+    /** What stands under the message [id]: a change of it that Beetle refused. */
+    fun trouble(id: String): Change? = changes.firstOrNull { it.failed && it.message == id }
 
     private fun setReactions(id: String, reactions: List<Reaction>) {
-        val i = entries.indexOfFirst { it.id == id }
-        if (i >= 0 && entries[i].reactions != reactions) entries[i] = entries[i].copy(reactions = reactions)
+        val i = truth.indexOfFirst { it.id == id }
+        if (i >= 0 && truth[i].reactions != reactions) truth[i] = truth[i].copy(reactions = reactions)
     }
 
-    /** An emoji given to a message beside any the carbon gave before, or one of theirs taken back. Shown at once; put back if Beetle refuses. */
-    fun react(id: String, ask: ReactAsk) = viewModelScope.launch {
-        val was = entries.firstOrNull { it.id == id }?.reactions ?: return@launch
-        val meNow = repo.me.value?.account?.let { Who(id = it.id, name = it.name, uuid = it.uuid, me = true) }
-        setReactions(id, reacted(was, ask, meNow))
-        try {
-            val body = buildMap {
-                put("emoji", JsonPrimitive(ask.emoji))
-                if (ask.remove) put("remove", JsonPrimitive(true))
-                if (!ask.remove && ask.image != null) put("image", JsonPrimitive(ask.image))
-            }
-            val got = api.put("$base/chat/messages/${Api.enc(id)}/reaction", JsonObject(body)).jsonObject
-            setReactions(id, got.arr("reactions")?.let { BeetleJson.decodeFromJsonElement(ListSerializer(Reaction.serializer()), it) }.orEmpty())
-        } catch (err: ApiError) {
-            setReactions(id, was)
-            notice = err.saying
-        }
+    /** An emoji given to a message beside any the carbon gave before, or one of theirs taken back. */
+    fun react(id: String, ask: ReactAsk) {
+        if (entries.any { it.id == id }) change(Change(key = key, kind = Change.REACT, message = id, text = ask.emoji, image = ask.image, on = !ask.remove))
     }
+
+    /** Pinned for everyone in the chat, or no longer. */
+    fun pin(e: Entry, on: Boolean) = change(Change(key = key, kind = Change.PIN, message = e.id, code = e.code, on = on))
 
     /** Out of the thread; a reply that quoted it says it is gone, as a thread read again would. */
     private fun drop(id: String) {
-        entries.removeAll { it.id == id }
-        for (i in entries.indices) entries[i].reply?.takeIf { it.id == id && !it.gone }?.let { entries[i] = entries[i].copy(reply = it.copy(text = "", gone = true)) }
+        truth.removeAll { it.id == id }
+        Changes.forget(key, id)
+        for (i in truth.indices) truth[i].reply?.takeIf { it.id == id && !it.gone }?.let { truth[i] = truth[i].copy(reply = it.copy(text = "", gone = true)) }
         if (reply?.id == id) cancelReply()
         if (editing?.id == id) endEdit()
     }
 
-    /** Deletes these messages for everyone in the chat (the screen asked first). They leave the thread at once; one Beetle would not delete comes back. */
-    fun remove(ids: Collection<String>) = viewModelScope.launch {
-        var problem: ApiError? = null
-        val going = entries.filter { it.id in ids && it.code != null }
-        going.forEach { entries.remove(it) }
-        for (e in going) {
-            try { api.delete("$base/chat/messages/${Api.enc(e.code!!)}"); drop(e.id) } catch (err: ApiError) {
-                problem = problem ?: err
-                if (entries.none { it.id == e.id }) insert(e)
-            }
-        }
-        problem?.let { notice = it.saying }
+    /** Deletes these messages for everyone in the chat (the screen asked first). They leave the thread at once; one Beetle would not delete comes back, and says so. */
+    fun remove(ids: Collection<String>) = entries.filter { it.id in ids && it.code != null }.forEach { e ->
+        if (reply?.id == e.id) cancelReply()
+        if (editing?.id == e.id) endEdit()
+        change(Change(key = key, kind = Change.DELETE, message = e.id, code = e.code))
     }
 
     fun insertText(s: String) {
@@ -684,13 +800,14 @@ class ChatModel(val key: String) : ViewModel() {
         val max = repo.features.value.maxBytes
         if ((a.size ?: 0) > max) { notice = Locals.tooBig(a.name, max); Locals.forget(Beetle.app, a.local); return }
         attachments.add(a)
-        saveDraft()
+        keepAttached { it + a }
     }
 
     /** Out of the composer: its copy leaves the phone. */
     fun removeAttachment(a: Attachment) {
         attachments.remove(a)
-        if (saveDraft()) a.local?.let { pickedFrom.remove(it); Locals.forget(Beetle.app, it) }
+        // By its copy as well: Beetle's name for it may have come to the draft meanwhile (DraftSync).
+        if (keepAttached { l -> l.filterNot { it == a || (a.local != null && it.local == a.local) } }) a.local?.let { pickedFrom.remove(it); Locals.forget(Beetle.app, it) }
     }
 
     // ADTS is a stream of self-contained frames. Even without MediaRecorder.stop(), all
@@ -714,7 +831,7 @@ class ChatModel(val key: String) : ViewModel() {
     }
 
     fun fresh() = viewModelScope.launch {
-        try { api.post("$base/chat/fresh"); notice = "${title} starts fresh. The messages stay here."; load() } catch (e: ApiError) { notice = e.saying }
+        try { api.post("$base/chat/fresh"); notice = "$title starts over."; load() } catch (e: ApiError) { notice = e.saying }
     }
 
     data class Models(val names: List<String> = emptyList(), val default: String? = null)
@@ -729,7 +846,7 @@ class ChatModel(val key: String) : ViewModel() {
         return Models(names, def)
     }
 
-    // ---------- "/" and "@" ----------
+    // ---------- "/", "@" and ":" ----------
 
     fun commands(): List<Command> = buildList {
         val talk = !(problem != null && entries.isEmpty())
@@ -738,6 +855,7 @@ class ChatModel(val key: String) : ViewModel() {
         if (silicon && live != null) add(Command("stop", Ph.Stop, "Stop the reply"))
         if (silicon && !guest && models().names.size > 1) add(Command("model", Ph.Brain, "Change the model", words = true))
         if (repo.features.value.gifs && talk) add(Command("gif", Ph.Gif, "Add a GIF", words = true))
+        if (repo.features.value.stickers && talk) add(Command("sticker", Ph.Sticker, "Send a sticker"))
         add(Command("emoji", Ph.Smiley, "Pick an emoji"))
         if (talk) add(Command("attach", Ph.Paperclip, "Attach files"))
         if (talk) add(Command("voice", Ph.Microphone, "Record a voice note"))
@@ -756,6 +874,7 @@ class ChatModel(val key: String) : ViewModel() {
         // A message being edited is never a command: Send saves its words.
         if (editing == null) Regex("^\\s*/([\\w-]*)$").find(before)?.let { m ->
             val q = m.groupValues[1].lowercase()
+            if (closed(before.lastIndexOf('/'))) { suggestions = emptyList(); return }
             val all = commands()
             val first = all.filter { it.name.startsWith(q) }
             val rest = all.filter { it !in first && it.name.split('-').any { p -> p.startsWith(q) } }
@@ -763,34 +882,118 @@ class ChatModel(val key: String) : ViewModel() {
             return
         }
         val m = Regex("(^|[\\s(])@([\\w:.-]*)$").find(before)
-        if (m == null) { suggestions = emptyList(); return }
+        if (m == null) { offerEmoji(before); return }
         val q = m.groupValues[2].lowercase()
+        if (closed(before.lastIndexOf('@'))) { suggestions = emptyList(); return }
         show(mentionsFor(q))
         looking?.cancel()
-        if (repo.features.value.people) looking = viewModelScope.launch {
+        looking = viewModelScope.launch {
+            fun stillTyping() = input.text.substring(0, input.selection.start.coerceIn(0, input.text.length)).endsWith("@$q", ignoreCase = true) && closedAt == null
+            // Everyone they know, read once a minute at most: from the first letter on, all of them can be named.
+            People.read()
+            if (stillTyping()) show(mentionsFor(q))
+            if (People.everyone.isNotEmpty() || !repo.features.value.people) return@launch
+            // A Beetle that can't say who they know: whoever the search by name finds.
             delay(180)
             runCatching {
                 found = api.get("/api/people/search?q=${Api.enc(q.substringAfter(':'))}").decode<PeopleFound>().items
-                if (input.text.substring(0, input.selection.start.coerceIn(0, input.text.length)).endsWith("@$q") || q.isEmpty()) show(mentionsFor(q))
+                if (stillTyping()) show(mentionsFor(q))
             }
         }
     }
 
-    /** The "/" or "@" list opening is felt, lightly, as a tick. */
+    /** The list opening is felt, lightly, as a tick. A "/" with nothing after it picks no row: Return sends it as typed. */
     private fun show(list: List<Suggestion>) {
         if (suggestions.isEmpty() && list.isNotEmpty()) Feel.tick()
+        if (list.map { it.id } != suggestions.map { it.id }) chosen = if (list.firstOrNull()?.kind == "command" && input.text.trim() == "/") -1 else 0
         suggestions = list
     }
+
+    /** The row a real keyboard's Return takes. */
+    var chosen by mutableStateOf(0)
+        private set
+    /** Where the word began whose list was closed with Esc: it stays closed until that word is left. */
+    private var closedAt: Int? = null
+    private var readingEmoji: Job? = null
+
+    /** Whether the list of the word that begins [at] was closed; another word, or none, forgets it. */
+    private fun closed(at: Int?): Boolean { if (closedAt != at) closedAt = null; return closedAt != null }
+
+    /** What stands before the caret; null while text is selected. The word being composed by the keyboard counts like any other. */
+    private fun beforeCaret(): String? = if (input.selection.collapsed) input.text.take(input.selection.start) else null
+
+    /** ":smi" offers what fits: the carbon's own emoji first, then Beetle's. Nothing until the list has been read. */
+    private fun offerEmoji(before: String) {
+        val at = if (input.selection.collapsed) colonAt(before) else null
+        if (at != null && !Emojis.ready && readingEmoji?.isActive != true) readingEmoji = viewModelScope.launch {
+            Emojis.read()
+            // What was written meanwhile counts as if it were written now.
+            if (Emojis.now != null) { if (named()) saveDraft(); suggest() }
+        }
+        val set = Emojis.now
+        val q = colonWord(before)
+        if (closed(at) || q == null || set == null) { suggestions = emptyList(); return }
+        val mine = Emojis.mine.filter { EmojiSet.spaced(it.name).contains(EmojiSet.spaced(q)) }.sortedBy { !EmojiSet.spaced(it.name).startsWith(EmojiSet.spaced(q)) }
+        show((mine.map { Suggestion("emoji", ":${it.name}:", ":${it.name}:", emoji = ":${it.name}:", image = it.image) } +
+            set.fits(q).map { (e, name) -> Suggestion("emoji", e.emoji, ":$name:", emoji = e.emoji) }).take(8))
+    }
+
+    /** ":smile:" written in full is 😄 at once ([BoxWords]). The name of one of the carbon's own stays as written. */
+    private fun emojiOf(name: String): String? = if (Emojis.mine.any { it.name.equals(name, ignoreCase = true) }) null else Emojis.now?.named(name)
+
+    /** The same for what stood there before the emoji had been read. */
+    private fun named(): Boolean {
+        val name = beforeCaret()?.let(::colonFull) ?: return false
+        put(name.length + 2, emojiOf(name) ?: return false, space = false)
+        suggestions = emptyList()
+        return true
+    }
+
+    /** [with] in the place of the [n] characters before the caret. The keyboard reads the box again and goes on from there. */
+    private fun put(n: Int, with: String, space: Boolean) {
+        val (text, caret) = replaced(input.text, input.selection.start, n, with, space)
+        input = TextFieldValue(text, TextRange(caret))
+    }
+
+    /**
+     * A key of a real keyboard (a tablet's, a Chromebook's), before the box sees it: in the list it moves, takes and
+     * closes, and Return with no list sends. The keyboard on the screen writes words, and its Return is a new line.
+     */
+    fun key(e: android.view.KeyEvent): Boolean {
+        if (e.action == android.view.KeyEvent.ACTION_UP && e.keyCode == took) { took = 0; return true }
+        if (e.action != android.view.KeyEvent.ACTION_DOWN || e.flags and android.view.KeyEvent.FLAG_SOFT_KEYBOARD != 0) return false
+        // A word of these is chosen and confirmed with the same keys: as long as one is held, they are the writing's.
+        if (words.state.composition != null && confirmsWords(Beetle.app.getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.currentInputMethodSubtype?.languageTag)) return false
+        val list = suggestions
+        when (keyDoes(e.keyCode, plain = !e.isAltPressed && !e.isCtrlPressed && !e.isMetaPressed, shift = e.isShiftPressed, open = list.isNotEmpty(), row = chosen in list.indices)) {
+            KeyDoes.Nothing -> return false
+            KeyDoes.Up -> chosen = if (chosen <= 0) list.size - 1 else chosen - 1
+            KeyDoes.Down -> chosen = (chosen + 1) % list.size
+            KeyDoes.Take -> pick(list[chosen])
+            KeyDoes.Close -> {
+                closedAt = beforeCaret()?.lastIndexOf(when (list.first().kind) { "emoji" -> ':'; "command" -> '/'; else -> '@' })
+                suggestions = emptyList()
+            }
+            KeyDoes.Send -> if (e.repeatCount == 0) send()
+        }
+        took = e.keyCode
+        return true
+    }
+    /** The key [key] took, until it is let go. */
+    private var took = 0
 
     private fun mentionsFor(q: String): List<Suggestion> {
         val me = repo.me.value?.account?.id
         val pool = LinkedHashMap<String, Who>()
         info?.members?.forEach { if (!it.me && it.id != me && !it.deleted) pool[it.id] = it }
         if (silicon) pool[who.id] = who
-        found.forEach { if (it.id != me) pool.putIfAbsent(it.id, it) }
-        repo.rail.value.items.filter { !it.isGroup && it.id != null }.forEach { pool.putIfAbsent(it.id!!, it.who) }
-        return pool.values.filter { w -> q.isEmpty() || w.id.lowercase().contains(q) || w.label.lowercase().split(' ').any { it.startsWith(q) } }
-            .take(8).map { Suggestion("mention", it.id, it.label, it.id, who = it) }
+        // Right after the "@", who is here; from the first letter on, everyone they know.
+        if (q.isNotEmpty() || pool.isEmpty()) {
+            People.everyone.forEach { if (it.id != me && !it.deleted) pool.putIfAbsent(it.id, it) }
+            repo.rail.value.items.filter { !it.isGroup && it.id != null }.forEach { pool.putIfAbsent(it.id!!, it.who) }
+            found.forEach { if (it.id != me) pool.putIfAbsent(it.id, it) }
+        }
+        return matching(q, pool.values).take(40).map { Suggestion("mention", it.id, it.label, it.id, who = it) }
     }
 
     fun pick(s: Suggestion) {
@@ -803,6 +1006,13 @@ class ChatModel(val key: String) : ViewModel() {
             saveDraft()
             suggestions = emptyList()
             pendingCommand = cmd to ""
+            return
+        }
+        if (s.kind == "emoji") {
+            val q = beforeCaret()?.let(::colonWord) ?: return
+            put(q.length + 1, s.emoji ?: return, space = true)
+            suggestions = emptyList()
+            saveDraft()
             return
         }
         val start = t.substring(0, c).lastIndexOf('@')
@@ -818,12 +1028,19 @@ class ChatModel(val key: String) : ViewModel() {
         info?.members?.firstOrNull { it.id == id }?.let { return it }
         if (silicon && who.id == id) return who
         repo.rail.value.items.firstOrNull { it.id == id }?.let { return it.who }
+        People.everyone.firstOrNull { it.id == id }?.let { return it }
         found.firstOrNull { it.id == id }?.let { return it }
         repo.me.value?.account?.let { if (it.id == id) return Who(id = it.id, name = it.name, uuid = it.uuid) }
         return null
     }
 
     private var visible = false
+    /** Until it is on screen for the first time: a chat is only read to be shown. */
+    private var opening = true
+    /** Its window is the one they use. */
+    private var front = true
+    /** Someone has the chat in front of them: not behind the lock screen, another app or another window. */
+    private val looked get() = (visible || opening) && front && Beetle.here.looking
 
     /** The screen closed because the chat was taken out of the list: said once, so the chat opens again if it is listed again. */
     fun left() { gone = false }
@@ -832,9 +1049,10 @@ class ChatModel(val key: String) : ViewModel() {
         // A restored scroll position (e.g. rotation) can still point into the earlier pages.
         if (on && !visible && olderPages > 0 && !reading) { startAgain = true; viewModelScope.launch { load() } }
         visible = on
+        opening = false
         if (owner != Beetle.store.current) return
         if (on) {
-            repo.focus(key, cid)
+            look()
             Beetle.notifier.clearChat(key)
             readDraft()
             refreshDraft()
@@ -843,6 +1061,20 @@ class ChatModel(val key: String) : ViewModel() {
             if (repo.focusedKey == key) repo.focus(null, null)
             flushDraft()
         }
+    }
+
+    /** Its window became the one they use, or another did: what comes then is not read here. */
+    fun front(on: Boolean) {
+        if (front == on) return
+        front = on
+        if (!visible || owner != Beetle.store.current) return
+        if (on) { look(); Beetle.notifier.clearChat(key) } else if (repo.focusedKey == key) repo.focus(null, null)
+    }
+
+    /** On screen: Beetle hears this chat is being read, unless it is a stranger's that is only looked at. */
+    private fun look() {
+        if (!visible || !front || owner != Beetle.store.current) return
+        if (reads) repo.focus(key, cid) else repo.focus(null, null)
     }
 
     override fun onCleared() {

@@ -13,10 +13,16 @@ sealed interface Screen {
     data object Usage : Screen
     data object Settings : Screen
     data object PhoneTools : Screen
+    /** The carbon's phones and computers; one of them; a terminal or command on a computer, live; what was done (on one, or all). */
+    data object Devices : Screen
+    data class Device(val id: String) : Screen
+    data class Terminal(val id: String) : Screen
+    data class DeviceLog(val id: String?) : Screen
     data object HomeSetup : Screen
     data class Info(val key: String) : Screen
     /** A silicon's custodian's pages: what each mind runs on, its apps, what it is made of, its logs. */
     data class Minds(val handle: String) : Screen
+    data class Prompts(val handle: String) : Screen
     data class SiliconApps(val handle: String) : Screen
     data class Facts(val handle: String) : Screen
     data class Logs(val handle: String) : Screen

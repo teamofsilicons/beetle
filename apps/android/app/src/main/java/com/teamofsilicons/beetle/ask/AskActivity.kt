@@ -10,7 +10,6 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.widget.Toast
-import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -119,7 +118,7 @@ import kotlin.math.roundToInt
  * Settings tile, the launcher's shortcut and the widget. It is the same chat as in the app
  * ([ChatScreen] and its [ChatModel]), in a sheet: its whole history, live, with the chat's own composer.
  */
-class AskActivity : ComponentActivity() {
+class AskActivity : com.teamofsilicons.beetle.notify.FrontWindow() {
     private val model: AskModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -136,6 +135,11 @@ class AskActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        Beetle.here.touch()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -407,7 +411,8 @@ private fun ChatSheet(
     val scope = rememberCoroutineScope()
     val keyboard = LocalSoftwareKeyboardController.current
     // The very ChatModel the chat's screen uses (the same owner, the same key).
-    val chat: ChatModel = viewModel(key = (Beetle.store.current ?: return).chatKey(key)) { ChatModel(key) }
+    val owner by Beetle.store.signIn.collectAsState()
+    val chat: ChatModel = viewModel(key = (owner ?: return).chatKey(key)) { ChatModel(key) }
     val nav = remember(key) { Nav(Screen.Chat(key)) }
     BackHandler(enabled = nav.stack.size > 1) { nav.back() }
     val focus = remember(key) { FocusRequester() }
@@ -488,7 +493,7 @@ private fun ChatSheet(
                                 (if (m.replaceable) QUICK_EDIT + QUICK.take(2) else QUICK).forEach { q ->
                                     Text(
                                         q, style = Type.small.copy(color = Ui.ink),
-                                        modifier = Modifier.clip(Shapes.control).border(1.dp, Ui.border, Shapes.control).clickable { m.ask(chat, q, rewrite = q in QUICK_EDIT) }.padding(horizontal = 12.dp, vertical = 7.dp),
+                                        modifier = Modifier.clip(Shapes.avatar).border(1.dp, Ui.border, Shapes.avatar).clickable { m.ask(chat, q, rewrite = q in QUICK_EDIT) }.padding(horizontal = 12.dp, vertical = 7.dp),
                                     )
                                 }
                             }

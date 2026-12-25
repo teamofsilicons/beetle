@@ -1,0 +1,237 @@
+package com.teamofsilicons.beetle.call
+
+import android.content.Context
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.BoxWithConstraintsScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.min
+import androidx.compose.ui.viewinterop.AndroidView
+import com.teamofsilicons.beetle.Beetle
+import com.teamofsilicons.beetle.ui.Avatar
+import com.teamofsilicons.beetle.ui.Ph
+import com.teamofsilicons.beetle.ui.PhIcon
+import com.teamofsilicons.beetle.ui.Shapes
+import com.teamofsilicons.beetle.ui.Type
+import com.teamofsilicons.beetle.ui.Ui
+import io.livekit.android.renderer.TextureViewRenderer
+import io.livekit.android.room.track.VideoTrack
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import livekit.org.webrtc.RendererCommon
+import kotlin.math.roundToInt
+
+// The pictures of a call (Silicon Ring's own app draws them the same way, ui/call/VideoStage.kt there).
+
+/** Behind a picture. */
+val Night = Color(0xFF101010)
+/** Behind words and buttons that lie on one. */
+val Shade = Color(0xFF101010).copy(alpha = 0.55f)
+
+/** The others on a call while a camera is on: one fills the screen, several share it evenly, and one without a camera shows as they always do. */
+@Composable
+fun Stage(people: List<Seen>, modifier: Modifier = Modifier) {
+    if (people.size == 1) { Tile(people[0], modifier, alone = true); return }
+    val gap = 6.dp
+    BoxWithConstraints(modifier.padding(gap)) {
+        val grid = gridOf(people.size, maxWidth.value, maxHeight.value, gap.value)
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(gap)) {
+            people.chunked(grid.cols).forEach { row ->
+                Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    row.forEach { p -> key(p.key) { Tile(p, Modifier.weight(1f).fillMaxSize()) } }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Tile(p: Seen, modifier: Modifier, alone: Boolean = false) {
+    val shape = if (alone) null else Shapes.overlay
+    val track = p.feed?.track
+    BoxWithConstraints(modifier.then(if (shape != null) Modifier.clip(shape) else Modifier).background(if (alone) Night else Color(0xFF242424)), contentAlignment = Alignment.Center) {
+        // Under the picture too: until its first one comes, and again for a moment after Beetle comes back to the front.
+        Avatar(p.who, size = min(min(maxWidth, maxHeight) * 0.4f, 120.dp))
+        if (track != null && p.feed?.paused != true) Picture(track, mirrored = false, Modifier.fillMaxSize())
+        if (!alone) Text(
+            p.who.label, style = Type.tiny.copy(color = Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.align(Alignment.BottomStart).padding(8.dp).clip(Shapes.control).background(Shade).padding(horizontal = 8.dp, vertical = 4.dp),
+        )
+        if (shape != null && p.speaking) Box(Modifier.fillMaxSize().border(2.dp, Ui.green.fill, shape))
+    }
+}
+
+/** What is left of a call made small: whom they last heard, else their own picture. */
+@Composable
+fun SmallStage(ui: CallUi, sight: Sight, heard: String?) {
+    val one = smallOne(sight.people, heard)
+    BoxWithConstraints(Modifier.fillMaxSize().background(Night), contentAlignment = Alignment.Center) {
+        Avatar(one?.who ?: ui.who, size = min(maxWidth, maxHeight) * 0.45f, group = one == null && ui.group)
+        one?.feed?.track?.takeIf { one.feed.paused != true }?.let { Picture(it, mirrored = false, Modifier.fillMaxSize()) }
+    }
+}
+
+/** Their own camera, in a corner: dragged to another one. Mirrored when it looks at them, for them alone. */
+@Composable
+fun BoxWithConstraintsScope.OwnPicture(camera: OwnCamera, top: Dp, bottom: Dp, flips: Boolean) {
+    val density = LocalDensity.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var right by rememberSaveable { mutableStateOf(true) }
+    var low by rememberSaveable { mutableStateOf(true) }
+    var aspect by remember { mutableStateOf(9f / 16f) }
+    var drag by remember { mutableStateOf(Offset.Zero) }
+    val settling = remember { arrayOfNulls<Job>(1) }
+
+    val edge = 12.dp
+    val height = min(min(maxHeight * 0.3f, 176.dp), min(maxWidth * 0.36f, 176.dp) / aspect)
+    val width = height * aspect
+    val y0 = with(density) { (top + edge).toPx() }
+    val x0 = with(density) { edge.toPx() }
+    val reachX = with(density) { (maxWidth - width - edge * 2).toPx() }.coerceAtLeast(0f)
+    val reachY = with(density) { (maxHeight - height - edge * 2 - top - bottom).toPx() }.coerceAtLeast(0f)
+    // The drag below outlives a change of the screen's size.
+    val reach by rememberUpdatedState(Offset(reachX, reachY))
+
+    Box(
+        Modifier
+            .offset {
+                IntOffset(
+                    (x0 + ((if (right) reach.x else 0f) + drag.x).coerceIn(0f, reach.x)).roundToInt(),
+                    (y0 + ((if (low) reach.y else 0f) + drag.y).coerceIn(0f, reach.y)).roundToInt(),
+                )
+            }
+            .size(width, height)
+            .clip(Shapes.container)
+            .background(Night)
+            .semantics {
+                contentDescription = "Your camera"
+                customActions = listOf(
+                    CustomAccessibilityAction(if (low) "Move up" else "Move down") { low = !low; true },
+                    CustomAccessibilityAction(if (right) "Move left" else "Move right") { right = !right; true },
+                )
+            }
+            .pointerInput(Unit) {
+                detectDragGestures(
+                    onDragStart = { settling[0]?.cancel() },
+                    onDrag = { change, amount -> change.consume(); drag += amount },
+                    onDragEnd = {
+                        // From where it was let go of, on to the nearest corner.
+                        val x = ((if (right) reach.x else 0f) + drag.x).coerceIn(0f, reach.x)
+                        val y = ((if (low) reach.y else 0f) + drag.y).coerceIn(0f, reach.y)
+                        right = x > reach.x / 2
+                        low = y > reach.y / 2
+                        val from = Offset(x - if (right) reach.x else 0f, y - if (low) reach.y else 0f)
+                        drag = from
+                        settling[0] = scope.launch { animate(1f, 0f, animationSpec = spring(dampingRatio = 1f, stiffness = 500f)) { v, _ -> drag = from * v } }
+                    },
+                    onDragCancel = { drag = Offset.Zero },
+                )
+            },
+    ) {
+        Picture(camera.track, camera.mirrored, Modifier.fillMaxSize(), onAspect = { aspect = it })
+        Box(Modifier.matchParentSize().border(1.dp, Color.White.copy(alpha = 0.35f), Shapes.container))
+        val several = remember { CallMedia.cameras(context) > 1 }
+        if (several && flips) Box(
+            Modifier.align(Alignment.BottomEnd).size(48.dp).clip(Shapes.avatar).clickable(role = Role.Button) { Beetle.calls.camera.flip() }.semantics { contentDescription = "Switch camera" },
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(Modifier.size(32.dp).clip(Shapes.avatar).background(Shade), contentAlignment = Alignment.Center) { PhIcon(Ph.CameraRotate, size = 18.dp, tint = Color.White) }
+        }
+    }
+}
+
+/** Draws [track], cut no further than WebRTC's balanced scaling goes, so a wide picture on a tall screen can still be made out. [onAspect]: its shape, from the first picture on. */
+@Composable
+private fun Picture(track: VideoTrack, mirrored: Boolean, modifier: Modifier, onAspect: (Float) -> Unit = {}) {
+    BoxWithConstraints(modifier.clipToBounds(), contentAlignment = Alignment.Center) {
+        var aspect by remember(track) { mutableStateOf<Float?>(null) }
+        val size = aspect?.let { RendererCommon.getDisplaySize(RendererCommon.ScalingType.SCALE_ASPECT_BALANCED, it, constraints.maxWidth, constraints.maxHeight) }
+        val fit = if (size == null) Modifier.fillMaxSize() else with(LocalDensity.current) { Modifier.size(size.x.toDp(), size.y.toDp()) }
+        key(track) {
+            AndroidView(
+                factory = { context ->
+                    PictureView(context, track) { aspect = it; onAspect(it) }.also { it.ready = Beetle.calls.prepare(it) }
+                },
+                update = { it.setMirror(mirrored) },
+                onRelease = { if (it.ready) it.release() },
+                modifier = fit,
+            )
+        }
+    }
+}
+
+/** LiveKit's view, on [track] while it is in a window. It says its size and whether it shows at once, so the right one is sent without a wait. */
+private class PictureView(context: Context, private val track: VideoTrack, private val onAspect: (Float) -> Unit) : TextureViewRenderer(context) {
+    /** Set up to draw; without it there is nothing to attach, or to let go of. */
+    var ready = false
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (ready) runCatching { track.addRenderer(this) }
+    }
+
+    override fun onDetachedFromWindow() {
+        if (ready) runCatching { track.removeRenderer(this) }
+        super.onDetachedFromWindow()
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        report()
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        report()
+    }
+
+    private fun report() { post { viewVisibility?.recalculate() } }
+
+    override fun onFrameResolutionChanged(videoWidth: Int, videoHeight: Int, rotation: Int) {
+        super.onFrameResolutionChanged(videoWidth, videoHeight, rotation)
+        val aspect = if (rotation % 180 == 0) videoWidth.toFloat() / videoHeight else videoHeight.toFloat() / videoWidth
+        post { onAspect(aspect) }
+    }
+}

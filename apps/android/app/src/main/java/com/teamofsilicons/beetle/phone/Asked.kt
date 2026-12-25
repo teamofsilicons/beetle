@@ -1,23 +1,32 @@
 package com.teamofsilicons.beetle.phone
 
+import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.provider.AlarmClock
 import android.text.format.DateFormat
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.app.RemoteInput
-import androidx.core.content.FileProvider
 import com.teamofsilicons.beetle.Beetle
 import com.teamofsilicons.beetle.MainActivity
 import com.teamofsilicons.beetle.conv.Shared
 import com.teamofsilicons.beetle.conv.Sharing
+import com.teamofsilicons.beetle.conv.Shot
+import com.teamofsilicons.beetle.conv.cameraAllowed
+import com.teamofsilicons.beetle.conv.openCamera
+import com.teamofsilicons.beetle.conv.shotFile
+import com.teamofsilicons.beetle.conv.shotIntent
 import com.teamofsilicons.beetle.data.ClockOffer
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -61,31 +70,63 @@ class AnswerReceiver : BroadcastReceiver() {
 /**
  * A silicon asked for a photo: the phone's camera, then the photo in that silicon's chat, ready to
  * send with a word or without. Nothing goes until the carbon sends it; backing out of the camera
- * leaves the request where it was.
+ * leaves the request where it was. Without the camera permission the camera app opens by itself, and
+ * the photo is chosen on coming back (conv/Capture.kt).
  */
 class PhotoActivity : ComponentActivity() {
     private var file: File? = null
-    private val take = registerForActivityResult(ActivityResultContracts.TakePicture()) { ok -> done(ok) }
+    /** The camera app is open by itself; [left] once it covered this. */
+    private var away = false
+    private var left = false
+    private val take = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { done(it.resultCode == RESULT_OK) }
+    private val ask = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) take() else if (openCamera(this, Shot.Photo)) away = true else none() }
+    private val pick = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> if (uri == null) finish() else picked(uri) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Back after Android set this aside while the camera was open: the photo's answer comes next.
         savedInstanceState?.getString(FILE)?.let { file = File(it); return }
-        val dir = File(cacheDir, "photos").apply { mkdirs() }
-        dir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 2 * 86_400_000L }?.forEach { it.delete() }
-        val made = File(dir, "photo-${System.currentTimeMillis()}.jpg")
+        if (savedInstanceState?.getBoolean(AWAY) == true) { away = true; left = true; return }
+        if (savedInstanceState != null) return
+        if (cameraAllowed(this)) take() else ask.launch(Manifest.permission.CAMERA)
+    }
+
+    private fun take() {
+        val made = shotFile(this, Shot.Photo)
         file = made
-        try {
-            take.launch(FileProvider.getUriForFile(this, "$packageName.files", made))
-        } catch (_: ActivityNotFoundException) {
-            Toast.makeText(this, "This phone has no camera app.", Toast.LENGTH_LONG).show()
-            finish()
+        try { take.launch(shotIntent(this, Shot.Photo, made)) } catch (_: ActivityNotFoundException) { none() }
+    }
+
+    private fun none() {
+        Toast.makeText(this, "This phone has no camera app.", Toast.LENGTH_LONG).show()
+        finish()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (away) left = true
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (!away || !left) return
+        away = false
+        pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    }
+
+    private fun picked(uri: Uri) {
+        val made = shotFile(this, Shot.Photo)
+        file = made
+        Beetle.scope.launch {
+            val ok = withContext(Dispatchers.IO) { runCatching { contentResolver.openInputStream(uri)!!.use { from -> made.outputStream().use { from.copyTo(it) } } }.isSuccess }
+            done(ok)
         }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         file?.let { outState.putString(FILE, it.path) }
+        outState.putBoolean(AWAY, away)
     }
 
     private fun done(ok: Boolean) {
@@ -103,6 +144,7 @@ class PhotoActivity : ComponentActivity() {
         private const val ID = "id"
         private const val CHAT = "chat"
         private const val FILE = "file"
+        private const val AWAY = "away"
 
         fun intent(context: Context, id: String, chat: String?): Intent = Intent(context, PhotoActivity::class.java)
             .setAction("com.teamofsilicons.beetle.PHOTO.$id")

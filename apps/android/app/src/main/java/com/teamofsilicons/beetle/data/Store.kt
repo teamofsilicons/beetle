@@ -142,7 +142,15 @@ class Prefs(context: Context) {
         get() = p.getLong("inbox_seq", 0)
         set(v) = p.edit { putLong("inbox_seq", v) }
 
-    /** Calls ring in Beetle: null leaves it to whether Silicon Ring's own app is on this phone. */
+    /** This Beetle's name to the carbon's other ones, for a call that moves between them (server/oncall.js). */
+    val callClient: String get() = "android-$deviceId"
+
+    /** Who rings here, as Beetle last said, with the install of Ring's app it was said of (call/Rings.kt). */
+    var ringSaid: String?
+        get() = p.getString("ring_said", null)
+        set(v) = p.edit { putString("ring_said", v) }
+
+    /** Calls ring in Beetle: null leaves it to whether Silicon Ring's own app rings on this phone. */
     var ringHere: Boolean?
         get() = if (p.contains("ring_here")) p.getBoolean("ring_here", true) else null
         set(v) = p.edit { if (v == null) remove("ring_here") else putBoolean("ring_here", v) }
@@ -188,7 +196,7 @@ class Prefs(context: Context) {
         recentChats.value = emptyList()
         remove("recent_chats")
         remove("phone_state"); remove("inbox_seq"); remove("talked_to_silicon"); remove("home_setup_later"); remove("last_unread")
-        remove("ask_key"); remove("ask_name"); remove("widget_usage"); remove("widget_chats")
+        remove("ask_key"); remove("ask_name"); remove("widget_usage"); remove("widget_chats"); remove("ring_said")
     }
 }
 
@@ -258,6 +266,15 @@ class Drafts(context: Context, private val store: SessionStore) {
         return if (items.isEmpty()) p.edit().remove(k).commit()
         else p.edit().putString(k, OutboxList(items).encode().toString()).commit()
     }
+
+    /** What was changed and is not answered for yet (data/Changes.kt), in the order it was made. */
+    fun changes(): List<Change> = p.getString(prefix + "x:", null)?.let {
+        runCatching { BeetleJson.decodeFromString(ChangeList.serializer(), it).items }.getOrNull()
+    } ?: emptyList()
+
+    fun saveChanges(items: List<Change>): Boolean =
+        if (items.isEmpty()) p.edit().remove(prefix + "x:").commit()
+        else p.edit().putString(prefix + "x:", ChangeList(items).encode().toString()).commit()
 
     private fun keys(kind: String) = p.all.keys.filter { it.startsWith(prefix + kind) }.map { it.removePrefix(prefix + kind) }
     fun outboxKeys() = keys("o:")

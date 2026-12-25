@@ -1,5 +1,6 @@
 package com.teamofsilicons.beetle.ui
 
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -11,7 +12,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -27,12 +27,17 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -44,15 +49,31 @@ import com.teamofsilicons.beetle.data.arr
 import com.teamofsilicons.beetle.data.decode
 import com.teamofsilicons.beetle.net.Api
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.jsonObject
 
-/** A sheet from the bottom: Beetle's white, squircle top corners, a small grey handle. */
+/** Touches in here count as touches of the app: a sheet and a dialog are windows of their own, which its activities don't hear of. */
+fun Modifier.touches(): Modifier = pointerInput(Unit) {
+    awaitPointerEventScope { while (true) if (awaitPointerEvent(PointerEventPass.Initial).type == PointerEventType.Press) Beetle.here.touch() }
+}
+
+/**
+ * A sheet from the bottom: Beetle's white, squircle top corners, a small grey handle. Where one question follows
+ * another, [about] is what this one asks about: the next comes up as a sheet of its own.
+ */
+@Composable
+fun Sheet(onDismiss: () -> Unit, title: String? = null, about: Any? = null, content: @Composable ColumnScope.() -> Unit) = key(about) { OneSheet(onDismiss, title, content) }
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun Sheet(onDismiss: () -> Unit, title: String? = null, content: @Composable ColumnScope.() -> Unit) {
+private fun OneSheet(onDismiss: () -> Unit, title: String?, content: @Composable ColumnScope.() -> Unit) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val here = rememberCoroutineScope()
+    val activity = LocalActivity.current
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        // Swiped down but kept, as while it is busy: it comes back up. Down, it would still take every touch.
+        onDismissRequest = { onDismiss(); here.launch { delay(600); if (activity?.isFinishing != true) state.show() } },
+        modifier = Modifier.touches(),
         sheetState = state,
         shape = Shapes.sheet,
         containerColor = Ui.background,
@@ -78,9 +99,9 @@ fun SheetItem(icon: String, title: String, detail: String? = null, danger: Boole
     }
 }
 
-/** GIFs from Silicon DM: what is trending, or what fits the words. */
+/** GIFs from GIPHY, by way of Silicon DM: what is trending, or what fits the words. */
 @Composable
-fun GifSheet(start: String = "", onPick: (Gif) -> Unit, onDismiss: () -> Unit) {
+internal fun ColumnScope.GifPane(start: String = "", onPick: (Gif) -> Unit) {
     var q by remember { mutableStateOf(start) }
     var items by remember { mutableStateOf<List<Gif>>(emptyList()) }
     var problem by remember { mutableStateOf<String?>(null) }
@@ -94,19 +115,17 @@ fun GifSheet(start: String = "", onPick: (Gif) -> Unit, onDismiss: () -> Unit) {
             problem = e.saying
         }
     }
-    Sheet(onDismiss) {
-        Field(q, { q = it }, "Search GIFs", icon = Ph.MagnifyingGlass, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
-        if (problem != null) Text(problem!!, style = Type.small, modifier = Modifier.padding(20.dp))
-        LazyVerticalGrid(GridCells.Fixed(2), Modifier.fillMaxWidth().heightIn(max = 460.dp).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            items(items, key = { it.providerId + it.url }) { g ->
-                AsyncImage(
-                    model = g.previewUrl ?: g.url, contentDescription = g.title, contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxWidth().aspectRatio(1.3f).clip(Shapes.container).background(Ui.muted).clickable { onPick(g) },
-                )
-            }
+    Field(q, { q = it }, "Search GIFs", icon = Ph.MagnifyingGlass, modifier = Modifier.padding(horizontal = 14.dp).padding(bottom = 8.dp))
+    if (problem != null) Text(problem!!, style = Type.small, modifier = Modifier.padding(20.dp))
+    LazyVerticalGrid(GridCells.Fixed(2), Modifier.fillMaxWidth().weight(1f).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        items(items, key = { it.providerId + it.url }) { g ->
+            AsyncImage(
+                model = g.previewUrl ?: g.url, contentDescription = g.title, contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxWidth().aspectRatio(1.3f).clip(Shapes.container).background(Ui.muted).clickable { onPick(g) },
+            )
         }
-        Text("GIFs come from Silicon DM", style = Type.tiny, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), textAlign = TextAlign.Center)
     }
+    Text("Powered by GIPHY", style = Type.tiny, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), textAlign = TextAlign.Center)
 }
 
 /** The usual ones: what the emoji picker offers when Beetle's full list can't be had (ui/EmojiPicker.kt). */

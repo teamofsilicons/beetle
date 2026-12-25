@@ -3,8 +3,11 @@ package com.teamofsilicons.beetle.data
 
 import android.util.Log
 import com.teamofsilicons.beetle.conv.Sharing
+import com.teamofsilicons.beetle.feel.Feel
 import com.teamofsilicons.beetle.net.Api
 import com.teamofsilicons.beetle.net.ApiError
+import com.teamofsilicons.beetle.notify.Arrivals
+import com.teamofsilicons.beetle.notify.Tellings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -16,6 +19,8 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
@@ -38,8 +43,12 @@ class Repo(
     private val _me = MutableStateFlow<Me?>(if (store.current != null) kept.read("me", Me.serializer())?.takeIf { it.account != null } else null)
     val me: StateFlow<Me?> = _me.asStateFlow()
     private val railRead = AtomicLong()
-    private val _rail = MutableStateFlow(_me.value?.let { kept.read("rail", Rail.serializer()) }?.asState() ?: RailState())
+    /** The list as Beetle last said it; [rail] is that with what the carbon changed since ([Changes]). */
+    private val said = MutableStateFlow(_me.value?.let { kept.read("rail", Rail.serializer()) }?.asState() ?: RailState())
+    private val _rail = MutableStateFlow(Pending.over(said.value, Changes.all.value))
     val rail: StateFlow<RailState> = _rail.asStateFlow()
+    /** Which silicons are at work now, whoever it is for. */
+    val atWork = AtWork()
     private val _invitations = MutableStateFlow<List<Invitation>>(emptyList())
     val invitations: StateFlow<List<Invitation>> = _invitations.asStateFlow()
     private val _home = MutableStateFlow<HomeView?>(_me.value?.let { kept.read("home", HomeView.serializer()) })
@@ -68,6 +77,14 @@ class Repo(
         val error: String? = null,
     )
 
+    private fun list(change: (RailState) -> RailState) { said.update(change); changed() }
+
+    /** A change was made, answered or let go: the list shows it. */
+    fun changed() { _rail.value = Pending.over(said.value, Changes.all.value) }
+
+    /** Beetle took a change to the list: it is what Beetle says now, until its own word of it comes. */
+    fun took(c: Change) = list { Pending.over(it, listOf(c)) }
+
     private fun RailState.chat(key: String) = items.firstOrNull { it.key == key } ?: hidden.firstOrNull { it.key == key }
 
     // Only the open chat needs the whole draft. A change can be an edit or a clear.
@@ -79,13 +96,13 @@ class Repo(
 
     /** A direct draft response can beat its own feed event, or arrive while the stream is offline. */
     fun showDraft(key: String, draft: Draft?, version: String) {
-        val rail = _rail.value
+        val rail = said.value
         val item = rail.chat(key) ?: return
         val next = item.copy(draftPreview = draft?.preview(), draftVersion = version.takeIf { it.isNotEmpty() })
         if (next == item) return
         fun List<RailItem>.updated() = map { if (it.key == key) next else it }
         val fresh = rail.copy(items = rail.items.updated(), hidden = rail.hidden.updated())
-        _rail.value = fresh
+        list { fresh }
         kept.write("rail", Rail.serializer(), Rail(dm = fresh.dm, items = fresh.items, hidden = fresh.hidden))
     }
 
@@ -93,13 +110,13 @@ class Repo(
 
     /** Reads everything the app opens on: who this is, their chats, Home and silicons. */
     suspend fun load(): Boolean {
-        val me = try { api.get("/api/me", Me.serializer()) } catch (e: ApiError) { _rail.update { it.copy(error = e.saying) }; return false }
+        val me = try { api.get("/api/me", Me.serializer()) } catch (e: ApiError) { list { it.copy(error = e.saying) }; return false }
         if (me.account == null) return false
         _me.value = me
         kept.write("me", Me.serializer(), me)
         scope.launch { loadRail() }
-        scope.launch { loadInbox() }
         scope.launch { loadSilicons() }
+        scope.launch { com.teamofsilicons.beetle.open.Apps.read() }
         scope.launch { runCatching { _features.value = api.get("/api/chat/features", Features.serializer()).also { kept.write("features", Features.serializer(), it) } } }
         if (me.member) scope.launch { loadHome() }
         return true
@@ -107,22 +124,60 @@ class Repo(
 
     suspend fun loadRail() {
         val read = railRead.incrementAndGet()
-        val before = _rail.value
+        val before = said.value
         try {
             val response = api.get("/api/rail", Rail.serializer())
             if (read != railRead.get()) return
-            val current = _rail.value
+            val current = said.value
             val r = response.reconcile(before, current)
-            _rail.value = r.asState()
+            list { r.asState() }
             followDraft(current)
             kept.write("rail", Rail.serializer(), r)
+            com.teamofsilicons.beetle.Beetle.notifier.sweep(response)
+            // Who waits in Requests comes with the list: a stranger's chat that Silicon DM holds back, and
+            // one that is only not in the list. A Beetle from before that keeps the first kind on its own.
+            response.invitations?.let { _invitations.value = it; _inboxRead.value = true } ?: loadInbox()
         } catch (e: ApiError) {
-            if (read == railRead.get()) _rail.update { it.copy(loaded = true, error = e.saying) }
+            if (read == railRead.get()) list { it.copy(loaded = true, error = e.saying) }
         }
     }
 
-    suspend fun loadInbox() {
-        runCatching { _invitations.value = api.get("/api/inbox", Inbox.serializer()).invitations }
+    /**
+     * After the feed was away for a while the list is read anew; where Beetle can't push, the phone tells of what
+     * came meanwhile ([before] is what it knew). With push, those have told of it.
+     */
+    private suspend fun caughtUp(before: RailState) {
+        val beetle = com.teamofsilicons.beetle.Beetle
+        if (!before.loaded || beetle.phone.pushes) return
+        val hush = beetle.here.how != "aloud"
+        for ((key, since) in Tellings.news(before.items, said.value.items, onScreenKey.takeIf { beetle.here.looking })) scope.launch { Arrivals.arrived(key, since, hush) }
+    }
+
+    private suspend fun loadInbox() {
+        runCatching { _invitations.value = api.get("/api/inbox", Inbox.serializer()).invitations; _inboxRead.value = true }
+    }
+
+    private val _inboxRead = MutableStateFlow(false)
+    /** Whether it is known who waits in Requests: until then a chat that is not in the list may be a stranger's. */
+    val inboxRead: StateFlow<Boolean> = _inboxRead.asStateFlow()
+
+    /** They wrote back, which lets a stranger in: no request any more. */
+    fun settled(asked: Invitation) = _invitations.update { l -> l.filterNot { it.kind == asked.kind && it.id == asked.id } }
+
+    /**
+     * A stranger's request answered, at once: accepted, their chat is one of the list and this answers
+     * who may be saved as a contact now; declined, it is gone. Refused, it waits where it was.
+     */
+    suspend fun answerRequest(asked: Invitation, yes: Boolean): Who? {
+        settled(asked)
+        try {
+            val got = api.post("/api/chat-invitations/request/${Api.enc(asked.id)}/${if (yes) "accept" else "decline"}").jsonObject
+            if (yes) loadRail() else asked.cid?.let { cid -> list { s -> s.copy(items = s.items.without("c:$cid")) } }
+            return got.obj("contact")?.let { runCatching { it.decode<Who>() }.getOrNull() }
+        } catch (e: ApiError) {
+            _invitations.update { l -> if (l.any { it.kind == asked.kind && it.id == asked.id }) l else listOf(asked) + l }
+            throw e
+        }
     }
 
     suspend fun loadHome(): HomeView? = try {
@@ -157,35 +212,58 @@ class Repo(
     /** Follows the feed while the app is on screen; [stopFeed] when it leaves. */
     fun startFeed() {
         if (feed?.isActive == true || !signedIn) return
+        opened = 0
         feed = scope.launch {
-            api.stream("/api/feed?tab=$tab").collect { ev -> onFeed(ev) }
+            // `says`: no chat on screen counts as seen until this phone has said who is there (notify/Here.kt).
+            api.stream("/api/feed?tab=$tab&says=1").collect { ev -> onFeed(ev) }
         }
     }
 
     fun stopFeed() {
         feed?.cancel()
         feed = null
+        com.teamofsilicons.beetle.Beetle.here.closed()
     }
 
+    /** How often the feed opened since the app last came on screen: from the second time on it was away in between. */
+    private var opened = 0
+
     private suspend fun onFeed(ev: JsonObject) {
+        atWork.on(ev)
         when (ev.type) {
             "_open" -> {
+                opened++
+                com.teamofsilicons.beetle.Beetle.here.opened(tab)
                 onScreenKey?.let { DraftSync.sync(it, refresh = true) }
-                onScreen?.let { focusNow(it) }
+                Outbox.nudge()                       // there is a connection: nothing waits for a better moment
             }
-            "hello" -> { loadRail(); loadInbox() }
+            "hello" -> {
+                com.teamofsilicons.beetle.Beetle.here.hello()
+                if (onScreen != null) scope.launch { focusNow() }
+                val before = said.value
+                loadRail()
+                if (opened > 1) caughtUp(before)
+            }
+            // Which of their devices sounds now: this one, or one they are using instead.
+            "attention" -> com.teamofsilicons.beetle.Beetle.here.attention(ev.str("how"))
             // A silicon sent this phone something, or changed its places or rules.
             "phone" -> com.teamofsilicons.beetle.Beetle.let { b -> b.scope.launch { b.phone.sync() } }
+            // Something changed in what silicons do on the carbon's computers.
+            "computer" -> com.teamofsilicons.beetle.Beetle.computers.changed()
             "rail" -> ev.obj("item")?.let { runCatching { it.decode<RailItem>() }.getOrNull() }?.let { next ->
                 val before = _rail.value
                 upsert(next.withPreview(item(next.key), ev.bool("stale")))
                 if (next.key == onScreenKey) followDraft(before)
+                if (!ev.bool("stale")) com.teamofsilicons.beetle.Beetle.notifier.readElsewhere(next)
             }
-            "rail.gone" -> ev.str("key")?.let { k -> _rail.update { s -> s.copy(items = s.items.without(k)) } }
+            "rail.gone" -> ev.str("key")?.let { k ->
+                list { s -> s.copy(items = s.items.without(k)) }
+                com.teamofsilicons.beetle.Beetle.notifier.clearChat(k)
+            }
             "rail.hidden" -> ev.arr("items")?.let { list ->
                 runCatching { list.decode<List<RailItem>>() }.getOrNull()?.let { hidden ->
                     val before = _rail.value
-                    _rail.update { it.copy(hidden = hidden) }
+                    list { it.copy(hidden = hidden) }
                     followDraft(before)
                 }
             }
@@ -195,47 +273,49 @@ class Repo(
             "status" -> {
                 val handle = ev.str("handle")
                 val state = ev.obj("status")?.str("state")
-                if (handle != null) _rail.update { s -> s.copy(items = s.items.map { if (it.handle == handle) it.copy(state = state) else it }) }
+                if (handle != null) list { s -> s.copy(items = s.items.map { if (it.handle == handle) it.copy(state = state) else it }) }
             }
             "message" -> {
                 // The list's own item arrives as `rail` too; until then the newest line moves the chat up.
                 val key = ev.str("key")
                 val entry = ev.obj("entry")?.let { runCatching { it.decode<Entry>() }.getOrNull() }
+                val here = com.teamofsilicons.beetle.Beetle.here
+                val open = key != null && key == onScreenKey && here.looking
+                // Seen as it came: on screen in front of them, here or on another device. One open here that nobody
+                // has touched for a while is not, and stays unread until they are back at it.
+                val seen = Tellings.seen(ev.bool("seen"), open, here.told)
                 // One handed over again (edited, or given an emoji) is no arrival: the chat stays where it is.
                 if (key != null && entry != null && entry.bubbly && !entry.changed) {
-                    _rail.update { s ->
+                    list { s ->
                         val i = s.items.indexOfFirst { it.key == key }
                         if (i < 0) s else {
                             val item = s.items[i]
-                            val unread = if (entry.mine || key == onScreenKey) item.unread else item.unread + 1
+                            val unread = if (entry.mine || seen) item.unread else item.unread + 1
                             val moved = item.copy(last = Last(text = entry.text.ifBlank { labelOf(entry) }, at = entry.at, from = entry.from, mine = entry.mine), at = entry.at ?: item.at, unread = unread)
                             s.copy(items = s.items.with(moved))
                         }
                     }
+                    if (Tellings.softly(open, seen, entry.mine, here.how) && com.teamofsilicons.beetle.Beetle.notifier.sounds()) Feel.unseen()
+                }
+                // Its words are followed where it is the newest line, though.
+                else if (key != null && entry != null && entry.changed && entry.at != null) list { s ->
+                    s.copy(items = s.items.map { i ->
+                        val last = i.last
+                        if (i.key != key || last == null || last.at != entry.at || last.mine != entry.mine) i
+                        else i.copy(last = last.copy(text = entry.text.ifBlank { labelOf(entry) }.ifBlank { last.text }))
+                    })
                 }
             }
         }
         _events.emit(ev)
     }
 
-    private fun upsert(item: RailItem) = _rail.update { s -> s.copy(items = s.items.with(item)) }
+    private fun upsert(item: RailItem) = list { s -> s.copy(items = s.items.with(item)) }
 
-    fun pin(key: String, pinned: Boolean, target: String? = null, said: (String) -> Unit) =
-        changeRail(key, "pin", json("pinned" to pinned, "target" to target), said)
+    // Shown the moment they are pressed, and sent behind that, connection or not (data/Changes.kt).
+    fun pin(key: String, pinned: Boolean, target: String? = null) = Changes.add(Change(key = key, kind = Change.CHAT_PIN, on = pinned, text = target))
 
-    fun hide(key: String, hidden: Boolean, said: (String) -> Unit) =
-        changeRail(key, "hidden", json("hidden" to hidden), said)
-
-    private fun changeRail(key: String, action: String, body: JsonObject, said: (String) -> Unit) {
-        scope.launch {
-            try {
-                api.put("/api/rail/${Api.enc(key)}/$action", body)
-                loadRail()
-            } catch (e: ApiError) {
-                said(e.saying)
-            }
-        }
-    }
+    fun hide(key: String, hidden: Boolean) = Changes.add(Change(key = key, kind = Change.CHAT_HIDE, on = hidden))
 
     // ---------- legacy chat requests (data/Requests.kt) ----------
 
@@ -253,32 +333,19 @@ class Repo(
 
     /** "Remove from Beetle": out of the list at once; it does not list itself again. Refused, it is back where it was. */
     suspend fun removeChat(key: String) {
-        val was = item(key)
-        _rail.update { s -> s.copy(items = s.items.without(key)) }
+        val was = said.value.items.firstOrNull { it.key == key }
+        list { s -> s.copy(items = s.items.without(key)) }
         try { api.delete("/api/rail/${Api.enc(key)}") } catch (e: ApiError) {
             if (was != null) upsert(was)
             throw e
         }
     }
 
-    /**
-     * Mute or unmute a chat: shown the moment it is pressed, put back with Beetle's words ([said]) if it
-     * refuses. The feed's `rail` event is the truth after.
-     */
-    fun mute(key: String, on: Boolean, said: (String) -> Unit = {}) {
-        val was = item(key)?.muted ?: return
-        if (was == on) return
-        _rail.update { s -> s.copy(items = s.items.muted(key, on)) }
-        scope.launch {
-            try { api.put("/api/rail/${Api.enc(key)}/mute", json("muted" to on)) } catch (e: ApiError) {
-                _rail.update { s -> s.copy(items = s.items.muted(key, was)) }
-                said(e.saying)
-            }
-        }
-    }
+    /** Mute or unmute a chat. The feed's `rail` event is the truth after. */
+    fun mute(key: String, on: Boolean) { if (item(key)?.muted != on) Changes.add(Change(key = key, kind = Change.CHAT_MUTE, on = on)) }
 
     /** The carbon wrote in the chat: Beetle takes that as the answer to a request, with no call of its own. */
-    fun answered(key: String) = _rail.update { s -> s.items.answered(key).let { if (it === s.items) s else s.copy(items = it) } }
+    fun answered(key: String) = list { s -> s.items.answered(key).let { if (it === s.items) s else s.copy(items = it) } }
 
     private var onScreenKey: String? = null
 
@@ -286,17 +353,29 @@ class Repo(
     fun focus(key: String?, cid: String?) {
         onScreenKey = key
         onScreen = cid
-        if (key != null) _rail.update { s -> s.copy(items = s.items.map { if (it.key == key) it.copy(unread = 0) else it }) }
-        scope.launch { focusNow(cid) }
+        if (key != null && com.teamofsilicons.beetle.Beetle.here.looking) readHere(key)
+        scope.launch { focusNow() }
+    }
+
+    /** The phone was locked, or another app came ([on] false): what arrives in the chat left open is not read until they are back. */
+    fun looking(on: Boolean) {
+        val key = onScreenKey ?: return
+        if (on) { readHere(key); com.teamofsilicons.beetle.Beetle.notifier.clearChat(key) }
+        scope.launch { focusNow() }
     }
 
     val focusedKey: String? get() = onScreenKey
 
     /** Read from outside the chat (a notification's "Mark as read"): the list stops counting it. */
-    fun readHere(key: String) = _rail.update { s -> s.copy(items = s.items.map { if (it.key == key) it.copy(unread = 0) else it }) }
+    fun readHere(key: String) = list { s -> s.copy(items = s.items.map { if (it.key == key) it.copy(unread = 0) else it }) }
 
-    private suspend fun focusNow(cid: String?) {
-        runCatching { api.post("/api/feed/$tab/focus", json("cid" to cid)) }
+    private val focusing = Mutex()
+
+    /** Says the chat in front of them as it is when it is said: one word after the other, so the last one is what holds. */
+    private suspend fun focusNow() {
+        // That they are here comes first: a chat left open at an empty desk is taken as read otherwise.
+        if (onScreen != null && com.teamofsilicons.beetle.Beetle.here.looking) com.teamofsilicons.beetle.Beetle.here.settled()
+        focusing.withLock { runCatching { api.post("/api/feed/$tab/focus", json("cid" to onScreen.takeIf { com.teamofsilicons.beetle.Beetle.here.looking })) } }
     }
 
     // ---------- signing in and out ----------
@@ -305,7 +384,11 @@ class Repo(
     suspend fun redeem(code: String, verifier: String): Boolean {
         val r = api.post("/api/auth/app/redeem", json("code" to code, "verifier" to verifier)).jsonObject
         val sid = r.str("sid") ?: return false
-        store.save(SignIn(base = api.base, sid = sid, accountId = r.obj("account")?.str("id").orEmpty()))
+        val next = SignIn(base = api.base, sid = sid, accountId = r.obj("account")?.str("id").orEmpty())
+        // Signed in once more, for an app the sign-in before did not have: what is written and waiting
+        // stays. Someone else starts with a clean phone.
+        store.current?.let { was -> if (was.accountId == next.accountId) stopFeed() else { drafts.clearAll(); forget() } }
+        store.save(next)
         return load()
     }
 
@@ -325,13 +408,20 @@ class Repo(
         DraftSync.stop()
         kept.clear()
         Outbox.cancel(com.teamofsilicons.beetle.Beetle.app)
+        // However it ended, nothing of theirs stays in the shade or on the lock screen, and nothing of theirs is followed from there.
+        com.teamofsilicons.beetle.live.Working.forget(com.teamofsilicons.beetle.Beetle.app)
+        com.teamofsilicons.beetle.Beetle.notifier.clearAll()
         scope.launch(kotlinx.coroutines.Dispatchers.IO) { runCatching { Locals.sweep(com.teamofsilicons.beetle.Beetle.app, drafts.keptFiles()) } }
         _me.value = null
         onScreenKey = null
         onScreen = null
         railRead.incrementAndGet()
-        _rail.value = RailState()
+        list { RailState() }
+        atWork.forget()
+        People.clear()
         _invitations.value = emptyList()
+        _inboxRead.value = false
+        com.teamofsilicons.beetle.open.Apps.forget()
         _home.value = null
         _silicons.value = emptyList()
     }
@@ -341,6 +431,7 @@ class Repo(
             val a = e.attachments.firstOrNull() ?: return ""
             return when {
                 a.voice -> "Voice note"
+                a.sticker != null -> a.name.ifBlank { "Sticker" }
                 a.kind == "image" -> "Photo"
                 a.kind == "gif" -> "GIF"
                 a.kind == "video" -> "Video"

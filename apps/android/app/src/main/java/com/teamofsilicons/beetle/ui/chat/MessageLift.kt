@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
@@ -221,8 +220,8 @@ private fun Bar(e: Entry, held: Held, reduced: Boolean, mine: Boolean, modifier:
     val scope = rememberCoroutineScope()
     val theirs = given(e)
     Row(
-        modifier.shadow(12.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.35f), spotColor = Color.Black.copy(alpha = 0.35f))
-            .clip(CircleShape).background(Ui.background)
+        modifier.shadow(12.dp, Shapes.avatar, ambientColor = Color.Black.copy(alpha = 0.35f), spotColor = Color.Black.copy(alpha = 0.35f))
+            .clip(Shapes.avatar).background(Ui.background)
             // A tap between two emoji is not a tap outside.
             .pointerInput(Unit) { detectTapGestures { } }
             .height(BarHeight).padding(horizontal = 6.dp),
@@ -244,7 +243,7 @@ private fun Bar(e: Entry, held: Held, reduced: Boolean, mine: Boolean, modifier:
             val pop = popOf(i)
             val given = emoji in theirs
             Box(
-                Modifier.size(Slot).padding(2.dp).clip(CircleShape).background(if (given) Ui.accent.copy(alpha = 0.16f) else Color.Transparent)
+                Modifier.size(Slot).padding(2.dp).clip(Shapes.avatar).background(if (given) Ui.accent.copy(alpha = 0.16f) else Color.Transparent)
                     .clickable(onClickLabel = if (given) "Take it back" else "React", role = Role.Button) {
                         // It bounces, and then the overlay closes. One of theirs is taken back, any other added.
                         scope.launch {
@@ -260,7 +259,7 @@ private fun Bar(e: Entry, held: Held, reduced: Boolean, mine: Boolean, modifier:
         }
         val pop = popOf(QUICK_REACTIONS.size)
         Box(
-            Modifier.size(Slot).padding(4.dp).clip(CircleShape).background(Ui.muted).clickable(onClickLabel = "More emoji", role = Role.Button, onClick = onMore)
+            Modifier.size(Slot).padding(4.dp).clip(Shapes.avatar).background(Ui.muted).clickable(onClickLabel = "More emoji", role = Role.Button, onClick = onMore)
                 .semantics { contentDescription = "More emoji" },
             contentAlignment = Alignment.Center,
         ) { PhIcon(Ph.Plus, size = 16.dp, tint = Ui.secondary, modifier = Modifier.graphicsLayer { scaleX = pop.value; scaleY = pop.value }) }

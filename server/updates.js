@@ -82,7 +82,7 @@ const NAMES = { silicon: 'your runtime (silicon)', omni: 'omni' };
 export function words({ has = {}, had = null, dna = [], origin = '' }) {
   const apps = Object.entries(has).filter(([id, v]) => !had || had[id] !== v).map(([id, v]) => `${NAMES[id] || id} ${had?.[id] ? `${had[id]} → ` : ''}${v}`);
   return [
-    'You were just updated, and so was Beetle. This is from Beetle itself, not from a person: nobody waits for an answer.',
+    'You were just updated, and so was Beetle. This is from Beetle itself, not from a person: nobody waits for an answer. If you were in the middle of something, the restart cut it short: go on with it.',
     [
       apps.length ? `- ${had ? 'Newer now' : 'You now run on'}: ${apps.join(', ')}.` : '',
       dna.length ? `- Your DNA is newer: ${dna.join(', ')}. Read them again. What you or your custodian had changed was kept.` : '',

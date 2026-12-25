@@ -24,7 +24,7 @@ import kotlin.math.roundToInt
 // part that can be tried without a phone.
 
 /** What a message's menu offers, in its order. */
-enum class Act { Reply, Copy, Forward, Edit, Select, Info, Inspect, Delete }
+enum class Act { Reply, Copy, Forward, Pin, Edit, Select, Info, Inspect, Delete }
 
 /** Whose words are Markdown: a silicon's, and a silicon's passed on by someone (a forwarded message). */
 fun marked(e: Entry): Boolean = e.role == "silicon" || e.from?.isSilicon == true || e.forwarded?.silicon == true
@@ -167,11 +167,12 @@ fun held(e: Entry, dm: Boolean): Boolean = dm && !e.code.isNullOrBlank()
 /** What Copy copies: the words as they read in the bubble, so they read the same pasted anywhere. */
 fun copyable(e: Entry): String = if (!e.bubbly) "" else (if (marked(e)) unmark(e.text, copy = true) else e.text).trim()
 
-fun actsFor(e: Entry, dm: Boolean): List<Act> = buildList {
+fun actsFor(e: Entry, dm: Boolean, pins: Boolean = false): List<Act> = buildList {
     if (!e.bubbly) return@buildList
     add(Act.Reply)
     if (copyable(e).isNotEmpty()) add(Act.Copy)
     if (held(e, dm)) add(Act.Forward)
+    if (pins && held(e, dm)) add(Act.Pin)
     if (held(e, dm) && e.mine && e.text.isNotBlank()) add(Act.Edit)
     add(Act.Select)
     add(Act.Info)

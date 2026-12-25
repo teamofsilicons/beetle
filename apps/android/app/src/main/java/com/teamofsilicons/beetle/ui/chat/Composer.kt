@@ -1,6 +1,7 @@
 package com.teamofsilicons.beetle.ui.chat
 
 import android.content.Context
+import android.content.res.Configuration
 import android.media.MediaRecorder
 import android.media.AudioManager
 import android.media.AudioRecordingConfiguration
@@ -31,6 +32,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -51,6 +53,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.animation.core.LinearEasing
@@ -63,6 +66,11 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.key.onPreInterceptKeyBeforeSoftKeyboard
+import androidx.compose.ui.layout.layout
+import kotlin.math.ceil
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.teamofsilicons.beetle.ui.bytes
@@ -75,7 +83,6 @@ import com.teamofsilicons.beetle.ui.Ph
 import com.teamofsilicons.beetle.ui.PhFill
 import com.teamofsilicons.beetle.ui.PhIcon
 import com.teamofsilicons.beetle.ui.Shapes
-import com.teamofsilicons.beetle.ui.SquircleShape
 import com.teamofsilicons.beetle.ui.Type
 import com.teamofsilicons.beetle.ui.Ui
 import com.teamofsilicons.beetle.ui.When
@@ -167,16 +174,58 @@ class VoiceRecorder(private val context: Context, private val key: String) {
 
 enum class VoiceAction { Discard, Save, Send }
 
+/** How tall everything on the message box's row is: 40, or the field's one line where the phone's text is larger. */
+@Composable
+fun boxHeight(): Dp = maxOf(40.dp, with(LocalDensity.current) { Type.field.lineHeight.toDp() } + 18.dp)
+
+/**
+ * The field itself: [boxHeight] tall with one line, whatever is written in it, and at most six lines. [key] is
+ * asked about a real keyboard's keys before the keyboard on the screen (which reads those too) makes words of them.
+ */
+@Composable
+fun BoxField(words: BoxWords, hint: String, modifier: Modifier = Modifier, focus: FocusRequester? = null, key: (android.view.KeyEvent) -> Boolean = { false }) {
+    Box(
+        modifier.heightIn(min = boxHeight()).clip(Shapes.box).border(1.dp, Ui.border, Shapes.box).padding(horizontal = 14.dp, vertical = 8.dp),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        if (words.state.text.isEmpty()) Text(hint, Modifier.wholeLines(), style = Type.field.copy(color = Ui.faint), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        BasicTextField(
+            state = words.state, inputTransformation = words.writing,
+            textStyle = Type.field, cursorBrush = SolidColor(Ui.accent), lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 6),
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+            modifier = Modifier.fillMaxWidth().wholeLines().onPreInterceptKeyBeforeSoftKeyboard { key(it.nativeKeyEvent) }.then(if (focus != null) Modifier.focusRequester(focus) else Modifier),
+        )
+    }
+}
+
+/**
+ * As tall as its lines are. A script that reaches out of its line (Arabic, Chinese) gets more room from Android
+ * over the first line and under the last; here it reaches into the box's own margin, and the box keeps its height.
+ */
+private fun Modifier.wholeLines(): Modifier = layout { measurable, constraints ->
+    val it = measurable.measure(constraints)
+    val tall = inLines(it.height, ceil(Type.field.lineHeight.toPx()).toInt())
+    layout(it.width, tall) { it.placeRelative(0, (tall - it.height) / 2) }
+}
+
+/** [height] without what is over whole lines of [line]; one line at least. */
+fun inLines(height: Int, line: Int): Int = maxOf(line, height / line * line)
+
 @Composable
 fun Composer(
     m: ChatModel,
     recording: Boolean,
     recordStarted: Long,
-    onPlus: () -> Unit,
-    onMic: () -> Unit,
+    /** Null: a silicon left it out of this chat, or there is nothing behind it. */
+    onPlus: (() -> Unit)?,
+    onMic: (() -> Unit)?,
     focus: FocusRequester? = null,
+    /** Buttons a silicon put beside the field. */
+    tools: @Composable () -> Unit = {},
     onRecordDone: (VoiceAction) -> Unit,
 ) {
+    val tall = boxHeight()
+    val keys = LocalConfiguration.current.let { it.keyboard == Configuration.KEYBOARD_QWERTY && it.hardKeyboardHidden == Configuration.HARDKEYBOARDHIDDEN_NO }
     Column(Modifier.fillMaxWidth().background(Ui.background).navigationBarsPadding()) {
         m.otherDraft?.takeIf { !recording && m.editing == null }?.let { other ->
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
@@ -187,16 +236,22 @@ fun Composer(
                 }
             }
         }
-        // What "@" or "/" offers, right above the box.
+        // What "@", "/" or ":" offers, right above the box.
         AnimatedVisibility(visible = m.suggestions.isNotEmpty()) {
             Column(
                 Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp).clip(Shapes.overlay).background(Ui.background).border(1.dp, Ui.border, Shapes.overlay).padding(vertical = 4.dp),
             ) {
-                Text(if (m.suggestions.firstOrNull()?.kind == "command") "Commands" else "People", style = Type.tiny, modifier = Modifier.padding(start = 12.dp, top = 4.dp, bottom = 2.dp))
+                Text(when (m.suggestions.firstOrNull()?.kind) { "command" -> "Commands"; "emoji" -> "Emoji"; else -> "People" }, style = Type.tiny, modifier = Modifier.padding(start = 12.dp, top = 4.dp, bottom = 2.dp))
                 // All of them, scrolling when the keyboard leaves little room.
-                Column(Modifier.heightIn(max = 296.dp).verticalScroll(rememberScrollState())) { m.suggestions.forEach { s ->
-                    Row(Modifier.fillMaxWidth().clickable { m.pick(s) }.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (s.who != null) Avatar(s.who, size = 26.dp) else Box(Modifier.size(26.dp).clip(Shapes.control).background(Ui.muted), contentAlignment = Alignment.Center) { PhIcon(s.icon ?: Ph.Command, size = 15.dp, tint = Ui.secondary) }
+                Column(Modifier.heightIn(max = 296.dp).verticalScroll(rememberScrollState())) { m.suggestions.forEachIndexed { i, s ->
+                    // With a real keyboard, the row Return takes is marked.
+                    Row(Modifier.fillMaxWidth().background(if (keys && i == m.chosen) Ui.muted else Color.Transparent).clickable { m.pick(s) }.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        when {
+                            s.who != null -> Avatar(s.who, size = 26.dp)
+                            s.image != null -> AsyncImage(model = s.image, contentDescription = null, modifier = Modifier.size(26.dp))
+                            s.emoji != null -> Box(Modifier.size(26.dp), contentAlignment = Alignment.Center) { Text(s.emoji, style = Type.field.copy(fontSize = 20.sp, lineHeight = 26.sp), maxLines = 1) }
+                            else -> Box(Modifier.size(26.dp).clip(Shapes.control).background(Ui.muted), contentAlignment = Alignment.Center) { PhIcon(s.icon ?: Ph.Command, size = 15.dp, tint = Ui.secondary) }
+                        }
                         Spacer(Modifier.width(10.dp))
                         Text(s.title, style = Type.label, maxLines = 1)
                         Spacer(Modifier.width(8.dp))
@@ -239,30 +294,27 @@ fun Composer(
                 }
             }
         }
+        // Said above the line, small, away from what the thumb is on.
+        if (recording) Text(
+            "You can lock your phone, it keeps recording", style = Type.tiny.copy(color = Ui.textMuted), textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
+        )
         Box(Modifier.fillMaxWidth().height(1.dp).background(Ui.borderSubtle))
         if (recording) {
-            RecordingBar(recordStarted, onRecordDone)
+            RecordingBar(recordStarted, tall, onRecordDone)
         } else {
+            // One height and one corner for all of it; the buttons stay at the bottom when the field grows.
             Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp), verticalAlignment = Alignment.Bottom) {
-                IconButton(Ph.Plus, onPlus, tint = Ui.secondary, label = "Attach")
-                Box(
-                    Modifier.weight(1f).heightIn(min = 40.dp).clip(SquircleShape(20.dp)).border(1.dp, Ui.border, SquircleShape(20.dp)).padding(horizontal = 14.dp, vertical = 9.dp),
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    if (m.input.text.isEmpty()) Text(if (m.silicon || !m.group) "Message ${m.title}" else "Message", style = Type.bubble.copy(color = Ui.faint), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    BasicTextField(
-                        value = m.input, onValueChange = { m.edited(it) },
-                        textStyle = Type.bubble, cursorBrush = SolidColor(Ui.accent), maxLines = 6,
-                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                        modifier = Modifier.fillMaxWidth().then(if (focus != null) Modifier.focusRequester(focus) else Modifier),
-                    )
-                }
+                if (onPlus != null) IconButton(Ph.Plus, onPlus, size = tall, shape = Shapes.box, tint = Ui.secondary, label = "Attach") else Spacer(Modifier.width(6.dp))
+                tools()
+                BoxField(m.words, if (m.silicon || !m.group) "Message ${m.title}" else "Message", Modifier.weight(1f), focus, m::key)
                 Spacer(Modifier.width(6.dp))
                 val ready = m.input.text.isNotBlank() || m.attachments.isNotEmpty() || m.editing != null
                 if (ready) {
-                    IconButton(Ph.ArrowUp, { m.send() }, tint = Color.White, background = Ui.accent, label = if (m.editing != null) "Save" else "Send")
-                } else {
-                    IconButton(Ph.Microphone, onMic, tint = Ui.secondary, label = "Record a voice note")
+                    val accent = com.teamofsilicons.beetle.custom.LocalChatLook.current.accent ?: Ui.accent
+                    IconButton(Ph.ArrowUp, { m.send() }, size = tall, shape = Shapes.box, tint = com.teamofsilicons.beetle.custom.inkOn(accent), background = accent, label = if (m.editing != null) "Save" else "Send")
+                } else if (onMic != null) {
+                    IconButton(Ph.Microphone, onMic, size = tall, shape = Shapes.box, tint = Ui.secondary, label = "Record a voice note")
                 }
             }
         }
@@ -301,7 +353,7 @@ private fun TrayItem(a: Attachment, up: Upload?, onRemove: () -> Unit) {
             }
         }
         Box(
-            Modifier.align(Alignment.TopEnd).padding(3.dp).size(20.dp).clip(CircleShape).background(Ui.ink.copy(alpha = 0.7f))
+            Modifier.align(Alignment.TopEnd).padding(3.dp).size(20.dp).clip(Shapes.avatar).background(Ui.ink.copy(alpha = 0.7f))
                 .clickable(onClickLabel = if (up != null) "Stop uploading ${a.name}" else "Remove ${a.name}", onClick = onRemove),
             contentAlignment = Alignment.Center,
         ) { PhIcon(Ph.X, size = 11.dp, tint = Color.White) }
@@ -331,18 +383,19 @@ internal fun UploadRing(up: Upload, modifier: Modifier) {
 }
 
 @Composable
-private fun RecordingBar(started: Long, onDone: (VoiceAction) -> Unit) {
+private fun RecordingBar(started: Long, tall: Dp, onDone: (VoiceAction) -> Unit) {
     var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     LaunchedEffect(started) { while (true) { now = SystemClock.elapsedRealtime(); delay(200) } }
     Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(Ph.Trash, { onDone(VoiceAction.Discard) }, tint = Ui.danger, label = "Throw away")
-        Spacer(Modifier.width(6.dp))
-        Box(Modifier.size(10.dp).clip(CircleShape).background(Ui.danger))
-        Spacer(Modifier.width(8.dp))
-        Text(When.duration(now - started), style = Type.label)
-        Spacer(Modifier.width(8.dp))
-        Text("Recording", style = Type.small, modifier = Modifier.weight(1f))
-        IconButton(Ph.Stop, { onDone(VoiceAction.Save) }, tint = Ui.secondary, label = "Stop and save voice note as draft")
-        IconButton(PhFill.PaperPlaneRight, { onDone(VoiceAction.Send) }, tint = Color.White, background = Ui.accent, fill = true, label = "Send voice note")
+        IconButton(Ph.Trash, { onDone(VoiceAction.Discard) }, size = tall, shape = Shapes.box, tint = Ui.danger, label = "Throw away")
+        Row(Modifier.weight(1f).height(tall).clip(Shapes.box).border(1.dp, Ui.border, Shapes.box).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(10.dp).clip(CircleShape).background(Ui.danger))
+            Spacer(Modifier.width(8.dp))
+            Text(When.duration(now - started), style = Type.label, maxLines = 1)
+            Spacer(Modifier.width(8.dp))
+            Text("Recording", style = Type.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        IconButton(Ph.Stop, { onDone(VoiceAction.Save) }, size = tall, shape = Shapes.box, tint = Ui.secondary, label = "Stop and save voice note as draft")
+        IconButton(PhFill.PaperPlaneRight, { onDone(VoiceAction.Send) }, size = tall, shape = Shapes.box, tint = Color.White, background = Ui.accent, fill = true, label = "Send voice note")
     }
 }

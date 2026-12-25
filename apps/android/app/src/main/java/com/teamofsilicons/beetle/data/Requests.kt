@@ -9,6 +9,10 @@ fun newChatBody(members: List<Who>, name: String, group: Boolean): JsonObject? {
     return json("members" to members.map { it.id }, "title" to title)
 }
 
+/** The stranger's request the chat [key] still is, if it waits for the carbon's word. */
+fun List<Invitation>.requestIn(key: String): Invitation? =
+    key.takeIf { it.startsWith("c:") }?.removePrefix("c:")?.let { cid -> firstOrNull { it.kind == "request" && it.cid == cid } }
+
 /** A stale DM read may still have newer pin, photo or mute settings. Only keep the preview. */
 internal fun RailItem.withPreview(previous: RailItem?, stale: Boolean): RailItem {
     if (previous?.last == null) return this

@@ -13,13 +13,12 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.teamofsilicons.beetle.Beetle
 import com.teamofsilicons.beetle.data.BeetleJson
+import com.teamofsilicons.beetle.data.Changes
 import com.teamofsilicons.beetle.data.Outbox
 import com.teamofsilicons.beetle.data.Outgoing
 import com.teamofsilicons.beetle.data.Rail
-import com.teamofsilicons.beetle.data.Who
 import com.teamofsilicons.beetle.data.json
 import com.teamofsilicons.beetle.net.Api
-import kotlinx.coroutines.withTimeoutOrNull
 import com.teamofsilicons.beetle.ui.When
 import com.teamofsilicons.beetle.ui.chat.ChatModel
 import kotlinx.coroutines.launch
@@ -97,7 +96,10 @@ class ReadReceiver : BroadcastReceiver() {
 class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         if (!Beetle.repo.signedIn || Beetle.foreground) return Result.success()
+        if (Outbox.waiting() || Changes.all.value.any { it.waiting }) Outbox.later(applicationContext)
         runCatching { Beetle.phone.sync() }
+        // Ring's app may have been put here, or signed in or out, with Beetle closed.
+        runCatching { Beetle.calls.rings.ask() }
         if (!Beetle.phone.pushes) runCatching { unread() }
         return Result.success()
     }
@@ -105,6 +107,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
     /** Chats with more unread than at the last look get a notification with their newest line. */
     private suspend fun unread() {
         val rail = Beetle.api.get("/api/rail", Rail.serializer())
+        Beetle.notifier.sweep(rail)
         val map = MapSerializer(String.serializer(), Int.serializer())
         val before = Beetle.prefs.lastUnread?.let { runCatching { BeetleJson.decodeFromString(map, it) }.getOrNull() }
         val now = rail.items.associate { it.key to it.unread }
@@ -113,7 +116,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         for (item in rail.items) {
             val last = item.last ?: continue
             if (item.unread <= (before[item.key] ?: 0) || last.mine || item.muted) continue
-            Beetle.notifier.message(item.key, item.title, item.isGroup, item.who, item.senderOf(last.from, rail.items), last.text, When.parse(last.at ?: item.at)?.toEpochMilli() ?: System.currentTimeMillis())
+            Beetle.notifier.message(item.key, item.title, item.isGroup, item.who, item.senderOf(last.from, rail.items), Arrivals.plain(last.text, Arrivals.withMe(rail.items)), When.parse(last.at ?: item.at)?.toEpochMilli() ?: System.currentTimeMillis(), Arrivals.hushed())
         }
     }
 
@@ -126,34 +129,6 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         }
 
         fun cancel(context: Context) = WorkManager.getInstance(context).cancelUniqueWork("beetle-sync")
-
-        /**
-         * A push said only that something came in [key]: pushes carry no words, so what was said, and
-         * by whom, travels only between this phone and Beetle. The chat's newest line comes from the
-         * list of chats, which marks nothing read. With Beetle out of reach, it says only that
-         * something came.
-         */
-        suspend fun arrived(key: String, at: Long?) {
-            val chats = withTimeoutOrNull(6_000) {
-                runCatching { Beetle.api.get("/api/rail", Rail.serializer()) }.getOrNull()
-            }?.items
-            val item = chats?.firstOrNull { it.key == key }
-            val last = item?.last
-            // A muted chat stays silent even when a push for it does arrive (one already on its way when it was muted).
-            if (item?.muted == true) return
-            if (item == null || last == null) {
-                val known = Beetle.repo.rail.value.items.firstOrNull { it.key == key }
-                if (known?.muted == true) return
-                val title = known?.title ?: "Beetle"
-                val who = known?.who ?: Who(id = key, name = title)
-                Beetle.notifier.message(key, title, known?.isGroup == true, who, who, "New message", at ?: System.currentTimeMillis())
-                return
-            }
-            if (last.mine) return
-            val time = When.parse(last.at ?: item.at)?.toEpochMilli() ?: at ?: System.currentTimeMillis()
-            // The newest line names its sender by id and name only: the face is the list's (RailItem.senderOf).
-            Beetle.notifier.message(item.key, item.title, item.isGroup, item.who, item.senderOf(last.from, chats), last.text, time)
-        }
 
         /** What the list says now, so the next look in the background tells only of what is newer. */
         fun remember() {

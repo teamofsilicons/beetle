@@ -3,6 +3,7 @@ package com.teamofsilicons.beetle.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.teamofsilicons.beetle.feel.Feel
@@ -30,6 +31,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -53,6 +55,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -83,8 +86,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.edit
 import com.teamofsilicons.beetle.Beetle
+import com.teamofsilicons.beetle.call.CallActivity
+import com.teamofsilicons.beetle.call.Calls
+import com.teamofsilicons.beetle.call.Phase
+import com.teamofsilicons.beetle.call.isHere
+import com.teamofsilicons.beetle.call.onCallWords
 import com.teamofsilicons.beetle.R
 import com.teamofsilicons.beetle.RootModel
+import com.teamofsilicons.beetle.update.Updater
 import com.teamofsilicons.beetle.data.asksAnswer
 import com.teamofsilicons.beetle.data.Invitation
 import com.teamofsilicons.beetle.data.Lookup
@@ -114,15 +123,18 @@ import java.security.SecureRandom
 object SignInFlow {
     private fun prefs(c: Context) = c.getSharedPreferences("beetle-signin", Context.MODE_PRIVATE)
 
-    fun start(activity: Activity) {
+    /** Also signs in once more, for an app the sign-in before did not have: what is written stays (Repo.redeem). */
+    fun start(activity: Context) {
         val bytes = ByteArray(32).also { SecureRandom().nextBytes(it) }
         val verifier = Base64.encodeToString(bytes, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
         val challenge = Base64.encodeToString(MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray()), Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
         prefs(activity).edit(commit = true) { putString("verifier", verifier) }
         // Beetle sends the browser back to this app (its package is the link's scheme) with a one-time code.
         val url = Uri.parse("${Beetle.api.base}/auth/app?challenge=$challenge&app=${Uri.encode(activity.packageName)}")
-        runCatching { CustomTabsIntent.Builder().setShowTitle(true).build().launchUrl(activity, url) }
-            .onFailure { activity.startActivity(Intent(Intent.ACTION_VIEW, url)) }
+        val tab = CustomTabsIntent.Builder().setShowTitle(true).build()
+        if (activity !is Activity) tab.intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { tab.launchUrl(activity, url) }
+            .onFailure { runCatching { activity.startActivity(Intent(Intent.ACTION_VIEW, url).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
     }
 
     suspend fun finish(context: Context, code: String): String? {
@@ -140,19 +152,62 @@ object SignInFlow {
 @Composable
 private fun UpdateBanner() {
     val model = androidx.lifecycle.viewmodel.compose.viewModel<RootModel>()
-    val version = model.update ?: return
+    val release = model.update ?: return
     val context = LocalContext.current
+    val now = Updater.now
+    val coming = now as? Updater.Now.Getting
+    // One press: it comes, and Android asks whether to put it in.
+    Column(Modifier.fillMaxWidth().clip(Shapes.container).background(Ui.accentSubtle)) {
+        Row(Modifier.fillMaxWidth().padding(start = 14.dp, top = 8.dp, bottom = 8.dp, end = if (coming != null) 8.dp else 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                Text("Beetle ${release.name} is available", style = Type.label.copy(color = Ui.accentStrong))
+                if (now is Updater.Now.Failed) Text(now.why, style = Type.tiny.copy(color = Ui.accentStrong))
+            }
+            val word = when (now) {
+                is Updater.Now.Getting -> now.part?.let { "${(it * 100).toInt()}%" } ?: "Getting it"
+                is Updater.Now.Failed -> "Try again"
+                Updater.Now.Idle -> "Update"
+            }
+            Button(word, { Updater.start(context, release) }, look = Look.Accent, enabled = coming == null)
+            if (coming == null) IconButton(Ph.X, model::dismissUpdate, tint = Ui.accentStrong, label = "Dismiss update")
+        }
+        if (coming != null) Box(Modifier.fillMaxWidth(coming.part ?: 0.02f).height(3.dp).background(Ui.accent))
+    }
+}
+
+/** The call this phone is on, on every page but its own: back to it with a tap. */
+@Composable
+fun CallBar() {
+    val ui = Beetle.calls.now.collectAsState().value?.takeIf { !it.over } ?: return
+    val context = LocalContext.current
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(ui.answeredAt) { while (ui.answeredAt != null) { now = System.currentTimeMillis(); delay(1_000) } }
+    val clock = ui.answeredAt?.takeIf { ui.phase == Phase.On && ui.joined }?.let { When.duration(now - it) }
     Row(
-        Modifier.fillMaxWidth().clip(Shapes.container).background(Ui.accentSubtle).padding(start = 14.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
+        Modifier.padding(horizontal = 14.dp, vertical = 4.dp).fillMaxWidth().clip(Shapes.container).background(Ui.green.tint)
+            .clickable(role = Role.Button, onClickLabel = "Back to the call") { context.startActivity(CallActivity.show(context)) }.heightIn(min = 48.dp).padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("Beetle $version is available", style = Type.label.copy(color = Ui.accentStrong), modifier = Modifier.weight(1f).padding(end = 8.dp))
-        Button("Update", {
-            val url = Uri.parse("${Beetle.api.base}/get")
-            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url)) }
-                .onFailure { Toast.makeText(context, "Open $url in your browser to update Beetle.", Toast.LENGTH_LONG).show() }
-        }, look = Look.Accent)
-        IconButton(Ph.X, model::dismissUpdate, tint = Ui.accentStrong, label = "Dismiss update")
+        PhIcon(PhFill.Phone, size = 16.dp, tint = Ui.green.fill, fill = true)
+        Text(ui.title, style = Type.label, modifier = Modifier.weight(1f).padding(horizontal = 10.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(clock ?: ui.words, style = Type.small, maxLines = 1)
+        PhIcon(Ph.CaretRight, size = 14.dp, tint = Ui.secondary, modifier = Modifier.padding(start = 8.dp))
+    }
+}
+
+/** A call they are on, on another of their devices: moved to this phone with a tap. Or on this one, cut off as Beetle closed: gone back to. */
+@Composable
+private fun AwayCallBar() {
+    val c = Beetle.calls.away.collectAsState(null).value ?: return
+    val context = LocalContext.current
+    Row(
+        Modifier.padding(horizontal = 14.dp, vertical = 4.dp).fillMaxWidth().clip(Shapes.container).background(Ui.green.tint).padding(start = 14.dp, top = 6.dp, bottom = 6.dp, end = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val here = isHere(c, Beetle.prefs.callClient)
+        PhIcon(PhFill.Phone, size = 16.dp, tint = Ui.green.fill, fill = true)
+        Text(onCallWords(c, here), style = Type.label, modifier = Modifier.weight(1f).padding(horizontal = 10.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Button(if (here) "Go back" else "Move here", { Calls.move(context, c) }, look = Look.Secondary)
     }
 }
 
@@ -231,7 +286,7 @@ fun HomeSetupScreen(onLater: () -> Unit, onDone: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ChatsScreen(nav: Nav) {
+fun ChatsScreen(nav: Nav, beside: Boolean = false) {
     val repo = Beetle.repo
     val rail by repo.rail.collectAsState()
     val me by repo.me.collectAsState()
@@ -260,8 +315,7 @@ fun ChatsScreen(nav: Nav) {
     var reordering by remember(pins.size > 1) { mutableStateOf(false) }
     fun closeSearch() { filter = ""; searching = false }
     BackHandler(searching || reordering) { closeSearch(); reordering = false }
-    fun failed(message: String) { Toast.makeText(context, message, Toast.LENGTH_LONG).show() }
-    fun move(key: String, target: String) { repo.pin(key, true, target, ::failed) }
+    fun move(key: String, target: String) { repo.pin(key, true, target) }
 
     Column(Modifier.fillMaxSize().background(Ui.background)) {
         Column(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).padding(start = 18.dp, end = 8.dp, top = 8.dp)) {
@@ -284,9 +338,11 @@ fun ChatsScreen(nav: Nav) {
             }
         }
         Box(Modifier.padding(horizontal = 14.dp)) { UpdateBanner() }
+        CallBar()
+        AwayCallBar()
         PullToRefreshBox(isRefreshing = refreshing, onRefresh = {
             refreshing = true
-            scope.launch { repo.loadRail(); repo.loadInbox(); repo.loadHome(); refreshing = false }
+            scope.launch { repo.loadRail(); repo.loadHome(); refreshing = false }
         }, modifier = Modifier.weight(1f)) {
             LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = 24.dp)) {
                 // Keep the top anchored when requests arrive above the first chat.
@@ -316,12 +372,13 @@ fun ChatsScreen(nav: Nav) {
                     Row(
                         Modifier.fillMaxWidth().zIndex(if (dragging) 1f else 0f)
                             .then(if (dragging) Modifier.graphicsLayer { translationY = drag.distance; alpha = 0.8f } else Modifier)
-                            .background(if (dragging || drag.target == key) Ui.accentSubtle else Color.Transparent),
+                            .background(if (dragging || drag.target == key || (beside && nav.stack.getOrNull(1) == Screen.Chat(key))) Ui.accentSubtle else Color.Transparent),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Box(Modifier.weight(1f)) {
                             ChatRow(item, onLong = { Feel.tick(context); held = key }) {
-                                if (reordering) held = key else nav.openSilicon(key, item.unfinished)
+                                // Beside an open chat, another one takes its place.
+                                if (reordering) held = key else if (beside && !item.unfinished) nav.openChat(key) else nav.openSilicon(key, item.unfinished)
                             }
                         }
                         if (reordering) {
@@ -364,7 +421,10 @@ fun ChatsScreen(nav: Nav) {
     }
     if (requests) Sheet({ requests = false }, title = "Requests") {
         LazyColumn {
-            items(invitations, key = { it.kind + it.id }) { inv -> InvitationRow(inv) }
+            items(invitations, key = { it.kind + it.id }) { inv ->
+                val cid = inv.cid?.takeIf { inv.kind == "request" && it.isNotBlank() }
+                if (cid == null) InvitationRow(inv) else RequestRow(inv) { requests = false; nav.openChat("c:$cid") }
+            }
         }
     }
     if (creating) Sheet({ creating = false }) {
@@ -384,7 +444,7 @@ fun ChatsScreen(nav: Nav) {
             items(rail.hidden, key = { it.key }) { item ->
                 ListRow(item.title.ifBlank { item.id ?: "Chat" }, detail = item.draftText(pending)?.let { "Draft · $it" },
                     leading = { Avatar(item.who, group = item.isGroup) },
-                    trailing = { Button("Restore", { repo.hide(item.key, false, ::failed) }, look = Look.Accent) })
+                    trailing = { Button("Restore", { repo.hide(item.key, false) }, look = Look.Accent) })
             }
         }
     }
@@ -393,7 +453,7 @@ fun ChatsScreen(nav: Nav) {
             val pinned = item.pin != null
             SheetItem(if (pinned) Ph.PushPinSlash else Ph.PushPin, if (pinned) "Unpin" else "Pin to top") {
                 held = null
-                repo.pin(item.key, !pinned, said = ::failed)
+                repo.pin(item.key, !pinned)
             }
             if (pinned) {
                 val at = pins.indexOf(item.key)
@@ -408,11 +468,11 @@ fun ChatsScreen(nav: Nav) {
             }
             SheetItem(if (item.muted) Ph.Bell else Ph.BellSlash, if (item.muted) "Unmute" else "Mute", if (item.muted) null else "No notifications for this chat") {
                 held = null
-                repo.mute(item.key, !item.muted) { said -> Toast.makeText(context, said, Toast.LENGTH_LONG).show() }
+                repo.mute(item.key, !item.muted)
             }
             SheetItem(Ph.EyeSlash, "Hide from Beetle", "Restore it from Hidden chats") {
                 held = null
-                repo.hide(item.key, true, ::failed)
+                repo.hide(item.key, true)
             }
             if (!item.unfinished) SheetItem(Ph.Info, if (item.isSilicon) "About this silicon" else "About this chat") { held = null; nav.go(Screen.Info(item.key)) }
         }
@@ -433,6 +493,16 @@ private fun stateTone(state: String?): Color? = when (state) {
     else -> null
 }
 
+/** On a silicon's face: whether it runs, and blue while it is at work, whoever it is for. Drawn again by itself, not with its row. */
+@Composable
+private fun StateDot(item: RailItem, modifier: Modifier) {
+    val doing = doingOf(item.handle, item.state)
+    val tone = stateTone(item.state) ?: return
+    Box(modifier.size(14.dp).clip(CircleShape).background(Ui.background).padding(2.5.dp).then(if (doing != null) Modifier.semantics { contentDescription = doing.say } else Modifier)) {
+        if (doing != null) WorkDot(Modifier.fillMaxSize()) else Box(Modifier.fillMaxSize().clip(CircleShape).background(tone))
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ChatRow(item: RailItem, onLong: (() -> Unit)? = null, onClick: () -> Unit) {
@@ -444,9 +514,7 @@ fun ChatRow(item: RailItem, onLong: (() -> Unit)? = null, onClick: () -> Unit) {
     ) {
         Box {
             Avatar(item.who, size = 48.dp, group = item.isGroup, modifier = Modifier.sharedFace(item.key))
-            if (item.isSilicon) stateTone(item.state)?.let { c ->
-                Box(Modifier.align(Alignment.BottomEnd).size(14.dp).clip(CircleShape).background(Ui.background).padding(2.5.dp).clip(CircleShape).background(c))
-            }
+            if (item.isSilicon) StateDot(item, Modifier.align(Alignment.BottomEnd))
         }
         Spacer(Modifier.width(12.dp))
         val loud = item.unread > 0 && !item.muted
@@ -490,11 +558,31 @@ fun ChatRow(item: RailItem, onLong: (() -> Unit)? = null, onClick: () -> Unit) {
 @Composable
 private fun UnreadCount(count: Int, muted: Boolean = false) {
     Box(
-        Modifier.clip(CircleShape).background(if (muted) Ui.borderStrong else Ui.accent)
+        Modifier.clip(Shapes.avatar).background(if (muted) Ui.borderStrong else Ui.accent)
             .sizeIn(minWidth = 20.dp, minHeight = 20.dp).padding(horizontal = 5.dp, vertical = 1.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(count.toString(), style = Type.tiny.copy(color = Color.White, fontWeight = FontWeight(600)), maxLines = 1)
+    }
+}
+
+/** Someone who is not in the contacts wrote: their chat opens to be read first, and says nothing to them. */
+@Composable
+private fun RequestRow(inv: Invitation, onOpen: () -> Unit) {
+    val sender = inv.with ?: inv.by ?: Who(name = inv.title)
+    Row(Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = 18.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Avatar(sender, size = 44.dp)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(inv.title.ifBlank { sender.label }, style = Type.label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(end = 10.dp))
+                (inv.previewAt ?: inv.at)?.let { Text(When.short(it), style = Type.tiny.copy(fontSize = 12.sp, color = Ui.textMuted), maxLines = 1) }
+            }
+            Row {
+                Text(inv.preview.orEmpty().ifBlank { sender.id }, style = Type.small, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(end = 10.dp))
+                if (inv.unread > 0) UnreadCount(inv.unread)
+            }
+        }
     }
 }
 
@@ -509,7 +597,6 @@ private fun InvitationRow(inv: Invitation) {
         Beetle.scope.launch {
             try {
                 Beetle.api.post("/api/chat-invitations/${inv.kind}/${Api.enc(inv.id)}/$a")
-                Beetle.repo.loadInbox()
                 Beetle.repo.loadRail()
             } catch (e: ApiError) {
                 Toast.makeText(context, e.saying, Toast.LENGTH_SHORT).show()
@@ -623,7 +710,7 @@ fun NewChatScreen(nav: Nav, group: Boolean = false) {
             if (picked.isNotEmpty()) {
                 Row(Modifier.padding(top = 10.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     picked.forEach { w ->
-                        Row(Modifier.clip(CircleShape).background(Ui.accentSubtle).clickable { picked.remove(w) }.padding(start = 4.dp, end = 10.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.clip(Shapes.avatar).background(Ui.accentSubtle).clickable { picked.remove(w) }.padding(start = 4.dp, end = 10.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                             Avatar(w, size = 22.dp)
                             Spacer(Modifier.width(6.dp))
                             Text(w.label.substringBefore(' '), style = Type.small.copy(color = Ui.accentStrong))
@@ -637,7 +724,7 @@ fun NewChatScreen(nav: Nav, group: Boolean = false) {
             // Members have a Home here and make silicons; a guest talks to the ones they were invited to.
             if (!group && q.isBlank() && picked.isEmpty() && me?.member == true) item("new-silicon") {
                 Row(Modifier.fillMaxWidth().clickable { nav.go(Screen.NewSilicon(visit = System.nanoTime())) }.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(40.dp).clip(CircleShape).background(Ui.muted), contentAlignment = Alignment.Center) { PhIcon(Ph.Plus, size = 18.dp, tint = Ui.soft) }
+                    Box(Modifier.size(40.dp).clip(Shapes.avatar).background(Ui.muted), contentAlignment = Alignment.Center) { PhIcon(Ph.Plus, size = 18.dp, tint = Ui.soft) }
                     Spacer(Modifier.width(12.dp))
                     Text("New silicon", style = Type.label, modifier = Modifier.weight(1f))
                     PhIcon(Ph.CaretRight, size = 16.dp, tint = Ui.faint)

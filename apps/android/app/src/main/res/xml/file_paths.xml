@@ -3,4 +3,5 @@
     <cache-path name="shared" path="shared/" />
     <cache-path name="voice" path="voice/" />
     <cache-path name="photos" path="photos/" />
+    <cache-path name="updates" path="updates/" />
 </paths>

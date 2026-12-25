@@ -61,16 +61,22 @@ import androidx.core.content.FileProvider
 import coil3.compose.AsyncImage
 import com.teamofsilicons.beetle.Beetle
 import com.teamofsilicons.beetle.data.BeetleJson
+import com.teamofsilicons.beetle.data.HomeModel
+import com.teamofsilicons.beetle.data.HomeModels
 import com.teamofsilicons.beetle.data.Isi
+import com.teamofsilicons.beetle.data.KINDS
 import com.teamofsilicons.beetle.data.LogBook
 import com.teamofsilicons.beetle.data.LogLine
 import com.teamofsilicons.beetle.data.LogPage
+import com.teamofsilicons.beetle.data.ModelOptions
 import com.teamofsilicons.beetle.data.SiliconSpec
 import com.teamofsilicons.beetle.data.SiliconStatus
+import com.teamofsilicons.beetle.data.Thinking
 import com.teamofsilicons.beetle.data.arr
 import com.teamofsilicons.beetle.data.bool
 import com.teamofsilicons.beetle.data.decode
 import com.teamofsilicons.beetle.data.json
+import com.teamofsilicons.beetle.data.mindWords
 import com.teamofsilicons.beetle.data.obj
 import com.teamofsilicons.beetle.data.str
 import com.teamofsilicons.beetle.data.type
@@ -95,17 +101,6 @@ import java.io.File
 
 private val STATE_WORD = mapOf("running" to "Running", "starting" to "Starting", "paused" to "Paused", "stopped" to "Stopped", "crashed" to "Stopped unexpectedly")
 
-/** What each mind of a Classic silicon does, for people who have never heard the word "isi". */
-private val MINDS = mapOf(
-    "intuit" to ("Talks with you" to "Reads every message and answers. Quick by default."),
-    "advisor" to ("Thinks things through" to "Called in for hard questions and plans. Careful by default."),
-    "worker" to ("Does the work" to "Runs tasks from start to end: files, code, the web."),
-    "main" to ("Its one mind" to "Talks with you and does the work."),
-)
-private val KINDS = mapOf(
-    "fast" to "Fast", "code" to "Good at code", "research" to "Careful and thorough", "design" to "Good at design",
-    "economy" to "Cheapest that does the job", "open-weight" to "Open models only",
-)
 private val APP_WORDS = mapOf(
     "dm" to ("Silicon DM" to "Messages with people and silicons"), "ring" to ("Ring" to "Voice calls"), "beetle-interface" to ("Beetle" to "Lets it shape its own chat"),
     "briefcase" to ("Briefcase" to "Its files"), "write" to ("Write" to "Documents"), "present" to ("Present" to "Slides"), "browser" to ("Browser" to "Uses the web"),
@@ -113,7 +108,8 @@ private val APP_WORDS = mapOf(
     "commit" to ("Commit" to "Todos and projects"), "calc" to ("Calc" to "Spreadsheets"), "ting" to ("Ting" to "Notifications"),
     "silicon-stream" to ("Stream" to "Shows its work live"), "silicon-accounts" to ("Accounts" to "Its identity"), "silicon-apps" to ("Apps" to "Installs and updates apps"),
 )
-private fun appName(id: String) = APP_WORDS[id]?.first ?: id
+internal fun appName(id: String) = APP_WORDS[id]?.first ?: id
+internal fun appAbout(id: String) = APP_WORDS[id]?.second
 private fun path(handle: String) = "/api/silicons/${Api.enc(handle)}"
 private fun say(context: android.content.Context, e: ApiError) = Toast.makeText(context, e.saying, Toast.LENGTH_LONG).show()
 
@@ -203,6 +199,7 @@ fun ColumnScope.SiliconSettings(handle: String, spec: SiliconSpec, nav: Nav, too
     Card {
         ListRow("Name and about", detail = spec.description?.takeIf { it.isNotBlank() } ?: "What is it for?", icon = Ph.PencilSimple, chevron = true) { naming = true }
         ListRow("Models", detail = spec.isis.joinToString(" · ") { i -> KINDS[i.model] ?: i.model?.substringAfterLast('/') ?: i.name }.ifBlank { null }, icon = Ph.Brain, chevron = true) { nav.go(Screen.Minds(handle)) }
+        ListRow("Prompts and DNA", detail = "What each mind is told", icon = Ph.FileText, chevron = true) { nav.go(Screen.Prompts(handle)) }
         ListRow("Apps", detail = (spec.coreApps + spec.apps).distinct().size.takeIf { it > 0 }?.let { "$it on" }, icon = Ph.SquaresFour, chevron = true) { nav.go(Screen.SiliconApps(handle)) }
         ListRow("Info and files", detail = "What it is made of", icon = Ph.Info, chevron = true) { nav.go(Screen.Facts(handle)) }
         ListRow("Logs", detail = "What its runner wrote down", icon = Ph.TerminalWindow, chevron = true, divider = false) { nav.go(Screen.Logs(handle)) }
@@ -300,19 +297,9 @@ private fun RemoveSheet(spec: SiliconSpec, onDismiss: () -> Unit, onGone: () -> 
 
 // ---------- models: what each mind runs on ----------
 
-@Serializable
-private data class HomeModel(val address: String = "", val label: String? = null, val name: String? = null, val account: String? = null, val accountLabel: String? = null, val provider: String? = null)
 
-@Serializable
-private data class Stop(val label: String = "", val account: String? = null, val accountName: String? = null, val healthy: Boolean = false)
-
-@Serializable
-private data class Kind(val id: String = "", val order: List<Stop> = emptyList())
-
-@Serializable
-private data class HomeModels(val models: List<HomeModel> = emptyList(), val categories: List<Kind> = emptyList())
-
-private data class Choice(val value: String, val label: String, val group: String)
+/** A change waiting to hear whom it is for: [shown] is the model to name, none when only its thinking or speed changed. */
+private class Asking(val isi: Isi, val kind: String, val shown: HomeModel?, val model: String?, val options: ModelOptions?)
 
 @Composable
 fun MindsScreen(handle: String, nav: Nav) {
@@ -325,6 +312,7 @@ fun MindsScreen(handle: String, nav: Nav) {
     var now by remember { mutableStateOf<JsonObject?>(null) }
     var looks by remember { mutableIntStateOf(0) }
     var picking by remember { mutableStateOf<Isi?>(null) }
+    var asking by remember { mutableStateOf<Asking?>(null) }
     val opener = com.teamofsilicons.beetle.open.rememberOpener(nav)
 
     LaunchedEffect(Unit) {
@@ -346,7 +334,10 @@ fun MindsScreen(handle: String, nav: Nav) {
     }
 
     val accounts = home?.providers.orEmpty().flatMap { it.accounts }.associateBy { it.id }
-    fun place(x: JsonObject): String = listOfNotNull(x.str("label"), x.str("account")?.let { accounts[it]?.name } ?: x.str("accountName")).joinToString(" · ")
+    fun place(x: JsonObject): String = listOfNotNull(
+        x.str("label"), x.str("account")?.let { accounts[it]?.name } ?: x.str("accountName"),
+        Thinking.summary(ModelOptions(x.str("effort"), x.bool("fast")), got?.model(x.str("address"))).ifEmpty { null },
+    ).joinToString(" · ")
     val own = spec?.omni?.models.orEmpty()
 
     fun nowLine(isi: Isi): String {
@@ -372,22 +363,32 @@ fun MindsScreen(handle: String, nav: Nav) {
             return listOf(Choice("", "Its default (${spec?.omni?.default?.takeIf { it.isNotBlank() } ?: own.first().name})", "")) +
                 own.map { Choice(it.name, listOfNotNull(it.name, it.address).joinToString(" · "), "") }
         }
-        val kinds = g.categories.map { c ->
-            val runs = (c.order.firstOrNull { it.healthy } ?: c.order.firstOrNull())?.label
-            Choice(c.id, listOfNotNull((KINDS[c.id] ?: c.id) + if (c.id == isi.baseModel) " (default)" else "", runs).joinToString(" · "), "Let your Home pick")
-        }
-        val models = g.models.map { m -> Choice(m.address, m.label ?: m.name ?: m.address, m.account?.let { accounts[it]?.name } ?: m.accountLabel ?: m.provider ?: "Models") }
-        val known = (kinds + models).map { it.value }.toSet()
-        val gone = isi.model?.takeIf { it.isNotBlank() && it !in known }?.let { listOf(Choice(it, "$it (no longer in your Home)", "")) }.orEmpty()
-        return kinds + models + gone
+        return modelChoices(g, accounts.mapValues { it.value.name }, isi.model, isi.baseModel)
     }
 
-    fun pick(isi: Isi, model: String) {
+    /** For this silicon alone. Another model takes its own thinking and speed, not the ones the last one was given. */
+    fun save(isi: Isi, model: String?, options: ModelOptions?) {
         val s = spec ?: return
-        took(s.copy(isis = s.isis.map { if (it.name == isi.name) it.copy(model = model.ifEmpty { it.baseModel }) else it }))
+        took(s.copy(isis = s.isis.map { if (it.name != isi.name) it else it.copy(model = if (model == null) it.model else model.ifEmpty { it.baseModel }, modelOptions = options ?: if (model == null) it.modelOptions else null) }))
         scope.launch {
-            try { took(Beetle.api.patch(path(handle), json("models" to mapOf(isi.name to model))).decode<SiliconSpec>()); looks += 1 } catch (e: ApiError) { took(s); say(context, e) }
+            try {
+                took(Beetle.api.patch(path(handle), json("models" to model?.let { mapOf(isi.name to it) }, "modelOptions" to options?.let { mapOf(isi.name to it.wire()) })).decode<SiliconSpec>())
+                looks += 1
+            } catch (e: ApiError) { took(s); say(context, e) }
         }
+    }
+
+    // A model, a thinking level or a speed someone picked can be this silicon's own or the Home's, for
+    // every silicon that follows it: it asks which. Going back to the Home's, or to another kind of
+    // work, is only ever about this one.
+    fun choose(isi: Isi, model: String?, options: ModelOptions?) {
+        val g = got ?: return
+        val kind = g.kind(isi.model) ?: g.kind(isi.baseModel)
+        val had = isi.modelOptions ?: ModelOptions()
+        val pinned = model != null && model.isNotEmpty() && g.kind(model) == null
+        val set = model == null && options != null && ((options.effort != null && options.effort != had.effort) || (options.fastMode != null && options.fastMode != had.fastMode))
+        if (own.isEmpty() && kind != null && (pinned || set)) asking = Asking(isi, kind.id, if (pinned) g.model(model) else g.model(isi.model), model, options)
+        else save(isi, model, options)
     }
 
     Column(Modifier.fillMaxSize().background(Ui.canvas)) {
@@ -406,21 +407,22 @@ fun MindsScreen(handle: String, nav: Nav) {
                     Spacer(Modifier.height(16.dp))
                     Card {
                         s.isis.forEachIndexed { i, isi ->
-                            val words = MINDS[isi.name] ?: (isi.name to "One of this silicon’s minds.")
+                            val words = mindWords(isi.name)
                             val all = choices(isi)
                             val chosen = all.firstOrNull { it.value == (isi.model ?: "") } ?: all.firstOrNull { it.value == "" && isi.model.isNullOrEmpty() }
-                            Column(Modifier.fillMaxWidth().clickable(onClickLabel = "Choose what it runs on") { picking = isi }.padding(horizontal = 14.dp, vertical = 12.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(words.first, style = Type.label, modifier = Modifier.weight(1f))
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(isi.name, style = Type.mono.copy(fontSize = 12.sp, color = Ui.textMuted))
-                                    Spacer(Modifier.width(8.dp))
-                                    PhIcon(Ph.CaretRight, size = 16.dp, tint = Ui.faint)
+                            Column(Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp)) {
+                                Column(Modifier.fillMaxWidth().clickable(onClickLabel = "Choose what it runs on") { picking = isi }) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(words.first, style = Type.label, modifier = Modifier.weight(1f))
+                                        PhIcon(Ph.CaretRight, size = 16.dp, tint = Ui.faint)
+                                    }
+                                    Text(words.second, style = Type.small)
+                                    Spacer(Modifier.height(6.dp))
+                                    Text(chosen?.label ?: isi.model.orEmpty().ifBlank { "Its default" }, style = Type.body.copy(color = Ui.accentStrong))
+                                    nowLine(isi).takeIf { it.isNotEmpty() }?.let { Text(it, style = Type.tiny) }
                                 }
-                                Text(words.second, style = Type.small)
-                                Spacer(Modifier.height(6.dp))
-                                Text(chosen?.label ?: isi.model.orEmpty().ifBlank { "Its default" }, style = Type.body.copy(color = Ui.accentStrong))
-                                nowLine(isi).takeIf { it.isNotEmpty() }?.let { Text(it, style = Type.tiny) }
+                                val address = if (own.isEmpty()) isi.model else (own.firstOrNull { it.name == isi.model } ?: own.firstOrNull { it.name == s.omni?.default } ?: own.first()).address
+                                Tuning(words.first, isi.modelOptions ?: ModelOptions(), g.model(address), g.kind(address)?.inherited) { choose(isi, null, it) }
                             }
                             if (i < s.isis.size - 1) Box(Modifier.padding(start = 14.dp).fillMaxWidth().height(1.dp).background(Ui.borderSubtle))
                         }
@@ -439,20 +441,18 @@ fun MindsScreen(handle: String, nav: Nav) {
         }
     }
     picking?.let { isi ->
-        val all = choices(isi)
-        Sheet({ picking = null }, title = (MINDS[isi.name]?.first ?: isi.name)) {
-            Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState())) {
-                var group = "\u0000"
-                all.forEach { c ->
-                    if (c.group != group) { group = c.group; if (group.isNotEmpty()) Text(group, style = Type.small.copy(color = Ui.textMuted), modifier = Modifier.padding(start = 20.dp, top = 12.dp, bottom = 4.dp)) }
-                    val on = c.value == (isi.model ?: "")
-                    Row(Modifier.fillMaxWidth().clickable { picking = null; if (!on) pick(isi, c.value) }.padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(c.label, style = Type.body.copy(fontWeight = FontWeight(if (on) 600 else 400)), modifier = Modifier.weight(1f))
-                        if (on) PhIcon(Ph.Check, size = 18.dp, tint = Ui.accent)
-                    }
-                }
-                if (!isi.baseModel.isNullOrBlank() && isi.model != isi.baseModel) SheetItem(Ph.ArrowClockwise, "Back to default") { picking = null; pick(isi, "") }
-                Spacer(Modifier.height(12.dp))
+        PickSheet(mindWords(isi.name).first, choices(isi), isi.model.orEmpty(), { picking = null }, more = {
+            if ((!isi.baseModel.isNullOrBlank() && isi.model != isi.baseModel) || isi.modelOptions?.empty == false) SheetItem(Ph.ArrowClockwise, "Back to default") { picking = null; save(isi, "", ModelOptions()) }
+        }) { choose(isi, it, null) }
+    }
+    asking?.let { a ->
+        ScopeSheet(handle, spec?.name ?: handle, spec?.stage == "deployed", a.kind, a.shown, a.options ?: a.isi.modelOptions ?: ModelOptions(), { asking = null }, onOne = { asking = null; save(a.isi, a.model, a.options) }) {
+            asking = null
+            // This one follows the Home like the rest from here on.
+            if (a.isi.model != a.kind || a.isi.modelOptions?.empty == false) save(a.isi, a.kind, ModelOptions())
+            scope.launch {
+                runCatching { Beetle.api.get("/api/home/models").decode<HomeModels>() }.getOrNull()?.let { got = it; Beetle.kept.write("home-models", HomeModels.serializer(), it) }
+                looks += 1
             }
         }
     }
@@ -462,10 +462,10 @@ fun MindsScreen(handle: String, nav: Nav) {
 // ---------- apps ----------
 
 @Serializable
-private data class StoreApp(val id: String = "", val name: String? = null, val tagline: String? = null, val why: String? = null, val icon: String? = null, val core: Boolean = false)
+internal data class StoreApp(val id: String = "", val name: String? = null, val tagline: String? = null, val why: String? = null, val icon: String? = null, val core: Boolean = false)
 
 @Serializable
-private data class StoreApps(val items: List<StoreApp> = emptyList(), val store_ok: Boolean = true)
+internal data class StoreApps(val items: List<StoreApp> = emptyList(), val store_ok: Boolean = true)
 
 @Composable
 fun SiliconAppsScreen(handle: String, nav: Nav) {
@@ -580,7 +580,7 @@ fun FactsScreen(handle: String, nav: Nav) {
     @Composable
     fun chips(items: List<String>) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            items.forEach { Text(it, style = Type.small.copy(color = Ui.soft), modifier = Modifier.clip(Shapes.control).background(Ui.muted).padding(horizontal = 8.dp, vertical = 3.dp)) }
+            items.forEach { Text(it, style = Type.small.copy(color = Ui.soft), modifier = Modifier.clip(Shapes.avatar).background(Ui.muted).padding(horizontal = 8.dp, vertical = 3.dp)) }
         }
     }
 
@@ -611,6 +611,9 @@ fun FactsScreen(handle: String, nav: Nav) {
                         st?.streamUrl?.takeIf { it.isNotBlank() }?.let { url ->
                             fact("Live work") { Text("Watch on Silicon Stream", style = Type.body.copy(color = Ui.accent), modifier = Modifier.clickable { Links.open(context, url) }) }
                         }
+                        st?.activityUrl?.takeIf { it.isNotBlank() }?.let { url ->
+                            fact("For everyone") { Text("See when it’s at work", style = Type.body.copy(color = Ui.accent), modifier = Modifier.clickable { Links.open(context, url) }) }
+                        }
                     }
                 }
                 SectionLabel("Files")
@@ -620,7 +623,7 @@ fun FactsScreen(handle: String, nav: Nav) {
                         Text(
                             if (f.path.isEmpty()) "${s.handle}.silicon" else f.path,
                             style = Type.mono.copy(fontSize = 12.sp, color = if (on) Color.White else Ui.soft),
-                            modifier = Modifier.clip(Shapes.control).background(if (on) Ui.primary else Ui.muted).clickable { open = f.path }.padding(horizontal = 10.dp, vertical = 6.dp),
+                            modifier = Modifier.clip(Shapes.avatar).background(if (on) Ui.primary else Ui.muted).clickable { open = f.path }.padding(horizontal = 10.dp, vertical = 6.dp),
                         )
                     }
                 }

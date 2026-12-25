@@ -4,6 +4,7 @@ import android.app.NotificationManager
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioManager
+import android.media.RingtoneManager
 import android.media.ToneGenerator
 import android.os.Build
 import android.os.Handler
@@ -85,6 +86,18 @@ object Feel {
     fun receive(context: Context = Beetle.app) {
         if (Build.VERSION.SDK_INT >= 30) play(context, listOf(Beat(VibrationEffect.Composition.PRIMITIVE_TICK, 0.45f), Beat(VibrationEffect.Composition.PRIMITIVE_TICK, 0.3f, 70)), tick)
         else play(context, emptyList(), tick)
+    }
+
+    /** A message in a chat that lies open with nobody at it: the phone's own notification sound, softly, when it may sound at all. */
+    fun unseen(context: Context = Beetle.app) {
+        val filter = context.getSystemService(NotificationManager::class.java).currentInterruptionFilter
+        if (voiceCue(true, context.getSystemService(AudioManager::class.java).ringerMode, filter)?.tone == null) return
+        runCatching {
+            RingtoneManager.getRingtone(context, RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION) ?: return).apply {
+                audioAttributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
+                if (Build.VERSION.SDK_INT >= 28) volume = 0.4f
+            }.play()
+        }
     }
 
     /** Someone named the carbon (@-mention): a low thud. */

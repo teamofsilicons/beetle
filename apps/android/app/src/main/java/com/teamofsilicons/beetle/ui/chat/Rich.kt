@@ -93,7 +93,7 @@ object Links {
         "soundcloud.com" to Ph.SoundcloudLogo, "patreon.com" to Ph.PatreonLogo, "linktr.ee" to Ph.LinktreeLogo, "framer.com" to Ph.FramerLogo, "coda.io" to Ph.CodaLogo, "tumblr.com" to Ph.TumblrLogo,
     )
     private val SILICON_APPS = mapOf(
-        "briefcase" to Ph.Briefcase, "dm" to Ph.ChatCircle, "ring" to Ph.Phone, "accounts" to Ph.UserCircle, "apps" to Ph.SquaresFour, "write" to Ph.PencilSimpleLine, "present" to Ph.PresentationChart,
+        "briefcase" to Ph.Briefcase, "dm" to Ph.ChatCircle, "ring" to Ph.Phone, "accounts" to Ph.UserCircle, "apps" to Ph.SquaresFour, "write" to Ph.PencilSimpleLine,
         "stream" to Ph.Broadcast, "ting" to Ph.Bell, "beetle" to Ph.BugBeetle, "beetles" to Ph.BugBeetle, "docs" to Ph.BookOpen, "developers" to Ph.Code, "ui" to Ph.Palette,
     )
 
@@ -397,7 +397,8 @@ fun RichLine(text: String, markdown: Boolean, style: TextStyle, ink: Color, mine
             val words = if (chip.kind == "mention") chip.label else if (chip.label.isNotEmpty()) chip.label + "  " + chip.host else chip.host + chip.path
             val w = measurer.measure(AnnotatedString(words), chipStyle, maxLines = 1).size.width
             val extra = with(density) { (if (chip.kind == "mention") 10.dp else 32.dp).toPx() }
-            val width = with(density) { (w + extra).toSp() }
+            // No wider than the words of a bubble can be: a longer link ends in dots inside it.
+            val width = with(density) { minOf(w + extra, 274.dp.toPx()).toSp() }
             "chip$i" to InlineTextContent(Placeholder(width, (style.lineHeight.value * 1.02f).sp, PlaceholderVerticalAlign.TextCenter)) {
                 ChipView(chip, chipStyle, ink, mine) { if (chip.kind == "link") opener?.link(chip.url) ?: Links.open(context, chip.url) }
             }

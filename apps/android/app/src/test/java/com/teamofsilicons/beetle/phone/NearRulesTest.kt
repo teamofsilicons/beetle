@@ -71,13 +71,16 @@ class NearRulesTest {
 
     @Test fun `the places are asked for again when the rules change, the phone has moved on, or a day has passed`() {
         val wanted = Near.wanted(state.rules)
-        assertEquals("r_atm:ATM:150.0|r_flowers:flower shop:400.0", wanted)
+        assertEquals("r_atm:ATM:150.0|r_flowers:flower shop:400.0:shop=florist", wanted)
         val kept = NearKept(lat = 12.9716, lng = 77.5946, at = 1_000_000, wanted = wanted)
         assertTrue(Near.fresh(kept, wanted, 12.9720, 77.5950, 1_000_000 + 3600_000))
         assertTrue(Near.fresh(kept, wanted, null, null, 1_000_000 + 3600_000))
         assertFalse(Near.fresh(kept, wanted, 12.99, 77.62, 1_000_000 + 3600_000))             // about 3 km on
         assertFalse(Near.fresh(kept, wanted, 12.9716, 77.5946, 1_000_000 + Near.STALE_MS))
         assertFalse(Near.fresh(kept, Near.wanted(state.rules.drop(1)), 12.9716, 77.5946, 1_000_001))
+        // The same words with other tags on the map are other places.
+        val other = state.rules.map { if (it.id == "r_flowers") it.copy(whenOf = it.whenOf.copy(tags = listOf("shop=garden_centre"))) else it }
+        assertFalse(Near.fresh(kept, Near.wanted(other), 12.9716, 77.5946, 1_000_001))
         assertFalse(Near.fresh(null, wanted, 12.9716, 77.5946, 1_000_001))
         assertEquals(111.0, Near.meters(12.9716, 77.5946, 12.9726, 77.5946), 1.0)
     }

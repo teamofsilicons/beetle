@@ -79,12 +79,17 @@ import coil3.compose.AsyncImage
 import com.teamofsilicons.beetle.Beetle
 import com.teamofsilicons.beetle.feel.Feel
 import com.teamofsilicons.beetle.data.Attachment
+import com.teamofsilicons.beetle.data.Change
 import com.teamofsilicons.beetle.data.Entry
 import com.teamofsilicons.beetle.data.Live
 import com.teamofsilicons.beetle.data.Outgoing
+import com.teamofsilicons.beetle.data.Pending
 import com.teamofsilicons.beetle.data.Who
 import com.teamofsilicons.beetle.open.CardPreview
 import com.teamofsilicons.beetle.open.Previews
+import com.teamofsilicons.beetle.custom.ChatLook
+import com.teamofsilicons.beetle.custom.LocalChatLook
+import com.teamofsilicons.beetle.custom.inkOn
 import com.teamofsilicons.beetle.open.LinkCard
 import com.teamofsilicons.beetle.open.LocalOpener
 import com.teamofsilicons.beetle.open.OpenLinks
@@ -102,6 +107,7 @@ import com.teamofsilicons.beetle.ui.When
 import com.teamofsilicons.beetle.ui.bytes
 import com.teamofsilicons.beetle.data.Outbox
 import com.teamofsilicons.beetle.ui.siliconColors
+import com.teamofsilicons.beetle.ui.touches
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -121,8 +127,9 @@ private fun cookieFor(url: String): Map<String, String> {
 /** The colours of a bubble: the carbon's own in the accent, a silicon's a wash of its colour, people grey. */
 data class BubbleColors(val bg: Color, val ink: Color)
 
-fun bubbleColors(e: Entry, sender: Who?): BubbleColors = when {
-    e.mine -> BubbleColors(Ui.accent, Color.White)
+fun bubbleColors(e: Entry, sender: Who?, look: ChatLook = ChatLook()): BubbleColors = when {
+    e.mine -> (look.bubble ?: Ui.accent).let { BubbleColors(it, inkOn(it)) }
+    look.reply != null -> BubbleColors(look.reply, inkOn(look.reply))
     e.role == "silicon" || e.from?.isSilicon == true || sender?.isSilicon == true -> {
         val c = siliconColors(sender ?: e.from ?: Who())
         BubbleColors(lerp(Ui.background, c[0], 0.15f), Ui.ink)
@@ -161,6 +168,10 @@ fun MessageRow(
     onMoved: (Rect) -> Unit = {},
     /** "Edited" under it was tapped: what it said before. */
     onEdited: (Entry) -> Unit = {},
+    /** A change of it that Beetle refused, with what to do about that. */
+    trouble: Change? = null,
+    onRetry: (Change) -> Unit = {},
+    onUndo: (Change) -> Unit = {},
 ) {
     Box(Modifier.fillMaxWidth().padding(top = if (first) 8.dp else 2.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -170,7 +181,10 @@ fun MessageRow(
                     contentAlignment = Alignment.Center,
                 ) { if (picked) PhIcon(Ph.Check, size = 13.dp, tint = Color.White) }
             }
-            MessageBody(e, first, last, group, other, names, receipt, onLong, onOpen, onReact, onWho, lifted, onMoved, onEdited, Modifier.weight(1f))
+            Column(Modifier.weight(1f)) {
+                MessageBody(e, first, last, group, other, names, receipt, onLong, onOpen, onReact, onWho, lifted, onMoved, onEdited, Modifier.fillMaxWidth())
+                if (trouble != null) TroubleLine(trouble, Modifier.align(if (e.mine) Alignment.End else Alignment.Start).padding(start = if (group && !e.mine) 42.dp else 4.dp), { onRetry(trouble) }, { onUndo(trouble) })
+            }
         }
         if (selecting) Box(
             Modifier.matchParentSize().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClickLabel = if (picked) "Let go" else "Pick") { onPick(e) },
@@ -223,6 +237,10 @@ private fun MessageBody(
         }
         if (e.reactions.isNotEmpty()) Reactions(e, Modifier.padding(start = if (showAvatar) 44.dp else 2.dp, end = 2.dp, top = 3.dp), onReact, onWho)
         // "Edited" opens what it said before, on anyone's message.
+        if (e.pinned != null) Row(Modifier.padding(start = if (showAvatar) 46.dp else 8.dp, end = 4.dp, top = 2.dp).semantics(mergeDescendants = true) { contentDescription = "Pinned" }, verticalAlignment = Alignment.CenterVertically) {
+            PhIcon(Ph.PushPin, size = 11.dp, tint = Ui.faint)
+            Text(" Pinned", style = Type.tiny)
+        }
         val edited: @Composable () -> Unit = {
             Text("Edited", style = Type.tiny, modifier = Modifier.clip(Shapes.control).clickable(enabled = e.code != null, onClickLabel = "See what it said before") { onEdited(e) }.padding(horizontal = 4.dp, vertical = 2.dp))
         }
@@ -244,7 +262,7 @@ internal fun BubbleStack(
     onLong: (() -> Unit)?, onOpen: (Attachment) -> Unit, modifier: Modifier = Modifier,
 ) {
     val mine = e.mine
-    val colors = bubbleColors(e, sender)
+    val colors = bubbleColors(e, sender, LocalChatLook.current)
     Column(modifier, horizontalAlignment = if (mine) Alignment.End else Alignment.Start, verticalArrangement = Arrangement.spacedBy(3.dp)) {
         if (e.forwarded != null) Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             PhIcon(Ph.ArrowBendUpRight, size = 12.dp, tint = Ui.faint)
@@ -366,6 +384,20 @@ fun PendingRow(o: Outgoing, names: (String) -> Who?, onRetry: () -> Unit, onDisc
     }
 }
 
+/** Beetle refused a change of a message: what, why (pressed), and the two ways on. */
+@Composable
+private fun TroubleLine(c: Change, modifier: Modifier, onRetry: () -> Unit, onUndo: () -> Unit) {
+    Column(modifier.padding(top = 3.dp).widthIn(max = 300.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            PhIcon(Ph.WarningCircle, size = 12.dp, tint = Ui.danger)
+            Text(" " + Pending.words(c), style = Type.tiny.copy(color = Ui.danger))
+            Text("  ·  Retry", style = Type.tiny.copy(color = Ui.accent, fontWeight = FontWeight(600)), modifier = Modifier.clickable(onClickLabel = "Try again", onClick = onRetry).padding(vertical = 4.dp))
+            Text("  ·  " + if (c.kind == Change.EDIT) "Undo" else "Dismiss", style = Type.tiny.copy(color = Ui.textMuted), modifier = Modifier.clickable(onClick = onUndo).padding(vertical = 4.dp))
+        }
+        c.error?.let { Text(it, style = Type.tiny, maxLines = 3, overflow = TextOverflow.Ellipsis) }
+    }
+}
+
 /** What a silicon's turn did when its words went over DM: a quiet line, opened to see the steps. */
 @Composable
 fun WorkLine(e: Entry) {
@@ -468,6 +500,10 @@ fun AttachmentView(a: Attachment, mine: Boolean, onLong: (() -> Unit)?, onOpen: 
     val briefcase = if (a.kind == "file") OpenLinks.briefcaseLink(a) else null
     when {
         briefcase != null -> LinkCard(java.net.URI(briefcase), onLong = onLong)
+        // A sticker stands alone: small, with no frame and nothing to open.
+        a.sticker != null -> Box(Modifier.combinedClickable(onClick = {}, onLongClick = onLong).semantics { contentDescription = a.name.ifBlank { "Sticker" } }) {
+            StickerArt(a.preview ?: a.url, a.sticker.emoji, Modifier.size(144.dp))
+        }
         a.kind == "image" || a.kind == "gif" -> Box {
             val fit = remember(a.width, a.height) { fitMedia(a.width, a.height) }
             AsyncImage(
@@ -482,7 +518,7 @@ fun AttachmentView(a: Attachment, mine: Boolean, onLong: (() -> Unit)?, onOpen: 
                 Modifier.combinedClickable(onClick = { onOpen(a) }, onLongClick = onLong).padding(horizontal = 14.dp, vertical = 12.dp).widthIn(min = 180.dp, max = 260.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(Modifier.size(36.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) { PhIcon(PhFill.Play, size = 18.dp, tint = Color.White, fill = true) }
+                Box(Modifier.size(36.dp).clip(Shapes.avatar).background(Color.White.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) { PhIcon(PhFill.Play, size = 18.dp, tint = Color.White, fill = true) }
                 Spacer(Modifier.width(10.dp))
                 Column {
                     Text(a.name.ifBlank { "Video" }, style = Type.label.copy(color = Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -614,6 +650,9 @@ object Player {
     }
 }
 
+/** What a voice note's bars are drawn from: something that is the same on this phone and once Beetle has it. */
+internal fun waveOf(a: Attachment): Int = if (a.duration > 0) (a.duration * 2654435761L).let { (it xor (it ushr 32)).toInt() } else a.url.hashCode()
+
 @Composable
 fun AudioPlayer(a: Attachment, mine: Boolean, onLong: (() -> Unit)? = null, waiting: Boolean = false) {
     val context = LocalContext.current
@@ -630,7 +669,8 @@ fun AudioPlayer(a: Attachment, mine: Boolean, onLong: (() -> Unit)? = null, wait
             // A row of bars filled as far as it has played.
             Row(Modifier.weight(1f).height(26.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 val bars = 26
-                val seed = a.url.hashCode()
+                // Its own bars, the same from the moment it is recorded until Beetle has it and after.
+                val seed = waveOf(a)
                 repeat(bars) { i ->
                     val h = 6 + ((seed shr (i % 16)) and 7) * 2 + (if (i % 3 == 0) 4 else 0)
                     Box(Modifier.weight(1f).height(h.dp).clip(CircleShape).background(ink.copy(alpha = if (i / bars.toFloat() < at) 0.95f else 0.35f)))
@@ -692,7 +732,7 @@ private fun Transcript(words: String, ink: Color, onLong: (() -> Unit)?) {
 @Composable
 fun MediaViewer(a: Attachment, onSave: () -> Unit, onClose: () -> Unit) {
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        Box(Modifier.fillMaxSize().background(Color.Black)) {
+        Box(Modifier.fillMaxSize().touches().background(Color.Black)) {
             if (a.kind == "video") {
                 val url = srcOf(a)
                 AndroidView(

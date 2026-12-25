@@ -6,6 +6,7 @@ import android.content.Intent
 import android.os.Build
 import android.util.Log
 import androidx.core.content.ContextCompat
+import com.teamofsilicons.beetle.data.Entry
 import com.teamofsilicons.beetle.data.Who
 import com.teamofsilicons.beetle.notify.Notifier
 import java.util.concurrent.ConcurrentHashMap
@@ -20,6 +21,12 @@ object Working {
 
     private const val PATIENCE = 15 * 60_000L          // after this, the background look tells of the answer instead
     private val waits = ConcurrentHashMap<String, Wait>()
+
+    /**
+     * Whether [e], as it comes in live, is an answer. A message handed over again, because it was
+     * edited, pinned or given an emoji, is not: it is an older one, and nobody is told of it.
+     */
+    fun answers(e: Entry): Boolean = !e.mine && e.bubbly && !e.changed
 
     /** The carbon sent [key]'s silicon something: an answer is on its way. */
     fun expect(key: String, title: String, who: Who) {
@@ -56,4 +63,7 @@ object Working {
     fun onForeground(context: Context) {
         runCatching { context.stopService(Intent(context, WorkingService::class.java)) }
     }
+
+    /** The sign-in is gone: nothing of its silicons is followed any more. */
+    fun forget(context: Context) { waits.clear(); onForeground(context) }
 }

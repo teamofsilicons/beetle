@@ -1,17 +1,76 @@
 package com.teamofsilicons.beetle.phone
 
+import com.teamofsilicons.beetle.data.Device
 import com.teamofsilicons.beetle.data.PhoneCap
 import com.teamofsilicons.beetle.data.PhoneSilicon
+import com.teamofsilicons.beetle.data.PhoneState
 import com.teamofsilicons.beetle.data.Who
+import com.teamofsilicons.beetle.data.json
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
 
 // Who may use what: Beetle guards each part of the phone (a "cap") per silicon, and the phone's
 // own Android settings have to be on as well. The words for the first, and the steps for the second.
 
 /** The parts of the phone, in the order they are shown. */
-val CAPS = listOf("notify", "location", "bluetooth", "wifi", "triggers", "widgets")
+val CAPS = listOf("notify", "location", "bluetooth", "wifi", "triggers", "widgets", "sensors", "apps", "calendar", "reminders", "contacts", "health", "photos", "media", "device", "clipboard")
 
-private val LABELS = mapOf("notify" to "Notifications", "location" to "Location", "bluetooth" to "Bluetooth", "wifi" to "Wi-Fi", "triggers" to "Triggers", "widgets" to "Widgets")
+private val LABELS = mapOf(
+    "notify" to "Notifications", "location" to "Location", "bluetooth" to "Bluetooth", "wifi" to "Wi-Fi", "triggers" to "Triggers", "widgets" to "Widgets",
+    "sensors" to "Sensors", "apps" to "Installed apps", "calendar" to "Calendar", "reminders" to "Reminders", "contacts" to "Contacts", "health" to "Health", "photos" to "Photos",
+    "media" to "Media", "device" to "Device settings", "clipboard" to "Clipboard", "terminal" to "Terminal", "files" to "Files", "control" to "Control apps", "screen" to "Screen", "automation" to "Automation",
+)
+
+/**
+ * One silicon and one part, as Beetle takes it: [from] is this phone's own id, where it is said of this
+ * phone (it then turns on by itself what Android still has off), and [target] what Beetle calls the
+ * device it is said of ([here]: this one). Said of neither, it is for all of them.
+ */
+fun accessBody(cap: String, value: String, from: String?, here: String?, target: String?): JsonObject =
+    json(cap to value, "from" to from, "target" to (target ?: here.takeIf { from != null }))
+
+/** What Beetle is told when they answer a silicon's request: with the parts they were shown, so a yes covers those and no more. */
+fun answerBody(answer: String, from: String, shown: List<String>?): JsonObject =
+    json("answer" to answer, "from" to from, "caps" to shown?.ifEmpty { null })
+
+/** What shows once a change of who may use what didn't get there: all of that as Beetle last said it ([confirmed]), the rest as it is. */
+fun undone(shown: PhoneState, confirmed: PhoneState): PhoneState =
+    shown.copy(silicons = confirmed.silicons, caps = confirmed.caps, allCaps = confirmed.allCaps, devices = confirmed.devices)
+
+/** [d] once [value] was said of [handle] and [cap] on it: at once, before Beetle answers. */
+fun saidOn(d: Device, handle: String, cap: String, value: String): Device =
+    d.copy(access = d.access + (handle to d.access[handle].orEmpty() + (cap to value)), marks = d.marks + (handle to d.marks[handle].orEmpty() + (cap to value)))
+
+/** Whether [got] is told of this phone, which Beetle calls [here]: not when it is another one of the same sign-in. */
+fun aboutHere(got: PhoneState, here: String?): Boolean = got.here == here || (here == null && got.devices.count { !it.computer } < 2)
+
+/** What Android leaves of a part, where it is less than its name says. */
+fun limits(cap: String): String? = when (cap) {
+    "media" -> "Play, pause, skip and volume. Android tells an app what is playing only if it may read all your notifications, and Beetle does not ask for that."
+    "clipboard" -> "Copying for you at any time, and reading only with Beetle open."
+    "health" -> "Read only, from Health Connect."
+    "photos" -> "Only the photos or the album you choose."
+    "apps" -> "Only which apps you have, not what is in them."
+    else -> null
+}
+
+private val TO = mapOf(
+    "notify" to "notify you", "location" to "see your location", "bluetooth" to "see your Bluetooth devices", "wifi" to "see your Wi-Fi network", "triggers" to "set triggers", "widgets" to "make widgets",
+    "sensors" to "read the sensors", "apps" to "see which apps you have", "calendar" to "use your calendar", "contacts" to "see your contacts", "health" to "read your health data",
+    "photos" to "see photos you pick", "media" to "control what is playing", "device" to "change device settings", "clipboard" to "use the clipboard",
+)
+
+/** "Pebble would like to use your calendar, to plan your week.": Beetle writes it ([AccessRequest.says]); this is for one from before it did. */
+fun asks(who: String, caps: Collection<String>, why: String): String {
+    val what = "$who would like to ${listed(ordered(caps).map { TO[it] ?: capLabel(it).lowercase() })}"
+    val reason = why.trim().trimEnd('.')
+    return when {
+        reason.isEmpty() -> "$what."
+        LEADS.any { reason.startsWith(it, ignoreCase = true) } -> "$what, ${reason.replaceFirstChar { it.lowercase() }}."
+        else -> "$what. “$reason”"
+    }
+}
+private val LEADS = listOf("to ", "so ", "for ", "because ", "when ", "while ", "if ")
 
 /** A part's name: Beetle's own when it sent one, else the phone's. */
 fun capLabel(cap: String, caps: List<PhoneCap> = emptyList()): String =
@@ -105,6 +164,10 @@ data class PhoneCan(
     val hasWifi: Boolean = true,
     val exactAlarms: Boolean = false,
     val sdk: Int = 36,
+    /** The newer parts this phone has, each "on" or "ask" (Android still has it off). One that is not here, the phone has not. */
+    val parts: Map<String, String> = emptyMap(),
+    /** Which photos silicons may see was chosen. */
+    val photosChosen: Boolean = true,
 ) {
     /** Beetle can see the Wi-Fi network's name, in the background too: to Android that is where the phone is. */
     val wifi: Boolean get() = hasWifi && location == "always" && precise && locationOn
@@ -136,6 +199,10 @@ enum class Step {
     Nearby,
     /** Alarms to the minute: nice to have, so offered once and never again. */
     ExactAlarms,
+    /** One question of Android's for each of these. */
+    Movement, Calendar, Contacts, Health,
+    /** Which photos, or which album: Beetle's own question, and Android's picker. */
+    Photos,
 }
 
 /**
@@ -143,7 +210,7 @@ enum class Step {
  * that only makes sense after another (all the time, after while open) shows once that one is done,
  * so whoever walks through them asks again after each.
  */
-fun stepsFor(caps: Collection<String>, can: PhoneCan, exactOffered: Boolean = true): List<Step> {
+fun stepsFor(caps: Collection<String>, can: PhoneCan, exactOffered: Boolean = true, photosOffered: Boolean = true): List<Step> {
     val steps = LinkedHashSet<Step>()
     fun location(precise: Boolean) {
         when {
@@ -158,6 +225,11 @@ fun stepsFor(caps: Collection<String>, can: PhoneCan, exactOffered: Boolean = tr
         "bluetooth" -> if (can.hasBluetooth && !can.bluetooth && can.sdk >= 31) steps += Step.Nearby
         "wifi" -> if (can.hasWifi) location(precise = true)
         "triggers" -> if (!can.exactAlarms && !exactOffered && can.sdk >= 31) steps += Step.ExactAlarms
+        "sensors" -> if (can.parts[cap] == "ask") steps += Step.Movement
+        "calendar" -> if (can.parts[cap] == "ask") steps += Step.Calendar
+        "contacts" -> if (can.parts[cap] == "ask") steps += Step.Contacts
+        "health" -> if (can.parts[cap] == "ask") steps += Step.Health
+        "photos" -> if (!can.photosChosen && !photosOffered) steps += Step.Photos
     }
     return steps.toList()
 }
