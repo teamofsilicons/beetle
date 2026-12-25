@@ -26,7 +26,7 @@ public class PageTests
             var (m, path) = (q.Method.Method, q.RequestUri!.AbsolutePath);
             if (Older) return new(HttpStatusCode.NotFound) { Content = new StringContent("""{"error":{"code":"not_found","message":"There is nothing here."}}""") };
             if (path == "/api/home") return Said("""{"ready":true,"providers":[{"id":"claude","plugin":"claude-code","name":"Claude","ready":true,"accounts":[{"id":"a1","name":"Claude Max #1","connected":true}]}]}""");
-            if (path == "/api/home/routing") { Lists++; return Said("""{"models":[{"address":"claude/opus/latest","label":"Claude Opus","name":"opus"}],"categories":[{"id":"fast","label":"Fast","models":["claude/opus/latest"],"revision":"r1"},{"id":"code","label":"Good at code","models":[],"revision":"r2"}]}"""); }
+            if (path == "/api/home/routing") { Lists++; return Said("""{"models":[{"address":"claude/opus/latest","label":"Claude Opus","name":"opus"}],"categories":[{"id":"fast","label":"Fast","models":["claude/opus/latest"],"revision":"r1"},{"id":"code","label":"Good at code","models":[],"revision":"r2"},{"id":"research","label":"Research","models":["gpt/sol/latest","claude/opus/latest"],"revision":"r3"}]}"""); }
             if (m == "PUT" && path == "/api/phone/access/silicons/scout")
                 foreach (var (k, v) in (J.Parse(await q.Content!.ReadAsByteArrayAsync(ct)) ?? J.Null).Fields) if (v.Text is "yes" or "ask") Access[k] = v.Text;
             var seen = J.Obj(("devices", J.Arr([J.Obj(("id", "ref1"), ("name", "This PC"), ("computer", true), ("this", true)), J.Obj(("id", "ref2"), ("name", "Ana’s iPhone"), ("platform", "ios"))])),
@@ -97,6 +97,7 @@ public class PageTests
         await Task.Delay(700);
         Assert.Equal(1, house.Lists);
         Assert.Contains("Picked by your Home", Words(w));
+        Assert.Contains("GPT Sol, then 1 more", Words(w));
         Find<Press>(w, "kind:fast")!.RaiseEvent(new(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
         await Until(() => Words(w).Contains("Add a model"), "what is in one of them");
 

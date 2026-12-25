@@ -69,7 +69,7 @@ public sealed class HomePage : Page_
         {
             if (_m.Routing.IsNull) { box.Child = Small("Your Home can’t say now.").Pad(8); return; }
             var names = _m.Routing["models"].Items.ToDictionary(x => x.S("address"), x => $"{x.Said("label") ?? x.S("name")} · {x.Said("account_label") ?? x.Said("accountLabel") ?? x.Said("name") ?? x.S("provider")}");
-            string NameOf(string address) => names.GetValueOrDefault(address) ?? address;
+            string NameOf(string address) => names.GetValueOrDefault(address) ?? Family(address);
             var c = Col(0, Row(8, Small("For each kind of work, the models your Home tries, in this order. Your silicons follow with their next message.").Grow(), Btn("Reset", Kind.Quiet, "arrow-counter-clockwise", () => Reset("defaults")).Id("routing-reset")).Pad(4, 0, 0, 10));
             if (_m.Routing["newer"].IsObject) c.Children.Add(Round(Row(10, Text("There are newer lists than yours.", 14).Grow(), Btn("Look at them", Kind.Accent, null, () => Reset("latest"))), Skin.AccentSoft, 13, new(13, 8, 8, 8)).Pad(0, 0, 0, 10));
             c.Children.Add(Card([.. _m.Routing["categories"].Items.Select(cat =>
@@ -94,6 +94,9 @@ public sealed class HomePage : Page_
         return box;
     }
 
+    /// <summary>"claude/opus/latest" is a family's newest, on whichever account has it: "Claude Opus".</summary>
+    private static string Family(string address) => address.Split('/') is [{ Length: > 0 } p, { Length: > 0 } m, ..] ? $"{(p == "gpt" ? "GPT" : char.ToUpperInvariant(p[0]) + p[1..])} {char.ToUpperInvariant(m[0])}{m[1..]}" : address;
+
     /// <summary>What each list would become, before any of it is done. True when something was changed.</summary>
     private async Task<bool> ResetSheet(string to)
     {
@@ -102,8 +105,7 @@ public sealed class HomePage : Page_
         var changes = seen["changes"].Items;
         if (changes.Count == 0) { Say.Line(to == "latest" ? "You have the newest lists." : "Your lists are the usual ones."); return false; }
         var names = _m.Routing["models"].Items.ToDictionary(x => x.S("address"), x => x.Said("label") ?? x.S("name"));
-        // "claude/opus/latest" is a family's newest, on whichever account has it.
-        string One(string address) => names.GetValueOrDefault(address) ?? (address.Split('/') is [var p, var m, ..] ? $"{(p == "gpt" ? "GPT" : char.ToUpperInvariant(p[0]) + p[1..])} {char.ToUpperInvariant(m[0])}{m[1..]}" : address);
+        string One(string address) => names.GetValueOrDefault(address) ?? Family(address);
         string List(J x) => x.Strings("models") is { Count: > 0 } all ? string.Join(", ", all.Select(One)) : "Picked by your Home";
         var picked = changes.Select(x => x.S("id")).ToHashSet();
         var done = new TaskCompletionSource<bool>();
