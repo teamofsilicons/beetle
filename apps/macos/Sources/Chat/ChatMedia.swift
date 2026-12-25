@@ -110,7 +110,7 @@ enum ChatFiles {
         DispatchQueue.global(qos: .utility).async {
             let fm = FileManager.default
             let kept = Drafts.shared.keptFolders()
-            for (dir, days) in [(outDir, 2.0), (inDir, 14.0)] {
+            for (dir, days) in [(outDir, 2.0), (inDir, 14.0), (Config.caches.appendingPathComponent("pictures", isDirectory: true), 14.0)] {
                 for f in (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [] {
                     if dir == outDir && kept?.contains(f.lastPathComponent) != false { continue }
                     guard let at = try? f.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate else { continue }

@@ -45,6 +45,8 @@ final class Repo {
     private(set) var features = Features()
     /// Beetle has said what it can do here (before that, nothing extra is offered).
     private(set) var featuresKnown = false
+    /// Beetle has answered who this is and what it can do here; until then both are asked again.
+    @ObservationIgnored private(set) var settled = false
     private(set) var silicons: [SiliconSpec] = []
     /// What the silicons at work are doing, by handle (`doing`).
     private var doings: [String: Doing] = [:]
@@ -91,7 +93,13 @@ final class Repo {
         Task { await loadRail() }
         Task { await loadInbox() }
         Task { await loadSilicons() }
-        Task { if let f = try? await api.get("/api/chat/features") { features = Features(f) }; featuresKnown = true }
+        Task {
+            do { features = Features(try await api.get("/api/chat/features")); settled = true } catch {
+                // A Beetle that has no such answer won't have one later either.
+                if let e = error as? ApiError, !e.offline, e.status < 500 { settled = true }
+            }
+            featuresKnown = true
+        }
         if me.member { Task { await loadHome() } }
         return true
     }
@@ -287,6 +295,8 @@ final class Repo {
             Task { await loadRail(missed: missed) }
             Task { await loadInbox() }
             Beetle.inbox.look()
+            // Beetle answers (again): what waits to be sent goes now, not at its next try.
+            Outbox.later()
         case "attention":
             Beetle.here.heard(ev)
         case "doings":
@@ -548,6 +558,7 @@ final class Repo {
         hidden = []
         pendingPreviews = [:]
         railLoaded = false
+        settled = false
         railError = nil
         invitations = []
         home = nil
@@ -558,5 +569,9 @@ final class Repo {
         onScreenCid = nil
         Beetle.nav.reset()
         AppHooks.signedOut()
+        // Now, not when it is noticed: somebody else may be signed in a moment later.
+        ChatModel.forgetAll()
+        ChatFiles.clearCache()
+        Pictures.shared.clear()
     }
 }

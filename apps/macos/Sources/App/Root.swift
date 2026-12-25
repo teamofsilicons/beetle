@@ -42,7 +42,7 @@ struct Root: View {
             loading = false
             if !ok && repo.me == nil { failed = repo.railError ?? "Beetle didn’t answer." }
             if ok || repo.me != nil { AppHooks.ready() }
-            if !ok && repo.signedIn { again() }
+            if repo.signedIn, !repo.settled { again() }
         }
     }
 
@@ -50,7 +50,7 @@ struct Root: View {
     private func again() {
         Task {
             try? await Task.sleep(nanoseconds: 15_000_000_000)
-            if repo.signedIn, !repo.railLoaded || repo.me == nil { load() }
+            if repo.signedIn, !repo.settled { load() }
         }
     }
 }

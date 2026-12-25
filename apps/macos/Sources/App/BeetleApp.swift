@@ -233,16 +233,24 @@ enum AppHooks {
 
     static func mayQuit() -> NSApplication.TerminateReply {
         let busy = Beetle.mac.runningCount
-        guard busy > 0 || Beetle.calls.busy else { return .terminateNow }
+        guard busy > 0 || Beetle.calls.busy else { return leave() }
         let a = NSAlert()
         a.messageText = Beetle.calls.busy ? "You’re in a call. Quit Beetle?" : busy == 1 ? "A silicon is working on this Mac. Quit Beetle?" : "Silicons are working on this Mac. Quit Beetle?"
         a.informativeText = Beetle.calls.busy ? "The call ends." : "What they are running stops."
         a.addButton(withTitle: "Quit")
         a.addButton(withTitle: "Cancel")
         guard a.runModal() == .alertFirstButtonReturn else { return .terminateCancel }
-        guard Beetle.calls.busy else { return .terminateNow }
-        // The others on the call hear at once that they left.
-        Task { await Beetle.calls.leaveForGood(); NSApp.reply(toApplicationShouldTerminate: true) }
+        return leave()
+    }
+
+    /// Documents with something unsaved are asked about; the others on a call hear at once that they left.
+    private static func leave() -> NSApplication.TerminateReply {
+        guard OpenWindow.any || Beetle.calls.busy else { return .terminateNow }
+        Task {
+            let ok = await OpenWindow.mayQuit()
+            if ok, Beetle.calls.busy { await Beetle.calls.leaveForGood() }
+            NSApp.reply(toApplicationShouldTerminate: ok)
+        }
         return .terminateLater
     }
 
@@ -275,7 +283,7 @@ enum Links {
     static func chat(_ key: String) -> URL { URL(string: "beetle://chat/\(key.enc)")! }
 
     static func open(_ url: URL) {
-        if url.host == "signed-in" { SignInFlow.shared.returned(url); return }
+        if url.host == "signed-in", !web(url) { SignInFlow.shared.returned(url); return }
         guard Beetle.repo.me != nil else { waiting.append(url); return }
         go(url)
     }
@@ -286,8 +294,18 @@ enum Links {
         all.forEach(go)
     }
 
+    private static func web(_ url: URL) -> Bool { ["http", "https"].contains(url.scheme?.lowercased() ?? "") }
+
     private static func go(_ url: URL) {
         let nav = Beetle.nav
+        // An address on the web: a chat of this Beetle's (Handoff), or a link a silicon sent with a notification.
+        if web(url) {
+            let f = url.fragment ?? ""
+            if OpenLinks.sameOrigin(url, base: Beetle.api.base), f.hasPrefix("/s/") || f.hasPrefix("/c/"), let id = String(f.dropFirst(3)).removingPercentEncoding, !id.isEmpty {
+                Open.chat((f.hasPrefix("/s/") ? "s:" : "c:") + id)
+            } else { Open.link(url) }
+            return
+        }
         let parts = url.pathComponents.filter { $0 != "/" }
         let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
         func q(_ name: String) -> String? { query.first { $0.name == name }?.value }

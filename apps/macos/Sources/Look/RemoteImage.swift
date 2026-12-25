@@ -10,6 +10,8 @@ final class Pictures: @unchecked Sendable {
     private let memory = NSCache<NSString, NSImage>()
     private let lock = NSLock()
     private var running: [String: Task<NSImage?, Never>] = [:]
+    /// Raised at each clearing: what was asked for before it is not kept.
+    private var round = 0
     private let dir: URL
 
     init() {
@@ -30,9 +32,19 @@ final class Pictures: @unchecked Sendable {
     func bytes(_ url: String) async -> Data? {
         let f = file(url)
         if let d = try? Data(contentsOf: f, options: .mappedIfSafe), !d.isEmpty { return d }
+        let asked = lock.withLock { round }
         guard let (data, res) = try? await Api.shared.data(url), let http = res as? HTTPURLResponse, (200..<300).contains(http.statusCode), !data.isEmpty else { return nil }
-        try? data.write(to: f, options: .atomic)
+        lock.withLock { if asked == round { try? data.write(to: f, options: .atomic) } }
         return data
+    }
+
+    /// Signed out: the pictures of their chats go with them.
+    func clear() {
+        lock.withLock {
+            round += 1
+            memory.removeAllObjects()
+            for f in (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? [] { try? FileManager.default.removeItem(at: f) }
+        }
     }
 
     /// The picture, no larger than `pixels` on its long side (0 for as it is). Animated ones keep their frames.

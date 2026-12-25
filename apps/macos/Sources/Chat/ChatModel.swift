@@ -137,6 +137,15 @@ final class ChatModel {
     }
 
     /// Signed out: nothing of the carbon's chats stays.
+    /// The outbox sent, or gave up on, one of a chat's waiting messages: a model of that chat, on screen or not, knows.
+    static func changed(_ key: String, _ nonce: String) {
+        guard let m = known[key], m.owner == SessionStore.shared.owner, let i = m.outbox.firstIndex(where: { $0.nonce == nonce }) else { return }
+        if let now = m.drafts.outbox(key).first(where: { $0.nonce == nonce }) { m.outbox[i] = now } else { m.outbox.remove(at: i) }
+    }
+
+    /// Off the screen, what waits here may have changed on the disk, which every change of the chat's own is in at once.
+    private func reread() { if tasks.isEmpty, owner == SessionStore.shared.owner { outbox = drafts.outbox(key) } }
+
     static func forgetAll() {
         for m in known.values { m.stop() }
         known = [:]
@@ -260,6 +269,7 @@ final class ChatModel {
         Beetle.notifier.clearChat(key)
         item = repo.item(key) ?? item
         guard tasks.isEmpty else { return }
+        reread()
         recoverVoice()
         syncDraft()
         tasks.append(Task { [weak self] in
@@ -294,24 +304,12 @@ final class ChatModel {
             guard let self else { return }
             if self.silicon { await self.loadSpec() } else { await self.loadInfo() }
         })
-        // What waited for a connection and went in the background is no longer waiting here; what was
-        // queued from outside (a notification's reply) shows here too.
+        // What waited for a connection and went in the background is in the thread.
         watchers.append(NotificationCenter.default.addObserver(forName: Outbox.sent, object: nil, queue: .main) { [weak self] n in
             let k = n.userInfo?["key"] as? String, nonce = n.userInfo?["nonce"] as? String
             Task { @MainActor in
-                guard let self, k == self.key, let nonce else { return }
-                let had = self.outbox.count
-                self.outbox.removeAll { $0.nonce == nonce }
-                if self.outbox.count != had { self.saveOutbox() }
+                guard let self, k == self.key, nonce != nil else { return }
                 await self.load()
-            }
-        })
-        watchers.append(NotificationCenter.default.addObserver(forName: Outbox.queued, object: nil, queue: .main) { [weak self] n in
-            let k = n.userInfo?["key"] as? String
-            Task { @MainActor in
-                guard let self, k == self.key else { return }
-                let mine = Set(self.outbox.map(\.nonce))
-                self.outbox.append(contentsOf: self.drafts.outbox(self.key).filter { !mine.contains($0.nonce) })
             }
         })
         // What was on its way when the app last closed goes now (the nonce keeps it from arriving twice).
@@ -345,7 +343,8 @@ final class ChatModel {
         if !loading || needsRefresh { Task { await load() } }
     }
 
-    private func keep() { ChatCache.write(key, entries) }
+    /// Only for whoever it was read as: another may be signed in by the time it leaves the screen.
+    private func keep() { if owner == SessionStore.shared.owner { ChatCache.write(key, entries) } }
 
     // ---------- reading ----------
 
@@ -796,6 +795,16 @@ final class ChatModel {
         sent()
     }
 
+    /// The same from outside its page (a notification's reply). True once Beetle has them; else they wait here, or are marked not sent.
+    func sayAndWait(_ words: String) async -> Bool {
+        reread()
+        let had = lastSent
+        say(words)
+        guard let n = lastSent, n != had, let t = sending[n] else { return false }
+        await t.value
+        return !outbox.contains { $0.nonce == n }
+    }
+
     private func typingOut(_ on: Bool) {
         guard let c = cid else { return }
         Task { _ = try? await api.post("/api/chats/\(c.enc)/typing", .of(["on": on])) }
@@ -1157,6 +1166,7 @@ final class ChatModel {
     /// A message that waits for a connection with files still to go, tried again from outside its
     /// page (Outbox). True when it still waits afterwards.
     func resend(_ nonce: String) async -> Bool {
+        reread()
         guard let o = outbox.first(where: { $0.nonce == nonce }) else { return false }
         retry(o)
         for a in o.attachments { if let l = a.local, let t = uploads[l]?.task { await t.value } }
@@ -1688,10 +1698,13 @@ enum ChatCache {
 
     private static let dir: URL = {
         let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first ?? FileManager.default.temporaryDirectory
-        // "-2": the first kept threads could hold a silicon's other sessions as messages; they are left behind.
-        try? FileManager.default.removeItem(at: base.appendingPathComponent("chat-threads", isDirectory: true))
-        return base.appendingPathComponent("chat-threads-2", isDirectory: true)
+        // They were once kept outside Beetle's own folder, which is what is closed to silicons (ThisMac.closed).
+        for old in ["chat-threads", "chat-threads-2"] { try? FileManager.default.removeItem(at: base.appendingPathComponent(old, isDirectory: true)) }
+        return Config.caches.appendingPathComponent("chat-threads", isDirectory: true)
     }()
+
+    /// At each start, so that the old place goes even if no chat is opened.
+    static func start() { queue.async { _ = dir } }
 
     private static func file(_ key: String) -> URL {
         let who = SessionStore.shared.owner.map { $0.base + "|" + $0.accountId } ?? "nobody"

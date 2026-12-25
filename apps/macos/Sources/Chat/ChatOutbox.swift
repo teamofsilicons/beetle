@@ -8,8 +8,6 @@ import Network
 enum Outbox {
     /// A waiting message went (`key`, `nonce` in userInfo): a chat on screen stops showing it as waiting.
     static let sent = Notification.Name("beetle.outbox.sent")
-    /// A message was queued from outside a chat's page (`key` in userInfo).
-    static let queued = Notification.Name("beetle.outbox.queued")
 
     private static var started = false
     private static var flushing: Task<Bool, Never>?
@@ -43,6 +41,12 @@ enum Outbox {
             }
         }
         ChatFiles.sweep()
+        ChatCache.start()
+        // What was still on its way when Beetle last closed waits like the rest, and goes now (its nonce
+        // keeps it from arriving twice). No chat is open yet that could hold an older copy.
+        for key in Beetle.drafts.outboxKeys() {
+            for o in Beetle.drafts.outbox(key) where !o.waiting && !o.failed { Beetle.drafts.update(key, o.nonce) { var x = $0; x.waiting = true; return x } }
+        }
         if waiting { later() }
     }
 
@@ -85,12 +89,15 @@ enum Outbox {
                         try await Beetle.api.post("\(chatPath(key))/chat?account=\(owner.accountId.enc)", o.body)
                         guard owner == SessionStore.shared.owner else { return false }
                         Beetle.drafts.update(key, o.nonce) { _ in nil }
+                        ChatModel.changed(key, o.nonce)
+                        Beetle.notifier.take(back: "waiting:\(key)")
                         NotificationCenter.default.post(name: sent, object: nil, userInfo: ["key": key, "nonce": o.nonce])
                     } catch {
                         guard owner == SessionStore.shared.owner else { return false }
                         let e = error as? ApiError ?? .unreachable
                         if e.offline || e.status >= 500 { again = true } else {
                             Beetle.drafts.update(key, o.nonce) { var x = $0; x.waiting = false; x.failed = true; return x }
+                            ChatModel.changed(key, o.nonce)
                         }
                     }
                 }
@@ -103,42 +110,11 @@ enum Outbox {
         return out
     }
 
-    /// Sends `text` to the chat `key` from outside its page (a notification's reply, a Shortcut, a widget):
-    /// through the outbox like any other message, so it waits if the Mac is offline. True once
-    /// Beetle has it.
-    @discardableResult
-    static func send(key: String, text: String, replyTo: String? = nil) async -> Bool {
+    /// Sends `text` to the chat `key` from outside its page (a notification's reply): its chat does it, as
+    /// with any other message, so it waits if the Mac is offline. True once Beetle has it.
+    static func send(key: String, text: String) async -> Bool {
         let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !words.isEmpty, words.utf16.count <= 40_000, Beetle.repo.signedIn, let owner = SessionStore.shared.owner else { return false }
-        let o = Outgoing(nonce: ChatModel.nonce(), text: words, replyTo: replyTo)
-        guard Beetle.drafts.add(key, o) else { return false }
-        NotificationCenter.default.post(name: queued, object: nil, userInfo: ["key": key])
-        if let item = Beetle.repo.item(key) {
-            Beetle.prefs.sent(to: item.key)
-        }
-        var tries = 0
-        while true {
-            do {
-                guard owner == SessionStore.shared.owner else { return false }
-                try await Beetle.api.post("\(chatPath(key))/chat?account=\(owner.accountId.enc)", o.body)
-                guard owner == SessionStore.shared.owner else { return false }
-                Beetle.drafts.update(key, o.nonce) { _ in nil }
-                NotificationCenter.default.post(name: sent, object: nil, userInfo: ["key": key, "nonce": o.nonce])
-                return true
-            } catch {
-                guard owner == SessionStore.shared.owner else { return false }
-                let e = error as? ApiError ?? .unreachable
-                let soft = e.offline || e.status >= 500
-                tries += 1
-                if soft && tries < 3 {
-                    try? await Task.sleep(nanoseconds: UInt64(1_000_000_000 * tries))
-                    continue
-                }
-                // No connection: it waits and goes by itself. Refused: it stays in its chat as not sent.
-                Beetle.drafts.update(key, o.nonce) { var x = $0; x.waiting = soft; x.failed = !soft; return x }
-                if soft { later() }
-                return false
-            }
-        }
+        guard !words.isEmpty, words.utf16.count <= 40_000, Beetle.repo.signedIn else { return false }
+        return await ChatModel.of(key).sayAndWait(words)
     }
 }
