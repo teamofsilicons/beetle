@@ -65,19 +65,21 @@ internal sealed class Running : IRunning
         return b.Append('"').ToString();
     }
 
+    // The usual commands are named first: where PowerShell was never used, it would look for them in every module there is, for half a minute.
+    private const string Usual = "Import-Module Microsoft.PowerShell.Management,Microsoft.PowerShell.Utility";
+
     private static string Line(Launch l, string temp, ref string? script)
     {
         var shell = Path.GetFileNameWithoutExtension(l.Shell).ToLowerInvariant();
         var exe = Quote(l.Shell);
-        if (l.Command is not { } c) return shell is "pwsh" or "powershell" ? exe + " -NoLogo" : exe;
+        if (l.Command is not { } c) return shell is "pwsh" or "powershell" ? exe + " -NoLogo -NoExit -Command " + Quote(Usual) : exe;
         switch (shell)
         {
             case "cmd": return $"{exe} /d /s /c \"chcp 65001>nul & {c}\"";
             case "wsl": return $"{exe} -e bash -lc {Quote(c)}";
             default:
-                // Its words are read as UTF-8, and its own end is the command's end, as in a terminal. The usual commands are named
-                // first: where PowerShell was never used, it would look for them in every module there is, for half a minute.
-                var whole = "$OutputEncoding=[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false);$ProgressPreference='SilentlyContinue';Import-Module Microsoft.PowerShell.Management,Microsoft.PowerShell.Utility\n" + c + "\nif($?){exit 0}elseif($LASTEXITCODE){exit $LASTEXITCODE}else{exit 1}";
+                // Its words are read as UTF-8, and its own end is the command's end, as in a terminal.
+                var whole = "$OutputEncoding=[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false);$ProgressPreference='SilentlyContinue';" + Usual + "\n" + c + "\nif($?){exit 0}elseif($LASTEXITCODE){exit $LASTEXITCODE}else{exit 1}";
                 const string how = " -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass ";
                 if (whole.Length < 20_000) return exe + how + "-Command " + Quote(whole);
                 // Longer than a line may be.

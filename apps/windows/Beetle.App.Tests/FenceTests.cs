@@ -228,8 +228,9 @@ public class FenceTests
         var picked = Pc.One.Folder("picked");
         using var p = new Going(Pc.Launch(null, picked, low ? [picked] : null));
         Assert.True(p.Until("PS "), p.Out);
+        // The first command is answered at once, also where PowerShell was never used before.
         p.It.Write("Write-Output ('a' + 'b' + 'c')\r");
-        Assert.True(p.Until("abc"), p.Out);
+        Assert.True(p.Until("abc", 10), p.Out);
         Assert.Null(p.It.Program());
         p.It.Resize(77, 20);
         p.It.Write("'wide ' + $Host.UI.RawUI.WindowSize.Width\r");
