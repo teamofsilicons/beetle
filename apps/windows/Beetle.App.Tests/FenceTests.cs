@@ -122,6 +122,38 @@ public class FenceTests
         Assert.DoesNotContain("LW", Fence.LabelOf(outside) ?? "");
     }
 
+    /// <summary>It starts without a tap, and what was copied is a part of its own. One they were shown first is as free as they are.</summary>
+    [Fact]
+    public void Kept_to_folders_it_does_not_read_what_was_copied()
+    {
+        var picked = Pc.One.Folder("picked");
+        Pc.One.On.Invoke(() => System.Windows.Clipboard.SetText("copied by the person"));
+        const string look = "Get-Clipboard; Add-Type -AssemblyName System.Windows.Forms; [Windows.Forms.Clipboard]::GetText(); 'looked'";
+        var shown = Pc.Run(look).Out;
+        Assert.Contains("copied by the person", shown);
+        var kept = Pc.Run(look, picked, [picked]).Out;
+        Assert.Contains("looked", kept);
+        Assert.DoesNotContain("copied by the person", kept);
+    }
+
+    /// <summary>What PowerShell reads as it starts would run later, with nothing around it.</summary>
+    [Fact]
+    public void A_folder_with_what_starts_by_itself_is_not_opened_to_commands()
+    {
+        var home = Pc.One.Folder("owner");
+        var documents = Directory.CreateDirectory(Path.Combine(home, "Documents")).FullName;
+        var work = Directory.CreateDirectory(Path.Combine(documents, "Work")).FullName;
+        var was = Fence.Of;
+        Fence.Of = new Folders(home, []);
+        try
+        {
+            Assert.Contains("PowerShell", Assert.Throws<PcException>(() => Fence.Open([documents])).Message);
+            Assert.DoesNotContain("LW", Fence.LabelOf(documents) ?? "");
+            Assert.Equal(0, Pc.Run("Set-Content x.txt y -ErrorAction Stop", work, [work]).Code);
+        }
+        finally { Fence.Of = was; }
+    }
+
     [Fact]
     public void Picked_folders_mean_what_the_page_says()
     {

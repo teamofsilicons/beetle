@@ -193,6 +193,29 @@ public class FolderTests
     [InlineData(".gitconfig")]
     public void What_would_run_later_is_asked_about(string path) { using var t = new Temp(); Assert.True(new Folders(t.Dir, []).NeedsCare(t[path])); }
 
+    /// <summary>OneDrive takes Documents over, and PowerShell reads its profile there: where Windows says that it is, not only where it usually is.</summary>
+    [Fact]
+    public void The_profile_of_PowerShell_is_asked_about_wherever_Documents_is()
+    {
+        using var t = new Temp();
+        var f = new Folders(t.Dir, []);
+        var documents = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+        if (documents.Length == 0) return;
+        Assert.True(f.NeedsCare(Path.Combine(documents, "PowerShell", "profile.ps1")));
+        Assert.True(f.NeedsCare(Path.Combine(documents, "WindowsPowerShell", "Modules", "x.psm1")));
+        Assert.False(f.NeedsCare(Path.Combine(documents, "For Scout", "x.txt")));
+        Assert.True(f.HoldsCareful(documents));
+    }
+
+    [Fact]
+    public void A_folder_for_commands_holds_nothing_that_starts_by_itself()
+    {
+        using var t = new Temp();
+        var f = new Folders(t.Dir, []);
+        foreach (var no in new[] { ".", "Documents", "Documents/PowerShell", "Documents/PowerShell/Scripts", "AppData/Roaming/Microsoft/Windows", ".ssh" }) Assert.True(f.HoldsCareful(t[no]), no);
+        foreach (var yes in new[] { "Documents/For Scout", "Desktop", "code", "Documents/PowerShell notes" }) Assert.False(f.HoldsCareful(t[yes]), yes);
+    }
+
     [Fact]
     public void Passwords_are_out_of_reach_and_keys_are_asked_for()
     {

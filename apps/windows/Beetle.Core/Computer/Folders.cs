@@ -120,6 +120,8 @@ public sealed class Folders(string home, IReadOnlyList<string> beetle, bool? win
     private static readonly string[] Careful =
     [
         ".ssh", ".aws", ".gnupg", ".azure", ".kube", @"AppData\Roaming\Microsoft\Windows\Start Menu", @"Documents\PowerShell", @"Documents\WindowsPowerShell",
+        // Where Documents really is, when OneDrive has taken it over.
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "PowerShell"), Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "WindowsPowerShell"),
         ".gitconfig", ".bashrc", ".bash_profile", ".bash_login", ".profile", ".zshrc", ".zprofile", ".zshenv", @"AppData\Local\Microsoft\WindowsApps", @"AppData\Local\Programs", @"AppData\Roaming\npm",
     ];
 
@@ -139,4 +141,13 @@ public sealed class Folders(string home, IReadOnlyList<string> beetle, bool? win
     public bool HoldsSecrets(string? path) => Real(path) is not { } p || Logged(p) || Secret.Concat(Logins).Select(s => s.EndsWith('*') ? Up(s) : At(s)).Any(s => Under(Real(s) ?? s, p));
     /// <summary>Keys and what starts by itself: asked for each time, also when the rest of the part is always allowed.</summary>
     public bool NeedsCare(string? path) => Real(path) is not { } p || Careful.Any(s => Under(p, Real(At(s)) ?? At(s)));
+    /// <summary>Where a path really leads, when it is somewhere else than it says. That the home folder itself is reached by a link is nothing to say.</summary>
+    public string? Leads(string? path)
+    {
+        if (Place(path) is not { } to || Full(path) is not { } said) return null;
+        if (Under(said, Home) && Real(Home) is { } home) said = Path.GetFullPath(Path.Combine(home, Path.GetRelativePath(Home, said)));
+        return to.Equals(said, StringComparison.OrdinalIgnoreCase) ? null : to;
+    }
+    /// <summary>Whether a folder has any of that in it, or is in one: no folder for commands that nobody is asked about, as what they put there would run later without its bounds.</summary>
+    public bool HoldsCareful(string? path) => Real(path) is not { } p || NeedsCare(path) || Careful.Any(s => Under(Real(At(s)) ?? At(s), p));
 }

@@ -96,8 +96,9 @@ internal sealed class Running : IRunning
         // All of it ends with this handle: nobody else has one, so it ends with Beetle too.
         var limits = new Win.JOB_LIMITS { Flags = 0x2000 | 0x400 };
         if (!Win.SetInformationJobObject(_job, 9, (IntPtr)(&limits), sizeof(Win.JOB_LIMITS))) throw Win.Failed("Windows did not hold the command");
-        // It cannot press, type or read in a window that is not its own, nor go to another desktop.
-        if (!l.Reaches) { var ui = 0x1 | 0x40; if (!Win.SetInformationJobObject(_job, 4, (IntPtr)(&ui), 4)) throw Win.Failed("Windows did not hold the command"); }
+        // It cannot press, type or read in a window that is not its own, nor go to another desktop. What is kept to folders starts
+        // without a tap, so it does not read the clipboard either: that is a part of its own.
+        if (!l.Reaches) { var ui = 0x1 | 0x40 | (low ? 0x2 : 0); if (!Win.SetInformationJobObject(_job, 4, (IntPtr)(&ui), 4)) throw Win.Failed("Windows did not hold the command"); }
 
         using var token = Fence.Token(low);
         var inherit = new Win.SECURITY_ATTRIBUTES { Length = sizeof(Win.SECURITY_ATTRIBUTES), Inherit = l.Terminal ? 0 : 1 };

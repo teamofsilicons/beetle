@@ -12,6 +12,8 @@ public sealed record Job(string Id, string Kind, string Part, J Args, string Why
     public string? Approved { get; init; }
     /// <summary>What opening an app would start, where that is not a program that only an installer could have put there.</summary>
     public string? Really { get; init; }
+    /// <summary>What the number in it stands for, as it was shown last.</summary>
+    public string? On { get; init; }
 
     public static Job From(J j) => new(j.S("id"), j.S("kind"), Gate.PartOf(j.S("kind")) ?? "", j["args"], j.S("why"), new Who(j["silicon"]), j.S("needs") == "ask", j.Io("timeout"), j.B("background"), j.Lo("have") ?? 0) { Approved = j.Said("approved") };
 
@@ -42,6 +44,7 @@ public sealed record Job(string Id, string Kind, string Part, J Args, string Why
         "run" when Args.So("stdin") is { Length: > 0 } s => $"{What}\n\nThis is typed into it:\n{s}",
         "file.write" => Args.S("text") is { Length: > 0 } t ? $"{What}\n\n{t}" : $"{What}\n\n(nothing in it)",
         "file.push" when Args.Lo("size") is { } n => $"{What} ({Words.Bytes(n)})",
+        "ui.act" when On is { } o => $"{What}\n\nThat is:\n{o}",
         "open" when Really is { } r => $"{What}\n\nThat starts:\n{r}",
         _ => What,
     };

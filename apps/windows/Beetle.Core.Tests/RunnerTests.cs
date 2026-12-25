@@ -13,6 +13,8 @@ public sealed class TestPc : IPc
     public Func<Job, (J?, byte[]?)>? Doing;
     public string? InShell;                         // what runs in the terminal, as a test says
     public string? Lead;                            // what an app's name leads to
+    public string? On;                              // what a number of ui.tree's stands for now
+    public string? Meant(Job job) => On;
     public Task<string?> Leads(Job job, CancellationToken ct) => Task.FromResult(Lead);
 
     public string? ShellPath(string name) => name == "wsl" ? null : OperatingSystem.IsWindows() ? "cmd.exe" : "/bin/sh";
@@ -212,6 +214,100 @@ public class RunnerTests
         b.R.Answer(b.R.Find("app")!, true);
         await Until.True(() => b.S.State("app") == "done");
         Assert.Equal(@"C:\x\notes.exe", Assert.Single(b.Pc.Done).Really);
+    });
+
+    /// <summary>Nor for a file whose path leads somewhere else: only this PC says where.</summary>
+    [Fact]
+    public void A_yes_from_the_phone_is_not_for_a_file_that_is_really_elsewhere() => With(async b =>
+    {
+        Allow(b, Parts.Files, Level.Ask);
+        b.May.PhoneAsks = true;
+        Directory.CreateDirectory(b.T["keys"]);
+        File.WriteAllText(b.T["keys/id"], "a key");
+        File.WriteAllText(b.T["work/plain.txt"], "plain");
+        Directory.CreateSymbolicLink(b.T["work/way"], b.T["keys"]);
+        b.R.On(Ev("plain", "file.read", J.Obj(("path", "~/work/plain.txt"))));
+        b.R.On(Ev("way", "file.read", J.Obj(("path", "~/work/way/id"))));
+        b.R.On(Ev("late", "file.read", J.Obj(("path", "~/work/way/id"))).With("approved", "phone"));
+        await Until.True(() => new[] { "plain", "way", "late" }.All(x => b.S.State(x) == "asking"));
+        foreach (var id in new[] { "plain", "way", "late" }) b.R.On(J.Obj(("type", "allowed"), ("id", id)));
+        await Until.True(() => b.S.State("plain") == "done");
+        await Task.Delay(150);
+        Assert.Equal(("asking", "asking"), (b.S.State("way"), b.S.State("late")));
+        Assert.EndsWith(Path.Combine("keys", "id"), b.R.Find("way")!.Leads);
+        b.R.Answer(b.R.Find("way")!, true);
+        await Until.True(() => b.S.State("way") == "done");
+    });
+
+    /// <summary>A press is asked for by a number. What it stands for is shown, and the yes is for that and nothing else.</summary>
+    [Fact]
+    public void A_yes_to_a_press_is_for_what_was_shown() => With(async b =>
+    {
+        Allow(b, Parts.Control, Level.Ask);
+        b.May.PhoneAsks = true;
+        J Press(string id) => Ev(id, "ui.act", J.Obj(("app", "Shop"), ("target", "12")));
+        b.Pc.On = "button “Cancel”";
+        foreach (var id in new[] { "same", "other", "alike" }) b.R.On(Press(id));
+        await Until.True(() => new[] { "same", "other", "alike" }.All(x => b.S.State(x) == "asking"));
+        Assert.Contains("button “Cancel”", b.R.Find("same")!.Job.Whole);
+        // The phone has only the number.
+        b.R.On(J.Obj(("type", "allowed"), ("id", "same")));
+        await Task.Delay(150);
+        Assert.Empty(b.Pc.Done);
+        b.R.Answer(b.R.Find("same")!, true);
+        await Until.True(() => b.S.State("same") == "done");
+        // Looked at again meanwhile: another thing, and one of the same words (each look makes its own).
+        b.Pc.On = "button “Pay”";
+        b.R.Answer(b.R.Find("other")!, true);
+        b.Pc.On = new string("button “Cancel”".AsSpan());
+        b.R.Answer(b.R.Find("alike")!, true);
+        await Until.True(() => b.S.State("other") == "refused" && b.S.State("alike") == "refused");
+        Assert.Contains("Ask once more", b.S["other"].Last.S("error"));
+        Assert.Single(b.Pc.Done);
+    });
+
+    /// <summary>Beetle was out of reach as they said yes, for longer than anybody would try.</summary>
+    [Fact]
+    public void A_yes_is_kept_until_Beetle_hears_it() => With(async b =>
+    {
+        Allow(b, Parts.Terminal, Level.Ask);
+        foreach (var id in new[] { "kept", "ended", "taken" }) b.R.On(Cmd(id, "echo ok", "echo ok"));
+        await Until.True(() => new[] { "kept", "ended", "taken" }.All(x => b.S.State(x) == "asking"));
+        b.S.Beetle.Offline = true;
+        foreach (var id in new[] { "kept", "ended", "taken" }) b.R.Answer(b.R.Find(id)!, true);
+        // More than forty tries.
+        await Task.Delay(3500);
+        Assert.All(new[] { "kept", "ended", "taken" }, id => Assert.False(b.R.Find(id)!.Over));
+        b.R.StopIt(b.R.Find("taken")!);
+        // Nobody waits for this one any more.
+        b.S["ended"].Go = false;
+        b.S.Beetle.Offline = false;
+        await Until.True(() => b.S.State("kept") == "done" && b.R.Find("ended")!.Over);
+        await Task.Delay(150);
+        Assert.Single(b.Pc.Started);
+    });
+
+    /// <summary>The line broke before Beetle heard anything of it from here: to Beetle it is still to come, and not among what goes on.</summary>
+    [Fact]
+    public void What_Beetle_never_heard_about_is_not_taken_for_stopped() => With(async b =>
+    {
+        Allow(b, Parts.Terminal);
+        Allow(b, Parts.Files, Level.Ask);
+        File.WriteAllText(b.T["work/a.txt"], "a");
+        b.S.Beetle.Offline = true;
+        J run = Cmd("run", "echo ok", "echo ok"), read = Ev("read", "file.read", J.Obj(("path", "~/work/a.txt")));
+        b.R.On(run);
+        b.R.On(read);
+        await Task.Delay(100);
+        b.R.On(J.Obj(("type", "resume"), ("jobs", J.Arr()), ("terminals", J.Arr())));
+        Assert.Equal((false, Stage.Asking), (b.R.Find("run")!.Over, b.R.Find("read")!.Stage));
+        b.S.Beetle.Offline = false;
+        b.R.On(run);
+        b.R.On(read);
+        await Until.True(() => b.S.State("run") == "done" && b.S.State("read") == "asking");
+        b.R.Answer(b.R.Find("read")!, true);
+        await Until.True(() => b.S.State("read") == "done");
+        Assert.Single(b.Pc.Started);
     });
 
     /// <summary>Beetle takes its time to say go, and meanwhile they choose otherwise.</summary>

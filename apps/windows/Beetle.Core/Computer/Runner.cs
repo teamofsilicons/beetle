@@ -56,6 +56,7 @@ public sealed class Item(Job job, OutputLog? output = null)
     internal J? Result;
     internal bool Talking, More, Told, Looking;
     internal int? Code;
+    internal bool Heard;                       // Beetle has had an answer of this PC's about it
     internal bool Finished;                    // the program is over, its last output may still be on its way
     internal DateTimeOffset Changed = DateTimeOffset.Now;
 }
@@ -130,8 +131,8 @@ public sealed class Runner
         foreach (var i in _items.Values.Where(i => !i.Own && !i.Told).ToList())
         {
             if (known.TryGetValue(i.Id, out var k)) { i.Have = k.Lo("have") ?? i.Have; i.Said = J.Obj(); Talk(i); }
-            // Stopped while this PC was out of reach.
-            else if (!i.Over) { i.Told = true; End(i, Stage.Stopped, "Stopped while this PC was offline."); }
+            // Stopped while this PC was out of reach. One that Beetle never heard about from here is only new to it, and goes on.
+            else if (!i.Over && i.Heard) { i.Told = true; End(i, Stage.Stopped, "Stopped while this PC was offline."); }
         }
         foreach (var (id, k) in known)
             if (Find(id) is null && k.S("state") is "running" or "open")
@@ -162,7 +163,8 @@ public sealed class Runner
             if (r.Verdict == Verdict.Refuse) { End(i, Stage.Refused, r.Reason); return; }
         }
         Place(i, r);
-        if (i.Job.Part == Parts.Files && i.Job.Args.S("path") is var path && _folders.Place(path) is { } to && !to.Equals(_folders.Full(path), StringComparison.OrdinalIgnoreCase)) i.Leads = to;
+        if (i.Job.Kind == "ui.act") i.Job = i.Job with { On = _pc.Meant(i.Job) };
+        if (i.Job.Part == Parts.Files) i.Leads = _folders.Leads(i.Job.Args.S("path"));
         if (r.Verdict == Verdict.Run) { _ = Begin(i); return; }
         i.Stage = Stage.Asking;
         Note(i, "asked");
@@ -175,7 +177,7 @@ public sealed class Runner
     /// <summary>The tap was on their phone. It counts only when they said, here, that it may, and only for what was all to be seen there.</summary>
     private bool OnPhone(Item i)
     {
-        if (i.Stage != Stage.Asking || !_may.PhoneAsks || i.Job.Really is not null) return false;
+        if (i.Stage != Stage.Asking || !_may.PhoneAsks || i.Job.Really is not null || i.Job.On is not null || i.Leads is not null) return false;
         Note(i, "allowed on their phone");
         i.Yes = true;
         _ = Begin(i);
@@ -201,6 +203,7 @@ public sealed class Runner
         var r = _gate.Check(i.Job);
         if (r.Verdict == Verdict.Refuse) { End(i, Stage.Refused, r.Reason); return false; }
         if (r.Verdict == Verdict.Ask && !i.Yes) { End(i, Stage.Refused, "It takes their yes now. Ask once more."); return false; }
+        if (i.Yes && !ReferenceEquals(i.Job.On, _pc.Meant(i.Job))) { End(i, Stage.Refused, "What it was shown has changed. Ask once more."); return false; }
         Place(i, r);
         return true;
     }
@@ -212,18 +215,20 @@ public sealed class Runner
         if (!Still(i)) return;
         i.Stage = Stage.Starting;
         Changed?.Invoke();
-        for (var tries = 0; ; tries++)
+        // A yes is not lost: it waits for Beetle as long as it takes. One that ended meanwhile is told so in the answer.
+        for (;;)
         {
             try
             {
                 var go = await _api.Post(At(i), J.Obj(("state", i.IsTerminal ? "open" : "running")), i.Stop.Token);
+                i.Heard = true;
                 if (i.Over) return;
                 if (!go.B("go")) { i.Told = true; End(i, Stage.Stopped, "Stopped."); return; }
                 i.Have = go.Lo("have") ?? i.Have;
                 break;
             }
             catch (OperationCanceledException) { return; }
-            catch (ApiError e) when (e.Soft && tries < 40) { if (await Task.Delay(Retry, i.Stop.Token).ContinueWith(t => t.IsCanceled)) return; }
+            catch (ApiError e) when (e.Soft) { if (await Task.Delay(Retry, i.Stop.Token).ContinueWith(t => t.IsCanceled)) return; }
             catch (ApiError e) { i.Told = true; End(i, Stage.Failed, e.Message); return; }
         }
         if (!Still(i)) return;
@@ -641,6 +646,7 @@ public sealed class Runner
                 try
                 {
                     var a = await _api.Post(At(i), body);
+                    i.Heard = true;
                     i.Said = i.Said.Merge(now);
                     if (last) { i.Told = true; break; }
                     if (a.Lo("have") is { } have) { if (have < next && next > i.Have) i.More = true; i.Have = Math.Max(have, 0); }

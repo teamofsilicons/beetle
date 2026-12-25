@@ -25,6 +25,27 @@ public class PcTests
         Assert.Equal("copied by a test ✓", Do("clipboard.read").Result.S("text"));
     }
 
+    /// <summary>The four ways in which an app says that what it copied is nobody else's.</summary>
+    [Fact]
+    public void What_was_copied_as_private_is_not_given_out()
+    {
+        void Copy(params (string Mark, int Value)[] marks) => Pc.One.On.Invoke(() =>
+        {
+            var o = new System.Windows.DataObject();
+            o.SetText("a password");
+            foreach (var (mark, value) in marks) o.SetData(mark, new MemoryStream(BitConverter.GetBytes(value)));
+            System.Windows.Clipboard.SetDataObject(o, true);
+        });
+        foreach (var mark in new[] { "CanIncludeInClipboardHistory", "CanUploadToCloudClipboard", "ExcludeClipboardContentFromMonitorProcessing", "Clipboard Viewer Ignore" })
+        {
+            Copy((mark, 0));
+            Assert.Contains("private", Assert.Throws<PcException>(() => Do("clipboard.read")).Message);
+        }
+        Copy(("CanIncludeInClipboardHistory", 1), ("CanUploadToCloudClipboard", 1));
+        Assert.Equal("a password", Do("clipboard.read").Result.S("text"));
+        Do("clipboard.write", ("text", ""));
+    }
+
     [Fact]
     public void A_picture_of_the_screen()
     {
@@ -47,6 +68,20 @@ public class PcTests
             var box = tree.First(e => e.S("role") == "edit");
             Do("ui.act", ("app", "charmap"), ("target", box.S("ref").Length > 0 ? box.S("ref") : box.I("ref").ToString()), ("action", "set"), ("text", "Beetle"));
             Assert.Contains(Do("ui.tree", ("app", "charmap")).Result["elements"].Items, e => e.S("value") == "Beetle");
+            // A number is asked for with what it stands for, and is good until the app is looked at again.
+            var scout = new Who("si:scout", "Scout");
+            Job Act(string target, string? on = null) => new Job("t", "ui.act", Parts.Control, J.Obj(("app", "charmap"), ("target", target), ("action", "set"), ("text", "Once")), "", scout, false, null, false, 0) { On = on };
+            var at = box.S("ref").Length > 0 ? box.S("ref") : box.I("ref").ToString();
+            var meant = It.Meant(Act(at));
+            Assert.StartsWith("edit “", meant);
+            Assert.Null(It.Meant(Act("9999")));
+            Assert.Null(It.Meant(Act("Select")));
+            Assert.Same(meant, It.Meant(Act(at)));
+            Assert.Equal("set", It.Do(Act(at, meant), default).GetAwaiter().GetResult().Result!.S("did"));
+            Do("ui.tree", ("app", "charmap"));
+            Assert.Equal(meant, It.Meant(Act(at)));
+            Assert.NotSame(meant, It.Meant(Act(at)));
+            Assert.Contains("Ask once more", Assert.Throws<PcException>(() => It.Do(Act(at, meant), default).GetAwaiter().GetResult()).Message);
             Assert.Contains("nothing called", Assert.Throws<PcException>(() => Do("ui.act", ("app", "charmap"), ("target", "No such button"), ("action", "press"))).Message);
             var (_, shot) = Do("screenshot", ("app", "charmap"));
             Assert.True(shot!.Length > 1000);

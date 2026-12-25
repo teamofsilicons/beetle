@@ -204,6 +204,7 @@ public static class Fence
             foreach (var f in all.Where(f => !Is(f)))
             {
                 if (Of.HoldsSecrets(f)) throw new PcException($"{f} holds saved passwords, so it cannot be one of the picked folders. Ask for another.");
+                if (Of.HoldsCareful(f)) throw new PcException($"{f} holds what PowerShell or Windows starts by itself, so it cannot be one of the picked folders. Pick a folder inside it.");
                 LabelIt(f, "S:(ML;OICI;NW;;;LW)");
                 Remember("opened", f);
             }

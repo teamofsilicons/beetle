@@ -108,7 +108,7 @@ public sealed class PcPage : Page_
         {
             var d = new Microsoft.Win32.OpenFolderDialog { Title = $"Folders for {w.Label}. {Parts.InFolders(part)}", Multiselect = true };
             if (d.ShowDialog(Here.Shell) != true) return;
-            var fine = d.FolderNames.Where(f => { if (Pc.Folders.Beetles(f)) { Say.Line("Beetle’s own folder stays closed."); return false; } if (Pc.Folders.HoldsSecrets(f)) { Say.Line("Saved passwords are in there. Pick another folder."); return false; } if (Path.GetPathRoot(f) == f || string.Equals(f.TrimEnd('\\'), Pc.Folders.Home.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) { Say.Line("That is nearly everything. Pick a folder inside it."); return false; } return true; });
+            var fine = d.FolderNames.Where(f => { if (Pc.Folders.Beetles(f)) { Say.Line("Beetle’s own folder stays closed."); return false; } if (Pc.Folders.HoldsSecrets(f)) { Say.Line("Saved passwords are in there. Pick another folder."); return false; } if (part == Parts.Terminal && Pc.Folders.HoldsCareful(f)) { Say.Line("PowerShell or Windows starts by itself what is in there. Pick another folder, or one inside it."); return false; } if (Path.GetPathRoot(f) == f || string.Equals(f.TrimEnd('\\'), Pc.Folders.Home.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) { Say.Line("That is nearly everything. Pick a folder inside it."); return false; } return true; });
             await Set(new Grant(Level.Folders, [.. g.Folders.Concat(fine).Distinct(StringComparer.OrdinalIgnoreCase)]));
         }
         // A script is a whole PowerShell: it is asked about for as long as a terminal is.
@@ -254,14 +254,15 @@ public static class Consent
     }
 }
 
-/// <summary>The same questions in a small window on top, for when Beetle is not in front.</summary>
+/// <summary>The same questions in a small window on top, wherever they are in Beetle or outside it.</summary>
 public sealed class AskWindow : Window
 {
     private static readonly Dictionary<string, AskWindow> All = [];
 
     public static void Open(Core.Computer.Item i)
     {
-        if (Here.Shell.IsActive && Here.Shell.At.StartsWith("pc", StringComparison.Ordinal) || All.ContainsKey(i.Id)) return;
+        // Also while This PC is open: only two of its tabs show questions, and one that is up there goes from sight with the page.
+        if (All.ContainsKey(i.Id)) return;
         var w = new AskWindow { Title = $"{i.Silicon.Label} asks", Icon = Here.Shell.Icon, Width = 460, SizeToContent = SizeToContent.Height, MaxHeight = 620, ResizeMode = ResizeMode.NoResize, WindowStyle = WindowStyle.ToolWindow, Topmost = true, ShowActivated = false, Background = Skin.Canvas, FontFamily = Skin.Font, UseLayoutRounding = true };
         w.Content = Scroll(AskCard.Job(i, () => w.Close()).Pad(12));
         var a = SystemParameters.WorkArea;

@@ -49,7 +49,7 @@ public sealed class WindowsPc : IPc
             case "app.quit": return (await Quit(a.S("app"), ct), null);
             case "window.list": return (await Task.Run(() => Windows_(a.Said("app")), ct), null);
             case "ui.tree": return (await Automated(() => Tree(job.Silicon.Id, a.S("app"), ct), ct), null);
-            case "ui.act": return (await Automated(() => Act(job.Silicon.Id, a, ct), ct), null);
+            case "ui.act": return (await Automated(() => Act(job.Silicon.Id, a, job.On, ct), ct), null);
             default: throw new PcException("This PC does not know that.");
         }
     }
@@ -69,8 +69,9 @@ public sealed class WindowsPc : IPc
 
     private static J Copied()
     {
-        // What a password manager copies is marked so that nothing keeps it.
-        if (Clipboard.GetDataObject() is { } o && (o.GetDataPresent("ExcludeClipboardContentFromMonitorProcessing") || o.GetDataPresent("Clipboard Viewer Ignore"))) throw new PcException("What is copied now is marked as private.");
+        // What a password manager copies is marked so that nothing keeps it: by a mark that is there, or by one that says 0.
+        static bool No(IDataObject o, string mark) => o.GetDataPresent(mark) && o.GetData(mark) is MemoryStream m && m.ReadByte() == 0;
+        if (Clipboard.GetDataObject() is { } o && (o.GetDataPresent("ExcludeClipboardContentFromMonitorProcessing") || o.GetDataPresent("Clipboard Viewer Ignore") || No(o, "CanIncludeInClipboardHistory") || No(o, "CanUploadToCloudClipboard"))) throw new PcException("What is copied now is marked as private.");
         if (Clipboard.ContainsText()) return J.Obj(("text", Words.Clip(Clipboard.GetText(), 1_000_000)));
         if (Clipboard.ContainsFileDropList()) return J.Obj(("files", J.Texts(Clipboard.GetFileDropList().Cast<string>())));
         return Clipboard.ContainsImage() ? J.Obj(("kind", "image")) : J.Obj(("text", ""));
@@ -342,7 +343,7 @@ public sealed class WindowsPc : IPc
     // ---------- other apps, by what they show ----------
 
     // What each silicon was shown last, by its number there.
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string App, List<AutomationElement> All)> _shown = new();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string App, List<AutomationElement> All, List<string> Names)> _shown = new();
     private const int Most = 1500;
 
     /// <summary>What it is called. An older box for a password without a label is "called" what is typed in it.</summary>
@@ -353,6 +354,7 @@ public sealed class WindowsPc : IPc
         var w = Find(app, false);
         var root = AutomationElement.FromHandle(w.Hwnd);
         var refs = new List<AutomationElement>();
+        var names = new List<string>();
         var o = new List<J>();
         var cache = new CacheRequest { TreeScope = TreeScope.Element | TreeScope.Children, AutomationElementMode = AutomationElementMode.Full };
         foreach (var p in new[] { AutomationElement.NameProperty, AutomationElement.ControlTypeProperty, AutomationElement.IsEnabledProperty, AutomationElement.HasKeyboardFocusProperty, AutomationElement.IsPasswordProperty, AutomationElement.IsOffscreenProperty, AutomationElement.ProcessIdProperty, AutomationElement.AutomationIdProperty, AutomationElement.FrameworkIdProperty, ValuePattern.ValueProperty, TogglePattern.ToggleStateProperty, SelectionItemPattern.IsSelectedProperty }) cache.Add(p);
@@ -374,31 +376,36 @@ public sealed class WindowsPc : IPc
             if (says && !c.Cached.IsOffscreen || depth == 0)
             {
                 refs.Add(e);
+                names.Add($"{role.ToLowerInvariant()} “{Words.Clip(name, 200)}”");
                 o.Add(J.Obj(("ref", refs.Count), ("role", role.ToLowerInvariant()), ("name", Words.Clip(name, 400)), ("value", value is { Length: > 0 } ? Words.Clip(value, 2000) : toggled is ToggleState t ? t.ToString().ToLowerInvariant() : null), ("selected", chosen is true ? true : null), ("enabled", c.Cached.IsEnabled ? null : false), ("focused", c.Cached.HasKeyboardFocus ? true : null), ("depth", depth)));
             }
             foreach (AutomationElement k in c.CachedChildren) Walk(k, says ? depth + 1 : depth);
         }
         Walk(root, 0);
-        _shown[silicon] = (w.Process, refs);
+        _shown[silicon] = (w.Process, refs, names);
         return J.Obj(("app", w.App), ("title", w.Title), ("elements", J.Arr(o)), ("more", o.Count >= Most ? true : null));
     }
 
-    private AutomationElement Target(string silicon, Seen w, string target)
+    public string? Meant(Job job) => job.Kind == "ui.act" && int.TryParse(job.Args.S("target"), out var n) && _shown.TryGetValue(job.Silicon.Id, out var s) && n >= 1 && n <= s.Names.Count ? s.Names[n - 1] : null;
+
+    private AutomationElement Target(string silicon, Seen w, string target, string? on)
     {
         if (int.TryParse(target, out var n))
         {
             if (!_shown.TryGetValue(silicon, out var s) || s.App != w.Process) throw new PcException($"Look at {w.App} with ui.tree first.");
+            // Another look came between, and the number is another thing's now.
+            if (on is not null && (n < 1 || n > s.Names.Count || !ReferenceEquals(s.Names[n - 1], on))) throw new PcException("What it was shown has changed. Ask once more.");
             return n >= 1 && n <= s.All.Count ? s.All[n - 1] : throw new PcException($"There is no {n} in what ui.tree showed.");
         }
         var root = AutomationElement.FromHandle(w.Hwnd);
         return root.FindFirst(TreeScope.Descendants, new OrCondition(new PropertyCondition(AutomationElement.NameProperty, target, PropertyConditionFlags.IgnoreCase), new PropertyCondition(AutomationElement.AutomationIdProperty, target))) ?? throw new PcException($"{w.App} shows nothing called “{Words.Clip(target, 60)}”.");
     }
 
-    private J Act(string silicon, J a, CancellationToken ct)
+    private J Act(string silicon, J a, string? on, CancellationToken ct)
     {
         var w = Find(a.S("app"), true);
         var action = a.Said("action") ?? "press";
-        var e = action == "raise" && a.S("target").Length == 0 ? AutomationElement.FromHandle(w.Hwnd) : Target(silicon, w, a.S("target"));
+        var e = action == "raise" && a.S("target").Length == 0 ? AutomationElement.FromHandle(w.Hwnd) : Target(silicon, w, a.S("target"), on);
         var now = e.Current;
         // Asked again of the thing itself: whose it is, not whose window it was in.
         var (process, name) = NameOf(now.ProcessId);
