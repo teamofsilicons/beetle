@@ -157,8 +157,8 @@ public sealed class Api : IDisposable
         protected override bool TryComputeLength(out long length) { length = file.CanSeek ? file.Length - file.Position : 0; return file.CanSeek; }
     }
 
-    /// <summary>Bytes from Beetle or a public address (a picture, a file), with how much has come.</summary>
-    public async Task Download(string path, Stream to, CancellationToken ct = default, Action<long, long?>? got = null)
+    /// <summary>Bytes from Beetle or a public address (a picture, a file), with how much has come. <paramref name="named"/> hears what the answer calls it, or only its ending.</summary>
+    public async Task Download(string path, Stream to, CancellationToken ct = default, Action<long, long?>? got = null, Action<string>? named = null)
     {
         var at = Url(path);
         try
@@ -170,6 +170,8 @@ public sealed class Api : IDisposable
                 if ((int)res.StatusCode is 301 or 302 or 303 or 307 or 308 && res.Headers.Location is { } next && hop < 5) { at = new Uri(at, next); continue; }
                 if (!res.IsSuccessStatusCode) { Read(req, res, await res.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false)); return; }
                 var size = res.Content.Headers.ContentLength;
+                var d = res.Content.Headers.ContentDisposition;
+                if (((d?.FileNameStar ?? d?.FileName)?.Trim('"').OrNull() ?? Mimes.Ending(res.Content.Headers.ContentType?.MediaType)) is { } called) named?.Invoke(called);
                 await using var from = await res.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
                 var piece = new byte[64 * 1024];
                 long have = 0;

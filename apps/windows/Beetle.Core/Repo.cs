@@ -13,6 +13,9 @@ public sealed class Hub : IDisposable
     public Chats Chats { get; }
     public Outbox Outbox { get; }
     public Mimes Mimes { get; } = new();
+    /// <summary>What the sign-in may use of the carbon's other apps, and where a link leads.</summary>
+    public Access Access { get; }
+    public Openings Openings { get; }
 
     /// <summary>A line for the carbon that comes up for a moment.</summary>
     public event Action<string>? Said;
@@ -30,6 +33,8 @@ public sealed class Hub : IDisposable
         Repo = new Repo(this);
         Chats = new Chats(this);
         Outbox = new Outbox(this);
+        Access = new Access(this);
+        Openings = new Openings(this);
     }
 
     public void Say(string text) => Said?.Invoke(text);

@@ -86,6 +86,38 @@ public class LiveTests
     }
 
     [LiveFact]
+    public void A_ticket_leads_to_the_viewer_once_and_a_file_of_a_chat_opens_there()
+    {
+        using var t = new Temp();
+        Pump.Run(async () =>
+        {
+            using var hub = await SignIn(t);
+            var h = await Silicon(hub, Fresh());
+            using var web = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
+            async Task<string> Lands(string address)
+            {
+                using var r = await web.GetAsync(address.Split('#')[0]);
+                Assert.Equal(302, (int)r.StatusCode);
+                return new Uri(new Uri(LiveFact.At!), r.Headers.Location!.OriginalString).AbsoluteUri;
+            }
+            var sent = (await hub.Api.Upload($"/api/silicons/{h}/chat/upload?account={hub.Session.Current!.AccountId.Enc()}", "text/markdown", "Launch plan.md", new MemoryStream(Encoding.UTF8.GetBytes("# Launch plan"))))["attachment"];
+            var what = Assert.IsType<Leads.Window>(hub.Openings.Of(new Attachment(sent))).What;
+            var visit = new OpenVisit(hub.Api, what);
+            var first = await visit.Address();
+            Assert.Equal(LiveFact.At + "/open/", await Lands(first));
+            // The same one again: spent, and the app takes another.
+            var again = await Lands(first);
+            Assert.True(visit.Again(again), again);
+            Assert.False(visit.Again(await Lands(await visit.Address())));
+            using var page = await web.GetAsync(LiveFact.At + "/open/");
+            Assert.True(page.IsSuccessStatusCode);
+            // And its bytes come to the app by the same address, with its name.
+            var file = await OpenFile.Fetch(hub.Api, LiveFact.At + new Attachment(sent).Url, "", null, t["out"], n => n);
+            Assert.Equal(("Launch plan.md", "# Launch plan"), (Path.GetFileName(file), File.ReadAllText(file)));
+        });
+    }
+
+    [LiveFact]
     public void What_a_silicon_adds_to_its_chat_is_seen_changes_and_hears_a_tap()
     {
         using var t = new Temp();

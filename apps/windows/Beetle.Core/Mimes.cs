@@ -18,6 +18,10 @@ public sealed class Mimes
 
     public static string Of(string name) => By.GetValueOrDefault(Path.GetExtension(name).TrimStart('.')) ?? "application/octet-stream";
 
+    public static bool Knows(string name) => By.ContainsKey(Path.GetExtension(name).TrimStart('.'));
+    /// <summary>".pdf" for "application/pdf"; null for a kind that says nothing.</summary>
+    public static string? Ending(string? mime) => By.FirstOrDefault(x => x.Value.Equals(mime, StringComparison.OrdinalIgnoreCase)).Key is { } e ? "." + e : null;
+
     public static string Kind(string mime) => mime == "image/gif" ? "gif" : mime.StartsWith("image/", StringComparison.Ordinal) ? "image"
         : mime.StartsWith("video/", StringComparison.Ordinal) ? "video" : mime.StartsWith("audio/", StringComparison.Ordinal) ? "audio" : "file";
 

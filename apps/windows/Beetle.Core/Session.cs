@@ -29,6 +29,8 @@ public sealed class Places(string root)
     public string Cache => Made(Path.Combine(Root, "Cache"));
     public string Drafts => Made(Path.Combine(Private, "Drafts"));
     public string Files => Made(Path.Combine(Root, "Files"));
+    /// <summary>What Windows' web view needs a folder for. Beside the rest, and nothing of the carbon's is kept in it.</summary>
+    public string Web => Made(Root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + " web view");
 
     private static string Made(string dir) { Directory.CreateDirectory(dir); return dir; }
 
@@ -126,7 +128,7 @@ public sealed class Prefs
         }
     }
 
-    private static readonly string[] OfTheAccount = ["me", "rail", "features", "inbox_seq", "recording_consent", "ask_key", "desktop_widgets", "rules", "phone"];
+    private static readonly string[] OfTheAccount = ["me", "rail", "features", "inbox_seq", "recording_consent", "ask_key", "desktop_widgets", "rules", "phone", Access.Kept];
     public void ClearForSignOut() { foreach (var k in OfTheAccount) this[k] = J.Null; }
 }
 
