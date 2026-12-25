@@ -33,6 +33,7 @@
     <Content Include="Fonts/Allo-OFL.txt" CopyToOutputDirectory="PreserveNewest" Link="licenses/Allo-OFL.txt" />
     <!-- Beside the program too, for Windows. Not as Content: WPF then looks for the one inside there as well, under its old name. -->
     <None Remove="Assets/**" />
+    <None Include="../../../web/vendor/phosphor/LICENSE" CopyToOutputDirectory="PreserveNewest" Link="licenses/Phosphor-MIT.txt" />
     <None Include="Assets/beetle.ico" CopyToOutputDirectory="PreserveNewest" Link="beetle.ico" />
     <None Include="Assets/beetle.png" CopyToOutputDirectory="PreserveNewest" Link="beetle.png" />
   </ItemGroup>

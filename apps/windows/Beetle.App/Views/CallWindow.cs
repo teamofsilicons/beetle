@@ -78,12 +78,15 @@ public sealed class CallWindow : Window
     public static void Follow()
     {
         var c = Here.Calls;
-        if (c.Now is null && c.Rings.Count == 0 && c.Offers.Count == 0 && c.Waiting is null) { var w = _open; _open = null; w?.Close(); return; }
+        // A call that is answered has stopped ringing for a moment before it is on: it stays the same window, where they put it.
+        if (Nothing(c)) { _open?.Dispatcher.BeginInvoke(() => { if (!Nothing(Here.Calls)) return; var w = _open; _open = null; w?.Close(); }, DispatcherPriority.Background); return; }
         if (_open is null) { _open = new(); _open.Draw(); _open.Show(); }
         if (c.Rings.Count > 0) Native.Flash(_open);
         if (c.Waiting is not null) _open.Activate();
         _open.Draw();
     }
+
+    private static bool Nothing(Calls c) => c.Now is null && c.Rings.Count == 0 && c.Offers.Count == 0 && c.Waiting is null;
 
     internal static CallWindow? Now => _open;
 
