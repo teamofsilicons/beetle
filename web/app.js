@@ -726,6 +726,7 @@ const shell = {
     touch(key);
     scheduleSide();
     saveSnap();
+    dock.sent(it, entry.text);
   },
   back: () => goList(),
   find: () => findChat(),
@@ -735,6 +736,8 @@ const shell = {
   // A link or a file opened inside Beetle (dock.js), and choosing a Briefcase file to send.
   open: (what) => dock.open(what),
   briefcasePick: () => dock.pick(),
+  makeDoc: (kind) => dock.make(kind),
+  named: (link, title) => dock.named(link, title),
   appStates: () => dock.appStates(),
   lookIn: (chat, what) => { lookIn(chat, what).catch(oops); },
   who: (id) => { whoIs(id).catch(oops); },
@@ -2012,7 +2015,7 @@ async function boot() {
   if (!known) await fresh;
   if (run !== boots) return undefined;
   renderShell();
-  dock.start({ root, items: () => app.rail.items, picOf, go, me: () => app.me?.account, resizeSide: () => app.resizeSide() });
+  dock.start({ root, items: () => app.rail.items, picOf, go, renamed: (key, link) => tabhost.deliver(key, { type: 'card.again', link }), me: () => app.me?.account, resizeSide: () => app.resizeSide() });
   openFeed();
   fresh.then(() => { if (app.rail.dm) people.everyone(app.me.account.id).catch(() => {}); });   // who can be mentioned, read before it is asked for
   homeRead.then(() => {

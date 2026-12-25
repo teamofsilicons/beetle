@@ -869,7 +869,7 @@ const AGAIN = new Set(['message', 'message.gone', 'receipt', 'turn.end']);
 // What only the chat on screen may ask for: it acts on the page around it, the clipboard or the
 // keyboard. A chat kept alive out of sight still runs (a silicon's own code too), so it is refused
 // there. Sending and uploading go on: a send begun on screen may finish after the carbon moved on.
-const ON_SCREEN = new Set(['copy', 'settings', 'share', 'chatInfo', 'back', 'find', 'download', 'forward', 'edit', 'deleteMessages', 'inspect', 'react', 'open', 'briefcasePick', 'saveLink', 'pin', 'lookIn', 'camera', 'who']);
+const ON_SCREEN = new Set(['copy', 'settings', 'share', 'chatInfo', 'back', 'find', 'download', 'forward', 'edit', 'deleteMessages', 'inspect', 'react', 'open', 'briefcasePick', 'makeDoc', 'saveLink', 'pin', 'lookIn', 'camera', 'who']);
 
 // "Inspect": one message with everything Beetle and Silicon DM know of it, for finding out why
 // something went the way it did. `shown` is the message as the chat drew it.
@@ -1243,7 +1243,7 @@ function makeTab(shell, box, target) {
       const [css, js, features, glideJs, states] = await Promise.all([asset('/tab/tab.css'), asset('/tab/tab.js'), featuresOnce, asset('/tab/glide.js').catch(() => ''), shell.appStates?.() || {}]);
       const shared = {
         carbon: { id: me.id, name: me.display_name || me.id }, me: { id: me.id, name: me.display_name || me.id, pfp: /^https:\/\//.test(me.pfp_url || '') ? me.pfp_url : null },
-        features: { ...features, briefcase: states.briefcase !== 'denied', maxInline: MAX_INLINE, share: !!shell.share, chatInfo: !!shell.chatInfo, forward: !!features.dm && !!shell.forward }, back: narrow, inset: inset(),
+        features: { ...features, briefcase: states.briefcase !== 'denied', write: states.write === 'allowed', calc: states.calc === 'allowed', maxInline: MAX_INLINE, share: !!shell.share, chatInfo: !!shell.chatInfo, forward: !!features.dm && !!shell.forward }, back: narrow, inset: inset(),
         muted: !!shell.muted?.(key),                       // muted in the list
       };
       if (chat) {
@@ -1752,18 +1752,15 @@ function makeTab(shell, box, target) {
       if (what && typeof what === 'object') return ownMedia(what.media) ? !!shell.open?.({ media: String(what.media), name: String(what.name || ''), mime: String(what.mime || ''), size: Number(what.size) }) : false;
       return !!shell.open?.(String(what || '').slice(0, 4000));
     },
-    // What a link is, for its card: a name, a size, whose it is, a deck's first slide. A chat that
-    // runs the silicon's own code or CSS gets only what the address itself says (it could pass the
-    // rest on).
+    // What a link is, for its card: a name, a size, whose it is. A chat that runs the
+    // silicon's own code or CSS gets only what the address itself says (it could pass the rest on).
     card: async (link) => {
       const u = enc(String(link || '').slice(0, 4000));
       // The silicon's own files are no secret from its own code: those keep their whole card.
       const quick = (ownCode() || frame?.styled || loading?.styled) && !(await ownedHere(link));
-      const c = await api(`/api/open/card?u=${u}${quick ? '&quick=1' : ''}`);
-      if (c?.thumb && !c.file && !quick) {
-        try { const res = await fetch(c.thumb, { credentials: 'same-origin' }); if (res.ok && Number(res.headers.get('content-length') || 0) < 1500000) c.picture = await res.blob(); } catch { /* a card without its picture */ }
-      }
-      return c;
+      const got = await api(`/api/open/card?u=${u}${quick ? '&quick=1' : ''}`);
+      if (!quick) shell.named?.(link, got?.title);
+      return got;
     },
     // A file card's small picture, asked for when the card nears the screen, and its download
     // button (preview.js). The picture is not for a chat that runs the silicon's own code or CSS.
@@ -1773,6 +1770,8 @@ function makeTab(shell, box, target) {
     saveLink: (link) => { if (!pressedHere()) throw new Error('Press Download to download it.'); return cardSave(String(link || '').slice(0, 4000)); },
     // Choosing a Briefcase file to send: answers its link, or null.
     briefcasePick: async () => { if (!pressedHere()) throw new Error('Press Attach first.'); return (await shell.briefcasePick?.()) || null; },
+    // A new document ('write') or sheet ('calc'), opened beside the chat: answers its link.
+    makeDoc: (kind) => { if (!pressedHere()) throw new Error('Press Attach first.'); return shell.makeDoc?.(String(kind)) || null; },
     // Calling whoever the chat is with: only right after a press in it (its Call button, or Enter on
     // a command typed in it), as a voice note.
     // `how`: 'video' for a video call.

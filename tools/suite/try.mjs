@@ -1,11 +1,11 @@
 // Stand-ins to try the viewer against on a developer's machine, with the distance of a real service:
 //
-//   node tools/suite/try.mjs --src <the three repositories> --modules <node_modules> --dir <a folder that becomes Briefcase>
-//        [--port 4890]      Briefcase, Write, Calc and Present listen on this port and the next three
+//   node tools/suite/try.mjs --src <the two repositories> --modules <node_modules> --dir <a folder that becomes Briefcase>
+//        [--port 4890]      Briefcase, Write and Calc listen on this port and the next two
 //        [--delay 120]      milliseconds before each answer    [--rate 3000000]  bytes a second for file bytes
 //
-// Calc is the one its own web app is developed against (silicon-calc/web/mock). Write and Present are here
-// (standins/): enough of each service for its own front end to open, edit live, comment, share and show versions.
+// Calc is the one its own web app is developed against (silicon-calc/web/mock). Write is here
+// (standins/): enough of the service for its own front end to open, edit live, comment, share and show versions.
 // Point a dev Beetle at them with <data>/dev-services.json, which this prints. Nothing here is part of Beetle.
 import fs from "node:fs";
 import http from "node:http";
@@ -80,11 +80,10 @@ const calc = spawn(process.execPath, [path.join(src, "silicon-calc/web/mock/calc
 process.on("exit", () => calc.kill());
 const own = async (name, usual) => {
   const file = new URL(`./standins/${name}.mjs`, import.meta.url);
-  return fs.existsSync(file) ? (await import(file.href)).start({ need, src, publicPort: port + ["briefcase", "write", "calc", "present"].indexOf(name), basic }) : usual;
+  return fs.existsSync(file) ? (await import(file.href)).start({ need, src, publicPort: port + ["briefcase", "write", "calc"].indexOf(name), basic }) : usual;
 };
 await away("briefcase", port, basic.urls.briefcase);
 await away("write", port + 1, await own("write", basic.urls.write));
 await away("calc", port + 2, `http://127.0.0.1:${calcPort}`);
-await away("present", port + 3, await own("present", basic.urls.present));
-console.log(JSON.stringify({ env: { BRIEFCASE_API_URL: `http://127.0.0.1:${port}`, WRITE_API_URL: `http://127.0.0.1:${port + 1}`, CALC_API_URL: `http://127.0.0.1:${port + 2}`, PRESENT_API_URL: `http://127.0.0.1:${port + 3}` }, tokens: { briefcase: "dev-briefcase", write: "dev-write", calc: token, present: "dev-present" } }));
+console.log(JSON.stringify({ env: { BRIEFCASE_API_URL: `http://127.0.0.1:${port}`, WRITE_API_URL: `http://127.0.0.1:${port + 1}`, CALC_API_URL: `http://127.0.0.1:${port + 2}` }, tokens: { briefcase: "dev-briefcase", write: "dev-write", calc: token } }));
 for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, () => process.exit(0));

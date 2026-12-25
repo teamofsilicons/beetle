@@ -1,11 +1,11 @@
-// Stand-ins for Silicon Briefcase, Write, Calc and Present, on this machine, for tests and for a
+// Stand-ins for Silicon Briefcase, Write and Calc, on this machine, for tests and for a
 // developer's Beetle (server/devservices.js). Each keeps to what the real service documents for the
 // routes Beetle uses (docs/open-natively.md) and nothing more. Nothing here runs in the live Beetle.
 //
 //   const s = await start({ dir });   // dir: a folder of files that becomes c:dev's Briefcase drive
-//   s.urls.briefcase | write | calc | present   where each listens (http://127.0.0.1:<port>)
-//   s.asked                                      every request made, newest last
-//   s.state                                      what the stand-ins hold, to look at or change
+//   s.urls.briefcase | write | calc   where each listens (http://127.0.0.1:<port>)
+//   s.asked                           every request made, newest last
+//   s.state                           what the stand-ins hold, to look at or change
 //   await s.close()
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -15,7 +15,7 @@ import zlib from 'node:zlib';
 import { fromMarkdown, pageOf } from './write-doc.js';
 import { toMarkdown } from '../../web/open/write-md.js';
 
-export const TOKENS = { briefcase: 'dev-briefcase', write: 'dev-write', calc: 'dev-calc', present: 'dev-present' };
+export const TOKENS = { briefcase: 'dev-briefcase', write: 'dev-write', calc: 'dev-calc' };
 const SITE = 'https://briefcase.teamofsilicons.com';
 const OWNER = { id: 'c:dev', uuid: '00000000-0000-4000-8000-000000000000', display_name: 'Dev', kind: 'carbon', pfp_url: null };
 const TYPES = { png: 'image/png', jpg: 'image/jpeg', svg: 'image/svg+xml', pdf: 'application/pdf', md: 'text/markdown', txt: 'text/plain', json: 'application/json', mp4: 'video/mp4', mp3: 'audio/mpeg', csv: 'text/csv', html: 'text/html' };
@@ -26,7 +26,7 @@ const refuse = (res, status, code, message = code) => send(res, status, { error:
 const bodyOf = (req) => new Promise((ok) => { const parts = []; req.on('data', (c) => parts.push(c)); req.on('end', () => { try { ok(JSON.parse(Buffer.concat(parts).toString('utf8') || '{}')); } catch { ok({}); } }); });
 const bearer = (req) => (/^Bearer (.+)$/.exec(req.headers.authorization || '') || [])[1] || '';
 
-// A picture with nothing but colour, for a slide.
+// A picture with nothing but colour.
 export function png(w, h, [r, g, b]) {
   const raw = Buffer.alloc((w * 3 + 1) * h);
   for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) { const edge = x < 12 || y < 12 || x >= w - 12 || y >= h - 12; raw.set(edge ? [255, 255, 255] : [r, g, b], y * (w * 3 + 1) + 1 + x * 3); }
@@ -305,52 +305,6 @@ function calc(state, asked) {
   };
 }
 
-// ---------- Present ----------
-const COLOURS = [[52, 96, 240], [13, 184, 121], [244, 129, 32], [119, 71, 255], [237, 78, 157], [5, 98, 239]];
-function present(state, asked) {
-  return async (req, res) => {
-    const u = new URL(req.url, 'http://present.test');
-    const parts = u.pathname.split('/').filter(Boolean);
-    asked.push({ app: 'present', method: req.method, path: u.pathname, query: u.search, auth: req.headers.authorization || '', key: req.headers['idempotency-key'] || '' });
-    const signed = bearer(req) === TOKENS.present;
-    const acct = (id, name) => ({ uuid: uuidOf(id), id, kind: 'carbon', displayName: name, pfp: null });
-    if (parts[0] !== 'v1') return refuse(res, 404, 'not_found');
-    if (parts[1] === 'presentations') {
-      const p = state.presentations.get(parts[2]);
-      if (!p) return refuse(res, 404, 'presentation_not_found');
-      const d = state.decks.get(p.deck);
-      // The presenter moves on every few seconds, so a follower has something to follow.
-      const i = p.fixed ?? Math.floor((Date.now() - p.started) / 4000) % d.slides.length;
-      return send(res, 200, { id: p.id, deck: p.deck, presenter: acct('c:ana', 'Ana'), slide: d.slides[i].id, slideNumber: i + 1, step: 0, startedAt: new Date(p.started).toISOString(), endedAt: p.ended ? new Date().toISOString() : null, followUrl: `https://present.teamofsilicons.com/p/${p.id}` });
-    }
-    if (parts[1] !== 'decks') return refuse(res, 404, 'not_found');
-    const d = state.decks.get(parts[2]);
-    if (!d || (!signed && d.publicMode === 'off')) return signed ? refuse(res, 404, 'deck_not_found') : refuse(res, 401, 'sign_in_required');
-    if (parts.length === 3) return send(res, 200, { id: d.id, title: d.title, owner: acct('c:dev', 'Dev'), publicMode: d.publicMode, role: signed ? d.role : 'viewer', version: d.version, link: `https://present.teamofsilicons.com/decks/${d.id}` });
-    if (parts[3] === 'content') return send(res, 200, { id: d.id, title: d.title, version: d.version, size: { width: 1920, height: 1080 }, slides: d.slides.map((s) => ({ id: s.id, notes: s.notes, skipped: false, elements: [] })) });
-    if (parts[3] === 'slides' && parts[5] === 'render') {
-      const i = d.slides.findIndex((s) => s.id === parts[4]);
-      if (i < 0) return refuse(res, 404, 'slide_not_found');
-      const w = Math.max(160, Math.min(1920, Number(u.searchParams.get('width')) || 1920));
-      const body = png(w, Math.round(w * 9 / 16), COLOURS[i % COLOURS.length]);
-      res.writeHead(200, { 'Content-Type': 'image/png', 'Content-Length': String(body.length) });
-      return res.end(body);
-    }
-    if (parts[3] === 'export') { res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Disposition': `attachment; filename="${d.title}.${u.searchParams.get('format')}"` }); return res.end('deck'); }
-    if (!signed) return refuse(res, 401, 'sign_in_required');
-    if (parts[3] === 'access') {
-      if (req.method === 'GET') return send(res, 200, { owner: acct('c:dev', 'Dev'), publicMode: d.publicMode, role: d.role, members: d.members });
-      if (req.method === 'POST') { const b = await bodyOf(req); const a = acct(b.to, b.to.split(':')[1] || b.to); d.members.push({ member: a.uuid, account: a, email: null, pending: false, role: b.role, via: null }); return send(res, 201, { ok: true }); }
-      const at = d.members.findIndex((m) => m.member === parts[4]);
-      if (at < 0) return refuse(res, 404, 'not_found');
-      if (req.method === 'PATCH') { d.members[at].role = (await bodyOf(req)).role; return send(res, 200, d.members[at]); }
-      if (req.method === 'DELETE') { d.members.splice(at, 1); res.writeHead(204); return res.end(); }
-    }
-    if (parts[3] === 'public' && req.method === 'PUT') { d.publicMode = (await bodyOf(req)).mode || 'off'; return send(res, 200, { publicMode: d.publicMode }); }
-    return refuse(res, 404, 'not_found');
-  };
-}
-
 // What the stand-ins start with.
 function fresh() {
   const cells = new Map(Object.entries({ A1: 'Item', B1: 'Qty', C1: 'Price', D1: 'Total', A2: 'Pens', B2: '12', C2: '1.5', D2: '=B2*C2', A3: 'Paper', B3: '5', C3: '4.25', D3: '=B3*C3', A4: 'Ink', B4: '2', C4: '19.99', D4: '=B4*C4', A6: 'Sum', D6: '=SUM(D2:D4)' }));
@@ -362,15 +316,13 @@ function fresh() {
       ['d_private1', { id: 'd_private1', title: 'Private', role: 'owner', public_access: 'none', seq: 1, members: [], markdown: 'secret\n' }],
     ]),
     sheets: new Map([['k3j9xq2mpa7d', { id: 'k3j9xq2mpa7d', title: 'Orders', role: 'editor', version: 4, public: { enabled: false, access: 'view' }, members: [], invites: [], tabs: [{ id: 1, name: 'Orders', cells, merges: [] }, { id: 2, name: 'Empty', cells: new Map(), merges: [] }] }]]),
-    decks: new Map([['dk7Hq2mP9xRt', { id: 'dk7Hq2mP9xRt', title: 'Quarterly review', role: 'owner', publicMode: 'off', version: 3, members: [], slides: ['s_aaa111', 's_bbb222', 's_ccc333', 's_ddd444', 's_eee555'].map((id, i) => ({ id, notes: i === 0 ? 'Welcome everyone.' : '' })) }]]),
-    presentations: new Map([['pr8Kq2mP9xRt', { id: 'pr8Kq2mP9xRt', deck: 'dk7Hq2mP9xRt', started: Date.now(), ended: false }]]),
   };
 }
 
 export async function start({ dir, ports = {} } = {}) {
   const state = fresh();
   const asked = [];
-  const made = { briefcase: briefcase(dir, state, asked), write: write(state, asked), calc: calc(state, asked), present: present(state, asked) };
+  const made = { briefcase: briefcase(dir, state, asked), write: write(state, asked), calc: calc(state, asked) };
   const servers = {};
   const urls = {};
   for (const [name, handler] of Object.entries(made)) {

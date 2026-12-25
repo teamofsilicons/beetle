@@ -3,7 +3,7 @@
 // does). It has no imports, so both can load it.
 //
 //   classify(link, sites) -> {
-//     kind: 'briefcase' | 'write' | 'calc' | 'present' | 'ring' | 'dm' | 'beetle' | 'file' | 'page',
+//     kind: 'briefcase' | 'write' | 'calc' | 'ring' | 'dm' | 'beetle' | 'file' | 'page',
 //     web,            the address to open on the real site (always an http(s) address)
 //     name,           what to call it before anything else is known
 //     ...             what its kind adds (below)
@@ -16,7 +16,6 @@ export const DEFAULT_SITES = {
   briefcaseApi: 'https://api.briefcase.teamofsilicons.com',
   write: 'https://write.teamofsilicons.com',
   calc: 'https://calc.teamofsilicons.com',
-  present: 'https://present.teamofsilicons.com',
   ring: 'https://ring.teamofsilicons.com',
   dm: 'https://dm.teamofsilicons.com',
   beetle: '',
@@ -85,15 +84,14 @@ function briefcase(u, sites) {
   return null;
 }
 
-// Write, Calc and Present name a thing by an id in the path:
-//   Write    /d/<d_…>                                   a document
-//   Calc     /s/<id>[/c/<copy>][?tab=&version=]         a sheet, or a copy of one
-//   Present  /decks/<id>[/present|/presenter|/history]  a deck;  /p/<id>  a live presentation to follow
-// Anything else on those sites is a page of the app itself.
+// Write and Calc name a thing by an id in the path:
+//   Write  /d/<d_…>                            a document
+//   Calc   /s/<id>[/c/<copy>][?tab=&version=]  a sheet, or a copy of one
+// Anything else on those sites is a page of the app itself. (A Present link is a page like any
+// other on the web: it opens Present's website.)
 const SUITE = {
   write: { doc: 'd', word: 'Document' },
   calc: { doc: 's', word: 'Sheet' },
-  present: { doc: 'decks', live: 'p', word: 'Deck' },
 };
 const SUITE_ID = /^[A-Za-z0-9_-]{4,80}$/;
 function suite(app, u) {
@@ -110,14 +108,8 @@ function suite(app, u) {
       const tab = u.searchParams.get('tab') || '';
       if (/^\d{1,9}$/.test(tab)) more.tab = Number(tab);
     }
-    if (app === 'present') {
-      const slide = u.searchParams.get('slide') || '';
-      if (SUITE_ID.test(slide)) more.slide = slide;
-      if (parts[2] === 'present') more.play = true;
-    }
     return { ...base, id, what: 'doc', name: shape.word, ...more };
   }
-  if (shape.live && head === shape.live) return { ...base, id, what: 'live', name: 'Presentation' };
   return base;
 }
 
@@ -159,7 +151,7 @@ export function classify(link, sites = sitesFrom()) {
   if (u.origin === sites.briefcase || u.origin === sites.briefcaseApi) {
     return briefcase(u, sites) || { kind: 'page', web: u.href, name: 'Silicon Briefcase' };
   }
-  for (const app of ['write', 'calc', 'present']) if (u.origin === sites[app]) return suite(app, u);
+  for (const app of ['write', 'calc']) if (u.origin === sites[app]) return suite(app, u);
   if (u.origin === sites.ring) return ring(u);
   if (u.origin === sites.dm) return dm(u);
   // A file somewhere on the web, told by its ending.
@@ -171,16 +163,14 @@ export function classify(link, sites = sitesFrom()) {
 }
 
 // What a click on it does in Beetle:
-//   'viewer'  it opens in the viewer, beside the chat (files, Briefcase, Write)
-//   'window'  it opens in the viewer as a window of its own (Calc, Present: they are wide)
+//   'viewer'  it opens in the viewer, beside the chat (files, Briefcase, Write, Calc)
 //   'chat'    it is a chat or an invitation, opened in Beetle
 //   'call'    it is a Ring call, joined in Beetle
 //   'web'     it is opened where it lives, in a new tab
 export function opensAs(c) {
   if (!c) return 'web';
   if (c.kind === 'briefcase' || c.kind === 'file') return 'viewer';
-  if (c.kind === 'write') return c.what === 'doc' ? 'viewer' : 'web';
-  if (c.kind === 'calc' || c.kind === 'present') return c.what === 'doc' || c.what === 'live' ? 'window' : 'web';
+  if (c.kind === 'write' || c.kind === 'calc') return c.what === 'doc' ? 'viewer' : 'web';
   if (c.kind === 'dm') return c.what === 'home' ? 'web' : 'chat';
   if (c.kind === 'beetle') return 'chat';
   if (c.kind === 'ring') return c.what === 'call' ? 'call' : 'web';
@@ -188,4 +178,4 @@ export function opensAs(c) {
 }
 
 // The real site's name, for "Open in …".
-export const SITE_NAMES = { briefcase: 'Briefcase', write: 'Write', calc: 'Calc', present: 'Present', ring: 'Ring', dm: 'Silicon DM', beetle: 'Beetle' };
+export const SITE_NAMES = { briefcase: 'Briefcase', write: 'Write', calc: 'Calc', ring: 'Ring', dm: 'Silicon DM', beetle: 'Beetle' };

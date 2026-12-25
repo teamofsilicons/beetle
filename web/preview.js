@@ -12,6 +12,7 @@
 // Anything else, anything too big, and anything that fails keeps its icon.
 
 import { files, answerPart, warmKind, sparing, WARM_MOST } from './open/files.js';
+import { FILES as SUITE } from './open/suite-files.js';
 
 const SIDE = 144;                          // pixels a side; a card shows it at 40, sharp on any screen
 const MOST = { image: 20e6, svg: 2e6, pdf: 150e6 };
@@ -232,6 +233,9 @@ export function cardPreview(link) {
 let warming = 0;
 export async function cardWarm(link) {
   if (sparing() || warming >= 2) return;
+  // Write and Calc: their front end is the slow part of opening one the first time.
+  const app = /^https:\/\/(write|calc)\./.exec(link)?.[1];
+  if (app && SUITE[app]) { for (const href of Object.values(SUITE[app])) if (!document.querySelector(`link[href="${href}"]`)) document.head.append(Object.assign(document.createElement('link'), { rel: 'prefetch', href })); return; }
   const c = await cardOf(link).catch(() => null);
   if (c?.kind !== 'briefcase' || !c.file || c.needs || c.missing || c.access) return;
   warmKind(c.file.kind);

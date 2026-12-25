@@ -1,0 +1,54 @@
+
+/* ---------- in Beetle (tools/suite/css/calc/editor.css), after Calc's own editor.module.css ----------
+   One bar (bar.module.css), the formula line, the cells, the tabs. What the viewer draws while a sheet
+   opens (web/open/open.css, .op-soon.calc) has the same measures: change them together. */
+.editor { grid-template-rows: auto auto auto minmax(0, 1fr) auto; }
+.editor > header { order: -1; }
+.banner { min-height: 40px; padding: 4px 12px; font-size: 13.5px; background: var(--accent-subtle); color: var(--accent-ink); border-bottom-color: var(--border); }
+
+.formulaBar { height: 32px; border-bottom-color: var(--border); }
+.nameBox { width: 92px; padding: 0 10px 0 14px; font: 500 13px/1 var(--font-body); border-right-color: var(--border); }
+.fx { padding: 0 2px 0 10px; border-right: 0; font: italic 500 13px/1 var(--font-body); color: var(--text-faint); }
+.formulaInput { padding: 7px 10px 0 8px; font-size: 13px; }
+.barSuggestions { left: 92px; border-radius: var(--radius-container); }
+.barSuggestion { border-radius: var(--radius-control); }
+
+.iconButton { border-radius: var(--radius-control); color: var(--text-secondary); }
+.side { width: 340px; border-left-color: var(--border); background: var(--surface); }
+.sideHead { min-height: 48px; padding: 0 8px 0 16px; border-bottom-color: var(--border); }
+.sideTitle { font-size: 15px; font-weight: 600; }
+
+.tabBar { height: 40px; padding: 0 8px; gap: 4px; border-top-color: var(--border); background: var(--background); }
+.tabBar .iconButton { width: 30px; height: 30px; }
+.tabs { gap: 2px; scrollbar-width: none; }
+.tabs::-webkit-scrollbar { display: none; }
+.tabItem { height: 30px; max-width: 220px; }
+.tab { padding: 0 10px; font-size: 13.5px; border-color: transparent; border-radius: var(--radius-control); }
+.tabItem[data-selected] { --sq-fill: var(--accent-subtle); --sq-stroke: transparent; color: var(--accent-ink); }
+.tabItem[data-selected] .tab { box-shadow: none; }
+.tabChevron { width: 11px; height: 11px; color: inherit; }
+.tabItem:not([data-selected]) .tabChevron { display: none; }     /* a press opens the tab; pressed again, what can be done with it */
+.tabColor { left: 8px; right: 8px; bottom: 0; height: 2px; border-radius: 1px; }
+.tabRename { font: 500 13.5px/1 var(--font-body); }
+.summary { padding-left: 10px; font-size: 12.5px; max-width: 60%; }
+
+.chart { box-shadow: var(--shadow-resting); }
+.chartTitle { font-size: 13.5px; font-weight: 600; }
+.chartLegend i { border-radius: 50%; }
+.cartesian svg { font-family: var(--font-body); }
+
+@media (hover: none), (pointer: coarse) {
+  .tabBar { height: 48px; }
+  .tabItem, .tabBar .iconButton { height: 38px; }
+  .tabBar .iconButton { width: 38px; }
+}
+@media (max-width: 720px) {
+  .side { width: min(100%, 340px); }
+  .nameBox { width: 72px; padding: 0 6px 0 12px; }
+  .barSuggestions { left: 8px; max-width: calc(100% - 16px); }
+  .summary { display: block; }
+}
+@media (max-width: 520px) {
+  .side { inset: auto 0 0; width: auto; height: min(62%, 480px); border: 1px solid var(--border); border-bottom: 0; border-radius: var(--radius-overlay) var(--radius-overlay) 0 0; }
+  .summary { max-width: 45%; }
+}

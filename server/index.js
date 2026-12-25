@@ -653,7 +653,7 @@ registerChat(on);
 registerSocial(on);
 registerOpen(on);
 registerAccess(on);
-registerSuite(on);                // Write's, Calc's and Present's own front ends ask their APIs here
+registerSuite(on);                // Write's and Calc's own front ends ask their APIs here
 registerDefaults(on, withDeployment);      // what every new silicon starts with, for this Beetle's owners
 rail.register(on);                // the carbon's list of chats
 feed.register(on);                // the live feed of their pages, and typing
@@ -752,8 +752,8 @@ function serveStatic(req, res, pathname) {
     'Referrer-Policy': 'same-origin',
     // The shell may only be framed by itself; silicon tabs are sandboxed frames inside it.
     // The viewer's stage draws files from strangers: it is sandboxed here too, whatever frames it
-    // (a developer's Beetle leaves this to the frame's own sandbox attribute). So are the empty pages
-    // a sheet's JavaScript and a slide's HTML run in (web/open/sandbox, Calc's and Present's own).
+    // (a developer's Beetle leaves this to the frame's own sandbox attribute). So is the empty page a
+    // sheet's JavaScript runs in (web/open/sandbox, Calc's own).
     'Content-Security-Policy': (rel === '/open/stage.html' || rel.startsWith('/open/sandbox/')) && !config.dev ? "sandbox allow-scripts; frame-ancestors 'self'" : "frame-ancestors 'self'",
   });
 }

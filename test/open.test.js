@@ -1,5 +1,5 @@
 // Opening things inside Beetle, on the server: a link's card, a file's bytes, Briefcase (browse,
-// share, "anyone with the link"), Write, Calc and Present (read, edit, share), and the one-use link
+// share, "anyone with the link"), Write and Calc (read, edit, share), and the one-use link
 // a phone app's web view signs in with. Against stand-ins for the four services
 // (test/standins/services.js), as the dev carbon with a token for each.
 //   node --test test/open.test.js
@@ -18,7 +18,6 @@ const B = 'https://briefcase.teamofsilicons.com/c:dev';
 const DOC = 'https://write.teamofsilicons.com/d/d_plan2026';
 const SHEET = 'https://calc.teamofsilicons.com/s/k3j9xq2mpa7d';
 const DECK = 'https://present.teamofsilicons.com/decks/dk7Hq2mP9xRt';
-const LIVE = 'https://present.teamofsilicons.com/p/pr8Kq2mP9xRt';
 
 // A photograph as a camera writes it: over 3 MB, with a small picture of itself inside (Exif).
 const SMALL = Buffer.concat([Buffer.from([0xff, 0xd8]), Buffer.alloc(200, 7), Buffer.from([0xff, 0xd9])]);
@@ -67,9 +66,8 @@ before(async () => {
     BRIEFCASE_API_URL: standins.urls.briefcase,
     WRITE_API_URL: standins.urls.write,
     CALC_API_URL: standins.urls.calc,
-    PRESENT_API_URL: standins.urls.present,
   });
-  for (const k of ['BRIEFCASE_WEB_URL', 'WRITE_URL', 'CALC_URL', 'PRESENT_URL', 'BEETLE_DEV']) delete process.env[k];
+  for (const k of ['BRIEFCASE_WEB_URL', 'WRITE_URL', 'CALC_URL', 'BEETLE_DEV']) delete process.env[k];
   ({ config } = await import('../server/config.js'));
   open = await import('../server/open.js');
   briefcase = await import('../server/briefcase.js');
@@ -316,14 +314,22 @@ test('a file that isn’t there is a card that says so, not an error', async () 
   assert.equal(c.download, undefined, 'there is nothing to download');
 });
 
-test('cards for a Write document, a Calc sheet and a Present deck carry their titles', async () => {
+test('cards for a Write document and a Calc sheet carry their titles', async () => {
   const doc = await open.card(ME, DOC);
   assert.deepEqual([doc.kind, doc.how, doc.title], ['write', 'viewer', 'Launch plan']);
   const sheet = await open.card(ME, SHEET);
-  assert.deepEqual([sheet.kind, sheet.how, sheet.title], ['calc', 'window', 'Orders']);
-  const deck = await open.card(ME, DECK);
-  assert.deepEqual([deck.kind, deck.how, deck.title], ['present', 'window', 'Quarterly review']);
-  assert.match(deck.thumb, /^\/api\/open\/doc\/asset\?/);
+  assert.deepEqual([sheet.kind, sheet.how, sheet.title], ['calc', 'viewer', 'Orders']);
+});
+
+test('a Present link is a page on the web to every version of the apps: its own website, no card, no sign-in, no error', async () => {
+  const asked = standins.asked.length;
+  for (const link of [DECK, `${DECK}/present`, 'https://present.teamofsilicons.com/p/pr8Kq2mP9xRt']) {
+    const c = await open.card(ME, link);
+    assert.deepEqual([c.kind, c.how, c.web], ['page', 'web', link]);
+    // An installed app takes any of these for something to sign in for, or to draw.
+    assert.deepEqual([c.access, c.needs, c.missing, c.thumb, c.file], [undefined, undefined, undefined, undefined, undefined]);
+  }
+  assert.equal(standins.asked.length, asked, 'nothing is asked of any app');
 });
 
 test('cards for the web: a file by its ending, a page as a page, and nothing for what is no link', async () => {
@@ -422,7 +428,7 @@ test('“anyone with the link”: off, a private file needs the sign-in; on, any
   assert.equal((await briefcase.access(ME, entry.id)).link.on, false);
 });
 
-// ---------- Write, Calc, Present ----------
+// ---------- Write, Calc ----------
 
 test('a Write document is read as Markdown, and saved back with the version it was read at', async () => {
   const d = await suite.read(ME, target(DOC));
@@ -497,37 +503,16 @@ test('a Calc sheet is read as cells with their formulas, and a cell can be chang
   assert.equal(again.tab.cells.find((x) => x.r === 1 && x.c === 3).t, '30');
 });
 
-test('a Present deck is its slides as pictures; a live one says which slide is up', async () => {
-  const d = await suite.read(ME, target(DECK));
-  assert.equal(d.kind, 'present');
-  assert.equal(d.slides.length, 5);
-  assert.match(d.slides[0].src, /^\/api\/open\/doc\/asset\?/);
-  const name = new URL(d.slides[0].src, 'http://x').searchParams.get('a');
-  const pic = await fetch(`${base}/asset?u=${encodeURIComponent(DECK)}&name=${encodeURIComponent(name)}`);
-  assert.equal(pic.status, 200);
-  assert.match(pic.headers.get('content-type'), /^image\//);
-  assert.equal(pic.headers.get('x-content-type-options'), 'nosniff');
-  await pic.arrayBuffer();
-  standins.state.presentations.get('pr8Kq2mP9xRt').fixed = 2;          // the presenter is on the third slide
-  const live = await suite.read(ME, target(LIVE), { state: '1' });
-  assert.equal(live.live.slide, 's_ccc333');
-  assert.equal(live.live.ended, false);
-});
-
 test('an asset’s name can’t be used to reach anything else on the service', async () => {
-  for (const name of ['../../decks', 'slide:../x:640', 'slide:a/b:640', 'export:exe', 'asset:1', '']) {
-    const res = await fetch(`${base}/asset?u=${encodeURIComponent(DECK)}&name=${encodeURIComponent(name)}`);
+  for (const name of ['../../docs', 'slide:a:640', 'export:exe', 'asset:1', 'asset:../d_private1', '']) {
+    const res = await fetch(`${base}/asset?u=${encodeURIComponent(DOC)}&name=${encodeURIComponent(name)}`);
     assert.ok(res.status >= 400 && res.status < 500, `${name} -> ${res.status}`);
     await res.arrayBuffer();
   }
-  // A slide is never asked for wider than a screen needs.
-  const wide = await fetch(`${base}/asset?u=${encodeURIComponent(DECK)}&name=${encodeURIComponent('slide:s_aaa111:99999')}`);
-  await wide.arrayBuffer();
-  assert.match(standins.asked.filter((r) => r.app === 'present').pop().query, /width=1920\b/);
 });
 
 test('sharing is one shape for every service: people, levels, and the link', async () => {
-  for (const link of [DOC, SHEET, DECK]) {
+  for (const link of [DOC, SHEET]) {
     const c = target(link);
     const a = await suite.access(ME, c);
     assert.ok(Array.isArray(a.shares), link);

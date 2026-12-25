@@ -1,20 +1,19 @@
 // Starts one of the suite's own front ends in its frame: who is signed in and where the app's site is
-// come from the viewer around it (open.js), or from Beetle when the page stands alone (Present's
-// presenter window).
+// come from the viewer around it (open.js), or from Beetle when the page stands alone.
 import { FILES } from '../suite-files.js';
 
-const app = /\/(calc|write|present)\.html$/.exec(location.pathname)?.[1];
+const app = /\/(calc|write)\.html$/.exec(location.pathname)?.[1];
 const holder = window.parent !== window ? window.parent : null;
 const json = (path) => fetch(path, { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
 
 function given() {
-  try { return holder?.beetleOpen?.suite?.(app) || null; } catch { return null; }      // another origin holds it: it gets nothing
+  try { return holder?.beetleOpen?.suite?.(app, window) || null; } catch { return null; }      // another origin holds it: it gets nothing
 }
 async function setting() {
   const got = given();
   if (got) return got;
   const [me, sites] = await Promise.all([json('/api/me'), json('/api/open/sites')]);
-  return { me: me?.account || null, site: sites?.sites?.[app] || `https://${app}.teamofsilicons.com`, theme: 'light', bare: false };
+  return { me: me?.account || null, site: sites?.sites?.[app] || `https://${app}.teamofsilicons.com`, theme: 'light', bare: false, alone: true };
 }
 
 function tell(type, more = {}) {
@@ -36,23 +35,23 @@ document.head.append(Object.assign(document.createElement('link'), { rel: 'modul
   const page = document.documentElement;
   page.dataset.js = '';
   page.dataset.app = app;
-  // Only Write has a dark side of its own. What was picked in Write's own Appearance menu stays; else it follows Beetle.
-  const picked = () => { try { const t = localStorage.getItem('write.theme'); return ['light', 'dark', 'system'].includes(t) ? t : null; } catch { return null; } };
+  // It is light or dark as Beetle around it is. Only Write has a dark side of its own.
+  const dark = matchMedia('(prefers-color-scheme: dark)');
+  let want = 'light';
   const paint = (t) => {
-    const want = app === 'write' ? picked() || (t === 'dark' || t === 'light' ? t : t === 'auto' ? 'system' : 'light') : 'light';
-    page.dataset.theme = want === 'system' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : want;
-    page.dataset.themePreference = want;
+    want = app === 'write' && ['dark', 'auto'].includes(t) ? t : 'light';
+    page.dataset.theme = want === 'dark' || (want === 'auto' && dark.matches) ? 'dark' : 'light';
+    page.dataset.themePreference = page.dataset.theme;
     page.style.colorScheme = page.dataset.theme;
   };
   paint(s.theme);
+  dark.addEventListener('change', () => paint(want));
   window.beetleSuiteTheme = paint;
-  // Beetle's buttons over the end of the app's bar are drawn for what is under them.
-  if (app === 'write') { const say = () => tell('theme', { theme: page.dataset.theme }); say(); new MutationObserver(say).observe(page, { attributes: true, attributeFilter: ['data-theme'] }); }
   page.classList.toggle('bare', !!s.bare);
   page.classList.toggle('framed', !!holder);
   if (s.bare) phoneDownloads();
   window.beetleSuite = {
-    app, site: s.site, bare: !!s.bare, theme: page.dataset.theme, tell,
+    app, site: s.site, bare: !!s.bare, fresh: !!s.fresh, alone: !!s.alone, theme: page.dataset.theme, tell,
     me: a ? { uuid: a.uuid || a.id, id: a.id, kind: a.kind === 'silicon' ? 'silicon' : 'carbon', display_name: a.display_name || a.id, pfp_url: a.pfp_url || null, custodian: null } : null,
   };
   try {
@@ -70,3 +69,10 @@ function phoneDownloads() {
 
 // What a page inside the frame does with the keys the viewer listens to.
 window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !e.defaultPrevented && holder && !document.fullscreenElement && document.activeElement === document.body && !document.querySelector('[role="dialog"], [role="menu"], [role="listbox"]')) tell('escape'); });
+
+// Someone is at it: the viewer around it hears no input in here, and passes it on (open.js, web/here.js).
+if (holder) {
+  let usedAt = 0;
+  const used = () => { if (Date.now() - usedAt < 5000) return; usedAt = Date.now(); tell('used'); };
+  for (const name of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart']) window.addEventListener(name, used, { passive: true, capture: true });
+}

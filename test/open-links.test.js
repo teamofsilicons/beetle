@@ -32,17 +32,22 @@ test('a Briefcase address is a file or a folder of a drive', () => {
   assert.equal(of('https://briefcase.teamofsilicons.com/settings').kind, 'page');
 });
 
-test('Write, Calc and Present documents, and where each opens', () => {
+test('Write and Calc documents open beside the chat', () => {
   const doc = of('https://write.teamofsilicons.com/d/d_plan2026');
   assert.deepEqual([doc.kind, doc.what, doc.id, opensAs(doc)], ['write', 'doc', 'd_plan2026', 'viewer']);
   const sheet = of('https://calc.teamofsilicons.com/s/k3j9xq2mpa7d');
-  assert.deepEqual([sheet.kind, sheet.what, sheet.id, opensAs(sheet)], ['calc', 'doc', 'k3j9xq2mpa7d', 'window']);
-  const deck = of('https://present.teamofsilicons.com/decks/dk7Hq2mP9xRt');
-  assert.deepEqual([deck.kind, deck.what, deck.id, opensAs(deck)], ['present', 'doc', 'dk7Hq2mP9xRt', 'window']);
-  const live = of('https://present.teamofsilicons.com/p/pr8Kq2mP9xRt');
-  assert.deepEqual([live.kind, live.what, opensAs(live)], ['present', 'live', 'window']);
+  assert.deepEqual([sheet.kind, sheet.what, sheet.id, opensAs(sheet)], ['calc', 'doc', 'k3j9xq2mpa7d', 'viewer']);
   // The services' front pages open where they live.
   for (const home of ['https://write.teamofsilicons.com/', 'https://ring.teamofsilicons.com/', 'https://dm.teamofsilicons.com/']) assert.equal(opensAs(of(home)), 'web');
+});
+
+test('a Present link is a page on the web, whatever it points at', () => {
+  for (const link of ['https://present.teamofsilicons.com/', 'https://present.teamofsilicons.com/decks/dk7Hq2mP9xRt', 'https://present.teamofsilicons.com/decks/dk7Hq2mP9xRt/present', 'https://present.teamofsilicons.com/p/pr8Kq2mP9xRt']) {
+    const c = of(link);
+    assert.deepEqual([c.kind, c.web, opensAs(c)], ['page', link, 'web']);
+  }
+  // A PowerPoint file is a file like any other: that has nothing to do with Present.
+  assert.equal(opensAs(of('https://example.com/a/deck.pptx')), 'viewer');
 });
 
 test('a link to this Beetle is a chat, opened here', () => {

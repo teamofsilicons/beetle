@@ -1,5 +1,5 @@
 // Opening things inside Beetle (server/open.js): a link's card, a file's bytes, Briefcase, and
-// Write, Calc and Present. `on` is index.js's route table; a handler gets
+// Write and Calc. `on` is index.js's route table; a handler gets
 // { req, res, params, query, body, session, origin, secure }. All of it is the signed-in carbon's.
 import { config } from './config.js';
 import * as open from './open.js';
@@ -28,9 +28,9 @@ export default function register(on) {
   on('GET', '/api/open/sites', async ({ session, origin }) => ({
     sites: open.sitesFor(origin),
     // What this sign-in was asked and allowed (access.js); nothing is asked of the apps here.
-    access: Object.fromEntries(['briefcase', 'write', 'calc', 'present'].map((app) => [app, apps.granted(session, app)])),
+    access: Object.fromEntries(['briefcase', 'write', 'calc'].map((app) => [app, apps.granted(session, app)])),
     briefcase: await briefcase.available(session),
-    write: await suite.available(session, 'write'), calc: await suite.available(session, 'calc'), present: await suite.available(session, 'present'),
+    write: await suite.available(session, 'write'), calc: await suite.available(session, 'calc'),
   }));
 
   // ---------- a file's bytes ----------
@@ -63,12 +63,12 @@ export default function register(on) {
     return { signedIn: true, drives, shared: stamped(session, shared.items), site: briefcase.sites.web };
   });
   on('GET', '/api/open/briefcase/search', async ({ session, query }) => { const got = await briefcase.search(session, query.q); return { ...got, items: stamped(session, got.items) }; });
-  // Who may open something (a Briefcase entry, a document, a sheet, a deck), and its "anyone with
+  // Who may open something (a Briefcase entry, a document, a sheet), and its "anyone with
   // the link" setting. The same shape for all: { shares, link, levels, linkLevels, can }.
   const target = async (session, u, origin) => {
     const c = open.understand(u, origin);
     if (c.kind === 'briefcase') return { c, entry: (await briefcase.stat(session, c)).id };
-    if (['write', 'calc', 'present'].includes(c.kind) && c.what === 'doc') return { c };
+    if (['write', 'calc'].includes(c.kind) && c.what === 'doc') return { c };
     throw bad('Beetle can’t share that from here.');
   };
   const BRIEFCASE_LEVELS = { levels: ['view', 'edit', 'add', 'full'], linkLevels: ['view'] };
@@ -99,17 +99,17 @@ export default function register(on) {
     return { ...link, level: 'view', url: link.url || t.c.web };
   });
 
-  // ---------- Write, Calc, Present ----------
-  // A document, a sheet or a deck, as the viewer draws it: see suite.js read().
+  // ---------- Write, Calc ----------
+  // A document or a sheet, as the viewer draws it: see suite.js read().
   on('GET', '/api/open/doc', ({ session, query, origin }) => {
     const c = open.understand(linkOf(query), origin);
-    if (!['write', 'calc', 'present'].includes(c.kind)) throw bad('That is not a document Beetle can open.');
+    if (!['write', 'calc'].includes(c.kind)) throw bad('That is not a document Beetle can open.');
     return suite.read(session, c, query);
   });
-  // One picture of it (a slide, a picture in a document), by the name read() gave.
+  // One picture or file of it, by its name: see suite.js asset().
   on('GET', '/api/open/doc/asset', ({ session, query, req, res, origin }) => {
     const c = open.understand(linkOf(query), origin);
-    if (!['write', 'calc', 'present'].includes(c.kind)) throw bad('That is not a document Beetle can open.');
+    if (!['write', 'calc'].includes(c.kind)) throw bad('That is not a document Beetle can open.');
     return suite.asset(session, c, String(query.a || ''), req, res);
   }, { raw: true });
   // A change to it: Write { u, markdown, seq } or { u, title }, Calc { u, tab, cells, version }. See suite.js edit().

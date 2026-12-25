@@ -1,0 +1,56 @@
+
+/* new: styleMenu */
+/* ---------- in Beetle (tools/suite/css/write/doc.css), after Write's own doc.module.css ----------
+   One bar (bar.module.css) and the text right under it. What the viewer draws while a document opens
+   (web/open/open.css, .op-soon) has the same measures: change them together. */
+.page { --doc-bar-height: 48px; --doc-width: 700px; --gutter: clamp(22px, 4vw, 32px); --panel-width: 340px; }
+.page[data-formatting="open"] { --doc-tools-height: 0px; }
+.formattingWrap { display: none; }
+.main, .page[data-comments="present"] .main { padding: 40px var(--gutter) 0; }
+.docHeading { margin-bottom: 20px; }
+.eyebrow { display: none; }
+.title, .readTitle { margin: 0; font: 600 clamp(1.75rem, 1.2rem + 2.4vw, 2.5rem)/1.15 var(--font-body); letter-spacing: -.03em; text-wrap: initial; }
+.title textarea { display: block; width: 100%; margin: 0; padding: 0; border: 0; outline: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; resize: none; overflow: hidden; field-sizing: content; }
+.title textarea::placeholder { color: var(--text-faint); opacity: 1; }
+.loading { margin-top: 32px; }
+.statusBar { margin: 24px auto 20px; padding-top: 0; border-top: 0; color: var(--text-faint); }
+
+/* Comments, history and links stand at the side, and the text makes room for them where there is any. */
+.panel { top: var(--doc-chrome-height); right: 0; bottom: 0; left: auto; width: min(var(--panel-width), 100vw); max-height: none; border: 0; border-left: 1px solid var(--border); border-radius: 0; background: var(--surface); box-shadow: none; }
+.panelWide { --panel-width: 380px; }
+.body { transition: padding .24s cubic-bezier(.22, 1, .36, 1); }
+@media (min-width: 900px) { .page:not([data-panel="none"]) .body { padding-right: var(--panel-width); } }
+@media (max-width: 899px) { .panel { box-shadow: var(--shadow-floating); } }
+@media (max-width: 520px) {
+  .main, .page[data-comments="present"] .main { padding-top: 28px; }
+  .panel { top: auto; left: 0; width: auto; max-height: 62dvh; border: 1px solid var(--border); border-bottom: 0; border-radius: var(--radius-overlay) var(--radius-overlay) 0 0; }
+}
+@media (prefers-reduced-motion: reduce) { .body { transition: none; } }
+
+/* Find floats at the corner: opening it moves nothing. */
+.findBar { position: fixed; top: calc(var(--doc-chrome-height) + 8px); right: 12px; z-index: 32; width: min(440px, calc(100vw - 24px)); max-width: none; margin: 0; padding: 6px; gap: 4px; border-radius: var(--radius-container); }
+.findInput, .linkInput, .nameInput { height: 32px; padding: 0 10px; border-radius: var(--radius-control); border-color: var(--border-strong); font-size: 14px; }
+.linkInput { height: 36px; }
+.findInput:focus, .linkInput:focus, .nameInput:focus { border-color: var(--foreground); }
+.iconButton { border-radius: var(--radius-control); }
+.linkPopover { padding: 8px; }
+.textButton, .textButtonStrong { padding: 8px 12px; border-radius: var(--radius-control); color: var(--foreground); font-size: 13.5px; }
+.textButton:hover { background: var(--surface-muted); }
+.textButtonStrong { color: var(--primary-foreground); }
+
+.palette { min-width: 0; padding: 8px; gap: 6px; }
+.swatch { border-radius: var(--radius-control); }
+.swatch[data-on] { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent); }
+.swatchClear { border-radius: var(--radius-control); height: 32px; }
+.styleMenu { min-width: 236px; }
+.styleMenu [data-level] { font-weight: 600; letter-spacing: -.02em; }
+.styleMenu [data-level="1"] { font-size: 1.375rem; }
+.styleMenu [data-level="2"] { font-size: 1.1875rem; }
+.styleMenu [data-level="3"] { font-size: 1rem; }
+.styleMenu [data-level="code"] { font: 400 .8125rem var(--font-mono); letter-spacing: 0; }
+
+.label, .threadKind, .composerKind, .changeKind, .currentTag, .panelSubhead { text-transform: none; letter-spacing: 0; }
+.threadQuote q, .composerQuote, .changeText { font-family: var(--font-body); font-style: normal; }
+.composerCard, .suggestionCard, .preview { border-radius: var(--radius-container); }
+.chipButton { border-radius: var(--radius-control); }
+.gone a { display: none; }

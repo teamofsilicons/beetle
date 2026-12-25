@@ -1,5 +1,6 @@
-// Signing out: what the viewer and the front ends in it (Write, Calc, Present) kept in this browser
-// goes too: copies of documents, unsent edits, small pictures of files, files opened a moment ago.
+// Signing out: what the viewer and the front ends in it (Write, Calc) kept in this browser goes too:
+// copies of documents, unsent edits, small pictures of files, files opened a moment ago. (Present's
+// front end was here once: what it left behind still goes.)
 import { files } from './files.js';
 
 const KEYS = /^(silicon-(write|calc|present)|write\.|calc-)/;

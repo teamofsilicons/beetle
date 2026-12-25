@@ -91,7 +91,8 @@ export const SECTIONS = [
     { id: 'watch', name: 'Watch and stop', text: 'See every terminal live, from any device, and stop everything with one button.', since: NOW },
   ] },
   { id: 'files', name: 'Files and links', icon: 'folder-open', tone: 'orange', items: [
-    { id: 'open', name: 'Opens in Beetle', text: 'Briefcase, Write, Calc, Present, PDFs, pictures and code, without leaving the chat.' },
+    { id: 'open', name: 'Opens in Beetle', text: 'Briefcase, PDFs, pictures and code, without leaving the chat.' },
+    { id: 'docs-here', name: 'Write and Calc, beside the chat', text: 'Documents and sheets open next to the conversation, ready to type in, and save themselves. Start a new one from +.', since: NOW },
     { id: 'previews', name: 'Previews', text: 'Links and files show what they are before you open them.', since: NOW },
     { id: 'work-files', name: 'Documents, sheets and slides', text: 'Your silicon writes them, and you both work on the same file.', say: 'Make a one-page proposal from this chat.', how: 'write --help, calc --help, present --help' },
   ] },

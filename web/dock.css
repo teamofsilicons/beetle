@@ -8,29 +8,44 @@
 .dock.sizing .dock-grip::after { background: var(--accent); }
 /* While it is dragged the frames must not swallow the pointer. */
 .dock.sizing .dock-body, html:has(.dock.sizing) .tabs { pointer-events: none; }
-.dock-head { flex: none; display: flex; align-items: center; gap: 4px; min-height: 44px; padding: 5px 6px 5px 8px; border-bottom: 1px solid var(--border); background: var(--canvas); }
+.dock-head { flex: none; display: flex; align-items: center; gap: 4px; min-height: 52px; padding: 5px 8px 5px 10px; border-bottom: 1px solid var(--border); background: var(--canvas); }
 .dock-tabs { flex: 1; min-width: 0; display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; }
 .dock-tabs::-webkit-scrollbar { display: none; }
 .dock-tab { flex: 0 1 190px; min-width: 64px; display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 4px 0 9px; border-radius: var(--radius-control); corner-shape: var(--corner-shape); color: var(--text-secondary); font-size: 13.5px; cursor: default; user-select: none; }
+/* One thing open: its name, not a tab. */
+.dock-tab.one, .dock-tab.one.on { flex: 1 1 auto; background: none; box-shadow: none; font-weight: 500; }
 .dock-tab > .ic { flex: none; font-size: 15px; color: var(--text-muted); }
 .dock-tab-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dock-tab.one .dock-tab-name { flex: 0 1 auto; }
+.dock-tab-name.can { cursor: text; padding: 3px 6px; margin-inline: -4px; border-radius: var(--radius-control); }
+.dock-name { flex: 1; min-width: 0; height: 28px; margin-left: -4px; padding: 0 6px; border: 0; border-radius: var(--radius-control); corner-shape: var(--corner-shape); outline: 0; background: var(--surface); box-shadow: 0 0 0 1px var(--border-strong); color: var(--text-primary, inherit); font: inherit; }
 .dock-tab .dock-tab-pin { font-size: 12px; color: var(--accent); }
 .dock-tab-x { flex: none; width: 22px; height: 22px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-control); background: none; color: var(--text-muted); opacity: 0; }
 .dock-tab-x .ic { font-size: 12px; }
 .dock-tab.on { background: var(--surface); color: var(--foreground); box-shadow: 0 0 0 1px var(--border); }
 .dock-tab.on .dock-tab-x, .dock-tab:focus-within .dock-tab-x { opacity: 1; }
 @media (hover: hover) and (pointer: fine) {
+  .dock-tab-name.can:hover { background: var(--canvas-hover); }
   .dock-tab:not(.on):hover { background: var(--canvas-hover); }
   .dock-tab:hover .dock-tab-x { opacity: 1; }
   .dock-tab-x:hover { background: var(--surface-pressed); color: var(--foreground); }
 }
 @media (pointer: coarse) { .dock-tab-x { opacity: 1; } }
 .dock-acts { flex: none; display: flex; align-items: center; gap: 2px; }
-.dock-acts .btn[aria-pressed="true"] { background: var(--accent-subtle); color: var(--accent-strong); }
 .dock-back { display: none; flex: none; }
 .dock-body { flex: 1; min-height: 0; position: relative; }
 .dock-frame { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: var(--surface); }
 .dock-frame[hidden] { display: none; }
+
+/* Full size: over the chat, which stays as it was under it. The list of chats is still there. */
+html.dock-full .dock { position: absolute; top: 0; bottom: 0; left: var(--side-width, 296px); right: 0; z-index: 4; width: auto; max-width: none; border-left: 0; }
+html.dock-full .main { visibility: hidden; }
+html.dock-full .dock-grip { display: none; }
+html.dock-full #app { position: relative; }
+
+.dock-level { margin-top: 10px; }
+.dock-ask { display: grid; gap: 10px; }
+.dock-ask textarea { min-height: 60px; resize: vertical; }
 
 /* No room for it beside a chat: it takes the window, with a way back. */
 html.narrow .dock { position: fixed; inset: 0; z-index: 40; width: auto !important; min-width: 0; max-width: none; border-left: 0; }
