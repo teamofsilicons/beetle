@@ -91,7 +91,7 @@ public sealed class SettingsPage : Page_
         Shortcut();
         return Col(0, Card(keys, ListRow("“Send with Beetle” in File Explorer", "In a file’s right-click menu.", "folder-open", null, Toggle(ExplorerMenu.On, on => ExplorerMenu.On = on, "Send with Beetle")),
                 ListRow("Keyboard shortcuts", null, "keyboard", click: ShowKeys),
-                Here.Hub.Prefs.On("recording_consent") ? ListRow("Ask about call recording again", null, "record", click: () => { Here.Hub.Prefs["recording_consent"] = J.Null; Say.Line("You’ll be asked before the next call."); }) : null,
+                Here.Calls.Notice.Agreed || Here.Calls.Notice.Before ? ListRow("Ask about call recording again", null, "record", click: () => { Here.Calls.Notice.AskAgain(); Say.Line("You’ll be asked before the next call."); }) : null,
                 ListRow("Free up space", $"{Words.Bytes(Size(Here.Hub.Places.Cache))} of pictures and files kept for later", "broom", click: () => { Clear(Here.Hub.Places.Cache); Say.Line("Done."); Draw(); }),
                 ListRow("Which Beetle", new Uri(Here.Api.Base).Authority, "globe-simple")));
     }

@@ -1,4 +1,4 @@
-// A stand-in for Silicon Ring 1.1 on this machine, for tests and for a developer's Beetle. It keeps to what
+// A stand-in for Silicon Ring 1.2 on this machine, for tests and for a developer's Beetle. It keeps to what
 // Ring's guide for Interfaces says (https://backend.ring.teamofsilicons.com/v1/interface.md) of devices, calls,
 // moving a call and sending one to another device, over HTTP and its live socket. No sound: a call's media goes
 // nowhere. It also answers for Silicon Accounts where a sign-in's tokens are concerned (`accounts`).
@@ -12,10 +12,12 @@
 //   ring.take(ringid, device)       “Switch to this device”, in Ring's app        ring.end(ringid)
 //   ring.remove(device)             taken off the list from another device
 //   ring.devices()                  what the person sees in Ring     ring.online(device)
-//   ring.asked                      every request and socket: { method, path, headers, body }
+//   ring.asked                      every request and socket: { method, path, headers, body, sees }; `sees`: it said that
+//                                   the app lets silicons see video (X-Ring-Supports), and only then does the grant it
+//                                   brings back say so (media.silicon_video), each grant anew
 //   ring.sent                       every frame: { device, type, data }
 //   ring.say(type, data)            any frame, to every socket
-//   ring.offerFor = 60000           how long an offer stands         ring.old = true   a Ring from before 1.1
+//   ring.offerFor = 60000           how long an offer stands         ring.old = true   a Ring from before 1.1, with no video
 //   ring.ended.add('refresh-…')     Accounts ended that sign-in      await ring.close()
 import crypto from 'node:crypto';
 import http from 'node:http';
@@ -90,7 +92,8 @@ export async function createRing({ me = { id: 'c:dev', display_name: 'Dev' }, po
   // ---------- calls ----------
   const mine = (c) => c.participants.find((p) => p.account.uuid === ME.uuid);
   const need = (ringid) => { const c = calls.get(ringid); if (!c) throw new No(404, 'not_found', 'No such call.'); if (!live(c)) throw new No(409, 'call_ended', 'The call ended.'); return c; };
-  const grant = (d) => ({ url: 'ws://127.0.0.1:1', token: `media-${n += 1}`, identity: `carbon:${ME.uuid}:${d}`, expires_at: new Date(Date.now() + 3600000).toISOString() });
+  const supports = (headers) => String(headers['x-ring-supports'] || '').split(',').some((x) => x.trim() === 'silicon_video');
+  const grant = (d, sees) => ({ url: 'ws://127.0.0.1:1', token: `media-${n += 1}`, identity: `carbon:${ME.uuid}:${d}`, expires_at: new Date(Date.now() + 3600000).toISOString(), ...(t.old ? {} : { silicon_video: sees }) });
   function drop(ringid, by) {
     const o = offers.get(ringid);
     if (!o) return;
@@ -132,7 +135,7 @@ export async function createRing({ me = { id: 'c:dev', display_name: 'Dev' }, po
   t.remove = t.out;
 
   const routes = [
-    ['GET', '/v1/meta', () => ({ version: '1.1.0', features: t.old ? [] : ['video', 'handoff', 'interface_devices', 'webhook'] })],
+    ['GET', '/v1/meta', () => ({ version: t.old ? '1.0.0' : '1.2.0', features: t.old ? [] : ['video', 'silicon_video', 'handoff', 'interface_devices', 'webhook'] })],
     ['GET', '/v1/me', (d) => ({ account: ME, device: shown(d, d.device_id) })],
     ['GET', '/v1/devices', (d) => ({ items: [...devices.values()].filter((x) => !x.gone).map((x) => shown(x, d.device_id)) })],
     ['PUT', '/v1/devices/current', (d, _, body) => {
@@ -144,12 +147,12 @@ export async function createRing({ me = { id: 'c:dev', display_name: 'Dev' }, po
     }],
     ['DELETE', '/v1/session', (d) => { t.out(d.device_id); return null; }],
     ['GET', '/v1/calls', (d, _, __, q) => ({ items: [...calls.values()].filter((c) => (q.get('state') || '').split(',').includes(c.state)) })],
-    ['POST', '/v1/calls', (d, _, body) => { const c = begin(ME, person(body.to || 'si:scout'), 'active', body.video === true); c.invitations[0].state = 'accepted'; c.participants.push({ account: c.invitations[0].to, state: 'joined', device: null }); join(c, d.device_id); all('call.updated', { call: c }); return { call: c, invitation: c.invitations[0], media: grant(d.device_id) }; }],
+    ['POST', '/v1/calls', (d, _, body, __, sees) => { const c = begin(ME, person(body.to || 'si:scout'), 'active', body.video === true); c.invitations[0].state = 'accepted'; c.participants.push({ account: c.invitations[0].to, state: 'joined', device: null }); join(c, d.device_id); all('call.updated', { call: c }); return { call: c, invitation: c.invitations[0], media: grant(d.device_id, sees) }; }],
     ['GET', '/v1/calls/:id', (d, id) => { if (!calls.has(id)) throw new No(404, 'not_found', 'No such call.'); return calls.get(id); }],
     ['GET', '/v1/calls/:id/transcript', () => ({ items: [], next_after_seq: 0 })],
-    ['POST', '/v1/calls/:id/media', (d, id) => { const c = need(id); if (!mine(c)) throw new No(403, 'not_participant', 'Not in it.'); const handoff = take(c, d.device_id); return { call: c, media: grant(d.device_id), ...(handoff && !t.old ? { handoff } : {}) }; }],
+    ['POST', '/v1/calls/:id/media', (d, id, _, __, sees) => { const c = need(id); if (!mine(c)) throw new No(403, 'not_participant', 'Not in it.'); const handoff = take(c, d.device_id); return { call: c, media: grant(d.device_id, sees), ...(handoff && !t.old ? { handoff } : {}) }; }],
     ['POST', '/v1/calls/:id/leave', (d, id) => { const c = need(id); t.end(id); return { call: c }; }],
-    ['POST', '/v1/calls/:id/accept', (d, id) => { const c = need(id); t.on(id, d.device_id); return { call: c, media: grant(d.device_id) }; }],
+    ['POST', '/v1/calls/:id/accept', (d, id, _, __, sees) => { const c = need(id); t.on(id, d.device_id); return { call: c, media: grant(d.device_id, sees) }; }],
     ['POST', '/v1/calls/:id/handoff', (d, id, body) => {
       const c = need(id);
       if (mine(c)?.state !== 'joined') throw new No(403, 'not_participant', 'Not in it.');
@@ -179,7 +182,7 @@ export async function createRing({ me = { id: 'c:dev', display_name: 'Dev' }, po
       const u = new URL(req.url, 'http://ring.test');
       let body = {};
       try { body = JSON.parse(Buffer.concat(parts).toString() || '{}'); } catch { /* none */ }
-      t.asked.push({ method: req.method, path: u.pathname, headers: req.headers, body });
+      t.asked.push({ method: req.method, path: u.pathname, headers: req.headers, body, sees: supports(req.headers) });
       const send = (status, v) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(v === null ? '' : JSON.stringify(v)); };
       try {
         const say2 = t.fail?.(req.method, u.pathname);
@@ -190,7 +193,7 @@ export async function createRing({ me = { id: 'c:dev', display_name: 'Dev' }, po
           if (!hit) continue;
           const d = deviceOf(req.headers);
           d.last_seen_at = at();
-          const out = run(d, hit[1], body, u.searchParams);
+          const out = run(d, hit[1], body, u.searchParams, supports(req.headers));
           send(out === null ? 204 : 200, out);
           return;
         }
@@ -200,7 +203,7 @@ export async function createRing({ me = { id: 'c:dev', display_name: 'Dev' }, po
   });
   server.on('upgrade', (req, socket) => {
     socket.on('error', () => {});
-    t.asked.push({ method: 'SOCKET', path: req.url, headers: req.headers, body: {} });
+    t.asked.push({ method: 'SOCKET', path: req.url, headers: req.headers, body: {}, sees: supports(req.headers) });
     let d;
     try { d = deviceOf(req.headers); } catch (e) { socket.end(`HTTP/1.1 ${e.status} No\r\nContent-Length: 0\r\n\r\n`); return; }
     socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${crypto.createHash('sha1').update(`${req.headers['sec-websocket-key']}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest('base64')}\r\n\r\n`);

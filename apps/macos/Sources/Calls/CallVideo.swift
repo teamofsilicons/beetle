@@ -112,7 +112,7 @@ struct CallOwnPicture: View {
     }
 }
 
-/// What there is to say about the call now, a line each: who was asked to take it, what is wrong with the camera, who can't see it.
+/// What there is to say about the call now, a line each: who was asked to take it, what is wrong with the camera, which silicons see it.
 struct CallLines: View {
     var calls: Calls
 
@@ -120,16 +120,11 @@ struct CallLines: View {
         VStack(spacing: 6) {
             if let o = calls.sent { line("Waiting for \(o.to.label)…", "Take back") { calls.takeBack() } }
             if let t = calls.cameraTrouble { line(t.words, t == .refused ? "Open Settings" : nil) { calls.openSettings(camera: true) } }
-            if calls.showsVideo, let blind { line(blind, nil) {} }
+            // (From the moment they want theirs on: its first picture is seen by nobody untold.)
+            if calls.camera || calls.showsVideo, let sight = CallWords.sight(calls.silicons, see: calls.now?.siliconsSee == true) { line(sight, nil) {} }
         }
         .animation(.snappy(duration: 0.25), value: calls.sent)
         .animation(.snappy(duration: 0.25), value: calls.cameraTrouble)
-    }
-
-    /// Silicons hear a call and don't see it.
-    private var blind: String? {
-        let them = calls.faces.filter(\.who.isSilicon).map(\.who.label)
-        return them.isEmpty ? nil : "\(Calls.namesOf(them)) can’t see video"
     }
 
     private func line(_ words: String, _ act: String?, _ go: @escaping () -> Void) -> some View {

@@ -16,6 +16,7 @@ import * as phone from './phone.js';
 import * as devices from './devices.js';
 import * as fresh from './fresh.js';
 import * as oncall from './oncall.js';
+import { notice } from './call-notice.js';
 import * as people from './people.js';
 import { sharedDialog, searchDialog, pinsDialog, plainLine, marked } from './chat-finds.js';
 import { newSilicon, resumeSilicon } from './create.js';
@@ -1999,6 +2000,7 @@ async function boot() {
   }
   if (run !== boots) return undefined;
   app.me = me;
+  notice.of(me.account?.id);
   if (!app.me.account) {
     const err = new URLSearchParams(location.search).get('signin_error');
     if (err) history.replaceState(null, '', location.pathname + location.hash);

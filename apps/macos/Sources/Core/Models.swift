@@ -749,10 +749,12 @@ struct MediaGrant: Hashable, Sendable {
     var identity: String?
     var expiresAt: String?
     var prerollTo: String?
+    /// Silicons on the call can see this person's camera on this Mac. Each grant says it anew; an older Ring, never.
+    var siliconVideo = false
 
     init(_ j: JSON) {
         url = j.s("url"); token = j.s("token"); room = j.so("room"); identity = j.so("identity")
-        expiresAt = j.so("expires_at"); prerollTo = j.so("preroll_to")
+        expiresAt = j.so("expires_at"); prerollTo = j.so("preroll_to"); siliconVideo = j.b("silicon_video")
     }
 }
 
@@ -812,17 +814,26 @@ struct RingCall: Hashable, Sendable {
         participants = j.list("participants", RingParticipant.init); invitations = j.list("invitations", RingInvitation.init)
     }
 
-    /// Whether a camera has anybody to be seen by. A silicon hears and does not see, voicemail takes sound
-    /// only, and a Ring without video says nothing of it. `calling`: the carbon placed it with video, so a
-    /// person who is still being rung counts too, whoever picks up first.
-    func hasEyes(on there: [Who], calling: Bool) -> Bool {
+    /// Whether a camera has anybody to be seen by. Silicons count where they can see it (`silicons`, as the grant
+    /// says), voicemail takes sound only, and a Ring without video says nothing of it. `calling`: the carbon placed
+    /// it with video, so whoever is still being rung counts too, whoever picks up first.
+    func hasEyes(on there: [Who], calling: Bool, silicons: Bool = false) -> Bool {
         guard video != nil else { return false }
+        func sees(_ w: Who) -> Bool { silicons || !w.isSilicon }
         switch state {
-        case "ringing": return calling
-        case "active": return there.contains { !$0.isSilicon } || calling && invitations.contains { $0.state == "ringing" && $0.to?.who.isSilicon == false }
+        case "ringing": return calling && (invitations.isEmpty || invitations.compactMap(\.to?.who).contains(where: sees))
+        case "active": return there.contains(where: sees) || calling && rung.contains(where: sees)
         default: return false
         }
     }
+
+    /// The silicons on it, and those it still rings: they see a camera from the moment they pick up, so that is said before.
+    func silicons(on there: [Who]) -> [Who] {
+        var seen: Set<String> = []
+        return (there + rung).filter { $0.isSilicon && seen.insert($0.id).inserted }
+    }
+
+    private var rung: [Who] { invitations.filter { $0.state == "ringing" }.compactMap(\.to?.who) }
 }
 
 struct PlacedCall: Sendable {

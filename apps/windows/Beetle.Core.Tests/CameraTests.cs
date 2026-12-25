@@ -290,9 +290,10 @@ public class VideoCallTests
 
     private static J Person(string id, string name, string uuid, string state = "joined", string? identity = null) => J.Obj(("state", state), ("media_identity", identity ?? $"carbon:{uuid}:d1"), ("account", J.Obj(("id", id), ("uuid", uuid), ("display_name", name), ("kind", id.StartsWith("si:", StringComparison.Ordinal) ? "silicon" : "carbon"))));
     private static J Call(string state, bool? video = true, params J[] people) => J.Obj(("ringid", "r1"), ("state", state), ("video", video is { } v ? v : null), ("participants", J.Arr([Person("c:ana", "Ana", "u-ana", identity: "carbon:u-ana:pc"), .. people])),
-        ("invitations", J.Arr([J.Obj(("invitation_id", "i1"), ("state", "accepted"), ("to", J.Obj(("id", "c:noor"), ("uuid", "u-noor"), ("display_name", "Noor"))))])));
-    private static readonly J Noor = Person("c:noor", "Noor", "u-noor"), Scout = Person("si:scout", "Scout", "u-scout");
-    private static J Media(string token = "k1") => J.Obj(("url", "ws://ring"), ("token", token), ("identity", "carbon:u-ana:pc"));
+        ("invitations", J.Arr((people.Length > 0 ? people : [Noor]).Select((p, i) => J.Obj(("invitation_id", $"i{i + 1}"), ("state", "accepted"), ("to", p["account"]))))));
+    private static readonly J Noor = Person("c:noor", "Noor", "u-noor"), Scout = Person("si:scout", "Scout", "u-scout"), Juno = Person("si:juno", "Juno", "u-juno");
+    // `sees`: silicons on the call can see this person. An older Ring says nothing of it.
+    private static J Media(string token = "k1", bool? sees = null) => J.Obj(("url", "ws://ring"), ("token", token), ("identity", "carbon:u-ana:pc"), ("silicon_video", sees is { } v ? (J)v : null));
 
     private sealed record Set(Temp T, FakeBeetle B, Hub Hub, Sound Audio, FakeCameras Eyes, Calls Calls) : IDisposable { public void Dispose() => T.Dispose(); }
     private static Set Ready(J call)
@@ -300,7 +301,7 @@ public class VideoCallTests
         var t = new Temp();
         var b = new FakeBeetle();
         var hub = Make.Hub(t, b);
-        hub.Prefs["recording_consent"] = true;
+        new CallNotice(hub).Agree();
         b.On("GET", "/api/chats/c2/call", J.Obj(("available", true), ("video", true)));
         b.On("POST", "/api/chats/c2/call", J.Obj(("call", call), ("media", Media())));
         b.On("GET", "/api/calls/r1", _ => J.Obj(("call", call)));
@@ -323,8 +324,7 @@ public class VideoCallTests
         {
             Assert.True(await s.Calls.Films("c:c2"));
             Assert.True(await s.Calls.Films("c:c2"));
-            Assert.Single(s.B.Heard, h => h.Path == "/api/chats/c2/call");
-            Assert.False(await s.Calls.Films("s:scout"));
+            Assert.Single(s.B.Heard, h => h.Path == "/api/chats/c2/call?silicon_video=1");
             await On(s);
             Assert.False(s.B.Heard.Last(h => h.Method == "POST" && h.Path == "/api/chats/c2/call").Body.Has("video"));
             await Until.True(() => s.Calls.Now!.Films);
@@ -379,7 +379,7 @@ public class VideoCallTests
     }
 
     [Fact]
-    public void No_camera_is_offered_with_a_silicon_alone_or_by_a_Ring_without_video_and_a_silicon_is_said_not_to_see()
+    public void No_camera_is_offered_with_a_silicon_that_does_not_see_or_by_a_Ring_without_video()
     {
         foreach (var (call, films) in new[] { (Call("active", true, Scout), false), (Call("active", null, Noor), false), (Call("active", false, Noor, Scout), true) })
         {
@@ -389,11 +389,211 @@ public class VideoCallTests
                 await On(s);
                 await Task.Delay(80);
                 Assert.Equal(films, s.Calls.Now!.Films);
-                Assert.Null(s.Calls.Blind);
-                if (films) { s.Calls.Film(true); Assert.Equal("Scout can’t see video", s.Calls.Blind); }
+                Assert.Null(s.Calls.SeenBy);
+                if (films) { s.Calls.Film(true); Assert.Equal("Scout can’t see your video", s.Calls.SeenBy); }
                 await s.Calls.Close();
             });
         }
+    }
+
+    // ---------- silicons that see ----------
+
+    // The three requests that hand back a grant, and which of them was made.
+    private const string Placed = "/api/chats/c2/call", Answered = "/api/calls/r1/answer", Joined = "/api/calls/r1/media";
+    private static List<J> Asked(Set s, string path) => s.B.Heard.Where(h => h.Method == "POST" && h.Path == path).Select(h => h.Body).ToList();
+    private static Set ToAsk()
+    {
+        var s = Ready(Call("active", true, Noor, Scout));
+        s.B.On("POST", Answered, J.Obj(("call", Call("active", true, Noor, Scout)), ("media", Media())));
+        s.B.On("POST", Joined, J.Obj(("call", Call("active", true, Noor, Scout)), ("media", Media())));
+        return s;
+    }
+    private static void Do(Set s, string path)
+    {
+        var noor = J.Obj(("id", "c:noor"), ("name", "Noor"));
+        if (path == Placed) s.Calls.Place("c:c2", "Noor", new Who("c:noor", "Noor"), true, true);
+        else if (path == Answered) { s.Hub.Repo.OnFeed(J.Obj(("type", "call.ring"), ("call", J.Obj(("ringid", "r1"), ("invitation", "i1"), ("video", true), ("from", noor))))); s.Calls.Answer("r1", true); }
+        else s.Calls.MoveHere(new OnCall("r1", new Who("c:noor", "Noor"), false, [], "iPhone", "ios-1"));
+    }
+
+    /// <summary>Their camera may reach OpenAI because of this word: never without a yes to today's notice, from whoever is signed in.</summary>
+    [Theory]
+    [InlineData(Placed, "none")]
+    [InlineData(Placed, "old")]
+    [InlineData(Placed, "another account")]
+    [InlineData(Answered, "none")]
+    [InlineData(Answered, "old")]
+    [InlineData(Answered, "another account")]
+    [InlineData(Joined, "none")]
+    [InlineData(Joined, "old")]
+    [InlineData(Joined, "another account")]
+    public void Without_a_yes_to_todays_notice_it_is_asked_first_and_silicon_video_is_said_only_after_it(string path, string yes)
+    {
+        using var s = ToAsk();
+        // Today's yes, but somebody else's, as if nothing had cleared it at their sign-out.
+        if (yes == "another account") s.Hub.Session.Save(new SignIn("https://beetle.test", "sid-2", "c:bo")); else s.Calls.Notice.AskAgain();
+        if (yes == "old") s.Hub.Prefs["recording_consent"] = true;
+        Pump.Run(async () =>
+        {
+            Assert.False(s.Calls.Notice.Agreed);
+            Assert.Equal(yes == "old", s.Calls.Notice.Before);
+            Do(s, path);
+            Assert.NotNull(s.Calls.Waiting);
+            await Task.Delay(60);
+            Assert.Empty(Asked(s, path));
+            s.Calls.NotNow();
+            await Task.Delay(60);
+            Assert.False(s.Calls.Busy);
+            Assert.Empty(Asked(s, path));
+            Assert.Equal(path == Answered ? 1 : 0, s.Calls.Rings.Count);        // it keeps ringing
+            Assert.False(s.Calls.Notice.Agreed);
+
+            Do(s, path);
+            s.Calls.Agree();
+            await Until.True(() => Asked(s, path).Count == 1);
+            Assert.True(Asked(s, path)[0]["silicon_video"].Flag);
+            Assert.Equal(yes == "old", s.Calls.Notice.Before);                  // the old yes stays as it was
+            await s.Calls.Close();
+        });
+        // It is kept: Beetle started again does not ask.
+        Assert.True(new CallNotice(new Hub(s.Hub.Places, new PlainSeal(), "https://beetle.test")).Agreed);
+    }
+
+    [Theory]
+    [InlineData(Placed)]
+    [InlineData(Answered)]
+    [InlineData(Joined)]
+    public void With_todays_yes_silicon_video_is_said_each_time_also_when_it_joins_again(string path)
+    {
+        using var s = ToAsk();
+        Pump.Run(async () =>
+        {
+            Do(s, path);
+            Assert.Null(s.Calls.Waiting);
+            await Until.True(() => s.Calls.Now?.Phase == CallPhase.On);
+            Assert.True(Assert.Single(Asked(s, path))["silicon_video"].Flag);
+            var before = Asked(s, Joined).Count;
+            s.B.On("POST", Joined, a => Asked(s, Joined).Count == before + 1 ? new HttpResponseMessage(HttpStatusCode.BadGateway) : J.Obj(("media", Media("k2"))));
+            s.Audio.Drop();
+            await Until.True(() => s.Audio.Did.Contains("join k2"));
+            Assert.Equal([true, true], Asked(s, Joined).Skip(before).Select(b => b["silicon_video"].Flag));      // the first time and the retry
+            // Asked to be asked again, while the call is on: nothing is promised any more.
+            s.Calls.Notice.AskAgain();
+            await Until.True(() => s.Calls.Now!.Joined);
+            s.Audio.Drop();
+            await Until.True(() => Asked(s, Joined).Count == before + 3);
+            Assert.False(Asked(s, Joined)[^1].Has("silicon_video"));
+            await s.Calls.Close();
+        });
+    }
+
+    [Fact]
+    public void A_yes_goes_with_its_account_and_a_notice_left_on_screen_does_too()
+    {
+        using var s = ToAsk();
+        Pump.Run(async () =>
+        {
+            s.Hub.Repo.Forget();
+            s.Hub.Session.Save(new SignIn("https://beetle.test", "sid-2", "c:bo"));
+            Do(s, Placed);
+            Assert.NotNull(s.Calls.Waiting);
+            s.Hub.Repo.Forget();
+            Assert.Null(s.Calls.Waiting);
+            s.Calls.Agree();                                                    // a press that came too late
+            s.Hub.Session.Save(new SignIn("https://beetle.test", "sid-3", "c:ana"));
+            Assert.False(s.Calls.Notice.Agreed);
+            await Task.Delay(40);
+            Assert.Empty(Asked(s, Placed));
+        });
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [InlineData(null)]
+    public void A_silicon_can_be_called_with_video_where_Beetle_says_so_whether_or_not_they_agreed_yet(bool? video)
+    {
+        using var s = Ready(Call("active", true, Scout));
+        s.Calls.Notice.AskAgain();
+        s.B.On("GET", "/api/silicons/scout/call", J.Obj(("available", true), ("video", video is { } v ? (J)v : null)));
+        Pump.Run(async () =>
+        {
+            Assert.Equal(video == true, await s.Calls.Films("s:scout"));
+            Assert.Equal("/api/silicons/scout/call?silicon_video=1", Assert.Single(s.B.Heard).Path);
+        });
+    }
+
+    /// <summary>The line is there from the moment the camera is on, also while it still rings, and the button goes by the grant.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [InlineData(null)]
+    public void With_only_a_silicon_the_camera_is_there_when_it_sees_and_not_otherwise(bool? sees)
+    {
+        var call = Call("ringing", true).With("invitations", J.Arr([J.Obj(("invitation_id", "i1"), ("state", "ringing"), ("to", Scout["account"]))]));
+        using var s = Ready(call);
+        s.B.On("GET", "/api/silicons/scout/call", J.Obj(("available", true), ("video", true)));
+        s.B.On("POST", "/api/silicons/scout/call", J.Obj(("call", call), ("media", Media(sees: sees))));
+        s.B.On("GET", "/api/calls/r1", _ => J.Obj(("call", call)));
+        Pump.Run(async () =>
+        {
+            s.Calls.Place("s:scout", "Scout", new Who("si:scout", "Scout"), false, true);
+            await Until.True(() => s.Calls.Now is { Phase: CallPhase.Ringing, Joined: true });
+            var asked = Asked(s, "/api/silicons/scout/call")[0];
+            Assert.True(asked.B("video") && asked.B("silicon_video"));
+            var line = sees == true ? "Scout can see your video" : null;
+            Assert.Equal(line, s.Calls.SeenBy);
+            call = Call("active", true, Scout);
+            await Until.True(() => s.Calls.Now!.Phase == CallPhase.On);
+            Assert.Equal((sees == true, line), (s.Calls.Now!.Films, s.Calls.SeenBy));
+            Assert.False(s.Calls.Seen);                                         // no picture but their own: it looks as a call with sound
+            if (sees != true) { await Task.Delay(60); Assert.Empty(s.Eyes.Did); Assert.False(s.Calls.Camera!.Wanted); }
+            else
+            {
+                await Until.True(() => s.Audio.Room.Out);
+                s.Calls.Film(false);
+                Assert.Null(s.Calls.SeenBy);
+                await Until.True(() => s.Eyes.Lit == 0);
+                Assert.True(s.Calls.Now.Films);
+                s.Calls.Film(true);
+                Assert.Equal(line, s.Calls.SeenBy);
+                await Until.True(() => s.Eyes.Lit == 1);
+                // The next grant says that they no longer do.
+                s.B.On("POST", Joined, J.Obj(("media", Media("k2", false))));
+                s.Audio.Drop();
+                await Until.True(() => s.Audio.Did.Contains("join k2") && s.Calls.Now.Joined);
+                await Until.True(() => s.Eyes.Lit == 0);
+                Assert.Equal((false, null), (s.Calls.Now.Films, s.Calls.SeenBy));
+            }
+            await s.Calls.Close();
+            Assert.Equal(0, s.Eyes.Lit);
+        });
+    }
+
+    [Fact]
+    public void The_line_says_what_the_newest_grant_says_for_any_camera()
+    {
+        using var s = Ready(Call("active", true, Noor, Scout, Juno));
+        s.B.On("POST", Placed, J.Obj(("call", Call("active", true, Noor, Scout, Juno)), ("media", Media(sees: false))));
+        var next = new Queue<bool?>([true, null]);
+        s.B.On("POST", Joined, _ => J.Obj(("media", Media($"again {next.Count}", next.Dequeue()))));
+        Pump.Run(async () =>
+        {
+            await On(s);
+            Assert.Null(s.Calls.SeenBy);
+            s.Audio.Room.Films("carbon:u-noor:d1");                             // somebody else's camera is one too
+            Assert.Equal("Scout and Juno can’t see your video", s.Calls.SeenBy);
+            s.Calls.Film(true);
+            Assert.Equal("Scout and Juno can’t see your video", s.Calls.SeenBy);
+            foreach (var (token, word) in new[] { ("again 2", "can"), ("again 1", "can’t") })
+            {
+                s.Audio.Drop();
+                await Until.True(() => s.Audio.Did.Contains("join " + token) && s.Calls.Now!.Joined);
+                Assert.Equal($"Scout and Juno {word} see your video", s.Calls.SeenBy);
+                Assert.True(s.Calls.Now!.Films);                                // Noor is on it
+            }
+            await s.Calls.Close();
+        });
     }
 
     // Hanging up, the other side hanging up, voicemail, the call going to another device, signing out, a dropped connection.

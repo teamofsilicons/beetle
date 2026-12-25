@@ -39,7 +39,7 @@ const dm = http.createServer((req, res) => {
 });
 
 // ---------- Silicon Ring ----------
-const asked = [];                          // every request: { method, path, key, to, video, replayed, status }
+const asked = [];                          // every request: { method, path, key, to, video, sees, replayed, status }
 let features = ['video', 'handoff'];
 const calls = new Map();                   // ringid -> call
 const kept = new Map();                    // `${method} ${path} ${key}` -> { body, status, answer }
@@ -55,7 +55,7 @@ const ring = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://ring.test');
   const key = req.headers['idempotency-key'] || null;
   const send = (status, answer, replayed = false) => {
-    asked.push({ method: req.method, path: url.pathname, key, to: body.to, ...('video' in body ? { video: body.video } : {}), replayed, status });
+    asked.push({ method: req.method, path: url.pathname, key, to: body.to, ...('video' in body ? { video: body.video } : {}), ...(req.headers['x-ring-supports'] ? { sees: req.headers['x-ring-supports'] } : {}), replayed, status });
     res.writeHead(status, { 'Content-Type': 'application/json', ...(replayed ? { 'Idempotent-Replayed': 'true' } : {}) });
     res.end(JSON.stringify(answer));
   };
@@ -112,7 +112,7 @@ before(async () => {
   });
   const routes = new Map();
   (await import('../server/routes-chat.js')).default((method, pattern, handler) => routes.set(`${method} ${pattern}`, handler));
-  run = (name, params, body = {}) => routes.get(name)({ params, session: SESSION, body, query: {} });
+  run = (name, params, body = {}, query = {}) => routes.get(name)({ params, session: SESSION, body, query });
   const handler = routes.get('POST /api/chats/:cid/call');
   route = (cid, body = {}) => handler({ params: { cid: encodeURIComponent(cid) }, session: SESSION, body, query: {} });
   const stopper = routes.get('POST /api/chats/:cid/call/stop');
@@ -254,5 +254,53 @@ test('a video call: where Ring has video and there is a person to see, and nowhe
     at = asked.length;
     for (const cid of ['c:dev::si:scout', 'g:bots']) await assert.rejects(route(cid, { key: `${KEY}-v4`, video: true }), (e) => e.status === 400 && /can’t see video/.test(e.message));
     assert.deepEqual(placed(at), []);
+  } finally { Date.now = real; }
+});
+
+test('silicons see video only for an app that says the person agreed: `silicon_video`, request by request', async () => {
+  const chat = (cid) => ({ cid: encodeURIComponent(cid) });
+  const can = async (cid, query) => (await run('GET /api/chats/:cid/call', chat(cid), {}, query)).video;
+  const asksOf = (at) => since(at).filter((a) => a.path !== '/v1/meta');
+  const ASK = { silicon_video: '1' };
+  const real = Date.now;
+  let ahead = 30 * 60000;                  // what was read of this Ring before has run out
+  Date.now = () => real() + ahead;
+  try {
+    // A Ring with video that silicons don't see: as before, whatever is asked. A video call to one goes with sound.
+    features = ['video', 'handoff'];
+    assert.deepEqual([await can('c:dev::si:scout', ASK), await can('g:bots', ASK), await can('c:ana::c:dev', ASK)], [undefined, undefined, true]);
+    let at = asked.length;
+    await route('c:dev::si:scout', { key: `${KEY}-s0`, video: true, silicon_video: true });
+    assert.deepEqual(asksOf(at).map((a) => [a.to, a.video]), [['si:scout', undefined]]);
+    // One where they do: said only to an app that asks for it, and by nothing else.
+    features = ['video', 'silicon_video', 'handoff'];
+    ahead += 11 * 60000;
+    assert.deepEqual([await can('c:dev::si:scout', ASK), await can('g:bots', ASK), await can('g:team', ASK), await can('c:ana::c:dev', ASK)], [true, true, true, true]);
+    assert.deepEqual([await can('c:dev::si:scout'), await can('g:bots'), await can('c:dev::si:scout', { silicon_video: 'true' }), await can('g:team'), await can('just-me', ASK)], [undefined, undefined, undefined, true, undefined]);
+    at = asked.length;
+    await route('c:dev::si:scout', { key: `${KEY}-s1`, video: true, silicon_video: true });
+    await route('c:dev::si:scout', { key: `${KEY}-s2`, silicon_video: true });
+    await route('c:ana::c:dev', { key: `${KEY}-s3`, video: true });
+    assert.deepEqual(asksOf(at).map((a) => [a.to, a.video, a.sees]), [['si:scout', true, 'silicon_video'], ['si:scout', undefined, 'silicon_video'], ['c:ana', true, undefined]]);
+    // A group: said with the request that brings the grant, and with no invitation.
+    at = asked.length;
+    await route('g:bots', { key: `${KEY}-s4`, video: true, silicon_video: true });
+    await route('g:team', { key: `${KEY}-s5`, video: true });
+    assert.ok(asksOf(at).some((a) => a.path === '/v1/calls' && a.sees), 'the group of silicons');
+    for (const a of asksOf(at)) assert.equal(a.sees, a.path === '/v1/calls' && /^si:/.test(a.to) ? 'silicon_video' : undefined, `${a.path} ${a.to}`);
+    // Anything but `true` is no yes; without one a video call to silicons alone is refused before anyone is rung.
+    at = asked.length;
+    for (const word of [undefined, false, null, 1, 'true', '1']) {
+      for (const cid of ['c:dev::si:scout', 'g:bots']) await assert.rejects(route(cid, { key: `${KEY}-s6`, video: true, silicon_video: word }), (e) => e.status === 400 && /can’t see video/.test(e.message));
+      await route('c:dev::si:scout', { key: `${KEY}-s7-${word}`, silicon_video: word });
+    }
+    assert.deepEqual(asksOf(at).map((a) => [a.to, a.sees]), Array(6).fill(['si:scout', undefined]));
+    // An old Ring: a call with sound.
+    features = undefined;
+    ahead += 11 * 60000;
+    assert.equal('video' in await run('GET /api/chats/:cid/call', chat('c:dev::si:scout'), {}, ASK), false);
+    at = asked.length;
+    await route('c:dev::si:scout', { key: `${KEY}-s8`, video: true, silicon_video: true });
+    assert.deepEqual(asksOf(at).map((a) => [a.path, a.to, a.video]), [['/v1/calls', 'si:scout', undefined]]);
   } finally { Date.now = real; }
 });

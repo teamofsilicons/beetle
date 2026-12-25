@@ -9,11 +9,11 @@ extension Calls {
     /// Somebody else's.
     var seesVideo: Bool { busy && !cameras.isEmpty }
 
-    /// Whether a chat can be called with video: Ring has it and there is a person to see. Asked as the chat opens.
+    /// Whether a chat can be called with video: Ring has it, and there is a person to see or a silicon that sees.
+    /// Asked as the chat opens.
     func askVideo(_ key: String) async {
-        guard !key.hasPrefix("s:"), Beetle.repo.signedIn else { return }
-        guard let j = try? await api.get("\(chatPath(key))/call") else { return }
-        if j.b("video"), j.b("available") { videoChats.insert(key) } else { videoChats.remove(key) }
+        guard Beetle.repo.signedIn, let j = try? await api.get(CallChoice.path(chatPath(key))) else { return }
+        if CallChoice(j).video { videoChats.insert(key) } else { videoChats.remove(key) }
     }
 
     func setCamera(_ on: Bool) {

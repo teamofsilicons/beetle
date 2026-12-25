@@ -49,7 +49,8 @@ export function suiteView(kit, link, c, { title = '', fresh = false, signin, pla
   const hear = (e) => {
     if (e.source !== frame.contentWindow || e.origin !== location.origin || e.data?.beetleSuite !== 1) return;
     const m = e.data;
-    if (m.type === 'ready') { shown(); if (fresh) frame.focus(); }
+    // The window, not the frame around it: focusing the frame takes the caret out of the title or the cell it is in.
+    if (m.type === 'ready') { shown(); if (fresh) frame.contentWindow.focus(); }
     else if (m.type === 'title') { const t = String(m.title || '').replace(/ [·|–-] (?:Silicon )?(?:Write|Calc)$/, '').slice(0, 200); if (t && t !== view.title) retitle(view, { title: t }); }
     else if (m.type === 'at') { const at = String(m.path || ''); if (/^\/(?!\/)/.test(at)) view.web = new URL(at, u.origin).href; }
     else if (m.type === 'name') retitle(view, { rename: m.rename ? (t) => frame.contentWindow.beetleSuite.rename?.(t) : null });

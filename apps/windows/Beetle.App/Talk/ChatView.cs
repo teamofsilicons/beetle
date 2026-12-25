@@ -200,7 +200,7 @@ public sealed class ChatView : Grid, IThread
 
     public void Call(bool video = false) { var c = Chat; if (c.Cid is { } || c.Silicon) Here.Calls.Place(c.Key, c.Title, c.Who, c.Group, video); }
 
-    // Whether there is a person here to see, and a Ring that has video.
+    // Whether there is a person here to see, or a silicon that can, and a Ring that has video.
     private bool _films;
     private async void Films() { if (await Here.Calls.Films(Chat.Key) != _films) { _films = !_films; Head(); } }
 

@@ -68,6 +68,234 @@ final class CallVideoTests: XCTestCase {
     }
 }
 
+/// A silicon sees a carbon's camera only with that carbon's own yes to the call notice as it reads today: what is asked
+/// of Beetle with it and without, and what the call shows. (The room of a call here turns everybody away, so the call is
+/// joined again and again, each time with a new grant.)
+@MainActor
+final class SiliconVideoTests: XCTestCase {
+    private var server: LocalServer!
+    private var calls: Calls { Beetle.calls }
+    /// What Beetle answers: whether a chat can be called with video, and whether silicons see by the next grant.
+    private var video = true, sees = true
+    private var others = [SiliconVideoTests.scout]
+    private var oldYes = false
+
+    private static let scout = JSON.of(["id": "si:scout", "uuid": "u-scout", "kind": "silicon", "display_name": "Scout"])
+    private static let ana = JSON.of(["id": "c:ana", "uuid": "u-ana", "kind": "carbon", "display_name": "Ana"])
+    private let who = Who(id: "si:scout", name: "Scout", kind: "silicon")
+
+    override func setUp() async throws {
+        server = try await LocalServer()
+        server.answer = { [weak self] a in self?.says(a) ?? (404, "{}") }
+        UserDefaults.standard.set(server.url, forKey: "beetle_url")
+        Calls.noMic = true
+        Beetle.foreground = true
+        oldYes = Beetle.prefs.recordingConsent
+        Beetle.prefs.recordingConsent = false
+        for a in ["c:one", "c:two"] { signIn(a); Beetle.prefs.agreeToCalls(Beetle.store.owner, false) }
+        signIn("c:one")
+    }
+
+    override func tearDown() async throws {
+        calls.notNow()
+        try await over()
+        for a in ["c:one", "c:two"] { signIn(a); Beetle.prefs.agreeToCalls(Beetle.store.owner, false) }
+        Beetle.prefs.recordingConsent = oldYes
+        Calls.noMic = false
+        server.close()
+        UserDefaults.standard.removeObject(forKey: "beetle_url")
+    }
+
+    private func signIn(_ account: String) { Beetle.repo.adopt(SignIn(base: server.url, sid: "none", accountId: account)) }
+
+    private func says(_ a: LocalServer.Asked) -> (Int, String)? {
+        if a.path.hasPrefix("/rtc") { return (401, "{}") }
+        let me = JSON.of(["id": Beetle.store.owner?.accountId, "uuid": "u-me", "kind": "carbon", "display_name": "Me"])
+        let call = JSON.of([
+            "ringid": "ring_1", "state": "active", "video": true, "created_by": me,
+            "participants": JSON.array(([me] + others).map { .of(["account": $0, "state": "joined"]) }),
+            "invitations": JSON.array(others.map { .of(["invitation_id": "inv", "to": $0, "state": "accepted"]) }),
+        ])
+        if a.path.contains("/call?") { return (200, JSON.of(["available": true, "video": video ? true : nil]).text) }
+        if a.method == "POST", ["/call", "/answer", "/media"].contains(where: a.path.hasSuffix) {
+            return (200, JSON.of(["call": call, "media": JSON.of(["url": "ws://127.0.0.1:\(server.port)", "token": "none", "silicon_video": sees])]).text)
+        }
+        if a.path.hasPrefix("/api/calls/ring_1") { return (200, JSON.of(["call": call]).text) }
+        return (404, "{}")
+    }
+
+    /// The requests that hand back a grant, oldest first: each with whether it said that silicons may see.
+    private var grants: [String] {
+        server.asked.filter { a in a.method == "POST" && ["/call", "/answer", "/media"].contains(where: a.path.hasSuffix) }.map { a in
+            let what = a.body.b("take") ? "move" : String(a.path.split(separator: "/").last ?? "")
+            return "\(what) \(a.body["silicon_video"].isNull ? "without" : a.body.b("silicon_video") ? "with" : "?")"
+        }
+    }
+
+    private func until(_ what: String, file: StaticString = #filePath, line: UInt = #line, _ ok: () -> Bool) async throws {
+        let end = Date().addingTimeInterval(15)
+        while !ok() {
+            if Date() > end { XCTFail("still not: \(what)", file: file, line: line); throw CancellationError() }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+    }
+
+    private func over() async throws {
+        if calls.busy { calls.end() }
+        try await until("the call is away") { self.calls.now == nil }
+    }
+
+    private func place(video: Bool = false) { calls.place(key: "s:scout", title: "Scout", who: who, group: false, video: video) }
+    private func ring() -> Ringing { Ringing(.of(["ringid": "ring_1", "invitation": "inv", "from": JSON.of(["id": "si:scout", "name": "Scout", "kind": "silicon"])])) }
+    /// The call is joined again with a new grant.
+    private func again() async throws {
+        let n = grants.count
+        try await until("a new grant") { self.calls.media.onLost?(); return self.grants.count > n && self.calls.siliconsSee == self.sees }
+    }
+    /// Answered on the system's call screen, where nothing can be asked.
+    private func answeredThere() async throws {
+        let n = grants.count
+        calls.systemRings(ring())
+        XCTAssertTrue(calls.systemAnswered(Calls.uuid(for: "ring_1")))
+        try await until("answered") { self.grants.count > n }
+    }
+
+    func testTheNoticeIsTheOneThatWasAgreedTo() {
+        // Changed words are another notice: they need another number, and everybody is asked again.
+        XCTAssertEqual(Prefs.callNotice, 2)
+        XCTAssertEqual(CallNotice.words, [
+            "Silicon Ring records and transcribes every call. Everyone on it can play it back and read the transcript. Video is not recorded.",
+            "Deepgram transcribes what is said. When a silicon is on the call, OpenAI hears it, and sees your video while your camera is on.",
+        ])
+        XCTAssertEqual(CallNotice.changed, "This has changed: silicons can now see video on calls.")
+    }
+
+    func testNothingIsPlacedAnsweredOrMovedBeforeAYes() async throws {
+        let move = CallOffer(.of(["ringid": "ring_1", "with": JSON.of(["id": "si:scout", "name": "Scout"]), "from": JSON.of(["name": "Mac"]), "expires_in_ms": 60_000]))
+        for old in [false, true] {
+            Beetle.prefs.recordingConsent = old
+            place(video: true)
+            guard case .notice(.place) = calls.card else { return XCTFail("the notice, placing") }
+            calls.notNow()
+            calls.systemRings(ring())
+            calls.answer(ring())
+            guard case .notice(.answer) = calls.card else { return XCTFail("the notice, answering") }
+            calls.notNow()
+            XCTAssertEqual(calls.ringing.map(\.ringid), ["ring_1"], "it keeps ringing")
+            calls.gone("ring_1")
+            calls.offerCame(move, here: true)
+            calls.takeOffer()
+            guard case .notice(.move) = calls.card else { return XCTFail("the notice, moving") }
+            calls.notNow()
+        }
+        XCTAssertFalse(calls.busy)
+        XCTAssertEqual(grants, [])
+        XCTAssertTrue(Beetle.prefs.recordingConsent, "the old yes is kept")
+    }
+
+    func testWithoutTodaysYesTheWordIsNeverSent() async throws {
+        XCTAssertTrue(Calls.from()["silicon_video"].isNull)
+        // No yes at all, answered on the system's screen: on, and unheard.
+        try await answeredThere()
+        XCTAssertTrue(calls.held)
+        try await over()
+        // The old yes: heard as before, and not seen. Joining again says no more than answering did.
+        Beetle.prefs.recordingConsent = true
+        sees = false
+        try await answeredThere()
+        XCTAssertFalse(calls.held)
+        try await again()
+        try await over()
+        // Another account's yes on this very phone.
+        Beetle.prefs.agreeToCalls(Beetle.store.owner)
+        XCTAssertTrue(Calls.agreed)
+        signIn("c:two")
+        XCTAssertFalse(Calls.agreed)
+        try await answeredThere()
+        try await over()
+        place()
+        guard case .notice = calls.card else { return XCTFail("asked itself") }
+        calls.notNow()
+        XCTAssertEqual(Set(grants), ["answer without", "media without"])
+        signIn("c:one")
+        XCTAssertTrue(Calls.agreed, "the first one is not asked again")
+    }
+
+    func testWithTodaysYesTheWordGoesWithEveryGrant() async throws {
+        place()
+        XCTAssertEqual(grants, [])
+        calls.agree()
+        XCTAssertTrue(Calls.agreed)
+        try await until("placed") { self.grants.first == "call with" }
+        try await again()
+        try await again()
+        try await over()
+        calls.systemRings(ring())
+        calls.answer(ring())
+        try await until("answered") { self.grants.contains("answer with") }
+        try await over()
+        try await answeredThere()
+        try await over()
+        calls.offerCame(CallOffer(.of(["ringid": "ring_1", "with": JSON.of(["id": "si:scout", "name": "Scout"]), "from": JSON.of(["name": "Mac"]), "expires_in_ms": 60_000])), here: true)
+        calls.takeOffer()
+        try await until("moved here") { self.grants.contains("move with") }
+        XCTAssertEqual(Set(grants), ["call with", "answer with", "media with", "move with"], "the first time and every time after")
+    }
+
+    func testTheButtonForASiliconComesAndGoesWithWhatBeetleSays() async throws {
+        await calls.askVideo("s:scout")
+        XCTAssertTrue(calls.videoChats.contains("s:scout"), "asked whether or not they agreed yet")
+        XCTAssertTrue(server.asked.contains { $0.path == "/api/silicons/scout/call?silicon_video=1" })
+        video = false
+        await calls.askVideo("s:scout")
+        XCTAssertFalse(calls.videoChats.contains("s:scout"))
+        XCTAssertEqual(grants, [])
+    }
+
+    func testTheCameraButtonWithOnlyASiliconFollowsTheGrant() async throws {
+        Beetle.prefs.agreeToCalls(Beetle.store.owner)
+        place()
+        try await until("Scout sees: it is there") { self.calls.now?.canVideo == true }
+        XCTAssertFalse(calls.camera, "and off until it is pressed")
+        XCTAssertNil(calls.sight)
+        sees = false
+        try await again()
+        try await until("Scout sees no longer: it is gone") { self.calls.now?.canVideo == false }
+        try await over()
+        // Placed with video, and the grant says no: the camera goes off again.
+        place(video: true)
+        XCTAssertTrue(calls.camera)
+        try await until("placed") { self.calls.now?.ringid != nil }
+        XCTAssertFalse(calls.camera)
+        XCTAssertEqual(calls.now?.canVideo, false)
+    }
+
+    func testTheLineFollowsTheNewestGrant() async throws {
+        Beetle.prefs.agreeToCalls(Beetle.store.owner)
+        place(video: true)
+        try await until("said with the camera") { self.calls.sight == "Scout can see your video" }
+        try await over()
+        // With a person on it too, the camera stays whatever silicons see.
+        others = [Self.ana, Self.scout, .of(["id": "si:wren", "uuid": "u-wren", "kind": "silicon", "display_name": "Wren"])]
+        place(video: true)
+        try await until("both") { self.calls.sight == "Scout and Wren can see your video" }
+        sees = false
+        try await again()
+        XCTAssertEqual(calls.sight, "Scout and Wren can’t see your video")
+        sees = true
+        try await again()
+        XCTAssertEqual(calls.sight, "Scout and Wren can see your video")
+        calls.setCamera(false)
+        XCTAssertNil(calls.sight, "nobody's camera is on")
+        XCTAssertEqual(calls.now?.canVideo, true)
+    }
+
+    func testAnOlderRingSaysNothingOfIt() {
+        XCTAssertFalse(MediaGrant(.of(["url": "wss://x", "token": "t"])).siliconVideo)
+        XCTAssertTrue(MediaGrant(.of(["url": "wss://x", "token": "t", "silicon_video": true])).siliconVideo)
+    }
+}
+
 /// Words follow the reader's text size while a screen is open.
 @MainActor
 final class TextSizeTests: XCTestCase {

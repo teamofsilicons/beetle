@@ -10,10 +10,17 @@ extension Calls {
     /// Somebody else's.
     var seesVideo: Bool { busy && !cameras.isEmpty }
 
-    /// Whether a chat can be called with video: Ring has it and there is a person to see. Asked as the chat opens.
+    /// Whether the silicons on the call see this carbon, in a line: from the moment a camera is on, this phone's or somebody's.
+    var sight: String? {
+        guard busy, camera || showsVideo, !silicons.isEmpty else { return nil }
+        return "\(Calls.namesOf(silicons.map(\.label))) \(siliconsSee ? "can see your video" : "can’t see your video")"
+    }
+
+    /// Whether a chat can be called with video: Ring has it and there is a person to see, or a silicon that can. Asked as
+    /// the chat opens. (`silicon_video=1` only asks what there is, and says nothing of what the carbon agreed to.)
     func askVideo(_ key: String) async {
-        guard !key.hasPrefix("s:"), Beetle.repo.signedIn else { return }
-        guard let j = try? await api.get("\(chatPath(key))/call") else { return }
+        guard Beetle.repo.signedIn else { return }
+        guard let j = try? await api.get("\(chatPath(key))/call?silicon_video=1") else { return }
         if j.b("video"), j.b("available") { videoChats.insert(key) } else { videoChats.remove(key) }
     }
 

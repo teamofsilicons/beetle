@@ -16,9 +16,9 @@ class StageCase: XCTestCase {
         UserDefaults.standard.set(base, forKey: "beetle_url")
         FakeCamera.forced = true
         Calls.noMic = true
-        Beetle.prefs.recordingConsent = true
         Beetle.repo.stopFeed()      // the one of whoever was signed in here before
         Beetle.repo.adopt(SignIn(base: base, sid: said.s("sid"), accountId: "c:bo"))
+        Beetle.prefs.agreeToCalls(Beetle.store.owner)
         Beetle.foreground = true
         Beetle.repo.startFeed()
         try await until("the feed is open") { Beetle.repo.railLoaded && Beetle.repo.item("c:c:ana::c:bo") != nil }
@@ -230,6 +230,34 @@ final class CallStageTests: StageCase {
         try await anaSees(1)
         calls.end()
         try await until("hung up: dark") { FakeCamera.running == 0 }
+    }
+
+    /// With only a silicon, on a Ring whose silicons see: this phone's camera is on in the room, and it is said that Scout sees it.
+    func testAVideoCallWithOnlyASilicon() async throws {
+        let rail = Rail(try await Beetle.api.get("/api/rail"))
+        let item = try XCTUnwrap(rail.items.first { $0.accountId == "si:scout" })
+        await calls.askVideo(item.key)
+        guard calls.videoChats.contains(item.key) else { throw XCTSkip("The silicons of this stage see nothing") }
+        calls.place(key: item.key, title: item.name, who: item.who, group: false, video: true)
+        try await until("this camera runs") { FakeCamera.running == 1 && self.calls.ownCamera != nil && self.calls.now?.phase == .on }
+        XCTAssertEqual(calls.sight, "Scout can see your video")
+        XCTAssertFalse(calls.seesVideo, "nobody else's picture: Scout's face stays")
+        let ringid = try XCTUnwrap(calls.now?.ringid)
+        try await until("published") { self.calls.media.state == .connected }
+        for i in 0..<50 {
+            if try await run("return (await st.ring.room('\(ringid)')).some((p) => p.camera)").bool { break }
+            if i == 49 { XCTFail("no camera in the room") }
+            try await Task.sleep(for: .milliseconds(200))
+        }
+        calls.end()
+        try await until("hung up: dark") { FakeCamera.running == 0 }
+        // From an account that agreed to nothing of the kind, the same button asks first.
+        Beetle.prefs.agreeToCalls(Beetle.store.owner, false)
+        try await until("the last one is away") { self.calls.now == nil }
+        calls.place(key: item.key, title: item.name, who: item.who, group: false, video: true)
+        XCTAssertEqual(calls.card, .notice(.place(key: item.key, title: item.name, who: item.who, group: false, video: true)))
+        calls.notNow()
+        XCTAssertFalse(calls.busy)
     }
 
     func testACallSentToAnotherDeviceAndBack() async throws {

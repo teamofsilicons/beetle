@@ -190,7 +190,8 @@ final class Prefs: @unchecked Sendable {
     /// Who Beetle last said rings on this Mac, "ring" or "beetle" (`GET /api/calls/rings`).
     var whoRings: String? { get { d.string(forKey: "who_rings") } set { d.set(newValue, forKey: "who_rings") } }
     var enterSends: Bool { get { flag("enter_sends", or: true) } set { d.set(newValue, forKey: "enter_sends") } }
-    var recordingConsent: Bool { get { flag("recording_consent") } set { d.set(newValue, forKey: "recording_consent") } }
+    /// The notice before calls, and whether the one signed in now agreed to it here.
+    var callNotice: CallNotice { CallNotice(kept: d, account: SessionStore.shared.owner?.accountId) }
     var homeSetupLater: Double { get { d.double(forKey: "home_setup_later") } set { d.set(newValue, forKey: "home_setup_later") } }
     /// They wrote to a silicon here once: worth offering notifications.
     var talkedToSilicon: Bool { get { flag("talked_to_silicon") } set { d.set(newValue, forKey: "talked_to_silicon") } }

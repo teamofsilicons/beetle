@@ -42,11 +42,13 @@ public class VideoTests
     private sealed class Ring(RoomServer rooms) : HttpMessageHandler
     {
         public ConcurrentQueue<(string Method, string Path, J Body)> Heard { get; } = [];
-        public bool Scout;
+        /// <summary>A silicon is on it too, or nobody else but it. And whether it sees, as the next grant says.</summary>
+        public bool Scout, Only, Sees;
         private static J Person(string id, string name, string uuid) => J.Obj(("state", "joined"), ("media_identity", $"carbon:{uuid}:pc"), ("account", J.Obj(("id", id), ("uuid", uuid), ("display_name", name), ("kind", id.StartsWith("si:") ? "silicon" : "carbon"))));
-        private J Call => J.Obj(("ringid", "r1"), ("state", "active"), ("video", true), ("participants", J.Arr([Person("c:ana", "Ana", "u-ana"), Person("c:noor", "Noor", "u-noor"), .. Scout ? new[] { Person("si:scout", "Scout", "u-scout") } : []])),
-            ("invitations", J.Arr([J.Obj(("invitation_id", "i1"), ("state", "accepted"), ("to", J.Obj(("id", "c:noor"), ("uuid", "u-noor"), ("display_name", "Noor"))))])));
-        private J In => J.Obj(("call", Call), ("media", J.Obj(("url", rooms.Url), ("token", rooms.Into("call", "carbon:u-ana:pc").Token), ("identity", "carbon:u-ana:pc"))));
+        private J Call => J.Obj(("ringid", "r1"), ("state", "active"), ("video", true), ("participants", J.Arr([Person("c:ana", "Ana", "u-ana"), .. Others])),
+            ("invitations", J.Arr([J.Obj(("invitation_id", "i1"), ("state", "accepted"), ("to", Others[0]["account"]))])));
+        private J[] Others => [.. Only ? new J[] { } : [Person("c:noor", "Noor", "u-noor")], .. Scout || Only ? new[] { Person("si:scout", "Scout", "u-scout") } : []];
+        private J In => J.Obj(("call", Call), ("media", J.Obj(("url", rooms.Url), ("token", rooms.Into("call", "carbon:u-ana:pc").Token), ("identity", "carbon:u-ana:pc"), ("silicon_video", Sees))));
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage q, CancellationToken ct)
         {
@@ -54,8 +56,8 @@ public class VideoTests
             Heard.Enqueue((m, path, q.Content is { } c && J.Parse(await c.ReadAsByteArrayAsync(ct)) is { } b ? b : J.Null));
             var said = (m, path) switch
             {
-                ("GET", "/api/chats/c2/call") => J.Obj(("available", true), ("video", true)),
-                ("POST", "/api/chats/c2/call") or ("POST", "/api/calls/r1/answer") or ("POST", "/api/calls/r1/media") => In,
+                ("GET", "/api/chats/c2/call") or ("GET", "/api/silicons/scout/call") => J.Obj(("available", true), ("video", true)),
+                ("POST", "/api/chats/c2/call") or ("POST", "/api/silicons/scout/call") or ("POST", "/api/calls/r1/answer") or ("POST", "/api/calls/r1/media") => In,
                 ("GET", "/api/calls/r1") => J.Obj(("call", Call)),
                 ("GET", "/api/calls/devices") => J.Obj(("devices", J.Arr([J.Obj(("id", "d-1"), ("name", "Ana’s iPhone"), ("platform", "ios"), ("app", "Beetle"), ("reachable", true)), J.Obj(("id", "d-3"), ("name", "Studio PC"), ("platform", "windows"), ("app", "Ring"), ("reachable", true))]))),
                 _ => J.Obj(("ok", true)),
@@ -76,7 +78,7 @@ public class VideoTests
             Ring = new Ring(Rooms);
             Hub = Here.Hub = new Hub(new Places(Path.Combine(Pc.One.Room, "video-" + Guid.NewGuid().ToString("N")[..6])), new DpapiSeal(), "http://127.0.0.1:9", "test", Ring);
             Hub.Session.Save(new SignIn("http://127.0.0.1:9", "sid-1", "c:ana"));
-            Hub.Prefs["recording_consent"] = true;
+            (Hub.Prefs["call_notice"], Hub.Prefs["call_notice_by"]) = (2, Hub.Session.Current!.Name!);
             Calls = Here.Calls = new Calls(Hub, new CallAudio(), Eyes) { Beat = TimeSpan.FromMilliseconds(300) };
             Calls.Changed += CallWindow.Follow;
         }
@@ -119,7 +121,7 @@ public class VideoTests
     {
         using var a = new Around();
         try { await what(a); }
-        finally { await a.Calls.Close(); if (a.Calls.Now is not null) a.Calls.End(); foreach (var o in a.Calls.Offers.ToList()) a.Calls.NotHere(o.RingId); }
+        finally { a.Calls.NotNow(); await a.Calls.Close(); if (a.Calls.Now is not null) a.Calls.End(); foreach (var o in a.Calls.Offers.ToList()) a.Calls.NotHere(o.RingId); }
     }).Task.Unwrap().Wait(TimeSpan.FromSeconds(150)), "It did not end.");
 
     private static async Task Until(Func<bool> so, Func<string> what, int seconds = 20)
@@ -243,11 +245,12 @@ public class VideoTests
         a.Hub.Repo.OnFeed(J.Obj(("type", "call.offer.gone"), ("ringid", "r1"), ("reason", "declined")));
         Assert.Equal("Not taken on Ana’s iPhone.", a.Calls.Now!.Note);
 
-        // With a silicon on it, a camera is said not to be seen by it.
+        // With a silicon on it, it is said whether that one sees the camera. This grant says no.
         Press(w, "call-video");
         await Until(() => a.Eyes.Lit == 1, () => "our camera");
         w.UpdateLayout();
-        Assert.Equal("Scout can’t see video", Find<TextBlock>(w, "call-blind")!.Text);
+        Assert.Equal("Scout can’t see your video", Find<TextBlock>(w, "call-seen-by")!.Text);
+        Proof.Keep(w, "call-silicon-does-not-see");
 
         // It goes to the phone: the camera here is off, and the call there is left alone.
         a.Hub.Repo.OnFeed(J.Obj(("type", "call.moved"), ("ringid", "r1"), ("device", "Ana’s iPhone"), ("client", "x")));
@@ -264,6 +267,81 @@ public class VideoTests
         Press(w, "offer-take");
         await Until(() => a.Calls.Now is { Phase: CallPhase.On }, () => "the call, here again");
         Assert.True(a.Ring.Heard.Last(h => h.Path == "/api/calls/r1/media").Body.B("take"));
+    });
+
+    /// <summary>The notice and its two answers, all in the window: a text that is too long would push the last button out of it.</summary>
+    private static void Notice(Window w, bool changed)
+    {
+        w.UpdateLayout();
+        var all = (FrameworkElement)w.Content;
+        double Foot(FrameworkElement e) => e.TransformToAncestor(all).Transform(new(0, e.ActualHeight)).Y;
+        var says = Make.Under(w).OfType<TextBlock>().Where(t => t.IsVisible).ToList();
+        Assert.Equal(changed ? "This has changed: silicons can now see video on calls." : null, Find<TextBlock>(w, "notice-changed")?.Text);
+        Assert.Single(says, t => t.Text == "Silicon Ring records and transcribes every call. Everyone on it can play it back and read the transcript. Video is not recorded.");
+        var last = Assert.Single(says, t => t.Text == "Deepgram transcribes what is said. When a silicon is on the call, OpenAI hears it, and sees your video while your camera is on.");
+        var (agree, not) = (Find<ButtonBase>(w, "call-agree")!, Find<ButtonBase>(w, "call-not-now")!);
+        Assert.True(Foot(last) <= Foot(agree) - agree.ActualHeight && Foot(agree) < Foot(not) - not.ActualHeight && Foot(not) <= all.ActualHeight - 17, $"The text ends at {Foot(last)}, the buttons at {Foot(agree)} and {Foot(not)}, of {all.ActualHeight}.");
+    }
+
+    [RoomFact]
+    public void A_silicon_is_called_with_video_after_the_notice_and_the_camera_is_there_only_when_it_sees() => Do(async a =>
+    {
+        void Call() => a.Calls.Place("s:scout", "Scout", new Who("si:scout", "Scout"), false, true);
+        List<J> Placed() => a.Ring.Heard.Where(h => h is { Method: "POST", Path: "/api/silicons/scout/call" }).Select(h => h.Body).ToList();
+        (a.Ring.Only, a.Ring.Sees) = (true, true);
+        Assert.True(await a.Calls.Films("s:scout"));
+
+        // They agreed to the notice before this one: asked again, with what is new said first.
+        a.Calls.Notice.AskAgain();
+        a.Hub.Prefs["recording_consent"] = true;
+        Call();
+        Notice(a.Window, true);
+        Proof.Keep(a.Window, "call-notice-changed");
+        Press(a.Window, "call-not-now");
+        await Until(() => CallWindow.Now is null, () => "that the notice goes");
+        Assert.Empty(Placed());
+
+        // Somebody new.
+        a.Calls.Notice.AskAgain();
+        Call();
+        Notice(a.Window, false);
+        Proof.Keep(a.Window, "call-notice");
+        Press(a.Window, "call-agree");
+        await Until(() => a.Calls.Now is { Phase: CallPhase.On, Films: true } && a.Eyes.Lit == 1, () => $"the call with a camera: {a.Calls.Now}", 40);
+        Assert.True(Assert.Single(Placed()) is var asked && asked.B("video") && asked.B("silicon_video"));
+
+        // No other picture: the card as in a call with sound, Scout's face in the middle and our own camera in the corner.
+        var w = a.Window;
+        var own = Make.Under(w).OfType<SelfView>().Single();
+        await Until(() => own.IsVisible && At(own, 0.2, 0.5) == "blue", () => $"our own picture: {At(own, 0.2, 0.5)}");
+        Assert.InRange(w.ActualWidth, 340, 380);
+        Assert.False(Make.Under(w).OfType<CallStage>().Single().IsVisible);
+        Assert.Contains(Make.Under(w).OfType<Avatar>(), f => f.IsVisible && f.ActualWidth >= 90);
+        Assert.Equal("Scout can see your video", Find<TextBlock>(w, "call-seen-by")!.Text);
+        Proof.Keep(w, "call-silicon-sees");
+        Press(w, "call-video");
+        w.UpdateLayout();
+        Assert.Null(Find<TextBlock>(w, "call-seen-by"));
+        await Until(() => a.Eyes.Lit == 0, () => "a camera that is off");
+        Press(w, "call-video");
+        w.UpdateLayout();
+        Assert.Equal("Scout can see your video", Find<TextBlock>(w, "call-seen-by")!.Text);         // at once, not when the camera has started
+        await Until(() => a.Eyes.Lit == 1, () => "the camera again");
+        Press(w, "call-end");
+        await Until(() => a.Eyes.Lit == 0 && a.Calls.Now is null && CallWindow.Now is null, () => "that it is over");
+
+        // A grant that says no: a call with sound, without a button and without a camera.
+        var ever = a.Eyes.Ever;
+        a.Ring.Sees = false;
+        Call();
+        await Until(() => a.Calls.Now is { Phase: CallPhase.On }, () => $"the call: {a.Calls.Now}", 40);
+        await Task.Delay(500);
+        w = a.Window;
+        w.UpdateLayout();
+        Assert.NotNull(Find<ButtonBase>(w, "call-mute"));
+        Assert.Null(Find<ButtonBase>(w, "call-video"));
+        Assert.Null(Find<TextBlock>(w, "call-seen-by"));
+        Assert.Equal((ever, 0), (a.Eyes.Ever, a.Eyes.Lit));
     });
 
     // Build machines have no camera, and then it must be said so; a PC with one lights it for a moment and lets it go.

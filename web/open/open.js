@@ -912,6 +912,9 @@ async function open(target) {
   if (!c) { push({ title: 'Beetle', icon: 'link-break', node: card({ icon: 'link-break', title: 'Beetle can’t open that' }) }); return; }
   if (['write', 'calc'].includes(c.kind) && c.what === 'doc') { push(suite(c.web, c, { title: target.n || '', fresh: !!target.fresh })); return; }
   if (c.kind !== 'briefcase' && c.kind !== 'file') {
+    // A Beetle page from before Present had its own website asks for a window for a deck: it goes there. Only there:
+    // no link of Beetle's leads to another site by itself.
+    if (own && new URL(c.web).origin === 'https://present.teamofsilicons.com') { location.replace(c.web); return; }
     // A page on the web. A phone app holding this page came here by an older rule: it hands the
     // page to the phone's browser and puts its sheet away.
     if (bare) { tell('external', { url: c.web }); tell('close'); }

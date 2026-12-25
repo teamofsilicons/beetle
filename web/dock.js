@@ -106,8 +106,10 @@ function nameIt(item) {
     if (keep && name && name !== item.title) { try { frames.get(item.id).contentWindow.beetleOpen.rename(name); item.title = name; save(); renamed(item); } catch { /* gone */ } }
     draw();
   };
+  // The keyboard goes back to the cells: the browser took it out of them for the name, and doesn't put it back itself.
+  const back = () => frames.get(item.id)?.contentDocument?.querySelector('.op-suite-frame')?.contentDocument?.querySelector('[data-testid="cell-input"]')?.focus();
   const field = h('input', { class: 'dock-name', value: item.title, 'aria-label': 'Name', maxlength: '200', spellcheck: 'false', onclick: (e) => e.stopPropagation(), ondblclick: (e) => e.stopPropagation(), onblur: () => done(true),
-    onkeydown: (e) => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); done(true); frames.get(item.id)?.focus(); } if (e.key === 'Escape') { e.preventDefault(); done(false); } } });
+    onkeydown: (e) => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); done(true); back(); } if (e.key === 'Escape') { e.preventDefault(); done(false); back(); } } });
   at.replaceWith(field);
   field.focus();
   field.select();

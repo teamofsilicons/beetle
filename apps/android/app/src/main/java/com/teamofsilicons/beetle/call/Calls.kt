@@ -126,6 +126,9 @@ class Calls(private val app: Application, private val api: Api, private val scop
     private val _sent = MutableStateFlow<Sent?>(null)
     val sent: StateFlow<Sent?> = _sent.asStateFlow()
 
+    /** What the carbon agreed to before calls, on this phone. */
+    val notice = CallNotice(Beetle.prefs) { Beetle.store.current?.accountId?.ifBlank { null } ?: Beetle.repo.me.value?.account?.id }
+
     /** Chats a video call can be placed to, as Beetle last said, by key. */
     private val _video = MutableStateFlow<Map<String, Boolean>>(emptyMap())
     val video: StateFlow<Map<String, Boolean>> = _video.asStateFlow()
@@ -170,14 +173,14 @@ class Calls(private val app: Application, private val api: Api, private val scop
     /** Whether calls coming in ring in Beetle: not when Silicon Ring's own app rings here, unless the carbon says so. */
     val ringsHere: Boolean get() = rings.here
 
-    /** Which Beetle this is goes with placing, answering and joining a call: Ring sees all of them as one. */
-    private fun mine(vararg more: Pair<String, Any?>) = json("client" to Beetle.prefs.callClient, "name" to phoneName, *more)
+    private val asks get() = CallAsks(Beetle.prefs.callClient, phoneName, notice)
 
     /** A headset's button, a car, a watch, or another call, by way of Android. */
     private inner class Heard : SystemPhone.Told {
         override fun answered(id: String) {
             val r = _ringing.value.firstOrNull { it.ringid == id } ?: return
-            val may = Beetle.prefs.recordingConsent && ContextCompat.checkSelfPermission(app, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+            // Nothing can be asked there: a yes to the older notice is enough for the sound, and silicons don't see then.
+            val may = (notice.agreed || notice.before) && ContextCompat.checkSelfPermission(app, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
             // With sound only: a button that can't be seen never opens the camera.
             if (may) answer(r)
             // What a call needs first is asked on its screen.
@@ -293,7 +296,7 @@ class Calls(private val app: Application, private val api: Api, private val scop
         phone.begin(ringid, r.from.label, incoming = true, video = r.video == true)
         phone.answer(ringid, video)
         start(CallUi(key = null, title = r.from.label, who = r.from, group = r.group, incoming = true, ringid = ringid, phase = Phase.Joining, words = "Joining…", video = r.video == true), camera = video) {
-            api.post("/api/calls/${Api.enc(ringid)}/answer", mine("invitation" to inv)).decode<PlacedCall>()
+            api.post("/api/calls/${Api.enc(ringid)}/answer", asks.answer(inv)).decode<PlacedCall>()
         }
     }
 
@@ -310,7 +313,7 @@ class Calls(private val app: Application, private val api: Api, private val scop
         phoneId = c.ringid
         phone.begin(c.ringid, c.with.label, incoming = false, video = c.video == true)
         start(CallUi(key = null, title = c.with.label, who = c.with, group = c.group, ringid = c.ringid, phase = Phase.Joining, words = "Moving the call here…", video = c.video == true)) {
-            api.post("/api/calls/${Api.enc(c.ringid)}/media", mine("take" to true)).decode<PlacedCall>()
+            api.post("/api/calls/${Api.enc(c.ringid)}/media", asks.media(take = true)).decode<PlacedCall>()
         }
     }
 
@@ -394,13 +397,18 @@ class Calls(private val app: Application, private val api: Api, private val scop
         if (!open()) pass("Silicon Ring could not be opened.")
     }
 
-    /** Whether a video call can be placed to [key], a chat with people: Beetle is asked once in a while. */
+    private fun pathOf(key: String) = if (key.startsWith("s:")) "/api/silicons/${Api.enc(key.removePrefix("s:"))}" else "/api/chats/${Api.enc(key.removePrefix("c:"))}"
+
+    /** Whether calls can be placed to [key], and with video. "silicon_video": this app can show what silicons see, whether or not the carbon agreed to it yet. */
+    private suspend fun available(key: String) = api.get("${pathOf(key)}/call?silicon_video=1").decode<CallAvailable>()
+
+    /** Whether a video call can be placed to [key]: Beetle is asked once in a while. */
     fun askVideo(key: String) {
-        if (!key.startsWith("c:") || System.currentTimeMillis() - (videoAsked[key] ?: 0) < 600_000) return
+        if (!(key.startsWith("s:") || key.startsWith("c:")) || System.currentTimeMillis() - (videoAsked[key] ?: 0) < 600_000) return
         videoAsked[key] = System.currentTimeMillis()
         scope.launch {
-            val got = try { api.get("/api/chats/${Api.enc(key.removePrefix("c:"))}/call").decode<CallAvailable>() } catch (_: ApiError) { videoAsked.remove(key); return@launch }
-            _video.update { it + (key to (got.available && got.video)) }
+            val got = try { available(key) } catch (_: ApiError) { videoAsked.remove(key); return@launch }
+            _video.update { it + (key to got.films) }
         }
     }
 
@@ -409,14 +417,14 @@ class Calls(private val app: Application, private val api: Api, private val scop
     /** Calls the chat [key]: a silicon here (`s:`), or the people of a chat (`c:`), one or several. [video]: with the carbon's camera on. */
     fun place(key: String, title: String, who: Who, group: Boolean, video: Boolean = false) {
         if (busy) return
-        val at = if (key.startsWith("s:")) "/api/silicons/${Api.enc(key.removePrefix("s:"))}" else "/api/chats/${Api.enc(key.removePrefix("c:"))}"
+        val at = pathOf(key)
         val callKey = UUID.randomUUID().toString()
         invitation = null
         moving = false
         phoneId = callKey
         phone.begin(callKey, title.ifBlank { who.label }, incoming = false, video = video)
         start(CallUi(key = key, title = title, who = who, group = group, video = video), camera = video) {
-            val info = api.get("$at/call").decode<CallAvailable>()
+            val info = available(key)
             if (!info.available) {
                 val viaInterface = Beetle.repo.me.value?.host?.viaInterface == true
                 throw ApiError(409, "ring_unavailable", if (viaInterface) "Calling needs Silicon Ring. Sign out and in again, and allow Silicon Ring when Silicon Accounts asks." else "Calling from Beetle isn’t set up here.")
@@ -424,7 +432,7 @@ class Calls(private val app: Application, private val api: Api, private val scop
             // A group is rung one person after another while this waits (server/routes-chat.js), as on the desktop.
             if (group && !key.startsWith("s:")) placing = "$at/call/stop" to callKey
             try {
-                api.post("$at/call", mine("key" to callKey, "video" to true.takeIf { video })).decode<PlacedCall>()
+                api.post("$at/call", asks.place(callKey, video)).decode<PlacedCall>()
             } finally {
                 if (placing?.second == callKey) placing = null
             }
@@ -485,6 +493,7 @@ class Calls(private val app: Application, private val api: Api, private val scop
         // Android has the sound when it has the call.
         media.byPhone = phone.has(phoneId)
         if (!alive(g)) return
+        camera.sees(grant.siliconVideo)
         val ok = media.connect(grant, _now.value?.muted == true)
         if (!alive(g)) { media.disconnect(); return }
         if (ok) {
@@ -509,8 +518,9 @@ class Calls(private val app: Application, private val api: Api, private val scop
             delay(800L * tries)
             if (!alive(g)) break
             try {
-                val grant = api.post("/api/calls/${Api.enc(c.ringid)}/media", mine()).decode<MediaAgain>().media ?: continue
+                val grant = api.post("/api/calls/${Api.enc(c.ringid)}/media", asks.media()).decode<MediaAgain>().media ?: continue
                 if (!alive(g)) break
+                camera.sees(grant.siliconVideo)
                 ok = media.connect(grant, _now.value?.muted == true)
             } catch (e: ApiError) {
                 // It did not drop: another of their devices has it. It is theirs to keep there.
@@ -711,7 +721,7 @@ class Calls(private val app: Application, private val api: Api, private val scop
 
         const val RING_PACKAGE = "com.teamofsilicons.ring"
 
-        /** Opens the call screen to call the chat [key] (it asks for the recording notice and the microphone first). */
+        /** Opens the call screen to call the chat [key] (it asks for the call notice and the microphone first). */
         fun open(context: Context, key: String, title: String, who: Who, group: Boolean, video: Boolean = false) {
             // This sign-in never asked for Ring: one press mends that, a call that can only fail doesn't.
             if (Apps.of("ring") == Apps.NOT_ASKED) Told.say("To call, Beetle needs your sign-in for Silicon Ring.", "Sign in again") { SignInFlow.start(context) }

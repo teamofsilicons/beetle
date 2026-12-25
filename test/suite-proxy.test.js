@@ -149,6 +149,12 @@ test('a new name is on its card at once', async () => {
 
 test('only Write and Calc are passed on: Present lives on its own website', async () => {
   const before = heard.length;
-  for (const path of ['present/v1/decks/d1', 'present/viewer-email', 'briefcase/v1/entries']) assert.equal((await fetch(`${base}/${path}`)).status, 400, path);
+  assert.equal((await fetch(`${base}/briefcase/v1/entries`)).status, 400);
+  // What a deck still open in an older page is told, so that it loads itself again (web/open/suite/present.html).
+  for (const path of ['present/v1/decks/d1', 'present/viewer-email']) {
+    const r = await fetch(`${base}/${path}`);
+    assert.equal(r.status, 403, path);
+    assert.equal((await r.json()).code, 'email_required', path);
+  }
   assert.equal(heard.length, before);
 });

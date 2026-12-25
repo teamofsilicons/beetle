@@ -406,7 +406,7 @@ fun InfoScreen(key: String, nav: Nav) {
         }
     }
     val films by Beetle.calls.video.collectAsState()
-    LaunchedEffect(key) { if (!silicon) Beetle.calls.askVideo(key) }
+    LaunchedEffect(key) { Beetle.calls.askVideo(key) }
     val pickFace = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null && handle != null) face("Photo saved.") {
             val bytes = withContext(Dispatchers.IO) { groupPicture(context, uri) } ?: throw ApiError(400, "invalid_input", "That picture could not be read.")

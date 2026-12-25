@@ -7,7 +7,7 @@
 //   data-video       somebody else's is on: they fill the screen, several of them as even tiles, and the controls go
 //                    away after a while (data-quiet). Made small, or as picture in picture, it shows the other person.
 import { h, icon, avatar, menu, modal, toast, tint } from './ui.js';
-import { ROOM, camera, camerasIn, othersOn, tiles, cornerOf, cornerAfter, isHandheld, canFilm, wayToAllow } from './call-camera.js';
+import { ROOM, camera, camerasIn, othersOn, hasButton, seenLine, tiles, cornerOf, cornerAfter, isHandheld, canFilm, wayToAllow } from './call-camera.js';
 
 const QUIET = 4000;                                // the controls stay this long after the last move
 const SAID = 6000;                                 // and what was said, over the picture
@@ -26,6 +26,7 @@ export function callVideo({ refresh, small, list }) {
   let me = '';                                     // this browser, as LiveKit names it
   let mine = null;                                 // and its person, as Ring names them
   let began = false;                               // begun, answered or moved here with their camera on
+  let sees = false;                                // silicons on it can see their camera: as the newest grant says
   let lost = false;
   let over = false;
   let shown = [];                                  // who else is on it: { key, name, silicon, feed }
@@ -44,10 +45,10 @@ export function callVideo({ refresh, small, list }) {
   // ---------- the button ----------
   const button = h('button', { class: 'btn lg call-cam', type: 'button', hidden: true, onclick: () => cam.want(!cam.on) });
   function showButton() {
-    const people = room && call?.state === 'active' && othersOn(call, me, mine).some((o) => !o.silicon);
+    const others = room && call?.state === 'active' ? othersOn(call, me, mine) : [];
     // A Ring without video says nothing of it in a call.
     const can = canFilm() && !lost && call?.state !== 'voicemail' && (call ? typeof call.video === 'boolean' : began);
-    button.hidden = over || !can || !(people || began);
+    button.hidden = over || !can || !hasButton({ others, sees, on: cam.on, began });
     const text = cam.on ? 'Stop video' : 'Start video';
     if (button.getAttribute('aria-label') === text) return;
     button.replaceChildren(icon(cam.on ? 'video-camera' : 'video-camera-slash'), h('span', { class: 'lbl' }, text));
@@ -227,8 +228,7 @@ export function callVideo({ refresh, small, list }) {
   const line = h('div', { class: 'call-blind', role: 'status' });
   const more = h('span', { class: 'call-unrecorded' }, 'Video is not recorded');
   function showLine() {
-    const blind = shown.filter((o) => o.silicon).map((o) => o.name);
-    const text = blind.length && (cam.on || onStage) ? `${list(blind)} can’t see video` : '';
+    const text = seenLine({ others: shown, sees, on: cam.on || onStage }, list);
     if (line.textContent !== text) line.textContent = text;
   }
   // Over a picture, what was just said shows for a while.
@@ -316,6 +316,9 @@ export function callVideo({ refresh, small, list }) {
       cam.joined(lk, r);
       draw();
     },
+    // What the call was joined with, each time anew: whether silicons on it can see this person (Ring decides it by
+    // what Beetle said when it asked, call-notice.js). One that says nothing of it is a Ring where they can't.
+    granted(grant) { sees = grant?.silicon_video === true; draw(); },
     // Their own choice: a video call placed, answered with video, or moved here with the camera on.
     begin() { began = true; cam.want(true); },
     // As Ring says it is now; `account`: this person, as it names them on it.

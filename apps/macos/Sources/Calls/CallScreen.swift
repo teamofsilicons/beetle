@@ -201,11 +201,14 @@ struct CallScreen: View {
     }
 
     private func upright(_ face: Face, _ foot: Foot?, _ colour: Color, _ size: CGSize) -> some View {
-        let avatar = min(150, max(84, min(size.width, size.height) * 0.3))
+        // The notice is long: in a small window it takes the place of the name, which its heading says, and if need be of the face.
+        var long = false
+        if case .card(.notice) = foot { long = size.height < 660 }
+        let avatar = long ? 84 : min(150, max(84, min(size.width, size.height) * 0.3))
         return VStack(spacing: 0) {
             Spacer(minLength: 34).frame(maxHeight: 60)
-            portrait(face, colour, avatar)
-            names(face)
+            if !long || size.height >= (Beetle.prefs.callNotice.agreedBefore ? 560 : 495) { portrait(face, colour, avatar) }
+            if !long { names(face) }
             if !face.people.isEmpty {
                 CallFaces(people: face.people, roomy: size.width >= 560 && size.height >= 640, width: size.width)
                     .padding(.top, 14).transition(.opacity.combined(with: .scale(scale: 0.9)))
@@ -215,7 +218,7 @@ struct CallScreen: View {
             VStack(spacing: 0) {
                 if foot == .live { CallLines(calls: calls).padding(.bottom, 12) }
                 under(foot, face)
-                recorded(size).padding(.bottom, 12).padding(.top, 2)
+                if !long { recorded(size).padding(.bottom, 12).padding(.top, 2) }
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { footHigh = $0 }
         }
@@ -609,8 +612,8 @@ private struct CallCardView: View {
             case .notice(let ask):
                 Circle().fill(Ui.danger).frame(width: 10, height: 10)
                 Text(verbatim: heading(ask)).type(Txt.title).multilineTextAlignment(.center).padding(.top, 10)
-                Text("Silicon Ring records and transcribes every call. Everyone on it can play it back and read the transcript.\(video(ask) ? " Video is not recorded." : "")")
-                    .type(Txt.body.color(Ui.secondary)).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true).padding(.top, 6)
+                if Beetle.prefs.callNotice.agreedBefore { said(CallNotice.changed, Ui.ink).padding(.top, 6) }
+                ForEach(CallNotice.words, id: \.self) { said($0).padding(.top, $0 == CallNotice.words[0] ? 6 : 10) }
                 Btn(agree(ask), look: .accent, big: true, stretch: true) { calls.agree() }.padding(.top, tight ? 12 : 18)
                 Btn("Not now", look: .ghost, stretch: true) { calls.notNow() }.padding(.top, 6)
             case .microphone(let ask):
@@ -629,12 +632,8 @@ private struct CallCardView: View {
         .padding(.horizontal, 16).padding(.bottom, 10)
     }
 
-    private func video(_ ask: CallAsk) -> Bool {
-        switch ask {
-        case .place(_, _, _, _, let v): return v
-        case .answer(let r, _): return r.video
-        case .move, .answered: return false
-        }
+    private func said(_ words: String, _ colour: Color = Ui.secondary) -> some View {
+        Text(verbatim: words).type(Txt.body.color(colour)).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
     }
 
     private func heading(_ ask: CallAsk) -> String {

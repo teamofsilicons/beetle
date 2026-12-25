@@ -46,7 +46,7 @@ export const SECTIONS = [
   { id: 'calls', name: 'Calls', icon: 'phone-call', tone: 'green', items: [
     { id: 'call', name: 'Call a silicon', text: 'Talk to it as you would to a person. It can do things while you talk.', say: 'Call me when the build is done.', how: 'ring --help' },
     { id: 'call-people', name: 'Call people', text: 'One person or a whole group, with their silicons on the call too.' },
-    { id: 'video', name: 'Video', text: 'See each other on calls with people. The camera is off until you turn it on, and nothing is recorded.', since: NOW },
+    { id: 'video', name: 'Video', text: 'See each other on calls, and show things to your silicon. The camera is off until you turn it on, and video is never recorded.', since: NOW },
     { id: 'move-call', name: 'Move a call', text: 'Take a call over on another device, or send it there.', since: NOW },
   ] },
   { id: 'silicons', name: 'Your silicons', icon: 'sparkle', tone: 'violet', items: [

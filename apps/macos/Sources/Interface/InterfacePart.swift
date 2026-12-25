@@ -21,10 +21,7 @@ struct InterfacePart: View {
                 }
             } else {
                 Card {
-                    let made = s.now.panels.map { (Ph.named($0.icon) ?? Ph.squaresFour, $0.title.nilIfBlank ?? "Panel", $0.place == "sidebar" ? "Beside the messages" : $0.place == "banner" ? "Under the header" : "Opens over the chat") }
-                        + s.now.actions.map { (Ph.named($0.icon) ?? Ph.cursorClick, $0.label, $0.place == "header" ? "Button in the header" : $0.place == "composer" ? "Button by the message field" : "In a message’s menu") }
-                        + (s.now.theme.isEmpty ? [] : [(Ph.paintBrush, "Colours", s.now.theme.keys.sorted().joined(separator: ", "))])
-                        + (s.now.hidden.isEmpty ? [] : [(Ph.eyeSlash, "Hidden", s.now.hidden.sorted().joined(separator: ", "))])
+                    let made = Self.made(s.now)
                     ForEach(Array(made.enumerated()), id: \.offset) { i, r in ListRow(r.1, detail: r.2, icon: r.0, divider: i < made.count - 1) }
                 }
                 Btn("Back to Beetle’s own look…", look: .secondary, icon: Ph.eraser) { clearing = true }
@@ -39,5 +36,21 @@ struct InterfacePart: View {
                 } onNo: { clearing = false }
             }
         }
+    }
+
+    /// Icon, name and place of each thing added. In small steps with their types written out: older Xcodes give up on it as one sum.
+    private static func made(_ now: Standard) -> [(String, String, String)] {
+        var all: [(String, String, String)] = []
+        for p in now.panels {
+            let place = p.place == "sidebar" ? "Beside the messages" : p.place == "banner" ? "Under the header" : "Opens over the chat"
+            all.append((Ph.named(p.icon) ?? Ph.squaresFour, p.title.nilIfBlank ?? "Panel", place))
+        }
+        for a in now.actions {
+            let place = a.place == "header" ? "Button in the header" : a.place == "composer" ? "Button by the message field" : "In a message’s menu"
+            all.append((Ph.named(a.icon) ?? Ph.cursorClick, a.label, place))
+        }
+        if !now.theme.isEmpty { all.append((Ph.paintBrush, "Colours", now.theme.keys.sorted().joined(separator: ", "))) }
+        if !now.hidden.isEmpty { all.append((Ph.eyeSlash, "Hidden", now.hidden.sorted().joined(separator: ", "))) }
+        return all
     }
 }

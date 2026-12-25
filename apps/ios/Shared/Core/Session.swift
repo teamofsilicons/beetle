@@ -127,7 +127,18 @@ final class Prefs: @unchecked Sendable {
     var notifyAsked: Bool { get { d.bool(forKey: "notify_asked") } set { d.set(newValue, forKey: "notify_asked") } }
     /// The carbon talked to a silicon and it answered: the moment to offer notifications.
     var talkedToSilicon: Bool { get { d.bool(forKey: "talked_to_silicon") } set { d.set(newValue, forKey: "talked_to_silicon") } }
+    /// A yes to the call notice as it was before silicons could see video, by whoever used this phone. It counts only
+    /// where a call can't be asked about (Calls.beginAnswer), and never says that a silicon may see.
     var recordingConsent: Bool { get { d.bool(forKey: "recording_consent") } set { d.set(newValue, forKey: "recording_consent") } }
+    /// The wording of the call notice now (CallNotice). Another number asks everybody again.
+    static let callNotice = 2
+    /// Whether `who` said yes to that wording on this phone: each account for itself, also after signing out and in again.
+    func agreedToCalls(_ who: Owner?) -> Bool { noticeKey(who).map { d.integer(forKey: $0) == Prefs.callNotice } ?? false }
+    func agreeToCalls(_ who: Owner?, _ yes: Bool = true) {
+        guard let k = noticeKey(who) else { return }
+        if yes { d.set(Prefs.callNotice, forKey: k) } else { d.removeObject(forKey: k) }
+    }
+    private func noticeKey(_ who: Owner?) -> String? { who.flatMap { $0.accountId.isBlank ? nil : "call_notice:\($0.base)|\($0.accountId)" } }
     var homeSetupLater: Double { get { d.double(forKey: "home_setup_later") } set { d.set(newValue, forKey: "home_setup_later") } }
     /// APNs' token for this install (hex), and PushKit's for calls.
     var pushToken: String? { get { d.string(forKey: "push_token") } set { d.set(newValue, forKey: "push_token") } }

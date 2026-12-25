@@ -203,14 +203,14 @@ public sealed class CallWindow : Window
             yield return t == CameraTrouble.Refused ? Row(8, words, Tap(Text("Open Settings", 13, dark ? Skin.White : Skin.Accent, FontWeights.SemiBold, false), () => Settings_.Open("ms-settings:privacy-webcam"), 6, new(5, 2, 5, 2)).Id("camera-settings")) : words;
         }
         if (n.Note is { } note) yield return Small(note, dark ? Skin.White : Skin.Warn).With(x => x.TextAlignment = dark ? TextAlignment.Left : TextAlignment.Center);
-        if (c.Blind is { } blind) yield return Small(blind, dark ? Skin.White : null).Id("call-blind");
+        if (c.SeenBy is { } seen) yield return Small(seen, dark ? Skin.White : null).Id("call-seen-by");
     }
     private static string Kept(CallNow n) => n.Phase is CallPhase.On or CallPhase.Voicemail ? Here.Calls.Seen || Here.Calls.Camera?.Wanted == true ? "Recorded and transcribed. Video is not recorded." : "Recorded and transcribed" : "";
 
     private string Sign(CallNow? n)
     {
         var c = Here.Calls;
-        return $"{(n is null ? "" : n with { Heard = null, People = [], Others = [] })}|{string.Join(',', n?.People.Select(p => p.ToString()) ?? [])}|{c.Camera?.Wanted}|{c.Blind}|{c.Places.Count}|{string.Join(',', c.Places.Select(p => p.Id))}|{c.Seen}";
+        return $"{(n is null ? "" : n with { Heard = null, People = [], Others = [] })}|{string.Join(',', n?.People.Select(p => p.ToString()) ?? [])}|{c.Camera?.Wanted}|{c.SeenBy}|{c.Places.Count}|{string.Join(',', c.Places.Select(p => p.Id))}|{c.Seen}";
     }
 
     // Over the picture: who and how long at the top, the buttons at the foot, and for a while what was just said.
@@ -266,8 +266,10 @@ public sealed class CallWindow : Window
         _time = null;
         if (c.Waiting is not null)
         {
-            _card.Child = Col(14, Icon("record", 34, Skin.Bad).Middle(), Title("Calls are recorded").Middle(), Text("Silicon Ring records calls and writes them down, so that you and your silicons can look back at them. Everyone on the call is told. Video is not recorded.", 14, Skin.Second).With(t => t.TextAlignment = TextAlignment.Center),
-                new Border().Grow(), Btn("Agree and go on", Kind.Primary, null, c.Agree).With(b => b.MinHeight = 40).Id("call-agree"), Btn("Not now", Kind.Quiet, null, c.NotNow));
+            TextBlock Says(string words, Brush ink) => Text(words, 14, ink).With(t => t.TextAlignment = TextAlignment.Center);
+            _card.Child = Col(14, Icon("record", 34, Skin.Bad).Middle(), Title("Calls are recorded").Middle(),
+                Col(9, c.Notice.Before ? Says(CallNotice.Changed, Skin.Ink).Id("notice-changed") : null, Says(CallNotice.Recorded, Skin.Second), Says(CallNotice.Heard, Skin.Second)),
+                new Border().Grow(), Btn("Agree and go on", Kind.Primary, null, c.Agree).With(b => b.MinHeight = 40).Id("call-agree"), Btn("Not now", Kind.Quiet, null, c.NotNow).Id("call-not-now"));
             return;
         }
         if (c.Rings.LastOrDefault() is { } r)

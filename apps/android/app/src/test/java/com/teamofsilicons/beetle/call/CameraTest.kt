@@ -1,7 +1,11 @@
 package com.teamofsilicons.beetle.call
 
+import com.teamofsilicons.beetle.data.BeetleJson
+import com.teamofsilicons.beetle.data.CallAvailable
+import com.teamofsilicons.beetle.data.MediaAgain
 import com.teamofsilicons.beetle.data.RingAccount
 import com.teamofsilicons.beetle.data.RingCall
+import com.teamofsilicons.beetle.data.RingInvitation
 import com.teamofsilicons.beetle.data.RingParticipant
 import com.teamofsilicons.beetle.data.Who
 import org.junit.Assert.assertEquals
@@ -15,8 +19,8 @@ import org.junit.Test
 class CameraTest {
     private fun can(
         state: String? = "active", video: Boolean? = false, began: Boolean = false, joined: Boolean = true, lost: Boolean = false,
-        people: Boolean = true, wanted: Boolean = false, hasCamera: Boolean = true,
-    ) = cameraCan(state, video, began, joined, lost, people, wanted, hasCamera)
+        eyes: Boolean = true, alone: Boolean = false, sees: Boolean = false, wanted: Boolean = false, hasCamera: Boolean = true,
+    ) = cameraCan(state, video, began, joined, lost, eyes, alone, sees, wanted, hasCamera)
 
     @Test fun `with a person on the call the button is there`() = assertTrue(can())
 
@@ -25,11 +29,18 @@ class CameraTest {
         assertFalse(can(video = null, began = true, wanted = true))
     }
 
-    @Test fun `with silicons alone there is nobody to see it`() = assertFalse(can(people = false))
+    @Test fun `with silicons alone it is there while they can see, and not otherwise`() {
+        assertTrue(can(alone = true, sees = true))
+        assertFalse(can(eyes = false, alone = true, sees = false))
+        assertFalse("however the call began", can(eyes = false, alone = true, sees = false, video = true, began = true, wanted = true))
+        assertFalse("a message is sound only", can(state = "voicemail", eyes = false, alone = true, sees = true))
+    }
+
+    @Test fun `what a silicon sees changes nothing with a person on the call`() = assertEquals(can(sees = true), can(sees = false))
 
     @Test fun `a video call has it while it still rings, an ordinary one once somebody is on it`() {
-        assertTrue(can(state = "ringing", video = true, began = true, people = false))
-        assertFalse(can(state = "ringing", people = false))
+        assertTrue(can(state = "ringing", video = true, began = true, eyes = false))
+        assertFalse(can(state = "ringing", eyes = false))
     }
 
     @Test fun `never while a message is left, nor before the voice is out, nor without a camera`() {
@@ -39,7 +50,7 @@ class CameraTest {
         assertFalse(can(hasCamera = false))
     }
 
-    @Test fun `once on, it can always be turned off`() = assertTrue(can(people = false, wanted = true))
+    @Test fun `once on, it can always be turned off`() = assertTrue(can(eyes = false, wanted = true))
 
     @Test fun `it runs only when they want it, may, and can see that it does`() {
         assertTrue(cameraRuns(wanted = true, joined = true, granted = true, held = false, front = true))
@@ -85,12 +96,49 @@ class CameraTest {
         assertSame(feed, feedOf(bo, mapOf("carbon:u-bo:d7" to feed)))
     }
 
-    @Test fun `a silicon that can't see is said once there is a picture`() {
-        val people = listOf(Seen("u-scout", Who(id = "si:scout", name = "Scout", kind = "silicon")), Seen("u-bo", Who(id = "c:bo", name = "Bo", kind = "carbon"), Feed(null, false)))
-        assertEquals("Scout can’t see video", Sight(people = people).blind)
-        assertNull(Sight(people = people.take(1)).blind)
-        assertEquals("Scout can’t see video", Sight(people = people.take(1), wanted = true).blind)
-        assertNull(Sight(people = people.drop(1)).blind)
+    // ---------- silicons ----------
+
+    private fun invited(id: String, uuid: String, state: String, kind: String = "carbon") = RingInvitation("i-$uuid", to = RingAccount(uuid = uuid, id = id, kind = kind), state = state)
+
+    @Test fun `a call is with those on it and those it still rings`() {
+        val placed = call.copy(
+            participants = listOf(on("c:dev", "u-dev"), on("si:scout", "u-scout", kind = "silicon")),
+            invitations = listOf(invited("si:scout", "u-scout", "accepted", "silicon"), invited("c:bo", "u-bo", "ringing"), invited("c:cy", "u-cy", "declined")),
+        )
+        assertEquals(listOf("si:scout", "c:bo"), companyOn(placed, "u-dev").map { it.id })
+        // Bo was on it and left: only the silicon is with them now.
+        val left = placed.copy(participants = placed.participants + on("c:bo", "u-bo", state = "left"), invitations = listOf(invited("c:bo", "u-bo", "accepted")))
+        assertEquals(listOf("si:scout"), companyOn(left, "u-dev").map { it.id })
+        // Picked up, and not in the room yet.
+        val soon = placed.copy(participants = placed.participants.take(1), invitations = listOf(invited("si:scout", "u-scout", "accepted", "silicon")))
+        assertEquals(listOf("si:scout"), companyOn(soon, "u-dev").map { it.id })
+        // Called by somebody: the carbon's own ring is not company.
+        assertEquals(listOf("c:bo"), companyOn(RingCall(participants = listOf(on("c:bo", "u-bo")), invitations = listOf(invited("c:dev", "u-dev", "ringing"))), "u-dev").map { it.id })
+    }
+
+    @Test fun `whether silicons see is said while a camera is on, whoever's`() {
+        val bo = Seen("u-bo", Who(id = "c:bo", name = "Bo", kind = "carbon"), Feed(null, false))
+        assertEquals("Scout can see your video", Sight(wanted = true, silicons = listOf("Scout"), sees = true).watched)
+        assertEquals("Scout can’t see your video", Sight(wanted = true, silicons = listOf("Scout")).watched)
+        assertEquals("Scout can’t see your video", Sight(people = listOf(bo), silicons = listOf("Scout")).watched)
+        assertEquals("Scout and Ana can see your video", Sight(wanted = true, silicons = listOf("Scout", "Ana"), sees = true).watched)
+        assertNull("no camera is on", Sight(silicons = listOf("Scout"), sees = true).watched)
+        assertNull("no silicon is on it", Sight(people = listOf(bo), wanted = true, sees = true).watched)
+    }
+
+    @Test fun `the line follows the newest grant`() {
+        fun line(grant: String) = Sight(wanted = true, silicons = listOf("Scout"), sees = BeetleJson.decodeFromString(MediaAgain.serializer(), grant).media!!.siliconVideo).watched
+        assertEquals("Scout can see your video", line("""{"media":{"url":"ws://x","token":"t","silicon_video":true}}"""))
+        assertEquals("Scout can’t see your video", line("""{"media":{"url":"ws://x","token":"t","silicon_video":false}}"""))
+        assertEquals("an older Ring", "Scout can’t see your video", line("""{"media":{"url":"ws://x","token":"t"}}"""))
+        assertEquals("Scout can’t see your video", line("""{"media":{"url":"ws://x","token":"t","silicon_video":null}}"""))
+    }
+
+    @Test fun `the video button for a silicon comes and goes with the server's word`() {
+        fun films(said: String) = BeetleJson.decodeFromString(CallAvailable.serializer(), said).films
+        assertTrue(films("""{"id":"si:scout","available":true,"video":true}"""))
+        assertFalse(films("""{"id":"si:scout","available":true}"""))
+        assertFalse(films("""{"id":"si:scout","available":false,"video":true}"""))
     }
 
     // ---------- where they go ----------

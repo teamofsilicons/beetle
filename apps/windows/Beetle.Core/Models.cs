@@ -408,9 +408,10 @@ public sealed record HomeView(bool Ready, bool StandIn, List<Provider> Providers
 
 // ---------- calls ----------
 
-public sealed record MediaGrant(string Url, string Token, string Identity = "")
+/// <summary>A way into a call's room. <paramref name="Sees"/>: silicons on the call can see this person on this device. Each grant says it anew, and a Ring that says nothing of it means no.</summary>
+public sealed record MediaGrant(string Url, string Token, string Identity = "", bool Sees = false)
 {
-    public MediaGrant(J j) : this(j.S("url"), j.S("token"), j.S("identity")) { }
+    public MediaGrant(J j) : this(j.S("url"), j.S("token"), j.S("identity"), j.B("silicon_video")) { }
 }
 
 public sealed record RingAccount(string? Uuid, string Id, string? Kind, string? DisplayName, string? PfpUrl)
@@ -437,7 +438,7 @@ public sealed record RingCall(string RingId, string State, string? AnsweredAt, s
     /// <summary>Who else is on it now. <paramref name="me"/>: this Beetle in the room, "carbon:uuid:device", which tells the person's own entry on another device too.</summary>
     public List<Other> Others(string me)
     {
-        var uuid = me.Split(':') is { Length: > 1 } parts ? parts[1] : "";
+        var uuid = UuidIn(me);
         var o = new List<Other>();
         foreach (var p in Participants)
         {
@@ -445,6 +446,19 @@ public sealed record RingCall(string RingId, string State, string? AnsweredAt, s
             o.Add(new Other(p.Account.Key, p.Identity, p.Account.Who));
         }
         return o;
+    }
+    private static string UuidIn(string me) => me.Split(':') is { Length: > 1 } parts ? parts[1] : "";
+
+    /// <summary>Everybody else it is with: on it, still rung, or picked up a moment ago. Ring's word that one of them is on it comes later than they do.</summary>
+    public List<Who> Company(string me)
+    {
+        var o = Others(me).Select(x => (x.Key, x.Who)).ToList();
+        foreach (var i in Invitations)
+        {
+            if (i.To is not { Key.Length: > 0 } a || a.Uuid == UuidIn(me) || o.Any(x => x.Key == a.Key)) continue;
+            if (i.State == "ringing" || (i.State == "accepted" && Participants.All(p => p.Account.Key != a.Key))) o.Add((a.Key, a.Who));
+        }
+        return o.Select(x => x.Who).ToList();
     }
 
     public RingCall(J j) : this(j.S("ringid"), j.S("state"), j.So("answered_at"), j.So("end_reason"), j.Opt("created_by", x => new RingAccount(x)),

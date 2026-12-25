@@ -414,6 +414,8 @@ data class MediaGrant(
     val identity: String? = null,
     @SerialName("expires_at") val expiresAt: String? = null,
     @SerialName("preroll_to") val prerollTo: String? = null,
+    /** Whether silicons on the call can see this carbon while their camera is on. An older Ring says nothing: they can't. */
+    @SerialName("silicon_video") val siliconVideo: Boolean = false,
 )
 
 @Serializable
@@ -480,7 +482,10 @@ data class TranscriptPage(val items: List<TranscriptEntry> = emptyList(), @Seria
 data class MediaAgain(val media: MediaGrant? = null)
 
 @Serializable
-data class CallAvailable(val id: String? = null, val available: Boolean = false, val ringUrl: String? = null, val video: Boolean = false)
+data class CallAvailable(val id: String? = null, val available: Boolean = false, val ringUrl: String? = null, val video: Boolean = false) {
+    /** The video button is there: for a person, and for a silicon where Ring lets it see. */
+    val films: Boolean get() = available && video
+}
 
 /** A call ringing this carbon, as Beetle's feed says it (server/ringing.js). */
 @Serializable

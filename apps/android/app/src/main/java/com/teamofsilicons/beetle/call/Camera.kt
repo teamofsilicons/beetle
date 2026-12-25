@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
 import com.teamofsilicons.beetle.Beetle
+import com.teamofsilicons.beetle.data.RingAccount
 import com.teamofsilicons.beetle.data.RingCall
 import com.teamofsilicons.beetle.data.Who
 import kotlinx.coroutines.CoroutineScope
@@ -42,13 +43,17 @@ data class Sight(
     val trouble: Trouble? = null,
     /** Android has to be asked for the camera first. */
     val asks: Boolean = false,
+    /** Silicons on the call, or being called, as the carbon knows them. */
+    val silicons: List<String> = emptyList(),
+    /** They can see this carbon while the camera here is on, as the newest grant says. */
+    val sees: Boolean = false,
 ) {
     /** Somebody else's camera is on: they fill the screen. */
     val staged: Boolean get() = people.any { it.feed != null }
     val any: Boolean get() = staged || own != null
-    /** "Scout can’t see video": a silicon hears a call, and nothing more. */
-    val blind: String?
-        get() = people.filter { it.who.isSilicon }.map { it.who.label }.takeIf { it.isNotEmpty() && (any || wanted) }?.let { "${Calls.namesOf(it)} can’t see video" }
+    /** "Scout can see your video", or that it can't: from the moment a camera comes on, whoever's. */
+    val watched: String?
+        get() = silicons.takeIf { it.isNotEmpty() && (any || wanted) }?.let { "${Calls.namesOf(it)} ${if (sees) "can" else "can’t"} see your video" }
 }
 
 /**
@@ -70,6 +75,7 @@ class CallCamera(private val app: Application, private val scope: CoroutineScope
     /** The call's screen is up, or its picture in picture. */
     private var front = false
     private var asking = false
+    private var sees = false
     private var running = false
     private var cameras = 0
     private val strangers = HashSet<String>()
@@ -90,6 +96,7 @@ class CallCamera(private val app: Application, private val scope: CoroutineScope
         wanted = camera
         running = false
         asking = false
+        sees = false
         cameras = CallMedia.cameras(app)
         strangers.clear()
         say(null)
@@ -110,6 +117,12 @@ class CallCamera(private val app: Application, private val scope: CoroutineScope
         wanted = on
         asking = false
         say(null)
+        refresh()
+    }
+
+    /** Whether silicons can see this carbon, as each new grant says ("silicon_video"). */
+    fun sees(on: Boolean) {
+        sees = on
         refresh()
     }
 
@@ -154,7 +167,12 @@ class CallCamera(private val app: Application, private val scope: CoroutineScope
         val people = others.map { o -> Seen(o.key, asContact(o.who), feedOf(o, on), o.identity != null && o.identity in talking) }
         // Somebody's camera came before Ring's word of who they are: Ring is asked at once.
         if (on.keys.filter { id -> others.none { it.identity == id || it.key == uuidIn(id) } }.count { strangers.add(it) } > 0) lookAgain()
-        val may = cameraCan(c?.state, c?.video, began, joined, lost, others.any { !it.who.isSilicon }, wanted, cameras > 0)
+        // Told only once in the room: what this phone's grant says of silicons is known by then.
+        val company = if (c == null || !joined) emptyList() else companyOn(c, me)
+        val alone = company.isNotEmpty() && company.all { it.isSilicon }
+        // Alone with silicons that can't see, it would be on for nobody. It goes off for good: whoever comes next doesn't turn it on.
+        if (alone && !sees) wanted = false
+        val may = cameraCan(c?.state, c?.video, began, joined, lost, others.any { sees || !it.who.isSilicon }, alone, sees, wanted, cameras > 0)
         val ok = granted(app)
         val run = may && cameraRuns(wanted, joined, ok, held = ui?.held == true, front)
         if (run != running) {
@@ -163,7 +181,7 @@ class CallCamera(private val app: Application, private val scope: CoroutineScope
             // The call's service says it uses the camera; Android takes that only from an app in front.
             if (front) CallService.uses()
         }
-        _sight.value = Sight(may, wanted, media.own.value, people, trouble, asks = may && wanted && front && !ok && !asking)
+        _sight.value = Sight(may, wanted, media.own.value, people, trouble, asks = may && wanted && front && !ok && !asking, silicons = company.filter { it.isSilicon }.map { asContact(it).label }, sees = sees)
     }
 
     val filming: Boolean get() = running
@@ -188,15 +206,24 @@ fun othersOn(call: RingCall, me: String?): List<Other> = call.participants.filte
     if (me != null && a.uuid == me) null else Other(key, Who(id = a.id, name = a.name, pfp = a.pfpUrl, uuid = a.uuid, kind = a.kind), p.mediaIdentity)
 }.distinctBy { it.key }
 
+/** Everybody else [call] is with: on it, still called, or picked up a moment ago and not in the room yet. */
+fun companyOn(call: RingCall, me: String?): List<Who> {
+    fun keyOf(a: RingAccount) = a.uuid?.ifBlank { null } ?: a.id
+    val left = call.participants.filter { it.state != "joined" }.map { keyOf(it.account) }
+    val called = call.invitations.mapNotNull { i -> i.to?.takeIf { a -> keyOf(a).isNotBlank() && (me == null || a.uuid != me) && (i.state == "ringing" || (i.state == "accepted" && keyOf(a) !in left)) } }
+    return (othersOn(call, me).map { it.key to it.who } + called.map { keyOf(it) to Who(id = it.id, name = it.name, pfp = it.pfpUrl, uuid = it.uuid, kind = it.kind) }).distinctBy { it.first }.map { it.second }
+}
+
 /** [o]'s camera among those that are [on]: by who Ring says they are in the room, else by their account (they moved to another device a moment ago). */
 fun feedOf(o: Other, on: Map<String, Feed>): Feed? = o.identity?.let { on[it] } ?: on.entries.firstOrNull { uuidIn(it.key) == o.key }?.value
 
 /**
- * Whether the camera button is there: Ring has video ([video] is said at all), and there is a person
- * to see it, or it is a video call from the start. Never while a message is left.
+ * Whether the camera button is there: Ring has video ([video] is said at all), and there is somebody on the call
+ * to see it ([eyes]: a person, or a silicon that can), or it is a video call from the start. With silicons
+ * [alone], only while they can see it ([sees]). Never while a message is left.
  */
-fun cameraCan(state: String?, video: Boolean?, began: Boolean, joined: Boolean, lost: Boolean, people: Boolean, wanted: Boolean, hasCamera: Boolean): Boolean =
-    hasCamera && joined && !lost && video != null && state != "voicemail" && (wanted || began || (state == "active" && people))
+fun cameraCan(state: String?, video: Boolean?, began: Boolean, joined: Boolean, lost: Boolean, eyes: Boolean, alone: Boolean, sees: Boolean, wanted: Boolean, hasCamera: Boolean): Boolean =
+    hasCamera && joined && !lost && video != null && state != "voicemail" && (if (alone) sees else wanted || began || (state == "active" && eyes))
 
 /** Whether the camera runs: wanted, allowed by Android, the voice out, and the call where they can see it. */
 fun cameraRuns(wanted: Boolean, joined: Boolean, granted: Boolean, held: Boolean, front: Boolean): Boolean = wanted && joined && granted && !held && front

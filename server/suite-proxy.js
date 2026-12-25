@@ -49,6 +49,9 @@ function keepGrant(app, session, doc, grant) {
 }
 export async function pass({ session, params, req, res }) {
   const app = params.app;
+  // A deck that was open here before Present had its own website asks on, and would say "Offline" for good. This is
+  // the answer that makes that page load itself again, and web/open/suite/present.html is what it then finds.
+  if (app === 'present') throw new HttpError(403, 'email_required', 'Decks open on Present’s own website now.', 'Open this one there.');
   if (!Object.hasOwn(API, app)) throw bad('That is not an app Beetle opens.');
   const url = new URL(req.url, 'http://x');
   const path = upstreamPath(url.pathname.slice(`/api/open/suite/${app}/`.length));

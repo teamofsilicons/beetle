@@ -12,6 +12,7 @@ import { everyone, namedNow, onPeople } from './people.js';
 import * as oncall from './oncall.js';
 import { callVideo } from './call-video.js';
 import { canFilm } from './call-camera.js';
+import { notice, TEXT, CHANGED } from './call-notice.js';
 import { mayRing } from './notify.js';
 import { EMPTY as NO_CUSTOM, documentFor, drawChat, drawnFrom, hasStandard, needs } from './tab/document.js';
 
@@ -1002,13 +1003,13 @@ function makeTab(shell, box, target) {
     post({ event });
   };
 
-  // Whether anyone in here can be called with video: a person, on a Ring that has it. Asked once, and told to each
-  // frame the chat is drawn in, which then shows the button for it.
+  // Whether anyone in here can be called with video: a person, or a silicon that can see, on a Ring that has it. Asked
+  // once, and told to each frame the chat is drawn in, which then shows the button for it.
   let sees = null;
   function tellVideo() {
-    if (!chat || !canFilm()) return;
+    if (!canFilm()) return;
     const now = frame;
-    sees ||= api(`${base}/call`).then((info) => !!info.video, () => { sees = null; return false; });
+    sees ||= api(`${base}/call?silicon_video=1`).then((info) => !!info.video, () => { sees = null; return false; });
     sees.then((on) => { if (on && !closed && frame === now) tell({ type: 'video', on }); });
   }
 
@@ -2055,20 +2056,19 @@ let placing = null;                       // a call being asked for: an AbortCon
 export const onCall = () => !!calling && !calling.over();
 
 // Ring asks every Interface to say this, and to go on only with a yes, before a person's first
-// call: placed or answered.
-const NOTICE_KEY = 'beetle:ring-notice';
+// call: placed ('call'), answered ('answer') or moved here ('move'). The yes is kept by call-notice.js.
 // `gone`: aborted when the call stops ringing (one being answered) or is given up (one being placed),
 // which puts the notice away.
-function recordingNotice(s, answering = false, gone = null, video = false) {
-  if (localStorage.getItem(NOTICE_KEY)) return Promise.resolve(true);
+function recordingNotice(s, how, gone = null) {
+  if (notice.agreed()) return Promise.resolve(true);
   if (gone?.aborted) return Promise.resolve(false);
   return modal({
-    title: `${answering ? 'Answer' : 'Call'} ${s.displayName}`,
+    title: how === 'move' ? 'Move the call here' : `${how === 'answer' ? 'Answer' : 'Call'} ${s.displayName}`,
     body: (done) => {
       gone?.addEventListener('abort', () => done(undefined), { once: true });
-      return h('p', { class: 'lead' }, 'Silicon Ring records and transcribes every call. Everyone on it can play it back and read the transcript.', video ? ' Video is not recorded.' : null);
+      return [notice.before() ? h('p', {}, CHANGED) : null, ...TEXT.map((t) => h('p', { class: 'lead' }, t))];
     },
-    actions: [{ label: 'Not now' }, { label: answering ? 'Agree and answer' : 'Agree and call', kind: 'primary', run: () => { try { localStorage.setItem(NOTICE_KEY, '1'); } catch { /* asked again next time */ } return true; } }],
+    actions: [{ label: 'Not now' }, { label: `Agree and ${how}`, kind: 'primary', run: () => { notice.agree(); return true; } }],
   }).then((v) => v === true);
 }
 
@@ -2263,7 +2263,7 @@ async function openCall(s, base, viaInterface, answer = null, withVideo = false)
     placing = asking;
     try {
       let info;
-      try { info = await api(`${base}/call`); } catch (e) { if (!asking.signal.aborted) oops(e); return undefined; }
+      try { info = await api(`${base}/call?silicon_video=1`); } catch (e) { if (!asking.signal.aborted) oops(e); return undefined; }
       if (asking.signal.aborted) return undefined;                         // a call was answered meanwhile
       if (!info.available) {
         modal({
@@ -2277,7 +2277,10 @@ async function openCall(s, base, viaInterface, answer = null, withVideo = false)
       }
       loadLivekit().catch(() => {});              // the audio is ready by the time Ring answers
       withVideo &&= !!info.video;                 // Ring has none now, or nobody here can see: it goes with sound
-      if (!(await recordingNotice(s, false, asking.signal, withVideo)) || asking.signal.aborted) return undefined;
+      if (!(await recordingNotice(s, 'call', asking.signal)) || asking.signal.aborted) return undefined;
+      // Their yes could not be kept here: silicons don't see, so it has video only where there is a person.
+      if (withVideo && !notice.agreed()) withVideo = await api(`${base}/call`).then((i) => !!i.video, () => false);
+      if (asking.signal.aborted) return undefined;
     } finally {
       if (placing === asking) placing = null;
     }
@@ -2544,6 +2547,7 @@ async function openCall(s, base, viaInterface, answer = null, withVideo = false)
   const dropMic = (mic) => { mic?.preroll?.stop(true); mic?.track.stop(); };
 
   async function join(grant) {
+    video.granted(grant);
     const lk = await loadLivekit();
     if (over) return;
     const r = new lk.Room({
@@ -2615,7 +2619,7 @@ async function openCall(s, base, viaInterface, answer = null, withVideo = false)
       await new Promise((done) => { setTimeout(done, 800 * tries); });
       if (over) break;
       try {
-        const again = await api(`${callAt(call.ringid)}/media`, { method: 'POST', body: oncall.mine() });
+        const again = await api(`${callAt(call.ringid)}/media`, { method: 'POST', body: oncall.mine(notice.word()) });
         if (over) break;
         await join(again.media);
         if (room && !micNote) setNote('');
@@ -2788,9 +2792,9 @@ async function openCall(s, base, viaInterface, answer = null, withVideo = false)
 
   if (withVideo) video.begin();
   try {
-    const placed = answer?.me ? await api(`${callAt(answer.ringid)}/media`, { method: 'POST', body: oncall.mine({ take: true }) })
-      : answer ? await api(`${callAt(answer.ringid)}/answer`, { method: 'POST', body: oncall.mine({ invitation: answer.invitation || null }) })
-        : await api(`${base}/call`, { method: 'POST', body: oncall.mine({ key, ...(withVideo ? { video: true } : {}) }) });
+    const placed = answer?.me ? await api(`${callAt(answer.ringid)}/media`, { method: 'POST', body: oncall.mine({ take: true, ...notice.word() }) })
+      : answer ? await api(`${callAt(answer.ringid)}/answer`, { method: 'POST', body: oncall.mine({ invitation: answer.invitation || null, ...notice.word() }) })
+        : await api(`${base}/call`, { method: 'POST', body: oncall.mine({ key, ...(withVideo ? { video: true } : {}), ...notice.word() }) });
     if (over) { api(`${callAt(placed.call.ringid)}/leave`, { method: 'POST', body: {} }).catch(() => {}); return undefined; }
     if (placed.handoff?.muted) setMuted(true);     // it was muted where it came from
     if (placed.handoff?.camera) video.begin();     // and their camera was on there
@@ -2949,7 +2953,7 @@ export function ringIn(c) {
     const opener = ringBack;                  // the call gives the keyboard back there
     // The recording notice first, the first time: the call keeps ringing while it is asked.
     deciding = true;
-    const agreed = await recordingNotice(who, true, stopped.signal, withVideo);
+    const agreed = await recordingNotice(who, 'answer', stopped.signal);
     deciding = false;
     if (!agreed || ringing.get(ringid) !== me) return;          // not now, or it stopped ringing meanwhile
     // The call screen opens, taking the keyboard from the banner, and the banner goes, both before Ring
@@ -2980,14 +2984,24 @@ export function offerIn(o, here, me) {
     h('span', { class: 'ringing-who' }, h('b', {}, who.displayName), h('span', {}, text)),
     h('span', { class: 'ringing-say', role: 'alert' }, `${text} ${who.displayName}`),
     h('button', { class: 'btn later', type: 'button', title: 'Not here', 'aria-label': 'Not here', onclick: () => { drop(); api(`${callAt(o.ringid)}/send`, { method: 'DELETE' }).catch(() => {}); } }, icon('x')),
-    h('button', { class: 'btn answer', type: 'button', title: 'Take the call', 'aria-label': 'Take the call', onclick: () => { moveHere(o, me, ringBack); drop(); } }, icon('phone', 'fill'))), who);
+    h('button', { class: 'btn answer', type: 'button', title: 'Take the call', 'aria-label': 'Take the call', onclick: () => take() }, icon('phone', 'fill'))), who);
   const left = Number(o.expires_in_ms);
   const expiry = setTimeout(() => drop(), Number.isFinite(left) && left > 0 ? Math.min(left, 60000) : 60000);
   const mine = { drop };
+  const over = new AbortController();              // the recording notice, if it is up for this call, goes with the offer
+  let deciding = false;
+  async function take() {
+    if (deciding) return;
+    deciding = true;
+    const taken = await moveHere(o, me, ringBack, over.signal);
+    deciding = false;
+    if (taken) drop();
+  }
   function drop() {
     clearTimeout(expiry);
     if (offers.get(o.ringid) !== mine) return;
     offers.delete(o.ringid);
+    over.abort();
     oncall.look();
     if (node.contains(document.activeElement)) giveBack(ringBack, node);
     node.classList.add('leaving');
@@ -3008,10 +3022,21 @@ export function offersNow(list, me) {
   for (const ringid of [...offers.keys()]) if (!now.has(ringid)) offers.get(ringid).drop();
   for (const o of list) if (!offers.has(o?.ringid)) offerIn(o, true, me);
 }
-// The call they are on on another device, moved to this page.
-export function moveHere(c, me, opener = document.activeElement) {
+// The call they are on on another device, moved to this page. The recording notice first, the first time: the call stays
+// where it is while it is asked, and with a no. `gone`: aborted when it is offered here no more.
+export async function moveHere(c, me, opener = document.activeElement, gone = null) {
   const who = { id: c.with?.id || '', uuid: c.with?.uuid || '', displayName: `${c.with?.name || 'Your call'}${c.group && c.count > 0 ? ` and ${c.count} other${c.count === 1 ? '' : 's'}` : ''}`, pfp: c.with?.pfp || null };
-  return openCall(who, null, false, { ringid: c.ringid, me, opener });
+  if (!notice.agreed()) {
+    placing?.abort();
+    const asking = new AbortController();          // a call answered meanwhile puts it away, as it does one being placed
+    placing = asking;
+    gone?.addEventListener('abort', () => asking.abort(), { once: true });
+    const agreed = await recordingNotice(who, 'move', asking.signal);
+    if (placing === asking) placing = null;
+    if (!agreed || asking.signal.aborted) return false;
+  }
+  openCall(who, null, false, { ringid: c.ringid, me, opener });
+  return true;
 }
 // A call this page is on went to another of the person's devices (`to`: the Beetle it went to, maybe this one).
 export function callMoved(ringid, device, to) { if (to !== oncall.client && ringid && calling?.ringid?.() === ringid && !calling.over()) calling.moved(device); }

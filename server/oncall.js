@@ -70,7 +70,7 @@ export async function media(session, ringid, body = {}) {
     }
   }
   const done = ringing.taking(carbon, ringid, { client: client || null, name: text(body.name, 60) || null, install });
-  const out = await ring.media(session, ringid);
+  const out = await ring.media(session, ringid, body.silicon_video === true);
   has(session, ringid, body);
   if (out?.handoff || (client && body.take === true && was?.client !== client)) done();
   return out;

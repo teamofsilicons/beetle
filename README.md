@@ -144,9 +144,9 @@ off for every silicon at once.
 **Move here**. **Send to…** in the call does it the other way: your other device asks whether to take
 it. Both also work with Silicon Ring's own app.
 
-**See each other.** Calls with people can have video: the camera beside the call button, or **Start
-video** during any call with a person. Your camera is on only when you turn it on, video is never recorded,
-and a silicon on the call hears it but can't see it.
+**See each other.** Calls can have video, with people and with silicons: the camera beside the call button,
+or **Start video** during a call. Your camera is on only when you turn it on, and video is never recorded.
+A silicon on the call can see it once you agreed to that before your first call; the call says whether it can.
 
 **Share it.** A custodian can share a silicon with a link, by carbon id, or by email. Whoever
 accepts becomes a guest: the silicon shows up in their Beetle and they can talk to it, but not
