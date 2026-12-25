@@ -8,6 +8,8 @@ struct ApiError: Error, Sendable {
     var hint: String?
     /// Which part of what was sent is meant, when Beetle says ("intuit.dna").
     var at: String?
+    /// The device a call is on now, when it is not this one.
+    var device: String?
 
     var offline: Bool { status == 0 }
     /// The words to show: the message, then what to do about it.
@@ -198,7 +200,7 @@ final class Api: @unchecked Sendable {
         if (200..<300).contains(status) { return json ?? .null }
         if status == 401 { NotificationCenter.default.post(name: Api.signedOut, object: nil) }
         let err = json?["error"] ?? .null
-        throw ApiError(status: status, code: err.so("code") ?? "http_\(status)", message: err.so("message") ?? "Beetle answered \(status).", hint: err.so("hint"), at: err["details"].so("at"))
+        throw ApiError(status: status, code: err.so("code") ?? "http_\(status)", message: err.so("message") ?? "Beetle answered \(status).", hint: err.so("hint"), at: err["details"].so("at"), device: err["details"].so("device"))
     }
 
     /// Which Beetle is answering, as every answer says it.

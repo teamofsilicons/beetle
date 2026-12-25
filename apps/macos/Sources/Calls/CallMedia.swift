@@ -21,6 +21,8 @@ final class CallMedia: NSObject {
     var onSpeakers: ((Set<String>) -> Void)?
     /// The room dropped and LiveKit gave up reconnecting.
     var onLost: (() -> Void)?
+    /// The carbon joined the same call from somewhere else: its audio is there now.
+    var onTaken: (() -> Void)?
     /// The microphone could not start for lack of access (true), or has started since (false).
     var onMicrophoneUnavailable: ((Bool) -> Void)?
 
@@ -215,7 +217,10 @@ final class CallMedia: NSObject {
             if state == .connected || state == .reconnecting {
                 self.room = nil
                 state = .disconnected
-                onLost?()
+                switch room.disconnectError?.type {
+                case .duplicateIdentity, .participantRemoved: onTaken?()
+                default: onLost?()
+                }
             }
         }
     }

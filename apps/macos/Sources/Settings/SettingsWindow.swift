@@ -119,7 +119,11 @@ private struct NotificationSettings: View {
                 ListRow("Sounds", divider: false) { } trailing: { Toggler("Sounds", on: $prefs.sounds) }
             }
             SectionLabel("Calls")
-            Card { ListRow("Ring on this Mac", divider: false) { } trailing: { Toggler("Ring on this Mac", on: $prefs.ringHere) } }
+            Card {
+                ListRow("Ring on this Mac", detail: Calls.ringInstalled && !Beetle.calls.ringsHere ? "The Silicon Ring app rings for you" : nil, divider: false) { } trailing: {
+                    Toggler("Ring on this Mac", on: Binding { Beetle.calls.ringsHere } set: { prefs.ringHere = $0 })
+                }
+            }
         }
         .task { await look() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in Task { await look() } }

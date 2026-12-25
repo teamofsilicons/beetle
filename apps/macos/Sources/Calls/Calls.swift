@@ -38,10 +38,23 @@ struct CallUi: Equatable, Sendable {
     var silent: Bool { muted || micOff }
 }
 
+/// A call the carbon is on in another of their Beetles, or in Silicon Ring's own app.
+struct CallElsewhere: Equatable, Sendable {
+    var ringid: String
+    var who: Who
+    var title: String
+    var group = false
+    var key: String?
+    /// Where it is, when that is known ("iPhone 17").
+    var device: String?
+}
+
 /// What a call waits to do until the carbon has agreed to the recording notice and the microphone.
 enum CallAsk: Equatable, Sendable {
     case place(key: String, title: String, who: Who, group: Bool)
     case answer(Ringing)
+    /// A call on another device, moved here.
+    case move(CallElsewhere)
     /// A call already on, whose microphone was refused.
     case answered
 }
@@ -75,13 +88,25 @@ final class Calls {
     private(set) var card: CallCard?
     /// The call's window is open; else the call is a pill at the top of Beetle's.
     var expanded = false { didSet { if expanded != oldValue || expanded { CallWindow.shared.look() } } }
+    /// A call the carbon is on elsewhere, offered here as "Move here" while it goes on.
+    private(set) var elsewhere: CallElsewhere?
     /// Someone else on the call is speaking right now.
     private(set) var voice = false
 
     /// A call is going on (ringing out, joining or on).
     var busy: Bool { now.map { !$0.over } ?? false }
 
-    var ringsHere: Bool { Beetle.prefs.ringHere }
+    /// Whether calls coming in ring in Beetle: not when Silicon Ring's own app is here to ring, unless the carbon says so.
+    var ringsHere: Bool { WhoRings.beetle(chosen: Beetle.prefs.ringHere, ringApp: Calls.ringInstalled, last: Beetle.prefs.whoRings) }
+
+    /// This run of the app, told apart from the carbon's other Beetles (server/oncall.js).
+    static let client = UUID().uuidString.lowercased()
+    /// What goes with placing a call, answering one and asking for its audio.
+    private static func from(_ more: KeyValuePairs<String, Any?> = [:]) -> JSON {
+        JSON.of(["client": client, "name": Device.name]).merging(JSON.of(more))
+    }
+    private static let ringApp = "com.teamofsilicons.ring"
+    static var ringInstalled: Bool { NSWorkspace.shared.urlForApplication(withBundleIdentifier: ringApp) != nil }
 
     @ObservationIgnored private let media = CallMedia()
     @ObservationIgnored private let tones = CallTones.shared
@@ -102,6 +127,12 @@ final class Calls {
     @ObservationIgnored private var placing: (stop: String, key: String)?
     @ObservationIgnored private var expiries: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var pretending = false
+    /// The calls the carbon is on, wherever, and those they chose to leave where they are.
+    @ObservationIgnored private var on: [OnCall] = []
+    @ObservationIgnored private var leftThere: Set<String> = []
+    /// The call (by its generation) that went to another device: it goes on there, so it is never left from here.
+    @ObservationIgnored private var letGo = 0
+    @ObservationIgnored private var askedWho = Date.distantPast
 
     // ---------- starting ----------
 
@@ -113,6 +144,11 @@ final class Calls {
             guard let self else { return }
             let g = self.gen
             Task { await self.rejoin(g) }
+        }
+        media.onTaken = { [weak self] in
+            guard let self else { return }
+            let g = self.gen
+            Task { await self.taken(g) }
         }
         media.onSpeakers = { [weak self] ids in
             guard let self else { return }
@@ -127,7 +163,17 @@ final class Calls {
         let nc = NotificationCenter.default
         nc.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
             // Back from System Settings, perhaps with the microphone allowed.
-            Task { @MainActor in if Beetle.calls.now?.micOff == true { await Beetle.calls.restoreMicrophone(asking: false) } }
+            Task { @MainActor in
+                if Beetle.calls.now?.micOff == true { await Beetle.calls.restoreMicrophone(asking: false) }
+                await Beetle.calls.askWhoRings()
+            }
+        }
+        for n in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
+            NSWorkspace.shared.notificationCenter.addObserver(forName: n, object: nil, queue: .main) { note in
+                guard (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleIdentifier == Calls.ringApp else { return }
+                // (Ring takes a moment to say it is there, or gone.)
+                Task { @MainActor in try? await Task.sleep(for: .seconds(4)); await Beetle.calls.askWhoRings(force: true) }
+            }
         }
         #if DEBUG
         pretendFromLaunch()
@@ -139,6 +185,22 @@ final class Calls {
         if busy { hangUp() }
         for r in ringing { gone(r.ringid) }
         card = nil
+        on = []
+        elsewhere = nil
+        leftThere = []
+        Beetle.prefs.whoRings = nil
+        askedWho = .distantPast
+    }
+
+    /// Whether Silicon Ring's app, when it is here, would ring: signed in as the carbon, and not silenced.
+    /// The last answer is kept, since a call that comes has to ring at once.
+    func askWhoRings(force: Bool = false) async {
+        guard Beetle.repo.signedIn else { return }
+        guard Calls.ringInstalled else { Beetle.prefs.whoRings = nil; showWaiting(); return }
+        guard force || Date().timeIntervalSince(askedWho) > 60 else { return }
+        askedWho = Date()
+        if let by = try? await api.get("/api/calls/rings?platform=macos&ring_app=true").so("by"), Beetle.repo.signedIn { Beetle.prefs.whoRings = by }
+        showWaiting()
     }
 
     // ---------- calls coming in ----------
@@ -150,16 +212,86 @@ final class Calls {
             let ids = Set(list.map(\.ringid))
             for r in ringing where !ids.contains(r.ringid) && !Calls.isPretend(r.ringid) { gone(r.ringid) }
             list.forEach(ringIn)
+            heardOn(ev["on"])
+            Task { await askWhoRings() }
+        case "call.on": heardOn(ev["on"])
         case "call.ring":
             if ev["call"].isObject { ringIn(Ringing(ev["call"])) }
         case "call.gone":
             if let id = ev.so("ringid") { gone(id) }
         case "call.moved":
-            if let id = ev.so("ringid"), id == now?.ringid, busy {
-                finish(ev.so("device").map { "Moved to \($0)" } ?? "Moved to another device", here: false)
-            }
+            if let id = ev.so("ringid"), ev.so("client") != Calls.client, id == now?.ringid, busy { movedAway(ev.so("device")) }
         default: break
         }
+    }
+
+    // ---------- on several devices ----------
+
+    private func heardOn(_ list: JSON) {
+        guard let list = list.arrayOrNil else { return }
+        on = list.map(OnCall.init)
+        // One put aside is offered again only as another call.
+        leftThere.formIntersection(on.map(\.ringid))
+        offer()
+    }
+
+    /// What of them can be moved here now: only while this Mac is on no call itself.
+    private func offer() {
+        let next = busy ? nil : OnCall.offered(on, client: Calls.client, left: leftThere).map { c in
+            CallElsewhere(ringid: c.ringid, who: c.with, title: c.group ? Calls.namesOf(([c.with] + c.others.filter { $0.id != c.with.id }).map(\.label)) : c.with.label,
+                          group: c.group, key: c.group ? nil : Beetle.repo.items.first { !$0.isGroup && $0.accountId == c.with.id }?.key, device: c.device)
+        }
+        if next != elsewhere { elsewhere = next }
+    }
+
+    /// The call here went to another of the carbon's devices. It goes on there: its audio is let go of
+    /// here and nothing is told to Ring, for whom leaving it would end the carbon's part in it.
+    private func movedAway(_ device: String?) {
+        guard busy else { return }
+        letGo = gen
+        finish(device.map { "Moved to \($0)" } ?? "Moved to another device")
+    }
+
+    /// The audio joined from somewhere else. Beetle says where, or Ring that the call is over.
+    private func taken(_ g: Int) async {
+        guard let c = call, alive(g) else { return }
+        // (The word that says where it went may be on its way.)
+        try? await Task.sleep(for: .milliseconds(700))
+        guard alive(g) else { return }
+        if let j = try? await api.get("/api/calls/\(c.ringid.enc)"), alive(g) {
+            let got = RingCall(j["call"])
+            if !got.ringid.isBlank, got.state != "active" { show(got); return }
+        }
+        let at = try? await api.get("/api/calls").list("calls", OnCall.init).first { $0.ringid == c.ringid }
+        guard alive(g) else { return }
+        // Still this Mac's (its own older connection was put out): joined again.
+        if let at, at.client == Calls.client { await rejoin(g) } else { movedAway(at?.device) }
+    }
+
+    /// "Move here": the call goes on with this Mac's microphone and speakers, and leaves the other device.
+    func moveHere() {
+        guard let e = elsewhere, !busy, card == nil else { return }
+        proceed(.move(e))
+    }
+
+    func leaveThere() {
+        guard let e = elsewhere else { return }
+        leftThere.insert(e.ringid)
+        offer()
+    }
+
+    private func beginMove(_ e: CallElsewhere) {
+        invitation = nil
+        var ui = CallUi(key: e.key, title: e.title, who: e.who, group: e.group)
+        ui.ringid = e.ringid
+        ui.phase = .joining
+        ui.words = "Moving the call here…"
+        let pretend = Calls.isPretend(e.ringid)
+        begin(ui) { [api] in
+            if pretend { throw CallPretendSignal() }
+            return PlacedCall(try await api.post("/api/calls/\(e.ringid.enc)/media", Calls.from(["take": true])))
+        }
+        elsewhere = nil
     }
 
     /// A call is ringing for the carbon: its window comes up without taking the keyboard, with a
@@ -250,7 +382,7 @@ final class Calls {
         let pretend = Calls.isPretend(r.ringid)
         begin(ui) { [api] in
             if pretend { throw CallPretendSignal() }
-            return PlacedCall(try await api.post("/api/calls/\(r.ringid.enc)/answer", .of(["invitation": inv])))
+            return PlacedCall(try await api.post("/api/calls/\(r.ringid.enc)/answer", Calls.from(["invitation": inv])))
         }
     }
 
@@ -293,6 +425,10 @@ final class Calls {
             // It may have stopped ringing while the notice or the microphone was asked.
             guard ringing.contains(where: { $0.ringid == r.ringid }) else { return }
             beginAnswer(r)
+        case .move(let e):
+            // It may have ended, or moved on, meanwhile.
+            guard !busy, on.contains(where: { $0.ringid == e.ringid && $0.client != Calls.client }) else { return }
+            beginMove(e)
         case .answered:
             break
         }
@@ -338,7 +474,7 @@ final class Calls {
             // A group is rung one person after another while this waits (server/routes-chat.js), as on the desktop.
             if people { self?.placing = ("\(at)/call/stop", callKey) }
             defer { if self?.placing?.key == callKey { self?.placing = nil } }
-            return PlacedCall(try await api.request("POST", "\(at)/call", .of(["key": callKey]), slow: people))
+            return PlacedCall(try await api.request("POST", "\(at)/call", Calls.from(["key": callKey]), slow: people))
         }
     }
 
@@ -372,8 +508,9 @@ final class Calls {
                 if g == gen { finish(Calls.saying(error)) }
                 return
             }
-            // Hung up while Ring was asked: the call it made is left at once.
+            // Hung up while Ring was asked: the call it made is left at once (not one that went to another device).
             guard alive(g) else {
+                if letGo == g { return }
                 let id = placed.call.ringid
                 if !id.isBlank { _ = try? await api.post("/api/calls/\(id.enc)/leave", .object([:])) }
                 return
@@ -426,7 +563,14 @@ final class Calls {
             note("The connection dropped. Joining again…")
             try? await Task.sleep(for: .milliseconds(800 * tries))
             if !alive(g) { break }
-            guard let j = try? await api.post("/api/calls/\(c.ringid.enc)/media", .object([:])), j["media"].isObject else { continue }
+            let j: JSON
+            do { j = try await api.post("/api/calls/\(c.ringid.enc)/media", Calls.from()) } catch let e as ApiError where e.code == "call_moved" {
+                // It is on another of their devices now: it is not taken back by joining again.
+                rejoining = false
+                if alive(g) { movedAway(e.device) }
+                return
+            } catch { continue }
+            guard j["media"].isObject else { continue }
             do {
                 try await media.connect(MediaGrant(j["media"]), muted: now?.muted == true)
                 ok = true
@@ -562,6 +706,7 @@ final class Calls {
         guard let ui = now, !ui.over else { return }
         let ringid = call?.ringid ?? ui.ringid
         let wasPretend = pretending
+        if let ringid { leftThere.insert(ringid) }
         finish("Call ended", here: true)
         if wasPretend { return }
         if let ringid, !Calls.isPretend(ringid) {
@@ -590,6 +735,7 @@ final class Calls {
         pretending = false
         if case .answered = card?.ask { card = nil }
         let id = ui.id
+        offer()
         Task {
             try? await Task.sleep(for: .seconds(here ? 1.2 : 3))
             if let n = now, n.id == id, n.over { now = nil }
@@ -651,7 +797,7 @@ final class Calls {
     #if DEBUG
     /// A development Beetle has no Silicon Ring: a call there plays itself out with nobody on it, so
     /// every state of the call screen can be looked at. Also from launch arguments:
-    /// `-beetle_fake_ring app|group` (a call comes in a moment after launch) and
+    /// `-beetle_fake_ring app|group|elsewhere` (a call comes in a moment after launch, or is on another device) and
     /// `-beetle_call_consent 0|1` (the recording notice not yet, or already, agreed to).
     private func pretendFromLaunch() {
         let d = UserDefaults.standard
@@ -659,6 +805,11 @@ final class Calls {
         guard let kind = d.string(forKey: "beetle_fake_ring") else { return }
         Task {
             try? await Task.sleep(for: .seconds(2))
+            if kind == "elsewhere" {
+                heardOn(.array([JSON.of(["ringid": "pretend-elsewhere", "state": "active", "client": "another", "beetle": true, "device": JSON.of(["name": "iPhone 17"]),
+                                         "with": JSON.of(["id": "si:scout", "kind": "silicon", "name": "Scout", "uuid": "08e2060e-a138-457c-8d2d-a864a75eb9ac"])])]))
+                return
+            }
             let group = kind == "group"
             let r = Ringing(.of([
                 "ringid": "pretend-\(UUID().uuidString.lowercased())", "invitation": "pretend", "expires_in_ms": 45_000,
@@ -683,7 +834,7 @@ final class Calls {
             CallFace(who: Who(id: "si:scout", name: "Scout", kind: "silicon", uuid: "08e2060e-a138-457c-8d2d-a864a75eb9ac"), on: false),
             CallFace(who: Who(id: "c:jun", name: "Jun Park", uuid: "5f0e2a52-2222-4c1b-9a51-0d4a3a7c0002"), on: false),
         ]
-        if !ui.incoming {
+        if !ui.incoming, ui.phase != .joining {
             set { $0.ringid = "pretend-out"; $0.phase = .ringing; $0.words = "Ringing…"; if group { $0.people = faces } }
             ringback()
             guard await wait(3.2) else { return }

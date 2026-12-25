@@ -185,7 +185,10 @@ final class Prefs: @unchecked Sendable {
     var notify: Bool { get { flag("notify", or: true) } set { d.set(newValue, forKey: "notify") } }
     var notifyWords: Bool { get { flag("notify_words", or: true) } set { d.set(newValue, forKey: "notify_words") } }
     var sounds: Bool { get { flag("sounds", or: true) } set { d.set(newValue, forKey: "sounds") } }
-    var ringHere: Bool { get { flag("ring_here", or: true) } set { d.set(newValue, forKey: "ring_here") } }
+    /// Whether calls ring here, once the carbon has chosen; else Silicon Ring's app rings where it is (Calls.ringsHere).
+    var ringHere: Bool? { get { d.bool(forKey: "ring_here") } set { d.set(newValue, forKey: "ring_here") } }
+    /// Who Beetle last said rings on this Mac, "ring" or "beetle" (`GET /api/calls/rings`).
+    var whoRings: String? { get { d.string(forKey: "who_rings") } set { d.set(newValue, forKey: "who_rings") } }
     var enterSends: Bool { get { flag("enter_sends", or: true) } set { d.set(newValue, forKey: "enter_sends") } }
     var recordingConsent: Bool { get { flag("recording_consent") } set { d.set(newValue, forKey: "recording_consent") } }
     var homeSetupLater: Double { get { d.double(forKey: "home_setup_later") } set { d.set(newValue, forKey: "home_setup_later") } }

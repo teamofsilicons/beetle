@@ -87,6 +87,7 @@ struct CallScreen: View {
             switch card.ask {
             case .place(_, let title, let who, let group): return Face(who: who, title: title.isBlank ? who.label : title, group: group)
             case .answer(let r): return Face(who: r.from, title: r.from.label, words: Calls.wordsFor(r), pulse: true)
+            case .move(let e): return Face(who: e.who, title: e.title, group: e.group)
             case .answered: break
             }
         }
@@ -239,10 +240,12 @@ struct CallHost: View {
         let calls = Beetle.calls
         VStack {
             if let ui = calls.now, !calls.expanded { CallPill(ui: ui) { calls.expanded = true }.padding(.top, 9).transition(.move(edge: .top).combined(with: .opacity)) }
+            else if let e = calls.elsewhere, !calls.busy { CallElsewherePill(call: e, move: { calls.moveHere() }, leave: { calls.leaveThere() }).padding(.top, 9).transition(.move(edge: .top).combined(with: .opacity)) }
             Spacer()
         }
         .animation(.spring(response: 0.4, dampingFraction: 0.85), value: calls.expanded)
         .animation(.spring(response: 0.4, dampingFraction: 0.85), value: calls.now == nil)
+        .animation(.spring(response: 0.4, dampingFraction: 0.85), value: calls.elsewhere)
     }
 }
 
@@ -481,6 +484,7 @@ private struct CallCardView: View {
         switch ask {
         case .place: return "Call \(face.title)"
         case .answer: return "Answer \(face.name)"
+        case .move: return "Move the call here"
         case .answered: return "Before you speak"
         }
     }
@@ -489,6 +493,7 @@ private struct CallCardView: View {
         switch ask {
         case .place: return "Agree and call"
         case .answer: return "Agree and answer"
+        case .move: return "Agree and move it here"
         case .answered: return "Agree and unmute"
         }
     }
@@ -532,5 +537,37 @@ struct CallPill: View {
         .accessibilityLabel("Call with \(ui.title.isBlank ? ui.who.label : ui.title), \(ui.words)")
         .accessibilityHint("Opens the call")
         .accessibilityAddTraits(.isButton)
+    }
+}
+
+/// A call the carbon is on somewhere else, at the top of whatever page is open.
+struct CallElsewherePill: View {
+    var call: CallElsewhere
+    var move: () -> Void
+    var leave: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Avatar(call.who, size: 24, group: call.group)
+            VStack(alignment: .leading, spacing: 0) {
+                Text("On a call with \(call.title)").type(Txt.label).lineLimit(1)
+                Text(verbatim: call.device ?? "Another device").type(Txt.tiny).lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Button(action: move) {
+                Text("Move here").type(Txt.label.color(.white)).lineLimit(1).fixedSize()
+                    .padding(.horizontal, 12).frame(height: 28).background(Ui.green.ink, in: Shapes.control).contentShape(Shapes.control)
+            }
+            .buttonStyle(CallPress())
+            IconBtn(Ph.x, "Leave it there", tint: Ui.textMuted, size: 28, action: leave)
+        }
+        .padding(.leading, 8).padding(.trailing, 5).padding(.vertical, 6)
+        .frame(maxWidth: 360)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(Ui.background, in: Shapes.container)
+        .overlay { Shapes.container.strokeBorder(Ui.border, lineWidth: 1) }
+        .shadow(color: .black.opacity(0.12), radius: 10, y: 4)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("On a call with \(call.title)\(call.device.map { " on \($0)" } ?? " on another device")")
     }
 }
