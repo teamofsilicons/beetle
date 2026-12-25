@@ -61,10 +61,12 @@ final class ChatStandard {
     private(set) var known = false
     private(set) var loaded = false
     private let base: String
+    /// What a silicon is called here ("si:scout" → "Scout").
+    @ObservationIgnored private let called: @MainActor (String) -> String?
     @ObservationIgnored private var reading = false
     @ObservationIgnored private var again = false
 
-    init(base: String) { self.base = base }
+    init(base: String, called: @escaping @MainActor (String) -> String? = { _ in nil }) { self.base = base; self.called = called }
 
     func hides(_ part: String) -> Bool { now.hidden.contains(part) }
 
@@ -101,7 +103,10 @@ final class ChatStandard {
             do {
                 let got = try await Api.settling { try await Beetle.api.post("\(self.base)/custom/tap", t.body) }
                 now.finish(t.id, got)
-                if let why = got.so("why") { Toast.show(why) } else if button != nil { if got["told"].boolOrNil == true { Toast.show("Sent") } }
+                if let why = got.so("why") { Toast.show(why) } else if got.b("told") {
+                    // Kept until it is up.
+                    if got.b("later") { Toast.show("\(got.so("by").flatMap(called) ?? "Your silicon") is starting. It will hear this.") } else if button != nil { Toast.show("Sent") }
+                }
             } catch {
                 now.finish(t.id)
                 // The part is gone: what there is now shows instead.
@@ -244,10 +249,10 @@ struct StandardNode: View {
         case "grid": grid
         case "pages": StandardPages(p: p, panel: panel, s: s, run: run)
         case "tabs": StandardTabs(p: p, panel: panel, s: s, run: run)
-        case "text": words(s.now.text(p))
+        case "text": laid(words(s.now.text(p)))
         case "countdown":
             if let to = When.parse(j.so("to")) {
-                TimelineView(.periodic(from: .now, by: 1)) { t in words(to <= t.date ? j.so("done") ?? "Now" : Self.left(to.timeIntervalSince(t.date))).monospacedDigit() }
+                TimelineView(.periodic(from: .now, by: 1)) { t in laid(words(to <= t.date ? j.so("done") ?? "Now" : Self.left(to.timeIntervalSince(t.date))).monospacedDigit()) }
             }
         case "icon": if let g = Ph.named(j.so("icon")) { PhIcon(g, size: p.num("size", 8, 96) ?? 20, tint: ChatTheme.words(j.so("color")) ?? Ui.secondary) }
         case "image": picture
@@ -325,6 +330,15 @@ struct StandardNode: View {
     @Environment(\.standardInk) private var ink
 
     private func words(_ t: String) -> Text { standardWords(t, j, ink: ink) }
+
+    /// Words over the width they have, to the side asked for, in as many lines.
+    private func laid(_ t: Text) -> some View {
+        let align = j.so("align"), wide = align == "center" || align == "end"
+        return t.multilineTextAlignment(align == "center" ? .center : align == "end" ? .trailing : .leading)
+            .lineLimit(p.num("lines", 1, 40).map { Int($0) })
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: wide && (way == .down || j.b("grow")) ? .infinity : nil, alignment: align == "center" ? .center : align == "end" ? .trailing : .leading)
+    }
 
     private static func left(_ s: TimeInterval) -> String {
         let s = Int(s.rounded()), d = s / 86400, h = s % 86400 / 3600, m = s % 3600 / 60
@@ -557,7 +571,7 @@ private struct StandardInput: View {
                         .padding(.horizontal, 10).padding(.vertical, 7).background(Ui.muted, in: Squircle(9))
                 }
                 if let b = p.j.so("button") {
-                    Btn(b, look: .accent, busy: s.busy.contains("\(panel)/\(p.id)")) { hand() }.disabled(text.isBlank)
+                    Btn(b, look: .accent, busy: s.busy.contains("\(panel)/\(p.id)"), accent: s.theme.accent.map { ($0, ChatTheme.on($0)) }) { hand() }.disabled(text.isBlank)
                 }
             }
         }
@@ -654,7 +668,7 @@ private struct StandardRowView: View {
             Spacer(minLength: 0)
             if takes { IconBtn(Ph.x, "Remove", tint: Ui.textMuted, size: 22, action: remove).opacity(over ? 1 : 0) }
         }
-        .frame(minHeight: 34).contentShape(Rectangle())
+        .padding(.vertical, row.detail?.nilIfBlank == nil ? 0 : 5).frame(minHeight: 34).contentShape(Rectangle())
         .onHover { over = $0 }
         .onTapGesture { if ticks { tick() } }
         .contextMenu { if takes { Button("Remove", role: .destructive, action: remove) } }

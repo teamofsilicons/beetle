@@ -10,10 +10,12 @@ struct Btn: View {
     var busy = false
     var big = false
     var stretch = false
+    /// The accent of a chat a silicon coloured, and the words on it, in place of Beetle's.
+    var accent: (ground: Color, words: Color)?
     var action: () -> Void
 
-    init(_ text: String, look: Look = .primary, icon: String? = nil, busy: Bool = false, big: Bool = false, stretch: Bool = false, action: @escaping () -> Void) {
-        self.text = text; self.look = look; self.icon = icon; self.busy = busy; self.big = big; self.stretch = stretch; self.action = action
+    init(_ text: String, look: Look = .primary, icon: String? = nil, busy: Bool = false, big: Bool = false, stretch: Bool = false, accent: (ground: Color, words: Color)? = nil, action: @escaping () -> Void) {
+        self.text = text; self.look = look; self.icon = icon; self.busy = busy; self.big = big; self.stretch = stretch; self.accent = accent; self.action = action
     }
 
     var body: some View {
@@ -27,13 +29,13 @@ struct Btn: View {
             .padding(.horizontal, big ? 18 : 13).padding(.vertical, 6)
             .frame(maxWidth: stretch ? .infinity : nil, minHeight: big ? 40 : 32)
         }
-        .buttonStyle(BtnStyle(look: look))
+        .buttonStyle(BtnStyle(look: look, accent: accent?.ground))
     }
 
     private var fg: Color {
         switch look {
         case .primary: return Ui.onPrimary
-        case .accent: return .white
+        case .accent: return accent?.words ?? .white
         case .secondary, .ghost: return Ui.ink
         case .danger: return Ui.danger
         }
@@ -42,6 +44,7 @@ struct Btn: View {
 
 private struct BtnStyle: ButtonStyle {
     var look: Look
+    var accent: Color?
     @Environment(\.isEnabled) private var enabled
     @State private var over = false
 
@@ -50,7 +53,7 @@ private struct BtnStyle: ButtonStyle {
         let bg: Color = {
             switch look {
             case .primary: return p || h ? Ui.primaryPressed : Ui.primary
-            case .accent: return p || h ? Ui.accentFillStrong : Ui.accentFill
+            case .accent: return accent.map { p || h ? $0.opacity(0.85) : $0 } ?? (p || h ? Ui.accentFillStrong : Ui.accentFill)
             case .secondary, .danger: return p ? Ui.pressed : h ? Ui.hover : Ui.raised
             case .ghost: return p ? Ui.pressed : h ? Ui.hover : .clear
             }
@@ -393,7 +396,7 @@ struct Segments<Value: Hashable>: View {
                 Button { withAnimation(.snappy(duration: 0.2)) { chosen = v } } label: {
                     Text(name).type(Txt.small.weight(chosen == v ? 550 : 450).color(chosen == v ? Ui.ink : Ui.secondary)).lineLimit(1)
                         .padding(.horizontal, 11).frame(height: 26)
-                        .background { if chosen == v { Squircle(8).fill(Ui.raised).shadow(color: .black.opacity(0.08), radius: 1.5, y: 0.5).matchedGeometryEffect(id: "on", in: place) } }
+                        .background { if chosen == v { Squircle(8).fill(Color(0xFFFFFF, 0x3F3F43)).shadow(color: .black.opacity(0.08), radius: 1.5, y: 0.5).matchedGeometryEffect(id: "on", in: place) } }
                 }
                 .buttonStyle(PlainPress())
                 .accessibilityAddTraits(chosen == v ? .isSelected : [])

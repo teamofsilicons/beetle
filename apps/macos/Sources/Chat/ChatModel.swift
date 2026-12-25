@@ -150,7 +150,7 @@ final class ChatModel {
     private let cidOfKey: String?
     let base: String
     /// What the chat's silicon (or a group's) added to it: buttons, panels, colours.
-    @ObservationIgnored private(set) lazy var standard = ChatStandard(base: base)
+    @ObservationIgnored private(set) lazy var standard = ChatStandard(base: base) { [weak self] id in self?.name(id)?.label }
 
     private var repo: Repo { Beetle.repo }
     private var api: Api { Beetle.api }
