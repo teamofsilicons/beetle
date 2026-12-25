@@ -3,14 +3,22 @@
 // that draw each kind are loaded only when a file of that kind arrives (r-*.js, /vendor/*).
 //
 //   viewer -> stage   { beetleStage: 1, type: 'show', file: { kind, name, ext, mime }, buffer, theme }
+//                     { …, type: 'show', file, feed: { length, whole }, theme }   the bytes come as they are asked for (a PDF)
+//                     { …, type: 'bytes', from, buffer }                      a part that was asked for
+//                     { …, type: 'more', buffer } / { …, type: 'end' }        the next bytes in order (`whole`), and the last
+//                     { …, type: 'part', ask, got }                           a library file (text; a font's bytes)
+//                     { …, type: 'prepare', kind }                            a file of this kind is coming
+//                     { …, type: 'act', what }                                'find'
 //   stage -> viewer   { beetleStage: 1, type: 'ready' }                       loaded, waiting for a file
 //                     { …, type: 'shown' }                                    the file is on screen
 //                     { …, type: 'failed', message }                          it couldn't be drawn
 //                     { …, type: 'link', href }                               a link in it was clicked
 //                     { …, type: 'inner', name, mime, buffer }                open a file found inside it
+//                     { …, type: 'want', from, to }                           these bytes of the file, please
+//                     { …, type: 'part', ask, path }                          this library file, please
 //
 // For a card's small picture (web/preview.js) nothing is put on screen:
-//   holder -> stage   { beetleStage: 1, type: 'small', ask, file: { kind }, buffer, width }
+//   holder -> stage   { beetleStage: 1, type: 'small', ask, file: { kind }, buffer | feed, width }   (`want` and `bytes` then carry `ask`)
 //   stage -> holder   { …, type: 'small', ask, buffer }   a JPEG of its first page, or { …, ask, failed: true }
 (() => {
   const sealed = self.origin === 'null';
@@ -20,6 +28,9 @@
   const framed = window.parent !== window;
   const root = document.getElementById('stage');
   const post = (type, more = {}, transfer = []) => { if (framed) window.parent.postMessage({ beetleStage: 1, type, ...more }, '*', transfer); };
+  let usedAt = 0;
+  const used = () => { if (Date.now() - usedAt >= 5000) { usedAt = Date.now(); post('used'); } };
+  for (const name of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart']) window.addEventListener(name, used, { passive: true, capture: true });
 
   // On a developer's machine, what goes wrong in here is told to the viewer page: this frame's own
   // console can't be read from outside it.
@@ -44,14 +55,28 @@
   const ic = (name) => el('i', { class: `ph ph-${name}`, 'aria-hidden': 'true' });
   const origin = location.origin;                        // where Beetle's files are, even with no origin of our own
   const loaded = new Map();
+  // A browser keeps nothing for a frame with no origin, so the page around it, which has one, is
+  // asked for each library file. If it doesn't answer, the file is loaded from Beetle as before.
+  const asks = new Map();
+  let askN = 0;
+  function part(path) {
+    if (!framed) return Promise.resolve(null);
+    return new Promise((ok) => {
+      const ask = ++askN;
+      const wait = setTimeout(() => { asks.delete(ask); ok(null); }, 15000);
+      asks.set(ask, (got) => { clearTimeout(wait); ok(got ?? null); });
+      post('part', { ask, path });
+    });
+  }
+  const asUrl = (text, type) => URL.createObjectURL(new Blob([text], { type }));
   function script(src) {
     if (!loaded.has(src)) {
-      loaded.set(src, new Promise((ok, no) => {
-        const s = el('script', { src });
+      loaded.set(src, part(src).then((text) => new Promise((ok, no) => {
+        const s = el('script', { src: typeof text === 'string' ? asUrl(`${text}\n//# sourceURL=${origin}${src}`, 'text/javascript') : src });
         s.onload = () => ok();
         s.onerror = () => { loaded.delete(src); no(new Error('A part of the viewer could not be loaded.')); };
         document.head.append(s);
-      }));
+      })));
     }
     return loaded.get(src);
   }
@@ -66,7 +91,23 @@
     }
     return loaded.get(href);
   }
-  const module = (src) => import(`${origin}${src}`);
+  // `alone`: a module that imports nothing beside it.
+  const module = async (src, alone = false) => {
+    const text = alone ? await part(src) : null;
+    return import(typeof text === 'string' ? asUrl(text, 'text/javascript') : `${origin}${src}`);
+  };
+  // The two fonts, the same way: the icons (their style sheet and their file) and the words.
+  async function face(name, path, desc) {
+    const got = await part(path);
+    document.fonts.add(await new FontFace(name, got instanceof ArrayBuffer ? got : `url("${origin}${path}")`, desc).load());
+  }
+  const ICONS = '/vendor/phosphor/regular';
+  part(`${ICONS}.css`).then((css) => {
+    if (typeof css !== 'string') { document.head.prepend(el('link', { rel: 'stylesheet', href: `${ICONS}.css` })); return; }
+    document.head.prepend(el('style', {}, css.replace(/@font-face\s*\{[^}]*\}/, '')));
+    face('Phosphor', `${ICONS}-Phosphor.woff2`, { style: 'normal', weight: 'normal', display: 'block' }).catch(() => {});
+  });
+  face('Allo', '/fonts/allo/AlloVariable.woff2', { style: 'normal', weight: '100 900', display: 'swap' }).catch(() => {});
   // A file's text: UTF-8 unless it says UTF-16.
   function textOf(buffer) {
     const b = new Uint8Array(buffer);
@@ -156,16 +197,28 @@
     markdown: 'r-doc.js', notebook: 'r-doc.js', text: 'r-doc.js', code: 'r-doc.js', data: 'r-doc.js', html: 'r-doc.js',
     email: 'r-doc.js', calendar: 'r-doc.js', contact: 'r-doc.js', subtitles: 'r-doc.js', document: 'r-doc.js',
     sheet: 'r-office.js', table: 'r-office.js', docx: 'r-office.js', pptx: 'r-office.js', epub: 'r-office.js',
+    odt: 'r-odt.js', rtf: 'r-odt.js',
     font: 'r-more.js', archive: 'r-more.js', model: 'r-more.js', geo: 'r-more.js',
   };
   const Stage = window.Stage = {
-    renderers: {}, smalls: {}, root, el, ic, script, style, module, origin, textOf, sizeText, bar, button, chip, tabs, note, clean, tamePictures, post,
+    renderers: {}, smalls: {}, prepares: {}, acts: {}, root, el, ic, script, style, module, part, origin, textOf, sizeText, bar, button, chip, tabs, note, clean, tamePictures, post,
     inner: (name, bytes, mime = '') => { const b = bytes.buffer.byteLength === bytes.byteLength ? bytes.buffer : bytes.slice().buffer; post('inner', { name, mime, buffer: b }, [b]); },
   };
+
+  // A file whose bytes come as they are asked for: what draws it sets `hear`, and is told what came
+  // before it did.
+  let feed = null;
+  function feeding({ length, whole }, ask = 0) {
+    const early = [];
+    return { length, whole: !!whole, want: (from, to) => post('want', { from, to, ...(ask ? { ask } : {}) }), early, tell(m) { early.push(m); }, set hear(fn) { this.tell = fn; for (const m of early.splice(0)) fn(m); } };
+  }
+  const prepared = (kind) => (FILES[kind] ? script(`/open/${FILES[kind]}`).then(() => Stage.prepares[kind]?.()).catch(() => {}) : null);
 
   let showing = 0;
   async function show(msg) {
     const turn = ++showing;
+    feed = msg.feed ? feeding(msg.feed) : null;
+    Stage.acts = {};
     const file = msg.file || {};
     document.documentElement.dataset.theme = msg.theme === 'dark' ? 'dark' : msg.theme === 'light' ? 'light' : 'auto';
     document.documentElement.dataset.kind = file.kind || '';
@@ -179,7 +232,7 @@
       if (!draw) throw new Error('Beetle can’t preview this kind of file.');
       const stageFor = el('div', { class: `st-view st-${file.kind}` });
       const ctx = {
-        ...file, buffer: msg.buffer, bytes: new Uint8Array(msg.buffer || new ArrayBuffer(0)), view: stageFor, data: msg.data || null,
+        ...file, buffer: msg.buffer, bytes: new Uint8Array(msg.buffer || new ArrayBuffer(0)), view: stageFor, data: msg.data || null, feed,
         text: () => textOf(msg.buffer), dark: () => getComputedStyle(document.documentElement).colorScheme === 'dark' || matchMedia('(prefers-color-scheme: dark)').matches && document.documentElement.dataset.theme !== 'light',
         still: () => turn === showing,
       };
@@ -198,15 +251,19 @@
     }
   }
 
+  const smallFeeds = new Map();              // a small picture's own file, while it is being made
   async function small(msg) {
     try {
       const kind = String(msg.file?.kind || '');
       if (!FILES[kind]) throw new Error('no small picture for that');
       await script(`/open/${FILES[kind]}`);
-      const blob = await Stage.smalls[kind](new Uint8Array(msg.buffer), Math.max(48, Math.min(512, Number(msg.width) || 160)));
+      const from = msg.feed ? feeding(msg.feed, msg.ask) : null;
+      if (from) smallFeeds.set(msg.ask, from);
+      const blob = await Stage.smalls[kind](new Uint8Array(msg.buffer || 0), Math.max(48, Math.min(512, Number(msg.width) || 160)), { feed: from });
       const buffer = await blob.arrayBuffer();
       post('small', { ask: msg.ask, buffer }, [buffer]);
     } catch (e) { post('small', { ask: msg.ask, failed: true, message: String(e?.message || e).slice(0, 200) }); }
+    smallFeeds.delete(msg.ask);
   }
 
   if (!framed || (!sealed && !local)) {
@@ -217,6 +274,10 @@
     if (e.source !== window.parent || !e.data || e.data.beetleStage !== 1) return;
     if (e.data.type === 'show') show(e.data);
     if (e.data.type === 'small') small(e.data);
+    if (e.data.type === 'part') { const got = asks.get(e.data.ask); asks.delete(e.data.ask); got?.(e.data.got); }
+    if (e.data.type === 'prepare') prepared(String(e.data.kind || ''));
+    if (e.data.type === 'bytes' || e.data.type === 'more' || e.data.type === 'end') (e.data.ask ? smallFeeds.get(e.data.ask) : feed)?.tell(e.data);
+    if (e.data.type === 'act') Stage.acts[e.data.what]?.();
     if (e.data.type === 'theme') document.documentElement.dataset.theme = e.data.theme === 'dark' ? 'dark' : e.data.theme === 'light' ? 'light' : 'auto';
   });
   post('ready');

@@ -93,6 +93,15 @@ export function saveRingSeen(handle, seen) {
   return true;
 }
 
+// What people did that it has not taken yet (`waiting`, supervisor.js, give), and the keys of the last
+// ones it took (`done`), so one an app sends again is heard once.
+export const held = (handle) => ({ waiting: [], done: [], ...readJson(fileIn(handle, 'held.json'), {}) });
+export function saveHeld(handle, h) {
+  if (!fs.existsSync(recordOf(handle))) return false;      // removed meanwhile
+  writeJson(fileIn(handle, 'held.json'), h);
+  return true;
+}
+
 // A removed silicon's record goes beside its folder in the trash.
 export function trash(handle, into) {
   if (!fs.existsSync(recordOf(handle))) return;

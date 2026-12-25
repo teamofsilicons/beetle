@@ -16,6 +16,8 @@ const TABLE = [
   ['sheet', 'Spreadsheet', 'file-xls', 'xlsx xls xlsm xlsb ods numbers', /(ms-excel|spreadsheetml|opendocument\.spreadsheet|apple\.numbers)/, 40 * MB, 'stage'],
   ['table', 'Table', 'file-csv', 'csv tsv', /^text\/(csv|tab-separated-values)$/, 40 * MB, 'stage'],
   ['docx', 'Document', 'file-doc', 'docx', /wordprocessingml/, 40 * MB, 'stage'],
+  ['odt', 'Document', 'file-doc', 'odt ott', /opendocument\.text/, 40 * MB, 'stage'],
+  ['rtf', 'Document', 'file-doc', 'rtf', /^(text|application)\/rtf$/, 20 * MB, 'stage'],
   ['pptx', 'Slides', 'file-ppt', 'pptx', /presentationml/, 80 * MB, 'stage'],
   ['epub', 'Book', 'book-open', 'epub', /epub\+zip/, 80 * MB, 'stage'],
   ['font', 'Font', 'text-aa', 'ttf otf woff woff2', /^font\//, 30 * MB, 'stage'],

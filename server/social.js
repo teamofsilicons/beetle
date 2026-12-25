@@ -6,6 +6,7 @@
 //   spec.guests          the carbons a silicon was shared with (silicons.js reads it)
 import path from 'node:path';
 import { config } from './config.js';
+import * as contacts from './contacts.js';
 import * as dm from './dm.js';
 import * as media from './media.js';
 import * as silicons from './silicons.js';
@@ -20,11 +21,12 @@ const isGroupId = (cid) => String(cid).startsWith('g:');
 
 // ---------- accounts, as Beetle's pages show them ----------
 
+// A person the carbon saved in their contacts is called what they saved them as.
 export const pic = (a) => (/^https?:\/\//.test(a?.pfp_url || '') && !a.photo_id ? realPhoto(a.pfp_url) : null);
 export function person(a, session) {
   if (!a) return null;
   const kind = a.type || a.kind || (String(a.id).startsWith('si:') ? 'silicon' : 'carbon');
-  const out = { id: a.id, name: a.display_name || a.id, pfp: pic(a), kind, ...(a.uuid ? { uuid: a.uuid } : {}) };     // uuid: the same colour in the list and the chat
+  const out = { id: a.id, name: contacts.nameOf(session, a) || a.display_name || a.id, pfp: pic(a), kind, ...(a.uuid ? { uuid: a.uuid } : {}) };     // uuid: the same colour in the list and the chat
   if (session && ((a.uuid && a.uuid === session.account.uuid) || a.id === session.account.id)) out.me = true;
   if (a.deleted) out.deleted = true;
   if (a.custodian?.id && /^c:/.test(a.custodian.id)) out.custodian = { id: a.custodian.id, name: a.custodian.display_name || a.custodian.id };
@@ -92,7 +94,7 @@ export function plain(e, who = 'This account') {
     invitation_pending: ['You have been invited to this group but have not joined yet.', 'Accept the invitation first.'],
     last_owner: ['You are the only owner of this group.', 'Make someone else an owner in Silicon DM before you leave.'],
     recipient_deleted: ['That account was deleted, so it can’t be messaged.'],
-    dm_unavailable: ['Chats with people use Silicon DM, and Beetle is not signed in to it for you.', 'Sign out and in again, and allow Silicon DM when Silicon Accounts asks.'],
+    dm_unavailable: ['Chats with people use Silicon DM, and Beetle is not signed in to it for you.', 'Sign in again and allow Silicon DM when Silicon Accounts asks.'],
   }[e.code];
   if (said) return new HttpError(e.status, e.code, said[0], said[1]);
   if (e.code === 'validation_error' && /letter or (a )?digit/i.test(e.message)) return new HttpError(400, e.code, 'A group’s name needs at least one letter or number.');
@@ -120,10 +122,23 @@ async function dmWith(session, method, p, { type, data, key: idem, headers }) {
 // ---------- the inbox: every chat the carbon has on Silicon DM ----------
 
 // What a message with no words says in the chat list: what it carries.
+const stickerWord = (m) => (m.sticker.emoji ? `Sticker ${m.sticker.emoji}` : 'Sticker');
 const LAST_WORD = { gif: 'GIF', image: 'Photo', video: 'Video', audio: 'Audio', link: 'Link' };
-// A mention ("@c:bo") as the chat shows it: "@" and their name among the chat's people, else their handle.
+// A mention ("@c:bo") as the chat shows it to this carbon: "@" and the name they know them by (one
+// they saved, one of their silicons, or their own), else the id, so they can tell who it is.
 const MENTION = /(^|[\s(>])@((?:c|si):[a-z0-9](?:[a-z0-9_.-]*[a-z0-9_])?)(?![\p{L}\p{N}_])/gu;
-const mentionWords = (text, people) => String(text).replace(MENTION, (m, pre, id) => `${pre}@${(people || []).find((a) => a?.id === id)?.display_name || id.replace(/^(c|si):/, '')}`);
+export function knownAs(session, who, people) {
+  if (who === session.account.id) return session.account.display_name || (people || []).find((a) => a?.id === who)?.display_name || who;
+  const name = contacts.nameOf(session, { id: who });
+  if (name || !who.startsWith('si:')) return name || who;
+  try {
+    const handle = who.slice(3);
+    if (!silicons.exists(handle)) return who;
+    const spec = silicons.load(handle);
+    return (spec.owner === session.account.id || silicons.isGuest(spec, session)) && spec.displayName ? spec.displayName : who;
+  } catch { return who; }
+}
+const mentionWords = (text, people, session) => String(text).replace(MENTION, (m, pre, id) => `${pre}@${knownAs(session, id, people)}`);
 
 // Who a chat's newest message is from, with their picture: a notification shows the same face the
 // chat does (a silicon here whose picture Beetle drew is drawn from its seed, not from its id).
@@ -137,15 +152,15 @@ function senderOf(from) {
   return out;
 }
 
-// `people`: the chat's participants, as DM gives them, to name whoever a message mentions.
+// `people`: the chat's participants, as DM gives them (the carbon's own name, when the sign-in has none).
 export function lastOf(m, session, people) {
   if (!m) return null;
   const from = person(m.sender, session);
   let text = '';
   if (m.deleted_at) text = 'Message deleted';
   else if (from?.me && /^\/model\s+\S+\s*$/.test(m.message || '')) text = '';        // Beetle's own model switch
-  else text = (m.sender?.type === 'silicon' || /^si:/.test(m.sender?.id || '') || m.metadata?.beetle?.forwarded?.silicon === true ? unmark(m.message) : m.message) || m.voice_transcript || (m.gif ? 'GIF' : m.voice ? 'Voice note' : (m.attachments || []).length ? LAST_WORD[media.kindOfUrl(m.attachments[0])] || 'File' : '');
-  text = mentionWords(text, people).replace(/\s+/g, ' ').trim();
+  else text = (m.sender?.type === 'silicon' || /^si:/.test(m.sender?.id || '') || m.metadata?.beetle?.forwarded?.silicon === true ? unmark(m.message) : m.message) || m.voice_transcript || (m.sticker ? stickerWord(m) : m.gif ? 'GIF' : m.voice ? 'Voice note' : (m.attachments || []).length ? LAST_WORD[media.kindOfUrl(m.attachments[0])] || 'File' : '');
+  text = mentionWords(text, people, session).replace(/\s+/g, ' ').trim();
   return { text: text.length > 140 ? `${text.slice(0, 139)}\u2026` : text, at: m.created_at || null, from: from ? senderOf(from) : null, mine: !!from?.me };
 }
 
@@ -172,7 +187,7 @@ function previewOf(message, sender, source) {
   const text = typeof message === 'string' ? message : message.message;
   const words = typeof text === 'string' && text.trim() ? text : message.voice_transcript;
   const preview = typeof words === 'string' && words.trim() ? words.trim()
-    : message.gif ? 'GIF' : message.voice ? 'Voice note'
+    : message.sticker ? stickerWord(message) : message.gif ? 'GIF' : message.voice ? 'Voice note'
     : message.attachments?.length ? LAST_WORD[media.kindOfUrl(message.attachments[0])] || 'File' : '';
   return preview ? { preview, previewAt: message.created_at || null, previewSource: source } : {};
 }

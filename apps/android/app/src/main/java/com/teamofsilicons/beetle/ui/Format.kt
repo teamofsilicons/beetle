@@ -51,6 +51,17 @@ object When {
         }
     }
 
+    /** The month something is from, as a heading over what was shared then. */
+    fun month(iso: String?): String {
+        val d = parse(iso)?.atZone(zone)?.toLocalDate() ?: return ""
+        val today = LocalDate.now(zone)
+        return when {
+            d.year == today.year && d.month == today.month -> "This month"
+            d.year == today.year -> d.format(DateTimeFormatter.ofPattern("LLLL", Locale.getDefault()))
+            else -> d.format(DateTimeFormatter.ofPattern("LLLL yyyy", Locale.getDefault()))
+        }
+    }
+
     fun sameDay(a: String?, b: String?): Boolean {
         val x = parse(a)?.atZone(zone)?.toLocalDate()
         val y = parse(b)?.atZone(zone)?.toLocalDate()

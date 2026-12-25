@@ -10,7 +10,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import * as records from './records.js';
 import * as sandbox from './sandbox.js';
-import { HttpError, run, tryJson } from './util.js';
+import { HttpError, api, run, tryJson } from './util.js';
 
 // The three everyone is offered first. Anything else omni has a plugin for is listed under "more".
 export const PROVIDERS = [
@@ -18,6 +18,8 @@ export const PROVIDERS = [
   { id: 'codex', plugin: 'codex', name: 'ChatGPT', product: 'Codex', family: 'gpt', by: 'OpenAI', method: 'device_code' },
   { id: 'agy', plugin: 'antigravity', name: 'Antigravity', product: 'Antigravity', family: 'gemini', by: 'Google', method: 'oauth' },
 ];
+// The other providers omni has, in Beetle's own words: a plugin describes itself to programmers.
+const OTHERS = { opencode: ['OpenCode', 'Many companies’ models, with your own keys'], pi: ['Pi', 'A small, quick agent, with your own keys'] };
 const HIDDEN_PLUGINS = new Set(['mock']);
 const shortOf = (plugin) => PROVIDERS.find((p) => p.plugin === plugin)?.id || plugin.replace(/[^a-z0-9]+/gi, '').toLowerCase().slice(0, 12) || 'acct';
 
@@ -235,12 +237,14 @@ export async function overview(omniHome, { force = false } = {}) {
     message: plug ? plug.health?.message || '' : 'This omni has no such plugin',
     hint: plug && !plug.health?.ready ? plug.manifest?.harness?.install_hint || '' : '',
     accounts: accountsOf(p.plugin),
+    ways: waysOf(plug?.authMethods),
   });
   for (const p of PROVIDERS) out.push(row({ ...p, known: true }, plugins.find((x) => x.manifest.id === p.plugin)));
   for (const plug of plugins) {
     if (PROVIDERS.some((p) => p.plugin === plug.manifest.id)) continue;
-    const name = String(plug.manifest.name || plug.manifest.id).replace(/\s*\(.*\)\s*$/, '');
-    out.push(row({ id: shortOf(plug.manifest.id), plugin: plug.manifest.id, name, product: name, family: '', by: '', method: '', known: false, about: plug.manifest.description || '' }, plug));
+    const [ours, about] = Object.hasOwn(OTHERS, plug.manifest.id) ? OTHERS[plug.manifest.id] : [];
+    const name = ours || String(plug.manifest.name || plug.manifest.id).replace(/\s*\(.*\)\s*$/, '');
+    out.push(row({ id: shortOf(plug.manifest.id), plugin: plug.manifest.id, name, product: name, family: '', by: '', method: '', known: false, about: about || plug.manifest.description || '' }, plug));
   }
   return { omni: true, live: !!doc.daemonRunning, limitsAvailable: Array.isArray(limits), providers: out, usage24h };
 }
@@ -296,6 +300,11 @@ export async function deleteAccount(account, omniHome) {
   return { ok: true };
 }
 
+// The ways to connect a provider, for the page to choose from: whose account or key, and how. One that runs
+// models on this computer goes last: a Home on a server has none.
+export const waysOf = (methods) => (methods || []).filter((m) => m?.methodId && m.label).map((m) => ({ slot: m.slot || '', method: m.methodId, name: String(m.label).slice(0, 60) }))
+  .sort((a, b) => (a.method === 'local') - (b.method === 'local'));
+
 // The sign-in methods a plugin offers: [{ slot, methodId, kind, label }].
 export async function authMethods(plugin, omniHome) {
   const list = await json(['plugin', 'list'], { omniHome }).catch(() => []);
@@ -328,7 +337,8 @@ export async function signIn(account, { plugin, method, slot, omniHome } = {}) {
   let want = /^[a-z_]{2,20}$/.test(String(method || '')) ? method : known?.method;
   const args = ['auth', 'start', account];
   if (!want) {
-    const first = (await authMethods(plugin, omniHome))[0];
+    const all = await authMethods(plugin, omniHome);
+    const first = all.find((m) => m.method !== 'local') || all[0];      // models on this computer only when chosen: a server has none
     if (!first) throw new HttpError(502, 'omni_failed', 'That provider offers no way to sign in here.');
     want = first.method;
     if (first.slot) args.push('--slot', first.slot);
@@ -489,6 +499,44 @@ async function shipped() {
   }
 }
 
+// The newest lists omni's makers publish. An installed omni knows only the ones it was built with,
+// and takes newer ones when `omni route sync` asks for them; nothing asks by itself. Beetle reads the
+// same public file, says so when it is newer, and takes it when someone chooses to (home-routing.js).
+const PUBLISHED = 'https://omni.teamofsilicons.com/categories.json';
+const later = (a, b) => {
+  const [x, y] = [a, b].map((r) => String(r || '').split(/\D+/).filter(Boolean).map(Number));
+  for (let i = 0; i < Math.max(x.length, y.length); i += 1) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
+  return false;
+};
+export { later as newerRevision };
+// Only what a list may hold is taken from it: ids, plain words and model names.
+export function readDefaults(data) {
+  if (!data || !/^[\w.-]{1,40}$/.test(String(data.revision || '')) || !Array.isArray(data.categories)) return null;
+  const categories = {};
+  for (const c of data.categories.slice(0, 64)) {
+    const models = Array.isArray(c?.models) ? c.models : [];
+    if (!/^[a-z][\w-]{0,63}$/.test(String(c?.id || '')) || Object.hasOwn(Object.prototype, c.id) || !models.length || models.length > 64
+      || !models.every((m) => typeof m === 'string' && /^[a-z][\w.-]*(\/[\w.*<>=-]+){1,4}$/i.test(m))) continue;
+    categories[c.id] = { id: c.id, label: String(c.label || c.id).slice(0, 60), description: String(c.description || '').slice(0, 300), models: [...new Set(models)], maintained: true };
+  }
+  return Object.keys(categories).length ? { revision: String(data.revision), categories } : null;
+}
+let published = null;                            // { until, value, asking }
+export async function latestDefaults() {
+  if (published && (published.asking || published.until > Date.now())) return published.asking || published.value;
+  const kept = published?.value || null;
+  const asking = (async () => {
+    const [r, own] = await Promise.all([api(PUBLISHED, { timeout: 8000 }), shipped().catch(() => null)]);
+    const from = r.ok ? readDefaults(r.data) : null;
+    const mine = own?.upstreamRevision ? { revision: own.upstreamRevision, categories: own.categories } : null;
+    const value = [from, mine, kept].filter(Boolean).reduce((best, x) => (!best || later(x.revision, best.revision) ? x : best), null);
+    published = { until: Date.now() + (from ? 3600e3 : 300e3), value };
+    return value;
+  })();
+  published = { ...published, asking };
+  return asking;
+}
+
 // Puts one Home's routing right (fixRouting) through its running daemon: when Beetle finds it up
 // (ensureDaemon), and when an account is added or removed (`force`). A Home whose daemon is not
 // running is done when it next starts: never start one for this. Each daemon is looked at once.
@@ -548,8 +596,8 @@ export async function settleRouting(omniHome, { force = false } = {}) {
 // is put right, each conversation on a kind of work that would now run on another model is sent
 // along its route again (it keeps everything said in it). One in the middle of a turn waits for the
 // next look. Beetle's record of the Home keeps what is owed (moveBack: "all", then the ids still
-// waiting), then "done": it is done once, so one that fails over later for its own reasons stays
-// where omni put it.
+// waiting), then "done": it is done once. One that fails over later for its own reasons is moved back by
+// its silicon's runner, between two turns (beetle_runner.py, settle).
 const note = (omniHome, change) => records.changeHomeNamed(records.homeNameOf(omniHome), change);
 function owe(omniHome) {
   if (records.homeAt(omniHome)?.moveBack === undefined) note(omniHome, { moveBack: 'all' });

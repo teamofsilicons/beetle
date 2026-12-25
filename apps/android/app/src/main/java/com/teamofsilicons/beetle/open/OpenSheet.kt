@@ -1,20 +1,30 @@
 package com.teamofsilicons.beetle.open
 
+import android.Manifest
 import android.annotation.SuppressLint
+import android.app.Activity
+import android.app.Dialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Environment
 import android.os.Build
 import android.provider.MediaStore
 import android.util.Base64
 import android.view.MotionEvent
+import android.view.View
 import android.view.ViewGroup
+import android.view.inputmethod.InputMethodManager
 import android.webkit.CookieManager
 import android.webkit.MimeTypeMap
+import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
@@ -22,6 +32,8 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -56,6 +68,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -80,7 +93,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.teamofsilicons.beetle.Beetle
@@ -93,9 +110,11 @@ import com.teamofsilicons.beetle.ui.PhIcon
 import com.teamofsilicons.beetle.ui.Shapes
 import com.teamofsilicons.beetle.ui.Sheet
 import com.teamofsilicons.beetle.ui.SheetItem
+import com.teamofsilicons.beetle.ui.SignInFlow
 import com.teamofsilicons.beetle.ui.Type
 import com.teamofsilicons.beetle.ui.Ui
 import com.teamofsilicons.beetle.ui.chat.Links
+import com.teamofsilicons.beetle.ui.touches
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -138,6 +157,7 @@ fun OpenSheet(opener: Opener) {
     LaunchedEffect(Unit) { withContext(Dispatchers.IO) { File(context.cacheDir, "shared/open").deleteRecursively() } }
     ModalBottomSheet(
         onDismissRequest = { opener.close() },
+        modifier = Modifier.touches(),
         sheetState = state,
         shape = Shapes.sheet,
         containerColor = look.bg,
@@ -178,7 +198,39 @@ private fun ColumnScope.OpenPage(ask: OpenAsk, opener: Opener, dark: Boolean, lo
     val taking = remember { HashMap<String, Taking>() }
     val darkNow by rememberUpdatedState(dark)
 
-    fun act(what: String) { OpenLinks.act(what)?.let { web?.evaluateJavascript(it, null) } }
+    fun act(what: String) {
+        val w = web ?: return
+        w.evaluateJavascript(OpenLinks.act(what) ?: return, null)
+        // The page puts the cursor in the words; the keyboard has to be asked for, as no finger touched them.
+        if (what == "do:edit") { w.requestFocus(); context.getSystemService(InputMethodManager::class.java)?.showSoftInput(w, 0) }
+    }
+
+    // What the page asks of the phone: a file to put in, the microphone for a voice note, the whole screen.
+    var choosing by remember { mutableStateOf<ValueCallback<Array<Uri>>?>(null) }
+    val files = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        choosing?.onReceiveValue(chosen(r.resultCode, r.data, context.packageName))
+        choosing = null
+    }
+    var speaking by remember { mutableStateOf<PermissionRequest?>(null) }
+    val microphone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        speaking?.let { if (ok) it.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE)) else it.deny() }
+        speaking = null
+    }
+    val asks = remember {
+        PageAsks(
+            base,
+            files = { answer, what ->
+                choosing?.onReceiveValue(null)
+                choosing = answer
+                val pick = what.createIntent().putExtra(Intent.EXTRA_ALLOW_MULTIPLE, what.mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE)
+                if (runCatching { files.launch(pick) }.isFailure) { choosing = null; answer.onReceiveValue(null) }
+            },
+            microphone = { ask ->
+                if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) ask.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE))
+                else { speaking?.deny(); speaking = ask; microphone.launch(Manifest.permission.RECORD_AUDIO) }
+            },
+        )
+    }
 
     fun hear(m: OpenMessage) {
         when (m) {
@@ -190,6 +242,8 @@ private fun ColumnScope.OpenPage(ask: OpenAsk, opener: Opener, dark: Boolean, lo
             is OpenMessage.Copy -> context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Beetle", m.text))
             is OpenMessage.Link -> opener.link(m.href)
             OpenMessage.Close -> close()
+            // The sheet stays: it is read again as soon as the sign-in is the new one (below).
+            OpenMessage.SignIn -> SignInFlow.start(context)
             OpenMessage.Changed -> Beetle.scope.launch { runCatching { Beetle.repo.loadHome() } }
             is OpenMessage.Piece -> taking[m.key]?.let { t ->
                 val ok = !m.failed && runCatching { t.out.write(Base64.decode(m.data, Base64.DEFAULT)) }.isSuccess
@@ -260,10 +314,24 @@ private fun ColumnScope.OpenPage(ask: OpenAsk, opener: Opener, dark: Boolean, lo
         }
     }
     LaunchedEffect(dark) { if (shown && ask != OpenAsk.Home) act(if (dark) "theme:dark" else "theme:light") }
+    // Signed in once more, for an app the sign-in before did not have: the same document, with it.
+    val signIn by Beetle.store.signIn.collectAsState()
+    var openedWith by remember { mutableStateOf(signIn) }
+    LaunchedEffect(signIn) {
+        if (signIn == null || signIn == openedWith) return@LaunchedEffect
+        openedWith = signIn
+        shown = false
+        bar = OpenBar(title = ask.title, icon = ask.icon)
+        expired = 0
+        tries += 1
+    }
     // The web view's sign-in ends with the sheet.
     DisposableEffect(Unit) {
         onDispose {
             taking.values.forEach { runCatching { it.out.close() }; it.done.complete(false) }
+            choosing?.onReceiveValue(null)
+            speaking?.deny()
+            asks.onHideCustomView()
             CookieManager.getInstance().removeAllCookies(null)
             // What was done in the Home shows in the app as the sheet goes: accounts and what is left of them.
             if (ask == OpenAsk.Home) Beetle.scope.launch { runCatching { Beetle.repo.loadHome() } }
@@ -315,7 +383,7 @@ private fun ColumnScope.OpenPage(ask: OpenAsk, opener: Opener, dark: Boolean, lo
             modifier = Modifier.fillMaxSize().alpha(if (shown && problem == null) 1f else 0f),
             factory = { ctx ->
                 viewer(
-                    ctx, base,
+                    ctx, base, asks,
                     onBridge = { bridged = it },
                     onMessage = { hear(it) },
                     onPage = { url ->
@@ -373,7 +441,7 @@ private fun ColumnScope.OpenPage(ask: OpenAsk, opener: Opener, dark: Boolean, lo
 @Composable
 private fun BarIcon(glyph: String, label: String, look: Look, enabled: Boolean = true, onClick: () -> Unit) {
     Box(
-        Modifier.size(40.dp).clip(CircleShape).clickable(enabled = enabled, onClickLabel = label, role = Role.Button, onClick = onClick).alpha(if (enabled) 1f else 0.4f),
+        Modifier.size(40.dp).clip(Shapes.avatar).clickable(enabled = enabled, onClickLabel = label, role = Role.Button, onClick = onClick).alpha(if (enabled) 1f else 0.4f),
         contentAlignment = Alignment.Center,
     ) { PhIcon(glyph, size = 21.dp, tint = look.ink) }
 }
@@ -398,7 +466,7 @@ private suspend fun clearCookies() = suspendCancellableCoroutine<Unit> { c ->
  */
 @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
 private fun viewer(
-    context: Context, base: String,
+    context: Context, base: String, asks: PageAsks,
     onBridge: (Boolean) -> Unit, onMessage: (OpenMessage) -> Unit, onPage: (String) -> Unit, onFailed: () -> Unit,
     onOutside: (String) -> Unit, onSave: (url: String, name: String) -> Unit, onGone: () -> Unit,
 ): WebView {
@@ -455,9 +523,51 @@ private fun viewer(
         }
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean { onGone(); return true }
     }
+    w.webChromeClient = asks
     // The page asks with `save`; a download it starts some other way is treated the same.
     w.setDownloadListener { url, _, disposition, _, _ -> onSave(url, OpenLinks.nameIn(disposition) ?: "") }
     return w
+}
+
+/** The files picked for a page. Only what a picker hands over, never something of Beetle's own. */
+private fun chosen(code: Int, data: Intent?, own: String): Array<Uri>? {
+    if (code != Activity.RESULT_OK || data == null) return null
+    val many = data.clipData?.let { c -> (0 until c.itemCount).mapNotNull { c.getItemAt(it).uri } }
+    return (many ?: listOfNotNull(data.data)).filter { it.scheme == "content" && it.authority?.startsWith(own) == false }.takeIf { it.isNotEmpty() }?.toTypedArray()
+}
+
+/**
+ * What a page may ask beyond being drawn. Only Beetle's own page, and the front ends of Write and Calc
+ * on its origin, get the microphone; a file being read has no origin and gets nothing.
+ * Its questions ("Leave without saving?") are Android's own dialogs.
+ */
+private class PageAsks(
+    private val base: String,
+    private val files: (ValueCallback<Array<Uri>>, FileChooserParams) -> Unit, private val microphone: (PermissionRequest) -> Unit,
+) : WebChromeClient() {
+    private var full: Dialog? = null
+
+    override fun onShowFileChooser(view: WebView, answer: ValueCallback<Array<Uri>>, what: FileChooserParams): Boolean { files(answer, what); return true }
+
+    override fun onPermissionRequest(request: PermissionRequest) {
+        if (OpenLinks.sameOrigin(request.origin.toString(), base) && PermissionRequest.RESOURCE_AUDIO_CAPTURE in request.resources) microphone(request) else request.deny()
+    }
+
+    /** A deck being presented, or a video: over everything, until Back or the page's own way out. */
+    override fun onShowCustomView(view: View, callback: CustomViewCallback) {
+        full?.dismiss()
+        full = Dialog(view.context, android.R.style.Theme_Black_NoTitleBar_Fullscreen).apply {
+            setContentView(view)
+            window?.let { w ->
+                WindowCompat.setDecorFitsSystemWindows(w, false)
+                WindowCompat.getInsetsController(w, view).run { systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE; hide(WindowInsetsCompat.Type.systemBars()) }
+            }
+            setOnDismissListener { (view.parent as? ViewGroup)?.removeView(view); full = null; callback.onCustomViewHidden() }
+            show()
+        }
+    }
+
+    override fun onHideCustomView() { full?.dismiss() }
 }
 
 private val plain by lazy {

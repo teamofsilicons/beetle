@@ -1,4 +1,12 @@
-// The carbon's phones: the Beetle app for Android, iPhone and iPad, and what their silicons may do with it.
+// The carbon's devices: Beetle's app on their Android phone, iPhone, iPad, Mac or PC, and what their silicons may do there.
+// A device is a phone here until its platform is macos or windows. What silicons then do on a computer (terminals,
+// commands, files, the screen) is computer.js; what they read and change on a phone (calendar, contacts…) is actions.js.
+//
+// (Newer than what follows: a device also tells `signals` (battery, network, motion…: what its system gives an app
+// without asking; SIGNAL_CAP says which of them a silicon needs a part for), the `conditions` its app can watch for, and
+// `apps_known`. A computer's own parts (terminal, files, screen, control, clipboard, automation) can be allowed on that computer
+// alone (`here_only`), some with a level: ask, folders or always. A rule's `when` may be composed with all, any and
+// not, conditions.js; a device that can't tell one of them is refused the rule when it is set.)
 //
 //   data/records/phones/<carbon>.json   (<carbon> as records.safe makes it; 0600)
 //     { carbon,
@@ -71,14 +79,18 @@ import * as auth from './auth.js';
 import * as chats from './chats.js';
 import * as dmchat from './dmchat.js';
 import * as feed from './feed.js';
+import * as attention from './attention.js';
 import * as working from './live.js';
 import * as mutes from './mutes.js';
 import * as push from './push.js';
+import * as ringing from './ringing.js';
 import * as records from './records.js';
 import * as silicons from './silicons.js';
 import * as sup from './supervisor.js';
 import * as widgets from './widgets.js';
 import * as nearby from './nearby.js';
+import { keyFor, worded } from './news.js';
+import * as conditions from './conditions.js';
 import { HttpError, bad, decoded, id, notFound, now, readJson, webLink, writeJson } from './util.js';
 
 const dir = path.join(config.dataDir, 'records', 'phones');
@@ -113,6 +125,19 @@ export function read(carbon) {
   return rec;
 }
 
+// The same record, only to look at: read again when its file changed. (A terminal's every line asks
+// who may still use it.) Never changed by whoever gets it.
+const peeked = new Map();                  // carbon -> { stamp, rec }
+export function peek(carbon) {
+  let stamp = '';
+  try { const st = fs.statSync(fileOf(carbon), { bigint: true }); stamp = `${st.ino}|${st.mtimeNs}|${st.size}`; } catch { /* none yet */ }
+  const was = peeked.get(carbon);
+  if (was && stamp && was.stamp === stamp) return was.rec;
+  const rec = read(carbon);
+  peeked.set(carbon, { stamp, rec });
+  return rec;
+}
+
 // Read, changed and written in one go (nothing else runs in between).
 function change(carbon, fn) {
   const r = read(carbon);
@@ -129,10 +154,13 @@ const devicesOf = (r) => Object.entries(r.devices).filter(([, d]) => live(d));
 const isApple = (d) => d?.platform === 'ios';
 const kindOf = (d) => {
   const name = `${d.model || ''} ${d.name || ''}`;
+  if (isComputer(d)) return d.platform === 'macos' ? 'Mac' : 'Windows PC';
   if (isApple(d)) return /ipad/i.test(name) ? 'iPad' : 'iPhone';
   return /tablet|\btab\b/i.test(name) ? 'Android tablet' : 'Android phone';
 };
 const applesOf = (r) => devicesOf(r).filter(([, d]) => isApple(d));
+// A Mac or a PC with Beetle's app: a device like the others, with parts of its own (computer.js).
+export const isComputer = (d) => d?.platform === 'macos' || d?.platform === 'windows';
 const allApple = (r) => { const all = devicesOf(r); return all.length > 0 && all.every(([, d]) => isApple(d)); };
 // When something shows on a phone Beetle cannot wake: an Android phone looks every quarter hour, an
 // iPhone when iOS lets the app (now and then), and either as soon as Beetle is opened.
@@ -154,7 +182,8 @@ export function availableIOS(url, release, now = Date.now()) {
 }
 
 // Only the signed-in account sees an update offer. Older builds reported just the version name.
-export function appStatus(carbon, release, ios) {
+// `computers`: { macos, windows }, each the newest there is (versions.js).
+export function appStatus(carbon, release, ios, computers = {}) {
   const devices = devicesOf(read(carbon));
   const version = release?.versionName;
   const behind = numericVersion(version) && Number.isSafeInteger(release.versionCode) && devices.some(([, d]) =>
@@ -165,7 +194,9 @@ export function appStatus(carbon, release, ios) {
     const order = compareVersion(d.app, ios.versionName);
     return order < 0 || (order === 0 && d.app_code && d.app_code < ios.versionCode);
   });
-  return { installed: devices.length > 0, ...(behind ? { androidUpdate: version } : {}), ...(appleBehind ? { iosUpdate: ios.versionName } : {}) };
+  const later = (platform) => { const v = computers?.[platform]; return v && devices.some(([, d]) => d.platform === platform && d.app_code && d.app_code < v.versionCode && (!v.minOS || !osVersion(d.os) || compareVersion(osVersion(d.os), osVersion(v.minOS)) >= 0)) ? v.versionName : null; };
+  const [mac, windows] = [later('macos'), later('windows')];
+  return { installed: devices.length > 0, ...(behind ? { androidUpdate: version } : {}), ...(appleBehind ? { iosUpdate: ios.versionName } : {}), ...(mac ? { macosUpdate: mac } : {}), ...(windows ? { windowsUpdate: windows } : {}) };
 }
 export const hasApp = (carbon) => appStatus(carbon).installed;
 
@@ -217,19 +248,33 @@ function eligible(r, spec) {
 
 const denied = () => new HttpError(403, 'phone_not_allowed', 'This silicon does not have access to that phone.');
 
-// An unscoped command must never bypass a block on one of the owner's devices.
-const needsDevice = (r, spec) => r.carbon !== spec.owner || devicesOf(r).some(([, d]) => Object.keys(d.access?.[spec.handle] || {}).length);
+// An unscoped command must never bypass a block on one of the owner's devices. (What was allowed on a
+// computer says nothing of their phones.)
+const needsDevice = (r, spec) => r.carbon !== spec.owner || devicesOf(r).some(([, d]) => !isComputer(d) && (d.off || Object.keys(d.access?.[spec.handle] || {}).length));
 
-// Only phone routes accept a different account. No DM or invitation is needed.
-export function select(spec, carbon = spec.owner, target, listing = false) {
+// A command for "their phone" that names no device means their phones, not their computers, while
+// they have a phone. A read-only view, like selected().
+function handheld(r) {
+  if (r.target) return r;
+  const phones = devicesOf(r).filter(([, d]) => !isComputer(d));
+  return phones.length && phones.length < devicesOf(r).length ? { ...r, devices: Object.fromEntries(phones) } : r;
+}
+
+// Only phone and computer routes accept a different account. No DM or invitation is needed.
+// `computer`: one of their computers is meant, and always one in particular.
+export function select(spec, carbon = spec.owner, target, listing = false, computer = false) {
   if (carbon !== spec.owner && (typeof carbon !== 'string' || !/^c:[\w.-]{1,78}$/.test(carbon))) throw bad('Use a Beetle account ID such as c:ana.');
   const r = read(carbon);
-  const phones = devicesOf(r);
+  const phones = computer ? devicesOf(r).filter(([, d]) => isComputer(d)) : devicesOf(handheld(r));
   if (target !== undefined && !deviceFor(r, target)) throw noDevice();
   if (listing && !target) return { carbon };
-  if (phones.length && needsDevice(r, spec)) {
+  if (computer) {
+    if (target && !isComputer(deviceFor(r, target)[1])) throw bad('That device is not a computer.', `Their computers: beetle-interface computer --carbon ${carbon}`);
+    if (!phones.length) throw new HttpError(409, 'no_computer', `${carbon} has no Mac or PC with Beetle on it.`, 'They get Beetle for their computer at /get on this Beetle, and sign in there.');
+  }
+  if (phones.length && (computer || needsDevice(r, spec))) {
     if (!target) {
-      if (phones.length > 1) throw bad('Which device?', `Run beetle-interface phone --carbon ${carbon}, then add --device ID.`);
+      if (phones.length > 1) throw bad('Which device?', `Run beetle-interface ${computer ? 'computer' : 'phone'} --carbon ${carbon}, then add --device ID.`);
       target = refOf(r, phones[0][0]);
     }
     if (!eligible(r, spec)) {
@@ -246,6 +291,10 @@ export function select(spec, carbon = spec.owner, target, listing = false) {
 const chatFor = (spec, r) => spec.owner === r.carbon || spec.guests?.includes(r.carbon)
   ? `s:${spec.handle}` : `c:${[r.carbon, spec.id].sort().join('::')}`;
 
+// "their phone", or the computer by its name, in what a silicon is told.
+const theirs = (source) => (source && ['Mac', 'Windows PC'].includes(source.kind) ? source.name : 'their phone');
+const groupOf = (r) => (r.target && isComputer(Object.values(r.devices)[0]) ? 'computer' : 'phone');
+
 // ---------- who may use what ----------
 
 export const CAPS = [
@@ -255,11 +304,46 @@ export const CAPS = [
   { id: 'wifi', label: 'Wi-Fi', about: 'The Wi-Fi network your phone is on' },
   { id: 'triggers', label: 'Triggers', about: 'Rules that fire at a time, a place or a device' },
   { id: 'widgets', label: 'Widgets', about: 'Widgets on your home screen' },
+  // Below, each is off until allowed, silicon by silicon, and only on a device whose app offers it.
+  { id: 'sensors', label: 'Sensors', about: 'Steps, movement, light, pressure and altitude' },
+  { id: 'apps', label: 'Installed apps', about: 'Which apps you have, not what is in them' },
+  { id: 'calendar', label: 'Calendar', about: 'Your events, and adding to them' },
+  { id: 'reminders', label: 'Reminders', about: 'Your reminders, and adding to them' },
+  { id: 'contacts', label: 'Contacts', about: 'The people in your address book' },
+  { id: 'health', label: 'Health', about: 'Steps, sleep, workouts and heart rate' },
+  { id: 'photos', label: 'Photos', about: 'The photos you pick' },
+  { id: 'media', label: 'Media', about: 'What is playing, play and pause, volume' },
+  { id: 'device', label: 'Device settings', about: 'Torch, ringer, do not disturb and brightness' },
+  { id: 'clipboard', label: 'Clipboard', about: 'What you copied, and copying for you' },
+  { id: 'terminal', label: 'Terminal', about: 'Run commands on this computer' },
+  { id: 'files', label: 'Files', about: 'Read and write files on this computer' },
+  { id: 'control', label: 'Control apps', about: 'See and use other apps for you' },
+  { id: 'screen', label: 'Screen', about: 'Take a picture of your screen' },
+  { id: 'automation', label: 'Automation', about: 'Run Shortcuts and scripts that reach into other apps' },
 ];
 const CAP_IDS = CAPS.map((c) => c.id);
-const OLD_CAPS = CAP_IDS.filter((c) => c !== 'wifi');         // what a silicon could do before Wi-Fi
-const labelOf = (cap) => CAPS.find((c) => c.id === cap)?.label || cap;
-const ALIASES = { notifications: 'notify', notification: 'notify', 'wi-fi': 'wifi', rules: 'triggers', trigger: 'triggers', reminders: 'triggers', widget: 'widgets', gps: 'location', places: 'location' };
+const BASE = ['notify', 'location', 'bluetooth', 'wifi', 'triggers', 'widgets'];   // the parts every phone has
+const OLD_CAPS = BASE.filter((c) => c !== 'wifi');            // what a silicon could do before Wi-Fi
+export const labelOf = (cap) => CAPS.find((c) => c.id === cap)?.label || cap;
+const ALIASES = { notifications: 'notify', notification: 'notify', 'wi-fi': 'wifi', rules: 'triggers', trigger: 'triggers', widget: 'widgets', gps: 'location', places: 'location', sensor: 'sensors', app: 'apps', contact: 'contacts', photo: 'photos', terminals: 'terminal', shell: 'terminal', file: 'files', accessibility: 'control', screenshot: 'screen', shortcuts: 'automation', applescript: 'automation' };
+
+// What a computer has and a phone has not.
+const COMPUTER_ONLY = new Set(['terminal', 'files', 'control', 'screen', 'automation']);
+// What can only be allowed at the computer itself: whoever gets into the carbon's Beetle on the web,
+// or a page that fools them there, must not be able to open their computer to a silicon.
+const ONLY_THERE = new Set([...COMPUTER_ONLY, 'clipboard']);
+const onlyThere = (d, cap) => (d ? isComputer(d) && ONLY_THERE.has(cap) : COMPUTER_ONLY.has(cap));
+const isNew = (cap) => !BASE.includes(cap);
+// Whether a device has this part at all: every phone has the first six (an iPhone lets no app see
+// Bluetooth), and the rest are there when its app says so in `can`.
+const offers = (d, cap) => (isNew(cap) || isComputer(d) ? Object.hasOwn(d.can || {}, cap) || (isComputer(d) && cap === 'triggers' && Object.hasOwn(d.can || {}, 'notify')) : !(cap === 'bluetooth' && isApple(d)));
+// The parts worth showing: those some device in this view has.
+function capsOf(r) {
+  const all = devicesOf(r);
+  if (!all.length) return CAPS.filter((c) => !isNew(c.id));
+  const phone = all.some(([, d]) => !isComputer(d));
+  return CAPS.filter((c) => (phone && !isNew(c.id)) || all.some(([, d]) => offers(d, c.id)));
+}
 
 // "Location", "Location and Triggers", "Location, Bluetooth and Triggers"
 const listed = (words) => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`);
@@ -273,11 +357,16 @@ const modeOf = (r, cap) => r.access.modes[cap] ?? 'list';
 function markOf(r, handle, cap) {
   const global = r.access.silicons[handle]?.[cap];
   if (global === 'no') return 'no';
-  const v = (r.target && Object.values(r.devices)[0]?.access?.[handle]?.[cap]) || global;
+  const d = r.target ? Object.values(r.devices)[0] : null;
+  const own = d?.access?.[handle]?.[cap];
+  if (onlyThere(d, cap)) return own || 'ask';          // what was allowed anywhere else does not count
+  const v = own || global;
   if (v) return v;
   return !r.access.modes[cap] && OPEN.has(cap) && specFor(r, handle)?.owner === r.carbon ? 'yes' : 'ask';
 }
-const closedTo = (r, handle, cap) => modeOf(r, cap) === 'off' || markOf(r, handle, cap) === 'no';
+// Everything on a device can be turned off in one press (`off`), and on again as it was.
+const isOff = (r) => { const all = devicesOf(r); return all.length > 0 && all.every(([, d]) => d.off); };
+const closedTo = (r, handle, cap) => isOff(r) || modeOf(r, cap) === 'off' || markOf(r, handle, cap) === 'no';
 
 // Reuse the same spec across capability checks within one read.
 const specs = Symbol('phone specs');
@@ -290,12 +379,20 @@ function specFor(r, handle) {
 export function may(r, handle, cap) {
   if (closedTo(r, handle, cap)) return false;
   if (!eligible(r, specFor(r, handle))) return false;
-  return modeOf(r, cap) === 'all' || markOf(r, handle, cap) === 'yes';
+  if (markOf(r, handle, cap) === 'yes') return true;
+  // Open to every silicon: never the parts that are allowed one by one, at the computer.
+  return modeOf(r, cap) === 'all' && !onlyThere(r.target ? Object.values(r.devices)[0] : null, cap);
 }
 
 // What a rule needs: triggers, and what it fires on.
-const RULE_CAP = { place: 'location', near: 'location', bluetooth: 'bluetooth', wifi: 'wifi' };
-const ruleMay = (r, rule) => may(r, rule.handle, 'triggers') && (!RULE_CAP[rule.when?.kind] || may(r, rule.handle, RULE_CAP[rule.when.kind]));
+const RULE_CAP = { place: 'location', near: 'location', bluetooth: 'bluetooth', wifi: 'wifi', app: 'apps' };
+const capsOfWhen = (w) => [...new Set(conditions.leaves(w || {}).map((x) => (x.kind === 'signal' ? SIGNAL_CAP[x.name] : RULE_CAP[x.kind])).filter(Boolean))];
+const ruleMay = (r, rule) => may(r, rule.handle, 'triggers') && capsOfWhen(rule.when).every((c) => may(r, rule.handle, c));
+// A rule this device can keep: an app from before a kind of condition would only show it wrongly, or fire
+// it when it should not.
+const keeps = (d, rule) => !conditions.lacking(rule.when, d) && !(conditions.nears(rule.when).length && !d.spots);
+// A rule as people and silicons read it: what it waits for, in words, and whose it is.
+const ruleShown = (x, spec) => ({ ...x, says: conditions.says(x.when), title: x.label || x.notify?.title || x.notify?.text || conditions.says(x.when), ...(spec ? { who: whoOf(spec) } : {}) });
 
 // The phone's own setting a part needs (what the app says it `can`), where it needs one.
 const SETTING = {
@@ -304,8 +401,11 @@ const SETTING = {
   bluetooth: (can) => can.bluetooth === true,
   wifi: (can) => can.wifi === true,
 };
+// The rest say it themselves: `can` has true once the system lets the app, false before it asked,
+// "denied" when they said no to it there.
+for (const c of CAP_IDS) if (isNew(c)) SETTING[c] = (can) => can[c] === true;
 // An iPhone has no setting that lets an app see Bluetooth connections: there is nothing to turn on.
-const settable = (d, cap) => !(cap === 'bluetooth' && isApple(d));
+const settable = (d, cap) => offers(d, cap);
 // Whether any of their phones has it on (null: nothing to turn on).
 function onPhone(r, cap) {
   if (!SETTING[cap]) return null;
@@ -315,6 +415,28 @@ function onPhone(r, cap) {
   return can.length ? can.some(([, d]) => SETTING[cap](d.can || {})) : null;
 }
 const offOnPhone = (r, caps) => caps.filter((c) => onPhone(r, c) === false);
+// One device's own setting for a part: on, ask (not asked yet), denied (they said no in the system's
+// settings), or null where there is nothing to turn on.
+const settingOf = (d, cap) => (!SETTING[cap] ? null : SETTING[cap](d.can || {}) ? 'on' : d.can?.[cap] === 'denied' ? 'denied' : 'ask');
+
+// What a silicon asks for, as one sentence the carbon can answer: who, what, on which device, why.
+// "Pebble would like to use the terminal on MacBook Pro, to run your project."
+const TO = {
+  notify: 'notify you', location: 'see your location', bluetooth: 'see your Bluetooth devices', wifi: 'see your Wi-Fi network', triggers: 'set triggers', widgets: 'make widgets',
+  sensors: 'read the sensors', apps: 'see which apps you have', calendar: 'use your calendar', reminders: 'use your reminders', contacts: 'see your contacts', health: 'read your health data',
+  photos: 'see photos you pick', media: 'control what is playing', device: 'change device settings', clipboard: 'use the clipboard',
+  terminal: 'use the terminal', files: 'read and write files', control: 'see and use your apps', screen: 'take pictures of the screen', automation: 'run automations',
+};
+function askWords(r, q) {
+  const own = specFor(r, q.handle)?.owner === r.carbon;
+  const name = (own && q.silicon?.name) || q.silicon?.id || q.handle;
+  return `${name} would like to ${listed(q.caps.map((c) => TO[c] || labelOf(c)))} on ${sourceFor(r, q.target)?.name || 'your phone'}`;
+}
+function askSentence(r, q) {
+  const why = String(q.why || '').trim().replace(/[.\s]+$/, '');
+  if (!why) return `${askWords(r, q)}.`;
+  return /^(to|so|for|because|when|while|if)\b/i.test(why) ? `${askWords(r, q)}, ${why[0].toLowerCase()}${why.slice(1)}.` : `${askWords(r, q)}. “${why}”`;
+}
 
 const WAITS = 14 * 86400000;             // a request nobody answered in two weeks is over
 const waitingOf = (r) => r.requests.filter((q) => q.state === 'waiting' && Date.now() - Date.parse(q.at) < WAITS && (!q.target || deviceFor(r, q.target)));
@@ -335,36 +457,58 @@ function settle(r) {
 const available = (r) => new Map(silicons.all().filter((s) => eligible(r, s)).map((s) => [s.handle, s]));
 
 function siliconsOf(mine, r) {
+  const caps = capsOf(r).map((c) => c.id);
+  const d = r.target && Object.values(r.devices)[0];
   return [...mine.values()].map((s) => ({
     handle: s.handle, id: s.id, name: s.displayName || s.id, uuid: s.uuid || null, ...silicons.faceOf(s),
-    allowed: CAP_IDS.some((c) => may(r, s.handle, c)),
-    access: Object.fromEntries(CAP_IDS.map((c) => [c, markOf(r, s.handle, c)])),
+    allowed: caps.some((c) => may(r, s.handle, c)),
+    access: Object.fromEntries(caps.map((c) => [c, markOf(r, s.handle, c)])),
+    // How far each part goes on this computer (levelOf).
+    ...(isComputer(d) ? { levels: levelsOf(d, s.handle) } : {}),
   }));
 }
 
 // `session`: the phone asking, so `push` says whether pushes reach a phone of its kind.
 export function stateFor(carbon, session = null, deviceId = null) {
   const all = read(carbon);
-  const id = deviceId || (session && devicesOf(all).find(([, d]) => d.sid === session.sid)?.[0]);
+  // Phone apps from before devices were named are known by their sign-in; a computer always says its id.
+  const id = deviceId || (session && devicesOf(all).find(([, d]) => d.sid === session.sid && !isComputer(d))?.[0]);
   const asking = id && Object.hasOwn(all.devices, id) && all.devices[id];
   const r = asking ? selected(all, refOf(all, id)) : all;
   const mine = available(r);
   r[specs] = mine;
   return {
-    devices: devicesOf(all).map(([key, d]) => ({ ...sourceOf(all, key), access: d.access || {} })),
+    devices: devicesOf(all).map(([key, d]) => {
+      const view = selected(all, refOf(all, key));
+      if (view !== all) view[specs] = mine;              // the same silicons: not read from disk again for each device
+      return { ...sourceOf(all, key), access: d.access || {},
+        // How each silicon stands with each part on this very device, all said and done.
+        marks: Object.fromEntries([...mine.keys()].map((h) => [h, Object.fromEntries(capsOf(view).map((c) => [c.id, markOf(view, h, c.id)]))])),
+        platform: d.platform, computer: isComputer(d), this: key === id,
+        off: d.off === true, online: onlineNow(carbon, key), seen_at: d.seen_at, battery: d.battery ?? null, charging: d.charging ?? null,
+        // What this device has, and for each part whether the system lets the app: on, ask (it was
+        // not asked yet), denied (they said no in the system's settings) or null (nothing to turn on).
+        caps: Object.fromEntries(capsOf(view).filter((c) => offers(d, c.id)).map((c) => [c.id, settingOf(d, c.id)])),
+        ...(isComputer(d) ? { levels: d.levels || {}, phone_asks: d.phone_asks === true } : {}) };
+    }),
     places: Object.values(r.places),
-    // Only the rules of silicons that may set them: the phone keeps, and fires, no others. A rule on
-    // a kind of place is not told to an app from before them (one that tells no spots): it would
-    // only show it wrongly.
-    rules: r.rules.filter((x) => ruleMay(r, x) && !(x.when?.kind === 'near' && asking && !asking.spots)),
+    // Only the rules of silicons that may set them, and that this device can keep: it fires no others.
+    rules: r.rules.filter((x) => ruleMay(x.target ? selected(all, x.target) : r, x) && (!asking || keeps(asking, x))).map((x) => ruleShown(x, mine.get(x.handle))),
     silicons: siliconsOf(mine, r), widgets: widgetsFor(r, mine), lives: livesFor(r, mine), push: push.enabled(asking?.platform),
+    attention: { phone: r.attention === 'always' ? 'always' : 'waits' },
     installed: devicesOf(r).length > 0,
-    caps: CAPS.map((c) => ({ ...c, mode: modeOf(r, c.id), default: 'list', on_phone: onPhone(r, c.id) })),
+    // `here_only`: the part can only be allowed at the computer itself.
+    caps: capsOf(r).map((c) => ({ ...c, mode: modeOf(r, c.id), default: 'list', on_phone: onPhone(r, c.id), ...(COMPUTER_ONLY.has(c.id) ? { here_only: true } : {}) })),
+    // The parts of all their devices, this one's or not: what another device's page lists.
+    all_caps: capsOf(all).map((c) => ({ ...c, mode: modeOf(all, c.id), ...(COMPUTER_ONLY.has(c.id) ? { here_only: true } : {}) })),
     // What each Beetle widget on this phone's home screen shows: { <spot>: <handle>/<id> }.
     spots: showsFor(r, id),
     // A request waits only while something it asks for is still not theirs to use.
     requests: waitingOf(r).filter((q) => mine.has(q.handle) && q.caps.some((c) => !may(selected(r, q.target), q.handle, c)))
-      .map((q) => ({ id: q.id, handle: q.handle, source: sourceFor(r, q.target), silicon: whoOf(mine.get(q.handle)), caps: q.caps, why: q.why || '', at: q.at })),
+      .map((q) => ({ id: q.id, handle: q.handle, source: sourceFor(r, q.target), silicon: whoOf(mine.get(q.handle)), caps: q.caps, why: q.why || '', at: q.at,
+        says: askSentence(r, q), ...(q.levels ? { levels: q.levels } : {}),
+        // Not from here: only the computer itself can allow these.
+        only_there: q.caps.filter((c) => onlyThere(q.target ? deviceFor(r, q.target)?.[1] : null, c)) })),
   };
 }
 
@@ -379,8 +523,64 @@ function widgetsFor(r, mine = available(r)) {
 
 // ---------- the carbon's phone, as the app registers it ----------
 
+// What a device tells of itself without asking its owner, or with a part they allowed (`signals`).
+// Each is one value; `apps` the names of the apps installed. A null or a missing one is not known.
+const flag = (v) => (typeof v === 'boolean' ? v : null);
+const words = (n) => (v) => clip(v, n) || null;
+const between = (lo, hi) => (v) => num(v, lo, hi);
+const SIGNALS = {
+  tz: (v) => (typeof v === 'string' && v.length < 64 && validZone(v) ? v : null), locale: words(35), battery: between(0, 1), charging: flag, low_power: flag,
+  wifi: words(60), network: words(20), os: words(20), model: words(40), dark: flag, screen_on: flag, idle_s: between(0, 1e8),
+  altitude: between(-500, 20000), steps: between(0, 1e7), motion: words(20), orientation: words(20), light: between(0, 2e5), pressure: between(0, 2000),
+  headphones: (v) => flag(v) ?? words(60)(v), volume: between(0, 1), dnd: flag,
+  apps: (v) => (Array.isArray(v) ? [...new Set(v.map((x) => clip(typeof x === 'string' ? x : x?.name, 60)).filter(Boolean))].slice(0, 2000) : null),
+};
+// The part a signal needs. The rest any silicon allowed something on that device may read.
+const SIGNAL_CAP = { wifi: 'wifi', altitude: 'sensors', steps: 'sensors', motion: 'sensors', orientation: 'sensors', light: 'sensors', pressure: 'sensors', apps: 'apps' };
+// The conditions of a rule a device can work out for itself, and the apps its system lets it ask for (conditions.js).
+const namesFrom = (v, n) => (Array.isArray(v) ? [...new Set(v.map((x) => clip(x, 60)).filter(Boolean))].slice(0, n) : null);
+function knowsFrom(body) {
+  const kinds = namesFrom(body.conditions, 40)?.filter((k) => conditions.KINDS.includes(k));
+  const apps = namesFrom(body.apps_known, 500);
+  return { conditions: kinds || null, apps_known: apps };
+}
+function signalsFrom(v) {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  return Object.fromEntries(Object.entries(SIGNALS).map(([k, read]) => [k, read(v[k])]).filter(([, x]) => x !== null));
+}
+
+const PLATFORMS = ['android', 'ios', 'macos', 'windows'];
+
+// A computer names in `can` each part it has: true once the system lets Beetle, false before it was
+// asked, "denied" after they said no to it there. The parts phones got since work the same way.
+const answerOf = (v) => (v === true || v === 'denied' ? v : v === false || v === 'ask' ? false : typeof v === 'string' ? true : null);
+function computerOf(body, can, signals) {
+  return {
+    name: clip(body.name, 60) || (body.platform === 'macos' ? 'Mac' : 'PC'),
+    platform: body.platform,
+    os: clip(body.os, 40),
+    ...(clip(body.model, 60) ? { model: clip(body.model, 60) } : {}),
+    app: clip(body.app, 20),
+    app_code: Number.isSafeInteger(body.app_code) && body.app_code > 0 ? body.app_code : null,
+    tz: signals?.tz ?? SIGNALS.tz(body.tz),
+    can: Object.fromEntries(CAP_IDS.filter((c) => Object.hasOwn(can, c)).map((c) => [c, c === 'location' ? (['off', 'foreground', 'always'].includes(can[c]) ? can[c] : 'off') : answerOf(can[c])]).filter(([, v]) => v !== null)),
+    wifi: can.wifi === true ? clip(body.wifi, 60) || null : null,
+    battery: num(body.battery, 0, 1) ?? signals?.battery ?? null,
+    charging: flag(body.charging) ?? signals?.charging ?? null,
+    push: null,
+    // Their home folder (what ~ means in a folder a silicon names), and whether a silicon's command
+    // that waits for a tap may be answered on their phone too.
+    ...(clip(body.home, 400) ? { home: clip(body.home, 400) } : {}),
+    ...(typeof body.phone_asks === 'boolean' ? { phone_asks: body.phone_asks } : {}),
+    ...knowsFrom(body),
+    ...(signals ? { signals } : {}),
+  };
+}
+
 function device(body) {
   const can = body.can && typeof body.can === 'object' ? body.can : {};
+  const signals = signalsFrom(body.signals);
+  if (body.platform === 'macos' || body.platform === 'windows') return computerOf(body, can, signals);
   const inside = Array.isArray(body.inside) ? body.inside.filter((p) => typeof p === 'string').slice(0, 50) : null;
   const paired = Array.isArray(body.bluetooth) ? [...new Set(body.bluetooth.map((n) => clip(n, 60)).filter(Boolean))].slice(0, 30) : null;
   // The silicons' widgets on this phone's home screen, by key (<handle>/<id>).
@@ -392,17 +592,21 @@ function device(body) {
   const spots = spotsOf(body.spots);
   return {
     name: clip(body.name, 60) || 'Phone',
-    platform: body.platform === 'android' ? 'android' : clip(body.platform, 20) || 'android',
+    platform: PLATFORMS.includes(body.platform) ? body.platform : 'android',
     os: clip(body.os, 20),
     ...(clip(body.model, 40) ? { model: clip(body.model, 40) } : {}),
     app: clip(body.app, 20),
     app_code: Number.isSafeInteger(body.app_code) && body.app_code > 0 ? body.app_code : null,
     tz: typeof body.tz === 'string' && body.tz.length < 64 && validZone(body.tz) ? body.tz : null,
-    can: { notify: can.notify === true, location: ['off', 'foreground', 'always'].includes(can.location) ? can.location : 'off', exact_alarms: can.exact_alarms === true, places: can.places !== false, bluetooth: can.bluetooth === true, wifi: can.wifi === true, ...(ios ? { live: can.live === true } : {}) },
+    can: { notify: can.notify === true, location: ['off', 'foreground', 'always'].includes(can.location) ? can.location : 'off', exact_alarms: can.exact_alarms === true, places: can.places !== false, bluetooth: can.bluetooth === true, wifi: can.wifi === true, ...(ios ? { live: can.live === true } : {}),
+      ...Object.fromEntries(CAP_IDS.filter((c) => isNew(c) && !COMPUTER_ONLY.has(c) && Object.hasOwn(can, c)).map((c) => [c, answerOf(can[c])]).filter(([, v]) => v !== null)) },
     // The Wi-Fi network it is on, only while it lets Beetle see that.
     wifi: can.wifi === true ? clip(body.wifi, 60) || null : null,
-    battery: num(body.battery, 0, 1),
-    charging: typeof body.charging === 'boolean' ? body.charging : null,
+    battery: num(body.battery, 0, 1) ?? signals?.battery ?? null,
+    charging: flag(body.charging) ?? signals?.charging ?? null,
+    ...(signals ? { signals } : {}),
+    // Its app shows a push marked `quiet` without a sound (attention.js): an older one always sounds.
+    hushes: body.hushes === true,
     push: ios ? apple(body.push) : typeof body.push === 'string' && body.push.length > 20 && body.push.length < 4096 ? body.push : null,
     // Which of Apple's two push services its tokens are for: a build run from Xcode uses the development one.
     ...(ios ? { voip: apple(body.voip), widgets_push: apple(body.widgets_push), live_start: apple(body.live_start), env: body.env === 'development' ? 'development' : 'production' } : {}),
@@ -410,6 +614,7 @@ function device(body) {
     ...(paired ? { bluetooth: paired } : {}),
     ...(placed ? { placed } : {}),
     ...(spots ? { spots } : {}),
+    ...knowsFrom(body),
   };
 }
 
@@ -502,34 +707,39 @@ export function setSpots(session, deviceId, body) {
     fillSpots(r, deviceId);
     return firstsOn(r, deviceId);
   });
-  tellPlaced(session, carbon, firsts);
+  tellPlaced(carbon, firsts);
   const r = read(carbon);
   const view = selected(r, refOf(r, deviceId));
   return { spots: showsFor(view, deviceId), widgets: widgetsFor(view) };
 }
 
-function tellPlaced(session, carbon, firsts) {
+function tellPlaced(carbon, firsts) {
   for (const w of firsts) {
     if (!may(selected(read(carbon), w.source.id), w.handle, 'widgets')) continue;
-    deliver(session, carbon, w.handle, `Your widget “${w.title}” is on ${carbon}’s home screen now.`, { kind: 'widget', source: w.source, widget: w.id, placed: true, at: w.placed_at }).catch(() => {});
+    deliver(carbon, w.handle, `Your widget “${w.title}” is on ${carbon}’s home screen now.`, { kind: 'widget', source: w.source, widget: w.id, placed: true, at: w.placed_at });
   }
 }
 
 export function register(session, deviceId, body) {
   if (!DEVICE.test(deviceId) || deviceId in Object.prototype) throw bad('That is not a device id.');
   const carbon = session.account.id;
+  const known = read(carbon).devices[deviceId];
+  const before = known && signInOf(known);
+  // A device stays the kind it is: what was allowed on a phone never becomes a computer's.
+  if (known && isComputer(known) !== isComputer(body)) throw bad('That device id belongs to another kind of device.', 'Make a new one.');
   const d = device(body);
   // A push token is one install's: if another carbon had it (this phone changed accounts), it is theirs no more.
   for (const t of TOKENS) if (d[t]) forgetToken(d[t], carbon);
   const firsts = [];                       // widgets on a home screen for the first time: their silicons hear of it
   const turnedOn = [];                     // a setting a silicon was waiting on is on now: [handle, cap]
   let appChanged;
+  const dropped = [];
   change(carbon, (r) => {
     const was = r.devices[deviceId] || { added_at: now() };
     appChanged = !live(was) || was.platform !== d.platform || was.app !== d.app || was.app_code !== d.app_code;
     const target = refOf(r, deviceId);
     const bluetooth = d.can.bluetooth ? d.bluetooth ?? was.bluetooth ?? [] : [];
-    r.devices[deviceId] = { ...was, ...d, inside: d.inside ?? was.inside ?? [], bluetooth, sid: session.sid, seen_at: now() };
+    r.devices[deviceId] = { ...was, ...d, inside: d.inside ?? was.inside ?? [], bluetooth, sid: session.sid, ...(session.install ? { install: session.install } : {}), seen_at: now() };
     for (const cap of Object.keys(SETTING)) {
       if (SETTING[cap](was.can || {}) || !SETTING[cap](d.can)) continue;
       for (const q of r.requests) {
@@ -539,29 +749,53 @@ export function register(session, deviceId, body) {
       }
     }
     // At most 10 phones: the one longest unheard from goes.
-    const ids = Object.keys(r.devices).sort((a, b) => (r.devices[b].seen_at || '').localeCompare(r.devices[a].seen_at || ''));
-    for (const gone of ids.slice(10)) delete r.devices[gone];
+    const ids = Object.keys(r.devices).filter((k) => !isComputer(r.devices[k])).sort((a, b) => (r.devices[b].seen_at || '').localeCompare(r.devices[a].seen_at || ''));
+    for (const gone of ids.slice(10)) { dropped.push(r.devices[gone]); delete r.devices[gone]; }
     // An app that tells its spots: what each shows is worked out here, and so is what is placed.
     if (d.spots) fillSpots(r, deviceId);
     firsts.push(...firstsOn(r, deviceId));
   });
   keepFor(carbon);
+  // It signed in anew: the sign-in it had is a device of Ring's no more, so the phone is there once.
+  for (const old of [before, ...dropped.map(signInOf)]) leftBy(carbon, old, session);
+  feed.installs(carbon);
   if (appChanged) feed.tell(carbon, { type: 'app' });
   for (const [handle, cap] of turnedOn) {
-    deliver(session, carbon, handle, `${carbon}’s phone has ${labelOf(cap)} on now, so you can use it.`, { kind: 'access', source: sourceOf(read(carbon), deviceId), on: cap }).catch(() => {});
+    deliver(carbon, handle, `${carbon}’s phone has ${labelOf(cap)} on now, so you can use it.`, { kind: 'access', source: sourceOf(read(carbon), deviceId), on: cap });
   }
-  tellPlaced(session, carbon, firsts);
+  tellPlaced(carbon, firsts);
   return stateFor(carbon, session, deviceId);
 }
 
 export function unregister(session, deviceId) {
   const carbon = session.account.id;
+  const was = read(carbon).devices[deviceId];
   change(carbon, (r) => { delete r.devices[deviceId]; });
   keepFor(carbon);
+  leftBy(carbon, was && signInOf(was), session);
+  feed.installs(carbon);
+  accessChanged(carbon);
   feed.tell(carbon, { type: 'app' });
   return { ok: true };
 }
 
+// The sign-in a device registered with, while it stands.
+const signInOf = (d) => auth.sessionFor(d.sid, d.install);
+// That sign-in is not this device's any more. Unless another device of theirs, a page open now or whoever
+// asks has the same one, Ring forgets what it called it (ringing.js).
+function leftBy(carbon, old, session) {
+  if (!old || auth.installOf(old) === auth.installOf(session) || feed.isOpen(old)) return;
+  if (devicesOf(read(carbon)).some(([, d]) => isInstall(d, auth.installOf(old)))) return;
+  ringing.left(old).catch(() => {});
+}
+// The devices with Beetle's app, for Ring's list of the carbon's devices (feed.js), the last heard from last.
+const RINGS = { ios: 'ios', android: 'android', macos: 'macos', windows: 'windows' };
+feed.phonesAre((carbon) => devicesOf(read(carbon)).sort(([, a], [, b]) => (a.seen_at || '').localeCompare(b.seen_at || '')).flatMap(([, d]) => {
+  const session = signInOf(d);
+  if (!session) return [];
+  const about = { name: d.name || d.model || kindOf(d), platform: kindOf(d) === 'iPad' ? 'ipados' : RINGS[d.platform] || 'android', ...(d.app ? { app_version: d.app } : {}) };
+  return [{ session, about, wakes: !isComputer(d) && push.reaches(d) }];
+}));
 const TOKENS = ['push', 'voip', 'widgets_push', 'live_start'];
 
 function forgetToken(token, carbon) {
@@ -580,6 +814,83 @@ function forgetToken(token, carbon) {
 // ---------- the carbon's own changes, from the app ----------
 
 // Everything at once, as the app's one switch per silicon did (1.2 and before).
+// What follows a change of who may use what: whatever a silicon has running on a computer is looked
+// at again (computer.js), so what was just taken back ends there and then.
+const watchers = new Set();
+export const onAccess = (fn) => { watchers.add(fn); };
+function accessChanged(carbon) {
+  for (const fn of watchers) { try { fn(carbon); } catch (e) { console.error('[beetle] after a change of access:', e); } }
+}
+// Whether a computer's app is connected now, as computer.js knows it.
+let onlineNow = () => null;
+export const setOnline = (fn) => { onlineNow = fn; };
+
+// How far a part goes on a computer, silicon by silicon, as chosen there: `ask` (each command, each
+// new terminal, each file waits for a tap), `folders` (free inside the folders they picked, asks
+// elsewhere) or `always`.
+const LEVELS = ['ask', 'folders', 'always'];
+const WITH_FOLDERS = new Set(['terminal', 'files']);
+const ASKS_FIRST = new Set(['terminal', 'files', 'automation']);
+export function levelOf(d, handle, cap) {
+  const set = d?.levels?.[handle]?.[cap];
+  return set && LEVELS.includes(set.level) ? set : { level: ASKS_FIRST.has(cap) ? 'ask' : 'always', folders: [] };
+}
+const levelsOf = (d, handle) => Object.fromEntries([...ONLY_THERE].filter((c) => offers(d, c)).map((c) => [c, levelOf(d, handle, c)]));
+function levelsFrom(v) {
+  if (!v || typeof v !== 'object') return {};
+  const out = {};
+  for (const [cap, x] of Object.entries(v)) {
+    if (!ONLY_THERE.has(cap)) throw bad(`“${clip(cap, 20)}” has no levels.`);
+    const level = typeof x === 'string' ? x : x?.level;
+    if (!LEVELS.includes(level) || (level === 'folders' && !WITH_FOLDERS.has(cap))) throw bad(`A level is ask${WITH_FOLDERS.has(cap) ? ', folders' : ''} or always.`);
+    const folders = Array.isArray(x?.folders) ? [...new Set(x.folders.map((p) => clip(p, 1000)).filter(Boolean))] : [];
+    if (level === 'folders' && !folders.length) throw bad('Choose the folders it may use.');
+    if (folders.some((p) => !/^(\/|~(?=[/\\]|$)|[a-z]:[\\/]|\\\\)/i.test(p))) throw bad('Give each folder’s full path.');
+    out[cap] = { level, folders: level === 'folders' ? folders : [] };
+  }
+  return out;
+}
+
+// Only a computer's own app, with the sign-in it registered with, speaks for that computer. Its id
+// is known to it alone: no list Beetle sends names it.
+export const isItself = (r, target, session, device) => {
+  const found = target && deviceFor(r, target);
+  return !!found && found[0] === device && found[1].sid === session.sid;
+};
+// The device that asks, by its own id: `from`. Apps from before there was one send it as `device`, which is
+// also a part (the torch, the ringer, the brightness) where it says yes, no or ask. Worked out here alone, so
+// what is asked for and who asks are never read from two different fields.
+const SAID = ['yes', 'no', 'ask'];
+function askerOf(body) {
+  const ids = [body?.from, SAID.includes(body?.device) ? null : body?.device].filter((x) => x !== undefined && x !== null && x !== '');
+  if (ids.some((x) => typeof x !== 'string')) throw bad('That is not a device id.');
+  if (ids.length > 1 && ids[0] !== ids[1]) throw bad('from and device name two different devices.', 'Send the id of the device that asks once, as from.');
+  return ids[0] || null;
+}
+function needsThere(r, target, session, asker, caps, levels) {
+  const d = target ? deviceFor(r, target)?.[1] : null;
+  const closed = caps.filter((c) => onlyThere(d, c));
+  if (!closed.length && !levels) return;
+  if (target && isItself(r, target, session, asker)) return;
+  throw new HttpError(403, 'only_on_computer', closed.length ? `${capWords(closed)} can only be allowed on ${d?.name || 'the computer'} itself.` : 'How far a silicon may go is chosen on the computer itself.', `Open Beetle on ${d?.name || 'the computer'}, and allow it there.`);
+}
+
+// Everything on one device off, or on again as it was. A computer comes on again only from itself.
+export function setDevice(session, target, body) {
+  const carbon = session.account.id;
+  const asker = askerOf(body);
+  if (typeof body?.on !== 'boolean') throw bad('Say { "on": false } or { "on": true }.');
+  change(carbon, (r) => {
+    const found = deviceFor(r, target);
+    if (!found) throw noDevice();
+    if (body.on && isComputer(found[1]) && !isItself(r, target, session, asker)) throw new HttpError(403, 'only_on_computer', `${found[1].name} can only be turned on again on it.`, 'Open Beetle there.');
+    if (body.on) delete found[1].off; else found[1].off = true;
+  });
+  accessChanged(carbon);
+  nudge(carbon, false);
+  return stateFor(carbon, session);
+}
+
 export function allow(session, handle, allowed) {
   return setAccess(session, handle, { all: allowed === false ? 'no' : 'yes' });
 }
@@ -588,15 +899,24 @@ export function allow(session, handle, allowed) {
 export function setMode(session, cap, mode, device) {
   if (!CAP_IDS.includes(cap)) throw notFound('There is no such part of the phone.');
   if (!['list', 'all', 'off'].includes(mode)) throw bad('A part is open to the allow list ("list"), to all ("all"), or off ("off").');
+  if (mode === 'all' && COMPUTER_ONLY.has(cap)) throw new HttpError(403, 'only_on_computer', `${labelOf(cap)} is allowed silicon by silicon, on the computer itself.`, 'It can’t be open to every silicon.');
   const carbon = session.account.id;
   const { off, notice } = change(carbon, (r) => {
     r.access.modes[cap] = mode;
     settle(r);
     return mode === 'all' ? setupNotice(r, [cap], null, device) : { off: [], notice: null };
   });
+  accessChanged(carbon);
   settleLives(carbon);
   nudge(carbon, off.length > 0, notice);
   return { ...stateFor(carbon, session), changed: { on_phone: off } };
+}
+
+// The phone something was allowed on, when it is the one that must turn it on: it does so as they
+// go. Allowed on a computer, or on one phone for another, that phone is told like any other.
+function turnsOnItself(r, device, target) {
+  const d = typeof device === 'string' && DEVICE.test(device) ? r.devices[device] : null;
+  return d && !isComputer(d) && (!target || refOf(r, device) === target) ? device : null;
 }
 
 // What was just allowed but is off in the phones' own settings: a notice for the phones to turn it
@@ -604,24 +924,28 @@ export function setMode(session, cap, mode, device) {
 // and, when no phone is taking care of it, the notice's id (`notice`) for their phones to show: an
 // iPhone with Beetle closed is told of nothing less.
 function setupNotice(r, caps, spec, device, target) {
-  const from = typeof device === 'string' && DEVICE.test(device) ? device : null;
-  const off = offOnPhone(selected(r, target), caps);
+  const from = turnsOnItself(r, device, target);
+  // A computer turns its own settings on as they are allowed there: no notice goes round.
+  const off = isComputer(target && deviceFor(r, target)?.[1]) ? [] : offOnPhone(selected(r, target), caps);
   if (!off.length) return { off, notice: null };
   const made = addToInbox(r, { id: `u_${id(6)}`, kind: 'setup', target, silicon: spec ? whoOf(spec) : null, handle: spec?.handle || null, title: '', text: '', link: null, chat: spec ? chatFor(spec, r) : null, caps: off, device: from });
   return { off, notice: from ? null : made.id };
 }
 
-function setMarks(r, handle, changes, target) {
+function setMarks(r, handle, changes, target, levels = null) {
   if (target) {
     const d = deviceFor(r, target)?.[1];
     if (!d) throw noDevice();
     d.access ||= {};
     d.access[handle] = { ...d.access[handle], ...changes };
+    if (levels) { d.levels ||= {}; d.levels[handle] = { ...d.levels[handle], ...levels }; }
+    // Allowed anew after it was taken back: at the level it starts with, unless they chose one.
+    for (const [cap, v] of Object.entries(changes)) if (v !== 'yes' && d.levels?.[handle]) delete d.levels[handle][cap];
     return;
   }
   r.access.silicons[handle] = { ...r.access.silicons[handle], ...changes };
   for (const d of Object.values(r.devices)) {
-    for (const cap of Object.keys(changes)) delete d.access?.[handle]?.[cap];
+    for (const cap of Object.keys(changes)) if (!(changes[cap] === 'yes' && onlyThere(d, cap))) delete d.access?.[handle]?.[cap];
   }
 }
 
@@ -630,34 +954,40 @@ export function setAccess(session, handle, body) {
   const spec = silicons.load(handle);
   const carbon = session.account.id;
   if (!eligible(read(carbon), spec)) throw new HttpError(403, 'phone_not_allowed', 'Only its custodian or an account it has contacted can change its access.');
-  const want = (v) => (['yes', 'no', 'ask'].includes(v) ? v : null);
-  const changes = Object.fromEntries(CAP_IDS.map((c) => [c, want(body?.[c]) || want(body?.all)]).filter(([, v]) => v));
-  if (!Object.keys(changes).length) throw bad('Say what to change: a part (notify, location, bluetooth, wifi, triggers, widgets) as yes, no or ask.');
+  const asker = askerOf(body);
+  const want = (v) => (SAID.includes(v) ? v : null);
+  // "All" as yes means the six parts phones always had: the others are allowed by name, never in passing.
+  const changes = Object.fromEntries(CAP_IDS.map((c) => [c, want(body?.[c]) || (body?.all === 'yes' && isNew(c) ? null : want(body?.all))]).filter(([, v]) => v));
+  const levels = body?.levels ? levelsFrom(body.levels) : null;
+  if (!Object.keys(changes).length && !levels) throw bad(`Say what to change: a part (${CAP_IDS.join(', ')}) as yes, no or ask.`);
   const { got, lost, off, notice, source } = change(carbon, (r) => {
-    const target = body.target ?? (body.device ? refOf(r, body.device) : undefined);
+    const target = body.target ?? (asker ? refOf(r, asker) : undefined);
     if (target !== undefined && !deviceFor(r, target)) throw noDevice();
+    needsThere(r, target, session, asker, Object.keys(changes).filter((c) => changes[c] === 'yes'), levels);
     const view = selected(r, target);
     const before = Object.fromEntries(CAP_IDS.map((c) => [c, may(view, handle, c)]));
-    setMarks(r, handle, changes, target);
+    setMarks(r, handle, changes, target, levels);
     settle(r);
     const got = CAP_IDS.filter((c) => !before[c] && may(view, handle, c));
-    return { got, lost: CAP_IDS.filter((c) => before[c] && !may(view, handle, c)), source: sourceFor(r, target), ...setupNotice(r, got, spec, body.device, target) };
+    return { got, lost: CAP_IDS.filter((c) => before[c] && !may(view, handle, c)), source: sourceFor(r, target), ...setupNotice(r, got, spec, asker, target) };
   });
+  accessChanged(carbon);
   if (changes.notify) settleLives(carbon);
   nudge(carbon, off.length > 0, notice);
   const said = [got.length ? `allowed you ${capWords(got)}` : '', lost.length ? `turned off ${capWords(lost)} for you` : ''].filter(Boolean).join(', and ');
-  if (said) deliver(session, carbon, spec.handle, `${carbon} ${said} on their phone.`, { kind: 'access', source, allowed: got, removed: lost }).catch(() => {});
+  if (said) deliver(carbon, spec.handle, `${carbon} ${said} on ${theirs(source)}.`, { kind: 'access', source, allowed: got, removed: lost });
   return { ...stateFor(carbon, session), changed: { allowed: got, removed: lost, on_phone: off } };
 }
 
 // The carbon's answer to what a silicon asked for: allow (onto the allow list), later (not now; it
-// may ask again) or never (blocked: it may not ask again). `device` is the phone it was answered on,
+// may ask again) or never (blocked: it may not ask again). `from` is the phone it was answered on,
 // which turns on its own settings as it goes; answered on the web, their phones get a notice to.
 export async function answerRequest(session, reqId, body) {
   const carbon = session.account.id;
   const answer = ['allow', 'later', 'never'].includes(body?.answer) ? body.answer : null;
   if (!answer) throw bad('Answer with allow, later or never.');
-  const from = typeof body.device === 'string' && DEVICE.test(body.device) ? body.device : null;
+  const asker = askerOf(body);
+  const from = asker && DEVICE.test(asker) ? asker : null;
   const done = change(carbon, (r) => {
     const q = waitingOf(r).find((x) => x.id === reqId);
     if (!q || !eligible(r, records.spec(q.handle))) throw notFound('That request has been answered already.');
@@ -666,23 +996,27 @@ export async function answerRequest(session, reqId, body) {
     const view = selected(r, q.target);
     const caps = q.caps.filter((c) => !Array.isArray(body.caps) || body.caps.includes(c));
     if (!caps.length) throw bad('Choose a requested permission.');
-    if (answer !== 'later') setMarks(r, q.handle, Object.fromEntries(caps.map((c) => [c, answer === 'allow' ? 'yes' : 'no'])), q.target);
-    const off = answer === 'allow' ? offOnPhone(view, caps) : [];
+    const levels = answer === 'allow' && body.levels ? levelsFrom(body.levels) : null;
+    if (answer === 'allow') needsThere(r, q.target, session, from, caps, levels);
+    if (answer !== 'later') setMarks(r, q.handle, Object.fromEntries(caps.map((c) => [c, answer === 'allow' ? 'yes' : 'no'])), q.target, levels);
+    const off = answer === 'allow' && !isComputer(q.target && deviceFor(r, q.target)?.[1]) ? offOnPhone(view, caps) : [];
     Object.assign(q, { state: answer === 'allow' ? 'allowed' : answer === 'never' ? 'blocked' : 'later', caps, answered_at: now(), by: from ? 'phone' : 'web', pending_phone: off });
-    const notice = off.length ? addToInbox(r, { id: `u_${id(6)}`, kind: 'setup', target: q.target, silicon: q.silicon, handle: q.handle, title: '', text: '', link: null, chat: chatFor(records.spec(q.handle), r), caps: off, device: from }).id : null;
+    const itself = turnsOnItself(r, from, q.target);
+    const notice = off.length ? addToInbox(r, { id: `u_${id(6)}`, kind: 'setup', target: q.target, silicon: q.silicon, handle: q.handle, title: '', text: '', link: null, chat: chatFor(records.spec(q.handle), r), caps: off, device: itself }).id : null;
     // What their phone is asked to turn on, the silicons allowed it hear of once it is on.
     settle(r);
-    return { handle: q.handle, source: sourceFor(r, q.target), caps, off, notice: from ? null : notice };
+    return { handle: q.handle, source: sourceFor(r, q.target), caps, off, notice: itself ? null : notice };
   });
   // Allowed on the web: their phones show what to turn on (an iPhone with Beetle closed is told of nothing less).
   nudge(carbon, !!done.notice, done.notice);
+  accessChanged(carbon);
   const what = capWords(done.caps);
+  const there = theirs(done.source);
   const message = answer === 'allow'
-    ? `${carbon} allowed you ${what} on their phone.${done.off.length ? ` ${capWords(done.off)} ${done.off.length > 1 ? 'are' : 'is'} still off in the phone’s own settings: Beetle is asking them to turn ${done.off.length > 1 ? 'them' : 'it'} on, and you hear when ${done.off.length > 1 ? 'they are' : 'it is'}.` : ''}`
-    : answer === 'never' ? `${carbon} said no to ${what} on their phone, and asked not to be asked again.`
-      : `${carbon} said “not now” to ${what} on their phone. You may ask again when it matters.`;
-  // Not waited for: telling the silicon must not hold up the carbon's tap.
-  deliver(session, carbon, done.handle, message, { kind: 'access', source: done.source, request: reqId, answer, caps: done.caps, on_phone: done.off }).catch(() => {});
+    ? `${carbon} allowed you ${what} on ${there}.${done.off.length ? ` ${capWords(done.off)} ${done.off.length > 1 ? 'are' : 'is'} still off in the phone’s own settings: Beetle is asking them to turn ${done.off.length > 1 ? 'them' : 'it'} on, and you hear when ${done.off.length > 1 ? 'they are' : 'it is'}.` : ''}`
+    : answer === 'never' ? `${carbon} said no to ${what} on ${there}, and asked not to be asked again.`
+      : `${carbon} said “not now” to ${what} on ${there}. You may ask again when it matters.`;
+  deliver(carbon, done.handle, message, { kind: 'access', source: done.source, request: reqId, answer, caps: done.caps, on_phone: done.off });
   return { ...stateFor(carbon, session), answered: { id: reqId, answer, caps: done.caps, on_phone: done.off } };
 }
 
@@ -739,14 +1073,21 @@ export function removePlace(session, rawName) {
   return stateFor(session.account.id, session);
 }
 
+// An app reads on from the `seq` it is given, so nothing it is not given may lie before that. One that does not
+// say which `device` it is, is the one of its sign-in seen last: a phone Beetle was installed on again is a new
+// device with the same sign-in. One Beetle does not know yet under this sign-in gets what comes before the first
+// thing aimed at any one device, and the rest once it has said what it is.
 export function inbox(session, after, deviceId) {
   const r = read(session.account.id);
   const from = Number(after) || 0;
-  const ids = devicesOf(r).filter(([, d]) => d.sid === session.sid);
-  const id = deviceId ? ids.find(([key]) => key === deviceId)?.[0] : ids.length === 1 && ids[0][0];
+  const ours = devicesOf(r).filter(([, d]) => d.sid === session.sid).sort(([, a], [, b]) => (b.seen_at || '').localeCompare(a.seen_at || ''));
+  const id = (deviceId ? ours.find(([key]) => key === deviceId) : ours[0])?.[0];
   const target = id && refOf(r, id);
-  const items = r.inbox.filter((i) => i.seq > from && onDevice(i, target)).slice(0, 50);
-  return { items, seq: items.length === 50 ? items.at(-1).seq : r.seq };
+  const all = r.inbox.filter((i) => i.seq > from);
+  const stop = target ? -1 : all.findIndex((i) => i.target);
+  const list = stop < 0 ? all : all.slice(0, stop);
+  const items = list.filter((i) => onDevice(i, target)).slice(0, 50);
+  return { items, seq: items.length === 50 ? items.at(-1).seq : stop < 0 ? r.seq : list.at(-1)?.seq ?? from };
 }
 
 // ---------- what happened on the phone ----------
@@ -764,6 +1105,8 @@ function localTime(at, tz) {
   } catch { return at; }
 }
 
+// Several conditions, or one of the newer ones: the device watches them as one, and says when they begin to hold.
+const whole = (rule) => !!conditions.groupOf(rule.when) || conditions.NEW_KINDS.includes(rule.when?.kind);
 const ruleWords = (rule) => `your rule ${rule.id}${rule.label ? ` (“${rule.label}”)` : ''}`;
 
 // What a silicon may put on the phone for the carbon to answer.
@@ -795,9 +1138,10 @@ export async function events(session, body) {
   const carbon = session.account.id;
   const deviceId = String(body.device || '');
   const list = Array.isArray(body.events) ? body.events.slice(0, 100) : [];
-  const tell = [];                         // tings to send once the record is written: [handle, message, data]
+  const tell = [];                         // what silicons hear of it: [the event's key, handle, message, data, about]
   let source;
   let took = 0;
+  let answered = false;
   let ticked = false;                      // a tick changed a widget: the carbon's other phones redraw it
   change(carbon, (r) => {
     const d = r.devices[deviceId];
@@ -828,10 +1172,12 @@ export async function events(session, body) {
       } else if (e.kind === 'rule' && typeof e.rule === 'string') {
         Object.assign(kept, {
           rule: e.rule, sensor: RULE_CAP[rule.when.kind],
+          // One of several conditions, or of the newer ones: it began to hold.
+          ...(whole(rule) ? { needs: capsOfWhen(rule.when), event: 'began', says: conditions.says(rule.when) } : {}),
           ...(rule.when.kind === 'place' && typeof e.place === 'string' ? { place: clip(e.place, 40), event: e.event === 'exit' ? 'exit' : 'enter' } : {}),
           ...(rule.when.kind === 'bluetooth' && typeof e.device === 'string' ? { device: clip(e.device, 60), event: e.event === 'disconnect' ? 'disconnect' : 'connect' } : {}),
           ...(rule.when.kind === 'wifi' && typeof e.network === 'string' ? { network: clip(e.network, 60), event: e.event === 'disconnect' ? 'disconnect' : 'connect' } : {}),
-          ...(rule.when.kind === 'near' && e.near && typeof e.near === 'object' && clip(e.near.name, 80) ? { near: { name: clip(e.near.name, 80), lat: num(e.near.lat, -90, 90), lng: num(e.near.lng, -180, 180), meters: num(e.near.meters, 0, 100000) === null ? null : Math.round(e.near.meters) } } : {}),
+          ...(conditions.nears(rule.when).length && e.near && typeof e.near === 'object' && clip(e.near.name, 80) ? { near: { name: clip(e.near.name, 80), lat: num(e.near.lat, -90, 90), lng: num(e.near.lng, -180, 180), meters: num(e.near.meters, 0, 100000) === null ? null : Math.round(e.near.meters) } } : {}),
         });
         kept.handle = rule.handle;
         rule.fired_at = at;
@@ -844,7 +1190,9 @@ export async function events(session, body) {
         }
         if (kept.network && d && d.can?.wifi) d.wifi = kept.event === 'connect' ? kept.network : null;
         if (rule.ting !== false) {
-          const what = rule.when?.kind === 'place'
+          const what = whole(rule)
+            ? `${carbon}’s ${theirs(source) === 'their phone' ? 'phone' : theirs(source)}: this began to hold: ${conditions.says(rule.when)}${kept.near ? ` (“${kept.near.name}”${kept.near.meters !== null ? `, about ${kept.near.meters} m away` : ''})` : ''} (${localTime(at, tz)}). That fired ${ruleWords(rule)}.`
+            : rule.when?.kind === 'place'
             ? `${carbon}’s phone: they ${kept.event === 'exit' ? 'left' : 'reached'} “${kept.place || rule.when.place}” (${localTime(at, tz)}). That fired ${ruleWords(rule)}.`
             : rule.when?.kind === 'near'
               ? `${carbon}’s phone: they are ${kept.near?.meters != null ? `about ${kept.near.meters} m from` : 'near'} ${kept.near ? `“${kept.near.name}”, ` : ''}a match for “${rule.when.what}” (${localTime(at, tz)}). That fired ${ruleWords(rule)}.`
@@ -855,7 +1203,7 @@ export async function events(session, body) {
               : `It is ${localTime(at, tz)} on ${carbon}’s phone: ${ruleWords(rule)} fired.`;
           const shown = rule.notify ? ` Their phone showed your notification “${rule.notify.title || rule.notify.text}”.` : '';
           const gone = rule.once ? ' It was a one-time rule, so it is gone now.' : '';
-          tell.push([rule.handle, what + shown + gone, { kind: 'rule', rule: { id: rule.id, label: rule.label, when: rule.when }, place: kept.place || null, near: kept.near || null, device: kept.device || null, network: kept.network || null, event: kept.event || null, at }]);
+          tell.push([key, rule.handle, what + shown + gone, { kind: 'rule', rule: { id: rule.id, label: rule.label, when: rule.when }, place: kept.place || null, near: kept.near || null, device: kept.device || null, network: kept.network || null, event: kept.event || null, at }, { needs: ['triggers', ...capsOfWhen(rule.when)], moment: true }]);
         }
       } else if (e.kind === 'wifi') {
         // The phone joined a Wi-Fi network, or left it.
@@ -880,7 +1228,7 @@ export async function events(session, body) {
         else {
           // Too late for the silicon that asked: it hears the answer now.
           const said = location ? `${answer.inside.length ? `at ${answer.inside.map((p) => `“${p}”`).join(', ')}` : 'at none of their places'} (${lat.toFixed(5)}, ${lng.toFixed(5)}, within ${Math.round(location.accuracy || 0)} m)` : 'it could not tell (location off, or no fix)';
-          tell.push([asked.handle, `${carbon}’s phone answered your “where are you?”: ${said}, ${localTime(at, tz)}.`, { kind: 'location', ...answer }]);
+          tell.push([key, asked.handle, `${carbon}’s phone answered your “where are you?”: ${said}, ${localTime(at, tz)}.`, { kind: 'location', ...answer }, { needs: ['location'], moment: true }]);
         }
       } else if (e.kind === 'answer' && typeof e.answer === 'string') {
         // The carbon answered something a silicon put on their phone, or swiped it away.
@@ -890,8 +1238,9 @@ export async function events(session, body) {
         Object.assign(kept, { answer: clip(e.answer, 40), ...(dismissed ? { dismissed } : { choice }) });
         if (!item || item.answered || (!dismissed && !choice)) continue;     // one answer each (a second phone's is too late)
         item.answered = { choice, dismissed, typed: e.typed === true, at };
+        answered = true;
         kept.handle = item.handle;
-        if (may(view, item.handle, 'notify')) tell.push([item.handle, answerWords(carbon, item, at, tz), { kind: 'answer', to: { id: item.id, kind: item.kind, title: item.title, options: item.options, alarm: item.alarm }, choice, typed: e.typed === true, dismissed, at }]);
+        if (may(view, item.handle, 'notify')) tell.push([key, item.handle, answerWords(carbon, item, at, tz), { kind: 'answer', to: { id: item.id, kind: item.kind, title: item.title, options: item.options, alarm: item.alarm }, choice, typed: e.typed === true, dismissed, at }]);
       } else if (e.kind === 'widget' && typeof e.widget === 'string') {
         // A tap on a widget's button, or a tick box ticked (or not): its silicon hears of it.
         const w = r.widgets?.[e.widget];
@@ -904,7 +1253,7 @@ export async function events(session, body) {
           const b = (w.buttons || []).find((x) => x.id === kept.button);
           const label = b ? b.label : widgets.tapIn(w, kept.button);
           if (!label) continue;
-          tell.push([w.handle, `${carbon} tapped “${label}” on your widget “${w.title}” (${time}).`, { kind: 'widget', widget: w.id, button: { id: kept.button, label }, at }]);
+          tell.push([key, w.handle, `${carbon} tapped “${label}” on your widget “${w.title}” (${time}).`, { kind: 'widget', widget: w.id, button: { id: kept.button, label }, at }]);
         } else if (kept.row) {
           const row = (w.rows || []).find((x) => x.id === kept.row);
           let text = row?.text;
@@ -918,7 +1267,7 @@ export async function events(session, body) {
           }
           w.updated_at = now();
           ticked = true;
-          tell.push([w.handle, `${carbon} ${kept.checked ? 'ticked' : 'unticked'} “${text}” on your widget “${w.title}” (${time}).`, { kind: 'widget', widget: w.id, row: { id: kept.row, text, check: kept.checked }, at }]);
+          tell.push([key, w.handle, `${carbon} ${kept.checked ? 'ticked' : 'unticked'} “${text}” on your widget “${w.title}” (${time}).`, { kind: 'widget', widget: w.id, row: { id: kept.row, text, check: kept.checked }, at }]);
         } else continue;
       } else continue;
       r.events.push(kept);
@@ -926,37 +1275,65 @@ export async function events(session, body) {
     r.events = r.events.slice(-LIMITS.events);
     r.heard = [...heard].slice(-LIMITS.heard);
     if (d) d.seen_at = now();
+    // Kept for its silicon before the event is marked heard: were Beetle killed in between, the phone sends it
+    // again, and it is known by its key.
+    for (const [key, handle, message, data, about] of tell) deliver(carbon, handle, message, { ...data, source }, { ...about, key: keyFor('event', carbon, key) });
   });
   if (ticked) nudge(carbon, false);
-  for (const [handle, message, data] of tell) await deliver(session, carbon, handle, message, { ...data, source });
+  // Answered on one of several: the others put it away.
+  else if (answered && devicesOf(read(carbon)).length > 1) nudge(carbon, false);
   return { ok: true, took };
 }
 
-// A ting for one of the carbon's silicons, into their chat with it; one that is not running
-// misses it (it can still read `beetle-interface phone events`).
-async function deliver(session, carbon, handle, message, data) {
-  let spec;
-  try { spec = silicons.load(handle); } catch { return; }
-  if (session.account.id !== carbon || !eligible(read(carbon), spec)) return;
-  const external = spec.owner !== carbon;
-  let conversation = null;
-  if (external) {
-    // Route to this person's session without creating a DM or requiring a sign-in to DM.
-    conversation = dmchat.known(session, spec);
-  } else if (await dmchat.enabled(session).catch(() => false)) {
-    conversation = await dmchat.conversation(session, spec).catch(() => null);
-  }
-  const source = data.source ? ` from ${data.source.kind} ${data.source.id}` : '';
-  const target = `beetle-interface phone --carbon ${carbon}${data.source ? ' --device ' + data.source.id : ''}`;
-  const how = external ? 'Use their selected device for follow-ups only when allowed. Keep their information private.'
-    : conversation ? `To tell them something, DM them in this chat: dm messages send ${conversation} --text '…'. If nothing needs saying, reply "no reply needed".`
-      : 'Your reply shows in their Beetle chat.';
-  try {
-    await sup.phoneTing(handle, carbon, `${carbon}${source}. ${message}\nUse ${target} for this account. ${how}`, { ...data, carbon }, conversation);
-  } catch (e) {
-    console.log(`[beetle] ${spec.id} missed news from ${carbon}’s phone: ${e.message}`);
-  }
+// News for one of the carbon's silicons, into their chat with it. It is written down here and now, before
+// anything is waited for, and told once the silicon is up (supervisor.js, phoneTing). `about`: its `key`, when it
+// may come here twice; `needs`, the parts of the device it tells of; `moment`, when it is only worth something now.
+function deliver(carbon, handle, message, data, about = {}) {
+  const spec = records.spec(handle);
+  if (!eligible(read(carbon), spec)) return;
+  const chat = spec.owner === carbon ? null : knownChat(spec, carbon);
+  try { sup.phoneTing(handle, carbon, message, data, { ...about, chat }); } catch (e) { console.log(`[beetle] ${spec.id} missed news from ${carbon}’s phone: ${e.message}`); }
 }
+const signInsOf = (carbon) => auth.signIns().filter((x) => x.account.id === carbon);
+const knownChat = (spec, carbon) => signInsOf(carbon).map((x) => dmchat.known(x, spec)).find(Boolean) || null;
+
+// The carbon's DM chat with their silicon, opened if it never was, through whichever sign-in of theirs has DM.
+async function chatWith(spec, carbon) {
+  let tries = 0;
+  for (const session of signInsOf(carbon)) {
+    if (tries === 3) break;
+    if (!(await dmchat.enabled(session).catch(() => false))) continue;
+    tries += 1;
+    const conversation = await dmchat.conversation(session, spec).catch(() => null);
+    if (conversation) return conversation;
+  }
+  return null;
+}
+
+// As it is told, which may be days after it was kept: what the silicon may no longer know is left out.
+sup.newsWords(async (handle, ones) => {
+  const out = [];
+  for (const carbon of new Set(ones.map((x) => x.news.carbon))) {
+    const spec = records.spec(handle);
+    const r = read(carbon);
+    const why = ({ news: { data, needs } }) => {
+      if (!eligible(r, spec)) return `it is no longer one of ${carbon}’s silicons.`;
+      try { return (needs || []).every((c) => may(selected(r, data.source?.id), handle, c)) ? '' : 'its access was taken back.'; } catch { return `that device is no longer on ${carbon}’s account.`; }
+    };
+    const mine = ones.filter((x) => x.news.carbon === carbon);
+    for (const x of mine) if (why(x)) out.push({ keys: [x.key], not: why(x) });
+    const told = mine.filter((x) => !why(x));
+    if (!told.length) continue;
+    // Another person's silicon: into the session of their chat with it, without opening one.
+    const external = spec.owner !== carbon;
+    const conversation = external ? knownChat(spec, carbon) || told.map((x) => x.news.chat).find(Boolean) || null : await chatWith(spec, carbon);
+    const how = external ? 'Use their selected device for follow-ups only when allowed. Keep their information private.'
+      : conversation ? `To tell them something, DM them in this chat: dm messages send ${conversation} --text '…'. If nothing needs saying, reply "no reply needed".`
+        : 'Your reply shows in their Beetle chat.';
+    out.push(...worded(carbon, told, { conversation, how }));
+  }
+  return out;
+});
 
 // ---------- what a silicon may do with the phone (beetle-interface phone …) ----------
 
@@ -970,37 +1347,52 @@ const selector = (r) => r.target ? ` --carbon ${r.carbon} --device ${r.target}` 
 
 // Their phone has the app, and this silicon may use these parts of it (`caps`).
 function ready(spec, carbon, origin, ...caps) {
-  const r = selected(read(carbon), spec.target);
+  const r = handheld(selected(read(carbon), spec.target));
   if (devicesOf(r).length && (!eligible(r, spec) || (!spec.target && needsDevice(r, spec)))) throw denied();
   if (!devicesOf(r).length) {
     throw new HttpError(409, 'no_phone_app', `${carbon} doesn’t have Beetle on a phone yet, so you can’t reach their phone.`, `Ask them to install the Beetle app (${installWords(origin)}) and sign in. Then you can ask to notify them, know which of their places they are at, and remind them by place or time.`);
   }
+  const lacks = devicesOf(r).length ? caps.filter((c) => !devicesOf(r).some(([, d]) => offers(d, c)) && !(c === 'bluetooth' && allApple(r))) : [];
+  const there = theirs(sourceFor(r, r.target));
+  if (lacks.length) throw new HttpError(409, 'not_on_device', `${r.target ? there[0].toUpperCase() + there.slice(1) : 'Their phone'} has no ${capWords(lacks)} for Beetle to use.`, 'It may need a newer Beetle app, or its system does not let an app do that.');
   const missing = CAP_IDS.filter((c) => caps.includes(c) && !may(r, spec.handle, c));
   if (!missing.length) return r;
   const closed = missing.filter((c) => closedTo(r, spec.handle, c));
   if (closed.length) {
-    const all = closed.every((c) => modeOf(r, c) === 'off');
-    throw new HttpError(403, 'phone_not_allowed', `${carbon} turned off ${capWords(closed)} on their phone for ${all ? 'every silicon' : spec.id}.`, 'Only they can turn it on again: in Beetle, Phone tools.');
+    const all = isOff(r) || closed.every((c) => modeOf(r, c) === 'off');
+    throw new HttpError(403, 'phone_not_allowed', `${carbon} turned off ${capWords(closed)} on ${there} for ${all ? 'every silicon' : spec.id}.`, 'Only they can turn it on again: in Beetle, Phone tools.');
   }
   const asked = waitingOf(r).some((q) => q.handle === spec.handle && q.target === spec.target && missing.every((c) => q.caps.includes(c)));
-  throw new HttpError(403, 'phone_not_allowed', `${carbon} hasn’t allowed you ${capWords(missing)} on their phone yet.`, asked
+  throw new HttpError(403, 'phone_not_allowed', `${carbon} hasn’t allowed you ${capWords(missing)} on ${there} yet.`, asked
     ? 'You asked, and they have not answered yet. Their answer comes to you as a [Beetle phone] message.'
-    : `Ask them: beetle-interface phone request ${missing.join(' ')}${selector(r)} --why "what you want it for". They answer with a tap.`);
+    : `Ask them: beetle-interface ${groupOf(r)} request ${missing.join(' ')}${selector(r)} --why "what you want it for". They answer with a tap.`);
 }
 
 // What a silicon may use, part by part: allowed, ask (it has to ask), waiting (it asked), blocked
 // (they said no to it) or off (for every silicon); and whether the phone's own setting is on.
 function accessFor(r, handle) {
   const waits = waitingOf(r).filter((q) => q.handle === handle && q.target === r.target);
-  return Object.fromEntries(CAP_IDS.map((c) => [c, {
-    state: modeOf(r, c) === 'off' ? 'off' : markOf(r, handle, c) === 'no' ? 'blocked' : may(r, handle, c) ? 'allowed' : waits.some((q) => q.caps.includes(c)) ? 'waiting' : 'ask',
+  return Object.fromEntries(capsOf(r).map(({ id: c }) => [c, {
+    state: isOff(r) || modeOf(r, c) === 'off' ? 'off' : markOf(r, handle, c) === 'no' ? 'blocked' : may(r, handle, c) ? 'allowed' : waits.some((q) => q.caps.includes(c)) ? 'waiting' : 'ask',
     on_phone: r.carbon === specFor(r, handle)?.owner || may(r, handle, c) ? onPhone(r, c) : null,
   }]));
 }
 
+// What a device tells of itself, as one silicon may read it: some only with the part they belong to.
+function signalsOf(d, r, handle) {
+  if (!d.signals) return null;
+  return Object.fromEntries(Object.entries(d.signals).filter(([k]) => !SIGNAL_CAP[k] || may(r, handle, SIGNAL_CAP[k])));
+}
+
 // A phone as one silicon may see it: the paired devices and the Wi-Fi network only with those parts.
 function publicDevice([deviceId, d], r, handle) {
+  if (isComputer(d)) {
+    return { ...sourceOf(r, deviceId), platform: d.platform, os: d.os, app: d.app, tz: d.tz, online: onlineNow(r.carbon, deviceId) === true,
+      battery: d.battery, charging: d.charging, seen_at: d.seen_at, signals: signalsOf(d, r, handle),
+      access: accessFor(r, handle), levels: Object.fromEntries(Object.entries(levelsOf(d, handle)).filter(([c]) => may(r, handle, c))) };
+  }
   return {
+    ...(d.signals ? { signals: signalsOf(d, r, handle) } : {}),
     ...sourceOf(r, deviceId), platform: d.platform, os: d.os, app: d.app, tz: d.tz,
     // Only Apple's have Live Activities; off when the carbon turned them off for Beetle in iOS's settings.
     ...(isApple(d) ? { live_activities: d.can?.live === true } : {}),
@@ -1020,10 +1412,13 @@ function presenceOf(r) {
 }
 
 export function status(spec, carbon, origin) {
-  const r = selected(read(carbon), spec.target);
+  const whole = selected(read(carbon), spec.target);
+  const r = handheld(whole);
   const phones = devicesOf(r);
+  // Their Macs and PCs, which beetle-interface computer reaches.
+  const computers = devicesOf(whole).filter(([, d]) => isComputer(d) && !spec.target).map(([id]) => sourceOf(whole, id));
   if (!spec.target && needsDevice(r, spec)) {
-    return { carbon, installed: !!phones.length, select_device: true, devices: phones.map(([id]) => sourceOf(r, id)), install: installOf(origin) };
+    return { carbon, installed: !!phones.length, select_device: true, devices: phones.map(([id]) => sourceOf(r, id)), ...(computers.length ? { computers } : {}), install: installOf(origin) };
   }
   if (!eligible(r, spec)) throw denied();
   const allowed = CAP_IDS.some((c) => may(r, spec.handle, c));
@@ -1035,9 +1430,12 @@ export function status(spec, carbon, origin) {
       const view = selected(r, refOf(r, id));
       if (carbon === spec.owner) return publicDevice([id, d], view, spec.handle);
       return { ...sourceOf(r, id),
+        // Someone else's device tells how it is only to a silicon they allowed something on it.
+        ...(d.signals && CAP_IDS.some((c) => may(view, spec.handle, c)) ? { signals: signalsOf(d, view, spec.handle) } : {}),
         ...(may(view, spec.handle, 'wifi') ? { network: d.wifi } : {}),
         ...(may(view, spec.handle, 'bluetooth') ? { paired: d.bluetooth } : {}) };
     }),
+    ...(computers.length ? { computers } : {}),
     places: located ? Object.values(r.places).map(({ name, lat, lng, radius, set_by }) => ({ name, lat, lng, radius, set_by })) : [],
     rules: r.rules.filter((x) => x.handle === spec.handle),
     widgets: Object.values(r.widgets || {}).filter((w) => w.handle === spec.handle).map((w) => ({ id: w.id, title: w.title, placed: placedOn(r, w.key) })),
@@ -1048,13 +1446,119 @@ export function status(spec, carbon, origin) {
   };
 }
 
+// ---------- for computer.js: their Macs and PCs ----------
+
+export const view = selected;
+export const refFor = refOf;
+export const deviceAt = deviceFor;
+export const sourceAt = sourceFor;
+export const siliconOf = (spec) => whoOf(spec);
+export const tellSilicon = deliver;
+export const stillTheirs = eligible;
+// A computer this silicon may use these parts of (throws, saying why and what to ask for, if not).
+export function computerFor(spec, carbon, target, origin, ...caps) {
+  const r = ready({ ...spec, target }, carbon, origin, ...caps);
+  const [key, d] = devicesOf(r)[0];
+  return { key, d, r, source: sourceOf(r, key) };
+}
+// ---------- for actions.js: what a silicon does with a phone's newer parts ----------
+
+// The phone or tablet a silicon may use this part of: the one it named, else the one of theirs that has it on,
+// used last. Throws, saying why and what to ask for, if there is none.
+export function phoneFor(spec, carbon, origin, cap) {
+  const all = read(carbon);
+  if (spec.target && isComputer(deviceFor(all, spec.target)?.[1])) throw bad('That is a computer, not a phone.', `Use beetle-interface computer --carbon ${carbon} --device ${spec.target}.`);
+  const r = ready(spec, carbon, origin, cap);
+  const list = devicesOf(r).filter(([key, d]) => !isComputer(d) && offers(d, cap) && may(selected(all, refOf(all, key)), spec.handle, cap))
+    .sort(([, a], [, b]) => Number(settingOf(b, cap) === 'on') - Number(settingOf(a, cap) === 'on') || (b.seen_at || '').localeCompare(a.seen_at || ''));
+  if (!list.length) throw denied();
+  const [key, d] = list[0];
+  // Part of the device works without its system's say (the torch), so the phone itself answers for that one.
+  if (cap !== 'device' && settingOf(d, cap) !== 'on' && settingOf(d, cap) !== null) {
+    throw new HttpError(409, 'off_on_phone', `${labelOf(cap)} is off for Beetle in ${d.name}’s own settings.`, `Send them a prompt to turn it on: beetle-interface phone request ${cap} --carbon ${carbon} --device ${refOf(all, key)} --why "…".`);
+  }
+  return { key, d, source: sourceOf(all, key), apple: isApple(d) };
+}
+// Into the phone's inbox, and the phone woken for it. `show`: it takes the carbon, so they are told.
+export function giveToPhone(carbon, spec, item, show = false) {
+  const made = change(carbon, (r) => addToInbox(r, { silicon: whoOf(spec), handle: spec.handle, link: null, chat: chatFor(spec, r), ...item }));
+  nudge(carbon, true, show ? made.id : null, item.target);
+}
+export function takeBack(carbon, ids) {
+  if (!read(carbon).inbox.some((i) => ids.includes(i.id))) return;
+  change(carbon, (r) => { r.inbox = r.inbox.filter((i) => !ids.includes(i.id)); });
+}
+// Told apart from the rest by its silicon: only that one reads it in its events.
+export function noteAction(carbon, { handle, part, action, state, device }) {
+  change(carbon, (r) => { r.events = [...r.events, { id: `act-${id(6)}`, kind: 'action', handle, part, action, state, at: now(), source: sourceFor(r, device) }].slice(-LIMITS.events); });
+}
+
+// The app of one of the carbon's computers itself: its own id, and the sign-in it registered with.
+export function itself(session, deviceId) {
+  const r = peek(session.account.id);
+  const d = Object.hasOwn(r.devices, deviceId) ? r.devices[deviceId] : null;
+  if (!d || d.sid !== session.sid || !isComputer(d)) throw notFound('This computer has not signed in to Beetle yet.');
+  return { r, d, target: refOf(r, deviceId) };
+}
+// The carbon's own signed-in phone.
+export function phoneItself(session, deviceId) {
+  const d = typeof deviceId === 'string' && Object.hasOwn(read(session.account.id).devices, deviceId) ? read(session.account.id).devices[deviceId] : null;
+  return !!d && d.sid === session.sid && !isComputer(d) && !d.off;
+}
+// Their computers, as one silicon may know them.
+// What a silicon and its carbon do with their devices so far (explored.js).
+export function usedBy(spec, carbon) {
+  const r = read(carbon);
+  const devices = devicesOf(r);
+  const views = devices.map(([id]) => selected(r, refOf(r, id)));
+  const rules = r.rules.filter((x) => x.handle === spec.handle);
+  return {
+    devices: devices.map(([, d]) => ({ platform: d.platform })),
+    allowed: CAP_IDS.filter((c) => views.some((v) => may(v, spec.handle, c))),
+    rules: { all: rules.length, near: rules.filter((x) => conditions.leaves(x.when || {}).some((w) => w.kind === 'place' || w.kind === 'near')).length },
+    widgets: Object.values(r.widgets || {}).filter((w) => w.handle === spec.handle && placedOn(r, w.key)).length,
+  };
+}
+
+export function computersOf(spec, carbon, target) {
+  const all = read(carbon);
+  const list = devicesOf(all).filter(([key, d]) => isComputer(d) && (!target || refOf(all, key) === target));
+  return list.map(([key, d]) => {
+    const r = selected(all, refOf(all, key));
+    if (!eligible(r, spec)) return sourceOf(all, key);
+    const out = publicDevice([key, d], r, spec.handle);
+    const some = spec.owner === carbon || CAP_IDS.some((c) => may(r, spec.handle, c));
+    return some ? out : { ...sourceOf(all, key), access: out.access };
+  });
+}
+// Something about a computer for the carbon's phones to show: a command that waits for their tap.
+export function showOnPhones(carbon, spec, item) {
+  const made = change(carbon, (r) => addToInbox(r, { silicon: whoOf(spec), handle: spec.handle, link: null, chat: chatFor(spec, r), text: '', ...item }));
+  nudge(carbon, true, made.id);
+}
+
 // Wakes the phone to read what changed: at once when it can be pushed to, else at its next look.
 // `show`: what changed is something to show the carbon, the id of its inbox item (an iPhone is
 // then sent a notification its app fills in with that item, since iOS may not wake the app for less).
 function nudge(carbon, urgent, show = null, target = null) {
   feed.tell(carbon, { type: 'phone' });
-  if (show && !target) target = read(carbon).inbox.find((i) => i.id === show)?.target;
+  const item = show ? read(carbon).inbox.find((i) => i.id === show) : null;
+  if (!target) target = item?.target;
+  if (item && (target || ['notify', 'ask', 'access'].includes(item.kind))) {
+    const key = `item:${show}`;
+    const r = read(carbon);
+    const only = target ? devicesOf(r).filter(([deviceId]) => refOf(r, deviceId) === target).map(([deviceId]) => deviceId) : null;
+    if (!target && waitsHere(carbon, item)) arrived(carbon, key, { type: 'phone', item: show });
+    else { sendOn(carbon, key, { type: 'phone', item: show }, { only }); attention.save(carbon); }
+    return;
+  }
   pushAll(carbon, { type: 'phone', ...(show ? { item: show } : {}) }, { urgent, show: !!show, ttl: 3600, collapse: show || 'phone' }, target).catch(() => {});
+}
+
+// For no device in particular, and shown where they are: their phones needn't sound as well.
+function waitsHere(carbon, item) {
+  const where = feed.place(carbon);
+  return !!where && (attention.isHandheld(where.kind) || where.items || item.kind === 'access');
 }
 
 const sent = new Map();                    // handle -> when it last notified, for the hourly limit
@@ -1107,17 +1611,22 @@ function askAllowed(key, limit) {
 
 export function request(spec, carbon, body, origin) {
   const r0 = ready(spec, carbon, origin);
+  const here = theirs(sourceFor(r0, r0.target));
+  const group = groupOf(r0);
   const raw = (Array.isArray(body.caps) ? body.caps : String(body.caps || '').split(/[\s,]+/)).map((x) => String(x || '').trim().toLowerCase()).filter(Boolean);
   const named = raw.map((x) => ALIASES[x] || x);
   const wrong = named.find((x) => !CAP_IDS.includes(x));
-  if (wrong) throw bad(`“${wrong}” is not a part of their phone.`, `Ask for any of: ${CAP_IDS.join(', ')}.`);
+  const has = capsOf(r0).map((c) => c.id);
+  if (wrong) throw bad(`“${wrong}” is not a part of ${here}.`, `Ask for any of: ${has.join(', ')}.`);
   const caps = CAP_IDS.filter((c) => named.includes(c));
-  if (!caps.length) throw bad('Ask for what?', `Any of: ${CAP_IDS.join(', ')}. For example: beetle-interface phone request location triggers${selector(r0)} --why "to remind you when you get home"`);
+  if (!caps.length) throw bad('Ask for what?', `Any of: ${has.join(', ')}. For example: beetle-interface ${group} request ${group === 'computer' ? `terminal files${selector(r0)} --why "to run your project"` : `location triggers${selector(r0)} --why "to remind you when you get home"`}`);
+  const lacks = caps.filter((c) => !has.includes(c));
+  if (lacks.length) throw new HttpError(409, 'not_on_device', `${here === 'their phone' ? 'Their phone' : here} has no ${capWords(lacks)} for Beetle to use.`, `It has: ${has.join(', ')}.${lacks.some((c) => COMPUTER_ONLY.has(c)) && group === 'phone' ? ' A Mac or PC has the others: beetle-interface computer request …' : ''}`);
   const why = clip(body.why, 200);
   const allowed = caps.filter((c) => may(r0, spec.handle, c));
   const blocked = caps.filter((c) => closedTo(r0, spec.handle, c));
   const ask = caps.filter((c) => !allowed.includes(c) && !blocked.includes(c));
-  const off = offOnPhone(r0, allowed);
+  const off = group === 'computer' ? [] : offOnPhone(r0, allowed);
   const out = { ok: true, asked: [], allowed, blocked, on_phone: off };
   const refused = blocked.length ? ` They turned ${capWords(blocked)} off for you: only they can change that.` : '';
 
@@ -1149,11 +1658,15 @@ export function request(spec, carbon, body, origin) {
       q = { id: `x_${id(6)}`, handle: spec.handle, target: spec.target, silicon: whoOf(spec), caps: ask, why, at: now(), state: 'waiting' };
       r.requests = [...r.requests.filter((x) => Date.now() - Date.parse(x.at) < 30 * 86400000), q].slice(-60);
     }
-    const name = spec.owner === carbon ? spec.displayName || spec.id : spec.id;
-    addToInbox(r, { id: q.id, kind: 'access', target: spec.target, silicon: whoOf(spec), handle: spec.handle, title: `${name} asks to use ${capWords(q.caps)}`, text: q.why || '', link: null, chat: chatFor(spec, r), caps: q.caps });
+    addToInbox(r, { id: q.id, kind: 'access', target: spec.target, silicon: whoOf(spec), handle: spec.handle, title: askWords(r, q), text: q.why || '', link: null, chat: chatFor(spec, r), caps: q.caps });
     return { ...q };
   });
   nudge(carbon, true, made.id);
+  if (group === 'computer') {
+    const only = made.caps.filter((c) => ONLY_THERE.has(c));
+    return { ...out, request: made.id, asked: made.caps, delivered: onlineNow(carbon, deviceFor(r0, spec.target)[0]) ? 'now' : 'when they next open Beetle on it',
+      note: `They see your request in Beetle on ${here}${only.length ? `, the only place they can allow ${capWords(only)}` : ' and on the web'}. Their answer comes to you as a [Beetle phone] message.${allowed.length ? ` You may use ${capWords(allowed)} already.` : ''}${refused}` };
+  }
   const r = selected(read(carbon), spec.target);
   const reach = devicesOf(r).some(([, d]) => push.reaches(d)) ? 'now' : 'when their phone next checks in, or as soon as they open Beetle';
   return {
@@ -1329,10 +1842,11 @@ function zoned(y, mo, d, h, mi, tz) {
   return t;
 }
 
-function ruleFrom(body, spec, r) {
-  const w = body.when && typeof body.when === 'object' ? body.when : {};
+// One condition of a rule, checked against what their phone has.
+function whenFrom(w, r) {
   const tz0 = zoneOf(r);
   let when;
+  if (conditions.NEW_KINDS.includes(w.kind)) return conditions.readNew(w, { days: daysOf, zone: (tz) => (tz && validZone(tz) ? tz : tz0), signals: SIGNALS });
   if (w.kind === 'place') {
     const place = placeName(w.place);
     if (!r.places[place]) {
@@ -1370,8 +1884,12 @@ function ruleFrom(body, spec, r) {
     const again = w.again === undefined || w.again === null || w.again === '' ? 180 : num(Number(w.again), 10, 10080);
     if (again === null) throw bad('“again” is how many minutes pass before it may fire again: from 10 to 10080 (a week).');
     const tags = nearby.tagsOf(w.tags);
-    when = { kind: 'near', what, within: Math.round(within), again: Math.round(again), ...(tags.length ? { tags } : {}) };
-  } else throw bad('When should it fire? A place (when.kind "place"), near a kind of place (when.kind "near"), a time (when.kind "time"), a Bluetooth device (when.kind "bluetooth") or a Wi-Fi network (when.kind "wifi").');
+    when = { kind: 'near', what, within: Math.round(within), again: Math.round(again), ...(tags.length ? { tags } : {}), ...(w.beside ? { beside: nearby.besideOf(w.beside) } : {}) };
+  } else throw bad('When should it fire? A place (when.kind "place"), near a kind of place (when.kind "near"), a time (when.kind "time"), a part of the day (when.kind "between"), a Bluetooth device (when.kind "bluetooth"), a Wi-Fi network (when.kind "wifi"), an app (when.kind "app"), the battery (when.kind "battery"), charging (when.kind "charging") or another signal (when.kind "signal").', 'Several together: { "all": [ … ] }, { "any": [ … ] } or { "not": … }.');
+  return when;
+}
+
+function ruleFrom(body, spec, r, when) {
   const n = body.notify && typeof body.notify === 'object' ? body.notify : {};
   const notify = clip(n.title, 80) || clip(n.text, 300) ? { title: clip(n.title, 80), text: clip(n.text, 300) } : null;
   const ting = body.ting !== false;
@@ -1426,7 +1944,11 @@ export async function near(session, body) {
   const radius = Math.round(num(body.radius, 300, 5000) ?? 2000);
   const r = read(carbon);
   const want = Array.isArray(body.rules) ? new Set(body.rules.map(String)) : null;
-  const rules = r.rules.filter((x) => x.when?.kind === 'near' && !x.paused && (!x.target || deviceFor(r, x.target)?.[1].sid === session.sid) && ruleMay(selected(r, x.target), x) && (!want || want.has(x.id)));
+  // Each kind of place a rule waits for: by the rule's id, or, inside several conditions, by the id and which
+  // one of its `near` conditions it is, counted from 0 as they are written: r_12345#0.
+  const rules = r.rules.filter((x) => !x.paused && (!x.target || deviceFor(r, x.target)?.[1].sid === session.sid) && ruleMay(selected(r, x.target), x))
+    .flatMap((x) => (conditions.groupOf(x.when) ? conditions.nears(x.when).map((w, i) => ({ id: `${x.id}#${i}`, when: w })) : x.when?.kind === 'near' ? [x] : []))
+    .filter((x) => !want || want.has(x.id) || want.has(x.id.split('#')[0]));
   const found = {};
   let ok = nearby.enabled();
   for (const rule of rules) {
@@ -1441,14 +1963,25 @@ export async function near(session, body) {
 }
 
 export function rules(spec, carbon, origin) {
-  return { rules: ready(spec, carbon, origin).rules.filter((x) => x.handle === spec.handle) };
+  return { rules: ready(spec, carbon, origin).rules.filter((x) => x.handle === spec.handle).map((x) => ruleShown(x)) };
 }
 
 export function addRule(spec, carbon, body, origin) {
-  const on = RULE_CAP[body.when?.kind];
-  const view = ready(spec, carbon, origin, 'triggers', ...(on ? [on] : []));
+  const asked = body.when && typeof body.when === 'object' && !Array.isArray(body.when) ? body.when : {};
+  // What it may use comes first: what is wrong with a condition can say what their phone has.
+  let needs = [];
+  try { needs = capsOfWhen(asked); } catch { /* said below, as it is read */ }
+  const view = ready(spec, carbon, origin, 'triggers', ...needs);
+  const when = conditions.read(asked, (w) => whenFrom(w, view));
+  // Told now if none of their devices could ever tell this, and which condition it is.
+  const all = devicesOf(view);
+  const cannot = all.map(([id, d]) => ({ id, d, no: conditions.lacking(when, d) }));
+  if (cannot.every((x) => x.no)) {
+    const { id, no } = cannot.find((x) => !x.no.old) || cannot[0];
+    throw new HttpError(409, 'cannot_tell', `${sourceOf(view, id).name} can’t keep that rule. The condition “${conditions.says(no.when)}”: ${no.why}.`, no.hint);
+  }
   const rule = change(carbon, (r) => {
-    const made = ruleFrom(body, spec, view);
+    const made = ruleFrom(body, spec, view, when);
     if (spec.target) made.target = spec.target;
     if (r.rules.filter((x) => x.handle === spec.handle).length >= LIMITS.rules) throw bad(`You have ${LIMITS.rules} rules on their phone already.`, 'Remove one first: beetle-interface phone rules rm ID');
     if (r.rules.length >= LIMITS.carbonRules) throw bad('Their phone has as many rules as it keeps.', 'Remove one first.');
@@ -1457,12 +1990,16 @@ export function addRule(spec, carbon, body, origin) {
   });
   nudge(carbon, false);
   const can = devicesOf(view).map(([, d]) => d.can || {});
-  const warning = (rule.when.kind === 'place' && placesWarning(view))
-    || (rule.when.kind === 'near' && (placesWarning(view) || nearWarning(carbon, view)))
-    || (rule.when.kind === 'bluetooth' && bluetoothWarning(carbon, view, rule.when.device))
-    || (rule.when.kind === 'wifi' && wifiWarning(carbon, view))
+  const each = conditions.leaves(rule.when);
+  const of = (kind) => each.find((w) => w.kind === kind);
+  const unsaid = each.find((w) => w.kind === 'signal' && !all.some(([, d]) => d.signals?.[w.name] !== undefined));
+  const warning = (of('place') && placesWarning(view))
+    || (of('near') && (placesWarning(view) || nearWarning(carbon, view)))
+    || (of('bluetooth') && bluetoothWarning(carbon, view, of('bluetooth').device))
+    || (of('wifi') && wifiWarning(carbon, view))
+    || (unsaid ? `Their ${groupOf(view)} has not told “${unsaid.name}” of itself so far, so the rule waits until it does.` : null)
     || (rule.notify && !can.some((c) => c.notify) ? `${carbon} has Beetle’s notifications off, so the notification may not show.` : null);
-  return { ok: true, rule, ...(warning ? { warning } : {}) };
+  return { ok: true, rule: ruleShown(rule), ...(warning ? { warning } : {}) };
 }
 
 export function removeRuleAs(spec, carbon, ruleId, origin) {
@@ -1483,14 +2020,16 @@ export function eventsFor(spec, carbon, origin) {
   const about = { place: 'location', location: 'location', wifi: 'wifi', widget: 'widgets', answer: 'notify' };
   const events = r.events.filter((e) => {
     if (e.handle && e.handle !== spec.handle) return false;
+    if (e.kind === 'action') return may(r, spec.handle, e.part);
     if (e.kind === 'rule') {
       if (!may(r, spec.handle, 'triggers')) return false;
+      if (e.needs) return e.needs.every((c) => may(r, spec.handle, c));
       const cap = e.sensor || (e.place || e.near ? 'location' : e.network ? 'wifi' : e.device ? 'bluetooth' : null);
       return !cap || may(r, spec.handle, cap);
     }
     return about[e.kind] && may(r, spec.handle, about[e.kind]);
   });
-  return { carbon, events: events.map(({ handle, ...e }) => ({ ...e, carbon })) };
+  return { carbon, events: events.map(({ handle, needs, ...e }) => ({ ...e, carbon })) };
 }
 
 // ---------- widgets on their home screen ----------
@@ -1647,15 +2186,8 @@ export function removeWidget(spec, carbon, rawId, origin) {
     return fillAll(r);                     // its spot takes a widget that showed nowhere, if there is one
   });
   nudge(carbon, false);
-  for (const w of firsts) deliverLater(carbon, w.handle, `Your widget “${w.title}” is on ${carbon}’s home screen now.`, { kind: 'widget', source: w.source, widget: w.id, placed: true, at: w.placed_at });
+  tellPlaced(carbon, firsts);
   return { ok: true };
-}
-
-// A ting for a silicon with no sign-in of the carbon's at hand: through one of their phones'.
-function deliverLater(carbon, handle, message, data) {
-  const d = devicesOf(read(carbon)).map(([, x]) => x).find((x) => x.sid && auth.sessionFor(x.sid));
-  const session = d && auth.sessionFor(d.sid);
-  if (session) deliver(session, carbon, handle, message, data).catch(() => {});
 }
 
 // ---------- a silicon's own Live Activity (iPhones and iPads) ----------
@@ -1838,7 +2370,7 @@ export function liveDismissed(session, handle, rawId, body) {
   if (!gone) return { ok: true };
   feed.tell(carbon, { type: 'phone' });
   endOn(gone, 0, String(body?.device || '')).catch(() => {});
-  deliver(session, carbon, handle, `${carbon} swiped your Live Activity “${gone.title}” off their lock screen.`, { kind: 'live', source: sourceFor(read(carbon), gone.target), live: gone.id, dismissed: true }).catch(() => {});
+  deliver(carbon, handle, `${carbon} swiped your Live Activity “${gone.title}” off their lock screen.`, { kind: 'live', source: sourceFor(read(carbon), gone.target), live: gone.id, dismissed: true });
   return { ok: true };
 }
 
@@ -1846,14 +2378,25 @@ export function liveDismissed(session, handle, rawId, body) {
 
 const keepers = new Map();                 // carbon -> { sid, stop, unread }
 
+// `target`: one device (refOf), or fn(its record) for those it goes to. `data` may be fn(its record, its id):
+// what this one is sent, or null.
+// Answers the ids of those it could not be sent to for now.
 async function pushAll(carbon, data, opts = {}, target) {
-  if (!push.enabled()) return;
+  const missed = [];
   const r = read(carbon);
-  for (const [deviceId, d] of devicesOf(r)) {
-    if ((target && refOf(r, deviceId) !== target) || !push.reaches(d)) continue;
-    const { gone } = await push.deliver(d, { ...data, for: carbon }, opts);
-    if (gone.length) change(carbon, (x) => { for (const t of gone) if (x.devices[deviceId]?.[t] === d[t]) x.devices[deviceId][t] = null; });
-  }
+  // Side by side: one that Google or Apple is slow for holds up none of the others.
+  await Promise.all(devicesOf(r).map(async ([deviceId, d]) => {
+    if (typeof target === 'function' ? !target(d) : target && refOf(r, deviceId) !== target) return;
+    const what = typeof data === 'function' ? data(d, deviceId) : data;
+    if (!what) return;
+    if (!push.reaches(d)) { if (push.waits(d)) missed.push(deviceId); return; }
+    const { gone, failed } = await push.deliver(d, { ...what, for: carbon }, opts);
+    if (failed) missed.push(deviceId);
+    if (!gone.length) return;
+    change(carbon, (x) => { for (const t of gone) if (x.devices[deviceId]?.[t] === d[t]) x.devices[deviceId][t] = null; });
+    feed.installs(carbon);                 // not to be woken any more: Ring isn't told it is there
+  }));
+  return missed;
 }
 
 // The carbon's phones that can be pushed to have one stream kept open in their live feed, with the
@@ -1866,63 +2409,234 @@ export function keepFor(carbon) {
   }
   if (had && had.sid === want) return;
   had?.stop();
-  if (had) { flushHeld(carbon, had); }
   keepers.delete(carbon);
   if (!want) return;
-  const k = { sid: want, stop: null, unread: new Map() };
+  const k = { sid: want, stop: null };
   keepers.set(carbon, k);
   k.stop = feed.keep(auth.sessionFor(want), 'phones', (e) => onFeed(carbon, k, e), () => {
     if (keepers.get(carbon) !== k) return;
     keepers.delete(carbon);
     keepFor(carbon);
   });
+  catchUpSoon(carbon);
+  watchWaits(carbon);
 }
 
-// While the carbon is at a computer whose Beetle page notifies them itself (feed.atComputer), a
-// message's push is held, a chat at a time: it goes to the phone when they leave the computer, if
-// they have not read it by then. Calls, and what a silicon sends the phone, are never held.
-const holders = new Map();                // carbon -> the keeper holding pushes for them
-function hold(carbon, k, data) {
-  k.held ||= new Map();
-  k.held.set(data.key, data);
-  holders.set(carbon, k);
-  k.holding ||= setInterval(() => { if (!feed.atComputer(carbon)) flushHeld(carbon, k); }, 10000);
-  k.holding.unref?.();
-}
-function flushHeld(carbon, k) {
-  clearInterval(k.holding);
-  k.holding = null;
-  if (holders.get(carbon) === k) holders.delete(carbon);
-  const held = [...(k.held?.values() || [])];
-  k.held?.clear();
-  for (const data of held) if (!mutes.muted(carbon, data.key)) pushAll(carbon, data).catch(() => {});   // muted meanwhile: it stays quiet
-}
-feed.watchHere((carbon) => {
-  const k = holders.get(carbon);
-  if (k && !feed.atComputer(carbon)) flushHeld(carbon, k);
+// ---------- the phones wait while the carbon is somewhere else ----------
+// While the carbon uses Beetle's place that speaks (attention.js: a computer, or one of their phones),
+// what comes is kept for their other phones: when they leave, those hear of what is still unread.
+// Aloud, unless the place that told them was used after it came, so they heard it there; and only the first of several.
+// Where nobody has touched anything for two minutes, those hear of it half a minute after it came.
+// Calls are never kept, nor is what a silicon sends to one device it names.
+const LOOK = 5000;
+const LONG = 10 * 60 * 1000;               // unread this long at the place they use: on the phone too, without a sound
+const UNSURE = 30000;
+const STARTING = 45000;                    // Beetle just started: the apps have yet to say where they are
+let startedAt = 0;
+const starting = () => Date.now() - startedAt < STARTING;
+const looking = new Map();                 // carbon -> the timer that looks whether they left
+const tablet = (d) => kindOf(d) === 'iPad';
+feed.phoneSideIs((carbon) => {
+  const r = read(carbon);
+  return { hear: devicesOf(r).some(([, d]) => push.reaches(d) && d.can?.notify !== false), always: r.attention === 'always' };
 });
 
+// To their phones. An iPad stays quiet beside a phone. `but`: the devices that have it already; `able`: only those
+// whose app can show it without a sound, for one that goes on waiting (`wait`: it learns who `has` it).
+async function sendOn(carbon, key, data, { quiet = false, but = [], only = null, able = false, wait = null, tries = 0, since = Date.now() } = {}) {
+  const phone = devicesOf(read(carbon)).some(([, d]) => push.reaches(d) && !tablet(d) && d.can?.notify !== false);
+  const item = data.type === 'phone';
+  const kept = attention.keptFor(carbon);
+  if (!item) kept.told.add(key);
+  // Kept (whoever calls saves) until it is known to have gone: Beetle may end meanwhile.
+  const going = { data, at: Date.now(), last: Date.now() };
+  if (!able) kept.sending.set(key, going);
+  const missed = await pushAll(carbon, (d, deviceId) => {
+    if (but.includes(deviceId) || (only && !only.includes(deviceId)) || (able && !d.hushes)) return null;
+    return d.hushes && (quiet || (tablet(d) && phone && !only)) ? { ...data, quiet: true } : data;
+  }, item ? { urgent: true, show: true, ttl: 3600, collapse: data.item } : { replaces: `${key}|${data.at}` }).catch((e) => { console.error('[beetle] a push:', e); return []; });
+  // Google or Apple did not take it: it waits for those phones, and is tried again (lookAt), for a day.
+  if (kept.sending.get(key) === going) kept.sending.delete(key);
+  if (wait) wait.has = devicesOf(read(carbon)).filter(([deviceId, d]) => d.hushes && !missed.includes(deviceId)).map(([deviceId]) => deviceId);
+  const after = kept.waits.get(key);
+  if (missed.length && after?.but) after.but = after.but.filter((deviceId) => !missed.includes(deviceId));     // the phone in their hand did not get it
+  if (missed.length && after?.again) after.again = [...new Set([...after.again, ...missed])];          // nor another that one waits for already
+  if (missed.length && !able && !kept.waits.has(key) && Date.now() - since < 86400000) {
+    kept.waits.set(key, { data, at: since, last: Date.now(), again: missed, tries: tries + 1, ...(quiet ? { quietly: true } : {}) });
+    watchWaits(carbon);
+  }
+  attention.save(carbon);
+}
+// Something came for the carbon: to the phones now, or when they leave where they are.
+function arrived(carbon, key, data) {
+  const kept = attention.keptFor(carbon);
+  const where = feed.place(carbon);
+  if (!where && !starting()) {
+    const had = kept.waits.get(key);                             // one that did not get through: this one tells of both
+    kept.waits.delete(key);
+    sendOn(carbon, key, had ? { ...data, at: had.data.at } : data);
+  } else {
+    // The phone in their hand hears of it at once.
+    const mine = where && attention.isHandheld(where.kind) ? devicesOf(read(carbon)).find(([, d]) => isInstall(d, where.install))?.[0] : null;
+    if (mine) sendOn(carbon, key, data, { only: [mine] });
+    const had = kept.waits.get(key);
+    // What the others show begins at the first one they haven't heard of.
+    kept.waits.set(key, { data: had ? { ...data, at: had.data.at } : data, at: had?.at || Date.now(), last: Date.now(), ...(where ? { spoke: where.install } : {}), ...(mine ? { but: [mine] } : {}) });
+    watchWaits(carbon);
+  }
+  attention.save(carbon);
+}
+// A question or a request for access: they are needed, so it sounds where they are, also once they heard it before.
+const waitsForThem = (carbon, w) => w.data.type === 'phone' && ['ask', 'access'].includes(read(carbon).inbox.find((i) => i.id === w.data.item)?.kind);
+// Read, answered, muted or taken back meanwhile: nothing to tell any more.
+function settled(carbon, key, w) {
+  if (w.data.type === 'phone') {
+    const r = read(carbon);
+    const item = r.inbox.find((i) => i.id === w.data.item);
+    return !item || !!item.answered || (item.kind === 'access' && !waitingOf(r).some((q) => q.id === item.id));
+  }
+  if (mutes.muted(carbon, key)) return true;
+  const item = feed.listOf(carbon)?.find((i) => i.key === key);
+  if (!item?.cid || Number(item.unread) > 0) return false;
+  // Nothing unread in a list that doesn't have the message yet says nothing of it. (After a minute, it was taken back.)
+  return !((Date.parse(item.last?.at || '') || 0) < (attention.keptFor(carbon).last.get(key) || 0) && Date.now() - w.last < 60000);
+}
+function watchWaits(carbon) {
+  if (looking.has(carbon) || !attention.keptFor(carbon).waits.size) return;
+  const t = setInterval(() => { try { lookAt(carbon); } catch (e) { console.error(`[beetle] What waits for ${carbon}'s phones:`, e); } }, LOOK);
+  t.unref?.();
+  looking.set(carbon, t);
+}
+export function lookAt(carbon) {
+  const kept = attention.keptFor(carbon);
+  const stop = () => { clearInterval(looking.get(carbon)); looking.delete(carbon); };
+  if (!kept.waits.size) return stop();
+  if (starting()) return;
+  const where = feed.place(carbon);
+  let sounded = false;
+  let changed = false;
+  for (const [key, w] of [...kept.waits].sort(([, a], [, b]) => a.at - b.at)) {
+    if (Date.now() - w.last < 2000) continue;                      // the list may not have it yet
+    if (settled(carbon, key, w)) { kept.waits.delete(key); changed = true; continue; }
+    if (w.again) {
+      if (where?.sure && !attention.isHandheld(where.kind) && (w.data.type !== 'phone' || (where.items && !read(carbon).inbox.find((i) => i.id === w.data.item)?.target))) continue;      // it tells them; the phones when they leave
+      if (Date.now() - w.last < Math.min(600000, 7500 * 2 ** w.tries)) continue;
+      kept.waits.delete(key);
+      changed = true;
+      sendOn(carbon, key, w.data, { quiet: !!w.quietly, only: w.again, tries: w.tries, since: w.at });
+      continue;
+    }
+    if (where && (where.sure || Date.now() - w.at < UNSURE)) {
+      w.spoke ||= where.install;                                   // it came as Beetle started: the place that opened since tells of it
+      if (w.quietly || Date.now() - w.at < LONG) continue;
+      w.quietly = true;
+      changed = true;
+      sendOn(carbon, key, w.data, { quiet: true, but: w.but, able: true, wait: w });
+      continue;
+    }
+    kept.waits.delete(key);
+    changed = true;
+    const heard = !!w.spoke && feed.usedAt(carbon, w.spoke) > w.last + 1000 && !waitsForThem(carbon, w);
+    // Heard, and on the phone already without a sound: only one that can't be quiet has yet to hear.
+    sendOn(carbon, key, w.data, { quiet: heard || sounded, but: [...(w.but || []), ...(heard && w.has ? w.has : [])] });
+    if (!heard) sounded = true;
+  }
+  if (changed) attention.save(carbon);
+  if (!kept.waits.size) stop();
+}
+
+// What came while Beetle was not listening (it was down, or DM lost the feed's place): the list knows of it.
+const catching = new Map();
+export function catchUpSoon(carbon, wait = 6000) {
+  clearTimeout(catching.get(carbon));
+  const t = setTimeout(async () => {
+    let done = false;
+    // Read anew first: the list at hand may be from before. While Silicon DM doesn't answer, tried again.
+    try { await feed.reread(carbon); done = catchUp(carbon); } catch { /* later */ }
+    if (catching.get(carbon) !== t) return;                        // asked for again meanwhile
+    catching.delete(carbon);
+    if (!done && keepers.has(carbon)) catchUpSoon(carbon, Math.min(300000, wait * 2));
+  }, wait);
+  t.unref?.();
+  catching.set(carbon, t);
+}
+export function catchUp(carbon) {
+  const list = feed.listOf(carbon);
+  if (!list) return false;
+  const kept = attention.keptFor(carbon);
+  const first = !kept.seeded;                // nothing known yet: what is unread now is not news
+  kept.seeded = true;
+  for (const i of list) {
+    const at = Date.parse(i.last?.at || '');
+    if (!at) continue;
+    const before = kept.last.get(i.key) || 0;
+    if (at <= before + (i.cid ? 0 : 1000)) continue;               // without Silicon DM the two times are taken apart
+    kept.last.set(i.key, at);
+    if (first || i.last.mine || !(Number(i.unread) > 0) || i.request || Date.now() - at > 86400000) continue;
+    if (mutes.muted(carbon, i.key) || feed.onScreen(carbon, i.cid)) continue;
+    arrived(carbon, i.key, { type: 'message', key: i.key, at });
+  }
+  attention.save(carbon);
+  return true;
+}
+
+// Whether their phones wait while they are at a computer (as they do, unless told otherwise).
+export function setAttention(session, body) {
+  if (!['waits', 'always'].includes(body?.phone)) throw bad('Say phone: "waits" or "always".');
+  change(session.account.id, (r) => { if (body.phone === 'always') r.attention = 'always'; else delete r.attention; });
+  feed.tell(session.account.id, { type: 'phone' });
+  return stateFor(session.account.id, session);
+}
+
+function wasRead(carbon, key) {
+  const kept = attention.keptFor(carbon);
+  const waited = kept.waits.delete(key);                           // read where they are: the phone never hears of it
+  const told = kept.told.delete(key);
+  if (waited || told) attention.save(carbon);
+  if (told) pushAll(carbon, { type: 'read', key }, { urgent: false, collapse: `read-${key}`.slice(0, 60) }).catch(() => {});
+}
+const signInKey = (d) => { const s = signInOf(d); return s ? auth.installOf(s) : null; };
+const isInstall = (d, install) => signInKey(d) === install;
+const waitFor = (ms, other) => Math.max(5, Math.ceil((Number(ms) || other) / 1000));
 export function onFeed(carbon, k, e) {
+  if (e.type === 'hello') { catchUpSoon(carbon); return; }
   if (e.type === 'message' && e.entry && !e.changed) {
     const en = e.entry;
+    if (en.role === 'user' && !e.cid) wasRead(carbon, e.key);      // answered, where no one says what is read
     if (!['silicon', 'other'].includes(en.role) || en.error) return;
-    if (feed.onScreen(carbon, e.cid)) return;                       // they are reading it on a page now
-    if (mutes.muted(carbon, e.key)) return;                         // a muted chat is never pushed (mutes.js): the phone hears of it when it next looks
+    const at = Date.parse(en.at) || Date.now();
+    const kept = attention.keptFor(carbon);
+    kept.last.set(e.key, Math.max(at, kept.last.get(e.key) || 0));
+    if (feed.onScreen(carbon, e.cid)) { attention.save(carbon); return; }            // they are reading it on a page now
+    if (mutes.muted(carbon, e.key)) { attention.save(carbon); return; }              // a muted chat is never pushed (mutes.js): the phone hears of it when it next looks
     // Only that something came, and in which chat: the words, and who sent them, reach the phone
     // from Beetle itself (the app asks for its list of chats), never through Google's servers.
-    const data = { type: 'message', key: e.key, at: Date.parse(en.at) || Date.now() };
-    if (feed.atComputer(carbon)) hold(carbon, k, data);
-    else pushAll(carbon, data).catch(() => {});
-  } else if (e.type === 'rail' && e.item?.key && !e.stale) {
-    const was = k.unread.get(e.item.key) || 0;
-    const nowUnread = Number(e.item.unread) || 0;
-    k.unread.set(e.item.key, nowUnread);
-    if (was > 0 && nowUnread === 0) k.held?.delete(e.item.key);    // read at the computer: the phone never hears of it
-    if (was > 0 && nowUnread === 0) pushAll(carbon, { type: 'read', key: e.item.key }, { urgent: false, collapse: `read-${e.item.key}`.slice(0, 60) }).catch(() => {});
+    arrived(carbon, e.key, { type: 'message', key: e.key, at });
+  } else if (e.type === 'rail' && e.item?.cid && (!e.stale || e.item.last)) {
+    const kept = attention.keptFor(carbon);
+    const at = Date.parse(e.item.last?.at || '');                   // not a number when it says no time: then it is believed
+    const known = kept.last.get(e.item.key) || 0;
+    if (Number(e.item.unread) > 0 && !e.item.last?.mine) {
+      // News only the list knows of, as when DM would not say the message: looked at in a moment.
+      if (at > known && !catching.has(carbon)) catchUpSoon(carbon);
+      return;
+    }
+    // Read (or answered), once the list has the message the phones were told of (it is told of it a moment later).
+    if (at < known) return;
+    wasRead(carbon, e.item.key);
+  } else if (e.type === 'rail.gone' && e.key) {
+    const kept = attention.keptFor(carbon);
+    if (kept.waits.delete(e.key)) attention.save(carbon);
   } else if (e.type === 'call.ring' && e.call?.ringid) {
-    pushAll(carbon, { type: 'call', ringing: e.call }, { ttl: Math.max(5, Math.ceil((Number(e.call.expires_in_ms) || 45000) / 1000)) }).catch(() => {});
+    // Not to a phone Ring was told not to ring. `install`: the one phone this is about, else all.
+    pushAll(carbon, { type: 'call', ringing: e.call, video: e.call.video }, { ttl: waitFor(e.call.expires_in_ms, 45000) }, (d) => (e.install ? isInstall(d, e.install) : ringing.ringsOn(carbon, signInKey(d)))).catch(() => {});
   } else if (e.type === 'call.gone' && e.ringid) {
-    pushAll(carbon, { type: 'call.gone', ringid: e.ringid }, { ttl: 60 }).catch(() => {});
+    pushAll(carbon, { type: 'call.gone', ringid: e.ringid }, { ttl: 60 }, e.install ? (d) => isInstall(d, e.install) : undefined).catch(() => {});
+  } else if (e.type === 'call.offer' && e.install) {
+    // A call they are on is sent to this phone: it alone asks whether to take it.
+    pushAll(carbon, { type: 'call.offer', offer: e.offer, video: e.offer.video }, { ttl: waitFor(e.offer.expires_in_ms, 60000) }, (d) => isInstall(d, e.install)).catch(() => {});
+  } else if (e.type === 'call.offer.gone' && e.install) {
+    pushAll(carbon, { type: 'call.offer.gone', ringid: e.ringid, reason: e.reason }, { ttl: 60 }, (d) => isInstall(d, e.install)).catch(() => {});
   }
 }
 
@@ -1983,6 +2697,7 @@ export async function fireTimeRules(at = Date.now()) {
 
 // Once Beetle is up: every carbon with a phone it can push to.
 export function boot() {
+  startedAt = Date.now();
   setInterval(() => { fireTimeRules().catch(() => {}); }, 15000).unref();
   if (!push.configured()) return;
   let names = [];
@@ -1998,13 +2713,15 @@ export function boot() {
 export function routes(on, iface) {
   // The app, as the carbon.
   on('GET', '/api/phone', ({ session, query }) => stateFor(session.account.id, session, typeof query.device === 'string' ? query.device : null));
+  on('PUT', '/api/phone/attention', ({ session, body }) => setAttention(session, body));
   on('PUT', '/api/phone/devices/:device/spots', ({ session, params, body }) => setSpots(session, decoded(params.device), body));
   on('POST', '/api/phone/near', ({ session, body }) => near(session, body));
   on('PUT', '/api/phone/devices/:device', ({ session, params, body }) => register(session, decoded(params.device), body));
   on('DELETE', '/api/phone/devices/:device', ({ session, params }) => unregister(session, decoded(params.device)));
   on('PUT', '/api/phone/silicons/:h', ({ session, params, body }) => allow(session, decoded(params.h), body.allowed));
-  on('PUT', '/api/phone/access/caps/:cap', ({ session, params, body }) => setMode(session, decoded(params.cap), body.mode, body.device));
+  on('PUT', '/api/phone/access/caps/:cap', ({ session, params, body }) => setMode(session, decoded(params.cap), body.mode, askerOf(body)));
   on('PUT', '/api/phone/access/silicons/:h', ({ session, params, body }) => setAccess(session, decoded(params.h), body));
+  on('PUT', '/api/phone/access/devices/:target', ({ session, params, body }) => setDevice(session, decoded(params.target), body));
   on('POST', '/api/phone/requests/:id', ({ session, params, body }) => answerRequest(session, decoded(params.id), body));
   on('PATCH', '/api/phone/rules/:id', ({ session, params, body }) => pauseRule(session, decoded(params.id), body.paused));
   on('DELETE', '/api/phone/rules/:id', ({ session, params }) => removeRule(session, decoded(params.id)));

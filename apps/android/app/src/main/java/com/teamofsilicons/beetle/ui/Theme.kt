@@ -8,11 +8,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.ExperimentalTextApi
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -65,6 +67,8 @@ object Ui {
     val rControl = 6.dp
     val rContainer = 8.dp
     val rOverlay = 12.dp
+    /** What stands on the message box's row: the web's container corner where it draws squircles (web/tab/tab.css). */
+    val rBox = 14.dp
     val bubble = 18.dp
     val bubbleTight = 5.dp
 }
@@ -84,6 +88,11 @@ object Type {
     private val base = TextStyle(fontFamily = Allo, color = Ui.ink, letterSpacing = (-0.01).em)
     val body = base.copy(fontSize = 15.sp, lineHeight = 21.sp)
     val bubble = base.copy(fontSize = 16.sp, lineHeight = 22.sp)
+    /** What is written in the message box: a line is as tall with an emoji or another script as with plain letters. */
+    val field = bubble.copy(
+        lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
+        platformStyle = PlatformTextStyle(includeFontPadding = false),
+    )
     val small = base.copy(fontSize = 13.sp, lineHeight = 18.sp, color = Ui.textMuted)
     val tiny = base.copy(fontSize = 11.sp, lineHeight = 14.sp, color = Ui.textMuted)
     val label = base.copy(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight(500))

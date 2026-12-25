@@ -117,10 +117,21 @@ enum Fonts {
         return UIFont(descriptor: d, size: size)
     }
 
-    static func phosphor(_ size: CGFloat, fill: Bool = false) -> UIFont {
+    /// The font an icon is drawn from. The app carries only a few filled ones: with `icon` named, one
+    /// it has no filled drawing of comes from the outlines instead of as a box with a question mark.
+    static func phosphor(_ size: CGFloat, fill: Bool = false, for icon: String? = nil) -> UIFont {
         register()
-        return UIFont(name: fill ? "Phosphor-Fill" : "Phosphor", size: size) ?? .systemFont(ofSize: size)
+        let filled = fill && (icon.map(hasFill) ?? true)
+        return UIFont(name: filled ? "Phosphor-Fill" : "Phosphor", size: size) ?? .systemFont(ofSize: size)
     }
+
+    static func hasFill(_ icon: String) -> Bool { icon.unicodeScalars.allSatisfy(fills.contains) }
+
+    private static let fills: CharacterSet = {
+        register()
+        guard let f = UIFont(name: "Phosphor-Fill", size: 12) else { return CharacterSet() }
+        return CTFontCopyCharacterSet(f as CTFont) as CharacterSet
+    }()
 }
 
 /// One way words are set: size, weight, line height and colour, growing with the reader's text size.
@@ -137,9 +148,12 @@ struct TypeStyle: Sendable {
     func color(_ c: Color) -> TypeStyle { var s = self; s.color = c; return s }
     func size(_ v: CGFloat, line l: CGFloat? = nil) -> TypeStyle { var s = self; s.size = v; s.line = l ?? (v * line / size).rounded(); return s }
 
-    func uiFont(scaled: Bool = true) -> UIFont {
-        let base = mono ? UIFont.monospacedSystemFont(ofSize: size, weight: .regular) : Fonts.allo(size, weight)
-        return scaled ? UIFontMetrics(forTextStyle: uiStyle).scaledFont(for: base, maximumPointSize: size * 1.6) : base
+    /// At the reader's text size as it is now: asked for in a view's body, that view is drawn again when it changes.
+    func uiFont(scaled: Bool = true) -> UIFont { uiFont(at: scaled ? TextSize.shared.now : nil) }
+
+    /// At one text size; nil for the size as written.
+    func uiFont(at reader: UIContentSizeCategory?) -> UIFont {
+        TypeFonts.shared.font(.init(size: size, weight: weight, mono: mono, style: uiStyle, reader: reader))
     }
 
     var font: Font { Font(uiFont()) }
@@ -151,6 +165,56 @@ struct TypeStyle: Sendable {
         case .headline, .subheadline: return .headline
         default: return .body
         }
+    }
+}
+
+/// The reader's text size (Settings, Display & Brightness), followed while a screen is open.
+@Observable
+final class TextSize: @unchecked Sendable {
+    static let shared = TextSize()
+    private(set) var now = TextSize.read()
+    @ObservationIgnored private var watch: NSObjectProtocol?
+
+    init() {
+        watch = NotificationCenter.default.addObserver(forName: UIContentSizeCategory.didChangeNotification, object: nil, queue: .main) { [weak self] n in
+            self?.set(n.userInfo?[UIContentSizeCategory.newValueUserInfoKey] as? UIContentSizeCategory ?? TextSize.read())
+        }
+    }
+
+    private static func read() -> UIContentSizeCategory {
+        guard Thread.isMainThread else { return UITraitCollection.current.preferredContentSizeCategory }
+        return MainActor.assumeIsolated { UIScreen.main.traitCollection.preferredContentSizeCategory }
+    }
+
+    func set(_ size: UIContentSizeCategory) { if size != now { now = size } }
+}
+
+/// Every font in use, kept: a chat asks for the same few at each line it draws.
+final class TypeFonts: @unchecked Sendable {
+    static let shared = TypeFonts()
+    struct Cut: Hashable {
+        var size: CGFloat
+        var weight: CGFloat
+        var mono: Bool
+        var style: UIFont.TextStyle
+        var reader: UIContentSizeCategory?
+    }
+    private let lock = NSLock()
+    private var kept: [Cut: UIFont] = [:]
+
+    func font(_ c: Cut) -> UIFont {
+        lock.lock()
+        defer { lock.unlock() }
+        if let hit = kept[c] { return hit }
+        let f = Self.make(c)
+        kept[c] = f
+        return f
+    }
+
+    static func make(_ c: Cut) -> UIFont {
+        let base = c.mono ? UIFont.monospacedSystemFont(ofSize: c.size, weight: .regular) : Fonts.allo(c.size, c.weight)
+        guard let reader = c.reader else { return base }
+        return UIFontMetrics(forTextStyle: c.style).scaledFont(for: base, maximumPointSize: c.size * 1.6, compatibleWith: UITraitCollection(preferredContentSizeCategory: reader))
     }
 }
 
@@ -168,12 +232,19 @@ enum Txt {
 
 extension View {
     /// Sets words in one of Beetle's styles.
-    func type(_ s: TypeStyle) -> some View {
-        let f = s.uiFont()
-        return self.font(Font(f))
-            .foregroundStyle(s.color)
-            .tracking(s.tracking * s.size)
-            .lineSpacing(max(0, (s.line / s.size) * f.pointSize - f.lineHeight))
+    func type(_ s: TypeStyle) -> some View { modifier(Typed(style: s)) }
+}
+
+private struct Typed: ViewModifier {
+    var style: TypeStyle
+    @Environment(\.dynamicTypeSize) private var reader
+
+    func body(content: Content) -> some View {
+        let f = style.uiFont(at: UIContentSizeCategory(reader))
+        return content.font(Font(f))
+            .foregroundStyle(style.color)
+            .tracking(style.tracking * style.size)
+            .lineSpacing(max(0, (style.line / style.size) * f.pointSize - f.lineHeight))
     }
 }
 
@@ -194,7 +265,7 @@ struct PhIcon: View {
 
     var body: some View {
         Text(verbatim: icon)
-            .font(Font(Fonts.phosphor(size, fill: fill)))
+            .font(Font(Fonts.phosphor(size, fill: fill, for: icon)))
             .foregroundStyle(tint)
             .frame(width: size, height: size)
             .accessibilityHidden(true)

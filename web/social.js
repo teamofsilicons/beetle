@@ -3,6 +3,7 @@
 // The shell calls these with ctx = { me, go(hash), refresh(), onLeave(fn) }. What each dialog
 // resolves with is written above it.
 import { api, askApproval, h, icon, avatar, groupAvatar, modal, toast, oops, spinner, debounce, confirmBox, ago, when, menu } from './ui.js';
+import { contactLine, peopleChanged } from './people.js';
 
 const enc = encodeURIComponent;
 const face = (p, size = '') => avatar({ id: p.id, uuid: p.uuid, handle: p.handle || undefined, displayName: p.name || p.title || p.id, pfp: p.pfp, seed: p.seed }, size);
@@ -684,7 +685,8 @@ function groupBody(close) {
 
 // Who is in a chat, and for a group its name, inviting and removing people, and leaving. Resolves
 // { left: true }, { removed: true } (taken off Beetle's list; the shell says so, with Undo),
-// { changed: true } when anything else changed, or undefined.
+// { look: 'search' | 'pins' | 'shared' } to find something in it, { changed: true } when anything else
+// changed, or undefined.
 export function chatInfoDialog(ctx, chat) {
   const cid = typeof chat === 'string' ? chat : chat.id;
   const url = `/api/chats/${enc(cid)}`;
@@ -799,9 +801,14 @@ export function chatInfoDialog(ctx, chat) {
         muteBox.checked = !!ctx.muted?.(key);
         muteBox.addEventListener('change', async () => { const want = muteBox.checked; if ((await ctx.mute?.(key, want)) === false && !gone(area)) muteBox.checked = !!ctx.muted?.(key); });
         const mute = ctx.mute ? h('label', { class: 'info-mute' }, icon('bell-slash'), h('span', { class: 'grow' }, 'Mute'), h('span', { class: 'switch' }, muteBox, h('i', {}))) : null;
+        // What was said, pinned and shared in it.
+        const look = (what, name, label) => h('button', { class: 'btn', type: 'button', 'data-key': what, onclick: () => done({ look: what, ...(changed ? { changed: true } : {}) }) }, icon(name), label);
+        const other = isGroup ? null : info.members.find((m) => !m.me && m.id !== info.me?.id);
         put(area,
           head,
+          h('div', { class: 'info-finds' }, look('search', 'magnifying-glass', 'Search'), look('pins', 'push-pin', 'Pinned'), look('shared', 'images', 'Shared')),
           list,
+          other && !other.deleted && info.members.length === 2 ? contactLine(other, { changed: () => { changed = true; ctx.refresh?.(); } }) : null,
           find ? find.node : null,
           mute,
           isGroup && !info.named ? h('p', { class: 'field-hint' }, 'To change who’s here, start a new group.') : null,
@@ -819,7 +826,8 @@ export function chatInfoDialog(ctx, chat) {
 
 // ---------- invitations waiting for you on Silicon DM ----------
 
-// Resolves { id, item } after joining one (the chat to open, and its place in the list, or null),
+// Resolves { id, item, contact } after joining one (the chat to open, its place in the list or null,
+// and who may be saved to the contacts now),
 // { changed: true } after declining, or undefined.
 export function invitationsDialog(ctx, rail) {
   const items = (rail?.invitations || []).slice();
@@ -838,7 +846,7 @@ export function invitationsDialog(ctx, rail) {
           got = await busy(btn, async () => {
             const r = await api(`/api/chat-invitations/${inv.kind}/${enc(inv.id)}/${accept ? 'accept' : 'decline'}`, { method: 'POST', body: {} });
             const id = accept ? r?.chat?.id : null;
-            return { id, item: id ? await addToBeetle(id).catch(() => null) : null };
+            return { id, contact: r?.contact || null, item: id ? await addToBeetle(id).catch(() => null) : null };
           });
         } catch (e) {
           other.disabled = false;
@@ -846,7 +854,7 @@ export function invitationsDialog(ctx, rail) {
           return;
         }
         items.splice(items.indexOf(inv), 1);
-        if (got.id) { done({ id: got.id, item: got.item }); return; }
+        if (got.id) { peopleChanged(); done({ id: got.id, item: got.item, contact: got.contact }); return; }
         if (!items.length) { done({ changed: true }); return; }
         // The next invitation takes the keyboard, on the same button.
         const had = row.contains(document.activeElement);

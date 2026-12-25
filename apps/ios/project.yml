@@ -14,7 +14,7 @@ settings:
     DEVELOPMENT_TEAM: LTBSK59BJ2
     CODE_SIGN_STYLE: Automatic
     MARKETING_VERSION: "1.0.0"
-    CURRENT_PROJECT_VERSION: "15"
+    CURRENT_PROJECT_VERSION: "16"
     TARGETED_DEVICE_FAMILY: "1,2"
     ENABLE_USER_SCRIPT_SANDBOXING: YES
     DEAD_CODE_STRIPPING: YES
@@ -68,7 +68,9 @@ targets:
           UIColorName: Canvas
           UIImageName: LaunchMark
         UIApplicationSceneManifest:
-          UIApplicationSupportsMultipleScenes: false
+          UIApplicationSupportsMultipleScenes: true
+        # A mouse's or trackpad's own clicks (a right click), not touches made of them.
+        UIApplicationSupportsIndirectInputEvents: true
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         UIUserInterfaceStyle: Light
@@ -84,9 +86,20 @@ targets:
         NSSupportsLiveActivities: true
         NSSupportsLiveActivitiesFrequentUpdates: true
         NSUserActivityTypes: [INSendMessageIntent, INStartCallIntent]
-        LSApplicationQueriesSchemes: [com.teamofsilicons.ring]
-        NSMicrophoneUsageDescription: Beetle uses the microphone for calls and voice notes.
-        NSCameraUsageDescription: Beetle uses the camera for the photos and videos you send.
+        # The apps a rule or a silicon may ask about (PhoneSignals.apps): iOS answers for these alone,
+        # and for the first 25 at most (iOS 27 refuses the ones after).
+        LSApplicationQueriesSchemes: [com.teamofsilicons.ring, whatsapp, tg, sgnl, fb-messenger, instagram, fb, twitter, snssdk1233, snapchat, discord, slack, msteams, zoomus, googlegmail, ms-outlook, comgooglemaps, waze, uber, spotify, youtube, nflx, googlechrome, firefox, notion]
+        NSMotionUsageDescription: Your silicons can know your steps and whether you are walking or driving, once you let them.
+        NSCalendarsFullAccessUsageDescription: Your silicons can read your calendar and add to it, once you let them.
+        NSRemindersFullAccessUsageDescription: Your silicons can read your reminders and add to them, once you let them.
+        NSContactsUsageDescription: Your silicons can look up the people in your contacts, once you let them.
+        NSHealthShareUsageDescription: Your silicons can read your steps, sleep, workouts and heart rate, once you let them.
+        NSHealthUpdateUsageDescription: Beetle only reads what you allow. It never writes to Health.
+        NSPhotoLibraryUsageDescription: Your silicons can see the photos or the album you choose, once you let them.
+        NSAppleMusicUsageDescription: Your silicons can see what the Music app plays, and play or pause it, once you let them.
+        NSFocusStatusUsageDescription: Your silicons can know when you don’t want to be disturbed, once you let them.
+        NSMicrophoneUsageDescription: Beetle uses the microphone for calls, voice notes and what you record into a document.
+        NSCameraUsageDescription: Beetle uses the camera for video calls, and for the photos and videos you send.
         NSPhotoLibraryAddUsageDescription: Beetle saves the pictures you choose to keep.
         NSSpeechRecognitionUsageDescription: Beetle turns what you say into a message for your silicon.
         NSLocationWhenInUseUsageDescription: Your silicons can remind you at places you name, and answer “where are you?”, once you let them.

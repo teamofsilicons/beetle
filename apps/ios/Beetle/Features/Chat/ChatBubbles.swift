@@ -11,10 +11,17 @@ final class ChatHandlers {
     /// Any other file, looked at.
     var look: (Attachment) -> Void = { _ in }
     var pick: (Entry) -> Void = { _ in }
+    /// To another message of the thread (the one a reply quotes).
+    var goTo: (String) -> Void = { _ in }
     /// The carbon's emoji for a message; none takes theirs back.
     var react: (Entry, ChatReact) -> Void = { _, _ in }
     /// A message was lifted off the thread (true), or put back with the composer to be as it was (false).
     var lift: (Bool) -> Void = { _ in }
+    /// What a silicon added to a message's own menu, and what a tap on one does.
+    var extra: [ChatActItem] = []
+    var iface: (String, Entry) -> Void = { _, _ in }
+    /// The chat's colours, for what is drawn in a window of its own.
+    var theme = ChatTheme()
     /// What in the thread can be held down, and the one long press that tells it.
     let holds = ChatHolds()
 }
@@ -62,7 +69,8 @@ struct ChatBubbleColors {
 
     static func silicon(_ who: Who) -> Color { mix(Ui.background, siliconColors(who).first ?? Ui.accent, 0.15) }
 
-    static func of(_ e: Entry, silicon: Who?) -> ChatBubbleColors {
+    static func of(_ e: Entry, silicon: Who?, theme: ChatTheme = ChatTheme()) -> ChatBubbleColors {
+        if let c = e.mine ? theme.bubble ?? theme.accent : theme.reply { return ChatBubbleColors(bg: c, ink: ChatTheme.on(c)) }
         if e.mine { return ChatBubbleColors(bg: Ui.accent, ink: .white) }
         if e.role == "silicon" || e.from?.isSilicon == true {
             let who = e.role == "silicon" ? (silicon ?? e.from ?? Who()) : (e.from ?? Who())
@@ -174,7 +182,7 @@ struct ChatMessageRow: View, Equatable {
         // What holding a message offers, for VoiceOver: each as an action of its own.
         .accessibilityActions {
             if !selecting {
-                ForEach(ChatActs.items(for: e, acts: acts)) { item in Button(item.title) { run(item) } }
+                ForEach(ChatActs.items(for: e, acts: acts, extra: on.extra)) { item in Button(item.title) { run(item) } }
                 if ChatActs.reactable(e) {
                     ForEach(ChatActs.quick, id: \.self) { emoji in
                         Button(ChatActs.given(e).contains(emoji) ? "Take back \(emoji)" : "React with \(emoji)") { on.react(e, ChatActs.tapped(emoji, on: e)) }
@@ -186,7 +194,7 @@ struct ChatMessageRow: View, Equatable {
     }
 
     private func run(_ item: ChatActItem) {
-        if let act = item.act { on.act(act, e) } else if let a = item.save { on.share(a) }
+        if let act = item.act { on.act(act, e) } else if let a = item.save { on.share(a) } else if let i = item.iface { on.iface(i, e) }
     }
 
     /// Held down: the bubble comes off the thread, with what can be done with it around it.
@@ -214,6 +222,9 @@ struct ChatMessageRow: View, Equatable {
                     // its picture or its file when the finger lifts.
                     .disabled(lifted)
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(ChatHolds.space)) } action: { on.holds.place(spot, at: $0) }
+                    .overlay(alignment: mine ? .bottomLeading : .bottomTrailing) {
+                        if e.pinned != nil { PhIcon(Ph.pushPin, size: 12, tint: Ui.faint, fill: true).offset(x: mine ? -18 : 18).padding(.bottom, 6).accessibilityLabel("Pinned") }
+                    }
                     .frame(maxWidth: wide - (showAvatar ? 42 : 0), alignment: mine ? .trailing : .leading)
             }
             if !e.reactions.isEmpty {
@@ -281,6 +292,7 @@ struct ChatBubbleBody: View {
     /// How wide it may be.
     var wide: CGFloat
     var on: ChatHandlers
+    @Environment(\.chatTheme) private var theme
 
     private var mine: Bool { e.mine }
 
@@ -293,9 +305,13 @@ struct ChatBubbleBody: View {
                 }
                 .padding(.horizontal, 4)
             }
-            if let r = e.reply { ChatQuote(from: r.from.label, text: r.text, gone: r.gone, mine: mine, wide: min(wide, 300)) }
+            if let r = e.reply {
+                ChatQuote(from: r.from.label, text: r.text, gone: r.gone, mine: mine, wide: min(wide, 300))
+                    .onTapGesture { if !r.gone { Feel.tick(); on.goTo(r.id) } }
+                    .accessibilityHint(r.gone ? "" : "Goes to it")
+            }
             ForEach(Array(e.attachments.enumerated()), id: \.offset) { _, a in
-                ChatAttachmentView(a: a, mine: mine, on: on, wide: wide)
+                ChatAttachmentView(a: Access.shared.shown(a), mine: mine, on: on, wide: wide)
             }
             words
         }
@@ -319,7 +335,7 @@ struct ChatBubbleBody: View {
         } else if ChatInline.emojiOnly(e.text) {
             Text(verbatim: e.text.trimmingCharacters(in: .whitespacesAndNewlines)).font(.system(size: 44)).padding(.vertical, 2)
         } else {
-            let colors = ChatBubbleColors.of(e, silicon: silicon)
+            let colors = ChatBubbleColors.of(e, silicon: silicon, theme: theme)
             // Briefcase links among the words: each also as its card, under them, once Beetle has said what it is.
             let cases = OpenLinks.briefcaseLinks(in: e.text)
             ChatRichText(text: e.text, markdown: ChatActs.marked(e), ink: colors.ink, mine: mine, names: names, emojis: e.emojiPictures)
@@ -749,7 +765,7 @@ struct ChatAttachmentView: View {
 
     var body: some View {
         switch a.kind {
-        case "image", "gif": picture
+        case "image", "gif": if a.sticker != nil { sticker } else { picture }
         case "video": video
         case "audio": ChatAudio(a, mine: mine, working: a.voice && uploading && going)
         case "link": link
@@ -779,10 +795,7 @@ struct ChatAttachmentView: View {
         Button { if !still { on.open(a) } } label: {
             Ui.muted.frame(width: fit.width, height: fit.height)
                 // Lay out the frame with the thread. Only fetch and animate nearby pictures.
-                .onGeometryChange(for: Bool.self) { g in
-                    guard let viewport = g.bounds(of: .scrollView(axis: .vertical)) else { return true }
-                    return viewport.insetBy(dx: 0, dy: -700).intersects(CGRect(origin: .zero, size: g.size))
-                } action: { near = $0 }
+                .background { ChatNear(near: $near) }
                 .overlay {
                     if near { ChatPicture(a: a, preview: a.kind == "gif", pixels: 720, fit: true) }
                 }
@@ -791,7 +804,13 @@ struct ChatAttachmentView: View {
                 .contentShape(Shapes.overlay)
         }
         .buttonStyle(.plain)
+        .dragsOut(a)
         .accessibilityLabel(a.kind == "gif" ? "GIF\(a.name.isBlank ? "" : ": \(a.name)")" : "Photo\(a.name.isBlank ? "" : ": \(a.name)")")
+    }
+
+    /// Its picture as it is: no frame, and nothing to open.
+    private var sticker: some View {
+        ChatPicture(a: a, preview: true, pixels: 420, fit: true).frame(width: 128, height: 128).accessibilityElement().accessibilityLabel(a.sticker?.label ?? "Sticker")
     }
 
     private var video: some View {
@@ -812,6 +831,7 @@ struct ChatAttachmentView: View {
             .contentShape(Shapes.overlay)
         }
         .buttonStyle(.plain)
+        .dragsOut(a)
         .accessibilityLabel("Video\(a.name.isBlank ? "" : ": \(a.name)")")
     }
 
@@ -881,6 +901,7 @@ struct ChatFileCard: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .dragsOut(a)
             .accessibilityLabel("File: \(a.name.isBlank ? "file" : a.name)")
             .accessibilityHint("Opens it")
             if ready && !still { IconBtn(Ph.downloadSimple, "Save or share") { on.share(a) } }

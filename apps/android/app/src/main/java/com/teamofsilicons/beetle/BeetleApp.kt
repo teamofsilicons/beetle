@@ -28,6 +28,7 @@ import com.teamofsilicons.beetle.data.Prefs
 import com.teamofsilicons.beetle.data.Repo
 import com.teamofsilicons.beetle.data.SessionStore
 import com.teamofsilicons.beetle.net.Api
+import com.teamofsilicons.beetle.notify.Here
 import com.teamofsilicons.beetle.notify.Notifier
 import com.teamofsilicons.beetle.phone.Phone
 import com.teamofsilicons.beetle.push.Push
@@ -57,10 +58,17 @@ object Beetle {
         private set
     lateinit var notifier: Notifier
         private set
+    lateinit var here: Here
+        private set
     lateinit var phone: Phone
         private set
     lateinit var calls: Calls
         private set
+    lateinit var computers: com.teamofsilicons.beetle.computers.Computers
+        private set
+
+    /** Which of its windows they use now. */
+    val front = com.teamofsilicons.beetle.notify.Front()
 
     /** Whether the app is on screen now. */
     @Volatile var foreground = false
@@ -76,8 +84,10 @@ object Beetle {
         api = Api(store)
         repo = Repo(api, store, prefs, drafts, scope, kept)
         notifier = Notifier(app)
+        here = Here(app, api, scope)
         phone = Phone(app, api, prefs, scope)
         calls = Calls(app, api, scope)
+        computers = com.teamofsilicons.beetle.computers.Computers(api, prefs, scope)
         Push.init(app)
     }
 
@@ -103,6 +113,8 @@ class BeetleApp : Application(), SingletonImageLoader.Factory {
                     Beetle.repo.startFeed()
                     com.teamofsilicons.beetle.data.DraftSync.resume()
                     Beetle.phone.checkIn()
+                    Beetle.calls.rings.check()
+                    Beetle.computers.changed()
                 }
             }
 
@@ -116,6 +128,10 @@ class BeetleApp : Application(), SingletonImageLoader.Factory {
                 }
             }
         })
+        // Where the carbon is, for Beetle to know which of their devices sounds; and whether the chat
+        // on screen is in front of anyone.
+        Beetle.here.onLooking = Beetle.repo::looking
+        Beetle.here.start()
         Beetle.scope.launch {
             Beetle.api.signedOut.collect {
                 if (Beetle.repo.signedIn) {
@@ -124,6 +140,8 @@ class BeetleApp : Application(), SingletonImageLoader.Factory {
                 }
             }
         }
+        Beetle.calls.rings.watch()
+        Beetle.scope.launch { Beetle.store.signIn.collect { if (it != null && Beetle.foreground) Beetle.calls.rings.ask() } }
         Beetle.scope.launch {
             Beetle.store.signIn.collectLatest { owner ->
                 if (owner == null) { Shortcuts.clear(this@BeetleApp); return@collectLatest }

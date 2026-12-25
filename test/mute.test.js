@@ -89,6 +89,7 @@ test('nothing is muted to begin with: no item says so, and every unread message 
 
 test('PUT /api/rail/<key>/mute: a silicon, a person and a group; the item carries muted: true and the list is told', async () => {
   const told = [];
+  await tick(50);                           // the list’s own refresh from before says so too: not what is counted here
   const stop = rail.watch((carbon) => told.push(carbon));
   const put = (key, body) => routes['PUT /api/rail/:key/mute']({ session: SESSION, params: { key: encodeURIComponent(key) }, body });
   assert.deepEqual(await put('s:scout', { muted: true }), { ok: true, muted: true });

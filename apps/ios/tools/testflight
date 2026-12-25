@@ -9,7 +9,7 @@ K=$(ls ~/.appstoreconnect/private_keys/AuthKey_*.p8 | head -1)
 KID=$(basename "$K" .p8 | sed 's/AuthKey_//')
 ISS=$(cat secrets/asc-issuer)
 xcodegen >/dev/null
-rm -rf build/Beetle.xcarchive build/export
+mkdir -p build; rm -rf build/Beetle.xcarchive build/export
 xcodebuild -project Beetle.xcodeproj -scheme Beetle -configuration Release -destination 'generic/platform=iOS' \
   -archivePath build/Beetle.xcarchive -derivedDataPath build/dd-archive -allowProvisioningUpdates \
   -authenticationKeyPath "$K" -authenticationKeyID "$KID" -authenticationKeyIssuerID "$ISS" -jobs 5 archive > build/archive.log 2>&1

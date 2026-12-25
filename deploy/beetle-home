@@ -22,6 +22,8 @@ Usage, as Beetle's user, through `sudo -n`:
   beetle-home trash USER HOME DIR NAME     moves one of USER's silicon folders to DATA/trash/NAME
   beetle-home release-all                  hands every Home folder back to Beetle's user (rollback)
   beetle-home status                       the Homes and their units, as JSON
+  beetle-home shot                         a browser for one picture of an interface, driven over this
+                                           command's input and output; no network, stopped after 40 s
 
 Settings: /etc/beetle/home.conf (root-owned, NAME=value lines); the defaults are below.
 """
@@ -32,8 +34,9 @@ DEFAULTS = {
     "BEETLE_USER": "ubuntu",
     "DATA": "/var/lib/beetle",
     "APP": "/opt/beetle",
-    # Shared tools, mounted read-only into every Home: the Silicon apps, and what ~/.local/bin holds (agy).
-    "TOOLS": "/home/ubuntu/.apps/bin:/home/ubuntu/.apps/installed:/home/ubuntu/.local/bin",
+    # Shared tools, mounted read-only into every Home: the Silicon apps, what ~/.local/bin holds (agy), and
+    # omni's plugins (omni-plugins.sh), which omni is told of by OMNI_PLUGINS_DIR.
+    "TOOLS": "/home/ubuntu/.apps/bin:/home/ubuntu/.apps/installed:/home/ubuntu/.local/bin:/home/ubuntu/.local/omni-plugins",
     "UID_MIN": "20000",
     "UID_MAX": "36383",                 # 16384 Homes: one /30 each in NET
     "NET": "10.77.0.0/16",
@@ -635,6 +638,7 @@ def run(args):
                          + [os.path.join(t, "silicon", "bin") for t in tools if t.endswith("/installed")]
                          + [os.path.join(path, ".apps", "bin"), os.path.join(path, ".local", "bin"), "/usr/local/bin", "/usr/bin", "/bin"]),
         "PYTHONUNBUFFERED": "1", "BEETLE_HOME_USER": pw.pw_name,
+        **({"OMNI_PLUGINS_DIR": plugins} if (plugins := next((t for t in tools if t.endswith("/omni-plugins")), "")) else {}),
     }
     base_env.update(env)
     sh("systemctl", "reset-failed", unit, check=False, quiet=True)
@@ -655,6 +659,54 @@ def stop(args):
     unit = unit_of(pw.pw_uid, kind, name)
     sh("systemctl", "stop", unit, check=False)
     return {"stopped": unit}
+
+
+# ---------- a browser for one picture (server/interface-shot.js) ----------
+
+BROWSERS = ["/opt/google/chrome/chrome"]
+SHOT_FLAGS = [
+    "--headless=new", "--remote-debugging-pipe", "--disable-gpu", "--disable-dev-shm-usage", "--disable-extensions",
+    "--disable-background-networking", "--disable-component-update", "--disable-default-apps", "--disable-sync",
+    "--disable-domain-reliability", "--disable-breakpad", "--no-first-run", "--no-default-browser-check", "--no-pings",
+    "--mute-audio", "--hide-scrollbars", "--force-color-profile=srgb", "--password-store=basic",
+    "--disable-component-extensions-with-background-pages", "--disable-crash-reporter",
+    "--disable-site-isolation-trials", "--renderer-process-limit=1",
+    "--disable-features=IsolateSandboxedIframes,IsolateOrigins,site-per-process,Translate,OptimizationHints,MediaRouter,"
+    "SpareRendererForSitePerProcess,AudioServiceOutOfProcess,PreloadTopChromeWebUI,WebUIOmniboxPopup,"
+    "WebUIOmniboxAimPopup,InitialWebUI,Glic,TabSearch,ReadAnything",
+    "--host-resolver-rules=MAP * ~NOTFOUND", "--proxy-server=http://127.0.0.1:9", "--proxy-bypass-list=<-loopback>",
+    "--force-webrtc-ip-handling-policy=disable_non_proxied_udp", "--use-mock-keychain", "--user-data-dir=/tmp/shot",
+]
+
+
+def shot():
+    """Becomes a browser that draws what a silicon wrote: as a user made for it and gone after it, with
+    nothing of Beetle's or of any Home in sight and no network at all. Its own sandbox stays on: it needs
+    the kernel's user namespaces, so those (and only those) are not taken away here. It talks over
+    descriptors 3 and 4, which systemd-run does not pass on: a shell joins them to its input and output."""
+    browser = next((b for b in BROWSERS if os.path.exists(b)), None)
+    if not browser:
+        raise Refused("no browser: run deploy/setup-server.sh")
+    props = [
+        "DynamicUser=yes", "PrivateNetwork=yes", "PrivateTmp=yes", "PrivateIPC=yes", "PrivateDevices=yes",
+        "NoNewPrivileges=yes", "CapabilityBoundingSet=", "AmbientCapabilities=", "ProtectSystem=strict", "ProtectHome=yes",
+        "ProtectProc=invisible", "ProtectKernelTunables=no", "ProtectKernelModules=yes", "ProtectKernelLogs=yes",
+        "ProtectControlGroups=yes", "ProtectClock=yes", "ProtectHostname=yes", "RestrictRealtime=yes",
+        "RestrictAddressFamilies=AF_UNIX AF_NETLINK", "RestrictNamespaces=user pid net",
+        f"InaccessiblePaths=-{C['DATA']} -{C['TMP']} -{C['APP']} -/etc/beetle -/etc/beetle.env -/var/backups -/run/dbus "
+        "-/run/snapd.socket -/run/systemd/transient -/run/netns -/run/log -/var/log -/var/lib/cloud -/run/cloud-init",
+        "MemoryMax=700M", "MemorySwapMax=300M", "CPUQuota=100%", "CPUWeight=20", "TasksMax=256", "Nice=10", "OOMScoreAdjust=800",
+        "RuntimeMaxSec=40", "TimeoutStopSec=3", "SendSIGKILL=yes", "KillMode=control-group", "LimitCORE=0", "UMask=0077",
+    ]
+    if C["STOP_WITH"]:
+        props += [f"StopPropagatedFrom={C['STOP_WITH']}", f"After={C['STOP_WITH']}"]
+    # One name, so a second one can't start while one runs, whoever asks.
+    cmd = ["systemd-run", "--quiet", "--pipe", "--wait", "--collect", "--service-type=exec", "--unit=beetle-shot"]
+    cmd += [f"--property={p}" for p in props]
+    cmd += ["--setenv=HOME=/tmp", "--setenv=LANG=C.UTF-8", "--setenv=PATH=/usr/bin:/bin", "--",
+            "/bin/sh", "-c", 'exec "$@" 3<&0 4>&1 </dev/null >/dev/null', "sh", browser] + SHOT_FLAGS + ["about:blank"]
+    sys.stdout.flush()
+    os.execv("/usr/bin/systemd-run", cmd)
 
 
 def our_units():
@@ -765,6 +817,9 @@ def main(argv):
         verb, args = argv[0], argv[1:]
         if verb == "run":
             run(args)                                       # becomes systemd-run; never returns
+            return 1
+        if verb == "shot" and not args:
+            shot()                                          # the same
             return 1
         if verb == "setup" and not args:
             out = setup()

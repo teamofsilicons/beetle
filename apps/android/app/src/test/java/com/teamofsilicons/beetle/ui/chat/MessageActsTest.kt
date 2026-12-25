@@ -33,6 +33,9 @@ class MessageActsTest {
     @Test fun `what Silicon DM does is only offered for a message it holds`() {
         val plain = listOf(Act.Reply, Act.Copy, Act.Select, Act.Info, Act.Inspect)
         assertEquals(plain, actsFor(mine, dm = false))
+        // Pinning needs a Beetle that has it, and a message Silicon DM holds.
+        assertEquals(listOf(Act.Reply, Act.Copy, Act.Forward, Act.Pin, Act.Edit, Act.Select, Act.Info, Act.Inspect, Act.Delete), actsFor(mine, dm = true, pins = true))
+        assertEquals(plain, actsFor(mine, dm = false, pins = true))
         assertEquals(plain, actsFor(local, dm = true))
         assertEquals(plain, actsFor(mine.copy(code = ""), dm = true))
         assertEquals(emptyList<Act>(), actsFor(Entry(id = "w", role = "silicon"), dm = true))

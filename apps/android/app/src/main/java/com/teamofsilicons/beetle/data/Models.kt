@@ -131,6 +131,7 @@ data class Rail(
     val stale: Boolean = false,
     val partial: Boolean = false,
     val hidden: List<RailItem> = emptyList(),
+    val invitations: List<Invitation>? = null,
 )
 
 @Serializable
@@ -145,6 +146,9 @@ data class Invitation(
     val preview: String? = null,
     val previewAt: String? = null,
     val previewSource: String? = null,
+    /** A stranger's chat waiting for the carbon's word: its conversation, which can be read before it is answered. */
+    val cid: String? = null,
+    val unread: Int = 0,
 ) {
     val requestMessage: String? get() = preview?.takeIf { kind == "request" && it.isNotBlank() }
     val fromHistory: Boolean get() = requestMessage != null && previewSource == "history"
@@ -173,9 +177,14 @@ data class Attachment(
     val ref: String? = null,
     /** A GIF picked to send (Silicon DM's own shape). */
     val gif: Gif? = null,
+    /** One of Silicon DM's stickers: it comes as a `gif`, drawn small and without a frame. */
+    val sticker: Sticker? = null,
     /** Only on this phone: a file still uploading or a picture shown before it is sent. */
     val local: String? = null,
 )
+
+@Serializable
+data class Sticker(val id: String = "", val pack: String = "", val emoji: String = "")
 
 @Serializable
 data class Gif(
@@ -227,11 +236,17 @@ data class Entry(
     val reactions: List<Reaction> = emptyList(),
     /** The sender's own emoji this message's words name as ":name:": drawn as their pictures. */
     val emojis: List<CustomEmoji> = emptyList(),
+    /** Pinned for everyone in the chat, and when. */
+    val pinned: Pinned? = null,
 ) {
     val mine: Boolean get() = role == "user"
     val bubbly: Boolean get() = (role == "user" || role == "other" || role == "silicon") && (text.isNotBlank() || attachments.isNotEmpty())
     val errorText: String? get() = error?.let { runCatching { (it as kotlinx.serialization.json.JsonPrimitive).content }.getOrNull() }?.takeIf { it.isNotBlank() && it != "true" }
 }
+
+/** A message pinned in its chat. Silicon DM doesn't say who pinned it, so [by] is null and no name is shown. */
+@Serializable
+data class Pinned(val by: Who? = null, val at: String? = null)
 
 /**
  * An emoji a message was given: by [count] people ([names], and [who] with their faces, earliest
@@ -279,11 +294,13 @@ data class SiliconStatus(
     val lastError: String? = null,
     /** Where its work can be watched live, when it shows it. */
     val streamUrl: String? = null,
+    /** Where everyone can see when it is at work, and no more than that. */
+    val activityUrl: String? = null,
 )
 
 /** One mind of a silicon: what it runs on ([model]: a kind of work, or a model's address) and what it came with. */
 @Serializable
-data class Isi(val name: String = "", val model: String? = null, val baseModel: String? = null)
+data class Isi(val name: String = "", val model: String? = null, val baseModel: String? = null, val modelOptions: ModelOptions? = null)
 
 @Serializable
 data class Gene(val ref: String = "")
@@ -337,7 +354,9 @@ data class ChatInfo(
 )
 
 @Serializable
-data class Features(val dm: Boolean = false, val gifs: Boolean = false, val transcripts: Boolean = false, val people: Boolean = false, val maxBytes: Long = 25L * 1024 * 1024)
+data class Features(val dm: Boolean = false, val gifs: Boolean = false, val transcripts: Boolean = false, val people: Boolean = false, val maxBytes: Long = 25L * 1024 * 1024,
+    /** What this Beetle can do beyond that; one it doesn't name is not there yet, and is not shown. */
+    val pins: Boolean = false, val shared: Boolean = false, val search: Boolean = false, val contacts: Boolean = false, val stickers: Boolean = false, val briefcase: Boolean = false)
 
 @Serializable
 data class PeopleFound(val items: List<Who> = emptyList(), val stale: Boolean = false)
@@ -409,7 +428,11 @@ data class RingAccount(
 }
 
 @Serializable
-data class RingParticipant(val account: RingAccount = RingAccount(), val state: String = "", val representative: JsonElement? = null)
+data class RingParticipant(
+    val account: RingAccount = RingAccount(), val state: String = "", val representative: JsonElement? = null,
+    /** Who this is in the call's room: whose camera a picture comes from. */
+    @SerialName("media_identity") val mediaIdentity: String? = null,
+)
 
 @Serializable
 data class RingInvitation(
@@ -430,10 +453,19 @@ data class RingCall(
     @SerialName("created_by") val createdBy: RingAccount? = null,
     val participants: List<RingParticipant> = emptyList(),
     val invitations: List<RingInvitation> = emptyList(),
+    /** It is a video call. Null from a Ring that has no video: nothing about cameras is offered then. */
+    val video: Boolean? = null,
 )
 
 @Serializable
-data class PlacedCall(val call: RingCall = RingCall(), val invitation: RingInvitation? = null, val media: MediaGrant? = null, val notRung: List<Who> = emptyList())
+data class PlacedCall(
+    val call: RingCall = RingCall(), val invitation: RingInvitation? = null, val media: MediaGrant? = null, val notRung: List<Who> = emptyList(),
+    val handoff: Handoff? = null,
+)
+
+/** How the call was on the device it came from: it goes on here the same way. */
+@Serializable
+data class Handoff(val from: OnDevice? = null, val muted: Boolean = false, val camera: Boolean = false)
 
 @Serializable
 data class TranscriptEntry(val seq: Long = 0, val kind: String = "", val text: String = "", val actor: RingAccount? = null)
@@ -448,7 +480,7 @@ data class TranscriptPage(val items: List<TranscriptEntry> = emptyList(), @Seria
 data class MediaAgain(val media: MediaGrant? = null)
 
 @Serializable
-data class CallAvailable(val id: String? = null, val available: Boolean = false, val ringUrl: String? = null)
+data class CallAvailable(val id: String? = null, val available: Boolean = false, val ringUrl: String? = null, val video: Boolean = false)
 
 /** A call ringing this carbon, as Beetle's feed says it (server/ringing.js). */
 @Serializable
@@ -459,7 +491,41 @@ data class Ringing(
     val from: Who = Who(),
     val group: Boolean = false,
     val others: List<Who> = emptyList(),
+    val video: Boolean? = null,
 )
+
+/** A call they are on, on whichever of their devices (server/oncall.js). [client] is the Beetle that has it, null when that is not known, or it is in Silicon Ring's own app. */
+@Serializable
+data class OnCall(
+    val ringid: String = "", val state: String = "", val with: Who = Who(), val group: Boolean = false, val count: Int = 0,
+    val device: OnDevice? = null, val client: String? = null,
+    /** It is on this very install: Beetle started again while it went on. */
+    val here: Boolean = false,
+    val video: Boolean? = null,
+)
+
+/** One of their devices, as a call says it. [app]: "Beetle", or "Ring" for Silicon Ring's own app. */
+@Serializable
+data class OnDevice(val name: String? = null, val platform: String? = null, val id: String? = null, val app: String? = null)
+
+/** A call they are on, sent from one of their devices to another: nothing moves until that one takes it. */
+@Serializable
+data class CallOffer(
+    val ringid: String = "", val with: Who = Who(), val group: Boolean = false, val count: Int = 0, val video: Boolean? = null,
+    val from: OnDevice? = null, val to: OnDevice? = null, @SerialName("expires_in_ms") val expiresInMs: Long? = null,
+)
+
+@Serializable
+data class CallOffered(val offer: CallOffer = CallOffer())
+
+/** A device of theirs a call can be sent to. */
+@Serializable
+data class CallDevice(
+    val id: String = "", val name: String? = null, val platform: String? = null, val app: String? = null, val online: Boolean = false, val reachable: Boolean = false,
+)
+
+@Serializable
+data class CallDevices(val devices: List<CallDevice> = emptyList())
 
 // ---------- phone tools ----------
 
@@ -485,7 +551,35 @@ data class RuleWhen(
     val within: Double? = null,
     /** Minutes before the same rule may fire again. */
     val again: Double? = null,
-)
+    /** The map's own tags for [what], when the silicon named them. */
+    val tags: List<String> = emptyList(),
+    /** Only those next to something: a flower shop by a river. */
+    val beside: Beside? = null,
+    /** Several conditions put together (phone/Conditions.kt works them out): all of these, any of these, not this. */
+    val all: List<RuleWhen> = emptyList(),
+    val any: List<RuleWhen> = emptyList(),
+    val not: RuleWhen? = null,
+    /** For a part of the day ("between"). */
+    val from: String? = null,
+    val to: String? = null,
+    /** For the battery, or a signal that is a number. */
+    val below: Double? = null,
+    val above: Double? = null,
+    /** Charging or not. */
+    val on: Boolean? = null,
+    /** An app or a signal, by name; [installed] for the one, [wanted] what the other should be. */
+    val name: String? = null,
+    val installed: Boolean? = null,
+    @SerialName("is") val wanted: kotlinx.serialization.json.JsonElement? = null,
+) {
+    /** "all", "any" or "not" when it is made of others ([parts]); null for a single condition. */
+    val group: String? get() = when { all.isNotEmpty() -> "all"; any.isNotEmpty() -> "any"; not != null -> "not"; else -> null }
+    val parts: List<RuleWhen> get() = all.ifEmpty { any.ifEmpty { listOfNotNull(not) } }
+}
+
+/** What has to be next to a kind of place, and how near to it, in metres. */
+@Serializable
+data class Beside(val what: String = "", val tags: List<String> = emptyList(), val within: Double? = null)
 
 @Serializable
 data class RuleNotify(val title: String = "", val text: String = "")
@@ -503,6 +597,12 @@ data class Rule(
     val paused: Boolean = false,
     @SerialName("created_at") val createdAt: String? = null,
     @SerialName("fired_at") val firedAt: String? = null,
+    /** Beetle's own sentence for what it waits for, a title for it, and the silicon whose it is, with its face. */
+    val says: String? = null,
+    val title: String? = null,
+    val who: Who? = null,
+    /** The device it was set for, as Beetle names it; null for their phones. */
+    val target: String? = null,
 )
 
 @Serializable
@@ -533,7 +633,19 @@ data class PhoneCap(
 
 /** A silicon asks to use parts of the phone ([caps]), with its reason ([why]); waiting for the carbon's answer. */
 @Serializable
-data class AccessRequest(val id: String = "", val handle: String = "", val silicon: Who? = null, val caps: List<String> = emptyList(), val why: String = "", val at: String? = null)
+data class AccessRequest(
+    val id: String = "", val handle: String = "", val silicon: Who? = null, val caps: List<String> = emptyList(), val why: String = "", val at: String? = null,
+    /** The request as one sentence, Beetle's own. */
+    val says: String? = null,
+    /** The parts that can only be allowed at the computer they are of. */
+    @SerialName("only_there") val onlyThere: List<String> = emptyList(),
+    /** The phone or computer it is about. */
+    val source: DeviceRef? = null,
+)
+
+/** One of the carbon's phones or computers, by the name silicons know it by. */
+@Serializable
+data class DeviceRef(val id: String = "", val name: String = "", val kind: String = "", val platform: String? = null)
 
 @Serializable
 data class PhoneState(
@@ -545,6 +657,8 @@ data class PhoneState(
     val push: Boolean = false,
     /** The parts of the phone, and who each is open to. Empty from a Beetle that has one switch per silicon. */
     val caps: List<PhoneCap> = emptyList(),
+    /** Every part of all their devices, a computer's own among them. Empty from a Beetle before it sent them. */
+    @SerialName("all_caps") val allCaps: List<PhoneCap> = emptyList(),
     /** What silicons asked for and the carbon has not answered yet, oldest first. */
     val requests: List<AccessRequest> = emptyList(),
     /**
@@ -552,6 +666,33 @@ data class PhoneState(
      * widget's key. Null from a Beetle that knows no spots.
      */
     val spots: Map<String, String>? = null,
+    /** Every phone and computer Beetle is on, with who may use what of each. */
+    val devices: List<Device> = emptyList(),
+    /** Whether their phones stay quiet while they are at a computer. Null from a Beetle that can't tell. */
+    val attention: Attention? = null,
+) {
+    /** What Beetle calls this phone. */
+    val here: String? get() = devices.firstOrNull { it.here }?.id
+}
+
+/** [phone]: `waits` while they use another device, or `always` hears of everything at once. */
+@Serializable
+data class Attention(val phone: String = "waits")
+
+/** A phone or computer of the carbon's: [caps] are the parts it has, each on, ask or denied in its system's settings (null: nothing to turn on). */
+@Serializable
+data class Device(
+    val id: String = "", val name: String = "", val kind: String = "", val platform: String = "", val computer: Boolean = false, @SerialName("this") val here: Boolean = false,
+    /** Turned off for every silicon at once. */
+    val off: Boolean = false,
+    val online: Boolean = false, @SerialName("seen_at") val seenAt: String? = null, val battery: Double? = null, val charging: Boolean? = null,
+    val caps: Map<String, String?> = emptyMap(),
+    /** Per silicon and part, what was said for this device alone. */
+    val access: Map<String, Map<String, String>> = emptyMap(),
+    /** Per silicon and part, how it stands on this very device, all said and done. Empty from a Beetle before it sent them. */
+    val marks: Map<String, Map<String, String>> = emptyMap(),
+    /** A command there that waits for a tap may be answered on this phone. */
+    @SerialName("phone_asks") val phoneAsks: Boolean = false,
 )
 
 /** What Beetle answers a phone that told its spots. */
@@ -641,7 +782,14 @@ data class InboxItem(
     val caps: List<String> = emptyList(),
     /** For setup: the phone that already took care of it (this one does nothing then), or null. */
     val device: String? = null,
+    /** For action: what a silicon wants done with a [part] of this phone (phone/Parts.kt). */
+    val part: String? = null,
+    val action: String? = null,
+    val args: kotlinx.serialization.json.JsonObject? = null,
+    val why: String? = null,
     val at: String? = null,
+    /** What they answered, here or on another device. */
+    val answered: kotlinx.serialization.json.JsonObject? = null,
 )
 
 /** An alarm ([time], HH:MM, on [days] or the next one) or a timer ([timer] seconds) for the phone's clock. */

@@ -49,8 +49,16 @@ struct InfoScreen: View {
     @State private var picturing = false
     @State private var choosingAvatar = false
     @State private var avatarSeed = ""
+    /// What a silicon added to this chat, to put it back to Beetle's own look.
+    @State private var added: ChatStandard
+    /// What few people change is shown.
+    @State private var deep = false
+    @State private var clearing = false
 
-    init(key: String) { self.key = key }
+    init(key: String) {
+        self.key = key
+        _added = State(initialValue: ChatStandard(base: chatPath(key)))
+    }
 
     private var item: RailItem? { repo.item(key) }
     private var silicon: Bool { key.hasPrefix("s:") }
@@ -83,11 +91,14 @@ struct InfoScreen: View {
                     Text(about).type(Txt.body.color(Ui.secondary)).multilineTextAlignment(.center).padding(.top, 14).padding(.horizontal, 10)
                 }
                 if silicon && owner, let spec { SiliconApplyBar(spec: spec).padding(.top, 16) }
-                if item != nil { quiet }
+                finds
+                if item != nil, item?.request != true { quiet }
+                if !group, !owner, repo.features.contacts, who.id.contains(":") { ContactCard(who: who) }
                 if silicon && owner && spec?.stage == "deployed" { running }
                 if silicon && owner { about }
                 if silicon && owner { phoneTools }
                 if group { people }
+                if !added.now.isEmpty { interface }
                 if silicon && owner { removal }
             }
             .padding(.horizontal, 14).padding(.bottom, 32)
@@ -98,6 +109,14 @@ struct InfoScreen: View {
         .navigationTitle(silicon ? "Silicon" : group ? "Group" : "Chat")
         .navigationBarTitleDisplayMode(.inline)
         .task(id: key) { await load() }
+        .task(id: key) { await Beetle.calls.askVideo(key) }
+        .task(id: key) { await added.load() }
+        .beetleSheet(isPresented: $clearing) {
+            AskSheet(icon: Ph.eraser, title: "Back to Beetle's own look?", text: group ? "The buttons, panels and colours added to this group go, for everyone in it." : "The buttons, panels and colours \(name) added to this chat go. It can make them again.", yes: "Clear", onYes: {
+                clearing = false
+                Task { await added.reset() }
+            }, onNo: { clearing = false })
+        }
         // A link may put another page on top (something shared from another app): the sheet goes with this page.
         .onDisappear { share = false }
         .beetleSheet(isPresented: $share) {
@@ -217,6 +236,12 @@ struct InfoScreen: View {
                 Feel.tap()
                 Beetle.calls.place(key: key, title: name, who: who, group: group)
             }
+            if Beetle.calls.videoChats.contains(key) {
+                Btn("Video", look: .secondary, icon: Ph.videoCamera) {
+                    Feel.tap()
+                    Beetle.calls.place(key: key, title: name, who: who, group: group, video: true)
+                }
+            }
             if silicon && owner {
                 Btn("Share", look: .secondary, icon: Ph.userPlus) { share = true }
             }
@@ -243,6 +268,19 @@ struct InfoScreen: View {
         }
     }
 
+    /// What was shared here, what is pinned, and finding a message: as far as this Beetle has them.
+    @ViewBuilder private var finds: some View {
+        let f = repo.features
+        if f.shared || f.search || f.pins {
+            Card {
+                if f.search { ListRow("Search", icon: Ph.magnifyingGlass, chevron: true, divider: f.shared || f.pins, action: { Beetle.nav.go(.search(key)) }) }
+                if f.shared { ListRow("Shared files", icon: Ph.images, chevron: true, divider: f.pins, action: { Beetle.nav.go(.shared(key)) }) }
+                if f.pins { ListRow("Pinned messages", icon: Ph.pushPin, chevron: true, divider: false, action: { Beetle.nav.go(.pins(key)) }) }
+            }
+            .padding(.top, 16)
+        }
+    }
+
     /// Mute, for any chat in the list: shown the moment it is flipped (Repo.mute puts it back if refused).
     @ViewBuilder private var quiet: some View {
         let muted = item?.muted == true
@@ -262,8 +300,14 @@ struct InfoScreen: View {
                 ListRow("Name and about", detail: spec.description?.nilIfBlank ?? "What it is called, and what it is for", icon: Ph.identificationCard, chevron: true, action: { naming = true })
                 ListRow("Models", detail: models(spec), icon: Ph.brain, chevron: true, action: { Beetle.nav.go(.siliconModels(handle)) })
                 ListRow("Apps", detail: apps(spec), icon: Ph.squaresFour, chevron: true, action: { Beetle.nav.go(.siliconApps(handle)) })
+                ListRow("Advanced", icon: Ph.slidersHorizontal, divider: deep, action: { withAnimation(.snappy(duration: 0.25)) { deep.toggle() } }, trailing: {
+                    PhIcon(Ph.caretDown, size: 16, tint: Ui.faint).rotationEffect(.degrees(deep ? 180 : 0))
+                })
+                if deep {
+                ListRow("Prompts and DNA", detail: "What each of its minds is told", icon: Ph.dna, chevron: true, action: { Beetle.nav.go(.siliconMinds(handle)) })
                 ListRow("Logs", detail: "Everything it has logged", icon: Ph.terminalWindow, chevron: true, action: { Beetle.nav.go(.logs(handle)) })
                 ListRow("Details", detail: "What it is made from, and its files", icon: Ph.info, chevron: true, divider: false, action: { Beetle.nav.go(.siliconDetails(handle)) })
+                }
             }
         }
     }
@@ -277,6 +321,14 @@ struct InfoScreen: View {
     private func apps(_ s: SiliconSpec) -> String {
         let all = SiliconWords.allApps(s.raw).map(SiliconWords.app)
         return all.isEmpty ? "None yet" : all.count > 4 ? all.prefix(4).joined(separator: ", ") + " and \(all.count - 4) more" : all.joined(separator: ", ")
+    }
+
+    /// The way back from what a silicon added to the chat, whatever it hid there.
+    @ViewBuilder private var interface: some View {
+        SectionLabel("Interface")
+        Card {
+            ListRow("Clear what was added", detail: group ? "Buttons, panels and colours, for everyone here" : "Buttons, panels and colours \(name) made", icon: Ph.eraser, divider: false, action: { clearing = true })
+        }
     }
 
     @ViewBuilder private var removal: some View {

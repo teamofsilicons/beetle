@@ -39,7 +39,8 @@ const dm = http.createServer((req, res) => {
 });
 
 // ---------- Silicon Ring ----------
-const asked = [];                          // every request: { method, path, key, to, replayed, status }
+const asked = [];                          // every request: { method, path, key, to, video, replayed, status }
+let features = ['video', 'handoff'];
 const calls = new Map();                   // ringid -> call
 const kept = new Map();                    // `${method} ${path} ${key}` -> { body, status, answer }
 const UNKNOWN = new Set(['c:nobody']);     // no such account: 404
@@ -54,12 +55,13 @@ const ring = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://ring.test');
   const key = req.headers['idempotency-key'] || null;
   const send = (status, answer, replayed = false) => {
-    asked.push({ method: req.method, path: url.pathname, key, to: body.to, replayed, status });
+    asked.push({ method: req.method, path: url.pathname, key, to: body.to, ...('video' in body ? { video: body.video } : {}), replayed, status });
     res.writeHead(status, { 'Content-Type': 'application/json', ...(replayed ? { 'Idempotent-Replayed': 'true' } : {}) });
     res.end(JSON.stringify(answer));
   };
   const fail = (status, code, message) => send(status, { error: { code, message, hint: null, retryable: false, details: {} } });
   if (req.headers.authorization !== 'Bearer stand-in-ring-token') return fail(401, 'unauthenticated', 'No.');
+  if (url.pathname === '/v1/meta') return send(200, { version: '1.1.0', features });
   const scope = key && `${req.method} ${url.pathname} ${key}`;
   if (scope && kept.has(scope)) {
     const k = kept.get(scope);
@@ -96,6 +98,7 @@ const ring = http.createServer(async (req, res) => {
 
 let route;
 let stop;
+let run;                                   // any of the routes: run('GET /api/chats/:cid/call', params, body)
 let data = '';
 before(async () => {
   await new Promise((done) => { dm.listen(0, '127.0.0.1', done); });
@@ -109,6 +112,7 @@ before(async () => {
   });
   const routes = new Map();
   (await import('../server/routes-chat.js')).default((method, pattern, handler) => routes.set(`${method} ${pattern}`, handler));
+  run = (name, params, body = {}) => routes.get(name)({ params, session: SESSION, body, query: {} });
   const handler = routes.get('POST /api/chats/:cid/call');
   route = (cid, body = {}) => handler({ params: { cid: encodeURIComponent(cid) }, session: SESSION, body, query: {} });
   const stopper = routes.get('POST /api/chats/:cid/call/stop');
@@ -196,7 +200,8 @@ test('hung up while a group call is placed: nobody more is rung, and the call is
   try {
     const at = asked.length;
     const placing = route('g:big', { key: `${KEY}-big` });
-    await new Promise((r) => { setTimeout(r, 100); });
+    // Once the call stands and its first invitations are on their way, however slow the computer is.
+    for (let i = 0; i < 400 && !since(at).some((x) => x.path.endsWith('/invite')); i++) await new Promise((r) => { setTimeout(r, 5); });
     assert.deepEqual(await stop('g:big', { key: `${KEY}-big` }), { ok: true });
     const placed = await placing;
     const asks = since(at);
@@ -218,4 +223,36 @@ test('a key Ring would refuse is not sent', async () => {
   const at = asked.length;
   await route('c:ana::c:dev', { key: 'short' });
   assert.equal(since(at)[0].key, null);
+});
+
+test('a video call: where Ring has video and there is a person to see, and nowhere else', async () => {
+  const placed = (at) => since(at).filter((a) => a.path !== '/v1/meta').map((a) => [a.path.replace(/ring_\d+/, ''), a.to, a.video]);
+  const can = async (cid) => (await run('GET /api/chats/:cid/call', { cid: encodeURIComponent(cid) })).video;
+  const real = Date.now;
+  let ahead = 0;
+  Date.now = () => real() + ahead;
+  try {
+    // An older Ring: nothing about video, and one asked for all the same is a call with sound.
+    features = undefined;
+    let at = asked.length;
+    assert.equal('video' in await run('GET /api/chats/:cid/call', { cid: 'c%3Aana%3A%3Ac%3Adev' }), false);
+    await route('c:ana::c:dev', { key: `${KEY}-v0`, video: true });
+    assert.deepEqual(placed(at), [['/v1/calls', 'c:ana', undefined]]);
+    features = ['video', 'handoff'];
+    ahead = 11 * 60000;
+    assert.deepEqual([await can('c:ana::c:dev'), await can('g:team'), await can('g:bots'), await can('c:dev::si:scout')], [true, true, undefined, undefined]);
+    at = asked.length;
+    await route('c:ana::c:dev', { key: `${KEY}-v1`, video: true });
+    await route('c:ana::c:dev', { key: `${KEY}-v2` });
+    assert.deepEqual(placed(at), [['/v1/calls', 'c:ana', true], ['/v1/calls', 'c:ana', undefined]]);
+    // A group: Ring hears it once, of the call.
+    at = asked.length;
+    await route('g:team', { key: `${KEY}-v3`, video: true });
+    assert.deepEqual(placed(at).slice(0, 1), [['/v1/calls', 'c:ana', true]]);
+    assert.ok(placed(at).slice(1).every(([, , video]) => video === undefined));
+    // Silicons can't see: refused before anyone is rung.
+    at = asked.length;
+    for (const cid of ['c:dev::si:scout', 'g:bots']) await assert.rejects(route(cid, { key: `${KEY}-v4`, video: true }), (e) => e.status === 400 && /can’t see video/.test(e.message));
+    assert.deepEqual(placed(at), []);
+  } finally { Date.now = real; }
 });

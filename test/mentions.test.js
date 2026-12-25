@@ -1,4 +1,5 @@
-// A mention is written "@<id>" and shown as a name: in the chat list too, never as the id.
+// A mention is written "@<id>" and shown by the name the reader knows them by (one they saved, one of
+// their silicons, their own), else the id: in the chat list too. Saved names: finds.test.js.
 // Run from the project folder: node --test test/
 //
 // No network and nothing written to data/: the signing key is made in a folder of its own.
@@ -23,17 +24,17 @@ before(async () => {
 });
 after(() => { fs.rmSync(data, { recursive: true, force: true }); });
 
-test('the chat list names whoever a message mentions, from the chat\'s people, else by their handle', () => {
+test('the chat list shows a mention as the name the carbon knows, else the id', () => {
   const people = [ME, ANA, BO, NOVA];
   const last = (message, sender = ANA) => social.lastOf({ message, sender, created_at: '2026-12-08T10:00:00Z' }, SESSION, people).text;
-  assert.equal(last('@c:bo can you check?'), '@Bo Chen can you check?');
-  assert.equal(last('thanks (@si:nova) and @c:dev, see @c:zed.'), 'thanks (@Nova) and @Dev Carbon, see @zed.');
-  assert.equal(last('**Done**, @c:ana', NOVA), 'Done, @Ana Ruiz');
+  assert.equal(last('@c:bo can you check?'), '@c:bo can you check?');
+  assert.equal(last('thanks (@si:nova) and @c:dev, see @c:zed.'), 'thanks (@si:nova) and @Dev Carbon, see @c:zed.');
+  assert.equal(last('**Done**, @c:ana', NOVA), 'Done, @c:ana');
   assert.equal(last('mail ana@c:ana.dev or @C:ANA'), 'mail ana@c:ana.dev or @C:ANA');       // not mentions
-  assert.equal(social.lastOf({ message: '@c:bo hi', sender: ANA }, SESSION).text, '@bo hi');   // nobody to name them by
+  assert.equal(social.lastOf({ message: '@c:bo hi', sender: ANA }, SESSION).text, '@c:bo hi');
 });
 
-test('a whole chat read from DM names them in its last line', () => {
+test('a whole chat read from DM shows it the same in its last line', () => {
   const c = { id: 'g:launch', group: { name: 'Launch' }, participants: [ME, ANA, BO], last_message: { message: 'ping @c:bo', sender: ANA, created_at: '2026-12-08T10:00:00Z' } };
-  assert.equal(social.chatOf(c, SESSION).last.text, 'ping @Bo Chen');
+  assert.equal(social.chatOf(c, SESSION).last.text, 'ping @c:bo');
 });

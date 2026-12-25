@@ -52,6 +52,14 @@ enum When {
     /// To the second, with the time as it was written: for looking into a message.
     static func stamp(_ iso: String?) -> String { parse(iso).map { "\(toTheSecond.string(from: $0)) · \(iso ?? "")" } ?? "" }
 
+    private static var monthLine: DateFormatter { formatter("month") { $0.setLocalizedDateFormatFromTemplate("MMMM yyyy") } }
+
+    /// The month a list is grouped by: "This month", or "October 2026".
+    static func month(_ iso: String?) -> String {
+        guard let t = parse(iso) else { return "Earlier" }
+        return Calendar.current.isDate(t, equalTo: Date(), toGranularity: .month) ? "This month" : monthLine.string(from: t)
+    }
+
     static func clock(_ iso: String?) -> String { parse(iso).map { time.string(from: $0) } ?? "" }
 
     /// The line between days in a chat: "Today", "Yesterday", or the date.

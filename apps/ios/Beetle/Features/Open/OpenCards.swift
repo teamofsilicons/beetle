@@ -39,8 +39,7 @@ final class OpenCards {
 enum Open {
     /// The page in front, whatever is presented over the app.
     static func top() -> UIViewController? {
-        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        guard var top = scenes.flatMap(\.windows).first(where: \.isKeyWindow)?.rootViewController else { return nil }
+        guard var top = Windows.keyWindow?.rootViewController else { return nil }
         while let next = top.presentedViewController, !next.isBeingDismissed { top = next }
         return top
     }
@@ -48,6 +47,8 @@ enum Open {
     /// A link was tapped. One Beetle may open itself is asked about first (it is quick, and kept);
     /// anything else goes to the browser sheet as before.
     static func link(_ url: URL) {
+        // In an app this sign-in can't use: its own website.
+        guard Access.shared.opens(url) else { Access.shared.link(url); return }
         guard OpenLinks.wants(url, base: Beetle.api.base) else { ChatText.browser(url); return }
         if let c = OpenCards.shared.card(url) { follow(c, url); return }
         Task {
@@ -57,6 +58,11 @@ enum Open {
 
     /// Where a card leads: the sheet, a chat here, or out to the browser.
     static func follow(_ c: OpenCard, _ url: URL) {
+        if c.access != nil || c.needs != nil {
+            // Beetle knows better than what was last read of the sign-in's apps.
+            Task { await Access.shared.load(now: true); Access.shared.link(url) }
+            return
+        }
         switch c.how {
         case "viewer", "window":
             OpenSheet.show(.link(c.web.isEmpty ? url.absoluteString : c.web))
@@ -73,11 +79,9 @@ enum Open {
 
     /// That chat, with every sheet over the app put away first.
     static func chat(_ key: String) {
-        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        if let root = scenes.flatMap(\.windows).first(where: \.isKeyWindow)?.rootViewController, root.presentedViewController != nil {
-            root.dismiss(animated: true)
-        }
+        if let root = Windows.keyWindow?.rootViewController, root.presentedViewController != nil { root.dismiss(animated: true) }
         if let item = Beetle.repo.item(key), item.unfinished { Beetle.nav.openSilicon(key, unfinished: true) } else { Beetle.nav.openChat(key) }
+        Windows.bring()
     }
 }
 
@@ -93,7 +97,7 @@ struct OpenCardView<Plain: View>: View {
             if let c = OpenCards.shared.card(url), c.drawn { OpenCardFace(card: c, wide: wide) { Open.follow(c, url) } } else { plain() }
         }
         .task(id: url) {
-            if OpenLinks.wants(url, base: Beetle.api.base) { _ = await OpenCards.shared.ask(url) }
+            if Access.shared.opens(url), OpenLinks.wants(url, base: Beetle.api.base) { _ = await OpenCards.shared.ask(url) }
         }
     }
 }

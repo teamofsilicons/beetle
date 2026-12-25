@@ -1,0 +1,1 @@
+(() => { if (window !== window.top || location.origin !== "https://beetle.test") return; const to = window.chrome.webview; Object.defineProperty(window, 'BeetleOpen', { value: Object.freeze({ postMessage: (said) => to.postMessage(String(said)) }) }); })();

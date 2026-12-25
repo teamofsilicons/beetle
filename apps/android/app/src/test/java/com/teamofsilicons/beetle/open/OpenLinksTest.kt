@@ -41,13 +41,23 @@ class OpenLinksTest {
     @Test fun `the services, files by their ending, calls and chats here open inside Beetle`() {
         for (l in listOf(
             "https://briefcase.teamofsilicons.com/c:dev/Plans/report.pdf", "https://write.teamofsilicons.com/d/d_plan2026", "https://calc.teamofsilicons.com/s/k3j9xq2mpa7d",
-            "https://present.teamofsilicons.com/decks/dk7Hq2mP9xRt", "https://dm.teamofsilicons.com/c/xyz", "https://ring.teamofsilicons.com/call?id=abc123",
+            "https://dm.teamofsilicons.com/c/xyz", "https://ring.teamofsilicons.com/call?id=abc123",
             "https://example.com/files/a.pdf", "http://example.com/a/b/data.csv?x=1", "$base/#/s/pebble", "$base/#/c/c%3Aana%3A%3Ac%3Adev",
         )) assertTrue(l, OpenLinks.opensHere(l, base))
         for (l in listOf(
             "https://example.com/about", "https://example.com/index.html", "https://example.com/a.php?x=1", "https://example.com", "https://briefcase.teamofsilicons.com/",
             "https://ring.teamofsilicons.com/", "$base/", "$base/api/media?u=abc", "mailto:a@example.com", "file:///sdcard/a.pdf", "https://evil.example/?u=https://write.teamofsilicons.com/d/x",
         )) assertFalse(l, OpenLinks.opensHere(l, base))
+    }
+
+    @Test fun `a Present link is left to its website, like any other page, and a deck in a file still opens here`() {
+        for (l in listOf("https://present.teamofsilicons.com/decks/dk7Hq2mP9xRt", "https://present.teamofsilicons.com/decks/dk7Hq2mP9xRt/present?slide=2", "https://present.teamofsilicons.com/p/live12345678")) {
+            assertFalse(l, OpenLinks.opensHere(l, base))
+            assertNull(l, Apps.appOf(l))
+        }
+        assertFalse("present" in Apps.VIEWED)
+        assertTrue(OpenLinks.opensHere("https://briefcase.teamofsilicons.com/c:dev/Talks/deck.pptx", base))
+        assertTrue(OpenLinks.opensHere("https://example.com/talks/deck.pptx", base))
     }
 
     @Test fun `a Briefcase link is told from the others`() {
@@ -140,9 +150,8 @@ class OpenLinksTest {
         assertTrue(c.inSheet)
         assertTrue(c.drawn)
         assertNull(c.thumb)
-        val deck = card("""{"kind":"present","what":"doc","how":"window","web":"https://present.teamofsilicons.com/decks/dk7","site":"Present","icon":"presentation-chart","title":"Quarterly review","sub":"Present · Dev","thumb":"/api/open/doc/asset?u=x&a=first:640","missing":true}""")
-        assertTrue(deck.inSheet)
-        assertEquals("/api/open/doc/asset?u=x&a=first:640", deck.thumb)
+        val sheet = card("""{"kind":"calc","what":"doc","how":"window","web":"https://calc.teamofsilicons.com/s/k3j9xq2mpa7d","site":"Calc","icon":"table","title":"Budget","sub":"Calc · Dev","missing":true}""")
+        assertTrue(sheet.inSheet)
         val page = card("""{"kind":"page","how":"web","web":"https://example.com/about","icon":"link","title":"example.com","sub":"example.com"}""")
         assertFalse(page.inSheet)
         assertFalse(page.drawn)

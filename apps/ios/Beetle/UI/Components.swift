@@ -10,10 +10,12 @@ struct Btn: View {
     var busy = false
     var big = false
     var stretch = false
+    /// A colour of its own in place of the look's: a chat's, say.
+    var ground: Color?
     var action: () -> Void
 
-    init(_ text: String, look: Look = .primary, icon: String? = nil, busy: Bool = false, big: Bool = false, stretch: Bool = false, action: @escaping () -> Void) {
-        self.text = text; self.look = look; self.icon = icon; self.busy = busy; self.big = big; self.stretch = stretch; self.action = action
+    init(_ text: String, look: Look = .primary, icon: String? = nil, busy: Bool = false, big: Bool = false, stretch: Bool = false, ground: Color? = nil, action: @escaping () -> Void) {
+        self.text = text; self.look = look; self.icon = icon; self.busy = busy; self.big = big; self.stretch = stretch; self.ground = ground; self.action = action
     }
 
     var body: some View {
@@ -27,10 +29,11 @@ struct Btn: View {
             .padding(.horizontal, 16).padding(.vertical, 8)
             .frame(maxWidth: stretch ? .infinity : nil, minHeight: big ? 50 : 40)
         }
-        .buttonStyle(BtnStyle(look: look))
+        .buttonStyle(BtnStyle(look: look, ground: ground))
     }
 
     private var fg: Color {
+        if let ground { return ChatTheme.on(ground) }
         switch look {
         case .primary, .accent: return .white
         case .secondary, .ghost: return Ui.ink
@@ -41,11 +44,13 @@ struct Btn: View {
 
 private struct BtnStyle: ButtonStyle {
     var look: Look
+    var ground: Color?
     @Environment(\.isEnabled) private var enabled
 
     func makeBody(configuration: Configuration) -> some View {
         let p = configuration.isPressed
         let bg: Color = {
+            if let ground { return ground.opacity(p ? 0.8 : 1) }
             switch look {
             case .primary: return p ? Color(hex: 0x0D0D0D) : Ui.primary
             case .accent: return p ? Ui.accentStrong : Ui.accent
@@ -237,7 +242,7 @@ struct Badge: View {
     var body: some View {
         Text(text).type(Txt.tiny.size(12).color(tone?.ink ?? Ui.secondary))
             .padding(.horizontal, 8).padding(.vertical, 3)
-            .background(tone?.tint ?? Ui.muted, in: Capsule())
+            .background(tone?.tint ?? Ui.muted, in: Shapes.avatar)
     }
 }
 
@@ -303,8 +308,17 @@ extension View {
     }
 }
 
+private extension View {
+    /// Where a sheet is a card in the middle (an iPad), as tall as what is in it: iOS takes no detents there.
+    @ViewBuilder func cardFits() -> some View {
+        if #available(iOS 18, *) { presentationSizing(.form.fitted(horizontal: false, vertical: true)) } else { self }
+    }
+}
+
 /// What a sheet holds, sized to it (up to most of the screen, then it scrolls).
 struct SheetBody<Content: View>: View {
+    /// Told how tall it is, by a `SheetHost`, which then sizes the sheet itself.
+    var sized: ((CGFloat) -> Void)?
     @ViewBuilder var content: () -> Content
     @State private var height: CGFloat = 320
 
@@ -313,15 +327,41 @@ struct SheetBody<Content: View>: View {
             VStack(spacing: 0) { content() }
                 .padding(.top, 22).padding(.bottom, 12)
                 .frame(maxWidth: .infinity)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0; sized?($0) }
         }
         .scrollBounceBehavior(.basedOnSize)
         // A sheet covers the app's own toast: what Beetle says of a change made here shows here.
         .overlay { ToastHost(says: false) }
         .presentationDetents([.height(max(120, height))])
+        .cardFits()
         .presentationDragIndicator(.visible)
         .presentationBackground(Ui.background)
         .presentationCornerRadius(28)
+    }
+}
+
+/// A `SheetBody` put up from UIKit, over whatever is in front. There iOS does not read the height a
+/// SwiftUI sheet asks for (it came up as tall as the screen), so UIKit is told.
+final class SheetHost: UIHostingController<AnyView> {
+    private var height: CGFloat = 320
+
+    init<Content: View>(@ViewBuilder content: @escaping () -> Content) {
+        super.init(rootView: AnyView(EmptyView()))
+        rootView = AnyView(SheetBody(sized: { [weak self] in self?.fit($0) }, content: content).preferredColorScheme(.light).tint(Ui.accent))
+        view.backgroundColor = UIColor(Ui.background)
+        modalPresentationStyle = .formSheet
+        sheetPresentationController?.detents = [.custom { [weak self] room in min(room.maximumDetentValue, self?.height ?? 320) }]
+        sheetPresentationController?.prefersGrabberVisible = true
+        sheetPresentationController?.preferredCornerRadius = 28
+    }
+
+    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+
+    private func fit(_ h: CGFloat) {
+        guard abs(h - height) > 0.5 else { return }
+        height = max(120, h)
+        preferredContentSize = CGSize(width: 480, height: height)
+        sheetPresentationController?.animateChanges { sheetPresentationController?.invalidateDetents() }
     }
 }
 
@@ -399,15 +439,25 @@ struct ToastHost: View {
         VStack {
             Spacer()
             if let text = toast.text {
-                Text(text).type(Txt.label.color(.white)).multilineTextAlignment(.center)
-                    .padding(.horizontal, 16).padding(.vertical, 11)
-                    .background(Ui.primary.opacity(0.94), in: Shapes.container)
-                    .padding(.horizontal, 24).padding(.bottom, 28)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-                    .accessibilityAddTraits(.isStaticText)
+                HStack(spacing: 14) {
+                    Text(text).type(Txt.label.color(.white)).multilineTextAlignment(toast.again == nil ? .center : .leading)
+                        .accessibilityAddTraits(.isStaticText)
+                    if toast.again != nil {
+                        Button { Feel.tap(); toast.retry() } label: {
+                            Text(toast.label).type(Txt.label.color(.white).weight(650)).underline().fixedSize().contentShape(Rectangle().inset(by: -10))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 16).padding(.vertical, 11)
+                .background(Ui.primary.opacity(0.94), in: Shapes.container)
+                .frame(maxWidth: 520)
+                .padding(.horizontal, 24).padding(.bottom, toast.again == nil ? 28 : 76)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
-        .allowsHitTesting(false)
+        // Only its button is pressed: what is under the words still is.
+        .allowsHitTesting(toast.again != nil)
         .onChange(of: toast.text) { _, new in if says, let new { UIAccessibility.post(notification: .announcement, argument: new) } }
     }
 }

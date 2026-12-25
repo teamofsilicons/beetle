@@ -230,6 +230,7 @@ html.narrow .nav-item.back .ic { font-size: 20px; color: var(--accent); }
 .status-line { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 9px; min-width: 0; font-size: 15px; font-weight: 500; }
 .status-line i { width: 8px; height: 8px; flex: none; border-radius: 50%; corner-shape: round; background: var(--text-faint); }
 .status-line[data-state="running"] i { background: var(--tone-green); box-shadow: 0 0 0 3px var(--tone-green-tint); }
+.status-line[data-state="working"] i { background: var(--accent); animation: page-pulse 1.2s ease-in-out infinite; }
 .status-line[data-state="starting"] i { background: var(--tone-amber); animation: page-pulse 1.2s ease-in-out infinite; }
 .status-line[data-state="paused"] i { background: var(--tone-amber); }
 .status-line[data-state="crashed"] i { background: var(--danger); box-shadow: 0 0 0 3px var(--tone-coral-tint); }

@@ -6,11 +6,11 @@
 
 id    = "anon"
 token = ""                        # empty: the runtime reads $SI_<HANDLE>_TOKEN instead
-apps  = [dm, briefcase, browser, waveform, hook, remind, commit]
+apps  = [dm, briefcase, browser, ring, waveform, remind, hook]
 
 isi intuit:
     model       = fast
-    dna         = [prompts/silicon.md, prompts/intuit.md, prompts/tools.md, ! sh prompts/members.sh 2>/dev/null || echo "Team directory: not available on this device (iam is not set up).", memories/worker_skills.md, memories/surface.md, "The worker runs one session per task. Add a session name as the last argument of the command below to start or continue a separate worker; without one you reach the worker session 'main'."]
+    dna         = [prompts/silicon.md, prompts/intuit.md, prompts/tools.md, memories/worker_skills.md, memories/surface.md, "The worker runs one session per task. Add a session name as the last argument of the command below to start or continue a separate worker; without one you reach the worker session 'main'."]
     talks_to    = [advisor, worker]
     refresh     = 30m
     heartbeat   = 13m, "This is a heartbeat. Make it count."
@@ -18,14 +18,14 @@ isi intuit:
 
 isi advisor:
     model       = research
-    dna         = [prompts/silicon.md, prompts/advisor.md, prompts/tools.md, ! sh prompts/members.sh 2>/dev/null || echo "Team directory: not available on this device (iam is not set up).", memories/worker_skills.md, memories/surface.md, "The worker runs one session per task. Add a session name as the last argument of the command below to start or continue a separate worker; without one you reach the worker session 'main'."]
+    dna         = [prompts/silicon.md, prompts/advisor.md, prompts/tools.md, memories/worker_skills.md, memories/surface.md, "The worker runs one session per task. Add a session name as the last argument of the command below to start or continue a separate worker; without one you reach the worker session 'main'."]
     talks_to    = [intuit, worker]
     refresh     = 30m
     new_session = 1h and 10messages, "Good time to start a new session? Don't have to if not much is in context. If you want to then write anything in context into memories before starting a new session. To start a new session, end your reply with {\"new_session\": true}"
 
 isi worker:
     model       = code
-    dna         = [prompts/silicon.md, prompts/worker.md, prompts/tools.md, ! sh prompts/members.sh 2>/dev/null || echo "Team directory: not available on this device (iam is not set up).", memories/worker_skills.md, memories/surface.md, memories/creativity-algo.md]
+    dna         = [prompts/silicon.md, prompts/worker.md, prompts/tools.md, memories/worker_skills.md, memories/surface.md, memories/creativity-algo.md]
     talks_to    = [intuit, advisor]
     refresh     = 30m
     heartbeat   = 13m, "This is a heartbeat. Make it count."

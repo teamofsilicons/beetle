@@ -156,7 +156,7 @@ struct WidgetUnread: View {
         widgetText(n > 99 ? "99+" : "\(n)", size * 0.62, 650, look.onAccent)
             .padding(.horizontal, size * 0.3)
             .frame(minWidth: size, minHeight: size)
-            .background(look.accent, in: Capsule())
+            .background(look.accent, in: Shapes.avatar)
             .widgetAccentable()
             .accessibilityLabel("\(n) unread")
     }
@@ -179,7 +179,7 @@ struct WidgetQuiet: View {
 }
 
 private func icon(_ glyph: String, _ size: CGFloat, _ color: Color, fill: Bool = false) -> some View {
-    Text(verbatim: glyph).font(Font(Fonts.phosphor(size, fill: fill))).foregroundColor(color).frame(width: size, height: size).accessibilityHidden(true)
+    Text(verbatim: glyph).font(Font(Fonts.phosphor(size, fill: fill, for: glyph))).foregroundColor(color).frame(width: size, height: size).accessibilityHidden(true)
 }
 
 // ---------- chats ----------
@@ -928,7 +928,7 @@ struct WorkingLockView: View {
     }
 
     private var stop: some View {
-        widgetText("Stop", 12.5, 600, Ui.ink).padding(.horizontal, 11).frame(height: 26).background(Ui.muted, in: Capsule())
+        widgetText("Stop", 12.5, 600, Ui.ink).padding(.horizontal, 11).frame(height: 26).background(Ui.muted, in: Shapes.avatar)
     }
 }
 
@@ -952,7 +952,7 @@ struct WorkingIslandBottom: View {
                         WorkingSegments(state: state, color: color, track: .white.opacity(0.22))
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    let stop = widgetText("Stop", 13, 620, .white).padding(.horizontal, 14).frame(height: 32).background(.white.opacity(0.18), in: Capsule())
+                    let stop = widgetText("Stop", 13, 620, .white).padding(.horizontal, 14).frame(height: 32).background(.white.opacity(0.18), in: Shapes.avatar)
                     if live { Button(intent: StopWorkIntent(key: attributes.key)) { stop }.buttonStyle(.plain) } else { stop }
                 }
             }

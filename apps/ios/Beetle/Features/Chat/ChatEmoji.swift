@@ -26,6 +26,8 @@ struct EmojiSet {
     var items: [EmojiItem]
     /// Each category that has any, with its emoji, in the file's order.
     var byCategory: [(name: String, items: [EmojiItem])]
+    /// By each name it goes by; the first with that name.
+    private(set) var exact: [String: String] = [:]
 
     init?(_ j: JSON) {
         categories = j.strings("categories")
@@ -35,6 +37,7 @@ struct EmojiSet {
             return EmojiItem(emoji: e, about: r[1].string ?? "", names: r[2].array.compactMap(\.string), category: r[3].int ?? 0, tags: r.count > 4 ? r[4].array.compactMap(\.string) : [])
         }
         if items.isEmpty { return nil }
+        for item in items { for n in item.names where exact[n] == nil { exact[n] = item.emoji } }
         let all = items
         byCategory = categories.enumerated().map { i, name in (name, all.filter { $0.category == i }) }.filter { !$0.items.isEmpty }
     }
@@ -64,13 +67,40 @@ final class ChatEmojiStore {
     private(set) var failed = false
     private(set) var own: [CustomEmoji] = []
     @ObservationIgnored private var loading = false
+    @ObservationIgnored private var warming: Task<Void, Never>?
+    @ObservationIgnored private var tried = Date.distantPast
+    /// Both were read since signing in.
+    @ObservationIgnored private var read = false
+
+    /// Read once, for ":smile" while typing. True when it was read by this call: there is something new to
+    /// look at. Not there, nothing is said; it is tried again with a later word.
+    func warm() async -> Bool {
+        if read { return false }
+        if warming == nil {
+            guard Date().timeIntervalSince(tried) > 5 else { return false }
+            tried = Date()
+            warming = Task { await load(); warming = nil }
+        }
+        await warming?.value
+        return read
+    }
+
+    /// Signed out: whose own these are is no longer the carbon here.
+    func forget() { own = []; read = false; tried = .distantPast }
+
+    #if DEBUG
+    /// For the tests.
+    func put(_ set: EmojiSet?, own: [CustomEmoji] = []) { self.set = set; self.own = own; read = set != nil }
+    #endif
 
     func load() async {
         async let mine = try? Api.shared.get("/api/emoji/custom")
         if set == nil, !loading {
             loading = true
             failed = false
-            if let (data, res) = try? await Api.shared.data("/vendor/emoji/emoji.json"), (res as? HTTPURLResponse)?.statusCode == 200, let got = JSON.parse(data).flatMap(EmojiSet.init) {
+            if let (data, res) = try? await Api.shared.data("/vendor/emoji/emoji.json"), (res as? HTTPURLResponse)?.statusCode == 200,
+               // (Read away from the main thread: the first ":" of a message begins it, with the next letter on its way.)
+               let got = await Task.detached(operation: { JSON.parse(data).flatMap(EmojiSet.init) }).value {
                 set = got
             } else {
                 failed = true
@@ -78,6 +108,14 @@ final class ChatEmojiStore {
             loading = false
         }
         own = (await mine)?["items"].array.compactMap(CustomEmoji.init) ?? []
+        if set != nil { read = true }
+    }
+
+    /// The carbon's own for ":q": the whole name, then those that start with it, then those it is in.
+    func named(_ q: String) -> [CustomEmoji] {
+        let q = q.lowercased()
+        func rank(_ c: CustomEmoji) -> Int { let n = c.name.lowercased(); return n == q ? 0 : n.hasPrefix(q) ? 1 : n.contains(q) ? 2 : 3 }
+        return own.enumerated().filter { rank($0.element) < 3 }.sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }.map(\.element)
     }
 
     /// The carbon's own whose name has `q` in it.

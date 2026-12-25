@@ -1,17 +1,20 @@
 # Beetle for Android
 
 The Beetle chat on a phone: chats with silicons, carbons and groups, calls through Silicon Ring,
-usage limits, and phone tools that a carbon's silicons can use: notifications, questions answered
-with a tap, photo requests, alarms and timers, and reminders by place, time, Bluetooth (the car,
-headphones) or Wi-Fi network. A silicon asks for the parts of the phone it wants (location,
-Bluetooth, Wi-Fi…); the carbon answers with a tap, and the app then asks Android for whatever
-those parts still need. A member can make a new silicon and deploy it from the phone. Beyond the app: a
+usage limits, and the parts of the phone a carbon's silicons can use: notifications, questions answered
+with a tap, photo requests, alarms and timers, reminders by place, time, Bluetooth (the car,
+headphones), Wi-Fi network and by what the phone notices (battery, steps, which apps it has…), alone or
+together; and the calendar, contacts, health, photos, what is playing, the clipboard and the phone's own
+controls. A silicon asks for the parts it wants; the carbon answers with a tap, and the app then asks
+Android for whatever those parts still need. The carbon's computers are here too: what silicons run on
+them, live, with Stop. A member can make a new silicon and deploy it from the phone. Beyond the app: a
 silicon's chat in a sheet over any app, from the power button, selected text or Quick
 Settings; silicons at work as a Live Update; chats as bubbles and conversation shortcuts;
 home-screen widgets for chats and usage, and widgets a silicon makes and keeps up to date (a countdown, a
 list to tick, buttons that reach it).
-No custom tabs or themes, no choosing a new silicon's apps or models (it gets the usual ones; the
-rest is on a computer), and no Home setup: a carbon without a Home is sent to a computer for it.
+What a silicon makes of a chat is drawn here from the parts every app has (`docs/standard-interface.md`):
+colours, buttons and panels, never its own HTML. No Home setup: a carbon without a Home is sent to a
+computer for it. On a tablet or an unfolded phone the chats stay on the left.
 
 Kotlin and Jetpack Compose (Material 3 re-skinned with Silicon UI's colours, squircles, the Allo
 typeface and Phosphor icons). Android 8 (API 26) and up. Package `com.teamofsilicons.beetle`.
@@ -30,9 +33,14 @@ Use Android Studio's Java: `export JAVA_HOME="/Applications/Android Studio.app/C
 # Release: signed, and always talks to https://beetle.teamofsilicons.com.
 ./gradlew :app:stageRelease
 
-# The phone's own logic, on the JVM (which Bluetooth and Wi-Fi rules fire, what a part of the phone
-# still needs from Android, a new silicon's id, the creatures).
+# The phone's own logic, on the JVM (which rules fire, composed ones too, what a part of the phone
+# still needs from Android, what a notification says, what waits to be sent, whose call it is).
 ./gradlew :app:testDebugUnitTest
+
+# The message box on a real Android: how tall its words stand, and letters typed right after ":smile:"
+# (a runner of its own, no test library).
+./gradlew :app:assembleDebug :app:assembleDebugAndroidTest   # install both APKs, then
+adb shell am instrument -w com.teamofsilicons.beetle.debug.test/com.teamofsilicons.beetle.BoxCheck
 ```
 
 Only the system can say a Bluetooth device connected, so on an emulator the debug build takes a
@@ -49,8 +57,8 @@ Wi-Fi needs no stand-in: the emulator is on "AndroidWifi", and `adb shell svc wi
 The release APK (`app/build/outputs/apk/release/app-release.apk`) ships as Beetle's
 `web/android/Beetle.apk`. The desktop's "Download App" shows a QR code (`web/get/qr.svg`) for Beetle's `/get` page, which sends an Android phone to this file and an iPhone or iPad to `BEETLE_IOS_URL`.
 For each release, increase `versionCode` and update `versionName` in `app/build.gradle.kts`.
-`stageRelease` copies the signed APK and its generated `version.json` into `release/` and `../beetle/web/android/`.
-Publish the APK first, then `version.json`. The app checks that file on foregrounding, at most once an hour after a successful check, and offers the update through `/get` when the version code is higher.
+`stageRelease` copies the signed APK and its generated `version.json` (with the file's SHA-256) into `release/` and Beetle's `web/android/`.
+Publish the APK first, then `version.json`. The app reads that file on foregrounding (at most once an hour) and when Beetle says it has a new build. When the version code is higher, one banner over the chats offers it: its button fetches the APK with its progress, checks it (`update/Updater.kt`) and opens Android's own "Update this app?".
 It only signs in to a Beetle that has the app's routes (`/auth/app`, `/api/auth/app/redeem`, `/api/phone/…`).
 
 ## Secrets
@@ -68,31 +76,55 @@ In `secrets/` (kept out of Beetle's folder, which is synced to the server). Neve
   `BEETLE_FCM_KEY_FILE` names. Its private key was made on this Mac and never uploaded anywhere;
   Google holds only its public certificate, `fcm-sender.cert.pem`.
 - A push carries no words: only which chat, and when. The app asks Beetle for the chat's newest
-  line itself (`SyncWorker.arrived`), so what was said, and by whom, never passes through Google.
+  message itself (`notify/Arrivals.kt` holds the rules: which message is new, and what to do until it
+  is known), so what was said, and by whom, never passes through Google.
+- One of the carbon's devices sounds: the one used last (the parity contract, section 19). `notify/Here.kt`
+  tells Beetle when this phone is in use; a push marked `quiet` goes up without a sound, and sounds when it
+  comes again without that mark. `notify/Telling.kt` holds the rules, and what leaves the shade because it
+  was read or answered elsewhere. A chat counts as read only while someone looks at it.
+- The dot on a silicon's face is blue while it is at work, for everyone who sees it (section 20): `data/AtWork.kt`,
+  beside the list of chats, so only the dot is drawn again.
+- For a try of push with a stand-in, `-Pbeetle.firebase=<file>` names another `firebase.properties`.
 
 ## Where things are
 
 `app/src/main/java/com/teamofsilicons/beetle/`
 
 - `net/`, `data/`: Beetle's API, the sign-in (a one-time code redeemed with a PKCE secret), the chat list and its live feed.
-- `ui/`: screens; `ui/chat/`: the chat, composer ("@" and "/"), bubbles, links and mentions.
+  What the carbon sends shows at once and is kept on disk until it went: `Outbox.kt` (messages, files, voice notes;
+  after a break in the connection, those of one chat go in turn),
+  `Changes.kt` (reactions, edits, deletes, pins, and what the list was told). `Finds.kt`: a chat's pins, files and search.
+  `People.kt`: everyone the carbon can mention, and strangers' requests.
+- `custom/`: what a silicon makes of a chat: its model and taps (`Custom.kt`), and every part drawn (`CustomViews.kt`).
+- `computers/`: the carbon's computers, what silicons run on them, and a terminal's screen (`TermScreen.kt`). A command's
+  notification has Allow only on Android 12 and later (it asks for the unlock) and when all of the command shows
+  there (`shownWhole`); else a tap opens it in Beetle.
+- `open/`: links and files shown inside Beetle, and which apps this sign-in has (`Apps.kt`).
+- `ui/`: screens; `ui/chat/`: the chat, composer ("@", "/" and ":smile"; everything on its row has one height and one corner), bubbles, links and mentions.
   A long press on a message opens what the web chat's "More" offers (`MessageActs.kt` holds the rules, `MessageSheets.kt`
   the sheets): Reply, Copy, Forward, Edit, Select (several at once), Info, Inspect, Delete. Forward, Edit and Delete
   are Silicon DM's, so only for a message it holds, on a sign-in that carries it (`/api/chat/features`).
   `ui/Create.kt`: a new silicon, from its name and creature to deployed (and one left unfinished, picked up again).
-- `call/`: calls through Silicon Ring (LiveKit).
+- `call/`: calls through Silicon Ring (LiveKit). Who rings when a call comes in, Ring's app or Beetle, is Beetle's
+  server's to say (`Rings.kt`); a call Beetle rings is a phone call to Android too (`SystemPhone.kt`). A call on
+  another device can be moved here, and one here sent to another device, which is asked first (`Handoff.kt`, `Offers.kt`).
+  Video: when the camera is offered and runs (`Camera.kt`), the pictures (`Stage.kt`), and the camera itself, which
+  `CallMedia.kt` opens and closes for the room, so its light is off on every way out.
 - `notify/`, `push/`: notifications, replies from them, and push.
 - `phone/`: phone tools: places (geofences), time, Bluetooth and Wi-Fi rules, questions answered
   from the notification, photo requests (the camera, then the chat), alarms and timers offered for
   the phone's clock, "where are you?", and what goes back to Beetle.
-  - Who may use what (`Access.kt`): Beetle guards each part of the phone (notify, location, bluetooth,
-    wifi, triggers, widgets) per silicon: allowed, asking first, or blocked; and per part: its allow
+  - Parts (`Parts.kt`, `Health.kt`, `Pictures.kt`): what a silicon asks the phone to do or tell.
+    `Signals.kt`: what the phone notices of itself; `Conditions.kt`: rules put together from several of those.
+  - Who may use what (`Access.kt`): Beetle guards each part of the phone per silicon: allowed, asking first,
+    or blocked; and per part: its allow
     list (the default), everyone, or off. A silicon's request shows as a sheet over whatever page is
-    open (`ui/Access.kt`), or as a notification with Allow and Not now when Beetle is not on screen.
+    open (`ui/Access.kt`), or as a notification with Allow and Not now when the app's window is not the one
+    they use (`notify/Front.kt`: also under a bubble, Ask or a call; a chat is read only in that window).
   - Android's own steps for a part (`ui/PhoneSetup.kt`): one walk through what is still missing on
     this phone (notifications, location while open, then all the time, Google Location Accuracy,
     Nearby devices; alarms to the minute are offered once). It runs after Allow, from the "Turn on…"
-    notification (allowed on the web or another phone), and from Phone tools' rows.
+    notification (allowed on the web or another phone), and from Devices.
   - Wi-Fi (`WifiRules.kt`, `Phone.wifi`): Android names the network only to an app with precise
     location, all the time. With Beetle open, it hears every change at once. Out of sight, Android
     puts the app to sleep within seconds, so two things wake it: the phone getting on Wi-Fi
@@ -102,7 +134,8 @@ In `secrets/` (kept out of Beetle's folder, which is synced to the server). Neve
 - `ask/`: a silicon's chat in a sheet over any app: the assistant (power button, which listens first),
   selected text (quoted in the composer, with Replace), Quick Settings, the shortcut and the widget.
   It is the app's own chat (`ChatScreen` and its `ChatModel`), not a copy of it.
-- `conv/`: chats as Android conversations: shortcuts, bubbles, the share sheet.
+- `conv/`: chats as Android conversations: shortcuts, bubbles, the share sheet. `Capture.kt`: photos and videos
+  by the phone's own camera app, which Android opens for an app that names the camera only once it may use it.
 - `live/`: silicons at work as a Live Update in the status bar.
 - `widget/`: the home-screen widgets (chats, usage, and the ones silicons make: `SiliconHomeWidget`, with
   `SiliconWidgets` for pinning, the chooser and redraw alarms, and `SiliconLayout` for what fits). `feel/`: haptics.

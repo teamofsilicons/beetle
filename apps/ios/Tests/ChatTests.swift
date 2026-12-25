@@ -339,6 +339,11 @@ final class ChatTests: XCTestCase {
         XCTAssertNil(ChatFit.move(from: ChatFit(height: 653, content: 2332, gap: 600), to: ChatFit(height: 653, content: 2400, gap: 668), calm: true))
         // It got shorter and the end is past: back to it.
         XCTAssertEqual(ChatFit.move(from: ChatFit(height: 653, content: 2400, gap: 0), to: ChatFit(height: 653, content: 2332, gap: -68), calm: true), .jump)
+        // The keyboard goes and leaves room under the end (an iPad's does): back to it too.
+        XCTAssertEqual(ChatFit.move(from: ChatFit(height: 359, content: 2332, gap: 0), to: ChatFit(height: 653, content: 2332, gap: -294), calm: true), .jump)
+        XCTAssertEqual(ChatFit.move(from: ChatFit(height: 652.4, content: 2332, gap: -20), to: ChatFit(height: 653, content: 2332, gap: -20.6), calm: true), .jump)
+        // A short chat that nothing happens to stays as it is.
+        XCTAssertNil(ChatFit.move(from: ChatFit(height: 653, content: 300, gap: -353), to: ChatFit(height: 653, content: 300, gap: -353), calm: true))
     }
 
     @MainActor

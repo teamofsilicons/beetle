@@ -1,7 +1,10 @@
 package com.teamofsilicons.beetle.phone
 
+import com.teamofsilicons.beetle.data.Device
 import com.teamofsilicons.beetle.data.PhoneCap
 import com.teamofsilicons.beetle.data.PhoneSilicon
+import com.teamofsilicons.beetle.data.PhoneState
+import com.teamofsilicons.beetle.data.json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -10,6 +13,51 @@ import org.junit.Test
 class AccessTest {
     private val all = PhoneCan(notify = true, location = "always", precise = true, bluetooth = true, exactAlarms = true)
     private val none = PhoneCan()
+
+    // ---------- what is sent ----------
+
+    @Test fun aPartIsAllowedOnThisPhoneByItsId() {
+        assertEquals(json("photos" to "yes", "from" to "phone-1", "target" to "ref1"), accessBody("photos", "yes", "phone-1", "ref1", null))
+        // Beetle has not said what it calls this phone yet: its id is enough.
+        assertEquals(json("photos" to "yes", "from" to "phone-1"), accessBody("photos", "yes", "phone-1", null, null))
+    }
+
+    /** The part "device" (torch, ringer, brightness) once shared its name with the phone's id: the part has to get through. */
+    @Test fun thePartCalledDeviceIsNotOverwrittenByThePhonesId() {
+        assertEquals(json("device" to "yes", "from" to "phone-1", "target" to "ref1"), accessBody("device", "yes", "phone-1", "ref1", null))
+        assertEquals(json("device" to "no", "target" to "ref2"), accessBody("device", "no", null, "ref1", "ref2"))
+        // Said of all their devices, not from one: as the other parts are.
+        assertEquals(json("device" to "ask"), accessBody("device", "ask", null, "ref1", null))
+    }
+
+    @Test fun anAnswerAboutTheOtherPhoneOfThisSignInIsNotTakenForThisOne() {
+        fun state(here: String?, vararg ids: String) = PhoneState(devices = ids.map { Device(id = it, here = it == here) })
+        assertTrue(aboutHere(state("a", "a", "b"), "a"))
+        assertFalse(aboutHere(state("b", "a", "b"), "a"))
+        assertFalse(aboutHere(state(null, "a", "b"), "a"))
+        // Not known yet which one this is: with one phone there is no doubt, and an older Beetle names none.
+        assertTrue(aboutHere(state("a", "a"), null))
+        assertFalse(aboutHere(state("a", "a", "b"), null))
+        assertTrue(aboutHere(PhoneState(), null))
+    }
+
+    /** A silicon that asks for more meanwhile keeps the same request: the yes was to what the notification or the sheet showed. */
+    @Test fun aYesCoversThePartsThatWereShownAndNoMore() {
+        assertEquals(json("answer" to "allow", "from" to "phone-1", "caps" to listOf("location")), answerBody("allow", "phone-1", listOf("location")))
+        // Not known what was shown (a notification from before): Beetle takes what the request holds, as ever.
+        assertEquals(json("answer" to "later", "from" to "phone-1"), answerBody("later", "phone-1", null))
+        assertEquals(json("answer" to "allow", "from" to "phone-1"), answerBody("allow", "phone-1", emptyList()))
+    }
+
+    @Test fun whatDidNotGetThereGoesBackToWhatBeetleLastSaid() {
+        val scout = PhoneSilicon(handle = "scout", access = mapOf("location" to "yes", "wifi" to "yes"))
+        val mac = Device(id = "mac", computer = true, access = mapOf("scout" to mapOf("terminal" to "yes")), marks = mapOf("scout" to mapOf("terminal" to "yes")))
+        val said = PhoneState(silicons = listOf(scout), caps = listOf(PhoneCap(id = "location")), devices = listOf(mac), push = false)
+        // Two taken back with no connection, and something else that came meanwhile.
+        val one = said.copy(silicons = listOf(scout.copy(access = scout.access + ("location" to "no"))))
+        val two = one.copy(silicons = one.silicons.map { it.copy(access = it.access + ("wifi" to "no")) }, caps = listOf(PhoneCap(id = "location", mode = "off")), devices = listOf(saidOn(mac, "scout", "terminal", "no")), push = true)
+        assertEquals(said.copy(push = true), undone(two, said))
+    }
 
     // ---------- words ----------
 

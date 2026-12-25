@@ -55,6 +55,7 @@ import com.teamofsilicons.beetle.Beetle
 import com.teamofsilicons.beetle.phone.hasWhat
 import com.teamofsilicons.beetle.BuildConfig
 import com.teamofsilicons.beetle.call.Calls
+import com.teamofsilicons.beetle.call.Rings
 import com.teamofsilicons.beetle.data.ChatInfo
 import com.teamofsilicons.beetle.data.HomeAccount
 import com.teamofsilicons.beetle.data.Meter
@@ -63,6 +64,9 @@ import com.teamofsilicons.beetle.data.SiliconSpec
 import com.teamofsilicons.beetle.data.SiliconStatus
 import com.teamofsilicons.beetle.data.obj
 import com.teamofsilicons.beetle.data.str
+import com.teamofsilicons.beetle.data.People
+import com.teamofsilicons.beetle.data.requestIn
+import com.teamofsilicons.beetle.open.Apps
 import com.teamofsilicons.beetle.open.OpenLinks
 import com.teamofsilicons.beetle.open.OpenSheet
 import com.teamofsilicons.beetle.open.rememberOpener
@@ -197,6 +201,7 @@ fun SettingsScreen(nav: Nav) {
     val context = LocalContext.current
     val me by Beetle.repo.me.collectAsState()
     val home by Beetle.repo.home.collectAsState()
+    val phone by Beetle.phone.state.collectAsState()
     val opener = rememberOpener(nav)
     val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) { runCatching { Beetle.repo.loadHome() } }
@@ -240,11 +245,22 @@ fun SettingsScreen(nav: Nav) {
                         })
                     },
                 )
+                // One place sounds, the one they used last: said for the person, on all their phones.
+                val quiet = phone.attention
+                if (quiet != null) ListRow(
+                    "Quiet my phone while I’m at a computer",
+                    detail = "Your phone stays quiet while you’re at a computer. What you haven’t read reaches it when you leave.",
+                    icon = Ph.BellZ,
+                    trailing = { Toggle(quiet.phone != "always", { on -> scope.launch { Beetle.phone.setQuiet(on)?.let { Told.say(it) } } }) },
+                )
                 var ringHere by remember { mutableStateOf(Beetle.calls.ringsHere) }
-                val ringApp = remember { Calls.ringInstalled(context) }
+                val ringApp = remember { Rings.ringAppSince(context) != null }
+                // Asked as the page opens: Ring's app may have been signed in or out since.
+                LaunchedEffect(Unit) { if (Beetle.prefs.ringHere == null) ringHere = Beetle.calls.rings.ask() }
                 ListRow(
                     "Calls ring in Beetle",
                     detail = when {
+                        ringHere && ringApp && Beetle.prefs.ringHere == null -> "Silicon Ring’s app isn’t signed in here"
                         ringHere -> "Answer calls here"
                         ringApp -> "Silicon Ring’s app rings instead"
                         else -> "Off"
@@ -252,7 +268,7 @@ fun SettingsScreen(nav: Nav) {
                     icon = Ph.PhoneIncoming,
                     trailing = { Toggle(ringHere, { on -> Beetle.prefs.ringHere = on; ringHere = on }) },
                 )
-                ListRow("Phone tools", detail = "What your silicons can do with this phone", icon = Ph.DeviceMobile, chevron = true, divider = false) { nav.go(Screen.PhoneTools) }
+                ListRow("Devices", detail = "What silicons may use on your phones and computers", icon = Ph.Devices, chevron = true, divider = false) { nav.go(Screen.Devices) }
             }
             EverywhereSection()
             SectionLabel("About")
@@ -274,6 +290,8 @@ fun SettingsScreen(nav: Nav) {
             confirmOut = false
             signingOut = true
             scope.launch {
+                // While the sign-in still counts, so the others hear it too.
+                if (Beetle.calls.busy) Beetle.calls.end()
                 Beetle.phone.forget()
                 Beetle.repo.signOut()
                 Beetle.notifier.clearAll()
@@ -284,6 +302,39 @@ fun SettingsScreen(nav: Nav) {
 }
 
 // ---------- about a chat, or a silicon ----------
+
+/** Whether someone is in the carbon's contacts, and as what: at once, and put back with a word why when Silicon DM could not. */
+@Composable
+private fun ContactPart(who: Who) {
+    val scope = rememberCoroutineScope()
+    val features by Beetle.repo.features.collectAsState()
+    var saved by remember(who.id) { mutableStateOf<Who?>(null) }
+    var read by remember(who.id) { mutableStateOf(false) }
+    var naming by remember(who.id) { mutableStateOf(false) }
+    LaunchedEffect(who.id, features.contacts) { if (features.contacts) try { saved = People.contact(who.id); read = true } catch (_: ApiError) {} }
+    if (!read) return
+    fun change(to: Who?, run: suspend () -> Unit) {
+        val was = saved
+        saved = to
+        scope.launch { try { run() } catch (e: ApiError) { saved = was; Told.say(e.saying, "Try again") { change(to, run) } } }
+    }
+    Spacer(Modifier.height(16.dp))
+    Card {
+        val s = saved
+        if (s == null) ListRow("Add to contacts", icon = Ph.UserPlus, divider = false, onClick = { change(who) { People.save(who.id, who.name.ifBlank { null }) } })
+        else {
+            ListRow(s.label, detail = "In your contacts", icon = Ph.AddressBook, chevron = true, onClick = { naming = true })
+            ListRow("Remove from contacts", icon = Ph.UserMinus, divider = false, onClick = { change(null) { People.forget(who.id) } })
+        }
+    }
+    if (naming) Sheet({ naming = false }, title = "Name in your contacts") {
+        var name by remember { mutableStateOf(saved?.name.orEmpty()) }
+        Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Field(name, { name = it.take(120) }, who.id)
+            Button("Save", { naming = false; val n = name.trim(); change(who.copy(name = n)) { People.save(who.id, n) } }, Modifier.fillMaxWidth(), enabled = name.isNotBlank() && name.trim() != saved?.name)
+        }
+    }
+}
 
 @Composable
 fun InfoScreen(key: String, nav: Nav) {
@@ -336,7 +387,7 @@ fun InfoScreen(key: String, nav: Nav) {
     val group = item?.isGroup == true || info?.kind == "group"
     // A group's picture is the one the chat itself has, once that is known: it may have just changed.
     // A silicon's own page is the truth about it (its name and photo may have just changed here).
-    val who = ((if (silicon) spec?.who else null) ?: item?.who ?: Who(id = key.substringAfter(':'), name = info?.title ?: "")).let { w -> if (group && info != null) w.copy(pfp = info?.pfp) else w }
+    val who = ((if (silicon) spec?.who else null) ?: item?.who ?: Beetle.repo.invitations.value.requestIn(key)?.with ?: info?.takeIf { !group }?.members?.firstOrNull { !it.me } ?: Who(id = key.substringAfter(':'), name = info?.title ?: "")).let { w -> if (group && info != null) w.copy(pfp = info?.pfp) else w }
     val manages = group && info?.canManage == true
     val owner = spec != null && spec?.role != "guest"
 
@@ -354,6 +405,8 @@ fun InfoScreen(key: String, nav: Nav) {
             busy = null
         }
     }
+    val films by Beetle.calls.video.collectAsState()
+    LaunchedEffect(key) { if (!silicon) Beetle.calls.askVideo(key) }
     val pickFace = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null && handle != null) face("Photo saved.") {
             val bytes = withContext(Dispatchers.IO) { groupPicture(context, uri) } ?: throw ApiError(400, "invalid_input", "That picture could not be read.")
@@ -380,22 +433,26 @@ fun InfoScreen(key: String, nav: Nav) {
             spec?.status?.state?.let { s -> Spacer(Modifier.height(6.dp)); Badge(s.replaceFirstChar { it.uppercase() }, if (s == "running") Ui.green else if (s == "crashed") Ui.coral else Ui.amber) }
             Spacer(Modifier.height(16.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button("Call", { Calls.open(context, key, info?.title ?: who.label, who, group) }, look = Look.Secondary, icon = Ph.Phone)
+                if (Apps.offered("ring")) {
+                    Button("Call", { Calls.open(context, key, info?.title ?: who.label, who, group) }, look = Look.Secondary, icon = Ph.Phone)
+                    if (films[key] == true) Button("Video", { Calls.open(context, key, info?.title ?: who.label, who, group, video = true) }, look = Look.Secondary, icon = Ph.VideoCamera)
+                }
                 if (silicon && owner) Button("Share", { share = true }, look = Look.Secondary, icon = Ph.UserPlus)
             }
+            if (!silicon && !group && (who.id.startsWith("c:") || who.isSilicon)) ContactPart(who)
             // Quiet or not: for any chat in the list, at once (Beetle's refusal puts it back).
             if (item != null) {
                 Spacer(Modifier.height(16.dp))
                 Card {
                     ListRow(
                         "Mute", detail = "No notifications for this chat", icon = if (item.muted) Ph.BellSlash else Ph.Bell, divider = false,
-                        trailing = { Toggle(item.muted, { on -> Beetle.repo.mute(key, on) { said -> Toast.makeText(context, said, Toast.LENGTH_LONG).show() } }) },
+                        trailing = { Toggle(item.muted, { on -> Beetle.repo.mute(key, on) }) },
                     )
                 }
             }
             if (silicon && owner) {
                 val mine = phone.silicons.firstOrNull { it.handle == handle }
-                SectionLabel("Phone tools", Modifier.fillMaxWidth())
+                SectionLabel("Devices", Modifier.fillMaxWidth())
                 Card {
                     // Part by part; from a Beetle before that, one switch for everything.
                     if (mine != null && phone.caps.isNotEmpty()) ListRow("Use this phone", detail = hasWhat(mine, phone.caps), icon = Ph.DeviceMobile, chevron = true, divider = false) { access = true }

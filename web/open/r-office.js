@@ -28,6 +28,13 @@
     const table = el('table', { class: 'st-grid' });
     const head = el('tr', {}, el('th', { class: 'st-grid-corner' }));
     for (let c = range.s.c; c <= cols; c += 1) head.append(el('th', {}, colName(c)));
+    // As wide as the workbook has its columns; a hidden one stays hidden.
+    const widths = sheet['!cols'] || [];
+    if (widths.some(Boolean)) {
+      const cols1 = el('colgroup', {}, el('col'));
+      for (let c = range.s.c; c <= cols; c += 1) cols1.append(el('col', { style: widths[c]?.hidden ? 'visibility: collapse' : widths[c]?.wpx ? `width: ${Math.round(Math.max(24, Math.min(600, widths[c].wpx)))}px` : null }));
+      table.append(cols1);
+    }
     table.append(el('thead', {}, head));
     const body = el('tbody');
     for (let r = range.s.r; r <= rows; r += 1) {
@@ -46,6 +53,11 @@
           else if (cell.t === 'b') td.className = 'b';
           else if (cell.t === 'e') td.className = 'e';
           if (cell.f) td.title = `=${cell.f}`;
+        }
+        const fill = cell?.s?.patternType === 'solid' ? cell.s.fgColor?.rgb : '';
+        if (/^[0-9a-f]{6}$/i.test(fill || '')) {
+          const [r8, g8, b8] = [0, 2, 4].map((i) => parseInt(fill.slice(i, i + 2), 16));
+          td.style.cssText = `background: #${fill}; color: ${r8 * 299 + g8 * 587 + b8 * 114 > 140000 ? '#1b1b1b' : '#fff'}`;
         }
         tr.append(td);
       }
@@ -70,10 +82,11 @@
     show(0);
     if (names.length > 1) S.bar(S.tabs(names.slice(0, 60), show));
   }
-  S.renderers.sheet = (ctx) => workbook(ctx, (X) => X.read(ctx.bytes, { type: 'array', dense: true, cellFormula: true, cellHTML: false, cellStyles: false, sheetRows: ROWS + 1, bookVBA: false }));
+  S.renderers.sheet = (ctx) => workbook(ctx, (X) => X.read(ctx.bytes, { type: 'array', dense: true, cellFormula: true, cellHTML: false, cellStyles: true, sheetRows: ROWS + 1, bookVBA: false }));
   S.renderers.table = (ctx) => workbook(ctx, (X) => X.read(ctx.text(), { type: 'string', dense: true, raw: false, sheetRows: ROWS + 1, FS: ctx.ext === 'tsv' ? '\t' : undefined }));
 
   // ---------- Word ----------
+  const SYMBOLS = { '\uf0b7': '•', '\uf0a7': '▪', '\uf06e': '■', '\uf06f': '□', '\uf0a8': '□', '\uf071': '❑', '\uf076': '❖', '\uf0d8': '➢', '\uf0e0': '→', '\uf0fc': '✓', '\uf0fe': '☑' };
   S.renderers.docx = async (ctx) => {
     await S.script(`${V}/jszip/jszip.min.js`);
     await S.script(`${V}/docx-preview/docx-preview.min.js`);
@@ -85,6 +98,9 @@
       renderHeaders: true, renderFooters: true, renderFootnotes: true, renderEndnotes: true, experimental: false, trimXmlDeclaration: true,
     });
     S.tamePictures(page);
+    // Word's bullets are letters of its Symbol and Wingdings fonts, which few devices have.
+    for (const s of styles.querySelectorAll('style')) if (/[\uf000-\uf0ff]/.test(s.textContent)) s.textContent = s.textContent.replace(/[\uf000-\uf0ff]/g, (c) => SYMBOLS[c] || '•');
+    for (const s of page.querySelectorAll('span[style*="ingdings"], span[style*="ymbol"]')) if (!s.children.length && SYMBOLS[s.textContent]) s.textContent = SYMBOLS[s.textContent];
     // A page wider than the window is scaled down to fit, as a phone would want.
     const fit = () => {
       const wrap = page.querySelector('.docx-wrapper');

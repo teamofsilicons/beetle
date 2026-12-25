@@ -1,0 +1,44 @@
+/* /all-features: the whole list, drawn like the rest of the site (site/site.css). Each section has a
+   colour of its own, on its icon and on the words you can say. */
+html { scroll-behavior: smooth; }
+.af main { padding: clamp(48px, 7vw, 104px) var(--edge) 100px; }
+.af h1 { max-width: 7em; font-size: clamp(46px, 7vw, 108px); }
+.af main > .lede { margin-top: 26px; }
+.af-find { display: flex; align-items: center; gap: 12px; max-width: 460px; height: 54px; margin-top: 34px; padding: 0 18px; border-radius: 12px; corner-shape: squircle; background: var(--plate); }
+.af-find:focus-within { outline: 2px solid #2b62ff; outline-offset: 2px; }
+.af-find i { color: var(--faint); font-size: 20px; }
+.af-find input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; font-size: 17.5px; }
+.af-nav { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; }
+.af-nav a { display: inline-flex; align-items: center; gap: 7px; min-height: 38px; padding: 0 14px 0 11px; border-radius: 10px; corner-shape: squircle; background: var(--af-tint); color: var(--af-ink); font-size: 15px; font-weight: 500; text-decoration: none; }
+.af-nav i { font-size: 17px; }
+.af-section { display: grid; grid-template-columns: minmax(0, 26%) minmax(0, 1fr); gap: 24px 5vw; margin-top: clamp(64px, 8vw, 120px); scroll-margin-top: 96px; }
+.af-section > header { position: sticky; top: 96px; align-self: start; display: grid; gap: 16px; }
+.af-section h2 { font-size: clamp(28px, 2.7vw, 42px); line-height: 1; }
+.af-section > header p { margin-top: 12px; max-width: 20em; color: var(--soft); font-size: 15.5px; line-height: 1.42; }
+.af-ic { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 12px; corner-shape: squircle; background: var(--af-tint); color: var(--af-ink); font-size: 27px; }
+.af-section ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(310px, 100%), 1fr)); gap: 0 32px; }
+.af-item { display: flex; flex-direction: column; gap: 6px; padding: 18px 0 22px; border-top: 1px solid var(--line); }
+.af-item h3 { font-size: 19px; }
+.af-item p { color: var(--soft); font-size: 16px; line-height: 1.42; }
+.af-item .af-say { color: var(--af-ink); font-size: 17.5px; line-height: 1.28; letter-spacing: -.022em; }
+.af-item .af-on { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: auto; padding-top: 4px; color: var(--faint); font-size: 14px; }
+.af-on a { color: var(--ink); font-weight: 500; text-underline-offset: 3px; text-decoration-color: var(--line-strong); }
+.af-new { margin-left: 5px; padding: 2px 7px; border-radius: 6px; background: var(--af-tint); color: var(--af-ink); font-size: 12.5px; font-weight: 500; letter-spacing: 0; vertical-align: 2px; }
+.af-none { margin-top: 48px; color: var(--soft); font-size: 19px; }
+.af [hidden] { display: none; }
+.af-blue { --af-ink: #074db7; --af-tint: #e1ecfd; }
+.af-violet { --af-ink: #5528ce; --af-tint: #ede7ff; }
+.af-green { --af-ink: #0a6847; --af-tint: #def6ee; }
+.af-amber { --af-ink: #875600; --af-tint: #fdf2db; }
+.af-orange { --af-ink: #a04200; --af-tint: #feefe2; }
+.af-coral { --af-ink: #b92c27; --af-tint: #fde9e7; }
+.af-rose { --af-ink: #ae2570; --af-tint: #fde6f1; }
+@media (max-width: 860px) {
+  .af-section { grid-template-columns: minmax(0, 1fr); }
+  .af-section > header { position: static; grid-template-columns: auto 1fr; align-items: center; }
+}
+@media (max-width: 640px) {
+  .af-nav { flex-wrap: nowrap; margin-inline: calc(var(--edge) * -1); padding-inline: var(--edge); overflow-x: auto; scrollbar-width: none; }
+  .af-nav a { flex: none; min-height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }

@@ -258,7 +258,7 @@ enum WidgetStore {
         await flush()
         let have = made()
         if !force, let have, have.spots != nil, now - have.at < madeFresh { return have }
-        guard let j = try? await Api.shared.get("/api/phone?device=\(prefs.deviceId.enc)") else { return have }
+        guard let j = try? await Api.shared.get(prefs.phonePath) else { return have }
         let state = PhoneState(j)
         let next = Made(at: now, widgets: state.widgets, spots: state.spots)
         save(next)

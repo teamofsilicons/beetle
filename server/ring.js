@@ -4,13 +4,13 @@
 
 import crypto from 'node:crypto';
 import { config } from './config.js';
-import { tokenFor } from './auth.js';
+import * as auth from './auth.js';
 import { HttpError, api } from './util.js';
 
 const NO_RING = () => new HttpError(409, 'ring_unavailable',
   'Calls need Beetle to be signed in to Silicon Ring for you.',
   config.interfaceId
-    ? 'Sign out and in again, and allow Silicon Ring when Silicon Accounts asks.'
+    ? 'Sign in again and allow Silicon Ring when Silicon Accounts asks.'
     : 'This host signs people in without a registered Silicon Interface, so it has no access to Ring. Its owner registers Beetle as an Interface with the app ID ring.');
 
 // What Ring says beyond its message, for the page to tell cases apart by: the state an invitation
@@ -20,14 +20,20 @@ const detailsOf = (error) => {
   return d && typeof d === 'object' && !Array.isArray(d) && Object.keys(d).length ? d : undefined;
 };
 
+// Ring works in devices, and a call is on one of them. Each Beetle, an app on a phone or a computer or a
+// browser, is a device of its own there, by the key in X-Ring-Device: a random one kept with its sign-in
+// (auth.ringDevice), which each of them has one of. So it lasts while that install stays signed in, also as
+// the app starts again, a page loads again or the carbon signs in once more, and an app sends nothing for it.
+// Only Ring is ever told it: no page, app, log or error.
 // `fresh: false` never asks Accounts for a new token when Ring turns this one away: what follows
 // calls on its own (ringing.js) must not undo a sign-out from Ring.
+const { tokenFor } = auth;
 async function ring(session, method, path, { json, key, fresh = true } = {}) {
   let token = await tokenFor(session, 'ring');
   if (!token) throw NO_RING();
   const ask = () => api(`${config.ringApiUrl}${path}`, {
     method, json,
-    headers: { Authorization: `Bearer ${token}`, ...(key ? { 'Idempotency-Key': key } : {}) },
+    headers: { Authorization: `Bearer ${token}`, 'X-Ring-Device': auth.ringDevice(session), ...(key ? { 'Idempotency-Key': key } : {}) },
   });
   let r = await ask();
   if (fresh && r.status === 401 && r.error?.code === 'session_expired') {   // the token ran out between refreshes
@@ -43,7 +49,35 @@ async function ring(session, method, path, { json, key, fresh = true } = {}) {
 const at = (ringid) => `/v1/calls/${encodeURIComponent(String(ringid))}`;
 
 export const available = async (session) => !!(await tokenFor(session, 'ring').catch(() => null));
-export const place = (session, to, key) => ring(session, 'POST', '/v1/calls', { json: { to }, key });
+// Whether this Ring has video (its /v1/meta). Kept a while; Ring not answering is asked again soon, and is a no
+// until it has said so once.
+let meta = { video: false, until: 0, asking: null };
+export async function hasVideo(session) {
+  if (Date.now() < meta.until) return meta.video;
+  meta.asking ||= ring(session, 'GET', '/v1/meta').then(
+    (m) => ({ video: !!m?.features?.includes?.('video'), until: Date.now() + 10 * 60000 }),
+    () => ({ video: meta.video, until: Date.now() + 20000 }),
+  ).then((m) => { meta = { ...m, asking: null }; return m.video; });
+  return meta.asking;
+}
+// `video`: it rings as a video call. The caller's own camera is turned on in the room, by whoever placed it.
+// Not said to a Ring that has none.
+export const place = async (session, to, key, video = false) => ring(session, 'POST', '/v1/calls', { json: { to, ...(video && await hasVideo(session) ? { video: true } : {}) }, key });
+// The carbon's own devices in Ring: each Beetle of theirs, their Ring apps, Ring on the web. `current` is this one.
+export const devices = (session) => ring(session, 'GET', '/v1/devices');
+// What this install is, in the carbon's list of devices: { name, platform, app_version }, each where it is known.
+export const describe = (session, about) => ring(session, 'PUT', '/v1/devices/current', { json: { app: 'Beetle', ...about }, fresh: false });
+// Asks another of their devices to take the call: it moves only once that one does (`media`). And takes that
+// back, or, from the device asked, turns it down.
+export const offer = (session, ringid, device) => ring(session, 'POST', `${at(ringid)}/handoff`, { json: { device_id: device } });
+export const withdraw = (session, ringid) => ring(session, 'DELETE', `${at(ringid)}/handoff`);
+// This sign-in ended (signed out, or its phone has another one now): its install is a device of theirs no
+// more, and only that one. With the token in hand, never a new one: a token that ran out took the device off
+// the list by itself. Should the sign-in be used again, it is a new device.
+export async function goodbye(session, token) {
+  const device = auth.dropRingDevice(session);
+  if (device && token) await api(`${config.ringApiUrl}/v1/session`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}`, 'X-Ring-Device': device }, timeout: 5000 });
+}
 export const read = (session, ringid) => ring(session, 'GET', at(ringid));
 export const leave = (session, ringid) => ring(session, 'POST', `${at(ringid)}/leave`);
 export const media = (session, ringid) => ring(session, 'POST', `${at(ringid)}/media`);
@@ -75,8 +109,8 @@ async function inTurns(items, size, fn) {
 // media }), the call as it is with everyone invited, and `notRung`: who wasn't rung, and why
 // ({ id, name, code, message }). Someone who can't be rung doesn't stop the call. `signal`: the caller
 // hung up meanwhile. Nobody more is asked for, and the call is left at once: Ring stops ringing the
-// ones already asked when whoever placed a call leaves it before anyone answered.
-export async function callAll(session, people, key, signal) {
+// ones already asked when whoever placed a call leaves it before anyone answered. `video`: as in `place`.
+export async function callAll(session, people, key, signal, video = false) {
   const missed = [];
   let placed = null;
   let next = 0;
@@ -87,7 +121,7 @@ export async function callAll(session, people, key, signal) {
     next += 1;
     let got;
     try {
-      got = await place(session, who.id, first ? key : stepKey(key, `call ${who.id}`));
+      got = await place(session, who.id, first ? key : stepKey(key, `call ${who.id}`), video);
     } catch (e) {
       // Only this account is the trouble (gone, or no id Ring knows): the next one is called instead.
       if (e.status !== 404 && e.status !== 400) throw e;
@@ -138,7 +172,7 @@ export const token = (session) => tokenFor(session, 'ring').catch((e) => {
 });
 export const socketUrl = () => `${config.ringApiUrl.replace(/^http/, 'ws')}/v1/ws`;
 export const me = (session) => ring(session, 'GET', '/v1/me', { fresh: false });
-export const ringing = (session) => ring(session, 'GET', '/v1/calls?state=ringing,active&direction=all&limit=50', { fresh: false });
+export const ringing = (session) => ring(session, 'GET', '/v1/calls?state=ringing,active,voicemail&direction=all&limit=50', { fresh: false });
 const which = (invitation) => (invitation ? { invitation_id: String(invitation) } : {});
 export const accept = (session, ringid, invitation) => ring(session, 'POST', `${at(ringid)}/accept`, { json: which(invitation) });
 export const decline = (session, ringid, invitation) => ring(session, 'POST', `${at(ringid)}/decline`, { json: which(invitation) });

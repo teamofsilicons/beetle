@@ -1,8 +1,8 @@
 import SwiftUI
 import PhotosUI
 
-/// Making a silicon: who it is, then a look at it and its deploy, step by step. With `resume`, the
-/// second page for one that was made and never deployed.
+/// Making a silicon: who it is, then its steps as it is made. With `resume`, a look at one that was
+/// made and never deployed.
 struct NewSiliconScreen: View {
     var resume: String?
     @State private var m: CreateModel
@@ -10,13 +10,11 @@ struct NewSiliconScreen: View {
 
     init(resume: String?) {
         self.resume = resume
-        _m = State(initialValue: CreateModel(resume: resume))
+        _m = State(initialValue: CreateModel.current(resume: resume))
     }
 
     /// While it deploys the page stays.
     private var still: Bool { m.deploying || m.done != nil }
-    /// From Review, back goes to the first page until its account is there.
-    private var backEdits: Bool { m.page == 2 && m.spec == nil && m.resume == nil }
 
     var body: some View {
         ZStack {
@@ -35,17 +33,9 @@ struct NewSiliconScreen: View {
             }
         }
         .animation(.snappy(duration: 0.32), value: m.page)
-        .navigationTitle(m.page == 1 ? "New silicon" : "Review")
+        .navigationTitle(m.page == 1 ? "New silicon" : m.resume == nil ? m.name : "Review")
         .navigationBarTitleDisplayMode(.inline)
-        .navigationBarBackButtonHidden(still || backEdits)
-        .toolbar {
-            if backEdits && !still {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button { m.edit() } label: { Image(systemName: "chevron.backward").fontWeight(.medium).foregroundStyle(Ui.ink) }
-                        .accessibilityLabel("Back")
-                }
-            }
-        }
+        .navigationBarBackButtonHidden(still)
         .task { if m.resume != nil && m.spec == nil { await m.load() } }
         .onChange(of: m.notice) { _, n in
             guard let n else { return }
@@ -84,7 +74,9 @@ private struct CreateWhoPage: View {
     @FocusState private var focus: Box?
     private enum Box { case name, id, about }
 
-    var body: some View {
+    var body: some View { ScrollViewReader { page($0) } }
+
+    private func page(_ proxy: ScrollViewProxy) -> some View {
         ScrollView {
             VStack(spacing: 0) {
                 picture.padding(.top, 20)
@@ -93,10 +85,10 @@ private struct CreateWhoPage: View {
                         .textInputAutocapitalization(.words)
                         .submitLabel(.next)
                         .focused($focus, equals: .name)
-                        .onSubmit { focus = .id }
+                        .onSubmit { focus = m.idOpen ? .id : .about }
                 }
                 .padding(.top, 18)
-                CreateLabeled("Id") {
+                if m.idOpen { CreateLabeled("Id") {
                     CreateInput(text: Binding(get: { m.handle }, set: { m.handled($0) }), placeholder: "pebble", prefix: "si:")
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
@@ -104,33 +96,57 @@ private struct CreateWhoPage: View {
                         .submitLabel(.next)
                         .focused($focus, equals: .id)
                         .onSubmit { focus = .about }
-                    HStack(spacing: 5) {
-                        if m.hintTone == .good { PhIcon(Ph.checkCircle, size: 14, tint: Ui.success).transition(.scale.combined(with: .opacity)) }
-                        Text(m.hint).type(Txt.small.color(m.hintTone == .good ? Ui.success : m.hintTone == .bad ? Ui.danger : Ui.textMuted))
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .transaction { $0.animation = nil }          // the words change at once; only the tick springs in
+                } }
+                // Its id comes from its name: a line to read, and a way to another.
+                HStack(spacing: 8) {
+                    Text(m.hint).type(Txt.small.color(m.hintTone == .bad ? Ui.danger : Ui.textMuted)).frame(maxWidth: .infinity, alignment: .leading)
+                    if !m.idOpen, !m.handle.isEmpty {
+                        Button("Change") { withAnimation(.snappy(duration: 0.2)) { m.idOpen = true }; focus = .id }.font(Txt.small.font).foregroundStyle(Ui.accent).accessibilityLabel("Change its id")
                     }
-                    .padding(.leading, 2).padding(.top, 6)
-                    .animation(.snappy(duration: 0.2), value: m.hintTone)
                 }
-                CreateLabeled("About") {
+                .padding(.leading, 2).padding(.top, 6)
+                CreateLabeled("What is it for?") {
                     CreateInput(text: Binding(get: { m.about }, set: { m.described($0) }), placeholder: "Helps me plan my week and keeps track of what I promised people.", lines: 3)
                         .textInputAutocapitalization(.sentences)
                         .focused($focus, equals: .about)
                 }
+                // A mistake in a part of Advanced is said there.
+                if let text = m.problem, m.wrong == nil {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text(text).type(Txt.body.color(Ui.coral.ink))
+                        if m.needsHome { Btn("Set up your Home", look: .secondary, icon: Ph.desktop) { Beetle.nav.go(.homeSetup) } }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(12).background(Ui.coral.tint, in: Shapes.container).padding(.top, 16)
+                }
+                if m.advancedOpen { CreateAdvanced(m: m).padding(.top, 26).transition(.opacity) }
             }
             .padding(.horizontal, 18).padding(.bottom, 16)
         }
         .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            Btn("Continue", look: .primary, big: true, stretch: true) {
-                Feel.tap()
-                focus = nil
-                m.review()
+            HStack(spacing: 10) {
+                Btn("Advanced", look: .ghost, icon: m.advancedOpen ? Ph.caretUp : Ph.caretDown, big: true) {
+                    Feel.tick()
+                    focus = nil
+                    withAnimation(.snappy(duration: 0.28)) { m.advancedOpen.toggle() }
+                }
+                Btn("Create", look: .primary, big: true, stretch: true) {
+                    Feel.send()
+                    focus = nil
+                    m.create()
+                }
+                .disabled(!m.canContinue)
             }
-            .disabled(!m.canContinue)
             .padding(.horizontal, 18).padding(.vertical, 12)
+            .frame(maxWidth: 680).frame(maxWidth: .infinity)
             .background(Ui.background)
+        }
+        .task(id: m.advancedOpen) { if m.advancedOpen { await m.loadAdvanced() } }
+        // Refused over a part of Advanced: that part, in view.
+        .task(id: m.wrong) {
+            guard let part = m.wrong else { return }
+            try? await Task.sleep(for: .milliseconds(350))
+            withAnimation(.snappy(duration: 0.3)) { proxy.scrollTo(part, anchor: .top) }
         }
         .onChange(of: picked) { _, item in
             guard let item else { return }
@@ -268,12 +284,12 @@ private struct CreateReviewPage: View {
                 .padding(.top, 20)
                 .accessibilityElement(children: .combine)
                 if !about.isBlank { Text(about).type(Txt.body.color(Ui.secondary)).padding(.top, 12) }
-                Card {
+                if m.resume != nil { Card {
                     ListRow("Apps", trailing: { fact("The usual ones") })
                     ListRow("Thinks with", trailing: { fact(accounts.isEmpty ? "The accounts in your Home" : accounts.joined(separator: ", ")) })
                     ListRow("Custodian", divider: false, trailing: { fact("You") })
                 }
-                .padding(.top, 18)
+                .padding(.top, 18) }
                 if !m.steps.isEmpty {
                     VStack(spacing: 0) { ForEach(m.steps) { CreateStepRow(step: $0) } }
                         .padding(.top, 18)
@@ -299,15 +315,14 @@ private struct CreateReviewPage: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             Group {
-                if m.idTaken {
-                    Btn("Change the id", look: .primary, big: true, stretch: true) { m.edit() }
-                } else if m.failed {
+                if m.failed {
                     Btn("Try again", look: .primary, icon: Ph.arrowClockwise, big: true, stretch: true) { Feel.tap(); m.deploy() }
-                } else {
+                } else if m.resume != nil {
                     Btn("Deploy", look: .primary, icon: Ph.rocketLaunch, busy: m.deploying || m.done != nil, big: true, stretch: true) { Feel.send(); m.deploy() }
                 }
             }
             .padding(.horizontal, 18).padding(.vertical, 12)
+            .frame(maxWidth: 680).frame(maxWidth: .infinity)
             .background(Ui.background)
         }
         .task { if repo.home == nil { await repo.loadHome() } }

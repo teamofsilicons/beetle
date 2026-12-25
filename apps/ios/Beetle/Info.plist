@@ -46,6 +46,30 @@
 	<key>LSApplicationQueriesSchemes</key>
 	<array>
 		<string>com.teamofsilicons.ring</string>
+		<string>whatsapp</string>
+		<string>tg</string>
+		<string>sgnl</string>
+		<string>fb-messenger</string>
+		<string>instagram</string>
+		<string>fb</string>
+		<string>twitter</string>
+		<string>snssdk1233</string>
+		<string>snapchat</string>
+		<string>discord</string>
+		<string>slack</string>
+		<string>msteams</string>
+		<string>zoomus</string>
+		<string>googlegmail</string>
+		<string>ms-outlook</string>
+		<string>comgooglemaps</string>
+		<string>waze</string>
+		<string>uber</string>
+		<string>spotify</string>
+		<string>youtube</string>
+		<string>nflx</string>
+		<string>googlechrome</string>
+		<string>firefox</string>
+		<string>notion</string>
 	</array>
 	<key>NSAlarmKitUsageDescription</key>
 	<string>Your silicons can set the alarms and timers you agree to.</string>
@@ -54,10 +78,22 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>NSAppleMusicUsageDescription</key>
+	<string>Your silicons can see what the Music app plays, and play or pause it, once you let them.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>Your silicons can act when your car or headphones connect, once you let them.</string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>Your silicons can read your calendar and add to it, once you let them.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Beetle uses the camera for the photos and videos you send.</string>
+	<string>Beetle uses the camera for video calls, and for the photos and videos you send.</string>
+	<key>NSContactsUsageDescription</key>
+	<string>Your silicons can look up the people in your contacts, once you let them.</string>
+	<key>NSFocusStatusUsageDescription</key>
+	<string>Your silicons can know when you don’t want to be disturbed, once you let them.</string>
+	<key>NSHealthShareUsageDescription</key>
+	<string>Your silicons can read your steps, sleep, workouts and heart rate, once you let them.</string>
+	<key>NSHealthUpdateUsageDescription</key>
+	<string>Beetle only reads what you allow. It never writes to Health.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Beetle talks to a Beetle running on this network.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
@@ -65,9 +101,15 @@
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Your silicons can remind you at places you name, and answer “where are you?”, once you let them.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Beetle uses the microphone for calls and voice notes.</string>
+	<string>Beetle uses the microphone for calls, voice notes and what you record into a document.</string>
+	<key>NSMotionUsageDescription</key>
+	<string>Your silicons can know your steps and whether you are walking or driving, once you let them.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Beetle saves the pictures you choose to keep.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Your silicons can see the photos or the album you choose, once you let them.</string>
+	<key>NSRemindersFullAccessUsageDescription</key>
+	<string>Your silicons can read your reminders and add to them, once you let them.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Beetle turns what you say into a message for your silicon.</string>
 	<key>NSSupportsLiveActivities</key>
@@ -82,8 +124,10 @@
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
-		<false/>
+		<true/>
 	</dict>
+	<key>UIApplicationSupportsIndirectInputEvents</key>
+	<true/>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>

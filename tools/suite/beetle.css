@@ -1,0 +1,4 @@
+/* In Beetle's viewer the app fills a frame. Beetle's own buttons sit over the end of the app's bar
+   (open.css): the frame is told how much room they take, --beetle-end. */
+html, body, #root { height: 100%; }
+body { overflow: hidden; }

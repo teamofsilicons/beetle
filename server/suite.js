@@ -10,12 +10,12 @@
 import './devservices.js';
 import crypto from 'node:crypto';
 import { Readable } from 'node:stream';
-import { tokenFor } from './auth.js';
+import * as apps from './access.js';
 import { HttpError, bad, tryJson } from './util.js';
 
 const env = process.env;
 const base = (given, usual) => `${String(given || usual).replace(/\/$/, '')}/v1`;
-const API = {
+export const API = {
   write: base(env.WRITE_API_URL, 'https://api.write.teamofsilicons.com'),
   calc: base(env.CALC_API_URL, 'https://calc-api.teamofsilicons.com'),
   present: base(env.PRESENT_API_URL, 'https://backend.present.teamofsilicons.com'),
@@ -24,9 +24,9 @@ const NAMES = { write: 'Silicon Write', calc: 'Silicon Calc', present: 'Silicon 
 const enc = encodeURIComponent;
 
 export const NEEDS_SIGN_IN = 'suite_sign_in';
-const needsSignIn = (app) => new HttpError(403, NEEDS_SIGN_IN, `Beetle can’t open your ${NAMES[app]} yet.`, `Sign out and in again, and allow ${NAMES[app]} when Silicon Accounts asks. Or open it in ${NAMES[app].replace('Silicon ', '')}.`);
-const tokenOf = (session, app, fresh = false) => tokenFor(session, app, { fresh }).catch(() => null);
-export const available = async (session, app) => !!(await tokenOf(session, app));
+const needsSignIn = (session, app) => apps.refusal(session, app, NEEDS_SIGN_IN);
+const tokenOf = (session, app, fresh = false) => apps.tokenOf(session, app, fresh);
+export const available = async (session, app) => apps.granted(session, app) === 'allowed' && !!(await tokenOf(session, app));
 
 async function send(app, method, path, { token, json, form, timeout = 30000 } = {}) {
   const headers = { Accept: 'application/json', 'User-Agent': 'beetle-interface/0.1' };
@@ -34,8 +34,11 @@ async function send(app, method, path, { token, json, form, timeout = 30000 } = 
   if (json !== undefined) headers['Content-Type'] = 'application/json';
   if (json !== undefined && app === 'present') headers['Idempotency-Key'] = `beetle-${crypto.randomUUID()}`;
   try {
-    return await fetch(`${API[app]}${path}`, { method, headers, body: form || (json !== undefined ? JSON.stringify(json) : undefined), signal: AbortSignal.timeout(timeout) });
+    const res = await fetch(`${API[app]}${path}`, { method, headers, body: form || (json !== undefined ? JSON.stringify(json) : undefined), signal: AbortSignal.timeout(timeout) });
+    apps.answered(app, ![502, 503, 504].includes(res.status));
+    return res;
   } catch {
+    apps.answered(app, false);
     throw new HttpError(503, 'suite_unreachable', `${NAMES[app]} could not be reached.`, 'Try again in a moment.');
   }
 }
@@ -52,8 +55,8 @@ async function call(app, session, method, path, opts = {}) {
   const body = tryJson(await res.text().catch(() => ''), null);
   const e = body?.error || {};
   // Signed out of this app, a private thing looks the same as a missing one.
-  if (!token && [401, 403, 404].includes(res.status)) throw needsSignIn(app);
-  if (res.status === 401) throw needsSignIn(app);
+  if (!token && [401, 403, 404].includes(res.status)) throw needsSignIn(session, app);
+  if (res.status === 401) throw needsSignIn(session, app);
   if (res.status === 404) throw new HttpError(404, 'not_found', 'That isn’t there, or it wasn’t shared with you.');
   if (res.status === 403) throw new HttpError(403, e.code || 'forbidden', e.message || `${NAMES[app]} doesn’t let you do that.`);
   if (res.status === 409) throw new HttpError(409, e.code || 'conflict', e.message || 'Someone changed it meanwhile.', 'Open it again and redo your change.');

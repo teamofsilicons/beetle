@@ -11,13 +11,23 @@ struct BeetleApp: App {
         Chrome.apply()
     }
 
+    private var root: some View {
+        #if DEBUG
+        AsIPad(content: Root())
+        #else
+        Root()
+        #endif
+    }
+
     var body: some Scene {
         WindowGroup {
-            Root()
+            root
                 .preferredColorScheme(.light)
                 .tint(Ui.accent)
                 .onOpenURL { AppHooks.open($0) }
+                .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
         }
+        .commands { BeetleCommands() }
         .onChange(of: phase) { _, new in
             switch new {
             case .active: AppHooks.foreground()
@@ -25,6 +35,15 @@ struct BeetleApp: App {
             default: break
             }
         }
+        // A chat in a window of its own (iPad). Links and search always open the main one.
+        WindowGroup("Chat", id: "chat", for: String.self) { $key in
+            ChatWindow(key: key)
+                .preferredColorScheme(.light)
+                .tint(Ui.accent)
+                // Without this a link went to whichever window was used last, and was lost in this one.
+                .handlesExternalEvents(preferring: [], allowing: [])
+        }
+        .handlesExternalEvents(matching: [])
     }
 }
 
@@ -108,6 +127,7 @@ enum AppHooks {
         guard !started else { return }
         started = true
         Beetle.notifier.start()
+        Beetle.here.watch()
         Beetle.calls.start()
         Push.start()
         Outbox.start()
@@ -138,11 +158,16 @@ enum AppHooks {
         Working.onForeground()
         guard Beetle.repo.signedIn else { return }
         Beetle.repo.startFeed()
+        Beetle.here.came()
+        Beetle.repo.tellFocus()
         if Beetle.repo.me != nil { Task { await Beetle.repo.loadRail() } }
         Beetle.phone.checkIn()
         SiliconLive.onForeground()
         Outbox.later()
         Beetle.notifier.foreground()
+        Beetle.phone.performWaiting()
+        Task { await Access.shared.load() }
+        Task { await Computers.shared.load() }
         // Shared from another app while Beetle was away (the share sheet could not open it, or it
         // was opened by hand): taken now. Not before the chats are known, which `ready` waits for.
         if Beetle.repo.me != nil { Sharing.shared.arrive() }
@@ -150,6 +175,17 @@ enum AppHooks {
 
     static func background() {
         Beetle.foreground = false
+        // Nobody sees the chat that is open any more, nor this phone.
+        let app = UIApplication.shared
+        var hold = UIBackgroundTaskIdentifier.invalid
+        hold = app.beginBackgroundTask(withName: "beetle.left") { app.endBackgroundTask(hold); hold = .invalid }
+        Beetle.here.left()
+        Beetle.repo.tellFocus()
+        Task {
+            await Beetle.here.told()
+            await Beetle.repo.focusTold()
+            if hold != .invalid { app.endBackgroundTask(hold); hold = .invalid }
+        }
         ChatModel.backgroundDrafts()
         // A silicon still on the carbon's message: a Live Activity follows it from here.
         Working.onBackground()
@@ -165,23 +201,44 @@ enum AppHooks {
     static func ready() {
         ChatModel.resumeDrafts()
         Beetle.repo.startFeed()
+        if Beetle.foreground { Beetle.here.came() }
         Beetle.phone.checkIn(force: true)
         Push.refresh()
         Links.flush()
         Sharing.shared.arrive()
+        Task { await Access.shared.load(now: true) }
+    }
+
+    /// Signed in again as the same carbon.
+    static func again() {
+        Beetle.repo.startFeed()
+        Beetle.phone.checkIn(force: true)
+        Push.refresh()
+        OpenCards.shared.forget()
+        OpenPreviews.shared.forget()
+        OpenSheet.again()
+        Task { await Access.shared.load(now: true) }
     }
 
     static func signedOut() {
+        OpenSheet.close()
         Sharing.shared.drop()
         SharedBox.clear()
         Bridge.clear()
         Beetle.notifier.clearAll()
+        Beetle.here.forget()
         Working.onForeground()
         Push.forget()
         // What was drawn or learnt of the carbon's files and links.
         OpenCards.shared.forget()
         OpenPreviews.shared.forget()
         OpenPdfPages.shared.forget()
+        Mentions.shared.forget()
+        ChatEmojiStore.shared.forget()
+        Contacts.shared.clear()
+        Computers.shared.forget()
+        AtWork.shared.forget()
+        Access.shared.forget()
     }
 
     static func open(_ url: URL) { Links.open(url) }
@@ -193,7 +250,7 @@ enum AppHooks {
 
 /// Links into the app: the end of signing in, a chat from a notification or a widget, a page.
 /// `beetle://chat/<key>`, `beetle://usage`, `beetle://settings`, `beetle://phone`, `beetle://ask`,
-/// `beetle://share`, `beetle://access/<request>[?allow=1]`, `beetle://setup?caps=a,b[&id=<notice>]`.
+/// `beetle://share`, `beetle://access/<request>[?allow=1&caps=a,b]`, `beetle://setup?caps=a,b[&id=<notice>]`.
 @MainActor
 enum Links {
     /// What to open once signed in and loaded.
@@ -219,12 +276,15 @@ enum Links {
 
     static func activity(_ a: NSUserActivity) {
         if let u = a.webpageURL ?? (a.userInfo?["url"] as? String).flatMap(URL.init(string:)) { open(u); return }
+        if let key = Spotlight.key(a) { open(chat(key)); return }
         // Recents or Siri starting a call with someone.
         if Beetle.calls.continued(a) { return }
         Beetle.notifier.continued(a)
     }
 
     private static func go(_ url: URL) {
+        // What a link opens, or asks, is in the main window.
+        defer { Windows.bring() }
         let nav = Beetle.nav
         let parts = url.pathComponents.filter { $0 != "/" }
         let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
@@ -240,12 +300,16 @@ enum Links {
         case "new": nav.go(.newChat)
         case "share": Sharing.shared.opened()
         case "ask": Ask.open(text: q("text"))
+        // Only shows what runs there: nothing is allowed or stopped by a link.
+        case "computer": nav.go(parts.first.map { .terminal($0) } ?? .computers)
         case "access":
-            if let id = parts.first { Beetle.phone.opened(request: id, allow: q("allow") == "1") }
+            if let id = parts.first { Beetle.phone.opened(request: id, allow: q("allow") == "1" ? (q("caps") ?? "").split(separator: ",").map(String.init) : []) }
         case "setup":
             Beetle.phone.turnOn((q("caps") ?? "").split(separator: ",").map(String.init), notice: q("id"))
         case "call":
-            if let key = parts.first, let item = Beetle.repo.item(key) { Beetle.calls.place(key: key, title: item.name, who: item.who, group: item.isGroup) }
+            // Right after signing in, the list is still on its way.
+            if let key = parts.first, Beetle.repo.item(key) == nil, !Beetle.repo.railLoaded { Task { await Beetle.repo.loadRail(); if Beetle.repo.item(key) != nil { go(url) } }; return }
+            if let key = parts.first, let item = Beetle.repo.item(key) { Beetle.calls.place(key: key, title: item.name, who: item.who, group: item.isGroup, video: q("video") == "1" && !item.who.isSilicon) }
         #if DEBUG
         case "info":
             if let key = parts.first { nav.go(.info(key)) }

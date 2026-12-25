@@ -101,7 +101,7 @@ final class PhonePlaces: NSObject, CLLocationManagerDelegate {
             mine.forEach(manager.stopMonitoring(for:))
             return
         }
-        let ruled = Set(rules.filter { !$0.paused && $0.when.kind == "place" }.compactMap { $0.when.place })
+        let ruled = Set(rules.filter { !$0.paused }.flatMap { Conditions.leaves($0.when) }.filter { $0.kind == "place" }.compactMap(\.place))
         let here = manager.location
         func far(_ p: Place) -> Double { here?.distance(from: CLLocation(latitude: p.lat, longitude: p.lng)) ?? 0 }
         let sorted = places.sorted { far($0) < far($1) }

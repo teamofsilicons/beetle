@@ -4,7 +4,7 @@
 // Without the carbon's Briefcase token, only public links can be read.
 import './devservices.js';
 import crypto from 'node:crypto';
-import { tokenFor } from './auth.js';
+import * as apps from './access.js';
 import { TRANSFER_TIMEOUT } from './config.js';
 import { HttpError, id, tryJson } from './util.js';
 
@@ -18,11 +18,11 @@ const enc = encodeURIComponent;
 const pathOf = (owner, names) => [owner, ...names].map(enc).join('/');
 
 export const NEEDS_SIGN_IN = 'briefcase_sign_in';
-const needsSignIn = () => new HttpError(403, NEEDS_SIGN_IN, 'Beetle can’t open your Briefcase yet.', 'Sign out and in again, and allow Silicon Briefcase when Silicon Accounts asks.');
+const needsSignIn = (session) => apps.refusal(session, 'briefcase', NEEDS_SIGN_IN);
 
-const tokenOf = (session, fresh = false) => tokenFor(session, 'briefcase', { fresh }).catch(() => null);
+const tokenOf = (session, fresh = false) => apps.tokenOf(session, 'briefcase', fresh);
 // Whether this sign-in can act in the carbon's Briefcase.
-export const available = async (session) => !!(await tokenOf(session));
+export const available = async (session) => apps.granted(session, 'briefcase') === 'allowed' && !!(await tokenOf(session));
 
 // One request. `token`: the carbon's (null asks as nobody). Answers the fetch Response, unread.
 async function send(method, url, { token, json, key, range, stream, boundary, timeout = 30000 } = {}) {
@@ -34,20 +34,23 @@ async function send(method, url, { token, json, key, range, stream, boundary, ti
   if (stream) headers['Content-Type'] = `multipart/form-data; boundary=${boundary}`;
   try {
     const body = stream ? { body: stream, duplex: 'half', redirect: 'error' } : { body: JSON.stringify(json) };
-    return await fetch(url, { method, headers, ...body, signal: AbortSignal.timeout(timeout) });
+    const res = await fetch(url, { method, headers, ...body, signal: AbortSignal.timeout(timeout) });
+    apps.answered('briefcase', ![502, 503, 504].includes(res.status));
+    return res;
   } catch (e) {
     if (e instanceof HttpError) throw e;
     if (e.cause instanceof HttpError) throw e.cause;
+    apps.answered('briefcase', false);
     throw new HttpError(503, 'briefcase_unreachable', 'Silicon Briefcase could not be reached.', 'Try again in a moment.');
   }
 }
 
-async function failure(res) {
+async function failure(res, session) {
   const body = tryJson(await res.text().catch(() => ''), null);
   const e = body?.error || {};
   const status = res.status;
   if (status === 404) return new HttpError(404, 'not_found', 'That isn’t in Briefcase, or it wasn’t shared with you.');
-  if (status === 401) return needsSignIn();
+  if (status === 401) return needsSignIn(session);
   if (status === 403) return new HttpError(403, e.code || 'forbidden', e.message || 'Briefcase doesn’t let you do that.');
   if (status === 429) return new HttpError(429, e.code || 'rate_limited', e.message || 'Briefcase is busy.', 'Try again later.');
   return new HttpError(status >= 400 && status < 600 ? status : 502, e.code || 'briefcase_error', e.message || 'Silicon Briefcase did not answer.');
@@ -57,14 +60,14 @@ async function failure(res) {
 // Answers the Response when it is ok; throws what went wrong.
 async function asCarbon(session, method, path, opts = {}) {
   let token = await tokenOf(session);
-  if (!token) throw needsSignIn();
+  if (!token) throw needsSignIn(session);
   let res = await send(method, `${API}${path}`, { ...opts, token });
   // The folder lookup refreshes the token before an upload. A live request body can't be replayed.
   if (res.status === 401 && !opts.stream) {
     token = await tokenOf(session, true);
     if (token) res = await send(method, `${API}${path}`, { ...opts, token });
   }
-  if (!res.ok) throw await failure(res);
+  if (!res.ok) throw await failure(res, session);
   return res;
 }
 const json = async (res) => (res.status === 204 ? null : tryJson(await res.text(), null));
@@ -120,13 +123,13 @@ export async function stat(session, target) {
       refusal = e;
     }
   }
-  if (!byPath(target) || !target.path.length) throw refusal || needsSignIn();
+  if (!byPath(target) || !target.path.length) throw refusal || needsSignIn(session);
   const res = await send('GET', `${API}/public/${pathOf(target.owner, target.path)}?view=metadata`);
   if (!res.ok) {
     if (res.status === 404 && !refusal && !(await available(session))) {
-      throw new HttpError(403, NEEDS_SIGN_IN, 'This file is private, and Beetle can’t open your Briefcase yet.', 'Sign out and in again, and allow Silicon Briefcase when Silicon Accounts asks. Or open it in Briefcase.');
+      throw needsSignIn(session);
     }
-    throw refusal || await failure(res);
+    throw refusal || await failure(res, session);
   }
   return entryOf(await json(res), { open: true, owner: target.owner });
 }
@@ -222,10 +225,13 @@ export async function bytes(session, entry, { range = '', download = false } = {
   if (entry.type === 'folder') throw new HttpError(400, 'is_folder', 'That is a folder.');
   if (!entry.open) return asCarbon(session, 'GET', `/entries/${enc(entry.id)}/${download ? 'download' : 'content'}`, { range, timeout: TRANSFER_TIMEOUT });
   const names = String(entry.path || '').split('/').filter(Boolean);
-  const res = await send('GET', `${API}/public/${pathOf(entry.owner, names)}?view=${download ? 'attachment' : 'inline'}`, { range, timeout: 120000 });
-  if (!res.ok) throw await failure(res);
+  const res = await send('GET', `${API}/public/${pathOf(entry.owner, names)}?view=${download ? 'attachment' : 'inline'}`, { range, timeout: TRANSFER_TIMEOUT });
+  if (!res.ok) throw await failure(res, session);
   return res;
 }
+
+// The picture Briefcase made of a file (previews.js says when it is worth showing).
+export const preview = (session, entry) => asCarbon(session, 'GET', `/entries/${enc(entry.id)}/preview`, { timeout: 8000 });
 
 // ---------- who may open it ----------
 

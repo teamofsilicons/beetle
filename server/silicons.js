@@ -13,14 +13,16 @@
 // The folder is the Home's: the silicon and its models can change anything in it. Beetle reads
 // and writes it only through the Home's agent (sandbox.js), as the Home, and relies on nothing
 // it finds there.
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { config, CORE_APPS, SUGGESTED_APPS, HOST_APPS, DEFAULT_BASE, pathEnv } from './config.js';
-import { compose, composeFromBase, isisOf, beetlePrompt, fromSiliconYaml, appsLine, appsOf } from './compose.js';
+import { compose, composeFromBase, isisOf, beetlePrompt, fromSiliconYaml, appsLine, appsOf, oneEntry } from './compose.js';
 import * as home from './home.js';
 import * as catalog from './catalog.js';
 import { modelOptions, nativeLevels } from './model-options.js';
+import * as minds from './minds.js';
 import * as records from './records.js';
 import * as sandbox from './sandbox.js';
 import { HttpError, bad, id, inside, notFound, now, realPhoto, rmrf, run } from './util.js';
@@ -38,7 +40,7 @@ export function homeOf(handle) {
 export const fileOf = (handle) => path.join(homeOf(handle), `${handle}.silicon`);
 // Beetle's own prompt for a silicon: who it is, and how Beetle, DM, Ring and the phone reach it.
 const promptOf = (handle) => path.join(homeOf(handle), 'prompts', 'beetle.md');
-const promptFor = (spec) => beetlePrompt(spec, { cli: path.join(config.binDir, 'beetle-interface') });
+export const promptFor = (spec) => beetlePrompt(spec, { cli: path.join(config.binDir, 'beetle-interface'), ...(config.publicUrl ? { site: config.publicUrl } : {}) });
 export const anonMode = () => config.dev;                  // dev mode has no accounts, so files say `id = anon`
 const homeFor = (spec) => sandbox.agent(spec.owner);
 
@@ -64,7 +66,9 @@ export function load(handle) {
   if (spec.fileMode === 'managed' && spec.base && spec.isis?.length) {
     const base = isisOf(records.baseText(handle));
     const byName = new Map(base.map((i) => [i.name, i.dna]));
-    spec.isis = spec.isis.map((i) => Array.isArray(i.dna) ? i : { ...i, dna: byName.get(i.name) || [] });
+    // A list read past its end by an earlier Beetle holds the line after it too ("…]  talks_to = [advisor").
+    const whole = (dna) => Array.isArray(dna) && !dna.some((x) => /\]\s+[a-z_]\w*\s*=\s*\[/.test(x));
+    spec.isis = spec.isis.map((i) => whole(i.dna) ? i : { ...i, dna: byName.get(i.name) || [] });
   }
   spec.pfp = realPhoto(spec.pfp);               // Iris's default picture is no photo: it is drawn (faceOf)
   return spec;
@@ -173,7 +177,8 @@ export async function defaultModels(owner) {
 export const faceOf = (spec) => (spec.pfpMade && spec.pfpSeed ? { pfp: null, seed: spec.pfpSeed } : { pfp: spec.pfp || null, seed: null });
 
 // `photo`: the creature painted for it ({ pfp, pfpFile, pfpSynced }, index.js), from `pfpSeed`.
-export function draft({ handle, account, silicon, description, displayName, models, pfpSeed, photo }) {
+// `setup`: what its maker changed in the advanced form (minds.readSetup), applied once its base is written.
+export function draft({ handle, account, silicon, description, displayName, models, pfpSeed, photo, setup }) {
   if (exists(handle)) throw new HttpError(409, 'exists', `si:${handle} is already on this host.`);
   const spec = {
     version: 1,
@@ -203,6 +208,7 @@ export function draft({ handle, account, silicon, description, displayName, mode
     omni: { mode: 'home', models: (models?.length ? models : DEFAULT_MODELS).map((m) => ({ ...m })), default: (models?.length ? models : DEFAULT_MODELS)[0].name },
     stream: true,
     fileMode: 'managed',
+    ...(setup ? { setup } : {}),
   };
   spec.updatedAt = now();
   records.saveSpec(spec, { create: true });
@@ -219,9 +225,21 @@ export function keyOf(handle) {
 
 // ---------- settings ----------
 
+// Everything a deploy puts into its files, as one text to compare. A running silicon keeps what it
+// started with, so a change waits (`pending`) until the next deploy, or until it is changed back.
+export const settingsOf = (spec) => JSON.stringify([spec.displayName, spec.description, spec.apps, spec.isis, spec.stream, spec.genes, spec.prompts || {}]);
+const digest = (settings) => crypto.createHash('sha256').update(settings).digest('hex');
+export const digestOf = (spec) => digest(settingsOf(spec));
+export function changed(spec, before) {
+  if (spec.stage !== 'deployed' || before === settingsOf(spec)) return;
+  if (!spec.deployedAs && !spec.pending) spec.deployedAs = digest(before);       // deployed before Beetle kept this, and nothing waited
+  spec.pending = spec.deployedAs !== digestOf(spec);
+}
+
 // What settings may change: its name, what it is for, its apps, each mind's DNA and model.
-export async function update(spec, patch) {
-  const before = JSON.stringify([spec.displayName, spec.description, spec.apps, spec.isis, spec.stream]);
+export const update = async (spec, patch) => save(await change(spec, patch));
+export async function change(spec, patch) {
+  const before = settingsOf(spec);
   if (typeof patch.displayName === 'string' && patch.displayName.trim()) spec.displayName = patch.displayName.trim().slice(0, 60);
   if (typeof patch.description === 'string') spec.description = patch.description.trim().slice(0, 400);
   if (typeof patch.stream === 'boolean') spec.stream = patch.stream;
@@ -229,6 +247,7 @@ export async function update(spec, patch) {
     spec.apps = [...new Set(patch.apps.map(String).filter((a) => /^[a-z0-9][a-z0-9_-]{1,29}$/.test(a)))]
       .filter((a) => !CORE_APPS.some((c) => c.id === a));
     spec.appsPicked = true;                 // its base, applied later, adds none of its own back
+    if (spec.setup) delete spec.setup.apps; // picked again since the form it was made with
   }
   // { isi name: model }. A model is a kind of work omni picks for ("fast"), or one model on one
   // account ("claude/opus"). Empty puts the isi back on what its base gave it.
@@ -245,16 +264,20 @@ export async function update(spec, patch) {
   if (patch.dna !== undefined) {
     if (!patch.dna || typeof patch.dna !== 'object' || Array.isArray(patch.dna)) throw bad('Choose a mind to edit.');
     if (spec.fileMode === 'manual') throw bad('A hand-written silicon file cannot edit DNA here.');
+    // What it runs on now, which undoing an edit goes back to (minds.undo).
+    if (spec.stage === 'deployed' && !spec.pending) spec.deployedDna = Object.fromEntries((spec.isis || []).map((i) => [i.name, i.dna || []]));
     for (const [name, items] of Object.entries(patch.dna)) {
       const isi = (spec.isis || []).find((i) => i.name === name);
       if (!isi) throw bad('Choose a mind to edit.');
       if (!Array.isArray(items) || items.length > 64 || items.some((item) => typeof item !== 'string')) throw bad('Give a mind up to 64 DNA entries.');
       const clean = items.map((item) => item.trim());
-      if (clean.some((item) => !item || item.length > 1000 || /[\u0000-\u001f\u007f]/.test(item))) throw bad('Each DNA entry must be one readable line, up to 1000 characters.');
-      if (clean.some((item) => item.split('/').some((part) => part === '.' || part === '..')
-        || (!/^(?:[\w.-]+\/)*[\w.-]+$/.test(item) && !/^g:[\w.-]+$/.test(item) && !/^!\s+\S/.test(item) && !/^(?:"(?:[^"\\]|\\.)*"|'[^']*')$/.test(item)))) {
+      if (clean.some((item) => !item || item.length > 4000 || /[\u0000-\u001f\u007f]/.test(item))) throw bad('Each part is one line, up to 4000 characters.', 'Put longer text in a file of its own.');
+      const path = (item) => /^[A-Za-z_][\w.-]*(?:\/[\w.-]+)+$/.test(item) && !item.split('/').some((part) => part === '.' || part === '..');
+      if (clean.some((item) => !path(item) && !/^g:[\w.-]+$/.test(item) && !/^!\s+\S/.test(item) && !/^(?:"(?:[^"\\]|\\.)*"|'[^']*')$/.test(item))) {
         throw bad('DNA entries must be file paths, quoted instructions, or commands starting with !.');
       }
+      if (new Set(clean).size !== clean.length) throw bad('The same part is there twice.');
+      if (clean.some((item) => !oneEntry(item))) throw bad('That command would end its line early.', 'Put commas, brackets and # inside quotes.');
       isi.dna = clean;
     }
   }
@@ -277,9 +300,8 @@ export async function update(spec, patch) {
       else delete isi.modelOptions;
     }
   }
-  // A running silicon keeps what it started with: these take hold the next time it is deployed.
-  if (spec.stage === 'deployed' && before !== JSON.stringify([spec.displayName, spec.description, spec.apps, spec.isis, spec.stream])) spec.pending = true;
-  return save(spec);
+  changed(spec, before);
+  return spec;
 }
 
 // Brings a base silicon's isis and prompt files in. Files the base doesn't have are left alone.
@@ -406,7 +428,11 @@ export async function materialize(spec, { serverUrl }) {
   }
   const based = !spec.isis?.length && spec.fileMode !== 'manual';
   if (based) await applyBase(spec, DEFAULT_BASE);
+  if (spec.setup) { await minds.applySetup(spec); if (!based) save(spec); }
   await a.write(promptOf(spec.handle), promptFor(spec));
+  // Text its custodian changed since the last deploy.
+  const waiting = { ...spec.prompts };
+  const was = await minds.writeWaiting(spec, { read: (rel) => a.read(path.join(home, rel)).catch(() => null), write: (rel, body) => a.write(path.join(home, rel), body) });
   for (const d of ['memories', 'workspace']) await a.mkdir(path.join(home, d));
   await writeInterfaceLogin(spec, serverUrl);
   let text = (await a.read(fileOf(spec.handle))) ?? '';
@@ -420,10 +446,11 @@ export async function materialize(spec, { serverUrl }) {
   }
   // Saved onto the spec as it is now, which may have changed while the genes were fetched. Only one
   // that just took its base's isis is saved whole.
+  minds.settled(spec, waiting, was);
   if (based) save(spec);
   else {
     const cur = load(spec.handle);
-    if (cur.fileMode !== spec.fileMode) { cur.fileMode = spec.fileMode; save(cur); }
+    if (cur.fileMode !== spec.fileMode || Object.keys(waiting).length) { cur.fileMode = spec.fileMode; minds.settled(cur, waiting, was); save(cur); }
   }
   return { text, missingGenes: missing };
 }
@@ -607,7 +634,7 @@ export async function installApps(spec, log = () => {}) {
       if (await inHome()) { results.push({ app, ok: true, already: true }); continue; }
     }
     log(`Installing ${app}…`);
-    // In a Home no updater is left running: the app is updated when it is installed again.
+    // In a Home no updater is left running: Beetle updates its apps when it starts, and daily (updates.js).
     const r = shared
       ? await run('silicon-apps', ['install', app, '--yes'], { timeout: 300000 })
       : await a.run(['silicon-apps', 'install', app, '--yes'], { cwd: sandbox.homeDirOf(spec.owner), env: { SILICON_APPS_NO_DAEMON: '1' }, timeout: 300000 });
@@ -650,11 +677,12 @@ export function vacate(handle, into = path.join(config.dataDir, 'trash', `${hand
 
 // What the browser may know about a silicon. Never its key.
 export function view(spec, status, session) {
-  const { ownerUuid, guests, ...rest } = spec;
+  // What its minds are made of has a page of its own (minds.read): whole prompts are not sent with every list.
+  const { ownerUuid, guests, prompts, setup, replaced, lastApply, deployedDna, deployedAs, keeps, ...rest } = spec;
   const role = session ? roleOf(spec, session) : 'custodian';
   if (role === 'guest') {                                  // a guest sees who it is and whether it is there
     const { handle, id, uuid, displayName, description, owner, stage } = spec;
-    return { handle, id, uuid, displayName, description, ...faceOf(spec), owner, stage, role, status: { state: status.state, since: status.since, busy: [], models: {}, usable: [] }, omni: { models: [], default: '' } };
+    return { handle, id, uuid, displayName, description, ...faceOf(spec), owner, stage, role, status: { state: status.state, since: status.since, doing: status.doing || null, activityUrl: status.activityUrl || '', busy: [], models: {}, usable: [] }, omni: { models: [], default: '' } };
   }
   const { dir, walled, ...shown } = rest;                  // where its folder is on this host is Beetle's business
   return { ...shown, ...faceOf(spec), guests: guests || [], role, hasKey: !!keyOf(spec.handle) || anonMode(), coreApps: CORE_APPS.map((c) => c.id), status };

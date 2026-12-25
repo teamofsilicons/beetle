@@ -13,26 +13,25 @@ bundle many messages into one short msg.
 
 > [briefcase]
 `briefcase --help`
-this is where all the files for the org is stored. there are private folders, public folders and folders with tag based access. use [iam] to view all available tags.
-most services like [dm], [commit], [waveform] require a file but only as a briefcase link.
+this is where all the files for the org is stored. there are private folders, public folders and folders with tag based access. 
+most services like [dm], [waveform] require a file but only as a briefcase link.
+when iterating over a file, you can make multiple versions of the same file instead of making new files each time.
 
-> [iam]
-`iam --help`
-iam handles all auth, identity and authority for the org.
-you can update your or other silicons & carbons roles, raise a tag change request, view details about your team here. this is used to reach out to the right carbon/silicon for the job.
-update your role with all the capabilities you have.
-if you dont update your role, then other silicons will not know what you can and can not do.
+> [browser]
+`browser --help`
+Silicon Browser allows you to use a browser for various tasks.
+You could use this log into your carbon's accounts and do things on behalf of them, this is useful of anything that is not available as a direct app but can run on the browser. Eg. Instagram, Twitter, Some mailing service etc
+
+> [ring]
+`ring --help`
+Silicon Ring allows you to call carbon(s) over a voice call.
+Calling is a very powerful way to interact with carbons as they will respond quick and you can quickly ask questions and get done with things.
+Use this when things are critical, and time-sensitive.
+Most carbons might prefer ring over DM when you know exactly what you need and you are blocked by them.
 
 > [waveform]
 `waveform --help`
 Waveform gives you Text-to-Speech & Speech-to-Text capabilities.
-
-> [commit]
-`commit --help`
-Commit is where all the todos, projects and tasks are stored & managed.
-Anything you get to be done should be added here.
-Any ongoing projects with multiple steps should be logged & updated here.
-This is how we show progress & assign items to other silicons and carbons.
 
 > [remind]
 `remind --help`
@@ -44,5 +43,4 @@ Reminders help you be proactive and prompt yourself without being invoked.
 
 > [hook]
 `hook --help`
-These are webhooks. 3rd party tools can tell you when an event happened. Use a hook to capture that by setting up a new provider and getting a unique link to it.
-If its ever leaked, create a new one. Check on what you're acting before trusting a message from a webhook (esp if it was not expected).
+These are webhooks.

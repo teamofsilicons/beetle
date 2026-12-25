@@ -34,7 +34,41 @@ data class EmojiSet(val categories: List<String>, val items: List<EmojiItem>) {
             .take(most)
     }
 
+    /** The emoji of a name, as ":smile:" means it. */
+    fun named(name: String): String? = byName[name.lowercase()]
+    private val byName: Map<String, String> by lazy { buildMap { items.forEach { e -> e.names.forEach { putIfAbsent(it.lowercase(), e.emoji) } } } }
+
+    /** Each emoji's names and tags as [fits] compares them. */
+    private val plain: List<Pair<List<String>, List<String>>> by lazy { items.map { e -> e.names.map(::spaced) to e.tags.map(::spaced) } }
+
+    /**
+     * What ":smi" offers, the best first, each with the name it was found by: the whole name, a name that
+     * starts with it (the shortest first), a tag that is it, a tag that starts with it, then the rest.
+     */
+    fun fits(q: String, most: Int = 8): List<Pair<EmojiItem, String>> {
+        val w = spaced(q).trim()
+        if (w.isEmpty()) return emptyList()
+        class Fit(val item: EmojiItem, val name: String, val rank: Int, val length: Int)
+        return items.mapIndexedNotNull { i, e ->
+            if (e.names.isEmpty()) return@mapIndexedNotNull null
+            val (names, tags) = plain[i]
+            val whole = names.indexOf(w)
+            val start = names.indices.filter { names[it].startsWith(w) }.minByOrNull { names[it].length }
+            when {
+                whole >= 0 -> Fit(e, e.names[whole], 0, 0)
+                start != null -> Fit(e, e.names[start], 1, names[start].length)
+                w in tags -> Fit(e, e.names[0], 2, 0)
+                tags.any { it.startsWith(w) } -> Fit(e, e.names[0], 3, 0)
+                names.any { it.contains(w) } || " ${e.about.lowercase()}".contains(" $w") -> Fit(e, e.names[0], 4, 0)
+                else -> null
+            }
+        }.sortedWith(compareBy({ it.rank }, { it.length })).take(most).map { it.item to it.name }
+    }
+
     companion object {
+        /** "smiley_cat" and "smiley-cat" as "smiley cat". */
+        fun spaced(s: String): String = s.lowercase().replace('_', ' ').replace('-', ' ')
+
         /** From the file: `{ categories: [name], items: [[emoji, about, [names], category, [tags]?]] }`. Rows it cannot read are left out. */
         fun parse(json: JsonElement): EmojiSet {
             val o = json as? JsonObject ?: return EmojiSet(emptyList(), emptyList())

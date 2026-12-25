@@ -9,8 +9,6 @@ import Network
 enum Outbox {
     /// A waiting message went (`key`, `nonce` in userInfo): a chat on screen stops showing it as waiting.
     static let sent = Notification.Name("beetle.outbox.sent")
-    /// A message was queued from outside a chat's page (`key` in userInfo).
-    static let queued = Notification.Name("beetle.outbox.queued")
 
     private static let work = "com.teamofsilicons.beetle.outbox"
     private static var started = false
@@ -84,33 +82,39 @@ enum Outbox {
         try? BGTaskScheduler.shared.submit(req)
     }
 
-    /// Tries each waiting message once. True when something still waits for a better moment (no
-    /// connection after all, or Beetle busy); a message Beetle refuses is marked not sent instead.
+    /// Changes a kept message, also in its chat if that is held in memory.
+    private static func change(_ key: String, _ nonce: String, _ to: (Outgoing) -> Outgoing?) {
+        Beetle.drafts.update(key, nonce, to)
+        ChatModel.outboxChanged(key)
+    }
+
+    /// Tries each waiting message once, a chat's in the order they were written: where one has to wait on, so
+    /// do those after it. True when something still waits for a better moment (no connection after all, or
+    /// Beetle busy); a message Beetle refuses is marked not sent instead, and the next one goes.
     @discardableResult
     static func flush() async -> Bool {
         if let flushing { return await flushing.value }
         let run = Task { @MainActor () -> Bool in
-            guard let owner = SessionStore.shared.current else { return false }
+            guard let owner = SessionStore.shared.owner else { return false }
             var again = false
             for key in Beetle.drafts.outboxKeys() {
-                for o in Beetle.drafts.outbox(key) where o.waiting {
-                    guard owner == SessionStore.shared.current else { return false }
+                chat: for o in Beetle.drafts.outbox(key) where o.waiting {
+                    guard owner == SessionStore.shared.owner else { return false }
                     // With files that never reached Beetle: its chat sends those first, then it.
                     if !ChatModel.ready(o) {
-                        if await ChatModel.of(key).resend(o.nonce) { again = true }
+                        if await ChatModel.of(key).resend(o.nonce) { again = true; break chat }
                         continue
                     }
                     do {
                         try await Beetle.api.post("\(chatPath(key))/chat?account=\(owner.accountId.enc)", o.body)
-                        guard owner == SessionStore.shared.current else { return false }
-                        Beetle.drafts.update(key, o.nonce) { _ in nil }
+                        guard owner == SessionStore.shared.owner else { return false }
+                        change(key, o.nonce) { _ in nil }
                         NotificationCenter.default.post(name: sent, object: nil, userInfo: ["key": key, "nonce": o.nonce])
                     } catch {
-                        guard owner == SessionStore.shared.current else { return false }
+                        guard owner == SessionStore.shared.owner else { return false }
                         let e = error as? ApiError ?? .unreachable
-                        if e.offline || e.status >= 500 { again = true } else {
-                            Beetle.drafts.update(key, o.nonce) { var x = $0; x.waiting = false; x.failed = true; return x }
-                        }
+                        if e.offline || e.status >= 500 { again = true; break chat }
+                        change(key, o.nonce) { var x = $0; x.waiting = false; x.failed = true; return x }
                     }
                 }
             }
@@ -128,10 +132,10 @@ enum Outbox {
     @discardableResult
     static func send(key: String, text: String, replyTo: String? = nil) async -> Bool {
         let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !words.isEmpty, words.utf16.count <= 40_000, Beetle.repo.signedIn, let owner = SessionStore.shared.current else { return false }
+        guard !words.isEmpty, words.utf16.count <= 40_000, Beetle.repo.signedIn, let owner = SessionStore.shared.owner else { return false }
         let o = Outgoing(nonce: ChatModel.nonce(), text: words, replyTo: replyTo)
         guard Beetle.drafts.add(key, o) else { return false }
-        NotificationCenter.default.post(name: queued, object: nil, userInfo: ["key": key])
+        ChatModel.outboxChanged(key)
         if let item = Beetle.repo.item(key) {
             Beetle.notifier.sent(key: key, title: item.name, who: item.who, group: item.isGroup)
             if item.isSilicon { Working.expect(key: key, title: item.name, who: item.who) }
@@ -139,14 +143,14 @@ enum Outbox {
         var tries = 0
         while true {
             do {
-                guard owner == SessionStore.shared.current else { return false }
+                guard owner == SessionStore.shared.owner else { return false }
                 try await Beetle.api.post("\(chatPath(key))/chat?account=\(owner.accountId.enc)", o.body)
-                guard owner == SessionStore.shared.current else { return false }
-                Beetle.drafts.update(key, o.nonce) { _ in nil }
+                guard owner == SessionStore.shared.owner else { return false }
+                change(key, o.nonce) { _ in nil }
                 NotificationCenter.default.post(name: sent, object: nil, userInfo: ["key": key, "nonce": o.nonce])
                 return true
             } catch {
-                guard owner == SessionStore.shared.current else { return false }
+                guard owner == SessionStore.shared.owner else { return false }
                 let e = error as? ApiError ?? .unreachable
                 let soft = e.offline || e.status >= 500
                 tries += 1
@@ -155,7 +159,7 @@ enum Outbox {
                     continue
                 }
                 // No connection: it waits and goes by itself. Refused: it stays in its chat as not sent.
-                Beetle.drafts.update(key, o.nonce) { var x = $0; x.waiting = soft; x.failed = !soft; return x }
+                change(key, o.nonce) { var x = $0; x.waiting = soft; x.failed = !soft; return x }
                 if soft { later() }
                 return false
             }

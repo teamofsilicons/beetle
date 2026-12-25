@@ -35,6 +35,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -44,6 +45,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -53,6 +56,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.teamofsilicons.beetle.Beetle
+import com.teamofsilicons.beetle.data.Doing
+import com.teamofsilicons.beetle.data.whileIn
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 /** A Phosphor icon: a character of the icon font (see [Ph] and [PhFill]). */
 @Composable
@@ -60,7 +68,7 @@ fun PhIcon(icon: String, size: Dp = 20.dp, tint: Color = Ui.ink, fill: Boolean =
     val px = size.value.sp
     Text(
         icon,
-        modifier = modifier,
+        modifier = modifier.clearAndSetSemantics { },          // a character of the icon font: nothing to read out
         style = TextStyle(fontFamily = if (fill) PhosphorFill else Phosphor, fontSize = px, lineHeight = px, color = tint, letterSpacing = TextUnit.Unspecified),
     )
 }
@@ -78,6 +86,7 @@ fun Button(
     enabled: Boolean = true,
     busy: Boolean = false,
     big: Boolean = false,
+    shape: Shape = Shapes.control,
 ) {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
@@ -88,7 +97,6 @@ fun Button(
         Look.Ghost -> Triple(if (pressed) Ui.pressed else Color.Transparent, Ui.ink, null)
         Look.Danger -> Triple(if (pressed) Ui.pressed else Ui.background, Ui.danger, Ui.border)
     }
-    val shape = Shapes.control
     Row(
         modifier
             .heightIn(min = if (big) 48.dp else 40.dp)
@@ -114,17 +122,18 @@ fun Button(
     }
 }
 
-/** A round icon button, 40 dp, with a soft pressed state. */
+/** An icon button, 40 dp, with a soft pressed state: round, or in [shape]. */
 @Composable
-fun IconButton(icon: String, onClick: () -> Unit, modifier: Modifier = Modifier, tint: Color = Ui.ink, fill: Boolean = false, size: Dp = 40.dp, background: Color = Color.Transparent, enabled: Boolean = true, label: String? = null) {
+fun IconButton(icon: String, onClick: () -> Unit, modifier: Modifier = Modifier, tint: Color = Ui.ink, fill: Boolean = false, size: Dp = 40.dp, background: Color = Color.Transparent, enabled: Boolean = true, label: String? = null, shape: Shape = Shapes.avatar) {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     Box(
         modifier
             .size(size)
-            .clip(CircleShape)
+            .clip(shape)
             .background(if (pressed) Ui.pressed else background)
-            .clickable(interactionSource = source, indication = null, enabled = enabled, onClickLabel = label, onClick = onClick)
+            .clickable(interactionSource = source, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
+            .semantics { if (label != null) contentDescription = label }
             .graphicsLayer { alpha = if (enabled) 1f else 0.4f },
         contentAlignment = Alignment.Center,
     ) {
@@ -160,12 +169,36 @@ fun Dots(color: Color = Ui.textMuted, dot: Dp = 7.dp) {
     }
 }
 
+/** The small blue dot of a silicon at work: it pulses gently, and like [Dots] it is at rest when Android's animations are off. */
+@Composable
+fun WorkDot(modifier: Modifier = Modifier) {
+    val glow by rememberInfiniteTransition(label = "work").animateFloat(
+        initialValue = 1f, targetValue = 1f, label = "work",
+        animationSpec = infiniteRepeatable(keyframes {
+            durationMillis = 1200
+            1f at 0 using dotEase
+            0.35f at 600 using dotEase
+        }),
+    )
+    Box(modifier.graphicsLayer { alpha = glow }.clip(CircleShape).background(Ui.accent))
+}
+
+/** What [handle] is at now, whoever it is for, while it runs. Only what reads this is drawn again when it changes. */
+@Composable
+fun doingOf(handle: String?, state: String?): Doing? {
+    val work = Beetle.repo.atWork.all
+    val its = remember(handle) { work.map { it[handle] }.distinctUntilChanged() }
+    return its.collectAsState(work.value[handle]).value.whileIn(state)
+}
+
 /** The bar at the top of a page: back, a title (with what is under it), and actions. */
 @Composable
 fun TopBar(
     title: String,
     onBack: (() -> Unit)? = null,
     subtitle: String? = null,
+    /** What the subtitle says is a silicon at work. */
+    working: Boolean = false,
     leading: (@Composable () -> Unit)? = null,
     onTitle: (() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
@@ -180,7 +213,10 @@ fun TopBar(
                 if (leading != null) { leading(); Spacer(Modifier.width(10.dp)) }
                 Column(Modifier.weight(1f)) {
                     Text(title, style = Type.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (!subtitle.isNullOrBlank()) Text(subtitle, style = Type.tiny.copy(fontSize = 12.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (!subtitle.isNullOrBlank()) Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (working) { WorkDot(Modifier.size(7.dp)); Spacer(Modifier.width(5.dp)) }
+                        Text(subtitle, style = Type.tiny.copy(fontSize = 12.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             }
             actions()
@@ -278,7 +314,7 @@ fun Field(
 fun Badge(text: String, tone: Ui.Tone? = null, modifier: Modifier = Modifier) {
     val bg = tone?.tint ?: Ui.muted
     val fg = tone?.ink ?: Ui.secondary
-    Text(text, style = Type.tiny.copy(color = fg, fontSize = 12.sp), modifier = modifier.clip(CircleShape).background(bg).padding(horizontal = 8.dp, vertical = 3.dp))
+    Text(text, style = Type.tiny.copy(color = fg, fontSize = 12.sp), modifier = modifier.clip(Shapes.avatar).background(bg).padding(horizontal = 8.dp, vertical = 3.dp))
 }
 
 /** A page's empty state: a big quiet icon, a line, and what to do. */

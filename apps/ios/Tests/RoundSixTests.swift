@@ -244,11 +244,11 @@ final class RoundSixTests: XCTestCase {
     }
 
     func testACardThatIsNoFileHasNoneOfIt() {
-        // A quick card, a folder, a deck: no file fields; a deck keeps its first slide.
-        let deck = OpenCard(json(#"{ "kind": "present", "how": "viewer", "icon": "presentation", "title": "Plan", "sub": "Deck", "thumb": "/api/open/doc/asset?u=x&a=first:640" }"#))
-        XCTAssertFalse(deck.isFile)
-        XCTAssertEqual(deck.thumb, "/api/open/doc/asset?u=x&a=first:640")
-        XCTAssertNil(deck.download)
+        // A quick card, a folder, a document: no file fields; a document keeps its picture.
+        let page = OpenCard(json(#"{ "kind": "write", "how": "viewer", "icon": "pencil-simple-line", "title": "Plan", "sub": "Write", "thumb": "/api/open/doc/asset?u=x&a=first:640" }"#))
+        XCTAssertFalse(page.isFile)
+        XCTAssertEqual(page.thumb, "/api/open/doc/asset?u=x&a=first:640")
+        XCTAssertNil(page.download)
         let folder = OpenCard(json(#"{ "kind": "briefcase", "how": "viewer", "icon": "folder", "title": "Plans", "sub": "Briefcase" }"#))
         XCTAssertFalse(folder.isFile)
         // Addresses that are not this Beetle's own paths are never asked for.

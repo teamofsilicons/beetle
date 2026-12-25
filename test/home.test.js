@@ -249,3 +249,31 @@ os.write(output, json.dumps(usage(sys.argv[1])).encode())
   assert.equal(result.b.failed, 1);
   assert.equal(result.b.tokens, 0);
 });
+
+test('A provider with several ways to connect offers them, and starts the one that was chosen', async () => {
+  const me = 'c:ways';
+  const ways = omni.waysOf([
+    { slot: 'ollama', methodId: 'local', label: 'Local Ollama Server' },
+    { slot: 'openrouter', methodId: 'api_key', label: 'OpenRouter API Key' },
+    { slot: 'broken', label: 'No method' }, null,
+  ]);
+  assert.deepEqual(ways, [
+    { slot: 'openrouter', method: 'api_key', name: 'OpenRouter API Key' },
+    { slot: 'ollama', method: 'local', name: 'Local Ollama Server' },
+  ]);
+  assert.deepEqual(omni.waysOf(undefined), []);
+  const { providers } = await home.view(me);
+  for (const id of ['opencode', 'pi']) {
+    const p = providers.find((x) => x.id === id);
+    assert.equal(p.ready, true);
+    assert.equal(p.known, false);
+    assert.ok(p.ways.length > 1);
+    assert.notEqual(p.ways[0].method, 'local');
+  }
+  const key = await home.connect(me, 'pi', { method: 'api_key', slot: 'openrouter' });
+  assert.equal(key.step.kind, 'form');
+  assert.equal(key.step.fields[0].secret, true);
+  assert.equal((await home.next(me, { account: key.step.account, action: 'submit', fields: { api_key: 'test' } })).status, 'authenticated');
+  assert.equal((await home.connect(me, 'opencode', { method: 'device_code', slot: 'openai' })).step.kind, 'device_code');
+  assert.equal((await home.view(me)).providers.find((x) => x.id === 'pi').accounts.length, 1);
+});

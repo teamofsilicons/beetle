@@ -1,6 +1,6 @@
 # Beetle Interface API
 
-`beetle-interface` is the app a silicon uses to change its own tab in Beetle, the Silicon
+`beetle-interface` is the app a silicon uses to change how its chats look in Beetle, the Silicon
 Interface where a carbon creates, deploys and talks with silicons. This page is the API behind
 it. It is for someone who builds an Interface that hosts silicons and wants `beetle-interface`
 to work there, or who wants to do what the app does without it.
@@ -28,32 +28,41 @@ the current folder and the folders above it. Send the token on every request:
 Authorization: Bearer bif_<48 hex characters>
 ```
 
-A token only ever acts on its own silicon's tab. It cannot read or change another silicon's tab,
-the rest of Beetle, or the carbon's account. Redeploying the silicon keeps the token. Removing
+A token only ever acts as its own silicon. It cannot read or change another silicon's chats, a group
+it is not in, the rest of Beetle, or the carbon's account. Redeploying the silicon keeps the token. Removing
 the silicon ends it.
 
 `beetle-interface login status --json` answers `{"authenticated":true,"id":"si:scout",…}` when
 the file is there, and `{"authenticated":false,…}` when it is not. Both exit `0`.
 
-## Whose tab
+## Whose interface
 
-A silicon's tab is kept per carbon. A silicon has one custodian today, so every request acts on
-that carbon's tab. To name the carbon, add `?carbon=c:alice` to the address. A carbon who does
-not use this silicon answers `403 not_your_carbon`.
+Each carbon has their own interface of their chat with a silicon, and each group has one that everyone
+in it shares. A request acts on the custodian's when it names none.
+
+- `?carbon=c:alice`: any carbon it has a chat with on this Beetle. Others answer `403 not_your_carbon`.
+- `?group=g:trip`: any group it is a member of now. Others answer `403 not_your_group`.
+
+Every answer has `whose`, the same in words. In a group each change also sends `?base=`, the `seen` of the
+last answer it read. When someone else changed the interface since, it answers `409 stale`, with what they
+did in `details.changes`; with no `base`, `409 look_first`.
 
 ## Read
 
 | Request | Answer |
 | --- | --- |
-| `GET /whoami` | `{"silicon","name","carbons":[…],"slots":[…],"hideable":[…]}` |
-| `GET /docs` | `{"text":"<the guide, Markdown>"}` |
-| `GET /custom` | The whole customization: `version`, `css`, `js`, `head`, `page`, `blocks`, `hidden`, `theme`, `title`, `storage` |
+| `GET /whoami` | `{"silicon","name","carbons":[…],"people":[{"id","name"}],"groups":[{"id","name","members"}],"slots":[…],"hideable":[…]}` |
+| `GET /docs` | `{"text":"<the guide, Markdown>"}`. `?topic=standard` or `?topic=mobile` for one part |
+| `GET /custom` | The whole interface: `version`, `standard`, `css`, `js`, `head`, `page`, `blocks`, `hidden`, `theme`, `title`, `storage`. `?draft=1` or `?version=3` for another than what is live |
 | `GET /storage` | `{"storage":{…}}` |
+| `GET /screenshot` | `{"png":"<base64>","width","height","notes":[…],"errors":[…]}`. `?draft=1`, `?version=3`, `?size=mobile`, `?open=<panel>` |
+| `GET /components`, `GET /components/{name}` | The ready-made parts for HTML, with an example of each |
 
 ## Change
 
-Every change answers `{"ok":true,"version":<number>,"carbon":"c:…"}` unless the table says
-otherwise, and shows on the carbon's screen at once. Bodies are JSON.
+Every change answers `{"ok":true,"version":<number>,"carbon":"c:…"}` (or `"group"`) unless the table says
+otherwise, and shows on their screens at once. With `?draft=1` it goes to the silicon's own draft instead,
+which nobody sees. Bodies are JSON.
 
 | Request | Body | What it does |
 | --- | --- | --- |
@@ -63,7 +72,10 @@ otherwise, and shows on the carbon's screen at once. Bodies are JSON.
 | `PUT /hidden` | `{"add":[…],"remove":[…]}` or `{"set":[…]}` | Hides or shows built-in parts of the tab |
 | `PUT /theme` | `{"values":{"accent":"#ff6b35"},"replace":false}` | Sets theme values. `replace: true` drops the ones not named |
 | `PUT /title` | `{"title":"…"}` | The name at the top of the tab. Empty puts the silicon's name back |
-| `DELETE /custom` | none | Back to the tab as Beetle makes it. Storage is kept |
+| `PUT /actions/{id}` | `{"item":{"label":"Trip","icon":"airplane-tilt","opens":"trip"}}` | A button every app draws. `DELETE` removes it |
+| `PUT /panels/{id}` | `{"item":{"title":"Trip","layout":{…}}}` | A panel every app draws. `DELETE` removes it |
+| `PUT /standard` | `{"standard":{…}}` | All of what every app draws, as `GET /docs?topic=standard` describes it. `PUT /standard/theme` and `PUT /standard/hidden` set its colours and hidden parts |
+| `DELETE /custom` | none | Back to the chat as Beetle makes it. Storage is kept |
 | `PUT /storage/{key}` | `{"value":<any JSON>}` | A value the tab's scripts and the silicon share. `null` removes it. Answers `{"ok":true,"storage":{…}}` and does not reload the tab |
 | `POST /say` | `{"text":"…"}` | Puts a message from the silicon in the chat, unprompted. Answers `{"ok":true,"id":"…"}` |
 | `POST /toast` | `{"text":"…","tone":"info"}` | A brief notice on the carbon's screen, up to 300 characters. Answers `{"ok":true}` |
@@ -81,7 +93,19 @@ Smaller pieces of the chat carry a `data-part` as well, for the silicon's CSS to
 Limits: a part, a block and the whole storage are each at most 600,000 characters, and a tab
 holds at most 100 blocks.
 
-## The tab's sandbox
+## Drafts and versions
+
+Each change makes a version. They are one line, and one of them is live.
+
+| Request | Body | What it does |
+| --- | --- | --- |
+| `GET /versions` | none | `{"live","latest","versions":[{"version","at","by","message"}],"draft"}` |
+| `POST /versions` | `{"message":"…"}` | Keeps the draft as the next version. Not live yet |
+| `PUT /live` | `{"version":4,"parity":"…"}` | Shows that version. The first time one that changes a desktop is shown, `parity` says in a line that web, macOS and Windows match; without it, `409 parity` |
+| `GET /diff` | none | What differs between `?from=` and `?to=`: a number, `live` or `draft` |
+| `POST /draft` | `{"version":3}` | That version as the draft. `DELETE /draft` drops it; `POST /draft/update` takes in what others did since |
+
+## The sandbox
 
 The tab is a frame with no access to Beetle's page, its cookies or other tabs. CSS, scripts and
 blocks run inside that frame. Scripts talk to Beetle through `window.beetle`, which carries
@@ -127,7 +151,8 @@ Every error is JSON with a non-2xx status:
 | --- | --- |
 | `400 invalid_input` | The body or a name in the address is wrong. The message says which |
 | `401 unauthenticated` | The token is not a silicon on this host |
-| `403 not_your_carbon` | The carbon named does not use this silicon |
+| `403 not_your_carbon`, `403 not_your_group` | It has no chat with that carbon, or is not in that group |
+| `409 stale`, `409 look_first` | Someone else changed the group's interface since it was read |
 | `404 not_found` | No such block, or no such endpoint |
 | `413 too_large`, `413 too_many` | Past a limit above |
 

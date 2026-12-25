@@ -27,6 +27,7 @@ import com.teamofsilicons.beetle.data.obj
 import com.teamofsilicons.beetle.data.str
 import com.teamofsilicons.beetle.data.type
 import com.teamofsilicons.beetle.net.Api
+import com.teamofsilicons.beetle.notify.Arrivals
 import com.teamofsilicons.beetle.notify.Notifier
 import com.teamofsilicons.beetle.notify.Pictures
 import com.teamofsilicons.beetle.ui.Ui
@@ -47,6 +48,8 @@ class WorkingService : LifecycleService() {
 
     private val runs = LinkedHashMap<String, Run>()
     private val jobs = HashMap<String, Job>()
+    /** Answered, and being told of. */
+    private val ending = HashSet<String>()
     private var front: String? = null
     private val manager by lazy { NotificationManagerCompat.from(this) }
 
@@ -122,20 +125,19 @@ class WorkingService : LifecycleService() {
             }
             "message" -> {
                 val e = ev.obj("entry")?.let { runCatching { it.decode<Entry>() }.getOrNull() } ?: return
-                if (!e.mine && e.bubbly) done(key, e)
+                if (Working.answers(e)) done(key, e)
             }
         }
     }
 
     /** The answer: the chat's own notification, as any message's (with reply, bubble and the rest). */
     private fun done(key: String, e: Entry) {
-        val run = runs[key] ?: return
+        if (runs[key] == null || !ending.add(key)) return
         Working.answered(key)
+        // The way a push goes: what Beetle has of the chat by now says whether it is muted or read already.
         lifecycleScope.launch {
-            // The answer is the silicon's, with the face the chat has: a message names it without its seed or uuid.
-            Beetle.notifier.message(key, run.wait.title, false, run.wait.who, run.wait.who, e.text.ifBlank { com.teamofsilicons.beetle.data.Repo.labelOf(e) }, When.parse(e.at)?.toEpochMilli() ?: System.currentTimeMillis())
+            try { Arrivals.arrived(key, When.parse(e.at)?.toEpochMilli()?.minus(1_000), Arrivals.hushed()) } finally { ending.remove(key); stopFollowing(key) }
         }
-        stopFollowing(key)
     }
 
     private fun stopWork(key: String) {

@@ -10,9 +10,11 @@ import com.google.firebase.messaging.RemoteMessage
 import com.teamofsilicons.beetle.Beetle
 import com.teamofsilicons.beetle.BuildConfig
 import com.teamofsilicons.beetle.data.BeetleJson
+import com.teamofsilicons.beetle.data.CallOffer
 import com.teamofsilicons.beetle.data.Ringing
-import com.teamofsilicons.beetle.notify.SyncWorker
+import com.teamofsilicons.beetle.notify.Arrivals
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -68,8 +70,10 @@ object Push {
 /**
  * What Beetle pushes (server/push.js): all data, no notification of Firebase's own, so this app
  * decides what shows. `message` (only which chat: the words come from Beetle itself) and `read`
- * for chats; `call` and `call.gone` for calls ringing;
- * `phone` when a silicon changed what it asked of this phone, or sent it something.
+ * for chats; `call` and `call.gone` for calls ringing; `call.offer` and `call.offer.gone` for a call
+ * they are on, sent to this phone from another of their devices;
+ * `phone` when a silicon changed what it asked of this phone, or sent it something (`item`).
+ * `quiet` on a `message` or a `phone`: they are somewhere else, so it goes up without a sound.
  */
 class PushService : FirebaseMessagingService() {
     override fun onRegistered(token: String) = Push.took(token)
@@ -83,20 +87,27 @@ class PushService : FirebaseMessagingService() {
         // Each push names the carbon it is for: one sent before this phone changed accounts is dropped.
         val forWhom = d["for"]
         if (forWhom != null && forWhom != Beetle.store.signIn.value?.accountId) return
+        // They are using another device: this phone shows it, without a sound (server/attention.js).
+        val hush = d["quiet"] == "true"
         // Runs on Firebase's own thread, with about ten seconds to do its work.
         runBlocking {
             withTimeoutOrNull(9_000) {
                 when (d["type"]) {
                     "message" -> {
                         val key = d["key"] ?: return@withTimeoutOrNull
-                        SyncWorker.arrived(key, d["at"]?.toLongOrNull())
+                        Arrivals.arrived(key, d["at"]?.toLongOrNull(), hush)
                     }
                     "read" -> Beetle.notifier.clearChat(d["key"])
                     "call" -> d["ringing"]?.let { runCatching { BeetleJson.decodeFromString(Ringing.serializer(), it) }.getOrNull() }?.let { r ->
                         withContext(Dispatchers.Main) { Beetle.calls.ringIn(r) }
                     }
                     "call.gone" -> d["ringid"]?.let { id -> withContext(Dispatchers.Main) { Beetle.calls.gone(id) } }
-                    "phone" -> Beetle.phone.sync()
+                    "call.offer" -> d["offer"]?.let { runCatching { BeetleJson.decodeFromString(CallOffer.serializer(), it) }.getOrNull() }?.let { o ->
+                        withContext(Dispatchers.Main) { Beetle.calls.offerIn(o) }
+                    }
+                    "call.offer.gone" -> d["ringid"]?.let { id -> withContext(Dispatchers.Main) { Beetle.calls.offerGone(id, d["reason"]) } }
+                    // It goes on when this push's own time is up: a location can take longer, and what came after it is still to be shown.
+                    "phone" -> Beetle.scope.launch { Beetle.phone.pushed(d["item"], hush) }.join()
                 }
             }
         }

@@ -76,6 +76,29 @@ export function printPage(html, theme, fallbackTitle = 'Untitled') {
   };
 }
 
+// The page is laid out in a frame out of sight and handed to the browser's print window.
+export async function printed(html, theme, title, ready = () => {}) {
+  const made = printPage(html, theme, title);
+  document.querySelector('.wp-frame')?.remove();
+  // No script runs in it; it may only be printed.
+  const frame = Object.assign(document.createElement('iframe'), { className: 'wp-frame', title: 'The PDF being made' });
+  frame.setAttribute('sandbox', 'allow-same-origin allow-modals');
+  frame.setAttribute('aria-hidden', 'true');
+  frame.style.cssText = 'position:fixed;inset:0 auto auto -200vw;width:794px;height:1123px;border:0;';
+  await new Promise((ok) => { frame.addEventListener('load', ok, { once: true }); frame.srcdoc = made.page; document.body.append(frame); });
+  await frame.contentDocument.fonts?.ready;
+  await Promise.all([...frame.contentDocument.images].map((i) => i.decode().catch(() => {})));
+  ready();
+  // The name the browser offers for the file is the page's title.
+  const was = document.title;
+  document.title = made.title;
+  const done = () => { document.title = was; setTimeout(() => frame.remove(), 1000); };
+  frame.contentWindow.addEventListener('afterprint', done, { once: true });
+  setTimeout(done, 120000);
+  frame.contentWindow.focus();
+  frame.contentWindow.print();
+}
+
 // The sheet: light or dark, then the print window, where "Save as PDF" makes the file.
 // `before()` may save what is being edited first (answers false to stop).
 export function prettyPdf({ link, title, kit, before }) {
@@ -92,23 +115,7 @@ export function prettyPdf({ link, title, kit, before }) {
       if (await before?.() === false) throw new Error('Your latest changes haven’t saved yet.');
       const res = await fetch(assetUrl(link, 'export:html'), { credentials: 'same-origin' });
       if (!res.ok) throw new Error((await res.json().catch(() => null))?.error?.message || 'The PDF couldn’t be created.');
-      const made = printPage(await res.text(), theme, title);
-      document.querySelector('.wp-frame')?.remove();
-      // No script runs in it; it may only be printed.
-      const frame = el('iframe', { class: 'wp-frame', sandbox: 'allow-same-origin allow-modals', title: 'The PDF being made', 'aria-hidden': 'true' });
-      await new Promise((ok) => { frame.addEventListener('load', ok, { once: true }); frame.srcdoc = made.page; document.body.append(frame); });
-      await frame.contentDocument.fonts?.ready;
-      await Promise.all([...frame.contentDocument.images].map((i) => i.decode().catch(() => {})));
-      s.shut();
-      // The name the browser offers for the file is the page's title.
-      const was = document.title;
-      document.title = made.title;
-      const done = () => { document.title = was; setTimeout(() => frame.remove(), 1000); };
-      frame.contentWindow.addEventListener('afterprint', done, { once: true });
-      setTimeout(done, 120000);
-      toast('Choose “Save as PDF” in the print window');
-      frame.contentWindow.focus();
-      frame.contentWindow.print();
+      await printed(await res.text(), theme, title, () => { s.shut(); toast('Choose “Save as PDF” in the print window'); });
     } catch (e) {
       toast(e.message || 'The PDF couldn’t be created.');
       go.disabled = false;

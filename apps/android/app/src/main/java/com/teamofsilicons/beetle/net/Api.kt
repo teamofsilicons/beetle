@@ -14,7 +14,10 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.isActive
@@ -45,8 +48,8 @@ import java.io.InputStream
 import java.util.concurrent.TimeUnit
 import kotlin.math.min
 
-/** What Beetle said went wrong: `{ error: { code, message, hint } }`, or a network failure (status 0). */
-class ApiError(val status: Int, val code: String, message: String, val hint: String? = null) : IOException(message) {
+/** What Beetle said went wrong: `{ error: { code, message, hint, details } }`, or a network failure (status 0). */
+class ApiError(val status: Int, val code: String, message: String, val hint: String? = null, val details: JsonObject? = null) : IOException(message) {
     val offline: Boolean get() = status == 0
     /** The words to show: the message, then what to do about it. */
     val saying: String get() = listOfNotNull(message, hint).joinToString(" ")
@@ -66,6 +69,10 @@ class Api(private val store: SessionStore) {
     /** Beetle answered 401: the sign-in ended (signed out elsewhere, or by Silicon Accounts). */
     val signedOut: SharedFlow<Unit> = _signedOut.asSharedFlow()
 
+    private val _build = MutableStateFlow<String?>(null)
+    /** Which build of Beetle answers: another one may bring a newer app too. */
+    val build: StateFlow<String?> = _build.asStateFlow()
+
     val http: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(45, TimeUnit.SECONDS)
@@ -76,7 +83,7 @@ class Api(private val store: SessionStore) {
             val b = req.newBuilder().header("User-Agent", agent)
             val sid = store.current?.sid
             if (sid != null && ours(req.url)) b.header("Cookie", "beetle_sid=$sid")
-            chain.proceed(b.build())
+            chain.proceed(b.build()).also { r -> if (ours(req.url)) r.header("x-beetle-build")?.let { _build.value = it } }
         }
         .build()
 
@@ -204,11 +211,25 @@ class Api(private val store: SessionStore) {
     /** Only a debug build sets this (MainActivity, a launch extra): uploads held to so many bytes a second, to watch one go. */
     @Volatile var slowUploads: Long = 0
 
-    private fun execute(req: Request, client: OkHttpClient = http): JsonElement {
-        val res = try { client.newCall(req).execute() } catch (e: IOException) {
-            throw ApiError(0, "offline", "Can’t reach Beetle right now.", "Check your connection.")
-        }
-        return res.use { read(it) }
+    /**
+     * Sends [req] and reads the answer. A read given up on (its coroutine cancelled, or out of time)
+     * stops at once, so whoever set a limit keeps to it. Anything that changes something goes on to
+     * Beetle even when nobody waits for it any more: leaving a page never undoes what was pressed on it.
+     */
+    private suspend fun execute(req: Request, client: OkHttpClient = http): JsonElement = suspendCancellableCoroutine { cont ->
+        val call = client.newCall(req)
+        if (req.method == "GET") cont.invokeOnCancellation { call.cancel() }
+        call.enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                if (cont.isActive) cont.resumeWithException(ApiError(0, "offline", "Can’t reach Beetle right now.", "Check your connection."))
+            }
+            override fun onResponse(call: Call, response: Response) {
+                val got = runCatching { response.use { read(it) } }
+                    // The line dropped part of the way through the answer: that is no answer.
+                    .recoverCatching { e -> throw if (e is IOException && e !is ApiError) ApiError(0, "offline", "Can’t reach Beetle right now.", "Check your connection.") else e }
+                if (cont.isActive) cont.resumeWith(got)
+            }
+        })
     }
 
     private fun read(res: Response): JsonElement {
@@ -222,6 +243,7 @@ class Api(private val store: SessionStore) {
             err?.get("code")?.jsonPrimitive?.contentOrNull ?: "http_${res.code}",
             err?.get("message")?.jsonPrimitive?.contentOrNull ?: "Beetle answered ${res.code}.",
             err?.get("hint")?.jsonPrimitive?.contentOrNull,
+            err?.get("details") as? JsonObject,
         )
     }
 
@@ -230,12 +252,15 @@ class Api(private val store: SessionStore) {
      * again by itself after a drop, waiting a little longer each time, and says so with a synthetic
      * `{"type":"_open"}` each time it is (re)connected: whoever reads it reads the state again then.
      */
-    fun stream(path: String): Flow<JsonObject> = channelFlow {
+    fun stream(path: String): Flow<JsonObject> = streamFrom { path }
+
+    /** The same, asking for [path] afresh each time it opens: from where it had come to, say. */
+    fun streamFrom(path: () -> String): Flow<JsonObject> = channelFlow {
         var current: Call? = null
         val job = launch(Dispatchers.IO) {
             var attempt = 0
             while (isActive) {
-                val call = streaming.newCall(Request.Builder().url(url(path)).header("Accept", "text/event-stream").build())
+                val call = streaming.newCall(Request.Builder().url(url(path())).header("Accept", "text/event-stream").build())
                 current = call
                 try {
                     call.execute().use { res ->

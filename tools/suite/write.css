@@ -1,0 +1,17 @@
+/* A doc scrolls the page it is on, so the frame does too (beetle.css is for the two that fill it).
+   The doc's bar: Beetle's tab or window closes the doc, so its "Back to My docs" is not needed. */
+[data-panel] > header { padding-inline-end: calc(12px + var(--beetle-end, 0px)); }
+[data-panel] > header a[aria-label="Back to My docs"], [data-panel] > header a[aria-label="Silicon Write home"] { display: none; }
+html { scrollbar-gutter: auto; }
+.beetle-problem { max-width: 32rem; margin: 20vh auto 0; padding: 0 24px; text-align: center; }
+.beetle-problem h1 { font: 400 1.75rem/1.2 var(--font-serif); margin-bottom: 12px; }
+.beetle-problem p { color: var(--text-muted); }
+.beetle-problem button { margin-top: 20px; }
+@media (max-width: 520px) {
+  /* A phone's browser: Beetle's buttons and Write's own share one line. The formatting bar is open below it. */
+  .framed:not(.bare) [data-panel] > header button[aria-controls="doc-formatting"] { display: none; }
+  .framed:not(.bare) [data-panel] > header > :last-child { gap: 0; }
+  /* A menu opened from a menu has a finger's width to itself here: over the first one, not squeezed beside it. */
+  [data-radix-popper-content-wrapper] [role="menu"] { min-width: 13rem; max-width: calc(100vw - 16px); }
+  [data-radix-popper-content-wrapper]:has(> [role="menu"][data-side="left"]) { margin-inline-start: max(0px, 13rem - var(--radix-popper-available-width, 13rem)); }
+}

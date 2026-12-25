@@ -17,7 +17,9 @@ service's published docs, public response headers and CLIs; nothing was signed i
 
 **None of the sites may be framed.** Every page of all six (public-link pages included) answers
 `X-Frame-Options: DENY` and `Content-Security-Policy: … frame-ancestors 'none'`, and each signs people in
-with a cookie of its own origin. So nothing is shown in a frame: Beetle draws everything itself from the APIs.
+with a cookie of its own origin. So no site is shown in a frame. Since round 7 Write, Calc and Present are
+drawn by their own front ends all the same: built from their repositories, served by Beetle, and talking
+to their APIs through Beetle's server (see "Round 7").
 
 **All four file/document services take the person's own token.** A registered Silicon Interface is given one
 access token per app its registration names (`apps["<id>"].access_token`, what `server/auth.js`
@@ -27,7 +29,8 @@ None of the APIs can be called from Beetle's pages directly with the token (it s
 Briefcase sends no CORS headers at all, so every call goes through Beetle's server.
 
 Beetle's registration includes all four apps. A session without the app token can only read public
-links for that app. Sign out and back in to approve Briefcase if the session predates its addition.
+links for that app. Which of the reasons it is (never asked, refused, not answering) is told apart since
+round 7: `GET /api/access`.
 
 ### Chat attachments
 
@@ -70,7 +73,7 @@ both load it); anything else ending in a known file extension is a file on the w
   with `Range` (relayed by Briefcase itself; `Cross-Origin-Resource-Policy: same-origin`, so they must be
   proxied), archive listings, upload, shares (`/entries/{id}/invitations`: `read`, `write`, `update`; a level
   is changed by making the new share and ending the old), "anyone with the link" (`/entries/{id}/link-access`,
-  read-only, permanent or expiring). No thumbnails. Anonymous: `GET /public/{owner}/{path}?view=…` for what
+  read-only, permanent or expiring), a picture of a file (`/entries/{id}/preview`). Anonymous: `GET /public/{owner}/{path}?view=…` for what
   has the link on; missing and private both answer 404.
 - **Write**: document metadata, Markdown (`GET /docs/{id}/markdown`), exports (md, html, pdf, docx…), edits
   (`PUT /docs/{id}/markdown {markdown, base_seq}`, merged three-way; or exact-passage `POST …/edits`),
@@ -110,7 +113,8 @@ both load it); anything else ending in a known file extension is a file on the w
 
 | Library | Version | Licence | For |
 |---|---|---|---|
-| pdf.js (`pdfjs/`) | 6.5.438, its `legacy` build (`pdf.legacy.min.js`, `pdf.worker.legacy.min.js`) | Apache-2.0 | PDF (with its cmaps, standard fonts and image decoders) |
+| pdf.js (`pdfjs/`) | 6.5.438, its `legacy` build (`pdf.legacy.min.js`, `pdf.worker.legacy.min.js`) and its own viewer parts (`pdf_viewer.legacy.min.js`, `pdf_viewer.min.css`) | Apache-2.0 | PDF (with its cmaps, standard fonts and image decoders) |
+| Write, Calc and Present (`suite/`) | the commits in `suite/VERSION` | the owner's own; every package inside is in `suite/<app>-licences.txt` | their own front ends, see "Round 7" |
 | marked | 18.4.1 | MIT | Markdown |
 | DOMPurify | 3.5.1 | Apache-2.0 (or MPL-2.0) | cleaning every bit of HTML before it is shown |
 | highlight.js (`hljs/`) | 11.12.0 | BSD-3-Clause | code highlighting |
@@ -126,7 +130,7 @@ both load it); anything else ending in a known file extension is a file on the w
 | postal-mime | 4.2.1 | MIT-0 | .eml |
 | Leaflet | 1.9.4 | BSD-2-Clause | GeoJSON, KML and GPX drawn as shapes, with no map tiles (no outside service) |
 | togeojson | 7.1.4 | BSD-2-Clause | KML and GPX to GeoJSON |
-| Tiptap (`tiptap/`) | 3.32.0, with ProseMirror inside (one file we bundled; `VERSION` lists every package in it) | MIT | Write's editor: reading and editing a Write document (round 6, below) |
+| Tiptap (`tiptap/`) | 3.32.0, with ProseMirror inside (one file we bundled; `VERSION` lists every package in it) | MIT | the plain Write view, for a browser too old for Write's own front end (round 6, below) |
 
 PowerPoint and e-books have no library: `web/open/r-office.js` reads the file's own XML with JSZip. Slides
 are drawn as positioned text boxes, pictures and tables (placeholders take their place from the layout and
@@ -189,8 +193,9 @@ All need the person's session (cookie), answer JSON unless said, and take the li
 | Route | Answers |
 |---|---|
 | `GET /api/open/card?u=&quick=1` | The card: `{ kind, what, how, web, site, icon, title, sub, owner?, thumb?, peek?, size?, download?, file?: { name, mime, size, src, kind, word }, entry?, id?, hash?, needs?, missing? }` (the file fields are in "Round 6" below). `kind`: briefcase, write, calc, present, ring, dm, beetle, file, page. `how`: viewer, window, chat, call, web. `needs: 'briefcase_sign_in' \| 'suite_sign_in'` when more would show had the sign-in a token for that service. `quick=1` asks no service. Kept 60 s. |
-| `GET /api/open/sites` | `{ sites, briefcase, write, calc, present }`: where each service lives, and whether this sign-in can act in each. |
-| `GET /api/open/file?u=&download=1` | The bytes of a Briefcase file or a file on the web. Ranges pass through. Always `nosniff`, `Content-Security-Policy: sandbox`, a type from a short safe list (else `application/octet-stream`), and `X-Open-Name` / `X-Open-Type`. |
+| `GET /api/open/sites` | `{ sites, access, briefcase, write, calc, present }`: where each service lives, what this sign-in was asked and allowed (`access`: app → `allowed`, `not_asked`, `denied`), and whether it can act in each now. |
+| `GET /api/access` | `{ apps: { <id>: { state, name } }, signin }`: see "Round 7". |
+| `GET /api/open/file?u=&v=&download=1` | The bytes of a Briefcase file or a file on the web. Ranges pass through. Always `nosniff`, `Content-Security-Policy: sandbox`, a type from a short safe list (else `application/octet-stream`), and `X-Open-Name` / `X-Open-Type`. |
 | `GET /api/open/thumb?u=&v=` | A Briefcase picture small enough for a card, as the picture itself (`image/png`, `jpeg`, `gif`, `webp` or `avif`); 404 `no_preview` when there is none. See "Round 6". |
 | `GET /api/open/peek?u=&v=` | How a Briefcase text file begins: `{ kind: 'text' \| 'table', lines, rows?, cut }`; 404 `no_preview` otherwise. See "Round 6". |
 | `GET /api/open/briefcase?u=&cursor=` | An entry and, for a folder, what it holds: `{ entry, items, next, signedIn }`. `/api/open/briefcase/home`: `{ signedIn, drives, shared, site }`. `/api/open/briefcase/search?q=`: `{ items }`. |
@@ -208,7 +213,8 @@ All need the person's session (cookie), answer JSON unless said, and take the li
 
 A refusal is Beetle's usual `{ error: { code, message, hint } }`. Codes worth knowing: `briefcase_sign_in`
 and `suite_sign_in` (403: the sign-in has no token for that service), `address_refused` (a web file Beetle
-won't fetch), `file_unavailable`, `busy` (429: four web files at a time).
+won't fetch), `file_unavailable`, `busy` (429: four web files at a time), `changed` (409: the rest of a file was
+asked for, but the file is another one now: open it again).
 
 ## For the phone apps
 
@@ -261,6 +267,7 @@ must not have it:
 | `picked` | `link, name` | The person chose this Briefcase file: put the link in the composer and close the sheet. |
 | `copy` | `text` | Put it on the clipboard (sent only when the web view would not let the page do it). |
 | `link` | `href` | A link inside a document was tapped: open it as any link (card rules above). |
+| `signin` | `app` | Since round 7. "Sign in again" was pressed: this sign-in never asked for `app`. Start the app's own sign-in again, keeping drafts. A holder that doesn't know the type does nothing. |
 | `close` | | Close the sheet. |
 
 The sheet tells the page things by running script in it: `window.beetleOpen.act(what)` with `'back'` (one
@@ -311,14 +318,14 @@ download button. Every path is on this Beetle and is fetched with the app's usua
 | `file.word` | The kind as a word to show: `PDF`, `Image`, `Video`, `Spreadsheet`, `Document`, `Text`, … |
 | `file.name`, `file.mime` | The name to save it under, and its type. |
 | `download` | **One GET downloads the file**: `/api/open/file?u=…&download=1`. Answers the bytes with `Content-Disposition: attachment; filename*=UTF-8''<name>` and, when Briefcase says it, `Content-Length` (use it for progress). `Range` is passed through, so a download can be resumed. Errors are JSON `{ error: { code, message, hint } }` with a 4xx or 5xx status: show `message`. Hand the address to the system's downloader with the sign-in header, or fetch and save. |
-| `thumb` | Only when a small picture can be had with one request and no work by the client: `/api/open/thumb?u=…&v=…`. Answers an image (`image/png`, `image/jpeg`, `image/gif`, `image/webp` or `image/avif`), at most 3 MB, to draw small (cover the square, clip the corners). It is there for a Briefcase picture of up to 3 MB (the picture itself) and for any larger JPEG (the small picture a camera stores inside a photograph, read from its first 128 KB; when the photograph has none the answer is 404, and the icon stays). A Present deck's card has `thumb` as before (its first slide). |
+| `thumb` | Only when a small picture can be had with one request and no work by the client: `/api/open/thumb?u=…&v=…` or, for a picture of 200 KB or less, the file's own `src` (the same bytes under one address are fetched once). Use it as given. Answers an image (`image/png`, `image/jpeg`, `image/gif`, `image/webp` or `image/avif`), at most 3 MB, to draw small (cover the square, clip the corners). It is there for a Briefcase picture of up to 3 MB (the picture itself) and for any larger JPEG (the small picture a camera stores inside a photograph, read from its first 128 KB; when the photograph has none the answer is 404, and the icon stays). A Present deck's card has `thumb` as before (its first slide). |
 | `peek` | Only for files made of text (`file.kind` `text`, `markdown`, `code`, `data`, `table`, `subtitles`, `calendar`, `contact`): `/api/open/peek?u=…&v=…`. Answers JSON `{ kind: 'text', lines: [up to 12 strings, each at most 160 characters], cut }` or, for CSV and TSV, `{ kind: 'table', lines, rows: [up to 8 rows of up to 6 cells], cut }`. `cut` is true when the file goes on. Only the file's first 4 KB are ever read. Draw the lines tiny, as a page, or the rows as a small grid. |
 
 Rules for a client:
 
 - **Lazily.** Ask for `thumb` or `peek` when the card comes near the screen, not when the message is drawn.
 - **Keep what you got.** `v` changes when the file does, so the whole address is a safe cache key, for as
-  long as you like (the answers say `Cache-Control: private, max-age=86400`).
+  long as you like (the answers say `Cache-Control: private, immutable` and last a month).
 - **A 404 means "no preview"**: keep the icon, and do not ask again for that address.
 - **Kinds with neither field** (video, PDF, Word, …): draw the icon, or make a preview with the platform's
   own tools from `file.src` (a `Range` request works: a video's poster frame needs only its first part).
@@ -330,7 +337,7 @@ Rules for a client:
 What the web app does with them (`carded` in `web/tab/tab.js`, `web/preview.js`): the card shows the preview
 where the icon was, the ending and size under the name, and a small download button. The shell makes the
 preview when the card nears the screen and keeps it (the browser's Cache storage, by link and `v`): `thumb`
-or `peek` as above, and by itself a PDF's first page (drawn in the stage, files up to 12 MB), a video's
+or `peek` as above, and by itself a PDF's first page (drawn in the stage; since round 7 from only the parts of the file it needs, files up to 150 MB), a video's
 first frame (the browser reads only what it needs) and a larger picture drawn small (up to 20 MB).
 
 ### Write: the real editor, and every download
@@ -438,6 +445,87 @@ format's menu, the Beautiful PDF sheet and the page it prints, the side window, 
 dark, and `bare=1` at a phone's width. Real Write, a phone keyboard and printed
 PDFs were outside those checks.
 
+## Round 7
+
+### What a sign-in may use: `GET /api/access`
+
+`{ apps: { briefcase: { state, name }, write, calc, present, dm, ring }, signin: '/auth/start?again=1' }`.
+
+| `state` | Means | What Beetle does |
+|---|---|---|
+| `allowed` | A token is held. | Opens it here. |
+| `not_asked` | This sign-in was made before Beetle asked for the app. | One button, "Sign in again". The session stays the same, and so do drafts and what is open. |
+| `denied` | They were asked and said no. | The app isn't offered inside Beetle, and its links open its own website. |
+| `unavailable` | The app, or Silicon Accounts, isn't answering. | Says so, with "Try again". |
+
+Silicon Accounts answers a sign-in with a token for each app that was allowed, and nothing about the others.
+So `server/auth.js` writes down at sign-in which apps were asked for (`tokens.asked`, kept through
+refreshes): asked for and no token is `denied`; never asked is `not_asked`. Sign-ins from before that record
+count as never asked, so a person who once said no is asked one more time. A card for a thing in an app
+that isn't `allowed` has `access` (the state) and `how: 'web'`. An error for that reason carries
+`details: { app, state, signin }`. To try them: `BEETLE_DEV_ACCESS='{"calc":"not_asked","present":"denied"}'`
+in dev mode.
+
+### Files arrive once, and show how much has
+
+`web/open/files.js` is the one way the viewer, a card's picture and a Download button fetch a file. They
+share one `Load`: how much has arrived, any part that has, a part ahead of the rest on request, and going on
+from where it stopped when the connection drops. The last files opened stay in memory (96 MB, 32 MB on a
+small device), and the viewer in the side window uses the store of the page around it.
+
+- **An address that lasts.** A Briefcase file's `src` ends in `&v=<stamp>` (its id, size and time, and the
+  account's id). While the stamp is the file's, `/api/open/file` answers `private, max-age=604800, immutable`, so
+  opening it again asks nobody. The stamp is also its `ETag`: without one a browser keeps no parts of a file. Without `v`, or once the file changed, it is `no-store`; a later part of a
+  file that changed meanwhile is `409 changed`, so two versions are never put together.
+- **One trip per file.** What Briefcase said about a file is kept 45 seconds per person, so its bytes no longer
+  wait for a second question. Briefcase still decides on every byte.
+- **A bar, not a ring.** The size is on the card, so the viewer shows a bar and "2.1 MB of 34.8 MB". The ring
+  is only for a file whose size nobody knows.
+- **PDFs open before they have arrived.** pdf.js asks for the parts it needs. Up to 24 MB the rest is read
+  through behind the first page (a thin line at the top); of a bigger one only what is looked at is fetched.
+  The stage waits at `opacity: .01`, not 0: Chrome gives a frame it does not paint about one animation frame a
+  second, and pdf.js draws in those, so its first page used to come a second late.
+- **A pointer resting on a card or a row** (120 ms, a mouse, not on a connection that saves data) starts the
+  file, up to 8 MB, and what draws its kind.
+- **The stage's libraries.** A browser keeps nothing for a frame with no origin, so each opening used to
+  download pdf.js and the fonts again (about 2.5 MB before compression). The page around the stage now
+  fetches them (it has an origin, so they come from the browser's store) and hands them in: `part` messages,
+  only for `/vendor`, `/fonts` and `/open` files.
+
+### PDF
+
+`web/open/r-pdf.js` is pdf.js's own viewer (`PDFViewer`, `PDFLinkService`, `PDFFindController`, its text and
+annotation layers) with Beetle's bar around it: links to the web, to other pages, and addresses that are only
+written out; selectable text; Find (⌘F, ⌘G, "3 of 12"); small pages and the document's contents at the side;
+zoom by button, ⌘+ and ⌘−, wheel or two fingers, drawn again sharp at each size; fit width or page, two
+pages, turn; and a password for a locked file, which stays in the stage (a button and Enter, not a `<form>`: the
+sandbox never sends one). No scripts and no form filling.
+
+### Other files
+
+New: OpenDocument text (`.odt`) and rich text (`.rtf`), read by `web/open/r-odt.js`. Sheets have their own
+column widths and fills. A picture bigger than the window is dragged, and two fingers zoom it. A file with no
+viewer shows Briefcase's picture of it when there is one, and Download.
+
+### Write, Calc and Present: their own front ends
+
+| Where | What |
+|---|---|
+| `web/vendor/suite/` | The three front ends, built. `VERSION` has the commit of each repository, `<app>-licences.txt` every package inside. |
+| `tools/suite/` | How they are built: `build.mjs` and one entry per app, with stand-ins for what Next.js gave them (`shims/`). Copy its `package.json` to a folder outside this one, `npm install` there, then `node tools/suite/build.mjs --src <the three clones> --modules <that folder>/node_modules`. Beetle itself still has no build step. |
+| `web/open/suite/<app>.html` | The page each runs in: a frame of the viewer, same origin, so its styles, address and keys stay its own. |
+| `web/open/suite-view.js` | The viewer's side. Beetle's few buttons sit at the end of the app's own bar. |
+| `server/suite-proxy.js` | `/api/open/suite/<app>/v1/…` goes to that app's API as the signed-in carbon. The token never reaches the page. Only `/v1`, only a known list of headers, streams passed on as they come. |
+
+The frame tells the viewer `{ beetleSuite: 1, app, type }`: `ready`, `title`, `at` (its address on its own site),
+`link`, `save`, `leave`, `theme`, `escape`, `signin`, `broken`. Browsers these front ends weren't built for get the
+plain views of round 6. Their lists, libraries, trash and transfers stay on their own sites: Beetle opens a
+document, a sheet or a deck.
+
+Signing out removes what they kept in the browser (`web/open/forget.js`).
+
+To try them with nothing live: `node tools/suite/try.mjs --src <the three clones> --modules <node_modules>`.
+
 ## Server setup
 
 See [Signing in](../README.md#signing-in) for the Interface registration. The API endpoints
@@ -447,23 +535,21 @@ outside dev mode.
 
 ## What the services would need to change (not needed for any of the above)
 
-- **The real apps in a frame** (full Calc editing with charts, Present's editor): each service would have to
+- **The real sites in a frame** (no longer needed: round 7 brings their front ends here): each service would have to
   allow Beetle's origin in `frame-ancestors` for registered interfaces and drop `X-Frame-Options: DENY`
   there, and sign people in inside a third-party frame (their cookies are first-party today; it would take a
-  token handed to the frame, or partitioned cookies). Until then Calc in Beetle is a grid that reads values
-  and formulas and sets cells, and Present is slides, notes, full screen and following a live presenter;
-  "Open in Calc / Present" is the way to everything else.
-- **Briefcase thumbnails**: there is no thumbnail route, so a file's card has an icon, not a preview.
-- **Write**: comments are not in what the API hands out; live co-editing would need its Yjs socket opened
-  to interface tokens; and its own "Beautiful PDF" would need the website's `beautiful-pdf` route offered
-  on the API (today Beetle makes that PDF with the browser's print window, see Round 6).
-- **Calc**: no route for a tab's formatting (colours, number formats) or charts; cells come as text.
-- **Present**: slides come as pictures (`render`), so text on them can't be selected or searched.
+  token handed to the frame, or partitioned cookies).
+- **Briefcase previews**: the route is there, but what it answers today is a drawn placeholder (the file's
+  name in a box, `src/domain/preview.rs`), which Beetle recognises and doesn't show. The day it answers with
+  real pictures the cards and the viewer show them, with nothing to change here.
+- **Write**: its own "Beautiful PDF" would need the website's `beautiful-pdf` route offered on the API (today
+  Beetle makes that PDF with the browser's print window, see Round 6).
 
 ## For developers
 
 - Stand-ins for the four services: `test/standins/services.js` (`start({ dir })`; `dir` becomes `c:dev`'s
-  drive). Tests: `test/open-links.test.js`, `test/open.test.js`.
+  drive). Tests: `test/open-links.test.js`, `test/open.test.js`, `test/open-files.test.js`, `test/app-access.test.js`,
+  `test/suite-proxy.test.js`.
 - A developer's Beetle (`npm run dev`) reads `<BEETLE_DATA>/dev-services.json`,
   `{ "env": { "BRIEFCASE_API_URL": "http://127.0.0.1:4790", … }, "tokens": { "briefcase": "dev-briefcase", … } }`
   (`server/devservices.js`), so it can be pointed at the stand-ins. It does nothing outside dev mode.

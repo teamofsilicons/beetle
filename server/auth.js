@@ -17,6 +17,12 @@ const DEV = { uuid: '00000000-0000-4000-8000-000000000000', id: 'c:dev', kind: '
 const save = () => writeJson(file, sessions);
 const A = config.accountsUrl;
 
+// The apps this Beetle's registration asks for (README "Signing in"). Silicon Accounts answers a
+// sign-in with a token for each app the carbon allowed and says nothing about the others, so the
+// ones it was asked for are written down with the sign-in: one that was asked for and has no token
+// was refused; one that is not in that list was never asked about (access.js).
+export const ASKED = (process.env.BEETLE_INTERFACE_APPS || 'dm,ring,briefcase,write,calc,present').split(',').map((s) => s.trim()).filter(Boolean);
+
 export function host() {
   return readJson(hostFile, { owners: [] });
 }
@@ -53,7 +59,8 @@ function cookieOf(req) {
 }
 
 export function sessionOf(req) {
-  if (config.dev) return { sid: 'dev', account: DEV, mode: 'dev', tokens: {} };
+  // One sign-in for all of dev mode; `install` tells its apps and browsers apart where that matters (ringDevice).
+  if (config.dev) return { sid: 'dev', account: DEV, mode: 'dev', tokens: {}, install: cookieOf(req) || 'dev' };
   const sid = cookieOf(req);
   const s = sid && sessions[sid];
   if (!s) return null;
@@ -62,8 +69,8 @@ export function sessionOf(req) {
 
 // A sign-in by its id, while it lasts: what Beetle does for the carbon with no request at hand
 // (pushing to their phone with the sign-in that phone registered with).
-export function sessionFor(sid) {
-  if (config.dev) return sid ? { sid: 'dev', account: DEV, mode: 'dev', tokens: {} } : null;
+export function sessionFor(sid, install) {
+  if (config.dev) return sid ? { sid: 'dev', account: DEV, mode: 'dev', tokens: {}, install: install || 'dev' } : null;
   const s = typeof sid === 'string' && sessions[sid];
   return s ? { sid, ...s } : null;
 }
@@ -87,21 +94,69 @@ function create(account, mode, tokens, more = {}) {
   return sid;
 }
 
-function open(res, account, mode, tokens, secure) {
-  const sid = create(account, mode, tokens);
+// `again`: the browser's present sign-in, when the carbon signs in once more (an app was added since).
+// The same carbon keeps it, with the new tokens, so whatever holds on to it (their phone, an open
+// tab) goes on; the old tokens are given back.
+function open(res, account, mode, tokens, secure, again = null) {
+  const old = again && sessions[again];
+  const same = old && old.mode === mode && old.account?.uuid && old.account.uuid === account.uuid;
+  if (same) {
+    giveBack(old);
+    sessions[again] = { ...old, account, tokens };
+    save();
+  } else if (old) sayGoodbye(again, old);                       // someone else signs in here: this is no device of the first one's now
+  const sid = same ? again : create(account, mode, tokens);
   res.setHeader('Set-Cookie', `beetle_sid=${sid}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${60 * 60 * 24 * 60}${secure ? '; Secure' : ''}`);
   return sessions[sid];
 }
+
+// Tells Silicon Accounts that a sign-in's tokens are done with.
+function giveBack(s) {
+  if (s.mode === 'device' && s.tokens.refresh_token) {
+    api(`${A}/v1/oauth/revoke`, { method: 'POST', form: { token: s.tokens.refresh_token, client_id: 'silicon-accounts' } });
+  } else if (s.mode === 'interface' && s.tokens.refresh_token) {
+    api(`${A}/v1/interface-auth/revoke`, { method: 'POST', json: { interface_id: config.interfaceId, client_secret: config.interfaceSecret || undefined, refresh_token: s.tokens.refresh_token } });
+  }
+}
+
+// What this sign-in's install is called in Silicon Ring's list of devices (ring.js). Random, and never made from
+// the sign-in's id, which signs the carbon in. Kept with the sign-in; `make: false` only looks.
+const devRing = new Map();
+export const installOf = (session) => session.install || session.sid;       // inside Beetle only: it is the sign-in's id
+export function ringDevice(session, make = true) {
+  const at = session.mode === 'dev' ? devRing.get(installOf(session)) || {} : sessions[session.sid] || session;
+  if (!at.ring_device && make) {
+    at.ring_device = `beetle-${crypto.randomUUID()}`;
+    if (session.mode === 'dev') devRing.set(installOf(session), at); else if (sessions[session.sid]) save();
+  }
+  return at.ring_device || null;
+}
+export function dropRingDevice(session) {
+  const had = ringDevice(session, false);
+  if (session.mode === 'dev') devRing.delete(installOf(session));
+  else if (sessions[session.sid]?.ring_device) { delete sessions[session.sid].ring_device; save(); }
+  return had;
+}
+// The token for an app as it is in hand, never asked for anew: null when there is none, or it ran out.
+export function tokenInHand(session, app) {
+  if (session.mode === 'dev') return config.devAppTokens[app] || null;
+  const s = sessions[session.sid] || session;
+  return s.mode === 'interface' && Date.now() - (s.tokens?.refreshed_at || 0) < 29 * 60000 ? s.tokens.apps?.[app]?.access_token || null : null;
+}
+
+// fn(session) as a sign-in ends, before its tokens are given back: who keeps something for it lets go (ringing.js).
+const leaving = [];
+export const onEnd = (fn) => { leaving.push(fn); };
+const sayGoodbye = (sid, s) => Promise.race([
+  Promise.allSettled(leaving.map(async (fn) => fn({ sid, ...s }))),
+  new Promise((r) => { setTimeout(r, 6000).unref(); }),
+]);
 
 export function logout(req, res) {
   const sid = cookieOf(req);
   const s = sid && sessions[sid];
   if (s) {
-    if (s.mode === 'device' && s.tokens.refresh_token) {
-      api(`${A}/v1/oauth/revoke`, { method: 'POST', form: { token: s.tokens.refresh_token, client_id: 'silicon-accounts' } });
-    } else if (s.mode === 'interface' && s.tokens.refresh_token) {
-      api(`${A}/v1/interface-auth/revoke`, { method: 'POST', json: { interface_id: config.interfaceId, client_secret: config.interfaceSecret || undefined, refresh_token: s.tokens.refresh_token } });
-    }
+    sayGoodbye(sid, s).then(() => giveBack(s));                     // the page is not kept waiting for it
     if (s.manage?.refresh_token) api(`${A}/v1/oauth/revoke`, { method: 'POST', form: { token: s.manage.refresh_token, client_id: 'silicon-accounts' } });
     delete sessions[sid];
     save();
@@ -164,6 +219,9 @@ export const signedIn = (session) => session.mode === 'dev' || !!sessions[sessio
 // The ids of the carbons signed in here now (carbons.js: who uses this Beetle).
 export const carbonsSignedIn = () => [...new Set([...(config.dev ? [DEV.id] : []), ...Object.values(sessions).map((s) => s?.account?.id).filter((x) => typeof x === 'string' && x)])];
 
+// Every sign-in here now, newest last: who is in a group is asked with one of its people's (interface-whose.js).
+export const signIns = () => (config.dev ? [sessionFor('dev')] : Object.entries(sessions).filter(([, s]) => s?.account?.id).map(([sid, s]) => ({ sid, ...s })));
+
 // Whether a sign-in holds a token for an app ('ring', 'dm'…): an Interface sign-in where the carbon
 // allowed it, as of its last refresh. Dev mode has what a developer lent it.
 export const hasApp = (session, app) => (session.mode === 'dev' ? !!config.devAppTokens[app] : !!sessions[session.sid]?.tokens?.apps?.[app]?.access_token);
@@ -189,19 +247,23 @@ async function manageToken(sid) {
 // ---------- registered Interface (PKCE) ----------
 
 // `app`: the sign-in is the Android app's ({ scheme, challenge }), handed back to it at the end.
-export function interfaceStart(origin, app = null) {
+// `back`: where in Beetle the carbon was, for signing in again from there.
+export function interfaceStart(origin, app = null, back = '') {
   if (!config.interfaceId) throw new HttpError(400, 'not_configured', 'No Silicon Interface is registered for this host.');
   const state = id(16);
   const verifier = crypto.randomBytes(32).toString('base64url');
   const challenge = crypto.createHash('sha256').update(verifier).digest('base64url');
   const redirect_uri = `${config.publicUrl || origin}/auth/callback`;
   for (const [k, p] of pending) if (p.expires < Date.now()) pending.delete(k);
-  pending.set(state, { kind: 'interface', verifier, redirect_uri, expires: Date.now() + 600000, app });
+  pending.set(state, { kind: 'interface', verifier, redirect_uri, expires: Date.now() + 600000, app, asked: ASKED, back: samePath(back) });
   const q = new URLSearchParams({ interface_id: config.interfaceId, redirect_uri, state, code_challenge: challenge, code_challenge_method: 'S256' });
   return `${A}/interface-authorize?${q}`;
 }
 
-export async function interfaceCallback(query, res, secure) {
+// A path of Beetle's own to come back to, or ''.
+const samePath = (p) => { const s = String(p || ''); return /^\/(?![/\\])[^\u0000-\u001f\\]{0,2000}$/.test(s) && !/^\/(api|auth)(\/|$)/.test(s) ? s : ''; };
+
+export async function interfaceCallback(query, res, secure, req = null) {
   const p = pending.get(query.state);
   pending.delete(query.state);
   if (!p || p.kind !== 'interface' || p.expires < Date.now()) throw new HttpError(400, 'bad_state', 'That sign-in expired or was already used.');
@@ -215,10 +277,10 @@ export async function interfaceCallback(query, res, secure) {
   const account = accountFrom(r.data.account || {});
   const apps = {};
   for (const [app, v] of Object.entries(r.data.apps || {})) apps[app] = { access_token: v.access_token, expires_at: v.expires_at || Date.now() + 1500000 };
-  const tokens = { refresh_token: r.data.refresh_token, apps, refreshed_at: Date.now() };
+  const tokens = { refresh_token: r.data.refresh_token, apps, asked: p.asked, refreshed_at: Date.now() };
   if (p.app) return { account, back: handOff(p.app, account, 'interface', tokens) };
-  open(res, account, 'interface', tokens, secure);
-  return { account, back: null };
+  open(res, account, 'interface', tokens, secure, req && cookieOf(req));
+  return { account, back: p.back || null };
 }
 
 // ---------- the Android app ----------
@@ -283,13 +345,15 @@ async function refresh(sid) {
       if (r.ok) {
         const apps = {};
         for (const [app, v] of Object.entries(r.data.apps || {})) apps[app] = { access_token: v.access_token };
-        s.tokens = { refresh_token: r.data.refresh_token, apps, refreshed_at: Date.now() };
+        s.tokens = { refresh_token: r.data.refresh_token, apps, ...(s.tokens.asked ? { asked: s.tokens.asked } : {}), refreshed_at: Date.now() };
       }
     }
     if (!r.ok) {
       if (r.status >= 400 && r.status < 500 && ![408, 409, 425, 429].includes(r.status)) {   // the sign-in itself is gone; a busy or slow Accounts is not that
+        if (sessions[sid] !== s) return;                                                      // they signed in again meanwhile: that one stands
         delete sessions[sid];
         save();
+        sayGoodbye(sid, s);
         throw new HttpError(401, 'session_expired', 'Your Silicon Accounts sign-in ended.', 'Sign in again.');
       }
       throw new HttpError(503, 'accounts_unavailable', `Silicon Accounts is not answering: ${r.error.message}`);
@@ -315,7 +379,9 @@ export async function tokenFor(session, audience = 'silicon-accounts', { fresh =
     const token = await manageToken(session.sid);
     if (token) return token;
   }
-  if (fresh || Date.now() - (s.tokens.refreshed_at || 0) > 20 * 60000) await refresh(session.sid);
+  const age = Date.now() - (s.tokens.refreshed_at || 0);
+  // A token lasts half an hour: while Accounts does not answer, the one in hand goes on being used.
+  if (fresh || age > 20 * 60000) await refresh(session.sid).catch((e) => { if (fresh || e.status !== 503 || age > 28 * 60000) throw e; });
   s = sessions[session.sid];
   if (!s) throw new HttpError(401, 'unauthenticated', 'Sign in again.');
   const app = audience === 'silicon-accounts' ? 'silicon-account-management' : audience;

@@ -12,6 +12,9 @@ struct PhoneToolsScreen: View {
 
     private var state: PhoneState { phone.state }
     private var can: PhoneCan { phone.can }
+    /// The parts of this phone; a computer's own are on that computer's page.
+    private var caps: [PhoneCap] { state.caps.filter { !$0.hereOnly } }
+    private var me: PhoneDevice? { state.devices.first(where: \.this) }
     private var setup: PhoneSetup { phone.setup }
 
     var body: some View {
@@ -19,14 +22,22 @@ struct PhoneToolsScreen: View {
             VStack(spacing: 0) {
                 Text("Your silicons can use this \(PhoneWords.device): notify you, ask you things you answer with a tap, and remind you by place, time or Wi-Fi. \(PhoneWords.asksFirst(state.caps))")
                     .type(Txt.small).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 4).padding(.top, 14)
+                if let me {
+                    Card {
+                        ListRow("Silicons may use this \(PhoneWords.device)", detail: me.off ? "Off for all of them" : nil, icon: Ph.power, divider: false, trailing: {
+                            Toggle("Silicons may use this \(PhoneWords.device)", isOn: Binding(get: { !me.off }, set: { on in Feel.tick(); Task { await phone.setDevice(me.id, on: on) } })).labelsHidden().tint(Ui.accent)
+                        })
+                    }
+                    .padding(.top, 14)
+                }
                 SectionLabel("What Beetle may do")
                 allowed
-                if !state.caps.isEmpty {
+                if !caps.isEmpty {
                     // Part by part: who has it, in a few words; a tap opens its list.
                     SectionLabel("What your silicons may use")
                     Card {
-                        ForEach(Array(state.caps.enumerated()), id: \.element.id) { i, c in
-                            ListRow(c.label, detail: PhoneWords.whoHas(c, state.silicons), icon: phoneCapIcon(c.id), chevron: true, divider: i < state.caps.count - 1) {
+                        ForEach(Array(caps.enumerated()), id: \.element.id) { i, c in
+                            ListRow(c.label, detail: PhoneWords.whoHas(c, state.silicons), icon: phoneCapIcon(c.id), chevron: true, divider: i < caps.count - 1) {
                                 Feel.tap()
                                 cap = c
                             }
@@ -44,6 +55,7 @@ struct PhoneToolsScreen: View {
                         }
                     }
                 }
+                others
                 SectionLabel("Places")
                 places
                 SectionLabel("Rules")
@@ -62,6 +74,19 @@ struct PhoneToolsScreen: View {
         .onChange(of: setup.tick) { refresh() }
         .beetleSheet(item: $cap) { PhoneCapSheet(id: $0.id) }
         .beetleSheet(isPresented: $naming) { PhonePlaceSheet { naming = false } }
+    }
+
+    /// Their other devices, each with a page of its own.
+    @ViewBuilder private var others: some View {
+        let rest = state.devices.filter { !$0.this }
+        if !rest.isEmpty {
+            SectionLabel("Other devices")
+            Card {
+                ForEach(Array(rest.enumerated()), id: \.element.id) { i, d in
+                    ListRow(d.name, detail: ComputersScreen.words(d), icon: d.computer ? computerIcon(d) : Ph.deviceMobile, chevron: true, divider: i < rest.count - 1) { Feel.tap(); Beetle.nav.go(.device(d.id)) }
+                }
+            }
+        }
     }
 
     private func refresh() {
@@ -152,10 +177,10 @@ struct PhoneToolsScreen: View {
                 ListRow("No rules yet", detail: "Ask a silicon: “remind me about my meeting when I reach the office”", icon: Ph.lightning, divider: false)
             }
             ForEach(Array(state.rules.enumerated()), id: \.element.id) { i, r in
-                let who = state.silicons.first { $0.id == r.silicon || $0.handle == r.handle }
-                let words = PhoneWords.rule(r)
+                let who = r.who?.label ?? state.silicons.first { $0.id == r.silicon || $0.handle == r.handle }?.name.nilIfBlank
+                let words = r.says ?? PhoneWords.rule(r)
                 ListRow(r.label.isBlank ? (r.notifyTitle?.nilIfBlank ?? words) : r.label,
-                        detail: [words, who?.name.nilIfBlank].compactMap { $0 }.joined(separator: " · "),
+                        detail: [words, who, PhoneWords.late(r)].compactMap { $0 }.joined(separator: " · "),
                         icon: ruleIcon(r), divider: i < state.rules.count - 1, trailing: {
                     HStack(spacing: 4) {
                         Toggle("", isOn: Binding(get: { !r.paused }, set: { on in
@@ -177,6 +202,10 @@ struct PhoneToolsScreen: View {
         case "place", "near": return Ph.mapPin
         case "bluetooth": return Ph.bluetooth
         case "wifi": return Ph.wifiHigh
+        case "all", "any", "not": return Ph.lightning
+        case "battery", "charging": return Ph.batteryHigh
+        case "app": return Ph.appWindow
+        case "signal": return Ph.pulse
         default: return Ph.clock
         }
     }
@@ -227,6 +256,7 @@ private struct PhoneCapSheet: View {
             VStack(alignment: .leading, spacing: 0) {
                 Text(cap.label).type(Txt.title).padding(.horizontal, 20)
                 if !cap.about.isBlank { Text(cap.about).type(Txt.small).padding(.horizontal, 20).padding(.top, 4) }
+                if let limit = PhoneWords.limits(cap.id) { Text(limit).type(Txt.small).padding(.horizontal, 20).padding(.top, 4) }
                 PhoneSegmented(options: phoneModes, picked: cap.mode, stretch: true) { mode in
                     Task { await phone.setMode(cap.id, mode) }
                     if mode == "all" { phone.setup.run([cap.id]) }
@@ -242,6 +272,11 @@ private struct PhoneCapSheet: View {
                                            Task { await phone.setAccess(s.handle, cap.id, PhoneWords.mark(mode: cap.mode, picked: v)) }
                                            if v == "yes" { phone.setup.run([cap.id]) }
                                        }, leading: { Avatar(s.who, size: 34) })
+                    }
+                    if cap.id == "photos", phone.can.parts["photos"] == "on" { PhonePhotosChoice() }
+                    // iOS says no for now, though a silicon was let in: the way to turn it on.
+                    if !PhoneWords.lacking([cap.id], phone.can).isEmpty, phone.opened(cap.id) {
+                        Btn("Turn on \(cap.label) for Beetle", look: .secondary, stretch: true) { phone.setup.run([cap.id]) }.padding(.horizontal, 20).padding(.top, 14)
                     }
                 }
             }
@@ -261,9 +296,9 @@ struct PhoneSiliconAccessSheet: View {
         if let s = phone.state.silicons.first(where: { $0.handle == handle }) {
             VStack(alignment: .leading, spacing: 0) {
                 Text("Phone tools").type(Txt.title).padding(.horizontal, 20).padding(.bottom, 8)
-                ForEach(Array(phone.state.caps.enumerated()), id: \.element.id) { i, cap in
+                ForEach(Array(phone.state.caps.filter { !$0.hereOnly }.enumerated()), id: \.element.id) { i, cap in
                     PhoneAccessRow(title: cap.label, detail: cap.mode == "off" ? "Off for everyone" : cap.mode == "all" ? "Open to everyone" : nil,
-                                   divider: i < phone.state.caps.count - 1, options: PhoneWords.marks(mode: cap.mode), picked: PhoneWords.picked(mode: cap.mode, mark: s.access[cap.id]),
+                                   divider: i < phone.state.caps.filter { !$0.hereOnly }.count - 1, options: PhoneWords.marks(mode: cap.mode), picked: PhoneWords.picked(mode: cap.mode, mark: s.access[cap.id]),
                                    onPick: { v in
                                        Task { await phone.setAccess(s.handle, cap.id, PhoneWords.mark(mode: cap.mode, picked: v)) }
                                        if v == "yes" && cap.mode != "off" { phone.setup.run([cap.id]) }

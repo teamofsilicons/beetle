@@ -201,6 +201,9 @@ struct SiliconModelsScreen: View {
     @State private var problem: String?
     /// A pick on its way to Beetle, by the mind's name.
     @State private var picked: [String: String] = [:]
+    @State private var tuned: [String: MindOptions] = [:]
+    /// A pick that waits for whom it is for.
+    @State private var asking: ModelAsk?
 
     init(handle: String) { self.handle = handle }
 
@@ -244,6 +247,7 @@ struct SiliconModelsScreen: View {
         .background(Ui.canvas)
         .navigationTitle("Models")
         .navigationBarTitleDisplayMode(.inline)
+        .beetleSheet(item: $asking) { a in if let spec { ModelScopeSheet(spec: spec, ask: a) { answered(a, $0) } } }
         .task {
             async let a: Void = SiliconSave.refresh(handle)
             async let b: Void = readHome()
@@ -270,7 +274,7 @@ struct SiliconModelsScreen: View {
 
     private func place(_ x: JSON) -> String {
         let who = x.so("account").flatMap { accounts[$0]?.name } ?? x.so("accountName") ?? ""
-        return [x.s("label"), who].filter { !$0.isEmpty }.joined(separator: " · ")
+        return [x.s("label"), who, MindOptions(effort: x.so("effort"), fast: x["fast"].boolOrNil).said ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     /// Where a kind of work runs: the first place that has not run out, else the first.
@@ -282,106 +286,77 @@ struct SiliconModelsScreen: View {
         let waits = m.b("waits")
         let next = m["next"].arrayOrNil
         if let chat = m["sessions"].array.first(where: { !$0.s("address").isEmpty }) {
-            let stays = own.isEmpty && (chat["route"].array.first != m["route"].array.first || (next.flatMap(firstUp)?.s("label")).map { $0 != chat.s("label") } == true)
-            return "Now: \(place(chat))" + (waits ? ", your pick after it restarts" : stays ? ", until a fresh chat" : "")
+            // Started on another setting, or moved when its own ran out: it goes on there with a message soon, in the same chat.
+            let then = own.isEmpty ? next.flatMap(firstUp).flatMap { n in n.s("address") != chat.s("address") || n.so("effort") != chat.so("effort") || n["fast"].boolOrNil != chat["fast"].boolOrNil ? n : nil } : nil
+            return "Now: \(place(chat))" + (waits ? ", your pick after it restarts" : then.map { ", then \(place($0))" } ?? "")
         }
         guard let next else { return "Couldn’t check right now" }
         if let first = firstUp(next) { return "Next chat: \(place(first))" + (waits ? ", your pick after it restarts" : "") }
         return waits ? "Your pick applies after it restarts" : "Nothing in your Home can run this yet"
     }
 
-    private struct Option: Hashable {
-        var value: String
-        var label: String
-    }
-
     /// What can be picked for a mind, in groups as the web's menu has them.
-    private func groups(_ isi: JSON) -> [(String?, [Option])] {
-        let model = isi.so("model") ?? ""
+    private func groups(_ value: String, _ isi: JSON) -> [ModelGroup] {
         if !own.isEmpty {
             let def = spec?.defaultModel.flatMap { $0.isEmpty ? nil : $0 } ?? own[0].name
-            return [(nil, [Option(value: "", label: "Its default (\(def))")] + own.map { Option(value: $0.name, label: [$0.name, $0.address ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")) })]
+            return [ModelGroup(title: nil, options: [ModelOption(value: "", label: "Its default (\(def))")] + own.map { ModelOption(value: $0.name, label: [$0.name, $0.address ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")) })]
         }
-        var out: [(String?, [Option])] = []
-        let cats = home?["categories"].array ?? []
-        let base = isi.so("baseModel")
-        let picks = cats.map { c -> Option in
-            let id = c.s("id")
-            let words = (SiliconWords.kinds[id] ?? id) + (id == base ? " (default)" : "")
-            return Option(value: id, label: [words, firstUp(c["order"].array)?.s("label") ?? ""].filter { !$0.isEmpty }.joined(separator: " · "))
-        }
-        if !picks.isEmpty { out.append(("Let your Home pick", picks)) }
-        var byAccount: [(String, String, [Option])] = []
-        for m in home?["models"].array ?? [] {
-            let key = m.so("account") ?? m.s("provider")
-            // The account's name; with none, the provider's own ("Claude"), never its bare id.
-            let maker = m.s("provider")
-            let title = m.so("account").flatMap { accounts[$0]?.name } ?? m.so("accountLabel")
-                ?? repo.home?.providers.first { $0.id == maker }?.name ?? maker.prefix(1).uppercased() + maker.dropFirst()
-            let o = Option(value: m.s("address"), label: m.so("label") ?? m.s("name"))
-            if let i = byAccount.firstIndex(where: { $0.0 == key }) { byAccount[i].2.append(o) } else { byAccount.append((key, title, [o])) }
-        }
-        for g in byAccount { out.append((g.1, g.2)) }
-        if !model.isEmpty, !out.contains(where: { $0.1.contains { $0.value == model } }) {
-            out.append((nil, [Option(value: model, label: home == nil ? (SiliconWords.kinds[model] ?? model) : "\(model) (no longer in your Home)")]))
-        }
-        return out
+        guard let home else { return value.isEmpty ? [] : [ModelGroup(title: nil, options: [ModelOption(value: value, label: SiliconWords.kinds[value] ?? value)])] }
+        return HomeModels(home).groups(value: value, base: isi.so("baseModel"))
     }
 
-    @ViewBuilder private func mind(_ isi: JSON, divider: Bool) -> some View {
-        let name = isi.s("name")
-        let words = SiliconWords.mind(name)
-        let model = picked[name] ?? isi.so("model") ?? ""
-        let gs = groups(isi)
-        let current = gs.flatMap(\.1).first { $0.value == model }?.label ?? (model.isEmpty ? "Its default" : SiliconWords.kinds[model] ?? model)
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(words.0).type(Txt.label)
-                Text(verbatim: name).type(Txt.mono.size(12).color(Ui.textMuted))
-            }
-            Text(words.1).type(Txt.small).padding(.top, 1)
-            Menu {
-                ForEach(Array(gs.enumerated()), id: \.offset) { _, g in
-                    Section(g.0 ?? "") {
-                        ForEach(g.1, id: \.self) { o in
-                            Button { pick(name, o.value) } label: {
-                                if o.value == model { Label(o.label, systemImage: "checkmark") } else { Text(o.label) }
-                            }
-                        }
-                    }
-                }
-            } label: {
-                HStack(spacing: 8) {
-                    Text(verbatim: current).type(Txt.body).lineLimit(1).truncationMode(.middle).frame(maxWidth: .infinity, alignment: .leading)
-                    if picked[name] != nil { Dots() } else { PhIcon(Ph.caretUpDown, size: 14, tint: Ui.textMuted) }
-                }
-                .padding(.horizontal, 12).frame(minHeight: 40)
-                .background(Ui.muted, in: Shapes.control)
-                .contentShape(Shapes.control)
-            }
-            .padding(.top, 10)
-            .accessibilityLabel("Model for \(words.0)")
-            .accessibilityValue(current)
-            if let line = nowLine(isi) { Text(verbatim: line).type(Txt.tiny).padding(.top, 6) }
-            if let base = isi.so("baseModel"), !base.isEmpty, model != base {
-                Button { pick(name, "") } label: { Text("Back to default").type(Txt.small.color(Ui.accent)) }
-                    .buttonStyle(.plain).padding(.top, 8)
-            }
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        if divider { Ui.borderSubtle.frame(height: 1).padding(.leading, 14) }
+    private func mind(_ isi: JSON, divider: Bool) -> some View {
+        let name = isi.s("name"), was = isi.so("model") ?? ""
+        let value = picked[name] ?? (own.isEmpty || own.contains { $0.name == was } ? was : "")
+        let list = home.map(HomeModels.init), kind = list?.kind(value)
+        let options = tuned[name] ?? MindOptions(isi["modelOptions"])
+        let top = kind.flatMap { HomeModels.firstUp($0["order"].array) }
+        let address = own.isEmpty ? value : own.first { $0.name == (value.isEmpty ? spec?.defaultModel ?? own[0].name : value) }?.address ?? ""
+        return MindModelRow(name: name, value: value, groups: groups(value, isi), options: options, model: list?.model(address),
+                            inherited: kind.map { k in let o = MindOptions(k["options"]); return MindOptions(effort: o.effort ?? top?.so("effort"), fast: o.fast ?? top?["fast"].boolOrNil) },
+                            line: nowLine(isi), busy: picked[name] != nil || tuned[name] != nil,
+                            changed: isi.so("baseModel").map { !$0.isEmpty && was != $0 } ?? false || !options.isEmpty, divider: divider,
+                            onModel: { choose(isi, model: $0, options: MindOptions(isi["modelOptions"])) }, onOptions: { choose(isi, model: was, options: $0) }, onReset: { save(name, model: "", options: nil) })
     }
 
-    private func pick(_ mind: String, _ value: String) {
-        guard picked[mind] == nil else { return }
-        Feel.tick()
+    /// A model, a thinking level or a speed someone picked can be this silicon's own or the Home's, for
+    /// every silicon that follows it: it asks which. Going back to the Home's, or to another kind of
+    /// work, is only ever about this one.
+    private func choose(_ isi: JSON, model: String, options: MindOptions) {
+        let name = isi.s("name"), was = isi.so("model") ?? "", had = MindOptions(isi["modelOptions"])
+        guard picked[name] == nil, tuned[name] == nil else { return }
+        let list = home.map(HomeModels.init)
+        let kind = list?.kind(was) ?? list?.kind(isi.so("baseModel"))
+        let named = model != was && list?.kind(model) == nil
+        let set = (options.effort != nil && options.effort != had.effort) || (options.fast != nil && options.fast != had.fast)
+        if own.isEmpty, let kind, named || (model == was && set) {
+            asking = ModelAsk(mind: name, kind: kind.s("id"), model: named || list?.kind(model) == nil ? list?.model(model) : nil, options: named ? MindOptions() : options)
+            return
+        }
+        if model != was { save(name, model: model, options: nil) } else { save(name, model: nil, options: options) }
+    }
+
+    private func answered(_ a: ModelAsk, _ scope: String?) {
+        asking = nil
+        guard let scope, let isi = isis.first(where: { $0.s("name") == a.mind }) else { return }
+        if scope == "one" {
+            if let m = a.model?.s("address"), m != isi.s("model") { save(a.mind, model: m, options: nil) } else { save(a.mind, model: nil, options: a.options) }
+            return
+        }
+        // This one follows the Home like the rest from here on.
+        if isi.s("model") != a.kind || !MindOptions(isi["modelOptions"]).isEmpty { save(a.mind, model: a.kind, options: MindOptions()) }
+        Task { await readHome(); await readNow() }
+    }
+
+    private func save(_ mind: String, model: String?, options: MindOptions?) {
+        guard picked[mind] == nil, tuned[mind] == nil else { return }
         // "" asks for its default: shown as that at once.
-        let base = isis.first { $0.s("name") == mind }?.so("baseModel") ?? ""
-        picked[mind] = value.isEmpty ? base : value
+        if let model { picked[mind] = model.isEmpty ? isis.first { $0.s("name") == mind }?.so("baseModel") ?? "" : model }
+        if let options { tuned[mind] = options }
         Task {
-            await SiliconSave.patch(handle, .of(["models": JSON.of([mind: value])]))
+            await SiliconSave.patch(handle, .of(["models": model.map { JSON.of([mind: $0]) }, "modelOptions": options.map { JSON.of([mind: $0.json]) }]))
             picked[mind] = nil
+            tuned[mind] = nil
             await readNow()
         }
     }
@@ -635,15 +610,22 @@ struct SiliconDetailsScreen: View {
         fact("Created") { words(When.exact(raw.so("createdAt")) ?? "") }
         fact("Last deployed") { words(When.exact(raw.so("deployedAt")) ?? "Never") }
         let stream = st.so("streamUrl").flatMap { URL(string: $0) }
-        fact("State", last: stream == nil) {
+        let shared = st.so("activityUrl").flatMap { URL(string: $0) }
+        fact("State", last: stream == nil && shared == nil) {
             VStack(alignment: .leading, spacing: 2) {
                 words(SiliconWords.state(st.so("state")) + (When.exact(st.so("since")).map { " since \($0)" } ?? ""))
                 if let e = st.so("lastError"), !e.isEmpty, st.so("state") != "running" { Text(verbatim: e).type(Txt.small.color(Ui.danger)).textSelection(.enabled) }
             }
         }
         if let stream {
-            fact("Live work", last: true) {
+            fact("Live work", last: shared == nil) {
                 Button { UIApplication.shared.open(stream) } label: { Text("Watch on Silicon Stream").type(Txt.body.color(Ui.accent)) }.buttonStyle(.plain)
+            }
+        }
+        // Only that it reads a file or uses git, never which one or for whom.
+        if let shared {
+            fact("For everyone", last: true) {
+                Button { UIApplication.shared.open(shared) } label: { Text("See when it’s at work").type(Txt.body.color(Ui.accent)) }.buttonStyle(.plain)
             }
         }
     }

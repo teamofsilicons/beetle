@@ -90,11 +90,11 @@ class PhoneSetup {
     internal fun next() {
         changed()
         if (!running) return
-        val step = stepsFor(caps, Beetle.phone.can(), Beetle.prefs.exactOffered).firstOrNull { it !in tried }
+        val step = stepsFor(caps, Beetle.phone.can(), Beetle.prefs.exactOffered, photosOffered = false).firstOrNull { it !in tried }
         if (step == null) { running = false; return }
         tried += step
         when (step) {
-            Step.Always -> asking = step
+            Step.Always, Step.Photos -> asking = step
             // Nice to have: offered this once, and never by itself again.
             Step.ExactAlarms -> { Beetle.prefs.exactOffered = true; asking = step }
             else -> host?.start(step) ?: run { running = false }
@@ -158,6 +158,12 @@ fun PhoneSetupHost(setup: PhoneSetup) {
                     Step.Nearby -> if (Build.VERSION.SDK_INT >= 31) ask(step, Manifest.permission.BLUETOOTH_CONNECT) else setup.next()
                     // Android has no question for this one, only its page.
                     Step.ExactAlarms -> if (Build.VERSION.SDK_INT >= 31) settings.launch(settingsFor(context, step)) else setup.next()
+                    Step.Movement -> if (Build.VERSION.SDK_INT >= 29) ask(step, Manifest.permission.ACTIVITY_RECOGNITION) else setup.next()
+                    Step.Calendar -> ask(step, Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)
+                    Step.Contacts -> ask(step, Manifest.permission.READ_CONTACTS)
+                    // Android's own page of switches, one for each kind; with Beetle closed too, where Android has that.
+                    Step.Health -> ask(step, *(com.teamofsilicons.beetle.phone.Health.WHAT.values + com.teamofsilicons.beetle.phone.Health.CLOSED).toTypedArray())
+                    Step.Photos -> setup.asking = step
                 }
             }
         }
@@ -181,6 +187,7 @@ fun PhoneSetupHost(setup: PhoneSetup) {
             onYes = { setup.asking = null; setup.host?.start(Step.ExactAlarms) },
             onNo = { setup.asking = null; setup.next() },
         )
+        Step.Photos -> PhotosSheet { setup.asking = null; setup.next() }
         else -> {}
     }
 }

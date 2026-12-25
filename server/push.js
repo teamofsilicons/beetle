@@ -64,6 +64,9 @@ export const enabled = (platform) => {
 // Whether this phone is reached by push: it gave a token, and pushes to its kind are on.
 export const reaches = (device) => !!(device?.push || (isIos(device?.platform) && device?.voip)) && enabled(device.platform || 'android');
 
+// It gave a token, and Google or Apple refuses Beetle's key for now: what comes is kept for it.
+export const waits = (device) => !!device?.push && configured(device.platform || 'android') && !enabled(device.platform || 'android');
+
 // Google's token for sending, from a JWT the key signs; kept until a minute before it runs out.
 async function token() {
   if (access && access.expires - Date.now() > 60000) return access.token;
@@ -117,17 +120,24 @@ export async function send(to, data, { urgent = true, ttl = 86400, collapse } = 
 }
 
 // One of Beetle's pushes to one phone, its own way. Answers which of the phone's tokens are no
-// longer the app's (`gone`: 'push', 'voip', 'widgets_push'), to be forgotten.
+// longer the app's (`gone`: 'push', 'voip', 'widgets_push'), to be forgotten, and whether what they
+// should have seen was not taken (`failed`): Google or Apple did not answer.
 export async function deliver(device, data, opts = {}) {
   const gone = [];
+  let failed = false;                              // or refuses Beetle's key for now ('off')
   if (isIos(device.platform)) {
-    for (const { field, ...message } of apns.messagesFor(device, data, opts)) {
-      if (await apns.send(message) === 'gone') gone.push(field);
+    // `replaces`: a later push of the same thing takes its place. Not said to Google, which keeps four such names at most.
+    for (const { field, ...message } of apns.messagesFor(device, data, { ...opts, collapse: opts.collapse || opts.replaces })) {
+      const got = await apns.send(message);
+      if (got === 'gone') gone.push(field);
+      if (['failed', 'off'].includes(got) && message.type === 'alert') failed = true;
     }
-  } else if (device.push && await send(device.push, data, opts) === 'gone') {
-    gone.push('push');
+  } else if (device.push) {
+    const got = await send(device.push, data, data.quiet ? { ...opts, urgent: false } : opts);
+    if (got === 'gone') gone.push('push');
+    failed = got === 'failed' || got === 'off';
   }
-  return { gone };
+  return { gone, failed };
 }
 
 // Tests: every message goes to `fn` (which answers as send does) instead of FCM. null to stop.

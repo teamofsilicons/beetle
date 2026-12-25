@@ -18,6 +18,9 @@ struct PhoneCan: Hashable, Sendable {
     var locationOn = true
     /// iOS can watch places (region monitoring) on this phone.
     var places = true
+    /// The newer parts this phone has (sensors, calendar, health…), and how iOS stands on each:
+    /// "on", "ask" (iOS was not asked yet) or "denied". One that is not here, the phone has not.
+    var parts: [String: String] = [:]
     /// The name of the Wi-Fi network is readable: precise location, all the time.
     var wifi: Bool { location == "always" && precise && locationOn }
 
@@ -26,11 +29,16 @@ struct PhoneCan: Hashable, Sendable {
     init(_ j: JSON) {
         notify = j.b("notify"); location = j.so("location") ?? "off"; locationAsked = j.b("location_asked")
         precise = j.b("precise"); locationOn = j["location_on"].boolOrNil ?? true; places = j["places"].boolOrNil ?? true
+        parts = (j["parts"].object ?? [:]).compactMapValues(\.string)
     }
 
     var json: JSON {
-        .of(["notify": notify, "location": location, "location_asked": locationAsked, "precise": precise, "location_on": locationOn, "places": places])
+        .of(["notify": notify, "location": location, "location_asked": locationAsked, "precise": precise, "location_on": locationOn, "places": places,
+             "parts": parts.isEmpty ? nil : JSON.object(parts.mapValues { .string($0) })])
     }
+
+    /// As Beetle takes them: true, false (not asked yet) or "denied".
+    var told: [String: JSON] { parts.mapValues { $0 == "on" ? .bool(true) : $0 == "denied" ? .string("denied") : .bool(false) } }
 }
 
 /// One thing to ask iOS (and so the carbon) for.
@@ -45,6 +53,11 @@ enum PhoneStep: String, Hashable, Sendable {
     case precise
     /// The phone's Location Services switch.
     case services
+    /// One question of iOS's for each of the newer parts.
+    case sensors, calendar, reminders, contacts, health, photos, media, device
+
+    /// The part this step is for, when it is one of the newer ones.
+    var part: String? { [.sensors, .calendar, .reminders, .contacts, .health, .photos, .media, .device].contains(self) ? rawValue : nil }
 }
 
 enum PhoneWords {
@@ -54,9 +67,37 @@ enum PhoneWords {
     static let os: String = UIDevice.current.userInterfaceIdiom == .pad ? "iPadOS" : "iOS"
 
     /// The parts of the phone, in the order they are shown.
-    static let caps = ["notify", "location", "bluetooth", "wifi", "triggers", "widgets"]
+    static let caps = ["notify", "location", "bluetooth", "wifi", "triggers", "widgets", "sensors", "apps", "calendar", "reminders", "contacts", "health", "photos", "media", "device", "clipboard"]
 
-    private static let labels = ["notify": "Notifications", "location": "Location", "bluetooth": "Bluetooth", "wifi": "Wi-Fi", "triggers": "Triggers", "widgets": "Widgets"]
+    private static let labels = ["notify": "Notifications", "location": "Location", "bluetooth": "Bluetooth", "wifi": "Wi-Fi", "triggers": "Triggers", "widgets": "Widgets",
+                                 "sensors": "Sensors", "apps": "Installed apps", "calendar": "Calendar", "reminders": "Reminders", "contacts": "Contacts", "health": "Health", "photos": "Photos",
+                                 "media": "Media", "device": "Device settings", "clipboard": "Clipboard", "terminal": "Terminal", "files": "Files", "control": "Control apps", "screen": "Screen", "automation": "Automation"]
+
+    /// What iOS leaves of a part, where it is less than the part's name says.
+    static func limits(_ cap: String) -> String? {
+        switch cap {
+        case "apps": return "\(os) lets no app list the others. Beetle can only tell for some well-known ones."
+        case "media": return "\(os) shows Beetle only the Music app, and lets no app change the volume."
+        case "device": return "The torch and brightness, with Beetle open. \(os) lets no app change the ringer or Do Not Disturb."
+        case "clipboard": return "Copying for you, and reading only with Beetle open. \(os) asks you each time it is read."
+        case "health": return "Read only. \(os) never tells an app what you turned off."
+        case "photos": return "Only the photos or the album you choose."
+        default: return nil
+        }
+    }
+
+    /// "Pebble would like to use your calendar, to plan your week.": what is asked for, as one
+    /// sentence (Beetle writes it; this is for a Beetle from before it did).
+    static func asks(_ who: String, _ caps: [String], why: String) -> String {
+        let to = ["notify": "notify you", "location": "see your location", "bluetooth": "see your Bluetooth devices", "wifi": "see your Wi-Fi network", "triggers": "set triggers", "widgets": "make widgets",
+                  "sensors": "read the sensors", "apps": "see which apps you have", "calendar": "use your calendar", "reminders": "use your reminders", "contacts": "see your contacts", "health": "read your health data",
+                  "photos": "see photos you pick", "media": "control what is playing", "device": "change device settings", "clipboard": "use the clipboard"]
+        let what = "\(who) would like to \(listed(ordered(caps).map { to[$0] ?? label($0).lowercased() }))"
+        let why = why.trimmingCharacters(in: CharacterSet(charactersIn: ". \n"))
+        if why.isEmpty { return what + "." }
+        let leads = ["to ", "so ", "for ", "because ", "when ", "while ", "if "].contains { why.lowercased().hasPrefix($0) }
+        return leads ? "\(what), \(why.prefix(1).lowercased() + why.dropFirst())." : "\(what). “\(why)”"
+    }
 
     /// A part's name: Beetle's own when it sent one, else the phone's.
     static func label(_ cap: String, _ caps: [PhoneCap] = []) -> String {
@@ -99,6 +140,17 @@ enum PhoneWords {
         case "all": return "Every silicon of yours may use it. Block any below."
         case "off": return "No silicon may use it."
         default: return "Only the silicons you allow. The others ask first."
+        }
+    }
+
+    /// What a silicon wants done that waits for Beetle to be opened, for a notification.
+    static func wants(_ part: String, _ action: String, _ args: JSON) -> String {
+        switch (part, action) {
+        case ("clipboard", "write"), ("clipboard", "copy"), ("clipboard", "set"): return "Tap to copy: \(String(args.s("text").prefix(120)))"
+        case ("clipboard", _): return "Would like to read what you copied. Tap to let it."
+        case ("device", "torch"): return "Tap to turn the torch \(args["on"].boolOrNil == false ? "off" : "on")"
+        case ("device", "brightness"): return "Tap to change the brightness"
+        default: return "Tap to open Beetle and let it finish"
         }
     }
 
@@ -155,6 +207,7 @@ enum PhoneWords {
             case "notify": if !can.notify { add(.notifications) }
             case "location": location(precise: false)
             case "wifi": location(precise: true)
+            case let c where can.parts[c] != nil && can.parts[c] != "on": if let s = PhoneStep(rawValue: c) { add(s) }
             default: break
             }
         }
@@ -220,23 +273,65 @@ enum PhoneWords {
     /// "When the phone connects to Honda", "When the phone joins Home 5G", "Weekdays at 08:30",
     /// "12 Dec at 12:00".
     static func rule(_ r: Rule) -> String {
+        let s = condition(r.when)
+        return s.prefix(1).uppercased() + s.dropFirst()
+    }
+
+    /// Whether iOS may let a rule fire only later than it came true, in words for its row.
+    static func late(_ r: Rule) -> String? {
         let w = r.when
+        guard Conditions.evaluated(w) ? Conditions.late(w) : ["bluetooth", "wifi"].contains(w.kind) else { return nil }
+        return "Can be late: \(os) wakes Beetle for this only now and then"
+    }
+
+    private static func condition(_ w: RuleWhen, joined: Bool = false) -> String {
+        if Conditions.composed(w) {
+            if w.kind == "not" { return "not " + (w.parts.first.map { lower(condition($0, joined: true)) } ?? "nothing") }
+            // The first reads as a sentence of its own, the others go on from it.
+            let words = w.parts.enumerated().map { i, p -> String in
+                let s = condition(p, joined: true)
+                return i == 0 && !joined ? s : lower(s)
+            }
+            return w.kind == "all" ? words.joined(separator: " and ") : listedOr(words)
+        }
+        switch w.kind {
+        case "between":
+            let span = "between \(clockWords(w.from)) and \(clockWords(w.to))"
+            if !w.days.isEmpty { return "\(daysWords(daySet(w.days), separator: ", ")) \(span)" }
+            return span
+        case "battery":
+            func percent(_ v: Double) -> String { "\(Int((v > 1 ? v : v * 100).rounded()))%" }
+            return "When the battery is " + [w.below.map { "below \(percent($0))" }, w.above.map { "above \(percent($0))" }].compactMap { $0 }.joined(separator: " and ")
+        case "charging": return w.on == false ? "When the \(device) is not charging" : "When the \(device) is charging"
+        case "app": return "When \(w.name ?? "an app") is \(w.installed == false ? "not " : "")installed"
+        case "signal":
+            let name = (w.name ?? "something").replacingOccurrences(of: "_", with: " ")
+            let bound = [w.below.map { "below \(number($0))" }, w.above.map { "above \(number($0))" }].compactMap { $0 }
+            if !bound.isEmpty { return "When \(name) is \(bound.joined(separator: " and "))" }
+            if let b = w.equals?.boolOrNil { return "When \(name) is \(b ? "on" : "off")" }
+            return "When \(name) is \(w.equals?.string ?? w.equals?.double.map(number) ?? "set")"
+        default: break
+        }
         if w.kind == "place" { return (w.event == "exit" ? "When you leave " : "When you reach ") + (w.place ?? "a place") }
-        if w.kind == "near" { return "When \(a(w.what ?? "place of a kind")) is a short walk away" }
+        if w.kind == "near" { return "When \(a(w.what ?? "place of a kind"))\(w.beside.map { " beside \(a($0.what))" } ?? "") is a short walk away" }
         if w.kind == "bluetooth" { return (w.event == "disconnect" ? "When the \(device) disconnects from " : "When the \(device) connects to ") + (w.device ?? "a device") }
         if w.kind == "wifi" { return (w.event == "disconnect" ? "When the \(device) leaves " : "When the \(device) joins ") + (w.network ?? "a Wi-Fi network") }
         if let at = w.at {
             guard let t = When.parse(at) else { return "Once" }
             return t.formatted(.dateTime.day().month(.abbreviated)) + " at " + t.formatted(date: .omitted, time: .shortened)
         }
-        let on = daysWords(daySet(w.days), separator: ", ")
-        var at = w.time ?? "?"
-        if let (h, m) = time(w.time) {
-            var c = DateComponents(); c.hour = h; c.minute = m
-            if let d = Calendar.current.date(from: c) { at = d.formatted(date: .omitted, time: .shortened) }
-        }
-        return "\(on) at \(at)"
+        return "\(daysWords(daySet(w.days), separator: ", ")) at \(clockWords(w.time))"
     }
+
+    private static func clockWords(_ s: String?) -> String {
+        guard let (h, m) = time(s) else { return s ?? "?" }
+        var c = DateComponents(); c.hour = h; c.minute = m
+        return Calendar.current.date(from: c)?.formatted(date: .omitted, time: .shortened) ?? s ?? "?"
+    }
+
+    private static func lower(_ s: String) -> String { s.prefix(1).lowercased() + s.dropFirst() }
+    private static func listedOr(_ words: [String]) -> String { words.count < 2 ? words.joined() : words.dropLast().joined(separator: ", ") + " or " + words[words.count - 1] }
+    private static func number(_ v: Double) -> String { v == v.rounded() ? "\(Int(v))" : String(format: "%g", v) }
 }
 
 /// When rules fire: worked out on the phone, so they fire offline too.

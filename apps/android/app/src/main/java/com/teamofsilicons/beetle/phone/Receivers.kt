@@ -14,12 +14,14 @@ import com.teamofsilicons.beetle.BuildConfig
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
-/** Runs [work] past the receiver's return, for up to the few seconds the system allows. */
+/**
+ * Runs [work] past the receiver's return. The system hears that it is done after a few seconds at most, as
+ * it wants; the work itself goes on while Beetle lives, so what became of it is still told.
+ */
 internal fun BroadcastReceiver.later(work: suspend () -> Unit) {
     val done = goAsync()
-    Beetle.scope.launch {
-        try { withTimeoutOrNull(9_000) { work() } } finally { done.finish() }
-    }
+    val job = Beetle.scope.launch { work() }
+    Beetle.scope.launch { try { withTimeoutOrNull(9_000) { job.join() } } finally { done.finish() } }
 }
 
 /** The phone arrived at one of the carbon's places, or left it. */

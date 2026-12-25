@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -16,6 +15,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -51,7 +51,7 @@ import java.net.URI
 object OpenIcons {
     private val GLYPHS = mapOf(
         "briefcase" to "", "folder" to "", "folder-open" to "", "pencil-simple-line" to "", "pencil-simple" to "", "table" to "",
-        "presentation-chart" to "", "phone" to "", "chat-circle" to "", "bug-beetle" to "", "file" to "", "link" to "", "link-break" to "",
+        "phone" to "", "chat-circle" to "", "bug-beetle" to "", "file" to "", "link" to "", "link-break" to "",
         "lock-key" to "", "clock" to "", "users" to "", "x" to "", "check" to "", "download-simple" to "", "share-network" to "",
         "arrow-square-out" to "", "caret-left" to "", "dots-three" to "", "dots-three-vertical" to "", "file-image" to "", "file-video" to "",
         "file-audio" to "", "file-pdf" to "", "file-md" to "", "notebook" to "", "file-xls" to "", "file-csv" to "", "file-doc" to "",
@@ -64,9 +64,9 @@ object OpenIcons {
     fun has(name: String): Boolean = name in GLYPHS
 }
 
-/** What Beetle said each link is, kept while the app runs (and only for whoever is signed in). */
+/** What Beetle said each link is, kept while the app runs (only for whoever is signed in, and for what their sign-in may use). */
 object Cards {
-    private var whose: String? = null
+    private var whose: Any? = null
     private val full = object : LinkedHashMap<String, OpenCard>(64, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, OpenCard>?) = size > 300
     }
@@ -74,7 +74,7 @@ object Cards {
     private val asking = HashMap<String, Deferred<OpenCard?>>()
 
     private fun mine() {
-        val now = Beetle.repo.me.value?.account?.id
+        val now = Beetle.repo.me.value?.account?.id to Apps.all.value
         if (now != whose) { whose = now; full.clear(); quick.clear(); asking.clear() }
     }
 
@@ -101,8 +101,8 @@ object Cards {
 }
 
 /**
- * A link Beetle can open, as its card: a name, what it is and whose, a deck's first slide. Until
- * Beetle has said what it is, and when it is only a page somewhere, it is the plain link tag
+ * A link Beetle can open, as its card: a name, what it is and whose. Until Beetle has said what it
+ * is, and when it is only a page somewhere, it is the plain link tag
  * ([under]: nothing, for a card that goes under a message's words).
  */
 @OptIn(ExperimentalFoundationApi::class)
@@ -111,14 +111,16 @@ fun LinkCard(u: URI, under: Boolean = false, onLong: (() -> Unit)? = null) {
     val link = u.toString()
     val context = LocalContext.current
     val opener = LocalOpener.current
-    val worth = OpenLinks.opensHere(link, Beetle.api.base)
-    val card by produceState(if (worth) Cards.known(link) else null, link) { value = if (worth) Cards.of(link) else null }
+    // An app the carbon said no to is a plain link to its own website.
+    val apps by Apps.all.collectAsState()
+    val worth = OpenLinks.opensHere(link, Beetle.api.base) && Apps.appOf(link)?.let { apps.of(it) == Apps.DENIED } != true
+    val card by produceState(if (worth) Cards.known(link) else null, link, worth, apps) { value = if (worth) Cards.of(link) else null }
     val c = card
     if (c == null || !c.drawn) {
         if (!under) BigLink(u, onLong)
         return
     }
-    // A file's card has its small preview where the icon is; a deck's first slide stays wide, over its name.
+    // A file's card has its small preview where the icon is.
     val isFile = c.file != null
     var saving by remember(link) { mutableStateOf<Job?>(null) }
     var part by remember(link) { mutableFloatStateOf(-1f) }
@@ -126,10 +128,6 @@ fun LinkCard(u: URI, under: Boolean = false, onLong: (() -> Unit)? = null) {
         Modifier.width(264.dp).clip(Shapes.container).background(Ui.background).border(1.dp, Ui.border, Shapes.container)
             .combinedClickable(onClick = { opener?.follow(c, link) ?: Links.open(context, link) }, onLongClick = onLong),
     ) {
-        if (c.thumb != null && !isFile) AsyncImage(
-            model = Beetle.api.url(c.thumb), contentDescription = null, contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Ui.muted),
-        )
         Row(Modifier.padding(start = 10.dp, end = if (c.download != null) 2.dp else 12.dp, top = 9.dp, bottom = 9.dp), verticalAlignment = Alignment.CenterVertically) {
             if (isFile) CardPreview(c) else Box(Modifier.size(36.dp).clip(Shapes.control).background(Ui.muted), contentAlignment = Alignment.Center) { PhIcon(OpenIcons.of(c.icon, Ph.Link), size = 20.dp, tint = Ui.ink) }
             Spacer(Modifier.width(10.dp))

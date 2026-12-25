@@ -30,7 +30,7 @@ for (const { attributes: build, relationships: rel } of data) {
 }
 const latest = releases.sort((a, b) => b.versionName.localeCompare(a.versionName, 'en', { numeric: true }) || b.versionCode - a.versionCode)[0];
 if (!latest) throw Error('No public build is available for this TestFlight link.');
-const dir = new URL('../../beetle/web/ios/', import.meta.url);
+const dir = new URL('../../../web/ios/', import.meta.url);
 fs.mkdirSync(dir, { recursive: true });
 fs.writeFileSync(new URL('version.json', dir), JSON.stringify(latest, null, 2) + '\n');
 console.log('Prepared web/ios/version.json for Beetle ' + latest.versionName + ' build ' + latest.versionCode);

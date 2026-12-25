@@ -1,42 +1,64 @@
 package com.teamofsilicons.beetle.call
 
 import android.Manifest
+import android.app.PendingIntent
+import android.app.PictureInPictureParams
+import android.app.RemoteAction
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.graphics.drawable.Icon
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
+import android.provider.Settings
+import android.util.Rational
 import android.view.WindowManager
+import android.view.accessibility.AccessibilityManager
 import android.widget.Toast
-import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,26 +66,40 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import com.teamofsilicons.beetle.Beetle
+import com.teamofsilicons.beetle.R
 import com.teamofsilicons.beetle.data.BeetleJson
+import com.teamofsilicons.beetle.data.OnCall
 import com.teamofsilicons.beetle.data.Ringing
 import com.teamofsilicons.beetle.data.Who
 import com.teamofsilicons.beetle.ui.Avatar
 import com.teamofsilicons.beetle.ui.BeetleTheme
 import com.teamofsilicons.beetle.ui.Button
 import com.teamofsilicons.beetle.ui.Creature
+import com.teamofsilicons.beetle.ui.IconButton
 import com.teamofsilicons.beetle.ui.Look
 import com.teamofsilicons.beetle.ui.Ph
 import com.teamofsilicons.beetle.ui.PhFill
 import com.teamofsilicons.beetle.ui.PhIcon
 import com.teamofsilicons.beetle.ui.Shapes
+import com.teamofsilicons.beetle.ui.Sheet
+import com.teamofsilicons.beetle.ui.SheetItem
 import com.teamofsilicons.beetle.ui.Type
 import com.teamofsilicons.beetle.ui.Ui
 import com.teamofsilicons.beetle.ui.When
@@ -74,23 +110,31 @@ import kotlinx.coroutines.delay
  * The call screen: a call being placed or on, or one ringing here. It also asks what a call needs
  * first, once: Ring's recording notice, then the microphone.
  */
-class CallActivity : ComponentActivity() {
+class CallActivity : com.teamofsilicons.beetle.notify.FrontWindow() {
     private sealed interface Ask {
-        data class Place(val key: String, val title: String, val who: Who, val group: Boolean) : Ask
-        data class Answer(val r: Ringing) : Ask
+        data class Place(val key: String, val title: String, val who: Who, val group: Boolean, val video: Boolean) : Ask
+        data class Answer(val r: Ringing, val video: Boolean) : Ask
+        data class Move(val c: OnCall) : Ask
     }
 
     private var notice by mutableStateOf<Ask?>(null)
     private var waiting: Ask? = null
     private var incoming by mutableStateOf<Ringing?>(null)
     private var proximity: PowerManager.WakeLock? = null
+    /** Shown as Android's small picture over other apps. */
+    private var small by mutableStateOf(false)
+    /** There is something to see: leaving the call keeps it on the screen, small. */
+    private var pictured = false
+
+    /** The camera, at the first press of its button. Refused, the call goes on with sound. */
+    private val film = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> Beetle.calls.camera.answered(ok) }
 
     private val mic = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         val ask = waiting ?: return@registerForActivityResult
         waiting = null
         if (ok) go(ask) else {
             Toast.makeText(this, "Beetle needs the microphone for calls. Allow it in Settings, then try again.", Toast.LENGTH_LONG).show()
-            if (ask is Ask.Place) finish()
+            if (ask !is Ask.Answer) finish()
         }
     }
 
@@ -105,8 +149,15 @@ class CallActivity : ComponentActivity() {
             window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
         }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        handle(intent)
+        // Made anew (another theme or text size, or opened from Android's recent apps): what it was started for was done then.
+        if (savedInstanceState == null && (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0) handle(intent)
+        else ringingOf(intent)?.let { r -> if (Beetle.calls.ringing.value.any { it.ringid == r.ringid }) incoming = r }
         setContent { BeetleTheme { Screen() } }
+    }
+
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        Beetle.here.touch()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -114,25 +165,79 @@ class CallActivity : ComponentActivity() {
         handle(intent)
     }
 
+    override fun onStart() {
+        super.onStart()
+        Beetle.calls.camera.front(true)
+        if (Beetle.calls.busy) CallService.start(this)
+    }
+
+    // Out of sight, the camera rests: what isn't seen here isn't sent either. The small picture is still in sight.
+    override fun onStop() {
+        super.onStop()
+        Beetle.calls.camera.front(false)
+        // Left while it rings (not when the screen went dark): it goes on as a notification.
+        if (incoming != null && !isChangingConfigurations && getSystemService(PowerManager::class.java).isInteractive) Beetle.calls.leftRinging()
+    }
+
     override fun onDestroy() {
         ear(false)
         super.onDestroy()
     }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        small = isInPictureInPictureMode
+    }
+
+    // From Android 12 it goes small by itself (setAutoEnterEnabled).
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (pictured && Build.VERSION.SDK_INT < 31) shrink()
+    }
+
+    private val shrinks: Boolean by lazy { packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE) }
+
+    private fun shrink(): Boolean = shrinks && runCatching { enterPictureInPictureMode(smallAs(Beetle.calls.now.value?.muted == true)) }.getOrDefault(false)
+
+    private fun smallAs(muted: Boolean): PictureInPictureParams {
+        fun button(icon: Int, words: String, action: String) = RemoteAction(
+            Icon.createWithResource(this, icon), words, words,
+            PendingIntent.getBroadcast(this, action.hashCode(), CallActionReceiver.intent(this, action), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT),
+        )
+        return PictureInPictureParams.Builder()
+            .setAspectRatio(if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) Rational(16, 9) else Rational(3, 4))
+            .setActions(listOf(button(if (muted) R.drawable.ic_mic_off else R.drawable.ic_mic, if (muted) "Unmute" else "Mute", CallActionReceiver.MUTE), button(R.drawable.ic_hang_up, "Hang up", CallActionReceiver.HANG_UP)))
+            .apply { if (Build.VERSION.SDK_INT >= 31) { setAutoEnterEnabled(pictured); setSeamlessResizeEnabled(false) } }
+            .build()
+    }
+
+    /** Back to the rest of Beetle, or wherever they came from: with a picture to see, the call stays in a corner of the screen. */
+    private fun leave() { if (!pictured || !shrink()) finish() }
 
     private fun handle(intent: Intent?) {
         when (intent?.action) {
             PLACE -> {
                 if (Beetle.calls.busy) return
                 val who = intent.getStringExtra("who")?.let { runCatching { BeetleJson.decodeFromString(Who.serializer(), it) }.getOrNull() } ?: Who()
-                proceed(Ask.Place(intent.getStringExtra("key") ?: return finish(), intent.getStringExtra("title").orEmpty(), who, intent.getBooleanExtra("group", false)))
+                proceed(Ask.Place(intent.getStringExtra("key") ?: return finish(), intent.getStringExtra("title").orEmpty(), who, intent.getBooleanExtra("group", false), intent.getBooleanExtra("video", false)))
+            }
+            MOVE -> {
+                val c = intent.getStringExtra("call")?.let { runCatching { BeetleJson.decodeFromString(OnCall.serializer(), it) }.getOrNull() } ?: return finish()
+                Beetle.calls.taking(c.ringid)
+                if (Beetle.calls.busy && Beetle.calls.now.value?.ringid == c.ringid) return
+                proceed(Ask.Move(c.copy(with = Beetle.repo.known(c.with))))
             }
             INCOMING -> ringingOf(intent)?.let { r -> Beetle.calls.remember(r); incoming = r }
-            ANSWER -> ringingOf(intent)?.let { r -> Beetle.calls.remember(r); incoming = r; proceed(Ask.Answer(r)) }
+            ANSWER -> ringingOf(intent)?.let { r -> Beetle.calls.remember(r); incoming = r; proceed(Ask.Answer(r, intent.getBooleanExtra("video", false))) }
         }
     }
 
     private fun ringingOf(intent: Intent): Ringing? = intent.getStringExtra("ringing")?.let { runCatching { BeetleJson.decodeFromString(Ringing.serializer(), it) }.getOrNull() }
         ?.let { r -> r.copy(from = Beetle.repo.known(r.from)) }      // the caller's face as the list of chats draws it
+
+    /** Another call that still rings here, once [ringid] doesn't. */
+    private fun next(ringid: String): Ringing? = if (!Beetle.calls.ringsHere) null
+        else Beetle.calls.ringing.value.lastOrNull { it.ringid != ringid }?.let { r -> r.copy(from = Beetle.repo.known(r.from)) }
 
     /** The recording notice, the first time; then the microphone; then the call. */
     private fun proceed(ask: Ask) {
@@ -147,10 +252,11 @@ class CallActivity : ComponentActivity() {
 
     private fun go(ask: Ask) {
         when (ask) {
-            is Ask.Place -> Beetle.calls.place(ask.key, ask.title, ask.who, ask.group)
+            is Ask.Place -> Beetle.calls.place(ask.key, ask.title, ask.who, ask.group, ask.video)
+            is Ask.Move -> Beetle.calls.move(ask.c)
             is Ask.Answer -> {
                 incoming = null
-                Beetle.calls.answer(ask.r.ringid, ask.r.invitation, ask.r.from, ask.r.group)
+                Beetle.calls.answer(ask.r, ask.video)
             }
         }
     }
@@ -173,23 +279,40 @@ class CallActivity : ComponentActivity() {
         val now by Beetle.calls.now.collectAsState()
         val ringing by Beetle.calls.ringing.collectAsState()
         val speaker by Beetle.calls.speaker.collectAsState()
-        val ring = incoming
+        // As it rings now: it may have become a video call since.
+        val ring = incoming?.let { r -> ringing.firstOrNull { it.ringid == r.ringid }?.let { n -> r.copy(video = n.video, group = n.group, others = n.others) } ?: r }
         val ask = notice
+        val sight by Beetle.calls.camera.sight.collectAsState()
+        val on = now?.over == false && ask == null
+        val picture = on && now?.joined == true && sight.any
+        var heard by remember { mutableStateOf<String?>(null) }
+        LaunchedEffect(sight.people) { sight.people.firstOrNull { it.speaking }?.let { heard = it.key } }
+        LaunchedEffect(sight.asks) { if (sight.asks) { Beetle.calls.camera.asked(); film.launch(Manifest.permission.CAMERA) } }
+        LaunchedEffect(picture, now?.muted) {
+            pictured = picture
+            if (shrinks) runCatching { setPictureInPictureParams(smallAs(now?.muted == true)) }
+        }
+        // Dark behind a picture, so the phone's own clock and battery are drawn light.
+        val dark = small || (picture && sight.staged)
+        LaunchedEffect(dark) { WindowCompat.getInsetsController(window, window.decorView).run { isAppearanceLightStatusBars = !dark; isAppearanceLightNavigationBars = !dark } }
+        LaunchedEffect(small, now?.over) { if (small && now?.over != false) { delay(1_200); finish() } }
         // A call that stopped ringing before it was answered here goes away.
         LaunchedEffect(ringing, ring) {
-            if (ring != null && ringing.none { it.ringid == ring.ringid }) { delay(400); if (incoming?.ringid == ring.ringid && Beetle.calls.ringing.value.none { it.ringid == ring.ringid }) incoming = null }
+            if (ring != null && ringing.none { it.ringid == ring.ringid }) { delay(400); if (incoming?.ringid == ring.ringid && Beetle.calls.ringing.value.none { it.ringid == ring.ringid }) incoming = next(ring.ringid) }
         }
         val nothing = now == null && ring == null && ask == null
         LaunchedEffect(nothing) { if (nothing) { delay(350); if (Beetle.calls.now.value == null && incoming == null && notice == null) finish() } }
-        LaunchedEffect(now?.phase, speaker) { ear(now != null && now?.over == false && now?.phase != Phase.Starting && !speaker) }
+        LaunchedEffect(now?.phase, speaker, sight.any) { ear(now != null && now?.over == false && now?.phase != Phase.Starting && !speaker && !sight.any) }
 
         val shown: CallUi? = now
         when {
+            small && shown != null -> { SmallStage(shown, sight, heard); return }
             ask != null -> Notice(ask)
             ring != null && (shown == null || shown.over) -> Incoming(ring)
-            shown != null -> OnCall(shown, speaker)
+            shown != null -> OnCall(shown, speaker, sight)
             else -> Box(Modifier.fillMaxSize().background(Ui.canvas))
         }
+        OfferPrompt()
     }
 
     @Composable
@@ -219,10 +342,11 @@ class CallActivity : ComponentActivity() {
         val (who, title, group) = when (ask) {
             is Ask.Place -> Triple(ask.who, ask.title, ask.group)
             is Ask.Answer -> Triple(ask.r.from, ask.r.from.label, ask.r.group)
+            is Ask.Move -> Triple(ask.c.with, ask.c.with.label, ask.c.group)
         }
         Backdrop(who, group) {
             Column(Modifier.fillMaxSize()) {
-                Heading(who, title, group, if (ask is Ask.Answer) "Calling…" else "")
+                Heading(who, title, group, if (ask is Ask.Answer) (if (ask.r.video == true) "Video call" else "Calling…") else "")
                 Spacer(Modifier.weight(1f))
                 Column(
                     Modifier.padding(16.dp).fillMaxWidth().clip(Shapes.overlay).background(Ui.background).border(1.dp, Ui.border, Shapes.overlay).padding(20.dp),
@@ -230,11 +354,14 @@ class CallActivity : ComponentActivity() {
                 ) {
                     Box(Modifier.size(10.dp).clip(CircleShape).background(Ui.danger))
                     Spacer(Modifier.height(10.dp))
-                    Text(if (ask is Ask.Answer) "Answer ${who.label}" else "Call ${title.ifBlank { who.label }}", style = Type.title, textAlign = TextAlign.Center)
+                    Text(
+                        when (ask) { is Ask.Answer -> "Answer ${who.label}"; is Ask.Move -> "Move the call here"; is Ask.Place -> "Call ${title.ifBlank { who.label }}" },
+                        style = Type.title, textAlign = TextAlign.Center,
+                    )
                     Spacer(Modifier.height(6.dp))
                     Text("Silicon Ring records and transcribes every call. Everyone on it can play it back and read the transcript.", style = Type.body.copy(color = Ui.secondary), textAlign = TextAlign.Center)
                     Spacer(Modifier.height(18.dp))
-                    Button(if (ask is Ask.Answer) "Agree and answer" else "Agree and call", {
+                    Button(when (ask) { is Ask.Answer -> "Agree and answer"; is Ask.Move -> "Agree and move"; is Ask.Place -> "Agree and call" }, {
                         Beetle.prefs.recordingConsent = true
                         notice = null
                         proceed(ask)
@@ -242,7 +369,7 @@ class CallActivity : ComponentActivity() {
                     Spacer(Modifier.height(6.dp))
                     Button("Not now", {
                         notice = null
-                        if (ask is Ask.Place) finish()
+                        if (ask !is Ask.Answer) finish()
                     }, Modifier.fillMaxWidth(), look = Look.Ghost)
                 }
             }
@@ -252,21 +379,24 @@ class CallActivity : ComponentActivity() {
     @Composable
     private fun Incoming(r: Ringing) {
         val others = r.others.map { o -> if (o.id.startsWith("c:")) o.label.split(Regex("\\s+")).first() else o.label }
+        val video = r.video == true
         val words = when {
-            !r.group -> if (r.from.isSilicon) "Silicon calling…" else "Calling…"
-            others.isNotEmpty() -> "Group call with ${Calls.namesOf(others)}"
-            else -> "Group call"
+            !r.group -> if (video) "Video call" else if (r.from.isSilicon) "Silicon calling…" else "Calling…"
+            others.isNotEmpty() -> "Group ${if (video) "video " else ""}call with ${Calls.namesOf(others)}"
+            else -> if (video) "Group video call" else "Group call"
         }
         Backdrop(r.from, false) {
             Column(Modifier.fillMaxSize()) {
                 Heading(r.from, r.from.label, false, words)
                 Spacer(Modifier.weight(1f))
+                // A video call is taken with their own camera on, or with sound only: the camera stays off then.
                 Row(Modifier.fillMaxWidth().padding(bottom = 56.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
                     Round(PhFill.PhoneDisconnect, "Decline", Ui.danger, Color.White, size = 72.dp) {
                         Beetle.calls.decline(r.ringid, r.invitation)
-                        incoming = null
+                        incoming = next(r.ringid)
                     }
-                    Round(PhFill.Phone, "Answer", Ui.green.fill, Color.White, size = 72.dp) { proceed(Ask.Answer(r)) }
+                    Round(PhFill.Phone, if (video) "Sound only" else "Answer", if (video) Ui.background else Ui.green.fill, if (video) Ui.ink else Color.White, size = 72.dp) { proceed(Ask.Answer(r, video = false)) }
+                    if (video) Round(Ph.VideoCamera, "With video", Ui.green.fill, Color.White, size = 72.dp) { proceed(Ask.Answer(r, video = true)) }
                 }
                 Recorded()
             }
@@ -274,18 +404,159 @@ class CallActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun OnCall(ui: CallUi, speaker: Boolean) {
+    private fun OnCall(ui: CallUi, speaker: Boolean, sight: Sight) {
         var tick by remember { mutableLongStateOf(System.currentTimeMillis()) }
         LaunchedEffect(ui.answeredAt, ui.over) { while (ui.answeredAt != null && !ui.over) { tick = System.currentTimeMillis(); delay(1_000) } }
         val clock = ui.answeredAt?.takeIf { ui.phase == Phase.On && ui.joined }?.let { When.duration(tick - it) }
+        val places by Beetle.calls.places.collectAsState()
+        val sent by Beetle.calls.sent.collectAsState()
+        var sending by remember { mutableStateOf(false) }
+        val words = if (ui.held && !ui.over) "On hold" else clock ?: ui.words
+        if (sight.staged && ui.joined && !ui.over) Pictured(ui, words, speaker, sight, sent, places.any) { sending = true }
+        else Sounded(ui, words, speaker, sight, sent, places.any) { sending = true }
+        if (sending && !ui.over && ui.joined) SendSheet(places) { sending = false }
+    }
+
+    /** Somebody's camera is on: they fill the screen, and what lies over them goes away after a while. */
+    @Composable
+    private fun Pictured(ui: CallUi, words: String, speaker: Boolean, sight: Sight, sent: Calls.Sent?, sends: Boolean, onSend: () -> Unit) {
+        val reads = remember { getSystemService(AccessibilityManager::class.java)?.isTouchExplorationEnabled == true }
+        var bare by remember { mutableStateOf(false) }
+        var touched by remember { mutableIntStateOf(0) }
+        LaunchedEffect(touched, bare, reads) { if (!bare && !reads) { delay(4_000); bare = true } }
+        // What was just said shows for a while.
+        var said by remember { mutableStateOf<String?>(null) }
+        LaunchedEffect(ui.heard) { if (ui.heard != null) { said = ui.heard; delay(6_000); said = null } }
+        val bars = WindowInsets.safeDrawing.asPaddingValues()
+        val top by animateDpAsState(bars.calculateTopPadding() + if (bare) 0.dp else 52.dp, label = "top")
+        // Their own picture stays above what is said at the foot (the call on its way elsewhere, with "Take back").
+        var notes by remember { mutableIntStateOf(0) }
+        val raised = (with(LocalDensity.current) { notes.toDp() } - 12.dp).coerceAtLeast(0.dp)
+        val bottom by animateDpAsState(bars.calculateBottomPadding() + (if (bare) 36.dp else 172.dp) + raised, label = "bottom")
+        BoxWithConstraints(Modifier.fillMaxSize().background(Night)) {
+            val several = sight.people.size > 1
+            Stage(
+                sight.people,
+                Modifier.fillMaxSize().then(if (several) Modifier.windowInsetsPadding(WindowInsets.safeDrawing) else Modifier)
+                    .clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = if (bare) "Show the buttons" else "Hide the buttons") { bare = !bare; touched++ },
+            )
+            if (!small) sight.own?.let { OwnPicture(it, top, bottom, flips = !bare) }
+            AnimatedVisibility(!bare, Modifier.align(Alignment.TopCenter), enter = fadeIn(), exit = fadeOut()) {
+                Row(
+                    Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Shade, Color.Transparent))).statusBarsPadding().padding(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(Ph.CaretDown, { leave() }, tint = Color.White, size = 44.dp, label = "Make the call small")
+                    Column(Modifier.weight(1f).padding(horizontal = 6.dp)) {
+                        Text(ui.title.ifBlank { ui.who.label }, style = Type.label.copy(color = Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(words, style = Type.tiny.copy(color = Color.White.copy(alpha = 0.8f)))
+                    }
+                    if (sends && sent == null) IconButton(Ph.PhoneTransfer, onSend, tint = Color.White, size = 44.dp, label = "Send to…")
+                }
+            }
+            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Notes(ui.note ?: said, ui.note != null, sight, sent, Modifier.onSizeChanged { notes = it.height }.padding(horizontal = 16.dp).padding(bottom = if (bare) 12.dp else 4.dp), onDark = true)
+                // That it is recorded stays to be read, whatever else is put away.
+                if (bare) Row(
+                    Modifier.padding(bottom = bars.calculateBottomPadding() + 6.dp).clip(Shapes.avatar).background(Shade).padding(horizontal = 10.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) { RecordedDot(); Text("Recorded and transcribed", style = Type.tiny.copy(color = Color.White.copy(alpha = 0.9f))) }
+                AnimatedVisibility(!bare, enter = fadeIn(), exit = fadeOut()) {
+                    Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Shade))).navigationBarsPadding().padding(top = 20.dp)) {
+                        Buttons(ui, speaker, sight, onDark = true) { touched++ }
+                        Recorded(sight, onDark = true)
+                    }
+                }
+            }
+        }
+    }
+
+    /** What wants to be known for a moment, one under the other: the call on its way to another device, the camera's trouble, what was said. */
+    @Composable
+    private fun Notes(line: String?, warns: Boolean, sight: Sight, sent: Calls.Sent?, modifier: Modifier = Modifier, onDark: Boolean = false) {
+        val ground = if (onDark) Shade else Ui.background.copy(alpha = 0.7f)
+        val ink = if (onDark) Color.White else Ui.secondary
+        Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (line != null) Text(
+                line, style = Type.small.copy(color = if (warns && !onDark) Ui.warning else ink), textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 320.dp).clip(Shapes.container).background(ground).padding(horizontal = 12.dp, vertical = 8.dp),
+            )
+            if (sent != null) Pill("Waiting for ${sent.to}…", "Take back", ground, ink) { Beetle.calls.takeBack() }
+            sight.trouble?.let { t ->
+                Pill(t.words, if (t == Trouble.Denied) "Settings" else null, ground, ink) {
+                    runCatching { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))) }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun Pill(words: String, action: String?, ground: Color, ink: Color, onAction: () -> Unit) {
+        Row(
+            Modifier.widthIn(max = 360.dp).clip(Shapes.container).background(ground).padding(start = 14.dp, end = if (action != null) 4.dp else 14.dp).heightIn(min = 44.dp).semantics { liveRegion = LiveRegionMode.Polite },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(words, style = Type.small.copy(color = ink), modifier = Modifier.weight(1f, fill = false).padding(vertical = 8.dp))
+            if (action != null) Text(
+                action, style = Type.label.copy(color = if (ink == Color.White) Color.White else Ui.ink),
+                modifier = Modifier.clip(Shapes.control).clickable(role = Role.Button, onClick = onAction).padding(horizontal = 12.dp, vertical = 12.dp),
+            )
+        }
+    }
+
+    /** Which of their devices the call goes to. It stays here until that one takes it. */
+    @Composable
+    private fun SendSheet(places: Places, onDismiss: () -> Unit) {
+        LaunchedEffect(Unit) { Beetle.calls.lookForPlaces() }
+        Sheet(onDismiss, "Send this call to") {
+            places.to.forEach { d -> SheetItem(iconOf(d.platform), placeWords(d)) { onDismiss(); Beetle.calls.send(d) } }
+            if (places.ringHere) SheetItem(Ph.ArrowSquareOut, "Open in Silicon Ring") { onDismiss(); Beetle.calls.openInRing(this@CallActivity) }
+            if (!places.any) Text("None of your other devices can be reached now.", style = Type.body.copy(color = Ui.secondary), modifier = Modifier.padding(20.dp))
+        }
+    }
+
+    private fun iconOf(platform: String?): String = when (platform) {
+        "ios", "android" -> Ph.DeviceMobile
+        "ipados" -> Ph.DeviceTablet
+        "macos" -> Ph.Laptop
+        "windows", "linux" -> Ph.Desktop
+        "web" -> Ph.Globe
+        else -> Ph.Devices
+    }
+
+    /** Mute, the camera, hang up and the speaker. */
+    @Composable
+    private fun Buttons(ui: CallUi, speaker: Boolean, sight: Sight, onDark: Boolean = false, onAny: () -> Unit = {}) {
+        val off = if (onDark) Color.White.copy(alpha = 0.22f) else Ui.background
+        val offInk = if (onDark) Color.White else Ui.ink
+        val on = if (onDark) Color.White else Ui.ink
+        val onInk = if (onDark) Ui.ink else Color.White
+        val word = if (onDark) Color.White.copy(alpha = 0.9f) else Ui.secondary
+        Row(Modifier.fillMaxWidth().padding(bottom = if (onDark) 14.dp else 48.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.Top) {
+            if (ui.held) Round(Ph.Play, "Resume", off, offInk, word = word) { onAny(); Beetle.calls.resume() }
+            else Round(if (ui.muted) Ph.MicrophoneSlash else Ph.Microphone, if (ui.muted) "Unmute" else "Mute", if (ui.muted) on else off, if (ui.muted) onInk else offInk, word = word) {
+                onAny()
+                Beetle.calls.setMuted(!ui.muted)
+            }
+            if (sight.can) Round(if (sight.wanted) Ph.VideoCamera else Ph.VideoCameraSlash, if (sight.wanted) "Stop video" else "Start video", if (sight.wanted) on else off, if (sight.wanted) onInk else offInk, word = word) {
+                onAny()
+                Beetle.calls.camera.want(!sight.wanted)
+            }
+            Round(PhFill.PhoneDisconnect, "Hang up", Ui.danger, Color.White, size = if (onDark) 60.dp else 72.dp, word = word) { Beetle.calls.end() }
+            Round(Ph.SpeakerHigh, "Speaker", if (speaker) on else off, if (speaker) onInk else offInk, word = word) { onAny(); Beetle.calls.setSpeaker(!speaker) }
+        }
+    }
+
+    @Composable
+    private fun Sounded(ui: CallUi, words: String, speaker: Boolean, sight: Sight, sent: Calls.Sent?, sends: Boolean, onSend: () -> Unit) {
         Backdrop(ui.who, ui.group) {
             Column(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth().padding(8.dp)) {
-                    if (!ui.over) Box(Modifier.size(44.dp).clip(CircleShape).clickable { finish() }, contentAlignment = Alignment.Center) {
-                        PhIcon(Ph.CaretDown, size = 22.dp, tint = Ui.secondary)
-                    }
+                    if (!ui.over) IconButton(Ph.CaretDown, { leave() }, tint = Ui.secondary, size = 44.dp, label = "Back, the call goes on")
+                    Spacer(Modifier.weight(1f))
+                    if (!ui.over && ui.joined && sends && sent == null) IconButton(Ph.PhoneTransfer, onSend, tint = Ui.secondary, size = 44.dp, label = "Send to…")
                 }
-                Heading(ui.who, ui.title, ui.group, clock ?: ui.words) {
+                Heading(ui.who, ui.title, ui.group, words) {
                     if (ui.people.isNotEmpty()) {
                         Spacer(Modifier.height(16.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -296,52 +567,50 @@ class CallActivity : ComponentActivity() {
                             }
                         }
                     }
-                    val line = ui.note ?: ui.heard
-                    if (line != null) {
-                        Spacer(Modifier.height(20.dp))
-                        Text(
-                            line, style = Type.small.copy(color = if (ui.note != null) Ui.warning else Ui.secondary), textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.widthIn(max = 320.dp).clip(Shapes.container).background(Ui.background.copy(alpha = 0.7f)).padding(horizontal = 12.dp, vertical = 8.dp),
-                        )
-                    }
+                    Spacer(Modifier.height(20.dp))
+                    Notes(ui.note ?: ui.heard, ui.note != null, sight.takeIf { !ui.over } ?: Sight(), sent)
                 }
                 Spacer(Modifier.weight(1f))
                 if (ui.over) {
                     Row(Modifier.fillMaxWidth().padding(bottom = 56.dp), horizontalArrangement = Arrangement.Center) {
                         Round(Ph.X, "Close", Ui.background, Ui.ink) { Beetle.calls.end(); finish() }
                     }
-                } else {
-                    Row(Modifier.fillMaxWidth().padding(bottom = 48.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.Top) {
-                        Round(if (ui.muted) Ph.MicrophoneSlash else Ph.Microphone, if (ui.muted) "Unmute" else "Mute", if (ui.muted) Ui.ink else Ui.background, if (ui.muted) Color.White else Ui.ink) {
-                            Beetle.calls.setMuted(!ui.muted)
-                        }
-                        Round(PhFill.PhoneDisconnect, "Hang up", Ui.danger, Color.White, size = 72.dp) { Beetle.calls.end() }
-                        Round(Ph.SpeakerHigh, "Speaker", if (speaker) Ui.ink else Ui.background, if (speaker) Color.White else Ui.ink) { Beetle.calls.setSpeaker(!speaker) }
-                    }
-                }
-                Recorded()
+                } else Buttons(ui, speaker, sight)
+                Recorded(sight.takeIf { !ui.over })
+            }
+            if (!ui.over && !small) sight.own?.let { own -> BoxWithConstraints(Modifier.fillMaxSize()) { OwnPicture(own, 48.dp, 190.dp, flips = true) } }
+        }
+    }
+
+    @Composable
+    private fun Recorded(sight: Sight? = null, onDark: Boolean = false) {
+        val ink = if (onDark) Type.tiny.copy(color = Color.White.copy(alpha = 0.85f)) else Type.tiny
+        Column(Modifier.fillMaxWidth().padding(bottom = if (onDark) 10.dp else 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            sight?.blind?.let { Text(it, style = ink, modifier = Modifier.padding(bottom = 4.dp)) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                RecordedDot()
+                Text(if (sight?.any == true) "Recorded and transcribed. Video is not recorded." else "Recorded and transcribed by Silicon Ring", style = ink)
             }
         }
     }
 
     @Composable
-    private fun Recorded() {
-        Row(Modifier.fillMaxWidth().padding(bottom = 18.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(6.dp).clip(CircleShape).background(Ui.danger))
-            Spacer(Modifier.width(6.dp))
-            Text("Recorded and transcribed by Silicon Ring", style = Type.tiny)
-        }
+    private fun RecordedDot() {
+        Box(Modifier.size(6.dp).clip(CircleShape).background(Ui.danger))
+        Spacer(Modifier.width(6.dp))
     }
 
     @Composable
-    private fun Round(icon: String, label: String, bg: Color, fg: Color, size: Dp = 60.dp, onClick: () -> Unit) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    private fun Round(icon: String, label: String, bg: Color, fg: Color, size: Dp = 60.dp, word: Color = Ui.secondary, onClick: () -> Unit) {
+        // The word under it is part of the button.
+        val press = remember { MutableInteractionSource() }
+        Column(Modifier.clickable(press, indication = null, role = Role.Button, onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally) {
             Box(
-                Modifier.size(size).clip(CircleShape).background(bg).border(1.dp, if (bg == Ui.background) Ui.border else Color.Transparent, CircleShape).clickable(onClick = onClick),
+                Modifier.size(size).clip(CircleShape).background(bg).border(1.dp, if (bg == Ui.background) Ui.border else Color.Transparent, CircleShape).indication(press, LocalIndication.current),
                 contentAlignment = Alignment.Center,
             ) { PhIcon(icon, size = size * 0.42f, tint = fg, fill = icon.isFill()) }
             Spacer(Modifier.height(8.dp))
-            Text(label, style = Type.tiny.copy(color = Ui.secondary))
+            Text(label, style = Type.tiny.copy(color = word))
         }
     }
 
@@ -351,17 +620,22 @@ class CallActivity : ComponentActivity() {
         const val PLACE = "com.teamofsilicons.beetle.call.PLACE"
         const val INCOMING = "com.teamofsilicons.beetle.call.INCOMING"
         const val ANSWER = "com.teamofsilicons.beetle.call.ANSWER"
+        const val MOVE = "com.teamofsilicons.beetle.call.MOVE"
 
-        fun place(context: Context, key: String, title: String, who: Who, group: Boolean): Intent =
+        fun move(context: Context, c: OnCall): Intent =
+            Intent(context, CallActivity::class.java).setAction(MOVE).putExtra("call", BeetleJson.encodeToString(OnCall.serializer(), c))
+
+        fun place(context: Context, key: String, title: String, who: Who, group: Boolean, video: Boolean = false): Intent =
             Intent(context, CallActivity::class.java).setAction(PLACE)
-                .putExtra("key", key).putExtra("title", title).putExtra("group", group)
+                .putExtra("key", key).putExtra("title", title).putExtra("group", group).putExtra("video", video)
                 .putExtra("who", BeetleJson.encodeToString(Who.serializer(), who))
 
         fun incoming(context: Context, r: Ringing): Intent =
             Intent(context, CallActivity::class.java).setAction(INCOMING).putExtra("ringing", BeetleJson.encodeToString(Ringing.serializer(), r))
 
-        fun answer(context: Context, r: Ringing): Intent =
-            Intent(context, CallActivity::class.java).setAction(ANSWER).putExtra("ringing", BeetleJson.encodeToString(Ringing.serializer(), r))
+        /** [video]: with their own camera on. */
+        fun answer(context: Context, r: Ringing, video: Boolean = false): Intent =
+            Intent(context, CallActivity::class.java).setAction(ANSWER).putExtra("ringing", BeetleJson.encodeToString(Ringing.serializer(), r)).putExtra("video", video)
 
         fun show(context: Context): Intent = Intent(context, CallActivity::class.java)
     }

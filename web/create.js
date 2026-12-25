@@ -1,11 +1,14 @@
-// Making a silicon: one page to say who it is, one to check it, then it is deployed.
-// Everything else (its base, genes, apps and models) is the usual set, and its apps can be picked
-// on the second page; apps and models can be changed later in its settings.
+// Making a silicon: one page to say who it is, then Create. Everything else is the usual set, and
+// "Advanced" unfolds it on the same page: each mind's model, prompts and DNA, genes and apps. What is
+// typed is kept until the silicon is made, through leaving the page and through a create that fails.
 // The shell calls newSilicon(ctx, main), and resumeSilicon(ctx, main, s) for one that was made but
 // never deployed. ctx = { me, silicons, home, go, events, onLeave, patch, refresh }.
-import { api, ApiError, askApproval, h, icon, avatar, toast, spinner, field, debounce, menu, modal, confirmBox } from './ui.js';
+import { api, ApiError, askApproval, h, icon, avatar, toast, spinner, field, debounce, modal, confirmBox } from './ui.js';
 import { newSeed } from './avatar.js';
 import { providerIcon } from './home.js';
+import { takeFirst } from './site/first.js';
+import { advancedOf, formStore, mindsEditor, mindWords } from './minds.js';
+import { firstUp, modelControls, modelSelect, optionSummary } from './model-options.js';
 
 const enc = encodeURIComponent;
 const saying = (e) => (e.hint ? `${e.message} ${e.hint}` : e.message || String(e));
@@ -15,7 +18,7 @@ const ID = /^[a-z0-9][a-z0-9_-]{1,28}[a-z0-9]$/;
 const slug = (name) => String(name || '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+/, '').slice(0, 30).replace(/-+$/, '');
 const PHOTO_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
 // The one thing about an id people can't guess: it is public, and it is for good.
-const ID_HINT = 'Its address on Silicon. Can’t be changed later.';
+const ID_HINT = 'It can’t be changed later.';
 
 // A new silicon's picture is a pixel creature in colour, drawn here from a seed this page picks.
 // Beetle paints the same one into its photo when it is made, so the one shown here is the one every
@@ -230,26 +233,26 @@ async function deploy(ctx, area, { form, spec, apps }) {
   area.replaceChildren(h('ol', { class: 'dep' }, [...rows.values()]), problem);
   let s = spec;
   let off = () => {};
-  const fail = (key, text, issues = []) => {
+  const fail = (key, text, issues = [], error = null) => {
     mark(key, 'bad');
     off();
-    problem.replaceChildren(h('div', { class: 'note bad' }, text),
+    problem.replaceChildren(h('div', { class: 'note bad', role: 'alert' }, text),
       issues.length ? h('div', { class: 'issues' }, issues.slice(0, 6).map((i) => h('div', { class: `issue ${i.level}` }, h('b', {}, `line ${i.line}`), h('div', {}, i.message)))) : null);
-    return { ok: false, silicon: s };
+    return { ok: false, silicon: s, error };
   };
 
   if (!s) {
     mark('account', 'run');
     try {
-      s = await api('/api/silicons', { method: 'POST', body: { handle: form.handle, displayName: form.name, description: form.about, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, pfpSeed: form.seed } });
-    } catch (e) { return fail('account', saying(e)); }
+      s = await api('/api/silicons', { method: 'POST', body: { handle: form.handle, displayName: form.name, description: form.about, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, pfpSeed: form.seed, advanced: advancedOf(form.adv) } });
+    } catch (e) { return fail('account', saying(e), [], e); }
     ctx.patch(s);
     if (form.photo) {
       try { s = await uploadPhoto(s.handle, form.photo); ctx.patch(s); } catch (e) { toast(`${e.message} You can add it later in settings.`, 'bad'); }
     }
   }
   mark('files', 'run');
-  // The apps picked on the Review page take the place of the usual ones before its files are
+  // The apps picked here take the place of the usual ones before its files are
   // written. Silicon's own are always there, so they aren't sent. One whose base isn't in yet gets
   // the base's apps on top of its own as it deploys, unless it has a pick: so its pick always goes.
   const picked = (apps || []).filter((a) => !(s.coreApps || CHAT_APPS).includes(a));
@@ -275,19 +278,11 @@ async function deploy(ctx, area, { form, spec, apps }) {
   return r;
 }
 
-// ---------- the two pages ----------
+// ---------- its apps, as chips ----------
 
-function reviewPage(ctx, main, { form, spec, back, reuse = false }) {
-  const name = spec ? spec.displayName || spec.id : form.name;
-  const id = spec?.id || `si:${form.handle}`;
-  const about = spec?.description ?? form?.about;
-  // Its apps, as chips: an X on one takes it off, the + after them adds one from the store. Silicon's
-  // own (DM, Ring and Briefcase) stay. A new silicon's are kept on its form, through Back and Continue; one
-  // being resumed starts from what it has, with the usual ones too while its base isn't in yet.
-  const core = new Set([...CHAT_APPS, ...(spec?.coreApps || [])]);
-  const defaults = spec?.base || spec?.appsPicked || spec?.stage === 'deployed' ? CHAT_APPS : DEFAULT_APPS;
-  const apps = form ? (form.apps ||= [...DEFAULT_APPS]) : [...new Set([...defaults, ...(spec.apps || [])])];
-  let sendApps = spec?.stage !== 'deployed';            // Leave an existing app list alone unless edited here.
+// An X on one takes it off, the + after them adds one from the store. Silicon's own (`core`) stay.
+// `apps` is the list itself, changed in place; `onChange` hears of each change.
+function appChips(apps, core, onChange) {
   const add = h('button', { class: 'chip chip-add', type: 'button', title: 'Add an app', 'aria-label': 'Add an app', 'aria-haspopup': 'dialog', 'aria-expanded': 'false' }, icon('plus'));
   const chips = h('div', { class: 'chips app-chips' }, add);
   let shut = null;                                       // closes the picker while it is open
@@ -310,31 +305,40 @@ function reviewPage(ctx, main, { form, spec, back, reuse = false }) {
     if (at < 0 || still) return;
     const had = chips.contains(document.activeElement);
     apps.splice(at, 1);
-    sendApps = true;
+    onChange();
     drawApps(had ? [...apps.slice(at), ...apps.slice(0, at).reverse()].find((x) => !core.has(x)) || '' : undefined);
   }
   add.addEventListener('click', () => {
     if (shut) { shut(); return; }
-    shut = appPicker(add, { have: () => apps, onPick: (a) => { if (!still && !apps.includes(a.id)) { apps.push(a.id); sendApps = true; drawApps(); } }, onClose: () => { shut = null; } });
+    shut = appPicker(add, { have: () => apps, onPick: (a) => { if (!still && !apps.includes(a.id)) { apps.push(a.id); onChange(); drawApps(); } }, onClose: () => { shut = null; } });
   });
   drawApps();
   // An app Beetle has no words for shows its id until the store's name for it is in.
   storeApps().then(() => { if (chips.isConnected && !chips.contains(document.activeElement) && apps.some((a) => !APP_WORDS[a] && storeWords.has(a))) drawApps(); });
+  return { node: chips, draw: () => drawApps(), shut: () => shut?.(), lock(on) { still = on; drawApps(); } };
+}
+
+// ---------- one that exists already: look it over, then deploy ----------
+
+function reviewPage(ctx, main, { spec, back, reuse = false }) {
+  const id = spec.id;
+  // It starts from the apps it has, with the usual ones too while its base isn't in yet.
+  const defaults = spec.base || spec.appsPicked || spec.stage === 'deployed' ? CHAT_APPS : DEFAULT_APPS;
+  const apps = [...new Set([...defaults, ...(spec.apps || [])])];
+  let sendApps = spec.stage !== 'deployed';             // Leave an existing app list alone unless edited here.
+  const chips = appChips(apps, new Set([...CHAT_APPS, ...(spec.coreApps || [])]), () => { sendApps = true; });
   const accounts = ctx.home?.connected || [];
-  const pic = form?.photo ? h('span', { class: 'avatar xl' }, h('img', { src: URL.createObjectURL(form.photo), alt: '' }))
-    : spec ? avatar(spec, 'xl') : creature(form.seed);
   const area = h('div', { class: 'stack' });
-  const go = h('button', { class: 'btn primary lg', type: 'button' }, icon('rocket-launch'), spec?.stage === 'deployed' ? 'Redeploy' : 'Deploy');
+  const go = h('button', { class: 'btn primary lg', type: 'button' }, icon('rocket-launch'), spec.stage === 'deployed' ? 'Redeploy' : 'Deploy');
   let key = reuse && !ctx.me.host.dev ? stkChoice(spec, go) : null;
-  ctx.onLeave?.(() => { shut?.(); key?.clear(); });
+  ctx.onLeave?.(() => { chips.shut(); key?.clear(); });
   const backBtn = back ? h('button', { class: 'btn ghost lg', type: 'button', onclick: () => { key?.clear(); back(); } }, icon('caret-left'), 'Back') : null;
   const foot = h('div', { class: 'create-foot' }, backBtn, go);
   function busy(on) {
     go.disabled = on;
     if (backBtn) backBtn.disabled = on;
     if (key) key.node.inert = on;
-    still = on;
-    drawApps();
+    chips.lock(on);
   }
   go.addEventListener('click', async () => {
     if (key?.rotate.checked && !await confirmBox({
@@ -342,7 +346,7 @@ function reviewPage(ctx, main, { form, spec, back, reuse = false }) {
       text: 'This revokes all previous STKs and signs this silicon out everywhere. Other copies will need the new key, even if deployment fails.',
       action: 'Create STK and deploy', danger: true,
     })) return;
-    shut?.();
+    chips.shut();
     busy(true);
     if (key) {
       area.replaceChildren(spinner(key.rotate.checked ? 'Creating a new STK…' : 'Checking the STK…'));
@@ -358,15 +362,10 @@ function reviewPage(ctx, main, { form, spec, back, reuse = false }) {
       key = null;                           // Retry only the deploy after the key has been saved.
       ctx.patch(spec);
     }
-    const result = await deploy(ctx, area, { form, spec, apps: sendApps ? apps : null });
-    if (result.ok) {
-      toast(`${result.silicon.displayName} is live. Say hello.`);
-      ctx.refresh?.();
-      ctx.go(`#/s/${result.silicon.handle}`);
-      return;
-    }
-    // It may have been made before the step that failed: from here on it is that silicon being resumed.
-    if (result.silicon) { spec = result.silicon; form = null; backBtn?.remove(); }
+    const result = await deploy(ctx, area, { spec, apps: sendApps ? apps : null });
+    if (result.ok) { itIsLive(ctx, result.silicon); return; }
+    spec = result.silicon;
+    backBtn?.remove();
     busy(false);
     go.replaceChildren(icon('arrow-clockwise'), 'Try again');
   });
@@ -376,13 +375,13 @@ function reviewPage(ctx, main, { form, spec, back, reuse = false }) {
         ? 'Beetle will redeploy this silicon in your Home with its existing files, memories and settings.'
         : 'This silicon keeps its account and Briefcase files. Files stored only on another machine stay there.') : null),
     h('div', { class: 'review' },
-      h('div', { class: 'review-who' }, pic, h('div', { class: 'grow' }, h('h2', {}, name), h('div', { class: 'mono muted' }, id), about ? h('p', {}, about) : null)),
+      h('div', { class: 'review-who' }, avatar(spec, 'xl'), h('div', { class: 'grow' }, h('h2', {}, spec.displayName || id), h('div', { class: 'mono muted' }, id), spec.description ? h('p', {}, spec.description) : null)),
       key?.node,
       h('dl', { class: 'facts' },
-        h('dt', {}, 'Made from'), spec?.fileMode === 'manual' ? h('dd', {}, 'Custom silicon file')
-          : spec?.base && spec.base !== 'beetle:classic' ? h('dd', {}, spec.base)
+        h('dt', {}, 'Made from'), spec.fileMode === 'manual' ? h('dd', {}, 'Custom silicon file')
+          : spec.base && spec.base !== 'beetle:classic' ? h('dd', {}, spec.base)
           : h('dd', { title: 'One mind talks with you, one thinks hard problems through, one does the work.' }, 'Classic', h('span', { class: 'muted' }, ' · three minds')),
-        h('dt', {}, 'Apps'), h('dd', {}, chips),
+        h('dt', {}, 'Apps'), h('dd', {}, chips.node),
         h('dt', {}, 'Thinks with'), h('dd', {}, accounts.length
           ? h('div', { class: 'chips' }, accounts.map((a) => h('span', { class: 'chip' }, providerIcon(a.provider), a.name)))
           : h('span', { class: 'muted' }, 'The accounts in your Home')),
@@ -395,20 +394,161 @@ export function resumeSilicon(ctx, main, s) {
   reviewPage(ctx, main, { spec: s });
 }
 
-export function newSilicon(ctx, main, keep = null) {
+function itIsLive(ctx, s) {
+  toast(`${s.displayName} is live. Say hello.`);
+  ctx.refresh?.();
+  ctx.go(`#/s/${s.handle}`);
+}
+
+// ---------- a new one ----------
+
+// The full version of the form: what a silicon gets when nothing is said, open to change, each part
+// with its default and a way back to it. All of it lives on `form`, so nothing is lost by folding it
+// away, leaving the page or a create that fails.
+function advancedForm(ctx, form, { reuse }) {
+  const adv = form.adv;
+  const sections = {};
+  const section = (key, title, about, body) => {
+    const reset = h('button', { class: 'btn sm ghost', type: 'button', hidden: true }, icon('arrow-counter-clockwise'), 'Reset');
+    const node = h('section', {}, h('header', {}, h('h2', {}, title), reset, h('p', {}, about)), body);
+    sections[key] = { node, reset };
+    return node;
+  };
+  const drop = (name, ...keys) => {
+    const m = adv.minds?.[name];
+    if (!m) return;
+    for (const k of keys) delete m[k];
+    if (!Object.keys(m).length) delete adv.minds[name];
+  };
+  const mine = (name) => adv.minds?.[name] || {};
+  const settle = () => {
+    sections.models.reset.hidden = !Object.values(adv.minds || {}).some((m) => m.model || m.modelOptions);
+    sections.dna.reset.hidden = !(Object.values(adv.minds || {}).some((m) => m.dna) || Object.keys(adv.files || {}).length || adv.genes);
+    sections.apps.reset.hidden = same([...form.apps].sort(), [...DEFAULT_APPS].sort());
+    for (const s of Object.values(sections)) { s.node.classList.remove('wrong'); s.node.querySelector(':scope > .note.bad')?.remove(); }
+  };
+
+  const models = h('div', { class: 'list' }, h('div', { class: 'item' }, spinner('Looking at what your Home can run…')));
+  const dna = h('div', {}, spinner('Reading how a new silicon starts…'));
+  const chips = appChips(form.apps, new Set(CHAT_APPS), () => settle());
+  const node = h('div', { class: 'create-more' },
+    section('models', 'What it thinks with', 'It has three minds. Your Home picks each one’s model unless you do.', models),
+    section('dna', 'Prompts and DNA', 'What each mind is told. Its DNA is the list it reads first, in order.', dna),
+    section('apps', 'Apps', 'What it can use. Messages, calls and shared files are always there.', chips.node),
+    section('reuse', 'Bring one you already have', 'One you made before, here or somewhere else, instead of a new one.', h('div', {}, h('button', { class: 'btn', type: 'button', onclick: reuse }, icon('arrows-clockwise'), 'Reuse an existing silicon'))));
+  sections.apps.reset.addEventListener('click', () => { form.apps.splice(0, Infinity, ...DEFAULT_APPS); chips.draw(); settle(); });
+
+  let bp = null;
+  let got = null;
+  let editor = null;
+  const tuning = new Set();
+  function drawModels(focus) {
+    const byAddress = new Map(got.models.map((m) => [m.address, m]));
+    const names = new Map((ctx.home?.providers || []).flatMap((p) => p.accounts || []).map((a) => [a.id, a.name]));
+    models.replaceChildren(...bp.minds.map((m) => {
+      const [title, about] = mindWords(m.name);
+      const model = mine(m.name).model || m.model;
+      const options = mine(m.name).modelOptions || {};
+      const put = (key, value) => {
+        if (value) ((adv.minds ||= {})[m.name] ||= {})[key] = value; else drop(m.name, key);
+        settle();
+      };
+      const sel = modelSelect({ name: title, value: model, base: m.model, got, names });
+      sel.addEventListener('change', () => {
+        put('model', sel.value === m.model ? null : sel.value);
+        put('modelOptions', null);                          // they were for the model before
+        drawModels(sel.getAttribute('aria-label'));
+      });
+      const kind = got.categories.find((c) => c.id === model);
+      const top = kind && firstUp(kind.order);
+      const controls = modelControls({ name: title, options, model: byAddress.get(model), inherited: kind && { effort: top?.effort, fastMode: top?.fast, ...kind.options },
+        onChange: (next, key, label) => { put('modelOptions', Object.keys(next).length ? next : null); drawModels(label); } });
+      const set = optionSummary({ effort: options.effort, fast: options.fastMode });
+      const deep = h('details', { class: 'mind-deep', open: tuning.has(m.name) }, h('summary', {}, 'Thinking and speed', set ? h('span', { class: 'badge info' }, set) : null), controls);
+      deep.addEventListener('toggle', () => { if (deep.open) tuning.add(m.name); else tuning.delete(m.name); });
+      const changed = mine(m.name).model || mine(m.name).modelOptions;
+      return h('div', { class: 'mind' },
+        h('div', { class: 'grow mind-title' }, h('div', {}, h('b', { title: `${about} (${m.name})` }, title)),
+          changed ? h('button', { class: 'btn sm ghost', type: 'button', 'aria-label': `Reset the model for ${title}`, onclick: () => { drop(m.name, 'model', 'modelOptions'); settle(); drawModels(sel.getAttribute('aria-label')); } }, icon('arrow-counter-clockwise'), 'Reset') : null),
+        h('div', { class: 'mind-pick' }, sel, deep));
+    }));
+    if (focus) [...models.querySelectorAll('select')].find((s) => s.getAttribute('aria-label') === focus)?.focus({ preventScroll: true });
+  }
+  sections.models.reset.addEventListener('click', () => { for (const m of bp.minds) drop(m.name, 'model', 'modelOptions'); settle(); drawModels(); });
+  sections.dna.reset.addEventListener('click', async () => {
+    await editor.flush();
+    const was = structuredClone({ minds: adv.minds, files: adv.files, genes: adv.genes });
+    for (const m of bp.minds) drop(m.name, 'dna');
+    delete adv.files;
+    delete adv.genes;
+    settle();
+    editor.draw();
+    toast('Its prompts and DNA are the usual ones again.', '', { action: { label: 'Undo', run: () => {
+      for (const [n, m] of Object.entries(was.minds || {})) if (m.dna) ((adv.minds ||= {})[n] ||= {}).dna = m.dna;
+      if (was.files) adv.files = was.files;
+      if (was.genes) adv.genes = was.genes;
+      settle();
+      editor.draw();
+    } } });
+  });
+  async function load() {
+    try {
+      [bp, got] = await Promise.all([api('/api/blueprint'), api('/api/home/models')]);
+    } catch (e) {
+      models.replaceChildren(h('div', { class: 'item' }, h('div', { class: 'grow' }, saying(e)), h('button', { class: 'btn sm', type: 'button', onclick: load }, 'Try again')));
+      dna.replaceChildren();
+      return;
+    }
+    drawModels();
+    editor = mindsEditor(formStore(bp, adv, settle));
+    dna.replaceChildren(editor.node);
+    settle();
+  }
+  load();
+  settle();
+  return {
+    node, shut: () => chips.shut(), flush: () => editor?.flush(),
+    // Where a refused create says the mistake is ("intuit.dna", "apps"): that part, in view.
+    point(at, text) {
+      const [mind, what] = at.includes('.') ? at.split('.') : [null, at];
+      const s = sections[{ model: 'models', prompts: 'dna', genes: 'dna' }[what] || what];
+      if (!s) return;
+      settle();
+      if (what === 'dna') editor?.show(mind);
+      s.node.classList.add('wrong');
+      s.node.querySelector('header').after(h('div', { class: 'note bad' }, text));
+      s.node.scrollIntoView({ block: 'start' });
+    },
+  };
+}
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+let kept = null;                                           // the form, until its silicon is made
+
+export function newSilicon(ctx, main) {
   document.title = 'New silicon · Beetle';
-  const form = keep || { name: '', handle: '', about: '', photo: null, touched: false };
-  form.seed ||= newAvatarSeed();                           // its creature, kept through Back and Next
+  const first = kept ? null : takeFirst();                  // the name they gave it on the front page (web/site/first.js)
+  const form = (kept ||= { name: first?.name || '', handle: first ? slug(first.name) : '', about: '', photo: null, touched: false, apps: [...DEFAULT_APPS], adv: {}, open: false, seed: first?.seed || newAvatarSeed() });
   const name = h('input', { class: 'input', value: form.name, maxlength: '60', placeholder: 'Pebble', autocomplete: 'off', autofocus: true });
   const handle = h('input', { class: 'input', value: form.handle, maxlength: '30', placeholder: 'pebble', spellcheck: 'false', autocomplete: 'off', autocapitalize: 'none', 'aria-label': 'Id' });
   const about = h('textarea', { class: 'textarea', rows: '3', maxlength: '400', placeholder: 'Helps me plan my week and keeps track of what I promised people.' });
   about.value = form.about;
-  const idHint = h('span', { class: 'field-hint' }, ID_HINT);
-  const next = h('button', { class: 'btn primary lg', type: 'button', disabled: true }, 'Continue', icon('arrow-right'));
+  // Its id comes from its name, so it is a line to read; the field shows for who wants another, and
+  // when the one from the name can't be had.
+  const idHint = h('span', { class: 'field-hint', 'aria-live': 'polite' });
+  const idField = h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'Id'), h('div', { class: 'prefixed' }, h('span', {}, 'si:'), handle));
+  const idEdit = h('button', { type: 'button', onclick: () => { form.idOpen = true; showId(); handle.focus(); } }, 'Change');
+  const showId = () => { idField.hidden = !form.idOpen; idEdit.hidden = form.idOpen || !handle.value; };
+  const next = h('button', { class: 'btn primary lg', type: 'button', disabled: true }, 'Create');
   let idOk = false;
   let seq = 0;
-  const settle = () => { next.disabled = !(name.value.trim() && idOk); };
-  const setHint = (text, tone = '') => { idHint.className = `field-hint ${tone}`; idHint.textContent = text; };
+  let making = false;
+  const settle = () => { next.disabled = making || !(name.value.trim() && idOk); };
+  const setHint = (text, tone = '') => {
+    idHint.className = `field-hint ${tone}`;
+    idHint.textContent = text;
+    showId();
+  };
   const checkId = debounce(async () => {
     const v = handle.value.trim();
     const mine = seq;
@@ -417,11 +557,12 @@ export function newSilicon(ctx, main, keep = null) {
       const r = await api(`/api/ids/available?id=${enc(`si:${v}`)}`);
       if (mine !== seq) return;
       idOk = r.available !== false;
-      setHint(idOk ? `si:${v} is free.` : r.message || `si:${v} is taken. Try another.`, idOk ? 'good' : 'bad');
+      if (!idOk) form.idOpen = true;
+      setHint(idOk ? `si:${v} is free. ${ID_HINT}` : r.message || `si:${v} is taken. Try another.`, idOk ? '' : 'bad');
     } catch {
       if (mine !== seq) return;
       idOk = true;                                    // it is checked again when the account is made
-      setHint('Couldn’t check it right now. It’s checked again when you deploy.');
+      setHint(`si:${v} couldn’t be checked right now. It’s checked again when you create it.`);
     }
     settle();
   }, 350);
@@ -429,7 +570,9 @@ export function newSilicon(ctx, main, keep = null) {
     seq += 1;
     idOk = false;
     const v = handle.value.trim();
-    if (!v) setHint(ID_HINT);
+    if (!v && form.name.trim()) { form.idOpen = true; setHint(`Give it an id too. ${ID_HINT}`); }
+    else if (!v) setHint('');
+    else if (!form.touched && v.length < 3) setHint('Its id needs at least 3 letters or numbers.');
     else if (!ID.test(v)) setHint('Use 3 to 30 lowercase letters, numbers, - or _, starting and ending with a letter or number.', 'bad');
     else { setHint('Checking…'); checkId(); }
     settle();
@@ -455,33 +598,84 @@ export function newSilicon(ctx, main, keep = null) {
     else form.seed = newAvatarSeed();
     photo.show(null);
   });
-  next.addEventListener('click', () => {
+  // The full version unfolds under the simple one, and folds away with everything in it kept.
+  let more = null;
+  const moreBtn = h('button', { class: 'btn ghost adv-btn', type: 'button', 'aria-expanded': 'false' }, 'Advanced', icon('caret-down'));
+  const moreAt = h('div', {});
+  function unfold(open) {
+    form.open = open;
+    if (open && !more) { more = advancedForm(ctx, form, { reuse: () => bringDialog(ctx, main) }); moreAt.append(more.node); }
+    if (more) more.node.hidden = !open;
+    moreBtn.setAttribute('aria-expanded', String(open));
+  }
+  moreBtn.addEventListener('click', () => {
+    unfold(!form.open);
+    if (form.open) more.node.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  });
+  ctx.onLeave?.(() => { more?.shut(); more?.flush(); });
+
+  const area = h('div', { class: 'stack', 'aria-live': 'polite' });
+  const fields = h('div', { class: 'create-form' },
+    h('div', { class: 'create-top' },
+      h('div', { class: 'create-photo' }, photo.node, shuffle),
+      h('div', { class: 'stack grow' }, field('Name', name), idField, h('div', { class: 'create-id' }, idHint, idEdit))),
+    field('What is it for?', about));
+  const busy = (on) => {
+    making = on;
+    fields.inert = moreAt.inert = on;
+    moreBtn.disabled = on;
+    next.replaceChildren(...(on ? [h('span', { class: 'spin' }), 'Creating…'] : ['Create']));
+    settle();
+  };
+  next.addEventListener('click', async () => {
     form.name = name.value.trim();
     form.handle = handle.value.trim();
     form.about = about.value.trim();
-    reviewPage(ctx, main, { form, back: () => newSilicon(ctx, main, form) });
+    more?.shut();
+    await more?.flush();
+    busy(true);
+    const work = deploy(ctx, area, { form, spec: null, apps: form.apps });
+    area.scrollIntoView({ block: 'nearest' });
+    const result = await work;
+    if (result.silicon) kept = null;                      // it exists now, with all of this
+    if (result.ok) { itIsLive(ctx, result.silicon); return; }
+    if (result.silicon) {
+      // Made, and stopped on the way: from here it is that silicon, tried again.
+      moreBtn.remove();
+      let spec = result.silicon;
+      const again = h('button', { class: 'btn primary lg', type: 'button' }, icon('arrow-clockwise'), 'Try again');
+      again.addEventListener('click', async () => {
+        again.disabled = true;
+        const r = await deploy(ctx, area, { spec, apps: null });
+        if (r.ok) { itIsLive(ctx, r.silicon); return; }
+        spec = r.silicon;
+        again.disabled = false;
+      });
+      next.replaceWith(again);
+      again.focus();
+      return;
+    }
+    // Refused before anything was made: only the reason is left, here and beside what it is about.
+    busy(false);
+    const why = saying(result.error);
+    area.replaceChildren(h('div', { class: 'note bad', role: 'alert' }, why));
+    const at = result.error?.details?.at;
+    if (at) { unfold(true); more.point(at, why); } else area.scrollIntoView({ block: 'nearest' });
+    if (result.error?.code === 'exists') { form.idOpen = true; showId(); setHint(why, 'bad'); handle.focus(); return; }
+    next.focus({ preventScroll: true });
   });
 
   main.replaceChildren(h('div', { class: 'page create-page' }, h('div', { class: 'page-in narrow' },
     h('div', { class: 'page-head' }, h('h1', {}, 'New silicon')),
-    h('div', { class: 'create-form' },
-      h('div', { class: 'create-top' },
-        h('div', { class: 'create-photo' }, photo.node, shuffle),
-        h('div', { class: 'stack grow' },
-          field('Name', name),
-          h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'Id'), h('div', { class: 'prefixed' }, h('span', {}, 'si:'), handle), idHint))),
-      field('About', about)),
-    h('div', { class: 'create-foot' },
-      h('button', { class: 'btn ghost', type: 'button', 'aria-haspopup': 'menu', onclick: (e) => menu(e.currentTarget, [
-        { label: 'Reuse an existing silicon', icon: 'arrows-clockwise', run: () => bringDialog(ctx, main, form) },
-      ]) }, 'Advanced', icon('caret-down')),
-      next))));
-  if (form.handle) onId();
+    fields, moreAt, area,
+    h('div', { class: 'create-foot' }, moreBtn, next))));
+  if (form.open) unfold(true);
+  onId();
   settle();
 }
 
 // Selecting an account only opens Review. Its key is left alone until Deploy.
-async function bringDialog(ctx, main, form) {
+async function bringDialog(ctx, main) {
   const picked = await modal({
     title: 'Reuse an existing silicon',
     body: (close) => {
@@ -510,7 +704,7 @@ async function bringDialog(ctx, main, form) {
       return box;
     },
   });
-  if (picked) reviewPage(ctx, main, { spec: picked, reuse: true, back: () => newSilicon(ctx, main, form) });
+  if (picked) reviewPage(ctx, main, { spec: picked, reuse: true, back: () => newSilicon(ctx, main) });
 }
 
 function stkChoice(spec, go) {

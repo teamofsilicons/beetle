@@ -12,7 +12,8 @@ struct ChatCommand: Hashable {
     var words = false
 }
 
-/// What the list above the composer offers: a command, someone to mention.
+/// What the list above the composer offers: a command, someone to mention, an emoji (its `id` is what
+/// goes into the message; one of the carbon's own has its picture).
 struct ChatSuggestion: Hashable, Identifiable {
     var kind: String
     var id: String
@@ -20,6 +21,7 @@ struct ChatSuggestion: Hashable, Identifiable {
     var detail = ""
     var icon: String?
     var who: Who?
+    var image: String?
 }
 
 /// Who is typing in a chat, in the order they started. Beetle says so again every few seconds for
@@ -106,6 +108,13 @@ final class ChatUpload {
     var words: String { ChatActs.uploadWords(sent: sent, size: size, took: Date().timeIntervalSince(began)) }
 }
 
+/// One page of a chat, for as long as it is there.
+final class ChatPageMark {
+    /// Its window is behind.
+    var behind: Bool
+    init(behind: Bool = false) { self.behind = behind }
+}
+
 /// One chat on screen: a silicon's (`s:<handle>`) or any Silicon DM chat (`c:<conversation>`). It reads
 /// the thread, follows its stream (server/routes-chat.js), and sends what the carbon writes with a
 /// nonce, so a send tried again arrives once. What is typed and what is not sent yet is kept on the
@@ -119,7 +128,7 @@ final class ChatModel {
     private static var recent: [String] = []
 
     static func of(_ key: String) -> ChatModel {
-        if let m = known[key], m.owner == SessionStore.shared.current {
+        if let m = known[key], m.owner == SessionStore.shared.owner {
             recent.removeAll { $0 == key }
             recent.append(key)
             return m
@@ -138,10 +147,22 @@ final class ChatModel {
 
     /// Signed out: nothing of the carbon's chats stays.
     static func forgetAll() {
-        for m in known.values { m.stop() }
+        for m in known.values { m.pages = []; m.stop() }
         known = [:]
         recent = []
         ChatCache.clear()
+    }
+
+    /// A window was closed: chats only it showed are followed no more.
+    static func windowClosed() {
+        for m in known.values where m.visible && !m.pages.contains(where: { $0.mark != nil }) { m.stop() }
+    }
+
+    /// What waits to be sent in a chat was changed from outside its page (a notification's reply, what went
+    /// in the background): the chat kept in memory goes by the phone's storage, or its next save would undo it.
+    static func outboxChanged(_ key: String) {
+        guard let m = known[key], m.owner == SessionStore.shared.owner else { return }
+        m.outbox = m.drafts.outbox(key)
     }
 
     let key: String
@@ -154,10 +175,17 @@ final class ChatModel {
     private var api: Api { Beetle.api }
     private var drafts: Drafts { Beetle.drafts }
 
+    /// What a silicon added to this chat: buttons, panels, colours.
+    @ObservationIgnored private(set) lazy var standard: ChatStandard = {
+        let s = ChatStandard(base: base)
+        s.named = { [weak self] id in self?.name(id)?.label }
+        return s
+    }()
+
     var item: RailItem?
     /// The chat was removed from Beetle (here or on another device): its page closes.
     private(set) var gone = false
-    /// "Continue chat" or "Remove from Beetle" is on its way to Beetle.
+    /// "Accept" or "Decline" is on its way to Beetle.
     private(set) var answering = false
     var spec: SiliconSpec?
     var info: ChatInfo?
@@ -206,6 +234,15 @@ final class ChatModel {
     func upload(of a: Attachment) -> ChatUpload? { a.ref == nil ? a.local.flatMap { uploads[$0] } : nil }
     var model: String?
     private(set) var suggestions: [ChatSuggestion] = []
+    /// The one of them Return takes; nil when it takes none.
+    private(set) var suggestionAt: ChatSuggestion?
+    /// The last words came from a real keyboard: that one is lit.
+    private(set) var keyed = false
+    /// What the list is for: its kind and the word looked for.
+    @ObservationIgnored private var listOf = ""
+    /// The list closed with Esc: its kind and where its word begins. It stays closed until that word is left.
+    @ObservationIgnored private var shut: String?
+    @ObservationIgnored private var composing = false
     @ObservationIgnored private var found: [Who] = []
 
     @ObservationIgnored private var sentHere = false
@@ -218,6 +255,12 @@ final class ChatModel {
     @ObservationIgnored private var looking: Task<Void, Never>?
     @ObservationIgnored private var watchers: [NSObjectProtocol] = []
     @ObservationIgnored private(set) var visible = false
+    /// The pages that show it: the list's, a sheet over it, a window of its own. One whose window was closed
+    /// is gone from here by itself: iOS need not say that its page went.
+    @ObservationIgnored private var pages: [Page] = []
+    private struct Page { weak var mark: ChatPageMark? }
+    /// One of them is in a window in front: only then is the chat looked at.
+    private var looked: Bool { pages.contains { $0.mark?.behind == false } }
 
     /// A command picked or typed; the screen runs it (some open a sheet or the call).
     @ObservationIgnored var onCommand: ((ChatCommand, String) -> Void)?
@@ -251,11 +294,15 @@ final class ChatModel {
     // ---------- on screen, and off it ----------
 
     /// The chat is on screen: read it, follow it, and send what was on its way when the app last closed.
-    func start() {
+    func start(_ page: ChatPageMark) {
+        pages.removeAll { $0.mark == nil || $0.mark === page }
+        pages.append(Page(mark: page))
         visible = true
         gone = false
-        repo.focus(key, cid: cid)
-        Beetle.notifier.clearChat(key)
+        if looked {
+            look()
+            Beetle.notifier.clearChat(key)
+        }
         item = repo.item(key) ?? item
         guard tasks.isEmpty else { return }
         recoverVoice()
@@ -267,7 +314,13 @@ final class ChatModel {
             }
         })
         loading = true
-        tasks.append(Task { [weak self] in await self?.load() })
+        tasks.append(Task { [weak self] in await self?.load(looking: self?.looked == true) })
+        tasks.append(Task { [weak self] in await self?.standard.load() })
+        tasks.append(Task { [weak self] in
+            // What this Beetle can do may still be on its way when a chat is the first thing opened.
+            for _ in 0..<50 where self?.repo.featuresKnown == false { try? await Task.sleep(nanoseconds: 100_000_000) }
+            if !Task.isCancelled { await self?.loadPins() }
+        })
         tasks.append(Task { [weak self] in
             guard let events = self.map({ $0.api.stream("\($0.base)/events") }) else { return }
             for await ev in events {
@@ -286,8 +339,7 @@ final class ChatModel {
             guard let self else { return }
             if self.silicon { await self.loadSpec() } else { await self.loadInfo() }
         })
-        // What waited for a connection and went in the background is no longer waiting here; what was
-        // queued from outside (a notification's reply) shows here too.
+        // What waited for a connection and went in the background is in the thread now.
         watchers.append(NotificationCenter.default.addObserver(forName: Outbox.sent, object: nil, queue: .main) { [weak self] n in
             let k = n.userInfo?["key"] as? String, nonce = n.userInfo?["nonce"] as? String
             Task { @MainActor in
@@ -298,25 +350,24 @@ final class ChatModel {
                 await self.load()
             }
         })
-        watchers.append(NotificationCenter.default.addObserver(forName: Outbox.queued, object: nil, queue: .main) { [weak self] n in
-            let k = n.userInfo?["key"] as? String
-            Task { @MainActor in
-                guard let self, k == self.key else { return }
-                let mine = Set(self.outbox.map(\.nonce))
-                self.outbox.append(contentsOf: self.drafts.outbox(self.key).filter { !mine.contains($0.nonce) })
-            }
-        })
         // What was on its way when the app last closed goes now (the nonce keeps it from arriving twice).
         for o in outbox where !o.failed { deliver(o) }
     }
 
     /// The chat left the screen (another page is over it, or it was closed).
-    func stop() {
+    func stop(_ page: ChatPageMark? = nil) {
+        pages.removeAll { $0.mark == nil || $0.mark === page }
+        // Still on another page: a sheet over it, or a window of its own.
+        if !pages.isEmpty {
+            flushDraft()
+            if !looked { repo.left(key) }
+            return
+        }
         visible = false
         flushDraft()
         readVersion += 1
         retryRead?.cancel()
-        if repo.focusedKey == key { repo.focus(nil, cid: nil) }
+        repo.left(key)
         tasks.forEach { $0.cancel() }
         tasks = []
         watchers.forEach { NotificationCenter.default.removeObserver($0) }
@@ -329,19 +380,40 @@ final class ChatModel {
     }
 
     /// Back on screen with this chat open: what came for it while away is read here, not in a notification.
-    func resumed() {
-        guard visible else { return }
+    func resumed(_ page: ChatPageMark) {
+        page.behind = false
+        // (Not a page with another one over it.)
+        guard pages.contains(where: { $0.mark === page }) else { return }
+        reread()
+    }
+
+    /// They are looking at it: what is new in it is read.
+    private func reread() {
+        guard looked else { return }
         syncDraft()
         Beetle.notifier.clearChat(key)
-        repo.focus(key, cid: cid)
-        if !loading || needsRefresh { Task { await load() } }
+        look()
+        if !loading || needsRefresh { Task { await load(looking: true) } }
+    }
+
+    /// The page's window went behind (another of Beetle's windows on an iPad, or another app): nobody sees the chat
+    /// there. It stays looked at while it is open in a window still in front.
+    func hid(_ page: ChatPageMark) {
+        page.behind = true
+        if visible && !looked { repo.left(key) }
     }
 
     private func keep() { ChatCache.write(key, entries) }
 
+    /// On screen: Beetle marks what comes read. Not for someone still waiting in Requests, who is not
+    /// told their message was opened until they are accepted.
+    private func look() { if looked { repo.focus(key, cid: repo.request(key) == nil ? cid : nil) } }
+
     // ---------- reading ----------
 
-    func load() async {
+    /// `looking`: the carbon opened the chat, or came back to it, and reads it. Any other read of it marks nothing read:
+    /// what came for a chat left open is read once they are there (`Repo.tellFocus`, `Here`).
+    func load(looking: Bool = false) async {
         loading = true
         retryRead?.cancel()
         retryRead = nil
@@ -349,7 +421,7 @@ final class ChatModel {
         let version = readVersion
         let last = entries.last?.id
         do {
-            let h = History(try await api.get("\(base)/chat"))
+            let h = History(try await api.get("\(base)/chat" + (looking && Beetle.foreground && repo.request(key) == nil ? "" : "?peek=1")))
             guard version == readVersion, !Task.isCancelled else { return }
             // A live arrival or deletion overtook this request. Read again from the new end.
             if entries.last?.id != last {
@@ -450,11 +522,15 @@ final class ChatModel {
         case "_disconnected":
             disconnected = true
         case "_open":
-            if disconnected { needsRefresh = true; syncDraft() }
+            if disconnected { needsRefresh = true; syncDraft(); Task { await standard.load() } }
             disconnected = false
             if !loading || needsRefresh { Task { await load() } }
         case "status":
             if let s = ev["status"].so("state") { state = s }
+            if let handle { AtWork.shared.heard(handle, status: ev["status"]) }
+        case "doing":
+            if let handle { AtWork.shared.heard(handle, ev["doing"]) }
+        case "custom", "storage": standard.heard(ev)
         case "message":
             guard ev["entry"].isObject else { return }
             let e = Entry(ev["entry"])
@@ -565,6 +641,11 @@ final class ChatModel {
     }
 
     private func take(_ e0: Entry) {
+        // A pin set or taken out by anyone comes as the message itself, held here or not.
+        if repo.features.pins, e0.pinned != nil || pins.contains(where: { $0.id == e0.id }) {
+            let next = Pins.took(e0, pins)
+            if next != pins { withAnimation(.snappy(duration: 0.25)) { pins = next } }
+        }
         // A message that changed (edited, reacted to) and is not held here is from before what this
         // phone read: not a new one, so not put in the thread and not an arrival.
         if e0.changed && !entries.contains(where: { $0.id == e0.id }) { return }
@@ -594,7 +675,7 @@ final class ChatModel {
             insert(e)
             if !e.mine && e.bubbly {
                 if silicon { Working.answered(key: key) }
-                if visible && Beetle.foreground {
+                if looked && Beetle.foreground {
                     if let me, e.text.contains("@\(me)") { Feel.mention() } else { Feel.receive() }
                 }
             }
@@ -603,6 +684,91 @@ final class ChatModel {
                 if !Beetle.prefs.notifyAsked { offerNotifications = true }
             }
         }
+    }
+
+    // ---------- pinned messages ----------
+
+    /// What is pinned here, newest pin first.
+    private(set) var pins: [Entry] = []
+    /// More were pinned before these.
+    private(set) var pinsOlder: String?
+    var canPin: Bool { repo.features.pins }
+
+    func loadPins(more: Bool = false) async {
+        guard repo.features.pins, !more || pinsOlder != nil else { return }
+        guard let j = try? await api.get(FindPaths.pins(base, before: more ? pinsOlder : nil)) else { return }
+        let page = EntryPage(j)
+        let next = more ? EntryPage(items: pins, older: pinsOlder).adding(page) : page
+        withAnimation(.snappy(duration: 0.25)) { pins = Pins.sorted(next.items) }
+        pinsOlder = next.older
+    }
+
+    /// Pins a message for everyone in the chat, or takes the pin out: shown at once.
+    func pin(_ e: Entry, _ on: Bool) {
+        guard let code = e.code else { return }
+        let was = entries.first { $0.id == e.id }?.pinned ?? pins.first { $0.id == e.id }?.pinned
+        let mark = on ? PinMark(by: repo.me?.account?.who, at: When.iso()) : nil
+        let path = FindPaths.pin(base, code)
+        change({ $0.setPin(e, mark) }, back: { $0.setPin(e, was) }) { m in
+            let j = try await (on ? m.api.put(path, .object([:])) : m.api.delete(path))
+            guard j["entry"].isObject else { return }
+            let got = Entry(j["entry"])
+            if got.id == e.id { m.setPin(got, got.pinned) }
+        }
+    }
+
+    private func setPin(_ e: Entry, _ mark: PinMark?) {
+        withAnimation(.snappy(duration: 0.25)) {
+            if let i = entries.firstIndex(where: { $0.id == e.id }) { entries[i].pinned = mark }
+            var now = entries.first { $0.id == e.id } ?? e
+            now.pinned = mark
+            pins = Pins.took(now, pins)
+        }
+        keep()
+    }
+
+    /// Something the carbon did to what is already here: shown at once (`show`), and asked of
+    /// Beetle quietly until it answers. Only a real failure undoes it and says so; one that was
+    /// the connection's is offered again.
+    private func change(_ show: @escaping @MainActor (ChatModel) -> Void, back: @escaping @MainActor (ChatModel) -> Void,
+                        _ ask: @escaping @MainActor (ChatModel) async throws -> Void) {
+        show(self)
+        let mine = owner
+        Task {
+            do { try await Api.settling { try await ask(self) } } catch {
+                guard !(error is CancellationError), mine == SessionStore.shared.owner else { return }
+                back(self)
+                Feel.warn()
+                let soft = (error as? ApiError)?.soft == true
+                Toast.show(error.saying, again: soft ? { [weak self] in self?.change(show, back: back, ask) } : nil)
+            }
+        }
+    }
+
+    // ---------- going to one message ----------
+
+    /// The message to show, asked for from a pin, a search or a list of files. The page takes it.
+    var goal: ChatGoal?
+    /// The pages before are being read to reach it.
+    private(set) var reaching = false
+    /// How many pages before the newest are read to reach one: past that it is shown on its own.
+    private static let reach = 12
+
+    /// Reads back until the message is held. False when it is too far, or not there any more.
+    func reach(_ id: String) async -> Bool {
+        if entries.contains(where: { $0.id == id }) { return true }
+        reaching = true
+        defer { reaching = false }
+        // A chat just opened does not know its pages before yet.
+        for _ in 0..<40 where !topKnown { try? await Task.sleep(nanoseconds: 100_000_000); if Task.isCancelled { return false } }
+        for _ in 0..<Self.reach {
+            if entries.contains(where: { $0.id == id }) { return true }
+            guard hasOlder, !Task.isCancelled else { return false }
+            let from = older
+            if loadingOlder { try? await Task.sleep(nanoseconds: 150_000_000) } else { await loadOlder() }
+            if older == from && !loadingOlder && !entries.contains(where: { $0.id == id }) { return false }
+        }
+        return entries.contains { $0.id == id }
     }
 
     // ---------- the messages before ----------
@@ -657,14 +823,16 @@ final class ChatModel {
     // ---------- writing ----------
 
     /// The words in the composer changed (or the caret moved).
-    func edited(_ text: String, cursor c: Int) {
+    func edited(_ text: String, cursor c: Int, composing: Bool = false, keys: Bool = false) {
         let changed = text != input
         input = text
         cursor = c
-        suggest()
+        self.composing = composing
+        if changed, keyed != keys { keyed = keys }
+        if !(changed && !composing && spelled()) { suggest() }
         guard changed else { return }
         saveDraft()
-        if editing == nil && !silicon && !text.isBlank {
+        if editing == nil && !silicon && !input.isBlank {
             if Date().timeIntervalSince(lastTyping) > 3 { lastTyping = Date(); typingOut(true) }
         }
     }
@@ -690,7 +858,7 @@ final class ChatModel {
         Task { _ = try? await api.post("/api/chats/\(c.enc)/typing", .of(["on": on])) }
     }
 
-    private let owner = SessionStore.shared.current
+    private let owner = SessionStore.shared.owner
     private(set) var otherDraft: Draft?
     private(set) var draftIssue: String?
     @ObservationIgnored private var syncing = false
@@ -700,14 +868,14 @@ final class ChatModel {
 
     static func refreshDrafts(in items: [RailItem]) {
         for item in items {
-            guard let model = known[item.key], model.visible, model.owner == SessionStore.shared.current,
+            guard let model = known[item.key], model.visible, model.owner == SessionStore.shared.owner,
                   model.drafts.state(item.key).needsRead(for: item) else { continue }
             model.syncDraft()
         }
     }
 
     static func resumeDrafts() {
-        guard SessionStore.shared.current != nil else { return }
+        guard SessionStore.shared.owner != nil else { return }
         for key in Set(Beetle.drafts.pending()) {
             let m = of(key)
             m.recoverVoice()
@@ -722,7 +890,7 @@ final class ChatModel {
     }
 
     private func flushDraft(background: Bool = false) {
-        guard let owner, owner == SessionStore.shared.current else { return }
+        guard let owner, owner == SessionStore.shared.owner else { return }
         let state = drafts.state(key)
         guard state.change != nil, state.other == nil else { return }
         if background && draftHold == .invalid {
@@ -749,7 +917,7 @@ final class ChatModel {
 
     func resolveDraft(useOther: Bool) {
         var state = drafts.state(key)
-        guard let other = state.other, owner == SessionStore.shared.current else { return }
+        guard let other = state.other, owner == SessionStore.shared.owner else { return }
         state.version = state.otherVersion
         if useOther { state = DraftState(draft: other, version: state.version) }
         state.other = nil
@@ -761,10 +929,10 @@ final class ChatModel {
         } else { storageWarning() }
     }
 
-    private func storageWarning() { Toast.show("Couldn’t save on this phone. Free up space before closing the chat.") }
+    private func storageWarning() { Toast.show("Couldn’t save on this \(Device.noun). Free up space before closing the chat.") }
 
     @discardableResult func saveDraft() -> Bool {
-        guard editing == nil, owner == SessionStore.shared.current else { return false }
+        guard editing == nil, owner == SessionStore.shared.owner else { return false }
         let d = Draft(text: input, replyTo: reply?.id, replyFrom: reply?.from.label, replyText: reply?.text, attachments: attachments)
         var state = drafts.state(key)
         if state.draft == (d.isEmpty ? nil : d) { return true }
@@ -783,7 +951,7 @@ final class ChatModel {
     // Throttle continuous typing from the first keystroke. Leaving the chat, deleting
     // the draft or learning of a remote revision bypasses the delay.
     private func syncDraft(soon: Bool = false) {
-        guard let owner, owner == SessionStore.shared.current else { return }
+        guard let owner, owner == SessionStore.shared.owner else { return }
         if soon && visible && Beetle.foreground {
             guard draftDelay == nil, !syncing else { return }
             draftDelay = Task { [weak self] in
@@ -807,13 +975,13 @@ final class ChatModel {
                 }
                 if !syncing && uploads.isEmpty { releaseDraftHold() }
             }
-            guard owner == SessionStore.shared.current else { return }
+            guard owner == SessionStore.shared.owner else { return }
             var sent = drafts.state(key)
             guard sent.other == nil, editing == nil || sent.change != nil else { return }
             let missing = sent.draft?.attachments.filter { $0.ref == nil && $0.gif == nil } ?? []
             if !missing.isEmpty {
                 for a in missing { upload(a) }
-                if uploads.isEmpty { draftIssue = "Draft saved only on this phone" }
+                if uploads.isEmpty { draftIssue = "Draft saved only on this \(Device.noun)" }
                 return
             }
             if sent.change != nil && !sent.attempted {
@@ -823,7 +991,7 @@ final class ChatModel {
             let url = "\(base)/chat/draft?account=\(owner.accountId.enc)"
             do {
                 let r = try await (sent.change == nil ? api.get(url) : api.put(url, sent.request))
-                guard owner == SessionStore.shared.current else { return }
+                guard owner == SessionStore.shared.owner else { return }
                 let now = drafts.state(key)
                 var next = now
                 try next.answered(sent, response: r, editing: editing != nil)
@@ -836,11 +1004,11 @@ final class ChatModel {
                 }
                 changedDuringRequest = next.change != nil && next.change != sent.change && next.other == nil
             } catch {
-                guard owner == SessionStore.shared.current else { return }
+                guard owner == SessionStore.shared.owner else { return }
                 let current = drafts.state(key)
                 changedDuringRequest = current.change != sent.change
                 if current.change != nil && current.draft != nil {
-                    draftIssue = "Draft saved only on this phone"
+                    draftIssue = "Draft saved only on this \(Device.noun)"
                 } else if current.change != nil || current.draft != nil || repo.item(key)?.draftPreview != nil {
                     draftIssue = "Couldn’t sync draft"
                 }
@@ -849,7 +1017,7 @@ final class ChatModel {
     }
 
     @discardableResult private func saveOutbox() -> Bool {
-        guard owner == SessionStore.shared.current, drafts.saveOutbox(key, outbox) else { storageWarning(); return false }
+        guard owner == SessionStore.shared.owner, drafts.saveOutbox(key, outbox) else { storageWarning(); return false }
         return true
     }
 
@@ -911,6 +1079,31 @@ final class ChatModel {
         sent()
     }
 
+    /// A sticker goes by itself, answering what is being answered. What is being written stays.
+    func send(_ s: Sticker) {
+        let o = Outgoing(text: "", attachments: [s.attachment], replyTo: reply?.id, model: silicon ? model : nil)
+        outbox.append(o)
+        guard saveOutbox() else { outbox.removeLast(); return }
+        lastSent = o.nonce
+        reply = nil
+        sentHere = true
+        deliver(o)
+        sent()
+    }
+
+    /// Words a silicon's own button sends as the carbon's message. What is being written stays.
+    func say(_ words: String) {
+        let text = words.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        let messages = Self.messages(text: text, attachments: [], replyTo: nil, model: silicon ? model : nil)
+        outbox.append(contentsOf: messages)
+        guard saveOutbox() else { outbox.removeLast(messages.count); return }
+        lastSent = messages.last?.nonce
+        sentHere = true
+        for o in messages { deliver(o) }
+        sent()
+    }
+
     /// Sent from here: a click in the hand, the system hears of the chat, and a silicon's work is followed.
     private func sent() {
         Feel.send()
@@ -930,10 +1123,22 @@ final class ChatModel {
         guard item?.request == true else { return }
         item = ChatAsked.sent(item)
         repo.wrote(in: key)
+        if visible { look() }
     }
 
-    /// "Continue chat": kept at once, and asked for again if Beetle would not.
+    /// "Accept": kept at once, and asked for again if Beetle would not.
     func keepChat() {
+        if let inv = repo.request(key) {
+            // They are told their message was read from here on.
+            item = ChatAsked.sent(item)
+            Feel.tap()
+            repo.answer(inv, "accept") { [weak self] in
+                guard let self else { return }
+                item = repo.item(key) ?? item
+                reread()
+            }
+            return
+        }
         guard let it = item, it.request, !answering else { return }
         answering = true
         item = ChatAsked.sent(item)
@@ -953,9 +1158,10 @@ final class ChatModel {
         }
     }
 
-    /// "Remove from Beetle": the chat leaves the list and its page closes, at once; it comes back
+    /// "Decline": the chat leaves the list and its page closes, at once; it comes back
     /// to the list if Beetle would not.
     func removeChat() {
+        if let inv = repo.request(key) { gone = true; repo.answer(inv, "decline"); return }
         guard !answering else { return }
         answering = true
         let was = repo.item(key) ?? item
@@ -1000,7 +1206,7 @@ final class ChatModel {
             for a in missing where a.local.flatMap({ uploads[$0] }) == nil {
                 guard ChatFiles.localFile(a) != nil else {
                     mark(o.nonce, waiting: false, failed: true)
-                    Toast.show("\(a.name.isBlank ? "A file" : a.name) is no longer on this phone.")
+                    Toast.show("\(a.name.isBlank ? "A file" : a.name) is no longer on this \(Device.noun).")
                     return
                 }
                 upload(a)
@@ -1011,16 +1217,16 @@ final class ChatModel {
             guard let self, let owner = self.owner else { return }
             defer { self.sending[o.nonce] = nil }
             var tries = 0
-            while !Task.isCancelled && owner == SessionStore.shared.current {
+            while !Task.isCancelled && owner == SessionStore.shared.owner {
                 do {
                     var e = Entry(try await self.api.post("\(self.base)/chat?account=\(owner.accountId.enc)", o.body))
-                    guard owner == SessionStore.shared.current else { return }
+                    guard owner == SessionStore.shared.owner else { return }
                     e.nonce = e.nonce ?? o.nonce
                     self.take(e)
                     self.kept()
                     return
                 } catch {
-                    if error is CancellationError || owner != SessionStore.shared.current { return }
+                    if error is CancellationError || owner != SessionStore.shared.owner { return }
                     let err = error as? ApiError ?? .unreachable
                     tries += 1
                     let soft = err.offline || err.status >= 500
@@ -1114,26 +1320,21 @@ final class ChatModel {
         if text.utf16.count > 40_000 { Toast.show("That message is too long (40,000 characters at most)."); return }
         endEdit()
         if text == e.text.trimmingCharacters(in: .whitespacesAndNewlines) { return }
-        // Shown at once, and put back if it did not go.
-        func show(_ words: String, _ edited: Bool) {
-            if let i = entries.firstIndex(where: { $0.id == id }) { entries[i].text = words; entries[i].edited = edited }
+        func show(_ m: ChatModel, _ words: String, _ edited: Bool) {
+            if let i = m.entries.firstIndex(where: { $0.id == id }) { m.entries[i].text = words; m.entries[i].edited = edited }
         }
-        show(text, true)
         Feel.tap()
-        Task {
-            do {
-                let got = Entry(try await api.patch("\(base)/chat/messages/\(code.enc)", .of(["text": text])))
-                if got.id == id { take(got) }
-            } catch {
-                show(e.text, e.edited)
-                Toast.show(error.saying)
-            }
+        let path = "\(base)/chat/messages/\(code.enc)"
+        change({ show($0, text, true) }, back: { show($0, e.text, e.edited) }) { m in
+            let got = Entry(try await m.api.patch(path, .of(["text": text])))
+            if got.id == id { m.take(got) }
         }
     }
 
     /// Out of the thread; a reply that quoted it says it is gone, as a thread read again would.
     private func drop(_ id: String) {
         entries.removeAll { $0.id == id }
+        pins.removeAll { $0.id == id }
         for i in entries.indices {
             if var r = entries[i].reply, r.id == id, !r.gone { r.text = ""; r.gone = true; entries[i].reply = r }
         }
@@ -1145,19 +1346,11 @@ final class ChatModel {
     /// Everyone with the chat open sees it (they hear `reaction`, as this phone does). What Beetle
     /// says when it will not (a message that has all the reactions it can hold) is shown.
     func react(_ e: Entry, _ r: ChatReact) {
-        // Shown at once, and put back if it did not go.
         let was = entries.first { $0.id == e.id }?.reactions ?? e.reactions
-        if let i = entries.firstIndex(where: { $0.id == e.id }) {
-            withAnimation(.snappy(duration: 0.2)) { entries[i].reactions = ChatActs.reacted(was, r) }
-        }
-        Task {
-            do {
-                let got = try await api.put("\(base)/chat/messages/\(e.id.enc)/reaction", ChatActs.body(r))
-                setReactions(e.id, got.list("reactions", Reaction.init))
-            } catch {
-                setReactions(e.id, was)
-                Toast.show(error.saying)
-            }
+        let path = "\(base)/chat/messages/\(e.id.enc)/reaction"
+        change({ m in withAnimation(.snappy(duration: 0.2)) { m.setReactions(e.id, ChatActs.reacted(was, r)) } }, back: { $0.setReactions(e.id, was) }) { m in
+            let got = try await m.api.put(path, ChatActs.body(r))
+            m.setReactions(e.id, got.list("reactions", Reaction.init))
         }
     }
 
@@ -1177,20 +1370,20 @@ final class ChatModel {
         let before = entries
         withAnimation(.snappy(duration: 0.25)) { list.forEach { drop($0.id) } }
         Task {
-            var problem: String?
+            var problem: Error?
             var back: [Entry] = []
             for e in list {
                 guard let code = e.code else { continue }
-                do { try await api.delete("\(base)/chat/messages/\(code.enc)") } catch {
+                do { try await Api.settling { try await api.delete("\(base)/chat/messages/\(code.enc)") } } catch {
                     // Gone already (deleted elsewhere): as asked.
                     if (error as? ApiError)?.status == 404 { continue }
-                    problem = problem ?? error.saying
+                    problem = problem ?? error
                     back.append(e)
                 }
             }
             if !back.isEmpty {
                 withAnimation(.snappy(duration: 0.25)) {
-                    for e in back where !entries.contains(where: { $0.id == e.id }) { insert(e) }
+                    for e in back where !entries.contains(where: { $0.id == e.id }) { insert(e); if e.pinned != nil { pins = Pins.took(e, pins) } }
                     // What answered one of them says so again.
                     for i in entries.indices {
                         if let r = entries[i].reply, back.contains(where: { $0.id == r.id }), let old = before.first(where: { $0.id == entries[i].id })?.reply { entries[i].reply = old }
@@ -1198,7 +1391,11 @@ final class ChatModel {
                 }
             }
             keep()
-            if let problem { Feel.warn(); Toast.show(problem) }
+            if let problem {
+                Feel.warn()
+                let ids = back.map(\.id)
+                Toast.show(problem.saying, again: (problem as? ApiError)?.soft == true ? { [weak self] in self?.remove(ids) } : nil)
+            }
         }
     }
 
@@ -1248,7 +1445,7 @@ final class ChatModel {
     /// it has its `ref` wherever it is (the composer, a message on its way) and a message that
     /// waited for it goes. A failed upload stays local and can be retried.
     private func upload(_ a: Attachment) {
-        guard let owner, owner == SessionStore.shared.current, let key = a.local, uploads[key] == nil, let file = ChatFiles.localFile(a) else { return }
+        guard let owner, owner == SessionStore.shared.owner, let key = a.local, uploads[key] == nil, let file = ChatFiles.localFile(a) else { return }
         let mime = a.mime ?? "application/octet-stream"
         let name = a.name.isBlank ? file.lastPathComponent : a.name
         let up = ChatUpload(size: Swift.max(0, a.size ?? 0))
@@ -1260,7 +1457,7 @@ final class ChatModel {
                 // A voice note says so (Beetle writes down its words as it takes it); a video says how big it is.
                 let about = a.voice ? "?voice=1&duration=\(a.duration)" : mime.hasPrefix("video/") ? await Self.videoAbout(file) : ""
                 try Task.checkCancellation()
-                guard owner == SessionStore.shared.current else { return }
+                guard owner == SessionStore.shared.owner else { return }
                 let route = "\(base)/chat/upload\(about)" + (about.isEmpty ? "?" : "&") + "account=\(owner.accountId.enc)"
                 let r = try await api.upload(route, mime: mime, name: name, file: file) { sent, all in
                     Task { @MainActor in up.told(sent: Int(sent), of: Int(all)) }
@@ -1275,7 +1472,7 @@ final class ChatModel {
             let stopped = Task.isCancelled || problem is CancellationError
             if uploads[key] === up { uploads[key] = nil }
             defer { if uploads.isEmpty && !syncing { releaseDraftHold() } }
-            guard owner == SessionStore.shared.current else { return }
+            guard owner == SessionStore.shared.owner else { return }
             if let got, !stopped { uploaded(key, got) } else if let problem, !stopped { notUploaded(key, problem) }
         }
     }
@@ -1300,8 +1497,8 @@ final class ChatModel {
     private func notUploaded(_ local: String, _ error: Error) {
         let err = error as? ApiError ?? .unreachable
         if attachments.contains(where: { $0.local == local && $0.ref == nil }) {
-            draftIssue = "Draft saved only on this phone"
-            if !err.offline { Toast.show("File kept on this phone. " + err.saying) }
+            draftIssue = "Draft saved only on this \(Device.noun)"
+            if !err.offline { Toast.show("File kept on this \(Device.noun). " + err.saying) }
         }
         // A message on its way with it: no connection, and it waits for one; else it did not go.
         let soft = err.offline || err.status >= 500
@@ -1363,7 +1560,7 @@ final class ChatModel {
 
     /// An interruption is a draft. Only the Send button moves a recording into the outbox.
     func voice(_ file: URL, durationMs: Int, send: Bool) {
-        guard owner == SessionStore.shared.current else { return }
+        guard owner == SessionStore.shared.owner else { return }
         var a = Attachment()
         a.kind = "audio"
         a.name = "voice-note.aac"
@@ -1441,10 +1638,11 @@ final class ChatModel {
         var out: [ChatCommand] = []
         let talk = !(problem != nil && entries.isEmpty)
         if silicon && !guest { out.append(ChatCommand(name: "new-session", icon: Ph.notePencil, hint: "Start fresh, keep messages")) }
-        out.append(ChatCommand(name: "call", icon: Ph.phone, hint: "Start a call"))
+        if Access.shared.offers("ring") { out.append(ChatCommand(name: "call", icon: Ph.phone, hint: "Start a call")) }
         if silicon && live != nil { out.append(ChatCommand(name: "stop", icon: Ph.stop, hint: "Stop the reply")) }
         if silicon && !guest && models().names.count > 1 { out.append(ChatCommand(name: "model", icon: Ph.brain, hint: "Change the model", words: true)) }
         if repo.features.gifs && talk { out.append(ChatCommand(name: "gif", icon: Ph.gif, hint: "Add a GIF", words: true)) }
+        if repo.features.stickers && talk { out.append(ChatCommand(name: "sticker", icon: Ph.sticker, hint: "Send a sticker")) }
         out.append(ChatCommand(name: "emoji", icon: Ph.smiley, hint: "Pick an emoji"))
         if talk { out.append(ChatCommand(name: "attach", icon: Ph.paperclip, hint: "Attach files")) }
         if talk { out.append(ChatCommand(name: "voice", icon: Ph.microphone, hint: "Record a voice note")) }
@@ -1471,31 +1669,108 @@ final class ChatModel {
             let all = commands()
             let first = all.filter { $0.name.hasPrefix(q) }
             let rest = all.filter { c in !first.contains(c) && c.name.split(separator: "-").contains { $0.hasPrefix(q) } }
-            show((first + rest).map { ChatSuggestion(kind: "command", id: $0.name, title: "/\($0.name)", detail: $0.hint, icon: $0.icon) })
+            // A "/" with nothing after it picks no row: Return sends it as typed.
+            show((first + rest).map { ChatSuggestion(kind: "command", id: $0.name, title: "/\($0.name)", detail: $0.hint, icon: $0.icon) }, for: "command", q, at: m.range(at: 1).location, none: q.isEmpty)
             return
         }
         guard let m = Self.at.first(before) else {
+            if !composing, let w = ChatEmojiWord.typing(before) {
+                show(emoji(for: w.name), for: "emoji", w.name, at: w.start)
+                fetchEmoji()
+                return
+            }
+            if ChatEmojiWord.begins(before) { fetchEmoji() }
+            shut = nil
             if !suggestions.isEmpty { suggestions = [] }
             return
         }
         let q = (before as NSString).substring(with: m.range(at: 2)).lowercased()
-        show(mentions(for: q))
+        let from = m.range(at: 2).location
+        show(mentions(for: q), for: "mention", q, at: from)
         looking?.cancel()
-        guard repo.features.people else { return }
         looking = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 180_000_000)
+            try? await Task.sleep(nanoseconds: 150_000_000)
             guard let self, !Task.isCancelled else { return }
-            let name = String(q.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false).last ?? Substring(q))
-            guard let j = try? await self.api.get("/api/people/search?q=\(name.enc)"), !Task.isCancelled else { return }
-            self.found = j.list("items", Who.init)
-            if self.beforeCaret.hasSuffix("@\(q)") || q.isEmpty, Self.at.test(self.beforeCaret) { self.show(self.mentions(for: q)) }
+            guard let list = await Mentions.shared.find(q), !Task.isCancelled else { return }
+            self.found = list
+            if self.beforeCaret.hasSuffix("@\(q)") || q.isEmpty, Self.at.test(self.beforeCaret) { self.show(self.mentions(for: q), for: "mention", q, at: from) }
         }
     }
 
-    /// The "/" or "@" list opening is felt, lightly, as a tick.
-    private func show(_ list: [ChatSuggestion]) {
+    /// The list opening is felt, lightly, as a tick. The same list shown again (more people found, say)
+    /// keeps its place.
+    private func show(_ all: [ChatSuggestion], for kind: String, _ q: String, at start: Int, none: Bool = false) {
+        let place = "\(kind):\(start)", of = "\(kind):\(q)"
+        if shut != place { shut = nil }
+        let list = shut == nil ? all : []
         if suggestions.isEmpty && !list.isEmpty { Feel.tick() }
+        let kept = of == listOf && !suggestions.isEmpty ? suggestionAt.flatMap { s in list.first { $0.id == s.id } } : nil
+        let at = kept ?? (none ? nil : list.first)
+        listOf = of
+        openedAt = place
         if suggestions != list { suggestions = list }
+        if suggestionAt != at { suggestionAt = at }
+    }
+    @ObservationIgnored private var openedAt = ""
+
+    /// A real keyboard's arrows, Return, Tab and Esc, while the list is open. False: not the list's.
+    func listKey(_ k: ChatListKey) -> Bool {
+        guard !suggestions.isEmpty else { return false }
+        if !keyed { keyed = true }
+        switch k {
+        case .up, .down:
+            let n = suggestions.count, by = k == .down ? 1 : -1
+            let i = suggestionAt.flatMap { suggestions.firstIndex(of: $0) }
+            suggestionAt = suggestions[i.map { ($0 + by + n) % n } ?? (by > 0 ? 0 : n - 1)]
+        case .take, .tab:
+            guard let s = suggestionAt, suggestions.contains(s) else {
+                if k == .tab { suggestions = []; return true }
+                return false
+            }
+            pick(s)
+        case .leave: suggestions = []
+        case .close:
+            shut = openedAt
+            suggestions = []
+        }
+        return true
+    }
+
+    // ---------- ":smile" ----------
+
+    /// The carbon's own that fit first, then everyone's.
+    private func emoji(for q: String) -> [ChatSuggestion] {
+        let store = ChatEmojiStore.shared
+        let own = store.named(q).map { ChatSuggestion(kind: "emoji", id: $0.emoji, title: $0.emoji, image: $0.image) }
+        let all = (store.set?.named(q) ?? []).map { ChatSuggestion(kind: "emoji", id: $0.emoji, title: ":\($0.name):") }
+        return Array((own + all).prefix(8))
+    }
+
+    /// ":smile:" written in full becomes the emoji at once. One of the carbon's own stays as written.
+    private func spelled() -> Bool {
+        guard let w = ChatEmojiWord.full(beforeCaret) else { return false }
+        let store = ChatEmojiStore.shared
+        guard let set = store.set else { fetchEmoji(); return false }
+        guard !store.own.contains(where: { $0.name.lowercased() == w.name }), let e = set.exact[w.name] else { return false }
+        write(e, from: w.start)
+        return true
+    }
+
+    /// In place of the word that began at `start`, up to the caret.
+    private func write(_ s: String, from start: Int) {
+        let ns = input as NSString, c = min(max(0, cursor), ns.length)
+        guard start <= c else { return }
+        setInput(ns.substring(to: start) + s + ns.substring(from: c), cursor: start + (s as NSString).length)
+        suggestions = []
+        saveDraft()
+    }
+
+    /// The list of emoji is read once, when the first of them is begun: then what was typed meanwhile is looked at.
+    private func fetchEmoji() {
+        Task { [weak self] in
+            guard await ChatEmojiStore.shared.warm(), let self, !self.composing else { return }
+            if !self.spelled(), ChatEmojiWord.typing(self.beforeCaret) != nil { self.suggest() }
+        }
     }
 
     private func mentions(for q: String) -> [ChatSuggestion] {
@@ -1510,7 +1785,7 @@ final class ChatModel {
         for it in repo.items where !it.isGroup && it.accountId != nil { put(it.who, replace: false) }
         return order.compactMap { pool[$0] }
             .filter { w in q.isEmpty || w.id.lowercased().contains(q) || w.label.lowercased().split(separator: " ").contains { $0.hasPrefix(q) } }
-            .prefix(8).map { ChatSuggestion(kind: "mention", id: $0.id, title: $0.label, detail: $0.id, who: $0) }
+            .prefix(40).map { ChatSuggestion(kind: "mention", id: $0.id, title: $0.label, detail: $0.id, who: $0) }
     }
 
     func pick(_ s: ChatSuggestion) {
@@ -1525,11 +1800,34 @@ final class ChatModel {
         }
         let ns = input as NSString
         let c = min(max(0, cursor), ns.length)
+        if s.kind == "emoji" {
+            guard let w = ChatEmojiWord.typing(beforeCaret) else { suggestions = []; return }
+            // A space already after it isn't doubled; the caret goes past it.
+            let spaced = c < ns.length && [" ", "\u{a0}"].contains(ns.substring(with: NSRange(location: c, length: 1)))
+            write(spaced ? s.id : "\(s.id) ", from: w.start)
+            if spaced { setInput(input, cursor: cursor + 1) }
+            return
+        }
         let start = (ns.substring(to: c) as NSString).range(of: "@", options: .backwards).location
         guard start != NSNotFound else { return }
         setInput(ns.substring(to: start) + "@\(s.id) " + ns.substring(from: c), cursor: start + (s.id as NSString).length + 2)
         suggestions = []
         saveDraft()
+    }
+
+    /// Who wrote a message.
+    func sender(_ e: Entry) -> Who {
+        if e.mine { return repo.me?.account?.who ?? Who(name: "You") }
+        if silicon && e.role == "silicon" { return who }
+        guard let from = e.from else { return Who(name: "Someone") }
+        return name(from.id) ?? from
+    }
+
+    /// Ids named in the messages here that nobody here has a name for: their saved names are asked for.
+    func nameMentions() {
+        var ids = Set<String>()
+        for e in entries.suffix(400) + pins { for id in Mentions.ids(in: e.text) where name(id) == nil { ids.insert(id) } }
+        if !ids.isEmpty { Mentions.shared.resolve(ids) }
     }
 
     /// Who an id is, for a mention chip: the chat's people, this silicon, the list, or the carbon.
@@ -1539,7 +1837,7 @@ final class ChatModel {
         if let it = repo.items.first(where: { $0.accountId == id }) { return it.who }
         if let w = found.first(where: { $0.id == id }) { return w }
         if let a = repo.me?.account, a.id == id { return a.who }
-        return nil
+        return Mentions.shared.who(id)
     }
 
     /// A silicon's stream also carries, to its custodian, the turns of its other sessions (its own
@@ -1548,6 +1846,13 @@ final class ChatModel {
     nonisolated static func elsewhere(_ ev: JSON) -> Bool { ev.type.hasPrefix("turn.") && (ev.so("carbon") ?? "").isEmpty }
 
     static func nonce() -> String { "ios-" + UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased().prefix(20) }
+}
+
+/// A message to go to: its id, and the message itself for when the thread can't be read back that far.
+struct ChatGoal: Hashable {
+    var id: String
+    var entry: Entry?
+    var stamp = UUID()
 }
 
 /// The thread of each chat as it was last read, kept on this phone (never in a backup, gone at

@@ -404,7 +404,7 @@ struct LogsScreen: View {
                             Text(m.waiting.count == 1 ? "1 new line" : "\(m.waiting.count) new lines").type(Txt.small.color(.white))
                         }
                         .padding(.horizontal, 12).frame(height: 32)
-                        .background(Ui.ink, in: Capsule())
+                        .background(Ui.ink, in: Shapes.avatar)
                     }
                     .buttonStyle(RoundPress())
                     .padding(.bottom, 12)

@@ -2,15 +2,15 @@ import SwiftUI
 import UIKit
 import WebKit
 
-// The sheet Beetle opens things in: a file's preview, Briefcase, a Write document, a Calc sheet, a
-// Present deck. What is inside is Beetle's viewer page (`/open/`) in a web view; the bar above it
+// The sheet Beetle opens things in: a file's preview, Briefcase, a Write document, a Calc sheet.
+// What is inside is Beetle's viewer page (`/open/`) in a web view; the bar above it
 // is the phone's own, drawn from what the page says of itself (docs/open-natively.md in the
 // server's folder, "For the phone apps").
 
 @MainActor
 @Observable
-final class OpenSheetModel: NSObject, WKNavigationDelegate, WKUIDelegate {
-    let what: OpenWhat
+final class OpenSheetModel: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
+    private(set) var what: OpenWhat
     private(set) var bar = OpenMessage.Bar()
     /// The page has not said what it shows yet.
     private(set) var loading = true
@@ -21,9 +21,13 @@ final class OpenSheetModel: NSObject, WKNavigationDelegate, WKUIDelegate {
     @ObservationIgnored let web: WKWebView
     @ObservationIgnored weak var host: UIViewController?
     @ObservationIgnored var onPicked: ((String, String) -> Void)?
+    /// How the carbon signs in again (a test says so without the browser).
+    @ObservationIgnored var signIn: () async -> Void = { await SignInFlow.shared.again() }
     @ObservationIgnored private let base = Beetle.api.base
     @ObservationIgnored private var tickets = 0
     @ObservationIgnored private var closed = false
+    /// Files the web view itself is bringing down (one the page made), and where each goes.
+    @ObservationIgnored private var coming: [WKDownload: URL] = [:]
 
     /// The script handler is held strongly by the web view: this keeps the sheet from holding itself.
     private final class Ear: NSObject, WKScriptMessageHandler {
@@ -40,6 +44,8 @@ final class OpenSheetModel: NSObject, WKNavigationDelegate, WKUIDelegate {
         // Beetle never finds another account's cookie here (it would refuse the ticket).
         cfg.websiteDataStore = .nonPersistent()
         cfg.allowsInlineMediaPlayback = true
+        // A deck is presented over the whole screen.
+        cfg.preferences.isElementFullscreenEnabled = true
         let ear = Ear()
         cfg.userContentController.add(ear, name: "beetleOpen")
         web = WKWebView(frame: .zero, configuration: cfg)
@@ -94,6 +100,25 @@ final class OpenSheetModel: NSObject, WKNavigationDelegate, WKUIDelegate {
         ended()
     }
 
+    /// The carbon signed in again, and the session this page came with is ended: the same document
+    /// comes back under the new one. What the page keeps of unsaved words stays in it.
+    func again() {
+        guard !closed else { return }
+        what = what.again(showing: bar.web)
+        tickets = 0
+        loading = true
+        Task {
+            // Beetle refuses a ticket to a page that is signed in as something else already.
+            await Self.leave(web.configuration.websiteDataStore.httpCookieStore)
+            if !closed { load() }
+        }
+    }
+
+    /// Takes the page's own sign-in to Beetle away, and nothing else of what it keeps.
+    static func leave(_ store: WKHTTPCookieStore) async {
+        for c in await store.allCookies() where c.name == "beetle_sid" { await store.deleteCookie(c) }
+    }
+
     /// The sheet is gone (closed here, or swiped away).
     func ended() {
         guard !closed else { return }
@@ -131,10 +156,13 @@ final class OpenSheetModel: NSObject, WKNavigationDelegate, WKUIDelegate {
     fileprivate func received(_ message: WKScriptMessage) {
         // Only the viewer page itself is listened to: a frame inside it (where a file a person
         // opened is drawn, with no origin) reaches this handler too, and is nobody.
-        let from = message.frameInfo
-        let origin = "\(from.securityOrigin.protocol)://\(from.securityOrigin.host)\(from.securityOrigin.port == 0 ? "" : ":\(from.securityOrigin.port)")"
-        guard from.isMainFrame, OpenLinks.sameOrigin(URL(string: origin), base: base), let m = OpenMessage(message.body) else { return }
+        guard message.frameInfo.isMainFrame, here(message.frameInfo.securityOrigin), let m = OpenMessage(message.body) else { return }
         heard(m)
+    }
+
+    /// It is this Beetle's own page (a frame with no origin has neither scheme nor host).
+    private func here(_ o: WKSecurityOrigin) -> Bool {
+        OpenLinks.sameOrigin(URL(string: "\(o.protocol)://\(o.host)\(o.port == 0 ? "" : ":\(o.port)")"), base: base)
     }
 
     private func heard(_ m: OpenMessage) {
@@ -160,6 +188,13 @@ final class OpenSheetModel: NSObject, WKNavigationDelegate, WKUIDelegate {
             }
             Open.link(link.url)
         case .changed: Task { await Beetle.repo.loadHome() }
+        case .signin:
+            // Every sheet comes back by itself once it is done (AppHooks.again).
+            Task {
+                await signIn()
+                let flow = SignInFlow.shared
+                if let problem = flow.problem, !closed { flow.problem = nil; say(problem) }
+            }
         case .close: close()
         }
     }
@@ -187,15 +222,46 @@ final class OpenSheetModel: NSObject, WKNavigationDelegate, WKUIDelegate {
         Task {
             defer { saving = false }
             do {
-                let file = address.lowercased().hasPrefix("blob:") ? try await fromPage(address, name: name) : try await fromBeetle(address, name: name)
-                guard !closed, let host else { return }
-                let share = UIActivityViewController(activityItems: [file], applicationActivities: nil)
-                anchor(share)
-                host.present(share, animated: true)
+                hand(address.lowercased().hasPrefix("blob:") ? try await fromPage(address, name: name) : try await fromBeetle(address, name: name))
             } catch {
                 if !closed { say((error as? ApiError)?.saying ?? "That file can’t be downloaded right now.") }
             }
         }
+    }
+
+    private func hand(_ file: URL) {
+        guard !closed, let host else { return }
+        let share = UIActivityViewController(activityItems: [file], applicationActivities: nil)
+        anchor(share)
+        host.present(share, animated: true)
+    }
+
+    // A file one of the suite's front ends made and saves with a link of its own (Write's recordings).
+    func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
+        download.delegate = self
+        saving = true
+    }
+
+    func download(_ download: WKDownload, decideDestinationUsing response: URLResponse, suggestedFilename: String, completionHandler: @escaping @MainActor (URL?) -> Void) {
+        if closed || (response as? HTTPURLResponse).map({ $0.statusCode >= 400 }) == true {
+            saving = false
+            if !closed { say("That file can’t be downloaded right now.") }
+            completionHandler(nil)
+            return
+        }
+        let to = ChatFiles.place(named: suggestedFilename.isEmpty ? "file" : suggestedFilename)
+        coming[download] = to
+        completionHandler(to)
+    }
+
+    func downloadDidFinish(_ download: WKDownload) {
+        saving = false
+        if let file = coming.removeValue(forKey: download) { hand(file) }
+    }
+
+    func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
+        saving = false
+        if coming.removeValue(forKey: download) != nil, !closed { say("That file can’t be downloaded right now.") }
     }
 
     private func fromBeetle(_ address: String, name: String) async throws -> URL {
@@ -235,9 +301,9 @@ final class OpenSheetModel: NSObject, WKNavigationDelegate, WKUIDelegate {
             Task { @MainActor in
                 Sharing.shared.hold(SharedItems(text: link), key: nil)
                 self.ended()
-                let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-                scenes.flatMap(\.windows).first(where: \.isKeyWindow)?.rootViewController?.dismiss(animated: true)
+                Windows.keyWindow?.rootViewController?.dismiss(animated: true)
                 Beetle.nav.go(.shareTo)
+                Windows.bring()
             }
         })
         a.addAction(UIAlertAction(title: "Share…", style: .default) { _ in
@@ -257,9 +323,13 @@ final class OpenSheetModel: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
         let url = action.request.url
+        if action.shouldPerformDownload {
+            decisionHandler(OpenGate.saves(url, base: base) ? .download : .cancel)
+            return
+        }
         // A window of its own is never opened here: what would have been one is the browser's.
         guard let frame = action.targetFrame else {
-            if OpenGate.of(url, main: true, base: base) != .refuse, let url, url.scheme?.lowercased() != "about" { UIApplication.shared.open(url) }
+            if OpenGate.of(url, main: true, base: base) != .refuse, let url, url.scheme?.lowercased() != "about" { UIApplication.shared.open(OpenGate.window(url, web: bar.web, base: base)) }
             decisionHandler(.cancel)
             return
         }
@@ -270,6 +340,12 @@ final class OpenSheetModel: NSObject, WKNavigationDelegate, WKUIDelegate {
             decisionHandler(.cancel)
         case .refuse: decisionHandler(.cancel)
         }
+    }
+
+    /// The microphone, for a recording put into a document (iOS asks the carbon itself, the first time):
+    /// only for this Beetle's own page, never for the frame a file is drawn in. No camera.
+    func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin, initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType, decisionHandler: @escaping @MainActor (WKPermissionDecision) -> Void) {
+        decisionHandler(type == .microphone && here(origin) ? .grant : .deny)
     }
 
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? { nil }
@@ -447,13 +523,24 @@ final class OpenSheetHost: UIHostingController<OpenSheetView>, UIGestureRecogniz
 
 @MainActor
 enum OpenSheet {
+    /// The sheets that are up (one may be over another: a link inside a document).
+    private static let up = NSHashTable<OpenSheetModel>.weakObjects()
+
+    /// Signed in again as the same carbon: every open document goes on under the new session.
+    static func again() { for m in up.allObjects { m.again() } }
+    /// Signed out: nothing of the carbon's stays open.
+    static func close() { for m in up.allObjects { m.close() } }
+
     /// Brings the sheet up over whatever is in front. `picked`: told the Briefcase file chosen
     /// (its link and name), when the sheet was opened to choose one.
     static func show(_ what: OpenWhat, picked: ((String, String) -> Void)? = nil) {
+        // In an app this sign-in can't use: its website, or signing in again, with nothing fetched first.
+        if case .link(let link) = what, let url = URL(string: link), !Access.shared.opens(url) { Access.shared.link(url); return }
         guard let top = Open.top() else { return }
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         let model = OpenSheetModel(what: what)
         model.onPicked = picked
+        up.add(model)
         top.present(OpenSheetHost(model: model), animated: true)
         model.load()
     }

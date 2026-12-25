@@ -60,12 +60,11 @@ export const config = {
   // Where carbons get the iPhone and iPad app (TestFlight or the App Store), once it is out: silicons
   // are given it next to the Android link. Unset: only the Android link is given.
   iosUrl: /^https:\/\//.test(env.BEETLE_IOS_URL || '') ? env.BEETLE_IOS_URL : '',
-  // The map asked for places of a kind near a phone (OpenStreetMap's Overpass); BEETLE_PLACES=off asks none.
   // The maps asked for places near a phone (OpenStreetMap's Overpass), the next when one does not
   // answer: BEETLE_PLACES_URL takes one or several, comma-separated; BEETLE_PLACES=off asks none.
   placesUrls: env.BEETLE_PLACES === 'off' ? [] : (() => {
     const given = String(env.BEETLE_PLACES_URL || '').split(',').map((u) => u.trim()).filter((u) => /^https?:\/\//.test(u));
-    return given.length ? given : ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
+    return given.length ? given : ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
   })(),
   // OpenStreetMap's place search, asked when none of those maps answers. BEETLE_PLACES_SEARCH_URL
   // names another, or `off`.
@@ -85,7 +84,7 @@ export const config = {
   helper: env.BEETLE_HOME_HELPER || '/usr/local/libexec/beetle/beetle-home',
   sandboxPython: env.BEETLE_SANDBOX_PYTHON || '/usr/bin/python3',
 
-  // Carbons allowed to use this host, e.g. "c:shubham,c:ana". Empty: the first carbon to sign in
+  // Carbons allowed to use this host, e.g. "c:ana,c:bo". Empty: the first carbon to sign in
   // claims the host, and adds others from Host settings.
   // BEETLE_OPEN=1: any carbon who signs in may make a Home and silicons here, not only the owners.
   open: env.BEETLE_OPEN === '1',

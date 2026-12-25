@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.widget.Toast
-import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -33,7 +32,9 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -44,6 +45,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.teamofsilicons.beetle.conv.ShareIntake
@@ -55,6 +58,7 @@ import com.teamofsilicons.beetle.notify.SyncWorker
 import com.teamofsilicons.beetle.data.long
 import com.teamofsilicons.beetle.data.str
 import kotlinx.serialization.json.JsonObject
+import com.teamofsilicons.beetle.notify.FrontWindow
 import com.teamofsilicons.beetle.ui.AccessPrompt
 import com.teamofsilicons.beetle.ui.BeetleTheme
 import com.teamofsilicons.beetle.ui.Button
@@ -76,23 +80,31 @@ import com.teamofsilicons.beetle.ui.Screen
 import com.teamofsilicons.beetle.ui.SettingsScreen
 import com.teamofsilicons.beetle.ui.SignInFlow
 import com.teamofsilicons.beetle.ui.SignInScreen
+import com.teamofsilicons.beetle.update.Release
+import com.teamofsilicons.beetle.update.Updater
+import com.teamofsilicons.beetle.update.releaseOf
 import com.teamofsilicons.beetle.ui.Ui
 import com.teamofsilicons.beetle.ui.UsageScreen
 import com.teamofsilicons.beetle.ui.chat.ChatScreen
 import kotlinx.coroutines.launch
 
-internal fun availableUpdate(release: JsonObject, installed: Int): String? {
-    if ((release.long("versionCode") ?: 0) <= installed) return null
-    return release.str("versionName")?.takeIf { it.isNotBlank() && it.length <= 32 }
-}
 
 /** What the app's one window keeps across turning the phone: where the carbon is, and signing in. */
 class RootModel : ViewModel() {
     // "Send to…" left in any way (back, a notification's chat opened over it) with no chat picked: what waited there is turned down.
     val nav = Nav().apply { onGone = { if (it == Screen.ShareTo) Sharing.left() } }
-    var update by mutableStateOf<String?>(null)
+    var update by mutableStateOf<Release?>(null)
+        private set
     private var checkedAt = -1L
-    private var dismissed: String? = null
+    private var dismissed: Long? = null
+
+    init {
+        // A Beetle that was itself updated may bring a newer app: looked at once, not an hour later.
+        viewModelScope.launch {
+            var was: String? = null
+            Beetle.api.build.collect { now -> if (was != null && now != null && now != was) { checkedAt = -1; checkUpdate() }; if (now != null) was = now }
+        }
+    }
 
     fun checkUpdate() {
         val now = SystemClock.elapsedRealtime()
@@ -101,11 +113,13 @@ class RootModel : ViewModel() {
         viewModelScope.launch {
             val release = runCatching { Beetle.api.get("/android/version.json") }.getOrNull() as? JsonObject
             if (release == null) { checkedAt = -1; return@launch }
-            update = availableUpdate(release, BuildConfig.VERSION_CODE)?.takeUnless { it == dismissed }
+            val newer = releaseOf(release, BuildConfig.VERSION_CODE)
+            if (newer == null) Updater.tidy(Beetle.app)
+            update = newer?.takeUnless { it.code == dismissed }
         }
     }
 
-    fun dismissUpdate() { dismissed = update; update = null }
+    fun dismissUpdate() { dismissed = update?.code; update = null }
 
     var signingIn by mutableStateOf(false)
     var problem by mutableStateOf<String?>(null)
@@ -119,11 +133,11 @@ class RootModel : ViewModel() {
     /** Android's steps for the parts of the phone (permissions and the like), walked from this window. */
     val setup = PhoneSetup()
 
-    /** "Allow", tapped in the notification of what a silicon asked to use: Beetle hears, then Android is asked for what is missing. */
-    fun allow(request: String) {
+    /** "Allow", tapped in the notification of what a silicon asked to use ([shown]): Beetle hears, then Android is asked for what is missing. */
+    fun allow(request: String, shown: List<String>? = null) {
         allowing = request
         viewModelScope.launch {
-            val caps = Beetle.phone.answerRequest(request, "allow") { said -> Toast.makeText(Beetle.app, said, Toast.LENGTH_LONG).show() }
+            val caps = Beetle.phone.answerRequest(request, "allow", shown) { said -> Toast.makeText(Beetle.app, said, Toast.LENGTH_LONG).show() }
             allowing = null
             if (!caps.isNullOrEmpty()) setup.run(caps)
         }
@@ -193,7 +207,7 @@ class RootModel : ViewModel() {
     }
 }
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FrontWindow() {
     private val model: RootModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -224,12 +238,24 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         model.checkUpdate()
-        // What a silicon asks to use shows in this window while it is up, not as a notification.
         Beetle.phone.inApp = true
+    }
+
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        Beetle.here.touch()
+    }
+
+    // Android lets an app read the clipboard only while its window has the carbon's attention.
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        Beetle.phone.inFront = hasFocus
+        if (hasFocus && Beetle.repo.signedIn) Beetle.scope.launch { Beetle.phone.here() }
     }
 
     override fun onStop() {
         super.onStop()
+        Beetle.phone.inFront = false
         Beetle.phone.inApp = false
         // What the list says as Beetle leaves the screen: the look in the background tells only of what is newer.
         SyncWorker.remember()
@@ -264,13 +290,14 @@ class MainActivity : ComponentActivity() {
         if (intent != null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
             intent.getStringExtra(ACCESS)?.let { id ->
                 // Allow goes on from here; a tap on the notification itself shows the request (AccessPrompt).
-                if (intent.getBooleanExtra(ALLOW, false)) model.allow(id) else Beetle.scope.launch { Beetle.phone.sync() }
+                if (intent.getBooleanExtra(ALLOW, false)) model.allow(id, intent.getStringArrayListExtra(CAPS)?.ifEmpty { null }) else Beetle.scope.launch { Beetle.phone.sync() }
             }
             intent.getStringArrayListExtra(SETUP)?.let { Beetle.phone.owedDone(); model.setup.run(it) }
         }
         val screen = when (intent?.getStringExtra(SCREEN)) {
             "usage" -> Screen.Usage
             "settings" -> Screen.Settings
+            "devices" -> Screen.Devices
             else -> null
         }
         if (screen != null) {
@@ -283,12 +310,13 @@ class MainActivity : ComponentActivity() {
         const val SCREEN = "screen"
         private const val ACCESS = "access"
         private const val ALLOW = "allow"
+        private const val CAPS = "caps"
         private const val SETUP = "setup"
 
-        /** Opens Beetle at what a silicon asked to use (the request [id]); with [allow], as allowed already. */
-        fun accessIntent(context: Context, id: String, allow: Boolean): Intent = Intent(context, MainActivity::class.java)
+        /** Opens Beetle at what a silicon asked to use (the request [id]); with [allow], as allowed already: the parts shown, [caps]. */
+        fun accessIntent(context: Context, id: String, allow: Boolean, caps: List<String> = emptyList()): Intent = Intent(context, MainActivity::class.java)
             .setAction("com.teamofsilicons.beetle.ACCESS.$id" + if (allow) ".allow" else "")
-            .putExtra(ACCESS, id).putExtra(ALLOW, allow)
+            .putExtra(ACCESS, id).putExtra(ALLOW, allow).putStringArrayListExtra(CAPS, ArrayList(caps))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
 
         /** Opens Beetle and asks Android for what [caps] still need on this phone. */
@@ -366,9 +394,18 @@ private fun Root(m: RootModel) {
             throw e
         }
     }
+    // A tablet or an unfolded phone has room for both: the chats stay on the left, what is open is beside them.
+    val across = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+    val wide = across >= 640
     SharedTransitionLayout {
         CompositionLocalProvider(LocalShared provides this, LocalPhoneSetup provides m.setup) {
+            androidx.compose.foundation.layout.Row(Modifier.fillMaxSize().background(Ui.background)) {
+            if (wide) {
+                Box(Modifier.width(if (across >= 900) 360.dp else 288.dp)) { ChatsScreen(nav, beside = true) }
+                Box(Modifier.fillMaxHeight().width(1.dp).background(Ui.borderSubtle))
+            }
             transition.AnimatedContent(
+                modifier = Modifier.weight(1f).clipToBounds(),
                 transitionSpec = {
                     val from = nav.stack.indexOf(initialState)
                     val to = nav.stack.indexOf(targetState)
@@ -381,7 +418,7 @@ private fun Root(m: RootModel) {
             ) { screen ->
                 CompositionLocalProvider(LocalPage provides this) {
                     when (screen) {
-                        Screen.Chats -> ChatsScreen(nav)
+                        Screen.Chats -> if (wide) Box(Modifier.fillMaxSize().background(Ui.canvas), contentAlignment = Alignment.Center) { Empty(Ph.ChatCircle, "Pick a chat") } else ChatsScreen(nav)
                         is Screen.Chat -> ChatScreen(screen.key, nav)
                         Screen.NewChat -> NewChatScreen(nav)
                         Screen.NewGroup -> NewChatScreen(nav, group = true)
@@ -389,9 +426,14 @@ private fun Root(m: RootModel) {
                         Screen.Usage -> UsageScreen(nav)
                         Screen.Settings -> SettingsScreen(nav)
                         Screen.PhoneTools -> PhoneToolsScreen(nav)
+                        Screen.Devices -> com.teamofsilicons.beetle.ui.DevicesScreen(nav)
+                        is Screen.Device -> com.teamofsilicons.beetle.ui.DeviceScreen(screen.id, nav)
+                        is Screen.Terminal -> com.teamofsilicons.beetle.ui.TerminalScreen(screen.id, nav)
+                        is Screen.DeviceLog -> com.teamofsilicons.beetle.ui.DeviceLogScreen(screen.id, nav)
                         Screen.HomeSetup -> HomeSetupScreen(onLater = { nav.back() }, onDone = { nav.back() })
                         is Screen.Info -> InfoScreen(screen.key, nav)
                         is Screen.Minds -> com.teamofsilicons.beetle.ui.MindsScreen(screen.handle, nav)
+                        is Screen.Prompts -> com.teamofsilicons.beetle.ui.PromptsScreen(screen.handle, nav)
                         is Screen.SiliconApps -> com.teamofsilicons.beetle.ui.SiliconAppsScreen(screen.handle, nav)
                         is Screen.Facts -> com.teamofsilicons.beetle.ui.FactsScreen(screen.handle, nav)
                         is Screen.Logs -> com.teamofsilicons.beetle.ui.LogsScreen(screen.handle, nav)
@@ -399,8 +441,11 @@ private fun Root(m: RootModel) {
                     }
                 }
             }
+            }
         }
     }
-    // Over whatever page is open: what a silicon asks to use.
+    // Over whatever page is open: what a silicon asks to use, and a call of theirs sent to this phone.
     AccessPrompt(m.setup, answering = m.allowing)
+    com.teamofsilicons.beetle.call.OfferPrompt()
+    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.BottomCenter) { com.teamofsilicons.beetle.ui.ToldBar() }
 }

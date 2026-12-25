@@ -1,51 +1,27 @@
 #!/usr/bin/env node
-// beetle-interface: a silicon's hands on its own tab in Beetle.
+// beetle-interface: a silicon's hands on its chats in Beetle, and on a carbon's phone and computer.
 //
 // It signs in with the login Beetle put in the silicon's folder when it was deployed, so it only
-// ever changes that silicon's tab, for that silicon's carbon. One file, no dependencies: it runs
+// ever reaches what that silicon may: its chats, its groups, what a carbon allowed. No dependencies: it runs
 // on node or bun, and `bun build --compile` makes the store's native binaries from it.
 const fs = require('node:fs');
 const path = require('node:path');
+const computer = require('./computer.js');
+const parts = require('./phone-parts.js');
+const tab = require('./interface.js');
 
-const VERSION = '0.5.0';
+const VERSION = '0.6.0';
 const APP_ID = 'beetle-interface';
 
-const HELP = `beetle-interface ${VERSION}: change your own tab in your carbon's Beetle interface
-
-  beetle-interface docs                         the full guide: slots, parts, the script API, examples
-  beetle-interface show [--json]                what your tab is made of right now
-  beetle-interface whoami                       who you are here, and whose tab you are changing
-
-Add and change
-  beetle-interface block put ID [--slot SLOT] [--title T] [--order N] (FILE | - | --text HTML)
-  beetle-interface block rm ID                  take a block away
-  beetle-interface block ls
-  beetle-interface css  (set|append) (FILE | - | --text CSS)      restyle anything
-  beetle-interface js   (set|append) (FILE | - | --text JS)       scripts; they can use window.beetle
-  beetle-interface head (set|append) (FILE | - | --text HTML)     fonts, meta, libraries
-  beetle-interface theme set NAME=VALUE ...     accent=#ff6b35 bg=#fffaf5 radius=4px font='Georgia, serif'
-  beetle-interface title TEXT                   the name shown at the top of your tab
-  beetle-interface page set (FILE | -)          replace the whole tab with your own page
-
-Remove and undo
-  beetle-interface hide PART ...                header avatar status model call settings activity composer messages
-  beetle-interface unhide PART ...
-  beetle-interface theme reset | title reset | page reset | css set --text '' | js set --text ''
-  beetle-interface reset                        back to the tab as Beetle makes it
-
-Talk and remember
-  beetle-interface say TEXT                     put a message from you in the chat, unprompted
-  beetle-interface toast TEXT                   a brief notice on their screen
-  beetle-interface storage get [KEY]            values your tab's scripts and you share
-  beetle-interface storage set KEY VALUE        VALUE is JSON, or plain text
-  beetle-interface storage rm KEY
-
+const HELP = `beetle-interface ${VERSION}: change how your chats look and what they can do in Beetle, for one carbon or a whole group
+${tab.HELP}
 Their phone (the Beetle app for Android, iPhone and iPad: notifications, questions, photos, alarms, places,
 reminders, widgets; on an iPhone or iPad also a Live Activity on the lock screen)
   beetle-interface phone                        whether they have the app, and what you may do with it
   beetle-interface phone devices --carbon c:ID  list their device IDs, names and types
   Add --carbon c:ID --device ID to any phone command to use or request access on just that device.
-  beetle-interface phone access                 what you may use: notify, location, bluetooth, wifi, triggers, widgets
+  beetle-interface phone access                 what you may use: notify, location, bluetooth, wifi, triggers, widgets, and
+                    where their phone has them: calendar, reminders, contacts, health, photos, media, clipboard, device, sensors, apps
   beetle-interface phone request PART... [--why REASON]   ask them for parts you may not use yet (or for a phone
                     setting that is off); they answer with a tap on their phone or in Beetle, and you hear back
   beetle-interface phone notify TITLE [--text T] [--link URL]       a notification on their phone
@@ -62,6 +38,7 @@ reminders, widgets; on an iPhone or iPad also a Live Activity on the lock screen
                     | --at WHEN | --daily HH:MM [--days mon,fri]
                     | --bluetooth DEVICE [--disconnect] | --wifi NETWORK [--disconnect])
                     [--title T] [--text T] [--label L] [--once] [--silent]
+${parts.RULES}
                     KIND: a kind of place, wherever they are: "flower shop", "pharmacy", "ATM", a name
                           ("Starbucks"); fires within M metres of any (400: walking distance), and not
                           again for MIN minutes (180). --tags names the map's own (shop=florist)
@@ -70,6 +47,7 @@ reminders, widgets; on an iPhone or iPad also a Live Activity on the lock screen
                     NETWORK: a Wi-Fi network's name, or part of it (home, the office)
   beetle-interface phone rules rm ID
   beetle-interface phone events                 what their phone told Beetle lately
+${parts.HELP}
   beetle-interface phone widgets                your widgets, and the Beetle widgets on their home screens (spots)
   beetle-interface phone widget set ID (FILE | - | --title T [--note T] [--icon NAME] [--tone COLOUR]
                     [--value V | --countdown WHEN] [--label L] [--progress 0.6] [--progress-label L]
@@ -89,8 +67,8 @@ reminders, widgets; on an iPhone or iPad also a Live Activity on the lock screen
                                                   --alert lights their screen up with the change
   beetle-interface phone live end ID [--title T] [--value V] [--label L] [--note T] [--keep 10m]
                                                   end it; with words, those are its last (kept 5 min unless --keep)
-
-Options: --carbon c:ID (defaults to your custodian)   --device ID (phone only)   --json   -h, --help   -V, --version
+${computer.HELP}
+Options: --carbon c:ID (your custodian when you name nobody)   --group g:ID   --device ID (phone and computer)   --json   -h, --help   -V, --version
 Slots:   header-left header-right banner sidebar above-messages below-messages above-composer composer-actions footer overlay
 `;
 
@@ -115,7 +93,7 @@ function findLogin() {
     tried.push(file);
     try {
       const login = JSON.parse(fs.readFileSync(file, 'utf8'));
-      if (login.token && login.url) return login;
+      if (login.token && login.url) return { ...login, file };
     } catch { /* keep looking */ }
   }
   return null;
@@ -125,18 +103,26 @@ function parse(argv) {
   const flags = {};
   const words = [];
   const takesValue = new Set(['slot', 'title', 'order', 'text', 'carbon', 'device', 'link', 'lat', 'lng', 'radius', 'place', 'at', 'daily', 'days', 'tz', 'label', 'options', 'bluetooth', 'wifi', 'why', 'timer', 'near', 'within', 'tags', 'again', 'spot',
-    'note', 'icon', 'tone', 'value', 'countdown', 'progress', 'progress-label', 'row', 'check', 'done', 'button', 'alert', 'keep']);
+    'note', 'icon', 'tone', 'value', 'countdown', 'progress', 'progress-label', 'row', 'check', 'done', 'button', 'alert', 'keep', ...computer.VALUES]);
   // Given again and again, in order: a widget's rows (and tick boxes) and buttons.
   const many = new Set(['row', 'check', 'done', 'button']);
   flags.list = [];
+  flags.given = [];                          // what a rule on their phone waits for, as it was written
+  const phones = () => words[0] === 'phone';
+  // --open, --on, -m… are the chat commands' own: a phone or computer command keeps its words as they are.
+  const ours = () => !['phone', 'computer'].includes(words[0]);
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
+    // After "--" everything is as it stands: a command for their computer, flags and all.
+    if (a === '--') { flags.exact = argv.slice(i + 1); words.push(...flags.exact); break; }
     if (a === '-h') flags.help = true;
     else if (a === '-V') flags.version = true;
+    else if (tab.SHORT[a] && ours()) { i += 1; flags[tab.SHORT[a]] = argv[i] ?? ''; }
     else if (a.startsWith('--')) {
       const [k, inline] = a.slice(2).split(/=(.*)/s);
       let v = inline;
-      if (v === undefined && takesValue.has(k)) { i += 1; v = argv[i] ?? ''; }
+      if (v === undefined && (takesValue.has(k) || (tab.VALUES.includes(k) && ours()) || (parts.VALUES.includes(k) && phones()))) { i += 1; v = argv[i] ?? ''; }
+      if (parts.CONDITIONS.has(k) && phones()) flags.given.push([k, v === undefined ? true : v]);
       if (many.has(k) && v !== undefined) flags.list.push([k, v]);
       else flags[k] = v === undefined ? true : v;
     } else words.push(a);
@@ -162,7 +148,8 @@ async function main() {
   if (!cmd || flags.help || cmd === 'help') return process.stdout.write(HELP);
 
   if (flags.carbon === '' || flags.device === '') fail('Give an ID after --carbon or --device.');
-  if (flags.device && cmd !== 'phone') fail('--device only applies to phone commands.');
+  if (flags.device && !['phone', 'computer'].includes(cmd)) fail('--device only applies to phone and computer commands.');
+  if (flags.group && ['phone', 'computer'].includes(cmd)) fail(`A group has no ${cmd}.`, 'Say whose with --carbon c:ID.');
   const login = findLogin();
 
   // The two commands every Silicon app answers, so the runtime and Silicon Apps can read its state.
@@ -204,109 +191,13 @@ async function main() {
     return data;
   }
   const done = (data, line) => console.log(flags.json ? JSON.stringify(data) : line);
-  const tab = (d) => `their tab is updated (version ${d.version}, ${d.carbon})`;
 
+  if (tab.COMMANDS.includes(cmd)) return tab.run({ cmd, sub, args: rest, flags, login, fail, readContent });
   switch (cmd) {
-    case 'docs': {
-      const d = await call('GET', '/docs');
-      return process.stdout.write(d.text || HELP);
-    }
-    case 'whoami': {
-      const d = await call('GET', '/whoami');
-      return done(d, `${d.silicon} (${d.name}). You change the tab of: ${d.carbons.join(', ')}`);
-    }
-    case 'show': {
-      const d = await call('GET', '/custom');
-      if (flags.json) return console.log(JSON.stringify(d, null, 1));
-      const size = (s) => (s ? `${s.length} characters` : 'empty');
-      return console.log([
-        `version   ${d.version}${d.updatedAt ? `, changed ${d.updatedAt}` : ' (as Beetle makes it)'}`,
-        `title     ${d.title || '(your name)'}`,
-        `theme     ${Object.entries(d.theme).map(([k, v]) => `${k}=${v}`).join('  ') || '(default)'}`,
-        `hidden    ${d.hidden.join(', ') || '(nothing)'}`,
-        `blocks    ${d.blocks.map((b) => `${b.id} in ${b.slot}`).join(', ') || '(none)'}`,
-        `css       ${size(d.css)}`,
-        `js        ${size(d.js)}`,
-        `head      ${size(d.head)}`,
-        `page      ${d.page ? `replaced (${d.page.length} characters)` : 'Beetle’s own'}`,
-        `storage   ${Object.keys(d.storage).join(', ') || '(empty)'}`,
-        '', 'See the parts in full with --json.',
-      ].join('\n'));
-    }
-    case 'css': case 'js': case 'head': {
-      if (!['set', 'append'].includes(sub)) fail(`Say set or append: beetle-interface ${cmd} set FILE`);
-      const d = await call('PUT', `/custom/${cmd}`, { content: readContent(flags, rest[0]), mode: sub });
-      return done(d, `${cmd} ${sub === 'set' ? 'set' : 'added to'}; ${tab(d)}`);
-    }
-    case 'page': {
-      if (sub === 'reset') return done(await call('PUT', '/custom/page', { content: '' }), 'Back to Beetle’s own page.');
-      if (sub !== 'set') fail('Say set or reset: beetle-interface page set FILE');
-      const d = await call('PUT', '/custom/page', { content: readContent(flags, rest[0]) });
-      return done(d, `Your page replaces the tab; ${tab(d)}`);
-    }
-    case 'block': {
-      if (sub === 'ls') {
-        const d = await call('GET', '/custom');
-        return done(d.blocks, d.blocks.map((b) => `${b.id.padEnd(20)} ${b.slot.padEnd(18)} ${b.html.length} characters${b.title ? `  "${b.title}"` : ''}`).join('\n') || 'No blocks.');
-      }
-      const id = rest[0];
-      if (!id) fail('Which block? Give its id.');
-      if (sub === 'rm') return done(await call('DELETE', `/blocks/${encodeURIComponent(id)}`), `Block ${id} removed.`);
-      if (sub !== 'put') fail('Say put, rm or ls: beetle-interface block put notes --slot sidebar FILE');
-      const body = { html: readContent(flags, rest[1]), slot: flags.slot || 'sidebar', title: flags.title || '', order: Number(flags.order) || 0 };
-      const d = await call('PUT', `/blocks/${encodeURIComponent(id)}`, body);
-      return done(d, `Block ${id} is in ${body.slot}; ${tab(d)}`);
-    }
-    case 'hide': case 'unhide': {
-      const parts = [sub, ...rest].filter(Boolean);
-      if (!parts.length) fail('Which parts? e.g. beetle-interface hide call model');
-      const d = await call('PUT', '/hidden', cmd === 'hide' ? { add: parts } : { remove: parts });
-      return done(d, `${cmd === 'hide' ? 'Hidden' : 'Showing again'}: ${parts.join(', ')}; ${tab(d)}`);
-    }
-    case 'theme': {
-      if (sub === 'reset') return done(await call('PUT', '/theme', { values: {}, replace: true }), 'Theme back to Beetle’s own.');
-      if (sub !== 'set' || !rest.length) fail('Say what to set: beetle-interface theme set accent=#ff6b35 radius=4px');
-      const values = {};
-      for (const pair of rest) {
-        const at = pair.indexOf('=');
-        if (at < 1) fail(`"${pair}" is not NAME=VALUE.`);
-        values[pair.slice(0, at)] = pair.slice(at + 1);
-      }
-      const d = await call('PUT', '/theme', { values });
-      return done(d, `Theme changed; ${tab(d)}`);
-    }
-    case 'title': {
-      const text = sub === 'reset' ? '' : [sub, ...rest].filter(Boolean).join(' ');
-      const d = await call('PUT', '/title', { title: text });
-      return done(d, text ? `Your tab is titled "${text}".` : 'Title back to your name.');
-    }
-    case 'reset':
-      return done(await call('DELETE', '/custom'), 'Your tab is back to the way Beetle makes it. Its storage is kept.');
-    case 'say': {
-      const text = typeof flags.text === 'string' ? flags.text : [sub, ...rest].filter(Boolean).join(' ') || readContent(flags, '-');
-      return done(await call('POST', '/say', { text }), 'Said in the chat.');
-    }
-    case 'toast': {
-      const text = [sub, ...rest].filter(Boolean).join(' ');
-      if (!text) fail('What should the notice say?');
-      return done(await call('POST', '/toast', { text }), 'Shown.');
-    }
-    case 'storage': {
-      if (sub === 'get' || !sub) {
-        const d = await call('GET', '/storage');
-        const v = rest[0] ? d.storage[rest[0]] : d.storage;
-        return console.log(v === undefined ? '' : typeof v === 'string' && !flags.json ? v : JSON.stringify(v, null, 1));
-      }
-      if (!rest[0]) fail('Which key?');
-      if (sub === 'rm') return done(await call('PUT', `/storage/${encodeURIComponent(rest[0])}`, { value: null }), `Removed ${rest[0]}.`);
-      if (sub !== 'set') fail('Say get, set or rm.');
-      const raw = rest.length > 1 ? rest.slice(1).join(' ') : readContent(flags, '-');
-      let value;
-      try { value = JSON.parse(raw); } catch { value = raw; }
-      return done(await call('PUT', `/storage/${encodeURIComponent(rest[0])}`, { value }), `Stored ${rest[0]}.`);
-    }
     case 'phone':
       return phone(sub, rest);
+    case 'computer':
+      return computer.run({ what: sub, args: rest, flags, login, fail, readContent });
     default:
       return fail(`There is no "${cmd}" command.`, 'beetle-interface --help lists them.');
   }
@@ -328,7 +219,9 @@ async function main() {
       .reduce(([left, out], [unit, name]) => { const k = Math.floor(left / unit); return [left - k * unit, k ? [...out, `${k} ${name}`] : out]; }, [seconds, []])[1].join(' ');
     const ruleText = (r) => {
       const w = r.when || {};
-      const on = w.kind === 'place' ? `when they ${w.event === 'exit' ? 'leave' : 'reach'} ${w.place}`
+      const old = ['place', 'near', 'bluetooth', 'wifi', 'time'].includes(w.kind) && !w.beside;
+      const on = !old && r.says ? `${r.says[0].toLowerCase()}${r.says.slice(1)}${w.again ? `, at most every ${w.again} min` : ''}`
+        : w.kind === 'place' ? `when they ${w.event === 'exit' ? 'leave' : 'reach'} ${w.place}`
         : w.kind === 'near' ? `when they are within ${w.within} m of any “${w.what}”${w.tags?.length ? ` (${w.tags.join(', ')})` : ''}, at most every ${w.again} min`
         : w.kind === 'bluetooth' ? `when their phone ${w.event === 'disconnect' ? 'disconnects from' : 'connects to'} ${w.device}`
         : w.kind === 'wifi' ? `when their phone ${w.event === 'disconnect' ? 'leaves the Wi-Fi network' : 'joins the Wi-Fi network'} ${w.network}`
@@ -362,7 +255,7 @@ async function main() {
     };
     const warn = (d) => { if (d.warning && !flags.json) process.stderr.write(`Note: ${d.warning}\n`); return d; };
     // What this silicon may use of their phone, a line for each part.
-    const PARTS = { notify: 'Notifications', location: 'Location', bluetooth: 'Bluetooth', wifi: 'Wi-Fi', triggers: 'Triggers', widgets: 'Widgets' };
+    const PARTS = { notify: 'Notifications', location: 'Location', bluetooth: 'Bluetooth', wifi: 'Wi-Fi', triggers: 'Triggers', widgets: 'Widgets', ...parts.PARTS };
     const selector = (flags.carbon ? ' --carbon ' + flags.carbon : '') + (flags.device ? ' --device ' + flags.device : '');
     const accessLines = (access) => Object.entries(PARTS).filter(([k]) => access?.[k]).map(([k, label]) => {
       const a = access[k];
@@ -373,6 +266,12 @@ async function main() {
               : `not yet: beetle-interface phone${selector} request ${k} --why "…"`;
       return `  ${label.padEnd(14)} ${said}`;
     });
+    if (await parts.run({ what, args, flags, call, done, fail })) return undefined;
+    if (what === 'signals') {
+      const d = await call('GET', '/phone');
+      if (d.select_device) return done(d, deviceList(d));
+      return done({ carbon: d.carbon, devices: (d.devices || []).map((p) => ({ id: p.id, name: p.name, signals: p.signals || {} })) }, d.installed ? parts.signalLines(d) : `${d.carbon} doesn’t have Beetle on a phone yet.`);
+    }
     if (what === 'devices' || what === 'access') {
       const d = await call('GET', '/phone');
       if (what === 'devices' || d.select_device) return done({ carbon: d.carbon, devices: d.devices }, d.installed ? deviceList(d) : `${d.carbon} has no active devices.`);
@@ -381,7 +280,7 @@ async function main() {
       return console.log([`What you may use of ${d.carbon}’s phone:`, ...accessLines(d.access)].join('\n'));
     }
     if (what === 'request') {
-      if (!args.length) fail('Ask for what? e.g. beetle-interface phone request location triggers --why "to remind you when you get home"', 'Parts: notify, location, bluetooth, wifi, triggers, widgets.');
+      if (!args.length) fail('Ask for what? e.g. beetle-interface phone request location triggers --why "to remind you when you get home"', `Parts: ${Object.keys(PARTS).join(', ')}.`);
       const d = await call('POST', '/phone/requests', { caps: args, why: typeof flags.why === 'string' ? flags.why : '' });
       return done(d, d.note || 'Asked.');
     }
@@ -473,14 +372,7 @@ async function main() {
         return done(await call('DELETE', `/phone/rules/${encodeURIComponent(ruleId)}`), `Rule ${ruleId} removed.`);
       }
       if (act !== 'add') fail('Say add or rm: beetle-interface phone rules add --place office --title "Meeting at 12"');
-      let when;
-      if (typeof flags.place === 'string') when = { kind: 'place', place: flags.place, event: flags.leave ? 'exit' : 'enter' };
-      else if (typeof flags.near === 'string') when = { kind: 'near', what: flags.near, ...(typeof flags.within === 'string' ? { within: Number(flags.within) } : {}), ...(typeof flags.again === 'string' ? { again: Number(flags.again) } : {}), ...(typeof flags.tags === 'string' ? { tags: flags.tags.split(',') } : {}) };
-      else if (typeof flags.at === 'string') when = { kind: 'time', at: flags.at, ...(flags.tz ? { tz: flags.tz } : {}) };
-      else if (typeof flags.daily === 'string') when = { kind: 'time', time: flags.daily, days: typeof flags.days === 'string' ? flags.days.split(',') : [], ...(flags.tz ? { tz: flags.tz } : {}) };
-      else if (typeof flags.bluetooth === 'string') when = { kind: 'bluetooth', device: flags.bluetooth, event: flags.disconnect ? 'disconnect' : 'connect' };
-      else if (typeof flags.wifi === 'string') when = { kind: 'wifi', network: flags.wifi, event: flags.disconnect ? 'disconnect' : 'connect' };
-      else fail('When should it fire? --place NAME [--leave], --near KIND [--within M], --at WHEN, --daily HH:MM [--days mon,tue], --bluetooth DEVICE [--disconnect], or --wifi NETWORK [--disconnect]');
+      const when = parts.whenFrom(flags.given, flags, fail);
       const body = {
         when, label: typeof flags.label === 'string' ? flags.label : '',
         notify: { title: typeof flags.title === 'string' ? flags.title : '', text: typeof flags.text === 'string' ? flags.text : '' },
@@ -493,7 +385,8 @@ async function main() {
       const d = await call('GET', '/phone/events');
       const why = (e) => (e.place ? ` (${e.event === 'exit' ? 'left' : 'reached'} ${e.place})` : e.near ? ` (near ${e.near.name}${e.near.meters != null ? `, ${e.near.meters} m` : ''})` : e.device ? ` (${e.event === 'disconnect' ? 'disconnected from' : 'connected to'} ${e.device})` : e.network ? ` (${e.event === 'disconnect' ? 'left' : 'joined'} Wi-Fi ${e.network})` : '');
       const line = (e) => `${e.at}  ${e.source ? `${e.carbon || d.carbon} · ${deviceName(e.source)}  ` : ''}${e.kind === 'place' ? `${e.event === 'exit' ? 'left' : 'reached'} ${e.place}`
-        : e.kind === 'rule' ? `rule ${e.rule} fired${why(e)}`
+        : e.kind === 'rule' ? `rule ${e.rule} fired${e.says ? ` (${e.says}${e.near ? `: ${e.near.name}` : ''})` : why(e)}`
+        : e.kind === 'action' ? `${e.part} ${e.action.replace(/_/g, ' ')}: ${e.state}`
           : e.kind === 'location' ? `said where it is${e.found ? '' : ' (no fix)'}`
           : e.kind === 'wifi' ? `${e.event === 'disconnect' ? 'left' : 'joined'} Wi-Fi ${e.network || ''}`
             : e.kind === 'answer' ? (e.dismissed ? `${e.answer} swiped away` : `${e.answer} answered: ${e.choice}`)

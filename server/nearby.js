@@ -62,6 +62,14 @@ const KINDS = [
   [/shoe/, ['shop=shoes']],
   [/jewel/, ['shop=jewelry']],
   [/library/, ['amenity=library']],
+  [/\briver\b/, ['waterway=river', 'water=river']],
+  [/\b(stream|creek|brook)\b/, ['waterway=stream']],
+  [/\bcanal\b/, ['waterway=canal']],
+  [/\b(lake|pond|reservoir|waterfront)\b|^water$/, ['natural=water']],
+  [/\bbeach\b/, ['natural=beach']],
+  [/\b(sea|ocean|coast|shore)\b/, ['natural=coastline']],
+  [/\b(forest|woods)\b/, ['natural=wood', 'landuse=forest']],
+  [/play ?ground/, ['leisure=playground']],
   [/school/, ['amenity=school']],
 ];
 
@@ -77,6 +85,17 @@ export function tagsOf(v) {
   return [...new Set(list)];
 }
 
+// "Next to a river": what has to be beside the place, and how near to it, in metres.
+export function besideOf(v) {
+  const w = typeof v === 'string' ? { what: v } : v && typeof v === 'object' ? v : {};
+  const what = typeof w.what === 'string' ? w.what.trim().slice(0, 60) : '';
+  if (!what) throw bad('Beside what? A kind of place in a few words.', 'Like "beside": { "what": "river", "within": 100 }.');
+  const within = w.within === undefined || w.within === null || w.within === '' ? 100 : Number(w.within);
+  if (!(within >= 10 && within <= 1000)) throw bad('Beside is from 10 to 1000 metres.');
+  const tags = tagsOf(w.tags);
+  return { what, within: Math.round(within), ...(tags.length ? { tags } : {}) };
+}
+
 // What to ask the map for: the tags named, else the kinds its words match; and the words as a name.
 export function wanted(when) {
   const words = String(when.what || '').toLowerCase().trim();
@@ -89,13 +108,23 @@ export function wanted(when) {
 const quote = (s) => s.replace(/[\\"]/g, '\\$&');
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-export function queryFor(when, lat, lng, radius) {
+// Everything that matches, within reach of the spot: the map's own words for it.
+function parts(when, lat, lng, radius) {
   const { tags, name } = wanted(when);
   const around = `(around:${Math.round(radius)},${lat.toFixed(3)},${lng.toFixed(3)})`;
-  const parts = tags.map((t) => { const [k, v] = t.split('='); return `nwr${around}["${quote(k)}"="${quote(v)}"];`; });
-  if (name) parts.push(`nwr${around}["name"~"${quote(escapeRe(name))}",i];`);
-  if (!parts.length) return null;
-  return `[out:json][timeout:12];(${parts.join('')});out center tags 80;`;
+  const list = tags.map((t) => { const [k, v] = t.split('='); return `nwr${around}["${quote(k)}"="${quote(v)}"];`; });
+  if (name) list.push(`nwr${around}["name"~"${quote(escapeRe(name))}",i];`);
+  return list.join('');
+}
+export function queryFor(when, lat, lng, radius) {
+  const main = parts(when, lat, lng, radius);
+  if (!main) return null;
+  if (!when.beside) return `[out:json][timeout:12];(${main});out center tags 80;`;
+  // A river is a line, not a spot: the map itself measures from each place to all of it.
+  const by = wanted(when.beside);
+  const beside = parts(by.tags.length ? { what: '', tags: by.tags } : when.beside, lat, lng, radius + when.beside.within);
+  if (!beside) return null;
+  return `[out:json][timeout:12];(${beside})->.b;(${main})->.a;nwr.a(around.b:${when.beside.within});out center tags 80;`;
 }
 
 const metres = (a, b, c, d) => {
@@ -109,19 +138,28 @@ const cache = new Map();                   // what was asked -> { at, list }
 const KEEP = 6 * 3600000;
 
 // The places that match, nearest first: [{ name, lat, lng, meters }]. Throws when the map can't be asked.
-// The public maps are often busy: each is asked in turn, the one that last answered first.
+// The public maps are often busy: each is asked in turn, the one that last answered first. A busy one
+// says no at once, or nothing at all, and often has room a moment later: all are asked again, twice at
+// most, while there is time. An answer takes about a second, so a silent one is not waited for long at first.
 // When none answers they are left alone for ten minutes (the search below is asked meanwhile).
+const BUSY = new Set([0, 502, 503, 504]);
 let good = 0;
 let restUntil = 0;
 async function ask(q) {
   const urls = config.placesUrls;
   let said = 'nothing';
   if (Date.now() < restUntil) throw new Error('the map was busy a moment ago');
-  for (let i = 0; i < urls.length; i += 1) {
-    const at = (good + i) % urls.length;
-    const r = await api(urls[at], { method: 'POST', form: { data: q }, timeout: 10000, headers: { 'User-Agent': 'Beetle (a Silicon Interface)' } });
-    if (r.ok && Array.isArray(r.data?.elements)) { good = at; return r; }
-    said = r.status || said;
+  const until = Date.now() + 20000;
+  for (let round = 0, busy = true; busy && round < 3; round += 1) {
+    if (round) await new Promise((done) => { setTimeout(done, round * 1500); });
+    busy = false;
+    for (let i = 0; i < urls.length && until - Date.now() > 1000; i += 1) {
+      const at = (good + i) % urls.length;
+      const r = await api(urls[at], { method: 'POST', form: { data: q }, timeout: Math.min(round ? 8000 : 4000, until - Date.now()), headers: { 'User-Agent': 'Beetle (a Silicon Interface)' } });
+      if (r.ok && Array.isArray(r.data?.elements)) { good = at; return r; }
+      busy ||= BUSY.has(r.status);
+      said = r.status || said;
+    }
   }
   if (config.placesSearchUrl) restUntil = Date.now() + 600000;
   throw new Error(`the map answered ${said}`);
@@ -165,7 +203,8 @@ export async function find(when, lat, lng, radius = 2000) {
   if (!list) {
     let r;
     try { r = await ask(q); } catch (e) {
-      if (!config.placesSearchUrl) throw e;
+      // The place search knows spots, not where a river runs: that waits until a map answers.
+      if (!config.placesSearchUrl || when.beside) throw e;
       r = await search(when, lat, lng, radius);
     }
     const seen = new Set();

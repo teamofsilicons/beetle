@@ -1,13 +1,13 @@
 import SwiftUI
 
-/// A one-to-one chat that listed itself: someone who uses this Beetle wrote first. Until the carbon
-/// keeps it ("Continue chat"), removes it ("Remove from Beetle") or writes in it, its item says
-/// `request` and the open chat shows a bar above the composer (web/tab/tab.js renderRequest).
+/// A one-to-one chat someone started who isn't in the carbon's contacts. Until the carbon accepts it,
+/// declines it or writes in it, its item says `request` and the open chat shows a bar above the
+/// composer (web/tab/tab.js renderRequest).
 enum ChatAsked {
     /// Whether the bar shows: only ever on a chat with one person.
     static func shows(_ item: RailItem?) -> Bool {
         guard let item else { return false }
-        return item.request && item.kind == "carbon"
+        return item.request && !item.isGroup
     }
 
     /// What the list's news does to the open chat `key`: its item as it is now (`rail`), and
@@ -31,7 +31,7 @@ enum ChatAsked {
         return item
     }
 
-    /// Beetle's answer to "Continue chat" is the item, no longer a request; an answer that is not
+    /// Beetle's answer to "Accept" is the item, no longer a request; an answer that is not
     /// an item leaves the one held, kept.
     static func kept(_ answer: JSON, was: RailItem) -> RailItem {
         if answer.isObject, answer.s("key") == was.key { return RailItem(answer) }
@@ -52,12 +52,12 @@ struct ChatAskedBar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             (Text(verbatim: name).font(Font(Fonts.allo(13, 600))).foregroundStyle(Ui.ink)
-                + Text(" wrote to you on Beetle").font(Font(Fonts.allo(13, 400))).foregroundStyle(Ui.textMuted))
+                + Text(" isn’t in your contacts").font(Font(Fonts.allo(13, 400))).foregroundStyle(Ui.textMuted))
                 .lineLimit(2)
                 .padding(.horizontal, 2)
             HStack(spacing: 8) {
-                Btn("Remove from Beetle", look: .secondary, stretch: true, action: onRemove)
-                Btn("Continue chat", look: .primary, stretch: true, action: onKeep)
+                Btn("Decline", look: .secondary, stretch: true, action: onRemove)
+                Btn("Accept", look: .primary, stretch: true, action: onKeep)
             }
             .disabled(busy)
             .opacity(busy ? 0.6 : 1)

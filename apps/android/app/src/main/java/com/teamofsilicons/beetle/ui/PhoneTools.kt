@@ -41,7 +41,10 @@ import java.time.format.DateTimeFormatter
 
 /** A rule in a few words: "When you reach office", "When a flower shop is a short walk away", "When the phone connects to Honda", "When the phone joins Home 5G", "Weekdays at 08:30", "12 Dec at 12:00". */
 fun ruleWords(r: Rule): String {
+    // Beetle's own sentence, when it sent one: "Near a flower shop that is next to a river and between 15:00 and 16:00".
+    r.says?.takeIf { it.isNotBlank() }?.let { return it }
     val w = r.whenOf
+    if (w.group != null) return "Several things at once"
     if (w.kind == "place") return (if (w.event == "exit") "When you leave " else "When you reach ") + (w.place ?: "a place")
     if (w.kind == "near") return "When ${com.teamofsilicons.beetle.phone.Near.a(w.what ?: "place of a kind")} is a short walk away"
     if (w.kind == "bluetooth") return (if (w.event == "disconnect") "When the phone disconnects from " else "When the phone connects to ") + (w.device ?: "a device")
@@ -87,7 +90,7 @@ fun PhoneToolsScreen(nav: Nav) {
     val hasBluetooth = can.hasBluetooth
 
     Column(Modifier.fillMaxSize().background(Ui.canvas)) {
-        TopBar("Phone tools", onBack = { nav.back() })
+        TopBar(if (state.devices.isEmpty()) "Devices" else "Android’s settings and places", onBack = { nav.back() })
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp).navigationBarsPadding()) {
             Text(
                 // Not "each asks first": what a phone gives any app without asking is open to them from the start.
@@ -151,7 +154,7 @@ fun PhoneToolsScreen(nav: Nav) {
             }
 
             // Part by part: who has it, in a few words; a tap opens its list.
-            if (state.caps.isNotEmpty()) {
+            if (state.caps.isNotEmpty() && state.devices.isEmpty()) {
                 SectionLabel("What your silicons may use")
                 Card {
                     state.caps.forEachIndexed { i, c ->
@@ -188,28 +191,13 @@ fun PhoneToolsScreen(nav: Nav) {
                 }
             }
 
-            SectionLabel("Rules")
+            SectionLabel("Triggers")
             Card {
-                if (state.rules.isEmpty()) ListRow("No rules yet", detail = "Ask a silicon: “remind me about my meeting when I reach the office”", icon = Ph.Lightning, divider = false)
-                state.rules.forEachIndexed { i, r ->
-                    val who = state.silicons.firstOrNull { it.id == r.silicon || it.handle == r.handle }
-                    ListRow(
-                        r.label.ifBlank { r.notify?.title ?: ruleWords(r) },
-                        detail = listOfNotNull(ruleWords(r), who?.name?.ifBlank { null }).joinToString(" · "),
-                        icon = when (r.whenOf.kind) { "place", "near" -> Ph.MapPin; "bluetooth" -> Ph.Bluetooth; "wifi" -> Ph.WifiHigh; else -> Ph.Clock },
-                        divider = i < state.rules.size - 1,
-                        trailing = {
-                            androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                Toggle(!r.paused, { on -> scope.launch { Beetle.phone.pauseRule(r.id, !on) } })
-                                Spacer(Modifier.width(4.dp))
-                                IconButton(Ph.Trash, { scope.launch { Beetle.phone.removeRule(r.id) } }, tint = Ui.textMuted, size = 36.dp, label = "Remove")
-                            }
-                        },
-                    )
-                }
+                if (state.rules.isEmpty()) ListRow("No triggers yet", detail = "Ask a silicon: “remind me about my meeting when I reach the office”", icon = Ph.Lightning, divider = false)
+                state.rules.forEachIndexed { i, r -> RuleRow(r, state, last = i == state.rules.size - 1) }
             }
             Text(
-                "Silicons set these with beetle-interface phone. Rules work offline too: what they show appears on time, and silicons hear of it once the phone is back online.",
+                "They work offline too: what they show appears on time, and silicons hear of it once the phone is back online.",
                 style = Type.tiny, modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 10.dp),
             )
             Spacer(Modifier.height(32.dp))
@@ -223,6 +211,27 @@ fun PhoneToolsScreen(nav: Nav) {
             naming = false
         }
     }
+}
+
+/** A trigger: whose it is, what it waits for as one sentence, on or paused, and gone with the bin. */
+@Composable
+fun RuleRow(r: Rule, state: com.teamofsilicons.beetle.data.PhoneState, last: Boolean) {
+    val scope = rememberCoroutineScope()
+    val who = r.who ?: state.silicons.firstOrNull { it.id == r.silicon || it.handle == r.handle }?.who
+    ListRow(
+        r.title?.ifBlank { null } ?: r.label.ifBlank { r.notify?.title ?: ruleWords(r) },
+        detail = ruleWords(r),
+        leading = who?.let { { Avatar(it, size = 34.dp) } },
+        icon = if (who != null) null else when (r.whenOf.kind) { "place", "near" -> Ph.MapPin; "bluetooth" -> Ph.Bluetooth; "wifi" -> Ph.WifiHigh; else -> Ph.Clock },
+        divider = !last,
+        trailing = {
+            androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Toggle(!r.paused, { on -> scope.launch { Beetle.phone.pauseRule(r.id, !on) } })
+                Spacer(Modifier.width(4.dp))
+                IconButton(Ph.Trash, { scope.launch { Beetle.phone.removeRule(r.id) } }, tint = Ui.textMuted, size = 36.dp, label = "Remove")
+            }
+        },
+    )
 }
 
 @Composable

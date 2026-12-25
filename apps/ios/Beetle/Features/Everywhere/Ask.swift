@@ -320,8 +320,7 @@ final class AskPresenter: NSObject, UISheetPresentationControllerDelegate {
     }
 
     private static func scene() -> UIWindowScene? {
-        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        return scenes.first { $0.activationState == .foregroundActive } ?? scenes.first { $0.activationState == .foregroundInactive }
+        Windows.inUse.flatMap { Windows.shows($0.activationState) ? $0 : nil }
     }
 
     private func show(in scene: UIWindowScene) {
@@ -412,7 +411,7 @@ final class AskPresenter: NSObject, UISheetPresentationControllerDelegate {
         window?.isHidden = true
         window = nil
         // The app's own window takes the keyboard again.
-        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows).first { !$0.isHidden && $0.windowLevel == .normal }?.makeKey()
+        Windows.inUse?.windows.first { !$0.isHidden && $0.windowLevel == .normal }?.makeKey()
     }
 }
 
@@ -477,8 +476,8 @@ struct AskSheetView: View {
                             let on = item.key == model.key
                             Button { model.pick(item) } label: {
                                 Avatar(item.who, size: 32)
+                                    .overlay { AvatarRim(out: 2).stroke(on ? Ui.accent : .clear, lineWidth: 2) }
                                     .padding(3)
-                                    .overlay { Shapes.avatar.strokeBorder(on ? Ui.accent : .clear, lineWidth: 2) }
                                     .scaleEffect(on ? 1 : 0.92)
                                     .opacity(on ? 1 : 0.7)
                             }
@@ -558,11 +557,20 @@ private struct AskListening: View {
     }
 }
 
+/// A chip that darkens under the finger, in its own shape.
+private struct ChipPress: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.background(configuration.isPressed ? Ui.pressed : .clear, in: Shapes.control)
+    }
+}
+
 /// Words from somewhere else: what to ask about them, in one tap or in the carbon's own words.
 private struct AskAbout: View {
     var model: AskModel
     @State private var words = ""
-    @FocusState private var typing: Bool
+    @State private var box = ChatFocus()
+
+    private func send() { if !words.isBlank, !model.sending { model.ask(words) } }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -582,23 +590,24 @@ private struct AskAbout: View {
                                 .overlay { Shapes.control.strokeBorder(Ui.border, lineWidth: 1) }
                                 .contentShape(Rectangle())
                         }
-                        .buttonStyle(RoundPress())
+                        .buttonStyle(ChipPress())
                     }
                 }
                 .padding(.horizontal, 16)
             }
             .padding(.vertical, 10)
             .disabled(model.sending)
-            HStack(spacing: 8) {
-                TextField("", text: $words, prompt: Text("Ask about this…").foregroundColor(Ui.faint), axis: .vertical)
-                    .font(Txt.bubble.font).foregroundStyle(Ui.ink).lineLimit(1...4)
-                    .focused($typing)
-                    .padding(.horizontal, 14).padding(.vertical, 10)
-                    .background(Ui.muted, in: Squircle(20))
-                IconBtn(Ph.arrowUp, "Send", tint: .white, size: 40, background: words.isBlank ? Ui.faint : Ui.accent) {
-                    model.ask(words)
+            HStack(alignment: .bottom, spacing: 6) {
+                ZStack(alignment: .leading) {
+                    if words.isEmpty { Text("Ask about this…").type(Txt.bubble.color(Ui.faint)).lineLimit(1).allowsHitTesting(false).accessibilityHidden(true) }
+                    ChatInput(text: words, cursor: (words as NSString).length, rev: 0, lines: 4, focus: box, onEdit: { words = $0.text }, onSend: send)
                 }
-                .disabled(words.isBlank || model.sending)
+                .frame(minHeight: ChatBox.side)
+                .padding(.horizontal, 14)
+                .background(Ui.muted, in: ChatBox.shape)
+                .clipShape(ChatBox.shape)
+                ChatBoxButton(icon: Ph.arrowUp, label: "Send", tint: .white, fill: words.isBlank ? Ui.faint : Ui.accent, action: send)
+                    .disabled(words.isBlank || model.sending)
             }
             .padding(.horizontal, 14).padding(.bottom, 12)
         }

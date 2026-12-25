@@ -6,6 +6,7 @@ import * as open from './open.js';
 import * as auth from './auth.js';
 import * as briefcase from './briefcase.js';
 import * as suite from './suite.js';
+import * as apps from './access.js';
 import { HttpError, bad, readRaw } from './util.js';
 
 const linkOf = (q) => {
@@ -14,6 +15,11 @@ const linkOf = (q) => {
   return u;
 };
 
+// A file's stamp (open.js stamp()), when the address carries one.
+const versionOf = (q) => (/^[\w-]{10}$/.test(q.v || '') ? q.v : '');
+// Entries as the page gets them: a file's address in the viewer carries its stamp (`v`).
+const stamped = (session, list) => list.map((e) => (e.type === 'folder' ? e : { ...e, v: open.stamp(session, e) }));
+
 export default function register(on) {
   // ---------- what a link is ----------
   // The card for one link: see open.js card(). `quick=1`: from the link alone, asking no service.
@@ -21,20 +27,22 @@ export default function register(on) {
   // Where each service lives, and what this sign-in can open: the page tells links apart itself.
   on('GET', '/api/open/sites', async ({ session, origin }) => ({
     sites: open.sitesFor(origin),
+    // What this sign-in was asked and allowed (access.js); nothing is asked of the apps here.
+    access: Object.fromEntries(['briefcase', 'write', 'calc', 'present'].map((app) => [app, apps.granted(session, app)])),
     briefcase: await briefcase.available(session),
     write: await suite.available(session, 'write'), calc: await suite.available(session, 'calc'), present: await suite.available(session, 'present'),
   }));
 
   // ---------- a file's bytes ----------
   // A Briefcase file or a file on the web, for the viewer. Never a page: see open.js serve().
-  on('GET', '/api/open/file', ({ session, query, req, res, origin }) => open.serve(session, linkOf(query), req, res, { origin, download: query.download === '1', local: config.dev && process.env.BEETLE_OPEN_LOCAL === '1' }), { raw: true });
+  on('GET', '/api/open/file', ({ session, query, req, res, origin }) => open.serve(session, linkOf(query), req, res, { origin, download: query.download === '1', version: versionOf(query), local: config.dev && process.env.BEETLE_OPEN_LOCAL === '1' }), { raw: true });
 
   // What a Briefcase file's card shows before it is opened: a small picture, or how its text
   // begins (open.js thumb(), peek()). Asked for when the card is looked at, and kept by whoever asked.
-  on('GET', '/api/open/thumb', ({ session, query, res, origin }) => open.thumb(session, linkOf(query), res, { origin }), { raw: true });
+  on('GET', '/api/open/thumb', ({ session, query, res, origin }) => open.thumb(session, linkOf(query), res, { origin, version: versionOf(query) }), { raw: true });
   on('GET', '/api/open/peek', async ({ session, query, res, origin }) => {
     const body = JSON.stringify(await open.peek(session, linkOf(query), { origin }));
-    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, max-age=86400' });
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': query.v ? 'private, max-age=2592000, immutable' : 'private, max-age=86400', Vary: 'Cookie' });
     res.end(body);
   }, { raw: true });
 
@@ -44,16 +52,17 @@ export default function register(on) {
     const c = open.understand(linkOf(query), origin);
     if (c.kind !== 'briefcase') throw bad('That is not a Briefcase address.');
     const entry = await briefcase.stat(session, c);
-    if (entry.type !== 'folder') return { entry, signedIn: await briefcase.available(session) };
-    return { entry, ...(await briefcase.list(session, entry, c, String(query.cursor || ''))), signedIn: await briefcase.available(session) };
+    if (entry.type !== 'folder') return { entry: stamped(session, [entry])[0], signedIn: await briefcase.available(session) };
+    const held = await briefcase.list(session, entry, c, String(query.cursor || ''));
+    return { entry, ...held, items: stamped(session, held.items), signedIn: await briefcase.available(session) };
   });
   // Where browsing starts: the carbon's drives, and what was shared with them.
   on('GET', '/api/open/briefcase/home', async ({ session }) => {
     if (!(await briefcase.available(session))) return { signedIn: false, drives: [], shared: [], site: briefcase.sites.web };
     const [drives, shared] = await Promise.all([briefcase.drives(session), briefcase.shared(session).catch(() => ({ items: [], next: null }))]);
-    return { signedIn: true, drives, shared: shared.items, site: briefcase.sites.web };
+    return { signedIn: true, drives, shared: stamped(session, shared.items), site: briefcase.sites.web };
   });
-  on('GET', '/api/open/briefcase/search', ({ session, query }) => briefcase.search(session, query.q));
+  on('GET', '/api/open/briefcase/search', async ({ session, query }) => { const got = await briefcase.search(session, query.q); return { ...got, items: stamped(session, got.items) }; });
   // Who may open something (a Briefcase entry, a document, a sheet, a deck), and its "anyone with
   // the link" setting. The same shape for all: { shares, link, levels, linkLevels, can }.
   const target = async (session, u, origin) => {

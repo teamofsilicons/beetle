@@ -6,17 +6,24 @@
 // then what the host says now, then whatever the live feed brings. A refresh that fails never
 // empties it. On a narrow screen Beetle is one pane at a time, like messages on a phone: the list,
 // or a chat or a page with a way back to the list.
-import { api, h, icon, avatar, groupAvatar, toast, oops, modal, confirmBox, spinner, setApprover, when, menu, debounce, hoverTip, dropTip } from './ui.js';
+import { api, h, icon, avatar, groupAvatar, toast, oops, modal, confirmBox, spinner, setApprover, onBuild, when, menu, debounce, hoverTip, dropTip } from './ui.js';
 import * as tabhost from './tabhost.js';
 import * as social from './social.js';
 import * as homeMod from './home.js';
 import * as notify from './notify.js';
 import * as here from './here.js';
 import * as phone from './phone.js';
+import * as devices from './devices.js';
+import * as fresh from './fresh.js';
+import * as oncall from './oncall.js';
+import * as people from './people.js';
+import { sharedDialog, searchDialog, pinsDialog, plainLine, marked } from './chat-finds.js';
 import { newSilicon, resumeSilicon } from './create.js';
 import { settingsPage } from './settings.js';
+import { defaultDnaPage } from './default-dna.js';
 import './glide.js';                         // the sliding hover of every list here (the chats, menus, pickers)
 import * as dock from './dock.js';           // the side window: what is opened inside Beetle, beside the chat
+import { forgetOpened } from './open/forget.js';
 
 const { homePage, usageRings, usageTip, usageWords } = homeMod;
 const root = document.getElementById('app');
@@ -31,7 +38,7 @@ const app = {
   hasRail: null,                            // false on a host from before the list (it answers 404 to it)
   rail: { dm: false, items: [], hidden: [], invitations: [], unread: 0, elsewhere: 0 },
   side: null, list: null, foot: null, search: null, compose: null, main: null, tabsBox: null, pagesBox: null,
-  leave: [], route: null, token: 0, filter: '', kind: 'all', focus: null,
+  leave: [], route: null, token: 0, filter: '', kinds: new Set(), focus: null, fresh: null, jump: null,
 };
 const member = () => !!app.me?.member;
 const mine = () => app.silicons.filter((s) => s.role !== 'guest');
@@ -116,6 +123,19 @@ function noteStatus(handle, status) {
   if (s) s.status = status;
   const it = app.rail.items.find((x) => x.key === `s:${handle}`);
   if (it && it.state !== status.state) { it.state = status.state; scheduleSide(); }
+  if ('doing' in status) noteDoing(handle, status.doing);
+}
+
+// Which silicons are at work now, whoever it is for, and at what, in a few fixed words: { say, since } by
+// handle. Every new stream says the whole set. Only their dots change with it, so the list isn't drawn again.
+const atWork = new Map();
+function noteDoing(handle, doing) {
+  if (doing) atWork.set(handle, doing); else if (!atWork.delete(handle)) return;
+  for (const dot of document.querySelectorAll(`.pic-dot[data-of="${CSS.escape(handle)}"]`)) dotSays(dot, app.rail.items.find((x) => x.handle === handle));
+}
+function noteDoings(all) {
+  for (const handle of [...atWork.keys()]) if (!all[handle]) noteDoing(handle, null);
+  for (const [handle, doing] of Object.entries(all)) noteDoing(handle, doing);
 }
 
 // ---------- the live feed: the list and every chat with people, as things happen ----------
@@ -131,7 +151,7 @@ let feedGone = false;                       // a host from before the feed: the 
 function openFeed() {
   clearTimeout(feedTimer);
   feed?.close();
-  const es = new EventSource(`/api/feed?tab=${enc(tabId)}`);
+  const es = new EventSource(`/api/feed?tab=${enc(tabId)}&says=1`);
   feed = es;
   es.onopen = () => { feedFails = 0; };
   es.onmessage = (m) => { let ev; try { ev = JSON.parse(m.data); } catch { return; } onFeed(ev); };
@@ -141,12 +161,12 @@ function openFeed() {
     if (feed !== es) return;
     feed = null;
     clearTimeout(feedTimer);
-    feedTimer = setTimeout(reopenFeed, Math.min(60000, 1000 * 2 ** Math.min(6, feedFails++)));
+    feedTimer = setTimeout(reopenFeed, Math.min(30000, 1000 * 2 ** Math.min(5, feedFails++)));
   };
 }
-// Whether the carbon is at this computer, for their phone to stay quiet meanwhile (web/here.js).
+// Whether the carbon is using this page, for their other devices to stay quiet meanwhile (web/here.js).
 // Said only on an open feed: its page is what Beetle counts.
-here.start((on) => { if (feed) api(`/api/feed/${enc(tabId)}/here`, { method: 'POST', body: { here: on } }).catch(() => {}); });
+here.start((what) => (feed ? api(`/api/feed/${enc(tabId)}/here`, { method: 'POST', body: what }) : null));
 function closeFeed() {
   clearTimeout(feedTimer);
   feed?.close();
@@ -160,7 +180,7 @@ async function reopenFeed() {
   try { await api(`/api/feed/${enc(tabId)}/focus`, { method: 'POST', body: { cid: null } }); } catch (e) {
     if (e.status === 404) { feedGone = true; return; }
     if (!e.status || e.status >= 500) {                     // still away: later
-      if (!feed) feedTimer = setTimeout(reopenFeed, Math.min(60000, 1000 * 2 ** Math.min(6, feedFails++)));
+      if (!feed) feedTimer = setTimeout(reopenFeed, Math.min(30000, 1000 * 2 ** Math.min(5, feedFails++)));
       return;
     }
   }
@@ -176,8 +196,9 @@ function toChat(ev, event) {
 }
 function onFeed(ev) {
   switch (ev.type) {
-    case 'hello':
-      here.again();
+    case 'attention': notify.setHow(ev); break;
+    case 'hello': {
+      const heard = here.again();
       if (app.rail.dm !== !!ev.dm) { app.rail.dm = !!ev.dm; scheduleSide(); }
       if (feedSeen) {
         refreshDownload();
@@ -186,12 +207,16 @@ function onFeed(ev) {
         // Who is in the open chats, and what they are called, may have changed meanwhile too.
         for (const it of app.rail.items) if (it.key.startsWith('c:') && tabhost.has(it.key)) tellMembers(it.cid);
       } else if (railFailed) loadRail();                   // the read at the start failed: again, now the host answers
+      if (!feedSeen) carryQuiet();
       feedSeen = true;
       phone.load();                          // what silicons ask of their phone, waiting or answered meanwhile
-      postFocus(true);                                     // a new stream knows nothing of this page yet
+      // A new stream knows nothing of this page yet: first whether someone is at it, then which chat it shows,
+      // or one left open at an empty desk would be read.
+      heard.finally(() => postFocus(true));
       break;
+    }
     // Read while Silicon DM is away, an item has no last message to say: the one shown stays.
-    case 'rail': upsertItem(ev.stale && ev.item && !ev.item.last ? merge(ev.item, itemByKey(ev.item.key), true) : ev.item); break;
+    case 'rail': if (ev.item && !itemByKey(ev.item.key)) people.peopleChanged(); upsertItem(ev.stale && ev.item && !ev.item.last ? merge(ev.item, itemByKey(ev.item.key), true) : ev.item, ev.seen); break;
     case 'rail.hidden':
       touch('hidden');
       app.rail.hidden = ev.items || [];
@@ -207,17 +232,30 @@ function onFeed(ev) {
     case 'receipt': toChat(ev, { type: 'receipt', id: ev.id, status: ev.status, at: ev.at }); break;
     case 'typing': toChat(ev, { type: 'typing', who: ev.who, on: !!ev.on }); break;
     case 'conversation': if (ev.cid && tabhost.has(`c:${ev.cid}`)) tellMembers(ev.cid); break;
+    // What silicons made of a chat, and what is kept in it.
+    case 'storage': toChat(ev, { ...ev, key: ev.item }); break;
+    case 'custom': case 'toast': toChat(ev, ev); break;
     case 'invitations': touch('invitations'); app.rail.invitations = ev.items || []; scheduleSide(); saveSnap(); break;
     case 'elsewhere': app.rail.elsewhere = Number(ev.unread) || 0; scheduleSide(); saveSnap(); break;
     case 'status': noteStatus(ev.handle, ev.status); break;
+    case 'doing': noteDoing(ev.handle, ev.doing); break;
+    case 'doings': noteDoings(ev.doings || {}); break;
     // Calls coming in, from Silicon Ring: a banner for each while it rings. `calls` is the whole
     // set, on every new stream: what rang while the stream was down is settled by it.
-    case 'calls': tabhost.ringsNow(ev.ringing || []); break;
+    case 'calls': tabhost.ringsNow(ev.ringing || []); tabhost.offersNow(ev.offers || [], app.me.account.id); oncall.tell(ev.on); break;
+    case 'call.on': oncall.tell(ev.on); break;
     case 'call.ring': tabhost.ringIn(ev.call); tellOfCall(ev.call); break;
     case 'call.gone': tabhost.ringGone(ev.ringid); notify.clear(`ring:${ev.ringid}`); break;
-    case 'call.moved': tabhost.callMoved(ev.ringid, ev.device); break;
+    case 'call.moved': tabhost.callMoved(ev.ringid, ev.device, ev.client); break;
+    // A call they are on, sent to this device (`here`) or to another.
+    case 'call.offer':
+      tabhost.offerIn(ev.offer, ev.here, app.me.account.id);
+      if (ev.here) notify.show(`offer:${ev.offer.ringid}`, { id: ev.offer.ringid, title: 'Take your call here?', body: ev.offer.with?.name || '', sticky: true, call: true });
+      break;
+    case 'call.offer.gone': tabhost.offerGone(ev.ringid, ev.reason); notify.clear(`offer:${ev.ringid}`); break;
     // Something about their phone changed: a silicon asks to use it, or they answered on the phone.
     case 'phone': phone.load(); break;
+    case 'computer': devices.changed(); break;             // what silicons do on their computers
     case 'app': refreshDownload(); break;
     default: break;
   }
@@ -247,7 +285,7 @@ async function pumpFocus() {
     const cid = focusNext;
     focusForce = false;
     focusTold = cid;
-    if (cid) seen(cid);
+    if (cid && here.looking()) seen(cid);
     countUnread();
     try {
       await api(`/api/feed/${enc(tabId)}/focus`, { method: 'POST', body: { cid } });
@@ -264,7 +302,7 @@ async function pumpFocus() {
 function wantFocus() {
   const r = app.route;
   if (!r || r.off) return null;                            // a page, or a chat that could not be opened
-  if (r.name === 'chat') return r.id;
+  if (r.name === 'chat') return requestOf(r.id) ? null : r.id;   // one waiting in Requests is not read by looking at it
   if (r.name !== 'silicon') return null;
   const s = app.silicons.find((x) => x.handle === r.handle);
   if (!s || s.stage !== 'deployed') return null;           // not known yet, or a draft: no chat on screen
@@ -284,7 +322,7 @@ function seen(cid) {
 
 // ---------- the count of what is unread, in the window's title ----------
 // "(3) Scout · Beetle", whatever page or chat set the rest of the title. The chat on screen does
-// not count: it is being read.
+// not count while they are at it: it is being read.
 const titleTag = document.querySelector('title');
 let unreadN = 0;
 function paintTitle() {
@@ -293,7 +331,7 @@ function paintTitle() {
   if (document.title !== want) document.title = want;     // the observer runs once more and finds nothing to do
 }
 function countUnread() {
-  const looking = focusTold || null;
+  const looking = (here.looking() && focusTold) || null;
   const n = app.side ? app.rail.items.reduce((sum, it) => sum + ((looking && it.cid === looking) || it.muted ? 0 : Math.max(0, Number(it.unread) || 0)), 0) : 0;   // a muted chat does not count
   if (n === unreadN) return;
   unreadN = n;
@@ -306,6 +344,9 @@ const byNewest = (a, b) => (a.pin || Infinity) - (b.pin || Infinity)
   || (Date.parse(b.at) || 0) - (Date.parse(a.at) || 0);
 const itemByKey = (key) => app.rail.items.find((x) => x.key === key);
 const itemByCid = (cid) => (cid ? app.rail.items.find((x) => x.cid === cid) : undefined);
+// Someone who is not in the contacts, and wrote: their chat waits here until it is accepted or declined.
+const asking = () => app.rail.invitations.filter((i) => i.kind === 'request');
+const requestOf = (cid) => (cid ? app.rail.invitations.find((i) => i.kind === 'request' && i.cid === cid) : undefined);
 
 // What the feed changed lately, so the answer to a read that was already on its way when it
 // changed does not undo it (bring back a chat that left, or an older last message).
@@ -321,7 +362,7 @@ function touch(key, gone = false) {
 // heard the old one go.
 const replaced = (was, item) => !!was && item.key.startsWith('s:') && was.kind === 'silicon' && !!was.uuid && !!item.uuid && was.uuid !== item.uuid;
 
-function upsertItem(item) {
+function upsertItem(item, seen = false) {
   if (!item?.key) return;
   // The old one goes first, as rail.gone would have taken it, with its frame and what was read ahead of it.
   // Not before this page has read the list: until then its items are what the browser kept, and all it
@@ -338,14 +379,15 @@ function upsertItem(item) {
   if (muting.has(next.key) ? !muting.get(next.key) : !item.muted) delete next.muted; else next.muted = true;
   if (was && !!was.muted !== !!next.muted) tabhost.deliver(next.key, { type: 'muted', on: !!next.muted });
   if (was && !!was.request !== !!next.request) tabhost.deliver(next.key, { type: 'request', on: !!next.request });
-  if (next.cid && next.cid === focusTold) next.unread = 0;  // on screen: the host marks it read
+  if (next.cid && next.cid === focusTold && (seen || here.looking())) next.unread = 0;  // on screen, with them at it: the host marks it read
   if (was) app.rail.items[at] = next; else app.rail.items.push(next);
   if (was?.draftVersion !== next.draftVersion) tabhost.draftChanged(next);
   app.rail.items.sort(byNewest);
   touch(next.key);
-  tellOf(was, next);
+  if (!seen) tellOf(was, next);
   if (!was) social.forgetRecent?.();                        // New chat's suggestions included it
   // A chat renamed while it is open is renamed in its frame too.
+  if (was?.unread && !next.unread && next.cid) notify.clear(next.key);      // read, here or on another device
   if (was && was.title !== next.title && next.key.startsWith('c:') && tabhost.has(next.key)) tellMembers(next.cid);
   syncFocus();
   scheduleSide();
@@ -358,6 +400,7 @@ function tellOf(was, next) {
   const last = next.last;
   if (!app.hasRail || !last?.at || last.mine || String(last.at) <= String(was?.last?.at || '')) return;
   if (next.muted) return;                                  // a muted chat says nothing
+  if (currentKey() === next.key && here.looking()) return;                                          // they are looking at it
   if (app.rail.dm && !next.unread) return;                 // read already (on another device), or an old one only now heard of
   const group = next.kind === 'group' && last.from?.name;
   notify.show(next.key, {
@@ -368,7 +411,7 @@ function tellOf(was, next) {
 function tellOfCall(c) {
   if (!c?.ringid) return;
   const name = c.from?.name || c.from?.id || 'Someone';
-  notify.show(`ring:${c.ringid}`, { id: c.ringid, title: c.group ? `${name} is calling the group` : `${name} is calling`, body: 'Open Beetle to answer.', icon: /^https:/.test(c.from?.pfp || '') ? c.from.pfp : null, sticky: true });
+  notify.show(`ring:${c.ringid}`, { id: c.ringid, title: `${name} is ${c.video ? 'video calling' : 'calling'}${c.group ? ' the group' : ''}`, body: 'Open Beetle to answer.', icon: /^https:/.test(c.from?.pfp || '') ? c.from.pfp : null, sticky: true, call: true });
 }
 
 // ---------- mute ----------
@@ -493,7 +536,9 @@ async function loadRail() {
     elsewhere: r.stale ? app.rail.elsewhere : Number(r.elsewhere) || 0,
   };
   const open = focusTold && itemByCid(focusTold);
-  if (open) open.unread = 0;
+  if (open && here.looking()) open.unread = 0;
+  // What came while the feed was away is told now, and what was read meanwhile is put away.
+  if (!first && !r.stale) for (const it of app.rail.items) { if (it.cid && !it.unread) notify.clear(it.key); else if (known.has(it.key)) tellOf(known.get(it.key), it); }
   syncFocus();
   scheduleSide();
   saveSnap();
@@ -619,9 +664,8 @@ const ctx = {
 
 // What a message with no words says in the chat list: what it carries.
 const SENT_WORD = { image: 'Photo', gif: 'GIF', video: 'Video', audio: 'Audio', link: 'Link' };
-// Its mentions ("@c:bo") as names, the ones the list knows (else their handle), until Beetle's own line comes.
-const MENTION = /(^|[\s(>])@((?:c|si):[a-z0-9](?:[a-z0-9_.-]*[a-z0-9_])?)(?![\p{L}\p{N}_])/gu;
-const mentionWords = (t) => String(t).replace(MENTION, (m, pre, id) => `${pre}@${(id === app.me?.account?.id ? app.me.account.display_name : app.rail.items.find((x) => x.id === id && x.kind !== 'group')?.title) || id.replace(/^(c|si):/, '')}`);
+// Its mentions ("@c:bo") as the carbon calls them (else the id), until Beetle's own line comes.
+const calledOf = (id) => (id === app.me?.account?.id ? app.me.account.display_name : people.namedNow(app.me?.account?.id)[id]) || '';
 
 // Forward: the chats to pass messages on to are picked here, on Beetle's own page, then sent.
 // `from` is { handle } or { cid }, `codes` the messages' ids on Silicon DM. Resolves with how many
@@ -670,10 +714,12 @@ const shell = {
   // A message the carbon just sent moves its chat to the top.
   sent(key, entry) {
     const it = itemByKey(key);
+    const asked = requestOf(key.slice(2));
+    if (asked && entry) { settled(asked); loadRail(); people.offerContact(asked.with, { changed: loadRail }); return; }   // writing back lets them in
     if (!it || !entry) return;
     const a = entry.attachments?.[0];
-    const text = entry.text || (a ? (a.voice ? 'Voice note' : SENT_WORD[a.kind] || 'File') : '');
-    it.last = { text: mentionWords(text).replace(/\s+/g, ' ').trim().slice(0, 140), at: entry.at || new Date().toISOString(), mine: true, from: null, status: entry.status || 'sent' };
+    const text = entry.text || (a ? (a.voice ? 'Voice note' : a.sticker ? a.name : SENT_WORD[a.kind] || 'File') : '');
+    it.last = { text: plainLine(text, calledOf).slice(0, 140), at: entry.at || new Date().toISOString(), mine: true, from: null, status: entry.status || 'sent' };
     it.at = it.last.at;
     delete it.request;                                      // writing in a chat that listed itself keeps it
     app.rail.items.sort(byNewest);
@@ -689,9 +735,14 @@ const shell = {
   // A link or a file opened inside Beetle (dock.js), and choosing a Briefcase file to send.
   open: (what) => dock.open(what),
   briefcasePick: () => dock.pick(),
+  appStates: () => dock.appStates(),
+  lookIn: (chat, what) => { lookIn(chat, what).catch(oops); },
+  who: (id) => { whoIs(id).catch(oops); },
   // The bar of a chat that listed itself (from another person who uses this Beetle): kept, it is a
   // chat of the list like any other; removed, it leaves the list and does not list itself again.
   async request(cid, what) {
+    const asked = requestOf(cid);
+    if (asked) return answerRequest(asked, what !== 'remove');
     const it = itemByCid(cid);
     if (what === 'remove') { if (it) await removeFromList(it); return true; }
     const item = await api('/api/rail', { method: 'POST', body: { cid } });
@@ -699,6 +750,64 @@ const shell = {
     return true;
   },
 };
+
+// ---------- requests ----------
+// Someone wrote who is not in the contacts. Their chat can be read first; accepting puts it in the
+// list and offers to save them, declining takes it away. Shown at once, and put back if it failed.
+function settled(asked) {
+  app.rail.invitations = app.rail.invitations.filter((i) => i !== asked && i.id !== asked.id);
+  if (!asking().length) app.kinds.delete('requests');       // the last one: back to the chats
+  touch('invitations');
+  scheduleSide();
+  saveSnap();
+}
+async function answerRequest(asked, yes) {
+  const key = `c:${asked.cid}`;
+  settled(asked);
+  if (!yes) dropItem(key);
+  try {
+    const got = await api(`/api/chat-invitations/request/${enc(asked.id)}/${yes ? 'accept' : 'decline'}`, { method: 'POST', body: {} });
+    if (!yes) return true;
+    await loadRail();
+    tabhost.deliver(key, { type: 'request', on: false });
+    if (got.contact) people.offerContact(got.contact, { changed: loadRail });
+    return true;
+  } catch (e) {
+    if (!requestOf(asked.cid)) { app.rail.invitations = [asked, ...app.rail.invitations]; touch('invitations'); scheduleSide(); saveSnap(); }
+    if (yes) throw e;
+    toast(e.message, 'bad', { action: { label: 'Try again', run: () => answerRequest(asked, false) } });
+    return false;
+  }
+}
+
+// ---------- finding things in a chat ----------
+// What was shared, said or pinned in it. A message picked there opens the chat at that message.
+const LOOK = { shared: sharedDialog, search: searchDialog, pins: pinsDialog };
+async function lookIn({ key, base, title }, what) {
+  const id = await fromSide(() => LOOK[what]({
+    base, title, open: dock.open,
+    unpin: async (entry) => {
+      const { entry: now } = await api(`${base}/chat/messages/${enc(entry.code)}/pin`, { method: 'DELETE' });
+      if (now) tabhost.tellChat(key, { type: 'message', entry: { ...now, changed: true } });
+    },
+  }));
+  if (id) showMessage(key, id);
+}
+function showMessage(key, id, href = itemByKey(key)?.href || `#/c/${enc(key.slice(2))}`) {
+  app.jump = { key, id };
+  if (currentKey() === key && ['chat', 'silicon'].includes(app.route?.name) && tabhost.has(key)) jumpNow(key); else go(href);
+}
+function jumpNow(key) {
+  if (app.jump?.key !== key) return;
+  tabhost.tellChat(key, { type: 'jump', id: app.jump.id });
+  app.jump = null;
+}
+// Who a mention is: a card, from where they can be written to or saved.
+async function whoIs(id) {
+  const r = await people.personDialog(app.me.account.id, id, { changed: loadRail });
+  if (r?.open) go(r.open);
+  else if (r?.chat) go(itemByCid(r.chat)?.href || `#/c/${enc(r.chat)}`);
+}
 
 // ---------- who is in a chat ----------
 // The open chat hears who is in it and what it is called whenever that changes: a rename or
@@ -737,6 +846,7 @@ async function openChatInfo(chat) {
     loadRail();
     tellMembers(chat.id);
   }
+  if (r?.look) await lookIn({ key, base: `/api/chats/${enc(chat.id)}`, title: itemByKey(key)?.title || chat.title }, r.look);
   return r;
 }
 
@@ -789,6 +899,9 @@ async function putBack(it, token) {
 // Only something the carbon set out to do asks for it: a list Beetle reads by itself, like their
 // silicons under the + beside Silicons, never does (social.js reads it without asking; its picker
 // then offers "Show all my silicons", which asks when pressed). Once approved, that list is read again.
+onBuild(fresh.saw, fresh.sending);
+fresh.start(tabhost.onCall);
+oncall.start({ here: tabhost.onCall, asked: tabhost.isAsked, move: (c) => tabhost.moveHere(c, app.me.account.id) });
 setApprover(() => modal({
   title: 'One more approval',
   body: (close) => {
@@ -834,7 +947,6 @@ setApprover(() => modal({
 
 // ---------- sign-in ----------
 function renderSignin(note) {
-  const mark = h('div', { class: 'signin-beetle' });
   const message = h('p', { class: 'signin-message', role: 'alert' }, note);
   const teaser = h('div', {});
   social.keepInvite();
@@ -849,19 +961,20 @@ function renderSignin(note) {
   }
 
   delete root.dataset.pane;
-  const stage = h('div', { class: 'signin-stage' },
+  const art = h('canvas', { class: 'signin-art', 'aria-hidden': 'true' });
+  const stage = h('div', { class: 'signin-stage' }, art,
     h('div', { class: 'signin-content' },
       h('h1', {}, 'Beetle'),
       teaser,
       h('button', { class: 'btn primary lg signin-continue', type: 'button', onclick: signIn },
         'Continue with Silicon Accounts', icon('arrow-right')),
-      message, mark));
+      message, h('a', { class: 'signin-about', href: '/about' }, 'What is Beetle?')));
   root.replaceChildren(h('main', { class: 'signin-hero' }, stage));
 
-  // Keep sign-in independent of the illustration, including on browsers without canvas.
-  import('./scarab.js').then(({ illuminate }) => {
-    if (stage.isConnected) app.leave.push(illuminate(stage, mark));
-  }).catch(() => mark.replaceChildren(h('img', { src: '/beetle-384.webp', alt: '' })));
+  // The beetle of the front page (web/site). Signing in never waits for it, or needs it.
+  import('./site/scenes.js').then(({ carrier, holding }) => carrier(art, holding())).then((press) => {
+    if (stage.isConnected) app.leave.push(() => press.end()); else press.end();
+  }).catch(() => art.remove());
 }
 
 // Signing out, or being signed out, starts the page over: nothing of the account stays in it,
@@ -871,7 +984,7 @@ async function signOut() {
   try { await api('/api/auth/logout', { method: 'POST', body: {} }); } catch (e) { oops(e); return; }
   // Drafts and messages not sent go too, as the list does. Being signed out (a session that ran out)
   // keeps them: the carbon did not choose to leave, and gets them back on signing in again.
-  await tabhost.forgetKept(app.me.account.id);
+  await Promise.all([tabhost.forgetKept(app.me.account.id), forgetOpened()]);
   history.replaceState(null, '', location.pathname + location.search);
   startOver('');
 }
@@ -879,7 +992,8 @@ function startOver(note) {
   signingOut = true;
   try { localStorage.removeItem(snapKey()); } catch { /* nothing kept */ }
   if (note) { try { sessionStorage.setItem(NOTE, note); } catch { /* the word is lost, not the sign-out */ } }
-  location.reload();
+  // Signing out leads to the front page. Being signed out leads back in, and says why.
+  if (note) location.replace('/signin'); else location.reload();
 }
 
 // ---------- the sidebar ----------
@@ -1044,13 +1158,8 @@ function renderShell() {
   const filterPills = h('div', { class: 'side-filter-pills', role: 'toolbar', 'aria-label': 'Chat filters' },
     VISIBLE_FILTERS.map((value) => h('button', {
       class: 'side-filter-pill', type: 'button', 'data-filter': value,
-      'aria-pressed': String(value === app.kind), onclick: () => {
-        if (app.kind === value) return;
-        app.kind = value;
-        app.list.scrollTop = 0;
-        setFilter(search.value, true);
-      },
-    }, FILTERS[value])));
+      'aria-pressed': String(value === 'all'), onclick: () => pickFilter(value),
+    }, FILTERS[value], value === 'requests' ? h('span', { class: 'side-filter-count', hidden: true }) : null)));
   app.side.append(
     h('div', { class: 'side-top' },
       h('a', { class: 'brand', href: '#/', title: 'Beetle', 'aria-label': 'Beetle' }, logo(), h('span', {}, 'Beetle')),
@@ -1112,8 +1221,25 @@ function composeMenu(at) {
   else if (items.length) menu(at, items);
 }
 
-const FILTERS = { all: 'All Chats', requests: 'Requests', unread: 'Unread', group: 'Groups', silicon: 'Silicons', carbon: 'Carbons', pinned: 'Pinned', hidden: 'Hidden' };
+const FILTERS = { all: 'All Chats', requests: 'Requests', unread: 'Unread', group: 'Groups', silicon: 'Silicons', carbon: 'Carbons' };
 const VISIBLE_FILTERS = ['all', 'requests', 'unread', 'group', 'silicon', 'carbon'];
+// Several at once: the kinds add up (Silicons and Carbons), Unread narrows whatever is shown, and
+// Requests shows who waits for an answer in place of the chats. Only people and silicons ask, so
+// Requests and Groups take each other's place. All Chats clears them.
+const KINDS = ['group', 'silicon', 'carbon'];
+const inKinds = (kind) => !KINDS.some((k) => app.kinds.has(k)) || app.kinds.has(kind);
+function pickFilter(value) {
+  const on = app.kinds;
+  if (value === 'all') on.clear();
+  else if (on.has(value)) on.delete(value);
+  else {
+    on.add(value);
+    if (value === 'requests') on.delete('group');
+    if (value === 'group') on.delete('requests');
+  }
+  app.list.scrollTop = 0;
+  setFilter(app.search.value, true);
+}
 
 function currentKey() {
   const r = app.route;
@@ -1130,7 +1256,7 @@ function currentKey() {
 const dmFind = { q: '', items: [], done: true, turn: 0, enter: null };
 const askDm = debounce(async () => {
   const q = app.filter;
-  if (!q || !app.rail.dm || app.kind === 'hidden' || app.kind === 'pinned') return;
+  if (!q || !app.rail.dm) return;
   const turn = ++dmFind.turn;
   const result = await api(`/api/rail/more?q=${enc(q)}`).catch(() => null);
   if (turn !== dmFind.turn || q !== app.filter) return;
@@ -1147,9 +1273,26 @@ function setFilter(text, changed = false) {
   const q = text.trim().toLowerCase();
   if (!changed && q === app.filter) return;
   app.filter = q;
-  const remote = q && app.rail.dm && !['hidden', 'pinned', 'requests'].includes(app.kind);
+  const remote = q && app.rail.dm && !app.kinds.has('requests');
   Object.assign(dmFind, { q, items: [], done: !remote, enter: null, turn: dmFind.turn + 1 });
   if (remote) askDm();
+  const said = remote && q.length > 1;
+  Object.assign(saidFind, { q, items: saidFind.q && q.startsWith(saidFind.q) ? saidFind.items : [], older: null, done: !said, problem: '', turn: saidFind.turn + 1 });
+  if (said) askSaid();
+  renderList();
+}
+// What was said, in every chat: Silicon DM looks for the words, and a message opens its chat there.
+const saidFind = { q: '', items: [], older: null, done: true, problem: '', turn: 0 };
+const askSaid = debounce(() => readSaid(), 300);
+async function readSaid(more = false) {
+  const q = app.filter;
+  if (q.length < 2 || !app.rail.dm) return;
+  const turn = more ? saidFind.turn : ++saidFind.turn;
+  let got = null;
+  let problem = '';
+  try { got = await api(`/api/search?q=${enc(q)}${more && saidFind.older ? `&before=${enc(saidFind.older)}` : ''}`); } catch (e) { problem = e.message; }
+  if (turn !== saidFind.turn || q !== app.filter) return;
+  Object.assign(saidFind, { q, items: got ? [...(more ? saidFind.items : []), ...(got.items || [])] : more ? saidFind.items : [], older: got ? got.older || null : saidFind.older, done: true, problem });
   renderList();
 }
 const dmAnswered = () => !app.rail.dm || (dmFind.done && dmFind.q === app.filter);
@@ -1158,47 +1301,52 @@ const foundOnDm = (match) => (app.rail.dm ? dmFind.items.filter((it) => match(it
 
 function renderList() {
   if (dropRow) { sideOwed = true; return; }
-  app.side?.querySelectorAll('.side-filter-pill').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.filter === app.kind)));
   const cur = currentKey();
   const q = app.filter;
-  const { kind, rail } = app;
-  const hidden = kind === 'hidden';
-  const requests = kind === 'requests';
-  const match = (it) => !requests && (kind === 'all' || hidden || kind === it.kind || (kind === 'unread' && it.unread > 0) || (kind === 'pinned' && it.pin))
-    && (!q || `${it.title} ${it.id || ''}`.toLowerCase().includes(q));
+  const { kinds, rail } = app;
+  const all = !kinds.size;
+  const requests = kinds.has('requests');
+  const waiting = asking();
+  app.side?.querySelectorAll('.side-filter-pill').forEach((b) => {
+    b.setAttribute('aria-pressed', String(b.dataset.filter === 'all' ? all : kinds.has(b.dataset.filter)));
+    const n = b.querySelector('.side-filter-count');
+    if (n) { n.hidden = !waiting.length; n.textContent = waiting.length > 99 ? '99+' : String(waiting.length); }
+  });
+  const fits = (it, kind) => inKinds(kind) && (!kinds.has('unread') || it.unread > 0);
+  const match = (it) => !requests && fits(it, it.kind) && (!q || `${it.title} ${it.id || ''}`.toLowerCase().includes(q));
   const kids = [];
-  if (kind === 'all' || requests) {
-    for (const request of requests ? [true] : [true, false]) {
-      const items = rail.invitations.filter((i) => (i.kind === 'request') === request)
-        .filter((i) => !q || `${i.title || ''} ${i.with?.id || ''}`.toLowerCase().includes(q));
-      if (items.length) kids.push(invitesRow(items, request));
-    }
+  if (requests || (all && q)) for (const r of waiting) { if (fits(r, r.with?.kind) && (!q || `${r.title || ''} ${r.with?.id || ''}`.toLowerCase().includes(q))) kids.push(requestRow(r, cur)); }
+  if (all) {
+    if (!q && waiting.length) kids.push(invitesRow(waiting, true));
+    const invites = rail.invitations.filter((i) => i.kind !== 'request' && (!q || `${i.title || ''} ${i.with?.id || ''}`.toLowerCase().includes(q)));
+    if (invites.length) kids.push(invitesRow(invites, false));
   }
-  for (const it of (hidden ? rail.hidden : rail.items)) {
-    if (!match(it)) continue;
-    if (hidden) {
-      const draft = tabhost.draftPreview(it);
-      kids.push(h('button', { class: 'chat-row', type: 'button', 'data-key': it.key, title: 'Restore to Beetle', 'aria-label': `Restore ${it.title} to Beetle${draft ? ', Draft ' + draft : ''}`, onclick: () => putBack(it) },
-        picOf(it), h('span', { class: 'chat-words' }, h('span', { class: 'chat-name' }, it.title), h('span', { class: 'chat-sub' }, draft ? previewLine(it) : 'Restore to Beetle'))));
-    } else kids.push(rowOf(it, cur));
-  }
+  for (const it of rail.items) if (match(it)) kids.push(rowOf(it, cur));
   if (q) {
     const found = foundOnDm(match);
     if (found.length) {
       kids.push(h('div', { class: 'side-label' }, h('h2', { class: 'side-title' }, 'On Silicon DM')));
       for (const it of found) kids.push(foundRow(it));
     }
-    if (!kids.length && dmAnswered()) kids.push(h('div', { class: 'side-none' }, 'No matches'));
-  } else if (rail.dm && ['silicon', 'carbon', 'group'].includes(kind)) {
+    if (!requests) {
+      const said = saidFind.items.filter((s) => fits(itemByKey(s.chat.key) || {}, s.chat.kind));
+      if (said.length || saidFind.problem) kids.push(h('div', { class: 'side-label', 'data-key': 'said' }, h('h2', { class: 'side-title' }, 'Messages')));
+      for (const s of said) kids.push(saidRow(s, q));
+      if (saidFind.problem) kids.push(h('button', { class: 'side-more', type: 'button', 'data-key': 'said-again', title: saidFind.problem, onclick: () => readSaid() }, icon('arrow-clockwise'), 'Messages could not be searched. Try again'));
+      else if (saidFind.older && said.length) kids.push(h('button', { class: 'side-more', type: 'button', 'data-key': 'said-more', onclick: (e) => { e.currentTarget.disabled = true; readSaid(true); } }, icon('caret-down'), 'Earlier messages'));
+    }
+    if (!kids.length && dmAnswered() && saidFind.done) kids.push(h('div', { class: 'side-none' }, 'No matches'));
+  } else if (rail.dm && kinds.size === 1 && KINDS.some((k) => kinds.has(k))) {
+    const [kind] = kinds;
     kids.push(h('button', { class: 'side-more', type: 'button', 'data-key': 'browse', onclick: () => addTo(kind), onpointerenter: (e) => warmAdd(e, kind) },
       icon('plus'), 'Browse on Silicon DM'));
   } else if (!kids.length) {
-    kids.push(h('div', { class: 'side-none' }, kind === 'all' ? 'No chats yet' : kind === 'requests' ? 'No requests' : `No ${FILTERS[kind].toLowerCase()} chats`));
+    kids.push(h('div', { class: 'side-none' }, all ? 'No chats yet' : requests ? 'No requests' : kinds.has('unread') ? 'Nothing unread' : 'No chats here'));
   }
   draw(app.list, kids);
   // Unread on Silicon DM, in chats that are not in Beetle: one quiet line under the list, always in
   // sight at its bottom however long the list is. Not while searching: the search finds those chats.
-  const elsewhere = !q && kind === 'all' && app.rail.dm && app.rail.elsewhere > 0;
+  const elsewhere = !q && all && app.rail.dm && app.rail.elsewhere > 0;
   if (elsewhere || !app.below.hidden) draw(app.below, elsewhere ? [elsewhereRow()] : []);
   app.below.hidden = !elsewhere;
 }
@@ -1229,9 +1377,35 @@ function elsewhereRow() {
     icon('tray'), `${app.rail.elsewhere} unread on Silicon DM`);
 }
 
+// Someone waiting for an answer: what they wrote can be read before it is given.
+function requestRow(r, cur) {
+  const here = !!r.cid && cur === `c:${r.cid}`;
+  const unread = here ? 0 : Number(r.unread) || 0;
+  return h('button', {
+    class: `chat-row${unread ? ' unread' : ''}`, type: 'button', 'data-key': r.cid ? `c:${r.cid}` : `request:${r.id}`, 'aria-current': here ? 'true' : null, title: tipOf({ title: r.title, id: r.with?.id }),
+    'aria-label': [r.title, 'Request', r.preview || '', r.at ? when(r.at) : ''].filter(Boolean).join(', '),
+    onclick: () => { toggleSearch(false); if (r.cid) go(`#/c/${enc(r.cid)}`); else openInvitations([r]); },
+  }, picOf({ ...r.with, title: r.title }),
+  h('span', { class: 'chat-words' },
+    h('span', { class: 'chat-top' }, h('span', { class: 'chat-name' }, r.title), h('span', { class: 'chat-time' }, r.at ? when(r.at) : '')),
+    h('span', { class: 'chat-sub' }, h('span', { class: 'chat-last' }, r.preview || r.with?.id || ''), unread ? h('span', { class: 'chat-count', 'aria-hidden': 'true' }, unread > 99 ? '99+' : String(unread)) : null)));
+}
+// A message the search found: its chat, when, and the words around what was looked for.
+function saidRow({ chat, entry }, q) {
+  const it = itemByKey(chat.key) || chat;
+  const a = entry.attachments?.[0];
+  const words = plainLine(entry.text, calledOf) || (a ? a.name || SENT_WORD[a.kind] || 'File' : '');
+  const who = entry.role === 'user' ? 'You: ' : it.kind === 'group' && entry.from?.name ? `${firstName(entry.from.name)}: ` : '';
+  return h('button', { class: 'chat-row said', type: 'button', 'data-key': `said:${chat.key}:${entry.id}`, 'aria-label': `${it.title}, ${who}${words}, ${when(entry.at)}`,
+    onclick: () => { toggleSearch(false); showMessage(chat.key, entry.id, it.href || chat.href); } },
+  picOf(it), h('span', { class: 'chat-words' },
+    h('span', { class: 'chat-top' }, h('span', { class: 'chat-name' }, it.title), h('span', { class: 'chat-time' }, when(entry.at))),
+    h('span', { class: 'chat-sub' }, h('span', { class: 'chat-last' }, who, marked(words, q)))));
+}
+
 function invitesRow(items, request) {
   const name = request ? 'request' : 'invitation';
-  return h('button', { class: 'chat-row invites', type: 'button', 'data-key': name, onclick: () => openInvitations(items) },
+  return h('button', { class: 'chat-row invites', type: 'button', 'data-key': name, onclick: () => (request ? pickFilter('requests') : openInvitations(items)) },
     h('span', { class: 'pic' }, h('span', { class: 'avatar' }, icon('envelope-simple', 'fill'))),
     h('span', { class: 'chat-words' },
       h('span', { class: 'chat-top' }, h('span', { class: 'chat-name' }, `${items.length} ${name}${items.length === 1 ? '' : 's'}`)),
@@ -1240,14 +1414,22 @@ function invitesRow(items, request) {
 
 const STATE_WORD = { running: 'Online', starting: 'Starting', paused: 'Paused', stopped: 'Stopped', crashed: 'Stopped unexpectedly' };
 const isDraft = (it) => !!(it.handle && it.stage && it.stage !== 'deployed');
-const showsState = (it) => !!(it.handle && it.stage === 'deployed' && it.role !== 'guest');
+const showsState = (it) => !!(it.handle && it.stage === 'deployed');
+// Its dot: whether it is there, and blue while it is at work.
+const stateOf = (it) => (it.state === 'running' && atWork.has(it.handle) ? 'working' : it.state || 'stopped');
+function dotSays(dot, it) {
+  if (!it) return;
+  dot.dataset.state = stateOf(it);
+  dot.title = stateOf(it) === 'working' ? atWork.get(it.handle).say : STATE_WORD[it.state || 'stopped'] || '';
+}
 
 function picOf(it) {
   const pic = it.kind === 'group'
     ? groupAvatar({ id: it.id || it.cid, title: it.title, pfp: it.pfp })
     : avatar({ id: it.id, handle: it.handle || undefined, uuid: it.uuid, displayName: it.title, pfp: it.pfp, seed: it.seed });
   if (isDraft(it)) pic.classList.add('draft');
-  const dot = showsState(it) ? h('span', { class: 'pic-dot', 'data-state': it.state || 'stopped', title: STATE_WORD[it.state || 'stopped'] || '' }) : null;
+  const dot = showsState(it) ? h('span', { class: 'pic-dot', 'data-of': it.handle }) : null;
+  if (dot) dotSays(dot, it);
   return h('span', { class: 'pic' }, pic, dot);
 }
 
@@ -1357,10 +1539,17 @@ function holdRow(e, items) {
 }
 
 async function pin(it, pinned, target) {
+  // In its place at once; Beetle's own order takes over when it answers, or the old one if it could not.
+  if (!target) {
+    const top = Math.max(0, ...app.rail.items.map((x) => x.pin || 0));
+    if (pinned) it.pin = top + 1; else delete it.pin;
+    app.rail.items.sort(byNewest);
+    scheduleSide();
+  }
   try {
     await api(`/api/rail/${enc(it.key)}/pin`, { method: 'PUT', body: { pinned, target: target?.key } });
     await loadRail();
-  } catch (e) { oops(e); }
+  } catch (e) { loadRail(); toast(e.message, 'bad', { action: { label: 'Try again', run: () => pin(itemByKey(it.key) || it, pinned, target) } }); }
 }
 
 function dragPin(e, it) {
@@ -1420,7 +1609,11 @@ function rowActions(it) {
 
 const appleMobile = /iPhone|iPad|iPod/i.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 const androidMobile = /Android/i.test(navigator.userAgent);
+// The computer this is, where Beetle has an app for it.
+const desktop = !appleMobile && !androidMobile && (/Macintosh/.test(navigator.userAgent) ? { id: 'macos', name: 'Mac' } : /Windows NT/.test(navigator.userAgent) ? { id: 'windows', name: 'Windows' } : null);
 function appUpdate() {
+  const here = desktop && app.me.download?.[`${desktop.id}Update`];
+  if (here) return { label: `Update ${desktop.name} app`, version: here, url: app.me.download[desktop.id]?.url };
   const android = !appleMobile && app.me.download?.androidUpdate;
   const ios = !androidMobile && app.me.download?.iosUpdate;
   if (ios && android) return { label: 'Update mobile apps', help: 'Scan with each phone to get its latest version of Beetle.' };
@@ -1483,18 +1676,19 @@ function homeRow() {
 async function accountMenu(at) {
   const me = app.me.account;
   const dev = app.me.host.dev;
-  // The phone stays quiet while they are at this computer (web/here.js). Offered once more while the
-  // browser could say so itself and was not asked: without that it only knows of this page.
-  const quiet = notify.isOn() && (app.me.download?.installed || phone.installed()) ? { on: here.isOn(), system: await here.systemState() } : null;
+  // Their phone stays quiet while they are at a computer (server/attention.js). Offered once more while the
+  // browser could say when they are and was not asked: without that Beetle only knows of this page.
+  const quiet = phone.installed() ? { on: phone.state()?.attention?.phone !== 'always', system: notify.isOn() ? await here.systemState() : 'none' } : null;
   menu(at, [
     app.me.download ? { label: appUpdate()?.label || 'Download App', icon: 'download-simple', run: downloadDialog } : null,
-    app.me.download?.installed || phone.installed() ? { label: 'Phone access', icon: 'device-mobile', run: phone.accessDialog } : null,
+    app.me.download?.installed || phone.installed() ? { label: 'Devices', icon: 'devices', run: () => devices.open() } : null,
     notify.supported() ? (notify.isOn()
-      ? { label: 'Turn off notifications', icon: 'bell-slash', run: () => { notify.turnOff(); toast('Notifications are off.'); } }
+      ? { label: 'Turn off notifications', icon: 'bell-slash', run: () => { notify.turnOff(); here.changed(); toast('Notifications are off.'); } }
       : { label: 'Turn on notifications', icon: 'bell', run: notifyOn }) : null,
     quiet ? (quiet.on && quiet.system !== 'ask'
-      ? { label: 'Notify my phone too', icon: 'device-mobile', run: () => { here.set(false); toast('Your phone hears of every message again.'); } }
+      ? { label: 'Notify my phone too', icon: 'device-mobile', run: () => phoneHears('always', 'Your phone hears of every message at once, wherever you are.') }
       : { label: 'Quiet my phone while I’m here', icon: 'moon', run: quietOn }) : null,
+    app.me.owner ? { label: 'Default DNA', icon: 'dna', run: () => go('#/default-dna') } : null,
     dev ? null : { label: 'Silicon Accounts', icon: 'arrow-square-out', run: () => window.open(app.me.host.accountsUrl, '_blank', 'noopener') },
     dev ? null : 'sep',
     dev ? null : { label: 'Sign out', icon: 'sign-out', run: signOut },
@@ -1502,14 +1696,22 @@ async function accountMenu(at) {
     h('div', {}, h('b', {}, me.display_name || me.id), h('small', {}, dev ? `${me.id} · dev mode` : me.id))) });
 }
 
+// Chosen in this browser before the choice went with the person: "Notify my phone too".
+async function carryQuiet() {
+  if (localStorage.getItem('beetle.quiet') !== '0') return;
+  try { phone.took(await api('/api/phone/attention', { method: 'PUT', body: { phone: 'always' } })); localStorage.removeItem('beetle.quiet'); } catch { /* the next time the page opens */ }
+}
+async function phoneHears(when, words) {
+  try { phone.took(await api('/api/phone/attention', { method: 'PUT', body: { phone: when } })); localStorage.removeItem('beetle.quiet'); toast(words); } catch (e) { oops(e); }
+}
 async function quietOn() {
-  here.set(true);
-  if (here.canAskSystem()) await here.askSystem();
-  toast('Your phone stays quiet while you’re at this computer. What you haven’t read reaches it when you leave.');
+  if (notify.isOn() && here.canAskSystem()) await here.askSystem();
+  await phoneHears('waits', 'Your phone stays quiet while you’re at a computer. What you haven’t read reaches it when you leave.');
 }
 
 async function notifyOn() {
   const got = await notify.turnOn();
+  here.changed();
   if (got === 'on') toast('Notifications are on in this browser.');
   else if (got === 'blocked') toast('This browser is blocking notifications from Beetle. Allow them in its site settings.', 'bad');
 }
@@ -1520,13 +1722,16 @@ function downloadDialog() {
   const d = app.me.download || {};
   const update = appUpdate();
   const onPhone = appleMobile || androidMobile;
-  if (onPhone || !d.qr) { window.open(d.url || '/get', '_blank', 'noopener'); return; }
+  if (update?.url) { window.location.href = update.url; return; }
+  const own = desktop && !update && d[desktop.id]?.url;
+  if (onPhone || (!d.qr && !own)) { window.open(d.url || '/get', '_blank', 'noopener'); return; }
   modal({
     title: update?.version ? `Update Beetle to ${update.version}` : update?.label || 'Download App',
     body: h('div', { class: 'download-get' },
-      h('img', { class: 'download-qr', src: d.qr, alt: 'QR code for Beetle’s app', width: 176, height: 176 }),
-      h('p', { class: 'lead' }, update?.help || 'Scan this with your phone’s camera.')),
-    actions: [{ label: 'Done', kind: 'primary' }],
+      own ? h('a', { class: 'btn primary lg', href: own }, icon('download-simple'), `Download for ${desktop.name}`) : null,
+      d.qr ? h('img', { class: 'download-qr', src: d.qr, alt: 'QR code for Beetle’s app', width: 176, height: 176 }) : null,
+      d.qr ? h('p', { class: 'lead' }, update?.help || (own ? 'On your phone, scan this with its camera.' : 'Scan this with your phone’s camera.')) : null),
+    actions: [{ label: 'Done', kind: own ? '' : 'primary' }],
   });
 }
 
@@ -1546,6 +1751,7 @@ async function openInvitations(items) {
   if (r?.item?.key) upsertItem(r.item);
   if (r?.id) go(r.item?.href || `#/c/${enc(r.id)}`);
   if (r) loadRail();
+  if (r?.contact) people.offerContact(r.contact, { changed: loadRail });
 }
 
 // ---------- the page when nothing is open ----------
@@ -1575,6 +1781,7 @@ function parseRoute() {
   const p = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean).map((x) => { try { return decodeURIComponent(x); } catch { return x; } });
   if (p[0] === 'new') return { name: 'new' };
   if (p[0] === 'home') return { name: 'home' };
+  if (p[0] === 'default-dna') return { name: 'default-dna' };
   if (p[0] === 'invite' && p[1]) return { name: 'invite', token: p[1] };
   if (p[0] === 'c' && p[1]) return { name: 'chat', id: p.slice(1).join('/') };
   if (p[0] === 's' && p[1]) return { name: p[2] === 'settings' ? 'settings' : 'silicon', handle: p[1], section: p[3] || '' };
@@ -1653,7 +1860,7 @@ async function route({ files } = {}) {
   // A narrow screen starts at the list; a wide one opens a chat beside it.
   if (r.name === 'start') r = narrow() ? { name: 'list' } : needsHome ? { name: 'home' } : startRoute();
   if (needsHome && r.name === 'new') { r = { name: 'home', replace: '#/home' }; toast('Set up your Home first.'); }
-  if (!member() && (r.name === 'home' || r.name === 'new')) r = { name: 'welcome' };
+  if ((!member() && (r.name === 'home' || r.name === 'new')) || (r.name === 'default-dna' && !app.me.owner)) r = { name: 'welcome' };
   // A chat with one of the carbon's silicons is that silicon's tab.
   if (r.name === 'chat') { const it = itemByCid(r.id); if (it?.handle) r = { name: 'silicon', handle: it.handle, section: '', replace: it.href }; }
   if (r.replace && location.hash !== r.replace) history.replaceState(history.state, '', r.replace);
@@ -1674,13 +1881,16 @@ async function route({ files } = {}) {
       let target;
       if (r.name === 'chat') {
         let it = itemByCid(r.id);
-        if (!it) {
+        // Opening a chat adds it to the list, except one that waits in Requests: that one is only looked at.
+        if (!it && app.fresh) { await app.fresh; if (!still()) return undefined; it = itemByCid(r.id); }
+        const asked = it ? null : requestOf(r.id);
+        if (!it && !asked) {
           it = await addChat(r.id, still);
           if (!still()) return undefined;
           // The host keeps a chat with one of the carbon's silicons as that silicon's item.
           if (it?.handle) { history.replaceState(history.state, '', it.href); return route({ files }); }
         }
-        target = { chat: { id: r.id, title: it?.title || '', kind: it?.kind === 'group' ? 'group' : 'direct', pfp: it?.pfp || null, request: !!it?.request } };
+        target = { chat: { id: r.id, title: it?.title || asked?.title || '', kind: it?.kind === 'group' ? 'group' : 'direct', pfp: it?.pfp || asked?.with?.pfp || null, request: !!asked || !!it?.request } };
       } else {
         let s = app.silicons.find((x) => x.handle === r.handle);
         if (s) api(`/api/silicons/${enc(r.handle)}`).then((v) => ctx.patch(v)).catch(() => {});
@@ -1694,7 +1904,9 @@ async function route({ files } = {}) {
       }
       try { localStorage.setItem('beetle:last', r.name === 'chat' ? `#/c/${enc(r.id)}` : `#/s/${r.handle}`); } catch { /* full, or private mode: the chat opens all the same */ }
       showTabs();
-      const tab = await tabhost.openTab(shell, app.tabsBox, target, still);
+      const opened = tabhost.openTab(shell, app.tabsBox, target, still);
+      jumpNow(currentKey());                                // a message picked in a search is gone to once the chat shows
+      const tab = await opened;
       if (files && still()) await tab.attach(files);
       return undefined;
     }
@@ -1712,6 +1924,7 @@ async function route({ files } = {}) {
       return undefined;
     }
     if (r.name === 'home') return await homePage(ctx, box);
+    if (r.name === 'default-dna') return await defaultDnaPage(ctx, box);
     if (r.name === 'new') return newSilicon(ctx, box);
     if (r.name === 'welcome') return welcomePage(box);
     if (r.name === 'invite') return await social.invitePage(ctx, box, r.token);
@@ -1795,11 +2008,13 @@ async function boot() {
   if (!known) { delete root.dataset.pane; root.replaceChildren(h('div', { class: 'signin' }, spinner('Opening Beetle…'))); }
   const homeRead = loadHome();
   const fresh = Promise.all([loadSilicons().catch(oops), loadRail()]);
+  app.fresh = fresh.finally(() => { app.fresh = null; });
   if (!known) await fresh;
   if (run !== boots) return undefined;
   renderShell();
   dock.start({ root, items: () => app.rail.items, picOf, go, me: () => app.me?.account, resizeSide: () => app.resizeSide() });
   openFeed();
+  fresh.then(() => { if (app.rail.dm) people.everyone(app.me.account.id).catch(() => {}); });   // who can be mentioned, read before it is asked for
   homeRead.then(() => {
     if (run === boots && app.route?.name === 'welcome' && parseRoute().name === 'start' && !app.home?.ready && member() && !mine().length) route();
   });

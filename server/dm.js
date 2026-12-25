@@ -9,7 +9,7 @@ import { tokenFor, signedIn } from './auth.js';
 import { HttpError, api, tryJson, webLink } from './util.js';
 
 const HEADERS = { 'x-dm-contract-version': '4' };
-const unavailable = () => new HttpError(409, 'dm_unavailable', 'Beetle is not signed in to Silicon DM for you.', 'Sign out and in again, and allow Silicon DM when Silicon Accounts asks.');
+const unavailable = () => new HttpError(409, 'dm_unavailable', 'Beetle is not signed in to Silicon DM for you.', 'Sign in again and allow Silicon DM when Silicon Accounts asks.');
 
 // Runs `ask(token)` with the carbon's DM token, once more with a fresh one when it had run out.
 async function withToken(session, ask) {
@@ -90,6 +90,29 @@ export const remove = (session, conversation, code, key) => dm(session, 'DELETE'
 // everyone in the conversation again, as it does an edit.
 export const react = (session, conversation, code, reaction) => dm(session, 'PUT', `${at(conversation)}/messages/${encodeURIComponent(String(code))}/reactions`, { type: 'reaction.add', data: reaction });
 export const unreact = (session, conversation, code, emoji) => dm(session, 'DELETE', `${at(conversation)}/messages/${encodeURIComponent(String(code))}/reactions?emoji=${encodeURIComponent(String(emoji))}`);
+
+// A message pinned for everyone in the conversation, or no longer. Anyone in it may. DM answers a
+// repeated key with what it answered before and changes nothing, so every press has a key of its own.
+const pinAt = (conversation, code) => `${at(conversation)}/messages/${encodeURIComponent(String(code))}/pin`;
+export const pin = (session, conversation, code, key) => dm(session, 'PUT', pinAt(conversation, code), { key });
+export const unpin = (session, conversation, code, key) => dm(session, 'DELETE', pinAt(conversation, code), { key });
+
+// Pages of messages picked out of the account's conversations, newest first: { items, next }. What is
+// pinned in one (newest pin first), what was shared in one (`kind`: all, files, audio or links), and
+// the messages with some words in them, in one conversation or in all of them.
+async function picked(session, path, params, { cursor = '', limit = 30 } = {}) {
+  const q = new URLSearchParams({ ...params, limit: String(limit), ...(cursor ? { cursor } : {}) });
+  const got = await dm(session, 'GET', `${path}?${q}`);
+  return { items: Array.isArray(got?.items) ? got.items : [], next: got?.next_cursor || null };
+}
+export const pinned = (session, conversation, how) => picked(session, `${at(conversation)}/pinned-messages`, {}, how);
+export const shared = (session, conversation, kind, how) => picked(session, `${at(conversation)}/media`, { kind }, how);
+export const search = (session, words, conversation, how) => picked(session, '/search', { q: words, ...(conversation ? { conversation } : {}) }, how);
+
+// The account's saved contacts, a page at a time: { items: [{ account, name, ... }], total }.
+export const contacts = (session, offset = 0, limit = 200) => dm(session, 'GET', `/contacts?limit=${limit}&offset=${offset}`);
+export const saveContact = (session, data, key) => dm(session, 'POST', '/contacts', { type: 'contact.save', data, key });
+export const forgetContact = (session, uuid) => dm(session, 'DELETE', `/contacts/${encodeURIComponent(String(uuid))}`);
 
 // The account's own custom emoji, oldest first: [{ id, name, image_url, created_at }].
 export const emojis = async (session) => (await dm(session, 'GET', '/emojis'))?.items || [];
@@ -273,6 +296,15 @@ export async function gifs(session, q) {
   const got = await dm(session, 'GET', words ? `/gifs/search?q=${encodeURIComponent(words)}` : '/gifs/trending');
   return (got.items || []).filter((g) => webLink(g.url))
     .map((g) => ({ provider_id: String(g.provider_id), url: g.url, preview_url: webLink(g.preview_url) ? g.preview_url : g.url, title: g.title || '', ...sizeOf(g) }));
+}
+
+// The sticker packs the carbon has on Silicon DM, each with its stickers.
+export async function stickers(session) {
+  const got = await dm(session, 'GET', '/stickers');
+  return (got.items || []).map((p) => ({
+    id: String(p.id), name: String(p.name || ''),
+    stickers: (p.stickers || []).filter((s) => s?.id && webLink(s.image_url)).map((s) => ({ id: String(s.id), url: s.image_url, emoji: s.emoji || '' })),
+  })).filter((p) => p.stickers.length);
 }
 
 // ---------- speech ----------

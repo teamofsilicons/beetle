@@ -30,5 +30,8 @@ export function uses(id) {
   return known.ids.has(id);
 }
 
+// All of them.
+export const all = () => [...read()];
+
 // What is known is read again at the next ask (a test, or someone who just signed in).
 export function refresh() { known = { at: 0, ids: new Set() }; }

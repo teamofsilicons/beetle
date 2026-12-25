@@ -9,6 +9,8 @@ import * as briefcase from './briefcase.js';
 import * as suite from './suite.js';
 import { fetchWeb } from './fetchweb.js';
 import { mimeOf, safeHeaders } from './media.js';
+import * as apps from './access.js';
+import * as previews from './previews.js';
 import { HttpError, bad } from './util.js';
 import { classify, sitesFrom, opensAs, SITE_NAMES, extOf } from '../web/open/links.js';
 import { kindOf } from '../web/open/kinds.js';
@@ -41,7 +43,23 @@ const THUMB_TYPES = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', g
 const PEEK_KINDS = new Set(['text', 'markdown', 'code', 'data', 'table', 'subtitles', 'calendar', 'contact']);
 const thumbType = (e) => THUMB_TYPES[extOf(e.name)] || (Object.values(THUMB_TYPES).includes(String(e.mime || '').toLowerCase()) ? String(e.mime).toLowerCase() : '');
 // The same file, changed, has another address for its picture: what a client kept is not shown again.
-const stamp = (e) => crypto.createHash('sha1').update(`${e.id} ${e.size} ${e.updated}`).digest('base64url').slice(0, 10);
+// It is this carbon's own, so an address one browser kept answers nobody else who signs in there.
+export const stamp = (session, e) => crypto.createHash('sha1').update(`${session.account.id} ${e.id} ${e.size} ${e.updated}`).digest('base64url').slice(0, 10);
+
+// What Briefcase said about a file a moment ago, per carbon: opening one asks for its card, then its
+// bytes (often in several parts), and only the bytes should cost a trip. Briefcase still decides on
+// every byte: this only names the file.
+const stats = new Map();                   // `${carbon} ${address}` -> { at, entry }
+const STAT_FOR = 45000;
+async function statOf(session, c, fresh = false) {
+  const k = `${session.account.id} ${apps.granted(session, 'briefcase')} ${c.web}`;
+  const hit = stats.get(k);
+  if (hit && !fresh && Date.now() - hit.at < STAT_FOR) return hit.entry;
+  const entry = await briefcase.stat(session, c);
+  if (stats.size > 2000) for (const key of [...stats.keys()].slice(0, 500)) stats.delete(key);
+  stats.set(k, { at: Date.now(), entry });
+  return entry;
+}
 function fileFacts(out, name, mime) {
   const k = kindOf(name, mime);
   out.file.kind = k.kind;
@@ -55,8 +73,22 @@ function fileFacts(out, name, mime) {
 //   { kind, what, how, web, site, icon, title, sub, owner?, file?: { name, mime, size, src }, entry?, needs? }
 // `how` is links.js opensAs(): viewer | window | chat | call | web. `needs: 'briefcase_sign_in'` when
 // more could be shown had Beetle the carbon's Briefcase. `quick`: from the link alone, asking nobody.
-export async function card(session, link, { origin = '', quick = false } = {}) {
-  const c = understand(link, origin);
+//
+// `access` is there when the thing lives in an app this sign-in can't use (access.js): 'not_asked',
+// 'denied' or 'unavailable'. Its link is then a plain link to the app's own website (`how: 'web'`).
+export async function card(session, link, opts = {}) {
+  const c = understand(link, opts.origin || '');
+  const app = Object.hasOwn(apps.APPS, c.kind) ? c.kind : '';
+  const out = await plainCard(session, c, opts);
+  const state = !app ? 'allowed' : opts.quick ? apps.granted(session, app) : await apps.stateOf(session, app);
+  if (state === 'allowed') return out;
+  out.access = state;
+  // DM and Ring links have ways of their own in the chat, which say what is missing.
+  if (c.kind !== 'dm' && c.kind !== 'ring') out.how = 'web';
+  if (state === 'denied') delete out.needs;
+  return out;
+}
+async function plainCard(session, c, { quick = false } = {}) {
   const out = { kind: c.kind, what: c.what || '', how: opensAs(c), web: c.web, site: SITE_NAMES[c.kind] || '', icon: ICONS[c.kind] || 'link', title: c.name || '', sub: '' };
   if (c.kind === 'file') {
     out.sub = [c.ext.toUpperCase(), hostOf(c.web)].filter(Boolean).join(' · ');
@@ -74,24 +106,28 @@ export async function card(session, link, { origin = '', quick = false } = {}) {
     if (ext) { out.file = { name: c.name, mime: mimeOf(c.name, ''), size: null, src: fileSrc(c.web) }; fileFacts(out, c.name, ''); }
     if (quick) return out;
     try {
-      const e = await briefcase.stat(session, c);
+      const e = await statOf(session, c, true);
       out.entry = e;
       out.title = c.top ? (e.owner ? `${e.owner}’s Briefcase` : 'Briefcase') : e.name;
       out.owner = e.owner || '';
       if (e.type === 'folder') { out.icon = 'folder'; out.sub = ['Folder', e.owner].filter(Boolean).join(' · '); for (const k of ['file', 'size', 'download']) delete out[k]; }
       else {
-        out.file = { name: e.name, mime: mimeOf(e.name, e.mime), size: e.size, src: fileSrc(c.web) };
+        const v = `&v=${stamp(session, e)}`;
+        out.file = { name: e.name, mime: mimeOf(e.name, e.mime), size: e.size, src: fileSrc(c.web, v) };
         const k = fileFacts(out, e.name, e.mime);
         out.icon = k.kind === 'unknown' ? 'file' : k.icon;
         out.sub = [extOf(e.name).toUpperCase() || k.word, size(e.size)].filter(Boolean).join(' · ');
-        const v = `&v=${stamp(e)}`;
-        if (thumbType(e) && e.size !== null && (e.size <= THUMB_MAX || thumbType(e) === 'image/jpeg')) out.thumb = `/api/open/thumb?u=${encodeURIComponent(c.web)}${v}`;
-        if (PEEK_KINDS.has(k.kind) && e.size) out.peek = `/api/open/peek?u=${encodeURIComponent(c.web)}${v}`;
+        if ((thumbType(e) && e.size !== null && (e.size <= THUMB_MAX || thumbType(e) === 'image/jpeg')) || previews.drawn(k.kind)) {
+          // A picture that is small already is its own small one: under one address it is fetched once.
+          out.thumb = thumbType(e) && e.size !== null && e.size <= SMALL_ENOUGH ? out.file.src : `/api/open/thumb?u=${encodeURIComponent(c.web)}${v}`;
+        }
+        else previews.probe(session, e, k.kind);
+        if ((PEEK_KINDS.has(k.kind) || previews.officeKind(k)) && e.size) out.peek = `/api/open/peek?u=${encodeURIComponent(c.web)}${v}`;
       }
       if (e.web) out.web = e.web;
     } catch (err) {
-      if (err.code === briefcase.NEEDS_SIGN_IN) out.needs = briefcase.NEEDS_SIGN_IN;
-      else if (err.status === 404) { out.missing = true; out.sub = 'Briefcase · not shared with you'; }
+      if (err.code === briefcase.NEEDS_SIGN_IN) { out.needs = briefcase.NEEDS_SIGN_IN; delete out.download; }
+      else if (err.status === 404) { out.missing = true; out.sub = 'Briefcase · not shared with you'; delete out.download; }
       else if (!(err instanceof HttpError)) throw err;
     }
     return out;
@@ -121,9 +157,11 @@ function hostOf(web) { try { return new URL(web).hostname.replace(/^www\./, '');
 // Cards are asked for again whenever a message is drawn: one answer is kept a minute per carbon.
 const kept = new Map();                    // `${carbon} ${link}` -> { at, card }
 export async function cardFor(session, link, opts = {}) {
-  const k = `${session.account.id} ${opts.quick ? 'q' : 'f'} ${link}`;
+  // What the sign-in may use is part of the question: signing in again changes the answer at once.
+  const may = Object.keys(apps.APPS).map((app) => apps.granted(session, app)[0]).join('');
+  const k = `${session.account.id} ${opts.quick ? 'q' : 'f'}${may} ${link}`;
   const hit = kept.get(k);
-  if (hit && Date.now() - hit.at < 60000) return hit.card;
+  if (hit && Date.now() - hit.at < (hit.card.access === 'unavailable' ? 5000 : 60000)) return hit.card;
   const made = await card(session, link, opts);
   if (kept.size > 2000) for (const key of [...kept.keys()].slice(0, 500)) kept.delete(key);
   kept.set(k, { at: Date.now(), card: made });
@@ -133,6 +171,7 @@ export async function cardFor(session, link, opts = {}) {
 export function forget(session) {
   const mine = `${session.account.id} `;
   for (const k of kept.keys()) if (k.startsWith(mine)) kept.delete(k);
+  for (const k of stats.keys()) if (k.startsWith(mine)) stats.delete(k);
 }
 
 // ---------- the bytes ----------
@@ -144,15 +183,26 @@ const MAX_AT_ONCE = 4;
 
 // Serves what `link` names: a Briefcase file (as the carbon, or by its public link), or a file on
 // the web. Always with the headers a file from a stranger gets (media.js safeHeaders): never a page.
-export async function serve(session, link, req, res, { origin = '', download = false, local = false } = {}) {
+//
+// `version` is the stamp the file's card gave (`v`). While it is still the file's, the browser may
+// keep what it gets (a file never changes under one stamp); once it isn't, the rest of a file already
+// half read is refused, so two versions are never put together.
+export async function serve(session, link, req, res, { origin = '', download = false, local = false, version = '' } = {}) {
   const c = understand(link, origin);
   const range = /^bytes=\d*-\d*$/.test(req.headers.range || '') ? req.headers.range : '';
   if (c.kind === 'briefcase') {
-    const entry = await briefcase.stat(session, c);
+    let entry = await statOf(session, c);
+    if (version && version !== stamp(session, entry)) entry = await statOf(session, c, true);
+    const same = !!version && version === stamp(session, entry);
+    if (version && !same && /^bytes=[1-9]/.test(range)) throw new HttpError(409, 'changed', 'That file changed while it was being opened.', 'Open it again.');
+    // The stamp is the file's own mark too: a browser keeps parts of a file only when it has one.
+    const tag = same ? `"${version}"` : '';
+    if (tag && !range && req.headers['if-none-match'] === tag) { res.writeHead(304, { ETag: tag, 'Cache-Control': 'private, max-age=604800, immutable', Vary: 'Cookie' }); return res.end(); }
     const from = await briefcase.bytes(session, entry, { range, download });
     const mime = mimeOf(entry.name, entry.mime || from.headers.get('content-type'));
-    const headers = { ...safeHeaders({ n: entry.name, m: mime }, download), 'Cache-Control': 'private, no-store', 'X-Open-Name': encodeURIComponent(entry.name), 'X-Open-Type': mime };
+    const headers = { ...safeHeaders({ n: entry.name, m: mime }, download), 'Cache-Control': same ? 'private, max-age=604800, immutable' : 'private, no-store', Vary: 'Cookie', 'X-Open-Name': encodeURIComponent(entry.name), 'X-Open-Type': mime };
     for (const h of PASS) if (from.headers.get(h)) headers[h] = from.headers.get(h);
+    if (tag) headers.etag = tag;
     res.writeHead(from.status, headers);
     if (!from.body) return res.end();
     return Readable.fromWeb(from.body).on('error', () => res.destroy()).pipe(res);
@@ -180,21 +230,7 @@ export async function serve(session, link, req, res, { origin = '', download = f
 
 // ---------- a card's small picture, and its first lines ----------
 
-// The first `most` bytes of an answer, and no more is read.
-async function firstBytes(from, most) {
-  const reader = from.body?.getReader();
-  if (!reader) return Buffer.alloc(0);
-  const parts = [];
-  let got = 0;
-  while (got < most) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    parts.push(Buffer.from(value));
-    got += value.length;
-  }
-  reader.cancel().catch(() => {});
-  return Buffer.concat(parts).subarray(0, most);
-}
+const { firstBytes } = previews;
 
 // The small picture a camera puts inside a photograph (Exif, the second directory): the bytes of
 // a JPEG of its own, or null. `buf` is the start of the file.
@@ -231,26 +267,41 @@ export function exifThumb(buf) {
 }
 
 const noPreview = () => new HttpError(404, 'no_preview', 'Nothing small to show for that.');
-// A Briefcase picture, small enough to draw in a card: the picture itself when it is small, else
-// the small one inside a photograph. Never anything but a picture, whatever the file says it is.
-export async function thumb(session, link, res, { origin = '' } = {}) {
+// A picture of a Briefcase file, small enough to draw in a card: a small picture itself, else what
+// Briefcase drew of the file (previews.js), else the picture itself up to 3 MB, else the small one
+// inside a photograph. Never anything but a picture, whatever the file says it is. Its address
+// carries the file's stamp (`v`), so a page may keep it for good.
+const SMALL_ENOUGH = 200 * 1024;
+async function pictureOf(session, entry) {
+  const type = thumbType(entry);
+  const itself = async (most) => ({ type, bytes: await firstBytes(await briefcase.bytes(session, entry), most) });
+  if (type && entry.size !== null && entry.size <= SMALL_ENOUGH) return itself(SMALL_ENOUGH);
+  const kind = kindOf(entry.name, entry.mime).kind;
+  if (previews.drawn(kind)) {
+    const p = await previews.made(session, entry).catch(() => null);
+    if (p) return p;
+    if (!type) previews.learned(kind, false);
+  }
+  if (!type || entry.size === null) return null;
+  if (entry.size <= THUMB_MAX) return itself(THUMB_MAX);
+  if (type !== 'image/jpeg') return null;
+  const small = exifThumb(await firstBytes(await briefcase.bytes(session, entry, { range: `bytes=0-${THUMB_HEAD - 1}` }), THUMB_HEAD));
+  return small && { type, bytes: small };
+}
+export async function thumb(session, link, res, { origin = '', version = '' } = {}) {
   const c = understand(link, origin);
   if (c.kind !== 'briefcase') throw noPreview();
-  const entry = await briefcase.stat(session, c);
-  const type = entry.type === 'folder' ? '' : thumbType(entry);
-  if (!type || entry.size === null) throw noPreview();
-  const headers = { 'Content-Type': type, 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "sandbox; default-src 'none'", 'Cache-Control': 'private, max-age=86400' };
-  if (entry.size <= THUMB_MAX) {
-    const from = await briefcase.bytes(session, entry);
-    const whole = await firstBytes(from, THUMB_MAX);
-    res.writeHead(200, { ...headers, 'Content-Length': String(whole.length) });
-    return res.end(whole);
+  // Kept for this carbon only, and only under the stamp their own card gave them.
+  const key = version ? `t ${session.account.id} ${version} ${c.web}` : '';
+  let p = key && previews.had(key);
+  if (!p) {
+    const entry = await statOf(session, c);
+    p = entry.type === 'folder' ? null : await pictureOf(session, entry);
+    if (!p) throw noPreview();
+    if (key && version === stamp(session, entry)) previews.keep(key, p);
   }
-  if (type !== 'image/jpeg') throw noPreview();
-  const small = exifThumb(await firstBytes(await briefcase.bytes(session, entry, { range: `bytes=0-${THUMB_HEAD - 1}` }), THUMB_HEAD));
-  if (!small) throw noPreview();
-  res.writeHead(200, { ...headers, 'Content-Length': String(small.length) });
-  return res.end(small);
+  res.writeHead(200, { 'Content-Type': p.type, 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "sandbox; default-src 'none'; style-src 'unsafe-inline'", 'Cache-Control': version ? 'private, max-age=2592000, immutable' : 'private, max-age=86400', Vary: 'Cookie', 'Content-Length': String(p.bytes.length) });
+  return res.end(p.bytes);
 }
 
 // One line of a table kept as text, as its cells.
@@ -273,8 +324,14 @@ function cellsOf(line, by) {
 export async function peek(session, link, { origin = '' } = {}) {
   const c = understand(link, origin);
   if (c.kind !== 'briefcase') throw noPreview();
-  const entry = await briefcase.stat(session, c);
+  const entry = await statOf(session, c);
   const k = kindOf(entry.name, entry.mime);
+  const office = entry.type === 'folder' ? '' : previews.officeKind(k);
+  if (office) {
+    const words = await previews.officePeek(office, entry.size, previews.partsOf(session, entry));
+    if (!words) throw noPreview();
+    return words;
+  }
   if (entry.type === 'folder' || !PEEK_KINDS.has(k.kind)) throw noPreview();
   const buf = await firstBytes(await briefcase.bytes(session, entry, { range: `bytes=0-${PEEK_BYTES - 1}` }), PEEK_BYTES);
   const more = entry.size === null ? buf.length >= PEEK_BYTES : entry.size > buf.length;

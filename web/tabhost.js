@@ -4,9 +4,16 @@
 // cannot do from in there is done here for it: files, GIFs, emoji search and the microphone.
 // `shell` is what app.js lends: { me, home, events(handle, fn) → off, go(hash), patch(view),
 // sent(key, entry), back(), find() }, and, when it has them, share(view) and chatInfo(chat).
-import { api, h, icon, avatar, groupAvatar, lookOf, tint, oops, toast, modal, confirmBox, syncInert, topLayer, refocus, ApiError } from './ui.js';
+import { api, h, icon, avatar, groupAvatar, lookOf, tint, menu, oops, toast, modal, confirmBox, syncInert, topLayer, refocus, ApiError } from './ui.js';
 import { savePart, readParts, forgetParts, holdParts } from './draft-media.js';
-import { cardPreview, cardSave } from './preview.js';
+import { cardPreview, cardSave, cardWarm } from './preview.js';
+import { cameraDialog } from './camera.js';
+import { everyone, namedNow, onPeople } from './people.js';
+import * as oncall from './oncall.js';
+import { callVideo } from './call-video.js';
+import { canFilm } from './call-camera.js';
+import { mayRing } from './notify.js';
+import { EMPTY as NO_CUSTOM, documentFor, drawChat, drawnFrom, hasStandard, needs } from './tab/document.js';
 
 // Files of Beetle's own the frame is made of. A fetch that failed is not kept: a deploy answers
 // 502 for a moment, and that must not break every chat opened afterwards until a reload.
@@ -25,6 +32,13 @@ const lend = () => (lent ||= Promise.all([
   css: [regular, fill].map((css) => css.replace(/@font-face\s*{[^}]*}/g, '')).join('\n'),
   fonts: [['Phosphor', a], ['Phosphor-Fill', b], ['Allo', c, { weight: '100 900' }]],
 })).catch((e) => { lent = null; throw e; }));
+
+// Silicon UI's parts, and what draws the standard part of an interface: only for a chat that has some.
+async function kitFor(custom) {
+  const need = needs(custom);
+  const [styles, parts, js, css] = await Promise.all([...(need.parts ? ['/vendor/silicon-ui/styles.js', '/tab/sx.js'] : ['', '']), ...(need.standard ? ['/tab/standard.js', '/tab/standard.css'] : ['', ''])].map((p) => (p ? asset(p) : '')));
+  return { parts: [styles, parts], standard: { js, css } };
+}
 
 function modelsFor(s, st) {
   const live = st?.state === 'running' && st.models && Object.keys(st.models).length ? st.models : null;
@@ -53,9 +67,6 @@ function ownPhoto(url) {
   return photos.get(abs.href);
 }
 
-const LINE_BREAKS = new RegExp(`[${String.fromCharCode(0x2028, 0x2029)}]`, 'g');
-const inScript = (code) => String(code || '').replace(/<\/script/gi, '<\\/script').replace(/<!--/g, '<\\!--');
-const inStyle = (code) => String(code || '').replace(/<\/style/gi, '<\\/style');
 
 // ---------- emoji: the list, and search by meaning ----------
 // The list is GitHub's (gemoji). Each emoji has a vector made from its name and tags; what the
@@ -106,7 +117,7 @@ function warmEmoji() {
 }
 function wordScore(w, q) {
   let best = 0;
-  for (const n of w.names) best = Math.max(best, n === q ? 1.3 : n.startsWith(q) ? 0.75 : n.includes(q) ? 0.4 : 0);
+  for (const n of w.names) best = Math.max(best, n === q ? 1.3 : n.startsWith(q) ? 0.75 + 0.5 * (q.length / n.length) : n.includes(q) ? 0.4 : 0); // ":smi": smile before smiley_cat
   for (const t of w.tags) best = Math.max(best, t === q ? 1 : t.startsWith(q) ? 0.55 : 0);
   if (!best && w.about.includes(` ${q}`)) best = 0.3;
   return best;
@@ -515,10 +526,12 @@ function syncDraft(k) {
     if (again.delete(k)) syncDraft(k);
   }));
 }
+// Without Silicon DM a draft is kept on this device only: nothing went wrong, and it is asked about again in a minute.
+let noDraftsUntil = 0;
 async function exchangeDraft(k) {
   const owner = keptFor;
   const prefix = `beetle:draft:${owner}:`;
-  if (stopped || !owner || !k.startsWith(prefix)) return;
+  if (stopped || !owner || !k.startsWith(prefix) || Date.now() < noDraftsUntil) return;
   const key = k.slice(prefix.length);
   const base = (key.startsWith('c:') ? '/api/chats/' : '/api/silicons/') + encodeURIComponent(key.slice(2));
   const path = `${base}/chat/draft?account=${encodeURIComponent(owner)}`;
@@ -574,7 +587,10 @@ async function exchangeDraft(k) {
       writeDraft(k, fromWire(result));
     }
     showDraft(k);
-  } catch { if (dirty && !stopped && owner === keptFor) status(true); }
+  } catch (e) {
+    if (e?.code === 'dm_unavailable') { noDraftsUntil = Date.now() + 60000; status(false); return; }
+    if (dirty && !stopped && owner === keptFor) status(true);
+  }
 }
 function resolveDraft(k, useOther) {
   const d = parsed(read(k));
@@ -713,8 +729,8 @@ export function forgetKept(id) {
   return forgetParts(id).catch(storageWarning);
 }
 
-const NO_CUSTOM = { version: 0, title: '', theme: {}, css: '', head: '', js: '', page: null, blocks: [], hidden: [], storage: {} };
-const NO_FEATURES = { dm: false, gifs: false, transcripts: false, people: false, maxBytes: null };
+const PAGE = Math.random().toString(36).slice(2, 12);      // this page's own writes don't come back to it as someone else's
+const NO_FEATURES = { dm: false, gifs: false, stickers: false, transcripts: false, people: false, maxBytes: null };
 let featuresOnce = null;
 const enc = encodeURIComponent;
 
@@ -755,14 +771,15 @@ function takeAhead(key) {
 }
 const siliconAhead = (handle) => {
   const base = `/api/silicons/${enc(handle)}`;
-  return Promise.all([api(`${base}/chat?peek=1`), api(`${base}/custom`)]).then(([chat, custom]) => ({ chat, custom }));
+  return Promise.all([api(`${base}/chat?peek=1`), api(`${base}/custom?on=desktop`)]).then(([chat, custom]) => ({ chat, custom }));
 };
 const chatAhead = (cid) => {
   const base = `/api/chats/${enc(cid)}`;
   return Promise.all([
     api(`${base}/chat?peek=1`).catch((e) => ({ entries: [], problem: e.hint ? `${e.message} ${e.hint}` : e.message })),
     api(base).catch(() => null),
-  ]).then(([chat, info]) => ({ chat, info }));
+    api(`${base}/custom?on=desktop`).catch(() => null),
+  ]).then(([chat, info, custom]) => ({ chat, info, custom }));
 };
 // The shell calls this for the chats it expects to be opened next: the newest in each list, and
 // the one under the pointer.
@@ -820,6 +837,8 @@ export function deliver(key, event) {
   if (tab.silicon && PEOPLE_ONLY.has(event.type) && (tab.streaming() || !AGAIN.has(event.type))) return;
   tab.deliver(event);
 }
+// Something the page itself knows of an open chat (a message to go to, one unpinned from a list).
+export const tellChat = (key, event) => tabs.get(key)?.tell(event);
 // The live feed was away, or Silicon DM lost its place: every chat reads its thread again, the one
 // on screen now and the others when they are next shown.
 export function resync() { for (const t of tabs.values()) t.resync(); }
@@ -850,7 +869,7 @@ const AGAIN = new Set(['message', 'message.gone', 'receipt', 'turn.end']);
 // What only the chat on screen may ask for: it acts on the page around it, the clipboard or the
 // keyboard. A chat kept alive out of sight still runs (a silicon's own code too), so it is refused
 // there. Sending and uploading go on: a send begun on screen may finish after the carbon moved on.
-const ON_SCREEN = new Set(['copy', 'settings', 'share', 'chatInfo', 'back', 'find', 'download', 'forward', 'edit', 'deleteMessages', 'inspect', 'react', 'open', 'briefcasePick', 'saveLink']);
+const ON_SCREEN = new Set(['copy', 'settings', 'share', 'chatInfo', 'back', 'find', 'download', 'forward', 'edit', 'deleteMessages', 'inspect', 'react', 'open', 'briefcasePick', 'saveLink', 'pin', 'lookIn', 'camera', 'who']);
 
 // "Inspect": one message with everything Beetle and Silicon DM know of it, for finding out why
 // something went the way it did. `shown` is the message as the chat drew it.
@@ -963,6 +982,7 @@ function makeTab(shell, box, target) {
   // write's answer, which says which of them is newer.
   function told(f, ev) {
     if (ev?.type !== 'storage' || !f?.store) return true;
+    if (ev.from === PAGE) return false;
     const key = String(ev.key);
     if (ev.mark != null && f.readAt != null) {
       if (f.writing.get(key)) {
@@ -981,6 +1001,16 @@ function makeTab(shell, box, target) {
     if (marks.size && AGAIN.has(event?.type)) for (const m of marks) m.push(event);
     post({ event });
   };
+
+  // Whether anyone in here can be called with video: a person, on a Ring that has it. Asked once, and told to each
+  // frame the chat is drawn in, which then shows the button for it.
+  let sees = null;
+  function tellVideo() {
+    if (!chat || !canFilm()) return;
+    const now = frame;
+    sees ||= api(`${base}/call`).then((info) => !!info.video, () => { sees = null; return false; });
+    sees.then((on) => { if (on && !closed && frame === now) tell({ type: 'video', on }); });
+  }
 
   // A file drop belongs to one frame. Unlike ordinary events, never replay it on redraw.
   function attachDropped() {
@@ -1038,6 +1068,7 @@ function makeTab(shell, box, target) {
     const draftNow = memo.has(draftAt) ? memo.get(draftAt) : frame.draftRaw;
     if (draftNow !== frame.draftRaw) frame.contentWindow?.postMessage({ beetle: 1, event: { type: 'draft', draft: draftShown(draftNow), mine: true } }, '*');
     attachDropped();
+    tellVideo();
     // Sent from the chat it replaces after it read the messages on their way, or let go there since:
     // the new one shows those too, or no more. How one still on its way goes it is told then (see methods.send).
     if (old && old !== frame && frame.outKept) {
@@ -1082,7 +1113,7 @@ function makeTab(shell, box, target) {
   const memberOf = (m) => {
     const kind = m.kind || (/^si:/.test(m.id) ? 'silicon' : 'carbon');
     const out = { id: m.id, name: m.name || m.id, pfp: /^https:\/\//.test(m.pfp || '') ? m.pfp : null, kind, ...(m.uuid ? { uuid: m.uuid } : {}) };
-    if (kind === 'silicon') { const look = lookOf({ id: m.id, uuid: m.uuid }); out.avatar = look.fallback; out.colors = look.colors; }
+    if (kind === 'silicon') { const look = lookOf({ id: m.id, uuid: m.uuid, seed: m.seed }); out.avatar = look.fallback; out.colors = look.colors; }
     return out;
   };
   // Who is in it changed, or its name: everywhere it shows (the frame, its header, the window title).
@@ -1104,7 +1135,7 @@ function makeTab(shell, box, target) {
     // What was read ahead is used only when it came back whole; it is read once more once open.
     const early = !!got?.info && !got.chat?.problem;
     if (!early) got = await chatAhead(chat.id);
-    const { chat: thread, info } = got;
+    const { chat: thread, info, custom } = got;
     const members = (info?.members || chat.members || []).map(memberOf);
     const mine = info?.me?.id || me.id;
     const kind = info?.kind || chat.kind || (/^g:/.test(chat.id) ? 'group' : 'direct');
@@ -1113,7 +1144,7 @@ function makeTab(shell, box, target) {
     const title = chat.title || info?.title || other?.name || chat.id;
     Object.assign(chat, { kind, title, members, me: mine });
     return {
-      early, missed: early ? pre.missed : [],
+      early, missed: early ? pre.missed : [], custom,
       start: {
         history: { entries: thread?.entries || [], live: null, older: thread?.older ?? null }, problem: thread?.problem || '',
         silicon: { id: other?.id || chat.id, uuid: other?.uuid || null, handle: '', name: title, pfp: other?.pfp || (kind === 'group' ? await Promise.resolve(ownPhoto(info?.pfp || chat.pfp)).catch(() => null) : null), avatar: other?.avatar || null, colors: other?.colors || [], description: '' },
@@ -1159,7 +1190,13 @@ function makeTab(shell, box, target) {
   // A silicon may change its chat, or what it keeps in it, while the chat is out of sight: it is
   // drawn again if the chat changed, and what changed in its storage is handed over.
   function readStorage() {
-    if (!chat) api(`${base}/custom`).then((c) => { if (c && !closed) tookCustom(c); }).catch(() => {});
+    api(`${base}/custom?on=desktop`).then((c) => { if (c && !closed) tookCustom(c); }).catch(() => {});
+  }
+  // A silicon changed what it made of this chat: new buttons and panels go into the chat as it is, so an open
+  // panel stays open. A draw under way may have read it just before, and starts again.
+  function customChanged() {
+    if (drawing) { build().catch(oops); return; }
+    api(`${base}/custom?on=desktop`).then((c) => { if (c && !closed) tookCustom(c); }).catch(() => { if (!closed) build().catch(oops); });
   }
   // After a write that failed: at once, then at most every 3 s (a block that writes again whenever
   // it is told a value, into storage that is full, would otherwise read and write without end).
@@ -1169,9 +1206,16 @@ function makeTab(shell, box, target) {
     if (reread) return;
     reread = setTimeout(() => { reread = 0; rereadAt = Date.now(); if (!closed) readStorage(); }, Math.max(0, rereadAt + 3000 - Date.now()));
   }
+  const drawnOf = ({ version, updatedAt, storage, readAt, standard, ...rest }) => JSON.stringify([rest, standard?.theme, standard?.hidden]);
   function tookCustom(c) {
     if (drawing) return;                                  // a draw under way reads it itself
-    if ((c.version ?? 0) !== (made.version ?? 0)) { build().catch(oops); return; }
+    // In a group, what someone who left it wrote as code isn't in it any more (`without`), or is again.
+    if ((c.version ?? 0) !== (made.version ?? 0) || String(c.without || '') !== String(made.without || '')) {
+      // New buttons and panels go into the chat as it is; anything else is drawn again.
+      if (!hasStandard(c) || !hasStandard(made) || drawnOf(c) !== drawnOf(made)) { build().catch(oops); return; }
+      made = c;
+      tell({ type: 'standard', standard: c.standard, version: c.version });
+    }
     const now = c.storage || {};
     const has = frame?.store || {};
     const mark = Number.isFinite(c.readAt) ? c.readAt : null;   // each value is as of this read
@@ -1196,10 +1240,10 @@ function makeTab(shell, box, target) {
       let missed = [];
       featuresOnce ||= api('/api/chat/features').catch(() => { featuresOnce = null; return NO_FEATURES; });
       // glide.js: the sliding hover of the chat's menus and lists (the host page's own, handed over as text). The chat works without it.
-      const [css, js, features, glideJs] = await Promise.all([asset('/tab/tab.css'), asset('/tab/tab.js'), featuresOnce, asset('/tab/glide.js').catch(() => '')]);
+      const [css, js, features, glideJs, states] = await Promise.all([asset('/tab/tab.css'), asset('/tab/tab.js'), featuresOnce, asset('/tab/glide.js').catch(() => ''), shell.appStates?.() || {}]);
       const shared = {
         carbon: { id: me.id, name: me.display_name || me.id }, me: { id: me.id, name: me.display_name || me.id, pfp: /^https:\/\//.test(me.pfp_url || '') ? me.pfp_url : null },
-        features: { ...features, maxInline: MAX_INLINE, share: !!shell.share, chatInfo: !!shell.chatInfo, forward: !!features.dm && !!shell.forward }, back: narrow, inset: inset(),
+        features: { ...features, briefcase: states.briefcase !== 'denied', maxInline: MAX_INLINE, share: !!shell.share, chatInfo: !!shell.chatInfo, forward: !!features.dm && !!shell.forward }, back: narrow, inset: inset(),
         muted: !!shell.muted?.(key),                       // muted in the list
       };
       if (chat) {
@@ -1207,6 +1251,8 @@ function makeTab(shell, box, target) {
         if (closed || mine !== building) return;
         early = p.early;
         missed = p.missed;
+        made = p.custom || NO_CUSTOM;
+        custom = drawnFrom(made, { chat: true });
         init = { mode: 'chat', role: 'member', ...p.start, ...shared, status, models: { names: [], map: {}, usable: [], default: '' }, model: '', custom, nudge: { open: false } };
       } else {
         // A read ahead that failed is read again. One that worked may be old: a reply it saw being
@@ -1218,8 +1264,8 @@ function makeTab(shell, box, target) {
         const [{ chat: got, custom: own }, photo] = await Promise.all([read, ownPhoto(s.pfp)]);
         if (closed || mine !== building) return;
         if (early) missed = pre.missed;
-        custom = own || NO_CUSTOM;
-        made = custom;
+        made = own || NO_CUSTOM;
+        custom = drawnFrom(made);
         const models = modelsFor(s, status);
         const picked = localStorage.getItem(modelKey);
         const look = lookOf(s);
@@ -1240,33 +1286,19 @@ function makeTab(shell, box, target) {
       known = true;
       // A thread that could not be read is read again soon, while the chat is open.
       if (early || (stale && shown)) { stale = false; catchUp(); } else if (init.problem) readAgain();
-      // U+2028 and U+2029 end a line inside a script in some browsers: they go in as escapes, so a draft keeps them.
-      const documentFor = (data, parts) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><base target="_blank">
-<style>${inStyle(css.replace(/@font-face\s*{[^}]*}/, ''))}</style>
-${parts.head || ''}
-<style data-by="silicon">${inStyle(parts.css)}</style>
-</head><body>
-<script>window.__BEETLE_INIT__ = ${JSON.stringify(data).replace(/</g, '\\u003c').replace(LINE_BREAKS, (c) => (c === '\u2028' ? '\\u2028' : '\\u2029'))};</script>
-<script>${inScript(glideJs)}</script>
-<script>${inScript(voiceTone.toString())}
-${inScript(js)}</script>
-${parts.page != null ? parts.page : ''}
-${parts.js ? `<script data-by="silicon">${inScript(parts.js)}</script>` : ''}
-</body></html>`;
+      const kit = { css, js, glide: glideJs, voice: voiceTone.toString(), ...await kitFor(custom) };
+      if (closed || mine !== building) return;
       // Only the conversation runs the silicon's code. Build it before adding any composer data.
-      const scripted = !!(custom.head || custom.page != null || custom.js || custom.blocks?.length);
-      const styled = !!String(custom.css || '').trim();
-      const ownComposer = custom.page != null || custom.hidden?.includes('composer');
+      const drawnAs = drawChat(kit, init, custom, { chat: !!chat, threadInit: { outbox: outboxOf(threadOut) } });
+      const { scripted, styled, own: ownComposer } = drawnAs;
+      init = drawnAs.init;
       const nextDraft = ownComposer ? customDraft : privateDraft;
       const nextOut = ownComposer ? customOut : privateOut;
-      if ((scripted || styled) && !ownComposer) {
-        init.threadDoc = documentFor({ ...init, threadOnly: true, outbox: outboxOf(threadOut) }, custom);
-        init.custom = { title: custom.title, version: custom.version, hidden: custom.hidden };
-      }
       if (!chat && !ownComposer) {
         await importLocalComposer(me.id, customDraft, privateDraft, customOut, privateOut);
         if (closed || mine !== building) return;
       }
+      if (!ownComposer) init.named = namedNow(me.id);     // what mentions are called; never in a silicon's own code
       init.notes = nextDraft === draftAt ? notesKept() : [];
       recoverNotes(me.id, nextDraft);
       const draftRaw = readDraft(nextDraft);
@@ -1275,7 +1307,7 @@ ${parts.js ? `<script data-by="silicon">${inScript(parts.js)}</script>` : ''}
       init.outbox = outboxOf(nextOut).filter((r) => !notes.has(r.nonce)).map((r) => (inFlight.has(r.nonce) ? { ...r, sending: true } : r));
       const name = custom.title || init.silicon.name;
       const next = h('iframe', { class: 'tab-frame', title: name, sandbox: 'allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads', allow: 'clipboard-write' });
-      next.srcdoc = documentFor(init, init.custom);
+      next.srcdoc = documentFor(kit, init, drawnAs.custom);
       next.readAt = Number.isFinite(custom.readAt) ? custom.readAt : null;   // what it writes before it is ready was written from this read
       Object.assign(next, { store: { ...(custom.storage || {}) }, at: new Map(), writing: new Map(), held: new Map() });   // its storage (see told)
       next.siliconCode = scripted;
@@ -1308,7 +1340,7 @@ ${parts.js ? `<script data-by="silicon">${inScript(parts.js)}</script>` : ''}
   const sendable = (list) => {
     if (!Array.isArray(list)) return [];
     if (list.length > 100) throw new Error('Send up to 100 files per message.');
-    return list.map((a) => (a?.gif ? { gif: a.gif } : { ref: String(a?.ref || '') }));
+    return list.map((a) => (a?.gif ? { gif: a.gif } : a?.sticker ? { sticker: { id: String(a.sticker.id || '') } } : { ref: String(a?.ref || '') }));
   };
   const notHere = () => { throw new Error('That is not part of this chat.'); };
   // Pressed in this chat just now: the browser's mark of a press (one in the frame counts for this
@@ -1338,7 +1370,7 @@ ${parts.js ? `<script data-by="silicon">${inScript(parts.js)}</script>` : ''}
   // on the microphone, right after the chat's code asked) has the same answer, and the newest request
   // then wins, as with no question. null: not asked (another question is open, or a no was just said).
   function sureHere(title, label) {
-    if (chat || !ownCode()) return Promise.resolve(true);
+    if (!ownCode()) return Promise.resolve(true);
     // While a question is open nothing goes ahead without its answer, however old the press that raised it.
     if (asking) return asking.title === title ? asking.answer : Promise.resolve(null);
     if (performance.now() - ownPressAt >= PRESS_MS) return Promise.resolve(true);
@@ -1426,6 +1458,8 @@ ${parts.js ? `<script data-by="silicon">${inScript(parts.js)}</script>` : ''}
     // (see build and swap), and is told how it went.
     send: async (text, model, attachments, replyTo, nonce, thread = false) => {
       const once = NONCE.test(String(nonce || '')) ? String(nonce) : '';
+      // A silicon's code may send as the carbon only to that silicon. To anyone else it is asked first.
+      if (thread && chat && !await confirmBox({ title: `Send this to ${chat.shownTitle || chat.title || 'this chat'}?`, text: String(text ?? '').slice(0, 400), action: 'Send' })) throw Object.assign(new Error('Not sent.'), { quiet: true });
       const asked = frame;
       const prefix = thread ? threadOut : outAt;
       const scope = draftAt;
@@ -1501,6 +1535,7 @@ ${parts.js ? `<script data-by="silicon">${inScript(parts.js)}</script>` : ''}
     uploadStop: (ref) => { uploads.get(String(ref))?.(); return true; },
     media: (url) => mediaBlob(url),
     download: (url, name) => download(url, name),
+    stickers: () => api('/api/stickers').then((r) => r.items || []),
     gifs: (q) => api(`/api/gifs?q=${enc(String(q || '').slice(0, 50))}`).then((r) => r.items || []),
     emoji: (q, count) => emojiSearch(q, count),
     emojiAll: () => emojiDb().then((db) => ({ categories: db.categories, items: db.items.map(([e, about, names, cat]) => [e, names, cat, about]) })),
@@ -1520,7 +1555,7 @@ ${parts.js ? `<script data-by="silicon">${inScript(parts.js)}</script>` : ''}
         // Sent again only by a press in the chat, as one is recorded.
         if (!navigator.userActivation) throw new Error('Update your browser to send voice notes.');
         if (!shown || !pressedNow()) throw new Error('Press Retry to send your voice note.');
-        const sure = await sureHere(`Send your voice note to ${s?.displayName || 'this chat'}?`, 'Send');
+        const sure = await sureHere(`Send your voice note to ${s?.displayName || chat?.shownTitle || 'this chat'}?`, 'Send');
         if (!sure) throw Object.assign(new Error(sure === false ? 'Your voice note was not sent.' : 'Press Retry again in a moment.'), { quiet: sure === false });
         if (!shown || closed || !notes.has(named)) throw new Error(STOPPED);
         return sendNote(note);
@@ -1531,7 +1566,7 @@ ${parts.js ? `<script data-by="silicon">${inScript(parts.js)}</script>` : ''}
         // The microphone is the call's while one is on: a note would take in the call too.
         if (onCall()) throw new Error(ON_CALL);
         const asked = frame;
-        const sure = await sureHere(`Record a voice note for ${s?.displayName || 'this chat'}?`, 'Record');
+        const sure = await sureHere(`Record a voice note for ${s?.displayName || chat?.shownTitle || 'this chat'}?`, 'Record');
         // A no needs no toast. Right after one the question isn't asked again, so a press then is told to wait.
         if (!sure) throw Object.assign(new Error(sure === false ? 'Nothing was recorded.' : 'Press the microphone again in a moment.'), { quiet: sure === false });
         if (frame !== asked || !shown || closed) throw new Error(STOPPED);
@@ -1547,7 +1582,7 @@ ${parts.js ? `<script data-by="silicon">${inScript(parts.js)}</script>` : ''}
         if (!navigator.userActivation) throw new Error('Update your browser to send voice notes.');
         if (!shown || !pressedNow()) throw new Error('Press send to send your voice note.');
         const asked = frame;
-        const sure = await sureHere(`Send your voice note to ${s?.displayName || 'this chat'}?`, 'Send');
+        const sure = await sureHere(`Send your voice note to ${s?.displayName || chat?.shownTitle || 'this chat'}?`, 'Send');
         if (!sure) throw Object.assign(new Error(sure === false ? 'Your voice note was not sent.' : 'Press send again in a moment.'), { quiet: sure === false });
         if (frame !== asked || !shown || closed || !unsent) throw new Error(STOPPED);
         return sendVoice(unsent);
@@ -1672,6 +1707,40 @@ ${parts.js ? `<script data-by="silicon">${inScript(parts.js)}</script>` : ''}
       if (r?.stale) throw new Error('Silicon DM did not answer.');
       return (r.items || []).filter((p) => p?.id && !p.me).slice(0, 8).map(memberOf);
     })),
+    // Everyone they may mention: their contacts and whoever is in their chat list, whole, so a list can
+    // show with the first letter; `known` are the ones a mention names (saved, or their own silicon).
+    // Not for a chat whose message box is the silicon's own code.
+    everyone: () => ([frame, loading].some((f) => f?.draftAt === customDraft) ? [] : everyone(me.id).then((list) => list.map((p) => ({ ...memberOf(p), ...(p.saved || p.mine ? { known: true } : {}) })))),
+    // Who a mention is: a card on Beetle's own page, from where they can be written to.
+    who: (id) => {
+      pressedFor('a name');
+      if (!/^(c|si):[a-z0-9][a-z0-9_.-]{0,62}$/.test(String(id || ''))) throw new Error('That isn’t someone’s id.');
+      shell.who?.(String(id));
+      return true;
+    },
+    // What is pinned in this chat, newest pin first: { items, older }. Pinning is for everyone in it.
+    pins: (before) => api(`${base}/chat/pins${before ? `?before=${enc(String(before).slice(0, 1000))}` : ''}`),
+    pin: (id, on) => {
+      pressedFor(on ? 'Pin' : 'Unpin');
+      return api(`${base}/chat/messages/${enc(codesOf([id])[0])}/pin`, { method: on ? 'PUT' : 'DELETE' }).then((r) => r.entry);
+    },
+    // Finding something in this chat ('search', 'shared' or 'pins'), on Beetle's own page: a message
+    // picked there is shown here ('jump').
+    lookIn: (what) => {
+      pressedFor('the menu');
+      if (!['search', 'shared', 'pins'].includes(what)) return notHere();
+      shell.lookIn?.({ key, base, title: chat ? chat.title : s.displayName }, what);
+      return true;
+    },
+    // A photo or a video taken now, looked at first, then attached like any file.
+    camera: async () => {
+      pressedFor('Camera');
+      if (onCall()) throw new Error('The camera can be used once your call is over.');
+      const file = await cameraDialog();
+      if (!file || !shown || closed) return false;
+      await self.attach([file]);
+      return true;
+    },
     // On a narrow screen: back to the list. Cmd/Ctrl+K in the chat: find another one.
     back: () => { shell.back?.(); return true; },
     find: () => { shell.find?.(); return true; },
@@ -1699,83 +1768,100 @@ ${parts.js ? `<script data-by="silicon">${inScript(parts.js)}</script>` : ''}
     // A file card's small picture, asked for when the card nears the screen, and its download
     // button (preview.js). The picture is not for a chat that runs the silicon's own code or CSS.
     preview: async (link) => ((ownCode() || frame?.styled || loading?.styled) && !(await ownedHere(link)) ? null : cardPreview(String(link || '').slice(0, 4000))),
+    // A pointer rests on a file's card: it starts to load (preview.js).
+    warm: async (link) => { if (!(ownCode() || frame?.styled || loading?.styled) || await ownedHere(link)) cardWarm(String(link || '').slice(0, 4000)); },
     saveLink: (link) => { if (!pressedHere()) throw new Error('Press Download to download it.'); return cardSave(String(link || '').slice(0, 4000)); },
     // Choosing a Briefcase file to send: answers its link, or null.
     briefcasePick: async () => { if (!pressedHere()) throw new Error('Press Attach first.'); return (await shell.briefcasePick?.()) || null; },
     // Calling whoever the chat is with: only right after a press in it (its Call button, or Enter on
     // a command typed in it), as a voice note.
-    call: async () => {
+    // `how`: 'video' for a video call.
+    call: async (how) => {
+      const seen = how === 'video';
       const who = callee();
       if (!shown || !who) throw new Error('Open this chat to call.');
       if (!navigator.userActivation) throw new Error('Update your browser to call from Beetle.');
       if (!pressedNow()) throw new Error('Press Call to call.');
-      const sure = await sureHere(`Call ${who.displayName}?`, 'Call');
+      const sure = await sureHere(`${seen ? 'Video call' : 'Call'} ${who.displayName}?`, 'Call');
       if (sure === null) throw new Error('Press Call again in a moment.');                 // right after a no: not asked again yet
       if (!sure) return false;                                                             // a no needs no message
       if (!shown || closed) throw new Error('Open this chat to call.');
-      openCall(who, base, !!shell.me?.host?.interface);
+      openCall(who, base, !!shell.me?.host?.interface, null, seen);
       return true;
     },
     // The bar of a chat that listed itself: 'keep' (Continue chat) or 'remove' (Remove from Beetle).
     request: (what) => (chat && shell.request ? shell.request(chat.id, what === 'remove' ? 'remove' : 'keep') : notHere()),
     // Muting this chat, or not, from inside it: the list shows it at once.
     mute: (on) => (shell.mute ? shell.mute(key, !!on) : notHere()),
-    ...(chat ? { stop: notHere, fresh: notHere, setModel: notHere, settings: notHere, storage: notHere, action: notHere, share: notHere, nudge: notHere } : {
+    // What the chat on screen writes is made. What a chat wrote while it was being drawn is made only
+    // if nobody wrote that key since it was read (`since`); else the newer value stays, and the chat is
+    // told it. A chat drawn or being drawn since is told what Beetle keeps, if it has an older value.
+    storage: (k, value) => {
+      const key = String(k);
+      const since = replaying;
+      const by = strayed ? null : frame;                // a write of the chat just drawn over is no chat's own
+      const mine = !!by?.store;
+      if (mine) by.writing.set(key, (by.writing.get(key) || 0) + 1);
+      const settle = () => {                            // this write no longer holds values of the key back
+        const n = (by.writing.get(key) || 1) - 1;
+        if (n) by.writing.set(key, n);
+        else by.writing.delete(key);
+      };
+      const release = () => {                           // all its writes of the key answered: the newest value told meanwhile, if newer
+        if (by.writing.get(key)) return;
+        const ev = by.held.get(key);
+        by.held.delete(key);
+        if (ev && by === frame && told(by, ev)) by.contentWindow?.postMessage({ beetle: 1, event: ev }, '*');
+      };
+      return api(`${base}/custom/storage/${enc(key)}`, { method: 'PUT', body: { value, from: PAGE, ...(since != null ? { since } : {}) } }).then((r) => {
+        const kept = r?.kept !== false;
+        const mark = Number.isFinite(r?.mark) ? r.mark : null;
+        if (mine) {
+          if (kept) {                                   // it has what it wrote
+            if (value == null) delete by.store[key];
+            else by.store[key] = value;
+            if (mark != null) by.at.set(key, Math.max(by.at.get(key) ?? -1, mark));
+          }
+          settle();
+        }
+        tell({ type: 'storage', key, value: kept ? value ?? null : r?.storage?.[key] ?? null, ...(mark != null ? { mark } : {}) });
+        if (mine) release();
+        return true;
+      }, (err) => {
+        // Beetle may not have made it: the chat shows a value older than any it is told, and the
+        // storage is read again, so the chat is told what Beetle keeps.
+        if (mine) {
+          if (value == null) delete by.store[key];
+          else by.store[key] = value;
+          by.at.set(key, -1);
+          settle();
+          release();
+          readStorageSoon();
+        }
+        throw err;
+      });
+    },
+    // Something pressed, ticked or typed in the standard part of its interface (tab/standard.js). What it
+    // changed is told to the chat like any other value. A chat with a silicon's own code needs a press
+    // in it: that code can't say the carbon did something they didn't.
+    tap: async (what) => {
+      if (ownCode() && !pressedHere()) throw new Error('Press it again.');
+      const r = await api(`${base}/custom/tap`, { method: 'POST', body: what && typeof what === 'object' ? what : {} }).catch((e) => { if (e.code === 'changed') readStorageSoon(); throw e; });
+      for (const [k, value] of Object.entries(r.storage || {})) tell({ type: 'storage', key: k, value, ...(r.marks?.[k] != null ? { mark: r.marks[k] } : {}) });
+      return r;
+    },
+    ...(chat ? { stop: notHere, fresh: notHere, setModel: notHere, settings: notHere, action: notHere, share: notHere, nudge: notHere } : {
       stop: () => api(`${base}/chat/stop`, { method: 'POST', body: {} }),
-      fresh: () => api(`${base}/chat/fresh`, { method: 'POST', body: {} }),
+      // From the chat's menu it asks first: one press there is easily the wrong one.
+      fresh: async (check) => {
+        if (check && !await confirmBox({ title: 'Start fresh?', text: `${s.displayName} starts over with a clear head. The messages stay here.`, action: 'Start fresh' })) return false;
+        return api(`${base}/chat/fresh`, { method: 'POST', body: {} });
+      },
       // No name is longer than this: kept longer, it could fill the browser's storage.
       setModel: (name) => { localStorage.setItem(modelKey, String(name).slice(0, 200)); return true; },
       settings: (section) => { shell.go(`#/s/${handle}/settings${section ? `/${enc(section)}` : ''}`); return true; },
       // The Home, where its provider is signed in again or another is connected (a silicon that can't think says so in its chat).
       home: () => { shell.go('#/home'); return true; },
-      // What the chat on screen writes is made. What a chat wrote while it was being drawn is made only
-      // if nobody wrote that key since it was read (`since`); else the newer value stays, and the chat is
-      // told it. A chat drawn or being drawn since is told what Beetle keeps, if it has an older value.
-      storage: (k, value) => {
-        const key = String(k);
-        const since = replaying;
-        const by = strayed ? null : frame;                // a write of the chat just drawn over is no chat's own
-        const mine = !!by?.store;
-        if (mine) by.writing.set(key, (by.writing.get(key) || 0) + 1);
-        const settle = () => {                            // this write no longer holds values of the key back
-          const n = (by.writing.get(key) || 1) - 1;
-          if (n) by.writing.set(key, n);
-          else by.writing.delete(key);
-        };
-        const release = () => {                           // all its writes of the key answered: the newest value told meanwhile, if newer
-          if (by.writing.get(key)) return;
-          const ev = by.held.get(key);
-          by.held.delete(key);
-          if (ev && by === frame && told(by, ev)) by.contentWindow?.postMessage({ beetle: 1, event: ev }, '*');
-        };
-        return api(`${base}/custom/storage/${enc(key)}`, { method: 'PUT', body: { value, ...(since != null ? { since } : {}) } }).then((r) => {
-          const kept = r?.kept !== false;
-          const mark = Number.isFinite(r?.mark) ? r.mark : null;
-          if (mine) {
-            if (kept) {                                   // it has what it wrote
-              if (value == null) delete by.store[key];
-              else by.store[key] = value;
-              if (mark != null) by.at.set(key, Math.max(by.at.get(key) ?? -1, mark));
-            }
-            settle();
-          }
-          tell({ type: 'storage', key, value: kept ? value ?? null : r?.storage?.[key] ?? null, ...(mark != null ? { mark } : {}) });
-          if (mine) release();
-          return true;
-        }, (err) => {
-          // Beetle may not have made it: the chat shows a value older than any it is told, and the
-          // storage is read again, so the chat is told what Beetle keeps.
-          if (mine) {
-            if (value == null) delete by.store[key];
-            else by.store[key] = value;
-            by.at.set(key, -1);
-            settle();
-            release();
-            readStorageSoon();
-          }
-          throw err;
-        });
-      },
       action: async (name) => { const v = await api(`${base}/action`, { method: 'POST', body: { action: String(name) } }); shell.patch({ ...s, ...v }); return true; },
       share: () => { shell.share?.(s); return true; },
       // The hint to have the chat restyled is shown until it is used or closed, once per carbon and silicon.
@@ -1813,12 +1899,13 @@ ${parts.js ? `<script data-by="silicon">${inScript(parts.js)}</script>` : ''}
       const result = await fn(...(Array.isArray(m.args) ? m.args : []));
       source.postMessage({ beetle: 1, reply: m.id, result }, '*');
     } catch (err) {
-      source.postMessage({ beetle: 1, reply: m.id, error: err.hint ? `${err.message} ${err.hint}` : err.message || String(err), ...(err.quiet ? { quiet: true } : {}) }, '*');
+      source.postMessage({ beetle: 1, reply: m.id, error: err.hint ? `${err.message} ${err.hint}` : err.message || String(err), ...(err.quiet ? { quiet: true } : {}), ...(err.status ? { status: err.status } : {}) }, '*');
     }
   }
   window.addEventListener('message', onMessage);
   const engineReady = () => tell({ type: 'emoji.ready' });
   emoji.told.add(engineReady);
+  const offPeople = onPeople(() => tell({ type: 'people' }));   // someone saved or renamed: mentions are named again
 
   // A silicon's own stream: its status, and what it is doing while it answers. Messages of chats
   // with people come from the shell's live feed instead (deliver()). It is open only while the chat
@@ -1828,8 +1915,11 @@ ${parts.js ? `<script data-by="silicon">${inScript(parts.js)}</script>` : ''}
     if (type === 'status') {
       status = ev.status;
       tell({ type: 'status', status, models: modelsFor(s, status) });
+    } else if (type === 'doing') {
+      status = { ...status, doing: ev.doing || null };
+      tell(ev);
     } else if (type === 'custom') {
-      build().catch(oops);                                // the silicon changed its chat: draw it again
+      customChanged();
     } else if (type === 'reconnected') {
       refresh();                                          // the stream was away: read what it missed
     } else if (type === 'log' || type === 'deploy') {
@@ -1853,7 +1943,10 @@ ${parts.js ? `<script data-by="silicon">${inScript(parts.js)}</script>` : ''}
     streaming: () => !!off,
     deliver(event) {
       if (event.type === 'request' && chat) { if (!!event.on === !!chat.request) return; chat.request = !!event.on; }
-      if (event.type === 'members' && chat) setPeople(event); else tell(event);
+      // What silicons made of this chat changed, or who is in it did (code of one who left goes).
+      if (chat && event.type === 'custom') customChanged();
+      if (chat && event.type === 'members') readStorage();
+      if (event.type === 'members' && chat) setPeople(event); else if (event.type !== 'custom') tell(event);
     },
     resync() { if (shown) { refresh(); self.syncDraft(); } else stale = true; },
     // Another window changed this chat's draft, or let one of its messages go (sent, or deleted).
@@ -1877,7 +1970,8 @@ ${parts.js ? `<script data-by="silicon">${inScript(parts.js)}</script>` : ''}
       if (chat) { const t = String(next.chat?.title || '').trim(); if (t && t !== chat.title) setPeople({ title: t }); return; }
       const was = status;
       s = { ...s, ...next };
-      if (next.status && JSON.stringify(next.status) !== JSON.stringify(was)) { status = next.status; tell({ type: 'status', status, models: modelsFor(s, status) }); }
+      // On screen, its own stream says how it is, and says it sooner than the list this came from.
+      if (!off && next.status && JSON.stringify(next.status) !== JSON.stringify(was)) { status = next.status; tell({ type: 'status', status, models: modelsFor(s, status) }); }
       // Renamed, or given a new photo, while its chat was kept: drawn again with them. The one on
       // screen stays until the new one is ready; one that fails is tried again next time.
       // The old one is kept out of sight meanwhile, so nothing is typed into a chat about to go. A voice
@@ -1935,6 +2029,7 @@ ${parts.js ? `<script data-by="silicon">${inScript(parts.js)}</script>` : ''}
       if (onScreen === self) onScreen = null;
       window.removeEventListener('message', onMessage);
       emoji.told.delete(engineReady);
+      offPeople();
       off?.();
       off = null;
       clearTimeout(retry);
@@ -1958,21 +2053,21 @@ ${parts.js ? `<script data-by="silicon">${inScript(parts.js)}</script>` : ''}
 // A call is ended only from its own screen: going elsewhere in Beetle, or Escape, leaves it on.
 let calling = null;                       // the call screen: { over(), close(), end(), focus(), ringid(), moved() }
 let placing = null;                       // a call being asked for: an AbortController, aborted when one is answered meanwhile
-const onCall = () => !!calling && !calling.over();
+export const onCall = () => !!calling && !calling.over();
 
 // Ring asks every Interface to say this, and to go on only with a yes, before a person's first
 // call: placed or answered.
 const NOTICE_KEY = 'beetle:ring-notice';
 // `gone`: aborted when the call stops ringing (one being answered) or is given up (one being placed),
 // which puts the notice away.
-function recordingNotice(s, answering = false, gone = null) {
+function recordingNotice(s, answering = false, gone = null, video = false) {
   if (localStorage.getItem(NOTICE_KEY)) return Promise.resolve(true);
   if (gone?.aborted) return Promise.resolve(false);
   return modal({
     title: `${answering ? 'Answer' : 'Call'} ${s.displayName}`,
     body: (done) => {
       gone?.addEventListener('abort', () => done(undefined), { once: true });
-      return h('p', { class: 'lead' }, 'Silicon Ring records and transcribes every call. Everyone on it can play it back and read the transcript.');
+      return h('p', { class: 'lead' }, 'Silicon Ring records and transcribes every call. Everyone on it can play it back and read the transcript.', video ? ' Video is not recorded.' : null);
     },
     actions: [{ label: 'Not now' }, { label: answering ? 'Agree and answer' : 'Agree and call', kind: 'primary', run: () => { try { localStorage.setItem(NOTICE_KEY, '1'); } catch { /* asked again next time */ } return true; } }],
   }).then((v) => v === true);
@@ -2148,8 +2243,9 @@ function giveBack(el, from) {
 // `viaInterface`: this Beetle signs carbons in as a Silicon Interface, so Ring can be allowed at sign-in.
 // `answer`: { ringid, invitation, opener } of a call coming in, answered here instead of a call being
 // placed (the person agreed to the recording notice already, at the banner). `opener` had the
-// keyboard before the banner took it.
-async function openCall(s, base, viaInterface, answer = null) {
+// keyboard before the banner took it. `answer.me`: a call they are on already, on another device, moved
+// here instead (oncall.js); `me` is the carbon's id. `withVideo`: they chose to place or answer it with video.
+async function openCall(s, base, viaInterface, answer = null, withVideo = false) {
   if (answer) {
     // Answering takes over this page, as "End and answer" does on a phone: a call being placed is given
     // up (its questions go), and the call on now ends. Ring hears of that while it is asked to answer:
@@ -2174,14 +2270,15 @@ async function openCall(s, base, viaInterface, answer = null) {
         modal({
           title: `Call ${s.displayName}`,
           body: h('p', { class: 'lead' }, viaInterface
-            ? 'Calling needs Silicon Ring. Sign out and in again, and allow Silicon Ring when Silicon Accounts asks.'
+            ? 'Calling needs Silicon Ring. Sign in again and allow Silicon Ring when Silicon Accounts asks. Your drafts stay.'
             : 'Calling from Beetle isn’t set up on this host. You can call from Silicon Ring.'),
-          actions: [{ label: 'Close' }, info.ringUrl ? { label: 'Open Ring', kind: 'primary', run: () => { window.open(info.ringUrl, '_blank', 'noopener'); return true; } } : null].filter(Boolean),
+          actions: [{ label: 'Close' }, viaInterface ? { label: 'Sign in again', run: () => { location.assign(`/auth/start?again=1&back=${enc(location.pathname + location.search + location.hash)}`); return true; } } : null, info.ringUrl ? { label: 'Open Ring', kind: 'primary', run: () => { window.open(info.ringUrl, '_blank', 'noopener'); return true; } } : null].filter(Boolean),
         });
         return undefined;
       }
       loadLivekit().catch(() => {});              // the audio is ready by the time Ring answers
-      if (!(await recordingNotice(s, false, asking.signal)) || asking.signal.aborted) return undefined;
+      withVideo &&= !!info.video;                 // Ring has none now, or nobody here can see: it goes with sound
+      if (!(await recordingNotice(s, false, asking.signal, withVideo)) || asking.signal.aborted) return undefined;
     } finally {
       if (placing === asking) placing = null;
     }
@@ -2220,20 +2317,23 @@ async function openCall(s, base, viaInterface, answer = null) {
   // Each button's word hides when the call is made small; its name stays for screen readers.
   const word = (text) => h('span', { class: 'lbl' }, text);
   const mute = h('button', { class: 'btn lg', type: 'button', 'aria-pressed': 'false', 'aria-label': 'Mute', onclick: () => setMuted(!muted) }, icon('microphone'), word('Mute'));
+  const send = h('button', { class: 'btn lg send', type: 'button', hidden: true, onclick: () => (sending ? takeBack() : sendTo()) });
   const hang = h('button', { class: 'btn lg hang', type: 'button', 'aria-label': 'Hang up', onclick: () => end() }, icon('phone'), word('Hang up'));
   const shrink = h('button', { class: 'btn icon call-min', type: 'button', title: 'Minimise', 'aria-label': 'Minimise', onclick: () => small(true) }, icon('arrows-in-simple'));
   const grow = h('button', { class: 'btn icon call-grow', type: 'button', title: 'Back to the call', 'aria-label': 'Back to the call', onclick: () => small(false) }, icon('arrows-out-simple'));
   const sink = h('div', { hidden: true });
+  const video = callVideo({ refresh: () => look(), small: () => small(true), list: listOf });
   const box = tint(h('div', { class: 'call', role: 'dialog', 'aria-modal': 'true', 'aria-label': `Call with ${s.displayName}`, tabindex: '-1' },
-    shrink,
+    shrink, video.float,
     h('div', { class: 'call-ring' }, s.group ? groupAvatar(s, 'xl') : avatar(s, 'xl')),
     h('div', { class: 'call-who' }, h('h2', {}, s.displayName), phase, time, people, said, note),
-    h('div', { class: 'call-actions' }, mute, hang, grow),
-    h('div', { class: 'call-foot' }, h('span', { class: 'rec' }), 'Recorded and transcribed by Silicon Ring'), sink), s);
+    h('div', { class: 'call-actions' }, mute, video.button, send, hang, grow), video.line,
+    h('div', { class: 'call-foot' }, h('span', { class: 'rec' }), 'Recorded and transcribed by Silicon Ring', video.more), sink), s);
+  video.mount(box, said);
   document.body.append(box);
   syncInert();
   mute.focus({ preventScroll: true });
-  const screen = { over: () => over, close: () => close(), end: () => end(), focus: () => { small(false); (over ? hang : mute).focus({ preventScroll: true }); }, ringid: () => call?.ringid || answer?.ringid, moved: (device) => finish(device ? `Moved to ${device}` : 'Moved to another device') };
+  const screen = { over: () => over, close: () => close(), end: () => end(), focus: () => { small(false); (over ? hang : mute).focus({ preventScroll: true }); }, ringid: () => call?.ringid || answer?.ringid, moved: (device) => finish(device ? `Moved to ${device}` : 'Moved to another device'), offered: (offer) => offered(offer), offerGone: (reason) => offerGone(reason) };
   calling = screen;
 
   // Made small, the call is a card that floats over Beetle, as on Signal: everything else can be
@@ -2248,6 +2348,7 @@ async function openCall(s, base, viaInterface, answer = null) {
     box.classList.toggle('mini', on);
     box.setAttribute('aria-modal', String(!on));
     box.tabIndex = on ? 0 : -1;
+    video.sized();
     put(spot);
     syncInert();
     if (on) giveBack(opener, box);                 // straight back to the chat, to type
@@ -2320,6 +2421,55 @@ async function openCall(s, base, viaInterface, answer = null) {
     e.preventDefault();
     small(false);
   });
+  // ---------- to another of their devices ----------
+  // The call can be sent to any of them that can be reached; it stays here until that one takes it.
+  let places = null;                               // { to, ring } (oncall.js)
+  let sending = null;                              // the device asked now: { name }
+  let looked = -Infinity;
+  function showSend() {
+    send.hidden = over || !joined || !(sending || places?.to.length || places?.ring);
+    const text = sending ? 'Take back' : 'Send to…';
+    if (send.getAttribute('aria-label') === text) return;
+    send.replaceChildren(icon(sending ? 'arrow-u-up-left' : 'phone-transfer'), word(text));
+    send.setAttribute('aria-label', text);
+  }
+  async function findPlaces() {
+    looked = performance.now();
+    try { places = await oncall.places(); } catch { /* as it was: asked again in a while */ }
+    if (!over) showSend();
+  }
+  function sendTo() {
+    if (!places) return;
+    menu(send, [...places.to.map((d) => ({ icon: d.icon, label: d.label, run: () => offerTo(d) })), 'sep', places.ring ? { icon: 'arrow-square-out', label: 'Open in Ring', run: () => { if (places.ring.id) offerTo({ id: places.ring.id, name: 'Ring' }); location.href = oncall.inRing(call.ringid); } } : null].filter(Boolean));
+    findPlaces();
+  }
+  async function offerTo(d) {
+    const mine = { name: d.name };
+    sending = mine;
+    showSend();
+    show(call);
+    try { await api(`${callAt(call.ringid)}/send`, { method: 'POST', body: { device: d.id } }); } catch (e) {
+      if (over || sending !== mine) return;
+      offerGone();
+      oops(e);
+      findPlaces();
+    }
+  }
+  function takeBack() {
+    offerGone();
+    api(`${callAt(call.ringid)}/send`, { method: 'DELETE' }).catch(() => { /* it runs out within a minute */ });
+  }
+  // As Beetle says it, also when another of their devices sent it.
+  function offered(offer) { if (over) return; sending = { name: offer.to?.name || offer.to?.app || 'another device' }; showSend(); if (call) show(call); }
+  function offerGone(reason) {
+    if (over || !sending) return;
+    const { name } = sending;
+    sending = null;
+    showSend();
+    if (call) show(call);
+    if (reason === 'declined') toast(`Not taken on ${name}.`); else if (reason === 'expired') toast(`No answer on ${name}.`);
+  }
+
   const setPhase = (name, text) => { box.dataset.phase = name; if (phase.textContent !== text) phase.textContent = text; };
   setPhase('thinking', answer ? 'Joining…' : 'Calling…');
   // The time on the call, every second while it is on.
@@ -2398,13 +2548,14 @@ async function openCall(s, base, viaInterface, answer = null) {
     const lk = await loadLivekit();
     if (over) return;
     const r = new lk.Room({
-      adaptiveStream: false, dynacast: false, disconnectOnPageLeave: true,
+      ...video.room, disconnectOnPageLeave: true,
       audioCaptureDefaults: { ...CAPTURE },
       publishDefaults: { audioPreset: { maxBitrate: 32000 }, dtx: false, red: true },
     });
     room = r;
     r.on(lk.RoomEvent.TrackSubscribed, (track) => { if (track.kind === lk.Track.Kind.Audio) sink.append(track.attach()); });
-    r.on(lk.RoomEvent.TrackUnsubscribed, (track) => { for (const el of track.detach()) el.remove(); });
+    r.on(lk.RoomEvent.TrackUnsubscribed, (track) => { if (track.kind === lk.Track.Kind.Audio) for (const el of track.detach()) el.remove(); });
+    video.watch(lk, r);
     r.on(lk.RoomEvent.Disconnected, async (reason) => {
       if (over || room !== r) return;
       room = null;
@@ -2412,7 +2563,7 @@ async function openCall(s, base, viaInterface, answer = null) {
       // The same person joined from another device: the call went there. Never left from here, as
       // leaving would take them off it there too.
       if (reason === lk.DisconnectReason.DUPLICATE_IDENTITY) { finish('Moved to another device'); return; }
-      if (reason === lk.DisconnectReason.ROOM_DELETED || reason === lk.DisconnectReason.PARTICIPANT_REMOVED) { finish('Call ended'); return; }
+      if (reason === lk.DisconnectReason.ROOM_DELETED || reason === lk.DisconnectReason.PARTICIPANT_REMOVED) { const at = oncall.elsewhere(call?.ringid); finish(at ? `Moved to ${at}` : 'Call ended'); return; }
       rejoin();
     });
     // A call already on (answered, or joined again) starts the microphone as the room is joined rather
@@ -2445,6 +2596,7 @@ async function openCall(s, base, viaInterface, answer = null) {
     }
     if (over || room !== r) return;
     live = r;
+    video.joined(lk, r);                           // after the microphone: the voice never waits for a camera
     if (on === muted) setMuted(muted);             // muted, or unmuted, while it went out: as the button says now
     if (!joined || lost) {
       joined = true;
@@ -2464,15 +2616,16 @@ async function openCall(s, base, viaInterface, answer = null) {
       await new Promise((done) => { setTimeout(done, 800 * tries); });
       if (over) break;
       try {
-        const again = await api(`${callAt(call.ringid)}/media`, { method: 'POST', body: {} });
+        const again = await api(`${callAt(call.ringid)}/media`, { method: 'POST', body: oncall.mine() });
         if (over) break;
         await join(again.media);
         if (room && !micNote) setNote('');
-      } catch { /* tried again below, or said so */ }
+      } catch (e) { if (e.code === 'call_moved') finish(e.details?.device ? `Moved to ${e.details.device}` : 'Moved to another device'); /* else tried again below, or said so */ }
     }
     rejoining = false;
     if (!over && !room) {
       lost = true;
+      video.gone();
       time.textContent = '';                       // no clock on a call with no audio
       setNote('The audio could not be joined. Hang up and call again.');
       if (call) show(call);
@@ -2486,10 +2639,11 @@ async function openCall(s, base, viaInterface, answer = null) {
   const FACES = 18;
   let self = null;                                 // the carbon, as Ring names them on this call
   const faces = new Map();                         // account -> its face
+  const own = (c) => { self ||= (answer?.me ? [c.created_by, ...c.invitations.map((i) => i.to)].find((a) => a?.id === answer.me) : answer ? c.invitations.find((i) => i.invitation_id === answer.invitation)?.to : c.created_by) || null; return self; };
   const more = h('span', { class: 'call-person', role: 'listitem' }, h('span', { class: 'avatar sm', 'aria-hidden': 'true' }));
   function seat(c) {
     if (!several(c)) { people.replaceChildren(); faces.clear(); return; }
-    self ||= (answer ? c.invitations.find((i) => i.invitation_id === answer.invitation)?.to : c.created_by) || null;
+    own(c);
     const keyOf = (a) => a?.uuid || a?.id || '';
     const same = (a, b) => !!a && !!b && keyOf(a) === keyOf(b);
     const now = new Map();
@@ -2528,15 +2682,17 @@ async function openCall(s, base, viaInterface, answer = null) {
   function show(next) {
     call = next;
     seat(call);
+    video.show(call, own(call));
     if (call.state === 'ringing') { setPhase('thinking', 'Ringing…'); ringback(true); return; }
     ringback(false);
     if (call.state === 'active') {
       // Nobody is told they are on the call before they can be heard on it, nor that it is still
       // joining once that was given up.
       if (lost) setPhase('error', 'No audio');
-      else if (joined) setPhase('speaking', 'On the call');
+      else if (joined) setPhase('speaking', sending ? `Waiting for ${sending.name}…` : 'On the call');
       else setPhase('thinking', 'Joining…');
       showTime();
+      if (performance.now() - looked > 20000) findPlaces(); else showSend();
     } else if (call.state === 'voicemail') {
       // Ring offers voicemail only on a call to one: from a group of two, that is the one it rang.
       const one = s.group ? call.invitations?.[0]?.to : null;
@@ -2549,6 +2705,7 @@ async function openCall(s, base, viaInterface, answer = null) {
   function finish(text) {
     if (over) return;
     over = true;
+    video.end();                                   // the camera first: its light goes off with the call
     clearInterval(timer);
     clearInterval(tick);
     ringback(false);
@@ -2560,6 +2717,7 @@ async function openCall(s, base, viaInterface, answer = null) {
     box.removeAttribute('data-muted');
     const had = box.contains(document.activeElement);
     mute.remove();
+    send.remove();
     shrink.remove();
     grow.remove();                                 // a call that is over has nothing to go back to
     hang.replaceChildren(icon('x'), word('Close'));
@@ -2575,6 +2733,7 @@ async function openCall(s, base, viaInterface, answer = null) {
     if (closed) return;
     closed = true;
     over = true;
+    video.end();
     clearInterval(timer);
     clearInterval(tick);
     ringback(false);
@@ -2628,11 +2787,14 @@ async function openCall(s, base, viaInterface, answer = null) {
     }
   }
 
+  if (withVideo) video.begin();
   try {
-    const placed = answer
-      ? await api(`${callAt(answer.ringid)}/answer`, { method: 'POST', body: { invitation: answer.invitation || null } })
-      : await api(`${base}/call`, { method: 'POST', body: { key } });
+    const placed = answer?.me ? await api(`${callAt(answer.ringid)}/media`, { method: 'POST', body: oncall.mine({ take: true }) })
+      : answer ? await api(`${callAt(answer.ringid)}/answer`, { method: 'POST', body: oncall.mine({ invitation: answer.invitation || null }) })
+        : await api(`${base}/call`, { method: 'POST', body: oncall.mine({ key, ...(withVideo ? { video: true } : {}) }) });
     if (over) { api(`${callAt(placed.call.ringid)}/leave`, { method: 'POST', body: {} }).catch(() => {}); return undefined; }
+    if (placed.handoff?.muted) setMuted(true);     // it was muted where it came from
+    if (placed.handoff?.camera) video.begin();     // and their camera was on there
     show(placed.call);
     // Someone in a group Ring couldn't ring (gone, or on another call) doesn't stop the call: it says so.
     const missed = (placed.notRung || []).map((m) => m.name || m.id).filter(Boolean);
@@ -2689,7 +2851,7 @@ function banners() {
 // pressed anything on yet may not make a sound: the banner says it alone.
 function ringtone(on) {
   if (!on) { if (!ringing.size) { chime?.stop(); chime = null; } return; }
-  if (chime) return;
+  if (chime || !mayRing()) return;           // it rings where they are (web/notify.js)
   const Ctx = window.AudioContext || window.webkitAudioContext;
   if (!Ctx || navigator.userActivation?.hasBeenActive === false) return;
   const ctx = new Ctx();
@@ -2723,6 +2885,7 @@ export function ringIn(c) {
   if (!stack.contains(document.activeElement)) ringBack = document.activeElement;
   const decline = h('button', { class: 'btn decline', type: 'button', title: 'Decline', 'aria-label': `Decline the call from ${who.displayName}`, onclick: () => pick(false) }, icon('phone-disconnect', 'fill'));
   const answer = h('button', { class: 'btn answer', type: 'button', title: 'Answer', 'aria-label': `Answer ${who.displayName}`, onclick: () => pick(true) }, icon('phone', 'fill'));
+  const seen = h('button', { class: 'btn answer', type: 'button', hidden: true, title: 'Answer with video', 'aria-label': `Answer ${who.displayName} with video`, onclick: () => pick(true, true) }, icon('video-camera', 'fill'));
   const what = h('span', {});
   // What a screen reader is told as the call comes in: who, and whether it is a group call. It is said
   // again only when a call to one becomes a group call; who else is rung changes as they are rung,
@@ -2731,19 +2894,23 @@ export function ringIn(c) {
   const node = tint(h('div', { class: 'ringing', role: 'group' },
     h('span', { class: 'call-ring' }, avatar(who)),
     h('span', { class: 'ringing-who' }, h('b', {}, who.displayName), what),
-    say, decline, answer), who);
+    say, decline, answer, seen), who);
   // Who is calling, and what: a call, or a group call with the others named (people by their first
   // name, the first 20 in full in its tooltip, then how many more).
   function tell(r) {
     const others = (r?.group && Array.isArray(r.others) ? r.others : []).map((o) => ({ id: String(o?.id || ''), name: String(o?.name || o?.id || '') })).filter((o) => o.name);
     const total = Math.max(others.length, Number(r?.count) || 0);
     const short = others.map((o) => (/^c:/.test(o.id) ? o.name.split(/\s+/)[0] : o.name));
-    const text = !r?.group ? 'Calling…' : short.length ? `Group call with ${listOf(short, total)}` : 'Group call';
+    const text = !r?.group ? (r?.video ? 'Video call' : 'Calling…') : `${r.video ? 'Group video call' : 'Group call'}${short.length ? ` with ${listOf(short, total)}` : ''}`;
     if (what.textContent !== text) what.textContent = text;
     if (others.length) what.title = `Group call with ${others.map((o) => o.name).join(', ')}${total > others.length ? ` and ${total - others.length} more` : ''}`; else what.removeAttribute('title');
-    const kind = `${r?.group ? 'Group call' : 'Call'} from ${who.displayName}`;
+    const kind = `${r?.group ? (r.video ? 'Group video call' : 'Group call') : r?.video ? 'Video call' : 'Call'} from ${who.displayName}`;
     node.setAttribute('aria-label', kind);
     if (say.textContent !== kind) say.textContent = kind;
+    // Two ways to take a video call: with video, or with sound only.
+    seen.hidden = !r?.video || !canFilm();
+    answer.title = seen.hidden ? 'Answer' : 'Answer with sound only';
+    answer.setAttribute('aria-label', seen.hidden ? `Answer ${who.displayName}` : `Answer ${who.displayName} with sound only`);
   }
   tell(c);
   // Ring stops a ring after a minute and says so; the banner goes by itself too, in case that word is lost.
@@ -2771,7 +2938,7 @@ export function ringIn(c) {
   ringtone(true);
 
   let deciding = false;
-  async function pick(yes) {
+  async function pick(yes, withVideo = false) {
     if (!yes) {
       if (c.invitation) declined.add(c.invitation);
       if (declined.size > 50) declined.delete(declined.values().next().value);
@@ -2783,18 +2950,72 @@ export function ringIn(c) {
     const opener = ringBack;                  // the call gives the keyboard back there
     // The recording notice first, the first time: the call keeps ringing while it is asked.
     deciding = true;
-    const agreed = await recordingNotice(who, true, stopped.signal);
+    const agreed = await recordingNotice(who, true, stopped.signal, withVideo);
     deciding = false;
     if (!agreed || ringing.get(ringid) !== me) return;          // not now, or it stopped ringing meanwhile
     // The call screen opens, taking the keyboard from the banner, and the banner goes, both before Ring
     // is heard from again: its word that the call was answered (here) may come back before the answer does.
-    openCall(who, null, false, { ringid, invitation: c.invitation, opener });
+    openCall(who, null, false, { ringid, invitation: c.invitation, opener }, withVideo);
     me.drop();
   }
 }
 export function ringGone(ringid) { ringing.get(ringid)?.drop(); }
-// A call this page is on went to another of the person's devices.
-export function callMoved(ringid, device) { if (ringid && calling?.ringid?.() === ringid && !calling.over()) calling.moved(device); }
+
+// ---------- a call sent to this device ----------
+// They are on it on another of their devices and sent it here: a banner like the one of a call coming in, silent, as
+// it is they who asked. It goes when the offer is over: taken, turned down, taken back, or after a minute.
+// `o`: { ringid, with, group?, count?, from, expires_in_ms } (server/oncall.js).
+const offers = new Map();                          // ringid -> { drop() }
+export const isAsked = (ringid) => offers.has(ringid);
+export function offerIn(o, here, me) {
+  if (!o?.ringid) return;
+  if (calling?.ringid?.() === o.ringid && !calling.over()) { calling.offered(o); return; }
+  if (!here) return;
+  offers.get(o.ringid)?.drop();
+  const who = { id: o.with?.id || '', uuid: o.with?.uuid || '', displayName: o.with?.name || 'Your call', pfp: o.with?.pfp || null };
+  const stack = banners();
+  if (!stack.contains(document.activeElement)) ringBack = document.activeElement;
+  const text = `Take your call here?`;
+  const node = tint(h('div', { class: 'ringing', role: 'group', 'aria-label': text },
+    h('span', { class: 'call-ring' }, avatar(who)),
+    h('span', { class: 'ringing-who' }, h('b', {}, who.displayName), h('span', {}, text)),
+    h('span', { class: 'ringing-say', role: 'alert' }, `${text} ${who.displayName}`),
+    h('button', { class: 'btn later', type: 'button', title: 'Not here', 'aria-label': 'Not here', onclick: () => { drop(); api(`${callAt(o.ringid)}/send`, { method: 'DELETE' }).catch(() => {}); } }, icon('x')),
+    h('button', { class: 'btn answer', type: 'button', title: 'Take the call', 'aria-label': 'Take the call', onclick: () => { moveHere(o, me, ringBack); drop(); } }, icon('phone', 'fill'))), who);
+  const left = Number(o.expires_in_ms);
+  const expiry = setTimeout(() => drop(), Number.isFinite(left) && left > 0 ? Math.min(left, 60000) : 60000);
+  const mine = { drop };
+  function drop() {
+    clearTimeout(expiry);
+    if (offers.get(o.ringid) !== mine) return;
+    offers.delete(o.ringid);
+    oncall.look();
+    if (node.contains(document.activeElement)) giveBack(ringBack, node);
+    node.classList.add('leaving');
+    node.addEventListener('animationend', () => node.remove(), { once: true });
+    setTimeout(() => node.remove(), 220);
+  }
+  offers.set(o.ringid, mine);
+  stack.append(node);
+  oncall.look();
+}
+export function offerGone(ringid, reason) {
+  offers.get(ringid)?.drop();
+  if (calling?.ringid?.() === ringid && !calling.over()) calling.offerGone(reason);
+}
+// The whole set, on every new stream: what is over meanwhile goes.
+export function offersNow(list, me) {
+  const now = new Set(list.map((o) => o?.ringid));
+  for (const ringid of [...offers.keys()]) if (!now.has(ringid)) offers.get(ringid).drop();
+  for (const o of list) if (!offers.has(o?.ringid)) offerIn(o, true, me);
+}
+// The call they are on on another device, moved to this page.
+export function moveHere(c, me, opener = document.activeElement) {
+  const who = { id: c.with?.id || '', uuid: c.with?.uuid || '', displayName: `${c.with?.name || 'Your call'}${c.group && c.count > 0 ? ` and ${c.count} other${c.count === 1 ? '' : 's'}` : ''}`, pfp: c.with?.pfp || null };
+  return openCall(who, null, false, { ringid: c.ringid, me, opener });
+}
+// A call this page is on went to another of the person's devices (`to`: the Beetle it went to, maybe this one).
+export function callMoved(ringid, device, to) { if (to !== oncall.client && ringid && calling?.ringid?.() === ringid && !calling.over()) calling.moved(device); }
 export function ringsNow(list) {
   const now = new Set(list.map((c) => c?.ringid).filter(Boolean));
   for (const ringid of [...ringing.keys()]) if (!now.has(ringid)) ringGone(ringid);
