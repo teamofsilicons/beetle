@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <RootNamespace>Beetle.Core</RootNamespace>
+    <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Livekit.Rtc.Dotnet" Version="1.0.0" />
+    <InternalsVisibleTo Include="Beetle.Core.Tests" />
+    <EmbeddedResource Include="../../../web/vendor/emoji/emoji.json" LogicalName="emoji.json" Visible="false" />
+  </ItemGroup>
+</Project>

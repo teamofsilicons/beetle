@@ -1,13 +1,148 @@
 # Beetle for Windows
 
-This is Beetle's native WPF desktop client. It keeps system access off by default and sends the
-user to Windows privacy settings before a silicon can use local capabilities.
+A native Windows app: .NET 8 and WPF. Sign in with the browser, chat, make silicons, take calls, and let a
+silicon work on this PC when you allow it. Its one web view shows documents: Beetle's own viewer page, under a
+native bar.
 
-Build on Windows with the .NET 8 SDK.
+| Folder | What it is |
+| --- | --- |
+| `Beetle.Core` | Everything that is not Windows: Beetle's API, models, live events, drafts and the outbox, calls, the rules for jobs and permissions, terminal screens, and what a silicon's `standard` interface (`docs/standard-interface.md`) and widgets say. Plain `net8.0`. |
+| `Beetle.Core.Tests` | Its tests. They run on any computer. |
+| `Beetle.App` | The app (`Beetle.exe`). `Ui` has the look, `Talk` the chats, `Views` the pages, `Sys` what is asked of Windows. |
+| `Beetle.App.Tests` | What only Windows can prove: the limits a silicon's programs run in, terminals, other apps' windows, a silicon's panels as they are drawn, documents in their window, and video calls in theirs. |
+| `packaging` | The setup and its checksums (`pack.ps1`), and the proof on a build machine (`prove.ps1`; `update.ps1` for the setup, an update and taking Beetle off). |
+
+## Build and test
 
 ```powershell
-dotnet build Beetle.Windows.csproj
-dotnet run --project Beetle.Windows.csproj
+dotnet test Beetle.Core.Tests          # anywhere
+dotnet build Beetle.App                # anywhere: on a Mac or Linux it compiles, it runs on Windows
+dotnet test Beetle.App.Tests           # Windows, not as administrator
+dotnet run --project Beetle.App        # Windows
 ```
 
-Set `BEETLE_URL` for a local server. The default is the production Beetle host.
+Five of the Core tests want a real dev server on this machine and are skipped without one: set `BEETLE_LIVE` to its
+address and `BEETLE_LIVE_DATA` to its data folder. They sign in, make a silicon and talk to it, take a ticket for the viewer, let it add buttons and
+panels to its chat and hear their taps, let it use this "PC" as far as it is allowed, and see which of two PCs is told to speak.
+The tests of calls with a camera (two in Core, two in the app's) want [LiveKit's server](https://github.com/livekit/livekit) on the
+PATH, or its path in `BEETLE_LIVEKIT`; they start it themselves, for this computer only, and are skipped without it.
+`fixtures/standard-interface.md` is a copy of `docs/standard-interface.md`: take the new one when that page changes.
+
+`BEETLE_SERVER` points the app at another Beetle (`http://127.0.0.1:4747` for a dev server) and
+`BEETLE_HOME` keeps its files somewhere else than `%LOCALAPPDATA%\Beetle`.
+`Beetle.exe --shots <folder>` walks through every page against a local dev server and keeps a picture of each.
+
+## Documents
+
+Briefcase files and folders, Write and Calc links, PDFs and files from a chat open in a window of their own
+(`Talk/OpenWindow.cs`). In it is Beetle's viewer page (`/open/`, `docs/open-natively.md`) in WebView2; the bar is drawn from
+what the page says of itself.
+
+- **Signing it in.** Each window gets a store of its own, in private and gone with it, and a ticket that works once
+  (`POST /api/open/ticket`). The app gives the web view nothing else: the cookie it then has is Beetle's answer to the ticket,
+  which no page can read, and it goes with the window.
+- **Who is listened to.** Only the viewer page itself, on this Beetle's address. A file somebody sent is drawn in a frame
+  inside it, and a frame is not heard. The web view loads the viewer and nothing else.
+- **What stays outside.** An app you said no to opens on its website, with nothing fetched first. "Open with another
+  program" and "Open in browser" are in the menus. Programs are saved, never started.
+- **No WebView2?** Windows 11 and nearly every Windows 10 have it. The setup carries Microsoft's small installer (about
+  2 MB) and runs it only where it is missing: it fetches the rest from Microsoft, for this account, without an
+  administrator. Without it documents open in other programs and the browser, and Beetle says once where to get it.
+
+`Beetle.Core.Tests/fixtures/open-said.jsonl` is what the real page said, taken down by
+`node Beetle.Core.Tests/viewer/said.mjs <a checkout of Beetle>`: do it again when `web/open` changes.
+
+## The message box
+
+`Talk/Composer.cs`, with what is typed in `Beetle.Core/Chat.cs`.
+
+- **One height, one corner.** The buttons, one line of words and the row of a voice note are 38 tall with a corner of 14 (`Composer.Tall_`, `Corner`); the
+  card's corner is that and the distance around them. Corners are Windows' own rounded ones, as everywhere in this app.
+- **A line is 22 tall**, whatever is in it: an emoji or another script comes from a taller font. `ComposerTests` measures it.
+- **The smiley** opens one picker with Emoji, GIFs and Stickers, as far as Beetle has them and the silicon's page shows them, where it was left. The plus, "/gif" and "/sticker" open it at theirs.
+- **":smile"** lists what fits (`Beetle.Core/Emojis.cs`), ":smile:" becomes it at once, and Undo brings the name back.
+- The walk uses all of it with a real mouse and real keys (`Look.Writing`). GIFs, stickers and Briefcase are stand-ins there (`packaging/devserver/windows.cjs`).
+
+## Calls
+
+A call has a window of its own (`Views/CallWindow.cs`). With sound it is a small card. When somebody's camera is on it grows,
+their picture fills it and the controls go away after a while; made small, it stays on top of everything.
+
+- **The room.** Calls are Silicon Ring's, in a LiveKit room (`Livekit.Rtc.Dotnet`, the same library Ring's own app is built
+  on). `Beetle.Core/Calls.cs` is what a call does, `Sight.cs` the cameras of its room, `Sys/Sound.cs` the microphone and speakers.
+- **Your camera** (`Cameras.cs`, `Sys/Eyes.cs`) is on only when you turned it on, starts after your voice is in, and is off
+  after every way a call can end: `CameraTests` goes through them. It is sent as VP8 at up to 1280 by 720 in several sizes, and
+  only the sizes that somebody looks at are made. Others' pictures come as large as they are drawn, and not at all while the
+  window is minimised. Video is not recorded, and silicons don't see it.
+- **Refused by Windows** (Settings → Privacy → Camera), taken by another app or pulled out: the call goes on with sound and
+  says why, with a way to that page.
+- **The microphone** is only the call's on screen. One that was hung up while it was joining again is not joined, Mute pressed meanwhile
+  counts, and a voice note stops when a call starts. A headset that goes away makes the call join again, with what Windows uses then.
+- **Another device.** "Send to…" asks one of your devices to take the call, silently and for a minute; it stays here until that
+  one does. What was muted, or on camera, is so there too.
+
+Build machines have no camera. The app's tests have a made-up one, which is in the tests and not in the app.
+
+## Notifications
+
+One place tells them of what is new: the one they used last. Beetle's server picks it (`server/attention.js`);
+`Beetle.Core/Attention.cs` is this app's half, `Sys/Desk.cs` what it asks of Windows, `Sys/Toasts.cs` what Windows shows.
+
+- **Whether they are here** is said every half minute, and at once when that changes: a hand moved something in the last ten minutes,
+  and the PC is not locked, asleep, dark or somebody else's. What a silicon clicks or types is not a hand. Then Beetle says how loud to be.
+- **Quiet** means Windows' list of notifications only: nothing comes up and nothing sounds. What waits for a press on this very PC is said
+  aloud wherever they are, and calls always ring.
+- **A chat left open at an empty desk** stays unread, with one soft sound. The next touch reads it. So does one in a window that is not in front.
+- **A stranger's chat** that waits in Requests says nothing, and whoever wrote is not told that it was read.
+- **What was read anywhere** goes from Windows' list, also what an earlier run left there. After a break they are told once of what came in it.
+- "Quiet my phone while I'm at a computer" in Settings is the person's, not this PC's.
+
+## A new version
+
+1. Raise `Version` and `BeetleVersionCode` in `Directory.Build.props`.
+2. CI's `beetle-windows` artifact has `Beetle-Setup-<version>-x64.exe`, a zip, their `.sha256` files and `version.json`.
+3. The setup and `version.json` go to `web/windows/` on the server. `GET /api/get` then says so, and every older
+   app shows its one update bar. An update whose checksum is not the one Beetle said is thrown away.
+
+CI does this once for real: `packaging/update.ps1` sets this version up, has a local Beetle offer a newer one, presses Update,
+sees that one come back signed in, and takes it off the PC while it is open (it ends first, and nothing stays).
+
+The setup is not signed, so Windows SmartScreen warns the first time it is run.
+
+## What a silicon may do on this PC
+
+Nothing, until you allow it on this PC: each part (terminal, files, screen, apps, automation, clipboard) for each
+silicon. Beetle's server cannot allow anything, and neither can a silicon.
+
+- **How it is held.** Every program a silicon starts gets a token that Beetle cuts down first: no administrator, no
+  privileges, and a few groups switched off that everybody who signs in is in ("This Organization", "LOCAL"). Beetle's own
+  folder, program and process are open only where one of them is on. "In folders you pick" also runs it at Windows'
+  low integrity level: it can change files only in these, and can still read others, but not the clipboard, which is a part of its own. As it starts without a tap there, the saved
+  logins of browsers and password managers are closed to it (the list is `Folders.Logins`) in the same way, with more groups
+  off. (Windows' "restricted" tokens would be simpler, but nothing that has one can use https: `FenceTests` asks for a page.) SSH keys and cloud credentials stay readable, because git and deploys need them.
+- **Pressing Allow** takes a real key or mouse press. Presses made by programs do not count, and "Always" for the
+  terminal, files or automation asks Windows Hello where the PC has it. The question shows all of what will run, with what is
+  typed into it and what a file will say (`Job.Shown`); past 60,000 characters it says how many are not shown. A terminal is
+  one yes: the silicon types in it freely after that, and the question says so.
+  A press in an app that is asked for by a number says what the number stands for, and the yes is for that only.
+- **A folder with what starts by itself** (the PowerShell profile's Documents, the Start menu) cannot be picked for commands, and
+  Files asks each time there, also where OneDrive has Documents.
+- **What was copied as private**, by any of the four marks that password managers use, is not given out.
+- **A yes is kept** until Beetle can be told of it, however long that takes. One given on the phone counts only for what the phone could show.
+- **A script** (automation) is a whole PowerShell, so it runs without a tap only where the terminal may as well.
+- **Opening an app** by its name follows the name to its program. One from a store, or that an installer put on the whole PC,
+  opens; for any other the person first sees which program it is. Terminals, Explorer, the Start menu and Windows' settings
+  are never opened or typed into this way. An app that can run programs itself, as code editors do, still can: the words
+  before "Control apps" is allowed say that.
+- **Paths** are compared by where the opened file really is (`Opened`), not by how they are written, and before anything in
+  the file is read or changed.
+- **While a job runs** a bar names the silicon and the command, with Stop. "Stop everything" ends all of it, and so does
+  closing Beetle, or taking it off this PC: Windows ends a job's programs with it, also after a crash or when it is killed (`HardTests` does both).
+- **Everything is written down** on this PC, under This PC → Activity, for each account apart. Whoever signs in next sees
+  nothing of it, nor any message, picture or file of the one before.
+- Beetle runs nothing for silicons while it is itself started as administrator.
+
+What this does not do: at "Ask" and "Always" a program runs as you, and could ask another program of yours (the
+Task Scheduler, say) to run something outside of these limits. Only "In folders you pick" is held by Windows itself, for
+writing; reading is open but for saved logins in their usual places (a portable browser's, or a vault kept elsewhere, is not
+known to Beetle). Linux (WSL) cannot be kept to folders, so it does not start at that level.

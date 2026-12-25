@@ -1,0 +1,633 @@
+namespace Beetle.Core;
+
+/// <summary>A call's audio: Silicon Ring's room, the microphone and the speakers. The app has the real one.</summary>
+public interface ICallAudio
+{
+    /// <summary>The cameras of the room that is joined now, a new one with each join.</summary>
+    ICallSight? Sight { get; }
+    event Action? Lost;
+    event Action<bool>? Speaking;
+    /// <summary>Joins the room. Throws when it could not. False: joined, but there is no microphone.</summary>
+    Task<bool> Join(MediaGrant grant, bool muted);
+    Task Leave();
+    void Mute(bool on);
+    /// <summary>"ring" (someone calls), "ringback" (it rings for them), "connected", "ended", or null for quiet.</summary>
+    void Tone(string? name);
+}
+
+public enum CallPhase { Starting, Ringing, Joining, On, Voicemail, Over }
+
+public sealed record Face(Who Who, bool On);
+
+/// <summary>The call on this PC, as its window shows it.</summary>
+public sealed record CallNow(string? Key, string Title, Who Who, bool Group)
+{
+    public bool Incoming { get; init; }
+    public string? RingId { get; init; }
+    public CallPhase Phase { get; init; } = CallPhase.Starting;
+    public string Words { get; init; } = "Calling…";
+    public DateTimeOffset? AnsweredAt { get; init; }
+    public bool Joined { get; init; }
+    public bool Muted { get; init; }
+    public bool MicOff { get; init; }
+    public string? Note { get; init; }
+    public string? Heard { get; init; }
+    public List<Face> People { get; init; } = [];
+    /// <summary>Who else is on it now, wherever their camera may be on.</summary>
+    public List<Other> Others { get; init; } = [];
+    /// <summary>A camera can be turned on in it: another person is on it, and this Ring has video.</summary>
+    public bool Films { get; init; }
+    /// <summary>What became of the camera, until it is tried again.</summary>
+    public CameraTrouble? Trouble { get; init; }
+    /// <summary>The device this call was sent to and that has not taken it yet.</summary>
+    public string? Sending { get; init; }
+    public bool Over => Phase == CallPhase.Over;
+}
+
+/// <summary>
+/// Silicon Ring calls from Beetle: placing one to a silicon, a person or a group, answering one, its
+/// audio, and ending it. Beetle passes each request on to Ring; Ring says how the call goes, read every
+/// second and a half while it is on.
+/// </summary>
+public sealed class Calls
+{
+    private readonly Hub _hub;
+    private readonly ICallAudio _audio;
+    private readonly ICameras? _cameras;
+    private readonly Dictionary<string, CancellationTokenSource> _expiry = [];
+    private readonly HashSet<string> _asked = [];
+    private CallCamera? _camera;
+    private ICallSight? _sight;
+    private string _identity = "";
+    private bool _began;
+    private DateTimeOffset _looked;
+    private int _gen, _seq, _tries;
+    private RingCall? _call;
+    private RingAccount? _me;
+    private string? _invitation;
+    private bool _rejoining, _lost, _saidOn;
+    private DateTimeOffset _joinedAt;
+    private (string Stop, string Key)? _placing;
+
+    public CallNow? Now { get; private set; }
+    /// <summary>Calls ringing this carbon now, newest last.</summary>
+    public List<Ringing> Rings { get; } = [];
+    /// <summary>What waits for the carbon to agree to the recording notice (asked once, before the first call).</summary>
+    public Action? Waiting { get; private set; }
+    public bool Voice { get; private set; }
+    public bool Busy => Now is { Over: false };
+    // Somebody else's call rings here: nothing of this one's is played over it.
+    private bool RingsHere => Rings.Count > 0 && !RingRings && _hub.Prefs.On("ring_here", true);
+    public TimeSpan Beat { get; set; } = TimeSpan.FromSeconds(1.5);
+
+    /// <summary>Which of the carbon's Beetles this is, and what they call it: Beetle keeps track of who has a call.</summary>
+    public string Client => _hub.Repo.Tab;
+    public string Device { get; init; } = Environment.MachineName;
+    private List<OnCall> _on = [];
+    /// <summary>A call the carbon is on somewhere else, that could be moved here.</summary>
+    public OnCall? Elsewhere => Busy ? null : _on.FirstOrDefault(c => c.Client != Client && Offers.All(o => o.RingId != c.RingId));
+    /// <summary>Calls the person sent here from another of their devices, newest last.</summary>
+    public List<CallOffer> Offers { get; } = [];
+    /// <summary>Their other devices that can be reached: where the call here can be sent.</summary>
+    public List<RingDevice> Places { get; private set; } = [];
+    /// <summary>The person's own camera in this call.</summary>
+    public CallCamera? Camera => _camera;
+    public ICallSight? Sight => _sight;
+    /// <summary>Whose picture there is, of those on the call. Nobody's: the call looks as one with sound does.</summary>
+    public bool Seen => Now is { Phase: CallPhase.On } n && _sight is { } s && n.Others.Any(o => s.On.ContainsKey(o.Identity));
+    /// <summary>Silicons hear a call and don't see it, which is said while a camera is on.</summary>
+    public string? Blind => Now is { Phase: CallPhase.On } n && (Seen || _camera?.Wanted == true) && n.Others.Where(o => o.Who.IsSilicon).Select(o => o.Who.Label).ToList() is { Count: > 0 } who ? $"{NamesOf(who)} can’t see video" : null;
+    /// <summary>Silicon Ring's own app is here and rings: Beetle shows a call and stays quiet.</summary>
+    public bool RingRings { get; private set; }
+
+    public event Action? Changed;
+    /// <summary>A call started ringing here (for the notification and the incoming window).</summary>
+    public event Action<Ringing>? Rang;
+    public event Action<string>? RingStopped;
+    /// <summary>A call was sent to this PC, and no longer is.</summary>
+    public event Action<CallOffer>? Offered;
+    public event Action<string>? OfferEnded;
+
+    public Calls(Hub hub, ICallAudio audio, ICameras? cameras = null)
+    {
+        _hub = hub;
+        _audio = audio;
+        _cameras = cameras;
+        audio.Lost += () => _ = Rejoin(_gen);
+        audio.Speaking += on => { if (Voice != on) { Voice = on; Changed?.Invoke(); } };
+        hub.Repo.Fed += OnFeed;
+        hub.Repo.SignedOut += () => { if (Busy) HangUp(); foreach (var r in Rings.ToList()) RingGone(r.RingId); foreach (var o in Offers.ToList()) OfferGone(o.RingId, null); _films.Clear(); Places = []; };
+    }
+
+    // ---------- calls coming in ----------
+
+    private void OnFeed(J ev)
+    {
+        switch (ev.Type)
+        {
+            case "calls":
+                var list = ev.List("ringing", x => new Ringing(x));
+                foreach (var r in Rings.Where(r => list.All(x => x.RingId != r.RingId)).ToList()) RingGone(r.RingId);
+                foreach (var r in list) RingIn(r);
+                if (ev["on"].IsArray) On(ev);
+                var sent = ev.List("offers", x => new CallOffer(x));
+                foreach (var o in Offers.Where(o => sent.All(x => x.RingId != o.RingId)).ToList()) OfferGone(o.RingId, null);
+                foreach (var o in sent) OfferIn(o, true);
+                break;
+            case "call.offer" when ev["offer"].IsObject: OfferIn(new CallOffer(ev["offer"]), ev.B("here")); break;
+            case "call.offer.gone" when ev.So("ringid") is { } id: OfferGone(id, ev.Said("reason")); break;
+            case "call.on": On(ev); break;
+            case "call.ring" when ev["call"].IsObject: RingIn(new Ringing(ev["call"])); break;
+            case "call.gone" when ev.So("ringid") is { } id: RingGone(id); break;
+            // Only the audio is let go of: leaving the call would end it for the carbon where it is now.
+            case "call.moved" when ev.So("ringid") is { } id && id == Now?.RingId && Busy && ev.So("client") != Client: Finish(ev.Said("device") is { } d ? $"Moved to {d}" : "Moved to another device", true); break;
+        }
+    }
+
+    private void On(J ev) { _on = ev.List("on", x => new OnCall(x)).Where(c => c.RingId.Length > 0).ToList(); Changed?.Invoke(); }
+
+    private J Me(params (string, J?)[] more) => J.Obj([("client", Client), ("name", Device), .. more]);
+
+    /// <summary>Asked at the start and when Ring's app comes or goes: one of the two rings, not both.</summary>
+    public async Task WhoRings(bool ringApp)
+    {
+        try { RingRings = (await _hub.Api.Get($"/api/calls/rings?platform=windows&ring_app={(ringApp ? "true" : "false")}")).S("by") == "ring"; }
+        catch (ApiError e) { RingRings = ringApp && e.Status != 404; }
+    }
+
+    /// <summary>The call goes on here, and the other device lets go of it.</summary>
+    public void MoveHere(OnCall c) => Agreed(() =>
+    {
+        if (Busy) return;
+        _invitation = null;
+        Begin(new CallNow(null, c.With.Label, c.With, c.Group) { RingId = c.RingId, Phase = CallPhase.Joining, Words = "Moving here…" }, async () =>
+        {
+            var media = await _hub.Api.Post($"/api/calls/{c.RingId.Enc()}/media", Me(("take", true)));
+            if (media["call"].IsObject) return media;
+            var call = await _hub.Api.Get($"/api/calls/{c.RingId.Enc()}?after=0");
+            return J.Obj(("call", call["call"]), ("media", media["media"]));
+        });
+    });
+
+    // ---------- a call sent from one of their devices to another ----------
+
+    private void OfferIn(CallOffer o, bool here)
+    {
+        if (o.RingId.Length == 0) return;
+        // Of the call that is on here: another of their devices is asked to take it.
+        if (Busy && Now!.RingId == o.RingId) { Set(u => u with { Sending = o.To.Called }); return; }
+        if (!here) return;
+        if (_expiry.Remove(o.RingId + "|offer", out var t)) t.Cancel();
+        var known = Offers.RemoveAll(x => x.RingId == o.RingId) > 0;
+        Offers.Add(o);
+        Changed?.Invoke();
+        // No ringing: they asked for it themselves.
+        if (!known) Offered?.Invoke(o);
+        Expire(o);
+    }
+
+    private async void Expire(CallOffer o)
+    {
+        var stop = _expiry[o.RingId + "|offer"] = new CancellationTokenSource();
+        try { await Task.Delay(Math.Clamp(o.ExpiresInMs ?? 60_000, 1, 60_000), stop.Token); OfferGone(o.RingId, null); } catch (OperationCanceledException) { }
+    }
+
+    private void OfferGone(string ringid, string? reason)
+    {
+        if (_expiry.Remove(ringid + "|offer", out var t)) t.Cancel();
+        if (Offers.RemoveAll(o => o.RingId == ringid) > 0) { OfferEnded?.Invoke(ringid); Changed?.Invoke(); }
+        if (Busy && Now!.RingId == ringid && Now.Sending is { } name) { Set(u => u with { Sending = null }); if (reason is "declined" or "expired") Mention(reason == "declined" ? $"Not taken on {name}." : $"No answer on {name}."); }
+    }
+
+    /// <summary>Takes a call sent here. One that is on here ends.</summary>
+    public void Take(string ringid)
+    {
+        if (Offers.FirstOrDefault(o => o.RingId == ringid) is not { } o) return;
+        OfferGone(ringid, null);
+        if (Busy) HangUp();
+        MoveHere(new OnCall(o.RingId, o.With, o.Group, o.Others, null, null));
+    }
+
+    public void NotHere(string ringid) { OfferGone(ringid, null); _ = Quietly(_hub.Api.Delete($"/api/calls/{ringid.Enc()}/send")); }
+
+    // Said in the call for a while.
+    private async void Mention(string words)
+    {
+        Set(u => u with { Note = words });
+        await Task.Delay(7000);
+        if (Now?.Note == words) Set(u => u with { Note = null });
+    }
+
+    /// <summary>Which of their devices the call can be sent to: asked when it is on, every 20 seconds after, and as the list is opened.</summary>
+    public async Task FindPlaces()
+    {
+        _looked = DateTimeOffset.UtcNow;
+        try
+        {
+            var all = (await _hub.Api.Get("/api/calls/devices")).List("devices", x => new RingDevice(x)).Where(d => d.Reachable && d.Id.Length > 0).ToList();
+            if (all.SequenceEqual(Places)) return;
+            Places = all;
+            Changed?.Invoke();
+        }
+        catch (ApiError) { /* as it was: asked again in a while */ }
+    }
+
+    /// <summary>Asks another device to take the call. It stays here until that one does.</summary>
+    public async void SendTo(RingDevice d)
+    {
+        if (!Busy || Now!.RingId is not { } id) return;
+        var g = _gen;
+        Set(u => u with { Sending = d.Called, Note = null });
+        try { await _hub.Api.Post($"/api/calls/{id.Enc()}/send", J.Obj(("device", d.Id))); }
+        catch (ApiError e)
+        {
+            if (!Alive(g) || Now!.Sending != d.Called) return;
+            Set(u => u with { Sending = null });
+            Mention(e.Saying);
+            await FindPlaces();
+        }
+    }
+
+    public void TakeBack()
+    {
+        if (!Busy || Now!.Sending is null || Now.RingId is not { } id) return;
+        Set(u => u with { Sending = null });
+        _ = Quietly(_hub.Api.Delete($"/api/calls/{id.Enc()}/send"));
+    }
+
+    // ---------- video ----------
+
+    private readonly Dictionary<string, Task<bool>> _films = [];
+    /// <summary>Whether this chat's people can be called with video. Asked once; never so for a silicon.</summary>
+    public async Task<bool> Films(string key)
+    {
+        if (_cameras is null || key.StartsWith("s:", StringComparison.Ordinal)) return false;
+        async Task<bool> Ask() { var j = await _hub.Api.Get($"{Chat.PathOf(key)}/call"); return j.B("available") && j.B("video"); }
+        if (!_films.TryGetValue(key, out var asked)) asked = _films[key] = Ask();
+        try { return await asked; } catch (ApiError) { if (_films.GetValueOrDefault(key) == asked) _films.Remove(key); return false; }
+    }
+
+    public Task<List<CameraInfo>> AllCameras() => _cameras?.All() ?? Task.FromResult(new List<CameraInfo>());
+
+    /// <summary>Their own choice, every time. Nothing else turns it on.</summary>
+    public void Film(bool on)
+    {
+        if (!Busy || _camera is not { } c) return;
+        if (on && Now!.Phase == CallPhase.Voicemail) return;
+        Set(u => u with { Trouble = null });
+        _ = c.Want(on);
+    }
+
+    private void NewCamera(bool video)
+    {
+        _ = _camera?.End();
+        (_camera, _sight, _began, _identity) = (null, null, video, "");
+        _asked.Clear();
+        if (_cameras is null) return;
+        var c = _camera = new CallCamera(_cameras, _hub.Prefs["camera"].Text);
+        c.Changed += () => { if (_camera == c) Changed?.Invoke(); };
+        c.Failed += t => { if (_camera == c) Set(u => u with { Trouble = t }); };
+        c.Chosen += id => _hub.Prefs["camera"] = id;
+        if (video) _ = c.Want(true);
+    }
+
+    // The voice is out, or can't be: only now may the camera start.
+    private void Attach()
+    {
+        if (_audio.Sight is not { } s || s == _sight) return;
+        _sight = s;
+        s.Changed += () => { if (_sight == s) LookAround(); };
+        if (_camera is { } c) _ = c.Joined(s);
+        LookAround();
+    }
+
+    private void LookAround()
+    {
+        if (!Busy) return;
+        // Somebody's camera may come before Ring's word of who they are.
+        foreach (var id in _sight!.On.Keys) if (Now!.Others.All(o => o.Identity != id) && _asked.Add(id)) _ = Look(_gen);
+        Changed?.Invoke();
+    }
+
+    private void SightLost() { _sight = null; _camera?.Left(); }
+
+    public void RingIn(Ringing r)
+    {
+        if (r.RingId.Length == 0 || (Busy && Now!.RingId == r.RingId)) return;
+        var was = Rings.FirstOrDefault(x => x.RingId == r.RingId);
+        if (was is not null) Rings.Remove(was);
+        Rings.Add(r);
+        Changed?.Invoke();
+        // Said again as others are rung, or as it becomes a video call.
+        if (was is not null) { if (was.Video != r.Video && !RingRings && _hub.Prefs.On("ring_here", true)) Rang?.Invoke(r); return; }
+        if (!_hub.Prefs.On("ring_here", true)) return;
+        if (!RingRings) { _audio.Tone("ring"); Rang?.Invoke(r); }
+        // Ring stops a ring after a minute and says so; it goes by itself too, in case that word is lost.
+        Expire(r);
+    }
+
+    private async void Expire(Ringing r)
+    {
+        var stop = _expiry[r.RingId] = new CancellationTokenSource();
+        var ms = Math.Min(r.ExpiresInMs is > 0 and { } n ? n : 60_000, 120_000) + 3000;
+        try { await Task.Delay(ms, stop.Token); RingGone(r.RingId); } catch (OperationCanceledException) { }
+    }
+
+    public void RingGone(string ringid)
+    {
+        if (_expiry.Remove(ringid, out var t)) t.Cancel();
+        if (Rings.RemoveAll(r => r.RingId == ringid) == 0) return;
+        if (Rings.Count == 0) _audio.Tone(null);
+        RingStopped?.Invoke(ringid);
+        Changed?.Invoke();
+    }
+
+    public void Decline(string ringid)
+    {
+        var inv = Rings.FirstOrDefault(r => r.RingId == ringid)?.Invitation;
+        RingGone(ringid);
+        _ = Quietly(_hub.Api.Post($"/api/calls/{ringid.Enc()}/decline", J.Obj(("invitation", inv))));
+    }
+
+    private static async Task Quietly(Task<J> t) { try { await t; } catch (ApiError) { } }
+
+    /// <summary>Answers a call ringing here, with their camera or without; a call that is on ends.</summary>
+    public void Answer(string ringid, bool video = false) => Agreed(() =>
+    {
+        // It may have stopped ringing while the notice was read.
+        if (Rings.FirstOrDefault(r => r.RingId == ringid) is not { } r) return;
+        RingGone(ringid);
+        if (Busy) HangUp();
+        _invitation = r.Invitation;
+        Begin(new CallNow(null, r.From.Label, r.From, r.Group) { Incoming = true, RingId = ringid, Phase = CallPhase.Joining, Words = "Joining…" },
+            () => _hub.Api.Post($"/api/calls/{ringid.Enc()}/answer", Me(("invitation", r.Invitation))), video);
+    });
+
+    // ---------- the recording notice ----------
+
+    private void Agreed(Action then)
+    {
+        if (_hub.Prefs.On("recording_consent")) { then(); return; }
+        Waiting = then;
+        Changed?.Invoke();
+    }
+
+    public void Agree() { _hub.Prefs["recording_consent"] = true; var then = Waiting; Waiting = null; Changed?.Invoke(); then?.Invoke(); }
+    public void NotNow() { Waiting = null; Changed?.Invoke(); }
+
+    // ---------- calls placed ----------
+
+    /// <summary>Calls the chat: a silicon here, or the people of a chat, one or several. One call at a time.</summary>
+    public void Place(string key, string title, Who who, bool group, bool video = false)
+    {
+        if (Busy || Waiting is not null) { Changed?.Invoke(); return; }
+        Agreed(() =>
+        {
+            if (Busy) return;
+            var at = Chat.PathOf(key);
+            var callKey = Guid.NewGuid().ToString();
+            _invitation = null;
+            var people = !key.StartsWith("s:", StringComparison.Ordinal);
+            Begin(new CallNow(key, title, who, group), async () =>
+            {
+                if (!(await _hub.Api.Get($"{at}/call")).B("available"))
+                    throw new ApiError(409, "ring_unavailable", _hub.Repo.Me?.ViaInterface == true
+                        ? "Calling needs Silicon Ring. Sign out and in again, and allow Silicon Ring when Silicon Accounts asks." : "Calling from Beetle isn’t set up here.");
+                // A group is rung one person after another while this waits (server/routes-chat.js).
+                if (people) _placing = ($"{at}/call/stop", callKey);
+                try { return await _hub.Api.Request("POST", $"{at}/call", video ? Me(("key", callKey), ("video", true)) : Me(("key", callKey)), default, people ? 180 : 45); }
+                finally { if (_placing?.Key == callKey) _placing = null; }
+            }, video);
+        });
+    }
+
+    private bool Alive(int g) => g == _gen && Busy;
+
+    private async void Begin(CallNow ui, Func<Task<J>> ask, bool video = false)
+    {
+        var g = ++_gen;
+        _call = null; _seq = 0; _me = null; _rejoining = _lost = _saidOn = false; _tries = 0; Voice = false;
+        Now = ui;
+        NewCamera(video);
+        Changed?.Invoke();
+        J j;
+        try { j = await ask(); }
+        catch (ApiError e) { if (g == _gen) Finish(Said(e), true); return; }
+        var placed = new RingCall(j["call"]);
+        // Hung up while Ring was asked: the call it made is left at once.
+        if (!Alive(g)) { if (placed.RingId.Length > 0) await Quietly(_hub.Api.Post($"/api/calls/{placed.RingId.Enc()}/leave")); return; }
+        // Moved here: as it was on the other device, muted, and with their camera on.
+        if (j["handoff"].IsObject)
+        {
+            if (j["handoff"].B("muted")) Set(u => u with { Muted = true });
+            if (j["handoff"].B("camera")) { _began = true; _ = _camera?.Want(true); }
+        }
+        _identity = new MediaGrant(j["media"]).Identity;
+        Show(placed);
+        var missed = j["notRung"].Items.Select(x => x.Said("name") ?? x.S("id")).Where(x => x.Length > 0).ToList();
+        if (missed.Count > 0) Set(u => u with { Note = $"Couldn’t ring {NamesOf(missed)}." });
+        _ = Watch(g);
+        if (j["media"].IsObject) await Join(g, new MediaGrant(j["media"])); else await Rejoin(g);
+    }
+
+    private async Task Watch(int g)
+    {
+        while (Alive(g))
+        {
+            await Task.Delay(Beat);
+            if (Alive(g)) await Look(g);
+            if (Alive(g) && Now!.Phase == CallPhase.On && DateTimeOffset.UtcNow - _looked > TimeSpan.FromSeconds(20)) await FindPlaces();
+        }
+    }
+
+    private const string NoMic = "Nobody can hear you: Windows has no microphone for Beetle.";
+
+    private async Task Join(int g, MediaGrant grant)
+    {
+        bool mic;
+        try { mic = await _audio.Join(grant, Now?.Muted == true); }
+        catch (Exception e) when (e is not OutOfMemoryException) { if (Alive(g)) await Rejoin(g); return; }
+        if (!Alive(g)) { if (!Busy) await _audio.Leave(); return; }
+        _joinedAt = DateTimeOffset.UtcNow;
+        Set(u => u with { Joined = true, MicOff = !mic, Note = mic ? u.Note : NoMic });
+        _looked = default;
+        if (_call is { } c) Show(c);
+        Attach();
+    }
+
+    /// <summary>A dropped connection is joined again with a new grant from Ring: three tries, then it says so.</summary>
+    private async Task Rejoin(int g)
+    {
+        if (_call is not { } c || !Alive(g) || _rejoining) return;
+        if (DateTimeOffset.UtcNow - _joinedAt > TimeSpan.FromSeconds(20)) _tries = 0;
+        _rejoining = true;
+        SightLost();
+        Set(u => u with { Joined = false });
+        var ok = false;
+        while (Alive(g) && !ok && _tries < 3)
+        {
+            _tries++;
+            Set(u => u with { Note = "The connection dropped. Joining again…" });
+            await Task.Delay(800 * _tries);
+            if (!Alive(g)) break;
+            try
+            {
+                var j = await _hub.Api.Post($"/api/calls/{c.RingId.Enc()}/media", Me());
+                // Hung up, or on another call by now: the microphone is not this one's any more.
+                if (!Alive(g)) break;
+                if (j["media"].IsObject) { var grant = new MediaGrant(j["media"]); _identity = grant.Identity; var mic = await _audio.Join(grant, Now?.Muted == true); Set(u => u with { MicOff = !mic }); ok = true; }
+            }
+            // It is on another device now, and stays there.
+            catch (ApiError e) when (e.Code == "call_moved") { if (Alive(g)) Finish(e.Body["error"]["details"].Said("device") is { } d ? $"Moved to {d}" : "Moved to another device", true); break; }
+            catch (Exception e) when (e is not OutOfMemoryException) { }
+        }
+        _rejoining = false;
+        if (!Alive(g)) { if (!Busy) await _audio.Leave(); return; }
+        if (ok) { _joinedAt = DateTimeOffset.UtcNow; Set(u => u with { Joined = true, Note = u.MicOff ? NoMic : null }); }
+        else { _lost = true; _ = _camera?.Want(false); Set(u => u with { Note = "The audio could not be joined. Hang up and call again." }); }
+        if (_call is { } now) Show(now);
+        if (ok) Attach();
+    }
+
+    private async Task Look(int g)
+    {
+        if (_call is not { } c) return;
+        try
+        {
+            var j = await _hub.Api.Get($"/api/calls/{c.RingId.Enc()}?after={_seq}");
+            if (!Alive(g)) return;
+            string? heard = null;
+            foreach (var e in j["transcript"]["items"].Items)
+            {
+                _seq = Math.Max(_seq, e.I("seq"));
+                if (e.S("kind") == "speech" && e.Said("text") is { } t) heard = e["actor"].Said("display_name") is { } n ? $"{n}: {t}" : t;
+            }
+            if (j["transcript"].Io("next_after_seq") is { } next) _seq = Math.Max(_seq, next);
+            if (heard is not null) Set(u => u with { Heard = heard });
+            if (j["call"].IsObject) Show(new RingCall(j["call"]));
+        }
+        catch (ApiError e) { if (Alive(g) && e.Status is 404 or 403) Finish("Call ended", true); }
+    }
+
+    private void Show(RingCall c)
+    {
+        _call = c;
+        if (Now is not { Over: false } ui) return;
+        var people = Seat(c, ui);
+        var me = _sight?.Me is { Length: > 0 } known ? known : _identity;
+        var others = c.State == "active" ? c.Others(me) : [];
+        if (!others.SequenceEqual(ui.Others)) { Set(u => u with { Others = others }); ui = Now!; }
+        // A message is sound only.
+        if (c.State == "voicemail" && _camera is { Wanted: true } cam) _ = cam.Want(false);
+        var films = _cameras is not null && !_lost && ui.Joined && c.State != "voicemail" && c.Video is not null && (_began || others.Any(o => !o.Who.IsSilicon));
+        if (films != ui.Films) { Set(u => u with { Films = films }); ui = Now!; }
+        switch (c.State)
+        {
+            case "ringing": Set(u => u with { RingId = c.RingId, Phase = CallPhase.Ringing, Words = "Ringing…", People = people }); break;
+            case "active":
+                // Nobody is told they are on the call before they can be heard on it.
+                var on = _lost || ui.Joined;
+                Set(u => u with
+                {
+                    RingId = c.RingId, Phase = on ? CallPhase.On : CallPhase.Joining, Words = _lost ? "No audio" : ui.Joined ? "On the call" : "Joining…",
+                    AnsweredAt = When.Parse(c.AnsweredAt) ?? u.AnsweredAt ?? DateTimeOffset.UtcNow, People = people,
+                });
+                if (on && !_lost && !_saidOn) { _saidOn = true; if (!RingsHere) _audio.Tone("connected"); }
+                break;
+            case "voicemail":
+                var one = ui.Group ? c.Invitations.FirstOrDefault()?.To?.Name : null;
+                Set(u => u with { RingId = c.RingId, Phase = CallPhase.Voicemail, People = people, Words = $"{one ?? ui.Title} didn’t pick up. Leave a message after the tone, then hang up." });
+                break;
+            default: Finish(EndOf(c), true); return;
+        }
+        if (RingsHere) return;
+        if (Now?.Phase == CallPhase.Ringing) _audio.Tone("ringback"); else if (!_saidOn) _audio.Tone(null);
+    }
+
+    /// <summary>Who else is on a call of several: joined, or still rung, in the order they were rung.</summary>
+    private List<Face> Seat(RingCall c, CallNow ui)
+    {
+        if (c.Invitations.Count < 2) return [];
+        _me ??= ui.Incoming ? c.Invitations.FirstOrDefault(i => i.Id == _invitation)?.To : c.CreatedBy;
+        var seen = new HashSet<string>();
+        var o = new List<Face>();
+        foreach (var a in new[] { c.CreatedBy }.Concat(c.Invitations.Select(i => i.To)))
+        {
+            if (a is null || a.Key.Length == 0 || a.Key == _me?.Key || seen.Contains(a.Key)) continue;
+            var on = c.Participants.Any(p => p.State == "joined" && p.Account.Key == a.Key);
+            if (on || c.Invitations.Any(i => i.State == "ringing" && i.To?.Key == a.Key)) { seen.Add(a.Key); o.Add(new Face(a.Who, on)); }
+        }
+        return o;
+    }
+
+    // ---------- on the call ----------
+
+    public void Mute(bool on) { if (!Busy) return; Set(u => u with { Muted = on }); _audio.Mute(on); }
+
+    /// <summary>Hangs up while it is on; once it is over, puts it away.</summary>
+    public void End() { if (Now is { Over: true }) { Now = null; Changed?.Invoke(); } else HangUp(); }
+
+    private void HangUp()
+    {
+        if (!Busy) return;
+        var id = _call?.RingId ?? Now!.RingId;
+        Finish("Call ended", false);
+        if (id is not null) _ending = Task.WhenAll(_ending, Quietly(_hub.Api.Post($"/api/calls/{id.Enc()}/leave")));
+        // Still being placed: nobody more is rung (the call it makes is then left, see Begin).
+        else if (_placing is { } p) { _placing = null; _ = Quietly(_hub.Api.Post(p.Stop, J.Obj(("key", p.Key)))); }
+    }
+
+    private async void Finish(string words, bool byOthers)
+    {
+        if (!Busy) return;
+        var g = _gen;
+        var was = Now!;
+        Now = was with { Phase = CallPhase.Over, Words = words, Note = null, Joined = false, Sending = null, Films = false, Trouble = null };
+        Voice = false;
+        // The camera first: its light goes off as the call does, whatever the room still has to do.
+        _sight = null;
+        _ending = Task.WhenAll(_ending, _camera?.End() ?? Task.CompletedTask);
+        if (!RingsHere) _audio.Tone(was.Joined ? "ended" : null);
+        Changed?.Invoke();
+        await _audio.Leave();
+        await Task.Delay(byOthers ? 3000 : 1400);
+        if (g == _gen && Now is { Over: true }) { Now = null; Changed?.Invoke(); }
+    }
+
+    private Task _ending = Task.CompletedTask;
+    /// <summary>For when Beetle ends: the call is left and the camera is off once this has finished.</summary>
+    public Task Close() { HangUp(); return _ending; }
+
+    private void Set(Func<CallNow, CallNow> how)
+    {
+        if (!Busy) return;
+        var next = how(Now!);
+        if (next == Now) return;
+        Now = next;
+        Changed?.Invoke();
+    }
+
+    // ---------- words ----------
+
+    public static string EndOf(RingCall c)
+    {
+        // Nobody picking up a call of several ends it as its last ring did.
+        if (c.Invitations.Count > 1 && c.AnsweredAt is null && c.EndReason is "declined" or "missed" or "busy" && c.Invitations.Count > 1) return "No one picked up";
+        return c.EndReason switch
+        {
+            "cancelled" => "Call cancelled", "declined" => "Declined", "missed" => "No answer", "busy" => "Busy",
+            "failed" => "The call failed", "server_restart" => "The call was cut off", _ => "Call ended",
+        };
+    }
+
+    public static string NamesOf(IReadOnlyList<string> n) => n.Count < 4 ? Words.Listed(n) : $"{n[0]}, {n[1]} and {n.Count - 2} others";
+
+    public static string WordsFor(Ringing r)
+    {
+        if (!r.Group) return r.From.IsSilicon ? "Silicon calling…" : r.Video ? "Video call" : "Calling…";
+        var kind = r.Video ? "Group video call" : "Group call";
+        return r.Others.Count == 0 ? kind : $"{kind} with {NamesOf(r.Others.Select(o => o.Id.StartsWith("c:", StringComparison.Ordinal) ? o.FirstName : o.Label).ToList())}";
+    }
+
+    private static string Said(ApiError e) => e.Code is "invitation_not_ringing" or "call_ended" ? "The call ended" : e.Code == "invitation_expired" || e.Status == 410 ? "Missed call" : e.Saying;
+}

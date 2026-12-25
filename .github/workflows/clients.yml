@@ -55,10 +55,65 @@ jobs:
 
   windows:
     runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
-      - name: Build Windows app
-        run: dotnet build apps/windows/Beetle.Windows.csproj --configuration Release
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Fetch LiveKit's server, for calls in a real room on this machine
+        run: |
+          $zip = "$env:RUNNER_TEMP\livekit.zip"
+          Invoke-WebRequest https://github.com/livekit/livekit/releases/download/v1.13.10/livekit_1.13.10_windows_amd64.zip -OutFile $zip
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne 'fd4b7c2c3c1e4c71adaa4f6a046ad1c0abaaaf1e09fae904b35bf231ffae11d2') { throw 'This is another file than the one that was looked at.' }
+          Expand-Archive $zip livekit
+          "BEETLE_LIVEKIT=$pwd\livekit\livekit-server.exe" | Add-Content $env:GITHUB_ENV
+      - name: Test what is behind the app
+        run: dotnet test apps/windows/Beetle.Core.Tests -c Release --logger "trx;LogFileName=core-tests.trx" --results-directory proof
+      - name: Build the app, its setup and their checksums
+        if: ${{ !cancelled() }}   # one fault does not hide the others
+        run: |
+          choco install innosetup --no-progress -y
+          ./apps/windows/packaging/pack.ps1 -Out artifacts
+          dotnet build apps/windows/Beetle.App.Tests -c Release -o windows-tests
+      - name: See that WebView2 is here, for the documents
+        if: ${{ !cancelled() }}
+        run: |
+          function Version { (Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}' -ErrorAction SilentlyContinue).pv }
+          if (-not (Version)) { Start-Process artifacts/MicrosoftEdgeWebview2Setup.exe -ArgumentList '/silent', '/install' -Wait }
+          if (-not (Version)) { throw 'No WebView2 on this machine.' }
+          "WebView2 $(Version)"
+      - name: Prove it on Windows, as an ordinary account, with a local Beetle and stand-in models
+        if: ${{ !cancelled() }}
+        run: |
+          ./apps/windows/packaging/devserver/start.ps1 -Out proof
+          $app = (Get-ChildItem artifacts -Directory -Filter 'Beetle-*' | Select-Object -First 1).FullName
+          ./apps/windows/packaging/prove.ps1 -Tests windows-tests -App $app -Out proof
+      - name: Try the setup, an update of itself to a newer one, and taking it off while it is open
+        if: ${{ !cancelled() }}
+        run: |
+          ./apps/windows/packaging/pack.ps1 -Out newer -Version 1.0.999 -Code 999
+          ./apps/windows/packaging/devserver/start.ps1 -Out proof
+          ./apps/windows/packaging/update.ps1 -Setup (Get-ChildItem artifacts -Filter 'Beetle-Setup-*.exe').FullName -Newer newer -Out proof
+      - name: Keep the app
+        uses: actions/upload-artifact@v4
+        with:
+          name: beetle-windows
+          path: |
+            artifacts/Beetle-Setup-*.exe
+            artifacts/*.zip
+            artifacts/*.sha256
+            artifacts/version.json
+          if-no-files-found: error
+      - name: Keep the pictures and the results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: beetle-windows-proof
+          path: proof
