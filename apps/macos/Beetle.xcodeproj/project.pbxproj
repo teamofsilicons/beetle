@@ -51,6 +51,7 @@
 		41A1323A8671C3FA6DAE6D39 /* ended.wav in Resources */ = {isa = PBXBuildFile; fileRef = B80DDCFA623B5DC7C07D1BF5 /* ended.wav */; };
 		41F55E90F38931027869E775 /* StoreApps.swift in Sources */ = {isa = PBXBuildFile; fileRef = 513518625D3C219099421B17 /* StoreApps.swift */; };
 		421D952EF5ECC8F9EC60EC2E /* WidgetDesign.swift in Sources */ = {isa = PBXBuildFile; fileRef = 15712A24569AD7443B46DF5C /* WidgetDesign.swift */; };
+		43BC7A9F87D443F15BC6B052 /* HomeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4BD6C01A0F46CD3CFE9C415 /* HomeTests.swift */; };
 		4539D490687C25DD365E4602 /* Mark.c in Sources */ = {isa = PBXBuildFile; fileRef = 7209B7614990BE95DC591C27 /* Mark.c */; };
 		462D8C1372F415567F3BD677 /* OnCalls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 54195886E89D02DB8A0900B7 /* OnCalls.swift */; };
 		4757E6FECC55625DD9441A4B /* Shown.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1E75BC96AD27127905FF184 /* Shown.swift */; };
@@ -300,6 +301,7 @@
 		9C68D480CE21FB9483355688 /* Finds.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Finds.swift; sourceTree = "<group>"; };
 		9D3673E3E94C7D33B3D5C1DE /* Minds.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Minds.swift; sourceTree = "<group>"; };
 		A08C897F9C996D57668B6E26 /* Leash.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Leash.swift; sourceTree = "<group>"; };
+		A4BD6C01A0F46CD3CFE9C415 /* HomeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeTests.swift; sourceTree = "<group>"; };
 		A74D97749C37AB106ADFA21E /* Widgets.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Widgets.entitlements; sourceTree = "<group>"; };
 		A7C5EB354C272A81E6EB2E75 /* CallTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallTests.swift; sourceTree = "<group>"; };
 		A8BB6794A6E75C4EA9303EC2 /* QuickKey.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickKey.swift; sourceTree = "<group>"; };
@@ -424,6 +426,7 @@
 				A7C5EB354C272A81E6EB2E75 /* CallTests.swift */,
 				54C94C04D6C3A0EC1AEA1B3C /* ComputerTests.swift */,
 				F5B8D44629C84B2F656300D2 /* HereTests.swift */,
+				A4BD6C01A0F46CD3CFE9C415 /* HomeTests.swift */,
 				DBA726DBE29AA3191A10CB89 /* InterfaceTests.swift */,
 				26A5BF215F8A096084C998BE /* RulesTests.swift */,
 			);
@@ -972,6 +975,7 @@
 				76512BA55A3C60D3AFB728D9 /* Grants.swift in Sources */,
 				19A55CB7B05F7FF1E21CE5C9 /* Here.swift in Sources */,
 				E89CBBB2E44565CFAD17E457 /* HereTests.swift in Sources */,
+				43BC7A9F87D443F15BC6B052 /* HomeTests.swift in Sources */,
 				AB012974BB3D0D93B48D164E /* Inbox.swift in Sources */,
 				D6B8F293AE3300C91E8ACE6A /* InterfaceTests.swift in Sources */,
 				C9191B619CC6C9C655554411 /* JSON.swift in Sources */,

@@ -2,13 +2,16 @@ import SwiftUI
 
 // Signing an AI account in to the Home. It happens on the provider's own website, in the person's own
 // browser; what they bring back differs (a code to enter there, one to paste here, or a key), so the
-// steps are shown first. Beetle never sees a password.
+// steps are shown first. Beetle never sees a password. One that runs many companies' models (OpenCode, Pi)
+// can be connected in several ways, and one of them is chosen before that.
 
 struct ConnectSheet: View {
     var provider: Provider
     var account: String?
     /// The account that was connected, or nil when it was left.
     var done: (String?) -> Void
+    /// The way chosen, where there are several.
+    @State private var way: ConnectWay?
     @State private var step: JSON = .null
     @State private var problem: String?
     @State private var pasted = ""
@@ -23,9 +26,9 @@ struct ConnectSheet: View {
         SheetBody(width: 460) {
             SheetTitle("Connect \(provider.name)") { done(nil) }
             VStack(alignment: .leading, spacing: 16) {
-                if let problem {
+                if asks { ways } else if let problem {
                     Text(verbatim: problem).type(Txt.body.color(Ui.danger)).fixedSize(horizontal: false, vertical: true)
-                    Btn("Start again") { self.problem = nil; step = .null; pasted = ""; round += 1 }
+                    Btn("Start again") { self.problem = nil; step = .null; pasted = ""; fields = [:]; round += 1 }
                 } else {
                     switch step.s("kind") {
                     case "": HStack(spacing: 10) { Dots(dot: 4); Text("Starting \(provider.name) sign-in…").type(Txt.body) }.padding(.vertical, 20)
@@ -43,8 +46,25 @@ struct ConnectSheet: View {
         .onDisappear { if !over, !step.isNull { let s = step; Task { _ = try? await Self.post("cancel", s) } } }
     }
 
-    private var site: String { provider.by?.nilIfBlank ?? provider.name }
-    private var yours: String { provider.id == "agy" ? "Google account" : "\(provider.name) account" }
+    private var site: String { way?.site ?? provider.by?.nilIfBlank ?? provider.name }
+    private var yours: String { provider.id == "agy" ? "Google account" : "\(way?.site ?? provider.name) account" }
+
+    private var asks: Bool { way == nil && !provider.choices.isEmpty }
+
+    private var ways: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("What do you want to use it with?").type(Txt.body.color(Ui.secondary))
+            ScrollView {
+                Card {
+                    let all = provider.choices
+                    ForEach(all) { w in
+                        ListRow(w.label, icon: w.method == "api_key" ? Ph.key : w.method == "local" ? Ph.desktop : Ph.userCircle, chevron: true, divider: w != all.last, action: { way = w; round += 1 })
+                    }
+                }
+            }
+            .frame(maxHeight: 420).fixedSize(horizontal: false, vertical: true)
+        }
+    }
 
     private var safe: some View {
         HStack(spacing: 12) {
@@ -87,12 +107,14 @@ struct ConnectSheet: View {
     private var form: some View {
         VStack(alignment: .leading, spacing: 12) {
             ForEach(step["fields"].array, id: \.self) { f in
+                let one = way?.method == "api_key" && step["fields"].array.count == 1
                 let name = f.s("name"), value = Binding(get: { fields[name] ?? "" }, set: { fields[name] = $0 })
                 VStack(alignment: .leading, spacing: 5) {
-                    Text(verbatim: f.s("label")).type(Txt.small.color(Ui.secondary))
+                    Text(verbatim: one ? way!.label : f.s("label")).type(Txt.small.color(Ui.secondary)).accessibilityHidden(true)
                     if f.b("secret") {
                         SecureField("", text: value, prompt: Text(verbatim: f.s("placeholder")).foregroundStyle(Ui.faint)).textFieldStyle(.plain).type(Txt.mono).padding(.horizontal, 10).frame(height: 32).background(Ui.muted, in: Squircle(9))
-                    } else { Field(value, f.s("placeholder"), mono: true) }
+                            .accessibilityLabel(one ? way!.label : f.s("label")).onSubmit(submit)
+                    } else { Field(value, f.s("placeholder"), mono: true, onSubmit: submit).accessibilityLabel(f.s("label")) }
                 }
             }
             Text("Kept in your Home, used only by your silicons.").type(Txt.small)
@@ -125,9 +147,10 @@ struct ConnectSheet: View {
     }
 
     private func begin() async {
+        guard !asks else { return }
         over = false
         do {
-            let s = try await Beetle.api.post("/api/home/connect", .of(["plugin": provider.plugin, "account": step.so("account") ?? account]))["step"]
+            let s = try await Beetle.api.post("/api/home/connect", .of(["plugin": provider.plugin, "account": step.so("account") ?? account, "method": way?.method, "slot": way?.slot]))["step"]
             if Task.isCancelled { _ = try? await Self.post("cancel", s); return }
             if took(s) { return }
             step = s
@@ -151,7 +174,7 @@ struct ConnectSheet: View {
     private func submit() {
         guard !busy else { return }
         let form = step.s("kind") == "form"
-        if !form && pasted.isBlank { return }
+        if form ? step["fields"].array.contains(where: { $0.b("required") && (fields[$0.s("name")] ?? "").isBlank }) : pasted.isBlank { return }
         busy = true
         Task {
             defer { busy = false }

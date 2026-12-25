@@ -644,6 +644,28 @@ struct HomeAccount: Hashable, Sendable, Identifiable {
     var tightest: Meter? { meters.filter { $0.leftPct != nil }.min { $0.leftPct! < $1.leftPct! } }
 }
 
+/// One way to connect a provider that runs many others' models: a key, a subscription, a server of their own.
+struct ConnectWay: Hashable, Sendable, Identifiable {
+    var slot = ""
+    var method = ""
+    var name = ""
+    var id: String { slot + " " + method }
+
+    init(_ j: JSON) { slot = j.s("slot"); method = j.s("method"); name = j.s("name") }
+
+    /// Omni's own names, in plain words: a key is a key, a device code is a sign-in (web/home.js, wayName).
+    var label: String {
+        switch method {
+        case "local": return "Your own Ollama server"
+        case "device_code": return "ChatGPT subscription"
+        case "api_key": return name.replacingOccurrences(of: "API Key$", with: "key", options: [.regularExpression, .caseInsensitive])
+        default: return name.replacingOccurrences(of: "\\s*\\(OAuth\\)$", with: "", options: [.regularExpression, .caseInsensitive])
+        }
+    }
+    /// Whose page the sign-in is on, when there is one.
+    var site: String? { method == "device_code" ? "ChatGPT" : method == "api_key" || method == "local" ? nil : label.nilIfBlank }
+}
+
 struct Provider: Hashable, Sendable, Identifiable {
     var id = ""
     var plugin: String?
@@ -656,8 +678,18 @@ struct Provider: Hashable, Sendable, Identifiable {
     var product: String?
     var accounts: [HomeAccount] = []
     var usage: ProviderUsage?
+    /// As Beetle has sorted them: the one of their own last.
+    var ways: [ConnectWay] = []
+
+    /// What there is to choose from first; nothing for one that goes straight to its own sign-in.
+    /// The same subscription by a code or by an address to paste back: the code is the easier one.
+    var choices: [ConnectWay] {
+        guard !known, ways.count > 1 else { return [] }
+        return ways.filter { w in !(w.method == "oauth" && ways.contains { $0.slot == w.slot && $0.method == "device_code" }) }
+    }
 
     init(_ j: JSON) {
+        ways = j.list("ways", ConnectWay.init)
         id = j.s("id"); plugin = j.so("plugin"); name = j.s("name"); by = j.so("by"); known = j.b("known"); ready = j.b("ready")
         product = j.so("product"); usage = j.opt("usage", ProviderUsage.init)
         about = j.s("about"); message = j.s("message"); accounts = j.list("accounts", HomeAccount.init)

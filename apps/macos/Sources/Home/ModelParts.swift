@@ -94,7 +94,7 @@ struct ModelCatalog: Hashable {
 struct ProviderMark: View {
     var id: String
     var size: CGFloat = 18
-    static let logos = ["claude": "Logo-claude", "codex": "Logo-openai", "agy": "Logo-antigravity", "gemini": "Logo-gemini"]
+    static let logos = ["claude": "Logo-claude", "codex": "Logo-openai", "agy": "Logo-antigravity", "gemini": "Logo-gemini", "opencode": "Logo-opencode", "pi": "Logo-pi"]
     var body: some View {
         Group {
             if let logo = Self.logos[id] { Image(logo).resizable().scaledToFit().foregroundStyle(Ui.ink) } else { PhIcon(Ph.plugs, size: size, tint: Ui.secondary) }
