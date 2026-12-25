@@ -11,7 +11,7 @@ enum AppState: String, Sendable {
     case unavailable
 }
 
-/// `GET /api/access`: Briefcase, Write, Calc, Present, DM and Ring, as far as this sign-in goes.
+/// `GET /api/access`: Briefcase, Write, Calc, DM and Ring, as far as this sign-in goes.
 /// An app nothing is known of (an older Beetle has no such answer) counts as allowed: whatever is
 /// wrong is then said where it is used, as before.
 struct AppsAccess: Equatable, Sendable {
@@ -21,12 +21,13 @@ struct AppsAccess: Equatable, Sendable {
     init() {}
     init(_ j: JSON) {
         for (id, v) in j["apps"].object ?? [:] {
-            guard let s = AppState(rawValue: v.s("state")) else { continue }
+            // Only what Beetle opens or uses itself; any other's links are the browser's.
+            guard AppsAccess.names[id] != nil, let s = AppState(rawValue: v.s("state")) else { continue }
             apps[id] = App(state: s, name: v.so("name") ?? AppsAccess.names[id] ?? id)
         }
     }
 
-    static let names = ["briefcase": "Silicon Briefcase", "write": "Silicon Write", "calc": "Silicon Calc", "present": "Silicon Present", "dm": "Silicon DM", "ring": "Silicon Ring"]
+    static let names = ["briefcase": "Silicon Briefcase", "write": "Silicon Write", "calc": "Silicon Calc", "dm": "Silicon DM", "ring": "Silicon Ring"]
 
     func state(_ app: String?) -> AppState { app.flatMap { apps[$0]?.state } ?? .allowed }
     /// "Briefcase", as it is called in Beetle.

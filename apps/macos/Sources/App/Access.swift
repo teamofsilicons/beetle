@@ -30,7 +30,7 @@ final class Access {
     /// Which of the carbon's apps a link leads into, or nil for any other link.
     static func app(_ url: URL) -> String? {
         guard let host = url.host?.lowercased(), host.hasSuffix("teamofsilicons.com") else { return nil }
-        for app in ["briefcase", "write", "calc", "present"] where host == "\(app).teamofsilicons.com" || host.hasSuffix(".\(app).teamofsilicons.com") { return app }
+        for app in ["briefcase", "write", "calc"] where host == "\(app).teamofsilicons.com" || host.hasSuffix(".\(app).teamofsilicons.com") { return app }
         return nil
     }
 

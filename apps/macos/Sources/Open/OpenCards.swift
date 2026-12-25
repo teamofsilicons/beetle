@@ -70,8 +70,8 @@ enum Open {
     }
 }
 
-/// A link as its card: what it is called, its kind and size and whose it is, and a deck's first
-/// slide (web/tab/tab.js carded). Until Beetle has said, and when it has nothing to say, `plain`.
+/// A link as its card: what it is called, its kind and size and whose it is, and its
+/// picture (web/tab/tab.js carded). Until Beetle has said, and when it has nothing to say, `plain`.
 struct OpenCardView<Plain: View>: View {
     var url: URL
     var wide: CGFloat = 320

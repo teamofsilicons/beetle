@@ -3,7 +3,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 import WebKit
 
-// The window Beetle opens a document in: Briefcase, a Write document, a Calc sheet, a Present deck.
+// The window Beetle opens a document in: Briefcase, a Write document, a Calc sheet.
 // What is inside is Beetle's viewer page (`/open/`) in a web view; the bar above it is the Mac's
 // own, drawn from what the page says of itself (docs/open-natively.md, "For the phone apps").
 // Everything else in Beetle is native: this is the only web view in the app.
@@ -29,8 +29,6 @@ final class OpenWindowModel: NSObject, WKNavigationDelegate, WKUIDelegate, WKDow
     @ObservationIgnored var signIn: () async -> Void = { await SignInFlow.shared.again() }
     /// Files the web view itself is bringing down (one the page made), and where each goes.
     @ObservationIgnored private var coming: [WKDownload: URL] = [:]
-    /// Windows the page opened of itself: Present's presenter view.
-    @ObservationIgnored private var beside: [(web: WKWebView, window: NSWindow)] = []
 
     /// The script handler is held strongly by the web view: this keeps the sheet from holding itself.
     private final class Ear: NSObject, WKScriptMessageHandler {
@@ -46,7 +44,7 @@ final class OpenWindowModel: NSObject, WKNavigationDelegate, WKUIDelegate, WKDow
         // Signed in afresh each time, by a ticket: nothing of an earlier sign-in is kept, so
         // Beetle never finds another account's cookie here (it would refuse the ticket).
         cfg.websiteDataStore = .nonPersistent()
-        // A deck is presented over the whole screen.
+        // A film or a picture can fill the screen.
         cfg.preferences.isElementFullscreenEnabled = true
         let ear = Ear()
         cfg.userContentController.add(ear, name: "beetleOpen")
@@ -104,7 +102,6 @@ final class OpenWindowModel: NSObject, WKNavigationDelegate, WKUIDelegate, WKDow
         what = what.again(showing: bar.web)
         tickets = 0
         loading = true
-        closeBeside()
         Task {
             // Beetle refuses a ticket to a page that is signed in as something else already.
             let store = web.configuration.websiteDataStore.httpCookieStore
@@ -113,11 +110,31 @@ final class OpenWindowModel: NSObject, WKNavigationDelegate, WKUIDelegate, WKDow
         }
     }
 
+    /// Whether something typed here has not reached Beetle yet: what a browser asks a page before leaving it.
+    /// A page that doesn't answer within a second has nothing to keep.
+    func unsaved() async -> Bool {
+        guard !closed, !loading, problem == nil else { return false }
+        return await withCheckedContinuation { c in
+            var said = false
+            func say(_ yes: Bool) { if !said { said = true; c.resume(returning: yes) } }
+            web.evaluateJavaScript(Self.asks) { r, _ in say(r as? Bool ?? false) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { say(false) }
+        }
+    }
+
+    /// The front ends are frames of this Beetle's own; the one a file is drawn in is closed to it, and passed over.
+    static let asks = """
+    (() => {
+      const all = [window];
+      for (let i = 0; i < all.length; i++) for (const f of all[i].document.querySelectorAll('iframe')) { try { if (f.contentWindow.document) all.push(f.contentWindow); } catch {} }
+      return all.map((w) => { const e = new w.Event('beforeunload', { cancelable: true }); w.dispatchEvent(e); return e.defaultPrevented; }).includes(true);
+    })()
+    """
+
     /// The window is gone (closed here, or by its red button).
     func ended() {
         guard !closed else { return }
         closed = true
-        closeBeside()
         web.stopLoading()
         web.configuration.userContentController.removeScriptMessageHandler(forName: "beetleOpen")
     }
@@ -252,11 +269,11 @@ final class OpenWindowModel: NSObject, WKNavigationDelegate, WKUIDelegate, WKDow
 
     private(set) var printing = false
 
-    /// What is shown, on paper: a document, sheet or deck as the PDF its app makes of it, a PDF or a
+    /// What is shown, on paper: a document or sheet as the PDF its app makes of it, a PDF or a
     /// picture as it is, and anything else as the page draws it.
     func print() {
         guard !printing, !loading, problem == nil, let host else { return }
-        let address: String? = ["write", "calc", "present"].contains(bar.kind) && !bar.web.isEmpty ? "/api/open/doc/asset?u=\(bar.web.enc)&a=export%3Apdf"
+        let address: String? = ["write", "calc"].contains(bar.kind) && !bar.web.isEmpty ? "/api/open/doc/asset?u=\(bar.web.enc)&a=export%3Apdf"
             : ["pdf", "image"].contains(bar.kind) && !bar.download.isEmpty ? bar.download : nil
         printing = true
         Task {
@@ -342,14 +359,12 @@ final class OpenWindowModel: NSObject, WKNavigationDelegate, WKUIDelegate, WKDow
             decisionHandler(OpenGate.saves(url, base: base) ? .download : .cancel)
             return
         }
-        // Only the presenter view is a window of its own here: what else would be one is the browser's.
+        // What would be a window of its own is the browser's.
         guard let frame = action.targetFrame else {
-            if own(url) { decisionHandler(.allow); return }
             if OpenGate.of(url, main: true, base: base) != .refuse, let url, url.scheme?.lowercased() != "about" { NSWorkspace.shared.open(OpenGate.window(url, web: bar.web, base: base)) }
             decisionHandler(.cancel)
             return
         }
-        if webView !== web, frame.isMainFrame, own(url) { decisionHandler(.allow); return }
         switch OpenGate.of(url, main: frame.isMainFrame, base: base) {
         case .allow: decisionHandler(.allow)
         case .outside:
@@ -359,40 +374,13 @@ final class OpenWindowModel: NSObject, WKNavigationDelegate, WKUIDelegate, WKDow
         }
     }
 
-    /// One of the suite's own pages (Present's presenter view), which this Beetle serves.
-    private func own(_ url: URL?) -> Bool { url.map { OpenLinks.sameOrigin($0, base: base) && $0.path.hasPrefix("/open/suite/") && $0.path.hasSuffix(".html") } ?? false }
-
-    /// The presenter view beside the deck: signed in as this window is, and gone with it.
-    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-        guard !closed, own(action.request.url) else { return nil }
-        let v = WKWebView(frame: .zero, configuration: configuration)
-        v.navigationDelegate = self
-        v.uiDelegate = self
-        v.underPageBackgroundColor = NSColor(Ui.background)
-        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: windowFeatures.width?.doubleValue ?? 1100, height: windowFeatures.height?.doubleValue ?? 720), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
-        w.isReleasedWhenClosed = false
-        w.title = bar.title.isBlank ? "Beetle" : bar.title
-        w.contentView = v
-        w.center()
-        w.makeKeyAndOrderFront(nil)
-        beside.append((v, w))
-        return v
-    }
-
-    func webViewDidClose(_ webView: WKWebView) {
-        guard let i = beside.firstIndex(where: { $0.web === webView }) else { return }
-        beside.remove(at: i).window.close()
-    }
-
-    private func closeBeside() { for b in beside { b.web.stopLoading(); b.window.close() }; beside = [] }
-
     /// The microphone, for a recording put into a document (the Mac asks the carbon itself, the first time):
     /// only for this Beetle's own page, never for the frame a file is drawn in. No camera.
     func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin, initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType, decisionHandler: @escaping @MainActor (WKPermissionDecision) -> Void) {
         decisionHandler(type == .microphone && here(origin) ? .grant : .deny)
     }
 
-    /// Files for the page: a picture for a deck, a sheet to read in.
+    /// Files for the page: a picture for a document, a sheet to read in.
     func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor ([URL]?) -> Void) {
         guard here(frame.securityOrigin), let window = webView.window else { completionHandler(nil); return }
         let p = NSOpenPanel()
@@ -505,7 +493,19 @@ enum OpenWindow {
         let model: OpenWindowModel
         /// What it was opened for (the model's own changes as the carbon goes on from there).
         let what: OpenWhat
+        /// It is being asked already.
+        private var asking = false
         @MainActor init(_ m: OpenWindowModel) { model = m; what = m.what }
+        func windowShouldClose(_ w: NSWindow) -> Bool {
+            guard !asking else { return false }
+            asking = true
+            Task { @MainActor in
+                defer { asking = false }
+                guard await model.unsaved() else { w.close(); return }
+                if await OpenWindow.alert().beginSheetModal(for: w) == .alertSecondButtonReturn { w.close() }
+            }
+            return false
+        }
         func windowWillClose(_ n: Notification) {
             model.ended()
             let what = what
@@ -530,6 +530,27 @@ enum OpenWindow {
         held[what] = (w, c)
         w.makeKeyAndOrderFront(nil)
         model.load()
+    }
+
+    /// "Keep Open" is what Return does.
+    fileprivate static func alert() -> NSAlert {
+        let a = NSAlert()
+        a.messageText = "Close without saving?"
+        a.informativeText = "What you typed last has not been saved yet."
+        a.addButton(withTitle: "Keep Open")
+        a.addButton(withTitle: "Close").hasDestructiveAction = true
+        return a
+    }
+
+    static var any: Bool { !held.isEmpty }
+
+    /// Before quitting: each window that holds something unsaved comes forward and asks.
+    static func mayQuit() async -> Bool {
+        for (w, c) in Array(held.values) where await c.model.unsaved() {
+            w.makeKeyAndOrderFront(nil)
+            if alert().runModal() != .alertSecondButtonReturn { return false }
+        }
+        return true
     }
 
     /// Signed in again: each shows the same thing under the new sign-in.

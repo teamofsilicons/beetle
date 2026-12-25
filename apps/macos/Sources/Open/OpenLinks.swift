@@ -8,7 +8,7 @@ import Foundation
 
 /// What Beetle says of a link (`GET /api/open/card?u=`).
 struct OpenCard: Hashable, Sendable {
-    /// briefcase, write, calc, present, ring, dm, beetle, file, page.
+    /// briefcase, write, calc, ring, dm, beetle, file, page.
     var kind = "page"
     var what = ""
     /// viewer, window, chat, call, web.
@@ -19,7 +19,7 @@ struct OpenCard: Hashable, Sendable {
     var icon = "link"
     var title = ""
     var sub = ""
-    /// A picture of it (a deck's first slide), as a path on this Beetle.
+    /// A picture of it, as a path on this Beetle.
     var thumb: String?
     /// A Silicon DM chat or person, or a Ring call.
     var id: String?
@@ -89,7 +89,7 @@ enum OpenChat: Equatable {
 }
 
 enum OpenLinks {
-    private static let services: Set<String> = ["briefcase", "api.briefcase", "write", "calc", "present", "dm", "ring"]
+    private static let services: Set<String> = ["briefcase", "api.briefcase", "write", "calc", "dm", "ring"]
     private static let pages: Set<String> = ["html", "htm", "php", "asp", "aspx", "jsp", "cgi"]
     private static let fileEnd = ChatRx("\\.([a-z0-9]{1,8})$", [.caseInsensitive])
 
@@ -405,7 +405,7 @@ enum OpenGate: Equatable {
         return OpenLinks.sameOrigin(url, base: base) && url.path.hasPrefix("/api/")
     }
 
-    /// A window of its own that one of the suite's front ends asked for (Present's presenter view):
+    /// A window of its own that one of the suite's front ends asked for:
     /// the same place on the app's own site, since the browser has no sign-in to this Beetle.
     static func window(_ url: URL, web: String, base: String) -> URL {
         guard OpenLinks.sameOrigin(url, base: base), url.path.hasPrefix("/open/suite/"),
