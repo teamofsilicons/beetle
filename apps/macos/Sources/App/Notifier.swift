@@ -6,7 +6,7 @@ import UserNotifications
 /// use on this Mac. And the count on the Dock icon.
 @MainActor
 final class Notifier: NSObject, UNUserNotificationCenterDelegate {
-    enum Kind { static let message = "message", plain = "plain", call = "call", video = "call.video", access = "access", job = "job", notice = "notice", item = "item", ask = "ask." }
+    enum Kind { static let message = "message", plain = "plain", call = "call", video = "call.video", access = "access", job = "job", long = "job.whole", notice = "notice", item = "item", ask = "ask." }
     enum Act { static let reply = "reply", read = "read", answer = "answer", film = "film", decline = "decline", allow = "allow", deny = "deny", look = "look", stop = "stop", choice = "choice.", typed = "typed" }
 
     /// Nothing is asked of the system where there is no app bundle around this code (tests).
@@ -31,6 +31,8 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
             UNNotificationCategory(identifier: Kind.call, actions: [act(Act.answer, "Answer", .foreground), act(Act.decline, "Decline", .destructive)], intentIdentifiers: []),
             UNNotificationCategory(identifier: Kind.video, actions: [act(Act.film, "Answer with Video", .foreground), act(Act.answer, "Sound Only", .foreground), act(Act.decline, "Decline", .destructive)], intentIdentifiers: []),
             UNNotificationCategory(identifier: Kind.access, actions: [act(Act.look, "Review", .foreground), act(Act.deny, "Don’t Allow")], intentIdentifiers: []),
+            // More than a notification shows: the yes is where all of it can be read.
+            UNNotificationCategory(identifier: Kind.long, actions: [act(Act.look, "Review", .foreground), act(Act.deny, "Don’t Allow")], intentIdentifiers: []),
             UNNotificationCategory(identifier: Kind.job, actions: [act(Act.allow, "Allow Once", .authenticationRequired), act(Act.deny, "Don’t Allow")], intentIdentifiers: []),
         ]))
     }
@@ -269,7 +271,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         default:
             Windows.main()
             if let link, let url = URL(string: link) { Links.open(url); return }
-            if kind == Kind.job + ".look" { Beetle.nav.go(.terminals) } else if let key { Links.open(Links.chat(key)) } else if kind == Kind.job || kind == Kind.access { Beetle.mac.review(id) }
+            if kind == Kind.job + ".look" { Beetle.nav.go(.terminals) } else if let key { Links.open(Links.chat(key)) } else if [Kind.job, Kind.long, Kind.access].contains(kind) { Beetle.mac.review(id) }
         }
     }
 }

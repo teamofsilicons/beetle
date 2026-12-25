@@ -8,8 +8,8 @@ struct Wish: Identifiable, Equatable {
     let asker: Asker
     let part: Part
     let kind: String
-    /// The exact command, or what is meant, in words.
-    let what: String
+    /// The exact command, or what is meant, in words: all of it, which is what a yes is asked for.
+    let whole: String
     /// Where: the folder of a command, the file or folder it is about.
     let folder: String?
     let why: String
@@ -18,7 +18,13 @@ struct Wish: Identifiable, Equatable {
     let event: JSON
     let came = Date()
 
+    /// The same for lists and the log: a very long one is cut, and says by how much.
+    var what: String { Shown.cut(whole, 4000) }
     var isTerminal: Bool { kind == "terminal" }
+    /// What a yes means beyond what is shown.
+    var after: String? { isTerminal ? "Once it’s open, \(asker.name) types in it without asking again." : nil }
+    /// The very same thing, sent once more.
+    func same(as w: Wish) -> Bool { asker.id == w.asker.id && kind == w.kind && whole == w.whole && folder == w.folder && event["args"] == w.event["args"] && event.s("shell") == w.event.s("shell") }
     var title: String {
         switch kind {
         case "terminal": return "\(asker.name) would like to open a terminal"
@@ -111,6 +117,8 @@ final class ThisMac {
     @ObservationIgnored private var waking: NSObjectProtocol?
     @ObservationIgnored private var target: String?
     @ObservationIgnored private var refused: Set<String> = []
+    /// What was allowed here while Beetle could not be told: not asked for twice.
+    @ObservationIgnored private var unheard: [String: (wish: Wish, folders: [String]?)] = [:]
     /// Requests put aside here for now; they stay in the list on the computer page.
     @ObservationIgnored private var seen: Set<String> = []
 
@@ -314,6 +322,7 @@ final class ThisMac {
         case "cancel", "terminal.close":
             if let w = wishes.first(where: { $0.id == id }) { drop(w) }
             early[id] = nil
+            unheard[id] = nil
             refused.insert(id)
             if let row { row.task?.cancel(); row.work?.stop(); if row.work == nil { over(row) } }
         case "access": nudged()
@@ -339,6 +348,7 @@ final class ThisMac {
         // Stopped, or taken back, while this Mac was away.
         for r in running where r.uplink != nil && known[r.id] == nil { r.task?.cancel(); r.work?.stop(); if r.work == nil { over(r) } }
         wishes.removeAll { known[$0.id] == nil && Date().timeIntervalSince($0.came) > 5 }
+        unheard = unheard.filter { known[$0.key] != nil }
     }
 
     /// The part each kind needs, by this Mac's own list: what the event says of it does not count.
@@ -357,19 +367,23 @@ final class ThisMac {
         let folder: String? = part == .terminal ? (kind == "terminal" ? ev.so("cwd") : a.so("cwd"))?.nilIfBlank ?? "~" : part == .files ? a.s("path") : nil
         let real = folder.map(Paths.real)
         let verdict = grants.verdict(who.id, part, folder: real)
-        let w: (([String]?) -> Wish) = { Wish(id: id, asker: who, part: part, kind: kind, what: Self.words(kind, ev), folder: real, why: ev.s("why"), folders: $0, event: ev) }
+        let w: (([String]?) -> Wish) = { Wish(id: id, asker: who, part: part, kind: kind, whole: Shown.plain(Self.words(kind, ev)), folder: real, why: ev.s("why"), folders: $0, event: ev) }
         switch verdict {
         case .refuse(let why):
-            Log.add(id, who, kind, Self.words(kind, ev), folder: real, "refused", note: why)
+            Log.add(id, who, kind, Shown.cut(Shown.plain(Self.words(kind, ev)), 4000), folder: real, "refused", note: why)
             say(path, id, ["state": "refused", "error": .string(why)])
         case .go(let folders): let wish = w(folders); Task { await go(wish, folders: folders) }
         case .ask(let folders):
             let wish = w(folders)
+            // They said yes already: on their phone while this Mac didn't hear it, or here while Beetle couldn't be told.
+            if let yes = unheard.removeValue(forKey: id), yes.wish.same(as: wish) { Task { await go(wish, folders: yes.folders) }; return }
+            if ev.s("approved") == "phone", phoneAsks { Task { await go(wish, folders: folders) }; return }
             wishes.append(wish)
             say(path, id, ["state": "asking"])
             if Beetle.foreground, looking == nil { looking = id }
             if !Beetle.here.looking {
-                Beetle.notifier.say("job:\(id)", wish.title, [wish.what, wish.folder.map { "In \(Paths.short($0))" }].compactMap { $0 }.joined(separator: "\n"), who: Self.who(who), kind: Notifier.Kind.job, info: ["id": id])
+                let all = [wish.whole, wish.folder.map { "In \(Paths.short($0))" }, wish.after].compactMap { $0 }.joined(separator: "\n")
+                Beetle.notifier.say("job:\(id)", wish.title, Shown.cut(all, 400), who: Self.who(who), kind: Shown.fits(all) ? Notifier.Kind.job : Notifier.Kind.long, info: ["id": id])
             }
         }
     }
@@ -379,9 +393,9 @@ final class ThisMac {
         let a = ev["args"]
         switch kind {
         case "terminal": return "“\(ev.s("name"))”"
-        case "run": return a.s("command") + (a.so("stdin")?.nilIfBlank.map { "\n— with this typed into it —\n\($0.prefix(4000))" } ?? "")
+        case "run": return a.s("command") + (a.so("stdin")?.nilIfBlank.map { "\n— with this typed into it —\n\($0)" } ?? "")
         case "script.run": return a.s("text")
-        case "shortcut.run": return "Run “\(a.s("name"))”" + (a.so("input")?.nilIfBlank.map { " with “\($0.prefix(500))”" } ?? "")
+        case "shortcut.run": return "Run “\(a.s("name"))”" + (a.so("input")?.nilIfBlank.map { " with “\($0)”" } ?? "")
         case "shortcut.list": return "See which Shortcuts there are"
         case "screenshot": return a.so("app").map { "A picture of \($0)" } ?? "A picture of the screen"
         case "open": return "Open \(a.so("url") ?? a.s("app"))"
@@ -392,10 +406,10 @@ final class ThisMac {
         case "ui.tree": return "See what \(a.s("app")) shows"
         case "ui.act": return "\(a.s("action").capitalized) “\(a.s("target"))” in \(a.s("app"))" + (a.so("text")?.nilIfBlank.map { ": \($0)" } ?? "")
         case "clipboard.read": return "Read the clipboard"
-        case "clipboard.write": return "Copy “\(a.s("text").prefix(500))”"
+        case "clipboard.write": return "Copy “\(a.s("text"))”"
         case "file.list": return "List \(Paths.short(Paths.real(a.s("path"))))"
         case "file.read": return "Read \(Paths.short(Paths.real(a.s("path"))))"
-        case "file.write": return "\(a.b("append") ? "Add to" : "Write") \(Paths.short(Paths.real(a.s("path"))))\n\(a.s("text").prefix(4000))"
+        case "file.write": return "\(a.b("append") ? "Add to" : "Write") \(Paths.short(Paths.real(a.s("path"))))\n\(a.s("text"))"
         case "file.push": return "Save \(a.so("name") ?? "a file") (\(bytes(a.i("size")))) as \(Paths.short(Paths.real(a.s("path"))))"
         case "file.pull": return "Send \(Paths.short(Paths.real(a.s("path"))))"
         default: return kind
@@ -442,11 +456,13 @@ final class ThisMac {
         rows.removeAll { $0.id == w.id }
         rows.append(row)
         let post = post(kind, w.id)
-        var answer: JSON?
+        var answer: JSON?, heard = false
         for wait in [0, 1, 3, 8] as [UInt64] {
             if wait > 0 { try? await Task.sleep(nanoseconds: wait * 1_000_000_000) }
-            do { answer = try await post(["state": .string(w.isTerminal ? "open" : "running")]); break } catch let e as ApiError where e.status >= 400 && e.status < 500 { break } catch {}
+            do { answer = try await post(["state": .string(w.isTerminal ? "open" : "running")]); heard = true; break } catch let e as ApiError where e.status >= 400 && e.status < 500 { heard = true; break } catch {}
         }
+        // Beetle hands it over again once it is back; the yes is kept until then.
+        if !heard, !refused.contains(w.id) { unheard[w.id] = (w, folders) }
         guard let answer, answer.b("go"), !refused.contains(w.id) else { rows.removeAll { $0.id == w.id }; return }
         Log.add(w.id, w.asker, w.kind, w.what, folder: w.folder, "began")
         awake()

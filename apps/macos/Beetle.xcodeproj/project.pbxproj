@@ -53,6 +53,7 @@
 		421D952EF5ECC8F9EC60EC2E /* WidgetDesign.swift in Sources */ = {isa = PBXBuildFile; fileRef = 15712A24569AD7443B46DF5C /* WidgetDesign.swift */; };
 		4539D490687C25DD365E4602 /* Mark.c in Sources */ = {isa = PBXBuildFile; fileRef = 7209B7614990BE95DC591C27 /* Mark.c */; };
 		462D8C1372F415567F3BD677 /* OnCalls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 54195886E89D02DB8A0900B7 /* OnCalls.swift */; };
+		4757E6FECC55625DD9441A4B /* Shown.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1E75BC96AD27127905FF184 /* Shown.swift */; };
 		475B5EA8AE96E16F38367995 /* HomePage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3951BB87231D2B7E6F2F6521 /* HomePage.swift */; };
 		489F81EEE0912021E28F50FA /* CallVideo.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE445E478E4309F177719298 /* CallVideo.swift */; };
 		4964038FAB2BB19B80F4E6C4 /* HomeBoard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 561F0BBC13265769934E58A8 /* HomeBoard.swift */; };
@@ -64,6 +65,7 @@
 		52C30076A53BFBF8E22E957F /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 488B0F5544A097E2474A817C /* Models.swift */; };
 		538D3D481D55F7AA347DD4C7 /* CallMoves.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2046C5E6A8A39AB511146389 /* CallMoves.swift */; };
 		539B08A89DB7BAF0D4A49A15 /* Drafts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98FE285BF6C5E52B4553252C /* Drafts.swift */; };
+		53CD5A3D8C154771112D8CC6 /* Shown.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1E75BC96AD27127905FF184 /* Shown.swift */; };
 		576A0489D634C3AE5E1E98D9 /* Access.swift in Sources */ = {isa = PBXBuildFile; fileRef = 475192551FDBFDA48D3EE17F /* Access.swift */; };
 		5863A5D7D60F3488D0CD4337 /* ChatWords.swift in Sources */ = {isa = PBXBuildFile; fileRef = E647F858A89BD929C66DE1CE /* ChatWords.swift */; };
 		587AB0300A9E6D987D306CAA /* Finds.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C68D480CE21FB9483355688 /* Finds.swift */; };
@@ -304,6 +306,7 @@
 		AA448C5CB183D39F6F45B3C6 /* ChatModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatModel.swift; sourceTree = "<group>"; };
 		AC636B978F44B77F1F101D2E /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		AEDC0C585F34B88BA94B49EC /* Root.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Root.swift; sourceTree = "<group>"; };
+		B1E75BC96AD27127905FF184 /* Shown.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Shown.swift; sourceTree = "<group>"; };
 		B1EBDC27F2669E5F3AB31A9B /* ChatSheets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatSheets.swift; sourceTree = "<group>"; };
 		B226EE418DB268258561BED4 /* When.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = When.swift; path = ../ios/Shared/Core/When.swift; sourceTree = "<group>"; };
 		B2D4BB93F2696BFDFB676DCB /* ChatText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatText.swift; sourceTree = "<group>"; };
@@ -390,6 +393,7 @@
 				A08C897F9C996D57668B6E26 /* Leash.swift */,
 				7209B7614990BE95DC591C27 /* Mark.c */,
 				B51E235992B7C8D6A4C50EB5 /* Proc.swift */,
+				B1E75BC96AD27127905FF184 /* Shown.swift */,
 				05DC31D9CC704E406219BFE2 /* Tape.swift */,
 				E1922D652AF5BE39FA8E9B4B /* Work.swift */,
 			);
@@ -924,6 +928,7 @@
 				68AA241D31C75E41E49C57FF /* Shapes.swift in Sources */,
 				094C8090167FCA9E3EFF9467 /* Share.swift in Sources */,
 				D9EC89EF11D761677E8EFA02 /* Shortcuts.swift in Sources */,
+				53CD5A3D8C154771112D8CC6 /* Shown.swift in Sources */,
 				D51CC1F93D272FA6AC492632 /* Sidebar.swift in Sources */,
 				C82003422743ECEC9B2EC50C /* Signals.swift in Sources */,
 				99085B1E824CAAF0870E381D /* SiliconLayout.swift in Sources */,
@@ -980,6 +985,7 @@
 				0E00A90DFBFE55578953FE72 /* RulesTests.swift in Sources */,
 				C0D9591425B08F0318EF02B2 /* Session.swift in Sources */,
 				EF02AF1204AC0429ED37B747 /* Shapes.swift in Sources */,
+				4757E6FECC55625DD9441A4B /* Shown.swift in Sources */,
 				D94E7031E7000AD3A30A35D9 /* SiliconLayout.swift in Sources */,
 				74F9A8B069D31510038D3FA2 /* Standard.swift in Sources */,
 				724FBD628C37D95D43CC6844 /* Tape.swift in Sources */,

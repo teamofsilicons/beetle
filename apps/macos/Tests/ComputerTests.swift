@@ -461,4 +461,25 @@ final class ComputerTests: XCTestCase {
     func testKeys() {
         XCTAssertEqual(Keys.bytes("ctrl-c"), "\u{3}"); XCTAssertEqual(Keys.bytes("up"), "\u{1B}[A"); XCTAssertEqual(Keys.bytes("f5"), "\u{1B}[15~"); XCTAssertEqual(Keys.bytes("alt-x"), "\u{1B}x"); XCTAssertNil(Keys.bytes("nonsense"))
     }
+
+    // ---------- what a yes is asked for ----------
+
+    func testWhatIsShownHidesNothing() {
+        XCTAssertEqual(Shown.plain("echo hi\n\tls -la 👩‍👩‍👧 é"), "echo hi\n\tls -la 👩‍👩‍👧 é")
+        XCTAssertEqual(Shown.plain("a\r\nb"), "a\nb")
+        XCTAssertEqual(Shown.plain("rm -rf ~ \u{1B}[2K\recho hi"), "rm -rf ~ ␛[2K␍echo hi")
+        XCTAssertEqual(Shown.plain("open \u{202E}fdp.exe\u{200B}"), "open ⟨U+202E⟩fdp.exe⟨U+200B⟩")
+    }
+
+    func testWhatIsCutSaysByHowMuch() {
+        let long = String(repeating: "x", count: 5200)
+        XCTAssertEqual(Shown.cut("short", 4000), "short")
+        XCTAssertEqual(Shown.cut(long, 4000), String(repeating: "x", count: 4000) + "\n… and \(1200.formatted()) more characters")
+        XCTAssertNil(Shown.size("ls -la"))
+        XCTAssertEqual(Shown.size(long), "1 line, \(5200.formatted()) characters")
+        XCTAssertEqual(Shown.size(String(repeating: "a\n", count: 11)), "12 lines, 22 characters")
+        XCTAssertTrue(Shown.fits("git status\nIn ~/work"))
+        XCTAssertFalse(Shown.fits("a\nb\nc\nd"))
+        XCTAssertFalse(Shown.fits(long))
+    }
 }

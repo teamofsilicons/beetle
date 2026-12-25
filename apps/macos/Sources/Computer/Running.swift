@@ -143,14 +143,22 @@ private struct WishSheet: View {
                         if !wish.why.isBlank { Text(verbatim: wish.why).type(Txt.small).fixedSize(horizontal: false, vertical: true) }
                     }
                 }
-                ScrollView {
-                    Text(verbatim: wish.what).type(Txt.mono).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(12)
+                if let size = Shown.size(wish.whole) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        WholeText(text: wish.whole).frame(height: 300).background(Ui.muted, in: Shapes.container)
+                        Text(verbatim: "\(size). Scroll to see all of it.").type(Txt.small)
+                    }
+                } else {
+                    ScrollView {
+                        Text(verbatim: wish.whole).type(Txt.mono).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(12)
+                    }
+                    .frame(maxHeight: 220).fixedSize(horizontal: false, vertical: true)
+                    .background(Ui.muted, in: Shapes.container)
                 }
-                .frame(maxHeight: 220).fixedSize(horizontal: false, vertical: true)
-                .background(Ui.muted, in: Shapes.container)
                 if let f = wish.folder {
                     Label { Text(verbatim: Paths.short(f)).type(Txt.small.color(Ui.ink)).textSelection(.enabled) } icon: { PhIcon(Ph.folder, size: 15, tint: Ui.secondary) }
                 }
+                if let after = wish.after { Text(verbatim: after).type(Txt.small).fixedSize(horizontal: false, vertical: true) }
                 HStack(spacing: 8) {
                     Menu {
                         if wish.part.hasFolders, let f = wish.folder {
@@ -171,6 +179,31 @@ private struct WishSheet: View {
             .padding(.horizontal, 20).padding(.top, 6)
         }
         .task { try? await Task.sleep(nanoseconds: 700_000_000); ready = true }
+    }
+}
+
+/// A text of any length, whole, to scroll through.
+private struct WholeText: NSViewRepresentable {
+    var text: String
+
+    func makeNSView(context: Context) -> NSScrollView {
+        let scroll = NSTextView.scrollableTextView()
+        scroll.drawsBackground = false
+        if let t = scroll.documentView as? NSTextView {
+            t.isEditable = false
+            t.drawsBackground = false
+            t.textContainerInset = NSSize(width: 7, height: 12)
+            t.font = Txt.mono.nsFont
+            t.textColor = NSColor(Ui.ink)
+            t.setAccessibilityLabel("What it would do")
+        }
+        return scroll
+    }
+
+    func updateNSView(_ scroll: NSScrollView, context: Context) {
+        guard let t = scroll.documentView as? NSTextView, t.string != text else { return }
+        t.string = text
+        DispatchQueue.main.async { scroll.flashScrollers() }
     }
 }
 

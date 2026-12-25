@@ -86,6 +86,9 @@ from before these routes answers 404 and the app shows nothing of it.
   Apple events, which belong to `control` and `automation`. In `folders` it can write only inside them.
 - **The sign-in is in the Keychain**, locked with a second key in Beetle's folder, so the entry alone is of no use.
 - **Its environment is cleaned**: variables that look like secrets are left out unless the person lists them.
+- **A yes is for what was shown.** The panel holds all of a command, what is typed into it, a script, a file's text
+  (`Kit/Shown.swift`), with invisible and reordering characters as marks. A notification has "Allow Once" only when all of it fits
+  there. A yes that Beetle could not be told of is kept and not asked for again, for the very same thing only.
 - **A password prompt is never answered.** When a terminal asks for one, what a silicon types is refused and the
   person is told.
 - **Nothing outlives the command or Beetle.** Each fence has a secret mark, which the kernel hands on to all that comes of
