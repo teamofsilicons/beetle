@@ -11,7 +11,7 @@ public sealed class WidgetFrom(J w) : DrawnFrom
     private string? Link(string id) => w["buttons"].Items.FirstOrDefault(b => b.S("id") == id)?.Said("link");
     public override void Tap(Node n, string id)
     {
-        if (Link(id) is { } l) { Web.Open(l); return; }
+        if (Link(id) is { } l) { Talk.Opening.Link(l); return; }
         Here.Do(async () => { await Here.Pc.TapWidget(Key, id); });
     }
     public override void Check(Node n, bool on) => Here.Do(async () => { await Here.Pc.TickWidget(Key, n.Id, on); });
@@ -88,7 +88,7 @@ public static class WidgetPage
         var tree = WidgetLook.Tree(w, size);
         var ground = Tones.Ground(tree.Raw.Said("bg")) is { } g ? (Brush)Skin.Of(g) : Skin.White;
         var card = Round(Drawn.Of(tree, new WidgetFrom(w)), ground, 22, new(tree.Raw.D("pad") is not null ? 0 : 15), Skin.Line).Wide(W - 8).Tall(H - 8).With(b => { b.ClipToBounds = true; b.Margin = new(4); }).Called(w.S("title"));
-        if (w.Said("link") is { } link) { card.Cursor = Cursors.Hand; card.MouseLeftButtonUp += (_, e) => { if (!e.Handled) { if (link.StartsWith("https://", StringComparison.Ordinal)) Web.Open(link); else if (w.Said("chat") is { } key) { Here.Shell.Raise(); Here.Shell.OpenChat(key); } } }; }
+        if (w.Said("link") is { } link) { card.Cursor = Cursors.Hand; card.MouseLeftButtonUp += (_, e) => { if (!e.Handled) { if (link.StartsWith("https://", StringComparison.Ordinal)) Talk.Opening.Link(link); else if (w.Said("chat") is { } key) { Here.Shell.Raise(); Here.Shell.OpenChat(key); } } }; }
         return card;
     }
 

@@ -116,7 +116,7 @@ public static class Drawn
         Brush? ground = Tones.Ground(r.Said("bg")) is { } b ? Skin.Of(b) : null;
         FrameworkElement box = ground is null && r.D("pad") is null && r.D("radius") is null ? p : Round(p, ground, Math.Clamp(r.D("radius") ?? (ground is null ? 0 : 12), 0, 60), new(Math.Clamp(r.D("pad") ?? (ground is null ? 0 : 12), 0, 60)));
         if (r.Said("tap") is { } tap) return Make.Tap(box, () => f.Tap(n, tap), Math.Clamp(r.D("radius") ?? 12, 0, 60));
-        if (r.Said("link") is { } link) return Make.Tap(box, () => Web.Open(link), Math.Clamp(r.D("radius") ?? 12, 0, 60)).Tip(link);
+        if (r.Said("link") is { } link) return Make.Tap(box, () => Opening.Link(link), Math.Clamp(r.D("radius") ?? 12, 0, 60)).Tip(link);
         return box;
     }
 
@@ -229,7 +229,7 @@ public static class Drawn
     {
         var r = n.Raw;
         var b = Styled(r.S("label"), r.Said("icon"), r.Said("color"), r.S("style"), f.Accent);
-        b.Click += (_, _) => { if (r.Said("link") is { } l) { Web.Open(l); if (r.B("closes")) f.Goes(n); } else if (!f.Goes(n)) f.Tap(n, n.Id); };
+        b.Click += (_, _) => { if (r.Said("link") is { } l) { Opening.Link(l); if (r.B("closes")) f.Goes(n); } else if (!f.Goes(n)) f.Tap(n, n.Id); };
         return b.Id(Name(n));
     }
 

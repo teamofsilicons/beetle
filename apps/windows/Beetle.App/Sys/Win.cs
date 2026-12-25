@@ -25,6 +25,7 @@ internal static class Win
     [DllImport("advapi32.dll", CharSet = CharSet.Unicode)] internal static extern uint GetNamedSecurityInfoW(string name, int type, uint what, IntPtr owner, IntPtr group, IntPtr dacl, IntPtr sacl, out IntPtr descriptor);
     [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)] internal static extern bool ConvertSecurityDescriptorToStringSecurityDescriptorW(IntPtr descriptor, uint revision, uint what, out IntPtr sddl, out uint length);
     [DllImport("kernel32.dll")] internal static extern IntPtr OpenThread(uint access, bool inherit, int id);
+    [DllImport("kernel32.dll")] internal static extern IntPtr OpenProcess(uint access, bool inherit, int id);
     [DllImport("kernel32.dll")] internal static extern IntPtr LocalFree(IntPtr p);
     [DllImport("kernel32.dll")] internal static extern IntPtr GetCurrentProcess();
 

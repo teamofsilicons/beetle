@@ -74,7 +74,7 @@ public sealed class SignInPage : Grid
             if (_flow is not { } again || code is null && problem is null) return;
             if (code is null) { Say.Line(problem!); return; }
             _flow = null;
-            try { await Here.Repo.RedeemAgain(_server, code, again.Verifier); Say.Line("Signed in again."); SignedAgain?.Invoke(); }
+            try { await Here.Repo.RedeemAgain(_server, code, again.Verifier); await Here.Hub.Access.Load(true); Say.Line("Signed in again."); SignedAgain?.Invoke(); }
             catch (ApiError e) { Say.Line(e.Saying); }
             return;
         }

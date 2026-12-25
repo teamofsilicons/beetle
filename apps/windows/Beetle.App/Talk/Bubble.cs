@@ -82,8 +82,8 @@ public sealed class Bubble : Grid
         Children.Add(all);
         MouseEnter += (_, _) => { Fill(); _acts.Opacity = 1; };
         MouseLeave += (_, _) => { if (!_open) _acts.Opacity = 0; };
-        PreviewMouseRightButtonUp += (_, k) => { k.Handled = true; Menu(null); };
-        ContextMenuOpening += (_, k) => { k.Handled = true; Menu(null); };
+        PreviewMouseRightButtonUp += (_, k) => { k.Handled = true; Menu(null, k.OriginalSource); };
+        ContextMenuOpening += (_, k) => { k.Handled = true; Menu(null, k.OriginalSource); };
     }
 
     private bool _open;
@@ -123,13 +123,14 @@ public sealed class Bubble : Grid
         return row;
     }
 
-    private void Menu(UIElement? by)
+    private void Menu(UIElement? by, object? under = null)
     {
         var m = Make.Menu();
         if (Acts.Reactable(_e)) { m.Items.Add(new MenuItem { Header = FaceRow(() => m.IsOpen = false), StaysOpenOnClick = true, Focusable = false }); m.Items.Add(new Separator()); }
         // Words selected with the pointer are copied alone.
         var chosen = Find(this)?.Chosen ?? "";
         if (chosen.Length > 0) m.Items.Add(Item("Copy selection", "copy", () => Pasteboard.Put(chosen)));
+        foreach (var way in ChatFiles.Ways(under, _e.Attachments.Count == 1 && _e.Attachments[0].Kind is "file" or "link" ? _e.Attachments[0] : null)) m.Items.Add(way);
         foreach (var a in Acts.For(_e, Here.Repo.Features))
         {
             var (words, icon) = Words(a);

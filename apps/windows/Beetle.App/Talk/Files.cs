@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Beetle.App.Sys;
 using Microsoft.Win32;
 
 namespace Beetle.App.Talk;
@@ -12,6 +13,8 @@ public static class ChatFiles
         ".exe", ".msi", ".msix", ".appx", ".msixbundle", ".appxbundle", ".appinstaller", ".bat", ".cmd", ".com", ".scr", ".pif", ".ps1", ".psm1", ".psd1", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh", ".hta", ".cpl", ".msc", ".jar", ".lnk", ".url", ".reg",
         ".inf", ".scf", ".chm", ".application", ".gadget", ".sys", ".dll", ".ocx", ".vb", ".ws", ".msp", ".mst", ".settingcontent-ms", ".library-ms", ".search-ms", ".iso", ".img", ".vhd", ".vhdx", ".xll", ".diagcab", ".py", ".pyw", ".rdp",
     };
+    // Of those, the ones that are only words: Beetle's viewer shows them, and runs nothing.
+    private static bool Reads(string name) => Path.GetExtension(name).ToLowerInvariant() is ".js" or ".py" or ".ps1";
     public static bool IsProgram(string name) => Runs.Contains(Path.GetExtension(name.TrimEnd('.', ' ')));
 
     public static string Address(Attachment a) => a.Url.OrNull() ?? a.Link ?? "";
@@ -43,14 +46,59 @@ public static class ChatFiles
     }
 
     /// <summary>Marked as Windows marks a download, so that it and Office treat it with care.</summary>
-    private static void FromTheWeb(string file) { try { File.WriteAllText(file + ":Zone.Identifier", "[ZoneTransfer]\r\nZoneId=3\r\n"); } catch (Exception e) when (e is IOException or NotSupportedException or UnauthorizedAccessException) { } }
+    internal static void FromTheWeb(string file) { try { File.WriteAllText(file + ":Zone.Identifier", "[ZoneTransfer]\r\nZoneId=3\r\n"); } catch (Exception e) when (e is IOException or NotSupportedException or UnauthorizedAccessException) { } }
 
+    /// <summary>In a window of Beetle's own when it can show it, else in another program.</summary>
     public static async Task Open(Attachment a)
+    {
+        if (IsProgram(a.Name) && !(Reads(a.Name) && WebParts.There) || !Opening.File(a, () => Here.Do(() => With(a)))) await With(a);
+    }
+
+    /// <summary>In another program of this PC. One that is a program itself is only saved.</summary>
+    public static async Task With(Attachment a)
     {
         if (IsProgram(a.Name)) { Say.Line($"“{a.Name}” is a program. Save it first if you trust who sent it.", "Save", () => Here.Do(() => Save(a))); return; }
         var file = await Fetch(a);
-        try { Process.Start(new ProcessStartInfo(file) { UseShellExecute = true }); }
-        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { Say.Line("Nothing on this PC opens that kind of file.", "Show it", () => Reveal(file)); }
+        if (!Start(file)) Say.Line("Nothing on this PC opens that kind of file.", "Show it", () => Reveal(file));
+    }
+
+    internal static bool Start(string file)
+    {
+        if (IsProgram(file)) return false;
+        try { Process.Start(new ProcessStartInfo(file) { UseShellExecute = true }); return true; }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { return false; }
+    }
+
+    /// <summary>The other ways to open what is under the pointer, or <paramref name="sole"/> when that is nothing: for a menu.</summary>
+    public static List<MenuItem> Ways(object? under, Attachment? sole = null)
+    {
+        Attachment? a = null;
+        string? link = null;
+        for (var x = under as DependencyObject; x is not null && a is null && link is null; x = LogicalTreeHelper.GetParent(x))
+        {
+            if (x is System.Windows.Documents.Hyperlink { Tag: string to }) link = to;
+            if (x is FrameworkElement f) { a = f.DataContext as Attachment; break; }
+        }
+        if (link is null) a ??= sole;
+        var all = new List<MenuItem>();
+        if (a is { Kind: not "link" } && a.Url.Length > 0 && !IsProgram(a.Name)) all.Add(Item("Open with another program", "app-window", () => Here.Do(() => With(a))));
+        link ??= a is null ? null : a.Kind == "link" ? a.Link ?? a.Url : OpenLinks.Briefcase(a);
+        // Any other link opens there by itself.
+        if (link is not null && OpenLinks.Wants(link, Here.Api.Base)) all.Add(Item("Open in browser", "arrow-square-out", () => Web.Open(link)));
+        return all;
+    }
+
+    /// <summary>Those as a menu of its own, for a file or a link that is in no message's bubble.</summary>
+    public static T WithWays<T>(this T e, Attachment a) where T : FrameworkElement
+    {
+        e.DataContext = a;
+        e.ContextMenuOpening += (_, k) =>
+        {
+            if (Above<Bubble>(e) is not null) return;
+            k.Handled = true;
+            if (Ways(null, a) is { Count: > 0 } all) Menu([.. all]).IsOpen = true;
+        };
+        return e;
     }
 
     public static async Task Save(Attachment a)

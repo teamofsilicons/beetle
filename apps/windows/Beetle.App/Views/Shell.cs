@@ -60,7 +60,7 @@ public sealed class Shell : Window
         Here.Pc.Changed += Strips_;
         Here.Repo.LetIn += Talk.PersonCard.Offer;
         Here.Calls.Changed += CallNow;
-        Activated += (_, _) => { Here.Hub.Foreground = true; App.WhoRings(5); if (Chat is { } c) { c.Chat.Resumed(); Here.Repo.Focus(c.Chat.Key, c.Chat.Cid); Toasts.Clear(c.Chat.Key); } };
+        Activated += (_, _) => { Here.Hub.Foreground = true; App.WhoRings(5); _ = Here.Hub.Access.Load(); if (Chat is { } c) { c.Chat.Resumed(); Here.Repo.Focus(c.Chat.Key, c.Chat.Cid); Toasts.Clear(c.Chat.Key); } };
         Deactivated += (_, _) => { Here.Hub.Foreground = ChatWindow.AnyActive; if (!Here.Hub.Foreground) Here.Repo.Focus(null, null); };
         SourceInitialized += (_, _) => Native.Frame(this, 0xFAFAFA);
         SizeChanged += (_, _) => _side.Width = ActualWidth < 820 ? 256 : 312;
@@ -88,6 +88,8 @@ public sealed class Shell : Window
     {
         var b = RestoreBounds;
         if (!b.IsEmpty) Here.Hub.Prefs["window"] = J.Obj(("x", b.X), ("y", b.Y), ("w", b.Width), ("h", b.Height), ("max", WindowState == WindowState.Maximized));
+        // Something typed in an open document goes with it: that window asks first.
+        if (Talk.OpenWindow.Keeps()) { e.Cancel = true; return; }
         if (_closing || Here.Pc.Runner.Running.Count == 0) return;
         e.Cancel = true;
         var who = Words.Listed(Here.Pc.Runner.Running.Select(i => i.Silicon.Label).Distinct().ToList());

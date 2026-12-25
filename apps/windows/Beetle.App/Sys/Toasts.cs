@@ -174,7 +174,7 @@ public static class Toasts
                 CameraSheet.Open(f => { if (item.Said("chat") is not { } chat) return; Here.Shell.OpenChat(chat); Here.Hub.Chats.Of(chat).Attach(f, Path.GetFileName(f), "image/jpeg"); });
                 return;
         }
-        if (Of("link") is { } link) { Web.Open(link); return; }
+        if (Of("link") is { } link) { Talk.Opening.Link(link); return; }
         Here.Shell.Raise();
         if (Of("chat") is { } c) Here.Shell.OpenChat(c);
         else if (Of("ring") is not null) CallWindow.Follow();

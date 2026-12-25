@@ -30,6 +30,8 @@ public static class Fence
         try
         {
             CloseFolder(places.Root, FileSystemRights.FullControl);
+            // Beside it, as Windows' web view keeps parts of itself at lower levels, which the label below shuts out.
+            CloseFolder(places.Web, FileSystemRights.FullControl);
             if (LabelOf(places.Root) is not { } l || !l.Contains("NR") || !l.EndsWith(";;;ME)")) LabelIt(places.Root, "S:(ML;OICI;NRNWNX;;;ME)");
             // The program itself: read by all, changed by none of them. Under Program Files Windows sees to it already.
             var own = AppContext.BaseDirectory.TrimEnd('\\');
@@ -78,6 +80,14 @@ public static class Fence
             if (h == 0) continue;
             try { CloseObject(h); } catch (IOException) { } finally { Win.CloseHandle(h); }
         }
+    }
+
+    /// <summary>A program of Windows' own that Beetle has open for it, with a document in its memory. One that is closed already, or gone, stays as it is.</summary>
+    internal static void CloseProgram(int id)
+    {
+        var h = Win.OpenProcess(0x60000, false, id);
+        if (h == 0) return;
+        try { CloseObject(h); } catch (IOException) { } finally { Win.CloseHandle(h); }
     }
 
     private static void CloseObject(IntPtr h)

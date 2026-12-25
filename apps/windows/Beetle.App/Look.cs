@@ -180,6 +180,25 @@ internal static class Look
             await chat.Interface.Load();
         });
 
+        await Part_("an open document", log, async () =>
+        {
+            var text = new MemoryStream(System.Text.Encoding.UTF8.GetBytes("# Launch plan\n\nWhat ships, and **when**.\n\n- [x] Viewer\n- [ ] Setup\n"));
+            var sent = (await api.Upload($"/api/silicons/scout-look/chat/upload?account={Here.Hub.Session.Current!.AccountId.Enc()}", "text/markdown", "Launch plan.md", text))["attachment"];
+            Say_("silicon", scout, "The plan so far.", ("attachments", J.Arr([sent])));
+            await Shot("chat-file");
+            Must(Sys.WebParts.There, "WebView2 is on this PC", log);
+            await Talk.ChatFiles.Open(new Attachment(sent));
+            var w = Application.Current.Windows.OfType<Talk.OpenWindow>().FirstOrDefault();
+            Must(w is not null && await Until(() => w.Shown, 40_000), "a file from a chat opens in Beetle's own window", log);
+            if (w is null) return;
+            await Settle(3000);
+            await Shot("document", w);
+            await w.Picture(Path.Combine(_to, $"{_n:00}-document-page.png"));
+            // It is drawn in a frame that nobody can look into: the page takes its waiting sign away once it is there.
+            Must(await w.Read("!!document.querySelector('iframe') && !document.querySelector('.op-wait')") == "true", "and is drawn there", log);
+            w.Close();
+        });
+
         await Part_("settings", log, async () =>
         {
             shell.Go("silicon/scout-look");

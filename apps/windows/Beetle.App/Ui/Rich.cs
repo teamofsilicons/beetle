@@ -19,7 +19,7 @@ public sealed record RichHow(Brush Ink, bool Marked, bool OnColour = false, doub
 {
     public Func<string, string?> Name { get; init; } = _ => null;
     public Action<string>? Person { get; init; }
-    public Action<string> Follow { get; init; } = Web.Open;
+    public Action<string> Follow { get; init; } = Talk.Opening.Link;
     public IReadOnlyDictionary<string, string> Emojis { get; init; } = new Dictionary<string, string>();
     /// <summary>Words to mark, from a search.</summary>
     public string? Find { get; init; }
@@ -157,7 +157,7 @@ public static partial class Rich
     private static System.Windows.Documents.Inline LinkTo(System.Windows.Documents.Inline words, string url, RichHow how)
     {
         if (!Uri.TryCreate(url, UriKind.Absolute, out var u) || u.Scheme is not ("https" or "http" or "mailto" or "tel")) return words;
-        var l = new Hyperlink(words) { Foreground = how.OnColour ? Skin.White : Skin.Accent, Cursor = Cursors.Hand, ToolTip = url, TextDecorations = how.OnColour ? TextDecorations.Underline : null };
+        var l = new Hyperlink(words) { Foreground = how.OnColour ? Skin.White : Skin.Accent, Cursor = Cursors.Hand, ToolTip = url, Tag = url, TextDecorations = how.OnColour ? TextDecorations.Underline : null };
         l.Click += (_, _) => how.Follow(url);
         return l;
     }

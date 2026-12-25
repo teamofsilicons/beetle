@@ -72,7 +72,7 @@ public sealed class SettingsPage : Page_
 
     // ---------- Briefcase, Write and the others ----------
 
-    private void ReadAccess() => Here.Do(async () => { try { _access = await Here.Api.Get("/api/access"); } catch (ApiError e) when (e.Status == 404) { _access = J.Obj(("missing", true)); } catch (ApiError) { _access = J.Obj(("away", true)); } Apps(); });
+    private void ReadAccess() => Here.Do(async () => { try { _access = await Here.Api.Get("/api/access"); Here.Hub.Access.Take(_access); } catch (ApiError e) when (e.Status == 404) { _access = J.Obj(("missing", true)); } catch (ApiError) { _access = J.Obj(("away", true)); } Apps(); });
 
     private void Apps()
     {
@@ -84,7 +84,7 @@ public sealed class SettingsPage : Page_
         _apps.Child = Col(8, Card([.. _access["apps"].Fields.Select(a =>
             {
                 var (words, ink, ground) = a.Value.S("state") switch { "allowed" => ("Connected", Skin.Good, Skin.GoodSoft), "not_asked" => ("Not asked yet", Skin.AccentStrong, Skin.AccentSoft), "denied" => ("You said no", Skin.Second, Skin.Muted), _ => ("Doesn’t answer now", Skin.Warn, Skin.WarnSoft) };
-                return (UIElement)ListRow(a.Value.Said("name") ?? a.Key, a.Value.S("state") == "denied" ? "Its links open its own website." : null, a.Key switch { "briefcase" => "briefcase", "write" => "note-pencil", "calc" => "table", "present" => "presentation-chart", "ring" => "phone", _ => "chat-circle" }, null, Badge(words, ink, ground));
+                return (UIElement)ListRow(a.Value.Said("name") ?? a.Key, a.Value.S("state") == "denied" ? "Its links open its own website." : null, a.Key switch { "briefcase" => "briefcase", "write" => "note-pencil", "calc" => "table", "present" => "presentation-chart", "ring" => "phone", _ => "chat-circle" }, null, Badge(words, ink, ground), a.Key == "briefcase" && a.Value.S("state") == "allowed" ? Talk.Opening.Briefcase : null);
             })]),
             ask ? Row(10, Small("Sign in again once, and Beetle can open these too. Your drafts stay.").Grow(), Btn("Sign in again", Kind.Primary, null, SignInPage.Again)) : null);
     }

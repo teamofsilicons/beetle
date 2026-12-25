@@ -66,7 +66,7 @@ public sealed class SidePage : Grid
             return Tap(Row(10, new Picture(a.Preview.OrNull() ?? a.Url, 9, false, 200).Wide(46).Tall(46), Col(0, Text(a.Name.OrNull() ?? "Picture", 14, null, null, false), Tiny($"{From(e)} · {When.Short(e.At)}")).Grow().At(v: VerticalAlignment.Center)).Pad(7, 5), () => Here.Shell.View(a));
         if (a.Kind == "audio") return Col(3, Tiny($"{From(e)} · {When.Short(e.At)}"), new AudioLine(a, false)).Pad(7, 6);
         if (a.Kind == "video") return Col(3, Tiny($"{From(e)} · {When.Short(e.At)}"), Media.Of(a, false, 300)).Pad(7, 6);
-        if (a.Kind == "link") return Tap(Row(10, Icon("link", 18, Skin.Second).Wide(30), Col(0, Text(a.Name.OrNull() ?? a.Link ?? a.Url, 14, null, null, false), Tiny($"{From(e)} · {When.Short(e.At)}")).Grow()).Pad(7, 6), () => Web.Open(a.Link ?? a.Url));
+        if (a.Kind == "link") return Tap(Row(10, Icon("link", 18, Skin.Second).Wide(30), Col(0, Text(a.Name.OrNull() ?? a.Link ?? a.Url, 14, null, null, false), Tiny($"{From(e)} · {When.Short(e.At)}")).Grow()).Pad(7, 6), () => Opening.Link(a.Link ?? a.Url)).WithWays(a);
         return Col(3, Media.FileCard(a, 300), Tiny($"{From(e)} · {When.Short(e.At)}").Pad(4, 0)).Pad(7, 6);
     }
 

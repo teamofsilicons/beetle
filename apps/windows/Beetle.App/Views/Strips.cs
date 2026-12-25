@@ -65,7 +65,7 @@ public static class UpdateStrip
         var r = Here.Updates.Ready!;
         // Without a checksum from Beetle nothing is run from here: the browser fetches it, and the person decides.
         if (r.Sha256 is null) { Web.Open(r.Url); return; }
-        if (await Here.Updates.Fetch() is not { } file) return;
+        if (Talk.OpenWindow.Keeps() || await Here.Updates.Fetch() is not { } file) return;
         if (Here.Pc.Runner.Running.Count > 0 && !await Here.Shell.Confirm("Update now?", "A silicon still works on this PC. Updating ends that.", "Update")) return;
         if (file.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(file, "/SILENT /NOCANCEL /update=1") { UseShellExecute = true }); Application.Current.Shutdown(); }
         else Talk.ChatFiles.Reveal(file);

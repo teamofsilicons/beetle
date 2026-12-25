@@ -97,7 +97,7 @@ public sealed class App(Places places, string[] args) : Application
         Fence.Kept = hub.Prefs;
         Pictures.Use(hub);
         Pictures.Tidy();
-        var folders = new Folders(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), [places.Root]);
+        var folders = new Folders(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), [places.Root, places.Web]);
         var facts = new PcFacts();
         var pc = Here.Pc = new PcLink(hub, facts, new WindowsPc(), folders, () => Elevation.On, Here.Version, Here.Code);
         Here.Calls = new Calls(hub, new CallAudio()) { Device = facts.Name };
@@ -107,6 +107,7 @@ public sealed class App(Places places, string[] args) : Application
 
         hub.Repo.Fed += ev => { Toasts.Fed(ev); if (ev.Type is "phone" or "computer") _ = pc.Reread(); };
         hub.Repo.SignedOut += Ended;
+        SignInPage.SignedAgain += Talk.OpenWindow.Renewed;
         Here.Calls.Rang += r => { if (!hub.Foreground) Toasts.Ringing(r); };
         Here.Calls.RingStopped += Toasts.RingGone;
         pc.Arrived += Toasts.Arrived;
@@ -136,6 +137,7 @@ public sealed class App(Places places, string[] args) : Application
         Here.Repo.StartFeed();
         Here.Pc.Start();
         WhoRings();
+        _ = Here.Hub.Access.Load(true);
         Here.Hub.Outbox.Later();
         Clocks.Plan();
     }
@@ -163,6 +165,7 @@ public sealed class App(Places places, string[] args) : Application
         Toasts.ClearAll();
         WidgetWindow.CloseAll();
         ChatWindow.CloseAll();
+        Talk.OpenWindow.CloseAll();
         Here.Hub.Prefs["clocks"] = J.Null;
         Toasts.Unplan();
     }
@@ -212,6 +215,20 @@ public static class SendFiles
 {
     private static readonly List<string> Waiting = [];
     private static ISheet? _sheet;
+
+    /// <summary>A link from an open document: they choose the chat, and it waits in what they write there.</summary>
+    public static void Link(string link)
+    {
+        Here.Shell.Raise();
+        ISheet s = null!;
+        s = Here.Shell.Sheet("Send in a chat", Talk.Pickers.People(q => Task.FromResult(Acts.ForwardTargets(Here.Repo.Items, q).Select(i => (i.Key, i.Who with { Name = i.Name }, "")).ToList()), [], p =>
+        {
+            if (p.LastOrDefault().Id is not { Length: > 0 } key) return;
+            s.Close();
+            Here.Shell.OpenChat(key);
+            Here.Hub.Chats.Of(key).AddLink(link);
+        }));
+    }
 
     public static async void Take(IEnumerable<string> files)
     {

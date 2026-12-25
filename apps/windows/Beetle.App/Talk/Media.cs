@@ -46,7 +46,7 @@ public static class Media
     {
         var url = a.Link ?? a.Url;
         var host = Uri.TryCreate(url, UriKind.Absolute, out var u) ? u.Host.Replace("www.", "") : "";
-        return Tap(Round(Row(10, Icon("link", 19, Skin.Second), Col(0, Text(a.Name.OrNull() ?? host.OrNull() ?? "Link", 14, null, FontWeights.Medium, false), Tiny(host)).Grow()), Skin.White, 14, new(12, 9, 12, 9), Skin.Line), () => Web.Open(url), 14).AtMost(Math.Min(wide, 320));
+        return Tap(Round(Row(10, Icon("link", 19, Skin.Second), Col(0, Text(a.Name.OrNull() ?? host.OrNull() ?? "Link", 14, null, FontWeights.Medium, false), Tiny(host)).Grow()), Skin.White, 14, new(12, 9, 12, 9), Skin.Line), () => Opening.Link(url), 14).AtMost(Math.Min(wide, 320)).WithWays(a);
     }
 
     public static FrameworkElement FileCard(Attachment a, double wide = 320, Upload? up = null, bool uploading = false)
@@ -60,7 +60,7 @@ public static class Media
         if (!uploading) open.Does(() => ChatFiles.Open(a)); else open.IsHitTestVisible = false;
         var save = uploading ? null : IconBtn("download-simple", "Save", null, 32, Skin.Second);
         save?.Does(() => ChatFiles.Save(a));
-        return Round(Fill(new Grid(), [Row(2, open.Grow(), save).Pad(6, 5), bar]), Skin.White, 14, null, Skin.Line).With(b => { b.MinWidth = 220; b.MaxWidth = Math.Min(wide, 320); });
+        return Round(Fill(new Grid(), [Row(2, open.Grow(), save).Pad(6, 5), bar]), Skin.White, 14, null, Skin.Line).With(b => { b.MinWidth = 220; b.MaxWidth = Math.Min(wide, 320); if (!uploading) b.WithWays(a); });
     }
 
     /// <summary>Does something now and then while something is on screen.</summary>
@@ -212,7 +212,7 @@ public sealed class Viewer : Grid
     {
         Background = Skin.B(0x101010, 0.94);
         Focusable = true;
-        var top = Row(6, Text(a.Name, 14, Skin.White, null, false).Grow(), Light("copy", "Copy", CopyIt).Show(a.Kind == "image"), Light("download-simple", "Save", () => ChatFiles.Save(a)), Light("arrow-square-out", "Open in another app", () => ChatFiles.Open(a)), Light("x", "Close", () => { Close(); return Task.CompletedTask; })).Pad(18, 12).Top();
+        var top = Row(6, Text(a.Name, 14, Skin.White, null, false).Grow(), Light("copy", "Copy", CopyIt).Show(a.Kind == "image"), Light("download-simple", "Save", () => ChatFiles.Save(a)), Light("arrow-square-out", "Open in another app", () => ChatFiles.With(a)), Light("x", "Close", () => { Close(); return Task.CompletedTask; })).Pad(18, 12).Top();
         if (a.Kind == "video")
         {
             var wait = Text("Loading…", 14, Skin.White).Middle();

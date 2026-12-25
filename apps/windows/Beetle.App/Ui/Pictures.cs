@@ -74,6 +74,8 @@ public static class Pictures
     /// <summary>What was kept and not looked at for a month goes.</summary>
     public static void Tidy() => _ = Task.Run(() =>
     {
+        // Files from open documents, made for another program or on their way to where they were saved.
+        try { foreach (var d in new DirectoryInfo(_hub!.Places.Files).EnumerateDirectories("opened-*")) if (d.LastWriteTimeUtc < DateTime.UtcNow.AddDays(-7)) d.Delete(true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         try { foreach (var f in new DirectoryInfo(_hub!.Places.Cache).EnumerateFiles("p-*")) if (f.LastWriteTimeUtc < DateTime.UtcNow.AddDays(-30)) f.Delete(); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     });
 }
