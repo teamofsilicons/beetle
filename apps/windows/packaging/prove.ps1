@@ -17,6 +17,9 @@ $who = [pscredential]::new("$env:COMPUTERNAME\$name", (ConvertTo-SecureString $w
 icacls $Out /grant "${name}:(OI)(CI)F" /T /Q | Out-Null
 icacls $Tests /grant "${name}:(OI)(CI)RX" /T /Q | Out-Null
 icacls $App /grant "${name}:(OI)(CI)RX" /T /Q | Out-Null
+# LiveKit's server, for the calls (BEETLE_LIVEKIT): without it those tests are left out, which a build machine must not do.
+if (-not (Test-Path "$env:BEETLE_LIVEKIT")) { throw 'BEETLE_LIVEKIT names no livekit-server.' }
+icacls (Split-Path $env:BEETLE_LIVEKIT) /grant "${name}:(OI)(CI)RX" /T /Q | Out-Null
 
 # Its own folders, whatever was handed down from this account, and nothing of the build's.
 $own = @'
@@ -47,7 +50,7 @@ function As-Person([string]$Label, [string]$Script, [int]$Minutes) {
 }
 
 $dotnet = (Get-Command dotnet).Source
-$tested = As-Person 'windows-tests' "& '$dotnet' vstest '$Tests\Beetle.App.Tests.dll' --logger:'console;verbosity=normal' --logger:'trx;LogFileName=$Out\windows-tests.trx' --ResultsDirectory:'$Out'; exit `$LASTEXITCODE" 20
+$tested = As-Person 'windows-tests' "`$env:BEETLE_LIVEKIT = '$env:BEETLE_LIVEKIT'; `$env:BEETLE_PROOF = '$Out\pictures'; & '$dotnet' vstest '$Tests\Beetle.App.Tests.dll' --logger:'console;verbosity=normal' --logger:'trx;LogFileName=$Out\windows-tests.trx' --ResultsDirectory:'$Out'; exit `$LASTEXITCODE" 20
 $looked = As-Person 'look' @"
 `$env:BEETLE_SERVER = 'http://127.0.0.1:$Port'
 `$env:BEETLE_HOME = Join-Path `$env:LOCALAPPDATA 'BeetleLook'

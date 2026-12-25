@@ -17,6 +17,7 @@
     <PackageReference Include="xunit" Version="2.9.2" />
     <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
     <ProjectReference Include="../Beetle.App/Beetle.App.csproj" />
+    <Compile Include="../Beetle.Core.Tests/RoomKit.cs" Link="RoomKit.cs" />
     <None Include="../Beetle.Core.Tests/fixtures/standard-interface.md" Link="fixtures/standard-interface.md" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

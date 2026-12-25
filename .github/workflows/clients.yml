@@ -55,6 +55,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Fetch LiveKit's server, for calls in a real room on this machine
+        run: |
+          $zip = "$env:RUNNER_TEMP\livekit.zip"
+          Invoke-WebRequest https://github.com/livekit/livekit/releases/download/v1.13.10/livekit_1.13.10_windows_amd64.zip -OutFile $zip
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne 'fd4b7c2c3c1e4c71adaa4f6a046ad1c0abaaaf1e09fae904b35bf231ffae11d2') { throw 'This is another file than the one that was looked at.' }
+          Expand-Archive $zip livekit
+          "BEETLE_LIVEKIT=$pwd\livekit\livekit-server.exe" | Add-Content $env:GITHUB_ENV
       - name: Test what is behind the app
         run: dotnet test apps/windows/Beetle.Core.Tests -c Release --logger "trx;LogFileName=core-tests.trx" --results-directory proof
       - name: Build the app, its setup and their checksums
