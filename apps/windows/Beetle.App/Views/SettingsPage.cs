@@ -79,12 +79,14 @@ public sealed class SettingsPage : Page_
         if (_access.IsNull) { _apps.Child = new Dots { Margin = new(14) }; return; }
         if (_access.B("missing")) { _apps.Child = Small("Your Beetle can’t say yet which of your apps it may open.").Pad(6); return; }
         if (_access.B("away")) { _apps.Child = Row(10, Small("Can’t be read now."), Btn("Try again", Kind.Second, null, ReadAccess)).Left(); return; }
-        var ask = _access["apps"].Fields.Any(a => a.Value.S("state") == "not_asked");
+        // Present's links are the browser's, as any other: there is nothing here to open them with.
+        var apps = _access["apps"].Fields.Where(a => a.Key != "present").ToList();
+        var ask = apps.Any(a => a.Value.S("state") == "not_asked");
         // Four different things, and they look it: ready, not asked yet, refused, and out of reach.
-        _apps.Child = Col(8, Card([.. _access["apps"].Fields.Select(a =>
+        _apps.Child = Col(8, Card([.. apps.Select(a =>
             {
                 var (words, ink, ground) = a.Value.S("state") switch { "allowed" => ("Connected", Skin.Good, Skin.GoodSoft), "not_asked" => ("Not asked yet", Skin.AccentStrong, Skin.AccentSoft), "denied" => ("You said no", Skin.Second, Skin.Muted), _ => ("Doesn’t answer now", Skin.Warn, Skin.WarnSoft) };
-                return (UIElement)ListRow(a.Value.Said("name") ?? a.Key, a.Value.S("state") == "denied" ? "Its links open its own website." : null, a.Key switch { "briefcase" => "briefcase", "write" => "note-pencil", "calc" => "table", "present" => "presentation-chart", "ring" => "phone", _ => "chat-circle" }, null, Badge(words, ink, ground), a.Key == "briefcase" && a.Value.S("state") == "allowed" ? Talk.Opening.Briefcase : null);
+                return (UIElement)ListRow(a.Value.Said("name") ?? a.Key, a.Value.S("state") == "denied" ? "Its links open its own website." : null, a.Key switch { "briefcase" => "briefcase", "write" => "note-pencil", "calc" => "table", "ring" => "phone", _ => "chat-circle" }, null, Badge(words, ink, ground), a.Key == "briefcase" && a.Value.S("state") == "allowed" ? Talk.Opening.Briefcase : null);
             })]),
             ask ? Row(10, Small("Sign in again once, and Beetle can open these too. Your drafts stay.").Grow(), Btn("Sign in again", Kind.Primary, null, SignInPage.Again)) : null);
     }

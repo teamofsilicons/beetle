@@ -21,7 +21,7 @@ public sealed record OpenHost(Api Api, Places Places)
 }
 
 /// <summary>
-/// One document, open inside Beetle: a file or a folder in Briefcase, a Write document, a Calc sheet, a Present deck,
+/// One document, open inside Beetle: a file or a folder in Briefcase, a Write document, a Calc sheet,
 /// or a file from a chat. What is shown is Beetle's own viewer page; the bar above it is this window's, drawn from what
 /// the page says of itself (docs/open-natively.md). Everything else in Beetle is native: this is its only web view.
 /// </summary>
@@ -177,8 +177,8 @@ public sealed class OpenWindow : Window
         web.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.Document);
         web.WebResourceRequested += (_, e) => { if (OpenGate.Of(e.Request.Uri, true, beetle) != OpenGate.Way.Allow && OpenGate.Of(e.Request.Uri, false, beetle) != OpenGate.Way.Allow) e.Response = web.Environment.CreateWebResourceResponse(null, 403, "Not here", ""); };
         web.FrameNavigationStarting += (_, e) => { if (OpenGate.Of(e.Uri, false, beetle) != OpenGate.Way.Allow) e.Cancel = true; };
-        // What would have been a window of its own is the browser's, but for the one beside a deck being presented.
-        web.NewWindowRequested += (_, e) => { if (e.IsUserInitiated && OpenGate.Popup(e.Uri, beetle)) return; e.Handled = true; if (e.IsUserInitiated && OpenGate.Of(e.Uri, true, beetle) != OpenGate.Way.Refuse) _host.Browser(e.Uri); };
+        // What would have been a window of its own is the browser's.
+        web.NewWindowRequested += (_, e) => { e.Handled = true; if (e.IsUserInitiated && OpenGate.Of(e.Uri, true, beetle) != OpenGate.Way.Refuse) _host.Browser(e.Uri); };
         web.NavigationCompleted += (_, e) =>
         {
             if (_web != view || e.NavigationId != went || e.WebErrorStatus == CoreWebView2WebErrorStatus.OperationCanceled) return;

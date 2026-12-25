@@ -127,18 +127,37 @@ public sealed class HomePage : Page_
 /// <summary>Signing an AI account in, a step at a time, with what will happen on the provider's page said first.</summary>
 public static class ConnectSheet
 {
-    public static void Open(Provider p, string? account, Action done)
+    /// <summary>A provider that runs many others' models can be connected in several ways: one of them is chosen first. The ones everyone knows go straight to their own sign-in.</summary>
+    public static void Open(Provider p, string? account, Action done, ConnectWay? way = null)
     {
-        var c = new Connecting(Here.Api, p, account);
-        var box = new Border { Child = new Dots { HorizontalAlignment = HorizontalAlignment.Center, Height = 80 } };
         ISheet s = null!;
+        if (way is null && p.Choices is { Count: 1 } one) way = one[0];
+        if (way is null && p.Choices is { Count: > 1 } all)
+        {
+            s = Here.Shell.Sheet($"Connect {p.Name}", Ways(all, w => { s.Close(); Open(p, account, done, w); }), 420);
+            return;
+        }
+        var c = new Connecting(Here.Api, p, account, way);
+        var (box, off) = Steps(c, () => { s.Close(); Say.Line($"{p.Name} is connected."); done(); }, () => { s.Close(); Open(p, account, done, way); });
+        s = Here.Shell.Sheet($"Connect {p.Name}", box, 460, () => { off(); if (!c.Over) _ = c.Cancel(); });
+        _ = c.Start();
+    }
+
+    public static FrameworkElement Ways(IReadOnlyList<ConnectWay> all, Action<ConnectWay> picked) => Col(12, Text("What do you want to use it with?", 14.5, Skin.Second),
+        Card([.. all.Select(w => (UIElement)ListRow(w.Words, null, w.Method switch { "api_key" => "key", "local" => "desktop", _ => "user-circle" }, click: () => picked(w)).Id($"way:{w.Slot}:{w.Method}"))]));
+
+    /// <summary>The steps themselves, drawn anew as they go on, and what stops that.</summary>
+    public static (FrameworkElement Box, Action Off) Steps(Connecting c, Action done, Action again)
+    {
+        var p = c.Provider;
+        var box = new Border { Child = new Dots { HorizontalAlignment = HorizontalAlignment.Center, Height = 80 } };
         string? drawn = null;
         FrameworkElement Step(int n, string title, params UIElement?[] more) => Row(12, Round(Text($"{n}", 13, Skin.Second, FontWeights.SemiBold).Middle(), Skin.Muted, 8).Wide(26).Tall(26).Top(), Col(7, [Text(title, 15, null, FontWeights.Medium), .. more]).Grow());
         var wait = Row(8, new Dots(), Small("Waiting for you there…"));
         void Draw()
         {
-            if (c.Connected is not null) { s.Close(); Say.Line($"{p.Name} is connected."); done(); return; }
-            if (c.Problem is { } bad) { drawn = null; box.Child = Col(14, Text(bad, 14.5, Skin.Bad), Btn("Start again", Kind.Primary, null, () => { s.Close(); Open(p, account, done); }).Left()); return; }
+            if (c.Connected is not null) { done(); return; }
+            if (c.Problem is { } bad) { drawn = null; box.Child = Col(14, Text(bad, 14.5, Skin.Bad), Btn("Start again", Kind.Primary, null, again).Left()); return; }
             if (c.Step is not { } st) return;
             ((TextBlock)wait.Children[1]).Text = c.Interrupted ? "Connection interrupted. Trying again…" : "Waiting for you there…";
             if (c.Note is { } note) Say.Line(note);
@@ -167,9 +186,10 @@ public static class ConnectSheet
                     foreach (var f in st.Fields)
                     {
                         FrameworkElement field;
-                        if (f.Secret) { var pw = new PasswordBox(); get[f.Name] = () => pw.Password; field = pw.Called(f.Label); }
-                        else { var b = new Box { Hint = f.Placeholder }; get[f.Name] = () => b.Text; field = b.Called(f.Label); }
-                        rows.Add(Col(5, Small(f.Label), field));
+                        var label = c.LabelOf(f);
+                        if (f.Secret) { var pw = new PasswordBox(); get[f.Name] = () => pw.Password; field = pw.Called(label); }
+                        else { var b = new Box { Hint = f.Placeholder }; get[f.Name] = () => b.Text; field = b.Called(label); }
+                        rows.Add(Col(5, Small(label), field.Id("field:" + f.Name)));
                     }
                     rows.Add(Small("Kept in your Home, used only by your silicons."));
                     rows.Add(Btn("Connect", Kind.Primary).Does(async () =>
@@ -184,7 +204,6 @@ public static class ConnectSheet
             }
         }
         c.Changed += Draw;
-        s = Here.Shell.Sheet($"Connect {p.Name}", box, 460, () => { c.Changed -= Draw; if (!c.Over) _ = c.Cancel(); });
-        _ = c.Start();
+        return (box, () => c.Changed -= Draw);
     }
 }

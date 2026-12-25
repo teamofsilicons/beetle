@@ -34,7 +34,7 @@ PATH, or its path in `BEETLE_LIVEKIT`; they start it themselves, for this comput
 
 ## Documents
 
-Briefcase files and folders, Write, Calc and Present links, PDFs and files from a chat open in a window of their own
+Briefcase files and folders, Write and Calc links, PDFs and files from a chat open in a window of their own
 (`Talk/OpenWindow.cs`). In it is Beetle's viewer page (`/open/`, `docs/open-natively.md`) in WebView2; the bar is drawn from
 what the page says of itself.
 

@@ -367,9 +367,32 @@ public sealed record HomeAccount(string Id, string Name, bool Connected, string?
     public HomeAccount(J j) : this(j.S("id"), j.S("name"), j.B("connected"), j.So("plan"), j.List("meters", x => new Meter(x)), j["error"].Text.OrNull() ?? j["error"].Said("message")) { }
 }
 
-public sealed record Provider(string Id, string? Plugin, string Name, bool Ready, string About, string Message, List<HomeAccount> Accounts)
+/// <summary>One way to connect a provider that runs many others' models: with a key of one of them, a subscription, or a server of one's own.</summary>
+public sealed record ConnectWay(string Slot, string Method, string Name)
 {
-    public Provider(J j) : this(j.S("id"), j.So("plugin"), j.S("name"), j.B("ready"), j.S("about"), j.S("message"), j.List("accounts", x => new HomeAccount(x))) { }
+    public ConnectWay(J j) : this(j.S("slot"), j.S("method"), j.S("name")) { }
+
+    /// <summary>In plain words: a key is a key, a device code is a sign-in.</summary>
+    public string Words => Method switch
+    {
+        "local" => "Your own Ollama server",
+        "api_key" => Ending(Name, "API Key") is { } of ? of + "key" : Name,
+        "device_code" => "ChatGPT subscription",
+        _ => Ending(Name, "(OAuth)")?.TrimEnd() ?? Name,
+    };
+    private static string? Ending(string name, string with) => name.EndsWith(with, StringComparison.OrdinalIgnoreCase) ? name[..^with.Length] : null;
+}
+
+/// <param name="Known">One everyone knows, which has one sign-in of its own. A Beetle from before there were others says nothing, and has only those.</param>
+public sealed record Provider(string Id, string? Plugin, string Name, bool Ready, string About, string Message, List<HomeAccount> Accounts, bool Known = true, List<ConnectWay>? Ways = null)
+{
+    public Provider(J j) : this(j.S("id"), j.So("plugin"), j.S("name"), j.B("ready"), j.S("about"), j.S("message"), j.List("accounts", x => new HomeAccount(x)), j["known"].IsNull || j.B("known"), j.List("ways", x => new ConnectWay(x))) { }
+
+    /// <summary>
+    /// What to choose from before connecting it; none where there is nothing to choose. The same subscription
+    /// by a code or by an address to paste back is one way: the code, which is the easier one.
+    /// </summary>
+    public IReadOnlyList<ConnectWay> Choices => Known || Ways is not { Count: > 1 } all ? [] : all.Where(w => w.Method != "oauth" || !all.Any(x => x.Slot == w.Slot && x.Method == "device_code")).ToList();
 }
 
 public sealed record HomeView(bool Ready, bool StandIn, List<Provider> Providers)

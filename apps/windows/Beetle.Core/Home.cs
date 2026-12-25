@@ -12,12 +12,14 @@ public sealed record SignInStep(string Account, string Kind, string Id, string U
 }
 
 /// <summary>Signing an AI account in to the Home. It happens on the provider's own page, in the browser.</summary>
-public sealed class Connecting(Api api, Provider provider, string? account = null)
+public sealed class Connecting(Api api, Provider provider, string? account = null, ConnectWay? way = null)
 {
     private readonly CancellationTokenSource _stop = new();
     private int _misses;
 
     public Provider Provider { get; } = provider;
+    /// <summary>The way that was chosen, for a provider that has several.</summary>
+    public ConnectWay? Way { get; } = way;
     public SignInStep? Step { get; private set; }
     public string? Problem { get; private set; }
     public string? Note { get; private set; }
@@ -31,7 +33,7 @@ public sealed class Connecting(Api api, Provider provider, string? account = nul
     {
         try
         {
-            var r = await api.Request("POST", "/api/home/connect", J.Obj(("plugin", Provider.Plugin), ("account", account)), _stop.Token, 90);
+            var r = await api.Request("POST", "/api/home/connect", J.Obj(("plugin", Provider.Plugin), ("account", account), ("method", Way?.Method), ("slot", Way?.Slot)), _stop.Token, 90);
             Step = new SignInStep(r["step"]);
             if (_stop.IsCancellationRequested) { await Cancel(); return; }
             if (!Took(r["step"]) && Step.Kind == "device_code") _ = Watch();
@@ -73,6 +75,9 @@ public sealed class Connecting(Api api, Provider provider, string? account = nul
             }
         }
     }
+
+    /// <summary>What a field of its form is called: a key alone by whose it is, as it was chosen.</summary>
+    public string LabelOf(Field f) => Way is { Method: "api_key" } w && Step?.Fields.Count == 1 ? w.Words : f.Label;
 
     public Task Submit(string code) => Send(("code", code.Trim()), "Not finished yet. Check what you pasted and try again.");
     public Task Submit(IReadOnlyDictionary<string, string> fields) => Send(("fields", J.Obj(fields.Select(f => KeyValuePair.Create(f.Key, (J)f.Value.Trim()!)))), "That wasn’t accepted. Check it and try again.");

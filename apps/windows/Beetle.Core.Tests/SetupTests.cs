@@ -181,4 +181,46 @@ public class SignInAgainTests
         await Assert.ThrowsAsync<ApiError>(() => hub.Api.Get("/api/now"));
         Assert.Equal(1, ended);
     });
+
+    private static readonly J Pi = J.Parse("""
+        {"id":"pi","plugin":"pi","name":"Pi","known":false,"ready":true,"accounts":[],"ways":[
+         {"slot":"openai","method":"device_code","name":"OpenAI / Codex Device Code"},{"slot":"openai","method":"oauth","name":"OpenAI / Codex (OAuth)"},
+         {"slot":"openrouter","method":"api_key","name":"OpenRouter API Key"},{"slot":"copilot","method":"oauth","name":"GitHub Copilot (OAuth)"},{"slot":"ollama","method":"local","name":"Local Ollama Server"}]}
+        """u8.ToArray())!;
+
+    [Fact]
+    public void A_provider_with_several_ways_asks_which_in_plain_words()
+    {
+        Assert.Equal(["ChatGPT subscription", "OpenRouter key", "GitHub Copilot", "Your own Ollama server"], new Provider(Pi).Choices.Select(w => w.Words));
+        // Those everyone knows go to their own sign-in, with a Beetle from before there were others too.
+        Assert.Empty(new Provider(J.Obj(("id", "claude"), ("known", true), ("ways", Pi["ways"]))).Choices);
+        Assert.Empty(new Provider(J.Obj(("id", "claude"), ("name", "Claude"))).Choices);
+        Assert.Empty(new Provider(J.Obj(("id", "pi"), ("known", false), ("ways", J.Arr(Pi["ways"][2])))).Choices);
+    }
+
+    [Fact]
+    public void The_way_that_was_chosen_is_said_and_its_key_goes_under_its_own_name() => Pump.Run(async () =>
+    {
+        using var t = new Temp();
+        var b = new FakeBeetle();
+        b.On("POST", "/api/home/connect", a => J.Obj(("step", J.Obj(("account", "a7"), ("kind", "form"), ("id", "st1"), ("fields", J.Arr(J.Obj(("name", "key"), ("label", "API key"), ("placeholder", "sk-…"), ("secret", true), ("required", true))))))));
+        b.On("POST", "/api/home/auth", a => J.Obj(("kind", "done"), ("status", "authenticated"), ("account", "a7")));
+        var pi = new Provider(Pi);
+        var c = new Connecting(Make.Hub(t, b).Api, pi, null, pi.Choices[1]);
+        await c.Start();
+        var asked = b.Heard.Single(h => h.Path == "/api/home/connect").Body;
+        Assert.Equal(("pi", "api_key", "openrouter"), (asked.S("plugin"), asked.S("method"), asked.S("slot")));
+        Assert.Equal("OpenRouter key", c.LabelOf(c.Step!.Fields.Single()));
+        await c.Submit(new Dictionary<string, string> { ["key"] = " made-up " });
+        var sent = b.Heard.Single(h => h.Path == "/api/home/auth").Body;
+        Assert.Equal(("submit", "a7", "st1", "made-up"), (sent.S("action"), sent.S("account"), sent.S("step"), sent["fields"].S("key")));
+        Assert.Equal("a7", c.Connected);
+
+        // One with a sign-in of its own is asked for as before: no way is named.
+        var known = new Connecting(Make.Hub(t, b).Api, new Provider(J.Obj(("id", "claude"), ("plugin", "claude-code"), ("name", "Claude"))), "a1");
+        await known.Start();
+        var second = b.Heard.Last(h => h.Path == "/api/home/connect").Body;
+        Assert.Equal(["account", "plugin"], second.Fields.Where(f => !f.Value.IsNull).Select(f => f.Key).Order());
+        Assert.Equal("API key", known.LabelOf(known.Step!.Fields.Single()));
+    });
 }

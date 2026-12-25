@@ -9,7 +9,7 @@ namespace Beetle.Core;
 /// <summary>Links as Beetle tells them apart, from the link alone.</summary>
 public static partial class OpenLinks
 {
-    private static readonly HashSet<string> Services = ["briefcase", "api.briefcase", "write", "calc", "present", "dm", "ring"];
+    private static readonly HashSet<string> Services = ["briefcase", "api.briefcase", "write", "calc", "dm", "ring"];
     private static readonly HashSet<string> Pages = ["html", "htm", "php", "asp", "aspx", "jsp", "cgi"];
     private const string Site = ".teamofsilicons.com";
 
@@ -24,7 +24,7 @@ public static partial class OpenLinks
     private static string? Service(Uri u) => u.Host.ToLowerInvariant() is var h && h.EndsWith(Site, StringComparison.Ordinal) && Services.Contains(h[..^Site.Length]) ? h[..^Site.Length] : null;
 
     /// <summary>Which of the carbon's apps a link leads into; null for any other link.</summary>
-    public static string? App(string? url) => Web(url) is { } u ? Service(u) switch { "api.briefcase" => "briefcase", ("briefcase" or "write" or "calc" or "present") and var a => a, _ => null } : null;
+    public static string? App(string? url) => Web(url) is { } u ? Service(u) switch { "api.briefcase" => "briefcase", ("briefcase" or "write" or "calc") and var a => a, _ => null } : null;
 
     /// <summary>Worth asking Beetle about: one of the services, a chat of this Beetle, or a file on the web.</summary>
     public static bool Wants(string? url, string beetle)
@@ -191,9 +191,6 @@ public static class OpenGate
             default: return Way.Refuse;
         }
     }
-
-    /// <summary>The one window the page may open: the notes and the clock beside a deck being presented, which is Beetle's own page too.</summary>
-    public static bool Popup(string? url, string beetle) => OpenLinks.SameOrigin(url, beetle) && new Uri(url!) is { UserInfo: "", AbsolutePath: "/open/suite/present.html" };
 
     /// <summary>
     /// Only the viewer page speaks to the app. A frame inside it, where a file somebody sent is drawn (<c>/open/stage.html</c>),

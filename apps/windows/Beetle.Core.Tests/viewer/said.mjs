@@ -1,5 +1,5 @@
 // What Beetle's own viewer page says to the Windows app, taken down for the tests: the real page
-// (web/open), a real server in dev mode, the stand-ins for Briefcase, Write, Calc and Present, and the
+// (web/open), a real server in dev mode, the stand-ins for Briefcase, Write and Calc, and the
 // app's own bridge (fixtures/open-bridge.js) put into a browser the way WebView2 puts it there.
 //
 //   node said.mjs <a checkout of Beetle> [folder for pictures]      writes ../fixtures/open-said.jsonl
@@ -43,8 +43,8 @@ try {
   standins = await start({ dir: drive });
   const data = path.join(room, 'data');
   fs.mkdirSync(data);
-  fs.writeFileSync(path.join(data, 'dev-services.json'), JSON.stringify({ env: { BRIEFCASE_API_URL: standins.urls.briefcase, WRITE_API_URL: standins.urls.write, CALC_API_URL: standins.urls.calc, PRESENT_API_URL: standins.urls.present }, tokens: TOKENS }));
-  const server = spawn(process.execPath, [path.join(beetle, 'server/index.js')], { cwd: beetle, stdio: 'ignore', env: { ...process.env, BEETLE_DEV: '1', BEETLE_FAKE_OMNI: '1', BEETLE_PORT: '4893', BEETLE_DATA: data, BEETLE_DEV_ACCESS: '{"present":"not_asked"}' } });
+  fs.writeFileSync(path.join(data, 'dev-services.json'), JSON.stringify({ env: { BRIEFCASE_API_URL: standins.urls.briefcase, WRITE_API_URL: standins.urls.write, CALC_API_URL: standins.urls.calc }, tokens: TOKENS }));
+  const server = spawn(process.execPath, [path.join(beetle, 'server/index.js')], { cwd: beetle, stdio: 'ignore', env: { ...process.env, BEETLE_DEV: '1', BEETLE_FAKE_OMNI: '1', BEETLE_PORT: '4893', BEETLE_DATA: data } });
   started.push(server);
   await until('the server', () => fetch(`${at}/api/me`).then((r) => r.ok, () => false));
 
@@ -159,13 +159,6 @@ try {
   await d.says('its name', (m) => ready(m) && m.title === 'Launch plan');
   await wait(2500);
   await d.shot();
-  await d.done();
-
-  d = await open('present', link('https://present.teamofsilicons.com/decks/dk7Hq2mP9xRt'));
-  await until('the button', () => d.js("[...document.querySelectorAll('button')].some((b) => b.textContent.trim() === 'Sign in again')"));
-  await d.shot();
-  await d.js("[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Sign in again').click()");
-  must((await d.says('that signing in again was asked for', (m) => m.type === 'signin')).app === 'present', 'it says for which app');
   await d.done();
 
   d = await open('spent', link('https://write.teamofsilicons.com/d/d_plan2026'), { spent: true });
