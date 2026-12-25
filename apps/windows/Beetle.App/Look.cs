@@ -164,7 +164,13 @@ internal static class Look
         await Part_("at work", log, async () =>
         {
             var was = Here.Repo.Item(key)!.State;
-            void State(string? s) => Here.Repo.OnFeed(J.Obj(("type", "status"), ("handle", "scout-look"), ("status", J.Obj(("state", s)))));
+            // On both lines, as Beetle says it.
+            void State(string? s)
+            {
+                var ev = J.Obj(("type", "status"), ("handle", "scout-look"), ("status", J.Obj(("state", s))));
+                Here.Repo.OnFeed(ev);
+                chat.OnEvent(ev);
+            }
             State("running");
             Here.Repo.OnFeed(J.Obj(("type", "doing"), ("handle", "scout-look"), ("doing", J.Obj(("say", "Using git"), ("since", When.Iso(DateTimeOffset.UtcNow))))));
             await Shot("chat-at-work");
