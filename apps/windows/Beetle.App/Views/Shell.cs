@@ -19,7 +19,7 @@ public sealed class Shell : Window
     private readonly Border _side = new() { Width = 312, BorderBrush = Skin.Line, BorderThickness = new(0, 0, 1, 0), Background = Skin.Canvas };
     private readonly Border _page = new() { Background = Skin.White };
     // Under a chat's name and above what is said: at the foot they would lie over the message box, and its buttons could not be pressed.
-    private readonly StackPanel _lines = new() { VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Center, Margin = new(0, 68, 0, 0) };
+    private readonly StackPanel _lines = new() { VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Center };
     private readonly Border _top = new();
     private readonly List<Sheet_> _sheets = [];
     private SideBar? _bar;
@@ -65,7 +65,9 @@ public sealed class Shell : Window
         Activated += (_, _) => { Here.Hub.Foreground = true; App.WhoRings(5); _ = Here.Hub.Access.Load(); if (Chat is { } c) { c.Chat.Resumed(); Here.Repo.Focus(c.Chat.Key, c.Chat.Cid); Toasts.Clear(c.Chat.Key); } };
         Deactivated += (_, _) => { Here.Hub.Foreground = ChatWindow.AnyActive; if (!Here.Hub.Foreground) Here.Repo.Focus(null, null); };
         SourceInitialized += (_, _) => Native.Frame(this, 0xFAFAFA);
-        SizeChanged += (_, _) => _side.Width = ActualWidth < 820 ? 256 : 312;
+        void Sides() { _side.Width = ActualWidth < 820 ? 256 : 312; _lines.Margin = new(_side.IsVisible ? _side.Width : 0, 68, 0, 0); }
+        SizeChanged += (_, _) => Sides();
+        _side.IsVisibleChanged += (_, _) => Sides();
         Closing += Closes;
         PreviewKeyDown += Shortcuts;
         Shown();

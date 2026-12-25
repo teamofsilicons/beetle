@@ -282,6 +282,13 @@ public sealed class Composer : Grid
 
     // ---------- a voice note ----------
 
+    /// <summary>The row while a voice note is recorded, in place of the message box and as tall.</summary>
+    public static (Border Row, Border Dot, TextBlock Time, Levels Bars, Press Send) Recording(Action away, Action listen, Action send)
+    {
+        var (dot, time, bars, go) = (Round(null, Skin.Bad, 5).Wide(10).Tall(10), Text("0:00", 15, Skin.Ink, FontWeights.Medium), new Levels(), Go("Send", send).Id("voice-send"));
+        return (Round(Row(10, Tool("trash", "Throw away", away), dot.At(v: VerticalAlignment.Center), time, bars.Grow(), OfRow(Btn("Listen first", Kind.Quiet, null, listen)), go), Skin.White, Around, new(Edge), Skin.Line), dot, time, bars, go);
+    }
+
     public async void Record()
     {
         if (_recorder is not null) return;
@@ -289,16 +296,13 @@ public sealed class Composer : Grid
         try { _recorder = await VoiceRecorder.Start(Here.Hub.Places.Files); }
         catch (PcProblem e) { Say.Line(e.Message, e.Settings is null ? null : "Settings", e.Settings is { } u ? () => Settings_.Open(u) : null); return; }
         Player.Stop();
-        var time = Text("0:00", 15, Skin.Ink, FontWeights.Medium);
-        var bars = new Levels();
-        var dot = Round(null, Skin.Bad, 5).Wide(10).Tall(10);
         var r = _recorder;
         void End() { Here.Calls.Changed -= Called; _recorder = null; _recordAt.Child = null; _recordAt.Show(false); _card.Show(true); _box.Focus(); }
         async void Finish(bool send) { Here.Calls.Changed -= Called; var ms = r.Ms; var f = await r.Finish(); End(); if (f is null || ms < 400) return; _c.Voice(f, ms, send); if (send) _view.Thread.ToEnd(); }
         // The microphone is the call's now. What was said so far is kept, to listen to and send later.
         void Called() { if (_recorder != r) Here.Calls.Changed -= Called; else if (Here.Calls.Busy) Finish(false); }
-        var go = Go("Send", () => Finish(true)).Id("voice-send");
-        _recordAt.Child = Round(Row(10, Tool("trash", "Throw away", () => { r.Dispose(); End(); }), dot.At(v: VerticalAlignment.Center), time, bars.Grow(), OfRow(Btn("Listen first", Kind.Quiet, null, () => Finish(false))), go), Skin.White, Around, new(Edge), Skin.Line);
+        var (row, dot, time, bars, go) = Recording(() => { r.Dispose(); End(); }, () => Finish(false), () => Finish(true));
+        _recordAt.Child = row;
         Media.Every(TimeSpan.FromMilliseconds(80), time, () => { time.Text = When.Duration(r.Ms); bars.Add(r.Level); dot.Opacity = r.Ms / 500 % 2 == 0 ? 1 : 0.35; });
         r.Broke += () => Dispatcher.BeginInvoke(() => { if (_recorder == r) { Say.Line("The microphone went away."); Finish(false); } });
         _card.Show(false);

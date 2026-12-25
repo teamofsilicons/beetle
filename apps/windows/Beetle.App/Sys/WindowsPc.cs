@@ -289,7 +289,7 @@ public sealed class WindowsPc : IPc
 
     // ---------- the screen ----------
 
-    private static (J?, byte[]?) Picture(J a)
+    internal static (J?, byte[]?) Picture(J a)
     {
         Win.RECT r;
         BitmapSource? shot;

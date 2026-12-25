@@ -166,8 +166,33 @@ public static class Make
         return i;
     }
 
+    private static UIElement? _shut;
+
+    /// <summary>A button closes what it opened when it is pressed again. Windows closes it as the mouse goes down; the press as a whole must not open it again (<see cref="JustShut"/>).</summary>
+    public static void ShutWith(this DependencyObject what, DependencyProperty isOpen, UIElement by)
+    {
+        var d = System.ComponentModel.DependencyPropertyDescriptor.FromProperty(isOpen, what.GetType());
+        void Changed(object? s, EventArgs e)
+        {
+            if ((bool)what.GetValue(isOpen)) return;
+            d.RemoveValueChanged(what, Changed);
+            if (Mouse.LeftButton != MouseButtonState.Pressed || !new Rect(by.RenderSize).Contains(Mouse.GetPosition(by))) return;
+            _shut = by;
+            by.PreviewMouseLeftButtonUp += Up;
+        }
+        void Up(object s, MouseButtonEventArgs e)
+        {
+            by.PreviewMouseLeftButtonUp -= Up;
+            by.Dispatcher.BeginInvoke(DispatcherPriority.Background, () => _shut = null);
+        }
+        d.AddValueChanged(what, Changed);
+    }
+    public static bool JustShut(UIElement by) => _shut == by;
+
     public static void Open(this ContextMenu m, UIElement by, bool above = false)
     {
+        if (JustShut(by)) return;
+        m.ShutWith(ContextMenu.IsOpenProperty, by);
         m.PlacementTarget = by;
         m.Placement = above ? System.Windows.Controls.Primitives.PlacementMode.Top : System.Windows.Controls.Primitives.PlacementMode.Bottom;
         m.IsOpen = true;

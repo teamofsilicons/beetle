@@ -13,7 +13,7 @@ public static class Pickers
     /// <param name="right">Its right side is that of what it belongs to, else its left.</param>
     public static Popup? Open(UIElement by, IReadOnlyList<Kinds> kinds, string? at = null, bool right = true)
     {
-        if (kinds.Count == 0) return null;
+        if (kinds.Count == 0 || JustShut(by)) return null;
         const double w = 352;
         var (tabs, body) = (Row(2), new Border());
         var p = new Popup { PlacementTarget = by, Placement = PlacementMode.Top, StaysOpen = false, AllowsTransparency = true, VerticalOffset = -8, HorizontalOffset = right ? by.RenderSize.Width - w : 0 };
@@ -29,6 +29,7 @@ public static class Pickers
         To(kinds.FirstOrDefault(k => k.Id == (at ?? _left)) ?? kinds[0]);
         p.Child = Round(Col(8, kinds.Count > 1 ? Round(tabs, Skin.Muted, 12, new(3)).Left() : null, body.Grow()), Skin.White, 16, new(10), Skin.Line).Wide(w).Tall(kinds.Count > 1 ? 420 : 380).Id("picker");
         p.PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) { p.IsOpen = false; e.Handled = true; } };
+        p.ShutWith(Popup.IsOpenProperty, by);
         p.IsOpen = true;
         return p;
     }
@@ -83,13 +84,18 @@ public static class Pickers
             {
                 var r = await Here.Api.Get($"/api/gifs?q={q.Trim().Enc()}");
                 if (mine != turn) return;
-                var w = new Wrap { Gap = 6 };
+                // Two columns, each as long as its pictures are: the next one goes under the shorter.
+                var (one, two) = (Col(6), Col(6));
+                var (left, right) = (0d, 0d);
                 foreach (var g in r["items"].Items.Select(x => new Gif(x)))
                 {
                     var (gw, gh) = Acts.Fit(g.Width, g.Height, 156, 160);
-                    w.Children.Add(Tap(new Picture(g.PreviewUrl ?? g.Url, 9, false, 320, true) { Width = 156, Height = Math.Max(70, gh * 156 / Math.Max(1, gw)) }, () => pick(g), 9).Called(g.Title.OrNull() ?? "GIF"));
+                    var tall = Math.Max(70, gh * 156 / Math.Max(1, gw));
+                    var to = left <= right ? one : two;
+                    if (to == one) left += tall; else right += tall;
+                    to.Children.Add(Tap(new Picture(g.PreviewUrl ?? g.Url, 9, false, 320, true) { Width = 156, Height = tall }, () => pick(g), 9).Called(g.Title.OrNull() ?? "GIF"));
                 }
-                grid.Child = w.Children.Count == 0 ? Small("No GIFs like that.").Middle() : Scroll(w);
+                grid.Child = one.Children.Count == 0 ? Small("No GIFs like that.").Middle() : Scroll(Row(6, one.Top(), two.Top()));
             }
             catch (ApiError e) { if (mine == turn) grid.Child = Small(e.Saying).Middle(); }
         }

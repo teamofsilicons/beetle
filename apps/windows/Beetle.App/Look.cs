@@ -425,13 +425,18 @@ internal static class Look
             await Click(Id_("pick"), "smiley");
             Must(await Until(() => All_().Any(e => System.Windows.Automation.AutomationProperties.GetName(e).StartsWith("Send sticker", StringComparison.Ordinal)), 8000), "the smiley opens the picker where it was left" + with, log);
             await Click(Id_("pick-emoji"), "tab of emoji");
-            await Shot(reply ? "picker-reply" : "picker", only: reply ? null : Id_("picker"));
+            if (!reply) await Shot("picker", only: Id_("picker"));
+            // The screen itself: where the picker really lies.
+            else File.WriteAllBytes(Path.Combine(_to, $"{++_n:00}-picker-on-screen.png"), Sys.WindowsPc.Picture(J.Obj()).Item2!);
             await Click(Named("grinning face"), "emoji");
             Must(box.Text == "😀" && Id_("picker") is not null, $"an emoji pressed is in the box, and the picker stays: “{box.Text}”" + with, log);
             await Click(Id_("pick"), "smiley");
             Must(await Until(() => Id_("picker") is null, 2000), "the smiley closes it again" + with, log);
             box.Text = "";
         }
+        await Click(Id_("add"), "plus");
+        await Click(Id_("add"), "plus");
+        Must(await Until(() => !All_().OfType<MenuItem>().Any(), 2000), "the plus pressed twice is closed", log);
         // By the keyboard alone.
         Id_("add")!.Focus();
         await Key_(0x20);
