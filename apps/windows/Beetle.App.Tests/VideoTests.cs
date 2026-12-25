@@ -93,6 +93,28 @@ public class VideoTests
         public void Dispose() { Rooms.Dispose(); Hub.Dispose(); }
     }
 
+    /// <summary>Joining lets go of the room before it first, which takes a moment. What they press in it counts.</summary>
+    [Fact]
+    public void Hanging_up_or_muting_while_it_joins_again_counts() => Assert.True(Pc.One.On.InvokeAsync(async () =>
+    {
+        // Nobody is there: whether it asks at all is the question.
+        var nowhere = new MediaGrant(J.Obj(("url", "ws://127.0.0.1:9"), ("token", "none"), ("identity", "me")));
+        var audio = new CallAudio();
+        var joins = audio.Join(nowhere, false);
+        await audio.Leave();
+        await Assert.ThrowsAsync<OperationCanceledException>(() => joins);
+        // Another call's joining ends the one before it as well.
+        var (first, second) = (audio.Join(nowhere, false), audio.Join(nowhere, false));
+        await Assert.ThrowsAsync<OperationCanceledException>(() => first);
+        audio.Mute(true);
+        Assert.IsNotType<OperationCanceledException>(await Record.ExceptionAsync(() => second));
+        joins = audio.Join(nowhere, false);
+        audio.Mute(true);
+        Assert.NotNull(await Record.ExceptionAsync(() => joins));
+        Assert.True(audio.Muted, "They pressed Mute, and it is not muted.");
+        await audio.Leave();
+    }).Task.Unwrap().Wait(TimeSpan.FromSeconds(120)), "It did not end.");
+
     private static void Do(Func<Around, Task> what) => Assert.True(Pc.One.On.InvokeAsync(async () =>
     {
         using var a = new Around();

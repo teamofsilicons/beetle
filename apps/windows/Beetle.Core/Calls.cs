@@ -76,6 +76,8 @@ public sealed class Calls
     public Action? Waiting { get; private set; }
     public bool Voice { get; private set; }
     public bool Busy => Now is { Over: false };
+    // Somebody else's call rings here: nothing of this one's is played over it.
+    private bool RingsHere => Rings.Count > 0 && !RingRings && _hub.Prefs.On("ring_here", true);
     public TimeSpan Beat { get; set; } = TimeSpan.FromSeconds(1.5);
 
     /// <summary>Which of the carbon's Beetles this is, and what they call it: Beetle keeps track of who has a call.</summary>
@@ -438,6 +440,8 @@ public sealed class Calls
         }
     }
 
+    private const string NoMic = "Nobody can hear you: Windows has no microphone for Beetle.";
+
     private async Task Join(int g, MediaGrant grant)
     {
         bool mic;
@@ -445,7 +449,7 @@ public sealed class Calls
         catch (Exception e) when (e is not OutOfMemoryException) { if (Alive(g)) await Rejoin(g); return; }
         if (!Alive(g)) { if (!Busy) await _audio.Leave(); return; }
         _joinedAt = DateTimeOffset.UtcNow;
-        Set(u => u with { Joined = true, MicOff = !mic, Note = mic ? u.Note : "Nobody can hear you: Windows has no microphone for Beetle." });
+        Set(u => u with { Joined = true, MicOff = !mic, Note = mic ? u.Note : NoMic });
         _looked = default;
         if (_call is { } c) Show(c);
         Attach();
@@ -469,6 +473,8 @@ public sealed class Calls
             try
             {
                 var j = await _hub.Api.Post($"/api/calls/{c.RingId.Enc()}/media", Me());
+                // Hung up, or on another call by now: the microphone is not this one's any more.
+                if (!Alive(g)) break;
                 if (j["media"].IsObject) { var grant = new MediaGrant(j["media"]); _identity = grant.Identity; var mic = await _audio.Join(grant, Now?.Muted == true); Set(u => u with { MicOff = !mic }); ok = true; }
             }
             // It is on another device now, and stays there.
@@ -477,7 +483,7 @@ public sealed class Calls
         }
         _rejoining = false;
         if (!Alive(g)) { if (!Busy) await _audio.Leave(); return; }
-        if (ok) { _joinedAt = DateTimeOffset.UtcNow; Set(u => u with { Joined = true, Note = null }); }
+        if (ok) { _joinedAt = DateTimeOffset.UtcNow; Set(u => u with { Joined = true, Note = u.MicOff ? NoMic : null }); }
         else { _lost = true; _ = _camera?.Want(false); Set(u => u with { Note = "The audio could not be joined. Hang up and call again." }); }
         if (_call is { } now) Show(now);
         if (ok) Attach();
@@ -526,7 +532,7 @@ public sealed class Calls
                     RingId = c.RingId, Phase = on ? CallPhase.On : CallPhase.Joining, Words = _lost ? "No audio" : ui.Joined ? "On the call" : "Joining…",
                     AnsweredAt = When.Parse(c.AnsweredAt) ?? u.AnsweredAt ?? DateTimeOffset.UtcNow, People = people,
                 });
-                if (on && !_lost && !_saidOn) { _saidOn = true; _audio.Tone("connected"); }
+                if (on && !_lost && !_saidOn) { _saidOn = true; if (!RingsHere) _audio.Tone("connected"); }
                 break;
             case "voicemail":
                 var one = ui.Group ? c.Invitations.FirstOrDefault()?.To?.Name : null;
@@ -534,6 +540,7 @@ public sealed class Calls
                 break;
             default: Finish(EndOf(c), true); return;
         }
+        if (RingsHere) return;
         if (Now?.Phase == CallPhase.Ringing) _audio.Tone("ringback"); else if (!_saidOn) _audio.Tone(null);
     }
 
@@ -580,7 +587,7 @@ public sealed class Calls
         // The camera first: its light goes off as the call does, whatever the room still has to do.
         _sight = null;
         _ending = Task.WhenAll(_ending, _camera?.End() ?? Task.CompletedTask);
-        _audio.Tone(was.Joined ? "ended" : null);
+        if (!RingsHere) _audio.Tone(was.Joined ? "ended" : null);
         Changed?.Invoke();
         await _audio.Leave();
         await Task.Delay(byOthers ? 3000 : 1400);

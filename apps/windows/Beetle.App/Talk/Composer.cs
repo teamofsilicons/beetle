@@ -209,6 +209,7 @@ public sealed class Composer : Grid
     public async void Record()
     {
         if (_recorder is not null) return;
+        if (Here.Calls.Busy) { Say.Line("The microphone is your call’s until it is over."); return; }
         try { _recorder = await VoiceRecorder.Start(Here.Hub.Places.Files); }
         catch (PcProblem e) { Say.Line(e.Message, e.Settings is null ? null : "Settings", e.Settings is { } u ? () => Settings_.Open(u) : null); return; }
         Player.Stop();
@@ -216,8 +217,10 @@ public sealed class Composer : Grid
         var bars = new Levels();
         var dot = Round(null, Skin.Bad, 5).Wide(10).Tall(10);
         var r = _recorder;
-        void End() { _recorder = null; _recordAt.Child = null; _recordAt.Show(false); _card.Show(true); _box.Focus(); }
-        async void Finish(bool send) { var ms = r.Ms; var f = await r.Finish(); End(); if (f is null || ms < 400) return; _c.Voice(f, ms, send); if (send) _view.Thread.ToEnd(); }
+        void End() { Here.Calls.Changed -= Called; _recorder = null; _recordAt.Child = null; _recordAt.Show(false); _card.Show(true); _box.Focus(); }
+        async void Finish(bool send) { Here.Calls.Changed -= Called; var ms = r.Ms; var f = await r.Finish(); End(); if (f is null || ms < 400) return; _c.Voice(f, ms, send); if (send) _view.Thread.ToEnd(); }
+        // The microphone is the call's now. What was said so far is kept, to listen to and send later.
+        void Called() { if (_recorder != r) Here.Calls.Changed -= Called; else if (Here.Calls.Busy) Finish(false); }
         var go = new Press { Content = Icon("arrow-up", 18, Skin.White), Background = Skin.Accent, Hover = Skin.B(0x4A72F3), Down = Skin.AccentStrong, Width = 34, Height = 34, Radius = new(11) }.Tip("Send").Id("voice-send");
         go.Click += (_, _) => Finish(true);
         _recordAt.Child = Round(Row(10, IconBtn("trash", "Throw away", () => { r.Dispose(); End(); }, 34, Skin.Soft), dot.At(v: VerticalAlignment.Center), time, bars.Grow(), Btn("Listen first", Kind.Quiet, null, () => Finish(false)), go), Skin.White, 19, new(6), Skin.Line);
@@ -226,6 +229,9 @@ public sealed class Composer : Grid
         _card.Show(false);
         _recordAt.Show(true);
         go.Focus();
+        Here.Calls.Changed += Called;
+        // One may have started while the microphone did.
+        Called();
     }
 }
 

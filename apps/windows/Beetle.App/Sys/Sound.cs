@@ -116,10 +116,19 @@ public sealed class CallAudio : ICallAudio
     public event Action? Lost;
     public event Action<bool>? Speaking;
 
+    // Which joining is the last one: each leaving ends those before it.
+    private int _turn;
+    internal bool Muted => _muted;
+
     public async Task<bool> Join(MediaGrant grant, bool muted)
     {
-        await Leave();
+        // Before the wait: what they press meanwhile stands.
         _muted = muted;
+        var leaving = Leave();
+        var turn = _turn;
+        await leaving;
+        // Hung up, or another call, while the room before this one was let go of.
+        if (turn != _turn) throw new OperationCanceledException();
         var stop = _stop = new CancellationTokenSource();
         var room = _room = new Room();
         var sight = _sight = new RoomSight(room, _on);
@@ -128,6 +137,7 @@ public sealed class CallAudio : ICallAudio
         room.ActiveSpeakersChanged += (_, e) => { var on = e.Speakers.Any(s => s.Identity != room.LocalParticipant?.Identity); _on.Post(_ => { if (_room == room) Speaking?.Invoke(on); }, null); };
         Speakers();
         await room.ConnectAsync(grant.Url, grant.Token, new RoomOptions { AutoSubscribe = true, Dynacast = true, AdaptiveStream = true }, stop.Token);
+        stop.Token.ThrowIfCancellationRequested();
         try { Microphone(); }
         catch (Exception e) when (e is System.Runtime.InteropServices.COMException or PcProblem or ArgumentException or InvalidOperationException) { return false; }
         // Without DTX: it would leave out the first syllable after each pause, which the transcript hears too.
@@ -138,9 +148,12 @@ public sealed class CallAudio : ICallAudio
     private void Speakers()
     {
         _mix = new MixingSampleProvider(WaveFormat.CreateIeeeFloatWaveFormat(Rate, 1)) { ReadFully = true };
-        try { _out = new WasapiOut(AudioClientShareMode.Shared, true, 60); _out.Init(new Echo(_mix, Reverse)); _out.Play(); }
+        try { var o = _out = new WasapiOut(AudioClientShareMode.Shared, true, 60); o.Init(new Echo(_mix, Reverse)); o.PlaybackStopped += (_, e) => Unplugged(e.Exception, () => _out == o); o.Play(); }
         catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidOperationException) { _out = null; }
     }
+
+    // The headset was pulled out or its battery ended: joined again, with what Windows uses now.
+    private void Unplugged(Exception? e, Func<bool> still) => _on.Post(_ => { if (e is not null && still()) Lost?.Invoke(); }, null);
 
     // What the speakers play, told to the echo canceller in tens of milliseconds.
     private readonly List<short> _played = [];
@@ -189,6 +202,7 @@ public sealed class CallAudio : ICallAudio
                 try { source.CaptureFrame(f); } catch (ObjectDisposedException) { return; }
             }
         };
+        mic.RecordingStopped += (_, e) => Unplugged(e.Exception, () => _mic == mic);
         mic.StartRecording();
     }
 
@@ -211,6 +225,7 @@ public sealed class CallAudio : ICallAudio
 
     public async Task Leave()
     {
+        _turn++;
         _stop.Cancel();
         var (room, mic, o, source, sight) = (_room, _mic, _out, _source, _sight);
         (_room, _mic, _out, _source, _mix, _sight) = (null, null, null, null, null, null);
@@ -229,8 +244,12 @@ public sealed class CallAudio : ICallAudio
 
     // ---------- the tones ----------
 
+    private string? _toneIs;
     public void Tone(string? name)
     {
+        // Said again at each look at the call: what plays goes on.
+        if (name == _toneIs && (name is null || name is "ring" or "ringback" && _toneOut?.PlaybackState == PlaybackState.Playing)) return;
+        _toneIs = name;
         _toneOut?.Stop();
         _toneOut?.Dispose();
         _toneOut = null;

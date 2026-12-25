@@ -462,7 +462,71 @@ public class CallTests
             audio.Drop();
             await Until.True(() => audio.Did.Contains("join k2"));
             await Until.True(() => calls.Now?.Joined == true);
+            Assert.Contains("Nobody can hear you", calls.Now!.Note);
             calls.End();
+            await Until.True(() => calls.Now is null);
+        });
+    }
+
+    /// <summary>They hang up, or go on to another call, while Beetle is still asking to be let back into this one.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_call_that_was_hung_up_while_it_joined_again_is_never_joined(bool another)
+    {
+        var (t, b, hub, audio, calls) = Ready();
+        using var _t = t;
+        b.On("POST", "/api/silicons/scout/call", J.Obj(("call", Call("active")), ("media", J.Obj(("url", "wss://ring"), ("token", "k1")))));
+        b.On("GET", "/api/calls/r1", J.Obj(("call", Call("active"))));
+        b.On("GET", "/api/calls/r2", J.Obj(("call", Call("active").With("ringid", "r2"))));
+        b.On("POST", "/api/calls/r2/answer", J.Obj(("call", Call("active").With("ringid", "r2")), ("media", J.Obj(("url", "wss://ring"), ("token", "other")))));
+        var back = new TaskCompletionSource<J>();
+        b.On("POST", "/api/calls/r1/media", _ => back.Task);
+        Pump.Run(async () =>
+        {
+            calls.Place("s:scout", "Scout", new Who("si:scout", "Scout"), false);
+            await Until.True(() => calls.Now?.Joined == true);
+            audio.Drop();
+            await Until.True(() => b.Heard.Any(a => a.Path == "/api/calls/r1/media"));
+            Assert.Contains("Joining again", calls.Now!.Note);
+            if (another)
+            {
+                hub.Repo.OnFeed(J.Obj(("type", "call.ring"), ("call", J.Obj(("ringid", "r2"), ("invitation", "i2"), ("expires_in_ms", 30_000), ("from", J.Obj(("id", "si:juno"), ("name", "Juno"), ("kind", "silicon")))))));
+                calls.Answer("r2", false);
+                await Until.True(() => calls.Now is { RingId: "r2", Joined: true });
+            }
+            else calls.End();
+            back.SetResult(J.Obj(("media", J.Obj(("url", "wss://ring"), ("token", "k2")))));
+            await Task.Delay(150);
+            Assert.Equal(another ? ["join k1", "join other"] : ["join k1"], audio.Did.Where(d => d.StartsWith("join")));
+            if (another) Assert.Equal(("r2", true, true), (calls.Now!.RingId, calls.Now.Joined, audio.Did[^1] != "leave"));
+            calls.End();
+            await Until.True(() => calls.Now is null);
+        });
+    }
+
+    [Fact]
+    public void A_second_call_is_heard_over_the_first()
+    {
+        var (t, b, hub, audio, calls) = Ready();
+        using var _t = t;
+        var state = Call("ringing");
+        b.On("POST", "/api/silicons/scout/call", J.Obj(("call", Call("ringing")), ("media", J.Obj(("url", "wss://ring"), ("token", "k")))));
+        b.On("GET", "/api/calls/r1", _ => J.Obj(("call", state)));
+        Pump.Run(async () =>
+        {
+            calls.Place("s:scout", "Scout", new Who("si:scout", "Scout"), false);
+            await Until.True(() => calls.Now?.Phase == CallPhase.Ringing && audio.Did.Contains("tone ringback"));
+            hub.Repo.OnFeed(J.Obj(("type", "call.ring"), ("call", J.Obj(("ringid", "r2"), ("invitation", "i2"), ("expires_in_ms", 30_000), ("from", J.Obj(("id", "si:juno"), ("name", "Juno"), ("kind", "silicon")))))));
+            var rung = audio.Did.LastIndexOf("tone ring");
+            Assert.True(rung >= 0);
+            await Task.Delay(150);
+            state = Call("active");
+            await Until.True(() => calls.Now?.Phase == CallPhase.On);
+            Assert.DoesNotContain(audio.Did.Skip(rung + 1), d => d.StartsWith("tone"));
+            calls.Decline("r2");
+            calls.End();
+            Assert.Equal("tone ended", audio.Did.Last(d => d.StartsWith("tone")));
             await Until.True(() => calls.Now is null);
         });
     }
