@@ -61,14 +61,16 @@ public class PanelTests
         {
             _chat.Interface.Take(J.Obj(("version", ++_version), ("scope", "carbon"), ("readAt", _version), ("standard", standard), ("storage", storage ?? J.Obj())));
             _board.Show(_chat.Interface.Now.Panel(_id)!, "");
-            _board.UpdateLayout();
+            Settle();
         }
-        public void Hear(string key, J value) { _chat.Interface.OnEvent(J.Obj(("type", "storage"), ("key", key), ("value", value), ("mark", 1000))); _board.UpdateLayout(); }
+        // What is new in a window is told that it is there (Loaded) a moment later, and listens from then on.
+        private void Settle() { _board.UpdateLayout(); _board.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ContextIdle); }
+        public void Hear(string key, J value) { _chat.Interface.OnEvent(J.Obj(("type", "storage"), ("key", key), ("value", value), ("mark", 1000))); Settle(); }
 
         public IReadOnlyList<Node> Parts => _chat.Interface.Now.Panel(_id)!.Layout.Walk().ToList();
         public T? Find<T>(string part) where T : FrameworkElement => Make.Under(_board).OfType<T>().FirstOrDefault(e => AutomationProperties.GetAutomationId(e) == "part:" + part);
         public List<string> Words => Make.Under(_board).OfType<TextBlock>().Where(t => t.IsVisible).Select(Make.WordsOf).ToList();
-        public void Press(string part) { Find<ButtonBase>(part)!.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent)); _board.UpdateLayout(); }
+        public void Press(string part) { Find<ButtonBase>(part)!.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent)); Settle(); }
         public void Dispose() => _in.Close();
     }
 

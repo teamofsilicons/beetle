@@ -26,7 +26,7 @@ $own = @'
 $ErrorActionPreference = 'Continue'
 $env:PSModulePath = "$env:ProgramFiles\WindowsPowerShell\Modules;$env:SystemRoot\system32\WindowsPowerShell\v1.0\Modules"
 $me = [Security.Principal.WindowsIdentity]::GetCurrent()
-Get-ChildItem Env: | Where-Object Name -match '^(GITHUB|ACTIONS|RUNNER|INPUT)_' | ForEach-Object { Remove-Item "Env:$($_.Name)" }
+Get-ChildItem Env: | Where-Object Name -match '^(GITHUB|ACTIONS|RUNNER|INPUT)_' | ForEach-Object { Remove-Item "Env:$($_.Name)" -ErrorAction SilentlyContinue }
 $env:USERPROFILE = (Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$($me.User.Value)").ProfileImagePath
 $env:USERNAME = $me.Name.Split('\')[-1]
 $env:HOMEDRIVE = $env:USERPROFILE.Substring(0, 2); $env:HOMEPATH = $env:USERPROFILE.Substring(2)
@@ -50,14 +50,18 @@ function As-Person([string]$Label, [string]$Script, [int]$Minutes) {
 }
 
 $dotnet = (Get-Command dotnet).Source
+$null = As-Person 'lab' "`$env:BEETLE_LAB = '$Out\lab.txt'; & '$dotnet' vstest '$Tests\Beetle.App.Tests.dll' --TestCaseFilter:'FullyQualifiedName~LabTests'; Get-Content '$Out\lab.txt'" 12
 $tested = As-Person 'windows-tests' "`$env:BEETLE_LIVEKIT = '$env:BEETLE_LIVEKIT'; `$env:BEETLE_PROOF = '$Out\pictures'; & '$dotnet' vstest '$Tests\Beetle.App.Tests.dll' --logger:'console;verbosity=normal' --logger:'trx;LogFileName=$Out\windows-tests.trx' --ResultsDirectory:'$Out'; exit `$LASTEXITCODE" 20
 $looked = As-Person 'look' @"
 `$env:BEETLE_SERVER = 'http://127.0.0.1:$Port'
 `$env:BEETLE_HOME = Join-Path `$env:LOCALAPPDATA 'BeetleLook'
 `$p = Start-Process '$App\Beetle.exe' -ArgumentList '--shots', '"$Out\pictures"' -PassThru
 `$null = `$p.Handle
-if (-not `$p.WaitForExit(300000)) { Stop-Process -Id `$p.Id -Force; 'It did not finish.'; exit 98 }
-Get-Content '$Out\pictures\log.txt'
+`$ended = `$p.WaitForExit(300000)
+if (-not `$ended) { Stop-Process -Id `$p.Id -Force; 'It did not finish.' }
+# What went wrong, as Beetle wrote it for itself, and how far it came.
+Get-Content '$Out\pictures\reached.txt', "`$env:BEETLE_HOME\Private\errors.txt", '$Out\pictures\log.txt' -ErrorAction SilentlyContinue
+if (-not `$ended) { exit 98 }
 exit `$p.ExitCode
 "@ 7
 net user $name /delete | Out-Null

@@ -24,6 +24,7 @@ public static class Program
         if (!first) { HandOver(root, args); return 0; }
         Links.Register();
         var app = new App(new Places(root), args) { Shots = shots >= 0 && shots + 1 < args.Length ? args[shots + 1] : null };
+        if (app.Shots is { } to) Look.Begin(to);
         _ = Listen(root, app);
         return app.Run();
     }
@@ -83,6 +84,18 @@ public sealed class App(Places places, string[] args) : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        // Without a window nobody could end it, and no other Beetle would start.
+        try { Start(); }
+        catch (Exception x)
+        {
+            Write(x);
+            if (Shots is null) MessageBox.Show($"Beetle could not start: {x.Message}\n\nWhat went wrong is written in {Path.Combine(places.Private, "errors.txt")}.", "Beetle", MessageBoxButton.OK, MessageBoxImage.Error);
+            Environment.Exit(1);
+        }
+    }
+
+    private void Start()
+    {
         ShutdownMode = ShutdownMode.OnMainWindowClose;
         DispatcherUnhandledException += (_, x) => { Broke.Add(x.Exception); Write(x.Exception); x.Handled = true; if (Shots is null) Say.Line("Something in Beetle went wrong. It goes on."); };
         AppDomain.CurrentDomain.UnhandledException += (_, x) => Write(x.ExceptionObject as Exception);
@@ -92,6 +105,7 @@ public sealed class App(Places places, string[] args) : Application
 
         // Closed to silicons' programs before anything of theirs could run.
         Fence.Close(places);
+        Look.Reached("closed to others");
         var hub = Here.Hub = new Hub(places, new DpapiSeal(), Environment.GetEnvironmentVariable("BEETLE_SERVER").OrNull() ?? Api.Live, Here.Version);
         if (hub.Prefs["server"].Text is { Length: > 0 } other) hub.Api.Server = other;
         Fence.Kept = hub.Prefs;
@@ -104,6 +118,7 @@ public sealed class App(Places places, string[] args) : Application
         Here.Updates = new Updates(hub, Here.Code, Environment.OSVersion.Version);
         hub.Repo.Restore();
         Toasts.Start();
+        Look.Reached("notifications");
 
         hub.Repo.Fed += ev => { Toasts.Fed(ev); if (ev.Type is "phone" or "computer") _ = pc.Reread(); };
         hub.Repo.SignedOut += Ended;
@@ -126,6 +141,7 @@ public sealed class App(Places places, string[] args) : Application
         MainWindow = shell;
         if (args.Contains("--quiet")) shell.WindowState = WindowState.Minimized;
         shell.Show();
+        Look.Reached("its window");
         if (hub.Prefs["hotkey"].Text is { Length: > 0 } hot) HotKey.Set(hot);
         _ = Here.Updates.Keep(_ends.Token);
         if (hub.Repo.SignedIn) { Began(); shell.SignedIn(); _ = hub.Repo.Load(); }

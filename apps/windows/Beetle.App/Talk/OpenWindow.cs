@@ -173,6 +173,9 @@ public sealed class OpenWindow : Window
             e.Cancel = true;
             if (way == OpenGate.Way.Outside && e.IsUserInitiated) _host.Browser(e.Uri);
         };
+        // An address that is not let in is not even asked for: Windows may send for a page while it still asks here.
+        web.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.Document);
+        web.WebResourceRequested += (_, e) => { if (OpenGate.Of(e.Request.Uri, true, beetle) != OpenGate.Way.Allow && OpenGate.Of(e.Request.Uri, false, beetle) != OpenGate.Way.Allow) e.Response = web.Environment.CreateWebResourceResponse(null, 403, "Not here", ""); };
         web.FrameNavigationStarting += (_, e) => { if (OpenGate.Of(e.Uri, false, beetle) != OpenGate.Way.Allow) e.Cancel = true; };
         // What would have been a window of its own is the browser's, but for the one beside a deck being presented.
         web.NewWindowRequested += (_, e) => { if (e.IsUserInitiated && OpenGate.Popup(e.Uri, beetle)) return; e.Handled = true; if (e.IsUserInitiated && OpenGate.Of(e.Uri, true, beetle) != OpenGate.Way.Refuse) _host.Browser(e.Uri); };

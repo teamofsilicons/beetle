@@ -38,7 +38,6 @@ internal sealed class Running : IRunning
             env["TEMP"] = env["TMP"] = Passing;
             env["npm_config_cache"] = Path.Combine(Passing, "npm");
             env["PIP_CACHE_DIR"] = Path.Combine(Passing, "pip");
-            env["PSModuleAnalysisCachePath"] = Path.Combine(Passing, "modules");
         }
         var r = new Running();
         var line = Line(l, low ? Passing : Path.GetTempPath(), ref script);

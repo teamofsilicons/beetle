@@ -15,10 +15,13 @@ internal static class Look
     private static string _to = "";
     private static int _n;
 
+    /// <summary>How far it came, written at once: of a start that hangs nothing else would be known.</summary>
+    public static void Reached(string what) { if (_to.Length > 0) File.AppendAllText(Path.Combine(_to, "reached.txt"), $"{DateTime.UtcNow:HH:mm:ss.f} {what}\n"); }
+
+    public static void Begin(string to) { _to = to; Directory.CreateDirectory(to); Reached("the program"); }
+
     public static async Task Take(string to, App app)
     {
-        _to = to;
-        Directory.CreateDirectory(to);
         var log = new List<string>();
         try
         {
@@ -37,6 +40,7 @@ internal static class Look
 
     private static async Task Shot(string name, Window? of = null)
     {
+        Reached(name);
         await Settle();
         var w = of ?? Here.Shell;
         var c = (FrameworkElement)w.Content;

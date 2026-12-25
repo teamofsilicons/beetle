@@ -176,7 +176,7 @@ public static class OpenGate
 
     private static bool IsViewer(string path) => path is "/open/" or "/open" or "/open/index.html";
 
-    /// <summary>The page itself is only ever the viewer, reached through its ticket. Its frames hold this Beetle's own pages, or what the page made.</summary>
+    /// <summary>The page itself is only ever the viewer, reached through its ticket. Its frames hold the viewer's own other pages, or what the page made.</summary>
     public static Way Of(string? url, bool main, string beetle)
     {
         if (!Uri.TryCreate(url, UriKind.Absolute, out var u)) return Way.Refuse;
@@ -186,7 +186,7 @@ public static class OpenGate
             case "blob" or "data": return main ? Way.Refuse : Way.Allow;
             case "mailto" or "tel": return main ? Way.Outside : Way.Refuse;
             case "http" or "https":
-                if (OpenLinks.SameOrigin(url, beetle) && u.UserInfo.Length == 0) return !main || IsViewer(u.AbsolutePath) || u.AbsolutePath == "/auth/open" ? Way.Allow : Way.Outside;
+                if (OpenLinks.SameOrigin(url, beetle) && u.UserInfo.Length == 0) return IsViewer(u.AbsolutePath) || u.AbsolutePath == "/auth/open" || !main && u.AbsolutePath.StartsWith("/open/", StringComparison.Ordinal) ? Way.Allow : main ? Way.Outside : Way.Refuse;
                 return main ? Way.Outside : Way.Refuse;
             default: return Way.Refuse;
         }

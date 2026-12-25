@@ -268,6 +268,9 @@ public sealed class WindowsPc : IPc
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string App, List<AutomationElement> All)> _shown = new();
     private const int Most = 1500;
 
+    /// <summary>What it is called. An older box for a password without a label is "called" what is typed in it.</summary>
+    private static string NameOf(AutomationElement.AutomationElementInformation e) => e.IsPassword && e.FrameworkId is not ("Chrome" or "WPF" or "XAML" or "DirectUI" or "Gecko") ? "" : e.Name ?? "";
+
     private J Tree(string silicon, string app, CancellationToken ct)
     {
         var w = Find(app, false);
@@ -275,7 +278,7 @@ public sealed class WindowsPc : IPc
         var refs = new List<AutomationElement>();
         var o = new List<J>();
         var cache = new CacheRequest { TreeScope = TreeScope.Element | TreeScope.Children, AutomationElementMode = AutomationElementMode.Full };
-        foreach (var p in new[] { AutomationElement.NameProperty, AutomationElement.ControlTypeProperty, AutomationElement.IsEnabledProperty, AutomationElement.HasKeyboardFocusProperty, AutomationElement.IsPasswordProperty, AutomationElement.IsOffscreenProperty, AutomationElement.ProcessIdProperty, AutomationElement.AutomationIdProperty, ValuePattern.ValueProperty, TogglePattern.ToggleStateProperty, SelectionItemPattern.IsSelectedProperty }) cache.Add(p);
+        foreach (var p in new[] { AutomationElement.NameProperty, AutomationElement.ControlTypeProperty, AutomationElement.IsEnabledProperty, AutomationElement.HasKeyboardFocusProperty, AutomationElement.IsPasswordProperty, AutomationElement.IsOffscreenProperty, AutomationElement.ProcessIdProperty, AutomationElement.AutomationIdProperty, AutomationElement.FrameworkIdProperty, ValuePattern.ValueProperty, TogglePattern.ToggleStateProperty, SelectionItemPattern.IsSelectedProperty }) cache.Add(p);
         void Walk(AutomationElement e, int depth)
         {
             if (o.Count >= Most || depth > 40) return;
@@ -284,9 +287,10 @@ public sealed class WindowsPc : IPc
             // A window of Beetle's can sit in another's tree, as a dialog's owner does.
             if (c.Cached.ProcessId == Environment.ProcessId) return;
             var role = c.Cached.ControlType?.ProgrammaticName.Split('.')[^1] ?? "Custom";
-            var name = c.Cached.Name ?? "";
+            var name = NameOf(c.Cached);
             var secret = c.Cached.IsPassword;
-            var value = secret ? "(hidden)" : c.GetCachedPropertyValue(ValuePattern.ValueProperty) as string;
+            // Windows' own rich boxes end what they say with the mark of the last paragraph, which nobody typed.
+            var value = secret ? "(hidden)" : (c.GetCachedPropertyValue(ValuePattern.ValueProperty) as string)?.TrimEnd('\r');
             object toggled = c.GetCachedPropertyValue(TogglePattern.ToggleStateProperty, true), chosen = c.GetCachedPropertyValue(SelectionItemPattern.IsSelectedProperty, true);
             // Boxes that only hold others say nothing, and go.
             var says = name.Length > 0 || value is { Length: > 0 } || role is not ("Pane" or "Group" or "Custom" or "Separator" or "Thumb");
@@ -358,7 +362,7 @@ public sealed class WindowsPc : IPc
                 break;
             default: throw new PcException($"“{action}” is not something to do there.");
         }
-        return J.Obj(("app", w.App), ("did", action), ("on", now.Name is { Length: > 0 } nn ? Words.Clip(nn, 200) : a.S("target")));
+        return J.Obj(("app", w.App), ("did", action), ("on", NameOf(now) is { Length: > 0 } nn ? Words.Clip(nn, 200) : a.S("target")));
     }
 
     /// <summary>The keyboard and the mouse go to whatever is in front: only while that is still the app that was meant.</summary>
