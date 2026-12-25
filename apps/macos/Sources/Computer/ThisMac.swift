@@ -493,7 +493,7 @@ final class ThisMac {
                 if s.secret && !was.secret && row.asker != nil { self?.secret(row) }
             }
         }
-        Self.note(running.compactMap { $0.work?.pid })
+        Self.note(running.compactMap { $0.work?.held })
         awake()
         RunningPanel.shared.look()
     }
@@ -531,7 +531,7 @@ final class ThisMac {
     private func over(_ row: Row) {
         row.standing.over = true
         row.task = nil
-        Self.note(running.compactMap { $0.work?.pid })
+        Self.note(running.compactMap { $0.work?.held })
         awake()
         RunningPanel.shared.look()
         // A command leaves the list by itself; an ended terminal stays until it is closed.
@@ -599,17 +599,21 @@ final class ThisMac {
         p.environment = Vars.clean(ProcessInfo.processInfo.environment, passing: [])
         let out = Pipe(), err = Pipe()
         p.standardOutput = out; p.standardError = err; p.standardInput = FileHandle.nullDevice
-        let seconds = max(1, w.event.io("timeout") ?? 600)
+        let seconds = max(1, w.event.io("timeout") ?? 600), mark = fence.mark
+        // Everything that came of it, not only what was started first.
+        @Sendable func end() { p.terminate(); for x in Proc.family(of: nil, mark: mark) { kill(x, SIGKILL) } }
+        try Leash.shared.take(0, mark)
+        defer { Leash.shared.drop(0, mark) }
         try p.run()
-        let limit = Task { try await Task.sleep(nanoseconds: UInt64(seconds) * 1_000_000_000); p.terminate() }
-        defer { limit.cancel() }
+        let limit = Task { try await Task.sleep(nanoseconds: UInt64(seconds) * 1_000_000_000); end() }
+        defer { limit.cancel(); end() }
         return try await withTaskCancellationHandler {
             let (o, e) = await Task.detached { (out.fileHandleForReading.readDataToEndOfFile(), err.fileHandleForReading.readDataToEndOfFile()) }.value
             p.waitUntilExit()
             if Task.isCancelled { throw CancellationError() }
             guard p.terminationStatus == 0 else { throw Apps.No(what: String(decoding: e.suffix(1000), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines).nilIfBlank ?? "It ended with \(p.terminationStatus).") }
             return String(decoding: o.suffix(200_000), as: UTF8.self).trimmingCharacters(in: .newlines)
-        } onCancel: { p.terminate() }
+        } onCancel: { end() }
     }
 
     // ---------- files on their way ----------
@@ -804,17 +808,17 @@ final class ThisMac {
     }
 
     /// The processes started here, so that a Beetle that was cut off finds and ends them when it starts again.
-    private nonisolated static func note(_ pids: [pid_t]) {
-        let list = pids.compactMap { p in Proc.began(p).map { JSON.of(["pid": Int(p), "at": $0]) } }
-        try? JSON.array(list).data.write(to: children, options: .atomic)
+    private nonisolated static func note(_ held: [Leash.Held]) {
+        try? JSON.array(held.map { .string($0.text) }).data.write(to: children, options: .atomic)
     }
     private static var cleaned = false
     private static func endLeftovers() {
         guard !cleaned else { return }
         cleaned = true
         guard let list = (try? Data(contentsOf: children)).flatMap(JSON.parse)?.array else { return }
-        for x in list { let p = pid_t(x.i("pid")); if p > 1, let at = Proc.began(p), at == x.d("at") { for k in Proc.family(of: p) { kill(k, SIGKILL) } } }
         note([])
+        let left = list.compactMap { Leash.Held(Substring($0.string ?? "")) }
+        Task.detached { Leash.end(left) }
     }
 }
 
@@ -848,6 +852,9 @@ enum Log {
                     if out[id] == nil { order.append(id); out[id] = Line(id: id, at: Date(timeIntervalSince1970: j.d("at") ?? 0), asker: j.s("asker"), askerId: j.s("asker_id"), kind: j.s("kind"), what: j.s("what"), folder: j.so("folder"), how: j.s("how"), note: j.so("note"), exit: j.io("exit")) }
                     else { out[id]!.how = j.s("how"); out[id]!.note = j.so("note") ?? out[id]!.note; out[id]!.exit = j.io("exit") ?? out[id]!.exit }
                 }
+                // Begun by a Beetle that was cut off before it could say how it ended: it ended with it.
+                let since = Proc.began(getpid()) ?? 0
+                for (id, l) in out where l.how == "began" && l.at.timeIntervalSince1970 < since { out[id]!.how = "stopped"; out[id]!.note = l.note ?? "Beetle was closed" }
                 c.resume(returning: order.reversed().prefix(most).compactMap { out[$0] })
             }
         }

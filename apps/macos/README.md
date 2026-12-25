@@ -55,8 +55,10 @@ from before these routes answers 404 and the app shows nothing of it.
 - **Its environment is cleaned**: variables that look like secrets are left out unless the person lists them.
 - **A password prompt is never answered.** When a terminal asks for one, what a silicon types is refused and the
   person is told.
-- **Nothing outlives Beetle.** A small process of its own (`Kit/Leash.swift`) knows of each command before it runs its first
-  line, and ends them all when Beetle is gone, also after a crash or `kill -9`.
+- **Nothing outlives the command or Beetle.** Each fence has a secret mark, which the kernel hands on to all that comes of
+  the command, also to a service that forked away (`Proc.family`): stopping ends all of it. A small process of Beetle's own
+  (`Kit/Leash.swift`) knows of each command before its first line, and ends them all when Beetle is gone, also after a
+  crash or `kill -9`.
 - **Every job is on a tape** (`Kit/Tape.swift`) kept on this Mac. Long output goes to disk; the oldest scrollback
   is dropped. The app names who runs what while it runs, with one "Stop everything".
 

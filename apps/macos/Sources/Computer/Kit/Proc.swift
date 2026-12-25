@@ -5,9 +5,13 @@ import Foundation
 ///
 /// It leads a session of its own, and is answered for by itself, not by Beetle: what the person let
 /// Beetle do (use other apps, see the screen) is not thereby allowed to a command (`disclaim`).
-/// The same mark tells which processes came of it, also ones that left its session to stay behind.
+/// The mark of its fence tells which processes came of it, also ones that left its session to stay behind.
+@_silgen_name("beetle_refuses") private func refuses(_ pid: pid_t, _ name: UnsafePointer<CChar>) -> Int32
+
 final class Proc: @unchecked Sendable {
     let pid: pid_t
+    /// Its fence's.
+    let mark: String
     /// The terminal it talks to, or the end of a pipe its output comes from.
     let out: Int32
     /// Its input, when that is a pipe.
@@ -31,7 +35,8 @@ final class Proc: @unchecked Sendable {
     private static let answers = dlsym(here, "responsibility_get_pid_responsible_for_pid").map { unsafeBitCast($0, to: Answers.self) }
 
     /// `size` gives it a terminal; without one, pipes.
-    init(_ args: [String], env: [String: String], cwd: String, size: (cols: Int, rows: Int)?) throws {
+    init(_ args: [String], env: [String: String], cwd: String, size: (cols: Int, rows: Int)?, mark: String = "") throws {
+        self.mark = mark
         guard getuid() != 0, geteuid() != 0 else { throw Failed(what: "Beetle runs nothing as an administrator.") }
         var isDir: ObjCBool = false
         guard FileManager.default.fileExists(atPath: cwd, isDirectory: &isDir), isDir.boolValue else { throw Failed(what: "There is no folder \(Paths.short(cwd)).") }
@@ -88,7 +93,7 @@ final class Proc: @unchecked Sendable {
         guard rc == 0 else { closeAll(parent); throw Failed(what: "It could not be started: \(String(cString: strerror(rc))).") }
         pid = p
         // It stands still until what ends it, should Beetle go, knows of it.
-        do { try Leash.shared.take(p) } catch { kill(p, SIGKILL); var st: Int32 = 0; waitpid(p, &st, 0); closeAll(parent); throw error }
+        do { try Leash.shared.take(p, mark) } catch { kill(p, SIGKILL); var st: Int32 = 0; waitpid(p, &st, 0); closeAll(parent); throw error }
         kill(p, SIGCONT)
     }
 
@@ -201,21 +206,26 @@ final class Proc: @unchecked Sendable {
     // ---------- the end of it ----------
 
     /// It and everything that came of it, also what moved to a session of its own.
-    var family: [pid_t] { Self.family(of: pid) }
+    var family: [pid_t] { Self.family(of: pid, mark: mark) }
 
-    static func family(of root: pid_t) -> [pid_t] {
+    static func markName(_ mark: String) -> String { "beetle.job.\(mark)" }
+    /// Whether it is in the fence with this mark. (Another app's fence may refuse every name.)
+    static func bears(_ p: pid_t, _ mark: String) -> Bool { !mark.isEmpty && refuses(p, markName(mark)) == 1 && refuses(p, "beetle.none.\(mark)") == 0 }
+
+    /// What came of `root`, and what is in the fence with this mark.
+    static func family(of root: pid_t?, mark: String) -> [pid_t] {
         var pids = [pid_t](repeating: 0, count: 16384)
         let n = Int(proc_listallpids(&pids, Int32(pids.count * MemoryLayout<pid_t>.size)))
-        guard n > 0 else { return [root] }
+        guard n > 0 else { return root.map { [$0] } ?? [] }
         let me = getpid()
         var parents: [pid_t: pid_t] = [:]
-        var out: Set<pid_t> = [root]
+        var out = Set(root.map { [$0] } ?? [])
         for p in pids.prefix(n) where p > 1 && p != me {
             var i = proc_bsdshortinfo()
             let size = Int32(MemoryLayout<proc_bsdshortinfo>.size)
             guard proc_pidinfo(p, PROC_PIDT_SHORTBSDINFO, 0, &i, size) == size, i.pbsi_uid == getuid() else { continue }
             parents[p] = pid_t(i.pbsi_ppid)
-            if getsid(p) == root || answers?(p) == root { out.insert(p) }
+            if root != nil && (getsid(p) == root || answers?(p) == root) || bears(p, mark) { out.insert(p) }
         }
         var more = true
         while more {
@@ -237,7 +247,7 @@ final class Proc: @unchecked Sendable {
     func end(_ known: [pid_t]? = nil) {
         // One that already ended may have given its number to another process: only what is still of this family.
         var all = Set(family)
-        if let known { let now = all; all = now.union(known.filter { getsid($0) == pid || Self.answers?($0) == pid }) }
+        if let known { let now = all; all = now.union(known.filter { getsid($0) == pid || Self.answers?($0) == pid || Self.bears($0, mark) }) }
         for p in all where p != pid || running { kill(p, SIGKILL) }
     }
 }

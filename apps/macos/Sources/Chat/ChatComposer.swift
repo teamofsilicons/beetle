@@ -234,9 +234,10 @@ struct ChatComposer: View {
         .animation(.snappy(duration: 0.22), value: recorder.recording)
         .overlay(alignment: .top) {
             // Over the thread, not pushing it: what "@" or "/" offers, right above the box.
-            if !m.suggestions.isEmpty && !recorder.recording {
-                ChatSuggestionList(m: m, at: $at).alignmentGuide(.top) { $0[.bottom] + 4 }
-                    .transition(.opacity.combined(with: .offset(y: 8)))
+            Color.clear.frame(height: 0).overlay(alignment: .bottom) {
+                if !m.suggestions.isEmpty && !recorder.recording {
+                    ChatSuggestionList(m: m, at: $at).padding(.bottom, 4).transition(.opacity.combined(with: .offset(y: 8)))
+                }
             }
         }
         .animation(.snappy(duration: 0.18), value: m.suggestions.isEmpty)

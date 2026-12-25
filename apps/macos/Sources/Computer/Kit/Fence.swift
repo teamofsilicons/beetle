@@ -16,6 +16,10 @@ struct Fence: Sendable {
     /// A place of its own for temporary files and caches, always writable.
     var work: String
     var mayAutomate = false
+    /// A secret of this one command's. Its fence refuses a service of this name, which changes nothing
+    /// for it, but tells it and everything that comes of it from all else on this Mac (`Proc.bears`):
+    /// a fence is never left, whatever a process does to be forgotten.
+    var mark = UUID().uuidString
 
     static let runner = "/usr/bin/sandbox-exec"
 
@@ -26,6 +30,7 @@ struct Fence: Sendable {
         // An administrator's rights, a job for launchd, another app told to do it: the ways out.
         p.append("(deny authorization-right-obtain)")
         p.append("(deny job-creation)")
+        p.append("(deny mach-lookup (global-name \(Self.quoted(Proc.markName(mark)))))")
         if !mayAutomate { p.append("(deny lsopen)"); p.append("(deny appleevent-send)") }
         let agents = [Paths.home + "/Library/LaunchAgents", "/Library/LaunchAgents", "/Library/LaunchDaemons"]
         // The Keychain's files are read by anything that uses it (git, codesign), and each entry asks the

@@ -35,7 +35,8 @@ struct ContactPart: View {
     @State private var name = ""
 
     var body: some View {
-        Group {
+        // (Not a Group: with nothing in it yet, one would never begin to read.)
+        VStack(spacing: 0) {
             if known {
                 if naming {
                     HStack(spacing: 8) {

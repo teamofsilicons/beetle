@@ -111,7 +111,7 @@ final class Work: Identifiable, @unchecked Sendable {
         if p.folders != nil { vars.merge(LoginShell.caches(real)) { _, new in new } }
         let fence = Fence(closed: place.closed, opened: [place.shellFiles.path], folders: p.folders, work: real)
         let args = [Fence.runner, "-p", fence.profile] + shell.arguments(p.command, files: Paths.real(place.shellFiles.path))
-        let proc = try Proc(args, env: vars, cwd: cwd, size: isTerminal ? (p.cols, p.rows) : nil)
+        let proc = try Proc(args, env: vars, cwd: cwd, size: isTerminal ? (p.cols, p.rows) : nil, mark: fence.mark)
         self.proc = proc
         state.cwd = cwd
         q.async { [self] in
@@ -129,6 +129,8 @@ final class Work: Identifiable, @unchecked Sendable {
     }
 
     var pid: pid_t { proc?.pid ?? 0 }
+    var family: [pid_t] { proc?.family ?? [] }
+    var held: Leash.Held? { proc.map { .init($0.pid, $0.mark) } }
     var standing: Standing { q.sync { state } }
     var lastTyped: Int { q.sync { state.typed } }
 
@@ -146,7 +148,7 @@ final class Work: Identifiable, @unchecked Sendable {
         limit?.cancel()
         // Nothing it started stays behind out of sight.
         proc?.end()
-        if let proc { Leash.shared.drop(proc.pid) }
+        if let proc { Leash.shared.drop(proc.pid, proc.mark) }
         tape.finish()
         state.over = true; state.busy = false; state.waiting = false; state.secret = false
         state.exit = why == nil ? code : nil

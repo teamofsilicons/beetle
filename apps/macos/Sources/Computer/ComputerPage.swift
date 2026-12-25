@@ -105,7 +105,7 @@ private struct LogRow: View {
         VStack(alignment: .leading, spacing: 0) {
             Button { withAnimation(.snappy(duration: 0.2)) { open.toggle() } } label: {
                 HStack(spacing: 10) {
-                    PhIcon(line.how == "refused" ? Ph.prohibit : bad ? Ph.warningCircle : line.kind == "terminal" ? Ph.terminal : Ph.check, size: 15, tint: bad ? Ui.warning : Ui.secondary)
+                    PhIcon(line.how == "refused" ? Ph.prohibit : bad ? Ph.warningCircle : line.kind == "terminal" ? Ph.terminal : line.how == "began" ? Ph.dotsThree : Ph.check, size: 15, tint: bad ? Ui.warning : Ui.secondary)
                     VStack(alignment: .leading, spacing: 0) {
                         Text(verbatim: line.what.components(separatedBy: "\n").first ?? "").type(Txt.small.color(Ui.ink)).lineLimit(1).truncationMode(.middle)
                         Text(verbatim: [line.asker, line.folder.map(Paths.short), said].compactMap { $0 }.joined(separator: " · ")).type(Txt.tiny).lineLimit(1).truncationMode(.middle)
