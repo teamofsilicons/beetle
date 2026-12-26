@@ -233,9 +233,9 @@ async function manageToken(sid) {
   const key = `manage:${sid}`;
   if (!refreshing.has(key)) {
     refreshing.set(key, (async () => {
-      const r = await api(`${A}/v1/oauth/token`, { method: 'POST', form: { grant_type: 'refresh_token', refresh_token: s.manage.refresh_token, client_id: 'silicon-accounts' } });
+      const r = withTokens(await api(`${A}/v1/oauth/token`, { method: 'POST', form: { grant_type: 'refresh_token', refresh_token: s.manage.refresh_token, client_id: 'silicon-accounts' } }), 'access_token');
       if (r.ok) s.manage = { access_token: r.data.access_token, refresh_token: r.data.refresh_token || s.manage.refresh_token, expires_at: Date.now() + (r.data.expires_in || 1800) * 1000 };
-      else if (r.status >= 400 && r.status < 500 && ![404, 408, 409, 425, 429].includes(r.status)) delete s.manage;   // the approval is gone; Beetle asks again (a busy, slow or moved Accounts is not that)
+      else if (isOver(r)) delete s.manage;                     // the approval is gone; Beetle asks again
       else throw new HttpError(503, 'accounts_unavailable', `Silicon Accounts is not answering: ${r.error.message}`);
       save();
     })().finally(() => refreshing.delete(key)));
@@ -331,6 +331,11 @@ export function appRedeem(body) {
 
 const refreshing = new Map();
 
+// Only Silicon Accounts saying so ends a sign-in: `invalid_grant`, its one word for "no longer valid". An Accounts that is
+// away, busy or moved (no answer, 404, 502, 503, another page) leaves everyone signed in.
+const isOver = (r) => r.status >= 400 && r.status < 500 && r.error.code === 'invalid_grant';
+const withTokens = (r, key) => (r.ok && typeof r.data?.[key] !== 'string' ? { ok: false, status: 502, data: null, error: { code: 'bad_answer', message: 'It answered without a token.' } } : r);
+
 async function refresh(sid) {
   const s = sessions[sid];
   if (!s) throw new HttpError(401, 'unauthenticated', 'Sign in again.');
@@ -338,10 +343,10 @@ async function refresh(sid) {
   const work = (async () => {
     let r;
     if (s.mode === 'device') {
-      r = await api(`${A}/v1/oauth/token`, { method: 'POST', form: { grant_type: 'refresh_token', refresh_token: s.tokens.refresh_token, client_id: 'silicon-accounts' } });
+      r = withTokens(await api(`${A}/v1/oauth/token`, { method: 'POST', form: { grant_type: 'refresh_token', refresh_token: s.tokens.refresh_token, client_id: 'silicon-accounts' } }), 'access_token');
       if (r.ok) s.tokens = { access_token: r.data.access_token, refresh_token: r.data.refresh_token || s.tokens.refresh_token, expires_at: Date.now() + (r.data.expires_in || 1800) * 1000 };
     } else {
-      r = await api(`${A}/v1/interface-auth/token`, { method: 'POST', headers: { 'Idempotency-Key': id(12) }, json: { grant_type: 'refresh_token', interface_id: config.interfaceId, client_secret: config.interfaceSecret || undefined, refresh_token: s.tokens.refresh_token } });
+      r = withTokens(await api(`${A}/v1/interface-auth/token`, { method: 'POST', headers: { 'Idempotency-Key': id(12) }, json: { grant_type: 'refresh_token', interface_id: config.interfaceId, client_secret: config.interfaceSecret || undefined, refresh_token: s.tokens.refresh_token } }), 'refresh_token');
       if (r.ok) {
         const apps = {};
         for (const [app, v] of Object.entries(r.data.apps || {})) apps[app] = { access_token: v.access_token };
@@ -349,7 +354,7 @@ async function refresh(sid) {
       }
     }
     if (!r.ok) {
-      if (r.status >= 400 && r.status < 500 && ![404, 408, 409, 425, 429].includes(r.status)) {   // the sign-in itself is gone; a busy, slow or moved Accounts is not that
+      if (isOver(r)) {
         if (sessions[sid] !== s) return;                                                      // they signed in again meanwhile: that one stands
         delete sessions[sid];
         save();

@@ -21,6 +21,7 @@ const accounts = http.createServer(async (req, res) => {
   for await (const chunk of req) raw += chunk;
   const body = raw ? JSON.parse(raw) : {};
   asked.push({ path: req.url, body });
+  if (says.raw) { res.writeHead(says.raw[0], { 'Content-Type': 'text/html' }); return res.end(says.raw[1]); }
   res.writeHead(says.status, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify(says.status === 200 ? { account: says.account, refresh_token: `rt-${asked.length}`, apps: tokens(says.apps) } : { error: { code: 'unavailable', message: 'busy' } }));
 });
@@ -162,4 +163,22 @@ test('a refusal says which of the three it is, in words for a person', async () 
   const old = access.refusal(auth.sessionFor('b'.repeat(48)), 'calc', 'suite_sign_in');
   assert.equal(old.details.state, 'not_asked');
   assert.match(old.message, /^Sign in again/);
+});
+
+test('only Accounts saying a sign-in is no longer valid ends it', async () => {
+  const { sid } = await signIn(all);
+  const no = (code) => JSON.stringify({ error: { code, message: 'x' } });
+  const away = [[404, no('not_found')], [404, no('interface_not_found')], [400, no('invalid_request')], [401, no('invalid_client')], [403, no('forbidden')], [410, 'gone'], [500, ''], [502, '<html>'], [503, no('unavailable')], [200, '<html>back soon</html>']];
+  try {
+    for (const raw of away) {
+      says.raw = raw;
+      await assert.rejects(auth.tokenFor(auth.sessionFor(sid), 'dm', { fresh: true }), { status: 503, code: 'accounts_unavailable' }, `${raw}`);
+      assert.ok(auth.sessionFor(sid), `${raw}`);
+    }
+    says.raw = null;
+    assert.equal(await auth.tokenFor(auth.sessionFor(sid), 'dm', { fresh: true }), 'dm-token', 'it goes on once Accounts is back');
+    says.raw = [401, no('invalid_grant')];
+    await assert.rejects(auth.tokenFor(auth.sessionFor(sid), 'dm', { fresh: true }), { status: 401, code: 'session_expired' });
+    assert.equal(auth.sessionFor(sid), null);
+  } finally { says.raw = null; }
 });
