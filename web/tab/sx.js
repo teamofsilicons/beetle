@@ -2,7 +2,7 @@
 //
 //   <sx-card heading="Trip"><sx-button icon="car" sends="Leaving now">Leaving now</sx-button></sx-card>
 //
-// Each looks as it does in Silicon UI's registry (web/vendor/silicon-ui/styles.js) and takes the
+// Each looks as it does in Silicon UI (web/vendor/silicon-ui/styles.js, from its npm package) and takes the
 // chat's own colours, so a theme recolours them too. `beetle-interface components` lists them with an
 // example of each (server/interface-components.js). What a person sets fires `change`, with the value
 // in event.detail, and with store="key" it is kept in the interface's shared storage by itself.
@@ -19,16 +19,20 @@
   const BASE = sheet(`:host {
     --background: var(--bg); --surface: var(--bg); --surface-raised: var(--bg); --surface-muted: var(--panel-2);
     --foreground: var(--text); --text-secondary: var(--muted); --text-muted: var(--faint);
-    --border: var(--line); --border-strong: var(--line-strong);
+    --border: var(--line); --border-strong: var(--line-strong); --border-subtle: color-mix(in oklab, var(--line) 60%, var(--bg));
+    --surface-pressed: color-mix(in oklab, var(--foreground) 7%, var(--surface-muted)); --primary-foreground: var(--accent-text);
     --control-on: var(--accent); --control-on-subtle: var(--accent-subtle); --control-fill: var(--accent); --control-glyph: var(--accent-foreground);
     ${STYLES.tokens || ''}
+    /* Beetle's own rules: the chat's typeface, and faces as squircles like everyone's in the chat. */
+    --font-body: var(--font); --font-display: var(--font); --avatar-radius: 50%; --avatar-corner-shape: var(--corner-shape);
     display: block; min-width: 0; color: var(--foreground); font-size: var(--text-sm); line-height: var(--leading-body);
   }
   :host([hidden]) { display: none !important; }
-  *, ::before, ::after { box-sizing: border-box; corner-shape: var(--corner-shape); }
+  *, ::before, ::after { box-sizing: border-box; corner-shape: var(--corner-shape); font-variation-settings: inherit !important; } /* \`font:\` would reset how round Allo is */
   [hidden] { display: none !important; }
   button, input, select, textarea { font: inherit; margin: 0; }
-  :focus-visible { outline: 2px solid color-mix(in oklab, var(--accent) 60%, transparent); outline-offset: 2px; }
+  /* The parts leave the keyboard's ring to this, as Silicon UI does: hence !important. A field shows it with its border. */
+  :focus-visible:not(input:not([type="range"]), textarea, dialog) { outline: 2px solid color-mix(in oklab, var(--accent) 60%, transparent) !important; outline-offset: var(--focus-outline-offset, 2px) !important; }
   .sx-i { flex: none; font: normal 18px/1 Phosphor; } .sx-i.fill { font-family: Phosphor-Fill; }`);
 
   // One under another, they keep apart by themselves; in a flex or grid of the silicon's own, its gap does it.
@@ -153,9 +157,7 @@
     'sx-button': class extends Part {
       static css = ['button'];
       static own = `:host { display: inline-block; } .button { width: 100%; transition-property: color, background, border-color, opacity, box-shadow, transform; }
-        .button:active:not(:disabled) { transform: scale(.98); } .primary { color: var(--accent-text); background: var(--primary); border-color: var(--primary); }
-        .soft { color: var(--foreground); background: var(--surface-muted); border-color: transparent; } .only { padding-inline: 0; aspect-ratio: 1; } .words { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-        @media (hover: hover) { .soft:hover:not(:disabled) { background: color-mix(in oklab, var(--foreground) 7%, var(--surface-muted)); } }`;
+        .button:active:not(:disabled) { transform: scale(.98); } .only { padding-inline: 0; aspect-ratio: 1; } .words { min-width: 0; overflow: hidden; text-overflow: ellipsis; }`;
       static observedAttributes = ['kind', 'size', 'icon', 'disabled', 'loading', 'aria-label'];
       make(root) {
         const r = this.refs;
@@ -310,7 +312,7 @@
       static css = ['switch'];
       static observedAttributes = ['disabled', 'checked', 'text'];
       static own = `.switch { width: 100%; text-align: left; } .copy { flex: 1; min-width: 0; } .text { color: var(--text-muted); font-size: var(--text-xs); }
-        .thumb { transition: transform var(--duration-spring) var(--ease-spring); } .switch[data-state="checked"] .thumb { transform: translateX(18px); }`;
+        .thumb { transition: transform var(--duration-spring) var(--ease-spring); } .switch[data-state="checked"] .thumb { transform: translateX(16px); }`;
       make(root) {
         const r = this.refs;
         r.text = el('div', { class: 'text' });
@@ -432,13 +434,19 @@
     'sx-badge': class extends Part {
       static css = ['badge'];
       static observedAttributes = ['tone', 'icon', 'size'];
-      static own = ':host { display: inline-flex; vertical-align: middle; }';
+      // Silicon UI's four states, in the chat's own colours, so a theme and a dark page recolour them.
+      static own = `:host { display: inline-flex; vertical-align: middle;
+          --tone-neutral: color-mix(in oklab, var(--foreground) 65%, var(--surface)); --tone-neutral-ink: color-mix(in oklab, var(--foreground) 87%, var(--surface)); --tone-neutral-tint: color-mix(in oklab, var(--foreground) 8%, transparent);
+          ${Object.entries({ green: 'success', blue: 'accent', amber: 'warning', coral: 'danger' }).map(([tone, from]) => `--tone-${tone}: var(--${from}); --tone-${tone}-ink: color-mix(in oklab, var(--${from}) 85%, var(--foreground)); --tone-${tone}-tint: color-mix(in oklab, var(--${from}) 13%, transparent);`).join('\n          ')} }
+        .icon .sx-i { font-size: var(--i); }`;
       make(root) { const r = this.refs; r.icon = el('span', { class: 'icon' }); r.box = el('span', {}, el('span', { class: 'content' }, r.icon, el('span', { class: 'text' }, el('slot')))); root.append(r.box); }
       draw() {
         const r = this.refs;
-        r.box.className = `badge ${this.attr('size') === 'sm' ? 'sm' : 'md'} ${['success', 'info', 'warning', 'danger'].includes(this.attr('tone')) ? this.attr('tone') : 'neutral'}`;
+        r.box.className = `badge ${this.attr('size') === 'sm' ? 'sm' : 'md'}`;
+        r.box.dataset.tone = ['success', 'info', 'warning', 'danger'].includes(this.attr('tone')) ? this.attr('tone') : 'neutral';
+        r.box.toggleAttribute('data-icon', !!this.attr('icon'));
         r.icon.hidden = !this.attr('icon');
-        r.icon.replaceChildren(...(this.attr('icon') ? [icon(this.attr('icon'), { size: 13 })] : []));
+        r.icon.replaceChildren(...(this.attr('icon') ? [icon(this.attr('icon'))] : []));
       }
     },
 
@@ -525,7 +533,7 @@
     },
   };
   PARTS['sx-textarea'] = class extends PARTS['sx-input'] {
-    static css = ['input', 'textarea'];
+    static css = ['textarea'];
     static tag = 'textarea';
     static observedAttributes = [...ON, 'label', 'placeholder', 'hint', 'error', 'maxlength', 'rows'];
     static own = '.control { min-height: 76px; field-sizing: content; }';
@@ -546,7 +554,7 @@
     if (!node || !was || !was.width || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const to = node.getBoundingClientRect();
     if (!to.width || (was.left === to.left && was.width === to.width)) return;
-    node.animate([{ transform: `translateX(${was.left - to.left + (was.width - to.width) / 2}px) scaleX(${was.width / to.width})` }, { transform: 'none' }], { duration: 240, easing: 'cubic-bezier(.22, 1, .36, 1)' });
+    node.animate([{ transform: `translateX(${was.left - to.left + (was.width - to.width) / 2}px) scaleX(${was.width / to.width})` }, { transform: 'none' }], { duration: 160, easing: 'cubic-bezier(.22, 1, .36, 1)' });
   }
 
   for (const [name, part] of Object.entries(PARTS)) if (!customElements.get(name)) customElements.define(name, part);

@@ -27,10 +27,10 @@ node --test test/suite.test.js test/suite-proxy.test.js
 
 ## Silicon UI's parts
 
-Writes `web/vendor/silicon-ui/styles.js`:
+Writes `web/vendor/silicon-ui/styles.js` from the npm package `@teamofsilicons/silicon-ui`. For a newer version, change the number in `silicon-ui/package.json` and run:
 
 ```bash
-node tools/silicon-ui/build.mjs PATH_TO_SILICON_UI
+node tools/silicon-ui/build.mjs
 ```
 
 ## Things that surprise people
