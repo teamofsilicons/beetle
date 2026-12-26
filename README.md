@@ -258,8 +258,9 @@ All settings are environment variables.
 ## Build the clients
 
 The native clients are part of this repository. Build instructions and the generated-output
-policy are in [`apps/README.md`](apps/README.md). Every pull request also builds the Android,
-iOS, macOS and Windows targets in GitHub Actions without signing or publishing them.
+policy are in [`apps/README.md`](apps/README.md). GitHub Actions
+builds an app, without signing or publishing it, when a pull request changes its code, or when
+someone starts the build by hand. The server's tests run on every pull request.
 
 ## Signing in
 
