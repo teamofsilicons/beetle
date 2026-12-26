@@ -12,7 +12,7 @@ import * as sup from './supervisor.js';
 import { safe } from './records.js';
 import * as media from './media.js';
 import * as mutes from './mutes.js';
-import { bad, notFound, now, readJson, writeJson } from './util.js';
+import { bad, notFound, now, readJson, realPhoto, writeJson } from './util.js';
 
 const dir = path.join(config.dataDir, 'rail');
 const fileOf = (carbon) => path.join(dir, `${safe(carbon)}.json`);
@@ -522,7 +522,7 @@ function chatItem(session, rec, conv) {
     key: `c:${rec.cid}`, kind, href: `#/c/${encodeURIComponent(rec.cid)}`, cid: rec.cid,
     title: called || rec.title || peer?.name || rec.cid,
     id: group ? rec.cid : peer?.id || rec.cid, uuid: group ? null : peer?.uuid || null,
-    pfp: group ? media.picture(conv?.group ? pictureOf(conv) : rec.picture) : peer?.pfp || null,
+    pfp: group ? media.picture(conv?.group ? pictureOf(conv) : rec.picture) : realPhoto(peer?.pfp),
     handle: null, role: null, stage: null, state: null,
     last, unread: Number(conv?.unread_count) || 0,
     at: last?.at || rec.at || conv?.updated_at || conv?.created_at || rec.added_at || null,
@@ -593,7 +593,7 @@ export function people(session) {
     out.push(...shapeOf(c, session).others);
     on.delete(c.id);
   }
-  for (const r of on.values()) if (r.kind !== 'group' && r.peer) out.push({ id: r.peer.id, display_name: r.peer.name, uuid: r.peer.uuid, pfp_url: r.peer.pfp, type: r.peer.kind });
+  for (const r of on.values()) if (r.kind !== 'group' && r.peer) out.push({ id: r.peer.id, display_name: r.peer.name, uuid: r.peer.uuid, pfp_url: realPhoto(r.peer.pfp), type: r.peer.kind });
   return out;
 }
 

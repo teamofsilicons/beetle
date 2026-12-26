@@ -83,6 +83,8 @@ Some need the silicon runtime on the machine (`silicon-apps install silicon --ye
 
 All settings are environment variables, read in `config.js`; [the main README](../README.md#settings) lists them. Most addresses of other services
 are in `config.js` too. Briefcase's is in `briefcase.js`, Write's and Calc's in `suite.js`, Ting's in `supervisor.js` and omni's list of models in `omni.js`.
+Beetle calls the other apps at `backend.<app>.teamofsilicons.com`; `<app>.teamofsilicons.com` is the website a person opens. Links saved before
+26 December 2026 name the old addresses: `linkNow` in `../web/open/links.js` reads them as the new ones.
 
 ## Where data is kept
 

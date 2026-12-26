@@ -35,13 +35,15 @@ export const config = {
   interpreter: env.BEETLE_INTERPRETER
     || firstExisting(path.join(home, '.apps', 'installed', 'silicon', 'bin', 'silicon-interpreter')),
 
+  // An app's website (<app>.teamofsilicons.com) is for a link someone opens; its backend (backend.<app>…) is what Beetle calls.
   accountsUrl: (env.ACCOUNTS_URL || 'https://accounts.teamofsilicons.com').replace(/\/$/, ''),
-  appsUrl: (env.SILICON_APPS_URL || 'https://apps.teamofsilicons.com').replace(/\/$/, ''),
+  accountsApiUrl: (env.ACCOUNTS_API_URL || env.ACCOUNTS_URL || 'https://backend.accounts.teamofsilicons.com').replace(/\/$/, ''),
+  appsUrl: (env.SILICON_APPS_URL || 'https://backend.apps.teamofsilicons.com').replace(/\/$/, ''),
   starterUrl: (env.STARTER_API_URL || 'https://backend.starter.teamofsilicons.com').replace(/\/$/, ''),
   ringUrl: (env.RING_URL || 'https://ring.teamofsilicons.com').replace(/\/$/, ''),
   ringApiUrl: (env.RING_API_URL || 'https://backend.ring.teamofsilicons.com').replace(/\/$/, ''),
   dmUrl: (env.DM_URL || 'https://dm.teamofsilicons.com').replace(/\/$/, ''),
-  dmApiUrl: (env.DM_API_URL || 'https://api.dm.teamofsilicons.com/api/v1').replace(/\/$/, ''),
+  dmApiUrl: (env.DM_API_URL || 'https://backend.dm.teamofsilicons.com/api/v1').replace(/\/$/, ''),
   streamWatchUrl: 'https://stream.teamofsilicons.com/streams/',
 
   // Signing in requires a registered Silicon Interface (developers.teamofsilicons.com/interfaces).

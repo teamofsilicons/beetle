@@ -4,7 +4,7 @@ import { config } from './config.js';
 import { tokenFor, canManage } from './auth.js';
 import { HttpError, api, bad, id } from './util.js';
 
-const A = config.accountsUrl;
+const A = config.accountsApiUrl;
 
 // The custodian routes. A first-party sign-in uses /v1/me/silicons. A registered Interface holds
 // app tokens, which those routes refuse, so it uses the same shapes under /v1/interface-accounts.
