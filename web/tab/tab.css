@@ -51,8 +51,8 @@ html:not(.bt-on) body { visibility: hidden; }
   --radius-overlay: 12px;
   --radius-full: 999px;
   --corner-shape: squircle;
-  --duration-fast: 160ms;
-  --duration-standard: 240ms;
+  --duration-fast: 80ms;
+  --duration-standard: 160ms;
   --ease-standard: cubic-bezier(.22, 1, .36, 1);
   --ease-enter: cubic-bezier(.16, 1, .3, 1);
 
