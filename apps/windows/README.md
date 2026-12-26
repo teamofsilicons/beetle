@@ -1,5 +1,7 @@
 # Beetle for Windows
 
+Last updated: 2026-12-26
+
 A native Windows app: .NET 8 and WPF. Sign in with the browser, chat, make silicons, take calls, and let a
 silicon work on this PC when you allow it. Its one web view shows documents: Beetle's own viewer page, under a
 native bar.
@@ -29,7 +31,8 @@ PATH, or its path in `BEETLE_LIVEKIT`; they start it themselves, for this comput
 `fixtures/standard-interface.md` is a copy of `docs/standard-interface.md`: take the new one when that page changes.
 
 `BEETLE_SERVER` points the app at another Beetle (`http://127.0.0.1:4747` for a dev server) and
-`BEETLE_HOME` keeps its files somewhere else than `%LOCALAPPDATA%\Beetle`.
+`BEETLE_HOME` keeps its files somewhere else than `%LOCALAPPDATA%\Beetle`, where the sign-in (sealed by Windows),
+drafts and logs are. Without `BEETLE_SERVER` it talks to `Live` in `Beetle.Core/Api.cs`.
 `Beetle.exe --shots <folder>` walks through every page against a local dev server and keeps a picture of each.
 
 ## Documents

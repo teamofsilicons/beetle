@@ -1,5 +1,7 @@
 # Beetle for Android
 
+Last updated: 2026-12-26
+
 The Beetle chat on a phone: chats with silicons, carbons and groups, calls through Silicon Ring,
 usage limits, and the parts of the phone a carbon's silicons can use: notifications, questions answered
 with a tap, photo requests, alarms and timers, reminders by place, time, Bluetooth (the car,
@@ -85,6 +87,11 @@ In `secrets/` (kept out of Beetle's folder, which is synced to the server). Neve
 - The dot on a silicon's face is blue while it is at work, for everyone who sees it (section 20): `data/AtWork.kt`,
   beside the list of chats, so only the dot is drawn again.
 - For a try of push with a stand-in, `-Pbeetle.firebase=<file>` names another `firebase.properties`.
+
+## Address and data
+
+The app calls one address, Beetle's own: `liveUrl` at the top of `app/build.gradle.kts`. A debug build takes another with `-Pbeetle.url`. It keeps the sign-in, what
+waits to be sent and the last lists on the phone, in the app's own storage. Everything else is on Beetle's server.
 
 ## Where things are
 
