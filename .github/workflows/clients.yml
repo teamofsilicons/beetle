@@ -11,9 +11,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # a test reads the texts the first silicons were made with from git
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Fetch the silicon runtime, to run silicons with stand-in models
+        # Put where silicon-apps puts it, which is where Beetle looks. A newer one: change both the version and the checksum.
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/silicon.tar.gz" https://github.com/teamofsilicons/silicon-stemcell/releases/download/v8.0.8/silicon-x86_64-unknown-linux-gnu.tar.gz
+          echo "d9186968fdbc3d21b896883958a42e3d6cc5f4e91f816da1cf69679cb7d6531f  $RUNNER_TEMP/silicon.tar.gz" | sha256sum --check
+          mkdir -p ~/.apps/installed/silicon
+          tar -xzf "$RUNNER_TEMP/silicon.tar.gz" -C ~/.apps/installed/silicon bin/silicon-interpreter
       - name: Test Beetle
         run: node --test test/*.test.js
 

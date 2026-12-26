@@ -1,6 +1,7 @@
 // What every new silicon starts with, as this Beetle's owners edit it: who may, who gets it, what a
 // release does to it, and what happens to the silicons that are here already. Through Beetle's own
-// routes, in dev mode, on a copy of bases/ and genes/ so a "release" can change them.
+// routes, in dev mode, on a copy of bases/ and genes/ so a "release" can change them. The interpreter is the
+// one installed here, with no stand-in for it: some silicons run, and have to be left running.
 import { test, before, after, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -16,9 +17,6 @@ const COOKIE = { owner: 'a'.repeat(48), other: 'b'.repeat(48) };
 let beetle, config, sandbox, sup, compose, records, defaults;
 before(async () => {
   Object.assign(process.env, { BEETLE_DATA: data, BEETLE_DEV: '1', BEETLE_FAKE_OMNI: '1', BEETLE_PORT: '0', BEETLE_BIND: '127.0.0.1', SILICON_HOME: data });
-  const real = path.join(os.homedir(), '.apps/installed/silicon/bin/silicon-interpreter');      // or a stand-in that accepts any file
-  process.env.BEETLE_INTERPRETER = fs.existsSync(real) ? real : path.join(data, 'check.py');
-  if (!fs.existsSync(real)) fs.writeFileSync(process.env.BEETLE_INTERPRETER, 'print("3 isis, 2 apps")');
   const person = (id) => ({ account: { id, kind: 'carbon', uuid: `00000000-0000-4000-8000-0000000000${id === 'c:ana' ? 'aa' : 'bb'}`, display_name: id }, mode: 'interface', tokens: {}, created_at: '2026-12-01T00:00:00Z' });
   fs.writeFileSync(path.join(data, 'sessions.json'), JSON.stringify({ [COOKIE.owner]: person('c:ana'), [COOKIE.other]: person('c:bo') }));
   for (const d of ['bases', 'genes']) fs.cpSync(path.join(root, d), path.join(data, 'ships', d), { recursive: true });
