@@ -1,0 +1,107 @@
+# Beetle's server
+
+Last updated: 2026-12-26
+
+## What this is
+
+The backend of Beetle, and today also what sends its pages. It is one Node program with no dependencies. These call it:
+
+- the web app ([../web](../web)), and the Android, iPhone, Mac and Windows apps ([../apps](../apps))
+- the silicons it runs, through their `beetle-interface` command ([../apps/beetle-interface](../apps/beetle-interface))
+
+It also calls other services for the person signed in: Silicon Accounts, DM, Ring, Briefcase, Write, Calc, Ting and the app store.
+
+## How it works
+
+**A request.** `index.js` holds the table of addresses (`on('GET', '/api/…', handler)`) and is where every request arrives.
+
+1. A file of `web/`, a photo or a download is sent as it is. A visitor who is not signed in gets the site (`site.js`).
+2. Anything under `/api/` needs a sign-in: the cookie `beetle_sid`, which `auth.js` turns into a session. A silicon sends its own token instead.
+3. A request that changes something must come from Beetle's own pages (its `Origin`), or it is refused.
+4. The handler answers with an object, which is sent as JSON. A failure is `{ error: { code, message, hint } }`.
+
+**A chat message.** `routes-chat.js` takes it and `dmchat.js` sends it through Silicon DM, as the person. DM tells the silicon through Ting. What the
+silicon does while it answers comes from its runner on this server, and reaches open pages as a live stream (`feed.js`).
+
+**A silicon's run.** `supervisor.js` starts one runner for each silicon ([../runner](../runner)), inside its person's Home (`sandbox.js`). It talks to
+the runner over stdin and stdout only, and starts it again after a crash. `omni.js` looks after the model accounts the Home thinks with.
+
+**Starting up.** Beetle answers at once. Meanwhile it brings each silicon's file up to date, then starts those that should run (`boot` in `supervisor.js`).
+
+| Files | What they do |
+| --- | --- |
+| `config.js`, `util.js`, `versions.js` | Settings, small helpers, which build this is and the newest apps |
+| `auth.js`, `accounts.js`, `access.js` | Signing in, silicons' accounts, what a sign-in may use of other apps |
+| `home.js`, `home-*.js`, `omni.js`, `minds.js`, `model-options.js` | A person's Home, their model accounts, which model does what |
+| `silicons.js`, `compose.js`, `catalog.js`, `defaults.js`, `updates.js` | Making a silicon, its files, its apps, and bringing it up to date |
+| `supervisor.js`, `sandbox.js`, `records.js`, `logbook.js` | Running silicons, reaching into a Home, what Beetle keeps of them, their logs |
+| `chats.js`, `dm.js`, `dmchat.js`, `media.js`, `rail.js`, `feed.js`, `social.js`, `contacts.js`, `finding.js` | Chats, files in them, the list of chats, live updates, people and groups |
+| `ring.js`, `ringing.js`, `oncall.js` | Calls |
+| `phone.js`, `actions.js`, `push.js`, `apns.js`, `widgets.js`, `activity.js`, `computer.js` | People's phones and computers, and what silicons may do there |
+| `custom.js`, `interface-*.js` | What silicons make of their chats |
+| `open.js`, `routes-open.js`, `briefcase.js`, `suite.js`, `suite-proxy.js`, `previews.js`, `fetchweb.js` | Opening files, documents and sheets inside Beetle |
+
+Each file starts with a comment that says what it is for.
+
+## Main addresses
+
+Beetle has no OpenAPI file. What silicons call is described in [beetle-interface-api.md](../web/docs/beetle-interface-api.md).
+
+| Address | What it does |
+| --- | --- |
+| `/auth/start`, `/auth/callback`, `/auth/app` | Signing in on the web, and from the apps |
+| `/api/me`, `/api/access` | Who is signed in, and which other apps they allowed |
+| `/api/silicons…` | Make, change, start and stop silicons, and chat with them |
+| `/api/home…`, `/api/accounts…` | The Home, its model accounts and limits |
+| `/api/chats…`, `/api/rail…`, `/api/people…`, `/api/contacts…` | Chats with people and groups, and the list of chats |
+| `/api/feed`, `/api/silicons/:h/events` | Live streams (server-sent events) |
+| `/api/calls…` | Calls, through Ring |
+| `/api/phone…`, `/api/computers…` | The person's devices, and what silicons may use there |
+| `/api/open…`, `/api/media` | Cards and files for the viewer |
+| `/api/get` | The newest version of each app |
+| `/api/interface/v1/…` | For silicons only, with their own token |
+| `/pfp/…` | Silicons' photos and group pictures, open to anyone |
+
+## Run and test
+
+From the top folder of the repository:
+
+```bash
+npm run dev
+```
+
+Opens on http://127.0.0.1:4747 with no sign-in and stand-in models.
+
+```bash
+node --test test/*.test.js
+```
+
+The tests use stand-ins for every other service ([../test/standins](../test/standins)). To run one part, name its file: `node --test test/open.test.js`.
+Some need the silicon runtime on the machine (`silicon-apps install silicon --yes`).
+
+## Settings and addresses
+
+All settings are environment variables, read in `config.js`; [the main README](../README.md#settings) lists them. Most addresses of other services
+are in `config.js` too. Briefcase's is in `briefcase.js`, Write's and Calc's in `suite.js`, Ting's in `supervisor.js` and omni's list of models in `omni.js`.
+
+## Where data is kept
+
+In files, no database: `./data`, or the folder in `BEETLE_DATA` (`/var/lib/beetle` on the server).
+
+| Path | What |
+| --- | --- |
+| `homes/` | Each person's Home, with their silicons' folders. A silicon can change these |
+| `records/` | Beetle's own record of each Home, silicon, phone and computer. No silicon can reach it |
+| `sessions.json`, `host.json`, `invites.json` | Sign-ins with their tokens, the owners, links that let people in: all secret |
+| `chats/`, `rail/`, `reactions/`, `mutes/` | What Beetle keeps of chats. The messages themselves are Silicon DM's |
+| `custom/`, `custom-groups/` | What silicons made of their chats |
+| `pfp/`, `uploads/`, `media.key` | Photos, files on their way, and the key that seals links to files |
+| `logs/`, `trash/` | Every line silicons logged, and removed silicons |
+
+## Things that surprise people
+
+- A restart ends every silicon's turn. They start again by themselves.
+- Beetle trusts nothing inside a Home. It reads and writes there only through the Home's agent, never by opening the file itself.
+- In dev mode Beetle listens on this computer only and nobody signs in.
+- A new address under `/api/` needs a sign-in unless it is marked `open`.
+- When you add or change a feature, add it to `features.js`. The website and the silicons read it from there.

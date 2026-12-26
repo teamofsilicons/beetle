@@ -1,5 +1,7 @@
 # Beetle for Mac
 
+Last updated: 2026-12-26
+
 A native Mac app (SwiftUI and AppKit, macOS 14 and later). No web view draws the interface; the only
 pages it shows are files and links that Beetle opens natively everywhere.
 
@@ -28,7 +30,7 @@ open -n Beetle.app --args -beetle_url http://localhost:4790 -beetle_open beetle:
 `-beetle_no_mic 1` keeps calls away from this Mac's microphone and `-beetle_fake_camera 1` from its camera: a
 picture that moves stands in for it, and the log (category `calls`) says how many run. `-beetle_camera_trouble
 refused|none|busy|unplugged` is what a real one can fail with. None of these are in release builds. Calls with
-other people need Silicon Ring; `.claude/dev/fakering.mjs` in the repository stands in for it.
+other people need Silicon Ring; `tools/dev/fakering.mjs` in the repository stands in for it.
 `-beetle_widget_pictures <folder>` draws every widget there as pictures, in each size, light and dark.
 
 ## Where things are
@@ -46,6 +48,15 @@ other people need Silicon Ring; `.claude/dev/fakering.mjs` in the repository sta
 
 Fonts, icons, sounds and the smallest pure files come from `../ios` by reference (`project.yml`). The rest
 that is shared with the iPhone was copied and shaped for the Mac.
+
+## Address and data
+
+The app calls one address, Beetle's own: `BEETLE_URL` in `project.yml`, read in `Sources/Core/Session.swift`. The sign-in is in the Keychain. Drafts, files on their way,
+logs and the records of what silicons ran are in `~/Library/Application Support/Beetle`.
+
+## A new version
+
+`tools/release VERSION BUILD` builds, signs and checks the app with Apple, and puts it in `web/macos`. Its first lines say what it needs.
 
 ## Notifications: one place makes the sound
 

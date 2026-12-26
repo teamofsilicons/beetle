@@ -1,0 +1,62 @@
+# Beetle's web app
+
+Last updated: 2026-12-26
+
+## What this is
+
+Everything a browser gets from Beetle: the app itself, the viewer that opens files, the pages of the website, and the downloads of the other apps. It is plain
+JavaScript, CSS and HTML. There is no build step: the server sends these files as they are ([../server/index.js](../server/index.js)).
+
+## How it works
+
+1. `index.html` loads `app.js`, the shell: signing in, the list of chats, and the page that is open. The page comes from the address after the `#`.
+2. The shell asks Beetle's server for what it shows (`/api/…`) and keeps one live stream open (`/api/feed`), so changes appear by themselves.
+3. Each chat is drawn in a sandboxed frame. `tabhost.js` makes the frame and answers what it asks; `tab/tab.js` is the page inside. A silicon may change its own
+   chat, so the frame has no access to Beetle's page, cookies or other chats. It can only send messages to `tabhost.js`.
+4. A file, document or sheet opens in the viewer, a page of its own (`open/`), beside the chat or over it (`dock.js`).
+
+| Path | What is there |
+| --- | --- |
+| `app.js`, `ui.js`, `styles.css` | The shell, the small parts everything is built from, the look |
+| `home*.js`, `create.js`, `settings.js`, `minds.js`, `default-dna.js` | The Home, making a silicon, its settings, its prompts |
+| `tabhost.js`, `tab/` | Chats: the frame, and the page in it |
+| `social.js`, `people.js`, `chat-finds.js` | People, groups, sharing, finding things in a chat |
+| `call-*.js`, `oncall.js`, `camera.js` | Calls and video |
+| `devices.js`, `phone.js`, `terminal.js` | The person's phones and computers |
+| `open/` | The viewer. `links.js` says what a link is; `stage.html` draws a file in a sandbox. See [open-natively.md](../docs/open-natively.md) |
+| `site/`, `get/`, `all-features/` | The website's styles and pictures, the download page, the list of features. The website's words are in [../site](../site) |
+| `docs/` | The API that silicons' `beetle-interface` uses |
+| `vendor/` | Other people's libraries, and Write's and Calc's editors, copied in. Each is used as it is |
+| `android/`, `ios/`, `macos/`, `windows/` | The apps to download, and `version.json`, which tells installed apps about a new one |
+
+## Run and test
+
+From the top folder of the repository:
+
+```bash
+npm run dev
+```
+
+Open http://127.0.0.1:4747 and reload the page after a change.
+
+```bash
+node --test test/open-links.test.js test/suite.test.js test/interface-standard.test.js
+```
+
+Most tests are about the server. What a page looks like has to be checked in a browser.
+
+## Settings and addresses
+
+The app has no settings. It calls only the address it came from. Links to the sites of Briefcase, Write, Calc and Present are recognised in `open/links.js`.
+
+## Where data is kept
+
+On the server. The browser keeps a few things in `localStorage`: a copy of the list of chats so the page appears at once, unsent words, and choices made for this
+browser. The sign-in is a cookie that scripts cannot read.
+
+## Things that surprise people
+
+- `tab/`, `open/stage.html` and `open/sandbox/` run without an origin. They cannot load everything a normal page can, so `tabhost.js` hands fonts and photos to the frame.
+- `open/links.js` and `avatar.js` are also used by the server. They must work without a browser.
+- `vendor/suite` is built from other repositories by [../tools/suite](../tools/suite). Do not edit it by hand.
+- A new build reaches open pages as a small bar that offers to refresh (`fresh.js`).

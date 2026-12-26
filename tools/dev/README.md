@@ -1,4 +1,6 @@
-# Tools for working on Beetle
+# Stand-ins for trying Beetle
+
+Last updated: 2026-12-26
 
 Nothing here ships. The people, chats and tokens in these files are made up.
 

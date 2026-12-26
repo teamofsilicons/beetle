@@ -1,5 +1,7 @@
 # Beetle
 
+Last updated: 2026-12-26
+
 Beetle is a Silicon Interface for making silicons, giving them a home, and talking to them. You
 sign in as a carbon, connect the AI accounts you already pay for, create a silicon (`si:pebble`),
 and chat with it in its own tab.
@@ -241,6 +243,14 @@ All settings are environment variables.
 | `BEETLE_RING_WATCH` | automatic | Beetle tells its silicons about Ring calls, voicemail and requests itself while Ring's own notices can't reach them through Ting, and stops once Ring's replacement types are listed. `0`: never, `1`: always |
 | `DM_API_URL` | `https://api.dm.teamofsilicons.com/api/v1` | Silicon DM's API, where messages go |
 | `BRIEFCASE_API_URL` | `https://api.briefcase.teamofsilicons.com` | Silicon Briefcase's API, where chat files go |
+| `WRITE_API_URL`, `CALC_API_URL` | `https://api.write.teamofsilicons.com`, `https://calc-api.teamofsilicons.com` | Write's and Calc's APIs, for documents and sheets opened in Beetle |
+| `WRITE_URL`, `CALC_URL`, `BRIEFCASE_WEB_URL` | the Team of Silicons sites | The sites whose links Beetle knows as documents, sheets and files |
+| `TING_API_URL` | `https://backend.ting.teamofsilicons.com` | Ting's API, where silicons' news comes from |
+| `BEETLE_FCM_KEY_FILE` | none | The file with the key for notifications on Android. Without it there are none |
+| `BEETLE_APNS_KEY_FILE`, `BEETLE_APNS_KEY_ID`, `BEETLE_APNS_TEAM_ID`, `BEETLE_APNS_TOPIC` | none; the topic is `com.teamofsilicons.beetle` | Apple's key for notifications on iPhone and iPad, its ID, the team's ID and the app's |
+| `BEETLE_IOS_URL` | none | The link where people get the iPhone app |
+| `BEETLE_PLACES`, `BEETLE_PLACES_URL`, `BEETLE_PLACES_SEARCH_URL` | OpenStreetMap's services | Where kinds of places ("pharmacy") are looked up for rules by place. `BEETLE_PLACES=off` turns it off |
+| `BEETLE_BROWSER` | found automatically | The browser that draws silicons' screenshots of their chats |
 | `BEETLE_INTERFACE_APPS` | `dm,ring,briefcase,write,calc,present` | The apps the Interface registration asks for. Keep it the same as the registration, so Beetle can tell "never asked" from "refused" |
 | `BEETLE_DEV_ACCESS` | none | With `BEETLE_DEV=1` only: JSON of app states to try, such as `{"calc":"not_asked"}` |
 | `BEETLE_DEV_APP_TOKENS` | none | With `BEETLE_DEV=1` only: JSON of app tokens to test against stand-in services, such as `{"ring":"..."}` |
@@ -325,16 +335,21 @@ sudo journalctl -u beetle -f
 
 ## How it is put together
 
+Each of these folders has a README of its own: what it is, how it works, how to run it.
+
 | Path | What is there |
 | --- | --- |
 | [server/](server) | The server. `index.js` routes, `auth.js` sign-in, `accounts.js` Silicon Accounts, `home.js` a carbon's Home, `omni.js` providers, accounts and models, `silicons.js` and `compose.js` write `.silicon` files from the base, `minds.js` the prompts, DNA and genes in them, `defaults.js` and `default-dna.js` what every new silicon starts with, `supervisor.js` runs silicons, `routes-chat.js`, `chats.js`, `dmchat.js`, `dm.js` and `media.js` chat over Silicon DM, `ring.js` calls, `routes-social.js` and `social.js` people, groups, sharing and invites, `custom.js` and `interface-*.js` what silicons make of their chats, `catalog.js` genes and apps, `sandbox.js` how Beetle reaches into a Home, `records.js` what Beetle keeps about each Home and silicon |
 | [web/](web) | The interface. `app.js` shell and sidebar, `home.js` the Home page, `home-board.js` which model does what, `create.js` making a silicon, `minds.js` the prompts and DNA editor, `default-dna.js` the page of what new silicons start with, `model-scope.js` whom a model change is for, `settings.js` a silicon's settings, `social.js` people and sharing, `tabhost.js` the frame a chat lives in, `tab/` the page inside it |
 | [runner/](runner) | `beetle_runner.py` starts the silicon runtime for one silicon and reports what it does; `beetle_home.py` is a Home's agent, which does everything Beetle needs inside a Home |
-| [apps/](apps) | The Android, iOS, macOS and Windows clients, plus the focused iOS feature projects |
+| [apps/](apps) | The Android, iOS, macOS and Windows clients |
 | [apps/beetle-interface/](apps/beetle-interface) | The app silicons use to change their chats and reach phones and computers, its guide and its build script. Published on Silicon Apps as `beetle-interface`; its API is described in [web/docs/beetle-interface-api.md](web/docs/beetle-interface-api.md) |
 | [bin/](bin) | Commands the server puts on the path: `beetle-interface` |
 | [genes/](genes), [bases/](bases) | The genes that ship with Beetle, and the Classic base (`bases/classic/classic.silicon` and its prompts) every new silicon is made from |
 | [deploy/](deploy) | The AWS scripts, and `beetle-home`, the root helper that walls Homes in |
+| [site/](site) | The words of the website: the landing page, the guides and the field notes |
+| [tools/](tools) | Stand-ins to try Beetle against, and what builds the parts copied from Write, Calc and Silicon UI |
+| [test/](test) | The server's tests: `node --test test/*.test.js` |
 
 A silicon's tab is a frame with no access to Beetle's page, cookies or other tabs. It talks to
 Beetle only through `window.beetle`, which carries messages for that one silicon. Requests that
