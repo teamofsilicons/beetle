@@ -162,8 +162,11 @@ final class Drafts: @unchecked Sendable {
     }
 
     private var folder: URL? {
-        guard let s = SessionStore.shared.current else { return nil }
-        return root.appendingPathComponent(hash(s.base + "|" + s.accountId), isDirectory: true)
+        guard let who = SessionStore.shared.owner else { return nil }
+        let places = who.keys.map { root.appendingPathComponent(hash($0), isDirectory: true) }
+        // What was kept under Beetle's address before is taken along, once.
+        if places.count > 1, !FileManager.default.fileExists(atPath: places[0].path) { try? FileManager.default.moveItem(at: places[1], to: places[0]) }
+        return places[0]
     }
 
     init() {

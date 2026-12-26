@@ -14,7 +14,7 @@
 <script>
   const path = new URLSearchParams(location.search).get('path') || '/';
   if (window.parent !== window) window.parent.postMessage({ beetleSuite: 1, type: 'signin' }, location.origin);
-  else location.replace(`https://present.teamofsilicons.com${/^\/(?!\/)/.test(path) ? path : '/'}`);
+  else location.replace(`{{present}}${/^\/(?!\/)/.test(path) ? path : '/'}`);
 </script>
 </body>
 </html>

@@ -13,7 +13,8 @@ import path from 'node:path';
 
 const ANA = { uuid: '00000000-0000-4000-8000-0000000000a2', id: 'c:ana', kind: 'carbon', display_name: 'Ana' };
 const APP = 'com.teamofsilicons.beetle';
-const ORIGIN = 'http://beetle.test';
+const ORIGIN = 'https://beetle.test';
+const BACKEND = 'https://backend.beetle.test';
 const asked = [];
 const accounts = http.createServer(async (req, res) => {
   let raw = '';
@@ -34,7 +35,7 @@ let data = '';
 before(async () => {
   await new Promise((done) => { accounts.listen(0, '127.0.0.1', done); });
   data = fs.mkdtempSync(path.join(os.tmpdir(), 'beetle-app-signin-test-'));
-  Object.assign(process.env, { BEETLE_DATA: data, ACCOUNTS_URL: `http://127.0.0.1:${accounts.address().port}`, BEETLE_INTERFACE_ID: 'beetle-test', BEETLE_PUBLIC_URL: ORIGIN, BEETLE_OWNERS: 'c:owner' });
+  Object.assign(process.env, { BEETLE_DATA: data, SILICON_ACCOUNTS_BACKEND_URL: `http://127.0.0.1:${accounts.address().port}`, BEETLE_INTERFACE_ID: 'beetle-test', SILICON_BEETLE_URL: ORIGIN, SILICON_BEETLE_BACKEND_URL: BACKEND, SILICON_ACCOUNTS_URL: 'https://accounts.test', BEETLE_OWNERS: 'c:owner' });
   delete process.env.BEETLE_DEV;
   auth = await import('../server/auth.js');
 });
@@ -51,9 +52,9 @@ const fakeRes = () => { const headers = {}; return { headers, setHeader: (k, v) 
 
 // Signs in as the app does, up to the one-time code: start, Accounts approves, Beetle's callback.
 async function codeFor(challenge) {
-  const to = new URL(auth.appStart(ORIGIN, { app: APP, challenge }));
+  const to = new URL(await auth.appStart({ app: APP, challenge }));
   assert.equal(to.pathname, '/interface-authorize');
-  assert.equal(to.searchParams.get('redirect_uri'), `${ORIGIN}/auth/callback`);     // the Interface's one address, as for the web
+  assert.equal(to.searchParams.get('redirect_uri'), `${BACKEND}/auth/callback`);     // the Interface's one address, as for the web
   const state = to.searchParams.get('state');
   assert.equal(auth.appFlow(state), APP);
   const res = fakeRes();
@@ -64,10 +65,10 @@ async function codeFor(challenge) {
   return m[1];
 }
 
-test('only Beetle’s own apps, with a proper challenge, can start', () => {
+test('only Beetle’s own apps, with a proper challenge, can start', async () => {
   const { challenge } = pair();
-  assert.throws(() => auth.appStart(ORIGIN, { app: 'com.evil.app', challenge }), (e) => e.code === 'unknown_app');
-  assert.throws(() => auth.appStart(ORIGIN, { app: APP, challenge: 'short' }), (e) => e.code === 'invalid_input');
+  await assert.rejects(auth.appStart({ app: 'com.evil.app', challenge }), (e) => e.code === 'unknown_app');
+  await assert.rejects(auth.appStart({ app: APP, challenge: 'short' }), (e) => e.code === 'invalid_input');
   assert.equal(auth.appFlow('no-such-state'), null);
 });
 
@@ -98,7 +99,7 @@ test('a code without the secret it was started with is refused, and burned', asy
 
 test('a refused sign-in goes back to the app as an error it can show', async () => {
   const { challenge } = pair();
-  const state = new URL(auth.appStart(ORIGIN, { app: APP, challenge })).searchParams.get('state');
+  const state = new URL(await auth.appStart({ app: APP, challenge })).searchParams.get('state');
   const app = auth.appFlow(state);
   let err;
   try { await auth.interfaceCallback({ state, error: 'access_denied' }, fakeRes(), true); } catch (e) { err = e; }
@@ -111,7 +112,7 @@ test('a refused sign-in goes back to the app as an error it can show', async () 
 });
 
 test('the web sign-in is as it was: a cookie, and back to Beetle', async () => {
-  const state = new URL(auth.interfaceStart(ORIGIN)).searchParams.get('state');
+  const state = new URL(await auth.interfaceStart()).searchParams.get('state');
   assert.equal(auth.appFlow(state), null);
   const res = fakeRes();
   const { back } = await auth.interfaceCallback({ state, code: 'web-code' }, res, true);
@@ -120,7 +121,7 @@ test('the web sign-in is as it was: a cookie, and back to Beetle', async () => {
 });
 
 test('a management approval applies only to the signed-in session that requested it', async () => {
-  const state = new URL(auth.interfaceStart(ORIGIN)).searchParams.get('state');
+  const state = new URL(await auth.interfaceStart()).searchParams.get('state');
   const res = fakeRes();
   await auth.interfaceCallback({ state, code: 'web-approval' }, res, true);
   const session = auth.sessionOf({ headers: { cookie: res.headers['set-cookie'] } });

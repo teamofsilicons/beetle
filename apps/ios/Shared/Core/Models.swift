@@ -88,7 +88,7 @@ struct Who: Hashable, Sendable, Identifiable {
 }
 
 /// Iris's own address for a silicon's default picture: a drawing, not a photo someone chose.
-func isIrisDefault(_ url: String?) -> Bool { url?.hasPrefix("https://iris.teamofsilicons.com/pfp/silicon") ?? false }
+func isIrisDefault(_ url: String?) -> Bool { url?.hasPrefix(Endpoints.iris + "/pfp/silicon") ?? false }
 
 struct Last: Hashable, Sendable {
     var text = ""

@@ -1,4 +1,4 @@
-// The build every answer names, the apps there are, and what the download page gives each device.
+// The builds of the pages and of the server, the apps there are, and what the download page gives each device.
 // Run from the project folder: node --test test/
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -14,28 +14,30 @@ config.webDir = path.join(dir, 'web');
 const put = (rel, text) => { const f = path.join(config.webDir, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); return f; };
 put('app.js', 'one');
 const versions = await import('../server/versions.js');
+const { buildOf, settled } = await import('../pages/serve.js');
 const { deviceOf } = await import('../web/get/get.js');
 const later = (t, fn) => { const real = Date.now; let add = 0; Date.now = () => real() + add; t.after(() => { Date.now = real; }); return fn((ms) => { add += ms; }); };
 after(() => fs.rmSync(dir, { recursive: true, force: true }));
 
-test('the build changes with what the web says, once it settled, and with nothing else', (t) => later(t, (pass) => {
-  const first = versions.build();
+test('the pages’ build changes with what they say, once it settled, and with nothing else', (t) => later(t, (pass) => {
+  const build = settled(() => buildOf(config.webDir));
+  const first = build();
   assert.match(first, /^[0-9a-f]{12}$/);
   pass(11000);
   const f = put('app.js', 'one');                       // the same file put there again
   fs.utimesSync(f, new Date(), new Date(Date.now() + 5000));
   put('android/Beetle.apk', 'app');
   put('android/version.json', '{"versionCode":2}');
-  versions.build(); pass(11000); versions.build(); pass(11000);
-  assert.equal(versions.build(), first);
+  build(); pass(11000); build(); pass(11000);
+  assert.equal(build(), first);
   put('app.js', 'two');
   pass(11000);
-  assert.equal(versions.build(), first);                // seen once: it may be half of an upload
+  assert.equal(build(), first);                         // seen once: it may be half of an upload
   put('tab/tab.js', 'more');
   pass(11000);
-  assert.equal(versions.build(), first);
+  assert.equal(build(), first);
   pass(11000);
-  assert.notEqual(versions.build(), first);
+  assert.notEqual(build(), first);
 }));
 
 test('an app is offered once its file is there, with its checksum', () => {
@@ -53,11 +55,17 @@ test('an app is offered once its file is there, with its checksum', () => {
   assert.deepEqual(versions.release('windows'), { versionName: '1.0', versionCode: 1, url: 'https://apps.microsoft.com/detail/beetle', sha256: null, minOS: null });
 });
 
-test('GET /api/get names all five, in the shape older apps read', () => {
+test('the server’s build is its own code’s, whatever the pages say', () => {
+  const was = versions.build();
+  assert.match(was, /^[0-9a-f]{12}$/);
+  put('app.js', 'three');
+  assert.equal(versions.build(), was);
+});
+
+test('GET /api/get names all of them, in the shape older apps read', () => {
   const got = versions.links();
-  assert.deepEqual(Object.keys(got), ['web', 'android', 'ios', 'macos', 'windows', 'qr']);
+  assert.deepEqual(Object.keys(got), ['android', 'ios', 'macos', 'windows', 'qr']);
   assert.equal(got.android, '/android/Beetle.apk');
-  assert.equal(got.web.build, versions.build());
 });
 
 test('the download page knows each device', () => {

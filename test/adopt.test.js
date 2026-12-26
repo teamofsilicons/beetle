@@ -16,12 +16,14 @@ const current = 'stk-0123456789ab';
 const fresh = 'stk-abcdef123456';
 const rotations = [];
 const revoked = [];
+const patches = [];
 let beetle, records, sandbox, duringCreation;
 
 const accounts = http.createServer(async (req, res) => {
   let raw = '';
   for await (const chunk of req) raw += chunk;
   const send = (x) => res.end(JSON.stringify(x));
+  if (req.url === '/.well-known/openid-configuration') return send({ authorization_endpoint: 'https://accounts.test/oauth/authorize' });
   if (req.url === '/v1/silicons/login') {
     const { id, stk } = JSON.parse(raw);
     if (id !== scout.id || stk !== current) {
@@ -42,7 +44,7 @@ const accounts = http.createServer(async (req, res) => {
     duringCreation = await adopt(hopper, { rotate: true });
     return send({ silicon: hopper, stk: current });
   }
-  if (req.url === `/v1/me/silicons/${scout.uuid}` && req.method === 'PATCH') return send(JSON.parse(raw));
+  if (req.url === `/v1/me/silicons/${scout.uuid}` && req.method === 'PATCH') { patches.push(JSON.parse(raw)); return send(JSON.parse(raw)); }
   if (req.url.endsWith('/stk')) { rotations.push(req.url); return send({ stk: fresh }); }
   assert.fail(`Unexpected Accounts request: ${req.method} ${req.url}`);
 });
@@ -53,11 +55,11 @@ before(async () => {
   Object.assign(process.env, {
     BEETLE_DATA: data, BEETLE_DEV: '0', BEETLE_ISOLATE: '0', BEETLE_FAKE_OMNI: '1', SILICON_HOME: data,
     BEETLE_OWNERS: 'c:ana', BEETLE_PORT: '0', BEETLE_BIND: '127.0.0.1',
-    BEETLE_INTERPRETER: path.join(data, 'check.py'), ACCOUNTS_URL: `http://127.0.0.1:${accounts.address().port}`,
+    BEETLE_INTERPRETER: path.join(data, 'check.py'), SILICON_ACCOUNTS_BACKEND_URL: `http://127.0.0.1:${accounts.address().port}`,
   });
   fs.writeFileSync(process.env.BEETLE_INTERPRETER, 'import sys\nprint("custom.silicon:1 error: test failure" if sys.argv[-1].endswith("custom.silicon") else "3 isis, 2 apps")');
   fs.writeFileSync(path.join(data, 'sessions.json'), JSON.stringify({ [sid]: {
-    mode: 'device', account: { id: 'c:ana', uuid: 'ana' }, tokens: { access_token: 'owner', expires_at: Date.now() + 3600000 },
+    accounts: process.env.SILICON_ACCOUNTS_BACKEND_URL, mode: 'device', account: { id: 'c:ana', uuid: 'ana' }, tokens: { access_token: 'owner', expires_at: Date.now() + 3600000 },
   } }));
   records = await import('../server/records.js');
   sandbox = await import('../server/sandbox.js');
@@ -156,4 +158,20 @@ test('a custodian can replace a pixel avatar after creation and invalid seeds le
   assert.equal(saved.pfp, null);
   assert.ok((await post('/scout/avatar', { pfpSeed: 'bad' }, 'PUT')).error);
   assert.equal(load('scout').pfpSeed, seed);
+});
+
+test('a photo kept here that Accounts has under the address before is given to it again, once', async () => {
+  const [was, now] = ['https://beetle.teamofsilicons.com', 'https://backend.beetle.teamofsilicons.com'].map((at) => `${at}/pfp/scout-0123456789.png`);
+  const file = path.join(data, 'pfp/scout-0123456789.png');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, 'a photo');
+  records.saveSpec({ ...records.spec('scout'), pfp: was, pfpOwn: true, pfpFile: 'scout-0123456789.png', pfpSynced: true, pfpSeed: null, pfpMade: false });
+  scout.pfp_url = was;
+  patches.length = 0;
+  const list = () => fetch(`http://127.0.0.1:${beetle.address().port}/api/silicons`, { headers: { cookie: `beetle_sid=${sid}` } }).then((r) => r.text());
+  assert.ok((await list()).includes(now), 'and here it shows from the new one at once');
+  for (let i = 0; i < 100 && !patches.length; i += 1) await new Promise((r) => setTimeout(r, 20));
+  await list();
+  assert.deepEqual(patches, [{ pfp_url: now }]);
+  assert.equal(fs.readFileSync(file, 'utf8'), 'a photo');
 });

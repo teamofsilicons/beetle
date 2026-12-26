@@ -21,6 +21,7 @@ const messages = [];
 const calls = [];
 const drafts = new Map();
 const dm = http.createServer(async (req, res) => {
+  req.url = req.url.replace(/^\/api\/v1(?=\/)/, '');       // DM's API is under it, on its backend
   calls.push(req.url);
   const ok = (data) => res.end(JSON.stringify({ data }));
   let raw = '';
@@ -70,9 +71,9 @@ before(async () => {
   Object.assign(process.env, {
     BEETLE_DATA: data, SILICON_HOME: data, BEETLE_DEV: '0', BEETLE_ISOLATE: '0', BEETLE_FAKE_OMNI: '1',
     BEETLE_BIND: '127.0.0.1', BEETLE_PORT: '0', BEETLE_OWNERS: 'c:owner',
-    DM_API_URL: url, DM_URL: url, BRIEFCASE_API_URL: services.urls.briefcase,
+    SILICON_DM_BACKEND_URL: url, SILICON_BRIEFCASE_BACKEND_URL: services.urls.briefcase,
   });
-  delete process.env.BRIEFCASE_WEB_URL;
+  delete process.env.SILICON_BRIEFCASE_URL;
   const session = (account, apps) => ({ mode: 'interface', account, tokens: { apps: { dm: { access_token: 'dm' }, ...apps }, refreshed_at: Date.now() } });
   fs.writeFileSync(path.join(data, 'sessions.json'), JSON.stringify({
     [sid]: session(me, { briefcase: { access_token: TOKENS.briefcase } }),

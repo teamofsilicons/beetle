@@ -13,9 +13,10 @@ const SESSION = { sid: 'dev', mode: 'dev', account: ME, tokens: {} };
 const routes = {};
 let data = '';
 
+const PAGES = 'https://beetle.test';         // where the pages are; the ticket itself is good on the server
 before(async () => {
   data = fs.mkdtempSync(path.join(os.tmpdir(), 'beetle-home-ticket-test-'));
-  Object.assign(process.env, { BEETLE_DATA: data, BEETLE_DEV: '1', BEETLE_FAKE_OMNI: '1' });
+  Object.assign(process.env, { BEETLE_DATA: data, BEETLE_DEV: '1', BEETLE_FAKE_OMNI: '1', SILICON_BEETLE_URL: PAGES });
   const register = (await import('../server/routes-open.js')).default;
   register((method, pattern, fn, opts = {}) => { routes[`${method} ${pattern}`] = { fn, opts }; });
 });
@@ -40,8 +41,8 @@ test('a ticket without `to` is the viewer’s, as before', async () => {
   assert.equal(t.to, undefined);
   const sent = follow(t.path);
   assert.equal(sent.status, 302);
-  assert.equal(sent.headers.Location, '/open/');
-  assert.equal(follow(t.path).headers.Location, '/open/#expired=1', 'once');
+  assert.equal(sent.headers.Location, `${PAGES}/open/`);
+  assert.equal(follow(t.path).headers.Location, `${PAGES}/open/#expired=1`, 'once');
 });
 
 test('{ to: "home" } answers a path that signs the web view in and lands on the Home page alone', async () => {
@@ -52,17 +53,17 @@ test('{ to: "home" } answers a path that signs the web view in and lands on the 
   assert.equal(t.expires_in, 60);
   const sent = follow(t.path);
   assert.equal(sent.status, 302);
-  assert.equal(sent.headers.Location, '/home.html');
+  assert.equal(sent.headers.Location, `${PAGES}/home.html`);
   assert.equal(sent.headers['Cache-Control'], 'no-store');
   // Used: the same path again says it expired, on the Home page, which then asks the app for another.
-  assert.equal(follow(t.path).headers.Location, '/home.html#expired=1');
+  assert.equal(follow(t.path).headers.Location, `${PAGES}/home.html#expired=1`);
 });
 
 test('a ticket leads to one of Beetle’s own two pages, whatever the address says', async () => {
   const t = await routes['POST /api/open/ticket'].fn({ session: SESSION, body: { to: 'https://elsewhere.example/' } });
   assert.equal(t.path, `/auth/open?t=${t.ticket}`, 'anything but "home" is the viewer');
-  assert.equal(follow(`${t.path}&to=https://elsewhere.example/`).headers.Location, '/open/');
-  assert.equal(follow('/auth/open?t=nope&to=home').headers.Location, '/home.html#expired=1');
+  assert.equal(follow(`${t.path}&to=https://elsewhere.example/`).headers.Location, `${PAGES}/open/`);
+  assert.equal(follow('/auth/open?t=nope&to=home').headers.Location, `${PAGES}/home.html#expired=1`);
 });
 
 test('the page the ticket leads to exists, and is served as a page of its own', () => {

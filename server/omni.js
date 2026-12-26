@@ -8,6 +8,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { config } from './config.js';
 import * as records from './records.js';
 import * as sandbox from './sandbox.js';
 import { HttpError, api, run, tryJson } from './util.js';
@@ -502,7 +503,7 @@ async function shipped() {
 // The newest lists omni's makers publish. An installed omni knows only the ones it was built with,
 // and takes newer ones when `omni route sync` asks for them; nothing asks by itself. Beetle reads the
 // same public file, says so when it is newer, and takes it when someone chooses to (home-routing.js).
-const PUBLISHED = 'https://omni.teamofsilicons.com/categories.json';
+const PUBLISHED = `${config.addresses.omni.backend}/categories.json`;
 const later = (a, b) => {
   const [x, y] = [a, b].map((r) => String(r || '').split(/\D+/).filter(Boolean).map(Number));
   for (let i = 0; i < Math.max(x.length, y.length); i += 1) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);

@@ -23,6 +23,7 @@ import com.teamofsilicons.beetle.call.CallActivity
 import com.teamofsilicons.beetle.conv.Sharing
 import com.teamofsilicons.beetle.data.Attachment
 import com.teamofsilicons.beetle.net.ApiError
+import com.teamofsilicons.beetle.net.Endpoints
 import com.teamofsilicons.beetle.ui.Nav
 import com.teamofsilicons.beetle.ui.Screen
 import com.teamofsilicons.beetle.ui.Told
@@ -93,7 +94,7 @@ class Opener(
             if (url.startsWith("mailto:", true)) runCatching { context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             return
         }
-        if (!OpenLinks.opensHere(url, Beetle.api.base) || Apps.leaves(url)) { Links.open(context, url); return }
+        if (!OpenLinks.opensHere(url, Endpoints.page) || Apps.leaves(url)) { Links.open(context, url); return }
         scope.launch {
             // Keep Briefcase in the viewer even if its card timed out.
             val card = withTimeoutOrNull(4000) { Cards.how(url) }

@@ -85,6 +85,7 @@ import com.teamofsilicons.beetle.data.Live
 import com.teamofsilicons.beetle.data.Outgoing
 import com.teamofsilicons.beetle.data.Pending
 import com.teamofsilicons.beetle.data.Who
+import com.teamofsilicons.beetle.net.Endpoints
 import com.teamofsilicons.beetle.open.CardPreview
 import com.teamofsilicons.beetle.open.Previews
 import com.teamofsilicons.beetle.custom.ChatLook
@@ -286,7 +287,7 @@ internal fun BubbleStack(
             ) { RichText(e.text, marked(e), colors.ink, mine, remember(e.emojis) { emojiPictures(e.emojis) }, names) }
         }
         // A Briefcase link among the words still gets its card, under them (at most three).
-        if (onlyLink == null && e.text.contains("briefcase.teamofsilicons.com", ignoreCase = true)) {
+        if (onlyLink == null && e.text.contains("https://", ignoreCase = true)) {
             remember(e.text) { briefcaseLinks(e.text) }.forEach { u -> LinkCard(u, under = true, onLong = onLong) }
         }
     }
@@ -535,7 +536,7 @@ fun AttachmentView(a: Attachment, mine: Boolean, onLong: (() -> Unit)?, onOpen: 
             val u = Links.web(target)
             val opener = LocalOpener.current
             // A file that came as a link, when Beetle can open it: its card (a name, a size, whose it is).
-            if (u != null && OpenLinks.opensHere(u.toString(), Beetle.api.base)) LinkCard(u, onLong = onLong)
+            if (u != null && OpenLinks.opensHere(u.toString(), Endpoints.page)) LinkCard(u, onLong = onLong)
             else Row(
                 Modifier.clip(Shapes.container).background(Ui.background).border(1.dp, Ui.border, Shapes.container).combinedClickable(onClick = { opener?.link(target) ?: Links.open(context, target) }, onLongClick = onLong).padding(horizontal = 12.dp, vertical = 10.dp).widthIn(max = 280.dp),
                 verticalAlignment = Alignment.CenterVertically,

@@ -167,7 +167,7 @@ enum AppHooks {
         #if DEBUG
         // A development Beetle (BEETLE_DEV=1) has no sign-in: `-beetle_sid dev` skips the sign-in page.
         if let sid = UserDefaults.standard.string(forKey: "beetle_sid"), !sid.isEmpty {
-            Beetle.repo.adopt(SignIn(base: Config.baseURL, sid: sid, accountId: "c:dev"))
+            Beetle.repo.adopt(SignIn(base: Endpoints.backend, sid: sid, accountId: "c:dev"))
         }
         // `-beetle_open beetle://home` opens a page at launch, without the system asking first.
         if let link = UserDefaults.standard.string(forKey: "beetle_open"), let url = URL(string: link) { Links.open(url) }
@@ -272,9 +272,9 @@ enum Links {
 
     /// A chat's address on the web: a silicon's by its handle, any other by its id.
     static func web(_ key: String) -> URL? {
-        guard key.count > 2, Beetle.api.base.hasPrefix("https://") else { return nil }
+        guard key.count > 2, Endpoints.page.hasPrefix("https://") else { return nil }
         let id = String(key.dropFirst(2)).enc
-        return URL(string: "\(Beetle.api.base)/\(key.hasPrefix("s:") ? "#/s/" : "#/c/")\(id)")
+        return URL(string: "\(Endpoints.page)/\(key.hasPrefix("s:") ? "#/s/" : "#/c/")\(id)")
     }
 
     /// What to open once signed in and loaded.
@@ -301,7 +301,7 @@ enum Links {
         // An address on the web: a chat of this Beetle's (Handoff), or a link a silicon sent with a notification.
         if web(url) {
             let f = url.fragment ?? ""
-            if OpenLinks.sameOrigin(url, base: Beetle.api.base), f.hasPrefix("/s/") || f.hasPrefix("/c/"), let id = String(f.dropFirst(3)).removingPercentEncoding, !id.isEmpty {
+            if OpenLinks.sameOrigin(url, base: Endpoints.page), f.hasPrefix("/s/") || f.hasPrefix("/c/"), let id = String(f.dropFirst(3)).removingPercentEncoding, !id.isEmpty {
                 Open.chat((f.hasPrefix("/s/") ? "s:" : "c:") + id)
             } else { Open.link(url) }
             return

@@ -22,7 +22,8 @@ final class OpenWindowModel: NSObject, WKNavigationDelegate, WKUIDelegate, WKDow
     @ObservationIgnored let web: WKWebView
     @ObservationIgnored weak var host: NSWindow?
     @ObservationIgnored var onPicked: ((String, String) -> Void)?
-    @ObservationIgnored private let base = Beetle.api.base
+    @ObservationIgnored private let base = Beetle.api.base            // the server: the ticket, and files
+    @ObservationIgnored private let page = Endpoints.page             // the viewer, which the ticket leads to
     @ObservationIgnored private var tickets = 0
     @ObservationIgnored private var closed = false
     /// How the carbon signs in again.
@@ -164,7 +165,7 @@ final class OpenWindowModel: NSObject, WKNavigationDelegate, WKUIDelegate, WKDow
 
     /// It is this Beetle's own page (a frame with no origin has neither scheme nor host).
     private func here(_ o: WKSecurityOrigin) -> Bool {
-        OpenLinks.sameOrigin(URL(string: "\(o.protocol)://\(o.host)\(o.port == 0 ? "" : ":\(o.port)")"), base: base)
+        OpenLinks.sameOrigin(URL(string: "\(o.protocol)://\(o.host)\(o.port == 0 ? "" : ":\(o.port)")"), base: page)
     }
 
     private func heard(_ m: OpenMessage) {
@@ -356,16 +357,16 @@ final class OpenWindowModel: NSObject, WKNavigationDelegate, WKUIDelegate, WKDow
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
         let url = action.request.url
         if action.shouldPerformDownload {
-            decisionHandler(OpenGate.saves(url, base: base) ? .download : .cancel)
+            decisionHandler(OpenGate.saves(url, page: page, server: base) ? .download : .cancel)
             return
         }
         // What would be a window of its own is the browser's.
         guard let frame = action.targetFrame else {
-            if OpenGate.of(url, main: true, base: base) != .refuse, let url, url.scheme?.lowercased() != "about" { NSWorkspace.shared.open(OpenGate.window(url, web: bar.web, base: base)) }
+            if OpenGate.of(url, main: true, page: page, server: base) != .refuse, let url, url.scheme?.lowercased() != "about" { NSWorkspace.shared.open(OpenGate.window(url, web: bar.web, page: page)) }
             decisionHandler(.cancel)
             return
         }
-        switch OpenGate.of(url, main: frame.isMainFrame, base: base) {
+        switch OpenGate.of(url, main: frame.isMainFrame, page: page, server: base) {
         case .allow: decisionHandler(.allow)
         case .outside:
             if let url { NSWorkspace.shared.open(url) }

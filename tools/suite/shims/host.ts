@@ -4,13 +4,14 @@
 export interface Account { uuid: string; id: string; kind: "carbon" | "silicon"; display_name: string; pfp_url: string | null; custodian: null }
 
 declare global {
-  interface Window { beetleSuite: { app: string; site: string; me: Account | null; theme: "light" | "dark"; bare: boolean; fresh: boolean; alone: boolean; more?: () => void; rename?: (title: string) => void; flush?: () => void; tell(type: string, more?: Record<string, unknown>): void } }
+  interface Window { beetleSuite: { app: string; site: string; api: string; me: Account | null; theme: "light" | "dark"; bare: boolean; fresh: boolean; alone: boolean; more?: () => void; rename?: (title: string) => void; flush?: () => void; save(href: string): void; tell(type: string, more?: Record<string, unknown>): void } }
 }
 const at = () => window.beetleSuite;
 let row: { row: number; first: number; at: number } | null = null;
 const told = { ready: false, unsaved: false };
 
-export const API = (app: string) => `/api/open/suite/${app}`;
+/** The app's API, through Beetle's server. */
+export const API = () => at().api;
 /** Paths each front end draws here; the rest of its site opens on its site. */
 const INSIDE: Record<string, RegExp> = {
   calc: /^\/s\/[\w-]+(\/c\/[\w-]+)?$/,
@@ -20,6 +21,7 @@ const INSIDE: Record<string, RegExp> = {
 export const host = {
   listeners: new Set<() => void>(),
   site: () => at().site,
+  get api() { return at().api; },
   me: () => at().me,
   inside: (href: string) => { const u = new URL(href, at().site); return u.origin === at().site && INSIDE[at().app].test(u.pathname); },
   /** The frame's address for one of the app's own pages, or the page's real address. */
@@ -90,13 +92,13 @@ export const host = {
   /** A download the app starts itself. */
   save(href: string) {
     if (at().bare) at().tell("save", { href });
-    else window.location.assign(href);
+    else at().save(href);
   },
   signIn: () => at().tell("signin"),
   /** Write's "Beautiful PDF", printed by this browser (web/open/write-pdf.js). A phone's web view has no printing: it says so. */
   async prettyPdf(id: string, title: string, theme: "light" | "dark", signal: AbortSignal): Promise<boolean> {
     if (at().bare) throw new Error("A phone can't make this one. Choose PDF (.pdf) in Download as, or open Beetle on a computer.");
-    const answer = await fetch(`${API(at().app)}/v1/docs/${encodeURIComponent(id)}/export?format=html`, { credentials: "same-origin", signal });
+    const answer = await fetch(`${API()}/v1/docs/${encodeURIComponent(id)}/export?format=html`, { credentials: "include", signal });
     if (!answer.ok) throw new Error((await answer.json().catch(() => null))?.error?.message ?? "The PDF couldn't be created.");
     const html = await answer.text();
     // @ts-expect-error A page of Beetle's, not part of this bundle.

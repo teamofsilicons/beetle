@@ -84,7 +84,7 @@ public static class ChatFiles
         if (a is { Kind: not "link" } && a.Url.Length > 0 && !IsProgram(a.Name)) all.Add(Item("Open with another program", "app-window", () => Here.Do(() => With(a))));
         link ??= a is null ? null : a.Kind == "link" ? a.Link ?? a.Url : OpenLinks.Briefcase(a);
         // Any other link opens there by itself.
-        if (link is not null && OpenLinks.Wants(link, Here.Api.Base)) all.Add(Item("Open in browser", "arrow-square-out", () => Web.Open(link)));
+        if (link is not null && OpenLinks.Wants(link, Endpoints.Page(Here.Api.Base))) all.Add(Item("Open in browser", "arrow-square-out", () => Web.Open(link)));
         return all;
     }
 

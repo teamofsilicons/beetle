@@ -11,12 +11,12 @@ final class LiveTests: XCTestCase {
     override func setUp() async throws {
         guard let at = ProcessInfo.processInfo.environment["BEETLE_LIVE"], at.hasPrefix("http://127.0.0.1:") else { throw XCTSkip("No Beetle to try this on") }
         base = at
-        UserDefaults.standard.set(at, forKey: "beetle_url")
+        UserDefaults.standard.set(at, forKey: "beetle-backend-url")
         Beetle.repo.adopt(SignIn(base: at, sid: "dev", accountId: "c:dev"))
         Beetle.foreground = true
     }
 
-    override func tearDown() async throws { UserDefaults.standard.removeObject(forKey: "beetle_url") }
+    override func tearDown() async throws { UserDefaults.standard.removeObject(forKey: "beetle-backend-url") }
 
     private func silicon(_ method: String, _ path: String, _ body: JSON? = nil) async throws -> (Int, JSON) {
         var req = URLRequest(url: URL(string: base + "/api/interface/v1" + path)!)

@@ -51,7 +51,8 @@ BEETLE_PORT=4770 npm run dev
 
 ## Settings and addresses
 
-Beetle's address is `BEETLE_URL` in `project.yml`, read in `Shared/Core/Session.swift`. A debug build takes another with the launch argument `-beetle_url http://localhost:4790`.
+All addresses are in `Shared/Core/Endpoints.swift`, which says what else can set them. The app calls Beetle's backend only. To try another, start it with the launch argument
+`--beetle-backend-url http://localhost:4790`.
 `tools/testflight` needs the team's App Store Connect key, which is never in the repository.
 
 ## Where data is kept

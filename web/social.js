@@ -2,6 +2,7 @@
 // Silicon DM's; sharing a silicon is Beetle's own (who may talk to it from their Beetle).
 // The shell calls these with ctx = { me, go(hash), refresh(), onLeave(fn) }. What each dialog
 // resolves with is written above it.
+import { askServer, serverUrl } from './backend.js';
 import { api, askApproval, h, icon, avatar, groupAvatar, modal, toast, oops, spinner, debounce, confirmBox, ago, when, menu } from './ui.js';
 import { contactLine, peopleChanged } from './people.js';
 
@@ -735,7 +736,7 @@ export function chatInfoDialog(ctx, chat) {
               if (!f) return;
               if (f.size > 2e6) { toast('A picture is 2 MB at most.'); return; }
               run(change, async () => {
-                const res = await fetch(`${url}/picture`, { method: 'PUT', credentials: 'same-origin', body: f, headers: { 'Content-Type': f.type } });
+                const res = await askServer(`${url}/picture`, { method: 'PUT', body: f, headers: { 'Content-Type': f.type } });
                 const data = await res.json().catch(() => null);
                 if (!res.ok) throw new Error(data?.error?.message || 'That picture could not be saved.');
               }, { ok: 'Picture changed.', focus: 'picture' });
@@ -1047,7 +1048,7 @@ export async function invitePage(ctx, main, token) {
   const pic = avatar({ id: s.id, handle: s.handle, uuid: s.uuid, displayName: s.name, pfp: s.pfp, seed: s.seed }, 'xl');
   if (!info.me) {
     return sheet(pic, h('h1', {}, `${info.by.name} invited you to talk to ${s.name}`),
-      h('div', {}, h('button', { class: 'btn primary lg', type: 'button', onclick: () => { keepInvite(token); if (ctx.signIn) ctx.signIn(); else window.location.href = '/auth/start'; } }, 'Sign in to accept')));
+      h('div', {}, h('button', { class: 'btn primary lg', type: 'button', onclick: () => { keepInvite(token); if (ctx.signIn) ctx.signIn(); else window.location.href = serverUrl('/auth/start'); } }, 'Sign in to accept')));
   }
   if (info.me?.role) {
     return sheet(pic, h('h1', {}, info.me.role === 'custodian' ? `${s.name} is yours` : `You can already talk to ${s.name}`),

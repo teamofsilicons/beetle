@@ -63,11 +63,11 @@ before(async () => {
   Object.assign(process.env, {
     BEETLE_DATA: data,
     BEETLE_DEV_APP_TOKENS: JSON.stringify(TOKENS),
-    BRIEFCASE_API_URL: standins.urls.briefcase,
-    WRITE_API_URL: standins.urls.write,
-    CALC_API_URL: standins.urls.calc,
+    SILICON_BRIEFCASE_BACKEND_URL: standins.urls.briefcase,
+    SILICON_WRITE_BACKEND_URL: standins.urls.write,
+    SILICON_CALC_BACKEND_URL: standins.urls.calc,
   });
-  for (const k of ['BRIEFCASE_WEB_URL', 'WRITE_URL', 'CALC_URL', 'BEETLE_DEV']) delete process.env[k];
+  for (const k of ['SILICON_BRIEFCASE_URL', 'SILICON_WRITE_URL', 'SILICON_CALC_URL', 'BEETLE_DEV']) delete process.env[k];
   ({ config } = await import('../server/config.js'));
   open = await import('../server/open.js');
   briefcase = await import('../server/briefcase.js');
@@ -161,7 +161,7 @@ test('a file’s bytes under its stamp: kept by the browser, and never two versi
   assert.notEqual(open.stamp({ account: { id: 'c:other' } }, c.entry), open.stamp(ME, c.entry), 'someone else’s address for it is another one');
   const got = await fetch(mine);
   assert.equal(got.headers.get('cache-control'), 'private, max-age=604800, immutable');
-  assert.equal(got.headers.get('vary'), 'Cookie');
+  assert.equal(got.headers.get('vary'), 'Cookie, Origin');
   assert.equal(await got.text(), 'one '.repeat(100));
   // A mark of its own, the same for the whole and for a part: without one a browser keeps no parts.
   const tag = got.headers.get('etag');

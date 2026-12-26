@@ -16,7 +16,7 @@ are in [../web/site](../web/site).
 
 ## How it works
 
-[../server/site.js](../server/site.js) puts each page together when someone opens it. It also makes `sitemap.xml`, `robots.txt` and `llms.txt`, and gives every guide and note
+[../pages/site.js](../pages/site.js) puts each page together when someone opens it. It also makes `sitemap.xml`, `robots.txt` and `llms.txt`, and gives every guide and note
 as plain text at its address with `.md` after it. Someone who is signed in gets the app at `/`, and finds the landing page at `/about`.
 
 A guide or note starts with a few `key: value` lines, then `---`, then the words. A field note also needs a `date`, and a picture at `web/site/plates/NAME.jpg`.
@@ -27,7 +27,7 @@ A guide or note starts with a few `key: value` lines, then `---`, then the words
 npm run dev
 ```
 
-Open http://127.0.0.1:4747/about, from the top folder of the repository. A change shows when you reload. To make the pictures again, with Beetle running and Google
+Open http://127.0.0.1:4748/about, from the top folder of the repository. A change shows when you reload. To make the pictures again, with Beetle running and Google
 Chrome installed:
 
 ```bash
@@ -42,7 +42,7 @@ node --test test/site.test.js
 
 ## Settings, addresses and data
 
-It keeps no data. The website's own address, for search engines, is `HOME` in `server/site.js`. `make.mjs` looks at the Beetle in `BEETLE_URL`, else at http://127.0.0.1:4747.
+It keeps no data. The website's own address, for search engines, is `SILICON_BEETLE_URL`. `make.mjs` looks at the pages there, else at http://127.0.0.1:4748.
 
 ## Things that surprise people
 

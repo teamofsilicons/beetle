@@ -8,22 +8,15 @@ enum Config {
     /// The link Beetle sends the browser back to after signing in: the Android app's package name too,
     /// so Beetle already knows it (server/auth.js APPS).
     static let scheme = "com.teamofsilicons.beetle"
-    static let live = "https://beetle.teamofsilicons.com"
 
     static var version: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0" }
 
     static var build: Int { Int(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "") ?? 0 }
 
-    /// The Beetle this build talks to. A debug build takes another with `-beetle_url <url>`.
-    static var baseURL: String {
-        #if DEBUG
-        if let u = UserDefaults.standard.string(forKey: "beetle_url"), !u.isEmpty { return trimmed(u) }
-        #endif
-        let u = Bundle.main.object(forInfoDictionaryKey: "BeetleURL") as? String ?? live
-        return trimmed(u.isEmpty ? live : u)
+    /// "" with the usual Beetle; else the other one's name, which keeps its sign-in apart.
+    static var realm: String {
+        Endpoints.backend == Endpoints.usualBackend ? "" : Endpoints.backend.map { $0.isLetter || $0.isNumber ? String($0) : "-" }.joined()
     }
-
-    private static func trimmed(_ u: String) -> String { u.hasSuffix("/") ? String(u.dropLast()) : u }
 
     static var defaults: UserDefaults { UserDefaults(suiteName: group) ?? .standard }
 }
@@ -37,7 +30,9 @@ struct SignIn: Hashable, Sendable {
     init(base: String, sid: String, accountId: String = "") { self.base = base; self.sid = sid; self.accountId = accountId }
     init?(_ j: JSON) {
         guard let base = j.so("base"), let sid = j.so("sid") else { return nil }
-        self.base = base; self.sid = sid; accountId = j.s("accountId")
+        // One from before Beetle's server had an address of its own is of that same server.
+        self.base = base == Endpoints.before ? Endpoints.live : base
+        self.sid = sid; accountId = j.s("accountId")
     }
     var json: JSON { ["base": .string(base), "sid": .string(sid), "accountId": .string(accountId)] }
 }
@@ -53,7 +48,7 @@ final class SessionStore: @unchecked Sendable {
     private var cached: SignIn?
     private var loaded = false
     private let service = "com.teamofsilicons.beetle.session"
-    private let account = "sign-in"
+    private var account: String { Config.realm.isEmpty ? "sign-in" : "sign-in " + Config.realm }
 
     var current: SignIn? {
         lock.lock(); defer { lock.unlock() }
@@ -133,12 +128,12 @@ final class Prefs: @unchecked Sendable {
     /// The wording of the call notice now (CallNotice). Another number asks everybody again.
     static let callNotice = 2
     /// Whether `who` said yes to that wording on this phone: each account for itself, also after signing out and in again.
-    func agreedToCalls(_ who: Owner?) -> Bool { noticeKey(who).map { d.integer(forKey: $0) == Prefs.callNotice } ?? false }
+    func agreedToCalls(_ who: Owner?) -> Bool { noticeKeys(who).contains { d.integer(forKey: $0) == Prefs.callNotice } }
     func agreeToCalls(_ who: Owner?, _ yes: Bool = true) {
-        guard let k = noticeKey(who) else { return }
-        if yes { d.set(Prefs.callNotice, forKey: k) } else { d.removeObject(forKey: k) }
+        let keys = noticeKeys(who)
+        if yes, let k = keys.first { d.set(Prefs.callNotice, forKey: k) } else { keys.forEach(d.removeObject) }
     }
-    private func noticeKey(_ who: Owner?) -> String? { who.flatMap { $0.accountId.isBlank ? nil : "call_notice:\($0.base)|\($0.accountId)" } }
+    private func noticeKeys(_ who: Owner?) -> [String] { who.map { $0.accountId.isBlank ? [] : $0.keys.map { "call_notice:" + $0 } } ?? [] }
     var homeSetupLater: Double { get { d.double(forKey: "home_setup_later") } set { d.set(newValue, forKey: "home_setup_later") } }
     /// APNs' token for this install (hex), and PushKit's for calls.
     var pushToken: String? { get { d.string(forKey: "push_token") } set { d.set(newValue, forKey: "push_token") } }

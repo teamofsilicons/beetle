@@ -113,8 +113,9 @@ public sealed class App(Places places, string[] args) : Application
         // Closed to silicons' programs before anything of theirs could run.
         Fence.Close(places);
         Look.Reached("closed to others");
-        var hub = Here.Hub = new Hub(places, new DpapiSeal(), Environment.GetEnvironmentVariable("BEETLE_SERVER").OrNull() ?? Api.Live, Here.Version);
-        if (hub.Prefs["server"].Text is { Length: > 0 } other) hub.Api.Server = other;
+        Endpoints.Say(args, Environment.GetEnvironmentVariables().Cast<System.Collections.DictionaryEntry>().Select(e => KeyValuePair.Create((string)e.Key, (string?)e.Value ?? "")));
+        var hub = Here.Hub = new Hub(places, new DpapiSeal(), Endpoints.Told ?? Endpoints.Live, Here.Version);
+        if (Endpoints.Told is null && Endpoints.Checked(hub.Prefs[Endpoints.Setting].Text) is { } other) hub.Api.Server = other;
         Fence.Kept = hub.Prefs;
         Pictures.Use(hub);
         Pictures.Tidy();

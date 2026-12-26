@@ -17,7 +17,7 @@ import { config } from './config.js';
 import { hasApp } from './auth.js';
 import * as briefcase from './briefcase.js';
 import * as dm from './dm.js';
-import { HttpError, bad, id, inside, readText, slug, webLink, writeText } from './util.js';
+import { HttpError, bad, id, inside, linkNow, readText, slug, webLink, writeText } from './util.js';
 
 const uploadsDir = path.join(config.dataDir, 'uploads');
 // A legacy local channel in an isolated Home still copies the whole file through the Home agent.
@@ -80,9 +80,10 @@ const nameFromUrl = (url) => { try { return decodeURIComponent(new URL(url).path
 
 // Briefcase answers its public files with a header that stops other sites drawing them, so those
 // go through DM's file service. Any other https link is shown as it is.
+// A link saved before the backends had names of their own is read as the one it is now (linkNow).
 const throughDm = (url) => url.startsWith(`${briefcase.sites.api}/api/v1/public/`) || url.startsWith(`${config.dmApiUrl}/`);
 
-// A file's address on Briefcase's website (https://briefcase.teamofsilicons.com/si:scout/plans/a.png)
+// A file's address on Briefcase's website (<briefcase>/si:scout/plans/a.png)
 // names the same file as Briefcase's public API form (…/api/v1/public/si:scout/plans/a.png), and
 // only that form goes through DM. So: that one website, a drive's owner (a c: or si: id, or a
 // uuid) and at least one name below it; no credentials or port, and no empty or dot name or slash
@@ -108,7 +109,7 @@ const briefcaseView = (i, n, m, c) => view(seal({ k: 'briefcase', i, n, m, c }))
 // file in someone's Briefcase, which only DM hands over (to someone who may see it), so it goes
 // through /api/media like a message's file. Any other link stays as it is; none when it is no link.
 export function picture(url) {
-  url = String(url || '');
+  url = linkNow(url);
   if (!webLink(url)) return null;
   let name = 'picture';
   try { name = decodeURIComponent(new URL(url).pathname.split('/').pop() || name).slice(0, 120); } catch { /* an odd address keeps the plain name */ }
@@ -120,7 +121,7 @@ export function picture(url) {
 // What a link in a message is, from the link alone (all a quote carries): what it holds, or 'link'
 // when it is a page or a file somewhere this host doesn't fetch it from.
 export function kindOfUrl(url) {
-  const link = String(url || '');
+  const link = linkNow(url);
   const kind = kindOf('', link);
   return kind === 'file' && webLink(link) && !throughDm(link) && !briefcaseFile(link) ? 'link' : kind;
 }
@@ -373,7 +374,8 @@ export function fromDm(m) {
 // A message's link as the browser gets it: { url }, which goes through /api/media when DM can fetch
 // it. A Briefcase website link also keeps its address as `link`: that is where the file is opened,
 // and it still opens there when DM can't show it (a file without "anyone with the link").
-function wrap(url, name, mime) {
+function wrap(link, name, mime) {
+  const url = linkNow(link);
   if (throughDm(url)) return { url: view(seal({ k: 'dm', u: url, n: name, m: mime })) };
   const file = briefcaseFile(url);
   return file ? { url: view(seal({ k: 'dm', u: file.api, n: name, m: mime })), link: file.web } : { url };

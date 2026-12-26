@@ -10,7 +10,7 @@ struct SettingsScreen: View {
     @State private var confirmOut = false
 
     private var host: String {
-        Beetle.api.base.replacingOccurrences(of: "https://", with: "").replacingOccurrences(of: "http://", with: "")
+        Endpoints.page.replacingOccurrences(of: "https://", with: "").replacingOccurrences(of: "http://", with: "")
     }
 
     private var computers: Computers { Computers.shared }

@@ -98,8 +98,18 @@ after(() => {
   fs.rmSync(home, { recursive: true, force: true });
 });
 
-const run = (...args) => new Promise((resolve) => {
-  execFile(process.execPath, [CLI, ...args], { cwd: home, env: { ...process.env, SILICON_HOME: '', BEETLE_INTERFACE_LOGIN: '' } }, (err, stdout, stderr) => resolve({ code: err ? err.code : 0, stdout, stderr }));
+const run = (...args) => runWith({}, ...args);
+const runWith = (more, ...args) => new Promise((resolve) => {
+  execFile(process.execPath, [CLI, ...args], { cwd: home, env: { ...process.env, SILICON_HOME: '', BEETLE_INTERFACE_LOGIN: '', ...more } }, (err, stdout, stderr) => resolve({ code: err ? err.code : 0, stdout, stderr }));
+});
+
+test('another address for Beetle: the flag, then the environment, then the login', async () => {
+  const here = `http://127.0.0.1:${beetle.address().port}`;
+  const nobody = 'http://127.0.0.1:9';
+  assert.match((await runWith({ SILICON_BEETLE_BACKEND_URL: nobody }, 'phone')).stderr, /Can't reach Beetle at http:\/\/127\.0\.0\.1:9\./);
+  assert.equal((await runWith({ SILICON_BEETLE_BACKEND_URL: nobody }, 'phone', '--beetle-backend-url', `${here}/`)).code, 0);
+  assert.match((await run('login', 'status', `--beetle-backend-url=https://backend.beetle.example.com`)).stdout, /on https:\/\/backend\.beetle\.example\.com/);
+  for (const bad of ['http://beetle.example.com', 'beetle', 'https://beetle.example.com/x']) assert.match((await run('phone', '--beetle-backend-url', bad)).stderr, /is not an address of a Beetle/);
 });
 
 test('without the app: it says so, with the link to give the carbon', async () => {

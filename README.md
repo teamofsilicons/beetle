@@ -6,7 +6,8 @@ Beetle is a Silicon Interface for making silicons, giving them a home, and talki
 sign in as a carbon, connect the AI accounts you already pay for, create a silicon (`si:pebble`),
 and chat with it in its own tab.
 
-It is a small Node server with no dependencies and a plain JavaScript front end. The Android,
+It is a small Node server with no dependencies, the backend, and a plain JavaScript front end on an address of its own
+(see [Two addresses](#two-addresses)). The Android,
 iOS, macOS and Windows clients are kept in the same repository under [`apps/`](apps). Each
 silicon it runs is a normal `.silicon` file run by the silicon runtime, with its models served by
 omni.
@@ -190,8 +191,8 @@ Beetle, or takes one away, changes it there too.
 
 **The site around it.** Whoever isn't signed in lands on `/`; `/power-users`, `/guides` and `/blog` are open to all, and
 `/about` is the front page for someone already signed in. The words are plain files: a guide or a field note is one Markdown file
-in `site/words/`, live as soon as it is saved, and also served as text at its address plus `.md`. The pages are in
-`site/pages/`, their looks and drawings in `web/site/`, and [server/site.js](server/site.js) puts them together, with the sitemap
+in `site/words/`, live with the next deploy of the pages, and also served as text at its address plus `.md`. The pages are in
+`site/pages/`, their looks and drawings in `web/site/`, and [pages/site.js](pages/site.js) puts them together, with the sitemap
 and `/llms.txt`. A new field note needs its picture: add it to `site/plates/make.mjs` and run that.
 
 ## Run it on your machine
@@ -203,8 +204,9 @@ You need Node 20.11 or later. For real silicons you also need the silicon runtim
 npm run dev
 ```
 
-Opens on http://127.0.0.1:4747 with no sign-in and stand-in models, so you can try every screen
-without any provider signed in. Nothing is created in Silicon Accounts.
+Starts the server on http://127.0.0.1:4747 and the pages on http://127.0.0.1:4748: open the second. There is no sign-in
+and the models are stand-ins, so you can try every screen without any provider signed in. Nothing is created in Silicon
+Accounts.
 
 ```bash
 npm run dev:models
@@ -216,36 +218,64 @@ The same, with real models through your omni.
 npm start
 ```
 
-For real sign-ins, [register a Silicon Interface](#signing-in) first. Both carbons and silicons
-then use Silicon Accounts.
+```bash
+npm run pages
+```
+
+The same two, for real: the server, and its pages. For real sign-ins, [register a Silicon Interface](#signing-in) first.
+Both carbons and silicons then use Silicon Accounts.
+
+## Two addresses
+
+| | Address | Runs on |
+| --- | --- | --- |
+| Pages | `beetle.teamofsilicons.com` | Vercel ([pages/](pages), [web/](web), [site/](site)) |
+| Backend | `backend.beetle.teamofsilicons.com` | the server ([server/](server)) |
+
+The backend has no pages, and the pages keep nothing: the browser asks the backend itself, with a cookie that is the
+backend's alone and that no script can read. The backend answers only its own pages' address that way. The apps for phones
+and computers ask the backend too, and open the pages where a person reads something.
+
+Every address of another service is in [web/endpoints.js](web/endpoints.js), and each can be another one without a new
+build. The first of these that is set wins:
+
+| | Such as |
+| --- | --- |
+| An option | `node server/index.js --accounts-backend-url https://backend.accounts.example.com` |
+| The environment | `SILICON_ACCOUNTS_BACKEND_URL=https://backend.accounts.example.com` |
+| A saved setting | `{ "accounts-backend-url": "https://backend.accounts.example.com" }` in `addresses.json`, in Beetle's data folder |
+
+`SILICON_<APP>_BACKEND_URL` is an app's backend and `SILICON_<APP>_URL` its pages. With Silicon Accounts of your own, its
+backend is all you give: Beetle reads the rest there. Its sign-ins mean nothing to Team of Silicons' own services, so give
+Beetle the DM, Briefcase, Ring, Write, Calc and Ting that go with it too. On Vercel only the environment counts, and a change there needs a
+redeploy.
+
+The Android, Apple and Windows apps each have one file of addresses too, named `Endpoints`. The computer apps and
+`beetle-interface` take `--beetle-backend-url` or `SILICON_BEETLE_BACKEND_URL`; a phone is told by the settings its
+organisation gives its apps.
 
 ## Settings
 
-All settings are environment variables.
+All settings are environment variables. Addresses are in [Two addresses](#two-addresses).
 
 | Variable | Default | What it is |
 | --- | --- | --- |
 | `BEETLE_PORT` | `4747` | Port to listen on |
 | `BEETLE_BIND` | `127.0.0.1` | Address to listen on. Put a TLS proxy in front rather than opening it |
-| `BEETLE_PUBLIC_URL` | none | The address people open, such as `https://beetle.example.com` |
+| `SILICON_BEETLE_URL` | `https://beetle.teamofsilicons.com` | The address people open, where the pages are |
+| `SILICON_BEETLE_BACKEND_URL` | `https://backend.beetle.teamofsilicons.com` | This server, as everyone else reaches it. It and the pages have one domain above them, or a browser keeps the sign-in from it |
+| `BEETLE_PAGES_PORT`, `BEETLE_PAGES_BIND` | `4748`, `127.0.0.1` | Where `npm run pages` listens |
 | `BEETLE_DATA` | `./data` | Where Homes, silicons, sessions and tab customizations are kept |
 | `BEETLE_OWNERS` | none | Carbons who may have a Home and make silicons here, such as `c:ana,c:ben`. Empty: the first carbon to sign in becomes the owner. Anyone else can still sign in and talk to silicons shared with them |
 | `BEETLE_OPEN` | off | `1`: every carbon who signs in gets a Home and may make silicons. Only with `BEETLE_ISOLATE=1`; read "Known limits" first. |
-| `BEETLE_ISOLATE` | off | `1` (Linux servers, set by `deploy/setup-server.sh`): walls between Homes. Each Home is a Linux user of its own and everything it runs is sandboxed; see "Walls between Homes" below. Needs `BEETLE_PUBLIC_URL` |
+| `BEETLE_ISOLATE` | off | `1` (Linux servers, set by `deploy/setup-server.sh`): walls between Homes. Each Home is a Linux user of its own and everything it runs is sandboxed; see "Walls between Homes" below. Its silicons reach Beetle at `SILICON_BEETLE_BACKEND_URL` |
 | `BEETLE_HOME_HELPER` | `/usr/local/libexec/beetle/beetle-home` | With `BEETLE_ISOLATE=1`: the root helper Beetle runs through `sudo -n` |
 | `BEETLE_SANDBOX_PYTHON` | `/usr/bin/python3` | With `BEETLE_ISOLATE=1`: the Python a Home's agent and runners run on |
 | `BEETLE_INTERFACE_ID`, `BEETLE_INTERFACE_SECRET` | none | A registered Silicon Interface. See "Signing in" below |
 | `BEETLE_DEV` | off | `1`: no sign-in, this machine only |
 | `BEETLE_FAKE_OMNI` | off | `1`: stand-in models |
 | `BEETLE_PYTHON`, `BEETLE_INTERPRETER` | found automatically | Python and the silicon interpreter |
-| `ACCOUNTS_URL`, `SILICON_APPS_URL`, `STARTER_API_URL`, `RING_URL`, `DM_URL` | the Team of Silicons services | Where those services are |
-| `RING_API_URL` | `https://backend.ring.teamofsilicons.com` | Ring's API, where calls are placed |
 | `BEETLE_RING_WATCH` | automatic | Beetle tells its silicons about Ring calls, voicemail and requests itself while Ring's own notices can't reach them through Ting, and stops once Ring's replacement types are listed. `0`: never, `1`: always |
-| `DM_API_URL` | `https://api.dm.teamofsilicons.com/api/v1` | Silicon DM's API, where messages go |
-| `BRIEFCASE_API_URL` | `https://api.briefcase.teamofsilicons.com` | Silicon Briefcase's API, where chat files go |
-| `WRITE_API_URL`, `CALC_API_URL` | `https://api.write.teamofsilicons.com`, `https://calc-api.teamofsilicons.com` | Write's and Calc's APIs, for documents and sheets opened in Beetle |
-| `WRITE_URL`, `CALC_URL`, `BRIEFCASE_WEB_URL` | the Team of Silicons sites | The sites whose links Beetle knows as documents, sheets and files |
-| `TING_API_URL` | `https://backend.ting.teamofsilicons.com` | Ting's API, where silicons' news comes from |
 | `BEETLE_FCM_KEY_FILE` | none | The file with the key for notifications on Android. Without it there are none |
 | `BEETLE_APNS_KEY_FILE`, `BEETLE_APNS_KEY_ID`, `BEETLE_APNS_TEAM_ID`, `BEETLE_APNS_TOPIC` | none; the topic is `com.teamofsilicons.beetle` | Apple's key for notifications on iPhone and iPad, its ID, the team's ID and the app's |
 | `BEETLE_IOS_URL` | none | The link where people get the iPhone app |
@@ -271,7 +301,7 @@ skips sign-in.
 Register the Interface with the `silicon-interfaces` app (a carbon or a silicon can), with the
 app IDs `silicon-account-management`, `dm`, `ring`, `silicon-stream`, `briefcase`, `write`, `calc` and
 `present`, the redirect URI
-`<public address>/auth/callback` and the public address as an allowed origin. `create` shows the
+`<backend address>/auth/callback` and the pages' address as an allowed origin. `create` shows the
 secret once. If you signed in before one of these was added, Beetle offers **Sign in again**, which keeps your drafts.
 
 To create and manage silicons through the Interface, allow "Create and manage your Silicons"
@@ -281,7 +311,7 @@ from there.
 
 ## Deploy on AWS
 
-The scripts in [deploy/](deploy) put Beetle on one Ubuntu server behind Caddy with TLS.
+The scripts in [deploy/](deploy) put Beetle's backend on one Ubuntu server behind Caddy with TLS. The pages are not on it.
 
 ```bash
 deploy/launch-ec2.sh
@@ -301,10 +331,11 @@ Copies the code to `/opt/beetle` and restarts Beetle.
 deploy/push.sh SERVER_IP https://beetle.example.com c:you
 ```
 
-With a public address, it also runs [deploy/setup-server.sh](deploy/setup-server.sh): Node,
+With the address people open, it also runs [deploy/setup-server.sh](deploy/setup-server.sh): Node,
 Python, Caddy, the silicon apps, Claude Code, Codex and Antigravity, the walls between Homes, and
 two services, `beetle-homes` and `beetle`. Run it this way the first time, and again to change the
-address or the owners (give the owners every time: the unit is written afresh). Point the name's
+address or the owners (give the owners every time: the unit is written afresh). The server answers at
+that name after `backend.`, or at `SILICON_BEETLE_BACKEND_URL` when you set it for the script. Point that name's
 DNS at the server first, so Caddy can get its certificate.
 
 It also brings the Silicon Apps, omni, its plugins and every model program to their newest version.
@@ -319,7 +350,14 @@ Server-only settings go in `/etc/beetle.env`, one `NAME=value` per line, owned b
 0600 (the setup script sets that; systemd reads it as root). The Homes' limits are root's, in
 `/etc/beetle/home.conf` (see below).
 
-Useful on the server:
+### The pages
+
+Vercel builds them from this repository with `node pages/build.mjs` ([vercel.json](vercel.json)); there is nothing to
+install. Make a project with the repository's top folder as its root, give it the pages' domain, and set
+`SILICON_BEETLE_URL` and `SILICON_BEETLE_BACKEND_URL` when they are not the usual ones. Without Vercel, run
+`npm run pages` behind any TLS proxy.
+
+### On the server
 
 ```bash
 sudo systemctl status beetle beetle-homes caddy
@@ -340,6 +378,7 @@ Each of these folders has a README of its own: what it is, how it works, how to 
 | Path | What is there |
 | --- | --- |
 | [server/](server) | The server. `index.js` routes, `auth.js` sign-in, `accounts.js` Silicon Accounts, `home.js` a carbon's Home, `omni.js` providers, accounts and models, `silicons.js` and `compose.js` write `.silicon` files from the base, `minds.js` the prompts, DNA and genes in them, `defaults.js` and `default-dna.js` what every new silicon starts with, `supervisor.js` runs silicons, `routes-chat.js`, `chats.js`, `dmchat.js`, `dm.js` and `media.js` chat over Silicon DM, `ring.js` calls, `routes-social.js` and `social.js` people, groups, sharing and invites, `custom.js` and `interface-*.js` what silicons make of their chats, `catalog.js` genes and apps, `sandbox.js` how Beetle reaches into a Home, `records.js` what Beetle keeps about each Home and silicon |
+| [pages/](pages) | What sends the interface and the site: `serve.js` answers a page, `site.js` puts the site's together, `build.mjs` and `vercel.js` are for Vercel, `index.js` runs them on a computer |
 | [web/](web) | The interface. `app.js` shell and sidebar, `home.js` the Home page, `home-board.js` which model does what, `create.js` making a silicon, `minds.js` the prompts and DNA editor, `default-dna.js` the page of what new silicons start with, `model-scope.js` whom a model change is for, `settings.js` a silicon's settings, `social.js` people and sharing, `tabhost.js` the frame a chat lives in, `tab/` the page inside it |
 | [runner/](runner) | `beetle_runner.py` starts the silicon runtime for one silicon and reports what it does; `beetle_home.py` is a Home's agent, which does everything Beetle needs inside a Home |
 | [apps/](apps) | The Android, iOS, macOS and Windows clients |
@@ -353,7 +392,7 @@ Each of these folders has a README of its own: what it is, how it works, how to 
 
 A silicon's tab is a frame with no access to Beetle's page, cookies or other tabs. It talks to
 Beetle only through `window.beetle`, which carries messages for that one silicon. Requests that
-change anything must come from Beetle's own origin.
+change anything must come from the address of Beetle's own pages.
 
 ## Walls between Homes
 

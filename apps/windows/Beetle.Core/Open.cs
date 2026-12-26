@@ -9,9 +9,7 @@ namespace Beetle.Core;
 /// <summary>Links as Beetle tells them apart, from the link alone.</summary>
 public static partial class OpenLinks
 {
-    private static readonly HashSet<string> Services = ["briefcase", "api.briefcase", "write", "calc", "dm", "ring"];
     private static readonly HashSet<string> Pages = ["html", "htm", "php", "asp", "aspx", "jsp", "cgi"];
-    private const string Site = ".teamofsilicons.com";
 
     [GeneratedRegex(@"\.([a-z0-9]{1,8})\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)] private static partial Regex Ending();
 
@@ -21,17 +19,15 @@ public static partial class OpenLinks
     public static string? Origin(string? url) => Web(url) is { } u ? $"{u.Scheme}://{u.IdnHost.ToLowerInvariant()}:{u.Port}" : null;
     public static bool SameOrigin(string? url, string beetle) => Origin(url) is { } a && a == Origin(beetle);
 
-    private static string? Service(Uri u) => u.Host.ToLowerInvariant() is var h && h.EndsWith(Site, StringComparison.Ordinal) && Services.Contains(h[..^Site.Length]) ? h[..^Site.Length] : null;
-
     /// <summary>Which of the carbon's apps a link leads into; null for any other link.</summary>
-    public static string? App(string? url) => Web(url) is { } u ? Service(u) switch { "api.briefcase" => "briefcase", ("briefcase" or "write" or "calc") and var a => a, _ => null } : null;
+    public static string? App(string? url) => Web(url) is { } u ? Endpoints.Service(u.Host) switch { ("briefcase" or "write" or "calc") and var a => a, _ => null } : null;
 
     /// <summary>Worth asking Beetle about: one of the services, a chat of this Beetle, or a file on the web.</summary>
-    public static bool Wants(string? url, string beetle)
+    public static bool Wants(string? url, string page)
     {
         if (Web(url) is not { } u) return false;
-        if (Service(u) is not null) return u.Scheme == "https" && u.AbsolutePath.Length > 1;
-        if (SameOrigin(url, beetle)) return u.Fragment is var f && (f.StartsWith("#/c/", StringComparison.Ordinal) || f.StartsWith("#/s/", StringComparison.Ordinal) || f.StartsWith("#/invite/", StringComparison.Ordinal));
+        if (Endpoints.Service(u.Host) is not null) return u.Scheme == "https" && u.AbsolutePath.Length > 1;
+        if (SameOrigin(url, page)) return u.Fragment is var f && (f.StartsWith("#/c/", StringComparison.Ordinal) || f.StartsWith("#/s/", StringComparison.Ordinal) || f.StartsWith("#/invite/", StringComparison.Ordinal));
         return Ending().Match(u.AbsolutePath) is { Success: true } m && !Pages.Contains(m.Groups[1].Value.ToLowerInvariant());
     }
 
@@ -39,12 +35,8 @@ public static partial class OpenLinks
     public static string? Briefcase(Attachment a)
     {
         if (Web((a.Link.OrNull() ?? a.Url).Trim()) is not { Scheme: "https", IsDefaultPort: true, UserInfo: "" } u || u.AbsolutePath.Length < 2) return null;
-        return Service(u) switch
-        {
-            "briefcase" => u.AbsoluteUri,
-            "api.briefcase" when u.AbsolutePath.StartsWith("/api/v1/paths/", StringComparison.Ordinal) || u.AbsolutePath.StartsWith("/api/v1/public/", StringComparison.Ordinal) => u.AbsoluteUri,
-            _ => null,
-        };
+        if (Endpoints.Service(u.Host) != "briefcase") return null;
+        return !Endpoints.IsBriefcaseServer(u.Host) || u.AbsolutePath.StartsWith("/api/v1/paths/", StringComparison.Ordinal) || u.AbsolutePath.StartsWith("/api/v1/public/", StringComparison.Ordinal) ? u.AbsoluteUri : null;
     }
 }
 
@@ -177,7 +169,7 @@ public static class OpenGate
     private static bool IsViewer(string path) => path is "/open/" or "/open" or "/open/index.html";
 
     /// <summary>The page itself is only ever the viewer, reached through its ticket. Its frames hold the viewer's own other pages, or what the page made.</summary>
-    public static Way Of(string? url, bool main, string beetle)
+    public static Way Of(string? url, bool main, string page, string server)
     {
         if (!Uri.TryCreate(url, UriKind.Absolute, out var u)) return Way.Refuse;
         switch (u.Scheme)
@@ -186,7 +178,8 @@ public static class OpenGate
             case "blob" or "data": return main ? Way.Refuse : Way.Allow;
             case "mailto" or "tel": return main ? Way.Outside : Way.Refuse;
             case "http" or "https":
-                if (OpenLinks.SameOrigin(url, beetle) && u.UserInfo.Length == 0) return IsViewer(u.AbsolutePath) || u.AbsolutePath == "/auth/open" || !main && u.AbsolutePath.StartsWith("/open/", StringComparison.Ordinal) ? Way.Allow : main ? Way.Outside : Way.Refuse;
+                if (u.UserInfo.Length == 0 && u.AbsolutePath == "/auth/open" && OpenLinks.SameOrigin(url, server)) return Way.Allow;
+                if (u.UserInfo.Length == 0 && OpenLinks.SameOrigin(url, page)) return IsViewer(u.AbsolutePath) || !main && u.AbsolutePath.StartsWith("/open/", StringComparison.Ordinal) ? Way.Allow : main ? Way.Outside : Way.Refuse;
                 return main ? Way.Outside : Way.Refuse;
             default: return Way.Refuse;
         }
@@ -194,9 +187,9 @@ public static class OpenGate
 
     /// <summary>
     /// Only the viewer page speaks to the app. A frame inside it, where a file somebody sent is drawn (<c>/open/stage.html</c>),
-    /// is on this Beetle's address too and is nobody: Windows hands its messages elsewhere, and its address is refused here all the same.
+    /// is on the pages' address too and is nobody: Windows hands its messages elsewhere, and its address is refused here all the same.
     /// </summary>
-    public static bool Speaks(string? source, string beetle) => OpenLinks.SameOrigin(source, beetle) && IsViewer(new Uri(source!).AbsolutePath);
+    public static bool Speaks(string? source, string page) => OpenLinks.SameOrigin(source, page) && IsViewer(new Uri(source!).AbsolutePath);
 
     /// <summary>The viewer says that its ticket was spent or too old: <c>/open/#expired=1</c>.</summary>
     public static bool Expired(string? url) => Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Fragment.TrimStart('#').Split('&').Contains("expired=1");
@@ -205,8 +198,8 @@ public static class OpenGate
     /// The way for the page to speak, as it speaks to a phone's web view (web/open/open.js tell): put there before anything
     /// of the page runs, and only into the page itself. A frame gets nothing.
     /// </summary>
-    public static string Bridge(string beetle) =>
-        "(() => { if (window !== window.top || location.origin !== " + Js(new Uri(beetle).GetLeftPart(UriPartial.Authority)) + ") return;" +
+    public static string Bridge(string page) =>
+        "(() => { if (window !== window.top || location.origin !== " + Js(new Uri(page).GetLeftPart(UriPartial.Authority)) + ") return;" +
         " const to = window.chrome.webview; Object.defineProperty(window, 'BeetleOpen', { value: Object.freeze({ postMessage: (said) => to.postMessage(String(said)) }) }); })();";
 
     /// <summary>
@@ -237,11 +230,13 @@ public static class OpenGate
 public sealed class OpenVisit(Api api, OpenWhat what)
 {
     public const int Most = 3;
-    public string Beetle { get; } = api.Base;
+    /// <summary>Where the ticket is taken and files come from, and where the ticket leads: the viewer's own address.</summary>
+    public string Server { get; } = api.Base;
+    public string Page { get; } = Endpoints.Page(api.Base);
     public int Tickets { get; private set; }
 
     /// <summary>Where the web view goes, with a ticket of its own. Used once.</summary>
-    public async Task<string> Address(CancellationToken ct = default) => $"{Beetle}{await Ticket(ct).ConfigureAwait(false)}#{what.Hash}";
+    public async Task<string> Address(CancellationToken ct = default) => $"{Server}{await Ticket(ct).ConfigureAwait(false)}#{what.Hash}";
 
     /// <summary>A ticket for a page that is open already, after signing in again: what is being written in it stays.</summary>
     public async Task<string> Ticket(CancellationToken ct = default)
@@ -349,7 +344,7 @@ public sealed class Openings
     public async Task<Leads> Of(string url)
     {
         // Refused, so nothing of it is fetched first: not even its name.
-        if (_hub.Access.Denied(url) || !OpenLinks.Wants(url, _hub.Api.Base)) return new Leads.Browser(url);
+        if (_hub.Access.Denied(url) || !OpenLinks.Wants(url, Endpoints.Page(_hub.Api.Base))) return new Leads.Browser(url);
         J? card;
         lock (_cards) card = _cards.GetValueOrDefault(url);
         if (card is null)

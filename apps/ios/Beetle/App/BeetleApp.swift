@@ -126,6 +126,7 @@ enum AppHooks {
     static func launched(_ app: UIApplication, _ options: [UIApplication.LaunchOptionsKey: Any]?) {
         guard !started else { return }
         started = true
+        Endpoints.share(in: Config.defaults)
         Beetle.notifier.start()
         Beetle.here.watch()
         Beetle.calls.start()
@@ -141,9 +142,9 @@ enum AppHooks {
         }
         #if DEBUG
         // A development Beetle (BEETLE_DEV=1) has no sign-in: `-beetle_sid dev` skips the sign-in page.
-        // (Also when the sign-in held is for another Beetle than `-beetle_url` names now.)
-        if !Beetle.repo.signedIn || Beetle.api.base != Config.baseURL, let sid = UserDefaults.standard.string(forKey: "beetle_sid"), !sid.isEmpty {
-            Beetle.repo.adopt(SignIn(base: Config.baseURL, sid: sid, accountId: "c:dev"))
+        // (Also when the sign-in held is for another Beetle than `-beetle-backend-url` names now.)
+        if !Beetle.repo.signedIn || Beetle.api.base != Endpoints.backend, let sid = UserDefaults.standard.string(forKey: "beetle_sid"), !sid.isEmpty {
+            Beetle.repo.adopt(SignIn(base: Endpoints.backend, sid: sid, accountId: "c:dev"))
         }
         // `-beetle_call_consent 0|old|1` (Calls): now that somebody is signed in, whose yes it is, and before a link calls.
         if let c = UserDefaults.standard.string(forKey: "beetle_call_consent") {

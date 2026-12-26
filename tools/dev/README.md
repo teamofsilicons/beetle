@@ -4,6 +4,8 @@ Last updated: 2026-12-26
 
 Nothing here ships. The people, chats and tokens in these files are made up.
 
+`run.mjs` is what `npm run dev` starts: the server, and the pages on the port after it. Open the pages.
+
 ## A Silicon DM to try the chat against
 
 `fakedm.mjs` stands in for Silicon DM on 8798, with a few people, groups and files, and for Briefcase on 4794.
@@ -16,7 +18,7 @@ node tools/dev/fakedm.mjs
 Then, in another terminal, a Beetle that talks to it:
 
 ```bash
-BEETLE_PORT=4749 BEETLE_DATA=.claude/dev-data/dm DM_API_URL=http://127.0.0.1:8798/api/v1 DM_URL=http://127.0.0.1:8798 BEETLE_DEV_APP_TOKENS='{"dm":"fake-dm-token"}' npm run dev
+BEETLE_PORT=4749 BEETLE_DATA=.claude/dev-data/dm SILICON_DM_BACKEND_URL=http://127.0.0.1:8798 BEETLE_DEV_APP_TOKENS='{"dm":"fake-dm-token"}' npm run dev
 ```
 
 What both keep lies in `.claude/dev-data`, which git leaves out.

@@ -3,8 +3,9 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { read } from '../../../server/endpoints.js';
 
-const url = process.env.BEETLE_IOS_URL || (await (await fetch('https://beetle.teamofsilicons.com/api/get')).json()).ios;
+const url = process.env.BEETLE_IOS_URL || (await (await fetch(read({ env: process.env }).addresses.beetle.backend + '/api/get')).json()).ios;
 if (!/^https:\/\/testflight\.apple\.com\/join\/[a-zA-Z0-9]+$/.test(url)) throw Error('Expected the public TestFlight join link in BEETLE_IOS_URL.');
 const query = new URLSearchParams({
   'filter[app]': '6844712543', 'filter[expired]': 'false', sort: '-uploadedDate', limit: 200,

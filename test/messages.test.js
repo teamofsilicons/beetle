@@ -8,8 +8,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const DM_API = 'https://api.dm.test/api/v1';
-const FILE = 'https://api.briefcase.teamofsilicons.com/api/v1/public/6c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f/apps/dm/20261017-101500-k3x9q2-plan.pdf?view=inline';
+const DM_API = 'https://backend.dm.test/api/v1';
+const FILE = 'https://backend.briefcase.teamofsilicons.com/api/v1/public/6c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f/apps/dm/20261017-101500-k3x9q2-plan.pdf?view=inline';
 const ME = { id: 'c:dev', uuid: '00000000-0000-4000-8000-000000000000', type: 'carbon', display_name: 'Dev' };
 const BO = { id: 'c:bo', uuid: '22222222-0000-4000-8000-000000000000', type: 'carbon', display_name: 'Bo' };
 const SOL = { id: 'si:sol', uuid: '11111111-0000-4000-8000-000000000000', type: 'silicon', display_name: 'Sol' };
@@ -34,7 +34,7 @@ let data = '';
 let realFetch;
 before(async () => {
   data = fs.mkdtempSync(path.join(os.tmpdir(), 'beetle-messages-test-'));
-  Object.assign(process.env, { BEETLE_DATA: data, DM_API_URL: DM_API, BEETLE_DEV: '1', BEETLE_DEV_APP_TOKENS: JSON.stringify({ dm: 'dev.dm.token' }) });
+  Object.assign(process.env, { BEETLE_DATA: data, SILICON_DM_BACKEND_URL: new URL(DM_API).origin, BEETLE_DEV: '1', BEETLE_DEV_APP_TOKENS: JSON.stringify({ dm: 'dev.dm.token' }) });
   realFetch = globalThis.fetch;
   globalThis.fetch = async (url, init = {}) => {
     const u = new URL(url);

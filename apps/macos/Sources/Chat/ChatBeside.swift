@@ -428,7 +428,7 @@ struct ChatShared: View {
             }
             .buttonStyle(RowPress(radius: 10))
             .contextMenu { menu(t) }
-            .task(id: link?.url) { if let u = link?.url, Access.shared.opens(u), OpenLinks.wants(u, base: Beetle.api.base) { _ = await OpenCards.shared.ask(u) } }
+            .task(id: link?.url) { if let u = link?.url, Access.shared.opens(u), OpenLinks.wants(u, page: Endpoints.page) { _ = await OpenCards.shared.ask(u) } }
         }
     }
 

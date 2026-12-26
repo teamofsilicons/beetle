@@ -1,5 +1,6 @@
 package com.teamofsilicons.beetle.ui
 
+import com.teamofsilicons.beetle.net.Endpoints
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import androidx.compose.ui.semantics.Role
@@ -139,7 +140,7 @@ private fun AccountCard(p: Provider, a: HomeAccount, onHome: () -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(30.dp).clip(Shapes.control).background(Ui.muted), contentAlignment = Alignment.Center) {
                 val logo = LOGOS[p.id]
-                if (logo != null) AsyncImage(model = "${Beetle.api.base}/logos/$logo.svg", contentDescription = p.name, modifier = Modifier.size(18.dp))
+                if (logo != null) AsyncImage(model = "${Endpoints.page}/logos/$logo.svg", contentDescription = p.name, modifier = Modifier.size(18.dp))
                 else PhIcon(Ph.Plugs, size = 18.dp, tint = Ui.secondary)
             }
             Spacer(Modifier.width(10.dp))
@@ -273,7 +274,7 @@ fun SettingsScreen(nav: Nav) {
             EverywhereSection()
             SectionLabel("About")
             Card {
-                ListRow("Beetle for Android", detail = "Version ${BuildConfig.VERSION_NAME} · ${Beetle.api.base.removePrefix("https://")}", icon = Ph.BugBeetle, divider = false)
+                ListRow("Beetle for Android", detail = "Version ${BuildConfig.VERSION_NAME} · ${Endpoints.page.removePrefix("https://")}", icon = Ph.BugBeetle, divider = false)
             }
             Spacer(Modifier.height(22.dp))
             Card {

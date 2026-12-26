@@ -36,3 +36,6 @@ web/windows/*.exe
 tools/dev/dna-editor/AlloVariable.woff2
 tools/dev/dna-editor/data.json
 tools/dev/dna-editor/fflate.js
+
+# What Vercel is given: built, not written (pages/build.mjs)
+.vercel/

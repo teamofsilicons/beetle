@@ -1,7 +1,11 @@
 #!/bin/bash
-# Sets an Ubuntu server up to run Beetle. Run on the server, as a user who can sudo (push.sh does).
+# Sets an Ubuntu server up to run Beetle's backend. Run on the server, as a user who can sudo (push.sh does).
 #
 #   setup-server.sh https://beetle.example.com [c:owner ...]
+#
+# The address is the one people open, where Beetle's pages are: on Vercel, not here (README.md, "The pages"). This
+# server answers at the same name after "backend.", https://backend.beetle.example.com, or at SILICON_BEETLE_BACKEND_URL
+# when that is set for this script.
 #
 # Installs Node, Python, Caddy and the Silicon tools; runs Beetle as a service behind Caddy, which
 # gets the TLS certificate. Safe to run again.
@@ -10,10 +14,12 @@
 # sandboxed by deploy/beetle-home, the one program Beetle may run as root. BEETLE_ISOLATE=0 in the
 # environment of this script leaves the walls out, for a host only one person uses.
 set -euo pipefail
-PUBLIC_URL=${1:?Give the public address, like https://beetle.example.com}
+PAGE_URL=${1:?Give the address people open, like https://beetle.example.com}
+PAGE_URL=${PAGE_URL%/}
+BACKEND_URL=${SILICON_BEETLE_BACKEND_URL:-https://backend.${PAGE_URL#https://}}
 shift || true
 OWNERS=$(IFS=,; echo "$*")
-HOST=${PUBLIC_URL#https://}; HOST=${HOST%%/*}
+HOST=${BACKEND_URL#https://}; HOST=${HOST%%/*}
 ME=$(id -un)
 APP=/opt/beetle
 DATA=/var/lib/beetle
@@ -57,8 +63,9 @@ fi
 echo "== silicon tools"
 export PATH="$HOME/.apps/bin:$PATH"
 if ! command -v silicon-apps >/dev/null; then
-  curl -fsSL https://apps.teamofsilicons.com/install.sh -o /tmp/install-apps.sh
-  bash /tmp/install-apps.sh --server https://apps.teamofsilicons.com
+  apps=$(node --input-type=module -e "import { read } from '$APP/server/endpoints.js'; console.log(read({ env: process.env }).addresses.apps.backend)")
+  curl -fsSL "$apps/install.sh" -o /tmp/install-apps.sh
+  bash /tmp/install-apps.sh --server "$apps"
 fi
 for app in silicon-accounts silicon omni dm ring briefcase ting silicon-stream starter write present; do
   command -v "$app" >/dev/null || silicon-apps install "$app" --yes || echo "   could not install $app; Beetle will try again when a silicon needs it"
@@ -190,7 +197,8 @@ Environment=NODE_ENV=production
 Environment=BEETLE_PORT=4747
 Environment=BEETLE_BIND=127.0.0.1
 Environment=BEETLE_DATA=$DATA
-Environment=BEETLE_PUBLIC_URL=$PUBLIC_URL
+Environment=SILICON_BEETLE_URL=$PAGE_URL
+Environment=SILICON_BEETLE_BACKEND_URL=$BACKEND_URL
 Environment=BEETLE_OWNERS=$OWNERS
 Environment=BEETLE_ISOLATE=$ISOLATE
 Environment=BEETLE_HOME_HELPER=$HELPER
@@ -234,16 +242,6 @@ $HOST {
 }
 CADDY
 
-# Keep old Beetle links working after the public host moved from plural to singular.
-OLD_HOST=${HOST/#beetle./beetles.}
-if [ "$OLD_HOST" != "$HOST" ]; then
-  sudo tee -a /etc/caddy/Caddyfile >/dev/null <<CADDY
-$OLD_HOST {
-	redir https://$HOST{uri} permanent
-}
-CADDY
-fi
-
 sudo systemctl daemon-reload
 sudo systemctl enable -q beetle caddy $HOMES_UNIT
 [ ! -e "$APP/runner/beetle_runner.new" ] || mv -f "$APP/runner/beetle_runner.new" "$APP/runner/beetle_runner.py"   # see push.sh
@@ -252,4 +250,4 @@ sudo systemctl restart beetle
 sudo systemctl reload caddy || sudo systemctl restart caddy
 sleep 2
 systemctl is-active beetle caddy $HOMES_UNIT
-echo "Beetle is at $PUBLIC_URL"
+echo "Beetle's backend is at $BACKEND_URL, for the pages at $PAGE_URL"

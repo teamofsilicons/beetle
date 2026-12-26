@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.teamofsilicons.beetle.data.Who
+import com.teamofsilicons.beetle.net.Endpoints
 import com.teamofsilicons.beetle.ui.Ph
 import com.teamofsilicons.beetle.ui.PhIcon
 import com.teamofsilicons.beetle.ui.Phosphor
@@ -99,9 +100,7 @@ object Links {
 
     fun icon(host: String): String {
         val names = host.lowercase().split('.')
-        if (names.size > 2 && names.takeLast(2).joinToString(".") == "teamofsilicons.com") {
-            for (n in names.dropLast(2).reversed()) SILICON_APPS[n]?.let { return it }
-        }
+        for (n in Endpoints.ours(host).orEmpty().reversed()) SILICON_APPS[n]?.let { return it }
         for (i in 0 until names.size - 1) BRANDS[names.drop(i).joinToString(".")]?.let { return it }
         return Ph.Link
     }

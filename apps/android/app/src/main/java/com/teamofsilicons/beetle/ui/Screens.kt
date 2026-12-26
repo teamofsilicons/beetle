@@ -93,6 +93,7 @@ import com.teamofsilicons.beetle.call.isHere
 import com.teamofsilicons.beetle.call.onCallWords
 import com.teamofsilicons.beetle.R
 import com.teamofsilicons.beetle.RootModel
+import com.teamofsilicons.beetle.net.Endpoints
 import com.teamofsilicons.beetle.update.Updater
 import com.teamofsilicons.beetle.data.asksAnswer
 import com.teamofsilicons.beetle.data.Invitation
@@ -239,7 +240,7 @@ fun HomeSetupScreen(onLater: () -> Unit, onDone: () -> Unit) {
     val context = LocalContext.current
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
-    val link = "${Beetle.api.base}/#/home"
+    val link = "${Endpoints.page}/#/home"
     var checking by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().background(Ui.background).systemBarsPadding().verticalScroll(rememberScrollState()).padding(24.dp)) {
         Spacer(Modifier.height(32.dp))

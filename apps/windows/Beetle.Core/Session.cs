@@ -14,10 +14,11 @@ public interface ISeal
 /// <summary>The sign-in: Beetle's session id for this PC, bound to the Beetle it came from.</summary>
 public sealed record SignIn(string Base, string Sid, string AccountId)
 {
-    public static SignIn? From(J j) => j.So("base") is { } b && j.So("sid") is { } s ? new(b, s, j.S("accountId")) : null;
+    /// <summary>One from before Beetle's server had an address of its own is of that same server.</summary>
+    public static SignIn? From(J j) => j.So("base") is { } b && j.So("sid") is { } s ? new(b == Endpoints.Before ? Endpoints.Live : b, s, j.S("accountId")) : null;
     public J Json => J.Obj(("base", Base), ("sid", Sid), ("accountId", AccountId));
-    /// <summary>What an account's own folders on this PC are called.</summary>
-    public string Name => Places.Hash($"{Base}|{AccountId}")[..32];
+    /// <summary>What an account's own folders on this PC are called. They keep the name they got when Beetle had one address.</summary>
+    public string Name => Places.Hash($"{(Base == Endpoints.Live ? Endpoints.Before : Base)}|{AccountId}")[..32];
     /// <summary>The same person at the same Beetle, whichever sign-in of theirs it is.</summary>
     public bool Same(SignIn? o) => o is not null && (o.Base, o.AccountId) == (Base, AccountId);
     // Never in a log or an error by accident.
@@ -76,7 +77,8 @@ public sealed class SessionStore(Places places, ISeal seal)
     private readonly object _lock = new();
     private SignIn? _now;
     private bool _loaded;
-    private string FilePath => Path.Combine(places.Private, "sign-in");
+    // Started for another Beetle, it has a sign-in of its own there, and the one here stays as it is.
+    private string FilePath => Path.Combine(places.Private, Endpoints.Told is { } b && b != Endpoints.Live ? "sign-in-" + Places.Hash(b)[..16] : "sign-in");
 
     public event Action? Changed;
 

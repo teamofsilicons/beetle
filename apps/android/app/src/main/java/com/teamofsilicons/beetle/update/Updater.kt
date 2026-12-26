@@ -12,6 +12,7 @@ import com.teamofsilicons.beetle.Beetle
 import com.teamofsilicons.beetle.data.long
 import com.teamofsilicons.beetle.data.str
 import com.teamofsilicons.beetle.net.ApiError
+import com.teamofsilicons.beetle.net.Endpoints
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -96,6 +97,6 @@ object Updater {
         val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.files", f)
         val ask = Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-        if (runCatching { activity.startActivity(ask) }.isFailure) throw ApiError(0, "no_installer", "This phone doesn’t let Beetle install the update.", "Get it from ${Beetle.api.base.substringAfter("://")}/get.")
+        if (runCatching { activity.startActivity(ask) }.isFailure) throw ApiError(0, "no_installer", "This phone doesn’t let Beetle install the update.", "Get it from ${Endpoints.page.substringAfter("://")}/get.")
     }
 }

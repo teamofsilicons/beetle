@@ -99,7 +99,7 @@ export function TopBar({ doc, account, live, editor, mode, onMode, canEdit, canC
     return () => window.removeEventListener("keydown", key);
   }, [live, isDoc, editor]);
 
-  const download = (format: string) => { const a = document.createElement("a"); a.href = `${API("write")}/v1/docs/${seg(doc.id)}/export?format=${format}`; a.download = ""; a.click(); };
+  const download = (format: string) => host.save(`${API()}/v1/docs/${seg(doc.id)}/export?format=${format}`);
   const copy = () => api.post<Doc>(`/v1/docs/${seg(doc.id)}/copy`, {}).then(made => host.open(`/d/${made.id}`), error => notifyError(error, "The copy couldn't be made"));
   const trash = () => api.delete(`/v1/docs/${seg(doc.id)}`).then(() => host.leave("trashed"), error => notifyError(error, "It couldn't be moved to the trash"));
   const restore = () => api.post(`/v1/docs/${seg(doc.id)}/restore`).then(() => host.reload(), error => notifyError(error, "It couldn't be restored"));

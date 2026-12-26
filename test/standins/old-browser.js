@@ -1,18 +1,18 @@
 // An older browser, played by a new one: for checking that the viewer (web/open/) still draws on a
 // browser a few years old after a library is updated. See "Older browsers" in docs/open-natively.md.
 //
-//   node test/standins/old-browser.js [port, 4811] [the developer's Beetle's port, 4758]
+//   node test/standins/old-browser.js [port, 4811] [the port of the developer's Beetle's pages, 4748]
 //
-// It passes everything to the developer's Beetle, but puts code that removes newer built-ins at
+// It passes everything to those pages, but puts code that removes newer built-ins at
 // the top of /open/old.js, which the stage runs before anything else and which goes at the top of
-// the PDF worker. Open http://localhost:<port>/open/#… in a current Chrome, signed in to the
-// developer's Beetle (a cookie for localhost is sent to every port). The stage and the worker each
+// the PDF worker. Open http://localhost:<port>/open/#… in a current Chrome, with the
+// developer's Beetle started for pages there (--beetle-url http://localhost:<port>). The stage and the worker each
 // say what was removed, and what is there again four seconds later, in the lines this prints.
 // It cannot play an older browser's syntax, CSS, canvas or WebAssembly: only missing built-ins.
 import http from 'node:http';
 
 const PORT = Number(process.argv[2]) || 4811;
-const UP = { host: '127.0.0.1', port: Number(process.argv[3]) || 4758 };
+const UP = { host: '127.0.0.1', port: Number(process.argv[3]) || 4748 };
 const strip = (origin) => `(() => {
   const gone = [];
   const del = (o, k) => { try { if (o && k in o && delete o[k]) gone.push(String(k)); } catch {} };

@@ -24,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.sp
+import com.teamofsilicons.beetle.net.Endpoints
 import com.teamofsilicons.beetle.ui.IconButton
 import kotlinx.coroutines.Job
 import androidx.compose.ui.Alignment
@@ -113,7 +114,7 @@ fun LinkCard(u: URI, under: Boolean = false, onLong: (() -> Unit)? = null) {
     val opener = LocalOpener.current
     // An app the carbon said no to is a plain link to its own website.
     val apps by Apps.all.collectAsState()
-    val worth = OpenLinks.opensHere(link, Beetle.api.base) && Apps.appOf(link)?.let { apps.of(it) == Apps.DENIED } != true
+    val worth = OpenLinks.opensHere(link, Endpoints.page) && Apps.appOf(link)?.let { apps.of(it) == Apps.DENIED } != true
     val card by produceState(if (worth) Cards.known(link) else null, link, worth, apps) { value = if (worth) Cards.of(link) else null }
     val c = card
     if (c == null || !c.drawn) {

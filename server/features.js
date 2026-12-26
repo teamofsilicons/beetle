@@ -9,7 +9,7 @@
 //   say        what a person can write to their silicon to have it
 //   how        what a silicon runs for it
 //   on         only on these, when it isn't everywhere: web, android, iphone (and iPad), mac, windows
-import { config } from './config.js';
+import { DEFAULTS } from '../web/endpoints.js';
 
 const ON = { web: 'Web', android: 'Android', iphone: 'iPhone and iPad', mac: 'Mac', windows: 'Windows' };
 const PHONES = ['android', 'iphone'];
@@ -118,7 +118,8 @@ const ITEMS = SECTIONS.flatMap((s) => s.items);
 export const ids = () => ITEMS.map((x) => x.id);
 const MONTH = 31 * 86400000;
 const isNew = (x, now = Date.now()) => !!x.since && now - Date.parse(x.since) < MONTH;
-export const address = (origin) => `${config.publicUrl || origin || 'https://beetle.teamofsilicons.com'}/all-features`;
+// `origin`: where Beetle's pages are.
+export const address = (origin) => `${origin || DEFAULTS.beetle.page}/all-features`;
 const where = (x) => (x.on ? x.on.map((k) => ON[k]).join(', ') : '');
 
 // ---------- as plain text, for silicons ----------

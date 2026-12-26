@@ -4,8 +4,6 @@
 <dict>
 	<key>BeetleGroup</key>
 	<string>$(BEETLE_GROUP)</string>
-	<key>BeetleURL</key>
-	<string>$(BEETLE_URL)</string>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>

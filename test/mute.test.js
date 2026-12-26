@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const DM_API = 'https://api.dm.test/api/v1';
+const DM_API = 'https://backend.dm.test/api/v1';
 const ME = { id: 'c:dev', uuid: '00000000-0000-4000-8000-000000000000', type: 'carbon', display_name: 'Dev Carbon' };
 const BO = { id: 'c:bo', uuid: '11111111-0000-4000-8000-000000000000', type: 'carbon', display_name: 'Bo' };
 const SESSION = { sid: 'dev', mode: 'dev', account: ME, tokens: {} };
@@ -55,7 +55,7 @@ const keeper = { unread: new Map() };
 
 before(async () => {
   data = fs.mkdtempSync(path.join(os.tmpdir(), 'beetle-mute-test-'));
-  Object.assign(process.env, { BEETLE_DATA: data, DM_API_URL: DM_API, BEETLE_DEV: '1', BEETLE_FAKE_OMNI: '1', BEETLE_DEV_APP_TOKENS: JSON.stringify({ dm: 'dev.dm.token' }) });
+  Object.assign(process.env, { BEETLE_DATA: data, SILICON_DM_BACKEND_URL: new URL(DM_API).origin, BEETLE_DEV: '1', BEETLE_FAKE_OMNI: '1', BEETLE_DEV_APP_TOKENS: JSON.stringify({ dm: 'dev.dm.token' }) });
   realFetch = globalThis.fetch;
   globalThis.fetch = dmStandIn;
   records = await import('../server/records.js');

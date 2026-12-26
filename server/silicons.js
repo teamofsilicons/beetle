@@ -40,7 +40,7 @@ export function homeOf(handle) {
 export const fileOf = (handle) => path.join(homeOf(handle), `${handle}.silicon`);
 // Beetle's own prompt for a silicon: who it is, and how Beetle, DM, Ring and the phone reach it.
 const promptOf = (handle) => path.join(homeOf(handle), 'prompts', 'beetle.md');
-export const promptFor = (spec) => beetlePrompt(spec, { cli: path.join(config.binDir, 'beetle-interface'), ...(config.publicUrl ? { site: config.publicUrl } : {}) });
+export const promptFor = (spec) => beetlePrompt(spec, { cli: path.join(config.binDir, 'beetle-interface'), site: config.pageUrl });
 export const anonMode = () => config.dev;                  // dev mode has no accounts, so files say `id = anon`
 const homeFor = (spec) => sandbox.agent(spec.owner);
 
@@ -126,11 +126,11 @@ export function byInterfaceToken(token) {
 }
 
 // Where a silicon's beetle-interface app reaches Beetle. Inside a walled Home, 127.0.0.1 is the
-// Home's own, so it goes to Beetle's public address like everyone else.
-export const interfaceUrl = () => (config.isolate ? config.publicUrl : `http://127.0.0.1:${config.port}`);
+// Home's own, so it goes to the backend's address like everyone else.
+export const interfaceUrl = () => (config.isolate ? config.backendUrl : `http://127.0.0.1:${config.port}`);
 
 // A deployed silicon's login, written again when it names another address than Beetle's now (one
-// from before walls between Homes, or from before the public address changed).
+// from before walls between Homes, or from before the backend's address changed).
 export async function refreshLogin(spec) {
   if (spec.stage !== 'deployed' || records.login(spec.handle)?.url === interfaceUrl()) return false;
   await writeInterfaceLogin(spec, interfaceUrl());

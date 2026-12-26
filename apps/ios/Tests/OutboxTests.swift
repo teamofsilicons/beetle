@@ -9,14 +9,14 @@ final class OutboxTests: XCTestCase {
 
     override func setUp() async throws {
         server = try await LocalServer()
-        UserDefaults.standard.set(server.url, forKey: "beetle_url")
+        UserDefaults.standard.set(server.url, forKey: "beetle-backend-url")
         Beetle.repo.adopt(SignIn(base: server.url, sid: "none", accountId: "c:outbox"))
     }
 
     override func tearDown() async throws {
         for k in Beetle.drafts.outboxKeys() { Beetle.drafts.saveOutbox(k, []) }
         server.close()
-        UserDefaults.standard.removeObject(forKey: "beetle_url")
+        UserDefaults.standard.removeObject(forKey: "beetle-backend-url")
     }
 
     private func waiting(_ key: String, _ texts: [String]) {

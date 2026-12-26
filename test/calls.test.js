@@ -106,8 +106,8 @@ before(async () => {
   data = fs.mkdtempSync(path.join(os.tmpdir(), 'beetle-calls-test-'));
   Object.assign(process.env, {
     BEETLE_DATA: data,
-    DM_API_URL: `http://127.0.0.1:${dm.address().port}/api/v1`,
-    RING_API_URL: `http://127.0.0.1:${ring.address().port}`,
+    SILICON_DM_BACKEND_URL: `http://127.0.0.1:${dm.address().port}`,
+    SILICON_RING_BACKEND_URL: `http://127.0.0.1:${ring.address().port}`,
     BEETLE_DEV_APP_TOKENS: JSON.stringify({ dm: 'stand-in-dm-token', ring: 'stand-in-ring-token' }),
   });
   const routes = new Map();

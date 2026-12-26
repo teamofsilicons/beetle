@@ -11,7 +11,8 @@ import os from 'node:os';
 import path from 'node:path';
 
 const ANA = { uuid: '00000000-0000-4000-8000-0000000000b2', id: 'c:ana', kind: 'carbon', display_name: 'Ana' };
-const ORIGIN = 'http://beetle.test';
+const ORIGIN = 'https://beetle.test';
+const BACKEND = 'https://backend.beetle.test';
 const all = ['dm', 'ring', 'briefcase', 'write', 'calc', 'present'];
 const says = { apps: all, account: ANA, status: 200 };     // what Accounts answers with now
 const asked = [];
@@ -33,9 +34,10 @@ before(async () => {
   await new Promise((done) => { accounts.listen(0, '127.0.0.1', done); });
   await new Promise((done) => { calc.listen(0, '127.0.0.1', done); });
   data = fs.mkdtempSync(path.join(os.tmpdir(), 'beetle-access-test-'));
-  const old = { account: ANA, mode: 'interface', tokens: { refresh_token: 'rt-old', apps: tokens(['dm', 'ring']), refreshed_at: Date.now() }, created_at: '2026-10-01T00:00:00Z' };
-  fs.writeFileSync(path.join(data, 'sessions.json'), JSON.stringify({ ['a'.repeat(48)]: old, ['b'.repeat(48)]: { account: ANA, mode: 'device', tokens: { access_token: 'x', refresh_token: 'y', expires_at: Date.now() + 1e6 }, created_at: '2026-10-01T00:00:00Z' } }));
-  Object.assign(process.env, { BEETLE_DATA: data, ACCOUNTS_URL: `http://127.0.0.1:${accounts.address().port}`, BEETLE_INTERFACE_ID: 'beetle-test', BEETLE_PUBLIC_URL: ORIGIN, BEETLE_OWNERS: 'c:owner', CALC_API_URL: `http://127.0.0.1:${calc.address().port}` });
+  const at = { accounts: `http://127.0.0.1:${accounts.address().port}` };
+  const old = { ...at, account: ANA, mode: 'interface', tokens: { refresh_token: 'rt-old', apps: tokens(['dm', 'ring']), refreshed_at: Date.now() }, created_at: '2026-10-01T00:00:00Z' };
+  fs.writeFileSync(path.join(data, 'sessions.json'), JSON.stringify({ ['a'.repeat(48)]: old, ['b'.repeat(48)]: { ...at, account: ANA, mode: 'device', tokens: { access_token: 'x', refresh_token: 'y', expires_at: Date.now() + 1e6 }, created_at: '2026-10-01T00:00:00Z' } }));
+  Object.assign(process.env, { BEETLE_DATA: data, SILICON_ACCOUNTS_BACKEND_URL: `http://127.0.0.1:${accounts.address().port}`, BEETLE_INTERFACE_ID: 'beetle-test', SILICON_BEETLE_URL: ORIGIN, SILICON_BEETLE_BACKEND_URL: BACKEND, SILICON_ACCOUNTS_URL: 'https://accounts.test', BEETLE_OWNERS: 'c:owner', SILICON_CALC_BACKEND_URL: `http://127.0.0.1:${calc.address().port}` });
   delete process.env.BEETLE_DEV;
   auth = await import('../server/auth.js');
   access = await import('../server/access.js');
@@ -62,7 +64,7 @@ const fakeRes = () => { const headers = {}; return { headers, setHeader: (k, v) 
 const cookie = (sid) => ({ headers: { cookie: `beetle_sid=${sid}` } });
 async function signIn(list, { from = null, back = '', account = ANA } = {}) {
   Object.assign(says, { apps: list, account, status: 200 });
-  const state = new URL(auth.interfaceStart(ORIGIN, null, back)).searchParams.get('state');
+  const state = new URL(await auth.interfaceStart(null, back)).searchParams.get('state');
   const res = fakeRes();
   const got = await auth.interfaceCallback({ state, code: 'c' }, res, true, from && cookie(from));
   return { ...got, sid: /beetle_sid=([a-f0-9]{48})/.exec(res.headers['set-cookie'])[1] };
@@ -119,7 +121,7 @@ test('the phone apps’ sign-in carries it too', async () => {
   says.apps = ['dm'];
   const verifier = crypto.randomBytes(32).toString('base64url');
   const challenge = crypto.createHash('sha256').update(verifier).digest('base64url');
-  const state = new URL(auth.appStart(ORIGIN, { app: auth.APPS[0], challenge })).searchParams.get('state');
+  const state = new URL(await auth.appStart({ app: auth.APPS[0], challenge })).searchParams.get('state');
   const { back } = await auth.interfaceCallback({ state, code: 'c' }, fakeRes(), true);
   const { sid } = auth.appRedeem({ code: /code=(\w+)/.exec(back)[1], verifier });
   assert.equal((await states(sid)).write, 'denied');

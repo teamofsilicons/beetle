@@ -5,6 +5,8 @@
 // over any part that has, fetches one part ahead of the rest when asked to, and goes on from where
 // it stopped when the connection drops. The last ones stay in memory, so opening them again asks
 // nobody. The viewer in the dock uses the store of the page it is in: `beetleFiles` on the window.
+import { askServer } from '../backend.js';
+
 const MB = 1048576;
 const KEEP = (navigator.deviceMemory || 8) <= 4 ? 32 * MB : 96 * MB;   // of files nobody is looking at
 const TRIES = 4;
@@ -83,7 +85,7 @@ class Load {
       const before = this.got;                                              // where it is asked to go on from
       const stop = this.stop = new AbortController();
       try {
-        const res = await fetch(this.src, { credentials: 'same-origin', signal: stop.signal, ...(before ? { headers: { Range: `bytes=${before}-` } } : {}) });
+        const res = await askServer(this.src, { signal: stop.signal, ...(before ? { headers: { Range: `bytes=${before}-` } } : {}) });
         if (!res.ok) throw await refused(res);
         if (res.status !== 206 && !res.headers.get('content-encoding')) this.total = Number(res.headers.get('content-length')) || this.total;
         if (this.total > this.most) throw tooBig();
@@ -154,7 +156,7 @@ class Load {
       try {
         // An address of its own: a browser lets one request at a time use what it keeps for an
         // address, so a part of a file that is still arriving would wait for all of it.
-        const res = await fetch(`${this.src}${this.src.includes('?') ? '&' : '?'}part=${from}`, { credentials: 'same-origin', headers: { Range: `bytes=${from}-${to - 1}` } });
+        const res = await askServer(`${this.src}${this.src.includes('?') ? '&' : '?'}part=${from}`, { headers: { Range: `bytes=${from}-${to - 1}` } });
         if (!res.ok) throw await refused(res);
         if (res.status !== 206) { res.body?.cancel().catch(() => {}); await this.all(); return; }   // it is only had whole
         const got = new Uint8Array(await res.arrayBuffer());

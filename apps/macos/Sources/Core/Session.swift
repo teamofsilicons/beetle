@@ -9,26 +9,14 @@ enum Config {
     static var group: String { Bundle.main.object(forInfoDictionaryKey: "BeetleGroup") as? String ?? "LTBSK59BJ2.com.teamofsilicons.beetle" }
     /// The link Beetle sends the browser back to after signing in (server/auth.js APPS).
     static let scheme = "com.teamofsilicons.beetle"
-    static let live = "https://beetle.teamofsilicons.com"
 
     static var version: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0" }
     static var build: Int { Int(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "") ?? 0 }
 
-    /// The Beetle this build talks to. A debug build takes another with `-beetle_url <url>`.
-    static var baseURL: String {
-        #if DEBUG
-        if let u = UserDefaults.standard.string(forKey: "beetle_url"), !u.isEmpty { return trimmed(u) }
-        #endif
-        let u = Bundle.main.object(forInfoDictionaryKey: "BeetleURL") as? String ?? live
-        return trimmed(u.isEmpty ? live : u)
-    }
-
-    private static func trimmed(_ u: String) -> String { u.hasSuffix("/") ? String(u.dropLast()) : u }
-
-    /// "" on the live Beetle; else the other Beetle's name, which keeps its sign-in, drafts and
-    /// files apart from the live one's on the same Mac.
+    /// "" with the usual Beetle; else the other one's name, which keeps its sign-in, drafts and
+    /// files apart from the usual one's on the same Mac.
     static var realm: String {
-        baseURL == live ? "" : baseURL.map { $0.isLetter || $0.isNumber ? String($0) : "-" }.joined()
+        Endpoints.backend == Endpoints.usualBackend ? "" : Endpoints.backend.map { $0.isLetter || $0.isNumber ? String($0) : "-" }.joined()
     }
 
     /// The app's own folder on this Mac, never in a backup of it: drafts, files on their way, logs.
@@ -57,7 +45,9 @@ struct SignIn: Hashable, Sendable {
     init(base: String, sid: String, accountId: String = "") { self.base = base; self.sid = sid; self.accountId = accountId }
     init?(_ j: JSON) {
         guard let base = j.so("base"), let sid = j.so("sid") else { return nil }
-        self.base = base; self.sid = sid; accountId = j.s("accountId")
+        // One from before Beetle's server had an address of its own is of that same server.
+        self.base = base == Endpoints.before ? Endpoints.live : base
+        self.sid = sid; accountId = j.s("accountId")
     }
     var json: JSON { ["base": .string(base), "sid": .string(sid), "accountId": .string(accountId)] }
 }

@@ -3,6 +3,7 @@ package com.teamofsilicons.beetle.open
 import com.teamofsilicons.beetle.Beetle
 import com.teamofsilicons.beetle.data.decode
 import com.teamofsilicons.beetle.net.ApiError
+import com.teamofsilicons.beetle.net.Endpoints
 import com.teamofsilicons.beetle.ui.SignInFlow
 import com.teamofsilicons.beetle.ui.Told
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -53,8 +54,7 @@ object Apps {
     /** The app a link belongs to, when it is one of these. */
     fun appOf(link: String): String? {
         val host = runCatching { URI(link.trim()).host }.getOrNull()?.lowercase() ?: return null
-        val site = host.removeSuffix(".teamofsilicons.com").takeIf { it != host } ?: return null
-        return site.removePrefix("api.").takeIf { it in setOf("briefcase", "write", "calc", "dm", "ring") }
+        return Endpoints.service(host)
     }
 
     /** Whether [link] is to be left to its own website: the carbon said no to its app. */

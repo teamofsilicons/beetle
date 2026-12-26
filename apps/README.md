@@ -3,7 +3,7 @@
 Last updated: 2026-12-26
 
 Beetle is maintained as one repository. The server and web client live at the repository root.
-Native clients live here, and so does the command silicons use. All of them call Beetle's server ([../server](../server)) and nothing else, except for the sound and
+Native clients live here, and so does the command silicons use. All of them call Beetle's backend ([../server](../server)) and nothing else, except for the sound and
 video of calls. Each has a README of its own.
 
 | Directory | Client | Build entry point |

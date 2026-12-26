@@ -27,15 +27,15 @@ public sealed class SignInPage : Grid
         if (problem is not null) _body.Children.Add(Round(Text(problem, 14, Skin.Bad), Skin.BadSoft, 12, new(13, 10, 13, 10)).Pad(0, 12, 0, 0));
         if (_advanced)
         {
-            var box = new Box { Text = Here.Api.Server, Hint = "https://…" };
+            var box = new Box { Text = Here.Api.Server, Hint = "https://backend.…" };
             box.Done(v =>
             {
-                if (!Uri.TryCreate(v.Trim().TrimEnd('/'), UriKind.Absolute, out var u) || !(u.Scheme == "https" || u.IsLoopback)) { Show("A Beetle’s address starts with https://"); return; }
-                Here.Api.Server = $"{u.Scheme}://{u.Authority}";
-                Here.Hub.Prefs["server"] = Here.Api.Server;
-                Say.Line($"Signs in to {u.Authority} now.");
+                if (Endpoints.Checked(v) is not { } server) { Show("A Beetle’s address starts with https://"); return; }
+                Here.Api.Server = server;
+                Here.Hub.Prefs[Endpoints.Setting] = server;
+                Say.Line($"Signs in to {new Uri(Endpoints.Page(server)).Authority} now.");
             }, true);
-            _body.Children.Add(Col(5, Small("Beetle’s address"), box).Pad(0, 18, 0, 0));
+            _body.Children.Add(Col(5, Small("The address of its server"), box).Pad(0, 18, 0, 0));
         }
         else _body.Children.Add(Btn("Another Beetle", Kind.Quiet, null, () => { _advanced = true; Show(problem, waiting); }).Middle().Pad(0, 10, 0, 0));
     }

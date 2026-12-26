@@ -60,7 +60,7 @@ class ApiError(val status: Int, val code: String, message: String, val hint: Str
  * and only to Beetle: never to another host (a picture's link, say).
  */
 class Api(private val store: SessionStore) {
-    val base: String = BuildConfig.BASE_URL.trimEnd('/')
+    val base: String = Endpoints.backend
     private val origin = base.toHttpUrl()
     private fun ours(url: HttpUrl) = url.scheme == origin.scheme && url.host == origin.host && url.port == origin.port
     private val agent = "BeetleAndroid/${BuildConfig.VERSION_NAME} (Android ${Build.VERSION.RELEASE}; ${Build.MODEL})"

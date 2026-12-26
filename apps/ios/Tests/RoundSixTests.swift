@@ -197,10 +197,10 @@ final class RoundSixTests: XCTestCase {
 
     func testTheHomePageIsTheOnlyOtherPageTheSheetLoads() {
         let b = "https://beetle.example"
-        XCTAssertEqual(OpenGate.of(URL(string: "\(b)/auth/open?t=abc&to=home"), main: true, base: b), .allow)
-        XCTAssertEqual(OpenGate.of(URL(string: "\(b)/home.html"), main: true, base: b), .allow)
-        XCTAssertEqual(OpenGate.of(URL(string: "\(b)/"), main: true, base: b), .outside, "the rest of the web app is not for the sheet")
-        XCTAssertEqual(OpenGate.of(URL(string: "https://claude.ai/login"), main: true, base: b), .outside, "a provider's sign-in page is the browser's")
+        XCTAssertEqual(OpenGate.of(URL(string: "https://backend.example/auth/open?t=abc&to=home"), main: true, page: b, server: "https://backend.example"), .allow)
+        XCTAssertEqual(OpenGate.of(URL(string: "\(b)/home.html"), main: true, page: b, server: "https://backend.example"), .allow)
+        XCTAssertEqual(OpenGate.of(URL(string: "\(b)/"), main: true, page: b, server: "https://backend.example"), .outside, "the rest of the web app is not for the sheet")
+        XCTAssertEqual(OpenGate.of(URL(string: "https://claude.ai/login"), main: true, page: b, server: "https://backend.example"), .outside, "a provider's sign-in page is the browser's")
         XCTAssertTrue(OpenGate.expired(URL(string: "\(b)/home.html#expired=1")))
         XCTAssertFalse(OpenGate.expired(URL(string: "\(b)/home.html")))
         XCTAssertEqual(OpenWhat.home.title, "Home")

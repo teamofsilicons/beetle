@@ -10,7 +10,7 @@
 //   dm.pin(cid, code, true, 'c:bo');  dm.react(cid, code, 'c:bo', '👍');  dm.remove(cid, code);
 //   dm.contact('c:bo', 'Bo from work');  dm.ask('c:zed');     saved; asks to chat (contacts only)
 //   dm.fail = (method, path) => ({ status, code, message })   answers with that instead, when it returns one
-//   globalThis.fetch = dm.fetch('https://api.dm.test/api/v1', realFetch)
+//   globalThis.fetch = dm.fetch('https://backend.dm.test/api/v1', realFetch)
 //   dm.asked                                                  every request: "PUT /conversations/…"
 import crypto from 'node:crypto';
 

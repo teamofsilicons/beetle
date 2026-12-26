@@ -5,6 +5,7 @@
 //
 // Allowing is done here for a phone. What a silicon may do on a Mac or PC (its terminal, files,
 // screen, apps) is allowed on that computer alone; here it can be seen, stopped and taken back.
+import { listenServer } from './backend.js';
 import { api, h, icon, avatar, modal, confirmBox, oops, spinner, ago, when } from './ui.js';
 import * as phone from './phone.js';
 import { terminalView } from './terminal.js';
@@ -322,7 +323,7 @@ function terminalPage(box, view, go, head) {
   };
   function connect() {
     if (left) return;
-    es = new EventSource(`/api/computers/${what}/${enc(view.id)}/stream?since=${seq}`);
+    es = listenServer(`/api/computers/${what}/${enc(view.id)}/stream?since=${seq}`);
     es.addEventListener('output', (m) => { const d = JSON.parse(m.data); again = 0; if (d.missed) term.clear(); term.write(what === 'jobs' ? d.output.replace(/\r?\n/g, '\r\n') : d.output); seq = d.seq + new TextEncoder().encode(d.output).length; });
     es.addEventListener('state', (m) => { again = 0; const s = JSON.parse(m.data); show(s.terminal || s.job); if (over) es.close(); });
     // The browser would come back to where this began; it goes on where it is instead.

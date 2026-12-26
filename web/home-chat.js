@@ -1,3 +1,4 @@
+import { askServer } from './backend.js';
 import { api, h, icon, modal, spinner } from './ui.js';
 
 // Only the open dialog holds the transcript. Starting a chat is lazy, so looking at the
@@ -10,7 +11,7 @@ export async function testChat(provider, account, standIn) {
   let close;
   const end = () => {
     if (!key) return;
-    fetch('/api/home/chats/' + encodeURIComponent(key), { method: 'DELETE', keepalive: true, credentials: 'same-origin' }).catch(() => {});
+    askServer('/api/home/chats/' + encodeURIComponent(key), { method: 'DELETE', keepalive: true }).catch(() => {});
     key = '';
   };
   const dialog = modal({ title: 'Test chat', body: (done) => { close = done; return body; } });

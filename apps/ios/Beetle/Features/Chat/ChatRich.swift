@@ -52,9 +52,7 @@ enum ChatLinks {
     /// The Phosphor icon's name for a host: its brand's, a Silicon app's, or a plain link.
     static func iconName(_ host: String) -> String {
         let names = host.lowercased().split(separator: ".").map(String.init)
-        if names.count > 2 && names.suffix(2).joined(separator: ".") == "teamofsilicons.com" {
-            for n in names.dropLast(2).reversed() { if let i = siliconApps[n] { return i } }
-        }
+        for n in (Endpoints.ours(host) ?? []).reversed() { if let i = siliconApps[n] { return i } }
         if names.count > 1 {
             for i in 0..<(names.count - 1) { if let b = brands[names.dropFirst(i).joined(separator: ".")] { return b } }
         }

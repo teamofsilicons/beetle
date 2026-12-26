@@ -6,7 +6,7 @@
 #
 # It makes (once, and reuses after): a key pair saved to ~/.ssh/NAME-ec2.pem, a security group
 # open on 80 and 443 to everyone and on 22 to the address you run this from, and an Elastic IP so
-# the host name survives a stop and start. Run it again to see the same instance.
+# the address survives a stop and start. Run it again to see the same instance.
 set -euo pipefail
 NAME=${BEETLE_NAME:-beetle}
 REGION=${AWS_REGION:-$(aws configure get region)}
@@ -52,11 +52,9 @@ if [ "$ip" = "None" ] || [ -z "$ip" ]; then
   ip=$(aws ec2 describe-addresses --allocation-ids "$alloc" --query 'Addresses[0].PublicIp')
 fi
 
-host="$(echo "$ip" | tr . -).sslip.io"
 cat <<OUT
 instance   $existing
 address    $ip
-host       $host
 ssh        ssh -i $KEY ubuntu@$ip
-next       deploy/push.sh $ip https://$host
+next       point backend.YOUR-NAME at $ip, then: deploy/push.sh $ip https://YOUR-NAME
 OUT

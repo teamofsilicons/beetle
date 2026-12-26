@@ -165,7 +165,7 @@ enum MenuBar {
     }
 
     private static func help() -> NSMenu {
-        let m = menu("Help", [MenuAction(title: "Beetle Help") { if let u = URL(string: "\(Config.baseURL)/docs/") { NSWorkspace.shared.open(u) } }])
+        let m = menu("Help", [MenuAction(title: "Beetle Help") { if let u = URL(string: "\(Endpoints.page)/docs/") { NSWorkspace.shared.open(u) } }])
         NSApp.helpMenu = m
         return m
     }

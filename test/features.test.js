@@ -5,13 +5,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHost } from './standins/host.js';
+import { createPages } from './standins/pages.js';
 import * as features from '../server/features.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 let host;
-before(async () => { host = await createHost({ silicons: ['scout', 'fern'] }); });
-after(() => host.close());
-const get = (where, accept) => fetch(`${host.url}${where}`, { headers: { accept } });
+let pages;
+before(async () => { [host, pages] = await Promise.all([createHost({ silicons: ['scout', 'fern'] }), createPages()]); });
+after(() => Promise.all([host.close(), pages.close()]));
+const get = (where, accept) => fetch(`${pages.url}${where}`, { headers: { accept } });
 
 test('people get a page, silicons the same list as plain text', async () => {
   const page = await get('/all-features', 'text/html,application/xhtml+xml');

@@ -31,7 +31,7 @@ export function start(tree: ReactNode) {
     if (!a || event.defaultPrevented || event.button !== 0 || a.hasAttribute("download") || a.closest('[contenteditable="true"]')) return;
     const href = a.getAttribute("href")!;
     if (href.startsWith("#") || !/^https?:$/.test(a.protocol)) return;
-    if (a.origin === window.location.origin && /^\/(api|open|vendor)\//.test(a.pathname)) return;
+    if (a.href.startsWith(`${host.api}/`) || (a.origin === window.location.origin && /^\/(open|vendor)\//.test(a.pathname))) return;
     event.preventDefault();
     if (a.target === "_blank" || event.metaKey || event.ctrlKey) host.open(href);
     else host.go(href);

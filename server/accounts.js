@@ -4,7 +4,7 @@ import { config } from './config.js';
 import { tokenFor, canManage } from './auth.js';
 import { HttpError, api, bad, id } from './util.js';
 
-const A = config.accountsUrl;
+const A = config.accountsApiUrl;
 
 // The custodian routes. A first-party sign-in uses /v1/me/silicons. A registered Interface holds
 // app tokens, which those routes refuse, so it uses the same shapes under /v1/interface-accounts.
@@ -62,7 +62,7 @@ export async function listSilicons(session) {
 // only made with the account, so Beetle picks the seed itself: the page shows that creature while
 // the silicon is being made, and the account is given its address.
 export const PFP_SEED = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-export const irisUrl = (seed) => `https://iris.teamofsilicons.com/pfp/silicon?id=${seed}`;
+export const irisUrl = (seed) => `${config.addresses.iris.page}/pfp/silicon?id=${seed}`;
 
 // Creates si:handle with the carbon as custodian. Answers the account and its STK, which
 // Accounts shows only this once.

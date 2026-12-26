@@ -158,7 +158,7 @@ private struct AccountSettings: View {
         }
         SectionLabel("Beetle for Mac")
         Card {
-            ListRow("Version \(Config.version)", detail: Config.baseURL == Config.live ? nil : Config.baseURL, divider: false) { } trailing: {
+            ListRow("Version \(Config.version)", detail: Config.realm.isEmpty ? nil : Endpoints.backend, divider: false) { } trailing: {
                 Btn("Check for updates", look: .secondary) { Beetle.updates.check(told: true) }
             }
         }

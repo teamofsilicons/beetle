@@ -6,7 +6,7 @@
 
 import { config } from './config.js';
 import { tokenFor, signedIn } from './auth.js';
-import { HttpError, api, tryJson, webLink } from './util.js';
+import { HttpError, api, linkNow, tryJson, webLink } from './util.js';
 
 const HEADERS = { 'x-dm-contract-version': '4' };
 const unavailable = () => new HttpError(409, 'dm_unavailable', 'Beetle is not signed in to Silicon DM for you.', 'Sign in again and allow Silicon DM when Silicon Accounts asks.');
@@ -326,11 +326,12 @@ export const speechUrl = (conversation, messageId) => `${config.dmApiUrl}${at(co
 
 // ---------- files ----------
 // DM still serves attachments in older messages and public Briefcase links.
-const uploads = `${config.dmUrl}/api/interface/uploads`;
+const uploads = `${config.addresses.dm.backend}/api/interface/uploads`;
 
 // A file from a message, as a fetch Response that has not been read yet. `url` is the link the
 // message carries, or DM's own address of a spoken message. Range is passed on, so audio seeks.
-export async function file(session, url, { range, download } = {}) {
+export async function file(session, link, { range, download } = {}) {
+  const url = linkNow(link);               // sealed into an address of Beetle's before DM's own changed
   const own = url.startsWith(`${config.dmApiUrl}/`);
   const target = own ? url : `${uploads}/file?url=${encodeURIComponent(url)}${download ? '&download=1' : ''}`;
   const ask = async (token) => {

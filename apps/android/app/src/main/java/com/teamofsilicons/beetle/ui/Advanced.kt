@@ -41,6 +41,7 @@ import com.teamofsilicons.beetle.data.json
 import com.teamofsilicons.beetle.data.mindWords
 import com.teamofsilicons.beetle.net.Api
 import com.teamofsilicons.beetle.net.ApiError
+import com.teamofsilicons.beetle.net.Endpoints
 import kotlinx.coroutines.delay
 
 // Everything else about a new silicon, under its name and purpose for who wants it (web/create.js):
@@ -111,7 +112,7 @@ fun AdvancedParts(m: CreateModel, bp: Blueprint) {
     val web = LocalUriHandler.current
     Card(Modifier.padding(top = 26.dp)) {
         ListRow("Bring one you already have", detail = "One you made before, here or somewhere else. Opens Beetle in the browser.", icon = Ph.ArrowSquareOut, divider = false) {
-            runCatching { web.openUri("${Beetle.api.base}/#/new") }.onFailure { Told.say("There is no browser on this phone.") }
+            runCatching { web.openUri("${Endpoints.page}/#/new") }.onFailure { Told.say("There is no browser on this phone.") }
         }
     }
 

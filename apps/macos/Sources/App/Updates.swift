@@ -76,7 +76,7 @@ final class Updates {
     func putOff() { if let release { later = release.code }; offered = nil }
 
     func get() {
-        guard let release, let url = URL(string: release.url.hasPrefix("http") ? release.url : Config.baseURL + release.url) else { return }
+        guard let release, let url = URL(string: release.url.hasPrefix("http") ? release.url : Endpoints.backend + release.url) else { return }
         if case .getting = stage { return }
         // Without a checksum there is nothing to check the file against: the browser gets it then.
         guard let want = release.sha256, url.scheme == "https" || url.host == "localhost" else { NSWorkspace.shared.open(url); return }

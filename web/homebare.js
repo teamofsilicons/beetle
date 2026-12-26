@@ -16,6 +16,7 @@
 //   app -> page   window.beetleOpen.act('back') closes the dialog on top (canGoBack() says whether
 //                 there is one); act('refresh') reads the Home again, as when the app comes back
 //                 from the browser.
+import { addresses } from './backend.js';
 import { api, h, icon, spinner } from './ui.js';
 import { homePage } from './home.js';
 
@@ -40,7 +41,7 @@ document.addEventListener('click', (e) => {
   let url;
   try { url = new URL(a.getAttribute('href'), location.href); } catch { return; }
   e.preventDefault();
-  if (url.origin !== location.origin && /^https?:$/.test(url.protocol)) tell('external', { url: url.href });
+  if (![location.origin, addresses.beetle.backend].includes(url.origin) && /^https?:$/.test(url.protocol)) tell('external', { url: url.href });
 });
 
 // A web view may refuse the page its clipboard: the app is asked to copy instead.

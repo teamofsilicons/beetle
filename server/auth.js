@@ -5,17 +5,35 @@
 // refresh and sign out. Device codes now only grant account management to an existing session.
 import crypto from 'node:crypto';
 import path from 'node:path';
+import { DEFAULTS } from '../web/endpoints.js';
 import { config } from './config.js';
-import { HttpError, api, id, now, readJson, safeEqual, writeJson } from './util.js';
+import { accountsPage } from './endpoints.js';
+import { HttpError, api, id, linkNow, now, readJson, safeEqual, writeJson } from './util.js';
 
 const file = path.join(config.dataDir, 'sessions.json');
 const hostFile = path.join(config.dataDir, 'host.json');
-let sessions = readJson(file, {});
+// A sign-in is of the Accounts that gave it (`accounts`: its backend's address), and its tokens are only ever sent
+// there. Those of another Accounts than the one this Beetle uses now stay in the file and sign nobody in. One from
+// before that was written down is of Team of Silicons' own Accounts.
+const theirs = {};
+const sessions = {};
+for (const [sid, s] of Object.entries(readJson(file, {}) || {})) ((s?.accounts || DEFAULTS.accounts.backend) === config.accountsApiUrl ? sessions : theirs)[sid] = s;
+for (const s of Object.values(sessions)) if (s?.account?.pfp_url) s.account.pfp_url = linkNow(s.account.pfp_url);
 const pending = new Map();          // sign-ins and account management approvals in progress
 const DEV = { uuid: '00000000-0000-4000-8000-000000000000', id: 'c:dev', kind: 'carbon', display_name: 'Dev Carbon', pfp_url: null };
 
-const save = () => writeJson(file, sessions);
-const A = config.accountsUrl;
+const save = () => writeJson(file, { ...theirs, ...sessions });
+const A = config.accountsApiUrl;
+
+// Where people sign in: Silicon Accounts' website (endpoints.js). Asked once; while Accounts doesn't answer, again
+// the next time.
+let page = null;
+export async function signInAt() {
+  page ||= await accountsPage(config);
+  if (page) config.accountsUrl = page;
+  else if (A !== DEFAULTS.accounts.backend) throw new HttpError(503, 'accounts_unavailable', 'Silicon Accounts is not answering.', 'Try again in a moment.');
+  return config.accountsUrl;
+}
 
 // The apps this Beetle's registration asks for (README "Signing in"). Silicon Accounts answers a
 // sign-in with a token for each app the carbon allowed and says nothing about the others, so the
@@ -89,7 +107,7 @@ export function requireCarbon(req) {
 function create(account, mode, tokens, more = {}) {
   claim(account);
   const sid = id(24);
-  sessions[sid] = { account, mode, tokens, created_at: now(), ...more };
+  sessions[sid] = { account, mode, tokens, accounts: A, created_at: now(), ...more };
   save();
   return sid;
 }
@@ -248,16 +266,17 @@ async function manageToken(sid) {
 
 // `app`: the sign-in is the Android app's ({ scheme, challenge }), handed back to it at the end.
 // `back`: where in Beetle the carbon was, for signing in again from there.
-export function interfaceStart(origin, app = null, back = '') {
+export async function interfaceStart(app = null, back = '') {
   if (!config.interfaceId) throw new HttpError(400, 'not_configured', 'No Silicon Interface is registered for this host.');
   const state = id(16);
   const verifier = crypto.randomBytes(32).toString('base64url');
   const challenge = crypto.createHash('sha256').update(verifier).digest('base64url');
-  const redirect_uri = `${config.publicUrl || origin}/auth/callback`;
+  const redirect_uri = `${config.backendUrl}/auth/callback`;             // registered with Silicon Accounts
+  const at = await signInAt();
   for (const [k, p] of pending) if (p.expires < Date.now()) pending.delete(k);
   pending.set(state, { kind: 'interface', verifier, redirect_uri, expires: Date.now() + 600000, app, asked: ASKED, back: samePath(back) });
   const q = new URLSearchParams({ interface_id: config.interfaceId, redirect_uri, state, code_challenge: challenge, code_challenge_method: 'S256' });
-  return `${A}/interface-authorize?${q}`;
+  return `${at}/interface-authorize?${q}`;
 }
 
 // A path of Beetle's own to come back to, or ''.
@@ -306,13 +325,13 @@ function handOff(app, account, mode, tokens) {
 }
 
 // Where the browser goes to sign the app in: Silicon Accounts (or, in dev mode, straight back).
-export function appStart(origin, query) {
+export async function appStart(query) {
   const scheme = String(query.app || '');
   const challenge = String(query.challenge || '');
   if (!APPS.includes(scheme)) throw new HttpError(400, 'unknown_app', 'That app can’t sign in to Beetle.');
   if (!/^[\w-]{43}$/.test(challenge)) throw new HttpError(400, 'invalid_input', 'The sign-in needs the app’s challenge.', 'Start again from the app.');
   if (config.dev) return handOff({ scheme, challenge }, DEV, 'dev', {});
-  return interfaceStart(origin, { scheme, challenge });
+  return interfaceStart({ scheme, challenge });
 }
 
 export function appRedeem(body) {

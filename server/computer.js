@@ -979,7 +979,7 @@ export function routes(on, iface) {
 
   // A silicon, with its own token (beetle-interface computer …). `carbon` is as it was given, if it was.
   const how = ({ origin, device, res }) => ({ origin, device, res });
-  iface('GET', '/computer', ({ spec, carbon, device }) => { const c = phone.select(spec, carbon, device, true, true); return { carbon: c.carbon, computers: phone.computersOf(spec, c.carbon, c.target) }; });
+  iface('GET', '/computer', ({ spec, carbon, device }) => { const c = phone.select(spec, carbon, device, true, true); return { carbon: c.carbon, computers: phone.computersOf(spec, c.carbon, c.target), install_url: `${config.pageUrl}/get` }; });
   iface('POST', '/computer/requests', ({ spec, carbon, device, body, origin }) => { const c = phone.select(spec, carbon, device, false, true); return phone.request({ ...spec, target: c.target }, c.carbon, body, origin); });
   iface('POST', '/computer/jobs', (c) => startJob(c.spec, c.carbon, c.body, how(c)));
   iface('GET', '/computer/jobs', ({ spec, carbon }) => jobsOf(spec, carbon));

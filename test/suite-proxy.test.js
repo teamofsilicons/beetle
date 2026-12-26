@@ -42,7 +42,7 @@ before(async () => {
   await new Promise((done) => { app.listen(0, '127.0.0.1', done); });
   const at = `http://127.0.0.1:${app.address().port}`;
   data = fs.mkdtempSync(path.join(os.tmpdir(), 'beetle-suite-test-'));
-  Object.assign(process.env, { BEETLE_DATA: data, BEETLE_DEV_APP_TOKENS: JSON.stringify({ write: 'write-token', calc: 'calc-token' }), WRITE_API_URL: at, CALC_API_URL: at });
+  Object.assign(process.env, { BEETLE_DATA: data, BEETLE_DEV_APP_TOKENS: JSON.stringify({ write: 'write-token', calc: 'calc-token' }), SILICON_WRITE_BACKEND_URL: at, SILICON_CALC_BACKEND_URL: at });
   delete process.env.BEETLE_DEV;
   proxy = await import('../server/suite-proxy.js');
   beetle = http.createServer(async (req, res) => {

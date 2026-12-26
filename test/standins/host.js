@@ -3,7 +3,7 @@
 // beetle-interface app works.
 //
 //   const host = await createHost({ silicons: ['scout'], port: 4830 });
-//   host.url  host.data  host.token('scout')  await host.cli('scout', ['computer'])  -> { code, stdout, stderr }
+//   host.url  host.page (where its pages are said to be: the Origin a browser sends)  host.data  host.token('scout')  await host.cli('scout', ['computer'])  -> { code, stdout, stderr }
 //   await host.stop();  await host.start();     the same Beetle again, as after an update
 //   await host.close();
 import { spawn } from 'node:child_process';
@@ -22,6 +22,7 @@ export async function createHost({ silicons = ['scout'], port, data, env = {} } 
   const dir = data || fs.mkdtempSync(path.join(os.tmpdir(), 'beetle-host-'));
   const at = port || await freePort();
   const url = `http://127.0.0.1:${at}`;
+  const page = env.SILICON_BEETLE_URL || 'http://pages.localhost';
   const put = (file, v) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(v), { mode: 0o600 }); };
   const loginOf = (h) => path.join(dir, 'logins', `${h}.json`);
   silicons.forEach((h, i) => {
@@ -40,7 +41,7 @@ export async function createHost({ silicons = ['scout'], port, data, env = {} } 
   const ends = "data:text/javascript,process.stdin.on('end',()=>{process.emit('SIGTERM');setTimeout(()=>process.exit(1),4000)}).on('error',()=>{}).resume()";
   async function start() {
     const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('BEETLE_')));
-    child = spawn(process.execPath, ['--import', ends, path.join(root, 'server', 'index.js')], { env: { ...clean, BEETLE_PORT: String(at), BEETLE_DATA: dir, BEETLE_DEV: '1', BEETLE_FAKE_OMNI: '1', ...env }, stdio: ['pipe', 'pipe', 'pipe'] });
+    child = spawn(process.execPath, ['--import', ends, path.join(root, 'server', 'index.js')], { env: { ...clean, BEETLE_PORT: String(at), BEETLE_DATA: dir, BEETLE_DEV: '1', BEETLE_FAKE_OMNI: '1', SILICON_BEETLE_URL: page, SILICON_BEETLE_BACKEND_URL: url, ...env }, stdio: ['pipe', 'pipe', 'pipe'] });
     for (const s of [child.stdout, child.stderr]) s.on('data', (d) => { out = (out + d).slice(-20000); });
     for (let i = 0; i < 100; i++) {
       if (child.exitCode !== null) throw new Error(`Beetle did not start:\n${out}`);
@@ -60,7 +61,7 @@ export async function createHost({ silicons = ['scout'], port, data, env = {} } 
   }
   await start();
   return {
-    url, data: dir, start, stop, get pid() { return child.pid; }, get output() { return out; },
+    url, page, data: dir, start, stop, get pid() { return child.pid; }, get output() { return out; },
     token: (h) => JSON.parse(fs.readFileSync(loginOf(h), 'utf8')).token,
     cli: (h, args, { input, cwd } = {}) => new Promise((resolve) => {
       const c = spawn(process.execPath, [CLI, ...args], { cwd: cwd || dir, env: { PATH: process.env.PATH, HOME: dir, BEETLE_INTERFACE_LOGIN: loginOf(h) }, stdio: ['pipe', 'pipe', 'pipe'] });

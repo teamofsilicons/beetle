@@ -1,6 +1,6 @@
 // What a link is, from the link alone: no request is made. One file for the server (which adds what
 // only a service knows: a name, a size, who owns it) and for the page (which decides what a click
-// does). It has no imports, so both can load it.
+// does).
 //
 //   classify(link, sites) -> {
 //     kind: 'briefcase' | 'write' | 'calc' | 'ring' | 'dm' | 'beetle' | 'file' | 'page',
@@ -11,15 +11,13 @@
 //
 // `sites` is where each service lives (see `sitesFrom`); Beetle's own address is `sites.beetle`.
 
-export const DEFAULT_SITES = {
-  briefcase: 'https://briefcase.teamofsilicons.com',
-  briefcaseApi: 'https://api.briefcase.teamofsilicons.com',
-  write: 'https://write.teamofsilicons.com',
-  calc: 'https://calc.teamofsilicons.com',
-  ring: 'https://ring.teamofsilicons.com',
-  dm: 'https://dm.teamofsilicons.com',
-  beetle: '',
-};
+import { DEFAULTS, current } from '../endpoints.js';
+
+// Where each service lives, from the addresses in endpoints.js.
+export const sitesOf = (a) => ({
+  briefcase: a.briefcase.page, briefcaseApi: a.briefcase.backend, write: a.write.page, calc: a.calc.page, ring: a.ring.page, dm: a.dm.page, beetle: a.beetle.page,
+});
+const DEFAULT_SITES = { ...sitesOf(DEFAULTS), beetle: '' };
 
 const originOf = (u) => { try { return new URL(u).origin; } catch { return ''; } };
 // The sites as origins, from whatever was configured: a missing or broken one falls back to the default.
@@ -145,7 +143,7 @@ function beetle(u) {
 
 export function classify(link, sites = sitesFrom()) {
   let u;
-  try { u = new URL(String(link || '')); } catch { return null; }
+  try { u = new URL(current(link)); } catch { return null; }
   if (!/^https?:$/.test(u.protocol) || u.username || u.password) return null;
   if (sites.beetle && u.origin === sites.beetle && (u.pathname === '/' || u.pathname === '')) return beetle(u);
   if (u.origin === sites.briefcase || u.origin === sites.briefcaseApi) {

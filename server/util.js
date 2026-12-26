@@ -3,6 +3,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { config, pathEnv } from './config.js';
+import { current } from '../web/endpoints.js';
 
 export class HttpError extends Error {
   // `details`: what another app said beyond its message, passed on as it is (Ring: the state of a call invitation).
@@ -278,5 +279,13 @@ export const webLink = (u) => /^https:\/\//.test(String(u || '')) || (config.dev
 // A silicon's photo as its account has it, or null when that is only Iris's default picture.
 // Silicon Accounts never shows that address: it draws a silicon without a photo as the creature of
 // its uuid, and so do Beetle's pages and app. So a silicon looks the same here as there.
-const IRIS_DEFAULT = /^https?:\/\/iris\.teamofsilicons\.com\/pfp\/silicon(\?|$)/;
-export const realPhoto = (url) => (typeof url === 'string' && url && !IRIS_DEFAULT.test(url) ? url : null);
+const IRIS_DEFAULT = `${config.addresses.iris.page}/pfp/silicon`;
+const isDefault = (url) => url === IRIS_DEFAULT || url.startsWith(`${IRIS_DEFAULT}?`);
+export const realPhoto = (url) => (typeof url === 'string' && url && !isDefault(url) ? linkNow(url) : null);
+
+// Where something saved under an address from before the backends had their own is now: another service's
+// (web/endpoints.js), or a photo kept here, saved while this Beetle's pages and server had one address.
+export const linkNow = (url) => {
+  const text = String(url || '');
+  return text.startsWith(`${config.pageUrl}/pfp/`) ? config.backendUrl + text.slice(config.pageUrl.length) : current(text);
+};

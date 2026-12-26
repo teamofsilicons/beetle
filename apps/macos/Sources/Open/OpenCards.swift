@@ -41,7 +41,7 @@ enum Open {
     static func link(_ url: URL) {
         // Into an app this sign-in can't use here: its website, or signing in again for it.
         guard Access.shared.opens(url) else { Access.shared.link(url); return }
-        guard OpenLinks.wants(url, base: Beetle.api.base) else { ChatText.browser(url); return }
+        guard OpenLinks.wants(url, page: Endpoints.page) else { ChatText.browser(url); return }
         if let c = OpenCards.shared.card(url) { follow(c, url); return }
         Task {
             if let c = await OpenCards.shared.ask(url) { follow(c, url) } else { ChatText.browser(url) }
@@ -82,7 +82,7 @@ struct OpenCardView<Plain: View>: View {
             if let c = OpenCards.shared.card(url), c.drawn { OpenCardFace(card: c, wide: wide) { Open.follow(c, url) } } else { plain() }
         }
         .task(id: url) {
-            if Access.shared.opens(url), OpenLinks.wants(url, base: Beetle.api.base) { _ = await OpenCards.shared.ask(url) }
+            if Access.shared.opens(url), OpenLinks.wants(url, page: Endpoints.page) { _ = await OpenCards.shared.ask(url) }
         }
     }
 }

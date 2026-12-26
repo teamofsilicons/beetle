@@ -87,21 +87,12 @@ enum OpenChat: Equatable {
 }
 
 enum OpenLinks {
-    private static let services: Set<String> = ["briefcase", "api.briefcase", "write", "calc", "dm", "ring"]
     private static let pages: Set<String> = ["html", "htm", "php", "asp", "aspx", "jsp", "cgi"]
     private static let fileEnd = ChatRx("\\.([a-z0-9]{1,8})$", [.caseInsensitive])
 
-    private static func service(_ host: String) -> String? {
-        let h = host.lowercased()
-        guard h.hasSuffix(".teamofsilicons.com") else { return nil }
-        let name = String(h.dropLast(".teamofsilicons.com".count))
-        return services.contains(name) ? name : nil
-    }
-
     /// Which of the carbon's apps a link leads into (access.js), or nil for any other link.
     static func app(_ url: URL) -> String? {
-        guard let host = url.host, let s = service(host) else { return nil }
-        return s == "api.briefcase" ? "briefcase" : s
+        url.host.flatMap(Endpoints.service)
     }
 
     /// The scheme, host and port of an address, as one comparable piece.
@@ -120,10 +111,10 @@ enum OpenLinks {
     /// A link Beetle may open itself, so worth asking Beetle about: one of the Silicon services, a
     /// chat of this Beetle, or a file on the web (an address ending in a file's extension that is
     /// not a page's). The card then says how.
-    static func wants(_ url: URL, base: String) -> Bool {
+    static func wants(_ url: URL, page: String) -> Bool {
         guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https", let host = url.host else { return false }
-        if service(host) != nil { return scheme == "https" && url.path.count > 1 }
-        if sameOrigin(url, base: base) {
+        if Endpoints.service(host) != nil { return scheme == "https" && url.path.count > 1 }
+        if sameOrigin(url, base: page) {
             let f = url.fragment ?? ""
             return f.hasPrefix("/c/") || f.hasPrefix("/s/") || f.hasPrefix("/invite/")
         }
@@ -133,8 +124,7 @@ enum OpenLinks {
 
     /// A link into Briefcase: these are cards even among other words.
     static func briefcase(_ url: URL) -> Bool {
-        guard url.scheme?.lowercased() == "https", let host = url.host, let s = service(host) else { return false }
-        return (s == "briefcase" || s == "api.briefcase") && url.path.count > 1
+        url.scheme?.lowercased() == "https" && app(url) == "briefcase" && url.path.count > 1
     }
 
     /// DM can supply a public-only media URL alongside a private Briefcase link. Use the link
@@ -143,7 +133,7 @@ enum OpenLinks {
         let raw = (a.link ?? a.url).trimmingCharacters(in: .whitespacesAndNewlines)
         guard let url = URL(string: raw), briefcase(url), url.user == nil, url.password == nil,
               url.port == nil || url.port == 443 else { return nil }
-        if url.host?.lowercased() == "api.briefcase.teamofsilicons.com",
+        if let host = url.host, Endpoints.briefcaseServer(host),
            !url.path.hasPrefix("/api/v1/paths/"), !url.path.hasPrefix("/api/v1/public/") { return nil }
         return url
     }
@@ -169,7 +159,7 @@ enum OpenLinks {
 
     /// The Briefcase links written among a message's words, in order, each once (three at most).
     static func briefcaseLinks(in text: String) -> [URL] {
-        guard text.range(of: "briefcase.teamofsilicons.com", options: .caseInsensitive) != nil else { return [] }
+        guard text.range(of: "https://", options: .caseInsensitive) != nil else { return [] }
         var out: [URL] = []
         let ns = text as NSString
         for m in address.all(text) {
@@ -380,14 +370,15 @@ enum OpenGate: Equatable {
 
     /// The page itself is only ever the viewer (reached through the sign-in ticket); its frames
     /// hold this Beetle's own pages or what the page made (`blob:`, `data:`, `about:`).
-    static func of(_ url: URL?, main: Bool, base: String) -> OpenGate {
+    static func of(_ url: URL?, main: Bool, page: String, server: String) -> OpenGate {
         guard let url, let scheme = url.scheme?.lowercased() else { return .refuse }
         if scheme == "about" { return .allow }
         if !main && (scheme == "blob" || scheme == "data") { return .allow }
         if scheme == "http" || scheme == "https" {
-            if OpenLinks.sameOrigin(url, base: base) {
+            if main && OpenLinks.sameOrigin(url, base: server) && url.path == "/auth/open" { return .allow }
+            if OpenLinks.sameOrigin(url, base: page) {
                 if !main { return .allow }
-                return url.path == "/open/" || url.path == "/open" || url.path == "/open/index.html" || url.path == "/auth/open" || url.path == "/home.html" ? .allow : .outside
+                return url.path == "/open/" || url.path == "/open" || url.path == "/open/index.html" || url.path == "/home.html" ? .allow : .outside
             }
             return main ? .outside : .refuse
         }
@@ -395,18 +386,18 @@ enum OpenGate: Equatable {
         return .refuse
     }
 
-    /// A file the page asks to have saved by clicking a link of its own: this Beetle's, or one the page
+    /// A file the page asks to have saved by clicking a link of its own: this Beetle's server's, or one the page
     /// made (`blob:`, which names the page it is of). Never one of the frame a person's file is drawn in.
-    static func saves(_ url: URL?, base: String) -> Bool {
+    static func saves(_ url: URL?, page: String, server: String) -> Bool {
         guard let url, let scheme = url.scheme?.lowercased() else { return false }
-        if scheme == "blob" { return OpenLinks.sameOrigin(URL(string: String(url.absoluteString.dropFirst(5))), base: base) }
-        return OpenLinks.sameOrigin(url, base: base) && url.path.hasPrefix("/api/")
+        if scheme == "blob" { return OpenLinks.sameOrigin(URL(string: String(url.absoluteString.dropFirst(5))), base: page) }
+        return OpenLinks.sameOrigin(url, base: server) && url.path.hasPrefix("/api/")
     }
 
     /// A window of its own that one of the suite's front ends asked for:
     /// the same place on the app's own site, since the browser has no sign-in to this Beetle.
-    static func window(_ url: URL, web: String, base: String) -> URL {
-        guard OpenLinks.sameOrigin(url, base: base), url.path.hasPrefix("/open/suite/"),
+    static func window(_ url: URL, web: String, page: String) -> URL {
+        guard OpenLinks.sameOrigin(url, base: page), url.path.hasPrefix("/open/suite/"),
               let path = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "path" })?.value,
               path.hasPrefix("/"), !path.hasPrefix("//"),
               let site = URL(string: web), OpenLinks.app(site) != nil, let origin = OpenLinks.origin(site), let there = URL(string: origin + path) else { return url }

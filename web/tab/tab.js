@@ -168,13 +168,15 @@
     'stripe.com': 'stripe-logo', 'paypal.com': 'paypal-logo', 'paypal.me': 'paypal-logo', 'openai.com': 'open-ai-logo', 'chatgpt.com': 'open-ai-logo', 'amazon.com': 'amazon-logo',
     'soundcloud.com': 'soundcloud-logo', 'patreon.com': 'patreon-logo', 'linktr.ee': 'linktree-logo', 'framer.com': 'framer-logo', 'coda.io': 'coda-logo', 'tumblr.com': 'tumblr-logo',
   }));
+  // Where Team of Silicons' apps are: { briefcase, write, calc, dm } as origins, and `company`, the name their hosts end in.
+  const SITES = init.sites || {};
   const SILICON_APPS = new Map(Object.entries({
     briefcase: 'briefcase', dm: 'chat-circle', ring: 'phone', accounts: 'user-circle', apps: 'squares-four', write: 'pencil-simple-line', calc: 'table', present: 'presentation-chart',
     stream: 'broadcast', ting: 'bell', beetle: 'bug-beetle', beetles: 'bug-beetle', docs: 'book-open', developers: 'code', ui: 'palette',
   }));
   function linkIcon(hostname) {
     const names = hostname.toLowerCase().split('.');
-    if (names.length > 2 && names.slice(-2).join('.') === 'teamofsilicons.com') {
+    if (names.length > 2 && names.slice(-2).join('.') === SITES.company) {
       for (const n of names.slice(0, -2).reverse()) if (SILICON_APPS.has(n)) return SILICON_APPS.get(n);     // docs.dm.… is DM's
     }
     for (let i = Math.max(0, names.length - 3); i < names.length - 1; i += 1) { const brand = BRANDS.get(names.slice(i).join('.')); if (brand) return brand; }     // no brand has more than three names
@@ -2821,7 +2823,8 @@
   }
   // What Beetle shows itself, told from the address alone: Briefcase, Write, Calc, a chat on
   // Silicon DM, or a file by its ending. The shell has the last word (it answers false).
-  const opensHere = (href) => /^https:\/\/(?:briefcase|write|calc|dm)\.teamofsilicons\.com\/./i.test(href)
+  const under = (href, ...roots) => roots.some((root) => root && href.startsWith(`${root}/`) && href.length > root.length + 1);
+  const opensHere = (href) => under(href, SITES.briefcase, SITES.write, SITES.calc, SITES.dm)
     || (/^https?:\/\/[^/]+\/[^?#]*\.[a-z0-9]{1,8}(?:[?#]|$)/i.test(href) && !/\.(?:html?|php|aspx?|jsp|cgi)(?:[?#]|$)/i.test(href));
   // A link's tag that Beetle can open becomes its card once the shell says what it is: its name,
   // its kind and size and whose it is. Until then, and if nothing is known, it stays the tag. `node` is one tag, or a box of them.
@@ -2830,7 +2833,7 @@
   // A document or a sheet linked in the middle of a sentence says its name, not its address.
   function titled(node) {
     for (const a of node.querySelectorAll('a.bt-link:not(.big, .named)')) {
-      if (!/^https:\/\/(?:write\.teamofsilicons\.com\/d|calc\.teamofsilicons\.com\/s)\/./i.test(a.href)) continue;
+      if (!under(a.href, `${SITES.write}/d`, `${SITES.calc}/s`)) continue;
       cardOf(a.href).then((c) => { if (c?.title && c.how !== 'web' && !c.missing && !c.needs && !c.access) { a.classList.add('named'); a.querySelector('.bt-link-text').replaceChildren(el('span', { class: 'bt-link-label' }, printable(String(c.title)).slice(0, 80))); } }, () => {});
     }
     return node;

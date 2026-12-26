@@ -6,6 +6,7 @@
 // then what the host says now, then whatever the live feed brings. A refresh that fails never
 // empties it. On a narrow screen Beetle is one pane at a time, like messages on a phone: the list,
 // or a chat or a page with a way back to the list.
+import { serverUrl, listenServer, noteSignedIn } from './backend.js';
 import { api, h, icon, avatar, groupAvatar, toast, oops, modal, confirmBox, spinner, setApprover, onBuild, when, menu, debounce, hoverTip, dropTip } from './ui.js';
 import * as tabhost from './tabhost.js';
 import * as social from './social.js';
@@ -95,7 +96,7 @@ function events(handle, fn) {
 }
 function connect(handle, s) {
   s.timer = 0;
-  const es = new EventSource(`/api/silicons/${enc(handle)}/events`);
+  const es = listenServer(`/api/silicons/${enc(handle)}/events`);
   s.es = es;
   es.onopen = () => {
     s.fails = 0;
@@ -152,7 +153,7 @@ let feedGone = false;                       // a host from before the feed: the 
 function openFeed() {
   clearTimeout(feedTimer);
   feed?.close();
-  const es = new EventSource(`/api/feed?tab=${enc(tabId)}&says=1`);
+  const es = listenServer(`/api/feed?tab=${enc(tabId)}&says=1`);
   feed = es;
   es.onopen = () => { feedFails = 0; };
   es.onmessage = (m) => { let ev; try { ev = JSON.parse(m.data); } catch { return; } onFeed(ev); };
@@ -660,7 +661,7 @@ const ctx = {
   },
   homeChanged(view) { app.home = view; app.homeFailed = false; scheduleSide(); saveSnap(); },
   share: (s) => social.shareDialog(ctx, s),
-  signIn: () => { location.href = '/auth/start'; },
+  signIn: () => { location.href = serverUrl('/auth/start'); },
 };
 
 // What a message with no words says in the chat list: what it carries.
@@ -961,7 +962,7 @@ function renderSignin(note) {
       message.textContent = 'Silicon Accounts isn’t set up on this host yet.';
       return;
     }
-    location.href = '/auth/start';
+    location.href = serverUrl('/auth/start');
   }
 
   delete root.dataset.pane;
@@ -996,6 +997,7 @@ function startOver(note) {
   signingOut = true;
   try { localStorage.removeItem(snapKey()); } catch { /* nothing kept */ }
   if (note) { try { sessionStorage.setItem(NOTE, note); } catch { /* the word is lost, not the sign-out */ } }
+  noteSignedIn(false);
   // Signing out leads to the front page. Being signed out leads back in, and says why.
   if (note) location.replace('/signin'); else location.reload();
 }
@@ -1726,7 +1728,7 @@ function downloadDialog() {
   const d = app.me.download || {};
   const update = appUpdate();
   const onPhone = appleMobile || androidMobile;
-  if (update?.url) { window.location.href = update.url; return; }
+  if (update?.url) { window.location.href = serverUrl(update.url); return; }
   const own = desktop && !update && d[desktop.id]?.url;
   if (onPhone || (!d.qr && !own)) { window.open(d.url || '/get', '_blank', 'noopener'); return; }
   modal({
@@ -2000,6 +2002,9 @@ async function boot() {
   }
   if (run !== boots) return undefined;
   app.me = me;
+  noteSignedIn(!!me.account);
+  // Signing in ends at /signin (server/index.js); the app is at "/".
+  if (me.account && location.pathname === '/signin') history.replaceState(null, '', `/${location.search}${location.hash}`);
   notice.of(me.account?.id);
   if (!app.me.account) {
     const err = new URLSearchParams(location.search).get('signin_error');

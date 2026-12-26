@@ -31,7 +31,7 @@ before(async () => {
   data = fs.mkdtempSync(path.join(os.tmpdir(), 'beetle-ring-phones-'));
   const { sids, sessions } = ring.signIns(['pixel', 'tablet', 'web', 'again']);
   fs.writeFileSync(path.join(data, 'sessions.json'), JSON.stringify(sessions));
-  Object.assign(process.env, { BEETLE_DATA: data, BEETLE_DEV: '0', BEETLE_OWNERS: 'c:dev', RING_API_URL: ring.url, ACCOUNTS_URL: ring.url, DM_API_URL: 'http://127.0.0.1:9', BEETLE_INTERFACE_ID: 'beetle-test' });
+  Object.assign(process.env, { BEETLE_DATA: data, BEETLE_DEV: '0', BEETLE_OWNERS: 'c:dev', SILICON_RING_BACKEND_URL: ring.url, SILICON_ACCOUNTS_BACKEND_URL: ring.url, SILICON_DM_BACKEND_URL: 'http://127.0.0.1:9', BEETLE_INTERFACE_ID: 'beetle-test' });
   s = Object.fromEntries(Object.entries(sids).map(([k, sid]) => [k, { sid, ...sessions[sid] }]));
   apns = await import('../server/apns.js');
   push = await import('../server/push.js');

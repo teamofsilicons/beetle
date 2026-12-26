@@ -5,12 +5,11 @@
 import './devservices.js';
 import crypto from 'node:crypto';
 import * as apps from './access.js';
-import { TRANSFER_TIMEOUT } from './config.js';
+import { TRANSFER_TIMEOUT, config } from './config.js';
 import { HttpError, id, tryJson } from './util.js';
 
-const BASE = (process.env.BRIEFCASE_API_URL || 'https://api.briefcase.teamofsilicons.com').replace(/\/$/, '');
+const { page: SITE, backend: BASE } = config.addresses.briefcase;
 const API = `${BASE}/api/v1`;
-const SITE = (() => { try { return new URL(process.env.BRIEFCASE_WEB_URL || 'https://briefcase.teamofsilicons.com').origin; } catch { return 'https://briefcase.teamofsilicons.com'; } })();
 export const sites = { web: SITE, api: BASE };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

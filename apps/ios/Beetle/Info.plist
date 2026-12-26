@@ -7,8 +7,6 @@
 		<string>com.teamofsilicons.beetle.look</string>
 		<string>com.teamofsilicons.beetle.outbox</string>
 	</array>
-	<key>BeetleURL</key>
-	<string>$(BEETLE_URL)</string>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>

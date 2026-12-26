@@ -19,13 +19,10 @@ settings:
     ENABLE_USER_SCRIPT_SANDBOXING: YES
     DEAD_CODE_STRIPPING: YES
     ASSETCATALOG_COMPILER_GENERATE_ASSET_SYMBOLS: NO
-    # The Beetle a build talks to. Release is always the live one; a debug build takes another
-    # from the launch argument `-beetle_url http://localhost:4770` (see Shared/Core/Config.swift).
-    BEETLE_URL: https://beetle.teamofsilicons.com
+    # Which Beetle a build talks to, and how to give it another: Shared/Core/Endpoints.swift.
   configs:
     Debug:
       SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEBUG
-      BEETLE_URL: http://localhost:4770
 
 packages:
   LiveKit:
@@ -61,7 +58,6 @@ targets:
         CFBundleDisplayName: Beetle
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        BeetleURL: $(BEETLE_URL)
         ITSAppUsesNonExemptEncryption: false
         LSApplicationCategoryType: public.app-category.social-networking
         UILaunchScreen:
@@ -133,7 +129,6 @@ targets:
         CFBundleDisplayName: Beetle
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        BeetleURL: $(BEETLE_URL)
         UIAppFonts: [allo.ttf, phosphor.ttf, phosphor_fill.ttf]
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
@@ -163,7 +158,6 @@ targets:
         CFBundleDisplayName: Beetle
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        BeetleURL: $(BEETLE_URL)
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
         NSExtension:
@@ -194,7 +188,6 @@ targets:
         CFBundleDisplayName: Beetle
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        BeetleURL: $(BEETLE_URL)
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
         NSExtension:

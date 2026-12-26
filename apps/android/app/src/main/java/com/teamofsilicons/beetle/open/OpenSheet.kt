@@ -104,6 +104,7 @@ import com.teamofsilicons.beetle.Beetle
 import com.teamofsilicons.beetle.data.json
 import com.teamofsilicons.beetle.data.str
 import com.teamofsilicons.beetle.net.ApiError
+import com.teamofsilicons.beetle.net.Endpoints
 import com.teamofsilicons.beetle.ui.Dots
 import com.teamofsilicons.beetle.ui.Ph
 import com.teamofsilicons.beetle.ui.PhIcon
@@ -183,7 +184,8 @@ fun OpenSheet(opener: Opener) {
 private fun ColumnScope.OpenPage(ask: OpenAsk, opener: Opener, dark: Boolean, look: Look, close: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val base = Beetle.api.base
+    val base = Beetle.api.base            // the server: the ticket, and files
+    val page = Endpoints.page             // the viewer, which the ticket leads to
     var bridged by remember { mutableStateOf(WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) }
     var bar by remember { mutableStateOf(OpenBar(title = ask.title, icon = ask.icon)) }
     var web by remember { mutableStateOf<WebView?>(null) }
@@ -218,7 +220,7 @@ private fun ColumnScope.OpenPage(ask: OpenAsk, opener: Opener, dark: Boolean, lo
     }
     val asks = remember {
         PageAsks(
-            base,
+            page,
             files = { answer, what ->
                 choosing?.onReceiveValue(null)
                 choosing = answer
@@ -235,7 +237,7 @@ private fun ColumnScope.OpenPage(ask: OpenAsk, opener: Opener, dark: Boolean, lo
     fun hear(m: OpenMessage) {
         when (m) {
             is OpenMessage.Bar -> bar = m.over(bar)
-            is OpenMessage.Save -> if (OpenLinks.saveKind(m.url, base) != null) saving = m
+            is OpenMessage.Save -> if (OpenLinks.saveKind(m.url, page, base) != null) saving = m
             is OpenMessage.External -> Links.open(context, m.url)
             is OpenMessage.Share -> sharing = m
             is OpenMessage.Picked -> if (ask is OpenAsk.Pick) { ask.onPicked(m.link, m.name); close() }
@@ -255,7 +257,7 @@ private fun ColumnScope.OpenPage(ask: OpenAsk, opener: Opener, dark: Boolean, lo
     /** Brings what `save` named into the app's own folder: from Beetle with the web view's sign-in, or out of the page. */
     suspend fun fetch(m: OpenMessage.Save): File? {
         val dir = File(context.cacheDir, "shared/open").apply { mkdirs() }
-        return when (OpenLinks.saveKind(m.url, base)) {
+        return when (OpenLinks.saveKind(m.url, page, base)) {
             "http" -> withContext(Dispatchers.IO) { download(m.url, m.name.ifBlank { bar.title }, base, dir) }
             "blob" -> {
                 val key = UUID.randomUUID().toString()
@@ -274,7 +276,7 @@ private fun ColumnScope.OpenPage(ask: OpenAsk, opener: Opener, dark: Boolean, lo
 
     fun save(m: OpenMessage.Save, share: Boolean) {
         if (busy) return
-        if (!share && m.name.isNotBlank() && OpenLinks.saveKind(m.url, base) == "http") {
+        if (!share && m.name.isNotBlank() && OpenLinks.saveKind(m.url, page, base) == "http") {
             busy = true
             opener.download(m.url, m.name, null).invokeOnCompletion { busy = false }
             return
@@ -383,7 +385,7 @@ private fun ColumnScope.OpenPage(ask: OpenAsk, opener: Opener, dark: Boolean, lo
             modifier = Modifier.fillMaxSize().alpha(if (shown && problem == null) 1f else 0f),
             factory = { ctx ->
                 viewer(
-                    ctx, base, asks,
+                    ctx, page, asks,
                     onBridge = { bridged = it },
                     onMessage = { hear(it) },
                     onPage = { url ->
@@ -460,17 +462,17 @@ private suspend fun clearCookies() = suspendCancellableCoroutine<Unit> { c ->
 }
 
 /**
- * The web view: kept to this Beetle's origin, with no way to the phone's files, and the bridge
+ * The web view: kept to the origin of this Beetle's pages, with no way to the phone's files, and the bridge
  * heard only from the page itself (the main frame, on Beetle's origin), never from the frame an
  * opened file is drawn in.
  */
 @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
 private fun viewer(
-    context: Context, base: String, asks: PageAsks,
+    context: Context, page: String, asks: PageAsks,
     onBridge: (Boolean) -> Unit, onMessage: (OpenMessage) -> Unit, onPage: (String) -> Unit, onFailed: () -> Unit,
     onOutside: (String) -> Unit, onSave: (url: String, name: String) -> Unit, onGone: () -> Unit,
 ): WebView {
-    val origin = OpenLinks.origin(base) ?: ""
+    val origin = OpenLinks.origin(page) ?: ""
     val w = WebView(context)
     w.layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
     w.settings.apply {
@@ -509,14 +511,14 @@ private fun viewer(
     w.webViewClient = object : WebViewClient() {
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             val url = request.url.toString()
-            if (OpenLinks.sameOrigin(url, base)) return false
+            if (OpenLinks.sameOrigin(url, page)) return false
             if (!request.isForMainFrame) return !(url.startsWith("about:") || url.startsWith("blob:") || url.startsWith("data:"))
             // Anywhere else is the browser's, and only when the person asked for it with a tap.
             if (OpenLinks.origin(url) != null && request.hasGesture()) onOutside(url)
             return true
         }
         override fun onPageFinished(view: WebView, url: String) {
-            if (OpenLinks.sameOrigin(url, base)) onPage(url)
+            if (OpenLinks.sameOrigin(url, page)) onPage(url)
         }
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
             if (request.isForMainFrame) onFailed()
@@ -542,7 +544,7 @@ private fun chosen(code: Int, data: Intent?, own: String): Array<Uri>? {
  * Its questions ("Leave without saving?") are Android's own dialogs.
  */
 private class PageAsks(
-    private val base: String,
+    private val page: String,
     private val files: (ValueCallback<Array<Uri>>, FileChooserParams) -> Unit, private val microphone: (PermissionRequest) -> Unit,
 ) : WebChromeClient() {
     private var full: Dialog? = null
@@ -550,7 +552,7 @@ private class PageAsks(
     override fun onShowFileChooser(view: WebView, answer: ValueCallback<Array<Uri>>, what: FileChooserParams): Boolean { files(answer, what); return true }
 
     override fun onPermissionRequest(request: PermissionRequest) {
-        if (OpenLinks.sameOrigin(request.origin.toString(), base) && PermissionRequest.RESOURCE_AUDIO_CAPTURE in request.resources) microphone(request) else request.deny()
+        if (OpenLinks.sameOrigin(request.origin.toString(), page) && PermissionRequest.RESOURCE_AUDIO_CAPTURE in request.resources) microphone(request) else request.deny()
     }
 
     /** A deck being presented, or a video: over everything, until Back or the page's own way out. */
@@ -574,7 +576,7 @@ private val plain by lazy {
     OkHttpClient.Builder().followRedirects(false).followSslRedirects(false).connectTimeout(20, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build()
 }
 
-/** Fetches [url] into [dir] signed in as the web view is (its cookies go only to Beetle's own origin). */
+/** Fetches [url] into [dir] signed in as the web view is (its cookies go only to Beetle's own server). */
 private fun download(url: String, name: String, base: String, dir: File): File? = runCatching {
     var at = url
     repeat(4) {

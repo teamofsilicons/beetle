@@ -35,8 +35,6 @@ public static class Saying
 /// </summary>
 public sealed class Api : IDisposable
 {
-    public const string Live = "https://beetle.teamofsilicons.com";
-
     private readonly SessionStore _store;
     private readonly string _agent;
     private readonly HttpClient _http;

@@ -12,16 +12,11 @@ import { mimeOf, safeHeaders } from './media.js';
 import * as apps from './access.js';
 import * as previews from './previews.js';
 import { HttpError, bad } from './util.js';
-import { classify, sitesFrom, opensAs, SITE_NAMES, extOf } from '../web/open/links.js';
+import { classify, sitesOf, opensAs, SITE_NAMES, extOf } from '../web/open/links.js';
 import { kindOf } from '../web/open/kinds.js';
 
-const env = process.env;
-// Where each service lives. `origin` is this Beetle's own address as the request came in.
-export const sitesFor = (origin = '') => sitesFrom({
-  briefcase: briefcase.sites.web, briefcaseApi: briefcase.sites.api,
-  write: env.WRITE_URL, calc: env.CALC_URL,
-  ring: config.ringUrl, dm: config.dmUrl, beetle: config.publicUrl || origin,
-});
+// Where each service lives. `origin`: where this Beetle's pages are.
+export const sitesFor = (origin = config.pageUrl) => ({ ...sitesOf(config.addresses), beetle: origin });
 
 export function understand(link, origin) {
   const c = classify(String(link || '').slice(0, 4000), sitesFor(origin));
@@ -195,10 +190,10 @@ export async function serve(session, link, req, res, { origin = '', download = f
     if (version && !same && /^bytes=[1-9]/.test(range)) throw new HttpError(409, 'changed', 'That file changed while it was being opened.', 'Open it again.');
     // The stamp is the file's own mark too: a browser keeps parts of a file only when it has one.
     const tag = same ? `"${version}"` : '';
-    if (tag && !range && req.headers['if-none-match'] === tag) { res.writeHead(304, { ETag: tag, 'Cache-Control': 'private, max-age=604800, immutable', Vary: 'Cookie' }); return res.end(); }
+    if (tag && !range && req.headers['if-none-match'] === tag) { res.writeHead(304, { ETag: tag, 'Cache-Control': 'private, max-age=604800, immutable', Vary: 'Cookie, Origin' }); return res.end(); }
     const from = await briefcase.bytes(session, entry, { range, download });
     const mime = mimeOf(entry.name, entry.mime || from.headers.get('content-type'));
-    const headers = { ...safeHeaders({ n: entry.name, m: mime }, download), 'Cache-Control': same ? 'private, max-age=604800, immutable' : 'private, no-store', Vary: 'Cookie', 'X-Open-Name': encodeURIComponent(entry.name), 'X-Open-Type': mime };
+    const headers = { ...safeHeaders({ n: entry.name, m: mime }, download), 'Cache-Control': same ? 'private, max-age=604800, immutable' : 'private, no-store', Vary: 'Cookie, Origin', 'X-Open-Name': encodeURIComponent(entry.name), 'X-Open-Type': mime };
     for (const h of PASS) if (from.headers.get(h)) headers[h] = from.headers.get(h);
     if (tag) headers.etag = tag;
     res.writeHead(from.status, headers);
@@ -298,7 +293,7 @@ export async function thumb(session, link, res, { origin = '', version = '' } = 
     if (!p) throw noPreview();
     if (key && version === stamp(session, entry)) previews.keep(key, p);
   }
-  res.writeHead(200, { 'Content-Type': p.type, 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "sandbox; default-src 'none'; style-src 'unsafe-inline'", 'Cache-Control': version ? 'private, max-age=2592000, immutable' : 'private, max-age=86400', Vary: 'Cookie', 'Content-Length': String(p.bytes.length) });
+  res.writeHead(200, { 'Content-Type': p.type, 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "sandbox; default-src 'none'; style-src 'unsafe-inline'", 'Cache-Control': version ? 'private, max-age=2592000, immutable' : 'private, max-age=86400', Vary: 'Cookie, Origin', 'Content-Length': String(p.bytes.length) });
   return res.end(p.bytes);
 }
 

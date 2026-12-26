@@ -103,7 +103,7 @@ export async function pass({ session, params, req, res }) {
   const out = {
     // A picture in a document never changes under its id; everything else is asked for each time.
     'Cache-Control': from.status === 200 && method === 'GET' && /^v1\/assets\/[\w-]+$/.test(path) ? 'private, max-age=86400' : 'private, no-store',
-    Vary: 'Cookie',
+    Vary: 'Cookie, Origin',
     'X-Content-Type-Options': 'nosniff',
     // Whatever it is, it is never a page of Beetle's: opened by itself, nothing in it runs.
     'Content-Security-Policy': "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; media-src 'self'",

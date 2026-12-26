@@ -106,6 +106,9 @@
         android:theme="@style/Theme.Beetle"
         tools:targetApi="36">
 
+        <!-- What an organisation can set for the Beetle on its phones: which Beetle that is (net/Endpoints.kt). -->
+        <meta-data android:name="android.content.APP_RESTRICTIONS" android:resource="@xml/app_restrictions" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"

@@ -33,10 +33,9 @@ fun fb(key: String) = "\"${firebase.getProperty(key, "").replace("\"", "")}\""
 // The .debug builds (debug, minidev) are their own app in Firebase when debug_application_id is set.
 fun fbDebugApp() = fb(if (firebase.getProperty("debug_application_id").isNullOrBlank()) "application_id" else "debug_application_id")
 
-// The Beetle a debug build talks to: -Pbeetle.url=http://10.0.2.2:4760 for a dev server on this
-// Mac, seen from the emulator. Release builds always talk to the live Beetle.
-val liveUrl = "https://beetle.teamofsilicons.com"
-val debugUrl = (project.findProperty("beetle.url") as String?) ?: liveUrl
+// The Beetle a debug build talks to unless told otherwise: -Pbeetle.backend=http://10.0.2.2:4760 for a dev
+// server on this Mac, seen from the emulator (its pages are on the port after it). Addresses: net/Endpoints.kt.
+val devBackend = (project.findProperty("beetle.backend") as String?) ?: ""
 
 android {
     namespace = "com.teamofsilicons.beetle"
@@ -74,14 +73,14 @@ android {
 
     buildTypes {
         debug {
-            buildConfigField("String", "BASE_URL", "\"$debugUrl\"")
+            buildConfigField("String", "DEV_BACKEND", "\"$devBackend\"")
             buildConfigField("String", "FCM_APPLICATION_ID", fbDebugApp())
             applicationIdSuffix = ".debug"
             resValue("string", "app_name", "Beetle dev")
             ndk { abiFilters += "x86_64" }
         }
         release {
-            buildConfigField("String", "BASE_URL", "\"$liveUrl\"")
+            buildConfigField("String", "DEV_BACKEND", "\"\"")
             resValue("string", "app_name", "Beetle")
             isMinifyEnabled = true
             isShrinkResources = true
@@ -93,11 +92,11 @@ android {
             }
         }
         // The release build's shrinking (R8) with the debug build's name, key and Beetle, so the minified
-        // code can be tried against a local Beetle before a release: ./gradlew :app:assembleMinidev -Pbeetle.url=…
+        // code can be tried against a local Beetle before a release: ./gradlew :app:assembleMinidev -Pbeetle.backend=…
         // It installs over the debug build and keeps its sign-in.
         create("minidev") {
             initWith(getByName("release"))
-            buildConfigField("String", "BASE_URL", "\"$debugUrl\"")
+            buildConfigField("String", "DEV_BACKEND", "\"$devBackend\"")
             buildConfigField("String", "FCM_APPLICATION_ID", fbDebugApp())
             applicationIdSuffix = ".debug"
             resValue("string", "app_name", "Beetle dev")

@@ -12,7 +12,7 @@ import { until, wait } from './standins/interfaces.js';
 let host;
 before(async () => { host = await createHost({ silicons: ['scout'], env: { BEETLE_ISOLATE: '0' } }); });
 after(async () => { await host?.close(); });
-const api = async (method, route, body) => (await fetch(host.url + route, { method, headers: { 'Content-Type': 'application/json', Origin: host.url }, body: body && JSON.stringify(body) })).json();
+const api = async (method, route, body) => (await fetch(host.url + route, { method, headers: { 'Content-Type': 'application/json', Origin: host.page }, body: body && JSON.stringify(body) })).json();
 const tap = (body) => api('POST', '/api/silicons/scout/custom/tap', { panel: 'trip', ...body });
 const write = (word) => tap({ id: `tap-${word}`, part: 'note', value: word, submit: true });
 const act = (action) => api('POST', '/api/silicons/scout/action', { action });

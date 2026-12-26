@@ -22,7 +22,7 @@ export async function create() {
   const host = await createHost({ silicons: ['scout'], env: { BEETLE_ISOLATE: '0' } });
   let mac;
   let place;                                // the rule for getting home
-  const call = async (method, url, body, headers) => { const r = await fetch(host.url + url, { method, headers: { 'Content-Type': 'application/json', ...(headers || { Origin: host.url }) }, body: body && JSON.stringify(body) }); return { status: r.status, body: await r.json().catch(() => null) }; };
+  const call = async (method, url, body, headers) => { const r = await fetch(host.url + url, { method, headers: { 'Content-Type': 'application/json', ...(headers || { Origin: host.page }) }, body: body && JSON.stringify(body) }); return { status: r.status, body: await r.json().catch(() => null) }; };
   const ok = async (...a) => { const r = await call(...a); assert.equal(r.status, 200, `${a[0]} ${a[1]}: ${JSON.stringify(r.body)}`); return r.body; };
   const scout = (method, route, body) => ok(method, `/api/interface/v1${route}`, body, { Authorization: `Bearer ${host.token('scout')}` });
   const act = (action) => ok('POST', '/api/silicons/scout/action', { action });

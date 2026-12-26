@@ -7,7 +7,9 @@
   "engines": { "node": ">=20.11" },
   "scripts": {
     "start": "node server/index.js",
-    "dev": "BEETLE_DEV=1 BEETLE_FAKE_OMNI=1 node server/index.js",
-    "dev:models": "BEETLE_DEV=1 node server/index.js"
+    "pages": "node pages/index.js",
+    "build": "node pages/build.mjs",
+    "dev": "BEETLE_FAKE_OMNI=1 node tools/dev/run.mjs",
+    "dev:models": "node tools/dev/run.mjs"
   }
 }

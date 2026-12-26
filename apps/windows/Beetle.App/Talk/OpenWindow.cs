@@ -154,7 +154,7 @@ public sealed class OpenWindow : Window
             await web.EnsureCoreWebView2Async(env, WebParts.Alone(env));
             if (turn != _turn) return;
             Listen(web, web.CoreWebView2);
-            await web.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(OpenGate.Bridge(_visit.Beetle));
+            await web.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(OpenGate.Bridge(_visit.Page));
             if (turn == _turn) await Go(turn);
         }
         catch (ApiError e) { if (turn == _turn) Wrong(e.Saying); }
@@ -173,7 +173,8 @@ public sealed class OpenWindow : Window
     private async Task Again()
     {
         if (Page is not { } web) return;
-        try { await web.ExecuteScriptAsync($"fetch({J.Texts([await _visit.Ticket()])[0]}).then(() => 1, () => 0); null"); } catch (Exception e) when (e is ApiError or COMException or InvalidOperationException or ObjectDisposedException) { }
+        // It is the server's to take, which is not where the page is: asked with its cookies, and with nothing to read.
+        try { await web.ExecuteScriptAsync($"fetch({J.Texts([_visit.Server + await _visit.Ticket()])[0]}, {{ mode: 'no-cors', credentials: 'include' }}).then(() => 1, () => 0); null"); } catch (Exception e) when (e is ApiError or COMException or InvalidOperationException or ObjectDisposedException) { }
     }
 
     /// <summary>What is in the web view. Null before there is anything, and once its programs ended.</summary>
@@ -194,12 +195,12 @@ public sealed class OpenWindow : Window
 
     private void Listen(WebView2 view, CoreWebView2 web)
     {
-        var beetle = _visit.Beetle;
-        WebParts.Plain(web, beetle);
+        var (page, server) = (_visit.Page, _visit.Server);
+        WebParts.Plain(web, page);
         // Said by the page itself: a frame's messages come to the frame's own event, which nobody listens to.
         web.WebMessageReceived += (_, e) =>
         {
-            if (!OpenGate.Speaks(e.Source, beetle)) return;
+            if (!OpenGate.Speaks(e.Source, page)) return;
             string said;
             try { said = e.TryGetWebMessageAsString(); } catch (ArgumentException) { return; }
             if (OpenMessage.Read(said) is { } m) Dispatcher.BeginInvoke(() => { if (_web == view) Heard(m); });
@@ -208,17 +209,17 @@ public sealed class OpenWindow : Window
         ulong went = 0;
         web.NavigationStarting += (_, e) =>
         {
-            var way = OpenGate.Of(e.Uri, true, beetle);
+            var way = OpenGate.Of(e.Uri, true, page, server);
             if (way == OpenGate.Way.Allow) { went = e.NavigationId; return; }
             e.Cancel = true;
             if (way == OpenGate.Way.Outside && e.IsUserInitiated) _host.Browser(e.Uri);
         };
         // An address that is not let in is not even asked for: Windows may send for a page while it still asks here.
         web.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.Document);
-        web.WebResourceRequested += (_, e) => { if (OpenGate.Of(e.Request.Uri, true, beetle) != OpenGate.Way.Allow && OpenGate.Of(e.Request.Uri, false, beetle) != OpenGate.Way.Allow) e.Response = web.Environment.CreateWebResourceResponse(null, 403, "Not here", ""); };
-        web.FrameNavigationStarting += (_, e) => { if (OpenGate.Of(e.Uri, false, beetle) != OpenGate.Way.Allow) e.Cancel = true; };
+        web.WebResourceRequested += (_, e) => { if (OpenGate.Of(e.Request.Uri, true, page, server) != OpenGate.Way.Allow && OpenGate.Of(e.Request.Uri, false, page, server) != OpenGate.Way.Allow) e.Response = web.Environment.CreateWebResourceResponse(null, 403, "Not here", ""); };
+        web.FrameNavigationStarting += (_, e) => { if (OpenGate.Of(e.Uri, false, page, server) != OpenGate.Way.Allow) e.Cancel = true; };
         // What would have been a window of its own is the browser's.
-        web.NewWindowRequested += (_, e) => { e.Handled = true; if (e.IsUserInitiated && OpenGate.Of(e.Uri, true, beetle) != OpenGate.Way.Refuse) _host.Browser(e.Uri); };
+        web.NewWindowRequested += (_, e) => { e.Handled = true; if (e.IsUserInitiated && OpenGate.Of(e.Uri, true, page, server) != OpenGate.Way.Refuse) _host.Browser(e.Uri); };
         web.NavigationCompleted += (_, e) =>
         {
             if (_web != view || e.NavigationId != went || e.WebErrorStatus == CoreWebView2WebErrorStatus.OperationCanceled) return;
@@ -232,7 +233,7 @@ public sealed class OpenWindow : Window
             else if (e.ProcessFailedKind != CoreWebView2ProcessFailedKind.RenderProcessExited) return;
             Dispatcher.BeginInvoke(() => { if (_web != view) return; if (++_broke < 3) _ = Fresh(); else Wrong("This document stopped."); });
         };
-        web.DownloadStarting += (_, e) => Comes(e, beetle);
+        web.DownloadStarting += (_, e) => Comes(e, page, server);
         var was = WindowState.Normal;
         web.ContainsFullScreenElementChanged += (_, _) =>
         {
@@ -334,12 +335,12 @@ public sealed class OpenWindow : Window
     }
 
     /// <summary>The web view was handed a file. Nothing lands on this PC without being asked for, and nothing from elsewhere.</summary>
-    private void Comes(CoreWebView2DownloadStartingEventArgs e, string beetle)
+    private void Comes(CoreWebView2DownloadStartingEventArgs e, string page, string server)
     {
         var from = e.DownloadOperation.Uri;
         var blob = from.StartsWith("blob:", StringComparison.OrdinalIgnoreCase);
         e.Handled = true;
-        if (blob && _madeName is { } name && _made is { } made && OpenLinks.SameOrigin(from[5..], beetle))
+        if (blob && _madeName is { } name && _made is { } made && OpenLinks.SameOrigin(from[5..], page))
         {
             _madeName = null;
             var to = Path.Combine(Room(), ChatFiles.SafeName(OpenFile.Name(name, null, _says.Title), null));
@@ -357,7 +358,7 @@ public sealed class OpenWindow : Window
         }
         var called = Path.GetFileName(e.ResultFilePath);
         e.Cancel = true;
-        if (blob ? OpenLinks.SameOrigin(from[5..], beetle) : OpenLinks.SameOrigin(from, beetle)) Dispatcher.BeginInvoke(() => Do(() => Save(from, called)));
+        if (blob ? OpenLinks.SameOrigin(from[5..], page) : OpenLinks.SameOrigin(from, server)) Dispatcher.BeginInvoke(() => Do(() => Save(from, called)));
     }
 
     /// <summary>In another program of this PC, as before there was a viewer.</summary>

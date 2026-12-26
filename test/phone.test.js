@@ -18,6 +18,7 @@ const PHONE = 'phone-0000-1111-2222';
 
 let phone;
 let push;
+let config;
 let records;
 let data = '';
 let spec;
@@ -29,6 +30,7 @@ before(async () => {
   data = fs.mkdtempSync(path.join(os.tmpdir(), 'beetle-phone-test-'));
   Object.assign(process.env, { BEETLE_DATA: data, BEETLE_DEV: '1' });
   records = await import('../server/records.js');
+  ({ config } = await import('../server/config.js'));
   push = await import('../server/push.js');
   phone = await import('../server/phone.js');
   spec = { handle: 'scout', id: 'si:scout', uuid: '00000000-0000-4000-8000-00000000005c', displayName: 'Scout', owner: ME.id, stage: 'deployed' };
@@ -54,7 +56,7 @@ const fails = async (fn, status, code) => {
 test('without the app, a silicon is told so, and how the carbon gets it', async () => {
   const s = phone.status(spec, ME.id, ORIGIN);
   assert.equal(s.installed, false);
-  assert.equal(s.install_url, `${ORIGIN}/android/Beetle.apk`);
+  assert.equal(s.install_url, `${config.backendUrl}/android/Beetle.apk`);
   assert.equal(s.where, null);
   const e = await fails(() => phone.notify(spec, ME.id, { title: 'Hi' }, ORIGIN), 409, 'no_phone_app');
   assert.match(e.hint, /android\/Beetle\.apk/);

@@ -13,7 +13,7 @@ class StageCase: XCTestCase {
         let said = try await run("return { url: st.host.url, sid: st.sids.phone }")
         let base = said.s("url")
         XCTAssertTrue(base.hasPrefix("http://127.0.0.1:") || base.hasPrefix("http://localhost:"))
-        UserDefaults.standard.set(base, forKey: "beetle_url")
+        UserDefaults.standard.set(base, forKey: "beetle-backend-url")
         FakeCamera.forced = true
         Calls.noMic = true
         Beetle.repo.stopFeed()      // the one of whoever was signed in here before
@@ -28,7 +28,7 @@ class StageCase: XCTestCase {
     override func tearDown() async throws {
         FakeCamera.forced = false
         Calls.noMic = false
-        UserDefaults.standard.removeObject(forKey: "beetle_url")
+        UserDefaults.standard.removeObject(forKey: "beetle-backend-url")
     }
 
     @discardableResult func run(_ code: String) async throws -> JSON {

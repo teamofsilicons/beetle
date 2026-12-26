@@ -11,6 +11,7 @@
 // "Save as PDF". The export is someone else's HTML: it is shown in a frame that runs no script.
 // (Beetle's server has no browser to print with; should Write's API ever offer the route, this
 // becomes one more name in server/suite.js EXPORTS.)
+import { askServer } from '../backend.js';
 
 const STYLES = `
 @font-face { font-family: "Allo"; font-style: normal; font-weight: 100 900; src: url("/fonts/allo/AlloVariable.woff2") format("woff2"); }
@@ -113,7 +114,7 @@ export function prettyPdf({ link, title, kit, before }) {
     go.lastChild.textContent = 'Creating PDF…';
     try {
       if (await before?.() === false) throw new Error('Your latest changes haven’t saved yet.');
-      const res = await fetch(assetUrl(link, 'export:html'), { credentials: 'same-origin' });
+      const res = await askServer(assetUrl(link, 'export:html'));
       if (!res.ok) throw new Error((await res.json().catch(() => null))?.error?.message || 'The PDF couldn’t be created.');
       await printed(await res.text(), theme, title, () => { s.shut(); toast('Choose “Save as PDF” in the print window'); });
     } catch (e) {

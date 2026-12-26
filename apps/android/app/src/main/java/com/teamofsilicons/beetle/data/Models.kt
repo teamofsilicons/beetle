@@ -1,5 +1,6 @@
 package com.teamofsilicons.beetle.data
 
+import com.teamofsilicons.beetle.net.Endpoints
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
@@ -55,7 +56,7 @@ data class Who(
 }
 
 /** Iris's own address for a silicon's default picture: a drawing, not a photo someone chose. */
-fun isIrisDefault(url: String?): Boolean = url != null && url.startsWith("https://iris.teamofsilicons.com/pfp/silicon")
+fun isIrisDefault(url: String?): Boolean = url != null && url.startsWith("${Endpoints.iris}/pfp/silicon")
 
 @Serializable
 data class Last(

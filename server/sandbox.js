@@ -27,9 +27,14 @@ const RUNNER = path.join(config.root, 'runner', 'beetle_runner.py');
 // By its full path: Beetle's own PATH starts with the shared tools' folders, where store apps go.
 const SUDO = '/usr/bin/sudo';
 
+// The other apps' addresses this Beetle was told to use. A silicon's own programs are for the same ones, and look
+// for them under the same names. Beetle's own is in the login each silicon has.
+const APPS_AT = Object.fromEntries(Object.entries(config.given).filter(([k]) => !/^SILICON_BEETLE_/.test(k)));
+const passed = (env) => Object.entries(env).flatMap(([k, v]) => ['-e', `${k}=${v}`]);
+
 // What a process Beetle starts on a laptop gets: Beetle's environment without its own settings.
 export function cleanEnv(extra = {}) {
-  return { ...plainEnv(), PATH: pathEnv(), PYTHONUNBUFFERED: '1', ...extra };
+  return { ...plainEnv(), ...APPS_AT, PATH: pathEnv(), PYTHONUNBUFFERED: '1', ...extra };
 }
 
 // How much Beetle reads from a Home's processes before it stops them (see eachLine). The agent's
@@ -144,7 +149,7 @@ class Agent {
     }
     const python = isolated ? config.sandboxPython : config.python;
     const child = isolated
-      ? spawn(SUDO, ['-n', config.helper, 'run', userOf(this.carbon), records.safe(this.carbon), 'agent', 'agent', '--cwd', this.dir, '--', python, '-I', '-u', AGENT], { stdio: ['pipe', 'pipe', 'pipe'] })
+      ? spawn(SUDO, ['-n', config.helper, 'run', userOf(this.carbon), records.safe(this.carbon), 'agent', 'agent', '--cwd', this.dir, ...passed(APPS_AT), '--', python, '-I', '-u', AGENT], { stdio: ['pipe', 'pipe', 'pipe'] })
       : spawn(python, ['-u', AGENT], { cwd: this.dir, env: cleanEnv(), stdio: ['pipe', 'pipe', 'pipe'] });
     this.child = child;
     const said = [];
@@ -281,8 +286,7 @@ export function startRunner(carbon, handle, { file, cwd, fake = false, env = {} 
   if (!config.interpreter) throw new HttpError(503, 'no_interpreter', 'Silicon is not installed on this host.', 'Install it: silicon-apps install silicon --yes');
   const args = [RUNNER, file, '--interpreter', config.interpreter, '--stdio', ...(fake ? ['--fake'] : [])];
   if (isolated) {
-    const extra = Object.entries(env).flatMap(([k, v]) => ['-e', `${k}=${v}`]);
-    return spawn(SUDO, ['-n', config.helper, 'run', userOf(carbon), records.safe(carbon), 'silicon', handle, '--cwd', cwd, ...extra, '--', config.sandboxPython, '-I', '-u', ...args], { stdio: ['pipe', 'pipe', 'pipe'] });
+    return spawn(SUDO, ['-n', config.helper, 'run', userOf(carbon), records.safe(carbon), 'silicon', handle, '--cwd', cwd, ...passed({ ...APPS_AT, ...env }), '--', config.sandboxPython, '-I', '-u', ...args], { stdio: ['pipe', 'pipe', 'pipe'] });
   }
   return spawn(config.python, ['-u', ...args], { cwd, env: cleanEnv(env), stdio: ['pipe', 'pipe', 'pipe'] });
 }

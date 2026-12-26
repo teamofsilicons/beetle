@@ -40,6 +40,9 @@ struct AppsAccess: Equatable, Sendable {
 struct Owner: Hashable, Sendable {
     var base: String
     var accountId: String
+
+    /// What is kept on this device for them has this in its name; the second as it was with Beetle's address before.
+    var keys: [String] { [base + "|" + accountId] + (base == Endpoints.live ? [Endpoints.before + "|" + accountId] : []) }
 }
 
 extension SignIn { var owner: Owner { Owner(base: base, accountId: accountId) } }

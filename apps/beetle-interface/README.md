@@ -43,7 +43,8 @@ Publishing them is a separate step, done on purpose, with `silicon-apps`.
 
 ## Settings, addresses and data
 
-`BEETLE_INTERFACE_LOGIN` names another login file. The command knows no address of its own: it uses the one in the login file. It keeps nothing.
+`BEETLE_INTERFACE_LOGIN` names another login file. The command knows no address of its own: it uses the one in the login file, unless `--beetle-backend-url` or
+`SILICON_BEETLE_BACKEND_URL` gives another. It keeps nothing.
 
 ## Things that surprise people
 

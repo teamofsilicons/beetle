@@ -15,7 +15,8 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const beetle = path.resolve(process.argv[2] || path.join(here, '../../../..'));
 const pictures = process.argv[3] || '';
 const CHROME = process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
-const at = 'http://127.0.0.1:4893';
+const at = 'http://127.0.0.1:4893';                    // the server
+const pages = 'http://127.0.0.1:4894';                 // and its pages, on the port after it
 const room = fs.mkdtempSync(path.join(os.tmpdir(), 'beetle-said-'));
 const started = [];
 const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
@@ -43,10 +44,12 @@ try {
   standins = await start({ dir: drive });
   const data = path.join(room, 'data');
   fs.mkdirSync(data);
-  fs.writeFileSync(path.join(data, 'dev-services.json'), JSON.stringify({ env: { BRIEFCASE_API_URL: standins.urls.briefcase, WRITE_API_URL: standins.urls.write, CALC_API_URL: standins.urls.calc }, tokens: TOKENS }));
-  const server = spawn(process.execPath, [path.join(beetle, 'server/index.js')], { cwd: beetle, stdio: 'ignore', env: { ...process.env, BEETLE_DEV: '1', BEETLE_FAKE_OMNI: '1', BEETLE_PORT: '4893', BEETLE_DATA: data } });
+  fs.writeFileSync(path.join(data, 'addresses.json'), JSON.stringify({ 'briefcase-backend-url': standins.urls.briefcase, 'write-backend-url': standins.urls.write, 'calc-backend-url': standins.urls.calc }));
+  fs.writeFileSync(path.join(data, 'dev-services.json'), JSON.stringify({ tokens: TOKENS }));
+  const server = spawn(process.execPath, [path.join(beetle, 'tools/dev/run.mjs')], { cwd: beetle, stdio: 'ignore', env: { ...process.env, BEETLE_DEV: '1', BEETLE_FAKE_OMNI: '1', BEETLE_PORT: '4893', BEETLE_DATA: data } });
   started.push(server);
   await until('the server', () => fetch(`${at}/api/me`).then((r) => r.ok, () => false));
+  await until('the pages', () => fetch(`${pages}/build.json`).then((r) => r.ok, () => false));
 
   const profile = path.join(room, 'chrome');
   const chrome = spawn(CHROME, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-background-networking', 'about:blank'], { stdio: 'ignore' });
@@ -60,7 +63,7 @@ try {
   ws.onmessage = (e) => { const m = JSON.parse(e.data); if (m.id) { const a = asked.get(m.id); asked.delete(m.id); if (m.error) a.no(new Error(m.error.message)); else a.ok(m.result); } else heard.push(m); };
   const call = (method, params = {}, sessionId = undefined) => new Promise((ok, no) => { asked.set(++n, { ok, no }); ws.send(JSON.stringify({ id: n, method, params, sessionId })); });
 
-  const bridge = fs.readFileSync(path.join(here, '../fixtures/open-bridge.js'), 'utf8').replace('https://beetle.test', at);
+  const bridge = fs.readFileSync(path.join(here, '../fixtures/open-bridge.js'), 'utf8').replace('https://beetle.test', pages);
   const lines = [];
 
   // One document in a store of its own, as each window has.

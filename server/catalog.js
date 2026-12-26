@@ -65,7 +65,7 @@ function shippedGenes() {
 
 async function registryBlocks(kind, q) {
   return cached(`blocks:${kind}:${q || ''}`, 60000, async () => {
-    const r = await api(`${config.starterUrl}/api/v1/blocks?kind=${kind}${q ? `&q=${encodeURIComponent(q)}` : ''}`);
+    const r = await api(`${config.starterApiUrl}/api/v1/blocks?kind=${kind}${q ? `&q=${encodeURIComponent(q)}` : ''}`);
     if (!r.ok) return undefined;
     const items = Array.isArray(r.data) ? r.data : r.data.items || [];
     return items;
@@ -91,7 +91,7 @@ export async function geneContent(gid) {
   }
   const name = gid.replace(/^g:/, '');
   for (const rid of [`g.${name}`, `gene:${name}`]) {
-    const r = await api(`${config.starterUrl}/api/v1/blocks/${encodeURIComponent(rid)}/content`, { headers: { Accept: 'text/markdown, text/plain, */*' } });
+    const r = await api(`${config.starterApiUrl}/api/v1/blocks/${encodeURIComponent(rid)}/content`, { headers: { Accept: 'text/markdown, text/plain, */*' } });
     if (r.ok) return typeof r.data === 'string' ? r.data : r.data.content || r.data.text || JSON.stringify(r.data);
   }
   return null;
@@ -110,7 +110,7 @@ export function builtinBases() {
 export async function bases(q) {
   const own = builtinBases().filter((b) => match(q, b.name, b.title, b.description));
   const remote = await cached(`starters:${q || ''}`, 60000, async () => {
-    const r = await api(`${config.starterUrl}/api/v1/${q ? `search?q=${encodeURIComponent(q)}` : 'starters'}`);
+    const r = await api(`${config.starterApiUrl}/api/v1/${q ? `search?q=${encodeURIComponent(q)}` : 'starters'}`);
     if (!r.ok) return undefined;
     return Array.isArray(r.data) ? r.data : r.data.items || [];
   });
@@ -144,7 +144,7 @@ export async function baseFiles(bid) {
     return { files: bid === DEFAULT_BASE ? defaultDna.files(shipped()) : shippedFiles(dir), meta: JSON.parse(readText(path.join(dir, 'base.json'), '{}')) };
   }
   const name = bid.replace(/^s:/, '');
-  const r = await api(`${config.starterUrl}/api/v1/starters/s.${encodeURIComponent(name)}/files`, { timeout: 30000 });
+  const r = await api(`${config.starterApiUrl}/api/v1/starters/s.${encodeURIComponent(name)}/files`, { timeout: 30000 });
   if (!r.ok) return null;
   const out = {};
   for (const f of r.data.files || []) if (f.kind === 'file' && typeof f.content === 'string') out[f.path] = f.content;
@@ -157,7 +157,7 @@ export async function apps(q) {
   const list = await cached('apps', 120000, async () => {
     const rows = [];
     for (let offset = 0; offset < 1000; offset += 100) {       // the store answers 100 at a time
-      const r = await api(`${config.appsUrl}/v1/apps?limit=100&offset=${offset}`);
+      const r = await api(`${config.appsApiUrl}/v1/apps?limit=100&offset=${offset}`);
       if (!r.ok) { if (!rows.length) return undefined; break; }
       rows.push(...(r.data.items || []));
       if (r.data.next_offset == null || !(r.data.items || []).length) break;

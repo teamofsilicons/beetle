@@ -4,7 +4,7 @@ Last updated: 2026-12-26
 
 ## What this is
 
-The scripts that set up one Ubuntu server on AWS and put Beetle on it. A person runs the first three from their own computer.
+The scripts that set up one Ubuntu server on AWS and put Beetle's backend on it. The pages are not on it: they are on Vercel ([../pages](../pages)). A person runs the first three from their own computer.
 
 | File | What it does |
 | --- | --- |
@@ -18,7 +18,7 @@ The scripts that set up one Ubuntu server on AWS and put Beetle on it. A person 
 
 ## How it works
 
-Caddy takes the web traffic and gets the certificate. It passes everything to Beetle, which listens on the server itself only. Two services run: `beetle-homes` makes the walls
+Caddy takes the traffic for the backend's address and gets the certificate. It passes everything to Beetle, which listens on the server itself only. Two services run: `beetle-homes` makes the walls
 between Homes at every start, then `beetle` runs the server. [Walls between Homes](../README.md#walls-between-homes) explains the walls.
 
 ## Run it
@@ -44,6 +44,7 @@ Only `import-logs.js` has a test: `node --test test/import-logs.test.js`, from t
 
 | Name | What it does |
 | --- | --- |
+| `SILICON_BEETLE_BACKEND_URL` | The backend's address, when it is not the one people open with `backend.` before it |
 | `BEETLE_NAME`, `BEETLE_KEY` | The name of the server and its key, and the SSH key's file when it is somewhere else |
 | `BEETLE_INSTANCE_TYPE`, `AWS_REGION` | The size and place of a new server |
 | `BEETLE_ISOLATE=0` | Leaves out the walls between Homes, for a server only one person uses |

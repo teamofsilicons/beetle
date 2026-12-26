@@ -16,6 +16,7 @@ import com.teamofsilicons.beetle.ask.Ask
 import com.teamofsilicons.beetle.call.Calls
 import com.teamofsilicons.beetle.conv.Shortcuts
 import com.teamofsilicons.beetle.live.Working
+import com.teamofsilicons.beetle.net.Endpoints
 import com.teamofsilicons.beetle.widget.Widgets
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.collectLatest
@@ -77,6 +78,7 @@ object Beetle {
     fun init(app: Application) {
         if (this::app.isInitialized) return
         this.app = app
+        Endpoints.load(app)
         store = SessionStore(app)
         prefs = Prefs(app)
         drafts = Drafts(app, store)

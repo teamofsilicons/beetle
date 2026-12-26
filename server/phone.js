@@ -270,7 +270,7 @@ export function select(spec, carbon = spec.owner, target, listing = false, compu
   if (listing && !target) return { carbon };
   if (computer) {
     if (target && !isComputer(deviceFor(r, target)[1])) throw bad('That device is not a computer.', `Their computers: beetle-interface computer --carbon ${carbon}`);
-    if (!phones.length) throw new HttpError(409, 'no_computer', `${carbon} has no Mac or PC with Beetle on it.`, 'They get Beetle for their computer at /get on this Beetle, and sign in there.');
+    if (!phones.length) throw new HttpError(409, 'no_computer', `${carbon} has no Mac or PC with Beetle on it.`, `They get Beetle for their computer at ${config.pageUrl}/get, and sign in there.`);
   }
   if (phones.length && (computer || needsDevice(r, spec))) {
     if (!target) {
@@ -1337,11 +1337,10 @@ sup.newsWords(async (handle, ones) => {
 
 // ---------- what a silicon may do with the phone (beetle-interface phone …) ----------
 
-const baseUrl = (origin) => config.publicUrl || origin;
-export const installUrl = (origin) => `${baseUrl(origin)}/android/Beetle.apk`;
+export const installUrl = () => `${config.backendUrl}/android/Beetle.apk`;
 // Where each kind of phone gets the app. The iPhone and iPad app has a link once it is out (BEETLE_IOS_URL).
-const installOf = (origin) => ({ android: installUrl(origin), ios: config.iosUrl || null });
-const installWords = (origin) => `for Android, ${installUrl(origin)}${config.iosUrl ? `; for iPhone and iPad, ${config.iosUrl}` : ''}`;
+const installOf = () => ({ android: installUrl(), ios: config.iosUrl || null });
+const installWords = () => `for Android, ${installUrl()}${config.iosUrl ? `; for iPhone and iPad, ${config.iosUrl}` : ''}`;
 
 const selector = (r) => r.target ? ` --carbon ${r.carbon} --device ${r.target}` : '';
 
@@ -1350,7 +1349,7 @@ function ready(spec, carbon, origin, ...caps) {
   const r = handheld(selected(read(carbon), spec.target));
   if (devicesOf(r).length && (!eligible(r, spec) || (!spec.target && needsDevice(r, spec)))) throw denied();
   if (!devicesOf(r).length) {
-    throw new HttpError(409, 'no_phone_app', `${carbon} doesn’t have Beetle on a phone yet, so you can’t reach their phone.`, `Ask them to install the Beetle app (${installWords(origin)}) and sign in. Then you can ask to notify them, know which of their places they are at, and remind them by place or time.`);
+    throw new HttpError(409, 'no_phone_app', `${carbon} doesn’t have Beetle on a phone yet, so you can’t reach their phone.`, `Ask them to install the Beetle app (${installWords()}) and sign in. Then you can ask to notify them, know which of their places they are at, and remind them by place or time.`);
   }
   const lacks = devicesOf(r).length ? caps.filter((c) => !devicesOf(r).some(([, d]) => offers(d, c)) && !(c === 'bluetooth' && allApple(r))) : [];
   const there = theirs(sourceFor(r, r.target));
@@ -1418,7 +1417,7 @@ export function status(spec, carbon, origin) {
   // Their Macs and PCs, which beetle-interface computer reaches.
   const computers = devicesOf(whole).filter(([, d]) => isComputer(d) && !spec.target).map(([id]) => sourceOf(whole, id));
   if (!spec.target && needsDevice(r, spec)) {
-    return { carbon, installed: !!phones.length, select_device: true, devices: phones.map(([id]) => sourceOf(r, id)), ...(computers.length ? { computers } : {}), install: installOf(origin) };
+    return { carbon, installed: !!phones.length, select_device: true, devices: phones.map(([id]) => sourceOf(r, id)), ...(computers.length ? { computers } : {}), install: installOf() };
   }
   if (!eligible(r, spec)) throw denied();
   const allowed = CAP_IDS.some((c) => may(r, spec.handle, c));
@@ -1442,7 +1441,7 @@ export function status(spec, carbon, origin) {
     widget_spots: may(r, spec.handle, 'widgets') ? spotsFor(r, spec.handle) : [],
     lives: livesOfRec(r).filter((l) => l.handle === spec.handle).map(publicLive),
     where: phones.length > 0 && located ? presenceOf(r) : null,
-    install_url: installUrl(origin), install: installOf(origin),
+    install_url: installUrl(), install: installOf(),
   };
 }
 

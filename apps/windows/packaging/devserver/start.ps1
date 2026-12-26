@@ -11,6 +11,8 @@ Copy-Item "$PSScriptRoot/sitecustomize.py" (python -c "import sysconfig; print(s
 $env:BEETLE_DEV = '1'; $env:BEETLE_FAKE_OMNI = '1'; $env:BEETLE_PORT = "$Port"; $env:BEETLE_DATA = "$env:RUNNER_TEMP\beetle-data"; $env:BEETLE_PYTHON = 'python'; $env:BEETLE_INTERPRETER = "$PSScriptRoot\check.py"
 $log = Join-Path $Out "server$(if (Test-Path "$Out/server.txt") { '-again' })"
 Start-Process node -WorkingDirectory $root -ArgumentList '-r', './apps/windows/packaging/devserver/windows.cjs', 'server/index.js' -RedirectStandardOutput "$log.txt" -RedirectStandardError "$log.err.txt"
+# Its pages, on the port after it: the viewer in a document's window is one.
+Start-Process node -WorkingDirectory $root -ArgumentList 'pages/index.js' -RedirectStandardOutput "$log-pages.txt" -RedirectStandardError "$log-pages.err.txt"
 foreach ($i in 1..60) { if (Up) { return }; Start-Sleep 1 }
 Get-Content "$log.txt", "$log.err.txt"
 throw 'The dev server did not start.'

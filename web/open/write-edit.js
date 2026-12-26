@@ -12,6 +12,7 @@
 //
 // This page is Beetle's own, not the stage: the document is built node by node from Write's
 // schema, never from its HTML, and the page's policy lets no script in but Beetle's.
+import { askServer } from '../backend.js';
 import { Editor, Extension, Node, Mark, mergeAttributes, StarterKit, TableKit, TaskList, TaskItem, Image, TextStyle, Color, Highlight, InlineMath, BlockMath, Placeholder } from '/vendor/tiptap/tiptap.min.js';
 import { toMarkdown } from './write-md.js';
 
@@ -271,7 +272,7 @@ export async function startEditor({ link, d, pm, kit, onState = () => {}, readOn
       if (file.size > 10e6) { toast('That picture is too large (10 MB at most).'); continue; }
       node.classList.add('busy');
       try {
-        const res = await fetch(`/api/open/doc/picture?u=${enc(link)}`, { method: 'POST', headers: { 'Content-Type': file.type }, body: file, credentials: 'same-origin' });
+        const res = await askServer(`/api/open/doc/picture?u=${enc(link)}`, { method: 'POST', headers: { 'Content-Type': file.type }, body: file });
         const got = await res.json().catch(() => null);
         if (!res.ok || !got?.url) throw new Error(got?.error?.message || 'The picture couldn’t be added.');
         if (!editor.isDestroyed) block().setImage({ src: got.url, alt: file.name.replace(/\.[a-z0-9]+$/i, '') }).run();

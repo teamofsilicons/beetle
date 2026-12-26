@@ -69,12 +69,25 @@ ${parts.HELP}
                                                   end it; with words, those are its last (kept 5 min unless --keep)
 ${computer.HELP}
 Options: --carbon c:ID (your custodian when you name nobody)   --group g:ID   --device ID (phone and computer)   --json   -h, --help   -V, --version
+         --beetle-backend-url URL (or SILICON_BEETLE_BACKEND_URL)   ask this Beetle, not the one your login names
 Slots:   header-left header-right banner sidebar above-messages below-messages above-composer composer-actions footer overlay
 `;
 
 function fail(message, hint, code = 1) {
   process.stderr.write(`beetle-interface: ${message}\n${hint ? `  ${hint}\n` : ''}`);
   process.exit(code);
+}
+
+// Where Beetle is: this app has no address of its own. A flag says it, else the environment, else the login, which
+// Beetle wrote with the address its server had then. Only https, or a Beetle on this computer.
+function beetleAt(login, flags) {
+  const said = flags['beetle-backend-url'] ?? process.env.SILICON_BEETLE_BACKEND_URL;
+  if (!login || !said) return login;
+  let u;
+  try { u = new URL(said); } catch { /* said below */ }
+  const here = u && ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname);
+  if (!u || u.username || u.search || u.hash || u.pathname !== '/' || !(u.protocol === 'https:' || (u.protocol === 'http:' && here))) fail(`"${said}" is not an address of a Beetle.`, 'Such as https://backend.beetle.example.com.');
+  return { ...login, url: u.origin };
 }
 
 function findLogin() {
@@ -103,7 +116,7 @@ function parse(argv) {
   const flags = {};
   const words = [];
   const takesValue = new Set(['slot', 'title', 'order', 'text', 'carbon', 'device', 'link', 'lat', 'lng', 'radius', 'place', 'at', 'daily', 'days', 'tz', 'label', 'options', 'bluetooth', 'wifi', 'why', 'timer', 'near', 'within', 'tags', 'again', 'spot',
-    'note', 'icon', 'tone', 'value', 'countdown', 'progress', 'progress-label', 'row', 'check', 'done', 'button', 'alert', 'keep', ...computer.VALUES]);
+    'note', 'icon', 'tone', 'value', 'countdown', 'progress', 'progress-label', 'row', 'check', 'done', 'button', 'alert', 'keep', 'beetle-backend-url', ...computer.VALUES]);
   // Given again and again, in order: a widget's rows (and tick boxes) and buttons.
   const many = new Set(['row', 'check', 'done', 'button']);
   flags.list = [];
@@ -150,7 +163,7 @@ async function main() {
   if (flags.carbon === '' || flags.device === '') fail('Give an ID after --carbon or --device.');
   if (flags.device && !['phone', 'computer'].includes(cmd)) fail('--device only applies to phone and computer commands.');
   if (flags.group && ['phone', 'computer'].includes(cmd)) fail(`A group has no ${cmd}.`, 'Say whose with --carbon c:ID.');
-  const login = findLogin();
+  const login = beetleAt(findLogin(), flags);
 
   // The two commands every Silicon app answers, so the runtime and Silicon Apps can read its state.
   if (cmd === 'accounts') {

@@ -5,12 +5,12 @@ Last updated: 2026-12-26
 ## What this is
 
 Everything a browser gets from Beetle: the app itself, the viewer that opens files, the pages of the website, and the downloads of the other apps. It is plain
-JavaScript, CSS and HTML. There is no build step: the server sends these files as they are ([../server/index.js](../server/index.js)).
+JavaScript, CSS and HTML. There is no build step: [../pages](../pages) sends these files as they are.
 
 ## How it works
 
 1. `index.html` loads `app.js`, the shell: signing in, the list of chats, and the page that is open. The page comes from the address after the `#`.
-2. The shell asks Beetle's server for what it shows (`/api/…`) and keeps one live stream open (`/api/feed`), so changes appear by themselves.
+2. The shell asks Beetle's backend for what it shows (`backend.js` holds how), and keeps one live stream open (`/api/feed`), so changes appear by themselves.
 3. Each chat is drawn in a sandboxed frame. `tabhost.js` makes the frame and answers what it asks; `tab/tab.js` is the page inside. A silicon may change its own
    chat, so the frame has no access to Beetle's page, cookies or other chats. It can only send messages to `tabhost.js`.
 4. A file, document or sheet opens in the viewer, a page of its own (`open/`), beside the chat or over it (`dock.js`).
@@ -37,7 +37,7 @@ From the top folder of the repository:
 npm run dev
 ```
 
-Open http://127.0.0.1:4747 and reload the page after a change.
+Open http://127.0.0.1:4748 and reload the page after a change.
 
 ```bash
 node --test test/open-links.test.js test/suite.test.js test/interface-standard.test.js
@@ -47,12 +47,13 @@ Most tests are about the server. What a page looks like has to be checked in a b
 
 ## Settings and addresses
 
-The app has no settings. It calls only the address it came from. Links to the sites of Briefcase, Write, Calc and Present are recognised in `open/links.js`.
+`endpoints.js` holds every address, for the server and the pages too. A page is told the backend's address as it is sent. The app calls that address only.
+Links to the sites of Briefcase, Write, Calc and Present are recognised in `open/links.js`.
 
 ## Where data is kept
 
 On the server. The browser keeps a few things in `localStorage`: a copy of the list of chats so the page appears at once, unsent words, and choices made for this
-browser. The sign-in is a cookie that scripts cannot read.
+browser. The sign-in is a cookie of the backend's, which scripts cannot read.
 
 ## Things that surprise people
 

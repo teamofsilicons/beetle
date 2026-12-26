@@ -93,7 +93,7 @@ public sealed class SettingsPage : Page_
                 ListRow("Keyboard shortcuts", null, "keyboard", click: ShowKeys),
                 Here.Calls.Notice.Agreed || Here.Calls.Notice.Before ? ListRow("Ask about call recording again", null, "record", click: () => { Here.Calls.Notice.AskAgain(); Say.Line("You’ll be asked before the next call."); }) : null,
                 ListRow("Free up space", $"{Words.Bytes(Size(Here.Hub.Places.Cache))} of pictures and files kept for later", "broom", click: () => { Clear(Here.Hub.Places.Cache); Say.Line("Done."); Draw(); }),
-                ListRow("Which Beetle", new Uri(Here.Api.Base).Authority, "globe-simple")));
+                ListRow("Which Beetle", new Uri(Endpoints.Page(Here.Api.Base)).Authority, "globe-simple")));
     }
 
     private static long Size(string folder) { try { return new DirectoryInfo(folder).EnumerateFiles("*", SearchOption.AllDirectories).Sum(f => f.Length); } catch (IOException) { return 0; } catch (UnauthorizedAccessException) { return 0; } }

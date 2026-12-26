@@ -75,7 +75,7 @@ final class SignInFlow: NSObject, ASWebAuthenticationPresentationContextProvidin
         let challenge = Data(SHA256.hash(data: Data(verifier.utf8))).base64url
         self.verifier = verifier
         problem = nil
-        guard let url = URL(string: "\(Config.baseURL)/auth/app?challenge=\(challenge)&app=\(Config.scheme.enc)") else { return }
+        guard let url = URL(string: "\(Endpoints.backend)/auth/app?challenge=\(challenge)&app=\(Config.scheme.enc)") else { return }
         let done: (URL?, Error?) -> Void = { [weak self] back, error in
             Task { @MainActor in
                 guard let self else { return }
@@ -157,7 +157,7 @@ struct SignInScreen: View {
                 Text(problem ?? "Signing in for the first time makes your account.")
                     .type(problem == nil ? Txt.small : Txt.small.color(Ui.danger)).multilineTextAlignment(.center).padding(.top, 12)
                 #if DEBUG
-                if Config.baseURL != Config.live { Text(verbatim: Config.baseURL).type(Txt.tiny).padding(.top, 20) }
+                if !Config.realm.isEmpty { Text(verbatim: Endpoints.backend).type(Txt.tiny).padding(.top, 20) }
                 #endif
             }
             .frame(width: 300)

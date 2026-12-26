@@ -587,8 +587,8 @@ outside dev mode.
 - Stand-ins for the three services: `test/standins/services.js` (`start({ dir })`; `dir` becomes `c:dev`'s
   drive). Tests: `test/open-links.test.js`, `test/open.test.js`, `test/open-files.test.js`, `test/app-access.test.js`,
   `test/suite-proxy.test.js`.
-- A developer's Beetle (`npm run dev`) reads `<BEETLE_DATA>/dev-services.json`,
-  `{ "env": { "BRIEFCASE_API_URL": "http://127.0.0.1:4790", … }, "tokens": { "briefcase": "dev-briefcase", … } }`
-  (`server/devservices.js`), so it can be pointed at the stand-ins. It does nothing outside dev mode.
+- A developer's Beetle (`npm run dev`) reads `<BEETLE_DATA>/dev-services.json`, `{ "tokens": { "briefcase": "dev-briefcase", … } }`
+  (`server/devservices.js`), and like any Beetle `<BEETLE_DATA>/addresses.json`,
+  `{ "briefcase-backend-url": "http://127.0.0.1:4790", … }`, so it can be pointed at the stand-ins. It does nothing outside dev mode.
 - In dev mode the stage tells the viewer page what goes wrong inside it (`{ type: 'note', message }`): a
   frame with no origin has a console nothing outside it can read.

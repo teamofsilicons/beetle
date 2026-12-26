@@ -12,7 +12,7 @@ import * as sup from './supervisor.js';
 import { safe } from './records.js';
 import * as media from './media.js';
 import * as mutes from './mutes.js';
-import { bad, notFound, now, readJson, writeJson } from './util.js';
+import { bad, notFound, now, readJson, realPhoto, writeJson } from './util.js';
 
 const dir = path.join(config.dataDir, 'rail');
 const fileOf = (carbon) => path.join(dir, `${safe(carbon)}.json`);
@@ -48,7 +48,7 @@ function stored(carbon) {
     files.set(carbon, {
       version: 1,
       // Older Beetles labeled some ordinary conversations as requests.
-      chats: Array.isArray(d?.chats) ? d.chats.filter(validRecord).map(({ request, ...r }) => r) : [],
+      chats: Array.isArray(d?.chats) ? d.chats.filter(validRecord).map(({ request, ...r }) => (r.peer ? { ...r, peer: { ...r.peer, pfp: realPhoto(r.peer.pfp) } } : r)) : [],
       declined: Array.isArray(d?.declined) ? d.declined.filter((x) => x && typeof x.cid === 'string') : [],
       pins: keys(d?.pins), hidden: keys(d?.hidden),
     });

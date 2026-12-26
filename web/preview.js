@@ -11,6 +11,7 @@
 //   text, a table    its first lines or cells (`peek`: the server reads only the file's first 4 KB)
 // Anything else, anything too big, and anything that fails keeps its icon.
 
+import { askServer, saveFile, serverUrl } from './backend.js';
 import { files, answerPart, warmKind, sparing, WARM_MOST } from './open/files.js';
 import { FILES as SUITE } from './open/suite-files.js';
 
@@ -21,7 +22,7 @@ const enc = encodeURIComponent;
 
 async function json(path) {
   let res;
-  try { res = await fetch(path, { credentials: 'same-origin' }); } catch { throw new Error('Beetle could not be reached.'); }
+  try { res = await askServer(path); } catch { throw new Error('Beetle could not be reached.'); }
   let data = null;
   try { data = await res.json(); } catch { /* not JSON */ }
   if (!res.ok) throw new Error(data?.error?.message || 'That didn’t work.');
@@ -80,10 +81,11 @@ function poster(src) {
     v.muted = true;
     v.playsInline = true;
     v.preload = 'metadata';
+    v.crossOrigin = 'use-credentials';      // the server is on another address, and one frame of it is drawn here
     v.addEventListener('error', () => end());
     v.addEventListener('loadedmetadata', () => { try { v.currentTime = Math.min(1, (v.duration || 0) / 3) || 0.01; } catch { end(); } });
     v.addEventListener('seeked', async () => { try { end(await square(v, v.videoWidth, v.videoHeight)); } catch { end(); } });
-    v.src = src;
+    v.src = serverUrl(src);
   });
 }
 
@@ -189,7 +191,7 @@ async function draw(c) {
   const size = Number.isFinite(c.size) ? c.size : null;
   // The picture the service has of it, of whatever kind it is.
   if (c.thumb && !/\.svg$/i.test(f.name || '')) {
-    const res = await fetch(c.thumb, { credentials: 'same-origin' }).catch(() => null);
+    const res = await askServer(c.thumb).catch(() => null);
     if (res?.ok) { const made = await small(await res.blob(), f.kind !== 'image' && f.kind !== 'video').catch(() => null); if (made) return made; }
   }
   if (f.kind === 'image') {
@@ -242,12 +244,6 @@ export async function cardWarm(link) {
   if (c.size && c.size <= WARM_MOST && !['video', 'audio', 'unknown'].includes(c.file.kind)) { warming += 1; files.warm(c.file.src, { size: c.size }).finally(() => { warming -= 1; }); }
 }
 
-function hand(url, name) {
-  const a = Object.assign(document.createElement('a'), { href: url, download: name || '' });
-  document.body.append(a);
-  a.click();
-  a.remove();
-}
 // Downloads what the card of `link` is for. Resolves once the file is saved or, for a big one,
 // once the browser has taken the download over; rejects with words to show when it can't be had.
 export async function cardSave(link) {
@@ -257,12 +253,12 @@ export async function cardSave(link) {
   const had = c.file?.src && files.had(c.file.src);
   if (had) {
     const url = URL.createObjectURL(new Blob([had.buf], { type: 'application/octet-stream' }));
-    hand(url, c.file.name || c.title || 'file');
+    saveFile(url, c.file.name || c.title || 'file');
     setTimeout(() => URL.revokeObjectURL(url), 60000);
     return true;
   }
   let res;
-  try { res = await fetch(c.download, { credentials: 'same-origin' }); } catch { throw new Error('Beetle could not be reached.'); }
+  try { res = await askServer(c.download); } catch { throw new Error('Beetle could not be reached.'); }
   if (!res.ok) {
     let data = null;
     try { data = await res.json(); } catch { /* not JSON */ }
@@ -271,9 +267,9 @@ export async function cardSave(link) {
   const total = Number(res.headers.get('content-length')) || 0;
   const name = c.file?.name || c.title || 'file';
   // A big file, or one of unknown size, is the browser's own download: it shows its progress.
-  if (!total || total > 80e6) { res.body?.cancel().catch(() => {}); hand(c.download, name); return true; }
+  if (!total || total > 80e6) { res.body?.cancel().catch(() => {}); saveFile(c.download, name); return true; }
   const url = URL.createObjectURL(await res.blob());
-  hand(url, name);
+  saveFile(url, name);
   setTimeout(() => URL.revokeObjectURL(url), 60000);
   return true;
 }

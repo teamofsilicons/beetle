@@ -518,7 +518,7 @@ final class Repo {
     func redeem(code: String, verifier: String) async throws -> Bool {
         let r = try await api.post("/api/auth/app/redeem", .of(["code": code, "verifier": verifier]))
         guard let sid = r.so("sid") else { return false }
-        let s = SignIn(base: Config.baseURL, sid: sid, accountId: r["account"].s("id"))
+        let s = SignIn(base: Endpoints.backend, sid: sid, accountId: r["account"].s("id"))
         let old = signIn
         // Somebody else: what this Mac holds of the last one goes first, as when signing out.
         if let old, old.owner != s.owner { await signOut() }

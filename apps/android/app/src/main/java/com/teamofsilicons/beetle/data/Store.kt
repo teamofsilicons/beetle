@@ -6,6 +6,7 @@ import android.security.keystore.KeyProperties
 import android.util.Base64
 import android.util.Log
 import androidx.core.content.edit
+import com.teamofsilicons.beetle.net.Endpoints
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -34,12 +35,18 @@ data class SignIn(val base: String, val sid: String, val accountId: String = "")
     fun chatKey(key: String) = "$viewScope|$key"
 }
 
+/** One from before Beetle's server had an address of its own is of that same server. */
+internal fun SignIn.ofNow() = if (base == Endpoints.BEFORE) copy(base = Endpoints.LIVE) else this
+
+/** Where a draft or unsent message kept then is now; null when it is where it belongs. */
+internal fun keptNow(key: String): String? = if (key.startsWith("${Endpoints.BEFORE}|")) Endpoints.LIVE + key.removePrefix(Endpoints.BEFORE) else null
+
 /**
  * Keeps the session id sealed with a non-exportable AES-GCM key in the Android Keystore. The
  * ciphertext lives in private preferences, and nothing is ever backed up (see the manifest).
  */
 class SessionStore(context: Context) {
-    private val prefs = context.getSharedPreferences("beetle-session", Context.MODE_PRIVATE)
+    private val prefs = context.getSharedPreferences("beetle-session${Endpoints.realm}", Context.MODE_PRIVATE)
     private val _signIn = MutableStateFlow(load())
     val signIn: StateFlow<SignIn?> = _signIn.asStateFlow()
     val current: SignIn? get() = _signIn.value
@@ -66,7 +73,7 @@ class SessionStore(context: Context) {
         return try {
             val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, Base64.decode(iv, Base64.NO_WRAP)))
-            BeetleJson.decodeFromString(SignIn.serializer(), String(cipher.doFinal(Base64.decode(sealed, Base64.NO_WRAP))))
+            BeetleJson.decodeFromString(SignIn.serializer(), String(cipher.doFinal(Base64.decode(sealed, Base64.NO_WRAP)))).ofNow().takeIf { it.base == Endpoints.backend }
         } catch (e: Exception) {
             // A lost Keystore key (after a restore, say) leaves a blob nobody can read: start over.
             Log.w("BeetleSession", "The stored sign-in could not be opened", e)
@@ -220,6 +227,13 @@ class Drafts(context: Context, private val store: SessionStore) {
     private val prefix get() = store.current?.let { "${it.base}|${it.accountId}|" } ?: "signed-out|"
 
     init {
+        val moved = p.all.mapNotNull { (key, value) -> keptNow(key)?.let { Triple(key, it, value as? String) } }
+        if (moved.isNotEmpty()) p.edit(commit = true) {
+            for ((key, now, value) in moved) {
+                if (value != null && !p.contains(now)) putString(now, value)
+                remove(key)
+            }
+        }
         // Only the session already signed in on upgrade can own the old, unscoped records.
         val old = p.all.filterKeys { it.startsWith("d:") || it.startsWith("o:") }
         if (old.isNotEmpty()) p.edit(commit = true) {

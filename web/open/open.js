@@ -21,6 +21,7 @@
 //     to window.parent (same origin only), webkit.messageHandlers.beetleOpen, and BeetleOpen.postMessage(json)
 //   holder -> page   window.beetleOpen.act('download' | 'external' | 'share' | 'back' | 'do:<an action's id>' | 'theme:dark' …)
 import { classify, sitesFrom, SITE_NAMES, opensAs } from './links.js';
+import { addresses, askServer, serverUrl, saveFile } from '../backend.js';
 import { kindOf, sizeText } from './kinds.js';
 import { suiteView, canRun, APPS } from './suite-view.js';
 import { accessCard } from './access-view.js';
@@ -43,7 +44,7 @@ function el(tag, attrs = {}, ...kids) {
     if (v === null || v === undefined || v === false) continue;
     if (k === 'class') n.className = v;
     else if (k.startsWith('on') && typeof v === 'function') n.addEventListener(k.slice(2), v);
-    else n.setAttribute(k, v === true ? '' : String(v));
+    else n.setAttribute(k, v === true ? '' : k === 'src' || k === 'href' || k === 'poster' ? serverUrl(String(v)) : String(v));
   }
   for (const kid of kids.flat(Infinity)) if (kid !== null && kid !== undefined && kid !== false) n.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
   return n;
@@ -58,7 +59,7 @@ class ApiError extends Error {
 }
 async function api(path, { method = 'GET', body } = {}) {
   let res;
-  try { res = await fetch(path, { method, headers: body !== undefined ? { 'Content-Type': 'application/json' } : {}, body: body !== undefined ? JSON.stringify(body) : undefined, credentials: 'same-origin' }); } catch { throw new ApiError(0); }
+  try { res = await askServer(path, { method, headers: body !== undefined ? { 'Content-Type': 'application/json' } : {}, body: body !== undefined ? JSON.stringify(body) : undefined }); } catch { throw new ApiError(0); }
   let data = null;
   try { data = await res.json(); } catch { /* not JSON */ }
   if (!res.ok) throw new ApiError(res.status, data);
@@ -103,12 +104,10 @@ function external(url) {
   if (bare) tell('external', { url });
   else window.open(url, '_blank', 'noopener,noreferrer');
 }
+const whole = (url) => new URL(serverUrl(url), location.origin).href;
 function save(url, name) {
-  if (bare) { tell('save', { url: new URL(url, location.origin).href, name }); return; }
-  const a = el('a', { href: url, download: name || '' });
-  document.body.append(a);
-  a.click();
-  a.remove();
+  if (bare) tell('save', { url: whole(url), name });
+  else saveFile(url, name || '');
 }
 
 // ---------- the frame of the page: a bar, and views one over another ----------
@@ -156,7 +155,7 @@ function say() {
   // `ready` the first time, and again whenever the actions are not what was last said.
   const type = (stack.length === 1 && !v.told) || key !== saidActions ? 'ready' : 'title';
   saidActions = key;
-  tell(type, { title: v.title || '', sub: v.sub || '', icon: v.icon || 'file', kind: v.kind || '', web: v.web || '', site: v.site || '', download: v.download ? new URL(v.download, location.origin).href : '', depth: stack.length, actions, ...(v.rename ? { rename: true } : {}) });
+  tell(type, { title: v.title || '', sub: v.sub || '', icon: v.icon || 'file', kind: v.kind || '', web: v.web || '', site: v.site || '', download: v.download ? whole(v.download) : '', depth: stack.length, actions, ...(v.rename ? { rename: true } : {}) });
   v.told = true;
 }
 const accessAct = (link, title) => ({ id: 'access', label: 'Who can open this', icon: 'users', run: () => accessSheet(link, title) });
@@ -386,7 +385,7 @@ function native(f, kind, node, cant, view, load) {
   img.addEventListener('load', () => { node.replaceChildren(box, el('div', { class: 'op-bar', role: 'toolbar' }, btn('minus', 'Smaller', () => set((zoom || fit()) / 1.3)), pct, btn('plus', 'Bigger', () => set((zoom || fit()) * 1.3)))); apply(); });
   // One this browser can't draw (HEIC, outside Safari): Briefcase's small picture of it is better than none.
   img.addEventListener('error', () => {
-    if (f.thumb && img.src !== new URL(f.thumb, location.href).href) { img.src = f.thumb; toast('A small picture of it: this browser can’t draw the whole one.'); return; }
+    if (f.thumb && img.src !== whole(f.thumb)) { img.src = whole(f.thumb); toast('A small picture of it: this browser can’t draw the whole one.'); return; }
     cant('This picture can’t be shown here', 'Download it to open it on your device.');
   });
   img.addEventListener('dblclick', () => set(zoom ? 0 : 1));
@@ -429,9 +428,9 @@ function native(f, kind, node, cant, view, load) {
   // The small one the card already had stands in for it while the rest arrives.
   const bar = loading(f.size);
   node.replaceChildren(bar.node);
-  // Of a picture that isn't big the small one may be the picture itself: only shown if the browser has it already.
-  if (f.thumb && f.thumb !== f.src && kind.ext !== 'svg' && !load.done) {
-    fetch(f.thumb, { credentials: 'same-origin', mode: 'same-origin', cache: f.size > 3 * 1048576 ? 'default' : 'only-if-cached' }).then((r) => (r.ok ? r.blob() : null)).then((b) => {
+  // Of a picture that isn't big the small one may be the picture itself, and soon here anyway.
+  if (f.thumb && f.thumb !== f.src && kind.ext !== 'svg' && !load.done && f.size > 3 * 1048576) {
+    askServer(f.thumb).then((r) => (r.ok ? r.blob() : null)).then((b) => {
       if (!b || !bar.node.isConnected) return;
       const url = URL.createObjectURL(b);
       node.prepend(el('img', { class: 'op-pic-soon', alt: '', src: url, onload: () => URL.revokeObjectURL(url) }));
@@ -676,7 +675,7 @@ function writeView(link) {
     await Promise.all(found.map(async (whole) => {
       try {
         const id = /(a_[A-Za-z0-9_-]+)\)$/.exec(whole)[1];
-        const res = await fetch(assetUrl(link, `asset:${id}`), { credentials: 'same-origin' });
+        const res = await askServer(assetUrl(link, `asset:${id}`));
         if (!res.ok || Number(res.headers.get('content-length')) > 6e6) return;
         const blob = await res.blob();
         const data = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(blob); });
@@ -914,7 +913,7 @@ async function open(target) {
   if (c.kind !== 'briefcase' && c.kind !== 'file') {
     // A Beetle page from before Present had its own website asks for a window for a deck: it goes there. Only there:
     // no link of Beetle's leads to another site by itself.
-    if (own && new URL(c.web).origin === 'https://present.teamofsilicons.com') { location.replace(c.web); return; }
+    if (own && new URL(c.web).origin === addresses.present.page) { location.replace(c.web); return; }
     // A page on the web. A phone app holding this page came here by an older rule: it hands the
     // page to the phone's browser and puts its sheet away.
     if (bare) { tell('external', { url: c.web }); tell('close'); }

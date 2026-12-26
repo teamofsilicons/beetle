@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { onThisComputer, read, savedIn } from './endpoints.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const env = process.env;
@@ -14,17 +15,26 @@ function firstExisting(...candidates) {
 }
 
 const appsBin = path.join(env.SILICON_HOME || home, '.apps', 'bin');
+const port = Number(env.BEETLE_PORT || env.PORT || 4747);
+const dev = env.BEETLE_DEV === '1';
+const dataDir = path.resolve(env.BEETLE_DATA || path.join(root, 'data'));
+
+// Every other app this server talks to, and its own two addresses (web/endpoints.js). Flags are the server's own:
+// a tool that only borrows this file has arguments of its own.
+const { addresses, given } = read({
+  args: process.argv[1] === path.join(root, 'server', 'index.js') ? process.argv.slice(2) : [],
+  env, saved: savedIn(dataDir), usual: dev ? onThisComputer(port, Number(env.BEETLE_PAGES_PORT) || 0) : {},
+});
 
 export const config = {
   root,
-  port: Number(env.BEETLE_PORT || env.PORT || 4747),
+  port,
   // Dev mode has no sign-in at all, so it only ever listens on this machine.
-  dev: env.BEETLE_DEV === '1',
+  dev,
   // No models: a stand-in answers. For trying the interface without any provider signed in.
   fakeOmni: env.BEETLE_FAKE_OMNI === '1',
-  bind: env.BEETLE_DEV === '1' ? '127.0.0.1' : env.BEETLE_BIND || '127.0.0.1',
-  publicUrl: (env.BEETLE_PUBLIC_URL || '').replace(/\/$/, ''),
-  dataDir: path.resolve(env.BEETLE_DATA || path.join(root, 'data')),
+  bind: dev ? '127.0.0.1' : env.BEETLE_BIND || '127.0.0.1',
+  dataDir,
   webDir: path.join(root, 'web'),
   genesDir: path.join(root, 'genes'),
   basesDir: path.join(root, 'bases'),
@@ -35,14 +45,21 @@ export const config = {
   interpreter: env.BEETLE_INTERPRETER
     || firstExisting(path.join(home, '.apps', 'installed', 'silicon', 'bin', 'silicon-interpreter')),
 
-  accountsUrl: (env.ACCOUNTS_URL || 'https://accounts.teamofsilicons.com').replace(/\/$/, ''),
-  appsUrl: (env.SILICON_APPS_URL || 'https://apps.teamofsilicons.com').replace(/\/$/, ''),
-  starterUrl: (env.STARTER_API_URL || 'https://backend.starter.teamofsilicons.com').replace(/\/$/, ''),
-  ringUrl: (env.RING_URL || 'https://ring.teamofsilicons.com').replace(/\/$/, ''),
-  ringApiUrl: (env.RING_API_URL || 'https://backend.ring.teamofsilicons.com').replace(/\/$/, ''),
-  dmUrl: (env.DM_URL || 'https://dm.teamofsilicons.com').replace(/\/$/, ''),
-  dmApiUrl: (env.DM_API_URL || 'https://api.dm.teamofsilicons.com/api/v1').replace(/\/$/, ''),
-  streamWatchUrl: 'https://stream.teamofsilicons.com/streams/',
+  addresses,
+  given,                                                // the ones set here, by variable: what a silicon's own programs are told too
+  pageUrl: addresses.beetle.page,                       // Beetle's pages, on a host of their own (pages/)
+  backendUrl: addresses.beetle.backend,                 // this server, as everyone else reaches it
+  // `…Url` is an app's website, for a link someone opens; `…ApiUrl` is its backend.
+  accountsUrl: addresses.accounts.page,                 // auth.js asks Accounts itself, unless this was set here
+  accountsApiUrl: addresses.accounts.backend,
+  appsApiUrl: addresses.apps.backend,
+  starterApiUrl: addresses.starter.backend,
+  tingApiUrl: addresses.ting.backend,
+  ringUrl: addresses.ring.page,
+  ringApiUrl: addresses.ring.backend,
+  dmUrl: addresses.dm.page,
+  dmApiUrl: `${addresses.dm.backend}/api/v1`,
+  streamWatchUrl: `${addresses.stream.page}/streams/`,
 
   // Signing in requires a registered Silicon Interface (developers.teamofsilicons.com/interfaces).
   interfaceId: env.BEETLE_INTERFACE_ID || '',

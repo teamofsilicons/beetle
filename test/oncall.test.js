@@ -48,7 +48,7 @@ before(async () => {
   globalThis.WebSocket = undefined;                    // Ring is read in turns instead
   await new Promise((r) => { ring.listen(0, '127.0.0.1', r); });
   data = fs.mkdtempSync(path.join(os.tmpdir(), 'beetle-oncall-test-'));
-  Object.assign(process.env, { BEETLE_DATA: data, BEETLE_DEV: '1', RING_API_URL: `http://127.0.0.1:${ring.address().port}`, BEETLE_DEV_APP_TOKENS: JSON.stringify({ ring: 'stand-in', dm: 'stand-in' }) });
+  Object.assign(process.env, { BEETLE_DATA: data, BEETLE_DEV: '1', SILICON_RING_BACKEND_URL: `http://127.0.0.1:${ring.address().port}`, BEETLE_DEV_APP_TOKENS: JSON.stringify({ ring: 'stand-in', dm: 'stand-in' }) });
   const routes = [];
   (await import('../server/routes-chat.js')).default((method, pattern, handler) => routes.push([method, pattern, handler]));
   // As index.js finds it: the first that fits.

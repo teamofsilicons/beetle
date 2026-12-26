@@ -23,7 +23,7 @@ const answers = [];                        // everything any page or app was tol
 const wait = (ms) => new Promise((r) => { setTimeout(r, ms); });
 const until = async (what, fn) => { for (let i = 0; i < 160; i += 1) { const v = await fn(); if (v) return v; await wait(50); } return assert.fail(`not in time: ${what}`); };
 const ask = async (who, method, route, body) => {
-  const r = await fetch(host.url + route, { method, headers: { cookie: `beetle_sid=${sids[who]}`, 'Content-Type': 'application/json', Origin: host.url, 'User-Agent': who === 'phone' ? 'Beetle/1.9 (iPhone)' : CHROME }, body: body && JSON.stringify(body) });
+  const r = await fetch(host.url + route, { method, headers: { cookie: `beetle_sid=${sids[who]}`, 'Content-Type': 'application/json', Origin: host.page, 'User-Agent': who === 'phone' ? 'Beetle/1.9 (iPhone)' : CHROME }, body: body && JSON.stringify(body) });
   const text = await r.text();
   answers.push(text, JSON.stringify([...r.headers].filter(([k]) => k !== 'set-cookie')));
   return { status: r.status, body: text ? JSON.parse(text) : null };
@@ -52,7 +52,7 @@ async function open(who, tab = who) {
   return page;
 }
 const inRing = (name) => ring.devices().find((d) => d.name === name);
-const start = async (env = {}) => createHost({ silicons: ['scout'], data, env: { BEETLE_DEV: '0', BEETLE_OWNERS: 'c:dev', RING_API_URL: ring.url, ACCOUNTS_URL: ring.url, DM_API_URL: 'http://127.0.0.1:9', BEETLE_INTERFACE_ID: 'beetle-test', ...env } });
+const start = async (env = {}) => createHost({ silicons: ['scout'], data, env: { BEETLE_DEV: '0', BEETLE_OWNERS: 'c:dev', SILICON_RING_BACKEND_URL: ring.url, SILICON_ACCOUNTS_BACKEND_URL: ring.url, SILICON_DM_BACKEND_URL: 'http://127.0.0.1:9', BEETLE_INTERFACE_ID: 'beetle-test', ...env } });
 
 let mac;
 let phone;

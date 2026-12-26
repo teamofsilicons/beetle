@@ -106,7 +106,7 @@ async function tell(handle) {
   const has = await versionsFor(spec);
   const last = spec.lastApply;
   const renewed = last?.by === 'default' && last.at >= s.came[RELEASE.id] ? [...Object.keys(last.files || {}), ...Object.keys(last.lists || {}).map((m) => `what your ${m} reads`)] : [];
-  await sup.updateTing(handle, words({ has, had, dna: renewed }), `update:${RELEASE.id}`);
+  await sup.updateTing(handle, words({ has, had, dna: renewed, origin: config.pageUrl }), `update:${RELEASE.id}`);
   change((x) => { x.silicons[handle] = { told: RELEASE.id, at: now(), had: has }; });
 }
 

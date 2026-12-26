@@ -4,19 +4,14 @@
 // (auth.js tokenFor(session, 'write' | 'calc')); what is public by its link is read with no token
 // at all.
 //
-//   Write  https://api.write.teamofsilicons.com/v1
-//   Calc   https://calc-api.teamofsilicons.com/v1
+// Both answer at their backend's /v1.
 import './devservices.js';
 import { Readable } from 'node:stream';
 import * as apps from './access.js';
+import { config } from './config.js';
 import { HttpError, bad, tryJson } from './util.js';
 
-const env = process.env;
-const base = (given, usual) => `${String(given || usual).replace(/\/$/, '')}/v1`;
-export const API = {
-  write: base(env.WRITE_API_URL, 'https://api.write.teamofsilicons.com'),
-  calc: base(env.CALC_API_URL, 'https://calc-api.teamofsilicons.com'),
-};
+export const API = { write: `${config.addresses.write.backend}/v1`, calc: `${config.addresses.calc.backend}/v1` };
 const NAMES = { write: 'Silicon Write', calc: 'Silicon Calc' };
 const enc = encodeURIComponent;
 

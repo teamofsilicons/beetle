@@ -202,7 +202,7 @@ final class SignInFlow: NSObject, ASWebAuthenticationPresentationContextProvidin
         let challenge = Data(SHA256.hash(data: Data(verifier.utf8))).base64url
         self.verifier = verifier
         problem = nil
-        guard let url = URL(string: "\(Config.baseURL)/auth/app?challenge=\(challenge)&app=\(Config.scheme.enc)") else { return }
+        guard let url = URL(string: "\(Endpoints.backend)/auth/app?challenge=\(challenge)&app=\(Config.scheme.enc)") else { return }
         let done: (URL?, Error?) -> Void = { [weak self] back, error in
             Task { @MainActor in
                 guard let self else { return }
@@ -305,7 +305,7 @@ struct HomeSetupScreen: View {
     var onLater: () -> Void
     var onDone: () -> Void
     @State private var checking = false
-    private var link: String { "\(Beetle.api.base)/#/home" }
+    private var link: String { "\(Endpoints.page)/#/home" }
 
     var body: some View {
         ScrollView {

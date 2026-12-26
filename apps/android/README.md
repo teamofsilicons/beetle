@@ -27,12 +27,13 @@ Use Android Studio's Java: `export JAVA_HOME="/Applications/Android Studio.app/C
 
 ```sh
 # Debug, against a Beetle on this machine (10.0.2.2 is the host, seen from the emulator).
-./gradlew :app:assembleDebug -Pbeetle.url=http://10.0.2.2:4760
+./gradlew :app:assembleDebug -Pbeetle.backend=http://10.0.2.2:4760
 
 # The release build's shrinking with the debug build's name, key and Beetle: try it before a release.
-./gradlew :app:assembleMinidev -Pbeetle.url=http://10.0.2.2:4760
+./gradlew :app:assembleMinidev -Pbeetle.backend=http://10.0.2.2:4760
 
-# Release: signed, and always talks to https://beetle.teamofsilicons.com.
+# Release: signed, and talks to https://backend.beetle.teamofsilicons.com unless the phone is told another
+# (net/Endpoints.kt).
 ./gradlew :app:stageRelease
 
 # The phone's own logic, on the JVM (which rules fire, composed ones too, what a part of the phone
@@ -90,7 +91,7 @@ In `secrets/` (kept out of Beetle's folder, which is synced to the server). Neve
 
 ## Address and data
 
-The app calls one address, Beetle's own: `liveUrl` at the top of `app/build.gradle.kts`. A debug build takes another with `-Pbeetle.url`. It keeps the sign-in, what
+The app calls Beetle's backend only. All its addresses are in `net/Endpoints.kt`. A debug build takes another with `-Pbeetle.backend`, and an organisation can set one for its phones. It keeps the sign-in, what
 waits to be sent and the last lists on the phone, in the app's own storage. Everything else is on Beetle's server.
 
 ## Where things are

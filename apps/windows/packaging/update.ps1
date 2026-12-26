@@ -22,7 +22,7 @@ $web = "$root\web\windows"
 New-Item -ItemType Directory -Force $web | Out-Null
 Copy-Item "$Newer\$($v.url)", "$Newer\version.json" $web
 
-$env:BEETLE_SERVER = "http://127.0.0.1:$Port"
+$env:SILICON_BEETLE_BACKEND_URL = "http://127.0.0.1:$Port"
 $env:BEETLE_LOOK = 'update'
 $pictures = "$Out\pictures-update"
 $old = Start-Process $exe -ArgumentList '--shots', "`"$pictures`"" -PassThru

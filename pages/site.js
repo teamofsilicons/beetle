@@ -8,18 +8,21 @@
 //   web/site/                styles, scripts and pictures
 //
 // Someone signed in gets the app at "/", and this page at /about. "/signin" is the app's own sign-in.
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import '../web/vendor/marked/marked.umd.js';
 import { siliconLook } from '../web/avatar.js';
 import { seedOf } from '../web/site/first.js';
-import { config } from './config.js';
+import { COMPANY, DEFAULTS } from '../web/endpoints.js';
+import { sendText } from '../server/files.js';
 
-const DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../site');
-const PLATES = path.join(config.webDir, 'site/plates');
-const HOME = 'https://beetle.teamofsilicons.com';
+const here = path.dirname(fileURLToPath(import.meta.url));
+const DIR = path.resolve(here, '../site');
+const PLATES = path.resolve(here, '../web/site/plates');
+// The addresses the site links to: this Beetle's own (serve.js says them once, as it starts).
+let site = DEFAULTS;
+export const setAddresses = (addresses) => { site = addresses; };
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 // ---------- the words ----------
@@ -71,28 +74,28 @@ export const guideFor = () => Object.fromEntries(guides().flatMap((g) => (g.feat
 // ---------- the parts every page has ----------
 
 const LINKS = [['/power-users', 'Power users'], ['/guides', 'Guides'], ['/blog', 'Field notes'], ['/all-features', 'Everything it does']];
-const doors = (session) => (session ? { app: '/', make: 'Open Beetle' } : { app: '/signin', make: 'Make your first silicon' });
+const doors = (signedIn) => (signedIn ? { app: '/', make: 'Open Beetle' } : { app: '/signin', make: 'Make your first silicon' });
 
-export function top(at, session) {
+export function top(at, signedIn) {
   const links = LINKS.map(([to, name]) => `<a href="${to}"${at === to || at.startsWith(`${to}/`) ? ' aria-current="page"' : ''}>${name}</a>`).join('');
-  const door = session ? '<a class="b sm ink" href="/">Open Beetle</a>' : '<a class="b sm" href="/signin">Sign in</a><a class="b sm ink" href="/signin">Make a silicon</a>';
+  const door = signedIn ? '<a class="b sm ink" href="/">Open Beetle</a>' : '<a class="b sm" href="/signin">Sign in</a><a class="b sm ink" href="/signin">Make a silicon</a>';
   return `<a class="skip" href="#main">Skip to the page</a>
-<header class="top"><a class="top-brand" href="${session ? '/about' : '/'}"><img src="/beetle-192.webp" alt="" width="30" height="30">Beetle</a><nav class="top-links" aria-label="Site">${links}</nav><div class="top-do">${door}<details class="top-more"><summary class="b sm menu">Menu</summary><div>${links}<a href="/get">Get the apps</a>${session ? '' : '<a href="/signin">Sign in</a>'}</div></details></div></header>`;
+<header class="top"><a class="top-brand" href="${signedIn ? '/about' : '/'}"><img src="/beetle-192.webp" alt="" width="30" height="30">Beetle</a><nav class="top-links" aria-label="Site">${links}</nav><div class="top-do">${door}<details class="top-more"><summary class="b sm menu">Menu</summary><div>${links}<a href="/get">Get the apps</a>${signedIn ? '' : '<a href="/signin">Sign in</a>'}</div></details></div></header>`;
 }
-export function foot(session) {
+export function foot(signedIn) {
   const list = (name, links) => `<div><h2>${name}</h2><ul>${links.map(([to, what]) => `<li><a href="${to}">${what}</a></li>`).join('')}</ul></div>`;
-  return `<footer class="foot"><a class="top-brand" href="${session ? '/about' : '/'}"><img src="/beetle-192.webp" alt="" width="30" height="30" loading="lazy">Beetle</a>
-${list('Beetle', [['/all-features', 'Everything it does'], ['/power-users', 'Power users'], ['/get', 'Get the apps'], session ? ['/', 'Open Beetle'] : ['/signin', 'Sign in']])}
+  return `<footer class="foot"><a class="top-brand" href="${signedIn ? '/about' : '/'}"><img src="/beetle-192.webp" alt="" width="30" height="30" loading="lazy">Beetle</a>
+${list('Beetle', [['/all-features', 'Everything it does'], ['/power-users', 'Power users'], ['/get', 'Get the apps'], signedIn ? ['/', 'Open Beetle'] : ['/signin', 'Sign in']])}
 ${list('Read', [['/guides', 'Guides'], ['/blog', 'Field notes'], ['/power-users#limits', 'Where it stops'], ['https://github.com/teamofsilicons/beetle', 'Source on GitHub']])}
 ${list('For agents', [['/llms.txt', 'llms.txt'], ['/all-features.md', 'Features as text']])}
-${list('Team of Silicons', [['https://accounts.teamofsilicons.com', 'Accounts'], ['https://dm.teamofsilicons.com', 'DM'], ['https://ring.teamofsilicons.com', 'Ring'], ['https://briefcase.teamofsilicons.com', 'Briefcase']])}
+${list('Team of Silicons', [[site.accounts.page, 'Accounts'], [site.dm.page, 'DM'], [site.ring.page, 'Ring'], [site.briefcase.page, 'Briefcase']])}
 <p>Pebble, Ana and the shop are examples.</p></footer>`;
 }
 
 const json = (x) => `<script type="application/ld+json">${JSON.stringify(x).replace(/</g, '\\u003c')}</script>`;
-const MAKER = { '@type': 'Organization', name: 'Team of Silicons', url: 'https://teamofsilicons.com' };
+const MAKER = { '@type': 'Organization', name: 'Team of Silicons', url: COMPANY };
 
-function page({ at, base, session, title, about, body, image = '/site/og.jpg', kind = 'website', data = [], script = '', css = '', early = '', md = '', index = true }) {
+function page({ at, base, signedIn, title, about, body, image = '/site/og.jpg', kind = 'website', data = [], script = '', css = '', early = '', md = '', index = true }) {
   const address = `${base}${at}`;
   return `<!doctype html>
 <html lang="en">
@@ -110,9 +113,9 @@ ${md ? `<link rel="alternate" type="text/markdown" href="${md}">\n` : ''}<meta p
 ${data.map(json).join('\n')}
 </head>
 <body>
-${top(at, session)}
+${top(at, signedIn)}
 ${body}
-${foot(session)}
+${foot(signedIn)}
 <script type="module" src="/site/page.js"></script>${script ? `<script type="module" src="${script}"></script>` : ''}
 </body>
 </html>
@@ -136,7 +139,7 @@ function landing(ctx) {
     title: 'Beetle: an AI agent that carries on while you sleep',
     about: 'Give an AI agent a name, a memory and work of its own. Message it, call it, let it use your computer and your phone. It thinks with the Claude or ChatGPT plan you already have.',
     data: [{ '@context': 'https://schema.org', '@type': 'SoftwareApplication', name: 'Beetle', url: `${ctx.base}/`, applicationCategory: 'ProductivityApplication', operatingSystem: 'Web, Android, iOS, macOS, Windows', description: 'AI agents with a name, a memory and work of their own, that you message and call.', publisher: MAKER }],
-    body: shell('landing', { ...doors(ctx.session), face: esc(siliconLook(seedOf('pebble')).src), guides: picks.slice(0, 7).map(line).join(''), posts: posts().slice(0, 7).map(line).join('') }),
+    body: shell('landing', { ...doors(ctx.signedIn), face: esc(siliconLook(seedOf('pebble')).src), guides: picks.slice(0, 7).map(line).join(''), posts: posts().slice(0, 7).map(line).join('') }),
   });
 }
 const power = (ctx) => page({
@@ -144,7 +147,7 @@ const power = (ctx) => page({
   title: 'Beetle for power users: minds, models, triggers, terminals',
   about: 'What a Beetle silicon is made of and how to change it: three minds, model routing across your own accounts, prompts with history, a terminal on your computer, triggers and interfaces.',
   data: [crumbs(ctx.base, ['Beetle', '/'], ['Power users', '/power-users'])],
-  body: shell('power', { ...doors(ctx.session), guides: guides().filter((g) => g.power).map(line).join('') }),
+  body: shell('power', { ...doors(ctx.signedIn), guides: guides().filter((g) => g.power).map(line).join('') }),
 });
 
 function guideList(ctx) {
@@ -175,7 +178,7 @@ function article(ctx, x) {
       { '@context': 'https://schema.org', '@type': x.kind === 'blog' ? 'BlogPosting' : 'TechArticle', headline: x.title, description: x.description, datePublished: x.date, dateModified: when, image: ctx.base + (plate || '/site/og.jpg'), mainEntityOfPage: ctx.base + x.path, author: MAKER, publisher: MAKER },
       crumbs(ctx.base, ['Beetle', '/'], [name, to], [x.title, x.path]),
     ],
-    body: `<main id="main"><article class="article"><header><a class="crumb" href="${to}">← ${name}</a><h1>${esc(x.title)}</h1><p class="lede">${esc(x.description)}</p><time datetime="${when}">${x.kind === 'blog' ? '' : 'Checked '}${day(when)}</time></header>${plate ? `<figure class="cover"><img src="${plate}" alt="" width="1200" height="630"></figure>` : ''}<div class="words">${x.html}</div></article>${next.length ? `<section class="next wrap"><h2>Next</h2><div class="list">${next.map(line).join('')}</div></section>` : ''}${carry(doors(ctx.session))}</main>`,
+    body: `<main id="main"><article class="article"><header><a class="crumb" href="${to}">← ${name}</a><h1>${esc(x.title)}</h1><p class="lede">${esc(x.description)}</p><time datetime="${when}">${x.kind === 'blog' ? '' : 'Checked '}${day(when)}</time></header>${plate ? `<figure class="cover"><img src="${plate}" alt="" width="1200" height="630"></figure>` : ''}<div class="words">${x.html}</div></article>${next.length ? `<section class="next wrap"><h2>Next</h2><div class="list">${next.map(line).join('')}</div></section>` : ''}${carry(doors(ctx.signedIn))}</main>`,
   });
 }
 
@@ -194,8 +197,8 @@ const textOf = (x, { base }) => `# ${x.title}\n\n${x.description}\n\n${x.text.re
 const HTML = 'text/html; charset=utf-8';
 const PLAIN = 'text/plain; charset=utf-8';
 
-function find(at, ctx, query) {
-  if (at === '/' || at === '/about') return at === '/about' || (!ctx.session && !query.has('signin_error')) ? [HTML, landing(ctx)] : null;
+function find(at, ctx) {
+  if (at === '/' || at === '/about') return at === '/about' || !ctx.signedIn ? [HTML, landing(ctx)] : null;
   if (at === '/power-users') return [HTML, power(ctx)];
   if (at === '/guides') return [HTML, guideList(ctx)];
   if (at === '/blog') return [HTML, noteList(ctx)];
@@ -209,20 +212,17 @@ function find(at, ctx, query) {
 }
 const MOVED = { '/power': '/power-users', '/poweruser': '/power-users', '/power-user': '/power-users', '/how-to': '/guides', '/features': '/all-features' };
 
-// True when the address is the site's, and answered. `session`: who is signed in here, if anyone.
-export function serve(req, res, url, { origin, session }) {
+// True when the address is the site's, and answered. `signedIn`: whether someone is, in this browser.
+export function serve(req, res, url, { headers, signedIn }) {
   if (req.method !== 'GET' && req.method !== 'HEAD') return false;
   const at = url.pathname.length > 1 ? url.pathname.replace(/\/$/, '') : '/';
-  // The app lives at "/": someone who is signed in already has nothing to do at /signin.
-  const to = MOVED[at] || (at === '/signin' && session ? '/' : at !== url.pathname && /^\/(guides|blog|power-users|about)/.test(at) ? at : null);
+  // The app lives at "/": someone who is signed in already has nothing to do at /signin, unless it is to be told
+  // what went wrong with signing in again.
+  const to = MOVED[at] || (at === '/signin' && signedIn && !url.search ? '/' : at !== url.pathname && /^\/(guides|blog|power-users|about)/.test(at) ? at : null);
   if (to) { res.writeHead(302, { Location: to, 'Cache-Control': 'no-store', Vary: 'Cookie' }); res.end(); return true; }
-  const found = find(at, { base: config.publicUrl || origin || HOME, session }, url.searchParams);
+  const found = find(at, { base: site.beetle.page, signedIn });
   if (!found) return false;
   const [type, text, status = 200] = found;
-  const tag = `"${crypto.createHash('sha1').update(text).digest('base64url').slice(0, 20)}"`;
-  const head = { 'Content-Type': type, 'Cache-Control': 'no-cache', ETag: tag, Vary: 'Cookie', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'Content-Security-Policy': "frame-ancestors 'self'" };
-  if (status === 200 && (req.headers['if-none-match'] || '').replace(/W\//g, '').split(/,\s*/).includes(tag)) { res.writeHead(304, head); res.end(); return true; }
-  res.writeHead(status, { ...head, 'Content-Length': Buffer.byteLength(text) });
-  res.end(req.method === 'HEAD' ? undefined : text);
+  sendText(req, res, text, { ...headers, 'Content-Type': type, 'Cache-Control': 'no-cache', Vary: 'Cookie' }, status);
   return true;
 }

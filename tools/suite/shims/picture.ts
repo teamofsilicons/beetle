@@ -8,7 +8,7 @@ export const drawn = (src: unknown): string => {
   try {
     const u = new URL(String(src ?? ""), host.site());
     const at = /^\/assets\/(a_[A-Za-z0-9]+)$/.exec(u.pathname);
-    return at && u.origin === host.site() ? `/api/open/suite/write/v1/assets/${at[1]}` : u.href;
+    return at && u.origin === host.site() ? `${host.api}/v1/assets/${at[1]}` : u.href;
   } catch { return ""; }
 };
 

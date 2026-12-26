@@ -23,14 +23,7 @@ export const APPS = { briefcase: 'Silicon Briefcase', write: 'Silicon Write', ca
 // version of the phone apps takes that as "its links open the website", with nothing to sign in for.
 const ON_THE_WEB = new Set(['present']);
 
-const trim = (u) => String(u).replace(/\/$/, '');
-const HEALTH = {
-  briefcase: () => trim(process.env.BRIEFCASE_API_URL || 'https://api.briefcase.teamofsilicons.com'),
-  write: () => trim(process.env.WRITE_API_URL || 'https://api.write.teamofsilicons.com'),
-  calc: () => trim(process.env.CALC_API_URL || 'https://calc-api.teamofsilicons.com'),
-  dm: () => trim(config.dmApiUrl),
-  ring: () => trim(config.ringApiUrl),
-};
+const HEALTH = Object.fromEntries(['briefcase', 'write', 'calc', 'dm', 'ring'].map((app) => [app, app === 'dm' ? config.dmApiUrl : config.addresses[app].backend]));
 
 // A developer's Beetle has no sign-in to go by: BEETLE_DEV_ACCESS={"calc":"not_asked"} sets one to try.
 export const pretend = (() => { try { return JSON.parse(process.env.BEETLE_DEV_ACCESS || '{}') || {}; } catch { return {}; } })();
@@ -54,7 +47,7 @@ export function answered(app, ok) {
 }
 async function isBack(app) {
   try {
-    const res = await fetch(HEALTH[app](), { method: 'GET', redirect: 'manual', headers: { 'User-Agent': 'beetle-interface/0.1' }, signal: AbortSignal.timeout(4000) });
+    const res = await fetch(HEALTH[app], { method: 'GET', redirect: 'manual', headers: { 'User-Agent': 'beetle-interface/0.1' }, signal: AbortSignal.timeout(4000) });
     res.body?.cancel().catch(() => {});
     if (res.status >= 500) return false;
     down.delete(app);

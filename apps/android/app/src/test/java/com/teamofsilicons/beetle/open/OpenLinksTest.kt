@@ -273,12 +273,16 @@ class OpenLinksTest {
     }
 
     @Test fun `a save is this Beetle's address or a blob of its page`() {
-        assertEquals("http", OpenLinks.saveKind("$base/api/open/file?u=x&download=1", base))
-        assertEquals("blob", OpenLinks.saveKind("blob:$base/3f2a1b0c-aaaa-bbbb-cccc-1234567890ab", base))
-        assertNull(OpenLinks.saveKind("https://evil.example/a.apk", base))
-        assertNull(OpenLinks.saveKind("blob:https://evil.example/3f2a", base))
-        assertNull(OpenLinks.saveKind("file:///data/data/x", base))
-        assertNull(OpenLinks.saveKind("content://x/y", base))
+        val page = "http://10.0.2.2:4772"
+        assertEquals("http", OpenLinks.saveKind("$base/api/open/file?u=x&download=1", page, base))
+        assertEquals("blob", OpenLinks.saveKind("blob:$page/3f2a1b0c-aaaa-bbbb-cccc-1234567890ab", page, base))
+        // Files come from the server, and what a page made is the page's: never the other way round.
+        assertNull(OpenLinks.saveKind("$page/api/open/file?u=x", page, base))
+        assertNull(OpenLinks.saveKind("blob:$base/3f2a1b0c-aaaa-bbbb-cccc-1234567890ab", page, base))
+        assertNull(OpenLinks.saveKind("https://evil.example/a.apk", page, base))
+        assertNull(OpenLinks.saveKind("blob:https://evil.example/3f2a", page, base))
+        assertNull(OpenLinks.saveKind("file:///data/data/x", page, base))
+        assertNull(OpenLinks.saveKind("content://x/y", page, base))
     }
 
     @Test fun `only plain words are ever run in the page`() {

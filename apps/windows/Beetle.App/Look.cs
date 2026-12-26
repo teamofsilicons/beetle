@@ -6,7 +6,7 @@ namespace Beetle.App;
 
 /// <summary>
 /// Goes through Beetle page by page against a local dev server and keeps a picture of each, for the
-/// build machine: <c>Beetle.exe --shots folder</c> with BEETLE_SERVER and BEETLE_HOME set. It works only
+/// build machine: <c>Beetle.exe --shots folder</c> with SILICON_BEETLE_BACKEND_URL and BEETLE_HOME set. It works only
 /// with a server on this machine, and ends with 1 when a page broke or was not there.
 /// </summary>
 internal static class Look

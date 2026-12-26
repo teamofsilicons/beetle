@@ -42,7 +42,7 @@ export default function register(on) {
   on('GET', '/api/open/thumb', ({ session, query, res, origin }) => open.thumb(session, linkOf(query), res, { origin, version: versionOf(query) }), { raw: true });
   on('GET', '/api/open/peek', async ({ session, query, res, origin }) => {
     const body = JSON.stringify(await open.peek(session, linkOf(query), { origin }));
-    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': query.v ? 'private, max-age=2592000, immutable' : 'private, max-age=86400', Vary: 'Cookie' });
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': query.v ? 'private, max-age=2592000, immutable' : 'private, max-age=86400', Vary: 'Cookie, Origin' });
     res.end(body);
   }, { raw: true });
 
@@ -140,7 +140,7 @@ export default function register(on) {
     // never swap the account a person is using for theirs. (A phone's web view starts signed out.)
     const here = auth.sessionOf(req);
     if (sid && here && here.sid !== sid) sid = null;
-    const page = query.to === 'home' ? '/home.html' : '/open/';      // only ever one of Beetle's own two pages
+    const page = `${config.pageUrl}${query.to === 'home' ? '/home.html' : '/open/'}`;      // only ever one of Beetle's own two pages
     const headers = { Location: sid ? page : `${page}#expired=1`, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' };
     // Dev mode has no sign-ins: every request is the dev carbon's.
     if (sid && !config.dev) headers['Set-Cookie'] = `beetle_sid=${sid}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${60 * 60 * 24 * 60}${secure ? '; Secure' : ''}`;

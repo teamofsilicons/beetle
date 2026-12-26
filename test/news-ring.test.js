@@ -12,7 +12,7 @@ import { until, wait } from './standins/interfaces.js';
 
 let host;
 let apps;
-const call = async (method, url, body) => (await fetch(host.url + url, { method, headers: { 'Content-Type': 'application/json', Origin: host.url }, body: body && JSON.stringify(body) })).json();
+const call = async (method, url, body) => (await fetch(host.url + url, { method, headers: { 'Content-Type': 'application/json', Origin: host.page }, body: body && JSON.stringify(body) })).json();
 const act = (action) => call('POST', '/api/silicons/scout/action', { action });
 const running = async () => assert.ok(await until(async () => (await call('GET', '/api/silicons/scout')).status?.state === 'running', 40000));
 const folder = () => path.join(host.data, 'silicons', 'scout', '.silicon');

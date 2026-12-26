@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What an organisation can set for the Beetle on its phones: which Beetle that is (net/Endpoints.kt). -->
+<restrictions xmlns:android="http://schemas.android.com/apk/res/android">
+    <restriction android:key="beetle-backend-url" android:title="@string/restriction_backend" android:restrictionType="string" android:defaultValue="" />
+    <restriction android:key="beetle-url" android:title="@string/restriction_pages" android:restrictionType="string" android:defaultValue="" />
+</restrictions>

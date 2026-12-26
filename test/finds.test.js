@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createDm } from './standins/dm.js';
 
-const DM_API = 'https://api.dm.test/api/v1';
+const DM_API = 'https://backend.dm.test/api/v1';
 const ME = { id: 'c:dev', uuid: '00000000-0000-4000-8000-000000000000', display_name: 'Dev Carbon' };
 const SESSION = { sid: 'dev', mode: 'dev', account: { ...ME }, tokens: {} };
 const dm = createDm({ me: ME });
@@ -40,7 +40,7 @@ const WEB = 'https://briefcase.teamofsilicons.com/c:bo/shared';
 
 before(async () => {
   data = fs.mkdtempSync(path.join(os.tmpdir(), 'beetle-finds-test-'));
-  Object.assign(process.env, { BEETLE_DATA: data, DM_API_URL: DM_API, BEETLE_DEV: '1', BEETLE_FAKE_OMNI: '1', BEETLE_DEV_APP_TOKENS: JSON.stringify({ dm: 'dev.dm.token' }) });
+  Object.assign(process.env, { BEETLE_DATA: data, SILICON_DM_BACKEND_URL: new URL(DM_API).origin, BEETLE_DEV: '1', BEETLE_FAKE_OMNI: '1', BEETLE_DEV_APP_TOKENS: JSON.stringify({ dm: 'dev.dm.token' }) });
   realFetch = globalThis.fetch;
   globalThis.fetch = dm.fetch(DM_API);
   dm.account({ id: 'c:bo', display_name: 'Bo Chen' });

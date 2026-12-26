@@ -7,6 +7,7 @@ import com.teamofsilicons.beetle.data.arr
 import com.teamofsilicons.beetle.data.bool
 import com.teamofsilicons.beetle.data.long
 import com.teamofsilicons.beetle.data.str
+import com.teamofsilicons.beetle.net.Endpoints
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
@@ -138,9 +139,6 @@ sealed interface OpenMessage {
 object OpenLinks {
     internal val ICON = Regex("^[a-z0-9-]{1,40}$")
     internal val ACTION = Regex("^[\\w-]{1,40}$")
-    private val SERVICE = Regex("^https://(?:write|calc|dm)\\.teamofsilicons\\.com/.", RegexOption.IGNORE_CASE)
-    private val BRIEFCASE = Regex("^https://(?:briefcase\\.teamofsilicons\\.com/|api\\.briefcase\\.teamofsilicons\\.com/api/v1/(?:public|paths)/).", RegexOption.IGNORE_CASE)
-    private val CALL = Regex("^https://ring\\.teamofsilicons\\.com/call\\?", RegexOption.IGNORE_CASE)
     private val FILE = Regex("^https?://[^/]+/[^?#]*\\.[a-z0-9]{1,8}(?:[?#]|$)", RegexOption.IGNORE_CASE)
     private val PAGE = Regex("\\.(?:html?|php|aspx?|jsp|cgi)(?:[?#]|$)", RegexOption.IGNORE_CASE)
     private val MEDIA = Regex("^/api/media\\?u=([\\w.%~-]+)$")
@@ -166,15 +164,28 @@ object OpenLinks {
      * Briefcase, Write, Calc, a chat on Silicon DM, a file by its ending; and here also a
      * Ring call and a chat of this Beetle. Beetle has the last word: its card says `how`.
      */
-    fun opensHere(link: String, base: String): Boolean {
-        if (origin(link) == null) return false
-        if (briefcase(link) || SERVICE.containsMatchIn(link) || CALL.containsMatchIn(link)) return true
-        if (sameOrigin(link, base)) return Regex("#/[cs]/.").containsMatchIn(link)
+    fun opensHere(link: String, page: String): Boolean {
+        val rest = link.trim().substringAfter("://").substringAfter('/', "")
+        when (service(link)) {
+            "briefcase" -> return briefcase(link)
+            "ring" -> return rest.startsWith("call?", ignoreCase = true)
+            null -> if (origin(link) == null) return false
+            else -> return rest.isNotEmpty()
+        }
+        if (sameOrigin(link, page)) return Regex("#/[cs]/.").containsMatchIn(link)
         return FILE.containsMatchIn(link) && !PAGE.containsMatchIn(link)
     }
 
     /** A Briefcase link: among a message's words it still gets its card, under them. */
-    fun briefcase(link: String): Boolean = BRIEFCASE.containsMatchIn(link)
+    fun briefcase(link: String): Boolean {
+        if (service(link) != "briefcase") return false
+        val rest = link.trim().substringAfter("://").substringAfter('/', "")
+        return if (Endpoints.briefcaseServer(origin(link).orEmpty().substringAfter("://"))) SHARED.containsMatchIn(rest) else rest.isNotEmpty()
+    }
+    private val SHARED = Regex("^api/v1/(?:public|paths)/.", RegexOption.IGNORE_CASE)
+
+    /** Which Silicon service an https link leads to. */
+    private fun service(link: String): String? = origin(link)?.takeIf { it.startsWith("https://") }?.let { Endpoints.service(it.substringAfter("://")) }
 
     fun briefcaseLink(a: Attachment): String? = (a.link ?: a.url).trim().takeIf { briefcase(it) && origin(it) != null }
 
@@ -265,10 +276,10 @@ object OpenLinks {
     }
     const val CAN_GO_BACK = "!!(window.beetleOpen&&window.beetleOpen.canGoBack())"
 
-    /** Where a `save` may come from: this Beetle, or a `blob:` this Beetle's page made. */
-    fun saveKind(url: String, base: String): String? = when {
-        url.startsWith("blob:") -> if (sameOrigin(url.removePrefix("blob:"), base)) "blob" else null
-        sameOrigin(url, base) -> "http"
+    /** Where a `save` may come from: Beetle's [server], or a `blob:` its [page] made. */
+    fun saveKind(url: String, page: String, server: String): String? = when {
+        url.startsWith("blob:") -> if (sameOrigin(url.removePrefix("blob:"), page)) "blob" else null
+        sameOrigin(url, server) -> "http"
         else -> null
     }
 

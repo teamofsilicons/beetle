@@ -1,11 +1,11 @@
-// Dev mode only: stand-ins for Briefcase, Write and Calc. A developer's Beetle has no
-// sign-in, so it has no tokens for them, and their real addresses are not where a test should go.
-// <data>/dev-services.json may say where stand-ins listen and lend the dev carbon tokens for them:
+// Dev mode only: tokens for stand-ins of Briefcase, Write and Calc. A developer's Beetle has no sign-in, so it
+// has none of its own. <data>/dev-services.json lends the dev carbon some, and <data>/addresses.json says where
+// the stand-ins listen (endpoints.js):
 //
-//   { "env": { "BRIEFCASE_API_URL": "http://127.0.0.1:4790", "WRITE_API_URL": "…" },
-//     "tokens": { "briefcase": "dev", "write": "dev" } }
+//   dev-services.json   { "tokens": { "briefcase": "dev", "write": "dev" } }
+//   addresses.json      { "briefcase-backend-url": "http://127.0.0.1:4790", "write-backend-url": "…" }
 //
-// Outside dev mode this file does nothing. It is imported before the clients read their addresses.
+// Outside dev mode this file does nothing.
 import fs from 'node:fs';
 import path from 'node:path';
 import { config } from './config.js';
@@ -13,9 +13,6 @@ import { config } from './config.js';
 if (config.dev) {
   try {
     const given = JSON.parse(fs.readFileSync(path.join(config.dataDir, 'dev-services.json'), 'utf8'));
-    for (const [k, v] of Object.entries(given.env || {})) {
-      if (/^(BRIEFCASE|WRITE|CALC)_(API|WEB)?_?URL$/.test(k) && !process.env[k]) process.env[k] = String(v);
-    }
     for (const [k, v] of Object.entries(given.tokens || {})) if (!config.devAppTokens[k]) config.devAppTokens[k] = String(v);
-  } catch { /* no stand-ins: the real addresses, and no tokens */ }
+  } catch { /* no stand-ins, and no tokens */ }
 }

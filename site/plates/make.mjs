@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const AT = process.env.BEETLE_URL || 'http://127.0.0.1:4747';
+const AT = process.env.SILICON_BEETLE_URL || 'http://127.0.0.1:4748';
 const CHROME = process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const web = new URL('../../web/site/', import.meta.url);
 const rows = (list, turn) => list.flatMap((y) => [-.81, -.54, -.27, 0, .27, .54, .81].map((x) => [x, y, .235, turn(x, y)]));

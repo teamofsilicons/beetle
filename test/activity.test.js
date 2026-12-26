@@ -29,6 +29,7 @@ const pixel = { name: 'Pixel 9', platform: 'android', os: '16', app: '1.4.1', tz
 let apns;
 let phone;
 let activity;
+let config;
 let records;
 let data = '';
 let spec;
@@ -45,6 +46,7 @@ before(async () => {
   data = fs.mkdtempSync(path.join(os.tmpdir(), 'beetle-activity-test-'));
   Object.assign(process.env, { BEETLE_DATA: data, BEETLE_DEV: '1' });
   records = await import('../server/records.js');
+  ({ config } = await import('../server/config.js'));
   apns = await import('../server/apns.js');
   phone = await import('../server/phone.js');
   activity = await import('../server/activity.js');
@@ -234,7 +236,7 @@ test('what a silicon is told of an iPhone: its kind, Bluetooth, Wi-Fi, alarms, w
   const s = phone.status(spec, ME.id, ORIGIN);
   assert.equal(s.devices[0].kind, 'iPhone');
   assert.equal(s.devices[0].live_activities, true);
-  assert.deepEqual(s.install, { android: `${ORIGIN}/android/Beetle.apk`, ios: null });
+  assert.deepEqual(s.install, { android: `${config.backendUrl}/android/Beetle.apk`, ios: null });
   assert.equal(phone.status(anas, ANA.account.id, ORIGIN).devices[0].kind, 'Android phone');
   assert.equal(phone.status(anas, ANA.account.id, ORIGIN).devices[0].live_activities, undefined);
   // Bluetooth: nothing on an iPhone to turn on, so nothing is asked of it, and a rule says what to expect.

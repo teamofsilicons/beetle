@@ -3,6 +3,7 @@
 // typed is kept until the silicon is made, through leaving the page and through a create that fails.
 // The shell calls newSilicon(ctx, main), and resumeSilicon(ctx, main, s) for one that was made but
 // never deployed. ctx = { me, silicons, home, go, events, onLeave, patch, refresh }.
+import { askServer } from './backend.js';
 import { api, ApiError, askApproval, h, icon, avatar, toast, spinner, field, debounce, modal, confirmBox } from './ui.js';
 import { newSeed } from './avatar.js';
 import { providerIcon } from './home.js';
@@ -72,7 +73,7 @@ export function photoPicker({ current = null, onPick, size = 'xl', fallback } = 
 }
 
 export async function uploadPhoto(handle, file, again = false) {
-  const res = await fetch(`/api/silicons/${enc(handle)}/photo`, { method: 'PUT', headers: { 'Content-Type': file.type }, body: file, credentials: 'same-origin' });
+  const res = await askServer(`/api/silicons/${enc(handle)}/photo`, { method: 'PUT', headers: { 'Content-Type': file.type }, body: file });
   const data = await res.json().catch(() => null);
   // Silicon Accounts needs the carbon's approval first: the same step api() shows, then it is sent again.
   if (data?.error?.code === 'needs_account_approval' && !again && await askApproval(data.error)) return uploadPhoto(handle, file, true);

@@ -1,4 +1,6 @@
 // The download page: this device's app first, the others after it.
+import { askServer, serverUrl } from '../backend.js';
+
 const $ = (id) => document.getElementById(id);
 const el = (tag, props, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
 
@@ -19,8 +21,8 @@ const APPS = {
 
 async function start() {
   let app = {};
-  try { app = await (await fetch('/api/get', { cache: 'no-store' })).json(); } catch { /* said below */ }
-  const to = { macos: app.macos?.url, windows: app.windows?.url, ios: app.ios, android: app.android };
+  try { app = await (await askServer('/api/get', { cache: 'no-store' })).json(); } catch { /* said below */ }
+  const to = { macos: serverUrl(app.macos?.url), windows: serverUrl(app.windows?.url), ios: app.ios, android: serverUrl(app.android) };
   const version = { macos: app.macos?.versionName, windows: app.windows?.versionName, ios: app.iosRelease?.versionName };
   const mine = deviceOf(navigator.userAgent || '', navigator.maxTouchPoints);
   const say = (lead, note) => { $('lead').textContent = lead; $('note').textContent = note || ''; $('note').hidden = !note; };

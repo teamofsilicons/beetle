@@ -21,8 +21,8 @@ A Debug build takes its Beetle and a development sign-in from launch arguments, 
 of that Beetle (sign-in, settings, drafts, logs) apart from the real one's:
 
 ```sh
-open -n Beetle.app --args -beetle_url http://localhost:4790 -beetle_sid dev
-open -n Beetle.app --args -beetle_url http://localhost:4790 -beetle_open beetle://home
+open -n Beetle.app --args --beetle-backend-url http://localhost:4790 -beetle_sid dev
+open -n Beetle.app --args --beetle-backend-url http://localhost:4790 -beetle_open beetle://home
 ```
 
 `-beetle_fake_ring app|group|elsewhere` rings a call that isn't there, or has one on another device.
@@ -51,7 +51,7 @@ that is shared with the iPhone was copied and shaped for the Mac.
 
 ## Address and data
 
-The app calls one address, Beetle's own: `BEETLE_URL` in `project.yml`, read in `Sources/Core/Session.swift`. The sign-in is in the Keychain. Drafts, files on their way,
+The app calls Beetle's backend only. All addresses are in `../ios/Shared/Core/Endpoints.swift`, which says what else can set them. The sign-in is in the Keychain. Drafts, files on their way,
 logs and the records of what silicons ran are in `~/Library/Application Support/Beetle`.
 
 ## A new version

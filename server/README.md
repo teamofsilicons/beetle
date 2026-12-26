@@ -4,9 +4,9 @@ Last updated: 2026-12-26
 
 ## What this is
 
-The backend of Beetle, and today also what sends its pages. It is one Node program with no dependencies. These call it:
+The backend of Beetle, at `backend.beetle.teamofsilicons.com`. It is one Node program with no dependencies. It has no pages: those are sent by [../pages](../pages). These call it:
 
-- the web app ([../web](../web)), and the Android, iPhone, Mac and Windows apps ([../apps](../apps))
+- people's browsers, from the web app ([../web](../web)), and the Android, iPhone, Mac and Windows apps ([../apps](../apps))
 - the silicons it runs, through their `beetle-interface` command ([../apps/beetle-interface](../apps/beetle-interface))
 
 It also calls other services for the person signed in: Silicon Accounts, DM, Ring, Briefcase, Write, Calc, Ting and the app store.
@@ -15,9 +15,9 @@ It also calls other services for the person signed in: Silicon Accounts, DM, Rin
 
 **A request.** `index.js` holds the table of addresses (`on('GET', '/api/…', handler)`) and is where every request arrives.
 
-1. A file of `web/`, a photo or a download is sent as it is. A visitor who is not signed in gets the site (`site.js`).
+1. A photo or an app to download is sent as it is.
 2. Anything under `/api/` needs a sign-in: the cookie `beetle_sid`, which `auth.js` turns into a session. A silicon sends its own token instead.
-3. A request that changes something must come from Beetle's own pages (its `Origin`), or it is refused.
+3. A browser's request must come from the address of Beetle's own pages (its `Origin`), or it is refused. Only that address is allowed to read the answer.
 4. The handler answers with an object, which is sent as JSON. A failure is `{ error: { code, message, hint } }`.
 
 **A chat message.** `routes-chat.js` takes it and `dmchat.js` sends it through Silicon DM, as the person. DM tells the silicon through Ting. What the
@@ -30,7 +30,7 @@ the runner over stdin and stdout only, and starts it again after a crash. `omni.
 
 | Files | What they do |
 | --- | --- |
-| `config.js`, `util.js`, `versions.js` | Settings, small helpers, which build this is and the newest apps |
+| `config.js`, `endpoints.js`, `util.js`, `versions.js` | Settings, addresses, small helpers, which build this is and the newest apps |
 | `auth.js`, `accounts.js`, `access.js` | Signing in, silicons' accounts, what a sign-in may use of other apps |
 | `home.js`, `home-*.js`, `omni.js`, `minds.js`, `model-options.js` | A person's Home, their model accounts, which model does what |
 | `silicons.js`, `compose.js`, `catalog.js`, `defaults.js`, `updates.js` | Making a silicon, its files, its apps, and bringing it up to date |
@@ -70,7 +70,7 @@ From the top folder of the repository:
 npm run dev
 ```
 
-Opens on http://127.0.0.1:4747 with no sign-in and stand-in models.
+Starts the backend on http://127.0.0.1:4747 and the pages on http://127.0.0.1:4748, with no sign-in and stand-in models. Open the second.
 
 ```bash
 node --test test/*.test.js
@@ -81,8 +81,8 @@ Some need the silicon runtime on the machine (`silicon-apps install silicon --ye
 
 ## Settings and addresses
 
-All settings are environment variables, read in `config.js`; [the main README](../README.md#settings) lists them. Most addresses of other services
-are in `config.js` too. Briefcase's is in `briefcase.js`, Write's and Calc's in `suite.js`, Ting's in `supervisor.js` and omni's list of models in `omni.js`.
+Settings are environment variables, read in `config.js`; [the main README](../README.md#settings) lists them. Every address of another service is in one file,
+[../web/endpoints.js](../web/endpoints.js), and [Two addresses](../README.md#two-addresses) says how to give another. Beetle calls only the backends of other apps (`backend.<app>`).
 
 ## Where data is kept
 
@@ -100,6 +100,7 @@ In files, no database: `./data`, or the folder in `BEETLE_DATA` (`/var/lib/beetl
 
 ## Things that surprise people
 
+- An old name of an address setting, such as `DM_API_URL`, stops Beetle at its start, with the new name in the message.
 - A restart ends every silicon's turn. They start again by themselves.
 - Beetle trusts nothing inside a Home. It reads and writes there only through the Home's agent, never by opening the file itself.
 - In dev mode Beetle listens on this computer only and nobody signs in.

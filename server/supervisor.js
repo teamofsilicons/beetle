@@ -445,7 +445,7 @@ async function attachTing(s) {
 // each new one as Ring would have, plus `by`: the runtime names the sender from it, where Ring's
 // `from` is an account.
 
-const TING_API = (process.env.TING_API_URL || 'https://backend.ting.teamofsilicons.com').replace(/\/$/, '');
+const TING_API = config.tingApiUrl;
 const CALLS_EVERY = 4000;
 const VOICEMAIL_EVERY = 30000;
 const GATE_EVERY = 600e3;

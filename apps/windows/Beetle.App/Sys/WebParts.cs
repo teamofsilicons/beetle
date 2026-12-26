@@ -73,7 +73,7 @@ public static class WebParts
     private static readonly HashSet<string> Offered = ["cut", "copy", "paste", "pasteAndMatchStyle", "selectAll", "undo", "redo", "copyLinkLocation", "copyImage", "emoji", "spellCheck"];
 
     /// <summary>What a page of ours needs, and none of what a browser offers besides.</summary>
-    public static void Plain(CoreWebView2 web, string beetle)
+    public static void Plain(CoreWebView2 web, string page)
     {
         var s = web.Settings;
         s.IsWebMessageEnabled = s.IsScriptEnabled = true;
@@ -90,7 +90,7 @@ public static class WebParts
         {
             e.SavesInProfile = false;
             // Pressed by them, in Beetle's own page: Paste in a sheet, and speaking into a document, which Windows' web view asks about.
-            var theirs = e.IsUserInitiated && OpenLinks.SameOrigin(e.Uri, beetle);
+            var theirs = e.IsUserInitiated && OpenLinks.SameOrigin(e.Uri, page);
             e.State = e.PermissionKind switch
             {
                 CoreWebView2PermissionKind.MultipleAutomaticDownloads => CoreWebView2PermissionState.Allow,

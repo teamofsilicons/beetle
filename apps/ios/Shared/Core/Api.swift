@@ -65,7 +65,7 @@ final class Api: @unchecked Sendable {
     }
 
     /// The Beetle the sign-in came from; before signing in, the one this build was made for.
-    var base: String { store.current?.base ?? Config.baseURL }
+    var base: String { store.current?.base ?? Endpoints.backend }
 
     func url(_ path: String) -> URL {
         URL(string: path.hasPrefix("http") ? path : base + path) ?? URL(string: base)!

@@ -4,7 +4,7 @@
 // nowhere. It also answers for Silicon Accounts where a sign-in's tokens are concerned (`accounts`).
 //
 //   const ring = await createRing({ me: { id: 'c:dev', uuid: '…', display_name: 'Dev' } });
-//   env: RING_API_URL and ACCOUNTS_URL = ring.url, a token from ring.issue()
+//   env: SILICON_RING_BACKEND_URL and SILICON_ACCOUNTS_BACKEND_URL = ring.url, a token from ring.issue()
 //   ring.signIns(['mac', 'phone'])   what a Beetle's sessions.json holds for those: { sids, sessions }
 //   const id = ring.app({ name: 'Pixel 9', platform: 'android', online: true });     Ring's own app on a phone
 //   ring.calls('si:scout')          a call from someone, ringing; a third argument { video: true }: a video call
@@ -219,7 +219,7 @@ export async function createRing({ me = { id: 'c:dev', display_name: 'Dev' }, po
   // Sign-ins of theirs as Beetle keeps them, each its own install.
   t.signIns = (names) => {
     const sids = Object.fromEntries(names.map((k) => [k, crypto.randomBytes(24).toString('hex')]));
-    return { sids, sessions: Object.fromEntries(names.map((k) => [sids[k], { mode: 'interface', account: { ...ME }, tokens: { refresh_token: `refresh-${k}`, apps: { ring: { access_token: t.issue() } }, refreshed_at: Date.now() } }])) };
+    return { sids, sessions: Object.fromEntries(names.map((k) => [sids[k], { accounts: t.url, mode: 'interface', account: { ...ME }, tokens: { refresh_token: `refresh-${k}`, apps: { ring: { access_token: t.issue() } }, refreshed_at: Date.now() } }])) };
   };
   t.close = async () => { for (const o of offers.values()) clearTimeout(o.timer); for (const s of sockets) s.socket.destroy(); server.closeAllConnections(); await new Promise((r) => { server.close(r); }); };
   return t;

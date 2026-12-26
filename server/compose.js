@@ -1,5 +1,6 @@
 // Turns a silicon's settings (its spec) into the .silicon file the interpreter runs.
 // The file is plain and commented, because people read and edit it from the interface.
+import { DEFAULTS } from '../web/endpoints.js';
 
 const word = (s) => /^[A-Za-z_][\w]*(?:-\w+)*$/.test(s);
 const quote = (s) => JSON.stringify(String(s));
@@ -420,7 +421,7 @@ export function composeFromBase(template, spec, { coreApps, anon = false, geneRe
 }
 
 // The prompt every Beetle silicon starts with: who it is and how its two channels work.
-export function beetlePrompt(spec, { cli = '', site = 'https://beetle.teamofsilicons.com' } = {}) {
+export function beetlePrompt(spec, { cli = '', site = DEFAULTS.beetle.page } = {}) {
   const who = spec.displayName && spec.displayName !== spec.handle ? `${spec.displayName} (${spec.id})` : spec.id;
   return `You are ${who}, a silicon. ${spec.owner} is your custodian: the carbon who made you and looks after you.
 ${spec.description ? `\nWhat you are for: ${spec.description}\n` : ''}

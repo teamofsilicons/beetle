@@ -45,14 +45,18 @@ const SERIES = JSON.stringify([1, 2, 3, 4, 5, 6].map(n => `var(--series-${n})`))
 // app's own files; [pattern, replacement, least number of times it must be found over the whole app].
 const SWAPS = {
   "*": [
-    [/`\/api\$\{/g, "`__API__${", 1],
-    [/(["'`])\/api\/v1\//g, "$1__API__/v1/", 0],
+    // Its API, through Beetle's server, which is on another address than this page: told when it starts (web/open/suite/suite.js).
+    [/`\/api\$\{/g, "`${globalThis.__suite.api}${", 1],
+    [/`\/api\/v1\//g, "`${globalThis.__suite.api}/v1/", 0],
+    [/(["'])\/api\/v1\//g, () => { throw new Error("An address of the API that is no template: it can't be told where the server is."); }, 0],
+    [/credentials: "same-origin"/g, 'credentials: "include"', 1],
     [/\b(?:window\.)?location\.origin\b/g, "globalThis.__suite.site()", 1],
     [/\bwindow\.open\(/g, "globalThis.__suite.open(", 0],
     [/\bwindow\.location\.assign\(/g, "globalThis.__suite.save(", 0],
     [/\bdocument\.title = /g, "globalThis.__suite.title = ", 0],
   ],
   calc: [
+    [/xhr\.open\(options\.method, url\);/g, "xhr.open(options.method, url);\n    xhr.withCredentials = true;", 1],
     [/frame\.src = "\/code-sandbox"/g, 'frame.src = "/open/sandbox/calc-code.html"', 1],
     // One bar (calc-bar.tsx) in place of its header and its toolbar; what the header did is handed to it.
     [/ *<header className=\{styles\.header\}>[\s\S]*?<\/header>\n/g, "", 1],
@@ -88,7 +92,7 @@ const SWAPS = {
     // Shared with them no longer, while it was open: the viewer says so.
     [/^  if \(lostAccess\) \{$/gm, "  if (lostAccess) {\n    globalThis.__suite.failed({ status: 403 });", 1],
     // Its "Beautiful PDF" is made by a browser on Write's own web server, not by its API: here the browser at hand prints the same page.
-    [/const response = await fetch\(path, \{ signal: controller\.signal \}\);/g, "if (await globalThis.__suite.prettyPdf(id, title, theme, controller.signal)) { onClose(); return; }\n      const response = await fetch(path, { signal: controller.signal });", 1],
+    [/const response = await fetch\(path, \{ signal: controller\.signal \}\);/g, "if (await globalThis.__suite.prettyPdf(id, title, theme, controller.signal)) { onClose(); return; }\n      const response = await fetch(path, { signal: controller.signal, credentials: \"include\" });", 1],
   ],
 };
 
@@ -142,7 +146,6 @@ function plugin(app) {
         let text = await fs.promises.readFile(a.path, "utf8");
         if (!a.path.endsWith(".css")) {
           swaps.forEach(([re, to], i) => { text = text.replace(re, (...m) => { counts.set(i, (counts.get(i) ?? 0) + 1); return typeof to === "function" ? to(...m) : to.replace(/\$([12])/g, (_, n) => m[n] ?? ""); }); });
-          text = text.replaceAll("__API__", `/api/open/suite/${app}`);
         }
         if (a.path.endsWith(".module.css")) text = more(a.path, text);
         return { contents: text, loader: a.path.endsWith(".module.css") ? "local-css" : a.path.split(".").pop(), resolveDir: path.dirname(a.path) };
@@ -177,7 +180,7 @@ for (const app of APPS) {
     outdir: out, bundle: true, splitting: true, format: "esm", platform: "browser", target: ["safari16.4", "chrome111", "firefox114"],
     minify: !args.debug, metafile: true, sourcemap: false, legalComments: "none", jsx: "automatic", charset: "utf8",
     entryNames: "[name]-[hash]", chunkNames: `${app}-[name]-[hash]`, assetNames: "files/[name]-[hash]",
-    nodePaths: [modules], define: { "process.env.NODE_ENV": '"production"', "process.env.NEXT_PUBLIC_ACCOUNTS_URL": '"https://accounts.teamofsilicons.com"' },
+    nodePaths: [modules], define: { "process.env.NODE_ENV": '"production"' },
     loader: { ".woff2": "file", ".woff": "empty", ".ttf": "empty", ".svg": "file", ".png": "file" },
     plugins: [p.plugin], logLevel: "warning", tsconfigRaw: { compilerOptions: { jsx: "react-jsx", target: "ES2022", useDefineForClassFields: true } },
   });

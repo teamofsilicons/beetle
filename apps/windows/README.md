@@ -30,9 +30,10 @@ The tests of calls with a camera (two in Core, three in the app's) want [LiveKit
 PATH, or its path in `BEETLE_LIVEKIT`; they start it themselves, for this computer only, and are skipped without it.
 `fixtures/standard-interface.md` is a copy of `docs/standard-interface.md`: take the new one when that page changes.
 
-`BEETLE_SERVER` points the app at another Beetle (`http://127.0.0.1:4747` for a dev server) and
+`--beetle-backend-url <url>`, or `SILICON_BEETLE_BACKEND_URL`, points the app at another Beetle's server (`http://127.0.0.1:4747` for a dev server,
+which has its pages on the port after it; `Beetle.Core/Endpoints.cs`), and
 `BEETLE_HOME` keeps its files somewhere else than `%LOCALAPPDATA%\Beetle`, where the sign-in (sealed by Windows),
-drafts and logs are. Without `BEETLE_SERVER` it talks to `Live` in `Beetle.Core/Api.cs`.
+drafts and logs are. Told nothing, it talks to the address in `Endpoints.cs`.
 `Beetle.exe --shots <folder>` walks through every page against a local dev server and keeps a picture of each.
 
 ## Documents
@@ -44,7 +45,7 @@ what the page says of itself.
 - **Signing it in.** Each window gets a store of its own, in private and gone with it, and a ticket that works once
   (`POST /api/open/ticket`). The app gives the web view nothing else: the cookie it then has is Beetle's answer to the ticket,
   which no page can read, and it goes with the window.
-- **Who is listened to.** Only the viewer page itself, on this Beetle's address. A file somebody sent is drawn in a frame
+- **Who is listened to.** Only the viewer page itself, on the address of this Beetle's pages. A file somebody sent is drawn in a frame
   inside it, and a frame is not heard. The web view loads the viewer and nothing else.
 - **What stays outside.** An app you said no to opens on its website, with nothing fetched first. "Open with another
   program" and "Open in browser" are in the menus. Programs are saved, never started.

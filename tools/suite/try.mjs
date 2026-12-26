@@ -6,7 +6,7 @@
 //
 // Calc is the one its own web app is developed against (silicon-calc/web/mock). Write is here
 // (standins/): enough of the service for its own front end to open, edit live, comment, share and show versions.
-// Point a dev Beetle at them with <data>/dev-services.json, which this prints. Nothing here is part of Beetle.
+// Point a dev Beetle at them with <data>/addresses.json and <data>/dev-services.json, which this prints. Nothing here is part of Beetle.
 import fs from "node:fs";
 import http from "node:http";
 import net from "node:net";
@@ -85,5 +85,6 @@ const own = async (name, usual) => {
 await away("briefcase", port, basic.urls.briefcase);
 await away("write", port + 1, await own("write", basic.urls.write));
 await away("calc", port + 2, `http://127.0.0.1:${calcPort}`);
-console.log(JSON.stringify({ env: { BRIEFCASE_API_URL: `http://127.0.0.1:${port}`, WRITE_API_URL: `http://127.0.0.1:${port + 1}`, CALC_API_URL: `http://127.0.0.1:${port + 2}` }, tokens: { briefcase: "dev-briefcase", write: "dev-write", calc: token } }));
+console.log("addresses.json", JSON.stringify({ "briefcase-backend-url": `http://127.0.0.1:${port}`, "write-backend-url": `http://127.0.0.1:${port + 1}`, "calc-backend-url": `http://127.0.0.1:${port + 2}` }));
+console.log("dev-services.json", JSON.stringify({ tokens: { briefcase: "dev-briefcase", write: "dev-write", calc: token } }));
 for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, () => process.exit(0));

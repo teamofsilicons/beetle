@@ -87,7 +87,7 @@ final class SiliconVideoTests: XCTestCase {
     override func setUp() async throws {
         server = try await LocalServer()
         server.answer = { [weak self] a in self?.says(a) ?? (404, "{}") }
-        UserDefaults.standard.set(server.url, forKey: "beetle_url")
+        UserDefaults.standard.set(server.url, forKey: "beetle-backend-url")
         Calls.noMic = true
         Beetle.foreground = true
         oldYes = Beetle.prefs.recordingConsent
@@ -103,7 +103,7 @@ final class SiliconVideoTests: XCTestCase {
         Beetle.prefs.recordingConsent = oldYes
         Calls.noMic = false
         server.close()
-        UserDefaults.standard.removeObject(forKey: "beetle_url")
+        UserDefaults.standard.removeObject(forKey: "beetle-backend-url")
     }
 
     private func signIn(_ account: String) { Beetle.repo.adopt(SignIn(base: server.url, sid: "none", accountId: account)) }

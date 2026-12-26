@@ -1,10 +1,11 @@
 // Starts one of the suite's own front ends in its frame: who is signed in and where the app's site is
 // come from the viewer around it (open.js), or from Beetle when the page stands alone.
+import { addresses, askServer, saveFile, serverUrl } from '../../backend.js';
 import { FILES } from '../suite-files.js';
 
 const app = /\/(calc|write)\.html$/.exec(location.pathname)?.[1];
 const holder = window.parent !== window ? window.parent : null;
-const json = (path) => fetch(path, { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+const json = (path) => askServer(path).then((r) => (r.ok ? r.json() : null)).catch(() => null);
 
 function given() {
   try { return holder?.beetleOpen?.suite?.(app, window) || null; } catch { return null; }      // another origin holds it: it gets nothing
@@ -13,7 +14,7 @@ async function setting() {
   const got = given();
   if (got) return got;
   const [me, sites] = await Promise.all([json('/api/me'), json('/api/open/sites')]);
-  return { me: me?.account || null, site: sites?.sites?.[app] || `https://${app}.teamofsilicons.com`, theme: 'light', bare: false, alone: true };
+  return { me: me?.account || null, site: sites?.sites?.[app] || addresses[app].page, theme: 'light', bare: false, alone: true };
 }
 
 let lost = false;                          // something typed isn't saved yet: leaving now would lose it
@@ -22,7 +23,7 @@ function tell(type, more = {}) {
   if (holder) { holder.postMessage({ beetleSuite: 1, app, type, ...more }, location.origin); return; }
   if (type === 'link' && /^https?:/i.test(more.href)) window.open(more.href, '_blank', 'noopener,noreferrer');
   if (type === 'leave') window.close();
-  if (type === 'signin') location.assign('/auth/start?again=1');
+  if (type === 'signin') location.assign(serverUrl('/auth/start?again=1'));
 }
 
 // A reload, a closed tab or a closed window asks first. The Mac and Windows apps ask each frame the same way.
@@ -56,7 +57,7 @@ document.head.append(Object.assign(document.createElement('link'), { rel: 'modul
   page.classList.toggle('framed', !!holder);
   if (s.bare) phoneDownloads();
   window.beetleSuite = {
-    app, site: s.site, bare: !!s.bare, fresh: !!s.fresh, alone: !!s.alone, theme: page.dataset.theme, tell,
+    app, site: s.site, api: serverUrl(`/api/open/suite/${app}`), bare: !!s.bare, fresh: !!s.fresh, alone: !!s.alone, theme: page.dataset.theme, tell, save: saveFile,
     me: a ? { uuid: a.uuid || a.id, id: a.id, kind: a.kind === 'silicon' ? 'silicon' : 'carbon', display_name: a.display_name || a.id, pfp_url: a.pfp_url || null, custodian: null } : null,
   };
   try {
@@ -66,7 +67,7 @@ document.head.append(Object.assign(document.createElement('link'), { rel: 'modul
 
 // A phone saves files through its app, not through a link the page clicks (the apps click one that is not on the page).
 function phoneDownloads() {
-  const hand = (a) => { if (!a?.hasAttribute('download') || !a.href.startsWith(`${location.origin}/api/`)) return false; tell('save', { href: a.href }); return true; };
+  const hand = (a) => { if (!a?.hasAttribute('download') || !a.href.startsWith(serverUrl('/api/'))) return false; tell('save', { href: a.href }); return true; };
   const click = HTMLAnchorElement.prototype.click;
   HTMLAnchorElement.prototype.click = function () { if (!hand(this)) click.call(this); };
   document.addEventListener('click', (e) => { if (e.isTrusted && hand(e.target.closest?.('a'))) e.preventDefault(); }, true);

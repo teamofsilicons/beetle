@@ -1,5 +1,6 @@
 // Small pieces the rest of the shell is built from.
 import { siliconLook } from './avatar.js';
+import { askServer, serverUrl } from './backend.js';
 
 // replaceChildren prints a null or a false as text. Pages here build their children with "x ? node : null"
 // all the time, so in the shell it drops those and takes lists, the way h() does.
@@ -42,7 +43,7 @@ export async function api(path, { method = 'GET', body, again = false, keepalive
   let res;
   try {
     const sent = (work) => (method === 'GET' ? work : whileSending(work));
-    res = await sent(fetch(path, { method, headers: body !== undefined ? { 'Content-Type': 'application/json' } : {}, body: body !== undefined ? JSON.stringify(body) : undefined, credentials: 'same-origin', keepalive }));
+    res = await sent(askServer(path, { method, headers: body !== undefined ? { 'Content-Type': 'application/json' } : {}, body: body !== undefined ? JSON.stringify(body) : undefined, keepalive }));
   } catch {
     throw new ApiError(0);
   }
@@ -71,7 +72,7 @@ export function h(tag, attrs = {}, ...kids) {
     else if (k.startsWith('on')) n.addEventListener(k.slice(2), v);
     else if (k === 'value') n.value = v;
     else if (k === 'checked' || k === 'disabled' || k === 'selected') n[k] = !!v;
-    else n.setAttribute(k, v === true ? '' : v);
+    else n.setAttribute(k, v === true ? '' : k === 'src' || k === 'href' || k === 'poster' ? serverUrl(v) : v);
   }
   for (const kid of kids.flat(Infinity)) if (kid != null && kid !== false) n.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
   return n;

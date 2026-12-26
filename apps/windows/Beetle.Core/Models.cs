@@ -38,7 +38,7 @@ public sealed record Who(string Id, string Name, string? Pfp = null, string? Kin
     public bool IsGroup => Kind == "group";
     public string Label => Name.IsBlank() ? Id : Name;
     /// <summary>Their photo, when they have one. Iris's default for a silicon is no photo: its creature is drawn instead.</summary>
-    public string? Photo => Pfp.IsBlank() || (IsSilicon && Pfp!.StartsWith("https://iris.teamofsilicons.com/pfp/silicon", StringComparison.Ordinal)) ? null : Pfp;
+    public string? Photo => Pfp.IsBlank() || (IsSilicon && Pfp!.StartsWith($"{Endpoints.Iris}/pfp/silicon", StringComparison.Ordinal)) ? null : Pfp;
     /// <summary>What a silicon's creature is made from: its seed when Beetle picked one, else its uuid.</summary>
     public string Creature => Seed.OrNull() ?? Uuid.OrNull() ?? Id;
     public string FirstName => Label.Split(' ', 2)[0];

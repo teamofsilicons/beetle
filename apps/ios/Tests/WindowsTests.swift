@@ -10,7 +10,7 @@ final class WindowsTests: XCTestCase {
     private var repo: Repo { Beetle.repo }
 
     override func setUp() async throws {
-        UserDefaults.standard.set("http://127.0.0.1:9", forKey: "beetle_url")
+        UserDefaults.standard.set("http://127.0.0.1:9", forKey: "beetle-backend-url")
         repo.adopt(SignIn(base: "http://127.0.0.1:9", sid: "none", accountId: "c:windows"))
         Beetle.foreground = true
     }
@@ -18,7 +18,7 @@ final class WindowsTests: XCTestCase {
     override func tearDown() async throws {
         Windows.pretendMainShows = nil
         repo.focus(nil, cid: nil)
-        UserDefaults.standard.removeObject(forKey: "beetle_url")
+        UserDefaults.standard.removeObject(forKey: "beetle-backend-url")
     }
 
     // ---------- a chat ----------

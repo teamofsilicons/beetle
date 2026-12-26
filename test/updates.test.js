@@ -19,7 +19,7 @@ before(async () => {
 });
 after(async () => { await host?.close(); });
 
-const call = async (method, url, body) => { const r = await fetch(host.url + url, { method, headers: { 'Content-Type': 'application/json', Origin: host.url }, body: body && JSON.stringify(body) }); assert.equal(r.status, 200, `${method} ${url}: ${await r.clone().text()}`); return r.json(); };
+const call = async (method, url, body) => { const r = await fetch(host.url + url, { method, headers: { 'Content-Type': 'application/json', Origin: host.page }, body: body && JSON.stringify(body) }); assert.equal(r.status, 200, `${method} ${url}: ${await r.clone().text()}`); return r.json(); };
 const state = async (h) => (await call('GET', `/api/silicons/${h}`)).status?.state;
 const is = async (h, want) => assert.ok(await until(async () => (await state(h)) === want, 40000), `${h} is ${want}`);
 const folder = (h) => path.join(host.data, JSON.parse(fs.readFileSync(path.join(host.data, 'records', 'silicons', h, 'spec.json'), 'utf8')).dir);
@@ -30,7 +30,7 @@ const kept = () => JSON.parse(fs.readFileSync(path.join(host.data, 'updates.json
 async function listen(url) {
   const events = [];
   const quit = new AbortController();
-  const r = await fetch(host.url + url, { headers: { Origin: host.url }, signal: quit.signal });
+  const r = await fetch(host.url + url, { headers: { Origin: host.page }, signal: quit.signal });
   (async () => {
     let text = '';
     try {

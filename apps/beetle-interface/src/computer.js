@@ -255,7 +255,7 @@ async function run({ what, args, flags, login, fail, readContent, version }) {
     case 'access': {
       const d = await request('GET', '');
       if (flags.json) return json(d);
-      if (!d.computers.length) return console.log(`${d.carbon} has no Mac or PC with Beetle on it. They get it at ${login.url}/get and sign in there.`);
+      if (!d.computers.length) return console.log(`${d.carbon} has no Mac or PC with Beetle on it. They get it at ${d.install_url} and sign in there.`);
       return console.log(d.computers.map((c) => {
         const many = d.computers.length > 1 || flags.carbon ? ` --carbon ${d.carbon} --device ${c.id}` : '';
         const lines = [`${c.id}  ${c.name} (${c.platform === 'macos' ? `macOS ${c.os}` : c.platform === 'windows' ? `Windows ${c.os}` : c.kind})${c.online === undefined ? '' : c.online ? ', awake' : ', out of reach (asleep, off or offline)'}`];

@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import zlib from 'node:zlib';
 import { SEED, pickSeed, isColourful, creaturePng } from '../server/creature.js';
 import { realPhoto } from '../server/util.js';
+import { config } from '../server/config.js';
 import { siliconCells } from '../web/avatar.js';
 
 test('a seed picked for a new silicon is a uuid and never grey', () => {
@@ -42,4 +43,9 @@ test('Iris’s placeholder is no photo; a picture of its own is', () => {
   assert.equal(realPhoto(null), null);
   assert.equal(realPhoto('https://beetle.example/pfp/pebble-0123456789.png'), 'https://beetle.example/pfp/pebble-0123456789.png');
   assert.equal(realPhoto('https://iris.teamofsilicons.com/pfp/custom/abc.png'), 'https://iris.teamofsilicons.com/pfp/custom/abc.png');
+});
+
+test('a photo saved under an address from before is the same one where it is now', () => {
+  assert.equal(realPhoto('https://accounts.teamofsilicons.com/v1/photos/ab12'), 'https://backend.accounts.teamofsilicons.com/v1/photos/ab12');
+  assert.equal(realPhoto(`${config.pageUrl}/pfp/pebble-0123456789.png`), `${config.backendUrl}/pfp/pebble-0123456789.png`);
 });

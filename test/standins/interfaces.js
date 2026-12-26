@@ -31,7 +31,7 @@ export async function create({ silicons, records = {}, env = {} }) {
   const dm = http.createServer((req, res) => {
     const me = `c:${/dm-(\w+)/.exec(req.headers.authorization || '')?.[1]}`;
     const say = (status, data) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ data })); };
-    const u = new URL(req.url, 'http://dm');
+    const u = new URL(req.url.replace(/^\/api\/v1(?=\/)/, ''), 'http://dm');
     const cid = decodeURIComponent(/^\/groups\/([^/]+)$/.exec(u.pathname)?.[1] || '');
     if (t.dmDown) return say(503, { error: { code: 'unavailable', message: 'busy' } });
     if (cid) return groups[cid]?.in.includes(me) ? say(200, conv(cid)) : say(404, { error: { code: 'not_found', message: 'No such group.' } });
@@ -45,7 +45,7 @@ export async function create({ silicons, records = {}, env = {} }) {
   const put = (file, v) => { fs.mkdirSync(path.dirname(path.join(data, file)), { recursive: true }); fs.writeFileSync(path.join(data, file), JSON.stringify(v)); };
   put('sessions.json', Object.fromEntries(Object.entries(people).map(([k, p]) => [sids[k], { mode: 'interface', account: { id: p.id, uuid: uuidOf(p.id), kind: 'carbon', display_name: p.name }, tokens: { apps: { dm: { access_token: `dm-${k}` } }, refreshed_at: Date.now() } }])));
   for (const [file, v] of Object.entries(records)) put(file, v);
-  const host = await createHost({ silicons, data, env: { BEETLE_DEV: '0', BEETLE_ISOLATE: '0', BEETLE_OWNERS: 'c:dev', DM_API_URL: url, DM_URL: url, BEETLE_BROWSER: '/nowhere/chrome', ...env } });
+  const host = await createHost({ silicons, data, env: { BEETLE_DEV: '0', BEETLE_ISOLATE: '0', BEETLE_OWNERS: 'c:dev', SILICON_DM_BACKEND_URL: url, BEETLE_BROWSER: '/nowhere/chrome', ...env } });
 
   const run = (who, ...args) => host.cli(who, args.filter((a) => typeof a === 'string'), { input: args.find((a) => typeof a === 'object')?.input });
   const answer = async (res) => ({ status: res.status, body: await res.json().catch(() => null) });
@@ -54,7 +54,7 @@ export async function create({ silicons, records = {}, env = {} }) {
     ok: async (who, ...args) => { const r = await run(who, ...args); assert.equal(r.code, 0, `${who} ${args.join(' ')}\n${r.stdout}${r.stderr}`); return r.stdout; },
     no: async (who, ...args) => { const r = await run(who, ...args); assert.notEqual(r.code, 0, `${who} ${args.join(' ')} was let through:\n${r.stdout}`); return r.stderr; },
     asks: async (who, method, route, body) => answer(await fetch(`${host.url}/api/interface/v1${route}`, { method, headers: { Authorization: `Bearer ${host.token(who)}`, 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) })),
-    as: async (who, method, route, body) => answer(await fetch(host.url + route, { method, headers: { cookie: `beetle_sid=${sids[who]}`, 'Content-Type': 'application/json', Origin: host.url }, body: body && JSON.stringify(body) })),
+    as: async (who, method, route, body) => answer(await fetch(host.url + route, { method, headers: { cookie: `beetle_sid=${sids[who]}`, 'Content-Type': 'application/json', Origin: host.page }, body: body && JSON.stringify(body) })),
     read: async (who, route) => { const r = await t.as(who, 'GET', route); assert.equal(r.status, 200, `${route}: ${JSON.stringify(r.body)}`); return r.body; },
     // The events a person's open chat gets.
     async listen(who, cid) {

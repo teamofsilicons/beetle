@@ -47,5 +47,5 @@ server.on('upgrade', (req, socket) => {
   up.end();
 });
 server.listen(port, '127.0.0.1', () => {
-  console.log(`Ring stands in at http://127.0.0.1:${port}. Start Beetle with:\n  BEETLE_DEV=1 BEETLE_FAKE_OMNI=1 RING_API_URL=http://127.0.0.1:${port} BEETLE_DEV_APP_TOKENS='${JSON.stringify({ ring: token })}' node server/index.js`);
+  console.log(`Ring stands in at http://127.0.0.1:${port}. Start Beetle with:\n  SILICON_RING_BACKEND_URL=http://127.0.0.1:${port} BEETLE_DEV_APP_TOKENS='${JSON.stringify({ ring: token })}' npm run dev`);
 });

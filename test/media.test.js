@@ -10,7 +10,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 
-const BRIEFCASE_API = 'https://api.briefcase.teamofsilicons.com';
+const BRIEFCASE_API = 'https://backend.briefcase.teamofsilicons.com';
 const SITE = 'https://briefcase.teamofsilicons.com';
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 const SESSION = { sid: 'dev', mode: 'dev', account: { id: 'c:dev', uuid: '00000000-0000-4000-8000-000000000000' }, tokens: {} };
@@ -51,12 +51,11 @@ before(async () => {
   data = fs.mkdtempSync(path.join(os.tmpdir(), 'beetle-media-test-'));
   Object.assign(process.env, {
     BEETLE_DATA: data,                                     // the signing key is made here, not in data/
-    DM_URL: `http://127.0.0.1:${dmSite.address().port}`,
-    DM_API_URL: 'https://api.dm.test/api/v1',
+    SILICON_DM_BACKEND_URL: `http://127.0.0.1:${dmSite.address().port}`,
     BEETLE_DEV_APP_TOKENS: JSON.stringify({ dm: 'stand-in-dm-token' }),
   });
-  delete process.env.BRIEFCASE_API_URL;
-  delete process.env.BRIEFCASE_WEB_URL;
+  delete process.env.SILICON_BRIEFCASE_BACKEND_URL;
+  delete process.env.SILICON_BRIEFCASE_URL;
   media = await import('../server/media.js');
   // /api/media as Beetle answers it (routes-chat.js), with errors as their status.
   beetle = http.createServer(async (req, res) => {
@@ -104,7 +103,7 @@ test('nothing else maps: other hosts, schemes, credentials, ports, pages, folder
     'https://evil.example/si:scout/a.png',
     'https://briefcase.teamofsilicons.com.evil.example/si:scout/a.png',
     'https://evilbriefcase.teamofsilicons.com/si:scout/a.png',
-    'https://api.briefcase.teamofsilicons.com/si:scout/a.png',
+    'https://backend.briefcase.teamofsilicons.com/si:scout/a.png',
     'https://briefcase.teamofsilicons.com./si:scout/a.png',
     'https://briefcase.teamofsilicons.com@evil.example/si:scout/a.png',
     'http://briefcase.teamofsilicons.com/si:scout/a.png',

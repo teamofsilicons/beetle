@@ -4,6 +4,8 @@
 // cannot do from in there is done here for it: files, GIFs, emoji search and the microphone.
 // `shell` is what app.js lends: { me, home, events(handle, fn) → off, go(hash), patch(view),
 // sent(key, entry), back(), find() }, and, when it has them, share(view) and chatInfo(chat).
+import { addresses, askServer, serverUrl, saveFile } from './backend.js';
+import { COMPANY } from './endpoints.js';
 import { api, h, icon, avatar, groupAvatar, lookOf, tint, menu, oops, toast, modal, confirmBox, syncInert, topLayer, refocus, ApiError } from './ui.js';
 import { savePart, readParts, forgetParts, holdParts } from './draft-media.js';
 import { cardPreview, cardSave, cardWarm } from './preview.js';
@@ -15,6 +17,9 @@ import { canFilm } from './call-camera.js';
 import { notice, TEXT, CHANGED } from './call-notice.js';
 import { mayRing } from './notify.js';
 import { EMPTY as NO_CUSTOM, documentFor, drawChat, drawnFrom, hasStandard, needs } from './tab/document.js';
+
+// Where the apps a chat links to are (tab.js: which links open here, and their icons).
+const SITES = { ...Object.fromEntries(['briefcase', 'write', 'calc', 'dm'].map((app) => [app, addresses[app].page])), company: new URL(COMPANY).host };
 
 // Files of Beetle's own the frame is made of. A fetch that failed is not kept: a deploy answers
 // 502 for a moment, and that must not break every chat opened afterwards until a reload.
@@ -55,8 +60,8 @@ function modelsFor(s, st) {
 const photos = new Map();
 function ownPhoto(url) {
   if (!url || /^data:/.test(url)) return url || null;
-  const abs = new URL(url, location.href);
-  if (abs.origin !== location.origin) return abs.href;
+  const abs = new URL(serverUrl(url), location.href);
+  if (abs.origin !== location.origin && abs.origin !== addresses.beetle.backend) return abs.href;
   if (!photos.has(abs.href)) {
     photos.set(abs.href, fetch(abs).then((r) => (r.ok ? r.blob() : Promise.reject(new Error('no photo')))).then((blob) => new Promise((ok, no) => {
       const reader = new FileReader();
@@ -344,7 +349,7 @@ async function uploadTo(base, blob, { name = '', account = keptFor, voice = fals
   // Plain fetch, as uploads went before they showed their progress: for a browser where the other way fails.
   const plain = async (signal) => {
     let res;
-    try { res = await fetch(url, { method: 'POST', credentials: 'same-origin', body, headers, signal }); } catch (e) {
+    try { res = await askServer(url, { method: 'POST', body, headers, signal }); } catch (e) {
       if (e?.name === 'AbortError') throw Object.assign(new Error('The upload was stopped.'), { quiet: true });
       throw new ApiError(0);
     }
@@ -356,7 +361,8 @@ async function uploadTo(base, blob, { name = '', account = keptFor, voice = fals
   return new Promise((resolve, reject) => {
     const x = new XMLHttpRequest();
     const stop = new AbortController();
-    x.open('POST', url);
+    x.open('POST', serverUrl(url));
+    x.withCredentials = true;
     x.responseType = 'json';
     for (const [k, v] of Object.entries(headers)) x.setRequestHeader(k, v);
     if (onProgress) {
@@ -376,7 +382,7 @@ const ownMedia = (url) => /^\/api\/media\?u=[\w.%~-]+$/.test(String(url || ''));
 const MAX_INLINE = 100e6;                       // larger recordings stream in the viewer
 async function mediaBlob(url) {
   if (!ownMedia(url)) throw new Error('Beetle can’t open that.');
-  const res = await fetch(url, { credentials: 'same-origin' });
+  const res = await askServer(url);
   if (!res.ok) throw new Error('That file could not be loaded.');
   if (Number(res.headers.get('content-length')) > MAX_INLINE) {
     res.body?.cancel();
@@ -386,10 +392,7 @@ async function mediaBlob(url) {
 }
 function download(url, name) {
   if (!ownMedia(url)) throw new Error('Beetle can’t open that.');
-  const a = h('a', { href: `${url}&download=1`, download: String(name || '') });
-  document.body.append(a);
-  a.click();
-  a.remove();
+  saveFile(`${url}&download=1`, String(name || ''));
   return true;
 }
 
@@ -1299,6 +1302,7 @@ function makeTab(shell, box, target) {
         await importLocalComposer(me.id, customDraft, privateDraft, customOut, privateOut);
         if (closed || mine !== building) return;
       }
+      init.sites = SITES;
       if (!ownComposer) init.named = namedNow(me.id);     // what mentions are called; never in a silicon's own code
       init.notes = nextDraft === draftAt ? notesKept() : [];
       recoverNotes(me.id, nextDraft);
@@ -2271,7 +2275,7 @@ async function openCall(s, base, viaInterface, answer = null, withVideo = false)
           body: h('p', { class: 'lead' }, viaInterface
             ? 'Calling needs Silicon Ring. Sign in again and allow Silicon Ring when Silicon Accounts asks. Your drafts stay.'
             : 'Calling from Beetle isn’t set up on this host. You can call from Silicon Ring.'),
-          actions: [{ label: 'Close' }, viaInterface ? { label: 'Sign in again', run: () => { location.assign(`/auth/start?again=1&back=${enc(location.pathname + location.search + location.hash)}`); return true; } } : null, info.ringUrl ? { label: 'Open Ring', kind: 'primary', run: () => { window.open(info.ringUrl, '_blank', 'noopener'); return true; } } : null].filter(Boolean),
+          actions: [{ label: 'Close' }, viaInterface ? { label: 'Sign in again', run: () => { location.assign(serverUrl(`/auth/start?again=1&back=${enc(location.pathname + location.search + location.hash)}`)); return true; } } : null, info.ringUrl ? { label: 'Open Ring', kind: 'primary', run: () => { window.open(info.ringUrl, '_blank', 'noopener'); return true; } } : null].filter(Boolean),
         });
         return undefined;
       }

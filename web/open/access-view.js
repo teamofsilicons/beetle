@@ -1,6 +1,8 @@
 // An app this sign-in can't use: which of the reasons it is (server/access.js), and the one thing to
 // do about it. `state`: 'not_asked' (Beetle never asked, or asked before this app was one of
 // its apps), 'denied' (the carbon said no) or 'unavailable' (the app or Accounts isn't answering).
+import { serverUrl } from '../backend.js';
+
 export const NAMES = { briefcase: 'Briefcase', write: 'Write', calc: 'Calc', dm: 'Silicon DM', ring: 'Ring' };
 
 // Signing in again keeps the session, so what is typed and open stays; it comes back to this page.
@@ -8,7 +10,7 @@ export function signIn({ framed, bare, tell }, app) {
   if (bare) { tell('signin', { app }); return; }
   const top = framed ? window.parent : window;
   const { pathname, search, hash } = top.location;
-  top.location.assign(`/auth/start?again=1&back=${encodeURIComponent(pathname + search + hash)}`);
+  top.location.assign(serverUrl(`/auth/start?again=1&back=${encodeURIComponent(pathname + search + hash)}`));
 }
 
 export function accessCard(kit, app, state, { web = '', retry = null } = {}) {
