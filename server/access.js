@@ -25,9 +25,9 @@ const ON_THE_WEB = new Set(['present']);
 
 const trim = (u) => String(u).replace(/\/$/, '');
 const HEALTH = {
-  briefcase: () => trim(process.env.BRIEFCASE_API_URL || 'https://api.briefcase.teamofsilicons.com'),
-  write: () => trim(process.env.WRITE_API_URL || 'https://api.write.teamofsilicons.com'),
-  calc: () => trim(process.env.CALC_API_URL || 'https://calc-api.teamofsilicons.com'),
+  briefcase: () => trim(process.env.BRIEFCASE_API_URL || 'https://backend.briefcase.teamofsilicons.com'),
+  write: () => trim(process.env.WRITE_API_URL || 'https://backend.write.teamofsilicons.com'),
+  calc: () => trim(process.env.CALC_API_URL || 'https://backend.calc.teamofsilicons.com'),
   dm: () => trim(config.dmApiUrl),
   ring: () => trim(config.ringApiUrl),
 };

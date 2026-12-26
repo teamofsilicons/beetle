@@ -4,7 +4,7 @@
 //   node --test test/open-links.test.js
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { classify, opensAs, sitesFrom, extOf, VIEWABLE } from '../web/open/links.js';
+import { classify, linkNow, opensAs, sitesFrom, extOf, VIEWABLE } from '../web/open/links.js';
 import { kindOf } from '../web/open/kinds.js';
 import { allowed, publicAddress } from '../server/fetchweb.js';
 
@@ -105,4 +105,15 @@ test('only https on its usual port is fetched, and never an address written as a
   for (const bad of ['http://example.com/a.pdf', 'https://example.com:8443/a', 'http://localhost/a.pdf', 'https://127.0.0.1/a', 'https://[::1]/a', 'https://user:pw@example.com/a', 'file:///etc/passwd', 'ftp://example.com/a']) {
     assert.throws(() => allowed(bad), (e) => e.code === 'address_refused', bad);
   }
+});
+
+test('links saved before the backends moved are read as the ones there are now', () => {
+  const now = 'https://backend.briefcase.teamofsilicons.com/api/v1/public/si:scout/a.png?view=inline';
+  assert.equal(linkNow('https://api.briefcase.teamofsilicons.com/api/v1/public/si:scout/a.png?view=inline'), now);
+  assert.equal(linkNow(now), now);
+  assert.equal(linkNow('https://api.dm.teamofsilicons.com/api/v1/x'), 'https://backend.dm.teamofsilicons.com/api/v1/x');
+  assert.equal(linkNow('https://accounts.teamofsilicons.com/v1/photos/1'), 'https://backend.accounts.teamofsilicons.com/v1/photos/1');
+  for (const other of ['https://accounts.teamofsilicons.com/device', 'https://api.briefcase.teamofsilicons.com.evil.example/a', 'https://briefcase.teamofsilicons.com/si:scout/a.png']) assert.equal(linkNow(other), other);
+  assert.equal(linkNow(null), '');
+  assert.deepEqual(classify('https://api.briefcase.teamofsilicons.com/api/v1/public/si:scout/a.png'), classify('https://backend.briefcase.teamofsilicons.com/api/v1/public/si:scout/a.png'));
 });

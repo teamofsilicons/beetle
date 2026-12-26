@@ -237,10 +237,11 @@ All settings are environment variables.
 | `BEETLE_FAKE_OMNI` | off | `1`: stand-in models |
 | `BEETLE_PYTHON`, `BEETLE_INTERPRETER` | found automatically | Python and the silicon interpreter |
 | `ACCOUNTS_URL`, `SILICON_APPS_URL`, `STARTER_API_URL`, `RING_URL`, `DM_URL` | the Team of Silicons services | Where those services are |
+| `ACCOUNTS_API_URL` | `ACCOUNTS_URL` when that is set, else `https://backend.accounts.teamofsilicons.com` | Silicon Accounts' API; `ACCOUNTS_URL` is its sign-in page |
 | `RING_API_URL` | `https://backend.ring.teamofsilicons.com` | Ring's API, where calls are placed |
 | `BEETLE_RING_WATCH` | automatic | Beetle tells its silicons about Ring calls, voicemail and requests itself while Ring's own notices can't reach them through Ting, and stops once Ring's replacement types are listed. `0`: never, `1`: always |
-| `DM_API_URL` | `https://api.dm.teamofsilicons.com/api/v1` | Silicon DM's API, where messages go |
-| `BRIEFCASE_API_URL` | `https://api.briefcase.teamofsilicons.com` | Silicon Briefcase's API, where chat files go |
+| `DM_API_URL` | `https://backend.dm.teamofsilicons.com/api/v1` | Silicon DM's API, where messages go |
+| `BRIEFCASE_API_URL` | `https://backend.briefcase.teamofsilicons.com` | Silicon Briefcase's API, where chat files go |
 | `BEETLE_INTERFACE_APPS` | `dm,ring,briefcase,write,calc,present` | The apps the Interface registration asks for. Keep it the same as the registration, so Beetle can tell "never asked" from "refused" |
 | `BEETLE_DEV_ACCESS` | none | With `BEETLE_DEV=1` only: JSON of app states to try, such as `{"calc":"not_asked"}` |
 | `BEETLE_DEV_APP_TOKENS` | none | With `BEETLE_DEV=1` only: JSON of app tokens to test against stand-in services, such as `{"ring":"..."}` |

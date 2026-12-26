@@ -384,7 +384,7 @@ export async function lookup(session, q) {
     }
   }
   // Silicon Accounts says in public whether an id is taken. That is enough to know it exists.
-  const r = await api(`${config.accountsUrl}/v1/ids/available?id=${encodeURIComponent(v)}`);
+  const r = await api(`${config.accountsApiUrl}/v1/ids/available?id=${encodeURIComponent(v)}`);
   if (!r.ok) return { found: false, reason: 'unchecked', message: 'Could not check that id right now.' };
   if (r.data.available || r.data.reason !== 'taken') return { found: false, reason: 'unknown', message: `Nobody has the id ${v}.` };
   const account = { id: v, name: v, pfp: null, kind: v.startsWith('si:') ? 'silicon' : 'carbon' };
@@ -466,7 +466,7 @@ function stateOf(d, spec, origin) {
   const meta = d.guests[spec.handle] || {};
   return {
     link: link ? linkOf(origin, link.token) : null,
-    guests: (spec.guests || []).map((g) => ({ id: g, name: meta[g]?.name || g, pfp: meta[g]?.pfp || null, since: meta[g]?.since || null, via: meta[g]?.via || null })),
+    guests: (spec.guests || []).map((g) => ({ id: g, name: meta[g]?.name || g, pfp: realPhoto(meta[g]?.pfp), since: meta[g]?.since || null, via: meta[g]?.via || null })),
     invites: mine.map((i) => ({ id: i.id, kind: i.kind, to: i.to || null, created_at: i.created_at, sent: i.kind === 'email' ? !!i.dm?.sent : undefined })),
   };
 }
@@ -625,7 +625,7 @@ export function inviteInfo(session, token) {
   return {
     valid: true, kind: inv.kind,
     silicon: { id: spec.id, handle: spec.handle, name: spec.displayName, ...silicons.faceOf(spec), uuid: spec.uuid || null, description: String(spec.description || '').slice(0, 240) },
-    by: { id: inv.by?.id || spec.owner, name: inv.by?.name || spec.owner, pfp: inv.by?.pfp || null },
+    by: { id: inv.by?.id || spec.owner, name: inv.by?.name || spec.owner, pfp: realPhoto(inv.by?.pfp) },
     me: session ? { id: session.account.id, role } : null,
   };
 }

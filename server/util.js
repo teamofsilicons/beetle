@@ -3,6 +3,9 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { config, pathEnv } from './config.js';
+import { linkNow } from '../web/open/links.js';
+
+export { linkNow };
 
 export class HttpError extends Error {
   // `details`: what another app said beyond its message, passed on as it is (Ring: the state of a call invitation).
@@ -279,4 +282,4 @@ export const webLink = (u) => /^https:\/\//.test(String(u || '')) || (config.dev
 // Silicon Accounts never shows that address: it draws a silicon without a photo as the creature of
 // its uuid, and so do Beetle's pages and app. So a silicon looks the same here as there.
 const IRIS_DEFAULT = /^https?:\/\/iris\.teamofsilicons\.com\/pfp\/silicon(\?|$)/;
-export const realPhoto = (url) => (typeof url === 'string' && url && !IRIS_DEFAULT.test(url) ? url : null);
+export const realPhoto = (url) => (typeof url === 'string' && url && !IRIS_DEFAULT.test(url) ? linkNow(url) : null);

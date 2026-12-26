@@ -10,7 +10,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 
-const BRIEFCASE_API = 'https://api.briefcase.teamofsilicons.com';
+const BRIEFCASE_API = 'https://backend.briefcase.teamofsilicons.com';
 const SITE = 'https://briefcase.teamofsilicons.com';
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 const SESSION = { sid: 'dev', mode: 'dev', account: { id: 'c:dev', uuid: '00000000-0000-4000-8000-000000000000' }, tokens: {} };
@@ -104,7 +104,7 @@ test('nothing else maps: other hosts, schemes, credentials, ports, pages, folder
     'https://evil.example/si:scout/a.png',
     'https://briefcase.teamofsilicons.com.evil.example/si:scout/a.png',
     'https://evilbriefcase.teamofsilicons.com/si:scout/a.png',
-    'https://api.briefcase.teamofsilicons.com/si:scout/a.png',
+    'https://backend.briefcase.teamofsilicons.com/si:scout/a.png',
     'https://briefcase.teamofsilicons.com./si:scout/a.png',
     'https://briefcase.teamofsilicons.com@evil.example/si:scout/a.png',
     'http://briefcase.teamofsilicons.com/si:scout/a.png',

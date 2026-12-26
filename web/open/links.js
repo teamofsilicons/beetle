@@ -13,13 +13,26 @@
 
 export const DEFAULT_SITES = {
   briefcase: 'https://briefcase.teamofsilicons.com',
-  briefcaseApi: 'https://api.briefcase.teamofsilicons.com',
+  briefcaseApi: 'https://backend.briefcase.teamofsilicons.com',
   write: 'https://write.teamofsilicons.com',
   calc: 'https://calc.teamofsilicons.com',
   ring: 'https://ring.teamofsilicons.com',
   dm: 'https://dm.teamofsilicons.com',
   beetle: '',
 };
+
+// Links saved before the backends moved to backend.<app> (2026-12-26): in old messages, panels and photos. Read as
+// where the same thing is now; nothing answers at the old ones.
+const MOVED = [
+  ['https://api.briefcase.teamofsilicons.com/', 'https://backend.briefcase.teamofsilicons.com/'],
+  ['https://api.dm.teamofsilicons.com/', 'https://backend.dm.teamofsilicons.com/'],
+  ['https://accounts.teamofsilicons.com/v1/photos/', 'https://backend.accounts.teamofsilicons.com/v1/photos/'],
+];
+export function linkNow(link) {
+  const text = String(link || '');
+  const moved = MOVED.find(([was]) => text.startsWith(was));
+  return moved ? moved[1] + text.slice(moved[0].length) : text;
+}
 
 const originOf = (u) => { try { return new URL(u).origin; } catch { return ''; } };
 // The sites as origins, from whatever was configured: a missing or broken one falls back to the default.
@@ -145,7 +158,7 @@ function beetle(u) {
 
 export function classify(link, sites = sitesFrom()) {
   let u;
-  try { u = new URL(String(link || '')); } catch { return null; }
+  try { u = new URL(linkNow(link)); } catch { return null; }
   if (!/^https?:$/.test(u.protocol) || u.username || u.password) return null;
   if (sites.beetle && u.origin === sites.beetle && (u.pathname === '/' || u.pathname === '')) return beetle(u);
   if (u.origin === sites.briefcase || u.origin === sites.briefcaseApi) {

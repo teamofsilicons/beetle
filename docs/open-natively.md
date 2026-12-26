@@ -9,10 +9,10 @@ service's published docs, public response headers and CLIs; nothing was signed i
 
 | | Web | API (what Beetle's server calls) | Token (Accounts app id) | Docs |
 |---|---|---|---|---|
-| Briefcase | `briefcase.teamofsilicons.com` | `api.briefcase.teamofsilicons.com/api/v1` | `briefcase` | `docs.briefcase.teamofsilicons.com/openapi.yaml`, `/interfaces.md` |
-| Write | `write.teamofsilicons.com` | `api.write.teamofsilicons.com/v1` | `write` | `api.write…/openapi.json`, `/v1/interface-api` |
-| Calc | `calc.teamofsilicons.com` | `calc-api.teamofsilicons.com/v1` | `calc` | `calc-api…/docs/interface-api.md` |
-| DM | `dm.teamofsilicons.com` | `api.dm.teamofsilicons.com/api/v1` | `dm` (already held) | `api.dm…/api/v1/openapi.yaml` |
+| Briefcase | `briefcase.teamofsilicons.com` | `backend.briefcase.teamofsilicons.com/api/v1` | `briefcase` | `docs.briefcase.teamofsilicons.com/openapi.yaml`, `/interfaces.md` |
+| Write | `write.teamofsilicons.com` | `backend.write.teamofsilicons.com/v1` | `write` | `backend.write…/openapi.json`, `/v1/interface-api` |
+| Calc | `calc.teamofsilicons.com` | `backend.calc.teamofsilicons.com/v1` | `calc` | `backend.calc…/docs/interface-api.md` |
+| DM | `dm.teamofsilicons.com` | `backend.dm.teamofsilicons.com/api/v1` | `dm` (already held) | `backend.dm…/api/v1/openapi.yaml` |
 | Ring | `ring.teamofsilicons.com` | `backend.ring.teamofsilicons.com` | `ring` (already held) | |
 
 **None of the sites may be framed.** Every page of all of them (public-link pages included) answers
@@ -55,7 +55,7 @@ attachment metadata from chat history.
 | `briefcase…/{owner}/{path}` | A file or a folder (owner: `c:id`, `si:id` or an account uuid). The same address is the "anyone with the link" link: there is no separate share token |
 | `briefcase…/{owner}` | The top of a drive (never public) |
 | `briefcase…/e/{uuid}`, `/files?entry={uuid}` | An entry by id |
-| `api.briefcase…/api/v1/public/{owner}/{path}?view=inline` | The public API form (what Silicon DM writes into messages) |
+| `backend.briefcase…/api/v1/public/{owner}/{path}?view=inline` | The public API form (what Silicon DM writes into messages) |
 | `write…/d/{d_…}` | A document (public link: the same address) |
 | `calc…/s/{12 chars}[/c/{copy}][?tab=&version=]` | A sheet, or a copy of one |
 | `present…/…` | A page on the web like any other: it opens Present's website |

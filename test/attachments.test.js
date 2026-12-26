@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const BRIEFCASE_API = 'https://api.briefcase.teamofsilicons.com';
+const BRIEFCASE_API = 'https://backend.briefcase.teamofsilicons.com';
 const SITE = 'https://briefcase.teamofsilicons.com';
 const DM_API = 'https://api.dm.test/api/v1';
 const UPLOAD = `${BRIEFCASE_API}/api/v1/public/6c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f/apps/dm/20261017-101500-k3x9q2-plan.pdf?view=inline`;
