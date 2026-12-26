@@ -1,0 +1,36 @@
+name: Build the Android app
+
+# What the app is made of. Its tests read the emoji list and the page about the standard interface.
+on:
+  push:
+    branches: [main]
+    paths:
+      - apps/android/**
+      - web/vendor/emoji/emoji.json
+      - docs/standard-interface.md
+      - '!**/README.md'
+  pull_request:
+    paths:
+      - apps/android/**
+      - web/vendor/emoji/emoji.json
+      - docs/standard-interface.md
+      - '!**/README.md'
+  workflow_dispatch:
+
+# A newer run on the same branch or pull request cancels the older one.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Build and test Android
+        working-directory: apps/android
+        run: ./gradlew :app:testDebugUnitTest :app:assembleDebug

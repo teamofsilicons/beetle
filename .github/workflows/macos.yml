@@ -1,0 +1,42 @@
+name: Build the Mac app
+
+# What the app is made of. It compiles parts of the iPhone app, and its tests read the emoji list.
+on:
+  push:
+    branches: [main]
+    paths:
+      - apps/macos/**
+      - apps/ios/Shared/**
+      - apps/ios/Beetle/Features/Chat/**
+      - apps/ios/Resources/**
+      - web/vendor/emoji/emoji.json
+      - '!**/README.md'
+  pull_request:
+    paths:
+      - apps/macos/**
+      - apps/ios/Shared/**
+      - apps/ios/Beetle/Features/Chat/**
+      - apps/ios/Resources/**
+      - web/vendor/emoji/emoji.json
+      - '!**/README.md'
+  workflow_dispatch:
+
+# A newer run on the same branch or pull request cancels the older one.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    # `macos-latest` seldom gets a machine. The app needs Xcode 16.3 or later (LiveKit's Swift 6.1); this one is on the image.
+    runs-on: macos-15
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build macOS app
+        working-directory: apps/macos
+        run: xcodebuild -project Beetle.xcodeproj -scheme Beetle -configuration Debug -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO build
+      - name: Test macOS app
+        working-directory: apps/macos
+        run: xcodebuild -project Beetle.xcodeproj -scheme Beetle -configuration Debug -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO test

@@ -1,0 +1,38 @@
+name: Build the iPhone and iPad app
+
+# What the app is made of. Its tests read the emoji list.
+on:
+  push:
+    branches: [main]
+    paths:
+      - apps/ios/**
+      - web/vendor/emoji/emoji.json
+      - '!apps/ios/**/*.md'
+  pull_request:
+    paths:
+      - apps/ios/**
+      - web/vendor/emoji/emoji.json
+      - '!apps/ios/**/*.md'
+  workflow_dispatch:
+
+# A newer run on the same branch or pull request cancels the older one.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ios:
+    # The Xcode the app is released with.
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build iOS app
+        run: >-
+          xcodebuild
+          -project apps/ios/Beetle.xcodeproj
+          -scheme Beetle
+          -sdk iphonesimulator
+          -destination 'generic/platform=iOS Simulator'
+          -configuration Debug
+          CODE_SIGNING_ALLOWED=NO
+          build
