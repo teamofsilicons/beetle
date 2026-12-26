@@ -159,7 +159,8 @@ export async function createComputer({ url, folder, name = 'MacBook Pro', platfo
     log(`opened “${t.name}” for ${t.silicon.id} in ${cwd}`);
     const child = spawn('python3', ['-I', PTY, String(t.cols), String(t.rows), t.shell || '/bin/bash', ...(t.shell ? [] : ['--noprofile', '--norc'])], { cwd, env, stdio: ['pipe', 'pipe', 'inherit', 'pipe'] });
     x.child = child;
-    x.kill = () => { try { child.stdin.write('{"close":true}\n'); } catch { /* gone already */ } };
+    child.stdin.on('error', () => {});                 // it may be gone when it is told something; 'close' says so
+    x.kill = () => { child.stdin.write('{"close":true}\n'); };
     child.stdout.on('data', (d) => { x.out.add(d); report(x); });
     let said = '';
     let exit = null;

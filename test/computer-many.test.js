@@ -97,6 +97,19 @@ test('a computer that is killed leaves nothing of what it ran behind', async (t0
   fs.rmSync(home.dir, { recursive: true, force: true });
 });
 
+test('a terminal that is gone the moment it is told to end takes nothing with it', async () => {
+  const t = await api('POST', '/terminals', { name: 'gone', cwd: '~' });
+  const { child, kill } = mac.running.get(t.id);
+  const over = new Promise((r) => { child.on('close', r); });
+  process.kill(child.pid, 'SIGKILL');
+  // Waited for without a pause, so that nothing here has heard of it yet.
+  while (!execFileSync('ps', ['-o', 'stat=', '-p', String(child.pid)]).toString().trim().startsWith('Z'));
+  kill();
+  await over;
+  for (let i = 0; i < 40 && (await api('GET', `/terminals/${t.id}`)).state === 'open'; i++) await wait(100);
+  assert.equal((await api('GET', `/terminals/${t.id}`)).state, 'closed');
+});
+
 test('a test that is cut off leaves no Beetle behind', async (t0) => {
   const script = `import { createHost } from ${JSON.stringify(path.join(standins, 'host.js'))}; const h = await createHost(); console.log(JSON.stringify([h.pid, h.data])); setInterval(() => {}, 1000);`;
   const child = spawn(process.execPath, ['--input-type=module', '-e', script], { stdio: ['ignore', 'pipe', 'inherit'] });
