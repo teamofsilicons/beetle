@@ -98,12 +98,15 @@ test('a computer that is killed leaves nothing of what it ran behind', async (t0
 });
 
 test('a terminal that is gone the moment it is told to end takes nothing with it', async () => {
-  const t = await api('POST', '/terminals', { name: 'gone', cwd: '~' });
+  const t = await api('POST', '/terminals', { device: mac.ref, name: 'gone', cwd: '~' });
   const { child, kill } = mac.running.get(t.id);
   const over = new Promise((r) => { child.on('close', r); });
   process.kill(child.pid, 'SIGKILL');
   // Waited for without a pause, so that nothing here has heard of it yet.
-  while (!execFileSync('ps', ['-o', 'stat=', '-p', String(child.pid)]).toString().trim().startsWith('Z'));
+  for (;;) {
+    try { if (execFileSync('ps', ['-o', 'stat=', '-p', String(child.pid)]).toString().trim().startsWith('Z')) break; }
+    catch { break; }
+  }
   kill();
   await over;
   for (let i = 0; i < 40 && (await api('GET', `/terminals/${t.id}`)).state === 'open'; i++) await wait(100);
