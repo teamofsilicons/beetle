@@ -170,14 +170,11 @@ struct SignInScreen: View {
 /// The chats, a line that can be dragged, and what is open.
 struct Shell: View {
     @Bindable private var nav = Beetle.nav
-    @State private var width = Prefs.shared.sidebar
-    @State private var from: Double?
 
     var body: some View {
         HStack(spacing: 0) {
             if nav.sidebar {
-                Sidebar().frame(width: width)
-                    .overlay(alignment: .trailing) { divider }
+                SidebarColumn()
                     .transition(.move(edge: .leading))
                     .zIndex(1)
             }
@@ -201,6 +198,17 @@ struct Shell: View {
         .modifier(AskHost())
         .sheet(item: Binding(get: { Access.shared.asking }, set: { Access.shared.asking = $0 })) { ask in SheetBody(width: 380) { AccessSheet(ask: ask) } }
         .onDrop(of: [.fileURL], isTargeted: nil) { DropIn.files($0) { Handed.files($0) } }
+    }
+}
+
+/// Owns sidebar resizing so drag updates do not rebuild the whole window shell.
+private struct SidebarColumn: View {
+    @State private var width = Prefs.shared.sidebar
+    @State private var from: Double?
+
+    var body: some View {
+        Sidebar().frame(width: width)
+            .overlay(alignment: .trailing) { divider }
     }
 
     private var divider: some View {

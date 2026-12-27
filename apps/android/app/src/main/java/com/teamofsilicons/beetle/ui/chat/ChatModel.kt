@@ -199,14 +199,8 @@ class ChatModel(val key: String) : ViewModel() {
         DraftSync.recover(key)
         readDraft()
         readOutbox()
+        // shortcut: no idle draft poll, feed reconnect and foreground hooks refresh it. Add a timer only if feed delivery proves unreliable.
         viewModelScope.launch { DraftSync.changed.collect { if (it == key) readDraft() } }
-        viewModelScope.launch {
-            while (true) {
-                // The rail stream normally signals changes. This covers a silent or older stream.
-                if (visible && Beetle.foreground) refreshDraft()
-                delay(30_000)
-            }
-        }
         // The newest page as the phone kept it: the thread is there at once, and is read again behind it.
         Beetle.kept.read("chat:$key", History.serializer())?.let { h ->
             if (h.entries.isNotEmpty()) { truth.addAll(h.entries); older = h.older; via = h.via; loading = false }

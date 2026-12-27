@@ -231,7 +231,7 @@ public sealed class Chat
         _ = Follow(open.Token);
         _ = Silicon ? LoadSpec() : LoadInfo();
         _ = Interface.Load();
-        _ = Every12(open.Token);
+        // shortcut: no idle draft poll, feed reconnect and foreground hooks refresh it. Add a timer only if feed delivery proves unreliable.
         // What was on its way when the app last closed goes now (the nonce keeps it from arriving twice).
         foreach (var o in Out.Where(o => !o.Failed).ToList()) Deliver(o.Nonce);
     }
@@ -260,11 +260,6 @@ public sealed class Chat
         SyncDraft();
         Repo.Focus(Key, Cid);
         if (!Loading || _refresh || _peeked) _ = Load(true);
-    }
-
-    private async Task Every12(CancellationToken ct)
-    {
-        try { while (true) { await Task.Delay(TimeSpan.FromSeconds(12), ct); if (_hub.Foreground) SyncDraft(); } } catch (OperationCanceledException) { }
     }
 
     private async Task Follow(CancellationToken ct)

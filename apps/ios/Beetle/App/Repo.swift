@@ -464,7 +464,7 @@ final class Repo {
         var rest = items.filter { $0.key != item.key }
         rest.append(item)
         rest.sort(by: RailItem.precedes)
-        withAnimation(.snappy(duration: 0.3)) { items = rest }
+        items = rest
         saveMuted()
     }
 

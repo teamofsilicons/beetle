@@ -333,7 +333,7 @@ private struct ChatPage: View {
             ScrollView {
                 // Each page has mixed heights, from a single emoji to several screens of text.
                 // Measure the loaded rows at the actual column width. Pictures load separately.
-                VStack(spacing: 0) {
+                LazyVStack(spacing: 0) {
                     // More of the chat before this: fetched when the reader gets here.
                     if m.hasOlder { ChatOlderMark(m: m) }
                     ForEach(items) { item in

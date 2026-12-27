@@ -85,7 +85,6 @@ struct ChatsScreen: View {
         .scrollContentBackground(.hidden)
         .background(Ui.background)
         .environment(\.defaultMinListRowHeight, 1)
-        .animation(.snappy(duration: 0.3), value: repo.items.map(\.key))
         .navigationTitle("Chats")
         .navigationBarTitleDisplayMode(.large)
         .searchable(text: $filter, isPresented: Binding(get: { nav.finding }, set: { nav.finding = $0 }), placement: .navigationBarDrawer(displayMode: .automatic), prompt: repo.features.search ? "Search chats and messages" : "Search")

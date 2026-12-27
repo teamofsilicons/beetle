@@ -273,13 +273,8 @@ final class ChatModel {
         guard tasks.isEmpty else { return }
         reread()
         recoverVoice()
+        // shortcut: no idle draft poll, feed reconnect and foreground hooks refresh it. Add a timer only if feed delivery proves unreliable.
         syncDraft()
-        tasks.append(Task { [weak self] in
-            while !Task.isCancelled {
-                do { try await Task.sleep(for: .seconds(12)) } catch { return }
-                if Beetle.foreground { self?.syncDraft() }
-            }
-        })
         loading = true
         tasks.append(Task { [weak self] in await self?.load() })
         tasks.append(Task { [weak self] in await self?.standard.load() })

@@ -441,7 +441,7 @@ struct ChatView: View {
         let dressed = Dressed(names: names, silicon: siliconWho, wide: wide, quiet: quiet, dm: features.dm, pins: features.pins, sel: page.sel, on: page.on)
         return ScrollViewReader { proxy in
             ScrollView {
-                VStack(spacing: 0) {
+                LazyVStack(spacing: 0) {
                     if m.hasOlder { ZStack { if m.loadingOlder { Dots(color: Ui.faint, dot: 4).accessibilityLabel("Loading earlier messages") } }.frame(maxWidth: .infinity).frame(height: 28) }
                     ForEach(items) { item in
                         row(item, dressed)

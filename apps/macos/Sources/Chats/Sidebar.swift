@@ -61,7 +61,6 @@ struct Sidebar: View {
                     nothing(shown)
                 }
                 .padding(.horizontal, 8).padding(.bottom, 10)
-                .animation(.snappy(duration: 0.28), value: repo.items.map(\.key))
                 .animation(.snappy(duration: 0.2), value: filter)
             }
             foot
