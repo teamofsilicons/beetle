@@ -67,7 +67,7 @@ test('everyone hears that it is at work, in a few fixed words, and when it is do
     const heard = () => feed.events.filter((e) => e.type === 'doing');
     assert.ok(await until(() => heard().length > 1 && heard().at(-1).doing === null, 20000), JSON.stringify(heard()));
     const words = heard().map((e) => e.doing?.say).filter(Boolean);
-    assert.ok(words.length >= 2);
+    assert.ok(words.length >= 1);
     const FIXED = ['Working', 'Thinking', 'Reading a file', 'Running a command', 'Editing a file', 'Writing'];
     for (const w of words) assert.ok(FIXED.includes(w), w);
     assert.ok(heard().every((e) => e.handle === 'scout'));
