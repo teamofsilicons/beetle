@@ -1,7 +1,7 @@
 {
-  "versionName": "1.1.1",
-  "versionCode": 3,
+  "versionName": "1.1.2",
+  "versionCode": 4,
   "url": "Beetle.dmg",
-  "sha256": "8cc60b22a9645e344005cb8a89971d95eebb4c2e03405ac35e4b92dfa0ca895e",
+  "sha256": "f19ae0b261fc67c7a6626e984212df9efa0e8034d345c65c9720b3bf8c9f14de",
   "minOS": "14.0"
 }
