@@ -138,8 +138,8 @@ sealed interface OpenMessage {
 object OpenLinks {
     internal val ICON = Regex("^[a-z0-9-]{1,40}$")
     internal val ACTION = Regex("^[\\w-]{1,40}$")
-    private val SERVICE = Regex("^https://(?:write|calc|dm)\\.teamofsilicons\\.com/.", RegexOption.IGNORE_CASE)
-    private val BRIEFCASE = Regex("^https://(?:briefcase\\.teamofsilicons\\.com/|api\\.briefcase\\.teamofsilicons\\.com/api/v1/(?:public|paths)/).", RegexOption.IGNORE_CASE)
+    private val SERVICE = Regex("^https://(?:(?:backend|api)\\.)?(?:write|calc|dm)\\.teamofsilicons\\.com/.", RegexOption.IGNORE_CASE)
+    private val BRIEFCASE = Regex("^https://(?:briefcase\\.teamofsilicons\\.com/|(?:(?:backend|api)\\.)briefcase\\.teamofsilicons\\.com/api/v1/(?:public|paths)/).", RegexOption.IGNORE_CASE)
     private val CALL = Regex("^https://ring\\.teamofsilicons\\.com/call\\?", RegexOption.IGNORE_CASE)
     private val FILE = Regex("^https?://[^/]+/[^?#]*\\.[a-z0-9]{1,8}(?:[?#]|$)", RegexOption.IGNORE_CASE)
     private val PAGE = Regex("\\.(?:html?|php|aspx?|jsp|cgi)(?:[?#]|$)", RegexOption.IGNORE_CASE)

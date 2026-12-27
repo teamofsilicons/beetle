@@ -87,7 +87,7 @@ enum OpenChat: Equatable {
 }
 
 enum OpenLinks {
-    private static let services: Set<String> = ["briefcase", "api.briefcase", "write", "calc", "dm", "ring"]
+    private static let services: Set<String> = ["briefcase", "api.briefcase", "backend.briefcase", "write", "backend.write", "calc", "backend.calc", "dm", "backend.dm", "ring", "backend.ring"]
     private static let pages: Set<String> = ["html", "htm", "php", "asp", "aspx", "jsp", "cgi"]
     private static let fileEnd = ChatRx("\\.([a-z0-9]{1,8})$", [.caseInsensitive])
 
@@ -101,7 +101,8 @@ enum OpenLinks {
     /// Which of the carbon's apps a link leads into (access.js), or nil for any other link.
     static func app(_ url: URL) -> String? {
         guard let host = url.host, let s = service(host) else { return nil }
-        return s == "api.briefcase" ? "briefcase" : s
+        if s == "api.briefcase" || s == "backend.briefcase" { return "briefcase" }
+        return s.replacingOccurrences(of: "backend.", with: "")
     }
 
     /// The scheme, host and port of an address, as one comparable piece.
@@ -134,7 +135,7 @@ enum OpenLinks {
     /// A link into Briefcase: these are cards even among other words.
     static func briefcase(_ url: URL) -> Bool {
         guard url.scheme?.lowercased() == "https", let host = url.host, let s = service(host) else { return false }
-        return (s == "briefcase" || s == "api.briefcase") && url.path.count > 1
+        return (s == "briefcase" || s == "api.briefcase" || s == "backend.briefcase") && url.path.count > 1
     }
 
     /// DM can supply a public-only media URL alongside a private Briefcase link. Use the link
@@ -143,7 +144,7 @@ enum OpenLinks {
         let raw = (a.link ?? a.url).trimmingCharacters(in: .whitespacesAndNewlines)
         guard let url = URL(string: raw), briefcase(url), url.user == nil, url.password == nil,
               url.port == nil || url.port == 443 else { return nil }
-        if url.host?.lowercased() == "api.briefcase.teamofsilicons.com",
+        if ["api.briefcase.teamofsilicons.com", "backend.briefcase.teamofsilicons.com"].contains(url.host?.lowercased()),
            !url.path.hasPrefix("/api/v1/paths/"), !url.path.hasPrefix("/api/v1/public/") { return nil }
         return url
     }

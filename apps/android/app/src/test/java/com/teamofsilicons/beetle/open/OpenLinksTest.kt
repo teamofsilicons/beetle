@@ -42,6 +42,7 @@ class OpenLinksTest {
         for (l in listOf(
             "https://briefcase.teamofsilicons.com/c:dev/Plans/report.pdf", "https://write.teamofsilicons.com/d/d_plan2026", "https://calc.teamofsilicons.com/s/k3j9xq2mpa7d",
             "https://dm.teamofsilicons.com/c/xyz", "https://ring.teamofsilicons.com/call?id=abc123",
+            "https://backend.briefcase.teamofsilicons.com/api/v1/public/c:dev/a.png", "https://backend.write.teamofsilicons.com/v1/d/d_plan2026", "https://backend.calc.teamofsilicons.com/v1/s/k3j9xq2mpa7d", "https://backend.dm.teamofsilicons.com/api/v1/c/xyz",
             "https://example.com/files/a.pdf", "http://example.com/a/b/data.csv?x=1", "$base/#/s/pebble", "$base/#/c/c%3Aana%3A%3Ac%3Adev",
         )) assertTrue(l, OpenLinks.opensHere(l, base))
         for (l in listOf(
@@ -56,6 +57,8 @@ class OpenLinksTest {
             assertNull(l, Apps.appOf(l))
         }
         assertFalse("present" in Apps.VIEWED)
+        assertEquals("briefcase", Apps.appOf("https://backend.briefcase.teamofsilicons.com/api/v1/public/si:scout/notes"))
+        assertEquals("dm", Apps.appOf("https://backend.dm.teamofsilicons.com/api/v1/c/xyz"))
         assertTrue(OpenLinks.opensHere("https://briefcase.teamofsilicons.com/c:dev/Talks/deck.pptx", base))
         assertTrue(OpenLinks.opensHere("https://example.com/talks/deck.pptx", base))
     }
@@ -67,8 +70,8 @@ class OpenLinksTest {
     }
 
     @Test fun `Briefcase API links with no extension still open here`() {
-        for (route in listOf("public", "paths")) {
-            val url = "https://api.briefcase.teamofsilicons.com/api/v1/$route/si:scout/notes?view=inline"
+        for (host in listOf("api.briefcase.teamofsilicons.com", "backend.briefcase.teamofsilicons.com")) for (route in listOf("public", "paths")) {
+            val url = "https://$host/api/v1/$route/si:scout/notes?view=inline"
             assertTrue(OpenLinks.opensHere(url, base))
             assertTrue(OpenLinks.briefcase(url))
         }

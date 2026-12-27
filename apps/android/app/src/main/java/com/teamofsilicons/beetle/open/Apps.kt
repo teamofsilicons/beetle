@@ -54,7 +54,7 @@ object Apps {
     fun appOf(link: String): String? {
         val host = runCatching { URI(link.trim()).host }.getOrNull()?.lowercase() ?: return null
         val site = host.removeSuffix(".teamofsilicons.com").takeIf { it != host } ?: return null
-        return site.removePrefix("api.").takeIf { it in setOf("briefcase", "write", "calc", "dm", "ring") }
+        return site.removePrefix("backend.").removePrefix("api.").takeIf { it in setOf("briefcase", "write", "calc", "dm", "ring") }
     }
 
     /** Whether [link] is to be left to its own website: the carbon said no to its app. */
