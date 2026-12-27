@@ -24,7 +24,7 @@ public static partial class OpenLinks
     private static string? Service(Uri u) => u.Host.ToLowerInvariant() is var h && h.EndsWith(Site, StringComparison.Ordinal) && Services.Contains(h[..^Site.Length]) ? h[..^Site.Length] : null;
 
     /// <summary>Which of the carbon's apps a link leads into; null for any other link.</summary>
-    public static string? App(string? url) => Web(url) is { } u ? Service(u) switch { "api.briefcase" or "backend.briefcase" => "briefcase", "backend.write" => "write", "backend.calc" => "calc", "backend.dm" => "dm", "backend.ring" => "ring", ("briefcase" or "write" or "calc" or "dm" or "ring") and var a => a, _ => null } : null;
+    public static string? App(string? url) => Web(url) is { } u ? Service(u) switch { "api.briefcase" or "backend.briefcase" => "briefcase", "backend.write" => "write", "backend.calc" => "calc", "backend.dm" => "dm", "backend.ring" => "ring", ("briefcase" or "write" or "calc") and var a => a, _ => null } : null;
 
     /// <summary>Worth asking Beetle about: one of the services, a chat of this Beetle, or a file on the web.</summary>
     public static bool Wants(string? url, string beetle)
