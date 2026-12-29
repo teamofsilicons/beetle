@@ -20,7 +20,7 @@ struct PhoneToolsScreen: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 0) {
-                Text("Your silicons can use this \(PhoneWords.device): notify you, ask you things you answer with a tap, and remind you by place, time or Wi-Fi. \(PhoneWords.asksFirst(state.caps))")
+                Text("Your silicons can use this \(PhoneWords.device): notify you, ask you things you answer with a tap, and remind you by place, time or Wi-Fi. \(state.chooses ? "Choose below what each may do. What you have not chosen yet, a silicon asks for first." : PhoneWords.asksFirst(state.caps))")
                     .type(Txt.small).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 4).padding(.top, 14)
                 if let me {
                     Card {
@@ -257,21 +257,33 @@ private struct PhoneCapSheet: View {
                 Text(cap.label).type(Txt.title).padding(.horizontal, 20)
                 if !cap.about.isBlank { Text(cap.about).type(Txt.small).padding(.horizontal, 20).padding(.top, 4) }
                 if let limit = PhoneWords.limits(cap.id) { Text(limit).type(Txt.small).padding(.horizontal, 20).padding(.top, 4) }
-                PhoneSegmented(options: phoneModes, picked: cap.mode, stretch: true) { mode in
-                    Task { await phone.setMode(cap.id, mode) }
-                    if mode == "all" { phone.setup.run([cap.id]) }
+                if !phone.state.chooses {
+                    PhoneSegmented(options: phoneModes, picked: cap.mode, stretch: true) { mode in
+                        Task { await phone.setMode(cap.id, mode) }
+                        if mode == "all" { phone.setup.run([cap.id]) }
+                    }
+                    .padding(.horizontal, 20).padding(.top, 14)
+                    Text(PhoneWords.modeWords(cap.mode)).type(Txt.tiny).padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 10)
+                } else if cap.mode == "off" {
+                    // Turned off for all of them before there was a choice for each.
+                    Text("It’s off for every silicon.").type(Txt.small).padding(.horizontal, 20).padding(.top, 14)
+                    Btn("Turn it on", look: .secondary, stretch: true) { Feel.tap(); Task { await phone.setMode(cap.id, "list") } }.padding(.horizontal, 20).padding(.top, 10)
                 }
-                .padding(.horizontal, 20).padding(.top, 14)
-                Text(PhoneWords.modeWords(cap.mode)).type(Txt.tiny).padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 10)
                 if cap.mode != "off" {
                     ForEach(Array(phone.state.silicons.enumerated()), id: \.element.handle) { i, s in
-                        // Open to everyone, a silicon is in unless it is blocked: asking first means nothing then.
-                        PhoneAccessRow(title: s.name.isBlank ? s.handle : s.name, divider: i < phone.state.silicons.count - 1,
-                                       options: PhoneWords.marks(mode: cap.mode), picked: PhoneWords.picked(mode: cap.mode, mark: s.access[cap.id]),
-                                       onPick: { v in
-                                           Task { await phone.setAccess(s.handle, cap.id, PhoneWords.mark(mode: cap.mode, picked: v)) }
-                                           if v == "yes" { phone.setup.run([cap.id]) }
-                                       }, leading: { Avatar(s.who, size: 34) })
+                        let name = s.name.isBlank ? s.handle : s.name, divider = i < phone.state.silicons.count - 1
+                        if phone.state.chooses {
+                            PhoneChoiceRow(title: name, choice: s.choices?[cap.id], options: PhoneWords.choices(cap.id), divider: divider,
+                                           onPick: { choose(s.handle, cap.id, $0) }, leading: { Avatar(s.who, size: 34) })
+                        } else {
+                            // Open to everyone, a silicon is in unless it is blocked: asking first means nothing then.
+                            PhoneAccessRow(title: name, divider: divider,
+                                           options: PhoneWords.marks(mode: cap.mode), picked: PhoneWords.picked(mode: cap.mode, mark: s.access[cap.id]),
+                                           onPick: { v in
+                                               Task { await phone.setAccess(s.handle, cap.id, PhoneWords.mark(mode: cap.mode, picked: v)) }
+                                               if v == "yes" { phone.setup.run([cap.id]) }
+                                           }, leading: { Avatar(s.who, size: 34) })
+                        }
                     }
                     if cap.id == "photos", phone.can.parts["photos"] == "on" { PhonePhotosChoice() }
                     // iOS says no for now, though a silicon was let in: the way to turn it on.
@@ -297,18 +309,82 @@ struct PhoneSiliconAccessSheet: View {
             VStack(alignment: .leading, spacing: 0) {
                 Text("Phone tools").type(Txt.title).padding(.horizontal, 20).padding(.bottom, 8)
                 ForEach(Array(phone.state.caps.filter { !$0.hereOnly }.enumerated()), id: \.element.id) { i, cap in
+                    if phone.state.chooses {
+                        PhoneChoiceRow(title: cap.label, detail: cap.mode == "off" ? "Off for every silicon" : nil, choice: s.choices?[cap.id], options: PhoneWords.choices(cap.id),
+                                       divider: i < phone.state.caps.filter { !$0.hereOnly }.count - 1, onPick: { choose(s.handle, cap.id, $0) }, leading: { PhIcon(phoneCapIcon(cap.id), size: 20, tint: Ui.secondary) })
+                    } else {
                     PhoneAccessRow(title: cap.label, detail: cap.mode == "off" ? "Off for everyone" : cap.mode == "all" ? "Open to everyone" : nil,
                                    divider: i < phone.state.caps.filter { !$0.hereOnly }.count - 1, options: PhoneWords.marks(mode: cap.mode), picked: PhoneWords.picked(mode: cap.mode, mark: s.access[cap.id]),
                                    onPick: { v in
                                        Task { await phone.setAccess(s.handle, cap.id, PhoneWords.mark(mode: cap.mode, picked: v)) }
                                        if v == "yes" && cap.mode != "off" { phone.setup.run([cap.id]) }
                                    }, leading: { PhIcon(phoneCapIcon(cap.id), size: 20, tint: Ui.secondary) })
+                    }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .task { if phone.state.caps.isEmpty { await phone.sync() } }
         }
     }
+}
+
+/// The carbon chose what a silicon may do with a part of this phone. Let in, iOS's own steps follow.
+@MainActor
+private func choose(_ handle: String, _ cap: String, _ choice: String) {
+    Feel.tick()
+    Task { await Beetle.phone.setChoice(handle, cap, choice) }
+    if PhoneWords.lets(choice) { Beetle.phone.setup.run([cap]) }
+}
+
+/// A row with one menu at its end: always allow, ask each time, deny. `elsewhere` names the computer on
+/// which all but Deny is chosen.
+struct PhoneChoiceRow<Leading: View>: View {
+    var title: String
+    var detail: String?
+    var choice: String?
+    var options: [String]
+    var elsewhere: String?
+    var divider = true
+    var onPick: (String) -> Void
+    @ViewBuilder var leading: () -> Leading
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                leading()
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title).type(Txt.body)
+                    if let detail, !detail.isBlank { Text(detail).type(Txt.small) }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Menu {
+                    if let elsewhere {
+                        Section("Choose this on \(elsewhere)") { ForEach(options.filter { $0 != "deny" }, id: \.self) { item($0).disabled(true) } }
+                        item("deny")
+                    } else { ForEach(options, id: \.self) { item($0) } }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(PhoneWords.choice(choice)).type(Txt.label.color(ink)).lineLimit(1)
+                        PhIcon(Ph.caretDown, size: 14, tint: ink)
+                    }
+                    .padding(.vertical, 8).contentShape(Rectangle())
+                }
+                .fixedSize()
+                .accessibilityLabel("\(title): \(PhoneWords.choice(choice))")
+            }
+            .padding(.horizontal, 20).padding(.vertical, 6)
+            .frame(minHeight: 52)
+            if divider { Ui.borderSubtle.frame(height: 1).padding(.leading, 20) }
+        }
+    }
+
+    private func item(_ option: String) -> some View {
+        Button { if option != choice { onPick(option) } } label: {
+            if option == choice { Label(PhoneWords.choice(option), systemImage: "checkmark") } else { Text(PhoneWords.choice(option)) }
+        }
+    }
+
+    private var ink: Color { choice == "deny" ? Ui.danger : choice == nil ? Ui.textMuted : Ui.accent }
 }
 
 /// A row with a choice at its end. Where the row is too narrow for both (a small phone, a folded

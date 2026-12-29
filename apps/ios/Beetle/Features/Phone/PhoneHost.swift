@@ -7,6 +7,8 @@ private enum PhoneFront: Identifiable, Hashable {
     case step(PhoneStep)
     /// What a notification's tap brought up: a question, an alarm or timer, a widget to add.
     case offer(InboxItem)
+    /// A silicon wants to use a part of the phone now.
+    case permit(InboxItem)
     /// A silicon asks to use parts of the phone.
     case request(AccessRequest)
     /// Parts allowed somewhere else that this phone still has off.
@@ -18,6 +20,7 @@ private enum PhoneFront: Identifiable, Hashable {
         switch self {
         case .step(let s): return "step:" + s.rawValue
         case .offer(let i): return "offer:" + i.id
+        case .permit(let p): return "permit:" + p.id
         case .request(let q): return "request:" + q.id
         case .owed(let o): return o.id
         case .command(let w): return "command:" + w.id
@@ -45,6 +48,7 @@ struct PhoneHost: ViewModifier {
         if phone.setup.running || phone.camera != nil { return nil }
         // Someone waits at the other end of this one: before what can wait.
         if let w = computers.asking { return .command(w) }
+        if let p = phone.permits.first { return .permit(p) }
         if let q = phone.state.requests.first(where: { !aside.contains($0.id) && $0.id != phone.answering }) { return .request(q) }
         if let o = phone.owed, !PhoneWords.lacking(o.caps, phone.can).isEmpty { return .owed(o) }
         return nil
@@ -60,6 +64,7 @@ struct PhoneHost: ViewModifier {
                     switch item {
                     case .step(let step): stepSheet(step)
                     case .offer(let item): PhoneOfferSheet(item: item)
+                    case .permit(let p): PhonePermitSheet(item: p)
                     case .request(let q): requestSheet(q)
                     case .owed(let o): owedSheet(o)
                     case .command(let w): ComputerAskSheet(work: w)
@@ -75,11 +80,15 @@ struct PhoneHost: ViewModifier {
     /// Swiped away is "Not now".
     private func swiped(_ was: PhoneFront) {
         shown.front = nil
+        // It went by itself (answered, or something else came up in its place): that is no answer.
+        guard front?.id == was.id else { return }
         switch was {
         case .step: phone.setup.no()
         case .offer(let item):
             phone.offer = nil
             if item.kind == "ask" || item.kind == "alarm" { Task { await phone.answer(item.id, choice: nil, dismissed: true) } }
+        // This one thing only: nothing is chosen by it.
+        case .permit(let p): Task { await phone.answer(permit: p, "no") }
         // Swiped away where it can't be allowed anyway: it still waits at the computer.
         case .request(let q): if q.onlyThere.isEmpty { answer(q, "later") } else { aside.append(q.id) }
         case .owed: phone.notNow()
@@ -109,11 +118,12 @@ struct PhoneHost: ViewModifier {
 
     private func answer(_ q: AccessRequest, _ a: String) {
         if busy == q.id { aside.append(q.id); return }
-        if a == "allow" { busy = q.id } else { aside.append(q.id) }
+        let yes = PhoneWords.isYes(a)
+        if yes { busy = q.id } else { aside.append(q.id) }
         Task {
-            let caps = await phone.answerRequest(q.id, a, parts: q.caps) { said in if a == "allow" { Toast.show(said) } }
+            let caps = await phone.answerRequest(q.id, a, parts: q.caps) { said in if yes { Toast.show(said) } }
             if busy == q.id { busy = nil }
-            if a == "allow" {
+            if yes {
                 if caps == nil { aside.append(q.id) } else { Feel.success() }
                 if let caps, !caps.isEmpty { phone.setup.run(caps) }
             }
@@ -132,18 +142,57 @@ struct PhoneHost: ViewModifier {
                 // Only the computer itself can allow it: said plainly, with no button that would fail.
                 Text("To allow it, open Beetle on \(there).").type(Txt.body.color(Ui.secondary)).multilineTextAlignment(.center).padding(.top, 8)
                 Btn("OK", look: .primary, big: true, stretch: true) { Feel.tap(); aside.append(q.id) }.padding(.top, 20)
+            } else if phone.state.chooses {
+                Btn("Always allow", look: .accent, busy: busy == q.id, big: true, stretch: true) { answer(q, "always") }.padding(.top, 20)
+                if q.caps != ["notify"] { Btn("Ask each time", look: .secondary, big: true, stretch: true) { answer(q, "each") }.padding(.top, 8) }
+                Btn("Deny", look: .danger, big: true, stretch: true) { answer(q, "deny") }.padding(.top, 8)
             } else {
                 Btn("Allow", look: .accent, busy: busy == q.id, big: true, stretch: true) { answer(q, "allow") }.padding(.top, 20)
                 Btn("Not now", look: .ghost, stretch: true) { Feel.tap(); answer(q, "later") }.padding(.top, 6)
             }
-            Button { answer(q, "never") } label: {
-                Text("Don’t ask again").type(Txt.small).padding(.horizontal, 12).padding(.vertical, 8)
+            if !phone.state.chooses || there != nil {
+                Button { answer(q, phone.state.chooses ? "deny" : "never") } label: {
+                    Text(phone.state.chooses ? "Deny" : "Don’t ask again").type(Txt.small).padding(.horizontal, 12).padding(.vertical, 8)
+                }
+                .buttonStyle(RowPress())
             }
-            .buttonStyle(RowPress())
         }
         .padding(.horizontal, 24).padding(.vertical, 8)
         // Asked here, on screen, so not in a notification as well.
         .modifier(WhenSeen { Beetle.notifier.cancel(q.id); Feel.ting() })
+    }
+}
+
+/// What a silicon wants to do with a part of the phone now: who, what exactly and why, and the answers.
+/// Nothing chosen yet, they are the choice itself.
+private struct PhonePermitSheet: View {
+    var item: InboxItem
+    private var phone: Phone { Beetle.phone }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if let who = item.silicon { Avatar(who, size: 56) } else { PhIcon(phoneCapIcon(item.part), size: 40, tint: Ui.accent) }
+            Text(item.title).type(Txt.title).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true).padding(.top, 14)
+            // Long ones scroll: nothing is allowed that could not be read.
+            if !item.text.isBlank {
+                ViewThatFits(in: .vertical) { words; ScrollView { words } }.frame(maxHeight: 280).padding(.top, 8)
+            }
+            VStack(spacing: 8) {
+                ForEach(Array(PhoneWords.answers(item.part, item.choice).enumerated()), id: \.element.answer) { i, a in
+                    Btn(a.label, look: i == 0 ? .accent : a.answer == "deny" ? .danger : .secondary, big: true, stretch: true) {
+                        Feel.tap()
+                        Task { await phone.answer(permit: item, a.answer) }
+                    }
+                }
+            }
+            .padding(.top, 20)
+        }
+        .padding(.horizontal, 24).padding(.vertical, 8)
+        .modifier(WhenSeen { Beetle.notifier.cancel(item.id); Feel.ting() })
+    }
+
+    private var words: some View {
+        Text(item.text).type(Txt.body.color(Ui.secondary)).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity)
     }
 }
 

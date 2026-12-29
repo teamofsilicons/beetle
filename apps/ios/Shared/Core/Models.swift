@@ -936,14 +936,24 @@ struct PhoneSilicon: Hashable, Sendable, Identifiable {
     var allowed = true
     /// Part by part (notify, location…): "yes" (on the allow list), "no" (blocked), "ask" (neither: it has to ask).
     var access: [String: String] = [:]
+    /// What was chosen for it on this device: "always", "ask", "folders" or "deny". A part that is not here
+    /// was not chosen yet. Nil from a Beetle that knows no choices.
+    var choices: [String: String]?
 
     init(_ j: JSON) {
+        choices = j["choices"].object?.compactMapValues(\.string)
         handle = j.s("handle"); id = j.s("id"); name = j.s("name"); uuid = j.so("uuid"); seed = j.so("seed"); pfp = j.so("pfp")
         allowed = j["allowed"].boolOrNil ?? true
         access = (j["access"].object ?? [:]).compactMapValues { $0.string }
     }
 
     var who: Who { Who(id: id, name: name, pfp: pfp, kind: "silicon", uuid: uuid, seed: seed) }
+
+    /// Whether it may use a part of this phone at all, asked each time or not.
+    func may(_ cap: PhoneCap) -> Bool {
+        guard let choices else { return PhoneWords.may(mode: cap.mode, mark: access[cap.id]) }
+        return cap.mode != "off" && PhoneWords.lets(choices[cap.id])
+    }
 }
 
 /// A part of the phone silicons may be let into: notify, location, bluetooth, wifi, triggers, widgets.
@@ -1078,6 +1088,8 @@ struct PhoneDevice: Hashable, Sendable, Identifiable {
     var access: [String: [String: String]] = [:]
     /// Silicon by silicon, how each part of it stands on this device, all said and done. Nil from an older Beetle.
     var marks: [String: [String: String]]?
+    /// Silicon by silicon, what was chosen for each part on this device. Nil from a Beetle that knows no choices.
+    var choices: [String: [String: String]]?
     /// A command waiting for a tap may be answered on a phone too (chosen at the computer).
     var phoneAsks = false
 
@@ -1086,6 +1098,7 @@ struct PhoneDevice: Hashable, Sendable, Identifiable {
         seenAt = j.so("seen_at"); caps = (j["caps"].object ?? [:]).mapValues { $0.string ?? "" }
         access = (j["access"].object ?? [:]).mapValues { ($0.object ?? [:]).compactMapValues(\.string) }
         marks = j["marks"].object?.mapValues { ($0.object ?? [:]).compactMapValues(\.string) }
+        choices = j["choices"].object?.mapValues { ($0.object ?? [:]).compactMapValues(\.string) }
         phoneAsks = j.b("phone_asks")
     }
 }
@@ -1121,6 +1134,9 @@ struct PhoneState: Sendable {
         spots = (j["spots"].object ?? [:]).compactMapValues { $0.string }
     }
 
+    /// Beetle knows the choices: always allow, ask each time, deny.
+    var chooses: Bool { silicons.contains { $0.choices != nil } }
+
     /// The parts by name and mode, whichever device has them.
     var parts: [PhoneCap] { allCaps.isEmpty ? caps : allCaps }
 
@@ -1130,7 +1146,9 @@ struct PhoneState: Sendable {
         let modes = Dictionary(parts.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         return silicons.compactMap { s in
             let on: [String]
-            if let marks = d.marks {
+            if let choices = d.choices {
+                on = d.caps.keys.filter { modes[$0]?.mode != "off" && PhoneWords.lets(choices[s.handle]?[$0]) }
+            } else if let marks = d.marks {
                 on = d.caps.keys.filter { id in
                     let mark = marks[s.handle]?[id], cap = modes[id]
                     // What only the computer itself can allow is never open to all of them.
@@ -1161,7 +1179,7 @@ struct ClockOffer: Hashable, Sendable {
 /// Something a silicon sent this phone. `kind`: notify, locate, ask (a question: `options` as buttons),
 /// photo (a photo of `title`), alarm, widget (a new `widget` to put on the home screen), access (a
 /// silicon asks for `caps`; `id` is the request's), setup (`caps` were allowed and may still be off
-/// in this phone's settings).
+/// in this phone's settings), permit (it wants to use `part` now, and the carbon says whether it may).
 struct InboxItem: Hashable, Sendable, Identifiable {
     var seq = 0
     var id = ""
@@ -1187,8 +1205,11 @@ struct InboxItem: Hashable, Sendable, Identifiable {
     var part = ""
     var action = ""
     var args: JSON = .null
+    /// For a permit: what was chosen for the part before ("ask"), or nil when nothing was yet.
+    var choice: String?
 
     init(_ j: JSON) {
+        choice = j.so("choice")
         let a = j["action"].isObject ? j["action"] : j
         part = a.s("part"); action = a.s("action"); args = a["args"]
         seq = j.i("seq"); id = j.s("id"); kind = j.s("kind"); silicon = j.opt("silicon", Who.init); handle = j.so("handle")

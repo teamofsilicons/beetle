@@ -7,6 +7,8 @@ struct PhoneDeviceScreen: View {
     private var phone = Beetle.phone
     private var computers = Computers.shared
     @State private var stopping = false
+    /// The silicon whose choices on this computer are open.
+    @State private var choosing: PhoneSilicon?
 
     init(id: String) { self.id = id }
 
@@ -37,6 +39,7 @@ struct PhoneDeviceScreen: View {
         .navigationTitle(device?.name ?? "Device")
         .navigationBarTitleDisplayMode(.inline)
         .task { await phone.sync(); await computers.load() }
+        .beetleSheet(item: $choosing) { ComputerChoicesSheet(device: id, handle: $0.handle) }
     }
 
     @ViewBuilder private func computer(_ d: PhoneDevice) -> some View {
@@ -50,6 +53,26 @@ struct PhoneDeviceScreen: View {
             }
             .padding(.top, 10)
         }
+        if d.choices != nil { choices(d) } else { allowed(d) }
+    }
+
+    /// Each silicon, and what it may use there; a tap opens its choices.
+    private func choices(_ d: PhoneDevice) -> some View {
+        let on = Dictionary(phone.state.allowed(on: d).map { ($0.silicon.handle, $0.parts) }, uniquingKeysWith: { a, _ in a }), all = phone.state.silicons
+        return VStack(spacing: 0) {
+            SectionLabel("What your silicons may use")
+            Card {
+                if all.isEmpty { ListRow("No silicons yet", detail: "Your own silicons show here", icon: Ph.robot, divider: false) }
+                ForEach(Array(all.enumerated()), id: \.element.handle) { i, s in
+                    ListRow(s.name.isBlank ? s.handle : s.name, detail: on[s.handle].map { PhoneWords.capWords($0, phone.state.parts) } ?? "Nothing yet", chevron: true, divider: i < all.count - 1,
+                            action: { Feel.tap(); choosing = s }, leading: { Avatar(s.who, size: 34) })
+                }
+            }
+        }
+    }
+
+    /// From a Beetle that knows no choices: who was allowed what, to take back.
+    @ViewBuilder private func allowed(_ d: PhoneDevice) -> some View {
         let allowed = phone.state.allowed(on: d), names = phone.state.parts
         SectionLabel("Allowed on it")
         Card {
@@ -70,6 +93,30 @@ struct PhoneDeviceScreen: View {
     private func take(_ s: PhoneSilicon, _ caps: [String], _ d: PhoneDevice) {
         Feel.tick()
         Task { await phone.takeBack(s.handle, caps, on: d.id); await computers.load() }
+    }
+}
+
+/// What one silicon may do with each part of a computer. Only Deny can be chosen from here.
+private struct ComputerChoicesSheet: View {
+    var device: String
+    var handle: String
+    private var phone: Phone { Beetle.phone }
+
+    var body: some View {
+        if let d = phone.state.devices.first(where: { $0.id == device }), let s = phone.state.silicons.first(where: { $0.handle == handle }) {
+            let parts = PhoneWords.ordered(d.caps.keys.sorted())
+            VStack(alignment: .leading, spacing: 0) {
+                Text("\(s.name.isBlank ? s.handle : s.name) on \(d.name)").type(Txt.title).padding(.horizontal, 20)
+                Text("You can deny a part from here. Anything else you choose on \(d.name).").type(Txt.small).padding(.horizontal, 20).padding(.top, 4).padding(.bottom, 8)
+                ForEach(Array(parts.enumerated()), id: \.element) { i, cap in
+                    PhoneChoiceRow(title: PhoneWords.label(cap, phone.state.parts), detail: phone.state.parts.contains { $0.id == cap && $0.mode == "off" } ? "Off for every silicon" : nil,
+                                   choice: d.choices?[handle]?[cap], options: PhoneWords.choices(cap, computer: true), elsewhere: d.name, divider: i < parts.count - 1,
+                                   onPick: { v in Feel.tick(); Task { await phone.setChoice(handle, cap, v, on: d.id); await Computers.shared.load() } },
+                                   leading: { PhIcon(phoneCapIcon(cap), size: 20, tint: Ui.secondary) })
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 }
 
