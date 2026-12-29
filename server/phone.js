@@ -404,7 +404,8 @@ export function choiceOf(r, handle, cap) {
 const choicesOf = (r, handle) => Object.fromEntries(capsOf(r).map((c) => [c.id, choiceOf(r, handle, c.id)]));
 // Whether a device's app knows of choices, and whether it is a phone, which then asks before each thing.
 export const knowsChoices = (d) => d?.can?.choices === true;
-const canPermit = (d) => knowsChoices(d) && !isComputer(d);
+// A computer says so for itself (`can.permits`): it asks about the parts that phones have too. What only it may allow, it asks about with the job.
+const canPermit = (d) => knowsChoices(d) && (!isComputer(d) || d.can?.permits === true);
 
 export function may(r, handle, cap) {
   if (closedTo(r, handle, cap) || !eligible(r, specFor(r, handle))) return false;
@@ -534,7 +535,7 @@ export function stateFor(carbon, session = null, deviceId = null) {
       return { ...sourceOf(all, key), access: d.access || {},
         // How each silicon stands with each part on this very device, all said and done.
         marks: Object.fromEntries([...mine.keys()].map((h) => [h, Object.fromEntries(capsOf(view).map((c) => [c.id, markOf(view, h, c.id)]))])),
-        choices: Object.fromEntries([...mine.keys()].map((h) => [h, choicesOf(view, h)])), knows_choices: knowsChoices(d),
+        choices: Object.fromEntries([...mine.keys()].map((h) => [h, choicesOf(view, h)])), knows_choices: knowsChoices(d), can_ask: canPermit(d),
         platform: d.platform, computer: isComputer(d), this: key === id,
         off: d.off === true, online: onlineNow(carbon, key), seen_at: d.seen_at, battery: d.battery ?? null, charging: d.charging ?? null,
         // What this device has, and for each part whether the system lets the app: on, ask (it was
@@ -614,7 +615,7 @@ function computerOf(body, can, signals) {
     app: clip(body.app, 20),
     app_code: Number.isSafeInteger(body.app_code) && body.app_code > 0 ? body.app_code : null,
     tz: signals?.tz ?? SIGNALS.tz(body.tz),
-    can: Object.fromEntries(CAP_IDS.filter((c) => Object.hasOwn(can, c)).map((c) => [c, c === 'location' ? (['off', 'foreground', 'always'].includes(can[c]) ? can[c] : 'off') : answerOf(can[c])]).filter(([, v]) => v !== null).concat(can.choices === true ? [['choices', true]] : [])),
+    can: Object.fromEntries(CAP_IDS.filter((c) => Object.hasOwn(can, c)).map((c) => [c, c === 'location' ? (['off', 'foreground', 'always'].includes(can[c]) ? can[c] : 'off') : answerOf(can[c])]).filter(([, v]) => v !== null).concat(can.choices === true ? [['choices', true], ...(can.permits === true ? [['permits', true]] : [])] : [])),
     wifi: can.wifi === true ? clip(body.wifi, 60) || null : null,
     battery: num(body.battery, 0, 1) ?? signals?.battery ?? null,
     charging: flag(body.charging) ?? signals?.charging ?? null,
@@ -650,7 +651,7 @@ function device(body) {
     app_code: Number.isSafeInteger(body.app_code) && body.app_code > 0 ? body.app_code : null,
     tz: typeof body.tz === 'string' && body.tz.length < 64 && validZone(body.tz) ? body.tz : null,
     can: { notify: can.notify === true, location: ['off', 'foreground', 'always'].includes(can.location) ? can.location : 'off', exact_alarms: can.exact_alarms === true, places: can.places !== false, bluetooth: can.bluetooth === true, wifi: can.wifi === true, ...(ios ? { live: can.live === true } : {}),
-      ...Object.fromEntries(CAP_IDS.filter((c) => isNew(c) && !COMPUTER_ONLY.has(c) && Object.hasOwn(can, c)).map((c) => [c, answerOf(can[c])]).filter(([, v]) => v !== null)), ...(can.choices === true ? { choices: true } : {}) },
+      ...Object.fromEntries(CAP_IDS.filter((c) => isNew(c) && !COMPUTER_ONLY.has(c) && Object.hasOwn(can, c)).map((c) => [c, answerOf(can[c])]).filter(([, v]) => v !== null)), ...(can.choices === true ? { choices: true, ...(can.permits === true ? { permits: true } : {}) } : {}) },
     // The Wi-Fi network it is on, only while it lets Beetle see that.
     wifi: can.wifi === true ? clip(body.wifi, 60) || null : null,
     battery: num(body.battery, 0, 1) ?? signals?.battery ?? null,
@@ -917,10 +918,10 @@ function choicesFrom(v) {
   const of = (x) => Object.keys(v).filter((c) => v[c] === x);
   return { changes: Object.fromEntries(Object.entries(v).map(([c, x]) => [c, x === 'deny' ? 'no' : x === null ? 'ask' : 'yes'])), levels: { ...levelFor(of('always'), 'always'), ...levelFor(of('ask'), 'ask') } };
 }
-// A phone whose app is from before there were choices would do it unasked.
+// A device whose app can't ask before each thing would do it unasked.
 function needsAsker(r, target, caps) {
   const d = target ? deviceFor(r, target)?.[1] : null;
-  if (d && !isComputer(d) && !knowsChoices(d) && caps.length) throw new HttpError(409, 'old_app', `Beetle on ${d.name} can’t ask each time yet.`, 'Update the app there first.');
+  if (d && !canPermit(d) && caps.some((c) => !onlyThere(d, c))) throw new HttpError(409, 'old_app', `Beetle on ${d.name} can’t ask each time yet.`, 'Update the app there first.');
 }
 
 // Only a computer's own app, with the sign-in it registered with, speaks for that computer. Its id

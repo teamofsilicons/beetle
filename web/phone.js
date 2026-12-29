@@ -103,10 +103,10 @@ function capLine(cap, { picked = null, note = '' } = {}) {
   return h('li', {}, h('label', { class: 'cap-line' }, kids, h('span', { class: 'switch' }, h('input', { type: 'checkbox', checked: true, 'aria-label': c.label, onchange: (e) => { if (e.target.checked) picked.add(cap); else picked.delete(cap); } }), h('i', {}))));
 }
 
-// Whether the phones it is about can ask each time, for something that can be asked about.
+// Whether the devices it is about can ask each time, for something that can be asked about.
 export function canAsk(q) {
-  const on = now.devices.filter((d) => !d.computer && (!q.source || d.id === q.source.id));
-  return on.some((d) => d.knows_choices) && q.caps.some((c) => c !== 'notify' && !q.only_there.includes(c));
+  const on = now.devices.filter((d) => !q.source || d.id === q.source.id);
+  return on.some((d) => d.can_ask) && q.caps.some((c) => c !== 'notify' && !q.only_there.includes(c));
 }
 
 // The same answers from Devices.

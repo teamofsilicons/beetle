@@ -27,6 +27,9 @@ alone. From anywhere else `always` and `ask` are refused with `only_on_computer`
 
 **A computer** is handed `job` and `terminal.open` with `choice`, and `needs: "ask"` where it must ask first.
 
+For the parts that phones have too (notifications, Wi-Fi, installed apps, triggers), a computer is asked like a phone if it
+also sends `can.permits: true`. Without it `ask` is refused for them (`old_app`), because nobody would be asked.
+
 **A phone** finds `{ kind: "permit", id, part, choice, silicon, handle, title, text }` in its inbox before anything is done
 with a part that is `ask` or `null`. It answers `POST /api/phone/permits/:id` `{ answer, from }`:
 

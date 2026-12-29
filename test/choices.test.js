@@ -380,3 +380,19 @@ test('everything off on a device wins over every choice, and leaves them as they
   assert.equal(mac.of('job').filter((j) => j.silicon.id === scout.id).length, 0);
   await off(true, MAC_APP, MAC);
 });
+
+test('a computer that can ask (can.permits) is asked about the parts that phones have too; another one is not set to it', async () => {
+  const target = ref(MAC_APP, MAC);
+  const rule = () => silicon(scout, 'POST', `/phone/rules${at(MAC_APP, MAC)}`, { when: { kind: 'time', at: '09:00' }, label: 'Morning', wait: 5 });
+  await fails(choose(MAC_APP, MAC, target, { triggers: 'ask' }), 409, 'old_app');
+  await call(MAC_APP, 'PUT', `/api/phone/devices/${MAC}`, { platform: 'macos', name: 'MacBook Pro', home: '/Users/dev', phone_asks: true, conditions: ['time', 'all', 'any', 'not'], can: { ...MAC_CAN, triggers: true, choices: true, permits: true } });
+  const got = await choose(MAC_APP, MAC, target, { triggers: 'ask' });
+  assert.deepEqual([got.devices.find((d) => d.this).can_ask, choice('triggers', MAC_APP, MAC)], [true, 'ask']);
+  const p = rule();
+  await soon();
+  const [item] = permits(MAC_APP, MAC);
+  assert.deepEqual([item.part, item.choice, item.target, permits().length], ['triggers', 'ask', target, 0]);
+  await fails(reply(item, 'once'), 404);
+  await reply(item, 'once', MAC_APP, MAC);
+  assert.ok((await p).rule?.id || (await p).id);
+});

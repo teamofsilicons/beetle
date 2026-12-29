@@ -198,7 +198,7 @@ function partRow(d, c) {
     : phone.state().silicons.map((s) => {
       const level = levelWords(d, s, c.id);
       const elsewhere = `Choose this on ${d.name}`;
-      const closed = there ? { always: elsewhere, ask: elsewhere } : d.computer ? { ask: `${d.name} can’t ask each time for this` } : d.knows_choices ? {} : { ask: `Update Beetle on ${d.name} first` };
+      const closed = there ? { always: elsewhere, ask: elsewhere } : d.can_ask ? {} : { ask: `Update Beetle on ${d.name} first` };
       return h('li', { class: 'access-row' }, face(s), h('span', { class: 'grow' }, s.name, level ? [h('br'), h('small', {}, level)] : null),
         phone.menu(choiceFor(s, c.id, d), (v) => phone.change(`/api/phone/access/silicons/${enc(s.handle)}`, { choices: { [c.id]: v }, target: d.id }), { closed, options: c.id === 'notify' ? ['always', 'deny'] : undefined, disabled: s.access[c.id] === 'no', label: `${s.name}: ${c.label}`, why: 'Denied on every device. Change it in “All devices at once”.' }));
     });
@@ -224,7 +224,7 @@ function rulesOn(d) {
 const MODES = [['list', 'Allow list'], ['all', 'Everyone'], ['off', 'Off']];
 function everyPage() {
   const { caps, silicons, devices } = phone.state();
-  const canAsk = devices.some((d) => !d.computer && d.knows_choices);
+  const canAsk = devices.some((d) => d.can_ask);
   return ['All devices', { label: 'Devices', view: { name: 'list' } }, [
     h('p', { class: 'dev-note' }, 'What you change here applies on every device. “Everyone” includes silicons of other people.'),
     h('div', { class: 'dev-rows' }, caps.filter((c) => !c.here_only).map((c) => {
