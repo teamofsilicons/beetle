@@ -80,6 +80,8 @@ struct PhoneHost: ViewModifier {
     /// Swiped away is "Not now".
     private func swiped(_ was: PhoneFront) {
         shown.front = nil
+        // It went by itself (answered, or something else came up in its place): that is no answer.
+        guard front?.id == was.id else { return }
         switch was {
         case .step: phone.setup.no()
         case .offer(let item):

@@ -113,6 +113,25 @@ final class ChoicesTests: XCTestCase {
         }
     }
 
+    /// A sheet that goes because something else takes its place says nothing for the carbon.
+    func testAPermitThatMakesWayIsNotRefused() async throws {
+        try await with({ a in
+            if a.path.hasPrefix("/api/me") { return (200, #"{"account":{"id":"c:dev","display_name":"Dev","kind":"carbon"}}"#) }
+            return a.path.hasPrefix("/api/phone/permits") ? (200, self.stateText) : (404, "{}")
+        }) { server, phone in
+            let end = Date().addingTimeInterval(20)
+            while Beetle.repo.me == nil, Date() < end { try await Task.sleep(for: .milliseconds(100)) }
+            XCTAssertNotNil(Beetle.repo.me)
+            phone.ask(permit(nil))
+            try await Task.sleep(for: .seconds(2))
+            phone.forget()
+            phone.ask(InboxItem(.of(["id": "pm-2", "seq": 6, "kind": "permit", "part": "clipboard", "title": "Another"])))
+            try await Task.sleep(for: .seconds(2))
+            XCTAssertEqual(phone.permits.map(\.id), ["pm-2"])
+            XCTAssertEqual(server.asked.filter { $0.path.hasPrefix("/api/phone/permits") }.map(\.path), [])
+        }
+    }
+
     func testAChoiceNamesThisDeviceAndTheOneItIsFor() async throws {
         try await with({ a in a.path.hasPrefix("/api/phone") ? (200, self.stateText) : (404, "{}") }) { server, phone in
             await phone.sync()
