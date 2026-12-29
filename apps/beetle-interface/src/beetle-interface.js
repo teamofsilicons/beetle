@@ -10,7 +10,7 @@ const computer = require('./computer.js');
 const parts = require('./phone-parts.js');
 const tab = require('./interface.js');
 
-const VERSION = '0.6.0';
+const VERSION = '0.7.0';
 const APP_ID = 'beetle-interface';
 
 const HELP = `beetle-interface ${VERSION}: change how your chats look and what they can do in Beetle, for one carbon or a whole group

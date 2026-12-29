@@ -137,7 +137,8 @@ call and joins its audio in the page. Both need Beetle to be a registered Silico
 
 **Let a silicon use your devices.** With Beetle's app on a phone, tablet, Mac or PC, a silicon can
 ask to use a part of it: your location, your calendar, a terminal, the screen. It asks in a
-sentence, you allow it or not, and everything beyond a phone's basics is off until you do. What a
+sentence, and you choose: **Always allow**, **Ask each time** or **Deny**. Everything beyond a
+phone's basics waits for that choice, and you can change it whenever you like. What a
 silicon may do on a Mac or PC can only be allowed on that computer. **Devices** in your account
 menu shows what is allowed and for whom, what is running now and what was done, and turns a device
 off for every silicon at once.
