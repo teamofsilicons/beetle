@@ -33,6 +33,73 @@ fun accessBody(cap: String, value: String, from: String?, here: String?, target:
 fun answerBody(answer: String, from: String, shown: List<String>?): JsonObject =
     json("answer" to answer, "from" to from, "caps" to shown?.ifEmpty { null })
 
+// ---------- always allow, ask each time, deny ----------
+
+const val ALWAYS = "always"
+const val EACH = "ask"
+const val DENY = "deny"
+
+/** The words for a choice, the same in every Beetle. */
+fun choiceWords(choice: String?): String = when (choice) {
+    ALWAYS -> "Always allow"
+    EACH -> "Ask each time"
+    DENY -> "Deny"
+    "folders" -> "Always in folders…"
+    else -> "Not chosen yet"
+}
+
+/** What can be chosen for a part. To ask is a notification itself, so for those there is no asking each time. */
+fun choicesFor(cap: String): List<String> = if (cap == "notify") listOf(ALWAYS, DENY) else listOf(ALWAYS, EACH, DENY)
+
+/** The choice as it shows: a part open to all their silicons is allowed until they choose. */
+fun choiceShown(mode: String, choice: String?): String? = choice ?: if (mode == "all") ALWAYS else null
+
+/** One choice for one silicon and one part, as Beetle takes it: always said of one device ([target], else [here]). */
+fun choiceBody(cap: String, choice: String, from: String?, here: String?, target: String?): JsonObject =
+    json("from" to from, "target" to (target ?: here), "choices" to json(cap to choice))
+
+/** The same choice in the marks from before there were three, which the rest of the app still reads. */
+fun markOf(choice: String): String = when (choice) { DENY -> "no"; ALWAYS, EACH, "folders" -> "yes"; else -> "ask" }
+
+/** [s] once [choice] was made of [cap] on this phone: at once, before Beetle answers. */
+fun choseOf(s: PhoneSilicon, cap: String, choice: String): PhoneSilicon =
+    s.copy(access = s.access + (cap to markOf(choice)), choices = s.choices.orEmpty() + (cap to choice))
+
+/** [d] once [choice] was made of [handle] and [cap] on it. */
+fun choseOn(d: Device, handle: String, cap: String, choice: String): Device =
+    saidOn(d, handle, cap, markOf(choice)).copy(choices = d.choices.orEmpty() + (handle to d.choices?.get(handle).orEmpty() + (cap to choice)))
+
+/** Who has which choice, in a line: "Always allow: Scout · Deny: Mira and Ada"; only the choice where it is the same for all. */
+fun choicesLine(all: List<Pair<String, String?>>): String {
+    val groups = listOf(ALWAYS, "folders", EACH, DENY).map { c -> c to all.filter { it.second == c }.map { it.first } }.filter { it.second.isNotEmpty() }
+    if (groups.isEmpty()) return choiceWords(null)
+    if (groups.size == 1 && groups[0].second.size == all.size) return choiceWords(groups[0].first)
+    return groups.joinToString(" · ") { (c, who) -> "${choiceWords(c)}: ${listed(if (who.size > 3) who.take(2) + "${who.size - 2} more" else who)}" }
+}
+
+/** A button under what a silicon wants now: what it says, and what Beetle is told ([yes]: this one goes ahead). */
+enum class PermitAnswer(val id: String, val words: String, val yes: Boolean) {
+    Always(ALWAYS, "Always allow", true),
+    Each("each", "Ask each time", true),
+    Deny(DENY, "Deny", false),
+    Once("once", "Allow", true),
+    No("no", "Don’t allow", false);
+
+    companion object {
+        fun of(id: String?): PermitAnswer? = entries.firstOrNull { it.id == id }
+    }
+}
+
+/** The buttons, in their order: the first time the choice itself, later Allow or not for this one. */
+fun permitAnswers(part: String?, choice: String?): List<PermitAnswer> = when {
+    choice == EACH -> listOf(PermitAnswer.Once, PermitAnswer.No, PermitAnswer.Always)
+    part == "notify" -> listOf(PermitAnswer.Always, PermitAnswer.Deny)
+    else -> listOf(PermitAnswer.Always, PermitAnswer.Each, PermitAnswer.Deny)
+}
+
+/** The same buttons for a silicon that asks to use parts ([caps]) before it does anything. */
+fun requestAnswers(caps: List<String>): List<PermitAnswer> = permitAnswers(caps.singleOrNull(), null)
+
 /** What shows once a change of who may use what didn't get there: all of that as Beetle last said it ([confirmed]), the rest as it is. */
 fun undone(shown: PhoneState, confirmed: PhoneState): PhoneState =
     shown.copy(silicons = confirmed.silicons, caps = confirmed.caps, allCaps = confirmed.allCaps, devices = confirmed.devices)

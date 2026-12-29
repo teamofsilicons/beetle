@@ -19,6 +19,9 @@ import com.teamofsilicons.beetle.data.str
 import com.teamofsilicons.beetle.data.type
 import com.teamofsilicons.beetle.net.Api
 import com.teamofsilicons.beetle.net.ApiError
+import com.teamofsilicons.beetle.phone.DENY
+import com.teamofsilicons.beetle.phone.choiceShown
+import com.teamofsilicons.beetle.phone.choicesFor
 import com.teamofsilicons.beetle.phone.later
 import com.teamofsilicons.beetle.phone.listed
 import com.teamofsilicons.beetle.ui.When
@@ -145,6 +148,13 @@ fun markOn(d: Device, s: PhoneSilicon, cap: String): String {
     if (all == "no") return "no"
     return d.access[s.handle]?.get(cap) ?: if (onlyThere(d, cap)) "ask" else all
 }
+
+/** What was chosen for a silicon and a part of one device, as it shows. Null: nothing yet. */
+fun choiceOn(d: Device, s: PhoneSilicon, cap: PhoneCap): String? =
+    choiceShown(if (onlyThere(d, cap.id)) "list" else cap.mode, d.choices?.get(s.handle)?.get(cap.id))
+
+/** What can be chosen for it on this phone: of what only a computer itself may give, only Deny. */
+fun choosableHere(d: Device, cap: String): List<String> = if (onlyThere(d, cap)) listOf(DENY) else choicesFor(cap)
 
 fun allowedOn(d: Device, cap: PhoneCap, silicons: List<PhoneSilicon>): List<PhoneSilicon> = when {
     d.off || cap.mode == "off" -> emptyList()
