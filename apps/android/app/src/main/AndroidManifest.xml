@@ -300,9 +300,14 @@
             android:name=".phone.WifiReceiver"
             android:exported="false" />
 
-        <!-- "Not now" to what a silicon asked to use, from its notification. -->
+        <!-- "Not now" or "Deny" to what a silicon asked to use, from its notification. -->
         <receiver
             android:name=".phone.AccessReceiver"
+            android:exported="false" />
+
+        <!-- The answer to one thing a silicon wants now, from its notification. -->
+        <receiver
+            android:name=".phone.PermitReceiver"
             android:exported="false" />
 
         <!-- What a silicon asks on the phone: a question's answers, a photo, an alarm or timer. -->

@@ -48,6 +48,10 @@ import com.teamofsilicons.beetle.data.RailItem
 import com.teamofsilicons.beetle.data.Ringing
 import com.teamofsilicons.beetle.data.Who
 import com.teamofsilicons.beetle.phone.AccessReceiver
+import com.teamofsilicons.beetle.phone.PermitReceiver
+import com.teamofsilicons.beetle.phone.lacking
+import com.teamofsilicons.beetle.phone.permitAnswers
+import com.teamofsilicons.beetle.phone.requestAnswers
 import com.teamofsilicons.beetle.phone.AnswerReceiver
 import com.teamofsilicons.beetle.phone.ClockActivity
 import com.teamofsilicons.beetle.phone.PhotoActivity
@@ -560,8 +564,8 @@ class Notifier(private val app: Application) {
     // ---------- who may use what ----------
 
     /**
-     * A silicon asks to use parts of the phone ([what]: "Location and Triggers"). Allow opens Beetle,
-     * since Android's own questions may follow; Not now answers from here. Swiped away, the request
+     * A silicon asks to use parts of the phone ([what]: "Location and Triggers"). A yes opens Beetle,
+     * since Android's own questions may follow; Deny or Not now answers from here. Swiped away, the request
      * waits in Beetle. The parts go under the title: beside the silicon's face a title has room for
      * little more than "Scout asks to use".
      */
@@ -569,9 +573,16 @@ class Notifier(private val app: Application) {
         if (!allowed(app)) return
         val who = q.silicon?.label ?: "Your silicon"
         val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        val open = PendingIntent.getActivity(app, idOf("access:${q.id}:open"), MainActivity.accessIntent(app, q.id, allow = false), flags)
-        val allow = PendingIntent.getActivity(app, idOf("access:${q.id}:allow"), MainActivity.accessIntent(app, q.id, allow = true, caps = q.caps), flags)
-        val later = PendingIntent.getBroadcast(app, idOf("access:${q.id}:later"), AccessReceiver.later(app, q.id), flags)
+        val open = PendingIntent.getActivity(app, idOf("access:${q.id}:open"), MainActivity.accessIntent(app, q.id, answer = null), flags)
+        fun yes(words: String, answer: String) = NotificationCompat.Action.Builder(0, words, PendingIntent.getActivity(app, idOf("access:${q.id}:$answer"), MainActivity.accessIntent(app, q.id, answer, q.caps), flags)).build()
+        fun no(words: String, answer: String) = NotificationCompat.Action.Builder(0, words, PendingIntent.getBroadcast(app, idOf("access:${q.id}:$answer"), AccessReceiver.intent(app, q.id, answer), flags)).setShowsUserInterface(false).build()
+        // Some parts of a computer can only be allowed at it.
+        val there = q.caps.isNotEmpty() && q.caps.all { it in q.onlyThere }
+        val buttons = when {
+            Beetle.phone.state.value.choosing -> requestAnswers(q.caps).filter { !it.yes || !there }.map { if (it.yes) yes(it.words, it.id) else no(it.words, it.id) }
+            there -> emptyList()
+            else -> listOf(yes("Allow", "allow"))
+        }
         val builder = NotificationCompat.Builder(app, SILICONS)
             .setSmallIcon(R.drawable.ic_stat_beetle)
             .setColor(Ui.accent.toArgb())
@@ -582,13 +593,49 @@ class Notifier(private val app: Application) {
             .setCategory(NotificationCompat.CATEGORY_RECOMMENDATION)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setOnlyAlertOnce(true)
-            .apply { if (q.caps.any { it !in q.onlyThere }) addAction(NotificationCompat.Action.Builder(0, "Allow", allow).build()) }
-            .addAction(NotificationCompat.Action.Builder(0, "Not now", later).setShowsUserInterface(false).build())
+            .apply { buttons.forEach(::addAction); if (buttons.size < 3) addAction(no("Not now", "later")) }
         q.silicon?.let { s -> runCatching { builder.setLargeIcon(Pictures.of(app, s)) } }
         put(idOf("access:${q.id}"), builder, q.id, "access", 0, hush)
     }
 
     fun cancelAccess(id: String) = manager.cancel(TAG_NOTICE, idOf("access:$id"))
+
+    /**
+     * A silicon wants to do one thing with a part of the phone, and waits for the answer: what and why, and the
+     * buttons. A yes needs the phone unlocked, and opens Beetle where Android has to be asked too. Swiped away, it waits in Beetle.
+     */
+    suspend fun permitAsk(item: InboxItem, hush: Boolean) {
+        if (!allowed(app)) return
+        val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        val asksAndroid = lacking(listOfNotNull(item.part), Beetle.phone.can()).isNotEmpty()
+        val builder = NotificationCompat.Builder(app, SILICONS)
+            .setSmallIcon(R.drawable.ic_stat_beetle)
+            .setColor(Ui.accent.toArgb())
+            .setContentTitle(item.title.ifBlank { item.silicon?.label ?: "Your silicon" })
+            .setContentText(item.text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(item.text))
+            .setContentIntent(permitPage(item.id))
+            .setCategory(NotificationCompat.CATEGORY_RECOMMENDATION)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setOnlyAlertOnce(true)
+        permitAnswers(item.part, item.choice).forEach { a ->
+            val key = idOf("permit:${item.id}:${a.id}")
+            // Below Android 12 a button that stays here works without the unlock; one that opens Beetle asks for it.
+            val opens = a.yes && (asksAndroid || Build.VERSION.SDK_INT < 31)
+            val tap = if (opens) PendingIntent.getActivity(app, key, MainActivity.permitIntent(app, item.id, a), flags)
+                else PendingIntent.getBroadcast(app, key, PermitReceiver.intent(app, item.id, a), flags)
+            builder.addAction(NotificationCompat.Action.Builder(0, a.words, tap).setAuthenticationRequired(a.yes).setShowsUserInterface(opens).build())
+        }
+        item.silicon?.let { s -> runCatching { builder.setLargeIcon(Pictures.of(app, s)) } }
+        put(idOf("permit:${item.id}"), builder, item.id, item.kind, item.seq, hush)
+    }
+
+    private fun permitPage(id: String): PendingIntent = PendingIntent.getActivity(app, idOf("permit:$id:open"), MainActivity.permitIntent(app, id, null), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+
+    /** The answer didn't get there: a tap opens Beetle, where it can be given again. */
+    fun permitFailed(id: String, why: String) = notAnswered("permit:$id", why, permitPage(id))
+
+    fun cancelPermit(id: String) = manager.cancel(TAG_NOTICE, idOf("permit:$id"))
 
     /**
      * A silicon was allowed parts of the phone whose Android settings are off here ([caps], in
@@ -669,8 +716,10 @@ class Notifier(private val app: Application) {
     private fun commandPage(id: String): PendingIntent = PendingIntent.getActivity(app, idOf("command:$id"), Intent(app, MainActivity::class.java).setAction("com.teamofsilicons.beetle.COMMAND.$id").putExtra(MainActivity.SCREEN, "devices").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 
     /** The answer didn't get there: a tap opens Beetle, where it can be given again. */
-    fun commandFailed(id: String, why: String) = post(TAG_NOTICE, idOf("command:$id"), NotificationCompat.Builder(app, SILICONS)
-        .setSmallIcon(R.drawable.ic_stat_beetle).setColor(Ui.accent.toArgb()).setContentTitle("That was not answered").setContentText(why).setContentIntent(commandPage(id)).setAutoCancel(true).setTimeoutAfter(60_000).build())
+    fun commandFailed(id: String, why: String) = notAnswered("command:$id", why, commandPage(id))
+
+    private fun notAnswered(key: String, why: String, open: PendingIntent) = post(TAG_NOTICE, idOf(key), NotificationCompat.Builder(app, SILICONS)
+        .setSmallIcon(R.drawable.ic_stat_beetle).setColor(Ui.accent.toArgb()).setContentTitle("That was not answered").setContentText(why).setContentIntent(open).setAutoCancel(true).setTimeoutAfter(60_000).build())
 
     fun cancelCommand(id: String) = manager.cancel(TAG_NOTICE, idOf("command:$id"))
 
