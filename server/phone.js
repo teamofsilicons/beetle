@@ -471,8 +471,9 @@ function siliconsOf(mine, r) {
 // `session`: the phone asking, so `push` says whether pushes reach a phone of its kind.
 export function stateFor(carbon, session = null, deviceId = null) {
   const all = read(carbon);
-  // Phone apps from before devices were named are known by their sign-in; a computer always says its id.
-  const id = deviceId || (session && devicesOf(all).find(([, d]) => d.sid === session.sid && !isComputer(d))?.[0]);
+  // Told by its own id. Apps that leave it out are known by their sign-in: an answer about no device in
+  // particular says "ask" for what a computer was allowed, and its app would take that away again.
+  const id = deviceId || (session && devicesOf(all).find(([, d]) => d.sid === session.sid)?.[0]);
   const asking = id && Object.hasOwn(all.devices, id) && all.devices[id];
   const r = asking ? selected(all, refOf(all, id)) : all;
   const mine = available(r);
@@ -888,7 +889,7 @@ export function setDevice(session, target, body) {
   });
   accessChanged(carbon);
   nudge(carbon, false);
-  return stateFor(carbon, session);
+  return stateFor(carbon, session, asker);
 }
 
 export function allow(session, handle, allowed) {
@@ -909,7 +910,7 @@ export function setMode(session, cap, mode, device) {
   accessChanged(carbon);
   settleLives(carbon);
   nudge(carbon, off.length > 0, notice);
-  return { ...stateFor(carbon, session), changed: { on_phone: off } };
+  return { ...stateFor(carbon, session, device), changed: { on_phone: off } };
 }
 
 // The phone something was allowed on, when it is the one that must turn it on: it does so as they
@@ -976,7 +977,7 @@ export function setAccess(session, handle, body) {
   nudge(carbon, off.length > 0, notice);
   const said = [got.length ? `allowed you ${capWords(got)}` : '', lost.length ? `turned off ${capWords(lost)} for you` : ''].filter(Boolean).join(', and ');
   if (said) deliver(carbon, spec.handle, `${carbon} ${said} on ${theirs(source)}.`, { kind: 'access', source, allowed: got, removed: lost });
-  return { ...stateFor(carbon, session), changed: { allowed: got, removed: lost, on_phone: off } };
+  return { ...stateFor(carbon, session, asker), changed: { allowed: got, removed: lost, on_phone: off } };
 }
 
 // The carbon's answer to what a silicon asked for: allow (onto the allow list), later (not now; it
@@ -1017,7 +1018,7 @@ export async function answerRequest(session, reqId, body) {
     : answer === 'never' ? `${carbon} said no to ${what} on ${there}, and asked not to be asked again.`
       : `${carbon} said “not now” to ${what} on ${there}. You may ask again when it matters.`;
   deliver(carbon, done.handle, message, { kind: 'access', source: done.source, request: reqId, answer, caps: done.caps, on_phone: done.off });
-  return { ...stateFor(carbon, session), answered: { id: reqId, answer, caps: done.caps, on_phone: done.off } };
+  return { ...stateFor(carbon, session, from), answered: { id: reqId, answer, caps: done.caps, on_phone: done.off } };
 }
 
 function ruleOf(r, ruleId) {
