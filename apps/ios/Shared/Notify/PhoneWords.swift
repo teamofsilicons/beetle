@@ -122,6 +122,38 @@ enum PhoneWords {
     /// when it is open to all, or the silicon is on its list.
     static func may(mode: String, mark: String?) -> Bool { mode != "off" && mark != "no" && (mode == "all" || mark == "yes") }
 
+    /// Whether a choice lets a silicon use a part, asked each time or not.
+    static func lets(_ choice: String?) -> Bool { choice == "always" || choice == "ask" || choice == "folders" }
+
+    /// What can be chosen for a silicon on a part of this phone. To ask is a notification itself, so for
+    /// notifications there is no asking each time.
+    static func choices(_ cap: String, computer: Bool = false) -> [String] {
+        if cap == "notify" { return ["always", "deny"] }
+        // On a computer, the terminal and files can be free inside chosen folders.
+        return computer && ["terminal", "files"].contains(cap) ? ["always", "folders", "ask", "deny"] : ["always", "ask", "deny"]
+    }
+
+    /// A choice by name; nil when nothing was chosen yet.
+    static func choice(_ c: String?) -> String {
+        switch c {
+        case "always": return "Always allow"
+        case "ask": return "Ask each time"
+        case "folders": return "Always in folders"
+        case "deny": return "Deny"
+        default: return "Not chosen yet"
+        }
+    }
+
+    /// The answers to a permit (what Beetle is told, and the button), the first one the first button:
+    /// the choice itself while nothing is chosen, else this one thing, with "Always allow" in the same place.
+    static func answers(_ part: String, _ choice: String?) -> [(answer: String, label: String)] {
+        if choice != nil { return [("once", "Allow"), ("no", "Don’t allow"), ("always", "Always allow")] }
+        return choices(part).map { ($0 == "ask" ? "each" : $0, Self.choice($0)) }
+    }
+
+    /// Whether an answer lets the silicon go ahead.
+    static func isYes(_ answer: String) -> Bool { ["allow", "always", "each", "once"].contains(answer) }
+
     /// The choices for one silicon on one part. Open to everyone, a silicon is in or blocked: nobody asks.
     static func marks(mode: String) -> [(String, String)] {
         mode == "all" ? [("yes", "Allowed"), ("no", "Blocked")] : [("yes", "Allowed"), ("ask", "Ask"), ("no", "Blocked")]
@@ -168,6 +200,11 @@ enum PhoneWords {
     /// Who has a part, in a few words: "Scout, Mira", "Scout, Mira and 2 more", "Everyone", "Everyone but Scout", "Off", "Nobody yet".
     static func whoHas(_ cap: PhoneCap, _ silicons: [PhoneSilicon]) -> String {
         func names(_ list: [PhoneSilicon]) -> [String] { list.map { $0.name.isBlank ? $0.handle : $0.name } }
+        func some(_ on: [String]) -> String {
+            if on.isEmpty { return "Nobody yet" }
+            return on.count <= 2 ? on.joined(separator: ", ") : on.prefix(2).joined(separator: ", ") + " and \(on.count - 2) more"
+        }
+        if cap.mode != "off", silicons.contains(where: { $0.choices != nil }) { return some(names(silicons.filter { $0.may(cap) })) }
         switch cap.mode {
         case "off": return "Off"
         case "all":
@@ -175,15 +212,13 @@ enum PhoneWords {
             if blocked.isEmpty { return "Everyone" }
             return blocked.count <= 2 ? "Everyone but " + listed(blocked) : "Everyone but \(blocked.count)"
         default:
-            let on = names(silicons.filter { $0.access[cap.id] == "yes" })
-            if on.isEmpty { return "Nobody yet" }
-            return on.count <= 2 ? on.joined(separator: ", ") : on.prefix(2).joined(separator: ", ") + " and \(on.count - 2) more"
+            return some(names(silicons.filter { $0.access[cap.id] == "yes" }))
         }
     }
 
     /// What one silicon may use now, in a few words: "Location, Wi-Fi", "Everything", "Nothing yet".
     static func hasWhat(_ s: PhoneSilicon, _ caps: [PhoneCap]) -> String {
-        let has = caps.filter { may(mode: $0.mode, mark: s.access[$0.id]) }
+        let has = caps.filter { s.may($0) }
         if has.isEmpty { return "Nothing yet" }
         if has.count == caps.count { return "Everything" }
         return has.map { label($0.id, caps) }.joined(separator: ", ")
