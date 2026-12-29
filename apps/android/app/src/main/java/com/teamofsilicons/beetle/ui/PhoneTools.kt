@@ -33,6 +33,8 @@ import com.teamofsilicons.beetle.Beetle
 import com.teamofsilicons.beetle.data.Rule
 import com.teamofsilicons.beetle.phone.Step
 import com.teamofsilicons.beetle.phone.asksFor
+import com.teamofsilicons.beetle.phone.choiceShown
+import com.teamofsilicons.beetle.phone.choicesLine
 import com.teamofsilicons.beetle.phone.whoHas
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -96,7 +98,7 @@ fun PhoneToolsScreen(nav: Nav) {
                 // Not "each asks first": what a phone gives any app without asking is open to them from the start.
                 listOfNotNull(
                     "Your silicons can use this phone: notify you, ask you things you answer with a tap, keep widgets on your home screen, and remind you by place, time, Bluetooth or Wi-Fi.",
-                    asksFor(state.caps),
+                    if (state.choosing) "For each silicon and each part you choose: Always allow, Ask each time or Deny." else asksFor(state.caps),
                 ).joinToString(" "),
                 style = Type.small, modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 14.dp),
             )
@@ -158,7 +160,7 @@ fun PhoneToolsScreen(nav: Nav) {
                 SectionLabel("What your silicons may use")
                 Card {
                     state.caps.forEachIndexed { i, c ->
-                        ListRow(c.label, detail = whoHas(c, state.silicons), icon = capIcon(c.id), chevron = true, divider = i < state.caps.size - 1) { cap = c.id }
+                        ListRow(c.label, detail = if (state.choosing && c.mode != "off") choicesLine(state.silicons.map { it.who.label to choiceShown(c.mode, it.choices?.get(c.id)) }) else whoHas(c, state.silicons), icon = capIcon(c.id), chevron = true, divider = i < state.caps.size - 1) { cap = c.id }
                     }
                 }
             }
