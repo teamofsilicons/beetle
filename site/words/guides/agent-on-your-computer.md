@@ -16,7 +16,7 @@ Run the tests on my Mac and fix what fails.
 
 2. Send the sentence. Your silicon asks for a terminal, with a reason. The question appears **on that computer**, and that is the only place to say yes. Someone holding your phone can’t open the door for it.
 
-3. Choose how far it goes. **Ask each time**, **only in some folders**, or **always**. Start with one folder. If you pick “ask each time”, you can let your phone answer those questions too.
+3. Choose how far it goes. **Always allow**, **Ask each time**, or **Deny**. For the terminal and your files you can also allow it always, but only in folders you pick. Start with one folder. If you pick “Ask each time”, you can let your phone answer those questions too.
 
 4. Leave.
 
@@ -36,4 +36,4 @@ Work in ~/shop on a branch. Commit as you go. Don’t push. Call me if you’re 
 - **The computer fell asleep.** A command waits ten minutes for it to wake up, and after that it never runs. So nothing old goes off when you open the lid on Monday. Keep the computer awake if the job is long.
 - **It takes hours.** Fine. The terminal stays open, and it hears when the command is done.
 
-It can also open apps, look at the screen, and run your Shortcuts. Each is a switch of its own, and each is off until you say yes.
+It can also open apps, look at the screen, and run your Shortcuts. Each has a choice of its own, and nothing happens until you make it.
