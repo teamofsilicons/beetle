@@ -10,7 +10,8 @@ The starting point for a silicon: its minds, its prompts and its first memories.
 | --- | --- |
 | `classic/` | The base every new silicon is made from. Three minds: `intuit` talks, `advisor` thinks a problem through, `worker` does the work |
 | `classic/classic.silicon` | The silicon file it starts from |
-| `classic/prompts/`, `classic/memories/` | What each mind reads, and the files it remembers with |
+| `classic/prompts/` | What the minds are told. `silicon.md` and `tools.md` go to all three, and `intuit.md`, `advisor.md` and `worker.md` to one each. `how-to-use-beetle.md`, what Beetle is for and how to show it to people, goes to `intuit` |
+| `classic/memories/` | The files they remember with |
 | `../genes/*.md` | One gene each. `default: true` at the top gives it to every new silicon |
 
 ## How it works
