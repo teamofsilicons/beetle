@@ -21,10 +21,13 @@
 //       First, on every connection: everything Beetle holds to be going on. Whatever the computer runs
 //       that is not in it was stopped meanwhile: end it. For what is in it, go on sending output from
 //       `have`. One it does not know (the app was started again) it answers as `stopped`, or `closed`.
-//   job { id, kind, part, args, why, silicon, needs, level, approved, folders, timeout, background, have }
-//   terminal.open { id, name, cwd, shell, cols, rows, why, silicon, needs, level, approved, folders, have }
+//   job { id, kind, part, args, why, silicon, choice, needs, level, approved, folders, timeout, background, have }
+//   terminal.open { id, name, cwd, shell, cols, rows, why, silicon, choice, needs, level, approved, folders, have }
 //       `needs: "ask"`: show the carbon the exact command and folder and wait for their tap, here or
 //       (allowed) from their phone. May come twice (after a lost connection): `id` says so.
+//       `choice`: what they chose for this silicon and part (phone.js, choiceOf): always, ask, folders, or null
+//       while they have not. A computer with `can.choices` is then handed the first thing the carbon's own silicon
+//       wants, and brings up the choice with it. Only that computer can say yes to it.
 //       `approved: "phone"`: they tapped Allow on their phone while this computer didn't hear: don't ask again
 //   allowed { id }                  they tapped Allow on their phone
 //   terminal.input { id, n, text, keys }   type `text`, then press `keys`. In order, `n` by `n`; one that came
@@ -238,7 +241,8 @@ function inside(p, folders, d) {
   return !!s && folders.some((f) => { const b = full(f, d); return !!b && b !== sep && (s === b || s.startsWith(b.endsWith(sep) ? b : b + sep)); });
 }
 // How far this silicon may go here, and whether this one thing waits for the carbon's tap.
-function reachOf(d, handle, cap, folder) {
+function reachOf(d, handle, cap, folder, choice) {
+  if (choice === null) return { level: 'ask', needs: 'ask' };      // not chosen yet: nothing goes ahead unasked
   const { level, folders } = phone.levelOf(d, handle, cap);
   const needs = level === 'always' || (level === 'folders' && inside(folder, folders, d)) ? null : 'ask';
   return { level, ...(level === 'folders' ? { folders } : {}), needs };
@@ -258,7 +262,7 @@ function send(stream, type, data = {}) {
 const toComputer = (item, type, data) => send(streams.get(lineOf(item)), type, { id: item.id, ...data });
 
 function hand(item) {
-  const common = { why: item.why, silicon: item.silicon, needs: item.approved ? null : item.needs, level: item.level, approved: item.approved || null, ...(item.folders ? { folders: item.folders } : {}), have: scrollOf(item).end, at: item.at };
+  const common = { why: item.why, silicon: item.silicon, ...(item.choice !== undefined ? { choice: item.choice } : {}), needs: item.approved ? null : item.needs, level: item.level, approved: item.approved || null, ...(item.folders ? { folders: item.folders } : {}), have: scrollOf(item).end, at: item.at };
   const sent = isTerminal(item)
     ? toComputer(item, 'terminal.open', { name: item.name, cwd: item.cwd, shell: item.shell, cols: item.cols, rows: item.rows, ...common })
     : toComputer(item, 'job', { kind: item.kind, part: item.cap, args: item.args, timeout: item.timeout, background: item.background, ...common });
@@ -337,7 +341,7 @@ const lastLines = (item, n = 1500) => {
 // silicon hears it once. `what` tells it apart from this one's other news.
 function tell(item, what, message, { moment, output = false } = {}) {
   const more = isTerminal(item) ? `beetle-interface computer terminal read ${item.id}` : `beetle-interface computer jobs ${item.id}`;
-  phone.tellSilicon(item.carbon, item.handle, `${message}\n${more} shows more.`, { kind: 'computer', source: item.source, id: item.id, state: item.state }, { key: keyFor('computer', item.id, what), needs: output ? [item.cap] : [], moment });
+  phone.tellSilicon(item.carbon, item.handle, `${message}\n${more} shows more.`, { kind: 'computer', source: item.source, id: item.id, state: item.state }, { key: keyFor('computer', item.id, what), needs: output ? phone.needing([item.cap], item.turn === undefined ? {} : { [item.cap]: item.turn }) : [], moment });
 }
 const took = (item) => { const s = Math.round((Date.parse(item.ended_at) - Date.parse(item.started_at || item.at)) / 1000); return s < 90 ? `${s} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`; };
 
@@ -357,6 +361,7 @@ function tellEnd(item, state) {
   const end = (message, output) => tell(item, 'end', message, { output });
   if (state === 'expired') end(item.waited === 'tap' ? `Nobody answered ${quoted(item)} on ${on}, so it did not run.` : `${on} was out of reach for ten minutes, so ${quoted(item)} did not run.`);
   else if (state === 'refused') end(`${item.carbon} said no to ${quoted(item)} on ${on}.${item.error ? ` ${item.error}` : ''}`);
+  else if (item.ended_by === 'revoked' && !item.started_at && phone.choiceOf(phone.view(phone.peek(item.carbon), item.target), item.handle, item.cap) === 'deny') end(`${item.carbon} said no to ${quoted(item)} on ${on}, and to ${phone.labelOf(item.cap)} there. Only they can change that.`);
   else if (item.ended_by === 'revoked') end(`${item.carbon} took back your access on ${on}, which ended ${quoted(item)}.`);
   else if (item.ended_by === 'carbon') end(`${item.carbon} stopped ${quoted(item)} on ${on}.${lastLines(item, 600)}`, true);
   else if (isTerminal(item)) end(`${quoted(item).replace(/^y/, 'Y')} on ${on} ended${item.exit != null ? ` (exit ${item.exit})` : ''}.${item.error ? ` ${item.error}` : ''}${lastLines(item)}`, true);
@@ -389,7 +394,7 @@ function allowed(item) {
   if (was && was.rec === rec && Date.now() - was.at < 3000) return was.ok;
   const found = phone.deviceAt(rec, item.target);
   const spec = found && found[0] === item.device ? records.spec(item.handle) : null;
-  const ok = !!spec && spec.uuid === item.uuid && phone.may(phone.view(rec, item.target), item.handle, item.cap);
+  const ok = !!spec && spec.uuid === item.uuid && phone.holds(phone.view(rec, item.target), item.handle, item.cap, item.turn);
   checked.set(item, { rec, at: Date.now(), ok });
   return ok;
 }
@@ -444,16 +449,24 @@ function at(spec, wanted, device, cap, origin) {
   // Shared with others, "my computer" may be theirs: it says whose it means, or it would be its custodian's.
   if (!wanted && spec.guests?.length) throw bad('Whose computer?', `Add --carbon. ${spec.owner} is your custodian; someone else’s is --carbon c:ID. Only the person whose computer it is may ask for anything on it.`);
   const { carbon, target } = phone.select(spec, wanted, device, false, true);
-  return { carbon, target, ...phone.computerFor(spec, carbon, target, origin, cap) };
+  const where = phone.computerFor(spec, carbon, target, origin, cap);
+  const choice = phone.choiceOf(where.r, spec.handle, cap);
+  return { carbon, target, ...where, choice, ...(choice === null ? { turn: phone.turnOf(where.d, spec.handle, cap) } : {}) };
+}
+// At most three things of one silicon wait for an answer on one computer.
+function notTooMany(spec, where, needs) {
+  if (!needs || !phone.knowsChoices(where.d)) return;
+  const waits = [...items.values()].filter((i) => i.handle === spec.handle && i.target === where.target && !over(i) && i.needs && !i.approved && ['queued', 'asking'].includes(i.state));
+  if (waits.length >= 3) throw new HttpError(409, 'not_answered_yet', 'They have not answered yet.', `${waits.length} things of yours wait for their answer on ${where.source.name}. Each answer comes to you as a message.`);
 }
 
 function make(spec, where, cap, more) {
-  return { carbon: where.carbon, device: where.key, target: where.target, source: where.source, handle: spec.handle, uuid: spec.uuid, silicon: publicSilicon(spec), cap, state: 'queued', at: now(), ...more };
+  return { carbon: where.carbon, device: where.key, target: where.target, source: where.source, handle: spec.handle, uuid: spec.uuid, silicon: publicSilicon(spec), cap, ...(where.choice !== undefined ? { choice: where.choice } : {}), ...(where.turn !== undefined ? { turn: where.turn } : {}), state: 'queued', at: now(), ...more };
 }
 
 // A command that waits for a tap may be answered on the carbon's phone, where they turned that on.
 function askPhones(item, spec, d) {
-  if (!item.needs || !d.phone_asks) return;
+  if (!item.needs || !d.phone_asks || item.choice === null) return;
   const who = spec.owner === item.carbon ? spec.displayName || spec.id : spec.id;
   const folder = item.args?.cwd || item.cwd;
   phone.showOnPhones(item.carbon, spec, { id: `c_${id(6)}`, kind: 'computer', ask: item.id, title: isTerminal(item) ? `${who} would like to open a terminal on ${item.source.name}` : `${who} would like to do this on ${item.source.name}`,
@@ -478,9 +491,10 @@ export async function startJob(spec, wanted, body, { origin, device, res } = {})
   const args = kind.args(body.args && typeof body.args === 'object' ? body.args : {});
   const { needs, level, folders } = (() => {
     const set = phone.levelOf(where.d, spec.handle, kind.cap);
-    if (body.kind === 'run' && !args.cwd && set.level === 'folders') args.cwd = set.folders[0];      // nowhere named: in the folder they picked
-    return reachOf(where.d, spec.handle, kind.cap, kind.folder?.(args));
+    if (body.kind === 'run' && !args.cwd && where.choice === 'folders') args.cwd = set.folders[0];      // nowhere named: in the folder they picked
+    return reachOf(where.d, spec.handle, kind.cap, kind.folder?.(args), where.choice);
   })();
+  notTooMany(spec, where, needs);
   const background = body.background === true;
   const item = make(spec, where, kind.cap, {
     id: `j_${id(12)}`, type: 'job', kind: body.kind, args, why: clip(body.why, 300), needs, level, ...(folders ? { folders } : {}), background,
@@ -559,11 +573,13 @@ export async function openTerminal(spec, wanted, body, { origin, device, res } =
   const shell = clip(body.shell, 200).trim();
   if (shell && !SHELL.test(shell)) throw bad('That is not a shell.', 'Leave it out for the one they use.');
   const set = phone.levelOf(where.d, spec.handle, 'terminal');
-  const cwd = body.cwd ? pathArg(body.cwd) : set.level === 'folders' ? set.folders[0] : '~';
+  const cwd = body.cwd ? pathArg(body.cwd) : where.choice === 'folders' ? set.folders[0] : '~';
+  const reach = reachOf(where.d, spec.handle, 'terminal', cwd, where.choice);
+  notTooMany(spec, where, reach.needs);
   const n = [...items.values()].filter((i) => isTerminal(i) && i.handle === spec.handle && i.target === where.target && !over(i)).length + 1;
   const item = make(spec, where, 'terminal', {
     id: `t_${id(12)}`, type: 'terminal', name: clip(body.name, 60).trim() || `terminal ${n}`, cwd, shell: shell || null, cols: whole(body.cols, 20, 500, 120), rows: whole(body.rows, 5, 300, 32), why: clip(body.why, 300),
-    ...reachOf(where.d, spec.handle, 'terminal', cwd), inputs: [], n: 0, typed: 0, waiting: false, secret: false, busy: null,
+    ...reach, inputs: [], n: 0, typed: 0, waiting: false, secret: false, busy: null,
   });
   begin(item, spec, where.d);
   await until(item, waitOf(body.wait, 20), () => item.state !== 'queued' && item.state !== 'asking', res);
@@ -775,7 +791,7 @@ export function handOver(session, deviceId, body) {
   const item = {
     ...make(spec, { carbon: session.account.id, key: deviceId, target, source: phone.sourceAt(r, target) }, 'terminal', {
       id: `t_${id(12)}`, type: 'terminal', name: clip(body.name, 60).trim() || 'terminal', cwd: clip(body.cwd, 4000) || '~', shell: clip(body.shell, 200) || null, cols: whole(body.cols, 1, 1000, 120), rows: whole(body.rows, 1, 1000, 32),
-      why: '', ...reachOf(d, spec.handle, 'terminal', body.cwd || '~'), needs: null, handed: true, inputs: [], n: 0, typed: 0, waiting: false, secret: false, busy: null,
+      why: '', ...reachOf(d, spec.handle, 'terminal', body.cwd || '~', phone.choiceOf(phone.view(r, target), spec.handle, 'terminal')), needs: null, handed: true, inputs: [], n: 0, typed: 0, waiting: false, secret: false, busy: null,
     }), state: 'open', started_at: now(),
   };
   items.set(item.id, item);
@@ -936,6 +952,8 @@ export function answerAsk(session, itemId, body) {
   }
   const d = phone.read(item.carbon).devices[item.device];
   const here = body.device === item.device && d?.sid === session.sid;
+  // Nothing chosen there yet: a phone never opens a computer to a silicon.
+  if (!here && item.choice === null) throw new HttpError(403, 'only_on_computer', `That can only be allowed on ${item.source.name} itself.`, 'Choose it there first.');
   if (!here && !(d?.phone_asks === true && phone.phoneItself(session, body.device))) {
     throw new HttpError(403, 'only_on_computer', `That can only be allowed on ${item.source.name} itself.`, d?.phone_asks ? 'Or on your phone, in the Beetle app.' : 'You can let your phone answer too: turn it on in Beetle on the computer.');
   }
