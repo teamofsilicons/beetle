@@ -6,6 +6,20 @@ struct RunningStrip: View {
     var body: some View {
         let all = mac.running.filter { $0.asker != nil }
         VStack(spacing: 0) {
+            if let t = mac.turning.first(where: \.shown) {
+                HStack(spacing: 10) {
+                    PhIcon(Ph.warningCircle, size: 16, tint: Ui.warning)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(TurnOnWords.title).type(Txt.label)
+                        Text(verbatim: TurnOnWords.detail(t)).type(Txt.small).lineLimit(1).truncationMode(.middle)
+                    }
+                    Spacer(minLength: 8)
+                    Btn("Not now", look: .ghost) { mac.leaveOff(t.id) }
+                    Btn("Open Settings", look: .secondary) { t.permission.open() }
+                }
+                .padding(.leading, 16).padding(.trailing, 8).frame(height: 50)
+                .background(Ui.background).overlay(alignment: .top) { Ui.borderSubtle.frame(height: 1) }
+            }
             if !mac.wishes.isEmpty || !mac.requests.isEmpty, mac.looking == nil {
                 Button { mac.review(nil) } label: {
                     HStack(spacing: 8) {
@@ -47,6 +61,13 @@ struct RunningStrip: View {
     }
 }
 
+/// While something allowed waits for macOS's own leave.
+@MainActor
+enum TurnOnWords {
+    static let title = "Turn on Beetle in System Settings"
+    static func detail(_ t: ThisMac.Turning) -> String { "\(t.permission.place). Then \(t.asker.name) goes on by itself." }
+}
+
 struct RunningFaces: View {
     var rows: [ThisMac.Row]
     var size: CGFloat = 22
@@ -70,7 +91,7 @@ final class RunningPanel {
                 NotificationCenter.default.addObserver(forName: n, object: nil, queue: .main) { _ in Task { @MainActor in RunningPanel.shared.look() } }
             }
         }
-        let on = Beetle.mac.running.contains { $0.asker != nil } && !(NSApp.isActive && Windows.visible)
+        let on = (Beetle.mac.running.contains { $0.asker != nil } || Beetle.mac.turning.contains(where: \.shown)) && !(NSApp.isActive && Windows.visible)
         if on, panel == nil {
             let p = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 360, height: 48), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
             p.level = .statusBar
@@ -90,7 +111,18 @@ final class RunningPanel {
     private struct Sign: View {
         var body: some View {
             let all = Beetle.mac.running.filter { $0.asker != nil }
-            if let r = all.last(where: \.active) ?? all.last {
+            if let t = Beetle.mac.turning.first(where: \.shown) {
+                HStack(spacing: 10) {
+                    Avatar(ThisMac.who(t.asker), size: 26)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(TurnOnWords.title).type(Txt.small.color(.white).weight(600)).lineLimit(1)
+                        Text(verbatim: TurnOnWords.detail(t)).type(Txt.tiny.color(.white.opacity(0.7))).lineLimit(1).truncationMode(.middle)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding(.horizontal, 10).frame(width: 360, height: 48)
+                .background(Color(hex: 0x1B1C20), in: Squircle(16))
+            } else if let r = all.last(where: \.active) ?? all.last {
                 HStack(spacing: 10) {
                     Button { Windows.main(); if all.contains(where: \.isTerminal) { Beetle.nav.go(.terminals) } } label: {
                         HStack(spacing: 10) {
@@ -133,7 +165,7 @@ private struct WishSheet: View {
     @State private var ready = false
 
     var body: some View {
-        let mac = Beetle.mac
+        let mac = Beetle.mac, first = mac.isFirst(wish)
         SheetBody(width: 500) {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(spacing: 12) {
@@ -159,20 +191,23 @@ private struct WishSheet: View {
                     Label { Text(verbatim: Paths.short(f)).type(Txt.small.color(Ui.ink)).textSelection(.enabled) } icon: { PhIcon(Ph.folder, size: 15, tint: Ui.secondary) }
                 }
                 if let after = wish.after { Text(verbatim: after).type(Txt.small).fixedSize(horizontal: false, vertical: true) }
+                if first { Text(verbatim: "\(wish.part.label): what may \(wish.asker.name) do on this Mac from now on? “\(Level.ask.label)” lets it do this one.").type(Txt.small).fixedSize(horizontal: false, vertical: true) }
+                if wish.part.hasFolders, let f = wish.folder {
+                    Button { mac.decide(wish.id, .inFolder) } label: { Text(verbatim: "Always in \(Paths.short(f))").type(Txt.small.color(Ui.accentStrong)).lineLimit(1).truncationMode(.middle) }
+                        .buttonStyle(PlainPress()).help(Grant.reach(wish.part)).disabled(!ready)
+                }
                 HStack(spacing: 8) {
-                    Menu {
-                        if wish.part.hasFolders, let f = wish.folder {
-                            Button { mac.decide(wish.id, .inFolder) } label: {
-                                Text("Always in \(Paths.short(f))")
-                                if wish.part == .terminal { Text("It can change files only here. It can still read others.") }
-                            }
-                        }
-                        Button("Always Allow \(wish.asker.name) \(wish.part.label)") { mac.decide(wish.id, .always) }
-                    } label: { Text("Always…").type(Txt.label).padding(.horizontal, 12).frame(height: 32) }
-                        .menuStyle(.button).buttonStyle(RoundPress()).menuIndicator(.hidden).fixedSize()
-                    Spacer()
-                    Btn("Don’t allow", look: .secondary) { mac.decide(wish.id, .no) }.keyboardShortcut(.cancelAction)
-                    Btn("Allow once", look: .accent) { mac.decide(wish.id, .once) }
+                    if first {
+                        Btn(Level.deny.label, look: .danger) { mac.decide(wish.id, .deny) }
+                        Spacer()
+                        Btn(Level.ask.label, look: .secondary) { mac.decide(wish.id, .each) }
+                        Btn(Level.always.label, look: .accent) { mac.decide(wish.id, .always) }
+                    } else {
+                        Btn(Level.always.label, look: .ghost) { mac.decide(wish.id, .always) }
+                        Spacer()
+                        Btn("Don’t allow", look: .secondary) { mac.decide(wish.id, .no) }.keyboardShortcut(.cancelAction)
+                        Btn("Allow", look: .accent) { mac.decide(wish.id, .once) }
+                    }
                 }
                 .disabled(!ready)
             }
@@ -207,46 +242,46 @@ private struct WholeText: NSViewRepresentable {
     }
 }
 
-/// A part of this Mac a silicon would like: yes with a tap, details one step away.
+/// Parts of this Mac a silicon would like, before it does anything there: the person chooses once for all of them.
 private struct RequestSheet: View {
     var q: PartRequest
-    @State private var more = false
-    @State private var grants: [Part: Grant] = [:]
     @State private var ready = false
     @State private var busy = false
 
     var body: some View {
-        let mac = Beetle.mac
+        let first = Beetle.mac.isFirst(q)
         SheetBody(width: 460) {
             VStack(spacing: 14) {
                 Avatar(ThisMac.who(q.who), size: 56)
                 Text(verbatim: "\(q.who.name) would like to \(q.parts.map(\.wish).joined(separator: " and ")) on \(ThisMac.name)").type(Txt.title).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                 if !q.why.isBlank { Text(verbatim: "“\(q.why)”").type(Txt.body.color(Ui.secondary)).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true) }
-                if more {
-                    Card { ForEach(q.parts) { p in LevelRow(part: p, grant: Binding(get: { grants[p] ?? .first(p) }, set: { grants[p] = $0 }), last: p == q.parts.last) } }
-                    Fine()
-                } else {
-                    Text(verbatim: Grant.means(q.parts)).type(Txt.small).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-                }
+                if first { Text(verbatim: (q.parts.contains(.terminal) ? "In a terminal you allow, it types freely. " : "") + "You can change it any time.").type(Txt.small).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true) }
                 HStack(spacing: 8) {
-                    if !more { Btn("Details", look: .ghost) { withAnimation(.snappy(duration: 0.25)) { more = true } } }
-                    Spacer()
-                    Btn("Not now", look: .secondary) { mac.refuse(request: q.id) }.keyboardShortcut(.cancelAction)
-                    Btn("Allow", look: .accent, busy: busy) {
-                        busy = true
-                        Task {
-                            let all = Dictionary(uniqueKeysWithValues: q.parts.map { ($0, grants[$0] ?? .first($0)) })
-                            if await mac.allow(q.who, all, request: q.id) { mac.looking = nil; Permission.ask(for: q.parts) }
-                            busy = false
-                        }
+                    if first {
+                        Btn(Level.deny.label, look: .danger) { choose(.deny) }
+                        Spacer()
+                        Btn(Level.ask.label, look: .secondary) { choose(.ask) }
+                        Btn(Level.always.label, look: .accent, busy: busy) { choose(.always) }
+                    } else {
+                        Btn(Level.always.label, look: .ghost) { choose(.always) }
+                        Spacer()
+                        Btn("Don’t allow", look: .secondary) { Beetle.mac.decide(q.id, .no) }.keyboardShortcut(.cancelAction)
+                        Btn("Allow", look: .accent, busy: busy) { Beetle.mac.decide(q.id, .once) }
                     }
                 }
-                .disabled(!ready)
-                if more { Button { mac.refuse(request: q.id, never: true) } label: { Text("Don’t let \(q.who.name) ask again").type(Txt.small) }.buttonStyle(PlainPress()) }
+                .disabled(!ready || busy)
             }
             .padding(.horizontal, 20).padding(.top, 10)
         }
         .task { try? await Task.sleep(nanoseconds: 700_000_000); ready = true }
+    }
+
+    private func choose(_ l: Level) {
+        busy = true
+        Task {
+            if await Beetle.mac.answer(q, Grant(level: l)) { Beetle.mac.looking = nil; for p in q.parts where l != .deny { Permission.offer(for: p) } }
+            busy = false
+        }
     }
 }
 

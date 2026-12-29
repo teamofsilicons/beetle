@@ -6,8 +6,8 @@ import UserNotifications
 /// use on this Mac. And the count on the Dock icon.
 @MainActor
 final class Notifier: NSObject, UNUserNotificationCenterDelegate {
-    enum Kind { static let message = "message", plain = "plain", call = "call", video = "call.video", access = "access", job = "job", long = "job.whole", notice = "notice", item = "item", ask = "ask." }
-    enum Act { static let reply = "reply", read = "read", answer = "answer", film = "film", decline = "decline", allow = "allow", deny = "deny", look = "look", stop = "stop", choice = "choice.", typed = "typed" }
+    enum Kind { static let message = "message", plain = "plain", call = "call", video = "call.video", access = "access", accessLong = "access.whole", job = "job", long = "job.whole", first = "job.first", firstLong = "job.first.whole", notice = "notice", item = "item", ask = "ask." }
+    enum Act { static let reply = "reply", read = "read", answer = "answer", film = "film", decline = "decline", allow = "allow", no = "no", always = "always", each = "each", deny = "deny", look = "look", stop = "stop", choice = "choice.", typed = "typed" }
 
     /// Nothing is asked of the system where there is no app bundle around this code (tests).
     private lazy var center = UNUserNotificationCenter.current()
@@ -24,16 +24,21 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     private func categories() {
         func act(_ id: String, _ title: String, _ o: UNNotificationActionOptions = []) -> UNNotificationAction { UNNotificationAction(identifier: id, title: title, options: o) }
         let reply = UNTextInputNotificationAction(identifier: Act.reply, title: "Reply", options: [], textInputButtonTitle: "Send", textInputPlaceholder: "Message")
+        let choice = [act(Act.always, Level.always.label, .foreground), act(Act.each, Level.ask.label, .authenticationRequired), act(Act.deny, Level.deny.label)]
         let asks = Beetle.prefs.d["asks"]?.array.map { $0.array.compactMap(\.string) } ?? []
         center.setNotificationCategories(Set(asks.map(Self.ask)).union([
             UNNotificationCategory(identifier: Kind.message, actions: [reply, act(Act.read, "Mark as Read")], intentIdentifiers: []),
             UNNotificationCategory(identifier: Kind.plain, actions: [], intentIdentifiers: []),
             UNNotificationCategory(identifier: Kind.call, actions: [act(Act.answer, "Answer", .foreground), act(Act.decline, "Decline", .destructive)], intentIdentifiers: []),
             UNNotificationCategory(identifier: Kind.video, actions: [act(Act.film, "Answer with Video", .foreground), act(Act.answer, "Sound Only", .foreground), act(Act.decline, "Decline", .destructive)], intentIdentifiers: []),
-            UNNotificationCategory(identifier: Kind.access, actions: [act(Act.look, "Review", .foreground), act(Act.deny, "Don’t Allow")], intentIdentifiers: []),
+            // Always asks who they are, in Beetle.
+            UNNotificationCategory(identifier: Kind.access, actions: choice, intentIdentifiers: []),
+            UNNotificationCategory(identifier: Kind.first, actions: choice, intentIdentifiers: []),
+            UNNotificationCategory(identifier: Kind.accessLong, actions: [act(Act.look, "Review", .foreground), act(Act.deny, Level.deny.label)], intentIdentifiers: []),
+            UNNotificationCategory(identifier: Kind.firstLong, actions: [act(Act.look, "Review", .foreground), act(Act.deny, Level.deny.label)], intentIdentifiers: []),
             // More than a notification shows: the yes is where all of it can be read.
-            UNNotificationCategory(identifier: Kind.long, actions: [act(Act.look, "Review", .foreground), act(Act.deny, "Don’t Allow")], intentIdentifiers: []),
-            UNNotificationCategory(identifier: Kind.job, actions: [act(Act.allow, "Allow Once", .authenticationRequired), act(Act.deny, "Don’t Allow")], intentIdentifiers: []),
+            UNNotificationCategory(identifier: Kind.long, actions: [act(Act.look, "Review", .foreground), act(Act.no, "Don’t allow")], intentIdentifiers: []),
+            UNNotificationCategory(identifier: Kind.job, actions: [act(Act.allow, "Allow", .authenticationRequired), act(Act.no, "Don’t allow"), act(Act.always, Level.always.label, .foreground)], intentIdentifiers: []),
         ]))
     }
 
@@ -266,12 +271,15 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         case Act.film: if let ring { Beetle.calls.answer(ringid: ring, camera: true) }
         case Act.decline: if let ring { Beetle.calls.decline(ringid: ring) }
         case Act.allow: if let id { Beetle.mac.decide(id, .once) }
-        case Act.deny: if let id { if kind == Kind.access { Beetle.mac.refuse(request: id) } else { Beetle.mac.decide(id, .no) } }
+        case Act.no: if let id { Beetle.mac.decide(id, .no) }
+        case Act.always, Act.each, Act.deny:
+            guard let id else { return }
+            if let q = Beetle.mac.requests.first(where: { $0.id == id }) { _ = await Beetle.mac.answer(q, Grant(level: action == Act.always ? .always : action == Act.each ? .ask : .deny)) } else { Beetle.mac.decide(id, action == Act.always ? .always : action == Act.each ? .each : .deny) }
         case UNNotificationDismissActionIdentifier: break
         default:
             Windows.main()
             if let link, let url = URL(string: link) { Links.open(url); return }
-            if kind == Kind.job + ".look" { Beetle.nav.go(.terminals) } else if let key { Links.open(Links.chat(key)) } else if [Kind.job, Kind.long, Kind.access].contains(kind) { Beetle.mac.review(id) }
+            if kind == Kind.job + ".look" { Beetle.nav.go(.terminals) } else if let key { Links.open(Links.chat(key)) } else if [Kind.job, Kind.long, Kind.first, Kind.firstLong, Kind.access, Kind.accessLong].contains(kind) { Beetle.mac.review(id) }
         }
     }
 }

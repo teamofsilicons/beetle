@@ -1,6 +1,6 @@
 # Beetle for Mac
 
-Last updated: 2026-12-26
+Last updated: 2026-12-30
 
 A native Mac app (SwiftUI and AppKit, macOS 14 and later). No web view draws the interface; the only
 pages it shows are files and links that Beetle opens natively everywhere.
@@ -13,7 +13,8 @@ xcodebuild -project Beetle.xcodeproj -scheme Beetle -configuration Debug -destin
 
 A signed build needs the team's "Apple Development" certificate and no provisioning profile.
 `CODE_SIGNING_ALLOWED=NO` builds without a certificate (CI does). Such a build can't use the app group,
-so its widgets stay empty, and macOS asks for each permission again after every build.
+so its widgets stay empty, and macOS asks for each permission again after every build. Only a Debug build runs commands
+without a certificate: any other checks who signed the app that answers for them.
 
 ## Trying it
 
@@ -44,6 +45,7 @@ other people need Silicon Ring; `tools/dev/fakering.mjs` in the repository stand
 | `Sources/Home`, `Silicon` | AI accounts, the model board, making a silicon and its settings |
 | `Sources/Interface` | What a silicon adds to its chat ([standard interface](../../docs/standard-interface.md)) |
 | `Sources/Computer` | What silicons may do on this Mac. `Kit` has no interface and is what the tests try |
+| `Commands` | The small app that answers to macOS for the commands silicons run. One file in C |
 | `Sources/Everywhere`, `Widgets` | The silicons' widgets; the app keeps what they draw in the app group |
 
 Fonts, icons, sounds and the smallest pure files come from `../ios` by reference (`project.yml`). The rest
@@ -90,12 +92,44 @@ Beetle decides which of the person's devices speaks (`server/attention.js`); the
 
 ## What silicons may do on this Mac
 
-Everything is off until the person allows it, per silicon and per part, on this Mac. A Beetle server
-from before these routes answers 404 and the app shows nothing of it.
+The person chooses for each silicon and each of the seven parts, on this Mac: **Always allow**, **Ask each time** or
+**Deny**; for the terminal and files also **Always in folders…**. A Beetle server from before these routes answers 404
+and the app shows nothing of it.
 
-- **Grants** (`Kit/Grants.swift`) are the only thing that decides. `ask`, `folders` or `always` for each part.
-  They live in a file in the app's own folder, sealed with a key only Beetle has: a file changed by another
-  hand counts for nothing. No message from the server can widen them.
+- **Not chosen yet**: the first thing a silicon wants of a part brings up the choice itself, with who, what exactly and why.
+  Always allow and Ask each time let that one go ahead.
+- **Ask each time**: Allow, Don’t allow, or Always allow. A notification has the same three when all of it fits there;
+  otherwise it has Review. Always allow and folders need the person's fingerprint or password.
+- **Deny**: refused at once, and nobody is asked. It holds here also when Beetle can't be told.
+- **Installed apps** goes out with what the Mac tells of itself, not as a job. So its names are told only with Always allow, or
+  for eleven minutes after a yes. With Ask each time Beetle’s server asks (a `permit` in the inbox), and the Mac answers it.
+- **The computer page** lists all of the person's silicons, each part with one menu. "Turn everything off" wins over every choice.
+- **Grants** (`Kit/Grants.swift`) are the only thing that decides. They live in a file in the app's own folder, sealed with a
+  key only Beetle has: a file changed by another hand counts for nothing. What the server says can take away (`deny`, or
+  `null` for "not chosen") and never give, and it does not undo a Deny chosen here.
+
+### What macOS has to allow too
+
+macOS asks about Beetle, never about a silicon. After the person's yes, and before the job is said to run, Beetle looks
+whether macOS lets it (`ThisMac.macLets`, `Kit/TurnOn.swift`):
+
+- **Control apps** needs Accessibility and **Screen** needs Screen Recording. Beetle has macOS ask, and opens the page of
+  System Settings when macOS was asked before. For **files** the first look into a folder brings macOS's own question.
+- It then shows "Turn on Beetle in System Settings" and looks once a second, for up to three minutes. Once it is on, the job
+  goes on by itself. If not, the job fails and the silicon hears in one sentence what the person has to turn on.
+- The job stays `asking` on the server until then: macOS may close Beetle for the screen permission, and the server hands
+  the job over again. A yes for one time is then asked for again.
+- The computer page lists what is missing, also files when macOS refused a folder, and Full Disk Access as the one switch for
+  all folders. Beetle never turns anything on by itself.
+
+**Commands** never have what macOS lets Beetle do. `Contents/Helpers/BeetleCommands.app` answers for them: macOS shows it as
+"Beetle", and asks when a command wants a folder, a disk or another app. It has no window and no other permission. `Kit/Proc.swift`
+starts it apart from Beetle and gives it the command; it starts the command standing still in a session of its own, says its
+number, waits, and ends the same way. If it is missing or not signed by Beetle's team, no command runs. macOS keeps its
+answers for this app apart from those for Beetle, so a folder can be asked about twice: once for files, once for commands.
+
+### What always holds
+
 - **Every command runs in a fence** (`Kit/Fence.swift`, `sandbox-exec`): it can't reach Beetle's own files,
   settings or logs, can't run setuid programs (`sudo`), and can't start apps, launchd jobs or
   Apple events, which belong to `control` and `automation`. In `folders` it can write only inside them.

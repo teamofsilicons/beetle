@@ -1,15 +1,20 @@
 import Darwin
 import Foundation
+import Security
 
 /// A process Beetle started, with everything it started in turn.
 ///
-/// It leads a session of its own, and is answered for by itself, not by Beetle: what the person let
-/// Beetle do (use other apps, see the screen) is not thereby allowed to a command (`disclaim`).
+/// It leads a session of its own, and is not answered for by Beetle: what the person let Beetle do (use other
+/// apps, see the screen) is not thereby allowed to a command (`disclaim`). A small app of Beetle's answers for
+/// all commands instead (`helper`), so that macOS can ask about one that wants a folder, under Beetle's name.
 /// The mark of its fence tells which processes came of it, also ones that left its session to stay behind.
 @_silgen_name("beetle_refuses") private func refuses(_ pid: pid_t, _ name: UnsafePointer<CChar>) -> Int32
 
 final class Proc: @unchecked Sendable {
     let pid: pid_t
+    /// What Beetle itself started and hears the end from: the helper, or without one the process.
+    private let waits: pid_t
+    private let began: Double?
     /// Its fence's.
     let mark: String
     /// The terminal it talks to, or the end of a pipe its output comes from.
@@ -34,17 +39,66 @@ final class Proc: @unchecked Sendable {
     private static let disclaim = dlsym(here, "responsibility_spawnattrs_setdisclaim").map { unsafeBitCast($0, to: Disclaim.self) }
     private static let answers = dlsym(here, "responsibility_get_pid_responsible_for_pid").map { unsafeBitCast($0, to: Answers.self) }
 
+    /// The app that answers to macOS for commands (Commands/main.c). Not set, each answers for itself (tests).
+    static var helper: URL?
+    /// The team Beetle is signed by.
+    private static let team: String? = {
+        var me: SecCode?, file: SecStaticCode?, info: CFDictionary?
+        guard SecCodeCopySelf([], &me) == errSecSuccess, let me, SecCodeCopyStaticCode(me, [], &file) == errSecSuccess, let file,
+              SecCodeCopySigningInformation(file, SecCSFlags(rawValue: kSecCSSigningInformation), &info) == errSecSuccess else { return nil }
+        return (info as? [String: Any])?[kSecCodeInfoTeamIdentifier as String] as? String
+    }()
+
+    /// The program of the helper, if it is there and ours.
+    static func program(of app: URL, team: String? = Proc.team) throws -> String {
+        let no = Failed(what: "A part of Beetle is missing or was changed, so no commands are run. Install Beetle again.")
+        let program = app.appendingPathComponent("Contents/MacOS/BeetleCommands").path
+        guard FileManager.default.isExecutableFile(atPath: program) else { throw no }
+        guard let team else {
+            // Built without a certificate, there is nothing to compare with.
+            #if DEBUG
+            return program
+            #else
+            throw no
+            #endif
+        }
+        var code: SecStaticCode?, want: SecRequirement?
+        let ours = "anchor apple generic and identifier \"com.teamofsilicons.beetle.commands\" and certificate leaf[subject.OU] = \"\(team)\""
+        guard SecRequirementCreateWithString(ours as CFString, [], &want) == errSecSuccess, SecStaticCodeCreateWithPath(app as CFURL, [], &code) == errSecSuccess, let code,
+              SecStaticCodeCheckValidity(code, SecCSFlags(rawValue: kSecCSStrictValidate | kSecCSCheckAllArchitectures), want) == errSecSuccess else { throw no }
+        return program
+    }
+
+    /// The number the helper says: the command's, or below zero why there is none.
+    private static func number(from line: Int32) -> pid_t? {
+        var n: pid_t = 0, have = 0
+        let until = Date().addingTimeInterval(15), size = MemoryLayout<pid_t>.size
+        while have < size {
+            var p = pollfd(fd: line, events: Int16(POLLIN), revents: 0)
+            let left = Int32(max(0, until.timeIntervalSinceNow) * 1000)
+            let ready = poll(&p, 1, left)
+            if ready < 0 && errno == EINTR { continue }
+            guard ready > 0 else { return nil }
+            let got = withUnsafeMutableBytes(of: &n) { read(line, $0.baseAddress! + have, size - have) }
+            if got < 0 && errno == EINTR { continue }
+            guard got > 0 else { return nil }
+            have += got
+        }
+        return n
+    }
+
     /// `size` gives it a terminal; without one, pipes.
     init(_ args: [String], env: [String: String], cwd: String, size: (cols: Int, rows: Int)?, mark: String = "") throws {
         self.mark = mark
         guard getuid() != 0, geteuid() != 0 else { throw Failed(what: "Beetle runs nothing as an administrator.") }
         var isDir: ObjCBool = false
         guard FileManager.default.fileExists(atPath: cwd, isDirectory: &isDir), isDir.boolValue else { throw Failed(what: "There is no folder \(Paths.short(cwd)).") }
+        let helper = try Self.helper.map { try Self.program(of: $0) }
 
         var attr: posix_spawnattr_t?
         posix_spawnattr_init(&attr)
         defer { posix_spawnattr_destroy(&attr) }
-        posix_spawnattr_setflags(&attr, Int16(POSIX_SPAWN_SETSID | POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_START_SUSPENDED))
+        posix_spawnattr_setflags(&attr, Int16(POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK | (helper == nil ? POSIX_SPAWN_SETSID | POSIX_SPAWN_START_SUSPENDED : 0)))
         var all = sigset_t(), none = sigset_t()
         sigfillset(&all); sigemptyset(&none)
         posix_spawnattr_setsigdefault(&attr, &all)
@@ -84,6 +138,16 @@ final class Proc: @unchecked Sendable {
             parent = [o[0], i[1]]; child = [o[1], i[0]]
             out = o[0]; input = i[1]; pty = false
         }
+        var says: [Int32] = [-1, -1]
+        if let helper {
+            guard pipe(&says) == 0 else { closeAll(parent + child); throw Failed(what: "It could not be started.") }
+            for f in says { _ = fcntl(f, F_SETFD, FD_CLOEXEC) }
+            // The last of them: 3 may be one that was copied just before.
+            posix_spawn_file_actions_adddup2(&acts, says[1], 3)
+            child.append(says[1])
+            run = [helper] + run
+        }
+        defer { if says[0] >= 0 { close(says[0]) } }
         var argv: [UnsafeMutablePointer<CChar>?] = run.map { strdup($0) } + [nil]
         var envp: [UnsafeMutablePointer<CChar>?] = env.map { strdup("\($0.key)=\($0.value)") } + [nil]
         defer { argv.forEach { free($0) }; envp.forEach { free($0) } }
@@ -91,10 +155,21 @@ final class Proc: @unchecked Sendable {
         let rc = posix_spawn(&p, run[0], &acts, &attr, &argv, &envp)
         closeAll(child)
         guard rc == 0 else { closeAll(parent); throw Failed(what: "It could not be started: \(String(cString: strerror(rc))).") }
-        pid = p
+        waits = p
+        if helper != nil {
+            let n = Self.number(from: says[0])
+            guard let n, n > 1 else {
+                kill(p, SIGKILL)
+                var st: Int32 = 0; waitpid(p, &st, 0)
+                closeAll(parent)
+                throw Failed(what: n.map { "It could not be started: \(String(cString: strerror(-$0)))." } ?? "It could not be started.")
+            }
+            pid = n
+        } else { pid = p }
+        began = Self.began(pid)
         // It stands still until what ends it, should Beetle go, knows of it.
-        do { try Leash.shared.take(p, mark) } catch { kill(p, SIGKILL); var st: Int32 = 0; waitpid(p, &st, 0); closeAll(parent); throw error }
-        kill(p, SIGCONT)
+        do { try Leash.shared.take(pid, mark) } catch { kill(pid, SIGKILL); var st: Int32 = 0; waitpid(waits, &st, 0); closeAll(parent); throw error }
+        kill(pid, SIGCONT)
     }
 
     // ---------- talking to it ----------
@@ -119,6 +194,8 @@ final class Proc: @unchecked Sendable {
                 if gone != nil { break }
                 gone = wait(block: false)
             }
+            // The helper alone was ended: the command does not go on without it.
+            if waits != pid, let began, Self.began(pid) == began { kill(pid, SIGKILL) }
             lock.withLock { over = true; close(out); if kept >= 0 { close(kept); kept = -1 }; if input >= 0 { close(input); input = -1 } }
             let code = gone ?? -1
             queue.async { ended(code) }
@@ -144,7 +221,7 @@ final class Proc: @unchecked Sendable {
     private func wait(block: Bool) -> Int32? {
         var st: Int32 = 0
         while true {
-            let r = waitpid(pid, &st, block ? 0 : WNOHANG)
+            let r = waitpid(waits, &st, block ? 0 : WNOHANG)
             if r == 0 { return nil }
             if r < 0 { if errno == EINTR { continue }; return -1 }
             let sig = st & 0x7F
