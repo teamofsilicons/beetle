@@ -49,6 +49,13 @@ struct PartRequest: Identifiable, Hashable {
     var parts: [Part]
     var why: String
     var says: String
+    /// About one thing, of a part that Beetle keeps for this Mac (Installed apps): Beetle asks, and goes on by the answer.
+    var permit = false
+
+    init?(permit i: SentItem, _ who: Asker) {
+        guard let part = Part(rawValue: i.part) else { return nil }
+        id = i.id; handle = who.handle; self.who = who; parts = [part]; why = i.text; says = i.title; permit = true
+    }
 
     init?(_ j: JSON) {
         id = j.s("id"); handle = j.s("handle"); why = j.s("why"); says = j.s("says")
@@ -108,7 +115,9 @@ final class ThisMac {
     private(set) var grants = Grants()
     private(set) var rows: [Row] = []
     private(set) var wishes: [Wish] = []
-    private(set) var requests: [PartRequest] = []
+    private var asked: [PartRequest] = []
+    private var permits: [PartRequest] = []
+    var requests: [PartRequest] { asked + permits }
     private(set) var turning: [Turning] = []
     /// Folders and files the person allowed and macOS refused.
     private(set) var shutOut: [String] = []
@@ -137,6 +146,8 @@ final class ThisMac {
     @ObservationIgnored private var deciding: Set<String> = []
     /// This Beetle knows `choices`.
     @ObservationIgnored private var choices = false
+    /// Until when Beetle may know which apps there are, after a yes for one time.
+    @ObservationIgnored private var appsUntil = Date.distantPast
     /// What was allowed here while Beetle could not be told: not asked for twice.
     @ObservationIgnored private var unheard: [String: (wish: Wish, folders: [String]?)] = [:]
     /// Requests put aside here for now; they stay in the list on the computer page.
@@ -231,7 +242,7 @@ final class ThisMac {
 
     @discardableResult
     private func register() async -> Bool {
-        let can = JSON.of(["choices": true, "triggers": true, "terminal": true, "files": true, "clipboard": true, "automation": true, "apps": true, "widgets": true, "control": Apps.trusted, "screen": Apps.seesScreen])
+        let can = JSON.of(["choices": true, "permits": true, "triggers": true, "terminal": true, "files": true, "clipboard": true, "automation": true, "apps": true, "widgets": true, "control": Apps.trusted, "screen": Apps.seesScreen])
         let p = Signals.power
         let body = JSON.of(["platform": "macos", "name": Self.name, "os": Device.os, "model": Device.model, "app": Config.version, "app_code": Config.build, "tz": TimeZone.current.identifier,
                             "home": Paths.home, "phone_asks": phoneAsks, "can": can, "battery": p.level, "charging": p.charging, "signals": signals.read(apps: tellsApps),
@@ -239,8 +250,8 @@ final class ThisMac {
         do { took(try await Beetle.api.put(mine, body)); return true } catch { return (error as? ApiError)?.status == 400 }
     }
 
-    /// Which apps there are goes out with everything this Mac tells of itself, so only where nobody has to be asked.
-    private var tellsApps: Bool { !grants.off && grants.silicons.values.contains { $0[.apps]?.level == .always } }
+    /// Which apps there are goes out with everything this Mac tells of itself, so only where nobody has to be asked, or just after a yes.
+    private var tellsApps: Bool { !grants.off && (Date() < appsUntil || grants.silicons.values.contains { $0[.apps]?.level == .always }) }
 
     /// What this Mac knows of itself now, for the rules kept here.
     private func facts() -> DeviceFacts {
@@ -282,6 +293,7 @@ final class ThisMac {
         Beetle.widgets.took(j)
         phoneWaits = j["attention"].so("phone").map { $0 != "always" }
         let me = j["devices"].array.first { $0.b("this") }
+        let new = target == nil
         target = me?.so("id") ?? target
         let all = j["silicons"].array
         silicons = all.map { s in Silicon(id: s.so("uuid")?.nilIfBlank ?? s.s("id"), handle: s.s("handle"), name: s.so("name")?.nilIfBlank ?? s.s("id"), pfp: s.so("pfp")) }
@@ -291,16 +303,33 @@ final class ThisMac {
         if me?.b("off") == true { g.off = true }
         keep(g)
         rules.took(g.off ? [] : j["rules"].array)
-        let was = Set(requests.map(\.id))
-        requests = j["requests"].array.filter { q in target != nil && q["source"].so("id") == target }.compactMap(PartRequest.init)
-        for q in requests where !was.contains(q.id) && !seen.contains(q.id) {
+        let was = Set(asked.map(\.id))
+        asked = j["requests"].array.filter { q in target != nil && q["source"].so("id") == target }.compactMap { PartRequest($0) }
+        came(asked, was: was)
+        // What waited since before Beetle was open is only for this Mac once it knows itself and the silicons.
+        if new, target != nil { Beetle.inbox.look() }
+    }
+
+    /// What waits for a yes of the parts Beetle keeps for this Mac: all of it, as its list has it now.
+    func asks(_ items: [SentItem]) {
+        let was = Set(permits.map(\.id))
+        permits = items.compactMap { i in
+            guard i.target != nil, i.target == target, Part(rawValue: i.part) == .apps else { return nil }
+            return silicons.first { $0.handle == i.handle }.flatMap { PartRequest(permit: i, $0.asker) }
+        }
+        came(permits, was: was)
+    }
+
+    private func came(_ now: [PartRequest], was: Set<String>) {
+        for q in now where !was.contains(q.id) && !seen.contains(q.id) {
             seen.insert(q.id)
             if Beetle.foreground, looking == nil { looking = q.id }
             if !Beetle.here.looking {
-                Beetle.notifier.say("access:\(q.id)", q.says.nilIfBlank ?? "\(q.who.name) would like to \(q.parts.map(\.wish).joined(separator: " and "))", q.why, who: Self.who(q.who), kind: Shown.fits(q.why) ? Notifier.Kind.access : Notifier.Kind.accessLong, info: ["id": q.id])
+                let fits = Shown.fits(q.why), first = isFirst(q)
+                Beetle.notifier.say("access:\(q.id)", q.says.nilIfBlank ?? "\(q.who.name) would like to \(q.parts.map(\.wish).joined(separator: " and "))", q.why, who: Self.who(q.who), kind: first ? (fits ? Notifier.Kind.access : Notifier.Kind.accessLong) : fits ? Notifier.Kind.job : Notifier.Kind.long, info: ["id": q.id])
             }
         }
-        for id in was where !requests.contains(where: { $0.id == id }) { Beetle.notifier.take(back: "access:\(id)"); if looking == id { looking = nil } }
+        for id in was where !now.contains(where: { $0.id == id }) { Beetle.notifier.take(back: "access:\(id)"); if looking == id { looking = nil } }
     }
 
     static func who(_ a: Asker) -> Who { Beetle.repo.item("s:\(a.handle)")?.who ?? Who(JSON.of(["id": a.id, "name": a.name, "pfp": a.pfp, "kind": "silicon"])) }
@@ -316,7 +345,7 @@ final class ThisMac {
         for r in running { r.work?.kill() }
         stream?.cancel(); stream = nil; beat?.cancel(); beat = nil; registering?.cancel(); registering = nil
         rules.forget()
-        rows = []; wishes = []; requests = []; turning = []; shutOut = []; choices = false; silicons = []; available = false; online = false; phoneWaits = nil; looking = nil; target = nil; seen = []; early = [:]
+        rows = []; wishes = []; asked = []; permits = []; appsUntil = .distantPast; turning = []; shutOut = []; choices = false; silicons = []; available = false; online = false; phoneWaits = nil; looking = nil; target = nil; seen = []; early = [:]
         keep(Grants())
         // Another person signing in on this Mac is another computer to Beetle.
         Prefs.shared.d.removeObject(forKey: "device_id")
@@ -452,9 +481,11 @@ final class ThisMac {
 
     /// Nothing was chosen for this part yet: the answer is the choice itself.
     func isFirst(_ w: Wish) -> Bool { grants[w.asker.id, w.part] == nil }
+    func isFirst(_ q: PartRequest) -> Bool { !q.permit || q.parts.contains { grants[q.who.id, $0] == nil } }
 
     /// The answer to something that waits. Always is a permission: it asks for the person's fingerprint or password first.
     func decide(_ id: String, _ how: Answer) {
+        if let q = permits.first(where: { $0.id == id }) { Task { await answer(permit: q, how) }; return }
         guard let w = wishes.first(where: { $0.id == id }) else { return }
         switch how {
         case .no:
@@ -505,7 +536,9 @@ final class ThisMac {
             for _ in 0..<100 where look.answer == nil { try? await Task.sleep(for: .milliseconds(5)) }
             if let e = look.answer, e != EPERM { shutOut.removeAll { $0 == path }; return .on }
         } else if p.on { return .on }
-        turning.append(Turning(id: w.id, asker: w.asker, permission: p, terminal: w.isTerminal, shown: look?.answer != nil || look == nil))
+        // Refused without a question: macOS was asked before, and says nothing by itself any more.
+        let silent = look?.answer == EPERM
+        turning.append(Turning(id: w.id, asker: w.asker, permission: p, terminal: w.isTerminal, shown: silent || look == nil))
         RunningPanel.shared.look()
         _ = try? await Api.retrying { try await self.post(w.isTerminal ? "terminal" : "job", w.id)(["state": "asking"]) }
         let end = await TurnOn.wait(still: { [self] in
@@ -523,7 +556,7 @@ final class ThisMac {
         }, ask: { [self] in
             // One question for all that waits for the same.
             guard turning.first(where: { $0.permission == p })?.id == w.id else { return }
-            if p != .files || look?.answer == EPERM { p.ask() }
+            if p != .files || silent { p.ask() }
         })
         if end == .on { shutOut.removeAll { $0 == path }; tellSoon() }
         return end
@@ -895,8 +928,47 @@ final class ThisMac {
 
     /// The answer to what a silicon asked for, for all of it.
     func answer(_ q: PartRequest, _ g: Grant) async -> Bool {
+        if q.permit { return await answer(permit: q, g.level == .always ? .always : g.level == .ask ? .each : .deny) }
         if g.level == .deny { deny(q.parts, for: q.who, request: q.id); return true }
         return await allow(q.who, Dictionary(q.parts.map { ($0, g) }, uniquingKeysWith: { a, _ in a }), request: q.id)
+    }
+
+    /// The answer to one thing Beetle asks about, and the choice that comes with it. Which apps there are is told just before a yes, not sooner.
+    @discardableResult
+    func answer(permit q: PartRequest, _ how: Answer) async -> Bool {
+        guard let part = q.parts.first, permits.contains(where: { $0.id == q.id }), deciding.insert(q.id).inserted else { return false }
+        defer { deciding.remove(q.id) }
+        let (word, level): (String, Level?)
+        switch how {
+        case .once: (word, level) = ("once", nil)
+        case .no: (word, level) = ("no", nil)
+        case .each: (word, level) = ("each", .ask)
+        case .always, .inFolder: (word, level) = ("always", .always)
+        case .deny: (word, level) = ("deny", .deny)
+        }
+        if level == .always { guard await Self.itsYou("let \(q.who.name) \(part.wish) on this Mac") else { return false } }
+        func chosen() { if let level { var g = grants; g[q.who.id, part] = Grant(level: level); keep(g) } }
+        // A no holds here whether Beetle can be told or not.
+        if level == .deny { chosen() }
+        if !["no", "deny"].contains(word) { appsUntil = Date().addingTimeInterval(660); await register() }
+        do {
+            let j = try await Beetle.api.post("/api/phone/permits/\(q.id.enc)", JSON.of(["answer": word, "from": device]))
+            chosen()
+            gone(q)
+            took(j)
+            return true
+        } catch {
+            // Answered somewhere else, or taken back.
+            if (error as? ApiError)?.status == 404 { gone(q); nudged(); return true }
+            Toast.show(error.saying)
+            return false
+        }
+    }
+
+    private func gone(_ q: PartRequest) {
+        permits.removeAll { $0.id == q.id }
+        if looking == q.id { looking = nil }
+        Beetle.notifier.take(back: "access:\(q.id)")
     }
 
     /// Here, by the person: with their fingerprint or password for all that then goes on without them. Beetle hears of it first, since a silicon's asks come through it.

@@ -16,14 +16,17 @@ final class Inbox {
     private func read() async {
         let owner = Beetle.repo.signIn
         var read = kept, from = read.after
+        // Every permit still waiting: what is up is read again each time.
+        var permits: [SentItem] = []
         while owner != nil, Beetle.repo.signIn == owner {
             guard let j = try? await Beetle.api.get("/api/phone/inbox?after=\(from)&device=\(Beetle.mac.device.enc)"), Beetle.repo.signIn == owner, j["items"].arrayOrNil != nil else { return }
             let page = j.list("items", SentItem.init), seq = max(from, j.i("seq"))
             let news = read.take(page, from: from, seq: seq)
             kept = read
             for id in news.over { Beetle.notifier.take(back: "item:\(id)") }
-            for i in news.new { await Beetle.notifier.show(i) }
-            guard page.count >= 50, seq > from else { return }
+            for i in news.new where i.kind != "permit" { await Beetle.notifier.show(i) }
+            permits += page.filter { $0.kind == "permit" && !$0.answered }
+            guard page.count >= 50, seq > from else { Beetle.mac.asks(permits); return }
             from = seq
         }
     }

@@ -249,17 +249,25 @@ private struct RequestSheet: View {
     @State private var busy = false
 
     var body: some View {
+        let first = Beetle.mac.isFirst(q)
         SheetBody(width: 460) {
             VStack(spacing: 14) {
                 Avatar(ThisMac.who(q.who), size: 56)
                 Text(verbatim: "\(q.who.name) would like to \(q.parts.map(\.wish).joined(separator: " and ")) on \(ThisMac.name)").type(Txt.title).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                 if !q.why.isBlank { Text(verbatim: "“\(q.why)”").type(Txt.body.color(Ui.secondary)).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true) }
-                Text(verbatim: (q.parts.contains(.terminal) ? "In a terminal you allow, it types freely. " : "") + "You can change it any time.").type(Txt.small).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                if first { Text(verbatim: (q.parts.contains(.terminal) ? "In a terminal you allow, it types freely. " : "") + "You can change it any time.").type(Txt.small).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true) }
                 HStack(spacing: 8) {
-                    Btn(Level.deny.label, look: .danger) { choose(.deny) }
-                    Spacer()
-                    Btn(Level.ask.label, look: .secondary) { choose(.ask) }
-                    Btn(Level.always.label, look: .accent, busy: busy) { choose(.always) }
+                    if first {
+                        Btn(Level.deny.label, look: .danger) { choose(.deny) }
+                        Spacer()
+                        Btn(Level.ask.label, look: .secondary) { choose(.ask) }
+                        Btn(Level.always.label, look: .accent, busy: busy) { choose(.always) }
+                    } else {
+                        Btn(Level.always.label, look: .ghost) { choose(.always) }
+                        Spacer()
+                        Btn("Don’t allow", look: .secondary) { Beetle.mac.decide(q.id, .no) }.keyboardShortcut(.cancelAction)
+                        Btn("Allow", look: .accent, busy: busy) { Beetle.mac.decide(q.id, .once) }
+                    }
                 }
                 .disabled(!ready || busy)
             }
