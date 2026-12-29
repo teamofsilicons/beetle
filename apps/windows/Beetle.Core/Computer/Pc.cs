@@ -33,6 +33,8 @@ public interface IPc
     Task<string?> Leads(Job job, CancellationToken ct) => Task.FromResult<string?>(null);
     /// <summary>What a number from ui.tree stands for now, in words. Another ui.tree makes it another string, also where the words are the same.</summary>
     string? Meant(Job job) => null;
+    /// <summary>Where Windows itself keeps Beetle out of the folder of a file: the person is shown the page to change it on, and this is what the silicon hears. Null when it is not that.</summary>
+    string? Kept(Job job, string path) => null;
     /// <summary>The shell a name (from <see cref="Gate.Shell"/>) means here, "" for the one the person uses. Null when it is not installed.</summary>
     string? ShellPath(string name);
 }

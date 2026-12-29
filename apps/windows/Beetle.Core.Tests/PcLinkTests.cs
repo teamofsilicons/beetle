@@ -27,6 +27,10 @@ public class PcLinkTests
         public bool Off;
         public string Uuid = "u-1";
         public bool Joined;
+        /// <summary>What a Beetle that knows the choices has; null for one from before them.</summary>
+        public Dictionary<string, string?>? Choices;
+        public List<J> Told { get; } = [];
+        public bool Refuses;
         public FakeBeetle Beetle { get; } = new();
 
         public Account()
@@ -35,21 +39,38 @@ public class PcLinkTests
                 .On("GET", "/api/phone/devices/*", _ => new FakeBeetle.Pipe())
                 .On("GET", "/api/phone?device=*", _ => Seen(true))
                 .On("GET", "/api/phone/inbox*", J.Obj(("seq", 0), ("items", J.Arr([]))))
-                .On("PUT", "/api/phone/access/silicons/scout", a => { foreach (var (k, v) in a.Body.Fields) if (v.Text is "yes" or "no" or "ask") Access[k] = v.Text; return Seen(false); })
+                .On("PUT", "/api/phone/access/silicons/scout", a =>
+                {
+                    if (Refuses) return FakeBeetle.Wrong(403, "only_on_computer", "Not from here.");
+                    Told.Add(a.Body);
+                    if (Choices is { } c)
+                    {
+                        // As its server keeps them: the old words, and the choices beside them.
+                        foreach (var (k, v) in a.Body.Fields) if (v.Text is "yes" or "no" or "ask" && k != "from") c[k] = v.Text switch { "yes" => a.Body["levels"][k].So("level") ?? "always", "no" => "deny", _ => null };
+                        foreach (var (k, v) in a.Body["choices"].Fields) c[k] = v.Text;
+                    }
+                    foreach (var (k, v) in a.Body.Fields) if (v.Text is "yes" or "no" or "ask") Access[k] = v.Text;
+                    return Seen(false);
+                })
                 .On("PUT", "/api/phone/access/devices/ref1", a => { Off = a.Body["on"].Flag == false; return Seen(false); });
         }
 
         public J Seen(bool mine) => J.Obj(
             ("devices", J.Arr(Joined ? [J.Obj(("id", "ref1"), ("name", "TEST-PC"), ("computer", true), ("this", mine), ("off", Off)), J.Obj(("id", "ref2"), ("name", "Other"), ("this", false))] : [])),
-            ("silicons", J.Arr([J.Obj(("id", "si:scout"), ("handle", "scout"), ("name", "Scout"), ("uuid", Uuid), ("access", mine ? J.Obj(Access.Select(x => KeyValuePair.Create(x.Key, (J)x.Value!))) : J.Obj()))])),
+            ("silicons", J.Arr([J.Obj(("id", "si:scout"), ("handle", "scout"), ("name", "Scout"), ("uuid", Uuid), ("access", mine ? J.Obj(Access.Select(x => KeyValuePair.Create(x.Key, (J)x.Value!))) : J.Obj()), ("choices", mine && Choices is { } c ? J.Obj(c.Select(x => KeyValuePair.Create(x.Key, (J?)x.Value ?? J.Null))) : null))])),
             ("requests", J.Arr([])));
     }
 
-    private static void With(Func<PcLink, Account, Temp, Task> what)
+    private static readonly string[] All = [.. Parts.Here, Parts.Apps, "notify", "triggers", "wifi", "widgets"];
+
+    /// <summary>With a Beetle that knows the four choices. Nothing is chosen but what is open to everybody's own silicons.</summary>
+    private static void WithChoices(Func<PcLink, Account, Temp, Task> what) => With(what, All.ToDictionary(p => p, p => p is "triggers" or "wifi" or "widgets" ? "always" : (string?)null));
+
+    private static void With(Func<PcLink, Account, Temp, Task> what, Dictionary<string, string?>? choices = null)
     {
         using var t = new Temp();
         Directory.CreateDirectory(t["work"]);
-        var a = new Account();
+        var a = new Account { Choices = choices };
         var hub = Make.Hub(t, a.Beetle);
         Pump.Run(async () =>
         {
@@ -180,10 +201,208 @@ public class PcLinkTests
         await link.Allow(Scout, "notify");
         await link.Take(Scout, Parts.Terminal);
         await link.SetOff(true);
-        await link.Answer(J.Obj(("id", "q1"), ("silicon", Scout.Json), ("caps", J.Texts([Parts.Files]))), "never");
+        await link.Answer(J.Obj(("id", "q1"), ("silicon", Scout.Json), ("caps", J.Texts([Parts.Files]))), "deny");
         var asked = a.Beetle.Heard.Where(h => h.Method is "PUT" or "POST" && (h.Path.StartsWith("/api/phone/access/") || h.Path.StartsWith("/api/phone/requests/"))).ToList();
         Assert.Equal(5, asked.Count);
         Assert.All(asked, h => { Assert.Equal(link.Device, h.Body.S("from")); Assert.True(h.Body["device"].IsNull, h.Path); });
+    });
+
+    [Fact]
+    public void This_PC_says_that_it_knows_the_choices() => With((link, a, _) =>
+    {
+        Assert.True(a.Beetle.Heard.First(h => h.Method == "PUT" && h.Path.StartsWith("/api/phone/devices/")).Body["can"].B("choices"));
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public void Each_choice_is_kept_here_and_told_to_Beetle() => WithChoices(async (link, a, t) =>
+    {
+        foreach (var p in Parts.Here.Append(Parts.Apps)) Assert.Null(link.ChoiceOf(Scout, p));
+        Assert.Equal(("always", null), (link.ChoiceOf(Scout, "wifi"), link.ChoiceOf(Scout, "notify")));
+        await link.Allow(Scout, Parts.Terminal, new Grant(Level.Always, []));
+        await link.Allow(Scout, Parts.Screen, new Grant(Level.Ask, []));
+        await link.Allow(Scout, Parts.Files, new Grant(Level.Folders, [t["work"]]));
+        await link.Deny(Scout, Parts.Control);
+        await link.Allow(Scout, Parts.Apps, new Grant(Level.Ask, []));
+        await link.Deny(Scout, "wifi");
+        (string, string)[] want = [(Parts.Terminal, "always"), (Parts.Screen, "ask"), (Parts.Files, "folders"), (Parts.Control, "deny"), (Parts.Apps, "ask"), ("wifi", "deny")];
+        await link.Reread();
+        foreach (var (p, c) in want) Assert.Equal((c, c), (link.ChoiceOf(Scout, p), a.Choices![p]));
+        Assert.True(link.May.Denied(Scout, Parts.Control));
+        Assert.Equal(6, a.Told.Count);
+        Assert.All(a.Told, b => Assert.Equal(link.Device, b.S("from")));
+        Assert.All(a.Told.Where(b => b.Has("choices")), b => Assert.Equal("ref1", b.S("target")));
+        // Folders still go the way they always went.
+        Assert.Equal(t["work"], a.Told[2]["levels"][Parts.Files].Strings("folders").Single());
+        Assert.Equal((true, false), (link.CanAsk(Scout, Parts.Apps), link.CanAsk(Scout, "notify")));
+        await link.Take(Scout, Parts.Control);
+        Assert.Null(link.ChoiceOf(Scout, Parts.Control));
+    });
+
+    [Fact]
+    public void Beetle_takes_away_only_what_it_calls_denied_or_not_chosen() => WithChoices(async (link, a, _) =>
+    {
+        foreach (var p in new[] { Parts.Terminal, Parts.Files, Parts.Screen, Parts.Clipboard, Parts.Control }) await link.Allow(Scout, p, new Grant(Level.Always, []));
+        await link.Deny(Scout, Parts.Automation);
+        a.Told.Clear();
+        a.Choices![Parts.Terminal] = "deny";       // on the web
+        a.Choices[Parts.Files] = null;
+        a.Choices[Parts.Clipboard] = "ask";
+        a.Choices.Remove(Parts.Control);           // it says nothing of it
+        a.Access.Clear();                          // the old words count no more
+        await link.Reread();
+        Assert.Equal(("deny", null), (link.ChoiceOf(Scout, Parts.Terminal), link.ChoiceOf(Scout, Parts.Files)));
+        Assert.Null(link.May.Chosen(Scout, Parts.Terminal));
+        foreach (var p in new[] { Parts.Screen, Parts.Clipboard, Parts.Control }) Assert.Equal("always", link.ChoiceOf(Scout, p));
+        Assert.Empty(a.Told);
+        // Denied elsewhere, it is given up elsewhere as well: then it asks here again.
+        a.Choices[Parts.Terminal] = null;
+        await link.Reread();
+        Assert.Null(link.ChoiceOf(Scout, Parts.Terminal));
+    });
+
+    [Fact]
+    public void Beetle_gives_nothing_not_even_a_question_for_what_was_denied_here() => WithChoices(async (link, a, _) =>
+    {
+        await link.Deny(Scout, Parts.Terminal);
+        foreach (var said in new[] { "always", null })
+        {
+            a.Choices![Parts.Terminal] = said;
+            a.Choices[Parts.Files] = "always";
+            await link.Reread();
+            Assert.True(link.May.Denied(Scout, Parts.Terminal));
+            Assert.Null(link.ChoiceOf(Scout, Parts.Files));
+            await Until.True(() => a.Choices[Parts.Terminal] == "deny" && a.Choices[Parts.Files] is null, "Beetle was not told how it is here.");
+        }
+    });
+
+    [Fact]
+    public void Denied_while_Beetle_is_out_of_reach_it_is_denied_here_and_there_later() => WithChoices(async (link, a, _) =>
+    {
+        await link.Allow(Scout, Parts.Terminal, new Grant(Level.Always, []));
+        a.Beetle.Offline = true;
+        await Assert.ThrowsAsync<ApiError>(() => link.Deny(Scout, Parts.Terminal));
+        Assert.Equal("deny", link.ChoiceOf(Scout, Parts.Terminal));
+        a.Beetle.Offline = false;
+        await link.Reread();
+        await Until.True(() => a.Choices![Parts.Terminal] == "deny");
+        // A yes that Beetle does not take leaves the no that was there.
+        a.Refuses = true;
+        await Assert.ThrowsAsync<ApiError>(() => link.Allow(Scout, Parts.Terminal, new Grant(Level.Always, [])));
+        Assert.True(link.May.Denied(Scout, Parts.Terminal));
+    });
+
+    [Fact]
+    public void With_a_Beetle_from_before_the_choices_it_is_as_it_was() => With(async (link, a, _) =>
+    {
+        await link.Allow(Scout, Parts.Terminal, new Grant(Level.Ask, []));
+        await link.Deny(Scout, Parts.Files);
+        await link.Allow(Scout, Parts.Apps);
+        Assert.Equal(("yes", "no", "yes"), (a.Access[Parts.Terminal], a.Access[Parts.Files], a.Access[Parts.Apps]));
+        Assert.All(a.Told, b => Assert.False(b.Has("choices")));
+        Assert.Equal("ask", a.Told[0]["levels"][Parts.Terminal].S("level"));
+        Assert.False(link.CanAsk(Scout, Parts.Apps));
+        Assert.True(link.CanAsk(Scout, Parts.Screen));
+        // It could only open it, so it stays closed.
+        await link.Allow(Scout, Parts.Apps, new Grant(Level.Ask, []));
+        Assert.Equal("ask", a.Access[Parts.Apps]);
+    });
+
+    private static void Send(PcLink link, params string[] ids)
+    {
+        foreach (var id in ids) link.Runner.On(J.Obj(("type", "job"), ("id", id), ("kind", "run"), ("args", J.Obj(("command", "echo ok"))), ("silicon", Scout.Json), ("needs", "ask"), ("choice", J.Null), ("have", 0)));
+    }
+
+    /// <summary>The three buttons of the first time, and the third answer of "Ask each time".</summary>
+    [Theory]
+    [InlineData("always", "always", 2)]
+    [InlineData("ask", "ask", 1)]
+    [InlineData("deny", "deny", 0)]
+    [InlineData("once", null, 1)]
+    [InlineData("no", null, 0)]
+    public void The_first_question_brings_up_the_choice(string answer, string? choice, int ran) => WithChoices(async (link, a, _) =>
+    {
+        a.Beetle.On("POST", "/api/phone/devices/*", J.Obj(("go", true), ("state", "running"), ("have", 0), ("input", 0)));
+        Send(link, "one", "two");
+        await Until.True(() => link.Runner.Waiting.Count == 2);
+        await link.Answer(link.Runner.Find("one")!, answer);
+        Assert.Equal((choice, choice), (link.ChoiceOf(Scout, Parts.Terminal), a.Choices![Parts.Terminal]));
+        await Until.True(() => link.Runner.Items.Count(i => i.Stage == Stage.Done) == ran);
+        // The other one goes ahead, ends, or waits for its own answer.
+        Assert.Equal(answer is "always" or "deny" ? 0 : 1, link.Runner.Waiting.Count);
+        Send(link, "three");
+        await Until.True(() => link.Runner.Find("three") is { } i && (i.Over || i.Stage == Stage.Asking));
+        Assert.Equal(answer == "deny" ? Stage.Refused : Stage.Asking, link.Runner.Find("three")!.Stage);
+    });
+
+    [Fact]
+    public void A_yes_goes_ahead_also_when_the_choice_is_not_taken() => WithChoices(async (link, a, _) =>
+    {
+        a.Beetle.On("POST", "/api/phone/devices/*", J.Obj(("go", true), ("state", "running"), ("have", 0), ("input", 0)));
+        Send(link, "one");
+        await Until.True(() => link.Runner.Waiting.Count == 1);
+        a.Refuses = true;
+        await Assert.ThrowsAsync<ApiError>(() => link.Answer(link.Runner.Waiting[0], "always"));
+        await Until.True(() => link.Runner.Find("one")!.Stage == Stage.Done);
+        Assert.Null(link.ChoiceOf(Scout, Parts.Terminal));
+    });
+
+    [Fact]
+    public void What_runs_by_a_first_yes_ends_when_that_is_taken_back() => WithChoices(async (link, a, _) =>
+    {
+        a.Beetle.On("POST", "/api/phone/devices/*", J.Obj(("go", true), ("state", "running"), ("have", 0), ("input", 0)));
+        link.Runner.On(J.Obj(("type", "job"), ("id", "long"), ("kind", "run"), ("args", J.Obj(("command", OperatingSystem.IsWindows() ? "ping -n 60 127.0.0.1 >nul" : "sleep 60"))), ("silicon", Scout.Json), ("have", 0)));
+        await Until.True(() => link.Runner.Waiting.Count == 1);
+        await link.Answer(link.Runner.Waiting[0], "always");
+        await Until.True(() => link.Runner.Running.Count == 1);
+        a.Choices![Parts.Terminal] = null;         // on the web
+        await link.Reread();
+        await Until.True(() => link.Runner.Find("long")!.Stage == Stage.Stopped);
+    });
+
+    [Theory]
+    [InlineData("always", "always", "allow")]
+    [InlineData("ask", "each", "allow")]
+    [InlineData("deny", "deny", "never")]
+    [InlineData("later", "later", "later")]
+    public void A_request_is_answered_with_a_choice(string answer, string said, string before)
+    {
+        foreach (var older in new[] { false, true })
+        {
+            async Task Try(PcLink link, Account a, Temp _)
+            {
+                J heard = J.Null;
+                // Its server keeps what was answered, before anybody reads it again.
+                a.Beetle.On("POST", "/api/phone/requests/q1", q =>
+                {
+                    heard = q.Body;
+                    if (a.Choices is not null) a.Choices[Parts.Screen] = answer == "later" ? null : answer;
+                    else a.Access[Parts.Screen] = answer switch { "later" => "ask", "deny" => "no", _ => "yes" };
+                    return a.Seen(false);
+                });
+                await link.Answer(J.Obj(("id", "q1"), ("silicon", Scout.Json), ("caps", J.Texts([Parts.Screen]))), answer);
+                Assert.Equal((older ? before : said, link.Device), (heard.S("answer"), heard.S("from")));
+                if (older && before == "allow") Assert.Equal(answer, heard["levels"][Parts.Screen].S("level"));
+                Assert.Equal(answer == "later" ? null : answer, link.ChoiceOf(Scout, Parts.Screen));
+            }
+            if (older) With(Try); else WithChoices(Try);
+        }
+    }
+
+    [Fact]
+    public void A_part_that_Beetle_keeps_is_asked_about_here_and_only_such_a_part() => WithChoices(async (link, a, _) =>
+    {
+        List<J> box = [];
+        a.Beetle.On("GET", "/api/phone/inbox*", q => J.Obj(("seq", 200), ("items", J.Arr(box.Where(i => i.I("seq") > int.Parse(System.Text.RegularExpressions.Regex.Match(q.Path, "after=(-?[0-9]+)").Groups[1].Value))))));
+        await link.Reread();
+        J Permit(string id, int seq, string part, string? to = "ref1") => J.Obj(("id", id), ("seq", seq), ("kind", "permit"), ("part", part), ("target", to), ("silicon", Scout.Json), ("handle", "scout"), ("title", "Scout would like to see your apps"));
+        box.AddRange([Permit("p1", 201, Parts.Apps), Permit("p2", 202, Parts.Terminal), Permit("p3", 203, Parts.Apps, "ref2"), Permit("p4", 204, Parts.Apps, null)]);
+        a.Beetle.On("POST", "/api/phone/permits/p1", q => { Assert.Equal(("each", link.Device), (q.Body.S("answer"), q.Body.S("from"))); a.Choices![Parts.Apps] = "ask"; box.Clear(); return J.Obj(("ok", true)); });
+        await link.Reread();
+        Assert.Equal("p1", Assert.Single(link.Permits).S("id"));
+        await link.Answer(link.Permits[0], Scout, "ask");
+        Assert.Empty(link.Permits);
+        Assert.Equal("ask", link.ChoiceOf(Scout, Parts.Apps));
     });
 
     [Fact]

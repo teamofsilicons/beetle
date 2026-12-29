@@ -15,6 +15,8 @@ public sealed class TestPc : IPc
     public string? Lead;                            // what an app's name leads to
     public string? On;                              // what a number of ui.tree's stands for now
     public string? Meant(Job job) => On;
+    public string? Keeps;                           // what Windows itself keeps Beetle out of, as a silicon hears it
+    public string? Kept(Job job, string path) => Keeps;
     public Task<string?> Leads(Job job, CancellationToken ct) => Task.FromResult(Lead);
 
     public string? ShellPath(string name) => name == "wsl" ? null : OperatingSystem.IsWindows() ? "cmd.exe" : "/bin/sh";
@@ -123,13 +125,58 @@ public class RunnerTests
     private static void Allow(Bench b, string part, Level level = Level.Always) => b.May.Allow(Scout, part, new Grant(level, []));
 
     [Fact]
-    public void What_is_not_allowed_never_starts() => With(async b =>
+    public void What_is_denied_never_starts() => With(async b =>
     {
+        b.May.Deny(Scout, Parts.Terminal);
         b.R.On(Cmd("j1", "touch made", "echo x>made"));
         await Until.True(() => b.S.State("j1") == "refused");
-        Assert.Contains("not allowed", b.S["j1"].Last.S("error"));
+        Assert.Contains("Only they can change that", b.S["j1"].Last.S("error"));
         Assert.Empty(b.Pc.Started);
         Assert.Contains(b.Log.Read(), l => l.S("id") == "j1" && l.S("what") == "refused");
+    });
+
+    [Fact]
+    public void Before_anything_is_chosen_it_asks_and_a_yes_is_for_that_one() => With(async b =>
+    {
+        foreach (var id in new[] { "one", "two" }) b.R.On(Cmd(id, "echo ok", "echo ok"));
+        await Until.True(() => b.S.State("one") == "asking" && b.S.State("two") == "asking");
+        Assert.Empty(b.Pc.Started);
+        b.R.Answer(b.R.Find("one")!, true);
+        await Until.True(() => b.S.State("one") == "done");
+        Assert.Equal("asking", b.S.State("two"));
+        // Another part's choice is not about these.
+        Allow(b, Parts.Files);
+        Assert.False(b.R.Find("two")!.Over);
+        b.May.Deny(Scout, Parts.Terminal);
+        await Until.True(() => b.S.State("two") == "refused");
+        Assert.Contains("Only they can change that", b.S["two"].Last.S("error"));
+        Assert.Single(b.Pc.Started);
+    });
+
+    [Fact]
+    public void Three_things_of_one_silicon_wait_and_no_more() => With(async b =>
+    {
+        foreach (var id in new[] { "a", "b", "c", "d" }) b.R.On(Cmd(id, "echo ok", "echo ok"));
+        b.R.On(Cmd("other", "echo ok", "echo ok").With("silicon", new Who("si:pip", "Pip", Uuid: "u-2").Json));
+        await Until.True(() => b.S.State("d") == "refused" && b.S.State("other") == "asking");
+        Assert.Equal("They have not answered yet.", b.S["d"].Last.S("error"));
+        b.R.Answer(b.R.Find("a")!, false);
+        b.R.On(Cmd("e", "echo ok", "echo ok"));
+        await Until.True(() => b.S.State("e") == "asking");
+    });
+
+    [Fact]
+    public void A_folder_that_Windows_protects_is_told_from_one_that_is_not_there() => With(async b =>
+    {
+        Allow(b, Parts.Files);
+        J Read(string id) => Ev(id, "file.read", J.Obj(("path", "~/work/none.txt")));
+        b.R.On(Read("gone"));
+        await Until.True(() => b.S.State("gone") == "failed");
+        Assert.DoesNotContain("Windows protects", b.S["gone"].Last.S("error"));
+        b.Pc.Keeps = "Windows protects work on this PC.";
+        b.R.On(Read("kept"));
+        await Until.True(() => b.S.State("kept") == "failed");
+        Assert.Equal(b.Pc.Keeps, b.S["kept"].Last.S("error"));
     });
 
     [Fact]

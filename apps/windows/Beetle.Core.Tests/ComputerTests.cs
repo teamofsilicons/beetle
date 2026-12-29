@@ -56,6 +56,53 @@ public class PermissionTests
     }
 
     [Fact]
+    public void What_was_denied_is_kept_and_is_not_among_what_was_allowed()
+    {
+        using var t = new Temp();
+        var places = new Places(t["b"]);
+        using (var p = new Permissions(places, new PlainSeal()))
+        {
+            Assert.False(p.Denied(Scout, Parts.Files));
+            p.Allow(Scout, Parts.Files, new Grant(Level.Always, []));
+            p.Deny(Scout, Parts.Files);
+            p.Allow(Scout, Parts.Screen, new Grant(Level.Always, []));
+        }
+        using (var p = new Permissions(places, new PlainSeal()))
+        {
+            Assert.True(p.Denied(Scout, Parts.Files));
+            Assert.Null(p.For(Scout, Parts.Files));
+            Assert.Null(p.Chosen(Scout, Parts.Files));
+            Assert.Equal([Parts.Screen], Assert.Single(p.All()).Parts.Keys);
+            p.TakeAll();
+            Assert.Null(p.For(Scout, Parts.Screen));
+            Assert.True(p.Denied(Scout, Parts.Files));
+            p.Allow(Scout, Parts.Files, new Grant(Level.Ask, []));
+            Assert.Equal((false, Level.Ask), (p.Denied(Scout, Parts.Files), p.For(Scout, Parts.Files)!.Level));
+            p.Deny(Scout, Parts.Files);
+            p.Forget();
+            Assert.False(p.Denied(Scout, Parts.Files));
+        }
+    }
+
+    /// <summary>As a Beetle from before "deny" wrote it.</summary>
+    [Fact]
+    public void A_file_from_before_opens_and_means_the_same()
+    {
+        using var t = new Temp();
+        var places = new Places(t["b"]);
+        var json = """{"phone_asks":true,"passed":["NPM_TOKEN"],"silicons":{"u-1":{"id":"si:scout","who":{"id":"si:scout","name":"Scout","uuid":"u-1"},"parts":{"terminal":{"level":"folders","folders":["/a"]},"files":{"level":"ask","folders":[]},"screen":{"level":"always","folders":[]}}}}}"""u8.ToArray();
+        Directory.CreateDirectory(places.Private);
+        File.WriteAllBytes(Path.Combine(places.Private, "permissions"), new PlainSeal().Seal([.. System.Security.Cryptography.SHA256.HashData(json), .. json]));
+        using var p = new Permissions(places, new PlainSeal());
+        Assert.False(p.WasTampered || p.Off);
+        Assert.True(p.PhoneAsks);
+        Assert.Equal(["NPM_TOKEN"], p.Passed);
+        Assert.Equal(new Grant(Level.Folders, ["/a"]), p.For(Scout, Parts.Terminal));
+        Assert.Equal((Level.Ask, Level.Always), (p.For(Scout, Parts.Files)!.Level, p.For(Scout, Parts.Screen)!.Level));
+        Assert.DoesNotContain(Parts.Here, part => p.Denied(Scout, part));
+    }
+
+    [Fact]
     public void Nobody_else_writes_the_file_while_Beetle_runs()
     {
         using var t = new Temp();
@@ -274,13 +321,15 @@ public class GateTests
     private static readonly (string, J?)[] Run = [("command", "dir")];
 
     [Fact]
-    public void Every_kind_is_refused_when_its_part_is_not_allowed() => With((p, g, _) =>
+    public void Every_kind_asks_until_something_is_chosen_and_is_refused_when_its_part_is_denied() => With((p, g, _) =>
     {
+        foreach (var denied in new[] { false, true })
         foreach (var k in new[] { "run", "terminal", "screenshot", "open", "app.list", "app.focus", "app.quit", "window.list", "ui.tree", "ui.act", "clipboard.read", "clipboard.write", "script.run", "file.list", "file.read", "file.write", "file.push", "file.pull" })
         {
+            if (denied) p.Deny(Scout, Gate.PartOf(k)!);
             var r = g.Check(J_(k, ("command", "x"), ("app", "Notepad"), ("path", "~/a"), ("text", "x")));
-            Assert.Equal(Verdict.Refuse, r.Verdict);
-            Assert.Contains("not allowed", r.Reason);
+            Assert.Equal((denied ? Verdict.Refuse : Verdict.Ask, true), (r.Verdict, r.Grant is null));
+            if (denied) Assert.Contains("Only they can change that", r.Reason);
         }
         Assert.Equal(Verdict.Refuse, g.Check(J_("format.disk")).Verdict);
         Assert.Equal(Verdict.Refuse, g.Check(J_("shortcut.run", ("name", "x"))).Verdict);
@@ -291,8 +340,33 @@ public class GateTests
     {
         p.Allow(Scout, Parts.Clipboard, new Grant(Level.Always, []));
         var lies = new Job("j", "run", Parts.Clipboard, J.Obj(("command", "dir")), "", Scout, false, null, false, 0);
+        Assert.Equal(Verdict.Ask, g.Check(lies).Verdict);
+        p.Deny(Scout, Parts.Terminal);
         Assert.Equal(Verdict.Refuse, g.Check(lies).Verdict);
         Assert.Equal(Parts.Terminal, Job.From(J.Parse("""{"id":"j","kind":"run","part":"clipboard","args":{"command":"x"},"silicon":{"id":"si:scout"}}""")!).Part);
+    });
+
+    /// <summary>That nothing was chosen opens nothing that is closed to everybody.</summary>
+    [Fact]
+    public void What_nobody_can_allow_is_not_asked_about() => With((p, g, t) =>
+    {
+        Assert.Equal(Verdict.Refuse, g.Check(J_("run", ("command", "runas /user:x cmd"))).Verdict);
+        Assert.Equal(Verdict.Refuse, g.Check(J_("ui.act", ("app", "Beetle"), ("target", "1"))).Verdict);
+        Assert.Equal(Verdict.Refuse, g.Check(J_("file.read", ("path", t["beetle/Private/permissions"]))).Verdict);
+        Assert.Equal(Verdict.Refuse, g.Check(J_("run", Run) with { Silicon = new Who("", "") }).Verdict);
+        p.Off = true;
+        Assert.Equal("Everything is off on this PC.", g.Check(J_("run", Run)).Reason);
+    });
+
+    [Fact]
+    public void Beetle_can_say_that_it_is_denied_and_not_that_it_is_allowed() => With((p, g, _) =>
+    {
+        J Sent(string? choice) => J.Obj(("id", "j"), ("kind", "run"), ("args", J.Obj(("command", "dir"))), ("silicon", Scout.Json), ("choice", choice));
+        Assert.Equal(Verdict.Ask, g.Check(Job.From(Sent("always"))).Verdict);
+        p.Allow(Scout, Parts.Terminal, new Grant(Level.Always, []));
+        Assert.Equal(Verdict.Refuse, g.Check(Job.From(Sent("deny"))).Verdict);
+        p.Deny(Scout, Parts.Terminal);
+        Assert.Equal(Verdict.Refuse, g.Check(Job.From(Sent("always"))).Verdict);
     });
 
     [Fact]
