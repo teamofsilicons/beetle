@@ -318,6 +318,19 @@ public class LiveTests
             Assert.True(no.Status == 403 || no.Body.S("state") == "refused", no.Body.ToString());
             Assert.Empty(link.Runner.Waiting);
 
+            // The first question brings up the choice, where Beetle knows of it, and each answer lets that one go ahead.
+            if (link.Silicons.First(s => s.S("handle") == h)["choices"].IsObject)
+                foreach (var choice in new[] { Choices.Ask, Choices.Always })
+                {
+                    await link.Take(who, Parts.Terminal);
+                    var one = Ask("POST", "/jobs", Run("echo chosen"));
+                    await Until.True(() => link.Runner.Waiting.Count == 1, "The first thing was not asked about.");
+                    await link.Answer(link.Runner.Waiting[0], choice);
+                    Assert.Equal("chosen", (await one).Body["result"].S("output").Trim());
+                    await link.Reread();
+                    Assert.Equal((choice, choice), (link.ChoiceOf(who, Parts.Terminal), link.Silicons.First(s => s.S("handle") == h)["choices"].S(Parts.Terminal)));
+                }
+
             Assert.Contains(link.Log.Read(), l => l.S("about").Contains("echo héllo"));
             await link.SignOut();
         }, 120);
