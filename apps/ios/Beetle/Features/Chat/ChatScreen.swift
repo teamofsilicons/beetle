@@ -331,8 +331,8 @@ private struct ChatPage: View {
         let dm = features.dm, pins = features.pins
         return ScrollViewReader { proxy in
             ScrollView {
-                // Each page has mixed heights, from a single emoji to several screens of text.
-                // Measure the loaded rows at the actual column width. Pictures load separately.
+                // Rows are made as they come near: a long chat has mixed heights, from a single emoji to several
+                // screens of text, so how tall the part not reached yet is, is a guess until then.
                 LazyVStack(spacing: 0) {
                     // More of the chat before this: fetched when the reader gets here.
                     if m.hasOlder { ChatOlderMark(m: m) }

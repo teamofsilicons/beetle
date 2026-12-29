@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Sending the call that is on here to another of the carbon's devices, and being asked to take one
-/// (Sources/Core/CallMoves.swift, server/oncall.js). Nothing moves until the device asked takes it: then
+/// (apps/ios/Shared/Core/CallMoves.swift, server/oncall.js). Nothing moves until the device asked takes it: then
 /// `call.moved` comes, and this Mac lets go of the audio (Calls.movedAway).
 extension Calls {
     /// Silicon Ring's own app is on this very Mac too, and can take the call.

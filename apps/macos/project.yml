@@ -1,7 +1,7 @@
 # Beetle for Mac. Generate the Xcode project with `xcodegen` in this directory after adding files.
 #
 # What the iPhone app already solves and has nothing of the iPhone in it (JSON, times, Markdown,
-# link rules, icons, squircles, the widget description) is compiled straight from ../ios, so there is
+# link rules, icons, squircles, the widget description, finding, calls between devices, the standard interface) is compiled straight from ../ios, so there is
 # one version of it. What touches the system (sign-in, chat model, look) is adapted in Sources.
 name: Beetle
 options:
@@ -58,6 +58,14 @@ targets:
       - path: ../ios/Shared/Core/JSON.swift
         group: iPhone
       - path: ../ios/Shared/Core/When.swift
+        group: iPhone
+      - path: ../ios/Shared/Core/Finds.swift
+        group: iPhone
+      - path: ../ios/Shared/Core/CallMoves.swift
+        group: iPhone
+      - path: ../ios/Shared/Core/Standard.swift
+        group: iPhone
+      - path: ../ios/Beetle/Features/Open/OpenLinks.swift
         group: iPhone
       - path: ../ios/Shared/Look/Ph.swift
         group: iPhone
@@ -149,6 +157,10 @@ targets:
         group: iPhone
       - path: ../ios/Shared/Core/When.swift
         group: iPhone
+      - path: ../ios/Shared/Core/Finds.swift
+        group: iPhone
+      - path: ../ios/Shared/Core/CallMoves.swift
+        group: iPhone
       - path: ../ios/Shared/Look/Ph.swift
         group: iPhone
       - path: ../ios/Shared/Look/Shapes.swift
@@ -197,10 +209,15 @@ targets:
       - path: Sources/Computer/Kit
       - path: Sources/Chat/ChatActs.swift
       - path: Sources/Chat/ChatEmojiWords.swift
-      - path: Sources/Interface/Standard.swift
       - path: ../ios/Shared/Core/JSON.swift
         group: iPhone
       - path: ../ios/Shared/Core/When.swift
+        group: iPhone
+      - path: ../ios/Shared/Core/Finds.swift
+        group: iPhone
+      - path: ../ios/Shared/Core/CallMoves.swift
+        group: iPhone
+      - path: ../ios/Shared/Core/Standard.swift
         group: iPhone
       - path: ../ios/Shared/Look/Ph.swift
         group: iPhone
