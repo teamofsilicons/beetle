@@ -142,6 +142,7 @@ public sealed class App(Places places, string[] args) : Application
         Here.Calls.Offered += o => { if (!hub.Foreground) Toasts.Offered(o); };
         Here.Calls.OfferEnded += Toasts.OfferGone;
         pc.Arrived += Toasts.Arrived;
+        pc.Arrived += i => { if (i.S("kind") == "permit") { AskWindow.Open(i); Native.Flash(Here.Shell); } };
         pc.Over += Toasts.ItemGone;
         pc.RuleFired += r => { if (r["notify"].IsObject) Toasts.Arrived(J.Obj(("id", $"r_{Guid.NewGuid():N}"), ("kind", "notify"), ("silicon", r["who"]), ("title", r["notify"].S("title")), ("text", r["notify"].S("text")), ("chat", $"s:{r.S("handle")}"))); };
         pc.Runner.Asked += i => { AskWindow.Open(i); Native.Flash(Here.Shell); };

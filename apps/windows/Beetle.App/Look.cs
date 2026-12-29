@@ -298,7 +298,11 @@ internal static class Look
             AskWindow.Open(ask);
             if (Application.Current.Windows.OfType<AskWindow>().FirstOrDefault() is { } q) { log.Add($"ok    a question comes up over the terminals, with Beetle {(shell.IsActive ? "" : "not ")}in front"); await Shot("ask", q); q.Close(); }
             else Must(false, "the question is shown", log);
-            Here.Pc.May.TakeAll();
+            Here.Pc.May.Forget();
+            var first = new Core.Computer.Item(new Job("look2", "screenshot", Parts.Screen, J.Obj(), "To see what the installer says.", who, true, 600, false, 0));
+            AskWindow.Open(first);
+            if (Application.Current.Windows.OfType<AskWindow>().FirstOrDefault() is { } f) { Must(Under(f).OfType<Press>().Count(b => System.Windows.Automation.AutomationProperties.GetAutomationId(b) is "deny" or "each" or "always") == 3, "the first question has the three choices", log); await Shot("ask-first", f); f.Close(); }
+            else Must(false, "the first question is shown", log);
         });
 
         await Part_("terminals", log, async () =>

@@ -12,6 +12,9 @@ public sealed class WindowsPc : IPc
     public Task Ready(IReadOnlyList<string>? confine, CancellationToken ct) => confine is not { Count: > 0 } ? Task.CompletedTask : Task.Run(() => { Fence.Open(confine); Fence.CloseLogins(); }, ct);
     public IRunning Start(Launch launch, Action<string> output, Action<int> ended) => Running.Start(launch, output, ended);
 
+    // Only writing is kept from apps there.
+    public string? Kept(Job job, string path) => job.Kind is "file.write" or "file.push" ? Wants.Folder(path) : null;
+
     // ---------- shells ----------
 
     public string? ShellPath(string name) => Path_(name.Length > 0 ? name : Path_("pwsh") is not null ? "pwsh" : "powershell");

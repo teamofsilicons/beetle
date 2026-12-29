@@ -44,6 +44,7 @@ public sealed class Item(Job job, OutputLog? output = null)
 
     internal IRunning? Run;
     internal bool Yes;                         // the person said yes to this one
+    internal bool Under;                       // it goes by what was chosen for its part, and ends when that is taken back
     internal string? Of;                       // whose account it came for
     internal readonly CancellationTokenSource Stop = new();
     internal readonly SortedDictionary<int, (string Text, List<string> Keys)> Inputs = [];
@@ -84,6 +85,8 @@ public sealed class Runner
     /// <summary>Quiet for this long is taken as settled also where nothing on the screen says so.</summary>
     public TimeSpan Sure { get; init; } = TimeSpan.FromMilliseconds(900);
     public TimeSpan Retry { get; init; } = TimeSpan.FromSeconds(3);
+    /// <summary>So many things of one silicon wait for an answer, and no more.</summary>
+    private const int MostWaiting = 3;
 
     public event Action? Changed;
     /// <summary>Something waits for the person's tap.</summary>
@@ -163,12 +166,14 @@ public sealed class Runner
             if (r.Verdict == Verdict.Refuse) { End(i, Stage.Refused, r.Reason); return; }
         }
         Place(i, r);
+        i.Under = r.Grant is not null;
         if (i.Job.Kind == "ui.act") i.Job = i.Job with { On = _pc.Meant(i.Job) };
         if (i.Job.Part == Parts.Files) i.Leads = _folders.Leads(i.Job.Args.S("path"));
         if (r.Verdict == Verdict.Run) { _ = Begin(i); return; }
         i.Stage = Stage.Asking;
         Note(i, "asked");
         if (i.Job.Approved == "phone" && OnPhone(i)) return;
+        if (_items.Values.Count(x => x != i && x.Stage == Stage.Asking && x.Silicon.Id == i.Silicon.Id) >= MostWaiting) { End(i, Stage.Refused, "They have not answered yet."); return; }
         Talk(i);
         Asked?.Invoke(i);
         Changed?.Invoke();
@@ -194,6 +199,17 @@ public sealed class Runner
         Note(i, yes ? "allowed" : "not allowed");
         i.Yes = yes;
         if (yes) _ = Begin(i); else End(i, Stage.Refused, "They said no.");
+    }
+
+    /// <summary>They chose how far a part goes: what they let go on before that goes by it from now on, and what waits and needs no answer any more goes ahead.</summary>
+    public void Chosen(Who silicon, string part)
+    {
+        foreach (var i in _items.Values.Where(i => !i.Over && !i.Own && i.Silicon.Id == silicon.Id && i.Job.Part == part).ToList())
+        {
+            i.Under = true;
+            // Beetle said to ask by what was chosen before.
+            if (i.Stage == Stage.Asking && _gate.Check(i.Job with { AsksThere = false, Choice = null }).Verdict == Verdict.Run) Answer(i, true);
+        }
     }
 
     /// <summary>Whether it may go on, and how far, as things are chosen now: looked at again after everything it waited for.</summary>
@@ -255,9 +271,13 @@ public sealed class Runner
         catch (PcException e) { End(i, Stage.Failed, e.Message); }
         catch (ApiError e) { End(i, Stage.Failed, e.Saying); }
         catch (OperationCanceledException) { }
-        catch (UnauthorizedAccessException) { End(i, Stage.Failed, "Windows doesn’t let Beetle do that there."); }
+        catch (UnauthorizedAccessException) { End(i, Stage.Failed, Kept(i) ?? "Windows doesn’t let Beetle do that there."); }
+        // A folder that Windows protects can also look as if it were not there.
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { End(i, Stage.Failed, Kept(i) ?? e.Message); }
         catch (Exception e) when (e is IOException or InvalidOperationException or ArgumentException or NotSupportedException or System.ComponentModel.Win32Exception) { End(i, Stage.Failed, e.Message); }
     }
+
+    private string? Kept(Item i) => i.Job.Part == Parts.Files && _folders.Real(i.Job.Args.S("path")) is { } p ? _pc.Kept(i.Job, p) : null;
 
     private static bool Same(IReadOnlyList<string>? a, IReadOnlyList<string>? b) => a is null ? b is null : b is not null && a.SequenceEqual(b);
 
@@ -694,7 +714,14 @@ public sealed class Runner
     {
         foreach (var i in _items.Values.Where(i => !i.Over && !i.Own).ToList())
         {
-            if (_may.For(i.Silicon, i.Job.Part) is not { } grant) { End(i, i.Stage == Stage.Asking ? Stage.Refused : Stage.Stopped, "It is not allowed any more."); continue; }
+            var how = i.Stage == Stage.Asking ? Stage.Refused : Stage.Stopped;
+            if (_may.Denied(i.Silicon, i.Job.Part)) { End(i, how, Gate.Denied(i.Job.Part)); continue; }
+            if (_may.For(i.Silicon, i.Job.Part) is not { } grant)
+            {
+                // One that came before anything was chosen has only the answer to itself to go by.
+                if (i.Under || _may.Off) End(i, how, "It is not allowed any more.");
+                continue;
+            }
             // Kept to fewer folders than it was started with.
             if (grant.Level == Level.Folders && i.Live && (i.IsTerminal || i.Job.IsCommand) && !(i.Confined is { } c && c.All(f => _folders.Inside(f, grant.Folders)))) End(i, Stage.Stopped, "It may use other folders now.");
         }
