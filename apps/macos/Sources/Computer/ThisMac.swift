@@ -58,10 +58,11 @@ struct PartRequest: Identifiable, Hashable {
     }
 }
 
-enum Answer { case once, inFolder, always, no }
+/// `once` and `no` are about this one thing; the others are a choice for the part, too.
+enum Answer { case once, no, always, inFolder, each, deny }
 
 /// This Mac as one of the carbon's computers: what silicons may do on it, what they do now, and what
-/// waits for a tap. Everything is off until the carbon allows it here, silicon by silicon, and all of
+/// waits for a tap. The carbon chooses for each silicon and each part, here, and is asked until they did; all of
 /// it is checked here again whatever Beetle says (Kit/Grants.swift, Kit/Fence.swift).
 @MainActor
 @Observable
@@ -91,12 +92,26 @@ final class ThisMac {
         fileprivate init(_ id: String, _ asker: Asker?, kind: String, name: String, what: String) { self.id = id; self.asker = asker; self.kind = kind; self.name = name; self.what = what }
     }
 
+    /// What was allowed and waits for the person to turn on Beetle in System Settings.
+    struct Turning: Identifiable {
+        let id: String
+        let asker: Asker
+        let permission: Permission
+        let terminal: Bool
+        let came = Date()
+        /// False while macOS's own question is up.
+        var shown: Bool
+    }
+
     struct Silicon: Identifiable, Hashable { var id: String; var handle: String; var name: String; var pfp: String?; var asker: Asker { Asker(id: id, handle: handle, name: name, pfp: pfp) } }
 
     private(set) var grants = Grants()
     private(set) var rows: [Row] = []
     private(set) var wishes: [Wish] = []
     private(set) var requests: [PartRequest] = []
+    private(set) var turning: [Turning] = []
+    /// Folders and files the person allowed and macOS refused.
+    private(set) var shutOut: [String] = []
     private(set) var silicons: [Silicon] = []
     /// Beetle has this. A Beetle from before it answers 404, and nothing of it is shown.
     private(set) var available = false
@@ -117,6 +132,11 @@ final class ThisMac {
     @ObservationIgnored private var waking: NSObjectProtocol?
     @ObservationIgnored private var target: String?
     @ObservationIgnored private var refused: Set<String> = []
+    /// Being looked at whether macOS lets Beetle, and being answered with a choice: neither is begun twice.
+    @ObservationIgnored private var letting: Set<String> = []
+    @ObservationIgnored private var deciding: Set<String> = []
+    /// This Beetle knows `choices`.
+    @ObservationIgnored private var choices = false
     /// What was allowed here while Beetle could not be told: not asked for twice.
     @ObservationIgnored private var unheard: [String: (wish: Wish, folders: [String]?)] = [:]
     /// Requests put aside here for now; they stay in the list on the computer page.
@@ -135,7 +155,7 @@ final class ThisMac {
         return d
     }()
     nonisolated static var logs: URL { place.logs }
-    private nonisolated static let kept = folder.appendingPathComponent("allowed.json")
+    private nonisolated static let file = folder.appendingPathComponent("allowed.json")
     private nonisolated static let children = folder.appendingPathComponent("running.json")
 
     /// What is closed to everything a silicon runs or reads: all of Beetle's own on this Mac.
@@ -151,16 +171,18 @@ final class ThisMac {
 
     /// Once someone is signed in: what they allowed here, if the file is as Beetle left it.
     private func recall() {
-        guard let d = try? Data(contentsOf: Self.kept) else { return }
+        guard let d = try? Data(contentsOf: Self.file) else { return }
         if let key = SessionStore.shared.sealing(), let g = Seal.open(d, key: key) { grants = g } else { grants = Grants() }
     }
 
     private func keep(_ g: Grants) {
         guard g != grants else { return }
+        let was = grants
         grants = g
+        defer { settle(was) }
         // Not kept, the old one goes too: what was taken back must not be there again.
-        guard let key = SessionStore.shared.sealing(), let d = Seal.close(g, key: key), (try? d.write(to: Self.kept, options: .atomic)) != nil else { try? FileManager.default.removeItem(at: Self.kept); return }
-        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: Self.kept.path)
+        guard let key = SessionStore.shared.sealing(), let d = Seal.close(g, key: key), (try? d.write(to: Self.file, options: .atomic)) != nil else { try? FileManager.default.removeItem(at: Self.file); return }
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: Self.file.path)
     }
 
     // ---------- being one of their computers ----------
@@ -170,6 +192,7 @@ final class ThisMac {
 
     func start() {
         Leash.shared.program = Bundle.main.executablePath
+        Proc.helper = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/BeetleCommands.app")
         Self.endLeftovers()
         signals.changed = { [weak self] in self?.rules.weigh(); self?.tellSoon() }
         signals.start()
@@ -208,24 +231,25 @@ final class ThisMac {
 
     @discardableResult
     private func register() async -> Bool {
-        let anyApps = grants.silicons.values.contains { $0[.apps] != nil } && !grants.off
-        let can = JSON.of(["triggers": true, "terminal": true, "files": true, "clipboard": true, "automation": true, "apps": true, "widgets": true, "control": Apps.trusted, "screen": Apps.seesScreen])
+        let can = JSON.of(["choices": true, "triggers": true, "terminal": true, "files": true, "clipboard": true, "automation": true, "apps": true, "widgets": true, "control": Apps.trusted, "screen": Apps.seesScreen])
         let p = Signals.power
         let body = JSON.of(["platform": "macos", "name": Self.name, "os": Device.os, "model": Device.model, "app": Config.version, "app_code": Config.build, "tz": TimeZone.current.identifier,
-                            "home": Paths.home, "phone_asks": phoneAsks, "can": can, "battery": p.level, "charging": p.charging, "signals": signals.read(apps: anyApps),
+                            "home": Paths.home, "phone_asks": phoneAsks, "can": can, "battery": p.level, "charging": p.charging, "signals": signals.read(apps: tellsApps),
                             "conditions": JSON.array(Conditions.kinds.map { .string($0) })])
         do { took(try await Beetle.api.put(mine, body)); return true } catch { return (error as? ApiError)?.status == 400 }
     }
+
+    /// Which apps there are goes out with everything this Mac tells of itself, so only where nobody has to be asked.
+    private var tellsApps: Bool { !grants.off && grants.silicons.values.contains { $0[.apps]?.level == .always } }
 
     /// What this Mac knows of itself now, for the rules kept here.
     private func facts() -> DeviceFacts {
         var f = DeviceFacts()
         let p = Signals.power, leaves = rules.all.flatMap { Conditions.leaves($0.when) }
-        let mayApps = grants.silicons.values.contains { $0[.apps] != nil }
         f.battery = p.level
         f.charging = p.charging
         if leaves.contains(where: { $0.kind == "signal" }) { f.signals = (signals.read(apps: false).object ?? [:]) }
-        if mayApps, leaves.contains(where: { $0.kind == "app" }) {
+        if tellsApps, leaves.contains(where: { $0.kind == "app" }) {
             let have = Set(Apps.installed().map { $0.lowercased() })
             for l in leaves { if l.kind == "app", let n = l.name?.lowercased() { f.apps[n] = have.contains(n) } }
         }
@@ -262,11 +286,10 @@ final class ThisMac {
         let all = j["silicons"].array
         silicons = all.map { s in Silicon(id: s.so("uuid")?.nilIfBlank ?? s.s("id"), handle: s.s("handle"), name: s.so("name")?.nilIfBlank ?? s.s("id"), pfp: s.so("pfp")) }
         var g = grants
-        let yes = Dictionary(all.map { ($0.so("uuid")?.nilIfBlank ?? $0.s("id"), $0["access"]) }, uniquingKeysWith: { a, _ in a })
-        g.narrow { id, part in yes[id]?.s(part.rawValue) == "yes" }
+        choices = all.contains { $0["choices"].isObject }
+        g.narrow(by: j)
         if me?.b("off") == true { g.off = true }
         keep(g)
-        endWhatIsNotAllowed()
         rules.took(g.off ? [] : j["rules"].array)
         let was = Set(requests.map(\.id))
         requests = j["requests"].array.filter { q in target != nil && q["source"].so("id") == target }.compactMap(PartRequest.init)
@@ -274,7 +297,7 @@ final class ThisMac {
             seen.insert(q.id)
             if Beetle.foreground, looking == nil { looking = q.id }
             if !Beetle.here.looking {
-                Beetle.notifier.say("access:\(q.id)", q.says.nilIfBlank ?? "\(q.who.name) would like to \(q.parts.map(\.wish).joined(separator: " and "))", q.why, who: Self.who(q.who), kind: Notifier.Kind.access, info: ["id": q.id])
+                Beetle.notifier.say("access:\(q.id)", q.says.nilIfBlank ?? "\(q.who.name) would like to \(q.parts.map(\.wish).joined(separator: " and "))", q.why, who: Self.who(q.who), kind: Shown.fits(q.why) ? Notifier.Kind.access : Notifier.Kind.accessLong, info: ["id": q.id])
             }
         }
         for id in was where !requests.contains(where: { $0.id == id }) { Beetle.notifier.take(back: "access:\(id)"); if looking == id { looking = nil } }
@@ -293,7 +316,7 @@ final class ThisMac {
         for r in running { r.work?.kill() }
         stream?.cancel(); stream = nil; beat?.cancel(); beat = nil; registering?.cancel(); registering = nil
         rules.forget()
-        rows = []; wishes = []; requests = []; silicons = []; available = false; online = false; phoneWaits = nil; looking = nil; target = nil; seen = []; early = [:]
+        rows = []; wishes = []; requests = []; turning = []; shutOut = []; choices = false; silicons = []; available = false; online = false; phoneWaits = nil; looking = nil; target = nil; seen = []; early = [:]
         keep(Grants())
         // Another person signing in on this Mac is another computer to Beetle.
         Prefs.shared.d.removeObject(forKey: "device_id")
@@ -326,6 +349,7 @@ final class ThisMac {
             early[id] = nil
             unheard[id] = nil
             refused.insert(id)
+            turned(id)
             if let row { row.task?.cancel(); row.work?.stop(); if row.work == nil { over(row) } }
         case "access": nudged()
         default: break
@@ -350,6 +374,7 @@ final class ThisMac {
         // Stopped, or taken back, while this Mac was away.
         for r in running where r.uplink != nil && known[r.id] == nil { r.task?.cancel(); r.work?.stop(); if r.work == nil { over(r) } }
         wishes.removeAll { known[$0.id] == nil && Date().timeIntervalSince($0.came) > 5 }
+        for t in turning where known[t.id] == nil && Date().timeIntervalSince(t.came) > 5 { turned(t.id) }
         unheard = unheard.filter { known[$0.key] != nil }
     }
 
@@ -361,6 +386,7 @@ final class ThisMac {
     private func asked(_ ev: JSON, kind: String) {
         let id = ev.s("id"), path = kind == "terminal" ? "terminal" : "job"
         guard !id.isEmpty, !rows.contains(where: { $0.id == id && !$0.standing.over }), !refused.contains(id) else { return }
+        if letting.contains(id) { say(path, id, ["state": "asking"]); return }
         // "phone": they said yes there while this Mac didn't hear it.
         let phoned = phoneAsks && ev.s("approved") == "phone"
         if let w = wishes.first(where: { $0.id == id }) { if phoned { tapped(w) } else { say(path, id, ["state": "asking"]) }; return }
@@ -389,7 +415,7 @@ final class ThisMac {
             if Beetle.foreground, looking == nil { looking = id }
             if !Beetle.here.looking {
                 let all = [wish.whole, wish.folder.map { "In \(Paths.short($0))" }, wish.after].compactMap { $0 }.joined(separator: "\n")
-                Beetle.notifier.say("job:\(id)", wish.title, Shown.cut(all, 400), who: Self.who(who), kind: Shown.fits(all) ? Notifier.Kind.job : Notifier.Kind.long, info: ["id": id])
+                Beetle.notifier.say("job:\(id)", wish.title, Shown.cut(all, 400), who: Self.who(who), kind: isFirst(wish) ? (Shown.fits(all) ? Notifier.Kind.first : Notifier.Kind.firstLong) : Shown.fits(all) ? Notifier.Kind.job : Notifier.Kind.long, info: ["id": id])
             }
         }
     }
@@ -424,7 +450,10 @@ final class ThisMac {
 
     // ---------- the tap ----------
 
-    /// The answer to something that waits. More than once is a permission: it asks for the person's fingerprint or password first.
+    /// Nothing was chosen for this part yet: the answer is the choice itself.
+    func isFirst(_ w: Wish) -> Bool { grants[w.asker.id, w.part] == nil }
+
+    /// The answer to something that waits. Always is a permission: it asks for the person's fingerprint or password first.
     func decide(_ id: String, _ how: Answer) {
         guard let w = wishes.first(where: { $0.id == id }) else { return }
         switch how {
@@ -433,11 +462,15 @@ final class ThisMac {
             Log.add(w.id, w.asker, w.kind, w.what, folder: w.folder, "refused", note: "You said no")
             say(w.isTerminal ? "terminal" : "job", w.id, ["state": "refused"])
         case .once: tapped(w)
-        case .always, .inFolder:
+        case .deny: deny([w.part], for: w.asker)
+        case .always, .inFolder, .each:
+            guard deciding.insert(id).inserted else { return }
             Task {
+                defer { deciding.remove(id); settle(grants) }
                 let was = grants[w.asker.id, w.part]
-                let level = how == .always ? Grant(level: .always) : Grant(level: .folders, folders: (was?.level == .folders ? was!.folders : []) + [w.folder ?? ""].filter { !$0.isEmpty })
-                guard await allow(w.asker, [w.part: level]) else { return }
+                let level = how == .always ? Grant(level: .always) : how == .each ? Grant(level: .ask) : Grant(level: .folders, folders: (was?.level == .folders ? was!.folders : []) + [w.folder ?? ""].filter { !$0.isEmpty })
+                // It may have been taken back while they were asked who they are.
+                guard await allow(w.asker, [w.part: level]), wishes.contains(where: { $0.id == id }) else { return }
                 drop(w)
                 await go(w, folders: level.level == .folders ? level.folders.map(Paths.real) : nil)
             }
@@ -458,11 +491,92 @@ final class ThisMac {
 
     func review(_ id: String?) { looking = id ?? wishes.first?.id ?? requests.first?.id }
 
+    // ---------- macOS's own leave ----------
+
+    /// macOS asks about Beetle, never about a silicon. What it doesn't let Beetle do yet is asked for after the person's
+    /// yes and before anything is said to run: macOS may close Beetle for it, and what still waits is handed over again.
+    private func macLets(_ w: Wish) async -> TurnOn.End {
+        guard let p = Permission.needed(w.kind), letting.insert(w.id).inserted else { return .on }
+        defer { letting.remove(w.id); turned(w.id) }
+        let path = w.folder ?? ""
+        let look = p == .files ? FileLook(path) : nil
+        if let look {
+            // Known at once, unless macOS asks the person now.
+            for _ in 0..<100 where look.answer == nil { try? await Task.sleep(for: .milliseconds(5)) }
+            if let e = look.answer, e != EPERM { shutOut.removeAll { $0 == path }; return .on }
+        } else if p.on { return .on }
+        turning.append(Turning(id: w.id, asker: w.asker, permission: p, terminal: w.isTerminal, shown: look?.answer != nil || look == nil))
+        RunningPanel.shared.look()
+        _ = try? await Api.retrying { try await self.post(w.isTerminal ? "terminal" : "job", w.id)(["state": "asking"]) }
+        let end = await TurnOn.wait(still: { [self] in
+            guard turning.contains(where: { $0.id == w.id }), !refused.contains(w.id) else { return false }
+            if case .refuse = grants.verdict(w.asker.id, w.part, folder: w.folder) { return false }
+            return true
+        }, on: { [self] in
+            guard let look else { return p.on }
+            guard let e = look.answer else { return nil }
+            guard e == EPERM else { return true }
+            if !shutOut.contains(path) { shutOut.append(path) }
+            if let i = turning.firstIndex(where: { $0.id == w.id }), !turning[i].shown { turning[i].shown = true; RunningPanel.shared.look() }
+            look.again()
+            return false
+        }, ask: { [self] in
+            // One question for all that waits for the same.
+            guard turning.first(where: { $0.permission == p })?.id == w.id else { return }
+            if p != .files || look?.answer == EPERM { p.ask() }
+        })
+        if end == .on { shutOut.removeAll { $0 == path }; tellSoon() }
+        return end
+    }
+
+    private func turned(_ id: String) {
+        guard turning.contains(where: { $0.id == id }) else { return }
+        turning.removeAll { $0.id == id }
+        RunningPanel.shared.look()
+    }
+
+    /// The person doesn't want to turn it on now.
+    func leaveOff(_ id: String) {
+        guard let t = turning.first(where: { $0.id == id }) else { return }
+        turned(id)
+        refused.insert(id)
+        say(t.terminal ? "terminal" : "job", id, ["state": "refused"])
+    }
+
+    /// Whether macOS still refuses what it refused before. It asks nobody about these again.
+    func lookAgain() {
+        for p in shutOut { DispatchQueue.global(qos: .userInitiated).async { if FileJobs.reach(p) != EPERM { Task { @MainActor in self.shutOut.removeAll { $0 == p } } } } }
+    }
+
+    /// One look at a place on the disk, off the main thread: macOS may keep it waiting for the person.
+    @MainActor private final class FileLook {
+        private let path: String
+        private(set) var answer: Int32?
+        init(_ path: String) { self.path = path; again() }
+        func again() {
+            answer = nil
+            DispatchQueue.global(qos: .userInitiated).async { [path] in let e = FileJobs.reach(path); DispatchQueue.main.async { self.answer = e } }
+        }
+    }
+
     // ---------- doing it ----------
 
     /// Said to Beetle first, and done only if it still may be.
     private func go(_ w: Wish, folders: [String]?) async {
         let kind = w.isTerminal ? "terminal" : "job"
+        guard !rows.contains(where: { $0.id == w.id && !$0.standing.over }), !letting.contains(w.id) else { return }
+        switch await macLets(w) {
+        case .on: break
+        case .off:
+            let why = Permission.needed(w.kind)?.missing(w.folder) ?? ""
+            say(kind, w.id, ["state": "failed", "error": .string(why)])
+            Log.add(w.id, w.asker, w.kind, w.what, folder: w.folder, "failed", note: why)
+            return
+        case .gone:
+            if case .refuse(let why) = grants.verdict(w.asker.id, w.part, folder: w.folder) { say(kind, w.id, ["state": "refused", "error": .string(why)]) }
+            Log.add(w.id, w.asker, w.kind, w.what, folder: w.folder, "stopped", note: "Before it started")
+            return
+        }
         let row = Row(w.id, w.asker, kind: w.kind, name: w.isTerminal ? w.event.s("name") : w.asker.name, what: w.isTerminal ? w.event.s("name") : w.what)
         if case .refuse = grants.verdict(w.asker.id, w.part, folder: w.folder) { say(kind, w.id, ["state": "refused"]); return }
         rows.removeAll { $0.id == w.id }
@@ -736,7 +850,7 @@ final class ThisMac {
 
     /// Theirs from now on: it reads what was printed so far and may type.
     func hand(_ row: Row, to s: Silicon) async {
-        guard let w = row.work, row.asker == nil, grants[s.id, .terminal] != nil else { return }
+        guard let w = row.work, row.asker == nil, grants.allows(s.id, .terminal) else { return }
         do {
             let j = try await Beetle.api.post(mine + "/terminals", JSON.of(["silicon": s.handle, "name": row.name, "cwd": w.standing.cwd, "cols": w.cols, "rows": w.rows]))
             let id = j.s("id")
@@ -765,6 +879,7 @@ final class ThisMac {
     /// Whatever silicons have going here ends, and what waits is refused. The person's own terminals stay.
     func stopEverything() {
         for w in wishes { drop(w); say(w.isTerminal ? "terminal" : "job", w.id, ["state": "refused"]) }
+        for t in turning { leaveOff(t.id) }
         for r in running where r.asker != nil { stop(r) }
     }
 
@@ -773,18 +888,26 @@ final class ThisMac {
 
     // ---------- allowing ----------
 
-    /// Here, by the person: with their fingerprint or password. Beetle hears of it first, since a silicon's asks come through it.
+    /// The person's choice for one part, from the computer page.
+    func choose(_ part: Part, _ g: Grant, for who: Asker) {
+        if g.level == .deny { deny([part], for: who) } else { Task { if await allow(who, [part: g]) { Permission.offer(for: part) } } }
+    }
+
+    /// The answer to what a silicon asked for, for all of it.
+    func answer(_ q: PartRequest, _ g: Grant) async -> Bool {
+        if g.level == .deny { deny(q.parts, for: q.who, request: q.id); return true }
+        return await allow(q.who, Dictionary(q.parts.map { ($0, g) }, uniquingKeysWith: { a, _ in a }), request: q.id)
+    }
+
+    /// Here, by the person: with their fingerprint or password for all that then goes on without them. Beetle hears of it first, since a silicon's asks come through it.
     func allow(_ who: Asker, _ parts: [Part: Grant], request: String? = nil) async -> Bool {
-        guard await Self.itsYou("let \(who.name) \(parts.keys.sorted { $0.rawValue < $1.rawValue }.map(\.wish).joined(separator: " and ")) on this Mac") else { return false }
+        if parts.values.contains(where: { $0.level != .ask }) { guard await Self.itsYou("let \(who.name) \(parts.keys.sorted { $0.rawValue < $1.rawValue }.map(\.wish).joined(separator: " and ")) on this Mac") else { return false } }
         let handle = who.handle.nilIfBlank ?? silicons.first { $0.id == who.id }?.handle ?? ""
-        let levels = JSON.object(Dictionary(uniqueKeysWithValues: parts.filter { $0.key != .apps }.map { ($0.key.rawValue, JSON.of(["level": $0.value.level.rawValue, "folders": JSON.array($0.value.folders.map { .string($0) })])) }))
         do {
             let j: JSON
-            if let request { j = try await Beetle.api.post("/api/phone/requests/\(request.enc)", JSON.of(["answer": "allow", "from": device, "caps": JSON.array(parts.keys.map { .string($0.rawValue) }), "levels": levels])) } else {
-                var body = JSON.of(["from": device, "levels": levels])
-                for p in parts.keys { body = body.merging([p.rawValue: "yes"]) }
-                j = try await Beetle.api.put("/api/phone/access/silicons/\(handle.enc)", body)
-            }
+            if let request, let g = parts.values.first {
+                j = try await Beetle.api.post("/api/phone/requests/\(request.enc)", Grant.answered(Array(parts.keys), g, choices: choices).merging(["from": .string(device)]))
+            } else { j = try await Beetle.api.put("/api/phone/access/silicons/\(handle.enc)", Grant.told(parts, choices: choices).merging(["from": .string(device)])) }
             var g = grants
             for (p, v) in parts { g[who.id, p] = v }
             keep(g)
@@ -795,19 +918,20 @@ final class ThisMac {
         } catch { Toast.show(error.saying); return false }
     }
 
-    func take(back part: Part, from who: Asker) {
+    /// Taken away here at once, whether Beetle can be told or not.
+    private func deny(_ parts: [Part], for who: Asker, request: String? = nil) {
         var g = grants
-        g[who.id, part] = nil
+        for p in parts { g[who.id, p] = Grant(level: .deny) }
         keep(g)
-        endWhatIsNotAllowed()
-        let handle = who.handle.nilIfBlank ?? silicons.first { $0.id == who.id }?.handle ?? ""
-        Task { do { took(try await Beetle.api.put("/api/phone/access/silicons/\(handle.enc)", .of(["from": device, part.rawValue: "ask"]))) } catch { Toast.show("It is off here. \(error.saying)") } }
-    }
-
-    func refuse(request id: String, never: Bool = false) {
-        if looking == id { looking = nil }
-        Beetle.notifier.take(back: "access:\(id)")
-        Task { do { took(try await Beetle.api.post("/api/phone/requests/\(id.enc)", .of(["answer": never ? "never" : "later", "from": device]))) } catch { Toast.show(error.saying) } }
+        if let request { if looking == request { looking = nil }; Beetle.notifier.take(back: "access:\(request)") }
+        if parts.contains(.apps) { tellSoon() }
+        let handle = who.handle.nilIfBlank ?? silicons.first { $0.id == who.id }?.handle ?? "", from = JSON.of(["from": device])
+        let body = request == nil ? Grant.told(Dictionary(parts.map { ($0, Grant(level: .deny)) }, uniquingKeysWith: { a, _ in a }), choices: choices) : Grant.answered(parts, Grant(level: .deny), choices: choices)
+        Task {
+            do {
+                if let request { took(try await Beetle.api.post("/api/phone/requests/\(request.enc)", body.merging(from))) } else { took(try await Beetle.api.put("/api/phone/access/silicons/\(handle.enc)", body.merging(from))) }
+            } catch { Toast.show("It is off here. \(error.saying)") }
+        }
     }
 
     /// Everything off in one press; on again asks who it is.
@@ -845,9 +969,22 @@ final class ThisMac {
         }
     }
 
-    private func endWhatIsNotAllowed() {
-        for r in running { if let a = r.asker, let p = Self.parts[r.kind], grants.off || grants[a.id, p] == nil { stop(r) } }
-        for w in wishes { if case .refuse = grants.verdict(w.asker.id, w.part, folder: w.folder) { drop(w) } }
+    /// After a choice changed: what is no longer allowed ends, and what waited for a tap goes on or is refused.
+    private func settle(_ was: Grants) {
+        for r in running {
+            guard let a = r.asker, let p = Self.parts[r.kind] else { continue }
+            if case .refuse = grants.verdict(a.id, p) { stop(r) } else if was[a.id, p] != nil, grants[a.id, p] == nil { stop(r) }
+        }
+        for w in wishes where !deciding.contains(w.id) {
+            switch grants.verdict(w.asker.id, w.part, folder: w.folder) {
+            case .ask: break
+            case .go(let folders): drop(w); Task { await go(w, folders: folders) }
+            case .refuse(let why):
+                drop(w)
+                Log.add(w.id, w.asker, w.kind, w.what, folder: w.folder, "refused", note: why)
+                say(w.isTerminal ? "terminal" : "job", w.id, ["state": "refused", "error": .string(why)])
+            }
+        }
     }
 
     /// Touch ID, a watch, or the Mac's password, asked for by the system. A Mac with neither can't ask.

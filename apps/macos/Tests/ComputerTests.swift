@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 import XCTest
 
 /// The rules a silicon can't get around on this Mac, tried with real processes.
@@ -43,15 +44,27 @@ final class ComputerTests: XCTestCase {
 
     // ---------- who may do what ----------
 
-    func testNothingIsAllowedUntilThePersonSays() {
+    func testNothingGoesAheadUntilThePersonChose() {
         var g = Grants()
-        for p in Part.allCases { XCTAssertEqual(g.verdict("si:a", p, folder: "/tmp"), .refuse("\(p.label) isn’t allowed on this Mac.")) }
-        g["si:a", .terminal] = .first(.terminal)
-        XCTAssertEqual(g.verdict("si:a", .terminal, folder: "/tmp"), .ask(folders: nil), "It starts with asking every time")
-        guard case .refuse = g.verdict("si:b", .terminal) else { return XCTFail("Another silicon has nothing of it") }
-        guard case .refuse = g.verdict("si:a", .files) else { return XCTFail("Another part is not allowed with it") }
+        for p in Part.allCases {
+            XCTAssertEqual(g.verdict("si:a", p, folder: "/tmp"), .ask(folders: nil), "Not chosen yet: the person is asked")
+            XCTAssertFalse(g.allows("si:a", p))
+        }
+        for p in Part.allCases {
+            g["si:a", p] = Grant(level: .always)
+            XCTAssertEqual(g.verdict("si:a", p, folder: "/tmp"), .go(folders: nil))
+            g["si:a", p] = Grant(level: .ask)
+            XCTAssertEqual(g.verdict("si:a", p, folder: "/tmp"), .ask(folders: nil))
+            XCTAssertTrue(g.allows("si:a", p))
+            g["si:a", p] = Grant(level: .deny)
+            guard case .refuse(let why) = g.verdict("si:a", p, folder: "/tmp") else { return XCTFail("Denied is refused at once") }
+            XCTAssertTrue(why.contains("Only they can change that"))
+            XCTAssertFalse(g.allows("si:a", p))
+        }
+        XCTAssertEqual(g.verdict("si:b", .terminal), .ask(folders: nil), "Another silicon has nothing of it")
+        g["si:a", .terminal] = Grant(level: .always)
         g.off = true
-        guard case .refuse = g.verdict("si:a", .terminal) else { return XCTFail("Off is off for all") }
+        for s in ["si:a", "si:b"] { guard case .refuse = g.verdict(s, .terminal) else { return XCTFail("Off is off for all") } }
     }
 
     func testFoldersAreWhereThePathReallyLeads() throws {
@@ -71,11 +84,69 @@ final class ComputerTests: XCTestCase {
         var g = Grants()
         g["si:a", .terminal] = Grant(level: .always)
         g["si:a", .files] = Grant(level: .always)
-        g.narrow { _, p in p != .files }
-        XCTAssertNotNil(g["si:a", .terminal])
-        XCTAssertNil(g["si:a", .files])
-        g.narrow { _, _ in true }
-        XCTAssertNil(g["si:a", .screen])
+        g["si:a", .control] = Grant(level: .ask)
+        g["si:a", .clipboard] = Grant(level: .deny)
+        g.narrow(by: ["devices": [["id": "m1", "this": true]], "silicons": [["uuid": "si:a", "access": [:],
+            "choices": ["terminal": "always", "files": nil, "control": "deny", "screen": "always", "clipboard": "always", "automation": nil]]]])
+        XCTAssertEqual(g["si:a", .terminal], Grant(level: .always))
+        XCTAssertNil(g["si:a", .files], "Not chosen any more")
+        XCTAssertEqual(g["si:a", .control], Grant(level: .deny))
+        XCTAssertNil(g["si:a", .screen], "It gives nothing")
+        XCTAssertEqual(g["si:a", .clipboard], Grant(level: .deny), "A Deny chosen here is undone only here")
+        g.narrow(by: ["silicons": [["uuid": "si:a", "choices": ["terminal": "ask"]]]])
+        XCTAssertEqual(g["si:a", .terminal], Grant(level: .always), "Only deny and null take away")
+        g.narrow(by: ["silicons": [["uuid": "si:a", "choices": ["clipboard": nil]]]])
+        XCTAssertEqual(g["si:a", .clipboard], Grant(level: .deny))
+    }
+
+    func testAnOlderServerTakesAwayOnlyWhenItSpeaksOfThisMac() {
+        var g = Grants()
+        g["si:a", .terminal] = Grant(level: .always)
+        g["si:a", .files] = Grant(level: .always)
+        g["si:a", .screen] = Grant(level: .deny)
+        g["si:gone", .files] = Grant(level: .always)
+        let was = g, silicons: JSON = [["uuid": "si:a", "access": ["terminal": "yes", "files": "ask", "screen": "yes"]]]
+        g.narrow(by: ["devices": [["id": "phone", "this": false]], "silicons": silicons])
+        XCTAssertEqual(g, was)
+        g.narrow(by: [:])
+        XCTAssertEqual(g, was)
+        g.narrow(by: ["devices": [["id": "m1", "this": true]], "silicons": silicons])
+        XCTAssertNotNil(g["si:a", .terminal]); XCTAssertNil(g["si:a", .files]); XCTAssertEqual(g["si:a", .screen]?.level, .deny); XCTAssertNil(g["si:gone", .files])
+    }
+
+    func testChoicesAreToldInWordsEitherServerKnows() {
+        let all: [Part: Grant] = [.screen: Grant(level: .always), .apps: Grant(level: .ask), .control: Grant(level: .deny), .files: Grant(level: .folders, folders: ["/a"])]
+        XCTAssertEqual(Grant.told(all, choices: true), ["choices": ["screen": "always", "apps": "ask", "control": "deny"], "files": "yes", "levels": ["files": ["level": "folders", "folders": ["/a"]]]])
+        XCTAssertEqual(Grant.told(all, choices: false), ["screen": "yes", "apps": "yes", "control": "no", "files": "yes",
+                                                         "levels": ["screen": ["level": "always", "folders": []], "files": ["level": "folders", "folders": ["/a"]]]])
+        XCTAssertEqual(Grant.answered([.screen], Grant(level: .ask), choices: true), ["answer": "each"])
+        XCTAssertEqual(Grant.answered([.screen], Grant(level: .always), choices: true), ["answer": "always"])
+        XCTAssertEqual(Grant.answered([.screen], Grant(level: .deny), choices: true), ["answer": "deny"])
+        XCTAssertEqual(Grant.answered([.screen], Grant(level: .deny), choices: false), ["answer": "never"])
+        XCTAssertEqual(Grant.answered([.screen], Grant(level: .ask), choices: false), ["answer": "allow", "caps": ["screen"], "levels": ["screen": ["level": "ask", "folders": []]]])
+    }
+
+    // ---------- macOS's own leave ----------
+
+    @MainActor
+    func testWhatWaitsForMacOSGoesOnByItself() async {
+        var asked = 0, looks = 0, there = true
+        let fast = Duration.milliseconds(2)
+        var end = await TurnOn.wait(every: fast, still: { there }, on: { true }, ask: { asked += 1 })
+        XCTAssertEqual(end, .on); XCTAssertEqual(asked, 0, "Nothing is asked where it is on")
+        end = await TurnOn.wait(every: fast, still: { there }, on: { looks += 1; return looks < 3 ? nil : looks < 6 ? false : true }, ask: { asked += 1 })
+        XCTAssertEqual(end, .on); XCTAssertEqual(asked, 1); XCTAssertEqual(looks, 6)
+        end = await TurnOn.wait(looks: 5, every: fast, still: { there }, on: { false }, ask: { asked += 1 })
+        XCTAssertEqual(end, .off); XCTAssertEqual(asked, 2)
+        end = await TurnOn.wait(every: fast, still: { there }, on: { false }, ask: { there = false })
+        XCTAssertEqual(end, .gone)
+    }
+
+    func testAFolderMacOSLetsBeetleAtIsNotTakenForARefusedOne() throws {
+        try "x".write(toFile: project + "/a", atomically: true, encoding: .utf8)
+        for p in [project, project + "/a", project + "/not/there/yet", "/dev/null"] { XCTAssertEqual(FileJobs.reach(p), 0, p) }
+        chmod(project + "/a", 0); defer { chmod(project + "/a", 0o600) }
+        XCTAssertEqual(FileJobs.reach(project + "/a"), EACCES, "The file's own no is not macOS's")
     }
 
     // ---------- the fence ----------
@@ -143,7 +214,7 @@ final class ComputerTests: XCTestCase {
 
     func testGrantsChangedByAnotherHandCountForNothing() throws {
         var g = Grants()
-        g["si:a", .terminal] = .first(.terminal); g.phoneAsks = true
+        g["si:a", .terminal] = Grant(level: .ask); g["si:a", .files] = Grant(level: .deny); g.phoneAsks = true
         let key = Data((0..<32).map { _ in UInt8.random(in: 0...255) })
         let file = try XCTUnwrap(Seal.close(g, key: key))
         XCTAssertEqual(Seal.open(file, key: key), g)
@@ -154,6 +225,18 @@ final class ComputerTests: XCTestCase {
         XCTAssertNil(Seal.open(try JSONEncoder().encode(f), key: key), "More was written in, under the old seal")
         XCTAssertNil(Seal.open(try JSONEncoder().encode(more), key: key), "No seal at all")
         XCTAssertNil(Seal.open(Data("{}".utf8), key: key))
+    }
+
+    /// As Beetle 1.1 wrote it: it opens, and means the same.
+    func testAFileFromBeforeMeansTheSame() throws {
+        let said = Data(#"{"off":false,"passes":["NPM_TOKEN"],"phoneAsks":true,"silicons":{"si:a":["screen",{"folders":[],"level":"always"},"terminal",{"folders":["/a"],"level":"folders"},"automation",{"folders":[],"level":"ask"},"apps",{"folders":[],"level":"always"}]}}"#.utf8)
+        let key = Data(repeating: 7, count: 32)
+        let seal = Data(HMAC<SHA256>.authenticationCode(for: said, using: SymmetricKey(data: key)))
+        let g = try XCTUnwrap(Seal.open(try JSONEncoder().encode(["allowed": said.base64EncodedString(), "seal": seal.base64EncodedString()]), key: key))
+        XCTAssertEqual(g.silicons, ["si:a": [.screen: Grant(level: .always), .terminal: Grant(level: .folders, folders: ["/a"]), .automation: Grant(level: .ask), .apps: Grant(level: .always)]])
+        XCTAssertEqual(g.passes, ["NPM_TOKEN"]); XCTAssertTrue(g.phoneAsks); XCTAssertFalse(g.off)
+        // And the way it is written has not changed.
+        XCTAssertEqual(Seal.open(try XCTUnwrap(Seal.close(g, key: key)), key: key), g)
     }
 
     func testNothingRunsAsAdministrator() throws {
@@ -310,12 +393,6 @@ final class ComputerTests: XCTestCase {
         let p = Fence(closed: [closed], work: dir.path).profile(tool: "/usr/bin/osascript", commands: true, opens: false, but: "com.teamofsilicons.beetle")
         for id in ["com.teamofsilicons.beetle", "com.apple.Terminal", "com.googlecode.iterm2", "com.apple.finder", "com.apple.systemevents", "com.apple.shortcuts.events", "com.apple.systempreferences"] { XCTAssertTrue(p.contains("(appleevent-destination \"\(id)\")"), id) }
         XCTAssertTrue(p.contains("(deny lsopen)"))
-    }
-
-    func testWhatAllowingMeansIsSaid() {
-        XCTAssertEqual(Grant.means([.terminal]), "It asks before each command and each new terminal. In a terminal you allow, it types freely. You can change that any time.")
-        XCTAssertEqual(Grant.means([.files, .screen]), "It asks you each time. Screen: from now on, without asking. You can change that any time.")
-        XCTAssertEqual(Grant.means([.screen]), "From now on, without asking. You can change that any time.")
     }
 
     // ---------- secrets ----------

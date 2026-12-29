@@ -84,7 +84,7 @@ struct TerminalPane: View {
 
     /// Only silicons already allowed the terminal here can be given one.
     private var handMenu: some View {
-        let may = mac.silicons.filter { mac.grants[$0.id, .terminal] != nil }
+        let may = mac.silicons.filter { mac.grants.allows($0.id, .terminal) }
         return Menu {
             if may.isEmpty { Text("No silicon may use the terminal yet") }
             ForEach(may) { s in Button(s.name) { Task { await mac.hand(row, to: s) } } }
