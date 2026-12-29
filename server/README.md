@@ -64,6 +64,8 @@ Beetle has no OpenAPI file. What silicons call is described in [beetle-interface
 | `/api/phone…`, `/api/computers…` | The person's devices, and what silicons may use there |
 | `/api/open…`, `/api/media` | Cards and files for the viewer |
 | `/api/get` | The newest version of each app |
+| `/healthz`, `/health` | `ok` as plain text while Beetle runs, for anyone who asks |
+| `/readyz` | `ok` when Beetle can also keep what it is given, else 503 |
 | `/api/interface/v1/…` | For silicons only, with their own token |
 | `/pfp/…` | Silicons' photos and group pictures, open to anyone |
 

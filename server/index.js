@@ -792,9 +792,19 @@ function readBody(req) {
   });
 }
 
+// For monitors: whether Beetle runs, and whether it can work (it keeps everything in files, so where they go must take
+// them). Never more than that: anybody may ask.
+function serveHealth(req, res, ready) {
+  let ok = true;
+  if (ready) { try { fs.accessSync(config.dataDir, fs.constants.R_OK | fs.constants.W_OK); ok = !closing; } catch { ok = false; } }
+  res.writeHead(ok ? 200 : 503, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(req.method === 'HEAD' ? undefined : ok ? 'ok' : 'not ready');
+}
+
 async function handle(req, res) {
   let url;
   try { url = new URL(req.url, 'http://x'); } catch { return badRequest(res); }      // Node accepts some request lines no URL can be made of ("//[")
+  if (['/healthz', '/health', '/readyz'].includes(url.pathname) && ['GET', 'HEAD'].includes(req.method)) return serveHealth(req, res, url.pathname === '/readyz');
   const secure = req.headers['x-forwarded-proto'] === 'https';
   const origin = `${secure ? 'https' : 'http'}://${req.headers.host}`;
   const isApi = url.pathname.startsWith('/api/') || url.pathname.startsWith('/auth/');
