@@ -1,6 +1,6 @@
 # Beetle for Android
 
-Last updated: 2026-12-26
+Last updated: 2026-12-30
 
 The Beetle chat on a phone: chats with silicons, carbons and groups, calls through Silicon Ring,
 usage limits, and the parts of the phone a carbon's silicons can use: notifications, questions answered
@@ -126,15 +126,23 @@ waits to be sent and the last lists on the phone, in the app's own storage. Ever
   the phone's clock, "where are you?", and what goes back to Beetle.
   - Parts (`Parts.kt`, `Health.kt`, `Pictures.kt`): what a silicon asks the phone to do or tell.
     `Signals.kt`: what the phone notices of itself; `Conditions.kt`: rules put together from several of those.
-  - Who may use what (`Access.kt`): Beetle guards each part of the phone per silicon: allowed, asking first,
-    or blocked; and per part: its allow
-    list (the default), everyone, or off. A silicon's request shows as a sheet over whatever page is
-    open (`ui/Access.kt`), or as a notification with Allow and Not now when the app's window is not the one
-    they use (`notify/Front.kt`: also under a bubble, Ask or a call; a chat is read only in that window).
+  - Who may use what (`Access.kt`): for each silicon and each part of the phone there is one choice:
+    Always allow, Ask each time or Deny. Notifications have only Always allow and Deny. The app tells Beetle
+    that it knows these choices (`can.choices`); with a Beetle that doesn't, it shows what it showed before
+    (Allowed, Ask, Blocked, and per part an allow list, everyone or off).
+  - Asking (`Phone.answerPermit`, `PermitReceiver`): when a silicon wants something and the choice is Ask each
+    time, or nothing was chosen yet, Beetle sends a `permit`. The first time its buttons are the three choices;
+    after that they are Allow, Don't allow and Always allow. A permit, and a silicon's request to use parts, shows
+    as a sheet over whatever page is open (`ui/Access.kt`), or as a notification with buttons when the app's window
+    is not the one they use (`notify/Front.kt`: also under a bubble, Ask or a call; a chat is read only in that window).
   - Android's own steps for a part (`ui/PhoneSetup.kt`): one walk through what is still missing on
     this phone (notifications, location while open, then all the time, Google Location Accuracy,
-    Nearby devices; alarms to the minute are offered once). It runs after Allow, from the "Turn on…"
-    notification (allowed on the web or another phone), and from Devices.
+    Nearby devices; alarms to the minute are offered once). It runs after a yes, from the "Turn on…"
+    notification (allowed on the web or another phone), and from Devices. Where Android no longer asks, its
+    page in Settings opens. What the silicon wanted waits for this, two minutes at most; if the part stays
+    off, the silicon is told that it is off in Android's settings.
+  - On a computer's page each part shows its choice. What only the computer itself may give (terminal, files,
+    control, screen, automation, clipboard) can only be denied from the phone; the rest says where to choose it.
   - Wi-Fi (`WifiRules.kt`, `Phone.wifi`): Android names the network only to an app with precise
     location, all the time. With Beetle open, it hears every change at once. Out of sight, Android
     puts the app to sleep within seconds, so two things wake it: the phone getting on Wi-Fi
