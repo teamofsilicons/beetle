@@ -620,6 +620,11 @@ data class PhoneSilicon(
      * it has to ask where the part is open to its list only, and is in where it is open to all).
      */
     val access: Map<String, String> = emptyMap(),
+    /**
+     * What was chosen for each part on this phone: always, ask, folders, deny, or null (nothing yet).
+     * Null as a whole from a Beetle before the three choices.
+     */
+    val choices: Map<String, String?>? = null,
 ) {
     val who: Who get() = Who(id = id, name = name, uuid = uuid, seed = seed, pfp = pfp, kind = "silicon")
 }
@@ -676,6 +681,8 @@ data class PhoneState(
     /** Whether their phones stay quiet while they are at a computer. Null from a Beetle that can't tell. */
     val attention: Attention? = null,
 ) {
+    /** This Beetle knows the three choices: Always allow, Ask each time, Deny. */
+    val choosing: Boolean get() = silicons.any { it.choices != null } || devices.any { it.choices != null }
     /** What Beetle calls this phone. */
     val here: String? get() = devices.firstOrNull { it.here }?.id
 }
@@ -696,6 +703,8 @@ data class Device(
     val access: Map<String, Map<String, String>> = emptyMap(),
     /** Per silicon and part, how it stands on this very device, all said and done. Empty from a Beetle before it sent them. */
     val marks: Map<String, Map<String, String>> = emptyMap(),
+    /** Per silicon and part, what was chosen for this device ([PhoneSilicon.choices]). */
+    val choices: Map<String, Map<String, String?>>? = null,
     /** A command there that waits for a tap may be answered on this phone. */
     @SerialName("phone_asks") val phoneAsks: Boolean = false,
 )
@@ -769,7 +778,8 @@ data class InboxItem(
     /**
      * notify, locate, ask (a question: [options] as buttons), photo (a photo of [title]), alarm ([alarm]),
      * widget (a new [widget] to put on the home screen), access (a silicon asks for [caps]; [id] is the
-     * request's), setup ([caps] were allowed and may still be off in this phone's settings)
+     * request's), setup ([caps] were allowed and may still be off in this phone's settings), permit (a
+     * silicon wants to use [part] once, and [choice] is "ask" or, with nothing chosen yet, null)
      */
     val kind: String = "",
     val silicon: Who? = null,
@@ -789,6 +799,7 @@ data class InboxItem(
     val device: String? = null,
     /** For action: what a silicon wants done with a [part] of this phone (phone/Parts.kt). */
     val part: String? = null,
+    val choice: String? = null,
     val action: String? = null,
     val args: kotlinx.serialization.json.JsonObject? = null,
     val why: String? = null,

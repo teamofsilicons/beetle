@@ -57,6 +57,8 @@ import com.teamofsilicons.beetle.computers.Work
 import com.teamofsilicons.beetle.computers.allowedOn
 import com.teamofsilicons.beetle.computers.asking
 import com.teamofsilicons.beetle.computers.capsOn
+import com.teamofsilicons.beetle.computers.choiceOn
+import com.teamofsilicons.beetle.computers.choosableHere
 import com.teamofsilicons.beetle.computers.deviceWords
 import com.teamofsilicons.beetle.computers.didWhat
 import com.teamofsilicons.beetle.computers.doing
@@ -70,6 +72,8 @@ import com.teamofsilicons.beetle.data.PhoneCap
 import com.teamofsilicons.beetle.data.Who
 import com.teamofsilicons.beetle.net.Api
 import com.teamofsilicons.beetle.net.ApiError
+import com.teamofsilicons.beetle.phone.DENY
+import com.teamofsilicons.beetle.phone.choicesLine
 import com.teamofsilicons.beetle.phone.listed
 import kotlinx.coroutines.launch
 
@@ -246,12 +250,16 @@ private fun Parts(d: Device, parts: List<PhoneCap>, onPick: (String) -> Unit) {
             val names = if (who.isNotEmpty() && who.size == state.silicons.size && c.mode == "all" && !onlyThere(d, c.id)) "Everyone" else listed(who.map { it.name.ifBlank { it.handle } })
             // Allowed, and still off in the device's own settings.
             val owed = if (who.isEmpty()) null else when (d.caps[c.id]) { "ask" -> "not turned on there yet"; "denied" -> "off in its settings"; else -> null }
-            ListRow(c.label, detail = listOfNotNull(names.ifEmpty { c.about }, owed).joinToString(" · "), icon = capIcon(c.id), chevron = true, divider = i < parts.size - 1) { onPick(c.id) }
+            val chosen = if (d.choices == null || c.mode == "off") null else choicesLine(state.silicons.map { it.who.label to choiceOn(d, it, c) })
+            ListRow(c.label, detail = listOfNotNull(chosen ?: names.ifEmpty { c.about }, owed).joinToString(" · "), icon = capIcon(c.id), chevron = true, divider = i < parts.size - 1) { onPick(c.id) }
         }
     }
 }
 
-/** One part of one device: each silicon as allowed, asking first, or blocked. What is allowed at the computer can only be taken back here. */
+/**
+ * One part of one device: the choice for each silicon (from an older Beetle: allowed, asking first, or blocked).
+ * What is allowed at the computer can only be taken back here.
+ */
 @Composable
 private fun PartSheet(d: Device, c: PhoneCap, setup: PhoneSetup?, onDismiss: () -> Unit) {
     val state by Beetle.phone.state.collectAsState()
@@ -259,7 +267,7 @@ private fun PartSheet(d: Device, c: PhoneCap, setup: PhoneSetup?, onDismiss: () 
     val everyone = c.mode == "all" && !there
     Sheet(onDismiss, title = c.label) {
         Text(c.about, style = Type.small, modifier = Modifier.padding(horizontal = 20.dp))
-        if (there) Text("Allowed on ${d.name} itself. You can take it back here.", style = Type.small, modifier = Modifier.padding(horizontal = 20.dp).padding(top = 4.dp))
+        if (there) Text(if (d.choices != null) "Chosen on ${d.name} itself. Here you can only deny it." else "Allowed on ${d.name} itself. You can take it back here.", style = Type.small, modifier = Modifier.padding(horizontal = 20.dp).padding(top = 4.dp))
         if (d.here) com.teamofsilicons.beetle.phone.limits(c.id)?.let { Text(it, style = Type.small, modifier = Modifier.padding(horizontal = 20.dp).padding(top = 4.dp)) }
         if (d.here && c.id == "photos") PhotosRow()
         Spacer(Modifier.height(8.dp))
@@ -276,7 +284,11 @@ private fun PartSheet(d: Device, c: PhoneCap, setup: PhoneSetup?, onDismiss: () 
                     else -> listOf("yes" to "Allowed", "ask" to "Ask", "no" to "Blocked")
                 }
                 ListRow(s.name.ifBlank { s.handle }, modifier = Modifier.padding(horizontal = 6.dp), leading = { Avatar(s.who, size = 34.dp) }, divider = i < state.silicons.size - 1, trailing = {
-                    Segmented(options, if (everyone && mark != "no") "yes" else mark) { v ->
+                    if (d.choices != null) ChoiceMenu(c.id, choiceOn(d, s, c), choosableHere(d, c.id), d.name.ifBlank { d.kind }.takeIf { there }) { v ->
+                        Beetle.scope.launch { Beetle.phone.setChoice(s.handle, c.id, v, here = d.here, target = d.id) }
+                        if (d.here && v != DENY) setup?.run(listOf(c.id))
+                    }
+                    else Segmented(options, if (everyone && mark != "no") "yes" else mark) { v ->
                         Beetle.scope.launch { Beetle.phone.setAccess(s.handle, c.id, if (everyone && v == "yes") "ask" else v, here = d.here, target = d.id) }
                         if (d.here && v == "yes") setup?.run(listOf(c.id))
                     }

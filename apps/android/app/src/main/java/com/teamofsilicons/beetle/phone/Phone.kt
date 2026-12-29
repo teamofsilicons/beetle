@@ -61,6 +61,7 @@ import com.teamofsilicons.beetle.net.Api
 import com.teamofsilicons.beetle.net.ApiError
 import com.teamofsilicons.beetle.notify.Arrivals
 import com.teamofsilicons.beetle.notify.Notifier
+import com.teamofsilicons.beetle.notify.ShownItem
 import com.teamofsilicons.beetle.notify.SyncWorker
 import com.teamofsilicons.beetle.notify.Tellings
 import com.teamofsilicons.beetle.push.Push
@@ -81,6 +82,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
@@ -225,7 +227,9 @@ class Phone(private val app: Application, private val api: Api, private val pref
             "hushes" to true,
             "can" to JsonObject(
                 json("notify" to Notifier.allowed(app), "location" to locationLevel(), "exact_alarms" to exactAlarms(), "places" to _placesWork.value, "bluetooth" to bluetooth(), "wifi" to can().wifi) +
-                    parts.states().mapValues { (_, s) -> JsonPrimitive(s == "on") },
+                    parts.states().mapValues { (_, s) -> JsonPrimitive(s == "on") } +
+                    // It knows Always allow, Ask each time and Deny, and asks before each thing (the "permit" item).
+                    ("choices" to JsonPrimitive(true)),
             ),
             // The kinds of condition a rule may be made of here, and what the phone tells of itself.
             "conditions" to JsonArray(Conditions.KINDS.map { JsonPrimitive(it) }),
@@ -394,6 +398,17 @@ class Phone(private val app: Application, private val api: Api, private val pref
         changing { api.put("/api/phone/access/silicons/${Api.enc(handle)}", accessBody(cap, value, prefs.deviceId.takeIf { here }, _state.value.here, target)).decode<PhoneState>() }
     }
 
+    /** One silicon and one part of this phone, or of the device [target]: [ALWAYS], [EACH] or [DENY]. */
+    suspend fun setChoice(handle: String, cap: String, choice: String, here: Boolean = true, target: String? = null) {
+        if (target == null && _state.value.here == null) sync()
+        val s = _state.value
+        _state.value = s.copy(
+            silicons = if (target == null || target == s.here) s.silicons.map { if (it.handle == handle) choseOf(it, cap, choice) else it } else s.silicons,
+            devices = s.devices.map { if (it.id == (target ?: s.here)) choseOn(it, handle, cap, choice) else it },
+        )
+        changing { api.put("/api/phone/access/silicons/${Api.enc(handle)}", choiceBody(cap, choice, prefs.deviceId.takeIf { here }, s.here, target)).decode<PhoneState>() }
+    }
+
     /** Everything on a device of theirs on or off, for every silicon at once. Gives what went wrong. */
     suspend fun setDevice(id: String, on: Boolean): String? {
         _state.value = _state.value.copy(devices = _state.value.devices.map { if (it.id == id) it.copy(off = !on) else it })
@@ -401,26 +416,89 @@ class Phone(private val app: Application, private val api: Api, private val pref
     }
 
     /**
-     * The carbon's answer to what a silicon asked for: "allow", "later" (not now: it may ask again)
-     * or "never" (don't ask again). Gives the parts to set up on this phone now (none unless
+     * The carbon's answer to what a silicon asked for: "always", "each" or "deny"; "later" (not now: it
+     * may ask again); and for a Beetle before the three choices "allow" or "never" (don't ask again). Gives the parts to set up on this phone now (none unless
      * allowed), or null when Beetle didn't take the answer, with [problem] told why. [shown] are the parts
      * they saw when they answered: a silicon can ask for more meanwhile, and the answer is not to that.
      */
     suspend fun answerRequest(id: String, answer: String, shown: List<String>? = null, problem: (String) -> Unit = {}): List<String>? {
         val asked = _state.value.requests.firstOrNull { it.id == id }
         val parts = shown ?: asked?.caps
+        val yes = answer == "allow" || PermitAnswer.of(answer)?.yes == true
         Beetle.notifier.cancelAccess(id)
         return try {
             val got = api.post("/api/phone/requests/${Api.enc(id)}", answerBody(answer, prefs.deviceId, parts))
             answered(got.decode<PhoneState>())
-            if (answer == "allow") parts ?: got.jsonObject.obj("answered")?.arr("caps")?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty() else emptyList()
+            if (yes) parts ?: got.jsonObject.obj("answered")?.arr("caps")?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty() else emptyList()
         } catch (e: ApiError) {
             if (e.status != 404) { problem(e.saying); return null }
             // Answered somewhere else already (the web, another phone): what was allowed there is set up here.
             sync()
             val s = _state.value.silicons.firstOrNull { it.handle == asked?.handle }
-            if (answer == "allow" && s != null) parts.orEmpty().filter { s.access[it] == "yes" } else emptyList()
+            if (yes && s != null) parts.orEmpty().filter { s.access[it] == "yes" } else emptyList()
         }
+    }
+
+    // ---------- what a silicon wants now, and they answer each time ----------
+
+    private val _permits = MutableStateFlow(items("permits"))
+    /** Things silicons want to do that wait for the carbon's answer, oldest first: kept until they are answered, here or anywhere. */
+    val permits: StateFlow<List<InboxItem>> = _permits.asStateFlow()
+
+    private fun items(key: String): List<InboxItem> = app.getSharedPreferences("beetle-phone", Context.MODE_PRIVATE).getString(key, null)
+        ?.let { runCatching { BeetleJson.decodeFromString(ListSerializer(InboxItem.serializer()), it) }.getOrNull() }.orEmpty()
+
+    private fun keepPermits(change: (List<InboxItem>) -> List<InboxItem>) = synchronized(_permits) {
+        val next = change(_permits.value)
+        if (next == _permits.value) return@synchronized
+        _permits.value = next
+        app.getSharedPreferences("beetle-phone", Context.MODE_PRIVATE).edit().putString("permits", BeetleJson.encodeToString(ListSerializer(InboxItem.serializer()), next)).apply()
+    }
+
+    /**
+     * Parts Android is being asked for right now. What a silicon sent for one of them that comes meanwhile
+     * waits for the end of it (at most [ANDROID_WAIT]): then it is done, or the silicon hears that it is off.
+     */
+    private val turningOn = MutableStateFlow(emptySet<String>())
+    fun turningOn(caps: Collection<String>) { turningOn.value = caps.toSet() }
+
+    private suspend fun onceAndroidSaid(part: String?, work: suspend () -> Unit) {
+        if (part == null || part !in turningOn.value) return work()
+        // By itself, so that whatever else came is shown meanwhile.
+        scope.launch {
+            // The window that asked may be gone: nothing after this one waits for it again.
+            withTimeoutOrNull(ANDROID_WAIT) { turningOn.first { part !in it } } ?: turningOn(emptySet())
+            work()
+        }
+    }
+
+    /**
+     * The carbon's answer to one thing a silicon wants. Gives the parts Android still has to be asked for,
+     * or null when Beetle didn't take the answer, with [problem] told why: it can be given again.
+     */
+    suspend fun answerPermit(id: String, answer: PermitAnswer, problem: (String) -> Unit = {}): List<String>? {
+        val part = _permits.value.firstOrNull { it.id == id }?.part
+        val off = if (answer.yes) lacking(listOfNotNull(part), can()) else emptyList()
+        // Said before Beetle hears the yes: what the silicon wanted can be back here before Android was asked.
+        if (off.isNotEmpty()) turningOn(off)
+        return try {
+            val got = api.post("/api/phone/permits/${Api.enc(id)}", json("answer" to answer.id, "from" to prefs.deviceId))
+            permitGone(id)
+            if ((got as? JsonObject)?.containsKey("silicons") == true) answered(got.decode<PhoneState>()) else scope.launch { sync() }
+            off
+        } catch (e: ApiError) {
+            if (off.isNotEmpty()) turningOn(emptySet())
+            if (e.status != 404) { problem(e.saying); return null }
+            // Answered somewhere else already, or gone.
+            permitGone(id)
+            scope.launch { sync() }
+            emptyList()
+        }
+    }
+
+    private fun permitGone(id: String) {
+        keepPermits { list -> list.filterNot { it.id == id } }
+        Beetle.notifier.cancelPermit(id)
     }
 
     private val _owed = MutableStateFlow(prefs.phoneOwed?.let { runCatching { BeetleJson.decodeFromString(PhoneOwed.serializer(), it) }.getOrNull() })
@@ -545,11 +623,13 @@ class Phone(private val app: Application, private val api: Api, private val pref
 
     /** What is up in the shade and was answered on another device, or is gone from Beetle, goes here too. */
     private suspend fun settleShown() {
-        val up = Beetle.notifier.itemsUp()
+        val up = Beetle.notifier.itemsUp() + _permits.value.map { ShownItem(Notifier.idOf("permit:${it.id}"), it.id, it.kind, it.seq, hushed = false) }
         if (up.isEmpty()) return
         val from = up.filter { it.seq > 0 }.minOfOrNull { it.seq }
         val got = if (from == null) PhoneInbox() else read(from - 1) ?: PhoneInbox()
-        Beetle.notifier.settle(Tellings.settled(up, got.items, got.seq, _state.value.requests.map { it.id }.toSet()))
+        val gone = Tellings.settled(up, got.items, got.seq, _state.value.requests.map { it.id }.toSet())
+        Beetle.notifier.settle(gone)
+        keepPermits { list -> list.filterNot { p -> gone.any { it.item == p.id } } }
     }
 
     /** What a look here is showing (false) or has shown: two at once, since the feed and a push both said there is something, take each once. */
@@ -578,10 +658,10 @@ class Phone(private val app: Application, private val api: Api, private val pref
 
     private suspend fun show(item: InboxItem, hush: Boolean) {
         when (item.kind) {
-            "notify" -> Beetle.notifier.notice(item.id, item.silicon, item.title, item.text, item.link, item.chat ?: item.silicon?.let { chatOf(it) }, item.seq, hush)
-            "ask" -> Beetle.notifier.question(item.copy(chat = item.chat ?: item.silicon?.let { chatOf(it) }), hush)
-            "photo" -> Beetle.notifier.photoAsk(item.copy(chat = item.chat ?: item.silicon?.let { chatOf(it) }), hush)
-            "alarm" -> if (item.alarm != null) Beetle.notifier.clockOffer(item.copy(chat = item.chat ?: item.silicon?.let { chatOf(it) }), hush)
+            "notify" -> onceAndroidSaid("notify") { Beetle.notifier.notice(item.id, item.silicon, item.title, item.text, item.link, item.chat ?: item.silicon?.let { chatOf(it) }, item.seq, hush) }
+            "ask" -> onceAndroidSaid("notify") { Beetle.notifier.question(item.copy(chat = item.chat ?: item.silicon?.let { chatOf(it) }), hush) }
+            "photo" -> onceAndroidSaid("notify") { Beetle.notifier.photoAsk(item.copy(chat = item.chat ?: item.silicon?.let { chatOf(it) }), hush) }
+            "alarm" -> if (item.alarm != null) onceAndroidSaid("notify") { Beetle.notifier.clockOffer(item.copy(chat = item.chat ?: item.silicon?.let { chatOf(it) }), hush) }
             "widget" -> Beetle.notifier.widgetOffer(item.copy(chat = item.chat ?: item.silicon?.let { chatOf(it) }), hush)
             // A silicon asks to use parts of the phone: with Beetle open the request shows there (ui/Access.kt).
             "access" -> _state.value.requests.firstOrNull { it.id == item.id }?.let { q ->
@@ -598,10 +678,15 @@ class Phone(private val app: Application, private val api: Api, private val pref
                     if (!asksThere) Beetle.notifier.setupAsk(item, off, capWords(off, _state.value.caps), note, hush)
                 }
             }
-            "action" -> act(item, hush)
+            // Asked before each thing: with Beetle open over the page (ui/Access.kt), else in the shade.
+            "permit" -> {
+                keepPermits { list -> list.filterNot { it.id == item.id } + item }
+                if (!asksThere) Beetle.notifier.permitAsk(item, hush)
+            }
+            "action" -> onceAndroidSaid(item.part) { act(item, hush) }
             // A command on one of their computers waits for a yes, and that computer lets this phone give it.
             "computer" -> { Beetle.computers.changed(); if (!asksThere) Beetle.notifier.commandAsk(item, hush) }
-            "locate" -> {
+            "locate" -> onceAndroidSaid("location") {
                 // A push has a few seconds: rather where it last was than nothing at all.
                 val here = locate(6_000)
                 queue(PhoneEvent(id = "ev-" + item.id, kind = "location", at = Instant.now().toString(), answer = item.id, lat = here?.latitude, lng = here?.longitude, accuracy = here?.accuracy?.toDouble(), inside = here?.let { insideOf(it) }))
@@ -1262,6 +1347,9 @@ class Phone(private val app: Application, private val api: Api, private val pref
         parts.pictures.forget()
         _waiting.value.forEach { Beetle.notifier.cancelAction(it.item.id) }
         _waiting.value = emptyList()
+        _permits.value.forEach { Beetle.notifier.cancelPermit(it.id) }
+        _permits.value = emptyList()
+        turningOn(emptySet())
         taken.clear()
         quiet.clear()
         outbox.listFiles()?.forEach { it.delete() }
@@ -1295,6 +1383,8 @@ class Phone(private val app: Application, private val api: Api, private val pref
 
     companion object {
         private const val TAG = "BeetlePhone"
+        /** How long a silicon's action waits while Android is asked for its part. */
+        private const val ANDROID_WAIT = 120_000L
         /** The alarm for the next minute a rule made of several conditions waits for. */
         const val LOOK = "*look*"
         private val HELD = MapSerializer(String.serializer(), Boolean.serializer())
