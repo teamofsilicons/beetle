@@ -77,7 +77,8 @@ public class PageTests
     public void Every_part_asks_the_first_time_until_it_is_chosen_and_the_page_says_how_far_it_goes() => With(async (house, pc, w) =>
     {
         w.Content = new PcPage("si:scout");
-        string? Says(string part) => Find<Press>(w, "choice:" + part) is { } b ? Make.Under(b).OfType<TextBlock>().Select(Make.WordsOf).First() : null;
+        // A button just put on the page has no words until it is laid out.
+        string? Says(string part) { w.UpdateLayout(); return Find<Press>(w, "choice:" + part) is { } b ? Make.Under(b).OfType<TextBlock>().Select(Make.WordsOf).FirstOrDefault() : null; }
         await Until(() => Says(Parts.Terminal) is not null, "Scout on the page");
         foreach (var p in pc.Offers) Assert.Equal("Asks the first time", Says(p));
 
