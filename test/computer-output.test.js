@@ -78,6 +78,20 @@ test('waiting for a text waits for the program to print it, not for the command 
   await ok('terminal', 'close', 'waits');
 });
 
+test('a computer with nothing new to say still says what comes next', async () => {
+  await ok('terminal', 'open', 'quiet', '--cwd', '~/shop');
+  // The first half of a character alone is nothing to send yet.
+  const half = await ok('terminal', 'send', 'quiet', "printf '\\xe2\\x9c'; sleep 0.5; printf '\\x93 wh''ole\\n'", '--wait', '10', '--until', 'whole');
+  assert.match(half.stdout, /✓ whole/);
+  // Connected again, with everything it printed here already.
+  await ok('terminal', 'read', 'quiet', '--wait', '5', '--until', 'done');
+  mac.drop();
+  await mac.connect();
+  await wait(300);
+  assert.match((await ok('terminal', 'send', 'quiet', 'echo "still-""here"', '--wait', '10', '--until', 'still-here')).stdout, /^still-here$/m);
+  await ok('terminal', 'close', 'quiet');
+});
+
 test('output goes on where it stopped: over a lost connection, and a Beetle killed and started again', async () => {
   await ok('terminal', 'open', 'long', '--cwd', '~/shop');
   await ok('terminal', 'send', 'long', 'clear; for i in $(seq 1 400); do printf "li""ne-%d; ✓ é 漢\\n" $i; sleep 0.01; done; echo all-done', '--wait', '0');
