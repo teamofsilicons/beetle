@@ -1449,12 +1449,10 @@ export function status(spec, carbon, origin) {
 // ---------- for computer.js: their Macs and PCs ----------
 
 export const view = selected;
-export const refFor = refOf;
 export const deviceAt = deviceFor;
 export const sourceAt = sourceFor;
 export const siliconOf = (spec) => whoOf(spec);
 export const tellSilicon = deliver;
-export const stillTheirs = eligible;
 // A computer this silicon may use these parts of (throws, saying why and what to ask for, if not).
 export function computerFor(spec, carbon, target, origin, ...caps) {
   const r = ready({ ...spec, target }, carbon, origin, ...caps);

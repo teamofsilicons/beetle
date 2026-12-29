@@ -62,7 +62,6 @@ export function dress(account, place, entries) {
   if (!Object.keys(all).length) return entries;
   return entries.map((e) => (e?.id && all[e.id] ? { ...e, reactions: shown(account, place, e.id) } : e));
 }
-export const dressOne = (account, place, entry) => (entry ? dress(account, place, [entry])[0] : entry);
 
 // `account` gives a message `emoji`, beside any they gave it before (`remove`: takes that one
 // back); no emoji takes all of theirs away. The caller has made sure the message is one of this

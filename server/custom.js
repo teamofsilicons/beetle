@@ -155,12 +155,7 @@ export const edit = {
 
 // Live at once, as a version of its own (what the app's plain commands do).
 const now = (handle, carbon, fn) => outward(history.change({ handle, carbon }, { by: `si:${handle}` }, fn).live);
-export const setPart = (handle, carbon, part, content, mode) => now(handle, carbon, (c) => edit.part(c, part, content, mode));
-export const putBlock = (handle, carbon, id, block) => now(handle, carbon, (c) => edit.block(c, id, block));
-export const removeBlock = (handle, carbon, id) => now(handle, carbon, (c) => edit.unblock(c, id));
 export const setHidden = (handle, carbon, how) => now(handle, carbon, (c) => edit.hidden(c, how));
-export const setTheme = (handle, carbon, values, replace) => now(handle, carbon, (c) => edit.theme(c, values, replace));
-export const setTitle = (handle, carbon, title) => now(handle, carbon, (c) => edit.title(c, title));
 // `by`: the carbon, when they cleared it themselves.
 export const reset = (handle, carbon, by = `si:${handle}`) => outward(history.change({ handle, carbon }, { by, message: 'Cleared' }, edit.reset).live);
 

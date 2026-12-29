@@ -46,13 +46,6 @@ function claim(account) {
   if (!h.owners.length) writeJson(hostFile, { ...h, owners: [account.id], claimed_at: now() });
 }
 
-export function setOwners(list) {
-  const clean = [...new Set(list.map((s) => String(s).trim()).filter((s) => /^c:[\w.-]+$/.test(s)))];
-  if (!clean.length) throw new HttpError(400, 'invalid_input', 'A host needs at least one carbon.');
-  writeJson(hostFile, { ...host(), owners: clean });
-  return clean;
-}
-
 function cookieOf(req) {
   const m = /(?:^|;\s*)beetle_sid=([a-f0-9]{48})/.exec(req.headers.cookie || '');
   return m ? m[1] : null;

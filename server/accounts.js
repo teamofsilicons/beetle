@@ -57,13 +57,6 @@ export async function listSilicons(session) {
   return (Array.isArray(data) ? data : data.items || data.silicons || []).map((x) => x.silicon || x);
 }
 
-// A silicon's picture when it has no photo: Iris draws the same pixel creature for the same seed,
-// for anyone, with no sign-in. Accounts' own default is the one for the account's uuid, which is
-// only made with the account, so Beetle picks the seed itself: the page shows that creature while
-// the silicon is being made, and the account is given its address.
-export const PFP_SEED = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-export const irisUrl = (seed) => `https://iris.teamofsilicons.com/pfp/silicon?id=${seed}`;
-
 // Creates si:handle with the carbon as custodian. Answers the account and its STK, which
 // Accounts shows only this once.
 export async function createSilicon(session, { sid, displayName, timezone, pfpUrl }) {

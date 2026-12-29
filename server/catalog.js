@@ -149,21 +149,6 @@ const FALLBACK_MODELS = [
   { provider: 'agy', name: 'neon', address: 'gemini/neon', label: 'Gemini Neon' },
 ];
 
-// The models one omni can run. Each silicon has its own omni, so each has its own list; with no
-// omni named it is the host's own.
-// Models saved under a canonical id (claude/opus/5.5) are put back on the address that runs
-// (claude/opus). Gives the new list, or null when nothing needed changing.
-export function settleModels(saved, list) {
-  const known = new Set(list.map((m) => m.address));
-  let changed = false;
-  const out = saved.map((m) => {
-    const hit = known.has(m.address) ? null : list.find((x) => x.canonical && x.canonical === m.address);
-    if (!hit) return m;
-    changed = true;
-    return { ...m, address: hit.address, provider: hit.provider };
-  });
-  return changed ? out : null;
-}
 // An account was added, signed in or removed: what the Home can run is read again, and its
 // routing is put right for the accounts it has now (omni.settleRouting).
 export function clearCatalog(omniHome) {
@@ -174,6 +159,8 @@ export function forgetModels(omniHome) {
   clearCatalog(omniHome);
   if (omniHome && !config.fakeOmni) omni.settleRouting(omniHome, { force: true });
 }
+// The models one omni can run. Each silicon has its own omni, so each has its own list; with no
+// omni named it is the host's own.
 export async function models(omniHome) {
   return cached(`models:${omniHome || ''}`, omniHome ? 60000 : 300000, async () => {
     // A Home lists what its connected accounts can run, and nothing else.
@@ -349,11 +336,4 @@ export async function minds(spec, { omniHome, stateDir, file }) {
     out[isi.name] = { route, waits, next: order && order.map((c) => placeOf(c, list, names)), sessions: sessions.slice(0, 12) };
   }
   return { live: true, minds: out };
-}
-
-// Every Home's routing put right when Beetle starts. One whose omni is not running is done when
-// it next starts (omni.ensureDaemon).
-export function settleHomes() {
-  if (config.fakeOmni) return;
-  for (const h of records.homes()) omni.settleRouting(path.join(config.dataDir, 'homes', h.name, '.omni')).catch(() => {});
 }
