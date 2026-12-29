@@ -6,9 +6,12 @@ Last updated: 2026-12-26
 
 The scripts that set up one Ubuntu server on AWS and put Beetle on it. A person runs the first three from their own computer.
 
+`beetle.teamofsilicons.com` was not made with `launch-ec2.sh`: Terraform describes that server and its firewall, in the infrastructure repository (`10-beetle`).
+Only `push.sh` is used for it, by Beetle's owner. Nothing deploys by itself.
+
 | File | What it does |
 | --- | --- |
-| `launch-ec2.sh` | Starts the server: machine, address, firewall and SSH key. Run again, it shows the same one |
+| `launch-ec2.sh` | For a Beetle of your own. Starts the server: machine, address, firewall and SSH key. Run again, it shows the same one |
 | `allow-ssh.sh` | Opens SSH to the address you are on now, and closes it for the one before. `push.sh` runs it |
 | `push.sh` | Copies the code to `/opt/beetle` and restarts Beetle |
 | `setup-server.sh` | Runs on the server: installs Node, Python, Caddy and the Silicon tools, and writes the services |
@@ -61,4 +64,4 @@ On the server, Beetle's own settings are in its service. Secret ones are in `/et
 - The downloads for Mac and Windows (`web/macos/*.dmg`, `web/windows/*.exe`) are not in Git. Deploy from a copy that has them, or they are gone from the website.
 - The source of the phone and computer apps is not copied to the server. Only the finished downloads in `web/` are.
 - `/etc/beetle/home.conf` is written once. Setup does not change your limits later.
-- SSH works from one address at a time.
+- SSH works from one address at a time. Terraform keeps it closed on the live server, so `allow-ssh.sh` and Terraform undo each other's rule.

@@ -281,7 +281,16 @@ from there.
 
 ## Deploy on AWS
 
-The scripts in [deploy/](deploy) put Beetle on one Ubuntu server behind Caddy with TLS.
+`beetle.teamofsilicons.com` runs on one Ubuntu server behind Caddy. The server itself, its firewall and its nightly copies are described
+in Terraform, in the infrastructure repository (`10-beetle`). There is no automatic deploy: Beetle's owner copies new code to it with
+`deploy/push.sh`. Know this before you do:
+
+- **It sends your folder as it is**, work you haven't committed too, and deletes on the server what is missing in it. The downloads
+  for Mac and Windows aren't in Git, so a push from a fresh clone takes them off the website.
+- **It ends every silicon's turn.** The runner is copied last, then Beetle is started again.
+- **It opens SSH by itself**: `allow-ssh.sh` changes the server's firewall group, which Terraform keeps closed. The next `terraform apply` takes that back.
+
+To put a Beetle of your own on AWS instead, start a server first:
 
 ```bash
 deploy/launch-ec2.sh

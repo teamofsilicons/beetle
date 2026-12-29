@@ -1,5 +1,6 @@
 #!/bin/bash
-# Starts an EC2 instance for Beetle and prints how to reach it. Run from your own machine.
+# Starts an EC2 instance for a Beetle of your own and prints how to reach it. Run from your own machine.
+# (beetle.teamofsilicons.com is described in Terraform instead: see README.md here.)
 #
 #   deploy/launch-ec2.sh                 t3.medium, Ubuntu 24.04, 40 GB, in your default region
 #   BEETLE_INSTANCE_TYPE=t3.large deploy/launch-ec2.sh
