@@ -137,7 +137,8 @@ have too). It is under This PC, with one menu for each part:
   (`Gate.cs`). Beetle's server can take away, never give: it ends what was allowed here only when it calls it "deny" or not chosen. A part you
   denied on this PC is opened again only on this PC. A file from an older Beetle opens and means the same.
 - **Parts that phones have too** (installed apps, notifications, Wi-Fi, triggers, widgets) are kept by the server. When it asks this PC
-  about one of them, the same question comes up.
+  about one of them, the same question comes up. The server of today asks only phones that way: on a PC, "Ask each time" for one of these
+  means that it is refused, and nobody is asked.
 - **An older server** doesn't know the choices. Then it is as before: it refuses what was not allowed, and those shared parts have no
   "Ask each time".
 
