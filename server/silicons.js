@@ -15,17 +15,16 @@
 // it finds there.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { config, CORE_APPS, SUGGESTED_APPS, HOST_APPS, DEFAULT_BASE, pathEnv } from './config.js';
-import { compose, composeFromBase, isisOf, beetlePrompt, fromSiliconYaml, appsLine, appsOf, oneEntry } from './compose.js';
+import { compose, composeFromBase, isisOf, beetlePrompt, appsLine, appsOf, oneEntry } from './compose.js';
 import * as home from './home.js';
 import * as catalog from './catalog.js';
 import { modelOptions, nativeLevels } from './model-options.js';
 import * as minds from './minds.js';
 import * as records from './records.js';
 import * as sandbox from './sandbox.js';
-import { HttpError, bad, id, inside, notFound, now, realPhoto, rmrf, run } from './util.js';
+import { HttpError, bad, id, inside, notFound, now, realPhoto, run } from './util.js';
 
 export const siliconsDir = path.join(config.dataDir, 'silicons');
 fs.mkdirSync(siliconsDir, { recursive: true, mode: 0o700 });
@@ -304,33 +303,12 @@ export async function change(spec, patch) {
   return spec;
 }
 
-// Brings a base silicon's isis and prompt files in. Files the base doesn't have are left alone.
-export async function applyBase(spec, baseId) {
+// Brings the isis and prompt files of the base in. Files the base doesn't have are left alone.
+export async function applyBase(spec) {
   const home = homeOf(spec.handle);
   const a = await homeFor(spec);
-  let files = null;
-  let meta = {};
-  if (baseId.startsWith('s:')) {
-    files = await downloadStarter(baseId) || (await catalog.baseFiles(baseId))?.files;
-    if (!files) throw new HttpError(502, 'base_unavailable', `Could not get ${baseId} from the registry.`, 'Try again, or start from a built-in base.');
-    const main = Object.keys(files).find((f) => /^[^/]+\.silicon$/.test(f));
-    const yaml = files['silicon.yaml'];
-    if (!main && !yaml) throw bad(`${baseId} has no silicon file to start from.`);
-    if (yaml) {
-      const got = fromSiliconYaml(yaml);
-      if (!got.isis.length) throw bad(`${baseId} describes no isis Beetle can use.`);
-      meta = { isis: got.isis, apps: got.apps };
-    } else {
-      meta = { rawFile: files[main] };
-    }
-  } else {
-    const got = await catalog.baseFiles(baseId);
-    if (!got) throw bad(`There is no base ${baseId}.`);
-    files = got.files;
-    meta = got.meta;
-    const main = Object.keys(files).find((f) => /^[^/]+\.silicon$/.test(f));
-    if (main) meta = { ...meta, template: files[main] };
-  }
+  const files = catalog.baseFiles();
+  const template = files[Object.keys(files).find((f) => /^[^/]+\.silicon$/.test(f))];
   for (const [rel, content] of Object.entries(files)) {
     const target = path.join(home, rel);
     const top = rel.split('/')[0];
@@ -339,62 +317,21 @@ export async function applyBase(spec, baseId) {
     if (!spec.base && await a.exists(target)) continue;
     await a.write(target, content);
   }
-  spec.base = baseId;
-  records.saveBase(spec.handle, null);
-  if (meta.template) {                                    // a base with its own file: Beetle fills it in
-    records.saveBase(spec.handle, meta.template);
-    spec.isis = isisOf(meta.template).map((i) => ({ name: i.name, model: i.model, baseModel: i.model, dna: i.dna || [] }));
-    spec.entry = spec.isis.some((i) => i.name === 'intuit') ? 'intuit' : spec.isis[0]?.name || 'main';
-    spec.oneSession = /session\s*=\s*"main"/.test(meta.template);     // it answers every DM in one session
-    // Only a base with a models: block has a list of models to switch a chat between. Without one,
-    // each mind names a kind of work and omni picks, so there is nothing for a chat to choose.
-    spec.modelList = /^models:\s*$/m.test(meta.template);
-    if (!spec.modelList) spec.omni = { ...(spec.omni || {}), mode: 'home', models: [], default: '' };
-    // The apps its prompts are written around come with it, on top of the ones every silicon gets.
-    // Apps its carbon already picked stay as picked: one they took off doesn't come back.
-    spec.baseApps = appsOf(meta.template).filter((a) => !CORE_APPS.some((c) => c.id === a));
-    if (!spec.appsPicked) spec.apps = [...new Set([...spec.baseApps, ...(spec.apps || [])])];
-    spec.fileMode = 'managed';
-    return spec;
-  }
-  if (meta.rawFile) {                                     // a base that is already a .silicon file: keep it as written
-    await a.write(fileOf(spec.handle), meta.rawFile.replace(/^id\s*=.*$/m, `id = ${JSON.stringify(spec.id)}`));
-    spec.fileMode = 'manual';
-    spec.isis = [];
-  } else {
-    spec.isis = (meta.isis || [{ name: 'main', dna: [] }]).map((i) => ({ name: i.name, model: i.model || '', dna: i.dna || [], talks_to: i.talks_to || [], apps: [], heartbeat: i.heartbeat || null }));
-    spec.entry = meta.entry && spec.isis.some((i) => i.name === meta.entry) ? meta.entry : spec.isis[0].name;
-    spec.fileMode = 'managed';
-  }
-  if (meta.apps?.length && !spec.appsPicked) spec.apps = [...new Set([...(spec.apps || []), ...meta.apps])].filter((a) => !CORE_APPS.some((c) => c.id === a));
-  if (meta.description && !spec.description) spec.description = meta.description;
+  spec.base = DEFAULT_BASE;
+  records.saveBase(spec.handle, template);                // its own file, which Beetle fills in
+  spec.isis = isisOf(template).map((i) => ({ name: i.name, model: i.model, baseModel: i.model, dna: i.dna || [] }));
+  spec.entry = spec.isis.some((i) => i.name === 'intuit') ? 'intuit' : spec.isis[0]?.name || 'main';
+  spec.oneSession = /session\s*=\s*"main"/.test(template);         // it answers every DM in one session
+  // Only a base with a models: block has a list of models to switch a chat between. Without one,
+  // each mind names a kind of work and omni picks, so there is nothing for a chat to choose.
+  spec.modelList = /^models:\s*$/m.test(template);
+  if (!spec.modelList) spec.omni = { ...(spec.omni || {}), mode: 'home', models: [], default: '' };
+  // The apps its prompts are written around come with it, on top of the ones every silicon gets.
+  // Apps its carbon already picked stay as picked: one they took off doesn't come back.
+  spec.baseApps = appsOf(template).filter((x) => !CORE_APPS.some((c) => c.id === x));
+  if (!spec.appsPicked) spec.apps = [...new Set([...spec.baseApps, ...(spec.apps || [])])];
+  spec.fileMode = 'managed';
   return spec;
-}
-
-// `starter download` runs the starter's own recipe, so its files come out the way its author meant.
-// A recipe is someone else's code, so with walls between Homes it is never run as Beetle: the
-// registry's files are used instead (catalog.baseFiles).
-async function downloadStarter(baseId) {
-  if (sandbox.isolated) return null;
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'beetle-starter-'));
-  const dir = path.join(tmp, 'out');
-  try {
-    const r = await run('starter', ['download', `s.${baseId.slice(2)}`, '--dir', dir, '--defaults'], { cwd: tmp, timeout: 120000 });
-    if (!r.ok || !fs.existsSync(dir)) return null;
-    const out = {};
-    const walk = (d, rel = '') => {
-      for (const e of fs.readdirSync(d, { withFileTypes: true })) {
-        if (e.name === '.git' || e.name === '.starterbase' || e.name === 'node_modules') continue;
-        const full = path.join(d, e.name);
-        if (e.isDirectory()) walk(full, `${rel}${e.name}/`);
-        else if (e.isFile() && fs.statSync(full).size < 400000) out[rel + e.name] = fs.readFileSync(full, 'utf8');
-      }
-    };
-    walk(dir);
-    return Object.keys(out).length ? out : null;
-  } finally {
-    rmrf(tmp);
-  }
 }
 
 const geneFile = (handle, name) => path.join(homeOf(handle), 'genes', `${name}.md`);
@@ -427,7 +364,7 @@ export async function materialize(spec, { serverUrl }) {
     }
   }
   const based = !spec.isis?.length && spec.fileMode !== 'manual';
-  if (based) await applyBase(spec, DEFAULT_BASE);
+  if (based) await applyBase(spec);
   if (spec.setup) { await minds.applySetup(spec); if (!based) save(spec); }
   await a.write(promptOf(spec.handle), promptFor(spec));
   // Text its custodian changed since the last deploy.

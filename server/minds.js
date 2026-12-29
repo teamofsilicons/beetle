@@ -88,14 +88,14 @@ export const kindOf = (rel) => (rel.startsWith('memories/') ? 'memory' : 'prompt
 
 // ---------- a new silicon ----------
 
-const base = async (bid) => {
-  const got = await catalog.baseFiles(bid).catch(() => null);
-  return got && { files: got.files, template: mainOf(got.files) };
+const base = () => {
+  const files = catalog.baseFiles();
+  return { files, template: mainOf(files) };
 };
 
 // Everything a new silicon is unless its maker says otherwise.
 export async function blueprint() {
-  const { files, template } = await base(DEFAULT_BASE);
+  const { files, template } = base();
   const minds = isisOf(template).map((i) => ({ name: i.name, model: i.model, dna: i.dna || [] }));
   const used = readers(minds);
   const core = CORE_APPS.map((c) => c.id);
@@ -114,7 +114,7 @@ export async function blueprint() {
 export async function readSetup(carbon, raw) {
   if (raw == null) return null;
   if (typeof raw !== 'object' || Array.isArray(raw)) throw bad('The advanced settings could not be read.');
-  const { files: own, template } = await base(DEFAULT_BASE);
+  const { files: own, template } = base();
   const names = isisOf(template).map((i) => i.name);
   const about = async (at, fn) => {
     try { return await fn(); } catch (e) {

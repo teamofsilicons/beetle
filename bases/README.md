@@ -4,14 +4,13 @@ Last updated: 2026-12-26
 
 ## What this is
 
-The starting points for a silicon: its minds, its prompts and its first memories. The genes, short texts every mind can be given, are in [../genes](../genes).
+The starting point for a silicon: its minds, its prompts and its first memories. The genes, short texts every mind can be given, are in [../genes](../genes).
 
 | Path | What is there |
 | --- | --- |
 | `classic/` | The base every new silicon is made from. Three minds: `intuit` talks, `advisor` thinks a problem through, `worker` does the work |
 | `classic/classic.silicon` | The silicon file it starts from |
 | `classic/prompts/`, `classic/memories/` | What each mind reads, and the files it remembers with |
-| `assistant/`, `blank/`, `builder/`, `researcher/` | Other bases: a `base.json` and prompts |
 | `../genes/*.md` | One gene each. `default: true` at the top gives it to every new silicon |
 
 ## How it works

@@ -492,65 +492,6 @@ benefit the work the two of you are doing right now.
 `;
 }
 
-// ---------- reading a Silicon 7 starter (silicon.yaml) ----------
-
-// The small part of YAML those files use: nested maps, "- " lists, inline [a, b] lists, quoted and
-// plain values, "! command" values, comments. Anything else is kept as text.
-export function parseYaml(text) {
-  const lines = [];
-  for (const raw of text.split('\n')) {
-    const line = stripComment(raw).replace(/\s+$/, '');
-    if (line.trim()) lines.push({ indent: line.length - line.trimStart().length, text: line.trim() });
-  }
-  let i = 0;
-  const scalar = (v) => {
-    v = v.trim();
-    if (v === '' || v === '~' || v === 'null') return null;
-    if (/^".*"$/.test(v)) { try { return JSON.parse(v); } catch { return v.slice(1, -1); } }
-    if (/^'.*'$/.test(v)) return v.slice(1, -1).replace(/''/g, "'");
-    if (/^\[.*\]$/.test(v)) return v.slice(1, -1).split(',').map((x) => scalar(x)).filter((x) => x !== null);
-    if (v === 'true' || v === 'false') return v === 'true';
-    if (/^-?\d+(\.\d+)?$/.test(v)) return Number(v);
-    return v;
-  };
-  const block = (indent) => {
-    if (i >= lines.length) return null;
-    if (lines[i].text.startsWith('- ') || lines[i].text === '-') {
-      const arr = [];
-      while (i < lines.length && lines[i].indent === indent && (lines[i].text.startsWith('- ') || lines[i].text === '-')) {
-        const rest = lines[i].text.slice(1).trim();
-        i += 1;
-        const kv = /^([\w.-]+):(\s+(.*))?$/.exec(rest);
-        if (kv && !/^!/.test(rest)) {                       // a map item: "- send:" followed by its fields
-          const item = {};
-          if (kv[3] !== undefined && kv[3] !== '') item[kv[1]] = scalar(kv[3]);
-          else item[kv[1]] = i < lines.length && lines[i].indent > indent ? block(lines[i].indent) : null;
-          while (i < lines.length && lines[i].indent > indent && !lines[i].text.startsWith('- ')) {
-            Object.assign(item, block(lines[i].indent));
-          }
-          arr.push(item);
-        } else {
-          arr.push(scalar(rest));
-        }
-      }
-      return arr;
-    }
-    const map = {};
-    while (i < lines.length && lines[i].indent === indent) {
-      const m = /^("[^"]+"|'[^']+'|[^:#]+?):(\s+(.*))?$/.exec(lines[i].text);
-      if (!m) { i += 1; continue; }
-      const key = m[1].replace(/^["']|["']$/g, '');
-      i += 1;
-      if (m[3] !== undefined && m[3] !== '') map[key] = scalar(m[3]);
-      else if (i < lines.length && lines[i].indent > indent) map[key] = block(lines[i].indent);
-      else if (i < lines.length && lines[i].indent === indent && lines[i].text.startsWith('- ')) map[key] = block(indent);
-      else map[key] = null;
-    }
-    return map;
-  };
-  return lines.length ? block(lines[0].indent) || {} : {};
-}
-
 function stripComment(line) {
   let q = null;
   for (let k = 0; k < line.length; k += 1) {
@@ -559,20 +500,4 @@ function stripComment(line) {
     else if (c === '#' && (k === 0 || /\s/.test(line[k - 1]))) return line.slice(0, k);
   }
   return line;
-}
-
-// A starter's silicon.yaml -> the isis and apps of a Beetle spec.
-export function fromSiliconYaml(text) {
-  const y = parseYaml(text);
-  const isis = [];
-  const access = y.access || {};
-  for (const [name, v] of Object.entries(y.isi || {})) {
-    if (!v || !/^[A-Za-z_]\w*$/.test(name)) continue;
-    const dna = (Array.isArray(v.dna?.assemble) ? v.dna.assemble : Array.isArray(v.dna) ? v.dna : []).filter((p) => typeof p === 'string' && !p.startsWith('!'));
-    const hb = v.heartbeat && v.heartbeat.next && v.heartbeat.message ? { every: String(v.heartbeat.next).replace(/min$/, 'm'), message: String(v.heartbeat.message) } : null;
-    isis.push({ name, model: typeof v.model === 'string' ? v.model : '', dna, talks_to: Array.isArray(access[name]) ? access[name] : [], apps: Array.isArray(v.apps) ? v.apps.filter((a) => typeof a === 'string') : [], heartbeat: hb });
-  }
-  const apps = new Set(Array.isArray(y.silicon?.apps) ? y.silicon.apps.filter((a) => typeof a === 'string') : []);
-  for (const isi of isis) for (const a of isi.apps) apps.add(a);
-  return { isis, apps: [...apps] };
 }

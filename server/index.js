@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import { config, CORE_APPS, DEFAULT_BASE, TRANSFER_TIMEOUT, linkInterfaceApp } from './config.js';
+import { config, CORE_APPS, TRANSFER_TIMEOUT, linkInterfaceApp } from './config.js';
 import * as auth from './auth.js';
 import * as accounts from './accounts.js';
 import * as catalog from './catalog.js';
@@ -212,7 +212,7 @@ on('GET', '/api/silicons', ({ session, origin }) => {
 // Everything a new silicon is, set up from its identity alone: the classic base, the usual genes
 // and apps, and the models the carbon's Home can run. Then it is checked, ready to deploy.
 async function prepare(spec, session) {
-  await silicons.applyBase(spec, DEFAULT_BASE);
+  await silicons.applyBase(spec);
   await minds.applySetup(spec);
   if (spec.modelList) {
     spec.omni.models = await silicons.defaultModels(session.account.id);

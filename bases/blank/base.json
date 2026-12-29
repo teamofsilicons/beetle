@@ -1,2 +1,0 @@
-{ "order": 2, "title": "Blank", "description": "Nothing but the essentials. One isi with an empty prompt for you to write, from scratch.",
-  "isis": [{ "name": "main", "dna": ["prompts/main.md"] }], "entry": "main" }

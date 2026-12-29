@@ -82,7 +82,7 @@ test('an id that is not an app\'s is never handed to the installer', async () =>
 
 test('with no pick, its base brings the apps its prompts are written around', async () => {
   const spec = draft('apps-unpicked');
-  await silicons.applyBase(spec, 'beetle:classic');
+  await silicons.applyBase(spec);
   assert.ok(spec.baseApps.length > 0);
   for (const app of spec.baseApps) assert.ok(spec.apps.includes(app), app);
 });
@@ -101,7 +101,7 @@ test('a pick made before its base comes in stands: none of the base\'s apps come
 
 test('a pick made after its base came in is what its file names', async () => {
   const spec = draft('apps-later');
-  await silicons.applyBase(spec, 'beetle:classic');            // as making it does
+  await silicons.applyBase(spec);            // as making it does
   silicons.save(spec);
   const off = spec.baseApps.find((a) => !config.SUGGESTED_APPS.includes(a));
   const picked = [...spec.apps.filter((a) => a !== off), 'diary'];
