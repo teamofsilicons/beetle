@@ -16,7 +16,7 @@ import { lateWords } from './news.js';
 import { deployedOptions } from './model-options.js';
 import * as sandbox from './sandbox.js';
 import * as logbook from './logbook.js';
-import { HttpError, api, appendJsonl, eachLine, id, now, readJsonl, tryJson } from './util.js';
+import { HttpError, appendJsonl, eachLine, id, now, readJsonl, tryJson } from './util.js';
 
 const chatsDir = path.join(config.dataDir, 'chats');
 const procs = new Map();          // handle -> state
@@ -348,7 +348,6 @@ function onEvent(s, e) {
     handOver(s);
     log(s, 'start', `si:${s.handle} is running${s.child?.pid ? ` (process ${s.child.pid})` : ''}.`);
     tingStep(s, () => attachTing(s)).catch((err) => log(s, 'error', `Could not set up notifications: ${err.message}`));
-    try { watchRing(s, silicons.load(s.handle)); } catch { /* removed while it started */ }
     return publish(s, { type: 'status', status: status(s.handle) });
   }
   return undefined;
@@ -436,198 +435,6 @@ async function attachTing(s) {
   s.tingAttached = true;
   await ting(['daemon', 'reconnect']);
   log(s, 'start', 'Notifications are attached: calls and messages from apps reach this silicon.');
-}
-
-// ---------- calls, while Ring's tings can't get through ----------
-// Silicon Ring names its tings in three parts (ring.call.incoming), and Ting has refused such names
-// since 0.4.0, so no call, voicemail or request from a call's representative reaches a silicon through
-// Ting. Until Ring has two-part names, Beetle asks Ring itself, as the silicon, and hands the runtime
-// each new one as Ring would have, plus `by`: the runtime names the sender from it, where Ring's
-// `from` is an account.
-
-const TING_API = (process.env.TING_API_URL || 'https://backend.ting.teamofsilicons.com').replace(/\/$/, '');
-const CALLS_EVERY = 4000;
-const VOICEMAIL_EVERY = 30000;
-const GATE_EVERY = 600e3;
-const ringGate = { at: 0, fixed: false, asking: null };
-// The tings the watch stands in for, by the words of their names.
-const STOOD_IN = [['call', 'incoming'], ['voicemail', 'received'], ['delegation', 'created']];
-
-// Ring's tings get through once Ting lists a two-part type of Ring's for each of those
-// (ring.callIncoming, with the words in any case or order). Any other new type of Ring's says nothing
-// about these. Asked every ten minutes, by whichever watch asks first; a check that gets no answer
-// keeps the last one and is tried again in five.
-function ringFixed() {
-  if (Date.now() - ringGate.at < GATE_EVERY) return Promise.resolve(ringGate.fixed);
-  ringGate.asking ||= (async () => {
-    let fixed = null;
-    try {
-      const found = new Set();
-      for (let page = 0, cursor = ''; page < 5; page += 1) {
-        const r = await api(`${TING_API}/v1/apps/ring/types?limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`, { timeout: 15000 });
-        if (!r.ok || !Array.isArray(r.data?.items)) { fixed = null; break; }
-        for (const t of r.data.items) {
-          const [app, name, ...more] = String(t?.type || '').toLowerCase().split('.');
-          if (app !== 'ring' || !name || more.length) continue;
-          STOOD_IN.forEach(([a, b], i) => { if (name === a + b || name === b + a) found.add(i); });
-        }
-        fixed = found.size === STOOD_IN.length;
-        cursor = String(r.data.next_cursor || '');
-        if (fixed || !cursor) break;
-      }
-    } catch { fixed = null; }
-    ringGate.fixed = fixed ?? ringGate.fixed;
-    ringGate.at = fixed === null ? Date.now() - GATE_EVERY / 2 : Date.now();
-  })().finally(() => { ringGate.asking = null; });
-  return ringGate.asking.then(() => ringGate.fixed);
-}
-// Whether to watch: as BEETLE_RING_WATCH says, or else for as long as Ring's tings can't get through.
-const watchNeeded = () => (config.ringWatch === 'auto' ? ringFixed().then((fixed) => !fixed) : Promise.resolve(config.ringWatch === 'always'));
-
-const remember = (seen, key) => { seen.add(key); if (seen.size > 500) seen.delete(seen.values().next().value); };
-
-// What the watch told a silicon is kept in Beetle's record of it, so a restart of Beetle neither tells a
-// voicemail again nor loses one left while it was down. `since`: when Beetle began watching for it,
-// less two minutes for a message being recorded then. Anything older is not news. For a silicon it has
-// kept nothing for, that is when this Beetle started, paused or not: Ring's tings would have reached
-// it from then on, a paused one's at its next start. It is cleared while Ring's own tings get through,
-// since those reach the silicon without Beetle.
-const BOOTED = Date.now();
-function seenOf(s) {
-  if (!s.ringSeen) {
-    const got = records.ringSeen(s.handle);
-    const kept = got && typeof got === 'object' ? got : {};
-    const ids = (list) => (Array.isArray(list) ? list.filter((x) => typeof x === 'string').slice(-500) : []);
-    const since = Date.parse(kept.since);
-    const saved = Number.isFinite(since) || kept.since === null;
-    s.ringSeen = { since: Number.isFinite(since) ? since : saved ? null : BOOTED - 120000, saved, voicemail: new Set(ids(kept.voicemail)), delegations: new Set(ids(kept.delegations)) };
-  }
-  return s.ringSeen;
-}
-function keepSeen(s) {
-  if (!s.ringSeen) return;
-  const { since, voicemail, delegations } = s.ringSeen;
-  try {
-    // Removed meanwhile: never written back into being.
-    if (records.saveRingSeen(s.handle, { since: since === null ? null : new Date(since).toISOString(), voicemail: [...voicemail], delegations: [...delegations] })) s.ringSeen.saved = true;
-  } catch { /* kept in memory, and written with the next one */ }
-}
-// Sets its `since`, when given, and writes it down at the first chance, so a later restart of Beetle
-// does not move it on.
-function keepSince(s, since) {
-  const seen = seenOf(s);
-  if (since !== undefined && since !== seen.since) Object.assign(seen, { since, saved: false });
-  if (!seen.saved) keepSeen(s);
-}
-
-// While the silicon is signed in to Ring, asks it for invitations ringing the silicon and requests
-// from its representative on a call it took (every 4 s), and for new voicemail (every 30 s), one ask
-// at a time, for as long as this run of it lasts. A call is told once per run, since a new run did
-// not hear it; a voicemail or a request only once.
-function watchRing(s, spec) {
-  unwatchRing(s);
-  const w = { child: s.child, timer: null, calls: new Set(), voicemailAt: 0, failures: 0, said: false, saidRequests: false };
-  s.ringWatch = w;
-  const seen = seenOf(s);
-  const env = { SILICON_HOME: appHome(s) };
-  const live = () => s.ringWatch === w && s.child === w.child && !!s.child;
-  const isMe = (a) => !!a && (a.id === spec.id || (!!spec.uuid && a.uuid === spec.uuid));
-  // Asked as the silicon, in its Home, where its Ring sign-in is. What Ring answers through it is
-  // read as the Home's word: only these fields, and only as data.
-  const ring = async (args) => {
-    const r = await (await homeAgent(s)).run(['ring', ...args, '--json'], { env, timeout: 20000 });
-    if (r.missing) throw Object.assign(new Error('Ring is not installed on this host.'), { missing: true });
-    const out = tryJson(r.stdout, null);
-    if (!r.ok || !out) throw new Error(tryJson(r.stderr, null)?.error?.message || r.stderr.split('\n').pop() || `ring exited (${r.code})`);
-    return out;
-  };
-  // A call is only worth something while it rings, so one it did not hear is told again by its next run,
-  // if it still rings. The rest is kept until it has it (`key`).
-  const tell = async (type, data, line, key, moment) => {
-    if (!live()) return false;
-    if (!key) await ting(s, type, data);
-    else if (!keep(s, { key, type, data, moment })) return true;
-    else if (isUp(s)) hand(s, [key], type, data);
-    log(s, 'event', line);
-    return true;
-  };
-  // Not from before Beetle began watching for it.
-  const news = (at) => seen.since !== null && Date.parse(at) >= seen.since;
-  const calls = async () => {
-    for (const call of (await ring(['call', 'history', '--state', 'ringing,active', '--limit', '20'])).items || []) {
-      const joined = (call.participants || []).filter((p) => p.state === 'joined');
-      for (const inv of call.invitations || []) {
-        if (!isMe(inv.to) || inv.state !== 'ringing' || inv.silenced || !(Date.parse(inv.expires_at) > Date.now()) || w.calls.has(inv.invitation_id)) continue;
-        const data = { ringid: call.ringid, invitation_id: inv.invitation_id, from: inv.from, participants: joined.map((p) => p.account), expires_at: inv.expires_at, hint: `ring call accept ${call.ringid} --start …`, to: inv.to.id, by: inv.from?.id || '' };
-        if (await tell('ring.call.incoming', data, `${inv.from?.id || 'Someone'} is calling on Ring.`)) remember(w.calls, inv.invitation_id);
-      }
-      if (call.ringid && call.state === 'active' && joined.some((p) => isMe(p.account))) await requests(call, joined);
-    }
-  };
-  // On a call it took, its representative asks it for help with a delegation. Each is told once, as
-  // a ring.delegation.created, so it reaches the session the call went to.
-  const requests = async (call, joined) => {
-    let open;
-    try {
-      open = (await ring(['delegation', 'ls', call.ringid, '--status', 'open'])).items || [];
-    } catch (e) {
-      if (e.missing) throw e;
-      if (!w.saidRequests) { w.saidRequests = true; log(s, 'warning', `Could not check Ring for requests on a call: ${e.message}`); }
-      return;                                     // asked again on the next round; calls are not held up
-    }
-    const other = joined.map((p) => p.account).find((a) => a && !isMe(a))?.id || '';
-    for (const d of open) {
-      if (d.status !== 'open' || seen.delegations.has(d.delegation_id) || !news(d.created_at)) continue;
-      const data = { ringid: d.ringid || call.ringid, delegation_id: d.delegation_id, request: d.request ?? null, context: d.context || [], to: spec.id, by: other };
-      if (await tell('ring.delegation.created', data, `Its representative on the call${other ? ` with ${other}` : ''} asked for help.`, `ring|${d.delegation_id}`, true)) { remember(seen.delegations, d.delegation_id); keepSeen(s); }
-    }
-  };
-  const voicemail = async () => {
-    for (const vm of (await ring(['voicemail', 'ls', '--limit', '20'])).items || []) {
-      if (vm.read || seen.voicemail.has(vm.voicemail_id) || !news(vm.created_at)) continue;
-      const data = { voicemail_id: vm.voicemail_id, ringid: vm.ringid, from: vm.from, reason: vm.reason, transcript: vm.transcript ?? null, to: vm.to?.id || spec.id, by: vm.from?.id || '' };
-      if (await tell('ring.voicemail.received', data, `${vm.from?.id || 'Someone'} left a voicemail on Ring.`, `ring|${vm.voicemail_id}`)) { remember(seen.voicemail, vm.voicemail_id); keepSeen(s); }
-    }
-  };
-  const signedIn = path.join(env.SILICON_HOME, '.ring', 'session.json');
-  const next = (wait) => { if (live()) w.timer = setTimeout(() => { tick().catch(() => {}); }, wait); };
-  const tick = async () => {
-    if (!live()) return;
-    // Not signed in to Ring (or its Home is not up just now): nothing can ring it. Looked at again soon.
-    const home = await homeAgent(s).catch(() => null);
-    if (!home || !(await home.exists(signedIn).catch(() => false))) { next(60000); return; }
-    try {
-      if (!(await watchNeeded())) {
-        // Ring's own tings get through (or this host does not watch): what comes now is not Beetle's
-        // to tell. Asked again in a while, in case that changes.
-        if (!live()) return;
-        if (w.said) { w.said = false; log(s, 'start', 'Silicon Ring notifies silicons through Ting again, so Beetle stopped watching for calls.'); }
-        keepSince(s, null);
-        next(GATE_EVERY);
-        return;
-      }
-      if (!live()) return;
-      keepSince(s, seen.since ?? Date.now() - 120000);
-      if (!w.said) { w.said = true; log(s, 'start', 'Silicon Ring can’t notify silicons through Ting yet; Beetle is watching for calls itself.'); }
-      await calls();
-      if (Date.now() - w.voicemailAt >= VOICEMAIL_EVERY) { await voicemail(); w.voicemailAt = Date.now(); }
-      w.failures = 0;
-      next(CALLS_EVERY);
-    } catch (e) {
-      if (!live()) return;
-      if (e.missing) { log(s, 'warning', `${e.message} Calls reach this silicon only once it is.`); unwatchRing(s, w); return; }
-      w.failures += 1;
-      if (w.failures === 1) log(s, 'warning', `Could not check Ring for calls: ${e.message}`);
-      next(Math.min(CALLS_EVERY * 2 ** w.failures, 300000));
-    }
-  };
-  next(0);
-}
-
-function unwatchRing(s, w = s.ringWatch) {
-  if (!w) return;
-  clearTimeout(w.timer);
-  if (s.ringWatch === w) s.ringWatch = null;
 }
 
 // ---------- processes ----------
@@ -740,7 +547,6 @@ export function start(handle) {
     clearTimeout(s.healthy);
     s.child = null;
     s.homeReady = false;
-    unwatchRing(s);
     tingStep(s, () => detachTing(s)).catch(() => {});
     for (const key of [...s.turns.keys()]) endTurn(s, key, { stopReason: 'error', error: 'The silicon stopped while it was working.' });
     atRest(s);
@@ -776,7 +582,6 @@ export function stop(handle, { paused = false } = {}) {
   const s = stateOf(handle);
   clearTimeout(s.timer);
   s.timer = null;
-  unwatchRing(s);
   s.pausedByCarbon = paused;
   if (!s.child) {
     if (s.waitingHome) s.stopping = true;               // it was about to start: don't
@@ -829,7 +634,7 @@ async function ting(s, type, data, once) {
 }
 
 // What a person did or wrote here (a tap on an interface, a message in the Beetle chat), news from their phone
-// or computer, and what Ring says while Beetle watches for it, must not be lost because
+// or computer, must not be lost because
 // it came while the silicon starts, restarts, is being deployed or gets over a crash, or while Beetle itself
 // does. It is written down with the silicon's record first, handed over in order while it is up, and struck
 // off when its runner says it is in the conversation it is for (runner/beetle_runner.py, follow_news). What
@@ -1065,7 +870,6 @@ export async function boot(before = async () => {}) {
     const spec = specNow(handle);
     if (spec?.stage !== 'deployed') continue;
     const s = stateOf(handle);
-    if (config.ringWatch !== 'never') keepSince(s);          // so a restart before it runs keeps where watching began
     if (spec.desired === 'running') {
       try { start(handle); } catch (e) { s.lastError = e.message; }
     } else if (spec.desired === 'paused' && !s.child && !s.waitingHome) {

@@ -7,7 +7,6 @@
 //     credentials.json                  its Silicon Accounts key (STK). Never sent to the browser.
 //     interface.json                    the beetle-interface app's login: Beetle's copy, which it checks
 //     base.silicon                      the base's own .silicon file, which its file is made from
-//     ring-watch.json                   what the Ring watch already told it
 //
 // A silicon's own folder (spec.dir) belongs to its Home: the silicon and its models can change
 // anything there. So nothing Beetle relies on is kept there, or read back from there.
@@ -86,12 +85,6 @@ export const login = (handle) => readJson(fileIn(handle, 'interface.json'), null
 export const saveLogin = (handle, l) => writeJson(fileIn(handle, 'interface.json'), l);
 export const baseText = (handle) => readText(fileIn(handle, 'base.silicon'), '');
 export const saveBase = (handle, text) => (text == null ? fs.rmSync(fileIn(handle, 'base.silicon'), { force: true }) : writeText(fileIn(handle, 'base.silicon'), text, 0o600));
-export const ringSeen = (handle) => readJson(fileIn(handle, 'ring-watch.json'), null);
-export function saveRingSeen(handle, seen) {
-  if (!fs.existsSync(recordOf(handle))) return false;      // removed meanwhile: never written back into being
-  writeJson(fileIn(handle, 'ring-watch.json'), seen);
-  return true;
-}
 
 // What people did that it has not taken yet (`waiting`, supervisor.js, give), and the keys of the last
 // ones it took (`done`), so one an app sends again is heard once.
@@ -117,7 +110,7 @@ export function trash(handle, into) {
 // Runs before any folder is handed to its Home's user, while Beetle can still read them all. A
 // folder that is no longer Beetle's own is a Home's: whatever is in it is the Home's to say, and it
 // is left alone. Nothing one folder holds stops the others moving in, or Beetle starting.
-const MOVED = ['spec.json', 'credentials.json', 'interface.json', 'base.silicon', 'ring-watch.json'];
+const MOVED = ['spec.json', 'credentials.json', 'interface.json', 'base.silicon'];
 const beetles = (p) => { try { const st = fs.lstatSync(p); return st.isDirectory() && st.uid === process.getuid(); } catch { return false; } };
 export function moveIn(siliconsFolder = path.join(config.dataDir, 'silicons')) {
   const moved = [];
@@ -139,7 +132,7 @@ export function moveIn(siliconsFolder = path.join(config.dataDir, 'silicons')) {
       for (const f of fs.readdirSync(recordOf(handle))) fs.chmodSync(fileIn(handle, f), 0o600);
       s.dir ||= path.join('silicons', handle);
       writeJson(fileIn(handle, 'spec.json'), s);
-      for (const f of ['spec.json', 'credentials.json', 'base.silicon', 'ring-watch.json']) fs.rmSync(path.join(beetle, f), { force: true });
+      for (const f of ['spec.json', 'credentials.json', 'base.silicon']) fs.rmSync(path.join(beetle, f), { force: true });
       moved.push(handle);
     } catch (e) {
       console.error(`[beetle] Could not move Beetle's records of si:${handle} out of its folder: ${e.message}`);

@@ -75,10 +75,6 @@ export const config = {
   // Dev mode only: app tokens to try real apps with, e.g. {"ring":"…"}.
   devAppTokens: (() => { try { return JSON.parse(env.BEETLE_DEV_APP_TOKENS || '{}') || {}; } catch { return {}; } })(),
 
-  // Beetle asks Ring for each silicon's calls itself while Ring's tings can't get through Ting.
-  // 0: never (Ring's tings are known to arrive). 1: always. Unset: until Ting lists Ring's new types.
-  ringWatch: env.BEETLE_RING_WATCH === '0' ? 'never' : env.BEETLE_RING_WATCH === '1' ? 'always' : 'auto',
-
   // Walls between Homes (Linux servers): each Home is a Linux user of its own, and everything it runs
   // is sandboxed by the root helper deploy/beetle-home (installed by deploy/setup-server.sh). Off:
   // everything runs as Beetle's own user, which is only for one person's machine.

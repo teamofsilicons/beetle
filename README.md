@@ -241,12 +241,10 @@ All settings are environment variables.
 | `ACCOUNTS_URL`, `SILICON_APPS_URL`, `STARTER_API_URL`, `RING_URL`, `DM_URL` | the Team of Silicons services | Where those services are |
 | `ACCOUNTS_API_URL` | `ACCOUNTS_URL` when that is set, else `https://backend.accounts.teamofsilicons.com` | Silicon Accounts' API; `ACCOUNTS_URL` is its sign-in page |
 | `RING_API_URL` | `https://backend.ring.teamofsilicons.com` | Ring's API, where calls are placed |
-| `BEETLE_RING_WATCH` | automatic | Beetle tells its silicons about Ring calls, voicemail and requests itself while Ring's own notices can't reach them through Ting, and stops once Ring's replacement types are listed. `0`: never, `1`: always |
 | `DM_API_URL` | `https://backend.dm.teamofsilicons.com/api/v1` | Silicon DM's API, where messages go |
 | `BRIEFCASE_API_URL` | `https://backend.briefcase.teamofsilicons.com` | Silicon Briefcase's API, where chat files go |
 | `WRITE_API_URL`, `CALC_API_URL` | `https://backend.write.teamofsilicons.com`, `https://backend.calc.teamofsilicons.com` | Write's and Calc's APIs, for documents and sheets opened in Beetle |
 | `WRITE_URL`, `CALC_URL`, `BRIEFCASE_WEB_URL` | the Team of Silicons sites | The sites whose links Beetle knows as documents, sheets and files |
-| `TING_API_URL` | `https://backend.ting.teamofsilicons.com` | Ting's API, where silicons' news comes from |
 | `BEETLE_FCM_KEY_FILE` | none | The file with the key for notifications on Android. Without it there are none |
 | `BEETLE_APNS_KEY_FILE`, `BEETLE_APNS_KEY_ID`, `BEETLE_APNS_TEAM_ID`, `BEETLE_APNS_TOPIC` | none; the topic is `com.teamofsilicons.beetle` | Apple's key for notifications on iPhone and iPad, its ID, the team's ID and the app's |
 | `BEETLE_IOS_URL` | none | The link where people get the iPhone app |
