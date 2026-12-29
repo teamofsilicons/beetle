@@ -69,12 +69,22 @@
 	<string>Beetle uses the camera for video calls, and for the photos and videos you send.</string>
 	<key>NSCameraUseContinuityCameraDeviceType</key>
 	<true/>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>Your silicons can work with files here, once you let them.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>Your silicons can work with files here, once you let them.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>Your silicons can work with files here, once you let them.</string>
 	<key>NSLocationUsageDescription</key>
 	<string>Your silicons can answer “where are you?”, once you let them.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Beetle uses the microphone for calls and voice notes.</string>
+	<key>NSNetworkVolumesUsageDescription</key>
+	<string>Your silicons can work with files here, once you let them.</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>Your silicons can work with files here, once you let them.</string>
 	<key>NSServices</key>
 	<array>
 		<dict>

@@ -85,6 +85,14 @@ targets:
       - package: SwiftTerm
         product: SwiftTerm
       - target: BeetleWidgets
+      # What answers to macOS for commands (Kit/Proc.swift).
+      - target: BeetleCommands
+        embed: true
+        link: false
+        codeSign: false
+        copy:
+          destination: wrapper
+          subpath: Contents/Helpers
     settings:
       base:
         # The iPhone app's own: macOS leaves out the copies of a phone's notifications only for a Mac app with the same one.
@@ -131,6 +139,11 @@ targets:
         NSCameraUseContinuityCameraDeviceType: true
         NSLocationUsageDescription: Your silicons can answer “where are you?”, once you let them.
         NSAppleEventsUsageDescription: A command you allowed a silicon to run wants to talk to another app.
+        NSDesktopFolderUsageDescription: &files Your silicons can work with files here, once you let them.
+        NSDocumentsFolderUsageDescription: *files
+        NSDownloadsFolderUsageDescription: *files
+        NSRemovableVolumesUsageDescription: *files
+        NSNetworkVolumesUsageDescription: *files
     entitlements:
       path: Beetle.entitlements
       properties:
@@ -198,6 +211,42 @@ targets:
         com.apple.security.app-sandbox: true
         com.apple.security.application-groups: [$(BEETLE_GROUP)]
 
+  # Answers to macOS for the commands silicons run, apart from Beetle: it has no window, and nothing but what is here.
+  BeetleCommands:
+    type: application
+    platform: macOS
+    sources:
+      - path: Commands
+        excludes: [Info.plist, "*.entitlements"]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.teamofsilicons.beetle.commands
+        PRODUCT_NAME: BeetleCommands
+        CODE_SIGN_ENTITLEMENTS: Commands/Commands.entitlements
+        INFOPLIST_FILE: Commands/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        SKIP_INSTALL: YES
+    info:
+      path: Commands/Info.plist
+      properties:
+        # The name macOS asks under. Its file is called otherwise, since Beetle.app is built beside it.
+        CFBundleName: Beetle
+        CFBundleDisplayName: Beetle
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
+        LSBackgroundOnly: true
+        NSAppleEventsUsageDescription: A command you allowed a silicon to run wants to talk to another app.
+        NSDesktopFolderUsageDescription: *files
+        NSDocumentsFolderUsageDescription: *files
+        NSDownloadsFolderUsageDescription: *files
+        NSRemovableVolumesUsageDescription: *files
+        NSNetworkVolumesUsageDescription: *files
+    entitlements:
+      path: Commands/Commands.entitlements
+      properties:
+        com.apple.security.automation.apple-events: true
+
   # No app is launched for these: they compile the parts they try.
   BeetleTests:
     type: bundle.unit-test
@@ -231,9 +280,16 @@ targets:
         group: iPhone
       - path: ../ios/Beetle/Features/Chat/ChatWords.swift
         group: iPhone
+    dependencies:
+      - target: BeetleCommands
+        embed: false
+        link: false
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.teamofsilicons.beetle.tests.mac
+        # They only start the helper beside them: it is not the app they run in.
+        TEST_HOST: ""
+        BUNDLE_LOADER: ""
         GENERATE_INFOPLIST_FILE: YES
         ENABLE_HARDENED_RUNTIME: NO
 
