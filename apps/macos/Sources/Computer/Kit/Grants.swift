@@ -1,7 +1,7 @@
 import CryptoKit
 import Foundation
 
-/// The parts of this Mac a silicon can be allowed, each by itself and off until then.
+/// The parts of this Mac a silicon can be allowed, each by itself.
 enum Part: String, CaseIterable, Codable, Sendable, Identifiable {
     case terminal, files, control, screen, clipboard, automation, apps
     var id: String { rawValue }
@@ -48,33 +48,53 @@ enum Part: String, CaseIterable, Codable, Sendable, Identifiable {
     }
 }
 
-/// How far a part goes for one silicon on this Mac.
+/// What the person chose for one part and one silicon on this Mac.
 enum Level: String, CaseIterable, Codable, Sendable {
     /// Every command, new terminal or file waits for a tap.
     case ask
     /// Free inside the folders that were picked, asks elsewhere.
     case folders
     case always
+    /// Refused at once, and nobody is asked.
+    case deny
+
+    /// The same words in all of Beetle's apps.
+    var label: String {
+        switch self {
+        case .always: return "Always allow"
+        case .ask: return "Ask each time"
+        case .folders: return "Always in folders…"
+        case .deny: return "Deny"
+        }
+    }
 }
 
 struct Grant: Codable, Hashable, Sendable {
     var level: Level
     var folders: [String] = []
 
-    /// What "free in folders" does not say by its name: a command there is kept from writing elsewhere, not from reading.
+    /// What "always in folders" does not say by its name: a command there is kept from writing elsewhere, not from reading.
     static func reach(_ p: Part) -> String { p == .terminal ? "It can change files only in these. It can still read others." : "It asks you about any file elsewhere." }
 
-    /// What a part starts with once it is allowed.
-    static func first(_ p: Part) -> Grant { Grant(level: [.terminal, .files, .automation].contains(p) ? .ask : .always) }
+    /// Choices as Beetle takes them. One that doesn't know `choices` yet hears the same in the fields from before.
+    static func told(_ parts: [Part: Grant], choices: Bool) -> JSON {
+        var out: [String: JSON] = [:], chosen: [String: JSON] = [:], levels: [String: JSON] = [:]
+        for (p, g) in parts {
+            if choices, g.level != .folders { chosen[p.rawValue] = .string(g.level.rawValue); continue }
+            out[p.rawValue] = g.level == .deny ? "no" : "yes"
+            if g.level != .deny, p != .apps { levels[p.rawValue] = JSON.of(["level": g.level.rawValue, "folders": JSON.array(g.folders.map { .string($0) })]) }
+        }
+        if !chosen.isEmpty { out["choices"] = .object(chosen) }
+        if !levels.isEmpty { out["levels"] = .object(levels) }
+        return .object(out)
+    }
 
-    /// What allowing these means, as they start out.
-    static func means(_ parts: [Part]) -> String {
-        let free = parts.filter { first($0).level == .always }, asks = parts.filter { first($0).level == .ask }
-        var says: [String] = []
-        if asks.contains(.terminal) { says.append("It asks before each command and each new terminal. In a terminal you allow, it types freely.") } else if !asks.isEmpty { says.append("It asks you each time.") }
-        if !free.isEmpty { says.append(asks.isEmpty ? "From now on, without asking." : "\(ListFormatter.localizedString(byJoining: free.map(\.label))): from now on, without asking.") }
-        says.append("You can change that any time.")
-        return says.joined(separator: " ")
+    /// One answer to everything a silicon asked for.
+    static func answered(_ parts: [Part], _ g: Grant, choices: Bool) -> JSON {
+        if choices, g.level != .folders { return JSON.of(["answer": g.level == .ask ? "each" : g.level.rawValue]) }
+        if g.level == .deny { return JSON.of(["answer": "never"]) }
+        return JSON.of(["answer": "allow", "caps": JSON.array(parts.map { .string($0.rawValue) }),
+                        "levels": told(Dictionary(parts.map { ($0, g) }, uniquingKeysWith: { a, _ in a }), choices: false)["levels"].object.map { JSON.object($0) }])
     }
 }
 
@@ -82,6 +102,7 @@ struct Grant: Codable, Hashable, Sendable {
 /// what Beetle on the web says can take something away, never give it. Checked again for every job,
 /// whatever the server checked before.
 struct Grants: Codable, Equatable, Sendable {
+    /// What was chosen; a part that is not here is not chosen yet, and the first wish for it asks for the choice.
     /// By the silicon's own id, which a silicon deleted and made anew under the same name doesn't have.
     var silicons: [String: [Part: Grant]] = [:]
     /// Names of variables whose values look secret and that a command may have all the same.
@@ -110,8 +131,9 @@ struct Grants: Codable, Equatable, Sendable {
     /// `folder`: where a command starts, or the file or folder it is about.
     func verdict(_ silicon: String, _ part: Part, folder: String? = nil) -> Verdict {
         if off { return .refuse("Everything is turned off on this Mac.") }
-        guard let g = self[silicon, part] else { return .refuse("\(part.label) isn’t allowed on this Mac.") }
+        guard let g = self[silicon, part] else { return .ask(folders: nil) }
         switch g.level {
+        case .deny: return .refuse("\(part.label): they chose Deny on this Mac. Only they can change that, so don’t ask again.")
         case .always: return .go(folders: nil)
         case .ask: return .ask(folders: nil)
         case .folders:
@@ -122,9 +144,40 @@ struct Grants: Codable, Equatable, Sendable {
         }
     }
 
-    /// Takes away what the server says is no longer allowed. It adds nothing.
-    mutating func narrow(to allowed: (_ silicon: String, _ part: Part) -> Bool) {
-        for (s, parts) in silicons { for p in parts.keys where !allowed(s, p) { self[s, p] = nil } }
+    /// Allowed in some way: always, in folders, or when asked.
+    func allows(_ silicon: String, _ part: Part) -> Bool { self[silicon, part].map { $0.level != .deny } ?? false }
+
+    /// What Beetle says of one part of one silicon.
+    enum Said: Equatable, Sendable { case keep, notChosen, deny }
+
+    /// Takes away what the server says is no longer allowed. It adds nothing, and a Deny chosen here stays:
+    /// only the person at this Mac undoes it.
+    mutating func narrow(to said: (_ silicon: String, _ part: Part) -> Said) {
+        for (s, parts) in silicons {
+            for (p, g) in parts where g.level != .deny {
+                switch said(s, p) {
+                case .keep: break
+                case .notChosen: self[s, p] = nil
+                case .deny: self[s, p] = Grant(level: .deny)
+                }
+            }
+        }
+    }
+
+    /// The same, from an answer of the server's with the person's silicons and devices in it.
+    mutating func narrow(by answer: JSON) {
+        guard let list = answer["silicons"].arrayOrNil else { return }
+        let known = Dictionary(list.map { ($0.so("uuid")?.nilIfBlank ?? $0.s("id"), $0) }, uniquingKeysWith: { a, _ in a })
+        // An older server speaks of `access`, and only of this Mac when it knows who asks.
+        let here = answer["devices"].array.contains { $0.b("this") }, choices = list.contains { $0["choices"].isObject }
+        narrow { id, part in
+            guard let s = known[id] else { return here || choices ? .notChosen : .keep }
+            if let c = s["choices"].object {
+                guard let v = c[part.rawValue] else { return .keep }
+                return v.isNull ? .notChosen : v.string == "deny" ? .deny : .keep
+            }
+            return !here || s["access"].s(part.rawValue) == "yes" ? .keep : .notChosen
+        }
     }
 }
 

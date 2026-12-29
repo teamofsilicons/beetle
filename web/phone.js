@@ -2,7 +2,7 @@
 // answered here or on the device), and the changes to who may use what (shown in devices.js).
 //
 // Each part of a device (notifications, location, its calendar, a Mac's terminal…) is given
-// silicon by silicon. Allowing one here is all it takes for a phone, unless the phone's own setting for
+// silicon by silicon: Always allow, Ask each time or Deny. Choosing one here is all it takes for a phone, unless the phone's own setting for
 // it is off (Android's location permission, say): that can only be turned on from the phone, so
 // Beetle sends it a notification and says so here. What reaches into a Mac or PC is allowed on it alone.
 import { api, h, icon, avatar, modal, oops, toast } from './ui.js';
@@ -60,8 +60,9 @@ function prompt() {
   const picked = new Set(q.caps);
   const there = q.caps.filter((c) => q.only_there.includes(c));
   const onlyThere = there.length === q.caps.length;
+  const each = canAsk(q);
   const reply = async (word) => {
-    const caps = word === 'allow' ? q.caps.filter((c) => picked.has(c) && !there.includes(c)) : q.caps;
+    const caps = ['always', 'each'].includes(word) ? q.caps.filter((c) => picked.has(c) && !there.includes(c)) : q.caps;
     if (!caps.length) { toast('Choose at least one.'); return false; }
     const got = await api(`/api/phone/requests/${enc(q.id)}`, { method: 'POST', body: { answer: word, caps } }).catch((e) => {
       if (e.status !== 404) throw e;        // answered on the device meanwhile
@@ -77,9 +78,10 @@ function prompt() {
       h('ul', { class: 'cap-list' }, q.caps.map((cap) => capLine(cap, there.includes(cap) ? { note: onlyThere ? '' : `You allow this one on ${q.source.name}` } : { picked: q.caps.length > 1 ? picked : null }))),
       onlyThere ? h('p', { class: 'ask-there' }, icon('laptop'), `To allow it, open Beetle on ${q.source.name}.`) : null),
     actions: [
-      { label: 'Don’t ask again', kind: 'ghost', run: () => reply('never') },
-      { label: 'Not now', run: () => reply('later') },
-      onlyThere ? null : { label: 'Allow', kind: 'primary', run: () => reply('allow') },
+      { label: 'Not now', kind: 'ghost', run: () => reply('later') },
+      { label: 'Deny', run: () => reply('deny') },
+      each ? { label: 'Ask each time', run: () => reply('each') } : null,
+      onlyThere ? null : { label: 'Always allow', kind: 'primary', run: () => reply('always') },
     ],
   }).then((got) => {
     open = null;
@@ -101,8 +103,14 @@ function capLine(cap, { picked = null, note = '' } = {}) {
   return h('li', {}, h('label', { class: 'cap-line' }, kids, h('span', { class: 'switch' }, h('input', { type: 'checkbox', checked: true, 'aria-label': c.label, onchange: (e) => { if (e.target.checked) picked.add(cap); else picked.delete(cap); } }), h('i', {}))));
 }
 
+// Whether the devices it is about can ask each time, for something that can be asked about.
+export function canAsk(q) {
+  const on = now.devices.filter((d) => !q.source || d.id === q.source.id);
+  return on.some((d) => d.can_ask) && q.caps.some((c) => c !== 'notify' && !q.only_there.includes(c));
+}
+
 // The same answers from Devices.
-export const answer = (q, word) => api(`/api/phone/requests/${enc(q.id)}`, { method: 'POST', body: { answer: word, caps: q.caps.filter((c) => word !== 'allow' || !q.only_there.includes(c)) } })
+export const answer = (q, word) => api(`/api/phone/requests/${enc(q.id)}`, { method: 'POST', body: { answer: word, caps: q.caps.filter((c) => !['always', 'each'].includes(word) || !q.only_there.includes(c)) } })
   .then((got) => { took(got); onPhone(got.answered?.on_phone); }, (e) => { if (e.status !== 404) throw e; return load(); });
 
 // What was just allowed is off in the phone's own settings: only the phone can turn it on.
@@ -130,6 +138,16 @@ export function seg(options, value, pick, { disabled = false, label = '', why = 
       pick(v);
     },
   }, text)));
+}
+
+// One menu for a part: Always allow, Ask each time, Deny. `closed`: { <choice>: why it can't be chosen here }.
+const WORDS = { always: 'Always allow', ask: 'Ask each time', deny: 'Deny' };
+export function menu(value, pick, { closed = {}, options = ['always', 'ask', 'deny'], disabled = false, label = '', why = '' } = {}) {
+  const now = value ?? '';
+  const more = value === 'folders' ? ['folders', 'Always in folders…'] : value === null || value === undefined ? ['', 'Not chosen yet'] : null;
+  return h('select', { class: 'select choice', 'aria-label': label, title: disabled ? why : null, disabled: disabled || null, onchange: (e) => pick(e.target.value) },
+    more ? h('option', { value: more[0], selected: true, disabled: true }, more[1]) : null,
+    options.map((v) => h('option', { value: v, selected: v === now, disabled: (!!closed[v] && v !== now) || null, title: closed[v] || null }, WORDS[v])));
 }
 
 export async function change(path, body) {

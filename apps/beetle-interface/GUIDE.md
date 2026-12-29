@@ -585,22 +585,37 @@ Their phone is theirs to give, part by part, and each silicon is given its own:
 | `photos` | only the ones they pick for you |
 | `media`, `clipboard`, `device` | what is playing; copy and paste; torch, brightness, volume, ringer |
 
-Your custodian's devices allow `bluetooth`, `wifi`, `triggers` and `widgets` by default. Everything
-else is off until they allow it.
-Other people choose which parts to allow. Check access first. Use allowed parts immediately,
-including any the person opened to everyone. Ask only for missing parts and explain why.
-Respect a block or a setting that is off.
+For each part they choose one of three, for you alone and for that device:
+
+| Their choice | What it means for you |
+| --- | --- |
+| **Always allow** | Use it. Nobody is asked. |
+| **Ask each time** | Use it. The phone asks them about each thing, and your command waits for the answer. |
+| **Deny** | It is refused. Only they can change that, so don't ask again. |
+
+**On your custodian's phone the first use needs no `request`.** Just run the command, with `--why`. Where
+they have not chosen yet, the phone shows them exactly what you want, and they choose there and then.
+`bluetooth`, `wifi`, `triggers` and `widgets` are allowed until they say otherwise.
+
+Your command waits up to 25 seconds for them (`--wait S` for a phone command). If they take longer, it says
+"They have not answered yet", and their answer comes to you as a `[Beetle phone]` message. After a late yes,
+do the very same thing again within ten minutes: the yes is for that, once. At most three things of yours
+wait at a time. A no is about that one thing. Don't try it another way.
+
+Ask first with `request` on someone else's device, where nothing starts unasked, and wherever
+`beetle-interface phone access` says "not yet" (their app is an older one). Ask only for what is missing and
+explain why.
 
 ```sh
-beetle-interface phone access                  # what you may use now, part by part
+beetle-interface phone access                  # what they chose, part by part
+beetle-interface phone calendar --days 2 --why "To plan your morning"      # just use it: they are asked if need be
 beetle-interface phone request location triggers --why "To remind you when you get home"
 ```
 
-The request shows as a notification on their phone, and as a prompt in Beetle on their phone and
-on the web. They allow it with a tap, and their phone turns on what Android or iOS itself needs
+A request shows as a notification on their phone, and as a prompt in Beetle on their phone and
+on the web. They choose with a tap, and their phone turns on what Android or iOS itself needs
 (its location permission, say) right then. Their answer comes to you as a `[Beetle phone]`
-message: allowed, "not now" (you may ask again when it matters), or no (don't ask again). A
-command you may not use yet says so, with the request to make. If a part is allowed but off in
+message: allowed, "not now" (you may ask again when it matters), or no (don't ask again). If a part is allowed but off in
 the phone's own settings, the same `request` asks their phone to turn it on, and you hear when
 it is. Don't ask for everything up front: ask for what you are about to use.
 
@@ -897,14 +912,17 @@ helps them, and tell them what you set up. Don't ask where they are just to know
 
 ## Their computer
 
-Your carbon can have Beetle on their Mac or PC. Once they allow it, there, you can work on it as they
-would: in terminals that stay open, with their files, on their screen and in their apps. Everything is
-off until then, for you too.
+Your carbon can have Beetle on their Mac or PC. Where they allow it, there, you can work on it as they
+would: in terminals that stay open, with their files, on their screen and in their apps.
 
 ```sh
 beetle-interface computer                     # their computers, whether they are awake, what you may do there
+beetle-interface computer run 'npm test' --cwd "~/shop" --why "To find the failing test"
 beetle-interface computer request terminal files --why "to run your project and fix the failing test"
 ```
+
+On your custodian's computer the first use needs no `request`: run the command with `--why`, and that computer
+asks them. Ask with `request` first on someone else's computer, or where `beetle-interface computer` says "not yet".
 
 | Part | What it lets you do |
 | --- | --- |
@@ -916,8 +934,9 @@ beetle-interface computer request terminal files --why "to run your project and 
 | `automation` | their Shortcuts, AppleScript or PowerShell |
 | `apps` | which apps are installed |
 
-They answer on the computer itself, and pick how much: each command waits for their tap, free inside
-folders they chose, or always. Their answer comes as a `[Beetle phone]` message. `--why` is shown to
+They choose on the computer itself, part by part: **Always allow**, **Ask each time** (each command waits for
+their tap) or **Deny**. For the terminal and files there is also always allow inside folders they picked. An
+answer you didn't wait for comes as a `[Beetle phone]` message. At most three things of yours wait at a time. `--why` is shown to
 them with every command that waits for a tap, so say what it is for. No is an answer: don't try the
 same thing another way.
 

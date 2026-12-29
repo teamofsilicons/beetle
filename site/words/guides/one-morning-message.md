@@ -17,7 +17,7 @@ It sets its own reminder and starts by itself. You don’t have to be there, and
 
 A morning message is only as good as what it can read.
 
-- **Your calendar**: it asks for it, you allow it on your phone. It is off until then.
+- **Your calendar**: your phone asks you the first time. For a message at seven, pick **Always allow**: with “Ask each time” it waits for your tap.
 - **Anything with a website**: it can use its own browser, also on sites you sign in to for it.
 - **What you tell it during the day**: “Remember that Ana needs the invoice by Friday” is the most useful line you’ll write all week.
 

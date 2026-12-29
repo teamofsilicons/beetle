@@ -72,6 +72,18 @@ class ComputersTest {
         assertEquals("yes", markOn(mac, mira, "terminal"))
     }
 
+    @Test fun `of what only the computer itself may give, only Deny can be chosen here`() {
+        val told = mac.copy(choices = mapOf("scout" to mapOf("terminal" to "folders"), "mira" to mapOf("terminal" to null, "triggers" to null)))
+        assertEquals("folders", choiceOn(told, scout, terminal))
+        assertEquals(null, choiceOn(told, mira, terminal))
+        // Never open to all by a mode: it is given there, silicon by silicon.
+        assertEquals(null, choiceOn(told, mira, terminal.copy(mode = "all")))
+        assertEquals("always", choiceOn(told, mira, PhoneCap(id = "triggers", mode = "all")))
+        assertEquals(listOf("deny"), choosableHere(mac, "terminal"))
+        assertEquals(listOf("always", "ask", "deny"), choosableHere(mac, "triggers"))
+        assertEquals(listOf("always", "ask", "deny"), choosableHere(phone, "location"))
+    }
+
     private val run = BeetleJson.decodeFromString(Work.serializer(), """{"id":"j_1","handle":"scout","silicon":{"id":"si:scout","name":"Scout"},"computer":{"id":"d_mac","name":"MacBook","platform":"macos"},"state":"asking","at":"2026-12-25T10:00:00Z","why":"to check the build","needs":"ask","kind":"run","part":"terminal","what":"npm test","folder":"~/site","background":false}""")
 
     @Test fun `a command that waits says what, and Allow is offered only where the computer lets the phone answer`() {

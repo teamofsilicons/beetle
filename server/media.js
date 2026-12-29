@@ -78,13 +78,13 @@ const cleanName = (name, mime) => {
 };
 const nameFromUrl = (url) => { try { return decodeURIComponent(new URL(url).pathname.split('/').pop() || '').replace(/^\d{8}-\d{6}-[a-z0-9]+-/, ''); } catch { return ''; } };
 
-// Briefcase answers its public files with a header that stops other sites drawing them, so those
-// go through DM's file service. Any other https link is shown as it is.
-const throughDm = (url) => url.startsWith(`${briefcase.sites.api}/api/v1/public/`) || url.startsWith(`${config.dmApiUrl}/`);
+// Briefcase answers its public files with a header that stops other sites drawing them, so this
+// host reads those itself. Any other https link is shown as it is.
+const readHere = (url) => url.startsWith(`${briefcase.sites.api}/api/v1/public/`) || dm.serves(url);
 
 // A file's address on Briefcase's website (https://briefcase.teamofsilicons.com/si:scout/plans/a.png)
 // names the same file as Briefcase's public API form (…/api/v1/public/si:scout/plans/a.png), and
-// only that form goes through DM. So: that one website, a drive's owner (a c: or si: id, or a
+// only that form is read here. So: that one website, a drive's owner (a c: or si: id, or a
 // uuid) and at least one name below it; no credentials or port, and no empty or dot name or slash
 // hidden in one. What follows ? or # is the website's own, so the API form leaves it behind.
 // Answers { api, web } (`web` is the link as it was, for opening it), or null for any other link.
@@ -105,14 +105,14 @@ const view = (ref) => `/api/media?u=${encodeURIComponent(ref)}`;
 const briefcaseView = (i, n, m, c) => view(seal({ k: 'briefcase', i, n, m, c }));
 
 // A picture's link as the browser gets it: a group's picture set from Silicon DM's own app is a
-// file in someone's Briefcase, which only DM hands over (to someone who may see it), so it goes
-// through /api/media like a message's file. Any other link stays as it is; none when it is no link.
+// public file in someone's Briefcase, so it goes through /api/media like a message's file. Any other
+// link stays as it is; none when it is no link.
 export function picture(url) {
   url = linkNow(url);
   if (!webLink(url)) return null;
   let name = 'picture';
   try { name = decodeURIComponent(new URL(url).pathname.split('/').pop() || name).slice(0, 120); } catch { /* an odd address keeps the plain name */ }
-  if (throughDm(url)) return view(seal({ k: 'dm', u: url, n: name, m: '' }));
+  if (readHere(url)) return view(seal({ k: 'dm', u: url, n: name, m: '' }));
   const file = briefcaseFile(url);
   return file ? view(seal({ k: 'dm', u: file.api, n: name, m: '' })) : url;
 }
@@ -122,7 +122,7 @@ export function picture(url) {
 export function kindOfUrl(url) {
   const link = linkNow(url);
   const kind = kindOf('', link);
-  return kind === 'file' && webLink(link) && !throughDm(link) && !briefcaseFile(link) ? 'link' : kind;
+  return kind === 'file' && webLink(link) && !readHere(link) && !briefcaseFile(link) ? 'link' : kind;
 }
 
 // ---------- taking an upload ----------
@@ -370,12 +370,12 @@ export function fromDm(m) {
   }
   return out;
 }
-// A message's link as the browser gets it: { url }, which goes through /api/media when DM can fetch
-// it. A Briefcase website link also keeps its address as `link`: that is where the file is opened,
-// and it still opens there when DM can't show it (a file without "anyone with the link").
+// A message's link as the browser gets it: { url }, which goes through /api/media when this host
+// can read it. A Briefcase website link also keeps its address as `link`: that is where the file is opened,
+// and it still opens there when Beetle can't show it (a file without "anyone with the link").
 function wrap(link, name, mime) {
   const url = linkNow(link);
-  if (throughDm(url)) return { url: view(seal({ k: 'dm', u: url, n: name, m: mime })) };
+  if (readHere(url)) return { url: view(seal({ k: 'dm', u: url, n: name, m: mime })) };
   const file = briefcaseFile(url);
   return file ? { url: view(seal({ k: 'dm', u: file.api, n: name, m: mime })), link: file.web } : { url };
 }
@@ -390,6 +390,8 @@ export const safeHeaders = (p, download) => ({
   'Content-Security-Policy': "sandbox; default-src 'none'",
   'Cache-Control': 'private, max-age=3600',
 });
+
+const fromLink = (session, url, range) => (dm.serves(url) ? dm.file(session, url, { range }) : briefcase.publicBytes(url, { range }));
 
 export async function serve(session, ref, req, res, { download = false } = {}) {
   const p = unseal(ref);
@@ -416,7 +418,7 @@ export async function serve(session, ref, req, res, { download = false } = {}) {
   if (p.c && p.c !== (session.account.uuid || session.account.id)) throw new HttpError(403, 'not_yours', 'That file was sent by someone else.');
   const from = p.k === 'briefcase'
     ? await briefcase.bytes(session, { id: p.i }, { range, download })
-    : await dm.file(session, p.u, { range, download });
+    : await fromLink(session, linkNow(p.u), range);
   const type = mimeOf(p.n, from.headers.get('content-type') || p.m);
   const headers = safeHeaders({ ...p, m: p.m && p.m !== 'application/octet-stream' ? p.m : type }, download);
   if (p.k === 'briefcase') headers['Cache-Control'] = 'private, no-store';

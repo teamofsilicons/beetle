@@ -1,7 +1,7 @@
 # Beetle for Mac. Generate the Xcode project with `xcodegen` in this directory after adding files.
 #
 # What the iPhone app already solves and has nothing of the iPhone in it (JSON, times, Markdown,
-# link rules, icons, squircles, the widget description) is compiled straight from ../ios, so there is
+# link rules, icons, squircles, the widget description, finding, calls between devices, the standard interface) is compiled straight from ../ios, so there is
 # one version of it. What touches the system (sign-in, chat model, look) is adapted in Sources.
 name: Beetle
 options:
@@ -19,8 +19,8 @@ settings:
     DEVELOPMENT_TEAM: LTBSK59BJ2
     CODE_SIGN_STYLE: Manual
     CODE_SIGN_IDENTITY: "Apple Development"
-    MARKETING_VERSION: "1.1.2"
-    CURRENT_PROJECT_VERSION: "4"
+    MARKETING_VERSION: "1.2.0"
+    CURRENT_PROJECT_VERSION: "5"
     DEAD_CODE_STRIPPING: YES
     ENABLE_USER_SCRIPT_SANDBOXING: YES
     ENABLE_HARDENED_RUNTIME: YES
@@ -59,6 +59,14 @@ targets:
         group: iPhone
       - path: ../ios/Shared/Core/When.swift
         group: iPhone
+      - path: ../ios/Shared/Core/Finds.swift
+        group: iPhone
+      - path: ../ios/Shared/Core/CallMoves.swift
+        group: iPhone
+      - path: ../ios/Shared/Core/Standard.swift
+        group: iPhone
+      - path: ../ios/Beetle/Features/Open/OpenLinks.swift
+        group: iPhone
       - path: ../ios/Shared/Look/Ph.swift
         group: iPhone
       - path: ../ios/Shared/Look/Shapes.swift
@@ -77,6 +85,14 @@ targets:
       - package: SwiftTerm
         product: SwiftTerm
       - target: BeetleWidgets
+      # What answers to macOS for commands (Kit/Proc.swift).
+      - target: BeetleCommands
+        embed: true
+        link: false
+        codeSign: false
+        copy:
+          destination: wrapper
+          subpath: Contents/Helpers
     settings:
       base:
         # The iPhone app's own: macOS leaves out the copies of a phone's notifications only for a Mac app with the same one.
@@ -123,6 +139,11 @@ targets:
         NSCameraUseContinuityCameraDeviceType: true
         NSLocationUsageDescription: Your silicons can answer “where are you?”, once you let them.
         NSAppleEventsUsageDescription: A command you allowed a silicon to run wants to talk to another app.
+        NSDesktopFolderUsageDescription: &files Your silicons can work with files here, once you let them.
+        NSDocumentsFolderUsageDescription: *files
+        NSDownloadsFolderUsageDescription: *files
+        NSRemovableVolumesUsageDescription: *files
+        NSNetworkVolumesUsageDescription: *files
     entitlements:
       path: Beetle.entitlements
       properties:
@@ -148,6 +169,10 @@ targets:
       - path: ../ios/Shared/Core/JSON.swift
         group: iPhone
       - path: ../ios/Shared/Core/When.swift
+        group: iPhone
+      - path: ../ios/Shared/Core/Finds.swift
+        group: iPhone
+      - path: ../ios/Shared/Core/CallMoves.swift
         group: iPhone
       - path: ../ios/Shared/Look/Ph.swift
         group: iPhone
@@ -186,6 +211,42 @@ targets:
         com.apple.security.app-sandbox: true
         com.apple.security.application-groups: [$(BEETLE_GROUP)]
 
+  # Answers to macOS for the commands silicons run, apart from Beetle: it has no window, and nothing but what is here.
+  BeetleCommands:
+    type: application
+    platform: macOS
+    sources:
+      - path: Commands
+        excludes: [Info.plist, "*.entitlements"]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.teamofsilicons.beetle.commands
+        PRODUCT_NAME: BeetleCommands
+        CODE_SIGN_ENTITLEMENTS: Commands/Commands.entitlements
+        INFOPLIST_FILE: Commands/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        SKIP_INSTALL: YES
+    info:
+      path: Commands/Info.plist
+      properties:
+        # The name macOS asks under. Its file is called otherwise, since Beetle.app is built beside it.
+        CFBundleName: Beetle
+        CFBundleDisplayName: Beetle
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
+        LSBackgroundOnly: true
+        NSAppleEventsUsageDescription: A command you allowed a silicon to run wants to talk to another app.
+        NSDesktopFolderUsageDescription: *files
+        NSDocumentsFolderUsageDescription: *files
+        NSDownloadsFolderUsageDescription: *files
+        NSRemovableVolumesUsageDescription: *files
+        NSNetworkVolumesUsageDescription: *files
+    entitlements:
+      path: Commands/Commands.entitlements
+      properties:
+        com.apple.security.automation.apple-events: true
+
   # No app is launched for these: they compile the parts they try.
   BeetleTests:
     type: bundle.unit-test
@@ -197,10 +258,15 @@ targets:
       - path: Sources/Computer/Kit
       - path: Sources/Chat/ChatActs.swift
       - path: Sources/Chat/ChatEmojiWords.swift
-      - path: Sources/Interface/Standard.swift
       - path: ../ios/Shared/Core/JSON.swift
         group: iPhone
       - path: ../ios/Shared/Core/When.swift
+        group: iPhone
+      - path: ../ios/Shared/Core/Finds.swift
+        group: iPhone
+      - path: ../ios/Shared/Core/CallMoves.swift
+        group: iPhone
+      - path: ../ios/Shared/Core/Standard.swift
         group: iPhone
       - path: ../ios/Shared/Look/Ph.swift
         group: iPhone
@@ -214,9 +280,16 @@ targets:
         group: iPhone
       - path: ../ios/Beetle/Features/Chat/ChatWords.swift
         group: iPhone
+    dependencies:
+      - target: BeetleCommands
+        embed: false
+        link: false
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.teamofsilicons.beetle.tests.mac
+        # They only start the helper beside them: it is not the app they run in.
+        TEST_HOST: ""
+        BUNDLE_LOADER: ""
         GENERATE_INFOPLIST_FILE: YES
         ENABLE_HARDENED_RUNTIME: NO
 

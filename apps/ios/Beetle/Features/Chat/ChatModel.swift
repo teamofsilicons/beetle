@@ -306,7 +306,6 @@ final class ChatModel {
         item = repo.item(key) ?? item
         guard tasks.isEmpty else { return }
         recoverVoice()
-        // shortcut: no idle draft poll, feed reconnect and foreground hooks refresh it. Add a timer only if feed delivery proves unreliable.
         syncDraft()
         loading = true
         tasks.append(Task { [weak self] in await self?.load(looking: self?.looked == true) })

@@ -10,16 +10,18 @@ public sealed record Job(string Id, string Kind, string Part, J Args, string Why
     public bool IsTerminal => Kind == "terminal";
     /// <summary>"phone": they said yes there while this PC did not hear it.</summary>
     public string? Approved { get; init; }
+    /// <summary>What was chosen for its part, as Beetle has it.</summary>
+    public string? Choice { get; init; }
     /// <summary>What opening an app would start, where that is not a program that only an installer could have put there.</summary>
     public string? Really { get; init; }
     /// <summary>What the number in it stands for, as it was shown last.</summary>
     public string? On { get; init; }
 
-    public static Job From(J j) => new(j.S("id"), j.S("kind"), Gate.PartOf(j.S("kind")) ?? "", j["args"], j.S("why"), new Who(j["silicon"]), j.S("needs") == "ask", j.Io("timeout"), j.B("background"), j.Lo("have") ?? 0) { Approved = j.Said("approved") };
+    public static Job From(J j) => new(j.S("id"), j.S("kind"), Gate.PartOf(j.S("kind")) ?? "", j["args"], j.S("why"), new Who(j["silicon"]), j.S("needs") == "ask", j.Io("timeout"), j.B("background"), j.Lo("have") ?? 0) { Approved = j.Said("approved"), Choice = j.Said("choice") };
 
     public static Job Open(J j) => new(j.S("id"), "terminal", Parts.Terminal,
         J.Obj(("name", j.So("name")), ("cwd", j.So("cwd")), ("shell", j.So("shell")), ("cols", j.Io("cols")), ("rows", j.Io("rows"))),
-        j.S("why"), new Who(j["silicon"]), j.S("needs") == "ask", null, true, j.Lo("have") ?? 0) { Approved = j.Said("approved") };
+        j.S("why"), new Who(j["silicon"]), j.S("needs") == "ask", null, true, j.Lo("have") ?? 0) { Approved = j.Said("approved"), Choice = j.Said("choice") };
 
     /// <summary>What it is, in one line: the exact command, never a summary of it.</summary>
     public string What => Kind switch
@@ -76,7 +78,8 @@ public sealed record Ruling(Verdict Verdict, string? Reason = null, Grant? Grant
 
 /// <summary>
 /// Whether a job may run on this PC. The server checked already; this checks again, against what was
-/// chosen here, and trusts nothing the job says about itself. A part that is not allowed refuses.
+/// chosen here, and trusts nothing the job says about itself. A part that is denied refuses, and one that
+/// nothing was chosen for asks.
 /// </summary>
 public sealed class Gate(Permissions permissions, Folders folders, Func<bool> elevated)
 {
@@ -96,25 +99,30 @@ public sealed class Gate(Permissions permissions, Folders folders, Func<bool> el
             return Refuse(job.Kind.StartsWith("shortcut.", StringComparison.Ordinal) ? "Shortcuts are the Mac’s. On Windows, run a PowerShell script instead." : $"This PC does not know “{Words.Clip(job.Kind, 30)}”.");
         if (elevated()) return Refuse("Beetle was started as administrator, so it runs nothing for anyone. Start it again the usual way.");
         if (permissions.Off) return Refuse("Everything is off on this PC.");
-        if (job.Silicon.Id.Length == 0 || permissions.For(job.Silicon, part) is not { } grant) return Refuse($"{Parts.Name(part)} is not allowed to {job.Silicon.Label} on this PC.");
+        if (job.Silicon.Id.Length == 0) return Refuse("Nobody says who asks.");
+        if (permissions.Denied(job.Silicon, part) || job.Choice == Choices.Deny) return Refuse(Denied(part));
+        var grant = permissions.For(job.Silicon, part);
         if (Never(job) is { } why) return Refuse(why);
 
-        var ask = grant.Level == Level.Ask || job.AsksThere || job.Really is not null;
+        var ask = grant is null || grant.Level == Level.Ask || job.AsksThere || job.Really is not null;
         // A script is a whole PowerShell, and no folder holds it: without a tap it takes a terminal that is allowed just as far.
         if (part == Parts.Automation && permissions.For(job.Silicon, Parts.Terminal)?.Level != Level.Always) ask = true;
-        string? place = job.Part switch { Parts.Files => job.Args.S("path"), Parts.Terminal => job.Folder ?? (grant.Level == Level.Folders ? grant.Folders[0] : "~"), _ => null };
+        string? place = job.Part switch { Parts.Files => job.Args.S("path"), Parts.Terminal => job.Folder ?? (grant?.Level == Level.Folders ? grant.Folders[0] : "~"), _ => null };
         if (place is not null)
         {
             if (folders.Real(place) is null) return Refuse($"{place} is not a folder or file of this PC.");
             if (folders.Beetles(place)) return Refuse("Beetle’s own files are out of reach.");
             if (part == Parts.Files && folders.Secrets(place)) return Refuse("Passwords and browser profiles are out of reach.");
-            if (grant.Level == Level.Folders && !folders.Inside(place, grant.Folders)) ask = true;
+            if (grant?.Level == Level.Folders && !folders.Inside(place, grant.Folders)) ask = true;
             if (part == Parts.Files && folders.NeedsCare(place)) ask = true;
         }
         // In the folders they picked, Windows lets it change nothing else. Outside of them each command was looked at by the person.
-        var confine = part == Parts.Terminal && grant.Level == Level.Folders ? grant.Folders : null;
+        var confine = part == Parts.Terminal && grant?.Level == Level.Folders ? grant.Folders : null;
         return new Ruling(ask ? Verdict.Ask : Verdict.Run, null, grant) { Confine = confine };
     }
+
+    /// <summary>What a silicon hears of a part that was denied to it.</summary>
+    public static string Denied(string part) => $"They denied you {Parts.Name(part)} on this PC. Only they can change that, so don’t ask again.";
 
     private static Ruling Refuse(string why) => new(Verdict.Refuse, why);
 

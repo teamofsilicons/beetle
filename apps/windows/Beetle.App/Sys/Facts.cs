@@ -88,8 +88,8 @@ public sealed class PcFacts : IPcFacts
     /// <summary>A part that Windows asks about in its own words, or that its settings have off.</summary>
     public async Task<bool> Settle(string part)
     {
-        if (part == "notify" && Toasts.Off) { if (await Here.Shell.Confirm("Notifications are off in Windows", "Turn on Beetle in Windows’ settings for notifications.", "Open settings")) Settings_.Open("ms-settings:notifications"); return !Toasts.Off; }
-        if (part == "wifi" && _wifiDenied) { if (await Here.Shell.Confirm("Windows keeps the network’s name", "Windows tells it only to apps that may use the location. Turn that on in its settings.", "Open settings")) Settings_.Open("ms-settings:privacy-location"); return !_wifiDenied; }
+        if (part == "notify" && Toasts.Off) { Wants.Notifications(); return false; }
+        if (part == "wifi") { Wifi(); if (_wifiDenied && await Wants.Location()) Wifi(); return !_wifiDenied; }
         return true;
     }
 }

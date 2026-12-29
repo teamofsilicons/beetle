@@ -3,7 +3,7 @@
 // answer. One press further: a device's parts, silicon by silicon, everything on it off in one
 // press, its terminals live, and what was done.
 //
-// Allowing is done here for a phone. What a silicon may do on a Mac or PC (its terminal, files,
+// Each part has one menu for each silicon: Always allow, Ask each time, Deny. For a phone it is chosen here. What a silicon may do on a Mac or PC (its terminal, files,
 // screen, apps) is allowed on that computer alone; here it can be seen, stopped and taken back.
 import { api, h, icon, avatar, modal, confirmBox, oops, spinner, ago, when } from './ui.js';
 import * as phone from './phone.js';
@@ -29,23 +29,18 @@ const isTerminal = (x) => x.id.startsWith('t_');
 
 // ---------- who may use a part of a device ----------
 
-function markFor(s, cap, d) {
-  const all = s.access[cap] || 'ask';
-  if (all === 'no') return 'no';
-  return d?.access?.[s.handle]?.[cap] || (d?.computer && capOf(cap)?.here_only ? 'ask' : all);
-}
-const capOf = (id) => phone.state()?.caps.find((c) => c.id === id);
+const choiceFor = (s, cap, d) => d.choices?.[s.handle]?.[cap] ?? null;
+const capOf = (id) => phone.state()?.all_caps.find((c) => c.id === id);
 const here = (d, cap) => d.computer && (!!capOf(cap)?.here_only || cap === 'clipboard');
 function allowedOn(d, cap) {
   const c = capOf(cap);
   if (!c || c.mode === 'off' || d.off) return [];
-  return phone.state().silicons.filter((s) => { const m = markFor(s, cap, d); return c.mode === 'all' && !here(d, cap) ? m !== 'no' : m === 'yes'; });
+  return phone.state().silicons.filter((s) => ['always', 'ask', 'folders'].includes(choiceFor(s, cap, d)));
 }
 function levelWords(d, s, cap) {
-  if (!['terminal', 'files', 'automation'].includes(cap)) return '';
-  const l = d.levels?.[s.handle]?.[cap];
-  if (!l || l.level === 'ask') return 'Each time asks you there first';
-  return l.level === 'folders' ? `Freely in ${listed(l.folders)}, asks elsewhere` : 'Freely, without asking';
+  const choice = choiceFor(s, cap, d);
+  if (choice === 'folders') return `Freely in ${listed(d.levels[s.handle][cap].folders)}, asks elsewhere`;
+  return choice === 'ask' ? `Asks you on ${d.name} first` : '';
 }
 const settingWords = { ask: 'Not turned on there yet', denied: 'Turned off in its settings' };
 
@@ -127,7 +122,7 @@ function waits(requests, device = null) {
     ...mine.map((q) => {
       const there = q.caps.every((c) => q.only_there.includes(c));
       return card(q.id, q.silicon, q.says, there ? h('small', {}, `You allow this on ${q.source.name}, in Beetle.`) : null,
-        [btn('Not now', () => phone.answer(q, 'later')), there ? null : btn('Allow', () => phone.answer(q, 'allow'), 'primary')]);
+        [btn('Not now', () => phone.answer(q, 'later')), btn('Deny', () => phone.answer(q, 'deny')), phone.canAsk(q) ? btn('Ask each time', () => phone.answer(q, 'each')) : null, there ? null : btn('Always allow', () => phone.answer(q, 'always'), 'primary')]);
     }),
     ...asks.map((x) => card(x.id, x.silicon, because(`${x.silicon.name} wants to ${isTerminal(x) ? 'open a terminal' : x.kind === 'run' ? 'run this' : 'do this'} on ${x.computer.name}`, x.why),
       [isTerminal(x) ? null : h('code', { class: 'dev-code' }, x.what), h('small', {}, `${x.folder || x.cwd ? `In ${folderWords(x.folder || x.cwd)}. ` : ''}Allow it on ${x.computer.name}.`)],
@@ -201,17 +196,16 @@ function partRow(d, c) {
   const everyone = c.mode === 'all' && !there;
   const rows = c.mode === 'off' ? [h('p', { class: 'dev-note' }, 'Off on every device. ', h('button', { class: 'link', type: 'button', onclick: () => phone.change(`/api/phone/access/caps/${enc(c.id)}`, { mode: 'list' }) }, 'Turn it on'))]
     : phone.state().silicons.map((s) => {
-      const mark = markFor(s, c.id, d);
-      const value = everyone && mark !== 'no' ? 'ask' : mark;
-      const options = everyone ? [['ask', 'Allowed'], ['no', 'Blocked']] : [['yes', 'Allowed', there && mark !== 'yes'], ['ask', 'Ask'], ['no', 'Blocked']];
-      const level = value === 'yes' ? levelWords(d, s, c.id) : '';
+      const level = levelWords(d, s, c.id);
+      const elsewhere = `Choose this on ${d.name}`;
+      const closed = there ? { always: elsewhere, ask: elsewhere } : d.can_ask ? {} : { ask: `Update Beetle on ${d.name} first` };
       return h('li', { class: 'access-row' }, face(s), h('span', { class: 'grow' }, s.name, level ? [h('br'), h('small', {}, level)] : null),
-        phone.seg(options, value, (v) => phone.change(`/api/phone/access/silicons/${enc(s.handle)}`, { [c.id]: v, target: d.id }), { disabled: s.access[c.id] === 'no' && !d.access?.[s.handle]?.[c.id], label: `${s.name}: ${c.label}`, why: `Allow it in Beetle on ${d.name}.` }));
+        phone.menu(choiceFor(s, c.id, d), (v) => phone.change(`/api/phone/access/silicons/${enc(s.handle)}`, { choices: { [c.id]: v }, target: d.id }), { closed, options: c.id === 'notify' ? ['always', 'deny'] : undefined, disabled: s.access[c.id] === 'no', label: `${s.name}: ${c.label}`, why: 'Denied on every device. Change it in “All devices at once”.' }));
     });
   return h('details', { class: 'access-cap', 'data-key': `cap-${c.id}` }, h('summary', { 'data-key': `cap-${c.id}-s` }, icon(phone.ICONS[c.id] || 'device-mobile'),
     h('div', { class: 'grow' }, h('b', {}, c.label), h('small', {}, names.length ? (everyone && names.length === phone.state().silicons.length ? 'Everyone' : listed(names)) : c.about)),
     settingWords[setting] && names.length ? h('span', { class: 'access-off' }, settingWords[setting]) : null, icon('caret-down', 'tail')),
-  h('div', { class: 'access-body' }, names.length ? h('p', { class: 'dev-note' }, c.about) : null, there ? h('p', { class: 'dev-note' }, `Allowed on ${d.name} itself. You can take it back here.`) : null,
+  h('div', { class: 'access-body' }, names.length ? h('p', { class: 'dev-note' }, c.about) : null, there ? h('p', { class: 'dev-note' }, `Choose this on ${d.name}. You can deny it here.`) : null,
     rows.length ? h('ul', { class: 'access-rows' }, rows) : null));
 }
 
@@ -229,22 +223,21 @@ function rulesOn(d) {
 
 const MODES = [['list', 'Allow list'], ['all', 'Everyone'], ['off', 'Off']];
 function everyPage() {
-  const { caps, silicons } = phone.state();
+  const { caps, silicons, devices } = phone.state();
+  const canAsk = devices.some((d) => d.can_ask);
   return ['All devices', { label: 'Devices', view: { name: 'list' } }, [
     h('p', { class: 'dev-note' }, 'What you change here applies on every device. “Everyone” includes silicons of other people.'),
     h('div', { class: 'dev-rows' }, caps.filter((c) => !c.here_only).map((c) => {
-      const names = silicons.filter((s) => s.access[c.id] === 'yes').map((s) => s.name);
+      const names = silicons.filter((s) => ['always', 'ask'].includes(s.choices[c.id])).map((s) => s.name);
       const blocked = silicons.filter((s) => s.access[c.id] === 'no').map((s) => s.name);
       return h('details', { class: 'access-cap', 'data-key': `every-${c.id}` }, h('summary', { 'data-key': `every-${c.id}-s` }, icon(phone.ICONS[c.id] || 'device-mobile'),
         h('div', { class: 'grow' }, h('b', {}, c.label), h('small', {}, c.mode === 'off' ? 'Off' : c.mode === 'all' ? (blocked.length ? `Everyone but ${listed(blocked)}` : 'Everyone') : names.length ? listed(names) : 'Only where you allowed it')), icon('caret-down', 'tail')),
       h('div', { class: 'access-body' }, h('div', { class: 'access-mode' }, h('span', { class: 'grow' }, c.about), phone.seg(MODES, c.mode, (v) => phone.change(`/api/phone/access/caps/${enc(c.id)}`, { mode: v }), { label: `${c.label}: who may use it` })),
         c.mode === 'off' ? null : h('ul', { class: 'access-rows' }, silicons.map((s) => {
-          const mark = s.access[c.id];
-          const options = c.mode === 'all' ? [['ask', 'Allowed'], ['no', 'Blocked']] : [['yes', 'Allowed'], ['ask', 'Ask'], ['no', 'Blocked']];
-          return h('li', { class: 'access-row' }, face(s), h('span', { class: 'grow' }, s.name), phone.seg(options, c.mode === 'all' && mark !== 'no' ? 'ask' : mark, (v) => phone.change(`/api/phone/access/silicons/${enc(s.handle)}`, { [c.id]: v }), { label: `${s.name}: ${c.label}` }));
+          return h('li', { class: 'access-row' }, face(s), h('span', { class: 'grow' }, s.name), phone.menu(s.choices[c.id], (v) => phone.change(`/api/phone/access/silicons/${enc(s.handle)}`, { choices: { [c.id]: v } }), { closed: canAsk ? {} : { ask: 'Update Beetle on your phone first' }, options: c.id === 'notify' ? ['always', 'deny'] : undefined, label: `${s.name}: ${c.label}` }));
         }))));
     })),
-    h('p', { class: 'dev-note' }, 'What a silicon may do on a Mac or PC is allowed on that computer alone.'),
+    h('p', { class: 'dev-note' }, 'What a silicon may do on a Mac or PC is chosen on that computer alone.'),
   ]];
 }
 

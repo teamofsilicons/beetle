@@ -350,13 +350,15 @@ pre.file { max-height: 52vh; margin: 0; padding: 14px 16px; overflow: auto; bord
 .access-row { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 0; border-top: 1px solid var(--border-subtle); }
 .access-rows.asks { padding: 2px 14px; border: 1px solid color-mix(in oklab, var(--accent) 30%, var(--border)); border-radius: var(--radius-container); background: var(--accent-subtle); }
 .access-rows.asks .access-row:first-child { border-top: 0; }
+.access-row .choice { flex: none; width: auto; max-width: 100%; height: 32px; font-size: 13px; }
+@media (pointer: coarse) { .access-row .choice { font-size: 16px; } }
 .access .grow, .access-row .grow { flex: 1; min-width: 0; }
 @media (max-width: 520px) {
   .access-mode { flex-direction: column; align-items: flex-start; }
   .access-row { flex-wrap: wrap; }
-  .access-row .seg { margin-left: 34px; }
+  .access-row .seg, .access-row .choice { margin-left: 34px; }
 }
-/* Three answers on one line, also on a phone: the quiet one keeps to the left. */
-.modal:has(.ask-access) footer { flex-wrap: nowrap; }
+/* Up to four answers: on a second line where there is no room. */
+.modal:has(.ask-access) footer { flex-wrap: wrap; }
 .modal:has(.ask-access) footer .btn.ghost { margin-right: auto; padding-inline: 6px; }
 @media (max-width: 420px) { .modal:has(.ask-access) footer .btn:not(.ghost) { padding-inline: 13px; } }

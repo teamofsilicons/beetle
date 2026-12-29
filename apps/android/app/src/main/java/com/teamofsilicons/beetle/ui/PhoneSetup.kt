@@ -75,13 +75,14 @@ class PhoneSetup {
         tried.clear()
         asking = null
         running = true
+        Beetle.phone.turningOn(this.caps)
         if (host == null) waiting = true else next()
     }
 
     /** One step by itself, asked of Android directly: the carbon tapped its row. */
     fun open(step: Step) {
         caps = emptyList()
-        running = false
+        over()
         asking = null
         host?.start(step)
     }
@@ -91,14 +92,20 @@ class PhoneSetup {
         changed()
         if (!running) return
         val step = stepsFor(caps, Beetle.phone.can(), Beetle.prefs.exactOffered, photosOffered = false).firstOrNull { it !in tried }
-        if (step == null) { running = false; return }
+        if (step == null) { over(); return }
         tried += step
         when (step) {
             Step.Always, Step.Photos -> asking = step
             // Nice to have: offered this once, and never by itself again.
             Step.ExactAlarms -> { Beetle.prefs.exactOffered = true; asking = step }
-            else -> host?.start(step) ?: run { running = false }
+            else -> host?.start(step) ?: over()
         }
+    }
+
+    /** Android was asked for all of it: what a silicon wanted of these parts meanwhile goes on now, or hears that they are off. */
+    private fun over() {
+        running = false
+        Beetle.phone.turningOn(emptyList())
     }
 
     /** A setting may have changed: Beetle hears what the phone allows now, and places and alarms are set to match. */

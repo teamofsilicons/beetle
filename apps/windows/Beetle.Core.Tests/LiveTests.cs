@@ -234,10 +234,17 @@ public class LiveTests
             }
             J Run(string command, string? cwd = null) => J.Obj(("kind", "run"), ("why", "To test"), ("args", J.Obj(("command", command), ("cwd", cwd))));
 
-            // Nothing is allowed until it is allowed here.
-            var no = await Ask("POST", "/jobs", Run("echo hi"));
-            Assert.Equal(403, no.Status);
-            Assert.Empty(pc.Started);
+            // Nothing runs until it is allowed here. A Beetle that knows the choices has this PC ask, one from before refuses by itself.
+            async Task Closed()
+            {
+                var ran = pc.Started.Count;
+                var first = Ask("POST", "/jobs", Run("echo hi"));
+                await Until.True(() => first.IsCompleted || link.Runner.Waiting.Count == 1, "It was neither refused nor asked about.");
+                if (link.Runner.Waiting.Count == 1) { link.Runner.Answer(link.Runner.Waiting[0], false); Assert.Equal("refused", (await first).Body.S("state")); }
+                else Assert.Equal(403, (await first).Status);
+                Assert.Equal(ran, pc.Started.Count);
+            }
+            await Closed();
 
             // Always: it runs, and all it said is there.
             await link.Allow(who, Parts.Terminal, new Grant(Level.Always, []));
@@ -303,7 +310,26 @@ public class LiveTests
             await link.Take(who, Parts.Terminal);
             await Until.True(() => link.Runner.Running.Count == 0, "It went on.");
             await slow;
-            Assert.Equal(403, (await Ask("POST", "/jobs", Run("echo hi"))).Status);
+            await Closed();
+
+            // Denied: refused at once, and nobody is asked.
+            await link.Deny(who, Parts.Terminal);
+            var no = await Ask("POST", "/jobs", Run("echo hi"));
+            Assert.True(no.Status == 403 || no.Body.S("state") == "refused", no.Body.ToString());
+            Assert.Empty(link.Runner.Waiting);
+
+            // The first question brings up the choice, where Beetle knows of it, and each answer lets that one go ahead.
+            if (link.Silicons.First(s => s.S("handle") == h)["choices"].IsObject)
+                foreach (var choice in new[] { Choices.Ask, Choices.Always })
+                {
+                    await link.Take(who, Parts.Terminal);
+                    var one = Ask("POST", "/jobs", Run("echo chosen"));
+                    await Until.True(() => link.Runner.Waiting.Count == 1, "The first thing was not asked about.");
+                    await link.Answer(link.Runner.Waiting[0], choice);
+                    Assert.Equal("chosen", (await one).Body["result"].S("output").Trim());
+                    await link.Reread();
+                    Assert.Equal((choice, choice), (link.ChoiceOf(who, Parts.Terminal), link.Silicons.First(s => s.S("handle") == h)["choices"].S(Parts.Terminal)));
+                }
 
             Assert.Contains(link.Log.Read(), l => l.S("about").Contains("echo héllo"));
             await link.SignOut();

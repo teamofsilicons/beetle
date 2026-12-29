@@ -182,8 +182,7 @@ Beetle shows a fallback when one fails (a group's colour with people on it; a cu
 and a group picture set from Beetle is a public file Beetle keeps (`/pfp/group_…`).
 
 What would fix it for every app: those links open for anyone who has the link, as `picture_url` is
-already described ("public picture link"), or `/api/interface/uploads/file` hands them over for a
-DM token as it does a message's files.
+already described ("public picture link").
 
 ## 15. silicon: a deployed model or prompt never reaches a conversation that is open (open)
 

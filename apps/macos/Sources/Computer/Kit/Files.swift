@@ -62,6 +62,24 @@ struct FileJobs: Sendable {
         guard fcntl(fd, F_GETPATH, &at) == 0, !Paths.inside(Paths.plain(String(cString: at)), closed.map(Paths.real)) else { throw No(what: "Beetle’s own files are out of reach.", refused: true) }
     }
 
+    /// Whether macOS lets Beetle at this place, or at the folder a new file would go into: 0, or its error. EPERM is
+    /// macOS's own no. The first time, macOS asks the person here, and this waits for their answer.
+    static func reach(_ real: String) -> Int32 {
+        var at = real, st = stat()
+        while lstat(at, &st) != 0 {
+            guard errno == ENOENT, at.count > 1 else { return errno }
+            at = (at as NSString).deletingLastPathComponent
+        }
+        guard [S_IFREG, S_IFDIR].contains(st.st_mode & S_IFMT) else { return 0 }
+        let fd = Darwin.open(at, O_RDONLY | noFollowAny | O_CLOEXEC | O_NONBLOCK)
+        guard fd >= 0 else { return errno }
+        defer { close(fd) }
+        guard st.st_mode & S_IFMT == S_IFDIR, let d = fdopendir(dup(fd)) else { return 0 }
+        defer { closedir(d) }
+        errno = 0
+        return readdir(d) == nil ? errno : 0
+    }
+
     func size(_ f: FileHandle) -> Int { var st = stat(); return fstat(f.fileDescriptor, &st) == 0 ? Int(st.st_size) : 0 }
 
     func read(_ p: String, from: Int, length: Int) throws -> JSON {

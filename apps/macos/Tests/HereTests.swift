@@ -236,6 +236,18 @@ final class HereTests: XCTestCase {
         XCTAssertEqual(r.after, 5)
     }
 
+    func testAPermitWaitsLongerThanNews() {
+        var r = InboxRead()
+        let more = #","part":"apps","target":"m1","text":"Which apps there are""#
+        XCTAssertEqual(r.take([item(1, "old", "permit", ago: 13 * 3600), item(2, "p", "permit", ago: 3 * 3600)], from: 0, seq: 2, now: noon).new.map(\.id), ["p"])
+        XCTAssertEqual(r.after, 1, "it is read again until it is answered")
+        XCTAssertEqual(r.take([], from: 1, seq: 2, now: noon).over, ["p"])
+        // What is asked, and of which device.
+        let i = item(2, "p", "permit", more: more)
+        XCTAssertEqual(i.target, "m1")
+        XCTAssertEqual(i.part, "apps")
+    }
+
     func testAListInPagesTakesNothingAwayThatIsOnAnother() {
         var r = InboxRead(last: 10, up: ["a": 4, "b": 60])
         XCTAssertEqual(r.after, 3)

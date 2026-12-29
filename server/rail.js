@@ -29,7 +29,7 @@ export function watch(fn) {
   watchers.add(fn);
   return () => watchers.delete(fn);
 }
-function changed(carbon) {
+export function changed(carbon) {
   for (const fn of watchers) {
     try { fn(carbon); } catch { /* one listener's trouble is not the list's */ }
   }
@@ -382,6 +382,9 @@ export function soon(session) {
   slot.timer.unref?.();
 }
 
+// How long ago the list was read.
+export const age = (session) => Date.now() - slotOf(session.account.id).at;
+
 // A conversation as DM answered it just now, put into the kept list.
 export function patch(session, c) {
   if (!c?.id) return;
@@ -632,6 +635,9 @@ function chatKey(session, cid) {
   if (spec) return `s:${spec.handle}`;
   return rec ? `c:${rec.cid}` : null;
 }
+
+// Whether it is the chat with a silicon here, in the list or hidden.
+export const isSilicon = (session, cid) => !!chatKey(session, cid)?.startsWith('s:');
 
 // The other account of a direct conversation, { id, name }, or null for a group or a chat of several.
 export function directOther(session, cid) {

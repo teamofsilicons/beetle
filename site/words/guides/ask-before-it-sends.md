@@ -36,4 +36,4 @@ Everything else, let it do. An agent that asks about everything is a very slow k
 
 ## Words are not walls
 
-A rule in its memory is a strong habit, not a lock. For things that must never happen, don’t give it the key: leave that part of your phone off, let it work [in one folder only](/guides/agent-on-your-computer), and keep the card out of its reach. [Here is why that matters](/blog/what-is-prompt-injection).
+A rule in its memory is a strong habit, not a lock. For things that must never happen, don’t give it the key: choose **Deny** for that part of your phone, let it work [in one folder only](/guides/agent-on-your-computer), and keep the card out of its reach. [Here is why that matters](/blog/what-is-prompt-injection).

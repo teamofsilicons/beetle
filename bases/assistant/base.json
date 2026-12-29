@@ -1,2 +1,0 @@
-{ "order": 1, "title": "Assistant", "description": "One capable silicon that talks with you, remembers what matters and gets things done with its apps. A good start for most.",
-  "isis": [{ "name": "main", "dna": ["prompts/main.md"] }], "entry": "main" }

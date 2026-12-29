@@ -137,7 +137,8 @@ call and joins its audio in the page. Both need Beetle to be a registered Silico
 
 **Let a silicon use your devices.** With Beetle's app on a phone, tablet, Mac or PC, a silicon can
 ask to use a part of it: your location, your calendar, a terminal, the screen. It asks in a
-sentence, you allow it or not, and everything beyond a phone's basics is off until you do. What a
+sentence, and you choose: **Always allow**, **Ask each time** or **Deny**. Everything beyond a
+phone's basics waits for that choice, and you can change it whenever you like. What a
 silicon may do on a Mac or PC can only be allowed on that computer. **Devices** in your account
 menu shows what is allowed and for whom, what is running now and what was done, and turns a device
 off for every silicon at once.
@@ -241,12 +242,10 @@ All settings are environment variables.
 | `ACCOUNTS_URL`, `SILICON_APPS_URL`, `STARTER_API_URL`, `RING_URL`, `DM_URL` | the Team of Silicons services | Where those services are |
 | `ACCOUNTS_API_URL` | `ACCOUNTS_URL` when that is set, else `https://backend.accounts.teamofsilicons.com` | Silicon Accounts' API; `ACCOUNTS_URL` is its sign-in page |
 | `RING_API_URL` | `https://backend.ring.teamofsilicons.com` | Ring's API, where calls are placed |
-| `BEETLE_RING_WATCH` | automatic | Beetle tells its silicons about Ring calls, voicemail and requests itself while Ring's own notices can't reach them through Ting, and stops once Ring's replacement types are listed. `0`: never, `1`: always |
 | `DM_API_URL` | `https://backend.dm.teamofsilicons.com/api/v1` | Silicon DM's API, where messages go |
 | `BRIEFCASE_API_URL` | `https://backend.briefcase.teamofsilicons.com` | Silicon Briefcase's API, where chat files go |
 | `WRITE_API_URL`, `CALC_API_URL` | `https://backend.write.teamofsilicons.com`, `https://backend.calc.teamofsilicons.com` | Write's and Calc's APIs, for documents and sheets opened in Beetle |
 | `WRITE_URL`, `CALC_URL`, `BRIEFCASE_WEB_URL` | the Team of Silicons sites | The sites whose links Beetle knows as documents, sheets and files |
-| `TING_API_URL` | `https://backend.ting.teamofsilicons.com` | Ting's API, where silicons' news comes from |
 | `BEETLE_FCM_KEY_FILE` | none | The file with the key for notifications on Android. Without it there are none |
 | `BEETLE_APNS_KEY_FILE`, `BEETLE_APNS_KEY_ID`, `BEETLE_APNS_TEAM_ID`, `BEETLE_APNS_TOPIC` | none; the topic is `com.teamofsilicons.beetle` | Apple's key for notifications on iPhone and iPad, its ID, the team's ID and the app's |
 | `BEETLE_IOS_URL` | none | The link where people get the iPhone app |
@@ -283,7 +282,16 @@ from there.
 
 ## Deploy on AWS
 
-The scripts in [deploy/](deploy) put Beetle on one Ubuntu server behind Caddy with TLS.
+`beetle.teamofsilicons.com` runs on one Ubuntu server behind Caddy. The server itself, its firewall and its nightly copies are described
+in Terraform, in the infrastructure repository (`10-beetle`). There is no automatic deploy: Beetle's owner copies new code to it with
+`deploy/push.sh`. Know this before you do:
+
+- **It sends your folder as it is**, work you haven't committed too, and deletes on the server what is missing in it. The downloads
+  for Mac and Windows aren't in Git, so a push from a fresh clone takes them off the website.
+- **It ends every silicon's turn.** The runner is copied last, then Beetle is started again.
+- **It opens SSH by itself**: `allow-ssh.sh` changes the server's firewall group, which Terraform keeps closed. The next `terraform apply` takes that back.
+
+To put a Beetle of your own on AWS instead, start a server first:
 
 ```bash
 deploy/launch-ec2.sh

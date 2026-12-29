@@ -221,7 +221,7 @@ public sealed class Terminals : Grid, IDisposable
             _bar.Children.Add(Small(n.Over ? n.Error ?? $"It ended{(n.Exit is { } x ? $" with {x}" : "")}." : n.Cwd, null, false).Grow());
             Press give = null!;
             var may = Here.Pc.Silicons.Select(s => new Who(s)).Where(s => Here.Pc.May.For(s, Parts.Terminal) is { Level: not Level.Folders }).ToList();
-            if (!n.Over) { give = Btn("Hand to a silicon", Kind.Second, "hand-arrow-up", () => { if (may.Count == 0) Say.Line("First allow a silicon the terminal, under Silicons."); else Menu([.. may.Select(s => (object)Item(s.Label, null, () => Here.Do(async () => { try { _now = await Run.HandOver(n, s); Draw(); } catch (PcException e) { Say.Line(e.Message); } })))]).Open(give); }); _bar.Children.Add(give); }
+            if (!n.Over) { give = Btn("Hand to a silicon", Kind.Second, "hand-arrow-up", () => { if (may.Count == 0) Say.Line("First choose Ask each time or Always allow for a silicon’s terminal, under Silicons."); else Menu([.. may.Select(s => (object)Item(s.Label, null, () => Here.Do(async () => { try { _now = await Run.HandOver(n, s); Draw(); } catch (PcException e) { Say.Line(e.Message); } })))]).Open(give); }); _bar.Children.Add(give); }
         }
         else
         {

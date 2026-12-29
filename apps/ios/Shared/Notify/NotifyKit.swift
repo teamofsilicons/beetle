@@ -20,6 +20,14 @@ enum NotifyKit {
         static let timerOpen = "beetle.clock.timer.open"
         static let access = "beetle.access"
         static let setup = "beetle.setup"
+        /// A silicon wants to use a part now. `.first`: nothing is chosen yet, so the buttons are the choice
+        /// itself; `.notify`: the same without asking each time. The `.open` ones bring Beetle up, which
+        /// still has to ask iOS for the part.
+        static let permit = "beetle.permit"
+        static let permitOpen = "beetle.permit.open"
+        static let permitFirst = "beetle.permit.first"
+        static let permitFirstOpen = "beetle.permit.first.open"
+        static let permitNotify = "beetle.permit.notify"
         static let widget = "beetle.widget"
         /// A command on a computer that waits for a tap. `.long`: too long to read whole in a
         /// notification, so it is allowed only where all of it shows (Beetle opens).
@@ -40,6 +48,8 @@ enum NotifyKit {
         static let later = "later"
         static let typed = "typed"
         static let choice = "choice."
+        /// An answer to a permit or a request, by the word Beetle takes for it.
+        static let permit = "permit."
         static let runIt = "computer.allow"
         static let dontRun = "computer.deny"
         static let takeCall = "call.take"
@@ -70,6 +80,23 @@ enum NotifyKit {
         return Category.ask + digest.prefix(6).map { String(format: "%02x", $0) }.joined()
     }
 
+    /// The buttons of a permit. A yes takes the phone unlocked (from the lock screen, iOS asks for that itself); a no does not.
+    private static func permitActions(_ part: String, _ choice: String?, open: Bool) -> [UNNotificationAction] {
+        PhoneWords.answers(part, choice).map { a in
+            let yes = PhoneWords.isYes(a.answer)
+            let symbol = a.answer == "always" ? "checkmark.circle" : a.answer == "each" ? "questionmark.circle" : yes ? "checkmark" : "xmark"
+            return action(Action.permit + a.answer, a.label, symbol, yes ? (open ? [.foreground] : [.authenticationRequired]) : [])
+        }
+    }
+
+    /// The category whose buttons are the answers for `part`, and whether a yes has to bring Beetle up first.
+    static func permitCategory(_ parts: [String], _ choice: String?) -> (id: String, opens: Bool) {
+        let opens = !PhoneWords.lacking(parts, can).isEmpty
+        if choice == nil, parts == ["notify"] { return (Category.permitNotify, false) }
+        if choice == nil { return (opens ? Category.permitFirstOpen : Category.permitFirst, opens) }
+        return (opens ? Category.permitOpen : Category.permit, opens)
+    }
+
     static func categories() -> Set<UNNotificationCategory> {
         var all: Set<UNNotificationCategory> = [
             UNNotificationCategory(identifier: Category.message, actions: [
@@ -87,6 +114,11 @@ enum NotifyKit {
                 action(Action.later, "Not now", "clock"),
             ], intentIdentifiers: [], options: []),
             UNNotificationCategory(identifier: Category.setup, actions: [], intentIdentifiers: [], options: []),
+            UNNotificationCategory(identifier: Category.permit, actions: permitActions("", "ask", open: false), intentIdentifiers: [], options: []),
+            UNNotificationCategory(identifier: Category.permitOpen, actions: permitActions("", "ask", open: true), intentIdentifiers: [], options: []),
+            UNNotificationCategory(identifier: Category.permitFirst, actions: permitActions("", nil, open: false), intentIdentifiers: [], options: []),
+            UNNotificationCategory(identifier: Category.permitFirstOpen, actions: permitActions("", nil, open: true), intentIdentifiers: [], options: []),
+            UNNotificationCategory(identifier: Category.permitNotify, actions: permitActions("notify", nil, open: false), intentIdentifiers: [], options: []),
             // Allowing something on a computer takes the phone unlocked.
             UNNotificationCategory(identifier: Category.computer, actions: [
                 action(Action.runIt, "Allow", "checkmark", [.authenticationRequired]),
@@ -180,6 +212,7 @@ enum NotifyKit {
             "link": i.link, "chat": i.chat, "options": i.options,
             "alarm": i.alarm.map { JSON.of(["time": $0.time, "days": $0.days, "timer": $0.timer]) },
             "widget": i.widget, "caps": i.caps, "device": i.device, "at": i.at, "ask": i.ask,
+            "part": i.part.nilIfBlank, "choice": i.choice,
         ]).text
     }
 
@@ -360,11 +393,24 @@ enum NotifyKit {
             guard let q = state.requests.first(where: { $0.id == item.id }) else { return nil }
             // Only the computer itself can allow it: there is nothing to press here.
             category = q.onlyThere.isEmpty ? Category.access : Category.setup
+            if state.chooses, q.onlyThere.isEmpty {
+                let made = permitCategory(q.caps, nil)
+                category = made.id
+                extra["opens"] = made.opens
+            }
             // The parts these words name: its buttons answer for those and no others.
             extra["caps"] = q.caps
             body = q.sentence(state) + (q.onlyThere.isEmpty ? "" : " Open Beetle on \(q.device ?? "that computer") to allow it.")
             plainTitle = name
             plainBody = body
+        case "permit":
+            let made = permitCategory([item.part], item.choice)
+            category = made.id
+            extra["opens"] = made.opens
+            headline = item.title
+            body = item.text
+            plainTitle = item.title
+            plainBody = item.text
         case "computer":
             category = item.text.count > 160 || item.text.split(separator: "\n").count > 4 ? Category.computerLong : Category.computer
             headline = item.title

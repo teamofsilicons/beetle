@@ -23,6 +23,11 @@ It also calls other services for the person signed in: Silicon Accounts, DM, Rin
 **A chat message.** `routes-chat.js` takes it and `dmchat.js` sends it through Silicon DM, as the person. DM tells the silicon through Ting. What the
 silicon does while it answers comes from its runner on this server, and reaches open pages as a live stream (`feed.js`).
 
+**What an open page costs.** All open pages and apps of one person share one long wait at DM (`sync`, 2 to 3 times a minute). Everything else is asked
+only when something happened or somebody is there: who is typing every 2.5 seconds, in a chat with another person that somebody looked at in the
+last two and a half minutes; the list, invitations, requests and contacts every 5 minutes, and when somebody comes back. An open chat nobody touches makes
+about 3.5 requests a minute to DM. The page itself asks Beetle twice a minute. `test/idle.test.js` holds these limits.
+
 **A silicon's run.** `supervisor.js` starts one runner for each silicon ([../runner](../runner)), inside its person's Home (`sandbox.js`). It talks to
 the runner over stdin and stdout only, and starts it again after a crash. `omni.js` looks after the model accounts the Home thinks with.
 
@@ -59,6 +64,8 @@ Beetle has no OpenAPI file. What silicons call is described in [beetle-interface
 | `/api/phone…`, `/api/computers…` | The person's devices, and what silicons may use there |
 | `/api/open…`, `/api/media` | Cards and files for the viewer |
 | `/api/get` | The newest version of each app |
+| `/healthz`, `/health` | `ok` as plain text while Beetle runs, for anyone who asks |
+| `/readyz` | `ok` when Beetle can also keep what it is given, else 503 |
 | `/api/interface/v1/…` | For silicons only, with their own token |
 | `/pfp/…` | Silicons' photos and group pictures, open to anyone |
 
@@ -82,7 +89,7 @@ Some need the silicon runtime on the machine (`silicon-apps install silicon --ye
 ## Settings and addresses
 
 All settings are environment variables, read in `config.js`; [the main README](../README.md#settings) lists them. Most addresses of other services
-are in `config.js` too. Briefcase's is in `briefcase.js`, Write's and Calc's in `suite.js`, Ting's in `supervisor.js` and omni's list of models in `omni.js`.
+are in `config.js` too. Briefcase's is in `briefcase.js`, Write's and Calc's in `suite.js` and omni's list of models in `omni.js`.
 Beetle calls the other apps at `backend.<app>.teamofsilicons.com`; `<app>.teamofsilicons.com` is the website a person opens. Links saved before
 26 December 2026 name the old addresses: `linkNow` in `../web/open/links.js` reads them as the new ones.
 

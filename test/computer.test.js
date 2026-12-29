@@ -621,3 +621,14 @@ test('who asked for what is written down, for that carbon alone', async () => {
   assert.ok(!call(ANAS_MAC, 'GET', '/api/computers/log').entries.some((e) => e.id === job.id));
   assert.equal(fs.statSync(path.join(data, 'records', 'computers', 'c_dev', 'log.jsonl')).mode & 0o777, 0o600);
 });
+
+test('what a computer hears back when its person allows something says that it is allowed', () => {
+  // Its app keeps only what Beetle calls allowed: an answer about no device in particular says "ask", and took it away again.
+  const told = (state) => state.silicons.find((s) => s.handle === 'scout').access;
+  assert.equal(told(allowThere('scout', { files: 'always', terminal: 'ask' })).files, 'yes');
+  const state = call(MAC_APP, 'PUT', '/api/phone/access/silicons/scout', { from: MAC, screen: 'yes' });
+  assert.deepEqual([told(state).files, told(state).terminal, told(state).screen], ['yes', 'yes', 'yes']);
+  assert.ok(state.devices.find((d) => d.this).computer);
+  const asked = call(MAC_APP, 'PUT', '/api/phone/attention', { phone: 'waits', from: MAC });
+  assert.equal(told(asked).files, 'yes');
+});

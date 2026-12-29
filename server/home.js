@@ -133,9 +133,27 @@ export function stopChecks() {
   for (const e of boards.values()) clearTimeout(e.timer);
   if (!config.fakeOmni) writeJson(activeFile, sandbox.carbons().map(records.safe));
 }
-function changed(carbon) {
+function forget(carbon) {
   clearTimeout(boards.get(carbon)?.timer);
   boards.delete(carbon);
+}
+const watchers = new Set();
+// fn(carbon) when what a page shows of their Home beside the list is not what it was.
+export const watch = (fn) => { watchers.add(fn); return () => watchers.delete(fn); };
+const shownAs = new Map();                // carbon id -> that, as last read
+const tell = (carbon) => { for (const fn of watchers) { try { fn(carbon); } catch { /* one listener's trouble */ } } };
+function changed(carbon) {
+  forget(carbon);
+  shownAs.delete(carbon);
+  tell(carbon);
+}
+// Without what moves by itself: when it was read, the hours of the activity graph, the time a limit starts over.
+const shownOf = (v) => JSON.stringify([v.omni, v.ready, v.live, v.providers.map((p) => [p.id, p.ready, p.accounts.map((a) => [a.id, a.name, a.connected, a.error, (a.meters || []).map((m) => [m.id, m.state, typeof m.used === 'number' ? Math.round(m.used * 100) : null])])])]);
+function read(carbon, value) {
+  const is = shownOf(value);
+  const was = shownAs.get(carbon);
+  shownAs.set(carbon, is);
+  if (was !== undefined && was !== is) tell(carbon);
 }
 sandbox.onAgentDeath(changed);
 
@@ -149,12 +167,13 @@ export function view(carbon, { force = false, maxAge = minute } = {}) {
     if (boards.get(carbon) !== entry && !stopping) return view(carbon);
     entry.value = value;
     entry.at = Date.now();
+    read(carbon, value);
     return value;
   }).finally(() => {
     entry.pending = null;
     if (stopping || boards.get(carbon) !== entry) return;
     entry.timer = setTimeout(() => {
-      if (!sandbox.running(carbon)) return changed(carbon);
+      if (!sandbox.running(carbon)) return forget(carbon);
       view(carbon, { maxAge: 0 }).catch(() => {});
     }, minute).unref();
   });

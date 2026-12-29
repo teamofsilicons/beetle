@@ -184,6 +184,16 @@ async function run({ what, args, flags, call, done, fail }) {
   return true;
 }
 
+// What they chose for a part, where their app knows of choices; undefined where it does not.
+function chosen(a, folders = []) {
+  if (a.choice === undefined || a.state === 'off') return undefined;
+  if (a.choice === 'always') return 'Always allow';
+  if (a.choice === 'ask') return 'Ask each time: they are asked as you use it';
+  if (a.choice === 'folders') return `Always allow in ${folders.join(', ')}; Ask each time elsewhere`;
+  if (a.choice === 'deny') return 'Deny (only they can change that)';
+  return a.first ? 'not chosen yet: just use it, and they are asked' : undefined;
+}
+
 const SIGNALS = { battery: (v) => `battery ${Math.round(v * 100)}%`, charging: (v) => (v ? 'charging' : 'not charging'), volume: (v) => `volume ${Math.round(v * 100)}%`, apps: (v) => `apps: ${v.join(', ') || 'none it can tell of'}` };
 function signalLines(d) {
   return d.devices.map((p) => {
@@ -194,4 +204,4 @@ function signalLines(d) {
   }).join('\n');
 }
 
-module.exports = { HELP, RULES, VALUES, CONDITIONS, PARTS, whenFrom, run, signalLines, lines };
+module.exports = { HELP, RULES, VALUES, CONDITIONS, PARTS, whenFrom, run, signalLines, lines, chosen };

@@ -102,7 +102,7 @@ test('a whole session in terminals: install, a question, a server, a failing tes
   assert.equal((await ok('run', `curl -s ${url}cart`)).stdout.trim(), 'shop');
   const line = await ok('terminal', 'read', 'server', '--wait', '10');
   assert.equal(line.stdout.trim(), 'GET /cart');                             // only what is new, and no colours
-  assert.match(line.stderr, /is running\]/);
+  assert.match(line.stderr, /(is running|going on)\]/);                     // going on: the line came before the computer said how it settled
 
   const failed = await ok('terminal', 'send', 'work', 'npm test --silent', '--wait', '60');
   assert.match(failed.stdout, /not ok 1 - adds up/);

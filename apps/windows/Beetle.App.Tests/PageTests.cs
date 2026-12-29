@@ -17,7 +17,7 @@ public class PageTests
 
     private sealed class House : HttpMessageHandler
     {
-        public readonly Dictionary<string, string> Access = [];
+        public readonly Dictionary<string, string?> Choices = Parts.Here.Append(Parts.Apps).Append("notify").ToDictionary(p => p, _ => (string?)null);
         /// <summary>Whether it knows what a computer is.</summary>
         public bool Older;
         /// <summary>How often the Home's lists were asked for.</summary>
@@ -40,9 +40,13 @@ public class PageTests
             }
             if (m == "PUT" && path == "/api/phone/attention") Phone = (J.Parse(await q.Content!.ReadAsByteArrayAsync(ct)) ?? J.Null).S("phone");
             if (m == "PUT" && path == "/api/phone/access/silicons/scout")
-                foreach (var (k, v) in (J.Parse(await q.Content!.ReadAsByteArrayAsync(ct)) ?? J.Null).Fields) if (v.Text is "yes" or "ask") Access[k] = v.Text;
+            {
+                var said = J.Parse(await q.Content!.ReadAsByteArrayAsync(ct)) ?? J.Null;
+                foreach (var (k, v) in said["choices"].Fields) Choices[k] = v.Text;
+                foreach (var (k, v) in said["levels"].Fields) Choices[k] = v.S("level");
+            }
             var seen = J.Obj(("attention", J.Obj(("phone", Phone))), ("devices", J.Arr([J.Obj(("id", "ref1"), ("name", "This PC"), ("computer", true), ("this", true)), .. HasPhone ? [J.Obj(("id", "ref2"), ("name", "Ana’s iPhone"), ("platform", "ios"))] : Array.Empty<J>()])),
-                ("silicons", J.Arr([J.Obj(("id", "si:scout"), ("handle", "scout"), ("name", "Scout"), ("uuid", "u-1"), ("access", J.Obj(Access.Select(x => KeyValuePair.Create(x.Key, (J)x.Value!)))))])),
+                ("silicons", J.Arr([J.Obj(("id", "si:scout"), ("handle", "scout"), ("name", "Scout"), ("uuid", "u-1"), ("choices", J.Obj(Choices.Select(x => KeyValuePair.Create(x.Key, (J?)x.Value ?? J.Null)))))])),
                 ("requests", J.Arr([J.Obj(("id", "q1"), ("silicon", Scout.Json), ("caps", J.Texts([Parts.Screen])), ("why", "To see what the installer says."))])));
             return Said(seen.ToString());
         }
@@ -70,33 +74,73 @@ public class PageTests
     }
 
     [Fact]
-    public void What_a_silicon_may_do_here_is_off_until_it_is_chosen_and_the_page_says_how_far_it_goes() => With(async (house, pc, w) =>
+    public void Every_part_asks_the_first_time_until_it_is_chosen_and_the_page_says_how_far_it_goes() => With(async (house, pc, w) =>
     {
         w.Content = new PcPage("si:scout");
-        await Until(() => Find<Switch>(w, "part:terminal") is not null, "Scout on the page");
-        foreach (var p in new[] { Parts.Files, Parts.Terminal, Parts.Control, Parts.Screen }) Assert.False(Find<Switch>(w, "part:" + p)!.IsChecked);
-        Assert.Contains("Nothing on this PC", Words(w));
+        // A button just put on the page has no words until it is laid out.
+        string? Says(string part) { w.UpdateLayout(); return Find<Press>(w, "choice:" + part) is { } b ? Make.Under(b).OfType<TextBlock>().Select(Make.WordsOf).FirstOrDefault() : null; }
+        await Until(() => Says(Parts.Terminal) is not null, "Scout on the page");
+        foreach (var p in pc.Offers) Assert.Equal("Asks the first time", Says(p));
 
         var room = Pc.One.Folder("For Scout");
         await pc.Allow(Scout, Parts.Terminal, new Grant(Level.Folders, [room]));
         await pc.Allow(Scout, Parts.Files, new Grant(Level.Ask, []));
         await Until(() => Find<TextBlock>(w, "folders:terminal") is not null, "how far the terminal goes");
-        Assert.Equal(("yes", "yes"), (house.Access[Parts.Terminal], house.Access[Parts.Files]));
-        Assert.True(Find<Switch>(w, "part:terminal")!.IsChecked);
-        Assert.True(Find<Switch>(w, "part:files")!.IsChecked);
-        Assert.False(Find<Switch>(w, "part:screen")!.IsChecked);
+        await pc.Allow(Scout, Parts.Apps, new Grant(Level.Ask, []));
+        await pc.Deny(Scout, Parts.Control);
+        await pc.Allow(Scout, Parts.Clipboard, new Grant(Level.Always, []));
+        Assert.Equal(("folders", "ask", "deny"), (house.Choices[Parts.Terminal], house.Choices[Parts.Files], house.Choices[Parts.Control]));
+        await Until(() => Says(Parts.Clipboard) == "Always allow", "what was chosen");
+        Assert.Equal(("Always in folders", "Ask each time", "Ask each time"), (Says(Parts.Terminal), Says(Parts.Files), Says(Parts.Apps)));
+        Assert.Equal(("Deny", "Asks the first time"), (Says(Parts.Control), Says(Parts.Screen)));
         Assert.Equal(Parts.InFolders(Parts.Terminal), Find<TextBlock>(w, "folders:terminal")!.Text);
         Assert.Contains(Words(w), t => t.EndsWith("For Scout", StringComparison.Ordinal));
-        Assert.Contains("Asks you each time", Words(w));
         Assert.Contains("Scout would like to use this PC", Words(w));
         Proof.Keep(w, "pc-silicon");
 
         // Taken back somewhere else, it is off here too.
-        house.Access[Parts.Terminal] = "ask";
+        house.Choices[Parts.Terminal] = null;
         await pc.Reread();
-        await Until(() => Find<Switch>(w, "part:terminal")?.IsChecked == false, "that the terminal is off again");
-        Assert.True(Find<Switch>(w, "part:files")!.IsChecked);
+        await Until(() => Says(Parts.Terminal) == "Asks the first time", "that the terminal asks again");
+        Assert.Equal("Ask each time", Says(Parts.Files));
     });
+
+    [Fact]
+    public void The_first_question_has_the_choice_and_later_ones_are_about_one_thing() => With(async (_, pc, w) =>
+    {
+        var i = new Core.Computer.Item(new Job("q", "clipboard.read", Parts.Clipboard, J.Obj(), "To finish the form.", Scout, true, null, false, 0));
+        void Ask(FrameworkElement card) { w.Content = Make.Scroll(card.Pad(12)); w.UpdateLayout(); }
+        bool[] There() => new[] { "deny", "each", "always", "dont-allow", "allow" }.Select(b => Find<Press>(w, b) is not null).ToArray();
+        await pc.Reread();
+        Ask(AskCard.Job(i));
+        Assert.Equal([true, true, true, false, false], There());
+        Assert.NotNull(Find<TextBlock>(w, "first-time"));
+        Proof.Keep(w, "ask-first");
+        await pc.Allow(Scout, Parts.Clipboard, new Grant(Level.Ask, []));
+        Ask(AskCard.Job(i));
+        Assert.Equal([false, false, true, true, true], There());
+        Assert.Null(Find<TextBlock>(w, "first-time"));
+        Proof.Keep(w, "ask-each");
+        // What asks all the same, as a file with keys in it, has nothing more to choose.
+        await pc.Allow(Scout, Parts.Clipboard, new Grant(Level.Always, []));
+        Ask(AskCard.Job(i));
+        Assert.Equal([false, false, false, true, true], There());
+        Ask(AskCard.Permit(J.Obj(("id", "p1"), ("part", Parts.Apps), ("silicon", Scout.Json), ("title", "Scout would like to see your apps"))));
+        Assert.Equal([true, true, true, false, false], There());
+        Ask(AskCard.Request(pc.Requests[0]));
+        Assert.Equal([true, true, true, false, false], There());
+        Proof.Keep(w, "ask-request");
+    });
+
+    [Fact]
+    public void A_folder_Windows_protects_is_known_by_what_lies_in_it()
+    {
+        string[] all = [@"C:\Users\ana\Documents", @"D:\Work\"];
+        Assert.Equal("Documents", Wants.Guarded(@"C:\users\ana\documents\a\b.txt", all));
+        Assert.Equal("Work", Wants.Guarded(@"D:\Work\x.txt", all));
+        Assert.Null(Wants.Guarded(@"C:\Users\ana\Documents old\x.txt", all));
+        Assert.Null(Wants.Guarded(@"C:\Users\ana\x.txt", ["", .. all]));
+    }
 
     /// <summary>All of what a yes is for can be read, and the answers stay in reach however long it is.</summary>
     [Fact]
@@ -116,7 +160,7 @@ public class PageTests
         Assert.StartsWith("python -", All());
         Assert.EndsWith("line 90 of the script", All());
         Assert.NotNull(Find<TextBlock>(w, "more-below"));
-        Assert.True(Seen(Find<Press>(w, "allow")!) && Seen(Find<Press>(w, "dont-allow")!));
+        Assert.True(Seen(Find<Press>(w, "always")!) && Seen(Find<Press>(w, "each")!) && Seen(Find<Press>(w, "deny")!));
         Assert.Equal(0, Box().ScrollableWidth);
         Proof.Keep(w, "ask-long");
         Box().ScrollToEnd();

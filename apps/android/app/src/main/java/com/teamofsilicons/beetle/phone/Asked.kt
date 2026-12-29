@@ -67,6 +67,22 @@ class AnswerReceiver : BroadcastReceiver() {
     }
 }
 
+/** What a silicon wants now, answered from its notification. A yes that Android has to be asked for as well opens Beetle instead ([MainActivity.permitIntent]). */
+class PermitReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val id = intent.getStringExtra(ID) ?: return
+        val answer = PermitAnswer.of(intent.getStringExtra(CHOICE)) ?: return
+        later { Beetle.phone.answerPermit(id, answer) { why -> Beetle.notifier.permitFailed(id, why) } }
+    }
+
+    companion object {
+        private const val ID = "id"
+        private const val CHOICE = "choice"
+        fun intent(context: Context, id: String, answer: PermitAnswer): Intent = Intent(context, PermitReceiver::class.java)
+            .setAction("com.teamofsilicons.beetle.phone.PERMIT.$id.${answer.id}").putExtra(ID, id).putExtra(CHOICE, answer.id)
+    }
+}
+
 /**
  * A silicon asked for a photo: the phone's camera, then the photo in that silicon's chat, ready to
  * send with a word or without. Nothing goes until the carbon sends it; backing out of the camera

@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import { config, CORE_APPS, DEFAULT_BASE, TRANSFER_TIMEOUT, linkInterfaceApp } from './config.js';
+import { config, CORE_APPS, TRANSFER_TIMEOUT, linkInterfaceApp } from './config.js';
 import * as auth from './auth.js';
 import * as accounts from './accounts.js';
 import * as catalog from './catalog.js';
@@ -125,6 +125,7 @@ on('POST', '/api/auth/logout', ({ req, res, session }) => {
 
 // ---------- the carbon's Home: where their silicons run and their model accounts live ----------
 
+home.watch((carbon) => feed.tell(carbon, { type: 'home' }));
 on('GET', '/api/home', ({ session, query }) => {
   if (query.refresh === '1') catalog.clearCatalog(home.omniHome(session.account.id));
   return home.snapshot(session.account.id, query);
@@ -211,13 +212,14 @@ on('GET', '/api/silicons', ({ session, origin }) => {
 // Everything a new silicon is, set up from its identity alone: the classic base, the usual genes
 // and apps, and the models the carbon's Home can run. Then it is checked, ready to deploy.
 async function prepare(spec, session) {
-  await silicons.applyBase(spec, DEFAULT_BASE);
+  await silicons.applyBase(spec);
   await minds.applySetup(spec);
   if (spec.modelList) {
     spec.omni.models = await silicons.defaultModels(session.account.id);
     spec.omni.default = spec.omni.models[0]?.name || '';
   }
   silicons.save(spec);
+  rail.changed(session.account.id);                       // their open pages list it
   await silicons.materialize(spec, { serverUrl: interfaceUrl() });
   return { ...withStatus(spec, session), check: await silicons.check(spec) };
 }
@@ -790,9 +792,19 @@ function readBody(req) {
   });
 }
 
+// For monitors: whether Beetle runs, and whether it can work (it keeps everything in files, so where they go must take
+// them). Never more than that: anybody may ask.
+function serveHealth(req, res, ready) {
+  let ok = true;
+  if (ready) { try { fs.accessSync(config.dataDir, fs.constants.R_OK | fs.constants.W_OK); ok = !closing; } catch { ok = false; } }
+  res.writeHead(ok ? 200 : 503, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(req.method === 'HEAD' ? undefined : ok ? 'ok' : 'not ready');
+}
+
 async function handle(req, res) {
   let url;
   try { url = new URL(req.url, 'http://x'); } catch { return badRequest(res); }      // Node accepts some request lines no URL can be made of ("//[")
+  if (['/healthz', '/health', '/readyz'].includes(url.pathname) && ['GET', 'HEAD'].includes(req.method)) return serveHealth(req, res, url.pathname === '/readyz');
   const secure = req.headers['x-forwarded-proto'] === 'https';
   const origin = `${secure ? 'https' : 'http'}://${req.headers.host}`;
   const isApi = url.pathname.startsWith('/api/') || url.pathname.startsWith('/auth/');

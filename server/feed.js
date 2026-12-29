@@ -26,6 +26,7 @@
 //   call.offer { offer, here }, call.offer.gone { ringid, reason, here }   a call is sent to one of their devices, `here`: this one
 //   attention { how, rings }                    how this page or app notifies them from now on: `aloud`, `quiet`
 //                                               (shown without sound) or `not`; `rings`: a call sounds here (attention.js)
+//   home                                        what the page shows of their Home changed: it reads it again
 //   phone                                       a silicon sent the carbon's phone something, or changed
 //                                               its places or rules: the app reads them again
 // `cid` is the DM conversation, null for a silicon's chat on Beetle's own channel; `key` is the
@@ -50,6 +51,7 @@ const SSE = { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache, n
 const TAB = /^[\w-]{1,64}$/;
 const CHANGES = new Set(['renamed', 'description_changed', 'picture_changed', 'members_changed', 'owners_changed']);
 const TYPING = new Set(['typing', 'recording_voice']);
+const LIST_EVERY = 5 * 60000 - 5000;        // the list is read anew this often while a page is open, and when someone is back at one
 const hubs = new Map();                   // carbon id -> what is live for them
 const focusLater = new Map();             // "<carbon>|<tab>" -> { cid, at }: a focus that arrived before its page's stream
 
@@ -225,6 +227,8 @@ export function here(session, tab, body) {
   if (on) hub.left = leftOf(hub).filter((s) => s.tab !== tab);
   else if (was) went(hub, stream, true);
   settle(hub);
+  watchTyping(hub);
+  if (on && !was && hub.dm && rail.age(hub.session) >= 60000) rail.soon(signIn(hub));
   if (!saw && attention.sees(stream) && stream.focus && stream.ready) readOnSight(hub, stream.focus);     // back in front of the chat left open
   return { ok: true, here: on, how: stream.how || null };
 }
@@ -278,9 +282,9 @@ async function start(hub) {
     watchSilicons(hub, hub.told.list);
     hub.every = setInterval(() => {
       soon(hub);
-      // Pending DM requests can change without a conversation event.
-      // And a list DM would not say is asked for again, also with only phones to tell.
-      if (hub.dm && (hub.told?.stale || [...hub.streams].some((s) => !s.sink))) rail.soon(signIn(hub));
+      // DM's feed says what happens in a conversation, but not that someone asks to chat, nor what changed in the
+      // contacts. A list DM would not say is asked for again each minute, also with only phones to tell.
+      if (hub.dm && (hub.told?.stale || (rail.age(hub.session) >= LIST_EVERY && [...hub.streams].some((s) => !s.sink)))) rail.soon(signIn(hub));
     }, 60000);
     if (hub.dm) {
       listenDm(hub);
@@ -565,8 +569,10 @@ async function onDm(hub, page) {
 }
 
 // ---------- who is typing, in the chat on screen ----------
-// While a page has a direct chat on screen, the other account's presence in it is looked at
-// every 2.5 s, once however many pages show the same chat.
+// While a page has a direct chat on screen and somebody may be watching it, the other account's presence in
+// it is looked at every 2.5 s, once however many pages show the same chat. Not in the chat with a
+// silicon here: what it does is said by `doing`.
+const watched = (hub, cid) => [...hub.streams].some((s) => s.focus === cid && !s.closed && attention.isWatched(s)) && !rail.isSilicon(hub.session, cid) && !!rail.directOther(hub.session, cid);
 
 export function focus(session, tab, cid) {
   if (!TAB.test(String(tab || ''))) throw bad('Which page? Give the tab id its feed was opened with.');
@@ -587,6 +593,7 @@ function setFocus(hub, stream, cid) {
   const was = stream.focus;
   if (was === cid) return;
   stream.focus = cid;
+  if (cid) stream.looked = Date.now();
   if (cid && attention.sees(stream)) readOnSight(hub, cid);
   const before = was && hub.typing.get(was);
   if (before?.on) send(stream, { type: 'typing', cid: was, key: rail.keyOf(hub.session, was), who: before.who, on: false });
@@ -608,13 +615,8 @@ function readOnSight(hub, cid) {
 
 function watchTyping(hub) {
   const wanted = new Set();
-  if (hub.dm && !hub.closed) for (const s of hub.streams) if (s.focus && rail.directOther(hub.session, s.focus)) wanted.add(s.focus);
-  for (const [cid, t] of hub.typing) {
-    if (wanted.has(cid)) continue;
-    t.stopped = true;
-    clearTimeout(t.timer);
-    hub.typing.delete(cid);
-  }
+  if (hub.dm && !hub.closed) for (const s of hub.streams) if (s.focus && watched(hub, s.focus)) wanted.add(s.focus);
+  for (const [cid, t] of hub.typing) if (!wanted.has(cid)) stopTyping(hub, t);
   for (const cid of wanted) {
     if (hub.typing.has(cid)) continue;
     const t = { cid, on: false, who: null, failures: 0, timer: null, stopped: false };
@@ -623,8 +625,16 @@ function watchTyping(hub) {
   }
 }
 
+function stopTyping(hub, t) {
+  t.stopped = true;
+  clearTimeout(t.timer);
+  hub.typing.delete(t.cid);
+  if (t.on) emit(hub, { type: 'typing', cid: t.cid, key: rail.keyOf(hub.session, t.cid), who: t.who, on: false }, (s) => s.focus === t.cid);
+}
+
 async function lookTyping(hub, t) {
   if (t.stopped) return;
+  if (!watched(hub, t.cid)) { stopTyping(hub, t); return; }
   const other = rail.directOther(hub.session, t.cid);
   if (!other) return;
   let on = false;

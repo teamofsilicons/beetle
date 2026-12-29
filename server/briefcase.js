@@ -25,15 +25,16 @@ const tokenOf = (session, fresh = false) => apps.tokenOf(session, 'briefcase', f
 export const available = async (session) => apps.granted(session, 'briefcase') === 'allowed' && !!(await tokenOf(session));
 
 // One request. `token`: the carbon's (null asks as nobody). Answers the fetch Response, unread.
-async function send(method, url, { token, json, key, range, stream, boundary, timeout = 30000 } = {}) {
+async function send(method, url, { token, json, key, range, stream, boundary, plain, redirect = 'follow', timeout = 30000 } = {}) {
   const headers = { Accept: 'application/json', 'User-Agent': 'beetle-interface/0.1', 'Briefcase-Supported-API-Versions': 'v1' };
   if (token) headers.Authorization = `Bearer ${token}`;
   if (key) headers['Idempotency-Key'] = key;
   if (range) headers.Range = range;
+  if (plain) headers['Accept-Encoding'] = 'identity';        // its length is passed on
   if (json !== undefined) headers['Content-Type'] = 'application/json';
   if (stream) headers['Content-Type'] = `multipart/form-data; boundary=${boundary}`;
   try {
-    const body = stream ? { body: stream, duplex: 'half', redirect: 'error' } : { body: JSON.stringify(json) };
+    const body = stream ? { body: stream, duplex: 'half', redirect: 'error' } : { body: JSON.stringify(json), redirect };
     const res = await fetch(url, { method, headers, ...body, signal: AbortSignal.timeout(timeout) });
     apps.answered('briefcase', ![502, 503, 504].includes(res.status));
     return res;
@@ -228,6 +229,44 @@ export async function bytes(session, entry, { range = '', download = false } = {
   const res = await send('GET', `${API}/public/${pathOf(entry.owner, names)}?view=${download ? 'attachment' : 'inline'}`, { range, timeout: TRANSFER_TIMEOUT });
   if (!res.ok) throw await failure(res, session);
   return res;
+}
+
+// The public file a link in a message names (`…/api/v1/public/<owner>/<path>?view=inline`), read as nobody: whoever sent
+// the link chose it, so only Briefcase's own public files are read, also after a redirect (an owner whose id changed).
+const PUBLIC = `${API}/public/`;
+function publicFile(link) {
+  let u;
+  let names;
+  try {
+    u = new URL(link);
+    if (!u.href.startsWith(PUBLIC) || u.username || u.password) return null;
+    names = u.href.slice(PUBLIC.length).split(/[?#]/)[0].split('/').map(decodeURIComponent);
+  } catch { return null; }
+  if (names.length < 2 || names.some((n) => !n || n === '.' || n === '..' || /[/\\\u0000-\u001f\u007f]/.test(n))) return null;
+  if (!['inline', 'attachment'].includes(u.searchParams.get('view') || 'inline')) return null;
+  u.search = '?view=inline';
+  u.hash = '';
+  return u.href;
+}
+export async function publicBytes(link, { range = '' } = {}) {
+  let url = publicFile(link);
+  if (!url) throw new HttpError(400, 'invalid_file_link', 'That is not a public file in Briefcase.');
+  for (let hop = 0; ; hop += 1) {
+    const res = await send('GET', url, { range, plain: true, redirect: 'manual', timeout: TRANSFER_TIMEOUT });
+    if (res.ok) return res;
+    if (res.status >= 300 && res.status < 400) {
+      res.body?.cancel().catch(() => {});
+      try { url = publicFile(new URL(res.headers.get('location'), url).href); } catch { url = null; }
+      if (url && hop < 3) continue;
+      throw new HttpError(502, 'file_moved', 'Briefcase sent that file somewhere Beetle does not follow.', 'Open the file in Briefcase itself.');
+    }
+    if ([401, 403, 404, 410].includes(res.status)) {
+      res.body?.cancel().catch(() => {});
+      throw new HttpError(404, 'file_not_shared', 'That file is no longer shared: its link was turned off, or it was deleted.', 'Ask the sender to send it again.');
+    }
+    const e = await failure(res);
+    throw res.status >= 500 ? new HttpError(502, e.code, e.message, 'Try again in a moment.') : e;
+  }
 }
 
 // The picture Briefcase made of a file (previews.js says when it is worth showing).

@@ -11,6 +11,7 @@ const ABOUT = {
   'bases/classic/prompts/advisor.md': ['How it thinks things through', 'Advisor: hard questions and plans.'],
   'bases/classic/prompts/worker.md': ['How it does the work', 'Worker: tasks from start to end.'],
   'bases/classic/prompts/tools.md': ['Its tools', 'Its apps and when to use them. All three minds read this.'],
+  'bases/classic/prompts/how-to-use-beetle.md': ['How to use Beetle', 'What Beetle is for, and how to show it to people. Intuit reads this.'],
   'beetle/beetle.md': ['Beetle’s own part', 'Beetle writes this for every silicon and fills in the words in {braces}. Keep those as they are.'],
   'genes/guide.md': ['Guide', 'On for every new silicon. The lines between --- at the top are its title and settings.'],
   'genes/careful.md': ['Careful', 'A gene people can turn on.'], 'genes/memory.md': ['Memory', 'A gene people can turn on.'], 'genes/plain-words.md': ['Plain words', 'A gene people can turn on.'],
@@ -21,7 +22,7 @@ const ABOUT = {
   'bases/classic/classic.silicon': ['How the minds fit together', 'Which mind reads which files, their models and heartbeats. A mistake here can stop new silicons from starting: I check it before it is used.'],
 };
 const texts = { 'beetle/beetle.md': beetlePrompt({ id: 'si:{id}', handle: '{id}', displayName: '{name}', owner: 'c:{custodian}', description: '{what it is for}' }, { cli: '{path}' }) };
-const order = ['silicon', 'intuit', 'advisor', 'worker', 'tools'].map((f) => `bases/classic/prompts/${f}.md`);
+const order = ['silicon', 'intuit', 'advisor', 'worker', 'tools', 'how-to-use-beetle'].map((f) => `bases/classic/prompts/${f}.md`);
 const groups = [
   ['Prompts', order],
   ['For every silicon', ['beetle/beetle.md', 'genes/guide.md']],

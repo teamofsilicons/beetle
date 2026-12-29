@@ -24,6 +24,7 @@ public sealed class PcLink
     private readonly int _code;
     private readonly Rules _rules = new();
     private readonly HashSet<string> _choosing = [];
+    private readonly List<J> _permits = [];
     private CancellationTokenSource? _run;
     private J _told = J.Null;
     private Task? _reading;
@@ -56,7 +57,7 @@ public sealed class PcLink
         Runner = new Runner(hub.Api, May, new Gate(May, folders, elevated), folders, Log, pc, Device);
         May.Changed += () => Changed?.Invoke();
         Runner.Changed += () => Changed?.Invoke();
-        if (May.WasTampered) Log.Note("permissions", new Who("", "Beetle"), "reset", "Who may use this PC was changed from outside Beetle, so everything was turned off.");
+        if (May.WasTampered) Log.Note("permissions", new Who("", "Beetle"), "reset", "Who may use this PC was changed from outside Beetle, so all that was chosen is gone.");
     }
 
     // ---------- the line ----------
@@ -82,7 +83,7 @@ public sealed class PcLink
     }
 
     /// <summary>Whoever is next at this PC finds nothing allowed, and nothing of what was done here.</summary>
-    public void Forget() { Stop(); Runner.Forget(); May.TakeAll(); }
+    public void Forget() { Stop(); Runner.Forget(); May.Forget(); _permits.Clear(); }
 
     public async Task SignOut()
     {
@@ -94,7 +95,7 @@ public sealed class PcLink
     {
         var s = _facts.Signals(May.All().Any(x => x.Parts.ContainsKey(Parts.Apps)) || Allowed(Parts.Apps));
         return J.Obj(("platform", "windows"), ("name", _facts.Name), ("model", _facts.Model), ("os", _facts.Os), ("app", _version), ("app_code", _code), ("tz", s.So("tz")), ("home", Folders.Home), ("phone_asks", May.PhoneAsks),
-            ("can", _facts.Can), ("conditions", J.Texts(["time", "between", "wifi", "app", "battery", "charging", "signal", "all", "any", "not"])), ("signals", s), ("battery", s.D("battery")), ("charging", s["charging"].IsBool ? s["charging"] : null), ("wifi", s.So("wifi")));
+            ("can", _facts.Can.With("choices", true).With("permits", true)), ("conditions", J.Texts(["time", "between", "wifi", "app", "battery", "charging", "signal", "all", "any", "not"])), ("signals", s), ("battery", s.D("battery")), ("charging", s["charging"].IsBool ? s["charging"] : null), ("wifi", s.So("wifi")));
     }
 
     /// <summary>Tells Beetle about this PC when something about it changed, and once in a while anyway.</summary>
@@ -183,21 +184,45 @@ public sealed class PcLink
         foreach (var (who, parts) in May.All())
             foreach (var part in parts.Keys)
                 // Taken back on the web or a phone, or no longer their silicon: it ends here too.
-                if (!_choosing.Contains(Key(who, part)) && (!here.TryGetValue(who.Id, out var s) || s["access"].S(part) != "yes")) May.Take(who, part);
+                if (!_choosing.Contains(Key(who, part)) && Lost(here.GetValueOrDefault(who.Id) ?? J.Null, part)) May.Take(who, part);
         foreach (var s in here.Values)
         {
             var who = new Who(s);
-            // Allowed as far as Beetle knows, and not on this PC: this PC's word is what counts.
-            var wrong = Parts.Here.Where(p => s["access"].S(p) == "yes" && May.Chosen(who, p) is null && !_choosing.Contains(Key(who, p))).ToList();
-            if (wrong.Count > 0) _ = Quietly(_hub.Api.Put($"/api/phone/access/silicons/{s.S("handle").Enc()}", J.Obj(wrong.Select(p => KeyValuePair.Create(p, (J)"ask"!))).With("from", Device)));
+            var wrong = new Dictionary<string, string?>();
+            foreach (var p in Parts.Here.Where(p => !_choosing.Contains(Key(who, p))))
+            {
+                var there = There(s, p);
+                // Denied here, nobody elsewhere makes it less: Beetle can take away, and never give.
+                if (May.Denied(who, p)) { if (there != Choices.Deny) wrong[p] = Choices.Deny; }
+                // Allowed as far as Beetle knows, and not on this PC: this PC's word is what counts.
+                else if (there is not (null or Choices.Deny) && May.Chosen(who, p) is null) wrong[p] = null;
+            }
+            if (wrong.Count > 0) _ = Quietly(Tell(who, wrong));
         }
         Changed?.Invoke();
     }
 
     private static string Key(Who w, string part) => $"{w.Uuid ?? w.Id}|{part}";
-    private bool Allowed(string part) => State["silicons"].Items.Any(s => s["access"].S(part) == "yes");
-    /// <summary>For the parts that phones have too, which Beetle keeps: whether this silicon may.</summary>
-    public bool Allowed(Who silicon, string part) => Parts.Here.Contains(part) ? May.Chosen(Known(silicon), part) is not null : State["silicons"].Items.Any(s => s.S("id") == silicon.Id && s["access"].S(part) == "yes");
+    /// <summary>Beetle knows the four choices. One from before knows only yes, no and ask.</summary>
+    private static bool Knows(J silicon) => silicon["choices"].IsObject;
+    /// <summary>What Beetle has for a part of this PC.</summary>
+    private static string? There(J silicon, string part) => Knows(silicon) ? silicon["choices"].So(part) : silicon["access"].S(part) switch { "yes" => Choices.Always, "no" => Choices.Deny, _ => null };
+    // Only what it calls denied, or not chosen. What it says nothing of stays.
+    private static bool Lost(J silicon, string part) => (!Knows(silicon) || silicon["choices"].Has(part)) && There(silicon, part) is null or Choices.Deny;
+
+    private J Row(Who w) => State["silicons"].Items.FirstOrDefault(s => s.S("id") == w.Id) ?? J.Null;
+    private bool Allowed(string part) => State["silicons"].Items.Any(s => There(s, part) is not (null or Choices.Deny));
+    /// <summary>What was chosen for a silicon and a part, or null: then it asks the first time. The parts that phones have too are kept by Beetle.</summary>
+    public string? ChoiceOf(Who silicon, string part)
+    {
+        silicon = Known(silicon);
+        var there = There(Row(silicon), part);
+        if (!Parts.Here.Contains(part)) return there;
+        return May.Denied(silicon, part) ? Choices.Deny : May.Chosen(silicon, part) is { } g ? Choices.Of(g) : there == Choices.Deny ? there : null;
+    }
+    public bool Allowed(Who silicon, string part) => ChoiceOf(silicon, part) is not (null or Choices.Deny);
+    /// <summary>Whether "Ask each time" can be chosen: a Beetle from before the choices has it only for what a computer alone allows.</summary>
+    public bool CanAsk(Who silicon, string part) => Parts.Asks(part) && (Parts.Here.Contains(part) || Knows(Row(Known(silicon))));
     public IReadOnlyList<J> Silicons => State["silicons"].Items;
     public IReadOnlyList<J> Requests => State["requests"].Items.Where(q => q["source"].S("id") == "" || q["source"].S("id") == Target).ToList();
     /// <summary>What this PC has, in the order the page shows it.</summary>
@@ -208,42 +233,97 @@ public sealed class PcLink
     /// <summary>What is allowed goes by a silicon's permanent id, never by a name another one could get later.</summary>
     private Who Known(Who w) => w.Uuid is null && State["silicons"].Items.FirstOrDefault(s => s.S("id") == w.Id) is { } s ? new Who(s) : w;
 
+    /// <summary>Tells Beetle what was chosen here, in the words it knows.</summary>
+    private Task<J> Tell(Who silicon, IReadOnlyDictionary<string, string?> choices, Grant? grant = null)
+    {
+        var body = J.Obj(("from", Device));
+        if (Knows(Row(silicon)) && grant?.Level != Level.Folders) body = body.With("target", Target).With("choices", J.Obj(choices.Select(c => KeyValuePair.Create(c.Key, (J?)c.Value ?? J.Null))));
+        else
+        {
+            // A part that this Beetle cannot ask about is not opened by "ask".
+            foreach (var (part, choice) in choices) body = body.With(part, choice switch { Choices.Deny => "no", Choices.Ask when !Parts.Here.Contains(part) => "ask", null => "ask", _ => "yes" });
+            if (grant is not null) body = body.With("levels", J.Obj(choices.Keys.Select(p => KeyValuePair.Create(p, grant.Json))));
+        }
+        return _hub.Api.Put($"/api/phone/access/silicons/{HandleOf(silicon).Enc()}", body);
+    }
+    private Task<J> Tell(Who silicon, string part, string? choice, Grant? grant = null) => Tell(silicon, new Dictionary<string, string?> { [part] = choice }, grant);
+
     /// <summary>Only from a press in Beetle's own window. Kept here first; undone when Beetle does not take it.</summary>
     public async Task Allow(Who silicon, string part, Grant? grant = null)
     {
         silicon = Known(silicon);
-        var body = J.Obj((part, "yes"), ("from", Device));
-        if (!Parts.Here.Contains(part)) { await _facts.Settle(part); await _hub.Api.Put($"/api/phone/access/silicons/{HandleOf(silicon).Enc()}", body); await Reread(); _ = Register(); return; }
-        var was = May.Chosen(silicon, part);
+        if (!Parts.Here.Contains(part))
+        {
+            await _facts.Settle(part);
+            await Tell(silicon, part, grant is null ? Choices.Always : Choices.Of(grant));
+            await Reread();
+            _ = Register();
+            return;
+        }
+        var back = Now(silicon, part);
         grant ??= new Grant(Parts.First(part), []);
         _choosing.Add(Key(silicon, part));
         try
         {
             May.Allow(silicon, part, grant);
-            await _hub.Api.Put($"/api/phone/access/silicons/{HandleOf(silicon).Enc()}", body.With("levels", J.Obj((part, grant.Json))));
+            await Tell(silicon, part, Choices.Of(grant), grant);
             await Reread();
         }
-        catch { if (was is null) May.Take(silicon, part); else May.Allow(silicon, part, was); throw; }
+        catch { back(); throw; }
         finally { _choosing.Remove(Key(silicon, part)); }
+        Runner.Chosen(silicon, part);
     }
 
-    /// <summary>Ends here at once, whether or not Beetle can be reached.</summary>
+    /// <summary>Puts back what is chosen for it now.</summary>
+    private Action Now(Who silicon, string part)
+    {
+        var (was, denied) = (May.Chosen(silicon, part), May.Denied(silicon, part));
+        return () => { if (was is not null) May.Allow(silicon, part, was); else if (denied) May.Deny(silicon, part); else May.Take(silicon, part); };
+    }
+
+    /// <summary>Refused from here on, and what goes on ends: at once, whether or not Beetle can be reached. It hears of it now, or when this PC next asks how it stands.</summary>
+    public async Task Deny(Who silicon, string part)
+    {
+        silicon = Known(silicon);
+        if (Parts.Here.Contains(part)) May.Deny(silicon, part);
+        await Tell(silicon, part, Choices.Deny);
+        await Reread();
+    }
+
+    /// <summary>As if nothing had been chosen. Ends here at once, whether or not Beetle can be reached.</summary>
     public async Task Take(Who silicon, string part)
     {
         silicon = Known(silicon);
         if (Parts.Here.Contains(part)) May.Take(silicon, part);
-        await _hub.Api.Put($"/api/phone/access/silicons/{HandleOf(silicon).Enc()}", J.Obj((part, "ask"), ("from", Device)));
+        await Tell(silicon, part, null);
         await Reread();
     }
 
-    /// <summary>Nothing is allowed to any silicon any more: here at once, whether or not Beetle can be reached. It hears of it now, or when this PC next asks how it stands.</summary>
+    /// <summary>What was allowed to any silicon is so no more, and each asks again: here at once, whether or not Beetle can be reached. It hears of it now, or when this PC next asks how it stands.</summary>
     public async Task TakeAll()
     {
         var was = May.All();
         May.TakeAll();
         Runner.StopAll("Everything was turned off on this PC.");
-        foreach (var (who, parts) in was) await Quietly(_hub.Api.Put($"/api/phone/access/silicons/{HandleOf(who).Enc()}", J.Obj(parts.Keys.Select(p => KeyValuePair.Create(p, (J)"ask"!))).With("from", Device)));
+        foreach (var (who, parts) in was) await Quietly(Tell(who, parts.Keys.ToDictionary(p => p, _ => (string?)null)));
         await Reread();
+    }
+
+    /// <summary>The answer to a thing that waits, pressed in Beetle's own window. It is for this one, and with a choice also for all that come after it.</summary>
+    /// <param name="answer">once, no, or a choice: always, ask or deny</param>
+    public async Task Answer(Item i, string answer)
+    {
+        var part = i.Job.Part;
+        switch (answer)
+        {
+            case Choices.Deny: await Deny(i.Silicon, part); break;
+            case Choices.Always or Choices.Ask:
+                // This one goes ahead also when Beetle does not take the choice.
+                Runner.Answer(i, true);
+                await Allow(i.Silicon, part, new Grant(answer == Choices.Always ? Level.Always : Level.Ask, []));
+                break;
+            default: Runner.Answer(i, answer == "once"); break;
+        }
     }
 
     /// <summary>The one switch for all of it.</summary>
@@ -259,24 +339,47 @@ public sealed class PcLink
 
     public async Task SetPhoneAsks(bool on) { May.PhoneAsks = on; await Register(true); }
 
-    /// <param name="answer">allow, later or never</param>
-    public async Task Answer(J request, string answer, IReadOnlyDictionary<string, Grant>? grants = null)
+    /// <summary>The answer to a silicon that asks for some parts before it uses them.</summary>
+    /// <param name="answer">always, ask, deny or later</param>
+    public async Task Answer(J request, string answer, IReadOnlyCollection<string>? only = null)
     {
         var who = Known(new Who(request["silicon"]));
-        var caps = grants?.Keys.ToList() ?? request.Strings("caps");
-        var here = answer == "allow" ? caps.Where(Parts.Here.Contains).ToList() : [];
-        Grant Of(string p) => grants?.GetValueOrDefault(p) ?? Grant.From(request["levels"][p]) ?? new Grant(Parts.First(p), []);
+        var caps = only?.ToList() ?? request.Strings("caps");
+        var here = answer == "later" ? [] : caps.Where(Parts.Here.Contains).ToList();
+        var grant = answer switch { Choices.Always => new Grant(Level.Always, []), Choices.Ask => new Grant(Level.Ask, []), _ => null };
+        var back = here.Select(p => Now(who, p)).ToList();
         foreach (var p in here) _choosing.Add(Key(who, p));
         try
         {
-            foreach (var p in here) May.Allow(who, p, Of(p));
-            if (answer == "allow") foreach (var p in caps.Except(here)) await _facts.Settle(p);
-            await _hub.Api.Post($"/api/phone/requests/{request.S("id").Enc()}", J.Obj(("answer", answer), ("caps", J.Texts(caps)), ("from", Device), ("levels", here.Count > 0 ? J.Obj(here.Select(p => KeyValuePair.Create(p, Of(p).Json))) : null)));
+            foreach (var p in here) if (grant is null) May.Deny(who, p); else May.Allow(who, p, grant);
+            if (grant is not null) foreach (var p in caps.Except(here)) await _facts.Settle(p);
+            var body = J.Obj(("caps", J.Texts(caps)), ("from", Device));
+            body = State["silicons"].Items.Any(Knows) ? body.With("answer", answer == Choices.Ask ? "each" : answer)
+                : body.With("answer", grant is not null ? "allow" : answer == Choices.Deny ? "never" : answer).With("levels", grant is not null && here.Count > 0 ? J.Obj(here.Select(p => KeyValuePair.Create(p, grant.Json))) : null);
+            await _hub.Api.Post($"/api/phone/requests/{request.S("id").Enc()}", body);
             await Reread();
         }
-        catch { foreach (var p in here) May.Take(who, p); throw; }
+        catch { if (grant is not null) back.ForEach(b => b()); throw; }
         finally { foreach (var p in here) _choosing.Remove(Key(who, p)); }
+        if (grant is not null) foreach (var p in here) Runner.Chosen(who, p);
     }
+
+    /// <summary>Things that wait for a yes, of the parts that Beetle keeps for this PC.</summary>
+    public IReadOnlyList<J> Permits => _permits;
+
+    /// <param name="answer">once, no, or a choice: always, ask or deny</param>
+    public async Task Answer(J permit, Who silicon, string answer)
+    {
+        var id = permit.S("id");
+        if (answer is Choices.Always or Choices.Ask) await _facts.Settle(permit.S("part"));
+        try { await _hub.Api.Post($"/api/phone/permits/{id.Enc()}", J.Obj(("answer", answer == Choices.Ask ? "each" : answer), ("from", Device))); }
+        // One that needs no answer any more goes, too.
+        catch (ApiError e) when (!e.Soft) { Gone(id); throw; }
+        Gone(id);
+        await Reread();
+        _ = Register();
+    }
+    private void Gone(string id) { Down(id); if (_permits.RemoveAll(p => p.S("id") == id) > 0) Changed?.Invoke(); }
 
     // ---------- what silicons put here ----------
 
@@ -293,6 +396,14 @@ public sealed class PcLink
         {
             // Answered on another device already, or meant for one.
             if (i["answered"].IsObject || i.Said("target") is { } t && t != Target) continue;
+            if (i.S("kind") == "permit")
+            {
+                // What only this PC allows is never answered this way.
+                if (i.Said("target") is null || Parts.Here.Contains(i.S("part"))) continue;
+                _permits.RemoveAll(p => p.S("id") == i.S("id"));
+                _permits.Add(i);
+                Changed?.Invoke();
+            }
             _hub.Prefs["inbox_up"] = J.Obj(_hub.Prefs["inbox_up"].Fields.Append(KeyValuePair.Create(i.S("id"), J.Obj(("seq", i["seq"]), ("kind", i.S("kind"))))).DistinctBy(x => x.Key).TakeLast(40));
             Arrived?.Invoke(i);
         }
@@ -316,7 +427,7 @@ public sealed class PcLink
             if (r["items"].Items.Count < 50 || r.Lo("seq") is not { } seq || seq <= from) break;
             from = seq;
         }
-        foreach (var id in up.Keys.Where(id => !there.Contains(id))) { Down(id); Over?.Invoke(id); }
+        foreach (var id in up.Keys.Where(id => !there.Contains(id))) { Gone(id); Over?.Invoke(id); }
     }
     private void Down(string id) { if (_hub.Prefs["inbox_up"].Fields.ContainsKey(id)) _hub.Prefs["inbox_up"] = J.Obj(_hub.Prefs["inbox_up"].Fields.Where(x => x.Key != id)); }
 

@@ -231,7 +231,6 @@ public sealed class Chat
         _ = Follow(open.Token);
         _ = Silicon ? LoadSpec() : LoadInfo();
         _ = Interface.Load();
-        // shortcut: no idle draft poll, feed reconnect and foreground hooks refresh it. Add a timer only if feed delivery proves unreliable.
         // What was on its way when the app last closed goes now (the nonce keeps it from arriving twice).
         foreach (var o in Out.Where(o => !o.Failed).ToList()) Deliver(o.Nonce);
     }

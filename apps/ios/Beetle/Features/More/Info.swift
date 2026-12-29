@@ -16,13 +16,9 @@ enum InfoPhoneWords {
         return labels[cap] ?? cap.prefix(1).uppercased() + cap.dropFirst()
     }
 
-    /// Whether a silicon may use a part now: never when it is off or the silicon is blocked; else
-    /// when it is open to all, or the silicon is on its list.
-    static func may(_ mode: String, _ mark: String?) -> Bool { mode != "off" && mark != "no" && (mode == "all" || mark == "yes") }
-
     /// What one silicon may use now, in a few words: "Location, Wi-Fi", "Everything", "Nothing yet".
     static func hasWhat(_ s: PhoneSilicon, _ caps: [PhoneCap]) -> String {
-        let has = caps.filter { may($0.mode, s.access[$0.id]) }
+        let has = caps.filter { s.may($0) }
         if has.isEmpty { return "Nothing yet" }
         if has.count == caps.count { return "Everything" }
         return has.map { label($0.id, caps) }.joined(separator: ", ")

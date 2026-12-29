@@ -2,8 +2,16 @@ using System.Security.Cryptography;
 
 namespace Beetle.Core.Computer;
 
-/// <summary>How far a silicon may go with a part of this PC.</summary>
+/// <summary>How far a silicon may go with a part of this PC that it was allowed. What was denied has no level (<see cref="Permissions.Denied"/>).</summary>
 public enum Level { Ask, Folders, Always }
+
+/// <summary>What was chosen for one silicon and one part, as Beetle's server writes it. Null: nothing yet.</summary>
+public static class Choices
+{
+    public const string Always = "always", Ask = "ask", Folders = "folders", Deny = "deny";
+    public static string Of(Grant g) => g.Level switch { Level.Always => Always, Level.Folders => Folders, _ => Ask };
+    public static string Words(string? choice) => choice switch { Always => "Always allow", Ask => "Ask each time", Folders => "Always in folders", Deny => "Deny", _ => "Asks the first time" };
+}
 
 public static class Parts
 {
@@ -27,10 +35,12 @@ public static class Parts
     };
 
     public static bool HasFolders(string part) => part is Terminal or Files;
+    /// <summary>To ask is a notification itself.</summary>
+    public static bool Asks(string part) => part != "notify";
     /// <summary>What picked folders mean, wherever that level is offered or shown. A command runs by itself and Windows
     /// holds only its writing; a file is fetched by Beetle, which asks about any other.</summary>
     public static string InFolders(string part) => part == Files ? "It reads and changes files in these. For any other it asks you." : "It can change files only in these. It can still read others.";
-    /// <summary>What a part starts with when it is first allowed: what can do harm asks each time.</summary>
+    /// <summary>How far a part goes where nobody said how far: what can do harm asks each time.</summary>
     public static Level First(string part) => part is Terminal or Files or Automation ? Level.Ask : Level.Always;
 }
 
@@ -51,7 +61,8 @@ public sealed record Grant(Level Level, List<string> Folders)
 /// <summary>
 /// Who may do what on this PC, as chosen on this PC. This file, not the server's word, is what every job
 /// is checked against. It is sealed for this Windows account and signed; one that was changed any other
-/// way is thrown away, and then nothing is allowed. It is held open while Beetle runs.
+/// way is thrown away, and then nothing is allowed. It is held open while Beetle runs. A "deny" is kept
+/// beside what was allowed; a Beetle from before it reads that as not allowed.
 /// </summary>
 public sealed class Permissions : IDisposable
 {
@@ -62,7 +73,7 @@ public sealed class Permissions : IDisposable
     private J _all = J.Obj();
 
     public event Action? Changed;
-    /// <summary>The file was there and was not one Beetle wrote: everything is off, and the page says so.</summary>
+    /// <summary>The file was there and was not one Beetle wrote: all that was chosen is gone, and the page says so.</summary>
     public bool WasTampered { get; private set; }
 
     public Permissions(Places places, ISeal seal)
@@ -108,7 +119,7 @@ public sealed class Permissions : IDisposable
 
     private static string KeyOf(Who s) => s.Uuid.OrNull() ?? s.Id;
 
-    /// <summary>What was allowed, or null when it was not. A silicon made again under the same id is another one: its uuid differs.</summary>
+    /// <summary>What was allowed, or null when it was denied or nothing was chosen. A silicon made again under the same id is another one: its uuid differs.</summary>
     public Grant? For(Who silicon, string part)
     {
         lock (_lock)
@@ -121,6 +132,12 @@ public sealed class Permissions : IDisposable
     /// <summary>The same, whatever the main switch says: what the page shows.</summary>
     public Grant? Chosen(Who silicon, string part) { lock (_lock) return Grant.From(_all["silicons"][KeyOf(silicon)]["parts"][part]); }
 
+    /// <summary>Denied on this PC. Only this PC takes that back.</summary>
+    public bool Denied(Who silicon, string part) { lock (_lock) return Denies(_all["silicons"][KeyOf(silicon)]["parts"][part]); }
+    private static bool Denies(J part) => part.S("level") == Choices.Deny;
+    private static J OnlyDenied(J parts) => J.Obj(parts.Fields.Where(p => Denies(p.Value)));
+
+    /// <summary>All that was allowed.</summary>
     public List<(Who Silicon, Dictionary<string, Grant> Parts)> All()
     {
         lock (_lock)
@@ -131,22 +148,29 @@ public sealed class Permissions : IDisposable
     public bool Any => All().Count > 0;
 
     /// <summary>Only ever called from Beetle's own window, by a person's press there.</summary>
-    public void Allow(Who silicon, string part, Grant grant) => Change(a =>
+    public void Allow(Who silicon, string part, Grant grant) => Put(silicon, part, grant.Json);
+    public void Deny(Who silicon, string part) => Put(silicon, part, J.Obj(("level", Choices.Deny)));
+
+    private void Put(Who silicon, string part, J what) => Change(a =>
     {
         var key = KeyOf(silicon);
         var s = a["silicons"][key];
-        if (s.S("id") != silicon.Id) s = J.Obj();
-        s = J.Obj(("id", silicon.Id), ("who", silicon.Json), ("parts", s["parts"].With(part, grant.Json)));
+        if (s.S("id") != silicon.Id) s = J.Obj(("parts", OnlyDenied(s["parts"])));
+        s = J.Obj(("id", silicon.Id), ("who", silicon.Json), ("parts", s["parts"].With(part, what)));
         return a.With("silicons", a["silicons"].With(key, s));
     });
 
+    /// <summary>As if nothing had been chosen: it asks the first time.</summary>
     public void Take(Who silicon, string part) => Change(a =>
     {
         var key = KeyOf(silicon);
         return a["silicons"][key].IsObject ? a.With("silicons", a["silicons"].With(key, a["silicons"][key].With("parts", a["silicons"][key]["parts"].With(part, null)))) : a;
     });
 
-    public void TakeAll() => Change(a => a.With("silicons", null));
+    /// <summary>All that was allowed goes. What was denied stays so.</summary>
+    public void TakeAll() => Change(a => a.With("silicons", J.Obj(a["silicons"].Fields.Select(s => KeyValuePair.Create(s.Key, s.Value.With("parts", OnlyDenied(s.Value["parts"])))).Where(s => s.Value["parts"].Fields.Count > 0))));
+    /// <summary>For whoever is next at this PC.</summary>
+    public void Forget() => Change(a => a.With("silicons", null));
 
     public void Dispose() => _held?.Dispose();
 }

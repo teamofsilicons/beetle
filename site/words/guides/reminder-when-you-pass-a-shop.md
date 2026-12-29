@@ -16,7 +16,7 @@ You didn’t say which shop, and you don’t have to. It looks for that kind of 
 
 1. [Get Beetle on your phone](/get) and sign in.
 
-2. Send the sentence above. Your silicon asks to use your location, with a reason. Allow it, for that silicon.
+2. Send the sentence above. Your phone asks whether your silicon may use your location, and says why. Choose **Always allow**, **Ask each time** or **Deny**, for that silicon.
 
 3. Go for a walk. When you are within about 400 metres, your phone tells you. It won’t say it again for three hours, so a street full of florists is not a problem.
 
@@ -42,4 +42,4 @@ On an iPhone, iOS keeps an eye on 20 places at a time for each app, and Beetle p
 
 ## And your location?
 
-It stays off until you allow it, one silicon at a time. **Devices**, in your account menu, shows who may use it, and turns it off for everyone at once.
+Nobody sees it until you choose, one silicon at a time. With **Ask each time**, your phone asks you before each look. **Devices**, in your account menu, shows what you chose, and turns it off for everyone at once.

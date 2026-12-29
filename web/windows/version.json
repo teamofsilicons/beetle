@@ -1,9 +1,9 @@
 {
-  "versionName": "1.1.2",
-  "versionCode": 4,
-  "url": "Beetle-Setup-1.1.2-x64.exe",
-  "sha256": "23c5592295ffc064fff688715ad1ea1dfc3820fc8c605df4ce42b9ced9976262",
-  "size": 74675277,
+  "versionName": "1.2.0",
+  "versionCode": 5,
+  "url": "Beetle-Setup-1.2.0-x64.exe",
+  "sha256": "39f43a85a1fb028c6415835ccc5ead7ede1fc02979245c8abf4f238fb999e65c",
+  "size": 74722960,
   "minOS": "10.0.19041",
   "arch": "x64"
 }

@@ -288,7 +288,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
             Beetle.calls.offerCame(CallOffer(b["offer"]), here: true)
             center.removeDeliveredNotifications(withIdentifiers: [n.id])
             return []
-        case "access", "setup", "phone", "computer":
+        case "access", "setup", "phone", "computer", "permit":
             // With Beetle open, what a silicon asks to use (or to turn on) shows over the page (PhoneHost); and a
             // push that says only "something" (the extension could not read what) is read here,
             // and shown as what it is.
@@ -320,13 +320,17 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         let item = NotifyKit.item(b)
         guard Beetle.repo.signedIn else { return }
         // What these open, or ask, is in the main window.
-        if [UNNotificationDefaultActionIdentifier, NotifyKit.Action.allow, NotifyKit.Action.take, NotifyKit.Action.set].contains(n.action) { Windows.bring() }
+        if [UNNotificationDefaultActionIdentifier, NotifyKit.Action.allow, NotifyKit.Action.take, NotifyKit.Action.set].contains(n.action) || b.b("opens") && n.action.hasPrefix(NotifyKit.Action.permit) { Windows.bring() }
         switch n.action {
         case UNNotificationDefaultActionIdentifier:
             switch b.type {
             case "message": if let key { Links.open(Links.chat(key)) }
             case "ask", "alarm", "widget": if let item { Beetle.phone.offer = item } else if let key { Links.open(Links.chat(key)) }
             case "photo": if let item { Beetle.phone.camera = item }
+            case "permit":
+                // Asked over the page, unless it was answered meanwhile.
+                if let item { Beetle.phone.ask(item) }
+                Task { await Beetle.phone.sync() }
             case "computer": Computers.shared.look(at: b.so("ask"))
             // Not taken by the tap: it is asked over the page, with who it is with.
             case "call.offer": await Beetle.calls.askOffers()
@@ -384,6 +388,14 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
             if let ringid = b["offer"].so("ringid") { Beetle.calls.notHere(ringid) }
         case NotifyKit.Action.later:
             _ = await Beetle.phone.answerRequest(id, "later", parts: b.strings("caps"))
+        case let a where a.hasPrefix(NotifyKit.Action.permit):
+            let answer = String(a.dropFirst(NotifyKit.Action.permit.count))
+            if b.type == "access" { await Beetle.phone.answered(request: id, answer, parts: b.strings("caps")) }
+            else if let item {
+                let here = Beetle.foreground || (b.b("opens") && PhoneWords.isYes(answer))
+                // Not waited for while iOS asks its own question: iOS wants to hear soon that this was taken.
+                if here { Task { await Beetle.phone.answer(permit: item, answer) } } else { await Beetle.phone.answer(permit: item, answer, here: false) }
+            }
         default:
             guard n.action.hasPrefix(NotifyKit.Action.choice), let i = Int(n.action.dropFirst(NotifyKit.Action.choice.count)) else { return }
             let options = b.strings("options")

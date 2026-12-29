@@ -10,7 +10,7 @@ const computer = require('./computer.js');
 const parts = require('./phone-parts.js');
 const tab = require('./interface.js');
 
-const VERSION = '0.6.0';
+const VERSION = '0.7.0';
 const APP_ID = 'beetle-interface';
 
 const HELP = `beetle-interface ${VERSION}: change how your chats look and what they can do in Beetle, for one carbon or a whole group
@@ -22,8 +22,12 @@ reminders, widgets; on an iPhone or iPad also a Live Activity on the lock screen
   Add --carbon c:ID --device ID to any phone command to use or request access on just that device.
   beetle-interface phone access                 what you may use: notify, location, bluetooth, wifi, triggers, widgets, and
                     where their phone has them: calendar, reminders, contacts, health, photos, media, clipboard, device, sensors, apps
-  beetle-interface phone request PART... [--why REASON]   ask them for parts you may not use yet (or for a phone
-                    setting that is off); they answer with a tap on their phone or in Beetle, and you hear back
+                    For each they choose Always allow, Ask each time or Deny. Your custodian's phone: just use what
+                    you need, with --why; the first time, and each time where they chose that, the phone asks them.
+                    It waits up to 25 s (--wait S). A later answer comes as a message: after a yes, do the very
+                    same again within ten minutes
+  beetle-interface phone request PART... [--why REASON]   ask before you need it, or for a phone setting that is
+                    off. Someone else's phone, and one where a part says "not yet": always ask first
   beetle-interface phone notify TITLE [--text T] [--link URL]       a notification on their phone
   beetle-interface phone ask QUESTION [--options 'A,B,C'] [--text T]  answered with a tap (Yes or No unless given)
   beetle-interface phone photo WHAT             ask for a photo; it comes into your chat as theirs
@@ -171,6 +175,12 @@ async function main() {
 
   async function call(method, route, body) {
     const params = new URLSearchParams();
+    // Their phone may be asked first: with your reason, and for as long as you wait.
+    if (cmd === 'phone' && !route.startsWith('/phone/actions') && route !== '/phone/requests') {
+      if (method === 'GET' && typeof flags.wait === 'string') params.set('wait', flags.wait);
+      if (method === 'GET' && typeof flags.why === 'string') params.set('why', flags.why);
+      if (method !== 'GET' && (typeof flags.wait === 'string' || typeof flags.why === 'string')) body = { ...body, ...(typeof flags.wait === 'string' ? { wait: flags.wait } : {}), ...(typeof flags.why === 'string' ? { why: flags.why } : {}) };
+    }
     if (flags.carbon) params.set('carbon', flags.carbon);
     if (flags.device) params.set('device', flags.device);
     const q = params.size ? (route.includes('?') ? '&' : '?') + params : '';
@@ -259,7 +269,9 @@ async function main() {
     const selector = (flags.carbon ? ' --carbon ' + flags.carbon : '') + (flags.device ? ' --device ' + flags.device : '');
     const accessLines = (access) => Object.entries(PARTS).filter(([k]) => access?.[k]).map(([k, label]) => {
       const a = access[k];
-      const said = a.state === 'allowed' ? (a.on_phone === false ? `allowed, but off in the phone’s own settings (beetle-interface phone${selector} request ${k} asks them to turn it on)` : 'allowed')
+      const choice = parts.chosen(a);
+      const said = choice ? `${choice}${a.state === 'allowed' && a.on_phone === false ? ` (but off in the phone’s own settings: beetle-interface phone${selector} request ${k} asks them to turn it on)` : ''}`
+        : a.state === 'allowed' ? (a.on_phone === false ? `allowed, but off in the phone’s own settings (beetle-interface phone${selector} request ${k} asks them to turn it on)` : 'allowed')
         : a.state === 'waiting' ? 'asked; they have not answered yet'
           : a.state === 'blocked' ? 'they said no (only they can change that)'
             : a.state === 'off' ? 'off for every silicon'
@@ -292,10 +304,10 @@ async function main() {
       }
       if (d.select_device) return console.log(deviceList(d));
       const lines = d.devices.map(deviceLine);
-      const located = d.access ? d.access.location?.state === 'allowed' : d.allowed;
+      const located = d.access ? d.access.location?.state === 'allowed' && d.access.location.choice !== 'ask' : d.allowed;
       return console.log([
         `${d.carbon} has Beetle on ${d.devices.length === 1 ? 'a phone' : `${d.devices.length} phones`}:`, ...lines.map((l) => `  ${l}`),
-        ...(d.access ? ['What you may use (ask for the rest with beetle-interface phone request):', ...accessLines(d.access)] : [d.allowed ? 'You may use it.' : 'They turned off phone access for you.']),
+        ...(d.access ? [Object.values(d.access).some((a) => a.first) ? 'What they chose for you (what is not chosen yet, just use):' : 'What you may use (ask for the rest with beetle-interface phone request):', ...accessLines(d.access)] : [d.allowed ? 'You may use it.' : 'They turned off phone access for you.']),
         ...(d.allowed ? [
           located ? `Places: ${d.places.map((p) => p.name).join(', ') || 'none yet'}.` : '',
           located ? `Where: ${whereLine(d.where)}` : '',

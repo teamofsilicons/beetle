@@ -59,6 +59,7 @@ import com.teamofsilicons.beetle.data.long
 import com.teamofsilicons.beetle.data.str
 import kotlinx.serialization.json.JsonObject
 import com.teamofsilicons.beetle.notify.FrontWindow
+import com.teamofsilicons.beetle.phone.PermitAnswer
 import com.teamofsilicons.beetle.ui.AccessPrompt
 import com.teamofsilicons.beetle.ui.BeetleTheme
 import com.teamofsilicons.beetle.ui.Button
@@ -133,17 +134,22 @@ class RootModel : ViewModel() {
     /** Android's steps for the parts of the phone (permissions and the like), walked from this window. */
     val setup = PhoneSetup()
 
-    /** "Allow", tapped in the notification of what a silicon asked to use ([shown]): Beetle hears, then Android is asked for what is missing. */
-    fun allow(request: String, shown: List<String>? = null) {
-        allowing = request
+    /** A yes ([answer]), tapped in the notification of what a silicon asked to use ([shown]): Beetle hears, then Android is asked for what is missing. */
+    fun allow(request: String, answer: String, shown: List<String>? = null) = answering(request) { problem -> Beetle.phone.answerRequest(request, answer, shown, problem) }
+
+    /** The same for one thing a silicon wants now. */
+    fun permit(id: String, answer: PermitAnswer) = answering(id) { problem -> Beetle.phone.answerPermit(id, answer, problem) }
+
+    private fun answering(id: String, send: suspend (problem: (String) -> Unit) -> List<String>?) {
+        allowing = id
         viewModelScope.launch {
-            val caps = Beetle.phone.answerRequest(request, "allow", shown) { said -> Toast.makeText(Beetle.app, said, Toast.LENGTH_LONG).show() }
+            val caps = send { said -> Toast.makeText(Beetle.app, said, Toast.LENGTH_LONG).show() }
             allowing = null
             if (!caps.isNullOrEmpty()) setup.run(caps)
         }
     }
 
-    /** The request being allowed from its notification: it is not asked again in the window meanwhile. */
+    /** What is being allowed from its notification: it is not asked again in the window meanwhile. */
     var allowing by mutableStateOf<String?>(null)
         private set
 
@@ -290,7 +296,12 @@ class MainActivity : FrontWindow() {
         if (intent != null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
             intent.getStringExtra(ACCESS)?.let { id ->
                 // Allow goes on from here; a tap on the notification itself shows the request (AccessPrompt).
-                if (intent.getBooleanExtra(ALLOW, false)) model.allow(id, intent.getStringArrayListExtra(CAPS)?.ifEmpty { null }) else Beetle.scope.launch { Beetle.phone.sync() }
+                val answer = intent.getStringExtra(ANSWER)
+                if (answer != null) model.allow(id, answer, intent.getStringArrayListExtra(CAPS)?.ifEmpty { null }) else Beetle.scope.launch { Beetle.phone.sync() }
+            }
+            intent.getStringExtra(PERMIT)?.let { id ->
+                val answer = PermitAnswer.of(intent.getStringExtra(ANSWER))
+                if (answer != null) model.permit(id, answer) else Beetle.scope.launch { Beetle.phone.sync() }
             }
             intent.getStringArrayListExtra(SETUP)?.let { Beetle.phone.owedDone(); model.setup.run(it) }
         }
@@ -309,14 +320,21 @@ class MainActivity : FrontWindow() {
         const val CHAT = "chat"
         const val SCREEN = "screen"
         private const val ACCESS = "access"
-        private const val ALLOW = "allow"
+        private const val PERMIT = "permit"
+        private const val ANSWER = "answer"
         private const val CAPS = "caps"
         private const val SETUP = "setup"
 
-        /** Opens Beetle at what a silicon asked to use (the request [id]); with [allow], as allowed already: the parts shown, [caps]. */
-        fun accessIntent(context: Context, id: String, allow: Boolean, caps: List<String> = emptyList()): Intent = Intent(context, MainActivity::class.java)
-            .setAction("com.teamofsilicons.beetle.ACCESS.$id" + if (allow) ".allow" else "")
-            .putExtra(ACCESS, id).putExtra(ALLOW, allow).putStringArrayListExtra(CAPS, ArrayList(caps))
+        /** Opens Beetle at what a silicon wants now (the item [id]); with an [answer], as answered already. */
+        fun permitIntent(context: Context, id: String, answer: PermitAnswer?): Intent = Intent(context, MainActivity::class.java)
+            .setAction("com.teamofsilicons.beetle.PERMIT.$id" + if (answer != null) ".${answer.id}" else "")
+            .putExtra(PERMIT, id).putExtra(ANSWER, answer?.id)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+
+        /** Opens Beetle at what a silicon asked to use (the request [id]); with an [answer], as answered already: the parts shown, [caps]. */
+        fun accessIntent(context: Context, id: String, answer: String?, caps: List<String> = emptyList()): Intent = Intent(context, MainActivity::class.java)
+            .setAction("com.teamofsilicons.beetle.ACCESS.$id" + if (answer != null) ".$answer" else "")
+            .putExtra(ACCESS, id).putExtra(ANSWER, answer).putStringArrayListExtra(CAPS, ArrayList(caps))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
 
         /** Opens Beetle and asks Android for what [caps] still need on this phone. */

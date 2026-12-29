@@ -11,8 +11,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -20,6 +23,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -32,13 +36,22 @@ import androidx.compose.ui.unit.sp
 import com.teamofsilicons.beetle.Beetle
 import com.teamofsilicons.beetle.notify.InFront
 import com.teamofsilicons.beetle.data.Who
+import com.teamofsilicons.beetle.phone.ALWAYS
+import com.teamofsilicons.beetle.phone.DENY
+import com.teamofsilicons.beetle.phone.EACH
+import com.teamofsilicons.beetle.phone.PermitAnswer
 import com.teamofsilicons.beetle.phone.asks
 import com.teamofsilicons.beetle.phone.capWords
+import com.teamofsilicons.beetle.phone.choiceShown
+import com.teamofsilicons.beetle.phone.choiceWords
+import com.teamofsilicons.beetle.phone.choicesFor
 import com.teamofsilicons.beetle.phone.limits
 import com.teamofsilicons.beetle.phone.lacking
 import com.teamofsilicons.beetle.phone.markShown
 import com.teamofsilicons.beetle.phone.modeWords
 import com.teamofsilicons.beetle.phone.ordered
+import com.teamofsilicons.beetle.phone.permitAnswers
+import com.teamofsilicons.beetle.phone.requestAnswers
 import kotlinx.coroutines.launch
 
 // Who may use what, as the carbon sees it: what a silicon asks for (a sheet over whatever is open),
@@ -69,9 +82,9 @@ fun capIcon(cap: String): String = when (cap) {
 }
 
 /**
- * What a silicon asks to use, one request at a time, oldest first. Allow tells Beetle, then
+ * What a silicon wants now and what it asks to use, one at a time, oldest first. A yes tells Beetle, then
  * [setup] asks Android for what those parts still need on this phone. Swiped away is "Not now".
- * [answering] is a request already answered from its notification, on its way to Beetle.
+ * [answering] is one already answered from its notification, on its way to Beetle.
  */
 @Composable
 fun AccessPrompt(setup: PhoneSetup, answering: String? = null) {
@@ -81,6 +94,8 @@ fun AccessPrompt(setup: PhoneSetup, answering: String? = null) {
     val aside = remember { mutableStateListOf<String>() }
     // One thing at a time: the next request waits for Android's questions about the last.
     if (setup.running || setup.asking != null) return
+    // A silicon is waiting for this one right now.
+    if (PermitPrompt(setup, answering)) return
     val q = state.requests.firstOrNull { it.id !in aside && it.id != answering }
     if (q == null) { if (!CommandPrompt() && !ActionPrompt()) OwedPrompt(setup); return }
     val busy = remember(q.id) { mutableStateOf(false) }
@@ -90,9 +105,10 @@ fun AccessPrompt(setup: PhoneSetup, answering: String? = null) {
 
     fun answer(a: String) {
         if (busy.value) { aside += q.id; return }
-        if (a == "allow") busy.value = true else aside += q.id
+        val yes = a == "allow" || PermitAnswer.of(a)?.yes == true
+        if (yes) busy.value = true else aside += q.id
         Beetle.scope.launch {
-            val caps = Beetle.phone.answerRequest(q.id, a, q.caps) { said -> if (a == "allow") Toast.makeText(context, said, Toast.LENGTH_LONG).show() }
+            val caps = Beetle.phone.answerRequest(q.id, a, q.caps) { said -> if (yes) Toast.makeText(context, said, Toast.LENGTH_LONG).show() }
             busy.value = false
             if (!caps.isNullOrEmpty()) setup.run(caps)
         }
@@ -114,7 +130,12 @@ fun AccessPrompt(setup: PhoneSetup, answering: String? = null) {
             // Some parts of a computer can only be allowed at it: an Allow here would do nothing.
             val there = q.caps.isNotEmpty() && q.caps.all { it in q.onlyThere }
             if (there) Text("Open Beetle on ${q.source?.name?.ifBlank { null } ?: "that computer"} to allow it.", style = Type.body.copy(color = Ui.secondary), textAlign = TextAlign.Center, modifier = Modifier.padding(bottom = 12.dp))
-            else Button("Allow", { answer("allow") }, Modifier.fillMaxWidth(), look = Look.Accent, big = true, busy = busy.value)
+            else if (!state.choosing) Button("Allow", { answer("allow") }, Modifier.fillMaxWidth(), look = Look.Accent, big = true, busy = busy.value)
+            if (state.choosing) {
+                Answers(requestAnswers(q.caps).filter { !it.yes || !there }, busy.value) { answer(it.id) }
+                if (there) Button("Not now", { answer("later") }, Modifier.fillMaxWidth(), look = Look.Ghost)
+                return@Column
+            }
             Spacer(Modifier.height(6.dp))
             Button("Not now", { answer("later") }, Modifier.fillMaxWidth(), look = Look.Ghost)
             Text(
@@ -123,6 +144,56 @@ fun AccessPrompt(setup: PhoneSetup, answering: String? = null) {
             )
         }
     }
+}
+
+/** The buttons under what a silicon wants, the first of them the plain yes. */
+@Composable
+private fun Answers(answers: List<PermitAnswer>, busy: Boolean, onPick: (PermitAnswer) -> Unit) {
+    var picked by remember { mutableStateOf<PermitAnswer?>(null) }
+    answers.forEachIndexed { i, a ->
+        if (i > 0) Spacer(Modifier.height(6.dp))
+        Button(
+            a.words, { picked = a; onPick(a) }, Modifier.fillMaxWidth(), big = i == 0 && a.yes, enabled = !busy || picked == a, busy = busy && picked == a,
+            look = if (!a.yes) Look.Ghost else if (i == 0) Look.Accent else Look.Secondary,
+        )
+    }
+}
+
+/**
+ * One thing a silicon wants to do with this phone now: what exactly, why, and the answer. The first time the
+ * answer is the choice for all that comes. Put away, it waits, and shows again when Beetle is next started.
+ */
+@Composable
+private fun PermitPrompt(setup: PhoneSetup, answering: String?): Boolean {
+    val context = LocalContext.current
+    val permits by Beetle.phone.permits.collectAsState()
+    val aside = remember { mutableStateListOf<String>() }
+    val p = permits.firstOrNull { it.id !in aside && it.id != answering } ?: return false
+    var busy by remember(p.id) { mutableStateOf(false) }
+    val who = p.silicon ?: Who(id = p.handle.orEmpty(), name = p.handle ?: "Your silicon", kind = "silicon")
+    InFront(p.id) { if (it) Beetle.notifier.cancelPermit(p.id) }
+    Sheet({ if (!busy) aside += p.id }, about = p.id) {
+        // A long one scrolls: all of it can be read, and the buttons reached.
+        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Avatar(who, size = 56.dp)
+            Spacer(Modifier.height(16.dp))
+            Text(p.title.ifBlank { asks(who.label, listOfNotNull(p.part), "") }, style = Type.heading, textAlign = TextAlign.Center)
+            if (p.text.isNotBlank()) {
+                Spacer(Modifier.height(10.dp))
+                Text(p.text, style = Type.body.copy(color = Ui.secondary), textAlign = TextAlign.Center)
+            }
+            Spacer(Modifier.height(20.dp))
+            Answers(permitAnswers(p.part, p.choice), busy) { a ->
+                busy = true
+                Beetle.scope.launch {
+                    val caps = Beetle.phone.answerPermit(p.id, a) { said -> Toast.makeText(context, said, Toast.LENGTH_LONG).show() }
+                    busy = false
+                    if (!caps.isNullOrEmpty()) setup.run(caps)
+                }
+            }
+        }
+    }
+    return true
 }
 
 /** A command on one of their computers that waits for a yes, where that computer lets this phone give it. Put away, it waits on the computer and under Devices. */
@@ -158,6 +229,44 @@ private fun OwedPrompt(setup: PhoneSetup) {
     )
 }
 
+/**
+ * The choice for one silicon and one part, as a menu. What can't be chosen from here ([may] leaves it out) says
+ * where it can: on [there], the computer.
+ */
+@Composable
+fun ChoiceMenu(cap: String, picked: String?, may: List<String> = choicesFor(cap), there: String? = null, onPick: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    // Free in some folders is a computer's own extra.
+    val shown = choicesFor(cap).let { if (there != null && cap in setOf("terminal", "files")) listOf(ALWAYS, "folders", EACH, DENY) else it }
+    Box {
+        Row(
+            Modifier.clip(Shapes.control).background(Ui.muted).clickable { open = true }.padding(start = 10.dp, end = 8.dp, top = 7.dp, bottom = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val ink = when (picked) { ALWAYS, "folders" -> Ui.accent; DENY -> Ui.danger; EACH -> Ui.ink; else -> Ui.textMuted }
+            Text(choiceWords(picked), style = Type.small.copy(color = ink, fontSize = 13.sp, fontWeight = FontWeight(500)), maxLines = 1)
+            Spacer(Modifier.width(4.dp))
+            PhIcon(Ph.CaretDown, size = 12.dp, tint = Ui.textMuted)
+        }
+        DropdownMenu(open, { open = false }, containerColor = Ui.background) {
+            shown.forEach { c ->
+                val can = c in may
+                DropdownMenuItem(
+                    text = {
+                        Column {
+                            Text(choiceWords(c), style = Type.body.copy(color = if (can || c == picked) Ui.ink else Ui.textMuted))
+                            if (!can && c != picked) Text("Choose this on ${there ?: "that computer"}", style = Type.tiny)
+                        }
+                    },
+                    trailingIcon = if (c == picked) ({ PhIcon(Ph.Check, size = 18.dp, tint = Ui.accent) }) else null,
+                    enabled = can || c == picked,
+                    onClick = { open = false; if (c != picked) onPick(c) },
+                )
+            }
+        }
+    }
+}
+
 private val MODES = listOf("list" to "Allow list", "all" to "Everyone", "off" to "Off")
 private val MARKS = listOf("yes" to "Allowed", "ask" to "Ask", "no" to "Blocked")
 
@@ -173,11 +282,12 @@ fun CapSheet(id: String, setup: PhoneSetup, onDismiss: () -> Unit) {
         if (cap.about.isNotBlank()) Text(cap.about, style = Type.small, modifier = Modifier.padding(horizontal = 20.dp))
         limits(cap.id)?.let { Text(it, style = Type.small.copy(color = Ui.textMuted), modifier = Modifier.padding(horizontal = 20.dp).padding(top = 4.dp)) }
         if (cap.id == "photos") PhotosRow()
-        Segmented(MODES, cap.mode, Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp), stretch = true) { mode ->
+        if (state.choosing && cap.mode != "off") Spacer(Modifier.height(10.dp))
+        else Segmented(MODES.filter { !state.choosing || it.first != "all" }, cap.mode, Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp), stretch = true) { mode ->
             Beetle.scope.launch { Beetle.phone.setMode(cap.id, mode) }
             if (mode == "all") setup.run(listOf(cap.id))
         }
-        Text(modeWords(cap.mode), style = Type.small.copy(color = Ui.textMuted), modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 10.dp))
+        if (!state.choosing || cap.mode == "off") Text(modeWords(cap.mode), style = Type.small.copy(color = Ui.textMuted), modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 10.dp))
         if (cap.mode != "off") Column(Modifier.fillMaxWidth().heightIn(max = 380.dp).verticalScroll(rememberScrollState())) {
             state.silicons.forEachIndexed { i, s ->
                 val mark = s.access[cap.id] ?: "ask"
@@ -185,8 +295,12 @@ fun CapSheet(id: String, setup: PhoneSetup, onDismiss: () -> Unit) {
                     s.name.ifBlank { s.handle }, modifier = Modifier.padding(horizontal = 6.dp),
                     leading = { Avatar(s.who, size = 34.dp) }, divider = i < state.silicons.size - 1,
                     trailing = {
+                        if (state.choosing) ChoiceMenu(cap.id, choiceShown(cap.mode, s.choices?.get(cap.id))) { v ->
+                            Beetle.scope.launch { Beetle.phone.setChoice(s.handle, cap.id, v) }
+                            if (v != DENY) setup.run(listOf(cap.id))
+                        }
                         // Open to everyone, a silicon is in unless it is blocked: asking first means nothing then.
-                        Segmented(if (cap.mode == "all") MARKS.filter { it.first != "ask" } else MARKS, markShown(cap.mode, mark)) { v ->
+                        else Segmented(if (cap.mode == "all") MARKS.filter { it.first != "ask" } else MARKS, markShown(cap.mode, mark)) { v ->
                             Beetle.scope.launch { Beetle.phone.setAccess(s.handle, cap.id, v) }
                             if (v == "yes") setup.run(listOf(cap.id))
                         }
@@ -198,7 +312,7 @@ fun CapSheet(id: String, setup: PhoneSetup, onDismiss: () -> Unit) {
 }
 
 /**
- * One silicon: each part of the phone as allowed, asking first, or blocked. In a window that can't
+ * One silicon: the choice for each part of this phone (from an older Beetle: allowed, asking first, or blocked). In a window that can't
  * ask Android ([setup] is null), Beetle sends the phone a notice for what is still off.
  */
 @Composable
@@ -206,21 +320,25 @@ fun SiliconAccessSheet(handle: String, setup: PhoneSetup?, onDismiss: () -> Unit
     val state by Beetle.phone.state.collectAsState()
     val s = state.silicons.firstOrNull { it.handle == handle } ?: return
     Sheet(onDismiss, title = "On your devices") {
-        state.caps.forEachIndexed { i, cap ->
+        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) { state.caps.forEachIndexed { i, cap ->
             val mark = s.access[cap.id] ?: "ask"
             ListRow(
                 cap.label, modifier = Modifier.padding(horizontal = 6.dp),
-                detail = when (cap.mode) { "off" -> "Off for everyone"; "all" -> "Open to everyone"; else -> null },
+                detail = when (cap.mode) { "off" -> "Off for everyone"; "all" -> if (state.choosing) null else "Open to everyone"; else -> null },
                 icon = capIcon(cap.id), divider = i < state.caps.size - 1,
                 trailing = {
+                    if (state.choosing) ChoiceMenu(cap.id, choiceShown(cap.mode, s.choices?.get(cap.id))) { v ->
+                        Beetle.scope.launch { Beetle.phone.setChoice(s.handle, cap.id, v, here = setup != null) }
+                        if (v != DENY && cap.mode != "off") setup?.run(listOf(cap.id))
+                    }
                     // Open to everyone, it is in unless blocked: "Ask" is no choice there, and unmarked reads Allowed.
-                    Segmented(if (cap.mode == "all") MARKS.filter { it.first != "ask" } else MARKS, markShown(cap.mode, mark)) { v ->
+                    else Segmented(if (cap.mode == "all") MARKS.filter { it.first != "ask" } else MARKS, markShown(cap.mode, mark)) { v ->
                         Beetle.scope.launch { Beetle.phone.setAccess(s.handle, cap.id, v, here = setup != null) }
                         if (v == "yes" && cap.mode != "off") setup?.run(listOf(cap.id))
                     }
                 },
             )
-        }
+        } }
     }
 }
 

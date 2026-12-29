@@ -102,6 +102,7 @@ export async function createComputer({ url, folder, name = 'MacBook Pro', platfo
     Object.assign(x.news, more);
     if (x.sending || x.dropped) return x.sending;
     x.sending = (async () => {
+      await null;                        // with nothing to say it is over at once: not before `sending` is set, or that stays
       while (!x.dropped && !closed) {
         const news = x.news;
         x.news = {};

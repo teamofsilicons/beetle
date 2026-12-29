@@ -8,6 +8,7 @@ on:
       - apps/macos/**
       - apps/ios/Shared/**
       - apps/ios/Beetle/Features/Chat/**
+      - apps/ios/Beetle/Features/Open/OpenLinks.swift
       - apps/ios/Resources/**
       - web/vendor/emoji/emoji.json
       - '!**/README.md'
@@ -16,6 +17,7 @@ on:
       - apps/macos/**
       - apps/ios/Shared/**
       - apps/ios/Beetle/Features/Chat/**
+      - apps/ios/Beetle/Features/Open/OpenLinks.swift
       - apps/ios/Resources/**
       - web/vendor/emoji/emoji.json
       - '!**/README.md'

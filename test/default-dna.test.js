@@ -263,6 +263,37 @@ test('new files ship: they are the default, and silicons made before anything wa
   assert.equal(file('zipped', 'prompts/silicon.md'), 'From the zip.\n');
 });
 
+// The release that brought prompts/how-to-use-beetle.md, a file no silicon had before.
+test('a new file reaches new silicons, and those whose list nobody changed', async () => {
+  const GUIDE = 'prompts/how-to-use-beetle.md';
+  const [withIt, words] = [fs.readFileSync(ships('classic.silicon'), 'utf8'), shipped(GUIDE)];
+  const lists = compose.isisOf(withIt).map((i) => [i.name, i.dna]);
+  assert.deepEqual(lists.filter(([, dna]) => dna.includes(GUIDE)).map(([name]) => name), ['intuit']);
+  fs.writeFileSync(ships('classic.silicon'), compose.withMinds(withIt, { intuit: { dna: lists[0][1].filter((e) => e !== GUIDE) } }));
+  fs.rmSync(ships(GUIDE));
+  for (const h of ['former', 'tuned', 'writer']) assert.equal((await make(h)).error, undefined);
+  for (const h of ['former', 'tuned']) assert.equal(fs.existsSync(where(h, GUIDE)), false);
+  assert.equal((await call('POST', '/api/silicons/former/deploy', {})).ok, true);
+  const own = [...records.spec('tuned').isis[0].dna, 'memories/creativity-algo.md'];
+  await call('PATCH', '/api/silicons/tuned/minds', { dna: { intuit: own } });
+  fs.writeFileSync(where('writer', GUIDE), 'My own guide.');
+
+  fs.writeFileSync(ships('classic.silicon'), withIt);
+  fs.writeFileSync(ships(GUIDE), words);
+  assert.equal((await call('POST', '/api/defaults/silicons', {})).failed, 0);
+  assert.deepEqual([file('former', GUIDE), records.spec('former').isis.map((i) => i.dna)], [words, lists.map(([, dna]) => dna)]);
+  assert.deepEqual([records.spec('tuned').isis[0].dna, fs.existsSync(where('tuned', GUIDE)), listIn('tuned', 'intuit').dna.includes(GUIDE)], [own, false, false], 'a list of its own stays');
+  assert.equal(file('writer', GUIDE), 'My own guide.', 'and so does a file of its own with that name');
+
+  // What intuit is told, put together by the runtime itself.
+  const PROMPT = 'import sys; sys.path.insert(0, sys.argv[1]); from silicon import runtime; s = runtime.Silicon(sys.argv[2], dry=True); print(s.dna(s.isis["intuit"]))';
+  const told = (h) => execFileSync(config.python, ['-c', PROMPT, config.interpreter, where(h, `${h}.silicon`)], { cwd: path.dirname(where(h, 'x')), encoding: 'utf8' });
+  assert.equal((await make('guided')).error, undefined);
+  assert.equal(file('guided', GUIDE), words);
+  for (const h of ['guided', 'former']) assert.equal(told(h).split(words.trim()).length, 2, `${h} is told it once`);
+  assert.equal(told('tuned').includes(words.trim()), false);
+});
+
 // The release of 25 December 2026: every list used to run prompts/members.sh, which no longer ships.
 test('a command that no longer ships leaves the lists nobody changed, and no list runs a file that is gone', async () => {
   const RUNS = '! sh prompts/members.sh 2>/dev/null || echo "Team directory: not available on this device (iam is not set up)."';

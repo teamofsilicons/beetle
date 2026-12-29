@@ -1,6 +1,6 @@
 # Beetle for iPhone and iPad
 
-Last updated: 2026-12-26
+Last updated: 2026-12-30
 
 ## What this is
 
@@ -24,6 +24,17 @@ phone they allowed. It talks to Beetle's server only. Calls carry sound and vide
 3. `Shared/Core/Api.swift` sends each request to Beetle with that session. `Repo.swift` holds what is not one chat, and stays up to date through a live stream.
 4. A message is kept on the phone until Beetle has it (`Shared/Core/Drafts.swift`), so it goes out once, also after a break in the connection.
 5. A push carries no words. It says which chat, and `NotifyService` asks Beetle for the message.
+
+### What silicons may do with the phone
+
+- In Phone tools, each part (calendar, location…) has one menu for each silicon: **Always allow**, **Ask each time**, **Deny**. Notifications have no Ask each time.
+- Until something is chosen, the first thing a silicon wants brings up that choice. With Ask each time, the answers are Allow, Don't allow and Always allow.
+- With Beetle open this is a sheet, else a notification with the same buttons. From the lock screen, a yes takes the phone unlocked; a no does not. Swiping the sheet away refuses only that one thing.
+- After a yes, Beetle asks iOS for the part itself if it has to, or opens its page in Settings if iOS was told no before. What the silicon wanted waits for that. If the part stays off, the silicon is told so.
+- A computer's page shows what was chosen there. Only Deny can be chosen from the phone; the rest is chosen on the computer.
+- With an older Beetle server that knows no choices, the app shows the lists it had before.
+
+The code is in `Beetle/Features/Phone`; the words and buttons are in `Shared/Notify`.
 
 ## Run and test
 

@@ -58,6 +58,17 @@ final class Phone {
         didSet { if let owed { store.set(owed.json.text, forKey: "phone_owed") } else { store.removeObject(forKey: "phone_owed") } }
     }
 
+    /// What silicons want to do now and the carbon has not answered, oldest first (kept, so it is still
+    /// asked when Beetle is next opened).
+    private(set) var permits: [InboxItem] = [] {
+        didSet {
+            if permits.isEmpty { store.removeObject(forKey: "phone_permits") }
+            else { store.set(JSON.array(permits.map { .string(NotifyKit.pack($0)) }).text, forKey: "phone_permits") }
+        }
+    }
+    /// Parts just allowed here that Beetle is asking iOS for: what a silicon does with them waits for the answer.
+    @ObservationIgnored private var opening: Set<String> = []
+
     @ObservationIgnored let places = PhonePlaces()
     @ObservationIgnored private let links = PhoneLinks()
     @ObservationIgnored private var lastCheckIn = Date.distantPast
@@ -82,6 +93,7 @@ final class Phone {
     init() {
         if let j = prefs.phoneState.flatMap(JSON.parse) { state = PhoneState(j) }
         owed = store.string(forKey: "phone_owed").flatMap(JSON.parse).flatMap(PhoneOwed.init)
+        permits = store.string(forKey: "phone_permits").flatMap(JSON.parse)?.array.compactMap { $0.string.flatMap(JSON.parse).map(InboxItem.init) } ?? []
         can = NotifyKit.can
         places.onPlace = { [weak self] name, entered in Task { await self?.onPlace(name, entered: entered) } }
         places.onNear = { [weak self] id, entered in Task { await self?.onNear(id, entered: entered) } }
@@ -163,7 +175,7 @@ final class Phone {
     /// Whether some silicon was let into a part here.
     func opened(_ cap: String) -> Bool {
         guard let c = state.caps.first(where: { $0.id == cap }), c.mode != "off", !(state.devices.first { $0.this }?.off ?? false) else { return false }
-        return state.silicons.contains { PhoneWords.may(mode: c.mode, mark: $0.access[cap]) }
+        return state.silicons.contains { $0.may(c) }
     }
 
     /// What Beetle is told of this phone.
@@ -180,7 +192,9 @@ final class Phone {
             // notification that rings. Bluetooth: iOS tells an app only of
             // audio devices, and only while it is awake, so Beetle does not claim it.
             // The newer parts say themselves how iOS stands on each.
-            "can": JSON.of(["notify": can.notify, "location": can.location, "exact_alarms": PhoneClock.rings, "places": can.places, "bluetooth": false, "wifi": can.wifi, "live": SiliconLive.enabled]).merging(.object(can.told)),
+            "can": JSON.of(["notify": can.notify, "location": can.location, "exact_alarms": PhoneClock.rings, "places": can.places, "bluetooth": false, "wifi": can.wifi, "live": SiliconLive.enabled,
+                               // This app knows always allow, ask each time and deny.
+                               "choices": true]).merging(.object(can.told)),
             "signals": JSON.object(await PhoneSignals.shared.read(wifi: wifi, wifiKnown: can.wifi, sensors: opened("sensors"), apps: opened("apps"))),
             // What a rule may be made of here, and the apps iOS lets Beetle ask about: a rule on any other can't be kept.
             "conditions": JSON.array(Conditions.kinds.map { .string($0) }),
@@ -244,6 +258,23 @@ final class Phone {
         }) { try await self.api.put("/api/phone/access/silicons/\(handle.enc)", self.marks([cap: value])) }
     }
 
+    /// What a silicon may do with a part: "always", "ask" or "deny", on this device or on another of theirs.
+    func setChoice(_ handle: String, _ cap: String, _ choice: String, on target: String? = nil) async {
+        let this = state.devices.first(where: \.this)?.id
+        let there = target ?? this
+        await send({ o in
+            if there == this {
+                o["silicons"] = .array(o["silicons"]?.array.map { s in
+                    s.s("handle") == handle ? s.merging(["choices": s["choices"].merging(.object([cap: .string(choice)]))]) : s
+                } ?? [])
+            }
+            o["devices"] = .array(o["devices"]?.array.map { d in
+                guard d.s("id") == there, d["choices"].isObject else { return d }
+                return d.merging(["choices": d["choices"].merging(.object([handle: d["choices"][handle].merging(.object([cap: .string(choice)]))]))])
+            } ?? [])
+        }) { try await self.api.put("/api/phone/access/silicons/\(handle.enc)", .of(["from": self.prefs.deviceId, "target": there, "choices": JSON.object([cap: .string(choice)])])) }
+    }
+
     /// Parts and what each is to be for a silicon, on this device. The device that asks is `from`: one
     /// of the parts is itself called "device".
     func marks(_ parts: [String: String]) -> JSON {
@@ -251,7 +282,7 @@ final class Phone {
     }
 
     /// The carbon's answer to what a silicon asked for: "allow", "later" (not now: it may ask again)
-    /// or "never" (don't ask again), about `parts`: those the sheet or the notification showed. A silicon can
+    /// or "never" (don't ask again); to a Beetle that knows choices "always", "each" or "deny"; about `parts`: those the sheet or the notification showed. A silicon can
     /// add to a request that waits; what was not shown is not answered with it. Gives the parts to set up on
     /// this phone now (none unless allowed), or nil when Beetle didn't take the answer, with `problem` told why.
     func answerRequest(_ id: String, _ answer: String, parts: [String], problem: (String) -> Void = { _ in }) async -> [String]? {
@@ -261,14 +292,14 @@ final class Phone {
             let got = try await api.post("/api/phone/requests/\(id.enc)", Self.answer(answer, parts, from: prefs.deviceId))
             adopt(PhoneState(got))
             // What was allowed on another device needs nothing of this one.
-            guard answer == "allow", asked?.deviceId == nil || asked?.deviceId == state.devices.first(where: \.this)?.id else { return [] }
+            guard PhoneWords.isYes(answer), asked?.deviceId == nil || asked?.deviceId == state.devices.first(where: \.this)?.id else { return [] }
             let allowed = got["answered"].strings("caps")
             return allowed.isEmpty ? parts : allowed
         } catch {
             guard let e = error as? ApiError, e.status == 404 else { problem(error.saying); return nil }
             // Answered somewhere else already (the web, another phone): what was allowed there is set up here.
             await sync()
-            guard answer == "allow", let asked, let s = state.silicons.first(where: { $0.handle == asked.handle }) else { return [] }
+            guard PhoneWords.isYes(answer), let asked, let s = state.silicons.first(where: { $0.handle == asked.handle }) else { return [] }
             return parts.filter { s.access[$0] == "yes" }
         }
     }
@@ -284,14 +315,69 @@ final class Phone {
     func opened(request id: String, allow parts: [String] = []) {
         Beetle.notifier.cancel(id)
         guard !parts.isEmpty else { Task { await sync() }; return }
+        Task { await answered(request: id, "allow", parts: parts) }
+    }
+
+    /// A request answered from its notification.
+    func answered(request id: String, _ answer: String, parts: [String]) async {
         answering = id
-        Task {
-            let caps = await answerRequest(id, "allow", parts: parts) { Toast.show($0) }
-            answering = nil
-            guard let caps else { return }
-            Feel.success()
-            if !caps.isEmpty { setup.run(caps) }
+        var problem: String?
+        let caps = await answerRequest(id, answer, parts: parts) { problem = $0 }
+        answering = nil
+        if let problem { await wentWrong(id, problem) }
+        guard let caps, PhoneWords.isYes(answer) else { return }
+        Feel.success()
+        if !caps.isEmpty { setup.run(caps) }
+    }
+
+    /// An answer given in a notification did not reach Beetle: said where the carbon is.
+    private func wentWrong(_ id: String, _ problem: String) async {
+        if Beetle.foreground { Toast.show(problem) } else { await Beetle.notifier.notice(id: "unanswered:\(id)", silicon: nil, title: "Your answer didn’t go through", text: problem, link: nil, chat: nil) }
+    }
+
+    // ---------- one thing a silicon wants to do now ----------
+
+    /// A permit to ask over the page: one that just came, or whose notification was tapped.
+    func ask(_ permit: InboxItem) {
+        if !permits.contains(where: { $0.id == permit.id }) { permits = (permits + [permit]).sorted { $0.seq < $1.seq } }
+    }
+
+    /// The carbon's answer to a permit (PhoneWords.answers; "no" as well when it was swiped away). After a
+    /// yes, Beetle asks iOS for the part if it has to: now when `here` (Beetle is up, or coming up), else
+    /// when it is next opened. What the silicon wanted waits for that.
+    func answer(permit p: InboxItem, _ answer: String, here: Bool = true) async {
+        permits.removeAll { $0.id == p.id }
+        Beetle.notifier.cancel(p.id)
+        let off = PhoneWords.isYes(answer) ? PhoneWords.lacking([p.part], can) : []
+        if here { opening.formUnion(off) }
+        defer { opening.subtract(off) }
+        do {
+            let got = try await api.post("/api/phone/permits/\(p.id.enc)", .of(["answer": answer, "from": prefs.deviceId]))
+            if got["silicons"].arrayOrNil != nil { adopt(PhoneState(got)) } else { Task { await sync() } }
+        } catch {
+            // Gone, or answered somewhere else already.
+            if (error as? ApiError)?.status == 404 { Task { await sync() }; return }
+            ask(p)
+            await wentWrong(p.id, error.saying)
+            return
         }
+        guard !off.isEmpty else { return }
+        if here { await setup.through(off) } else { owed = owed?.adding(off, silicon: p.silicon) ?? PhoneOwed(caps: off, silicon: p.silicon) }
+    }
+
+    /// Waits while Beetle asks iOS for a part.
+    private func opened(up part: String) async {
+        while opening.contains(part) { try? await Task.sleep(nanoseconds: 100_000_000) }
+    }
+
+    /// Permits answered on Beetle's side meanwhile, or taken back, are no longer asked.
+    private func sweepPermits() async {
+        guard let from = permits.map(\.seq).min() else { return }
+        let asked = Date()
+        let mine = permits.map { NotifyKit.Shown(id: $0.id, type: "permit", key: nil, item: $0.id, seq: $0.seq, date: .distantPast) }
+        guard let got = try? await api.get(prefs.inboxPath(after: from - 1)) else { return }
+        let over = NotifyKit.over(mine, inbox: got["items"].array, requests: [], asked: asked)
+        if !over.isEmpty { permits.removeAll { over.contains($0.id) } }
     }
 
     /// The "turn on" notices answered from their notifications: not asked again when the inbox is read.
@@ -426,12 +512,11 @@ final class Phone {
             if !stale {
                 switch item.kind {
                 case "locate":
-                    let here = await places.locate()
-                    queue(.of([
-                        "id": "ev-" + item.id, "kind": "location", "at": When.iso(), "answer": item.id,
-                        "lat": here?.coordinate.latitude, "lng": here?.coordinate.longitude, "accuracy": here.map { max(0, $0.horizontalAccuracy) },
-                        "inside": here.map { places.inside(state.places, at: $0) },
-                    ]), send: false)
+                    if opening.contains("location") { Task { await opened(up: "location"); await locate(item); await flush() } } else { await locate(item) }
+                // A silicon wants to use a part now: asked over the page, or in a notification with the same buttons.
+                case "permit":
+                    ask(item)
+                    if !over { await Beetle.notifier.show(item, state: state) }
                 // A silicon asks to use parts of the phone: with Beetle open the request shows there (PhoneHost).
                 case "access": if !over { await Beetle.notifier.show(item, state: state) }
                 // A command on a computer waits for a tap: over the page when Beetle is open.
@@ -440,7 +525,7 @@ final class Phone {
                     if !over { await Beetle.notifier.show(item, state: state) }
                 // A silicon reads or changes something of a part it was allowed.
                 // They take their time to pick a photo: nothing else waits for that.
-                case "action": if item.part == "photos", item.action == "pick" { Task { await perform(j) } } else { await perform(j) }
+                case "action": if opening.contains(item.part) || (item.part == "photos" && item.action == "pick") { Task { await opened(up: item.part); await perform(j) } } else { await perform(j) }
                 // Settings to turn on here: asked over the page (PhoneHost), now or when Beetle is next
                 // opened; as a notification too while it is closed.
                 case "setup":
@@ -455,7 +540,18 @@ final class Phone {
             prefs.inboxSeq = max(prefs.inboxSeq, item.seq)
         }
         if got.i("seq") > prefs.inboxSeq { prefs.inboxSeq = got.i("seq") }
+        await sweepPermits()
         await Beetle.notifier.sweepItems(state.requests, read: asked)
+    }
+
+    /// Answers "where are you?"; without a place in it, its silicon hears that location is off or has no fix.
+    private func locate(_ item: InboxItem) async {
+        let here = await places.locate()
+        queue(.of([
+            "id": "ev-" + item.id, "kind": "location", "at": When.iso(), "answer": item.id,
+            "lat": here?.coordinate.latitude, "lng": here?.coordinate.longitude, "accuracy": here.map { max(0, $0.horizontalAccuracy) },
+            "inside": here.map { places.inside(state.places, at: $0) },
+        ]), send: false)
     }
 
     /// Their phones wait while they are at another of their devices, or always sound.
@@ -735,7 +831,7 @@ final class Phone {
     /// Whether this silicon may use a part here and now: looked at on the phone too, not only at Beetle.
     private func mayUse(_ handle: String?, _ cap: String) -> Bool {
         guard let c = state.caps.first(where: { $0.id == cap }), let s = state.silicons.first(where: { $0.handle == handle }), !(state.devices.first { $0.this }?.off ?? false) else { return false }
-        return PhoneWords.may(mode: c.mode, mark: s.access[cap])
+        return s.may(c)
     }
 
     private func perform(_ j: JSON) async {
@@ -911,7 +1007,7 @@ final class Phone {
         waitingActions = []
         state = PhoneState()
         shows = nil
-        offer = nil; camera = nil; answering = nil; owed = nil
+        offer = nil; camera = nil; answering = nil; owed = nil; permits = []
         for k in ["phone_setups_done", "phone_events", "phone_plan", "phone_fired", "phone_near", "bluetooth_seen", "wifi_watched", "wifi_seen", "phone_held", "photos_album"] { store.removeObject(forKey: k) }
         NotifyKit.forget()
         lastCan = ""; lastCheckIn = .distantPast; fencesSet = false; nearSet = false

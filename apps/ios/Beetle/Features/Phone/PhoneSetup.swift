@@ -37,6 +37,12 @@ final class PhoneSetup {
         Task { await next() }
     }
 
+    /// The same, until all of it was answered.
+    func through(_ caps: [String]) async {
+        run(caps)
+        while running { try? await Task.sleep(nanoseconds: 100_000_000) }
+    }
+
     /// The step before is done (or was refused): the next one that is still missing, never the same twice.
     private func next() async {
         let can = await Beetle.phone.readCan()

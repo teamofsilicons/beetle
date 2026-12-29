@@ -101,19 +101,22 @@ class WifiReceiver : BroadcastReceiver() {
 }
 
 /**
- * "Not now", tapped in the notification of what a silicon asked to use: it may ask again. (Allow
+ * "Not now" or "Deny", tapped in the notification of what a silicon asked to use. (A yes
  * opens Beetle instead, where Android's own questions can follow.)
  */
 class AccessReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val id = intent.getStringExtra(ID) ?: return
         Beetle.notifier.cancelAccess(id)
-        later { Beetle.phone.answerRequest(id, "later") }
+        val answer = intent.getStringExtra(ANSWER) ?: "later"
+        later { Beetle.phone.answerRequest(id, answer) }
     }
 
     companion object {
         private const val ID = "id"
-        fun later(context: Context, id: String): Intent = Intent(context, AccessReceiver::class.java).setAction("com.teamofsilicons.beetle.phone.ACCESS_LATER.$id").putExtra(ID, id)
+        private const val ANSWER = "answer"
+        fun intent(context: Context, id: String, answer: String): Intent = Intent(context, AccessReceiver::class.java)
+            .setAction("com.teamofsilicons.beetle.phone.ACCESS_${answer.uppercase()}.$id").putExtra(ID, id).putExtra(ANSWER, answer)
     }
 }
 

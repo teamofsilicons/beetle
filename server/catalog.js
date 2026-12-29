@@ -1,6 +1,5 @@
-// What a new silicon can be made from: base silicons, genes, apps and models.
-// Each list joins what ships with Beetle to what the Silicon registries publish, and keeps
-// working (with only the built-ins) when a registry can't be reached.
+// What a new silicon is made from: its base, genes, apps and models. The list of apps joins the ones every
+// silicon has to what the app store publishes, and keeps working when that can't be reached.
 import fs from 'node:fs';
 import path from 'node:path';
 import { config, CORE_APPS, DEFAULT_BASE, SUGGESTED_APPS } from './config.js';
@@ -63,27 +62,6 @@ function shippedGenes() {
   });
 }
 
-async function registryBlocks(kind, q) {
-  return cached(`blocks:${kind}:${q || ''}`, 60000, async () => {
-    const r = await api(`${config.starterUrl}/api/v1/blocks?kind=${kind}${q ? `&q=${encodeURIComponent(q)}` : ''}`);
-    if (!r.ok) return undefined;
-    const items = Array.isArray(r.data) ? r.data : r.data.items || [];
-    return items;
-  });
-}
-
-export async function genes(q) {
-  const own = builtinGenes().filter((g) => match(q, g.name, g.title, g.description)).map(({ content, ...g }) => g);
-  const remote = await registryBlocks('gene', q);
-  const fromRegistry = (remote || [])
-    .filter((b) => /^(g[.:]|gene:)/.test(b.id || ''))
-    .map((b) => {
-      const name = String(b.id).replace(/^(g[.:]|gene:)/, '');
-      return { id: `g:${name}`, name, source: 'registry', title: b.name || name, description: b.description || '', owner: b.owner, downloads: b.downloads, stars: b.stars, version: b.version };
-    });
-  return { items: [...own, ...fromRegistry], registry_ok: remote !== undefined };
-}
-
 export async function geneContent(gid) {
   if (gid.startsWith('beetle:')) {
     const g = builtinGenes().find((x) => x.id === gid);
@@ -97,29 +75,7 @@ export async function geneContent(gid) {
   return null;
 }
 
-// ---------- base silicons ----------
-
-export function builtinBases() {
-  if (!fs.existsSync(config.basesDir)) return [];
-  return fs.readdirSync(config.basesDir).filter((d) => fs.existsSync(path.join(config.basesDir, d, 'base.json'))).sort().map((d) => {
-    const meta = JSON.parse(readText(path.join(config.basesDir, d, 'base.json'), '{}'));
-    return { id: `beetle:${d}`, name: d, source: 'builtin', ...meta };
-  }).sort((a, b) => (a.order || 99) - (b.order || 99));
-}
-
-export async function bases(q) {
-  const own = builtinBases().filter((b) => match(q, b.name, b.title, b.description));
-  const remote = await cached(`starters:${q || ''}`, 60000, async () => {
-    const r = await api(`${config.starterUrl}/api/v1/${q ? `search?q=${encodeURIComponent(q)}` : 'starters'}`);
-    if (!r.ok) return undefined;
-    return Array.isArray(r.data) ? r.data : r.data.items || [];
-  });
-  const fromRegistry = (remote || []).filter((s) => String(s.id || '').startsWith('s.')).map((s) => ({
-    id: `s:${s.id.slice(2)}`, name: s.id.slice(2), source: 'registry', title: s.name?.replace(/^s\./, '') || s.id.slice(2),
-    description: s.description || '', owner: s.owner, downloads: s.downloads, stars: s.stars, version: s.version, updated_at: s.updated_at,
-  }));
-  return { items: [...own, ...fromRegistry], registry_ok: remote !== undefined };
-}
+// ---------- what a new silicon starts from ----------
 
 function shippedFiles(dir) {
   const out = {};
@@ -135,21 +91,8 @@ function shippedFiles(dir) {
 // What a new silicon would start with had this Beetle's owners changed nothing (defaults.js).
 export const shipped = () => ({ files: shippedFiles(path.join(config.basesDir, DEFAULT_BASE.slice(7))), genes: Object.fromEntries(shippedGenes().map((g) => [g.id, g.default])) });
 
-// A base's files: { path: content }. Built-ins come from disk, registry starters from the registry.
-// The one every new silicon starts from has the owners' changes in it.
-export async function baseFiles(bid) {
-  if (bid.startsWith('beetle:')) {
-    const dir = path.join(config.basesDir, bid.slice(7));
-    if (!fs.existsSync(path.join(dir, 'base.json'))) return null;
-    return { files: bid === DEFAULT_BASE ? defaultDna.files(shipped()) : shippedFiles(dir), meta: JSON.parse(readText(path.join(dir, 'base.json'), '{}')) };
-  }
-  const name = bid.replace(/^s:/, '');
-  const r = await api(`${config.starterUrl}/api/v1/starters/s.${encodeURIComponent(name)}/files`, { timeout: 30000 });
-  if (!r.ok) return null;
-  const out = {};
-  for (const f of r.data.files || []) if (f.kind === 'file' && typeof f.content === 'string') out[f.path] = f.content;
-  return { files: out, meta: { title: name, registry: true, commit: r.data.commit } };
-}
+// The files of the base every new silicon starts from, { path: content }, with the owners' changes in them.
+export const baseFiles = () => defaultDna.files(shipped());
 
 // ---------- apps ----------
 
@@ -206,21 +149,6 @@ const FALLBACK_MODELS = [
   { provider: 'agy', name: 'neon', address: 'gemini/neon', label: 'Gemini Neon' },
 ];
 
-// The models one omni can run. Each silicon has its own omni, so each has its own list; with no
-// omni named it is the host's own.
-// Models saved under a canonical id (claude/opus/5.5) are put back on the address that runs
-// (claude/opus). Gives the new list, or null when nothing needed changing.
-export function settleModels(saved, list) {
-  const known = new Set(list.map((m) => m.address));
-  let changed = false;
-  const out = saved.map((m) => {
-    const hit = known.has(m.address) ? null : list.find((x) => x.canonical && x.canonical === m.address);
-    if (!hit) return m;
-    changed = true;
-    return { ...m, address: hit.address, provider: hit.provider };
-  });
-  return changed ? out : null;
-}
 // An account was added, signed in or removed: what the Home can run is read again, and its
 // routing is put right for the accounts it has now (omni.settleRouting).
 export function clearCatalog(omniHome) {
@@ -231,6 +159,8 @@ export function forgetModels(omniHome) {
   clearCatalog(omniHome);
   if (omniHome && !config.fakeOmni) omni.settleRouting(omniHome, { force: true });
 }
+// The models one omni can run. Each silicon has its own omni, so each has its own list; with no
+// omni named it is the host's own.
 export async function models(omniHome) {
   return cached(`models:${omniHome || ''}`, omniHome ? 60000 : 300000, async () => {
     // A Home lists what its connected accounts can run, and nothing else.
@@ -406,11 +336,4 @@ export async function minds(spec, { omniHome, stateDir, file }) {
     out[isi.name] = { route, waits, next: order && order.map((c) => placeOf(c, list, names)), sessions: sessions.slice(0, 12) };
   }
   return { live: true, minds: out };
-}
-
-// Every Home's routing put right when Beetle starts. One whose omni is not running is done when
-// it next starts (omni.ensureDaemon).
-export function settleHomes() {
-  if (config.fakeOmni) return;
-  for (const h of records.homes()) omni.settleRouting(path.join(config.dataDir, 'homes', h.name, '.omni')).catch(() => {});
 }

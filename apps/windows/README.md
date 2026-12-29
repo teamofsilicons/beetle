@@ -1,6 +1,6 @@
 # Beetle for Windows
 
-Last updated: 2026-12-26
+Last updated: 2026-12-30
 
 A native Windows app: .NET 8 and WPF. Sign in with the browser, chat, make silicons, take calls, and let a
 silicon work on this PC when you allow it. Its one web view shows documents: Beetle's own viewer page, under a
@@ -118,16 +118,43 @@ The setup is not signed, so Windows SmartScreen warns the first time it is run.
 
 ## What a silicon may do on this PC
 
-Nothing, until you allow it on this PC: each part (terminal, files, screen, apps, automation, clipboard) for each
-silicon. Beetle's server cannot allow anything, and neither can a silicon.
+You choose, for each silicon and each part (files, terminal, other apps, the screen, the clipboard, scripts, and what phones
+have too). It is under This PC, with one menu for each part:
+
+| Choice | What it does |
+| --- | --- |
+| **Always allow** | It goes ahead, and nobody is asked. |
+| **Ask each time** | You are asked about each thing: Allow, Don't allow, or Always allow from now on. |
+| **Always in folders…** | Terminal and Files only. Free in the folders you pick, and you are asked about anything elsewhere. |
+| **Deny** | It is refused at once. The silicon hears that only you can change that, and not to ask again. |
+
+- **Nothing chosen yet** reads "Asks the first time". The first thing a silicon wants brings up a question: who, what exactly, why,
+  and Deny, Ask each time and Always allow. The last two both let this one go ahead.
+- **Notifications** have only Always allow and Deny. To ask would be a notification itself.
+- **Three things** of one silicon can wait for your answer. The next is refused until you have answered.
+- **"Silicons may use this PC"**, turned off, stops everything, whatever is chosen.
+- **What counts is this PC.** The choices for what only a computer has are kept in a sealed file here (`Permissions.cs`), and every job is checked against it
+  (`Gate.cs`). Beetle's server can take away, never give: it ends what was allowed here only when it calls it "deny" or not chosen. A part you
+  denied on this PC is opened again only on this PC. A file from an older Beetle opens and means the same.
+- **Parts that phones have too** (installed apps, notifications, Wi-Fi, triggers, widgets) are kept by the server. When it asks this PC
+  about one of them, the same question comes up.
+- **An older server** doesn't know the choices. Then it is as before: it refuses what was not allowed, and those shared parts have no
+  "Ask each time".
+
+**When Windows itself is in the way**, Beetle asks for itself, never for the silicon (`Sys/Wants.cs`). For the Wi-Fi's name Windows asks you
+about location, or its settings open there. For notifications their page opens. When Controlled folder access keeps Beetle from writing in a
+folder, Windows Security opens, at most once an hour, and the silicon hears one sentence: Windows protects the folder, and to try again once you
+have let Beetle through.
+
+How it is kept safe:
 
 - **How it is held.** Every program a silicon starts gets a token that Beetle cuts down first: no administrator, no
   privileges, and a few groups switched off that everybody who signs in is in ("This Organization", "LOCAL"). Beetle's own
-  folder, program and process are open only where one of them is on. "In folders you pick" also runs it at Windows'
+  folder, program and process are open only where one of them is on. "Always in folders" also runs it at Windows'
   low integrity level: it can change files only in these, and can still read others, but not the clipboard, which is a part of its own. As it starts without a tap there, the saved
   logins of browsers and password managers are closed to it (the list is `Folders.Logins`) in the same way, with more groups
   off. (Windows' "restricted" tokens would be simpler, but nothing that has one can use https: `FenceTests` asks for a page.) SSH keys and cloud credentials stay readable, because git and deploys need them.
-- **Pressing Allow** takes a real key or mouse press. Presses made by programs do not count, and "Always" for the
+- **Every yes** takes a real key or mouse press. Presses made by programs do not count, and "Always allow" for the
   terminal, files or automation asks Windows Hello where the PC has it. The question shows all of what will run, with what is
   typed into it and what a file will say (`Job.Shown`); past 60,000 characters it says how many are not shown. A terminal is
   one yes: the silicon types in it freely after that, and the question says so.
@@ -149,7 +176,7 @@ silicon. Beetle's server cannot allow anything, and neither can a silicon.
   nothing of it, nor any message, picture or file of the one before.
 - Beetle runs nothing for silicons while it is itself started as administrator.
 
-What this does not do: at "Ask" and "Always" a program runs as you, and could ask another program of yours (the
-Task Scheduler, say) to run something outside of these limits. Only "In folders you pick" is held by Windows itself, for
+What this does not do: at "Ask each time" and "Always allow" a program runs as you, and could ask another program of yours (the
+Task Scheduler, say) to run something outside of these limits. Only "Always in folders" is held by Windows itself, for
 writing; reading is open but for saved logins in their usual places (a portable browser's, or a vault kept elsewhere, is not
 known to Beetle). Linux (WSL) cannot be kept to folders, so it does not start at that level.

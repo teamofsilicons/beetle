@@ -2,11 +2,14 @@
 // commands, files, the screen and other apps. What Beetle answers is in server/computer.js.
 const fs = require('node:fs');
 const path = require('node:path');
+const { chosen } = require('./phone-parts.js');
 
 const HELP = `
-Their Mac or PC (Beetle's app on it; everything is off until they allow it, there)
+Their Mac or PC (Beetle's app on it; they choose there: Always allow, Ask each time or Deny)
   beetle-interface computer                     their computers, whether they are awake, and what you may do on them
-  beetle-interface computer request PART... --why REASON
+                    Your custodian's: just use what you need, with --why. The first time, that computer asks them.
+  beetle-interface computer request PART... --why REASON    ask before you need it. Someone else's computer: always
+                    ask first, and so where a part says "not yet"
                     PART: terminal files screen control clipboard automation apps
   beetle-interface computer run 'COMMAND' [--cwd DIR] [--wait S] [--timeout S] [--stdin FILE] [--background]
                                                 one command: what it prints, and its exit code as this one's.
@@ -262,7 +265,8 @@ async function run({ what, args, flags, login, fail, readContent, version }) {
         for (const [part, a] of Object.entries(c.access || {})) {
           const l = c.levels?.[part];
           const far = !l || a.state !== 'allowed' ? '' : l.level === 'ask' ? '; each time waits for their tap' : l.level === 'folders' ? `; free in ${l.folders.join(', ')}, waits for their tap elsewhere` : '';
-          lines.push(`  ${(LABELS[part] || part).padEnd(15)} ${a.state === 'allowed' ? `allowed${far}${a.on_phone === false ? ' (still off in the system’s settings)' : ''}` : a.state === 'waiting' ? 'asked; they have not answered yet' : a.state === 'blocked' ? 'they said no (only they can change that)' : a.state === 'off' ? 'off for every silicon' : `not yet: beetle-interface computer request ${part}${many} --why "…"`}`);
+          const choice = chosen(a, l?.folders);
+          lines.push(`  ${(LABELS[part] || part).padEnd(15)} ${choice ? `${choice}${a.state === 'allowed' && a.on_phone === false ? ' (still off in the system’s settings)' : ''}` : a.state === 'allowed' ? `allowed${far}${a.on_phone === false ? ' (still off in the system’s settings)' : ''}` : a.state === 'waiting' ? 'asked; they have not answered yet' : a.state === 'blocked' ? 'they said no (only they can change that)' : a.state === 'off' ? 'off for every silicon' : `not yet: beetle-interface computer request ${part}${many} --why "…"`}`);
         }
         const s = c.signals || {};
         const known = [s.battery != null && `battery ${Math.round(s.battery * 100)}%${s.charging ? ', charging' : ''}`, s.network && `on ${s.network}`, s.idle_s != null && (s.idle_s < 60 ? 'in use now' : `nobody at it for ${Math.round(s.idle_s / 60)} min`), s.tz].filter(Boolean);

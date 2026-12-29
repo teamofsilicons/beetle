@@ -19,7 +19,8 @@ export const mindWords = (name) => MINDS[name] || [name, 'One of this silicon’
 // The files a Classic silicon starts with, by what is in them.
 const FILES = {
   'prompts/silicon.md': 'Who it is', 'prompts/intuit.md': 'How it talks with you', 'prompts/advisor.md': 'How it thinks things through',
-  'prompts/worker.md': 'How it does the work', 'prompts/tools.md': 'Its tools', 'memories/worker_skills.md': 'What its worker can do',
+  'prompts/worker.md': 'How it does the work', 'prompts/tools.md': 'Its tools', 'prompts/how-to-use-beetle.md': 'How it uses Beetle with you',
+  'memories/worker_skills.md': 'What its worker can do',
   'memories/surface.md': 'What it always remembers', 'memories/creativity-algo.md': 'How to be creative', 'memories/diary.md': 'Its diary',
 };
 const fileName = (path) => FILES[path] || path.split('/').pop().replace(/\.(md|txt)$/, '').replace(/[-_]+/g, ' ').replace(/^./, (c) => c.toUpperCase());

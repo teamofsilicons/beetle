@@ -217,7 +217,7 @@ function onFeed(ev) {
       break;
     }
     // Read while Silicon DM is away, an item has no last message to say: the one shown stays.
-    case 'rail': if (ev.item && !itemByKey(ev.item.key)) people.peopleChanged(); upsertItem(ev.stale && ev.item && !ev.item.last ? merge(ev.item, itemByKey(ev.item.key), true) : ev.item, ev.seen); break;
+    case 'rail': if (ev.item && !itemByKey(ev.item.key)) people.peopleChanged(); unknownSilicon(ev.item); upsertItem(ev.stale && ev.item && !ev.item.last ? merge(ev.item, itemByKey(ev.item.key), true) : ev.item, ev.seen); break;
     case 'rail.hidden':
       touch('hidden');
       app.rail.hidden = ev.items || [];
@@ -238,6 +238,7 @@ function onFeed(ev) {
     case 'custom': case 'toast': toChat(ev, ev); break;
     case 'invitations': touch('invitations'); app.rail.invitations = ev.items || []; scheduleSide(); saveSnap(); break;
     case 'elsewhere': app.rail.elsewhere = Number(ev.unread) || 0; scheduleSide(); saveSnap(); break;
+    case 'home': checkHome(); break;
     case 'status': noteStatus(ev.handle, ev.status); break;
     case 'doing': noteDoing(ev.handle, ev.doing); break;
     case 'doings': noteDoings(ev.doings || {}); break;
@@ -527,6 +528,7 @@ async function loadRail() {
   // One made again with its id while the feed was away: what was read ahead of the old one, and a frame
   // of it out of sight, are not used for it. One on screen stays, and reads its thread again (resync).
   for (const it of items) if (replaced(known.get(it.key), it) && currentKey() !== it.key) tabhost.close(it.key);
+  if (!first) for (const it of items) unknownSilicon(it);
   for (const it of items) if (it.draftVersion !== known.get(it.key)?.draftVersion) tabhost.draftChanged(it);
   app.rail = {
     dm: !!r.dm,
@@ -547,6 +549,12 @@ async function loadRail() {
   if (r.dm && !r.stale) window.dispatchEvent(new Event('beetle:dm-answers'));   // a picker still waiting on DM asks again now
   // A start made before the list could be read is made again, now that it is here.
   if (first && parseRoute().name === 'start' && app.route?.name === 'welcome') route();
+}
+// The list has a silicon this page knows nothing else of: made or shared on another device.
+function unknownSilicon(it) {
+  if (it?.kind !== 'silicon' || !it.handle || siliconsOld || app.silicons.some((x) => x.handle === it.handle)) return;
+  siliconsOld = true;
+  loadSilicons().then(() => { siliconsOld = false; scheduleSide(); }, () => {});     // the next beat asks again
 }
 async function loadSilicons() {
   app.silicons = (await api('/api/silicons')).items;
@@ -2069,16 +2077,19 @@ function onLayout() {
 }
 if (mq.addEventListener) mq.addEventListener('change', onLayout); else mq.addListener(onLayout);
 if (titleTag) new MutationObserver(paintTitle).observe(titleTag, { childList: true, characterData: true, subtree: true });
-// Keep the list honest for what the feed does not carry: silicons appearing or going, the Home. A
-// read of the list that failed is made again on the next beat; without the feed, every other one.
+// The feed says what changes in the list, and which silicons are in it. A read of the list that failed is made
+// again on the next beat; without the feed the silicons are asked for on each one, and the list on every other.
 let beat = 0;
+let siliconsOld = false;                                 // the list has one this page knows nothing of, and asking failed
 const handlesOf = (list) => list.map((s) => s.handle).sort().join(' ');
 setInterval(async () => {
   if (!app.me?.account || !app.side || document.hidden) return;
   beat += 1;
+  if (feed && !railFailed && !siliconsOld) return;
   try {
     const items = (await api('/api/silicons')).items;
     if (handlesOf(items) !== handlesOf(app.silicons)) { app.silicons = items; saveSnap(); loadRail(); } else for (const s of items) noteStatus(s.handle, s.status);
+    siliconsOld = false;
     const again = railFailed && (Date.now() - railFailing < 60000 || beat % 4 === 0);
     if (again || (!feed && beat % 2 === 0)) await loadRail();
   } catch { /* the next round will do */ }
@@ -2088,7 +2099,7 @@ setInterval(async () => {
 function checkHome() {
   if (member() && app.side && app.route?.name !== 'home' && !document.hidden) loadHome();
 }
-setInterval(checkHome, 60000);
+setInterval(checkHome, 300000);                          // the feed says when it changed (`home`)
 document.addEventListener('visibilitychange', checkHome);
 window.addEventListener('online', checkHome);
 
