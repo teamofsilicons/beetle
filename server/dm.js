@@ -6,7 +6,7 @@
 
 import { config } from './config.js';
 import { tokenFor, signedIn } from './auth.js';
-import { HttpError, api, linkNow, tryJson, webLink } from './util.js';
+import { HttpError, api, tryJson, webLink } from './util.js';
 
 const HEADERS = { 'x-dm-contract-version': '4' };
 const unavailable = () => new HttpError(409, 'dm_unavailable', 'Beetle is not signed in to Silicon DM for you.', 'Sign in again and allow Silicon DM when Silicon Accounts asks.');
@@ -324,19 +324,15 @@ export async function transcribe(session, audio, mime, size) {
 // Where DM serves a spoken message as audio (WAV).
 export const speechUrl = (conversation, messageId) => `${config.dmApiUrl}${at(conversation)}/messages/${encodeURIComponent(String(messageId))}/speech`;
 
-// ---------- files ----------
-// DM still serves attachments in older messages and public Briefcase links.
-const uploads = `${config.dmUrl}/api/interface/uploads`;
+// Whether a file is DM's own: a spoken message, which DM renders. All others are in Briefcase (briefcase.js publicBytes).
+export const serves = (url) => url.startsWith(`${config.dmApiUrl}/`);
 
-// A file from a message, as a fetch Response that has not been read yet. `url` is the link the
-// message carries, or DM's own address of a spoken message. Range is passed on, so audio seeks.
-export async function file(session, link, { range, download } = {}) {
-  const url = linkNow(link);
-  const own = url.startsWith(`${config.dmApiUrl}/`);
-  const target = own ? url : `${uploads}/file?url=${encodeURIComponent(url)}${download ? '&download=1' : ''}`;
+// One of DM's own files, as a fetch Response that has not been read yet. Range is passed on, so audio seeks.
+export async function file(session, url, { range } = {}) {
+  if (!serves(url)) throw new HttpError(400, 'invalid_file_link', 'That is not a file of Silicon DM’s.');
   const ask = async (token) => {
     try {
-      return await fetch(target, { headers: { Authorization: `Bearer ${token}`, ...HEADERS, ...(range ? { Range: range } : {}) }, signal: AbortSignal.timeout(120000) });
+      return await fetch(url, { headers: { Authorization: `Bearer ${token}`, ...HEADERS, ...(range ? { Range: range } : {}) }, redirect: 'error', signal: AbortSignal.timeout(120000) });
     } catch {
       throw new HttpError(503, 'dm_unreachable', 'Silicon DM could not be reached for that file.');
     }
