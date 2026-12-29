@@ -403,6 +403,7 @@ const seen = new Map();
 const owed = new Set();
 const running = new Map();
 const again = new Set();
+const unasked = new Set();                                // drafts whose newest version could not be read
 const scheduled = new Map();
 const previews = new Map();
 let previewChanged;
@@ -564,6 +565,7 @@ async function exchangeDraft(k) {
     const body = dirty && { version: sent.version || '', change: sent.change, previousChange: sent.previousChange, draft: wireDraft(sent) };
     // A short save can finish even if this tab closes. Larger drafts stay in the durable retry queue.
     const result = await api(path, dirty ? { method: 'PUT', body, keepalive: raw.length < 15000 } : {});
+    unasked.delete(k);
     if (stopped || owner !== keptFor || typeof result?.version !== 'string' || !('draft' in result)) return;
     if (result.draft !== null && (typeof result.draft?.text !== 'string' || !Array.isArray(result.draft.attachments) ||
         result.draft.attachments.some((a) => a?.local || (!a?.ref && !a?.gif)))) return;
@@ -589,6 +591,7 @@ async function exchangeDraft(k) {
     }
     showDraft(k);
   } catch (e) {
+    if (!dirty) unasked.add(k);
     if (e?.code === 'dm_unavailable') { noDraftsUntil = Date.now() + 60000; status(false); return; }
     if (dirty && !stopped && owner === keptFor) status(true);
   }
@@ -656,7 +659,8 @@ async function importLocalComposer(owner, old, k, oldOut, out) {
     } catch { storageWarning(); }
   }
 }
-function retryDrafts() {
+// `all`: also asks for the open chats' newest drafts. Between times the list says when one changed (draftChanged).
+function retryDrafts(all = true) {
   if (!keptFor || stopped) return;
   for (const k of owed) if (store(k, memo.get(k))) owed.delete(k);
   const prefix = `beetle:record:${keptFor}:`;
@@ -671,7 +675,8 @@ function retryDrafts() {
     const d = parsed(read(k));
     if (d?.change || d?.v === 1) syncDraft(k);
   }
-  for (const t of tabs.values()) t.syncDraft(t !== onScreen);
+  for (const k of unasked) if (tabs.has(k.slice(`beetle:draft:${keptFor}:`.length))) syncDraft(k); else unasked.delete(k);
+  for (const t of tabs.values()) t.syncDraft(!all || t !== onScreen);
 }
 export function resumeDrafts(account, onChange) {
   keptFor = account;
@@ -682,9 +687,9 @@ export function resumeDrafts(account, onChange) {
   }
   retryDrafts();
 }
-addEventListener('online', retryDrafts);
-addEventListener('pageshow', retryDrafts);
-setInterval(() => { if (!document.hidden) retryDrafts(); }, 12000);
+addEventListener('online', () => retryDrafts());
+addEventListener('pageshow', () => retryDrafts());
+setInterval(() => { if (!document.hidden) retryDrafts(false); }, 12000);
 document.addEventListener('visibilitychange', () => { if (document.hidden) leaving(); else retryDrafts(); });
 addEventListener('pagehide', leaving);
 

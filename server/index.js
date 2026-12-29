@@ -125,6 +125,7 @@ on('POST', '/api/auth/logout', ({ req, res, session }) => {
 
 // ---------- the carbon's Home: where their silicons run and their model accounts live ----------
 
+home.watch((carbon) => feed.tell(carbon, { type: 'home' }));
 on('GET', '/api/home', ({ session, query }) => {
   if (query.refresh === '1') catalog.clearCatalog(home.omniHome(session.account.id));
   return home.snapshot(session.account.id, query);
@@ -218,6 +219,7 @@ async function prepare(spec, session) {
     spec.omni.default = spec.omni.models[0]?.name || '';
   }
   silicons.save(spec);
+  rail.changed(session.account.id);                       // their open pages list it
   await silicons.materialize(spec, { serverUrl: interfaceUrl() });
   return { ...withStatus(spec, session), check: await silicons.check(spec) };
 }

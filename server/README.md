@@ -23,6 +23,11 @@ It also calls other services for the person signed in: Silicon Accounts, DM, Rin
 **A chat message.** `routes-chat.js` takes it and `dmchat.js` sends it through Silicon DM, as the person. DM tells the silicon through Ting. What the
 silicon does while it answers comes from its runner on this server, and reaches open pages as a live stream (`feed.js`).
 
+**What an open page costs.** All open pages and apps of one person share one long wait at DM (`sync`, 2 to 3 times a minute). Everything else is asked
+only when something happened or somebody is there: who is typing every 2.5 seconds, in a chat with another person that somebody looked at in the
+last two and a half minutes; the list, invitations, requests and contacts every 5 minutes, and when somebody comes back. An open chat nobody touches makes
+about 3.5 requests a minute to DM. The page itself asks Beetle twice a minute. `test/idle.test.js` holds these limits.
+
 **A silicon's run.** `supervisor.js` starts one runner for each silicon ([../runner](../runner)), inside its person's Home (`sandbox.js`). It talks to
 the runner over stdin and stdout only, and starts it again after a crash. `omni.js` looks after the model accounts the Home thinks with.
 

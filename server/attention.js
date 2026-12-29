@@ -44,6 +44,10 @@ export const isSure = (stream, at = Date.now()) => at - stream.mind.used < SURE 
 // believed; one that `says` so when it opens its feed is not, until it has.
 export const sees = (stream, at = Date.now()) => (!stream.mind && !stream.says) || (isHere(stream, at) && (isHandheld(stream.kind) ? isSure(stream, at) : at - stream.mind.used < SEEN));
 
+// Whether anybody may be watching the chat it has on screen: longer than it is `seen`, as who waits for an answer
+// touches nothing. `looked`: when they last opened a chat there, which it doesn't say as input.
+export const isWatched = (stream, at = Date.now()) => (!stream.mind && !stream.says) || at - (stream.looked || 0) < SURE + 30000 || (isHere(stream, at) && isSure(stream, at));
+
 // The place that speaks, among a carbon's open streams and `left`, the ones that went a moment ago
 // (`word`: having said so, not by a dropped connection). null when there is none.
 const system = (agent = '') => (/Windows/.test(agent) ? 'windows' : /Macintosh/.test(agent) ? 'macos' : null);
