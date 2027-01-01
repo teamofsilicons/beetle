@@ -22,6 +22,7 @@ import { sharedDialog, searchDialog, pinsDialog, plainLine, marked } from './cha
 import { newSilicon, resumeSilicon } from './create.js';
 import { settingsPage } from './settings.js';
 import { defaultDnaPage } from './default-dna.js';
+import * as group from './group.js';        // a group's own page, and the page its link opens
 import './glide.js';                         // the sliding hover of every list here (the chats, menus, pickers)
 import * as dock from './dock.js';           // the side window: what is opened inside Beetle, beside the chat
 import { forgetOpened } from './open/forget.js';
@@ -232,7 +233,7 @@ function onFeed(ev) {
     case 'message.gone': toChat(ev, { type: 'message.gone', id: ev.id }); break;
     case 'receipt': toChat(ev, { type: 'receipt', id: ev.id, status: ev.status, at: ev.at }); break;
     case 'typing': toChat(ev, { type: 'typing', who: ev.who, on: !!ev.on }); break;
-    case 'conversation': if (ev.cid && tabhost.has(`c:${ev.cid}`)) tellMembers(ev.cid); break;
+    case 'conversation': if (ev.cid && tabhost.has(`c:${ev.cid}`)) tellMembers(ev.cid); group.groupChanged(ev.cid); break;
     // What silicons made of a chat, and what is kept in it.
     case 'storage': toChat(ev, { ...ev, key: ev.item }); break;
     case 'custom': case 'toast': toChat(ev, ev); break;
@@ -796,9 +797,9 @@ async function answerRequest(asked, yes) {
 // ---------- finding things in a chat ----------
 // What was shared, said or pinned in it. A message picked there opens the chat at that message.
 const LOOK = { shared: sharedDialog, search: searchDialog, pins: pinsDialog };
-async function lookIn({ key, base, title }, what) {
+async function lookIn({ key, base, title, kind }, what) {
   const id = await fromSide(() => LOOK[what]({
-    base, title, open: dock.open,
+    base, title, kind, open: dock.open,
     unpin: async (entry) => {
       const { entry: now } = await api(`${base}/chat/messages/${enc(entry.code)}/pin`, { method: 'DELETE' });
       if (now) tabhost.tellChat(key, { type: 'message', entry: { ...now, changed: true } });
@@ -847,14 +848,30 @@ async function tellMembers(cid) {
   }
 }
 
+// What a group's page needs of the shell (group.js).
+const groupDoes = Object.assign(Object.create(ctx), {
+  who: (id) => whoIs(id),
+  look: (cid, what, kind) => lookIn({ key: `c:${cid}`, base: `/api/chats/${enc(cid)}`, title: itemByCid(cid)?.title || '', kind }, what),
+  call: (g, seen) => tabhost.callGroup(g, app.me, seen),
+  changed: (cid) => { loadRail(); tellMembers(cid); },
+  left(cid, { hidden = false, title = '' } = {}) {
+    const it = itemByCid(cid) || { key: `c:${cid}`, cid, title, href: `#/c/${enc(cid)}` };
+    vacated = true;                                         // no unread chat opens in its place
+    dropItem(it.key);
+    go('#/');
+    if (hidden) { removedToast(it, false); loadRail(); }
+  },
+});
 async function openChatInfo(chat) {
+  if (chat.kind === 'group') { go(`#/g/${enc(chat.id)}`); return undefined; }
   const key = `c:${chat.id}`;
   const r = await fromSide(() => social.chatInfoDialog(ctx, chat));
-  if (r?.left || r?.removed) {
+  if (r?.removed) {
     const it = itemByKey(key) || { key, cid: chat.id, title: chat.title, href: `#/c/${enc(chat.id)}` };
     const here = currentKey() === key;
     dropItem(key);
-    if (r.removed) { removedToast(it, here); loadRail(); }
+    removedToast(it, here);
+    loadRail();
   } else if (r?.changed) {
     loadRail();
     tellMembers(chat.id);
@@ -964,6 +981,8 @@ function renderSignin(note) {
   const teaser = h('div', {});
   social.keepInvite();
   social.inviteTeaser().then((node) => { if (node) teaser.replaceChildren(node); }).catch(() => {});
+  group.keepJoin();
+  group.joinTeaser().then((node) => { if (node) teaser.replaceChildren(node); }).catch(() => {});
 
   function signIn() {
     if (!app.me.host?.interface) {
@@ -1314,7 +1333,7 @@ const foundOnDm = (match) => (app.rail.dm ? dmFind.items.filter((it) => match(it
 
 function renderList() {
   if (dropRow) { sideOwed = true; return; }
-  const cur = currentKey();
+  const cur = currentKey() || (app.route?.name === 'group' ? `c:${app.route.id}` : null);
   const q = app.filter;
   const { kinds, rail } = app;
   const all = !kinds.size;
@@ -1797,6 +1816,8 @@ function parseRoute() {
   if (p[0] === 'home') return { name: 'home' };
   if (p[0] === 'default-dna') return { name: 'default-dna' };
   if (p[0] === 'invite' && p[1]) return { name: 'invite', token: p[1] };
+  if (p[0] === 'join' && p[1]) return { name: 'join', token: p[1] };
+  if (p[0] === 'g' && p[1]) return { name: 'group', id: p.slice(1).join('/') };
   if (p[0] === 'c' && p[1]) return { name: 'chat', id: p.slice(1).join('/') };
   if (p[0] === 's' && p[1]) return { name: p[2] === 'settings' ? 'settings' : 'silicon', handle: p[1], section: p[3] || '' };
   return { name: 'start' };
@@ -1942,6 +1963,8 @@ async function route({ files } = {}) {
     if (r.name === 'new') return newSilicon(ctx, box);
     if (r.name === 'welcome') return welcomePage(box);
     if (r.name === 'invite') return await social.invitePage(ctx, box, r.token);
+    if (r.name === 'join') return await group.joinPage(ctx, box, r.token);
+    if (r.name === 'group') return await group.groupPage(groupDoes, box, r.id);
     if (r.name === 'settings') {
       // Settings of a silicon already known to be deployed and the carbon's own are drawn at once,
       // so on a phone their own way back is there from the first frame, not the shell's '‹ Chats'
@@ -2038,6 +2061,8 @@ async function boot() {
   // An invite link opened before signing in comes back once signed in.
   const kept = social.takeInvite();
   if (kept && parseRoute().name !== 'invite') { go(`#/invite/${kept}`); return undefined; }
+  const join = group.takeJoin();
+  if (join && parseRoute().name !== 'join') { go(`#/join/${join}`); return undefined; }
   await route();
   if (known) {
     await fresh;

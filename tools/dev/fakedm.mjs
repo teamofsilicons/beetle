@@ -75,6 +75,17 @@ dm.put(dm.direct('c:cy'), 'c:cy', 'Hi, we met on the train. I found your book!',
 dm.put(dm.direct('si:sol'), 'si:sol', 'I help with gardens. Shall I look at yours?', ago(15));
 for (const code of ['004', '078']) dm.pin(ana, code, true);
 dm.pin('g:trip', '000', true);
+// A group of one's own, with more people than fit, some of them there now, one invited, and pictures: one of them from
+// somebody whose files can't be had (they sent it before the carbon joined, and aren't signed in to Beetle).
+for (const [id, name] of [['c:ivy', 'Ivy Okafor'], ['c:jon', 'Jon Bell'], ['c:kim', 'Kim Sato'], ['c:liv', 'Liv Berg'], ['c:max', 'Max Roth'], ['c:noa', 'Noa Levi'], ['c:oz', 'Oz Demir']]) dm.account({ id, display_name: name });
+dm.group('g:garden', 'Community garden', ['c:ana', 'c:bo', 'c:ivy', 'c:jon', 'c:kim', 'c:liv', 'c:max', 'c:noa', 'c:oz', 'si:sol', 'si:nova'], ['c:dev', 'c:ivy']);
+Object.assign(dm.convs.get('g:garden').group, { description: 'Who waters what, and when the beds are ready.', invited: ['c:cy', 'c:lee'] });
+for (const id of ['c:ana', 'c:kim', 'si:sol']) dm.presence.set(id, { availability: 'online', activity: null });
+dm.put('g:garden', 'c:ivy', { message: 'How it looked in spring', attachments: [{ permanent_url: 'https://briefcase.teamofsilicons.com/c:ivy/spring.jpg', name: 'spring.jpg', size: 245000, width: 1200, height: 900 }] }, ago(9000));
+dm.put('g:garden', 'c:ana', { message: '', attachments: [file('field.png', { width: 720, height: 960 }), file('harbour.png', { width: 960, height: 640 })] }, ago(200));
+dm.put('g:garden', 'c:bo', { message: 'The plan, and the plot map https://example.org/map', attachments: [file('plan.pdf')] }, ago(190));
+dm.put('g:garden', 'si:sol', 'The tomatoes want water by **Friday**.', ago(180));
+dm.pin('g:garden', '003', true);
 // Silicon DM's own public art, so a sticker can be seen as it really looks.
 dm.packs.push({ id: 'pack-smileys', name: 'Smileys', stickers: [['1f600', '😀'], ['1f602', '😂'], ['1f60d', '😍']].map(([id, emoji]) => ({ id, emoji, image_url: `https://dm.teamofsilicons.com/sticker-art/smileys/${id}.webp` })) });
 dm.packs.push({ id: 'pack-sea', name: 'Sea', stickers: [['crab', '🦀'], ['wave', '🌊'], ['sun', '☀️']].map(([id, emoji]) => ({ id, emoji, image_url: `https://art.invalid/${id}.webp` })) });      // art that can't be had

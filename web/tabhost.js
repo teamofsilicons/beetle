@@ -379,7 +379,7 @@ const MAX_INLINE = 100e6;                       // larger recordings stream in t
 async function mediaBlob(url) {
   if (!ownMedia(url)) throw new Error('Beetle can’t open that.');
   const res = await fetch(url, { credentials: 'same-origin' });
-  if (!res.ok) throw new Error('That file could not be loaded.');
+  if (!res.ok) throw new ApiError(res.status, (await res.json().catch(() => null)) || { error: { message: 'That file could not be loaded.' } });
   if (Number(res.headers.get('content-length')) > MAX_INLINE) {
     res.body?.cancel();
     throw new Error('That file is too big to show here. Download it instead.');
@@ -1916,7 +1916,7 @@ function makeTab(shell, box, target) {
       const result = await fn(...(Array.isArray(m.args) ? m.args : []));
       source.postMessage({ beetle: 1, reply: m.id, result }, '*');
     } catch (err) {
-      source.postMessage({ beetle: 1, reply: m.id, error: err.hint ? `${err.message} ${err.hint}` : err.message || String(err), ...(err.quiet ? { quiet: true } : {}), ...(err.status ? { status: err.status } : {}) }, '*');
+      source.postMessage({ beetle: 1, reply: m.id, error: err.hint ? `${err.message} ${err.hint}` : err.message || String(err), ...(err.quiet ? { quiet: true } : {}), ...(err.status ? { status: err.status } : {}), ...(err.code ? { code: err.code } : {}) }, '*');
     }
   }
   window.addEventListener('message', onMessage);
@@ -3121,6 +3121,13 @@ async function joinCall(c, who, me, withVideo = false) {
   if (await agreedTo(who, 'join')) openCall(who, null, false, { ringid: c.ringid, me, join: true, opener }, withVideo && c.video !== undefined);
 }
 export const joinHere = (c) => onScreen?.join(c);
+// A group called from its own page (group.js): `g` is { id, title, pfp }. One going on is joined rather than rung again.
+export function callGroup(g, me, seen = false) {
+  const who = { ...g, displayName: g.title, group: true };
+  const going = oncall.going(g.id);
+  if (going && !onCall()) joinCall(going, who, me.account.id, seen).catch(oops);
+  else openCall(who, `/api/chats/${enc(g.id)}`, !!me.host?.interface, null, seen);
+}
 // The call they are on on another device, moved to this page. The recording notice first, the first time: the call stays
 // where it is while it is asked, and with a no. `gone`: aborted when it is offered here no more.
 export async function moveHere(c, me, opener = document.activeElement, gone = null) {
