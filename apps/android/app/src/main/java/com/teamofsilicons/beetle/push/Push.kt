@@ -13,6 +13,7 @@ import com.teamofsilicons.beetle.data.BeetleJson
 import com.teamofsilicons.beetle.data.CallOffer
 import com.teamofsilicons.beetle.data.Ringing
 import com.teamofsilicons.beetle.notify.Arrivals
+import com.teamofsilicons.beetle.notify.Sealed
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -69,7 +70,7 @@ object Push {
 
 /**
  * What Beetle pushes (server/push.js): all data, no notification of Firebase's own, so this app
- * decides what shows. `message` (only which chat: the words come from Beetle itself) and `read`
+ * decides what shows. `message` (which chat, and its `words` locked for this phone alone: notify/Sealed.kt) and `read`
  * for chats; `call` and `call.gone` for calls ringing; `call.offer` and `call.offer.gone` for a call
  * they are on, sent to this phone from another of their devices;
  * `phone` when a silicon changed what it asked of this phone, or sent it something (`item`).
@@ -89,13 +90,17 @@ class PushService : FirebaseMessagingService() {
         if (forWhom != null && forWhom != Beetle.store.signIn.value?.accountId) return
         // They are using another device: this phone shows it, without a sound (server/attention.js).
         val hush = d["quiet"] == "true"
-        // Runs on Firebase's own thread, with about ten seconds to do its work.
+        // Runs on Firebase's own thread, with up to twenty seconds to do its work: the next push waits for it.
         runBlocking {
-            withTimeoutOrNull(9_000) {
+            withTimeoutOrNull(if (d["type"] == "message") 14_000 else 9_000) {
                 when (d["type"]) {
                     "message" -> {
                         val key = d["key"] ?: return@withTimeoutOrNull
-                        Arrivals.arrived(key, d["at"]?.toLongOrNull(), hush)
+                        val words = d["words"]
+                        val said = words?.let { Sealed.open(it, Beetle.store.wordsKey(), Beetle.store.current?.accountId.orEmpty(), key, d["at"]) }
+                        // Locked with a key this phone has no more (its storage was cleared, say): Beetle is told the one it has.
+                        if (words != null && said == null) Beetle.phone.checkIn(force = true)
+                        Arrivals.arrived(key, d["at"]?.toLongOrNull(), hush, said)
                     }
                     "read" -> Beetle.notifier.clearChat(d["key"])
                     "call" -> d["ringing"]?.let { runCatching { BeetleJson.decodeFromString(Ringing.serializer(), it) }.getOrNull() }?.let { r ->

@@ -77,9 +77,15 @@ In `secrets/` (kept out of Beetle's folder, which is synced to the server). Neve
   (role: Firebase Cloud Messaging API admin, nothing else). The server reads it from the file
   `BEETLE_FCM_KEY_FILE` names. Its private key was made on this Mac and never uploaded anywhere;
   Google holds only its public certificate, `fcm-sender.cert.pem`.
-- A push carries no words: only which chat, and when. The app asks Beetle for the chat's newest
-  message itself (`notify/Arrivals.kt` holds the rules: which message is new, and what to do until it
-  is known), so what was said, and by whom, never passes through Google.
+- Nothing that was said, nor by whom, passes through Google where it could be read. A push says which chat, and when, and has the
+  words beside that locked for this one phone (`notify/Sealed.kt`, `server/sealed.js`): the app makes a key, keeps it as it
+  keeps the sign-in, and gives it to Beetle as it registers; Google sees letters without a meaning. So the notification has its
+  words, name and face also when Android gives Beetle no network, as it often does just after a phone slept.
+- Without them (an older server, or Beetle just started) the app asks Beetle for the chat. `notify/Arrivals.kt` holds the rules:
+  which message is new, how long a push may take, and what goes up when the words can't be had yet ("New message", under the chat's
+  own name). `ArrivedWorker` then goes on for everything that is up without its words or a photo, until nothing is.
+- While a phone sleeps its network lets go of open connections without a word, and with HTTP/2 every try then waits on the same
+  dead one. So after a minute of silence none of them is used again (`net/Heard.kt`), and what a push asks gets a new one each time.
 - One of the carbon's devices sounds: the one used last (the parity contract, section 19). `notify/Here.kt`
   tells Beetle when this phone is in use; a push marked `quiet` goes up without a sound, and sounds when it
   comes again without that mark. `notify/Telling.kt` holds the rules, and what leaves the shade because it

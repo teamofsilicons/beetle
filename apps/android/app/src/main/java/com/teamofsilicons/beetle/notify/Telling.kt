@@ -47,17 +47,18 @@ object Tellings {
 
     /**
      * A chat's notification held [held] (posted [hushed], or not) and [add] came, [hush]: without a sound.
-     * Null when there is nothing to change.
+     * Null when there is nothing to change. [since]: from when on [add] is all that came ([Arrivals.merge]).
      */
-    fun of(held: List<Line>, hushed: Boolean, add: List<Line>, hush: Boolean): Telling? {
-        val now = Arrivals.merge(held, add)
+    fun of(held: List<Line>, hushed: Boolean, add: List<Line>, hush: Boolean, since: Long? = add.filter { !it.place }.minOfOrNull { it.at }): Telling? {
+        val now = Arrivals.merge(held, add, since)
         // Told twice of one message (two pushes that each found it): it shows once.
         val new = now.filter { l -> held.none { it === l } }
         // Told quietly before, and now it is to be heard: it goes up once more.
         val aloud = hushed && !hush
-        if (new.isEmpty() && !aloud) return null
+        val stood = held.count { h -> h.place && now.none { it === h } }
+        if (new.isEmpty() && stood == 0 && !aloud) return null
         // The words of a message already told of ("New message") come without a second sound.
-        val words = !aloud && new.none { it.place } && held.count { it.place } >= new.size
+        val words = !aloud && new.none { it.place } && stood >= new.size
         return Telling(now, quiet = hush || words, hushed = if (words) hushed else hush)
     }
 

@@ -17,6 +17,7 @@ import com.teamofsilicons.beetle.net.Api
 import com.teamofsilicons.beetle.net.ApiError
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -135,7 +136,11 @@ class Here(private val app: Application, private val api: Api, private val scope
         })
         // The lock comes before Android puts the app away, and a call's screen stays over it.
         ContextCompat.registerReceiver(app, object : BroadcastReceiver() {
-            override fun onReceive(context: Context, intent: Intent) = tell(presence.awake(intent.action != Intent.ACTION_SCREEN_OFF && awake()))
+            override fun onReceive(context: Context, intent: Intent) {
+                tell(presence.awake(intent.action != Intent.ACTION_SCREEN_OFF && awake()))
+                // They look at the phone: a message that still lacks its words gets them now, not when Android next thinks of it.
+                if (intent.action != Intent.ACTION_SCREEN_OFF) scope.launch(Dispatchers.Default) { Arrivals.again() }
+            }
         }, IntentFilter().apply { addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_USER_PRESENT) }, ContextCompat.RECEIVER_NOT_EXPORTED)
     }
 

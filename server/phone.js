@@ -95,6 +95,7 @@ import * as attention from './attention.js';
 import * as working from './live.js';
 import * as mutes from './mutes.js';
 import * as push from './push.js';
+import * as sealed from './sealed.js';
 import * as ringing from './ringing.js';
 import * as records from './records.js';
 import * as silicons from './silicons.js';
@@ -661,6 +662,8 @@ function device(body) {
     ...(signals ? { signals } : {}),
     // Its app shows a push marked `quiet` without a sound (attention.js): an older one always sounds.
     hushes: body.hushes === true,
+    // What its app opens the words in a push with (sealed.js). Nothing Beetle answers ever says it.
+    words_key: sealed.keyFrom(body.words_key),
     push: ios ? apple(body.push) : typeof body.push === 'string' && body.push.length > 20 && body.push.length < 4096 ? body.push : null,
     // Which of Apple's two push services its tokens are for: a build run from Xcode uses the development one.
     ...(ios ? { voip: apple(body.voip), widgets_push: apple(body.widgets_push), live_start: apple(body.live_start), env: body.env === 'development' ? 'development' : 'production' } : {}),
@@ -2729,7 +2732,8 @@ async function sendOn(carbon, key, data, { quiet = false, but = [], only = null,
   if (!able) kept.sending.set(key, going);
   const missed = await pushAll(carbon, (d, deviceId) => {
     if (but.includes(deviceId) || (only && !only.includes(deviceId)) || (able && !d.hushes)) return null;
-    return d.hushes && (quiet || (tablet(d) && phone && !only)) ? { ...data, quiet: true } : data;
+    const said = d.words_key && data.type === 'message' ? sealed.seal(d.words_key, carbon, data, feed.listOf(carbon)?.find((i) => i.key === key)) : null;
+    return { ...data, ...(d.hushes && (quiet || (tablet(d) && phone && !only)) ? { quiet: true } : {}), ...(said ? { words: said } : {}) };
   }, item ? { urgent: true, show: true, ttl: 3600, collapse: data.item } : { replaces: `${key}|${data.at}` }).catch((e) => { console.error('[beetle] a push:', e); return []; });
   // Google or Apple did not take it: it waits for those phones, and is tried again (lookAt), for a day.
   if (kept.sending.get(key) === going) kept.sending.delete(key);
@@ -2865,6 +2869,7 @@ export function setAttention(session, body) {
 }
 
 function wasRead(carbon, key) {
+  sealed.forget(carbon, key);
   const kept = attention.keptFor(carbon);
   const waited = kept.waits.delete(key);                           // read where they are: the phone never hears of it
   const told = kept.told.delete(key);
@@ -2880,14 +2885,19 @@ export function onFeed(carbon, k, e) {
     const en = e.entry;
     if (en.role === 'user' && !e.cid) wasRead(carbon, e.key);      // answered, where no one says what is read
     if (!['silicon', 'other'].includes(en.role) || en.error) return;
-    const at = Date.parse(en.at) || Date.now();
+    const at = Date.parse(en.at) || undefined;                     // one that doesn't say when is not given a time it never had: the phone would look for it there
     const kept = attention.keptFor(carbon);
-    kept.last.set(e.key, Math.max(at, kept.last.get(e.key) || 0));
+    kept.last.set(e.key, Math.max(at || Date.now(), kept.last.get(e.key) || 0));
     if (feed.onScreen(carbon, e.cid)) { attention.save(carbon); return; }            // they are reading it on a page now
     if (mutes.muted(carbon, e.key)) { attention.save(carbon); return; }              // a muted chat is never pushed (mutes.js): the phone hears of it when it next looks
-    // Only that something came, and in which chat: the words, and who sent them, reach the phone
-    // from Beetle itself (the app asks for its list of chats), never through Google's servers.
+    // Only that something came, and in which chat: the words, and who sent them, reach the phone from Beetle
+    // itself (the app asks for the chat), or in the push so that only the phone can read them (sealed.js).
+    sealed.keep(carbon, e.key, en);
     arrived(carbon, e.key, { type: 'message', key: e.key, at });
+  } else if (e.type === 'message' && e.entry && e.changed) {
+    sealed.edited(carbon, e.key, e.entry);
+  } else if (e.type === 'message.gone') {
+    sealed.gone(carbon, e.key, e.id);
   } else if (e.type === 'rail' && e.item?.cid && (!e.stale || e.item.last)) {
     const kept = attention.keptFor(carbon);
     const at = Date.parse(e.item.last?.at || '');                   // not a number when it says no time: then it is believed
@@ -2901,6 +2911,7 @@ export function onFeed(carbon, k, e) {
     if (at < known) return;
     wasRead(carbon, e.item.key);
   } else if (e.type === 'rail.gone' && e.key) {
+    sealed.forget(carbon, e.key);
     const kept = attention.keptFor(carbon);
     if (kept.waits.delete(e.key)) attention.save(carbon);
   } else if (e.type === 'call.ring' && e.call?.ringid) {
