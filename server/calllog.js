@@ -8,6 +8,9 @@
 //   how    going | answered | missed | declined | unanswered (the carbon's own call that nobody took)
 //   mine   the carbon placed it                                  group       it is a call of the group, not of two
 //   from   who called, and `people` who else was on it (the first 8; `count`: how many): { id, uuid, kind, name, pfp, me? }
+//   join   it goes on in the group without them, and Ring lets them onto it (an app offers that where the features say
+//          `joinCall`: POST /api/calls/:ringid/join)
+//   back   what a button says that calls that chat again. A card in the chat has it where nobody talked
 //   text   what it was, in words: "Missed call from Ana". note: what else there is to say: "Bo and Scout · 12 min"
 //
 // The newest calls of a carbon with a page open (or a phone Beetle wakes) are kept here as Ring's live socket tells
@@ -73,6 +76,16 @@ const same = (a, b) => !!a && !!b && (a.uuid && b.uuid ? a.uuid === b.uuid : a.i
 const byTime = (list) => [...list || []].sort((a, b) => when(a.created_at) - when(b.created_at));
 const nameOf = (session, a) => contacts.nameOf(session, a) || a?.display_name || a?.id || 'Someone';
 export const person = (session, a) => ({ id: a?.id || '', uuid: a?.uuid || '', kind: a?.kind || (/^si:/.test(a?.id || '') ? 'silicon' : 'carbon'), name: nameOf(session, a), pfp: realPhoto(a?.pfp_url), ...(same(a, session.account) ? { me: true } : {}) });
+// Whether Ring lets them onto a call that goes on (its docs/interface.md, `canJoin`): not while it rings for them, nor
+// once they were taken off it or their ring was taken back, until somebody rings them again. `mine(account)`: theirs.
+export function mayJoin(call, mine) {
+  const p = (call.participants || []).find((x) => mine(x.account));
+  if (p?.state === 'joined') return false;
+  const last = byTime((call.invitations || []).filter((i) => mine(i.to))).at(-1);
+  if (last?.state === 'ringing') return false;
+  const again = last && p?.left_at && when(last.created_at) >= when(p.left_at);
+  return p && !again ? !p.removed : !!last && last.state !== 'cancelled';
+}
 // Everyone a call is about: who placed it, who was on it, who was rung.
 function everyone(call) {
   const out = [];
@@ -160,7 +173,7 @@ export function view(session, call, place) {
   return {
     ringid: call.ringid, at: call.created_at, ended: live ? null : call.ended_at || null, state: call.state, how, mine, video, group,
     from: person(session, from), people: rest.slice(0, 8).map((a) => person(session, a)), count: rest.length, ms,
-    text, note: note(), voicemail: !!call.voicemail_id,
+    text, note: note(), ...(live ? {} : { back: group ? 'Call group' : mine ? 'Call again' : 'Call back' }), voicemail: !!call.voicemail_id, ...(group && call.state === 'active' && mayJoin(call, (a) => same(a, me)) ? { join: true } : {}),
   };
 }
 

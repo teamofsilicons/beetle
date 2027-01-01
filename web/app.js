@@ -16,6 +16,7 @@ import * as phone from './phone.js';
 import * as devices from './devices.js';
 import * as fresh from './fresh.js';
 import * as oncall from './oncall.js';
+import { restored as callRestored } from './call-past.js';
 import { notice } from './call-notice.js';
 import * as people from './people.js';
 import { sharedDialog, searchDialog, pinsDialog, plainLine, marked } from './chat-finds.js';
@@ -246,6 +247,8 @@ function onFeed(ev) {
     // set, on every new stream: what rang while the stream was down is settled by it.
     case 'calls': tabhost.ringsNow(ev.ringing || []); tabhost.offersNow(ev.offers || [], app.me.account.id); oncall.tell(ev.on); oncall.goOn(ev.open); break;
     case 'call.open': oncall.goOn(ev.open); break;
+    case 'call.log': toChat(ev, { type: 'call.log', call: ev.call }); break;
+    case 'call.recording': callRestored(ev.ringid); break;
     case 'call.on': oncall.tell(ev.on); break;
     case 'call.ring': tabhost.ringIn(ev.call); tellOfCall(ev.call); break;
     case 'call.gone': tabhost.ringGone(ev.ringid); notify.clear(`ring:${ev.ringid}`); break;
@@ -1463,7 +1466,7 @@ function rowLabel(it, unread) {
 }
 function previewLine(it) {
   const draft = tabhost.draftPreview(it);
-  return h('span', { class: 'chat-last' }, draft ? h('strong', { class: 'draft-label' }, 'Draft') : null, draft || lastLine(it));
+  return h('span', { class: 'chat-last' }, draft ? h('strong', { class: 'draft-label' }, 'Draft') : it.last?.call ? icon('phone-x', 'chat-missed') : null, draft || lastLine(it));
 }
 function updateDraftRow(key, saved) {
   const it = itemByKey(key);

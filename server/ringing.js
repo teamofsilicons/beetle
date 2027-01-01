@@ -28,6 +28,7 @@
 // { type: 'log.recording', ringid }, one that was asked back from Ring's archive.
 // `install` is auth.installOf: it stays inside Beetle.
 import * as auth from './auth.js';
+import { mayJoin as joinable } from './calllog.js';
 import * as groupcalls from './groupcalls.js';
 import * as ring from './ring.js';
 import { realPhoto } from './util.js';
@@ -234,16 +235,7 @@ function follower(carbon) {
     onSaid = said;
     tell({ type: 'on', on });
   }
-  // Whether Ring lets them onto it (its docs/interface.md, `canJoin`): not while it rings for them, nor once they were
-  // taken off it or their ring was taken back, until somebody rings them again.
-  function mayJoin(call) {
-    const p = (call.participants || []).find((x) => mine(x.account));
-    if (p?.state === 'joined') return false;
-    const last = (call.invitations || []).filter((i) => mine(i.to)).sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at)).at(-1);
-    if (last?.state === 'ringing') return false;
-    const again = last && p?.left_at && Date.parse(last.created_at) >= Date.parse(p.left_at);
-    return p && !again ? !p.removed : !!last && last.state !== 'cancelled';
-  }
+  const mayJoin = (call) => joinable(call, mine);
   // Ring goes on telling them of a call after their ring stopped, and lets them onto it until it ends.
   function openNow() {
     const rings = new Set([...ringingNow().values()].map((r) => r.ringid));

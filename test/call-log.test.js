@@ -126,6 +126,7 @@ test('a call of two is in their chat, in words, oldest first', async () => {
   assert.deepEqual([ans.mine, ans.video, ans.group, ans.ms, ans.state, ans.at, ans.from.id, ans.from.name], [false, true, false, 252000, 'ended', iso(T0 + 0.5 * HOUR), 'c:ana', 'Ana']);
   assert.deepEqual(ans.people.map((p) => [p.id, p.me]), [[ME, true]]);
   assert.deepEqual([list[5].voicemail, list[1].voicemail], [true, false]);
+  assert.deepEqual([list[5].back, list[2].back, (await callsOf(team))[0].back], ['Call back', 'Call again', 'Call group']);
 });
 
 test('a group has the calls placed in it, and one from Ring’s app where only that group has those people', async () => {

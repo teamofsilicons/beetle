@@ -654,13 +654,16 @@
   }) : null;
   const stdAct = (id, message = '') => Promise.resolve(init.threadOnly ? ask('standard', id, message) : std.act(id, message)).catch((e) => toast(e.message));
 
+  // The calls of the chat, between its messages (calls.js).
+  const calls = window.beetleCalls && features.callLog ? window.beetleCalls({ el, ic, ask, changed: () => renderThread(), join: !!features.joinCall }) : null;
+
   // Customized conversations run in a separate sandbox. Only the outer frame owns the
   // composer, uploads and drafts. Never relay arbitrary events or requests across this boundary.
   const threadEvents = new Set(['status', 'doing', 'message', 'message.gone', 'history', 'blocked', 'reaction', 'receipt', 'typing', 'shown', 'unavailable',
-    'turn.start', 'turn.step', 'turn.text', 'turn.end', 'storage', 'standard', 'delete.going', 'muted', 'layout', 'inset', 'emoji.ready', 'jump']);
+    'turn.start', 'turn.step', 'turn.text', 'turn.end', 'storage', 'standard', 'delete.going', 'muted', 'layout', 'inset', 'emoji.ready', 'jump', 'call.log']);
   const threadMethods = new Set(['files', 'media', 'download', 'open', 'copy', 'card', 'preview', 'warm', 'saveLink', 'gifs', 'emoji', 'emojiAll',
     'forward', 'edits', 'react', 'deleteMessages', 'inspect', 'back', 'find', 'call', 'mute', 'stop', 'fresh', 'settings', 'home', 'storage', 'action', 'share',
-    'pins', 'pin', 'lookIn', 'who']);
+    'pins', 'pin', 'lookIn', 'who', 'calls', 'callPast']);
   let toThread = [];
   function tellThread(event) {
     if (!refs.view) return;
@@ -3153,12 +3156,13 @@
     const rows = [];
     let lastT = 0;
     let prev = null;
-    for (const e of list) {
+    for (const e of calls && !refs.view ? calls.among(list, state.older) : list) {
       if (skip.has(e.id)) continue;
       if (e.role === 'divider') { rows.push({ type: 'divider', e }); prev = null; continue; }
       const t = tsOf(e.at);
       const stamp = t && (!lastT || t - lastT >= QUIET) ? stampOf(t) : null;
       if (t) lastT = Math.max(lastT, t);
+      if (e.role === 'call') { rows.push({ type: 'call', e, stamp }); prev = null; continue; }
       const who = e.role === 'user' ? 'me' : e.role === 'silicon' ? 'si' : `o:${e.from?.id || e.from?.name || ''}`;
       const joins = !!prev && !stamp && bubbly(e) && prev.bubbly && prev.who === who && Math.abs(t - prev.t) < RUN;
       if (joins) prev.last = false;
@@ -3197,6 +3201,7 @@
       if (stuck?.has(r.e.id)) continue;                   // a turn that failed for the reason said at the thread's end
       if (r.stamp) kids.push(stampNode(r.e.id, r.stamp));
       if (r.type === 'divider') { kids.push(dividerNode(r.e)); continue; }
+      if (r.type === 'call') { kids.push(calls.node(r.e)); continue; }
       const node = messageNode(r.e, r.work, group);
       setPos(node, r, group);
       kids.push(node);
@@ -4093,6 +4098,7 @@
 
   // ---------- what Beetle tells the chat ----------
   function onEvent(ev) {
+    calls?.told(ev);
     switch (ev.type) {
       case 'model':
         state.model = ev.name;
