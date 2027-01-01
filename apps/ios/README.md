@@ -24,7 +24,7 @@ phone they allowed. It talks to Beetle's server only. Calls carry sound and vide
 2. The browser signs the person in, and the app gets a session for this phone. `../apple/Shared/Core/Session.swift` keeps it.
 3. `../apple/Shared/Core/Api.swift` sends each request to Beetle with that session. `../apple/Shared/App/Repo.swift` holds what is not one chat, and stays up to date through a live stream.
 4. A message is kept on the phone until Beetle has it (`../apple/Shared/Core/Drafts.swift`), so it goes out once, also after a break in the connection.
-5. A push carries no words. It says which chat, and `NotifyService` asks Beetle for the message.
+5. A push carries no words. It says which chat, and `NotifyService` asks Beetle for the message. A phone that just woke may have no network yet, and the list may be a moment behind: it asks again while there is time.
 
 ### What silicons may do with the phone
 

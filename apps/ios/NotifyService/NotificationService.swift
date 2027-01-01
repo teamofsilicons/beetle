@@ -80,9 +80,18 @@ final class NotificationService: UNNotificationServiceExtension {
         content.threadIdentifier = key
         content.filterCriteria = key
         content.categoryIdentifier = NotifyKit.Category.message
-        let asked = Date()
-        guard let j = try? await Api.shared.get("/api/rail") else { return plain(content) }
-        let rail = Rail(j)
+        // A phone that just woke often has no network for a moment, and the list may not have the message yet: asked again, as long as there is time.
+        var asked = Date(), got: Rail?
+        for wait in [0, 0.4, 0.8, 1.5, 3, 4, 5] as [Double] {
+            if wait > 0 { try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) }
+            if Task.isCancelled { break }
+            asked = Date()
+            guard let j = try? await Api.shared.get("/api/rail") else { continue }
+            got = Rail(j)
+            // A list that has been read a few times and still is without it won't have it: taken back, say.
+            if NotifyKit.has(Rail(j), key, at: b.d("at")) || wait >= 1.5 { break }
+        }
+        guard let rail = got else { return plain(content) }
         // What was read on another device by now goes with it.
         if !rail.stale { await away(NotifyKit.read(await NotifyKit.shown(), in: rail.items + rail.hidden, asked: asked)) }
         return await NotifyKit.message(content, key: key, rail: rail)

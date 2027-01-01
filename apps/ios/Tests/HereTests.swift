@@ -200,6 +200,30 @@ final class HereTests: XCTestCase {
         sounded()
     }
 
+    /// Beetle pushes a moment before its list has the message: the line before it, or the carbon's own, is not what came.
+    func testALineFromBeforeIsNeverToldAsTheNewOne() async {
+        let key = "c:c:ana::c:bo", said = 1_798_167_600_000.0          // 2026-12-25T03:00:00Z, the list's newest line
+        func sounded() { Config.defaults.removeObject(forKey: "sounded") }
+        XCTAssertTrue(NotifyKit.has(rail(), key, at: said))
+        XCTAssertTrue(NotifyKit.has(rail(), key, at: said + 900), "told by two clocks")
+        XCTAssertTrue(NotifyKit.has(rail(), key, at: nil), "a push that doesn't say when")
+        XCTAssertFalse(NotifyKit.has(rail(), key, at: said + 60_000))
+        XCTAssertFalse(NotifyKit.has(rail(), "c:other", at: said))
+        for list in [rail(), rail(unread: 0), rail(unread: 0, mine: true)] {
+            sounded()
+            let c = await NotifyKit.message(push(["at": said + 60_000]), key: key, rail: list)
+            XCTAssertEqual(c.title, "Ana Ruiz")
+            XCTAssertEqual(c.body, "New message")
+            XCTAssertNotNil(c.sound)
+        }
+        sounded()
+        let now = await NotifyKit.message(push(["at": said]), key: key, rail: rail())
+        XCTAssertEqual(now.body, "Can we talk?")
+        let muted = await NotifyKit.message(push(["at": said + 60_000]), key: key, rail: rail(muted: true))
+        XCTAssertNil(muted.sound)
+        sounded()
+    }
+
     func testWhatASiliconSendsIsAloudOrQuiet() async {
         let item = InboxItem(.of(["id": "i1", "seq": 4, "kind": "ask", "title": "Book the 9:40?", "options": ["Yes", "No"], "silicon": JSON.of(["id": "si:scout", "name": "Scout", "kind": "silicon"])]))
         for (voice, sounds, level) in [(NotifyKit.Voice.aloud, true, UNNotificationInterruptionLevel.active), (.soft, false, .active), (.quiet, false, .passive)] {
