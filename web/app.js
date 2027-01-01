@@ -15,6 +15,7 @@ import * as here from './here.js';
 import * as phone from './phone.js';
 import * as devices from './devices.js';
 import * as fresh from './fresh.js';
+import * as updates from './updates.js';
 import * as oncall from './oncall.js';
 import { notice } from './call-notice.js';
 import * as people from './people.js';
@@ -914,6 +915,7 @@ async function putBack(it, token) {
 // then offers "Show all my silicons", which asks when pressed). Once approved, that list is read again.
 onBuild(fresh.saw, fresh.sending);
 fresh.start(tabhost.onCall);
+updates.start({ download: () => app.me?.download, changed: () => { footSig = ''; renderFoot(); } });
 oncall.start({ here: tabhost.onCall, asked: tabhost.isAsked, move: (c) => tabhost.moveHere(c, app.me.account.id), at: () => app.focus, join: (c) => tabhost.joinHere(c), changed: scheduleSide });
 setApprover(() => modal({
   title: 'One more approval',
@@ -1621,21 +1623,6 @@ function rowActions(it) {
   return out;
 }
 
-const appleMobile = /iPhone|iPad|iPod/i.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
-const androidMobile = /Android/i.test(navigator.userAgent);
-// The computer this is, where Beetle has an app for it.
-const desktop = !appleMobile && !androidMobile && (/Macintosh/.test(navigator.userAgent) ? { id: 'macos', name: 'Mac' } : /Windows NT/.test(navigator.userAgent) ? { id: 'windows', name: 'Windows' } : null);
-function appUpdate() {
-  const here = desktop && app.me.download?.[`${desktop.id}Update`];
-  if (here) return { label: `Update ${desktop.name} app`, version: here, url: app.me.download[desktop.id]?.url };
-  const android = !appleMobile && app.me.download?.androidUpdate;
-  const ios = !androidMobile && app.me.download?.iosUpdate;
-  if (ios && android) return { label: 'Update mobile apps', help: 'Scan with each phone to get its latest version of Beetle.' };
-  if (ios) return { label: 'Update iOS app', version: ios, help: 'Scan with your iPhone or iPad, then tap Update.' };
-  if (android) return { label: 'Update Android app', version: android, help: 'Scan with your Android phone, then open the downloaded APK to update Beetle.' };
-  return null;
-}
-
 async function refreshDownload() {
   const me = await api('/api/me').catch(() => null);
   if (me?.account && me.account.id === app.me?.account?.id && app.side) {
@@ -1653,13 +1640,9 @@ function renderFoot() {
   if (sig === footSig && app.foot.firstChild) return;
   footSig = sig;
   const name = me.display_name || me.id;
-  const download = app.me.download;
-  const update = appUpdate();
   draw(app.foot, [
+    updates.notice(),
     member() ? homeRow() : null,
-    download && (!download.installed || update) ? h('button', { class: 'foot-row', type: 'button', 'data-key': 'download', onclick: downloadDialog },
-      icon('download-simple'), h('span', { class: 'grow' }, update?.label || 'Download App'),
-      update?.version ? h('span', { class: 'badge info' }, update.version) : null) : null,
     h('button', { class: 'foot-row', type: 'button', 'data-key': 'account', title: me.id, 'aria-label': `${name}, account`, 'aria-haspopup': 'menu', onclick: (e) => accountMenu(e.currentTarget) },
       avatar({ id: me.id, uuid: me.uuid, displayName: name, pfp: me.pfp_url }, 'sm'),
       h('span', { class: 'grow' }, name),
@@ -1694,7 +1677,7 @@ async function accountMenu(at) {
   // browser could say when they are and was not asked: without that Beetle only knows of this page.
   const quiet = phone.installed() ? { on: phone.state()?.attention?.phone !== 'always', system: notify.isOn() ? await here.systemState() : 'none' } : null;
   menu(at, [
-    app.me.download ? { label: appUpdate()?.label || 'Download App', icon: 'download-simple', run: downloadDialog } : null,
+    app.me.download ? { label: 'Updates and apps', icon: 'download-simple', run: () => updates.open() } : null,
     app.me.download?.installed || phone.installed() ? { label: 'Devices', icon: 'devices', run: () => devices.open() } : null,
     notify.supported() ? (notify.isOn()
       ? { label: 'Turn off notifications', icon: 'bell-slash', run: () => { notify.turnOff(); here.changed(); toast('Notifications are off.'); } }
@@ -1728,25 +1711,6 @@ async function notifyOn() {
   here.changed();
   if (got === 'on') toast('Notifications are on in this browser.');
   else if (got === 'blocked') toast('This browser is blocking notifications from Beetle. Allow them in its site settings.', 'bad');
-}
-
-// Beetle's app: a QR code to scan with the phone. It opens one page (/get) that sends an Android
-// phone, an iPhone or an iPad each to its own app. On a phone there is nothing to scan: the page itself.
-function downloadDialog() {
-  const d = app.me.download || {};
-  const update = appUpdate();
-  const onPhone = appleMobile || androidMobile;
-  if (update?.url) { window.location.href = update.url; return; }
-  const own = desktop && !update && d[desktop.id]?.url;
-  if (onPhone || (!d.qr && !own)) { window.open(d.url || '/get', '_blank', 'noopener'); return; }
-  modal({
-    title: update?.version ? `Update Beetle to ${update.version}` : update?.label || 'Download App',
-    body: h('div', { class: 'download-get' },
-      own ? h('a', { class: 'btn primary lg', href: own }, icon('download-simple'), `Download for ${desktop.name}`) : null,
-      d.qr ? h('img', { class: 'download-qr', src: d.qr, alt: 'QR code for Beetle’s app', width: 176, height: 176 }) : null,
-      d.qr ? h('p', { class: 'lead' }, update?.help || (own ? 'On your phone, scan this with its camera.' : 'Scan this with your phone’s camera.')) : null),
-    actions: [{ label: 'Done', kind: own ? '' : 'primary' }],
-  });
 }
 
 // New chat opens with its suggestions already there when the pointer is on its way to it.

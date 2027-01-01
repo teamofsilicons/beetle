@@ -86,6 +86,7 @@ function downloadApp(carbon) {
   return { url: '/get', qr: app.qr, macos: app.macos, windows: app.windows, ...phone.appStatus(carbon, app.android && versions.androidRelease(), app.iosRelease, app) };
 }
 on('GET', '/api/get', () => versions.links(), { open: true });
+on('GET', '/api/apps', ({ session }) => versions.appsFor(session.account.id));
 
 // `back`: signing in again from somewhere in Beetle comes back there.
 on('GET', '/auth/start', ({ res, origin, query }) => {
