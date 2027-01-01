@@ -666,6 +666,8 @@ struct Meter: Hashable, Sendable {
 
 struct HomeAccount: Hashable, Sendable, Identifiable {
     var id = ""
+    /// Whose account it is ("claude"): said by the provider it was read with.
+    var provider = ""
     /// The person gave it a name of their own.
     var named = false
     var connected = false
@@ -732,7 +734,8 @@ struct Provider: Hashable, Sendable, Identifiable {
         ways = j.list("ways", ConnectWay.init)
         id = j.s("id"); plugin = j.so("plugin"); name = j.s("name"); by = j.so("by"); known = j.b("known"); ready = j.b("ready")
         product = j.so("product"); usage = j.opt("usage", ProviderUsage.init)
-        about = j.s("about"); message = j.s("message"); accounts = j.list("accounts", HomeAccount.init)
+        about = j.s("about"); message = j.s("message")
+        accounts = j.list("accounts") { a in var a = HomeAccount(a); a.provider = j.s("id"); return a }
     }
 }
 
