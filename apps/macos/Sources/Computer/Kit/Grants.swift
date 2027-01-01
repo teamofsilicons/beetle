@@ -1,18 +1,18 @@
 import CryptoKit
 import Foundation
 
-/// The parts of this Mac a silicon can be allowed, each by itself.
+/// The parts of this Mac a silicon can be allowed, each by itself. Files have none of their own: a silicon reaches
+/// them with commands, where those are allowed.
 enum Part: String, CaseIterable, Codable, Sendable, Identifiable {
-    case terminal, files, control, screen, clipboard, automation, apps
+    case terminal, control, screen, clipboard, automation, apps
     var id: String { rawValue }
 
-    /// Only these can be limited to folders.
-    var hasFolders: Bool { self == .terminal || self == .files }
+    /// Only commands can be limited to folders.
+    var hasFolders: Bool { self == .terminal }
 
     var label: String {
         switch self {
         case .terminal: return "Terminal"
-        case .files: return "Files"
         case .control: return "Control apps"
         case .screen: return "Screen"
         case .clipboard: return "Clipboard"
@@ -24,8 +24,7 @@ enum Part: String, CaseIterable, Codable, Sendable, Identifiable {
     /// What it lets a silicon do, in a line.
     var about: String {
         switch self {
-        case .terminal: return "Run commands and keep terminals open"
-        case .files: return "Read and write files"
+        case .terminal: return "Run commands, also on your files, and keep terminals open"
         case .control: return "See and use other apps"
         case .screen: return "Take a picture of the screen"
         case .clipboard: return "Read what you copied, and copy for you"
@@ -38,7 +37,6 @@ enum Part: String, CaseIterable, Codable, Sendable, Identifiable {
     var wish: String {
         switch self {
         case .terminal: return "use the terminal"
-        case .files: return "read and write files"
         case .control: return "see and use other apps"
         case .screen: return "take pictures of the screen"
         case .clipboard: return "use the clipboard"
@@ -50,7 +48,7 @@ enum Part: String, CaseIterable, Codable, Sendable, Identifiable {
 
 /// What the person chose for one part and one silicon on this Mac.
 enum Level: String, CaseIterable, Codable, Sendable {
-    /// Every command, new terminal or file waits for a tap.
+    /// Every command and every new terminal waits for a tap.
     case ask
     /// Free inside the folders that were picked, asks elsewhere.
     case folders
@@ -74,7 +72,7 @@ struct Grant: Codable, Hashable, Sendable {
     var folders: [String] = []
 
     /// What "always in folders" does not say by its name: a command there is kept from writing elsewhere, not from reading.
-    static func reach(_ p: Part) -> String { p == .terminal ? "It can change files only in these. It can still read others." : "It asks you about any file elsewhere." }
+    static let reach = "It can change files only in these. It can still read others."
 
     /// Choices as Beetle takes them. One that doesn't know `choices` yet hears the same in the fields from before.
     static func told(_ parts: [Part: Grant], choices: Bool) -> JSON {
@@ -128,7 +126,7 @@ struct Grants: Codable, Equatable, Sendable {
         }
     }
 
-    /// `folder`: where a command starts, or the file or folder it is about.
+    /// `folder`: where a command starts.
     func verdict(_ silicon: String, _ part: Part, folder: String? = nil) -> Verdict {
         if off { return .refuse("Everything is turned off on this Mac.") }
         guard let g = self[silicon, part] else { return .ask(folders: nil) }
@@ -177,6 +175,29 @@ struct Grants: Codable, Equatable, Sendable {
                 return v.isNull ? .notChosen : v.string == "deny" ? .deny : .keep
             }
             return !here || s["access"].s(part.rawValue) == "yes" ? .keep : .notChosen
+        }
+    }
+}
+
+extension Grants {
+    /// A file kept by an older Beetle can name a part there is no more (files, until 1.2). What else was chosen stands.
+    init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        silicons = try c.decode([String: Chosen].self, forKey: .silicons).mapValues(\.parts).filter { !$0.value.isEmpty }
+        passes = try c.decode([String].self, forKey: .passes)
+        off = try c.decode(Bool.self, forKey: .off)
+        phoneAsks = try c.decode(Bool.self, forKey: .phoneAsks)
+    }
+
+    /// As it is written: a part's name, its choice, the next part's name, …
+    private struct Chosen: Decodable {
+        var parts: [Part: Grant] = [:]
+        init(from d: Decoder) throws {
+            var l = try d.unkeyedContainer()
+            while !l.isAtEnd {
+                let name = try l.decode(String.self), g = try l.decode(Grant.self)
+                if let p = Part(rawValue: name) { parts[p] = g }
+            }
         }
     }
 }

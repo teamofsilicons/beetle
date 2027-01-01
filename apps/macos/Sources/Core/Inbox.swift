@@ -62,10 +62,3 @@ struct InboxRead: Equatable {
         return (new, over.sorted())
     }
 }
-
-/// What a silicon is doing, in a few words anyone who can see it may read ("Using git"). It counts only while the silicon runs.
-struct Doing: Hashable, Sendable {
-    var say = ""
-    var since: String?
-    init?(_ j: JSON) { guard j.isObject, let s = j.so("say")?.nilIfBlank else { return nil }; say = s; since = j.so("since") }
-}

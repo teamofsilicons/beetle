@@ -130,6 +130,7 @@ final class CommandsTests: XCTestCase {
         let beetle = Process()
         beetle.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
         beetle.arguments = ["-c", text, try Proc.program(of: app), file, Fence.runner, "-p", f.profile, "/bin/sh", "-c", "sleep 300 & sleep 300"]
+        beetle.environment = env    // not that of the tests: with their Xcode's libraries, a python3 from another Xcode ends at once
         beetle.standardOutput = FileHandle.nullDevice
         try beetle.run()
         XCTAssertTrue(until(20) { FileManager.default.fileExists(atPath: file) })

@@ -396,3 +396,16 @@ test('a computer that can ask (can.permits) is asked about the parts that phones
   await reply(item, 'once', MAC_APP, MAC);
   assert.ok((await p).rule?.id || (await p).id);
 });
+
+test('a computer that can ask (can.permits) is handed what only it may allow, to ask about it there', async () => {
+  const mac = await connect();
+  await call(MAC_APP, 'PUT', `/api/phone/devices/${MAC}`, { platform: 'macos', name: 'MacBook Pro', home: '/Users/dev', phone_asks: true, can: { ...MAC_CAN, triggers: true, choices: true, permits: true } });
+  await onMac({ terminal: 'ask', clipboard: 'ask', screen: 'ask' });
+  for (const [kind, args] of [['run', { command: 'date' }], ['clipboard.read', {}], ['screenshot', {}]]) {
+    const one = await job(kind, args);
+    assert.deepEqual([one.state, mac.of('job').at(-1).kind, mac.of('job').at(-1).choice, mac.of('job').at(-1).needs], ['queued', kind, 'ask', 'ask'], kind);
+  }
+  assert.equal(permits(MAC_APP, MAC).length, 0, 'asked with the job, not twice');
+  await onMac({ terminal: 'deny' });
+  await fails(job('run', { command: 'date' }), 403, 'phone_not_allowed');
+});

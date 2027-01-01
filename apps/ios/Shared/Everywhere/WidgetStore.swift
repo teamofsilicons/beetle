@@ -430,3 +430,8 @@ enum WidgetStore {
         }
     }
 }
+
+/// What a button of a silicon's widget says once it was pressed.
+enum WidgetPressed {
+    static let words = "Sent"
+}

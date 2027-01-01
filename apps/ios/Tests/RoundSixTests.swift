@@ -338,9 +338,9 @@ final class RoundSixTests: XCTestCase {
     // ---------- pause, start, restart ----------
 
     func testWhatASiliconsStateIsTheMomentItIsAsked() {
-        XCTAssertEqual(InfoWords.expected("pause"), "paused")
-        XCTAssertEqual(InfoWords.expected("resume"), "starting")
-        XCTAssertEqual(InfoWords.expected("restart"), "starting")
+        XCTAssertEqual(SiliconSave.expected("pause"), "paused")
+        XCTAssertEqual(SiliconSave.expected("resume"), "starting")
+        XCTAssertEqual(SiliconSave.expected("restart"), "starting")
         XCTAssertEqual(SiliconWords.state("starting"), "Starting")
         XCTAssertEqual(SiliconWords.state("paused"), "Paused")
     }

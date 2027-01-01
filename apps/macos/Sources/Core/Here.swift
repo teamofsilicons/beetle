@@ -108,26 +108,6 @@ final class Here {
     func told() async { await out.said() }
 }
 
-/// Tells one thing at a time, in order: what comes while one is on its way goes out after it, once, as it is by then.
-@MainActor
-final class Latest {
-    private let work: () async -> Void
-    private var going: Task<Void, Never>?
-    private var again = false
-
-    init(_ work: @escaping () async -> Void) { self.work = work }
-
-    func say() {
-        guard going == nil else { again = true; return }
-        going = Task {
-            repeat { again = false; await work() } while again
-            going = nil
-        }
-    }
-
-    func said() async { await going?.value }
-}
-
 /// How a notification goes up, and which have had their day.
 enum Telling {
     enum Voice {
@@ -158,14 +138,5 @@ enum Telling {
     static func over(_ shown: [Shown], list: [RailItem], asked: Date) -> [String] {
         let unread = Set(list.filter { $0.unread > 0 }.map(\.key))
         return shown.filter { !unread.contains($0.key) && $0.at < asked }.map(\.id)
-    }
-
-    /// The chats with a message that is new and unread since the list was `old`.
-    static func news(in list: [RailItem], since old: [RailItem]) -> [RailItem] {
-        let was = Dictionary(old.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
-        return list.filter { i in
-            guard let last = i.last, i.unread > 0, !last.mine, !i.muted else { return false }
-            return (last.at ?? "") > (was[i.key]?.last?.at ?? "")
-        }
     }
 }

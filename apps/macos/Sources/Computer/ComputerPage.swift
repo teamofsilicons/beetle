@@ -34,7 +34,7 @@ struct ComputerPage: View {
         }
         .task { await read() }
         .onReceive(NotificationCenter.default.publisher(for: Log.changed)) { _ in Task { await read() } }
-        .onAppear { passes = mac.grants.passes.joined(separator: ", "); mac.nudged(); mac.lookAgain() }
+        .onAppear { passes = mac.grants.passes.joined(separator: ", "); mac.nudged() }
     }
 
     private func read() async { lines = await Log.read() }
@@ -42,15 +42,11 @@ struct ComputerPage: View {
     /// What macOS itself has to let Beetle do, only for what was allowed.
     @ViewBuilder private var permissions: some View {
         let used = Set(mac.grants.silicons.values.flatMap { $0.filter { $0.value.level != .deny }.keys })
-        let missing = Permission.allCases.filter { $0 != .files && used.contains($0.part) && !$0.on }, folders = mac.shutOut
-        if !missing.isEmpty || !folders.isEmpty {
+        let missing = Permission.allCases.filter { used.contains($0.part) && !$0.on }
+        if !missing.isEmpty {
             SectionLabel("macOS has to allow this too")
             Card {
-                ForEach(missing) { p in ListRow(p.name, detail: p.why, icon: Ph.warningCircle, iconTint: Ui.warning, divider: p != missing.last || !folders.isEmpty) { } trailing: { Btn("Open Settings", look: .secondary) { p.open() } } }
-                if !folders.isEmpty {
-                    ListRow(Permission.files.name, detail: "macOS keeps Beetle out of \(ListFormatter.localizedString(byJoining: folders.map(Paths.short)))", icon: Ph.warningCircle, iconTint: Ui.warning) { } trailing: { Btn("Open Settings", look: .secondary) { Permission.files.open() } }
-                    ListRow("Full Disk Access", detail: "Or one switch for all folders, also for what silicons’ commands reach there under Beetle’s name", icon: Ph.folder, divider: false) { } trailing: { Btn("Open Settings", look: .secondary) { Permission.settings("Privacy_AllFiles") } }
-                }
+                ForEach(missing) { p in ListRow(p.name, detail: p.why, icon: Ph.warningCircle, iconTint: Ui.warning, divider: p != missing.last) { } trailing: { Btn("Open Settings", look: .secondary) { p.open() } } }
             }
         }
     }
@@ -109,7 +105,7 @@ struct ComputerPage: View {
             SectionLabel("What happened here")
             Card {
                 let shown = Array(lines.prefix(allLines ? 300 : 8))
-                ForEach(shown) { l in LogRow(line: l, last: l.id == shown.last?.id) }
+                ForEach(shown) { l in DidRow(line: l, last: l.id == shown.last?.id) }
             }
             HStack {
                 if lines.count > 8 && !allLines { Btn("Show more", look: .ghost) { allLines = true } }
@@ -122,7 +118,7 @@ struct ComputerPage: View {
     }
 }
 
-private struct LogRow: View {
+private struct DidRow: View {
     var line: Log.Line
     var last: Bool
     @State private var open = false
@@ -225,7 +221,7 @@ struct ChoiceRow: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(part.label).type(Txt.label)
                     Text(verbatim: grant?.level == .folders ? (grant?.folders ?? []).map(Paths.short).joined(separator: ", ") : part.about).type(Txt.small).lineLimit(2).truncationMode(.middle)
-                    if grant?.level == .folders { Text(Grant.reach(part)).type(Txt.small).fixedSize(horizontal: false, vertical: true) }
+                    if grant?.level == .folders { Text(Grant.reach).type(Txt.small).fixedSize(horizontal: false, vertical: true) }
                 }
                 Spacer(minLength: 8)
                 Menu {
@@ -252,7 +248,7 @@ struct ChoiceRow: View {
         let p = NSOpenPanel()
         p.canChooseDirectories = true; p.canChooseFiles = false; p.allowsMultipleSelection = true; p.canCreateDirectories = true
         p.prompt = "Allow"
-        p.message = "Choose the folders. \(Grant.reach(part))"
+        p.message = "Choose the folders. \(Grant.reach)"
         guard p.runModal() == .OK else { return }
         let folders = p.urls.map { Paths.real($0.path) }.filter { $0 != "/" }
         if folders.contains(where: { $0 == Paths.home || Paths.inside(Paths.home, [$0]) }) { Toast.show("That is your whole home folder. Pick one inside it."); return }
@@ -264,7 +260,6 @@ extension Part {
     var icon: String {
         switch self {
         case .terminal: return Ph.terminal
-        case .files: return Ph.folder
         case .control: return Ph.cursorClick
         case .screen: return Ph.monitor
         case .clipboard: return Ph.clipboardText
@@ -277,50 +272,47 @@ extension Part {
 /// What the person has to let Beetle do in System Settings, asked for only once a silicon was allowed the part.
 @MainActor
 enum Permission: String, CaseIterable, Identifiable {
-    case control, screen, files
+    case control, screen
     var id: String { rawValue }
-    var part: Part { self == .control ? .control : self == .screen ? .screen : .files }
-    var name: String { self == .control ? "Accessibility" : self == .screen ? "Screen Recording" : "Files & Folders" }
+    var part: Part { self == .control ? .control : .screen }
+    var name: String { self == .control ? "Accessibility" : "Screen Recording" }
     /// Where its switch is, as System Settings calls it.
-    var place: String { "Privacy & Security, " + (self == .screen ? "Screen & System Audio Recording" : name) }
-    var why: String { self == .control ? "So a silicon can see and use other apps" : self == .screen ? "So a silicon can take a picture of the screen" : "So a silicon can read and write files" }
-    var on: Bool { self == .control ? Apps.trusted : self == .screen ? Apps.seesScreen : Beetle.mac.shutOut.isEmpty }
+    var place: String { "Privacy & Security, " + (self == .control ? name : "Screen & System Audio Recording") }
+    var why: String { self == .control ? "So a silicon can see and use other apps" : "So a silicon can take a picture of the screen" }
+    var on: Bool { self == .control ? Apps.trusted : Apps.seesScreen }
 
     /// What Beetle itself has to be let do for a job. A command is answered for by the app beside Beetle, which macOS asks about by itself.
     static func needed(_ kind: String) -> Permission? {
         switch kind {
         case "ui.tree", "ui.act": return .control
         case "screenshot": return .screen
-        default: return kind.hasPrefix("file.") ? .files : nil
+        default: return nil
         }
     }
 
     /// For the silicon, when the person did not turn it on.
-    func missing(_ path: String?) -> String {
-        let what = self == .control ? "use other apps" : self == .screen ? "see the screen" : "reach \(Paths.short(path ?? "that folder"))"
-        return "macOS doesn’t let Beetle \(what) yet: the person has to turn on Beetle in System Settings, \(place)."
-    }
+    var missing: String { "macOS doesn’t let Beetle \(self == .control ? "use other apps" : "see the screen") yet: the person has to turn on Beetle in System Settings, \(place)." }
 
     static func settings(_ page: String) { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?\(page)")!) }
 
     /// macOS shows its own question the first time, and puts Beetle on the list. It turns nothing on.
     private func question() {
-        if self == .control { _ = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary) } else if self == .screen { CGRequestScreenCaptureAccess() }
+        if self == .control { _ = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary) } else { CGRequestScreenCaptureAccess() }
     }
 
     func open() {
         question()
-        Self.settings(self == .control ? "Privacy_Accessibility" : self == .screen ? "Privacy_ScreenCapture" : "Privacy_FilesAndFolders")
+        Self.settings(self == .control ? "Privacy_Accessibility" : "Privacy_ScreenCapture")
     }
 
     /// macOS's question; where it was asked before and says nothing any more, its page in System Settings.
     func ask() {
         let key = "asked_\(rawValue)"
-        if self == .files || Prefs.shared.d.bool(forKey: key) == true { open() } else { Prefs.shared.d.set(true, forKey: key); question() }
+        if Prefs.shared.d.bool(forKey: key) == true { open() } else { Prefs.shared.d.set(true, forKey: key); question() }
     }
 
     static func offer(for part: Part) {
-        guard let p = allCases.first(where: { $0 != .files && $0.part == part && !$0.on }) else { return }
+        guard let p = allCases.first(where: { $0.part == part && !$0.on }) else { return }
         Toast.show("macOS has to allow \(p.name) too.", label: "Open Settings") { p.open() }
     }
 }

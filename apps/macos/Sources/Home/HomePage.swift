@@ -227,46 +227,6 @@ struct AccountCard: View {
     }
 }
 
-/// Fine, running low, nearly out.
-func usageLevel(_ pct: Int?) -> Ui.Tone? {
-    guard let pct else { return nil }
-    return pct <= 10 ? Ui.coral : pct <= 30 ? Ui.amber : Ui.green
-}
-
-/// One limit, like a battery: a full green bar means plenty left.
-struct MeterRow: View {
-    var meter: Meter
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack { Text(verbatim: meter.label ?? "Limit").type(Txt.small.color(Ui.secondary)); Spacer(); Text(verbatim: words).type(Txt.small.color(Ui.ink).weight(600)).contentTransition(.numericText()) }
-            if let left = meter.leftPct {
-                GeometryReader { g in
-                    ZStack(alignment: .leading) { Capsule().fill(Ui.muted); Capsule().fill(usageLevel(left)?.fill ?? Ui.accent).frame(width: g.size.width * CGFloat(max(2, min(100, left))) / 100) }
-                }
-                .frame(height: 6).animation(.snappy, value: left)
-            }
-            if let at = When.parse(meter.resetAt) { Text("Resets in \(Self.until(at))").type(Txt.tiny) }
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    private var words: String {
-        if let left = meter.leftPct { return "\(left)% left" }
-        if let r = meter.remaining { return "\(Int(r)) \(meter.unit == "ratio" ? "" : meter.unit ?? "") left".split(separator: " ").joined(separator: " ") }
-        return ""
-    }
-
-    /// "2 h 14 min", "3 days", "40 min": how long until a limit starts over.
-    static func until(_ at: Date) -> String {
-        let s = at.timeIntervalSinceNow
-        if s <= 60 { return "under a minute" }
-        if s < 3600 { return "\(Int((s / 60).rounded())) min" }
-        if s < 86400 { let h = Int(s / 3600), m = Int((s.truncatingRemainder(dividingBy: 3600) / 60).rounded()); return m > 0 ? "\(h) h \(m) min" : "\(h) h" }
-        let d = Int((s / 86400).rounded())
-        return d == 1 ? "1 day" : "\(d) days"
-    }
-}
-
 /// What the accounts did in the last day, hour by hour.
 private struct Activity: View {
     var view: HomeView

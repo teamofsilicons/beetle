@@ -90,6 +90,9 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         badge()
     }
 
+    /// They wrote in a chat: it is known as one they write to.
+    func sent(key: String, title: String, who: Who, group: Bool) { Beetle.prefs.sent(to: key) }
+
     /// What came while Beetle was cut off, and waits unread (Repo.loadRail).
     func tell(of item: RailItem) {
         guard let last = item.last, let at = last.at else { return }

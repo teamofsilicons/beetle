@@ -250,8 +250,8 @@ final class HereTests: XCTestCase {
         }
         let old = [item("a", 1, "10"), item("b", 0, "10"), item("c", 0, "10"), item("d", 0, "10"), item("e", 2, "10")]
         let now = [item("a", 2, "20"), item("b", 0, "20"), item("c", 1, "20", muted: true), item("d", 1, "20", mine: true), item("e", 2, "10"), item("new", 1, "20"), item("q", 1, "20", request: true)]
-        XCTAssertEqual(Repo.news(in: now, since: old).map(\.key), ["a", "new"])
-        XCTAssertEqual(Repo.news(in: now, since: now), [], "told once")
+        XCTAssertEqual(RailItem.news(in: now, since: old).map(\.key), ["a", "new"])
+        XCTAssertEqual(RailItem.news(in: now, since: now), [], "told once")
     }
 
     // ---------- the setting, and what this phone says of itself ----------

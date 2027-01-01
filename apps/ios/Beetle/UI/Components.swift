@@ -1,48 +1,9 @@
 import SwiftUI
 
-enum Look { case primary, accent, secondary, ghost, danger }
+/// A press on a picture, or on words that are a link.
+typealias PlainPress = PlainButtonStyle
 
-/// Silicon UI's button: a squircle at the control radius, flat colour, a step darker when pressed.
-struct Btn: View {
-    var text: String
-    var look: Look = .primary
-    var icon: String?
-    var busy = false
-    var big = false
-    var stretch = false
-    /// A colour of its own in place of the look's: a chat's, say.
-    var ground: Color?
-    var action: () -> Void
-
-    init(_ text: String, look: Look = .primary, icon: String? = nil, busy: Bool = false, big: Bool = false, stretch: Bool = false, ground: Color? = nil, action: @escaping () -> Void) {
-        self.text = text; self.look = look; self.icon = icon; self.busy = busy; self.big = big; self.stretch = stretch; self.ground = ground; self.action = action
-    }
-
-    var body: some View {
-        Button(action: { if !busy { action() } }) {
-            HStack(spacing: 8) {
-                if busy { Dots(color: fg) } else {
-                    if let icon { PhIcon(icon, size: 18, tint: fg) }
-                    Text(text).type(Txt.label.color(fg)).lineLimit(1)
-                }
-            }
-            .padding(.horizontal, 16).padding(.vertical, 8)
-            .frame(maxWidth: stretch ? .infinity : nil, minHeight: big ? 50 : 40)
-        }
-        .buttonStyle(BtnStyle(look: look, ground: ground))
-    }
-
-    private var fg: Color {
-        if let ground { return ChatTheme.on(ground) }
-        switch look {
-        case .primary, .accent: return .white
-        case .secondary, .ghost: return Ui.ink
-        case .danger: return Ui.danger
-        }
-    }
-}
-
-private struct BtnStyle: ButtonStyle {
+struct BtnStyle: ButtonStyle {
     var look: Look
     var ground: Color?
     @Environment(\.isEnabled) private var enabled
@@ -106,100 +67,9 @@ struct RoundPress: ButtonStyle {
 
 /// A row that darkens under the finger, as a list's row does.
 struct RowPress: ButtonStyle {
+    var radius: CGFloat = 0
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.background(configuration.isPressed ? Ui.muted : .clear).contentShape(Rectangle())
-    }
-}
-
-/// Three bouncing dots: Beetle's "working" and "typing".
-struct Dots: View {
-    var color: Color = Ui.textMuted
-    var dot: CGFloat = 6
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    /// Drawn from the clock, not from a repeating animation: one of those, started as a row comes
-    /// on screen, also takes hold of the row's own place and sends the dots wandering.
-    var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion)) { context in
-            let t = context.date.timeIntervalSinceReferenceDate
-            HStack(spacing: 4) {
-                ForEach(0..<3, id: \.self) { i in
-                    let lift = reduceMotion ? 0.5 : Dots.lift(t - Double(i) * 0.16)
-                    Circle().fill(color).frame(width: dot, height: dot)
-                        .opacity(0.4 + 0.6 * lift).offset(y: -3 * lift)
-                }
-            }
-        }
-        .accessibilityLabel("Working")
-    }
-
-    /// Match the web and Android dots, peaking at 30% and resting after 60%.
-    static func lift(_ t: Double) -> Double {
-        let phase = t.truncatingRemainder(dividingBy: 1.3)
-        let elapsed = phase < 0 ? phase + 1.3 : phase
-        return elapsed < 0.78 ? 0.5 - 0.5 * cos(.pi * elapsed / 0.39) : 0
-    }
-}
-
-/// A grouped list, as Silicon UI draws settings: a squircle card with hairlines between rows.
-struct Card<Content: View>: View {
-    @ViewBuilder var content: () -> Content
-
-    var body: some View {
-        VStack(spacing: 0) { content() }
-            .frame(maxWidth: .infinity)
-            .background(Ui.background)
-            .clipShape(Shapes.container)
-            .overlay { Shapes.container.strokeBorder(Ui.border, lineWidth: 1) }
-    }
-}
-
-struct ListRow<Leading: View, Trailing: View>: View {
-    var title: String
-    var detail: String?
-    var icon: String?
-    var iconTint: Color = Ui.secondary
-    var danger = false
-    var chevron = false
-    var divider = true
-    var action: (() -> Void)?
-    @ViewBuilder var leading: () -> Leading
-    @ViewBuilder var trailing: () -> Trailing
-
-    init(_ title: String, detail: String? = nil, icon: String? = nil, iconTint: Color = Ui.secondary, danger: Bool = false, chevron: Bool = false, divider: Bool = true,
-         action: (() -> Void)? = nil, @ViewBuilder leading: @escaping () -> Leading = { EmptyView() }, @ViewBuilder trailing: @escaping () -> Trailing = { EmptyView() }) {
-        self.title = title; self.detail = detail; self.icon = icon; self.iconTint = iconTint; self.danger = danger; self.chevron = chevron
-        self.divider = divider; self.action = action; self.leading = leading; self.trailing = trailing
-    }
-
-    var body: some View {
-        VStack(spacing: 0) {
-            if let action { Button(action: action) { row }.buttonStyle(RowPress()) } else { row }
-            if divider { Ui.borderSubtle.frame(height: 1).padding(.leading, 14) }
-        }
-    }
-
-    private var row: some View {
-        HStack(spacing: 12) {
-            if Leading.self != EmptyView.self { leading() } else if let icon { PhIcon(icon, size: 20, tint: danger ? Ui.danger : iconTint) }
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title).type(Txt.body.color(danger ? Ui.danger : Ui.ink))
-                if let detail, !detail.isBlank { Text(detail).type(Txt.small) }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            trailing()
-            if chevron { PhIcon(Ph.caretRight, size: 16, tint: Ui.faint) }
-        }
-        .padding(.horizontal, 14).padding(.vertical, 10)
-        .frame(minHeight: 52)
-    }
-}
-
-struct SectionLabel: View {
-    var text: String
-    init(_ text: String) { self.text = text }
-    var body: some View {
-        Text(text).type(Txt.small).frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 4).padding(.top, 22).padding(.bottom, 8)
+        configuration.label.background(configuration.isPressed ? Ui.muted : .clear, in: Squircle(radius)).contentShape(Rectangle())
     }
 }
 
@@ -231,69 +101,6 @@ struct Field: View {
         .padding(.horizontal, 12).padding(.vertical, 9)
         .frame(minHeight: 40)
         .background(Ui.muted, in: Shapes.control)
-    }
-}
-
-/// A pill of colour that says how something is: good, warn, bad or plain.
-struct Badge: View {
-    var text: String
-    var tone: Ui.Tone?
-    init(_ text: String, tone: Ui.Tone? = nil) { self.text = text; self.tone = tone }
-    var body: some View {
-        Text(text).type(Txt.tiny.size(12).color(tone?.ink ?? Ui.secondary))
-            .padding(.horizontal, 8).padding(.vertical, 3)
-            .background(tone?.tint ?? Ui.muted, in: Shapes.avatar)
-    }
-}
-
-/// A page's empty state: a big quiet icon, a line, and what to do.
-struct Empty<Action: View>: View {
-    var icon: String
-    var title: String
-    var text: String?
-    @ViewBuilder var action: () -> Action
-
-    init(_ icon: String, _ title: String, _ text: String? = nil, @ViewBuilder action: @escaping () -> Action = { EmptyView() }) {
-        self.icon = icon; self.title = title; self.text = text; self.action = action
-    }
-
-    var body: some View {
-        VStack(spacing: 0) {
-            PhIcon(icon, size: 30, tint: Ui.textMuted).frame(width: 64, height: 64).background(Ui.muted, in: Shapes.overlay)
-            Text(title).type(Txt.title).multilineTextAlignment(.center).padding(.top, 16)
-            if let text { Text(text).type(Txt.small).multilineTextAlignment(.center).padding(.top, 6) }
-            if Action.self != EmptyView.self { action().padding(.top, 18) }
-        }
-        .frame(maxWidth: .infinity)
-        .padding(32)
-    }
-}
-
-/// A row of a sheet's menu.
-struct SheetItem: View {
-    var icon: String
-    var title: String
-    var detail: String?
-    var danger = false
-    var action: () -> Void
-
-    init(_ icon: String, _ title: String, detail: String? = nil, danger: Bool = false, action: @escaping () -> Void) {
-        self.icon = icon; self.title = title; self.detail = detail; self.danger = danger; self.action = action
-    }
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 16) {
-                PhIcon(icon, size: 22, tint: danger ? Ui.danger : Ui.ink)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(title).type(Txt.body.color(danger ? Ui.danger : Ui.ink))
-                    if let detail { Text(detail).type(Txt.small) }
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 20).padding(.vertical, 13)
-        }
-        .buttonStyle(RowPress())
     }
 }
 
@@ -365,70 +172,6 @@ final class SheetHost: UIHostingController<AnyView> {
     }
 }
 
-/// Beetle's own question before the system's: what it is for, then yes or not now.
-struct AskSheet: View {
-    var icon: String
-    var title: String
-    var text: String
-    var yes: String
-    var fill = false
-    var onYes: () -> Void
-    var onNo: () -> Void
-
-    var body: some View {
-        VStack(spacing: 0) {
-            PhIcon(icon, size: 28, tint: Ui.accent, fill: fill).frame(width: 56, height: 56).background(Ui.accentSubtle, in: Shapes.overlay)
-            Text(title).type(Txt.heading).multilineTextAlignment(.center).padding(.top, 14)
-            Text(text).type(Txt.body.color(Ui.secondary)).multilineTextAlignment(.center).padding(.top, 6)
-            Btn(yes, look: .accent, big: true, stretch: true, action: onYes).padding(.top, 20)
-            Btn("Not now", look: .ghost, stretch: true, action: onNo).padding(.top, 6)
-        }
-        .padding(.horizontal, 24).padding(.vertical, 8)
-    }
-}
-
-/// Someone's picture: a silicon's photo or its creature on a wash of its own colour; a person's
-/// photo or their initials on their tone (web/ui.js avatar).
-struct Avatar: View {
-    var who: Who
-    var size: CGFloat = 40
-    var group = false
-    @State private var failed = false
-
-    init(_ who: Who, size: CGFloat = 40, group: Bool = false) { self.who = who; self.size = size; self.group = group }
-
-    var body: some View {
-        ZStack {
-            if let photo = who.photo, !failed {
-                RemoteImage(photo, pixels: size * 3, onFail: { failed = true }) { fallback }
-            } else {
-                fallback
-            }
-        }
-        .frame(width: size, height: size)
-        .clipShape(Shapes.avatar)
-        .overlay { Shapes.avatar.strokeBorder(Ui.ink.opacity(0.09), lineWidth: 1) }
-        .onChange(of: who.photo) { failed = false }
-        .accessibilityHidden(true)
-    }
-
-    @ViewBuilder private var fallback: some View {
-        if group {
-            let tone = toneOf(who.id.isBlank ? who.name : who.id)
-            ZStack { tone.tint; PhIcon(Ph.usersThree, size: size * 0.45, tint: tone.ink, fill: true) }
-        } else if who.isSilicon {
-            CreatureFace(seed: who.creature)
-        } else {
-            let tone = toneOf(who.uuid ?? (who.id.isBlank ? who.name : who.id))
-            ZStack {
-                tone.tint
-                Text(verbatim: initials(who.name.isBlank ? who.id : who.name))
-                    .font(Font(Fonts.allo(size * 0.36, 500))).foregroundStyle(tone.ink)
-            }
-        }
-    }
-}
-
 /// The toast, over everything.
 struct ToastHost: View {
     var toast = Toast.shared
@@ -492,22 +235,157 @@ enum Feel {
     static func warn() { UINotificationFeedbackGenerator().notificationOccurred(.warning) }
 }
 
+// ---------- a finger, not a pointer ----------
 
-// ---------- wide windows ----------
-
-extension View {
-    /// On a wide column (an iPad, an unfolded iPhone) what scrolls keeps a readable width in the
-    /// middle, while the scrolling itself still reaches both edges.
-    func readable(_ most: CGFloat = 680) -> some View { modifier(Readable(most: most)) }
+/// How big what is touched is for a finger.
+enum Fit {
+    static let pointer = false
+    /// A button, a field, a line with a switch.
+    static let control: CGFloat = 44
+    /// A row of a list, and one of a form.
+    static let row: CGFloat = 46
+    static let check: CGFloat = 40
+    /// A tick, the plus of "add", an icon in a button, one on a bar, and the square that one is pressed on.
+    static let tick: CGFloat = 23, plus: CGFloat = 20, glyph: CGFloat = 18, bar: CGFloat = 21, side: CGFloat = 40
+    static let clear: CGFloat = 32, pad: CGFloat = 14, dot: CGFloat = 5
+    /// Words nobody gave a size.
+    static let words: Double = 15
+    /// The tallest a strip over the messages gets.
+    static let strip: CGFloat = 160
+    static let toggle: ControlSize = .regular
+    /// A button and a big one; the sign over an empty page; how many dots a point has.
+    static let press: CGFloat = 40, big: CGFloat = 50, sign: CGFloat = 64, dense: CGFloat = 3
+    /// A few choices side by side take all the width there is.
+    static let wideChoices = true
+    /// A message of nothing but emoji.
+    static let emoji: CGFloat = 44
+    /// An emoji to pick, a face in a list, a picture in a grid (at least), a small choice in a row.
+    static let key: CGFloat = 44, face: CGFloat = 36, tile: CGFloat = 104, pill: CGFloat = 32
+    /// Around what takes the message box's place.
+    static let bar4 = EdgeInsets(top: 8, leading: 6, bottom: 8, trailing: 6)
 }
 
-private struct Readable: ViewModifier {
-    var most: CGFloat
-    @State private var width: CGFloat = 0
+/// An icon on a bar.
+struct BarPress: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { configuration.label.opacity(configuration.isPressed ? 0.5 : 1).contentShape(Rectangle()).hoverEffect(.highlight) }
+}
 
-    func body(content: Content) -> some View {
-        content
-            .contentMargins(.horizontal, max(0, (width - most) / 2), for: .scrollContent)
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+extension View {
+    /// What it is called: for VoiceOver (and on a Mac also under the pointer).
+    func tip(_ words: String) -> some View { accessibilityLabel(words) }
+    /// Lights up under an iPad's pointer, in its own shape.
+    func pointed(_ shape: some Shape) -> some View { contentShape(.hoverEffect, shape).hoverEffect(.highlight) }
+    func numbers(_ on: Bool) -> some View { keyboardType(on ? .decimalPad : .default) }
+    func plainMenu() -> some View { self }
+    /// Exactly what is typed.
+    func asTyped() -> some View { textInputAutocapitalization(.never).autocorrectionDisabled() }
+    /// A row of a list that is pressed.
+    func listed() -> some View { buttonStyle(RowPress()) }
+}
+
+/// A few choices side by side, one of them picked.
+struct Segments<Value: Hashable>: View {
+    var options: [(Value, String)]
+    @Binding var chosen: Value
+    var fill = false
+
+    init(_ options: [(Value, String)], _ chosen: Binding<Value>, fill: Bool = false) { self.options = options; _chosen = chosen; self.fill = fill }
+
+    var body: some View {
+        PhoneSegmented(options: options.enumerated().map { ("\($0.offset)", $0.element.1) }, picked: options.firstIndex { $0.0 == chosen }.map { "\($0)" } ?? "", stretch: fill) { at in
+            if let i = Int(at), options.indices.contains(i) { chosen = options[i].0 }
+        }
+    }
+}
+
+// ---------- a part of a silicon's settings, and a page over it ----------
+
+/// A part of a silicon's settings as a page of its own, with what waits for a restart on top.
+struct PartPage<Content: View>: View {
+    var title: String
+    var handle: String
+    @ViewBuilder var content: () -> Content
+    init(_ title: String, of handle: String, @ViewBuilder content: @escaping () -> Content) { self.title = title; self.handle = handle; self.content = content }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                if let spec = Beetle.repo.silicon(handle) { SiliconApplyBar(spec: spec).padding(.top, 8) }
+                content()
+            }
+            .padding(.horizontal, 14).padding(.bottom, 32)
+        }
+        .background(Ui.canvas)
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// One page over another: its title, a way out, and maybe one thing to do.
+struct PageSheet<Content: View>: View {
+    var title: String
+    var done = "Done"
+    var ready = true
+    var busy = false
+    var onDone: (() -> Void)?
+    @ViewBuilder var content: () -> Content
+    @Environment(\.dismiss) private var dismiss
+
+    /// `wide`: for a long text, on a Mac.
+    init(_ title: String, done: String = "Done", ready: Bool = true, busy: Bool = false, wide: Bool = false, onDone: (() -> Void)? = nil, @ViewBuilder content: @escaping () -> Content) {
+        self.title = title; self.done = done; self.ready = ready; self.busy = busy; self.onDone = onDone; self.content = content
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView { content().frame(maxWidth: .infinity, alignment: .leading) }
+                .background(Ui.background)
+                .scrollDismissesKeyboard(.interactively)
+                .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        if busy { ProgressView() } else { Button(done) { if let onDone { onDone() } else { dismiss() } }.disabled(!ready) }
+                    }
+                    if onDone != nil { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+                }
+        }
+        .tint(Ui.accent)
+        .overlay { ToastHost(says: false) }
+    }
+}
+
+/// A box to write in, as long as what is written. `bare`: with no ground of its own.
+struct WritingBox: View {
+    @Binding var text: String
+    var hint: String
+    var least: CGFloat
+    var mono: Bool
+    var bare: Bool
+    init(_ text: Binding<String>, _ hint: String = "", least: CGFloat = 90, mono: Bool = false, bare: Bool = false) { _text = text; self.hint = hint; self.least = least; self.mono = mono; self.bare = bare }
+
+    var body: some View {
+        TextField("", text: $text, prompt: Text(hint).foregroundStyle(Ui.faint), axis: .vertical)
+            .font(mono ? Txt.mono.font : Txt.body.font).foregroundStyle(Ui.ink).tint(Ui.accent).lineSpacing(3)
+            .autocorrectionDisabled(mono).textInputAutocapitalization(mono ? .never : .sentences)
+            .padding(bare ? 0 : 12)
+            .frame(maxWidth: .infinity, minHeight: least, alignment: .topLeading)
+            .background { if !bare { Shapes.control.fill(Ui.muted) } }
+    }
+}
+
+/// Where a file that was just downloaded goes: the share sheet has it (Save to Files, AirDrop, another app).
+@MainActor
+enum Keep {
+    static func file(_ tmp: URL, as name: String) async throws {
+        let to = ChatFiles.place(named: name)
+        try? FileManager.default.removeItem(at: to)
+        try FileManager.default.moveItem(at: tmp, to: to)
+        guard let top = Open.top() else { return }
+        let share = UIActivityViewController(activityItems: [to], applicationActivities: nil)
+        if let p = share.popoverPresentationController {
+            p.sourceView = top.view
+            p.sourceRect = CGRect(x: top.view.bounds.maxX - 40, y: 60, width: 1, height: 1)
+        }
+        top.present(share, animated: true)
     }
 }

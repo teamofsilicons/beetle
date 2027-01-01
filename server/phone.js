@@ -345,6 +345,8 @@ const COMPUTER_ONLY = new Set(['terminal', 'files', 'control', 'screen', 'automa
 // or a page that fools them there, must not be able to open their computer to a silicon.
 const ONLY_THERE = new Set([...COMPUTER_ONLY, 'clipboard']);
 const onlyThere = (d, cap) => (d ? isComputer(d) && ONLY_THERE.has(cap) : COMPUTER_ONLY.has(cap));
+// A Mac has no files of its own to ask for: commands reach them.
+const byCommand = (r, lacks) => lacks.includes('files') && devicesOf(r).some(([, d]) => isComputer(d) && offers(d, 'terminal')) ? ' Commands reach the files there: beetle-interface computer run.' : '';
 const isNew = (cap) => !BASE.includes(cap);
 // Whether a device has this part at all: every phone has the first six (an iPhone lets no app see
 // Bluetooth), and the rest are there when its app says so in `can`.
@@ -1595,13 +1597,13 @@ function ready(spec, carbon, origin, ...caps) {
   }
   const lacks = devicesOf(r).length ? caps.filter((c) => !devicesOf(r).some(([, d]) => offers(d, c)) && !(c === 'bluetooth' && allApple(r))) : [];
   const there = theirs(sourceFor(r, r.target));
-  if (lacks.length) throw new HttpError(409, 'not_on_device', `${r.target ? there[0].toUpperCase() + there.slice(1) : 'Their phone'} has no ${capWords(lacks)} for Beetle to use.`, 'It may need a newer Beetle app, or its system does not let an app do that.');
+  if (lacks.length) throw new HttpError(409, 'not_on_device', `${r.target ? there[0].toUpperCase() + there.slice(1) : 'Their phone'} has no ${capWords(lacks)} for Beetle to use.`, byCommand(r, lacks).trim() || 'It may need a newer Beetle app, or its system does not let an app do that.');
   const wanted = CAP_IDS.filter((c) => caps.includes(c));
   // `first`: a computer asks about the very thing itself, so what is not chosen yet goes to it (computer.js).
   const missing = wanted.filter((c) => !holds(r, spec.handle, c, spec.given?.[c]) && !(spec.first && firstUse(r, spec.handle, c)));
   const asker = askerIn(r, wanted);
-  // What the phone is asked about first: this one thing (`through`).
-  const asks = asker ? wanted.filter((c) => spec.given?.[c] === undefined && !closedTo(r, spec.handle, c)
+  // What the phone is asked about first: this one thing (`through`). Not what comes with the job (`first`).
+  const asks = asker ? wanted.filter((c) => !(spec.first && onlyThere(deviceOf(r), c)) && spec.given?.[c] === undefined && !closedTo(r, spec.handle, c)
     && (missing.includes(c) ? choiceOf(r, spec.handle, c) === null && spec.owner === carbon : choiceOf(r, spec.handle, c) === 'ask')) : [];
   if (missing.every((c) => asks.includes(c))) {
     if (asks.length) throw new Asks(carbon, r, asks[0], asker);
@@ -1877,7 +1879,7 @@ export function request(spec, carbon, body, origin) {
   const caps = CAP_IDS.filter((c) => named.includes(c));
   if (!caps.length) throw bad('Ask for what?', `Any of: ${has.join(', ')}. For example: beetle-interface ${group} request ${group === 'computer' ? `terminal files${selector(r0)} --why "to run your project"` : `location triggers${selector(r0)} --why "to remind you when you get home"`}`);
   const lacks = caps.filter((c) => !has.includes(c));
-  if (lacks.length) throw new HttpError(409, 'not_on_device', `${here === 'their phone' ? 'Their phone' : here} has no ${capWords(lacks)} for Beetle to use.`, `It has: ${has.join(', ')}.${lacks.some((c) => COMPUTER_ONLY.has(c)) && group === 'phone' ? ' A Mac or PC has the others: beetle-interface computer request …' : ''}`);
+  if (lacks.length) throw new HttpError(409, 'not_on_device', `${here === 'their phone' ? 'Their phone' : here} has no ${capWords(lacks)} for Beetle to use.`, `It has: ${has.join(', ')}.${lacks.some((c) => COMPUTER_ONLY.has(c)) && group === 'phone' ? ' A Mac or PC has the others: beetle-interface computer request …' : byCommand(r0, lacks)}`);
   const why = clip(body.why, 200);
   const allowed = caps.filter((c) => may(r0, spec.handle, c));
   const blocked = caps.filter((c) => closedTo(r0, spec.handle, c));

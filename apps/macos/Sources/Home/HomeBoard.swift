@@ -12,14 +12,14 @@ struct ModelLane: Hashable, Identifiable {
     var about: String
     var family: Bool
     var models: [String]
-    var options: ModelOptions
+    var options: MindOptions
     var custom: Bool
     var resettable: Bool
     var revision: JSON
 
     init(_ j: JSON) {
         id = j.s("id"); label = j.s("label"); about = j.s("about"); family = j.b("family"); models = j.strings("models")
-        options = ModelOptions(j["options"]); custom = j.b("custom"); resettable = j.b("resettable"); revision = j["revision"]
+        options = MindOptions(j["options"]); custom = j.b("custom"); resettable = j.b("resettable"); revision = j["revision"]
     }
 
     static let icons = ["fast": Ph.lightning, "code": Ph.code, "general": Ph.chatsCircle, "design": Ph.paintBrush, "writing": Ph.penNib, "research": Ph.books, "economy": Ph.coins, "open-weight": Ph.cube]
@@ -28,11 +28,11 @@ struct ModelLane: Hashable, Identifiable {
 
 struct LaneChange: Hashable, Identifiable {
     var id: String, label: String, yours: Bool, added: Bool
-    var now: [String], after: [String], nowOptions: ModelOptions, afterOptions: ModelOptions
+    var now: [String], after: [String], nowOptions: MindOptions, afterOptions: MindOptions
     init(_ j: JSON) {
         id = j.s("id"); label = j.s("label"); yours = j.b("yours"); added = j.b("added")
         now = j["now"].strings("models"); after = j["after"].strings("models")
-        nowOptions = ModelOptions(j["now"]["options"]); afterOptions = ModelOptions(j["after"]["options"])
+        nowOptions = MindOptions(j["now"]["options"]); afterOptions = MindOptions(j["after"]["options"])
     }
 }
 
@@ -74,9 +74,9 @@ final class HomeLanes {
     func words(_ a: String) -> (title: String, detail: String, provider: String?) {
         if let m = model(a) { return (m.label, m.providerName == m.accountName ? m.accountName : "\(m.providerName) · \(m.accountName)", m.provider) }
         var parts = a.split(separator: "/").map(String.init)
-        var o = ModelOptions()
+        var o = MindOptions()
         if let l = parts.last, l == "fast" || l == "off" { o.fast = l == "fast"; parts.removeLast() }
-        if parts.count > 3, let l = parts.last, l == "default" || ModelOptions.levels.contains(where: { $0.0 == l }) { if l != "default" { o.effort = l }; parts.removeLast() }
+        if parts.count > 3, let l = parts.last, l == "default" || MindOptions.levels.contains(where: { $0.0 == l }) { if l != "default" { o.effort = l }; parts.removeLast() }
         let newest = parts.count > 2 && parts[2] == "latest"
         let title = parts.enumerated().filter { !($0.offset == 2 && $0.element == "latest") && $0.element != "*" }.map { ["gpt", "glm"].contains($0.element) ? $0.element.uppercased() : $0.element.prefix(1).uppercased() + $0.element.dropFirst() }.joined(separator: " ")
         return (title, [newest ? "Newest, on any account" : "On any account", o.words()].filter { !$0.isEmpty }.joined(separator: " · "), ["claude": "claude", "gpt": "codex", "gemini": "agy"][parts.first ?? ""])
@@ -105,9 +105,9 @@ final class HomeLanes {
     }
 
     /// Shown at once and saved in turn, each on what the one before it left.
-    func save(_ change: [String: (models: [String]?, options: ModelOptions?)], said: String? = nil, undo: Bool = true) {
+    func save(_ change: [String: (models: [String]?, options: MindOptions?)], said: String? = nil, undo: Bool = true) {
         let ids = Array(change.keys)
-        var before: [String: (models: [String]?, options: ModelOptions?)] = [:], mine: [String: Int] = [:]
+        var before: [String: (models: [String]?, options: MindOptions?)] = [:], mine: [String: Int] = [:]
         withAnimation(.snappy(duration: 0.25)) {
             for i in lanes.indices { if let c = change[lanes[i].id] {
                 before[lanes[i].id] = (lanes[i].models, lanes[i].options)
@@ -153,7 +153,7 @@ final class HomeLanes {
         list.insert(c.address, at: min(at, list.count))
         // A kind of work with no model at all can't be done, so its last one stays there too.
         let last = !copy && a.models.count == 1 && !a.family
-        var change: [String: (models: [String]?, options: ModelOptions?)] = [to: (list, nil)]
+        var change: [String: (models: [String]?, options: MindOptions?)] = [to: (list, nil)]
         if !copy && !last { change[c.lane] = (a.models.filter { $0 != c.address }, nil) }
         save(change, said: last ? "\(title) is in \(b.label) too. \(a.label) needs at least one model, so it stayed there." : copy ? "\(title) is in \(b.label) too." : "\(title) moved from \(a.label) to \(b.label).")
     }
@@ -180,7 +180,7 @@ final class HomeLanes {
         do {
             took(try await Beetle.api.post(Self.url + "/reset", .of(["to": r.to, "only": JSON.array(ids.map { .string($0) }), "stamp": r.stamp])))
             reset = nil
-            var back: [String: (models: [String]?, options: ModelOptions?)] = [:]
+            var back: [String: (models: [String]?, options: MindOptions?)] = [:]
             for c in r.changes where ids.contains(c.id) && lane(c.id) != nil && (!c.now.isEmpty || lane(c.id)!.family) { back[c.id] = (c.now, c.nowOptions) }
             Toast.show(r.to == "latest" ? "You have the latest lists." : ids.count == 1 ? "The list is back to the default." : "\(ids.count) lists are back to the default.", label: "Undo",
                        again: back.isEmpty ? nil : { [weak self] in self?.save(back, said: "Put back.", undo: false) })
@@ -434,13 +434,13 @@ private struct AddModel: View {
 private struct TuneLane: View {
     var lane: ModelLane
     var close: () -> Void
-    @State private var options = ModelOptions()
+    @State private var options = MindOptions()
     var body: some View {
         let m = HomeLanes.shared, pins = lane.models.map(m.model)
         SheetBody(width: 420) {
             SheetTitle("Thinking and speed for \(lane.label)", close: close)
             VStack(alignment: .leading, spacing: 14) {
-                OptionPicks(options: options, model: pins.count == 1 ? pins[0] : nil, pins: pins) { options = $0 }
+                OptionPicks(options: options, levels: MindOptions.offered(pins), fast: pins.count != 1 || pins[0]?.canFast != false) { options = $0 }
                 Text("For every model in this list that can. Fast mode can use more of your plan.").type(Txt.small)
                 HStack { Spacer(); Btn("Cancel", look: .secondary, action: close); Btn("Save", look: .accent) { close(); if options != lane.options { m.save([lane.id: (nil, options)], said: "Saved for \(lane.label).") } }.keyboardShortcut(.defaultAction) }
             }
@@ -491,7 +491,7 @@ private struct ResetLanes: View {
         .onAppear { on = Set(r.changes.filter { !(latest && $0.yours) }.map(\.id)) }
     }
 
-    private func side(_ title: String, _ list: [String], not other: [String], _ o: ModelOptions, other oo: ModelOptions, gone: Bool) -> some View {
+    private func side(_ title: String, _ list: [String], not other: [String], _ o: MindOptions, other oo: MindOptions, gone: Bool) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title).type(Txt.tiny)
             if list.isEmpty { Text("Picked for you").type(Txt.small) }

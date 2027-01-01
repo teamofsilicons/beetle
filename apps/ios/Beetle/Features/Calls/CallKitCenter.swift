@@ -216,6 +216,8 @@ final class CallKitCenter: NSObject {
 
     /// A camera is on: the system's call screen and Recents say it is a video call.
     func videoStarted(_ uuid: UUID) {
+        // A phone moves to its loudspeaker the first time.
+        CallAudioRoute.shared.videoStarted()
         guard carrying.contains(uuid), videoSaid != uuid else { return }
         videoSaid = uuid
         let u = CXCallUpdate()

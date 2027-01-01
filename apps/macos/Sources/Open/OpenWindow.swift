@@ -312,15 +312,6 @@ final class OpenWindowModel: NSObject, WKNavigationDelegate, WKUIDelegate, WKDow
         return try await OpenFile.fetch(address, name: name)
     }
 
-    /// What to call the file: the page's name for it, with the ending Beetle's answer gives when it has none.
-    nonisolated static func fileName(_ name: String, suggested: String?) -> String {
-        let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let s = (suggested ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        if n.isEmpty { return s.isEmpty ? "file" : s }
-        if (n as NSString).pathExtension.isEmpty, !(s as NSString).pathExtension.isEmpty { return n + "." + (s as NSString).pathExtension }
-        return n
-    }
-
     /// A file the page made (one found inside another): read out of the page itself.
     private func fromPage(_ address: String, name: String) async throws -> URL {
         let script = """
@@ -330,7 +321,7 @@ final class OpenWindowModel: NSObject, WKNavigationDelegate, WKUIDelegate, WKDow
         """
         let got = try await web.callAsyncJavaScript(script, arguments: ["u": address], in: nil, contentWorld: .defaultClient)
         guard let text = got as? String, let comma = text.firstIndex(of: ","), let data = Data(base64Encoded: String(text[text.index(after: comma)...])),
-              let to = ChatFiles.write(data, named: OpenWindowModel.fileName(name, suggested: nil)) else {
+              let to = ChatFiles.write(data, named: OpenFile.fileName(name, suggested: nil)) else {
             throw ApiError(status: 0, code: "file_unavailable", message: "That file can’t be downloaded right now.")
         }
         return to

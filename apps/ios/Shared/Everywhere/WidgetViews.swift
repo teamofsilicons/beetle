@@ -8,69 +8,9 @@ import AppIntents
 
 // ---------- the look, in each way the home screen can render a widget ----------
 
-/// Colours for the way a widget is drawn now: Beetle's own on a white card, or whites of different
-/// strength where the system tints everything (a tinted or clear home screen, the lock screen).
-struct WidgetLook {
-    var full: Bool
-    var ink: Color
-    var soft: Color
-    var muted: Color
-    var faint: Color
-    var chip: Color
-    var track: Color
-    var accent: Color
-    var onAccent: Color
-
-    init(_ mode: WidgetRenderingMode) {
-        full = mode == .fullColor
-        if full {
-            ink = Ui.ink; soft = Ui.secondary; muted = Ui.textMuted; faint = Ui.faint
-            chip = Ui.muted; track = Color(hex: 0xEDEDED); accent = Ui.accent; onAccent = .white
-        } else {
-            ink = .white; soft = .white.opacity(0.82); muted = .white.opacity(0.62); faint = .white.opacity(0.42)
-            chip = .white.opacity(0.14); track = .white.opacity(0.2); accent = .white; onAccent = .black
-        }
-    }
-
-    func fill(_ t: Ui.Tone) -> Color { full ? t.fill : .white }
-    func tint(_ t: Ui.Tone) -> Color { full ? t.tint : .white.opacity(0.16) }
-    func ink(_ t: Ui.Tone) -> Color { full ? t.ink : .white }
-}
-
-private struct WidgetLookKey: EnvironmentKey { static let defaultValue = WidgetLook(.fullColor) }
-extension EnvironmentValues {
-    var widgetLook: WidgetLook {
-        get { self[WidgetLookKey.self] }
-        set { self[WidgetLookKey.self] = newValue }
-    }
-}
-
-/// Words in Allo at a fixed size: a widget's room does not grow with the reader's text size.
-func widgetText(_ s: String, _ size: CGFloat, _ weight: CGFloat = 400, _ color: Color) -> Text {
-    Text(verbatim: s).font(Font(Fonts.allo(size, weight))).foregroundColor(color).tracking(-0.01 * size)
-}
-
-/// A widget's colour, from Silicon UI's tones; gray for one that wants none.
-func widgetTone(_ name: String?) -> Ui.Tone {
-    name == "gray" ? Ui.Tone(fill: Color(hex: 0x737373), ink: Color(hex: 0x353535), tint: Color(hex: 0xF0F0F0)) : Ui.tone(named: name)
-}
-
-/// Fine, running low, nearly out: the same as the app's Usage page.
-func usageLevel(_ left: Int) -> Color { left <= 10 ? Ui.coral.fill : left <= 30 ? Ui.amber.fill : Ui.green.fill }
-
 extension View {
     /// The card every Beetle widget sits on (the system takes it away where it tints or clears widgets).
     func beetleWidgetCard() -> some View { containerBackground(for: .widget) { Ui.background } }
-}
-
-/// Reads how the widget is rendered once, for everything inside.
-struct WidgetLooked<Content: View>: View {
-    @Environment(\.widgetRenderingMode) private var mode
-    @ViewBuilder var content: (WidgetLook) -> Content
-    var body: some View {
-        let look = WidgetLook(mode)
-        content(look).environment(\.widgetLook, look)
-    }
 }
 
 // ---------- faces ----------
@@ -107,45 +47,6 @@ enum WidgetFaces {
     }
 }
 
-extension Image {
-    /// In a tinted widget (iOS 18 on) a picture keeps its shape and loses its colours.
-    @ViewBuilder func widgetDesaturated() -> some View {
-        if #available(iOS 18.0, *) { widgetAccentedRenderingMode(.accentedDesaturated) } else { self }
-    }
-}
-
-/// Someone's picture in a widget: their photo, a silicon's creature on its wash, or initials on their tone.
-struct WidgetFace: View {
-    var who: Who
-    var group = false
-    var photo: UIImage?
-    var size: CGFloat
-    @Environment(\.widgetLook) private var look
-
-    var body: some View {
-        ZStack {
-            if let photo {
-                Image(uiImage: photo).resizable().widgetDesaturated().aspectRatio(contentMode: .fill)
-            } else if group {
-                let tone = toneOf(who.id.isBlank ? who.name : who.id)
-                look.tint(tone)
-                Text(verbatim: Ph.usersThree).font(Font(Fonts.phosphor(size * 0.46, fill: true))).foregroundColor(look.ink(tone))
-            } else if who.isSilicon {
-                Image(uiImage: Creature.image(who.creature, side: max(24, size), face: true))
-                    .resizable().interpolation(.none).widgetDesaturated()
-            } else {
-                let tone = toneOf(who.uuid ?? (who.id.isBlank ? who.name : who.id))
-                look.tint(tone)
-                widgetText(initials(who.name.isBlank ? who.id : who.name), size * 0.36, 550, look.ink(tone))
-            }
-        }
-        .frame(width: size, height: size)
-        .clipShape(Shapes.avatar)
-        .overlay { Shapes.avatar.strokeBorder(look.full ? Ui.ink.opacity(0.08) : .white.opacity(0.2), lineWidth: 0.75) }
-        .accessibilityHidden(true)
-    }
-}
-
 /// What is unread: Beetle's blue, with the count.
 struct WidgetUnread: View {
     var n: Int
@@ -160,26 +61,6 @@ struct WidgetUnread: View {
             .widgetAccentable()
             .accessibilityLabel("\(n) unread")
     }
-}
-
-/// A widget with nothing to show: an icon and a line saying what to do about it.
-struct WidgetQuiet: View {
-    var icon: String
-    var text: String
-    @Environment(\.widgetLook) private var look
-
-    var body: some View {
-        VStack(spacing: 7) {
-            Text(verbatim: icon).font(Font(Fonts.phosphor(24))).foregroundColor(look.muted)
-            widgetText(text, 12.5, 450, look.muted).multilineTextAlignment(.center).lineLimit(4)
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-}
-
-private func icon(_ glyph: String, _ size: CGFloat, _ color: Color, fill: Bool = false) -> some View {
-    Text(verbatim: glyph).font(Font(Fonts.phosphor(size, fill: fill, for: glyph))).foregroundColor(color).frame(width: size, height: size).accessibilityHidden(true)
 }
 
 // ---------- chats ----------
@@ -355,7 +236,7 @@ struct ChatsWidgetView: View {
                 .contentShape(Rectangle())
             }
             Link(destination: URL(string: "beetle://ask?voice=1")!) {
-                icon(Ph.microphone, 19, look.ink).frame(width: 42, height: 42).contentShape(Rectangle()).widgetAccentable()
+                widgetIcon(Ph.microphone, 19, look.ink).frame(width: 42, height: 42).contentShape(Rectangle()).widgetAccentable()
             }
             .accessibilityLabel("Ask by voice")
         }
@@ -367,7 +248,7 @@ struct ChatsWidgetView: View {
         ZStack {
             AccessoryWidgetBackground()
             VStack(spacing: 0) {
-                icon(Ph.chatCircle, 18, .white)
+                widgetIcon(Ph.chatCircle, 18, .white)
                 widgetText(chats.unread > 99 ? "99+" : "\(chats.unread)", 13, 650, .white).widgetAccentable()
             }
         }
@@ -450,7 +331,7 @@ struct UsageWidgetView: View {
         let bars = Array((usage?.sorted ?? []).prefix(fit))
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 6) {
-                icon(Ph.gauge, 16, look.ink)
+                widgetIcon(Ph.gauge, 16, look.ink)
                 widgetText("Limits", 13.5, 620, look.ink)
                 Spacer(minLength: 0)
             }
@@ -485,7 +366,7 @@ struct UsageWidgetView: View {
                 ZStack(alignment: .leading) {
                     Capsule().fill(look.track)
                     if !b.out {
-                        Capsule().fill(look.full ? usageLevel(b.left) : .white)
+                        Capsule().fill(look.full ? (usageLevel(b.left)?.fill ?? Ui.accent) : .white)
                             .frame(width: max(6, g.size.width * CGFloat(max(2, b.left)) / 100))
                             .widgetAccentable()
                     }
@@ -503,7 +384,7 @@ struct UsageWidgetView: View {
         Group {
             if let b = lowest {
                 Gauge(value: Double(b.left), in: 0...100) {
-                    icon(Ph.gauge, 11, .white)
+                    widgetIcon(Ph.gauge, 11, .white)
                 } currentValueLabel: {
                     widgetText("\(b.left)", 15, 650, .white)
                 }
@@ -511,7 +392,7 @@ struct UsageWidgetView: View {
                 .widgetAccentable()
                 .accessibilityLabel("\(b.line), \(b.left) percent left")
             } else {
-                ZStack { AccessoryWidgetBackground(); icon(Ph.gauge, 22, .white) }
+                ZStack { AccessoryWidgetBackground(); widgetIcon(Ph.gauge, 22, .white) }
             }
         }
     }
@@ -556,274 +437,6 @@ struct UsageWidgetView: View {
 }
 
 // ---------- the silicons' own ----------
-
-enum MadeKind: Hashable { case signedOut, none, pick, gone, made }
-
-/// A silicon's widget on the home screen: what the silicon described (a value or a countdown, a bar,
-/// rows and tick boxes, buttons), laid out in Beetle's look as far as the size allows. A tap on a
-/// button or a tick box goes to the silicon; anywhere else opens its link, or its chat.
-struct SiliconWidgetView: View {
-    var kind: MadeKind
-    var widget: SiliconWidget?
-    var face: UIImage?
-    var tapped: Set<String> = []
-    var now: Date = Date()
-    var family: WidgetFamily
-    /// In the app's own previews nothing is sent anywhere.
-    var live = true
-    /// Its own design for this size (worked out here when not given), the pictures in it, and how
-    /// far its carousels were turned.
-    var design: DesignPart?
-    var pictures: [String: UIImage] = [:]
-    var turned: [String: Int] = [:]
-
-    var body: some View {
-        WidgetLooked { look in
-            if kind == .made, let w = widget {
-                switch family {
-                case .accessoryRectangular: rectangular(w)
-                default:
-                    if let root = design ?? WidgetDesign.pick(w, size: Self.size(family)) {
-                        WidgetDesignView(widget: w, root: root, pictures: pictures, tapped: tapped, turned: turned, now: now, live: live)
-                            .background { if !live, let ground = WidgetDesignView.ground(w) { ground } }
-                            .widgetURL(Self.open(w))
-                    } else {
-                        GeometryReader { g in made(w, SiliconLayout.plan(w, width: g.size.width, height: g.size.height), look, g.size) }
-                            .widgetURL(Self.open(w))
-                    }
-                }
-            } else {
-                switch kind {
-                case .signedOut: WidgetQuiet(icon: Ph.bugBeetle, text: "Sign in to Beetle").widgetURL(URL(string: "beetle://chats"))
-                case .none: WidgetQuiet(icon: Ph.bugBeetle, text: "Ask a silicon to make you a widget").widgetURL(URL(string: "beetle://ask"))
-                case .gone: WidgetQuiet(icon: Ph.squaresFour, text: "Its silicon took this widget away. Touch and hold to pick another.")
-                default: WidgetQuiet(icon: Ph.squaresFour, text: "Touch and hold, then Edit Widget, to pick one")
-                }
-            }
-        }
-    }
-
-    /// A widget's size, as Beetle names sizes (a spot's, and a design's).
-    static func size(_ family: WidgetFamily) -> String {
-        switch family {
-        case .systemSmall: return "small"
-        case .systemMedium: return "medium"
-        case .systemLarge: return "large"
-        case .systemExtraLarge: return "xlarge"
-        default: return "lock"
-        }
-    }
-
-    /// What a tap anywhere else opens: its link in the browser, or its chat.
-    static func open(_ w: SiliconWidget) -> URL? {
-        if let link = w.link, link.hasPrefix("https://") { return URL(string: "beetle://web?u=\(link.enc)") }
-        return URL(string: "beetle://chat/\((w.chat ?? "s:\(w.handle)").enc)")
-    }
-
-    private func countdown(_ w: SiliconWidget) -> WidgetCountdown? { When.parse(w.countdown).map { WidgetCountdown.of($0, now: now) } }
-
-    private func made(_ w: SiliconWidget, _ p: SiliconPlan, _ look: WidgetLook, _ size: CGSize) -> some View {
-        let tone = widgetTone(w.tone)
-        let cd = countdown(w)
-        return VStack(alignment: .leading, spacing: 0) {
-            header(w, p, tone, cd, look)
-            if p.note { widgetText(w.note ?? "", 11.5, 420, look.muted).lineLimit(1).frame(height: SiliconLayout.note - 2).padding(.top, 2) }
-            if p.big {
-                VStack(alignment: .leading, spacing: 0) {
-                    value(w, cd, p.bigSize, 620, look.ink).frame(height: p.bigSize * 1.25, alignment: .bottomLeading)
-                    if let l = w.label, !l.isBlank { widgetText(l, 12.5, 420, look.muted).lineLimit(1).frame(height: SiliconLayout.label, alignment: .leading) }
-                }
-                .padding(.top, SiliconLayout.bigGap)
-            }
-            if p.progress { progress(w, tone, look) }
-            if p.rows > 0 {
-                let rows = SiliconLayout.rows(w, p)
-                let lead = rows.contains { $0.check != nil || Ph.named($0.icon) != nil }
-                let cells = rows.count + (p.more > 0 ? 1 : 0)
-                let per = max(1, (cells + p.columns - 1) / p.columns)
-                HStack(alignment: .top, spacing: 20) {
-                    ForEach(0..<p.columns, id: \.self) { c in
-                        VStack(spacing: 0) {
-                            ForEach(Array(rows.dropFirst(c * per).prefix(per))) { r in row(w, r, tone, lead, look) }
-                            if p.more > 0, c == p.columns - 1 {
-                                HStack(spacing: 0) {
-                                    if lead { Spacer().frame(width: 25) }
-                                    widgetText("\(p.more) more", 12.5, 420, look.muted)
-                                    Spacer(minLength: 0)
-                                }
-                                .frame(height: SiliconLayout.row)
-                            }
-                        }
-                        .frame(maxWidth: .infinity, alignment: .top)
-                    }
-                }
-                .padding(.top, SiliconLayout.rowsGap)
-            }
-            if p.buttons > 0 {
-                Spacer(minLength: 0)
-                buttons(w, p.buttons, tone, look)
-            }
-        }
-        .padding(SiliconLayout.pad)
-        .frame(width: size.width, height: size.height, alignment: p.tiny ? .leading : .topLeading)
-    }
-
-    private func header(_ w: SiliconWidget, _ p: SiliconPlan, _ tone: Ui.Tone, _ cd: WidgetCountdown?, _ look: WidgetLook) -> some View {
-        HStack(spacing: 7) {
-            if let g = Ph.named(w.icon) {
-                icon(g, 14, look.fill(tone)).frame(width: 23, height: 23).background(look.tint(tone), in: Squircle(6)).widgetAccentable()
-            }
-            widgetText(w.title, 13.5, 620, look.ink).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-            if p.inline {
-                value(w, cd, 13.5, 700, look.ink(tone), beside: true).widgetAccentable()
-            } else if p.face, let who = w.silicon {
-                WidgetFace(who: who, photo: face, size: 20).accessibilityLabel(who.label)
-            }
-        }
-        .frame(height: SiliconLayout.header)
-    }
-
-    /// The big part: a value, or a countdown (words when days away, a ticking clock within a day).
-    @ViewBuilder
-    private func value(_ w: SiliconWidget, _ cd: WidgetCountdown?, _ size: CGFloat, _ weight: CGFloat, _ color: Color, beside: Bool = false) -> some View {
-        if let v = w.value, !v.isBlank {
-            widgetText(v, size, weight, color).lineLimit(1).minimumScaleFactor(0.6)
-        } else if let cd {
-            switch cd {
-            case .words(let text, _): widgetText(text, size, weight, color).lineLimit(1).minimumScaleFactor(0.6)
-            case .ticking(let target):
-                // The system's own ticking clock (a widget can't redraw every second). It takes all the
-                // room it is given, so beside the title it gets only what its digits need.
-                let long = target.timeIntervalSince(now) >= 3600
-                Text(timerInterval: min(now, target)...target, countsDown: true)
-                    .font(Font(Fonts.allo(size, weight))).monospacedDigit().foregroundColor(color).tracking(-0.01 * size)
-                    .lineLimit(1).minimumScaleFactor(0.6)
-                    .multilineTextAlignment(beside ? .trailing : .leading)
-                    .frame(width: beside ? size * (long ? 4.4 : 3.1) : nil, alignment: beside ? .trailing : .leading)
-            case .done: widgetText("Now", size, weight, color).lineLimit(1)
-            }
-        }
-    }
-
-    private func progress(_ w: SiliconWidget, _ tone: Ui.Tone, _ look: WidgetLook) -> some View {
-        let v = min(1, max(0, w.progress ?? 0))
-        return VStack(spacing: 4) {
-            HStack {
-                widgetText(w.progressLabel ?? "", 11.5, 450, look.soft).lineLimit(1)
-                Spacer(minLength: 0)
-                widgetText("\(Int((v * 100).rounded()))%", 11.5, 680, look.ink)
-            }
-            GeometryReader { g in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(look.track)
-                    if v > 0 { Capsule().fill(look.fill(tone)).frame(width: max(6, g.size.width * v)).widgetAccentable() }
-                }
-            }
-            .frame(height: 6)
-        }
-        .frame(height: SiliconLayout.progress - 8)
-        .padding(.top, 8)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(w.progressLabel ?? "Progress"), \(Int((v * 100).rounded())) percent")
-    }
-
-    @ViewBuilder
-    private func row(_ w: SiliconWidget, _ r: WidgetRow, _ tone: Ui.Tone, _ lead: Bool, _ look: WidgetLook) -> some View {
-        if let check = r.check, live {
-            // A button, not a Toggle: a Toggle keeps a flip of its own across the redraw that follows
-            // the tap, and then shows the opposite of what the row says.
-            Button(intent: WidgetTickIntent(key: w.key, row: r.id, checked: !check)) {
-                RowLine(row: r, on: check, tone: tone, lead: lead)
-            }
-            .buttonStyle(.plain)
-            .accessibilityAddTraits(.isToggle)
-        } else {
-            RowLine(row: r, on: r.check, tone: tone, lead: lead)
-        }
-    }
-
-    private func buttons(_ w: SiliconWidget, _ n: Int, _ tone: Ui.Tone, _ look: WidgetLook) -> some View {
-        HStack(spacing: SiliconLayout.buttonGap) {
-            ForEach(w.buttons.prefix(n)) { b in
-                let sent = tapped.contains("\(w.key)/\(b.id)")
-                let label = HStack(spacing: 5) {
-                    if sent { icon(Ph.check, 14, look.ink(tone)) } else if let g = Ph.named(b.icon) { icon(g, 14, look.ink(tone)) }
-                    widgetText(sent ? "Sent" : b.label, 12.5, 600, look.ink(tone)).lineLimit(1)
-                }
-                .padding(.horizontal, 6)
-                .frame(maxWidth: 220).frame(height: 32)
-                .background(look.tint(tone), in: Squircle(9))
-                // No content transition: with one anywhere in a widget the home screen (iOS 27) goes on
-                // showing other words as they were (a row's tick) until it is touched.
-                if live {
-                    Button(intent: WidgetTapIntent(key: w.key, button: b.id)) { label }.buttonStyle(.plain).invalidatableContent()
-                } else {
-                    label
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .frame(height: 32)
-    }
-
-    private func rectangular(_ w: SiliconWidget) -> some View {
-        let cd = countdown(w)
-        let left = w.rows.filter { $0.check == false }
-        return HStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 1) {
-                widgetText(w.title, 13.5, 650, .white).lineLimit(1).widgetAccentable()
-                if !(w.value ?? "").isBlank || cd != nil {
-                    HStack(spacing: 4) {
-                        value(w, cd, 15, 620, .white, beside: false)
-                        if let l = w.label, !l.isBlank { widgetText(l, 12, 430, .white.opacity(0.7)).lineLimit(1) }
-                    }
-                } else if let r = (left.first ?? w.rows.first) {
-                    widgetText(r.text + (r.detail.map { " · \($0)" } ?? ""), 12.5, 450, .white.opacity(0.9)).lineLimit(1)
-                }
-                if let n = w.note, !n.isBlank { widgetText(n, 11.5, 420, .white.opacity(0.65)).lineLimit(1) }
-            }
-            Spacer(minLength: 0)
-        }
-        .widgetURL(Self.open(w))
-    }
-
-    /// What the widget gallery shows: a made-up silicon's bus widget.
-    static let sample = SiliconWidget(JSON.of([
-        "key": "scout/bus", "id": "bus", "handle": "scout", "chat": "s:scout",
-        "silicon": JSON.of(["id": "si:scout", "name": "Scout", "kind": "silicon", "seed": "scout-7"]),
-        "title": "Bus 42", "note": "Park Rd stop", "icon": "bus", "tone": "blue", "value": "7 min", "label": "next bus",
-        "rows": JSON.array([.of(["id": "8-14", "text": "8:14", "detail": "then 8:29"]), .of(["id": "traffic", "text": "Traffic is light"])]),
-        "buttons": JSON.array([.of(["id": "leaving-now", "label": "Leaving now"])]),
-    ]))
-}
-
-/// A line of a silicon's widget: an icon or a tick box, its words, and a detail at the end.
-private struct RowLine: View {
-    var row: WidgetRow
-    var on: Bool?
-    var tone: Ui.Tone
-    var lead: Bool
-    @Environment(\.widgetLook) private var look
-
-    var body: some View {
-        HStack(spacing: 8) {
-            if let on {
-                icon(on ? Ph.checkSquare : Ph.square, 17, on ? look.fill(tone) : look.faint, fill: on).widgetAccentable(on)
-            } else if let g = Ph.named(row.icon) {
-                icon(g, 16, look.soft).frame(width: 17)
-            } else if lead {
-                Spacer().frame(width: 17)
-            }
-            widgetText(row.text, 13.5, 450, on == true ? look.faint : look.ink).strikethrough(on == true, color: look.faint).lineLimit(1)
-            Spacer(minLength: 4)
-            if let d = row.detail, !d.isBlank { widgetText(d, 12.5, 420, look.muted).lineLimit(1).layoutPriority(-1) }
-        }
-        .frame(height: SiliconLayout.row)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(on == true ? .isSelected : [])
-    }
-}
 
 // ---------- a silicon at work ----------
 
@@ -897,7 +510,7 @@ struct WorkingLockView: View {
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 5) {
                         widgetText(attributes.title, 15.5, 650, Ui.ink).lineLimit(1)
-                        if state.finished { icon(Ph.checkCircle, 15, Ui.success) }
+                        if state.finished { widgetIcon(Ph.checkCircle, 15, Ui.success) }
                     }
                     if state.finished {
                         widgetText(state.answer.isBlank ? "Answered" : state.answer, 13.5, 420, Ui.secondary).lineLimit(2)
@@ -1098,7 +711,7 @@ struct SiliconLiveLockView: View {
                 if SiliconLiveLook.big(state) {
                     SiliconLiveValue(state: state, size: 24, color: state.ended ? Ui.ink : tone.ink).contentTransition(.numericText())
                 } else if state.ended {
-                    icon(Ph.checkCircle, 22, Ui.success)
+                    widgetIcon(Ph.checkCircle, 22, Ui.success)
                 }
             }
             if let share = state.share { SiliconLiveBar(share: share, color: tone.fill, track: Ui.border) }

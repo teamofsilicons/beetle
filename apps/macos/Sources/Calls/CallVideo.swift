@@ -121,7 +121,7 @@ struct CallLines: View {
             if let o = calls.sent { line("Waiting for \(o.to.label)…", "Take back") { calls.takeBack() } }
             if let t = calls.cameraTrouble { line(t.words, t == .refused ? "Open Settings" : nil) { calls.openSettings(camera: true) } }
             // (From the moment they want theirs on: its first picture is seen by nobody untold.)
-            if calls.camera || calls.showsVideo, let sight = CallWords.sight(calls.silicons, see: calls.now?.siliconsSee == true) { line(sight, nil) {} }
+            if calls.camera || calls.showsVideo, let sight = CallWords.sight(calls.silicons, see: calls.siliconsSee) { line(sight, nil) {} }
         }
         .animation(.snappy(duration: 0.25), value: calls.sent)
         .animation(.snappy(duration: 0.25), value: calls.cameraTrouble)

@@ -99,6 +99,10 @@ struct ChatBoxButton: View {
     var fill: Color = .clear
     var action: () -> Void
 
+    init(_ icon: String, _ label: String, tint: Color = Ui.secondary, fill: Color = .clear, action: @escaping () -> Void) {
+        self.icon = icon; self.label = label; self.tint = tint; self.fill = fill; self.action = action
+    }
+
     var body: some View {
         Button(action: action) { PhIcon(icon, size: ChatBox.icon, tint: tint) }
             .buttonStyle(ChatBoxPress(fill: fill))

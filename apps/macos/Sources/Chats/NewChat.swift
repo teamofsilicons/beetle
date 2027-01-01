@@ -266,7 +266,7 @@ struct GiveTo: View {
 
     private var shown: [RailItem] {
         let v = q.trimmingCharacters(in: .whitespaces).lowercased()
-        let sends = Beetle.prefs.sends
+        let sends = Beetle.prefs.shareSends
         let all = repo.items.filter { !$0.unfinished && (v.isEmpty || $0.title.lowercased().contains(v) || ($0.accountId ?? "").contains(v)) }
         return v.isEmpty ? all.sorted { (sends.firstIndex(of: $0.key) ?? .max) < (sends.firstIndex(of: $1.key) ?? .max) } : all
     }

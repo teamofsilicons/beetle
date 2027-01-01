@@ -86,7 +86,7 @@ export const SECTIONS = [
   { id: 'computer', name: 'Your computer', icon: 'terminal-window', tone: 'violet', note: 'You choose on the computer itself: ask each time, only in some folders, or always.', items: [
     { id: 'computer-app', name: 'Beetle on your computer', text: 'A native app for Mac and Windows.', on: COMPUTERS, how: 'beetle-interface computer', since: NOW },
     { id: 'terminal', name: 'A terminal for your silicon', text: 'It works on your computer while you are away: runs a project, answers its questions, reads its logs.', say: 'Run the tests on my Mac and fix what fails.', how: 'beetle-interface computer terminal open', on: COMPUTERS, since: NOW },
-    { id: 'files', name: 'Your files', text: 'It can find, read, change and move files where you let it.', say: 'Find last year’s invoices on my PC.', how: 'beetle-interface computer ls', on: COMPUTERS, since: NOW },
+    { id: 'files', name: 'Your files', text: 'It can find, read, change and move files where you let it.', say: 'Find last year’s invoices on my PC.', how: 'beetle-interface computer run', on: COMPUTERS, since: NOW },
     { id: 'apps', name: 'Other apps and the screen', text: 'It can open and use apps for you, and take a picture of the screen.', say: 'Open the deck and add these numbers.', how: 'beetle-interface computer ui', on: COMPUTERS, since: NOW },
     { id: 'scripts', name: 'Shortcuts and scripts', text: 'Your Shortcuts and AppleScript on a Mac, PowerShell on Windows.', say: 'Run my “Start work” shortcut.', how: 'beetle-interface computer shortcuts', on: COMPUTERS, since: NOW },
     { id: 'watch', name: 'Watch and stop', text: 'See every terminal live, from any device, and stop everything with one button.', since: NOW },

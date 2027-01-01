@@ -240,15 +240,6 @@ extension View {
     }
 }
 
-func stateTone(_ state: String?) -> Color? {
-    switch state {
-    case "running": return Ui.green.fill
-    case "starting", "paused": return Ui.amber.fill
-    case "crashed", "error", "failed": return Ui.danger
-    default: return nil
-    }
-}
-
 struct ChatRow: View {
     var item: RailItem
     var draft: String?

@@ -1,23 +1,19 @@
 name: Build the Mac app
 
-# What the app is made of. It compiles parts of the iPhone app, and its tests read the emoji list.
+# What the app is made of. It shares code with the iPhone app (apps/apple), takes its fonts and sounds from there, and its tests read the emoji list.
 on:
   push:
     branches: [main]
     paths:
       - apps/macos/**
-      - apps/ios/Shared/**
-      - apps/ios/Beetle/Features/Chat/**
-      - apps/ios/Beetle/Features/Open/OpenLinks.swift
+      - apps/apple/**
       - apps/ios/Resources/**
       - web/vendor/emoji/emoji.json
       - '!**/README.md'
   pull_request:
     paths:
       - apps/macos/**
-      - apps/ios/Shared/**
-      - apps/ios/Beetle/Features/Chat/**
-      - apps/ios/Beetle/Features/Open/OpenLinks.swift
+      - apps/apple/**
       - apps/ios/Resources/**
       - web/vendor/emoji/emoji.json
       - '!**/README.md'

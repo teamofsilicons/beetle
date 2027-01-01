@@ -54,4 +54,17 @@ final class InterfaceTests: XCTestCase {
         XCTAssertEqual(back, w)
         XCTAssertEqual(WidgetDesign.pictures(WidgetDesign.pick(back, size: "small")), ["https://x.test/a.png"])
     }
+
+    /// Some of the store's icons are drawings written into their own address.
+    func testAPictureWrittenIntoItsAddress() throws {
+        let svg = "data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMjAwIiBoZWlnaHQ9IjIwMCIgdmlld0JveD0iMCAwIDIwMCAyMDAiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHJlY3Qgd2lkdGg9IjIwMCIgaGVpZ2h0PSIyMDAiIGZpbGw9IiNGRjAwMDAiLz48Y2lyY2xlIGN4PSIxMDAiIGN5PSIxMDAiIHI9IjUwIiBmaWxsPSIjMDAwMEZGIi8+PC9zdmc+"
+        let drawn = try XCTUnwrap(Pictures.written(svg, pixels: 60))
+        XCTAssertEqual(drawn.size, CGSize(width: 60, height: 60))
+        let bits = NSBitmapImageRep(cgImage: try XCTUnwrap(drawn.cgImage(forProposedRect: nil, context: nil, hints: nil)))
+        let edge = try XCTUnwrap(bits.colorAt(x: 2, y: 2)), middle = try XCTUnwrap(bits.colorAt(x: 30, y: 30))
+        XCTAssertTrue(edge.redComponent > 0.9 && edge.blueComponent < 0.2)
+        XCTAssertTrue(middle.blueComponent > 0.9 && middle.redComponent < 0.2)
+        XCTAssertNotNil(Pictures.written("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGP4z8AARAwQCgAf7gP9i18U1AAAAABJRU5ErkJggg==", pixels: 60))
+        for no in ["data:image/svg+xml;base64,%%%", "data:image/svg+xml,<svg/>", "data:", "data:text/plain;base64,aGk="] { XCTAssertNil(Pictures.written(no, pixels: 60), no) }
+    }
 }

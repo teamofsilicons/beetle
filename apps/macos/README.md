@@ -1,6 +1,6 @@
 # Beetle for Mac
 
-Last updated: 2026-12-30
+Last updated: 2027-01-01
 
 A native Mac app (SwiftUI and AppKit, macOS 14 and later). No web view draws the interface; the only
 pages it shows are files and links that Beetle opens natively everywhere.
@@ -27,7 +27,7 @@ open -n Beetle.app --args -beetle_url http://localhost:4790 -beetle_open beetle:
 ```
 
 `-beetle_fake_ring app|group|elsewhere` rings a call that isn't there, or has one on another device.
-`-beetle_call_consent 0|1|2`: nothing agreed to before calls yet, only the notice from before silicons could see, or today's.
+`-beetle_call_consent 0|old|1`: nothing agreed to before calls yet, only the notice from before silicons could see, or today's.
 `-beetle_no_mic 1` keeps calls away from this Mac's microphone and `-beetle_fake_camera 1` from its camera: a
 picture that moves stands in for it, and the log (category `calls`) says how many run. `-beetle_camera_trouble
 refused|none|busy|unplugged` is what a real one can fail with. None of these are in release builds. Calls with
@@ -38,22 +38,23 @@ other people need Silicon Ring; `tools/dev/fakering.mjs` in the repository stand
 
 | Folder | What |
 | --- | --- |
-| `Sources/Core` | Sign-in (Keychain), the API and its streams, models, drafts and the outbox |
-| `Sources/Look` | Colours, type, pictures and creatures, light and dark |
+| [`../apple/Shared`](../apple) | What the iPhone and iPad app has too: the sign-in, the API, the models, drafts, the look, chats and their messages, calls, a silicon's pages |
+| `Sources/Core` | What the Mac does its own way of that, and what only it has: who is at the Mac, how a call's pictures are laid out |
+| `Sources/Look` | The Mac's sizes of words, pictures that move |
 | `Sources/App` | Windows, the menu bar's menus, navigation, notifications, updates, Shortcuts, Services |
-| `Sources/Chats`, `Chat`, `Open`, `Calls` | The list, a chat, files and links opened natively, Ring calls |
-| `Sources/Home`, `Silicon` | AI accounts, the model board, making a silicon and its settings |
-| `Sources/Interface` | What a silicon adds to its chat ([standard interface](../../docs/standard-interface.md)) |
+| `Sources/Chats`, `Chat`, `Open`, `Calls` | The list, a chat's page and its message box, the windows for files and links, the call's windows |
+| `Sources/Home`, `Silicon` | AI accounts and the model board; the frame around a silicon's pages |
+| `Sources/Interface` | Where what a silicon adds to its chat goes on a Mac ([standard interface](../../docs/standard-interface.md)) |
+| `Sources/Settings` | The Settings window and the shortcut that opens Beetle from anywhere |
 | `Sources/Computer` | What silicons may do on this Mac. `Kit` has no interface and is what the tests try |
 | `Commands` | The small app that answers to macOS for the commands silicons run. One file in C |
 | `Sources/Everywhere`, `Widgets` | The silicons' widgets; the app keeps what they draw in the app group |
 
-Fonts, icons, sounds and the smallest pure files come from `../ios` by reference (`project.yml`). The rest
-that is shared with the iPhone was copied and shaped for the Mac.
+Fonts, icon names and sounds come from `../ios/Resources` by reference (`project.yml`).
 
 ## Address and data
 
-The app calls one address, Beetle's own: `BEETLE_URL` in `project.yml`, read in `Sources/Core/Session.swift`. The sign-in is in the Keychain. Drafts, files on their way,
+The app calls one address, Beetle's own: `BEETLE_URL` in `project.yml`, read in `../apple/Shared/Core/Session.swift`. The sign-in is in the Keychain. Drafts, files on their way,
 logs and the records of what silicons ran are in `~/Library/Application Support/Beetle`.
 
 ## A new version
@@ -77,14 +78,15 @@ Beetle decides which of the person's devices speaks (`server/attention.js`); the
 
 ## Calls
 
-`Calls` is one state for everything a call shows; `CallMedia` is this Mac's part of the LiveKit room.
+`Calls` is one state for everything a call shows; `CallMedia` is this Mac's part of the LiveKit room. Both are the iPhone's too
+(`../apple/Shared/Calls`); `Sources/Calls` is what a Mac does its own way.
 
 - **Moving a call** (`CallsMoves.swift`): "Send to…" asks one of the person's other devices, and nothing moves until that one
   takes it. Being asked here is a small panel (`CallAsked`), without a ring.
-- **Video** (`CallsCamera.swift`, `CallCamera.swift`, `CallVideo.swift`): the camera is the person's own choice every time. It runs only
+- **Video** (`CallsCamera.swift`, `CallCamera.swift`, here `CallCameras.swift` and `CallVideo.swift`): the camera is the person's own choice every time. It runs only
   while the room is joined, starts after the voice, and stops before the room closes. `CallMedia.forgetCameras` is the one way out
   of a room, so no way a call ends leaves the light on; quitting waits up to two seconds for Ring to hear of it.
-- **What silicons see** (`Core/CallNotice.swift`): a silicon sees a camera only where its person agreed to today's notice, as the
+- **What silicons see** (`CallNotice` and `CallWays` in `../apple/Shared/Core/CallRules.swift`): a silicon sees a camera only where its person agreed to today's notice, as the
   account signed in, on this Mac. `CallWays` makes the three requests that hand back a way into a call and says so in them, or says
   nothing; each grant answers whether silicons can see, and the newest one decides the camera's button and the line on the call.
 - **The window** (`CallWindow`): narrow for sound, wide for pictures. With Beetle behind other apps it is a small one
@@ -92,8 +94,9 @@ Beetle decides which of the person's devices speaks (`server/attention.js`); the
 
 ## What silicons may do on this Mac
 
-The person chooses for each silicon and each of the seven parts, on this Mac: **Always allow**, **Ask each time** or
-**Deny**; for the terminal and files also **Always in folders…**. A Beetle server from before these routes answers 404
+The person chooses for each silicon and each of the six parts, on this Mac: **Always allow**, **Ask each time** or
+**Deny**; for the terminal also **Always in folders…**. Files are no part of their own: a silicon reaches them with commands,
+where those are allowed. Until 1.2 they were one, and a list kept by such a version is read without it. A Beetle server from before these routes answers 404
 and the app shows nothing of it.
 
 - **Not chosen yet**: the first thing a silicon wants of a part brings up the choice itself, with who, what exactly and why.
@@ -114,19 +117,17 @@ macOS asks about Beetle, never about a silicon. After the person's yes, and befo
 whether macOS lets it (`ThisMac.macLets`, `Kit/TurnOn.swift`):
 
 - **Control apps** needs Accessibility and **Screen** needs Screen Recording. Beetle has macOS ask, and opens the page of
-  System Settings when macOS was asked before. For **files** the first look into a folder brings macOS's own question.
+  System Settings when macOS was asked before.
 - It then shows "Turn on Beetle in System Settings" and looks once a second, for up to three minutes. Once it is on, the job
   goes on by itself. If not, the job fails and the silicon hears in one sentence what the person has to turn on.
 - The job stays `asking` on the server until then: macOS may close Beetle for the screen permission, and the server hands
   the job over again. A yes for one time is then asked for again.
-- The computer page lists what is missing, also files when macOS refused a folder, and Full Disk Access as the one switch for
-  all folders. Beetle never turns anything on by itself.
+- The computer page lists what is missing. Beetle never turns anything on by itself.
 
 **Commands** never have what macOS lets Beetle do. `Contents/Helpers/BeetleCommands.app` answers for them: macOS shows it as
 "Beetle", and asks when a command wants a folder, a disk or another app. It has no window and no other permission. `Kit/Proc.swift`
 starts it apart from Beetle and gives it the command; it starts the command standing still in a session of its own, says its
-number, waits, and ends the same way. If it is missing or not signed by Beetle's team, no command runs. macOS keeps its
-answers for this app apart from those for Beetle, so a folder can be asked about twice: once for files, once for commands.
+number, waits, and ends the same way. If it is missing or not signed by Beetle's team, no command runs.
 
 ### What always holds
 
@@ -135,14 +136,14 @@ answers for this app apart from those for Beetle, so a folder can be asked about
   Apple events, which belong to `control` and `automation`. In `folders` it can write only inside them.
   It has no clipboard either (`pbpaste`, `pbcopy`), also in a terminal the person opened here: that is the part `clipboard`,
   which gives out nothing a password manager marked as private (`Kit/Copied.swift`).
-- **A script** (`script.run`) starts commands only where commands are `always`, and writes files only where files or commands are.
+- **A script** (`script.run`) starts commands only where commands are `always`, and writes files only where commands may write.
   It can have nothing opened by the system, and never talks to terminals, Script Editor, Automator, Shortcuts, Xcode, Finder,
   System Events or Beetle (`Fence.runners`, `Fence.keepers`): each of them would run things for it outside the fence.
 - **A path is judged by what it names** (`Paths.plain`): macOS has other spellings for the same file (`/System/Volumes/Data/…`,
-  `/.nofollow/…`, `/.resolve/1/…`, `/.vol/…`), and `Files` looks again at what was really opened.
+  `/.nofollow/…`, `/.resolve/1/…`, `/.vol/…`).
 - **The sign-in is in the Keychain**, locked with a second key in Beetle's folder, so the entry alone is of no use.
 - **Its environment is cleaned**: variables that look like secrets are left out unless the person lists them.
-- **A yes is for what was shown.** The panel holds all of a command, what is typed into it, a script, a file's text
+- **A yes is for what was shown.** The panel holds all of a command, what is typed into it, a script
   (`Kit/Shown.swift`), with invisible and reordering characters as marks. A notification has "Allow Once" only when all of it fits
   there. A yes that Beetle could not be told of is kept and not asked for again, for the very same thing only.
 - **A password prompt is never answered.** When a terminal asks for one, what a silicon types is refused and the

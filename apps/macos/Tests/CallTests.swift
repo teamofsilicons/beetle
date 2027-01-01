@@ -84,7 +84,7 @@ final class CallTests: XCTestCase {
     private func shelf() -> Shelf { Shelf(FileManager.default.temporaryDirectory.appendingPathComponent("beetle-notice-\(UUID().uuidString).json")) }
     /// The three requests that hand back a way into a call, joining again and moving it here both.
     private func asks(_ kept: Shelf, _ account: String?) -> [String: CallWays.Ask] {
-        let w = CallWays(client: "me", name: "Mac", notice: CallNotice(kept: kept, account: account))
+        let w = CallWays(client: "me", name: "Mac", agreed: CallYes(kept: kept, account: account).agreed)
         return ["place": w.place("/api/silicons/scout", key: "k1", video: true), "place with sound": w.place("/api/chats/7", key: "k2", video: false),
                 "answer": w.answer("ring_1", invitation: "inv_1"), "join again": w.media("ring_1"), "move here": w.media("ring_1", take: true)]
     }
@@ -102,24 +102,24 @@ final class CallTests: XCTestCase {
             says(kept, "c:ana", .null, "kept: \(odd.text)")
             says(kept, "", .null, "nobody is known"); says(kept, nil, .null, "nobody is signed in")
         }
-        CallNotice(kept: kept, account: nil).agree()
+        CallYes(kept: kept, account: nil).agree()
         says(kept, "c:ana", .null, "a yes of nobody")
-        CallNotice(kept: kept, account: "c:bo").agree()
+        CallYes(kept: kept, account: "c:bo").agree()
         says(kept, "c:bo", true, "agreed")
         says(kept, "c:ana", .null, "another account agreed")
-        CallNotice(kept: kept, account: "c:ana").agree()
+        CallYes(kept: kept, account: "c:ana").agree()
         says(kept, "c:ana", true, "agreed"); says(kept, "c:bo", true, "still agreed")
         XCTAssertEqual(kept.bool(forKey: "recording_consent"), true, "the yes to the one before stays as it was")
     }
 
     func testAYesIsKeptAndTheNoticeBeforeIsKnown() {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("beetle-notice-\(UUID().uuidString).json")
-        CallNotice(kept: Shelf(file), account: "c:ana").agree()
-        let later = CallNotice(kept: Shelf(file), account: "c:ana")
+        CallYes(kept: Shelf(file), account: "c:ana").agree()
+        let later = CallYes(kept: Shelf(file), account: "c:ana")
         XCTAssertTrue(later.agreed); XCTAssertFalse(later.agreedBefore)
-        XCTAssertFalse(CallNotice(kept: Shelf(file), account: "c:bo").agreed)
+        XCTAssertFalse(CallYes(kept: Shelf(file), account: "c:bo").agreed)
         let old = shelf(); old.set(true, forKey: "recording_consent")
-        XCTAssertTrue(CallNotice(kept: old, account: "c:ana").agreedBefore); XCTAssertFalse(CallNotice(kept: old, account: "c:ana").agreed)
+        XCTAssertTrue(CallYes(kept: old, account: "c:ana").agreedBefore); XCTAssertFalse(CallYes(kept: old, account: "c:ana").agreed)
     }
 
     func testTheRestOfWhatIsAskedIsAsItWas() {
@@ -257,7 +257,7 @@ final class CallTests: XCTestCase {
             }
         }
         for out in [CGFloat(3), 6.6, 16, 55] {
-            let w = widths(Shapes.AvatarRim(out: out).path(in: face))
+            let w = widths(AvatarRim(out: out).path(in: face))
             XCTAssertGreaterThan(w.count, 90)
             XCTAssertLessThan((w.max() ?? 99) - (w.min() ?? 0), 0.6, "\(out)")
             XCTAssertEqual(w.min() ?? 0, out, accuracy: 0.6)

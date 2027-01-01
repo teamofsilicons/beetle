@@ -177,6 +177,21 @@ test('a request says who, what, where and why, and is answered yes only on that 
   await fails(() => run(), 403, 'phone_not_allowed');
 });
 
+test('a Mac without files of its own says that commands reach them', async () => {
+  const { files, ...can } = CAN;
+  const mac = { platform: 'macos', name: 'MacBook Pro', os: '27.0', app: '1.3.0', home: '/Users/dev' };
+  call(MAC_APP, 'PUT', `/api/phone/devices/${MAC}`, { ...mac, can });
+  await fails(() => silicon(scout, 'POST', `/computer/jobs${on(MAC)}`, { kind: 'file.read', args: { path: '~/notes.txt' } }), 409, 'not_on_device');
+  const no = await silicon(scout, 'POST', `/computer/requests${on(MAC)}`, { caps: ['files'], why: 'To read your notes.' }).catch((e) => e);
+  assert.equal(no.code, 'not_on_device');
+  assert.match(`${no.message} ${no.hint}`, /has no Files .*beetle-interface computer run/);
+  assert.doesNotMatch(no.hint, /newer Beetle/);
+  // A PC's are as they were, and so are an older Mac's.
+  call(MAC_APP, 'PUT', `/api/phone/devices/${MAC}`, { ...mac, can: CAN });
+  allowThere('scout', { files: 'always' });
+  assert.equal((await silicon(scout, 'POST', `/computer/jobs${on(MAC)}`, { kind: 'file.read', args: { path: '~/notes.txt' } })).state, 'queued');
+});
+
 test('a device id belongs to one kind of device, and nothing Beetle sends names it', async () => {
   await fails(() => call(PHONE_APP, 'PUT', `/api/phone/devices/${PHONE}`, { platform: 'macos', name: 'x', can: CAN }), 400);
   await fails(() => call(MAC_APP, 'PUT', `/api/phone/devices/${MAC}`, { platform: 'ios', name: 'x' }), 400);

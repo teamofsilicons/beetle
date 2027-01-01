@@ -7,7 +7,7 @@ A person has one choice for each silicon, each part and each device. In every ap
 | Always allow | `always` | It goes ahead. Nobody is asked. |
 | Ask each time | `ask` | The device asks about each thing. |
 | Deny | `deny` | It is refused at once. Only the person can change that. |
-| Always in folders… | `folders` | Computers only, for `terminal` and `files`: free inside them, asks elsewhere. |
+| Always in folders… | `folders` | Computers only, for `terminal` (and `files`, which only a PC has): free inside them, asks elsewhere. |
 | | `null` | Nothing chosen yet. The first thing their own silicon wants brings up the choice. |
 
 `notify` has only Always allow and Deny. `bluetooth`, `wifi`, `triggers` and `widgets` are `always` for the person's

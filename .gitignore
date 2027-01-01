@@ -31,6 +31,7 @@ __pycache__/
 web/macos/*.dmg
 web/macos/*.zip
 web/windows/*.exe
+web/windows/*.sha256
 
 # What the DNA editor gathers when it is built
 tools/dev/dna-editor/AlloVariable.woff2
