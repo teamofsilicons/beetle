@@ -7,6 +7,10 @@
   // How far Beetle's incoming-call banners reach into this frame: its notes make way for them.
   const setInset = (top) => document.documentElement.style.setProperty('--ringings-bottom', `${Math.max(0, Number(top) || 0)}px`);
   setInset(init.inset);
+  // How they like their chats, from Settings: the size of the words, and whether Return sends.
+  let look = {};
+  const setLook = (l) => { look = l || {}; if (look.text > 0) document.documentElement.style.setProperty('--chat-text', `${look.text}px`); };
+  setLook(init.look);
   const custom = init.custom || {};
   const features = init.features || {};
   const chatMode = init.mode === 'chat';                 // a person or a group, not one of the carbon's silicons
@@ -657,7 +661,7 @@
   // Customized conversations run in a separate sandbox. Only the outer frame owns the
   // composer, uploads and drafts. Never relay arbitrary events or requests across this boundary.
   const threadEvents = new Set(['status', 'doing', 'message', 'message.gone', 'history', 'blocked', 'reaction', 'receipt', 'typing', 'shown', 'unavailable',
-    'turn.start', 'turn.step', 'turn.text', 'turn.end', 'storage', 'standard', 'delete.going', 'muted', 'layout', 'inset', 'emoji.ready', 'jump']);
+    'turn.start', 'turn.step', 'turn.text', 'turn.end', 'storage', 'standard', 'delete.going', 'muted', 'layout', 'look', 'inset', 'emoji.ready', 'jump']);
   const threadMethods = new Set(['files', 'media', 'download', 'open', 'copy', 'card', 'preview', 'warm', 'saveLink', 'gifs', 'emoji', 'emojiAll',
     'forward', 'edits', 'react', 'deleteMessages', 'inspect', 'back', 'find', 'call', 'mute', 'stop', 'fresh', 'settings', 'home', 'storage', 'action', 'share',
     'pins', 'pin', 'lookIn', 'who']);
@@ -1850,7 +1854,7 @@
       if ((e.key === 'Enter' && !e.shiftKey && sug.at >= 0) || e.key === 'Tab') { e.preventDefault(); pick(sug.at); return; }
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); sugOff = offOf(sug); closePop(); return; }
     }
-    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(e); }
+    if (e.key === 'Enter' && (look.enter === false ? e.metaKey || e.ctrlKey : !e.shiftKey)) { e.preventDefault(); submit(e); }
     // Up, with nothing written: the last message of yours that has words, to change.
     else if (e.key === 'ArrowUp' && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey && !refs.input.value && !editing && !sel.size && !menu) {
       const last = state.entries.findLast((x) => x.role === 'user' && held(x) && x.text);
@@ -4337,6 +4341,9 @@
       }
       case 'layout':
         if (refs.back) refs.back.hidden = !ev.back;
+        break;
+      case 'look':
+        setLook(ev);
         break;
       case 'inset':
         setInset(ev.top);

@@ -14,6 +14,7 @@ glide.auto([
   { list: '.menu', items: '.menu > button[role="menuitem"]', skip: '.menu > :not(button, hr)' },   // not over its heading
   // A silicon's settings: its sections, and the one that is open.
   { list: '.settings-nav', items: '.nav-item', active: '.nav-item[aria-current="page"]', skip: '.who', reach: 28, axis: 'xy' },   // a column, or a row when the page is narrow
+  { list: '.hub-list', items: '.nav-item', active: '.nav-item[aria-current="page"]', skip: '.hub-group' },   // Settings
   // Pickers and suggestions: Forward's chats, people and chats found by a search, the apps to add.
   { list: '.pick-list', items: '.pick-row' },
   { list: '.found-list', items: 'button.found', skip: '.found-head' },

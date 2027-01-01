@@ -314,7 +314,7 @@ button.bt-id:active { background: var(--panel-2); }
   border-radius: var(--bubble-r);
   background: var(--b);
   color: var(--b-ink);
-  font-size: 15px;
+  font-size: var(--chat-text, 15px);
   line-height: 1.35;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -629,7 +629,7 @@ button.bt-file:active { background: var(--panel); color: var(--text); }
 .bt-field { flex: 1; min-width: 0; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--radius-container); background: var(--bg); transition: border-color var(--duration-fast) var(--ease-standard); }
 .bt-field:focus-within { border-color: var(--line-strong); }
 .bt-input { display: flex; align-items: flex-end; min-height: 36px; padding: 0 3px 0 14px; }
-.bt-input textarea { flex: 1; min-width: 0; display: block; min-height: 36px; max-height: 176px; margin: 0; padding: 8px 0; overflow-y: auto; border: 0; outline: 0; background: none; resize: none; font-size: 15px; line-height: 20px; field-sizing: content; }
+.bt-input textarea { flex: 1; min-width: 0; display: block; min-height: 36px; max-height: 176px; margin: 0; padding: 8px 0; overflow-y: auto; border: 0; outline: 0; background: none; resize: none; font-size: var(--chat-text, 15px); line-height: max(20px, 1.3em); field-sizing: content; }
 .bt-input textarea::placeholder { color: var(--fainter); }
 .bt-input [data-slot="composer-actions"] { display: flex; align-items: center; gap: 2px; height: 36px; }
 .bt-input .bt-tool { width: 30px; height: 30px; margin: 3px 0; }

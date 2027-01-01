@@ -16,6 +16,7 @@ import { company, withWhom, renamed, ringsOf, whatBecame, mayRemove, wasRemoved 
 import { addToCallDialog } from './social.js';
 import { notice, TEXT, CHANGED } from './call-notice.js';
 import { mayRing } from './notify.js';
+import * as prefs from './prefs.js';
 import { EMPTY as NO_CUSTOM, documentFor, drawChat, drawnFrom, hasStandard, needs } from './tab/document.js';
 
 // Files of Beetle's own the frame is made of. A fetch that failed is not kept: a deploy answers
@@ -863,6 +864,8 @@ export function layout({ narrow: next = false } = {}) {
   narrow = !!next;
   for (const t of tabs.values()) t.tell({ type: 'layout', back: narrow });
 }
+// How they like their chats changed in Settings.
+prefs.onChange(() => { for (const t of tabs.values()) t.tell({ type: 'look', ...prefs.chatLook() }); });
 // Leaving a chat for another place ends a voice note being recorded in it. A call goes on: it is
 // ended only from its own screen.
 export function leaving() {
@@ -1258,7 +1261,7 @@ function makeTab(shell, box, target) {
       const [css, js, features, glideJs, states] = await Promise.all([asset('/tab/tab.css'), asset('/tab/tab.js'), featuresOnce, asset('/tab/glide.js').catch(() => ''), shell.appStates?.() || {}]);
       const shared = {
         carbon: { id: me.id, name: me.display_name || me.id }, me: { id: me.id, name: me.display_name || me.id, pfp: /^https:\/\//.test(me.pfp_url || '') ? me.pfp_url : null },
-        features: { ...features, briefcase: states.briefcase !== 'denied', write: states.write === 'allowed', calc: states.calc === 'allowed', maxInline: MAX_INLINE, share: !!shell.share, chatInfo: !!shell.chatInfo, forward: !!features.dm && !!shell.forward }, back: narrow, inset: inset(),
+        features: { ...features, briefcase: states.briefcase !== 'denied', write: states.write === 'allowed', calc: states.calc === 'allowed', maxInline: MAX_INLINE, share: !!shell.share, chatInfo: !!shell.chatInfo, forward: !!features.dm && !!shell.forward }, back: narrow, inset: inset(), look: prefs.chatLook(),
         muted: !!shell.muted?.(key),                       // muted in the list
       };
       if (chat) {

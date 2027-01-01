@@ -50,12 +50,8 @@
 .app-pick-list.glide .app-pick-row:hover, .app-pick-list.glide .app-pick-row:focus-visible { background: none; }
 
 /* ---------- your Home on a phone ---------- */
-/* The first setup is a computer's (home.js): on a phone the page only says so. */
-.home-first { display: grid; justify-items: center; gap: 12px; max-width: 360px; margin: 12vh auto 0; text-align: center; }
-.home-first h1 { font-size: 22px; line-height: 1.15; font-weight: 500; }
-.home-first p { color: var(--text-secondary); }
-.home-first-ic, .home-bare-ic { display: grid; place-items: center; width: 52px; height: 52px; border: 1px solid var(--border); border-radius: var(--radius-container); background: var(--canvas); color: var(--text-secondary); }
-.home-first-ic .ic, .home-bare-ic .ic { font-size: 26px; }
+.home-bare-ic { display: grid; place-items: center; width: 52px; height: 52px; border: 1px solid var(--border); border-radius: var(--radius-container); background: var(--canvas); color: var(--text-secondary); }
+.home-bare-ic .ic { font-size: 26px; }
 /* The Home on its own page, in a phone app's web view (home.html): the whole screen, inside the
    phone's safe area, laid out as a narrow screen whatever the web view's width. */
 body.home-bare #app { padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); background: var(--surface); }

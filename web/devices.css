@@ -71,3 +71,21 @@ label.cap-line { cursor: pointer; }
   .dev-ask-do { width: 100%; justify-content: flex-end; }
   .term { height: 58vh; padding: 10px; }
 }
+/* Who may do what on a device: a silicon a row, a part a column. It scrolls sideways by itself, the names staying. */
+.dev-table { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius-container); }
+.dev-table table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.dev-table th { font-weight: 500; }
+.dev-table thead th { padding: 10px 6px 8px; color: var(--text-muted); font-size: 11px; text-align: center; white-space: nowrap; vertical-align: bottom; }
+.dev-table thead .ic { display: block; margin: 0 auto 4px; color: var(--text-secondary); font-size: 17px; }
+.dev-table tbody th { position: sticky; left: 0; z-index: 1; padding: 6px 12px; background: var(--surface); text-align: left; white-space: nowrap; }
+.dev-table tbody th .avatar, .dev-table tbody th span { display: inline-grid; vertical-align: middle; }
+.dev-table tbody th > span:last-child { margin-left: 8px; }
+.dev-table tbody tr { border-top: 1px solid var(--border-subtle); }
+.dev-table td { padding: 2px; text-align: center; }
+.dev-mark { display: inline-grid; place-items: center; width: 34px; height: 32px; border: 0; border-radius: var(--radius-control); background: none; color: var(--text-faint); }
+.dev-mark .ic { font-size: 18px; }
+.dev-mark.good { color: var(--success); }
+.dev-mark.info { color: var(--accent); }
+.dev-mark.bad { color: var(--danger); }
+.dev-mark:disabled { opacity: .55; cursor: default; }
+@media (hover: hover) and (pointer: fine) { .dev-mark:hover:not(:disabled) { background: var(--surface-muted); } }
