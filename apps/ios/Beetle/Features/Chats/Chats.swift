@@ -30,11 +30,11 @@ struct ChatsScreen: View {
         List {
             AppUpdateBanner().plain()
             if repo.needsHome {
-                Button { HomePage.open() } label: {
+                Button { nav.home() } label: {
                     HStack(spacing: 12) {
-                        PhIcon(repo.homeHasAccounts ? Ph.houseSimple : Ph.desktop, size: 22, tint: Ui.accent)
+                        PhIcon(Ph.houseSimple, size: 22, tint: Ui.accent)
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(repo.homeHasAccounts ? "Sign in to your AI accounts" : "Set up your Home on a computer").type(Txt.label.color(Ui.accentStrong))
+                            Text(repo.homeHasAccounts ? "Sign in to your AI accounts" : "Connect an AI account").type(Txt.label.color(Ui.accentStrong))
                             Text("So your silicons have something to think with").type(Txt.small.color(Ui.accentStrong.opacity(0.75)))
                         }
                         Spacer(minLength: 0)
@@ -83,6 +83,7 @@ struct ChatsScreen: View {
             }
         }
         .listStyle(.plain)
+        .safeAreaInset(edge: .bottom, spacing: 0) { SettingsFoot() }
         .scrollContentBackground(.hidden)
         .background(Ui.background)
         .environment(\.defaultMinListRowHeight, 1)
@@ -136,13 +137,6 @@ struct ChatsScreen: View {
             }
             ToolbarItem(placement: .topBarTrailing) {
                 if pins.count > 1 && filter.isEmpty { EditButton() }
-            }
-            ToolbarItem(placement: .topBarLeading) {
-                Button { nav.go(.settings) } label: {
-                    if let a = repo.me?.account { Avatar(a.who, size: 30) }
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Settings")
             }
         }
     }

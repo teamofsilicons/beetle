@@ -100,7 +100,7 @@ private struct GalleryPage: View {
                 case "more": more
                 case "tinted": tinted
                 case "live": live
-                case "settings": EverywhereSection().padding(.horizontal, 16)
+                case "settings": VStack(spacing: 0) { EverywhereSection(show: .ask); EverywhereSection(show: .widgets) }.padding(.horizontal, 16)
                 default: widgets
                 }
             }

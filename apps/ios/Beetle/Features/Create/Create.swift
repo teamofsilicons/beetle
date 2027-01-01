@@ -6,6 +6,8 @@ import PhotosUI
 struct NewSiliconScreen: View {
     var resume: String?
     @State private var m: CreateModel
+    @State private var bringing = false
+    @State private var again = false
 
     init(resume: String?) {
         self.resume = resume
@@ -26,7 +28,7 @@ struct NewSiliconScreen: View {
                 }
                 .padding(.top, 40).frame(maxHeight: .infinity, alignment: .top)
             } else if m.page == 1 {
-                CreateWhoPage(m: m).transition(.asymmetric(insertion: .move(edge: .leading), removal: .move(edge: .leading)).combined(with: .opacity))
+                CreateWhoPage(m: m, bring: { bringing = true }).transition(.asymmetric(insertion: .move(edge: .leading), removal: .move(edge: .leading)).combined(with: .opacity))
             } else {
                 CreateReviewPage(m: m).transition(.asymmetric(insertion: .move(edge: .trailing), removal: .move(edge: .trailing)).combined(with: .opacity))
             }
@@ -36,6 +38,22 @@ struct NewSiliconScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(still)
         .task { if m.resume != nil && m.spec == nil { await m.load() } }
+        .toolbar {
+            if m.page == 1, m.changed { ToolbarItem(placement: .topBarTrailing) { Button("Start over") { again = true }.tint(Ui.accent) } }
+        }
+        .confirmationDialog("Start over?", isPresented: $again, titleVisibility: .visible) {
+            Button("Start over", role: .destructive) { CreateModel.forget(); withAnimation(.snappy(duration: 0.25)) { m = CreateModel.current(resume: nil) } }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("What you wrote and chose here goes.") }
+        .onAppear { if BringSilicon.wanted { BringSilicon.wanted = false; bringing = true } }
+        .sheet(isPresented: $bringing) {
+            BringSilicon { s in
+                bringing = false
+                guard let s else { return }
+                // One that ran here already starts again with its key. Another is looked over first.
+                if s.stage == "deployed" { m.bring(s) } else { Beetle.nav.close(.newSilicon(resume: nil)); Beetle.nav.go(.newSilicon(resume: s.handle)) }
+            }
+        }
         .onChange(of: m.notice) { _, n in
             guard let n else { return }
             Toast.show(n)
@@ -67,6 +85,7 @@ struct NewSiliconScreen: View {
 
 private struct CreateWhoPage: View {
     var m: CreateModel
+    var bring: () -> Void
     @State private var picked: PhotosPickerItem?
     @FocusState private var focus: Box?
     private enum Box { case name, id, about }
@@ -110,11 +129,12 @@ private struct CreateWhoPage: View {
                 if let text = m.problem, m.wrong == nil {
                     VStack(alignment: .leading, spacing: 10) {
                         Text(text).type(Txt.body.color(Ui.coral.ink))
-                        if m.needsHome { Btn("Set up your Home", look: .secondary, icon: Ph.desktop) { Beetle.nav.go(.homeSetup) } }
+                        if m.needsHome { Btn("Connect an AI account", look: .secondary, icon: Ph.houseSimple) { Beetle.nav.home() } }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading).padding(12).background(Ui.coral.tint, in: Shapes.container).padding(.top, 16)
                 }
                 if m.advancedOpen { CreateAdvanced(m: m).padding(.top, 26).transition(.opacity) }
+                Btn("Bring one you already have", look: .ghost, icon: Ph.arrowSquareIn) { focus = nil; Feel.tap(); bring() }.padding(.top, 22)
             }
             .padding(.horizontal, 18).padding(.bottom, 16)
         }
@@ -282,7 +302,7 @@ private struct CreateReviewPage: View {
                 .accessibilityElement(children: .combine)
                 if !about.isBlank { Text(about).type(Txt.body.color(Ui.secondary)).padding(.top, 12) }
                 if m.resume != nil { Card {
-                    ListRow("Apps", trailing: { fact("The usual ones") })
+                    if let spec = m.spec { ReviewApps(spec: spec).disabled(m.deploying) }
                     ListRow("Thinks with", trailing: { fact(accounts.isEmpty ? "The accounts in your Home" : accounts.joined(separator: ", ")) })
                     ListRow("Custodian", divider: false, trailing: { fact("You") })
                 }
@@ -303,7 +323,7 @@ private struct CreateReviewPage: View {
                     .padding(.top, 12)
                     .transition(.opacity.combined(with: .scale(scale: 0.97)))
                     if m.needsHome {
-                        Btn("Set up your Home", look: .secondary, icon: Ph.desktop) { Beetle.nav.go(.homeSetup) }.padding(.top, 10)
+                        Btn("Connect an AI account", look: .secondary, icon: Ph.houseSimple) { Beetle.nav.home() }.padding(.top, 10)
                     }
                 }
             }
