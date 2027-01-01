@@ -258,6 +258,7 @@ test('the page nobody touches asks Beetle twice a minute, and still hears of a d
     far.stop();
     site.closeAllConnections();
     site.close();
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    // Chrome's own helpers can still be writing here after it has quit. What is left over is no fault of the page.
+    try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch { /* the system clears its temporary folder */ }
   }
 });
