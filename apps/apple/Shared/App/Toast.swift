@@ -19,8 +19,11 @@ final class Toast {
         hide?.cancel()
         self.label = label
         withAnimation(.snappy(duration: 0.25)) { self.text = text; self.again = again }
+        // Long enough to read it, and to press the button.
+        let reading: Double = min(5, 2 + Double(text.count) * 0.04)
+        let pressing: Double = again == nil ? 0 : 4
         hide = Task {
-            try? await Task.sleep(nanoseconds: UInt64((min(5.0, 2.0 + Double(text.count) * 0.04) + (again == nil ? 0 : 4)) * 1_000_000_000))
+            try? await Task.sleep(for: .seconds(reading + pressing))
             if !Task.isCancelled { close() }
         }
     }
