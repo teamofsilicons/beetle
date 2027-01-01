@@ -21,7 +21,7 @@ JavaScript, CSS and HTML. There is no build step: the server sends these files a
 | `home*.js`, `create.js`, `settings.js`, `minds.js`, `default-dna.js` | The Home, making a silicon, its settings, its prompts |
 | `tabhost.js`, `tab/` | Chats: the frame, and the page in it |
 | `social.js`, `people.js`, `chat-finds.js` | People, groups, sharing, finding things in a chat |
-| `call-*.js`, `oncall.js`, `camera.js` | Calls and video |
+| `call-*.js`, `oncall.js`, `camera.js` | Calls and video. `call-past.js` is a call that is over, opened from its card in a chat (`tab/calls.js`) |
 | `devices.js`, `phone.js`, `terminal.js` | The person's phones and computers |
 | `open/` | The viewer. `links.js` says what a link is; `stage.html` draws a file in a sandbox. See [open-natively.md](../docs/open-natively.md) |
 | `site/`, `get/`, `all-features/` | The website's styles and pictures, the download page, the list of features. The website's words are in [../site](../site) |
