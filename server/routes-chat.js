@@ -295,7 +295,8 @@ export default function register(on) {
   // What this sign-in can do in a chat, so the composer only offers what works.
   on('GET', '/api/chat/features', async ({ session }) => {
     const viaDm = await chats.enabled(session);
-    return { dm: viaDm, gifs: viaDm, stickers: viaDm, transcripts: viaDm, people: viaDm, pins: viaDm, shared: viaDm, search: viaDm, contacts: viaDm, briefcase: auth.hasApp(session, 'briefcase'), maxBytes: media.maxBytes(session) };
+    const calls = await ring.available(session) ? await ring.ways(session) : {};
+    return { ...calls, dm: viaDm, gifs: viaDm, stickers: viaDm, transcripts: viaDm, people: viaDm, pins: viaDm, shared: viaDm, search: viaDm, contacts: viaDm, briefcase: auth.hasApp(session, 'briefcase'), maxBytes: media.maxBytes(session) };
   });
   // A file from a message, for the carbon who may see it. `u` is the reference its attachment carries.
   on('GET', '/api/media', ({ session, query, req, res }) => media.serve(session, query.u, req, res, { download: query.download === '1' }), { raw: true });
@@ -358,7 +359,8 @@ export default function register(on) {
     const hungUp = new AbortController();
     if (mark) placing.set(mark, hungUp);
     try {
-      const info = await social.chatInfo(session, await thread(session, params));
+      const cid = await thread(session, params);
+      const info = await social.chatInfo(session, cid);
       const people = social.recipients(info);
       if (!people.length) {
         const gone = (info.members || []).some((m) => m.deleted && !m.me);
@@ -367,6 +369,7 @@ export default function register(on) {
       const how = { video: await wantsVideo(session, body, people), sees: maySee(body) };
       const placed = people.length === 1 ? await ring.place(session, people[0].id, key, how) : await ring.callAll(session, people, key, hungUp.signal, how);
       oncall.has(session, placed?.call?.ringid, body);
+      if (people.length > 1) ringing.inGroup(placed?.call?.ringid, cid, [session.account.id, ...people.map((p) => p.id)]);
       return placed;
     } finally {
       if (placing.get(mark) === hungUp) placing.delete(mark);
@@ -378,13 +381,9 @@ export default function register(on) {
     placing.get(key && `${session.account.id} ${key}`)?.abort();
     return { ok: true };
   });
-  on('GET', '/api/silicons/:h/call/:ringid', async ({ params, session, query }) => {
+  on('GET', '/api/silicons/:h/call/:ringid', async ({ params, session }) => {
     silicons.reachable(session, params.h);
-    const [call, said] = await Promise.all([
-      ring.read(session, params.ringid),
-      query.after === undefined ? null : ring.transcript(session, params.ringid, query.after).catch(() => null),
-    ]);
-    return { call, transcript: said };
+    return { call: await ring.read(session, params.ringid) };
   });
   on('POST', '/api/silicons/:h/call/:ringid/media', ({ params, session, body }) => {
     silicons.reachable(session, params.h);
@@ -398,15 +397,28 @@ export default function register(on) {
   // A call the carbon is on, placed from Beetle or answered in it, whoever is on the other end.
   // Ring answers only for calls the carbon's own token may see.
   oncall.routes(on);                      // the calls they are on, wherever, and who rings (before the one below: it takes any word)
-  on('GET', '/api/calls/:ringid', async ({ params, session, query }) => {
-    const [call, said] = await Promise.all([
-      ring.read(session, params.ringid),
-      query.after === undefined ? null : ring.transcript(session, params.ringid, query.after).catch(() => null),
-    ]);
-    return { call, transcript: said };
-  });
+  // What is said on a call is not shown to anybody while it is on. Ring writes it down all the same, and silicons read
+  // it there. (Apps from before 2027 ask for it with `after`, and get none.)
+  on('GET', '/api/calls/:ringid', async ({ params, session }) => ({ call: await ring.read(session, params.ringid) }));
   on('POST', '/api/calls/:ringid/media', ({ params, session, body }) => oncall.media(session, params.ringid, body));
   on('POST', '/api/calls/:ringid/leave', ({ params, session }) => ring.leave(session, params.ringid));
+  // Rings more people and silicons into it: { to: ['si:scout', 'c:ana'], key } -> { call, notRung }. One who can't
+  // be rung doesn't stop the others. The same `key` when it is asked again: nobody is rung twice.
+  on('POST', '/api/calls/:ringid/invite', async ({ params, session, body }) => {
+    const { people, notRung } = await social.callable(session, body?.to);
+    const out = await ring.addAll(session, params.ringid, people, callKey(body));
+    return { ...out, notRung: [...notRung, ...out.notRung] };
+  });
+  // Takes one of them off it, or stops ringing them: { to: 'si:scout' } -> { call }. Ring says who may.
+  on('POST', '/api/calls/:ringid/remove', ({ params, session, body }) => {
+    if (typeof body?.to !== 'string' || !/^(c|si):[\w.-]{1,64}$/.test(body.to)) throw bad('Who? Give one id.');
+    return ring.remove(session, params.ringid, body.to);
+  });
+  // Onto a call that goes on without them (feed.js, `open`): { call, media }, as answering one.
+  on('POST', '/api/calls/:ringid/join', async ({ params, session, body }) => {
+    const undo = oncall.has(session, params.ringid, body);
+    try { return await ring.join(session, params.ringid, maySee(body)); } catch (e) { undo(); throw e; }
+  });
   // A call ringing the carbon (feed.js call.ring), answered or declined here. Answering hands back
   // the audio grant, as placing does. `invitation` may be left out: Ring then takes theirs.
   const invitationOf = (body) => {

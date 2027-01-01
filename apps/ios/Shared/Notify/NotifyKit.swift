@@ -252,16 +252,11 @@ enum NotifyKit {
         return UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format).image { ctx in
             UIColor(tone.tint).setFill()
             ctx.fill(CGRect(x: 0, y: 0, width: side, height: side))
-            let text: String
-            let font: UIFont
-            if group {
-                text = Ph.usersThree
-                font = Fonts.phosphor(side * 0.46, fill: true)
-            } else {
-                text = initials(who.name.isBlank ? who.id : who.name)
-                font = Fonts.allo(side * 0.38, 500)
+            if group, let p = Symbols.picture(Ph.usersThree, size: side * 0.5, fill: true)?.withTintColor(UIColor(tone.ink), renderingMode: .alwaysOriginal) {
+                p.draw(at: CGPoint(x: (side - p.size.width) / 2, y: (side - p.size.height) / 2))
+                return
             }
-            let s = NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: UIColor(tone.ink)])
+            let s = NSAttributedString(string: initials(who.name.isBlank ? who.id : who.name), attributes: [.font: Fonts.allo(side * 0.38, 500), .foregroundColor: UIColor(tone.ink)])
             let size = s.size()
             s.draw(at: CGPoint(x: (side - size.width) / 2, y: (side - size.height) / 2))
         }

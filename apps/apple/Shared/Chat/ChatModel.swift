@@ -2,7 +2,6 @@ import SwiftUI
 import Observation
 import AVFoundation
 import UniformTypeIdentifiers
-import CryptoKit
 
 /// A "/" command of the composer, as the web's (web/tab/tab.js COMMANDS).
 struct ChatCommand: Hashable {
@@ -126,6 +125,14 @@ final class ChatModel {
 
     private static var known: [String: ChatModel] = [:]
     private static var recent: [String] = []
+    #if os(macOS)
+    private static let most = 8
+    #else
+    private static let most = 4
+    #endif
+
+    /// Still kept: who holds on to something of its page may go on doing so.
+    static func isHeld(_ m: ChatModel) -> Bool { known[m.key] === m && m.owner == SessionStore.shared.owner }
 
     static func of(_ key: String) -> ChatModel {
         if let m = known[key], m.owner == SessionStore.shared.owner {
@@ -137,7 +144,7 @@ final class ChatModel {
         known[key] = m
         recent.removeAll { $0 == key }
         recent.append(key)
-        while recent.count > 4 {
+        while recent.count > most {
             let old = recent.removeFirst()
             if let m = known[old], m.visible || m.syncing || m.draftDelay != nil || !m.uploads.isEmpty || !m.sending.isEmpty { recent.append(old); break }
             known[old] = nil
@@ -150,7 +157,6 @@ final class ChatModel {
         for m in known.values { m.pages = []; m.stop() }
         known = [:]
         recent = []
-        ChatCache.clear()
     }
 
     /// A window was closed: chats only it showed are followed no more.
@@ -189,7 +195,8 @@ final class ChatModel {
     private(set) var answering = false
     var spec: SiliconSpec?
     var info: ChatInfo?
-    private(set) var entries: [Entry] = []
+    private(set) var entries: [Entry] = [] { didSet { edition &+= 1 } }
+    @ObservationIgnored private var edition = 0
     /// What asks Beetle for the messages before the oldest held (nil at the chat's start), once
     /// `topKnown`: a thread shown from what was kept here has not been told yet.
     private(set) var older: String?
@@ -203,7 +210,16 @@ final class ChatModel {
     /// The oldest message of the newest page, as last read: where a chat opened again starts from.
     @ObservationIgnored private var pageFirst: String?
     private(set) var outbox: [Outgoing] = []
-    var live: Live?
+    var live: Live? {
+        didSet {
+            if answers != (live != nil) { answers = live != nil }
+            writing = live?.text.isEmpty == false
+        }
+    }
+    /// It is answering. (What it says changes many times a second; that it does, twice.)
+    private(set) var answers = false
+    /// There are words of its answer yet. Looked up, never waited for.
+    @ObservationIgnored private(set) var writing = false
     /// The silicon can't think now (its provider is signed out, or at its limit); nil when it can.
     var blocked: Blocked?
     /// The stream has said whether it can: it is trusted over a later read of the first page.
@@ -211,7 +227,26 @@ final class ChatModel {
     var state: String?
     private(set) var typing = ChatTypers()
     @ObservationIgnored private var typingWatch: Task<Void, Never>?
-    private(set) var loading = true
+    private(set) var loading = true {
+        didSet {
+            if !loading { endWait() }
+            else if wait == nil, entries.isEmpty, outbox.isEmpty {
+                wait = Task { [weak self] in
+                    try? await Task.sleep(for: .milliseconds(200))
+                    if !Task.isCancelled { self?.showLoading = true }
+                }
+            }
+        }
+    }
+    private(set) var showLoading = false
+    @ObservationIgnored private var wait: Task<Void,Never>?
+    @ObservationIgnored private var reading: Task<Void,Never>?
+
+    private func endWait() {
+        wait?.cancel()
+        wait = nil
+        showLoading = false
+    }
     var problem: String?
     private(set) var disconnected = false
     private(set) var needsRefresh = false
@@ -286,9 +321,25 @@ final class ChatModel {
         state = item?.state
         restoreDraft(Beetle.drafts.state(key))
         outbox = Beetle.drafts.outbox(key)
-        // What the thread was when it was last read: shown now, while Beetle answers.
-        let kept = ChatCache.read(key)
-        if !kept.isEmpty { entries = kept; loading = false }
+        #if os(macOS)
+        // A page can be made ready under the pointer without opening the chat.
+        readLocal()
+        #endif
+    }
+
+    private func readLocal() {
+        guard reading == nil, entries.isEmpty, !topKnown, let owner else { return }
+        reading = Task { [weak self,key] in
+            let (kept,known) = await ChatCache.read(key,owner: owner)
+            guard let self else { return }
+            reading = nil
+            guard owner == SessionStore.shared.owner, entries.isEmpty, !topKnown, !kept.entries.isEmpty else { return }
+            entries = kept.entries
+            pageFirst = entries.first?.id
+            topKnown = known
+            older = kept.older
+            endWait()
+        }
     }
 
     // ---------- on screen, and off it ----------
@@ -308,7 +359,13 @@ final class ChatModel {
         recoverVoice()
         syncDraft()
         loading = true
-        tasks.append(Task { [weak self] in await self?.load(looking: self?.looked == true) })
+        readLocal()
+        tasks.append(Task { [weak self] in
+            guard let self else { return }
+            await reading?.value
+            guard !Task.isCancelled, owner == SessionStore.shared.owner else { return }
+            await load(looking: looked)
+        })
         tasks.append(Task { [weak self] in await self?.standard.load() })
         tasks.append(Task { [weak self] in
             // What this Beetle can do may still be on its way when a chat is the first thing opened.
@@ -319,7 +376,7 @@ final class ChatModel {
             guard let events = self.map({ $0.api.stream("\($0.base)/events") }) else { return }
             for await ev in events {
                 guard let self, !Task.isCancelled else { break }
-                self.onEvent(ev)
+                await self.onEvent(ev)
             }
         })
         tasks.append(Task { [weak self] in
@@ -358,6 +415,7 @@ final class ChatModel {
             return
         }
         visible = false
+        endWait()
         flushDraft()
         readVersion += 1
         retryRead?.cancel()
@@ -370,7 +428,6 @@ final class ChatModel {
         typingWatch?.cancel()
         typing.clear()
         suggestions = []
-        keep()
     }
 
     /// Back on screen with this chat open: what came for it while away is read here, not in a notification.
@@ -398,7 +455,10 @@ final class ChatModel {
     }
 
     /// Only for whoever it was read as: another may be signed in by the time it leaves the screen.
-    private func keep() { if owner == SessionStore.shared.owner { ChatCache.write(key, entries) } }
+    private func keep(_ e: Entry) {
+        guard let owner else { return }
+        ChatWrites.send { [key] in await ChatArchive.shared.heard(key, owner: owner, entry: e) }
+    }
 
     /// On screen: Beetle marks what comes read. Not for someone still waiting in Requests, who is not
     /// told their message was opened until they are accepted.
@@ -414,23 +474,17 @@ final class ChatModel {
         retryRead = nil
         readVersion += 1
         let version = readVersion
-        let last = entries.last?.id
+        let held = await Self.ids(entries)
+        guard version == readVersion, !Task.isCancelled, owner == SessionStore.shared.owner else { return }
         do {
-            let h = History(try await api.get("\(base)/chat" + (looking && Beetle.foreground && repo.request(key) == nil ? "" : "?peek=1")))
-            guard version == readVersion, !Task.isCancelled else { return }
-            // A live arrival or deletion overtook this request. Read again from the new end.
-            if entries.last?.id != last {
-                loading = false
-                retryHistory()
-                return
-            }
+            let h = await ChatCache.history(try await api.get("\(base)/chat" + (looking && Beetle.foreground && repo.request(key) == nil ? "" : "?peek=1")))
+            guard version == readVersion, !Task.isCancelled, owner == SessionStore.shared.owner else { return }
             via = h.via
-            takeHistory(h.entries, older: .some(h.older))
+            guard await takeHistory(h.entries, older: .some(h.older), held: held) else { return }
             needsRefresh = false
             if silicon { live = h.live }
             if silicon, !blockedSaid, blocked != h.blocked { blocked = h.blocked }
             problem = nil
-            keep()
         } catch {
             guard version == readVersion, !Task.isCancelled, !(error is CancellationError) else { return }
             if entries.isEmpty { problem = error.saying }
@@ -470,33 +524,26 @@ final class ChatModel {
 
     /// The chat's newest page, read again. `fresh`: what asks for the page before it, when Beetle said
     /// (the event that tells of a changed thread does not).
-    private func takeHistory(_ list: [Entry], older fresh: String?? = nil) {
-        let ids = Set(list.map(\.id))
-        // The pages read before this one stay above it.
-        let head = topKnown ? ChatPages.above(held: entries, page: list) : []
-        let kept = Set(head.map(\.id))
+    private func takeHistory(_ list: [Entry], older fresh: String??, held: Set<String>) async -> Bool {
+        let version = readVersion
         let wasFirst = entries.first?.id
-        // What arrived in the last moments while it was read stays; anything older it lacks was deleted.
-        let newest = list.map { $0.at ?? "" }.max() ?? ""
-        let extra = entries.filter { !ids.contains($0.id) && !kept.contains($0.id) && ($0.at ?? "") > newest }
-        // A send's own name stays with its entry, also when a later read comes without it.
-        var named: [String: String] = [:]
-        for e in entries { if let n = e.nonce { named[e.id] = n } }
-        var next: [Entry] = head
-        next.reserveCapacity(head.count + list.count + extra.count)
-        for var e in list {
-            if e.nonce == nil, let n = named[e.id] { e.nonce = n }
-            if let (s, at) = early.removeValue(forKey: e.id) { e = bump(e, s, at) }
-            next.append(e)
+        var result: Combined
+        while true {
+            let was = edition
+            result = await Self.combined(entries,list,held: held,above: topKnown && fresh != .some(nil),partial: fresh == nil,receipts: early)
+            guard version == readVersion, !Task.isCancelled, let owner, owner == SessionStore.shared.owner else { return false }
+            if edition != was { continue }
+            let date = item?.last?.at ?? item?.at ?? result.page.last?.at ?? ""
+            ChatWrites.send { [key, page = result.page] in
+                if let fresh { await ChatArchive.shared.page(key,page,older: fresh,owner: owner,checked: date) }
+                else { await ChatArchive.shared.received(key,page,owner: owner) }
+            }
+            break
         }
-        if next != entries || !extra.isEmpty {
-            entries = next
-            extra.forEach(insert)
-        }
-        pageFirst = list.first?.id
-        // What is above: as it was while the pages before stay; else as Beetle says now. Not said,
-        // and the thread starts somewhere else: not known until it is read again.
-        if head.isEmpty {
+        early = result.remaining
+        if let next = result.next { entries = next }
+        pageFirst = result.page.first?.id
+        if result.noHead {
             if let fresh {
                 older = fresh
                 topKnown = true
@@ -505,13 +552,54 @@ final class ChatModel {
                 older = nil
             }
         }
-        let nonces = Set(list.compactMap(\.nonce))
         let had = outbox.count
-        outbox.removeAll { nonces.contains($0.nonce) }
+        outbox.removeAll { result.nonces.contains($0.nonce) }
         if outbox.count != had { saveOutbox() }
+        return true
     }
 
-    private func onEvent(_ ev: JSON) {
+    struct Combined {
+        let next: [Entry]?
+        let page: [Entry]
+        let noHead: Bool
+        let nonces: Set<String>
+        let remaining: [String:(String,String?)]
+    }
+
+    nonisolated private static func ids(_ entries: [Entry]) async -> Set<String> { Set(entries.map(\.id)) }
+
+    nonisolated static func combined(_ entries: [Entry], _ incoming: [Entry], held: Set<String>, above: Bool,
+                                     partial: Bool, receipts: [String:(String,String?)]) async -> Combined {
+        var early = receipts
+        // The request may also have been overtaken by a deletion.
+        let current = Set(entries.map(\.id))
+        let list = incoming.filter { !held.contains($0.id) || current.contains($0.id) }
+        let ids = Set(list.map(\.id))
+        // The pages read before this one stay above it.
+        let head = above ? ChatPages.above(held: entries, page: list) : []
+        let kept = Set(head.map(\.id))
+        // A fresh page settles only what was here when we asked, even for messages with the same time.
+        let newest = list.map { $0.at ?? "" }.max() ?? ""
+        let extra = entries.filter {
+            !ids.contains($0.id) && !kept.contains($0.id) && (!held.contains($0.id) || (partial && ($0.at ?? "") > newest))
+        }
+        // A send's own name stays with its entry, also when a later read comes without it.
+        var named: [String: String] = [:]
+        for e in entries { if let n = e.nonce { named[e.id] = n } }
+        var page = [Entry]()
+        page.reserveCapacity(list.count + extra.count)
+        for var e in list {
+            if e.nonce == nil, let n = named[e.id] { e.nonce = n }
+            if let (s,at) = early.removeValue(forKey: e.id) { e = bump(e,s,at) }
+            page.append(e)
+        }
+        page += extra
+        let next = head + page
+        return Combined(next: next == entries ? nil : next,page: page,noHead: head.isEmpty,
+                        nonces: Set(page.compactMap(\.nonce)),remaining: early)
+    }
+
+    private func onEvent(_ ev: JSON) async {
         if ChatModel.elsewhere(ev) { return }
         switch ev.type {
         case "_disconnected":
@@ -533,17 +621,23 @@ final class ChatModel {
             // A new session: whatever it was working on is over.
             if e.role == "divider" { live = nil }
         case "message.gone":
-            if let id = ev.so("id") { drop(id) }
+            if let id = ev.so("id") {
+                drop(id)
+                if let owner { ChatWrites.send { [key] in await ChatArchive.shared.heard(key,owner: owner,gone: [id]) } }
+            }
         case "reaction":
             setReactions(ev.s("id"), ev.list("reactions", Reaction.init))
         case "history":
-            if let list = ev["entries"].arrayOrNil {
+            if ev["entries"].arrayOrNil != nil {
                 readVersion += 1
                 retryRead?.cancel()
-                loading = false
                 needsRefresh = false
-                takeHistory(list.map(Entry.init), older: ev.object?["older"] == nil ? nil : .some(ev.so("older")))
-                keep()
+                let version = readVersion
+                let held = await Self.ids(entries)
+                let h = await ChatCache.history(ev)
+                guard version == readVersion,
+                      await takeHistory(h.entries, older: ev.object?["older"] == nil ? nil : .some(h.older), held: held) else { return }
+                loading = false
             }
             if silicon, ev.object?["live"] != nil { live = ev.opt("live", Live.init) }
             if silicon, ev.object?["blocked"] != nil { blocked = ev.opt("blocked", Blocked.init) }
@@ -613,13 +707,13 @@ final class ChatModel {
         }
     }
 
-    private static let rank = ["sending": -1, "sent": 0, "delivered": 1, "read": 2]
-    private func higher(_ a: String?, _ b: String?) -> String? {
+    nonisolated private static let rank = ["sending": -1, "sent": 0, "delivered": 1, "read": 2]
+    nonisolated private static func higher(_ a: String?, _ b: String?) -> String? {
         (b.flatMap { Self.rank[$0] } ?? -2) > (a.flatMap { Self.rank[$0] } ?? -2) ? b : a
     }
 
     /// A receipt on one of the carbon's own: how far it got, and when (web/tab/tab.js bump).
-    private func bump(_ e: Entry, _ status: String?, _ at: String?) -> Entry {
+    nonisolated private static func bump(_ e: Entry, _ status: String?, _ at: String?) -> Entry {
         var e = e
         e.status = higher(e.status, status)
         if e.deliveredAt == nil, status == "delivered" || status == "read" { e.deliveredAt = at }
@@ -629,9 +723,10 @@ final class ChatModel {
 
     private func receipt(_ id: String, _ status: String, _ at: String?) {
         if let i = entries.firstIndex(where: { $0.id == id }) {
-            if entries[i].mine { entries[i] = bump(entries[i], status, at) }
+            if entries[i].mine { entries[i] = Self.bump(entries[i], status, at); keep(entries[i]) }
         } else {
             early[id] = (status, at)
+            edition &+= 1
         }
     }
 
@@ -643,9 +738,9 @@ final class ChatModel {
         }
         // A message that changed (edited, reacted to) and is not held here is from before what this
         // device read: not a new one, so not put in the thread and not an arrival.
-        if e0.changed && !entries.contains(where: { $0.id == e0.id }) { return }
+        if e0.changed && !entries.contains(where: { $0.id == e0.id }) { keep(e0); return }
         var e = e0
-        if let (s, at) = early.removeValue(forKey: e.id) { e = bump(e, s, at) }
+        if let (s, at) = early.removeValue(forKey: e.id) { e = Self.bump(e, s, at) }
         if e.mine, let n = e.nonce {
             // What it was sent from is still here: its pictures stay as they are (nothing blinks).
             if let o = outbox.first(where: { $0.nonce == n }) { e.attachments = Self.settled(e.attachments, from: o.attachments) }
@@ -658,7 +753,7 @@ final class ChatModel {
         if silicon && e.role == "silicon" { typing.clear() }
         if let i = entries.firstIndex(where: { $0.id == e.id }) {
             let was = entries[i]
-            e.status = higher(was.status, e.status)
+            e.status = Self.higher(was.status, e.status)
             e.changed = false
             e.nonce = e.nonce ?? was.nonce
             e.deliveredAt = e.deliveredAt ?? was.deliveredAt
@@ -679,6 +774,7 @@ final class ChatModel {
                 if !Beetle.prefs.notifyAsked { offerNotifications = true }
             }
         }
+        keep(e)
     }
 
     // ---------- pinned messages ----------
@@ -719,7 +815,7 @@ final class ChatModel {
             now.pinned = mark
             pins = Pins.took(now, pins)
         }
-        keep()
+        if let updated = entries.first(where: { $0.id == e.id }) { keep(updated) }
     }
 
     /// Something the carbon did to what is already here: shown at once (`show`), and asked of
@@ -756,6 +852,9 @@ final class ChatModel {
         defer { reaching = false }
         // A chat just opened does not know its pages before yet.
         for _ in 0..<40 where !topKnown { try? await Task.sleep(nanoseconds: 100_000_000); if Task.isCancelled { return false } }
+        // All at once when it is on this device, however far back.
+        while loadingOlder, !Task.isCancelled { try? await Task.sleep(nanoseconds: 50_000_000) }
+        if !entries.contains(where: { $0.id == id }) { await loadOlder(to: id) }
         for _ in 0..<Self.reach {
             if entries.contains(where: { $0.id == id }) { return true }
             guard hasOlder, !Task.isCancelled else { return false }
@@ -779,7 +878,8 @@ final class ChatModel {
 
     /// The thread is near its top: the page before what is held is fetched and put above it. One
     /// at a time; nothing when the chat's start is held, or is not known yet.
-    func loadOlder() async {
+    /// `id`: every page back to the one with that message, when all of them are on this device.
+    func loadOlder(to id: String? = nil) async {
         guard topKnown, let cursor = older, !loadingOlder else { return }
         loadingOlder = true
         defer { loadingOlder = false }
@@ -790,14 +890,26 @@ final class ChatModel {
             if slow > 0 { try? await Task.sleep(nanoseconds: UInt64(slow * 1_000_000_000)) }
             #endif
             try Task.checkCancellation()
-            let j = try await api.get("\(base)/chat?before=\(cursor.enc)")
+            guard let owner else { return }
+            let h: History
+            if let cached = await ChatArchive.shared.cached(key,before: cursor,owner: owner,to: id) { h = cached }
+            else if id != nil { return }
+            else {
+                h = await ChatCache.history(try await api.get("\(base)/chat?before=\(cursor.enc)"))
+                guard !Task.isCancelled, topKnown, older == cursor else { return }
+                await ChatArchive.shared.page(key,h.entries,before: cursor,older: h.older,owner: owner)
+            }
             // Read afresh meanwhile (opened again, or too much arrived): this page is of another thread.
             guard !Task.isCancelled, topKnown, older == cursor else { return }
-            let page = j.list("entries", Entry.init)
-            // (The same place again would never end: taken as the chat's start.)
-            let next = j.so("older").flatMap { $0.isEmpty || $0 == cursor ? nil : $0 }
-            entries = ChatPages.older(page, above: entries)
-            older = next
+            while true {
+                let was = edition
+                let next = await ChatCache.prepend(h.entries,entries)
+                guard !Task.isCancelled, topKnown, older == cursor, owner == SessionStore.shared.owner else { return }
+                if edition != was { continue }
+                entries = next
+                older = h.older == cursor ? nil : h.older
+                break
+            }
         } catch {
             if Task.isCancelled || error is CancellationError { return }
             // Beetle no longer knows that place (404): not asked for again until the chat is read afresh.
@@ -826,7 +938,7 @@ final class ChatModel {
         if changed, keyed != keys { keyed = keys }
         if !(changed && !composing && spelled()) { suggest() }
         guard changed else { return }
-        saveDraft()
+        typed()
         if editing == nil && !silicon && !input.isBlank {
             if Date().timeIntervalSince(lastTyping) > 3 { lastTyping = Date(); typingOut(true) }
         }
@@ -887,6 +999,7 @@ final class ChatModel {
 
     private func flushDraft(background: Bool = false) {
         guard let owner, owner == SessionStore.shared.owner else { return }
+        keepDraft()
         let state = drafts.state(key)
         guard state.change != nil, state.other == nil else { return }
         if background { draftHold.take() }
@@ -917,7 +1030,40 @@ final class ChatModel {
 
     private func storageWarning() { Toast.show("Couldn’t save on this \(Device.noun). Free up space before closing the chat.") }
 
+    /// What is being typed is only in the composer until they stop: then it is a draft, kept and sent once.
+    @ObservationIgnored private var resting: Task<Void, Never>?
+    @ObservationIgnored private var keptAt = Date.distantPast
+    static let pause = 1.0
+
+    private func typed() {
+        if resting == nil { keptAt = Date() }
+        resting?.cancel()
+        resting = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(Self.pause)) } catch { return }
+            guard let self else { return }
+            self.keepDraft()
+            if self.drafts.state(self.key).change != nil { self.syncDraft() }
+        }
+        // Somebody who writes on and on loses nothing either, should Beetle stop under them.
+        if Date().timeIntervalSince(keptAt) > 10 { keptAt = Date(); store() }
+    }
+
+    /// Puts what is in the composer by, on this device.
+    @discardableResult private func keepDraft() -> Bool {
+        resting?.cancel()
+        resting = nil
+        return store()
+    }
+
     @discardableResult func saveDraft() -> Bool {
+        let was = drafts.state(key).change
+        guard keepDraft() else { return false }
+        let now = drafts.state(key)
+        if now.change != was { syncDraft(soon: now.draft != nil) }
+        return true
+    }
+
+    @discardableResult private func store() -> Bool {
         guard editing == nil, owner == SessionStore.shared.owner else { return false }
         let d = Draft(text: input, replyTo: reply?.id, replyFrom: reply?.from.label, replyText: reply?.text, attachments: attachments)
         var state = drafts.state(key)
@@ -925,7 +1071,6 @@ final class ChatModel {
         state.edit(d)
         guard drafts.save(key, state) else { storageWarning(); return false }
         repo.draftChanged(key, state: state)
-        syncDraft(soon: !d.isEmpty)
         return true
     }
 
@@ -934,8 +1079,8 @@ final class ChatModel {
         syncDraft()
     }
 
-    // Throttle continuous typing from the first keystroke. Leaving the chat, deleting
-    // the draft or learning of a remote revision bypasses the delay.
+    // Typing has its own wait (`typed`); `soon` is for the other changes, a file or a reply. Leaving the chat,
+    // deleting the draft or learning of a remote revision is not waited with.
     private func syncDraft(soon: Bool = false) {
         guard let owner, owner == SessionStore.shared.owner else { return }
         if soon && visible && Beetle.foreground {
@@ -948,6 +1093,7 @@ final class ChatModel {
         }
         draftDelay?.cancel()
         draftDelay = nil
+        if resting != nil { keepDraft() }
         if syncing { draftAgain = true; return }
         syncing = true
         Task {
@@ -978,9 +1124,16 @@ final class ChatModel {
             do {
                 let r = try await (sent.change == nil ? api.get(url) : api.put(url, sent.request))
                 guard owner == SessionStore.shared.owner else { return }
-                let now = drafts.state(key)
+                var now = drafts.state(key)
                 var next = now
                 try next.answered(sent, response: r, editing: editing != nil)
+                // (Other words came while they are typing: theirs are a draft first, and not written over.)
+                if next.draft != now.draft, resting != nil {
+                    keepDraft()
+                    now = drafts.state(key)
+                    next = now
+                    try next.answered(sent, response: r, editing: editing != nil)
+                }
                 draftIssue = nil
                 if next != now {
                     guard drafts.save(key, next) else { storageWarning(); return }
@@ -1353,7 +1506,7 @@ final class ChatModel {
         let next = list.filter { !$0.emoji.isEmpty }
         guard entries[i].reactions != next else { return }
         entries[i].reactions = next
-        keep()
+        keep(entries[i])
     }
 
     /// Deletes these messages for everyone in the chat (the screen asked first). They leave the
@@ -1384,7 +1537,10 @@ final class ChatModel {
                     }
                 }
             }
-            keep()
+            if let owner {
+                let gone = list.filter { e in !back.contains(where: { $0.id == e.id }) }.map(\.id)
+                ChatWrites.send { [key] in await ChatArchive.shared.heard(key, owner: owner, gone: gone) }
+            }
             if let problem {
                 Feel.warn()
                 let ids = back.map(\.id)
@@ -1851,47 +2007,6 @@ struct ChatGoal: Hashable {
     var entry: Entry?
     var stamp = UUID()
 }
-
-/// The thread of each chat as it was last read, kept on this device (never in a backup, gone at
-/// sign-out), so a chat opens with its messages already there.
-enum ChatCache {
-    private static let limit = 150
-    private static let queue = DispatchQueue(label: "com.teamofsilicons.beetle.chat-cache", qos: .utility)
-
-    private static let dir = place()
-
-    /// At each start, so that an old place goes even if no chat is opened.
-    static func start() { queue.async { _ = dir } }
-
-    private static func file(_ key: String) -> URL {
-        let who = SessionStore.shared.owner.map { $0.base + "|" + $0.accountId } ?? "nobody"
-        let name = SHA256.hash(data: Data((who + "|" + key).utf8)).prefix(16).map { String(format: "%02x", $0) }.joined()
-        return dir.appendingPathComponent(name + ".json")
-    }
-
-    static func read(_ key: String) -> [Entry] {
-        guard let d = try? Data(contentsOf: file(key)), let j = JSON.parse(d) else { return [] }
-        return j.array.map(Entry.init)
-    }
-
-    static func write(_ key: String, _ entries: [Entry]) {
-        let f = file(key)
-        let kept = JSON.array(entries.suffix(limit).map(\.chatJSON))
-        queue.async {
-            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            var url = f
-            try? kept.data.write(to: url, options: .atomic)
-            var values = URLResourceValues()
-            values.isExcludedFromBackup = true
-            try? url.setResourceValues(values)
-        }
-    }
-
-    static func clear() {
-        queue.async { try? FileManager.default.removeItem(at: dir) }
-    }
-}
-
 
 /// A silicon that can't think: when the chat says so, and in what words (the web's `stuckOver` and
 /// `stuckWords`, web/tab/tab.js). The line goes where "Thinking…" would be, for as long as

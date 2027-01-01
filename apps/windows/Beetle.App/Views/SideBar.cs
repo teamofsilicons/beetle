@@ -34,12 +34,16 @@ public sealed class SideBar : Grid
         _head = Row(4).Pad(12, 11, 9, 8);
         _scroll = Scroll(_list.Pad(7, 0, 7, 10));
         Children.Add(Col(0, _head, _find.Pad(12, 0), new ScrollViewer { Content = _chips.Pad(12, 8, 12, 8), HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false }.With(SideWheel), _scroll.Grow(), new Border { BorderBrush = Skin.Line, BorderThickness = new(0, 1, 0, 0), Child = _foot.Pad(8, 6) }));
-        Loaded += (_, _) => { Off(); Here.Repo.RailChanged += Draw; Here.Repo.DoingChanged += Does; Here.Repo.InvitationsChanged += Draw; Here.Repo.MeChanged += Head; Here.Pc.Changed += Foot; Head(); Draw(); };
+        Loaded += (_, _) => { Off(); Here.Repo.RailChanged += Draw; Here.Calls.Changed += Going; Here.Repo.DoingChanged += Does; Here.Repo.InvitationsChanged += Draw; Here.Repo.MeChanged += Head; Here.Pc.Changed += Foot; Head(); Draw(); };
         Unloaded += (_, _) => Off();
         SizeChanged += (_, _) => { if (_slim != ActualWidth < 290) { _slim = !_slim; Foot(); } };
         // "3 min" goes on by itself.
         Media.Every(TimeSpan.FromSeconds(45), this, Draw);
     }
+
+    // The groups a call goes on in, without the carbon.
+    private string _goes = "";
+    private void Going() { var now = string.Join('|', Here.Calls.AllGoing.Select(c => c.Key)); if (now == _goes) return; _goes = now; Draw(); }
 
     // Only its dot: the list isn't drawn again for what a silicon does.
     private void Does(string handle) { foreach (var i in Here.Repo.Items) if (i.Handle == handle && _faces.TryGetValue(i.Key, out var f)) How(f.Face, f.Row, i); }
@@ -50,7 +54,7 @@ public sealed class SideBar : Grid
         System.Windows.Automation.AutomationProperties.SetHelpText(row, doing?.Say ?? "");
     }
 
-    private void Off() { Here.Repo.RailChanged -= Draw; Here.Repo.DoingChanged -= Does; Here.Repo.InvitationsChanged -= Draw; Here.Repo.MeChanged -= Head; Here.Pc.Changed -= Foot; }
+    private void Off() { Here.Repo.RailChanged -= Draw; Here.Calls.Changed -= Going; Here.Repo.DoingChanged -= Does; Here.Repo.InvitationsChanged -= Draw; Here.Repo.MeChanged -= Head; Here.Pc.Changed -= Foot; }
     private static void SideWheel(ScrollViewer s) => s.PreviewMouseWheel += (_, e) => { s.ScrollToHorizontalOffset(s.HorizontalOffset - e.Delta / 2.0); e.Handled = true; };
 
     public void Find() { _find.Focus(); _find.SelectAll(); }
@@ -144,7 +148,7 @@ public sealed class SideBar : Grid
         {
             var on = _shell.Chat?.Chat.Key == i.Key;
             var draft = on ? null : repo.DraftPreview(i);
-            rows.Add(Keep(i.Key, $"{i}|{on}|{draft}|{When.Short(i.At)}|{q}", () => Line(i, on, draft)));
+            rows.Add(Keep(i.Key, $"{i}|{on}|{Here.Calls.Going(i.Key) is not null}|{draft}|{When.Short(i.At)}|{q}", () => Line(i, on, draft)));
         }
         if (q.Length > 1 && _foundFor == q && _found.Count > 0)
         {
@@ -180,13 +184,14 @@ public sealed class SideBar : Grid
     private FrameworkElement Line(RailItem i, bool on, string? draft)
     {
         var face = new Avatar(i.Who, 42);
+        var call = i.IsGroup && Here.Calls.Going(i.Key) is not null;
         var words = i.Unfinished ? "Not finished. Press to go on." : draft is not null ? draft : i.Last is { } l ? (l.Mine ? "You: " : i.IsGroup && l.From is { } f ? f.FirstName + ": " : "") + l.Text.ReplaceLineEndings(" ") : i.Asks ? "Wants to chat" : i.IsSilicon ? "Say hello" : "";
         var under = Emoji.Line(words, 13.5, i.Unread > 0 && !i.Muted ? Skin.Second : Skin.Soft);
         if (draft is not null) under.Inlines.InsertBefore(under.Inlines.FirstInline ?? Added(under), new System.Windows.Documents.Run("Draft: ") { Foreground = Skin.Accent });
         var row = Tap(Row(11, face,
-            Col(2, Row(5, Text(i.Name, 15, null, i.Unread > 0 ? FontWeights.SemiBold : FontWeights.Medium, false).Grow(), i.Muted ? Icon("bell-slash", 13, Skin.Faint) : null, i.Pin is not null ? Icon("push-pin", 13, Skin.Faint) : null, Tiny(When.Short(i.Last?.At ?? i.At))),
+            Col(2, Row(5, Text(i.Name, 15, null, i.Unread > 0 ? FontWeights.SemiBold : FontWeights.Medium, false).Grow(), call ? Icon("phone", 14, Skin.Good, true) : null, i.Muted ? Icon("bell-slash", 13, Skin.Faint) : null, i.Pin is not null ? Icon("push-pin", 13, Skin.Faint) : null, Tiny(When.Short(i.Last?.At ?? i.At))),
                 Row(6, under.Grow(), i.Asks ? Badge("New", Skin.AccentStrong, Skin.AccentSoft) : null, i.Unread > 0 ? Round(Text(i.Unread > 99 ? "99+" : $"{i.Unread}", 11.5, Skin.White, FontWeights.SemiBold, false).Middle(), i.Muted ? Skin.Faint : Skin.Accent, 7, new(5, 1, 5, 1)).With(b => b.MinWidth = 19) : null)).Grow().At(v: VerticalAlignment.Center)).Pad(9, 8), () => _shell.OpenChat(i.Key), 12)
-            .Called($"{i.Name}{(i.Unread > 0 ? $", {i.Unread} new" : "")}. {words}").Id("chat:" + i.Key);
+            .Called($"{i.Name}{(call ? ", on a call" : "")}{(i.Unread > 0 ? $", {i.Unread} new" : "")}. {words}").Id("chat:" + i.Key);
         if (on) { row.Background = Skin.White; row.Hover = Skin.White; row.BorderBrush = Skin.Line; row.BorderThickness = new(1); }
         row.ContextMenu = new ContextMenu();
         row.ContextMenuOpening += (_, e) => { row.ContextMenu = MenuOf(i); row.ContextMenu.PlacementTarget = row; row.ContextMenu.IsOpen = true; e.Handled = true; };

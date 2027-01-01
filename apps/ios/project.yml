@@ -19,6 +19,8 @@ settings:
     TARGETED_DEVICE_FAMILY: "1,2"
     ENABLE_USER_SCRIPT_SANDBOXING: YES
     DEAD_CODE_STRIPPING: YES
+    # Apple's present names for the sums in ../apple/Shared/Local/Meaning.swift; the old ones only warn.
+    OTHER_SWIFT_FLAGS: $(inherited) -Xcc -DACCELERATE_NEW_LAPACK
     ASSETCATALOG_COMPILER_GENERATE_ASSET_SYMBOLS: NO
     # The Beetle a build talks to. Release is always the live one; a debug build takes another
     # from the launch argument `-beetle_url http://localhost:4770` (see ../apple/Shared/Core/Session.swift).
@@ -40,6 +42,8 @@ targets:
     sources:
       - path: ../apple/Shared
         group: Apple
+      - path: ../apple/Meaning
+        group: Apple
       - path: Shared
       - path: Beetle
       - path: Resources
@@ -49,6 +53,7 @@ targets:
       - target: BeetleWidgets
       - target: BeetleNotify
       - target: BeetleShare
+      - target: BeetleScreen
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.teamofsilicons.beetle
@@ -110,6 +115,9 @@ targets:
         NSBluetoothAlwaysUsageDescription: Your silicons can act when your car or headphones connect, once you let them.
         NSAlarmKitUsageDescription: Your silicons can set the alarms and timers you agree to.
         NSLocalNetworkUsageDescription: Beetle talks to a Beetle running on this network.
+        # Where LiveKit finds what is filmed of the screen (BeetleScreen).
+        RTCAppGroupIdentifier: group.com.teamofsilicons.beetle
+        RTCScreenSharingExtension: com.teamofsilicons.beetle.screen
 
   BeetleWidgets:
     type: app-extension
@@ -185,6 +193,35 @@ targets:
           NSExtensionPointIdentifier: com.apple.usernotifications.service
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService
 
+  # Showing the screen on a call: iOS films it and runs this beside the app (ScreenShare/ScreenHandler.swift).
+  BeetleScreen:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: ScreenShare
+      - path: Resources/PrivacyInfo.xcprivacy
+    dependencies:
+      - package: LiveKit
+        product: LiveKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.teamofsilicons.beetle.screen
+        CODE_SIGN_ENTITLEMENTS: ScreenShare/ScreenShare.entitlements
+        APPLICATION_EXTENSION_API_ONLY: YES
+        INFOPLIST_FILE: ScreenShare/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+    info:
+      path: ScreenShare/Info.plist
+      properties:
+        CFBundleDisplayName: Beetle
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        RTCAppGroupIdentifier: group.com.teamofsilicons.beetle
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.broadcast-services-upload
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ScreenHandler
+          RPBroadcastProcessMode: RPBroadcastProcessModeSampleBuffer
+
   BeetleShare:
     type: app-extension
     platform: iOS
@@ -241,6 +278,9 @@ targets:
     platform: iOS
     sources:
       - path: Tests
+      - path: ../macos/Tests/ChatArchiveTests.swift
+      - path: ../macos/Tests/SearchTests.swift
+      - path: ../macos/Tests/CallAddingTests.swift
     dependencies:
       - target: Beetle
     settings:

@@ -7,17 +7,17 @@ import Foundation
 /// The call notice, the same words before every call in all of Beetle's apps. Other words need another number
 /// (`version`), so that everybody is asked again.
 enum CallNotice {
-    static let version = 2
+    static let version = 3
     static let words = [
         "Silicon Ring records and transcribes every call. Everyone on it can play it back and read the transcript. Video is not recorded.",
-        "Deepgram transcribes what is said. When a silicon is on the call, OpenAI hears it, and sees your video while your camera is on.",
+        "Deepgram transcribes what is said. When a silicon is on the call, OpenAI hears it, and sees your video while your camera is on, or the screen you share.",
     ]
-    /// First, to somebody who agreed to it before silicons could see.
-    static let changed = "This has changed: silicons can now see video on calls."
+    /// First, to somebody who agreed to an older one.
+    static let changed = "This has changed: silicons can now see video and shared screens on calls."
 }
 
-/// The requests Ring answers with a way into a call: placing one, answering one, and joining one again or moving it
-/// here. Each of them says anew that silicons may see this person's camera, and none does without their yes.
+/// The requests Ring answers with a way into a call: placing one, answering one, joining one of a group, and joining one
+/// again or moving it here. Each of them says anew that silicons may see this person's camera, and none does without their yes.
 struct CallWays {
     struct Ask: Equatable { var path: String; var body: JSON }
 
@@ -29,6 +29,8 @@ struct CallWays {
 
     func place(_ chat: String, key: String, video: Bool) -> Ask { ask("\(chat)/call", ["key": key, "video": video ? true : nil]) }
     func answer(_ ringid: String, invitation: String?) -> Ask { ask("/api/calls/\(ringid.enc)/answer", ["invitation": invitation]) }
+    /// One that goes on in a group without them.
+    func join(_ ringid: String) -> Ask { ask("/api/calls/\(ringid.enc)/join", [:]) }
     /// `take`: from another of their devices. Else it is joined again.
     func media(_ ringid: String, take: Bool = false) -> Ask { ask("/api/calls/\(ringid.enc)/media", ["take": take ? true : nil]) }
 

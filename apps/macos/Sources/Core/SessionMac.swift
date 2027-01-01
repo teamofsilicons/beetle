@@ -28,6 +28,7 @@ extension Config {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         return dir
     }()
+    static var own: URL { support }
 
     static let caches: URL = {
         let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first ?? FileManager.default.temporaryDirectory
@@ -92,6 +93,7 @@ extension Prefs {
     var enterSends: Bool { get { d.flag("enter_sends") ?? true } set { d.set(newValue, forKey: "enter_sends") } }
     /// The notice before calls, and whether the one signed in now agreed to it here.
     func agreedToCalls(_ who: Owner?) -> Bool { CallYes(kept: d, account: who?.accountId).agreed }
+    func agreedToOlderNotice(_ who: Owner?) -> Bool { CallYes(kept: d, account: who?.accountId).agreedBefore }
     func agreeToCalls(_ who: Owner?, _ yes: Bool = true) { let y = CallYes(kept: d, account: who?.accountId); if yes { y.agree() } else { y.forget() } }
     /// The yes to the notice before, from before silicons could see.
     var recordingConsent: Bool { get { d.bool(forKey: CallYes.before) ?? false } set { d.set(newValue, forKey: CallYes.before) } }

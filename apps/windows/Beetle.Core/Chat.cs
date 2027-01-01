@@ -178,7 +178,8 @@ public sealed class Chat
     private DateTimeOffset _lastTyping = DateTimeOffset.MinValue;
     private string? _pageFirst;
     private int _read;
-    private bool _blockedSaid, _refresh, _peeked, _syncing, _again, _delayed;
+    private bool _blockedSaid, _refresh, _peeked, _syncing, _again, _delayed, _resting;
+    private int _keys;
 
     public string? Cid => Item?.Cid ?? (Silicon ? null : Key[2..]);
     public string Title => Item?.Title.OrNull() ?? Info?.Title.OrNull() ?? Spec?.Name ?? Key[2..];
@@ -187,7 +188,7 @@ public sealed class Chat
     public bool Guest => (Item?.Role ?? Spec?.Role) == "guest";
     public bool Working => Live is not null;
     /// <summary>In use though not on screen: something of it is still on its way.</summary>
-    public bool Busy => _syncing || _delayed || Uploads.Count > 0 || _sending.Count > 0;
+    public bool Busy => _syncing || _delayed || _resting || Uploads.Count > 0 || _sending.Count > 0;
     /// <summary>Someone on this Beetle wrote first, and the carbon has not kept or removed the chat yet.</summary>
     public bool Asked => (Repo.Loaded ? Repo.Item(Key) : Item)?.Asks == true || Repo.RequestOf(Cid) is not null;
 
@@ -239,6 +240,7 @@ public sealed class Chat
     {
         if (!Visible && _open is null) return;
         Visible = false;
+        Rested();
         if (Drafts.State(Key) is { Change: not null, Other: null }) SyncDraft();
         _read++;
         _open?.Cancel();
@@ -580,7 +582,7 @@ public sealed class Chat
         text = Input;
         Suggest();
         if (!changed) return;
-        SaveDraft();
+        SaveDraft(typing: true);
         if (Editing is null && !Silicon && !text.IsBlank() && DateTimeOffset.UtcNow - _lastTyping > TimeSpan.FromSeconds(3)) { _lastTyping = DateTimeOffset.UtcNow; TypingOut(true); }
     }
 
@@ -623,7 +625,29 @@ public sealed class Chat
 
     private void Full() => _hub.Say("Couldn’t save on this PC. Free up space before closing the chat.");
 
-    private bool SaveDraft()
+    /// <summary>How long they have to have stopped typing for what they wrote to be a draft, to the list and to Beetle.</summary>
+    public static TimeSpan Pause { get; set; } = TimeSpan.FromSeconds(1);
+
+    /// <summary>It is kept here at every key. The rest waits until they stop for a moment; every key starts the wait again.</summary>
+    private async void Rest()
+    {
+        var mine = ++_keys;
+        _resting = true;
+        await Task.Delay(Pause);
+        if (mine != _keys) return;
+        Rested();
+        SyncDraft();
+    }
+
+    private void Rested()
+    {
+        if (!_resting) return;
+        _keys++;
+        _resting = false;
+        if (Mine) Repo.DraftChanged(Key, Drafts.State(Key));
+    }
+
+    private bool SaveDraft(bool typing = false)
     {
         if (Editing is not null || !Mine) return false;
         var d = new Draft { Text = Input, ReplyTo = Reply?.Id, ReplyFrom = Reply?.From.Label, ReplyText = Reply?.Text, Attachments = Attachments.ToList() };
@@ -631,6 +655,8 @@ public sealed class Chat
         if (s.Draft is null ? d.IsEmpty : d.Same(s.Draft)) return true;
         s = s.Edited(d);
         if (!Drafts.Save(Key, s)) { Full(); return false; }
+        if (typing && !d.IsEmpty && Visible) { Rest(); return true; }
+        (_resting, _keys) = (false, _keys + 1);
         Repo.DraftChanged(Key, s);
         SyncDraft(!d.IsEmpty);
         return true;
@@ -687,7 +713,7 @@ public sealed class Chat
                 if (Editing is null && !(next.Draft?.Same(now.Draft) ?? now.Draft is null)) Restore(next);
                 if (OtherDraft != next.Other) { OtherDraft = next.Other; Tell(Part.Composer); }
             }
-            return next.Change is not null && next.Change != sent.Change && next.Other is null;
+            return next.Change is not null && next.Change != sent.Change && next.Other is null && !_resting;
         }
         catch (ApiError)
         {

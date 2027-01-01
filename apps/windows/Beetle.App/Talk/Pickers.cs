@@ -133,7 +133,7 @@ public static class Pickers
     }
 
     /// <summary>People and chats to choose from: to forward to, to add, to start with.</summary>
-    public static FrameworkElement People(Func<string, Task<List<(string Id, Who Who, string Detail)>>> find, IReadOnlyCollection<string> without, Action<List<(string Id, Who Who)>> changed, string hint = "Search")
+    public static FrameworkElement People(Func<string, Task<List<(string Id, Who Who, string Detail)>>> find, IReadOnlyCollection<string> without, Action<List<(string Id, Who Who)>> changed, string hint = "Search", double tall = 330)
     {
         var picked = new List<(string Id, Who Who)>();
         var chips = new Wrap { Gap = 6 };
@@ -166,6 +166,6 @@ public static class Pickers
         box.Changes(_ => Look());
         box.Loaded += (_, _) => box.Focus();
         Look();
-        return Col(8, box, chips, Scroll(list).Tall(330));
+        return Col(8, box, chips, Scroll(list).Tall(tall));
     }
 }

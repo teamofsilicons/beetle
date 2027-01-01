@@ -93,21 +93,30 @@ struct SignInScreen: View {
     }
 }
 
-/// The chats, a line that can be dragged, and what is open.
+/// The chats, a line that can be dragged, and what is open. The list is always there: put away, it lies left of the
+/// window, and slides in over the page.
 struct Shell: View {
     @Bindable private var nav = Beetle.nav
+    @State private var side = Prefs.shared.sidebar
 
     var body: some View {
-        HStack(spacing: 0) {
-            if nav.sidebar {
-                SidebarColumn()
-                    .transition(.move(edge: .leading))
-                    .zIndex(1)
+        GeometryReader { room in
+            let beside = nav.sidebar ? side : 0
+            let chat = nav.page?.chatKey
+            ZStack(alignment: .topLeading) {
+                // A chat keeps clear of the list by itself (`PageRoom`).
+                ChatDeck(key: chat, room: PageRoom(full: room.size.width, left: beside, beside: nav.beside)).frame(width: room.size.width, height: room.size.height)
+                if chat == nil {
+                    Group {
+                        if let page = nav.page { Page(screen: page).id(page.identity) } else { NothingOpen() }
+                    }
+                    .padding(.leading, beside)
+                    .frame(width: room.size.width, height: room.size.height)
+                }
+                SidePanel(shown: nav.sidebar, edge: .leading, keep: true) { Sidebar() }
+                    .frame(width: side, height: room.size.height)
+                    .overlay(alignment: .trailing) { if nav.sidebar { SidebarEdge(width: $side).transition(.identity) } }
             }
-            Group {
-                if let page = nav.page { Page(screen: page).id(page.identity) } else { NothingOpen() }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .clipped()
         .safeAreaInset(edge: .bottom, spacing: 0) { RunningStrip() }
@@ -127,18 +136,13 @@ struct Shell: View {
     }
 }
 
-/// Owns sidebar resizing so drag updates do not rebuild the whole window shell.
-private struct SidebarColumn: View {
-    @State private var width = Prefs.shared.sidebar
+/// Where the list ends. Dragged, it makes the list wider or narrower.
+private struct SidebarEdge: View {
+    @Binding var width: Double
     @State private var from: Double?
 
     var body: some View {
-        Sidebar().frame(width: width)
-            .overlay(alignment: .trailing) { divider }
-    }
-
-    private var divider: some View {
-        Rectangle().fill(Ui.border).frame(width: 1)
+        Color.clear.frame(width: 1)
             .overlay {
                 Color.clear.frame(width: 9).contentShape(Rectangle())
                     .onHover { $0 ? NSCursor.resizeLeftRight.push() : NSCursor.pop() }
@@ -174,7 +178,7 @@ struct Page: View {
 
     var body: some View {
         switch screen {
-        case .chat(let key): ChatScreen(key: key)
+        case .chat: EmptyView()       // (`ChatDeck` has those.)
         case .newSilicon(let resume): NewSiliconPage(resume: resume)
         case .silicon(let handle, let part): SiliconPage(handle: handle, part: part)
         case .home: HomePage()

@@ -2,9 +2,11 @@ import AVFoundation
 import LiveKit
 import SwiftUI
 
-/// Someone's camera that is on. Its picture follows once this device has it.
+/// Someone's camera that is on, or their screen in place of it. Its picture follows once this device has it.
 struct CameraFeed {
     var track: (any VideoTrack)?
+    /// It is their screen: there to be read, so all of it is shown.
+    var screen = false
 }
 
 /// This device's own camera while it runs.
@@ -82,6 +84,23 @@ enum FakeCamera {
         return track
     }
 
+    /// A screen that moves, for a simulator, which can't show its own: `-beetle_fake_screen 1`.
+    static var sharesScreen: Bool { forced || UserDefaults.standard.bool(forKey: "beetle_fake_screen") }
+
+    static func screen() async -> LocalVideoTrack {
+        let track = await LocalVideoTrack.createBufferTrack(options: BufferCaptureOptions(dimensions: .h1080_169, fps: 15))
+        if let c = track.capturer as? BufferCapturer {
+            Task { @MainActor [weak c] in
+                var step = 0
+                while let running = c {
+                    if running.captureState == .started, let picture = draw(step, first: true, CGSize(width: 1920, height: 1080), "Shared screen") { running.capture(picture); step += 1 }
+                    try? await Task.sleep(for: .milliseconds(100))
+                }
+            }
+        }
+        return track
+    }
+
     static func isFront(_ c: BufferCapturer) -> Bool { !backs.contains(ObjectIdentifier(c)) }
     static func flip(_ c: BufferCapturer) { if backs.remove(ObjectIdentifier(c)) == nil { backs.insert(ObjectIdentifier(c)) } }
 
@@ -97,8 +116,8 @@ enum FakeCamera {
         }
     }
 
-    private static func draw(_ step: Int, first: Bool) -> CVPixelBuffer? {
-        let size = Device.noun == "phone" ? CGSize(width: 720, height: 1280) : CGSize(width: 1280, height: 720)
+    private static func draw(_ step: Int, first: Bool, _ wanted: CGSize? = nil, _ words: String? = nil) -> CVPixelBuffer? {
+        let size = wanted ?? (Device.noun == "phone" ? CGSize(width: 720, height: 1280) : CGSize(width: 1280, height: 720))
         var buffer: CVPixelBuffer?
         CVPixelBufferCreate(nil, Int(size.width), Int(size.height), kCVPixelFormatType_32BGRA, [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &buffer)
         guard let buffer else { return nil }
@@ -112,7 +131,7 @@ enum FakeCamera {
         let angle = Double(step) / 15
         c.setFillColor(CGColor(red: 0.96, green: 0.94, blue: 0.9, alpha: 1))
         c.fillEllipse(in: CGRect(x: size.width * (0.5 + 0.28 * cos(angle)) - 70, y: size.height * (0.5 + 0.28 * sin(angle)) - 70, width: 140, height: 140))
-        let text = NSAttributedString(string: Device.roomy ? names[first ? 0 : 1] : first ? "Front camera" : "Back camera", attributes: [
+        let text = NSAttributedString(string: words ?? (Device.roomy ? names[first ? 0 : 1] : first ? "Front camera" : "Back camera"), attributes: [
             NSAttributedString.Key(kCTFontAttributeName as String): CTFontCreateWithName("Helvetica" as CFString, 84, nil),
             NSAttributedString.Key(kCTForegroundColorAttributeName as String): CGColor(red: 1, green: 1, blue: 1, alpha: 1),
         ])

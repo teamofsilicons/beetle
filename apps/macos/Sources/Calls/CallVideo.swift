@@ -15,10 +15,24 @@ struct CallPictures: View {
         let people = calls.faces
         Group {
             if people.count <= 1 { one(people.first) } else {
-                GeometryReader { g in several(people, g.size) }.padding(insets).padding(8)
+                GeometryReader { g in
+                    if let f = calls.shower { shared(f, people.filter { $0.id != f.id }, g.size) } else { several(people, g.size) }
+                }
+                .padding(insets).padding(8)
             }
         }
-        .background(Color(hex: 0x1B1C20))
+        .background(Color(hex: 0x1B1C20).allowsHitTesting(false))
+    }
+
+    /// A screen has the room; the others are a row above it.
+    private func shared(_ f: CallFace, _ others: [CallFace], _ size: CGSize) -> some View {
+        let high = min(96, size.height * 0.22), fits = max(1, Int((size.width + 8) / (high * 4 / 3 + 8)))
+        return VStack(spacing: 8) {
+            HStack(spacing: 8) {
+                ForEach(others.prefix(fits)) { tile($0, calls.feed(of: $0), face: high * 0.45).frame(width: high * 4 / 3, height: high).clipShape(Shapes.container) }
+            }
+            tile(f, calls.feed(of: f)).clipShape(Shapes.container)
+        }
     }
 
     private func one(_ f: CallFace?) -> some View {
@@ -37,14 +51,16 @@ struct CallPictures: View {
         }
     }
 
-    private func tile(_ f: CallFace?, _ feed: CameraFeed?, big: Bool = false) -> some View {
+    private func tile(_ f: CallFace?, _ feed: CameraFeed?, big: Bool = false, face: CGFloat = 72) -> some View {
         ZStack {
             feed == nil ? CallLook.wash(f?.who ?? Who(), group: false) : Color(hex: 0x1B1C20)
-            if let track = feed?.track { CallPicture(track: track).id(ObjectIdentifier(track)) } else if let f { Avatar(f.who, size: big ? 120 : 72) }
+            if let track = feed?.track { CallPicture(track: track, whole: feed?.screen == true).id(ObjectIdentifier(track)) } else if let f { Avatar(f.who, size: big ? 120 : face) }
         }
-        .overlay(alignment: .bottomLeading) { if !big, let f { CallName(f.who.label).padding(8) } }
+        .allowsHitTesting(false)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(f?.who.label ?? "They"), camera \(feed == nil ? "off" : "on")")
+        .accessibilityLabel("\(f?.who.label ?? "They"), \(feed?.screen == true ? "sharing their screen" : "camera \(feed == nil ? "off" : "on")")")
+        // (At the top: what there is to say of the call comes and goes over the bottom.)
+        .overlay(alignment: face < 72 ? .bottomLeading : .topLeading) { if !big, let f { CallFaceMenu(calls: calls, faces: [f]) { CallName(f.who.label) }.padding(face < 72 ? 4 : 8) } }
     }
 }
 
@@ -61,12 +77,15 @@ private struct CallName: View {
 /// window shows whole.
 struct CallPicture: View {
     var track: any VideoTrack
+    /// A screen: nothing of it is cut away.
+    var whole = false
     /// How big the picture itself is, each time that is known or changes.
     var sized: (CGSize) -> Void = { _ in }
     @StateObject private var seen: TrackDelegateObserver
 
-    init(track: any VideoTrack, sized: @escaping (CGSize) -> Void = { _ in }) {
+    init(track: any VideoTrack, whole: Bool = false, sized: @escaping (CGSize) -> Void = { _ in }) {
         self.track = track
+        self.whole = whole
         self.sized = sized
         _seen = StateObject(wrappedValue: TrackDelegateObserver(track: track))
     }
@@ -75,7 +94,7 @@ struct CallPicture: View {
 
     var body: some View {
         GeometryReader { g in
-            SwiftUIVideoView(track, layoutMode: size.map { CallTiles.fills($0, g.size) } ?? true ? .fill : .fit, mirrorMode: .off)
+            SwiftUIVideoView(track, layoutMode: !whole && size.map { CallTiles.fills($0, g.size) } ?? true ? .fill : .fit, mirrorMode: .off)
         }
         .onChange(of: size, initial: true) { _, s in if let s { sized(s) } }
     }
@@ -119,12 +138,16 @@ struct CallLines: View {
     var body: some View {
         VStack(spacing: 6) {
             if let o = calls.sent { line("Waiting for \(o.to.label)…", "Take back") { calls.takeBack() } }
+            if let rung = calls.stillRung { line(rung, nil) {} }
             if let t = calls.cameraTrouble { line(t.words, t == .refused ? "Open Settings" : nil) { calls.openSettings(camera: true) } }
             // (From the moment they want theirs on: its first picture is seen by nobody untold.)
-            if calls.camera || calls.showsVideo, let sight = CallWords.sight(calls.silicons, see: calls.siliconsSee) { line(sight, nil) {} }
+            if let sight = calls.sight { line(sight, nil) {} }
+            if let shown = calls.shown { line(shown, "Stop") { calls.stopSharing() } }
         }
         .animation(.snappy(duration: 0.25), value: calls.sent)
+        .animation(.snappy(duration: 0.25), value: calls.stillRung)
         .animation(.snappy(duration: 0.25), value: calls.cameraTrouble)
+        .animation(.snappy(duration: 0.25), value: calls.sharing)
     }
 
     private func line(_ words: String, _ act: String?, _ go: @escaping () -> Void) -> some View {
@@ -257,12 +280,13 @@ private struct CallSmallView: View {
     @State private var over = false
 
     var body: some View {
-        let face = calls.faces.first { calls.feed(of: $0) != nil } ?? calls.faces.first
-        let track = (face.flatMap { calls.feed(of: $0) } ?? calls.cameras.values.first)?.track
+        let face = calls.seen
+        let feed = face.flatMap { calls.feed(of: $0) } ?? calls.cameras.values.first
+        let track = feed?.track
         let ui = calls.now
         let who = face?.who ?? ui?.who ?? Who()
         ZStack {
-            if calls.small, let track { CallPicture(track: track, sized: sized).id(ObjectIdentifier(track)) } else {
+            if calls.small, let track { CallPicture(track: track, whole: feed?.screen == true, sized: sized).id(ObjectIdentifier(track)) } else {
                 CallLook.wash(who, group: false)
                 Avatar(who, size: 56)
             }
@@ -275,6 +299,7 @@ private struct CallSmallView: View {
                     small(ui.silent ? Ph.microphoneSlash : Ph.microphone, ui.silent ? "Unmute" : "Mute", on: ui.silent) { calls.setMuted(!ui.silent) }
                     // On again from the call itself, where they see what is seen.
                     if calls.camera { small(Ph.videoCamera, "Turn the camera off", on: true) { calls.setCamera(false) } }
+                    if calls.sharing { small(Ph.xSquare, "Stop sharing", on: true) { calls.stopSharing() } }
                     small(Ph.phoneDisconnect, "Hang up", back: Ui.dangerFill) { calls.end() }
                 }
                 .padding(8).transition(.opacity)

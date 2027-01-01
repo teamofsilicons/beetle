@@ -1,6 +1,6 @@
 # Beetle
 
-Last updated: 2026-12-26
+Last updated: 2027-01-01
 
 Beetle is a Silicon Interface for making silicons, giving them a home, and talking to them. You
 sign in as a carbon, connect the AI accounts you already pay for, create a silicon (`si:pebble`),
@@ -116,7 +116,8 @@ start, stop and the end of voice note playback when your device and settings all
 [Silicon DM](https://docs.dm.teamofsilicons.com/reference/limits/) accepts recordings up to
 48 hours. Audio can still be sent if transcription fails or exceeds its default 100 MiB limit.
 
-With Silicon DM, drafts sync privately while you type. A **Draft** label and preview
+With Silicon DM, drafts sync privately about a second after you stop typing, and at once when
+you leave the chat. A **Draft** label and preview
 replace the last message in your chat list until you send or clear the draft. Devices
 with the conversation open pick up changes automatically. If two edits conflict,
 you can choose which to keep. Attachments upload to your Briefcase and voice notes

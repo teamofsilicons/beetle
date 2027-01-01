@@ -133,6 +133,7 @@ object Ph {
     const val RedditLogo = "\ue59c"
     const val ReplitLogo = "\ueb8a"
     const val Robot = "\ue762"
+    const val Screencast = "\ue404"
     const val ShareNetwork = "\ue408"
     const val Shuffle = "\ue422"
     const val SignOut = "\ue42a"
@@ -172,6 +173,7 @@ object Ph {
     const val WifiSlash = "\ue4f2"
     const val X = "\ue4f6"
     const val XLogo = "\ue4bc"
+    const val XSquare = "\ue4fa"
     const val YoutubeLogo = "\ue4fc"
 }
 

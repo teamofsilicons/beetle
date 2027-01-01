@@ -12,6 +12,8 @@ import { everyone, namedNow, onPeople } from './people.js';
 import * as oncall from './oncall.js';
 import { callVideo } from './call-video.js';
 import { canFilm } from './call-camera.js';
+import { company, withWhom, renamed, ringsOf, whatBecame, mayRemove, wasRemoved } from './call-people.js';
+import { addToCallDialog } from './social.js';
 import { notice, TEXT, CHANGED } from './call-notice.js';
 import { mayRing } from './notify.js';
 import { EMPTY as NO_CUSTOM, documentFor, drawChat, drawnFrom, hasStandard, needs } from './tab/document.js';
@@ -456,11 +458,16 @@ export function draftChanged(item) {
   const d = parsed(read(`beetle:draft:${keptFor}:${item.key}`));
   if ((d?.version || '') !== item.draftVersion) tab.syncDraft();
 }
-function writeDraft(k, rec) {
+// Being typed: kept on this device at every key, and a draft to the list and to Beetle once they stop for a moment.
+const PAUSE = 1000;
+const typed = new Set();
+function writeDraft(k, rec, typing = false) {
   const raw = JSON.stringify(rec);
   memo.set(k, raw);
   seen.set(k, raw);
   if (store(k, raw)) owed.delete(k); else owed.add(k);
+  if (typing) { typed.add(k); return; }
+  typed.delete(k);
   preview(k, rec, true);
 }
 function readDraft(k) {
@@ -496,7 +503,7 @@ function keepDraft(k, d, fromFrame = true) {
     return;
   }
   const previousChange = previous?.attempted ? previous.change : previous?.previousChange;
-  writeDraft(k, { text, reply, files, version: previous?.version || '', change: newId(), previousChange, other });
+  writeDraft(k, { text, reply, files, version: previous?.version || '', change: newId(), previousChange, other }, fromFrame && !changedElsewhere && !!(text || reply || files.length));
   if (changedElsewhere) showDraft(k);
   if (text || reply || files.length) scheduleDraft(k);
   else syncDraft(k);
@@ -513,8 +520,9 @@ const wireDraft = (d) => d.text || d.reply || d.files?.length ? {
 } : null;
 const fromWire = (r) => ({ version: r.version, text: r.draft?.text || '', reply: r.draft?.replyTo || null, files: r.draft?.attachments || [] });
 function scheduleDraft(k) {
-  if (scheduled.has(k) || !k.startsWith('beetle:draft:')) return;
-  scheduled.set(k, setTimeout(() => syncDraft(k), 250));
+  if (!k.startsWith('beetle:draft:')) return;
+  clearTimeout(scheduled.get(k)); // Each key starts the wait again.
+  scheduled.set(k, setTimeout(() => syncDraft(k), PAUSE));
 }
 function showDraft(k) {
   for (const t of tabs.values()) t.stored(k, read(k), true);
@@ -522,6 +530,7 @@ function showDraft(k) {
 function syncDraft(k) {
   clearTimeout(scheduled.get(k));
   scheduled.delete(k);
+  if (typed.delete(k)) preview(k, parsed(read(k)), true);
   if (running.has(k)) { again.add(k); return; }
   running.set(k, exchangeDraft(k).finally(() => {
     running.delete(k);
@@ -1791,7 +1800,10 @@ function makeTab(shell, box, target) {
       if (sure === null) throw new Error('Press Call again in a moment.');                 // right after a no: not asked again yet
       if (!sure) return false;                                                             // a no needs no message
       if (!shown || closed) throw new Error('Open this chat to call.');
-      openCall(who, base, !!shell.me?.host?.interface, null, seen);
+      // One is going on in this group: they join it, rather than ring everyone again.
+      const going = chat && oncall.going(chat.id);
+      if (going && !onCall()) joinCall(going, who, me.id, seen).catch(oops);
+      else openCall(who, base, !!shell.me?.host?.interface, null, seen);
       return true;
     },
     // The bar of a chat that listed itself: 'keep' (Continue chat) or 'remove' (Remove from Beetle).
@@ -1965,6 +1977,7 @@ function makeTab(shell, box, target) {
       }
       else if (raw == null && k.startsWith(outAt) && NONCE.test(k.slice(outAt.length))) tell({ type: 'outbox.gone', nonce: k.slice(outAt.length) });
     },
+    join: (c) => { const who = callee(); if (who) joinCall(c, who, me.id).catch(oops); },
     // The keyboard comes back to this chat, on screen, from a call or a banner that had it.
     focus: () => focusFrame(),
     update(next) {
@@ -2061,14 +2074,14 @@ let placing = null;                       // a call being asked for: an AbortCon
 export const onCall = () => !!calling && !calling.over();
 
 // Ring asks every Interface to say this, and to go on only with a yes, before a person's first
-// call: placed ('call'), answered ('answer') or moved here ('move'). The yes is kept by call-notice.js.
+// call: placed ('call'), answered ('answer'), joined ('join') or moved here ('move'). The yes is kept by call-notice.js.
 // `gone`: aborted when the call stops ringing (one being answered) or is given up (one being placed),
 // which puts the notice away.
 function recordingNotice(s, how, gone = null) {
   if (notice.agreed()) return Promise.resolve(true);
   if (gone?.aborted) return Promise.resolve(false);
   return modal({
-    title: how === 'move' ? 'Move the call here' : `${how === 'answer' ? 'Answer' : 'Call'} ${s.displayName}`,
+    title: how === 'move' ? 'Move the call here' : how === 'join' ? `Join the call in ${s.displayName}` : `${how === 'answer' ? 'Answer' : 'Call'} ${s.displayName}`,
     body: (done) => {
       gone?.addEventListener('abort', () => done(undefined), { once: true });
       return [notice.before() ? h('p', {}, CHANGED) : null, ...TEXT.map((t) => h('p', { class: 'lead' }, t))];
@@ -2248,7 +2261,7 @@ function giveBack(el, from) {
 // `answer`: { ringid, invitation, opener } of a call coming in, answered here instead of a call being
 // placed (the person agreed to the recording notice already, at the banner). `opener` had the
 // keyboard before the banner took it. `answer.me`: a call they are on already, on another device, moved
-// here instead (oncall.js); `me` is the carbon's id. `withVideo`: they chose to place or answer it with video.
+// here instead (oncall.js); `me` is the carbon's id. With `join` as well, one of their group that goes on without them. `withVideo`: they chose to place or answer it with video.
 async function openCall(s, base, viaInterface, answer = null, withVideo = false) {
   if (answer) {
     // Answering takes over this page, as "End and answer" does on a phone: a call being placed is given
@@ -2308,7 +2321,6 @@ async function openCall(s, base, viaInterface, answer = null, withVideo = false)
   let lost = false;                                // joining the audio again was given up: the call has none
   let preroll = null;
   let call = null;
-  let seq = 0;
   let timer = null;
   let tone = null;
   let tries = 0;
@@ -2317,26 +2329,28 @@ async function openCall(s, base, viaInterface, answer = null, withVideo = false)
 
   const phase = h('div', { class: 'phase', 'aria-live': 'polite' });
   const time = h('span', { class: 'call-time' });
-  const said = h('div', { class: 'heard' });
-  const note = h('div', { class: 'heard them', role: 'status' });
+  const note = h('div', { class: 'heard', role: 'status' });
   // On a call of several: who else is on it, and who it still rings, a face each, named in its tooltip.
   const people = h('div', { class: 'call-people', role: 'list', 'aria-label': 'On the call' });
   // Each button's word hides when the call is made small; its name stays for screen readers.
   const word = (text) => h('span', { class: 'lbl' }, text);
   const mute = h('button', { class: 'btn lg', type: 'button', 'aria-pressed': 'false', 'aria-label': 'Mute', onclick: () => setMuted(!muted) }, icon('microphone'), word('Mute'));
   const send = h('button', { class: 'btn lg send', type: 'button', hidden: true, onclick: () => (sending ? takeBack() : sendTo()) });
+  const add = h('button', { class: 'btn lg call-add', type: 'button', hidden: true, 'aria-label': 'Add people', onclick: () => addPeople() }, icon('user-plus'), word('Add people'));
   const hang = h('button', { class: 'btn lg hang', type: 'button', 'aria-label': 'Hang up', onclick: () => end() }, icon('phone'), word('Hang up'));
   const shrink = h('button', { class: 'btn icon call-min', type: 'button', title: 'Minimise', 'aria-label': 'Minimise', onclick: () => small(true) }, icon('arrows-in-simple'));
   const grow = h('button', { class: 'btn icon call-grow', type: 'button', title: 'Back to the call', 'aria-label': 'Back to the call', onclick: () => small(false) }, icon('arrows-out-simple'));
   const sink = h('div', { hidden: true });
-  const video = callVideo({ refresh: () => look(), small: () => small(true), list: listOf });
+  const video = callVideo({ refresh: () => look(), small: () => small(true), list: listOf, press: (a) => may(a) });
+  const title = h('h2', {}, s.displayName);
+  const large = h('div', { class: 'call-ring' }, s.group ? groupAvatar(s, 'xl') : avatar(s, 'xl'));
   const box = tint(h('div', { class: 'call', role: 'dialog', 'aria-modal': 'true', 'aria-label': `Call with ${s.displayName}`, tabindex: '-1' },
     shrink, video.float,
-    h('div', { class: 'call-ring' }, s.group ? groupAvatar(s, 'xl') : avatar(s, 'xl')),
-    h('div', { class: 'call-who' }, h('h2', {}, s.displayName), phase, time, people, said, note),
-    h('div', { class: 'call-actions' }, mute, video.button, send, hang, grow), video.line,
+    large,
+    h('div', { class: 'call-who' }, title, phase, time, people, note),
+    h('div', { class: 'call-actions' }, mute, video.button, video.share, add, send, hang, grow), video.line,
     h('div', { class: 'call-foot' }, h('span', { class: 'rec' }), 'Recorded and transcribed by Silicon Ring', video.more), sink), s);
-  video.mount(box, said);
+  video.mount(box);
   document.body.append(box);
   syncInert();
   mute.focus({ preventScroll: true });
@@ -2477,6 +2491,49 @@ async function openCall(s, base, viaInterface, answer = null, withVideo = false)
     if (reason === 'declined') toast(`Not taken on ${name}.`); else if (reason === 'expired') toast(`No answer on ${name}.`);
   }
 
+  // ---------- more people on it ----------
+  let can = {};                                    // a Beetle from before these says nothing of them
+  api('/api/chat/features').then((f) => { can = f || {}; video.shares(can.shareScreen === true); if (call && !over) { showAdd(); seat(call); } }, () => {});
+  const ended = new AbortController();             // the list to pick from, if it is open, goes with the call
+  const waiting = new Set();                       // the invitations made here that still ring
+  let told = 0;                                    // counts them: a read of the call from before one doesn't know of it
+  // What this page calls the people on it. A call moved here has one name for all of them.
+  const known = new Map(s.group || answer?.me ? [] : [[s.id, { name: s.displayName, pfp: s.pfp, seed: s.seed }]]);
+  function showAdd() { add.hidden = over || can.addToCall !== true || !['ringing', 'active'].includes(call.state); }
+  async function addPeople() {
+    const done = await addToCallDialog({
+      me: own(call)?.id, on: () => company(call, self).map((x) => x.who.id), gone: ended.signal,
+      ring: (people, key) => api(`${callAt(call.ringid)}/invite`, { method: 'POST', body: { to: people.map((p) => p.id), key } }),
+    });
+    if (!done || over) return;
+    const { people, got } = done;
+    told += 1;
+    for (const p of people) known.set(p.id, p);
+    const no = new Set(got.notRung.map((m) => m.id));
+    for (const id of ringsOf(got.call, people.map((p) => p.id).filter((id) => !no.has(id)))) waiting.add(id);
+    if (no.size) toast(no.size > 3 ? `Couldn’t ring ${listOf(got.notRung.map((m) => m.name || m.id))}.` : got.notRung.map((m) => m.message).join(' '));
+    show(got.call);
+  }
+
+  // Taking somebody off it, or no longer ringing them: a menu at their face, where they may.
+  function may(who) {
+    if (over || can.removeFromCall !== true || !call || !mayRemove(call, self, who)) return null;
+    return (at) => {
+      const name = who.display_name || who.id;
+      const on = company(call, self).find((x) => x.who.id === who.id)?.on;
+      menu(at, [{ icon: on ? 'user-minus' : 'phone-x', label: on ? `Remove ${name} from the call` : `Stop ringing ${name}`, danger: true, run: () => takeOff(who, name, on) }]);
+    };
+  }
+  async function takeOff(who, name, on) {
+    try {
+      const got = await api(`${callAt(call.ringid)}/remove`, { method: 'POST', body: { to: who.id } });
+      if (over) return;
+      told += 1;
+      show(got.call);
+      if (!over) toast(on ? `${name} was removed from the call.` : `Stopped ringing ${name}.`);
+    } catch (e) { if (over) return; if (e.code === 'conflict') look(); else oops(e); }      // gone by themselves meanwhile
+  }
+
   const setPhase = (name, text) => { box.dataset.phase = name; if (phase.textContent !== text) phase.textContent = text; };
   setPhase('thinking', answer ? 'Joining…' : 'Calling…');
   // The time on the call, every second while it is on.
@@ -2485,7 +2542,7 @@ async function openCall(s, base, viaInterface, answer = null, withVideo = false)
     if (!over && joined && !lost && call?.state === 'active' && Number.isFinite(since)) time.textContent = clock(Date.now() - since);
   };
   const tick = setInterval(showTime, 1000);
-  // What is wrong with the audio or the microphone, if anything: under what was heard on the whole
+  // What is wrong with the audio or the microphone, if anything: under the names on the whole
   // screen, and in place of the clock on the small card. `mic`: the microphone's trouble, which goes
   // once it works.
   let micNote = false;
@@ -2571,7 +2628,12 @@ async function openCall(s, base, viaInterface, answer = null, withVideo = false)
       // The same person joined from another device: the call went there. Never left from here, as
       // leaving would take them off it there too.
       if (reason === lk.DisconnectReason.DUPLICATE_IDENTITY) { finish('Moved to another device'); return; }
-      if (reason === lk.DisconnectReason.ROOM_DELETED || reason === lk.DisconnectReason.PARTICIPANT_REMOVED) { const at = oncall.elsewhere(call?.ringid); finish(at ? `Moved to ${at}` : 'Call ended'); return; }
+      if (reason === lk.DisconnectReason.ROOM_DELETED || reason === lk.DisconnectReason.PARTICIPANT_REMOVED) {
+        const at = oncall.elsewhere(call?.ringid);
+        if (!at && reason === lk.DisconnectReason.PARTICIPANT_REMOVED) await look();      // says so, if somebody removed them
+        finish(at ? `Moved to ${at}` : 'Call ended');
+        return;
+      }
       rejoin();
     });
     // A call already on (answered, or joined again) starts the microphone as the room is joined rather
@@ -2648,19 +2710,24 @@ async function openCall(s, base, viaInterface, answer = null, withVideo = false)
   let self = null;                                 // the carbon, as Ring names them on this call
   const faces = new Map();                         // account -> its face
   const own = (c) => { self ||= (answer?.me ? [c.created_by, ...c.invitations.map((i) => i.to)].find((a) => a?.id === answer.me) : answer ? c.invitations.find((i) => i.invitation_id === answer.invitation)?.to : c.created_by) || null; return self; };
-  const more = h('span', { class: 'call-person', role: 'listitem' }, h('span', { class: 'avatar sm', 'aria-hidden': 'true' }));
+  // The title and the large face: whoever it is with now.
+  let largest = s.id;
+  function entitle(whom) {
+    const text = listOf(whom.map((a) => a.display_name || a.id));
+    if (title.textContent !== text) { title.textContent = text; box.setAttribute('aria-label', `Call with ${text}`); }
+    if (whom.some((a) => a.id === largest)) return;
+    largest = whom[0].id;
+    large.replaceChildren(avatar(personOf(whom[0]), 'xl'));
+  }
+  const personOf = (a) => ({ id: a.id, uuid: a.uuid, displayName: a.display_name || a.id, pfp: a.pfp_url || null, seed: a.seed });
+  const more = h('span', { class: 'call-person', role: 'listitem' }, h('button', { type: 'button' }, h('span', { class: 'avatar sm', 'aria-hidden': 'true' })));
   function seat(c) {
-    if (!several(c)) { people.replaceChildren(); faces.clear(); return; }
     own(c);
-    const keyOf = (a) => a?.uuid || a?.id || '';
-    const same = (a, b) => !!a && !!b && keyOf(a) === keyOf(b);
-    const now = new Map();
-    for (const a of [c.created_by, ...c.invitations.map((i) => i.to)]) {
-      if (!keyOf(a) || same(a, self) || now.has(keyOf(a))) continue;
-      if ((c.participants || []).some((p) => p.state === 'joined' && same(p.account, a))) now.set(keyOf(a), { who: a, on: true });
-      else if (c.invitations.some((i) => i.state === 'ringing' && same(i.to, a))) now.set(keyOf(a), { who: a, on: false });
-    }
-    const all = [...now].sort(([, x], [, y]) => y.on - x.on);
+    const everybody = company(c, self);
+    if (!s.group && self && everybody.length) entitle(withWhom(everybody).map((x) => x.who));
+    // With one person only, the large face is theirs.
+    if (!several(c) || (!s.group && everybody.length < 2)) { people.replaceChildren(); faces.clear(); return; }
+    const all = everybody.map((x) => [x.key, x]);
     const drawn = new Map(all.length > FACES ? all.slice(0, FACES - 1) : all);
     const rest = all.slice(drawn.size).map(([, x]) => x);
     for (const [k, face] of faces) if (!drawn.has(k)) { face.remove(); faces.delete(k); }
@@ -2669,35 +2736,46 @@ async function openCall(s, base, viaInterface, answer = null, withVideo = false)
       const name = who.display_name || who.id;
       let face = faces.get(k);
       if (!face) {
-        face = h('span', { class: 'call-person', role: 'listitem' }, avatar({ id: who.id, uuid: who.uuid, displayName: name, pfp: who.pfp_url || null }, 'sm'));
+        face = h('span', { class: 'call-person', role: 'listitem' }, h('button', { type: 'button' }, avatar(personOf(who), 'sm')));
         faces.set(k, face);
       }
+      const press = may(who);
       face.dataset.state = on ? 'on' : 'ringing';
       face.title = on ? name : `${name} · Ringing`;
-      face.setAttribute('aria-label', on ? name : `${name}, ringing`);
+      face.firstChild.disabled = !press;
+      face.firstChild.onclick = () => press?.(face.firstChild);
+      face.firstChild.setAttribute('aria-label', on ? name : `${name}, ringing`);
       if (people.children[at] !== face) people.insertBefore(face, people.children[at] || null);
       at += 1;
     }
     if (!rest.length) { more.remove(); return; }
     const names = rest.map(({ who }) => who.display_name || who.id).join(', ');
-    more.firstChild.textContent = `+${rest.length}`;
+    const all2 = rest.filter((x) => may(x.who));
+    more.firstChild.firstChild.textContent = `+${rest.length}`;
+    more.firstChild.disabled = !all2.length;
+    more.firstChild.onclick = () => menu(more.firstChild, all2.map(({ who, on }) => { const name = who.display_name || who.id; return { icon: on ? 'user-minus' : 'phone-x', label: on ? `Remove ${name}` : `Stop ringing ${name}`, danger: true, run: () => takeOff(who, name, on) }; }));
     more.dataset.state = rest.some((x) => x.on) ? 'on' : 'ringing';
     more.title = names;
-    more.setAttribute('aria-label', `${rest.length} more: ${names}`);
+    more.firstChild.setAttribute('aria-label', `${rest.length} more: ${names}`);
     if (people.children[at] !== more) people.insertBefore(more, people.children[at] || null);
   }
 
   function show(next) {
-    call = next;
+    call = renamed(next, known);
     seat(call);
     video.show(call, own(call));
+    showAdd();
+    if (wasRemoved(call, self)) { finish('You were removed from the call'); return; }
+    const became = whatBecame(call, waiting);
+    if (became.length) toast(became.join(' '));
     if (call.state === 'ringing') { setPhase('thinking', 'Ringing…'); ringback(true); return; }
     ringback(false);
     if (call.state === 'active') {
       // Nobody is told they are on the call before they can be heard on it, nor that it is still
       // joining once that was given up.
+      const ringing = company(call, self).filter((x) => !x.on).map((x) => x.who.display_name || x.who.id);
       if (lost) setPhase('error', 'No audio');
-      else if (joined) setPhase('speaking', sending ? `Waiting for ${sending.name}…` : 'On the call');
+      else if (joined) setPhase('speaking', sending ? `Waiting for ${sending.name}…` : ringing.length ? `Ringing ${listOf(ringing)}…` : 'On the call');
       else setPhase('thinking', 'Joining…');
       showTime();
       if (performance.now() - looked > 20000) findPlaces(); else showSend();
@@ -2726,6 +2804,8 @@ async function openCall(s, base, viaInterface, answer = null, withVideo = false)
     const had = box.contains(document.activeElement);
     mute.remove();
     send.remove();
+    add.remove();
+    ended.abort();
     shrink.remove();
     grow.remove();                                 // a call that is over has nothing to go back to
     hang.replaceChildren(icon('x'), word('Close'));
@@ -2741,6 +2821,7 @@ async function openCall(s, base, viaInterface, answer = null, withVideo = false)
     if (closed) return;
     closed = true;
     over = true;
+    ended.abort();
     video.end();
     clearInterval(timer);
     clearInterval(tick);
@@ -2781,15 +2862,11 @@ async function openCall(s, base, viaInterface, answer = null, withVideo = false)
 
   async function look() {
     if (over || !call) return;
+    const asked = told;
     try {
-      const got = await api(`${callAt(call.ringid)}?after=${seq}`);
+      const got = await api(`${callAt(call.ringid)}`);
       if (over) return;
-      for (const entry of got.transcript?.items || []) {
-        seq = Math.max(seq, entry.seq || 0);
-        if (entry.kind === 'speech' && entry.text) said.textContent = `${entry.actor?.display_name || entry.actor?.id || ''}: ${entry.text}`.replace(/^: /, '');
-      }
-      if (got.transcript?.next_after_seq) seq = Math.max(seq, got.transcript.next_after_seq);
-      show(got.call);
+      if (asked === told) show(got.call);
     } catch (e) {
       if (e.status === 404 || e.status === 403) finish('Call ended');
     }
@@ -2797,7 +2874,8 @@ async function openCall(s, base, viaInterface, answer = null, withVideo = false)
 
   if (withVideo) video.begin();
   try {
-    const placed = answer?.me ? await api(`${callAt(answer.ringid)}/media`, { method: 'POST', body: oncall.mine({ take: true, ...notice.word() }) })
+    const placed = answer?.join ? await api(`${callAt(answer.ringid)}/join`, { method: 'POST', body: oncall.mine(notice.word()) })
+      : answer?.me ? await api(`${callAt(answer.ringid)}/media`, { method: 'POST', body: oncall.mine({ take: true, ...notice.word() }) })
       : answer ? await api(`${callAt(answer.ringid)}/answer`, { method: 'POST', body: oncall.mine({ invitation: answer.invitation || null, ...notice.word() }) })
         : await api(`${base}/call`, { method: 'POST', body: oncall.mine({ key, ...(withVideo ? { video: true } : {}), ...notice.word() }) });
     if (over) { api(`${callAt(placed.call.ringid)}/leave`, { method: 'POST', body: {} }).catch(() => {}); return undefined; }
@@ -3027,19 +3105,27 @@ export function offersNow(list, me) {
   for (const ringid of [...offers.keys()]) if (!now.has(ringid)) offers.get(ringid).drop();
   for (const o of list) if (!offers.has(o?.ringid)) offerIn(o, true, me);
 }
+async function agreedTo(who, how, gone = null) {
+  if (notice.agreed()) return true;
+  placing?.abort();
+  const asking = new AbortController();            // a call answered meanwhile puts it away, as it does one being placed
+  placing = asking;
+  gone?.addEventListener('abort', () => asking.abort(), { once: true });
+  const agreed = await recordingNotice(who, how, asking.signal);
+  if (placing === asking) placing = null;
+  return agreed && !asking.signal.aborted;
+}
+// A call of a group that goes on without them (`c`, as the feed's `open` has it), joined from its chat.
+async function joinCall(c, who, me, withVideo = false) {
+  const opener = document.activeElement;
+  if (await agreedTo(who, 'join')) openCall(who, null, false, { ringid: c.ringid, me, join: true, opener }, withVideo && c.video !== undefined);
+}
+export const joinHere = (c) => onScreen?.join(c);
 // The call they are on on another device, moved to this page. The recording notice first, the first time: the call stays
 // where it is while it is asked, and with a no. `gone`: aborted when it is offered here no more.
 export async function moveHere(c, me, opener = document.activeElement, gone = null) {
   const who = { id: c.with?.id || '', uuid: c.with?.uuid || '', displayName: `${c.with?.name || 'Your call'}${c.group && c.count > 0 ? ` and ${c.count} other${c.count === 1 ? '' : 's'}` : ''}`, pfp: c.with?.pfp || null };
-  if (!notice.agreed()) {
-    placing?.abort();
-    const asking = new AbortController();          // a call answered meanwhile puts it away, as it does one being placed
-    placing = asking;
-    gone?.addEventListener('abort', () => asking.abort(), { once: true });
-    const agreed = await recordingNotice(who, 'move', asking.signal);
-    if (placing === asking) placing = null;
-    if (!agreed || asking.signal.aborted) return false;
-  }
+  if (!await agreedTo(who, 'move', gone)) return false;
   openCall(who, null, false, { ringid: c.ringid, me, opener });
   return true;
 }

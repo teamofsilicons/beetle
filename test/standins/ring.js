@@ -1,7 +1,7 @@
 // A stand-in for Silicon Ring 1.2 on this machine, for tests and for a developer's Beetle. It keeps to what
 // Ring's guide for Interfaces says (https://backend.ring.teamofsilicons.com/v1/interface.md) of devices, calls,
 // moving a call and sending one to another device, over HTTP and its live socket. No sound: a call's media goes
-// nowhere. It also answers for Silicon Accounts where a sign-in's tokens are concerned (`accounts`).
+// nowhere, unless a LiveKit runs on this machine too (`livekit`, tools/dev/fakering.mjs). It also answers for Silicon Accounts where a sign-in's tokens are concerned (`accounts`).
 //
 //   const ring = await createRing({ me: { id: 'c:dev', uuid: '…', display_name: 'Dev' } });
 //   env: RING_API_URL and ACCOUNTS_URL = ring.url, a token from ring.issue()
@@ -9,6 +9,13 @@
 //   const id = ring.app({ name: 'Pixel 9', platform: 'android', online: true });     Ring's own app on a phone
 //   ring.calls('si:scout')          a call from someone, ringing; a third argument { video: true }: a video call
 //   ring.on(ringid, device, { muted, camera })   ... answered there
+//   ring.joins(ringid, 'si:scout')  somebody rung picks up        ring.declines(ringid, id)     ring.misses(ringid, id)
+//   ring.leaves(ringid, id)         and goes: the call goes on while two are on it, or one and somebody still rung
+//   ring.busy.add('si:juniper')     a silicon on another call: an invitation rings nobody, its state is busy
+//   ring.picksUp = false            who is called from Beetle only rings, until ring.joins or the like
+//   ring.ringFor = 60000            how long an invitation rings, then it is missed
+//   ring.removes(ringid, id, by)    takes them off it, or stops ringing them: `by` an id, or whoever placed the call
+//   ring.can.delete('join')         a Ring that can't do that yet: remove, join or screen_share (Beetle asks every 10 minutes)
 //   ring.take(ringid, device)       “Switch to this device”, in Ring's app        ring.end(ringid)
 //   ring.remove(device)             taken off the list from another device
 //   ring.devices()                  what the person sees in Ring     ring.online(device)
@@ -25,16 +32,20 @@ import http from 'node:http';
 const uuidOf = (text) => { const h = crypto.createHash('sha1').update(String(text)).digest('hex'); return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`; };
 const PLATFORMS = ['ios', 'ipados', 'macos', 'android', 'windows', 'linux', 'web'];
 class No extends Error { constructor(status, code, message) { super(message || code); Object.assign(this, { status, code }); } }
+const UNKNOWN = /^(c|si):nobody/;          // no such account
 const live = (c) => ['ringing', 'active', 'voicemail'].includes(c.state);
 
-export async function createRing({ me = { id: 'c:dev', display_name: 'Dev' }, port = 0 } = {}) {
+const b64 = (v) => Buffer.from(JSON.stringify(v)).toString('base64url');
+// `livekit`: { url, key, secret } of a LiveKit that is running, for calls with real sound and video.
+export async function createRing({ me = { id: 'c:dev', display_name: 'Dev' }, port = 0, livekit = null } = {}) {
   const ME = { kind: 'carbon', uuid: uuidOf(me.id), pfp_url: null, ...me };
   const person = (id, name) => ({ id, uuid: uuidOf(id), kind: id.startsWith('si:') ? 'silicon' : 'carbon', display_name: name || id.replace(/^\w+:/, '').replace(/^./, (c) => c.toUpperCase()), pfp_url: null });
   const devices = new Map();               // device_id -> { …, key, outAt }
   const calls = new Map();
   const offers = new Map();                // ringid -> { offer, timer }
   const sockets = new Set();
-  const t = { asked: [], sent: [], ended: new Set(), offerFor: 60000, old: false, me: ME };
+  const t = { asked: [], sent: [], ended: new Set(), offerFor: 60000, ringFor: 60000, busy: new Set(), picksUp: true, can: new Set(['remove', 'join', 'screen_share']), old: false, me: ME };
+  const replies = new Map();               // path and Idempotency-Key -> { body, out }
   let n = 0;
   const at = () => new Date().toISOString();
   // A token of Accounts': readable, and good for half an hour.
@@ -93,7 +104,14 @@ export async function createRing({ me = { id: 'c:dev', display_name: 'Dev' }, po
   const mine = (c) => c.participants.find((p) => p.account.uuid === ME.uuid);
   const need = (ringid) => { const c = calls.get(ringid); if (!c) throw new No(404, 'not_found', 'No such call.'); if (!live(c)) throw new No(409, 'call_ended', 'The call ended.'); return c; };
   const supports = (headers) => String(headers['x-ring-supports'] || '').split(',').some((x) => x.trim() === 'silicon_video');
-  const grant = (d, sees) => ({ url: 'ws://127.0.0.1:1', token: `media-${n += 1}`, identity: `carbon:${ME.uuid}:${d}`, expires_at: new Date(Date.now() + 3600000).toISOString(), ...(t.old ? {} : { silicon_video: sees }) });
+  // A token for its room, as Ring makes one: a microphone, and a camera or a screen.
+  function pass(identity, room) {
+    if (!livekit) return { url: 'ws://127.0.0.1:1', token: `media-${n += 1}` };
+    const said = `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64({ iss: livekit.key, sub: identity, nbf: 0, exp: Math.floor(Date.now() / 1000) + 3600, video: { room, roomJoin: true, canSubscribe: true, canPublish: true, canPublishData: true, canPublishSources: ['microphone', 'camera', ...(t.can.has('screen_share') ? ['screen_share'] : [])] } })}`;
+    return { url: livekit.url, token: `${said}.${crypto.createHmac('sha256', livekit.secret).update(said).digest('base64url')}` };
+  }
+  t.passes = (ringid, id) => pass(inRoom(person(id)), ringid);
+  const grant = (d, sees, ringid) => ({ ...pass(`carbon:${ME.uuid}:${d}`, ringid), identity: `carbon:${ME.uuid}:${d}`, expires_at: new Date(Date.now() + 3600000).toISOString(), ...(t.old ? {} : { silicon_video: sees }) });
   function drop(ringid, by) {
     const o = offers.get(ringid);
     if (!o) return;
@@ -101,16 +119,37 @@ export async function createRing({ me = { id: 'c:dev', display_name: 'Dev' }, po
     offers.delete(ringid);
     if (by) all('call.handoff_withdrawn', { ringid, by: brief(by) });
   }
-  function begin(from, to, state, video = false) {
-    const ringid = `ring_${n += 1}`;
-    const inv = { invitation_id: `inv_${ringid}`, from, to, state: 'ringing', silenced: false, expires_at: new Date(Date.now() + 45000).toISOString() };
-    const c = { ringid, state, created_at: at(), answered_at: null, created_by: from, ...(t.old ? {} : { video }), participants: [{ account: from, state: 'joined', device: null }], invitations: [inv] };
+  // Who somebody else is in the call's room.
+  const inRoom = (a) => (a.kind === 'silicon' ? `rep:${a.uuid}` : `carbon:${a.uuid}:dev_1`);
+  function begin(from, to, state, video = false, ringid = `ring_${n += 1}`) {
+    const inv = { invitation_id: `inv_${ringid}`, from, to, state: 'ringing', silenced: false, created_at: at(), expires_at: new Date(Date.now() + 45000).toISOString() };
+    const c = { ringid, state, created_at: at(), answered_at: null, created_by: from, ...(t.old ? {} : { video }), participants: [{ account: from, state: 'joined', device: null, media_identity: inRoom(from) }], invitations: [inv] };
     calls.set(ringid, c);
     return c;
   }
+  // One more invitation, as POST /v1/calls/{ringid}/invite makes it (Ring's calls/engine.rs, `invite`).
+  function invite(c, to) {
+    const busy = to.kind === 'silicon' && (t.busy.has(to.id) || [...calls.values()].some((o) => o !== c && live(o) && o.participants.some((p) => p.state === 'joined' && p.account.id === to.id)));
+    const inv = { invitation_id: `inv_${n += 1}`, ringid: c.ringid, from: ME, to, state: busy ? 'busy' : 'ringing', reason: null, silenced: false, created_at: at(), expires_at: new Date(Date.now() + t.ringFor).toISOString() };
+    c.invitations.push(inv);
+    if (!busy) rings.add(setTimeout(() => { if (inv.state === 'ringing' && live(c)) stops(c, inv, 'missed'); }, t.ringFor));
+    all('call.updated', { call: c });
+    return inv;
+  }
+  const rings = new Set();
+  const rung = (ringid, id) => { const c = calls.get(ringid); const inv = c?.invitations.find((i) => i.to.id === id && i.state === 'ringing'); if (!inv) throw new No(409, 'invitation_not_ringing', `${id} is not being rung.`); return [c, inv]; };
+  // A ring that stopped, or somebody who left: whether the call goes on (`settle` and `continuation` there).
+  function settle(c, reason) {
+    const on = c.participants.filter((p) => p.state === 'joined').length;
+    const ringing = c.invitations.some((i) => i.state === 'ringing');
+    if (c.state === 'ringing' ? ringing : on > 1 || (on === 1 && ringing)) all('call.updated', { call: c });
+    else t.end(c.ringid, c.state === 'ringing' ? reason : 'completed');
+  }
+  function stops(c, inv, state) { inv.state = state; settle(c, state); }
   function join(c, d) {
     const p = mine(c) || (c.participants.push({ account: ME }), mine(c));
     const was = p.state === 'joined' ? p.device?.device_id : null;
+    delete p.removed;
     Object.assign(p, { state: 'joined', device: brief(d), media_identity: `carbon:${ME.uuid}:${d}` });
     return was && was !== d ? was : null;
   }
@@ -126,16 +165,50 @@ export async function createRing({ me = { id: 'c:dev', display_name: 'Dev' }, po
     return from ? { from: brief(from), muted, camera } : null;
   }
   t.say = all;                             // any frame, to every socket
-  t.calls = (id = 'si:scout', state = 'ringing', { video = false } = {}) => { const c = begin(person(id), ME, state, video); all('call.incoming', { call: c, invitation: c.invitations[0] }); return c.ringid; };
+  t.calls = (id = 'si:scout', state = 'ringing', { video = false, ringid } = {}) => { const c = begin(person(id), ME, state, video, ringid); all('call.incoming', { call: c, invitation: c.invitations[0] }); return c.ringid; };
   t.on = (ringid, device, { muted = false, camera = false } = {}) => { const c = calls.get(ringid); c.state = 'active'; c.answered_at = at(); c.invitations[0].state = 'accepted'; join(c, device); Object.assign(mine(c), { muted, camera }); if (camera) c.video = true; all('call.updated', { call: c }); };
   t.take = (ringid, device) => take(calls.get(ringid), device);
-  t.end = (ringid) => { const c = calls.get(ringid); drop(ringid); c.state = 'ended'; for (const p of c.participants) p.state = 'left'; all('call.ended', { call: c }); };
+  t.joins = (ringid, id) => {
+    const [c, inv] = rung(ringid, id);
+    Object.assign(inv, { state: 'accepted', answered_at: at() });
+    if (c.state === 'ringing') Object.assign(c, { state: 'active', answered_at: at() });
+    const was = c.participants.find((p) => p.account.id === id);
+    if (was) { was.state = 'joined'; delete was.removed; } else c.participants.push({ account: inv.to, state: 'joined', device: null, media_identity: inRoom(inv.to) });
+    all('call.updated', { call: c });
+  };
+  t.declines = (ringid, id) => stops(...rung(ringid, id), 'declined');
+  t.misses = (ringid, id) => stops(...rung(ringid, id), 'missed');
+  t.leaves = (ringid, id) => {
+    const c = calls.get(ringid);
+    const p = c.participants.find((x) => x.account.id === id && x.state === 'joined');
+    if (!p) throw new No(403, 'not_participant', 'Not in it.');
+    if (c.state === 'ringing' && c.created_by.id === id) { t.end(ringid, 'cancelled'); return; }
+    Object.assign(p, { state: 'left', left_at: at() });
+    settle(c);
+  };
+  // As POST /v1/calls/{ringid}/remove: whoever placed the call may remove anyone, others whom they invited.
+  t.removes = (ringid, id, by = calls.get(ringid)?.created_by.id) => {
+    const c = need(ringid);
+    if (by === id) throw new No(400, 'invalid_input', 'Leave the call instead.');
+    if (c.participants.find((p) => p.account.id === by)?.state !== 'joined') throw new No(403, 'not_participant', 'Not in it.');
+    const p = c.participants.find((x) => x.account.id === id && x.state === 'joined');
+    const inv = c.invitations.find((i) => i.to.id === id && i.state === 'ringing');
+    if (!p && !inv) throw new No(409, 'conflict', `${id} is not on this call.`);
+    if (c.created_by.id !== by && !c.invitations.some((i) => i.to.id === id && i.from.id === by)) throw new No(403, 'forbidden', 'Only whoever placed the call, or invited them, can remove them.');
+    if (p) Object.assign(p, { state: 'left', left_at: at(), removed: true });
+    if (inv) inv.state = 'cancelled';
+    settle(c, 'cancelled');
+    return c;
+  };
+  t.end = (ringid, reason = 'completed') => { const c = calls.get(ringid); drop(ringid); Object.assign(c, { state: 'ended', end_reason: reason }); for (const i of c.invitations) if (i.state === 'ringing') i.state = 'cancelled'; for (const p of c.participants) p.state = 'left'; all('call.ended', { call: c }); };
   t.call = (ringid) => calls.get(ringid);
+  t.newest = () => [...calls.keys()].at(-1);
   t.out = (id) => { const d = devices.get(id); d.outAt = Date.now() + 1000; d.gone = true; for (const s of [...sockets]) if (s.device === id) { say(s, 'session.revoked', {}); shut(s, 4401); } };
   t.remove = t.out;
 
+  const lacks = (what) => { if (t.old || !t.can.has(what)) throw new No(404, 'not_found', 'No such route.'); };
   const routes = [
-    ['GET', '/v1/meta', () => ({ version: t.old ? '1.0.0' : '1.2.0', features: t.old ? [] : ['video', 'silicon_video', 'handoff', 'interface_devices', 'webhook'] })],
+    ['GET', '/v1/meta', () => ({ version: t.old ? '1.0.0' : '1.2.0', features: t.old ? [] : ['video', 'silicon_video', 'handoff', 'interface_devices', 'webhook', ...t.can] })],
     ['GET', '/v1/me', (d) => ({ account: ME, device: shown(d, d.device_id) })],
     ['GET', '/v1/devices', (d) => ({ items: [...devices.values()].filter((x) => !x.gone).map((x) => shown(x, d.device_id)) })],
     ['PUT', '/v1/devices/current', (d, _, body) => {
@@ -147,12 +220,41 @@ export async function createRing({ me = { id: 'c:dev', display_name: 'Dev' }, po
     }],
     ['DELETE', '/v1/session', (d) => { t.out(d.device_id); return null; }],
     ['GET', '/v1/calls', (d, _, __, q) => ({ items: [...calls.values()].filter((c) => (q.get('state') || '').split(',').includes(c.state)) })],
-    ['POST', '/v1/calls', (d, _, body, __, sees) => { const c = begin(ME, person(body.to || 'si:scout'), 'active', body.video === true); c.invitations[0].state = 'accepted'; c.participants.push({ account: c.invitations[0].to, state: 'joined', device: null }); join(c, d.device_id); all('call.updated', { call: c }); return { call: c, invitation: c.invitations[0], media: grant(d.device_id, sees) }; }],
+    ['POST', '/v1/calls', (d, _, body, __, sees) => { const c = begin(ME, person(body.to || 'si:scout'), 'ringing', body.video === true); join(c, d.device_id); if (t.picksUp) t.joins(c.ringid, c.invitations[0].to.id); else all('call.updated', { call: c }); return { call: c, invitation: c.invitations[0], media: grant(d.device_id, sees, c.ringid) }; }],
     ['GET', '/v1/calls/:id', (d, id) => { if (!calls.has(id)) throw new No(404, 'not_found', 'No such call.'); return calls.get(id); }],
     ['GET', '/v1/calls/:id/transcript', () => ({ items: [], next_after_seq: 0 })],
-    ['POST', '/v1/calls/:id/media', (d, id, _, __, sees) => { const c = need(id); if (!mine(c)) throw new No(403, 'not_participant', 'Not in it.'); const handoff = take(c, d.device_id); return { call: c, media: grant(d.device_id, sees), ...(handoff && !t.old ? { handoff } : {}) }; }],
-    ['POST', '/v1/calls/:id/leave', (d, id) => { const c = need(id); t.end(id); return { call: c }; }],
-    ['POST', '/v1/calls/:id/accept', (d, id, _, __, sees) => { const c = need(id); t.on(id, d.device_id); return { call: c, media: grant(d.device_id, sees) }; }],
+    ['POST', '/v1/calls/:id/media', (d, id, _, __, sees) => { const c = need(id); if (!mine(c)) throw new No(403, 'not_participant', 'Not in it.'); const handoff = take(c, d.device_id); return { call: c, media: grant(d.device_id, sees, id), ...(handoff && !t.old ? { handoff } : {}) }; }],
+    ['POST', '/v1/calls/:id/leave', (d, id) => { const c = need(id); t.leaves(id, ME.id); return { call: c }; }],
+    ['POST', '/v1/calls/:id/invite', (d, id, body) => {
+      const to = person(String(body.to || ''));
+      if (!/^(c|si):./.test(to.id)) throw new No(400, 'invalid_input', 'Who?');
+      if (UNKNOWN.test(to.id)) throw new No(404, 'account_not_found', `${to.id} was not found.`);
+      if (to.id === ME.id) throw new No(400, 'invalid_input', 'You are already on this call.');
+      const c = need(id);
+      if (c.state === 'voicemail') throw new No(409, 'conflict', 'This call is in voicemail.');
+      if (mine(c)?.state !== 'joined') throw new No(403, 'not_participant', 'Not in it.');
+      if (c.participants.some((p) => p.state === 'joined' && p.account.id === to.id)) throw new No(409, 'conflict', `${to.id} is already on this call.`);
+      if (c.invitations.some((i) => i.to.id === to.id && i.state === 'ringing')) throw new No(409, 'conflict', `${to.id} is already being rung.`);
+      return { call: c, invitation: invite(c, to) };
+    }],
+    ['POST', '/v1/calls/:id/accept', (d, id, _, __, sees) => { const c = need(id); t.on(id, d.device_id); return { call: c, media: grant(d.device_id, sees, id) }; }],
+    ['POST', '/v1/calls/:id/remove', (d, id, body) => { lacks('remove'); return { call: t.removes(id, body.to, ME.id) }; }],
+    // Onto it after the ring stopped, or after leaving: not when they were taken off it or their ring was taken back,
+    // until somebody rings them again (Ring's docs/interface.md, `canJoin`).
+    ['POST', '/v1/calls/:id/join', (d, id, _, __, sees) => {
+      lacks('join');
+      const c = need(id);
+      if (c.state === 'voicemail') throw new No(409, 'conflict', 'This call is in voicemail.');
+      const last = c.invitations.filter((i) => i.to.id === ME.id).at(-1);
+      const again = last && mine(c)?.left_at && last.created_at >= mine(c).left_at;
+      if (mine(c) && !again ? mine(c).removed : last?.state === 'cancelled') throw new No(403, 'forbidden', 'You were removed from this call.');
+      if (mine(c)?.state === 'joined') throw new No(409, 'conflict', 'You are already on this call.');
+      for (const i of c.invitations) if (i.to.id === ME.id && i.state === 'ringing') i.state = 'accepted';
+      if (c.state === 'ringing') Object.assign(c, { state: 'active', answered_at: at() });
+      join(c, d.device_id);
+      all('call.updated', { call: c });
+      return { call: c, media: grant(d.device_id, sees, id) };
+    }],
     ['POST', '/v1/calls/:id/handoff', (d, id, body) => {
       const c = need(id);
       if (mine(c)?.state !== 'joined') throw new No(403, 'not_participant', 'Not in it.');
@@ -193,8 +295,13 @@ export async function createRing({ me = { id: 'c:dev', display_name: 'Dev' }, po
           if (!hit) continue;
           const d = deviceOf(req.headers);
           d.last_seen_at = at();
-          const out = run(d, hit[1], body, u.searchParams, supports(req.headers));
-          send(out === null ? 204 : 200, out);
+          // The same key again is answered as the first time; a no isn't kept.
+          const key = pattern.endsWith('/invite') && req.headers['idempotency-key'] ? `${u.pathname} ${req.headers['idempotency-key']}` : null;
+          const was = key && replies.get(key);
+          if (was && was.body !== JSON.stringify(body)) throw new No(409, 'idempotency_conflict', 'This key was used for something else.');
+          const out = was ? was.out : run(d, hit[1], body, u.searchParams, supports(req.headers));
+          if (key && !was) replies.set(key, { body: JSON.stringify(body), out: structuredClone(out) });
+          send(out === null ? 204 : pattern.endsWith('/invite') ? 201 : 200, out);
           return;
         }
         throw new No(404, 'not_found', 'No such route.');
@@ -221,6 +328,6 @@ export async function createRing({ me = { id: 'c:dev', display_name: 'Dev' }, po
     const sids = Object.fromEntries(names.map((k) => [k, crypto.randomBytes(24).toString('hex')]));
     return { sids, sessions: Object.fromEntries(names.map((k) => [sids[k], { mode: 'interface', account: { ...ME }, tokens: { refresh_token: `refresh-${k}`, apps: { ring: { access_token: t.issue() } }, refreshed_at: Date.now() } }])) };
   };
-  t.close = async () => { for (const o of offers.values()) clearTimeout(o.timer); for (const s of sockets) s.socket.destroy(); server.closeAllConnections(); await new Promise((r) => { server.close(r); }); };
+  t.close = async () => { for (const o of offers.values()) clearTimeout(o.timer); for (const r of rings) clearTimeout(r); for (const s of sockets) s.socket.destroy(); server.closeAllConnections(); await new Promise((r) => { server.close(r); }); };
   return t;
 }

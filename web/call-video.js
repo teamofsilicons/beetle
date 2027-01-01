@@ -1,24 +1,26 @@
-// Video in a call (tabhost.js openCall): the camera button, the others' pictures, your own in a corner, and what
-// goes with them. A call where no camera is on looks as it always did: nothing here shows then but the button.
+// Video in a call (tabhost.js openCall): the camera and screen buttons, the others' pictures, your own in a corner, and
+// what goes with them. A call where no camera is on looks as it always did: nothing here shows then but the button.
 //
 // Three looks, told to call-video.css by the call's own box:
 //   nothing          no camera on
 //   data-own         yours is on: your picture in a corner of the call as it is
+//   data-sharing     your screen is shown to the others (call-screen.js), in place of your camera
 //   data-video       somebody else's is on: they fill the screen, several of them as even tiles, and the controls go
 //                    away after a while (data-quiet). Made small, or as picture in picture, it shows the other person.
 import { h, icon, avatar, menu, modal, toast, tint } from './ui.js';
+import { screenShare, canShare } from './call-screen.js';
 import { ROOM, camera, camerasIn, othersOn, awaited, hasButton, seenLine, tiles, cornerOf, cornerAfter, isHandheld, canFilm, wayToAllow } from './call-camera.js';
 
 const QUIET = 4000;                                // the controls stay this long after the last move
-const SAID = 6000;                                 // and what was said, over the picture
 const CHOICE = 'beetle:camera';                    // the camera chosen on this computer
 const still = matchMedia('(prefers-reduced-motion: reduce)');
 const remembered = () => { try { const id = localStorage.getItem(CHOICE); return id ? { deviceId: id, maybe: true } : null; } catch { return null; } };
 let corner = 'top right';                          // where they like their own picture, until the page is closed
 
 // `refresh()` reads the call again now: somebody's camera came before Ring's word of who they are.
-// `small()` makes the call small. `list(names)`: names, as a sentence has them.
-export function callVideo({ refresh, small, list }) {
+// `small()` makes the call small. `list(names)`: names, as a sentence has them. `press(account, el)`: what can be done
+// with somebody on it, shown at their name; null when nothing can.
+export function callVideo({ refresh, small, list, press }) {
   const handheld = isHandheld();
   let box = null;
   let call = null;
@@ -42,8 +44,23 @@ export function callVideo({ refresh, small, list }) {
     failed: ({ text, refused, system }) => { if (!over) toast(text, 'bad', refused ? { action: { label: 'How to allow it', run: () => modal({ title: 'Allow the camera', body: h('p', { class: 'lead' }, `${wayToAllow(navigator, system)} Then press Start video.`), actions: [{ label: 'Close' }] }) } } : {}); },
   });
 
-  // ---------- the button ----------
-  const button = h('button', { class: 'btn lg call-cam', type: 'button', hidden: true, onclick: () => cam.want(!cam.on) });
+  // One picture goes out: the camera makes way for the screen, and the screen for the camera.
+  let maySend = false;                             // Ring takes a screen: as Beetle says
+  const screen = screenShare({ first: () => cam.want(false), changed: () => draw(), failed: (text) => { if (!over) toast(text, 'bad'); } });
+  const film = (on) => { if (on) screen.stop(); return cam.want(on); };
+
+  // ---------- the buttons ----------
+  const share = h('button', { class: 'btn lg call-share', type: 'button', hidden: true, onclick: () => (screen.on ? screen.stop() : screen.start()) });
+  function showShare() {
+    const others = room && call?.state === 'active' ? othersOn(call, me, mine) : [];
+    share.hidden = over || !(screen.on || (maySend && canShare() && !lost && hasButton({ others, sees, on: false, began: false })));
+    const text = screen.on ? 'Stop sharing' : 'Share screen';
+    if (share.getAttribute('aria-label') === text) return;
+    share.replaceChildren(icon(screen.on ? 'x-square' : 'screencast'), h('span', { class: 'lbl' }, text));
+    share.setAttribute('aria-label', text);
+    share.title = text;
+  }
+  const button = h('button', { class: 'btn lg call-cam', type: 'button', hidden: true, onclick: () => film(!cam.on) });
   function showButton() {
     const others = room && call?.state === 'active' ? othersOn(call, me, mine) : [];
     // A Ring without video says nothing of it in a call.
@@ -130,11 +147,11 @@ export function callVideo({ refresh, small, list }) {
   const stage = h('div', { class: 'call-stage', role: 'list', 'aria-label': 'On the call' });
   function tileOf(o) {
     if (drawn.has(o.key)) return drawn.get(o.key);
-    const who = { id: o.account.id, uuid: o.account.uuid, displayName: o.name, pfp: o.account.pfp_url || null };
+    const who = { id: o.account.id, uuid: o.account.uuid, displayName: o.name, pfp: o.account.pfp_url || null, seed: o.account.seed };
     const video = h('video', { class: 'call-video', playsinline: true, autoplay: true, 'aria-label': `${o.name}’s camera` });
     video.muted = true;
-    const node = tint(h('div', { class: 'call-tile', role: 'listitem', 'aria-label': o.name }, video, h('span', { class: 'call-face' }, h('span', { class: 'call-ring' }, avatar(who, 'xl'))), h('span', { class: 'call-name' }, o.name)), who);
-    const tile = { key: o.key, node, video, track: null };
+    const node = tint(h('div', { class: 'call-tile', role: 'listitem', 'aria-label': o.name }, video, h('span', { class: 'call-face' }, h('span', { class: 'call-ring' }, avatar(who, 'xl'))), h('button', { class: 'call-name', type: 'button', onclick: (e) => press(o.account)?.(e.currentTarget) }, o.name)), who);
+    const tile = { key: o.key, node, video, track: null, name: node.querySelector('.call-name') };
     // Their picture shows once there is one, and one held upright is shown whole in a wide place.
     for (const type of ['playing', 'loadeddata']) video.addEventListener(type, () => { if (tile.track) node.toggleAttribute('data-playing', true); });
     video.addEventListener('resize', () => node.toggleAttribute('data-upright', video.videoHeight > video.videoWidth));
@@ -152,8 +169,9 @@ export function callVideo({ refresh, small, list }) {
     }
     // Too poor a connection for the picture: their face, rather than a frozen one. The voice goes on.
     tile.node.toggleAttribute('data-camera', !!track && !feed.paused);
+    tile.node.toggleAttribute('data-screen', !!feed?.screen);
   }
-  const lead = () => shown.find((o) => o.key === floating) || shown.find((o) => o.key === heard && o.feed) || shown.find((o) => o.feed) || shown[0];
+  const lead = () => shown.find((o) => o.key === floating) || shown.find((o) => o.feed?.screen) || shown.find((o) => o.key === heard && o.feed) || shown.find((o) => o.feed) || shown[0];
   function showStage() {
     const mini = box.classList.contains('mini');
     const one = lead();
@@ -162,14 +180,20 @@ export function callVideo({ refresh, small, list }) {
     shown.forEach((o, i) => {
       const tile = tileOf(o);
       tile.node.hidden = mini && o !== one;
+      tile.name.disabled = !press(o.account);
+      tile.video.setAttribute('aria-label', `${o.name}’s ${o.feed?.screen ? 'screen' : 'camera'}`);
       if (stage.children[i] !== tile.node) stage.insertBefore(tile.node, stage.children[i] || null);
       plug(tile, o.feed);
     });
     stage.dataset.count = String(mini ? 1 : shown.length);
+    // A screen has the room; the others are a row under it.
+    const screens = mini || shown.length < 2 ? 0 : shown.filter((o) => o.feed?.screen).length;
+    stage.toggleAttribute('data-shared', screens > 0);
+    stage.style.setProperty('--screens', String(screens));
     layout();
   }
   function layout() {
-    if (!onStage || stage.dataset.count === '1') { stage.toggleAttribute('data-scrolls', false); return; }
+    if (!onStage || stage.dataset.count === '1' || stage.hasAttribute('data-shared')) { stage.toggleAttribute('data-scrolls', false); return; }
     const css = getComputedStyle(stage);
     const t = tiles(shown.length, stage.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight), stage.clientHeight - parseFloat(css.paddingTop) - parseFloat(css.paddingBottom));
     stage.style.setProperty('--tile-w', `${t.w}px`);
@@ -229,19 +253,15 @@ export function callVideo({ refresh, small, list }) {
   const more = h('span', { class: 'call-unrecorded' }, 'Video is not recorded');
   function showLine() {
     const coming = over ? [] : awaited(call).filter((o) => !shown.some((s) => s.key === o.key));
-    const text = seenLine({ others: [...shown, ...coming], sees, on: cam.on || onStage }, list);
+    const text = seenLine({ others: [...shown, ...coming], sees, on: cam.on || onStage, screen: screen.on }, list);
     if (line.textContent !== text) line.textContent = text;
   }
-  // Over a picture, what was just said shows for a while.
-  let said = null;
-  let saidFor = null;
-  const saying = new MutationObserver(() => { said.toggleAttribute('data-fresh', true); clearTimeout(saidFor); saidFor = setTimeout(() => said.toggleAttribute('data-fresh', false), SAID); });
 
   // ---------- the screen stays on ----------
   let awake = null;
   let waking = false;
   async function keepAwake() {
-    const want = !over && (onStage || cam.on) && document.visibilityState === 'visible';
+    const want = !over && (onStage || cam.on || screen.on) && document.visibilityState === 'visible';
     if (!want) { awake?.release().catch(() => {}); awake = null; return; }
     if (awake || waking || !navigator.wakeLock) return;
     waking = true;
@@ -251,7 +271,7 @@ export function callVideo({ refresh, small, list }) {
       awake = lock;
     } catch { /* low on battery, or not allowed: it darkens as always */ }
     waking = false;
-    if (over || !(onStage || cam.on)) keepAwake();
+    if (over || !(onStage || cam.on || screen.on)) keepAwake();
   }
 
   function draw() {
@@ -259,32 +279,34 @@ export function callVideo({ refresh, small, list }) {
     const live = room && call?.state === 'active';
     const on = live ? camerasIn(room) : new Map();
     const others = live ? othersOn(call, me, mine) : [];
-    shown = others.map((o) => ({ ...o, name: o.account.display_name || o.account.id, feed: on.get(o.identity) || null }));
+    shown = others.map((o) => ({ ...o, name: o.account.display_name || o.account.id, feed: on.get(o.identity) || null })).sort((a, b) => !!b.feed?.screen - !!a.feed?.screen);
     for (const id of on.keys()) if (!others.some((o) => o.identity === id) && !asked.has(id)) { asked.add(id); refresh(); }
     const was = onStage;
     onStage = shown.some((o) => o.feed);
     box.toggleAttribute('data-video', onStage);
     box.toggleAttribute('data-own', cam.on);
+    box.toggleAttribute('data-sharing', screen.on);
     box.toggleAttribute('data-pip', onStage && !!floating);
     if (was !== onStage) stir();
     showButton();
+    showShare();
     showSelf();
     showStage();
     showLine();
     keepAwake();
   }
 
-  const onLeave = () => cam.left();                // the page goes: the camera with it, whatever else is still on its way
+  const onLeave = () => { cam.left(); screen.stop(); };      // the page goes: the camera with it, whatever else is still on its way
   return {
     // Into the call's box, once it is made. `button` is put among its other buttons by the call itself.
-    button, float, line, more,
-    mount(el, heardLine) {
+    button, share, float, line, more,
+    // Whether Ring takes a screen.
+    shares(on) { maySend = on; draw(); },
+    mount(el) {
       box = el;
-      said = heardLine;
       box.prepend(stage);
       box.append(self);
       sized.observe(stage);
-      saying.observe(said, { childList: true, characterData: true, subtree: true });
       box.addEventListener('pointermove', onMove);
       box.addEventListener('pointerdown', onDown);
       box.addEventListener('click', onClick, true);
@@ -307,7 +329,7 @@ export function callVideo({ refresh, small, list }) {
         for (const o of shown) drawn.get(o.key)?.node.toggleAttribute('data-speaking', talking.has(o.identity));
         if (by && by.key !== heard) { heard = by.key; if (box.classList.contains('mini')) draw(); }
       });
-      r.on(E.Disconnected, () => { if (room === r) room = null; cam.left(r); draw(); });
+      r.on(E.Disconnected, () => { if (room === r) room = null; cam.left(r); screen.left(r); draw(); });
     },
     // The voice is out, or can't be: now the camera may start, if they want it.
     joined(lk, r) {
@@ -315,37 +337,37 @@ export function callVideo({ refresh, small, list }) {
       lost = false;
       me = r.localParticipant.identity || me;
       cam.joined(lk, r);
+      screen.joined(lk, r);
       draw();
     },
     // What the call was joined with, each time anew: whether silicons on it can see this person (Ring decides it by
     // what Beetle said when it asked, call-notice.js). One that says nothing of it is a Ring where they can't.
     granted(grant) { sees = grant?.silicon_video === true; draw(); },
     // Their own choice: a video call placed, answered with video, or moved here with the camera on.
-    begin() { began = true; cam.want(true); },
+    begin() { began = true; film(true); },
     // As Ring says it is now; `account`: this person, as it names them on it.
     show(next, account) {
       call = next;
       mine = account || mine;
-      if (call.state === 'voicemail') cam.want(false);     // a message is sound only
+      if (call.state === 'voicemail') { cam.want(false); screen.stop(); }      // a message is sound only
       draw();
     },
     // The call's sound was given up.
-    gone() { lost = true; cam.want(false); draw(); },
+    gone() { lost = true; cam.want(false); screen.stop(); draw(); },
     // Made small, or whole again.
     sized() { clearTimeout(hush); draw(); stir(); },
     end() {
       if (over) return;
       over = true;
       cam.end();
+      screen.end();
       room = null;
       clearTimeout(hush);
-      clearTimeout(saidFor);
       if (floating && document.pictureInPictureElement) document.exitPictureInPicture().catch(() => {});
       for (const tile of drawn.values()) tile.track?.detach(tile.video);
       drawn.clear();
       view.srcObject = null;
       sized.disconnect();
-      saying.disconnect();
       box?.removeEventListener('pointermove', onMove);
       box?.removeEventListener('pointerdown', onDown);
       box?.removeEventListener('click', onClick, true);
@@ -354,8 +376,8 @@ export function callVideo({ refresh, small, list }) {
       window.removeEventListener('pagehide', onLeave);
       navigator.mediaDevices?.removeEventListener?.('devicechange', findCameras);
       keepAwake();
-      for (const el of [button, float, stage, self, line, more]) el.remove();
-      for (const name of ['data-video', 'data-own', 'data-pip', 'data-quiet']) box?.removeAttribute(name);
+      for (const el of [button, share, float, stage, self, line, more]) el.remove();
+      for (const name of ['data-video', 'data-own', 'data-sharing', 'data-pip', 'data-quiet']) box?.removeAttribute(name);
     },
   };
 }

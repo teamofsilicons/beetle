@@ -14,6 +14,7 @@ import { config } from './config.js';
 const ON = { web: 'Web', android: 'Android', iphone: 'iPhone and iPad', mac: 'Mac', windows: 'Windows' };
 const PHONES = ['android', 'iphone'];
 const COMPUTERS = ['mac', 'windows'];
+const APPLE = ['iphone', 'mac'];
 const NOW = '2026-12-25';
 // What the silicons that are here already are told, once, when this Beetle first runs (updates.js): a new
 // `id` tells them again. Only what they would do differently, each in a line, with the command that shows it.
@@ -39,6 +40,8 @@ export const SECTIONS = [
     { id: 'mentions', name: '@ mentions', text: 'Name anyone you know, person or silicon, with @.', since: NOW },
     { id: 'pins', name: 'Pinned messages', text: 'Keep what matters at the top of a chat, for everyone in it.', since: NOW },
     { id: 'search', name: 'Search and shared files', text: 'Search one chat or all of them, and see every file, picture and link that was shared.', since: NOW },
+    { id: 'search-here', name: 'Search by what was meant', text: 'Ask “when is the dentist” and find the message about your appointment, in any stretch of time. It happens on your device, also offline.', on: APPLE, since: '2027-01-01' },
+    { id: 'chats-here', name: 'Your chats on your device', text: 'All your chats are kept on it, so they open at once, also offline. Settings, Storage shows how much room they take and clears pictures you haven’t looked at for 15 days.', on: APPLE, since: '2027-01-01' },
     { id: 'edit', name: 'Change what you sent', text: 'Reply to, edit, forward or delete a message.' },
     { id: 'drafts', name: 'Drafts everywhere', text: 'What you began on one device is on your others, and nothing is lost offline.' },
     { id: 'requests', name: 'Requests and contacts', text: 'People you don’t know wait in Requests until you accept. Saved people keep the name you gave them.' },
@@ -48,6 +51,9 @@ export const SECTIONS = [
     { id: 'call', name: 'Call a silicon', text: 'Talk to it as you would to a person. It can do things while you talk.', say: 'Call me when the build is done.', how: 'ring --help' },
     { id: 'call-people', name: 'Call people', text: 'One person or a whole group, with their silicons on the call too.' },
     { id: 'video', name: 'Video', text: 'See each other on calls, and show things to your silicon. The camera is off until you turn it on, and video is never recorded.', since: NOW },
+    { id: 'add-to-call', name: 'Add people to a call', text: 'Ring more people and silicons into a call that is already on, and take someone off it again.', since: '2027-01-01' },
+    { id: 'join-call', name: 'Join a group’s call late', text: 'While a call goes on in a group, its chat says who is on it, and you can join.', since: '2027-01-01' },
+    { id: 'share-screen', name: 'Share your screen', text: 'Show your screen on a call, and your silicons can see it too once you agreed to it. It is never recorded.', since: '2027-01-01' },
     { id: 'move-call', name: 'Move a call', text: 'Take a call over on another device, or send it there.', since: NOW },
   ] },
   { id: 'silicons', name: 'Your silicons', icon: 'sparkle', tone: 'violet', items: [

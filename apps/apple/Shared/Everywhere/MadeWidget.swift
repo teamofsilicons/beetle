@@ -87,7 +87,7 @@ struct WidgetFace: View {
             } else if group {
                 let tone = toneOf(who.id.isBlank ? who.name : who.id)
                 look.tint(tone)
-                Text(verbatim: Ph.usersThree).font(Font(Fonts.phosphor(size * 0.46, fill: true))).foregroundColor(look.ink(tone))
+                Glyph(Ph.usersThree, size * 0.5, fill: true).foregroundColor(look.ink(tone))
             } else if who.isSilicon {
                 Image(native: Creature.image(who.creature, side: max(24, size), face: true))
                     .resizable().interpolation(.none).widgetDesaturated()
@@ -112,7 +112,7 @@ struct WidgetQuiet: View {
 
     var body: some View {
         VStack(spacing: 7) {
-            Text(verbatim: icon).font(Font(Fonts.phosphor(24))).foregroundColor(look.muted)
+            Glyph(icon, 24).foregroundColor(look.muted)
             widgetText(text, 12.5, 450, look.muted).multilineTextAlignment(.center).lineLimit(4)
         }
         .padding(14)
@@ -121,7 +121,7 @@ struct WidgetQuiet: View {
 }
 
 func widgetIcon(_ glyph: String, _ size: CGFloat, _ color: Color, fill: Bool = false) -> some View {
-    Text(verbatim: glyph).font(Font(Fonts.phosphor(size, fill: fill, for: glyph))).foregroundColor(color).frame(width: size, height: size).accessibilityHidden(true)
+    Glyph(glyph, size, fill: fill).foregroundColor(color)
 }
 
 enum MadeKind: Hashable { case signedOut, none, pick, gone, made }

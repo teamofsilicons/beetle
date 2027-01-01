@@ -69,6 +69,7 @@ Beetle's address is `BEETLE_URL` in `project.yml`, read in `../apple/Shared/Core
 ## Where data is kept
 
 The sign-in is in the Keychain. Unsent messages, drafts and what widgets draw are in the app group `group.com.teamofsilicons.beetle`, which the app and its extensions share.
+A copy of the chats and the search in them are in the app's own folder ([../apple](../apple/README.md)), and pictures and files that were looked at in its cache.
 Everything else is on Beetle's server.
 
 ## Things that surprise people

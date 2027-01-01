@@ -48,6 +48,33 @@ public static class CallStrip
     public static FrameworkElement Make(OnCall c) => new Border { Background = Skin.GoodSoft, BorderBrush = Skin.Line, BorderThickness = new(0, 0, 0, 1), Padding = new(16, 6, 8, 6), Child = Row(10, new Avatar(c.With, 24), Text($"On a call with {(c.Group && c.Others.Count > 0 ? Calls.NamesOf([c.With.FirstName, .. c.Others.Select(o => o.FirstName)]) : c.With.Label)}{(c.Device is { } d && !c.Here ? $" · {d}" : "")}", 14, null, null, false).Grow(), Btn(c.Here ? "Go on" : "Move here", Kind.Accent, "phone-incoming", () => Here.Calls.MoveHere(c)).Id("move-call-here")) };
 }
 
+/// <summary>A call goes on in this group without the carbon: at the top of its chat, to come onto it.</summary>
+public static class GoingStrip
+{
+    public static FrameworkElement Make(GroupCall c, Action join) => new Border { Background = Skin.GoodSoft, BorderBrush = Skin.Line, BorderThickness = new(0, 0, 0, 1), Padding = new(16, 6, 11, 6), Child = Row(10, Icon(c.Video ? "video-camera" : "phone", 16, Skin.Good, true), Text(c.Words(), 14, null, FontWeights.Medium, false).Grow(), Btn("Join", Kind.Accent, null, join).Tip("Join the call").Id("join-call")) }.Id("going-call");
+}
+
+/// <summary>While this PC's screen is shown in a call, that is always to be seen, with a way to end it. It is itself not in the picture.</summary>
+public static class ShareSign
+{
+    private static Window? _window;
+    private static string _is = "";
+    internal static Window? Now => _window;
+
+    public static void Show(string? words)
+    {
+        if (words is null) { _window?.Close(); _window = null; _is = ""; return; }
+        if (_window is null)
+        {
+            _window = new Window { Title = "Beetle: your screen is shared", WindowStyle = WindowStyle.None, AllowsTransparency = true, Background = Brushes.Transparent, ShowInTaskbar = false, ShowActivated = false, Topmost = true, ResizeMode = ResizeMode.NoResize, SizeToContent = SizeToContent.WidthAndHeight, MaxWidth = 620, UseLayoutRounding = true };
+            _window.SourceInitialized += (s, _) => { Native.Quiet((Window)s!); Native.Unseen((Window)s!); };
+            _window.SizeChanged += (s, _) => { var w = (Window)s!; var a = SystemParameters.WorkArea; (w.Left, w.Top) = (a.Left + (a.Width - w.ActualWidth) / 2, a.Bottom - w.ActualHeight - 10); };
+        }
+        if (words != _is) { _is = words; _window.Content = Round(Row(10, Icon("screencast", 18, Skin.Good, true), Text(words, 13.5, null, FontWeights.Medium, false).Grow(), Btn("Stop sharing", Kind.Danger, null, Here.Calls.Unshare).Id("stop-sharing")), Skin.White, 14, new(13, 7, 7, 7), Skin.LineStrong).Pad(4); }
+        if (!_window.IsVisible) _window.Show();
+    }
+}
+
 /// <summary>The one offer of a newer Beetle. Nothing is fetched before a press.</summary>
 public static class UpdateStrip
 {

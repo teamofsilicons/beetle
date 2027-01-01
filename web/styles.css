@@ -179,6 +179,9 @@ html:not(.narrow) .side-filter .side-filter-pills { flex-wrap: wrap; gap: 2px; o
 /* One chat in the list: who, when, and the last thing said. The open one is blue, like iMessage. */
 .chat-row { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 10px; width: 100%; min-height: 56px; padding: 7px 10px 7px 8px; border: 0; border-radius: var(--radius-container); background: none; color: var(--foreground); text-align: left; transition: background-color var(--duration-fast) var(--ease-standard); }
 .chat-row + .chat-row { margin-top: 1px; }
+/* A call is going on in this group. */
+.chat-live { display: grid; place-items: center; color: var(--success); }
+.chat-row[aria-current="true"] .chat-live { color: inherit; }
 .chat-pin { display: grid; place-items: center; margin: -5px -3px; padding: 5px; cursor: grab; touch-action: none; }
 .chat-row.dragging { opacity: .55; cursor: grabbing; }
 .chat-row.pin-before { box-shadow: inset 0 2px var(--accent); }
@@ -609,13 +612,15 @@ body:has(> .fresh) > #app { flex: 1; min-height: 0; height: auto; }
 /* The clock, under the words and outside what a screen reader announces (it ticks every second).
    Its line is kept while it is empty, so nothing moves when the call is answered. */
 .call-time { min-height: 1.4em; margin-top: -10px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
-.call .heard { max-width: 620px; min-height: 2.9em; font-size: 18px; line-height: 1.45; color: var(--foreground); }
-.call .heard.them { color: var(--text-secondary); font-size: 15px; min-height: 1.4em; }
+.call .heard { max-width: 620px; min-height: 1.4em; font-size: 15px; line-height: 1.45; color: var(--text-secondary); }
 /* A call of several: a face for everyone else on it, faded and breathing while it still rings them.
    A big one shows as many as fit in two rows on a phone, then a count of the rest (tabhost.js seat). */
 .call-people { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; max-width: 420px; }
 .call-people:empty, .call.mini .call-people { display: none; }
 .call-person { display: inline-grid; transition: opacity var(--duration-standard) var(--ease-standard); }
+.call-person > button { display: inline-grid; padding: 0; border: 0; border-radius: var(--radius-full); background: none; font: inherit; color: inherit; cursor: pointer; }
+.call-person > button:disabled { cursor: default; }
+.call-person > button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .call-person[data-state="ringing"] { opacity: .45; animation: person-ringing 1.6s var(--ease-standard) infinite; }
 @keyframes person-ringing { 50% { opacity: .25; } }
 .call-actions { display: flex; gap: 10px; margin-top: 8px; flex-wrap: wrap; justify-content: center; }
@@ -655,9 +660,9 @@ html.call-dragging iframe { pointer-events: none; }
 .call.mini .call-time:empty { display: none; }
 /* On the call, the clock says enough; once it is over, what ended it does. */
 .call.mini[data-phase="speaking"] .phase:has(~ .call-time:not(:empty)), .call.mini[data-phase="error"] .call-time { display: none; }
-.call.mini .heard, .call.mini .call-foot, .call.mini .call-min, .call.mini .send { display: none; }
+.call.mini .heard, .call.mini .call-foot, .call.mini .call-min, .call.mini .send, .call.mini .call-add { display: none; }
 /* Trouble with the audio or the microphone takes that line, in red. */
-.call.mini[data-trouble] .heard.them { display: block; min-height: 0; overflow: hidden; color: var(--danger); font-size: 12.5px; line-height: 1.4; white-space: nowrap; text-overflow: ellipsis; }
+.call.mini[data-trouble] .heard { display: block; min-height: 0; overflow: hidden; color: var(--danger); font-size: 12.5px; line-height: 1.4; white-space: nowrap; text-overflow: ellipsis; }
 .call.mini[data-trouble] .phase, .call.mini[data-trouble] .call-time { display: none; }
 .call.mini .call-actions { flex: none; flex-wrap: nowrap; gap: 6px; margin: 0; }
 .call.mini .call-actions .btn { width: 36px; height: 36px; padding: 0; }

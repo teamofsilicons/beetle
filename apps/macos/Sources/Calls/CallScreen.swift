@@ -10,6 +10,9 @@ final class CallWindow: NSObject, NSWindowDelegate {
     static let shared = CallWindow()
     private var panel: NSPanel?
     private var wide = false
+    /// The list of people to add is open, and the window that had the keyboard before it.
+    private var listed = false
+    private weak var before: NSWindow?
     private let small = CallSmall()
 
     /// Shows what there is to show of the call now, where it belongs, and puts the rest away.
@@ -17,14 +20,31 @@ final class CallWindow: NSObject, NSWindowDelegate {
         let c = Beetle.calls
         let asks = c.card != nil || c.incoming != nil
         let behind = !NSApp.isActive
+        if listed != c.adding {
+            listed = c.adding
+            if listed { before = NSApp.keyWindow } else { giveKeys() }
+        }
         // Once small it stays small behind the others: a camera that goes off there brings up no bigger window.
-        let little = c.now != nil && !asks && (behind || !c.expanded) && (c.showsVideo || c.small && behind)
+        let little = c.now != nil && !asks && !c.adding && (behind || !c.expanded) && (c.showsVideo || c.small && behind)
         if c.small != little { c.small = little }
         if little { small.show() } else { small.hide() }
         guard !little, asks || (c.now != nil && c.expanded) else { panel?.orderOut(nil); return }
         let p = panel ?? make()
         shape(p, wide: c.showsVideo)
         if !p.isVisible { p.orderFrontRegardless() }
+    }
+
+    /// The search field was clicked: the keyboard is the call's until the list goes.
+    func takeKeys() { panel?.makeKey() }
+
+    private func giveKeys() {
+        guard let p = panel, p.isVisible, p.isKeyWindow else { return }
+        p.makeFirstResponder(nil)
+        if NSApp.isActive, let w = before ?? Windows.mainWindow, w !== p, w.isVisible { w.makeKey() } else {
+            // Another app's window had it, and has it again once this one was gone from the screen.
+            p.orderOut(nil)
+            p.orderFrontRegardless()
+        }
     }
 
     private func make() -> NSPanel {
@@ -112,8 +132,8 @@ struct CallScreen: View {
         var pulse = false
         var on = false
         var people: [CallFace] = []
+        /// What is wrong, or what just became of something they did.
         var line: String?
-        var warn = false
         /// Somebody else's camera is on: their picture is the window.
         var video = false
     }
@@ -131,6 +151,7 @@ struct CallScreen: View {
             case .place(_, let title, let who, let group, _): return Face(who: who, title: title.isBlank ? who.label : title, group: group)
             case .answer(let r, _): return Face(who: r.from, title: r.from.label, words: Calls.wordsFor(r), pulse: true)
             case .move(let e): return Face(who: e.who, title: e.title, group: e.group)
+            case .join(let c, let title, let who, _): return Face(who: who, title: title, group: true, words: c.words)
             case .answered: break
             }
         }
@@ -142,7 +163,7 @@ struct CallScreen: View {
         return Face(
             who: ui.who, title: ui.title.isBlank ? ui.who.label : ui.title, group: ui.group, words: ui.words,
             clockFrom: on ? ui.answeredAt : nil, pulse: ui.phase == .starting || ui.phase == .ringing || ui.phase == .joining,
-            on: on, people: ui.people, line: ui.note ?? (ui.over ? nil : ui.heard), warn: ui.note != nil, video: calls.seesVideo)
+            on: on, people: ui.people, line: ui.note, video: calls.seesVideo)
     }
 
     /// With somebody's camera on, what can be pressed goes away by itself, and comes back as the pointer moves.
@@ -161,9 +182,10 @@ struct CallScreen: View {
         let bare = filmed && !controls && !voiceOver
         ZStack {
             // (Small, above the other apps, it is drawn there, and asked for at that size.)
+            // (Behind the pictures, which take no click themselves: the names on them do.)
             if filmed, !calls.small {
-                CallPictures(calls: calls, insets: EdgeInsets(top: 44, leading: 0, bottom: bare ? 0 : footHigh, trailing: 0)).transition(.opacity)
                 MoveArea { controls.toggle(); touched += 1 }
+                CallPictures(calls: calls, insets: EdgeInsets(top: 44, leading: 0, bottom: bare ? 0 : footHigh, trailing: 0)).transition(.opacity)
             }
             GeometryReader { g in
                 Group { if filmed { over(face, g.size, bare: bare) } else { upright(face, foot, colour, g.size) } }
@@ -171,11 +193,12 @@ struct CallScreen: View {
                 if foot == .live, !calls.small, let own = calls.ownCamera {
                     CallOwnPicture(camera: own, top: 40, bottom: bare ? 8 : footHigh).id(ObjectIdentifier(own.track)).transition(.opacity)
                 }
-                if foot == .live, !bare, calls.now?.phase == .on, calls.sent == nil, !calls.targets.isEmpty || calls.ringCanTake {
+                if foot == .live, !bare, !calls.adding, calls.now?.phase == .on, calls.sent == nil, !calls.targets.isEmpty || calls.ringCanTake {
                     CallSendMenu(calls: calls, filmed: filmed).onHover { overControls = $0 }
                         .padding(8).frame(maxWidth: .infinity, alignment: .trailing).transition(.opacity)
                 }
             }
+            if foot == .live, calls.adding { CallAdd(calls: calls).transition(.opacity) }
         }
         .background(CallLook.wash(face.who, group: face.group))
         .onContinuousHover { h in
@@ -186,14 +209,15 @@ struct CallScreen: View {
             }
         }
         // Three seconds after the pointer last moved, unless it rests on them.
-        .task(id: [filmed ? 1 : 0, controls ? 1 : 0, touched, overControls ? 1 : 0]) {
-            guard filmed, controls, !overControls else { return }
+        .task(id: [filmed ? 1 : 0, controls ? 1 : 0, touched, overControls ? 1 : 0, calls.adding ? 1 : 0]) {
+            guard filmed, controls, !overControls, !calls.adding else { return }
             try? await Task.sleep(for: .seconds(3))
             if !Task.isCancelled { controls = false }
         }
         .onChange(of: filmed) { controls = true }
         .animation(.easeInOut(duration: 0.25), value: bare)
         .animation(.easeInOut(duration: 0.3), value: filmed)
+        .animation(.easeInOut(duration: 0.2), value: calls.adding)
         .animation(.spring(response: 0.42, dampingFraction: 0.86), value: foot)
         .animation(.easeInOut(duration: 0.25), value: face.words)
         .animation(.spring(response: 0.4, dampingFraction: 0.85), value: face.line)
@@ -207,13 +231,13 @@ struct CallScreen: View {
         let avatar = long ? 84 : min(150, max(84, min(size.width, size.height) * 0.3))
         return VStack(spacing: 0) {
             Spacer(minLength: 34).frame(maxHeight: 60)
-            if !long || size.height >= (Beetle.prefs.recordingConsent ? 560 : 495) { portrait(face, colour, avatar) }
+            if !long || size.height >= (Beetle.prefs.agreedToOlderNotice(Beetle.store.owner) ? 580 : 515) { portrait(face, colour, avatar) }
             if !long { names(face) }
             if !face.people.isEmpty {
-                CallFaces(people: face.people, roomy: size.width >= 560 && size.height >= 640, width: size.width)
+                CallFaces(calls: calls, people: face.people, roomy: size.width >= 560 && size.height >= 640, width: size.width)
                     .padding(.top, 14).transition(.opacity.combined(with: .scale(scale: 0.9)))
             }
-            heard(face, width: size.width)
+            noted(face, width: size.width)
             Spacer(minLength: 12)
             VStack(spacing: 0) {
                 if foot == .live { CallLines(calls: calls).padding(.bottom, 12) }
@@ -240,7 +264,7 @@ struct CallScreen: View {
             .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
             Spacer(minLength: 0).allowsHitTesting(false)
             VStack(spacing: 0) {
-                if face.warn || !bare { heard(face, width: size.width).padding(.bottom, 8).allowsHitTesting(false) }
+                if face.line != nil { noted(face, width: size.width).padding(.bottom, 8).allowsHitTesting(false) }
                 CallLines(calls: calls).padding(.bottom, 8)
                 if !bare {
                     VStack(spacing: 0) {
@@ -283,11 +307,11 @@ struct CallScreen: View {
         .padding(.top, 4).padding(.horizontal, 24).frame(minHeight: 24, alignment: .top)
     }
 
-    /// What was last said on the call, or what is wrong with it.
-    @ViewBuilder private func heard(_ face: Face, width: CGFloat) -> some View {
+    /// What is wrong with the call, or became of what they did on it. (What is said on it is never shown.)
+    @ViewBuilder private func noted(_ face: Face, width: CGFloat) -> some View {
         if let line = face.line {
             Text(verbatim: line)
-                .type(Txt.small.color(face.warn ? Ui.warning : Ui.secondary)).multilineTextAlignment(.center).lineLimit(3)
+                .type(Txt.small.color(Ui.warning)).multilineTextAlignment(.center).lineLimit(3)
                 .padding(.horizontal, 12).padding(.vertical, 8)
                 .background(Ui.background.opacity(0.72), in: Shapes.container)
                 .frame(maxWidth: min(440, max(240, width - 40)))
@@ -335,30 +359,79 @@ struct CallScreen: View {
 
     @ViewBuilder private var liveFoot: some View {
         if let ui = calls.now {
-            HStack(alignment: .top, spacing: ui.canVideo ? 4 : 18) {
-                CallRound(icon: ui.silent ? Ph.microphoneSlash : Ph.microphone, label: ui.silent ? "Unmute" : "Mute", back: ui.silent ? Ui.ink : Ui.background, ink: ui.silent ? Ui.background : Ui.ink, size: 52) {
+            // Five or six fit the narrow window only when they are smaller. It is wider with video.
+            let count = 3 + (ui.canVideo ? 1 : 0) + (calls.canShare ? 1 : 0) + (calls.canAdd ? 1 : 0)
+            let wide = calls.showsVideo
+            let size: CGFloat = count == 6 ? (wide ? 48 : 42) : count == 5 ? 48 : 52
+            let room: CGFloat? = count == 6 ? (wide ? 68 : 50) : count == 5 ? (wide ? 72 : 60) : nil
+            HStack(alignment: .top, spacing: count >= 5 ? 0 : count == 4 ? 4 : 18) {
+                CallRound(icon: ui.silent ? Ph.microphoneSlash : Ph.microphone, label: ui.silent ? "Unmute" : "Mute", back: ui.silent ? Ui.ink : Ui.background, ink: ui.silent ? Ui.background : Ui.ink, size: size, wide: room) {
                     calls.setMuted(!ui.silent)
                 }
                 .keyboardShortcut("m", modifiers: [.command, .shift])
                 .accessibilityValue(ui.micOff ? "The microphone is off" : ui.muted ? "Muted" : "Not muted")
                 if ui.canVideo {
-                    CallRound(icon: calls.camera ? Ph.videoCamera : Ph.videoCameraSlash, label: "Camera", back: calls.camera ? Ui.ink : Ui.background, ink: calls.camera ? Ui.background : Ui.ink, size: 52) {
+                    CallRound(icon: calls.camera ? Ph.videoCamera : Ph.videoCameraSlash, label: "Camera", back: calls.camera ? Ui.ink : Ui.background, ink: calls.camera ? Ui.background : Ui.ink, size: size, wide: room) {
                         NSApp.activate(ignoringOtherApps: true)
                         calls.setCamera(!calls.camera)
                     }
                     .keyboardShortcut("v", modifiers: [.command, .shift])
                     .accessibilityLabel(calls.camera ? "Turn the camera off" : "Turn the camera on")
                 }
-                CallRound(icon: Ph.phoneDisconnect, label: "Hang up", back: Ui.dangerFill, ink: .white, size: ui.canVideo ? 52 : 60, fill: true) { calls.end() }
-                CallDevices(calls: calls)
+                if calls.canShare {
+                    CallRound(icon: calls.sharing ? Ph.xSquare : Ph.screencast, label: calls.sharing ? "Stop" : "Share", back: calls.sharing ? Ui.ink : Ui.background, ink: calls.sharing ? Ui.background : Ui.ink, size: size, wide: room) {
+                        calls.toggleSharing()
+                    }
+                    .help(calls.sharing ? "Stop sharing" : "Share screen").accessibilityLabel(calls.sharing ? "Stop sharing" : "Share screen")
+                }
+                CallRound(icon: Ph.phoneDisconnect, label: "Hang up", back: Ui.dangerFill, ink: .white, size: count > 3 ? size : 60, wide: room, fill: true) { calls.end() }
+                CallDevices(calls: calls, size: size, wide: room ?? 80)
+                if calls.canAdd {
+                    CallRound(icon: Ph.userPlus, label: "Add", back: Ui.background, ink: Ui.ink, size: size, wide: room) { calls.adding = true }
+                        .help("Add people").accessibilityLabel("Add people")
+                }
             }
         }
+    }
+}
+
+/// Who to add to the call: the picker of a new group, over the call. It takes the keyboard only for its search.
+private struct CallAdd: View {
+    var calls: Calls
+    @State private var picked: [Who] = []
+    @FocusState private var searching: Bool
+
+    var body: some View {
+        VStack(spacing: 0) {
+            SheetTitle("Add people") { calls.adding = false }.padding(.top, 14)
+            PeoplePicker(picked: $picked, searching: $searching, without: calls.there, most: CallAdded.most, height: nil)
+            HStack {
+                Spacer()
+                Btn("Cancel", look: .ghost) { calls.adding = false }.keyboardShortcut(.cancelAction)
+                Btn("Add", look: .accent) { calls.add(picked) }.disabled(picked.isEmpty).keyboardShortcut(.defaultAction)
+            }
+            .padding(.horizontal, 20).padding(.vertical, 10)
+            .overlay(alignment: .top) { Ui.border.frame(height: 1) }
+        }
+        .frame(maxWidth: 420, maxHeight: 560)
+        .background(Ui.background, in: Shapes.overlay)
+        .clipShape(Shapes.overlay)
+        .overlay { Shapes.overlay.strokeBorder(Ui.border, lineWidth: 1) }
+        .contentShape(Rectangle())
+        .onTapGesture {}
+        .padding(.top, 32).padding([.horizontal, .bottom], 8)
+        .onChange(of: searching) { _, on in if on { CallWindow.shared.takeKeys() } }
+        // Somebody else on the call may have added them meanwhile.
+        .onChange(of: calls.there) { _, there in picked.removeAll { there.contains($0.id) } }
+        .accessibilityAddTraits(.isModal)
     }
 }
 
 /// Which speakers and which microphone the call uses, and which camera.
 private struct CallDevices: View {
     var calls: Calls
+    var size: CGFloat
+    var wide: CGFloat
 
     var body: some View {
         let audio = AudioManager.shared
@@ -378,14 +451,14 @@ private struct CallDevices: View {
                     }
                 }
             } label: {
-                PhIcon(cameras.isEmpty ? Ph.speakerHigh : Ph.slidersHorizontal, size: 22, tint: Ui.ink).frame(width: 52, height: 52).background(Ui.background, in: Circle())
+                PhIcon(cameras.isEmpty ? Ph.speakerHigh : Ph.slidersHorizontal, size: 22, tint: Ui.ink).frame(width: size, height: size).background(Ui.background, in: Circle())
                     .overlay { Circle().strokeBorder(Ui.border, lineWidth: 1) }.contentShape(Circle()).aloneInMenu()
             }
             .menuStyle(.button).buttonStyle(CallPress()).menuIndicator(.hidden).fixedSize()
             .accessibilityLabel(cameras.isEmpty ? "Speaker and microphone" : "Speaker, microphone and camera")
             Text(label).type(Txt.tiny.color(Ui.secondary)).accessibilityHidden(true)
         }
-        .frame(width: 80)
+        .frame(width: wide)
     }
 }
 

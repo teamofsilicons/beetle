@@ -3,7 +3,7 @@
 // The shell calls these with ctx = { me, go(hash), refresh(), onLeave(fn) }. What each dialog
 // resolves with is written above it.
 import { api, askApproval, h, icon, avatar, groupAvatar, modal, toast, oops, spinner, debounce, confirmBox, ago, when, menu } from './ui.js';
-import { contactLine, peopleChanged } from './people.js';
+import { contactLine, everyone, peopleChanged } from './people.js';
 
 const enc = encodeURIComponent;
 const face = (p, size = '') => avatar({ id: p.id, uuid: p.uuid, handle: p.handle || undefined, displayName: p.name || p.title || p.id, pfp: p.pfp, seed: p.seed }, size);
@@ -126,7 +126,9 @@ const addToBeetle = (cid) => api('/api/rail', { method: 'POST', body: { cid } })
 // of it: the chats already in the list (`listed()`; picking one runs onOpen), the ones only on
 // Silicon DM, then `extra()`, people with no chat yet (picking one runs onPerson). What is in the
 // list shows at once; the rest joins it under those rows as it comes, with a spinner until then.
-function picker({ placeholder, chats = false, kind = null, listed = () => [], extra = null, only = null, email = false, taken = () => false, onChat, onOpen = null, onPerson, onEmail, onBlank = null }) {
+// With `few()`, everyone the carbon knows: its empty box shows the first of them, and typing finds them
+// too. `unfit(a)` says why somebody can't be picked here, or '': they aren't shown.
+function picker({ placeholder, chats = false, kind = null, listed = () => [], extra = null, only = null, email = false, taken = () => false, few = null, unfit = () => '', onChat, onOpen = null, onPerson, onEmail, onBlank = null }) {
   const input = h('input', { class: 'input', type: 'text', placeholder, title: ID_TIP, autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', 'aria-label': placeholder });
   const out = h('div', { class: 'found-list' });
   const wait = h('div', { class: 'found-wait', hidden: true }, h('span', { class: 'spin', 'aria-hidden': 'true' }));
@@ -361,7 +363,17 @@ function picker({ placeholder, chats = false, kind = null, listed = () => [], ex
   const NONE = { silicon: 'No silicons yet.', carbon: 'No chats with people yet. Type a name or id to start one.', group: 'No groups yet.' };
   const DM_AWAY = 'Silicon DM isn’t answering right now.';
 
+  async function showFew(mine) {
+    wait.hidden = shown !== null;
+    let list;
+    try { list = (await few()).filter((a) => !unfit(a)); } catch (e) { if (mine === turn) show('', hint(saying(e), true)); return; }
+    if (mine !== turn) return;
+    const part = (title, of) => (of.length ? [head(title), of.slice(0, 8).map(personRow)] : null);
+    show('', list.length ? [part('People', list.filter((a) => a.kind !== 'silicon')), part('Silicons', list.filter((a) => a.kind === 'silicon'))] : hint('Type a name or id.'));
+  }
+
   async function showRecent(mine) {
+    if (few) return showFew(mine);
     if (!chats) return show('');
     if (kind) {
       return gather(mine, {}, (got, complete) => {
@@ -429,7 +441,8 @@ function picker({ placeholder, chats = false, kind = null, listed = () => [], ex
       }
     }
     try {
-      const [found, people, byId] = await Promise.all([
+      const [known, found, people, byId] = await Promise.all([
+        few ? few().catch(() => []) : [],
         chats ? api(`/api/rail/more?q=${enc(q)}`).then((r) => listOf(r).slice(0, 5)).catch(() => []) : [],
         whole
           ? api(`/api/people/lookup?id=${enc(q)}`).then((r) => (r.found ? [r.account] : { miss: r.message || `Nobody has the id ${q}.` }))
@@ -437,13 +450,15 @@ function picker({ placeholder, chats = false, kind = null, listed = () => [], ex
         bare ? api(`/api/people/lookup?id=${enc(`c:${bare}`)}`).catch(() => null) : null,
       ]);
       if (mine !== turn) return undefined;
-      const folks = Array.isArray(people) ? [...people] : [];
+      const all = known.filter((a) => `${a.name} ${a.id}`.toLowerCase().includes(q)).slice(0, 8);
+      for (const a of Array.isArray(people) ? people : []) if (!all.some((x) => x.id === a.id)) all.push(a);
       // Whoever has that id comes after the people the carbon knows, so Enter never prefers a stranger.
-      if (byId?.found && byId.account && !folks.some((a) => a.id === byId.account.id)) folks.push(byId.account);
+      if (byId?.found && byId.account && !all.some((a) => a.id === byId.account.id)) all.push(byId.account);
+      const folks = all.filter((a) => !unfit(a));
       return show(raw,
         found.length ? [head('Chats'), found.map(chatRow)] : null,
         folks.length ? [chats && found.length ? head('People') : null, folks.map(personRow)] : null,
-        !found.length && !folks.length ? hint(whole ? people.miss : nobody(name, q, bare, byId)) : null);
+        !found.length && !folks.length ? hint(all.length ? unfit(all[0]) : whole ? people.miss : nobody(name, q, bare, byId)) : null);
     } catch (e) {
       if (mine === turn) show(raw, hint(saying(e), true));
     }
@@ -629,6 +644,10 @@ function kindBody(close, { kind, listed, make, theirs }) {
   return area;
 }
 
+// Who is picked so far, each with a way to take them out again.
+const chipsOf = (picked, still, changed) => picked.map((p) => h('span', { class: 'chip' }, face(p, 'xs'), h('span', {}, p.name),
+  h('button', { type: 'button', 'aria-label': `Remove ${p.name}`, disabled: still, onclick: () => { picked.splice(picked.indexOf(p), 1); changed(); } }, icon('x'))));
+
 // People, and a name. A name makes a group people are invited to; two or more people without one
 // make a plain chat of several.
 function groupBody(close) {
@@ -645,8 +664,7 @@ function groupBody(close) {
   const area = h('div', { class: 'stack new-chat' }, name, hint, chips, find.node, problem,
     h('div', { class: 'row', style: { justifyContent: 'flex-end' } }, h('button', { class: 'btn', type: 'button', onclick: () => close(undefined) }, 'Cancel'), go));
   function draw() {
-    put(chips, picked.map((p) => h('span', { class: 'chip' }, face(p, 'xs'), h('span', {}, p.name),
-      h('button', { type: 'button', 'aria-label': `Remove ${p.name}`, disabled: creating, onclick: () => { picked.splice(picked.indexOf(p), 1); draw(); find.input.focus(); } }, icon('x')))));
+    put(chips, chipsOf(picked, creating, () => { draw(); find.input.focus(); }));
     const named = !!name.value.trim();
     const ready = picked.length > 0 && (named || picked.length > 1);
     hint.hidden = !named;
@@ -679,6 +697,53 @@ function groupBody(close) {
   go.addEventListener('click', create);
   draw();
   return area;
+}
+
+// ---------- more people on a call ----------
+
+// For the call that is on (tabhost.js). `me`: this carbon's id. `on()`: the ids of who is on it or being rung, who
+// aren't offered. `ring(people, key)` has them rung; pressed again after an error, it gets the same key. `gone`:
+// aborted when the call is over. Resolves { people, got }, `got` being what ring() answered, or undefined.
+const AT_ONCE = 20;                                // the host takes no more in one go
+export function addToCallDialog({ me, on, ring, gone: over }) {
+  return modal({ title: 'Add people', top: true, body: (close) => {
+    over.addEventListener('abort', () => close(undefined), { once: true });
+    const key = crypto.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    const picked = [];
+    const silicons = new Set();                    // the ones they can talk to here
+    const few = async () => { const list = await everyone(me); for (const a of list) if (a.mine) silicons.add(a.id); return list; };
+    const unfit = (a) => {
+      if (a.me || a.id === me) return 'You are on this call.';
+      if (on().includes(a.id)) return `${a.name} was added already.`;
+      return /^si:/.test(a.id) && !silicons.has(a.id) ? 'You can only add silicons you can talk to here.' : '';
+    };
+    const chips = h('div', { class: 'chips' });
+    const problem = h('div', { class: 'note bad', role: 'alert', hidden: true });
+    const go = h('button', { class: 'btn primary', type: 'button', disabled: true, onclick: () => send() }, 'Add');
+    const find = picker({ placeholder: 'Name or id', few, unfit, taken: (a) => picked.some((p) => p.id === a.id), onBlank: () => send(),
+      onPerson: (a) => { if (picked.length >= AT_ONCE) { toast(`You can add ${AT_ONCE} at a time.`); return false; } picked.push(a); draw(); return true; } });
+    find.input.setAttribute('autofocus', '');
+    function draw(still = false) {
+      put(chips, chipsOf(picked, still, () => { draw(); find.input.focus(); }));
+      if (!still) go.disabled = !picked.length;
+    }
+    async function send() {
+      if (!picked.length || isBusy(go)) return;
+      problem.hidden = true;
+      find.lock(true);
+      draw(true);
+      try { const got = await busy(go, () => ring(picked, key)); if (!gone(area)) close({ people: picked, got }); return; } catch (e) {
+        problem.textContent = saying(e);
+        problem.hidden = false;
+      }
+      if (gone(area)) return;
+      find.lock(false);
+      draw();
+    }
+    const area = h('div', { class: 'stack new-chat' }, chips, find.node, problem,
+      h('div', { class: 'row', style: { justifyContent: 'flex-end' } }, h('button', { class: 'btn', type: 'button', onclick: () => close(undefined) }, 'Cancel'), go));
+    return area;
+  } });
 }
 
 // ---------- who is in a chat ----------

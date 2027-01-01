@@ -12,6 +12,9 @@ enum BeetleApp {
         // Not the app, but what waits beside it and ends what it started if it is cut off (Leash.swift).
         if CommandLine.arguments.dropFirst().first == Leash.word { Leash.hold(0); return }
         Fonts.register()
+        // Words stay as they were typed, in every box here and in the pages it shows: one that looks wrong is
+        // underlined, never changed. (Said before the first box: that is when AppKit and WebKit ask.)
+        for box in ["NSAutomaticSpellingCorrectionEnabled", "WebAutomaticSpellingCorrectionEnabled"] { UserDefaults.standard.set(false, forKey: box) }
         let app = NSApplication.shared
         app.setActivationPolicy(.regular)
         app.delegate = delegate
@@ -171,6 +174,7 @@ enum AppHooks {
         // A development Beetle (BEETLE_DEV=1) has no sign-in: `-beetle_sid dev` skips the sign-in page.
         if let sid = UserDefaults.standard.string(forKey: "beetle_sid"), !sid.isEmpty {
             Beetle.repo.adopt(SignIn(base: Config.baseURL, sid: sid, accountId: "c:dev"))
+            Beetle.repo.recall()
         }
         // `-beetle_open beetle://home` opens a page at launch, without the system asking first.
         if let link = UserDefaults.standard.string(forKey: "beetle_open"), let url = URL(string: link) { Links.open(url) }

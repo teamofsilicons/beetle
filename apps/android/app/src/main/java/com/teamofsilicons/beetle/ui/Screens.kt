@@ -24,6 +24,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -91,10 +92,12 @@ import com.teamofsilicons.beetle.call.Calls
 import com.teamofsilicons.beetle.call.Phase
 import com.teamofsilicons.beetle.call.isHere
 import com.teamofsilicons.beetle.call.onCallWords
+import com.teamofsilicons.beetle.call.words
 import com.teamofsilicons.beetle.R
 import com.teamofsilicons.beetle.RootModel
 import com.teamofsilicons.beetle.update.Updater
 import com.teamofsilicons.beetle.data.asksAnswer
+import com.teamofsilicons.beetle.data.GroupCall
 import com.teamofsilicons.beetle.data.Invitation
 import com.teamofsilicons.beetle.data.Lookup
 import com.teamofsilicons.beetle.data.PeopleFound
@@ -192,6 +195,19 @@ fun CallBar() {
         Text(ui.title, style = Type.label, modifier = Modifier.weight(1f).padding(horizontal = 10.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(clock ?: ui.words, style = Type.small, maxLines = 1)
         PhIcon(Ph.CaretRight, size = 14.dp, tint = Ui.secondary, modifier = Modifier.padding(start = 8.dp))
+    }
+}
+
+/** A call goes on in this group without the carbon: at the top of its chat, to come onto it. */
+@Composable
+fun CallGoingBar(call: GroupCall, onJoin: () -> Unit) {
+    Row(
+        Modifier.padding(horizontal = 14.dp, vertical = 4.dp).fillMaxWidth().clip(Shapes.container).background(Ui.green.tint).padding(start = 14.dp, top = 6.dp, bottom = 6.dp, end = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        PhIcon(if (call.video == true) Ph.VideoCamera else PhFill.Phone, size = 16.dp, tint = Ui.green.ink, fill = call.video != true)
+        Text(call.words, style = Type.label, modifier = Modifier.weight(1f).padding(horizontal = 10.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Button("Join", onJoin, look = Look.Secondary)
     }
 }
 
@@ -508,6 +524,7 @@ private fun StateDot(item: RailItem, modifier: Modifier) {
 fun ChatRow(item: RailItem, onLong: (() -> Unit)? = null, onClick: () -> Unit) {
     val pending by Beetle.drafts.pending.collectAsState()
     val draft = item.draftText(pending)
+    val going = if (item.isGroup) Beetle.calls.open.collectAsState().value.any { it.key == item.key } else false
     Row(
         Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClickLabel = if (onLong != null) "More" else null, onLongClick = onLong).padding(horizontal = 14.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -522,6 +539,7 @@ fun ChatRow(item: RailItem, onLong: (() -> Unit)? = null, onClick: () -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                     Text(item.title.ifBlank { item.id ?: "Chat" }, style = Type.label.copy(fontWeight = FontWeight(if (loud) 650 else 550)), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    if (going) PhIcon(PhFill.Phone, size = 14.dp, tint = Ui.green.ink, fill = true, modifier = Modifier.padding(start = 5.dp).semantics { contentDescription = "On a call" })
                     if (item.pin != null) PhIcon(Ph.PushPin, size = 14.dp, tint = Ui.soft, modifier = Modifier.padding(start = 5.dp).semantics { contentDescription = "Pinned" })
                     if (item.muted) PhIcon(Ph.BellSlash, size = 13.dp, tint = Ui.faint, modifier = Modifier.padding(start = 5.dp).semantics { contentDescription = "Muted" })
                 }
@@ -652,8 +670,6 @@ fun NewChatScreen(nav: Nav, group: Boolean = false) {
     val repo = Beetle.repo
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var q by remember { mutableStateOf("") }
-    var found by remember { mutableStateOf<List<Who>>(emptyList()) }
     val picked = remember { mutableStateListOf<Who>() }
     var name by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
@@ -661,19 +677,6 @@ fun NewChatScreen(nav: Nav, group: Boolean = false) {
     val me by repo.me.collectAsState()
     val mineSilicons = rail.items.filter { it.isSilicon }
 
-    LaunchedEffect(q) {
-        delay(200)
-        val v = q.trim()
-        val people = runCatching { Beetle.api.get("/api/people/search?q=${Api.enc(v)}").decode<PeopleFound>().items }.getOrDefault(emptyList())
-        val exact = if (Regex("^(c|si):[a-z0-9][a-z0-9_.-]{0,62}$").matches(v.lowercase())) runCatching { Beetle.api.get("/api/people/lookup?q=${Api.enc(v.lowercase())}").decode<Lookup>().account }.getOrNull() else null
-        found = (listOfNotNull(exact) + people).distinctBy { it.id }.filter { !it.me }
-    }
-
-    fun select(who: Who) {
-        toggle(picked, who)
-        if (q.isNotEmpty()) found = emptyList()
-        q = ""
-    }
     val body = newChatBody(picked, name, group)
     fun start() {
         if (body == null || busy) return
@@ -700,12 +703,61 @@ fun NewChatScreen(nav: Nav, group: Boolean = false) {
         TopBar(if (group) "New group" else "New chat", onBack = { nav.back() }) {
             Button(if (group) "Create" else "Start", { start() }, look = Look.Accent, enabled = body != null, busy = busy, modifier = Modifier.padding(end = 8.dp))
         }
+        PeoplePicker(
+            picked, Modifier.weight(1f), unfinished = true,
+            above = {
+                if (group || picked.size > 1) {
+                    Field(name, { name = it }, if (picked.size > 1) "Group name (optional)" else "Group name", icon = Ph.UsersThree)
+                    if (name.isNotBlank()) Text("People join when they accept.", style = Type.small)
+                    Spacer(Modifier.height(10.dp))
+                }
+            },
+            // Members have a Home here and make silicons; a guest talks to the ones they were invited to.
+            first = if (!group && me?.member == true) ({
+                Row(Modifier.fillMaxWidth().clickable { nav.go(Screen.NewSilicon(visit = System.nanoTime())) }.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(40.dp).clip(Shapes.avatar).background(Ui.muted), contentAlignment = Alignment.Center) { PhIcon(Ph.Plus, size = 18.dp, tint = Ui.soft) }
+                    Spacer(Modifier.width(12.dp))
+                    Text("New silicon", style = Type.label, modifier = Modifier.weight(1f))
+                    PhIcon(Ph.CaretRight, size = 16.dp, tint = Ui.faint)
+                }
+            }) else null,
+        )
+    }
+}
+
+/**
+ * Silicons and people to pick from, by name or id: for a new chat, and for a call that is on. [without]: not offered,
+ * by their ids. [most]: how many can be picked. [unfinished]: silicons that are still being made are in it too.
+ * [first]: before everybody else, while nothing is typed or picked.
+ */
+@Composable
+fun PeoplePicker(
+    picked: MutableList<Who>, modifier: Modifier = Modifier, without: Set<String> = emptySet(), most: Int = Int.MAX_VALUE, unfinished: Boolean = false,
+    above: @Composable ColumnScope.() -> Unit = {}, first: (@Composable () -> Unit)? = null,
+) {
+    val rail by Beetle.repo.rail.collectAsState()
+    var q by remember { mutableStateOf("") }
+    var found by remember { mutableStateOf<List<Who>>(emptyList()) }
+    LaunchedEffect(q) {
+        delay(200)
+        val v = q.trim()
+        val people = runCatching { Beetle.api.get("/api/people/search?q=${Api.enc(v)}").decode<PeopleFound>().items }.getOrDefault(emptyList())
+        val exact = if (Regex("^(c|si):[a-z0-9][a-z0-9_.-]{0,62}$").matches(v.lowercase())) runCatching { Beetle.api.get("/api/people/lookup?q=${Api.enc(v.lowercase())}").decode<Lookup>().account }.getOrNull() else null
+        found = (listOfNotNull(exact) + people).distinctBy { it.id }.filter { !it.me }
+    }
+    val silicons = rail.items.filter { it.isSilicon && (unfinished || !it.unfinished) && it.id !in without }
+    // (Not once more under those they know.)
+    val others = found.filter { w -> w.id !in without && (q.isNotBlank() || silicons.none { it.id == w.id }) }
+    fun select(who: Who) {
+        if (picked.size >= most && picked.none { it.id == who.id }) return
+        toggle(picked, who)
+        if (q.isNotEmpty()) found = emptyList()
+        q = ""
+    }
+
+    Column(modifier) {
         Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-            if (group || picked.size > 1) {
-                Field(name, { name = it }, if (picked.size > 1) "Group name (optional)" else "Group name", icon = Ph.UsersThree)
-                if (name.isNotBlank()) Text("People join when they accept.", style = Type.small)
-                Spacer(Modifier.height(10.dp))
-            }
+            above()
             Field(q, { q = it }, "Name or id (c:ana, si:scout)", icon = Ph.MagnifyingGlass, keyboard = KeyboardOptions(imeAction = ImeAction.Search), actions = KeyboardActions())
             if (picked.isNotEmpty()) {
                 Row(Modifier.padding(top = 10.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -721,21 +773,13 @@ fun NewChatScreen(nav: Nav, group: Boolean = false) {
             }
         }
         LazyColumn(Modifier.weight(1f).navigationBarsPadding()) {
-            // Members have a Home here and make silicons; a guest talks to the ones they were invited to.
-            if (!group && q.isBlank() && picked.isEmpty() && me?.member == true) item("new-silicon") {
-                Row(Modifier.fillMaxWidth().clickable { nav.go(Screen.NewSilicon(visit = System.nanoTime())) }.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(40.dp).clip(Shapes.avatar).background(Ui.muted), contentAlignment = Alignment.Center) { PhIcon(Ph.Plus, size = 18.dp, tint = Ui.soft) }
-                    Spacer(Modifier.width(12.dp))
-                    Text("New silicon", style = Type.label, modifier = Modifier.weight(1f))
-                    PhIcon(Ph.CaretRight, size = 16.dp, tint = Ui.faint)
-                }
-            }
-            if (q.isBlank() && mineSilicons.isNotEmpty()) {
+            if (first != null && q.isBlank() && picked.isEmpty()) item("first") { first() }
+            if (q.isBlank() && silicons.isNotEmpty()) {
                 item { SectionLabel("Your silicons", Modifier.padding(start = 14.dp)) }
-                items(mineSilicons, key = { "s-" + it.key }) { s -> PersonRow(s.who, picked.any { it.id == s.id }) { select(s.who) } }
+                items(silicons, key = { "s-" + it.key }) { s -> PersonRow(s.who, picked.any { it.id == s.id }) { select(s.who) } }
             }
-            if (found.isNotEmpty()) item { SectionLabel(if (q.isBlank()) "People you know" else "Found", Modifier.padding(start = 14.dp)) }
-            items(found, key = { "p-" + it.id }) { w -> PersonRow(w, picked.any { it.id == w.id }) { select(w) } }
+            if (others.isNotEmpty()) item { SectionLabel(if (q.isBlank()) "People you know" else "Found", Modifier.padding(start = 14.dp)) }
+            items(others, key = { "p-" + it.id }) { w -> PersonRow(w, picked.any { it.id == w.id }) { select(w) } }
         }
     }
 }

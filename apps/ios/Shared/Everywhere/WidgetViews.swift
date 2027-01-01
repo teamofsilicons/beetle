@@ -636,18 +636,15 @@ struct SiliconLiveTile: View {
     var plain = false
 
     var body: some View {
-        // By name, an icon is in the regular face only (the filled one holds just the app's own few).
         if let glyph = Ph.named(state.icon) {
             let tone = widgetTone(state.tone)
             let color = onDark ? SiliconLiveLook.color(state, onDark: true) : tone.ink
             if plain {
-                Text(verbatim: glyph).font(Font(Fonts.phosphor(size * 0.86))).foregroundColor(color)
-                    .frame(width: size, height: size).accessibilityHidden(true)
+                Glyph(glyph, size * 0.86).foregroundColor(color).frame(width: size, height: size)
             } else {
-                Text(verbatim: glyph).font(Font(Fonts.phosphor(size * 0.55))).foregroundColor(color)
+                Glyph(glyph, size * 0.55).foregroundColor(color)
                     .frame(width: size, height: size)
                     .background(onDark ? color.opacity(0.2) : tone.tint, in: Squircle(size * 0.27))
-                    .accessibilityHidden(true)
             }
         } else {
             WidgetFace(who: attributes.who, photo: WidgetFaces.cached(attributes.who), size: size)
@@ -760,7 +757,7 @@ struct SiliconLiveCompact: View {
         } else if let share = state.share {
             widgetText("\(Int((share * 100).rounded()))%", 13.5, 600, color)
         } else if state.ended {
-            Text(verbatim: Ph.check).font(Font(Fonts.phosphor(15))).foregroundColor(color)
+            Glyph(Ph.check, 15).foregroundColor(color)
         } else if Ph.named(state.icon) != nil {
             WidgetFace(who: attributes.who, photo: WidgetFaces.cached(attributes.who), size: 22)
         }

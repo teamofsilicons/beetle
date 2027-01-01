@@ -225,6 +225,15 @@ final class CallKitCenter: NSObject {
         provider.reportCall(with: uuid, updated: u)
     }
 
+    /// The call goes by another name: somebody was added to it, or left.
+    func named(_ uuid: UUID, _ name: String) {
+        names[uuid]?.name = name
+        guard carrying.contains(uuid) else { return }
+        let u = CXCallUpdate()
+        u.localizedCallerName = name
+        provider.reportCall(with: uuid, updated: u)
+    }
+
     /// The call this phone carries was answered.
     func connected(_ uuid: UUID) {
         guard carrying.contains(uuid), names[uuid] != nil else { return }        // an incoming call is connected by its answer

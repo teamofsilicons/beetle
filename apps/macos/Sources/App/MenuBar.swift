@@ -41,7 +41,7 @@ enum MenuBar {
         return i
     }
     private static func inWindow(_ run: @escaping @MainActor () -> Void) -> @MainActor () -> Void { { Windows.main(); run() } }
-    private static func beside(_ b: Beside) { withAnimation(.snappy(duration: 0.25)) { nav.beside = nav.beside == b ? nil : b } }
+    private static func beside(_ b: Beside) { withAnimation(Slide.animation) { nav.beside = nav.beside == b ? nil : b } }
 
     // ---------- the menus ----------
 
@@ -86,7 +86,7 @@ enum MenuBar {
             line,
             sub(menu("Spelling and Grammar", [
                 theirs("Show Spelling and Grammar", "showGuessPanel:", ":"), theirs("Check Document Now", "checkSpelling:", ";"), line,
-                theirs("Check Spelling While Typing", "toggleContinuousSpellChecking:"), theirs("Correct Spelling Automatically", "toggleAutomaticSpellingCorrection:"),
+                theirs("Check Spelling While Typing", "toggleContinuousSpellChecking:"),
             ])),
         ])
     }
@@ -94,7 +94,7 @@ enum MenuBar {
     private static func view() -> NSMenu {
         func look(_ title: String, _ v: String) -> NSMenuItem { MenuAction(title: title, checked: { Prefs.shared.appearance == v }) { Prefs.shared.appearance = v; Appearance.apply() } }
         return menu("View", [
-            MenuAction(title: "Hide Chats", key: "s", with: [.command, .control], name: { nav.sidebar ? "Hide Chats" : "Show Chats" }, on: { signedIn }) { withAnimation(.snappy(duration: 0.25)) { nav.sidebar.toggle() } },
+            MenuAction(title: "Hide Chats", key: "s", with: [.command, .control], name: { nav.sidebar ? "Hide Chats" : "Show Chats" }, on: { signedIn }) { withAnimation(Slide.animation) { nav.sidebar.toggle() } },
             line,
             MenuAction(title: "Chat Details", key: "i", on: { page != nil }) { beside(.info) },
             MenuAction(title: "Pinned Messages", key: "p", with: [.command, .option], on: { page != nil && repo.features.pins }) { beside(.pins) },
@@ -223,5 +223,10 @@ final class MenuAction: NSMenuItem, NSMenuItemValidation {
         return on()
     }
 
-    @objc private func fire() { let run = run; Task { @MainActor in run() } }
+    @objc private func fire() {
+        // With nothing to select, macOS gives ⌘A to the item for ⌘⇧A.
+        if keyEquivalentModifierMask.contains(.shift), let e = NSApp.currentEvent, e.type == .keyDown, !e.modifierFlags.contains(.shift) { return }
+        let run = run
+        Task { @MainActor in run() }
+    }
 }

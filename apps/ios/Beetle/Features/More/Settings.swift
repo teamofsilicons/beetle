@@ -8,6 +8,7 @@ struct SettingsScreen: View {
     @State private var ringHere = Beetle.calls.ringsHere
     @State private var signingOut = false
     @State private var confirmOut = false
+    @State private var storage = false
 
     private var host: String {
         Beetle.api.base.replacingOccurrences(of: "https://", with: "").replacingOccurrences(of: "http://", with: "")
@@ -49,6 +50,7 @@ struct SettingsScreen: View {
 
                 SectionLabel(Device.this)
                 Card {
+                    ListRow("Storage", icon: Ph.hardDrive, chevron: true, action: { storage = true })
                     ListRow("Notifications", detail: notifications ? "On for messages and calls" : "Off", icon: Ph.bell, trailing: {
                         Toggle("Notifications", isOn: Binding(get: { notifications }, set: { setNotifications($0) })).labelsHidden().tint(Ui.accent)
                     })
@@ -94,6 +96,10 @@ struct SettingsScreen: View {
         }
         .background(Ui.canvas)
         .navigationTitle("Settings")
+        .navigationDestination(isPresented: $storage) {
+            ScrollView { ChatStorage().padding(.horizontal,14).padding(.bottom,32) }
+                .background(Ui.canvas).navigationTitle("Storage")
+        }
         .navigationBarTitleDisplayMode(Beetle.nav.wide ? .inline : .large)
         .confirmationDialog("Sign out of Beetle on this \(Device.kind)?", isPresented: $confirmOut, titleVisibility: .visible) {
             Button("Sign out", role: .destructive) { signOut() }

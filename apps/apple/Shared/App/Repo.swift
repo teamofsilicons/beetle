@@ -33,6 +33,7 @@ final class Repo {
     /// This app's name for its feed, which Beetle uses to know which chat is on screen.
     let tab = Device.tag + UUID().uuidString.lowercased().prefix(8)
     @ObservationIgnored private var feed: Task<Void, Never>?
+    @ObservationIgnored private var feedID: UUID?
     @ObservationIgnored private var listeners: [UUID: AsyncStream<JSON>.Continuation] = [:]
     @ObservationIgnored private var onScreenCid: String?
     private(set) var focusedKey: String?
@@ -46,10 +47,13 @@ final class Repo {
     private var api: Api { Beetle.api }
     private var prefs: Prefs { Beetle.prefs }
 
-    init() {
-        // What was known last time shows at once; Beetle's answer replaces it a moment later.
+    init() { recall() }
+
+    /// What was known last time shows at once; Beetle's answer replaces it a moment later.
+    func recall() {
         if signIn != nil {
             if let j = prefs.string("me_cache").flatMap(JSON.parse) { me = Me(j) }
+            if let j = prefs.string("features_cache").flatMap(JSON.parse) { features = Features(j) }
             if let j = prefs.string("rail_cache").flatMap(JSON.parse) {
                 let r = Beetle.drafts.restoringPreviews(in: Rail(j))
                 items = r.items
@@ -77,7 +81,11 @@ final class Repo {
         Task { await loadInbox() }
         Task { await loadSilicons() }
         Task {
-            do { features = Features(try await api.get("/api/chat/features")); settled = true } catch {
+            do {
+                let j = try await api.get("/api/chat/features")
+                features = Features(j); settled = true
+                prefs.set(j.text, "features_cache")
+            } catch {
                 // A Beetle that has no such answer won't have one later either.
                 if let e = error as? ApiError, !e.offline, e.status < 500 { settled = true }
             }
@@ -90,6 +98,8 @@ final class Repo {
     /// `missed`: the feed was cut off and is back. What came meanwhile is told of, once, where no push does it.
     func loadRail(missed: Bool = false) async {
         guard let owner = signIn else { return }
+        if missed, feedID != nil { feedID = UUID() }
+        let connection = feedID
         railRead += 1
         let read = railRead
         do {
@@ -112,6 +122,8 @@ final class Repo {
                 let news = (missed || cutOff) && railLoaded ? RailItem.news(in: r.items, since: items) : []
                 setItems(r.items)
                 hidden = r.hidden
+                let id = cutOff || connection != feedID ? nil : connection
+                ChatWrites.send { await ChatBackfill.shared.list(r.items,r.hidden,for: owner.owner,feed: id) }
                 Beetle.notifier.sweep(items + hidden, asked: asked)
                 if !news.isEmpty { self.missed(news) }
                 prefs.set(Rail.cache(j).text, "rail_cache")
@@ -245,7 +257,7 @@ final class Repo {
             var disconnected = false
             for await ev in api.stream("/api/feed?tab=\(tab)&says=1") {
                 if Task.isCancelled || owner != signIn { break }
-                if ev.type == "_disconnected" { disconnected = true; cutOff = true }
+                if ev.type == "_disconnected" { disconnected = true; cutOff = true; feedID = nil }
                 if ev.type == "_open" && disconnected {
                     disconnected = false
                     ChatModel.resumeDrafts()
@@ -258,6 +270,7 @@ final class Repo {
     func stopFeed() {
         feed?.cancel()
         feed = nil
+        feedID = nil
         cutOff = false
         Beetle.here.closed()
     }
@@ -273,8 +286,20 @@ final class Repo {
     @ObservationIgnored private var cutOff = false
 
     private func onFeed(_ ev: JSON) async {
+        if let who = signIn?.owner, let key = ev.so("key") {
+            switch ev.type {
+            case "message" where ev["entry"].isObject:
+                ChatWrites.send { [feedID] in await ChatBackfill.shared.message(key,ev,owner: who,feed: feedID) }
+            case "message.gone":
+                ChatWrites.send { await ChatArchive.shared.event(key,ev,owner: who) }
+            case "rail.gone":
+                ChatWrites.send { await ChatBackfill.shared.removed(key); await ChatArchive.shared.heard(key,owner: who,forget: true) }
+            default: break
+            }
+        }
         switch ev.type {
         case "hello":
+            feedID = UUID()
             // Who is there first, then what they look at: a chat left open at an empty desk is not read.
             Beetle.here.opened()
             if onScreenCid != nil { tellFocus() }
@@ -292,8 +317,14 @@ final class Repo {
             railRevision += 1
             if ev["item"].isObject {
                 let next = RailItem(ev["item"])
+                let added = !items.contains { $0.key == next.key }
                 upsert(ev.b("stale") ? next.keepingPreview(of: item(next.key)) : next)
                 if !ev.b("stale") {
+                    if added, let who = signIn?.owner {
+                        ChatWrites.send { [items,hidden,feedID] in
+                            await ChatBackfill.shared.list(items,hidden,for: who,feed: feedID)
+                        }
+                    }
                     ChatModel.refreshDrafts(in: [next])
                     if next.unread == 0 { Beetle.notifier.clearChat(next.key) }
                 }
@@ -356,7 +387,14 @@ final class Repo {
 
     /// "Decline": the chat leaves the list, and does not list itself again.
     func remove(chat key: String) async throws {
+        let who = signIn?.owner
         try await api.request("DELETE", "/api/rail/\(key.enc)", .of([:]))
+        if let who {
+            ChatWrites.send {
+                await ChatBackfill.shared.removed(key)
+                await ChatArchive.shared.heard(key, owner: who, forget: true)
+            }
+        }
         withAnimation(.snappy(duration: 0.3)) { items.removeAll { $0.key == key } }
     }
 
@@ -552,6 +590,7 @@ final class Repo {
     func forget() {
         stopFeed()
         Beetle.store.clear()
+        if let who = signIn?.owner { ChatCache.signOut(who) }
         signIn = nil
         asked = false
         settled = false
@@ -576,6 +615,5 @@ final class Repo {
         // Now, not when it is noticed: somebody else may be signed in a moment later.
         ChatModel.forgetAll()
         ChatFiles.clearCache()
-        Pictures.shared.clear()
     }
 }

@@ -6,7 +6,7 @@ public sealed class ChatView : Grid, IThread
     public Core.Chat Chat { get; }
     public Thread_ Thread { get; }
     public Composer Composer { get; }
-    private readonly Border _head = new(), _pinned = new(), _banners = new(), _foot = new(), _side = new(), _custom = new(), _drop, _middle = new();
+    private readonly Border _head = new(), _going = new(), _pinned = new(), _banners = new(), _foot = new(), _side = new(), _custom = new(), _drop, _middle = new();
     private readonly HashSet<string> _picks = [];
     private string? _open;
     private int _wide;
@@ -22,7 +22,7 @@ public sealed class ChatView : Grid, IThread
         Thread = new Thread_(this);
         Composer = new Composer(this);
         _drop = Round(Col(8, Icon("paperclip", 30, Skin.Accent), Text("Drop to attach", 17, Skin.Accent, FontWeights.SemiBold)).At(HorizontalAlignment.Center, VerticalAlignment.Center), Skin.B(0xF4F7FF, 0.95), 20, null, Skin.Accent).With(b => { b.Margin = new(14); b.IsHitTestVisible = false; b.Visibility = Visibility.Collapsed; });
-        var talk = Col(0, _head, _pinned, _banners, _middle.Grow(), _foot);
+        var talk = Col(0, _head, _going, _pinned, _banners, _middle.Grow(), _foot);
         ColumnDefinitions.Add(new());
         ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         ColumnDefinitions.Add(new() { Width = GridLength.Auto });
@@ -33,6 +33,8 @@ public sealed class ChatView : Grid, IThread
         Head();
         Foot();
         Custom();
+        Going();
+        Here.Calls.Changed += Going;
         chat.Changed += OnChat;
         chat.Arrived += Came;
         chat.Ran += Ran;
@@ -76,7 +78,7 @@ public sealed class ChatView : Grid, IThread
 
     public void Start() { Chat.Start(); Films(); Thread.Refresh(); this.Later(Composer.Focus_, DispatcherPriority.ContextIdle); }
     private void Came(Entry _) => Thread.Arrived();
-    public void Close() { Chat.Changed -= OnChat; Chat.Arrived -= Came; Chat.Ran -= Ran; Chat.Interface.Said -= Say.Line_; Here.Repo.DoingChanged -= Does; _panel?.Sheet.Close(); Composer.Close(); Chat.Stop(); Player.Stop(); }
+    public void Close() { Here.Calls.Changed -= Going; Chat.Changed -= OnChat; Chat.Arrived -= Came; Chat.Ran -= Ran; Chat.Interface.Said -= Say.Line_; Here.Repo.DoingChanged -= Does; _panel?.Sheet.Close(); Composer.Close(); Chat.Stop(); Player.Stop(); }
 
     private void Over(object s, DragEventArgs e)
     {
@@ -199,6 +201,16 @@ public sealed class ChatView : Grid, IThread
     }
 
     public void Call(bool video = false) { var c = Chat; if (c.Cid is { } || c.Silicon) Here.Calls.Place(c.Key, c.Title, c.Who, c.Group, video); }
+
+    // A call that goes on in this group without them, while they are on none.
+    private GroupCall? _goes;
+    private void Going()
+    {
+        var c = Here.Calls.Busy ? null : Here.Calls.Going(Chat.Key);
+        if (c?.Words() == _goes?.Words() && c?.RingId == _goes?.RingId && c?.Video == _goes?.Video) return;
+        _goes = c;
+        _going.Child = c is null ? null : GoingStrip.Make(c, () => Call());
+    }
 
     // Whether there is a person here to see, or a silicon that can, and a Ring that has video.
     private bool _films;

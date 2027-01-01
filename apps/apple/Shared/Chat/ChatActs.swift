@@ -121,7 +121,8 @@ enum ChatActs {
     static func acts(for e: Entry, dm: Bool, pins: Bool = false) -> [ChatAct] {
         guard e.bubbly else { return [] }
         var out: [ChatAct] = [.reply]
-        if !copyable(e).isEmpty { out.append(.copy) }
+        // (Asked of every message each time the thread is drawn: whether there are words, not what they are.)
+        if !e.text.isBlank { out.append(.copy) }
         if held(e, dm: dm) { out.append(.forward) }
         if held(e, dm: dm) && e.mine && !e.text.isBlank { out.append(.edit) }
         // Anyone in the chat pins, for everyone in it.

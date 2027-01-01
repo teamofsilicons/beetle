@@ -630,10 +630,17 @@ struct Features: Hashable, Sendable {
     var search = false
     var contacts = false
     var stickers = false
+    /// What can be done on a call that is on: adding people, taking them off it again, joining one that goes on in a
+    /// group, and showing this device's screen.
+    var addToCall = false
+    var removeFromCall = false
+    var joinCall = false
+    var shareScreen = false
 
     init() {}
     init(_ j: JSON) {
         pins = j.b("pins"); shared = j.b("shared"); search = j.b("search"); contacts = j.b("contacts"); stickers = j.b("stickers")
+        addToCall = j.b("addToCall"); removeFromCall = j.b("removeFromCall"); joinCall = j.b("joinCall"); shareScreen = j.b("shareScreen")
         dm = j.b("dm"); gifs = j.b("gifs"); transcripts = j.b("transcripts"); people = j.b("people")
         maxBytes = j.io("maxBytes") ?? 25 * 1024 * 1024
     }
@@ -794,7 +801,12 @@ struct RingParticipant: Hashable, Sendable {
     var representative: JSON = .null
     /// Who they are in the call's room, which is how a camera there is told to be theirs.
     var media: String?
-    init(_ j: JSON) { account = RingAccount(j["account"]); state = j.s("state"); representative = j["representative"]; media = j.so("media_identity")?.nilIfBlank }
+    /// Somebody else took them off it.
+    var removed = false
+    init(_ j: JSON) {
+        account = RingAccount(j["account"]); state = j.s("state"); representative = j["representative"]
+        media = j.so("media_identity")?.nilIfBlank; removed = j.b("removed")
+    }
 }
 
 struct RingInvitation: Hashable, Sendable {
@@ -843,9 +855,10 @@ struct RingCall: Hashable, Sendable {
     }
 
     /// The silicons on it, and those it still rings: they see a camera from the moment they pick up, so that is said before.
-    func silicons(on there: [Who]) -> [Who] {
+    /// `asking`: those about to be rung.
+    func silicons(on there: [Who], asking: [Who] = []) -> [Who] {
         var seen: Set<String> = []
-        return (there + rung).filter { $0.isSilicon && seen.insert($0.uuid ?? $0.id).inserted }
+        return (there + rung + asking).filter { $0.isSilicon && seen.insert($0.id.nilIfBlank ?? $0.uuid ?? "").inserted }
     }
 
     private var rung: [Who] { invitations.filter { $0.state == "ringing" }.compactMap(\.to?.who) }
@@ -865,14 +878,6 @@ struct PlacedCall: Sendable {
         call = RingCall(j["call"]); invitation = j.opt("invitation", RingInvitation.init)
         media = j.opt("media", MediaGrant.init); notRung = j.list("notRung", Who.init); handoff = j.opt("handoff", CallHandoff.init)
     }
-}
-
-struct TranscriptEntry: Hashable, Sendable {
-    var seq = 0
-    var kind = ""
-    var text = ""
-    var actor: RingAccount?
-    init(_ j: JSON) { seq = j.i("seq"); kind = j.s("kind"); text = j.s("text"); actor = j.opt("actor", RingAccount.init) }
 }
 
 /// A call ringing this carbon, as Beetle's feed says it (server/ringing.js).

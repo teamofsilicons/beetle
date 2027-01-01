@@ -626,7 +626,7 @@ private struct StandardInput: View {
                     let lines = Int(p.num("lines", 1, 8) ?? 1)
                     TextField(p.j.so("placeholder") ?? "", text: $text, axis: lines > 1 ? .vertical : .horizontal)
                         .font(Txt.body.font).foregroundStyle(Ui.ink).lineLimit(lines...max(lines, 8))
-                        .textFieldStyle(.plain).numbers(kind == "number")
+                        .textFieldStyle(.plain).numbers(kind == "number").autocorrectionDisabled()
                         .submitLabel(p.j.so("button") == nil ? .done : .send)
                         .focused($focused).onSubmit { p.j.so("button") == nil ? keep() : hand() }
                         .padding(.horizontal, 12).padding(.vertical, 6).frame(minHeight: Fit.control).background(Ui.muted, in: Shapes.control)
@@ -693,7 +693,7 @@ private struct StandardList: View {
             if let add = p.j.so("add") {
                 HStack(spacing: 10) {
                     PhIcon(Ph.plus, size: Fit.plus, tint: color)
-                    TextField(add, text: $text).textFieldStyle(.plain).font(Txt.body.font).foregroundStyle(Ui.ink).submitLabel(.done).focused($writing).onSubmit(enter)
+                    TextField(add, text: $text).textFieldStyle(.plain).autocorrectionDisabled().font(Txt.body.font).foregroundStyle(Ui.ink).submitLabel(.done).focused($writing).onSubmit(enter)
                     if !text.isBlank { Button("Add", action: enter).buttonStyle(PlainPress()).font(Txt.label.font).foregroundStyle(color) }
                 }
                 .frame(minHeight: Fit.row)

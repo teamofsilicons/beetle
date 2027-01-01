@@ -24,13 +24,47 @@ enum When {
     private static var day: DateFormatter { formatter("day") { $0.setLocalizedDateFormatFromTemplate("EEE") } }
     private static var date: DateFormatter { formatter("date") { $0.setLocalizedDateFormatFromTemplate("d MMM") } }
     private static var longDate: DateFormatter { formatter("long") { $0.setLocalizedDateFormatFromTemplate("EEEE d MMMM") } }
+    private static var dateFar: DateFormatter { formatter("dateFar") { $0.setLocalizedDateFormatFromTemplate("d MMM yyyy") } }
+    private static var longFar: DateFormatter { formatter("longFar") { $0.setLocalizedDateFormatFromTemplate("EEEE d MMMM yyyy") } }
+    /// So long ago that a day and a month could be taken for the coming ones: then the year is said too.
+    private static func far(_ t: Date) -> Bool { abs(t.timeIntervalSinceNow) > 300 * 86_400 }
     private static var exactly: DateFormatter { formatter("exact") { $0.dateStyle = .medium; $0.timeStyle = .short } }
     private static var toTheSecond: DateFormatter { formatter("second") { $0.dateStyle = .medium; $0.timeStyle = .medium } }
 
     static func parse(_ iso: String?) -> Date? {
         guard let iso, !iso.isEmpty else { return nil }
+        if let d = quick(iso) { return d }
         lock.lock(); defer { lock.unlock() }
         return isoFraction.date(from: iso) ?? isoPlain.date(from: iso)
+    }
+
+    /// "2027-01-01T07:38:23.120Z", as Beetle writes every time, read straight from its digits: a thread asks for the
+    /// time of each of its messages whenever it is drawn, and the system's formatter takes a hundred times as long.
+    /// Nil for anything written another way, which is the formatter's to read.
+    private static func quick(_ iso: String) -> Date? {
+        var s = iso
+        return s.withUTF8 { b -> Date? in
+            guard b.count == 20 || b.count == 24, b[4] == 45, b[7] == 45, b[10] == 84, b[13] == 58, b[16] == 58, b[b.count - 1] == 90 else { return nil }
+            var bad = false
+            func n(_ from: Int, _ count: Int) -> Int {
+                var v = 0
+                for i in from..<(from + count) { let d = Int(b[i]) - 48; if d < 0 || d > 9 { bad = true }; v = v * 10 + d }
+                return v
+            }
+            let y = n(0, 4), m = n(5, 2), d = n(8, 2), h = n(11, 2), min = n(14, 2), sec = n(17, 2)
+            var ms = 0
+            if b.count == 24 { guard b[19] == 46 else { return nil }; ms = n(20, 3) }
+            guard !bad, y >= 1970, (1...12).contains(m), (1...28).contains(d) || (d > 28 && d <= days(y, m)), h < 24, min < 60, sec < 60 else { return nil }
+            // Days since 1970, by the months counted from March.
+            let yy = m > 2 ? y : y - 1, era = yy / 400, of = yy - era * 400
+            let day = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1
+            let all = era * 146_097 + of * 365 + of / 4 - of / 100 + day - 719_468
+            return Date(timeIntervalSince1970: Double(all * 86_400 + h * 3600 + min * 60 + sec) + Double(ms) / 1000)
+        }
+    }
+
+    private static func days(_ y: Int, _ m: Int) -> Int {
+        m == 2 ? (y % 4 == 0 && (y % 100 != 0 || y % 400 == 0) ? 29 : 28) : [4, 6, 9, 11].contains(m) ? 30 : 31
     }
 
     static func iso(_ date: Date = Date()) -> String {
@@ -43,7 +77,7 @@ enum When {
         let cal = Calendar.current
         if cal.isDateInToday(t) { return time.string(from: t) }
         if let week = cal.date(byAdding: .day, value: -6, to: cal.startOfDay(for: Date())), t > week { return day.string(from: t) }
-        return date.string(from: t)
+        return (far(t) ? dateFar : date).string(from: t)
     }
 
     /// The day and the time, as a message's Info says them.
@@ -68,11 +102,11 @@ enum When {
         let cal = Calendar.current
         if cal.isDateInToday(t) { return "Today" }
         if cal.isDateInYesterday(t) { return "Yesterday" }
-        return longDate.string(from: t)
+        return (far(t) ? longFar : longDate).string(from: t)
     }
 
     static func sameDay(_ a: String?, _ b: String?) -> Bool {
-        guard let x = parse(a), let y = parse(b) else { return false }
+        guard let x = parse(a), let y = parse(b), abs(x.timeIntervalSince(y)) < 90_000 else { return false }
         return Calendar.current.isDate(x, inSameDayAs: y)
     }
 

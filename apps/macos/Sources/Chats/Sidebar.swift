@@ -43,7 +43,10 @@ struct Sidebar: View {
         VStack(spacing: 0) {
             top
             VStack(spacing: 8) {
-                search
+                HStack(spacing: 6) {
+                    search
+                    if searching || !q.isEmpty || found.said.choosing { SpanMenu(find: found.said) }
+                }
                 filters
             }
             .padding(.horizontal, 12).padding(.bottom, 6)
@@ -57,7 +60,7 @@ struct Sidebar: View {
                         Ui.border.frame(height: 1).padding(.horizontal, 10).padding(.vertical, 5)
                     }
                     rows(shown.filter { $0.pin == nil })
-                    if !words.isEmpty { SidebarFound(finds: found, q: words) { q = ""; searching = false } }
+                    if !words.isEmpty { SidebarFound(finds: found, done: close) }
                     nothing(shown)
                 }
                 .padding(.horizontal, 8).padding(.bottom, 10)
@@ -66,8 +69,10 @@ struct Sidebar: View {
             foot
         }
         .background(Ui.canvas)
+        .overlay(alignment: .trailing) { Ui.border.frame(width: 1) }
         .onChange(of: shown.map(\.key), initial: true) { _, keys in Self.order = keys }
         .onChange(of: nav.searching) { searching = true }
+        .onChange(of: searching || !q.isEmpty || found.said.choosing) { _, on in if !on { found.said.close() } }
         .task(id: words) { await found.look(words) }
     }
 
@@ -98,16 +103,18 @@ struct Sidebar: View {
         .background(WindowDrag())
     }
 
+    private func close() { q = ""; searching = false; found.said.close() }
+
     private var search: some View {
         HStack(spacing: 7) {
             PhIcon(Ph.magnifyingGlass, size: 15, tint: Ui.textMuted)
             TextField("", text: $q, prompt: Text("Search").foregroundStyle(Ui.textMuted))
                 .textFieldStyle(.plain).type(Txt.body)
                 .focused($searching)
-                .onSubmit { if let first = shown.first { nav.open(first); q = ""; searching = false } }
-                .onExitCommand { q = ""; searching = false }
+                .onSubmit { if let first = shown.first { nav.open(first); close() } }
+                .onExitCommand(perform: close)
             if !q.isEmpty || searching {
-                Button { q = ""; searching = false } label: { PhIcon(Ph.x, size: 12, tint: Ui.textMuted).frame(width: 18, height: 18) }
+                Button(action: close) { PhIcon(Ph.x, size: 12, tint: Ui.textMuted).frame(width: 18, height: 18) }
                     .buttonStyle(RoundPress()).accessibilityLabel("Close search")
             }
         }
@@ -166,7 +173,7 @@ struct Sidebar: View {
 
     private func rows(_ items: [RailItem]) -> some View {
         ForEach(items) { item in
-            ChatRow(item: item, draft: repo.draftPreview(for: item), on: nav.page?.chatKey == item.key) { nav.open(item) }
+            SidebarRow(item: item)
                 .contextMenu { ChatMenu(item: item) }
                 .opacity(dragging == item.key ? 0.4 : 1)
                 .onDrag {
@@ -371,11 +378,26 @@ private struct Breathing: NSViewRepresentable {
     }
 }
 
-struct ChatRow: View {
+/// A chat in the list. Only it looks at what is being written there and at whether it is the one open, so a letter
+/// typed or another chat opened draws the rows it is about, not the list.
+private struct SidebarRow: View {
+    var item: RailItem
+
+    var body: some View {
+        let item = item
+        ChatRow(item: item, draft: Beetle.repo.draftPreview(for: item), on: Beetle.nav.page?.chatKey == item.key, atOnce: true) { Beetle.nav.open(item) }.equatable()
+            .onHover { ChatDeck.near($0 ? item.key : nil) }
+    }
+}
+
+struct ChatRow: View, Equatable {
     var item: RailItem
     var draft: String?
     var on = false
+    var atOnce = false
     var action: () -> Void
+
+    nonisolated static func == (a: ChatRow, b: ChatRow) -> Bool { a.item == b.item && a.draft == b.draft && a.on == b.on && a.atOnce == b.atOnce }
 
     private var words: String {
         if let draft { return draft }
@@ -388,9 +410,9 @@ struct ChatRow: View {
 
     var body: some View {
         Button(action: action) { row }
-            .buttonStyle(RowPress(radius: 11))
+            .buttonStyle(RowPress(radius: 11, pressed: atOnce ? action : nil))
             .background(on ? Ui.accentSubtle : .clear, in: Squircle(11))
-            .accessibilityLabel("\(item.name)\(item.pin != nil ? ", pinned" : "")\(item.request ? ", new" : "")\(item.muted ? ", muted" : ""). \(draft != nil ? "Draft. " : "")\(words)\(item.unread > 0 ? ". \(item.unread) unread" : "")")
+            .accessibilityLabel("\(item.name)\(item.isGroup && Beetle.calls.going(item.key) != nil ? ", on a call" : "")\(item.pin != nil ? ", pinned" : "")\(item.request ? ", new" : "")\(item.muted ? ", muted" : ""). \(draft != nil ? "Draft. " : "")\(words)\(item.unread > 0 ? ". \(item.unread) unread" : "")")
             .accessibilityAddTraits(on ? .isSelected : [])
             .modifier(DoesNow(state: item.state, handle: item.isSilicon ? item.handle : nil))
     }
@@ -404,6 +426,7 @@ struct ChatRow: View {
             VStack(alignment: .leading, spacing: 1) {
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
                     Text(item.name).type(Txt.label.weight(item.unread > 0 ? 650 : 550)).lineLimit(1)
+                    if item.isGroup { CallGoingMark(key: item.key, size: 12) }
                     if item.pin != nil { PhIcon(Ph.pushPin, size: 11, tint: Ui.faint) }
                     if item.muted { PhIcon(Ph.bellSlash, size: 11, tint: Ui.faint) }
                     Spacer(minLength: 4)
@@ -453,37 +476,31 @@ private struct InvitationRow: View {
 @MainActor @Observable
 final class SidebarFinds {
     private(set) var people: [Who] = []
-    private(set) var messages = FoundPage()
-    private(set) var busy = false
-    var nothing: Bool { !busy && people.isEmpty && messages.items.isEmpty }
+    private var asking = false
+    let said = SearchFind(path: SearchFind.everywhere)
+    var nothing: Bool { !asking && !said.busy && people.isEmpty && said.page?.items.isEmpty != false }
 
     func look(_ q: String) async {
-        guard q.count > 1 else { people = []; messages = FoundPage(); busy = false; return }
-        busy = true
-        try? await Task.sleep(nanoseconds: 220_000_000)
-        if Task.isCancelled { return }
-        let repo = Beetle.repo
-        async let who: JSON? = repo.railDM ? try? await Beetle.api.get("/api/people/search?q=\(q.enc)") : nil
-        async let said: JSON? = repo.features.search ? try? await Beetle.api.get(FindPaths.everywhere(q)) : nil
-        let (a, b) = await (who, said)
-        if Task.isCancelled { return }
-        let have = Set(repo.items.compactMap(\.accountId))
-        people = a?.list("items", Who.init).filter { !$0.me && !have.contains($0.id) } ?? []
-        messages = b.map(FoundPage.init) ?? FoundPage()
-        busy = false
+        async let words: Void = said.look(q)
+        await who(q)
+        await words
     }
 
-    func more(_ q: String) async {
-        guard let older = messages.older, !busy else { return }
-        busy = true
-        if let j = try? await Beetle.api.get(FindPaths.everywhere(q, before: older)) { messages = messages.adding(FoundPage(j)) }
-        busy = false
+    private func who(_ q: String) async {
+        guard q.count > 1, Beetle.repo.railDM else { people = []; asking = false; return }
+        asking = true
+        try? await Task.sleep(nanoseconds: 220_000_000)
+        if Task.isCancelled { return }
+        let got = try? await Beetle.api.get("/api/people/search?q=\(q.enc)")
+        if Task.isCancelled { return }
+        let have = Set(Beetle.repo.items.compactMap(\.accountId))
+        people = got?.list("items", Who.init).filter { !$0.me && !have.contains($0.id) } ?? []
+        asking = false
     }
 }
 
 private struct SidebarFound: View {
     var finds: SidebarFinds
-    var q: String
     var done: () -> Void
 
     var body: some View {
@@ -504,18 +521,16 @@ private struct SidebarFound: View {
                 .buttonStyle(RowPress(radius: 11))
             }
         }
-        if !finds.messages.items.isEmpty {
+        if let page = finds.said.page, !page.items.isEmpty {
             head("Messages")
-            ForEach(finds.messages.items) { f in
-                Button {
-                    ChatModel.of(f.key).goal = ChatGoal(id: f.entry.id, entry: f.entry)
-                    Beetle.nav.openChat(f.key)
-                } label: { FoundLine(title: f.title, entry: f.entry, q: q).padding(.horizontal, 10).padding(.vertical, 6) }
-                    .buttonStyle(RowPress(radius: 11))
+            ForEach(page.items) { f in
+                Button { Beetle.nav.openChat(f.key, at: f.entry) } label: {
+                    FoundLine(title: Beetle.repo.item(f.key)?.title ?? f.title, at: f.entry.at, line: f.line).padding(.horizontal, 10).padding(.vertical, 6)
+                }
+                .buttonStyle(RowPress(radius: 11))
             }
-            if finds.messages.older != nil { Btn("Show more", look: .ghost, busy: finds.busy) { Task { await finds.more(q) } }.padding(.top, 4) }
-        }
-        if finds.busy && finds.messages.items.isEmpty { Dots().padding(.top, 18) }
+            if page.older != nil { Btn("Show more", look: .ghost, busy: finds.said.busy) { Task { await finds.said.more() } }.padding(.top, 4) }
+        } else if finds.said.busy { Dots().padding(.top, 18) }
     }
 
     private func head(_ t: String) -> some View {
@@ -526,31 +541,18 @@ private struct SidebarFound: View {
 /// A message among those found: where, when, and the words around what was looked for.
 struct FoundLine: View {
     var title: String
-    var entry: Entry
-    var q: String
+    var at: String?
+    var line: FoundWords
 
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
             HStack {
                 Text(title).type(Txt.label).lineLimit(1)
                 Spacer(minLength: 6)
-                Text(When.short(entry.at)).type(Txt.tiny).fixedSize()
+                Text(When.short(at)).type(Txt.tiny).fixedSize()
             }
-            Text(Self.marked(entry.text.isBlank ? entry.label : entry.text, q)).type(Txt.small).lineLimit(2).multilineTextAlignment(.leading)
+            Text(ChatFound.marked(line) { $0[$1].foregroundColor = Ui.ink; $0[$1].backgroundColor = Ui.amber.tint }).type(Txt.small).lineLimit(2).multilineTextAlignment(.leading)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    static func marked(_ text: String, _ q: String) -> AttributedString {
-        let flat = text.replacingOccurrences(of: "\n", with: " ")
-        guard let at = flat.range(of: q, options: [.caseInsensitive, .diacriticInsensitive]) else { return AttributedString(String(flat.prefix(160))) }
-        let from = flat.index(at.lowerBound, offsetBy: -40, limitedBy: flat.startIndex) ?? flat.startIndex
-        var out = AttributedString((from > flat.startIndex ? "…" : "") + String(flat[from..<at.lowerBound]))
-        var hit = AttributedString(String(flat[at]))
-        hit.foregroundColor = Ui.ink
-        hit.backgroundColor = Ui.amber.tint
-        out += hit
-        out += AttributedString(String(flat[at.upperBound...].prefix(140)))
-        return out
     }
 }

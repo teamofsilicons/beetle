@@ -56,7 +56,9 @@ public class ComposerTests
         using var hub = new Hub(new Places(Pc.One.Folder("box-" + Guid.NewGuid().ToString("N")[..6])), new DpapiSeal(), "http://127.0.0.1:9", "test", house);
         hub.Session.Save(new SignIn("http://127.0.0.1:9", "sid-1", "c:ana"));
         var was = Here.Hub;
+        var calls = Here.Calls;
         Here.Hub = hub;
+        Here.Calls = new Calls(hub, new CallAudio());
         var chat = hub.Chats.Of("s:scout");
         var view = new ChatView(chat);
         var w = new Window { Width = 700, Height = 700, Title = "beetle-test", Background = Skin.Canvas, FontFamily = Skin.Font, FontSize = 15, UseLayoutRounding = true, Content = view };
@@ -67,7 +69,7 @@ public class ComposerTests
             w.UpdateLayout();
             await what(new Around(house, chat, view, Make.Under(w).OfType<Box>().First(b => AutomationProperties.GetAutomationId(b) == "composer"), w));
         }
-        finally { view.Close(); w.Close(); Here.Hub = was; }
+        finally { view.Close(); w.Close(); (Here.Hub, Here.Calls) = (was, calls); }
     }).Task.Unwrap().Wait(TimeSpan.FromSeconds(60)), "It did not end.");
 
     /// <summary>The rows of the picture in which the left half of the first letter has ink: what comes next may reach into the right one.</summary>

@@ -181,7 +181,7 @@ extension Text {
     init(_ s: String, _ style: TypeStyle) { self = Text(verbatim: s).font(style.font).foregroundColor(style.color).tracking(style.tracking * style.size) }
 }
 
-/// A Phosphor icon: a character of the icon font (see `Ph`).
+/// An icon, by its name in `Ph`: the system's own drawing of it (see `Symbols`).
 struct PhIcon: View {
     var icon: String
     var size: CGFloat = 20
@@ -193,11 +193,7 @@ struct PhIcon: View {
     }
 
     var body: some View {
-        Text(verbatim: icon)
-            .font(Font(Fonts.phosphor(size, fill: fill, for: icon)))
-            .foregroundStyle(tint)
-            .frame(width: size, height: size)
-            .accessibilityHidden(true)
+        Glyph(icon, size, fill: fill).foregroundStyle(tint)
     }
 }
 

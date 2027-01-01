@@ -1,12 +1,21 @@
 package com.teamofsilicons.beetle.ui
 
+import android.text.InputType
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
+import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.InterceptPlatformTextInput
+import androidx.compose.ui.platform.PlatformTextInputInterceptor
+import androidx.compose.ui.platform.PlatformTextInputMethodRequest
 import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
@@ -18,7 +27,6 @@ import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import com.teamofsilicons.beetle.R
 
 /**
@@ -136,7 +144,29 @@ fun BeetleTheme(content: @Composable () -> Unit) {
     MaterialTheme(colorScheme = scheme, typography = type) {
         CompositionLocalProvider(
             LocalTextSelectionColors provides TextSelectionColors(handleColor = Ui.accent, backgroundColor = Ui.accent.copy(alpha = 0.25f)),
-            content = content,
-        )
+        ) { AsTyped(content) }
     }
+}
+
+/** Words stay as they were typed, in every box: the keyboard offers words, and changes none by itself. */
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+private fun AsTyped(content: @Composable () -> Unit) {
+    val asTyped = remember {
+        PlatformTextInputInterceptor { request, next ->
+            next.startInputMethod(object : PlatformTextInputMethodRequest {
+                override fun createInputConnection(outAttributes: EditorInfo): InputConnection =
+                    request.createInputConnection(outAttributes).also { outAttributes.inputType = typedAs(outAttributes.inputType) }
+            })
+        }
+    }
+    InterceptPlatformTextInput(asTyped, content)
+}
+
+/** A box of plain words as a keyboard is told of it: as on a page that asks for no correcting. Without that,
+ *  Android's own keyboards correct a box of several lines whatever it says. */
+internal fun typedAs(type: Int): Int {
+    if (type and InputType.TYPE_MASK_CLASS != InputType.TYPE_CLASS_TEXT) return type
+    val t = type and InputType.TYPE_TEXT_FLAG_AUTO_CORRECT.inv()
+    return if (t and InputType.TYPE_MASK_VARIATION == InputType.TYPE_TEXT_VARIATION_NORMAL) t or InputType.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT else t
 }

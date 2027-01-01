@@ -3,6 +3,7 @@ package com.teamofsilicons.beetle.call
 import android.Manifest
 import android.app.Application
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
 import com.teamofsilicons.beetle.Beetle
@@ -19,7 +20,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.ceil
 import kotlin.math.min
 
-/** What stood in the camera's way, in one line. The call goes on with sound. */
+/** What stood in the camera's way, or the screen's, in one line. The call goes on with sound. */
 enum class Trouble(val words: String) {
     Denied("Beetle can’t use your camera."),
     None("No camera was found."),
@@ -27,9 +28,10 @@ enum class Trouble(val words: String) {
     Unplugged("Your camera was unplugged."),
     Stopped("Your camera stopped."),
     Failed("Your camera could not be started."),
+    NotShared("Your screen could not be shared."),
 }
 
-/** Somebody else on the call, with their camera while it is on. */
+/** Somebody else on the call, with their camera while it is on, or their screen while they show it. */
 data class Seen(val key: String, val who: Who, val feed: Feed? = null, val speaking: Boolean = false)
 
 /** What there is to see on the call, and what the camera button does. */
@@ -47,19 +49,29 @@ data class Sight(
     val silicons: List<String> = emptyList(),
     /** They can see this carbon while the camera here is on, as the newest grant says. */
     val sees: Boolean = false,
+    /** This phone's screen is shown, in the camera's place: there is one picture of each person. */
+    val sharing: Boolean = false,
+    /** The button for it is there. */
+    val shares: Boolean = false,
 ) {
-    /** Somebody else's camera is on: they fill the screen. */
+    /** Somebody else's camera is on, or their screen: they fill the screen. */
     val staged: Boolean get() = people.any { it.feed != null }
     val any: Boolean get() = staged || own != null
     /** "Scout can see your video", or that it can't: from the moment a camera comes on, whoever's. */
     val watched: String?
-        get() = silicons.takeIf { it.isNotEmpty() && (any || wanted) }?.let { "${Calls.namesOf(it)} ${if (sees) "can" else "can’t"} see your video" }
+        get() = silicons.takeIf { it.isNotEmpty() && (any || wanted) && !sharing }?.let { "${Calls.namesOf(it)} ${if (sees) "can" else "can’t"} see your video" }
+    /** What is said of this phone's screen while it is shown, and of the silicons on the call. */
+    val shown: String?
+        get() = if (!sharing) null else "You’re sharing your screen" + if (silicons.isEmpty()) "" else ". ${Calls.namesOf(silicons)} ${if (sees) "can" else "can’t"} see it"
+    /** Somebody else shows their screen. */
+    val shower: Seen? get() = people.firstOrNull { it.feed?.screen == true }
 }
 
 /**
  * The camera on a call. It never comes on by itself: only the carbon's own press, a video call they
  * placed or answered with video, or a call moved here with its camera on. It waits for the voice, and
- * pauses while the call is not on the screen, on hold, or taking a message.
+ * pauses while the call is not on the screen, on hold, or taking a message. The phone's screen goes in its
+ * place ([share]), and stays while they are in other apps: that is what it is for.
  */
 class CallCamera(private val app: Application, private val scope: CoroutineScope, private val media: CallMedia, private val lookAgain: () -> Unit) {
     private val _sight = MutableStateFlow(Sight())
@@ -78,10 +90,13 @@ class CallCamera(private val app: Application, private val scope: CoroutineScope
     private var sees = false
     private var running = false
     private var cameras = 0
+    private var sharing = false
+    private var casts = 0
     private val strangers = HashSet<String>()
 
     init {
         media.onCameraTrouble = { t -> scope.launch { failed(t) } }
+        media.onScreenOff = { unshare() }
         scope.launch { media.cameras.collect { refresh() } }
         scope.launch { media.own.collect { refresh() } }
         scope.launch { media.speakers.collect { refresh() } }
@@ -97,6 +112,7 @@ class CallCamera(private val app: Application, private val scope: CoroutineScope
         running = false
         asking = false
         sees = false
+        sharing = false
         cameras = CallMedia.cameras(app)
         strangers.clear()
         say(null)
@@ -109,11 +125,12 @@ class CallCamera(private val app: Application, private val scope: CoroutineScope
         this.ui = ui
         this.lost = lost
         // A message is sound only, and a call with no sound has no picture either.
-        if (call?.state == "voicemail" || lost || ui?.over == true) wanted = false
+        if (call?.state == "voicemail" || lost || ui?.over == true) { wanted = false; unshare() }
         refresh()
     }
 
     fun want(on: Boolean) {
+        if (on) unshare()
         wanted = on
         asking = false
         say(null)
@@ -127,6 +144,37 @@ class CallCamera(private val app: Application, private val scope: CoroutineScope
     }
 
     fun flip() = media.flip()
+
+    /** Shows this phone's screen, or one app of it, as Android let them choose: [allowed] is its yes, good for once. The camera makes way. */
+    fun share(allowed: Intent) {
+        if (sharing || !_sight.value.shares) return
+        wanted = false
+        sharing = true
+        say(null)
+        refresh()
+        // Android lets an app see the screen only once its service says that it does.
+        CallService.uses()
+        val mine = ++casts
+        scope.launch {
+            if (media.showScreen(allowed) || !sharing || mine != casts) return@launch
+            unshare()
+            say(Trouble.NotShared)
+            refresh()
+        }
+    }
+
+    fun unshare() {
+        if (!sharing) return
+        sharing = false
+        media.hideScreen()
+        refresh()
+        if (front) CallService.uses()
+    }
+
+    /** The room is gone, and the screen with it: Android's yes was for that one. Says whether it was shown. */
+    fun dropped(): Boolean = sharing.also { unshare() }
+
+    val casting: Boolean get() = sharing
 
     fun front(on: Boolean) {
         if (front == on) return
@@ -172,7 +220,8 @@ class CallCamera(private val app: Application, private val scope: CoroutineScope
         val alone = company.isNotEmpty() && company.all { it.isSilicon }
         // Alone with silicons that can't see, it would be on for nobody. It goes off for good: whoever comes next doesn't turn it on.
         if (alone && !sees) wanted = false
-        val may = cameraCan(c?.state, c?.video, began, joined, lost, others.any { sees || !it.who.isSilicon }, alone, sees, wanted, cameras > 0)
+        val seen = cameraCan(c?.state, c?.video, began, joined, lost, others.any { sees || !it.who.isSilicon }, alone, sees, wanted, hasCamera = true)
+        val may = seen && cameras > 0
         val ok = granted(app)
         val run = may && cameraRuns(wanted, joined, ok, held = ui?.held == true, front)
         if (run != running) {
@@ -181,7 +230,8 @@ class CallCamera(private val app: Application, private val scope: CoroutineScope
             // The call's service says it uses the camera; Android takes that only from an app in front.
             if (front) CallService.uses()
         }
-        _sight.value = Sight(may, wanted, media.own.value, people, trouble, asks = may && wanted && front && !ok && !asking, silicons = company.filter { it.isSilicon }.map { asContact(it).label }, sees = sees)
+        _sight.value = Sight(may, wanted, media.own.value, people, trouble, asks = may && wanted && front && !ok && !asking, silicons = company.filter { it.isSilicon }.map { asContact(it).label }, sees = sees,
+            sharing = sharing, shares = sharing || (seen && ui?.phase == Phase.On && Beetle.repo.features.value.shareScreen))
     }
 
     val filming: Boolean get() = running
@@ -249,5 +299,5 @@ fun gridOf(n: Int, w: Float, h: Float, gap: Float): Grid {
     return best
 }
 
-/** Whom a small picture shows: who was heard last, of those with a camera on; else the first of them. */
-fun smallOne(people: List<Seen>, heard: String?): Seen? = people.filter { it.feed != null }.let { on -> on.firstOrNull { it.key == heard } ?: on.firstOrNull() }
+/** Whom a small picture shows: who shows their screen, else who was heard last, of those with a camera on; else the first of them. */
+fun smallOne(people: List<Seen>, heard: String?): Seen? = people.filter { it.feed != null }.let { on -> on.firstOrNull { it.feed?.screen == true } ?: on.firstOrNull { it.key == heard } ?: on.firstOrNull() }

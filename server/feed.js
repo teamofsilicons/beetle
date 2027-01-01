@@ -21,6 +21,7 @@
 //   calls { ringing, on, offers }               right after hello: the calls ringing the carbon now, the ones they are on,
 //                                               and the ones sent to this device
 //   call.on { on }                              the calls they are on, as that changes (oncall.js)
+//   call.open { open }                          the calls of a group that go on without them, to join, as that changes (ringing.js)
 //   call.ring { call }, call.gone { ringid, reason }   a call started or stopped ringing them (ringing.js)
 //   call.moved { ringid, device, to, client }   a call they are on went to another of their devices (`client`: the Beetle it went to)
 //   call.offer { offer, here }, call.offer.gone { ringid, reason, here }   a call is sent to one of their devices, `here`: this one
@@ -114,7 +115,7 @@ function open(session, tab, req, res, says = false) {
     if (stream.closed || hub.closed) return;
     send(stream, { type: 'hello', dm: hub.dm });
     const install = auth.installOf(stream.session);
-    send(stream, { type: 'calls', ringing: ringing.now(hub.carbon, install), on: oncall.here(hub.carbon, install, ringing.ongoing(hub.carbon)), offers: ringing.offers(hub.carbon, install) });
+    send(stream, { type: 'calls', ringing: ringing.now(hub.carbon, install), on: oncall.here(hub.carbon, install, ringing.ongoing(hub.carbon)), offers: ringing.offers(hub.carbon, install), open: ringing.open(hub.carbon) });
     send(stream, { type: 'doings', doings: doings(hub) });
     stream.ready = true;
     settle(hub);
@@ -356,6 +357,7 @@ function followRings(hub) {
     // A Beetle that took it without saying which it is (an app from before `client`) must not let go of it.
     else if (e.type === 'moved') each({ type: 'call.moved', ringid: e.ringid, device: e.device, to: e.to, ...(e.client ? { client: e.client } : {}) }, (s) => e.client || !e.install || !at(s, e.install));
     else if (e.type === 'on') each((s) => ({ type: 'call.on', on: oncall.here(hub.carbon, auth.installOf(s.session), e.on) }));
+    else if (e.type === 'open') each({ type: 'call.open', open: e.open });
     else if (e.type === 'offer') each((s) => ({ type: 'call.offer', offer: e.offer, ...about(s) }));
     else if (e.type === 'offer.gone') each((s) => ({ type: 'call.offer.gone', ringid: e.ringid, reason: e.reason, to: e.to, ...about(s) }));
   });

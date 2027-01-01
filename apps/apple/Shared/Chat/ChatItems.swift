@@ -38,7 +38,7 @@ enum ChatItem: Identifiable {
         var out: [ChatItem] = []
         let quiet = m.standard.hides("activity")
         // A silicon that can't think says so in one line: the turns that failed for it are not each drawn too.
-        let over = m.silicon ? ChatStuck.over(m.entries, sending: m.outbox.contains { !$0.failed }, blocked: m.blocked, live: m.live != nil) : nil
+        let over = m.silicon ? ChatStuck.over(m.entries, sending: m.outbox.contains { !$0.failed }, blocked: m.blocked, live: m.answers) : nil
         let list = m.entries.filter { e in
             if let over, over.contains(e.id) { return false }
             return e.bubbly || e.role == "divider" || (e.role == "silicon" && (!e.steps.isEmpty && !quiet || e.errorText != nil))
@@ -63,8 +63,8 @@ enum ChatItem: Identifiable {
             out.append(.msg(id, e, first: before.map { !sameRun($0, e) } ?? true, last: after.map { !sameRun(e, $0) } ?? true, receipt: receipt))
         }
         for o in m.outbox where !used.contains("o-\(o.nonce)") { out.append(.pending(o)) }
-        if m.live != nil { out.append(.busy) } else if over != nil, let b = m.blocked { out.append(.stuck(b)) }
-        let typers = m.typing.shown(silicon: m.silicon, working: m.live != nil)
+        if m.answers { out.append(.busy) } else if over != nil, let b = m.blocked { out.append(.stuck(b)) }
+        let typers = m.typing.shown(silicon: m.silicon, working: m.answers)
         if !typers.isEmpty { out.append(.typing(typers)) }
         return out
     }

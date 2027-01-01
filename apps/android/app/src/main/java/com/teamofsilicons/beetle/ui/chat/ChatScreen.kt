@@ -127,6 +127,7 @@ import com.teamofsilicons.beetle.ui.Screen
 import com.teamofsilicons.beetle.ui.Sheet
 import com.teamofsilicons.beetle.ui.SheetItem
 import com.teamofsilicons.beetle.ui.CallBar
+import com.teamofsilicons.beetle.ui.CallGoingBar
 import com.teamofsilicons.beetle.ui.TopBar
 import com.teamofsilicons.beetle.ui.Type
 import com.teamofsilicons.beetle.ui.Ui
@@ -492,6 +493,10 @@ fun ChatScreen(
         }
         // A bubble floats over other apps, and beside the list of chats the list has it.
         if (!bubble && LocalConfiguration.current.screenWidthDp < 640) CallBar()
+        // A call goes on in this group: they can come onto it at any time.
+        val open by Beetle.calls.open.collectAsState()
+        val onCall = Beetle.calls.now.collectAsState().value?.over == false
+        if (!onCall && m.group) open.firstOrNull { it.key == key }?.let { CallGoingBar(it) { call() } }
         own.banners.forEach { BannerStrip(it, host(it)) }
         if (features.pins && pinned.isNotEmpty()) PinnedBar(pinned, pinAt, { e -> pinAt = (pinAt + 1).mod(pinned.size); jump(e.id) }) { finding = "pins" }
         Box(Modifier.weight(1f).fillMaxWidth()) {

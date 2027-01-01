@@ -203,6 +203,9 @@ private struct ChatPage: View {
 
     private func messages(_ items: [ChatItem], picked: [Entry]) -> some View {
         VStack(spacing: 0) {
+            if !Beetle.calls.busy, let c = Beetle.calls.going(m.key) {
+                CallGoingBar(call: c) { call() }.transition(.move(edge: .top).combined(with: .opacity))
+            }
             if features.pins, !m.pins.isEmpty {
                 ChatPinsBar(pins: m.pins, names: { m.name($0) }, goTo: { m.goal = ChatGoal(id: $0.id, entry: $0) }, all: { shown = nil; page(.pins(m.key)) }, unpin: { m.pin($0, false) })
                     .transition(.move(edge: .top).combined(with: .opacity))
@@ -362,12 +365,13 @@ private struct ChatPage: View {
     private func go(to goal: ChatGoal) async {
         focus.blur()
         for _ in 0..<30 where !positioned { try? await Task.sleep(nanoseconds: 50_000_000) }
-        guard await m.reach(goal.id), let e = m.entries.first(where: { $0.id == goal.id }) else {
+        guard await m.reach(goal.id), let i = m.entries.lastIndex(where: { $0.id == goal.id }) else {
             if let e = goal.entry { shown = .found(e) } else { Toast.show("That message is no longer here.") }
             return
         }
+        let e = m.entries[i], near = m.entries.count - i < 30
         try? await Task.sleep(nanoseconds: 120_000_000)       // its row is laid out first
-        jump.go(to: ChatItem.rowId(e))
+        jump.go(to: ChatItem.rowId(e), glide: near)
         flash = e.id
         try? await Task.sleep(nanoseconds: 1_700_000_000)
         if flash == e.id { flash = nil }
@@ -382,7 +386,7 @@ private struct ChatPage: View {
 
     @ViewBuilder private func blank(_ items: [ChatItem]) -> some View {
         if m.loading && m.entries.isEmpty && m.outbox.isEmpty {
-            Dots(color: Ui.faint)
+            if m.showLoading { Dots(color: Ui.faint) }
         } else if let problem = m.problem, m.entries.isEmpty {
             Empty(Ph.warningCircle, "This chat can’t be read right now", problem) { Btn("Try again", look: .secondary) { Task { await m.load(looking: true) } } }
         } else if items.isEmpty {
@@ -797,6 +801,8 @@ final class ChatProbe {
 
     /// The thread is taken to one of its messages: it no longer follows its end.
     func leave() { follow.enabled = false }
+    @ObservationIgnored var landing: Task<Void, Never>?
+    var reading: Bool { scroll.map { $0.isDragging || $0.isDecelerating } ?? false }
 
     /// To the thread's end. A thread shorter than its room is there already.
     func end(animated: Bool) {
@@ -867,7 +873,11 @@ private struct ChatFollow: ViewModifier {
                 .onChange(of: probe.atBottom) { _, now in if now != atBottom { atBottom = now } }
                 .onChange(of: probe.nearTop, initial: true) { _, now in if now != nearTop { nearTop = now } }
                 .onChange(of: jump) { _, j in
-                    if let row = j.to { probe.leave(); withAnimation(j.animation) { toRow(row) } } else { probe.end(animated: j.animation != nil) }
+                    probe.landing?.cancel()
+                    guard let row = j.to else { probe.end(animated: j.animation != nil); return }
+                    probe.leave()
+                    withAnimation(j.animation) { toRow(row) }
+                    probe.landing = Task { [probe] in await j.land(reading: { probe.reading }, toRow: toRow) }
                 }
         }
     }

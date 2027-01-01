@@ -28,6 +28,22 @@ struct ChatChipMark {
 @available(iOS 18.0, macOS 15.0, *)
 extension ChatChipMark: TextAttribute {}
 
+/// A few characters of a message set one way, or a picture among them (`text` is then what it is called).
+/// Each app makes its own text of them.
+struct ChatRun {
+    var text: String
+    /// Its own font and colour; nil for the line's.
+    var font: NativeFont?
+    var ink: Color?
+    /// How far over the line it stands.
+    var lift: CGFloat = 0
+    var strike = false
+    var link: URL?
+    /// The tag it is part of.
+    var mark: ChatChipMark?
+    var picture: NativeImage?
+}
+
 /// Draws the chips' boxes where the system can (iOS 18 and macOS 15 on).
 struct ChatChipsDrawn: ViewModifier {
     func body(content: Content) -> some View {
@@ -89,42 +105,25 @@ enum ChatText {
         #endif
     }
 
-    private static func words(_ spans: [ChatSpan], _ style: TypeStyle) -> AttributedString {
-        var out = AttributedString()
-        for s in spans {
-            var a = AttributedString(s.text)
-            if s.bold || s.italic {
-                let f = (s.bold ? style.weight(650) : style).native
-                a.font = Font(s.italic ? slanted(f) : f)
-            }
-            if s.strike { a.strikethroughStyle = .single }
-            out += a
-        }
-        return out
-    }
-
     /// Words with each custom emoji they name (":name:", one of `emojis`) drawn as its picture, the
     /// height of a line of them. One whose picture is not here yet stays as written until it is.
-    private static func pictured(_ spans: [ChatSpan], _ style: TypeStyle, _ emojis: [String: String]) -> Text {
-        if emojis.isEmpty || !spans.contains(where: { $0.text.contains(":") }) { return Text(words(spans, style)) }
+    private static func words(_ spans: [ChatSpan], _ style: TypeStyle, _ emojis: [String: String]) -> [ChatRun] {
+        func run(_ s: ChatSpan, _ text: String) -> ChatRun {
+            let f = s.bold ? style.weight(650).native : style.native
+            return ChatRun(text: text, font: s.italic ? slanted(f) : s.bold ? f : nil, strike: s.strike)
+        }
+        if emojis.isEmpty || !spans.contains(where: { $0.text.contains(":") }) { return spans.map { run($0, $0.text) } }
         let known = Set(emojis.keys)
         let side = (style.native.pointSize * 1.3).rounded()
-        var out = Text(verbatim: "")
+        var out: [ChatRun] = []
         for s in spans {
             for part in ChatEmojiText.parts(s.text, known: known) {
                 switch part {
-                case .text(let t):
-                    var piece = s
-                    piece.text = t
-                    out = out + Text(words([piece], style))
+                case .text(let t): out.append(run(s, t))
                 case .emoji(let name):
                     if let url = emojis[name], let pic = ChatEmojiPics.shared.picture(url, side: side) {
-                        out = out + Text(Image(native: pic)).baselineOffset(-side * 0.22).accessibilityLabel(name.replacingOccurrences(of: "_", with: " "))
-                    } else {
-                        var piece = s
-                        piece.text = ":\(name):"
-                        out = out + Text(words([piece], style))
-                    }
+                        out.append(ChatRun(text: name.replacingOccurrences(of: "_", with: " "), lift: -side * 0.22, picture: pic))
+                    } else { out.append(run(s, ":\(name):")) }
                 }
             }
         }
@@ -143,71 +142,77 @@ enum ChatText {
         return out
     }
 
-    private static func chip(_ chip: ChatChip, id: Int, style: TypeStyle, ink: Color, mine: Bool) -> Text {
+    private static func chip(_ chip: ChatChip, id: Int, style: TypeStyle, ink: Color, mine: Bool) -> [ChatRun] {
         let small = style.size(style.size * 0.88)
+        let heavy = small.weight(550).native
         if chip.kind == "mention" {
             let tone = toneOf(chip.who?.uuid ?? chip.who?.id)
-            var a = AttributedString("\u{2009}" + whole(chip.label) + "\u{2009}")
-            a.font = small.weight(550).font
-            a.foregroundColor = mine ? ink : tone.ink
-            return ChatChipMark(id: id, fill: mine ? ink.opacity(0.16) : tone.tint, edge: nil, radius: 4).on(a)
+            let mark = ChatChipMark(id: id, fill: mine ? ink.opacity(0.16) : tone.tint, edge: nil, radius: 4)
+            return [ChatRun(text: "\u{2009}" + whole(chip.label) + "\u{2009}", font: heavy, ink: mine ? ink : tone.ink, mark: mark)]
         }
         let strong = mine ? ink : Ui.ink
         let quiet = mine ? ink.opacity(0.75) : Ui.textMuted
-        var a = AttributedString("\u{2005}\u{2060}")
-        var icon = AttributedString(Ph.named(chip.icon) ?? Ph.link)
-        icon.font = Font(Fonts.phosphor(small.native.pointSize + 1))
-        icon.foregroundColor = mine ? ink : Ui.secondary
-        icon.baselineOffset = -1.5
-        a += icon
-        a += AttributedString("\u{2060}\u{2005}\u{2060}")   // the icon never parts from its words at a line's end
+        var out = [
+            ChatRun(text: "\u{2005}\u{2060}"),
+            ChatRun(text: Ph.named(chip.icon) ?? Ph.link, font: Fonts.phosphor(small.native.pointSize + 1), ink: mine ? ink : Ui.secondary, lift: -1.5),
+            ChatRun(text: "\u{2060}\u{2005}\u{2060}"),   // the icon never parts from its words at a line's end
+        ]
         if !chip.label.isEmpty {
-            var l = AttributedString(whole(chip.label))
-            l.font = small.weight(550).font
-            l.foregroundColor = strong
-            var h = AttributedString("\u{00A0}\u{2009}" + whole(chip.host))
-            h.font = small.font
-            h.foregroundColor = quiet
-            a += l
-            a += h
+            out.append(ChatRun(text: whole(chip.label), font: heavy, ink: strong))
+            out.append(ChatRun(text: "\u{00A0}\u{2009}" + whole(chip.host), font: small.native, ink: quiet))
         } else {
-            var h = AttributedString(whole(chip.host))
-            h.font = small.weight(550).font
-            h.foregroundColor = strong
-            var p = AttributedString(whole(chip.path, path: true))
-            p.font = small.font
-            p.foregroundColor = quiet
-            a += h
-            a += p
+            out.append(ChatRun(text: whole(chip.host), font: heavy, ink: strong))
+            out.append(ChatRun(text: whole(chip.path, path: true), font: small.native, ink: quiet))
         }
-        a += AttributedString("\u{2060}\u{2005}")
-        if let url = chip.url { a.link = url }
-        let fill = mine ? ink.opacity(0.08) : Ui.raised.opacity(0.7)
-        let edge = mine ? ink.opacity(0.32) : Ui.ink.opacity(0.1)
-        return ChatChipMark(id: id, fill: fill, edge: edge, radius: 6).on(a)
+        out.append(ChatRun(text: "\u{2060}\u{2005}"))
+        let mark = ChatChipMark(id: id, fill: mine ? ink.opacity(0.08) : Ui.raised.opacity(0.7), edge: mine ? ink.opacity(0.32) : Ui.ink.opacity(0.1), radius: 6)
+        for i in out.indices { out[i].link = chip.url; out[i].mark = mark }
+        return out
     }
 
-    /// A line's pieces as one text: words as written, chips as tags, code in its own face.
-    static func line(_ pieces: [ChatPiece], style: TypeStyle, ink: Color, mine: Bool, emojis: [String: String] = [:]) -> (text: Text, chips: Bool) {
-        if pieces.count == 1, case .words(let spans) = pieces[0] { return (pictured(spans, style, emojis), false) }
-        var out = Text(verbatim: "")
+    /// A line's pieces as runs of text: words as written, chips as tags, code in its own face.
+    static func runs(_ pieces: [ChatPiece], style: TypeStyle, ink: Color, mine: Bool, emojis: [String: String] = [:]) -> [ChatRun] {
         var n = 0
-        for p in pieces {
+        return pieces.flatMap { p -> [ChatRun] in
             switch p {
-            case .words(let spans):
-                out = out + pictured(spans, style, emojis)
+            case .words(let spans): return words(spans, style, emojis)
             case .code(let c):
                 n += 1
-                let size = style.native.pointSize * 0.88
-                var code = AttributedString("\u{2005}\(c)\u{2005}")
-                code.font = Font(NativeFont.monospacedSystemFont(ofSize: size, weight: .regular))
-                out = out + ChatChipMark(id: n, fill: ink.opacity(mine ? 0.16 : 0.07), edge: nil, radius: 4).on(code)
+                let font = NativeFont.monospacedSystemFont(ofSize: style.native.pointSize * 0.88, weight: .regular)
+                return [ChatRun(text: "\u{2005}\(c)\u{2005}", font: font, mark: ChatChipMark(id: n, fill: ink.opacity(mine ? 0.16 : 0.07), edge: nil, radius: 4))]
             case .chip(let c):
                 n += 1
-                out = out + chip(c, id: n, style: style, ink: ink, mine: mine)
+                return chip(c, id: n, style: style, ink: ink, mine: mine)
             }
         }
-        return (out, n > 0)
+    }
+
+    /// A line's pieces as one text.
+    static func line(_ pieces: [ChatPiece], style: TypeStyle, ink: Color, mine: Bool, emojis: [String: String] = [:]) -> (text: Text, chips: Bool) {
+        var out: [Text] = []
+        var open = AttributedString(), mark: ChatChipMark?
+        func close() {
+            if !open.characters.isEmpty { out.append(mark?.on(open) ?? Text(open)) }
+            open = AttributedString()
+        }
+        let all = runs(pieces, style: style, ink: ink, mine: mine, emojis: emojis)
+        for r in all {
+            if r.mark?.id != mark?.id { close(); mark = r.mark }
+            if let pic = r.picture {
+                close()
+                out.append(Text(Image(native: pic)).baselineOffset(r.lift).accessibilityLabel(r.text))
+                continue
+            }
+            var a = AttributedString(r.text)
+            if let f = r.font { a.font = Font(f) }
+            if let c = r.ink { a.foregroundColor = c }
+            if r.lift != 0 { a.baselineOffset = r.lift }
+            if r.strike { a.strikethroughStyle = .single }
+            if let u = r.link { a.link = u }
+            open += a
+        }
+        close()
+        return (out.dropFirst().reduce(out.first ?? Text(verbatim: "")) { $0 + $1 }, all.contains { $0.mark != nil })
     }
 
     /// A link was tapped: what Beetle opens itself (a file, Briefcase, Write, a chat) opens here,
@@ -249,6 +254,10 @@ struct ChatRichText: View {
     var emojis: [String: String] = [:]
 
     var body: some View {
+        #if os(macOS)
+        // In the Mac's own text view, where words are selected as anywhere else.
+        BubbleWords(text: text, markdown: markdown, ink: ink, mine: mine, names: names, emojis: emojis)
+        #else
         if !markdown {
             ChatRichLine(text: text, markdown: false, ink: ink, mine: mine, names: names, emojis: emojis)
         } else {
@@ -261,6 +270,7 @@ struct ChatRichText: View {
                 }
             }
         }
+        #endif
     }
 
     @ViewBuilder private func block(_ b: ChatBlock) -> some View {
@@ -299,29 +309,43 @@ struct ChatRichText: View {
 }
 
 /// Code a silicon wrote: its own face, scrolling sideways instead of wrapping, and one tap to copy it.
-private struct ChatCode: View {
+struct ChatCode: View {
+    var code: String
+    var ink: Color
+
+    var body: some View {
+        Group {
+            #if os(macOS)
+            BubbleCode(code: code, ink: ink)
+            #else
+            ScrollView(.horizontal, showsIndicators: false) {
+                Text(verbatim: code).type(Txt.mono.color(ink)).fixedSize().padding(.leading, 10).padding(.trailing, 36).padding(.vertical, 10)
+            }
+            #endif
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(ink.opacity(0.055), in: Shapes.control)
+        .overlay(alignment: .topTrailing) { CodeCopy(code: code, ink: ink) }
+    }
+}
+
+/// The button on a block of code that copies it.
+struct CodeCopy: View {
     var code: String
     var ink: Color
     @State private var copied = false
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            Text(verbatim: code).type(Txt.mono.color(ink)).fixedSize().padding(.leading, 10).padding(.trailing, 36).padding(.vertical, 10)
+        Button {
+            Board.copy(code)
+            Feel.tap()
+            copied = true
+            Task { try? await Task.sleep(nanoseconds: 1_400_000_000); copied = false }
+        } label: {
+            PhIcon(copied ? Ph.check : Ph.copy, size: 14, tint: ink.opacity(0.55)).frame(width: 32, height: 32).contentShape(Rectangle())
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(ink.opacity(0.055), in: Shapes.control)
-        .overlay(alignment: .topTrailing) {
-            Button {
-                Board.copy(code)
-                Feel.tap()
-                copied = true
-                Task { try? await Task.sleep(nanoseconds: 1_400_000_000); copied = false }
-            } label: {
-                PhIcon(copied ? Ph.check : Ph.copy, size: 14, tint: ink.opacity(0.55)).frame(width: 32, height: 32).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(copied ? "Copied" : "Copy code")
-        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(copied ? "Copied" : "Copy code")
     }
 }
 

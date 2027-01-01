@@ -28,7 +28,7 @@ final class ChatHandlers {
     #endif
 }
 
-/// A Phosphor icon as a picture, for the system's own menus (which take no font).
+/// An icon as a picture, for the system's own menus (which take no font).
 @MainActor
 enum ChatGlyph {
     private static var made: [String: NativeImage] = [:]
@@ -36,6 +36,7 @@ enum ChatGlyph {
     static func image(_ icon: String, size: CGFloat = 20) -> Image {
         let key = "\(icon)|\(size)"
         if let hit = made[key] { return Image(native: hit) }
+        if let c = Symbols.cut(icon, size: size, fill: false) { return Image(systemName: c.name) }
         let s = NSAttributedString(string: icon, attributes: [.font: Fonts.phosphor(size), .foregroundColor: NativeColor.black]), b = s.size()
         let box = CGSize(width: size + 2, height: size + 2), at = CGPoint(x: (box.width - b.width) / 2, y: (box.height - b.height) / 2)
         #if os(macOS)
@@ -502,12 +503,12 @@ struct ChatAttachmentView: View {
         switch a.kind {
         case "image", "gif": if a.sticker != nil { sticker } else { picture }
         case "video": video
-        case "audio": ChatAudio(a, mine: mine, working: a.voice && uploading && going)
+        case "audio": ChatAudio(a, mine: mine, working: a.voice && uploading && going).background { nearby }
         case "link": link
         default:
             if !still, let url = OpenLinks.briefcaseFile(a) {
                 OpenCardView(url: url, wide: wide) { file }
-            } else { file }
+            } else { file.background { nearby } }
         }
     }
 
@@ -523,14 +524,41 @@ struct ChatAttachmentView: View {
     }
 
     @State private var near = false
+    @State private var measured: CGSize?
+    @State private var poster: NativeImage?
+    private var visual: Bool { a.kind == "image" || a.kind == "gif" || a.kind == "video" }
+
+    private var nearby: some View {
+        ChatNear(near: $near)
+            .task(id: a.url) {
+                guard visual, a.width == nil || a.height == nil,
+                      let owner = SessionStore.shared.owner else { return }
+                if let size = await ChatArchive.shared.dimensions(a.url,owner: owner), !Task.isCancelled { measured = size }
+            }
+            .task(id: near) {
+                guard near, !still, let owner = SessionStore.shared.owner else { poster = nil; return }
+                if a.kind != "video", visual, a.width != nil, a.height != nil { return }
+                guard let image = await ChatFiles.nearby(a), !Task.isCancelled, owner == SessionStore.shared.owner else { return }
+                if a.kind == "video" { poster = image }
+                if a.width == nil || a.height == nil {
+                    measured = image.size
+                    _ = await ChatArchive.shared.dimensions(a.url,owner: owner,save: image.size)
+                }
+            }
+    }
+
+    private var mediaSize: CGSize {
+        let most = Double(min(wide,340))
+        return ChatActs.fitMedia(a.width ?? measured.map { Int($0.width) }, a.height ?? measured.map { Int($0.height) },
+                                 maxWidth: most,maxHeight: most * 1.33)
+    }
 
     @ViewBuilder private var picture: some View {
-        let most = Double(min(wide, 340))
-        let fit = ChatActs.fitMedia(a.width, a.height, maxWidth: most, maxHeight: most * 1.33)
+        let fit = mediaSize
         Button { if !still { on.open(a) } } label: {
             Ui.muted.frame(width: fit.width, height: fit.height)
                 // Lay out the frame with the thread. Only fetch and animate nearby pictures.
-                .background { ChatNear(near: $near) }
+                .background { nearby }
                 .overlay {
                     if near { ChatPicture(a: a, preview: a.kind == "gif", pixels: 720, fit: true) }
                 }
@@ -545,11 +573,17 @@ struct ChatAttachmentView: View {
 
     /// Its picture as it is: no frame, and nothing to open.
     private var sticker: some View {
-        ChatPicture(a: a, preview: true, pixels: 420, fit: true).frame(width: 128, height: 128).accessibilityElement().accessibilityLabel(a.sticker?.label ?? "Sticker")
+        Color.clear.frame(width: 128,height: 128).background { ChatNear(near: $near) }
+            .overlay { if near { ChatPicture(a: a, preview: true, pixels: 420, fit: true) } }
+            .accessibilityElement().accessibilityLabel(a.sticker?.label ?? "Sticker")
     }
 
     private var video: some View {
         Button { if !still { on.open(a) } } label: {
+            Ui.plate.frame(width: mediaSize.width,height: mediaSize.height)
+            .background { nearby }
+            .overlay { if let poster { Image(native: poster).resizable().scaledToFit() } }
+            .overlay(alignment: .bottom) {
             HStack(spacing: 10) {
                 PhIcon(Ph.play, size: 18, tint: .white, fill: true).frame(width: 36, height: 36).background(.white.opacity(0.18), in: Circle())
                 VStack(alignment: .leading, spacing: 0) {
@@ -560,8 +594,9 @@ struct ChatAttachmentView: View {
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 14).padding(.vertical, 12)
-            .frame(minWidth: 180, maxWidth: min(wide, 300), alignment: .leading)
-            .background(Ui.plate, in: Shapes.overlay)
+            .background(.black.opacity(0.45))
+            }
+            .clipShape(Shapes.overlay)
             .overlay { progress }
             .contentShape(Shapes.overlay)
         }

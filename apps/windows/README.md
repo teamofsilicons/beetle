@@ -26,7 +26,7 @@ dotnet run --project Beetle.App        # Windows
 Five of the Core tests want a real dev server on this machine and are skipped without one: set `BEETLE_LIVE` to its
 address and `BEETLE_LIVE_DATA` to its data folder. They sign in, make a silicon and talk to it, take a ticket for the viewer, let it add buttons and
 panels to its chat and hear their taps, let it use this "PC" as far as it is allowed, and see which of two PCs is told to speak.
-The tests of calls with a camera (two in Core, three in the app's) want [LiveKit's server](https://github.com/livekit/livekit) on the
+The tests of calls with a camera or a screen (three in Core, five in the app's) want [LiveKit's server](https://github.com/livekit/livekit) on the
 PATH, or its path in `BEETLE_LIVEKIT`; they start it themselves, for this computer only, and are skipped without it.
 `fixtures/standard-interface.md` is a copy of `docs/standard-interface.md`: take the new one when that page changes.
 
@@ -71,6 +71,12 @@ what the page says of itself.
 A call has a window of its own (`Views/CallWindow.cs`). With sound it is a small card. When somebody's camera is on it grows,
 their picture fills it and the controls go away after a while; made small, it stays on top of everything.
 
+- **Who comes and goes** (`Beetle.Core/Adding.cs`, the same rules as the other apps'). Add people rings more into the call; a press on
+  somebody's face or name takes them off it, or stops their ring, where Ring lets this person. A group's call that goes on without them
+  is a bar at the top of its chat (`GoingStrip`) and a mark in the list, and calling the group then joins it.
+- **Your screen** (`Sys/Screens.cs`) goes out in the camera's place, one whole screen that you choose, at up to 1920 by 1080 and 15 a
+  second, and a still one once a second for whoever comes later. While it does, a sign floats above every window with Stop on it
+  (`ShareSign`), which is not in the picture itself. Somebody else's screen is drawn whole, with the others in a row above it.
 - **The room.** Calls are Silicon Ring's, in a LiveKit room (`Livekit.Rtc.Dotnet`, the same library Ring's own app is built
   on). `Beetle.Core/Calls.cs` is what a call does, `Sight.cs` the cameras of its room, `Sys/Sound.cs` the microphone and speakers.
 - **Your camera** (`Cameras.cs`, `Sys/Eyes.cs`) is on only when you turned it on, starts after your voice is in, and is off

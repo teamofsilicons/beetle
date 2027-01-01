@@ -1,7 +1,7 @@
 /* Video in a call (call-video.js). The call's own look is in styles.css; this only adds to it, by what its box says:
    data-own (your camera is on), data-video (somebody else's is), data-quiet (the controls are away). */
 .call-stage, .call-pip { display: none; }
-.call .call-cam[hidden], .call-self[hidden] { display: none; }
+.call .call-cam[hidden], .call .call-share[hidden], .call-self[hidden] { display: none; }
 
 /* ---------- your own picture, in a corner ---------- */
 .call-self { --shape: 1.333; position: absolute; z-index: 3; width: clamp(96px, 16vw, 200px); max-height: 40%; aspect-ratio: var(--shape); overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-container); background: var(--surface-muted); box-shadow: var(--shadow-raised); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
@@ -23,7 +23,7 @@
 .call-blind { color: var(--text-secondary); font-size: 13px; }
 .call-blind:empty, .call-unrecorded { display: none; }
 @media (min-width: 640px) {
-  .call[data-video] .call-unrecorded, .call[data-own] .call-unrecorded { display: inline; }
+  .call[data-video] .call-unrecorded, .call[data-own] .call-unrecorded, .call[data-sharing] .call-unrecorded { display: inline; }
   .call-unrecorded::before { content: "·"; margin-right: 8px; }
 }
 
@@ -50,8 +50,18 @@
 .call-face .call-ring { margin: 0; }
 .call-tile[data-camera][data-playing] .call-face { visibility: hidden; }
 @container call-tile (max-height: 150px) { .call-face .avatar.xl { width: 48px; height: 48px; font-size: 17px; } }
-.call-name { position: absolute; top: 8px; left: 8px; max-width: calc(100% - 16px); padding: 4px 8px; overflow: hidden; border-radius: var(--radius-control); background: var(--surface); font-size: 13px; font-weight: 500; line-height: 1.3; white-space: nowrap; text-overflow: ellipsis; }
+.call-name { appearance: none; border: 0; color: inherit; font-family: inherit; text-align: left; cursor: pointer; position: absolute; top: 8px; left: 8px; max-width: calc(100% - 16px); padding: 4px 8px; overflow: hidden; border-radius: var(--radius-control); background: var(--surface); font-size: 13px; font-weight: 500; line-height: 1.3; white-space: nowrap; text-overflow: ellipsis; }
+.call-name:disabled { cursor: default; }
+.call-name:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .call-stage[data-count="1"] .call-name { display: none; }
+/* A screen: all of it, always. With others on the call it has the room, and they are a row above it. */
+.call-tile[data-screen] .call-video { object-fit: contain !important; }
+.call-tile[data-screen] { background: var(--surface-muted); }
+.call-stage[data-shared] { align-content: flex-start !important; overflow-y: auto; }
+.call-stage[data-shared] .call-tile { width: 120px; height: 84px; }
+.call-stage[data-shared] .call-tile:not([data-screen]) .call-name { top: auto; bottom: 4px; left: 4px; max-width: calc(100% - 8px); padding: 2px 6px; font-size: 11.5px; }
+.call-stage[data-shared] .call-tile:not([data-screen]) .call-face { bottom: 18px; }
+.call-stage[data-shared] .call-tile[data-screen] { order: 1; width: calc((100% - 8px * (var(--screens, 1) - 1)) / var(--screens, 1)); height: calc(100% - 92px); }
 .call-tile::after { content: ""; position: absolute; inset: 0; border: 2px solid transparent; border-radius: inherit; pointer-events: none; transition: border-color var(--duration-fast) var(--ease-standard); }
 .call-stage:not([data-count="1"]) .call-tile[data-speaking]::after { border-color: var(--accent); }
 
@@ -72,8 +82,7 @@
 .call[data-video]:not(.mini) .call-people:not(:has([data-state="ringing"])) { display: none; }
 .call[data-video]:not(.mini) .call-people .avatar.sm { width: 24px; height: 24px; font-size: 10px; }
 .call[data-video]:not(.mini) .heard { position: fixed; z-index: 1; bottom: calc(var(--call-low) + env(safe-area-inset-bottom)); left: 50%; width: max-content; max-width: min(560px, calc(100vw - 28px)); min-height: 0; padding: 8px 12px; border-radius: var(--radius-control); background: var(--surface); font-size: 15px; line-height: 1.4; text-wrap: pretty; translate: -50% 0; opacity: 0; pointer-events: none; transition: opacity var(--duration-standard) var(--ease-standard), bottom var(--duration-standard) var(--ease-standard); }
-.call[data-video]:not(.mini) .heard[data-fresh]:not(:empty), .call[data-video]:not(.mini) .heard.them:not(:empty) { opacity: 1; }
-.call[data-video][data-trouble]:not(.mini) .heard:not(.them) { opacity: 0; }
+.call[data-video]:not(.mini) .heard:not(:empty) { opacity: 1; }
 .call[data-video]:not(.mini) .call-actions, .call[data-video]:not(.mini) .call-foot, .call[data-video]:not(.mini) .call-blind { position: relative; z-index: 2; margin: 0; }
 .call[data-video]:not(.mini) .call-actions .btn { box-shadow: var(--shadow-raised); }
 .call[data-video]:not(.mini) .call-foot, .call[data-video]:not(.mini) .call-blind { padding: 4px 10px; border-radius: var(--radius-control); background: var(--surface); color: var(--text-secondary); font-size: 12.5px; }
@@ -101,7 +110,7 @@
 }
 
 /* ---------- made small: the other person, over the same line as always ---------- */
-.call.mini .call-self, .call.mini .call-blind, .call.mini .call-cam { display: none; }
+.call.mini .call-self, .call.mini .call-blind, .call.mini .call-cam, .call.mini:not([data-sharing]) .call-share { display: none; }
 .call.mini[data-own] .call-cam { display: inline-flex; }
 .call.mini[data-video]:not([data-pip]) { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding: 0 0 8px; overflow: hidden; }
 .call.mini[data-video]:not([data-pip]) .call-stage { grid-column: 1 / -1; aspect-ratio: 16 / 10; }

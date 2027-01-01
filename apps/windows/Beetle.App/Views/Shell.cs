@@ -323,7 +323,7 @@ public sealed class Shell : Window
         _top.Child = run.Count > 0 && Here.Repo.SignedIn ? RunSign.Strip(run) : want.StartsWith("on:", StringComparison.Ordinal) ? CallStrip.Make(Here.Calls.Elsewhere!) : want.StartsWith("up:", StringComparison.Ordinal) ? UpdateStrip.Make() : null;
     }
 
-    private void CallNow() { CallWindow.Follow(); Strips_(); }
+    private void CallNow() { CallWindow.Follow(); ShareSign.Show(Here.Calls.Shown); Strips_(); }
 
     // ---------- keys ----------
 

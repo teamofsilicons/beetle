@@ -39,6 +39,7 @@ document.documentElement.classList.toggle('framed', framed);
 // ---------- small things ----------
 function el(tag, attrs = {}, ...kids) {
   const n = document.createElement(tag);
+  if (tag === 'textarea' || tag === 'input') n.setAttribute('autocorrect', 'off'); // words stay as typed
   for (const [k, v] of Object.entries(attrs || {})) {
     if (v === null || v === undefined || v === false) continue;
     if (k === 'class') n.className = v;
@@ -718,7 +719,7 @@ function writeView(link) {
     // In the same turn as the press (or the holder's act('do:edit')): a web view raises the
     // keyboard only for a focus it takes to be the person's own. The editor arrives a moment
     // later and takes the focus over, and the keyboard stays.
-    const hold = el('div', { class: 'we-hold', contenteditable: 'true', role: 'textbox', 'aria-label': 'The document', style: 'position:absolute;left:0;top:0;width:1px;height:1px;opacity:0;overflow:hidden;outline:none' });
+    const hold = el('div', { class: 'we-hold', contenteditable: 'true', autocorrect: 'off', role: 'textbox', 'aria-label': 'The document', style: 'position:absolute;left:0;top:0;width:1px;height:1px;opacity:0;overflow:hidden;outline:none' });
     node.append(hold);
     hold.focus({ preventScroll: true });
     const refreshBar = () => { view.title = d.title; if (stack[stack.length - 1] === view) { view.told = true; draw(); } };

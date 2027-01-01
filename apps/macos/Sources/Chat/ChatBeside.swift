@@ -4,11 +4,15 @@ import SwiftUI
 struct ChatBeside: View {
     var page: ChatPage
     var m: ChatModel
+    /// It lies over the thread, which has no room beside it.
+    var over = false
+    /// What it showed last: that stays on it while it slides away.
+    @State private var last = Beside.info
 
     var body: some View {
         let nav = Beetle.nav
         let f = Beetle.repo.features
-        let at = nav.beside ?? .info
+        let at = page.room.beside ?? last
         VStack(spacing: 0) {
             HStack(spacing: 2) {
                 tab(.info, Ph.info, "About", at)
@@ -16,7 +20,7 @@ struct ChatBeside: View {
                 if f.shared { tab(.files, Ph.images, "Files and links", at) }
                 if f.search { tab(.search, Ph.magnifyingGlass, "Search", at) }
                 Spacer()
-                IconBtn(Ph.x, "Close", tint: Ui.textMuted, size: 26) { withAnimation(.snappy(duration: 0.25)) { nav.beside = nil } }
+                IconBtn(Ph.x, "Close", tint: Ui.textMuted, size: 26) { withAnimation(Slide.animation) { nav.beside = nil } }
             }
             .padding(.horizontal, 12)
             .frame(height: Bar.height)
@@ -31,7 +35,15 @@ struct ChatBeside: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .background(Ui.background)
+        .overlay(alignment: .leading) { Ui.border.frame(width: 1) }
+        .background { Rectangle().fill(Ui.background).shadow(color: .black.opacity(over ? 0.14 : 0), radius: 18) }
+        .onChange(of: page.room.beside, initial: true) { _, b in if let b { last = b } }
+        // Put away, it is About again: what the others list is read anew when they are opened.
+        .task(id: page.room.beside == nil) {
+            guard page.room.beside == nil, last != .info else { return }
+            try? await Task.sleep(nanoseconds: 600_000_000)
+            if !Task.isCancelled { last = .info }
+        }
     }
 
     private func tab(_ b: Beside, _ icon: String, _ name: String, _ at: Beside) -> some View {
@@ -55,6 +67,8 @@ struct ChatAbout: View {
     @State private var leaving = false
     @State private var acting: String?
 
+    /// It is there to be looked at, not only made ready.
+    private var open: Bool { page.shown && page.room.beside == .info }
     private var item: RailItem? { repo.item(m.key) }
     private var spec: SiliconSpec? { m.handle.flatMap { repo.silicon($0) } ?? m.spec }
     private var owner: Bool { m.silicon && !m.guest && spec != nil }
@@ -89,7 +103,8 @@ struct ChatAbout: View {
             }
             .padding(.horizontal, 16).padding(.bottom, 24)
         }
-        .task(id: m.key) {
+        .task(id: open) {
+            guard open else { renaming = false; return }
             if let h = m.handle, let j = try? await Beetle.api.get("/api/silicons/\(h.enc)"), j.isObject { repo.took(SiliconSpec(j)) }
             if m.cid != nil { await m.loadInfo() }
         }

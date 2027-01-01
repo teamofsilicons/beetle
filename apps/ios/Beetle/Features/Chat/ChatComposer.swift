@@ -138,6 +138,10 @@ struct ChatInput: UIViewRepresentable {
         v.isScrollEnabled = false
         v.showsVerticalScrollIndicator = false
         v.autocapitalizationType = .sentences
+        // Words stay as they were typed: one that looks wrong is underlined, never changed.
+        v.autocorrectionType = .no
+        v.inlinePredictionType = .no
+        v.spellCheckingType = .yes
         // The box is for the carbon's own words: no writing assistant over it. Spelling and dictation stay.
         if #available(iOS 18.0, *) { v.writingToolsBehavior = .none }
         v.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)

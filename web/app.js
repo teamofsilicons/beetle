@@ -244,7 +244,8 @@ function onFeed(ev) {
     case 'doings': noteDoings(ev.doings || {}); break;
     // Calls coming in, from Silicon Ring: a banner for each while it rings. `calls` is the whole
     // set, on every new stream: what rang while the stream was down is settled by it.
-    case 'calls': tabhost.ringsNow(ev.ringing || []); tabhost.offersNow(ev.offers || [], app.me.account.id); oncall.tell(ev.on); break;
+    case 'calls': tabhost.ringsNow(ev.ringing || []); tabhost.offersNow(ev.offers || [], app.me.account.id); oncall.tell(ev.on); oncall.goOn(ev.open); break;
+    case 'call.open': oncall.goOn(ev.open); break;
     case 'call.on': oncall.tell(ev.on); break;
     case 'call.ring': tabhost.ringIn(ev.call); tellOfCall(ev.call); break;
     case 'call.gone': tabhost.ringGone(ev.ringid); notify.clear(`ring:${ev.ringid}`); break;
@@ -913,7 +914,7 @@ async function putBack(it, token) {
 // then offers "Show all my silicons", which asks when pressed). Once approved, that list is read again.
 onBuild(fresh.saw, fresh.sending);
 fresh.start(tabhost.onCall);
-oncall.start({ here: tabhost.onCall, asked: tabhost.isAsked, move: (c) => tabhost.moveHere(c, app.me.account.id) });
+oncall.start({ here: tabhost.onCall, asked: tabhost.isAsked, move: (c) => tabhost.moveHere(c, app.me.account.id), at: () => app.focus, join: (c) => tabhost.joinHere(c), changed: scheduleSide });
 setApprover(() => modal({
   title: 'One more approval',
   body: (close) => {
@@ -1457,7 +1458,7 @@ function lastLine(it) {
 // What a screen reader says for a row: everything the row shows, in one line.
 function rowLabel(it, unread) {
   const draft = tabhost.draftPreview(it);
-  return [it.title, it.pin ? 'Pinned' : '', unread ? `${unread} unread` : '', it.muted ? 'Muted' : '', isDraft(it) ? 'Draft' : '', it.request ? 'New' : '', showsState(it) ? STATE_WORD[it.state || 'stopped'] : '',
+  return [it.title, oncall.going(it.cid) ? 'On a call' : '', it.pin ? 'Pinned' : '', unread ? `${unread} unread` : '', it.muted ? 'Muted' : '', isDraft(it) ? 'Draft' : '', it.request ? 'New' : '', showsState(it) ? STATE_WORD[it.state || 'stopped'] : '',
     draft ? `Draft, ${draft}` : lastLine(it), it.last?.at ? when(it.last.at) : ''].filter(Boolean).join(', ');
 }
 function previewLine(it) {
@@ -1482,6 +1483,7 @@ function rowInside(it, unread) {
         previewLine(it),
         isDraft(it) ? h('span', { class: 'chat-tag' }, 'Draft') : null,
         it.request ? h('span', { class: 'chat-tag' }, 'New') : null,
+        oncall.going(it.cid) ? h('span', { class: 'chat-live', title: 'A call is going on' }, icon('phone', 'fill')) : null,
         it.muted ? icon('bell-slash', 'chat-muted') : null,
         it.pin ? h('span', { class: 'chat-pin', title: 'Drag to reorder pinned chats' }, icon('push-pin', 'fill')) : null,
         unread ? h('span', { class: 'chat-count', 'aria-hidden': 'true' }, unread > 99 ? '99+' : String(unread)) : null)),

@@ -151,6 +151,8 @@ extension View {
 /// A row that lights up under the pointer and darkens when pressed, as a list's row does.
 struct RowPress: ButtonStyle {
     var radius: CGFloat = 0
+    /// Done at the press, as a list on the Mac opens what is in it, not when the button is let go.
+    var pressed: (() -> Void)?
     @State private var over = false
     @Environment(\.isEnabled) private var enabled
 
@@ -159,6 +161,7 @@ struct RowPress: ButtonStyle {
             .background(configuration.isPressed ? Ui.pressed : over && enabled ? Ui.hover : .clear, in: Squircle(radius))
             .contentShape(Rectangle())
             .onHover { over = $0 }
+            .onChange(of: configuration.isPressed) { _, now in if now { pressed?() } }
     }
 }
 
@@ -456,7 +459,7 @@ extension View {
     func pointed(_ shape: some Shape) -> some View { self }
     func numbers(_ on: Bool) -> some View { self }
     /// Exactly what is typed.
-    func asTyped() -> some View { autocorrectionDisabled() }
+    func asTyped() -> some View { self }
     /// A row of a list that is pressed.
     func listed() -> some View { buttonStyle(RowPress(radius: 10)).padding(.horizontal, 8) }
 }

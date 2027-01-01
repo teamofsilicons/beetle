@@ -1,7 +1,9 @@
 package com.teamofsilicons.beetle.call
 
 import android.content.Context
+import android.content.Intent
 import android.hardware.camera2.CameraManager
+import android.hardware.display.DisplayManager
 import android.media.AudioAttributes
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
@@ -11,7 +13,9 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.util.DisplayMetrics
 import android.util.Log
+import android.view.Display
 import com.teamofsilicons.beetle.BuildConfig
 import com.teamofsilicons.beetle.data.MediaGrant
 import io.livekit.android.AudioOptions
@@ -34,7 +38,9 @@ import io.livekit.android.room.track.LocalVideoTrack
 import io.livekit.android.room.track.LocalVideoTrackOptions
 import io.livekit.android.room.track.RemoteAudioTrack
 import io.livekit.android.room.track.Track
+import io.livekit.android.room.track.VideoCaptureParameter
 import io.livekit.android.room.track.VideoCodec
+import io.livekit.android.room.track.VideoEncoding
 import io.livekit.android.room.track.VideoPreset169
 import io.livekit.android.room.track.VideoTrack
 import io.livekit.android.util.LoggingLevel
@@ -57,8 +63,11 @@ import kotlin.concurrent.thread
 /** The carbon's own camera while it is on. The front one is shown mirrored, to them alone. */
 class OwnCamera(val track: LocalVideoTrack, val mirrored: Boolean)
 
-/** Somebody's camera in the call's room. [track] is null until its picture reaches this phone; [paused] while the connection is too poor for it. */
-data class Feed(val track: VideoTrack?, val paused: Boolean)
+/** Somebody's camera in the call's room, or their [screen]. [track] is null until its picture reaches this phone; [paused] while the connection is too poor for it. */
+data class Feed(val track: VideoTrack?, val paused: Boolean, val screen: Boolean = false) {
+    /** There is a picture, but it stands still. */
+    val covered: Boolean get() = track != null && paused
+}
 
 /**
  * The phone's audio on a call: a LiveKit room with one published microphone track that hears
@@ -73,6 +82,8 @@ class CallMedia(
 ) {
     /** The camera, asked for, went off by itself or never came on. */
     var onCameraTrouble: (Trouble) -> Unit = {}
+    /** Android stopped showing this phone's screen: from its own button, or the app that was shown is gone. */
+    var onScreenOff: () -> Unit = {}
 
     enum class Status { Idle, Connecting, Connected, Reconnecting, Disconnected }
 
@@ -87,7 +98,7 @@ class CallMedia(
     private val _speakers = MutableStateFlow<Set<String>>(emptySet())
     val speakers: StateFlow<Set<String>> = _speakers.asStateFlow()
 
-    /** Everybody else whose camera is on (in the room, of the kind camera, not muted), by LiveKit identity. */
+    /** Everybody else whose camera is on, or who shows their screen (in the room, not muted), by LiveKit identity. */
     private val _cameras = MutableStateFlow<Map<String, Feed>>(emptyMap())
     val cameras: StateFlow<Map<String, Feed>> = _cameras.asStateFlow()
 
@@ -357,6 +368,85 @@ class CallMedia(
         }
     }
 
+    // ---------- this phone's screen ----------
+
+    /** The screen, as it is shown. Every way out stops it here first. */
+    @Volatile private var glass: Glass? = null
+
+    private class Glass(val room: Room, val track: LocalVideoTrack) {
+        @Volatile var gone = false
+        /** Out of the room, and let go of. */
+        var away = false
+        @Synchronized fun open() { if (!gone) track.startCapture() }
+        @Synchronized fun close() {
+            if (gone) return
+            gone = true
+            runCatching { track.stop() }.onFailure { Log.w(TAG, "The screen did not stop", it) }
+        }
+    }
+
+    /**
+     * Puts this phone's screen into the room, in the camera's place; false when it could not. [allowed] is Android's yes,
+     * good for once, and CallService says by now that it shows the screen. Sharp, in one size, 15 pictures a second at most.
+     */
+    suspend fun showScreen(allowed: Intent): Boolean {
+        setCamera(false)
+        settle()
+        return turn.withLock {
+            val room = room?.takeIf { _status.value == Status.Connected } ?: return@withLock false
+            var made: Glass? = null
+            try {
+                made = withContext(Dispatchers.Default) {
+                    val whole = DisplayMetrics()
+                    @Suppress("DEPRECATION")
+                    context.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY).getRealMetrics(whole)
+                    val (long, short) = screenSize(maxOf(whole.widthPixels, whole.heightPixels) to minOf(whole.widthPixels, whole.heightPixels))
+                    lateinit var g: Glass
+                    val track = room.localParticipant.createScreencastTrack("", allowed, LocalVideoTrackOptions(isScreencast = true, captureParams = VideoCaptureParameter(long, short, 15, false)), Steady(scope)) {
+                        scope.launch { if (glass === g) { hideScreen(); onScreenOff() } }
+                    }
+                    g = Glass(room, track)
+                    glass = g
+                    g.also { it.open() }
+                }
+                val sent = room.localParticipant.publishVideoTrack(
+                    made.track,
+                    VideoTrackPublishOptions(
+                        base = VideoTrackPublishDefaults(videoEncoding = VideoEncoding(2_500_000, 15), simulcast = false, videoCodec = VideoCodec.VP8.codecName, backupCodec = null),
+                        source = Track.Source.SCREEN_SHARE,
+                    ),
+                )
+                if (sent && glass === made) return@withLock true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "The screen could not be shown", e)
+            }
+            // Put away meanwhile, or it never began.
+            val g = made ?: glass
+            if (glass === g) glass = null
+            if (g != null) withContext(Dispatchers.Default) { putAway(g) }
+            false
+        }
+    }
+
+    fun hideScreen() {
+        val g = glass ?: return
+        glass = null
+        scope.launch(Dispatchers.Default) {
+            g.close()                                   // at once, whatever else is still on its way
+            turn.withLock { putAway(g) }
+        }
+    }
+
+    private fun putAway(g: Glass) {
+        g.close()
+        if (g.room !== room || g.away) return
+        g.away = true
+        runCatching { g.room.localParticipant.unpublishTrack(g.track, false) }
+        runCatching { g.track.dispose() }
+    }
+
     /** Makes [view] ready to draw this room's pictures; false when the room is gone. */
     fun prepare(view: TextureViewRenderer): Boolean {
         val room = room ?: return false
@@ -367,8 +457,9 @@ class CallMedia(
         if (room !== this.room) return
         _cameras.value = buildMap {
             room.remoteParticipants.forEach { (id, p) ->
-                val cam = p.getTrackPublication(Track.Source.CAMERA) ?: return@forEach
-                if (!cam.muted) put(id.value, (cam.track as? VideoTrack).let { Feed(it, it?.streamState == Track.StreamState.PAUSED) })
+                // Somebody showing their screen is seen with that, whatever their camera does.
+                val (source, lit) = listOf(Track.Source.SCREEN_SHARE, Track.Source.CAMERA).firstNotNullOfOrNull { s -> p.getTrackPublication(s)?.takeIf { !it.muted }?.let { s to it } } ?: return@forEach
+                put(id.value, (lit.track as? VideoTrack).let { Feed(it, it?.streamState == Track.StreamState.PAUSED, screen = source == Track.Source.SCREEN_SHARE) })
             }
         }
     }
@@ -427,8 +518,10 @@ class CallMedia(
         watching?.cancel()
         val was = room
         val e = eye
+        val g = glass
         room = null
         eye = null
+        glass = null
         _speakers.value = emptySet()
         _cameras.value = emptyMap()
         _own.value = null
@@ -438,10 +531,12 @@ class CallMedia(
             runCatching { was.release() }
         }
         // The camera first, so its light is off whatever the room does; off the main thread, as it may still be opening.
-        if (e == null) leave() else thread(name = "beetle-camera-off") {
-            e.close()
+        if (e == null && g == null) leave() else thread(name = "beetle-camera-off") {
+            e?.close()
+            g?.close()
             leave()
-            runCatching { e.track.dispose() }
+            runCatching { e?.track?.dispose() }
+            runCatching { g?.track?.dispose() }
         }
     }
 
@@ -489,6 +584,12 @@ class CallMedia(
 
     companion object {
         private const val TAG = "BeetleCallMedia"
+
+        /** The size a screen ([of]: its long side and its short one) is sent in: its own shape, 1920 by 1080 at most, and even, as VP8 wants it. */
+        fun screenSize(of: Pair<Int, Int>): Pair<Int, Int> {
+            val k = minOf(1f, 1920f / of.first, 1080f / of.second)
+            return (of.first * k).toInt() / 2 * 2 to (of.second * k).toInt() / 2 * 2
+        }
 
         /** How many cameras this device has. */
         fun cameras(context: Context): Int = runCatching { context.getSystemService(CameraManager::class.java).cameraIdList.size }.getOrDefault(0)

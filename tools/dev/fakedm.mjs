@@ -1,5 +1,6 @@
 // Silicon DM for a developer's Beetle, on 8798: the stand-in of test/standins/dm.js with a few people
 // and chats in it, its files, and a Briefcase (4794) that takes uploads. How to start both: README.md here.
+// FAKE_DM_PORT and FAKE_BRIEFCASE_PORT move them, for more than one at a time.
 //
 // Make things happen (curl, or a browser tab):
 //   http://127.0.0.1:8798/dev/say?from=c:bo&text=Hello            in the chat with c:bo, or &in=g:trip
@@ -8,6 +9,7 @@
 //   http://127.0.0.1:8798/dev/read?in=c:ana                       they read what you wrote
 //   http://127.0.0.1:8798/dev/ask?from=c:hal                      a request Silicon DM holds back
 //   http://127.0.0.1:8798/dev/fail?path=pin&status=503            calls whose path has this fail; no path: none do
+//   POST http://127.0.0.1:8798/dev/past?in=c:lee                  a history: [{from, text, at}], oldest first. Nobody is told
 //   http://127.0.0.1:8798/dev/slow?ms=1500                        every answer takes this long; 0: none does
 import fs from 'node:fs';
 import http from 'node:http';
@@ -78,7 +80,9 @@ dm.packs.push({ id: 'pack-smileys', name: 'Smileys', stickers: [['1f600', '😀'
 dm.packs.push({ id: 'pack-sea', name: 'Sea', stickers: [['crab', '🦀'], ['wave', '🌊'], ['sun', '☀️']].map(([id, emoji]) => ({ id, emoji, image_url: `https://art.invalid/${id}.webp` })) });      // art that can't be had
 
 // ---------- the servers ----------
-const services = await start({ dir: files, ports: { briefcase: 4794 } });
+const port = Number(process.env.FAKE_DM_PORT) || 8798;
+const briefcase = Number(process.env.FAKE_BRIEFCASE_PORT) || 4794;
+const services = await start({ dir: files, ports: { briefcase } });
 const open = async () => { const root = await (await fetch(`${services.urls.briefcase}/api/v1/drives`, { headers: { Authorization: 'Bearer dev-briefcase' } })).json(); const list = await (await fetch(`${services.urls.briefcase}/api/v1/entries?parent_id=${root.items[0].root_id}`, { headers: { Authorization: 'Bearer dev-briefcase' } })).json(); for (const e of list.items) if (e.name !== 'beetle') services.state.links.set(e.id, true); };
 await open();
 let failing = null;
@@ -96,6 +100,7 @@ http.createServer(async (req, res) => {
     if (u.pathname.startsWith('/dev/')) {
       const what = u.pathname.slice(5);
       if (what === 'say') return say(200, { code: dm.say(cidOf(q.get('in') || q.get('from')), q.get('from'), q.get('text') || 'Hello') });
+      if (what === 'past') { const list = JSON.parse(Buffer.concat(parts).toString('utf8')); const c = cidOf(q.get('in')); for (const m of list) dm.put(c, m.from, m.text, m.at); return say(200, { put: list.length }); }
       if (what === 'pin') return say(200, dm.pin(cidOf(q.get('in')), q.get('code'), q.get('on') !== '0'));
       if (what === 'react') return say(200, dm.react(cidOf(q.get('in')), q.get('code'), q.get('from'), q.get('emoji')));
       if (what === 'read') { dm.receive(cidOf(q.get('in'))); return say(200, { ok: true }); }
@@ -124,4 +129,4 @@ http.createServer(async (req, res) => {
     const got = await dm.answer(req.method, p, q, raw ? JSON.parse(raw) : null, req.headers);
     return say(got.status, got.body);
   } catch (e) { return say(e.status || 500, { data: { error: { code: e.code || 'standin_broke', message: String(e.message || e) } } }); }
-}).listen(8798, '127.0.0.1', () => console.log('fake dm on 8798, briefcase on 4794'));
+}).listen(port, '127.0.0.1', () => console.log(`fake dm on ${port}, briefcase on ${briefcase}`));

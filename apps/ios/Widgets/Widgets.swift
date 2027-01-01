@@ -170,7 +170,7 @@ struct WorkingLiveActivity: Widget {
                 DynamicIslandExpandedRegion(.trailing) {
                     Group {
                         if s.finished {
-                            Text(verbatim: Ph.checkCircle).font(Font(Fonts.phosphor(26))).foregroundColor(color)
+                            Glyph(Ph.checkCircle, 26).foregroundColor(color)
                         } else {
                             WorkingClock(since: a.startedAt, size: 17, color: color, width: 62)
                         }
@@ -184,7 +184,7 @@ struct WorkingLiveActivity: Widget {
                 WidgetFace(who: a.who, photo: photo, size: 23)
             } compactTrailing: {
                 if s.finished {
-                    Text(verbatim: Ph.check).font(Font(Fonts.phosphor(15))).foregroundColor(color)
+                    Glyph(Ph.check, 15).foregroundColor(color)
                 } else {
                     WorkingClock(since: a.startedAt, size: 13.5, color: color, width: 40)
                 }
@@ -228,7 +228,7 @@ struct SiliconLiveActivity: Widget {
                         if SiliconLiveLook.big(s) {
                             SiliconLiveValue(state: s, size: 20, color: s.ended ? .white : color).contentTransition(.numericText())
                         } else if s.ended {
-                            Text(verbatim: Ph.checkCircle).font(Font(Fonts.phosphor(26))).foregroundColor(color)
+                            Glyph(Ph.checkCircle, 26).foregroundColor(color)
                         }
                     }
                     .padding(.trailing, 4).padding(.top, 8)

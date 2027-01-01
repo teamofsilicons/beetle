@@ -19,6 +19,9 @@ About three fifths of what the Mac app is made of is here.
 | `Shared/Silicon` | A silicon's pages (General, Models, Apps, Prompts and DNA, Logs), sharing it, and making one |
 | `Shared/Open` | Links and files: their cards, where each leads, which apps the sign-in may use |
 | `Shared/Everywhere` | The widgets silicons make |
+| `Shared/Local` | What is kept on the device: a copy of every chat (`ChatArchive`, filled by `ChatBackfill`), the search in it (`LocalSearch`), what texts mean (`Meaning`), and how much room it all takes (`ChatStorage`) |
+| `Meaning` | The model behind the search by meaning, packed for `Meaning.swift`, and its licence |
+| `tools` | `meaning.py` packs that model |
 
 ## How it works
 
@@ -46,6 +49,24 @@ One for each app, because a phone and a Mac lay them out differently: the window
 screen and its message box, the call's screen, settings and usage. Only the Mac has the Home's board, terminals and what silicons may do on it;
 only the iPhone and iPad have phone tools, pushes and Live Activities.
 
+## Chats on the device, and searching them
+
+- **A copy of every chat** is in one SQLite file for each sign-in. What the feed brings is written to it at once; `ChatBackfill` reads the
+  older pages from Beetle one after the other while the app is open, on a network that isn't metered, and not in Low Power Mode. A chat opens from here
+  first and then asks Beetle for its newest page.
+- **Pictures and files are not fetched with it**, only what Beetle says of their size, so their place is right before they are there. They
+  come when they are near the screen. Videos, sounds and other files do so only up to 20 MB and not on a metered network; else when they are opened.
+- **Media goes** when it wasn't seen for 15 days. Settings, Storage changes that and shows how much room each part takes.
+- **Search** looks on the device first, by words (SQLite FTS5) and by meaning, then asks Beetle for what isn't here. A message's number in
+  the index begins with its time, so a range of dates is a range of numbers.
+- **A message that was found opens at its place** in the chat, however old: `ChatModel.reach` takes every page back to it from the copy at once.
+  Only when the copy has a gap on the way, and it is more than 12 pages back, is it shown on its own.
+- **The model** is Bekko a25m (MIT, 82 MB, about 100 languages), run by `Meaning.swift` on the processor with nothing else needed. To change
+  it: pack another with `tools/meaning.py` and give `Meaning.id` a new name; the numbers are then made again on every device.
+  `LocalSearch.floor` says how near a meaning has to be and belongs to the model.
+- **None of it may lie in the folder an iPhone app shares with its extensions** (`Config.support`): iOS ends an app that falls asleep with a
+  database open there. `Config.own` is the app's alone.
+
 ## Run and test
 
 There is no project here. After a change, build and test both apps, as [../ios](../ios/README.md) and [../macos](../macos/README.md) say. A new file
@@ -54,6 +75,8 @@ is in neither project until `xcodegen generate` ran in both folders.
 ## Where data is kept
 
 Each app keeps the sign-in, drafts and settings in its own places, and they stay as they are: moving the Keychain entry signs everybody out.
+The copy of the chats and the search are in `Config.own` (`threads`, `Search`), media in `Config.pictures`. None of it is in a backup, and signing out
+removes it.
 
 ## Things that surprise people
 

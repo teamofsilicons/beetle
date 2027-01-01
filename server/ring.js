@@ -55,17 +55,25 @@ const at = (ringid) => `/v1/calls/${encodeURIComponent(String(ringid))}`;
 export const available = async (session) => !!(await tokenFor(session, 'ring').catch(() => null));
 // What this Ring has (its /v1/meta): video, and silicons that can see it. Kept a while; Ring not answering is asked
 // again soon, and is a no until it has said so once.
-let meta = { video: false, siliconVideo: false, until: 0, asking: null };
+const NONE = { video: false, siliconVideo: false, remove: false, join: false, screen: false };
+let meta = { ...NONE, until: 0, asking: null };
 async function features(session) {
   if (Date.now() < meta.until) return meta;
   meta.asking ||= ring(session, 'GET', '/v1/meta').then((m) => {
     const has = (name) => !!m?.features?.includes?.(name);
-    return { video: has('video'), siliconVideo: has('video') && has('silicon_video'), until: Date.now() + 10 * 60000 };
-  }, () => ({ video: meta.video, siliconVideo: meta.siliconVideo, until: Date.now() + 20000 })).then((m) => { meta = { ...m, asking: null }; return meta; });
+    return { video: has('video'), siliconVideo: has('video') && has('silicon_video'), remove: has('remove'), join: has('join'), screen: has('video') && has('screen_share'), until: Date.now() + 10 * 60000 };
+  }, () => ({ ...meta, until: Date.now() + 20000 })).then((m) => { meta = { ...m, asking: null }; return meta; });
   return meta.asking;
 }
 export const hasVideo = async (session) => (await features(session)).video;
 export const siliconsSee = async (session) => (await features(session)).siliconVideo;
+export const canJoin = async (session) => (await features(session)).join;
+// What an app may offer on a call, beside calling (GET /api/chat/features). A slow Ring is not waited for long: an app
+// asks again as it opens.
+export async function ways(session) {
+  const has = await Promise.race([features(session), new Promise((r) => { setTimeout(r, 2000, meta).unref(); })]);
+  return { addToCall: true, ...(has.remove ? { removeFromCall: true } : {}), ...(has.join ? { joinCall: true } : {}), ...(has.screen ? { shareScreen: true } : {}) };
+}
 // `video`: it rings as a video call. The caller's own camera is turned on in the room, by whoever placed it.
 // Not said to a Ring that has none.
 export const place = async (session, to, key, { video = false, sees = false } = {}) => ring(session, 'POST', '/v1/calls', { json: { to, ...(video && await hasVideo(session) ? { video: true } : {}) }, key, sees });
@@ -87,9 +95,12 @@ export async function goodbye(session, token) {
 export const read = (session, ringid) => ring(session, 'GET', at(ringid));
 export const leave = (session, ringid) => ring(session, 'POST', `${at(ringid)}/leave`);
 export const media = (session, ringid, sees = false) => ring(session, 'POST', `${at(ringid)}/media`, { sees });
-export const transcript = (session, ringid, after) => ring(session, 'GET', `${at(ringid)}/transcript?after_seq=${Number(after) || 0}&limit=200`);
 // Anyone on a call may ask Ring to ring one more account into it.
 export const invite = (session, ringid, to, key) => ring(session, 'POST', `${at(ringid)}/invite`, { json: { to }, key });
+// Takes somebody off it, or stops ringing them: whoever placed the call may, and who invited them.
+export const remove = (session, ringid, to) => ring(session, 'POST', `${at(ringid)}/remove`, { json: { to } });
+// Onto a call whose ring has stopped, or that they left. Answers as accepting does.
+export const join = (session, ringid, sees = false) => ring(session, 'POST', `${at(ringid)}/join`, { sees });
 
 // ---------- a call of several ----------
 // Ring calls one account at a time: a call of several rings the first and invites the others into
@@ -102,6 +113,7 @@ export const invite = (session, ringid, to, key) => ring(session, 'POST', `${at(
 // twice. Ring takes 8 to 200 printable characters; this is 46.
 const stepKey = (key, step) => (key ? `bt-${crypto.createHash('sha256').update(`${key}\n${step}`).digest('base64url')}` : undefined);
 const notRung = (who, code, message) => ({ id: who.id, name: who.name || who.id, code, message });
+const busy = (who) => notRung(who, 'busy', `${who.name || who.id} is on another call.`);
 // Ring takes one invitation of a call at a time; a few are asked for at once, so the wait is short.
 async function inTurns(items, size, fn) {
   const out = new Array(items.length);
@@ -110,6 +122,15 @@ async function inTurns(items, size, fn) {
   await Promise.all(Array.from({ length: Math.min(size, items.length) }, turn));
   return out;
 }
+
+// Invites each of them into the call: [{ who, got } or { who, e }], null for one not asked for any more.
+const inviteEach = (session, ringid, people, key, signal) => inTurns(people, 4, (who) => (signal?.aborted ? null : invite(session, ringid, who.id, stepKey(key, `invite ${who.id}`))
+  .then((got) => ({ who, got }), (e) => ({ who, e }))));
+// Who isn't rung by that, and why; null for one who is.
+const missedBy = ({ who, got, e }) => {
+  if (e) return notRung(who, e.code, String(e.message || '').replace(who.id, () => who.name || who.id));
+  return got?.invitation?.state === 'busy' ? busy(who) : null;
+};
 
 // `people`: [{ id, name }], in the order to ring them. Answers as placing does ({ call, invitation,
 // media }), the call as it is with everyone invited, and `notRung`: who wasn't rung, and why
@@ -139,7 +160,7 @@ export async function callAll(session, people, key, signal, how = {}) {
     // voicemail off), where nobody can be invited: that call is left, and the next one is called first.
     if (got?.invitation?.state === 'busy' || got?.call?.state === 'voicemail' || got?.call?.state === 'ended') {
       if (got.call?.ringid) await leave(session, got.call.ringid).catch(() => {});
-      missed.push(notRung(who, 'busy', `${who.name || who.id} is on another call.`));
+      missed.push(busy(who));
       continue;
     }
     placed = got;
@@ -154,18 +175,34 @@ export async function callAll(session, people, key, signal, how = {}) {
   let left = null;
   const hangUp = () => { left ||= leave(session, ringid).catch(() => {}); };
   if (signal?.aborted) hangUp(); else signal?.addEventListener('abort', hangUp, { once: true });
-  const asked = await inTurns(people.slice(next), 4, (who) => (signal?.aborted ? null : invite(session, ringid, who.id, stepKey(key, `invite ${who.id}`))
-    .then((got) => ({ who, got }), (e) => ({ who, e }))));
+  const asked = await inviteEach(session, ringid, people.slice(next), key, signal);
   signal?.removeEventListener('abort', hangUp);
   await left;
   let { call } = placed;
-  for (const { who, got, e } of asked.filter(Boolean)) {
-    if (e) { missed.push(notRung(who, e.code, e.message)); continue; }
-    if (got?.invitation?.state === 'busy') missed.push(notRung(who, 'busy', `${who.name || who.id} is on another call.`));
+  for (const one of asked.filter(Boolean)) {
+    const no = missedBy(one);
+    if (no) missed.push(no);
     // Ring answers each with the call as it is then: the one with the most invitations is the newest.
-    if ((got?.call?.invitations?.length || 0) >= (call?.invitations?.length || 0)) call = got.call;
+    if ((one.got?.call?.invitations?.length || 0) >= (call?.invitations?.length || 0)) call = one.got.call;
   }
   return { ...placed, call, notRung: missed };
+}
+
+// Rings more people into a call this person is on, ringing or answered: { call, notRung }. What Ring says of the
+// call itself (it ended, they aren't on it, they have no Ring) is the answer for all of them; anything else is
+// about one, and the others are rung.
+const OF_THE_CALL = new Set(['call_ended', 'not_participant', 'not_found', 'forbidden', 'ring_unavailable', 'session_expired', 'unauthenticated']);
+export async function addAll(session, ringid, people, key) {
+  const asked = await inviteEach(session, ringid, people, key);
+  const no = asked.find(({ e }) => OF_THE_CALL.has(e?.code));
+  if (no) throw no.e;
+  // Read anew: an invitation asked for again is answered with the call as it was the first time. And with nobody
+  // to ask Ring for, this is what says whether the call is theirs.
+  const call = await read(session, ringid);
+  if (call.state === 'ended') throw new HttpError(409, 'call_ended', 'The call has ended.');
+  const me = session.account;
+  if (!(call.participants || []).some((p) => p.state === 'joined' && (p.account?.uuid === me.uuid || p.account?.id === me.id))) throw new HttpError(403, 'not_participant', 'You are not on this call.');
+  return { call, notRung: asked.map(missedBy).filter(Boolean) };
 }
 
 // Calls coming in (server/ringing.js): Ring's live socket, and what to read when it (re)connects.

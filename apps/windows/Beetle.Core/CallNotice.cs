@@ -7,18 +7,18 @@ namespace Beetle.Core;
 /// </summary>
 public sealed class CallNotice(Hub hub)
 {
-    private const int Today = 2;
-    /// <summary>Said first to somebody who agreed to the older notice.</summary>
-    public const string Changed = "This has changed: silicons can now see video on calls.";
+    public const int Today = 3;
+    /// <summary>Said first to somebody who agreed to an older notice.</summary>
+    public const string Changed = "This has changed: silicons can now see video and shared screens on calls.";
     public const string Recorded = "Silicon Ring records and transcribes every call. Everyone on it can play it back and read the transcript. Video is not recorded.";
-    public const string Heard = "Deepgram transcribes what is said. When a silicon is on the call, OpenAI hears it, and sees your video while your camera is on.";
+    public const string Heard = "Deepgram transcribes what is said. When a silicon is on the call, OpenAI hears it, and sees your video while your camera is on, or the screen you share.";
 
     private string? Account => hub.Session.Current?.Name;
 
     /// <summary>Whoever is signed in now agreed to today's notice. Read at each request, never remembered.</summary>
     public bool Agreed => hub.Prefs["call_notice"].Number == Today && Account is { } me && hub.Prefs["call_notice_by"].Text == me;
-    /// <summary>They agreed to the notice before this one, which said nothing of video.</summary>
-    public bool Before => hub.Prefs.On("recording_consent");
+    /// <summary>They agreed to an older notice, which said nothing of a shared screen, or not even of video.</summary>
+    public bool Before => hub.Prefs.On("recording_consent") || (hub.Prefs["call_notice"].Number is > 0 and < Today && Account is { } me && hub.Prefs["call_notice_by"].Text == me);
 
     internal void Agree()
     {

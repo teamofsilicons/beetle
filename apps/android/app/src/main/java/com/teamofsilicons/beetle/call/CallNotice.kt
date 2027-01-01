@@ -13,16 +13,16 @@ class CallNotice(private val kept: Agreements, private val account: () -> String
     /** Whoever is signed in now agreed to today's notice. Read at each request, never remembered. */
     val agreed: Boolean get() = account()?.ifBlank { null }?.let { kept.callNotice(it) == NOW } == true
 
-    /** A yes to the older notice, on this phone: it said nothing of video. */
-    val before: Boolean get() = kept.recordingConsent
+    /** A yes to an older notice, on this phone: it said nothing of a shared screen, or not even of video. */
+    val before: Boolean get() = kept.recordingConsent || account()?.ifBlank { null }?.let { kept.callNotice(it) in 1 until NOW } == true
 
     fun agree() { account()?.ifBlank { null }?.let { kept.agreed(it, NOW) } }
 
     companion object {
-        const val NOW = 2
-        const val CHANGED = "This has changed: silicons can now see video on calls."
+        const val NOW = 3
+        const val CHANGED = "This has changed: silicons can now see video and shared screens on calls."
         const val RECORDED = "Silicon Ring records and transcribes every call. Everyone on it can play it back and read the transcript. Video is not recorded."
-        const val HEARD = "Deepgram transcribes what is said. When a silicon is on the call, OpenAI hears it, and sees your video while your camera is on."
+        const val HEARD = "Deepgram transcribes what is said. When a silicon is on the call, OpenAI hears it, and sees your video while your camera is on, or the screen you share."
     }
 }
 

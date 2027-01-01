@@ -3,7 +3,7 @@ import Observation
 import Security
 
 // The same on every Apple device. What an app decides for itself is beside its own code, in SessionPhone.swift and
-// SessionMac.swift: where things are kept (`Config.group`, `support`, `kept`), how the Keychain holds the sign-in
+// SessionMac.swift: where things are kept (`Config.group`, `support`, `own`, `kept`), how the Keychain holds the sign-in
 // (`Vault`) and what the device is called (`Device`).
 
 /// What every part of the app (and its widgets, notification and share extensions) agrees on.
@@ -151,6 +151,6 @@ final class Prefs: @unchecked Sendable {
 
     func clearForSignOut() {
         for k in ["phone_state", "inbox_seq", "talked_to_silicon", "home_setup_later", "last_unread", "ask_key", "ask_name",
-                  "widget_usage", "widget_chats", "widget_silicon", "rail_cache", "me_cache", "muted_chats", "share_sends"] { d.removeObject(forKey: k) }
+                  "widget_usage", "widget_chats", "widget_silicon", "rail_cache", "me_cache", "features_cache", "muted_chats", "share_sends"] { d.removeObject(forKey: k) }
     }
 }

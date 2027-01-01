@@ -18,7 +18,10 @@ struct CallPictures: View {
             if people.count <= 1 {
                 one(people.first)
             } else {
-                GeometryReader { g in several(people, g.size) }.padding(insets).padding(6)
+                GeometryReader { g in
+                    if let f = calls.shower { shared(f, people.filter { $0.id != f.id }, g.size) } else { several(people, g.size) }
+                }
+                .padding(insets).padding(6)
             }
         }
         .background { CallPiPPlace() }
@@ -32,6 +35,22 @@ struct CallPictures: View {
         // One call of two: whose camera it is is no question.
         let feed = f.flatMap { calls.feed(of: $0) } ?? calls.cameras.values.first
         return tile(f, feed, big: true).ignoresSafeArea()
+    }
+
+    /// A screen has the room; the others are a row above it, or beside it on a phone on its side.
+    private func shared(_ f: CallFace, _ others: [CallFace], _ size: CGSize) -> some View {
+        let aside = size.width > size.height && size.height < 420
+        let small = aside ? min(84, size.width * 0.16) : min(size.width > 700 ? 110 : 84, size.height * 0.2)
+        let along: Axis.Set = aside ? .vertical : .horizontal
+        let lay = aside ? AnyLayout(HStackLayout(spacing: 6)) : AnyLayout(VStackLayout(spacing: 6)), row = aside ? AnyLayout(VStackLayout(spacing: 6)) : AnyLayout(HStackLayout(spacing: 6))
+        return lay {
+            ScrollView(along) {
+                row { ForEach(others) { tile($0, calls.feed(of: $0), face: small * 0.5).frame(width: small, height: small).clipShape(Shapes.container) } }
+            }
+            .scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize, axes: along)
+            .frame(width: aside ? small : nil, height: aside ? nil : small)
+            tile(f, calls.feed(of: f)).clipShape(Shapes.container)
+        }
     }
 
     private func several(_ people: [CallFace], _ size: CGSize) -> some View {
@@ -63,24 +82,28 @@ struct CallPictures: View {
         return size.width > size.height ? min(count, 3) : 2
     }
 
-    private func tile(_ f: CallFace?, _ feed: CameraFeed?, big: Bool = false) -> some View {
+    private func tile(_ f: CallFace?, _ feed: CameraFeed?, big: Bool = false, face: CGFloat = 72) -> some View {
         ZStack {
             (feed == nil ? CallLook.wash(Beetle.repo.faced(f?.who ?? Who()), group: false) : Ui.ink)
             // Behind other apps nothing is drawn here, nor asked for.
             if let track = feed?.track, !behind {
-                CallPicture(track: track).id(ObjectIdentifier(track))
+                CallPicture(track: track, whole: feed?.screen == true).id(ObjectIdentifier(track))
             } else if let f {
-                Avatar(Beetle.repo.faced(f.who), size: big ? 120 : 72).opacity(f.on ? 1 : 0.45)
-            }
-        }
-        .overlay(alignment: .bottomLeading) {
-            if !big, let f {
-                Text(f.who.label).type(Txt.tiny.color(Ui.ink)).lineLimit(1)
-                    .padding(.horizontal, 8).padding(.vertical, 4).background(Ui.background.opacity(0.9), in: Shapes.control).padding(8)
+                Avatar(Beetle.repo.faced(f.who), size: big ? 120 : face).opacity(f.on ? 1 : 0.45)
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(f?.who.label ?? "They"), camera \(feed == nil ? "off" : "on")")
+        .accessibilityLabel("\(f?.who.label ?? "They"), \(feed?.screen == true ? "sharing their screen" : "camera \(feed == nil ? "off" : "on")")")
+        // (At the top: what there is to say of the call comes and goes over the bottom.)
+        .overlay(alignment: face < 72 ? .bottomLeading : .topLeading) {
+            if !big, let f {
+                CallFaceMenu(calls: calls, faces: [f]) {
+                    Text(f.who.label).type(Txt.tiny.color(Ui.ink)).lineLimit(1)
+                        .padding(.horizontal, 8).padding(.vertical, 4).background(Ui.background.opacity(0.9), in: Shapes.control)
+                }
+                .padding(face < 72 ? 4 : 8)
+            }
+        }
     }
 }
 
@@ -90,10 +113,12 @@ private struct CallPicture: View {
     var track: any VideoTrack
     /// Over all of its place whatever that cuts away: a small picture says who, not everything.
     var always = false
+    /// A screen: nothing of it is cut away.
+    var whole = false
     @StateObject private var seen: TrackDelegateObserver
 
-    init(track: any VideoTrack, always: Bool = false) {
-        self.track = track; self.always = always
+    init(track: any VideoTrack, always: Bool = false, whole: Bool = false) {
+        self.track = track; self.always = always; self.whole = whole
         _seen = StateObject(wrappedValue: TrackDelegateObserver(track: track))
     }
 
@@ -102,6 +127,7 @@ private struct CallPicture: View {
     }
 
     private func fills(_ place: CGSize) -> Bool {
+        if whole { return false }
         guard !always, let d = seen.dimensions, d.width > 0, d.height > 0, place.width > 0, place.height > 0 else { return true }
         let r = CGFloat(d.width) / CGFloat(d.height) / (place.width / place.height)
         return max(r, 1 / r) < 1.9
@@ -175,11 +201,12 @@ struct CallTile: View {
     static let edge: CGFloat = 10
 
     var body: some View {
-        let face = calls.faces.first { calls.feed(of: $0) != nil } ?? calls.faces.first
-        let track = (face.flatMap { calls.feed(of: $0) } ?? calls.cameras.values.first)?.track
+        let face = calls.seen
+        let feed = face.flatMap { calls.feed(of: $0) } ?? calls.cameras.values.first
+        let track = feed?.track
         ZStack {
             Ui.ink
-            if let track { CallPicture(track: track, always: true).id(ObjectIdentifier(track)) } else if let face { Avatar(Beetle.repo.faced(face.who), size: 56) }
+            if let track { CallPicture(track: track, always: true, whole: feed?.screen == true).id(ObjectIdentifier(track)) } else if let face { Avatar(Beetle.repo.faced(face.who), size: 56) }
         }
         .background { CallPiPPlace() }
         .frame(width: Self.size.width, height: Self.size.height)
@@ -254,11 +281,15 @@ struct CallLines: View {
     var body: some View {
         VStack(spacing: 6) {
             if let o = calls.sent { line("Waiting for \(o.to.label)…", "Take back") { Feel.tap(); calls.takeBack() } }
+            if let rung = calls.stillRung { line(rung, nil) {} }
             if let t = calls.cameraTrouble { line(t.words, t == .refused ? "Settings" : nil) { calls.openSettings() } }
             if let sight = calls.sight { line(sight, nil) {} }
+            if let shown = calls.shown { line(shown, "Stop") { Feel.tap(); calls.stopSharing() } }
         }
         .animation(.snappy(duration: 0.25), value: calls.sent)
+        .animation(.snappy(duration: 0.25), value: calls.stillRung)
         .animation(.snappy(duration: 0.25), value: calls.cameraTrouble)
+        .animation(.snappy(duration: 0.25), value: calls.sharing)
     }
 
     private func line(_ words: String, _ act: String?, _ go: @escaping () -> Void) -> some View {

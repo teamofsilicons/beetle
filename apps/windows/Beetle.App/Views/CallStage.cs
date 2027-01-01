@@ -4,7 +4,8 @@ namespace Beetle.App.Views;
 
 /// <summary>
 /// The pictures of a call: the other person fills it, several are even tiles, and somebody without a camera is their face.
-/// The call made small shows one: who was heard last, of those with a picture.
+/// A screen that is shared is seen whole and has the room; the others are a row above it. The call made small shows one:
+/// the screen, or who was heard last, of those with a picture.
 /// </summary>
 public sealed class CallStage : Grid
 {
@@ -13,24 +14,38 @@ public sealed class CallStage : Grid
         public Other Who { get; set; }
         public Film Film { get; } = new();
         public Border Ring { get; } = new() { BorderBrush = Skin.Good, IsHitTestVisible = false };
-        public Border Label { get; }
+        /// <summary>Their name; where the carbon may take them off the call, a press on it offers that.</summary>
+        public Press Label { get; }
+        private readonly TextBlock _name;
+        private Face? _may;
         public Tile(Other o)
         {
             Who = o;
             Background = Skin.Of(0x262626);
-            Label = Round(Text(o.Who.Label, 12.5, Skin.White, FontWeights.Medium, false), Skin.B(0x000000, 0.45), 7, new(8, 3, 8, 3)).At(HorizontalAlignment.Left, VerticalAlignment.Bottom).Pad(10);
+            _name = Text(o.Who.Label, 12.5, Skin.White, FontWeights.Medium, false);
+            Label = new Press { Content = _name, Background = Skin.B(0x000000, 0.45), Hover = Skin.B(0x000000, 0.65), Down = Skin.B(0x000000, 0.75), Radius = new(7), Padding = new(8, 3, 8, 3), MinHeight = 0 }.At(HorizontalAlignment.Left, VerticalAlignment.Bottom).Pad(10).Id("call-name");
+            Label.Click += (_, _) => { if (_may is { } f) CallWindow.Taking([f]).Open(Label, true); };
             Children.Add(new Avatar(o.Who, 96).Middle());
             Children.Add(Film);
             Children.Add(Label);
             Children.Add(Ring);
             this.Called(o.Who.Label);
         }
+        public void Say(bool screen, Face? face)
+        {
+            _may = face is not null && Here.Calls.MayRemove(face) ? face : null;
+            Label.IsHitTestVisible = Label.Focusable = _may is not null;
+            _name.Text = screen ? $"{Who.Who.Label}’s screen" : Who.Who.Label;
+            Label.Called(_name.Text);
+            this.Called(_name.Text);
+            Film.Whole = screen;
+        }
     }
 
     private readonly WrapPanel _tiles = new() { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
     private readonly ScrollViewer _scroll;
     private readonly Dictionary<string, Tile> _drawn = [];
-    private string? _heard;
+    private string? _heard, _shows;
     private bool _small;
 
     public CallStage()
@@ -50,14 +65,19 @@ public sealed class CallStage : Grid
     {
         _small = small;
         if (n.Others.FirstOrDefault(o => s.Talking.Contains(o.Identity)) is { } talking) _heard = talking.Key;
-        Lead = n.Others.FirstOrDefault(o => o.Key == _heard && s.On.ContainsKey(o.Identity)) ?? n.Others.FirstOrDefault(o => s.On.ContainsKey(o.Identity)) ?? n.Others.FirstOrDefault();
+        var shows = n.Others.FirstOrDefault(o => s.On.GetValueOrDefault(o.Identity)?.Screen == true);
+        _shows = n.Others.Count > 1 ? shows?.Key : null;
+        Lead = shows ?? n.Others.FirstOrDefault(o => o.Key == _heard && s.On.ContainsKey(o.Identity)) ?? n.Others.FirstOrDefault(o => s.On.ContainsKey(o.Identity)) ?? n.Others.FirstOrDefault();
         foreach (var key in _drawn.Keys.Where(k => n.Others.All(o => o.Key != k)).ToList()) { _tiles.Children.Remove(_drawn[key]); _drawn.Remove(key); }
-        for (var i = 0; i < n.Others.Count; i++)
+        // (The screen last: it stands under the others.)
+        var all = n.Others.OrderBy(o => o.Key == _shows).ToList();
+        for (var i = 0; i < all.Count; i++)
         {
-            var o = n.Others[i];
+            var o = all[i];
             if (!_drawn.TryGetValue(o.Key, out var t)) t = _drawn[o.Key] = new Tile(o);
             t.Who = o;
             t.Film.Feed = s.On.GetValueOrDefault(o.Identity);
+            t.Say(t.Film.Feed?.Screen == true, n.People.FirstOrDefault(f => f.Who.Id == o.Who.Id));
             t.Ring.BorderThickness = new(n.Others.Count > 1 && !small && s.Talking.Contains(o.Identity) ? 3 : 0);
             t.Show(!small || o == Lead);
             if (_tiles.Children.IndexOf(t) is var at && at != i) { if (at >= 0) _tiles.Children.RemoveAt(at); _tiles.Children.Insert(Math.Min(i, _tiles.Children.Count), t); }
@@ -70,21 +90,42 @@ public sealed class CallStage : Grid
 
     private void Lay()
     {
+        if (ActualWidth < 1 || ActualHeight < 1) return;
+        if (!_small && _shows is { } key && _drawn.TryGetValue(key, out var screen)) { Beside(screen); Ask(); return; }
+        if (!_small) foreach (var t in _drawn.Values) t.Show(true);
         var seen = _drawn.Values.Where(t => t.Visibility == Visibility.Visible).ToList();
-        if (seen.Count == 0 || ActualWidth < 1 || ActualHeight < 1) return;
+        if (seen.Count == 0) return;
         var gap = seen.Count > 1 ? 8.0 : 0;
         var (columns, w, h, scrolls) = Tiling.Tiles(seen.Count, Math.Max(1, ActualWidth - gap * 2), Math.Max(1, ActualHeight - gap * 2), gap);
         _tiles.Width = columns * (w + gap) + 1;
         _tiles.VerticalAlignment = scrolls ? VerticalAlignment.Top : VerticalAlignment.Center;
-        foreach (var t in seen)
-        {
-            (t.Width, t.Height, t.Margin) = (w, h, new(gap / 2));
-            t.Label.Show(seen.Count > 1 && !_small);
-            t.Film.CornerRadius = t.Ring.CornerRadius = new(gap > 0 ? 12 : 0);
-            t.Clip = gap > 0 ? new RectangleGeometry(new(0, 0, w, h), 12, 12) : null;
-            ((Avatar)t.Children[0]).LayoutTransform = Math.Min(w, h) is < 170 and var least ? new ScaleTransform(least / 210, least / 210) : Transform.Identity;
-        }
+        foreach (var t in seen) Put(t, w, h, gap, seen.Count > 1 && !_small);
         Ask();
+    }
+
+    private static void Put(Tile t, double w, double h, double gap, bool named)
+    {
+        (t.Width, t.Height, t.Margin) = (w, h, new(gap / 2));
+        t.Label.Show(named);
+        t.Label.MaxWidth = Math.Max(20, w - 20);
+        t.Film.CornerRadius = t.Ring.CornerRadius = new(gap > 0 ? 12 : 0);
+        t.Clip = gap > 0 ? new RectangleGeometry(new(0, 0, w, h), 12, 12) : null;
+        ((Avatar)t.Children[0]).LayoutTransform = Math.Min(w, h) is < 170 and var least ? new ScaleTransform(least / 210, least / 210) : Transform.Identity;
+    }
+
+    // Somebody's screen has the room, and as many of the others as fit are a row above it.
+    private void Beside(Tile screen)
+    {
+        const double gap = 8;
+        var (wide, high) = (Math.Max(1, ActualWidth - gap * 2), Math.Max(1, ActualHeight - gap * 2));
+        var small = Math.Floor(Math.Min(96, high * 0.22));
+        var each = Math.Floor(small * 4 / 3);
+        var left = Math.Max(1, (int)((wide + gap) / (each + gap)));
+        _tiles.Width = wide + gap + 1;
+        _tiles.VerticalAlignment = VerticalAlignment.Top;
+        foreach (var t in _tiles.Children.OfType<Tile>().Where(t => t != screen)) { var fits = left-- > 0; t.Show(fits); if (fits) Put(t, each, small, gap, true); }
+        screen.Show(true);
+        Put(screen, Math.Floor(wide), Math.Floor(Math.Max(1, high - small - gap)), gap, true);
     }
 
     /// <summary>No more of a picture is sent than is drawn, and none of one that is not on screen.</summary>

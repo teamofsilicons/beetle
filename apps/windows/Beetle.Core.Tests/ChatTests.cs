@@ -284,6 +284,30 @@ public class ChatTests
     }
 
     [Fact]
+    public void A_draft_goes_once_when_they_stop_typing_and_at_once_when_they_leave()
+    {
+        var (t, b, hub) = Scout();
+        using var _t = t;
+        Pump.Run(async () =>
+        {
+            var c = hub.Chats.Of("s:scout");
+            c.Start();
+            await Until.True(() => !c.Loading);
+            int Sent() => b.Heard.Count(a => a.Method == "PUT" && a.Path.Contains("/chat/draft"));
+            for (var i = 1; i <= 8; i++) { c.Typed("Half a t"[..i], i); await Task.Delay(60); }
+            await Task.Delay(300);
+            Assert.Equal(0, Sent());
+            Assert.Equal("Half a t", hub.Drafts.State("s:scout").Draft!.Text);
+            await Until.True(() => hub.Drafts.State("s:scout").Change is null);
+            Assert.Equal(1, Sent());
+            c.Typed("Half a th", 9);
+            c.Stop();
+            await Until.True(() => Sent() == 2);
+            Assert.Equal("Half a th", b.Heard.Last(a => a.Method == "PUT").Body["draft"].S("text"));
+        });
+    }
+
+    [Fact]
     public void Two_drafts_at_once_are_both_kept_until_one_is_picked()
     {
         var (t, b, hub) = Scout();
@@ -452,16 +476,15 @@ public class CallTests
         using var _t = t;
         var state = Call("ringing");
         b.On("POST", "/api/silicons/scout/call", J.Obj(("call", Call("ringing")), ("media", J.Obj(("url", "wss://ring"), ("token", "k")))));
-        b.On("GET", "/api/calls/r1", _ => J.Obj(("call", state), ("transcript", J.Obj(("items", J.Arr([J.Obj(("seq", 1), ("kind", "speech"), ("text", "Hi there"), ("actor", J.Obj(("display_name", "Scout"))))]))))));
+        b.On("GET", "/api/calls/r1", _ => J.Obj(("call", state)));
         Pump.Run(async () =>
         {
             calls.Place("s:scout", "Scout", new Who("si:scout", "Scout"), false);
             await Until.True(() => calls.Now?.Phase == CallPhase.Ringing);
             state = Call("active");
             await Until.True(() => calls.Now?.Phase == CallPhase.On);
-            Assert.Equal("Scout: Hi there", calls.Now!.Heard);
             calls.Mute(true);
-            Assert.True(calls.Now.Muted);
+            Assert.True(calls.Now!.Muted);
             calls.End();
             Assert.True(calls.Now!.Over);
             await Until.True(() => b.Heard.Any(a => a.Path == "/api/calls/r1/leave"));

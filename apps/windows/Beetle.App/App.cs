@@ -121,7 +121,7 @@ public sealed class App(Places places, string[] args) : Application
         var folders = new Folders(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), [places.Root, places.Web, AppContext.BaseDirectory]);
         var facts = new PcFacts();
         var pc = Here.Pc = new PcLink(hub, facts, new WindowsPc(), folders, () => Elevation.On, Here.Version, Here.Code);
-        Here.Calls = new Calls(hub, new CallAudio(), new Eyes()) { Device = facts.Name };
+        Here.Calls = new Calls(hub, new CallAudio(), new Eyes(), new Screens()) { Device = facts.Name };
         Here.Updates = new Updates(hub, Here.Code, Environment.OSVersion.Version);
         hub.Repo.Restore();
         Toasts.Start();

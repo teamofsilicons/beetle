@@ -45,17 +45,42 @@ other people need Silicon Ring; `tools/dev/fakering.mjs` in the repository stand
 | `Sources/Chats`, `Chat`, `Open`, `Calls` | The list, a chat's page and its message box, the windows for files and links, the call's windows |
 | `Sources/Home`, `Silicon` | AI accounts and the model board; the frame around a silicon's pages |
 | `Sources/Interface` | Where what a silicon adds to its chat goes on a Mac ([standard interface](../../docs/standard-interface.md)) |
-| `Sources/Settings` | The Settings window and the shortcut that opens Beetle from anywhere |
+| `Sources/Settings` | The Settings window (its Storage tab is `../apple/Shared/Local/ChatStorage.swift`) and the shortcut that opens Beetle from anywhere |
 | `Sources/Computer` | What silicons may do on this Mac. `Kit` has no interface and is what the tests try |
 | `Commands` | The small app that answers to macOS for the commands silicons run. One file in C |
 | `Sources/Everywhere`, `Widgets` | The silicons' widgets; the app keeps what they draw in the app group |
 
 Fonts, icon names and sounds come from `../ios/Resources` by reference (`project.yml`).
 
+## How it stays fast
+
+A Mac's screen may draw 120 times a second, so everything that moves has 8 ms. What keeps to that:
+
+- **A chat's messages** (`Chat/ChatThread.swift`) are laid out by hand in a scroll view. A message of words alone is a plain AppKit
+  row (`PlainRow`); everything else is SwiftUI in a view of its own. A plain row has to be as tall and look as `ChatMessageRow` does.
+- **Words are made ready once** (`BubbleWords.swift`, `Said`): read, set and measured when they are first wanted, for each width, and
+  only drawn after that. Where everything goes is then sums. This is the idea of [Pretext](https://github.com/chenglou/pretext).
+- **Recent chats stay as they are** (`ChatDeck` in `ChatPage.swift`), six of them, out of the window while another is shown.
+- **The list and the panel beside a chat slide** (`App/SidePanel.swift`). Everything has its last size at once and the compositor
+  moves it; nothing is laid out again on the way.
+
+What made it slow before, and would again:
+
+- SwiftUI asks each `NSViewRepresentable` that has no `sizeThatFits` for a size that fits, which walks all there is in it. Give it one.
+- `updateNSView` of a scroll view's representable is called at every step of a scroll. `ThreadView` leaves when nothing changed.
+- AppKit walks every view of the window at each pass, hidden ones too. Take out of the window what isn't seen.
+- A text container can be shown by one text view only, and a new width makes it lay out again for the view it is in
+  (`WordsBox.size` measures before the view hears of it).
+- A plain mouse wheel tells nobody that a scroll began or ended (`willStartLiveScroll` is for trackpads), so `ChatThread` takes every move
+  it didn't make itself for the reader's.
+- What a page reads while it draws makes it draw again. The messages don't read the draft, and typing doesn't touch them.
+
+To measure, use a Release build: a Debug one is several times slower.
+
 ## Address and data
 
 The app calls one address, Beetle's own: `BEETLE_URL` in `project.yml`, read in `../apple/Shared/Core/Session.swift`. The sign-in is in the Keychain. Drafts, files on their way,
-logs and the records of what silicons ran are in `~/Library/Application Support/Beetle`.
+logs, the records of what silicons ran and the copy of the chats are in `~/Library/Application Support/Beetle`.
 
 ## A new version
 

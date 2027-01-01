@@ -2,10 +2,10 @@ import SwiftUI
 import ServiceManagement
 
 enum SettingsTab: String, CaseIterable, Identifiable {
-    case general, notifications, account
+    case general, notifications, storage, account
     var id: String { rawValue }
     var label: String { rawValue.capitalized }
-    var icon: String { switch self { case .general: return Ph.gearSix; case .notifications: return Ph.bell; case .account: return Ph.user } }
+    var icon: String { switch self { case .general: return Ph.gearSix; case .notifications: return Ph.bell; case .storage: return Ph.hardDrive; case .account: return Ph.user } }
 }
 
 @MainActor @Observable
@@ -44,6 +44,7 @@ struct SettingsWindow: View {
                     switch place.tab {
                     case .general: GeneralSettings()
                     case .notifications: NotificationSettings()
+                    case .storage: ChatStorage()
                     case .account: AccountSettings()
                     }
                 }

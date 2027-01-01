@@ -41,6 +41,8 @@ public static class Native
     public static void Front(Window w) => SetForegroundWindow(Handle(w));
     /// <summary>Never takes the keyboard, and is no part of Alt+Tab.</summary>
     public static void Quiet(Window w) { var h = Handle(w); SetWindowLongPtrW(h, -20, GetWindowLongPtrW(h, -20) | 0x08000000 | 0x80); }
+    /// <summary>Not in a picture of the screen, also not in a call that shows it.</summary>
+    public static void Unseen(Window w) => Win.SetWindowDisplayAffinity(Handle(w), 0x11);
     public static void Behind(Window w) => SetWindowPos(Handle(w), 1, 0, 0, 0, 0, 0x13);
     public static void Flash(Window w) { var f = new FLASHWINFO { Size = (uint)Marshal.SizeOf<FLASHWINFO>(), Hwnd = Handle(w), Flags = 3 | 12, Count = 8 }; FlashWindowEx(ref f); }
 

@@ -357,7 +357,13 @@ public sealed record ChatInfo(string Id, string Kind, string Title, bool Named, 
 public sealed record Features(bool Dm, bool Gifs, bool Transcripts, bool People, bool Pins, bool Shared, bool Search, long MaxBytes, bool Contacts = false, bool Stickers = false, bool Briefcase = false)
 {
     public static readonly Features None = new(false, false, false, false, false, false, false, 25 * 1024 * 1024);
-    public Features(J j) : this(j.B("dm"), j.B("gifs"), j.B("transcripts"), j.B("people"), j.B("pins"), j.B("shared"), j.B("search"), j.Lo("maxBytes") ?? 25 * 1024 * 1024, j.B("contacts"), j.B("stickers"), j["briefcase"].Flag != false) { }
+    /// <summary>What can be done on a call: ring more people into it, take somebody off it, join one that goes on in a group, show a screen. A Beetle or a Ring from before these says nothing of them.</summary>
+    public bool AddToCall { get; init; }
+    public bool RemoveFromCall { get; init; }
+    public bool JoinCall { get; init; }
+    public bool ShareScreen { get; init; }
+    public Features(J j) : this(j.B("dm"), j.B("gifs"), j.B("transcripts"), j.B("people"), j.B("pins"), j.B("shared"), j.B("search"), j.Lo("maxBytes") ?? 25 * 1024 * 1024, j.B("contacts"), j.B("stickers"), j["briefcase"].Flag != false)
+        => (AddToCall, RemoveFromCall, JoinCall, ShareScreen) = (j.B("addToCall"), j.B("removeFromCall"), j.B("joinCall"), j.B("shareScreen"));
 }
 
 // ---------- the Home ----------
@@ -428,7 +434,12 @@ public sealed record RingInvitation(string Id, RingAccount? From, RingAccount? T
 }
 
 /// <summary>Somebody on a call. <paramref name="Identity"/>: what they are called in its room, where their camera is.</summary>
-public sealed record RingPerson(RingAccount Account, string State, string Identity);
+public sealed record RingPerson(RingAccount Account, string State, string Identity)
+{
+    /// <summary>Somebody took them off the call: they did not hang up.</summary>
+    public bool Removed { get; init; }
+    public RingPerson(J j) : this(new RingAccount(j["account"]), j.S("state"), j.S("media_identity")) => Removed = j.B("removed");
+}
 
 public sealed record RingCall(string RingId, string State, string? AnsweredAt, string? EndReason, RingAccount? CreatedBy, List<RingPerson> Participants, List<RingInvitation> Invitations)
 {
@@ -462,7 +473,7 @@ public sealed record RingCall(string RingId, string State, string? AnsweredAt, s
     }
 
     public RingCall(J j) : this(j.S("ringid"), j.S("state"), j.So("answered_at"), j.So("end_reason"), j.Opt("created_by", x => new RingAccount(x)),
-        j.List("participants", x => new RingPerson(new RingAccount(x["account"]), x.S("state"), x.S("media_identity"))), j.List("invitations", x => new RingInvitation(x))) => Video = j["video"].Flag;
+        j.List("participants", x => new RingPerson(x)), j.List("invitations", x => new RingInvitation(x))) => Video = j["video"].Flag;
 }
 
 public sealed record Other(string Key, string Identity, Who Who);
@@ -480,6 +491,20 @@ public sealed record RingDevice(string Id, string? Name, string? Platform, strin
 public sealed record CallOffer(string RingId, Who With, bool Group, List<Who> Others, bool Video, RingDevice From, RingDevice To, int? ExpiresInMs)
 {
     public CallOffer(J j) : this(j.S("ringid"), j.Opt("with", x => new Who(x)) ?? new Who("", "Your call"), j.B("group"), j.List("others", x => new Who(x)), j.B("video"), new RingDevice(j["from"]), new RingDevice(j["to"]), j.Io("expires_in_ms")) { }
+}
+
+/// <summary>A call that goes on in a group without the carbon, as the feed says it (server/ringing.js): they can join it. <paramref name="Cid"/>: the group's chat here.</summary>
+public sealed record GroupCall(string RingId, string Cid, int Count, List<Who> On, bool Video)
+{
+    public GroupCall(J j) : this(j.S("ringid"), j.S("cid"), j.I("count"), j.List("on", x => new Who(x)), j.B("video")) { }
+    public string Key => "c:" + Cid;
+}
+
+/// <summary>Somebody who was asked onto a call and not rung, and why.</summary>
+public sealed record NotRung(string Id, string Name, string? Code, string? Message)
+{
+    public NotRung(J j) : this(j.S("id"), j.S("name"), j.Said("code"), j.Said("message")) { }
+    public string Label => Name.IsBlank() ? Id : Name;
 }
 
 /// <summary>A call the carbon is on somewhere (server/oncall.js), and which Beetle has it.</summary>

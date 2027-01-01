@@ -369,7 +369,7 @@ export async function startEditor({ link, d, pm, kit, onState = () => {}, readOn
     content: '',
     editable: !readOnly,
     editorProps: {
-      attributes: { class: 'we-prose', spellcheck: 'true', 'aria-label': 'The document', autocapitalize: 'sentences' },
+      attributes: { class: 'we-prose', spellcheck: 'true', autocorrect: 'off', 'aria-label': 'The document', autocapitalize: 'sentences' },
       handleKeyDown: (_, e) => slashKey(e),
       handlePaste: (_, e) => { const files = [...(e.clipboardData?.files || [])].filter((f) => f.type.startsWith('image/')); if (!files.length) return false; addPictures(files); return true; },
       handleDrop: (_, e) => { const files = [...(e.dataTransfer?.files || [])].filter((f) => f.type.startsWith('image/')); if (!files.length) return false; e.preventDefault(); addPictures(files); return true; },

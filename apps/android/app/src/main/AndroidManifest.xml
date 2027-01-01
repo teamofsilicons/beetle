@@ -56,8 +56,8 @@
          camera app; Android wants this one granted for that as well, once an app names it (conv/Capture.kt). -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
-    <!-- No screen sharing: drop what LiveKit's support for it would add. -->
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" tools:node="remove" />
+    <!-- Showing this phone's screen on a call: Android asks each time, and the call's own service says so meanwhile. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
 
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
@@ -257,7 +257,7 @@
         <service
             android:name=".call.CallService"
             android:exported="false"
-            android:foregroundServiceType="phoneCall|microphone|camera" />
+            android:foregroundServiceType="phoneCall|microphone|camera|mediaProjection" />
 
         <receiver
             android:name=".call.CallActionReceiver"
@@ -358,6 +358,7 @@
                 android:resource="@xml/file_paths" />
         </provider>
 
+        <!-- CallService does what this one of LiveKit's is for. -->
         <service
             android:name="io.livekit.android.room.track.screencapture.ScreenCaptureService"
             tools:node="remove" />

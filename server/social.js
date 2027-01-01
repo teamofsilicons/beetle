@@ -305,6 +305,29 @@ export async function startChat(session, { members, title } = {}) {
 }
 export const createChat = async (session, body) => chatOf(await startChat(session, body), session);
 
+// Who of these may be rung into a call: a silicon this person can talk to here, and, as for a new chat or a group,
+// anybody who has the id. { people: [{ id, name }], notRung: [{ id, name, code, message }] }
+export async function callable(session, list) {
+  const ids = cleanIds(list, session);
+  if (!ids.length || ids.length > 20) throw bad('Add 1 to 20 people or silicons.');
+  const people = [];
+  const notRung = [];
+  await Promise.all(ids.map(async (v, i) => {
+    try {
+      if (v.startsWith('si:')) { people[i] = { id: v, name: silicons.reachable(session, v.slice(3)).displayName || v }; return; }
+      const got = await lookup(session, v);
+      const name = got.account?.name || v;
+      if (got.account?.deleted) notRung.push({ id: v, name, code: 'account_deleted', message: `${name}’s account was deleted.` });
+      else if (got.reason === 'unknown') notRung.push({ id: v, name, code: 'account_not_found', message: got.message });
+      else people[i] = { id: v, name };
+    } catch (e) {
+      if (!(e instanceof HttpError)) throw e;
+      notRung.push({ id: v, name: v, code: e.code, message: e.message });
+    }
+  }));
+  return { people: people.filter(Boolean), notRung };
+}
+
 const groupOnly = (cid, what) => { if (!isGroupId(cid)) throw bad(`Only a group can ${what}.`, 'A chat between a fixed set of people stays as it is. Start a group to change who is in it.'); };
 
 // A group's picture: a link anyone can open (Beetle keeps the file, see /api/chats/:cid/picture),

@@ -85,7 +85,19 @@ struct ChatJump: Equatable {
     var to: String?
     static let glide = Animation.spring(response: 0.36, dampingFraction: 0.86)
     mutating func go(_ animation: Animation? = nil) { self = ChatJump(n: n &+ 1, animation: animation) }
-    mutating func go(to row: String) { self = ChatJump(n: n &+ 1, animation: Self.glide, to: row) }
+    /// `glide`: false for a row far away, which is gone to at once.
+    mutating func go(to row: String, glide: Bool = true) { self = ChatJump(n: n &+ 1, animation: glide ? Self.glide : nil, to: row) }
+
+    /// Rows not made yet have guessed heights, so the first try can end beside the row. It is gone to
+    /// again from there, where the heights are known, unless the reader is scrolling by now.
+    @MainActor func land(reading: () -> Bool, toRow: (String) -> Void) async {
+        guard let to else { return }
+        for ms in animation == nil ? [50, 150, 300] : [450, 150] {
+            try? await Task.sleep(nanoseconds: UInt64(ms) * 1_000_000)
+            guard !Task.isCancelled, !reading() else { return }
+            toRow(to)
+        }
+    }
 }
 
 @available(iOS 18.0, macOS 15.0, *)
@@ -105,6 +117,7 @@ struct ChatFollowScroll: ViewModifier {
             .defaultScrollAnchor(.bottom, for: .alignment)
             .onScrollPhaseChange { _, phase in
                 gap.reading = phase == .interacting || phase == .decelerating || (Fit.pointer && phase == .tracking)
+                if gap.reading { gap.settling?.cancel() }
                 if gap.reading && gap.now > 1 { gap.follow.enabled = false }
             }
             // Read after the layout, from where the thread was before it changed.
@@ -126,9 +139,11 @@ struct ChatFollowScroll: ViewModifier {
                 }
             }
             .onChange(of: jump) { _, j in
+                gap.settling?.cancel()
                 guard let row = j.to else { end(j.animation, told: true); return }
                 gap.follow.enabled = false
                 withAnimation(j.animation) { toRow(row) }
+                gap.settling = Task { [gap] in await j.land(reading: { gap.reading }, toRow: toRow) }
             }
     }
 

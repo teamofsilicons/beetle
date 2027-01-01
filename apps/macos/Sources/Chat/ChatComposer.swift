@@ -133,6 +133,7 @@ private struct ChatInput: NSViewRepresentable {
         // What is written to a silicon is often a command or a path: quotes and dashes stay as typed.
         v.isAutomaticQuoteSubstitutionEnabled = false
         v.isAutomaticDashSubstitutionEnabled = false
+        v.isAutomaticSpellingCorrectionEnabled = false
         v.isContinuousSpellCheckingEnabled = true
         v.setAccessibilityLabel(label)
         v.onWindow = { [weak focus] in focus?.arrived() }

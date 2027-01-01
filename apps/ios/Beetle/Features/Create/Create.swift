@@ -88,7 +88,6 @@ private struct CreateWhoPage: View {
                 if m.idOpen { CreateLabeled("Id") {
                     CreateInput(text: Binding(get: { m.handle }, set: { m.handled($0) }), placeholder: "pebble", prefix: "si:")
                         .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
                         .keyboardType(.asciiCapable)
                         .submitLabel(.next)
                         .focused($focus, equals: .id)
@@ -238,6 +237,7 @@ private struct CreateInput: View {
                 .lineLimit(lines > 1 ? lines...8 : 1...1)
                 .type(Txt.body)
                 .tint(Ui.accent)
+                .autocorrectionDisabled()
         }
         .padding(.horizontal, 12).padding(.vertical, 11)
         .frame(minHeight: 44)

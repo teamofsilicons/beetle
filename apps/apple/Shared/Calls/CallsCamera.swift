@@ -11,9 +11,14 @@ extension Calls {
 
     /// Whether the silicons on the call see this carbon, in a line: from the moment a camera is on, this device's or somebody's.
     var sight: String? {
-        guard busy, camera || showsVideo, !silicons.isEmpty else { return nil }
+        guard busy, camera || showsVideo, !silicons.isEmpty, !sharing else { return nil }
         return CallWords.sight(silicons, see: siliconsSee)
     }
+
+    /// Who is shown where there is room for one: whoever shows their screen, else whoever has their camera on.
+    var seen: CallFace? { shower ?? faces.first { feed(of: $0) != nil } ?? faces.first }
+    /// Somebody else shows their screen.
+    var shower: CallFace? { faces.first { feed(of: $0)?.screen == true } }
 
     /// Whether a chat can be called with video: Ring has it and there is a person to see, or a silicon that can. Asked as
     /// the chat opens. (`silicon_video=1` only asks what there is, and says nothing of what the carbon agreed to.)
@@ -27,6 +32,7 @@ extension Calls {
 
     func setCamera(_ on: Bool) {
         guard busy, !on || now?.canVideo == true else { return }
+        if on { stopSharing() }
         camera = on
         cameraTrouble = nil
         if on { Task { await startCamera() } } else { media.setCamera(false) }

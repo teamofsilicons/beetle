@@ -1,5 +1,7 @@
 // A stand-in Silicon Ring to try calls against by hand: devices, a call coming in, moving one and sending one.
-// No sound: the audio of a call goes nowhere, so an app says it can't join it. (contract, section 17)
+// No sound: the audio of a call goes nowhere, so an app says it can't join it. (contract, section 17) With a LiveKit on
+// this machine (`livekit-server --dev`, then LIVEKIT_URL=ws://127.0.0.1:7880 in front of this), a call has sound, video
+// and shared screens, and .../test/pass?id=c:ana is a way in for somebody else on it: { url, token }.
 //
 //   node tools/dev/fakering.mjs [port, 4796]     prints what to start a dev Beetle with
 // Each app or browser that sends a `beetle_sid` cookie of its own (48 of 0-9a-f) is a device of its own there.
@@ -8,20 +10,34 @@
 //   curl -XPOST 'localhost:4796/test/app?name=Pixel&platform=android&online=1'     Ring's own app on a phone
 //   curl -XPOST 'localhost:4796/test/take?device=<id>'           it moves there, as if pressed on that device
 //   curl -XPOST 'localhost:4796/test/send?device=<id>'           that device is asked to take it
+// People added to the call that is on ("Add people"), each by id; `ringid` too where several are on:
+//   curl -XPOST 'localhost:4796/test/joins?id=si:scout'          they pick up        .../test/declines?id=c:ana   they don't
+//   curl -XPOST 'localhost:4796/test/misses?id=c:ana'            nobody answers (by itself after a minute)
+//   curl -XPOST 'localhost:4796/test/leaves?id=si:scout'         they hang up: the others go on
+//   curl -XPOST 'localhost:4796/test/removes?id=si:scout'        whoever placed it takes them off it; `id=c:dev`: you, where
+//                                                                somebody else called (.../test/call?from=c:ana)
+//   curl -XPOST 'localhost:4796/test/busy?id=si:juniper'         on another call from now on (`on=0`: not any more)
+//   curl -XPOST 'localhost:4796/test/picksup?on=0'               who is called from Beetle only rings, until one of the above
 //   curl -XPOST localhost:4796/test/end     curl localhost:4796/test/devices
 import http from 'node:http';
 import { createRing } from '../../test/standins/ring.js';
 
 const port = Number(process.argv[2]) || 4796;
-const ring = await createRing({ me: { id: 'c:dev', uuid: '00000000-0000-4000-8000-000000000000', display_name: 'Dev Carbon' } });
+const ring = await createRing({ me: { id: 'c:dev', uuid: '00000000-0000-4000-8000-000000000000', display_name: 'Dev Carbon' }, livekit: process.env.LIVEKIT_URL ? { url: process.env.LIVEKIT_URL, key: 'devkey', secret: 'secret' } : null });
 const token = ring.issue();
-let last = null;
+// What is done to the call placed or ringing last.
+const newest = (q) => q.get('ringid') || ring.newest();
+const does = (what) => (q) => { const id = newest(q); ring[what](id, q.get('id')); const c = ring.call(id); return { state: c.state, on: c.participants.filter((p) => p.state === 'joined').map((p) => p.account.id), rung: c.invitations.map((i) => `${i.to.id} ${i.state}`) }; };
 const says = {
-  call: (q) => ({ ringid: last = ring.calls(q.get('from') || 'si:scout', 'ringing', { video: q.get('video') === '1' }) }),
+  joins: does('joins'), declines: does('declines'), misses: does('misses'), leaves: does('leaves'), removes: does('removes'),
+  pass: (q) => ring.passes(newest(q), q.get('id')),
+  picksup: (q) => { ring.picksUp = q.get('on') !== '0'; return { picksUp: ring.picksUp }; },
+  busy: (q) => { if (q.get('on') === '0') ring.busy.delete(q.get('id')); else ring.busy.add(q.get('id')); return { busy: [...ring.busy] }; },
+  call: (q) => ({ ringid: ring.calls(q.get('from') || 'si:scout', 'ringing', { video: q.get('video') === '1' }) }),
   app: (q) => ({ device: ring.app({ name: q.get('name') || 'Pixel 9', platform: q.get('platform') || 'android', online: q.get('online') !== '0' }) }),
-  take: (q) => { ring.take(q.get('ringid') || last, q.get('device')); return { ok: true }; },
-  send: (q) => fetch(`${ring.url}/v1/calls/${q.get('ringid') || last}/handoff`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'X-Ring-Device': 'by-hand-0001', 'Content-Type': 'application/json' }, body: JSON.stringify({ device_id: q.get('device') }) }).then((r) => r.json()),
-  end: (q) => { ring.end(q.get('ringid') || last); return { ok: true }; },
+  take: (q) => { ring.take(newest(q), q.get('device')); return { ok: true }; },
+  send: (q) => fetch(`${ring.url}/v1/calls/${newest(q)}/handoff`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'X-Ring-Device': 'by-hand-0001', 'Content-Type': 'application/json' }, body: JSON.stringify({ device_id: q.get('device') }) }).then((r) => r.json()),
+  end: (q) => { ring.end(newest(q)); return { ok: true }; },
   devices: () => ring.devices(),
 };
 // On one port: /test/… here, everything else goes on to the stand-in, its live socket too.

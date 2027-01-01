@@ -144,6 +144,7 @@ enum AppHooks {
         // (Also when the sign-in held is for another Beetle than `-beetle_url` names now.)
         if !Beetle.repo.signedIn || Beetle.api.base != Config.baseURL, let sid = UserDefaults.standard.string(forKey: "beetle_sid"), !sid.isEmpty {
             Beetle.repo.adopt(SignIn(base: Config.baseURL, sid: sid, accountId: "c:dev"))
+            Beetle.repo.recall()
         }
         // `-beetle_call_consent 0|old|1` (Calls): now that somebody is signed in, whose yes it is, and before a link calls.
         if let c = UserDefaults.standard.string(forKey: "beetle_call_consent") {
@@ -158,6 +159,7 @@ enum AppHooks {
     static func foreground() {
         ChatModel.resumeDrafts()
         Beetle.foreground = true
+        Task { await ChatBackfill.shared.update(front: true) }
         leaving?.cancel()
         Working.onForeground()
         guard Beetle.repo.signedIn else { return }
@@ -179,6 +181,7 @@ enum AppHooks {
 
     static func background() {
         Beetle.foreground = false
+        Task { await ChatBackfill.shared.update(front: false) }
         // Nobody sees the chat that is open any more, nor this phone.
         let app = UIApplication.shared
         var hold = UIBackgroundTaskIdentifier.invalid

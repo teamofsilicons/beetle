@@ -26,7 +26,7 @@ struct ContactCard: View {
         }
         .task { await contacts.load() }
         .alert("Name in your contacts", isPresented: $naming) {
-            TextField("Name", text: $name)
+            TextField("Name", text: $name).autocorrectionDisabled()
             Button("Save") { if !name.isBlank { contacts.save(who, as: name) } }
             Button("Cancel", role: .cancel) {}
         }

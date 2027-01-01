@@ -63,6 +63,7 @@ export async function api(path, { method = 'GET', body, again = false, keepalive
 
 export function h(tag, attrs = {}, ...kids) {
   const n = document.createElement(tag);
+  if (tag === 'textarea' || tag === 'input') n.setAttribute('autocorrect', 'off'); // words stay as typed
   for (const [k, v] of Object.entries(attrs || {})) {
     if (v == null || v === false) continue;
     if (k === 'class') n.className = v;
