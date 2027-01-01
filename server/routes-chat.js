@@ -8,6 +8,7 @@ import * as interfaces from './interface-live.js';
 import * as ring from './ring.js';
 import * as ringing from './ringing.js';
 import * as oncall from './oncall.js';
+import * as pastcalls from './routes-calls.js';
 import * as dmchat from './dmchat.js';
 import * as chats from './chats.js';
 import * as finding from './finding.js';
@@ -62,6 +63,7 @@ export default function register(on) {
     const before = typeof query.before === 'string' ? query.before : '';
     const got = (await dmchat.enabled(session)) ? await dmchat.history(session, spec, { peek: query.peek === '1', before }) : chats.localHistory(params.h, session.account.id, before);
     if (before) return got;
+    if (query.peek !== '1') pastcalls.read(session, `s:${params.h}`);
     const stuck = blocked.last(spec, session);            // it can't think now (blocked.js): absent when it can
     const page = stuck ? { ...got, blocked: stuck } : got;
     return silicons.roleOf(spec, session) === 'custodian' ? page : { ...page, background: [] };     // its work for other people is its custodian's to see
@@ -152,6 +154,7 @@ export default function register(on) {
   // One that waits in Requests is read without a word to who wrote, until it is accepted.
   on('GET', '/api/chats/:cid/chat', async ({ params, session, query }) => {
     const cid = await thread(session, params);
+    if (query.peek !== '1') pastcalls.read(session, rail.keyOf(session, cid));
     return { ...(await chats.historyPage(session, cid, undefined, { peek: query.peek === '1' || rail.waiting(session, cid), before: typeof query.before === 'string' ? query.before : '' })), via: 'dm' };
   });
   // Takes the same { text, attachments, reply_to?, nonce? } as a silicon's chat. Writing in a chat
@@ -369,7 +372,7 @@ export default function register(on) {
       const how = { video: await wantsVideo(session, body, people), sees: maySee(body) };
       const placed = people.length === 1 ? await ring.place(session, people[0].id, key, how) : await ring.callAll(session, people, key, hungUp.signal, how);
       oncall.has(session, placed?.call?.ringid, body);
-      if (people.length > 1) ringing.inGroup(placed?.call?.ringid, cid, [session.account.id, ...people.map((p) => p.id)]);
+      if (people.length > 1 || info.kind === 'group') ringing.inGroup(placed?.call?.ringid, cid, [session.account.id, ...people.map((p) => p.id)]);
       return placed;
     } finally {
       if (placing.get(mark) === hungUp) placing.delete(mark);
@@ -396,6 +399,7 @@ export default function register(on) {
 
   // A call the carbon is on, placed from Beetle or answered in it, whoever is on the other end.
   // Ring answers only for calls the carbon's own token may see.
+  pastcalls.routes(on, thread);           // the calls of a chat, and one that is over, opened
   oncall.routes(on);                      // the calls they are on, wherever, and who rings (before the one below: it takes any word)
   // What is said on a call is not shown to anybody while it is on. Ring writes it down all the same, and silicons read
   // it there. (Apps from before 2027 ask for it with `after`, and get none.)

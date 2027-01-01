@@ -32,12 +32,14 @@ const { tokenFor } = auth;
 // only for an app that says so, and it may say so only for a person who agreed to today's call notice in it and
 // is shown whether they are seen (Ring's guide, "Let silicons see video"). So it is each request's own word, from
 // the app that asks: an older Beetle, and a person who agreed to the older notice, never say it.
-async function ring(session, method, path, { json, key, fresh = true, sees = false } = {}) {
+// `opus`: the app plays Opus in MP4, as Ring keeps a recording; for one that can't, Ring makes a WAV of it.
+async function ring(session, method, path, { json, key, fresh = true, sees = false, opus = false } = {}) {
   let token = await tokenFor(session, 'ring');
   if (!token) throw NO_RING();
+  const supports = [sees === true && 'silicon_video', opus === true && 'opus_audio'].filter(Boolean).join(', ');
   const ask = () => api(`${config.ringApiUrl}${path}`, {
     method, json,
-    headers: { Authorization: `Bearer ${token}`, 'X-Ring-Device': auth.ringDevice(session), ...(key ? { 'Idempotency-Key': key } : {}), ...(sees === true ? { 'X-Ring-Supports': 'silicon_video' } : {}) },
+    headers: { Authorization: `Bearer ${token}`, 'X-Ring-Device': auth.ringDevice(session), ...(key ? { 'Idempotency-Key': key } : {}), ...(supports ? { 'X-Ring-Supports': supports } : {}) },
   });
   let r = await ask();
   if (fresh && r.status === 401 && r.error?.code === 'session_expired') {   // the token ran out between refreshes
@@ -72,7 +74,7 @@ export const canJoin = async (session) => (await features(session)).join;
 // asks again as it opens.
 export async function ways(session) {
   const has = await Promise.race([features(session), new Promise((r) => { setTimeout(r, 2000, meta).unref(); })]);
-  return { addToCall: true, ...(has.remove ? { removeFromCall: true } : {}), ...(has.join ? { joinCall: true } : {}), ...(has.screen ? { shareScreen: true } : {}) };
+  return { addToCall: true, callLog: true, ...(has.remove ? { removeFromCall: true } : {}), ...(has.join ? { joinCall: true } : {}), ...(has.screen ? { shareScreen: true } : {}) };
 }
 // `video`: it rings as a video call. The caller's own camera is turned on in the room, by whoever placed it.
 // Not said to a Ring that has none.
@@ -219,3 +221,17 @@ export const ringing = (session) => ring(session, 'GET', '/v1/calls?state=ringin
 const which = (invitation) => (invitation ? { invitation_id: String(invitation) } : {});
 export const accept = (session, ringid, invitation, sees = false) => ring(session, 'POST', `${at(ringid)}/accept`, { json: which(invitation), sees });
 export const decline = (session, ringid, invitation) => ring(session, 'POST', `${at(ringid)}/decline`, { json: which(invitation) });
+
+// ---------- calls that are over (calllog.js) ----------
+// Ring keeps them, and says who may have what of each: an account sees the calls it was on or was rung for.
+const words = (query) => new URLSearchParams(Object.entries(query).filter(([, v]) => v));
+// { items, next_cursor }, newest first. `query`: { with, since, until, limit, cursor }.
+export const history = (session, query, { fresh = true } = {}) => ring(session, 'GET', `/v1/calls?${words(query)}`, { fresh });
+export const transcript = (session, ringid, after = 0) => ring(session, 'GET', `${at(ringid)}/transcript?${words({ after_seq: String(after), limit: '200' })}`);
+// Its `url` plays for ten minutes. A recording goes to an archive a day or two after the call; asked back
+// (`restore`, which costs Ring: only when the person presses for it) it is there again within half a day.
+export const recording = (session, ringid, opus) => ring(session, 'GET', `${at(ringid)}/recording`, { opus });
+export const restore = (session, ringid, opus) => ring(session, 'POST', `${at(ringid)}/recording/restore`, { opus });
+const voicemailAt = (id) => `/v1/voicemails/${encodeURIComponent(String(id))}`;
+export const voicemail = (session, id, opus) => ring(session, 'GET', voicemailAt(id), { opus });
+export const voicemailHeard = (session, id) => ring(session, 'PATCH', voicemailAt(id), { json: { read: true } });

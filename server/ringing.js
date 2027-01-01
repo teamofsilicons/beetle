@@ -23,6 +23,9 @@
 // A call of several rings again, as it is, when who else it rings changes (its banner names them), and any call
 // when it becomes a video call. `video` is in each ring, call and offer as Ring says it, true or false; a Ring
 // without video says nothing of it, and neither does this.
+// And for the calls in the chats (calllog.js): { type: 'log', call }, as Ring has it now; { type: 'log.read', session, again },
+// the calls were read anew, `again`: some of them may have gone unheard; { type: 'log.voicemail', voicemail } and
+// { type: 'log.recording', ringid }, one that was asked back from Ring's archive.
 // `install` is auth.installOf: it stays inside Beetle.
 import * as auth from './auth.js';
 import * as groupcalls from './groupcalls.js';
@@ -70,6 +73,8 @@ export function watch(carbon, sessions, listener) {
 export const now = (carbon, install) => (ringsOn(carbon, install) ? followers.get(carbon)?.rings() || [] : []);
 // Whether Ring rings this Beetle: they can turn that off for each of their devices in Ring, or take one off the list.
 export function ringsOn(carbon, install) { const l = followers.get(carbon)?.links.get(install); return !l || (l.rings && !l.removed); }
+// Whether Ring's socket tells of the carbon's calls now.
+export const hears = (carbon) => !!followers.get(carbon) && [...followers.get(carbon).links.values()].some((l) => l.live);
 // What Ring calls this Beetle's device, once it has said.
 export const deviceOf = (carbon, install) => followers.get(carbon)?.links.get(install)?.device || null;
 // The calls being sent to this Beetle now.
@@ -384,8 +389,10 @@ function follower(carbon) {
         seen.add(c.ringid);
         if (!newer(c.ringid)) keep(c);
       }
-      for (const [id, c] of f.calls) if (!seen.has(id) && !newer(id) && c.state !== 'ended') f.calls.set(id, { ...c, state: 'ended' });
+      let gone = false;
+      for (const [id, c] of f.calls) if (!seen.has(id) && !newer(id) && c.state !== 'ended') { f.calls.set(id, { ...c, state: 'ended' }); gone = true; }
       settle();
+      tell({ type: 'log.read', session, again: l.live || gone });
     } finally {
       f.reading -= 1;
       if (!f.reading) f.touched.clear();
@@ -438,6 +445,14 @@ function follower(carbon) {
         touch(d.call?.ringid);
         keep(d.call);
         settle();
+        if (d.call?.ringid) tell({ type: 'log', call: d.call });
+        break;
+      case 'voicemail.received':
+      case 'voicemail.updated':
+        if (d.voicemail?.ringid) tell({ type: 'log.voicemail', voicemail: d.voicemail });
+        break;
+      case 'recording.restored':
+        if (d.ringid) tell({ type: 'log.recording', ringid: String(d.ringid) });
         break;
       case 'call.ringing_stopped':
         touch(d.ringid);
