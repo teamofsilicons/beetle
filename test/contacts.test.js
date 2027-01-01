@@ -52,7 +52,7 @@ before(async () => {
   dm.put(dm.direct('c:di'), 'c:di', 'Hello you');
   dm.group('g:trip', 'Trip', ['c:gus']);
   dm.put('g:trip', 'c:gus', 'Welcome');
-  for (const file of ['routes-chat', 'routes-social']) (await import(`../server/${file}.js`)).default((method, p, handler) => routes.push({ method, path: p, handler }));
+  for (const file of ['routes-chat', 'routes-social', 'routes-groups']) (await import(`../server/${file}.js`)).default((method, p, handler) => routes.push({ method, path: p, handler }));
   feed = await import('../server/feed.js');
   rail = await import('../server/rail.js');
   contacts = await import('../server/contacts.js');

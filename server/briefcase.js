@@ -309,6 +309,20 @@ export async function access(session, id) {
   return { shares, link: linkOf(link) };
 }
 
+// What was done with it, newest first: { action, metadata, occurred_at }. Who was let in, and taken out again.
+export async function log(session, id) {
+  const events = [];
+  let cursor = '';
+  for (let page = 0; page < 10; page += 1) {
+    const got = await json(await asCarbon(session, 'GET', `/entries/${entryId(id)}/logs?limit=100${cursor ? `&cursor=${enc(cursor)}` : ''}`));
+    if (!Array.isArray(got?.items)) throw new HttpError(502, 'access_unknown', 'Briefcase could not say what was done with that file.');
+    events.push(...got.items);
+    cursor = got.next_cursor || '';
+    if (!cursor) break;
+  }
+  return events;
+}
+
 // Shares it with a carbon or a silicon by id (c:ada, si:scout). `level`: view | edit | add | full.
 export async function share(session, id, { to, level = 'view', requestKey = key() } = {}) {
   const who = String(to || '').trim();
