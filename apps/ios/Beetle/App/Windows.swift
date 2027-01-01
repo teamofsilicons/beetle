@@ -61,6 +61,9 @@ final class Windows {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         return scenes.min { rank($0.activationState, $0.traitCollection.activeAppearance) < rank($1.activationState, $1.traitCollection.activeAppearance) }
     }
+    /// The window a sign-in page comes up over, and what brings Beetle back after it (iOS does that itself).
+    static var anchor: UIWindow? { keyWindow }
+    static func comeBack() {}
     static var keyWindow: UIWindow? { inUse.flatMap { $0.keyWindow ?? $0.windows.first { !$0.isHidden } } }
     nonisolated static func rank(_ s: UIScene.ActivationState, _ look: UIUserInterfaceActiveAppearance) -> Int {
         switch s {

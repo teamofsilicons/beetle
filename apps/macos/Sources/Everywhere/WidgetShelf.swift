@@ -73,7 +73,7 @@ enum WidgetShelf {
         var out: [String: NSImage] = [:]
         for u in urls.prefix(8) {
             guard let f = picture(u), let d = try? Data(contentsOf: f), let img = Pictures.decode(d, pixels: pixels) else { continue }
-            out[u] = img.moving?.frames.first.map { NSImage(cg: $0) } ?? img
+            out[u] = img.still
         }
         return out
     }
@@ -136,4 +136,9 @@ enum WidgetShelf {
         try? FileManager.default.removeItem(at: d)
         try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
     }
+}
+
+/// What a button of a silicon's widget says once it was pressed.
+enum WidgetPressed {
+    static var words: String { WidgetShelf.sent }
 }

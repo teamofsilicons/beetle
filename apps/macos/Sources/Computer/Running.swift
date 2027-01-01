@@ -6,7 +6,7 @@ struct RunningStrip: View {
     var body: some View {
         let all = mac.running.filter { $0.asker != nil }
         VStack(spacing: 0) {
-            if let t = mac.turning.first(where: \.shown) {
+            if let t = mac.turning.first {
                 HStack(spacing: 10) {
                     PhIcon(Ph.warningCircle, size: 16, tint: Ui.warning)
                     VStack(alignment: .leading, spacing: 0) {
@@ -91,7 +91,7 @@ final class RunningPanel {
                 NotificationCenter.default.addObserver(forName: n, object: nil, queue: .main) { _ in Task { @MainActor in RunningPanel.shared.look() } }
             }
         }
-        let on = (Beetle.mac.running.contains { $0.asker != nil } || Beetle.mac.turning.contains(where: \.shown)) && !(NSApp.isActive && Windows.visible)
+        let on = (Beetle.mac.running.contains { $0.asker != nil } || !Beetle.mac.turning.isEmpty) && !(NSApp.isActive && Windows.visible)
         if on, panel == nil {
             let p = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 360, height: 48), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
             p.level = .statusBar
@@ -111,7 +111,7 @@ final class RunningPanel {
     private struct Sign: View {
         var body: some View {
             let all = Beetle.mac.running.filter { $0.asker != nil }
-            if let t = Beetle.mac.turning.first(where: \.shown) {
+            if let t = Beetle.mac.turning.first {
                 HStack(spacing: 10) {
                     Avatar(ThisMac.who(t.asker), size: 26)
                     VStack(alignment: .leading, spacing: 0) {
@@ -194,7 +194,7 @@ private struct WishSheet: View {
                 if first { Text(verbatim: "\(wish.part.label): what may \(wish.asker.name) do on this Mac from now on? “\(Level.ask.label)” lets it do this one.").type(Txt.small).fixedSize(horizontal: false, vertical: true) }
                 if wish.part.hasFolders, let f = wish.folder {
                     Button { mac.decide(wish.id, .inFolder) } label: { Text(verbatim: "Always in \(Paths.short(f))").type(Txt.small.color(Ui.accentStrong)).lineLimit(1).truncationMode(.middle) }
-                        .buttonStyle(PlainPress()).help(Grant.reach(wish.part)).disabled(!ready)
+                        .buttonStyle(PlainPress()).help(Grant.reach).disabled(!ready)
                 }
                 HStack(spacing: 8) {
                     if first {
@@ -228,7 +228,7 @@ private struct WholeText: NSViewRepresentable {
             t.isEditable = false
             t.drawsBackground = false
             t.textContainerInset = NSSize(width: 7, height: 12)
-            t.font = Txt.mono.nsFont
+            t.font = Txt.mono.native
             t.textColor = NSColor(Ui.ink)
             t.setAccessibilityLabel("What it would do")
         }

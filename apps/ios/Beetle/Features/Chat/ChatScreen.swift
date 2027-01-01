@@ -17,74 +17,6 @@ struct ChatScreen: View {
     }
 }
 
-/// What the thread draws, oldest first: days, messages, sends on their way, work, and who is busy.
-private enum ChatItem: Identifiable {
-    case day(String, String)
-    case divider(String, String)
-    case msg(String, Entry, first: Bool, last: Bool, receipt: String?)
-    case work(Entry)
-    case pending(Outgoing)
-    case busy
-    /// The silicon can't think: said where "Thinking…" would be.
-    case stuck(Blocked)
-    case typing([String])
-
-    var id: String {
-        switch self {
-        case .day(let id, _), .divider(let id, _): return id
-        case .msg(let id, _, _, _, _): return id
-        case .work(let e): return "w-\(e.id)"
-        case .pending(let o): return "o-\(o.nonce)"
-        case .busy: return "live"
-        case .stuck: return "stuck"
-        case .typing: return "typing"
-        }
-    }
-
-    private static func sameRun(_ a: Entry, _ b: Entry) -> Bool {
-        a.role == b.role && (a.from?.id ?? "") == (b.from?.id ?? "") && When.sameDay(a.at, b.at) && When.minutesApart(a.at, b.at) < 5
-    }
-
-    /// A message's row. A send keeps its place in the list when Beetle has it: the same row, no longer on its way.
-    static func rowId(_ e: Entry) -> String { e.mine ? e.nonce.map { "o-\($0)" } ?? e.id : e.id }
-
-    @MainActor
-    static func build(_ m: ChatModel) -> [ChatItem] {
-        var out: [ChatItem] = []
-        let quiet = m.standard.hides("activity")
-        // A silicon that can't think says so in one line: the turns that failed for it are not each drawn too.
-        let over = m.silicon ? ChatStuck.over(m.entries, sending: m.outbox.contains { !$0.failed }, blocked: m.blocked, live: m.live != nil) : nil
-        let list = m.entries.filter { e in
-            if let over, over.contains(e.id) { return false }
-            return e.bubbly || e.role == "divider" || (e.role == "silicon" && (!e.steps.isEmpty && !quiet || e.errorText != nil))
-        }
-        let lastMine = list.last { $0.mine && $0.bubbly }?.id
-        var prevAt: String?
-        var used = Set<String>()
-        out.reserveCapacity(list.count + 8)
-        for (i, e) in list.enumerated() {
-            if prevAt == nil || !When.sameDay(prevAt, e.at) { out.append(.day("day-\(e.id)", When.dayLine(e.at))) }
-            prevAt = e.at ?? prevAt
-            if e.role == "divider" { out.append(.divider("dv-\(e.id)", e.text.isBlank ? "New session" : e.text)); continue }      // /new-session, say
-            if !e.bubbly { out.append(.work(e)); continue }
-            let before = i > 0 && list[i - 1].bubbly ? list[i - 1] : nil
-            let after = i + 1 < list.count && list[i + 1].bubbly ? list[i + 1] : nil
-            var receipt: String?
-            if e.id == lastMine {
-                switch e.status { case "read": receipt = "Read"; case "delivered": receipt = "Delivered"; case "sent": receipt = "Sent"; default: break }
-            }
-            var id = rowId(e)
-            if !used.insert(id).inserted { id = e.id; used.insert(id) }
-            out.append(.msg(id, e, first: before.map { !sameRun($0, e) } ?? true, last: after.map { !sameRun(e, $0) } ?? true, receipt: receipt))
-        }
-        for o in m.outbox where !used.contains("o-\(o.nonce)") { out.append(.pending(o)) }
-        if m.live != nil { out.append(.busy) } else if over != nil, let b = m.blocked { out.append(.stuck(b)) }
-        let typers = m.typing.shown(silicon: m.silicon, working: m.live != nil)
-        if !typers.isEmpty { out.append(.typing(typers)) }
-        return out
-    }
-}
-
 private struct ChatViewing: Identifiable {
     let a: Attachment
     var id: String { a.url }
@@ -769,7 +701,7 @@ private struct ChatPage: View {
         case .found(let e):
             SheetBody { ChatFoundSheet(e: e, m: m) }
         case .share:
-            SheetBody { ChatShareSiliconSheet(handle: m.handle ?? "", name: m.title) }
+            SheetBody { ShareSilicon(handle: m.handle ?? "", name: m.title) }
         case .notify:
             SheetBody {
                 AskSheet(icon: Ph.bellRinging, title: "Get notified?", text: "When silicons or carbons message or call you, even with Beetle closed.", yes: "Notify me", fill: true) {
@@ -786,33 +718,6 @@ private struct ChatPage: View {
             .onDisappear { if m.offerNotifications { m.offerNotifications = false; Beetle.prefs.notifyAsked = true } }
         }
     }
-}
-
-/// A message that came this very moment rises into place; everything else is simply there.
-private struct ChatArrive: ViewModifier {
-    var at: String?
-    var on: Bool
-    @State private var shown = false
-    @State private var fresh = false
-
-    func body(content: Content) -> some View {
-        content
-            .opacity(shown || !fresh ? 1 : 0)
-            .offset(y: shown || !fresh ? 0 : 14)
-            .scaleEffect(shown || !fresh ? 1 : 0.94, anchor: .bottomLeading)
-            .onAppear {
-                guard on, !fresh, let date = When.parse(at), abs(Date().timeIntervalSince(date)) < 2.5 else { return }
-                fresh = true
-                withAnimation(.spring(response: 0.36, dampingFraction: 0.76)) { shown = true }
-            }
-    }
-}
-
-/// What asking for the page before depends on: asked again when any of it changes.
-private struct ChatOlderAsk: Hashable {
-    var near: Bool
-    var from: String?
-    var again: Int
 }
 
 /// At the thread's top while there is more of the chat before it: quiet dots while that is fetched.
@@ -834,89 +739,8 @@ private struct ChatStopMark: View {
     }
 }
 
-/// How much room the thread has, and how far its end is from sight.
-struct ChatFit: Equatable {
-    var height: CGFloat
-    var content: CGFloat
-    var gap: CGFloat
-
-    /// Near enough to the end to count as looking at the newest.
-    static let near: CGFloat = 140
-    /// Near enough to the top for the messages before to be fetched: before the reader gets there.
-    static let far: CGFloat = 1600
-    /// Skip a long animated trip through history.
-    static let glide: CGFloat = 2400
-
-    /// What a change in how the thread fits asks for: nothing (nil), or its end again, at once or eased.
-    /// While the newest is in sight it stays in sight: when more arrives (a message, a step, the next
-    /// words of an answer) and when the thread gets shorter (the keyboard, a reply, the "/" list).
-    /// `calm`: no answer is being written out right now.
-    static func move(from old: ChatFit, to new: ChatFit, calm: Bool) -> ChatMove? {
-        let grew = new.content - old.content
-        // Much less to show than before (messages deleted, a shorter history), or more room (the keyboard
-        // went): never left looking past the end.
-        if new.gap < -0.5 && (grew < -0.5 || new.height > old.height) { return .jump }
-        // The newest button has a generous threshold. Following needs the actual bottom:
-        // a reader who just started scrolling up mustn't get pulled back by a streaming reply.
-        guard old.gap <= 1, new.gap > 1 else { return nil }
-        guard grew > 0.5 || new.height < old.height - 1 else { return nil }
-        return grew > 30 && calm && old.content > 1 ? .glide : .jump
-    }
-
-    /// How far the thread's end is below what is seen: nothing at the end.
-    static func gap(content: CGFloat, offset: CGFloat, room: CGFloat, top: CGFloat) -> CGFloat {
-        content - offset - room - top
-    }
-
-    /// `containerSize` is the room left between the insets (the bar the thread runs under at the
-    /// top), and the offset counts from the scroll view's own top, so the top inset comes off too:
-    /// without it the end read as an inset away, and little more than a line's growth as not there.
-    @available(iOS 18.0, *)
-    static func gap(_ g: ScrollGeometry) -> CGFloat {
-        gap(content: g.contentSize.height, offset: g.contentOffset.y, room: g.containerSize.height, top: g.contentInsets.top)
-    }
-}
-
 // Only a reader scrolling away cancels following. A second layout during a glide, a
 // reconnect or an older-page insert can temporarily put the end well outside the viewport.
-struct ChatFollowing {
-    var enabled = true
-
-    // Cached messages can briefly report the top before the first bottom alignment.
-    // A scrollable page needs a reader moving back through history, even during a reflow.
-    func wantsOlder(_ fit: ChatFit) -> Bool {
-        guard fit.height > 0, fit.content > 0 else { return false }
-        if fit.content <= fit.height + 1 { return true }
-        return !enabled && fit.gap > 1 && fit.content - fit.height - fit.gap < ChatFit.far
-    }
-
-    mutating func move(from old: ChatFit, to new: ChatFit, reading: Bool, calm: Bool) -> ChatMove? {
-        if new.gap <= 1 { enabled = true }
-        if reading {
-            enabled = new.gap <= 1
-            return nil
-        }
-        guard enabled else { return nil }
-        if old.gap > 1 && new.gap > 1 && (old.content != new.content || old.height != new.height) { return .jump }
-        return ChatFit.move(from: old, to: new, calm: calm)
-    }
-}
-
-enum ChatMove {
-    case jump, glide
-    var animation: Animation? { self == .glide ? ChatJump.glide : nil }
-}
-
-/// A request to show the thread's end: `n` counts them, `animation` is how to get there (nil: at once).
-struct ChatJump: Equatable {
-    var n = 0
-    var animation: Animation?
-    /// A row to go to, instead of the end.
-    var to: String?
-    static let glide = Animation.spring(response: 0.36, dampingFraction: 0.86)
-    mutating func go(_ animation: Animation? = nil) { self = ChatJump(n: n &+ 1, animation: animation) }
-    mutating func go(to row: String) { self = ChatJump(n: n &+ 1, animation: Self.glide, to: row) }
-}
 
 /// The thread's scroll view as UIKit has it, for iOS 17: there SwiftUI neither tells a view of its
 /// scrolling nor takes it to its end dependably. Watches where the thread is and takes it to its end,
@@ -1047,65 +871,6 @@ private struct ChatFollow: ViewModifier {
                 }
         }
     }
-}
-
-@available(iOS 18.0, *)
-private struct ChatFollowScroll: ViewModifier {
-    @Binding var atBottom: Bool
-    @Binding var nearTop: Bool
-    var jump: ChatJump
-    var calm: () -> Bool
-    var toEnd: () -> Void
-    var toRow: (String) -> Void
-    /// How far its end is from sight, as last told.
-    @State private var gap = ChatGap()
-
-    func body(content: Content) -> some View {
-        content
-            .defaultScrollAnchor(.bottom, for: .initialOffset)
-            .defaultScrollAnchor(.bottom, for: .alignment)
-            .onScrollPhaseChange { _, phase in
-                gap.reading = phase == .interacting || phase == .decelerating
-                if gap.reading && gap.now > 1 { gap.follow.enabled = false }
-            }
-            // Read after the layout, from where the thread was before it changed.
-            .onScrollGeometryChange(for: ChatFit.self) { g in
-                ChatFit(height: g.containerSize.height, content: g.contentSize.height, gap: ChatFit.gap(g))
-            } action: { old, new in
-                gap.now = new.gap
-                let move = gap.follow.move(from: old, to: new, reading: gap.reading, calm: calm())
-                let near = new.gap <= ChatFit.near
-                let top = gap.follow.wantsOlder(new)
-                if near != atBottom { atBottom = near }
-                if top != nearTop { nearTop = top }
-                guard let move else { return }
-                DispatchQueue.main.async {
-                    if gap.follow.enabled && !gap.reading { end(move.animation) }
-                }
-            }
-            .onChange(of: jump) { _, j in
-                guard let row = j.to else { end(j.animation, told: true); return }
-                gap.follow.enabled = false
-                withAnimation(j.animation) { toRow(row) }
-            }
-    }
-
-    /// `told`: the carbon asked for it (the arrow, a send), rather than the thread following its own end.
-    private func end(_ animation: Animation?, told: Bool = false) {
-        if told { gap.follow.enabled = true }
-        if let animation, gap.now <= ChatFit.glide {
-            withAnimation(animation) { toEnd() }
-        } else {
-            toEnd()
-        }
-    }
-}
-
-/// Kept without the view being drawn again each time it changes.
-private final class ChatGap {
-    var now: CGFloat = 0
-    var reading = false
-    var follow = ChatFollowing()
 }
 
 // ---------- the keyboard ----------

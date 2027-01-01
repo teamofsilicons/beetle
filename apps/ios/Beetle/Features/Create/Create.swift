@@ -6,7 +6,6 @@ import PhotosUI
 struct NewSiliconScreen: View {
     var resume: String?
     @State private var m: CreateModel
-    @Environment(\.openURL) private var openURL
 
     init(resume: String?) {
         self.resume = resume
@@ -59,9 +58,7 @@ struct NewSiliconScreen: View {
             if m.resume != nil, stage == "deployed", !m.deploying, m.done == nil, let h = m.spec?.handle { Beetle.nav.openChat("s:\(h)") }
         }
         .beetleSheet(item: Binding(get: { m.approval }, set: { if $0 == nil { m.closeApproval() } })) { a in
-            CreateApprovalSheet(a: a, onAgain: { m.beginApproval() }, onClose: { m.closeApproval() }) { link in
-                if let u = URL(string: link) { openURL(u) }
-            }
+            CreateApprovalSheet(m: m, a: a)
         }
     }
 }
@@ -161,7 +158,7 @@ private struct CreateWhoPage: View {
             Button { m.shuffle() } label: {
                 ZStack {
                     if let photo = m.photo {
-                        Image(uiImage: photo).resizable().scaledToFill().transition(.scale(scale: 0.82).combined(with: .opacity))
+                        Image(native: photo).resizable().scaledToFill().transition(.scale(scale: 0.82).combined(with: .opacity))
                     } else {
                         CreatureFace(seed: m.seed).id(m.seed).transition(.scale(scale: 0.82).combined(with: .opacity))
                     }
@@ -330,7 +327,7 @@ private struct CreateReviewPage: View {
 
     @ViewBuilder private var face: some View {
         if let photo = m.photo {
-            Image(uiImage: photo).resizable().scaledToFill()
+            Image(native: photo).resizable().scaledToFill()
         } else if m.resume != nil, let spec = m.spec {
             // One made earlier has its account's picture; a new one the creature picked for it,
             // which is the one its account gets.
@@ -342,75 +339,5 @@ private struct CreateReviewPage: View {
 
     private func fact(_ text: String) -> some View {
         Text(text).type(Txt.body.color(Ui.textMuted)).lineLimit(2).multilineTextAlignment(.trailing).frame(maxWidth: 190, alignment: .trailing)
-    }
-}
-
-private struct CreateStepRow: View {
-    var step: CreateStep
-    @State private var turning = false
-
-    var body: some View {
-        HStack(spacing: 12) {
-            ZStack {
-                switch step.state {
-                case .wait: PhIcon(Ph.circle, size: 20, tint: Ui.track)
-                case .run:
-                    PhIcon(Ph.circleNotch, size: 20, tint: Ui.accent)
-                        .rotationEffect(.degrees(turning ? 360 : 0))
-                        .animation(.linear(duration: 0.8).repeatForever(autoreverses: false), value: turning)
-                        .onAppear { turning = true }
-                        .onDisappear { turning = false }
-                case .done: PhIcon(Ph.checkCircle, size: 20, tint: Ui.success).transition(.scale(scale: 0.5).combined(with: .opacity))
-                case .bad: PhIcon(Ph.warningCircle, size: 20, tint: Ui.danger).transition(.scale(scale: 0.5).combined(with: .opacity))
-                }
-            }
-            .frame(width: 22, height: 22)
-            Text(step.label).type(Txt.body.color(step.state == .wait ? Ui.textMuted : Ui.ink)).frame(maxWidth: .infinity, alignment: .leading)
-            if !step.detail.isBlank { Text(step.detail).type(Txt.small).lineLimit(1).transition(.opacity) }
-        }
-        .padding(.vertical, 7)
-        .accessibilityElement(children: .combine)
-        .accessibilityValue(step.state == .done ? "Done" : step.state == .run ? "In progress" : step.state == .bad ? "Failed" : "Waiting")
-    }
-}
-
-private struct CreateApprovalSheet: View {
-    var a: CreateApproval
-    var onAgain: () -> Void
-    var onClose: () -> Void
-    var onOpen: (String) -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("One more approval").type(Txt.title)
-            if let problem = a.problem {
-                Text(problem).type(Txt.body.color(Ui.danger))
-                HStack(spacing: 8) {
-                    Btn("Start again", look: .primary, action: onAgain)
-                    Btn("Close", look: .secondary, action: onClose)
-                }
-            } else if let code = a.code {
-                Text("Making and managing your silicons needs your approval on Silicon Accounts, once. Check the code there matches.")
-                    .type(Txt.body.color(Ui.secondary))
-                Text(code).type(Txt.mono.size(24, line: 30)).tracking(3)
-                    .frame(maxWidth: .infinity).padding(.vertical, 16)
-                    .background(Ui.muted, in: Shapes.container)
-                    .textSelection(.enabled)
-                    .accessibilityLabel("Code \(code.map(String.init).joined(separator: " "))")
-                Btn("Open Silicon Accounts", look: .primary, icon: Ph.arrowSquareOut, big: true, stretch: true) { if let l = a.link { onOpen(l) } }
-                HStack(spacing: 10) {
-                    Dots(dot: 5)
-                    Text("Waiting for you to approve").type(Txt.small)
-                }
-            } else {
-                HStack(spacing: 10) {
-                    Dots()
-                    Text("Asking Silicon Accounts…").type(Txt.small)
-                }
-                .padding(.vertical, 12)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 20).padding(.bottom, 4)
     }
 }

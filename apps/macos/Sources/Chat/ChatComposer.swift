@@ -30,9 +30,7 @@ final class ChatTextView: NSTextView {
     var onPicture: (Data, String) -> Void = { _, _ in }
     var onWindow: () -> Void = {}
     /// Moves in the "/", "@" or ":" list; true when there is one.
-    var onMove: (Int) -> Bool = { _ in false }
-    /// Takes what is marked in that list; true when there is one.
-    var onTake: () -> Bool = { false }
+    var onList: (ChatListKey) -> Bool = { _ in false }
     /// The arrow up in an empty box: the last message written, to change it.
     var onLast: () -> Void = {}
     /// Whether Return sends (else ⌘Return does, and Return is a new line).
@@ -47,20 +45,20 @@ final class ChatTextView: NSTextView {
         let mods = e.modifierFlags.intersection([.shift, .option, .control, .command])
         switch e.keyCode {
         case 36, 76:            // Return, Enter
-            if mods.isEmpty, onTake() { return }
+            if mods.isEmpty, onList(.take) { return }
             if mods == .command || (mods.isEmpty && enterSends) { onSend(); return }
             if mods == .shift || mods == .option || mods.isEmpty { insertNewlineIgnoringFieldEditor(nil); return }
         case 48 where mods.isEmpty || mods == .shift:
-            if mods.isEmpty, onTake() { return }
+            if onList(mods.isEmpty ? .tab : .leave) { return }
             // Who goes through windows with the keyboard gets out of the box with Tab, to the plus and the rest of the row.
             if NSApp.isFullKeyboardAccessEnabled {
                 if mods.isEmpty { window?.selectKeyView(following: self) } else { window?.selectKeyView(preceding: self) }
                 return
             }
         case 53 where mods.isEmpty: if onEscape() { return }
-        case 125 where mods.isEmpty: if onMove(1) { return }
+        case 125 where mods.isEmpty: if onList(.down) { return }
         case 126 where mods.isEmpty:
-            if onMove(-1) { return }
+            if onList(.up) { return }
             if string.isEmpty { onLast(); return }
         default: break
         }
@@ -252,7 +250,6 @@ struct ChatComposer: View {
     var m: ChatModel
 
     /// Which line of the "/", "@" or ":" list is marked.
-    @State private var at = 0
 
     var body: some View {
         let recorder = page.recorder
@@ -296,12 +293,11 @@ struct ChatComposer: View {
             // Over the thread, not pushing it: what "@", "/" or ":" offers, right above the box.
             Color.clear.frame(height: 0).overlay(alignment: .bottom) {
                 if !m.suggestions.isEmpty && !recorder.recording {
-                    ChatSuggestionList(m: m, at: $at).padding(.bottom, 4).transition(.opacity.combined(with: .offset(y: 8)))
+                    ChatSuggestionList(m: m).padding(.bottom, 4).transition(.opacity.combined(with: .offset(y: 8)))
                 }
             }
         }
         .animation(.snappy(duration: 0.18), value: m.suggestions.isEmpty)
-        .onChange(of: m.suggestions) { at = 0 }
     }
 
     private func banner(_ title: String, _ text: String, cancel: String, _ onCancel: @escaping () -> Void) -> some View {
@@ -339,7 +335,7 @@ struct ChatComposer: View {
             Button { page.files() } label: { Label { Text("File or Photo…") } icon: { ChatGlyph.image(Ph.paperclip) } }
             Button { page.sheet = .camera } label: { Label { Text("Camera…") } icon: { ChatGlyph.image(Ph.camera) } }
             if !m.guest && Access.shared.offers("briefcase") { Button { page.briefcase() } label: { Label { Text("Briefcase…") } icon: { ChatGlyph.image(Ph.briefcase) } } }
-            let kinds = ChatPicker.offered(m)
+            let kinds = ChatKind.offered(in: m)
             if kinds.contains(.gif) { Button { page.add(.gif) } label: { Label { Text("GIF…") } icon: { ChatGlyph.image(Ph.gif) } } }
             if kinds.contains(.sticker) { Button { page.add(.sticker) } label: { Label { Text("Sticker…") } icon: { ChatGlyph.image(Ph.sticker) } } }
             if !m.standard.hides("voice") { Button { page.record() } label: { Label { Text("Voice Note") } icon: { ChatGlyph.image(Ph.microphone) } } }
@@ -362,14 +358,14 @@ struct ChatComposer: View {
     private var box: some View {
         HStack(alignment: .bottom, spacing: 6) {
             if m.editing == nil, !m.standard.hides("attach") { plus }
-            if m.editing == nil { StandardButtons(list: m.standard.now.buttons("composer"), fits: 4, size: ChatBox.side, shape: ChatBox.shape) { page.press($0) } }
+            if m.editing == nil { StandardButtons(list: m.standard.buttons("composer"), fits: 4, row: true, press: { page.press($0) }) }
             HStack(alignment: .bottom, spacing: 4) {
                 ZStack(alignment: .topLeading) {
                     if m.input.isEmpty {
                         Text(verbatim: m.editing != nil || m.group ? "Message" : "Message \(m.title)")
                             .type(Txt.bubble.color(Ui.faint)).lineLimit(1).frame(height: ChatBox.line.height).padding(.top, ChatBox.inset).allowsHitTesting(false).accessibilityHidden(true)
                     }
-                    ChatInput(text: m.input, cursor: m.cursor, rev: m.inputRev, now: { (m.input, m.cursor, m.inputRev) }, label: "Message \(m.title)", focus: page.focus, onEdit: { t, c, busy in m.edited(t, cursor: c, busy: busy) }, with: wire)
+                    ChatInput(text: m.input, cursor: m.cursor, rev: m.inputRev, now: { (m.input, m.cursor, m.inputRev) }, label: "Message \(m.title)", focus: page.focus, onEdit: { t, c, busy in m.edited(t, cursor: c, composing: busy, keys: true) }, with: wire)
                 }
                 if !m.standard.hides("emoji") {
                     Button { page.add() } label: { PhIcon(Ph.smiley, size: ChatBox.icon, tint: Ui.textMuted).frame(width: 26, height: 26) }
@@ -383,7 +379,9 @@ struct ChatComposer: View {
             // The picker opens at the field's end, also from the plus and "/gif", and where a silicon's page hides the button there.
             .overlay(alignment: .bottomTrailing) {
                 Color.clear.frame(width: 26, height: 26).padding(4).allowsHitTesting(false)
-                    .popover(isPresented: Binding(get: { page.pop != nil }, set: { if !$0 { page.pop = nil } }), arrowEdge: .top) { ChatPicker(page: page, m: m) }
+                    .popover(isPresented: Binding(get: { page.pop != nil }, set: { if !$0 { page.pop = nil } }), arrowEdge: .top) {
+                        ChatAddPicker(m: m, start: page.pop?.kind, words: page.pop?.words ?? "") { page.pop = nil; page.focus.focus() }
+                    }
             }
             .contentShape(Rectangle())
             .onTapGesture { page.focus.focus() }
@@ -403,30 +401,20 @@ struct ChatComposer: View {
     }
 
     /// What the button in the field opens.
-    private var kinds: String { ChatPicker.offered(m).contains(.gif) ? "Emoji and GIFs" : "Emoji" }
+    private var kinds: String { ChatKind.offered(in: m).contains(.gif) ? "Emoji and GIFs" : "Emoji" }
 
     private func wire(_ v: ChatTextView) {
         v.enterSends = Beetle.prefs.enterSends
         v.onSend = send
         v.onEscape = { [page, m] in
-            if !m.suggestions.isEmpty { m.closeSuggestions(); return true }
-            return page.escape()
+            m.listKey(.close) || page.escape()
         }
         v.onFiles = { [m] files in files.forEach(m.attachFile) }
         v.onPicture = { [m] data, ext in
             guard let file = ChatFiles.write(data, named: "pasted-\(Int(Date().timeIntervalSince1970)).\(ext)") else { return }
             m.attach(file: file, mime: "image/\(ext)")
         }
-        v.onMove = { [m] by in
-            guard !m.suggestions.isEmpty else { return false }
-            at = (at + by + m.suggestions.count) % m.suggestions.count
-            return true
-        }
-        v.onTake = { [m] in
-            guard m.suggestions.indices.contains(at) else { return false }
-            m.pick(m.suggestions[at])
-            return true
-        }
+        v.onList = { [m] k in m.listKey(k) }
         v.onLast = { [m] in
             guard m.editing == nil, m.attachments.isEmpty, let e = m.entries.last(where: { $0.mine && $0.bubbly }), ChatActs.acts(for: e, dm: Beetle.repo.features.dm).contains(.edit) else { return }
             m.startEdit(e)
@@ -437,7 +425,6 @@ struct ChatComposer: View {
 /// What "@", "/" or ":" offers, right above the box: the arrow keys mark one, Return or Tab takes it.
 private struct ChatSuggestionList: View {
     var m: ChatModel
-    @Binding var at: Int
     /// Where the pointer was last seen: one that only rests where the list opens marks nothing.
     @State private var pointer = NSEvent.mouseLocation
 
@@ -446,7 +433,7 @@ private struct ChatSuggestionList: View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(spacing: 0) {
-                    ForEach(Array(list.enumerated()), id: \.element.id) { i, s in
+                    ForEach(list) { s in
                         Button { m.pick(s) } label: {
                             HStack(spacing: 10) {
                                 if let who = s.who { Avatar(who, size: 24) } else if s.kind == "emoji" {
@@ -459,23 +446,23 @@ private struct ChatSuggestionList: View {
                                 Spacer(minLength: 0)
                             }
                             .padding(.horizontal, 10).frame(height: 34)
-                            .background(i == at ? Ui.accentSubtle : .clear, in: Squircle(8))
+                            .background(s == m.suggestionAt ? Ui.accentSubtle : .clear, in: Squircle(8))
                         }
                         .buttonStyle(PlainPress())
                         .onContinuousHover {
                             guard case .active = $0, NSEvent.mouseLocation != pointer else { return }
                             pointer = NSEvent.mouseLocation
-                            if at != i { at = i }
+                            m.mark(s)
                         }
                         .id(s.id)
-                        .accessibilityAddTraits(i == at ? .isSelected : [])
+                        .accessibilityAddTraits(s == m.suggestionAt ? .isSelected : [])
                     }
                 }
                 .padding(5)
             }
             .scrollBounceBehavior(.basedOnSize)
             .frame(height: min(CGFloat(list.count) * 34 + 10, 8 * 34 + 10))
-            .onChange(of: at) { _, i in if list.indices.contains(i) { proxy.scrollTo(list[i].id) } }
+            .onChange(of: m.suggestionAt) { _, s in if let s { proxy.scrollTo(s.id) } }
         }
         // (On the whole list, the marked line would cast one of its own on those under it.)
         .background { Shapes.container.fill(Ui.raised).shadow(color: .black.opacity(0.12), radius: 14, y: 4) }
@@ -483,96 +470,6 @@ private struct ChatSuggestionList: View {
         .padding(.horizontal, 12)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(list.first.map { ["command": "Commands", "emoji": "Emoji"][$0.kind] ?? "People" } ?? "")
-    }
-}
-
-/// One file waiting to go with the message. While it is still on its way to Beetle it says how
-/// that is going: a file with the words under its name and a bar along its foot, a picture with a
-/// ring and the percent over it (web/tab/tab.js renderTray, paintUpload).
-private struct ChatTrayItem: View {
-    var a: Attachment
-    /// Its upload, while it is going.
-    var up: ChatUpload?
-    var onRemove: () -> Void
-    @Environment(\.accessibilityReduceMotion) private var still
-
-    var body: some View {
-        let waiting = a.ref == nil && a.gif == nil && up != nil
-        let name = a.name.isBlank ? "File" : a.name
-        let words = waiting ? (up?.words ?? "Starting…") : ChatActs.sizeWords(a.size)
-        let part = up?.part ?? 0
-        ZStack(alignment: .topTrailing) {
-            Group {
-                if a.kind == "image" || a.kind == "gif" {
-                    Color.clear.frame(width: 64, height: 64)
-                        .overlay { ChatPicture(a: a, preview: true, pixels: 200) }
-                        .overlay { if waiting { ZStack { Color.black.opacity(0.18); ChatUploadRing(part: part) } } }
-                        .clipShape(Shapes.control)
-                } else {
-                    HStack(spacing: 8) {
-                        PhIcon(a.kind == "video" ? Ph.filmStrip : a.kind == "audio" ? Ph.waveform : Ph.file, size: 18, tint: Ui.secondary)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(verbatim: name).type(Txt.small.color(Ui.ink)).lineLimit(1).truncationMode(.middle)
-                            if !words.isEmpty {
-                                Text(verbatim: words).type(Txt.tiny.color(Ui.faint)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)
-                            }
-                        }
-                    }
-                    .padding(.horizontal, 12)
-                    .frame(maxWidth: waiting ? 236 : 180).frame(height: 64)
-                    .background(Ui.muted, in: Shapes.control)
-                    .overlay(alignment: .bottomLeading) {
-                        if waiting {
-                            GeometryReader { g in
-                                ZStack(alignment: .leading) {
-                                    Ui.ink.opacity(0.09)
-                                    Ui.accent.frame(width: g.size.width * part)
-                                }
-                            }
-                            .frame(height: 3)
-                            .animation(still ? nil : .linear(duration: 0.18), value: part)
-                        }
-                    }
-                    .clipShape(Shapes.control)
-                }
-            }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(waiting ? "\(name), uploading: \(words)" : words.isEmpty ? name : "\(name), \(words)")
-            Button(action: onRemove) {
-                PhIcon(Ph.x, size: 11, tint: .white).frame(width: 20, height: 20).background(Ui.plate.opacity(0.85), in: Circle())
-                    .frame(width: 26, height: 26).contentShape(Rectangle())
-            }
-            .buttonStyle(PlainPress())
-            .offset(x: 8, y: -8)
-            .accessibilityLabel("\(waiting ? "Stop uploading" : "Remove") \(a.name.isBlank ? "file" : a.name)")
-        }
-        .padding(.top, 4).padding(.trailing, 4)
-        .accessibilityElement(children: .contain)
-    }
-}
-
-/// Over a picture on its way to Beetle: a ring that fills as it goes, with the percent in it; all
-/// gone, it turns until Beetle has put the picture away.
-struct ChatUploadRing: View {
-    var part: Double
-    @Environment(\.accessibilityReduceMotion) private var still
-    @State private var turn = false
-
-    var body: some View {
-        let done = part >= 1
-        ZStack {
-            Circle().fill(Color.black.opacity(0.62))
-            Circle().strokeBorder(Color.white.opacity(0.32), lineWidth: 3.5)
-            Circle().inset(by: 1.75).trim(from: 0, to: done ? 0.25 : part)
-                .stroke(Color.white, style: StrokeStyle(lineWidth: 3.5, lineCap: .butt))
-                .rotationEffect(.degrees(-90 + (done && turn ? 360 : 0)))
-                .animation(done ? (still ? nil : .linear(duration: 0.7).repeatForever(autoreverses: false)) : (still ? nil : .linear(duration: 0.18)), value: done ? (turn ? 1 : 0) : part)
-            if !done {
-                Text(verbatim: "\(Int(part * 100))%").font(.system(size: 10, weight: .semibold)).monospacedDigit().foregroundStyle(.white)
-            }
-        }
-        .frame(width: 34, height: 34)
-        .onChange(of: done, initial: true) { turn = done }
     }
 }
 

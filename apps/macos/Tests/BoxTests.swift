@@ -7,7 +7,7 @@ final class BoxTests: XCTestCase {
     private lazy var line: EvenLine = {
         let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../ios/Resources/Fonts/allo.ttf").standardizedFileURL
         CTFontManagerRegisterFontsForURL(file as CFURL, .process, nil)
-        return EvenLine(font: Txt.bubble.nsFont, height: 20, ink: .black)
+        return EvenLine(font: Txt.bubble.native, height: 20, ink: .black)
     }()
 
     private func box(_ text: String = "") -> NSTextView {

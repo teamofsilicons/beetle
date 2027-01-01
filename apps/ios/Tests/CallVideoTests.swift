@@ -162,7 +162,7 @@ final class SiliconVideoTests: XCTestCase {
 
     func testTheNoticeIsTheOneThatWasAgreedTo() {
         // Changed words are another notice: they need another number, and everybody is asked again.
-        XCTAssertEqual(Prefs.callNotice, 2)
+        XCTAssertEqual(CallNotice.version, 2)
         XCTAssertEqual(CallNotice.words, [
             "Silicon Ring records and transcribes every call. Everyone on it can play it back and read the transcript. Video is not recorded.",
             "Deepgram transcribes what is said. When a silicon is on the call, OpenAI hears it, and sees your video while your camera is on.",
@@ -194,7 +194,7 @@ final class SiliconVideoTests: XCTestCase {
     }
 
     func testWithoutTodaysYesTheWordIsNeverSent() async throws {
-        XCTAssertTrue(Calls.from()["silicon_video"].isNull)
+        XCTAssertTrue(Calls.ways.media("r1").body["silicon_video"].isNull)
         // No yes at all, answered on the system's screen: on, and unheard.
         try await answeredThere()
         XCTAssertTrue(calls.held)

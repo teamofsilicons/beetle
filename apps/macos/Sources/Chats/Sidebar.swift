@@ -313,15 +313,6 @@ struct ChatMenu: View {
     Task { _ = try? await Beetle.api.get("\(chatPath(item.key))/chat") }
 }
 
-func stateTone(_ state: String?) -> Color? {
-    switch state {
-    case "running": return Ui.green.fill
-    case "starting", "paused": return Ui.amber.fill
-    case "crashed", "error", "failed": return Ui.danger
-    default: return nil
-    }
-}
-
 /// How a silicon is, as a dot: green while it is there, blue and breathing while it works. Only the dot looks at what
 /// it does, so nothing around it is drawn again for that.
 struct StateDot: View {
@@ -332,7 +323,7 @@ struct StateDot: View {
     var on: Color?
 
     var body: some View {
-        let does = Beetle.repo.doing(handle, state: state)
+        let does = AtWork.shared.doing(handle, state)?.say
         if does != nil || stateTone(state) != nil {
             Group {
                 if does != nil { Breathing(color: NSColor(Ui.accent)) } else { Circle().fill(stateTone(state) ?? .clear) }
@@ -348,7 +339,7 @@ struct StateDot: View {
 struct DoesNow: ViewModifier {
     var state: String?
     var handle: String?
-    func body(content: Content) -> some View { content.accessibilityValue(Beetle.repo.doing(handle, state: state) ?? "") }
+    func body(content: Content) -> some View { content.accessibilityValue(AtWork.shared.doing(handle, state)?.say ?? "") }
 }
 
 /// A dot that breathes, drawn by the system's own compositor: it costs Beetle nothing while it goes on.

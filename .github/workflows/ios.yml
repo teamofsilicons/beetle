@@ -6,13 +6,15 @@ on:
     branches: [main]
     paths:
       - apps/ios/**
+      - apps/apple/**
       - web/vendor/emoji/emoji.json
-      - '!apps/ios/**/*.md'
+      - '!apps/**/*.md'
   pull_request:
     paths:
       - apps/ios/**
+      - apps/apple/**
       - web/vendor/emoji/emoji.json
-      - '!apps/ios/**/*.md'
+      - '!apps/**/*.md'
   workflow_dispatch:
 
 # A newer run on the same branch or pull request cancels the older one.

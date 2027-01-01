@@ -82,6 +82,9 @@ enum Windows {
     private static var held: [String: NSWindow] = [:]
 
     static var mainWindow: NSWindow? { held["main"] }
+    /// The window a sign-in page comes up over, and what brings Beetle back from the browser.
+    static var anchor: NSWindow? { mainWindow ?? NSApp.windows.first }
+    static func comeBack() { NSApp.activate() }
     static var visible: Bool { held["main"].map { $0.isVisible && !$0.isMiniaturized && $0.occlusionState.contains(.visible) } ?? false }
 
     /// The chats. Closing it only puts it away: Beetle goes on hearing what comes.
@@ -224,7 +227,7 @@ enum AppHooks {
         Beetle.notifier.clearAll()
         Beetle.mac.forget()
         Beetle.widgets.clear()
-        Beetle.calls.forget()
+        Beetle.calls.signedOut()
         OpenWindow.closeAll()
         Access.shared.forget()
         ChatEmojiStore.shared.forget()

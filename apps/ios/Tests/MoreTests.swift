@@ -67,4 +67,11 @@ final class MoreTests: XCTestCase {
         XCTAssertEqual(InfoPhoneWords.hasWhat(silicon(["location": "yes", "wifi": "yes"]), caps), "Notifications, Location")
         XCTAssertEqual(InfoPhoneWords.hasWhat(silicon(["location": "yes"]), Array(caps.prefix(2))), "Everything")
     }
+
+    /// A picture written into its own address; an iPhone can't read a drawing (SVG), so letters stand in for it.
+    func testAPictureWrittenIntoItsAddress() {
+        XCTAssertNotNil(Pictures.written("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGP4z8AARAwQCgAf7gP9i18U1AAAAABJRU5ErkJggg==", pixels: 60))
+        XCTAssertNil(Pictures.written("data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMjAwIiBoZWlnaHQ9IjIwMCIgdmlld0JveD0iMCAwIDIwMCAyMDAiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHJlY3Qgd2lkdGg9IjIwMCIgaGVpZ2h0PSIyMDAiIGZpbGw9IiNGRjAwMDAiLz48Y2lyY2xlIGN4PSIxMDAiIGN5PSIxMDAiIHI9IjUwIiBmaWxsPSIjMDAwMEZGIi8+PC9zdmc+", pixels: 60))
+        XCTAssertNil(Pictures.written("data:", pixels: 60))
+    }
 }

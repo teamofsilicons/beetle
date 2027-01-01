@@ -116,7 +116,7 @@ struct InfoScreen: View {
         // A link may put another page on top (something shared from another app): the sheet goes with this page.
         .onDisappear { share = false }
         .beetleSheet(isPresented: $share) {
-            if let handle { InfoShareSheet(handle: handle, name: who.label) { share = false } }
+            if let handle { ShareSilicon(handle: handle, name: who.label) }
         }
         .beetleSheet(isPresented: $choosingAvatar) {
             if let handle {
@@ -415,30 +415,10 @@ struct InfoScreen: View {
         Task { await Beetle.repo.loadRail() }
     }
 
-    /// Pause, start, restart: the state flips the moment it is pressed and the row shows it is
-    /// working; Beetle's answer is what stands, and a refusal puts back what was there and says why.
     private func act(_ action: String) {
         guard let handle, busy == nil else { return }
-        let before = repo.silicon(handle)
-        let was = state
         busy = action
-        Feel.tap()
-        withAnimation(.snappy(duration: 0.22)) { repo.expect(handle, state: InfoWords.expected(action)) }
-        Task {
-            do {
-                let got = SiliconSpec(try await Beetle.api.post("/api/silicons/\(handle.enc)/action", .of(["action": action])))
-                withAnimation(.snappy(duration: 0.22)) { repo.took(got) }
-                Feel.success()
-            } catch {
-                withAnimation(.snappy(duration: 0.22)) {
-                    repo.expect(handle, state: was)
-                    if let before { repo.took(before) }
-                }
-                Feel.warn()
-                Toast.show(error.saying)
-            }
-            busy = nil
-        }
+        Task { await SiliconSave.act(handle, action); busy = nil }
     }
 
     private func allow(_ on: Bool) {
@@ -452,59 +432,6 @@ struct InfoScreen: View {
             } catch {
                 allowedHere = nil
                 Toast.show(error.saying)
-            }
-        }
-    }
-}
-
-/// A link anyone can use to talk to the carbon's silicon, each in a chat of their own.
-private struct InfoShareSheet: View {
-    var handle: String
-    var name: String
-    var onDone: () -> Void
-    @State private var link: String?
-    @State private var problem: String?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text("Share \(name)").type(Txt.title).padding(.horizontal, 20)
-            Text("Anyone with this link can talk to \(name). They get a chat of their own; you see who joined.")
-                .type(Txt.small).padding(.horizontal, 20).padding(.top, 6)
-            if let link {
-                Text(link).type(Txt.small.color(Ui.ink)).lineLimit(2).truncationMode(.middle)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(12).background(Ui.muted, in: Shapes.control)
-                    .padding(.horizontal, 20).padding(.vertical, 12)
-                    .textSelection(.enabled)
-                SheetItem(Ph.copy, "Copy link") {
-                    UIPasteboard.general.string = link
-                    Feel.tap()
-                    Toast.show("Link copied")
-                    onDone()
-                }
-                ShareLink(item: "Talk to \(name) on Beetle: \(link)") {
-                    HStack(spacing: 16) {
-                        PhIcon(Ph.shareNetwork, size: 22)
-                        Text("Share…").type(Txt.body)
-                        Spacer(minLength: 0)
-                    }
-                    .padding(.horizontal, 20).padding(.vertical, 13)
-                }
-                .buttonStyle(RowPress())
-            } else if let problem {
-                Text(problem).type(Txt.small.color(Ui.danger)).padding(20)
-            } else {
-                Dots().frame(maxWidth: .infinity).padding(24)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .task {
-            do {
-                let j = try await Beetle.api.post("/api/silicons/\(handle.enc)/share", .of(["action": "link"]))
-                withAnimation(.snappy(duration: 0.2)) { link = j.so("link") }
-                if link == nil { problem = "Beetle gave no link. Try again." }
-            } catch {
-                problem = error.saying
             }
         }
     }
@@ -553,15 +480,5 @@ enum GroupPicture {
         let w = (props[kCGImagePropertyPixelWidth] as? CGFloat) ?? .infinity
         let h = (props[kCGImagePropertyPixelHeight] as? CGFloat) ?? .infinity
         return max(w, h)
-    }
-}
-
-enum InfoWords {
-    /// The state a silicon is in the moment the carbon asks for `action`, before Beetle answers.
-    static func expected(_ action: String) -> String {
-        switch action {
-        case "pause": return "paused"
-        default: return "starting"      // resume, restart
-        }
     }
 }

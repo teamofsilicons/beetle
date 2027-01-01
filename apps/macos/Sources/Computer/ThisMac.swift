@@ -31,8 +31,6 @@ struct Wish: Identifiable, Equatable {
         case "run": return "\(asker.name) would like to run a command"
         case "script.run": return "\(asker.name) would like to run a script"
         case "shortcut.run", "shortcut.list": return "\(asker.name) would like to use Shortcuts"
-        case "file.list", "file.read", "file.pull": return "\(asker.name) would like to read this"
-        case "file.write", "file.push": return "\(asker.name) would like to write this"
         case "clipboard.read": return "\(asker.name) would like to see what you copied"
         case "clipboard.write": return "\(asker.name) would like to copy something for you"
         case "screenshot": return "\(asker.name) would like a picture of the screen"
@@ -106,8 +104,6 @@ final class ThisMac {
         let permission: Permission
         let terminal: Bool
         let came = Date()
-        /// False while macOS's own question is up.
-        var shown: Bool
     }
 
     struct Silicon: Identifiable, Hashable { var id: String; var handle: String; var name: String; var pfp: String?; var asker: Asker { Asker(id: id, handle: handle, name: name, pfp: pfp) } }
@@ -119,8 +115,6 @@ final class ThisMac {
     private var permits: [PartRequest] = []
     var requests: [PartRequest] { asked + permits }
     private(set) var turning: [Turning] = []
-    /// Folders and files the person allowed and macOS refused.
-    private(set) var shutOut: [String] = []
     private(set) var silicons: [Silicon] = []
     /// Beetle has this. A Beetle from before it answers 404, and nothing of it is shown.
     private(set) var available = false
@@ -178,7 +172,6 @@ final class ThisMac {
     nonisolated static var place: Work.Place {
         .inside(folder, closed: closed, work: URL(fileURLWithPath: Paths.home + "/Library/Caches/com.teamofsilicons.beetle.work" + (Config.realm.isEmpty ? "" : "-" + Config.realm)))
     }
-    private nonisolated static let files = FileJobs(closed: closed + [Paths.home + "/Library/Keychains"])
 
     /// Once someone is signed in: what they allowed here, if the file is as Beetle left it.
     private func recall() {
@@ -242,7 +235,7 @@ final class ThisMac {
 
     @discardableResult
     private func register() async -> Bool {
-        let can = JSON.of(["choices": true, "permits": true, "triggers": true, "terminal": true, "files": true, "clipboard": true, "automation": true, "apps": true, "widgets": true, "control": Apps.trusted, "screen": Apps.seesScreen])
+        let can = JSON.of(["choices": true, "permits": true, "triggers": true, "terminal": true, "clipboard": true, "automation": true, "apps": true, "widgets": true, "control": Apps.trusted, "screen": Apps.seesScreen])
         let p = Signals.power
         let body = JSON.of(["platform": "macos", "name": Self.name, "os": Device.os, "model": Device.model, "app": Config.version, "app_code": Config.build, "tz": TimeZone.current.identifier,
                             "home": Paths.home, "phone_asks": phoneAsks, "can": can, "battery": p.level, "charging": p.charging, "signals": signals.read(apps: tellsApps),
@@ -345,7 +338,7 @@ final class ThisMac {
         for r in running { r.work?.kill() }
         stream?.cancel(); stream = nil; beat?.cancel(); beat = nil; registering?.cancel(); registering = nil
         rules.forget()
-        rows = []; wishes = []; asked = []; permits = []; appsUntil = .distantPast; turning = []; shutOut = []; choices = false; silicons = []; available = false; online = false; phoneWaits = nil; looking = nil; target = nil; seen = []; early = [:]
+        rows = []; wishes = []; asked = []; permits = []; appsUntil = .distantPast; turning = []; choices = false; silicons = []; available = false; online = false; phoneWaits = nil; looking = nil; target = nil; seen = []; early = [:]
         keep(Grants())
         // Another person signing in on this Mac is another computer to Beetle.
         Prefs.shared.d.removeObject(forKey: "device_id")
@@ -409,8 +402,7 @@ final class ThisMac {
 
     /// The part each kind needs, by this Mac's own list: what the event says of it does not count.
     static let parts: [String: Part] = ["terminal": .terminal, "run": .terminal, "screenshot": .screen, "open": .control, "app.list": .control, "app.focus": .control, "app.quit": .control, "window.list": .control, "ui.tree": .control, "ui.act": .control,
-                                        "clipboard.read": .clipboard, "clipboard.write": .clipboard, "shortcut.list": .automation, "shortcut.run": .automation, "script.run": .automation,
-                                        "file.list": .files, "file.read": .files, "file.write": .files, "file.push": .files, "file.pull": .files]
+                                        "clipboard.read": .clipboard, "clipboard.write": .clipboard, "shortcut.list": .automation, "shortcut.run": .automation, "script.run": .automation]
 
     private func asked(_ ev: JSON, kind: String) {
         let id = ev.s("id"), path = kind == "terminal" ? "terminal" : "job"
@@ -423,11 +415,9 @@ final class ThisMac {
         var who = Asker(ev["silicon"])
         if who.handle.isEmpty { who.handle = silicons.first { $0.id == who.id }?.handle ?? "" }
         let a = ev["args"]
-        let folder: String? = part == .terminal ? (kind == "terminal" ? ev.so("cwd") : a.so("cwd"))?.nilIfBlank ?? "~" : part == .files ? a.s("path") : nil
+        let folder: String? = part == .terminal ? (kind == "terminal" ? ev.so("cwd") : a.so("cwd"))?.nilIfBlank ?? "~" : nil
         let real = folder.map(Paths.real)
-        var verdict = grants.verdict(who.id, part, folder: real)
-        // Beetle's own files, however the path is written: no one is asked about what a yes could not give.
-        if part == .files, case .ask = verdict { do { _ = try Self.files.place(a.s("path")) } catch { verdict = .refuse(error.localizedDescription) } }
+        let verdict = grants.verdict(who.id, part, folder: real)
         let w: (([String]?) -> Wish) = { Wish(id: id, asker: who, part: part, kind: kind, whole: Shown.plain(Self.words(kind, ev)), folder: real, why: ev.s("why"), folders: $0, event: ev) }
         switch verdict {
         case .refuse(let why):
@@ -468,11 +458,6 @@ final class ThisMac {
         case "ui.act": return "\(a.s("action").capitalized) “\(a.s("target"))” in \(a.s("app"))" + (a.so("text")?.nilIfBlank.map { ": \($0)" } ?? "")
         case "clipboard.read": return "Read the clipboard"
         case "clipboard.write": return "Copy “\(a.s("text"))”"
-        case "file.list": return "List \(Paths.short(Paths.real(a.s("path"))))"
-        case "file.read": return "Read \(Paths.short(Paths.real(a.s("path"))))"
-        case "file.write": return "\(a.b("append") ? "Add to" : "Write") \(Paths.short(Paths.real(a.s("path"))))\n\(a.s("text"))"
-        case "file.push": return "Save \(a.so("name") ?? "a file") (\(bytes(a.i("size")))) as \(Paths.short(Paths.real(a.s("path"))))"
-        case "file.pull": return "Send \(Paths.short(Paths.real(a.s("path"))))"
         default: return kind
         }
     }
@@ -529,36 +514,20 @@ final class ThisMac {
     private func macLets(_ w: Wish) async -> TurnOn.End {
         guard let p = Permission.needed(w.kind), letting.insert(w.id).inserted else { return .on }
         defer { letting.remove(w.id); turned(w.id) }
-        let path = w.folder ?? ""
-        let look = p == .files ? FileLook(path) : nil
-        if let look {
-            // Known at once, unless macOS asks the person now.
-            for _ in 0..<100 where look.answer == nil { try? await Task.sleep(for: .milliseconds(5)) }
-            if let e = look.answer, e != EPERM { shutOut.removeAll { $0 == path }; return .on }
-        } else if p.on { return .on }
-        // Refused without a question: macOS was asked before, and says nothing by itself any more.
-        let silent = look?.answer == EPERM
-        turning.append(Turning(id: w.id, asker: w.asker, permission: p, terminal: w.isTerminal, shown: silent || look == nil))
+        if p.on { return .on }
+        turning.append(Turning(id: w.id, asker: w.asker, permission: p, terminal: w.isTerminal))
         RunningPanel.shared.look()
         _ = try? await Api.retrying { try await self.post(w.isTerminal ? "terminal" : "job", w.id)(["state": "asking"]) }
         let end = await TurnOn.wait(still: { [self] in
             guard turning.contains(where: { $0.id == w.id }), !refused.contains(w.id) else { return false }
             if case .refuse = grants.verdict(w.asker.id, w.part, folder: w.folder) { return false }
             return true
-        }, on: { [self] in
-            guard let look else { return p.on }
-            guard let e = look.answer else { return nil }
-            guard e == EPERM else { return true }
-            if !shutOut.contains(path) { shutOut.append(path) }
-            if let i = turning.firstIndex(where: { $0.id == w.id }), !turning[i].shown { turning[i].shown = true; RunningPanel.shared.look() }
-            look.again()
-            return false
-        }, ask: { [self] in
+        }, on: { p.on }, ask: { [self] in
             // One question for all that waits for the same.
             guard turning.first(where: { $0.permission == p })?.id == w.id else { return }
-            if p != .files || silent { p.ask() }
+            p.ask()
         })
-        if end == .on { shutOut.removeAll { $0 == path }; tellSoon() }
+        if end == .on { tellSoon() }
         return end
     }
 
@@ -576,22 +545,6 @@ final class ThisMac {
         say(t.terminal ? "terminal" : "job", id, ["state": "refused"])
     }
 
-    /// Whether macOS still refuses what it refused before. It asks nobody about these again.
-    func lookAgain() {
-        for p in shutOut { DispatchQueue.global(qos: .userInitiated).async { if FileJobs.reach(p) != EPERM { Task { @MainActor in self.shutOut.removeAll { $0 == p } } } } }
-    }
-
-    /// One look at a place on the disk, off the main thread: macOS may keep it waiting for the person.
-    @MainActor private final class FileLook {
-        private let path: String
-        private(set) var answer: Int32?
-        init(_ path: String) { self.path = path; again() }
-        func again() {
-            answer = nil
-            DispatchQueue.global(qos: .userInitiated).async { [path] in let e = FileJobs.reach(path); DispatchQueue.main.async { self.answer = e } }
-        }
-    }
-
     // ---------- doing it ----------
 
     /// Said to Beetle first, and done only if it still may be.
@@ -601,7 +554,7 @@ final class ThisMac {
         switch await macLets(w) {
         case .on: break
         case .off:
-            let why = Permission.needed(w.kind)?.missing(w.folder) ?? ""
+            let why = Permission.needed(w.kind)?.missing ?? ""
             say(kind, w.id, ["state": "failed", "error": .string(why)])
             Log.add(w.id, w.asker, w.kind, w.what, folder: w.folder, "failed", note: why)
             return
@@ -649,7 +602,7 @@ final class ThisMac {
                 } catch is CancellationError {
                     await up.end(["state": "stopped"]); Log.add(w.id, w.asker, w.kind, w.what, folder: w.folder, "stopped")
                 } catch {
-                    let no = (error as? Apps.No)?.refused ?? (error as? FileJobs.No)?.refused ?? false
+                    let no = (error as? Apps.No)?.refused ?? false
                     let words = (error as? LocalizedError)?.errorDescription ?? (error as? ApiError)?.saying ?? error.localizedDescription
                     await up.end(["state": no ? "refused" : "failed", "error": .string(words)])
                     Log.add(w.id, w.asker, w.kind, w.what, folder: w.folder, no ? "refused" : "failed", note: words)
@@ -753,9 +706,7 @@ final class ThisMac {
     }
 
     private func perform(_ w: Wish, _ up: Uplink) async throws -> JSON {
-        let a = w.event["args"], app = a.s("app"), f = Self.files
-        // The folder shown is the folder used: a link changed since then leads nowhere.
-        func here() throws -> String { let r = try f.place(a.s("path")); guard r == w.folder else { throw FileJobs.No(what: "That path leads elsewhere now.") }; return r }
+        let a = w.event["args"], app = a.s("app")
         switch w.kind {
         case "open":
             if let u = a.so("url") {
@@ -788,23 +739,18 @@ final class ThisMac {
         case "script.run":
             let lang = a.s("language") == "javascript" ? ["-l", "JavaScript"] : []
             return JSON.of(["text": try await tool("/usr/bin/osascript", lang + ["-e", a.s("text")], w)])
-        case "file.list": _ = try here(); let p = a.s("path"), all = a.b("all"); return try await Task.detached { try f.list(p, all: all) }.value
-        case "file.read": _ = try here(); let p = a.s("path"), from = a.i("from"), n = min(1 << 20, max(1, a.io("length") ?? 1 << 18)); return try await Task.detached { try f.read(p, from: from, length: n) }.value
-        case "file.write": let r = try here(), t = a.s("text"), more = a.b("append"); return try await Task.detached { try f.write(r, text: t, append: more) }.value
-        case "file.push": return try await push(try here(), a, up)
-        case "file.pull": return try await pull(try here(), a.s("file"), up)
         default: throw Apps.No(what: "This Beetle is too old for that.")
         }
     }
 
     /// Shortcuts and scripts: inside the fence too. Commands come of them only where commands are free, and
-    /// files are written only where files (or commands) are: elsewhere the person is asked, by `terminal` and `files`.
+    /// files are written only where commands may write: elsewhere the person is asked, by `terminal`.
     private func tool(_ path: String, _ args: [String], _ w: Wish) async throws -> String {
         let script = w.kind == "script.run", work = Paths.real(NSTemporaryDirectory()) + "/beetle-script-\(UUID().uuidString)"
-        let terminal = grants[w.asker.id, .terminal], files = grants[w.asker.id, .files], commands = terminal?.level == .always
+        let terminal = grants[w.asker.id, .terminal], commands = terminal?.level == .always
         var fence = Fence(closed: Self.closed, folders: nil, work: work)
         fence.mayAutomate = true
-        if script, !commands, files?.level != .always { fence.folders = files?.level == .folders ? files!.folders.map(Paths.real) : [] }
+        if script, !commands { fence.folders = terminal?.level == .folders ? terminal!.folders.map(Paths.real) : [] }
         try FileManager.default.createDirectory(atPath: work, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         defer { try? FileManager.default.removeItem(atPath: work) }
         var env = Vars.clean(ProcessInfo.processInfo.environment, passing: [])
@@ -819,53 +765,8 @@ final class ThisMac {
         return text
     }
 
-    // ---------- files on their way ----------
-
+    /// A picture of the screen, on its way to the silicon.
     private func send(_ d: Data, as file: String) async throws { _ = try await Api.shared.raw("PUT", "\(mine)/files/\(file.enc)?at=0&total=\(d.count)", d) }
-
-    private func pull(_ path: String, _ file: String, _ up: Uplink) async throws -> JSON {
-        var dir: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: path, isDirectory: &dir) else { throw FileJobs.No(what: "There is no \(Paths.short(path)).") }
-        if dir.boolValue { throw FileJobs.No(what: "That is a folder. Pack it first: tar czf …") }
-        let h = try Self.files.open(path, O_RDONLY)
-        let total = Self.files.size(h)
-        var have = 0, failures = 0
-        repeat {
-            try Task.checkCancellation()
-            try h.seek(toOffset: UInt64(have))
-            let part = try h.read(upToCount: min(4 << 20, total - have)) ?? Data()
-            if part.isEmpty && have < total { throw FileJobs.No(what: "The file changed while it was being sent.") }
-            do {
-                have = try await Api.shared.raw("PUT", "\(mine)/files/\(file.enc)?at=\(have)&total=\(total)", part).i("have")
-                failures = 0
-            } catch let e as ApiError where e.offline && failures < 20 { failures += 1; try await Task.sleep(nanoseconds: UInt64(min(30, 1 << min(failures, 5))) * 1_000_000_000) }
-            await up.tell(["progress": JSON.of(["done": have, "total": total])])
-        } while have < total
-        return JSON.of(["path": path, "size": total])
-    }
-
-    private func push(_ path: String, _ a: JSON, _ up: Uplink) async throws -> JSON {
-        var to = path, dir: ObjCBool = false
-        if FileManager.default.fileExists(atPath: to, isDirectory: &dir), dir.boolValue { to = try Self.files.place(to + "/" + ((a.so("name") ?? "file") as NSString).lastPathComponent) }
-        // Whatever was allowed was the folder or the file shown: a name that leads out of it does not count.
-        guard to == path || Paths.inside(to, [path]) else { throw FileJobs.No(what: "That path leads elsewhere.") }
-        let size = a.i("size"), part = to + ".\(UUID().uuidString.prefix(6)).part"
-        let h = try Self.files.open(part, O_WRONLY | O_CREAT | O_EXCL, make: true)
-        var ok = false
-        defer { if !ok { try? FileManager.default.removeItem(atPath: part) } }
-        var have = 0, failures = 0
-        while have < size {
-            try Task.checkCancellation()
-            do {
-                have = try await Api.shared.download("\(mine)/files/\(a.s("file").enc)?from=\(have)", into: h, have: have) { done in Task { await up.tell(["progress": JSON.of(["done": done, "total": size])]) } }
-                failures = 0
-            } catch let e as ApiError where e.offline && failures < 20 { failures += 1; have = Int((try? h.seekToEnd()) ?? UInt64(have)); try await Task.sleep(nanoseconds: UInt64(min(30, 1 << min(failures, 5))) * 1_000_000_000) }
-        }
-        try h.close()
-        guard rename(part, to) == 0 else { throw FileJobs.No(what: "\(Paths.short(to)): \(String(cString: strerror(errno))).") }
-        ok = true
-        return JSON.of(["path": to, "size": size])
-    }
 
     // ---------- the person's own ----------
 

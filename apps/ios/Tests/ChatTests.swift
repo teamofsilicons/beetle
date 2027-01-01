@@ -320,6 +320,13 @@ final class ChatTests: XCTestCase {
         XCTAssertEqual(follow.move(from: bottom, to: one, reading: false, calm: false), .jump)
     }
 
+    func testAShortThreadIsAtItsEndAlready() {
+        XCTAssertTrue(ChatFit(height: 700, content: 155, gap: -545).rests)
+        XCTAssertFalse(ChatFit(height: 700, content: 155, gap: 0.7).rests, "moved out of sight")
+        XCTAssertFalse(ChatFit(height: 700, content: 1800, gap: 0).rests, "a long one is taken to its end")
+        XCTAssertFalse(ChatFit(height: 700, content: 1800, gap: -80).rests, "looking past its end")
+    }
+
     func testTheThreadsEndIsNoGap() {
         // As the phone gives it: 2332 of thread under a 101 bar, 653 of room, the end in sight.
         XCTAssertEqual(ChatFit.gap(content: 2332, offset: 1578, room: 653, top: 101), 0)
@@ -739,11 +746,11 @@ extension ChatTests {
         try local.answered(local, response: received)
         XCTAssertEqual(local.draft?.text, text)
         XCTAssertFalse(local.needsRead(for: row))
-        let clear = RailItem(["key": "c:123", "draftVersion": "", "draftPreview": nil])
+        let clear = RailItem(["key": "c:123", "draftVersion": "", "draftPreview": .null])
         XCTAssertFalse(local.needsRead(for: clear.keepingPreview(of: row)))
         XCTAssertTrue(local.needsRead(for: clear))
         XCTAssertTrue(local.needsRead(for: RailItem(["key": "c:123"])))
-        try local.answered(local, response: ["version": "", "draft": nil])
+        try local.answered(local, response: ["version": "", "draft": .null])
         XCTAssertNil(local.draft)
         XCTAssertFalse(local.needsRead(for: clear))
     }

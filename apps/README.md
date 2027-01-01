@@ -1,6 +1,6 @@
 # Beetle's apps
 
-Last updated: 2026-12-26
+Last updated: 2027-01-01
 
 Beetle is maintained as one repository. The server and web client live at the repository root.
 Native clients live here, and so does the command silicons use. All of them call Beetle's server ([../server](../server)) and nothing else, except for the sound and
@@ -9,6 +9,7 @@ video of calls. Each has a README of its own.
 | Directory | Client | Build entry point |
 | --- | --- | --- |
 | [`android/`](android) | Android app | `./gradlew :app:testDebugUnitTest` |
+| [`apple/`](apple) | What the iPhone, iPad and Mac apps share | Built into both of them |
 | [`ios/`](ios) | iPhone and iPad app | `xcodegen generate && xcodebuild -project Beetle.xcodeproj -scheme Beetle -sdk iphonesimulator build` |
 | `ios-parts/` | Older copies of the iPhone app, one for each feature. Kept to look back at | Not built or released |
 | [`macos/`](macos) | Native macOS app | `xcodebuild -project Beetle.xcodeproj -scheme Beetle` |

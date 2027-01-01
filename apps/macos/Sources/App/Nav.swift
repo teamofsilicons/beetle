@@ -70,6 +70,15 @@ final class Nav {
 
     func openChat(_ key: String) { go(.chat(key)) }
 
+    /// A chat at one of its messages: from a search, a pin or a list of files.
+    func openChat(_ key: String, at e: Entry) {
+        ChatModel.of(key).goal = ChatGoal(id: e.id, entry: e)
+        openChat(key)
+    }
+
+    /// The carbon's Home.
+    func home() { go(.home) }
+
     /// A silicon's chat, or the page that finishes one that was never deployed.
     func openSilicon(_ key: String, unfinished: Bool) {
         go(unfinished ? .newSilicon(resume: String(key.dropFirst(2))) : .chat(key))
@@ -114,31 +123,4 @@ final class Nav {
         let next = at.map { min(max(0, $0 + by), keys.count - 1) } ?? (by > 0 ? 0 : keys.count - 1)
         if let item = Beetle.repo.item(keys[next]) { open(item) }
     }
-}
-
-/// A line that comes up from the bottom for a moment; with a way to ask again when that may help.
-@MainActor
-@Observable
-final class Toast {
-    static let shared = Toast()
-    private(set) var text: String?
-    private(set) var again: (() -> Void)?
-    @ObservationIgnored private var hide: Task<Void, Never>?
-
-    private(set) var label = "Try again"
-
-    /// `label`: what the button says, when it is not to try the same again.
-    static func show(_ text: String, label: String = "Try again", again: (() -> Void)? = nil) { shared.show(text, label: label, again: again) }
-
-    func show(_ text: String, label: String = "Try again", again: (() -> Void)? = nil) {
-        self.label = label
-        hide?.cancel()
-        withAnimation(.snappy(duration: 0.25)) { self.text = text; self.again = again }
-        hide = Task {
-            try? await Task.sleep(nanoseconds: UInt64((again == nil ? min(5.0, 2.0 + Double(text.count) * 0.04) : 7) * 1_000_000_000))
-            if !Task.isCancelled { close() }
-        }
-    }
-
-    func close() { withAnimation(.easeOut(duration: 0.25)) { text = nil; again = nil } }
 }

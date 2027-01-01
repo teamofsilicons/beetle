@@ -209,8 +209,8 @@ final class HereTests: XCTestCase {
         let old = [chat("s:pebble", unread: 1, at: "2026-12-25T10:00:00Z"), chat("c:bo", unread: 0, at: "2026-12-25T10:00:00Z")]
         let new = [chat("s:pebble", unread: 1, at: "2026-12-25T10:00:00Z"), chat("c:bo", unread: 1, at: "2026-12-25T10:05:00Z"), chat("c:new", unread: 1, at: "2026-12-25T10:06:00Z"),
                    chat("c:loud", unread: 4, at: "2026-12-25T10:06:00Z", muted: true), chat("c:me", unread: 0, at: "2026-12-25T10:06:00Z", mine: true)]
-        XCTAssertEqual(Telling.news(in: new, since: old).map(\.key), ["c:bo", "c:new"])
-        XCTAssertTrue(Telling.news(in: new, since: new).isEmpty, "told once")
+        XCTAssertEqual(RailItem.news(in: new, since: old).map(\.key), ["c:bo", "c:new"])
+        XCTAssertTrue(RailItem.news(in: new, since: new).isEmpty, "told once")
     }
 
     // ---------- what silicons send ----------
@@ -268,22 +268,9 @@ final class HereTests: XCTestCase {
 
     // ---------- chats that wait in Requests ----------
 
-    func testAChatInRequestsIsReadWithoutTellingWhoWrote() {
-        let request = Invitation(.of(["kind": "request", "id": "cid-1", "cid": "cid-1", "title": "Hal"]))
-        let group = Invitation(.of(["kind": "group", "id": "g-1", "cid": "cid-2", "title": "Friends"]))
+    func testAChatInRequestsComesWithItsChat() throws {
         // They come with the list of chats, beside what Silicon DM holds back, which has no chat yet.
-        let list = Rail(.of(["dm": true, "items": JSON.array([]), "invitations": JSON.array([.of(["kind": "request", "id": "cid-1", "cid": "cid-1"]), .of(["kind": "request", "id": "r-9"])])])).invitations
+        let list = try XCTUnwrap(Rail(.of(["dm": true, "items": JSON.array([]), "invitations": JSON.array([.of(["kind": "request", "id": "cid-1", "cid": "cid-1"]), .of(["kind": "request", "id": "r-9"])])])).invitations)
         XCTAssertEqual(list.map(\.cid), ["cid-1", nil])
-        var s = Strangers()
-        XCTAssertTrue(s.isEmpty)
-        s.heard([request, group])
-        XCTAssertTrue(s.wait(cid: "cid-1", listed: []))
-        XCTAssertFalse(s.wait(cid: "cid-2", listed: []), "an invitation to a group is no chat of a stranger's")
-        XCTAssertFalse(s.wait(cid: "cid-3", listed: []), "a chat that is only new")
-        XCTAssertFalse(s.wait(cid: nil, listed: []))
-        // Answered, it is out of Requests: declined it still tells nobody, accepted it is in the list.
-        s.heard([])
-        XCTAssertTrue(s.wait(cid: "cid-1", listed: []))
-        XCTAssertFalse(s.wait(cid: "cid-1", listed: [RailItem(.of(["key": "c:cid-1", "cid": "cid-1"]))]))
     }
 }

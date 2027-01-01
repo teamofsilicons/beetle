@@ -1,6 +1,6 @@
 # Beetle for iPhone and iPad
 
-Last updated: 2026-12-30
+Last updated: 2027-01-01
 
 ## What this is
 
@@ -10,7 +10,8 @@ phone they allowed. It talks to Beetle's server only. Calls carry sound and vide
 | Folder | What is there |
 | --- | --- |
 | `Beetle/App`, `Beetle/Features`, `Beetle/UI` | The app: its window and start, one folder for each feature, the parts screens are built from |
-| `Shared/` | What the app and its extensions share: the sign-in, the API, the models, the look, how notifications work |
+| [`../apple/Shared`](../apple) | What the Mac app has too: the sign-in, the API, the models, the look, chats and their messages, calls, a silicon's pages |
+| `Shared/` | What only this app and its extensions share: how notifications and widgets work, what the phone tools need |
 | `NotifyService/` | Fills in a notification when it arrives |
 | `Widgets/` | Widgets, Live Activities and controls |
 | `Share/` | Beetle in the share sheet |
@@ -20,9 +21,9 @@ phone they allowed. It talks to Beetle's server only. Calls carry sound and vide
 ## How it works
 
 1. `BeetleApp.swift` starts the app and `Root.swift` shows the sign-in or the list of chats.
-2. The browser signs the person in, and the app gets a session for this phone. `Shared/Core/Session.swift` keeps it.
-3. `Shared/Core/Api.swift` sends each request to Beetle with that session. `Repo.swift` holds what is not one chat, and stays up to date through a live stream.
-4. A message is kept on the phone until Beetle has it (`Shared/Core/Drafts.swift`), so it goes out once, also after a break in the connection.
+2. The browser signs the person in, and the app gets a session for this phone. `../apple/Shared/Core/Session.swift` keeps it.
+3. `../apple/Shared/Core/Api.swift` sends each request to Beetle with that session. `../apple/Shared/App/Repo.swift` holds what is not one chat, and stays up to date through a live stream.
+4. A message is kept on the phone until Beetle has it (`../apple/Shared/Core/Drafts.swift`), so it goes out once, also after a break in the connection.
 5. A push carries no words. It says which chat, and `NotifyService` asks Beetle for the message.
 
 ### What silicons may do with the phone
@@ -62,7 +63,7 @@ BEETLE_PORT=4770 npm run dev
 
 ## Settings and addresses
 
-Beetle's address is `BEETLE_URL` in `project.yml`, read in `Shared/Core/Session.swift`. A debug build takes another with the launch argument `-beetle_url http://localhost:4790`.
+Beetle's address is `BEETLE_URL` in `project.yml`, read in `../apple/Shared/Core/Session.swift`. A debug build takes another with the launch argument `-beetle_url http://localhost:4790`.
 `tools/testflight` needs the team's App Store Connect key, which is never in the repository.
 
 ## Where data is kept
@@ -72,7 +73,7 @@ Everything else is on Beetle's server.
 
 ## Things that surprise people
 
-- The Mac app uses some files of this folder directly. After a change in `Shared/`, build [../macos](../macos) too.
+- What is in [../apple](../apple) is in the Mac app too. After a change there, build [../macos](../macos) as well. The Mac also takes its fonts and sounds from `Resources/`.
 - Add a file and it is not in the project until you run `xcodegen generate` again.
 - `tools/sim` shares two simulators on the team's own Mac. Elsewhere, use Xcode's.
 - `../ios-parts` holds older copies of this app, one for each feature. Nothing builds or ships them.

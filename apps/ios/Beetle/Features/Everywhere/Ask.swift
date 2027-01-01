@@ -606,7 +606,7 @@ private struct AskAbout: View {
                 .padding(.horizontal, 14)
                 .background(Ui.muted, in: ChatBox.shape)
                 .clipShape(ChatBox.shape)
-                ChatBoxButton(icon: Ph.arrowUp, label: "Send", tint: .white, fill: words.isBlank ? Ui.faint : Ui.accent, action: send)
+                ChatBoxButton(Ph.arrowUp, "Send", tint: .white, fill: words.isBlank ? Ui.faint : Ui.accent, action: send)
                     .disabled(words.isBlank || model.sending)
             }
             .padding(.horizontal, 14).padding(.bottom, 12)

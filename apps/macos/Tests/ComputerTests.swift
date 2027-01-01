@@ -69,56 +69,56 @@ final class ComputerTests: XCTestCase {
 
     func testFoldersAreWhereThePathReallyLeads() throws {
         var g = Grants()
-        g["si:a", .files] = Grant(level: .folders, folders: [project])
-        XCTAssertEqual(g.verdict("si:a", .files, folder: project + "/src/new.txt"), .go(folders: [project]))
-        XCTAssertEqual(g.verdict("si:a", .files, folder: project + "/../other"), .ask(folders: [project]))
-        XCTAssertEqual(g.verdict("si:a", .files, folder: project + "-old"), .ask(folders: [project]))
+        g["si:a", .terminal] = Grant(level: .folders, folders: [project])
+        XCTAssertEqual(g.verdict("si:a", .terminal, folder: project + "/src/new.txt"), .go(folders: [project]))
+        XCTAssertEqual(g.verdict("si:a", .terminal, folder: project + "/../other"), .ask(folders: [project]))
+        XCTAssertEqual(g.verdict("si:a", .terminal, folder: project + "-old"), .ask(folders: [project]))
         try FileManager.default.createSymbolicLink(atPath: project + "/link", withDestinationPath: other)
-        XCTAssertEqual(g.verdict("si:a", .files, folder: project + "/link/x"), .ask(folders: [project]), "A link out of the folder is not in it")
+        XCTAssertEqual(g.verdict("si:a", .terminal, folder: project + "/link/x"), .ask(folders: [project]), "A link out of the folder is not in it")
         try FileManager.default.createSymbolicLink(atPath: project + "/dangling", withDestinationPath: other + "/not-yet")
-        XCTAssertEqual(g.verdict("si:a", .files, folder: project + "/dangling"), .ask(folders: [project]))
+        XCTAssertEqual(g.verdict("si:a", .terminal, folder: project + "/dangling"), .ask(folders: [project]))
         XCTAssertFalse(Paths.inside("/etc", ["/"]), "The whole disk is never a folder that was picked")
     }
 
     func testTheServerOnlyTakesAway() {
         var g = Grants()
         g["si:a", .terminal] = Grant(level: .always)
-        g["si:a", .files] = Grant(level: .always)
+        g["si:a", .automation] = Grant(level: .always)
         g["si:a", .control] = Grant(level: .ask)
         g["si:a", .clipboard] = Grant(level: .deny)
         g.narrow(by: ["devices": [["id": "m1", "this": true]], "silicons": [["uuid": "si:a", "access": [:],
-            "choices": ["terminal": "always", "files": nil, "control": "deny", "screen": "always", "clipboard": "always", "automation": nil]]]])
+            "choices": ["terminal": "always", "files": .null, "control": "deny", "screen": "always", "clipboard": "always", "automation": .null]]]])
         XCTAssertEqual(g["si:a", .terminal], Grant(level: .always))
-        XCTAssertNil(g["si:a", .files], "Not chosen any more")
+        XCTAssertNil(g["si:a", .automation], "Not chosen any more")
         XCTAssertEqual(g["si:a", .control], Grant(level: .deny))
         XCTAssertNil(g["si:a", .screen], "It gives nothing")
         XCTAssertEqual(g["si:a", .clipboard], Grant(level: .deny), "A Deny chosen here is undone only here")
         g.narrow(by: ["silicons": [["uuid": "si:a", "choices": ["terminal": "ask"]]]])
         XCTAssertEqual(g["si:a", .terminal], Grant(level: .always), "Only deny and null take away")
-        g.narrow(by: ["silicons": [["uuid": "si:a", "choices": ["clipboard": nil]]]])
+        g.narrow(by: ["silicons": [["uuid": "si:a", "choices": ["clipboard": .null]]]])
         XCTAssertEqual(g["si:a", .clipboard], Grant(level: .deny))
     }
 
     func testAnOlderServerTakesAwayOnlyWhenItSpeaksOfThisMac() {
         var g = Grants()
         g["si:a", .terminal] = Grant(level: .always)
-        g["si:a", .files] = Grant(level: .always)
+        g["si:a", .automation] = Grant(level: .always)
         g["si:a", .screen] = Grant(level: .deny)
-        g["si:gone", .files] = Grant(level: .always)
-        let was = g, silicons: JSON = [["uuid": "si:a", "access": ["terminal": "yes", "files": "ask", "screen": "yes"]]]
+        g["si:gone", .automation] = Grant(level: .always)
+        let was = g, silicons: JSON = [["uuid": "si:a", "access": ["terminal": "yes", "automation": "ask", "screen": "yes"]]]
         g.narrow(by: ["devices": [["id": "phone", "this": false]], "silicons": silicons])
         XCTAssertEqual(g, was)
         g.narrow(by: [:])
         XCTAssertEqual(g, was)
         g.narrow(by: ["devices": [["id": "m1", "this": true]], "silicons": silicons])
-        XCTAssertNotNil(g["si:a", .terminal]); XCTAssertNil(g["si:a", .files]); XCTAssertEqual(g["si:a", .screen]?.level, .deny); XCTAssertNil(g["si:gone", .files])
+        XCTAssertNotNil(g["si:a", .terminal]); XCTAssertNil(g["si:a", .automation]); XCTAssertEqual(g["si:a", .screen]?.level, .deny); XCTAssertNil(g["si:gone", .automation])
     }
 
     func testChoicesAreToldInWordsEitherServerKnows() {
-        let all: [Part: Grant] = [.screen: Grant(level: .always), .apps: Grant(level: .ask), .control: Grant(level: .deny), .files: Grant(level: .folders, folders: ["/a"])]
-        XCTAssertEqual(Grant.told(all, choices: true), ["choices": ["screen": "always", "apps": "ask", "control": "deny"], "files": "yes", "levels": ["files": ["level": "folders", "folders": ["/a"]]]])
-        XCTAssertEqual(Grant.told(all, choices: false), ["screen": "yes", "apps": "yes", "control": "no", "files": "yes",
-                                                         "levels": ["screen": ["level": "always", "folders": []], "files": ["level": "folders", "folders": ["/a"]]]])
+        let all: [Part: Grant] = [.screen: Grant(level: .always), .apps: Grant(level: .ask), .control: Grant(level: .deny), .terminal: Grant(level: .folders, folders: ["/a"])]
+        XCTAssertEqual(Grant.told(all, choices: true), ["choices": ["screen": "always", "apps": "ask", "control": "deny"], "terminal": "yes", "levels": ["terminal": ["level": "folders", "folders": ["/a"]]]])
+        XCTAssertEqual(Grant.told(all, choices: false), ["screen": "yes", "apps": "yes", "control": "no", "terminal": "yes",
+                                                         "levels": ["screen": ["level": "always", "folders": []], "terminal": ["level": "folders", "folders": ["/a"]]]])
         XCTAssertEqual(Grant.answered([.screen], Grant(level: .ask), choices: true), ["answer": "each"])
         XCTAssertEqual(Grant.answered([.screen], Grant(level: .always), choices: true), ["answer": "always"])
         XCTAssertEqual(Grant.answered([.screen], Grant(level: .deny), choices: true), ["answer": "deny"])
@@ -140,13 +140,6 @@ final class ComputerTests: XCTestCase {
         XCTAssertEqual(end, .off); XCTAssertEqual(asked, 2)
         end = await TurnOn.wait(every: fast, still: { there }, on: { false }, ask: { there = false })
         XCTAssertEqual(end, .gone)
-    }
-
-    func testAFolderMacOSLetsBeetleAtIsNotTakenForARefusedOne() throws {
-        try "x".write(toFile: project + "/a", atomically: true, encoding: .utf8)
-        for p in [project, project + "/a", project + "/not/there/yet", "/dev/null"] { XCTAssertEqual(FileJobs.reach(p), 0, p) }
-        chmod(project + "/a", 0); defer { chmod(project + "/a", 0o600) }
-        XCTAssertEqual(FileJobs.reach(project + "/a"), EACCES, "The file's own no is not macOS's")
     }
 
     // ---------- the fence ----------
@@ -203,18 +196,18 @@ final class ComputerTests: XCTestCase {
 
     func testTheSignInInTheKeychainIsOfNoUseAlone() throws {
         let key = Data((0..<32).map { _ in UInt8.random(in: 0...255) }), said = Data(#"{"sid":"a-token"}"#.utf8)
-        let kept = try XCTUnwrap(SessionStore.locked(said, with: key))
+        let kept = try XCTUnwrap(Vault.locked(said, with: key))
         XCTAssertNil(kept.range(of: Data("a-token".utf8)))
-        XCTAssertEqual(SessionStore.opened(kept, with: key), said)
-        XCTAssertNil(SessionStore.opened(kept, with: Data(repeating: 0, count: 32)))
-        XCTAssertNil(SessionStore.opened(kept, with: nil))
-        XCTAssertNil(SessionStore.opened(said, with: key), "One that was never locked")
-        XCTAssertNil(SessionStore.locked(said, with: nil))
+        XCTAssertEqual(Vault.opened(kept, with: key), said)
+        XCTAssertNil(Vault.opened(kept, with: Data(repeating: 0, count: 32)))
+        XCTAssertNil(Vault.opened(kept, with: nil))
+        XCTAssertNil(Vault.opened(said, with: key), "One that was never locked")
+        XCTAssertNil(Vault.locked(said, with: nil))
     }
 
     func testGrantsChangedByAnotherHandCountForNothing() throws {
         var g = Grants()
-        g["si:a", .terminal] = Grant(level: .ask); g["si:a", .files] = Grant(level: .deny); g.phoneAsks = true
+        g["si:a", .terminal] = Grant(level: .ask); g["si:a", .clipboard] = Grant(level: .deny); g.phoneAsks = true
         let key = Data((0..<32).map { _ in UInt8.random(in: 0...255) })
         let file = try XCTUnwrap(Seal.close(g, key: key))
         XCTAssertEqual(Seal.open(file, key: key), g)
@@ -237,6 +230,15 @@ final class ComputerTests: XCTestCase {
         XCTAssertEqual(g.passes, ["NPM_TOKEN"]); XCTAssertTrue(g.phoneAsks); XCTAssertFalse(g.off)
         // And the way it is written has not changed.
         XCTAssertEqual(Seal.open(try XCTUnwrap(Seal.close(g, key: key)), key: key), g)
+    }
+
+    /// Until 1.2 files were a part of their own. Nothing else that was chosen may be lost with it.
+    func testAFileThatNamesFilesKeepsTheRest() throws {
+        let said = Data(#"{"off":false,"passes":[],"phoneAsks":false,"silicons":{"si:a":["files",{"folders":["/a"],"level":"folders"},"terminal",{"folders":[],"level":"ask"},"screen",{"folders":[],"level":"deny"}],"si:b":["files",{"folders":[],"level":"always"}]}}"#.utf8)
+        let key = Data(repeating: 7, count: 32)
+        let seal = Data(HMAC<SHA256>.authenticationCode(for: said, using: SymmetricKey(data: key)))
+        let g = try XCTUnwrap(Seal.open(try JSONEncoder().encode(["allowed": said.base64EncodedString(), "seal": seal.base64EncodedString()]), key: key))
+        XCTAssertEqual(g.silicons, ["si:a": [.terminal: Grant(level: .ask), .screen: Grant(level: .deny)]], "and files allow no commands")
     }
 
     func testNothingRunsAsAdministrator() throws {
@@ -647,54 +649,31 @@ final class ComputerTests: XCTestCase {
         }
     }
 
-    // ---------- files ----------
-
-    func testFilesKeepOutOfBeetleAndDoNotFollowLinks() throws {
-        let f = FileJobs(closed: [closed])
-        XCTAssertThrowsError(try f.place(closed + "/token"))
-        try FileManager.default.createSymbolicLink(atPath: project + "/l", withDestinationPath: closed)
-        XCTAssertThrowsError(try f.read(project + "/l/token", from: 0, length: 100))
-        // A link put there after the path was looked at is not followed.
-        XCTAssertThrowsError(try f.open(project + "/l/token", O_RDONLY))
-        let made = try f.write(Paths.real(project + "/new/a.txt"), text: "héllo", append: false)
-        XCTAssertEqual(made.i("size"), 6)
-        XCTAssertEqual(try f.read(project + "/new/a.txt", from: 0, length: 2).s("text"), "h")
-        XCTAssertEqual(try f.list(project, all: false)["entries"].array.count, 2)
-        XCTAssertThrowsError(try f.open("/dev/null", O_RDONLY))
-    }
+    // ---------- paths ----------
 
     /// The system knows a place by more than one path.
     func testBeetlesFilesAreClosedHoweverThePathIsWritten() throws {
-        let f = FileJobs(closed: [closed]), token = closed + "/token"
+        let token = closed + "/token"
         func number(_ p: String) -> String { var s = stat(); XCTAssertEqual(lstat(p, &s), 0); return "/.vol/\(s.st_dev)/\(s.st_ino)" }
+        func shut(_ p: String) -> Bool { Paths.inside(Paths.real(p), [closed]) }
         for way in ["/System/Volumes/Data", "/.nofollow", "/.nofollow/System/Volumes/Data", "/.resolve/1", "/.NoFollow", "/system/volumes/data"] {
             XCTAssertEqual(Paths.real(way + token), token, way)
-            XCTAssertThrowsError(try f.place(way + token), way)
-            XCTAssertThrowsError(try f.read(way + token, from: 0, length: 100), way)
-            XCTAssertThrowsError(try f.list(way + closed, all: true), way)
-            XCTAssertThrowsError(try f.place(way + closed + "/new/file"), way)
+            XCTAssertTrue(shut(way + closed + "/new/file"), way)
         }
-        for way in [number(token), number(closed), number(closed) + "/token", number(closed) + "/new"] { XCTAssertThrowsError(try f.place(way), way) }
+        for way in [number(token), number(closed), number(closed) + "/token", number(closed) + "/new"] { XCTAssertTrue(shut(way), way) }
         // Through a link of its own, too.
         try FileManager.default.createSymbolicLink(atPath: project + "/data", withDestinationPath: "/.nofollow" + closed)
-        XCTAssertThrowsError(try f.place(project + "/data/token"))
-        // And on what was opened, had the path passed all the same.
-        for way in ["/System/Volumes/Data" + token, "/.nofollow" + token, "/.resolve/1" + token, number(token)] {
-            XCTAssertThrowsError(try f.open(way, O_RDONLY), way)
-            XCTAssertThrowsError(try f.open(way, O_WRONLY), way)
-        }
-        XCTAssertEqual(try String(contentsOfFile: token, encoding: .utf8), "the sign-in")
+        XCTAssertTrue(shut(project + "/data/token"))
         // What is not closed is reached by any of them, under its plain name.
-        try "hi".write(toFile: project + "/a.txt", atomically: true, encoding: .utf8)
-        XCTAssertEqual(try f.read("/.nofollow" + project + "/a.txt", from: 0, length: 10).s("path"), project + "/a.txt")
+        XCTAssertEqual(Paths.real("/.nofollow" + project + "/a.txt"), project + "/a.txt")
         XCTAssertEqual(Paths.real("/System/Volumes/Data" + project + "/not/there"), project + "/not/there")
     }
 
     func testAnotherWayToWriteAFolderIsStillThatFolder() {
         var g = Grants()
-        g["si:a", .files] = Grant(level: .folders, folders: ["/.nofollow" + project])
-        XCTAssertEqual(g.verdict("si:a", .files, folder: "/System/Volumes/Data" + project + "/a"), .go(folders: [project]))
-        XCTAssertEqual(g.verdict("si:a", .files, folder: "/.nofollow" + other), .ask(folders: [project]))
+        g["si:a", .terminal] = Grant(level: .folders, folders: ["/.nofollow" + project])
+        XCTAssertEqual(g.verdict("si:a", .terminal, folder: "/System/Volumes/Data" + project + "/a"), .go(folders: [project]))
+        XCTAssertEqual(g.verdict("si:a", .terminal, folder: "/.nofollow" + other), .ask(folders: [project]))
     }
 
     func testKeys() {

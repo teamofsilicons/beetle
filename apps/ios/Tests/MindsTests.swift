@@ -87,6 +87,15 @@ final class MindsTests: XCTestCase {
         XCTAssertEqual(Advanced().view(bp), bp.view)
     }
 
+    /// What did not change is left out: an explicit null is refused ("Give the files as { path: text }").
+    func testAChangeSendsOnlyWhatChanged() {
+        let parts = MindsEdit(dna: ["intuit": [MindPart(.words, "Be brief.")]]).json
+        XCTAssertEqual(parts.object.map { Set($0.keys) }, ["dna"])
+        XCTAssertEqual(MindsEdit(files: ["prompts/tone.md": "Warm."]).json.object.map { Set($0.keys) }, ["files"])
+        XCTAssertEqual(MindsEdit(genes: []).json.object.map { Set($0.keys) }, ["genes"])
+        XCTAssertEqual(JSON.of(["a": [String]().isEmpty ? nil : JSON.array([]), "b": JSON.null]), .object(["b": .null]))
+    }
+
     func testModelsPartsAndAppsAndBackAgain() {
         var a = Advanced()
         let m = bp.view.minds[0]
