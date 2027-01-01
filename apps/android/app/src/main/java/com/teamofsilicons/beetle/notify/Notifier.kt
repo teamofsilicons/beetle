@@ -213,12 +213,16 @@ class Notifier(private val app: Application) {
             val n = up(TAG_CHAT, id) ?: return@withLock
             val style = NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(n) ?: return@withLock
             var lacks = face != null && Pictures.lacks(face, group)
+            var came = face != null && !lacks
             val drawn = style.messages.map { m ->
                 val who = m.extras.getString(PHOTO)?.let { whoOf(m, it) } ?: return@map m
                 if (Pictures.lacks(who, group && who.id == face?.id)) { lacks = true; return@map m }
+                came = true
                 NotificationCompat.MessagingStyle.Message(m.text, m.timestamp, m.person!!.toBuilder().setIcon(Pictures.icon(app, who, group && who.id == face?.id)).build())
                     .apply { extras.putAll(m.extras); extras.remove(PHOTO) }
             }
+            // Still none of them: it stays as it is, and is tried again.
+            if (!came && lacks) return@withLock
             style.messages.clear()
             drawn.forEach { style.addMessage(it) }
             if (face != null) Shortcuts.ensure(app, key, n.extras.getString(TITLE).orEmpty(), face, group)
