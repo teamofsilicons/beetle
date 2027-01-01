@@ -28,6 +28,8 @@ Their Mac or PC (Beetle's app on it; they choose there: Always allow, Ask each t
   beetle-interface computer terminal ls | size ID 160x50 | close ID     (ID or its name)
   beetle-interface computer put FILE [PATH]     a file of yours to their computer; get PATH [FILE] the other way
   beetle-interface computer ls [DIR] [--all] | cat PATH | write PATH (FILE | - | --text T) [--append]
+                                                these where "computer" lists Files for it (a PC). On a Mac, use run:
+                                                run 'cat PATH', run 'cat > PATH' --stdin FILE
   beetle-interface computer screenshot [FILE] [--app APP]    saved as a picture for you to look at
   beetle-interface computer apps | windows [APP] | open (APP | URL) | focus APP | quit APP
   beetle-interface computer ui APP              what an app shows, each part with its number

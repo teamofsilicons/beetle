@@ -16,7 +16,7 @@ Run the tests on my Mac and fix what fails.
 
 2. Send the sentence. Your silicon asks for a terminal, with a reason. The question appears **on that computer**, and that is the only place to say yes. Someone holding your phone can’t open the door for it.
 
-3. Choose how far it goes. **Always allow**, **Ask each time**, or **Deny**. For the terminal and your files you can also allow it always, but only in folders you pick. Start with one folder. If you pick “Ask each time”, you can let your phone answer those questions too.
+3. Choose how far it goes. **Always allow**, **Ask each time**, or **Deny**. For the terminal you can also allow it always, but only in folders you pick. Start with one folder. If you pick “Ask each time”, you can let your phone answer those questions too.
 
 4. Leave.
 

@@ -21,7 +21,7 @@ $SSH "ubuntu@$IP" 'sudo mkdir -p /opt/beetle && sudo chown ubuntu:ubuntu /opt/be
 # server. A file git leaves out of the folder's top (a log, a test's leftovers) stays here too.
 rsync -az --delete -e "$SSH" \
   --exclude data --exclude dist --exclude node_modules --exclude .git --exclude .claude --exclude .DS_Store --exclude 'apps/beetle-interface/package' \
-  --exclude /apps/android --exclude /apps/ios --exclude /apps/ios-parts --exclude /apps/macos --exclude /apps/windows \
+  --exclude /apps/android --exclude /apps/apple --exclude /apps/ios --exclude /apps/ios-parts --exclude /apps/macos --exclude /apps/windows \
   --exclude secrets --exclude '*.jks' --exclude '*.keystore' --exclude '*.p8' --exclude '*.p12' --exclude '*.pem' \
   --exclude '/*-msg-log.*' --exclude '/run.*' \
   --exclude /runner/beetle_runner.py --exclude /runner/beetle_runner.new \

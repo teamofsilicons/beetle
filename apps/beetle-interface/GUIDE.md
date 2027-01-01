@@ -918,7 +918,7 @@ would: in terminals that stay open, with their files, on their screen and in the
 ```sh
 beetle-interface computer                     # their computers, whether they are awake, what you may do there
 beetle-interface computer run 'npm test' --cwd "~/shop" --why "To find the failing test"
-beetle-interface computer request terminal files --why "to run your project and fix the failing test"
+beetle-interface computer request terminal --why "to run your project and fix the failing test"
 ```
 
 On your custodian's computer the first use needs no `request`: run the command with `--why`, and that computer
@@ -927,7 +927,7 @@ asks them. Ask with `request` first on someone else's computer, or where `beetle
 | Part | What it lets you do |
 | --- | --- |
 | `terminal` | commands and terminals |
-| `files` | list, read, write, send and fetch files |
+| `files` | on a PC: list, read, write, send and fetch files. A Mac has no such part: use commands there |
 | `screen` | pictures of the screen or one app |
 | `control` | open apps, press, type and choose in them |
 | `clipboard` | read and write what is copied |
@@ -935,7 +935,7 @@ asks them. Ask with `request` first on someone else's computer, or where `beetle
 | `apps` | which apps are installed |
 
 They choose on the computer itself, part by part: **Always allow**, **Ask each time** (each command waits for
-their tap) or **Deny**. For the terminal and files there is also always allow inside folders they picked. An
+their tap) or **Deny**. For the terminal (and files, on a PC) there is also always allow inside folders they picked. An
 answer you didn't wait for comes as a `[Beetle phone]` message. At most three things of yours wait at a time. `--why` is shown to
 them with every command that waits for a tap, so say what it is for. No is an answer: don't try the
 same thing another way.
@@ -950,8 +950,8 @@ beetle-interface computer terminal open work --cwd "~/shop"
 beetle-interface computer terminal send work 'git pull && npm install' --wait 120
 beetle-interface computer terminal open server --cwd "~/shop" --run 'npm run dev' --wait 60 --until "ready on"
 beetle-interface computer terminal send work 'npm test' --wait 120
-beetle-interface computer cat "~/shop/lib/index.js"
-beetle-interface computer write "~/shop/lib/index.js" index.js       # your fixed copy, over theirs
+beetle-interface computer run 'cat ~/shop/lib/index.js'
+beetle-interface computer run 'cat > ~/shop/lib/index.js' --stdin index.js   # your fixed copy, over theirs
 beetle-interface computer terminal send work 'npm test' --wait 120
 beetle-interface computer terminal read server                       # what it logged since you last read
 beetle-interface computer terminal send server --keys ctrl-c
