@@ -37,6 +37,11 @@ public sealed class Accounts : IDisposable
     /// <summary>When something last sounded: several within three seconds make one sound, whichever accounts they are for.</summary>
     internal Sounded Sounded { get; } = new();
 
+    /// <summary>One that is only theirs: organizations are made and joined with it, whichever account is in use. Null: none is signed in here.</summary>
+    public Hub? Individual => _all.Contains(Now) && !Now.Repo.Space.IsOrg ? Now : _all.FirstOrDefault(h => !h.Repo.Space.IsOrg && h.Repo.Blocked is null);
+    /// <summary>Whether there is an organization of theirs to open, to sign in to or to join.</summary>
+    public bool HasOrgs => Device.Orgs.Count + Device.Invites.Count > 0 || Rows.Any(h => h.Repo.Space.IsOrg);
+
     /// <summary>In the order they were added.</summary>
     public IReadOnlyList<Hub> All => _all;
     public IEnumerable<Hub> Others => _all.Where(h => h != Now);
@@ -296,13 +301,22 @@ public sealed class Accounts : IDisposable
 
     /// <summary>Organizations they are in that aren't signed in here, and invitations that wait for them.</summary>
     public DeviceList Device { get; private set; } = new(J.Null);
-    private bool _reading;
+    private Task? _reading;
+    private Hub? _readBy;
 
     /// <summary>Reads how each of them stands: what is unread, whether it is muted, and what else they could open here.</summary>
-    public async Task Read()
+    /// <param name="anew">Something was just changed: an answer that is under way is from before that.</param>
+    public Task Read(bool anew = false)
     {
-        if (Now == _nobody || _reading) return;
-        _reading = true;
+        if (Now == _nobody) return Task.CompletedTask;
+        Task Ask() { _readBy = Now; return _reading = Asks(_reading); }
+        // Whoever asks meanwhile gets the same answer, unless another one is in use by then: its own invitations are in it.
+        return _reading is { } going && _readBy == Now && !anew ? going : Ask();
+    }
+    private async Task Asks(Task? before)
+    {
+        if (before is not null) await before; else await Task.Yield();
+        var (by, mine) = (Now, _reading);
         try
         {
             Device = new DeviceList(await Now.Api.Get("/api/device/accounts"));
@@ -321,7 +335,7 @@ public sealed class Accounts : IDisposable
         }
         // A Beetle from before this has no such list, and one that can't be reached is asked again.
         catch (ApiError) { }
-        finally { _reading = false; }
+        finally { if (_readBy == by && _reading == mine) _reading = null; }
     }
 
     /// <summary>What waits in one of them, as its number says it.</summary>
@@ -363,6 +377,9 @@ public sealed record Space(string Name, string? OrgId, string? Logo)
 /// <summary>An organization they are in, as a short row says it.</summary>
 public sealed record OrgHere(string Id, string Name, string? Logo, string? Account, string? Role)
 {
+    public Space Space => new(Name, Id, Logo);
+    /// <summary>"alex.acme · Admin"</summary>
+    public string About => string.Join(" · ", new[] { Account is { } a ? AccountMenu.Bare(a) : null, MyOrg.Word(Role) }.OfType<string>());
     public OrgHere(J j) : this(j.S("org_id"), j.Said("name") ?? j.S("org_id"), j.Said("logo_url"), j["work_account"].Said("id"), j.Said("role")) { }
 }
 
@@ -372,9 +389,9 @@ public sealed record DeviceAccount(string Id, string? Uuid, string State, string
     public DeviceAccount(J j) : this(j["account"].S("id"), j["account"].Said("uuid"), j.Said("state") ?? "ok", j.Said("why"), j["unread"].I("chats") + j["unread"].I("calls"), new Quiet(j["notify"]), j.Said("role"), j["chosen"].Flag ?? true) { }
 }
 
-public sealed record DeviceList(List<DeviceAccount> Accounts, List<OrgHere> Orgs, J Invites, bool Away, string? Individual)
+public sealed record DeviceList(List<DeviceAccount> Accounts, List<OrgHere> Orgs, List<Org.OrgInvite> Invites, bool Away, string? Individual)
 {
-    public DeviceList(J j) : this(j.List("accounts", x => new DeviceAccount(x)), j.List("orgs", x => new OrgHere(x)), j["invites"], j.B("away"), j["individual"].Said("id")) { }
+    public DeviceList(J j) : this(j.List("accounts", x => new DeviceAccount(x)), j.List("orgs", x => new OrgHere(x)), j.List("invites", x => new Org.OrgInvite(x)), j.B("away"), j["individual"].Said("id")) { }
 }
 
 /// <summary>Whether an account is muted on all its devices, and until when. Without a time: until it is turned on again.</summary>

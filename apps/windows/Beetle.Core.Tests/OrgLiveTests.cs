@@ -1,0 +1,98 @@
+using Beetle.Core.Org;
+
+namespace Beetle.Core.Tests;
+
+/// <summary>Only with Beetle and organizations on this machine: <c>npm run dev:orgs</c>, and its address in BEETLE_ORGS.</summary>
+public sealed class OrgsFact : FactAttribute
+{
+    public static string At => Environment.GetEnvironmentVariable("BEETLE_ORGS") ?? "";
+    public OrgsFact() { if (At.Length == 0) Skip = "BEETLE_ORGS is not set."; }
+}
+
+/// <summary>What Beetle's own server answers, in front of its stand-ins: that this app reads it as it is said.</summary>
+public class OrgLiveTests
+{
+    private static readonly HttpClient Web = new();
+    private static async Task<J> Dev(string path, J body, string? sid = null)
+    {
+        using var q = new HttpRequestMessage(HttpMethod.Post, OrgsFact.At + path) { Content = new ByteArrayContent(body.Utf8()) };
+        q.Content.Headers.ContentType = new("application/json");
+        if (sid is not null) q.Headers.TryAddWithoutValidation("Cookie", "beetle_sid=" + sid);
+        using var r = await Web.SendAsync(q);
+        Assert.True(r.IsSuccessStatusCode, $"{path}: {await r.Content.ReadAsStringAsync()}");
+        return J.Parse(await r.Content.ReadAsByteArrayAsync()) ?? J.Null;
+    }
+
+    /// <summary>A PC where these are signed in, the last one in use.</summary>
+    private static void With(string[] who, Func<Accounts, Task> what) => Pump.Run(async () =>
+    {
+        using var t = new Temp();
+        var places = new Places(t["beetle"]);
+        var list = new SignIns(places, new PlainSeal());
+        foreach (var a in (await Dev("/api/dev/accounts", J.Obj(("accounts", J.Texts(who)))))["accounts"].Items) list.Put(new SignIn(OrgsFact.At, a.S("sid"), a.S("id")), false);
+        using var all = new Accounts(places, new PlainSeal(), OrgsFact.At);
+        all.Use(all.Find(who[^1])!);
+        foreach (var h in all.All) Assert.True(await h.Repo.Load(), $"{h.Session.Current?.AccountId}: {h.Repo.Problem}");
+        await all.Read();
+        await what(all);
+    }, 60);
+
+    [OrgsFact]
+    public void An_organization_is_made_opened_and_filled_by_link_and_invitation() => With(["c:noor", "c:rosa"], async a =>
+    {
+        // Somebody new, and somebody who will join.
+        var (noor, rosa) = (a.Find("c:noor")!, a.Find("c:rosa")!);
+        a.Use(noor);
+        await Dev("/api/dev/orgs", J.Obj(("new", true)), noor.Session.Current!.Sid);
+        await noor.Repo.Load();
+        Assert.Equal("choose", noor.Repo.Me!.Start);
+        var id = "north-" + Guid.NewGuid().ToString("N")[..6];
+        var m = new MakeOrg(a);
+        m.Start();
+        Assert.Equal("noor", m.Handle.Value);
+        m.Called("Acme");
+        await Until.True(() => m.Id.Tone == Tone.Bad, "that acme is taken", 15);
+        Assert.NotEmpty(m.Id.Ideas);
+        m.Id.Type(id);
+        m.Called("Northwind");
+        await Until.True(() => m.Ok, $"that {id} is free: {m.Id.Says}", 15);
+        m.Next();
+        await m.Make();
+        Assert.Equal((MakeOrg.At.Ready, $"c:noor.{id}"), (m.Now, m.Account));
+        m.Done();
+
+        // Silicon Accounts opens it.
+        var sid = (await Dev("/api/dev/accounts", J.Obj(("accounts", J.Texts([m.Account!])))))["accounts"][0].S("sid");
+        using var at = new Temp();
+        var places = new Places(at["beetle"]);
+        new SignIns(places, new PlainSeal()).Put(new SignIn(OrgsFact.At, sid, m.Account!), true);
+        using var there = new Accounts(places, new PlainSeal(), OrgsFact.At);
+        Assert.True(await there.Now.Repo.Load());
+        var me = there.Now.Repo.Me!;
+        Assert.Equal(("Northwind", id, "owner", false), (me.Space.Name, me.Org!.Id, me.Org.Role, me.HomeMade));
+        Assert.True(me.Can is { Invite: true, Members: "all", Make: true, Configure: true, Owners: true }, me.Can.ToString());
+
+        var i = new Inviting(there.Now);
+        await i.LoadTeams();
+        i.Lines[0].Is("c:rosa");
+        await i.Send();
+        Assert.True(i.Problem is null && i.Went == 1, i.Problem?.Saying ?? i.Lines[0].Problem);
+        var link = new OrgLink(await there.Now.Api.Post("/api/org/links", new LinkChoices().Json(DateTimeOffset.UtcNow)));
+        Assert.Equal("Ends in 7 days", link.About(DateTimeOffset.UtcNow));
+
+        // The invitation is there for who was invited, with what it gives.
+        a.Use(rosa);
+        await a.Read();
+        var invite = a.Device.Invites.Single(x => x.OrgId == id);
+        var j = new JoinOrg(a, null, invite.Id);
+        await j.Read();
+        Assert.Equal((JoinOrg.At.Open, $"rosa.{id}"), (j.Now, j.You));
+        await j.Join();
+        Assert.Equal((JoinOrg.At.In, $"c:rosa.{id}"), (j.Now, j.Account));
+        var again = new JoinOrg(a, OrgWords.PageIn(link.Url)!.Split('/')[^1]);
+        await again.Read();
+        Assert.Equal((JoinOrg.At.Member, $"c:rosa.{id}"), (again.Now, again.Account));
+        await a.Read();
+        Assert.Contains(a.Device.Orgs, o => o.Id == id && o.Account == $"c:rosa.{id}");
+    });
+}

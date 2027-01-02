@@ -263,7 +263,7 @@ public sealed class Prefs
         }
     }
 
-    private static readonly HashSet<string> OfTheAccount = ["me", "home", "rail", "features", "inbox_seq", "inbox_up", "recording_consent", "call_notice", "call_notice_by", "ask_key", "desktop_widgets", "rules", "phone", "chat", "filters", "clocks", ChatSide.Kept, Access.Kept];
+    private static readonly HashSet<string> OfTheAccount = ["me", "home", "rail", "features", "inbox_seq", "inbox_up", "recording_consent", "call_notice", "call_notice_by", "ask_key", "desktop_widgets", "rules", "phone", "chat", "filters", "clocks", "org_making", "org_in", ChatSide.Kept, Access.Kept];
     public void ClearForSignOut() { foreach (var k in OfTheAccount) if (!this[k].IsNull) this[k] = J.Null; }
 
     /// <summary>What was the account's own while there was only one goes over to its file. It is written there before it is taken out here.</summary>

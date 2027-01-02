@@ -38,7 +38,10 @@ internal sealed class Town : IDisposable
     }
 
     public readonly Dictionary<string, string> Uuids = [];
-    private J Me(string id) => J.Obj(("account", J.Obj(("id", id), ("uuid", Uuids.GetValueOrDefault(id) ?? "u-" + id[2..]), ("display_name", id[2..]))), ("member", true),
+    /// <summary>What else Beetle says of an account: how it stands in its organization, and what it may do.</summary>
+    public Func<string, J>? More;
+    private J Me(string id) => (More?.Invoke(id) ?? J.Null).Fields.Aggregate(Plain(id), (me, f) => me.With(f.Key, f.Value));
+    private J Plain(string id) => J.Obj(("account", J.Obj(("id", id), ("uuid", Uuids.GetValueOrDefault(id) ?? "u-" + id[2..]), ("display_name", id[2..]))), ("member", true),
         ("space", id.Contains('.') ? J.Obj(("kind", "organization"), ("name", "Acme"), ("org_id", id[(id.IndexOf('.') + 1)..])) : J.Obj(("kind", "individual"), ("name", "Individual"))));
     public List<J> List(string id) => Lists.TryGetValue(id, out var l) ? l : Lists[id] = [Chat("s:scout", id)];
     public static J Chat(string key, string title, int unread = 0) => J.Obj(("key", key), ("kind", key[0] == 's' ? "silicon" : "carbon"), ("handle", key[0] == 's' ? key[2..] : null), ("cid", "d-" + key[2..]), ("title", title), ("state", "running"), ("unread", unread), ("at", "2026-12-25T10:00:00Z"), ("last", J.Obj(("text", "Hi"), ("at", "2026-12-25T10:00:00Z"))));

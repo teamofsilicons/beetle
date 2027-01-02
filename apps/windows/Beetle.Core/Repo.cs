@@ -197,6 +197,11 @@ public sealed class Repo(Hub hub)
             RailChanged?.Invoke();
             return false;
         }
+        return Took(j);
+    }
+
+    private bool Took(J j)
+    {
         var me = new Me(j);
         if (me.Account is null) { if (SignedIn) Forget(); return false; }
         Me = me;
@@ -207,6 +212,20 @@ public sealed class Repo(Hub hub)
         MeChanged?.Invoke();
         return true;
     }
+
+    /// <summary>How they use Beetle with this account: "individual", a Home and silicons of their own.</summary>
+    public async Task Begin(string way)
+    {
+        var said = await Api.Post("/api/me/start", J.Obj(("as", way)));
+        // What the choice changed, not all there is about them.
+        var me = hub.Prefs["me"];
+        foreach (var (k, v) in said.Fields) me = me.With(k, v);
+        Choice = null;
+        Took(me);
+        _ = hub.Accounts?.Read();
+    }
+    /// <summary>There is a Home with something to think with: the first silicon doesn't begin with that any more.</summary>
+    public void HomeIsMade() { if (Me is { HomeMade: false }) Took(hub.Prefs["me"].With("home_made", true)); }
 
     private async Task LoadFeatures()
     {
