@@ -174,6 +174,16 @@ test('somebody at a device is there for all its accounts, and each is as loud as
   assert.equal(p.events.filter((x) => x.type === 'attention' && !x.for).at(-1).how, 'aloud', 'the one in use is as it was');
   p.close();
 });
+test('while nothing happens, each account asks Silicon DM for no more than the one in use does', async () => {
+  const p = await page(['c:dev', 'c:dev.acme', 'c:dev.globex'], { beside: true });
+  await p.heard('rail.unread', from('c:dev.globex'));
+  await new Promise((r) => { setTimeout(r, 1500); });
+  const asked = ['c:dev', 'c:dev.acme', 'c:dev.globex'].map((id) => w.dms.of(id).asked);
+  for (const a of asked) a.length = 0;
+  await new Promise((r) => { setTimeout(r, 3000); });
+  for (const a of asked) assert.ok(a.length <= 1 && a.every((x) => x.startsWith('GET /sync')), a.join(', '));
+  p.close();
+});
 test('when the account in use changes, the same page opens its stream anew and the old one is over', async () => {
   const p = await page(['c:dev', 'c:dev.acme'], { beside: true });
   await p.heard('calls', from('c:dev.acme'));

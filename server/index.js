@@ -25,6 +25,7 @@ import * as deviceAccounts from './device-accounts.js';
 import registerOrgs from './routes-orgs.js';
 import * as activity from './org-activity.js';
 import './org-news.js';                     // what open pages hear of an organization
+import './org-pushes.js';                   // and what the phones of its people are told
 import { mindOptions } from './model-options.js';
 import * as blocked from './blocked.js';
 import registerChat from './routes-chat.js';

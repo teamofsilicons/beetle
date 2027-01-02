@@ -556,9 +556,9 @@ What is stored on the device (chats, drafts, keys for words, preferences) is kep
 
 ### Streams, "used last" and pushes
 
-- **One stream for each page or app,** however many accounts: `GET /api/feed?tab=…&beside=1`. Events of the account in use are as today. Those of the others come with `for:"c:alex.acme"`, and only these types: `message, message.gone, receipt, invitations, attention, call.ring, call.on, call.gone, call.offer, call.offer.gone, rail.unread`. Browsers allow few connections to one host, so there is never one for each account.
+- **One stream for each page or app,** however many accounts: `GET /api/feed?tab=…&beside=1`. Events of the account in use are as today. Those of the others come with `for:"c:alex.acme"`, and only these types: `message, message.gone, receipt, invitations, attention, calls, call.ring, call.on, call.gone, call.offer, call.offer.gone, rail.unread, notify`. Browsers allow few connections to one host, so there is never one for each account.
 - **Used last** belongs to the device. `POST /api/feed/:tab/here` counts for every account of that stream. So a phone in use gets the ring of all of them, and the computer stays quiet, as now with one.
-- **Push.** Each account registers the device with its own sign-in, as today. A push token is taken away from other accounts unless their sign-ins are in the same request's cookies. So signing in as somebody else still ends the first one's pushes, and accounts side by side keep theirs. Every push already says `for`.
+- **Push.** Each account registers the device with its own sign-in, as today; the request carries the other sign-ins in `beetle_also`. A push token is taken away from other accounts unless their sign-ins are in the same request's cookies. So signing in as somebody else still ends the first one's pushes, and accounts side by side keep theirs. Every push already says `for`.
 - **The app's number** is the sum over its accounts that aren't muted.
 
 ### Signing out
@@ -764,19 +764,33 @@ The same addresses; for a work account they are the organization's Home.
 
 | Type | Fields | Meaning |
 | --- | --- | --- |
-| any of the types in section 8 | `for` | Belongs to another account of this device |
+| any of the types in section 8 | `for` | Belongs to another account of this device. A `message` also has `chat:{key,title,kind,id,uuid,seed,pfp,muted}`, as the page doesn't have that account's list: a muted chat's isn't notified of |
+| `calls` | `for, ringing, on, offers` | Once for each other account, as the stream opens |
 | `me` | | Read `/api/me` again: role, teams, rights or the organization changed |
 | `org` | `change:"profile"\|"members"\|"teams"\|"invites"\|"silicons"\|"settings"\|"owners"` | Read that page again if it is open |
-| `accounts` | | The device's accounts changed: read `/api/device/accounts` |
-| `account.gone` | `for, why:"signed_out"\|"by_admin"\|"removed"\|"left"\|"ended"\|"blocked", name` | That account has ended here. The stream goes on if the account in use hasn't, and closes if it has |
+| `accounts` | | The device's accounts changed: one joined, or its role, its id or its organization's name is another one, or an invitation came: read `/api/device/accounts`. Accounts are known by `uuid`, as an id can change |
+| `account.gone` | `for, why:"signed_out"\|"by_admin"\|"removed"\|"left"\|"ended"\|"blocked", name` | That account has ended here. The stream goes on if the account in use hasn't, and closes if it has. What the page shows of it goes |
 | `notify` | `for?, mute, quiet` | Changed on another device |
-| `rail.unread` | `for, chats, calls` | Another account's numbers |
+| `rail.unread` | `for, chats, calls` | Another account's numbers: as the stream opens, and whenever they change |
+
+`POST /api/feed/:tab/here` is said once, for the account in use; it counts for all of the stream. When the account in use changes, the page opens its stream anew with the same `tab`, and the old one closes. An app that adds an account opens it anew too; a browser's other tabs get the new one by themselves. When somebody gets another handle, the streams of that account close after `accounts`, and are opened again with the new id.
 
 `attention` stays what decides whether a device makes a sound. Mute and quiet hours work through its `how` and `rings`, so older apps follow them too.
 
 ### Push
 
-No new fields: `for` is there already, and an app knows the names of its accounts. Two new types. `org` `{for, what:"asked"|"let_in"|"silicon_asked"|"owner_offer", title, text, open}`: somebody asks to come in, one was let in, a silicon is asked for, ownership is offered. Its words are sealed like a message's, and `open` is the address a tap opens. `account.gone` `{for, why}`, sent once before the token is dropped, so an app that is closed removes the account and its notifications. Both go only to devices that registered with `can.orgs:true`, so an older app never shows one it doesn't understand.
+`PUT /api/phone/devices/:device` is a **device** request: for each account, with its own sign-in in `beetle_sid` and the others in `beetle_also`. Only so do accounts side by side keep the same token. An app that knows this page says `can.orgs:true` there.
+
+No new fields: `for` is there already, and an app knows the names of its accounts. Two new types, only to devices with `can.orgs:true`, so an older app never shows one it doesn't understand:
+
+| `type` | Fields | What the app does |
+| --- | --- | --- |
+| `org` | `for, what, open, at, quiet?, words?` | Shows a notification; a tap opens `open` in the account `for` |
+| `account.gone` | `for, why` | Sent once, then the token is dropped. The app takes the account away, and its notifications |
+
+`what` is `asked` (somebody asks to come in, to the organization or to a silicon), `let_in` (they were), `silicon_asked` (a person asks for a silicon), `silicon_answered` (they got one, or a no) or `owner_offer`. `words` is `{title, text}`, sealed like a message's: with the phone's `words_key`, and as additional data `<for>\norg:<what>\n<at>`. Without a key there are none, and the app says a sentence of its own for `what`. To an iPhone it is an alert that the app's extension fills in the same way.
+
+A muted account sends no pushes, except a ring where calls are let through. In quiet hours pushes say `quiet:true`, as they do today beside a computer in use, and there is no ring. The server sees to both, on every device of the account.
 
 ### Older apps
 
