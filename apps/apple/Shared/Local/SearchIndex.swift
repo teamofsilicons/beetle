@@ -249,7 +249,9 @@ actor SearchIndex {
 
     func progress() -> (done: Int, of: Int) {
         guard let d = try? opened(), let all = try? d.one("SELECT count(*) FROM message") else { return (0, 0) }
-        let wait = ready.embedder == nil ? 0 : (try? d.one("SELECT count(*) FROM message WHERE made = 0")) ?? 0
+        // Another embedder came and the index has not got to it yet: what the one before made counts for nothing.
+        let old = ready.embedder.map { slots.maker != Self.maker($0) } ?? false
+        let wait = ready.embedder == nil ? 0 : (try? d.one(old ? "SELECT count(*) FROM message WHERE made < 2" : "SELECT count(*) FROM message WHERE made = 0")) ?? 0
         return (Int(all - wait), Int(all))
     }
 
