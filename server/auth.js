@@ -74,8 +74,13 @@ function wantedIn(req) {
   const as = q && /(?:^|&)as=/.test(q) ? new URLSearchParams(q).get('as') : null;
   if (as) return { id: as.trim().toLowerCase() };
   if (!['GET', 'HEAD', undefined].includes(req.method)) return null;
-  const page = /^https?:\/\/[^/]+\/@([\w.-]{1,78})(?:[/?#]|$)/.exec(req.headers.referer || '');
-  return page ? { id: `c:${page[1].toLowerCase()}`, page: true } : null;
+  const from = req.headers.referer || '';
+  const page = /^https?:\/\/[^/]+\/@([\w.-]{1,78})(?:[/?#]|$)/.exec(from);
+  if (page) return { id: `c:${page[1].toLowerCase()}`, page: true };
+  // A page that shows a file (/open/) has no account in its path: it is opened as /open/?as=c:alex.acme.
+  const shown = /^https?:\/\/[^/]+\/open\/[^?#]*\?([^#]*)/.exec(from);
+  const whose = shown && new URLSearchParams(shown[1]).get('as');
+  return whose ? { id: whose.trim().toLowerCase(), page: true } : null;
 }
 const cookie = (name, value, secure) => `${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${value ? 60 * 60 * 24 * 60 : 0}${secure ? '; Secure' : ''}`;
 // What this browser holds from now on: `first` is the one used last.
@@ -190,9 +195,14 @@ function open(res, account, mode, tokens, secure, req = null, add = false) {
   const old = !mine && !add && again ? sessions[again] : null;
   if (old) sayGoodbye(again, old);                              // someone else signs in here: this is no device of the first one's now
   const sid = mine || create(account, mode, tokens, req ? { device: deviceOf(req.headers['user-agent']), seen_at: now() } : {});
-  keepHere(req, res, sid, old ? here.filter((x) => x !== again) : here, secure);
+  const others = old ? here.filter((x) => x !== again) : here;
+  keepHere(req, res, sid, others, secure);
+  if (!mine && add) for (const fn of adding) fn([sid, ...others]);
   return sessions[sid];
 }
+// fn(sids): an account joined the others of a browser.
+const adding = [];
+export const onAdded = (fn) => { adding.push(fn); };
 // The sign-in this account has here already, with the new tokens. Null when it has none.
 function renew(sids, account, mode, tokens) {
   const sid = sids.find((x) => sessions[x]?.mode === mode && sessions[x].account?.uuid && sessions[x].account.uuid === account.uuid);
@@ -311,6 +321,14 @@ function accountFrom(me) {
   return { uuid: a.uuid, id: a.id, kind: a.kind || (String(a.id).startsWith('si:') ? 'silicon' : 'carbon'), display_name: a.display_name || a.name || a.id, pfp_url: a.pfp_url || a.photo_url || null, timezone: a.timezone || null };
 }
 
+// What Silicon Accounts says of somebody with each sign-in and each fresh token, for who has to know more of it than is kept
+// here (trust.js: whether they are of age). fn(account, said): `said` is its answer as it came, and is written down nowhere.
+const hearing = [];
+export const onSaid = (fn) => { hearing.push(fn); };
+async function heard(account, said) { if (said) for (const fn of hearing) await Promise.resolve(fn(account, said)).catch((e) => console.error(`[beetle] What Silicon Accounts said of an account was not understood: ${e.message}`)); }
+// Something of an account is different there: the next thing done with its sign-ins asks for it.
+export function askSoon(uuid) { for (const s of Object.values(sessions)) if (s?.account?.uuid === uuid && s.tokens?.refreshed_at) s.tokens.refreshed_at = 0; }
+
 // ---------- account management for an Interface sign-in ----------
 // For a carbon who did not allow "Create and manage your Silicons" when they signed in through
 // the Interface: they approve one device code from inside Beetle; that first-party token is kept
@@ -421,9 +439,10 @@ export async function interfaceCallback(query, res, secure, req = null) {
     headers: { 'Idempotency-Key': id(12) },
     json: { grant_type: 'authorization_code', interface_id: config.interfaceId, client_secret: config.interfaceSecret || undefined, redirect_uri: p.redirect_uri, code: query.code, code_verifier: p.verifier },
   });
-  if (!r.ok && r.error.code === 'organization_app_not_allowed') throw blocked(r.error.details, r.error.message);
+  if (!r.ok && r.error.code === 'organization_app_not_allowed') throw blocked(r.error.details);
   if (!r.ok) throw new HttpError(502, r.error.code, `Silicon Accounts refused the sign-in: ${r.error.message}`);
   const account = accountFrom(r.data.account || {});
+  await heard(account, r.data.account);
   const apps = {};
   for (const [app, v] of Object.entries(r.data.apps || {})) apps[app] = { access_token: v.access_token, expires_at: v.expires_at || Date.now() + 1500000 };
   const tokens = { refresh_token: r.data.refresh_token, apps, asked: p.asked, refreshed_at: Date.now() };
@@ -439,9 +458,15 @@ export async function interfaceCallback(query, res, secure, req = null) {
   return { account, back: `/@${account.id.replace(/^c:/, '')}/${hash}` };
 }
 // An organization doesn't allow an app Beetle needs: Accounts then gives no sign-in at all.
-function blocked(d, message) {
+const APP_NAMES = { dm: 'Silicon DM', ring: 'Ring', briefcase: 'Briefcase', write: 'Silicon Write', calc: 'Silicon Calc', present: 'Silicon Present', 'silicon-organizations': 'Silicon Organizations' };
+let orgName = (org) => org;
+export const namesOrgs = (fn) => { orgName = fn; };          // what is known of an organization is in orgs.js
+export function blocked(d) {
   const app = d?.app_id || d?.app || '';
-  return new HttpError(403, 'organization_blocks_app', message || 'This organization doesn’t allow all the apps Beetle needs.', 'Ask an owner or admin of the organization.', { org: d?.org || d?.org_id || '', app });
+  const org = d?.org || d?.org_id || '';
+  const who = org ? orgName(org) : 'This organization';
+  const text = app === 'beetle' ? `${who} hasn’t allowed Beetle yet.` : `${who} hasn’t allowed ${APP_NAMES[app] || 'an app'}${APP_NAMES[app] ? ', and Beetle needs it' : ' that Beetle needs'}.`;
+  return new HttpError(403, 'organization_blocks_app', text, 'An owner or admin can turn it on.', { org, app });
 }
 
 // ---------- the Android app ----------
@@ -515,6 +540,7 @@ async function refresh(sid) {
         const apps = {};
         for (const [app, v] of Object.entries(r.data.apps || {})) apps[app] = { access_token: v.access_token };
         s.tokens = { refresh_token: r.data.refresh_token, apps, ...(s.tokens.asked ? { asked: s.tokens.asked } : {}), refreshed_at: Date.now() };
+        heard(s.account, r.data.account);
       }
     }
     if (r.ok) delete s.blocked;
@@ -528,7 +554,7 @@ async function refresh(sid) {
         throw new HttpError(401, 'session_expired', 'Your Silicon Accounts sign-in ended.', 'Sign in again.');
       }
       if (r.error.code === 'organization_app_not_allowed') {                 // it isn't over: it goes on once the organization allows the app
-        const no = blocked(r.error.details, r.error.message);
+        const no = blocked(r.error.details);
         s.blocked = { ...no.details, at: Date.now() };
         save();
         throw no;

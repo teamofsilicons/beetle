@@ -1,0 +1,18 @@
+{
+  "about": "Who is behind Beetle. The one place for it: /terms, /privacy, /rules, /child-safety, /delete-account, the apps and the release check read it. To change something: put today's date in `from`, and the details that were in force until now under `earlier`, so that older versions of the pages go on saying what was true then. What each field is for: server/trust-company.js.",
+  "from": "2027-01-02",
+  "legal_name": "Silicon Research Private Limited",
+  "address": "BHIVE, Mahalakshmi Chambers, 29, Mahatma Gandhi Rd, next to Trinity Metro Station, opp. Kotak Bank, Yellappa Garden, Yellappa Chetty Layout, Sivanchetti Gardens, Bengaluru, Karnataka 560001, India",
+  "country": "India",
+  "courts": "Bengaluru",
+  "privacy": { "name": "Shubham Gupta", "role": "CEO", "email": "shubham@teamofsilicons.com" },
+  "abuse": { "name": "Shubham Gupta", "role": "CEO", "email": "shubham@teamofsilicons.com" },
+  "safety": { "name": "Shubham Gupta", "role": "CEO", "email": "shubham@teamofsilicons.com" },
+  "grievance": { "name": "Shubham Gupta", "role": "CEO", "email": "shubham@teamofsilicons.com" },
+  "phone": "",
+  "accounts_support": "",
+  "eu_representative": "",
+  "uk_representative": "",
+  "copyright_agent": "",
+  "earlier": []
+}

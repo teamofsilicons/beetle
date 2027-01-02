@@ -32,11 +32,17 @@
 //                                               (shown without sound) or `not`; `rings`: a call sounds here (attention.js)
 //   home                                        what the page shows of their Home changed: it reads it again
 //   org { change }, me, notify { mute, quiet }  an organization's, for apps that know of them (org-news.js)
-//   account.gone { for, name, why }             this account's sign-in ended (the same apps), and its stream with it
+//   account.gone { for, name, why }             an account's sign-in ended (the same apps), and its stream with it if it is the one in use
+//   accounts                                    the accounts of this device changed: one joined, or is something else now (the same apps)
+//   rail.unread { for, chats, calls }           what waits in another account of this device
 //   phone                                       a silicon sent the carbon's phone something, or changed
 //                                               its places or rules: the app reads them again
 // `cid` is the DM conversation, null for a silicon's chat on Beetle's own channel; `key` is the
 // item of the list it belongs to.
+//
+// Several accounts on one device have one stream (`beside=1`): that of the account in use says all of this, and carries
+// what the others notify of (OTHERS), each with `for`, the account it belongs to. A `message` and a `call.log` of theirs also say
+// which chat it is (`chat`), as the page doesn't have their lists.
 //
 // A phone that Beetle can push to has a stream of its own here that is never closed (keep): what
 // comes for the carbon while no page of theirs is open still reaches it (phone.js).
@@ -50,16 +56,22 @@ import * as rail from './rail.js';
 import * as whose from './interface-whose.js';
 import * as ringing from './ringing.js';
 import * as links from './group-links.js';
+import * as notify from './notify.js';
+import * as orgs from './orgs.js';
 import * as activity from './org-activity.js';
 import * as oncall from './oncall.js';
+import * as people from './people.js';
 import * as social from './social.js';
 import * as sup from './supervisor.js';
+import * as guard from './trust-guard.js';
 import { bad, id } from './util.js';
 
 const SSE = { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache, no-transform', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' };
 const TAB = /^[\w-]{1,64}$/;
 const CHANGES = new Set(['renamed', 'description_changed', 'picture_changed', 'members_changed', 'owners_changed', 'permissions_changed']);
 const TYPING = new Set(['typing', 'recording_voice']);
+// What a page hears of the accounts of its device that aren't the one in use.
+const OTHERS = new Set(['message', 'message.gone', 'receipt', 'invitations', 'attention', 'calls', 'call.ring', 'call.on', 'call.gone', 'call.offer', 'call.offer.gone', 'rail.unread', 'notify']);
 const LIST_EVERY = 5 * 60000 - 5000;        // the list is read anew this often while a page is open, and when someone is back at one
 const hubs = new Map();                   // carbon id -> what is live for them
 const focusLater = new Map();             // "<carbon>|<tab>" -> { cid, at }: a focus that arrived before its page's stream
@@ -78,23 +90,64 @@ function hand(stream, event) {
   if (stream.closed) return;
   try { stream.sink(event); } catch (e) { console.error('[beetle] a phone could not take an event:', e); }
 }
-const send = (stream, event) => (stream.sink ? hand(stream, event) : write(stream, `data: ${JSON.stringify(event)}\n\n`));
+const send = (stream, event) => {
+  if (stream.sink) { hand(stream, event); return; }
+  if (!stream.main) { write(stream, `data: ${JSON.stringify(event)}\n\n`); return; }
+  if (OTHERS.has(event.type)) write(stream, `data: ${JSON.stringify({ ...event, for: stream.hub.carbon, ...(event.type === 'message' ? { chat: chatOf(stream.hub, event.key) } : {}) })}\n\n`);
+};
 function emit(hub, event, only) {
-  const text = `data: ${JSON.stringify(event)}\n\n`;
-  for (const s of hub.streams) if (s.ready && (!only || only(s))) { if (s.sink) hand(s, event); else write(s, text); }
+  let text = null;
+  for (const s of hub.streams) if (s.ready && (!only || only(s))) { if (s.sink || s.main) send(s, event); else write(s, text ||= `data: ${JSON.stringify(event)}\n\n`); }
+}
+// A chat of an account whose list the page doesn't have: what a notification shows of it.
+function chatOf(hub, key) {
+  const i = hub.told?.items.get(key);
+  if (!i) return undefined;
+  const { kind, title, id: who, uuid, seed, pfp, muted } = JSON.parse(i);
+  return { key, kind, title, id: who || null, uuid: uuid || null, seed: seed || null, pfp: pfp || null, muted: !!muted };
 }
 // A chat on screen is seen while someone is there: one left open at an empty desk stays unread.
 const focused = (hub, cid) => [...hub.streams].some((s) => s.focus === cid && attention.sees(s));
 
-function open(session, tab, req, res, says = false) {
+function open(session, tab, req, res, { says = false, beside = null } = {}) {
   res.writeHead(200, SSE);
   res.on('error', () => {});
-  const agent = req.headers?.['user-agent'];
-  const stream = { tab: TAB.test(String(tab || '')) ? String(tab) : id(6), session, res, agent, kind: attention.kindOf(agent), install: auth.installOf(session), says, focus: null, ready: false, closed: false };
+  const main = enter(session, { tab: TAB.test(String(tab || '')) ? String(tab) : id(6), res, agent: req.headers?.['user-agent'], says, main: null, others: [], beside: !!beside });
+  // A sign-in that ends (signed out on another page, or by Silicon Accounts) ends its streams too:
+  // the page asks again, hears 401 and starts over, rather than going on hearing the carbon's events.
+  const beat = setInterval(() => {
+    if (!auth.signedIn(session)) { clearInterval(beat); res.destroy(); return; }
+    for (const s of [...main.others]) if (!auth.signedIn(s.session)) part(s);
+    write(main, ': keep\n\n');
+  }, 25000);
+  req.on('close', () => { clearInterval(beat); for (const s of [...main.others]) part(s); main.closed = true; leave(main.hub, main); });
+  for (const s of beside || []) join(main, s);
+}
+
+// Another account of the device joins the stream of the one in use. It goes on by itself when one of them can't.
+async function join(main, session) {
+  if (auth.blockedOf(session) || guard.rests(session.account)) return;
+  try { await orgs.ready(session); } catch (e) {
+    if (e.code === 'not_in_organization') send(main, goneOf(session.account, 'removed'));
+    return;
+  }
+  if (main.closed || !auth.signedIn(session) || [main, ...main.others].some((s) => s.session.account.uuid === session.account.uuid)) return;
+  main.others.push(enter(session, { tab: main.tab, res: main.res, agent: main.agent, says: main.says, main, mind: main.mind }));
+}
+// One of them leaves it, and the stream goes on.
+function part(stream) {
+  stream.closed = true;
+  stream.main.others = stream.main.others.filter((s) => s !== stream);
+  leave(stream.hub, stream);
+}
+const goneOf = (account, why) => ({ type: 'account.gone', for: account.id, name: account.display_name || account.id, why });
+
+function enter(session, more) {
   const hub = hubOf(session);
+  const stream = { ...more, hub, session, kind: attention.kindOf(more.agent), install: auth.installOf(session), focus: null, ready: false, closed: false };
   // What it last said of itself holds until it says so again: it is not taken for an older app, which says nothing.
   const before = [...hub.streams, ...leftOf(hub)].find((s) => s.tab === stream.tab && !s.sink);
-  if (before?.mind) stream.mind = before.mind;
+  if (before?.mind && !stream.mind) stream.mind = before.mind;
   hub.streams.add(stream);
   // A tab id is one page's own. A stream it opens again replaces the one before, which the host may
   // not have seen die (a laptop asleep, a network change): that one no longer counts for what is on
@@ -105,32 +158,41 @@ function open(session, tab, req, res, says = false) {
     old.focus = null;
     left(hub, old);
     hub.streams.delete(old);
-    old.res.destroy();
+    if (old.res !== stream.res) old.res.destroy();
     watchTyping(hub);
   }
   // Its DM feed ended for want of a sign-in DM takes: this page's may read it. The hub listens anew
   // (its old listener goes once the new one is in), which starts the kept feed again with a reset.
   if (hub.dm && hub.dmEnded) { hub.dmEnded = false; const old = hub.offDm; listenDm(hub); old?.(); rail.listening(session, true); }
   followRings(hub);
-  // A sign-in that ends (signed out on another page, or by Silicon Accounts) ends its streams too:
-  // the page asks again, hears 401 and starts over, rather than going on hearing the carbon's events.
-  const beat = setInterval(() => {
-    if (!auth.signedIn(session)) { clearInterval(beat); res.destroy(); return; }
-    write(stream, ': keep\n\n');
-  }, 25000);
-  req.on('close', () => { stream.closed = true; clearInterval(beat); leave(hub, stream); });
   hub.ready.then(() => {
     if (stream.closed || hub.closed) return;
-    send(stream, { type: 'hello', dm: hub.dm });
+    if (!stream.main) send(stream, { type: 'hello', dm: hub.dm });
     const install = auth.installOf(stream.session);
-    send(stream, { type: 'calls', ringing: ringing.now(hub.carbon, install), on: oncall.here(hub.carbon, install, ringing.ongoing(hub.carbon)), offers: ringing.offers(hub.carbon, install), open: ringing.open(hub.carbon) });
+    send(stream, { type: 'calls', ringing: ringing.now(hub.carbon, install), on: oncall.here(hub.carbon, install, ringing.ongoing(hub.carbon)), offers: ringing.offers(hub.carbon, install), ...(stream.main ? {} : { open: ringing.open(hub.carbon) }) });
     send(stream, { type: 'doings', doings: doings(hub) });
     stream.ready = true;
     settle(hub);
+    if (stream.main) { sayUnread(hub); return; }
     const later = focusLater.get(`${hub.carbon}|${stream.tab}`);
     focusLater.delete(`${hub.carbon}|${stream.tab}`);
     if (later && Date.now() - later.at < 60000) setFocus(hub, stream, later.cid);
   });
+  came(hub.carbon);
+  return stream;
+}
+
+// What waits in this account, for the pages where another one is in use.
+function sayUnread(hub) {
+  if (!hub.told || hub.told.stale || hub.closed) return;
+  const others = [...hub.streams].filter((s) => s.main && s.ready && !s.closed);
+  if (!others.length) return;
+  const { chats: n, calls } = rail.countsOf(hub.carbon, hub.told.list);
+  for (const s of others) {
+    if (s.unread === `${n} ${calls}`) continue;
+    s.unread = `${n} ${calls}`;
+    send(s, { type: 'rail.unread', chats: n, calls });
+  }
 }
 
 // A stream for one of the carbon's phones, open until `stop` is called or the sign-in it was made
@@ -167,17 +229,49 @@ export function tellNew(carbon, event) {
   if (hub && !hub.closed) emit(hub, event, (s) => !s.sink && !s.session.old);
 }
 // The accounts that have Beetle open now, of those `which(id)` says yes to.
+export const withStreams = (which) => [...hubs.keys()].filter(which);
 export const openOf = (which) => [...hubs.keys()].filter((id) => which(id) && isOpenFor(id));
+// The sign-ins that have a page or an app open now, in use or beside another, of the accounts `which(id)` says yes to.
+export const sessionsOpen = (which) => [...hubs.values()].filter((h) => which(h.carbon)).flatMap((h) => [...h.streams].filter((s) => !s.sink && !s.closed).map((s) => s.session));
+// fn(carbon): a page or an app of theirs came, or went.
+const comings = new Set();
+export const onComing = (fn) => { comings.add(fn); };
+const came = (carbon) => { for (const fn of comings) { try { fn(carbon); } catch (e) { console.error('[beetle] the live feed:', e); } } };
 // How loud an account is changed: each of its pages is told how to notify them now.
 export const resettle = (carbon) => { const hub = hubs.get(carbon); if (hub && !hub.closed) settle(hub); };
 
-// A sign-in ended, here or at Silicon Accounts: its pages are told why and close at once, rather than at their next beat.
+// A sign-in ended, here or at Silicon Accounts: its pages are told why and close at once, rather than at their next beat. A page
+// where another account is in use goes on without this one.
 auth.onEnd(({ sid, account, why }) => {
-  const hub = hubs.get(account?.id);
-  for (const s of hub ? [...hub.streams] : []) {
+  for (const s of [...hubs.get(account?.id)?.streams || []]) {
     if (s.sink || s.closed || s.session.sid !== sid) continue;
-    if (!s.session.old) send(s, { type: 'account.gone', for: account.id, name: account.display_name || account.id, why });
+    if (s.main) { send(s.main, goneOf(account, why)); part(s); continue; }
+    if (!s.session.old) send(s, goneOf(account, why));
     s.res.end();
+  }
+});
+// The pages of a device read the list of its accounts again: one of them is something else now.
+export function tellAccounts(carbon) {
+  for (const s of hubs.get(carbon)?.streams || []) { const main = s.main || s; if (!main.sink && !main.closed && !main.session.old) send(main, { type: 'accounts' }); }
+}
+// An account was added in a browser: its other open pages have it from now on.
+auth.onAdded((sids) => {
+  for (const hub of hubs.values()) for (const s of [...hub.streams]) {
+    if (s.sink || s.main || s.closed || s.session.old || !sids.includes(s.session.sid)) continue;
+    send(s, { type: 'accounts' });
+    if (s.beside) for (const sid of sids) { const session = sid !== s.session.sid && auth.sessionFor(sid); if (session) join(s, session); }
+  }
+});
+// Somebody has another id. Nothing goes on under the old one: their pages open their stream anew, and the others get them back with the new one.
+people.watch(({ was, id: now }) => {
+  for (const s of [...hubs.get(was)?.streams || []]) {
+    if (s.sink || s.closed) continue;
+    const { main } = s;
+    if (!(main || s).session.old) send(main || s, { type: 'accounts' });
+    if (!main) { s.res.end(); continue; }
+    part(s);
+    const session = auth.sessionFor(s.session.sid);
+    if (session?.account?.id === now) join(main, session);
   }
 });
 
@@ -233,10 +327,13 @@ function settle(hub) {
   attention.learnBeside(hub.streams, hub.beside, at);
   const ringers = [...hub.streams].filter((s) => !s.sink && rung(s));
   const calls = { beside: hub.beside, left: gone.filter(rung), at };
+  // The account muted, or in its quiet hours: the quieter of that and what this place would do.
+  const loud = notify.now(hub.carbon, at);
   for (const s of hub.streams) {
     if (s.sink || !s.ready || s.closed) continue;
-    const how = always && attention.isHandheld(s.kind) ? 'aloud' : attention.howFor(s, now);
-    const rings = attention.ringsFor(s, ringers, calls);
+    const own = always && attention.isHandheld(s.kind) ? 'aloud' : attention.howFor(s, now);
+    const how = loud.muted ? 'not' : loud.quiet && own === 'aloud' ? 'quiet' : own;
+    const rings = loud.rings && attention.ringsFor(s, ringers, calls);
     if (how === s.how && rings === s.rings) continue;
     s.how = how;
     s.rings = rings;
@@ -257,22 +354,28 @@ export function here(session, tab, body) {
   const hub = hubs.get(session.account.id);
   const stream = hub && [...hub.streams].reverse().find((s) => s.tab === tab && !s.sink);
   if (!stream) return { ok: true, here: false };
+  // Somebody at a device is there for every account it shows them something of.
+  const main = stream.main || stream;
+  for (const s of [main, ...main.others]) isAt(s.hub, s, body);
+  return { ok: true, here: stream.mind.on, how: stream.how || null };
+}
+function isAt(hub, stream, body) {
   const was = attention.isHere(stream);
   const saw = attention.sees(stream);
   const on = attention.say(stream, body);
   // `known`: a page that only knows of input in the last two minutes says no more than that.
   const idle = Number.isFinite(body?.known) ? body.known : body?.idle;
   if (stream.mind.speaks && Number.isFinite(idle)) hub.used.set(stream.install, Math.max(hub.used.get(stream.install) || 0, Date.now() - Math.max(0, idle) * 1000));
-  if (on) hub.left = leftOf(hub).filter((s) => s.tab !== tab);
+  if (on) hub.left = leftOf(hub).filter((s) => s.tab !== stream.tab);
   else if (was) went(hub, stream, true);
   settle(hub);
   watchTyping(hub);
   if (on && !was && hub.dm && rail.age(hub.session) >= 60000) rail.soon(signIn(hub));
   if (!saw && attention.sees(stream) && stream.focus && stream.ready) readOnSight(hub, stream.focus);     // back in front of the chat left open
-  return { ok: true, here: on, how: stream.how || null };
 }
 
 function leave(hub, stream) {
+  if (hub.closed) return;                           // all of them left before
   const had = hub.streams.delete(stream);
   if (!stream.sink) { if (had) left(hub, stream); settle(hub); }
   if (hub.streams.size) {
@@ -280,6 +383,7 @@ function leave(hub, stream) {
     watchTyping(hub);
     if (hub.offRings) ringing.wake(hub.carbon);
   } else stop(hub);
+  if (!stream.sink) came(hub.carbon);
 }
 
 // ---------- the hub: one per carbon, while any of their pages is open ----------
@@ -321,6 +425,7 @@ async function start(hub) {
     watchSilicons(hub, hub.told.list);
     hub.every = setInterval(() => {
       soon(hub);
+      if (notify.isSet(hub.carbon)) settle(hub);    // its quiet hours began, or a mute is over
       // DM's feed says what happens in a conversation, but not that someone asks to chat, nor what changed in the
       // contacts. A list DM would not say is asked for again each minute, also with only phones to tell.
       if (hub.dm && (hub.told?.stale || (rail.age(hub.session) >= LIST_EVERY && [...hub.streams].some((s) => !s.sink)))) rail.soon(signIn(hub));
@@ -377,9 +482,10 @@ function ringSignIns(hub) {
     ...phones.filter((p) => p.wakes).map((p) => ({ session: p.session, about: p.about, open: false })),
   ].filter((x) => ringable(x.session));
 }
-// Whether Beetle is open anywhere for this account now.
-export const isOpenFor = (carbon) => [...hubs.get(carbon)?.streams || []].some((s) => !s.sink && !s.closed);
-// Whether a page or an app is open with this sign-in now.
+// Whether Beetle is open anywhere with this account in use, and whether it is with this sign-in of it.
+export const isOpenFor = (carbon) => [...hubs.get(carbon)?.streams || []].some((s) => !s.sink && !s.main && !s.closed);
+export const isInUse = (session) => [...hubs.get(session.account.id)?.streams || []].some((s) => !s.sink && !s.main && !s.closed && s.session.sid === session.sid);
+// Whether a page or an app is open now that has this sign-in, also beside the one in use.
 export const isOpen = (session) => [...hubs.get(session.account.id)?.streams || []].some((s) => !s.sink && !s.closed && auth.installOf(s.session) === auth.installOf(session));
 // The carbon's phones or pages changed: each that is there has a socket at Ring.
 export function installs(carbon) { if (hubs.get(carbon)?.offRings) ringing.wake(carbon); }
@@ -443,6 +549,7 @@ async function push(hub) {
   if (now.elsewhere !== hub.told.elsewhere) emit(hub, { type: 'elsewhere', unread: now.elsewhere });
   hub.told = now;
   watchSilicons(hub, now.list);
+  sayUnread(hub);
 }
 
 // ---------- the carbon's silicons on this host ----------
@@ -638,7 +745,7 @@ export function focus(session, tab, cid) {
   const want = typeof cid === 'string' && cid.trim() ? cid.trim().slice(0, 300) : null;
   const hub = hubs.get(session.account.id);
   if (hub) hub.session = session;                   // a sign-in that just asked is one that works
-  const stream = hub && [...hub.streams].reverse().find((s) => s.tab === tab && s.ready);
+  const stream = hub && [...hub.streams].reverse().find((s) => s.tab === tab && s.ready && !s.main);
   if (stream) {
     setFocus(hub, stream, want);
   } else {
@@ -736,7 +843,8 @@ export function typing(session, cid, on) {
 const decode = (v) => { try { return decodeURIComponent(v); } catch { throw bad('That is not a chat.'); } };
 
 export function register(on) {
-  on('GET', '/api/feed', ({ session, query, req, res }) => open(session, query.tab, req, res, query.says === '1'), { raw: true });
+  // `beside`: with the other accounts of this device.
+  on('GET', '/api/feed', ({ session, query, req, res }) => open(session, query.tab, req, res, { says: query.says === '1', beside: query.beside === '1' ? auth.beside(req).filter((s) => s.sid !== session.sid) : null }), { raw: true });
   on('POST', '/api/feed/:tab/focus', ({ session, params, body }) => focus(session, params.tab, body.cid));
   // { here, idle, speaks, front, items, rings }: whether the carbon is using this page or app now, and whether it
   // rings when they are called (attention.js).

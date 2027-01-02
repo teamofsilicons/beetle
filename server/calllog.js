@@ -42,6 +42,7 @@ export const forget = (carbon) => logs.delete(carbon);
 // data/call-log/<carbon>.json: { since, seen: [ringid] }. Calls from before Beetle counted them are no news.
 
 const files = new Map();
+export const forgetAccount = (carbon) => { forget(carbon); files.delete(carbon); };      // it left Beetle
 const fileOf = (carbon) => path.join(config.dataDir, 'call-log', `${safe(carbon)}.json`);
 function seenBy(carbon) {
   if (!files.has(carbon)) {

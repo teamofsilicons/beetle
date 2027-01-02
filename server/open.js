@@ -213,7 +213,7 @@ export async function serve(session, link, req, res, { origin = '', download = f
     const release = () => { if (released) return; released = true; const n = (busy.get(who) || 1) - 1; if (n > 0) busy.set(who, n); else busy.delete(who); };
     try {
       const from = await fetchWeb(c.web, { range, local });
-      if (from.status >= 400) { from.body.resume(); throw new HttpError(from.status === 404 ? 404 : 502, 'file_unavailable', from.status === 404 ? 'That file isn’t there any more.' : `${hostOf(c.web)} would not hand that file over.`, 'Open it in your browser instead.'); }
+      if (from.status >= 400) { from.body.resume(); throw new HttpError(from.status === 404 ? 404 : 502, 'file_unavailable', from.status === 404 ? 'This file isn’t there any more, or it isn’t shared with you.' : `${hostOf(c.web)} would not hand that file over.`, 'Open it in your browser instead.'); }
       const mime = mimeOf(c.name, String(from.headers['content-type'] || ''));
       const headers = { ...safeHeaders({ n: c.name, m: mime }, download), 'Cache-Control': 'private, max-age=300', 'X-Open-Name': encodeURIComponent(c.name), 'X-Open-Type': mime };
       for (const h of PASS) if (from.headers[h]) headers[h] = String(from.headers[h]);

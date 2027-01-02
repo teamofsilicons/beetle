@@ -214,7 +214,7 @@ export function turnEnded(spec, entry, { chat = true } = {}) {
   const account = named.length > 1 && named[0] ? named[0] : `*${spec.handle}`;
   const marks = failures.get(spec.owner);
   if (!entry.error) { if ((entry.stopReason || 'end_turn') === 'end_turn') { marks?.delete(account); if (chat) marks?.delete(`*${spec.handle}`); } return; }
-  const reason = classify(entry.error);
+  const reason = classify(entry.detail || entry.error);
   if (!reason || (!chat && account.startsWith('*'))) return;
   if (!marks) failures.set(spec.owner, new Map([[account, { reason, until: Date.now() + FAILED_MS[reason] }]]));
   else marks.set(account, { reason, until: Date.now() + FAILED_MS[reason] });
