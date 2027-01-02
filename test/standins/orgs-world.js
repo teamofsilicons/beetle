@@ -9,6 +9,7 @@
 //   w.holds('c:ana.acme', sid)                                     from now on `as` uses this sign-in for them
 //   w.accounts, w.orgs, w.dms                                      the stand-ins, to look at and change
 //   await w.silicon('pebble.acme', 'POST', '/silicon-requests', {…})      as the silicon, with its own token
+//   const p = await w.page('c:theo.acme')    an open page: await p.heard('org', (e) => e.change === 'teams'), p.events, p.over(), p.close()
 //   await w.close()
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -73,17 +74,35 @@ export async function createWorld({ port, standinPort = 0, env = {}, before = ()
     async ok(...args) { const r = await world.as(...args); if (r.status >= 300) throw new Error(`${args.slice(1, 3).join(' ')} as ${args[0]}: ${r.status} ${JSON.stringify(r.body)}`); return r.body; },
     async silicon(handle, method, route, body) { return read(await fetch(`${url}/api/interface/v1${route}`, { method, headers: { Authorization: `Bearer ${host.token(handle)}`, 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) })); },
     // What a browser does to sign in: Beetle sends it to Silicon Accounts, they pick an account there, it comes back.
-    async signIn(id, { cookie = '', add = false, want = '', back = '' } = {}) {
-      const start = await fetch(`${url}/auth/start?${new URLSearchParams({ ...(add ? { add: '1' } : {}), ...(want ? { want } : {}), ...(back ? { back } : {}) })}`, { redirect: 'manual', headers: { cookie } });
+    async signIn(id, { cookie = '', add = false, want = '', back = '', agent = '' } = {}) {
+      const headers = { cookie, ...(agent ? { 'User-Agent': agent } : {}) };
+      const start = await fetch(`${url}/auth/start?${new URLSearchParams({ ...(add ? { add: '1' } : {}), ...(want ? { want } : {}), ...(back ? { back } : {}) })}`, { redirect: 'manual', headers });
       const picked = new URL(start.headers.get('location'));
       const q = picked.pathname.endsWith('/sign-in') ? new URL(picked.searchParams.get('return_to'), base).searchParams : picked.searchParams;
       const yes = await fetch(`${base}/accounts/interface-authorize?${q}&as=${accounts.get(id).uuid}`, { redirect: 'manual' });
-      const home = await fetch(yes.headers.get('location'), { redirect: 'manual', headers: { cookie } });
+      const home = await fetch(yes.headers.get('location'), { redirect: 'manual', headers });
       const held = new Map(cookie.split('; ').filter(Boolean).map((c) => c.split('=')));
       for (const c of home.headers.getSetCookie()) { const [k, v] = c.split(';')[0].split('='); if (v) held.set(k, v); else held.delete(k); }
       return { to: home.headers.get('location'), cookie: [...held].map(([k, v]) => `${k}=${v}`).join('; '), via: picked.pathname };
     },
     async with(cookie, method, route, body, headers = {}) { return read(await fetch(url + route, { method, redirect: 'manual', headers: { cookie, 'Beetle-Knows': 'orgs', Origin: url, 'Content-Type': 'application/json', ...headers }, body: body && JSON.stringify(body) })); },
+    // A page or an app that is open, with its live feed: what it heard so far, and a way to wait for more. `who`: as for `as`.
+    async page(who, { old = false, beside = false, agent = 'BeetleMac/1.5.0 (macOS 26.2)', tab = `t${Math.random().toString(36).slice(2)}` } = {}) {
+      const stop = new AbortController();
+      const r = await fetch(`${url}/api/feed?tab=${tab}&says=1${beside ? '&beside=1' : ''}`, { headers: { cookie: jar(who), 'User-Agent': agent, ...(old ? {} : { 'Beetle-Knows': 'orgs' }) }, signal: stop.signal });
+      const events = [];
+      const waiting = new Set();
+      let over = false;
+      (async () => {
+        let text = '';
+        try { for await (const part of r.body) { text += Buffer.from(part).toString(); const all = text.split('\n\n'); text = all.pop(); for (const x of all) if (x.startsWith('data: ')) { events.push(JSON.parse(x.slice(6))); for (const f of waiting) f(); } } } catch { /* closed */ }
+        over = true;
+        for (const f of waiting) f();
+      })();
+      const until = (fn, ms = 30000) => new Promise((yes, no) => { const t = setTimeout(() => { waiting.delete(look); no(new Error(`not heard; heard: ${JSON.stringify(events).slice(0, 600)}`)); }, ms); const look = () => { const got = fn(events, over); if (got) { clearTimeout(t); waiting.delete(look); yes(got); } }; waiting.add(look); look(); });
+      await until((e) => e.some((x) => x.type === 'hello'));
+      return { tab, events, until, over: () => over, heard: (type, more = () => true) => until((e) => e.find((x) => x.type === type && more(x))), close: () => stop.abort() };
+    },
     async close() { dms.stop(); await host.close(); server.closeAllConnections?.(); await new Promise((r) => { server.close(r); }); fs.rmSync(dir, { recursive: true, force: true }); },
   });
   await acme.begin(world);
@@ -100,7 +119,7 @@ function control({ accounts, orgs, dms, blocked }, b) {
     case 'away': orgs.away = b.on === true; return null;
     case 'blocked': if (b.on) blocked.set(org.org_id, b.on === true ? 'silicon-contacts' : String(b.on)); else blocked.delete(org.org_id); return null;
     case 'without': if (b.on) accounts.without.add('silicon-organizations'); else accounts.without.delete('silicon-organizations'); return null;
-    case 'role': { const m = org.members.get(a.uuid); Object.assign(m, { owner: b.role === 'owner', admin: b.role !== 'member', manage_admins: b.role === 'owner' || (b.role === 'admin' && b.manage_admins === true) }); return null; }
+    case 'role': { const m = org.members.get(a.uuid); Object.assign(m, { owner: b.role === 'owner', admin: b.role !== 'member', manage_admins: b.role === 'owner' || (b.role === 'admin' && b.manage_admins === true) }); orgs.hint(org); return null; }
     case 'removed': orgs.remove(org, a.uuid); return null;
     case 'back': { const person = accounts.get(a?.id || `c:${b.account.slice(2).split('.')[0]}`); const o = orgs.get(b.account.split('.')[1]); if (!accounts.get(b.account)) orgs.join(o, person, b.account.slice(2).split('.')[0], {}); return null; }
     case 'say': { const from = accounts.get(b.from); const to = accounts.get(b.to); if (!from || !to) return { error: 'Say `from` and `to`: two accounts there are.' }; if (from.kind === 'silicon') { const dm = dms.of(to.id); dm.say(dm.direct(from.id), from.id, String(b.text || 'Hello')); } else dms.say(from.id, to.id, String(b.text || 'Hello')); return null; }

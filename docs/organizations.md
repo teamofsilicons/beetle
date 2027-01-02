@@ -119,8 +119,8 @@ A team can be an *admin team* there: everyone in it is an admin. Beetle shows th
 use the silicon*.
 
 **Making silicons without being an admin.** Silicon Organizations lets only admins and team admins make a silicon. When somebody else has the
-right `make`, Beetle makes it with the sign-in of the admin who gave them the right. The page for giving it says so: "Silicons they make are made
-in your name at Silicon Organizations. Beetle's log says who asked." If that admin is signed out of Beetle or isn't an admin any more, making one
+right `make`, Beetle makes it with the sign-in of the admin who gave them the right. The page for giving it says so: "At Silicon Organizations
+it'll say that you made them. Beetle notes who asked." If that admin is signed out of Beetle or isn't an admin any more, making one
 becomes a request to the owners and admins, and the person is told.
 
 **What a guest gets** is exactly what somebody invited to an individual's silicon gets today: they chat and call from their own account, and the
@@ -132,11 +132,12 @@ silicon can write to them. They see nothing of the organization but its name and
 2. silicons of the same organization,
 3. somebody outside whom it wrote to first, for 14 days after its last message to them.
 
-Anyone else gets one answer a day: "I can only talk with people Acme let in. Ask whoever gave you my name." "Anyone can write to it" in
+Anyone else gets one answer a day: "Hi, I'm Pebble. I can only talk with people Acme has let in. Whoever gave you my name can help with that." "Anyone can write to it" in
 the silicon's settings opens it to all. In a group chat everyone in the group can talk to it, and the page for adding it says so. Silicons of individuals stay as they are.
 
 **Devices.** An organization's silicon asks for every part of a person's phone or computer. Nothing is open by itself, as it is for
-one's own silicons ([device-choices.md](device-choices.md)). Nobody else, admins included, can open a part for them.
+one's own silicons ([device-choices.md](device-choices.md)). Nobody else, admins included, can open a part for them. It can ask only people who
+may use it. Who can't use it any more keeps what they chose for it, and it holds again if they get the silicon back.
 
 ## 4. Screens and paths
 
@@ -151,10 +152,12 @@ its own with a back button, and pickers and menus are sheets from below. iPad an
 | Empty | One sentence that says what would be here, and the button that makes the first one |
 | Error | "That didn't work." with the server's `message`, its `hint`, and **Try again**. What was typed stays |
 | No permission | The page isn't in the list of sections. Opened by its address: "Only owners and admins can see this." and **Back** |
-| Organizations isn't answering | A line on top: "Silicon Organizations isn't answering. You can chat; changes have to wait." Rows stay from the last answer, buttons that change something are off |
+| Organizations isn't answering | A line on top: "You can chat as always. Changes to Acme have to wait: Silicon Organizations isn't answering right now." Rows stay from the last answer, buttons that change something are off |
 | Sign in again | For a sign-in from before this release: "To show your organizations, Silicon Accounts asks once more." **Continue** · **Not now**. Shown once; afterwards only where it is needed |
-| No longer a member | The account leaves the list. "You're no longer in Acme. Your Acme chats aren't available any more." **OK** opens the account used before |
-| Blocked by the organization | "Acme doesn't allow all the apps Beetle needs." with the app's name, "Ask an owner or admin of Acme." **Try again** · **Use another account** |
+| No longer a member | The account leaves the list. **You're no longer in Acme** "Its chats and silicons are closed to you now. Your individual account is as it was. If you have questions, ask an owner or admin of Acme." **OK** opens the account used before |
+| Signed out by an admin | **You've been signed out of Acme** "One of its admins did that. You're still a member, and can sign in again any time." **OK** · **Sign in** |
+| Blocked by the organization | **Beetle can't open Acme yet** "Acme hasn't allowed {app}, and Beetle needs it. An owner or admin can turn it on." **Use another account** · **Try again** |
+| A silicon was taken away | Its chat closes. **Pebble isn't available to you any more** "Somebody at Acme changed who can use it. If you still need it, ask an owner or admin." **OK** |
 
 ### 4.1 First time
 
@@ -246,14 +249,15 @@ The foot shows the sum of unread of the other accounts as a dot on the photo.
 
 - "You'll be **bea.acme**", the handle can be changed, its availability shows as in 4.5.
 - **What Acme can see**, always open, not behind a button:
-  > - Acme's owners and admins see when you use Beetle, on what kind of device, which silicons you talk to and how much, and your calls. Never the words.
-  > - Whoever manages a silicon can open its work log, and that can contain what you wrote to it.
-  > - Your own chats and your individual account stay yours. Acme sees nothing of them.
-- **Join Acme** · **Not now**. Then "Choose **bea.acme** on the next page" and Silicon Accounts once. Then Acme, with the note "You're in Acme. These silicons are for you." and their faces.
+  > - **When and how much, not what.** Owners and admins see when you use Beetle here, on what kind of device, which silicons you talk to and how much, and when you're on calls. They don't see your messages.
+  > - **With one exception.** A silicon keeps a log of its work, and what you wrote to it can be in there. Whoever looks after that silicon can open the log, and opening it is noted.
+  > - **Your individual account stays yours.** Acme sees nothing in it.
+- **Not now** · **Join Acme**. Then "Choose **bea.acme** on the next page" and Silicon Accounts once. Then Acme, with the note "You're in Acme. These silicons are for you." and their faces.
 
 | State | Text and buttons |
 | --- | --- |
-| The link asks first | The button is **Ask to join**, with a note of up to 200 characters. Then: "Acme's admins were asked. You'll hear here and by email." **Take it back** |
+| The link asks first | The button is **Ask to join**, with a note of up to 200 characters. Then: "We've asked Acme's admins. You'll hear here and by email." **Take it back** |
+| Not let in | **Acme didn't let you in** "If you think that's a mistake, talk to whoever sent you the link." **OK** |
 | Waiting, because the maker isn't signed in anywhere | The same page as above. The person isn't told why |
 | Ended, used up, switched off, its maker left | "This link doesn't work any more. Ask whoever sent it for a new one." One text for all four |
 | Already a member | "You're in Acme already." **Open Acme** |
@@ -265,7 +269,7 @@ The foot shows the sum of unread of the other accounts as a dot on the photo.
 
 ### 4.8 Joining as a guest `#/invite/<token>`
 
-Today's page. For an organization's silicon it says "**Pebble**, a silicon of Acme", and "You talk to it from your own account. You won't be a member of Acme." **What Acme can see** is here too, with the lines that fit a guest. Who is new lands in the chat; **Choose** comes only when they press **Make a silicon** or Home. Links that ask first and ended links as in 4.7.
+Today's page. For an organization's silicon it says "**Pebble**, a silicon of Acme", and "You talk to Pebble from your own account, and you don't become a member of Acme." **What Acme can see** is here too, shorter: "Acme sees when you talk to Pebble and how much, not what. But Pebble keeps a log of its work, and what you write to it can be in there. Whoever looks after Pebble can open that log." Who is new lands in the chat; **Choose** comes only when they press **Make a silicon** or Home. Links that ask first and ended links as in 4.7.
 
 ### 4.9 Add an account `#/accounts/add`
 
@@ -307,9 +311,9 @@ Sections in this order. Who sees which follows from section 3.
 | **Home and usage** `#/org/home` | Who can see the Home, see usage, change the Home, make silicons: four rows, each with the same picker of teams and people, "Owners and admins always can". **Open the Home**. The note of section 11 |
 | **Guests** `#/org/guests` | Who may let guests in (three choices). All guests by silicon, with who let them in and **Take out** |
 | **Activity** `#/org/activity` | 4.15 |
-| **Security** `#/org/security` | Who is signed in to Beetle: person, kind of device, app, last here, **Sign out**. **Sign everyone out…** (owners; not oneself). A line on app access: "Which apps people may use is set at Silicon Organizations." **Open** |
-| **Ownership** `#/org/owners` | Owners. **Offer ownership** (to a member; they accept in Beetle), **Step down**, **Ask to remove an owner** (the vote, who voted, when it ends). Each confirm says what follows |
-| **Leave** `#/org/leave` | "You lose Acme's chats and silicons. Silicons you made stay with Acme. You can only come back with a new account." Type the handle to confirm. The last owner: "Make someone else an owner first." **Offer ownership** |
+| **Security** `#/org/security` | Who is signed in to Beetle: person, kind of device, app, last here, **Sign out**. **Sign everyone out…** (owners; not oneself): "Sign everyone out of Acme? Everybody but you has to sign in again. What they wrote but didn't send may be lost." **Cancel** · **Sign everyone out**. A line on app access: "Which apps people may use is set at Silicon Organizations." **Open** |
+| **Ownership** `#/org/owners` | Owners. **Offer ownership** (to a member; they accept in Beetle), **Step down**, **Ask to remove an owner** (the vote, who voted, when it ends): "Ask the owners to remove Bea as an owner? They vote until {day}, and {needed} of {of} have to say yes. Nothing changes before that." **Cancel** · **Ask them**. Bea reads: "Alex asked the owners to end your ownership of Acme. They vote until {day}. Until then nothing changes." **See the vote** |
+| **Leave** `#/org/leave` | "Leave Acme? You lose Acme's chats and silicons, and the silicons you made stay with Acme. bea.acme can't come back: if you join again, you get a new id. Your individual account stays as it is." **Stay** · **Leave Acme**. Type the handle to confirm. The last owner: "Acme needs an owner. Hand it on first, then you can leave." **Offer ownership** |
 
 **A member's page.** Photo, name, id, role, joined on.
 
@@ -320,8 +324,8 @@ Sections in this order. Who sees which follows from section 3.
 | Silicons | Every silicon they can use and why: "for everyone", "by the team Design", "let in". **Let them use another…** adds them to a silicon. **Take back** where they are let in themselves. On one that comes by a team or everyone: "Pebble is for everyone. Change who can use it?" goes to 4.14 |
 | Rights to the Home | What they have and from where |
 | Activity | The last 30 days, and **All** |
-| Signed in on | Their devices, **Sign out** on each, **Sign out everywhere** |
-| | **Change handle** ("Their id becomes… People who know the old one have to be told."), **Remove from Acme** ("They're signed out everywhere and lose Acme's chats. Silicons they made stay.") |
+| Signed in on | Their devices, **Sign out** on each, **Sign out everywhere**: "Sign Bea out everywhere? Bea stays a member and can sign in again right away. To keep Bea out, remove Bea from Acme." **Cancel** · **Sign Bea out** |
+| | **Change handle** ("Their id becomes… People who know the old one have to be told."), **Remove from Acme**: "Remove Bea from Acme? Bea is signed out everywhere and loses Acme's chats and silicons. What Bea made stays. Beetle tells Bea that they're no longer in Acme, but not why, so a word from you helps." **Cancel** · **Remove Bea** |
 
 On a phone the same parts, one below the other.
 
@@ -354,9 +358,11 @@ Changes save at once, with "Saved" and **Undo** for ten seconds. When somebody l
 - On top: days (7, **30**, 90), person, team.
 - **People:** last here, days used, messages to silicons, calls and minutes, kind of device. Press: one person, by day and by silicon.
 - **What changed:** one list of Beetle's own log and the organization's log from Silicon Organizations, newest first, with who and when. **Download** as CSV.
-- At the foot: "You see when and how much, never the words. What people did in other apps isn't here."
+- At the foot: "This shows when and how much, not what was said. What people did in other apps isn't here."
 
-Members see the same page for themself alone, under Settings → Privacy, with "This is what Acme's admins see about you."
+Before a silicon's work log opens in an organization: "What people wrote to Pebble can be in here. That you opened it is noted in Acme's activity." **Go back** · **Open the log**
+
+Members see the same page for themself alone, under Settings → Privacy: **What Acme's admins see about you** "The same page they see, with only you on it. We keep it for 90 days."
 
 ### 4.16 Notifications, for each account
 
@@ -404,6 +410,7 @@ With more than one account on the device, a notification says which it is for: t
 | App access, publishing rights and admin teams inside Beetle | Silicon Organizations has pages for them. Beetle links there |
 | Silicons as admins of an organization | Not asked for, and risky |
 | Taking a whole organization off Beetle with one button | Rare and can't be undone. Silicons and model accounts can be removed one by one |
+| A work log that shows "message from Bea, 240 characters", and the words only to somebody who may read that chat | Today the log is one text that the silicon's runtime writes. It has to say first which lines are somebody's words |
 | Paying | Beetle has no payments |
 | Analytics events, a panel for Beetle's team | Planned elsewhere. `server/org-activity.js` and `server/may.js` are the places to hook in |
 
@@ -478,19 +485,23 @@ A test reads the sources and fails when `spec.owner ===`, `.owner !==` or `.gues
 
 ### New files on the server
 
-`may.js` · `orgs.js` (Silicon Organizations: calls, short copy, stream) · `org-settings.js` · `org-links.js` · `org-activity.js` · `people.js` (uuid to file, who chose what) · `device-accounts.js` · `notify.js` · `routes-orgs.js`. In the runner: `door.py`.
+`may.js` · `orgs.js` (Silicon Organizations: calls, short copy) · `org-listen.js` (its stream of changes) · `org-taken.js` (what ends with a right) · `org-settings.js` · `org-links.js` · `org-activity.js` · `org-news.js` and `org-pushes.js` (who is told) · `people.js` (uuid to file, who chose what) · `renames.js` · `device-accounts.js` · `notify.js` · `routes-orgs.js`. In the runner: `door.py`.
 
 ### Asking Silicon Organizations
 
 - With the token for `silicon-organizations` in the person's sign-in. A sign-in from before has none; then role and teams are read through Organizations' integration addresses with the DM token, which is enough for chatting. Changing something there asks the person to sign in again, once.
 - The copy for an account is used for 60 s, then renewed in the background. `fresh` asks again before any change.
-- While somebody of an organization has Beetle open, Beetle listens to that organization's stream of changes with the token of one of them, best an admin's. One stream for each organization, at most 40 in all; the others go by the 60 s. An event only means "read again".
+- While somebody of an organization has Beetle open, Beetle listens to that organization's stream of changes with the token of one of them, best an admin's. One stream for each organization, at most 40 in all; the others go by the 60 s. An event only means "read again": the organization is read with the sign-in of that stream, and where that isn't an admin's, everybody else who has Beetle open is asked about too. Who an admin doesn't see any more is out. A lost stream is opened again after 1 to 30 seconds.
 - No answer: chatting and calls go on with the last known answer for up to 24 hours. Everything that changes something is refused with 503 `organizations_unavailable`. A clear "no longer a member" counts at once.
 - Silicons run on without anybody signed in. Their owner is the organization.
 
 ### The door
 
-`runner/door.py` sits in front of the silicon's messages in `beetle_runner.py`. Beetle writes what it goes by into the silicon's record and hands it to the runner at the start and at each change: `{open, people:[uuid and id], guests:[id], org}`, where `people` is "everyone" or a list. A private message from somebody else isn't given to the silicon. For calls, Beetle and the runner decline them.
+`runner/door.py` sits in front of what the apps bring a silicon, in `beetle_runner.py`. Beetle (`server/door.js`) hands the runner what it goes by at the start and at each change: `{org, open, people:[uuid and id], guests:[id], says}`, where `people` is "everyone" or a list. A private message from somebody else isn't given to the silicon: it is answered with `says`, once a day. A call is declined with the same words. Their reactions and voicemails stay out too.
+
+- A group only ever holds a silicon that said yes to it, or that somebody who manages it brought in. So everyone in it is heard. Anyone can begin a conversation of several with a silicon, so there it hears who may, and the others once it wrote there itself.
+- Whom it wrote to, whom it answered and who was let out is remembered in the silicon's own folder (`beetle-door.json`), by id, without a word of what was said. Somebody let out isn't let in again by the reply that was under way.
+- A runner that can't judge something leaves it out, and says so in the silicon's log.
 
 ## 7. Data
 
@@ -516,7 +527,7 @@ All in files, as now.
 
 **From now on a work account has no Home of its own.** Its Home is the organization's, made the first time somebody with `configure` connects a model account.
 
-**The way back.** An older Beetle skips silicons with a dot and files it doesn't know. Individuals go on as before. Organizations' silicons stand still, and run again with the newer version. Limits on a silicon's links (`ends_at`, `max`, `ask`) mean nothing to an older Beetle, so going back first moves such links out of `invites.json`: `node deploy/links-aside.js`, part of phase 2.
+**The way back.** An older Beetle skips silicons with a dot and files it doesn't know. Individuals go on as before. Organizations' silicons stand still, and run again with the newer version. Limits on a silicon's links (`ends_at`, `max`, `ask`) mean nothing to an older Beetle, so going back first puts such links aside, while Beetle is stopped: `node deploy/links-aside.js <data>`. With `--back` they come in again under the newer Beetle.
 
 ## 8. Several accounts on one device
 
@@ -533,7 +544,7 @@ Every request says which account it is for, in this order:
 
 1. the header `Beetle-Account: c:alex.acme`, which `api()` in `web/ui.js` always sends;
 2. `?as=c:alex.acme`, for addresses a header can't be given to: EventSource, downloads, and frames;
-3. for a GET alone, the page's own address in `Referer`, `/@alex.acme/…`: pictures and what frames load;
+3. for a GET alone, the page’s own address in `Referer`, `/@alex.acme/…`, or `/open/…?as=c:alex.acme` for a page that shows a file: pictures, videos, downloads and what frames load;
 4. none of these: `beetle_sid`.
 
 The server looks among the sign-ins in the two cookies. None for that account: 401 `account_not_here` with `details.account`. It never falls back to another one, so a message can't go out from the wrong account.
@@ -556,9 +567,9 @@ What is stored on the device (chats, drafts, keys for words, preferences) is kep
 
 ### Streams, "used last" and pushes
 
-- **One stream for each page or app,** however many accounts: `GET /api/feed?tab=…&beside=1`. Events of the account in use are as today. Those of the others come with `for:"c:alex.acme"`, and only these types: `message, message.gone, receipt, invitations, attention, call.ring, call.on, call.gone, call.offer, call.offer.gone, rail.unread`. Browsers allow few connections to one host, so there is never one for each account.
+- **One stream for each page or app,** however many accounts: `GET /api/feed?tab=…&beside=1`. Events of the account in use are as today. Those of the others come with `for:"c:alex.acme"`, and only these types: `message, message.gone, receipt, invitations, attention, calls, call.ring, call.on, call.gone, call.offer, call.offer.gone, rail.unread, notify`. Browsers allow few connections to one host, so there is never one for each account.
 - **Used last** belongs to the device. `POST /api/feed/:tab/here` counts for every account of that stream. So a phone in use gets the ring of all of them, and the computer stays quiet, as now with one.
-- **Push.** Each account registers the device with its own sign-in, as today. A push token is taken away from other accounts unless their sign-ins are in the same request's cookies. So signing in as somebody else still ends the first one's pushes, and accounts side by side keep theirs. Every push already says `for`.
+- **Push.** Each account registers the device with its own sign-in, as today; the request carries the other sign-ins in `beetle_also`. A push token is taken away from other accounts unless their sign-ins are in the same request's cookies. So signing in as somebody else still ends the first one's pushes, and accounts side by side keep theirs. Every push already says `for`.
 - **The app's number** is the sum over its accounts that aren't muted.
 
 ### Signing out
@@ -576,7 +587,7 @@ Everything under `/api/` works for the account of the request (section 8). Error
 | 401 `account_not_here` | That account isn't signed in on this device | Takes it off the list, or offers to sign in |
 | 403 `no_right` | `details:{right}` | Says the message. Reads `/api/me` again |
 | 403 `not_in_organization` | They left or were removed | "No longer a member" |
-| 403 `organization_blocks_app` | `details:{org,app}` | "Blocked by the organization" |
+| 403 `organization_blocks_app` | `details:{org,app}`. Every address of that account answers it, but for `/api/me`, this device's accounts, signing out and what has to do with their own data | "Blocked by the organization". The message names the organization and the app. **Try again** reads `/api/me` |
 | 403 `individual_only` | Making or joining an organization with a work account | Offers the individual account |
 | 403 `organization_only` | `/api/org…` with an individual account | Doesn't happen in an app that goes by `/api/me` |
 | 409 `organizations_sign_in` | The sign-in has no token for Organizations; `details:{start}` is the address | "Sign in again" |
@@ -643,7 +654,7 @@ Individuals get `can` too, all true but what is for organizations alone. Apps sh
 
 - `chosen:false`: an individual sign-in of somebody who only uses an organization. Not a row, but "Make an individual account".
 - `state:"ended"`: signed out from somewhere else. `why` is `signed_out`, `by_admin`, `removed` or `ended`. The row goes when they sign in with it again, or with `POST /api/auth/logout` and the header `Beetle-Account` naming it. Shown for 30 days.
-- `state:"blocked"`: `why` is the app the organization doesn't allow.
+- `state:"blocked"`: `why` is the app the organization doesn't allow. The sign-in isn't over: **an app keeps it**. Asking for this list, or for `/api/me`, looks whether the app is allowed now.
 
 ### Making and joining organizations. From an individual account
 
@@ -730,7 +741,7 @@ All need a work account, else 403 `organization_only`. "Who" is the right needed
 | --- | --- |
 | `GET /api/ids/available?id=si:pebble` | For a work account it asks about `si:pebble.acme`, and answers that `id` |
 | `POST /api/silicons` | Adds `use:{who,teams,people}`. `handle` without the organization. 202 `{request:{id, state}}` when it became a request: the admin in whose name they make silicons is signed in nowhere |
-| `GET /api/silicon-requests` | In an organization: what waits for its owners and admins, and one's own. Each adds `org, mine, may_answer, answeredBy`, and `silicon` is a person (`kind:"carbon"`) where a person asked |
+| `GET /api/silicon-requests` | In an organization: what waits for its owners and admins, and one's own. Each adds `org, mine, may_answer, answeredBy`, and `silicon` is a person (`kind:"carbon"`) where a person asked. `title` and `says` speak to who reads them ("You asked for Heron", "They told you: …"). A "no" that came with a reason has it in `reason` too, for individuals as well |
 | `GET /api/silicons/:h/who` (`who`) | → `{use, org_use:"everyone", open, people:[{uuid,id,name,pfp,why}], all, guests:[…]}` |
 | `PUT /api/silicons/:h/who` (`who`) | `{use?, open?}` → the same with `lost:["Bea"]` |
 | `POST /api/silicons/:h/share` | `{action:"link"}` also takes `ends_at, max, ask, off`. In an organization only with `guests` |
@@ -764,19 +775,41 @@ The same addresses; for a work account they are the organization's Home.
 
 | Type | Fields | Meaning |
 | --- | --- | --- |
-| any of the types in section 8 | `for` | Belongs to another account of this device |
+| any of the types in section 8 | `for` | Belongs to another account of this device. A `message` also has `chat:{key,title,kind,id,uuid,seed,pfp,muted}`, as the page doesn't have that account's list: a muted chat's isn't notified of |
+| `calls` | `for, ringing, on, offers` | Once for each other account, as the stream opens |
 | `me` | | Read `/api/me` again: role, teams, rights or the organization changed |
 | `org` | `change:"profile"\|"members"\|"teams"\|"invites"\|"silicons"\|"settings"\|"owners"` | Read that page again if it is open |
-| `accounts` | | The device's accounts changed: read `/api/device/accounts` |
-| `account.gone` | `for, why:"signed_out"\|"by_admin"\|"removed"\|"left"\|"ended"\|"blocked", name` | That account has ended here. The stream goes on if the account in use hasn't, and closes if it has |
+| `accounts` | | The device's accounts changed: one joined, or its role, its id or its organization's name is another one, or an invitation came: read `/api/device/accounts`. Accounts are known by `uuid`, as an id can change |
+| `account.gone` | `for, why:"signed_out"\|"by_admin"\|"removed"\|"left"\|"ended"\|"blocked", name` | That account has ended here. The stream goes on if the account in use hasn't, and closes if it has. What the page shows of it goes. With `blocked` the sign-in is kept, and `accounts` comes once the app is allowed again |
 | `notify` | `for?, mute, quiet` | Changed on another device |
-| `rail.unread` | `for, chats, calls` | Another account's numbers |
+| `rail.gone` | `key:"s:pebble.acme"`, as today | Also when a silicon isn't theirs any more. If its chat is open, it closes and says so (section 4); the silicon's `/events` ends, and every address of it answers 403 `no_right` |
+| `rail.unread` | `for, chats, calls` | Another account's numbers: as the stream opens, and whenever they change |
+
+`POST /api/feed/:tab/here` is said once, for the account in use; it counts for all of the stream. When the account in use changes, the page opens its stream anew with the same `tab`, and the old one closes. An app that adds an account opens it anew too; a browser's other tabs get the new one by themselves. When somebody gets another handle, the streams of that account close after `accounts`, and are opened again with the new id.
 
 `attention` stays what decides whether a device makes a sound. Mute and quiet hours work through its `how` and `rings`, so older apps follow them too.
 
+### A silicon's question, and an answer that failed
+
+For every account, not only an organization's:
+
+- `GET /api/phone` `requests[]` has `title` ("Pebble would like to use your calendar") and `text` ("On Pixel. Pebble says: “To plan your week.” It belongs to Acme."). `says` is both in one, for apps from before. A part's `about` is a sentence that begins with "It can", without a full stop at its end.
+- A failed answer in a chat (`error`) is a sentence for people. Where Beetle words it, it also has `cause`: `stopped` (the silicon stopped halfway; offer **Ask again**) or `start` (it couldn't begin), and with `start` the `detail`, for **What happened**.
+
 ### Push
 
-No new fields: `for` is there already, and an app knows the names of its accounts. Two new types. `org` `{for, what:"asked"|"let_in"|"silicon_asked"|"owner_offer", title, text, open}`: somebody asks to come in, one was let in, a silicon is asked for, ownership is offered. Its words are sealed like a message's, and `open` is the address a tap opens. `account.gone` `{for, why}`, sent once before the token is dropped, so an app that is closed removes the account and its notifications. Both go only to devices that registered with `can.orgs:true`, so an older app never shows one it doesn't understand.
+`PUT /api/phone/devices/:device` is a **device** request: for each account, with its own sign-in in `beetle_sid` and the others in `beetle_also`. Only so do accounts side by side keep the same token. An app that knows this page says `can.orgs:true` there.
+
+No new fields: `for` is there already, and an app knows the names of its accounts. Two new types, only to devices with `can.orgs:true`, so an older app never shows one it doesn't understand:
+
+| `type` | Fields | What the app does |
+| --- | --- | --- |
+| `org` | `for, what, open, at, quiet?, words?` | Shows a notification; a tap opens `open` in the account `for` |
+| `account.gone` | `for, why` | Sent once, then the token is dropped. The app takes the account away, and its notifications. With `why:"blocked"` the token stays, nothing else is sent until the app is allowed, and the app keeps the sign-in |
+
+`what` is `asked` (somebody asks to come in, to the organization or to a silicon), `let_in` (they were), `silicon_asked` (a person asks for a silicon), `silicon_answered` (they got one, or a no) or `owner_offer`. `words` is `{title, text}`, sealed like a message's: with the phone's `words_key`, and as additional data `<for>\norg:<what>\n<at>`. Without a key there are none, and the app says a sentence of its own for `what`. To an iPhone it is an alert that the app's extension fills in the same way.
+
+A muted account sends no pushes, except a ring where calls are let through. In quiet hours pushes say `quiet:true`, as they do today beside a computer in use, and there is no ring. The server sees to both, on every device of the account.
 
 ### Older apps
 
@@ -800,7 +833,9 @@ They send no `Beetle-Knows`. For them:
 
 "At once" means, in this order, when a **sign-in ends**: the next request gets 401; the streams get `account.gone` and close within a second; push gets `account.gone` and the token is dropped; a call they are in through Beetle ends for them; links they made stop (removed) or wait for a hand (signed out). Chats stay with Silicon DM and aren't deleted.
 
-When a **silicon is taken back**: it leaves their list on all devices within a second, the chat closes with "You can't use Pebble any more.", a call with it ends, and the door keeps later messages out. An answer being written is finished but not shown. Messages already sent are in Silicon DM and stay there. Its access to their phone or computer ends at the same moment.
+When an **organization blocks an app**, nothing of Beetle works for its accounts from the next renewal on: requests say so, the streams get `account.gone` with `why:"blocked"`, and pushes stop. The sign-in is kept, and everything goes on by itself once the app is allowed again.
+
+When a **silicon is taken back**: it leaves their list on all devices within a second, the chat closes with "Pebble isn't available to you any more", a call with it ends, and the door keeps later messages out. It isn't in the list as an ordinary chat of Silicon DM either. An answer being written is finished but not shown. Messages already sent are in Silicon DM and stay there. Its access to their phone or computer ends at the same moment.
 
 ## 11. What silicons of one Home share
 
@@ -811,8 +846,8 @@ The app says so in plain words, where somebody decides something by it:
 | Where | Words |
 | --- | --- |
 | Where the Home is set up (4.3, step 1) and in Settings → Home and usage | "Acme's silicons share one Home and can read each other's files." |
-| Where a silicon is made (4.14, and step 2 of 4.3) | The same, and "Don't give a silicon something that people who use another one mustn't learn." |
-| Where somebody limits who can use one: under "Only who I choose", for as long as it is chosen | "Only these people can talk to Pebble. Other silicons of Acme could still read its files." |
+| Where a silicon is made (4.14, and step 2 of 4.3) | The same, and "So tell a silicon only what people who use the others may know too." |
+| Where somebody limits who can use one: under "Only who I choose", for as long as it is chosen | "Only these people can talk to Pebble. Acme's other silicons can still read its files, so don't keep secrets in it." |
 
 ## 12. Needed from outside Beetle
 
@@ -901,7 +936,7 @@ Silicons answer with one sentence of their own; models and calls aren't there (a
 | Idle requests grow with accounts | One stream; nothing is asked on a timer | `test/idle.test.js` with five accounts has the same limits as with one |
 | Going back | Section 7 | The last release started on data written by the new one |
 
-Files: `test/standins/organizations.js`; `test/may.test.js`, `orgs.test.js`, `org-links.test.js`, `org-activity.test.js`, `device-accounts.test.js`, `notify.test.js`, `door.test.js`, `names.test.js`, `org-way-back.test.js`.
+Files: `test/standins/organizations.js`; `test/may.test.js`, `orgs.test.js`, `org-links.test.js`, `org-activity.test.js`, `device-accounts.test.js`, `notify.test.js`, `org-listen.test.js`, `org-taken.test.js`, `org-pushes.test.js`, `org-away.test.js`, `door.test.js`, `names.test.js`, `org-way-back.test.js`.
 
 ## 15. Decided, and to be checked
 
@@ -917,9 +952,10 @@ Files: `test/standins/organizations.js`; `test/may.test.js`, `orgs.test.js`, `or
 | Who opens a silicon's work log? | Who manages it. Each opening is in the log, and the joining page says so |
 | May members invite others to the organization? | No, as at Silicon Organizations. They can be given a link by an admin |
 
-**To be checked in phase 2**
+**Only seen with the real services** (the stand-ins can't show it)
 
 - What the Organizations app requires at sign-in (section 12).
 - Organizations lists an invitation sent to an email when the sign-in carries that same email. Whether Beetle's sign-in does for everyone; otherwise it is found at `#/org/invite/<id>`.
 - Units and folders with a dot on a real Linux machine.
 - That a phone's push service and its call screen take three accounts with one token.
+- The door (section 6): a stranger writes to an organization's silicon and calls it, once each.

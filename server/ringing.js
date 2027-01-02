@@ -30,6 +30,7 @@
 import * as auth from './auth.js';
 import { mayJoin as joinable } from './calllog.js';
 import * as groupcalls from './groupcalls.js';
+import { orgOf } from './orgs.js';
 import * as ring from './ring.js';
 import { realPhoto } from './util.js';
 
@@ -90,7 +91,14 @@ export function wake(carbon) { followers.get(carbon)?.start(); }
 // ends now, and Ring forgets its device, no other.
 export async function left(session) {
   const token = auth.tokenInHand(session, 'ring');
-  followers.get(session.account.id)?.leave(auth.installOf(session));
+  const f = followers.get(session.account.id);
+  // Somebody signed out of an organization, or taken out of it, isn't on its calls any more: the call this sign-in has ends for them.
+  if (f && token && orgOf(session.account.id)) {
+    const install = auth.installOf(session);
+    const device = f.links.get(install)?.device;
+    await hangUp(session.account.id, (c) => holder(session.account.id, c.ringid)?.install === install || (!!device && f.whereIs(c.ringid)?.id === device), session, token).catch(() => {});
+  }
+  f?.leave(auth.installOf(session));
   await ring.goodbye(session, token);
 }
 auth.onEnd(left);
@@ -104,6 +112,16 @@ let holder = () => null;
 let letGo = () => {};
 export const holderIs = (fn, gone) => { holder = fn; letGo = gone; };
 export const ongoing = (carbon) => followers.get(carbon)?.ongoing() || [];
+// Ends, for the carbon, the calls they are on that `which(call)` says yes to: Ring lets them go, and their devices hear it from there.
+// `as`: the sign-in to do it with, and the token in hand when that one is ending.
+export async function hangUp(carbon, which, as = null, token = null) {
+  const f = followers.get(carbon);
+  const session = as || f?.signIn();
+  if (!f || !session) return;
+  const done = await Promise.allSettled(f.ongoing().filter(which).map((c) => ring.leave(session, c.ringid, token)));
+  const no = done.find((r) => r.status === 'rejected' && ![404, 409, 410].includes(r.reason?.status));
+  if (no) throw no.reason;
+}
 // The calls they can join. And a call was placed in a group: each of `ids` may be told so.
 export const open = (carbon) => followers.get(carbon)?.open || [];
 export function inGroup(ringid, cid, ids) { groupcalls.placed(ringid, cid, ids); for (const id of ids) followers.get(id)?.tellOpen(); }
@@ -663,6 +681,7 @@ function follower(carbon) {
     settle();
   };
   f.ongoing = onNow;
+  f.signIn = () => (lead() || [...f.links.values()].find((l) => l.session))?.session || null;
   f.tellOn = tellOn;
   f.tellOpen = tellOpen;
   f.offerOf = offerOf;

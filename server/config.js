@@ -55,6 +55,13 @@ export const config = {
   interfaceId: env.BEETLE_INTERFACE_ID || '',
   interfaceSecret: env.BEETLE_INTERFACE_SECRET || '',
 
+  // docs/trust.md. From which day (2027-03-01) an older app, which can't show the age step and the terms, stops for whoever
+  // was here before them; empty: it doesn't. Other limits against abuse than trust-limits.js has ("invites=100/day,calls=90/hour").
+  // And the secret Silicon Accounts signs its news with (trust-hook.js); empty: none is taken.
+  termsBy: env.BEETLE_TERMS_BY || '',
+  limits: env.BEETLE_LIMITS || '',
+  accountsHookSecret: env.BEETLE_ACCOUNTS_HOOK_SECRET || '',
+
   // Push to the Beetle app on carbons' phones (server/push.js): a Firebase service account key for
   // the app's Firebase project, kept root-only like this host's other secrets. Unset: no push.
   fcmKeyFile: env.BEETLE_FCM_KEY_FILE || '',
@@ -105,9 +112,9 @@ export const config = {
     readKey: env.BEETLE_POSTHOG_READ_KEY || '',
     // Where nobody is counted before they said yes: countries by their two letters, `EEA` for all of it, or `ALL`. Wherever
     // the country is not known it is so too.
-    askFirst: env.BEETLE_ASK_FIRST || 'EEA,GB,CH',
-    // The address somebody uses Beetle from goes along, for PostHog to look up their country and city and let go of it. Only
-    // once PostHog is set up to keep nothing finer than that.
+    askFirst: env.BEETLE_ASK_FIRST || 'EEA,GB,CH,IN',
+    // The address somebody uses Beetle from goes along, for PostHog to look up their country and let go of it. Only once
+    // PostHog is set up to keep nothing but that.
     place: env.BEETLE_MEASURE_PLACE === '1',
     show: env.BEETLE_MEASURE_SHOW === '1',                                                        // prints what goes out, or would
   },

@@ -30,9 +30,15 @@ and what was said; its first lines say how to add one.
 node tools/dev/fakering.mjs
 ```
 
+## The age step, terms, reports and the rest
+
+They are in every Beetle: in `npm run dev` and `npm run dev:orgs` everybody counts as having passed the steps, so nothing is in the way.
+`POST /api/dev/trust {"to": "new"}` puts the account of the request where you want to see something; without `to` it lists the
+states ([docs/trust.md](../../docs/trust.md), "The shapes").
+
 ## The admin panel, with people in trouble
 
-`admin.mjs` starts a Beetle with made-up people whose silicons crash, hang or can't think, an organization, and stand-ins of Silicon Accounts, Silicon
+`admin.mjs` starts a Beetle with made-up people whose silicons crash, hang or can't think, an organization, reports, decisions and somebody who leaves, and stand-ins of Silicon Accounts, Silicon
 Organizations and PostHog. It prints where to open the panel. The sign-in is the real one: on the stand-in of Silicon Accounts you choose who you are.
 
 ```bash

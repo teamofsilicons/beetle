@@ -3,6 +3,7 @@
 // The shell calls these with ctx = { me, go(hash), refresh(), onLeave(fn) }. What each dialog
 // resolves with is written above it.
 import { api, askApproval, h, icon, avatar, groupAvatar, modal, toast, oops, spinner, debounce, confirmBox, ago, when } from './ui.js';
+import { onSwitch } from './whose.js';
 import { contactLine, everyone, peopleChanged } from './people.js';
 
 const enc = encodeURIComponent;
@@ -110,6 +111,7 @@ export function warmTheirs() {
 }
 // The carbon just approved managing their silicons: the list is read again, now it can be.
 export const forgetTheirs = () => { theirs = null; };
+onSwitch(() => { forgetRecent(); forgetTheirs(); });
 
 // Adding a chat to Beetle: the list shows it from now on, with its messages. Answers its item.
 const addToBeetle = (cid) => api('/api/rail', { method: 'POST', body: { cid } }).finally(forgetRecent);

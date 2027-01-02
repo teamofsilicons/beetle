@@ -53,7 +53,7 @@ async function call(app, session, method, path, opts = {}) {
   // Signed out of this app, a private thing looks the same as a missing one.
   if (!token && [401, 403, 404].includes(res.status)) throw needsSignIn(session, app);
   if (res.status === 401) throw needsSignIn(session, app);
-  if (res.status === 404) throw new HttpError(404, 'not_found', 'That isn’t there, or it wasn’t shared with you.');
+  if (res.status === 404) throw new HttpError(404, 'not_found', 'This isn’t there any more, or it isn’t shared with you.');
   if (res.status === 403) throw new HttpError(403, e.code || 'forbidden', e.message || `${NAMES[app]} doesn’t let you do that.`);
   if (res.status === 409) throw new HttpError(409, e.code || 'conflict', e.message || 'Someone changed it meanwhile.', 'Open it again and redo your change.');
   if (res.status === 429) throw new HttpError(429, 'rate_limited', `${NAMES[app]} is busy.`, 'Try again in a moment.');

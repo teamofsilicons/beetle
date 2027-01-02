@@ -45,6 +45,9 @@ function before() {
   return out;
 }
 
+// The ids of everybody who ever used this Beetle.
+export const everybody = () => Object.values(all()).map((p) => p.id).filter(Boolean);
+
 // What is kept of an account, under its uuid from now on.
 function of(account) {
   const people = all();
@@ -66,9 +69,10 @@ records.filedBy((id) => {
   return taken(own) ? nameFor(id, '') : own;
 });
 
-const listeners = new Set();
+const listeners = [new Set(), new Set()];
 // fn({ uuid, was, id }): a person has another id than before. What is kept in memory by the old one is theirs under the new one.
-export const watch = (fn) => { listeners.add(fn); return () => listeners.delete(fn); };
+// `first`: what puts that right (renames.js), before whoever goes on with the new id.
+export const watch = (fn, { first = false } = {}) => { listeners[first ? 0 : 1].add(fn); };
 
 // An account asks something here. Only a work account's first time, and a change of its id, write anything.
 export function meet(account) {
@@ -81,7 +85,7 @@ export function meet(account) {
   people[account.uuid] = had ? { ...had, id: account.id } : { id: account.id, file: taken(own, account.uuid) ? nameFor(account.id, account.uuid) : own, chose: 'organization', at: now() };
   save();
   if (!had?.id) return;
-  for (const fn of listeners) { try { fn({ uuid: account.uuid, was: had.id, id: account.id }); } catch (e) { console.error('[beetle] a new id:', e); } }
+  for (const fn of listeners.flatMap((l) => [...l])) { try { fn({ uuid: account.uuid, was: had.id, id: account.id }); } catch (e) { console.error('[beetle] a new id:', e); } }
 }
 // Organizations says what a person's id is now.
 orgs.watch(({ change, uuid, id }) => { if (change === 'id' && uuid && id) { auth.renamed(uuid, id); meet({ uuid, id }); } });
@@ -105,6 +109,8 @@ export function choose(account, as) {
   all()[account.uuid || account.id] = { ...had, id: account.id, chose: as, at: had?.at || now() };
   save();
 }
+// It left Beetle: nothing says any more that it was here.
+export function forgetAccount({ uuid, id }) { const people = all(); for (const k of Object.keys(people)) if (k === uuid || k === id || people[k].id === id) delete people[k]; save(); }
 // For trying the first time out beside the stand-ins (dev-orgs.js).
 export function startOver(account, chose = null) { if (config.standin) { all()[account.uuid] = { ...of(account), id: account.id, chose, at: now() }; save(); } }
 export const choseOf = (account) => of(account)?.chose || null;

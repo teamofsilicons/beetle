@@ -23,7 +23,7 @@ after(async () => { await host?.close(); await world?.close(); fs.rmSync(data, {
 
 const get = (target, cookie, headers = {}) => raw(at.port, 'GET', target, { Host: at.Host, ...(cookie ? { Cookie: cookie } : {}), ...headers });
 const post = (target, cookie, body, headers = {}) => raw(at.port, 'POST', target, { Host: at.Host, ...(cookie ? { Cookie: cookie } : {}), 'Content-Type': 'application/json', Origin: at.admin, ...headers }, JSON.stringify(body));
-const LOOKS = ['me', 'now', 'people', 'person?id=c:ana', 'machine', 'numbers', 'log'];
+const LOOKS = ['me', 'now', 'people', 'person?id=c:ana', 'machine', 'numbers', 'log', 'waiting', 'reports', 'decisions', 'leaving'];
 const restart = { action: 'silicon.restart', home: 'c:ana', target: 'pebble', reason: 'They asked', confirm: 'c:ana', despite: true };
 
 test('nobody signed in: the page is there, and nothing behind it', async () => {

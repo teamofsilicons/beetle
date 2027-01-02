@@ -4,7 +4,7 @@
 // cannot do from in there is done here for it: files, GIFs, emoji search and the microphone.
 // `shell` is what app.js lends: { me, home, events(handle, fn) → off, go(hash), patch(view),
 // sent(key, entry), back(), find() }, and, when it has them, share(view) and chatInfo(chat).
-import { api, float, h, icon, avatar, groupAvatar, lookOf, tint, menu, oops, toast, modal, confirmBox, syncInert, topLayer, refocus, ApiError } from './ui.js';
+import { api, apiOfNow, float, h, icon, avatar, groupAvatar, lookOf, tint, menu, oops, toast, modal, confirmBox, syncInert, topLayer, refocus, ApiError } from './ui.js';
 import { savePart, readParts, forgetParts, holdParts } from './draft-media.js';
 import { cardPreview, cardSave, cardWarm } from './preview.js';
 import { cameraDialog } from './camera.js';
@@ -20,6 +20,7 @@ import { mayRing } from './notify.js';
 import { EmojiFinder, nameFor } from './emoji-find.js';
 import { packDialog, stickerDialog } from './stickers.js';
 import * as prefs from './prefs.js';
+import { as, onSwitch } from './whose.js';
 import { EMPTY as NO_CUSTOM, documentFor, drawChat, drawnFrom, hasStandard, needs } from './tab/document.js';
 
 // Files of Beetle's own the frame is made of. A fetch that failed is not kept: a deploy answers
@@ -798,6 +799,20 @@ export function hideAll() { for (const t of tabs.values()) t.hide(); onScreen = 
 // A chat that went away: what was read ahead of it is not used for the next one with its key.
 export function close(key) { ahead.delete(key); tabs.get(key)?.close(); }
 export function closeAll() { for (const t of [...tabs.values()]) t.close(); }
+// Another account takes the page over: its chats go, and what was read ahead. What was typed is in the browser under its own
+// account (leaving() has sent it on its way), and goes on from there when that account is open again.
+onSwitch(() => {
+  closeAll();
+  onScreen = null;
+  for (const t of scheduled.values()) clearTimeout(t);
+  for (const k of [ahead, photos, scheduled, running, again, unasked, typed, previews, declined]) k.clear();
+  for (const o of [...offers.values()]) o.drop();
+  keptFor = '';
+  stopped = false;
+  noDraftsUntil = 0;
+  featuresOnce = null;
+  chatWarmed = false;
+});
 export const has = (key) => tabs.has(key);
 // Something from the live feed for one chat of the list, by its key: a message, a receipt,
 // someone typing, who is in it. A silicon's chat hears its thread from the silicon's own stream
@@ -900,6 +915,7 @@ function makeTab(shell, box, target) {
   let s = chat ? null : { ...target };                    // a copy: the shell's own is never written to
   const handle = s?.handle || '';
   const key = keyOf(target);
+  const api = apiOfNow();                                 // this account's chat asks for it alone, whoever has the page by then
   const base = chat ? `/api/chats/${enc(chat.id)}` : `/api/silicons/${enc(handle)}`;
   const me = shell.me.account;
   // Its draft, and the messages on their way, as this browser keeps them for this carbon.
@@ -939,7 +955,7 @@ function makeTab(shell, box, target) {
   let replaced = null;                                    // the chat just drawn over: { win, at } (see onMessage)
   let strayed = false;                                    // while a write of that chat is made
   const marks = new Set();                                // messages told while the thread is being read again
-  const modelKey = `beetle:model:${handle}`;
+  const modelKey = `beetle:model:${me.id}:${handle}`;
   // How much of this chat's top the call banners cover, for the notes it shows up there.
   const inset = () => Math.max(0, ringInset - Math.round(box.getBoundingClientRect().top));
   const nudgeKey = `beetle:nudge:${me.id}:${handle}`;
@@ -1250,7 +1266,7 @@ function makeTab(shell, box, target) {
         made = own || NO_CUSTOM;
         custom = drawnFrom(made);
         const models = modelsFor(s, status);
-        const picked = localStorage.getItem(modelKey);
+        const picked = localStorage.getItem(modelKey) || (shell.me.org ? null : localStorage.getItem(`beetle:model:${handle}`));   // (kept without the account before there were several)
         const look = lookOf(s);
         init = {
           mode: 'silicon', role: s.role || 'custodian', chat: null, ...shared,
@@ -2278,7 +2294,7 @@ async function openCall(s, base, viaInterface, answer = null, withVideo = false)
           body: h('p', { class: 'lead' }, viaInterface
             ? 'Calling needs Silicon Ring. Sign in again and allow Silicon Ring when Silicon Accounts asks. Your drafts stay.'
             : 'Calling from Beetle isn’t set up on this host. You can call from Silicon Ring.'),
-          actions: [{ label: 'Close' }, viaInterface ? { label: 'Sign in again', run: () => { location.assign(`/auth/start?again=1&back=${enc(location.pathname + location.search + location.hash)}`); return true; } } : null, info.ringUrl ? { label: 'Open Ring', kind: 'primary', run: () => { window.open(info.ringUrl, '_blank', 'noopener'); return true; } } : null].filter(Boolean),
+          actions: [{ label: 'Close' }, viaInterface ? { label: 'Sign in again', run: () => { location.assign(as(`/auth/start?again=1&back=${enc(location.pathname + location.search + location.hash)}`)); return true; } } : null, info.ringUrl ? { label: 'Open Ring', kind: 'primary', run: () => { window.open(info.ringUrl, '_blank', 'noopener'); return true; } } : null].filter(Boolean),
         });
         return undefined;
       }

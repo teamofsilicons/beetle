@@ -40,11 +40,10 @@ export const within = (list, ms) => list.filter((x) => Date.now() - Date.parse(t
 
 const live = new Map();                    // handle -> { made, off, last, state }
 const noteOf = (handle) => (known.silicons[handle] ||= { fails: [], crashes: [] });
-function failed(handle, text) {
-  // It was working when it was stopped: the stop is told of by itself.
-  if (/^The silicon stopped while it was working/.test(text)) return;
+function failed(handle, { error, cause, detail }) {
+  if (cause === 'stopped') return;                 // it was working when it was stopped: the stop is told of by itself
   const n = noteOf(handle);
-  n.fails.push({ kind: kindOf(text), at: now() });
+  n.fails.push({ kind: kindOf(detail || error), at: now() });
   if (n.fails.length > KEEP) n.fails.shift();
   dirty = true;
 }
@@ -52,7 +51,7 @@ function onEvent(handle, e) {
   const w = live.get(handle);
   if (!w) return;
   if (/^turn\./.test(e.type) || e.type === 'doing') w.last = Date.now();
-  if (e.type === 'turn.end' && e.entry?.error) failed(handle, e.entry.error);
+  if (e.type === 'turn.end' && e.entry?.error) failed(handle, e.entry);
   if (e.type !== 'status' || e.status.state === w.state) return;
   w.state = e.status.state;
   w.last = Date.now();

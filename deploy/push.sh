@@ -16,6 +16,9 @@ KEY=${BEETLE_KEY:-$HOME/.ssh/${BEETLE_NAME:-beetle}-ec2.pem}
 SSH="ssh -i $KEY -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15"
 here=$(cd "$(dirname "$0")/.." && pwd)
 
+# The legal pages name who is behind Beetle (site/company.json). Nothing goes out while a detail they need is missing.
+node "$here/server/trust-company.js" --check || exit 1
+
 # Your address may have changed since the last push; SSH is open to one address only.
 command -v aws >/dev/null && "$here/deploy/allow-ssh.sh" "$IP" || true
 for i in $(seq 1 30); do $SSH "ubuntu@$IP" true 2>/dev/null && break; echo "Waiting for the server to take SSH…"; sleep 5; done

@@ -47,7 +47,8 @@ function save() {
 export function flush() { if (saving) { clearTimeout(saving); saving = null; writeJson(file(), copies()); } }
 
 const listeners = new Set();
-// fn({ org, change, uuid? }): something about an organization is known to be different. `gone`: that person is no longer in it.
+// fn({ org, change, uuid? }): something about an organization is known to be different. `gone`: that person is no longer in it;
+// `known`: what somebody is there is known for the first time.
 export const watch = (fn) => { listeners.add(fn); return () => listeners.delete(fn); };
 const say = (event) => { for (const fn of listeners) { try { fn(event); } catch (e) { console.error('[beetle] organizations:', e); } } };
 
@@ -56,7 +57,7 @@ const say = (event) => { for (const fn of listeners) { try { fn(event); } catch 
 // Organizations says it in words: its code is the same as for anything else one may not do.
 const gone = (r) => r.status === 404 || (r.status === 403 && /not a current member/i.test(String(r.error?.message)));
 export const away = (r) => r.status === 0 || r.status >= 500 || r.status === 429;
-export const unavailable = () => new HttpError(503, 'organizations_unavailable', 'Silicon Organizations isn’t answering.', 'You can chat. Changes have to wait.');
+export const unavailable = (org) => new HttpError(503, 'organizations_unavailable', 'Silicon Organizations isn’t answering right now.', `You can chat as always. Changes to ${org ? nameOf(org) : 'your organization'} have to wait.`);
 export const signInAgain = () => new HttpError(409, 'organizations_sign_in', 'To show your organizations, Silicon Accounts asks once more.', 'Sign in again, and allow Silicon Organizations.', { start: '/auth/start?again=1' });
 // What any other app's token may ask of Organizations (its integration addresses). The rest needs its own.
 const VIA_DM = /^\/orgs\/[^/?]+(\/actions)?$/;
@@ -77,7 +78,7 @@ export async function ask(session, method, route, { json, key, body, type, timeo
   if (r.status === 401) r = await send(true);
   if (r.ok) return r.data;
   if (soft) return { refused: r };
-  if (away(r)) throw unavailable();
+  if (away(r)) throw unavailable(orgOf(session.account.id));
   throw new HttpError(r.status, r.error?.code || 'organizations_error', r.error?.message || 'Silicon Organizations refused that.', r.error?.hint, r.error?.details);
 }
 // One of Organizations' actions in the person's own organization. Its answer is the organization as it is then, so the copy is new.
@@ -87,6 +88,18 @@ export async function act(session, body, { key, change } = {}) {
   if (d?.org && d.members) take(session, d);
   if (change) changed(orgOf(session.account.id), change, { by: session.account.uuid });
   return d || {};
+}
+// The stream that says when something of the person's organization is different (org-listen.js): the response as it opens, or null
+// without Organizations' own token, which it takes.
+export async function changesOf(session, signal) {
+  const open = async (fresh) => {
+    const token = await auth.tokenFor(session, APP, { fresh });
+    return token ? fetch(`${config.orgsApiUrl}/v1/orgs/${orgOf(session.account.id)}/events`, { signal, headers: { Accept: 'text/event-stream', Authorization: `Bearer ${token}`, 'User-Agent': 'beetle-interface/0.1' } }) : null;
+  };
+  const r = await open(false);
+  if (r?.status !== 401) return r;
+  await r.body?.cancel().catch(() => {});
+  return open(true);
 }
 // What anyone may ask: whether an id is free.
 export async function askOpen(route) {
@@ -113,7 +126,8 @@ export async function mine(session, { now: again = false } = {}) {
   mineKept.set(session.account.uuid, { at: Date.now(), value });
   return value;
 }
-export const mineChanged = (uuid) => mineKept.delete(uuid);
+// It is in another one now, or was invited to one: asked anew, and its devices hear of it.
+export const mineChanged = (uuid) => { mineKept.delete(uuid); say({ change: 'mine', uuid }); };
 export const invite = async (session, which) => { const d = await ask(session, 'GET', `/invites/${encodeURIComponent(which)}`); return { ...asInvite(d), status: d.status, can_accept: d.can_accept }; };
 function looked(org) { return copies().looks[org] || null; }
 
@@ -149,6 +163,7 @@ function take(session, view) {
   // Somebody who sees part says for sure only what they are themself: a team they left isn't theirs any more.
   if (!all) for (const t of Object.values(look.teams)) if (!mine.some((x) => x.id === t.id) && t.members.includes(me)) t.members = t.members.filter((u) => u !== me);
   const had = c.standings[me];
+  c.looks[org.org_id] = look;
   const id = people[me]?.id || session.account.id;
   if (id !== session.account.id) { session.account = { ...session.account, id }; say({ org: org.org_id, change: 'id', uuid: me, id }); }      // they were given another handle
   const standing = {
@@ -156,10 +171,10 @@ function take(session, view) {
     teams: mine.map((t) => t.id), team_admin: cap.team_admins || [], team_members: !!cap.team_members, team_structure: !!cap.team_structure, team_admins_manage: !!cap.team_admins_manage,
     at: Date.now(), state: auth.hasApp(session, APP) ? 'ok' : 'sign_in',
   };
-  c.looks[org.org_id] = look;
   c.standings[me] = standing;
   const others = all ? theOthers(org.org_id, look, me) : [];
   save();
+  if (!had) say({ org: org.org_id, change: 'known', uuid: me });
   if (had && roleOf(had) !== roleOf(standing)) say({ org: org.org_id, change: 'standing', uuid: me });
   else if (had && JSON.stringify([had.teams, had.team_admin, had.state]) !== JSON.stringify([standing.teams, standing.team_admin, standing.state])) say({ org: org.org_id, change: 'standing', uuid: me });
   for (const uuid of others) say({ org: org.org_id, change: 'standing', uuid });
@@ -174,6 +189,7 @@ function theOthers(org, look, me) {
     if (s.org_id !== org || s.uuid === me) continue;
     const p = look.people[s.uuid];
     if (!p) { s.at = Math.min(s.at, Date.now() - STALE); continue; }
+    if (p.id !== s.id) { s.id = p.id; say({ org, change: 'id', uuid: p.uuid, id: p.id }); }          // given another handle there
     const teams = Object.values(look.teams);
     const now = { owner: p.owner, admin: p.admin, manage_admins: p.manage_admins, teams: teams.filter((t) => t.members.includes(p.uuid)).map((t) => t.id), team_admin: teams.filter((t) => t.admins.includes(p.uuid)).map((t) => t.id) };
     const as = (x) => JSON.stringify([x.owner, x.admin, x.manage_admins, [...x.teams].sort(), [...x.team_admin].sort()]);
@@ -184,6 +200,18 @@ function theOthers(org, look, me) {
   return out;
 }
 const roleOf = (s) => (s?.owner ? 'owner' : s?.admin ? 'admin' : 'member') + (s?.manage_admins ? '+' : '');
+
+// Somebody is in the organization no more: what was known of them goes, and their sign-ins here end (index.js).
+export function out(session) {
+  const { uuid, id } = session.account;
+  const org = orgOf(id);
+  const had = !!copies().standings[uuid];
+  delete copies().standings[uuid];
+  const look = copies().looks[org];
+  if (look?.people?.[uuid]) { delete look.people[uuid]; for (const t of Object.values(look.teams)) t.members = t.members.filter((u) => u !== uuid); }
+  save();
+  say({ org, change: 'gone', uuid, id, sid: session.sid, had });
+}
 
 const loading = new Map();                 // uuid -> the answer to come
 // Asks Organizations now, for what this person is and sees. `{ view, standing }`.
@@ -196,16 +224,12 @@ export function load(session) {
     if (got?.refused) {
       const r = got.refused;
       if (gone(r)) {
-        const s = copies().standings[me];
-        delete copies().standings[me];
         const look = copies().looks[org];
-        if (look?.people?.[me]) { delete look.people[me]; for (const t of Object.values(look.teams)) t.members = t.members.filter((u) => u !== me); }
-        save();
-        say({ org, change: 'gone', uuid: me, id: session.account.id, sid: session.sid, had: !!s });
-        throw new HttpError(403, 'not_in_organization', `You’re no longer in ${look?.name || org}.`);
+        out(session);
+        throw new HttpError(403, 'not_in_organization', `You’re no longer in ${look?.name || org}.`, `Its chats and silicons are closed to you now. Your individual account is as it was. If you have questions, ask an owner or admin of ${look?.name || org}.`);
       }
-      if (/app_not_allowed|app_access/.test(String(r.error?.code))) throw new HttpError(403, 'organization_blocks_app', r.error.message, r.error.hint, { org, app: r.error?.details?.app_id || APP });
-      if (away(r)) throw unavailable();
+      if (/app_not_allowed|app_access/.test(String(r.error?.code))) throw auth.blocked({ org, app_id: r.error?.details?.app_id || APP });
+      if (away(r)) throw unavailable(org);
       throw new HttpError(r.status, r.error?.code || 'organizations_error', r.error?.message || 'Silicon Organizations refused that.', r.error?.hint);
     }
     return take(session, got);
@@ -250,11 +274,13 @@ export function stateOf(session) {
   if (!auth.hasApp(session, APP)) return 'sign_in';
   return Date.now() - s.at > FRESH * 2 ? 'old' : 'ok';
 }
+export const standings = (org) => Object.values(copies().standings).filter((s) => s.org_id === org);
 export const seenAt = (uuid) => { const s = copies().standings[uuid]; return s ? new Date(s.at).toISOString() : null; };
 
 // What is known of an organization: its name, its people and teams, as far as anyone here sees them.
 export const look = (org) => copies().looks[org] || null;
 export const nameOf = (org) => look(org)?.name || org;
+auth.namesOrgs(nameOf);
 // A person of it by uuid or id, signed in here or not: as they said themself, else as an admin last saw them.
 export function person(org, who) {
   const l = look(org);
@@ -269,9 +295,10 @@ export function person(org, who) {
 // Whether somebody is known to be out of an organization: an admin has seen everybody in it since `when`, and not them.
 export const isOut = (org, uuid, when) => { const l = look(org); return !!l?.full_at && l.full_at >= Date.parse(when) && !l.people[uuid]; };
 
-// Something changed through Beetle: the next look is a new one, and whoever has Beetle open hears of it. `by` has seen it already.
-export function changed(org, change, { by } = {}) {
-  if (change !== 'settings') for (const s of Object.values(copies().standings)) if (s.org_id === org && s.uuid !== by && s.at > Date.now() - FRESH) s.at = Date.now() - FRESH;
+// Something changed: the next look is a new one, and whoever has Beetle open hears of it. `by` has seen it already; `known`: the copy
+// has it already, for everybody.
+export function changed(org, change, { by, known = false } = {}) {
+  if (change !== 'settings' && !known) for (const s of Object.values(copies().standings)) if (s.org_id === org && s.uuid !== by && s.at > Date.now() - FRESH) s.at = Date.now() - FRESH;
   say({ org, change, by });
 }
 // Somebody has another handle from now on: their sign-ins, and what goes by their id, follow.
