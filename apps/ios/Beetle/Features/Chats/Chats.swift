@@ -11,6 +11,9 @@ struct ChatsScreen: View {
     @State private var find = ChatsFind()
     @State private var showingHidden = false
     @Environment(\.openWindow) private var openWindow
+    /// On a real keyboard, after Esc left a chat: the one in the list that Enter opens, and the arrows go on from.
+    @State private var marked: String?
+    @FocusState private var keys: Bool
     /// The list stays on screen beside what is open (a wide window): the open chat is marked in it.
     var beside = false
 
@@ -28,6 +31,10 @@ struct ChatsScreen: View {
 
     var body: some View {
         let pins = shown.filter { $0.pin != nil }
+        ScrollViewReader { to in list(pins).modifier(ListKeys(marked: $marked, keys: $keys, chats: { (pins + shown.filter { $0.pin == nil }).map(\.key) }, to: to)) }
+    }
+
+    private func list(_ pins: [RailItem]) -> some View {
         List {
             AppUpdateBanner().plain()
             if repo.needsHome, !FirstThing.due {
@@ -195,7 +202,8 @@ struct ChatsScreen: View {
         }
             .buttonStyle(RowPress())
             .listRowInsets(EdgeInsets()).listRowSeparator(.hidden)
-            .listRowBackground(open(item) ? AnyView(Shapes.container.fill(Ui.accentSubtle).padding(.horizontal, 6).padding(.vertical, 1)) : AnyView(Color.clear))
+            .listRowBackground(open(item) || marked == item.key ? AnyView(Shapes.container.fill(marked == item.key ? Ui.pressed : Ui.accentSubtle).padding(.horizontal, 6).padding(.vertical, 1)) : AnyView(Color.clear))
+            .id(item.key)
             .hoverEffect(.highlight)
             .swipeActions(edge: .leading, allowsFullSwipe: true) {
                 if item.unread > 0 {
@@ -220,7 +228,7 @@ struct ChatsScreen: View {
                     Button { repo.mute(item.key, !item.muted) } label: { Label(item.muted ? "Unmute" : "Mute", systemImage: item.muted ? "bell" : "bell.slash") }
                 }
                 if !item.unfinished { Button { nav.go(.info(item.key)) } label: { Label("Info", systemImage: "info.circle") } }
-                if !item.unfinished, Windows.several { Button { openWindow(id: "chat", value: NamedChat(item.key, of: repo.owner).name) } label: { Label("Open in new window", systemImage: "macwindow.badge.plus") } }
+                if !item.unfinished, Windows.several { Button { openWindow(id: "chat", value: ChatWindow.Given.shared.add(NamedChat(item.key, of: repo.owner).name)) } label: { Label("Open in new window", systemImage: "macwindow.badge.plus") } }
             }
     }
 
@@ -233,6 +241,45 @@ struct ChatsScreen: View {
     private func markRead(_ item: RailItem) {
         repo.readHere(item.key)
         Task { _ = try? await api.get("\(chatPath(item.key))/chat") }
+    }
+}
+
+/// The list's keys on a real keyboard, from the chat that Esc left until one is opened or something else has them. (The system's own
+/// way through a list with the keys is there only when a setting of iPadOS is on.)
+private struct ListKeys: ViewModifier {
+    @Binding var marked: String?
+    var keys: FocusState<Bool>.Binding
+    var chats: () -> [String]
+    var to: ScrollViewProxy
+    private var nav: Nav { Beetle.nav }
+
+    func body(content: Content) -> some View {
+        content
+            .focusable(marked != nil).focusEffectDisabled().focused(keys)
+            .onKeyPress(keys: [.upArrow, .downArrow], phases: [.down, .repeat]) { p in
+                guard p.modifiers.isDisjoint(with: [.command, .option, .control]), let now = marked, let next = Nav.step(now, in: chats(), by: p.key == .downArrow ? 1 : -1) else { return .ignored }
+                marked = next
+                to.scrollTo(next)
+                return .handled
+            }
+            .onKeyPress(.return) {
+                guard let k = marked, let item = Beetle.repo.item(k) else { return .ignored }
+                nav.openSilicon(k, unfinished: item.unfinished)
+                return .handled
+            }
+            .onChange(of: nav.left, initial: true) { _, key in
+                guard let key else { return }
+                nav.left = nil
+                let all = chats()
+                marked = all.contains(key) ? key : all.first
+                // (Once it can have them: it takes them only while a chat is marked, and after the chat's page is gone.)
+                Task { @MainActor in
+                    for _ in 0..<12 where marked != nil && !keys.wrappedValue { keys.wrappedValue = true; try? await Task.sleep(for: .milliseconds(60)) }
+                    if !keys.wrappedValue { marked = nil }
+                }
+            }
+            .onChange(of: keys.wrappedValue) { _, on in if !on { marked = nil } }
+            .onChange(of: nav.path) { _, p in if !p.isEmpty { marked = nil } }
     }
 }
 

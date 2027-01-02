@@ -40,6 +40,17 @@ enum Screen: Hashable {
     case shareTo
 }
 
+extension Screen {
+    /// Esc leaves it. Not where something is written that would be lost, and not a terminal, whose programs have an Esc of their own.
+    var escapes: Bool {
+        switch self {
+        case .chat, .newGroup, .newSilicon, .siliconAsk, .terminal, .siliconMinds, .siliconDetails, .shareTo: false
+        case .org(let r): r.section != .profile
+        default: true
+        }
+    }
+}
+
 /// A plain back stack on top of the list of chats: each page on top of the one it was opened from.
 @MainActor
 @Observable
@@ -111,12 +122,27 @@ final class Nav {
 
     func back() { if !path.isEmpty { path.removeLast() } }
 
+    /// Esc in a chat with nothing else to close: the list, and no chat. On a real keyboard the keys are the list's then, on the one that was.
+    func leave(_ key: String) {
+        guard path.last == .chat(key) else { return }
+        path.removeLast()
+        if path.isEmpty { left = key }
+    }
+    /// The chat that was just left so: the list takes the keys for it.
+    var left: String?
+
     /// The search box over the chats has the keyboard.
     var finding = false
     /// To the list, with the keyboard in its search box.
     func find() { if !wide { path = [] }; finding = true }
     /// The list is beside what is open, not under it.
     var wide = false
+
+    /// The chat under (or over) this one in the list; at either end it stays. The first when it is there no more.
+    nonisolated static func step(_ from: String, in keys: [String], by: Int) -> String? {
+        guard let i = keys.firstIndex(of: from) else { return keys.first }
+        return keys[min(max(0, i + by), keys.count - 1)]
+    }
 
     /// The chat after (or before) the one open, going round at the ends; the first when none is.
     nonisolated static func beside(_ now: Screen?, in keys: [String], by: Int) -> String? {
@@ -127,5 +153,6 @@ final class Nav {
 
     /// A page that is no more (its chat was removed) goes, with whatever was opened from it.
     func close(_ s: Screen) { if let at = path.firstIndex(of: s) { path.removeSubrange(at...) } }
-    func reset() { path = [] }
+    /// As Beetle opens: the list, and no chat.
+    func reset() { path = []; left = nil; finding = false }
 }

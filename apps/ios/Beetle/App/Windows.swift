@@ -106,7 +106,16 @@ struct MainWindowMark: UIViewRepresentable {
 
 /// A window with one chat in it; without one yet, the chats to pick from. Its chat is in one account: while Beetle shows another, it
 /// says so, and brings that one back.
+///
+/// One the system brings back as Beetle starts shows the chats, not the one it had: nobody asked for that chat now, and it would be read.
 struct ChatWindow: View {
+    /// The chats somebody opened in a window since Beetle started.
+    @MainActor @Observable final class Given {
+        static let shared = Given()
+        private var names: Set<String> = []
+        func add(_ name: String) -> String { names.insert(name); return name }
+        func has(_ name: String?) -> Bool { name.map(names.contains) ?? false }
+    }
     /// The chat, with its account (`NamedChat`).
     var name: String?
     private var accounts = Accounts.shared
@@ -115,13 +124,13 @@ struct ChatWindow: View {
     init(_ name: String? = nil) { self.name = name }
 
     var body: some View {
-        let chat = (name ?? picked.nilIfBlank).map { NamedChat($0) }
+        let chat = [picked.nilIfBlank, name].compactMap { $0 }.first(where: Given.shared.has).map { NamedChat($0) }
         if let who = chat?.owner, who != accounts.now, let a = accounts.row(who), a.state == .ok {
             Empty(Ph.chatCircle, "This chat is in \(a.place)", "Beetle shows \(accounts.current?.place ?? "another account") now.") {
                 Btn("Switch to \(a.place)", look: .secondary) { accounts.use(who) }
             }
         } else {
-            ChatWindowOfAccount(key: chat?.key) { picked = $0 }.id(accounts.now)
+            ChatWindowOfAccount(key: chat?.key) { picked = Given.shared.add($0) }.id(accounts.now)
         }
     }
 }

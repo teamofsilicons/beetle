@@ -132,7 +132,7 @@ private struct ChatPage: View {
                 }
             }
             .ignoresSafeArea()
-            // Esc on a real keyboard, with nothing being written: the picked messages are let go.
+            // Esc on a real keyboard, with nothing being written.
             Button("Cancel") { escape() }.keyboardShortcut(.cancelAction).opacity(0).accessibilityHidden(true)
             // (A shortcut inside a menu that was never opened is not heard.)
             if features.search { Button("Search") { page(.search(m.key)) }.keyboardShortcut("f").opacity(0).accessibilityHidden(true) }
@@ -259,7 +259,7 @@ private struct ChatPage: View {
                     )
                     .transition(.opacity)
                 } else {
-                    ChatComposer(m: m, recorder: recorder, focus: focus, low: low, onPlus: plus, onPhotos: take, onRecorded: finishRecording, onAction: { press($0) })
+                    ChatComposer(m: m, recorder: recorder, focus: focus, low: low, onPlus: plus, onPhotos: take, onRecorded: finishRecording, onEscape: escape, onAction: { press($0) })
                     .transition(.opacity)
                 }
             }
@@ -624,8 +624,18 @@ private struct ChatPage: View {
         }
     }
 
+    /// Esc on a real keyboard closes one thing, what is on top: what is half done in the message box, as its own cancel does, and in the end
+    /// the chat. What was typed stays in it as its draft.
     private func escape() {
-        if !sel.isEmpty { withAnimation(.snappy(duration: 0.22)) { sel = [] } } else if m.editing != nil { m.endEdit() } else if m.reply != nil { m.cancelReply() }
+        if focus.composing { return }
+        if !m.suggestions.isEmpty { _ = m.listKey(.close); return }
+        if recorder.recording { finishRecording(.discard) }
+        else if !sel.isEmpty { withAnimation(.snappy(duration: 0.22)) { sel = [] } }
+        else if m.editing != nil { m.endEdit() }
+        else if m.reply != nil { m.cancelReply() }
+        else if !m.attachments.isEmpty { m.attachments.forEach(m.removeAttachment) }
+        // (One in a window of its own, or in a sheet over another page, is closed as those are.)
+        else if sheet { dismiss() } else if !window { focus.blur(); Beetle.nav.leave(m.key) }
     }
 
     /// There is a Silicon Ring to call with.

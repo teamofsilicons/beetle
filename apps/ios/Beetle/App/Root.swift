@@ -2,7 +2,7 @@ import SwiftUI
 import AuthenticationServices
 import CryptoKit
 
-/// The app's one window: what belongs to the account in use, drawn anew when another one is (each keeps the pages it had open),
+/// The app's one window: what belongs to the account in use, drawn anew when another one is (with its list, and no chat),
 /// and over it what is there for all of them: a call, a message, what is asked about the accounts themselves.
 struct Root: View {
     private var accounts = Accounts.shared
@@ -96,6 +96,13 @@ struct Page: View {
     var screen: Screen
 
     var body: some View {
+        page.background {
+            // Esc on a real keyboard goes back from it, as it closes a chat (ChatScreen has its own).
+            if screen.escapes { Button("Back") { if Beetle.nav.top == screen { Beetle.nav.back() } }.keyboardShortcut(.cancelAction).opacity(0).accessibilityHidden(true) }
+        }
+    }
+
+    @ViewBuilder private var page: some View {
         switch screen {
         case .chat(let key): ChatScreen(key: key)
         case .newChat: NewChatScreen().readable()

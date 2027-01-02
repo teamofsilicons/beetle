@@ -11,6 +11,8 @@ final class ChatFocus {
     private var wanted = false
 
     var focused: Bool { view?.isFirstResponder == true }
+    /// An input method is in the middle of a word: its Esc is its own.
+    var composing: Bool { view?.markedTextRange != nil }
 
     func focus() {
         if let view, view.window != nil { view.becomeFirstResponder() } else { wanted = true }
@@ -269,6 +271,8 @@ struct ChatComposer: View {
     var onPhotos: ([PhotosPickerItem]) -> Void
     var onRecorded: (VoiceAction) -> Void
     /// A button a silicon put beside the message field.
+    /// Esc on a real keyboard, when no list over the box wanted it.
+    var onEscape: () -> Void = {}
     var onAction: (StandardAction) -> Void = { _ in }
     @Environment(\.chatTheme) private var theme
 
@@ -398,7 +402,7 @@ struct ChatComposer: View {
                             .type(Txt.bubble.color(Ui.faint)).lineLimit(1).allowsHitTesting(false).accessibilityHidden(true)
                     }
                     ChatInput(text: m.input, cursor: m.cursor, rev: m.inputRev, focus: focus, onEdit: { m.edited($0.text, cursor: $0.cursor, composing: $0.composing, keys: $0.keys) },
-                              onImage: pasted, onSend: { if canSend { pressed += 1; m.send() } }, onEscape: escape, onList: m.listKey,
+                              onImage: pasted, onSend: { if canSend { pressed += 1; m.send() } }, onEscape: { onEscape(); return true }, onList: m.listKey,
                               now: { (m.input, m.cursor, m.inputRev) })
                 }
                 .frame(minHeight: side)
@@ -439,14 +443,6 @@ struct ChatComposer: View {
             .animation(.spring(response: 0.26, dampingFraction: 0.7), value: canSend)
         }
         .padding(.leading, 6).padding(.trailing, 6).padding(.top, 8).padding(.bottom, 8)
-    }
-
-    /// Esc ends the edit or reply first, then dismisses the keyboard.
-    private func escape() -> Bool {
-        if m.editing != nil { m.endEdit(); return true }
-        if m.reply != nil { m.cancelReply(); return true }
-        if focus.focused { focus.blur(); return true }
-        return false
     }
 
     private func pasted(_ image: UIImage) {

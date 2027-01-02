@@ -232,8 +232,9 @@ enum AppHooks {
         Toast.clear()
     }
 
-    /// Another account shows now. Its pages are drawn by what was known of it (Root asks for the rest).
+    /// Another account shows now: its list, and no chat, drawn by what was known of it (Root asks for the rest).
     static func arrived() {
+        Beetle.nav.reset()
         Beetle.notifier.badge()
         if Beetle.foreground { Beetle.here.came() }
         Beetle.calls.switched()

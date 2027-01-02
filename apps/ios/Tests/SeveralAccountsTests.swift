@@ -43,6 +43,52 @@ final class SeveralAccountsTests: XCTestCase {
         XCTAssertEqual(Beetle.prefs.askKey, "s:scout")
     }
 
+    // ---------- opening Beetle, and Esc ----------
+
+    func testEscClosesTheChatAndKeepsWhatWasTyped() {
+        let nav = Nav()
+        nav.openChat("c:ana")
+        nav.go(.info("c:ana"))
+        nav.leave("c:ana")
+        XCTAssertEqual(nav.path, [.chat("c:ana"), .info("c:ana")], "its page is on top: that one closes first")
+        nav.back()
+        let m = ChatModel.of("c:ana"), page = ChatPageMark()
+        m.start(page)
+        m.edited("half a", cursor: 6)
+        nav.leave("c:ana")
+        m.stop(page)
+        XCTAssertEqual(nav.path, [])
+        XCTAssertEqual(nav.left, "c:ana", "the list has the keys, on it")
+        XCTAssertEqual(Beetle.drafts.state("c:ana").draft?.text, "half a")
+        XCTAssertEqual(Nav.step("b", in: ["a", "b", "c"], by: 1), "c")
+        XCTAssertEqual(Nav.step("c", in: ["a", "b", "c"], by: 1), "c", "at the end it stays")
+        XCTAssertEqual(Nav.step("gone", in: ["a", "b", "c"], by: -1), "a")
+        XCTAssertFalse(Screen.terminal("t").escapes, "its programs have an Esc of their own")
+        XCTAssertFalse(Screen.newSilicon(resume: nil).escapes, "nothing that was written is lost")
+    }
+
+    func testOpeningShowsTheListMarksNothingReadAndALinkOpensItsChat() async {
+        let list = #"{"items":[{"key":"c:ana","kind":"direct","title":"Ana","unread":2}]}"#
+        server.answer = { a in a.path.hasPrefix("/api/me") ? (200, #"{"account":{"id":"c:dev","uuid":"u1","name":"Dev"},"can":{}}"#) : a.path.hasPrefix("/api/rail") ? (200, list) : (404, "{}") }
+        _ = await Beetle.repo.load()
+        AppHooks.ready()
+        await Beetle.repo.loadRail()
+        try? await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(Beetle.nav.path, [])
+        XCTAssertEqual(Beetle.repo.items.map(\.unread), [2])
+        XCTAssertEqual(server.asked.filter { $0.path.contains("ana") && !$0.path.contains("peek=1") || $0.path.contains("/read") }.map(\.path), [], "nothing was read")
+        XCTAssertFalse(ChatWindow.Given.shared.has("c:dev c:ana"), "a window iPadOS brings back shows the chats")
+        XCTAssertTrue(ChatWindow.Given.shared.has(ChatWindow.Given.shared.add("c:dev c:ana")), "one that was asked for shows its chat")
+
+        Links.open(NamedChat("c:ana", of: owner("c:dev")).url)
+        XCTAssertEqual(Beetle.nav.path, [.chat("c:ana")])
+
+        accounts.use(owner("c:dev.acme"))
+        XCTAssertEqual(Beetle.nav.path, [])
+        accounts.use(owner("c:dev"))
+        XCTAssertEqual(Beetle.nav.path, [], "after switching: the list, and no chat")
+    }
+
     func testAMessageUnderWayGoesOutAsWhoWroteItAfterSwitching() async throws {
         server.answer = { a in a.path.contains("/chat?") ? (200, #"{"id":"m"}"#) : (404, "{}") }
         Beetle.drafts.saveOutbox("c:ana", [Outgoing(nonce: ChatModel.nonce(), text: "hello", waiting: true)])
