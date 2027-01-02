@@ -488,12 +488,15 @@ public sealed class Shell : Window
         return s;
     }
 
-    public Task<bool> Confirm(string title, string words, string yes, bool danger = false, string no = "Cancel")
+    public Task<bool> Confirm(Sure s, (string Words, Action Go)? other = null) => Confirm(s.Title, s.Text, s.Yes, s.Loses, s.No, other);
+
+    /// <param name="other">A third way, between the two: the question closes with a no, and that happens instead.</param>
+    public Task<bool> Confirm(string title, string words, string yes, bool danger = false, string no = "Cancel", (string Words, Action Go)? other = null)
     {
         var done = new TaskCompletionSource<bool>();
         ISheet s = null!;
         var go = Btn(yes, danger ? Kind.Danger : Kind.Primary, null, () => { done.TrySetResult(true); s.Close(); }).Id("confirm-yes");
-        s = Sheet(title, Col(18, words.Length == 0 ? null : Text(words, 14.5, Skin.Second), Row(8, Btn(no, Kind.Second, null, () => s.Close()), go).Right()), 400, () => done.TrySetResult(false));
+        s = Sheet(title, Col(18, words.Length == 0 ? null : Text(words, 14.5, Skin.Second), Row(8, Btn(no, Kind.Second, null, () => s.Close()).Id("confirm-no"), other is { } o ? Btn(o.Words, Kind.Second, null, () => { s.Close(); o.Go(); }).Id("confirm-other") : null, go).Right()), 400, () => done.TrySetResult(false));
         this.Later(() => go.Focus(), DispatcherPriority.Input);
         return done.Task;
     }

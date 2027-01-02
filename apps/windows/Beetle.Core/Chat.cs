@@ -638,7 +638,7 @@ public sealed class Chat
         SyncDraft();
     }
 
-    private void Full() => _hub.Say("Couldn’t save on this PC. Free up space before closing the chat.");
+    private void Full() => _hub.Say("We can’t save on this PC right now. Before you close the chat, please copy what you wrote, or make some room.");
 
     /// <summary>How long they have to have stopped typing for what they wrote to be a draft, to the list and to Beetle.</summary>
     public static TimeSpan Pause { get; set; } = TimeSpan.FromSeconds(1);

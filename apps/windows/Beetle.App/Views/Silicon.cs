@@ -105,7 +105,7 @@ public sealed class SiliconPage : Page_
             Card(Row(10, dot, Col(0, words, s.Raw["status"].Said("lastError") is { } bad && s.State != "running" ? Small(bad, Skin.Warn) : null).Grow(),
                 on ? Act("Restart", "arrow-clockwise", "restart") : null, on ? Act("Pause", "pause", "pause") : paused ? Act("Go on", "play", "resume") : Act("Start", "play", "start"), on || paused ? Act("Stop", "stop", "stop") : null).Pad(14, 10, 10, 10)),
             s.Can.Remove ? Section("Removing it") : null,
-            s.Can.Remove ? Card(ListRow($"Remove {s.Name}", s.OrgId is null ? "It’s stopped and taken out of your Home." : $"It stops, and it’s gone for everyone in {s.OrgName}.", "trash", click: Remove, danger: true).Id("silicon-remove")) : null);
+            s.Can.Remove ? Card(ListRow($"Remove {s.Name}", s.OrgId is null ? "It stops, and its memory and its files go too." : $"It stops, and it’s gone for everyone in {s.OrgName}.", "trash", click: Remove, danger: true).Id("silicon-remove")) : null);
     }
 
     private void Remove()
@@ -115,13 +115,14 @@ public sealed class SiliconPage : Page_
         var account = false;
         ISheet sheet = null!;
         var org = s.OrgId is not null;
-        var go = Btn(org ? $"Remove {s.Name}" : "Remove", Kind.Danger);
+        var sure = SureWords.RemoveSilicon(s.Name, org);
+        var go = Btn(sure.Yes, Kind.Danger);
         go.IsEnabled = false;
         typed.Changes(v => go.IsEnabled = v.Trim() == s.Id);
         go.Does(async () => { await _m.Delete(account); sheet.Close(); await Here.Repo.LoadRail(); Here.Shell.Go(""); Say.Line($"{s.Name} is gone."); });
-        sheet = Here.Shell.Sheet($"Remove {s.Name}?", Col(14, Text(org ? "It stops, and its memory, its files and every chat with it go too, for everyone who uses it. You can’t get them back." : "It’s stopped and taken out of your Home. Its conversations in Beetle go with it.", 14.5, Skin.Second),
-            Here.Repo.Me?.Dev == true ? null : ListRow($"Also delete the account {s.Id}", "Gone for good. Nobody can use this id again for a while.", null, null, Toggle(false, on => account = on, "Also delete its account")),
-            Col(5, Small($"Type {s.Id} to be sure"), typed), Row(8, Btn(org ? "Keep it" : "Cancel", Kind.Second, null, () => sheet.Close()), go).Right()), 440);
+        sheet = Here.Shell.Sheet(sure.Title, Col(14, Text(sure.Text, 14.5, Skin.Second),
+            Here.Repo.Me?.Dev == true ? null : ListRow($"Give up its id, {s.Id}, too", "Leave this off if you may want to make a silicon with this id again. It would start with an empty memory.", null, null, Toggle(false, on => account = on, "Give up its id too")),
+            Col(5, Small($"Type {s.Id} to confirm"), typed), Row(8, Btn(sure.No, Kind.Second, null, () => sheet.Close()), go).Right()), 440);
     }
 
     // ---------- apps ----------

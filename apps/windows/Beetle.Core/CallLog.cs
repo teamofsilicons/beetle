@@ -184,9 +184,9 @@ public sealed record CallRecording(string State, int? Ms = null, string? ReadyBy
     {
         "ready" => null,
         "making" => "The recording is being made. It is here in a moment.",
-        "archived" => "The recording is in Silicon Ring’s archive. Getting it back takes up to 12 hours.",
-        "restoring" => "The recording is on its way from Silicon Ring’s archive." + (When.Parse(ReadyBy) is { } t ? $" It is here by {t.ToLocalTime():ddd} {t.ToLocalTime():t}." : ""),
-        _ => "This call could not be recorded.",
+        "archived" => "It’s in the archive by now. Getting it back takes up to 12 hours.",
+        "restoring" => "It’s on its way from the archive." + (When.Parse(ReadyBy) is { } t ? $" It is here by {t.ToLocalTime():ddd} {t.ToLocalTime():t}." : ""),
+        _ => "This call wasn’t recorded. That’s on our side.",
     };
 }
 

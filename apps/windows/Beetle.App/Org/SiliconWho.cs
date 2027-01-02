@@ -145,7 +145,7 @@ public sealed class ShareBox : Border
         var asked = _m.Share["invites"].Items.Where(i => i.S("kind") != "link").ToList();
         _rest.Swap(Col(0, Section("A link anyone can use"),
             Card(link is null ? ListRow("Make a link", "Whoever has it can chat with this silicon.", "link", click: () => _ = _m.ShareLink())
-                : Row(8, new Selectable { Text = link, FontFamily = Skin.Font, FontSize = 13.5, Foreground = Skin.Second, TextWrapping = TextWrapping.Wrap }.Grow(), Btn("Copy", Kind.Second, "copy", () => { if (Pasteboard.Put(link)) Say.Line("Copied."); }), Btn("New link", Kind.Quiet, null, () => Here.Do(async () => { if (await Here.Shell.Confirm("Make a new link?", "The old one stops working.", "Make a new link")) await _m.ShareLink(true); }))).Pad(14, 9, 9, 9)),
+                : Row(8, new Selectable { Text = link, FontFamily = Skin.Font, FontSize = 13.5, Foreground = Skin.Second, TextWrapping = TextWrapping.Wrap }.Grow(), Btn("Copy", Kind.Second, "copy", () => { if (Pasteboard.Put(link)) Say.Line("Copied."); }), Btn("New link", Kind.Quiet, null, () => Here.Do(async () => { if (await Here.Shell.Confirm(SureWords.NewLink)) await _m.ShareLink(true); }))).Pad(14, 9, 9, 9)),
             guests.Count + asked.Count == 0 ? null : Section("Shared with"),
             guests.Count + asked.Count == 0 ? null : Card([
                 .. guests.Select(g => (UIElement)ListRow(g.Said("name") ?? g.S("id"), g.S("id"), null, new Avatar(new Who(g), 32), IconBtn("x", "Stop sharing", () => Here.Do(async () => { if (await Here.Shell.Confirm($"Stop sharing with {g.Said("name") ?? g.S("id")}?", "Their chat with it closes.", "Stop sharing", true)) await _m.Unshare(g.S("id"), false); }), 28, Skin.Soft))),

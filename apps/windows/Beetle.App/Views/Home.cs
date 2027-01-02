@@ -39,6 +39,8 @@ public sealed class HomePage : Page_
         Body.Child = c;
     }
 
+    /// <summary>The organization whose Home it is, or null for their own.</summary>
+    internal static string? Whose => Here.Repo.Space.IsOrg ? Here.Repo.Space.Name : null;
     private bool _routing;
     private string? _kind;
     private bool May => _m.View?.Configure != false;
@@ -53,7 +55,7 @@ public sealed class HomePage : Page_
             Item("Rename", "pencil-simple", () => Here.Do(async () => { if (await Here.Shell.AskFor("Rename this account", "Name", a.Name, "Save") is { } n) await _m.Rename(a, n); })),
             Item("Check that it works", "pulse", () => Here.Do(async () => { Say.Line($"Asking {a.Name}…"); var (_, words) = await _m.Try(a); Say.Line(words); })),
             Item("Sign in again", "arrow-clockwise", () => ConnectSheet.Open(p, a.Id, () => _ = _m.Load(true))), new Separator(),
-            Item("Remove", "trash", () => Here.Do(async () => { if (await Here.Shell.Confirm($"Remove {a.Name}?", "Your silicons stop using it. The account itself stays as it is.", "Remove", true)) await _m.Remove(a); }), true)).Open(more), 32, Skin.Second);
+            Item("Remove", "trash", () => Here.Do(async () => { if (await Here.Shell.Confirm(SureWords.RemoveAccount(a.Name, _m.View?.Providers.Sum(x => x.Accounts.Count) == 1, Whose))) await _m.Remove(a); }), true)).Open(more), 32, Skin.Second);
         var body = Col(9, Row(8, Col(1, Text(a.Name, 15, null, FontWeights.Medium), a.Plan is { } plan ? Small(plan) : null).Grow(), a.Connected ? null : Badge("Signed out", Skin.Bad, Skin.BadSoft), May ? more : null));
         if (!a.Connected && !May) return body.Pad(14, 11, 10, 14);
         if (!a.Connected) body.Children.Add(Btn("Sign in again", Kind.Primary, null, () => ConnectSheet.Open(p, a.Id, () => _ = _m.Load(true))).Left());
@@ -147,7 +149,7 @@ public static class ConnectSheet
             return;
         }
         var c = new Connecting(Here.Api, p, account, way);
-        var (box, off) = Steps(c, () => { s.Close(); Say.Line($"{p.Name} is connected."); done(); }, () => { s.Close(); Open(p, account, done, way); });
+        var (box, off) = Steps(c, () => { s.Close(); Say.Line(SureWords.Connected(p.Name, HomePage.Whose)); done(); }, () => { s.Close(); Open(p, account, done, way); });
         s = Here.Shell.Sheet($"Connect {p.Name}", box, 460, () => { off(); if (!c.Over) _ = c.Cancel(); });
         _ = c.Start();
     }
@@ -166,7 +168,7 @@ public static class ConnectSheet
         void Draw()
         {
             if (c.Connected is not null) { done(); return; }
-            if (c.Problem is { } bad) { drawn = null; box.Child = Col(14, Text(bad, 14.5, Skin.Bad), Btn("Start again", Kind.Primary, null, again).Left()); return; }
+            if (c.Problem is { } bad) { drawn = null; box.Child = Col(14, Text(bad, 14.5, Skin.Bad), Btn("Try again", Kind.Primary, null, again).Left()); return; }
             if (c.Step is not { } st) return;
             ((TextBlock)wait.Children[1]).Text = c.Interrupted ? "Connection interrupted. Trying again…" : "Waiting for you there…";
             if (c.Note is { } note) Say.Line(note);
@@ -176,7 +178,7 @@ public static class ConnectSheet
             var now = st.Id + (back ? "back" : st.Kind);
             if (drawn == now) return;
             drawn = now;
-            var safe = Small($"You sign in on {p.Name}’s own page. Beetle never sees your password.");
+            var safe = Small(SureWords.BeforeSignIn(p.Name, HomePage.Whose));
             var go = Btn($"Open {p.Name}", Kind.Primary, "arrow-square-out", () => Web.Open(st.Url)).Left().Id("connect-open");
             switch (st.Kind)
             {
@@ -207,7 +209,7 @@ public static class ConnectSheet
                         else { var b = new Box { Hint = f.Placeholder }; get[f.Name] = () => b.Text; field = b.Called(label); }
                         rows.Add(Col(5, Small(label), field.Id("field:" + f.Name)));
                     }
-                    rows.Add(Small("Kept in your Home, used only by your silicons."));
+                    rows.Add(Small(SureWords.WithKey(p.Name, HomePage.Whose)));
                     rows.Add(Btn("Connect", Kind.Primary).Does(async () =>
                     {
                         if (st.Fields.Any(f => f.Required && get[f.Name]().IsBlank())) { Say.Line("Fill the field in first."); return; }

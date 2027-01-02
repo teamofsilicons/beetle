@@ -17,7 +17,7 @@ public sealed class SignInPage : Grid
     }
 
     /// <summary>The only account there was has ended, and why.</summary>
-    internal void Say_(Gone g) => Show(g.Why switch { "ended" or "signed_out" => "You were signed out.", _ => string.Join(". ", AccountMenu.Over(g).Title, AccountMenu.Over(g).Words.Split(". ")[0].TrimEnd('.') + ".") });
+    internal void Say_(Gone g) => Show(g.Why switch { "ended" or "signed_out" => "You’ve been signed out. Sign in again and you’re back where you were.", _ => string.Join(". ", AccountMenu.Over(g).Title, AccountMenu.Over(g).Words.Split(". ")[0].TrimEnd('.') + ".") });
 
     internal void Show(string? problem = null, bool waiting = false, bool finishing = false)
     {

@@ -28,10 +28,10 @@ public static class Parts
 
     public static string About(string part) => part switch
     {
-        Terminal => "Run commands and programs on this PC", Files => "Read and write files on this PC", Control => "See and use other apps for you",
-        Screen => "Take a picture of your screen", Clipboard => "What you copied, and copying for you", Automation => "Run PowerShell scripts that reach into other apps",
-        Apps => "Which apps you have, not what is in them", "notify" => "Notify you and ask you things", "triggers" => "Rules that fire at a time or when something changes here",
-        "wifi" => "The Wi-Fi network this PC is on", "widgets" => "Widgets you keep on your desktop", "location" => "Where this PC is", _ => "",
+        Terminal => "It can run commands on this PC, as if you typed them.", Files => "It can read and change files on this PC.", Control => "It can see other apps and use them for you.",
+        Screen => "It can take a picture of everything on your screen.", Clipboard => "It can see what you copied last, and copy something for you.", Automation => "It can run PowerShell scripts that reach into other apps.",
+        Apps => "It can see which apps you have, not what’s in them.", "notify" => "It can notify you and ask you things.", "triggers" => "It can remind you, or be told, at a time or when something changes here.",
+        "wifi" => "It can see which Wi-Fi this PC is on.", "widgets" => "It can put widgets on your desktop.", "location" => "It can see where this PC is.", _ => "",
     };
 
     public static bool HasFolders(string part) => part is Terminal or Files;

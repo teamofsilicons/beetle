@@ -261,7 +261,7 @@ public static class SettingsThings
         yield return new("Keep my phone quiet while I’m at a computer", "notifications", "", "quiet phone mobile", "phone");
         yield return new("Ring on this PC", "calls", "", "ringtone sound incoming call", "rings");
         yield return new("Camera and microphone", "calls", "", "permission video webcam sound", "camera");
-        yield return new("Calls are recorded and transcribed", "calls", "", "consent transcript record notice", "recording");
+        yield return new("Calls are recorded and written down", "calls", "", "consent transcript transcribed record notice", "recording");
         yield return new("Pictures and files on this PC", "storage", "", "space cache disk free up clear", "kept");
         yield return new("Save a chat as a file", "storage", "Every message in it, to read or to keep", "export download backup transcript history text json", "save");
         yield return new("AI accounts", "home", "What your silicons think with", "claude chatgpt openai anthropic connect sign in subscription api key");

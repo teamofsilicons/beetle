@@ -318,7 +318,7 @@ public sealed partial class ChatView : Grid, IThread
 
     private async void Delete(List<string> ids)
     {
-        if (ids.Count == 0 || !await Here.Shell.Confirm(ids.Count == 1 ? "Delete this message?" : $"Delete {ids.Count} messages?", "It is deleted for everyone in this chat.", "Delete", true)) return;
+        if (ids.Count == 0 || !await Here.Shell.Confirm(SureWords.Delete(ids.Count, Chat.Key.StartsWith("s:", StringComparison.Ordinal) ? Chat.Title : null, Chat.Blocked is null && Chat.Entries.Where(e => ids.Contains(e.Id)).All(e => e.Mine)))) return;
         Select(false);
         await Chat.Remove(ids);
     }

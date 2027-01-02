@@ -171,15 +171,16 @@ public static class ChatSize
 public static class FootSay
 {
     /// <summary>What stands in the way of their silicons thinking, in a few words.</summary>
-    public static string? Trouble(HomeView? home, bool member) =>
-        !member || home is null || home is { Ready: true, Live: true } ? null : !home.Live ? "Home is offline" : home.Providers.Any(p => p.Accounts.Count > 0) ? "Home is signed out" : "Set up your Home";
+    /// <param name="org">It is an organization’s Home: its accounts are nobody’s own.</param>
+    public static string? Trouble(HomeView? home, bool member, bool org = false) =>
+        !member || home is null || home is { Ready: true, Live: true } ? null : !home.Live ? "Home is offline" : home.Providers.Any(p => p.Accounts.Count > 0) ? org ? "An AI account needs a new sign-in" : "Sign in to your AI account" : "Set up your Home";
 
     /// <summary>The Home of an organization in two lines: what stands in its way or what it thinks with, and the limit that is nearest its end.</summary>
     public static (string Title, string About) InShort(HomeView? home)
     {
         var made = home?.Providers.SelectMany(p => p.Accounts).Where(a => a.Connected).ToList() ?? [];
         var low = home?.Usage != false ? made.Select(a => (A: a, M: a.Meters.Where(m => m.LeftPercent is not null).MinBy(m => m.LeftPercent))).Where(x => x.M is not null).OrderBy(x => x.M!.LeftPercent).FirstOrDefault() : default;
-        return (Trouble(home, true) ?? (home is null ? "Looking at the Home…" : made.Count == 0 ? "No model account yet" : $"{Words.Count(made.Count, "model account")} connected"),
+        return (Trouble(home, true, true) ?? (home is null ? "Looking at the Home…" : made.Count == 0 ? "No model account yet" : $"{Words.Count(made.Count, "model account")} connected"),
             low.M is { } m ? $"{low.A.Name}: {m.LeftPercent}% left of its {(m.Label.OrNull() ?? "limit").ToLowerInvariant()}" : "The model accounts its silicons think with.");
     }
 

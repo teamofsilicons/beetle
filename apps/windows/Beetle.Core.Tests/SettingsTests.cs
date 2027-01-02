@@ -92,7 +92,7 @@ public class SettingsTests
         Assert.Null(FootSay.Trouble(Home(false, true, 0), false));
         Assert.Equal("Home is offline", FootSay.Trouble(Home(true, false, 1), true));
         Assert.Equal("Set up your Home", FootSay.Trouble(Home(false, true, 0), true));
-        Assert.Equal("Home is signed out", FootSay.Trouble(Home(false, true, 1), true));
+        Assert.Equal("Sign in to your AI account", FootSay.Trouble(Home(false, true, 1), true));
         // A Beetle from before this says nothing of it.
         Assert.Null(FootSay.Trouble(new HomeView(J.Parse("""{"ready":true,"providers":[]}""")!), true));
     }

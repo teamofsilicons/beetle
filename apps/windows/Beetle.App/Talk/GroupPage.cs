@@ -84,7 +84,7 @@ public sealed class GroupPage : Border
     }
     private void Do(Func<Task<J>> what, string? ok = null) => Here.Do(() => Change(what(), ok));
 
-    private async Task Ask(string title, string words, string yes, Func<Task> go, bool danger = true) { if (await Here.Shell.Confirm(title, words, yes, danger)) await go(); }
+    private async Task Ask(Sure sure, Func<Task> go) { if (await Here.Shell.Confirm(sure)) await go(); }
 
     private async Task Relink(Task<J> what, string? ok = null)
     {
@@ -209,12 +209,12 @@ public sealed class GroupPage : Border
         var menu = w.Me && !(turns && w.Owner) ? null : Menu(
             w.Me ? null : Item(w.IsSilicon ? "About this silicon" : "About this person", "user-circle", () => PersonCard.Open(w)),
             !turns ? null : w.Owner ? Item("No longer an owner", "crown", () => Do(() => Here.Api.Delete($"{At}/owners/{w.Id.Enc()}"), $"{w.Label} is no longer an owner")) : Item("Make an owner", "crown", () => Do(() => Here.Api.Put($"{At}/owners/{w.Id.Enc()}", J.Obj()), $"{w.Label} is an owner now")),
-            w.Me || !i.MayTakeOut() ? null : Item("Take out of the group", "user-minus", () => Here.Do(() => Ask($"Take {w.Label} out?", $"{w.Label} won’t see this group any more. What they sent stays.", "Take out", () => Change(Here.Api.Delete($"{At}/members/{w.Id.Enc()}")))), true));
+            w.Me || !i.MayTakeOut() ? null : Item("Take out of the group", "user-minus", () => Here.Do(() => Ask(SureWords.TakeOut(w.Label), () => Change(Here.Api.Delete($"{At}/members/{w.Id.Enc()}")))), true));
         return Line(w, doing.OrNull() ?? w.Id, doing.Length > 0 ? Skin.Good : Skin.Soft, w.Owner ? Badge("Owner", Skin.AccentStrong, Skin.AccentSoft) : null, menu);
     }
 
     private FrameworkElement Guest(GroupGuest g, ChatInfo i) => Line(g.Who, g.By is { } by ? $"Invited by {by}" : g.Who.Id, Skin.Soft, Badge("Invited", Skin.Warn, Skin.WarnSoft),
-        i.MayInvite() || i.MayTakeOut() ? Menu(Item("Withdraw invitation", "x", () => Here.Do(() => Ask($"Withdraw {g.Who.Label}’s invitation?", "They can be asked again.", "Withdraw", () => Change(Here.Api.Delete($"{At}/members/{g.Who.Id.Enc()}")))), true)) : null, 0.7);
+        i.MayInvite() || i.MayTakeOut() ? Menu(Item("Take back the invitation", "x", () => Here.Do(() => Ask(SureWords.TakeBack(g.Who.Label), () => Change(Here.Api.Delete($"{At}/members/{g.Who.Id.Enc()}")))), true)) : null, 0.7);
 
     private void AddPeople()
     {
@@ -260,7 +260,7 @@ public sealed class GroupPage : Border
         }
         var dots = IconBtn("dots-three", "More about the link", null, 32, Skin.Soft);
         dots.Click += (_, _) => Menu(
-            Item("Make a new link", "arrows-clockwise", () => Here.Do(() => Ask("Make a new link?", "The old one stops working.", "Make a new link", () => Relink(Here.Api.Post($"{At}/link", J.Obj(("renew", true))), "New link made"), false))),
+            Item("Make a new link", "arrows-clockwise", () => Here.Do(() => Ask(SureWords.NewLink, () => Relink(Here.Api.Post($"{At}/link", J.Obj(("renew", true))), "New link made")))),
             Item("Turn off", "x", () => Here.Do(() => Relink(Here.Api.Delete($"{At}/link"), "The link is off")), true)).Open(dots);
         var shown = Text(l[(l.IndexOf("://", StringComparison.Ordinal) + 3)..], 12.5, null, null, false).With(t => { t.FontFamily = Skin.Mono; t.ToolTip = l; });
         _linkAt.Child = Col(0, Section("Group link"), Card(
@@ -299,7 +299,7 @@ public sealed class GroupPage : Border
         {
             col.Children.Add(Section("Look"));
             col.Children.Add(Card(ListRow("Clear what was added", "Buttons, panels and colours silicons made here, for everyone.", "eraser", null, Tiny(""), () => Here.Do(() =>
-                Ask("Clear what was added?", "This chat goes back to its plain look, for everyone here. Silicons can add things again.", "Clear", async () => { await Here.Api.Delete($"{At}/custom"); await C.Interface.Load(); })))));
+                Ask(new("Clear what was added?", "This chat goes back to its plain look, for everyone here. Silicons can add things again.", "Clear"), async () => { await Here.Api.Delete($"{At}/custom"); await C.Interface.Load(); })))));
         }
         if (i.MayManage() && i.More.Rules is { } rules)
         {
@@ -315,8 +315,8 @@ public sealed class GroupPage : Border
                 Here.Shell.LeaveChat(item.Key);
                 Say.Line($"“{item.Title}” is hidden.", "Undo", () => _ = Here.Repo.Hide(item, false));
             }),
-            i.MayLeave() ? ListRow("Leave group", null, "sign-out", null, Tiny(""), () => { if (may?.Heir == true) Heir(i); else Here.Do(() => Ask($"Leave {i.Title}?", "Someone in the group can invite you back.", "Leave", () => Leave(null))); }, true) : null,
-            ends ? ListRow("Delete group", null, "trash", null, Tiny(""), () => Here.Do(() => Ask($"Delete {i.Title}?", "Everyone is taken out, and nobody can read it any more. This can’t be undone.", "Delete", () => Change(Here.Api.Delete(At)))), true) : null).Pad(0, 22, 0, 0));
+            i.MayLeave() ? ListRow("Leave group", null, "sign-out", null, Tiny(""), () => { if (may?.Heir == true) Heir(i); else Here.Do(() => Ask(SureWords.LeaveGroup(i.Title), () => Leave(null))); }, true) : null,
+            ends ? ListRow("Delete group", null, "trash", null, Tiny(""), () => Here.Do(() => Ask(SureWords.DeleteGroup(i.Title), () => Change(Here.Api.Delete(At)))), true) : null).Pad(0, 22, 0, 0));
         if (ReportSheet.Can && C.Cid is { } cid) col.Children.Add(Card(ListRow("Report", null, "flag", click: () => ReportSheet.Open(About.Group(cid))).Id("report")).Pad(0, 18, 0, 0));
         _rest.Swap(col);
     }
@@ -341,7 +341,7 @@ public sealed class GroupPage : Border
             foreach (var w in others) list.Children.Add(Tap(Row(11, new Avatar(w, 34), Col(0, Text(w.Label, 14.5, null, FontWeights.Medium, false), Tiny(w.Id)).Grow(), Icon(w.Id == next ? "check-circle" : "circle", 20, w.Id == next ? Skin.Accent : Skin.LineStrong, w.Id == next)).Pad(8, 6), () => { next = w.Id; Show(); }).Called(w.Label));
         }
         Show();
-        s = Here.Shell.Sheet($"Leave {i.Title}?", Col(14, Text("You are its only owner. Choose who owns it next.", 14.5, Skin.Second), Scroll(list).With(x => x.MaxHeight = 300),
-            Row(8, Btn("Cancel", Kind.Second, null, () => s.Close()), Btn("Leave", Kind.Danger).Does(async () => { if (next is null) return; await Leave(next); s.Close(); })).Right()), 400);
+        s = Here.Shell.Sheet($"Leave {i.Title}?", Col(14, Text(SureWords.OnlyOwner, 14.5, Skin.Second), Scroll(list).With(x => x.MaxHeight = 300),
+            Row(8, Btn("Stay", Kind.Second, null, () => s.Close()), Btn("Hand on and leave", Kind.Danger).Does(async () => { if (next is null) return; await Leave(next); s.Close(); })).Right()), 400);
     }
 }

@@ -330,9 +330,9 @@ public class VideoTests
         var all = (FrameworkElement)w.Content;
         double Foot(FrameworkElement e) => e.TransformToAncestor(all).Transform(new(0, e.ActualHeight)).Y;
         var says = Make.Under(w).OfType<TextBlock>().Where(t => t.IsVisible).ToList();
-        Assert.Equal(changed ? "This has changed: silicons can now see video and shared screens on calls." : null, Find<TextBlock>(w, "notice-changed")?.Text);
-        Assert.Single(says, t => t.Text == "Silicon Ring records and transcribes every call. Everyone on it can play it back and read the transcript. Video is not recorded.");
-        var last = Assert.Single(says, t => t.Text == "Deepgram transcribes what is said. When a silicon is on the call, OpenAI hears it, and sees your video while your camera is on, or the screen you share.");
+        Assert.Equal(changed ? CallNotice.Changed : null, Find<TextBlock>(w, "notice-changed")?.Text);
+        Assert.Single(says, t => t.Text == CallNotice.Recorded);
+        var last = Assert.Single(says, t => t.Text == CallNotice.Heard);
         var (agree, not) = (Find<ButtonBase>(w, "call-agree")!, Find<ButtonBase>(w, "call-not-now")!);
         Assert.True(Foot(last) <= Foot(agree) - agree.ActualHeight && Foot(agree) < Foot(not) - not.ActualHeight && Foot(not) <= all.ActualHeight - 17, $"The text ends at {Foot(last)}, the buttons at {Foot(agree)} and {Foot(not)}, of {all.ActualHeight}.");
     }

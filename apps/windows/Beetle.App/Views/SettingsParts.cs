@@ -140,7 +140,7 @@ public sealed class CallsPart : RowsPart
                 Section("Camera and microphone"),
                 Mark("camera", Card(Sense("Microphone", "microphone", "microphone", "ms-settings:privacy-microphone"), Sense("Camera", "video-camera", "webcam", "ms-settings:privacy-webcam"))),
                 Section("Recording"),
-                Card(Mark("recording", ListRow("Calls are recorded and transcribed", agreed ? "You said yes to this, and to silicons seeing your video while your camera is on." : "Beetle tells you all of it before your next call, and asks.", null, null,
+                Card(Mark("recording", ListRow("Calls are recorded and written down", agreed ? "You said yes to this, and to silicons seeing your camera or your screen while you share them." : "Beetle tells you all of it before your next call, and asks.", null, null,
                     agreed || calls.Notice.Before ? Btn("Ask me again", Kind.Second, null, () => { calls.Notice.AskAgain(); Say.Line("Beetle asks you again before your next call."); Draw(); }).Id("ask-recording") : null))));
         }
         Draw();
@@ -341,7 +341,7 @@ public sealed class DevicesPart : RowsPart
                 pick.IsEnabled = s["access"][part].Text != "no" && !(there && now == "deny");
                 return (UIElement)ListRow(who.Label, null, null, new Avatar(who, 28), pick.Called($"{who.Label}, {cap.S("label")}"));
             })]));
-            c.Children.Add(Under_(there ? $"{cap.S("about").TrimEnd('.')}. You allow this on {name} itself; here you can deny it." : cap.S("about")));
+            c.Children.Add(Under_(there ? $"{cap.S("about").TrimEnd('.')}. You can only allow this on {name} itself, so nobody else can do it from far away. Here you can deny it." : cap.S("about")));
         }
         return c;
     }

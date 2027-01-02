@@ -222,7 +222,7 @@ public sealed class CallWindow : Window
     private static async void Shares(Press by)
     {
         var all = await Here.Calls.AllScreens();
-        Menu([new MenuItem { Header = "Everyone on the call sees all of it.", IsEnabled = false }, .. all.Select(s => (object)Item(s.Name, "monitor", () => Here.Calls.Share(s.Id)).Id("share-screen"))]).Open(by, true);
+        Menu([new MenuItem { Header = "Everyone on the call sees what’s on your screen, notifications too.", IsEnabled = false }, .. all.Select(s => (object)Item(s.Name, "monitor", () => Here.Calls.Share(s.Id)).Id("share-screen"))]).Open(by, true);
     }
 
     // ---------- adding people ----------
@@ -364,9 +364,9 @@ public sealed class CallWindow : Window
         if (c.Waiting is not null)
         {
             TextBlock Says(string words, Brush ink) => Text(words, 14, ink).With(t => t.TextAlignment = TextAlignment.Center);
-            _card.Child = Col(14, Icon("record", 34, Skin.Bad).Middle(), Title("Calls are recorded").Middle(),
+            _card.Child = Col(14, Icon("record", 34, Skin.Bad).Middle(), Title(c.Notice.Before ? "Before your next call" : "Before your first call").Middle(),
                 Col(9, c.Notice.Before ? Says(CallNotice.Changed, Skin.Ink).Id("notice-changed") : null, Says(CallNotice.Recorded, Skin.Second), Says(CallNotice.Heard, Skin.Second)),
-                new Border().Grow(), Btn("Agree and go on", Kind.Primary, null, c.Agree).With(b => b.MinHeight = 40).Id("call-agree"), Btn("Not now", Kind.Quiet, null, c.NotNow).Id("call-not-now"));
+                new Border().Grow(), Btn(c.Answers ? "Agree and answer" : "Agree and call", Kind.Primary, null, c.Agree).With(b => b.MinHeight = 40).Id("call-agree"), Btn("Not now", Kind.Quiet, null, c.NotNow).Id("call-not-now"));
             return;
         }
         if (c.ToShow.LastOrDefault() is { } r)

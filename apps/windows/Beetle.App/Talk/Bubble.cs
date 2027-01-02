@@ -258,7 +258,7 @@ public static class Lines
         Row(7, Icon(s.Status switch { "done" or "ok" or "completed" => "check", "failed" or "error" => "warning", _ => "circle-notch" }, 12, Skin.Faint), Small(s.Label.OrNull() ?? s.Kind, Skin.Second, false)),
         s.Detail.IsBlank() || s.Kind == "think" ? null : Text(s.Detail.Length > 400 ? s.Detail[..400] + "…" : s.Detail, 12, Skin.Soft).With(t => { t.FontFamily = Skin.Mono; t.Margin = new(19, 0, 0, 0); t.MaxHeight = 66; })))]).Pad(12, 2, 0, 4);
 
-    public static FrameworkElement Stuck(Blocked b, Action fix) => Row(6, Icon("warning", 14, Skin.Soft), Small(b.Words()), b.Button is { } w ? Btn(w, Kind.Quiet, null, fix).With(x => { x.MinHeight = 26; x.Padding = new(8, 0, 8, 0); }) : null).Left().Pad(6, 8, 0, 2);
+    public static FrameworkElement Stuck(Blocked b, string silicon, Action fix) => Row(6, Icon("warning", 14, Skin.Soft), Small(b.Words(silicon, Here.Repo.Space.IsOrg)).AtMost(520), b.Button is { } w ? Btn(w, Kind.Quiet, null, fix).With(x => { x.MinHeight = 26; x.Padding = new(8, 0, 8, 0); }) : null).Left().Pad(6, 8, 0, 2);
 
     /// <summary>A silicon working on a reply: its words as they come, or what it is doing now.</summary>
     public static FrameworkElement Live(Core.Chat chat, Live live)
@@ -291,8 +291,9 @@ public static class Lines
         foreach (var a in o.Attachments) body.Children.Add(Media.Of(a, true, wide, a.Local is { } l ? chat.Uploads.GetValueOrDefault(l) : null, !o.Failed && !o.Waiting).Right());
         if (!o.Text.IsBlank()) body.Children.Add((Ui.Emoji.Only(o.Text) ? Ui.Emoji.Line(o.Text.Trim(), 36) : (FrameworkElement)Bubble.Said(chat, o.Text, false, true, null, true)).Right());
         UIElement Act(string w, Brush ink, Action go) => Tap(Text(w, 11.5, ink, FontWeights.SemiBold), go, 5, new(4, 1, 4, 1));
-        var foot = o.Failed ? Row(3, Icon("warning-circle", 12, Skin.Bad), Tiny("Not delivered", Skin.Bad), Act("Retry", Skin.Accent, () => chat.Retry(o.Nonce)), Act("Delete", Skin.Soft, () => chat.Discard(o.Nonce)))
-            : o.Waiting ? Row(3, Icon("clock", 12, Skin.Faint), Tiny("Sends when you’re online"), Act("Delete", Skin.Soft, () => chat.Discard(o.Nonce))) : Row(3, Icon("clock", 12, Skin.Faint).Tip("Sending"));
+        async void Drop() { if (await Here.Shell.Confirm(SureWords.DeleteUnsent)) chat.Discard(o.Nonce); }
+        var foot = o.Failed ? Row(3, Icon("warning-circle", 12, Skin.Bad), Tiny(SureWords.NotSent, Skin.Bad).Tip(SureWords.NotSentLong), Act("Try again", Skin.Accent, () => chat.Retry(o.Nonce)), Act("Delete", Skin.Soft, Drop))
+            : o.Waiting ? Row(3, Icon("clock", 12, Skin.Faint), Tiny("Sends when you’re online"), Act("Delete", Skin.Soft, Drop)) : Row(3, Icon("clock", 12, Skin.Faint).Tip("Sending"));
         return Col(2, body, foot.Right().Pad(0, 0, 5, 0)).Pad(0, 7, 0, 0);
     }
 }

@@ -108,7 +108,7 @@ public sealed class Thread_ : Grid
         Outgoing o => Lines.Going(_chat, o, Wide),
         Live l => Lines.Live(_chat, l),
         FailedTurn x => Lines.Failed(_chat, x),
-        Blocked b => Lines.Stuck(b, () => Here.Shell.Go("home")),
+        Blocked b => Lines.Stuck(b, _chat.Title, () => Here.Shell.Go("home")),
         IReadOnlyList<string> n => Lines.Typing(n),
         _ => new Border(),
     };

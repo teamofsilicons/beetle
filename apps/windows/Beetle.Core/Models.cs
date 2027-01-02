@@ -372,19 +372,24 @@ public sealed record Blocked(string Reason, List<string> Providers, string? Rese
 {
     public Blocked(J j) : this(j.So("reason") ?? "signed_out", j.Strings("providers").Where(p => !p.IsBlank()).ToList(), j.Said("resets"), j.B("canFix"), j.Said("custodian")) { }
 
-    public string Words(DateTimeOffset? now = null)
+    /// <param name="silicon">Its name.</param>
+    /// <param name="shared">It thinks with an organization's accounts, which are nobody's own.</param>
+    public string Words(string silicon, bool shared = false, DateTimeOffset? now = null)
     {
-        var who = Providers.Count == 0 ? "its provider" : Core.Words.Listed(Providers);
+        var who = Providers.Count == 0 ? "its AI account" : Core.Words.Listed(Providers);
         var many = Providers.Count > 1;
+        // Providers sign people out after a while: it is normal, and nobody's mistake.
+        var accounts = Providers.Count == 0 ? "AI account" : $"{who} {(many ? "accounts" : "account")}";
         if (Reason != "limit")
-            return $"Can’t answer: {who} {(many ? "are" : "is")} signed out.{(!CanFix && Custodian is not null ? $" Ask {Custodian} to sign it in again." : "")}";
-        var back = "";
+            return $"{silicon} can’t answer right now: " + (CanFix ? $"{who} {(many ? "want" : "wants")} you to sign in again. Once you have, write to {silicon} again."
+                : $"its {accounts} {(many ? "need" : "needs")} a new sign-in.{(Custodian is null ? "" : $" {Custodian} can do that.")}");
+        var (back, it) = ("", many ? "They’re" : "It’s");
         if (When.Parse(Resets) is { } t)
-            back = t.ToLocalTime().Date == (now ?? DateTimeOffset.Now).ToLocalTime().Date ? $" Back at {When.Clock(Resets)}." : $" Back on {t.ToLocalTime():ddd d MMM} at {When.Clock(Resets)}.";
-        return $"Can’t answer: {who} {(many ? "have reached their limits" : "has reached its limit")}.{back}";
+            back = t.ToLocalTime().Date == (now ?? DateTimeOffset.Now).ToLocalTime().Date ? $" {it} back at {When.Clock(Resets)}." : $" {it} back on {t.ToLocalTime():ddd d MMM} at {When.Clock(Resets)}.";
+        return $"{silicon} can’t answer right now: {(CanFix && !shared ? "your" : "its")} {accounts} {(many ? "have reached their limits" : "has reached its limit")}.{back}";
     }
 
-    public string? Button => !CanFix ? null : Reason == "limit" ? "Add an account" : "Sign in";
+    public string? Button => !CanFix ? null : Reason == "limit" ? "Use another account" : "Sign in";
 }
 
 public sealed record History(List<Entry> Entries, Live? Live, Blocked? Blocked, string? Older)

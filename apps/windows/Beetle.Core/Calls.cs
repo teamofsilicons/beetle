@@ -467,17 +467,19 @@ public sealed class Calls
         _invitation = r.Invitation;
         Begin(new CallNow(null, r.From.Label, r.From, r.Group) { By = by, Incoming = true, RingId = ringid, Phase = CallPhase.Joining, Words = "Joining…" },
             () => by.Api.Post($"/api/calls/{ringid.Enc()}/answer", Me(by, ("invitation", r.Invitation))), video);
-    });
+    }, answers: true);
 
     // ---------- the notice ----------
 
-    private void Agreed(Hub by, Action<Hub> then)
+    private void Agreed(Hub by, Action<Hub> then, bool answers = false)
     {
         if (Agreed(by)) { then(by); return; }
-        (Waiting, _waits) = (() => then(by), by);
+        (Waiting, _waits, Answers) = (() => then(by), by, answers);
         Changed?.Invoke();
     }
 
+    /// <summary>The notice is up because they picked up, and the call rings on meanwhile.</summary>
+    public bool Answers { get; private set; }
     public void Agree() { if (Waiting is not { } then) return; Notice.Agree(); (Waiting, _waits) = (null, null); Changed?.Invoke(); then(); }
     public void NotNow() { (Waiting, _waits) = (null, null); Changed?.Invoke(); }
 
@@ -815,7 +817,7 @@ public sealed class Calls
         return c.EndReason switch
         {
             "cancelled" => "Call cancelled", "declined" => "Declined", "missed" => "No answer", "busy" => "Busy",
-            "failed" => "The call failed", "server_restart" => "The call was cut off", _ => "Call ended",
+            "failed" => "The call didn’t go through. Please try again.", "server_restart" => "The call was cut off on our side. Please call again.", _ => "Call ended",
         };
     }
 

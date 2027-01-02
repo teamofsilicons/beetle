@@ -23,13 +23,13 @@ public sealed class ApiError(int status, string code, string message, string? hi
     public bool NotThere => Status == 404 && Code is "http_404" or "not_found" && Body["error"].Said("hint") is null;
     public string Saying => Hint.IsBlank() ? Message : $"{Message} {Hint}";
 
-    public static ApiError Unreachable() => new(0, "offline", "Can’t reach Beetle right now.", "Check your connection.");
+    public static ApiError Unreachable() => new(0, "offline", "We can’t reach Beetle.", "Is your internet on?");
 }
 
 public static class Saying
 {
     /// <summary>What to tell the carbon about any failure.</summary>
-    public static string Of(Exception e) => e is ApiError a ? a.Saying : "Something went wrong. Try again.";
+    public static string Of(Exception e) => e is ApiError a ? a.Saying : SureWords.OurSide;
 }
 
 /// <summary>
@@ -150,7 +150,7 @@ public sealed class Api : IDisposable
         if (status == 401) Ended(req);
         var err = json?["error"] ?? J.Null;
         if (status == 403) Refuses(req, err);
-        throw new ApiError(status, err.Said("code") ?? $"http_{status}", err.Said("message") ?? $"Beetle answered {status}.", err.So("hint"), json);
+        throw new ApiError(status, err.Said("code") ?? $"http_{status}", err.Said("message") ?? SureWords.Status(status), err.So("hint"), json);
     }
 
     /// <summary>Sends a file as the body itself, as Beetle's upload routes take it. <paramref name="sent"/> hears how many bytes have left.</summary>

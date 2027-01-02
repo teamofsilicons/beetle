@@ -6,14 +6,13 @@ public static class SettingsPage
     public static async void SignOut()
     {
         var (hub, several) = (Here.Hub, Here.Accounts.Several);
-        if (!await Here.Shell.Confirm(several ? $"Sign out of {(hub.Repo.Space.IsOrg ? hub.Repo.Space.Name : "your individual account")}?" : "Sign out?",
-            $"Messages you haven’t sent and drafts {(several ? "of this account " : "")}on this PC go. What silicons {(several ? "of it " : "")}may do here ends.{(several ? " Your other accounts stay." : "")}", "Sign out", true)) return;
+        if (!await Here.Shell.Confirm(SureWords.SignOut(SureWords.Leaves(hub, Here.Pcs.Of(hub)), hub.Repo.Space.IsOrg ? hub.Repo.Space.Name : null, several))) return;
         await Here.Accounts.SignOut(hub);
     }
 
     public static async void SignOutAll()
     {
-        if (!await Here.Shell.Confirm("Sign out of all accounts?", "Messages you haven’t sent and drafts on this PC go, in every account. What silicons may do here ends.", "Sign out of all", true)) return;
+        if (!await Here.Shell.Confirm(SureWords.SignOutAll(Here.Accounts.All.Aggregate(default(SureWords.Left), (sum, h) => sum + SureWords.Leaves(h, Here.Pcs.Of(h)))))) return;
         await Here.Accounts.SignOutAll();
     }
 

@@ -229,6 +229,14 @@ sees that one come back signed in, and takes it off the PC while it is open (it 
 
 The setup is not signed, so Windows SmartScreen warns the first time it is run.
 
+## Words where something is asked for or lost
+
+They are in `Beetle.Core/SureWords.cs`, from `docs/sensitive-words.md`, and `SureWordsTests` holds them to what then happens: signing
+out warns only of messages and drafts that would be lost and of silicons that work here, deleting says who may still know it, and an
+error says "on our side" only when it is. The answers to a silicon's question look alike, so that none of them pulls; for the terminal,
+files, other apps and scripts "Ask each time" comes first. A new wording of what is agreed to before calls that says nothing new keeps
+its number (`CallNotice.Today`), and nobody is asked again.
+
 ## What a silicon may do on this PC
 
 You choose, for each silicon and each part (files, terminal, other apps, the screen, the clipboard, scripts, and what phones
@@ -237,7 +245,7 @@ have too). It is in Settings → Computer use, with one menu for each part:
 | Choice | What it does |
 | --- | --- |
 | **Always allow** | It goes ahead, and nobody is asked. |
-| **Ask each time** | You are asked about each thing: Allow, Don't allow, or Always allow from now on. |
+| **Ask each time** | You are asked about each thing: Allow this one, Don't allow, or Always allow from now on. |
 | **Always in folders…** | Terminal and Files only. Free in the folders you pick, and you are asked about anything elsewhere. |
 | **Deny** | It is refused at once. The silicon hears that only you can change that, and not to ask again. |
 
@@ -288,6 +296,9 @@ How it is kept safe:
 - **Everything is written down** on this PC, under Settings → Computer use → Activity, for each account apart. Whoever signs in next sees
   nothing of it, nor any message, picture or file of the one before.
 - Beetle runs nothing for silicons while it is itself started as administrator.
+- **The same PC under several accounts** is one machine to silicons of all of them: Beetle registers it with a number made by
+  hashing Windows' own id for this PC and the one of whoever is signed in to it. The ids themselves never leave it, and the
+  number is neither logged nor counted. Debug builds, and a Beetle with a settings folder of its own, leave it out.
 
 What this does not do: at "Ask each time" and "Always allow" a program runs as you, and could ask another program of yours (the
 Task Scheduler, say) to run something outside of these limits. Only "Always in folders" is held by Windows itself, for

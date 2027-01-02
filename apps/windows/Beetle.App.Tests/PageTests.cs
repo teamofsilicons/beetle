@@ -170,7 +170,7 @@ public class PageTests
         Assert.Null(Find<TextBlock>(w, "freely"));
         Ask(Of("terminal", J.Obj()));
         await Until(() => Find<TextBlock>(w, "freely") is not null, "what a terminal means");
-        Assert.Equal("Once it is open, Scout types in it without asking again.", Find<TextBlock>(w, "freely")!.Text);
+        Assert.Equal(SureWords.Freely("Scout"), Find<TextBlock>(w, "freely")!.Text);
         Proof.Keep(w, "ask-terminal");
     });
 
