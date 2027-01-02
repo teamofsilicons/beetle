@@ -17,7 +17,35 @@ public static class SettingsAt
         new("account", "Account", "Account", "user-circle", "profile sign out name photo"), new("devices", "Account", "Devices", "devices", "phone tablet computer"), new("updates", "Account", "Updates and apps", "arrow-circle-down", "version download install mac windows iphone android"), new("help", "Account", "Help", "question", "guide docs support shortcuts"),
     ];
 
-    public static SettingsSection Section(string at) => Sections.FirstOrDefault(s => s.Id == at.Split('/')[0]) ?? Sections[0];
+    /// <summary>The parts of an organization, for the account that is in it. They stand together under its name, after the first ones.</summary>
+    public static readonly IReadOnlyList<SettingsSection> OfOrg =
+    [
+        new("org", Its, "Overview", "buildings", "organization dashboard"),
+        new("org-silicons", Its, "Silicons", "sparkle", "agents ais who can use make ask bring"),
+        new("org-home", Its, "Home and usage", "house-simple", "rights who can see limits model accounts make silicons"),
+    ];
+    private const string Its = "org";
+
+    /// <summary>Those there are for somebody, in their order, with the name of their organization over its own. Screens go by what they may do (<c>can</c>), never by a role.</summary>
+    public static List<SettingsSection> For(Me? me) => me?.Org is not { } org ? [.. Sections.Where(s => Has(s.Id, me))]
+        : [.. Sections.Where(s => s.Group == "" && Has(s.Id, me)), .. OfOrg.Where(s => Has(s.Id, me)).Select(s => s with { Group = org.Name }), .. Sections.Where(s => s.Group != "" && Has(s.Id, me))];
+
+    /// <summary>Whether that part is theirs to open.</summary>
+    public static bool Has(string id, Me? me) => id switch
+    {
+        // (Nothing was said of them yet: what most people have.)
+        "home" => me?.SeesHome ?? true,
+        "silicons" => me?.Org is null,
+        "org" or "org-silicons" => me?.Org is not null,
+        "org-home" => me is { Org: not null, Can.Settings: true },
+        _ => true,
+    };
+    /// <summary>A part that isn't in the list, as another one leads to it: an organization's Home stands under its rights.</summary>
+    public static string? Under(string id, Me? me) => id == "home" && Has("org-home", me) ? "org-home" : null;
+    /// <summary>Where somebody's silicons are, whose settings open inside of it.</summary>
+    public static string Silicons(Me? me) => me?.Org is null ? "silicons" : "org-silicons";
+
+    public static SettingsSection Section(string at) { var id = at.Split('/')[0]; return Sections.Concat(OfOrg).FirstOrDefault(s => s.Id == id) ?? Sections[0]; }
 
     /// <summary>Where a name leads that the window goes by, also one from before all of it was in Settings. Empty: where they were last. Null: that is no part of Settings. A word nobody knows (a newer Beetle's) opens Settings all the same.</summary>
     public static string? Of(string where)
@@ -27,7 +55,10 @@ public static class SettingsAt
         return p[0] switch
         {
             "settings" => p.Length < 2 || p[1].Length == 0 ? "" : Sections.Any(s => s.Id == p[1].Split('/')[0]) ? p[1] : "general",
-            "home" => To("home"), "pc" => To("computer"), "silicon" when p.Length > 1 && p[1].Length > 0 => To("silicons"), _ => null,
+            "home" => To("home"), "pc" => To("computer"), "silicon" when p.Length > 1 && p[1].Length > 0 => To("silicons"),
+            // "org/silicons" is its part "org-silicons"; what comes after stays: "org/members/<uuid>".
+            "org" => p.Length < 2 || p[1].Length == 0 ? "org" : OfOrg.Any(s => s.Id == "org-" + p[1].Split('/')[0]) ? "org-" + p[1] : "org",
+            _ => null,
         };
     }
 }

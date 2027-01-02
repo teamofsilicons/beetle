@@ -95,4 +95,72 @@ public class OrgLiveTests
         await a.Read();
         Assert.Contains(a.Device.Orgs, o => o.Id == id && o.Account == $"c:rosa.{id}");
     });
+
+    [OrgsFact]
+    public void Inside_an_organization_each_sees_and_changes_what_is_theirs() => With(["c:theo.acme", "c:mila.acme", "c:dev.acme"], async a =>
+    {
+        var (theo, mila, dev) = (a.Find("c:theo.acme")!, a.Find("c:mila.acme")!, a.Find("c:dev.acme")!);
+        Assert.Equal((false, true, false), (dev.Repo.Me!.Can.Ask, dev.Repo.Me.SeesHome && dev.Repo.Home is { Usage: true, Configure: true }, theo.Repo.Me!.SeesHome));
+        Assert.Equal((true, true, false, false), (mila.Repo.Me!.Can.Make, mila.Repo.Me.SeesHome, mila.Repo.Home!.Usage, mila.Repo.Home.Configure));
+        Assert.True(dev.Repo.Silicon("quill.acme")!.Can is { Manage: true, Who: true, Remove: true });
+        Assert.False(theo.Repo.Silicon("quill.acme")!.Can.Manage);
+
+        // Only Design: whoever had it by everyone loses it, and gets it back.
+        using (var w = new WhoUses(dev, "quill.acme"))
+        {
+            await w.Read.Again();
+            Assert.Equal(OrgRead.At.Here, w.Read.State);
+            await w.Save(Use.Rest);
+            List<(string Words, Func<Task>? Back)> said = [];
+            w.Said += (words, back) => said.Add((words, back));
+            var design = w.Teams.Single(t => t.Name == "Design");
+            await w.Save(Use.Only(new([design.Id], [])));
+            Assert.Contains("can’t use Quill any more.", said[0].Words);
+            Assert.Contains(w.People, p => p.Why == "team:" + design.Id);
+            Assert.Equal("Mila Novak", w.Maker?.Name);
+            Assert.DoesNotContain(w.People, p => p.Name == "Theo Park");
+            await theo.Repo.LoadSilicons();
+            Assert.Null(theo.Repo.Silicon("quill.acme"));
+            await said[0].Back!();
+            Assert.Equal(Use.Rest, w.Use);
+            await theo.Repo.LoadSilicons();
+            Assert.NotNull(theo.Repo.Silicon("quill.acme"));
+        }
+
+        // A right is given, and taken back.
+        using (var o = new OrgSettings(dev))
+        {
+            await o.Read.Again();
+            var right = HomeRight.All.Single(r => r.Id == "home");
+            var was = o.Of(right);
+            await o.Give(right, new(was.Teams, [.. was.People, theo.Repo.Me!.Account!.Uuid!]));
+            Assert.Contains("Theo Park", o.Of(right).Names(o.Teams, o.Members));
+            await theo.Repo.Load();
+            Assert.True(theo.Repo.Me!.SeesHome);
+            await o.Give(right, was);
+            await theo.Repo.Load();
+            Assert.False(theo.Repo.Me!.SeesHome);
+        }
+
+        // Asked for by one, and answered by the other.
+        (theo.Org.Wish.Name, theo.Org.Wish.About) = ("Heron " + Guid.NewGuid().ToString("N")[..4], "Answers what customers ask at night.");
+        var name = theo.Org.Wish.Name;
+        Assert.True(await theo.Org.Wish.Send(), theo.Org.Wish.Problem?.Saying);
+        await theo.Asks.Load();
+        Assert.Contains(theo.Asks.OfOrg, x => x.Wish.Name == name && x is { Mine: true, ForMe: false });
+        await dev.Asks.Load();
+        var ask = dev.Asks.Waiting.Single(x => x.Wish.Name == name);
+        Assert.Equal(("Theo Park", false), (ask.By.Name, ask.By.IsSilicon));
+        List<string> told = [];
+        theo.Asks.Told += x => told.Add(x.MineWords);
+        await dev.Asks.Decline(ask, "We have one.", false);
+        await theo.Asks.Load();
+        Assert.Equal(["Dev Marlow said no. “We have one.”"], told);
+
+        // One that is made belongs to the organization.
+        var m = new Creating(dev);
+        m.Named("Wren " + Guid.NewGuid().ToString("N")[..4]);
+        await Until.True(() => m.IdOk, m.Hint, 15);
+        Assert.Equal($"si:{m.Handle}.acme is free.", m.Hint);
+    });
 }

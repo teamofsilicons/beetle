@@ -18,6 +18,8 @@ public sealed record Me(Account? Account, string? Mode, bool Member, bool Dev, b
     /// <summary>The organization of this account. Null: it is an individual's.</summary>
     public MyOrg? Org { get; init; }
     public Can Can { get; init; } = Can.None;
+    /// <summary>A guest has no Home, and in an organization it is a right to see it.</summary>
+    public bool SeesHome => Member && Can.Home;
     /// <summary>False: there is no Home yet, and the first silicon begins with it.</summary>
     public bool HomeMade { get; init; } = true;
 
@@ -396,6 +398,23 @@ public sealed record SiliconSpec(J Raw)
     public List<(string Name, string? Address)> Models => Raw["omni"].List("models", x => (x.S("name"), x.So("address")));
     public string? DefaultModel => Raw["omni"].So("default");
     public Who Who => new(Id, Name, Raw.So("pfp"), "silicon", Raw.So("uuid"), Raw.So("seed"));
+
+    /// <summary>The organization it belongs to. Null: it is somebody's own.</summary>
+    public string? OrgId => Raw["org"].Said("org_id");
+    public string? OrgName => Raw["org"].Said("name");
+    /// <summary>Who made it, in an organization.</summary>
+    public string? Maker => Raw["maker"].Said("name");
+    /// <summary>It was made and is running, or could be.</summary>
+    public bool Deployed => Stage is null or "deployed";
+    public bool Runs => State is "running" or "starting";
+    public SiliconCan Can => new(this);
+}
+
+/// <summary>What somebody may do with a silicon. A Beetle from before organizations says only whether they look after it: then all of it is theirs.</summary>
+public sealed record SiliconCan(bool Manage, bool Log, bool Files, bool Who, bool Guests, bool Remove)
+{
+    public SiliconCan(SiliconSpec s) : this(Of(s, "manage"), Of(s, "log"), Of(s, "files"), s.OrgId is not null && Of(s, "who"), Of(s, "guests"), Of(s, "remove")) { }
+    private static bool Of(SiliconSpec s, string what) => s.Raw["can"][what].Flag ?? s.Role is null or "custodian";
 }
 
 public sealed record ChatInfo(string Id, string Kind, string Title, bool Named, string Description, string? Pfp, List<Who> Members, bool CanManage)
@@ -465,7 +484,11 @@ public sealed record Provider(string Id, string? Plugin, string Name, bool Ready
 
 public sealed record HomeView(bool Ready, bool StandIn, List<Provider> Providers, bool Live = true)
 {
-    public HomeView(J j) : this(j.B("ready"), j.B("standIn"), j.List("providers", x => new Provider(x)), j["live"].Flag ?? true) { }
+    /// <summary>Whether limits and use are theirs to see, and whether they may connect, remove and choose.</summary>
+    public bool Usage { get; init; } = true;
+    public bool Configure { get; init; } = true;
+    public HomeView(J j) : this(j.B("ready"), j.B("standIn"), j.List("providers", x => new Provider(x)), j["live"].Flag ?? true) =>
+        (Usage, Configure) = (j["usage"].Flag ?? j["can"]["usage"].Flag ?? true, j["can"]["configure"].Flag ?? true);
 }
 
 // ---------- calls ----------

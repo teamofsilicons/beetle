@@ -18,6 +18,8 @@ public sealed class Hub : IDisposable
     public Openings Openings { get; }
     /// <summary>The silicons that silicons ask this carbon for.</summary>
     public SiliconAsks Asks { get; }
+    /// <summary>What the pages about the organization of this account are drawn from.</summary>
+    public Org.OrgData Org { get; }
 
     /// <summary>A line for the carbon that comes up for a moment.</summary>
     public event Action<string>? Said;
@@ -50,6 +52,7 @@ public sealed class Hub : IDisposable
         Access = new Access(this);
         Openings = new Openings(this);
         Asks = new SiliconAsks(this);
+        Org = new Org.OrgData(this);
         Repo.Fed += Asks.Heard;
         Repo.SignedOut += Asks.Forget;
         // The sign-in ended elsewhere. It is said on any thread, and of the one that was in use then: what they saw goes from this PC at once.
@@ -104,6 +107,8 @@ public sealed class Repo(Hub hub)
     public event Action? HomeChanged;
     public event Action? MeChanged;
     public event Action<string>? SiliconChanged;
+    /// <summary>An organization's silicon isn't theirs to use any more.</summary>
+    public event Action<RailItem>? Taken;
     /// <summary>Every event of the feed, for whoever wants it (an open chat, calls, notifications).</summary>
     public event Action<J>? Fed;
     public event Action? SignedOut;
@@ -181,7 +186,7 @@ public sealed class Repo(Hub hub)
     public async Task<bool> Load()
     {
         if (!await LoadMe()) return false;
-        await Task.WhenAll(LoadRail(), LoadInvitations(), LoadSilicons(), LoadFeatures(), LoadNames(), Me!.Member ? LoadHome() : Task.CompletedTask);
+        await Task.WhenAll(LoadRail(), LoadInvitations(), LoadSilicons(), LoadFeatures(), LoadNames(), Me!.SeesHome ? LoadHome() : Task.CompletedTask);
         return true;
     }
 
@@ -207,7 +212,7 @@ public sealed class Repo(Hub hub)
         Me = me;
         hub.Session.Called(me.Account.Id, me.Account.Uuid);
         Read("me");
-        if (!me.Member) Read("home");
+        if (!me.SeesHome) Read("home");
         hub.Prefs["me"] = j;
         MeChanged?.Invoke();
         return true;
@@ -460,7 +465,12 @@ public sealed class Repo(Hub hub)
                 Upsert(ev.B("stale") ? next.KeepingPreview(Item(next.Key)) : next);
                 if (!ev.B("stale")) hub.Chats.RefreshDrafts([next]);
                 break;
-            case "rail.gone" when ev.So("key") is { } k: Gone(k); break;
+            case "rail.gone" when ev.So("key") is { } k:
+                var was = Item(k);
+                Gone(k);
+                // One of their organization's that isn't theirs to use any more. (What they removed here is gone from the list already.)
+                if (was is { IsSilicon: true } && Space.IsOrg) { Silicons = [.. Silicons.Where(x => x.Handle != was.Handle)]; HomeChanged?.Invoke(); Taken?.Invoke(was); }
+                break;
             case "rail.hidden":
                 _railRevision++;
                 Hidden = ev.List("items", x => new RailItem(x));
