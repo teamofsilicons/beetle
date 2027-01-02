@@ -235,13 +235,21 @@ final class ChatPage {
         }
     }
 
-    /// Esc: what is picked, then what is edited or answered, then the reply being written.
+    /// Esc closes one thing, the one on top: what is open beside the field or picked, what is half done in the field (a voice message, an
+    /// edit, a reply, files), what is beside the chat, and in the end the chat. What was typed stays.
+    @discardableResult
     func escape() -> Bool {
+        if pop != nil { pop = nil; return true }
+        if recorder.recording { recorded(.discard); return true }
         if !sel.isEmpty { withAnimation(.snappy(duration: 0.22)) { sel = [] }; return true }
         if model.editing != nil { model.endEdit(); return true }
         if model.reply != nil { model.cancelReply(); return true }
+        if !model.attachments.isEmpty { model.attachments.forEach(model.removeAttachment); return true }
         if Beetle.nav.beside != nil { withAnimation(Slide.animation) { Beetle.nav.beside = nil }; return true }
-        return false
+        if panels { withAnimation(Slide.animation) { panels = false }; return true }
+        guard shown else { return false }
+        Beetle.nav.leave()
+        return true
     }
 
     /// Opens the picker at this kind, or where it was left.
@@ -264,7 +272,7 @@ final class ChatPage {
         case "voice": record()
         case "settings": if let h = model.handle { Beetle.nav.go(.silicon(h, .general)) }
         case "info": beside(.info)
-        case "share": sheet = .share
+        case "share": if !OrgShare.shared.from(model.handle) { sheet = .share }
         default: break
         }
     }

@@ -41,7 +41,8 @@ final class ChatTextView: NSTextView {
 
     override func keyDown(with e: NSEvent) {
         catchUp()
-        guard !hasMarkedText() else { super.keyDown(with: e); return }
+        // (A word being composed, in Japanese say, takes the key for itself: its Esc closes nothing else.)
+        guard !hasMarkedText() else { composing = true; super.keyDown(with: e); composing = false; return }
         let mods = e.modifierFlags.intersection([.shift, .option, .control, .command])
         switch e.keyCode {
         case 36, 76:            // Return, Enter
@@ -67,7 +68,8 @@ final class ChatTextView: NSTextView {
         super.keyDown(with: e)
     }
 
-    override func cancelOperation(_ sender: Any?) { if !onEscape() { super.cancelOperation(sender) } }
+    private var composing = false
+    override func cancelOperation(_ sender: Any?) { if !composing, !onEscape() { super.cancelOperation(sender) } }
 
     override func paste(_ sender: Any?) {
         catchUp()

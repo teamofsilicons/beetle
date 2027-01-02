@@ -310,12 +310,23 @@ final class ChatListRow: NSView, NSDraggingSource {
 
     // ---------- the keyboard ----------
 
-    override var acceptsFirstResponder: Bool { NSApp.isFullKeyboardAccessEnabled && NSApp.currentEvent?.type == .keyDown }
+    /// The list gives it the keys (a chat was left with Esc, or the arrows got to it), whoever goes through windows with the keyboard or not.
+    private var given = false
+    func take() { given = true; window?.makeFirstResponder(self); given = false }
+    override var acceptsFirstResponder: Bool { given || NSApp.isFullKeyboardAccessEnabled && NSApp.currentEvent?.type == .keyDown }
     override var canBecomeKeyView: Bool { NSApp.isFullKeyboardAccessEnabled && !isHiddenOrHasHiddenAncestor }
     override var focusRingMaskBounds: NSRect { bounds }
     override func drawFocusRingMask() { NSBezierPath(cgPath: Squircle(11).path(in: bounds).cgPath).fill() }
     override func becomeFirstResponder() -> Bool { scrollToVisible(bounds); return true }
-    override func keyDown(with e: NSEvent) { if e.charactersIgnoringModifiers == " " || e.keyCode == 36 { open() } else { super.keyDown(with: e) } }
+    override func keyDown(with e: NSEvent) {
+        let held = !e.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty
+        switch e.keyCode {
+        case 36, 49, 76: open()
+        case 125 where !held: (superview as? ListPage)?.step(1, from: key)
+        case 126 where !held: (superview as? ListPage)?.step(-1, from: key)
+        default: super.keyDown(with: e)
+        }
+    }
 
     // ---------- dragged, and dropped on ----------
 

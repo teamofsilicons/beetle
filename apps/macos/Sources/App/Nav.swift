@@ -58,6 +58,8 @@ final class Nav {
     var writing = 0
 
     func go(_ s: Screen) {
+        // Who came by a link to one silicon is asked how they use Beetle once they want one of their own.
+        if s == .newSilicon(resume: nil), Beetle.repo.me?.start == .later { Begin.shared.asked { [weak self] in self?.go(s) }; return }
         over = nil
         if let spot = SettingsSpot(screen: s) { SettingsPlace.shared.show(spot); return }
         SettingsPlace.shared.close()
@@ -78,6 +80,16 @@ final class Nav {
         openChat(key)
     }
 
+    // Pages of the organization, which lie in Settings; `orgBack`: from one that is no more.
+    func org(_ r: OrgRoute) { over = nil; SettingsPlace.shared.show(SettingsSpot(r)) }
+    func orgBack(to r: OrgRoute) { SettingsPlace.shared.back(to: SettingsSpot(r)) }
+    /// Who can use a silicon.
+    func who(_ handle: String) { go(.silicon(handle, .who)) }
+    func privacy() { SettingsPlace.shared.show(SettingsSpot(.privacy)) }
+
+    /// Its chat is what they look at.
+    func shows(_ key: String) -> Bool { page?.chatKey == key }
+
     /// The carbon's Home.
     func home() { go(.home) }
 
@@ -93,6 +105,19 @@ final class Nav {
         if let page { after.append(page) }
         set(last)
     }
+
+    /// Esc in a chat with nothing else to close: no chat is open, and the keys are the list's, on the one that was. (The way back leads
+    /// there again.) What was typed stays in it as its draft.
+    func leave() {
+        guard case .chat(let key)? = page, let now = page else { return }
+        before.append(now)
+        after = []
+        page = nil
+        if !sidebar { sidebar = true }
+        left = key
+    }
+    /// The chat that was just left so: the list takes the keys for it.
+    var left: String?
 
     func forward() {
         guard let next = after.popLast() else { return }
@@ -115,7 +140,8 @@ final class Nav {
         if key.hasPrefix("s:") { SettingsPlace.shared.gone(String(key.dropFirst(2))) }
     }
 
-    func reset() { SettingsPlace.shared.close(); page = nil; before = []; after = []; over = nil; beside = nil }
+    /// As Beetle opens: the list, and no chat. Where somebody is asked about a page they left, that stays.
+    func reset() { SettingsPlace.shared.close(); page = nil; before = []; after = []; over = nil; beside = nil; left = nil }
 
     private func set(_ s: Screen) { page = s }
 

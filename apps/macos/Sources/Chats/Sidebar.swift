@@ -48,7 +48,7 @@ struct Sidebar: View {
                 filters
             }
             .padding(.horizontal, 12).padding(.bottom, 6)
-            ChatList(chats: shown.filter { $0.pin != nil } + shown.filter { $0.pin == nil }, all: Spoken.shared.on) {
+            ChatList(chats: shown.filter { $0.pin != nil } + shown.filter { $0.pin == nil }, all: Spoken.shared.on, left: nav.left) {
                 if repo.needsHome, !FirstThing.due { homeBanner }
                 waiting
             } tail: {

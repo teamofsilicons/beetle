@@ -8,12 +8,21 @@ struct ChatList<Head: View, Tail: View>: NSViewRepresentable {
     var chats: [RailItem]
     /// VoiceOver goes through all of them, so they are all there.
     var all: Bool
+    /// The chat that was just left with Esc: the keys are the list's, on it.
+    var left: String?
     @ViewBuilder var head: () -> Head
     @ViewBuilder var tail: () -> Tail
 
     func makeNSView(context: Context) -> ListScroll { ListScroll(frame: .zero) }
     func updateNSView(_ v: ListScroll, context: Context) {
         v.page.show(chats, all: all, head: AnyView(VStack(spacing: 1) { head() }.tint(Ui.accent)), tail: AnyView(VStack(spacing: 1) { tail() }.tint(Ui.accent)), eased: context.transaction.animation != nil)
+        guard let left else { return }
+        // (Once what is shown in the window has changed.)
+        DispatchQueue.main.async { [weak v] in
+            guard Beetle.nav.left == left else { return }
+            Beetle.nav.left = nil
+            v?.page.take(left)
+        }
     }
     func sizeThatFits(_ p: ProposedViewSize, nsView: ListScroll, context: Context) -> CGSize? { p.replacingUnspecifiedDimensions(by: CGSize(width: 300, height: 400)) }
 }
@@ -136,6 +145,24 @@ final class ListPage: NSView {
     override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); paint(); refit() }
     override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); paint() }
     private func paint() { effectiveAppearance.performAsCurrentDrawingAppearance { parting.layer?.backgroundColor = NSColor(Ui.border).cgColor } }
+
+    // ---------- the keyboard ----------
+
+    /// The keys go to this chat's row, or to the first there is.
+    func take(_ key: String) {
+        guard let i = chats.firstIndex(where: { $0.key == key }) ?? (chats.isEmpty ? nil : 0) else { return }
+        give(i)
+    }
+    /// The next one, or the one before; at either end it stays.
+    func step(_ by: Int, from key: String?) {
+        guard let i = chats.firstIndex(where: { $0.key == key }), chats.indices.contains(i + by) else { return }
+        give(i + by)
+    }
+    private func give(_ i: Int) {
+        scrollToVisible(NSRect(x: 0, y: y(i) - 4, width: 1, height: ChatListRow.tall + 8))
+        tile()
+        rows[chats[i].key]?.take()
+    }
 
     // ---------- moving there ----------
 

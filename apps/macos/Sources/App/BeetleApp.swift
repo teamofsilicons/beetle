@@ -97,8 +97,13 @@ enum Windows {
     static func main() {
         let w = window("main", size: NSSize(width: 1140, height: 760), least: NSSize(width: 760, height: 480)) { Root() }
         w.collectionBehavior.insert(.fullScreenPrimary)
+        if closing == nil {
+            // Closed and opened again is opened anew: the list, and no chat. (At the closing, so what it is opened for isn't put away.)
+            closing = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: w, queue: nil) { _ in MainActor.assumeIsolated { AppHooks.closed() } }
+        }
         show(w)
     }
+    private static var closing: NSObjectProtocol?
 
     /// Settings, over the chats.
     static func settings(_ spot: SettingsSpot? = nil) {
@@ -145,6 +150,18 @@ enum Windows {
 
 /// Looking at pictures and files is the Mac's own Quick Look, over whichever window is in front.
 final class BeetleWindow: NSWindow {
+    /// Esc that nothing closer to the keys wanted closes what is on top in the chat, and then the chat. (A menu, a sheet and Settings
+    /// take it before.)
+    override func cancelOperation(_ sender: Any?) { if !escaped() { super.cancelOperation(sender) } }
+    override func keyDown(with e: NSEvent) {
+        if e.keyCode == 53, e.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty { _ = escaped(); return }
+        super.keyDown(with: e)
+    }
+    private func escaped() -> Bool {
+        guard self === Windows.mainWindow, attachedSheet == nil, !SettingsPlace.shared.open, Begin.shared.path.isEmpty, let page = ChatPage.current, page.shown else { return false }
+        return page.escape()
+    }
+
     override func update() { super.update(); FullScreenBar.bare(self) }
     override func acceptsPreviewPanelControl(_ panel: QLPreviewPanel!) -> Bool { true }
     override func beginPreviewPanelControl(_ panel: QLPreviewPanel!) { Glance.shared.take(panel) }
@@ -239,8 +256,13 @@ enum AppHooks {
         BeetleMenu.close()
     }
 
+    /// The window was closed: when it comes back it shows the list and no chat, in every account.
+    static func closed() { signed { Beetle.navs.of($0).reset() } }
+
     /// Another account shows now. Its window is drawn by what was known of it (Root.swift asks for the rest).
     static func arrived() {
+        // Its list, and no chat: what it is opened for comes after this.
+        Beetle.nav.reset()
         Beetle.notifier.badge()
         Beetle.here.turned()
         RunningPanel.shared.look()
@@ -350,6 +372,7 @@ enum Links {
                 Open.chat((f.hasPrefix("/s/") ? "s:" : "c:") + id)
             } else if OpenLinks.sameOrigin(url, base: Beetle.api.base), f == "/settings" || f.hasPrefix("/settings/") {
                 Windows.settings(SettingsSpot(path: f.split(separator: "/").dropFirst().map(String.init)))
+            } else if let r = OrgRoute(link: url, base: Beetle.api.base) { Windows.main(); nav.org(r)
             } else if let ask = SiliconAsk.linked(url, base: Beetle.api.base) { Windows.main(); nav.look(at: ask) } else { Open.link(url) }
             return
         }
@@ -371,6 +394,7 @@ enum Links {
         case "usage": nav.go(.usage)
         // (`?tab=` is how its four pages were asked for before.)
         case "settings": Windows.settings(SettingsSpot(path: parts.isEmpty ? [q("tab")].compactMap { $0 } : parts))
+        case "org": if Beetle.repo.me?.org != nil { nav.org(OrgRoute(path: parts)) }
         case "computer": nav.go(.computer)
         case "terminals": nav.go(.terminals)
         case "new": nav.over = parts.first == "group" ? .newGroup : .newChat
