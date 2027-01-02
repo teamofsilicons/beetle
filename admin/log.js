@@ -4,7 +4,8 @@ import { ask, badge, button, chips, clock, el, empty, face, facts, ic, live, sea
 import { linkTo } from './rows.js';
 
 const STATE = { done: ['Done', 'good'], failed: ['Failed', 'bad'], going: ['Going on', 'info'], cut_off: ['Cut off', 'warn'] };
-const TYPE = { '': 'Everything', changes: 'Changes', 'sign-ins': 'Sign-ins' };
+const TYPE = { '': 'Everything', changes: 'Changes', opened: 'Opened', 'sign-ins': 'Sign-ins' };
+const KEPT = { decision: 'Why is kept with the decision', report: 'What was written is kept with the report', hold: 'Who asked for it is kept with it' };
 const SIGN = { in: ['sign-in', 'signed in'], out: ['sign-out', 'signed out'], refused: ['prohibit', 'was turned away: not a work account of the team'] };
 const STEP = 50;
 
@@ -20,7 +21,7 @@ export function item(e, { short = false } = {}) {
   }
   return el('li', { class: 'entry' }, !short && face(e.by, 'sm'), el('div', { class: 'entry-words' },
     el('p', {}, el('b', {}, e.title), !short && e.home && [' for ', el('a', { href: linkTo(e.home.id) }, e.home.name || e.home.id)], ' ', badge(...(STATE[e.state] || [e.state]))),
-    el('p', { class: 'why' }, `“${e.reason}”`),
+    el('p', { class: 'why' }, e.kept ? el('span', { class: 'dim' }, KEPT[e.kept] || 'Why is kept elsewhere') : `“${e.reason}”`),
     facts(['By ', e.by.name || e.by.id], e.how, e.state === 'cut_off' && 'Beetle stopped before it was finished', e.despite && 'They were in the middle of something')),
   el('span', { class: 'entry-time dim' }, time));
 }
@@ -39,7 +40,7 @@ export function open(root, { at }) {
     history.replaceState(null, '', `#/log${q.size ? `?${q}` : ''}`);
     list.again();
   }
-  root.append(el('h1', {}, 'Log'), el('p', { class: 'about' }, 'Everything that was changed here, and who signed in. Nothing in it can be changed.'), el('div', { class: 'tools' }, field), filters, body);
+  root.append(el('h1', {}, 'Log'), el('p', { class: 'about' }, 'Everything that was changed here, who opened which report, and who signed in. Nothing in it can be changed.'), el('div', { class: 'tools' }, field), filters, body);
   const list = live(body, { every: 30, rows: 6, get: ({ quiet, signal }) => ask('log', want, { quiet, signal }), draw: (a) => {
     swap(filters, el('div', { class: 'tools' }, chips('Show', Object.entries(TYPE), want.type, (type) => change({ type })), want.home && button(`Only ${want.home}`, { kind: 'sm', icon: 'x', key: 'home', 'aria-label': `Only about ${want.home}. Show everybody’s`, on: { click: () => change({ home: '' }) } })));
     if (!a.items.length) return empty('notebook', want.q || want.type || want.home ? 'Nothing found' : 'Nothing yet', want.q ? 'Look for a name, an id, or a word of the reason.' : 'The first change or sign-in shows up here.');

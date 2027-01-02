@@ -119,7 +119,7 @@ export const card = (title, { side, key, id } = {}, ...kids) => {
 };
 export const empty = (icon, title, text, ...more) => el('div', { class: 'nothing' }, ic(icon), el('b', {}, title), text && el('p', {}, text), ...more);
 export const loading = (rows = 4) => el('div', { class: 'wait', role: 'status' }, el('span', { class: 'unseen' }, 'Loading'), Array.from({ length: rows }, () => el('span', { class: 'bone', 'aria-hidden': 'true' })));
-export const failed = (e, again) => el('div', { class: 'nothing failed', role: 'alert' }, ic('plugs'), el('b', {}, e.message), e.hint && el('p', {}, e.hint), again && button('Try again', { icon: 'arrow-clockwise', kind: 'sm', on: { click: again } }));
+export const failed = (e, again) => el('div', { class: `nothing ${e.status === 403 ? '' : 'failed'}`, role: 'alert' }, ic(e.status === 403 ? 'lock-simple' : 'plugs'), el('b', {}, e.message), e.hint && el('p', {}, e.hint), again && e.status !== 403 && button('Try again', { icon: 'arrow-clockwise', kind: 'sm', on: { click: again } }));
 // Buttons of which one is pressed: what a list is kept to.
 export function chips(label, options, chosen, pick) {
   return el('div', { class: 'chips', role: 'group', 'aria-label': label }, options.map(([value, text, n]) => el('button', { type: 'button', class: 'chip', 'aria-pressed': String(value === chosen), 'data-key': `chip-${value}`, on: { click: () => pick(value) } }, text, n != null && el('span', { class: 'chip-count' }, count(n)))));
@@ -156,7 +156,7 @@ export function swap(into, ...kids) {
 }
 const marking = (into) => { const s = getSelection(); return s && !s.isCollapsed && into.contains(s.anchorNode); };
 
-// A part of a page that is asked for, drawn, and asked for again by itself while somebody looks.
+// A part of a page that is asked for, drawn, and asked for again by itself while somebody looks (`every` 0: never by itself).
 //   get(how) → the answer; draw(answer) → what to show. Answers { again(), draw(), stop(), last }
 export function live(into, { get, draw, every = 20, rows = 4, stale }) {
   let timer = 0;
@@ -189,7 +189,7 @@ export function live(into, { get, draw, every = 20, rows = 4, stale }) {
       stale?.(e);
     } finally { if (going === mine) { body.removeAttribute('aria-busy'); next(); } }
   }
-  const back = () => { if (!document.hidden && me.at && Date.now() - me.at > (every || 60) * 1000) run(true); };
+  const back = () => { if (every && !document.hidden && me.at && Date.now() - me.at > (every || 60) * 1000) run(true); };
   document.addEventListener('visibilitychange', back);
   me.again = () => run();
   me.draw = show;
