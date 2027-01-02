@@ -69,10 +69,9 @@ final class SettingsTests: XCTestCase {
     }
 
     private var said: [Entry] {
-        [Entry(.of(["id": "1", "at": "2026-05-01T09:00:00Z", "role": "silicon", "from": .of(["id": "si:nova", "name": "Nova"]), "text": "Morning."])),
-         Entry(.of(["id": "2", "at": "2026-05-01T09:01:00Z", "role": "user", "text": "A photo", "attachments": .array([.of(["kind": "image", "name": "garden.png"])]),
-                    "reply": .of(["id": "1", "from": .of(["id": "si:nova", "name": "Nova"]), "text": "Morning."])])),
-         Entry(.of(["id": "3", "at": "2026-05-02T09:00:00Z", "role": "silicon", "from": .of(["id": "si:nova", "name": "Nova"]), "attachments": .array([.of(["kind": "audio", "voice": true, "name": "", "transcript": "Water it."])]), "edited": true]))]
+        [#"{"id":"1","at":"2026-05-01T09:00:00Z","role":"silicon","from":{"id":"si:nova","name":"Nova"},"text":"Morning."}"#,
+         #"{"id":"2","at":"2026-05-01T09:01:00Z","role":"user","text":"A photo","attachments":[{"kind":"image","name":"garden.png"}],"reply":{"id":"1","from":{"id":"si:nova","name":"Nova"},"text":"Morning."}}"#,
+         #"{"id":"3","at":"2026-05-02T09:00:00Z","role":"silicon","from":{"id":"si:nova","name":"Nova"},"attachments":[{"kind":"audio","voice":true,"name":"","transcript":"Water it."}],"edited":true}"#].map { Entry(JSON.parse($0)!) }
     }
 
     func testAChatAsAFileSaysWhoWroteWhatAndWhen() throws {
@@ -92,7 +91,8 @@ final class SettingsTests: XCTestCase {
 
     func testThePanelSaysWhatIsWrongWithHome() {
         func home(_ ready: Bool, _ live: Bool, _ accounts: Int) -> HomeView {
-            HomeView(.of(["ready": ready, "live": live, "providers": .array([.of(["id": "claude", "name": "Claude", "accounts": .array((0..<accounts).map { .of(["id": "\($0)", "name": "A"]) })])])]))
+            let list = (0..<accounts).map { #"{"id":"\#($0)","name":"A"}"# }.joined(separator: ",")
+            return HomeView(JSON.parse(#"{"ready":\#(ready),"live":\#(live),"providers":[{"id":"claude","name":"Claude","accounts":[\#(list)]}]}"#)!)
         }
         XCTAssertNil(FootSay.trouble(nil, member: true))
         XCTAssertNil(FootSay.trouble(home(true, true, 1), member: true))

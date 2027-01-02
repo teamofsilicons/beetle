@@ -250,7 +250,7 @@ private struct SettingsSide: View {
     @ViewBuilder private func mark(_ s: MacSection) -> some View {
         let waits = s == .computer ? Beetle.mac.wishes.count + Beetle.mac.requests.count : 0
         if waits > 0 { Text("\(waits)").type(Txt.tiny.color(.white).weight(600)).padding(.horizontal, 5).frame(minWidth: 17, minHeight: 17).background(Ui.accentFill, in: Capsule()) }
-        else if s == .home, FootPanel.trouble != nil { PhIcon(Ph.warningCircle, size: 15, tint: Ui.warning) }
+        else if s == .home, FootSay.trouble(Beetle.repo.home, member: Beetle.repo.me?.member == true) != nil { PhIcon(Ph.warningCircle, size: 15, tint: Ui.warning) }
         else if s == .updates, Beetle.updates.offered != nil { Circle().fill(Ui.accentFill).frame(width: 7, height: 7).accessibilityLabel("An update waits") }
     }
 

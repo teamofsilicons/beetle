@@ -92,9 +92,7 @@ public static class WidgetPage
         return card;
     }
 
-    public static void Open() => Here.Shell.Sheet("Widgets", List(), 460);
-
-    private static FrameworkElement List()
+    public static FrameworkElement List()
     {
         var all = Here.Pc.State["widgets"].Items;
         if (all.Count == 0) return Empty("layout", "No widgets yet", "Ask a silicon for one: “Make me a widget with today’s plan.”");

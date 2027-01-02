@@ -1,0 +1,247 @@
+using System.Windows.Automation;
+using System.Windows.Media.Animation;
+
+namespace Beetle.App.Views;
+
+/// <summary>
+/// Settings, over nearly the whole window: its parts on the left with a search that finds any one setting, the part that is
+/// open on the right. The chat under it is not touched and stays as it was. What was Home, This PC and a silicon's own
+/// settings are parts of it (Core/SettingsAt.cs says where each leads).
+/// </summary>
+public sealed class SettingsHub : Grid, IDisposable
+{
+    private readonly Action _close;
+    private readonly Box _find = new() { Hint = "Search settings" };
+    private readonly Border _list = new(), _in = new(), _crumbs = new();
+    private readonly List<string> _before = [];
+    private readonly IInputElement? _was = Keyboard.FocusedElement;
+
+    /// <summary>Where it is: "general", "computer/terminals".</summary>
+    public string At { get; private set; } = "";
+
+    public SettingsHub(string at, Action close)
+    {
+        _close = close;
+        Background = Skin.Dim;
+        this.Called("Settings").Id("settings-hub");
+        KeyboardNavigation.SetTabNavigation(this, KeyboardNavigationMode.Cycle);
+        _find.Id("settings-find");
+        _find.Changes(_ => List());
+        _find.PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Enter && Found() is [var first, ..]) { e.Handled = true; Open(first); }
+            else if (e.Key == Key.Down) { e.Handled = true; _list.MoveFocus(new TraversalRequest(FocusNavigationDirection.First)); }
+        };
+        var side = new Border { Width = 232, BorderBrush = Skin.Line, BorderThickness = new(0, 0, 1, 0), Child = Col(0, _find.Pad(12, 14, 12, 8), Scroll(_list.Pad(8, 0, 8, 12)).Grow()) };
+        var panel = Round(Row(0, side, Col(0, _crumbs, _in.Grow()).Grow()), Skin.Canvas, 18, null, Skin.LineStrong);
+        (panel.MaxWidth, panel.MaxHeight, panel.ClipToBounds) = (1180, 900, true);
+        panel.Margin = new(28, 24, 28, 24);
+        SizeChanged += (_, _) => { var small = ActualWidth < 900; panel.Margin = small ? new(12) : new(28, 24, 28, 24); side.Width = small ? 196 : 232; };
+        Children.Add(panel);
+        MouseLeftButtonDown += (_, e) => { if (e.OriginalSource == this) _close(); };
+        Loaded += (_, _) => { Listen(false); Listen(true); };
+        Unloaded += (_, _) => Listen(false);
+        Show(at.Length > 0 ? at : Here.Hub.Prefs["settings_at"].Text ?? "general");
+        this.Later(() => { if (!IsKeyboardFocusWithin) _list.MoveFocus(new TraversalRequest(FocusNavigationDirection.First)); }, DispatcherPriority.Input);
+    }
+
+    private void Listen(bool on)
+    {
+        if (on) { Here.Pc.Changed += Marks; Here.Updates.Changed += Marks; } else { Here.Pc.Changed -= Marks; Here.Updates.Changed -= Marks; }
+    }
+    // What waits in a part shows beside its name; while they search there is nothing to mark.
+    private void Marks() { if (_find.Text.Trim().Length == 0 && !_list.IsKeyboardFocusWithin) List(); }
+
+    public void Dispose()
+    {
+        Listen(false);
+        // A name being typed is kept as the field is left.
+        Keyboard.ClearFocus();
+        (_in.Child as IDisposable)?.Dispose();
+        _in.Child = null;
+        (_was as UIElement)?.Focus();
+    }
+
+    // ---------- going about in it ----------
+
+    public void Show(string at, string? row = null, bool back = false)
+    {
+        if (at.Length == 0) return;
+        var section = SettingsAt.Section(at);
+        if (!Here_(section.Id)) { (at, row) = ("general", null); section = SettingsAt.Section(at); }
+        if (at != At || _in.Child is null)
+        {
+            if (At.Length > 0 && !back) _before.Add(At);
+            At = at;
+            Here.Hub.Prefs["settings_at"] = section.Id;
+            (_in.Child as IDisposable)?.Dispose();
+            _in.Child = Make_(at);
+        }
+        if (_find.Text.Length > 0) _find.Text = ""; else List();
+        Crumbs();
+        if (row?.StartsWith("chat-", StringComparison.Ordinal) == true) (_in.Child as NotificationsPart)?.Every();
+        if (row is not null) this.Later(() => Point(row), DispatcherPriority.ContextIdle);
+    }
+
+    /// <summary>Where one was before here; out of Settings at their start.</summary>
+    public void Back() { if (_before.Count == 0) { _close(); return; } var to = _before[^1]; _before.RemoveAt(_before.Count - 1); Show(to, null, true); }
+
+    public void Find() { _find.Focus(); _find.SelectAll(); }
+
+    /// <summary>Esc empties the search first. What takes Esc for itself keeps it: the shortcut being chosen, and a terminal.</summary>
+    public bool Escape()
+    {
+        if (Keyboard.FocusedElement is Box { IsReadOnly: true } || Above<Terminals>(Keyboard.FocusedElement as DependencyObject) is not null) return false;
+        if (_find.Text.Length > 0) _find.Text = ""; else _close();
+        return true;
+    }
+
+    /// <summary>Whether someone types now, so that "/" is a letter.</summary>
+    public static bool Typing => Keyboard.FocusedElement is System.Windows.Controls.Primitives.TextBoxBase or PasswordBox || Above<Terminals>(Keyboard.FocusedElement as DependencyObject) is not null;
+
+    /// <summary>A guest has no Home.</summary>
+    private static bool Here_(string id) => id != "home" || Here.Repo.Me?.Member != false;
+
+    private static FrameworkElement Make_(string at)
+    {
+        var p = at.Split('/', 3);
+        var inside = p.ElementAtOrDefault(1);
+        object made = p[0] switch
+        {
+            "notifications" => new NotificationsPart(), "calls" => new CallsPart(), "storage" => new StoragePart(), "home" => new HomePage(inside), "silicons" => inside is { Length: > 0 } h ? new SiliconPage(h, p.ElementAtOrDefault(2)) : new SiliconsPart(),
+            "widgets" => new WidgetsPart(), "computer" => new PcPage(inside), "account" => new AccountPart(), "devices" => new DevicesPart(inside), "updates" => new UpdatesPart(), "help" => new HelpPart(), _ => new GeneralPart(),
+        };
+        return made is Page_ page ? page.InSettings() : new PlainPart((UIElement)made).InSettings();
+    }
+
+    private void Crumbs()
+    {
+        var (section, p) = (SettingsAt.Section(At), At.Split('/'));
+        var inside = p.ElementAtOrDefault(1) is not { Length: > 0 } x ? null : section.Id switch
+        {
+            "silicons" => Here.Repo.Silicon(x)?.Name ?? x, "devices" => Here.Pc.State["devices"].Items.FirstOrDefault(d => d.S("id") == x)?.Said("name"), _ => null,
+        };
+        var row = Row(6, _before.Count > 0 ? IconBtn("caret-left", "Back", Back, 30, Skin.Second).Id("settings-back") : null, Small("Settings", Skin.Soft, false), Icon("caret-right", 11, Skin.Faint));
+        if (inside is null) row.Children.Add(Text(section.Label, 14, null, FontWeights.Medium, false).Grow());
+        else
+        {
+            row.Children.Add(Tap(Small(section.Label, Skin.Soft, false).Pad(3, 2), () => Show(section.Id), 6).Called(section.Label));
+            row.Children.Add(Icon("caret-right", 11, Skin.Faint));
+            row.Children.Add(Text(inside, 14, null, FontWeights.Medium, false).Grow());
+        }
+        if (inside is null && Usual.Of(section.Id) is { } usual) row.Children.Add(Btn("Restore defaults", Kind.Quiet, "arrow-counter-clockwise", () => Here.Do(async () =>
+        {
+            if (!await Here.Shell.Confirm("Restore the defaults?", usual.Words, "Restore", false)) return;
+            usual.Go();
+            var at = At;
+            (_in.Child as IDisposable)?.Dispose();
+            _in.Child = Make_(at);
+        })).With(b => b.MinHeight = 30).Id("settings-defaults"));
+        row.Children.Add(IconBtn("x", "Close (Esc)", _close, 32, Skin.Second).Id("settings-close"));
+        _crumbs.Child = row.Pad(18, 10, 12, 6);
+    }
+
+    /// <summary>Brings the setting that was looked for into sight, and lights it for a moment.</summary>
+    private void Point(string row)
+    {
+        UpdateLayout();
+        if (Under(_in).OfType<FrameworkElement>().FirstOrDefault(e => AutomationProperties.GetAutomationId(e) == "set-" + row) is not { } e) return;
+        e.BringIntoView();
+        if (e is not Border b) return;
+        var light = new SolidColorBrush(Skin.AccentSoft.Color);
+        b.Background = light;
+        light.BeginAnimation(SolidColorBrush.ColorProperty, new ColorAnimation(Skin.Clear.Color, TimeSpan.FromMilliseconds(700)) { BeginTime = TimeSpan.FromMilliseconds(1300) });
+    }
+
+    // ---------- the parts, or what was found ----------
+
+    private List<SettingThing> Found() => _find.Text.Trim().Length == 0 ? [] : SettingsFind.Find(_find.Text, SettingsThings.All().Where(t => Here_(t.Section.Id)));
+    private void Open(SettingThing t) => Show(t.At, t.Row);
+
+    private void List()
+    {
+        var c = Col(1);
+        if (_find.Text.Trim().Length > 0)
+        {
+            var found = Found();
+            if (found.Count == 0) c.Children.Add(Small("No setting by those words.").Pad(8, 10));
+            foreach (var t in found) c.Children.Add(Tap(Row(9, Icon(t.Section.Icon, 16, Skin.Second), Col(0, Text(t.Title, 13.5, null, null, false), Tiny(t.Section.Label)).Grow()).Pad(8, 6), () => Open(t), 9).Called($"{t.Title}, {t.Section.Label}").Id("found"));
+            _list.Child = c;
+            return;
+        }
+        var (now, group) = (SettingsAt.Section(At).Id, "");
+        var asks = Here.Pc.Requests.Count + Here.Pc.Permits.Count + Here.Pc.Runner.Waiting.Count;
+        foreach (var s in SettingsAt.Sections.Where(s => Here_(s.Id)))
+        {
+            if (s.Group != group) { group = s.Group; c.Children.Add(Text(group, 12, Skin.Soft, FontWeights.Medium, false).Pad(8, 14, 0, 4)); }
+            UIElement? mark = s.Id == "computer" && asks > 0 ? Badge($"{asks}", Skin.White, Skin.Accent) : s.Id == "home" && FootPanel.Trouble is not null ? Icon("warning-circle", 15, Skin.Warn) : s.Id == "updates" && Here.Updates.Ready is not null ? Round(null, Skin.Accent, 4).Wide(7).Tall(7).At(v: VerticalAlignment.Center) : null;
+            var on = s.Id == now;
+            var b = Tap(Row(9, Icon(s.Icon, 17, on ? Skin.Ink : Skin.Second), Text(s.Label, 14, on ? Skin.Ink : Skin.Second, FontWeights.Medium, false).Grow(), mark).Pad(8, 7), () => Show(s.Id), 9).Called(s.Label).Id("section-" + s.Id);
+            if (on) b.Background = b.Hover = Skin.Pressed;
+            c.Children.Add(b);
+        }
+        _list.Swap(c);
+    }
+}
+
+/// <summary>Something that is no page of its own, as one.</summary>
+public sealed class PlainPart : Page_
+{
+    public PlainPart(UIElement what) : base("", 680) { Body.Child = what; While(() => { }, () => (what as IDisposable)?.Dispose()); }
+}
+
+/// <summary>What a part of Settings goes back to.</summary>
+public static class Usual
+{
+    private static void Forget(params string[] keys) { foreach (var k in keys) Here.Hub.Prefs[k] = J.Null; }
+
+    public static (string Words, Action Go)? Of(string section) => section switch
+    {
+        "general" => ("The size of words, what starts with Windows and the shortcut go back to how they came.", () => { Forget("chat_size", "awake", "hotkey"); Sys.Startup.On = false; Sys.ExplorerMenu.On = false; Sys.HotKey.Set(null); Sys.Awake.Look(); Here.Shell.Again(); }),
+        "notifications" => ("What this PC shows and plays goes back to how it came. Chats you turned off stay off.", () => Forget("notify", "notify_words", "notify_sound", "still")),
+        _ => null,
+    };
+}
+
+/// <summary>All there is in Settings now, for the search, with what is there only for some: their silicons, their chats, their accounts.</summary>
+public static class SettingsThings
+{
+    public static IEnumerable<SettingThing> All()
+    {
+        foreach (var s in SettingsAt.Sections) yield return new(s.Label, s.Id, "", s.Words);
+        yield return new("Text size", "general", "Of the words in your chats", "font bigger smaller zoom letters", "text");
+        yield return new("Open Beetle when Windows starts", "general", "", "login launch startup boot", "startup");
+        yield return new("Keep the PC awake while a silicon works on it", "general", "", "sleep power", "awake");
+        yield return new("Bring Beetle up from anywhere", "general", "A shortcut that opens Beetle", "hotkey global shortcut keys quick", "hotkey");
+        yield return new("“Send with Beetle” in File Explorer", "general", "", "right click menu share files", "explorer");
+        yield return new("Notify me", "notifications", "", "alerts banners messages show", "notify");
+        yield return new("Show what they say", "notifications", "", "preview message text privacy", "words");
+        yield return new("Sounds", "notifications", "", "noise ping mute silent", "sound");
+        yield return new("Quiet hours", "notifications", "", "do not disturb night sleep schedule silence", "still");
+        yield return new("Keep my phone quiet while I’m at a computer", "notifications", "", "quiet phone mobile", "phone");
+        yield return new("Ring on this PC", "calls", "", "ringtone sound incoming call", "rings");
+        yield return new("Camera and microphone", "calls", "", "permission video webcam sound", "camera");
+        yield return new("Calls are recorded and transcribed", "calls", "", "consent transcript record notice", "recording");
+        yield return new("Pictures and files on this PC", "storage", "", "space cache disk free up clear", "kept");
+        yield return new("Save a chat as a file", "storage", "Every message in it, to read or to keep", "export download backup transcript history text json", "save");
+        yield return new("AI accounts", "home", "What your silicons think with", "claude chatgpt openai anthropic connect sign in subscription api key");
+        yield return new("Usage", "home", "What is left of each account, and when it starts over", "limits quota tokens left reset");
+        yield return new("Which model does what", "home/models", "For each kind of work, the models your Home tries", "routing advanced opus gpt");
+        yield return new("New silicon", "silicons", "", "create make add", "new");
+        yield return new("Silicons may use this PC", "computer", "Every silicon, every part of this PC", "stop disable turn everything off kill switch", "off");
+        yield return new("Who may do what", "computer", "Each silicon and each part of this PC", "permissions allow deny terminal files screen control clipboard apps automation", "table");
+        yield return new("Rules, secrets and answering from my phone", "computer/advanced", "", "variables environment tokens keys alarms timers");
+        yield return new("What happened here", "computer/activity", "Every command and terminal", "log activity history running now");
+        yield return new("Terminals", "computer/terminals", "Live, and stopped from here", "commands shell powershell running stop");
+        yield return new("Your Silicon apps", "account", "", "briefcase write calc connect access", "apps");
+        yield return new("Sign out", "account", "", "log out leave", "out");
+        yield return new("Keyboard shortcuts", "help", "", "hotkeys keys", "shortcuts");
+        yield return new("Everything Beetle can do", "help", "", "features guide how to", "features");
+        yield return new("How Beetle works", "help", "", "docs documentation manual", "docs");
+        foreach (var i in Here.Repo.Items.Where(i => i is { IsSilicon: true, Role: "custodian", Unfinished: false }))
+            foreach (var (tab, title, words) in new[] { ("general", "General", "name photo about pause restart remove"), ("apps", "Apps", "email calendar tools connect"), ("share", "Share", "people invite who may talk"), ("models", "Models", "minds opus gpt thinks"), ("prompts", "Prompts", "dna genes memory"), ("logs", "Logs", "errors output") })
+                yield return new($"{i.Name}: {title}", $"silicons/{i.Handle}/{tab}", "", $"{words} {i.Handle}");
+        foreach (var d in Here.Pc.State["devices"].Items.Where(d => !d.B("this"))) yield return new(d.Said("name") ?? d.S("kind"), "devices/" + d.S("id"), "", "device " + d.S("kind"));
+        foreach (var i in Here.Repo.Items.Where(i => !i.Unfinished)) yield return new(i.Name, "notifications", "Whether it notifies you", "mute", "chat-" + i.Key);
+    }
+}

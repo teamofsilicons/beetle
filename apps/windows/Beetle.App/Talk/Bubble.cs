@@ -166,7 +166,7 @@ public sealed class Bubble : Grid
         return new Border
         {
             Background = ground, CornerRadius = Corners(mine, first), Padding = new(12, 7, 12, 8),
-            Child = Rich.Make(text, new RichHow(light ? Skin.White : Skin.Ink, marked, light) { Name = id => chat.Known(id)?.Label, Person = person, Emojis = emojis ?? new Dictionary<string, string>() }),
+            Child = Rich.Make(text, new RichHow(light ? Skin.White : Skin.Ink, marked, light, 15.5 * ChatSize.By(Here.Hub.Prefs["chat_size"].Text)) { Name = id => chat.Known(id)?.Label, Person = person, Emojis = emojis ?? new Dictionary<string, string>() }),
         };
     }
 

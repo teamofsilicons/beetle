@@ -35,6 +35,15 @@ PATH, or its path in `BEETLE_LIVEKIT`; they start it themselves, for this comput
 drafts and logs are. Without `BEETLE_SERVER` it talks to `Live` in `Beetle.Core/Api.cs`.
 `Beetle.exe --shots <folder>` walks through every page against a local dev server and keeps a picture of each.
 
+## Settings
+
+`Views/SettingsHub.cs` lies over the window, with the chat left as it was under it. Where each part is, which older names
+lead there (`home`, `pc`, `silicon/…`) and how a setting is found by its words is in `Beetle.Core/SettingsAt.cs`, with tests
+that run anywhere. The parts are in `Views/SettingsParts.cs`, beside the pages that were there before: Home, This PC and a
+silicon's own. A new setting is a row with a `Mark("name", …)` and a line in `SettingsThings`, so that the search finds it.
+`Shell.Go("settings/<part>")` opens one, and so does `Beetle.exe --go settings/<part>`. The foot of the chat list
+(`Views/FootPanel.cs`) opens Settings where they were last, or where something waits.
+
 ## Documents
 
 Briefcase files and folders, Write and Calc links, PDFs and files from a chat open in a window of their own
@@ -108,7 +117,7 @@ One place tells them of what is new: the one they used last. Beetle's server pic
 - **A chat left open at an empty desk** stays unread, with one soft sound. The next touch reads it. So does one in a window that is not in front.
 - **A stranger's chat** that waits in Requests says nothing, and whoever wrote is not told that it was read.
 - **What was read anywhere** goes from Windows' list, also what an earlier run left there. After a break they are told once of what came in it.
-- "Quiet my phone while I'm at a computer" in Settings is the person's, not this PC's.
+- "Keep my phone quiet while I'm at a computer" in Settings is the person's, not this PC's.
 
 ## A new version
 
@@ -125,7 +134,7 @@ The setup is not signed, so Windows SmartScreen warns the first time it is run.
 ## What a silicon may do on this PC
 
 You choose, for each silicon and each part (files, terminal, other apps, the screen, the clipboard, scripts, and what phones
-have too). It is under This PC, with one menu for each part:
+have too). It is in Settings → Computer use, with one menu for each part:
 
 | Choice | What it does |
 | --- | --- |
@@ -178,7 +187,7 @@ How it is kept safe:
   the file is read or changed.
 - **While a job runs** a bar names the silicon and the command, with Stop. "Stop everything" ends all of it, and so does
   closing Beetle, or taking it off this PC: Windows ends a job's programs with it, also after a crash or when it is killed (`HardTests` does both).
-- **Everything is written down** on this PC, under This PC → Activity, for each account apart. Whoever signs in next sees
+- **Everything is written down** on this PC, under Settings → Computer use → Activity, for each account apart. Whoever signs in next sees
   nothing of it, nor any message, picture or file of the one before.
 - Beetle runs nothing for silicons while it is itself started as administrator.
 

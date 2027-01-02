@@ -45,7 +45,7 @@ other people need Silicon Ring; `tools/dev/fakering.mjs` in the repository stand
 | `Sources/Chats`, `Chat`, `Open`, `Calls` | The list, a chat's page and its message box, the windows for files and links, the call's windows |
 | `Sources/Home`, `Silicon` | AI accounts and the model board; the frame around a silicon's pages |
 | `Sources/Interface` | Where what a silicon adds to its chat goes on a Mac ([standard interface](../../docs/standard-interface.md)) |
-| `Sources/Settings` | The Settings window (its Storage tab is `../apple/Shared/Local/ChatStorage.swift`) and the shortcut that opens Beetle from anywhere |
+| `Sources/Settings` | Settings, which lie over the window in a view of their own (`SettingsLayer`), so the chat under them is never laid out again; the shortcut that opens Beetle from anywhere. `Kit` is what the tests compile too: where an address leads, the search, quiet hours, a chat as a file. A new setting is a row with `.setting("name")` and a line in `SettingsThings.swift` |
 | `Sources/Computer` | What silicons may do on this Mac. `Kit` has no interface and is what the tests try |
 | `Commands` | The small app that answers to macOS for the commands silicons run. One file in C |
 | `Sources/Everywhere`, `Widgets` | The silicons' widgets; the app keeps what they draw in the app group |

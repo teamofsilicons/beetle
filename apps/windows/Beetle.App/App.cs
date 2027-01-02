@@ -222,7 +222,7 @@ public sealed class App(Places places, string[] args) : Application
             else if (words[i] == "--quit") { Shutdown(); return; }
             else if (words[i] == "--raise") Here.Shell.Raise();
             else if (words[i] == "--chat" && next is not null) { Here.Shell.Raise(); Here.Shell.OpenChat(next); i++; }
-            else if (words[i] == "--go" && next is "new" or "home" or "pc" or "settings") { Here.Shell.Raise(); Here.Shell.Go(next); i++; }
+            else if (words[i] == "--go" && next is not null && (next == "new" || SettingsAt.Of(next) is not null)) { Here.Shell.Raise(); Here.Shell.Go(next); i++; }
             else if (words[i] == "--shots") i++;
             else if (words[i] != "--send" && !words[i].StartsWith('-') && File.Exists(words[i])) files.Add(Path.GetFullPath(words[i]));
         }

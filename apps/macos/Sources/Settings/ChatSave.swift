@@ -13,7 +13,7 @@ extension ChatSave {
         while true {
             try Task.checkCancellation()
             let j = try await Beetle.api.get("\(chatPath(key))/chat?peek=1" + (before.map { "&before=\($0.enc)" } ?? ""))
-            if let p = j.so("problem") { throw ApiError(status: 502, message: p) }
+            if let p = j.so("problem") { throw ApiError(status: 502, code: "", message: p) }
             let h = History(j)
             pages.insert(h.entries, at: 0)
             n += h.entries.count
