@@ -182,7 +182,7 @@ const power = (ctx) => page({
 const enterprise = (ctx) => page({
   ...ctx, at: '/enterprise', script: '/site/enterprise.js', css: '/site/power.css',
   title: 'Beetle for enterprise: agents that scale the best in your team',
-  about: 'Give your team AI agents with names, memory and accounts of their own. They work in the same chats as your people, with access you choose part by part, and bring the decisions back.',
+  about: 'Give your team AI agents with names, memory and accounts of their own. They work in the same chats as your people, and belong to your organization. You choose who can use each one, and what it can reach.',
   data: [crumbs(ctx.base, ['Beetle', '/'], ['Enterprise', '/enterprise'])],
   body: shell('enterprise', { ...doors(ctx.session), talk: TALK }),
 });
@@ -260,7 +260,7 @@ const sitemap = ({ base }) => `<?xml version="1.0" encoding="UTF-8"?>\n<urlset x
 const robots = ({ base }) => `User-agent: *\nDisallow: /api/\nDisallow: /auth/\nDisallow: /signin\n\nSitemap: ${base}/sitemap.xml\n`;
 const llms = ({ base }) => {
   const list = (xs) => xs.map((x) => `- [${x.title}](${base}${x.path}.md): ${x.short}`).join('\n');
-  return `# Beetle\n\n> Beetle gives a person AI agents ("silicons") to work with: each has a name, an account and a memory of its own. They do the work and bring the decisions back. People message and call them, on the web, Android, iPhone, Mac and Windows. They think with the person's own Claude, ChatGPT or Antigravity plan, or with provider keys.\n\n- [Everything Beetle can do](${base}/all-features.md): the full list, with what to say and the command an agent runs\n- [For power users](${base}/power-users): minds, model routing, prompts, terminals, triggers, interfaces, limits\n- [For a team or a company](${base}/enterprise): people and agents in one chat, access, walls, what is coming\n\n## Guides\n\n${list(guides())}\n\n## Field notes\n\n${list(posts())}\n\n## Terms and privacy\n\n${Object.keys(docs.DOCS).map((d) => docs.current(d)).map((v) => `- [${v.title}](${base}/${v.doc}.md): ${v.about}`).join('\n')}\n`;
+  return `# Beetle\n\n> Beetle gives a person AI agents ("silicons") to work with: each has a name, an account and a memory of its own. They do the work and bring the decisions back. People message and call them, on the web, Android, iPhone, Mac and Windows. They think with the person's own Claude, ChatGPT or Antigravity plan, or with provider keys.\n\n- [Everything Beetle can do](${base}/all-features.md): the full list, with what to say and the command an agent runs\n- [For power users](${base}/power-users): minds, model routing, prompts, terminals, triggers, interfaces, limits\n- [For a team or a company](${base}/enterprise): organizations, teams, guests, who can use which agent, access, walls\n\n## Guides\n\n${list(guides())}\n\n## Field notes\n\n${list(posts())}\n\n## Terms and privacy\n\n${Object.keys(docs.DOCS).map((d) => docs.current(d)).map((v) => `- [${v.title}](${base}/${v.doc}.md): ${v.about}`).join('\n')}\n`;
 };
 const textOf = (x, { base }) => `# ${x.title}\n\n${x.description}\n\n${x.you && x.it ? `- You: ${x.you}\n- Your silicon: ${x.it}\n\n` : ''}${x.text.replace(/\]\(\//g, `](${base}/`).replace(/```say\n([\s\S]*?)\n```/g, '> $1')}\n\n---\n${base}${x.path}, ${x.updated || x.date}\n`;
 

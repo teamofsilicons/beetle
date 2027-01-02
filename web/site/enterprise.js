@@ -66,6 +66,18 @@ import { homes } from './homes.js';
   if (!calm()) during(box, () => { turn = setInterval(() => tell(n++ % 4), 1500); }, () => clearInterval(turn));
 }
 
+// ---------- who can use it ----------
+{
+  const box = $('whose'); const line = box.querySelector('.whose-say');
+  const SAYS = { all: 'Everyone in the organization can message Tuppence, and call.', finance: 'Bo and Maya, who are Finance. And Ana, because owners always can. Anyone else is politely turned away.', theo: 'A team, and one more person. Theo needed the numbers.' };
+  const show = (what) => {
+    for (const b of box.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.for === what));
+    for (const f of box.querySelectorAll('.whose-who .face')) f.classList.toggle('shut-out', !f.dataset.in.split(' ').includes(what));
+    line.textContent = SAYS[what];
+  };
+  box.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) show(b.dataset.for); });
+}
+
 // ---------- what each may reach ----------
 {
   const SET = { Always: 'Ask', Ask: 'Never', Never: 'Always' };

@@ -105,7 +105,7 @@ It keeps no data. The website's own address, for search engines, is `HOME` in `s
 ## Things that surprise people
 
 - On a developer's Beetle the site is always shown as a visitor sees it, though someone is signed in there.
-- Who answers "Talk to us" is `TALK` in `server/site.js`. What the enterprise page calls "Next" is not live yet: move it up when it is.
+- Who answers "Talk to us" is `TALK` in `server/site.js`. What the enterprise page says about organizations follows `docs/organizations.md`: change them together.
 - The night is 4.6 screens tall, and its stage stays while the page scrolls under it. Nothing above it may have `overflow: hidden`, or it stops sticking.
 - The pages in `pages/trust` say how long things are kept and which cookies there are. `test/trust-pages.test.js` compares that with the code, so a number
   changes in both places.
