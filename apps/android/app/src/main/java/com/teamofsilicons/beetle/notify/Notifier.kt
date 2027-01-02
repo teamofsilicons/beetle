@@ -50,6 +50,7 @@ import com.teamofsilicons.beetle.data.Rail
 import com.teamofsilicons.beetle.data.RailItem
 import com.teamofsilicons.beetle.data.Ringing
 import com.teamofsilicons.beetle.data.Who
+import com.teamofsilicons.beetle.org.OrgNews
 import com.teamofsilicons.beetle.phone.AccessReceiver
 import com.teamofsilicons.beetle.phone.PermitReceiver
 import com.teamofsilicons.beetle.phone.lacking
@@ -79,6 +80,7 @@ class Notifier(private val app: Application, private val seat: Seat) {
     private val callTag = seat.named("call")
     private val sentTag = seat.named("call-sent")
     private val noticeTag = seat.named("notice")
+    private val orgTag = seat.named("org")
     private val part = seat.named("chats")
     /** One of this account's channels. */
     fun channel(name: String): String = if (name == ONGOING) name else seat.named(name)
@@ -96,6 +98,7 @@ class Notifier(private val app: Application, private val seat: Seat) {
         val system = app.getSystemService(NotificationManager::class.java)
         val ring = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
         system.createNotificationChannelGroup(NotificationChannelGroup(part, seat.label ?: "Chats"))
+        if (seat.me?.org != null) system.createNotificationChannel(organization())
         system.createNotificationChannels(
             listOf(
                 NotificationChannel(channel(MESSAGES), "Messages", NotificationManager.IMPORTANCE_HIGH).apply {
@@ -134,6 +137,12 @@ class Notifier(private val app: Application, private val seat: Seat) {
                 },
             ),
         )
+    }
+
+    /** Only who is in an organization, or was let in to one, has this. */
+    private fun organization() = NotificationChannel(channel(ORGANIZATION), "Organization", NotificationManager.IMPORTANCE_HIGH).apply {
+        description = "Who asks to be let in, and what was answered"
+        group = part
     }
 
     // ---------- messages ----------
@@ -425,7 +434,7 @@ class Notifier(private val app: Application, private val seat: Seat) {
 
     /** Nothing of this account's stays in the shade. */
     fun clearAll() {
-        val tags = setOf(chatTag, callTag, sentTag, noticeTag)
+        val tags = setOf(chatTag, callTag, sentTag, noticeTag, orgTag)
         runCatching { manager.activeNotifications.filter { it.tag in tags } }.getOrDefault(emptyList()).forEach { manager.cancel(it.tag, it.id) }
     }
 
@@ -585,6 +594,27 @@ class Notifier(private val app: Application, private val seat: Seat) {
             runCatching { builder.setLargeIcon(Pictures.of(app, silicon)) }
         }
         put(idOf(id), builder, id, "notify", seq, hush)
+    }
+
+    /** Something of an organization, or of who is let in to a silicon, is for them to know or to answer. A tap opens [address] (org/Opens.kt). */
+    fun org(what: String, news: OrgNews, address: String?, at: Long, hush: Boolean) {
+        if (!allowed(app)) return
+        app.getSystemService(NotificationManager::class.java).createNotificationChannel(organization())
+        val id = idOf("org:$what:$address:$at")
+        val open = activity(id, MainActivity.openIntent(app, address), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val n = NotificationCompat.Builder(app, channel(ORGANIZATION))
+            .setSmallIcon(R.drawable.ic_stat_beetle)
+            .setColor(Ui.accent.toArgb()).forWhom()
+            .setContentTitle(news.title)
+            .apply { if (news.text.isNotBlank()) { setContentText(news.text); setStyle(NotificationCompat.BigTextStyle().bigText(news.text)) } }
+            .setContentIntent(open)
+            .setWhen(at).setShowWhen(true)
+            .setAutoCancel(true)
+            .setCategory(NotificationCompat.CATEGORY_SOCIAL)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setOnlyAlertOnce(true).setSilent(hush || !sounds())
+            .build()
+        post(orgTag, id, n)
     }
 
     /**
@@ -905,10 +935,11 @@ class Notifier(private val app: Application, private val seat: Seat) {
         const val CALLS = "calls"
         const val ONGOING = "ongoing"
         const val SENT_HERE = "calls_sent_here"
+        const val ORGANIZATION = "organization"
         const val SILICONS = "silicons"
         const val WORKING = "working"
         /** The channels every account has of its own. */
-        private val ALL = listOf(MESSAGES, WORKING, CALLS, SENT_HERE, SILICONS)
+        private val ALL = listOf(ORGANIZATION, MESSAGES, WORKING, CALLS, SENT_HERE, SILICONS)
         const val CALL_ID = 7100
         private var sounded = 0L
         /** On a line that only stands in for words still to be read. */

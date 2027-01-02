@@ -208,7 +208,7 @@ private class MadeShown(
     companion object {
         /** What home screen widget [appWidgetId] shows now, at [size] (small, medium, large). */
         fun of(context: Context, appWidgetId: Int, seat: Seat?, state: PhoneState, faces: Map<String, Bitmap>, size: String): MadeShown {
-            val signedIn = seat?.signedIn == true || Beetle.accounts.all.value.isNotEmpty()
+            val signedIn = seat?.open == true || Beetle.accounts.all.value.isNotEmpty()
             val all = if (signedIn) state.widgets else emptyList()
             val key = if (signedIn) SiliconWidgets.shownKey(context, appWidgetId, state) else null
             val w = all.firstOrNull { it.key == key }

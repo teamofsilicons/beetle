@@ -174,7 +174,7 @@ class Phone(private val app: Application, private val api: Api, private val pref
      * what the phone allows changed (in Android's settings, say), which silicons should know at once.
      */
     fun checkIn(force: Boolean = false) {
-        if (!seat.repo.signedIn) return
+        if (!seat.open) return
         val now = System.currentTimeMillis()
         val can = canWords()
         settleOwed()
@@ -274,7 +274,7 @@ class Phone(private val app: Application, private val api: Api, private val pref
 
     /** The home screen's widgets may have changed (one added, gone or resized): Beetle hears, unless it knows already. */
     fun spotsChanged() {
-        if (!seat.repo.signedIn) return
+        if (!seat.open) return
         val now = spotsJson().toString()
         if (now == spotsTold && System.currentTimeMillis() - spotsToldAt < 6 * 3600_000L) return
         scope.launch { tellSpots() }
@@ -285,7 +285,7 @@ class Phone(private val app: Application, private val api: Api, private val pref
      * The widgets call this themselves: they are put on the home screen while the app sleeps.
      */
     suspend fun tellSpots() {
-        if (!seat.repo.signedIn) return
+        if (!seat.open) return
         val body = spotsJson()
         try {
             val got = api.put("/api/phone/devices/${Api.enc(prefs.deviceId)}/spots", json("spots" to body)).decode<SpotsAnswer>()
@@ -345,7 +345,7 @@ class Phone(private val app: Application, private val api: Api, private val pref
 
     /** Reads everything again: what silicons set, and what they sent. */
     suspend fun sync() {
-        if (!seat.repo.signedIn) return
+        if (!seat.open) return
         // What the phone allows changed since Beetle last heard (or this is a new start): it hears now.
         if (canWords() != lastCan) return register()
         try {
@@ -837,7 +837,7 @@ class Phone(private val app: Application, private val api: Api, private val pref
     @SuppressLint("MissingPermission")
     suspend fun nearLook(force: Boolean = false) = nearLock.withLock {
         val rules = Near.rules(_state.value.rules)
-        if (!seat.repo.signedIn || rules.isEmpty() || locationLevel() != "always") {
+        if (!seat.open || rules.isEmpty() || locationLevel() != "always") {
             runCatching { LocationServices.getGeofencingClient(app).removeGeofences(nearIntent()) }
             if (rules.isEmpty()) keepNear(null)
             return@withLock
@@ -997,7 +997,7 @@ class Phone(private val app: Application, private val api: Api, private val pref
      * A phone with no mobile data notices that it left at Beetle's next look in the background.
      */
     suspend fun wifi() {
-        if (!seat.repo.signedIn || !watchesWifi || !can().wifi) {
+        if (!seat.open || !watchesWifi || !can().wifi) {
             wifiWatch?.let { runCatching { connectivity.unregisterNetworkCallback(it) } }
             wifiWatch = null
             if (wifiSeen) {
@@ -1097,7 +1097,7 @@ class Phone(private val app: Application, private val api: Api, private val pref
      * for what Android tells nobody ([LookWorker]).
      */
     suspend fun weigh() {
-        if (!seat.repo.signedIn) return
+        if (!seat.open) return
         val store = own
         val fired = weighing.withLock {
             val rules = weighed
@@ -1371,9 +1371,23 @@ class Phone(private val app: Application, private val api: Api, private val pref
         if (Beetle.accounts.only) SyncWorker.cancel(app)
     }
 
+    /** Nothing of this account's silicons is watched for while its organization doesn't let Beetle in. What they set stays, and goes on afterwards ([restore]). */
+    fun rest() {
+        runCatching { LocationServices.getGeofencingClient(app).removeGeofences(fenceIntent()) }
+        NearWorker.cancel(app, seat)
+        val manager = app.getSystemService(AlarmManager::class.java)
+        _state.value.rules.forEach { manager.cancel(alarmIntent(it.id)) }
+        alarmed = emptySet()
+        LookWorker.schedule(app, seat, quarter = false, charging = false)
+        signals.watchMotion(false)
+        turningOn(emptySet())
+        scope.launch { nearLook() }
+        scope.launch { wifi() }
+    }
+
     /** After a restart or an update: geofences and alarms are set again, and the Wi-Fi network watched. */
     fun restore() {
-        if (!seat.repo.signedIn) return
+        if (!seat.open) return
         fences()
         alarms()
         nearSet = true
@@ -1437,7 +1451,7 @@ private const val SLOT = "slot"
 /** A job says which account it is for by that one's place on the phone. */
 internal fun Seat.asInput() = workDataOf(SLOT to slot)
 /** The account this job is for, while it is here. One from before there were several says nothing: it is the first's. */
-internal val CoroutineWorker.seat: Seat? get() = (inputData.getString(SLOT) ?: "").let { slot -> Beetle.accounts.all.value.firstOrNull { it.slot == slot && it.signedIn } }
+internal val CoroutineWorker.seat: Seat? get() = (inputData.getString(SLOT) ?: "").let { slot -> Beetle.accounts.all.value.firstOrNull { it.slot == slot && it.open } }
 
 /** Looks at the rules made of several conditions: every quarter of an hour, and as the phone starts to charge. */
 class LookWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
@@ -1475,7 +1489,7 @@ private suspend fun com.google.android.gms.location.FusedLocationProviderClient.
 /** Waits for the network, then sends the phone's events Beetle has not heard yet. */
 class EventWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        Beetle.accounts.all.value.filter { it.signedIn }.forEach { s -> s.within { s.phone.flush() } }
+        Beetle.accounts.all.value.filter { it.open }.forEach { s -> s.within { s.phone.flush() } }
         return Result.success()
     }
 

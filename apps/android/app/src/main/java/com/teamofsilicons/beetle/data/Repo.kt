@@ -122,6 +122,7 @@ class Repo(
         _me.value = me
         if (was?.org?.name != me.org?.name) com.teamofsilicons.beetle.Beetle.accounts.named()
         kept.write("me", Me.serializer(), me)
+        com.teamofsilicons.beetle.Beetle.accounts.let { if (me.org?.state == "blocked") it.shut(seat, null) else it.opened(seat) }
         return me
     }
 
@@ -139,6 +140,7 @@ class Repo(
     /** Reads everything the app opens on: who this is, their chats, Home and silicons. */
     suspend fun load(): Boolean {
         val me = readMe() ?: return false
+        if (!seat.open) return true
         scope.launch { loadRail() }
         scope.launch { loadSilicons() }
         scope.launch { com.teamofsilicons.beetle.open.Apps.read() }
@@ -238,7 +240,7 @@ class Repo(
 
     /** Follows the feed while the app is on screen; [stopFeed] when it leaves. */
     fun startFeed() {
-        if (feed?.isActive == true || !signedIn) return
+        if (feed?.isActive == true || !seat.open) return
         opened = 0
         feed = scope.launch {
             // `says`: no chat on screen counts as seen until this phone has said who is there (notify/Here.kt).
@@ -291,7 +293,8 @@ class Repo(
             "me" -> { scope.launch { load() }; Orgs.changed("me") }
             // Something of the organization is another: a page that shows it reads it again.
             "org" -> ev.str("change")?.let { Orgs.changed(it) }
-            "accounts", "notify" -> com.teamofsilicons.beetle.Beetle.accounts.read()
+            "accounts" -> com.teamofsilicons.beetle.Beetle.accounts.read()
+            "notify" -> com.teamofsilicons.beetle.Beetle.accounts.loud(seat, ev)
             "attention" -> com.teamofsilicons.beetle.Beetle.here.attention(ev.str("how"))
             // A silicon sent this phone something, or changed its places or rules.
             "phone" -> com.teamofsilicons.beetle.Beetle.let { b -> b.scope.launch { b.phone.sync() } }

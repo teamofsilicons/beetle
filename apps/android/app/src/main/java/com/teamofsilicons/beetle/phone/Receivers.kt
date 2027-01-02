@@ -83,7 +83,7 @@ class BluetoothReceiver : BroadcastReceiver() {
             else -> return
         }
         // Each account whose silicons may know of it, for itself.
-        val told = Beetle.accounts.all.value.filter { s -> s.signedIn && s.inside { s.phone.watchesBluetooth && s.phone.bluetooth() } }
+        val told = Beetle.accounts.all.value.filter { s -> s.open && s.inside { s.phone.watchesBluetooth && s.phone.bluetooth() } }
         if (told.isEmpty()) return
         val device = (if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
             else @Suppress("DEPRECATION") intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)) ?: return
@@ -101,7 +101,7 @@ class BluetoothReceiver : BroadcastReceiver() {
 class WifiReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != ACTION) return
-        later(Seat.of(intent)?.takeIf { it.signedIn } ?: return) { Beetle.phone.wifiWoke() }
+        later(Seat.of(intent)?.takeIf { it.open } ?: return) { Beetle.phone.wifiWoke() }
     }
 
     companion object { const val ACTION = "com.teamofsilicons.beetle.phone.WIFI" }

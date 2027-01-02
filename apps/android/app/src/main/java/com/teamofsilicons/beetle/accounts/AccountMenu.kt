@@ -225,7 +225,8 @@ private fun AboutSheet(a: AccountHere, onDone: () -> Unit) {
     fun again() { onDone(); SignInFlow.start(context, a.who.id) }
     if (a.state == "blocked") {
         val name = a.org?.name ?: a.title
-        return SaySheet(Ph.Prohibit, "Beetle can’t open $name yet", "$name hasn’t allowed ${a.why ?: "an app"}, and Beetle needs it. An owner or admin can turn it on.", "Try again", { onDone(); Beetle.accounts.read() }, "Close", onDone)
+        val seat = Beetle.accounts.byKey(a.id)
+        return SaySheet(Ph.Prohibit, ShutWords.title(name), ShutWords.text(name, a.why), "Try again", { onDone(); seat?.scope?.launch { tryAgain(seat) } }, "Close", onDone)
     }
     if (a.why == "by_admin") return SaySheet(Ph.SignIn, "You’ve been signed out of ${a.title}", "One of its admins did that. You’re still a member, and can sign in again any time. Choose ${bare(a.who.id)} on the next page.", "Sign in", ::again, "Not now", onDone)
     SaySheet(
@@ -262,6 +263,7 @@ fun GoneSheet() {
     when (gone.why) {
         "removed" -> SaySheet(Ph.Buildings, "You’re no longer in $name", goneWords(gone), "OK", ::done, onDismiss = ::done)
         "left" -> SaySheet(Ph.Buildings, "You’ve left $name", "Its chats and silicons are closed to you now. Your individual account is as it was.", "OK", ::done, onDismiss = ::done)
+        "blocked" -> SaySheet(Ph.Prohibit, ShutWords.title(name), ShutWords.text(name, gone.app), "Try again", { done(); Beetle.accounts.of(gone.who.id)?.let { s -> s.scope.launch { tryAgain(s) } } }, "Use this account", ::done)
         "by_admin" -> SaySheet(Ph.SignOut, "You’ve been signed out of $name", goneWords(gone), "Sign in", { done(); SignInFlow.start(context, gone.who.id) }, "OK", ::done)
         else -> SaySheet(Ph.SignOut, "You’ve been signed out of $name", goneWords(gone), "Sign in again", { done(); SignInFlow.start(context, gone.who.id) }, "OK", ::done)
     }

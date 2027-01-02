@@ -66,11 +66,19 @@ class Seat(val app: Application, sessions: Sessions, val slot: String) {
     val notifier: Notifier by part { Notifier(app, this) }
     val phone: Phone by part { Phone(app, api, prefs, scope, this) }
     val computers: Computers by part { Computers(api, prefs, scope) }
+    val loudness: Loudness by part { Loudness(this) }
     @Volatile private var repoMade = false
 
     /** The id of its account; "" for nobody's. */
     val id: String get() = store.current?.accountId.orEmpty()
     val signedIn: Boolean get() = store.current != null
+
+    private val _shut by lazy { MutableStateFlow(prefs.shut) }
+    /** Its organization doesn't let Beetle in for now: the app it hasn't allowed ("" when that isn't known). The sign-in stays. Null when all is well. */
+    val shut: StateFlow<String?> get() = _shut
+    internal fun shut(app: String?) { if (app == _shut.value) return; _shut.value = app; prefs.shut = app }
+    /** Something of it can show, ring and run. */
+    val open: Boolean get() = signedIn && shut.value == null
 
     private val before: Me? by part { if (repoMade) null else kept.read("me", Me.serializer()) }
     /** Who it is, as last known: without reading everything else of an account that is not on screen. */

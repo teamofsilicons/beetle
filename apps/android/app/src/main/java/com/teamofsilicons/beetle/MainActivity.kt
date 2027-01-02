@@ -28,12 +28,17 @@ import androidx.compose.foundation.layout.widthIn
 import com.teamofsilicons.beetle.accounts.GoneSheet
 import com.teamofsilicons.beetle.accounts.Seat
 import com.teamofsilicons.beetle.accounts.Seat.Companion.forSeat
+import com.teamofsilicons.beetle.accounts.ShutPage
+import com.teamofsilicons.beetle.accounts.SignOutSheet
+import com.teamofsilicons.beetle.accounts.rememberAccounts
+import com.teamofsilicons.beetle.accounts.rememberSigningOut
 import com.teamofsilicons.beetle.conv.Shortcuts
 import com.teamofsilicons.beetle.org.ChooseScreen
 import com.teamofsilicons.beetle.org.InNote
 import com.teamofsilicons.beetle.org.InvitedScreen
 import com.teamofsilicons.beetle.org.JoinOrgScreen
 import com.teamofsilicons.beetle.org.MakeOrgScreen
+import com.teamofsilicons.beetle.org.Opens
 import com.teamofsilicons.beetle.org.OrgWelcomeScreen
 import com.teamofsilicons.beetle.org.Then
 import com.teamofsilicons.beetle.org.YourOrgsScreen
@@ -366,6 +371,7 @@ class MainActivity : FrontWindow() {
             return
         }
         intent?.getStringExtra(CHAT)?.let(model::chat)
+        when (val s = Opens.at(intent?.getStringExtra(OPEN))) { null -> {}; is Screen.Chat -> model.chat(s.key); else -> model.open(s) }
         // From a notification of the phone tools (not when Android brings the window back from recents).
         if (intent != null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
             intent.getStringExtra(ACCESS)?.let { id ->
@@ -402,7 +408,15 @@ class MainActivity : FrontWindow() {
         private const val ANSWER = "answer"
         private const val CAPS = "caps"
         private const val SETUP = "setup"
-        private val OPENS = listOf(CHAT, SCREEN, ACCESS, PERMIT, SETUP)
+        /** One of Beetle's own addresses: the page it is (org/Opens.kt). */
+        private const val OPEN = "open"
+        private val OPENS = listOf(CHAT, SCREEN, ACCESS, PERMIT, SETUP, OPEN)
+
+        /** Opens Beetle at one of its own [address]es, as a notice says it. */
+        fun openIntent(context: Context, address: String?): Intent = Intent(context, MainActivity::class.java)
+            .setAction("com.teamofsilicons.beetle.OPEN.$address")
+            .putExtra(OPEN, address.orEmpty()).forSeat()
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
 
         /** Opens Beetle at what a silicon wants now (the item [id]); with an [answer], as answered already. */
         fun permitIntent(context: Context, id: String, answer: PermitAnswer?): Intent = Intent(context, MainActivity::class.java)
@@ -466,6 +480,14 @@ private fun Account(root: RootModel, m: Pages) {
         return
     }
     LaunchedEffect(signIn) { m.load() }
+    val shut by m.seat.shut.collectAsState()
+    shut?.let { app ->
+        val out = rememberSigningOut()
+        ShutPage(m.seat, app, rememberAccounts(), out::ask)
+        SignOutSheet(out)
+        androidx.compose.foundation.layout.Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.BottomCenter) { com.teamofsilicons.beetle.ui.ToldBar() }
+        return
+    }
     PhoneSetupHost(m.setup)
     if (me == null) {
         Box(Modifier.fillMaxSize().background(Ui.canvas), contentAlignment = Alignment.Center) {

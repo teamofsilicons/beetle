@@ -9,6 +9,8 @@ import java.util.Base64
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
+import com.teamofsilicons.beetle.org.OrgNews
+import kotlinx.serialization.DeserializationStrategy
 
 /**
  * The words of a message as a push carries them, locked with a key only this phone and Beetle have
@@ -28,14 +30,19 @@ data class Sealed(
         fun key(): String = ByteArray(32).also(SecureRandom()::nextBytes).let { Base64.getUrlEncoder().withoutPadding().encodeToString(it) }
 
         /** What [words] say, or null: none came, or they were sealed with another key or for another push. */
-        fun open(words: String?, key: String?, owner: String, chat: String, at: String?): Sealed? {
+        fun open(words: String?, key: String?, owner: String, chat: String, at: String?): Sealed? = read(serializer(), words, key, owner, chat, at)
+
+        /** The same for what is told of an organization: [what] happened stands where a message has its chat. */
+        fun news(words: String?, key: String?, owner: String, what: String, at: String?): OrgNews? = read(OrgNews.serializer(), words, key, owner, "org:$what", at)
+
+        private fun <T> read(of: DeserializationStrategy<T>, words: String?, key: String?, owner: String, chat: String, at: String?): T? {
             if (words.isNullOrBlank() || key.isNullOrBlank()) return null
             return runCatching {
                 val all = Base64.getDecoder().decode(words)
                 val cipher = Cipher.getInstance("AES/GCM/NoPadding")
                 cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(Base64.getUrlDecoder().decode(key), "AES"), GCMParameterSpec(128, all, 0, IV))
                 cipher.updateAAD("$owner\n$chat\n${at.orEmpty()}".toByteArray())
-                BeetleJson.decodeFromString(serializer(), String(cipher.doFinal(all, IV, all.size - IV)))
+                BeetleJson.decodeFromString(of, String(cipher.doFinal(all, IV, all.size - IV)))
             }.getOrNull()
         }
 

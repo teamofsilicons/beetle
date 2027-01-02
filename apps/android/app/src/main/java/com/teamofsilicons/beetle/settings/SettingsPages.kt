@@ -174,6 +174,7 @@ private fun NotificationsPart() {
             })
         }
     }
+    com.teamofsilicons.beetle.accounts.AccountsLoud()
     EverywhereSection(Everywhere.Notify)
     val muted = rail.items.filter { it.muted || it.key in was }
     SectionLabel("Muted chats")

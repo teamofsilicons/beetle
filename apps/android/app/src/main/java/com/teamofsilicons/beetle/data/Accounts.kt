@@ -2,6 +2,8 @@ package com.teamofsilicons.beetle.data
 
 import android.app.Application
 import com.teamofsilicons.beetle.Beetle
+import com.teamofsilicons.beetle.accounts.Loud
+import com.teamofsilicons.beetle.accounts.Mute
 import com.teamofsilicons.beetle.accounts.Seat
 import com.teamofsilicons.beetle.net.Api
 import com.teamofsilicons.beetle.net.ApiError
@@ -40,7 +42,7 @@ data class AccountHere(
 ) { val id: String get() = who.uuid ?: who.id }
 
 /** What is said once about an account that went: "No longer a member". */
-data class Gone(val who: Who, val place: String?, val why: String)
+data class Gone(val who: Who, val place: String?, val why: String, /** With "blocked": the app that isn't allowed. */ val app: String? = null)
 
 /**
  * The accounts on this phone: their own, and those of their organizations. Each is a sign-in of its own, with its own
@@ -102,14 +104,15 @@ class Accounts(private val app: Application, val sessions: Sessions) {
         return shown.sortedByDescending { it === now }.map { s ->
             val its = said?.accounts?.firstOrNull { it.account.id == s.id }
             val place = s.place ?: "Individual"
-            val state = its?.state?.takeIf { it == "blocked" } ?: "ok"
+            val state = if (s.shut.value != null || its?.state == "blocked") "blocked" else "ok"
+            val why = s.shut.value?.ifEmpty { null } ?: its?.why
             if (s === now) AccountHere(
                 s.who, title = s.who.label, detail = if (more || s.place != null) listOfNotNull(s.id, listOfNotNull(place, roleName(s.me?.org?.role).ifBlank { null }).joinToString(" · ")).joinToString("\n") else s.id.ifBlank { null },
-                org = s.org, muted = its?.notify?.muted == true, state = state, why = its?.why,
+                org = s.org, muted = its?.notify?.muted == true, state = state, why = why,
             )
             else AccountHere(
                 s.who, title = place, detail = if (state == "blocked") "Not allowed by its organization" else s.id,
-                org = s.org, unread = s.unread.value.all, muted = its?.notify?.muted == true, state = state, why = its?.why,
+                org = s.org, unread = s.unread.value.all, muted = its?.notify?.muted == true, state = state, why = why,
             )
         } + ended.map { AccountHere(it.who, title = it.place ?: "Individual", detail = "Sign in again", state = "ended", why = it.why) }
     }
@@ -179,6 +182,7 @@ class Accounts(private val app: Application, val sessions: Sessions) {
     private fun slotOf(s: SignIn) = MessageDigest.getInstance("SHA-256").digest("${s.base}|${s.accountId}".toByteArray()).take(5).joinToString("") { "%02x".format(it) }
 
     private fun follow(seat: Seat) {
+        seat.scope.launch { seat.api.shut.collect { shut(seat, it) } }
         seat.scope.launch {
             seat.api.signedOut.collect { over ->
                 // Any 401 may be one thing's own. Who this is says whether the sign-in is over.
@@ -200,6 +204,7 @@ class Accounts(private val app: Application, val sessions: Sessions) {
     fun ended(seat: Seat, why: String) {
         // (Signed out here, Beetle says so to every window, this one too.)
         if (seat !in _all.value || seat in leaving) return
+        if (why == "blocked") return shut(seat, null)
         val who = seat.who
         val place = seat.place
         val left = why == "removed" || why == "left"
@@ -210,6 +215,45 @@ class Accounts(private val app: Application, val sessions: Sessions) {
         }
         close(seat, keepDrafts = !left)
     }
+
+    /**
+     * Its organization doesn't let Beetle in any more: it hasn't allowed [app], where that is known. That is no end: the sign-in, its
+     * push token and all that is kept here stay. Until it is allowed, nothing of it shows, rings or runs, and the others go on.
+     */
+    fun shut(seat: Seat, app: String?) {
+        if (seat !in _all.value || seat in leaving) return
+        val new = seat.shut.value == null
+        seat.shut(app?.ifBlank { null } ?: seat.shut.value.orEmpty())
+        _gone.value?.let { if (it.why == "blocked" && it.who.id == seat.id && it.app != seat.shut.value) _gone.value = it.copy(app = seat.shut.value) }
+        if (!new) return
+        // Not every word of it says which app it is: the list of accounts does.
+        if (seat.shut.value.isNullOrEmpty()) read()
+        Beetle.calls.forget(seat)
+        seat.unread(Unread())
+        seat.inside { seat.notifier.clearAll(); seat.phone.rest() }
+        if (_now.value !== seat) return
+        val next = ready(_all.value - seat)
+        if (next == null) { seat.inside { seat.repo.stopFeed() }; return }
+        _gone.value = Gone(seat.who, seat.place, "blocked", seat.shut.value)
+        use(next)
+    }
+
+    /** It is allowed again: everything goes on where it was, and nobody signs in again. */
+    fun opened(seat: Seat) {
+        if (seat.shut.value == null) return
+        seat.shut(null)
+        if (_gone.value?.let { it.why == "blocked" && it.who.id == seat.id } == true) _gone.value = null
+        seat.scope.launch { seat.repo.load() }
+        seat.inside {
+            if (_now.value === seat && Beetle.foreground) seat.repo.startFeed()
+            seat.phone.restore()
+            seat.phone.checkIn(force = true)
+        }
+        read()
+    }
+
+    /** The one to show when another can't be: the one used last of those that work. */
+    private fun ready(of: List<Seat>): Seat? = of.filter { it.open && it.chosen }.let { l -> sessions.now.used.firstNotNullOfOrNull { slot -> l.firstOrNull { it.slot == slot } } ?: l.firstOrNull() }
 
     /** Takes a row that ended off the list. */
     fun putAway(id: String) { sessions.change { s -> s.copy(ended = s.ended.filterNot { (it.who.uuid ?: it.who.id) == id }) } }
@@ -241,7 +285,7 @@ class Accounts(private val app: Application, val sessions: Sessions) {
         val left = _all.value - seat
         // Another one is on screen first: nobody sees this one come apart.
         if (_now.value === seat) {
-            val next = sessions.now.used.firstNotNullOfOrNull { slot -> left.firstOrNull { it.slot == slot } } ?: left.firstOrNull()
+            val next = ready(left) ?: sessions.now.used.firstNotNullOfOrNull { slot -> left.firstOrNull { it.slot == slot } } ?: left.firstOrNull()
             if (next != null) use(next)
         }
         Beetle.calls.forget(seat)
@@ -277,7 +321,11 @@ class Accounts(private val app: Application, val sessions: Sessions) {
                     val s = a.account.uuid?.let { u -> _all.value.firstOrNull { it.me?.account?.uuid == u } } ?: of(a.account.id) ?: return@forEach
                     if (a.state == "ended") { ended(s, a.why ?: "ended"); return@forEach }
                     s.inside { known(s, a.account.id) }
+                    if (a.state == "blocked") { shut(s, a.why); return@forEach }
+                    opened(s)
                     s.unread(a.unread)
+                    // Changed on another device while nobody listened here: what this phone keeps of it is read again.
+                    if (s.loudness.now.value.let { it == null || it.muted != a.notify.muted || it.quietNow != a.notify.quiet }) s.scope.launch { s.loudness.read() }
                     // The one on screen hears of a change by itself.
                     if (s !== _now.value && a.says(s.me)) s.scope.launch { s.repo.readMe() }
                 }
@@ -291,7 +339,7 @@ class Accounts(private val app: Application, val sessions: Sessions) {
     internal suspend fun beside(seat: Seat, ev: JsonObject) {
         when (ev.type) {
             "rail.unread" -> seat.unread(Unread(ev.long("chats")?.toInt() ?: 0, ev.long("calls")?.toInt() ?: 0))
-            "notify" -> read()
+            "notify" -> loud(seat, ev)
             "attention" -> seat.inside { Beetle.here.attention(ev.str("how")) }
             "message" -> seat.scope.launch(Dispatchers.Default) { Arrivals.beside(ev) }
             else -> heard(seat, ev)
@@ -299,17 +347,17 @@ class Accounts(private val app: Application, val sessions: Sessions) {
     }
 
     /** Mutes [seat], [until] then ("" for until they turn it on), or not any more (null). It holds on every device of theirs: shown at once, and put back when Beetle couldn't keep it. */
-    suspend fun mute(seat: Seat, until: String?) {
-        fun now() = _device.value?.accounts?.firstOrNull { it.account.id == seat.id }?.notify
-        fun show(n: NotifyNow) { _device.update { d -> d?.copy(accounts = d.accounts.map { if (it.account.id == seat.id) it.copy(notify = n) else it }) } }
-        val was = now() ?: NotifyNow()
-        show(was.copy(muted = until != null, until = until?.ifBlank { null }))
-        try { seat.api.put("/api/notify", json("mute" to (until?.let { json("until" to (it.ifBlank { null } ?: JsonNull), "calls" to true) } ?: JsonNull))) } catch (e: ApiError) { show(was); throw e }
-    }
+    suspend fun mute(seat: Seat, until: String?) = seat.loudness.mute(until?.let { Mute(it.ifBlank { null }, calls = seat.loudness.now.value?.mute?.calls != false) })
+
+    /** How loud [seat] is now, in the lists too. */
+    internal fun louder(seat: Seat, l: Loud) = _device.update { d -> d?.copy(accounts = d.accounts.map { if (it.account.id == seat.id) it.copy(notify = NotifyNow(l.muted, l.mute?.until?.takeIf { _ -> l.muted }, l.quietNow)) else it }) }
+
+    /** Beetle says it was changed on another device. */
+    internal fun loud(seat: Seat, ev: JsonObject) { runCatching { ev.decode<Loud>() }.onSuccess { seat.loudness.heard(it) }.onFailure { read() } }
 
     /** What is unread in the accounts that are not on screen and not muted. */
     fun elsewhere(): Int = _all.value.filter { it !== _now.value && !muted(it) }.sumOf { it.unread.value.all }
-    fun muted(seat: Seat): Boolean = _device.value?.accounts?.firstOrNull { it.account.id == seat.id }?.notify?.muted == true
+    fun muted(seat: Seat): Boolean = seat.loudness.now.value?.muted ?: (_device.value?.accounts?.firstOrNull { it.account.id == seat.id }?.notify?.muted == true)
 }
 
 private const val MOST = 10

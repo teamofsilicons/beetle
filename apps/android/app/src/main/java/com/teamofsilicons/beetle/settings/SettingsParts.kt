@@ -156,10 +156,14 @@ object SettingsSearch {
         val member = repo.me.value?.member == true
         val me = repo.me.value
         val shown = SettingsPart.groups(me, Orgs.offered).flatMap { it.second }.toSet()
-        if (!member) return fixed(false).filter { it.part in shown }
-        if (me?.org != null) return fixed(true).filter { it.part in shown } + ofOrg(me).filter { it.part in shown } +
+        val loud = if (me?.org == null && !Beetle.accounts.several) emptyList() else listOf(
+            SettingsFind("Mute an account", SettingsPart.Notifications, "silence unmute hour tomorrow"),
+            SettingsFind("Quiet hours", SettingsPart.Notifications, "night sleep silent days do not disturb"),
+        )
+        if (!member) return (fixed(false) + loud).filter { it.part in shown }
+        if (me?.org != null) return (fixed(true) + loud).filter { it.part in shown } + ofOrg(me).filter { it.part in shown } +
             repo.home.value?.accounts.orEmpty().filter { me.can.home }.map { SettingsFind(it.name, SettingsPart.Home, "account ${it.plan.orEmpty()}") }
-        return fixed(true) + repo.silicons.value.filter { it.role != "guest" && it.stage == "deployed" }
+        return fixed(true) + loud + repo.silicons.value.filter { it.role != "guest" && it.stage == "deployed" }
             .map { SettingsFind(it.name, SettingsPart.Silicons, "${it.id} name photo models apps prompts dna logs pause restart share remove", Screen.Info("s:${it.handle}")) } +
             repo.home.value?.accounts.orEmpty().map { SettingsFind(it.name, SettingsPart.Home, "account ${it.plan.orEmpty()}") }
     }

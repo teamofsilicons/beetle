@@ -218,7 +218,7 @@ object Arrivals {
     }
 
     /** Whether what this phone found by itself, with no push to say so, comes without a sound now. */
-    fun hushed(): Boolean = Tellings.hush(Beetle.here.how, Beetle.phone.pushes, Beetle.phone.state.value.attention?.phone == "always")
+    fun hushed(): Boolean = Beetle.seat.loudness.quiet || Tellings.hush(Beetle.here.how, Beetle.phone.pushes, Beetle.phone.state.value.attention?.phone == "always")
 
     /** Asks Beetle for what came in [key]'s chat from [at] on and shows it, trying again for as long as [within]. True when that is settled. */
     private suspend fun ask(key: String, at: Long?, hush: Boolean, within: Long): Boolean =
@@ -311,7 +311,7 @@ class ArrivedWorker(context: Context, params: WorkerParameters) : CoroutineWorke
     override suspend fun doWork(): Result {
         delay(300)
         val all = coroutineScope {
-            Beetle.accounts.all.value.filter { it.signedIn }.map { seat -> async(seat.bound) { Arrivals.patiently(50_000, SystemClock::elapsedRealtime, most = 8_000) { Arrivals.mend() } } }.awaitAll()
+            Beetle.accounts.all.value.filter { it.open }.map { seat -> async(seat.bound) { Arrivals.patiently(50_000, SystemClock::elapsedRealtime, most = 8_000) { Arrivals.mend() } } }.awaitAll()
         }
         return if (all.all { it }) Result.success() else Result.retry()
     }

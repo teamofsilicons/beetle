@@ -83,7 +83,7 @@ class RunningItTest : RealApp() {
         gone("Security"); gone("Guests")
         page("", "Members", "r31-overview")
         page("members", "Ana Ruiz", "r32-members")
-        page("silicons", "Ask for a silicon", "r33-silicons")
+        page("silicons", "Ask for one", "r33-silicons")
         page("teams", "Support", "r34-teams")
         go("settings/privacy"); see("They don’t see your messages"); rest(); picture("r35-privacy")
         // One that isn't there for them doesn't open by its address either.

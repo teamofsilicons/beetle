@@ -77,6 +77,9 @@ private object Line {
 /** Marks a request that is about the phone, not one account: the other accounts' sign-ins go with it. */
 private object Beside
 
+/** An account's organization doesn't allow an app that Beetle needs. */
+private const val SHUT = "organization_blocks_app"
+
 /** Beetle answered 401. [code] is its word for why. */
 data class SignInOver(val sid: String, val code: String?)
 
@@ -94,6 +97,10 @@ class Api(private val store: SessionStore) {
     private val _signedOut = MutableSharedFlow<SignInOver>(extraBufferCapacity = 4)
     /** Beetle answered 401: the sign-in ended (signed out elsewhere, or by Silicon Accounts). */
     val signedOut: SharedFlow<SignInOver> = _signedOut.asSharedFlow()
+
+    private val _shut = MutableSharedFlow<String?>(extraBufferCapacity = 4)
+    /** Beetle answered that this account's organization doesn't let it in: the app that isn't allowed, where it says. */
+    val shut: SharedFlow<String?> = _shut.asSharedFlow()
 
     /** Which build of Beetle answers: another one may bring a newer app too. */
     val build: StateFlow<String?> = Line.build.asStateFlow()
@@ -289,6 +296,7 @@ class Api(private val store: SessionStore) {
         if (res.isSuccessful) return json ?: JsonNull
         val err = (json as? JsonObject)?.get("error")?.let { runCatching { it.jsonObject }.getOrNull() }
         if (res.code == 401) over(res, err?.get("code")?.jsonPrimitive?.contentOrNull)
+        if (res.code == 403 && err?.get("code")?.jsonPrimitive?.contentOrNull == SHUT) _shut.tryEmit((err?.get("details") as? JsonObject)?.get("app")?.let { runCatching { it.jsonPrimitive.contentOrNull }.getOrNull() })
         throw ApiError(
             res.code,
             err?.get("code")?.jsonPrimitive?.contentOrNull ?: "http_${res.code}",
@@ -316,6 +324,8 @@ class Api(private val store: SessionStore) {
                 try {
                     call.execute().use { res ->
                         if (res.code == 401) { over(res, null); return@launch }
+                        // (It is opened again once the organization lets Beetle in: data/Accounts.kt, opened.)
+                        if (res.code == 403 && (runCatching { read(res) }.exceptionOrNull() as? ApiError)?.code == SHUT) return@launch
                         if (!res.isSuccessful) throw IOException("HTTP ${res.code}")
                         heard.open(call)
                         attempt = 0

@@ -77,7 +77,7 @@ object SiliconWidgets {
     fun seatOf(context: Context, appWidgetId: Int): Seat? {
         val s = store(context)
         val slot = s.getString("a$appWidgetId", null) ?: if (known(context, appWidgetId)) "" else Beetle.accounts.now.value.slot
-        return Beetle.accounts.all.value.firstOrNull { it.slot == slot && it.signedIn }
+        return Beetle.accounts.all.value.firstOrNull { it.slot == slot && it.open }
     }
 
     private fun give(context: Context, appWidgetId: Int, seat: Seat) = store(context).edit { putString("a$appWidgetId", seat.slot) }
@@ -365,7 +365,7 @@ class WidgetChooser : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val id = intent?.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID) ?: AppWidgetManager.INVALID_APPWIDGET_ID
         setResult(RESULT_CANCELED, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id))
-        if (id == AppWidgetManager.INVALID_APPWIDGET_ID || !Beetle.accounts.now.value.signedIn) { finish(); return }
+        if (id == AppWidgetManager.INVALID_APPWIDGET_ID || !Beetle.accounts.now.value.open) { finish(); return }
         // Going on the home screen: nothing to pick. It shows the widget just asked for (a silicon's
         // offer), or what Beetle puts in an empty spot; its settings pick another later.
         if (savedInstanceState == null && intent.action == AppWidgetManager.ACTION_APPWIDGET_CONFIGURE && !SiliconWidgets.known(this, id)) {

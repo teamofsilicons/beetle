@@ -307,6 +307,16 @@ class Prefs(context: Context, slot: String = "") : Agreements {
         get() = own.getInt("unread_calls", 0)
         set(v) = own.edit { putInt("unread_calls", v) }
 
+    /** Mute and quiet hours of this account, as Beetle last said them (accounts/Loudness.kt). */
+    var loud: String?
+        get() = own.getString("loud", null)
+        set(v) = own.edit { putString("loud", v) }
+
+    /** The app its organization hasn't allowed, while it lets Beetle in no more ("": Beetle didn't say which). Null when all is well. */
+    var shut: String?
+        get() = own.getString("shut", null)
+        set(v) = own.edit { putString("shut", v) }
+
     /** The app version whose widget previews were last given to Android 15's picker. */
     var widgetPreviews: Int
         get() = p.getInt("widget_previews", 0)
