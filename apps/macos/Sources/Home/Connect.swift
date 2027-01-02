@@ -105,6 +105,7 @@ struct ConnectSheet: View {
 
     private func listen() {
         listener?.stop()
+        came = false
         let l = SignInListener(step["listen"])
         listener = l?.start { address in
             MainActor.assumeIsolated {
@@ -206,7 +207,7 @@ struct ConnectSheet: View {
         if form ? step["fields"].array.contains(where: { $0.b("required") && (fields[$0.s("name")] ?? "").isBlank }) : pasted.isBlank { return }
         busy = true
         Task {
-            defer { busy = false; came = false }
+            defer { busy = false; if !over { came = false } }
             do {
                 let more: JSON = form ? .of(["fields": JSON.object(fields.mapValues { .string($0.trimmingCharacters(in: .whitespacesAndNewlines)) })]) : .of(["code": pasted])
                 if !took(try await Self.post("submit", step, more)) { Toast.show(form ? "That wasn’t accepted. Check it and try again." : "Not finished yet. Check what you pasted and try again.") }
