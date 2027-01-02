@@ -1,6 +1,6 @@
 # Beetle
 
-Last updated: 2027-01-01
+Last updated: 2027-01-02
 
 Beetle is a Silicon Interface for making silicons, giving them a home, and talking to them. You
 sign in as a carbon, connect the AI accounts you already pay for, create a silicon (`si:pebble`),
@@ -50,10 +50,15 @@ Silicon Accounts with you as custodian, its files are written and checked, its a
 and it starts. **Advanced** unfolds the full version on the same page: each mind’s model, thinking
 level and fast mode, its prompts and DNA, the genes and the apps, each with its default and a way
 back to it. Beetle checks all of it before the account is made, and a refused create keeps what was
-typed. Every silicon is made from the Classic base (three minds: `intuit` talks, `advisor`
+typed. Making one can be asked for again at any time: the same request joins the one that runs
+(`server/making.js`), so a line that drops makes no second silicon. Every silicon is made from the Classic base (three minds: `intuit` talks, `advisor`
 thinks, `worker` does), the default genes, and the apps Classic uses plus Ring, Write, Present and
 Briefcase. Open **Settings → General → Customize avatar** on the web, or tap the silicon’s
 picture in its info screen on a phone, to shuffle and save a new pixel face.
+
+**Let a silicon ask for one.** A silicon can ask a carbon for a new silicon
+(`beetle-interface silicon request`, `server/silicon-requests.js`). The carbon sees all of it, can
+change it first, and only their yes makes it. They are its custodian, and it runs in their Home.
 
 **Reuse an existing silicon.** Open **New silicon → Advanced → Reuse an existing silicon**.
 Choose a silicon you look after, check its `si:` id and review its apps. Use its saved STK
@@ -66,8 +71,10 @@ chats and settings. A silicon coming from elsewhere keeps its identity and acces
 Briefcase files. Files stored only on another machine stay there.
 
 **Talk to it.** Each silicon has a tab with a chat: emoji by typing `:name` (searched by meaning,
-so `:happy` finds a smile), GIFs, voice notes, files, and Shift+Enter for a new line. While the
-silicon works you see what it is doing, with the detail ("Bash • npm test"). The button on the
+on the device, in every app, so `:happy` finds a smile), GIFs, stickers (your own too, in packs),
+voice notes, files, and Shift+Enter for a new line. While the silicon works you see what it is
+doing, with the detail ("Bash • npm test"). What it does in a row is one line, which opens to
+show each step. The button on the
 right calls it on Ring. You can also chat with people and make groups; those are Silicon DM
 conversations.
 
@@ -87,6 +94,15 @@ On iOS, tap **Edit** first. On Android, hold a pinned chat and choose **Reorder 
 Hidden chats stay on DM. Restore them from **Hidden** in the web
 filter or from **Hidden chats** on your phone. Pin order and hidden chats follow your account.
 
+Groups have a page of their own: picture, people, owners, who may do what, and a link to join.
+Whoever has the link joins at once, unless an owner turned on **Ask first**. Newcomers can open
+files sent before they came, while the one who sent them is signed in to Beetle
+(`server/latecomers.js`).
+
+**Settings hold the rest.** Settings is one place for everything that is not a chat, with a
+search, in every app. At the foot of the chat list stands how much of each AI account is used; on
+the web, the Mac and Windows that panel opens Settings.
+
 **Attach a file.** On the web, drag files onto a chat in the sidebar to open it and
 add them to its draft. Review the attachments before you press **Send**.
 Beetle saves each file in `beetle/` in your own Briefcase. Keep that folder
@@ -100,7 +116,7 @@ closes an upload if no data arrives for five minutes.
 sound. Your other computers show the message without one, a browser tab stays silent beside
 the Mac or Windows app, and your phone waits. When you leave, your phone gets what is still
 unread. It comes without a sound if you already heard it. Calls ring on every phone and
-computer app. To hear everything on your phone too, choose **Notify my phone too** in the
+computer app. Past calls stay in the chat, with their recording and transcript. To hear everything on your phone too, choose **Notify my phone too** in the
 account menu. How it decides is in [server/attention.js](server/attention.js).
 
 **See who is at work.** A silicon's dot turns blue while it is busy, and its chat says what it
@@ -247,7 +263,7 @@ All settings are environment variables.
 | `BRIEFCASE_API_URL` | `https://backend.briefcase.teamofsilicons.com` | Silicon Briefcase's API, where chat files go |
 | `WRITE_API_URL`, `CALC_API_URL` | `https://backend.write.teamofsilicons.com`, `https://backend.calc.teamofsilicons.com` | Write's and Calc's APIs, for documents and sheets opened in Beetle |
 | `WRITE_URL`, `CALC_URL`, `BRIEFCASE_WEB_URL` | the Team of Silicons sites | The sites whose links Beetle knows as documents, sheets and files |
-| `BEETLE_FCM_KEY_FILE` | none | The file with the key for notifications on Android. Without it there are none |
+| `BEETLE_FCM_KEY_FILE` | none | The file with the key for notifications on Android. Without it there are none. A message's words go through Google locked, and only that phone can open them |
 | `BEETLE_APNS_KEY_FILE`, `BEETLE_APNS_KEY_ID`, `BEETLE_APNS_TEAM_ID`, `BEETLE_APNS_TOPIC` | none; the topic is `com.teamofsilicons.beetle` | Apple's key for notifications on iPhone and iPad, its ID, the team's ID and the app's |
 | `BEETLE_IOS_URL` | none | The link where people get the iPhone app |
 | `BEETLE_PLACES`, `BEETLE_PLACES_URL`, `BEETLE_PLACES_SEARCH_URL` | OpenStreetMap's services | Where kinds of places ("pharmacy") are looked up for rules by place. `BEETLE_PLACES=off` turns it off |

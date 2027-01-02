@@ -1,5 +1,15 @@
 {
   "macos": {
+    "1.4.0": [
+      "Settings is one place for everything that is not a chat, with a search. What is left of your AI accounts stands at the foot of your chats.",
+      "Calls stand in the chat where they happened, with the recording and what was said.",
+      "Share your screen on a call, add people to it, and join a group’s call late.",
+      "Groups have a page: who is in it, who may change what, and a link that lets others in.",
+      "Make stickers of your own, and find an emoji by what you mean.",
+      "A new menu on every message. What a silicon does in a row is one line.",
+      "Resize the chat list and the details smoothly, or put either away.",
+      "Your silicon can ask to make a new one for you. Making one no longer stops halfway."
+    ],
     "1.3.0": [
       "One app with the iPhone: the same chats, calls and pages, with what was fixed on one fixed on both.",
       "“Ask each time” asks you on this Mac again.",
@@ -8,12 +18,30 @@
     ]
   },
   "windows": {
+    "1.3.0": [
+      "Settings is one place for everything that is not a chat, with a search. What is left of your AI accounts stands at the foot of your chats.",
+      "Calls stand in the chat where they happened, with the recording and what was said.",
+      "Share your screen on a call, add people to it, and join a group’s call late.",
+      "Groups have a page: who is in it, who may change what, and a link that lets others in.",
+      "Make stickers of your own, and find an emoji by what you mean.",
+      "Beetle’s button on the taskbar opens the window again.",
+      "Your silicon can ask to make a new one for you. Making one no longer stops halfway."
+    ],
     "1.2.0": [
       "For every part of this PC, choose Always allow, Ask each time or Deny, silicon by silicon.",
       "A silicon that wants something new asks you first, and says why."
     ]
   },
   "ios": {
+    "1.1.0": [
+      "Settings has everything, with a search. Connect AI accounts and choose models from here, too.",
+      "Calls stand in the chat where they happened, with the recording and what was said.",
+      "Share your screen on a call, add people to it, and join a group’s call late.",
+      "Groups have a page: who is in it, who may change what, and a link that lets others in.",
+      "Make stickers of your own, and find an emoji by what you mean.",
+      "Search by what you meant. All your chats are kept here, also offline.",
+      "Your silicon can ask to make a new one for you. Making one no longer stops halfway."
+    ],
     "1.0.1": [
       "For every part of your iPhone or iPad, choose Always allow, Ask each time or Deny, silicon by silicon.",
       "One app with the Mac: the same chats, calls and pages.",
@@ -21,6 +49,15 @@
     ]
   },
   "android": {
+    "1.15.0": [
+      "Notifications show the message itself again.",
+      "Settings has everything, with a search. Connect AI accounts and choose models from here, too.",
+      "Calls stand in the chat where they happened, with the recording and what was said.",
+      "Share your screen on a call, add people to it, and join a group’s call late.",
+      "Groups have a page: who is in it, who may change what, and a link that lets others in.",
+      "Make stickers of your own, and find an emoji by what you mean.",
+      "Your silicon can ask to make a new one for you. Making one no longer stops halfway."
+    ],
     "1.14.0": [
       "For every part of your phone, choose Always allow, Ask each time or Deny, silicon by silicon.",
       "A silicon that wants something new asks you first, and says why."

@@ -18,8 +18,8 @@ settings:
     DEVELOPMENT_TEAM: LTBSK59BJ2
     CODE_SIGN_STYLE: Manual
     CODE_SIGN_IDENTITY: "Apple Development"
-    MARKETING_VERSION: "1.3.0"
-    CURRENT_PROJECT_VERSION: "6"
+    MARKETING_VERSION: "1.4.0"
+    CURRENT_PROJECT_VERSION: "10"
     DEAD_CODE_STRIPPING: YES
     # Apple's present names for the sums in ../apple/Shared/Local/Meaning.swift; the old ones only warn.
     OTHER_SWIFT_FLAGS: $(inherited) -Xcc -DACCELERATE_NEW_LAPACK

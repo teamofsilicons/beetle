@@ -6,7 +6,7 @@
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <SuppressTfmSupportBuildWarnings>true</SuppressTfmSupportBuildWarnings>
     <!-- One version for the app, its installer and version.json. The number (versionCode) only goes up. -->
-    <Version>1.2.0</Version>
+    <Version>1.3.0</Version>
     <BeetleVersionCode>5</BeetleVersionCode>
     <Company>Team of Silicons</Company>
     <Product>Beetle</Product>
