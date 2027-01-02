@@ -96,9 +96,10 @@ const iso = (s) => (s ? new Date(Number(s) * 1000).toISOString() : null);
 // Every sign-in of these people that is theirs to end: an id that is good for nothing else, and what it is on.
 const pub = (sid) => crypto.createHash('sha256').update(`sign-in:${sid}`).digest('hex').slice(0, 24);
 const signInsOf = (uuid) => auth.signIns().filter((x) => x.account.uuid === uuid).map((x) => ({
-  sid: x.sid, id: pub(x.sid), device: { kind: x.device?.kind || 'web', app: x.device?.app || null, name: feed.agentOf(x.device?.agent || '') || null }, since: x.created_at || null, last_seen: x.seen_at || x.created_at || null, here: feed.isInUse(x),
+  sid: x.sid, id: pub(x.sid), device: { kind: x.device?.kind || 'web', app: x.device?.app || null, name: feed.agentOf(x.device?.agent || '')?.name || null }, since: x.created_at || null, last_seen: x.seen_at || x.created_at || null, here: feed.isInUse(x),
 }));
-const open = ({ sid, ...x }) => x;
+// `this`: the very one that asks.
+const open = (session) => ({ sid, ...x }) => ({ ...x, this: sid === session.sid });
 function mayEnd(session, p) {
   const own = orgs.person(here(session), session.account.uuid);
   if (p.uuid === session.account.uuid) return true;
@@ -285,6 +286,7 @@ export default function routes(on, { bring }) {
         members: s.all ? s.people.length : null, teams: s.teams.length, silicons: specsOf(s.org).filter((x) => may.may(session, 'use', x)).length,
         guests: s.all ? specsOf(s.org).reduce((n, x) => n + (x.guests || []).length, 0) : null, waiting: may.may(session, 'invite') ? links.list(session).asked.length : 0,
       },
+      ...(s.own.admin ? { apps_url: `${config.organizationsUrl}/?org=${s.org}&section=access` } : {}),
       admins_manage_teams: s.look.admins_manage_teams !== false, state: auth.blockedOf(session) ? 'blocked' : orgs.stateOf(session),
     };
   };
@@ -348,7 +350,7 @@ export default function routes(on, { bring }) {
       ...member(p, s, presence(session, s)(p)), me: self,
       // What a silicon is called that they may not see themself isn't told.
       silicons: canUse(s.org, p).filter((x) => wide || may.may(session, 'use', silicons.load(x.handle))), ...(wide ? { rights: rightsOf(s.org, p, s) } : {}),
-      ...(wide ? { sign_ins: signInsOf(p.uuid).map(open), may_sign_out: mayEnd(session, p) } : {}),
+      ...(wide ? { sign_ins: signInsOf(p.uuid).map(open(session)), may_sign_out: mayEnd(session, p) } : {}),
       ...(visible ? { activity: activity.of(s.org, { ...days, may: (u) => u === p.uuid, who: () => ({}), nameOf: named }) } : {}),
     };
   };
@@ -416,7 +418,7 @@ export default function routes(on, { bring }) {
   on('GET', '/api/org/members/:uuid/sign-ins', ({ session, params }) => {
     const p = find(seen(session), params.uuid);
     if (p.uuid !== session.account.uuid) may.need(session, 'security');
-    return { items: signInsOf(p.uuid).map(open), may_sign_out: mayEnd(session, p) };
+    return { items: signInsOf(p.uuid).map(open(session)), may_sign_out: mayEnd(session, p) };
   });
   const signOut = async (session, which, one) => {
     const org = here(session);
@@ -437,7 +439,7 @@ export default function routes(on, { bring }) {
     here(session);
     may.need(session, 'security');
     const s = seen(session);
-    return { people: s.people.map((p) => ({ uuid: p.uuid, id: p.id, name: p.name, pfp: realPhoto(p.pfp), role: roleOf(p), may_sign_out: mayEnd(session, p), items: signInsOf(p.uuid).map(open) })).filter((p) => p.items.length).sort((a, b) => a.name.localeCompare(b.name)) };
+    return { people: s.people.map((p) => ({ uuid: p.uuid, id: p.id, name: p.name, pfp: realPhoto(p.pfp), role: roleOf(p), may_sign_out: mayEnd(session, p), items: signInsOf(p.uuid).map(open(session)) })).filter((p) => p.items.length).sort((a, b) => a.name.localeCompare(b.name)) };
   });
   on('DELETE', '/api/org/sign-ins', async ({ session }) => {
     const org = here(session);
@@ -614,7 +616,7 @@ export default function routes(on, { bring }) {
     const team = query.team ? s.look.teams[query.team] : null;
     if (query.team && !team) throw notFound('That team isn’t there any more.');
     const allowed = (u) => (!mine || mine.has(u)) && (!query.person || u === query.person) && (!team || team.members.includes(u));
-    const who = (uuid, was) => { const p = s.look.people[uuid]; return { id: p?.id || was, name: p?.name || was, pfp: realPhoto(p?.pfp) }; };
+    const who = (uuid, was) => { const p = s.look.people[uuid] || orgs.left(s.org, uuid); return { id: p?.id || was, name: p?.name || was, pfp: realPhoto(p?.pfp) }; };
     const days = activity.span(query);
     return { ...days, ...activity.of(s.org, { ...days, may: allowed, who, nameOf: named }) };
   });
@@ -633,7 +635,7 @@ export default function routes(on, { bring }) {
     let more = false;
     if (theirs !== 'end') {
       const q = new URLSearchParams({ order: 'desc', limit: String(limit), ...(theirs ? { before: theirs } : {}), ...(query.person ? { member: query.person } : {}), ...(query.team ? { team: query.team } : {}) });
-      try { const d = await orgs.ask(session, 'GET', `/orgs/${s.org}/logs?${q}`); other = (d.events || []).map((e) => activity.fromOrganizations(s.org, e)); more = d.has_more; } catch (e) {
+      try { const d = await orgs.ask(session, 'GET', `/orgs/${s.org}/logs?${q}`); const twice = activity.already(s.org, allowed); other = (d.events || []).map((e) => ({ ...activity.fromOrganizations(s.org, e), twice: twice(e) })); more = d.has_more; } catch (e) {
         if (!(e instanceof HttpError) || !['organizations_unavailable', 'organizations_sign_in'].includes(e.code)) throw e;
         missing = 'organizations';
       }
@@ -643,7 +645,8 @@ export default function routes(on, { bring }) {
     const lastOther = items.filter((e) => e.from !== 'beetle').at(-1)?.id.slice(1) || theirs;
     const ownLeft = own.length === limit || own.some((e) => !items.includes(e));
     const otherLeft = more || other.some((e) => !items.includes(e));
-    return { items, before: ownLeft || otherLeft ? `${ownLeft ? lastOwn || '' : 'end'}~${otherLeft ? lastOther || '' : 'end'}` : null, ...(missing ? { missing } : {}) };
+    // What is in both lists is left out only here: where a page ends goes by everything that was read.
+    return { items: items.filter((e) => !e.twice).map(({ twice, ...e }) => e), before: ownLeft || otherLeft ? `${ownLeft ? lastOwn || '' : 'end'}~${otherLeft ? lastOther || '' : 'end'}` : null, ...(missing ? { missing } : {}) };
   }
   on('GET', '/api/org/log', ({ session, query }) => { here(session); return logPage(session, query, Math.min(200, Math.max(1, Number(query.limit) || 100))); });
   on('GET', '/api/org/log.csv', async ({ session, query, res }) => {
@@ -663,7 +666,7 @@ export default function routes(on, { bring }) {
   const ownersView = async (session) => {
     const v = await orgs.view(session);
     const s = seen(session);
-    const person = (uuid) => { const p = s.look.people[uuid]; return p ? member(p, s) : { uuid, name: 'Somebody who left' }; };
+    const person = (uuid) => { const p = s.look.people[uuid]; return p ? member(p, s) : { uuid, name: orgs.left(s.org, uuid)?.name || 'Somebody who left' }; };
     return {
       owners: s.people.filter((p) => p.owner).map((p) => member(p, s)),
       offers: (v.owner_offers || []).filter((o) => o.status === 'pending').map((o) => ({ id: o.id, to: person(o.member), by: person(o.offered_by), at: iso(o.created_at), mine: o.member === session.account.uuid })),

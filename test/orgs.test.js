@@ -277,6 +277,16 @@ test('a team is made, changed and taken away, and says which silicons were only 
 test('an admin signs somebody out, on one device or all', async () => {
   const { items, may_sign_out } = await ok(ADMIN, 'GET', `/api/org/members/${uuid(LEAD)}/sign-ins`);
   assert.ok(items.length && may_sign_out);
+  const own = (await ok(ADMIN, 'GET', `/api/org/members/${uuid(ADMIN)}/sign-ins`)).items;
+  assert.deepEqual([own.filter((i) => i.this).length, items.some((i) => i.this)], [1, false], 'which one is this very one');
+  const chrome = await w.signIn(MEMBER, { agent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36' });
+  const inChrome = (await ok(ADMIN, 'GET', '/api/org/sign-ins')).people.find((p) => p.id === MEMBER).items.find((i) => i.device.name === 'Chrome on Mac');
+  assert.deepEqual([inChrome?.device.kind, inChrome?.this], ['web', false]);
+  await ok(ADMIN, 'DELETE', `/api/org/members/${uuid(MEMBER)}/sign-ins/${inChrome.id}`);
+  assert.equal((await w.with(chrome.cookie, 'GET', '/api/org')).status, 401);
+  assert.equal((await logged('signed_out')).text, 'Ana Ruiz signed Theo Park out on Chrome on Mac.');
+  assert.match((await ok(ADMIN, 'GET', '/api/org')).apps_url, /\/orgs\/\?org=acme&section=access$/);
+  assert.ok(!('apps_url' in await ok(MEMBER, 'GET', '/api/org')));
   const sid = w.sidOf(LEAD);
   assert.ok(!JSON.stringify(items).includes(sid), 'never the sign-in itself');
   await no(MEMBER, 'GET', `/api/org/members/${uuid(LEAD)}/sign-ins`, undefined, 403, 'no_right');
@@ -337,6 +347,18 @@ test('somebody removed is out everywhere at once, and so is who leaves', async (
   assert.deepEqual(await ok(MEMBER, 'POST', '/api/org/leave', { handle: 'theo' }), { ok: true, next: null });
   assert.equal((await w.as(MEMBER, 'GET', '/api/org')).status, 401);
   assert.ok(!(await ok(ADMIN, 'GET', '/api/org/members')).members.some((m) => m.id === MEMBER));
+});
+test('the log and the activity keep the name of who left, and say a thing once', async () => {
+  const all = [];
+  for (let before = '', i = 0; before !== null && i < 50; i += 1) { const p = await ok(ADMIN, 'GET', `/api/org/log?limit=7&before=${encodeURIComponent(before)}`); all.push(...p.items); before = p.before; }
+  const texts = all.map((e) => e.text);
+  assert.equal(new Set(all.map((e) => e.id)).size, all.length);
+  assert.ok(texts.includes('Theo Park left.') && texts.includes('Ana Ruiz removed Mila Novak.'), texts.slice(0, 12).join('\n'));
+  assert.ok(!texts.some((t) => /Somebody who left|undefined/.test(t)), texts.join('\n'));
+  for (const name of ['Cedar', 'Heron', 'Pebble', 'Quill']) assert.equal(texts.filter((t) => t.includes(`made ${name}`) || t === `${name} joined.`).length, 1, `${name} once:\n${texts.filter((t) => t.includes(name)).join('\n')}`);
+  assert.equal(texts.filter((t) => /made Acme/.test(t)).length, 1);
+  const people = (await ok(ADMIN, 'GET', '/api/org/activity')).people.filter((p) => [MEMBER, MAKER].includes(p.id));
+  assert.deepEqual(people.map((p) => p.name).sort(), ['Mila Novak', 'Theo Park']);
 });
 test('an owner signs everyone else out', async () => {
   await no(ADMIN, 'DELETE', '/api/org/sign-ins', undefined, 403, 'no_right');

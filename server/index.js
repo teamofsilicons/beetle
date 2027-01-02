@@ -376,7 +376,7 @@ on('POST', '/api/silicons', orAsked(siliconRequests.making(async ({ body, sessio
     silicons.storeKey(handle, stk);
     setFace(handle);
     people.choose(session.account, 'individual');         // who makes one of their own uses Beetle as an individual
-    orgLog(session, 'silicon.made', `made ${displayName}${as ? ` in ${as.name}’s name` : ''}.`, { silicon: handle, ...(as ? { person: as.uuid } : {}) });
+    orgLog(session, 'silicon.made', `made ${displayName}${as ? ` in ${as.name}’s name` : ''}.`, { silicon: handle, uuid: silicon.uuid || null, ...(as ? { person: as.uuid } : {}) });
     // It exists from here on. Should writing its files fail, its next deploy writes them.
     try { return await prepare(spec, session); } catch (e) {
       console.error(`si:${handle}: its files were not written yet (${e.message}).`);

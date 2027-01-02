@@ -181,11 +181,11 @@ const SAYS = {
 // A line of it as one of Beetle's. An address in an invitation is never shown.
 export function fromOrganizations(org, e) {
   const look = orgs.look(org);
-  const named = (uuid) => look?.people?.[uuid]?.name || (uuid === 'invitation-recipient' ? 'Who was invited' : 'Somebody who left');
+  const named = (uuid, nobody = 'Somebody') => look?.people?.[uuid]?.name || orgs.left(org, uuid)?.name || (uuid === 'invitation-recipient' ? 'Who was invited' : nobody);
   const d = e.data || {};
-  const n = { by: named(e.actor), who: e.member ? named(e.member) : '', team: look?.teams?.[e.team]?.name || d.name || 'a team', org: orgs.nameOf(org) };
+  const n = { by: named(e.actor), who: e.member ? named(e.member, /^silicon\./.test(e.kind) ? 'a silicon' : undefined) : '', team: look?.teams?.[e.team]?.name || d.name || 'a team', org: orgs.nameOf(org) };
   const say = SAYS[e.kind];
-  const p = look?.people?.[e.actor];
+  const p = look?.people?.[e.actor] || orgs.left(org, e.actor);
   return {
     id: `o${e.id}`, at: new Date((e.occurred_at || 0) * 1000).toISOString(), by: { uuid: e.actor, id: p?.id || null, name: n.by }, what: e.kind,
     about: { ...(e.member ? { person: e.member } : {}), ...(e.team ? { team: e.team } : {}) },
@@ -193,9 +193,23 @@ export function fromOrganizations(org, e) {
   };
 }
 
+// Some of what is done in Beetle is in Organizations' log too, as what Beetle did there for it. Beetle's line says more, so it is the one
+// that is shown: `done(line)` says yes to a line of theirs that one of `ours` has already.
+const SAME = {
+  'org.made': (e) => e.kind === 'org.created',
+  'silicon.made': (e, l) => ['silicon.created', 'member.joined'].includes(e.kind) && !!l.about.uuid && e.member === l.about.uuid,
+  // By a link they are invited and accept in one step. Who joins again later joined twice.
+  'link.joined': (e, l) => ['invite.accepted', 'member.joined'].includes(e.kind) && e.member === l.about.person && Math.abs(e.occurred_at * 1000 - Date.parse(l.at)) < 10 * 60000,
+};
+export function already(org, may) {
+  const ours = logged(org, { limit: Infinity, may: (l) => !!SAME[l.what] && may(l) });
+  return (e) => ours.some((l) => SAME[l.what](e, l));
+}
+
 // ---------- kept so long ----------
 
 export function prune(at = Date.now()) {
+  orgs.pruneLeft(new Date(at - KEEP_MONTHS * 31 * DAY).toISOString());
   const oldest = dayOf(at - (KEEP_DAYS - 1) * DAY);
   const d = new Date(at);
   const month = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - KEEP_MONTHS, 1)).toISOString().slice(0, 7);
