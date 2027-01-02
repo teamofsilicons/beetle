@@ -76,6 +76,7 @@ const FLOATS = {
   page: ['.menu', '.tip', '.toast', '.app-pick', '.ringings', '.call.mini', '.modal'],
   chat: ['.bt-menu', '.bt-pop', '.bt-toast', 'sx-dialog'],
   file: ['.op-menu', '.op-sheet', '.op-toast', '.we-pop', '.st-bar', '.st-menu', '.st-pdf-findbox', '.st-map-side'],
+  site: ['.count-corner'],                                                                          // opened in small windows in measure.test.js
 };
 const FILLS = ['.modal-back', '.hub', '.call', '.bt-lightbox', '.op-sheet-back', '.wp-frame',     // as large as the window, whatever its size
   '.dock', 'html.narrow .dock',                                                                     // the side window: a part of the page, which keeps to it

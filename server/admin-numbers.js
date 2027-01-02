@@ -148,9 +148,9 @@ ORDER BY tried DESC
 SELECT
   toMonday(timestamp) AS week,
   properties.door AS door,
-  sumIf(toInt(properties.times), properties.step = 'started') AS started,
-  sumIf(toInt(properties.times), properties.step = 'finished') AS finished,
-  sumIf(toInt(properties.times), properties.step IN ('refused', 'expired', 'failed')) AS not_finished
+  ifNull(sumIf(toInt(properties.times), properties.step = 'started'), 0) AS started,
+  ifNull(sumIf(toInt(properties.times), properties.step = 'finished'), 0) AS finished,
+  ifNull(sumIf(toInt(properties.times), properties.step IN ('refused', 'expired', 'failed')), 0) AS not_finished
 FROM events
 WHERE event = 'sign_in_steps' AND timestamp >= now() - INTERVAL 90 DAY
 GROUP BY week, door
@@ -241,13 +241,25 @@ FROM (
 ORDER BY active DESC
 LIMIT 1000
 `,
+  organization_steps: `
+-- What organizations set up, and how many of them. 90 days.
+SELECT
+  properties.what AS what,
+  uniqExact(properties.org) AS organizations,
+  uniqExact(distinct_id) AS accounts,
+  count() AS times
+FROM events
+WHERE event = 'organization_changed' AND properties.who = 'person' AND timestamp >= now() - INTERVAL 90 DAY
+GROUP BY what
+ORDER BY organizations DESC, times DESC
+`,
   answers_days: `
 SELECT
   toDate(timestamp) AS date,
   sum(toInt(properties.times)) AS asked,
-  sumIf(toInt(properties.times), properties.outcome = 'answered') AS answered,
-  sumIf(toInt(properties.times), properties.outcome IN ('failed', 'silent')) AS failed,
-  sumIf(toInt(properties.times), properties.outcome = 'answered' AND properties.took IN ('under_5s', 'under_15s', 'under_60s')) AS within_a_minute
+  ifNull(sumIf(toInt(properties.times), properties.outcome = 'answered'), 0) AS answered,
+  ifNull(sumIf(toInt(properties.times), properties.outcome IN ('failed', 'silent')), 0) AS failed,
+  ifNull(sumIf(toInt(properties.times), properties.outcome = 'answered' AND properties.took IN ('under_5s', 'under_15s', 'under_60s')), 0) AS within_a_minute
 FROM events
 WHERE event = 'answers' AND timestamp >= now() - INTERVAL 30 DAY
 GROUP BY date
@@ -295,8 +307,8 @@ ORDER BY platform, accounts DESC
 SELECT
   properties.route AS route,
   properties.build AS build,
-  sumIf(toInt(properties.times), properties.result = 'broken') AS broken,
-  sumIf(toInt(properties.times), properties.result != 'broken') AS slow
+  ifNull(sumIf(toInt(properties.times), properties.result = 'broken'), 0) AS broken,
+  ifNull(sumIf(toInt(properties.times), properties.result != 'broken'), 0) AS slow
 FROM events
 WHERE event = 'requests' AND properties.route != 'all' AND timestamp >= now() - INTERVAL 7 DAY
 GROUP BY route, build
@@ -317,30 +329,181 @@ ORDER BY accounts DESC
 LIMIT 50
 `,
   calls: `
+-- Whether calls reach somebody, and how long they last, as Silicon Ring has them.
 SELECT
   properties.platform AS platform,
   properties.whom AS whom,
   countIf(properties.how = 'answered') AS answered,
   countIf(properties.how IN ('missed', 'unanswered')) AS not_reached,
   countIf(properties.how = 'declined') AS declined,
-  countIf(properties.how = 'failed') AS failed
+  medianIf(toInt(properties.seconds), properties.how = 'answered') AS usual_seconds
 FROM events
 WHERE event = 'call_ended' AND properties.who = 'person' AND timestamp >= now() - INTERVAL 30 DAY
 GROUP BY platform, whom
 ORDER BY platform, whom
 `,
-  site_pages: `
+  call_quality: `
+-- How calls were on people's own devices.
 SELECT
-  properties.page AS page,
-  sum(toInt(properties.times)) AS seen,
-  sumIf(toInt(properties.times), properties.source = 'search') AS from_search,
-  sumIf(toInt(properties.times), properties.source = 'ai') AS from_ai,
-  sumIf(toInt(properties.times), properties.source = 'social') AS from_social,
-  sumIf(toInt(properties.times), properties.source = 'beetle') AS from_beetle
-FROM events
-WHERE event = 'site_pages' AND timestamp >= now() - INTERVAL 30 DAY
+  platform,
+  JSONExtractString(one, 'call') AS kind,
+  count() AS calls,
+  countIf(JSONExtractString(one, 'quality') = 'poor') AS poor,
+  countIf(JSONExtractString(one, 'ended') = 'lost') AS lost,
+  countIf(JSONExtractString(one, 'ended') = 'failed') AS failed,
+  countIf(JSONExtractString(one, 'why') = 'no_microphone') AS no_microphone
+FROM (
+  SELECT properties.platform AS platform, arrayJoin(JSONExtractArrayRaw(assumeNotNull(properties.calls))) AS one
+  FROM events
+  WHERE event = 'session_ended' AND properties.who = 'person' AND timestamp >= now() - INTERVAL 30 DAY
+)
+GROUP BY platform, kind
+ORDER BY platform, kind
+`,
+  turns_models: `
+-- The turns of silicons by model: how long until the first word and until the end, and how many failed.
+SELECT
+  provider,
+  model,
+  count() AS turns,
+  countIf(way = 'alone') AS by_themselves,
+  round(100 * countIf(outcome IN ('failed', 'silent')) / count(), 1) AS failed_percent,
+  round(100 * countIf(outcome = 'stopped') / count(), 1) AS stopped_percent,
+  round(medianIf(first_ms, first_ms > 0) / 1000, 1) AS first_word_s,
+  round(medianIf(ms, outcome = 'answered') / 1000, 1) AS answer_s,
+  round(quantileIf(0.9)(ms, outcome = 'answered') / 1000, 1) AS slow_answer_s,
+  round(avg(tools), 1) AS tools
+FROM (
+  SELECT
+    JSONExtractString(one, 'provider') AS provider,
+    JSONExtractString(one, 'model') AS model,
+    JSONExtractString(one, 'way') AS way,
+    JSONExtractString(one, 'outcome') AS outcome,
+    JSONExtractInt(one, 'first_ms') AS first_ms,
+    JSONExtractInt(one, 'ms') AS ms,
+    JSONExtractInt(one, 'tools') AS tools
+  FROM (
+    SELECT arrayJoin(JSONExtractArrayRaw(assumeNotNull(properties.turns))) AS one
+    FROM events
+    WHERE event = 'turns_ended' AND properties.who = 'person' AND timestamp >= now() - INTERVAL 7 DAY
+  )
+)
+GROUP BY provider, model
+ORDER BY turns DESC
+LIMIT 50
+`,
+  speed: `
+-- How long things take on people's own devices. Nine of ten were no slower than \`slow_ms\`.
+SELECT
+  what,
+  platform,
+  count() AS times,
+  median(ms) AS usual_ms,
+  quantile(0.9)(ms) AS slow_ms
+FROM (
+  SELECT platform, JSONExtractString(one, 'time') AS what, JSONExtractInt(one, 'ms') AS ms
+  FROM (
+    SELECT properties.platform AS platform, arrayJoin(JSONExtractArrayRaw(assumeNotNull(properties.times))) AS one
+    FROM events
+    WHERE event = 'session_ended' AND properties.who = 'person' AND timestamp >= now() - INTERVAL 7 DAY
+  )
+)
+GROUP BY what, platform
+ORDER BY what, platform
+`,
+  sources: `
+-- Where people came from the very first time, who of them signed in, and who of those talked, on one day and on a second one.
+SELECT
+  source,
+  name,
+  sum(visitor) AS visitors,
+  sum(account) AS signed_in,
+  countIf(days > 0) AS talked,
+  countIf(days > 1) AS talked_again
+FROM (
+  SELECT
+    ifNull(properties.source, 'not_known') AS source,
+    coalesce(properties.campaign, properties.campaign_source, properties.site, '') AS name,
+    1 AS visitor,
+    0 AS account,
+    0 AS days
+  FROM events
+  WHERE event = 'site_visited' AND properties.visit = 'first' AND timestamp >= now() - INTERVAL 90 DAY
+  UNION ALL
+  SELECT
+    ifNull(argMinIf(properties.source, timestamp, event = 'signed_in' AND properties.visit = 'first'), 'not_known') AS source,
+    ifNull(argMinIf(coalesce(properties.campaign, properties.campaign_source, properties.site, ''), timestamp, event = 'signed_in' AND properties.visit = 'first'), '') AS name,
+    0 AS visitor,
+    1 AS account,
+    uniqExactIf(toInt(properties.on_day), event = 'silicon_talked') AS days
+  FROM events
+  WHERE event IN ('signed_in', 'silicon_talked') AND properties.who = 'person' AND timestamp >= now() - INTERVAL 90 DAY
+  GROUP BY distinct_id
+  HAVING countIf(event = 'signed_in' AND properties.visit = 'first') > 0
+)
+GROUP BY source, name
+ORDER BY signed_in DESC, visitors DESC
+LIMIT 100
+`,
+  site_pages: `
+-- The pages visitors read, and on which one they left.
+SELECT
+  page,
+  uniqExact(visitor) AS visitors,
+  count() AS seen,
+  countIf(place = last) AS left_here
+FROM (
+  SELECT visitor, last, place, replaceAll(arrayElement(list, place), '"', '') AS page
+  FROM (
+    SELECT visitor, list, length(list) AS last, arrayJoin(range(1, length(list) + 1)) AS place
+    FROM (
+      SELECT distinct_id AS visitor, JSONExtractArrayRaw(assumeNotNull(properties.pages)) AS list
+      FROM events
+      WHERE event = 'site_visited' AND timestamp >= now() - INTERVAL 30 DAY
+    )
+  )
+)
 GROUP BY page
-ORDER BY seen DESC
+ORDER BY visitors DESC, seen DESC
+LIMIT 100
+`,
+  places: `
+-- Countries, once PostHog looks them up.
+SELECT
+  properties.$geoip_country_name AS country,
+  uniqExactIf(distinct_id, event != 'site_visited') AS accounts,
+  uniqExactIf(distinct_id, event = 'site_visited') AS visitors
+FROM events
+WHERE event IN ('beetle_opened', 'session_ended', 'site_visited') AND (event = 'site_visited' OR properties.who = 'person')
+  AND timestamp >= now() - INTERVAL 30 DAY
+GROUP BY country
+ORDER BY accounts DESC, visitors DESC
+LIMIT 100
+`,
+  languages: `
+SELECT
+  properties.language AS language,
+  uniqExactIf(distinct_id, event = 'session_ended') AS accounts,
+  uniqExactIf(distinct_id, event = 'site_visited') AS visitors
+FROM events
+WHERE event IN ('session_ended', 'site_visited') AND (event = 'site_visited' OR properties.who = 'person')
+  AND timestamp >= now() - INTERVAL 30 DAY
+GROUP BY language
+ORDER BY accounts DESC, visitors DESC
+LIMIT 100
+`,
+  devices: `
+-- What people use Beetle on.
+SELECT
+  properties.system AS system,
+  properties.device AS device,
+  properties.browser AS browser,
+  properties.window AS window_size,
+  uniqExact(distinct_id) AS accounts
+FROM events
+WHERE event = 'session_ended' AND properties.who = 'person' AND timestamp >= now() - INTERVAL 30 DAY
+GROUP BY system, device, browser, window_size
+ORDER BY accounts DESC
 LIMIT 100
 `,
   features: `
@@ -367,6 +530,92 @@ FROM (
 )
 GROUP BY feature
 ORDER BY regulars DESC, others DESC
+`,
+  screens: `
+-- The screens people open, and on which one a session ends.
+SELECT
+  screen,
+  uniqExact(account) AS accounts,
+  uniqExact(session) AS sessions,
+  count() AS opened,
+  countIf(place = last) AS ended_here
+FROM (
+  SELECT account, session, last, place, replaceAll(arrayElement(list, place), '"', '') AS screen
+  FROM (
+    SELECT account, session, list, length(list) AS last, arrayJoin(range(1, length(list) + 1)) AS place
+    FROM (
+      SELECT distinct_id AS account, properties.session AS session, JSONExtractArrayRaw(assumeNotNull(properties.screens)) AS list
+      FROM events
+      WHERE event = 'session_ended' AND properties.who = 'person' AND timestamp >= now() - INTERVAL 30 DAY
+    )
+  )
+)
+GROUP BY screen
+ORDER BY accounts DESC, opened DESC
+LIMIT 200
+`,
+  controls: `
+-- The controls people use. One that is in server/measure-names.json and not in here is one nobody finds, or nobody needs.
+SELECT
+  tupleElement(pair, 1) AS control,
+  uniqExact(account) AS accounts,
+  sum(tupleElement(pair, 2)) AS times
+FROM (
+  SELECT distinct_id AS account, arrayJoin(JSONExtractKeysAndValues(assumeNotNull(properties.controls), 'Int64')) AS pair
+  FROM events
+  WHERE event = 'session_ended' AND properties.who = 'person' AND timestamp >= now() - INTERVAL 30 DAY
+)
+GROUP BY control
+ORDER BY accounts DESC, times DESC
+LIMIT 300
+`,
+  uses: `
+-- What is done with each feature, how it ends, and how long it takes.
+SELECT
+  JSONExtractString(one, 'feature') AS feature,
+  uniqExact(account) AS accounts,
+  countIf(JSONExtractString(one, 'result') = 'done') AS done,
+  countIf(JSONExtractString(one, 'result') = 'cancelled') AS cancelled,
+  countIf(JSONExtractString(one, 'result') = 'failed') AS failed,
+  medianIf(JSONExtractInt(one, 'ms'), JSONHas(one, 'ms')) AS usual_ms,
+  medianIf(JSONExtractInt(one, 'size'), JSONHas(one, 'size')) AS usual_size
+FROM (
+  SELECT distinct_id AS account, arrayJoin(JSONExtractArrayRaw(assumeNotNull(properties.uses))) AS one
+  FROM events
+  WHERE event = 'session_ended' AND properties.who = 'person' AND timestamp >= now() - INTERVAL 30 DAY
+)
+GROUP BY feature
+ORDER BY accounts DESC
+`,
+  settings_changed: `
+SELECT
+  JSONExtractString(one, 'setting') AS setting,
+  JSONExtractString(one, 'value') AS value,
+  uniqExact(account) AS accounts,
+  count() AS times
+FROM (
+  SELECT distinct_id AS account, arrayJoin(JSONExtractArrayRaw(assumeNotNull(properties.settings))) AS one
+  FROM events
+  WHERE event = 'session_ended' AND properties.who = 'person' AND timestamp >= now() - INTERVAL 90 DAY
+)
+GROUP BY setting, value
+ORDER BY accounts DESC, times DESC
+LIMIT 200
+`,
+  notices: `
+-- Which notifications are opened, and which only disturb.
+SELECT
+  JSONExtractString(one, 'notification') AS notification,
+  platform,
+  countIf(JSONExtractString(one, 'was') = 'shown') AS shown,
+  countIf(JSONExtractString(one, 'was') = 'opened') AS opened
+FROM (
+  SELECT properties.platform AS platform, arrayJoin(JSONExtractArrayRaw(assumeNotNull(properties.notices))) AS one
+  FROM events
+  WHERE event = 'session_ended' AND properties.who = 'person' AND timestamp >= now() - INTERVAL 30 DAY
+)
+GROUP BY notification, platform
+ORDER BY shown DESC
 `,
   volume: `
 -- What we use of the plan this month.

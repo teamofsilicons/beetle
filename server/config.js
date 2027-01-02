@@ -92,6 +92,26 @@ export const config = {
   // in /etc/beetle/home.conf, which without a word of root's are what every Home gets (deploy/beetle-home).
   orgHome: { memory: env.BEETLE_ORG_HOME_MEMORY || '2G', cpu: env.BEETLE_ORG_HOME_CPU || '150%' },
 
+  // What Beetle counts, and where it goes (docs/analytics.md). Without the token nothing is counted or sent.
+  posthog: {
+    token: env.BEETLE_POSTHOG_TOKEN || '',                                                        // the project's, which can only write
+    sendUrl: (env.BEETLE_POSTHOG_SEND_URL || 'https://us.i.posthog.com').replace(/\/$/, ''),
+    // Nothing is sent from before this day ("2027-02-01", which begins in UTC) or moment. One that can't be read: nothing at all.
+    from: env.BEETLE_POSTHOG_FROM || '',
+    // For deleting what was counted about somebody, a key that may change persons; for giving them a copy of it, one that may read.
+    url: (env.BEETLE_POSTHOG_URL || 'https://us.posthog.com').replace(/\/$/, ''),
+    project: /^\d{1,12}$/.test(env.BEETLE_POSTHOG_PROJECT || '') ? env.BEETLE_POSTHOG_PROJECT : '',
+    deleteKey: env.BEETLE_POSTHOG_DELETE_KEY || '',
+    readKey: env.BEETLE_POSTHOG_READ_KEY || '',
+    // Where nobody is counted before they said yes: countries by their two letters, `EEA` for all of it, or `ALL`. Wherever
+    // the country is not known it is so too.
+    askFirst: env.BEETLE_ASK_FIRST || 'EEA,GB,CH',
+    // The address somebody uses Beetle from goes along, for PostHog to look up their country and city and let go of it. Only
+    // once PostHog is set up to keep nothing finer than that.
+    place: env.BEETLE_MEASURE_PLACE === '1',
+    show: env.BEETLE_MEASURE_SHOW === '1',                                                        // prints what goes out, or would
+  },
+
   // Carbons allowed to use this host, e.g. "c:ana,c:bo". Empty: the first carbon to sign in
   // claims the host, and adds others from Host settings.
   // BEETLE_OPEN=1: any carbon who signs in may make a Home and silicons here, not only the owners.
