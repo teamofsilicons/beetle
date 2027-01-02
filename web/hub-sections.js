@@ -16,6 +16,7 @@ import { defaultDnaPage } from './default-dna.js';
 import { every, note, toggle, pick, seg } from './hub-parts.js';
 import { ORG_SECTIONS } from './org-sections.js';
 import { hasPrivacy, privacyPage } from './privacy.js';
+import * as celebrations from './celebrate-settings.js';
 import { readAll, asText, asJson, fileName, download } from './chat-save.js';
 
 const enc = encodeURIComponent;
@@ -28,10 +29,11 @@ export const groupsFor = (ctx) => [['', ''], ['org', ctx.me.org?.name || ''], ['
 
 // ---------- General ----------
 
-function general() {
+function general(ctx, t) {
   return [
     ['Look', [
       { id: 'text', title: 'Text size', about: 'Of the words in your chats.', words: 'font bigger smaller zoom letters appearance', prefs: ['text'], end: () => seg(prefs.SIZES, prefs.get('text'), (v) => prefs.set({ text: v }), { label: 'Text size' }) },
+      ...celebrations.rows(t),
     ]],
     ['Writing', [
       pref('enter', { title: 'Return sends', about: prefs.get('enter') ? 'Shift Return starts a new line.' : `Return starts a new line. ${CMD} Return sends.`, words: 'enter key send new line composer keyboard' }),
@@ -235,7 +237,7 @@ function help() {
 
 const looksAt = (ctx, t) => { ctx.onLeave(phone.onChange(t.redraw)); if (!phone.state()) phone.load(); };
 export const SECTIONS = [
-  { id: 'general', group: '', label: 'General', icon: 'sliders-horizontal', words: 'look writing keyboard', groups: general },
+  { id: 'general', group: '', label: 'General', icon: 'sliders-horizontal', words: 'look writing keyboard celebrations', groups: general, open: (ctx, t) => celebrations.load(t) },
   { id: 'notifications', group: '', label: 'Notifications', icon: 'bell', words: 'alerts sounds mute quiet', groups: notifications, open: (ctx, t) => { looksAt(ctx, t); loudness.open(ctx, t); here.systemState().then((s) => { system = s; if (s === 'ask') t.redraw(); }); } },
   { id: 'calls', group: '', label: 'Calls', icon: 'phone', words: 'ring video camera recording', groups: calls, open: (ctx, t) => lookForCameras(t) },
   { id: 'storage', group: '', label: 'Storage', icon: 'hard-drives', words: 'space files export save', groups: storage, open: (ctx, t) => measure(t) },

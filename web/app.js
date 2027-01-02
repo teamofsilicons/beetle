@@ -1250,7 +1250,7 @@ async function switchTo(id, hash = '#/', { leaving = false, moved = false } = {}
   if (id === whose.account()) { if (!moved) go(hash); return undefined; }
   if (tabhost.onCall()) { window.open(whose.pageOf(id, hash), '_blank', 'noopener'); return undefined; }
   if (!leaving) saveSnapNow();
-  measure.leave?.();                                       // what was counted so far goes out for this account
+  measure.leave();                                         // what was counted so far goes out for this account
   tabhost.leaving();                                       // what is being typed is kept, and on its way
   whose.be(id);
   if (!moved) history[leaving ? 'replaceState' : 'pushState'](null, '', whose.pageOf(id, hash));     // Back goes to the account before

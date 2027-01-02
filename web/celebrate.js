@@ -71,6 +71,7 @@ function wear() {
       look.pictures.charm ? h('a', { class: 'worn-charm', href: '#/today', title, 'aria-label': title, onclick: toPicture }, pictureOf(look.pictures.charm, { alt: '' })) : null));
   } else side.style.removeProperty('--canvas');
   for (const head of heads) head.fill();
+  if (row && row.sig !== thing()?.id) row.node.classList.add('over');           // gone at once, its room when they look away
   if (!showing()) rest();
 }
 // On a narrow screen the picture is at the top of the list, which is on screen already.
@@ -116,7 +117,7 @@ export function head(mark, hello = null) {
     box.sig = sigOf(x);
     box.classList.toggle('on', !!x);
     box.classList.toggle('new', !!x && shownLast !== box.sig);
-    if (x) shownLast = box.sig;
+    if (x) { shownLast = box.sig; unsay(); }
     box.replaceChildren(...(x ? [h('div', { class: 'today-in' }, picture(x), closer(x)), h(hello ? 'h1' : 'p', { class: 'today-words' }, x.title)] : [mark, hello].filter(Boolean)));
   };
   const what = () => { const x = does.narrow() ? null : thing(); return x && box.without === sigOf(x) ? null : x; };
@@ -143,16 +144,18 @@ export function head(mark, hello = null) {
 
 // For the top of the list on a narrow screen, first of all its rows: an element, or null. Room is made or taken away only
 // while nobody looks at the list (rest).
-const showing = () => !document.hidden && side?.offsetParent !== null && !!side?.querySelector('.chat-row');
+// Settings and an organization's pages lie over the whole of it there.
+const covered = () => does.narrow() && !!document.querySelector('.hub');
+const showing = () => !document.hidden && side?.offsetParent !== null && !covered() && !!side?.querySelector('.chat-row');
 export function top() {
   if (!does.narrow() || !side) { row = null; return null; }
   const x = thing();
   if (row && row.sig === x?.id) return row.node;
-  if (row && !x) { row.node.classList.add('over'); return row.node; }             // gone at once, its room when they look away
   if (showing()) return row?.node || null;
   return make(x);
 }
 function make(x) {
+  if (x) unsay();
   row = x ? { sig: x.id, node: h('div', { class: 'today-row', 'data-key': 'today' }, h('div', { class: 'today-in' }, picture(x)), h('b', {}, x.title), closer(x)) } : null;
   return row?.node || null;
 }
@@ -175,18 +178,21 @@ function open() {
   try { if (localStorage.getItem(`beetle:opened:${of}`) === now.day) return; localStorage.setItem(`beetle:opened:${of}`, now.day); } catch { return; }
   const box = side.querySelector('.side-top');
   const { words, moves, shapes, colours } = look.opening;
-  let hello = null;
   side.setAttribute('data-opening', '');
   // A moment later, when the page beside the list is there too: where the picture is on screen, it says it already.
   setTimeout(() => {
     if (!side || does.work() || now?.look !== look || row?.sig || [...heads].some((x) => x.isConnected && (x.sig || x.waits) && x.offsetParent)) return;
-    hello = h('div', { class: 'worn-words', role: 'status' }, words);
-    box.append(hello);
+    box.append(h('div', { class: 'worn-words', role: 'status' }, words));
     side.setAttribute('data-opening', 'words');
   }, 350);
   const few = ['fall', 'rise', 'burst'].includes(moves) && !matchMedia('(prefers-reduced-motion: reduce)').matches ? bits(moves, shapes, colours) : null;
   if (few) box.append(few);
-  setTimeout(() => { side?.removeAttribute('data-opening'); hello?.classList.add('out'); few?.remove(); setTimeout(() => hello?.remove(), 400); }, 5200);
+  setTimeout(() => { side?.removeAttribute('data-opening'); few?.remove(); const hello = box.querySelector('.worn-words'); hello?.classList.add('out'); setTimeout(() => hello?.remove(), 400); }, 5200);
+}
+// Once the picture is on screen, the words go: it says the same.
+function unsay() {
+  const hello = side?.querySelector('.worn-words');
+  if (hello) { hello.remove(); side.setAttribute('data-opening', ''); }
 }
 const SHAPES = new Set(['paper', 'streamer', 'dot', 'spark', 'glow', 'petal', 'leaf', 'flake', 'heart']);
 function bits(moves, shapes, colours) {
