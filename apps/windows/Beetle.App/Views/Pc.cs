@@ -299,7 +299,7 @@ public static class AskCard
             if (a == Choices.Always) foreach (var p in chosen) if (!await Consent.Always(who, p)) return;
             await pc.Answer(r, a, chosen.Count > 0 ? chosen : null);
         });
-        return Round(Col(11, Row(10, new Avatar(who, 34), Col(0, Text($"{who.Label} would like to use this PC", 15, null, FontWeights.SemiBold), Whose(pc), r.Said("why") is { } why ? Small(why) : null).Grow()),
+        return Round(Col(11, Row(10, new Avatar(who, 34), Col(0, Text(r.Said("title") ?? $"{who.Label} would like to use this PC", 15, null, FontWeights.SemiBold), Whose(pc), (r.Said("text") ?? r.Said("why")) is { } why ? Small(why) : null).Grow()),
             Card([.. caps.Select(c => (UIElement)ListRow(Parts.Name(c), Parts.About(c), null, null, Toggle(true, on => { if (on) picked.Add(c); else picked.Remove(c); }, Parts.Name(c))))]),
             Row(8, Btn("Not now", Kind.Quiet, null, () => Answer("later")), No("Deny", "deny", () => Answer(Choices.Deny)), caps.All(c => !Parts.Asks(c) || pc.CanAsk(who, c)) ? Yes("Ask each time", "each", () => Answer(Choices.Ask), false) : null, Yes("Always allow", "always", () => Answer(Choices.Always))).Right()), Skin.White, 18, new(15), Skin.LineStrong).Called($"{who.Label} asks").Id("ask-access");
     }

@@ -67,6 +67,8 @@ isn't in any other. One is in use, `Here.Hub`. Only its feed is open, and what c
   version before this wrote.
 - **An organization can take away an app Beetle needs.** Its account then waits, still signed in (`Repo.Blocked`): a page says why, its notifications go,
   another account's feed brings what comes for the rest (`Accounts.Hears`), and it goes on by itself once the app is allowed again.
+- **How loud an account is** is kept by Beetle for all its devices (`Loudness.cs`, `LoudPart`): mute, and quiet hours with their days. What that
+  means at this moment the server says for each (`attention`, `Attention.cs`). One that may not ring opens no call window and makes no sound.
 - A setting is this PC's (the window, sounds, the shortcut) unless it is named in `Prefs.OfTheAccount` (`Beetle.Core/Session.cs`).
 
 ## Organizations

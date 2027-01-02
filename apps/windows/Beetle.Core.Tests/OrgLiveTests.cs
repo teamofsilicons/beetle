@@ -37,6 +37,27 @@ public class OrgLiveTests
         await what(all);
     }, 60);
 
+    /// <summary>Mute and quiet hours are kept for each account by itself, and the server says back what was kept.</summary>
+    [OrgsFact]
+    public void How_loud_an_account_is_is_kept_by_beetle() => With(["c:noor", "c:rosa"], async a =>
+    {
+        var (noor, rosa) = (a.Find("c:noor")!, a.Find("c:rosa")!);
+        await noor.Loudness.Set(QuietHours.Usual("Europe/Berlin").With(7)!);
+        await noor.Loudness.Set(new Mute(null, true));
+        noor.Loudness.Forget();
+        await noor.Loudness.Read();
+        await rosa.Loudness.Read();
+        var q = noor.Loudness.Hours!;
+        Assert.Equal(("1,2,3,4,5,6", "22:00", "07:00", "Europe/Berlin", false), (string.Join(',', q.Days), q.From, q.To, q.Zone, q.Calls));
+        Assert.Equal(new Mute(null, true), noor.Loudness.Mute);
+        Assert.Equal((true, null, null), (rosa.Loudness.Known, rosa.Loudness.Mute, rosa.Loudness.Hours));
+        await noor.Loudness.Set((Mute?)null);
+        await noor.Loudness.Set((QuietHours?)null);
+        noor.Loudness.Forget();
+        await noor.Loudness.Read();
+        Assert.Equal((null, null), (noor.Loudness.Mute, noor.Loudness.Hours));
+    });
+
     [OrgsFact]
     public void An_organization_is_made_opened_and_filled_by_link_and_invitation() => With(["c:noor", "c:rosa"], async a =>
     {

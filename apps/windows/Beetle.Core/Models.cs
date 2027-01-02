@@ -303,6 +303,9 @@ public sealed record Entry
     public string? Nonce { get; init; }
     public int? Ms { get; init; }
     public J Error { get; init; } = J.Null;
+    /// <summary>Why a turn failed, where Beetle knows: "stopped" (Beetle or its silicon was restarted under it) or "start" (it couldn't begin). With <see cref="Detail"/>, what was said about it there.</summary>
+    public string? Cause { get; init; }
+    public string? Detail { get; init; }
     /// <summary>The turn was stopped before it was done.</summary>
     public bool Stopped { get; init; }
     public bool Changed { get; init; }
@@ -321,7 +324,7 @@ public sealed record Entry
         Id = j.S("id"); Code = j.So("code"); Role = j.So("role") ?? "other"; Text = j.S("text"); At = j.So("at");
         Steps = j.List("steps", x => new Step(x)); From = j.Opt("from", x => new Who(x)); Attachments = j.List("attachments", x => new Attachment(x));
         Edited = j.B("edited"); EditedAt = j.So("edited_at"); Reply = j.Opt("reply", x => new Reply(x)); Status = j.So("status");
-        DeliveredAt = j.So("delivered_at"); ReadAt = j.So("read_at"); Nonce = j.So("nonce"); Ms = j.Io("ms"); Error = j["error"]; Stopped = j.S("stopReason") == "cancelled";
+        DeliveredAt = j.So("delivered_at"); ReadAt = j.So("read_at"); Nonce = j.So("nonce"); Ms = j.Io("ms"); Error = j["error"]; Cause = j.Said("cause"); Detail = j.Said("detail"); Stopped = j.S("stopReason") == "cancelled";
         Changed = j.B("changed"); Deletable = j.B("deletable"); Forwarded = j["forwarded"].IsObject; ForwardedSilicon = j["forwarded"].B("silicon");
         Reactions = j.List("reactions", x => new Reaction(x)).Where(r => r.Emoji.Length > 0).ToList();
         Pinned = j["pinned"].IsObject ? new Pinned(j["pinned"].So("by") ?? j["pinned"]["by"].So("id"), j["pinned"].So("at")) : null;
@@ -335,7 +338,7 @@ public sealed record Entry
         ("attachments", Attachments.Count == 0 ? null : J.Arr(Attachments.Select(a => a.Json))),
         ("edited", Edited ? true : null), ("edited_at", EditedAt), ("reply", Reply?.Json), ("status", Status),
         ("delivered_at", DeliveredAt), ("read_at", ReadAt), ("nonce", Nonce),
-        ("ms", Ms), ("error", Error.IsNull ? null : Error), ("stopReason", Stopped ? "cancelled" : null), ("deletable", Deletable ? true : null),
+        ("ms", Ms), ("error", Error.IsNull ? null : Error), ("cause", Cause), ("detail", Detail), ("stopReason", Stopped ? "cancelled" : null), ("deletable", Deletable ? true : null),
         ("forwarded", Forwarded ? J.Obj(("silicon", ForwardedSilicon)) : null),
         ("reactions", Reactions.Count == 0 ? null : J.Arr(Reactions.Select(r => r.Json))),
         ("pinned", Pinned is { } p ? J.Obj(("by", p.By), ("at", p.At)) : null),

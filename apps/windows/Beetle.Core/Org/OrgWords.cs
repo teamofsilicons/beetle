@@ -57,6 +57,10 @@ public static partial class OrgWords
     ];
     public static string SeenOfGuest(string name, string silicon) => $"{name} sees when you talk to {silicon} and how much, not what. But {silicon} keeps a log of its work, and what you write to it can be in there. Whoever looks after {silicon} can open that log.";
 
+    /// <summary>They asked to come in by a link, and it was a no.</summary>
+    public static string NotLetIn(string name) => $"{name} didn’t let you in";
+    public const string NotLetInText = "If you think that’s a mistake, talk to whoever sent you the link.";
+
     /// <summary>The silicons of one Home share their files: said wherever somebody decides something by it.</summary>
     public static string OneHome(string name) => $"{name}’s silicons share one Home and can read each other’s files.";
     public const string TellOnly = "So tell a silicon only what people who use the others may know too.";

@@ -217,7 +217,7 @@ public sealed class Accounts : IDisposable
             case "account.gone" when ev.S("why") == "blocked": hub.Repo.Blocks(""); _ = Read(true); break;
             case "account.gone": End(hub, ev.Said("why") ?? "ended", ev.Said("name")); break;
             case "rail.unread": hub.Repo.Count(ev.I("chats") + ev.I("calls")); break;
-            case "notify": hub.Repo.Took(new Quiet(ev)); break;
+            case "notify": hub.Loudness.Took(ev); break;
             default: hub.Repo.OnFeed(ev.With("for", null)); break;
         }
     }
@@ -400,15 +400,8 @@ public sealed class Accounts : IDisposable
     /// <param name="hub">Which account.</param>
     /// <param name="until">Null: until they turn it on.</param>
     /// <param name="calls">Calls ring all the same.</param>
-    public Task Mute(Hub hub, DateTimeOffset? until, bool calls = true) => Hush(hub, new Quiet(true, until, hub.Repo.Quiet.Hours), J.Obj(("until", until is { } u ? When.Iso(u) : J.Null), ("calls", calls)));
-    public Task Unmute(Hub hub) => Hush(hub, new Quiet(false, null, hub.Repo.Quiet.Hours), J.Null);
-    private async Task Hush(Hub hub, Quiet to, J mute)
-    {
-        var was = hub.Repo.Quiet;
-        hub.Repo.Took(to);
-        Changed?.Invoke();
-        try { await hub.Api.Put("/api/notify", J.Obj(("mute", mute))); } catch (ApiError) { hub.Repo.Took(was); Changed?.Invoke(); throw; }
-    }
+    public Task Mute(Hub hub, DateTimeOffset? until, bool calls = true) => hub.Loudness.Set(new Mute(until, calls));
+    public Task Unmute(Hub hub) => hub.Loudness.Set((Mute?)null);
 
     public void Dispose() { foreach (var h in _all) h.Dispose(); _nobody.Dispose(); }
 }

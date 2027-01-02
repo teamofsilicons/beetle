@@ -21,6 +21,36 @@ public class ChatTests
         return (t, b, Make.Hub(t, b));
     }
 
+    /// <summary>A turn that Beetle's own restart cut off can be asked again in one press; one that couldn't start tells what happened. Neither once they went on.</summary>
+    [Fact]
+    public void A_failed_answer_can_be_asked_again()
+    {
+        J Bad(string cause, string? detail = null) => J.Obj(("id", "b1"), ("role", "silicon"), ("text", ""), ("at", "2026-12-25T10:01:00Z"), ("error", "Scout stopped before it was done."), ("cause", cause), ("detail", detail));
+        var (t, b, hub) = Scout(Message("a1", text: "Count the boats"), Bad("stopped"));
+        using (t)
+        {
+            b.On("POST", "/api/silicons/scout/chat", J.Obj(("ok", true)));
+            Pump.Run(async () =>
+            {
+                var c = hub.Chats.Of("s:scout");
+                await c.Load();
+                Assert.Equal(("a1", null), (c.Failed?.Asked?.Id, c.Failed?.Turn.Detail));
+                c.AskAgain();
+                Assert.Null(c.Failed);
+                await Until.True(() => Posts(b, "/api/silicons/scout/chat").Count == 1);
+                Assert.Equal("Count the boats", Posts(b, "/api/silicons/scout/chat")[0].Body.S("text"));
+            });
+        }
+        var (t2, _, other) = Scout(Message("a1"), Bad("start", "model not found"));
+        using (t2) Pump.Run(async () =>
+        {
+            var c = other.Chats.Of("s:scout");
+            await c.Load();
+            Assert.Equal((null, "model not found"), (c.Failed?.Asked, c.Failed?.Turn.Detail));
+            Assert.Equal("model not found", new Entry(c.Entries[^1].Json).Detail);
+        });
+    }
+
     private static List<FakeBeetle.Asked> Posts(FakeBeetle b, string path) => b.Heard.Where(a => a.Method == "POST" && a.Path.StartsWith(path, StringComparison.Ordinal)).ToList();
 
     [Fact]

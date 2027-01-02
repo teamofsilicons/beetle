@@ -248,6 +248,11 @@ public static class SettingsThings
         yield return new("Show what they say", "notifications", "", "preview message text privacy", "words");
         yield return new("Sounds", "notifications", "", "noise ping mute silent", "sound");
         yield return new("Quiet hours", "notifications", "", "do not disturb night sleep schedule silence", "still");
+        if (LoudPart.Belongs)
+        {
+            yield return new($"Mute {LoudPart.NameOf(Here.Hub)}", "notifications", "On all your devices", "silence do not disturb dnd snooze off account", "loud");
+            yield return new($"Quiet hours of {LoudPart.NameOf(Here.Hub)}", "notifications", "On all your devices", "night weekend days schedule do not disturb dnd account", "loud");
+        }
         yield return new("Keep my phone quiet while I’m at a computer", "notifications", "", "quiet phone mobile", "phone");
         yield return new("Ring on this PC", "calls", "", "ringtone sound incoming call", "rings");
         yield return new("Camera and microphone", "calls", "", "permission video webcam sound", "camera");

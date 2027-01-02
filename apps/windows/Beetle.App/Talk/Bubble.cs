@@ -208,6 +208,11 @@ public static class Lines
     public static FrameworkElement Day(string text) => Text(text, 12, Skin.Soft, FontWeights.Medium).Middle().Pad(0, 18, 0, 5);
     public static FrameworkElement Divider(string text) => Row(10, new Border { Height = 1, Background = Skin.Line }.Grow(), Text(text, 12, Skin.Soft, FontWeights.Medium), new Border { Height = 1, Background = Skin.Line }.Grow()).Pad(12, 12);
 
+    /// <summary>Under an answer that failed: ask the same again, and what was said about it.</summary>
+    public static FrameworkElement Failed(Chat chat, FailedTurn x) => Row(8,
+        x.Asked is null ? null : Btn("Ask again", Kind.Second, "arrow-clockwise", chat.AskAgain).Id("ask-again"),
+        x.Turn.Detail is { } d ? Btn("What happened", Kind.Quiet, null, () => Here.Shell.Sheet("What happened", Rich.Code(Words.Clip(d, 20_000)), 560)).Id("what-happened") : null).Left().Pad(0, 6, 0, 2);
+
     /// <summary>
     /// What turns did when their words came by themselves, or when they said nothing: a quiet line. Opened, one turn shows
     /// its steps, several show a line each. <paramref name="open"/>: the turns whose lines are open, so that a line drawn again is as it was left.

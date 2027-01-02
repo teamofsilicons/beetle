@@ -29,6 +29,8 @@ public sealed class Hub : IDisposable
     public IDesk Desk { get; set; } = new AnyDesk();
     /// <summary>Who is here, what there is to tell them of, and how loudly.</summary>
     public Attention Attention { get; }
+    /// <summary>Its mute and its quiet hours, which hold on all its devices.</summary>
+    public Loudness Loudness { get; }
 
     /// <summary>All that are signed in on this PC, this one among them. Null: it stands alone.</summary>
     public Accounts? Accounts { get; }
@@ -46,6 +48,7 @@ public sealed class Hub : IDisposable
         Api = new Api(Session, server, version, handler) { Beside = accounts is null ? null : () => accounts.SignIns.All };
         Drafts = new Drafts(places, Session);
         Attention = new Attention(this, clock);
+        Loudness = new Loudness(this);
         Repo = new Repo(this);
         Chats = new Chats(this);
         Outbox = new Outbox(this);
@@ -55,6 +58,7 @@ public sealed class Hub : IDisposable
         Org = new Org.OrgData(this);
         Repo.Fed += Asks.Heard;
         Repo.SignedOut += Asks.Forget;
+        Repo.SignedOut += Loudness.Forget;
         // The sign-in ended elsewhere. It is said on any thread, and of the one that was in use then: what they saw goes from this PC at once.
         var home = SynchronizationContext.Current;
         Api.SignedOut += () =>
@@ -478,7 +482,7 @@ public sealed class Repo(Hub hub)
         switch (ev.Type)
         {
             case "me": _ = LoadMe(); break;
-            case "notify": Took(new Quiet(ev)); break;
+            case "notify": hub.Loudness.Took(ev); break;
             case "accounts": _ = hub.Accounts?.Read(); break;
             case "hello":
                 hub.Accounts?.Greeted();

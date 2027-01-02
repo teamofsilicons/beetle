@@ -42,6 +42,8 @@ public sealed class Attention(Hub hub, Func<DateTimeOffset>? clock = null)
 
     /// <summary>As Beetle last said it: aloud, quiet, or not (which only pages hear, and is quiet here). Aloud until it says.</summary>
     public string How { get; private set; } = "aloud";
+    /// <summary>Whether a call for this account is heard: not while it is muted or in its quiet hours, unless they let calls through. Beetle says it.</summary>
+    public bool MayRing { get; private set; } = true;
     /// <summary>This Beetle says of each message whether it was seen. An older one leaves that to the app.</summary>
     public bool Knows { get; private set; }
     /// <summary>Beetle is in front, and the screen can be looked at.</summary>
@@ -144,7 +146,7 @@ public sealed class Attention(Hub hub, Func<DateTimeOffset>? clock = null)
         switch (ev.Type)
         {
             case "hello": _counts = ev["dm"].IsNull || ev.B("dm"); break;
-            case "attention": (Knows, How) = (true, ev.So("how") ?? "aloud"); break;
+            case "attention": (Knows, How, MayRing) = (true, ev.So("how") ?? "aloud", ev["rings"].Flag != false); break;
             case "message" when ev.So("key") is { } key && ev["entry"].IsObject: Message(key, new Entry(ev["entry"]), ev.B("seen") || ev["chat"].B("muted")); break;
             case "rail" when ev["item"].IsObject && !ev.B("stale"): if (_counts && ev["item"].I("unread") == 0) Read?.Invoke(ev["item"].S("key")); break;
             case "rail.gone" when ev.So("key") is { } gone: Read?.Invoke(gone); break;

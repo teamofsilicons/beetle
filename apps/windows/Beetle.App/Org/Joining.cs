@@ -22,7 +22,7 @@ public sealed class JoinPage(string at, string? link, string? invite) : BeginPag
         Draw();
         _ = _m.Read();
     }
-    public override void Gone() { _m.Changed -= Draw; _m.Handle.Changed -= Settle; }
+    public override void Gone() { _m.Changed -= Draw; _m.Handle.Changed -= Settle; _m.Dispose(); }
 
     private string Name => _m.Org?.Name ?? "an organization";
     private static FrameworkElement Face(Space s) => AccountsHere.Mark(s, 72).Left();
@@ -55,6 +55,10 @@ public sealed class JoinPage(string at, string? link, string? invite) : BeginPag
             case JoinOrg.At.Asked:
                 Page("You asked to join", Col(20, Face(_m.Org!), OrgParts.Lead($"We’ve asked {Name}’s admins. You’ll hear here and by email.")), Begin.Big("OK", Kind.Primary, On.Close),
                     Begin.Big("Take it back", Kind.Quiet).Does(async () => { await _m.No(); Say.Line("Taken back."); On.Close(); }).Id("join-back"));
+                break;
+            case JoinOrg.At.No: Page(OrgWords.NotLetIn(Name), OrgParts.Lead(OrgWords.NotLetInText), Begin.Big("OK", Kind.Primary, On.Close).Id("join-no")); break;
+            case JoinOrg.At.LetIn:
+                Page($"{Name} lets you in", Col(20, Face(_m.Org!), OrgParts.Lead("Accept the invitation to open it.")), Begin.Big("Continue", Kind.Primary, () => On.Go($"org/invite/{_m.Invite!.Enc()}")).Id("join-let-in"), NotNow());
                 break;
             case JoinOrg.At.Again:
                 Page($"Join {Name} on Beetle", Col(20, _m.Org is null ? null : Head(), OrgParts.Lead(OrgWords.AskOnce), _m.Org is null ? null : OrgParts.TheySee(Name)), Begin.Big("Continue", Kind.Primary, () => SigningIn.Again(_m.With!, at)).Id("join-again"), NotNow());

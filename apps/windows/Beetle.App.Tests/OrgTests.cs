@@ -197,6 +197,38 @@ public class OrgTests : InTown
         .On("GET", "/api/org-invites/inv-1", Waits).On("GET", "/api/org-invites/inv-other", _ => FakeBeetle.Wrong(403, "other_account", "This invitation is for another account.")));
 
     [Fact]
+    public void A_guest_sees_whose_silicon_it_is_and_lands_in_its_chat() => With([Ana], async a =>
+    {
+        a.Shell.Go("invite/abcdef1234");
+        await Comes<Press>(a, "guest-go");
+        Assert.Equal("Dev Marlow invited you to talk to Pebble", Title(a));
+        var words = Words(a.Shell);
+        Assert.Contains("Pebble, a silicon of Acme", words);
+        Assert.Contains("What Acme can see", words);
+        Proof.Keep(a.Shell, "guest");
+        await Small(a, "guest-small");
+        Press(Find<Press>(a.Shell, "guest-go")!);
+        await Until(() => a.Shell.Begun is null && a.Shell.Chat?.Chat.Key == "s:pebble.acme", "its chat");
+        a.Shell.Go("invite/asks-first-1");
+        await Comes<Press>(a, "guest-go");
+        Assert.Contains("A word to who lets you in", Words(a.Shell));
+        Proof.Keep(a.Shell, "guest-asks");
+        Press(Find<Press>(a.Shell, "guest-go")!);
+        await Comes<Press>(a, "guest-asked");
+        Proof.Keep(a.Shell, "guest-asked");
+        await Until(() => Title(a) == "Acme didn’t let you in", "the answer");
+        Proof.Keep(a.Shell, "guest-no");
+        a.Shell.Go("invite/is-over-now");
+        await Comes<Press>(a, "guest-over");
+    }, t =>
+    {
+        J To(string? state, bool ask = false) => O(("silicon", O(("id", "si:pebble.acme"), ("handle", "pebble.acme"), ("name", "Pebble"), ("description", "Answers what customers ask."))), ("by", O(("name", "Dev Marlow"))), ("me", O(("id", "c:ana"), ("state", state))), ("org", O(("name", "Acme"))), ("ask", ask ? true : null));
+        t.B.On("GET", "/api/invites/abcdef1234", To("new")).On("POST", "/api/invites/abcdef1234/accept", _ => { t.Lists["c:ana"] = [.. t.Lists["c:ana"], Town.Chat("s:pebble.acme", "Pebble")]; return O(("handle", "pebble.acme"), ("role", "guest")); })
+            .On("GET", "/api/invites/asks-first-1", _ => To("new", true)).On("POST", "/api/invites/asks-first-1/accept", _ => O(("state", "asked")))
+            .On("GET", "/api/invites/is-over-now", _ => FakeBeetle.Wrong(410, "link_over", "This link doesn’t work any more."));
+    });
+
+    [Fact]
     public void Their_organizations_are_a_list_with_one_thing_to_do_on_each() => With([Ana, Work], async a =>
     {
         await Until(() => a.Of(Work).Repo.Me is not null, "the other account");

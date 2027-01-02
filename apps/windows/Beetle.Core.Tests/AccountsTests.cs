@@ -589,6 +589,66 @@ public class AccountsTests
         Assert.Null(work.Repo.Blocked);
     });
 
+    // ---------- how loud each is ----------
+
+    [Fact]
+    public void Each_account_has_its_own_mute_and_quiet_hours() => Town.With(async t =>
+    {
+        var a = t.Open();
+        var work = (await Town.In(a, "c:ana.acme")).Hub;
+        var ana = (await Town.In(a, "c:ana")).Hub;
+        J kept = J.Obj(("mute", J.Null), ("quiet", J.Null));
+        var works = true;
+        t.B.On("GET", "/api/notify", x => t.By(x) == "c:ana.acme" ? kept : J.Obj(("mute", J.Null), ("quiet", J.Null)))
+            .On("PUT", "/api/notify", x => works ? kept = kept.Merge(x.Body) : FakeBeetle.Wrong(503, "busy", "Try again."));
+        var now = DateTimeOffset.Now;
+        Assert.Equal("", work.Loudness.Says(now));
+        await work.Loudness.Read();
+        Assert.Equal("Tells you everything", work.Loudness.Says(now));
+        await work.Loudness.Set(QuietHours.Usual("Europe/Berlin"));
+        Assert.Equal("{\"quiet\":{\"days\":[1,2,3,4,5,6,7],\"from\":\"22:00\",\"to\":\"07:00\",\"tz\":\"Europe/Berlin\",\"calls\":false}}", t.Of("/api/notify").Last().Body.ToString());
+        var week = work.Loudness.Hours!.With(6)!.With(7)!;
+        await work.Loudness.Set(week);
+        Assert.EndsWith(", on weekdays", work.Loudness.Says(now));
+        Assert.Equal("on Tue, Thu", Loudness.OnDays([2, 4]));
+        // The last day can't be taken away.
+        Assert.Null((week with { Days = [3] }).With(3));
+        // Muted besides, by another device: both are there, and the mute is what is said.
+        ana.Repo.OnFeed(J.Obj(("type", "notify"), ("for", "c:ana.acme"), ("mute", J.Obj(("until", J.Null), ("calls", false))), ("quiet", week.Json)));
+        Assert.Equal(("Muted", true, false, week), (work.Loudness.Says(now), work.Repo.Quiet.Muted, work.Loudness.Mute!.Calls, work.Loudness.Hours));
+        Assert.Null(ana.Loudness.Mute);
+        // Not kept: it is as it was.
+        works = false;
+        await Assert.ThrowsAsync<ApiError>(() => work.Loudness.Set((QuietHours?)null));
+        Assert.Equal(week, work.Loudness.Hours);
+    });
+
+    /// <summary>A muted account whose calls aren't let through doesn't ring, whichever is in use. The other one's calls do.</summary>
+    [Fact]
+    public void A_call_for_an_account_that_isnt_to_ring_makes_no_sound() => Town.With(async t =>
+    {
+        var a = t.Open();
+        var work = (await Town.In(a, "c:ana.acme")).Hub;
+        var ana = (await Town.In(a, "c:ana")).Hub;
+        var calls = new Calls(a.Now, new CallTests.Quiet());
+        calls.Follow(work);
+        a.Switched += () => calls.Front(a.Now);
+        List<string> rang = [];
+        calls.Rang += r => rang.Add(r.RingId);
+        J Ring(string id, string? whose) => J.Obj(("type", "call.ring"), ("for", whose), ("call", J.Obj(("ringid", id), ("invitation", "i" + id), ("expires_in_ms", 30_000), ("from", J.Obj(("id", "si:scout"), ("name", "Scout"))))));
+        ana.Repo.OnFeed(J.Obj(("type", "attention"), ("for", "c:ana.acme"), ("how", "quiet"), ("rings", false)));
+        ana.Repo.OnFeed(Ring("r1", "c:ana.acme"));
+        ana.Repo.OnFeed(Ring("r2", null));
+        Assert.Equal(["r2"], rang);
+        Assert.Equal(["r2"], calls.ToShow.Select(r => r.RingId));
+        // With that one in use it is there to be taken, without a sound.
+        a.Use(work);
+        Assert.Contains(calls.ToShow, r => r.RingId == "r1");
+        work.Repo.OnFeed(J.Obj(("type", "attention"), ("how", "aloud"), ("rings", true)));
+        work.Repo.OnFeed(Ring("r3", null));
+        Assert.Equal(["r2", "r3"], rang);
+    });
+
     // ---------- calls ----------
 
     /// <summary>Somebody calls one account while another is in use. It is answered as the one that was called, and goes on while they switch.</summary>

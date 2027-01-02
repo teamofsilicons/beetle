@@ -5,7 +5,7 @@ namespace Beetle.Core.Org;
 /// and both say what the organization can see before anything is agreed to. Joining makes a work account, which one tap at
 /// Silicon Accounts opens.
 /// </summary>
-public sealed class JoinOrg
+public sealed class JoinOrg : IDisposable
 {
     public enum At
     {
@@ -20,6 +20,10 @@ public sealed class JoinOrg
         Member,
         /// <summary>They asked, and wait.</summary>
         Asked,
+        /// <summary>They waited, and it was a no.</summary>
+        No,
+        /// <summary>They waited and were let in, and an invitation waits for their yes (<see cref="Invite"/>).</summary>
+        LetIn,
         /// <summary>Their sign-in is from before organizations: Silicon Accounts asks once more.</summary>
         Again,
         /// <summary>To say yes, or to ask.</summary>
@@ -56,13 +60,44 @@ public sealed class JoinOrg
     /// <param name="link">What the link carries, or null.</param>
     /// <param name="invite">Which invitation, or null.</param>
     /// <param name="wait">How long after the last key a handle is asked about.</param>
-    public JoinOrg(Accounts all, string? link, string? invite = null, TimeSpan? wait = null)
+    /// <param name="every">How often it is looked whether they were let in.</param>
+    public JoinOrg(Accounts all, string? link, string? invite = null, TimeSpan? wait = null, TimeSpan? every = null)
     {
+        _every = every ?? TimeSpan.FromSeconds(5);
         (_all, Invited, _path) = (all, link is null, link is null ? $"/api/org-invites/{invite!.Enc()}" : $"/api/org-links/{link.Enc()}");
         Handle = new(link is null ? null : v => _by!.Api.Get($"{_path}/handle?handle={v.Enc()}"), wait: wait);
     }
 
-    private void To(At at, ApiError? why = null) { (Now, Problem, Busy) = (at, why, false); Changed?.Invoke(); }
+    private void To(At at, ApiError? why = null) { if (_gone) return; (Now, Problem, Busy) = (at, why, false); Changed?.Invoke(); if (at == At.Asked) _ = Look(); }
+
+    private readonly TimeSpan _every;
+    private bool _gone;
+    private int _looks;
+    /// <summary>The page is closed.</summary>
+    public void Dispose() { _gone = true; _looks++; }
+    /// <summary>The invitation that came of their question.</summary>
+    public string? Invite { get; private set; }
+
+    /// <summary>While they wait on the page it is looked at: the answer shows there.</summary>
+    private async Task Look()
+    {
+        var mine = ++_looks;
+        while (true)
+        {
+            await Task.Delay(_every);
+            if (mine != _looks || Now != At.Asked) return;
+            J me;
+            // Out of reach, or the link over meanwhile: what they asked for still waits.
+            try { me = (await _by!.Api.Get(_path))["me"]; } catch (ApiError) { continue; }
+            if (mine != _looks || Now != At.Asked || me.S("state") is not ("new" or "member")) continue;
+            await _all.Read(true);
+            if (mine != _looks || Now != At.Asked) return;
+            if (me.S("state") == "member") { await Read(); return; }
+            Invite = _all.Device.Invites.FirstOrDefault(i => i.OrgId == Org!.OrgId)?.Id;
+            To(Invite is null ? At.No : At.LetIn);
+            return;
+        }
+    }
     private void Wrong(ApiError e) => To(e.Code is "link_over" || e.Status is 404 or 410 ? At.Over : e.Code switch { "other_account" => At.Other, "organizations_sign_in" => At.Again, _ => At.Failed }, e);
 
     public async Task Read()
@@ -121,6 +156,7 @@ public sealed class JoinOrg
     /// <summary>An invitation is turned down, or the question to be let in is taken back.</summary>
     public async Task No()
     {
+        _looks++;
         if (Invited) await _by!.Api.Post($"{_path}/decline"); else await _by!.Api.Delete($"{_path}/join");
         _ = _all.Read(true);
     }

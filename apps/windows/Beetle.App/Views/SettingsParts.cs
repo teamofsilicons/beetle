@@ -59,11 +59,15 @@ public sealed class NotificationsPart : RowsPart
 
     public NotificationsPart() : base("Notifications")
     {
+        var loud = LoudPart.Belongs;
+        var others = loud ? new LoudOthers() : null;
         Body.Child = Col(0,
             Toasts.Off ? Note("Windows keeps Beetle’s notifications off. Turn on Beetle in its settings.").Pad(0, 14, 0, 0) : null,
             Section("On this PC"),
             Card(Pref("notify", "notify", "Notify me", "While Beetle is behind another app or its window is closed"), Pref("words", "notify_words", "Show what they say", "Off: only who wrote"), Pref("sound", "notify_sound", "Sounds", "When a message comes in"),
                 Mark("still", _still), ListRow("Windows’ own settings for Beetle", null, null, null, Btn("Open", Kind.Second, null, () => Settings_.Open("ms-settings:notifications")))),
+            loud ? Section($"{(Here.Repo.Space.IsOrg ? Here.Repo.Space.Name : "This account")}, on all your devices") : null, loud ? Mark("loud", new LoudPart(Here.Hub)) : null,
+            others is { Any: true } ? Section("Your other accounts") : null, others is { Any: true } ? Mark("loud-others", others) : null,
             _phone, Section("Each chat"), _chats,
             Under_("A chat that is off says nothing on any of your devices. It still counts what’s new, and calls still ring."));
         Still();

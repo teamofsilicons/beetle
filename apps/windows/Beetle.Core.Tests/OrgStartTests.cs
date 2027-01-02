@@ -221,6 +221,76 @@ public class OrgStartTests
         Assert.Equal(["POST", "DELETE"], t.Of("/api/org-links/tok/join").Select(h => h.Method));
     });
 
+    /// <summary>Whoever waits on the page hears the answer there: a no, or an invitation that came of it. Nothing is made of an answer that doesn't come.</summary>
+    [Theory, InlineData(false), InlineData(true)]
+    public void Who_waits_to_be_let_in_hears_the_answer_on_the_page(bool yes) => Town.With(async t =>
+    {
+        var (state, away) = ("asked", false);
+        t.B.On("GET", "/api/org-links/tok", _ => away ? FakeBeetle.Wrong(503, "busy", "Not now.") : Link(state, true));
+        var a = t.Open();
+        await Town.In(a, "c:bea");
+        using var j = new JoinOrg(a, "tok", null, Soon, Soon);
+        await j.Read();
+        Assert.Equal(JoinOrg.At.Asked, j.Now);
+        away = true;
+        var had = t.Of("/api/org-links/tok").Count();
+        await Until.True(() => t.Of("/api/org-links/tok").Count() > had + 1);
+        Assert.Equal(JoinOrg.At.Asked, j.Now);
+        if (yes) t.Device = J.Obj(("accounts", J.Arr()), ("invites", J.Arr([J.Obj(("id", "i9"), ("org_id", "acme"), ("org_name", "Acme"), ("handle", "bea"), ("teams", J.Arr()))])));
+        (state, away) = ("new", false);
+        await Until.True(() => j.Now != JoinOrg.At.Asked);
+        Assert.Equal((yes ? JoinOrg.At.LetIn : JoinOrg.At.No, yes ? "i9" : null), (j.Now, j.Invite));
+    });
+
+    // ---------- a guest of one silicon ----------
+
+    private static J ToTalk(string? state, string? role = null, bool org = true, bool ask = false) => J.Obj(("valid", true), ("silicon", J.Obj(("id", "si:pebble.acme"), ("handle", "pebble.acme"), ("name", "Pebble"), ("description", "Answers."))), ("by", J.Obj(("id", "c:dev.acme"), ("name", "Dev"))),
+        ("me", J.Obj(("id", "c:bea"), ("role", role), ("state", state))), ("org", org ? J.Obj(("name", "Acme")) : J.Null), ("ask", ask ? true : null));
+
+    [Fact]
+    public void A_guest_is_let_in_to_one_silicon_and_stays_who_they_are() => Town.With(async t =>
+    {
+        t.B.On("GET", "/api/invites/tok", ToTalk("new")).On("POST", "/api/invites/tok/accept", a => { t.Lists["c:bea"] = [Town.Chat("s:pebble.acme", "Pebble")]; return J.Obj(("ok", true), ("handle", "pebble.acme"), ("role", "guest")); });
+        var hub = (await Town.In(t.Open(), "c:bea")).Hub;
+        using var g = new GuestInvite(hub, "tok", Soon);
+        await g.Read();
+        Assert.Equal((GuestInvite.At.Open, "Dev invited you to talk to Pebble", "Acme"), (g.Now, g.Title, g.Org!.Name));
+        Assert.Contains("you don’t become a member of Acme", g.What);
+        await g.Accept("  ");
+        Assert.Equal((GuestInvite.At.In, true), (g.Now, hub.Repo.Item("s:pebble.acme") is not null));
+        Assert.False(t.Of("/api/invites/tok/accept").Single().Body.Has("note"));
+    });
+
+    [Theory, InlineData("new", GuestInvite.At.No), InlineData("in", GuestInvite.At.In)]
+    public void A_guest_who_asked_hears_the_answer_on_the_page(string then, GuestInvite.At at) => Town.With(async t =>
+    {
+        var state = "new";
+        t.B.On("GET", "/api/invites/tok", _ => ToTalk(state, state == "in" ? "guest" : null, true, true)).On("POST", "/api/invites/tok/accept", _ => { state = "asked"; return J.Obj(("state", "asked")); });
+        using var g = new GuestInvite((await Town.In(t.Open(), "c:bea")).Hub, "tok", Soon);
+        await g.Read();
+        Assert.True(g.Asks);
+        await g.Accept(" It's me ");
+        Assert.Equal((GuestInvite.At.Asked, "It's me"), (g.Now, t.Of("/api/invites/tok/accept").Single().Body.S("note")));
+        state = then;
+        await Until.True(() => g.Now == at);
+    });
+
+    [Theory]
+    [InlineData(404, "invite_gone", GuestInvite.At.Over), InlineData(410, "link_over", GuestInvite.At.Over), InlineData(503, "busy", GuestInvite.At.Failed)]
+    public void A_guests_link_that_cant_be_used_says_why(int status, string code, GuestInvite.At at) => Town.With(async t =>
+    {
+        t.B.On("GET", "/api/invites/tok", _ => FakeBeetle.Wrong(status, code, "No.")).On("GET", "/api/invites/other", ToTalk("new")).On("POST", "/api/invites/other/accept", _ => FakeBeetle.Wrong(409, "in_organization", "Bea is in Acme."));
+        var hub = (await Town.In(t.Open(), "c:bea")).Hub;
+        using var g = new GuestInvite(hub, "tok", Soon);
+        await g.Read();
+        Assert.Equal(at, g.Now);
+        // Somebody of that very organization is no guest.
+        using var o = new GuestInvite(hub, "other", Soon);
+        await o.Read();
+        await o.Accept();
+        Assert.Equal(GuestInvite.At.NotYours, o.Now);
+    });
+
     [Theory]
     [InlineData(410, "link_over", JoinOrg.At.Over), InlineData(404, "not_found", JoinOrg.At.Over), InlineData(403, "other_account", JoinOrg.At.Other), InlineData(409, "organizations_sign_in", JoinOrg.At.Again), InlineData(503, "organizations_unavailable", JoinOrg.At.Failed)]
     public void A_link_or_invitation_that_cant_be_used_says_why(int status, string code, JoinOrg.At at) => Town.With(async t =>

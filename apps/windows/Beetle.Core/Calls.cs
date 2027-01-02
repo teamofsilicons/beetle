@@ -96,9 +96,13 @@ public sealed class Calls
     public bool Voice { get; private set; }
     public bool Busy => Now is { Over: false };
     // Somebody else's call rings here: nothing of this one's is played over it.
-    private bool RingsHere => Rings.Count > 0 && Aloud;
+    private bool RingsHere => Rings.Any(Heard);
     /// <summary>Whether calls ring on this PC: they do, until the person turns it off here.</summary>
     public bool Aloud => _hub.Prefs.On("ring_here", true);
+    /// <summary>It rings and comes up. Otherwise it only shows in Beetle: this PC doesn't ring, or that account isn't to.</summary>
+    public bool Heard(Ringing r) => Aloud && (r.By ?? _front).Attention.MayRing;
+    /// <summary>What is shown of it. One for another account that isn't to ring shows nowhere; for the one in use it is there without a sound.</summary>
+    public List<Ringing> ToShow => [.. Rings.Where(r => (r.By ?? _front) == _front || r.By!.Attention.MayRing)];
     public TimeSpan Beat { get; set; } = TimeSpan.FromSeconds(1.5);
 
     /// <summary>Which of the carbon's Beetles this is, and what they call it: Beetle keeps track of who has a call.</summary>
@@ -420,10 +424,10 @@ public sealed class Calls
         Rings.Add(r);
         Changed?.Invoke();
         // Said again as others are rung, or as it becomes a video call.
-        if (was is not null) { if (was.Video != r.Video && Aloud) Rang?.Invoke(r); return; }
+        if (was is not null) { if (was.Video != r.Video && Heard(r)) Rang?.Invoke(r); return; }
         // Ring stops a ring after a minute and says so; it goes by itself too, in case that word is lost.
         Expire(r);
-        if (Aloud) { _audio.Tone("ring"); Rang?.Invoke(r); }
+        if (Heard(r)) { _audio.Tone("ring"); Rang?.Invoke(r); }
     }
 
     private async void Expire(Ringing r)
@@ -436,8 +440,10 @@ public sealed class Calls
     public void RingGone(string ringid)
     {
         if (_expiry.Remove(ringid, out var t)) t.Cancel();
+        // One that made no sound ends none: another tone may be playing.
+        var heard = RingsHere;
         if (Rings.RemoveAll(r => r.RingId == ringid) == 0) return;
-        if (Rings.Count == 0) _audio.Tone(null);
+        if (heard && !RingsHere) _audio.Tone(null);
         RingStopped?.Invoke(ringid);
         Changed?.Invoke();
     }

@@ -1,6 +1,9 @@
 namespace Beetle.Core;
 
 public sealed record Command(string Name, string Icon, string Hint);
+
+/// <summary>An answer that failed, and, when Beetle was what stopped it, the message it was for.</summary>
+public sealed record FailedTurn(Entry Turn, Entry? Asked);
 public sealed record Suggestion(string Kind, string Id, string Title, string Detail = "", string? Icon = null, Who? Who = null, string? Image = null);
 public sealed record Editing(string Id, string Was, string Snippet);
 
@@ -785,6 +788,21 @@ public sealed class Chat
 
     /// <summary>Words sent as they are, past the composer (a button of an interface, a notification's reply).</summary>
     public void Say(string text, string? replyTo = null) { if (text.Trim() is { Length: > 0 and <= MaxText } t) Go([Outgoing.New(t, null, replyTo, Silicon ? Model : null)]); }
+
+    /// <summary>The last answer when it failed and something can be done about it: asked again, or looked at. Nothing once they went on.</summary>
+    public FailedTurn? Failed
+    {
+        get
+        {
+            if (!Silicon || Live is not null || Out.Count > 0 || Entries.Count == 0 || Entries[^1] is not { Role: "silicon", Failed: true } last) return null;
+            var asked = last.Cause == "stopped" ? Entries.LastOrDefault(e => e.Role != "silicon") : null;
+            if (asked is not { Mine: true } || asked.Text.IsBlank()) asked = null;
+            return asked is null && last.Detail is null ? null : new(last, asked);
+        }
+    }
+
+    /// <summary>The same words once more. What came with them is found by the message it answers.</summary>
+    public void AskAgain() { if (Failed?.Asked is { } a) Say(a.Text, a.Attachments.Count > 0 ? a.Id : a.Reply?.Id); }
 
     private bool Go(List<Outgoing> list)
     {

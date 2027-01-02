@@ -83,6 +83,7 @@ public sealed class Thread_ : Grid
         o.AddRange(_chat.Out.Select(x => new Item("m-" + x.Nonce, x)));
         if (_chat.Live is { } l) o.Add(new("live", l));
         else if (_chat.Blocked is { } b) o.Add(new("stuck", b));
+        else if (_chat.Failed is { } bad) o.Add(new("failed", bad));
         if (_chat.Typing.Names.Count > 0 && _chat.Live is null) o.Add(new("typing", _chat.Typing.Names));
         return o;
     }
@@ -97,6 +98,7 @@ public sealed class Thread_ : Grid
         Entry e => new Bubble(_t, e, i.First, i.Last, i.Receipt),
         Outgoing o => Lines.Going(_chat, o, Wide),
         Live l => Lines.Live(_chat, l),
+        FailedTurn x => Lines.Failed(_chat, x),
         Blocked b => Lines.Stuck(b, () => Here.Shell.Go("home")),
         IReadOnlyList<string> n => Lines.Typing(n),
         _ => new Border(),

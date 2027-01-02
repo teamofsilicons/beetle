@@ -48,7 +48,8 @@ public sealed class Begin : Grid, IDisposable
             ("start", null, _) => new ChoosePage(), ("start", "org", _) => new OrgsPage(), ("blocked", null, _) => new BlockedPage(), ("accounts", "add", _) => new AddPage(),
             ("org", "new", _) => new MakePage(), ("org", "welcome", _) => new WhoElsePage(),
             ("org", "join", { Length: > 0 } link) => new JoinPage(where, Uri.UnescapeDataString(link), null),
-            ("org", "invite", { Length: > 0 } id) => new JoinPage(where, null, Uri.UnescapeDataString(id)), _ => null,
+            ("org", "invite", { Length: > 0 } id) => new JoinPage(where, null, Uri.UnescapeDataString(id)),
+            ("invite", { Length: > 0 } link, _) => new GuestPage(Uri.UnescapeDataString(link)), _ => null,
         };
     }
 

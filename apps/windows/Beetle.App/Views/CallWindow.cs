@@ -49,7 +49,7 @@ public sealed class CallWindow : Window
             _hush.IsEnabled = false;
             Awake.Watched(false);
             var c = Here.Calls;
-            foreach (var r in c.Rings.ToList()) c.Decline(r.RingId);
+            foreach (var r in c.ToShow.ToList()) c.Decline(r.RingId);
             foreach (var o in c.Offers.ToList()) c.NotHere(o.RingId);
             if (c.Waiting is not null) c.NotNow();
             if (c.Now is not null) c.End();
@@ -82,12 +82,12 @@ public sealed class CallWindow : Window
         // A call that is answered has stopped ringing for a moment before it is on: it stays the same window, where they put it.
         if (Nothing(c)) { _open?.Dispatcher.BeginInvoke(() => { if (!Nothing(Here.Calls)) return; var w = _open; _open = null; w?.Close(); }, DispatcherPriority.Background); return; }
         if (_open is null) { _open = new(); _open.Draw(); _open.Show(); }
-        if (c.Rings.Count > 0) Native.Flash(_open);
+        if (c.Rings.Any(c.Heard)) Native.Flash(_open);
         if (c.Waiting is not null) _open.Activate();
         _open.Draw();
     }
 
-    private static bool Nothing(Calls c) => c.Now is null && c.Rings.Count == 0 && c.Offers.Count == 0 && c.Waiting is null;
+    private static bool Nothing(Calls c) => c.Now is null && c.ToShow.Count == 0 && c.Offers.Count == 0 && c.Waiting is null;
 
     internal static CallWindow? Now => _open;
 
@@ -95,7 +95,7 @@ public sealed class CallWindow : Window
 
     private void Be(As now)
     {
-        Topmost = now == As.Small || Here.Calls.Rings.Count > 0;
+        Topmost = now == As.Small || Here.Calls.Rings.Any(Here.Calls.Heard);
         if (_as == now) return;
         if (_as == As.Large && WindowState == WindowState.Normal) _large = new(ActualWidth, ActualHeight);
         _as = now;
@@ -160,7 +160,7 @@ public sealed class CallWindow : Window
         Be(!filmed ? As.Card : _small ? As.Small : As.Large);
         _stage.Show(filmed);
         _card.Show(!filmed);
-        if (c.Camera is { } cam && n is { Over: false }) { _self.Foot = filmed ? 12 : 96; _self.Take(cam); if (_as == As.Small || (!filmed && (c.Rings.Count > 0 || c.Offers.Count > 0 || c.Waiting is not null))) _self.Show(false); } else _self.Show(false);
+        if (c.Camera is { } cam && n is { Over: false }) { _self.Foot = filmed ? 12 : 96; _self.Take(cam); if (_as == As.Small || (!filmed && (c.ToShow.Count > 0 || c.Offers.Count > 0 || c.Waiting is not null))) _self.Show(false); } else _self.Show(false);
         Awake.Watched(n is { Over: false } && (c.Seen || c.Sharing || c.Camera?.Wanted == true));
         if (_adding.Child is not null) { if (!c.MayAdd || c.Waiting is not null || _as == As.Small) NoAdding(); else AddsAt(); }
         if (filmed && c.Sight is { } s) { _stage.Take(n!, s, _small); Over(n!); } else { _head.Show(false); _foot.Show(false); _coming.Show(false); (_isOver, _isComing) = ("", ""); _timeOver = null; Card(); }
@@ -337,7 +337,7 @@ public sealed class CallWindow : Window
     private void Coming()
     {
         var c = Here.Calls;
-        var r = c.Rings.LastOrDefault();
+        var r = c.ToShow.LastOrDefault();
         var o = r is null ? c.Offers.LastOrDefault() : null;
         var sign = $"{_as}|{r}|{o}";
         if (sign == _isComing) return;
@@ -355,7 +355,7 @@ public sealed class CallWindow : Window
     private void Card()
     {
         var c = Here.Calls;
-        var sign = $"{Sign(c.Now)}|{string.Join(',', c.Rings.Select(r => $"{r.RingId}{r.Video}{r.Others.Count}"))}|{string.Join(',', c.Offers.Select(o => o.RingId))}|{c.Waiting is null}|{c.Voice}";
+        var sign = $"{Sign(c.Now)}|{string.Join(',', c.ToShow.Select(r => $"{r.RingId}{r.Video}{r.Others.Count}"))}|{string.Join(',', c.Offers.Select(o => o.RingId))}|{c.Waiting is null}|{c.Voice}";
         if (sign == _isCard) return;
         _isCard = sign;
         _time = null;
@@ -367,7 +367,7 @@ public sealed class CallWindow : Window
                 new Border().Grow(), Btn("Agree and go on", Kind.Primary, null, c.Agree).With(b => b.MinHeight = 40).Id("call-agree"), Btn("Not now", Kind.Quiet, null, c.NotNow).Id("call-not-now"));
             return;
         }
-        if (c.Rings.LastOrDefault() is { } r)
+        if (c.ToShow.LastOrDefault() is { } r)
         {
             var busy = c.Busy;
             FrameworkElement Way(string icon, string words, Brush ground, Action go, string id) => Col(6, Round_(icon, words, ground, Skin.White, go, 56, true).Id(id).Middle(), Small(words).Middle());
