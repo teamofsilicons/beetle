@@ -263,6 +263,8 @@ struct ChatComposer: View {
     var m: ChatModel
     var recorder: ChatRecorder
     var focus: ChatFocus
+    /// Hardly any room over the keyboard: names over what is offered go.
+    var low = false
     var onPlus: (ChatPlus) -> Void
     var onPhotos: ([PhotosPickerItem]) -> Void
     var onRecorded: (VoiceAction) -> Void
@@ -302,7 +304,7 @@ struct ChatComposer: View {
                     }
                     .accessibilityLabel("\(issue). Retry draft sync")
                 }
-                if let first = m.suggestions.first, first.kind != "emoji" { ChatSuggestionList(m: m).transition(.opacity) }
+                if let first = m.suggestions.first, first.kind != "emoji" { ChatSuggestionList(m: m, low: low).transition(.opacity) }
                 if let e = m.editing {
                     banner("Editing", e.snippet, cancel: "Cancel") { m.endEdit() }
                 } else if let r = m.reply {
@@ -457,11 +459,12 @@ struct ChatComposer: View {
 /// the keyboard up), for the page gives the message box its room first (ChatScreen.swift).
 private struct ChatSuggestionList: View {
     var m: ChatModel
+    var low: Bool
 
     var body: some View {
         let list = m.suggestions
         VStack(alignment: .leading, spacing: 0) {
-            Text(list.first?.kind == "command" ? "Commands" : "People").type(Txt.tiny).padding(.leading, 16).padding(.top, 8).padding(.bottom, 2)
+            if !low { Text(list.first?.kind == "command" ? "Commands" : "People").type(Txt.tiny).padding(.leading, 16).padding(.top, 8).padding(.bottom, 2) }
             ScrollViewReader { scroll in
               ScrollView {
                 VStack(spacing: 0) {
