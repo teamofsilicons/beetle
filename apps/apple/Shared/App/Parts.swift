@@ -127,6 +127,8 @@ struct ListRow<Leading: View, Trailing: View>: View {
         }
         .padding(.horizontal, 14).padding(.vertical, Fit.pointer ? 8 : 10)
         .frame(minHeight: Fit.pointer ? 44 : 52)
+        // As tall as its words need: in a card with other rows it was squeezed to the least.
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 
