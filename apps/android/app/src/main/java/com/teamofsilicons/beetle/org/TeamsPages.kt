@@ -1,5 +1,6 @@
 package com.teamofsilicons.beetle.org
 
+import com.teamofsilicons.beetle.ui.LocalGround
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -142,7 +143,7 @@ fun TeamScreen(id: String, nav: Nav) {
     val book = Orgs.book
     var asks by remember { mutableStateOf<TeamAsks?>(null) }
     val path = "/api/org/teams/${Api.enc(id)}"
-    Column(Modifier.fillMaxSize().background(Ui.canvas)) {
+    Column(Modifier.fillMaxSize().background(LocalGround.current)) {
         TopBar(book.teams.value?.teams?.firstOrNull { it.id == id }?.name.orEmpty(), onBack = { nav.back() })
         PageBody {
             if (me == null || org == null) return@PageBody

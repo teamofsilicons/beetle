@@ -1,5 +1,9 @@
 package com.teamofsilicons.beetle.settings
 
+import com.teamofsilicons.beetle.ui.Shapes
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import com.teamofsilicons.beetle.ui.LocalGround
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -100,9 +104,9 @@ fun SettingsScreen(nav: Nav, beside: Boolean = false) {
     }
     fun open(p: SettingsPart) { Feel.tap(); nav.settings(p) }
 
-    Column(Modifier.fillMaxSize().background(Ui.canvas)) {
+    Column(Modifier.fillMaxSize().background(LocalGround.current)) {
         TopBar("Settings", onBack = { nav.leave(Screen.Settings) })
-        Box(Modifier.fillMaxWidth().background(Ui.background).padding(horizontal = 14.dp, vertical = 8.dp)) { Field(q, { q = it }, "Find a setting", icon = Ph.MagnifyingGlass) }
+        Box(Modifier.fillMaxWidth().padding(horizontal = if (beside) 8.dp else 14.dp, vertical = 4.dp)) { Field(q, { q = it }, "Find a setting", icon = Ph.MagnifyingGlass) }
         PageBody(Modifier.weight(1f)) {
             if (q.isNotBlank()) {
                 val hits = SettingsSearch.find(q, remember(q.isBlank()) { SettingsSearch.all() })
@@ -152,14 +156,18 @@ private fun Sections(nav: Nav, beside: Boolean, open: (SettingsPart) -> Unit) {
     if (me?.seesHome == true && me?.can?.usage == true) WhatIsLeft { open(SettingsPart.Home) }
     SettingsPart.groups(me, Orgs.offered).forEach { (title, parts) ->
         if (title == null) Spacer(Modifier.height(20.dp)) else SectionLabel(title)
-        Card {
+        // Beside what is open they lie on the base, as the chats do.
+        Group(beside) {
             parts.forEach { p ->
                 val on = p == now
-                ListRow(p.label, Modifier.background(if (on) Ui.accentSubtle else Ui.background).semantics { if (beside) selected = on }, detail = detail(p), icon = p.icon, iconTint = if (on) Ui.accent else Ui.secondary, chevron = !beside, divider = p != parts.last()) { open(p) }
+                ListRow(p.label, Modifier.then(if (beside) Modifier.clip(Shapes.control) else Modifier).background(if (on) Ui.pressed else Color.Transparent).semantics { if (beside) selected = on }, detail = detail(p), icon = p.icon, iconTint = if (on) Ui.ink else Ui.secondary, chevron = !beside, divider = p != parts.last()) { open(p) }
             }
         }
     }
 }
+
+@Composable
+private fun Group(plain: Boolean, content: @Composable () -> Unit) = if (plain) Column(Modifier.fillMaxWidth()) { content() } else Card { content() }
 
 /** What is left of each AI account, as rings in a row: the first thing in Settings. */
 @Composable
@@ -194,7 +202,7 @@ private fun WhatIsLeft(onOpen: () -> Unit) {
 @Composable
 fun SectionScreen(part: SettingsPart, nav: Nav) {
     if (part == SettingsPart.Home) { HomeOrFirst(nav); return }
-    Column(Modifier.fillMaxSize().background(Ui.canvas)) {
+    Column(Modifier.fillMaxSize().background(LocalGround.current)) {
         SettingsBar(part.label, nav)
         PageBody { SectionBody(part, nav) }
     }

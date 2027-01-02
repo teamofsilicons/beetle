@@ -196,13 +196,13 @@ class FloatingWindowsTest {
         val pressed = mutableListOf<String>()
         show {
             Column(Modifier.fillMaxSize().background(Ui.background)) {
-                ChatsTop(accounts, null, AccountActs(open = { pressed += it.title }, about = {}, add = { pressed += "add" }, settings = { pressed += "menu" }, signOut = { pressed += "out" }), hidden = {}, search = {}, settings = { pressed += "settings" }, new = { pressed += "new" })
+                ChatsTop(accounts, null, AccountActs(open = { pressed += it.title }, about = {}, add = { pressed += "add" }, settings = { pressed += "menu" }, signOut = { pressed += "out" }), hidden = {}, settings = { pressed += "settings" }, new = { pressed += "new" })
                 Box(Modifier.weight(1f))
                 UsageFoot(home) { pressed += "home" }
             }
         }
         picture("chats")
-        for (n in listOf("Dev Carbon. Accounts, settings, sign out", "Hidden chats", "Search", "Settings", "New")) compose.onNodeWithContentDescription(n).whole(n)
+        for (n in listOf("Dev Carbon. Accounts, settings, sign out", "Hidden chats", "Settings", "New")) compose.onNodeWithContentDescription(n).whole(n)
         if (page0.width >= 300) compose.onNodeWithText("Chats").whole("the title")
         // Settings is right before what makes something new.
         val gear = compose.onNodeWithContentDescription("Settings").fetchSemanticsNode().boundsInRoot
@@ -235,7 +235,7 @@ class FloatingWindowsTest {
             AccountHere(dev.copy(id = "c:dev.old", uuid = "9"), "Initech", "Sign in again", state = "ended")
         show {
             Column(Modifier.fillMaxSize().background(Ui.background)) {
-                ChatsTop(all, "Acme", AccountActs(open = { pressed += it.title }, about = {}, add = { pressed += "add" }, settings = {}, signOut = {}, signOutAll = { pressed += "all" }, mute = {}), hidden = null, search = {}, settings = {}, new = {})
+                ChatsTop(all, "Acme", AccountActs(open = { pressed += it.title }, about = {}, add = { pressed += "add" }, settings = {}, signOut = {}, signOutAll = { pressed += "all" }, mute = {}), hidden = null, settings = {}, new = {})
             }
         }
         compose.onNodeWithContentDescription("Dev Carbon. Acme. 3 unread in your other accounts. Accounts, settings, sign out").performClick()

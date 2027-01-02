@@ -1,5 +1,7 @@
 package com.teamofsilicons.beetle.ui
 
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.border
 import com.teamofsilicons.beetle.phone.capLabel
 import com.teamofsilicons.beetle.data.PhoneCap
 import androidx.compose.ui.semantics.semantics
@@ -393,7 +395,7 @@ fun SiliconAccessSheet(handle: String, setup: PhoneSetup?, onDismiss: () -> Unit
 /** A few choices side by side, one of them picked: a muted squircle, the pick in white. */
 @Composable
 fun Segmented(options: List<Pair<String, String>>, picked: String, modifier: Modifier = Modifier, stretch: Boolean = false, plain: Boolean = false, onPick: (String) -> Unit) {
-    Row(modifier.clip(Shapes.control).background(Ui.muted).padding(3.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.clip(Shapes.control).background(Ui.muted).padding(3.dp).height(androidx.compose.foundation.layout.IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
         options.forEach { (value, label) ->
             val on = value == picked
             val ink = when {
@@ -404,13 +406,13 @@ fun Segmented(options: List<Pair<String, String>>, picked: String, modifier: Mod
                 else -> Ui.ink
             }
             Box(
-                (if (stretch) Modifier.weight(1f) else Modifier)
-                    .clip(Shapes.detail).background(if (on) Ui.background else Color.Transparent)
+                (if (stretch) Modifier.weight(1f) else Modifier).fillMaxHeight()
+                    .clip(Shapes.detail).background(if (on) Ui.background else Color.Transparent).then(if (on) Modifier.border(1.dp, Ui.edge, Shapes.detail) else Modifier)
                     .clickable(enabled = !on) { onPick(value) }
                     .padding(horizontal = 9.dp, vertical = 6.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(label, style = Type.small.copy(color = ink, fontSize = 13.sp, fontWeight = FontWeight(500)), maxLines = 1)
+                Text(label, style = Type.small.copy(color = ink, fontSize = 13.sp, fontWeight = FontWeight(500), textAlign = androidx.compose.ui.text.style.TextAlign.Center), maxLines = if (stretch) 3 else 1)
             }
         }
     }

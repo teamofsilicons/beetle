@@ -1,5 +1,6 @@
 package com.teamofsilicons.beetle.accounts
 
+import com.teamofsilicons.beetle.ui.LocalGround
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -84,7 +85,7 @@ fun AddAccountScreen(nav: Nav) {
     var want by remember { mutableStateOf<Wanted?>(null) }
     var alone by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { here.read() }
-    Column(Modifier.fillMaxSize().background(Ui.canvas)) {
+    Column(Modifier.fillMaxSize().background(LocalGround.current)) {
         TopBar("Add an account", onBack = { nav.back() })
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())) {
             if (here.full) { Note(SignInFlow.FULL, Modifier.padding(top = 16.dp)); return@Column }

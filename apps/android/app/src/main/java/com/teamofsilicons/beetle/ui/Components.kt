@@ -124,7 +124,7 @@ fun Button(
 
 /** An icon button, 40 dp, with a soft pressed state: round, or in [shape]. */
 @Composable
-fun IconButton(icon: String, onClick: () -> Unit, modifier: Modifier = Modifier, tint: Color = Ui.ink, fill: Boolean = false, size: Dp = 40.dp, background: Color = Color.Transparent, enabled: Boolean = true, label: String? = null, shape: Shape = Shapes.avatar) {
+fun IconButton(icon: String, onClick: () -> Unit, modifier: Modifier = Modifier, tint: Color = Ui.ink, fill: Boolean = false, size: Dp = 40.dp, glyph: Dp = size * 0.5f, background: Color = Color.Transparent, enabled: Boolean = true, label: String? = null, shape: Shape = Shapes.avatar) {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     Box(
@@ -137,7 +137,7 @@ fun IconButton(icon: String, onClick: () -> Unit, modifier: Modifier = Modifier,
             .graphicsLayer { alpha = if (enabled) 1f else 0.4f },
         contentAlignment = Alignment.Center,
     ) {
-        PhIcon(icon, size = size * 0.5f, tint = tint, fill = fill)
+        PhIcon(icon, size = glyph, tint = tint, fill = fill)
     }
 }
 
@@ -205,8 +205,8 @@ fun TopBar(
     mark: (@Composable () -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
-    Column(Modifier.fillMaxWidth().background(Ui.background).windowInsetsPadding(WindowInsets.statusBars)) {
-        Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    Column(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars)) {
+        Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             if (onBack != null) IconButton(Ph.CaretLeft, onBack, label = "Back") else Spacer(Modifier.width(10.dp))
             Row(
                 Modifier.weight(1f).clip(Shapes.control).then(if (onTitle != null) Modifier.clickable(onClick = onTitle) else Modifier).padding(horizontal = 4.dp, vertical = 4.dp),
@@ -231,7 +231,7 @@ fun TopBar(
 /** A grouped list, as Silicon UI draws settings: a squircle card with hairlines between rows. */
 @Composable
 fun Card(modifier: Modifier = Modifier, padding: PaddingValues = PaddingValues(0.dp), content: @Composable () -> Unit) {
-    Column(modifier.fillMaxWidth().clip(Shapes.container).background(Ui.background).border(1.dp, Ui.border, Shapes.container).padding(padding)) {
+    Column(modifier.fillMaxWidth().clip(Shapes.container).background(Ui.background).border(1.dp, Ui.edge, Shapes.container).padding(padding)) {
         content()
     }
 }
@@ -252,7 +252,7 @@ fun ListRow(
 ) {
     Column(modifier.fillMaxWidth()) {
         Row(
-            Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).heightIn(min = 52.dp).padding(horizontal = 14.dp, vertical = 10.dp),
+            Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (leading != null) { leading(); Spacer(Modifier.width(12.dp)) }
@@ -270,7 +270,7 @@ fun ListRow(
 
 @Composable
 fun SectionLabel(text: String, modifier: Modifier = Modifier) {
-    Text(text, style = Type.small.copy(color = Ui.textMuted), modifier = modifier.padding(start = 4.dp, top = 22.dp, bottom = 8.dp))
+    Text(text, style = Type.small.copy(color = Ui.textMuted), modifier = modifier.padding(start = 4.dp, top = 18.dp, bottom = 6.dp))
 }
 
 /** Silicon UI's switch: a grey track, the accent when on, a white thumb. */
@@ -298,18 +298,22 @@ fun Field(
     actions: KeyboardActions = KeyboardActions.Default,
     shape: Shape = Shapes.control,
 ) {
-    Row(modifier.fillMaxWidth().clip(shape).background(Ui.muted).heightIn(min = 40.dp).padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (icon != null) { PhIcon(icon, size = 18.dp, tint = Ui.textMuted); Spacer(Modifier.width(8.dp)) }
-        Box(Modifier.weight(1f)) {
-            if (value.isEmpty()) Text(placeholder, style = Type.body.copy(color = Ui.faint), maxLines = 1)
-            BasicTextField(
-                value = value, onValueChange = onChange, singleLine = singleLine,
-                textStyle = Type.body, cursorBrush = SolidColor(Ui.accent),
-                keyboardOptions = keyboard, keyboardActions = actions,
-                modifier = Modifier.fillMaxWidth().semantics { contentDescription = placeholder },
-            )
-        }
-    }
+    // All of it is the field: wherever it is pressed, one writes in it.
+    BasicTextField(
+        value = value, onValueChange = onChange, singleLine = singleLine,
+        textStyle = Type.body, cursorBrush = SolidColor(Ui.accent),
+        keyboardOptions = keyboard, keyboardActions = actions,
+        modifier = modifier.fillMaxWidth().semantics { contentDescription = placeholder },
+        decorationBox = { words ->
+            Row(Modifier.fillMaxWidth().clip(shape).background(Ui.muted).heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (icon != null) { PhIcon(icon, size = 18.dp, tint = Ui.textMuted); Spacer(Modifier.width(8.dp)) }
+                Box(Modifier.weight(1f)) {
+                    if (value.isEmpty()) Text(placeholder, style = Type.body.copy(color = Ui.textMuted), maxLines = 1)
+                    words()
+                }
+            }
+        },
+    )
 }
 
 /** A pill of colour that says how something is: good, warn, bad or plain. */

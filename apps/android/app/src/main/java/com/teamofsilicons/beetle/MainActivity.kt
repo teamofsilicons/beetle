@@ -44,6 +44,10 @@ import com.teamofsilicons.beetle.org.Opens
 import com.teamofsilicons.beetle.org.OrgWelcomeScreen
 import com.teamofsilicons.beetle.org.Then
 import com.teamofsilicons.beetle.org.YourOrgsScreen
+import com.teamofsilicons.beetle.ui.Beside
+import com.teamofsilicons.beetle.ui.LocalBeside
+import com.teamofsilicons.beetle.ui.LocalGround
+import com.teamofsilicons.beetle.ui.paper
 import com.teamofsilicons.beetle.ui.LocalPage
 import com.teamofsilicons.beetle.ui.LocalShared
 import kotlin.coroutines.cancellation.CancellationException
@@ -484,7 +488,7 @@ private fun Counted() {
 
 /** Beside the chats while none is open: what to begin with, when there are none. */
 @Composable
-private fun BesideChats(nav: Nav) = Box(Modifier.fillMaxSize().background(Ui.canvas), contentAlignment = Alignment.Center) {
+private fun BesideChats(nav: Nav) = Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
     val rail by Beetle.repo.rail.collectAsState()
     val (waits, day) = com.teamofsilicons.beetle.today.onPage()
     if (rail.loaded && rail.items.isEmpty()) com.teamofsilicons.beetle.org.FirstThing(nav, rail.dm, Modifier.widthIn(max = 420.dp), day)
@@ -566,16 +570,17 @@ private fun Account(root: RootModel, m: Pages) {
     val wide = across >= 640 && !choosing
     SharedTransitionLayout {
         CompositionLocalProvider(LocalShared provides this, LocalPhoneSetup provides m.setup) {
-            androidx.compose.foundation.layout.Row(Modifier.fillMaxSize().background(Ui.background)) {
+            val beside = remember { Beside() }
+            androidx.compose.foundation.layout.Row(Modifier.fillMaxSize().background(if (wide) Ui.canvas else Ui.background)) {
             if (wide) {
                 Box(Modifier.width(if (across >= 900) 360.dp else 288.dp)) {
-                    // Settings takes the chats' place while it is open: its sections stay beside the one that shows.
-                    if (nav.stack.getOrNull(1) == Screen.Settings) SettingsScreen(nav, beside = true) else ChatsScreen(nav, beside = true)
+                    // Settings takes the chats' place while it is open, also over a chat: its sections stay beside the one that shows.
+                    if (nav.stack.indexOf(Screen.Settings) > nav.stack.indexOfLast { it is Screen.Chat }) SettingsScreen(nav, beside = true) else ChatsScreen(nav, beside = true)
                 }
-                Box(Modifier.fillMaxHeight().width(1.dp).background(Ui.borderSubtle))
             }
+            CompositionLocalProvider(LocalGround provides if (wide) Ui.background else Ui.canvas, LocalBeside provides beside.takeIf { across >= 1100 && wide }) {
             transition.AnimatedContent(
-                modifier = Modifier.weight(1f).clipToBounds(),
+                modifier = Modifier.weight(1f).then(if (wide) Modifier.paper(last = beside.opener == null) else Modifier.clipToBounds()),
                 transitionSpec = {
                     val from = nav.stack.indexOf(initialState)
                     val to = nav.stack.indexOf(targetState)
@@ -631,6 +636,9 @@ private fun Account(root: RootModel, m: Pages) {
                         is Screen.OrgSeen -> com.teamofsilicons.beetle.org.SeenScreen(screen.uuid, nav)
                     }
                 }
+            }
+            // A document lies beside the chat, as a second sheet.
+            beside.opener?.let { com.teamofsilicons.beetle.open.OpenBeside(it, Modifier.weight(1f).paper()) }
             }
             }
         }

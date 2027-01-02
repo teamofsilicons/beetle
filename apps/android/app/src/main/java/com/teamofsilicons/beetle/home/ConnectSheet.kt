@@ -211,7 +211,7 @@ private fun Refused(s: ConnectSteps) { s.refused?.let { Text(it, style = Type.sm
 @Composable
 fun Typed(value: String, onChange: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier, secret: Boolean = false, name: String = placeholder, onGo: () -> Unit = {}) {
     Box(modifier.fillMaxWidth().clip(Shapes.control).background(Ui.muted).heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 13.dp), contentAlignment = Alignment.CenterStart) {
-        if (value.isEmpty()) Text(placeholder, style = Type.body.copy(color = Ui.faint), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (value.isEmpty()) Text(placeholder, style = Type.body.copy(color = Ui.textMuted), maxLines = 1, overflow = TextOverflow.Ellipsis)
         BasicTextField(
             value, onChange, singleLine = true, textStyle = Type.mono, cursorBrush = SolidColor(Ui.accent),
             visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,

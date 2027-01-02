@@ -168,9 +168,9 @@ fun InvitesPart(nav: Nav) {
                         page.read()
                     }
                     FaceRow({ Avatar(a.who.who, size = 38.dp) }, a.who.title, listOfNotNull("wants to be ${a.handle}.${org.orgId}", a.teams.takeIf { it.isNotEmpty() }?.let { listed(it) }, a.note.takeIf { it.isNotBlank() }?.let { "“$it”" }).joinToString(" · "), divider = false)
-                    Row(Modifier.fillMaxWidth().padding(start = 64.dp, end = 14.dp, bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Act("Say no", Modifier.weight(1f).semantics { contentDescription = "Say no to ${a.who.title}" }, run = answer(false))
-                        Act("Let in", Modifier.weight(1f).semantics { contentDescription = "Let in ${a.who.title}" }, look = Look.Primary, run = answer(true))
+                    androidx.compose.foundation.layout.FlowRow(Modifier.fillMaxWidth().padding(start = 64.dp, end = 14.dp, bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Act("Say no", (if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f) Modifier.fillMaxWidth() else Modifier.weight(1f)).semantics { contentDescription = "Say no to ${a.who.title}" }, run = answer(false))
+                        Act("Let in", (if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f) Modifier.fillMaxWidth() else Modifier.weight(1f)).semantics { contentDescription = "Let in ${a.who.title}" }, look = Look.Primary, run = answer(true))
                     }
                 }
             }

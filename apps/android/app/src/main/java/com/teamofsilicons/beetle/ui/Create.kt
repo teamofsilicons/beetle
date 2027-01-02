@@ -623,7 +623,7 @@ private fun FirstSteps(at: Int) {
 fun HomeFirstScreen(nav: Nav, title: String) {
     val me = Beetle.repo.me.collectAsState().value ?: return
     val org = me.org
-    Column(Modifier.fillMaxSize().background(Ui.canvas)) {
+    Column(Modifier.fillMaxSize().background(LocalGround.current)) {
         TopBar(title, onBack = { nav.back() })
         if (!me.can.configure) {
             Empty(Ph.HouseSimple, "${org?.title}’s Home isn’t ready", "Ask an owner or admin.", Modifier.padding(top = 40.dp)) { Button("Back", { nav.back() }, look = Look.Secondary) }
@@ -783,7 +783,7 @@ internal fun Input(value: String, onChange: (String) -> Unit, placeholder: Strin
     Row(Modifier.fillMaxWidth().clip(Shapes.control).background(Ui.muted).heightIn(min = if (lines > 1) (22 * lines + 22).dp else 44.dp).padding(horizontal = 12.dp, vertical = 11.dp), verticalAlignment = if (lines > 1) Alignment.Top else Alignment.CenterVertically) {
         if (prefix != null) Text(prefix, style = Type.body.copy(color = Ui.textMuted))
         Box(Modifier.weight(1f)) {
-            if (value.isEmpty()) Text(placeholder, style = Type.body.copy(color = Ui.faint), maxLines = lines, overflow = TextOverflow.Ellipsis)
+            if (value.isEmpty()) Text(placeholder, style = Type.body.copy(color = Ui.textMuted), maxLines = lines, overflow = TextOverflow.Ellipsis)
             BasicTextField(
                 value = value, onValueChange = onChange, singleLine = lines == 1, maxLines = if (lines == 1) 1 else 8,
                 textStyle = Type.body, cursorBrush = SolidColor(Ui.accent), keyboardOptions = keyboard, keyboardActions = actions,

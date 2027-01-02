@@ -1,5 +1,6 @@
 package com.teamofsilicons.beetle.org
 
+import com.teamofsilicons.beetle.ui.LocalGround
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
@@ -281,7 +282,7 @@ fun SeenScreen(uuid: String, nav: Nav) {
     val log = book.log(query)
     val still = book.members.value?.members?.firstOrNull { it.uuid == uuid }
     val one = seen.value?.people?.firstOrNull { it.uuid == uuid }
-    Column(Modifier.fillMaxSize().background(Ui.canvas)) {
+    Column(Modifier.fillMaxSize().background(LocalGround.current)) {
         TopBar(still?.title ?: one?.title ?: if (seen.value != null) "Somebody" else "", onBack = { nav.back() })
         PageBody {
             if (org == null) return@PageBody

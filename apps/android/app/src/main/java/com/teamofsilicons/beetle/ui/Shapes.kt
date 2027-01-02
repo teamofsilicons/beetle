@@ -92,7 +92,7 @@ object Shapes {
     /** As round as a squircle gets: pictures of who it is, badges, chips, tags and pills (the web's `--radius-full`). */
     val avatar = SquircleShape(999.dp)
     /** A sheet that comes up from the bottom: only its top corners are round. */
-    val sheet = SquircleShape(Ui.rOverlay * 1.5f, Ui.rOverlay * 1.5f, 0.dp, 0.dp)
+    val sheet = SquircleShape(Ui.rContainer, Ui.rContainer, 0.dp, 0.dp)
 }
 
 /**

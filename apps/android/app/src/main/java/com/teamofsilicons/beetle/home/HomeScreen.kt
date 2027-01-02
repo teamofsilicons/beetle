@@ -1,5 +1,6 @@
 package com.teamofsilicons.beetle.home
 
+import com.teamofsilicons.beetle.ui.LocalGround
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -187,7 +188,7 @@ fun HomeScreen(nav: Nav, first: HomeFirst? = null) {
         }
     }
 
-    Column(Modifier.fillMaxSize().background(Ui.canvas)) {
+    Column(Modifier.fillMaxSize().background(LocalGround.current)) {
         if (first == null) SettingsBar(org?.let { "${it.title}’s Home" } ?: "Home", nav)
         PullToRefreshBox(refreshing, { refreshing = true; scope.launch { load(refresh = true); refreshing = false } }, Modifier.weight(1f)) {
             PageBody {

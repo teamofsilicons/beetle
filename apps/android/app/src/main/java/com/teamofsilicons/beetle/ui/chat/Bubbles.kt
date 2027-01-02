@@ -272,7 +272,7 @@ internal fun BubbleStack(
         if (e.forwarded != null) Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             PhIcon(Ph.ArrowBendUpRight, size = 12.dp, tint = Ui.faint)
             Spacer(Modifier.width(4.dp))
-            Text("Forwarded", style = Type.tiny.copy(fontSize = 11.5.sp, color = Ui.faint))
+            Text("Forwarded", style = Type.tiny.copy(fontSize = 11.5.sp, color = Ui.textMuted))
         }
         e.reply?.let { Quote(it.from.label, it.text, it.gone, mine) }
         e.attachments.forEach { a -> AttachmentView(a, mine, onLong, onOpen) }

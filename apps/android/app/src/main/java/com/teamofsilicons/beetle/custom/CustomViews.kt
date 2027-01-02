@@ -516,7 +516,7 @@ private fun Input(p: Bit, host: PanelHost, modifier: Modifier) {
             val box = Modifier.weight(1f).clip(Shapes.control).background(Ui.muted).heightIn(min = 44.dp)
             if (kind == "date" || kind == "time") DatePart(text, kind, p.str("placeholder"), box) { text = it; keep() }
             else Box(box.padding(horizontal = 12.dp, vertical = 11.dp), contentAlignment = Alignment.CenterStart) {
-                if (text.isEmpty()) Text(p.str("placeholder").orEmpty(), style = Type.body.copy(color = Ui.faint))
+                if (text.isEmpty()) Text(p.str("placeholder").orEmpty(), style = Type.body.copy(color = Ui.textMuted))
                 BasicTextField(
                     value = text, onValueChange = { text = it.take(2000) }, textStyle = Type.body, cursorBrush = SolidColor(host.accent), singleLine = lines == 1, minLines = lines, maxLines = if (lines == 1) 1 else maxOf(lines, 8),
                     keyboardOptions = KeyboardOptions(
@@ -604,7 +604,7 @@ private fun ListPart(p: Bit, host: PanelHost, modifier: Modifier) {
                 PhIcon(Ph.Plus, size = 20.dp, tint = Ui.textMuted)
                 Spacer(Modifier.width(12.dp))
                 Box(Modifier.weight(1f)) {
-                    if (text.isEmpty()) Text(words, style = Type.body.copy(color = Ui.faint))
+                    if (text.isEmpty()) Text(words, style = Type.body.copy(color = Ui.textMuted))
                     BasicTextField(
                         value = text, onValueChange = { text = it.take(300) }, textStyle = Type.body, cursorBrush = SolidColor(host.accent), singleLine = true,
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { add() }),

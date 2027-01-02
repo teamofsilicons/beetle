@@ -243,7 +243,7 @@ fun ColumnScope.SiliconSettings(handle: String, spec: SiliconSpec, nav: Nav, too
 private fun TextBox(value: String, onChange: (String) -> Unit, placeholder: String, lines: Int = 1, mono: Boolean = false) {
     val style = if (mono) Type.body.copy(fontFamily = FontFamily.Monospace) else Type.body
     Box(Modifier.fillMaxWidth().clip(Shapes.control).background(Ui.muted).heightIn(min = if (lines > 1) (22 * lines + 22).dp else 44.dp).padding(horizontal = 12.dp, vertical = 11.dp)) {
-        if (value.isEmpty()) Text(placeholder, style = style.copy(color = Ui.faint), maxLines = lines, overflow = TextOverflow.Ellipsis)
+        if (value.isEmpty()) Text(placeholder, style = style.copy(color = Ui.textMuted), maxLines = lines, overflow = TextOverflow.Ellipsis)
         BasicTextField(value, onChange, singleLine = lines == 1, maxLines = if (lines == 1) 1 else 8, textStyle = style, cursorBrush = SolidColor(Ui.accent), modifier = Modifier.fillMaxWidth())
     }
 }
@@ -396,7 +396,7 @@ fun MindsScreen(handle: String, nav: Nav) {
         else save(isi, model, options)
     }
 
-    Column(Modifier.fillMaxSize().background(Ui.canvas)) {
+    Column(Modifier.fillMaxSize().background(LocalGround.current)) {
         TopBar("Models", onBack = { nav.back() }, subtitle = spec?.name)
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp).navigationBarsPadding()) {
             val s = spec
@@ -519,7 +519,7 @@ fun SiliconAppsScreen(handle: String, nav: Nav) {
         )
     }
 
-    Column(Modifier.fillMaxSize().background(Ui.canvas)) {
+    Column(Modifier.fillMaxSize().background(LocalGround.current)) {
         TopBar("Apps", onBack = { nav.back() }, subtitle = spec?.name)
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp).navigationBarsPadding()) {
             Spacer(Modifier.height(14.dp))
@@ -589,7 +589,7 @@ fun FactsScreen(handle: String, nav: Nav) {
         }
     }
 
-    Column(Modifier.fillMaxSize().background(Ui.canvas)) {
+    Column(Modifier.fillMaxSize().background(LocalGround.current)) {
         TopBar("Info", onBack = { nav.back() }, subtitle = spec?.name)
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp).navigationBarsPadding()) {
             val s = spec
@@ -680,7 +680,7 @@ fun LogsScreen(handle: String, nav: Nav) {
     var open by androidx.compose.runtime.saveable.rememberSaveable(handle) { mutableStateOf(org == null) }
     if (open) { LogLines(handle, nav); return }
     val name = Beetle.repo.item("s:$handle")?.title?.ifBlank { null } ?: handle
-    Column(Modifier.fillMaxSize().background(Ui.canvas)) {
+    Column(Modifier.fillMaxSize().background(LocalGround.current)) {
         TopBar("Logs", onBack = { nav.back() })
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Text("What people wrote to $name can be in here. That you opened it is noted in ${org?.title ?: "the organization"}’s activity.", style = Type.body)
@@ -821,7 +821,7 @@ private fun LogLines(handle: String, nav: Nav) {
                         when (r) {
                             is LogRow.Day -> DisableSelection { Text(r.words, style = Type.tiny.copy(color = Ui.textMuted, fontWeight = FontWeight(600)), modifier = Modifier.fillMaxWidth().padding(start = 10.dp, top = 12.dp, bottom = 4.dp)) }
                             is LogRow.Line -> Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 1.dp)) {
-                                DisableSelection { Text(LogBook.timeWords(r.x.at), style = LOG.copy(color = Ui.faint), modifier = Modifier.width(60.dp)) }
+                                DisableSelection { Text(LogBook.timeWords(r.x.at), style = LOG.copy(color = Ui.textMuted), modifier = Modifier.width(60.dp)) }
                                 Text(
                                     r.x.line,
                                     style = LOG.copy(color = when (LogBook.tone(r.x.level)) { "error" -> Ui.danger; "warning" -> Ui.warning; "quiet" -> Ui.textMuted; else -> Ui.ink }),

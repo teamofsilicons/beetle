@@ -145,7 +145,7 @@ fun GroupScreen(key: String, nav: Nav) {
     fun jump(id: String) { up = null; JumpTo.at = key to id; nav.go(Screen.Chat(key)) }
     val info = g.info
 
-    Column(Modifier.fillMaxSize().background(Ui.canvas)) {
+    Column(Modifier.fillMaxSize().background(LocalGround.current)) {
         TopBar("Group", onBack = { nav.back() })
         Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
             if (info == null) {
@@ -506,7 +506,7 @@ private fun GroupWords(value: String, name: String, style: TextStyle, most: Int,
         }
         LaunchedEffect(Unit) { focus.requestFocus() }
         Box(Modifier.fillMaxWidth().clip(Shapes.control).background(Ui.muted).padding(horizontal = 12.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
-            if (text.text.isEmpty()) Text(hint.ifEmpty { name }, style = middle.copy(color = Ui.faint))
+            if (text.text.isEmpty()) Text(hint.ifEmpty { name }, style = middle.copy(color = Ui.textMuted))
             BasicTextField(
                 text, { t -> text = if (t.text.length > most) t.copy(text = t.text.take(most)) else t }, singleLine = !long, maxLines = if (long) 8 else 1,
                 textStyle = middle.copy(color = Ui.ink), cursorBrush = SolidColor(Ui.accent),

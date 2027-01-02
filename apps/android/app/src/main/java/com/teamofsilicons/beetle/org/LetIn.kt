@@ -1,5 +1,6 @@
 package com.teamofsilicons.beetle.org
 
+import com.teamofsilicons.beetle.ui.LocalGround
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
@@ -194,9 +195,9 @@ fun AskedCard(handle: String, name: String, asked: List<AskedHere>, about: (Aske
             then(got)
         }
         FaceRow({ Avatar(a.who.who, size = 38.dp) }, a.who.title, listOfNotNull(about(a), a.note.takeIf { it.isNotBlank() }?.let { "“$it”" }).joinToString(" · "), divider = false)
-        Row(Modifier.fillMaxWidth().padding(start = 64.dp, end = 14.dp, bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Act("Say no", Modifier.weight(1f).semantics { contentDescription = "Say no to ${a.who.title}" }, run = answer(false))
-            Act("Let in", Modifier.weight(1f).semantics { contentDescription = "Let in ${a.who.title}" }, look = Look.Primary, run = answer(true))
+        androidx.compose.foundation.layout.FlowRow(Modifier.fillMaxWidth().padding(start = 64.dp, end = 14.dp, bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Act("Say no", (if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f) Modifier.fillMaxWidth() else Modifier.weight(1f)).semantics { contentDescription = "Say no to ${a.who.title}" }, run = answer(false))
+            Act("Let in", (if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f) Modifier.fillMaxWidth() else Modifier.weight(1f)).semantics { contentDescription = "Let in ${a.who.title}" }, look = Look.Primary, run = answer(true))
         }
     }
 }
@@ -210,7 +211,7 @@ fun LetInScreen(handle: String, nav: Nav) {
     val page = Orgs.book.share(handle)
     val name = spec?.name ?: Beetle.repo.item("s:$handle")?.title ?: handle
     var out by remember { mutableStateOf<Guest?>(null) }
-    Column(Modifier.fillMaxSize().background(Ui.canvas)) {
+    Column(Modifier.fillMaxSize().background(LocalGround.current)) {
         TopBar("Let people in to $name", onBack = { nav.back() })
         PageBody {
             if (org == null) return@PageBody

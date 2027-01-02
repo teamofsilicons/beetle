@@ -5,6 +5,8 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -326,7 +328,8 @@ fun ChatsScreen(nav: Nav, beside: Boolean = false) {
     val pins = remember(rail.items) { rail.items.takeWhile { it.pin != null }.map { it.key } }
     val drag = remember(pins, filter) { PinDrag() }
     var reordering by remember(pins.size > 1) { mutableStateOf(false) }
-    fun closeSearch() { filter = ""; searching = false }
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    fun closeSearch() { if (searching) focus.clearFocus(); filter = ""; searching = false }
     BackHandler(searching || reordering) { closeSearch(); reordering = false }
     fun move(key: String, target: String) { repo.pin(key, true, target) }
     // (Before there is a Home nothing is left of anything: the page says what to begin with.)
@@ -358,23 +361,26 @@ fun ChatsScreen(nav: Nav, beside: Boolean = false) {
     }
     LaunchedEffect(day.shown > 0 || day.row != null) { if (day.shown > 0 || day.row != null) hello = null }
 
-    Column(Modifier.fillMaxSize().background(Ui.background)) {
+    Column(Modifier.fillMaxSize().background(Ui.canvas)) {
         Box {
         look?.pictures?.garland?.let { Garland(it, comes = opening != null && !still, Modifier.windowInsetsPadding(WindowInsets.statusBars)) }
-        Column(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).padding(top = 8.dp)) {
-            if (searching) Row(Modifier.padding(start = 18.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                val focus = remember { FocusRequester() }
-                Field(filter, { filter = it }, "Search chats", modifier = Modifier.weight(1f).focusRequester(focus), icon = Ph.MagnifyingGlass)
-                IconButton(Ph.X, ::closeSearch, label = "Close search")
-                LaunchedEffect(Unit) { focus.requestFocus() }
-            } else if (reordering) Row(Modifier.padding(start = 18.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).padding(top = 2.dp)) {
+            if (reordering) Row(Modifier.padding(start = 18.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Reorder pins", style = Type.title, modifier = Modifier.weight(1f))
                 Button("Done", { reordering = false }, look = Look.Ghost)
             } else ChatsTop(
-                rows, me?.org?.title, acts, hidden = { hidden = true }.takeIf { rail.hidden.isNotEmpty() }, search = { com.teamofsilicons.beetle.count.Count.control("list.search"); searching = true },
+                rows, me?.org?.title, acts, hidden = { hidden = true }.takeIf { rail.hidden.isNotEmpty() },
                 settings = { com.teamofsilicons.beetle.count.Count.control("settings.open"); nav.go(Screen.Settings) }, new = { com.teamofsilicons.beetle.count.Count.control("list.new"); creating = true }.takeIf { rail.dm || me?.makes == true || me?.asks == true },
                 hello = hello,
             )
+            // Always there: pressed, one writes right in it.
+            if (!reordering) Row(Modifier.padding(start = 8.dp, end = if (searching) 0.dp else 8.dp, top = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                Field(filter, { filter = it }, "Search", Modifier.weight(1f).onFocusChanged { f ->
+                    if (f.isFocused && !searching) { com.teamofsilicons.beetle.count.Count.control("list.search"); searching = true }
+                    else if (!f.isFocused && filter.isEmpty()) searching = false
+                }, icon = Ph.MagnifyingGlass)
+                if (searching) IconButton(Ph.X, ::closeSearch, size = 48.dp, glyph = 20.dp, label = "Close search")
+            }
         }
         if (opening != null && !still) Bits(opening, Modifier.windowInsetsPadding(WindowInsets.statusBars))
         }
@@ -413,14 +419,17 @@ fun ChatsScreen(nav: Nav, beside: Boolean = false) {
                 items(if (reordering) shown.take(pins.size) else shown, key = { it.key }) { item ->
                     val key = item.key
                     val dragging = drag.key == key
+                    val open = beside && nav.stack.getOrNull(1) == Screen.Chat(key)
                     Row(
                         Modifier.fillMaxWidth().zIndex(if (dragging) 1f else 0f)
                             .then(if (dragging) Modifier.graphicsLayer { translationY = drag.distance; alpha = 0.8f } else Modifier)
-                            .background(if (dragging || drag.target == key || (beside && nav.stack.getOrNull(1) == Screen.Chat(key))) Ui.accentSubtle else Color.Transparent),
+                            .padding(horizontal = 8.dp).clip(Shapes.control)
+                            .background(if (dragging || drag.target == key) Ui.accentSubtle else if (open) Ui.pressed else Color.Transparent)
+                            .semantics { if (beside) selected = open },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Box(Modifier.weight(1f).then(if (nav.closed == key) Modifier.focusRequester(closed) else Modifier)) {
-                            ChatRow(item, onLong = { Feel.tick(context); held = key }) {
+                            ChatRow(item, small = beside, ground = if (open) Ui.pressed else Ui.canvas, onLong = { Feel.tick(context); held = key }) {
                                 // Beside an open chat, another one takes its place.
                                 if (reordering) held = key else if (beside && !item.unfinished) nav.openChat(key) else nav.openSilicon(key, item.unfinished)
                             }
@@ -543,27 +552,27 @@ private fun stateTone(state: String?): Color? = when (state) {
 
 /** On a silicon's face: whether it runs, and blue while it is at work, whoever it is for. Drawn again by itself, not with its row. */
 @Composable
-private fun StateDot(item: RailItem, modifier: Modifier) {
+private fun StateDot(item: RailItem, modifier: Modifier, ground: Color = Ui.canvas) {
     val doing = doingOf(item.handle, item.state)
     val tone = stateTone(item.state) ?: return
-    Box(modifier.size(14.dp).clip(CircleShape).background(Ui.background).padding(2.5.dp).then(if (doing != null) Modifier.semantics { contentDescription = doing.say } else Modifier)) {
+    Box(modifier.size(14.dp).clip(CircleShape).background(ground).padding(2.5.dp).then(if (doing != null) Modifier.semantics { contentDescription = doing.say } else Modifier)) {
         if (doing != null) WorkDot(Modifier.fillMaxSize()) else Box(Modifier.fillMaxSize().clip(CircleShape).background(tone))
     }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun ChatRow(item: RailItem, onLong: (() -> Unit)? = null, onClick: () -> Unit) {
+fun ChatRow(item: RailItem, small: Boolean = false, ground: Color = LocalGround.current, onLong: (() -> Unit)? = null, onClick: () -> Unit) {
     val pending by Beetle.drafts.pending.collectAsState()
     val draft = item.draftText(pending)
     val going = if (item.isGroup) Beetle.calls.open.collectAsState().value.any { it.key == item.key } else false
     Row(
-        Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClickLabel = if (onLong != null) "More" else null, onLongClick = onLong).padding(horizontal = 14.dp, vertical = 9.dp),
+        Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClickLabel = if (onLong != null) "More" else null, onLongClick = onLong).heightIn(min = 50.dp).padding(horizontal = 8.dp, vertical = if (small) 6.dp else 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box {
-            Avatar(item.who, size = 48.dp, group = item.isGroup, modifier = Modifier.sharedFace(item.key))
-            if (item.isSilicon) StateDot(item, Modifier.align(Alignment.BottomEnd))
+            Avatar(item.who, size = if (small) 36.dp else 44.dp, group = item.isGroup, modifier = Modifier.sharedFace(item.key))
+            if (item.isSilicon) StateDot(item, Modifier.align(Alignment.BottomEnd), ground)
         }
         Spacer(Modifier.width(12.dp))
         val loud = item.unread > 0 && !item.muted && !item.blocked
@@ -576,7 +585,7 @@ fun ChatRow(item: RailItem, onLong: (() -> Unit)? = null, onClick: () -> Unit) {
                     if (item.muted) PhIcon(Ph.BellSlash, size = 13.dp, tint = Ui.faint, modifier = Modifier.padding(start = 5.dp).semantics { contentDescription = "Muted" })
                 }
                 item.last?.at?.let { at ->
-                    Text(When.short(at), style = Type.tiny.copy(fontSize = 12.sp, color = if (loud) Ui.accent else Ui.textMuted), maxLines = 1)
+                    Text(When.short(at), style = Type.tiny.copy(fontSize = 12.sp, color = if (ground == Ui.pressed) Ui.secondary else if (loud) Ui.accent else Ui.textMuted), maxLines = 1)
                 }
             }
             val last = item.last
@@ -599,7 +608,7 @@ fun ChatRow(item: RailItem, onLong: (() -> Unit)? = null, onClick: () -> Unit) {
                     }
                     Row(Modifier.weight(1f)) {
                         if (draft == null && last?.call != null) PhIcon(Ph.PhoneX, size = 14.dp, tint = Ui.coral.ink, modifier = Modifier.padding(top = 2.dp, end = 5.dp))
-                        Text(preview, style = Type.small.copy(color = if (loud) Ui.ink else Ui.textMuted), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(preview, style = Type.small.copy(color = if (loud) Ui.ink else if (ground == Ui.pressed) Ui.secondary else Ui.textMuted), maxLines = if (small) 1 else 2, overflow = TextOverflow.Ellipsis)
                     }
                     if (item.blocked) Unit
                     else if (item.unread > 0) UnreadCount(item.unread, item.muted)

@@ -136,7 +136,7 @@ private fun ColumnScope.EmojiPane(onPick: (String, String?) -> Unit) {
         PhIcon(Ph.MagnifyingGlass, size = 16.dp, tint = Ui.faint)
         Spacer(Modifier.width(8.dp))
         Box(Modifier.weight(1f)) {
-            if (q.isEmpty()) Text("Search emoji", style = Type.body.copy(color = Ui.faint))
+            if (q.isEmpty()) Text("Search emoji", style = Type.body.copy(color = Ui.textMuted))
             BasicTextField(q, { q = it.take(40) }, singleLine = true, textStyle = Type.body, cursorBrush = SolidColor(Ui.accent), keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), modifier = Modifier.fillMaxWidth())
         }
     }

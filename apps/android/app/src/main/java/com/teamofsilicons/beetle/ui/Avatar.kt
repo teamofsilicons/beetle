@@ -323,7 +323,7 @@ fun Avatar(who: Who, size: Dp = 40.dp, group: Boolean = false, modifier: Modifie
             else -> {
                 val tone = toneOf(who.uuid ?: who.id.ifBlank { who.name })
                 Box(Modifier.fillMaxSize().background(tone.tint), contentAlignment = Alignment.Center) {
-                    Text(initials(who.name.ifBlank { who.id }), style = Type.label.copy(color = tone.ink, fontWeight = FontWeight(500), fontSize = (size.value * 0.36f).sp))
+                    Text(initials(who.name.ifBlank { who.id }), style = Type.label.copy(color = tone.ink, fontWeight = FontWeight(500), fontSize = with(androidx.compose.ui.platform.LocalDensity.current) { (size * 0.36f).toSp() }))
                 }
             }
         }

@@ -56,10 +56,10 @@ import kotlinx.coroutines.launch
  * makes something new. What is null has nothing to do here.
  */
 @Composable
-fun ChatsTop(accounts: List<AccountHere>, place: String?, menu: AccountActs, hidden: (() -> Unit)?, search: () -> Unit, settings: () -> Unit, new: (() -> Unit)?, hello: String? = null) = BoxWithConstraints(Modifier.fillMaxWidth().padding(start = 10.dp, end = 8.dp)) {
+fun ChatsTop(accounts: List<AccountHere>, place: String?, menu: AccountActs, hidden: (() -> Unit)?, settings: () -> Unit, new: (() -> Unit)?, hello: String? = null) = BoxWithConstraints(Modifier.fillMaxWidth().padding(start = 10.dp, end = 8.dp)) {
     // In a strip of a screen the word goes, and the buttons stay.
     val narrow = maxWidth < 280.dp
-    val each = if (narrow) 36.dp else 40.dp
+    val each = if (narrow) 40.dp else 48.dp
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         AccountButton(accounts, menu)
         // (Smaller before it is cut: large words.)
@@ -68,10 +68,9 @@ fun ChatsTop(accounts: List<AccountHere>, place: String?, menu: AccountActs, hid
         else Crossfade(hello?.takeIf { place == null } ?: place ?: "Chats", Modifier.weight(1f).padding(start = 8.dp), label = "title") { words ->
             Text(words, style = Type.display, modifier = if (words == hello) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier, maxLines = 1, autoSize = TextAutoSize.StepBased(minFontSize = 12.sp, maxFontSize = Type.display.fontSize))
         }
-        if (hidden != null) IconButton(Ph.EyeSlash, hidden, size = each, label = "Hidden chats")
-        IconButton(Ph.MagnifyingGlass, search, size = each, label = "Search")
-        IconButton(Ph.GearSix, settings, size = each, label = "Settings")
-        if (new != null) IconButton(Ph.Plus, new, size = each, label = "New")
+        if (hidden != null) IconButton(Ph.EyeSlash, hidden, size = each, glyph = 21.dp, label = "Hidden chats")
+        IconButton(Ph.GearSix, settings, size = each, glyph = 21.dp, label = "Settings")
+        if (new != null) IconButton(Ph.Plus, new, size = each, glyph = 21.dp, label = "New")
     }
 }
 
@@ -80,8 +79,7 @@ fun ChatsTop(accounts: List<AccountHere>, place: String?, menu: AccountActs, hid
 fun UsageFoot(home: HomeView?, onOpen: () -> Unit) {
     val on = home?.providers.orEmpty().flatMap { p -> p.accounts.filter { it.connected }.map { p to it } }
     val words = HomeWords.short(home)
-    Column(Modifier.fillMaxWidth().background(Ui.background)) {
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Ui.borderSubtle))
+    Column(Modifier.fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth().clickable(onClick = onOpen).navigationBarsPadding().heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 9.dp).clearAndSetSemantics {
                 contentDescription = (listOfNotNull("Home", words) + on.map { it.second.usageWords }).joinToString(". ")

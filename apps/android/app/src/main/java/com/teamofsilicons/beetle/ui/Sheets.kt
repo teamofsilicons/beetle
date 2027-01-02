@@ -78,7 +78,7 @@ private fun OneSheet(onDismiss: () -> Unit, title: String?, own: Boolean, conten
         shape = Shapes.sheet,
         containerColor = Ui.background,
         scrimColor = Ui.scrim,
-        dragHandle = { Box(Modifier.padding(top = 8.dp, bottom = 6.dp).size(36.dp, 4.dp).clip(CircleShape).background(Ui.border)) },
+        dragHandle = { SheetHandle() },
     ) { SheetRoom(title, own, content) }
 }
 

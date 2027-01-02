@@ -128,7 +128,7 @@ fun PromptsScreen(handle: String, nav: Nav) {
         LiveMinds(handle) { Beetle.scope.launch { runCatching { Beetle.api.get("/api/silicons/${Api.enc(handle)}").decode<SiliconSpec>() }.getOrNull()?.let(::keepSilicon) } }
     }
     LaunchedEffect(handle) { store.load() }
-    Column(Modifier.fillMaxSize().background(Ui.canvas).imePadding()) {
+    Column(Modifier.fillMaxSize().background(LocalGround.current).imePadding()) {
         TopBar("Prompts and DNA", onBack = { nav.back() }, subtitle = kept?.name)
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp).navigationBarsPadding()) {
             val v = store.view
@@ -329,7 +329,7 @@ private fun InlinePart(p: Part, locked: Boolean, onSave: (String) -> Unit) {
 private fun TextArea(value: String, onChange: (String) -> Unit, label: String, placeholder: String, locked: Boolean, min: Int, max: Int, mono: Boolean = false) {
     val style = if (mono) Type.mono else Type.body
     Box(Modifier.fillMaxWidth().clip(Shapes.control).background(Ui.muted).heightIn(min = min.dp, max = max.dp).padding(horizontal = 12.dp, vertical = 11.dp)) {
-        if (value.isEmpty() && placeholder.isNotEmpty()) Text(placeholder, style = style.copy(color = Ui.faint))
+        if (value.isEmpty() && placeholder.isNotEmpty()) Text(placeholder, style = style.copy(color = Ui.textMuted))
         BasicTextField(
             value, onChange, readOnly = locked, textStyle = style, cursorBrush = SolidColor(Ui.accent), modifier = Modifier.fillMaxWidth().semantics { contentDescription = label },
             keyboardOptions = if (mono) KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false) else KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),

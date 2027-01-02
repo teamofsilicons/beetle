@@ -1,5 +1,6 @@
 package com.teamofsilicons.beetle.org
 
+import com.teamofsilicons.beetle.ui.LocalGround
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -129,7 +130,7 @@ fun WhoUsesScreen(handle: String, nav: Nav) {
         }
     }
 
-    Column(Modifier.fillMaxSize().background(Ui.canvas)) {
+    Column(Modifier.fillMaxSize().background(LocalGround.current)) {
         TopBar("Who can use $name", onBack = { nav.back() })
         PageBody {
             if (org == null) return@PageBody

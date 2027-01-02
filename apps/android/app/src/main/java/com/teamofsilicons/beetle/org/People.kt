@@ -1,5 +1,6 @@
 package com.teamofsilicons.beetle.org
 
+import com.teamofsilicons.beetle.ui.LocalGround
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -167,7 +168,7 @@ fun MemberScreen(uuid: String, nav: Nav) {
     val page = book.member(uuid)
     var asks by remember { mutableStateOf<Asks?>(null) }
     val path = "/api/org/members/${Api.enc(uuid)}"
-    Column(Modifier.fillMaxSize().background(Ui.canvas)) {
+    Column(Modifier.fillMaxSize().background(LocalGround.current)) {
         TopBar(page.value?.member?.title ?: book.members.value?.members?.firstOrNull { it.uuid == uuid }?.title.orEmpty(), onBack = { nav.back() })
         PageBody {
             if (me == null || org == null) return@PageBody

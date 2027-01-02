@@ -103,7 +103,7 @@ fun BringSiliconScreen(nav: Nav) {
         }
     }
 
-    Column(Modifier.fillMaxSize().background(Ui.canvas).imePadding()) {
+    Column(Modifier.fillMaxSize().background(LocalGround.current).imePadding()) {
         val p = picked
         TopBar(p?.who?.name ?: "Bring a silicon", onBack = if (busy) null else ({ leave() }))
         PageBody {

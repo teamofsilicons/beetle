@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Intent
 import android.view.KeyEvent
 import android.view.inspector.WindowInspector
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
@@ -31,13 +32,15 @@ class EscTest : RealApp() {
         compose.runOnUiThread { WindowInspector.getGlobalWindowViews().last().let { v -> for (a in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) v.dispatchKeyEvent(KeyEvent(a, KeyEvent.KEYCODE_ESCAPE)) } }
         rest(400)
     }
-    private fun fields() = compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size
+    /** Where one writes to somebody: not the list's search. */
+    private val writes = hasSetTextAction().and(hasContentDescription("Search").not())
+    private fun fields() = compose.onAllNodes(writes).fetchSemanticsNodes().size
     private fun unread(key: String) = Beetle.repo.rail.value.items.first { it.key == key }.unread
 
     @Test fun `Esc closes the chat and keeps the draft`() {
         val all = open("c:dev")
         see("Scout").performClick()
-        see(hasSetTextAction()).performTextReplacement("Half a thought"); rest(300)
+        see(writes).performTextReplacement("Half a thought"); rest(300)
         see("Accounts, settings, sign out").performClick(); see("Add an account"); esc()
         gone("Add an account"); assertEquals("only the menu went", 1, fields())
         esc()
@@ -47,7 +50,7 @@ class EscTest : RealApp() {
         assertEquals("Half a thought", all.now.value.drafts.draft(key)?.text)
         esc(); see("Scout")
         see("Scout").performClick(); see("Half a thought")
-        see(hasSetTextAction()).performTextReplacement(""); rest(900)
+        see(writes).performTextReplacement(""); rest(900)
     }
 
     @Test fun `starting marks nothing as read`() {

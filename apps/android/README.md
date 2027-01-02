@@ -144,6 +144,8 @@ waits to be sent and the last lists on the phone, in the app's own storage. Ever
   accounts come from `data/Accounts.kt`.
   `ui/Esc.kt`: Esc of a real keyboard closes one thing at a time and in the end the chat; what was typed stays. Beetle opens with
   the list and no chat, and only what was pressed for a chat opens one.
+  `ui/Paper.kt`: the list is the base, and what is open lies on it as a sheet wherever there is room for both, a
+    document beside the chat as a second one. Pages stand on `LocalGround` (the base on a phone, white on a sheet).
   `ui/Floating.kt`: nothing that comes up over a page is cut off. A sheet is always a `Sheet` (`ui/Sheets.kt`), which
   scrolls what doesn't fit; `own = true` is for one with a list that scrolls itself. A menu is always a `Menu`, never
   Android's `DropdownMenu`. `FloatingWindowsTest` puts them in very small windows and in every corner.

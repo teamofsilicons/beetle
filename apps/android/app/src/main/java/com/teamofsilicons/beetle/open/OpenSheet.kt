@@ -76,6 +76,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -133,18 +135,31 @@ import kotlin.coroutines.resume
 // view, in a sheet from the bottom whose bar is drawn here from what the page says of itself.
 
 /** The sheet's colours: the page's own, so bar and page are one surface in light and in dark. */
-private class Look(val bg: Color, val ink: Color, val soft: Color, val muted: Color, val pressed: Color, val border: Color, val primary: Color, val onPrimary: Color, val handle: Color)
-private val LightLook = Look(Ui.background, Ui.ink, Ui.textMuted, Ui.muted, Ui.pressed, Ui.border, Ui.primary, Color.White, Ui.border)
-private val DarkLook = Look(Color(0xFF161616), Color(0xFFF2F2F2), Color(0xFF8F8F8F), Color(0xFF262626), Color(0xFF333333), Color(0xFF2C2C2C), Color(0xFFF2F2F2), Color(0xFF161616), Color(0xFF444444))
+private class Look(val bg: Color, val ink: Color, val soft: Color, val muted: Color, val pressed: Color, val border: Color, val primary: Color, val onPrimary: Color, val handle: Color, val edge: Color)
+private val LightLook = Look(Ui.background, Ui.ink, Ui.textMuted, Ui.muted, Ui.pressed, Ui.border, Ui.primary, Color.White, Ui.borderStrong, Ui.edge)
+private val DarkLook = Look(Color(0xFF161616), Color(0xFFF2F2F2), Color(0xFF8F8F8F), Color(0xFF262626), Color(0xFF333333), Color(0xFF2C2C2C), Color(0xFFF2F2F2), Color(0xFF161616), Color(0xFF444444), Color(0xFF2C2C2C))
 
 /** A `blob:` file being read out of the page, piece by piece. */
 private class Taking(val out: OutputStream, val done: CompletableDeferred<Boolean> = CompletableDeferred())
+
+/** The same page on a sheet of its own beside the chat. */
+@Composable
+fun OpenBeside(opener: Opener, modifier: Modifier) {
+    val ask = opener.ask ?: return
+    val dark = isSystemInDarkTheme() && ask != OpenAsk.Home
+    val look = if (dark) DarkLook else LightLook
+    androidx.activity.compose.BackHandler { opener.close() }
+    Column(modifier.background(look.bg).windowInsetsPadding(WindowInsets.ime.only(WindowInsetsSides.Bottom))) { key(ask) { OpenPage(ask, opener, dark, look) { opener.close() } } }
+}
 
 /** Draws [opener]'s sheet while it has something to show. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun OpenSheet(opener: Opener) {
     val ask = opener.ask ?: return
+    // With room beside the chat it lies there as a sheet of its own (MainActivity.kt).
+    val beside = com.teamofsilicons.beetle.ui.LocalBeside.current
+    if (beside != null) { DisposableEffect(opener) { beside.opener = opener; onDispose { if (beside.opener === opener) beside.opener = null } }; return }
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     // The Home page is light only.
@@ -161,7 +176,7 @@ fun OpenSheet(opener: Opener) {
         shape = Shapes.sheet,
         containerColor = look.bg,
         scrimColor = Ui.scrim,
-        dragHandle = { Box(Modifier.padding(top = 8.dp, bottom = 4.dp).size(36.dp, 4.dp).clip(CircleShape).background(look.handle)) },
+        dragHandle = { com.teamofsilicons.beetle.ui.SheetHandle(look.handle, look.edge) },
         contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
         // Back goes one step back inside the page first (below).
         properties = ModalBottomSheetProperties(shouldDismissOnBackPress = false),
@@ -441,7 +456,7 @@ private fun ColumnScope.OpenPage(ask: OpenAsk, opener: Opener, dark: Boolean, lo
 @Composable
 private fun BarIcon(glyph: String, label: String, look: Look, enabled: Boolean = true, onClick: () -> Unit) {
     Box(
-        Modifier.size(40.dp).clip(Shapes.avatar).clickable(enabled = enabled, onClickLabel = label, role = Role.Button, onClick = onClick).alpha(if (enabled) 1f else 0.4f),
+        Modifier.size(40.dp).clip(Shapes.avatar).clickable(enabled = enabled, role = Role.Button, onClick = onClick).semantics { contentDescription = label }.alpha(if (enabled) 1f else 0.4f),
         contentAlignment = Alignment.Center,
     ) { PhIcon(glyph, size = 21.dp, tint = look.ink) }
 }
