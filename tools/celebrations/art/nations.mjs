@@ -6,8 +6,6 @@ import { around, at, box, confetti, dot, g, line, oval, path, poly, put } from '
 
 // What is white or black has a soft edge, so that it is there on a white and on a dark page.
 const INK = { r: ['#dc4141', '#b93237'], m: ['#8d2740', '#701d33'], o: ['#f0852d', '#d06c19'], y: ['#f7c437', '#dba41f'], g: ['#3c9a5c', '#2d7c48'], b: ['#3566bd', '#284f99'], l: ['#5fb0e5', '#4395cc'], w: ['#f7f4ec', '#dfd9ca'], k: ['#4a4a50', '#36363b'] };
-const WASH = { r: '#fdf7f6', m: '#fcf7f8', o: '#fdf8f2', y: '#fdfaf0', g: '#f6faf6', b: '#f6f8fc', l: '#f5f9fc', w: '#faf9f6', k: '#f8f8f8' };
-const NIGHT = { r: '#211818', m: '#20181b', o: '#211b15', y: '#201d14', g: '#171d19', b: '#171a21', l: '#171c20', w: '#1d1d1c', k: '#1c1c1d' };
 const edge = (c, w = 0.8) => (c === 'w' ? { stroke: '#d8d2c3', 'stroke-width': w } : c === 'k' ? { stroke: '#6b6b72', 'stroke-width': w } : {});
 
 // A rosette of folded paper: rings of folds, one colour in the other.
@@ -29,9 +27,8 @@ function bows(colours) {
 export const all = NATION_COLOURS.map((letters) => {
   const c = [...letters]; const at3 = (i) => c[i % c.length]; const turn = (n) => [...c.slice(n % c.length), ...c.slice(0, n % c.length)];
   const colours = c.map((x) => (x === 'w' ? '#e9e4d6' : INK[x][0]));
-  const lead = c.find((x) => !'wk'.includes(x)) || c[0];
   return {
-    id: `nation-${letters}`, alt: 'Paper rosettes and bunting', wash: { light: WASH[lead], dark: NIGHT[lead] }, opening: { moves: 'fall', shapes: ['paper', 'streamer', 'dot'], colours },
+    id: `nation-${letters}`, alt: 'Paper rosettes and bunting', opening: { moves: 'fall', shapes: ['paper', 'streamer', 'dot'], colours },
     pieces: {
       garland: garland({ seed: `nation${letters.length}`, gap: 13.500, drop: [4.400, 6], sway: 3, things: c.map((x) => () => flag(10.500, 11.500, x)) }),
       charm: charm(at(30.600, 27.600, ribbon(5.200, at3(1)), rosette(6.200, c.length > 1 ? c : [c[0], 'w'], 12))),

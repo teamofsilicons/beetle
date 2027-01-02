@@ -25,7 +25,7 @@ else {
   const was = (() => { try { return JSON.parse(fs.readFileSync(table, 'utf8')); } catch { return {}; } })();
   fs.mkdirSync(dir, { recursive: true });
   const all = {}; const jobs = [];
-  for (const { id, pieces, wash, opening, alt, pressedAlt } of looks) {
+  for (const { id, pieces, opening, alt, pressedAlt } of looks) {
     const has = {};
     for (const [piece, svg] of Object.entries(pieces)) {
       const v = crypto.createHash('sha1').update(svg).digest('hex').slice(0, 8);
@@ -35,7 +35,7 @@ else {
       fs.writeFileSync(`${file}.svg`, svg);
       jobs.push({ file, svg });
     }
-    all[id] = { pieces: has, wash, opening, alt, ...(pressedAlt ? { pressedAlt } : {}) };
+    all[id] = { pieces: has, opening, alt, ...(pressedAlt ? { pressedAlt } : {}) };
   }
   const count = jobs.length;
   await Promise.all(Array.from({ length: Math.min(jobs.length, Math.max(1, Math.floor(os.availableParallelism() / 2))) }, () => new Promise((done, no) => {

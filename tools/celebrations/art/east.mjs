@@ -11,7 +11,7 @@ const purse = (w, body, top, mark = null) => g({}, path(`M${-w * 0.2} ${w * 0.16
 // ---------- Lunar New Year ----------
 
 const lunar = {
-  id: 'lunar-new-year', alt: 'Red lanterns under a branch of plum blossom', wash: { light: '#fdf6f4', dark: '#221817' }, opening: { moves: 'fall', shapes: ['petal', 'dot'], colours: ['#f48fb1', '#dc3b3b', C.gold, '#f9bdd1'] },
+  id: 'lunar-new-year', alt: 'Red lanterns under a branch of plum blossom', opening: { moves: 'fall', shapes: ['petal', 'dot'], colours: ['#f48fb1', '#dc3b3b', C.gold, '#f9bdd1'] },
   pieces: {
     garland: garland({ seed: 'lunar', string: '#c9a557', gap: 20, drop: [3, 4.6], sway: 5, over: () => at(0, 0.6, plum(3)), things: [() => lantern(9, 10.5, { ...red, string: 1 }), () => at(0, 4, plum(4.2))] }),
     charm: charm(line('M31 17V20', '#c9a557', 0.9), at(31, 19.6, lantern(11.5, 11, red))),
@@ -29,7 +29,7 @@ const lunar = {
 const banh = (w) => g({}, box(-w / 2, -w / 2, w, w, w * 0.07, '#3f8f58'), line(`M${-w * 0.5} ${-w * 0.18}H${w * 0.5}M${-w * 0.18} ${-w * 0.5}V${w * 0.5}`, '#35794a', w * 0.04), line(`M${-w * 0.5} ${-w * 0.25}H${w * 0.5}M${-w * 0.5} ${w * 0.25}H${w * 0.5}M${-w * 0.25} ${-w * 0.5}V${w * 0.5}M${w * 0.25} ${-w * 0.5}V${w * 0.5}`, '#ecd9a4', w * 0.045), dot(0, 0, w * 0.0, '#000'));
 const envelope = (w, h) => g({}, box(-w / 2, 0, w, h, w * 0.08, C.red), path(`M${-w / 2} ${h * 0.06}L0 ${h * 0.3}L${w / 2} ${h * 0.06}V${w * 0.05}Q${w / 2} 0 ${w * 0.45} 0H${-w * 0.45}Q${-w / 2} 0 ${-w / 2} ${w * 0.05}Z`, '#c93a3f'), at(0, h * 0.6, apricot(w * 0.26)));
 const tet = {
-  id: 'tet', alt: 'Branches of yellow and pink blossom, rice cakes in green leaves, and a red envelope', wash: { light: '#fdf9ec', dark: '#201d13' }, opening: { moves: 'fall', shapes: ['petal', 'dot'], colours: ['#ffcf3f', '#f48fb1', C.red, '#ffe27d'] },
+  id: 'tet', alt: 'Branches of yellow and pink blossom, rice cakes in green leaves, and a red envelope', opening: { moves: 'fall', shapes: ['petal', 'dot'], colours: ['#ffcf3f', '#f48fb1', C.red, '#ffe27d'] },
   pieces: {
     garland: garland({ seed: 'tet', string: C.leaf, gap: 14, drop: [3.4, 5], over: () => at(0, 0.6, apricot(3)), things: [() => at(0, 3, apricot(4.6)), () => envelope(6.6, 10.5), () => at(0, 3, plum(4.4)), () => leaf(9, C.leaf)] }),
     charm: charm(at(30.4, 30.4, apricot(7.4)), at(24.6, 36, apricot(3.6))),
@@ -48,7 +48,7 @@ const STRIPES = [C.red, C.gold, '#3d77d3', '#f5ead2', '#45a865'];
 const shield = (w) => g({}, box(-w * 0.4, -w * 0.52, w * 0.8, w * 1.04, w * 0.03, '#f7ecd6', { stroke: '#d8c6a0', 'stroke-width': 1 }), path(`M${-w * 0.4} ${-w * 0.52}H${w * 0.4}V${-w * 0.2}Q0 ${-w * 0.42} ${-w * 0.4} ${-w * 0.2}Z`, C.red), path(`M${-w * 0.4} ${w * 0.52}H${w * 0.4}V${w * 0.2}Q0 ${w * 0.42} ${-w * 0.4} ${w * 0.2}Z`, '#3d77d3'), line(`M${-w * 0.4} ${-w * 0.52}L${w * 0.4} ${w * 0.52}M${w * 0.4} ${-w * 0.52}L${-w * 0.4} ${w * 0.52}`, '#b58d52', w * 0.014), dot(0, 0, w * 0.15, '#d8c6a0'), dot(0, 0, w * 0.115, '#a8d3ee'));
 const soup = (w) => g({}, path(`M${-w / 2} 0C${-w * 0.46} ${w * 0.34} ${-w * 0.2} ${w * 0.4} 0 ${w * 0.4}S${w * 0.46} ${w * 0.34} ${w / 2} 0Z`, '#7f9fa8'), box(-w * 0.2, w * 0.38, w * 0.4, w * 0.05, w * 0.02, '#6a8a93'), oval(0, 0, w / 2, w * 0.14, '#9dbcc4'), oval(0, w * 0.004, w * 0.44, w * 0.11, '#f3e6c4'), [[-0.26, -0.02], [-0.08, 0.035], [0.12, -0.03], [0.28, 0.02], [-0.02, -0.055], [0.06, 0.055]].map(([x, y]) => oval(w * x, w * y, w * 0.075, w * 0.032, '#fffaf0', { stroke: '#e3d3a8', 'stroke-width': 0.8 })), [[-0.17, 0.01], [0.2, 0.05], [0.02, 0]].map(([x, y], i) => box(w * x - 4, w * y - 1.2, 8, 2.4, 1, [C.green, C.gold, '#34495a'][i])), line(`M${-w * 0.12} ${-w * 0.14}C${-w * 0.17} ${-w * 0.22} ${-w * 0.07} ${-w * 0.26} ${-w * 0.12} ${-w * 0.34}M${w * 0.1} ${-w * 0.14}C${w * 0.05} ${-w * 0.22} ${w * 0.15} ${-w * 0.26} ${w * 0.1} ${-w * 0.34}`, '#c3bdb2', 2));
 const seollal = {
-  id: 'seollal', alt: 'A bowl of rice cake soup, lucky pouches and a shield kite', wash: { light: '#fbf8f4', dark: '#1e1b1a' }, opening: { moves: 'fall', shapes: ['paper', 'dot'], colours: [C.red, C.gold, '#3d77d3', '#45a865', C.pink] },
+  id: 'seollal', alt: 'A bowl of rice cake soup, lucky pouches and a shield kite', opening: { moves: 'fall', shapes: ['paper', 'dot'], colours: [C.red, C.gold, '#3d77d3', '#45a865', C.pink] },
   pieces: {
     garland: garland({ seed: 'seollal', string: '#c05a5a', gap: 16, drop: [3.4, 4.8], things: [() => at(0, 2, purse(9, C.red, '#c93a3f')), () => scaled(0.58, knot(1, C.gold)), () => at(0, 2, purse(9, '#3d77d3', '#2f63b8')), () => scaled(0.58, knot(1, C.green))] }),
     charm: charm(line('M28.500 23.500L30.500 27', '#c05a5a', 1), at(31, 27.4, purse(11, C.red, '#c93a3f'))),
@@ -67,7 +67,7 @@ const osmanthus = (x, y, d) => put(x, y, 1, d, leaf(20, C.leaf, C.deep), put(3, 
 const PAPER = [C.coral, C.gold, '#6bb58a', '#e889a8'];
 const round = (w, c, rib) => lantern(w, w * 0.95, { body: c, rib, cap: '#a9793c', tassel: null, string: 1 });
 const midautumn = {
-  id: 'mid-autumn', alt: 'The full moon, a rabbit in front of it, and mooncakes', wash: { light: '#fbf8ef', dark: '#1a1b21' }, opening: { moves: 'rise', shapes: ['glow', 'dot'], colours: [C.gold, '#ffe08a', C.coral, '#6bb58a'] },
+  id: 'mid-autumn', alt: 'The full moon, a rabbit in front of it, and mooncakes', opening: { moves: 'rise', shapes: ['glow', 'dot'], colours: [C.gold, '#ffe08a', C.coral, '#6bb58a'] },
   pieces: {
     garland: garland({ seed: 'mid-autumn', gap: 19, drop: [3.4, 5], things: PAPER.map((c, i) => () => round(9.6, c, ['#d8604a', '#d99a24', '#539a71', '#cf6d8f'][i])) }),
     charm: charm(at(30.4, 31.4, mooncake(7.4))),
@@ -85,7 +85,7 @@ const songpyeon = (w, c, shade) => g({}, path(`M${-w / 2} ${w * 0.1}C${-w * 0.42
 const needles = (deg) => g(`rotate(${deg})`, [-26, -14, -4, 6, 16, 28].map((d) => line('M0 0V-30', C.leaf, 1.5, { transform: `rotate(${d})` })));
 const reed = (x, h, bend) => g({}, line(`M${x} 172C${x} ${172 - h * 0.5} ${x + bend * 0.4} ${172 - h * 0.8} ${x + bend} ${172 - h}`, '#c9ae7c', 1.8), put(x + bend, 172 - h, 1, bend * 1.1, Array.from({ length: 9 }, (_, i) => line(`M0 ${26 - i * 3}C${i % 2 ? 6 : -6} ${20 - i * 3} ${i % 2 ? 9 : -9} ${12 - i * 3} ${i % 2 ? 8 : -8} ${6 - i * 3}`, i % 2 ? '#e2cda2' : '#d3b985', 2))));
 const chuseok = {
-  id: 'chuseok', alt: 'The full moon over rice cakes on pine needles, persimmons and silver grass', wash: { light: '#fcf8f0', dark: '#1f1b17' }, opening: { moves: 'fall', shapes: ['leaf', 'dot'], colours: ['#f0872f', C.gold, C.red, C.leaf] },
+  id: 'chuseok', alt: 'The full moon over rice cakes on pine needles, persimmons and silver grass', opening: { moves: 'fall', shapes: ['leaf', 'dot'], colours: ['#f0872f', C.gold, C.red, C.leaf] },
   pieces: {
     garland: garland({ seed: 'chuseok', string: C.bark, gap: 16, drop: [3.4, 4.8], things: [() => at(0, 6.4, persimmon(4.6)), () => leaf(10, '#d9562f', '#b5431f'), () => leaf(9, C.gold, '#d1912a')] }),
     charm: charm(at(30.6, 31.6, persimmon(6.4))),
@@ -101,7 +101,7 @@ const chuseok = {
 const carp = (l, c, dark, belly = '#fbf3e6') => { const t = l * 0.15; return g({}, path(`M0 ${-t}C${l * 0.3} ${-t * 1.35} ${l * 0.62} ${-t * 0.9} ${l * 0.8} ${-t * 0.5}L${l} ${-t * 1.2}C${l * 0.95} ${-t * 0.3} ${l * 0.95} ${t * 0.3} ${l} ${t * 1.2}L${l * 0.8} ${t * 0.5}C${l * 0.62} ${t * 0.9} ${l * 0.3} ${t * 1.35} 0 ${t}Z`, c), path(`M0 ${t * 0.35}C${l * 0.3} ${t * 0.7} ${l * 0.6} ${t * 0.5} ${l * 0.8} ${t * 0.2}V${t * 0.5}C${l * 0.62} ${t * 0.9} ${l * 0.3} ${t * 1.35} 0 ${t}Z`, belly),
   [0.34, 0.47, 0.6].map((x, i) => [-0.5, 0.1].map((y) => line(`M${l * x} ${t * (y - 0.28)}Q${l * (x + 0.06)} ${t * y} ${l * x} ${t * (y + 0.28)}`, dark, l * 0.02))), line(`M${l * 0.235} ${-t * 1.12}Q${l * 0.3} 0 ${l * 0.235} ${t * 1.12}`, dark, l * 0.022), oval(l * 0.02, 0, l * 0.022, t * 0.98, dark), dot(l * 0.13, -t * 0.3, t * 0.36, '#fff'), dot(l * 0.135, -t * 0.3, t * 0.18, '#2b2b33')); };
 const children = {
-  id: 'childrens-day', alt: 'Carp streamers flying from a pole', wash: { light: '#f5f9fb', dark: '#171c20' }, opening: { moves: 'rise', shapes: ['paper', 'dot'], colours: [C.red, C.blue, C.sky, C.gold] },
+  id: 'childrens-day', alt: 'Carp streamers flying from a pole', opening: { moves: 'rise', shapes: ['paper', 'dot'], colours: [C.red, C.blue, C.sky, C.gold] },
   pieces: {
     garland: garland({ seed: 'children', gap: 25, drop: [3, 4.4], sway: 5, things: [['#3b4a63', '#8ea3c2'], [C.red, '#a92c3a'], [C.blue, '#2b5aa8'], [C.orange, '#c9641a']].map(([c, d]) => () => g({}, line('M0 0V4', '#b9b1a6', 0.8), at(-2, 6.6, carp(19, c, d)))) }),
     charm: charm(line('M27 26V39', '#b08a54', 1.3), at(27.4, 29.4, carp(11.5, C.red, '#a92c3a'))),
@@ -115,7 +115,7 @@ const children = {
 
 const star8 = (w, a, b) => g({}, line('M0 0V2', '#b9b1a6', 0.9), at(0, w * 0.5 + 2, poly(Array.from({ length: 8 }, (_, i) => [Math.cos(((i + 0.5) * Math.PI) / 4) * w * 0.5, Math.sin(((i + 0.5) * Math.PI) / 4) * w * 0.5]), a), poly([[0, -w * 0.34], [w * 0.34, 0], [0, w * 0.34], [-w * 0.34, 0]], b), dot(0, 0, w * 0.13, a)), [-0.26, 0, 0.26].map((x) => line(`M${w * x} ${w + 1.500}V${w * 1.42 + 1.5}`, b, Math.max(0.9, w * 0.05))));
 const vesak = {
-  id: 'vesak', alt: 'Lotus flowers on the water, and paper lanterns', wash: { light: '#fbf7fa', dark: '#1d1a20' }, opening: { moves: 'rise', shapes: ['petal', 'glow'], colours: ['#f08cb4', '#fbcfe0', C.gold, C.sky] },
+  id: 'vesak', alt: 'Lotus flowers on the water, and paper lanterns', opening: { moves: 'rise', shapes: ['petal', 'glow'], colours: ['#f08cb4', '#fbcfe0', C.gold, C.sky] },
   pieces: {
     garland: garland({ seed: 'vesak', gap: 21, drop: [2.6, 4], things: [() => star8(10.5, C.coral, '#ffe08a'), () => at(0, 9.4, lotus(13, { leafy: null })), () => star8(10.5, C.sky, '#e5f3fc'), () => star8(10.5, C.gold, '#fff0c2')] }),
     charm: charm(at(29.6, 36, lotus(17))),
