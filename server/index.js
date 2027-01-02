@@ -892,6 +892,7 @@ const server = http.createServer({ requestTimeout: TRANSFER_TIMEOUT }, (req, res
   });
 });
 
+if (!config.fakeOmni) site.listsFrom(omni.latestDefaults);      // the model board on the site is omni's own
 server.listen(config.port, config.bind, () => {
   console.log(`[beetle] http://${config.bind}:${config.port}  data: ${config.dataDir}${config.dev ? '  (dev mode: no sign-in, local only)' : ''}${config.fakeOmni ? '  (stand-in models)' : ''}`);
   if (!config.interpreter) console.log('[beetle] Silicon is not installed here yet: silicon-apps install silicon --yes');

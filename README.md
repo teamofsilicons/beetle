@@ -206,7 +206,7 @@ as plain text (`/all-features.md`), and a silicon's `beetle-interface features` 
 looks before it suggests something. All three come from [server/features.js](server/features.js): whoever adds a feature to
 Beetle, or takes one away, changes it there too.
 
-**The site around it.** Whoever isn't signed in lands on `/`; `/power-users`, `/guides` and `/blog` are open to all, and
+**The site around it.** Whoever isn't signed in lands on `/`; `/power-users`, `/enterprise`, `/guides` and `/blog` are open to all, and
 `/about` is the front page for someone already signed in. The words are plain files: a guide or a field note is one Markdown file
 in `site/words/`, live as soon as it is saved, and also served as text at its address plus `.md`. The pages are in
 `site/pages/`, their looks and drawings in `web/site/`, and [server/site.js](server/site.js) puts them together, with the sitemap

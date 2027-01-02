@@ -1,33 +1,36 @@
 title: What to do when your AI agent hits its usage limit
-short: Put your accounts in order once, and it changes over by itself.
-description: A plan’s limit always runs out at the wrong moment. Give your agent a second and a third choice, and it carries on with the next one.
+short: Put your plans in order once. It changes over by itself.
+description: A limit always runs out at the wrong moment. Choose a second and a third plan now, and the work carries on without you.
+you: Choose which plan goes first, second and third.
+it: Moves to the next one when a limit is reached, and back when it starts over.
 group: Start
 order: 2
 date: 2026-12-25
+updated: 2027-01-02
 features: routing, models
-next: guides/connect-your-claude-or-chatgpt-plan, blog/what-an-always-on-agent-costs
+next: guides/connect-your-claude-or-chatgpt-plan, blog/what-an-always-on-agent-costs, blog/how-to-hand-work-over-for-the-night
 power: yes
 ---
-When a limit runs out in the middle of the night, nobody is there to switch. So decide the order in the afternoon.
+It is a quarter past two and Claude has nothing left until five. You are asleep, so nobody can switch. That is why you decide the order in the afternoon.
 
-1. On the web, open **Home → Advanced**. There is a column for each kind of work: Fast, Code and Design.
+1. On the web, open **Home → Advanced**. Each kind of work has a column: Fast, Code and Design.
 
-2. Each card is a model on one of your accounts. Drag them into the order you want. The top one is tried first.
+2. Each card is a model on one of your accounts. Drag them into your order. The top one is tried first.
 
-3. Close the page. There is no save button, and **Undo** is there if you change your mind.
+3. Close the page. It saves as you go, and **Undo** is there if you change your mind.
 
-When the top card runs out, the next takes over. When the limit starts over, the first is first again.
+When the top card runs out, the next takes over. When the limit starts over, your first choice is first again.
 
 ## An order that works
 
-- **Fast**: something quick and cheap to run. This mind answers you, so waiting is worse than being a little less clever.
-- **Code**: your strongest plan first, then the second-best from a *different* provider. Two accounts from one company can have a bad hour together.
-- **Design**: whichever you like the look of. Taste is allowed here.
+- **Fast**: something quick and cheap. This is the mind that answers you, and you notice waiting more than you notice brilliance.
+- **Code**: your strongest plan first, then the best one from a *different* provider. Two accounts from one company can have a bad hour together.
+- **Design**: whichever one you like the look of. Taste is yours.
 
-## For one chat only
+## Change it for one chat
 
-Type `/model` and a name in the chat. Only this conversation changes. If your agent can’t run what you typed, it answers with the names it can.
+Type `/model` and a name. Only this conversation changes. If that name doesn’t work, your silicon answers with the ones that do.
 
-## When every account is out
+## When every plan is out
 
-The chat tells you so, with the time the first one comes back, instead of leaving you looking at a silent screen.
+The chat says so, and tells you when the first one comes back. So you know whether to wait or to go for a walk.

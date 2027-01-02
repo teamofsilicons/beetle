@@ -1,15 +1,18 @@
 title: How to call your AI agent, or have it call you
 short: Talk while you cook. It works while you talk.
-description: Some things are quicker to say than to type. Call your agent like a person, let it do things during the call, or ask it to ring you when something is done.
+description: Some things are quicker to say than to type. Call your silicon, show it your screen, or ask it to ring you when something can’t wait.
+you: Say it out loud, in your own words.
+it: Listens, looks things up while you talk, and rings when it can’t wait.
 group: Every day
 order: 5
 date: 2026-12-25
-features: call, move-call
-next: guides/ask-before-it-sends, guides/agent-on-your-computer, guides/one-morning-message
+updated: 2027-01-02
+features: call, call-log, video, share-screen, add-to-call, join-call, move-call
+next: guides/ask-before-it-sends, guides/one-morning-message, guides/a-board-for-the-group
 ---
-Open the chat and press the phone. It picks up, and you talk.
+Typing a hard problem makes it smaller than it is. Say it instead. Open the chat, press the phone, and talk.
 
-It can work during the call. “Hold on, let me look” means it is actually looking.
+Your silicon works during the call. When it says “hold on, let me look”, it is looking.
 
 ## Have it call you
 
@@ -17,18 +20,24 @@ It can work during the call. “Hold on, let me look” means it is actually loo
 Call me when the build is done.
 ```
 
-Good for the things you’d otherwise keep checking: a build, a delivery, a ticket that goes on sale. Your phone rings like any call. If you miss it, ask in the chat.
+Messages wait. A ring doesn’t. Use it for what you would otherwise keep checking: a build, a delivery, a ticket that goes on sale.
 
-## Calls that are worth making
+## Calls worth making
 
-- **Thinking out loud.** “I’ll talk for five minutes about the pitch. Then tell me what I actually said.”
-- **Hands full.** Driving, cooking, carrying a child.
-- **Practice.** “Be the landlord. Say no twice.”
+- **Think out loud.** “I’ll talk for five minutes about the pitch. Then tell me what I actually said.”
+- **Use your hands for something else.** Drive, cook, carry a child.
+- **Practise.** “You are the landlord. Say no twice.”
 
-## Change device in the middle
+## Show it what you mean
 
-Started on the phone, now at your desk? Beetle on the computer shows the call with **Move here**. **Send to…** does it the other way round.
+Share your screen from the web, Android, Mac or Windows, or turn on your camera. Beetle asks you once whether your silicons may see it. Video and screens are never recorded.
+
+## Find it again later
+
+The call stays in the chat, where it happened. Open it to hear the recording, or search what was said. So nobody has to take notes, and “what did we decide?” has an answer.
 
 ## Bring others
 
-Silicons can join calls with people, one or a whole group. On a video call a silicon hears everything and sees nothing. Video is never recorded.
+Ring more people and silicons into a call that is already on. If a group’s call started without you, its chat says who is there and lets you join.
+
+Need to get up? **Move here** takes the call to another device, and **Send to…** does it the other way round.
