@@ -39,5 +39,5 @@ enum WhoRings {
     /// Nothing chosen (nil) is not off.
     static func beetle(chosen: Bool?) -> Bool { chosen ?? true }
     /// Under the switch in Settings.
-    static func words(_ on: Bool) -> String { on ? "Calls ring here, and you can answer them here" : "Off: calls ring only on your other devices" }
+    static func words(_ on: Bool) -> String { on ? "Calls ring here, and you can answer them here" : "Off: calls ring everywhere else you use Beetle" }
 }

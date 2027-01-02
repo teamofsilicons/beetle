@@ -157,6 +157,8 @@ Beetle decides which of the person's devices speaks (`server/attention.js`); the
 - `Core/Here.swift` is all of that without macOS around it (`Tests/HereTests.swift`): what is told and when, how to sound, what to
   sweep away, what is news after the feed was cut off. `App/AtDesk.swift` reads the Mac: seconds since the last input by hand, the
   lock, the screen, the user switched to. What a silicon clicks is posted into the session, so it never counts as somebody here.
+- The Mac also says whether calls ring here (`rings`), at once when that is turned off or on. A page of Beetle's in a browser on the
+  same Mac is quiet beside an app that rings, and has to know when this one doesn't.
 - `App/Notifier.swift` shows them. `quiet` goes to the list only; several within three seconds make one sound; calls, and what asks to
   run something on this very Mac, are always aloud. `App/Notices.swift` shows what silicons send (`phone notify`, `ask`).
 - A chat is read only while Beetle is in front of somebody. `ChatModel.load` asks with `?peek=1` otherwise.

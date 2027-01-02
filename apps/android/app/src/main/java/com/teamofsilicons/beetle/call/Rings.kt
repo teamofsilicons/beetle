@@ -11,7 +11,7 @@ import com.teamofsilicons.beetle.data.OnCall
 fun ringsHere(choice: Boolean?): Boolean = choice ?: true
 
 /** Under the switch in Settings. */
-fun ringsWords(on: Boolean): String = if (on) "Calls ring here, and you can answer them here" else "Off: calls ring only on your other devices"
+fun ringsWords(on: Boolean): String = if (on) "Calls ring here, and you can answer them here" else "Off: calls ring everywhere else you use Beetle"
 
 /** Silicon Ring's own app is on this phone: a call can be handed to it. */
 fun ringAppHere(context: Context): Boolean = try {
