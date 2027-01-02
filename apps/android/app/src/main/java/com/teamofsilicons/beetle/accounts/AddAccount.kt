@@ -1,6 +1,5 @@
 package com.teamofsilicons.beetle.accounts
 
-import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -36,21 +35,35 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.ImeAction
 import com.teamofsilicons.beetle.Beetle
+import com.teamofsilicons.beetle.net.ApiError
+import com.teamofsilicons.beetle.org.InvitesCard
+import com.teamofsilicons.beetle.org.linkIn
+import com.teamofsilicons.beetle.org.openLink
 import com.teamofsilicons.beetle.org.roleName
 import com.teamofsilicons.beetle.ui.AccountFace
+import com.teamofsilicons.beetle.ui.Button
 import com.teamofsilicons.beetle.ui.Card
+import com.teamofsilicons.beetle.ui.Input
 import com.teamofsilicons.beetle.ui.ListRow
 import com.teamofsilicons.beetle.ui.Nav
 import com.teamofsilicons.beetle.ui.OrgFace
 import com.teamofsilicons.beetle.ui.Ph
+import com.teamofsilicons.beetle.ui.Screen
 import com.teamofsilicons.beetle.ui.SectionLabel
 import com.teamofsilicons.beetle.ui.Shapes
 import com.teamofsilicons.beetle.ui.SignInFlow
+import com.teamofsilicons.beetle.ui.Told
 import com.teamofsilicons.beetle.ui.TopBar
 import com.teamofsilicons.beetle.ui.Type
 import com.teamofsilicons.beetle.ui.Ui
 import com.teamofsilicons.beetle.ui.bare
+import kotlinx.coroutines.launch
 
 /** Signing in at Silicon Accounts asks which account, and can't be told: so Beetle says it first. */
 class Wanted(val id: String, val title: String)
@@ -69,11 +82,14 @@ fun AddAccountScreen(nav: Nav) {
     val all by here.all.collectAsState()
     val context = LocalContext.current
     var want by remember { mutableStateOf<Wanted?>(null) }
+    var alone by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { here.read() }
     Column(Modifier.fillMaxSize().background(Ui.canvas)) {
         TopBar("Add an account", onBack = { nav.back() })
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())) {
             if (here.full) { Note(SignInFlow.FULL, Modifier.padding(top = 16.dp)); return@Column }
+            val invites = said?.invites.orEmpty()
+            if (invites.isNotEmpty()) { SectionLabel("Invitations"); InvitesCard(invites, nav) }
             val orgs = said?.orgs.orEmpty()
             if (orgs.isNotEmpty()) {
                 SectionLabel("Your organizations")
@@ -87,18 +103,48 @@ fun AddAccountScreen(nav: Nav) {
                 }
             }
             if (said?.away == true) Text("Silicon Organizations isn’t answering, so organizations you aren’t signed in to may be missing here.", style = Type.small, modifier = Modifier.padding(top = 10.dp, start = 4.dp, end = 4.dp))
-            if (orgs.isNotEmpty()) SectionLabel("Or") else Spacer(Modifier.padding(top = 16.dp))
+            if (orgs.isNotEmpty() || invites.isNotEmpty()) SectionLabel("Or") else Spacer(Modifier.padding(top = 16.dp))
             Card {
-                val own = all.any { it.chosen && it.place == null }
-                if (!own) ListRow("Your individual account", detail = "A Home and silicons of your own.", icon = Ph.User, chevron = true) { individual(context) }
+                ListRow("Make a new organization", detail = "One Home and silicons shared with your team.", icon = Ph.Buildings, chevron = true) { nav.go(Screen.MakeOrg) }
+                LinkRow(nav)
+                if (all.none { it.chosen && it.place == null }) {
+                    // A sign-in of their own that only served to open an organization so far.
+                    val quiet = here.individual?.takeIf { !it.chosen }
+                    ListRow("Your individual account", detail = "A Home and silicons of your own${quiet?.let { ", as ${bare(it.id)}" }.orEmpty()}.", icon = Ph.User, chevron = true) {
+                        if (quiet == null) alone = true
+                        else quiet.scope.launch { try { quiet.repo.start("individual"); nav.begun(); Beetle.front.show(quiet) } catch (e: ApiError) { Told.say(e.saying) } }
+                    }
+                }
                 ListRow("Another Silicon Account", detail = "Sign in with one you have, or make a new one.", icon = Ph.UserPlus, chevron = true, divider = false) { SignInFlow.start(context) }
             }
         }
     }
     want?.let { WantedSheet(it) { want = null } }
+    if (alone) SaySheet(Ph.User, "Your individual account", "On the next page, choose the account that is only yours. It has no organization after its name.", "Continue", { alone = false; SignInFlow.start(context) }, "Cancel", { alone = false })
 }
 
-private fun individual(context: Context) = SignInFlow.start(context)
+/** A link somebody sent, pasted here: it opens as if it had been pressed. */
+@Composable
+private fun LinkRow(nav: Nav) {
+    val context = LocalContext.current
+    var open by remember { mutableStateOf(false) }
+    var text by remember { mutableStateOf("") }
+    var wrong by remember { mutableStateOf(false) }
+    fun go() {
+        val to = linkIn(text)
+        wrong = to == null
+        if (to != null) openLink(to, nav, context)
+    }
+    ListRow("Join with a link", detail = "From an organization, or to one silicon.", icon = Ph.LinkSimple, chevron = !open) { open = !open }
+    if (open) Column(Modifier.padding(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) { Input(text, { v -> text = v; wrong = false; if (v.length > 20 && linkIn(v) != null) go() }, "Paste the link", label = "The link you were sent", keyboard = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go), actions = KeyboardActions(onGo = { go() })) }
+            Spacer(Modifier.width(8.dp))
+            Button("Open", ::go, enabled = text.isNotBlank())
+        }
+        if (wrong) Text("That isn’t an invitation to Beetle.", style = Type.small.copy(color = Ui.danger), modifier = Modifier.padding(top = 8.dp, start = 2.dp))
+    }
+}
 
 /** A line to be read, in a frame of its own. */
 @Composable

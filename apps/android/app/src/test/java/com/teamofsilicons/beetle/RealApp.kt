@@ -16,6 +16,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.test.core.app.ActivityScenario
 import coil3.SingletonImageLoader
+import android.net.Uri
 import com.teamofsilicons.beetle.accounts.Fresh
 import com.teamofsilicons.beetle.data.Accounts
 import com.teamofsilicons.beetle.data.SignIn
@@ -24,6 +25,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -33,6 +35,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.robolectric.RuntimeEnvironment
 import java.io.File
+import org.robolectric.Shadows.shadowOf
 
 /**
  * The app's real window against a Beetle that runs beside the test (`BEETLE_PORT=4940 npm run dev:orgs`), on the JVM. Only with
@@ -69,6 +72,47 @@ abstract class RealApp {
         window = ActivityScenario.launch(Intent(app, MainActivity::class.java))
         return accounts
     }
+
+    /**
+     * Silicon Accounts' page is open, as the app opened it a moment ago: [id] is chosen there, and its answer comes back to the
+     * app as Android would bring it. Answers the page's address.
+     */
+    protected fun chooseThere(id: String): String {
+        val shadow = shadowOf(RuntimeEnvironment.getApplication())
+        var url: String? = null
+        until { generateSequence { shadow.nextStartedActivity }.forEach { i -> i.dataString?.takeIf { "/auth/app" in it }?.let { url = it } }; url != null }
+        val cookies = HashMap<String, String>()
+        val browser = OkHttpClient.Builder().followRedirects(false).build()
+        // A browser as far as this goes: cookies, and from one address to the next.
+        fun go(to: String): Pair<String, String?> {
+            val r = Request.Builder().url(to).apply { if (cookies.isNotEmpty()) header("Cookie", cookies.entries.joinToString("; ") { "${it.key}=${it.value}" }) }.build()
+            return browser.newCall(r).execute().use { res ->
+                res.headers("Set-Cookie").forEach { c -> c.substringBefore(';').split("=", limit = 2).let { cookies[it[0]] = it[1] } }
+                res.body!!.string() to res.header("Location")?.let { l -> if (l.startsWith("http") || "signed-in" in l) l else r.url.resolve(l).toString() }
+            }
+        }
+        var next: String = url!!
+        var steps = 0
+        while ("signed-in" !in next) {
+            check(steps++ < 10) { "The sign-in goes round in circles at $next" }
+            val here = next
+            val (page, to) = go(here)
+            if (to != null) next = to
+            else {
+                check("Choose your account" in page) { "The sign-in ended at $here: ${page.take(400)}" }
+                val of = Regex("""value="([^"]+)"><b>[^<]*</b><span>${Regex.escape(id)}</span>""").find(page)?.groupValues?.get(1) ?: throw AssertionError("$id can’t be chosen there")
+                val fields = Regex("""<input type="hidden" name="([^"]+)" value="([^"]*)">""").findAll(page).map { it.groupValues[1] to it.groupValues[2].replace("&quot;", "\"").replace("&amp;", "&") }
+                // Where its form leads, as a browser has it.
+                val form = Regex("""<form action="([^"]+)"""").find(page)!!.groupValues[1].let { here.toHttpUrl().resolve(it).toString() }
+                next = (fields + ("as" to of)).joinToString("&", "$form?") { (k, v) -> "$k=${java.net.URLEncoder.encode(v, "UTF-8")}" }
+            }
+        }
+        val app = RuntimeEnvironment.getApplication()
+        window.onActivity { a -> MainActivity::class.java.getDeclaredMethod("onNewIntent", Intent::class.java).apply { isAccessible = true }.invoke(a, Intent(Intent.ACTION_VIEW, Uri.parse(next.replaceBefore("://", app.packageName)))) }
+        return url!!
+    }
+
+    protected fun back() = compose.runOnUiThread { window.onActivity { it.onBackPressedDispatcher.onBackPressed() } }
 
     /** Waits until [what] is on screen, and gives it. */
     protected fun see(what: SemanticsMatcher, secs: Long = 15, last: Boolean = false): SemanticsNodeInteraction {

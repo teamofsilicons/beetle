@@ -10,6 +10,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.teamofsilicons.beetle.accounts.AccountActs
 import com.teamofsilicons.beetle.accounts.AccountSheets
+import com.teamofsilicons.beetle.accounts.Seat
 import com.teamofsilicons.beetle.accounts.rememberAccountSheets
 import com.teamofsilicons.beetle.accounts.rememberAccounts
 import com.teamofsilicons.beetle.feel.Feel
@@ -96,6 +97,8 @@ import com.teamofsilicons.beetle.call.isHere
 import com.teamofsilicons.beetle.call.onCallWords
 import com.teamofsilicons.beetle.call.words
 import com.teamofsilicons.beetle.R
+import com.teamofsilicons.beetle.org.FirstThing
+import com.teamofsilicons.beetle.org.WHAT_IS_IT
 import com.teamofsilicons.beetle.settings.SettingsPart
 import com.teamofsilicons.beetle.RootModel
 import com.teamofsilicons.beetle.update.Updater
@@ -132,14 +135,15 @@ object SignInFlow {
     /**
      * Signs in, beside the accounts that are here already: Silicon Accounts asks which one. [want] is the one that should come
      * back. Also signs in once more, for an app the sign-in before did not have: what is written stays (data/Accounts.kt).
+     * [then]: what is open afterwards (org/Start.kt).
      */
-    fun start(activity: Context, want: String? = null) {
+    fun start(activity: Context, want: String? = null, then: String? = null) {
         val here = Beetle.accounts
         if (here.full && here.of(want) == null) { Told.say(FULL); return }
         val bytes = ByteArray(32).also { SecureRandom().nextBytes(it) }
         val verifier = Base64.encodeToString(bytes, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
         val challenge = Base64.encodeToString(MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray()), Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
-        prefs(activity).edit(commit = true) { putString("verifier", verifier); putString("want", want) }
+        prefs(activity).edit(commit = true) { putString("verifier", verifier); putString("want", want); putString("then", then) }
         // Beetle sends the browser back to this app (its package is the link's scheme) with a one-time code.
         val more = (if (here.all.value.isEmpty()) "" else "&add=1") + if (want.isNullOrBlank()) "" else "&want=${Uri.encode(want)}"
         val url = Uri.parse("${Beetle.api.base}/auth/app?challenge=$challenge&app=${Uri.encode(activity.packageName)}$more")
@@ -152,20 +156,25 @@ object SignInFlow {
     /** Once more, for the account on screen: it has to ask for something its sign-in didn't have. */
     fun again(activity: Context) = start(activity, Beetle.seat.id.ifBlank { null })
 
-    /** Back from Silicon Accounts: the account that came is on screen from here on. The answer is what went wrong, or null. */
-    suspend fun finish(context: Context, code: String): String? {
-        val verifier = prefs(context).getString("verifier", null) ?: return "That sign-in was started somewhere else. Try again."
+    /** What a sign-in came to: whose it is and what opens in it, or what went wrong. */
+    class Came(val seat: Seat? = null, val then: String? = null, val problem: String? = null)
+
+    /** Back from Silicon Accounts: the account that came is on screen from here on. */
+    suspend fun finish(context: Context, code: String): Came {
+        val verifier = prefs(context).getString("verifier", null) ?: return Came(problem = "That sign-in was started somewhere else. Try again.")
         val want = prefs(context).getString("want", null)
+        val then = prefs(context).getString("then", null)
         return try {
-            val seat = Beetle.accounts.redeem(code, verifier) ?: return "Beetle didn’t sign you in. Try again."
+            val seat = Beetle.accounts.redeem(code, verifier) ?: return Came(problem = "Beetle didn’t sign you in. Try again.")
             Beetle.front.show(seat)
             // Silicon Accounts can't be told which one: they may have picked another. It is here now, and that is said.
-            if (want != null && Beetle.accounts.of(want) !== seat) Told.say("You signed in as ${bare(seat.id)}, not ${bare(want)}.", "Try again") { start(context.applicationContext, want) }
-            null
+            val other = want != null && Beetle.accounts.of(want) !== seat
+            if (other) Told.say("You signed in as ${bare(seat.id)}, not ${bare(want)}.", "Try again") { start(context.applicationContext, want, then) }
+            Came(seat, then.takeIf { !other })
         } catch (e: ApiError) {
-            e.saying
+            Came(problem = e.saying)
         } finally {
-            prefs(context).edit(commit = true) { remove("verifier"); remove("want") }
+            prefs(context).edit(commit = true) { remove("verifier"); remove("want"); remove("then") }
         }
     }
 
@@ -289,7 +298,7 @@ fun ChatsScreen(nav: Nav, beside: Boolean = false) {
     var requests by remember(waiting == 0) { mutableStateOf(false) }
     var searching by remember { mutableStateOf(false) }
     val list = rememberLazyListState()
-    val needsHome = remember(me, home, silicons) { repo.needsHome() }
+    val noHome = remember(me, home, silicons) { repo.noHome() }
     val shown = remember(rail, filter) {
         val q = filter.trim().lowercase()
         if (q.isEmpty()) rail.items else rail.items.filter { it.title.lowercase().contains(q) || (it.id ?: "").lowercase().contains(q) }
@@ -301,13 +310,16 @@ fun ChatsScreen(nav: Nav, beside: Boolean = false) {
     fun closeSearch() { filter = ""; searching = false }
     BackHandler(searching || reordering) { closeSearch(); reordering = false }
     fun move(key: String, target: String) { repo.pin(key, true, target) }
-    val foot = me?.member == true && !searching && !reordering
+    // (Before there is a Home nothing is left of anything: the page says what to begin with.)
+    val foot = me?.seesHome == true && !noHome && !searching && !reordering
     val rows = rememberAccounts()
     val sheets = rememberAccountSheets()
     val apart = rows.size > 1 || me?.org != null
+    val invited = Beetle.accounts.device.collectAsState().value?.invites.orEmpty().let { l -> when (l.size) { 0 -> null; 1 -> "${l[0].title} invited you" to Screen.Invited(l[0].id); else -> "${l.size} invitations" to Screen.YourOrgs } }
     val acts = AccountActs(
         open = sheets::open, about = { nav.settings(SettingsPart.Account) }, add = { nav.go(Screen.AddAccount) }, settings = { nav.go(Screen.Settings) },
         signOut = sheets.out::ask, signOutAll = sheets.out::askAll.takeIf { rows.count { it.state == "ok" } > 1 },
+        invited = invited?.let { (words, to) -> words to { nav.go(to) } },
         mute = sheets::mute.takeIf { apart && rows.firstOrNull()?.muted == false }, unmute = sheets::unmute.takeIf { apart && rows.firstOrNull()?.muted == true },
     )
 
@@ -323,7 +335,7 @@ fun ChatsScreen(nav: Nav, beside: Boolean = false) {
                 Button("Done", { reordering = false }, look = Look.Ghost)
             } else ChatsTop(
                 rows, me?.org?.title, acts, hidden = { hidden = true }.takeIf { rail.hidden.isNotEmpty() }, search = { searching = true },
-                settings = { nav.go(Screen.Settings) }, new = { creating = true }.takeIf { rail.dm || me?.member == true },
+                settings = { nav.go(Screen.Settings) }, new = { creating = true }.takeIf { rail.dm || me?.makes == true || me?.asks == true },
             )
         }
         Box(Modifier.padding(horizontal = 14.dp)) { UpdateBanner() }
@@ -336,18 +348,19 @@ fun ChatsScreen(nav: Nav, beside: Boolean = false) {
             LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = if (foot) 24.dp else 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())) {
                 // Keep the top anchored when requests arrive above the first chat.
                 item("top") { Spacer(Modifier.height(4.dp)) }
-                if (needsHome && !reordering) item("home") {
+                // Chats with people, and no silicon of their own yet.
+                if (noHome && me?.makes == true && rail.items.isNotEmpty() && !reordering && !searching) item("first") {
                     Row(
-                        Modifier.padding(horizontal = 14.dp, vertical = 8.dp).fillMaxWidth().clip(Shapes.container).background(Ui.accentSubtle).clickable { nav.settings(SettingsPart.Home) }.padding(14.dp),
+                        Modifier.padding(horizontal = 14.dp, vertical = 8.dp).fillMaxWidth().clip(Shapes.container).background(Ui.accentSubtle).clickable { nav.go(Screen.NewSilicon(visit = System.nanoTime())) }.padding(14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        PhIcon(Ph.HouseSimple, size = 22.dp, tint = Ui.accent)
+                        PhIcon(Ph.Sparkle, size = 22.dp, tint = Ui.accent)
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
-                            Text("Connect an AI account", style = Type.label.copy(color = Ui.accentStrong))
-                            Text("So your silicons have something to think with", style = Type.small.copy(color = Ui.accentStrong.copy(alpha = 0.75f)))
+                            Text(me?.org?.let { "Make ${it.title}’s first silicon" } ?: "Make your first silicon", style = Type.label.copy(color = Ui.accentStrong))
+                            Text(WHAT_IS_IT, style = Type.small.copy(color = Ui.accentStrong))
                         }
-                        PhIcon(Ph.CaretRight, size = 16.dp, tint = Ui.accent)
+                        PhIcon(Ph.CaretRight, size = 16.dp, tint = Ui.accent, modifier = Modifier.padding(start = 8.dp))
                     }
                 }
                 if ((waiting > 0 || asks.blocked.isNotEmpty()) && !searching && !reordering) item("requests") {
@@ -396,13 +409,7 @@ fun ChatsScreen(nav: Nav, beside: Boolean = false) {
                     }
                 }
                 if (rail.loaded && rail.items.isEmpty()) item("empty") {
-                    Empty(Ph.ChatCircle, "No chats yet", "Start one with a silicon or a person.", Modifier.padding(top = 40.dp)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (rail.dm) Button("New chat", { nav.go(Screen.NewChat) }, look = Look.Primary, icon = Ph.NotePencil)
-                            // Members have a Home here and make silicons; a guest talks to the ones they were invited to.
-                            if (me?.member == true) Button("New silicon", { nav.go(Screen.NewSilicon(visit = System.nanoTime())) }, look = Look.Secondary, icon = Ph.Plus)
-                        }
-                    }
+                    if (beside) Text("No chats yet", style = Type.small, modifier = Modifier.padding(18.dp)) else FirstThing(nav, rail.dm, Modifier.padding(top = 48.dp))
                 }
                 rail.error?.let { err -> item("err") { Text(err, style = Type.small.copy(color = Ui.warning), modifier = Modifier.padding(18.dp)) } }
             }
@@ -426,7 +433,7 @@ fun ChatsScreen(nav: Nav, beside: Boolean = false) {
             SheetItem(Ph.ChatCircle, "New chat") { creating = false; nav.go(Screen.NewChat) }
             SheetItem(Ph.UsersThree, "New group") { creating = false; nav.go(Screen.NewGroup) }
         }
-        if (me?.member == true) SheetItem(Ph.Sparkle, "New silicon") {
+        if (me?.makes == true || me?.asks == true) SheetItem(Ph.Sparkle, if (me?.makes == true) "New silicon" else "Ask for a silicon") {
             creating = false
             nav.go(Screen.NewSilicon(visit = System.nanoTime()))
         }
@@ -694,11 +701,11 @@ fun NewChatScreen(nav: Nav, group: Boolean = false) {
                 }
             },
             // Members have a Home here and make silicons; a guest talks to the ones they were invited to.
-            first = if (!group && me?.member == true) ({
+            first = if (!group && (me?.makes == true || me?.asks == true)) ({
                 Row(Modifier.fillMaxWidth().clickable { nav.go(Screen.NewSilicon(visit = System.nanoTime())) }.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(40.dp).clip(Shapes.avatar).background(Ui.muted), contentAlignment = Alignment.Center) { PhIcon(Ph.Plus, size = 18.dp, tint = Ui.soft) }
                     Spacer(Modifier.width(12.dp))
-                    Text("New silicon", style = Type.label, modifier = Modifier.weight(1f))
+                    Text(if (me?.makes == true) "New silicon" else "Ask for a silicon", style = Type.label, modifier = Modifier.weight(1f))
                     PhIcon(Ph.CaretRight, size = 16.dp, tint = Ui.faint)
                 }
             }) else null,

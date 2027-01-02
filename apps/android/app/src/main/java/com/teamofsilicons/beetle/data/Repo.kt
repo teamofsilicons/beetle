@@ -123,6 +123,17 @@ class Repo(
         return me
     }
 
+    /** They said how they use Beetle with this account: "individual" or "organization". The other can be had as well, later. */
+    suspend fun start(way: String) {
+        val got = api.post("/api/me/start", json("as" to way)).decode<Me>()
+        // What the choice changed, not all there is about them.
+        val me = (_me.value ?: got).copy(start = got.start, space = got.space, org = got.org, can = got.can, homeMade = got.homeMade)
+        _me.value = me
+        kept.write("me", Me.serializer(), me)
+        scope.launch { load() }
+        com.teamofsilicons.beetle.Beetle.accounts.read()
+    }
+
     /** Reads everything the app opens on: who this is, their chats, Home and silicons. */
     suspend fun load(): Boolean {
         val me = readMe() ?: return false
@@ -206,12 +217,14 @@ class Repo(
         }
     }
 
-    /** The carbon still has to set up their Home (the same test the desktop makes). */
-    fun needsHome(): Boolean {
+    /** The step for the Home is done. */
+    fun homeMade() { _me.update { it?.copy(homeMade = true) }; scope.launch { readMe() } }
+
+    /** Nothing of theirs can think yet: there is no Home, or no AI account in it. Making the first silicon begins with that. */
+    fun noHome(): Boolean {
         val me = _me.value ?: return false
-        val home = _home.value ?: return false
-        val own = _silicons.value.any { it.owner == me.account?.id }
-        return me.member && !home.ready && !own
+        if (!me.member || _silicons.value.any { me.org != null || it.owner == me.account?.id }) return false
+        return me.homeMade == false || _home.value?.ready == false
     }
 
     fun item(key: String): RailItem? = _rail.value.items.firstOrNull { it.key == key }

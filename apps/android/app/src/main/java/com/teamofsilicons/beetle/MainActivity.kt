@@ -24,10 +24,19 @@ import android.os.SystemClock
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.compose.runtime.key
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.foundation.layout.widthIn
 import com.teamofsilicons.beetle.accounts.GoneSheet
 import com.teamofsilicons.beetle.accounts.Seat
 import com.teamofsilicons.beetle.accounts.Seat.Companion.forSeat
 import com.teamofsilicons.beetle.conv.Shortcuts
+import com.teamofsilicons.beetle.org.ChooseScreen
+import com.teamofsilicons.beetle.org.InNote
+import com.teamofsilicons.beetle.org.InvitedScreen
+import com.teamofsilicons.beetle.org.JoinOrgScreen
+import com.teamofsilicons.beetle.org.MakeOrgScreen
+import com.teamofsilicons.beetle.org.OrgWelcomeScreen
+import com.teamofsilicons.beetle.org.Then
+import com.teamofsilicons.beetle.org.YourOrgsScreen
 import com.teamofsilicons.beetle.ui.LocalPage
 import com.teamofsilicons.beetle.ui.LocalShared
 import kotlin.coroutines.cancellation.CancellationException
@@ -45,7 +54,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -74,7 +82,6 @@ import com.teamofsilicons.beetle.ui.Dots
 import com.teamofsilicons.beetle.ui.Empty
 import com.teamofsilicons.beetle.home.HomeLaneScreen
 import com.teamofsilicons.beetle.home.HomeModelsScreen
-import com.teamofsilicons.beetle.home.HomeScreen
 import com.teamofsilicons.beetle.home.HomeTryScreen
 import com.teamofsilicons.beetle.settings.SectionScreen
 import com.teamofsilicons.beetle.settings.SettingsPart
@@ -115,7 +122,6 @@ class Pages(val seat: Seat) {
     var openChat: String? = null
     /** A screen to open once signed in (from a widget). */
     var openScreen: Screen? = null
-    var setupLater by mutableLongStateOf(seat.prefs.homeSetupLater)
     /** Android's steps for the parts of the phone (permissions and the like), walked from this window. */
     val setup = PhoneSetup()
     private val known get() = seat.repo.me.value != null
@@ -173,6 +179,16 @@ class Pages(val seat: Seat) {
     }
 
     fun chat(key: String) { if (known) nav.openChat(key) else openChat = key }
+
+    /** They just joined the organization this account is in: it says hello (org/JoinOrg.kt). */
+    var joined by mutableStateOf(false)
+        private set
+
+    /** Signed in from a page that said what comes next. */
+    fun then(what: String?) {
+        if (what == Then.IN) joined = true
+        Then.screen(what)?.let(::open)
+    }
 
     /** A page asked for from outside; a section of Settings opens in Settings. */
     fun open(s: Screen) {
@@ -254,7 +270,11 @@ class RootModel : ViewModel() {
         signingIn = true
         problem = null
         viewModelScope.launch {
-            problem = SignInFlow.finish(context, code)
+            val from = now
+            val came = SignInFlow.finish(context, code)
+            problem = came.problem
+            // What it was signed in from is decided; the account goes on where that led.
+            came.seat?.let { from.nav.begun(); of(it).then(came.then) }
             signingIn = false
         }
     }
@@ -416,6 +436,13 @@ class MainActivity : FrontWindow() {
     }
 }
 
+/** Beside the chats while none is open: what to begin with, when there are none. */
+@Composable
+private fun BesideChats(nav: Nav) = Box(Modifier.fillMaxSize().background(Ui.canvas), contentAlignment = Alignment.Center) {
+    val rail by Beetle.repo.rail.collectAsState()
+    if (rail.loaded && rail.items.isEmpty()) com.teamofsilicons.beetle.org.FirstThing(nav, rail.dm, Modifier.widthIn(max = 420.dp)) else Empty(Ph.ChatCircle, "Pick a chat")
+}
+
 @Composable
 private fun Root(m: RootModel) {
     val seat by Beetle.accounts.now.collectAsState()
@@ -432,8 +459,6 @@ private fun Root(m: RootModel) {
 private fun Account(root: RootModel, m: Pages) {
     val signIn by Beetle.store.signIn.collectAsState()
     val me by Beetle.repo.me.collectAsState()
-    val home by Beetle.repo.home.collectAsState()
-    val silicons by Beetle.repo.silicons.collectAsState()
     val activity = androidx.activity.compose.LocalActivity.current
 
     if (signIn == null) {
@@ -450,14 +475,9 @@ private fun Account(root: RootModel, m: Pages) {
         }
         return
     }
-    // Only when the Home is not set up yet: once, before anything else, then as a banner in the list.
-    val needsHome = remember(me, home, silicons) { Beetle.repo.needsHome() }
-    if (needsHome && m.setupLater == 0L && m.nav.stack.size == 1) {
-        HomeScreen(m.nav, onLater = { Beetle.prefs.homeSetupLater = System.currentTimeMillis(); m.setupLater = Beetle.prefs.homeSetupLater })
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) { com.teamofsilicons.beetle.ui.ToldBar() }
-        return
-    }
     val nav = m.nav
+    // Who is new says first how they use Beetle: until then there is nothing under the pages that ask.
+    val choosing = me?.start == "choose"
     // The pages as one seekable transition: buttons and links move the stack and the pages follow;
     // the back gesture seeks it, so the page underneath shows as the thumb moves (predictive back).
     val pages = remember { SeekableTransitionState(nav.top) }
@@ -482,7 +502,7 @@ private fun Account(root: RootModel, m: Pages) {
     }
     // A tablet or an unfolded phone has room for both: the chats stay on the left, what is open is beside them.
     val across = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
-    val wide = across >= 640
+    val wide = across >= 640 && !choosing
     SharedTransitionLayout {
         CompositionLocalProvider(LocalShared provides this, LocalPhoneSetup provides m.setup) {
             androidx.compose.foundation.layout.Row(Modifier.fillMaxSize().background(Ui.background)) {
@@ -507,7 +527,7 @@ private fun Account(root: RootModel, m: Pages) {
             ) { screen ->
                 CompositionLocalProvider(LocalPage provides this) {
                     when (screen) {
-                        Screen.Chats -> if (wide) Box(Modifier.fillMaxSize().background(Ui.canvas), contentAlignment = Alignment.Center) { Empty(Ph.ChatCircle, "Pick a chat") } else ChatsScreen(nav)
+                        Screen.Chats -> if (choosing) ChooseScreen(nav) else if (wide) BesideChats(nav) else ChatsScreen(nav)
                         is Screen.Chat -> ChatScreen(screen.key, nav)
                         Screen.NewChat -> NewChatScreen(nav)
                         Screen.NewGroup -> NewChatScreen(nav, group = true)
@@ -537,6 +557,11 @@ private fun Account(root: RootModel, m: Pages) {
                             root.of(other).open(Screen.ShareTo)
                         }
                         Screen.AddAccount -> com.teamofsilicons.beetle.accounts.AddAccountScreen(nav)
+                        Screen.YourOrgs -> YourOrgsScreen(nav)
+                        Screen.MakeOrg -> MakeOrgScreen(nav)
+                        Screen.OrgWelcome -> OrgWelcomeScreen(nav)
+                        is Screen.Invited -> InvitedScreen(screen.id, nav)
+                        is Screen.JoinOrg -> JoinOrgScreen(screen.token, nav)
                     }
                 }
             }
@@ -548,5 +573,6 @@ private fun Account(root: RootModel, m: Pages) {
     com.teamofsilicons.beetle.call.OfferPrompt()
     com.teamofsilicons.beetle.ui.GroupJoinSheet(nav)
     com.teamofsilicons.beetle.ui.SiliconAsksHost(m.nav)
+    if (me?.org != null && nav.top !is com.teamofsilicons.beetle.ui.Begins) InNote(m.joined, nav)
     androidx.compose.foundation.layout.Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.BottomCenter) { com.teamofsilicons.beetle.ui.ToldBar() }
 }

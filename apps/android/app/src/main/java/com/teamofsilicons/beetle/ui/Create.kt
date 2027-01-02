@@ -66,6 +66,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.Color
 import com.teamofsilicons.beetle.Beetle
 import com.teamofsilicons.beetle.accounts.SeatModel
 import com.teamofsilicons.beetle.accounts.ownState
@@ -84,8 +91,13 @@ import com.teamofsilicons.beetle.data.obj
 import com.teamofsilicons.beetle.data.str
 import com.teamofsilicons.beetle.data.type
 import com.teamofsilicons.beetle.feel.Feel
+import com.teamofsilicons.beetle.home.HomeFirst
+import com.teamofsilicons.beetle.home.HomeScreen
 import com.teamofsilicons.beetle.net.Api
 import com.teamofsilicons.beetle.net.ApiError
+import com.teamofsilicons.beetle.org.AskSiliconScreen
+import com.teamofsilicons.beetle.org.ChooseScreen
+import com.teamofsilicons.beetle.org.oneHome
 import com.teamofsilicons.beetle.ui.chat.Links
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
@@ -546,8 +558,68 @@ private fun java.io.InputStream.readNBytesCompat(max: Int): ByteArray {
     return out.toByteArray()
 }
 
+/**
+ * Making a silicon, and what comes before the first one: how they use Beetle, when nobody asked yet, and the Home it lives in.
+ * In an organization who may not make one asks for it here.
+ */
 @Composable
 fun NewSiliconScreen(screen: Screen.NewSilicon, nav: Nav) {
+    val me by Beetle.repo.me.collectAsState()
+    val home by Beetle.repo.home.collectAsState()
+    val silicons by Beetle.repo.silicons.collectAsState()
+    val none = remember(me, home, silicons) { Beetle.repo.noHome() }
+    // Once the Home is there this is about the silicon, whatever is heard of the Home while it is being made.
+    var past by rememberSaveable { mutableStateOf(screen.resume != null) }
+    LaunchedEffect(none, home) { if (!none && home != null) past = true }
+    when {
+        past -> SiliconForm(screen, nav)
+        me?.start != null -> ChooseScreen(nav) { nav.back() }
+        me?.asks == true -> AskSiliconScreen(nav)
+        none -> HomeFirstScreen(nav, "New silicon")
+        else -> SiliconForm(screen, nav)
+    }
+}
+
+/** "1 Your Home · 2 Your silicon", with the one they are at. */
+@Composable
+private fun FirstSteps(at: Int) {
+    val org = Beetle.repo.me.collectAsState().value?.org
+    val names = listOf(org?.let { "${it.title}’s Home" } ?: "Your Home", "Your silicon")
+    Row(Modifier.fillMaxWidth().background(Ui.background).padding(horizontal = 18.dp, vertical = 10.dp).semantics(mergeDescendants = true) { contentDescription = "Step $at of 2: ${names[at - 1]}" }, verticalAlignment = Alignment.CenterVertically) {
+        names.forEachIndexed { i, name ->
+            val on = i + 1 == at
+            val done = i + 1 < at
+            if (i > 0) Box(Modifier.padding(horizontal = 10.dp).width(20.dp).height(1.dp).background(Ui.borderStrong))
+            Box(Modifier.size(22.dp).clip(Shapes.avatar).background(if (on) Ui.accent else if (done) Ui.green.tint else Ui.muted), contentAlignment = Alignment.Center) {
+                if (done) PhIcon(Ph.Check, size = 13.dp, tint = Ui.green.ink) else Text("${i + 1}", style = Type.small.copy(color = if (on) Color.White else Ui.textMuted, fontWeight = FontWeight(600)))
+            }
+            Text(name, style = Type.label.copy(color = if (on) Ui.ink else Ui.textMuted), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp).clearAndSetSemantics { })
+        }
+    }
+}
+
+/** The first of the two steps to a first silicon: the Home it lives in. */
+@Composable
+fun HomeFirstScreen(nav: Nav, title: String) {
+    val me = Beetle.repo.me.collectAsState().value ?: return
+    val org = me.org
+    Column(Modifier.fillMaxSize().background(Ui.canvas)) {
+        TopBar(title, onBack = { nav.back() })
+        if (!me.can.configure) {
+            Empty(Ph.HouseSimple, "${org?.title}’s Home isn’t ready", "Ask an owner or admin.", Modifier.padding(top = 40.dp)) { Button("Back", { nav.back() }, look = Look.Secondary) }
+            return
+        }
+        FirstSteps(1)
+        HomeScreen(nav, HomeFirst(
+            title = if (org != null) "${org.title}’s Home" else "Your Home",
+            text = if (org != null) "${org.title}’s silicons live in this Home and think with the model accounts you connect here. ${oneHome(org.title)}" else "Your silicons live in your Home and think with the model accounts you connect there.",
+            make = if (org != null) "Make ${org.title}’s Home" else "Make my Home",
+        ) { Beetle.repo.homeMade() })
+    }
+}
+
+@Composable
+private fun SiliconForm(screen: Screen.NewSilicon, nav: Nav) {
     val m: CreateModel = viewModel(key = "create:${screen.resume.orEmpty()}:${screen.visit}") { CreateModel(screen.resume, screen.start) }
     val context = LocalContext.current
     var again by remember { mutableStateOf(false) }
@@ -675,25 +747,27 @@ private fun RoundTool(icon: String, label: String, modifier: Modifier = Modifier
 }
 
 @Composable
-private fun Labeled(label: String, content: @Composable () -> Unit) {
+internal fun Labeled(label: String, content: @Composable () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(top = 14.dp)) {
         Text(label, style = Type.small.copy(color = Ui.secondary), modifier = Modifier.padding(start = 2.dp, bottom = 6.dp))
         content()
     }
 }
 
-/** Silicon UI's text box: a muted squircle; with [prefix] the part of the value that is always there. */
+/** Silicon UI's text box: a muted squircle; with [prefix] and [suffix] the parts of the value that are always there. [label] is what TalkBack calls it. */
 @Composable
-private fun Input(value: String, onChange: (String) -> Unit, placeholder: String, prefix: String? = null, lines: Int = 1, keyboard: KeyboardOptions = KeyboardOptions.Default) {
+internal fun Input(value: String, onChange: (String) -> Unit, placeholder: String, prefix: String? = null, lines: Int = 1, keyboard: KeyboardOptions = KeyboardOptions.Default, suffix: String? = null, label: String? = null, actions: KeyboardActions = KeyboardActions.Default) {
     Row(Modifier.fillMaxWidth().clip(Shapes.control).background(Ui.muted).heightIn(min = if (lines > 1) (22 * lines + 22).dp else 44.dp).padding(horizontal = 12.dp, vertical = 11.dp), verticalAlignment = if (lines > 1) Alignment.Top else Alignment.CenterVertically) {
         if (prefix != null) Text(prefix, style = Type.body.copy(color = Ui.textMuted))
         Box(Modifier.weight(1f)) {
             if (value.isEmpty()) Text(placeholder, style = Type.body.copy(color = Ui.faint), maxLines = lines, overflow = TextOverflow.Ellipsis)
             BasicTextField(
                 value = value, onValueChange = onChange, singleLine = lines == 1, maxLines = if (lines == 1) 1 else 8,
-                textStyle = Type.body, cursorBrush = SolidColor(Ui.accent), keyboardOptions = keyboard, modifier = Modifier.fillMaxWidth(),
+                textStyle = Type.body, cursorBrush = SolidColor(Ui.accent), keyboardOptions = keyboard, keyboardActions = actions,
+                modifier = Modifier.fillMaxWidth().then(if (label != null) Modifier.semantics { contentDescription = label } else Modifier),
             )
         }
+        if (suffix != null) Text(suffix, style = Type.body.copy(color = Ui.textMuted), maxLines = 1)
     }
 }
 

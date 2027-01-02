@@ -226,9 +226,15 @@ class Prefs(context: Context, slot: String = "") : Agreements {
     override fun callNotice(account: String): Int = p.getInt("call_notice:$account", 0)
     override fun agreed(account: String, notice: Int) = p.edit(commit = true) { putInt("call_notice:$account", notice) }
 
-    var homeSetupLater: Long
-        get() = own.getLong("home_setup_later", 0)
-        set(v) = own.edit { putLong("home_setup_later", v) }
+    /** An organization they are making with this account (org/MakeOrg.kt), until it is open: never made twice. */
+    var orgMaking: String?
+        get() = own.getString("org_making", null)
+        set(v) = own.edit(commit = true) { putString("org_making", v) }
+
+    /** In an organization: "You're in Acme" was said on this phone. */
+    var orgGreeted: Boolean
+        get() = own.getBoolean("org_greeted", false)
+        set(v) = own.edit { putBoolean("org_greeted", v) }
 
     /** Alarms to the minute were offered while setting up what a silicon was allowed: once is enough. */
     var exactOffered: Boolean
@@ -309,7 +315,7 @@ class Prefs(context: Context, slot: String = "") : Agreements {
     fun clearForSignOut() = own.edit {
         recentChats.value = emptyList()
         remove("recent_chats")
-        remove("phone_state"); remove("phone_owed"); remove("inbox_seq"); remove("talked_to_silicon"); remove("home_setup_later"); remove("last_unread")
+        remove("phone_state"); remove("phone_owed"); remove("inbox_seq"); remove("talked_to_silicon"); remove("home_setup_later"); remove("org_making"); remove("org_greeted"); remove("last_unread")
         remove("ask_key"); remove("ask_name"); remove("widget_usage"); remove("widget_chats"); remove("ring_said")
         remove("unread_chats"); remove("unread_calls")
     }

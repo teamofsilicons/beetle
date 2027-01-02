@@ -62,9 +62,9 @@ object HomeWords {
     enum class Kind { Bad, Warn }
 
     /** What is wrong with the Home, or worth knowing, over its accounts. */
-    fun note(h: HomeView, problem: String?): Pair<String, Kind>? = when {
+    fun note(h: HomeView, problem: String?, name: String = "your Home"): Pair<String, Kind>? = when {
         !h.omni -> "This Beetle can’t run any models yet: Omni isn’t installed on it." to Kind.Bad
-        !h.live -> "Your Home is offline. Pull down to reconnect." to Kind.Warn
+        !h.live -> "${name.replaceFirstChar(Char::uppercase)} is offline. Pull down to reconnect." to Kind.Warn
         problem != null -> "$problem Showing what was read last." to Kind.Warn
         !h.limitsAvailable -> "Account limits are unavailable right now." to Kind.Warn
         h.standIn -> "Accounts, replies and activity are simulated in stand-in mode." to Kind.Warn
@@ -78,9 +78,11 @@ object HomeWords {
         else -> p.about.ifBlank { p.by?.let { "By $it" } }
     }
 
-    fun removing(a: HomeAccount, h: HomeView?, silicons: Boolean): String =
-        if (a.connected && silicons && h?.accounts?.count { it.connected } == 1) "It’s the only account in your Home. Your silicons can’t think until you connect another."
-        else "Your silicons stop using it. You can connect it again any time."
+    fun removing(a: HomeAccount, h: HomeView?, silicons: Boolean, org: String? = null): String {
+        val whose = org?.let { "$it’s" } ?: "Your"
+        return if (a.connected && silicons && h?.accounts?.count { it.connected } == 1) "It’s the only account in ${org?.let { "$it’s" } ?: "your"} Home. $whose silicons can’t think until you connect another."
+        else "$whose silicons stop using it. You can connect it again any time."
+    }
 
     /** One line for the foot of the chats and the top of Settings: what matters most. */
     fun short(h: HomeView?): String? {

@@ -1,7 +1,10 @@
 package com.teamofsilicons.beetle.data
 
 import com.teamofsilicons.beetle.org.Can
+import com.teamofsilicons.beetle.org.Named
 import com.teamofsilicons.beetle.org.Org
+import com.teamofsilicons.beetle.org.OrgShort
+import com.teamofsilicons.beetle.org.SiliconCan
 import com.teamofsilicons.beetle.org.Space
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -42,7 +45,14 @@ data class Me(
     val can: Can = Can(),
     /** False until there is a Home: the first silicon starts with making it. */
     @SerialName("home_made") val homeMade: Boolean? = null,
-)
+) {
+    /** Somebody with a Beetle of their own or in an organization, who may make silicons, ask for one, see the Home. A guest may none of it. */
+    val makes: Boolean get() = member && can.make
+    /** Whose Home it is, as said: an organization's silicons share one. */
+    val homeName: String get() = org?.let { "${it.title}’s Home" } ?: "your Home"
+    val asks: Boolean get() = member && !can.make && can.ask
+    val seesHome: Boolean get() = member && can.home
+}
 
 /** Someone as Beetle's pages show them: a person, a silicon, or (for a list) a group. */
 @Serializable
@@ -356,6 +366,12 @@ data class SiliconSpec(
     val deployedAt: String? = null,
     /** Saved changes that wait for it to be restarted with them. */
     val pending: Boolean = false,
+    /** Whose it is when it isn't a person's: an organization's, who made it there, and in whose name. */
+    val org: OrgShort? = null, val maker: Named? = null, @SerialName("as") val inName: Named? = null,
+    /** Why they can use it ("everyone", "team:…", "person"), and what they may do with it. An individual's says neither. */
+    val why: String? = null, val can: SiliconCan? = null,
+    /** Who it is for, in words: for who looks after it. */
+    @SerialName("for") val forWhom: String? = null,
 ) {
     val name: String get() = displayName?.takeIf { it.isNotBlank() } ?: id
     val who: Who get() = Who(id = id, name = name, pfp = pfp, kind = "silicon", uuid = uuid, seed = seed)
@@ -441,6 +457,10 @@ data class Provider(
 data class HomeView(
     val ready: Boolean = false, val standIn: Boolean = false, val providers: List<Provider> = emptyList(),
     val live: Boolean = true, val omni: Boolean = true, val limitsAvailable: Boolean = true, val checkedAt: String? = null,
+    /** False: nobody made it yet, and reading it makes nothing. It comes with the first account that is connected. */
+    val made: Boolean = true,
+    /** False: what the accounts did and have left isn't for this person. */
+    val usage: Boolean = true,
 )
 
 // ---------- calls ----------

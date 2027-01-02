@@ -45,7 +45,7 @@ fun groupPicture(context: Context, uri: Uri): ByteArray? = runCatching {
 }.getOrNull()
 
 /** The photo, no larger than it needs to be, and turned as the camera held it (Android 9 and later). */
-private fun readPicture(context: Context, uri: Uri): Bitmap? {
+internal fun readPicture(context: Context, uri: Uri): Bitmap? {
     if (Build.VERSION.SDK_INT >= 28) return ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { d, info, _ ->
         d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
         d.setTargetSampleSize(sampleFor(info.size.width, info.size.height))

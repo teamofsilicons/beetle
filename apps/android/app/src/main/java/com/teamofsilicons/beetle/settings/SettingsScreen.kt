@@ -53,10 +53,12 @@ import com.teamofsilicons.beetle.home.accounts
 import com.teamofsilicons.beetle.home.tightest
 import com.teamofsilicons.beetle.home.usageWords
 import com.teamofsilicons.beetle.open.Apps
+import com.teamofsilicons.beetle.org.ChooseScreen
 import com.teamofsilicons.beetle.ui.Avatar
 import com.teamofsilicons.beetle.ui.Card
 import com.teamofsilicons.beetle.ui.Empty
 import com.teamofsilicons.beetle.ui.Field
+import com.teamofsilicons.beetle.ui.HomeFirstScreen
 import com.teamofsilicons.beetle.ui.ListRow
 import com.teamofsilicons.beetle.ui.Nav
 import com.teamofsilicons.beetle.ui.Ph
@@ -188,9 +190,23 @@ private fun WhatIsLeft(onOpen: () -> Unit) {
 /** One section, on a page of its own. */
 @Composable
 fun SectionScreen(part: SettingsPart, nav: Nav) {
-    if (part == SettingsPart.Home) { HomeScreen(nav); return }
+    if (part == SettingsPart.Home) { HomeOrFirst(nav); return }
     Column(Modifier.fillMaxSize().background(Ui.canvas)) {
         SettingsBar(part.label, nav)
         PageBody { SectionBody(part, nav) }
+    }
+}
+
+/** The Home; while nothing of theirs can think yet, the same first step a first silicon begins with. */
+@Composable
+private fun HomeOrFirst(nav: Nav) {
+    val me by Beetle.repo.me.collectAsState()
+    val home by Beetle.repo.home.collectAsState()
+    val silicons by Beetle.repo.silicons.collectAsState()
+    val none = remember(me, home, silicons) { Beetle.repo.noHome() }
+    when {
+        me?.start != null -> ChooseScreen(nav) { nav.back() }
+        none && me?.makes == true -> HomeFirstScreen(nav, "Home")
+        else -> HomeScreen(nav)
     }
 }

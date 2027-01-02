@@ -27,6 +27,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.update
 import kotlinx.serialization.json.JsonNull
+import kotlinx.coroutines.Job
 
 /** One of the accounts of this phone, as a list shows it: [title] and [detail] tell it from the others. */
 data class AccountHere(
@@ -82,6 +83,9 @@ class Accounts(private val app: Application, val sessions: Sessions) {
     val only: Boolean get() = _all.value.size < 2
     /** As many as fit on one device. */
     val full: Boolean get() = _all.value.size >= (_device.value?.max ?: MOST)
+
+    /** Their own account on this phone, not an organization's: organizations are made and joined with it, whichever is on screen. */
+    val individual: Seat? get() = _all.value.filter { s -> s.signedIn && s.me.let { if (it == null) '.' !in s.id else it.org == null && it.space?.kind != "organization" } }.let { l -> l.firstOrNull { it === _now.value } ?: l.firstOrNull() }
 
     /** Does [work] for each of them, as that account. */
     fun each(work: (Seat) -> Unit) = _all.value.forEach { s -> s.inside { work(s) } }
@@ -256,32 +260,29 @@ class Accounts(private val app: Application, val sessions: Sessions) {
 
     // ---------- what Beetle says of them ----------
 
-    private var reading = false
+    private var reading: Job? = null
     private var again = false
 
     /** Reads what is unread in each and which others there could be. */
-    fun read() {
-        if (reading) { again = true; return }
-        reading = true
-        Beetle.always.launch {
-            try {
-                do {
-                    again = false
-                    val seat = _now.value.takeIf { it.signedIn } ?: return@launch
-                    val got = try { seat.api.request("GET", "/api/device/accounts", beside = true).decode<DeviceAccounts>() } catch (e: ApiError) { return@launch }
-                    _device.value = got
-                    got.accounts.forEach { a ->
-                        // By who it is: its id can be another by now.
-                        val s = a.account.uuid?.let { u -> _all.value.firstOrNull { it.me?.account?.uuid == u } } ?: of(a.account.id) ?: return@forEach
-                        if (a.state == "ended") { ended(s, a.why ?: "ended"); return@forEach }
-                        s.inside { known(s, a.account.id) }
-                        s.unread(a.unread)
-                        // The one on screen hears of a change by itself.
-                        if (s !== _now.value && a.says(s.me)) s.scope.launch { s.repo.readMe() }
-                    }
-                } while (again)
-            } finally { reading = false }
-        }
+    fun read(): Job {
+        reading?.takeIf { it.isActive }?.let { again = true; return it }
+        return Beetle.always.launch {
+            do {
+                again = false
+                val seat = _now.value.takeIf { it.signedIn } ?: return@launch
+                val got = try { seat.api.request("GET", "/api/device/accounts", beside = true).decode<DeviceAccounts>() } catch (e: ApiError) { return@launch }
+                _device.value = got
+                got.accounts.forEach { a ->
+                    // By who it is: its id can be another by now.
+                    val s = a.account.uuid?.let { u -> _all.value.firstOrNull { it.me?.account?.uuid == u } } ?: of(a.account.id) ?: return@forEach
+                    if (a.state == "ended") { ended(s, a.why ?: "ended"); return@forEach }
+                    s.inside { known(s, a.account.id) }
+                    s.unread(a.unread)
+                    // The one on screen hears of a change by itself.
+                    if (s !== _now.value && a.says(s.me)) s.scope.launch { s.repo.readMe() }
+                }
+            } while (again)
+        }.also { reading = it }
     }
 
     private fun DeviceAccount.says(me: Me?): Boolean = me == null || ((me.org?.role ?: role) != role || (me.org != null && space.name.isNotBlank() && me.org.name != space.name))

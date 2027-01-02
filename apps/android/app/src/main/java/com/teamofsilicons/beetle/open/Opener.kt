@@ -23,6 +23,8 @@ import com.teamofsilicons.beetle.call.CallActivity
 import com.teamofsilicons.beetle.conv.Sharing
 import com.teamofsilicons.beetle.data.Attachment
 import com.teamofsilicons.beetle.net.ApiError
+import com.teamofsilicons.beetle.org.linkIn
+import com.teamofsilicons.beetle.org.openLink
 import com.teamofsilicons.beetle.ui.Nav
 import com.teamofsilicons.beetle.ui.Screen
 import com.teamofsilicons.beetle.ui.Told
@@ -93,6 +95,7 @@ class Opener(
             if (url.startsWith("mailto:", true)) runCatching { context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             return
         }
+        if (nav != null && url.startsWith(Beetle.api.base.trimEnd('/'), ignoreCase = true)) linkIn(url)?.takeIf { it.first.startsWith("org/") }?.let { openLink(it, nav, context); return }
         if (nav != null) com.teamofsilicons.beetle.data.GroupJoin.token(url, Beetle.api.base)?.let { com.teamofsilicons.beetle.ui.Joining.token = it; return }
         if (!OpenLinks.opensHere(url, Beetle.api.base) || Apps.leaves(url)) { Links.open(context, url); return }
         scope.launch {

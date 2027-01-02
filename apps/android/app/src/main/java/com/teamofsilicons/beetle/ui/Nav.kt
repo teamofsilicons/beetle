@@ -37,9 +37,21 @@ sealed interface Screen {
     data class Logs(val handle: String) : Screen
     /** What another app shared, waiting for the chat it goes to. */
     data object ShareTo : Screen
+
+    // What fills the window for a moment, because something is decided there that the rest follows from (org/Start.kt).
     /** Another account on this phone. */
-    data object AddAccount : Screen
+    data object AddAccount : Screen, Begins
+    /** Which of their organizations to open; a new one; who else is in it, once it is open. */
+    data object YourOrgs : Screen, Begins
+    data object MakeOrg : Screen, Begins
+    data object OrgWelcome : Screen, Begins
+    /** An organization asked them in; a link to one was opened. */
+    data class Invited(val id: String) : Screen, Begins
+    data class JoinOrg(val token: String) : Screen, Begins
 }
+
+/** A page that is over once an account was signed in from it. */
+sealed interface Begins
 
 /** A plain back stack: the list at the bottom, each page on top of the one it was opened from. */
 class Nav(start: Screen = Screen.Chats) {
@@ -84,6 +96,9 @@ class Nav(start: Screen = Screen.Chats) {
 
     /** Takes [s] away without a word to who listens: it goes on somewhere else. */
     fun drop(s: Screen) { if (stack.size > 1) stack.remove(s) }
+
+    /** What was decided on those pages is done: they aren't there when one comes back. */
+    fun begun() { stack.removeAll { it is Begins } }
 
     fun back(): Boolean {
         if (stack.size <= 1) return false
