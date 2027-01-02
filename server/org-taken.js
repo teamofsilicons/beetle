@@ -6,7 +6,8 @@
 //   a call with it ends
 //   what it does on their phone or computer stops, and what it waits for there is answered with a no (phone.js, onAccess)
 //
-// Who gets one sees it come into their list as quickly.
+// Who gets one sees it come into their list as quickly. So does a guest who is let in to a silicon, or taken out of it, whoever it
+// belongs to.
 import * as auth from './auth.js';
 import * as feed from './feed.js';
 import { isOrg, orgIn, why } from './may.js';
@@ -52,7 +53,8 @@ function soon(org) {
 orgs.watch(({ org, change }) => { if (['known', 'standing', 'silicons', 'settings', 'teams', 'members'].includes(change)) soon(org); });
 // A page opened by somebody who wasn't looked at yet: what they have now is what they may lose.
 feed.onComing((carbon) => { const org = orgs.orgOf(carbon); if (org && !had.has(carbon)) soon(org); });
-social.onGuestOut((spec, carbon) => { if (isOrg(spec.owner) && !why({ id: carbon }, spec)) { rail.changed(carbon); gone(carbon, spec); } });
+social.onGuestIn((spec, carbon) => rail.changed(carbon));
+social.onGuestOut((spec, carbon) => { if (why({ id: carbon }, spec)) return; rail.changed(carbon); if (isOrg(spec.owner)) gone(carbon, spec); });
 people.watch(({ was, id }) => { if (had.has(was)) { had.set(id, had.get(was)); had.delete(was); } });
 auth.onEnd(({ account }) => { if (account?.id && !auth.carbonsSignedIn().includes(account.id)) had.delete(account.id); });
 

@@ -197,6 +197,7 @@ test('an iPhone registers its tokens; pushes reach it Apple’s way; a dead toke
   phone.onFeed(ME.id, k, { type: 'call.ring', call: { ringid: 'rg_2', expires_in_ms: 30000, from: { name: 'Ana' } } });
   await tick();
   assert.deepEqual([phone.read(ME.id).devices[IPHONE].voip, phone.read(ME.id).devices[IPHONE].push], [null, hex('a')]);
+  assert.ok(phone.stateFor(ME.id).devices.some((d) => d.name === 'iPhone'), 'which says nothing of whether the app is there');
   answer = () => 'sent';
 
   // The phone signs in as someone else: its tokens are no longer the first carbon's.

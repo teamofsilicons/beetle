@@ -673,10 +673,9 @@ test('a deletion is kept until PostHog said yes, over a restart; who was never s
   await ph.until(() => !measure.health().toDelete, 'the second asking');
   assert.deepEqual(of(me), []);
   const never = somebody({ told: false });
-  const had = ph.deletes.length;
   measure.answer(never, 'no');
   await pause(60);
-  assert.equal(ph.deletes.length, had);
+  assert.deepEqual(ph.deletes.filter((d) => d.ids.includes(never.uuid)), []);
 });
 
 test('"delete what was counted": all of it goes, and counting goes on', async () => {
