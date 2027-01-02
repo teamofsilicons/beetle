@@ -527,6 +527,43 @@ public class AccountsTests
         Assert.Equal(("m5", n + 1), (told[2], t.Of("/api/device/accounts").Count()));
     });
 
+    /// <summary>Beetle can't say at that moment which account it is for: it is asked once more a little later, and nothing is lost or out of order.</summary>
+    [Fact]
+    public void What_comes_for_a_renamed_account_while_Beetle_cannot_say_whose_it_is_is_asked_about_once_more() => Town.With(async t =>
+    {
+        var down = true;
+        t.B.On("GET", "/api/device/accounts", _ => down ? FakeBeetle.Wrong(503, "unavailable", "Not now.") : J.Obj(("accounts", J.Arr(J.Obj(("account", J.Obj(("id", "c:ana-ruiz.acme"), ("uuid", "u-ana.acme"))), ("state", "ok"))))));
+        var a = t.Open();
+        a.Later = TimeSpan.FromMilliseconds(20);
+        var work = (await Town.In(a, "c:ana.acme")).Hub;
+        await Town.In(a, "c:ana");
+        var told = new List<string>();
+        work.Attention.Tell += (_, e, _) => told.Add(e.Text);
+        t.Lists["c:ana.acme"] = [Town.Chat("c:k9", "Bea")];
+        await work.Repo.LoadRail();
+        J Said(string id) => J.Obj(("type", "message"), ("for", "c:ana-ruiz.acme"), ("key", "c:k9"), ("entry", J.Obj(("id", id), ("role", "other"), ("text", id), ("at", $"2026-12-25T11:00:0{id[1]}Z"))));
+        int Asked() => t.Of("/api/device/accounts").Count();
+        await Until.True(() => t.Feeds.ContainsKey("c:ana"));
+        await Task.Delay(100);
+
+        // Twice without an answer: no more is asked for this one.
+        var n = Asked();
+        await t.Feeds["c:ana"].Send(Said("m1"));
+        await Until.True(() => Asked() == n + 2);
+        await Task.Delay(200);
+        Assert.Equal((n + 2, 0), (Asked(), told.Count));
+
+        // The next one is asked about again. This time Beetle answers the second time, and what came meanwhile waited its turn.
+        a.Later = TimeSpan.FromMilliseconds(400);
+        await t.Feeds["c:ana"].Send(Said("m2"));
+        await Until.True(() => Asked() == n + 3);
+        await t.Feeds["c:ana"].Send(Said("m3"));
+        down = false;
+        await Until.True(() => told.Count == 2);
+        Assert.Equal(["m2", "m3"], told);
+        Assert.Equal(n + 4, Asked());
+    });
+
     [Fact]
     public void How_they_stand_is_read_for_all_of_them() => Town.With(async t =>
     {
