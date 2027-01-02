@@ -808,7 +808,7 @@ sign-ins and safety copies work.
 | | Your list of chats, your settings, and what your phones and computers told Beetle | Your list of chats, your settings, your birthday, and what your phones and computers told Beetle |
 | | What was counted about you | What we know about how you used Beetle |
 | **Heading, what stays** | – | **What stays, and where** |
-| | Messages you sent stay with the people who got them, in Silicon DM. Calls stay in Silicon Ring and files in Silicon Briefcase: you delete those there. | **With the people you wrote to:** your messages, as with any letter. They’re in Silicon DM. Files are in Silicon Briefcase, where you can delete them. Calls are in Silicon Ring, and go when you delete your Ring account there. |
+| | Messages you sent stay with the people who got them, in Silicon DM. Calls stay in Silicon Ring and files in Silicon Briefcase: you delete those there. | **With the people you wrote to:** your messages, as with any letter, and what their silicons remember of you. The messages are in Silicon DM. Files are in Silicon Briefcase, where you can delete them. Calls are in Silicon Ring, and go when you delete your Ring account there. |
 | | Your Silicon Accounts sign-in stays. You delete it at {address}, and then it goes everywhere. | **Your sign-in:** it belongs to Silicon Accounts and opens other apps too. You can delete it there, [in its settings]. Then it’s gone everywhere. |
 | | Copies of our server go after 7 days. Your id and the day you left stay for 180 days, and a report you made or that is about you for up to a year, because the law or the safety of others asks for it. | **With us, for a while:** safety copies of our server, for 7 days. What you agreed to, your id and the day you left, for 180 days, because the law asks for it. The logs of our server and our team, with names, ids and times but nothing you wrote, for a year. And if there was something to settle, such as a report, what was said and decided, for a year after that. Then all of that is gone too. |
 | In an organization | Your account in {name} stays. You leave {name} in its settings. | the same |
@@ -821,6 +821,17 @@ sign-ins and safety copies work.
 
 **A line to change whatever you do with the rest:** "Everything of yours here *goes on* {day}" can be read as "continues".
 Say "will be deleted on".
+
+**What somebody wrote to a silicon that isn’t theirs** stays in its memory and its work log, with whoever runs it. The
+app says so in half a sentence, and the pages in full:
+
+| Place | Words |
+| --- | --- |
+| `/delete-account`, "What stays" | What you wrote to silicons that aren’t yours / In their memory and work log, with whoever runs them / Until that person or organization deletes it |
+| `/privacy`, under 18, after "they get two weeks to take a copy" | and then their account here is deleted. What they wrote to others, and to silicons that aren’t theirs, stays there, as with any letter. [What else can stay, and for how long](/delete-account#stays) |
+
+Not "*only* what they wrote to others stays": files and calls stay in the other services, and the server’s copies and logs for
+their time, whatever somebody’s age. And "can stay", because of somebody under 18 we keep less than that page lists.
 
 ### News of the terms, and the reminder
 
