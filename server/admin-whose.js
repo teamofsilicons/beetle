@@ -1,39 +1,32 @@
 // Whose Home it is. The admin panel looks after Homes, and a Home belongs to somebody: a person ("c:ana"), or an
-// organization ("org:acme", and "org:acme/<room>" for one it keeps apart). This file is the one place in the panel that
-// tells them apart, puts a name to an id, and finds them; everything else there takes an id from here and asks nothing more
-// about it.
+// organization ("org:acme"). This file is the one place in the panel that tells them apart, puts a name to an id, and finds
+// them; everything else there takes an id from here and asks nothing more about it.
 //
 // Somebody with a work account ("c:alex.acme") has no Home of their own: their silicons are in their organization's.
 //
 // A name is known from the sign-ins there are now, and from what was written down when they were last here
 // (admin-watch.js keeps that); an organization's from what its people see of it (orgs.js).
 import * as auth from './auth.js';
+import * as orgs from './orgs.js';
 import * as records from './records.js';
 import * as silicons from './silicons.js';
 import { line } from './admin-safe.js';
 
-// Organizations (orgs.js) and the analytics (measure-people.js) are made beside this panel. Until they are here it does
-// without what only they know; then these become two plain imports.
-const later = (file) => import(file).catch((e) => { if (e.code !== 'ERR_MODULE_NOT_FOUND') throw e; return null; });
-const [orgs, counted] = await Promise.all([later('./orgs.js'), later('./measure-people.js')]);
+// The analytics (measure-people.js) are made beside this panel. Until they are here it does without what only they know;
+// then this becomes a plain import.
+const counted = await import('./measure-people.js').catch((e) => { if (e.code !== 'ERR_MODULE_NOT_FOUND') throw e; return null; });
 
-export const ID = /^(c:[\w.-]{1,78}|org:[a-z0-9_-]{3,30}(\/[a-z0-9]{1,16})?)$/;
+export const ID = /^(c:[\w.-]{1,78}|org:[a-z0-9_-]{3,30})$/;
 export const kindOf = (id) => (String(id).startsWith('org:') ? 'organization' : 'person');
 const bare = (id) => String(id).replace(/^(c|org):/, '');
 // The organization whose work account this is: "org:acme" for c:alex.acme, null for c:alex.
 const worksIn = (id) => { const m = /^c:[^.]+\.([a-z0-9_-]{3,30})$/i.exec(id); return m && `org:${m[1].toLowerCase()}`; };
-const lookOf = (id) => orgs?.look(bare(id).split('/')[0]) || null;
-function orgName(id) {
-  const name = lookOf(id)?.name;
-  const room = bare(id).split('/')[1];
-  return name && room ? `${name}, ${room}` : name;
-}
+const lookOf = (id) => orgs.look(bare(id));
+const orgName = (id) => lookOf(id)?.name;
 // How many belong to an organization, when somebody who sees them all was here; else null.
 const membersOf = (id) => { const l = lookOf(id); return l?.full_at ? Object.values(l.people).filter((m) => m.kind !== 'silicon').length : null; };
 // What somebody is in their organization, as far as it is known.
 export const roleOf = (p) => { const m = p.works && lookOf(p.works)?.people?.[p.uuid]; return !m ? null : m.owner ? 'owner' : m.admin ? 'admin' : 'member'; };
-// The Home a silicon runs in (records.js).
-const homeKey = (spec) => records.homeKey?.(spec) ?? spec.owner;
 
 let book = () => ({});                     // id -> { uuid, name, here } (admin-watch.js)
 export const bookIs = (fn) => { book = fn; };
@@ -48,7 +41,7 @@ export function everyone() {
     return all.get(id);
   };
   for (const h of records.homes()) { const p = at(h.carbon); if (p) p.home = h; }
-  for (const s of silicons.all()) { const p = at(homeKey(s)); if (p) { p.silicons.push(s); p.uuid ||= s.ownerUuid || null; } }
+  for (const s of silicons.all()) { const p = at(s.owner); if (p) { p.silicons.push(s); p.uuid ||= s.ownerUuid || null; } }
   for (const s of auth.signIns()) {
     const p = at(s.account.id);
     if (!p) continue;

@@ -7,6 +7,7 @@ import * as contacts from './contacts.js';
 import * as dm from './dm.js';
 import * as rail from './rail.js';
 import * as silicons from './silicons.js';
+import { may } from './may.js';
 import * as social from './social.js';
 import { realPhoto } from './util.js';
 
@@ -60,7 +61,7 @@ export async function mentions(session, q) {
   const found = new Map();
   const put = (p) => { if (p?.id && p.id !== session.account.id && !found.has(p.id)) found.set(p.id, p); };
   for (const s of silicons.all()) {
-    if (s.stage === 'deployed' && (s.owner === session.account.id || silicons.isGuest(s, session))) put({ id: s.id, name: s.displayName || s.id, kind: 'silicon', uuid: s.uuid || null, mine: true, ...silicons.faceOf(s) });
+    if (s.stage === 'deployed' && may(session, 'use', s)) put({ id: s.id, name: s.displayName || s.id, kind: 'silicon', uuid: s.uuid || null, mine: true, ...silicons.faceOf(s) });
   }
   // The chats' people first (the newest chat's first), then whoever is saved and in none of them.
   if (viaDm) {

@@ -107,9 +107,22 @@ async function readBoard(carbon, force) {
     })),
   }));
   const connected = providers.flatMap((p) => p.accounts.filter((a) => a.connected).map((a) => ({ ...a, provider: p.id, providerName: p.name })));
+  // Remembered, so the page for making a silicon knows without asking omni whether the Home comes first (`made`).
+  if (o.omni && (config.fakeOmni || o.live) && records.home(carbon)?.carbon === carbon && (s.had !== false) !== (connected.length > 0)) records.changeHome(carbon, { had: connected.length > 0 });
   return { carbon, omni: o.omni, standIn: config.fakeOmni, ready: connected.length > 0, connected, providers,
     live: config.fakeOmni || !!o.live, checkedAt: now(), limitsAvailable: o.limitsAvailable !== false };
 }
+
+// Whether there is a Home yet, and whether silicons can think with it: an account was connected when it was last read.
+export const exists = (carbon) => records.home(carbon)?.carbon === carbon;
+export const made = (carbon) => exists(carbon) && records.home(carbon).had !== false;
+// The board of a Home that isn't made yet: what could be connected.
+export const unmade = (carbon) => ({ carbon, omni: true, standIn: config.fakeOmni, ready: false, connected: [], providers: omni.PROVIDERS.map((p) => ({
+  id: p.id, plugin: p.plugin, name: p.name, product: p.product, by: p.by, known: true, ready: true, about: '', ways: [], usage: null, message: '', accounts: [],
+})), live: true, checkedAt: now(), limitsAvailable: true });
+// The same board for who may see the Home and not how much of it is used.
+export const withoutUsage = (v) => ({ ...v, usage: false, limitsAvailable: false, connected: v.connected.map(({ meters, ...a }) => a),
+  providers: v.providers.map((p) => ({ ...p, usage: null, accounts: p.accounts.map(({ meters, ...a }) => a) })) });
 
 // All callers share a reading. Replacing the entry on mutation retires even a check in flight.
 const boards = new Map();

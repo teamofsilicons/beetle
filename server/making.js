@@ -6,19 +6,20 @@
 const going = new Map();                   // "make pebble", "deploy pebble" -> { carbon, work }
 
 // The answer to come, when this is being done for this carbon already.
-export const joined = (what, handle, carbon) => {
+// `carbon`: the key of the Home it is for (may.js). `by`: who asked, where several may (an organization's Home).
+export const joined = (what, handle, carbon, by = null) => {
   const on = going.get(`${what} ${handle}`);
-  return on?.carbon === carbon ? on.work : null;
+  return on?.carbon === carbon && (!by || !on.by || on.by === by) ? on.work : null;
 };
 
-async function begin(what, handle, carbon, run) {
+async function begin(what, handle, carbon, run, by = null) {
   const key = `${what} ${handle}`;
-  const entry = { carbon, work: run() };
+  const entry = { carbon, by, work: run() };
   going.set(key, entry);
   try { return await entry.work; } finally { if (going.get(key) === entry) going.delete(key); }
 }
 
-export const make = (handle, carbon, run) => joined('make', handle, carbon) || begin('make', handle, carbon, run);
+export const make = (handle, carbon, run, by = null) => joined('make', handle, carbon, by) || begin('make', handle, carbon, run, by);
 
 // A first deploy is joined. One of a silicon that runs already carries what was changed since, so it is not: it is told
 // that one is on, as before. One asked for while the silicon is still being made waits for that.

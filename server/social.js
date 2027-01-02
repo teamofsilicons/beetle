@@ -11,6 +11,11 @@ import * as dm from './dm.js';
 import { countOf, mayOf, permissionsOf } from './group-people.js';
 import * as media from './media.js';
 import * as silicons from './silicons.js';
+import { isOrg, may, nameOfHome, orgIn, why } from './may.js';
+import * as activity from './org-activity.js';
+import { choices } from './org-links.js';
+import * as orgs from './orgs.js';
+import * as people from './people.js';
 import { tokenFor } from './auth.js';
 import { HttpError, api, bad, decoded, id, notFound, now, readJson, realPhoto, unmark, webLink, writeJson } from './util.js';
 
@@ -81,7 +86,7 @@ function siliconHere(member, session) {
     if (silicons.exists(handle)) {
       const spec = silicons.load(handle);
       here = true;
-      role = spec.owner === session.account.id ? 'custodian' : silicons.isGuest(spec, session) ? 'guest' : null;
+      role = silicons.roleOf(spec, session);
     }
   } catch { /* not on this host */ }
   return { ...member, handle, here, role };
@@ -137,7 +142,7 @@ export function knownAs(session, who, people) {
     const handle = who.slice(3);
     if (!silicons.exists(handle)) return who;
     const spec = silicons.load(handle);
-    return (spec.owner === session.account.id || silicons.isGuest(spec, session)) && spec.displayName ? spec.displayName : who;
+    return may(session, 'use', spec) && spec.displayName ? spec.displayName : who;
   } catch { return who; }
 }
 const mentionWords = (text, people, session) => String(text).replace(MENTION, (m, pre, id) => `${pre}@${knownAs(session, id, people)}`);
@@ -430,22 +435,23 @@ export async function suggest(session, q, kind) {
 const file = path.join(config.dataDir, 'invites.json');
 function read() {
   const d = readJson(file, null) || {};
-  return { version: 1, invites: Array.isArray(d.invites) ? d.invites : [], guests: d.guests && typeof d.guests === 'object' ? d.guests : {} };
+  return { version: 1, invites: Array.isArray(d.invites) ? d.invites : [], guests: d.guests && typeof d.guests === 'object' ? d.guests : {}, asked: Array.isArray(d.asked) ? d.asked : [] };
 }
 const write = (d) => writeJson(file, d);                      // mode 600: the tokens in it let people in
 
 export const baseUrl = (origin) => config.publicUrl || origin || '';
 const linkOf = (origin, token) => `${baseUrl(origin)}/#/invite/${token}`;
 const openLink = (origin, spec) => `${baseUrl(origin)}/#/s/${spec.handle}`;
-const who = (session) => ({ id: session.account.id, name: session.account.display_name || session.account.id, pfp: photoOf(session) });
+const who = (session) => ({ uuid: session.account.uuid || null, id: session.account.id, name: session.account.display_name || session.account.id, pfp: photoOf(session) });
 
 // A silicon taken off this host: its invite links stop working, so one made later with the same id
 // lets nobody in by them.
 export function forget(handle) {
   const d = read();
   const invites = d.invites.filter((i) => i.handle !== handle);
-  if (invites.length === d.invites.length && !d.guests[handle]) return;
-  d.invites = invites;
+  const asked = d.asked.filter((a) => a.handle !== handle);
+  if (invites.length === d.invites.length && asked.length === d.asked.length && !d.guests[handle]) return;
+  Object.assign(d, { invites, asked });
   delete d.guests[handle];
   write(d);
 }
@@ -456,8 +462,11 @@ function stillHere(spec) {
   try { const cur = silicons.load(spec.handle); return cur.uuid === spec.uuid && cur.createdAt === spec.createdAt ? cur : null; } catch { return null; }
 }
 
-function letIn(d, spec, account, via) {
-  if (account.id === spec.owner) return false;
+// `self`: they came in by somebody's link, on their own.
+function letIn(d, spec, account, via, by = null, self = false) {
+  if (why(account, spec)) { if (!(spec.guests || []).includes(account.id)) return false; }
+  // One of the organization's own people is no guest of it: who can use a silicon is chosen for them (routes-orgs.js).
+  if (isOrg(spec.owner) && orgs.orgOf(account.id) === orgIn(spec.owner)) throw new HttpError(409, 'in_organization', `${account.name || account.id} is in ${nameOfHome(spec.owner)}, and can’t use ${spec.displayName || spec.id} yet.`, 'Change who can use it.', { id: account.id });
   // Read again: it may have changed, been removed, or been made again, while another service was asked.
   const cur = stillHere(spec);
   if (!cur) throw notFound(`${spec.id} is no longer here.`);
@@ -466,19 +475,40 @@ function letIn(d, spec, account, via) {
   if (fresh) { cur.guests.push(account.id); silicons.save(cur); }
   spec.guests = cur.guests;
   d.guests[spec.handle] = d.guests[spec.handle] || {};
-  if (fresh || !d.guests[spec.handle][account.id]) d.guests[spec.handle][account.id] = { name: account.name || account.id, pfp: account.pfp || null, since: now(), via };
+  if (fresh || !d.guests[spec.handle][account.id]) d.guests[spec.handle][account.id] = { name: account.name || account.id, pfp: account.pfp || null, since: now(), via, ...(by ? { by: { uuid: by.uuid || null, id: by.id, name: by.name || by.id } } : {}) };
+  if (fresh && isOrg(spec.owner)) activity.log(orgIn(spec.owner), by, 'guest.in', self && by ? `${account.name || account.id} came in by ${by.name || by.id}’s link, to ${spec.displayName || spec.id}.` : `${by?.name || 'Somebody'} let ${account.name || account.id} in to ${spec.displayName || spec.id} as a guest.`, { silicon: spec.handle, guest: account.id });
   return fresh;
 }
 
-function stateOf(d, spec, origin) {
+// How a link is now: a link can end, be for so many people, ask first, or be switched off. Email invitations have none of it.
+export function linkState(i, at = Date.now()) {
+  if (i.off) return 'off';
+  if ((i.ends_at && Date.parse(i.ends_at) <= at) || (i.max && (i.used || 0) >= i.max)) return 'over';
+  return 'on';
+}
+const guestRows = (spec, meta) => (spec.guests || []).map((g) => ({ id: g, name: meta[g]?.name || g, pfp: realPhoto(meta[g]?.pfp), since: meta[g]?.since || null, via: meta[g]?.via || null }));
+function stateOf(d, spec, origin, old = false) {
   const mine = d.invites.filter((i) => i.handle === spec.handle);
   const link = mine.find((i) => i.kind === 'link');
   const meta = d.guests[spec.handle] || {};
-  return {
+  const base = {
     link: link ? linkOf(origin, link.token) : null,
-    guests: (spec.guests || []).map((g) => ({ id: g, name: meta[g]?.name || g, pfp: realPhoto(meta[g]?.pfp), since: meta[g]?.since || null, via: meta[g]?.via || null })),
+    guests: guestRows(spec, meta),
     invites: mine.map((i) => ({ id: i.id, kind: i.kind, to: i.to || null, created_at: i.created_at, sent: i.kind === 'email' ? !!i.dm?.sent : undefined })),
   };
+  if (old) return base;
+  return {
+    ...base,
+    guests: base.guests.map((g) => ({ ...g, by: meta[g.id]?.by || null })),
+    invites: base.invites.map((v, n) => (v.kind !== 'link' ? v : { ...v, url: linkOf(origin, mine[n].token), by: { id: mine[n].by?.id, name: mine[n].by?.name }, ends_at: mine[n].ends_at || null, max: mine[n].max || null, used: mine[n].used || 0, ask: !!mine[n].ask, state: linkState(mine[n]) })),
+    asked: d.asked.filter((a) => a.handle === spec.handle).map((a) => ({ id: a.id, who: { id: a.who.id, name: a.who.name, pfp: realPhoto(a.who.pfp) }, note: a.note || '', at: a.at })),
+  };
+}
+// A silicon's guests, with who let each in, for the organization it belongs to.
+export const guestsOf = (spec) => { const meta = read().guests[spec.handle] || {}; return guestRows(spec, meta).map((g) => ({ ...g, by: meta[g.id]?.by || null })); };
+// Who takes a guest out: whoever manages the silicon, whoever let them in, and themself.
+export function mayTakeOut(session, spec, guest) {
+  return may(session, 'manage', spec) || guest === session.account.id || (!!session.account.uuid && read().guests[spec.handle]?.[guest]?.by?.uuid === session.account.uuid);
 }
 
 // Email invites go out through Silicon DM, which also knows when one was answered. Whoever
@@ -498,7 +528,7 @@ async function reconcile(session, spec) {
       continue;
     }
     if (got.status === 'accepted' && /^c:/.test(got.recipient?.id || '')) {
-      accepted.push({ id: got.recipient.id, name: got.recipient.display_name, pfp: pic(got.recipient) });
+      accepted.push({ id: got.recipient.id, name: got.recipient.display_name, pfp: pic(got.recipient), by: inv.by });
       done.add(inv.id);
     } else if (got.status === 'declined') {
       done.add(inv.id);
@@ -507,7 +537,7 @@ async function reconcile(session, spec) {
   // Applied to a fresh read: what changed while Silicon DM was asked (another invite, a removal) stays.
   if (!done.size || !stillHere(spec)) return;
   const d = read();
-  for (const person of accepted) letIn(d, spec, person, 'email');
+  for (const { by, ...person } of accepted) { try { letIn(d, spec, person, 'email', by); } catch (e) { if (e.code !== 'in_organization') throw e; } }
   d.invites = d.invites.filter((x) => !done.has(x.id));
   write(d);
 }
@@ -517,26 +547,37 @@ async function reconcileMine(session) {
   for (const h of handles) {
     let spec;
     try { spec = silicons.load(h); } catch { continue; }
-    if (spec.owner === session.account.id) await reconcile(session, spec);
+    if (may(session, 'guests', spec)) await reconcile(session, spec);
   }
 }
 
 export async function shareState(session, spec, origin) {
   await reconcile(session, spec).catch(() => {});
-  return stateOf(read(), spec, origin);
+  return stateOf(read(), spec, origin, session.old);
 }
 
-// The link anyone can use to get in, until it is replaced.
-export function shareLink(session, spec, origin, { renew = false } = {}) {
+// The link anyone can use to get in, until it is replaced. It can end, be for so many people, ask first and be switched off
+// ({ ends_at, max, ask, off }); an older app says none of that, and its link is open to all for good, as it always was.
+export function shareLink(session, spec, origin, { renew = false, ...body } = {}) {
   const d = read();
   let link = d.invites.find((i) => i.handle === spec.handle && i.kind === 'link');
-  if (link && renew) { d.invites = d.invites.filter((i) => i !== link); link = null; }
+  const before = JSON.stringify(link);
+  const had = link;
+  if (link && (renew || (session.old && linkState(link) !== 'on'))) { d.invites = d.invites.filter((i) => i !== link); link = null; }
+  const limits = Object.keys(body).some((k) => ['ends_at', 'max', 'ask'].includes(k)) ? choices(body, link || had || {}) : null;
   if (!link) {
     link = { id: id(6), token: id(20), kind: 'link', handle: spec.handle, to: null, by: who(session), created_at: now() };
+    if (had && renew) for (const k of ['max', 'ask']) if (had[k]) link[k] = had[k];      // as it was chosen, with a new address
     d.invites.push(link);
-    write(d);
   }
-  return stateOf(d, spec, origin);
+  if (limits) Object.assign(link, limits);
+  if (body.off !== undefined) link.off = body.off === true;
+  for (const k of ['ends_at', 'max', 'ask', 'off']) if (!link[k]) delete link[k];        // one without limits is written as it always was
+  if (JSON.stringify(link) !== before) {
+    write(d);
+    if (isOrg(spec.owner)) activity.log(orgIn(spec.owner), session.account, 'link.silicon', `${link.by.name} ${!had || renew ? 'made' : link.off ? 'switched off' : 'changed'} a link that lets people in to ${spec.displayName || spec.id}.`, { silicon: spec.handle });
+  }
+  return stateOf(d, spec, origin, session.old);
 }
 
 // By id: they are in straight away, and get a DM from the inviter saying where to go.
@@ -548,7 +589,7 @@ export async function inviteCarbon(session, spec, carbon, origin) {
   if (!found.found && found.reason !== 'unchecked') throw new HttpError(404, 'no_such_account', `Nobody has the id ${v}.`, 'Check the spelling, or invite them by email instead.');
   if (found.found && found.account.kind !== 'carbon') throw bad('Only people can be invited.');
   const d = read();
-  const fresh = letIn(d, spec, found.account || { id: v }, 'id');
+  const fresh = letIn(d, spec, found.account || { id: v }, 'id', who(session));
   write(d);
   let messaged = false;
   if (fresh && await dm.available(session).catch(() => false)) {
@@ -558,7 +599,7 @@ export async function inviteCarbon(session, spec, carbon, origin) {
       messaged = true;
     } catch { /* they are in either way; the page says the message did not go */ }
   }
-  return { ok: true, already: !fresh, messaged, guest: { id: v, name: found.account?.name || v }, ...stateOf(d, spec, origin) };
+  return { ok: true, already: !fresh, messaged, guest: { id: v, name: found.account?.name || v }, ...stateOf(d, spec, origin, session.old) };
 }
 
 // By email: Silicon DM sends the invitation (it can reach people who have no account yet). When
@@ -591,22 +632,26 @@ export async function inviteEmail(session, spec, email, origin) {
   write(d);
   const link = linkOf(origin, inv.token);
   const subject = `Talk to ${spec.displayName} on Beetle`;
-  const body = `Hi,\n\nI’d like you to meet ${spec.displayName} (${spec.id}), a silicon I run on Beetle.\n\nOpen this link and sign in with Silicon Accounts (making an account is free) to talk to it:\n\n${link}\n`;
+  const body = `Hi,\n\nI’d like you to meet ${spec.displayName} (${spec.id}), ${isOrg(spec.owner) ? `a silicon of ${nameOfHome(spec.owner)}` : 'a silicon I run'} on Beetle.\n\nOpen this link and sign in with Silicon Accounts (making an account is free) to talk to it:\n\n${link}\n`;
   return {
     ok: true, sent: !!inv.dm?.sent, reason: inv.dm?.sent ? '' : reason, link,
     mailto: `mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`,
     invite: { id: inv.id, kind: 'email', to, created_at: inv.created_at },
-    ...stateOf(d, spec, origin),
+    ...stateOf(d, spec, origin, session.old),
   };
 }
 
 export function removeGuest(session, spec, carbon, origin) {
   const v = decoded(carbon || '');
+  const was = (spec.guests || []).includes(v);
   spec.guests = (spec.guests || []).filter((g) => g !== v);
   silicons.save(spec);
   const d = read();
+  const name = d.guests[spec.handle]?.[v]?.name || v;
   if (d.guests[spec.handle]) { delete d.guests[spec.handle][v]; write(d); }
-  return stateOf(d, spec, origin);
+  if (was && isOrg(spec.owner)) activity.log(orgIn(spec.owner), session.account, 'guest.out', `${session.account.display_name || session.account.id} took ${name} out of ${spec.displayName || spec.id}.`, { silicon: spec.handle, guest: v });
+  for (const fn of left) fn(spec, v);
+  return stateOf(d, spec, origin, session.old);
 }
 
 export function removeInvite(session, spec, which, origin) {
@@ -614,38 +659,73 @@ export function removeInvite(session, spec, which, origin) {
   const before = d.invites.length;
   d.invites = d.invites.filter((i) => !(i.handle === spec.handle && i.id === which));
   if (d.invites.length !== before) write(d);
-  return stateOf(d, spec, origin);
+  return stateOf(d, spec, origin, session.old);
 }
 
 // A silicon that was removed takes its invites with it.
-function inviteFor(token) {
+function inviteFor(token, session) {
   if (!/^[a-f0-9]{40}$/.test(String(token || ''))) throw notFound('That invite link is not valid.');
   const d = read();
   const inv = d.invites.find((i) => i.token === token);
   if (!inv) throw new HttpError(404, 'invite_gone', 'That invite link no longer works.', 'Ask whoever sent it for a new one.');
   let spec;
   try { spec = silicons.load(inv.handle); } catch { throw new HttpError(404, 'invite_gone', 'That silicon is no longer here.'); }
+  // One that ended, is used up or switched off: the same words for all of them. Who is in already comes in.
+  if (linkState(inv) !== 'on' && !(session && why(session.account, spec))) throw !session || session.old ? new HttpError(404, 'invite_gone', 'That invite link no longer works.', 'Ask whoever sent it for a new one.') : new HttpError(410, 'link_over', 'This link doesn’t work any more.', 'Ask whoever sent it for a new one.');
   return { d, inv, spec };
 }
 
 // What anyone holding the link may know before signing in: who invites them, to which silicon.
 export function inviteInfo(session, token) {
-  const { inv, spec } = inviteFor(token);
-  const role = !session ? null : spec.owner === session.account.id ? 'custodian' : silicons.isGuest(spec, session) ? 'guest' : null;
+  const { d, inv, spec } = inviteFor(token, session);
+  const role = !session ? null : silicons.roleOf(spec, session);
   return {
     valid: true, kind: inv.kind,
     silicon: { id: spec.id, handle: spec.handle, name: spec.displayName, ...silicons.faceOf(spec), uuid: spec.uuid || null, description: String(spec.description || '').slice(0, 240) },
-    by: { id: inv.by?.id || spec.owner, name: inv.by?.name || spec.owner, pfp: realPhoto(inv.by?.pfp) },
-    me: session ? { id: session.account.id, role } : null,
+    by: { id: inv.by?.id || spec.owner, name: inv.by?.name || nameOfHome(spec.owner), pfp: realPhoto(inv.by?.pfp) },
+    me: session ? { id: session.account.id, role, ...(session.old ? {} : { state: role ? 'in' : d.asked.some((a) => a.invite === inv.id && a.who.uuid === session.account.uuid) ? 'asked' : 'new' }) } : null,
+    ...(isOrg(spec.owner) ? { org: { name: nameOfHome(spec.owner), logo_url: orgs.look(orgIn(spec.owner))?.logo_url || null } } : {}), ...(inv.ask ? { ask: true } : {}), ...(inv.ends_at ? { ends_at: inv.ends_at } : {}),
   };
 }
 
-export function acceptInvite(session, token) {
-  const { d, inv, spec } = inviteFor(token);
+export function acceptInvite(session, token, { note } = {}) {
+  const { d, inv, spec } = inviteFor(token, session);
   if (session.account.kind && session.account.kind !== 'carbon') throw new HttpError(403, 'carbon_only', 'Only people can accept an invite.');
-  if (spec.owner === session.account.id) return { ok: true, handle: spec.handle, role: 'custodian', silicon: { id: spec.id, name: spec.displayName } };
-  letIn(d, spec, { id: session.account.id, name: session.account.display_name, pfp: photoOf(session) }, inv.kind);
+  const has = silicons.roleOf(spec, session);
+  if (has && !silicons.isGuest(spec, session)) return { ok: true, handle: spec.handle, role: has, silicon: { id: spec.id, name: spec.displayName } };
+  const me = { uuid: session.account.uuid || null, id: session.account.id, name: session.account.display_name, pfp: photoOf(session) };
+  if (inv.ask && !has) {
+    if (session.old) throw new HttpError(409, 'ask_first', 'This link asks first.', 'Open it in a browser to ask.');
+    if (!d.asked.some((a) => a.handle === spec.handle && a.who.uuid === me.uuid)) {
+      if (d.asked.filter((a) => a.handle === spec.handle).length >= 200) throw new HttpError(429, 'too_many', 'A lot of people wait already.', 'Try again later.');
+      d.asked.push({ id: id(6), invite: inv.id, handle: spec.handle, who: me, note: String(note || '').replace(/\s+/g, ' ').trim().slice(0, 200), at: now() });
+      write(d);
+      for (const fn of asking) fn(spec, d.asked.at(-1));
+    }
+    people.choose(session.account, 'guest');
+    return { ok: true, state: 'asked', handle: spec.handle, silicon: { id: spec.id, name: spec.displayName } };
+  }
+  if (letIn(d, spec, me, inv.kind, inv.by, true) && inv.kind === 'link' && (inv.max || inv.ends_at || inv.ask)) inv.used = (inv.used || 0) + 1;
+  people.choose(session.account, 'guest');
   if (inv.kind === 'email') d.invites = d.invites.filter((i) => i !== inv);        // an emailed link is for one person
   write(d);
   return { ok: true, handle: spec.handle, role: 'guest', silicon: { id: spec.id, name: spec.displayName } };
+}
+const asking = new Set();
+const left = new Set();
+// fn(spec, request): somebody asks to talk to a silicon by a link that asks first. fn(spec, id): a guest was taken out.
+export const onAsked = (fn) => asking.add(fn);
+export const onGuestOut = (fn) => left.add(fn);
+// Whoever may let guests in says yes or no to who asked.
+export function answerAsked(session, spec, which, yes, origin) {
+  const d = read();
+  const a = d.asked.find((x) => x.id === which && x.handle === spec.handle);
+  if (!a) throw notFound('That was answered already.');
+  if (yes) {
+    const inv = d.invites.find((i) => i.id === a.invite);
+    if (letIn(d, spec, a.who, 'link', who(session)) && inv) inv.used = (inv.used || 0) + 1;
+  }
+  d.asked = d.asked.filter((x) => x !== a);
+  write(d);
+  return stateOf(d, spec, origin, session.old);
 }

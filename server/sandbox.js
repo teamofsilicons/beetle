@@ -78,7 +78,10 @@ export function ensureHome(carbon) {
   if (!ensured.has(carbon)) {
     const p = (async () => {
       if (!isolated) { fs.mkdirSync(homeDirOf(carbon), { recursive: true, mode: 0o700 }); return; }
-      warnKept(carbon, (await helper(['ensure', userOf(carbon), records.safe(carbon)])).kept);
+      // An organization's may use more than one person's, and never more than root wrote down for this host (`held` says so).
+      const made = await helper(['ensure', userOf(carbon), records.safe(carbon), ...(String(carbon).startsWith('org:') ? [config.orgHome.memory, config.orgHome.cpu] : [])]);
+      warnKept(carbon, made.kept);
+      if (made.held) console.warn(`[beetle] ${carbon}'s Home asks for more than this host gives one (/etc/beetle/home.conf): ${made.held.join('; ')}.`);
       records.changeHome(carbon, { walled: true });
       await ownLimits(carbon).catch((e) => console.error(`[beetle] ${carbon}'s Home has the usual limits: ${e.message}`));
     })();

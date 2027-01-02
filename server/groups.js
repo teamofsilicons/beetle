@@ -7,6 +7,7 @@ import * as dm from './dm.js';
 import * as feed from './feed.js';
 import * as links from './group-links.js';
 import * as silicons from './silicons.js';
+import { may } from './may.js';
 import * as social from './social.js';
 import * as sup from './supervisor.js';
 import { HttpError, bad, id, notFound } from './util.js';
@@ -153,7 +154,7 @@ export async function present(session, cid) {
       const s = sup.status(handle);
       if (s.state !== 'running') continue;
       const spec = silicons.load(handle);
-      const sees = spec.owner === session.account.id || silicons.isGuest(spec, session);
+      const sees = may(session, 'use', spec);
       on.set(m.id, { id: m.id, ...(sees && s.doing?.say ? { doing: s.doing.say } : {}) });
     } else unsure.push(m);
   }

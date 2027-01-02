@@ -19,6 +19,7 @@ import * as rail from './rail.js';
 import * as auth from './auth.js';
 import * as social from './social.js';
 import * as blocked from './blocked.js';
+import * as activity from './org-activity.js';
 import stickers from './stickers.js';
 import { HttpError, bad, decoded } from './util.js';
 
@@ -76,6 +77,7 @@ export default function register(on) {
     const spec = silicons.reachable(session, params.h);
     const model = body.model ? String(body.model) : '';
     blocked.chose(spec, session, model);
+    activity.count(session.account, { silicon: spec.handle, sent: 1 });
     if (await dmchat.enabled(session)) return dmchat.say(session, spec, body.text, model, body.attachments, extrasOf(body));
     return chats.localSay(params.h, session, { text: body.text, attachments: body.attachments, ...extrasOf(body) }, model);
   });

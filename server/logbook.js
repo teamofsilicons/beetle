@@ -15,10 +15,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { config } from './config.js';
+import { FULL_HANDLE } from './records.js';
 import { HttpError, bad } from './util.js';
 
 const dir = path.join(config.dataDir, 'logs');
-const HANDLE = /^[a-z0-9][a-z0-9_-]{1,28}[a-z0-9]$/;
 const FILE = /^(p?)(\d{6})\.jsonl$/;
 export let MAX_FILE = 4 << 20;
 export let KEEP = 32;
@@ -63,7 +63,7 @@ function turn(handle, b) {
 
 // When the first line kept was logged (an ISO time), or null when nothing is kept: where the logs begin.
 export function begins(handle) {
-  if (!HANDLE.test(String(handle))) return null;
+  if (!FULL_HANDLE.test(String(handle))) return null;
   for (const seq of seqsOf(handle)) {
     let fd;
     try { fd = fs.openSync(fileOf(handle, seq), 'r'); } catch { continue; }
@@ -89,7 +89,7 @@ export function cut(line) {
 // item as `p`), or null when it could not be kept: a log that can't be written never stops a silicon.
 let complained = 0;
 export function append(handle, entry) {
-  if (!HANDLE.test(String(handle))) return null;
+  if (!FULL_HANDLE.test(String(handle))) return null;
   try {
     const b = bookOf(handle);
     const text = `${JSON.stringify({ at: entry.at, level: String(entry.level || 'out'), line: cut(entry.line) })}\n`;
@@ -126,7 +126,7 @@ function placeOf(before) {
 // `begins`: when the very first line kept was logged, so a reader can say where the logs begin.
 export const page = (handle, opts) => ({ ...pageOf(handle, opts), begins: begins(handle) });
 function pageOf(handle, { before = '', limit = PAGE, q = '' } = {}) {
-  if (!HANDLE.test(String(handle))) throw new HttpError(404, 'not_found', 'No such silicon.');
+  if (!FULL_HANDLE.test(String(handle))) throw new HttpError(404, 'not_found', 'No such silicon.');
   const want = Math.max(1, Math.min(MAX_PAGE, Math.floor(Number(limit)) || PAGE));
   const match = matcher(q);
   const seqs = seqsOf(handle);
@@ -185,7 +185,7 @@ function pageOf(handle, { before = '', limit = PAGE, q = '' } = {}) {
 
 // How much is kept for a silicon: { bytes, files }.
 export function kept(handle) {
-  const seqs = HANDLE.test(String(handle)) ? seqsOf(handle) : [];
+  const seqs = FULL_HANDLE.test(String(handle)) ? seqsOf(handle) : [];
   return { bytes: seqs.reduce((n, s) => n + sizeOf(handle, s), 0), files: seqs.length };
 }
 
@@ -196,7 +196,7 @@ export const textOf = (e) => `${stamp(e.at)} [${e.level || 'out'}] ${String(e.li
 // The whole log as plain text, oldest line first, written to `out` a file at a time and no faster
 // than `out` takes it. Resolves when it is all written (or `out` went away).
 export async function writeAll(handle, out) {
-  if (!HANDLE.test(String(handle))) return;
+  if (!FULL_HANDLE.test(String(handle))) return;
   for (const seq of seqsOf(handle)) {
     let rest = '';
     let stream;
@@ -222,7 +222,7 @@ export async function writeAll(handle, out) {
 export function forget(handle) {
   const b = books.get(handle);
   if (b) { try { fs.closeSync(b.fd); } catch { /* closed already */ } books.delete(handle); }
-  if (!HANDLE.test(String(handle)) || !fs.existsSync(folderOf(handle))) return;
+  if (!FULL_HANDLE.test(String(handle)) || !fs.existsSync(folderOf(handle))) return;
   try {
     const trash = path.join(config.dataDir, 'trash');
     fs.mkdirSync(trash, { recursive: true, mode: 0o700 });
@@ -236,7 +236,7 @@ export function forget(handle) {
 export function limitsForTests({ file = MAX_FILE, keep = KEEP } = {}) { MAX_FILE = file; KEEP = keep; }
 
 // ---------- routes ----------
-// Only the silicon's custodian reads its logs: `owned(session, handle)` throws for anyone else.
+// Only who looks after a silicon reads its logs: `owned(session, handle)` throws for anyone else.
 
 export function register(on, owned) {
   // ?before=<older>&limit=<n>&q=<words>: see page(). Live lines come on the silicon's events

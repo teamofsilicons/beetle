@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { config } from './config.js';
 import * as silicons from './silicons.js';
+import { isOrg, may } from './may.js';
 import * as omni from './omni.js';
 import * as homes from './home.js';
 import * as records from './records.js';
@@ -251,6 +252,9 @@ function onOmni(s, session, u) {
 }
 
 const shortInput = (text) => short(String(text || '').replace(/^\[Beetle chat\][^\n]*\n/, ''), 160);
+// fn(handle, carbon): a silicon finished an answer to somebody.
+const answers = new Set();
+export const onAnswer = (fn) => answers.add(fn);
 // Whose turn it is, for its lines in the log: the carbon it answers, else the session it runs in.
 const turnWords = (carbon, session) => (carbon ? `for ${carbon}` : `in the background (${short(String(session || 'no session'), 60)})`);
 
@@ -268,6 +272,7 @@ function endTurn(s, session, { stopReason, error }) {
     log(s, error ? 'error' : 'turn', `Turn ${how} ${turnWords(carbon, session)}: ${t.steps.length} step${t.steps.length === 1 ? '' : 's'}, ${took}s${t.model ? `, ${t.model}` : ''}.`);
   }
   for (const x of t.steps) if (x.status !== 'failed') x.status = 'completed';
+  if (carbon && !error) for (const fn of answers) fn(s.handle, carbon);
   // Over DM the reply is the message the silicon sends there. What is left of the turn here is
   // the work it took, shown above that message, or nothing when there was none.
   if (dmOf(s, session) && !carbonOf(session)) {
@@ -380,7 +385,7 @@ function tingStep(s, step) {
 const tingSettled = (s) => Promise.race([s.tingSteps, new Promise((resolve) => { setTimeout(resolve, 5000).unref(); })]);
 
 async function detachTing(s) {
-  if (config.dev || config.fakeOmni || s.tingAttached === false) return;
+  if (config.dev || config.standin || config.fakeOmni || s.tingAttached === false) return;
   const home = await homeAgent(s);
   const env = { SILICON_HOME: appHome(s) };
   if (!(await home.exists(path.join(env.SILICON_HOME, '.ting', 'session.json')))) return;     // never signed in to Ting here
@@ -403,7 +408,7 @@ async function detachTing(s) {
 }
 
 async function attachTing(s) {
-  if (config.dev || s.fake || !s.port || !s.stateDir) return;
+  if (config.dev || config.standin || s.fake || !s.port || !s.stateDir) return;
   const port = s.port;
   const home = await homeAgent(s);
   const env = { SILICON_HOME: path.join(s.stateDir, 'home') };
@@ -454,6 +459,12 @@ export function start(handle) {
   const spec = silicons.load(handle);
   const s = stateOf(handle);
   if (s.child) return status(handle);
+  // Beside the stand-ins nothing runs: a silicon is there, and the stand-in for Silicon DM answers for it.
+  if (config.standin) {
+    Object.assign(s, { state: 'running', since: now(), fake: true, owner: spec.owner, lastError: '' });
+    publish(s, { type: 'status', status: status(handle) });
+    return status(handle);
+  }
   if (!config.interpreter) throw new HttpError(503, 'no_interpreter', 'Silicon is not installed on this host.', 'Install it: silicon-apps install silicon --yes');
   // Beetle's own team paused this Home (admin-actions.js). `desired` stays as it was: lifting the pause starts what ran.
   if (records.home(spec.owner)?.held) { s.lastError = HELD; throw new HttpError(409, 'home_paused', HELD, 'Write to us if you don’t know why.'); }
@@ -472,9 +483,9 @@ export function start(handle) {
       publish(s, { type: 'status', status: status(handle) });
       let notDeployed = false;
       (async () => {
-        const home = await sandbox.agent(spec.owner);
+        const home = await sandbox.agent(s.owner);
         if (!(await home.exists(silicons.fileOf(handle)))) throw new HttpError(409, 'not_deployed', `${spec.id} has no silicon file yet.`, 'Deploy it first.');
-        if (!s.fake) await omni.ensureDaemon(homes.omniHome(spec.owner)).catch((e) => log(s, 'error', e.hint ? `${e.message} ${e.hint}` : e.message));
+        if (!s.fake) await omni.ensureDaemon(homes.omniHome(s.owner)).catch((e) => log(s, 'error', e.hint ? `${e.message} ${e.hint}` : e.message));
       })().then(() => { s.homeReady = true; }, (e) => {
         s.lastError = e.message;
         notDeployed = e?.code === 'not_deployed';
@@ -505,9 +516,9 @@ export function start(handle) {
   s.turns.clear();
   let child;
   try {
-    child = sandbox.startRunner(spec.owner, handle, {
+    child = sandbox.startRunner(s.owner, handle, {
       file: silicons.fileOf(handle), cwd: silicons.homeOf(handle), fake: s.fake,
-      env: { BEETLE_SILICON: spec.id, OMNI_HOME: homes.omniHome(spec.owner) },
+      env: { BEETLE_SILICON: spec.id, OMNI_HOME: homes.omniHome(s.owner) },
     });
   } catch (e) {
     s.homeReady = false;
@@ -521,7 +532,7 @@ export function start(handle) {
   child.stdin.on('error', () => {});
   child.stdin.write(JSON.stringify({
     token: silicons.keyOf(handle) || '', token_env: `SI_${handle.replace(/\W/g, '_').toUpperCase()}_TOKEN`,
-    mindOptions: deployedOptions(spec), categoryOptions: records.home(spec.owner)?.categoryOptions || {},
+    mindOptions: deployedOptions(spec), categoryOptions: records.home(s.owner)?.categoryOptions || {},
   }) + '\n');
   log(s, 'start', `Starting ${spec.id}${s.fake ? ' (stand-in mode: no models)' : ''}`);
   // What it writes is read in bounded lines: a runner (or anything in its Home) that writes more
@@ -758,7 +769,7 @@ const sessionOf = (handle, conversation) => (silicons.load(handle).oneSession ? 
 export const haltSession = (handle, account, conversation) => ting(halting(handle, account), 'beetle.stop', { from: account.id, conversation_id: sessionOf(handle, conversation) });
 export function freshSession(handle, account, conversation) {
   const spec = silicons.load(handle);
-  if (spec.oneSession && spec.owner !== account.id) throw new HttpError(403, 'custodian_only', 'Only its custodian can start a new session.');
+  if (spec.oneSession && !may(account, 'manage', spec)) throw new HttpError(403, 'custodian_only', 'Only its custodian can start a new session.');
   return ting(stateOf(handle), 'beetle.fresh', { from: account.id, conversation_id: sessionOf(handle, conversation) });
 }
 
@@ -816,7 +827,7 @@ export async function updateTing(handle, message, key) {
   const spec = silicons.load(handle);
   const text = await silicons.readFile(spec).then((f) => f.text, () => '');
   const known = !text || /^on\s+ting\.beetle\.update\s*:/m.test(text);
-  const given = await give(s, known ? 'beetle.update' : 'beetle.phone', { from: spec.owner, message: known ? message : `(from Beetle itself, not a phone) ${message}`, conversation_id: spec.oneSession ? 'main' : 'beetle-update', trust: 255 }, key);
+  const given = await give(s, known ? 'beetle.update' : 'beetle.phone', { from: isOrg(spec.owner) ? spec.maker?.id || spec.id : spec.owner, message: known ? message : `(from Beetle itself, not a phone) ${message}`, conversation_id: spec.oneSession ? 'main' : 'beetle-update', trust: 255 }, key);
   log(s, 'event', 'It was told what changed with this Beetle.');
   return given;
 }
@@ -837,6 +848,7 @@ export function notify(handle, event) {
 // A silicon deployed by an older Beetle starts on the file this one writes for it, when that checks,
 // and on this Beetle's prompt. Whatever goes wrong here, it still starts.
 async function refreshFile(spec) {
+  if (config.standin) return;
   const s = stateOf(spec.handle);
   const say = (level, line) => { log(s, level, line); console.log(`[beetle] ${spec.id}: ${line}`); };
   try {

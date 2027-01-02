@@ -8,6 +8,7 @@ import * as calllog from './calllog.js';
 import * as contacts from './contacts.js';
 import * as dmchat from './dmchat.js';
 import * as silicons from './silicons.js';
+import { may } from './may.js';
 import * as social from './social.js';
 import * as sup from './supervisor.js';
 import { safe } from './records.js';
@@ -483,14 +484,14 @@ function reachableSilicon(session, sid) {
   try {
     if (!silicons.exists(handle)) return null;
     const spec = silicons.load(handle);
-    return spec.owner === session.account.id || silicons.isGuest(spec, session) ? spec : null;
+    return may(session, 'use', spec) ? spec : null;
   } catch { return null; }
 }
 
 const directWith = (c, sid, session) => shapeOf(c, session).one?.id === sid;
 
 // Every silicon here the carbon made or was invited to, read in one pass over the host's silicons.
-const reachableSpecs = (session) => silicons.all().filter((s) => s.owner === session.account.id || silicons.isGuest(s, session));
+const reachableSpecs = (session) => silicons.all().filter((s) => may(session, 'use', s));
 
 function lastOf(c, session) {
   const m = c?.last_message;
@@ -583,6 +584,16 @@ export async function view(session, { cached = false, dm: viaDm } = {}) {
   const out = { dm: viaDm, items, hidden, invitations, unread: items.reduce((n, i) => n + (i.muted ? 0 : i.unread), 0), elsewhere };   // a muted chat's unread is its item's alone
   if (viaDm && (!slot?.page || slot.failedAt > slot.at)) out.stale = true;
   return out;
+}
+
+// How much waits in an account that isn't the one on screen: { chats, calls }, unread messages and missed calls. Without the muted ones.
+export async function unreadOf(session) {
+  const viaDm = await dm.available(session).catch(() => false);
+  const slot = viaDm ? await load(session).catch(() => null) : null;
+  const { items } = build(session, slot?.page, viaDm);
+  const loud = items.filter((i) => !i.muted);
+  const calls = loud.reduce((n, i) => n + calllog.missedIn(session.account.id, i.key), 0);
+  return { chats: loud.reduce((n, i) => n + i.unread, 0) - calls, calls };
 }
 
 // The list as it is kept, once DM's first page of it was read.

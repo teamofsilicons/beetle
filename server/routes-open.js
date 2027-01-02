@@ -138,12 +138,14 @@ export default function register(on) {
     try { sid = open.redeem(query.t); } catch (e) { if (!(e instanceof HttpError)) throw e; }
     // A browser that is already signed in keeps its own sign-in: a link someone else made must
     // never swap the account a person is using for theirs. (A phone's web view starts signed out.)
+    // An app that has several accounts opens its web view for another of them: it says so in a header, which no link can.
     const here = auth.sessionOf(req);
-    if (sid && here && here.sid !== sid) sid = null;
+    const swap = /\borgs\b/.test(String(req.headers['beetle-knows'] || ''));
+    if (sid && here && here.sid !== sid && !swap) sid = null;
     const page = query.to === 'home' ? '/home.html' : '/open/';      // only ever one of Beetle's own two pages
     const headers = { Location: sid ? page : `${page}#expired=1`, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' };
     // Dev mode has no sign-ins: every request is the dev carbon's.
-    if (sid && !config.dev) headers['Set-Cookie'] = `beetle_sid=${sid}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${60 * 60 * 24 * 60}${secure ? '; Secure' : ''}`;
+    if (sid && !config.dev) headers['Set-Cookie'] = [`beetle_sid=${sid}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${60 * 60 * 24 * 60}${secure ? '; Secure' : ''}`, ...(swap ? [`beetle_also=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure ? '; Secure' : ''}`] : [])];
     res.writeHead(302, headers);
     res.end();
   }, { open: true, raw: true });

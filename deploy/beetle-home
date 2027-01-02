@@ -13,7 +13,10 @@ the unit's stdin.
 
 Usage, as Beetle's user, through `sudo -n`:
   beetle-home setup                        network table and the Homes' parent slice (at boot)
-  beetle-home ensure USER HOME             the user, /var/lib/beetle/homes/HOME, its slice and network
+  beetle-home ensure USER HOME [MEMORY CPU]
+                                           the user, /var/lib/beetle/homes/HOME, its slice and network. An
+                                           organization's Home (o_…) may be given limits of its own, like 2G 150%,
+                                           held to root's ceilings below
   beetle-home run USER HOME KIND NAME [--cwd DIR] [-e NAME=VALUE]... -- ARGV...
                                            KIND: agent (NAME is "agent") or silicon (NAME is its handle)
   beetle-home stop USER HOME KIND NAME     stops that unit
@@ -67,11 +70,13 @@ DEFAULTS = {
 
 USER_RE = re.compile(r"^bh-[a-z0-9][a-z0-9-]{0,27}\Z")
 HOME_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,79}\Z")
-HANDLE_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{1,28}[a-z0-9]\Z")
-TRASH_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,40}-[0-9]{1,16}\Z")
+# A silicon's handle; an organization's has the organization after one dot (pebble.acme).
+HANDLE_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{1,28}[a-z0-9](\.[a-z0-9_-]{3,30})?\Z")
+TRASH_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,40}(\.[a-z0-9_-]{3,30})?-[0-9]{1,16}\Z")
 ENV_NAME_RE = re.compile(r"^[A-Z_][A-Z0-9_]{0,63}\Z")
-UNIT_RE = re.compile(r"^beetle-(home|si)-[0-9]{1,6}(-[a-z0-9_-]{1,30})?\.service\Z")
+UNIT_RE = re.compile(r"^beetle-(home|si)-[0-9]{1,6}(-[a-z0-9_-]{1,30}(\.[a-z0-9_-]{3,30})?)?\.service\Z")
 SIZE_RE = re.compile(r"^([0-9]{1,12}[KMGT]?|infinity|[0-9]{1,3}%)\Z")
+CPU_RE = re.compile(r"^[1-9][0-9]{0,3}%\Z")
 # Where no Home may send anything, nor take anything from: the host, the other Homes, the cloud's
 # metadata service, every private and special range. The internet is everything else.
 PRIVATE = ["0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12",
@@ -498,7 +503,11 @@ def slice_of(uid):
     return f"beetle-homes-{uid}.slice"
 
 
-def ensure(user, home):
+def ensure(user, home, memory=None, cpu=None):
+    if memory is not None:
+        if not home.startswith("o_"):
+            raise Refused("only an organization's Home has limits of its own")
+        memory, cpu, held = own_limits(memory, cpu)
     pw = home_user(user, home, create=True)
     homes = os.path.join(C["DATA"], "homes")
     bu = beetle_uid()
@@ -532,10 +541,25 @@ def ensure(user, home):
     else:
         raise Refused(f"{path} belongs to someone else")
     sh("systemctl", "set-property", "--runtime", slice_of(pw.pw_uid),
-       f"MemoryHigh={C['HOME_MEMORY_HIGH']}", f"MemoryMax={C['HOME_MEMORY_MAX']}",
-       f"CPUQuota={C['HOME_CPU']}", f"TasksMax={C['HOME_TASKS']}")
+       f"MemoryHigh={C['HOME_MEMORY_HIGH']}", f"MemoryMax={memory or C['HOME_MEMORY_MAX']}",
+       f"CPUQuota={cpu or C['HOME_CPU']}", f"TasksMax={C['HOME_TASKS']}")
     ensure_net(pw.pw_uid)
-    return {"user": user, "uid": pw.pw_uid, "home": path, "kept": kept}
+    return {"user": user, "uid": pw.pw_uid, "home": path, "kept": kept, **({"held": held} if memory is not None and held else {})}
+
+
+def own_limits(memory, cpu):
+    """An organization's own limits, never above root's ceilings: one that asks for more gets the ceiling, so its Home
+    still starts, and says so."""
+    if not (re.fullmatch(r"[1-9][0-9]{0,11}[KMGT]?", memory) and CPU_RE.match(cpu)):
+        raise Refused("limits are a size like 2G, and a part of a processor like 150%")
+    held = []
+    given = {"memory": memory, "cpu": cpu}
+    for name, top in (("memory", C["HOME_MEMORY_CEILING"]), ("cpu", C["HOME_CPU_CEILING"])):
+        most = amount(top)
+        if most is not None and amount(given[name]) > most:
+            held.append(f"{name} {given[name]}, held to {top}")
+            given[name] = top
+    return given["memory"], given["cpu"], held
 
 
 def amount(text):
@@ -863,7 +887,7 @@ def main(argv):
             return 1
         if verb == "setup" and not args:
             out = setup()
-        elif verb == "ensure" and len(args) == 2:
+        elif verb == "ensure" and len(args) in (2, 4):
             out = ensure(*args)
         elif verb == "stop":
             out = stop(args)
