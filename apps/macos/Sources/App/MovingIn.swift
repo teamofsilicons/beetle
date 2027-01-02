@@ -39,7 +39,9 @@ final class MovingIn {
         w.titlebarAppearsTransparent = true; w.titleVisibility = .hidden; w.title = "Beetle"
         w.isReleasedWhenClosed = false; w.isMovableByWindowBackground = true
         w.backgroundColor = NSColor(Ui.background)
-        w.contentView = NSHostingView(rootView: MovingInView().ignoresSafeArea().tint(Ui.accent))
+        let inside = NSHostingView(rootView: MovingInView().ignoresSafeArea().tint(Ui.accent))
+        inside.sizingOptions = []       // As large as the window: it would add the room of a bar that isn't there.
+        w.contentView = inside
         w.center()
         NSApp.activate()
         w.makeKeyAndOrderFront(nil)
@@ -224,6 +226,7 @@ private struct MovingInView: View {
 
     private var detail: String {
         if case .failed(let why) = moving.stage { return why }
+        if moving.stage == .going { return moving.from == .disk ? "It opens there in a moment, and the disk it came on is put away." : "It opens there in a moment." }
         switch moving.say {
         case .replace: return "This one is \(Config.version). Your chats and settings stay as they are."
         case .openThat: return "You can open that one. This copy isn’t needed."
