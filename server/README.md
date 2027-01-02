@@ -59,6 +59,8 @@ hostname; on any other there is none of it. [../docs/admin.md](../docs/admin.md)
 | `admin-safe.js` | What may leave at all: kinds of errors without their words, references instead of ids, the last look at every answer |
 | `admin-whose.js`, `admin-people.js`, `admin-machine.js`, `admin-watch.js` | Whose a Home is, how they are and what is wrong, the machine, and what has to be remembered for that |
 | `admin-actions.js`, `admin-log.js` | What can be changed, and the log of it |
+| `admin-trust.js`, `admin-decide.js` | Reports, decisions and who leaves, as the panel shows them; what the team decides about them |
+| `admin-notice.js` | Tells the team on their devices that a report waits |
 | `admin-numbers.js` | The analytics, asked of PostHog |
 
 ## Main addresses
@@ -117,7 +119,7 @@ In files, no database: `./data`, or the folder in `BEETLE_DATA` (`/var/lib/beetl
 | --- | --- |
 | `homes/` | Each person's Home, with their silicons' folders. A silicon can change these |
 | `records/` | Beetle's own record of each Home, silicon, phone and computer. No silicon can reach it |
-| `records/admin/` | The admin panel's log, one file a month, and what it remembers |
+| `records/admin/` | The admin panel's log, one file a month, what it remembers, and which reports the team was told of |
 | `sessions.json`, `host.json`, `invites.json` | Sign-ins with their tokens, the owners, links that let people in: all secret |
 | `chats/`, `rail/`, `reactions/`, `mutes/` | What Beetle keeps of chats. The messages themselves are Silicon DM's |
 | `custom/`, `custom-groups/` | What silicons made of their chats |

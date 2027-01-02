@@ -20,7 +20,7 @@ export function form(list, { reads, had = {}, changed }) {
     const input = f.kind === 'choice' ? el('select', { class: 'select', ...shared }, f.options.map(([v, text]) => el('option', { value: v, ...(v === (had[f.name] ?? f.start) ? { selected: true } : {}) }, text)))
       : f.kind === 'tick' ? el('input', { type: 'checkbox', ...shared })
         // Spelling is looked up by the browser itself, and not by sending the words anywhere.
-        : f.kind === 'long' ? el('textarea', { class: 'textarea', rows: f.begun ? 5 : 3, maxlength: f.most || 2000, spellcheck: 'false', value: had[f.name] || '', ...shared })
+        : f.kind === 'long' ? el('textarea', { class: 'textarea', rows: f.begun ? 5 : 3, placeholder: f.begun ? 'It begins when you choose a rule' : null, maxlength: f.most || 2000, spellcheck: 'false', value: had[f.name] || '', ...shared })
           : el('input', { class: 'input', type: 'text', maxlength: f.most || 200, autocomplete: 'off', spellcheck: 'false', value: had[f.name] || '', ...shared });
     const box = f.kind === 'tick' ? el('label', { class: 'ask-check' }, input, el('span', {}, f.label)) : el('div', { class: 'field' }, label, input, hint);
     at[f.name] = { f, input, box };

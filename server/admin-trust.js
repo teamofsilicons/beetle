@@ -169,7 +169,7 @@ function todo(r, { passed, done, whom, made, held }) {
   }
   const now = { danger: 'Is somebody in danger right now? Call for help where they are: 112 in India and the EU, 999 in the UK, 911 in the US. When somebody’s life is at stake, the police have to be told.', intimate: 'Hurry: such a picture has to be out of reach two hours after the report. Whoever sent it needn’t prove anything.', impersonation: 'Hurry: pretending to be somebody has to be stopped two hours after the report.' }[r.kind];
   return [
-    take, ...(now ? [{ key: 'help', text: now, done: false }] : []),
+    take, ...(now && !done ? [{ key: 'help', text: now, done: false }] : []),
     { key: 'read', text: 'Read what was sent, and compare it with our rule. Look at whom it is about, and at what was there before.' },
     { key: 'do', text: whom ? 'If it breaks a rule, do something about it. Whom it is about reads why, in your words, and can say that we are wrong.' : 'Nobody it is about has an account here, so nothing can be stopped from here. Say so when you settle it.', done: made.length > 0 },
     ...(r.kind === 'danger' ? [{ key: 'passed', text: 'If you told the police or somebody else outside Beetle, write it down.', done: passed, act: 'report.passed' }] : []),

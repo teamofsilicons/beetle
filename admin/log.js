@@ -5,7 +5,7 @@ import { linkTo } from './rows.js';
 
 const STATE = { done: ['Done', 'good'], failed: ['Failed', 'bad'], going: ['Going on', 'info'], cut_off: ['Cut off', 'warn'] };
 const TYPE = { '': 'Everything', changes: 'Changes', opened: 'Opened', 'sign-ins': 'Sign-ins' };
-const KEPT = { decision: 'Why is kept with the decision', report: 'What was written is kept with the report', hold: 'Who asked for it is kept with it' };
+const KEPT = { decision: 'Why is kept with the decision', report: 'What was written, if anything, is kept with the report', hold: 'Who asked for it is kept with it' };
 const SIGN = { in: ['sign-in', 'signed in'], out: ['sign-out', 'signed out'], refused: ['prohibit', 'was turned away: not a work account of the team'] };
 const STEP = 50;
 

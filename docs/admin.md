@@ -41,14 +41,15 @@ Every member may look. Only the organization's owners and admins may change some
 - a line in the log **before** it is done, and another with how it ended. If the log can't be written, it isn't done.
 
 The log is appended to, and no address changes or removes a line of it. Members' sign-ins, and those turned away, are in it.
-It can also hold who opened what (`opened` in `server/admin-log.js`), for things that not everybody may just look at.
+So is who opened which report.
 
 Besides getting in and changing something there is one right of its own, `safety`. It is for accounts named by uuid in
-`BEETLE_ADMIN_SAFETY` and comes with no role, an owner's included. Nothing asks for it yet (see "Room for reports").
+`BEETLE_ADMIN_SAFETY` and comes with no role, an owner's included. It opens what is about a child's safety (see "Reports, and acting on accounts").
 
 What can be done: restart, stop and start a silicon; restart, pause and lift a Home; sign a device out; refresh the limits
-of the AI accounts; check one account; run the apps' update again; set a Home's memory and processor limit. Nothing here
-deletes a person's things, and there is no "sign in as this person".
+of the AI accounts; check one account; run the apps' update again; set a Home's memory and processor limit; and what reports
+need (below). One thing here leads to deleting: a closed account goes after 30 days, and until then it can be opened again.
+There is no "sign in as this person".
 
 A paused Home: its silicons stop and can't be started by anyone until it is lifted, and each says why. What is in it stays
 as it is, and lifting it starts again what ran before.
@@ -65,16 +66,21 @@ sign-ins and the names people gave those accounts, device names, push addresses,
 refuses any answer with something in it that looks like a key. `test/admin-never.test.js` plants each of these in a Home
 and reads every address of the panel for them.
 
+There is one exception: what somebody reported is shown, as they sent it, on the page of that report and nowhere else. It is what
+they chose to send us, and nothing around it. What looks like a key in it is replaced by "[something like a key, left out]".
+
 ## The pages
 
 | Page | What for |
 | --- | --- |
 | Now | Who needs help: silicons that crash or hang, accounts signed out, Homes near their limit, services that don't answer |
 | People | Find anyone by name, id or uuid |
-| A person | What is wrong, in plain words, and what to do; then devices and sign-ins, Home, AI accounts, silicons, updates |
+| A person | What is wrong, in plain words, and what to do; then devices and sign-ins, Home, AI accounts, silicons, updates; reports about them, and how their account stands |
+| Reports | What people reported, most urgent first; what was decided; who doesn't agree; who leaves |
+| One report | The steps in order, what was sent, whom it is about, what was before |
 | Machine | People, Homes, silicons, busy now, memory, disk, load, failed units, errors by kind, services, app versions, pushes |
 | Numbers | Analytics, asked of PostHog |
-| Log | Every change and sign-in here |
+| Log | Every change, every report that was opened, and every sign-in here |
 
 A person is whoever a Home belongs to. `server/admin-whose.js` is the one place that decides that, so an organization
 (`org:acme`) stands where a person does: in the lists, with its silicons, its AI accounts, its limits, and the people of it
@@ -105,18 +111,60 @@ only reaches the same door, which still wants the sign-in. `test/admin-doors.tes
 2. Silicon Developers: add `<BEETLE_ADMIN_URL>/auth/callback` to the redirect addresses of Beetle's Interface.
 3. `deploy/setup-server.sh` with `BEETLE_ADMIN_URL` in its environment writes the Caddy lines and the setting, and keeps them
    when it is run again. Or add both by hand, see [`deploy/README.md`](../deploy/README.md).
-4. In `/etc/beetle.env`: `BEETLE_POSTHOG_READ_KEY` and `BEETLE_POSTHOG_PROJECT`.
+4. In `/etc/beetle.env`: `BEETLE_POSTHOG_READ_KEY` and `BEETLE_POSTHOG_PROJECT`; `BEETLE_ADMIN_SAFETY` and `BEETLE_ADMIN_NOTICES`,
+   uuids separated by commas.
 5. Optional, in `/etc/beetle/home.conf`: the two ceilings, to be able to raise a Home's limits. An organization's Home usually
    gets more than one person's, so the ceilings should be no lower than that.
 
-## Room for reports
+## Reports, and acting on accounts
 
-Reports from people, and pausing or closing an account, will be handled here too. They have their place:
+What the rules, the clocks and the steps are stands in [trust.md](trust.md). Here is how the panel holds them.
 
-- a page **Reports**, a line in `PAGES` of `admin/app.js`, after People;
-- on a person's page, **Reports about them** under what is wrong, and **Pause** and **Close** of the account in a card of its
-  own, apart from the Home's (pausing a Home stops its silicons; pausing an account is something else);
-- a look that only `safety` may have checks `me.rights`, and writes `opened` in the log before it answers.
+**The queue** has the most urgent first, with the time left for the clock that runs: until somebody took a report the one for
+looking at it, then the one for settling it. What is late says by how much. One report shows the steps in their order, what its
+reporter sent, whom it is about, other reports about them, what was decided before, and what was done so far. A link in a report
+is shown as words and can't be pressed.
+
+**A child's safety.** Only who has the right `safety` (`BEETLE_ADMIN_SAFETY`) sees such a report. Everybody else sees how many
+there are, and nothing more.
+
+- In a list even they see only its number, its clock and who is on it. It opens with a press of its own, never by a link alone.
+- That it is opened is in the log first. If that can't be written, it doesn't open.
+- On the page nothing can be marked, copied, dragged or printed, and it closes itself after 10 minutes without use. That is
+  against accidents: nothing can stop somebody with a camera.
+- The same goes for a decision that came from such a report or has the rule about children. Who hasn't the right doesn't see it among
+  the decisions. On the person's page they see that an account or a silicon was stopped, by whom and when, as they would else
+  look for a fault, and that the reason isn't shown.
+- The right lets somebody read. To do something they have to be an owner or admin as well.
+
+**What was decided about an account** is on the person's page: write to them about a rule, pause, close, stop one silicon, and
+take each of it back. The words they will read begin with the form of [sensitive-words.md](sensitive-words.md) and are shown as they will see
+them. They can't be sent while what happened is still missing. Pausing a **Home** stays apart and is for trouble with the
+machine: it gives no reason to the person and no way to object. An organization can be paused and not closed.
+
+**Who doesn't agree** is answered by somebody else than who decided. Beetle looks for another owner or admin in what it knows of
+the organization, and if that isn't known, among those who signed in here in the last 90 days. If there is none, the page says so and
+lets the one answer. While somebody waits for an answer, the decision can't just be lifted: the answer does that.
+
+**The log** says who did which step, for whom and when. Not the kind of a report, not what was written and not why: that stays
+with the report or the decision, where not everybody may read it. Opening a report twice in ten minutes is one line; the
+report's own list has each time.
+
+**Who leaves** shows what is being deleted and when, what is stuck, and what is kept for an authority. Who asked for that is
+shown to who wrote it down and to who has the right `safety`. "A birth date that was a slip" lets somebody be asked again.
+
+### Who is told of a new report
+
+`BEETLE_ADMIN_NOTICES` names accounts by uuid. They get a notice from Beetle on every device of theirs that is signed in to Beetle with that
+account, at any time of day:
+
+- at once when it has to be looked at within two hours, else within ten minutes, several as one;
+- once more when half the time for looking is gone and nobody took it, and when half the time for settling is gone;
+- for an objection, once.
+
+It says how urgent it is and until when, in the time of where they are. Not what was reported, not its kind, not about whom, and no number.
+One about a child's safety goes to those of them with the right `safety`; if none of them has it, to all, so that it isn't missed.
+The page Reports says who is told, and warns when nothing would reach them. A phone that is set to silent stays silent, so name two people at least.
 
 ## On your own machine
 

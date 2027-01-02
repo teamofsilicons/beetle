@@ -66,7 +66,7 @@ function todo(a, on, again) {
     return el('div', { class: 'acts' }, t.act.startsWith('report.') ? on(t.act, label, { icon, kind }) : w && changes(label, { action: t.act, home: w.id, report: r.id, done: again }, { icon, kind }));
   };
   const has = (act) => a.todo.some((t) => t.act === act);
-  return card('What to do, in this order', { key: 'todo' }, el('ol', { class: 'todo' }, a.todo.map((t, i) => el('li', { class: t.done ? 'done' : '' },
+  return card(r.state === 'done' ? 'The steps' : 'What to do, in this order', { key: 'todo' }, el('ol', { class: 'todo' }, a.todo.map((t, i) => el('li', { class: t.done ? 'done' : '' },
     el('span', { class: 'todo-n' }, t.done ? ic('check') : String(i + 1), t.done && el('span', { class: 'unseen' }, 'Done: ')),
     el('div', { class: 'todo-words' }, el('p', {}, t.text), t.list && el('ul', {}, t.list.map((x) => el('li', {}, x))), does(t))))),
   mayChange() && el('div', { class: 'acts pad more-acts' }, !r.safety && on('report.kind', 'It is something else'), !has('report.passed') && on('report.passed', 'We told somebody outside'), !has('report.hold') && on('report.hold', 'Keep it longer')));

@@ -22,10 +22,14 @@ stands after the `#` in the address (`#/people/c:ana`), so a page can be kept as
 | `now.js` | Who needs help now, and what is wrong with the machine |
 | `people.js`, `rows.js` | Everyone, to be searched; how a person, a silicon's state and a finding look in a list |
 | `person.js` | One person or organization: what is wrong, what to do, their silicons, AI accounts, devices, Home |
+| `account.js` | On a person's page: the reports about them, and how their account stands with us |
+| `reports.js`, `report.js` | What was reported, decided, and who leaves; one report with the steps to take |
+| `trust.js` | A report and a decision as they look in a list, the clocks, and what keeps a page from being copied |
 | `machine.js` | The whole machine on one page |
 | `numbers.js`, `draw.js` | The analytics, and the chart |
 | `log.js` | What was done, opened and who signed in |
 | `change.js` | The question before every change: whom it is about, what it does, what it interrupts, and why |
+| `fields.js` | What a decision asks for before that: the rule, how long, the words, and how the person will see them |
 | `admin.css` | The panel's own look, on top of Beetle's (`/shared/styles.css` is `../web/styles.css`) |
 
 ## Try it
