@@ -216,6 +216,7 @@ p.pad { padding-block: 12px; }
 .places summary { color: var(--text-secondary); font-size: 14px; }
 .places p { max-width: 70ch; font-size: 13.5px; }
 .everything { margin: 16px 0; }
+.sheet-celebrations .search { margin: 16px 0; }
 .part-empty { padding: 4px 0; color: var(--text-muted); font-size: 14px; }
 
 /* ---------- one person ---------- */
