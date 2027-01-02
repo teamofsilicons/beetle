@@ -1,0 +1,51 @@
+name: Look at the Android app
+
+# Boots an emulator, starts a pretend Beetle beside it, walks through the app and keeps the pictures.
+on:
+  push:
+    branches: [try/android-look]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Let the emulator use the processor's own virtual machines
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Build the app as it is released, for a pretend Beetle
+        working-directory: apps/android
+        run: ./gradlew :app:assembleMinidev -Pbeetle.url=http://10.0.2.2:4940
+      - name: Start the pretend Beetle
+        run: bash tools/dev/android-look/beetle.sh
+      - name: Walk through the app
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: python3 tools/dev/android-look/walk.py
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-look
+          path: look
+          retention-days: 7
