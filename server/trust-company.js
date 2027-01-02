@@ -19,6 +19,7 @@ export const NEEDED = {
 // The pages say these only when they are there. Who needs them, and when: docs/trust.md, "What only the company can do".
 export const WISHED = {
   eu_representative: 'somebody in the EU who represents the company (GDPR, article 27; DSA, article 13)',
+  accounts_support: 'where Silicon Accounts answers questions about a wrong date of birth; until then people write to us',
   uk_representative: 'the same in the United Kingdom (UK GDPR, article 27)', copyright_agent: 'the agent registered with the US Copyright Office',
 };
 
@@ -41,6 +42,8 @@ export const field = (name, day) => { const v = at(company(day), name); return e
 export const missing = (names = NEEDED) => Object.keys(names).filter((f) => !field(f));
 // Where the apps send somebody who wants to write to us.
 export const contacts = () => ({ privacy: field('privacy.email'), abuse: field('abuse.email'), safety: field('safety.email'), grievance: field('grievance.email') });
+// Who corrects a date of birth at Silicon Accounts. Empty: nobody has an address there yet, and people write to us.
+export const accountsSupport = () => field('accounts_support');
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const gone = missing();

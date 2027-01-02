@@ -17,6 +17,7 @@ const DAY = 86400e3;
 export const KEPT = {
   trash: 30 * DAY,             // what was removed: a silicon with its folder, chats and log
   asked: 365 * DAY,            // what silicons asked of a computer (computer.js, log.jsonl)
+  team: 365 * DAY,             // what our team looked at and did in the admin panel (admin-log.js)
 };
 const names = (folder) => { try { return fs.readdirSync(folder); } catch { return []; } };
 
@@ -53,8 +54,16 @@ function asked(at) {
     }
   }
 }
+// One file a month: it goes when its last day is that long ago.
+function team(at) {
+  const dir = path.join(config.dataDir, 'records', 'admin');
+  for (const f of names(dir)) {
+    const [, y, m] = /^log-(\d{4})-(\d{2})\.jsonl$/.exec(f) || [];
+    if (y && at - Date.UTC(Number(y), Number(m), 1) > KEPT.team) fs.rmSync(path.join(dir, f), { force: true });
+  }
+}
 export async function sweep(at = Date.now()) {
-  const steps = { acts: () => acts.sweep(at), leave: () => leave.sweep(at), copies: () => myData.sweep(at), reports: () => reports.sweep(at), trash: () => trash(at), asked: () => asked(at), away: () => trust.sweep(at) };
+  const steps = { acts: () => acts.sweep(at), leave: () => leave.sweep(at), copies: () => myData.sweep(at), reports: () => reports.sweep(at), trash: () => trash(at), asked: () => asked(at), team: () => team(at), away: () => trust.sweep(at) };
   const out = {};
   for (const [name, step] of Object.entries(steps)) { try { out[name] = await step(); } catch (e) { console.error(`[beetle] Cleaning up (${name}) went wrong: ${e.message}`); } }
   return out;
