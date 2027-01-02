@@ -94,24 +94,33 @@ public sealed class OnlyOne(string name) : IDisposable
     private const byte Up = 1;
 
     /// <summary>Hears those that are started from here on. <paramref name="take"/> says whether the window is up with what they were opened with.</summary>
-    public void Listen(Func<string[], Task<bool>> take) => _ = Task.Run(async () =>
+    /// <remarks>It can be reached as soon as this returns. The first line used to be opened later, by a thread of its own: a click
+    /// that came before found nobody, waited a fifth of a second and tried again, and longer on a PC that was busy.</remarks>
+    public void Listen(Func<string[], Task<bool>> take)
     {
-        while (!_over.IsCancellationRequested)
+        NamedPipeServerStream? p = null;
+        try { p = Line(); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* tried again below */ }
+        _ = Task.Run(async () =>
         {
-            NamedPipeServerStream? p = null;
-            try
+            while (true)
             {
-                // Several at once: one that waits for the first window holds up none of the others.
-                p = new(name, PipeDirection.InOut, NamedPipeServerStream.MaxAllowedServerInstances, PipeTransmissionMode.Byte, PipeOptions.CurrentUserOnly | PipeOptions.Asynchronous);
-                await p.WaitForConnectionAsync(_over.Token).ConfigureAwait(false);
-                _ = Hear(p, take);
-                p = null;
+                try
+                {
+                    if (_over.IsCancellationRequested) return;
+                    p ??= Line();
+                    await p.WaitForConnectionAsync(_over.Token).ConfigureAwait(false);
+                    _ = Hear(p, take);
+                    p = null;
+                }
+                catch (OperationCanceledException) { }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { await Task.Delay(100).ConfigureAwait(false); }
+                finally { if (p is not null) await p.DisposeAsync().ConfigureAwait(false); p = null; }
             }
-            catch (OperationCanceledException) { }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { await Task.Delay(100).ConfigureAwait(false); }
-            finally { if (p is not null) await p.DisposeAsync().ConfigureAwait(false); }
-        }
-    });
+        });
+    }
+
+    // Several at once: one that waits for the first window holds up none of the others.
+    private NamedPipeServerStream Line() => new(name, PipeDirection.InOut, NamedPipeServerStream.MaxAllowedServerInstances, PipeTransmissionMode.Byte, PipeOptions.CurrentUserOnly | PipeOptions.Asynchronous);
 
     private async Task Hear(NamedPipeServerStream p, Func<string[], Task<bool>> take)
     {
