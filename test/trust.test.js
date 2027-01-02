@@ -5,9 +5,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { startTrust } from './standins/trust.js';
 
-let t; let trust; let docs; let acts; let limits;
+let config; let t; let trust; let docs; let acts; let limits;
 before(async () => {
   t = await startTrust({ people: ['ana', 'bo', 'cy', 'dee', 'eve', 'fay', 'gus'], settings: { BEETLE_LIMITS: 'age=3/hour' } });
+  ({ config } = await t.mod('config'));
   [trust, docs, acts, limits] = await Promise.all(['trust', 'trust-docs', 'trust-acts', 'trust-limits'].map(t.mod));
   for (const w of ['bo', 'cy', 'dee', 'eve', 'gus']) trust.pretend({ id: `c:${w}`, uuid: t.uuids[w] }, null);          // new here
 });
@@ -101,9 +102,9 @@ test('somebody who was here before: an app that knows the steps shows them, an o
   assert.deepEqual((await t.call('fay', 'GET', '/api/me')).body.trust, { state: 'ok', next: 'age', must: true });
   assert.equal((await t.call('fay', 'GET', '/api/rail')).status, 403);
   assert.equal((await t.call('fay', 'GET', '/api/rail', null, { 'Beetle-Knows': '' })).status, 200);
-  process.env.BEETLE_TERMS_BY = '2026-12-31';
+  config.termsBy = '2026-12-31';
   assert.equal((await t.call('fay', 'GET', '/api/rail', null, { 'Beetle-Knows': '' })).status, 403, 'until the day that was set');
-  delete process.env.BEETLE_TERMS_BY;
+  config.termsBy = '';
   assert.equal((await t.call('gus', 'GET', '/api/rail', null, { 'Beetle-Knows': '' })).status, 403, 'somebody new never');
 });
 

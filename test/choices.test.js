@@ -36,15 +36,15 @@ function match(list, method, url) {
   }
   throw new Error(`No route ${method} ${url}`);
 }
-const call = async (session, method, url, body = {}, res = new EventEmitter()) => { const { r, params, query } = match(routes, method, url); return r.handler({ session, params, query, body, req: new EventEmitter(), res, origin: ORIGIN }); };
+const call = async (session, method, url, body = {}, res = new EventEmitter()) => { const { r, params, query } = match(routes, method, url); return r.handler({ session, params, query, body, req: Object.assign(new EventEmitter(), { headers: {} }), res, origin: ORIGIN }); };
 // As server/index.js does it: which account and device is meant comes first.
 async function silicon(spec, method, url, body = {}) {
   const { r, params, query } = match(iroutes, method, url);
   const wanted = query.carbon ?? body.carbon;
   const device = query.device ?? body.device;
-  if (url.startsWith('/computer')) return r.handler({ spec, carbon: wanted, device, params, query, body, req: new EventEmitter(), res: new EventEmitter(), origin: ORIGIN });
+  if (url.startsWith('/computer')) return r.handler({ spec, carbon: wanted, device, params, query, body, req: Object.assign(new EventEmitter(), { headers: {} }), res: new EventEmitter(), origin: ORIGIN });
   const { carbon, target } = phone.select(spec, wanted, device);
-  return r.handler({ spec: { ...spec, target }, carbon, params, query, body, req: new EventEmitter(), res: new EventEmitter(), origin: ORIGIN });
+  return r.handler({ spec: { ...spec, target }, carbon, params, query, body, req: Object.assign(new EventEmitter(), { headers: {} }), res: new EventEmitter(), origin: ORIGIN });
 }
 const fails = async (p, status, code) => { try { await (typeof p === 'function' ? p() : p); } catch (e) { assert.equal(e.status, status, e.stack); if (code) assert.equal(e.code, code, e.stack); return e; } return assert.fail(`expected ${status}`); };
 const ref = (session, device) => phone.stateFor(ME.id, session, device).devices.find((d) => d.this).id;

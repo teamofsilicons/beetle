@@ -1,5 +1,4 @@
 // A Beetle with people signed in, a Silicon DM and a small Silicon Ring, for the tests of trust, reports, blocks and my-data.
-// In front of it stands what docs/trust.md's hooks do in index.js (tools/dev/trust-front.mjs).
 //
 //   const t = await startTrust({ people: ['ana', 'bo'], settings: { BEETLE_LIMITS: '…' } });
 //   await t.call('ana', 'GET', '/api/trust')  ->  { status, body, headers }        null: not signed in
@@ -58,11 +57,7 @@ export async function startTrust({ people = ['ana', 'bo'], settings = {}, knows 
   const beetle = capture.mock.calls[0].result;
   capture.mock.restore();
   if (!beetle.listening) await once(beetle, 'listening');
-  const { front } = await import('../../tools/dev/trust-front.mjs');
-  const gate = http.createServer(front(beetle));
-  gate.listen(0, '127.0.0.1');
-  await once(gate, 'listening');
-  const base = `http://127.0.0.1:${gate.address().port}`;
+  const base = `http://127.0.0.1:${beetle.address().port}`;
   const mod = (name) => import(`../../server/${name}.js`);
   const t = {
     data, dm, ring, sids, uuids, base, mod, uuidOf,
@@ -84,7 +79,7 @@ export async function startTrust({ people = ['ana', 'bo'], settings = {}, knows 
       dm.account({ id: spec.id, uuid: spec.uuid, display_name: spec.displayName });
       return spec;
     },
-    async stop() { gate.closeAllConnections(); gate.close(); beetle.closeAllConnections(); beetle.close(); server.closeAllConnections(); server.close(); dm.stop(); fs.rmSync(data, { recursive: true, force: true, maxRetries: 5 }); },
+    async stop() { beetle.closeAllConnections(); beetle.close(); server.closeAllConnections(); server.close(); dm.stop(); fs.rmSync(data, { recursive: true, force: true, maxRetries: 5 }); },
   };
   return t;
 }

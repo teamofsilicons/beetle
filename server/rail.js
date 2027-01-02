@@ -14,6 +14,7 @@ import * as sup from './supervisor.js';
 import { safe } from './records.js';
 import * as media from './media.js';
 import * as mutes from './mutes.js';
+import * as guard from './trust-guard.js';
 import { bad, notFound, now, readJson, realPhoto, writeJson } from './util.js';
 
 const dir = path.join(config.dataDir, 'rail');
@@ -583,18 +584,24 @@ export async function view(session, { cached = false, dm: viaDm } = {}) {
   const invitations = viaDm && slot ? [...requests(session, slot, asked), ...asked] : asked;
   const out = { dm: viaDm, items, hidden, invitations, unread: items.reduce((n, i) => n + (i.muted ? 0 : i.unread), 0), elsewhere };   // a muted chat's unread is its item's alone
   if (viaDm && (!slot?.page || slot.failedAt > slot.at)) out.stale = true;
-  return out;
+  return guard.dress(session, out);
 }
 
 // How much waits in an account that isn't the one on screen: { chats, calls }, unread messages and missed calls. Without the muted ones.
 export async function unreadOf(session) {
   const viaDm = await dm.available(session).catch(() => false);
   const slot = viaDm ? await load(session).catch(() => null) : null;
-  const { items } = build(session, slot?.page, viaDm);
-  const loud = items.filter((i) => !i.muted);
-  const calls = loud.reduce((n, i) => n + calllog.missedIn(session.account.id, i.key), 0);
+  const { items } = guard.dress(session, build(session, slot?.page, viaDm));
+  return countsOf(session.account.id, items);
+}
+export function countsOf(carbon, items) {
+  const loud = items.filter((i) => !i.muted && !i.blocked);
+  const calls = loud.reduce((n, i) => n + calllog.missedIn(carbon, i.key), 0);
   return { chats: loud.reduce((n, i) => n + i.unread, 0) - calls, calls };
 }
+
+// An account left Beetle: nothing of its list stays in memory.
+export const forgetAccount = (carbon) => { files.delete(carbon); pages.delete(carbon); };
 
 // The list as it is kept, once DM's first page of it was read.
 export const ready = (session) => load(session);

@@ -17,6 +17,7 @@ import { choices } from './org-links.js';
 import * as orgs from './orgs.js';
 import * as people from './people.js';
 import { tokenFor } from './auth.js';
+import * as guard from './trust-guard.js';
 import { HttpError, api, bad, decoded, id, notFound, now, readJson, realPhoto, unmark, webLink, writeJson } from './util.js';
 
 const ID = /^(c|si):[a-z0-9][a-z0-9_.-]{0,62}$/;
@@ -305,7 +306,7 @@ export function cleanIds(list, session) {
 // invitation, and it can be renamed and changed later), or a plain chat of several when it has none.
 // Answers DM's conversation as it is; createChat answers it as Beetle's pages show it.
 export async function startChat(session, { members, title } = {}) {
-  const ids = cleanIds(members, session);
+  const ids = guard.adding(session, cleanIds(members, session), 'chats', 1);
   if (!ids.length) throw bad('Add at least one person or silicon to chat with.');
   if (ids.length > 99) throw bad('A chat can have up to 100 accounts.');
   const name = String(title || '').trim().slice(0, 120);
@@ -320,10 +321,12 @@ export const createChat = async (session, body) => chatOf(await startChat(sessio
 export async function callable(session, list) {
   const ids = cleanIds(list, session);
   if (!ids.length || ids.length > 20) throw bad('Add 1 to 20 people or silicons.');
+  guard.take(session, 'rung', ids.length);
   const people = [];
   const notRung = [];
   await Promise.all(ids.map(async (v, i) => {
     try {
+      guard.refuse(session, v);
       if (v.startsWith('si:')) { people[i] = { id: v, name: silicons.reachable(session, v.slice(3)).displayName || v }; return; }
       const got = await lookup(session, v);
       const name = got.account?.name || v;
@@ -566,6 +569,7 @@ export function shareLink(session, spec, origin, { renew = false, ...body } = {}
   if (link && (renew || (session.old && linkState(link) !== 'on'))) { d.invites = d.invites.filter((i) => i !== link); link = null; }
   const limits = Object.keys(body).some((k) => ['ends_at', 'max', 'ask'].includes(k)) ? choices(body, link || had || {}) : null;
   if (!link) {
+    guard.take(session, 'links');
     link = { id: id(6), token: id(20), kind: 'link', handle: spec.handle, to: null, by: who(session), created_at: now() };
     if (had && renew) for (const k of ['max', 'ask']) if (had[k]) link[k] = had[k];      // as it was chosen, with a new address
     d.invites.push(link);
@@ -588,6 +592,7 @@ export async function inviteCarbon(session, spec, carbon, origin) {
   const found = await lookup(session, v);
   if (!found.found && found.reason !== 'unchecked') throw new HttpError(404, 'no_such_account', `Nobody has the id ${v}.`, 'Check the spelling, or invite them by email instead.');
   if (found.found && found.account.kind !== 'carbon') throw bad('Only people can be invited.');
+  guard.adding(session, [v], 'invites');
   const d = read();
   const fresh = letIn(d, spec, found.account || { id: v }, 'id', who(session));
   write(d);
@@ -607,6 +612,7 @@ export async function inviteCarbon(session, spec, carbon, origin) {
 export async function inviteEmail(session, spec, email, origin) {
   const to = String(email || '').trim();
   if (!EMAIL.test(to) || to.length > 254) throw bad('That does not look like an email address.');
+  guard.take(session, 'invites');
   const mine = (d) => d.invites.find((i) => i.handle === spec.handle && i.kind === 'email' && i.to.toLowerCase() === to.toLowerCase());
   let d = read();
   let inv = mine(d) || { id: id(6), token: id(20), kind: 'email', handle: spec.handle, to, by: who(session), created_at: now() };
@@ -716,6 +722,9 @@ const left = new Set();
 // fn(spec, request): somebody asks to talk to a silicon by a link that asks first. fn(spec, id): a guest was taken out.
 export const onAsked = (fn) => asking.add(fn);
 export const onGuestOut = (fn) => left.add(fn);
+const letThem = new Set();
+// fn(spec, { uuid, id, name }): somebody who asked may talk to it now.
+export const onLetIn = (fn) => letThem.add(fn);
 // Whoever may let guests in says yes or no to who asked.
 export function answerAsked(session, spec, which, yes, origin) {
   const d = read();
@@ -727,5 +736,6 @@ export function answerAsked(session, spec, which, yes, origin) {
   }
   d.asked = d.asked.filter((x) => x !== a);
   write(d);
+  if (yes) for (const fn of letThem) fn(spec, a.who);
   return stateOf(d, spec, origin, session.old);
 }

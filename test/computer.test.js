@@ -69,11 +69,11 @@ const add = (list) => (method, pattern, handler) => { const names = []; const re
 // As the carbon (or one of their apps) and as a silicon, through the routes themselves.
 function call(session, method, url, body = {}, more = {}) {
   const { r, params, query } = match(routes, method, url);
-  return r.handler({ session, params, query, body, req: more.req || new EventEmitter(), res: more.res || new EventEmitter(), origin: ORIGIN });
+  return r.handler({ session, params, query, body, req: more.req || Object.assign(new EventEmitter(), { headers: {} }), res: more.res || new EventEmitter(), origin: ORIGIN });
 }
 async function silicon(spec, method, url, body = {}, more = {}) {
   const { r, params, query } = match(iroutes, method, url);
-  return r.handler({ spec, carbon: query.carbon ?? body.carbon, device: query.device ?? body.device, params, query, body, req: more.req || new EventEmitter(), res: more.res || new EventEmitter(), origin: ORIGIN });
+  return r.handler({ spec, carbon: query.carbon ?? body.carbon, device: query.device ?? body.device, params, query, body, req: more.req || Object.assign(new EventEmitter(), { headers: {} }), res: more.res || new EventEmitter(), origin: ORIGIN });
 }
 const fails = async (fn, status, code) => {
   try { await fn(); } catch (e) {
