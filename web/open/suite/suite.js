@@ -1,5 +1,6 @@
 // Starts one of the suite's own front ends in its frame: who is signed in and where the app's site is
 // come from the viewer around it (open.js), or from Beetle when the page stands alone.
+import * as whose from '../../whose.js';     // first: every request from here on names the account in the address
 import { FILES } from '../suite-files.js';
 
 const app = /\/(calc|write)\.html$/.exec(location.pathname)?.[1];
@@ -22,7 +23,7 @@ function tell(type, more = {}) {
   if (holder) { holder.postMessage({ beetleSuite: 1, app, type, ...more }, location.origin); return; }
   if (type === 'link' && /^https?:/i.test(more.href)) window.open(more.href, '_blank', 'noopener,noreferrer');
   if (type === 'leave') window.close();
-  if (type === 'signin') location.assign('/auth/start?again=1');
+  if (type === 'signin') location.assign(whose.as('/auth/start?again=1'));
 }
 
 // A reload, a closed tab or a closed window asks first. The Mac and Windows apps ask each frame the same way.

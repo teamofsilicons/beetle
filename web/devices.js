@@ -8,6 +8,7 @@
 import { api, h, icon, avatar, menu, confirmBox, oops, spinner, ago, when } from './ui.js';
 import * as phone from './phone.js';
 import { terminalView } from './terminal.js';
+import { onSwitch } from './whose.js';
 
 const enc = encodeURIComponent;
 const face = (s, size = 'sm') => avatar({ id: s.id, uuid: s.uuid, displayName: s.name, pfp: s.pfp, seed: s.seed }, size);
@@ -20,6 +21,7 @@ let page = null;                            // what is open: { draw, view, only 
 
 export function changed() { if (page) { if (page.view.name === 'log') page.view.stale = true; read(); } }
 let reading = null;
+onSwitch(() => { work = null; page = null; reading = null; });
 function read() {
   reading ||= api('/api/computers').then((got) => { work = got; page?.draw(); }, () => {}).finally(() => { reading = null; });
   return reading;

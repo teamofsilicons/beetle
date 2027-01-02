@@ -42,6 +42,7 @@ Every member may look. Only the organization's owners and admins may change some
 
 The log is appended to, and no address changes or removes a line of it. Members' sign-ins, and those turned away, are in it.
 So is who opened which report.
+A month of it goes after a year, as the privacy page says (`server/trust-clean.js`).
 
 Besides getting in and changing something there is one right of its own, `safety`. It is for accounts named by uuid in
 `BEETLE_ADMIN_SAFETY` and comes with no role, an owner's included. It opens what is about a child's safety (see "Reports, and acting on accounts").

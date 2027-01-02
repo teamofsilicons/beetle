@@ -2,6 +2,7 @@
 // and moves it here with a press. A call that goes on without them in the group on screen has the same bar, to join it. Each page is a Beetle of its own to the host, by `client` (server/oncall.js).
 // And the other way: which of their devices the call here can be sent to (tabhost.js has the button and the prompt).
 import { api, h, icon } from './ui.js';
+import { onSwitch } from './whose.js';
 
 export const client = crypto.randomUUID?.() || `web-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 // What another device calls this one: "Chrome on Mac".
@@ -20,6 +21,7 @@ let hooks = { here: () => null, asked: () => false, move: () => {}, at: () => nu
 // Told by app.js: `here()` is the call this page has, `asked(ringid)` whether it asks to take that one
 // already, `move(call)` opens one here. `at()` is the chat on screen, `join(call)` joins the one going on in it, and
 // `changed()` hears that those changed (the list of chats marks them).
+onSwitch(() => { on = []; open = []; show(); });
 export function start(h2) { hooks = h2; setInterval(show, 1000); }
 export function tell(list) { on = Array.isArray(list) ? list : []; show(); }
 export function goOn(list) { open = Array.isArray(list) ? list : []; show(); hooks.changed(); }
