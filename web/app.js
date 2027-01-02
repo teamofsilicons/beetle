@@ -40,8 +40,11 @@ import { inviteTo, shareSilicon } from './org-share.js';
 import { inNote, orgTeaser } from './org-join.js';
 import { askPage } from './org-ask.js';
 import { oneHome } from './org-parts.js';
-import { makeBegin } from './start.js';     // the pages that fill the window: another account, the first choice, an organization to make or join
+import { makeBegin, youFoot } from './start.js';     // the pages that fill the window: another account, the first choice, an organization to make or join
 import * as celebrate from './celebrate.js';
+import { trustPage } from './trust.js';
+import * as myData from './my-data.js';
+import * as trustCard from './trust-card.js';
 import './glide.js';                         // the sliding hover of every list here (the chats, menus, pickers)
 import * as dock from './dock.js';           // the side window: what is opened inside Beetle, beside the chat
 import { forgetOpened } from './open/forget.js';
@@ -243,6 +246,8 @@ function onFeed(ev) {
     case 'me': readMe(); orgData.changed('me'); break;                            // their role, their rights or their organization changed
     case 'accounts': accounts.load().catch(() => {}); break;
     case 'account.gone': ended(); break;
+    case 'trust': trustCard.read().then((t) => { if (t?.must) mustWait(); }); break;       // the terms, or how the account stands
+    case 'my_data': myData.changed(); break;
     case 'notify': louder(ev, app.me.account.id); break;
     case 'attention': notify.setHow(ev); break;
     case 'hello': {
@@ -1182,7 +1187,7 @@ async function putOut(gone, left, { everyone = false, said, alone = '' }) {
   if (left?.next && !everyone) {
     await switchTo(left.next, '#/', { leaving: true });
     ending = false;
-    toast(said);
+    if (said) toast(said);
     return;
   }
   accounts.forget();
@@ -1216,6 +1221,39 @@ async function ended() {
     if (row?.state === 'blocked' || ['removed', 'by_admin'].includes(row?.why)) accounts.opened(row); else toast(`${was.replace(/^c:/, '')} was signed out.`, '', { action: { label: 'Sign in again', run: () => accounts.signInAs(was) } });
   } finally { ending = false; }
 }
+
+// Something has to be settled before the account goes on: when they were born, the terms, or what our team or they themselves
+// decided about it. The page for it (trust.js) stands instead of Beetle, and Beetle opens again once it is.
+let steps = null;
+let waitsLater = 0;
+function waits() {
+  clearTimeout(waitsLater);
+  if (steps || !app.me?.account || signingOut || ending) return;
+  if (app.side && tabhost.onCall()) { waitsLater = setTimeout(mustWait, 10000); return; }        // not in the middle of a call
+  closeFeed();
+  tabhost.closeAll();
+  hub.shut();
+  begin.shut();
+  app.side = null;
+  delete root.dataset.pane;
+  steps = trustPage({ root, foot: () => youFoot(ctx), out: () => signOut(),
+    done: (said) => { steps = null; boot().then(() => { if (said) toast(said); }); },
+    gone: async () => {
+      const was = app.me.account.id;
+      ending = true;
+      await accounts.load().catch(() => {});
+      await putOut([was], { next: accounts.ready().find((a) => a.account.id !== was)?.account.id || null }, { said: '' });
+    } });
+}
+// Asked first: a request that was on its way may say it of an account that has gone on meanwhile.
+let asksHow = false;
+async function mustWait() {
+  if (asksHow || steps) return;
+  asksHow = true;
+  await readMe();
+  asksHow = false;
+}
+window.addEventListener('beetle:waits', mustWait);
 
 // The account in use can't be opened, as its organization doesn't allow an app Beetle needs. It is still signed in: once an admin
 // turns the app on it opens, by **Try again** or by itself.
@@ -1310,6 +1348,7 @@ function tookMe(m) {
   if (!m?.account || m.account.id !== app.me?.account?.id) return;
   const was = app.me;
   app.me = m;
+  if (m.trust?.must) { waits(); return; }
   if (!app.side) return;
   saveSnap();
   renderSide();
@@ -1492,7 +1531,7 @@ function renderShell() {
       app.searchToggle, field,
       settings, app.compose),
     h('div', { class: 'side-filter' }, filterPills),
-    app.list, app.below, measure.card(), app.foot, sideGrip());
+    app.list, app.below, measure.card(), trustCard.card(), app.foot, sideGrip());
   root.replaceChildren(app.side, app.main);
   root.dataset.pane = narrow() && parseRoute().name === 'start' ? 'list' : 'main';   // until the first route says
   celebrate.start(app.side, { narrow, redraw: scheduleSide, work: () => !!app.me?.org });
@@ -2384,6 +2423,8 @@ let boots = 0;
 async function boot(known = null) {
   const run = ++boots;
   waitsFor = null;
+  steps?.shut();
+  steps = null;
   unreachable = false;
   clearTimeout(retryTimer);
   for (const fn of app.leave.splice(0)) { try { fn(); } catch { /* leaving anyway */ } }
@@ -2435,6 +2476,7 @@ async function boot(known = null) {
   notice.of(me.account.id, accounts.ready().map((a) => a.account.id));
   nameAddress();
   if (!me.host.dev) accounts.load().catch(() => {});
+  if (me.trust?.must) { waits(); return undefined; }
   tabhost.resumeDrafts(me.account.id, updateDraftRow);
   // What this browser last saw is shown straight away; what the host says now follows.
   const snap = loadSnap();
@@ -2449,6 +2491,7 @@ async function boot(known = null) {
   renderShell();
   dock.start({ root, escape: () => escape(), items: () => app.rail.items, picOf, go, renamed: (key, link) => tabhost.deliver(key, { type: 'card.again', link }), me: () => app.me?.account, resizeSide: () => app.resizeSide() });
   counting();
+  trustCard.read();
   openFeed();
   fresh.then(() => { if (run === boots && app.rail.dm) people.everyone(app.me.account.id).catch(() => {}); });   // who can be mentioned, read before it is asked for
   // What was drawn as if there were a Home with an account in it, or as if there were none, is drawn again once it is known.

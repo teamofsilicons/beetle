@@ -13,6 +13,8 @@ Element.prototype.replaceChildren = function replaceChildren(...kids) {
   return replaceKids.apply(this, kids.flat(Infinity).filter((k) => k != null && k !== false));
 };
 
+// The account can't go on for now, until something is settled first (trust.js shows what).
+const WAITS = new Set(['agree_first', 'too_young', 'account_paused', 'account_closed', 'account_leaving']);
 // What a failed request says: Beetle's own words when it gave some, else a plain sentence. Never a
 // bare status code: a deploy answers 502 for a moment, and that is not the carbon's problem.
 // Status 0 is a request that never got an answer.
@@ -70,6 +72,7 @@ export async function api(path, { method = 'GET', body, again = false, keepalive
       if (await approving) return api(path, { method, body, again: true, as });
     }
     if (res.status === 401 && path !== '/api/me' && !as && !device) window.dispatchEvent(new Event('beetle:signed-out'));
+    if (res.status === 403 && !as && !device && WAITS.has(data?.error?.code)) window.dispatchEvent(new Event('beetle:waits'));
     throw new ApiError(res.status, data);
   }
   return data;

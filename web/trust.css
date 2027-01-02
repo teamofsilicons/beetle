@@ -1,0 +1,76 @@
+/* The steps before Beetle opens, the pages of an account that is stopped, reports, blocking and one's own data. The pages
+   are drawn as those of start.js (.begin, orgs.css). */
+.begin.trust { position: absolute; }
+.begin.trust .lead { text-wrap: pretty; }
+.trust-more { margin-top: 14px; color: var(--text-muted); font-size: 14px; line-height: 1.5; text-wrap: pretty; overflow-wrap: anywhere; }
+.trust-more a, .tick a, .act a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.trust-say { color: var(--danger); font-size: 14px; line-height: 1.45; }
+.trust-say:not(:empty) { margin-top: 14px; }
+.trust-list { display: flex; flex-direction: column; gap: 8px; margin: 8px 0 0; padding-left: 20px; font-size: 14.5px; line-height: 1.5; }
+.trust-list b { font-weight: 550; }
+
+/* Day, month and year side by side, as wide as what goes in. */
+.birth-fields { display: flex; gap: 10px; }
+.birth-fields .field { min-width: 0; margin: 0; }
+.birth-fields .input, .birth-fields .select { width: 100%; height: 48px; font-size: 17px; }
+.birth-day { flex: 0 1 84px; }
+.birth-month { flex: 1 1 150px; max-width: 220px; }
+.birth-year { flex: 0 1 112px; }
+.birth-fields [aria-invalid="true"] { border-color: var(--danger); }
+.trust-ask { margin-top: 32px; }
+.trust-ask .link { min-height: 32px; }
+.trust-why { margin-top: 6px; color: var(--text-muted); font-size: 14.5px; line-height: 1.5; text-wrap: pretty; }
+
+.ticks { display: flex; flex-direction: column; margin-top: 20px; border: 1px solid var(--border); border-radius: var(--radius-container); corner-shape: var(--corner-shape); background: var(--surface); }
+.tick { display: flex; gap: 14px; padding: 16px; line-height: 1.45; }
+.tick + .tick { border-top: 1px solid var(--border-subtle); }
+.tick input { flex: none; width: 22px; height: 22px; margin: 0; accent-color: var(--accent); }
+.tick input[aria-invalid="true"] { outline: 2px solid var(--danger); outline-offset: 2px; border-radius: 4px; }
+.tick label { display: block; cursor: pointer; }
+.tick small { display: block; margin-top: 6px; color: var(--text-muted); font-size: 13px; line-height: 1.45; }
+.trust-other { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin-top: 28px; font-size: 14.5px; }
+.trust-other .link { min-height: 36px; text-align: left; }
+
+/* ---------- a decision ---------- */
+.act-why { margin: 20px 0; }
+.act-why h2 { margin-bottom: 8px; font-size: 16px; font-weight: 500; }
+.act-rule { font-weight: 500; }
+.act-why p + p { margin-top: 4px; }
+.act-why p, .act-object p, .act-said p { line-height: 1.5; text-wrap: pretty; overflow-wrap: anywhere; }
+.act-object { display: flex; flex-direction: column; gap: 12px; margin-top: 12px; }
+.act-object .begin-acts, .leave .begin-acts { margin-top: 0; }
+.act-object .trust-more { margin-top: 0; }
+.act-said { margin-top: 16px; }
+.act-said blockquote { margin: 0; padding: 10px 14px; border-radius: var(--radius-control, 10px); background: var(--surface-muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+.act-said small { display: block; margin-top: 6px; color: var(--text-muted); font-size: 13px; }
+.act-said > p, .act-answer { margin-top: 12px; }
+.act-answer b { font-weight: 550; }
+.hub-card.act { padding: 16px; }
+.hub-card.act h4 { font-size: 15px; font-weight: 550; }
+.hub-card.act > p { margin-top: 8px; line-height: 1.5; }
+.hub-card.act .act-why { margin: 12px 0; }
+.act-when { color: var(--text-muted); font-size: 13px; }
+
+/* ---------- a copy, and leaving ---------- */
+.begin .data-copy { margin-top: 20px; }
+.data-copy:focus { outline: none; }
+.data-copy .spin { flex: none; }
+.data-copy .trust-list { margin: 0 16px 14px; color: var(--text-muted); font-size: 13px; }
+.hub-card + .data-copy, .data-copy + .data-leave { margin-top: 14px; }
+.leave { padding: 4px 16px 18px; border-top: 1px solid var(--border-subtle); }
+.leave h4 { margin-top: 16px; font-size: 14.5px; font-weight: 550; outline: none; }
+.leave > p, .leave > .note { margin-top: 14px; font-size: 14.5px; line-height: 1.5; }
+.leave form { display: flex; flex-direction: column; gap: 16px; margin-top: 20px; }
+.leave-ids { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; border: 0; }
+.leave-ids legend { padding: 0; font-weight: 500; }
+.leave-ids small { color: var(--text-muted); font-size: 13px; }
+.leave-ids label { display: flex; align-items: center; gap: 10px; min-height: 36px; cursor: pointer; }
+.leave-ids input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+
+/* ---------- the small card above the foot of the chats ---------- */
+.trust-place { flex: none; max-height: 45vh; overflow-y: auto; }
+.trust-place[hidden], .count-place:has(.count-card) + .trust-place { display: none; }
+.trust-card { margin: 8px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-container); corner-shape: var(--corner-shape); background: var(--surface); }
+.trust-card h2 { font-size: 14px; font-weight: 550; line-height: 1.3; letter-spacing: -.01em; }
+.trust-card p, .trust-card .trust-list { margin: 4px 0 8px; color: var(--text-secondary, var(--text-muted)); font-size: 13px; line-height: 1.4; text-wrap: pretty; }
+.trust-card a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
