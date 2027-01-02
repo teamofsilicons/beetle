@@ -29,8 +29,9 @@ public sealed class GuestPage(string token) : BeginPage
             // They pressed Accept: the chat is what comes next.
             case GuestInvite.At.In when _went: Chat(); break;
             case GuestInvite.At.In: Page(_m.Theirs ? $"{_m.Name} is yours" : $"You can talk to {_m.Name}", Head(), Begin.Big($"Open {_m.Name}", Kind.Primary, Chat).Id("guest-open")); break;
-            case GuestInvite.At.Asked: _went = false; Page($"You asked to talk to {_m.Name}", Col(20, Head(), OrgParts.Lead("You’ll hear here as soon as you’re let in.")), Close_("OK", "guest-asked")); break;
-            case GuestInvite.At.No: Page(OrgWords.NotLetIn(_m.Org?.Name ?? _m.By ?? _m.Name), OrgParts.Lead(OrgWords.NotLetInText), Close_("OK", "guest-no")); break;
+            case GuestInvite.At.Asked: _went = false; Page($"You asked to talk to {_m.Name}", Col(20, Head(), OrgParts.Lead(OrgWords.GuestWaits)), Close_("OK", "guest-asked"),
+                Begin.Big("Take it back", Kind.Quiet).Does(async () => { await _m.No(); Say.Line("Taken back."); On.Close(); }).Id("guest-back")); break;
+            case GuestInvite.At.No: Page(OrgWords.NoGuest(_m.Name), Col(20, Head(), OrgParts.Lead(OrgWords.NoGuestText)), Begin.Big("OK", Kind.Primary).Does(async () => { await _m.No(); On.Close(); }).Id("guest-no")); break;
             case GuestInvite.At.NotYours: Page($"You’re in {_m.Org!.Name}, but {_m.Name} isn’t for you yet", Col(20, Head(), OrgParts.Lead($"Ask an owner or admin of {_m.Org.Name} to let you use {_m.Name}.")), Close_("OK", "guest-not-yours")); break;
             case GuestInvite.At.Open: Form(); break;
         }

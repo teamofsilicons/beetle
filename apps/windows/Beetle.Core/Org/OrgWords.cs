@@ -59,6 +59,10 @@ public static partial class OrgWords
 
     /// <summary>They asked to come in by a link, and it was a no.</summary>
     public static string NotLetIn(string name) => $"{name} didn’t let you in";
+    /// <summary>Who asked to talk to one silicon: while they wait, and when it was a no.</summary>
+    public const string GuestWaits = "You’ll hear here when there’s an answer.";
+    public static string NoGuest(string silicon) => $"You can’t talk to {silicon}";
+    public const string NoGuestText = "We asked, and the answer was no. If you think that’s a mistake, talk to whoever sent you the link.";
     public const string NotLetInText = "If you think that’s a mistake, talk to whoever sent you the link.";
 
     /// <summary>The silicons of one Home share their files: said wherever somebody decides something by it.</summary>

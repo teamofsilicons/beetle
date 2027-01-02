@@ -23,6 +23,29 @@ public static class ActivityBits
             p?.Silicons.Count > 0 ? Card([.. p.Silicons.Select(s => (UIElement)ListRow(s.Who.Name, null, null, new Avatar(s.Who, 32), OrgBits.End(s.Much.Messages, s.Much.CallsSaid)).Called($"{s.Who.Name}, {s.Much.Messages}{(s.Much.Calls > 0 ? $", {s.Much.CallsSaid}" : "")}"))]).Id("by-silicon") : null,
         ];
     }
+
+    /// <summary>What was changed, by day, and by whom. A member has only what is by or about them.</summary>
+    /// <param name="draw">Draws the page again, with more of it.</param>
+    public static IEnumerable<FrameworkElement?> Log(Activity m, string org, Action draw)
+    {
+        var days = m.ByDay.ToList();
+        return
+        [
+            OrgBits.Top("What changed", days.Count == 0 ? null : Btn("Download", Kind.Quiet, "download-simple").Does(() => Save(m, org)).With(b => b.MinHeight = 30).Id("log-save")),
+            m.Missing ? OrgParts.Noted(m.Misses).Pad(0, 0, 0, 10).Id("log-misses") : null,
+            days.Count == 0 && m.HasMore ? null : days.Count == 0 ? Small("Nothing yet.").Pad(4, 0) : Round(Col(0, [.. days.SelectMany((d, i) => new UIElement[] { Small(d.Day, Skin.Second).With(t => t.FontWeight = FontWeights.Medium).Pad(0, i == 0 ? 0 : 14, 0, 4) }
+                .Concat(d.Items.Select(e => (UIElement)Row(14, Text(e.Text, 14).Top().Grow(), Small(When.Clock(e.At), null, false).Top().Pad(0, 1, 0, 0)).Pad(0, 4))))]), Skin.White, 14, new(16, 13, 16, 11), Skin.Line).Id("log"),
+            m.HasMore ? OrgBits.Act("Show more", async () => { await m.ShowMore(); draw(); }).Left().Pad(0, 10, 0, 6).Id("log-more") : null,
+        ];
+    }
+
+    private static async Task Save(Activity m, string org)
+    {
+        var d = new Microsoft.Win32.SaveFileDialog { FileName = $"{org}-log.csv", DefaultExt = "csv", Filter = "CSV|*.csv" };
+        if (d.ShowDialog(Here.Shell) != true) return;
+        await using (var f = File.Create(d.FileName)) await m.Hub.Api.Download(m.Csv, f);
+        Say.Line("Saved.", "Show it", () => Talk.ChatFiles.Reveal(d.FileName));
+    }
 }
 
 /// <summary>Everybody, or one of them, and below it what was changed in the organization and by whom.</summary>
@@ -53,34 +76,13 @@ public sealed class ActivityPart : OrgPart
             var still = _m.Now(_who);
             var who = still?.Who ?? _m.One?.Who;
             return Col(0, [who is null ? null : Row(10, new Avatar(who, 30), Text(who.Name, 16, null, FontWeights.SemiBold, false).Id("activity-who"), Small(still?.Last ?? (_m.One is { } one ? _m.Here(one) : ""), null, false).Grow(), still is null ? null : OrgBits.More("Their page", "org/members/" + _who)).Pad(0, 16, 0, 0),
-                .. ActivityBits.Of(_m), .. Log(), OrgBits.Foot(OrgWords.WhenNotWhat)]);
+                .. ActivityBits.Of(_m), .. ActivityBits.Log(_m, Org.Id, Show), OrgBits.Foot(OrgWords.WhenNotWhat)]);
         }
         var people = _m.People;
         return Col(0, [new DayChart(_m.Bars).Pad(0, 14, 0, 0), Section(people.Count == 1 ? "1 person was here" : $"{people.Count} people were here"),
             people.Count == 0 ? Small("Nobody in these days.").Pad(4, 0) : Card([.. people.Select(p => (UIElement)ListRow(p.Who.Name, string.Join(" · ", new[] { _m.About(p), string.Join(", ", p.Devices).OrNull() }.OfType<string>()), null, new Avatar(p.Who, 34),
                 Row(10, OrgBits.End(p.Much.Messages, p.Much.CallsSaid), Icon("caret-right", 14, Skin.Faint)), () => Here.Shell.Go("org/activity/" + p.Who.Uuid)).Called($"{p.Who.Name}, {_m.About(p)}, {p.Much.Messages}{(p.Much.Calls > 0 ? $", {p.Much.CallsSaid}" : "")}").Id("active:" + p.Who.Uuid))]).Id("active"),
-            .. Log(), OrgBits.Foot(OrgWords.WhenNotWhat)]);
-    }
-
-    private IEnumerable<FrameworkElement?> Log()
-    {
-        var days = _m.ByDay.ToList();
-        return
-        [
-            OrgBits.Top("What changed", days.Count == 0 ? null : Btn("Download", Kind.Quiet, "download-simple").Does(Save).With(b => b.MinHeight = 30).Id("log-save")),
-            _m.Missing ? OrgParts.Noted(OrgWords.LogMisses).Pad(0, 0, 0, 10).Id("log-misses") : null,
-            days.Count == 0 ? Small("Nothing yet.").Pad(4, 0) : Round(Col(0, [.. days.SelectMany((d, i) => new UIElement[] { Small(d.Day, Skin.Second).With(t => t.FontWeight = FontWeights.Medium).Pad(0, i == 0 ? 0 : 14, 0, 4) }
-                .Concat(d.Items.Select(e => (UIElement)Row(14, Text(e.Text, 14).Top().Grow(), Small(When.Clock(e.At), null, false).Top().Pad(0, 1, 0, 0)).Pad(0, 4))))]), Skin.White, 14, new(16, 13, 16, 11), Skin.Line).Id("log"),
-            _m.HasMore ? OrgBits.Act("Show more", async () => { await _m.ShowMore(); Show(); }).Left().Pad(0, 10, 0, 6).Id("log-more") : null,
-        ];
-    }
-
-    private async Task Save()
-    {
-        var d = new Microsoft.Win32.SaveFileDialog { FileName = $"{Org.Id}-log.csv", DefaultExt = "csv", Filter = "CSV|*.csv" };
-        if (d.ShowDialog(Here.Shell) != true) return;
-        await using (var f = File.Create(d.FileName)) await Hub.Api.Download(_m.Csv, f);
-        Say.Line("Saved.", "Show it", () => Talk.ChatFiles.Reveal(d.FileName));
+            .. ActivityBits.Log(_m, Org.Id, Show), OrgBits.Foot(OrgWords.WhenNotWhat)]);
     }
 }
 
@@ -92,7 +94,7 @@ public sealed class OwnPart : OrgPart
     public OwnPart() : base("Privacy")
     {
         _m = new(Hub, own: true);
-        Shows(_m.Read, () => Col(0, [.. ActivityBits.Of(_m), OrgBits.Foot(OrgWords.NotYourMessages)]),
+        Shows(_m.Read, () => Col(0, [.. ActivityBits.Of(_m), .. ActivityBits.Log(_m, Org.Id, Show), OrgBits.Foot(OrgWords.NotYourMessages)]),
             top: Col(0, new CountRows().Pad(0, 14, 0, 0), Section(OrgWords.SeenOfYou(Org.Name)), Small(OrgWords.SamePage).Pad(4, 0, 4, 12), ActivityBits.Spans(_m)));
     }
     public override void Dispose() { base.Dispose(); _m.Dispose(); }

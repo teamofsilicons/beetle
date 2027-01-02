@@ -149,7 +149,7 @@ public sealed class Attention(Hub hub, Func<DateTimeOffset>? clock = null)
         {
             case "hello": _counts = ev["dm"].IsNull || ev.B("dm"); break;
             case "attention": (Knows, How, MayRing) = (true, ev.So("how") ?? "aloud", ev["rings"].Flag != false); break;
-            case "message" when ev.So("key") is { } key && ev["entry"].IsObject: Message(key, new Entry(ev["entry"]), ev.B("seen") || ev["chat"].B("muted")); break;
+            case "message" when ev.So("key") is { } key && ev["entry"].IsObject && !ev.B("request"): Message(key, new Entry(ev["entry"]), ev.B("seen") || ev["chat"].B("muted")); break;
             case "rail" when ev["item"].IsObject && !ev.B("stale"): if (_counts && ev["item"].I("unread") == 0) Read?.Invoke(ev["item"].S("key")); break;
             case "rail.gone" when ev.So("key") is { } gone: Read?.Invoke(gone); break;
         }

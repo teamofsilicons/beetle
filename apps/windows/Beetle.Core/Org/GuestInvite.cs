@@ -13,7 +13,7 @@ public sealed class GuestInvite(Hub hub, string token, TimeSpan? every = null) :
         Open,
         /// <summary>They asked, and wait. It is looked at while the page is on screen.</summary>
         Asked,
-        /// <summary>They waited, and it was a no.</summary>
+        /// <summary>It was a no: not who said it, nor why. It stands at the link until they close it.</summary>
         No,
         /// <summary>They can talk to it.</summary>
         In,
@@ -66,7 +66,7 @@ public sealed class GuestInvite(Hub hub, string token, TimeSpan? every = null) :
     public async Task Read()
     {
         To(At.Opening);
-        try { To(await Take() switch { "in" => At.In, "asked" => At.Asked, _ => At.Open }); }
+        try { To(await Take() switch { "in" => At.In, "asked" => At.Asked, "no" => At.No, _ => At.Open }); }
         catch (ApiError e) { Wrong(e); return; }
         // Let in just now: into the list.
         if (Now == At.In && hub.Repo.Item("s:" + Handle) is null) await hub.Repo.Load();
@@ -85,10 +85,14 @@ public sealed class GuestInvite(Hub hub, string token, TimeSpan? every = null) :
             try { state = await Take(); } catch (ApiError) { continue; }
             if (mine != _looks || Now != At.Asked || state == "asked") continue;
             if (state == "in") await hub.Repo.Load();
-            To(state == "in" ? At.In : At.No);
+            // Taken back on another device: as if they had never asked.
+            To(state switch { "in" => At.In, "no" => At.No, _ => At.Open });
             return;
         }
     }
+
+    /// <summary>The question is taken back, or its no closed.</summary>
+    public async Task No() { _looks++; await hub.Api.Delete($"{_path}/accept"); }
 
     /// <param name="note">What those read who let people in, where they are asked.</param>
     public async Task Accept(string? note = null)

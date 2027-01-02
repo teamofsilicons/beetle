@@ -20,7 +20,7 @@ public sealed class JoinOrg : IDisposable
         Member,
         /// <summary>They asked, and wait.</summary>
         Asked,
-        /// <summary>They waited, and it was a no.</summary>
+        /// <summary>It was a no: not who said it, nor why. It stands at the link until they close it, also when they weren’t here as it came.</summary>
         No,
         /// <summary>They waited and were let in, and an invitation waits for their yes (<see cref="Invite"/>).</summary>
         LetIn,
@@ -89,12 +89,14 @@ public sealed class JoinOrg : IDisposable
             J me;
             // Out of reach, or the link over meanwhile: what they asked for still waits.
             try { me = (await _by!.Api.Get(_path))["me"]; } catch (ApiError) { continue; }
-            if (mine != _looks || Now != At.Asked || me.S("state") is not ("new" or "member")) continue;
+            if (mine != _looks || Now != At.Asked || me.S("state") is not ("new" or "member" or "no")) continue;
+            if (me.S("state") == "no") { To(At.No); return; }
             await _all.Read(true);
             if (mine != _looks || Now != At.Asked) return;
             if (me.S("state") == "member") { await Read(); return; }
             Invite = _all.Device.Invites.FirstOrDefault(i => i.OrgId == Org!.OrgId)?.Id;
-            To(Invite is null ? At.No : At.LetIn);
+            // Taken back on another device: as if they had never asked.
+            if (Invite is null) await Read(); else To(At.LetIn);
             return;
         }
     }
@@ -121,7 +123,7 @@ public sealed class JoinOrg : IDisposable
         (Org, By, Teams, Asks) = (new(d["org"].Said("name") ?? d["org"].S("org_id"), d["org"].S("org_id"), d["org"].Said("logo_url")), d["by"].Said("name"), OrgInvite.Names(d["teams"]), d.B("ask"));
         if (me.S("state") == "member") { Account = _all.Device.Orgs.FirstOrDefault(o => o.Id == Org.OrgId)?.Account ?? (me.Said("handle") is { } h ? $"c:{h}.{Org.OrgId}" : null); To(At.Member); return; }
         if (!me.IsObject || _by is null || me.S("state") == "individual_only") { To(At.Own); return; }
-        if (me.S("state") == "asked") { To(At.Asked); return; }
+        if (me.S("state") is "asked" or "no") { To(me.S("state") == "no" ? At.No : At.Asked); return; }
         if (me.Said("sign_in") is not null) { To(At.Again); return; }
         To(At.Open);
         Handle.Put(me.Said("handle"));
@@ -153,7 +155,7 @@ public sealed class JoinOrg : IDisposable
         }
     }
 
-    /// <summary>An invitation is turned down, or the question to be let in is taken back.</summary>
+    /// <summary>An invitation is turned down, or the question to be let in is taken back, or its no closed.</summary>
     public async Task No()
     {
         _looks++;

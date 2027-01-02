@@ -68,6 +68,7 @@ public sealed class ActivityLook
 public sealed class Activity : IDisposable
 {
     private readonly Hub _hub;
+    public Hub Hub => _hub;
     private readonly string? _who;
     private readonly bool _own;
     public OrgRead Read { get; }
@@ -88,7 +89,7 @@ public sealed class Activity : IDisposable
     private string LogAt => $"/api/org/log?limit=30{More}";
     /// <summary>The whole log as a table, as it is chosen here.</summary>
     public string Csv => $"/api/org/log.csv{(More.Length == 0 ? "" : "?" + More[1..])}";
-    private Need[] Needs() => [new("activity", $"/api/org/activity?from={Since(Look.Days)}{More}"), .. _own ? [] : new Need[] { new("log", LogAt), new("teams", "/api/org/teams"), new("members", "/api/org/members") }];
+    private Need[] Needs() => [new("activity", $"/api/org/activity?from={Since(Look.Days)}{More}"), new("log", LogAt), .. _own ? [] : new Need[] { new("teams", "/api/org/teams"), new("members", "/api/org/members") }];
 
     public Task Far(int days) { Look.Days = days; return Read.Of(Needs()); }
     public Task In(string team) { Look.Team = team; return Read.Of(Needs()); }
@@ -111,6 +112,7 @@ public sealed class Activity : IDisposable
     public bool HasMore => Before is not null;
     /// <summary>Silicon Organizations isn't answering, so what was changed there isn't in the list now.</summary>
     public bool Missing => Read["log"].Has("missing") && !Read["log"]["missing"].IsNull;
+    public string Misses => Read["log"].S("why") == "admins_only" ? OrgWords.LogForAdmins : OrgWords.LogMisses;
     public IEnumerable<(string Day, List<Event> Items)> ByDay
     {
         get
@@ -136,4 +138,5 @@ public static partial class OrgWords
     public const string SamePage = "The same page they see, with only you on it. We keep it for 90 days.";
     public const string NotYourMessages = "They don’t see your messages. A silicon keeps a log of its work, and what you wrote to it can be in there: whoever looks after that silicon can open it, and that is noted.";
     public const string LogMisses = "What was changed at Silicon Organizations is missing here right now: it isn’t answering.";
+    public const string LogForAdmins = "What was changed at Silicon Organizations is only for admins to see.";
 }

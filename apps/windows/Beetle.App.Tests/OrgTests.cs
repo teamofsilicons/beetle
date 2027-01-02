@@ -218,15 +218,19 @@ public class OrgTests : InTown
         Press(Find<Press>(a.Shell, "guest-go")!);
         await Comes<Press>(a, "guest-asked");
         Proof.Keep(a.Shell, "guest-asked");
-        await Until(() => Title(a) == "Acme didn’t let you in", "the answer");
+        await Until(() => Title(a) == "You can’t talk to Pebble", "the answer");
         Proof.Keep(a.Shell, "guest-no");
+        Press(Find<Press>(a.Shell, "guest-no")!);
+        await Until(() => a.Shell.Begun is null, "the chats again");
+        Assert.Contains(a.Town.B.Heard, h => h.Method == "DELETE" && h.Path == "/api/invites/asks-first-1/accept");
         a.Shell.Go("invite/is-over-now");
         await Comes<Press>(a, "guest-over");
     }, t =>
     {
+        var asked = false;
         J To(string? state, bool ask = false) => O(("silicon", O(("id", "si:pebble.acme"), ("handle", "pebble.acme"), ("name", "Pebble"), ("description", "Answers what customers ask."))), ("by", O(("name", "Dev Marlow"))), ("me", O(("id", "c:ana"), ("state", state))), ("org", O(("name", "Acme"))), ("ask", ask ? true : null));
         t.B.On("GET", "/api/invites/abcdef1234", To("new")).On("POST", "/api/invites/abcdef1234/accept", _ => { t.Lists["c:ana"] = [.. t.Lists["c:ana"], Town.Chat("s:pebble.acme", "Pebble")]; return O(("handle", "pebble.acme"), ("role", "guest")); })
-            .On("GET", "/api/invites/asks-first-1", _ => To("new", true)).On("POST", "/api/invites/asks-first-1/accept", _ => O(("state", "asked")))
+            .On("GET", "/api/invites/asks-first-1", _ => To(asked ? "no" : "new", true)).On("POST", "/api/invites/asks-first-1/accept", _ => { asked = true; return O(("state", "asked")); }).On("DELETE", "/api/invites/asks-first-1/accept", O(("ok", true)))
             .On("GET", "/api/invites/is-over-now", _ => FakeBeetle.Wrong(410, "link_over", "This link doesn’t work any more."));
     });
 

@@ -292,7 +292,8 @@ public class OrgRunTests
         using var own = new Activity(hub, own: true);
         await own.Read.Again();
         Assert.All(asked, a => Assert.Contains("person=u-ana", a));
-        Assert.DoesNotContain(asked, a => a.Contains("/log", StringComparison.Ordinal));
+        Assert.Equal(2, asked.Count);
+        Assert.Contains(asked, a => a.Contains("/log", StringComparison.Ordinal));
     });
 
     [Fact]

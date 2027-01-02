@@ -222,8 +222,8 @@ public class OrgStartTests
     });
 
     /// <summary>Whoever waits on the page hears the answer there: a no, or an invitation that came of it. Nothing is made of an answer that doesn't come.</summary>
-    [Theory, InlineData(false), InlineData(true)]
-    public void Who_waits_to_be_let_in_hears_the_answer_on_the_page(bool yes) => Town.With(async t =>
+    [Theory, InlineData("no"), InlineData("yes"), InlineData("back")]
+    public void Who_waits_to_be_let_in_hears_the_answer_on_the_page(string what) => Town.With(async t =>
     {
         var (state, away) = ("asked", false);
         t.B.On("GET", "/api/org-links/tok", _ => away ? FakeBeetle.Wrong(503, "busy", "Not now.") : Link(state, true));
@@ -236,10 +236,18 @@ public class OrgStartTests
         var had = t.Of("/api/org-links/tok").Count();
         await Until.True(() => t.Of("/api/org-links/tok").Count() > had + 1);
         Assert.Equal(JoinOrg.At.Asked, j.Now);
-        if (yes) t.Device = J.Obj(("accounts", J.Arr()), ("invites", J.Arr([J.Obj(("id", "i9"), ("org_id", "acme"), ("org_name", "Acme"), ("handle", "bea"), ("teams", J.Arr()))])));
-        (state, away) = ("new", false);
-        await Until.True(() => j.Now != JoinOrg.At.Asked);
-        Assert.Equal((yes ? JoinOrg.At.LetIn : JoinOrg.At.No, yes ? "i9" : null), (j.Now, j.Invite));
+        if (what == "yes") t.Device = J.Obj(("accounts", J.Arr()), ("invites", J.Arr([J.Obj(("id", "i9"), ("org_id", "acme"), ("org_name", "Acme"), ("handle", "bea"), ("teams", J.Arr()))])));
+        (state, away) = (what == "no" ? "no" : "new", false);
+        await Until.True(() => j.Now is not (JoinOrg.At.Asked or JoinOrg.At.Opening));
+        Assert.Equal((what switch { "yes" => JoinOrg.At.LetIn, "no" => JoinOrg.At.No, _ => JoinOrg.At.Open }, what == "yes" ? "i9" : null), (j.Now, j.Invite));
+        if (what != "no") return;
+        // It is there at the link as well for who comes later, until they close it.
+        using var later = new JoinOrg(a, "tok", null, Soon, Soon);
+        await later.Read();
+        Assert.Equal(JoinOrg.At.No, later.Now);
+        t.B.On("DELETE", "/api/org-links/tok/join", J.Obj(("ok", true)));
+        await later.No();
+        Assert.Equal("DELETE", t.Of("/api/org-links/tok/join").Single().Method);
     });
 
     // ---------- a guest of one silicon ----------
@@ -261,7 +269,7 @@ public class OrgStartTests
         Assert.False(t.Of("/api/invites/tok/accept").Single().Body.Has("note"));
     });
 
-    [Theory, InlineData("new", GuestInvite.At.No), InlineData("in", GuestInvite.At.In)]
+    [Theory, InlineData("no", GuestInvite.At.No), InlineData("new", GuestInvite.At.Open), InlineData("in", GuestInvite.At.In)]
     public void A_guest_who_asked_hears_the_answer_on_the_page(string then, GuestInvite.At at) => Town.With(async t =>
     {
         var state = "new";
@@ -273,6 +281,13 @@ public class OrgStartTests
         Assert.Equal((GuestInvite.At.Asked, "It's me"), (g.Now, t.Of("/api/invites/tok/accept").Single().Body.S("note")));
         state = then;
         await Until.True(() => g.Now == at);
+        if (then != "no") return;
+        using var later = new GuestInvite(g.Hub, "tok", Soon);
+        await later.Read();
+        Assert.Equal(GuestInvite.At.No, later.Now);
+        t.B.On("DELETE", "/api/invites/tok/accept", J.Obj(("ok", true)));
+        await later.No();
+        Assert.Equal("DELETE", t.Of("/api/invites/tok/accept").Last().Method);
     });
 
     [Theory]
