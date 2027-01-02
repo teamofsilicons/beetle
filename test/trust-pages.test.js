@@ -128,7 +128,8 @@ test('the privacy page says how long things are kept, as the code does', () => {
 
   const org = code('server/org-activity.js');
   assert.match(textOf('privacy'), new RegExp(`for the last ${/KEEP_DAYS = (\d+)/.exec(org)[1]} days[^]*for ${/KEEP_MONTHS = (\d+)/.exec(org)[1]} months`));
-  assert.match(row('delete-account', 'What an organization has of you'), new RegExp(`${/KEEP_DAYS = (\d+)/.exec(org)[1]} days.*${/KEEP_MONTHS = (\d+)/.exec(org)[1]} months`));
+  assert.match(row('delete-account', 'What an organization has of you'), new RegExp(`${/KEEP_DAYS = (\d+)/.exec(org)[1]} days.*${/KEEP_MONTHS = (\d+)/.exec(org)[1]} months.*name and id about ${/KEEP_MONTHS = (\d+)/.exec(org)[1]} months`));
+  assert.match(textOf('privacy'), new RegExp(`its log keeps your name and id for about ${/KEEP_MONTHS = (\d+)/.exec(org)[1]} months more`));
 });
 
 test('the rules and the terms promise what the code gives', () => {
