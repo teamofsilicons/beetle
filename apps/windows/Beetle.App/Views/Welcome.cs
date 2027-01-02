@@ -4,18 +4,25 @@ namespace Beetle.App.Views;
 /// What stands beside the chats while none is open. Without a silicon it is the one step that makes the rest work: to make the
 /// first one, or in an organization to ask for one. Which it is can change while one looks at it: a first silicon is let in, a right is given.
 /// </summary>
-public sealed class Welcome : Border
+public sealed class Welcome : Border, IDisposable
 {
     private readonly Hub _hub = Here.Hub;
+    private readonly Spot _spot;
     private string _is = "";
 
     public Welcome()
     {
+        // Asked before it is drawn, so that what is kept is there with it.
+        Worn.Beat();
+        _spot = new(_hub.Today);
         this.Id("welcome");
         Loaded += (_, _) => { Listen(false); Listen(true); Draw(); };
         Unloaded += (_, _) => Listen(false);
         Draw();
     }
+    /// <summary>The picture of the day is on screen, or may be in a moment.</summary>
+    internal bool Greets => _spot.Shows is not null || _spot.Waits;
+    public void Dispose() { Listen(false); _spot.Dispose(); }
     private void Listen(bool on) { if (on) { _hub.Repo.RailChanged += Draw; _hub.Repo.MeChanged += Draw; } else { _hub.Repo.RailChanged -= Draw; _hub.Repo.MeChanged -= Draw; } }
 
     private void Draw()
@@ -23,17 +30,23 @@ public sealed class Welcome : Border
         var repo = _hub.Repo;
         var (org, can) = (repo.Me?.Org, repo.Me?.Can ?? Can.Alone);
         var none = repo.Loaded && (org is null ? repo.Items.Count == 0 : !repo.Items.Any(i => i.IsSilicon));
-        var now = !none ? "chats" : repo.Me?.Member == false ? "guest" : org is null ? "first" : can.Make ? $"make {org} {can.Invite}" : $"wait {org} {can.Ask}";
+        var now = !none ? $"chats {repo.Me?.Account?.Who.FirstName} {can.Make} {org}" : repo.Me?.Member == false ? "guest" : org is null ? "first" : can.Make ? $"make {org} {can.Invite}" : $"wait {org} {can.Ask}";
         if (now == _is) return;
         _is = now;
-        this.Swap(now == "chats" ? Empty("chats-circle", "Choose a chat", null, Btn("New chat", Kind.Second, "note-pencil", NewChat.Open)) : First(org, can, repo.Me));
+        this.Swap(none ? First(org, can, repo.Me) : Usual(can, repo.Me));
     }
 
-    private static FrameworkElement First(MyOrg? org, Can can, Me? me)
+    private static Image Mark_(double size) => new() { Source = Pictures.Decode(SignInPage.Asset("Assets/beetle.png"), 288), Width = size, Height = size };
+
+    private FrameworkElement Usual(Can can, Me? me) => Col(0, new TodayBox(_spot, Mark_(96), me?.Account?.Who.FirstName is { Length: > 0 } name ? $"Hello, {name}" : "Hello"),
+        Row(10, can.Make ? Btn("New silicon", Kind.Primary, "sparkle", () => Here.Shell.Go("new")).With(b => b.MinHeight = 38).Id("welcome-make") : null,
+            Btn("New chat", Kind.Second, null, NewChat.Open).With(b => b.MinHeight = 38).Id("welcome-chats")).Middle().Pad(0, 20, 0, 0)).At(HorizontalAlignment.Center, VerticalAlignment.Center).Pad(28);
+
+    private FrameworkElement First(MyOrg? org, Can can, Me? me)
     {
         const string what = "A silicon is an AI agent with a name, a memory and work of its own.";
-        var mark = org is null ? new Avatar(new Who("si:beetle", "Beetle", null, "silicon"), 84) : AccountsHere.Mark(new(org.Name, org.Id, org.Logo), 76);
-        FrameworkElement Page(string title, string? text, params UIElement?[] acts) => Col(0, [mark.Middle(), Heading(title).With(t => t.TextAlignment = TextAlignment.Center).AtMost(420).Pad(0, 18, 0, 0),
+        var mark = org is null ? (FrameworkElement)Mark_(84) : AccountsHere.Mark(new(org.Name, org.Id, org.Logo), 76);
+        FrameworkElement Page(string title, string? text, params UIElement?[] acts) => Col(0, [new TodayBox(_spot, mark, null), Heading(title).With(t => t.TextAlignment = TextAlignment.Center).AtMost(420).Pad(0, 18, 0, 0),
             text is null ? null : Text(text, 15, Skin.Second).With(t => t.TextAlignment = TextAlignment.Center).AtMost(400).Pad(0, 7, 0, 0), .. acts]).At(HorizontalAlignment.Center, VerticalAlignment.Center).Pad(28);
         Press Make(string words) => Btn(words, Kind.Primary, "sparkle", () => Here.Shell.Go("new")).With(b => b.MinHeight = 38).Id("welcome-new");
         Press Chat(string words) => Btn(words, Kind.Quiet, null, NewChat.Open).Middle().Pad(0, 7, 0, 0).Id("welcome-chat");

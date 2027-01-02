@@ -1,3 +1,4 @@
+using System.Windows.Media.Animation;
 using Beetle.App.Talk;
 
 namespace Beetle.App.Views;
@@ -35,10 +36,11 @@ public sealed class SideBar : Grid
         };
         _list.PreviewKeyDown += Arrows;
         _find.GotKeyboardFocus += (_, _) => _hub.Measure.Control("list.search");
-        _head = Row(2).Pad(12, 0, 8, 0).With(h => h.Height = 52);
+        _head = Row(2).Pad(14, 0, 8, 0).With(h => h.Height = 52);
         _scroll = Scroll(_list.Pad(8, 0, 8, 10));
         Children.Add(Col(0, _head, Search(_find, "Ctrl K").Pad(8, 0), new ScrollViewer { Content = _chips.Pad(8, 10, 8, 8), HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false }.With(SideWheel), _scroll.Grow(), new CountCard(), new TrustCard(), new FootPanel { Padding = new(6) }));
-        Loaded += (_, _) => { Off(); _hub.Repo.RailChanged += Draw; Here.Calls.Changed += Going; _hub.Repo.DoingChanged += Does; _hub.Repo.InvitationsChanged += Draw; _hub.Repo.MeChanged += Head; _hub.Asks.Changed += Draw; Head(); Draw(); };
+        Children.Insert(0, _hangs);
+        Loaded += (_, _) => { Off(); _hub.Today.Changed += Wear; _hub.Repo.RailChanged += Draw; Here.Calls.Changed += Going; _hub.Repo.DoingChanged += Does; _hub.Repo.InvitationsChanged += Draw; _hub.Repo.MeChanged += Head; _hub.Asks.Changed += Draw; Head(); Wear(); Draw(); };
         Unloaded += (_, _) => Off();
         // "3 min" goes on by itself.
         Media.Every(TimeSpan.FromSeconds(45), this, Draw);
@@ -57,7 +59,7 @@ public sealed class SideBar : Grid
         System.Windows.Automation.AutomationProperties.SetHelpText(row, doing?.Say ?? "");
     }
 
-    private void Off() { _hub.Repo.RailChanged -= Draw; Here.Calls.Changed -= Going; _hub.Repo.DoingChanged -= Does; _hub.Repo.InvitationsChanged -= Draw; _hub.Repo.MeChanged -= Head; _hub.Asks.Changed -= Draw; }
+    private void Off() { _hub.Today.Changed -= Wear; _hub.Repo.RailChanged -= Draw; Here.Calls.Changed -= Going; _hub.Repo.DoingChanged -= Does; _hub.Repo.InvitationsChanged -= Draw; _hub.Repo.MeChanged -= Head; _hub.Asks.Changed -= Draw; }
     private static void SideWheel(ScrollViewer s) => s.PreviewMouseWheel += (_, e) => { s.ScrollToHorizontalOffset(s.HorizontalOffset - e.Delta / 2.0); e.Handled = true; };
 
     public void Find() { _find.Focus(); _find.SelectAll(); }
@@ -91,10 +93,83 @@ public sealed class SideBar : Grid
         _head.Children.Clear();
         Press add = null!;
         add = IconBtn("plus", "New (Ctrl+N)", () => Menu(Item("New chat", "chat-circle", NewChat.Open).Counts("list.new_chat"), Item("New group", "users-three", () => NewChat.Open(true)).Counts("list.new_group"), Here.Repo.Me?.Can is { Make: false, Ask: true } ? Item("Ask for a silicon", "sparkle", () => _shell.Go("new")) : Item("New silicon", "sparkle", () => _shell.Go("new")).Counts("list.new_silicon")).Open(add), 34).With(b => b.Hover = Skin.Over).At(v: VerticalAlignment.Center).Id("new");
-        _head.Children.Add(Row(9, space.IsOrg ? AccountsHere.Mark(space, 28) : new Image { Source = Sign, Width = 28, Height = 28 }, Text(space.IsOrg ? space.Name : "Beetle", 16, null, FontWeights.SemiBold, false).Grow().At(v: VerticalAlignment.Center))
+        // Only Beetle's own mark wears anything, and only its own name gives way to a greeting: never an organization's.
+        _mark = space.IsOrg ? null : Fill(new Grid(), [new Image { Source = Sign, Width = 28, Height = 28 }]);
+        _name = space.IsOrg ? null : Fill(new Grid(), [Text("Beetle", 16, null, FontWeights.SemiBold, false)]);
+        _charm = null;
+        _head.Children.Add(Row(9, space.IsOrg ? AccountsHere.Mark(space, 28) : _mark, space.IsOrg ? Text(space.Name, 16, null, FontWeights.SemiBold, false).Grow().At(v: VerticalAlignment.Center) : _name!.Grow())
             .Called(space.IsOrg ? $"Chats in {space.Name}" : "Your chats").Id("where").At(v: VerticalAlignment.Center).Grow());
         _head.Children.Add(IconBtn("gear-six", "Settings (Ctrl+,)", () => _shell.Go("settings"), 34).With(b => b.Hover = Skin.Over).At(v: VerticalAlignment.Center).Id("settings"));
         _head.Children.Add(add);
+        Wear();
+    }
+
+    // ---------- what it wears on a day that is celebrated ----------
+
+    private readonly Border _hangs = new() { Height = 24, VerticalAlignment = VerticalAlignment.Top, IsHitTestVisible = false, ClipToBounds = true };
+    private Grid? _mark, _name;
+    private Press? _charm;
+    private TextBlock? _hello;
+
+    /// <summary>The garland hangs behind the head of the list and moves nothing. What the beetle wears leads to the picture.</summary>
+    private void Wear()
+    {
+        var t = _hub.Today;
+        _hangs.Child = Worn.Of(t, t.Look?.Garland)?.Left();
+        if (_charm is not null) _mark?.Children.Remove(_charm);
+        _charm = _mark is null || Worn.Of(t, t.Look?.Charm) is not { } charm ? null : Tap(charm, () => { if (_shell.Chat is not null) _shell.Go(""); }, 7).Tip(t.Look!.Title).Id("charm").Pad(-6);
+        if (_charm is not null) { _charm.Hover = Skin.Clear; _mark!.Children.Add(_charm); }
+        if (t.Look is null) Unsay();
+        if (IsLoaded && _hub.Foreground && t.Open() is { } o) Opens(o);
+    }
+
+    private void Opens(Flourish o)
+    {
+        var spring = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.5 };
+        if (Worn.Moves)
+        {
+            if (_hangs.Child is { } garland) { var down = new TranslateTransform(); garland.RenderTransform = down; down.BeginAnimation(TranslateTransform.YProperty, Worn.Goes(-26, 0, 0.9, 0, spring)); }
+            if (_charm?.Content is UIElement charm)
+            {
+                var (size, down) = (new ScaleTransform(), new TranslateTransform());
+                (charm.RenderTransformOrigin, charm.RenderTransform) = (new(0.5, 0.5), new TransformGroup { Children = { size, down } });
+                size.BeginAnimation(ScaleTransform.ScaleXProperty, Worn.Goes(0.6, 1, 0.7, 0.25, spring));
+                size.BeginAnimation(ScaleTransform.ScaleYProperty, Worn.Goes(0.6, 1, 0.7, 0.25, spring));
+                down.BeginAnimation(TranslateTransform.YProperty, Worn.Goes(-10, 0, 0.7, 0.25, spring));
+                charm.Comes(OpacityProperty, 0, 1, 0.4, 0.25);
+            }
+            if (Worn.Bits(o, ActualWidth) is { } bits) { Children.Add(bits); After(2.6, () => Children.Remove(bits)); }
+        }
+        // A moment later, when the page beside the list is there too: where the picture is on screen, it says it already.
+        After(0.35, () =>
+        {
+            if (_name is null || _shell.Greets || _hub.Today.Look is null || o.Words.Length == 0) return;
+            Unsay();
+            _name.Children[0].Opacity = 0;
+            var hello = _hello = Text(o.Words, 14.5, null, FontWeights.Medium).Read().Id("hello");
+            hello.MaxHeight = 40;
+            _name.Children.Add(hello);
+            hello.Called(o.Words);
+            System.Windows.Automation.Peers.UIElementAutomationPeer.CreatePeerForElement(hello)?.RaiseAutomationEvent(System.Windows.Automation.Peers.AutomationEvents.LiveRegionChanged);
+            if (Worn.Moves) hello.Comes(OpacityProperty, 0, 1, 0.4);
+            After(5, () => { if (_hello == hello) Unsay(); });
+        });
+    }
+    private static void After(double seconds, Action what)
+    {
+        var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(seconds) };
+        t.Tick += (_, _) => { t.Stop(); what(); };
+        t.Start();
+    }
+
+    /// <summary>The greeting gives Beetle's name its place back: its time is over, or the picture is on screen and says the same.</summary>
+    internal void Unsay()
+    {
+        if (_hello is not { } h) return;
+        _hello = null;
+        if (h.Parent is not Grid name) return;
+        name.Children.Remove(h);
+        name.Children[0].Opacity = 1;
     }
 
     // ---------- the filters ----------

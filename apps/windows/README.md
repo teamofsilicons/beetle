@@ -115,6 +115,13 @@ The list and the window around it are the base (`Skin.Canvas`), and what is open
 the same way, and so are the pages that fill the window (`Begin`, `SignInPage`): every page lies on a sheet. A document has a window of its own, so nothing lies beside a chat's sheet. The list has one width, so there is no grip.
 There is no dark look on Windows. `PaperTests` measures it and keeps pictures.
 
+## Days that are celebrated
+
+The server says what there is today and what it looks like (`docs/celebrations.md`); no festival, country or date is in the app.
+`Beetle.Core/Today.cs` asks while somebody looks at Beetle, keeps the day's answer for the next start, and `Spot` sees to it that the picture on
+the first page is there with the first drawing or not until the next time. `Views/Worn.cs` and the head of `SideBar` draw it. Nothing of it is
+logged or counted. To try it: `npm run dev:orgs`, then `/api/dev/today?day=2027-10-29&in=IN`.
+
 ## What floats
 
 A menu, a submenu, a picker, a tip: each goes through `Ui/Float.cs`, which gives it the side with room, moves it until all of it is on

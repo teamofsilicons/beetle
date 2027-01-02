@@ -21,6 +21,7 @@
     <Compile Include="../Beetle.Core.Tests/Kit.cs" Link="CoreKit.cs" />
     <Compile Include="../Beetle.Core.Tests/Town.cs" Link="Town.cs" />
     <None Update="fixtures/**" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../../web/celebrate/diwali-*.png;../../../web/celebrate/birthday-*.png" LinkBase="fixtures/celebrate" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../Beetle.Core.Tests/fixtures/standard-interface.md" Link="fixtures/standard-interface.md" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

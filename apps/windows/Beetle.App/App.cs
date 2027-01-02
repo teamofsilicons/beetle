@@ -109,6 +109,7 @@ public sealed class App(Places places, string[] args) : Application
         var all = Here.Accounts = new Accounts(places, new DpapiSeal(), Environment.GetEnvironmentVariable("BEETLE_SERVER").OrNull() ?? Api.Live, Here.Version);
         Fence.Kept = all.Prefs;
         Pictures.Use(all.Now);
+        Worn.Start();
         Pictures.Tidy(all);
         var folders = new Folders(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), [places.Root, places.Web, AppContext.BaseDirectory]);
         var facts = new PcFacts();

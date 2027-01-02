@@ -69,6 +69,7 @@ public static class Count
     private static Measure? _front;
     private static void Beat()
     {
+        Worn.Beat();
         // In front or not, and for whom: another account in use is another's.
         var now = Here.Repo.SignedIn && Here.Hub.Foreground && !Here.Hub.Desk.Away ? M : null;
         if (now != _front) { if (_front == M) M.Back(); (_front, var was) = (now, _front); if (now is not null && was != now) now.Front(); }

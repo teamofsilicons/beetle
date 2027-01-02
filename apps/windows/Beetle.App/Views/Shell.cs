@@ -27,6 +27,9 @@ public sealed class Shell : Window
     /// <summary>What is on the right: "" (nothing chosen), "chat", "new". Settings lie over it, whatever it is.</summary>
     public string At { get; private set; } = "";
     public ChatView? Chat => _page.Child as ChatView;
+    /// <summary>The picture of the day has the greeting, so the list needn't say it.</summary>
+    internal void Greeted() => _bar?.Unsay();
+    internal bool Greets => _page.Child is Welcome { Greets: true } && Begun is null;
 
     /// <param name="quiet">Started with Windows: in the taskbar only, until it is clicked.</param>
     public Shell(bool quiet = false)
@@ -60,7 +63,7 @@ public sealed class Shell : Window
         Here.Updates.Changed += Strips_;
         Here.Pcs.Changed += Strips_;
         Here.Calls.Changed += CallNow;
-        Activated += (_, _) => { Here.Hub.Foreground = true; Covers(); _ = Here.Hub.Access.Load(); if (Chat is { } c) { c.Chat.Resumed(); Here.Repo.Focus(c.Chat.Key, c.Chat.Cid); if (Here.Hub.Attention.InFront) Toasts.Clear(Here.Hub, c.Chat.Key); } };
+        Activated += (_, _) => { Here.Hub.Foreground = true; Worn.Beat(); Covers(); _ = Here.Hub.Access.Load(); if (Chat is { } c) { c.Chat.Resumed(); Here.Repo.Focus(c.Chat.Key, c.Chat.Cid); if (Here.Hub.Attention.InFront) Toasts.Clear(Here.Hub, c.Chat.Key); } };
         Deactivated += (_, _) => { Here.Hub.Foreground = ChatWindow.AnyActive; if (!Here.Hub.Foreground) Here.Repo.Focus(null, null); };
         SourceInitialized += (_, _) => Native.Frame(this, 0xF8F8F8);
         void Sides() { _side.Width = ActualWidth < 820 ? 256 : 312; _lines.Margin = new((_side.IsVisible ? _side.Width : 0) + 12, 68, 12, 0); }

@@ -56,7 +56,7 @@ public class OrgTests : InTown
     {
         await Until(() => Words(a.Shell).Contains("Scout at home"), "the chats");
         Assert.Null(a.Shell.Begun);
-        Assert.Contains("Choose a chat", Words(a.Shell));
+        Assert.Contains(Words(a.Shell), w => w.StartsWith("Hello, ", StringComparison.Ordinal));
         Assert.Empty(a.Town.Of("/api/org"));
     });
 

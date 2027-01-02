@@ -245,6 +245,8 @@ public static class SettingsThings
         foreach (var s in SettingsAt.For(me).Where(s => s.Id != "privacy" || !NoPrivacy)) yield return new(s.Label, s.Id, "", s.Words);
         foreach (var t in SettingsFind.OfOrg(me)) yield return t;
         yield return new("Text size", "general", "Of the words in your chats", "font bigger smaller zoom letters", "text");
+        yield return new("Celebrations", "general", "New Year, festivals and national days", "festivals holidays party decorations off", "celebrations");
+        yield return new("Celebrate my birthday", "general", "", "born birth day month cake festive", "birthday");
         yield return new("Open Beetle when Windows starts", "general", "", "login launch startup boot", "startup");
         yield return new("Keep the PC awake while a silicon works on it", "general", "", "sleep power", "awake");
         yield return new("Bring Beetle up from anywhere", "general", "A shortcut that opens Beetle", "hotkey global shortcut keys quick", "hotkey");

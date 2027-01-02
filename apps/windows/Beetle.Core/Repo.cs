@@ -37,6 +37,9 @@ public sealed class Hub : IDisposable
     /// <summary>Whether it may be counted how this account uses Beetle, and what is.</summary>
     public Measure Measure { get; }
 
+    /// <summary>What Beetle wears today.</summary>
+    public Today Today { get; }
+
     /// <summary>What has to be settled before Beetle opens, and whom they blocked.</summary>
     public Trust Trust { get; }
 
@@ -58,6 +61,7 @@ public sealed class Hub : IDisposable
         Attention = new Attention(this, clock);
         Loudness = new Loudness(this);
         Measure = new Measure(this, clock);
+        Today = new Today(this, clock);
         Repo = new Repo(this);
         Chats = new Chats(this);
         Outbox = new Outbox(this);
@@ -69,6 +73,7 @@ public sealed class Hub : IDisposable
         Repo.Fed += Asks.Heard;
         Repo.SignedOut += Asks.Forget;
         Repo.SignedOut += Loudness.Forget;
+        Repo.SignedOut += Today.Forget;
         // The sign-in ended elsewhere. It is said on any thread, and of the one that was in use then: what they saw goes from this PC at once.
         var home = SynchronizationContext.Current;
         Api.SignedOut += () =>
@@ -531,6 +536,7 @@ public sealed class Repo(Hub hub)
         {
             case "me": _ = LoadMe(); break;
             case "notify": hub.Loudness.Took(ev); break;
+            case "today": hub.Today.Heard(); break;
             case "accounts": _ = hub.Accounts?.Read(); break;
             case "hello":
                 hub.Accounts?.Greeted();

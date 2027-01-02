@@ -22,7 +22,7 @@ public sealed class GeneralPart : RowsPart
         Shortcut();
         Body.Child = Col(0,
             Section("Look"),
-            Card(Mark("text", ListRow("Text size", "Of the words in your chats", null, null, Choice(ChatSize.All, Prefs["chat_size"].Text ?? "usual", to => { Prefs["chat_size"] = to == "usual" ? null : to; Here.Shell.Again(); }).Called("Text size").Id("text-size")))),
+            Card(Mark("text", ListRow("Text size", "Of the words in your chats", null, null, Choice(ChatSize.All, Prefs["chat_size"].Text ?? "usual", to => { Prefs["chat_size"] = to == "usual" ? null : to; Here.Shell.Again(); }).Called("Text size").Id("text-size"))), new CelebrateRows()),
             Section("This PC"),
             Card(Mark("startup", ListRow("Open Beetle when Windows starts", "It starts small, in the taskbar.", null, null, Toggle(Startup.On, on => Startup.On = on, "Open Beetle when Windows starts"))),
                 Mark("awake", ListRow("Keep the PC awake while a silicon works on it", null, null, null, Toggle(Prefs.On("awake", true), on => { Prefs["awake"] = on; Awake.Look(); }, "Keep awake"))),

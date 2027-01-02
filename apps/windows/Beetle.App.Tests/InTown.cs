@@ -33,6 +33,9 @@ public abstract class InTown
         foreach (var s in who) town.Whose[s.Sid] = s.AccountId;
         town.Lists["c:ana"] = [Town.Chat("s:scout", "Scout at home"), Town.Chat("c:bo", "Bo")];
         town.Lists["c:ana.acme"] = [Town.Chat("s:scout", "Scout at work", 3), Town.Chat("s:pebble", "Pebble", 1)];
+        // Most days nothing is celebrated.
+        town.B.On("GET", "/api/today*", J.Obj(("day", "2027-03-02"), ("again_in", 3600), ("look", J.Null), ("place", J.Arr())));
+        Worn.Start();
         set?.Invoke(town);
         using var stage = new Stage("accounts", town.B, who);
         Here.Calls = new Calls(stage.Hub, new CallAudio());
