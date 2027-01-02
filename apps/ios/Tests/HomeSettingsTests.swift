@@ -84,11 +84,17 @@ final class HomeSettingsTests: XCTestCase {
         XCTAssertTrue(SettingsFind.find("qqzz").isEmpty)
     }
 
-    func testSettingsOpensWithItsListUnderItOrBesideIt() {
+    @MainActor func testSettingsOpensWithItsListUnderItOrBesideIt() {
         XCTAssertEqual(Nav.opening(.home, on: [], wide: false), [.settings, .settingsPart(.home)])
         XCTAssertEqual(Nav.opening(.home, on: [.settings, .settingsPart(.calls)], wide: false), [.settings, .settingsPart(.home)])
         XCTAssertEqual(Nav.opening(.computer, on: [.chat("s:a")], wide: false), [.chat("s:a"), .phoneTools])
         XCTAssertEqual(Nav.opening(.home, on: [.chat("s:a")], wide: true), [.settingsPart(.home)])
+        // The gear over an open chat: with the sections beside it, or there is no way to the others.
+        let nav = Nav()
+        nav.path = [.chat("s:a")]; nav.wide = true; nav.go(.settings)
+        XCTAssertEqual(nav.path, [.settings])
+        nav.path = [.chat("s:a")]; nav.wide = false; nav.go(.settings)
+        XCTAssertEqual(nav.path, [.chat("s:a"), .settings])
         XCTAssertEqual(Nav.settled([.settings, .settingsPart(.home), .homeModels], wide: true), [.settingsPart(.home), .homeModels])
         XCTAssertEqual(Nav.settled([.settingsPart(.home)], wide: false), [.settings, .settingsPart(.home)])
         XCTAssertEqual(Nav.settled([.chat("s:a")], wide: false), [.chat("s:a")])

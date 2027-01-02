@@ -63,6 +63,8 @@ final class Nav {
         // Who came by a link to one silicon is asked how they use Beetle once they want one of their own.
         if s == .newSilicon(resume: nil), Beetle.repo.me?.start == .later { Begin.shared.asked { [weak self] in self?.go(s) }; return }
         if path.last == s { return }
+        // Its sections stand where the chats were only when nothing is under it.
+        if s == .settings, wide, path.first?.ofSettings != true { path = [s]; return }
         // Opening a page that is already open somewhere below goes back to it.
         if let at = path.firstIndex(of: s) { path.removeSubrange((at + 1)...); return }
         path.append(s)
