@@ -62,6 +62,14 @@ A Mac's screen may draw 120 times a second, so everything that moves has 8 ms. W
 - **Words are made ready once** (`BubbleWords.swift`, `Said`): read, set and measured when they are first wanted, for each width, and
   only drawn after that. Where everything goes is then sums. This is the idea of [Pretext](https://github.com/chenglou/pretext).
 - **Recent chats stay as they are** (`ChatDeck` in `ChatPage.swift`), six of them, out of the window while another is shown.
+- **The list of chats** (`Chats/ChatList.swift`, `ChatListRow.swift`) has rows for what is in sight only, drawn in layers by hand and
+  given to the next chat when they go out of sight. A line of words is drawn once (`Look/CutLine.swift`): with more room or less
+  only the place where it is cut moves. What stands over and under the chats is SwiftUI.
+- **The edge of the list moves things itself** (`App/ListWidth.swift`). No view of the window is asked again while it is dragged: the
+  list's panel gets its new width, and the chat's rows move to their side of the column. A row whose words go as far as the column
+  does is made anew when that gets narrower, and all of them once it rests (`ThreadPage.reach`). While it is dragged, or the list
+  slides, the system is kept from finding out at each step where in the window the pointer looks different and where the window could
+  be taken hold of (`Steady`): that was a quarter of each step.
 - **The list and the panel beside a chat slide** (`App/SidePanel.swift`). Everything has its last size at once and the compositor
   moves it; nothing is laid out again on the way.
 
@@ -74,9 +82,21 @@ What made it slow before, and would again:
   (`WordsBox.size` measures before the view hears of it).
 - A plain mouse wheel tells nobody that a scroll began or ended (`willStartLiveScroll` is for trackpads), so `ChatThread` takes every move
   it didn't make itself for the reader's.
+- A width kept in a view's `@State` has all that is in that view asked again at each step of a drag. Who has to know it reads it
+  (`ListWidth.seen`, `ChatPage.under`), in a modifier of its own where it can.
 - What a page reads while it draws makes it draw again. The messages don't read the draft, and typing doesn't touch them.
 
-To measure, use a Release build: a Debug one is several times slower.
+To measure, use a Release build: a Debug one is several times slower. A Debug one can measure itself, which shows what got better or
+worse: `-beetle_measure drag,scroll,slide,window,rest` drags the list's edge, scrolls the list, closes and opens it and resizes the
+window, each for `-beetle_measure_for 4` seconds, and prints how often the screen was drawn and how long the main thread was busy for
+each time (`App/Measure.swift`). Its window has to be in front: behind another app's the system gives it less, and how much changes
+from one time to the next.
+
+## Full screen
+
+There the Mac keeps a window's title bar in a window of its own, and shows it over the page when the pointer goes to the top. Beetle's
+bar is its own and always there, so of that one only the three buttons are seen, in the room Beetle's bar keeps for them, and only
+at them does it hear the pointer (`App/FullScreen.swift`, for every window `Windows.plain` makes). Nothing on the page is covered or moves.
 
 ## Address and data
 

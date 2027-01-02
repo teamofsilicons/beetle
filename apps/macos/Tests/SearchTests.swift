@@ -114,6 +114,12 @@ final class SearchTests: XCTestCase {
 
     // ---------- words ----------
 
+    /// (On an iPhone just started its file can't be read yet; on a full disk it can't be made.)
+    func testAFileThatCannotBeOpenedIsTroubleAndNoCrash() {
+        let nowhere = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathComponent("search.db")
+        for _ in 0..<20 { XCTAssertThrowsError(try SearchDB(nowhere)) }
+    }
+
     func testWordsAreFoundNewestFirstAndTheLastOneAsItIsTyped() async {
         let a = TestArchive()
         a.say("c:1", "old", "The hotel in Lisbon", day(0)); a.say("c:2", "new", "Which hotel?", day(3)); a.say("c:1", "no", "Nothing here", day(4))

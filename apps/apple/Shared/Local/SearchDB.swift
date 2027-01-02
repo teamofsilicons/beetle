@@ -19,7 +19,8 @@ final class SearchDB {
         flags |= SQLITE_OPEN_FILEPROTECTION_COMPLETEUNTILFIRSTUSERAUTHENTICATION
         #endif
         let code = sqlite3_open_v2(file.path, &db, flags, nil)
-        guard code == SQLITE_OK else { sqlite3_close_v2(db); throw SearchTrouble(code: code) }
+        // (Closed by `deinit`, which runs for one that never opened too.)
+        guard code == SQLITE_OK else { throw SearchTrouble(code: code) }
         sqlite3_busy_timeout(db, 3000)
         // Asked every so often while something is looked for: whoever wanted it may be gone.
         sqlite3_progress_handler(db, 2000, { _ in Task.isCancelled ? 1 : 0 }, nil)

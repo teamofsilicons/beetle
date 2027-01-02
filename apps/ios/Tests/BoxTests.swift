@@ -194,7 +194,7 @@ final class BoxTests: XCTestCase {
         type("now :done see you", m)
         XCTAssertTrue(m.suggestions.isEmpty, "a sentence")
         XCTAssertFalse(m.listKey(.take), "so Return sends")
-        type("/gi", m)
+        type("/em", m)
         XCTAssertFalse(m.suggestions.isEmpty)
         XCTAssertFalse(m.listKey(.left), "in a list the arrows to the sides are the words'")
     }

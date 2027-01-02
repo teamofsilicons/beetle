@@ -137,6 +137,7 @@ enum Windows {
         host.sizingOptions = []
         host.safeAreaRegions = []   // The bar is Beetle's own: nothing may spread up into it.
         w.contentView = host
+        FullScreenBar.watch(w)
         w.center()
         return w
     }
@@ -144,6 +145,7 @@ enum Windows {
 
 /// Looking at pictures and files is the Mac's own Quick Look, over whichever window is in front.
 final class BeetleWindow: NSWindow {
+    override func update() { super.update(); FullScreenBar.bare(self) }
     override func acceptsPreviewPanelControl(_ panel: QLPreviewPanel!) -> Bool { true }
     override func beginPreviewPanelControl(_ panel: QLPreviewPanel!) { Glance.shared.take(panel) }
     override func endPreviewPanelControl(_ panel: QLPreviewPanel!) { Glance.shared.leave(panel) }
@@ -180,6 +182,7 @@ enum AppHooks {
         }
         // `-beetle_open beetle://home` opens a page at launch, without the system asking first.
         if let link = UserDefaults.standard.string(forKey: "beetle_open"), let url = URL(string: link) { Links.open(url) }
+        Measure.start()
         #endif
         Beetle.updates.start()
         Handed.start()

@@ -29,6 +29,8 @@ struct SidePanel<Content: View>: NSViewRepresentable {
     var keep = false
     /// Made only once what it stands beside is there and at rest.
     var soon = false
+    /// The list of chats: as wide as the person made it, with an edge they drag.
+    var list = false
     @ViewBuilder var content: () -> Content
 
     /// What slides: the panel's ground, and what is on it. A panel not made yet sets out empty and is filled the moment
@@ -48,10 +50,21 @@ struct SidePanel<Content: View>: NSViewRepresentable {
         private var edge = HorizontalEdge.leading
         private(set) var shown = false
         private var turn = 0, waits = false
+        private var grip: ListWidth.Edge?
 
         override var isFlipped: Bool { true }
         override init(frame: NSRect) { super.init(frame: frame); wantsLayer = true }
         required init?(coder: NSCoder) { nil }
+
+        /// It is the list: where its edge is dragged to it is, at once.
+        func drags() {
+            guard grip == nil else { return }
+            let g = ListWidth.Edge(frame: .zero)
+            grip = g
+            ListWidth.shared.moved.append { [weak self] in self?.place() }
+            place()
+        }
+        private var wide: CGFloat { grip == nil ? bounds.width : ListWidth.shared.now }
 
         private func fill(_ content: AnyView) {
             if let host { host.rootView = content; return }
@@ -98,27 +111,32 @@ struct SidePanel<Content: View>: NSViewRepresentable {
                 self.sheet.removeFromSuperview()
                 if !keep { self.host?.removeFromSuperview(); self.host = nil }
             }
-            guard slide, window != nil, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { done(); return }
+            guard slide, let w = window, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { done(); return }
+            let steady = Steady(w)
             CATransaction.begin()
-            CATransaction.setCompletionBlock(done)
+            CATransaction.setCompletionBlock { steady.end(); done() }
             sheet.layer?.add(Slide.from(was - sheet.frame.minX), forKey: nil)
             CATransaction.commit()
         }
 
-        private var away: CGFloat { edge == .leading ? -bounds.width : bounds.width }
+        private var away: CGFloat { edge == .leading ? -wide : bounds.width }
 
         private func place() {
-            let f = NSRect(x: shown ? 0 : away, y: 0, width: bounds.width, height: bounds.height)
+            let f = NSRect(x: shown ? 0 : away, y: 0, width: wide, height: bounds.height)
             if sheet.frame != f { sheet.frame = f }
+            guard let grip else { return }
+            grip.frame = NSRect(x: f.maxX - (ListWidth.Edge.wide + 1) / 2, y: 0, width: ListWidth.Edge.wide, height: f.height)
+            if !shown { grip.removeFromSuperview() } else if grip.superview == nil || subviews.last !== grip { addSubview(grip) }
         }
 
         override func setFrameSize(_ s: NSSize) { super.setFrameSize(s); place() }
-        override func hitTest(_ p: NSPoint) -> NSView? { shown ? super.hitTest(p) : nil }
+        override func hitTest(_ p: NSPoint) -> NSView? { shown ? super.hitTest(p).flatMap { $0 === self ? nil : $0 } : nil }
     }
 
     func sizeThatFits(_ p: ProposedViewSize, nsView: Holder, context: Context) -> CGSize? { p.replacingUnspecifiedDimensions(by: CGSize(width: 300, height: 600)) }
     func makeNSView(context: Context) -> Holder { Holder(frame: .zero) }
     func updateNSView(_ v: Holder, context: Context) {
+        if list { v.drags() }
         v.put(shown, edge, keep: keep, soon: soon, slide: context.transaction.animation != nil) { AnyView(content().tint(Ui.accent).noWritingTools()) }
     }
 }
