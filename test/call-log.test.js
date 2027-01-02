@@ -11,13 +11,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { createDm } from './standins/dm.js';
 import { createHost } from './standins/host.js';
+import { countsTo, createPosthog } from './standins/posthog.js';
 import { createRing } from './standins/ring.js';
 
 const ME = 'c:dev';
 const HOUR = 3600000;
 const T0 = Date.now() - 48 * HOUR;
 const iso = (ms) => new Date(ms).toISOString();
-let ring; let dm; let host; let sid; let data; let server;
+let ring; let dm; let host; let sid; let data; let server; let ph;
 let team; let ana; let trio;
 const enc = encodeURIComponent;
 
@@ -96,12 +97,16 @@ before(async () => {
   fs.mkdirSync(path.join(data, 'call-log'));
   fs.writeFileSync(path.join(data, 'call-log', 'c_dev.json'), JSON.stringify({ since: iso(T0 + 2 * HOUR), seen: [] }));
   const env = { BEETLE_DEV: '0', BEETLE_OWNERS: ME, RING_API_URL: ring.url, ACCOUNTS_URL: ring.url, DM_API_URL: `http://127.0.0.1:${server.address().port}/api/v1`, BEETLE_INTERFACE_ID: 'beetle-test' };
-  host = await createHost({ silicons: [], data, env });
+  ph = await createPosthog();
+  host = await createHost({ silicons: [], data, env: { ...env, ...countsTo(ph) } });
+  await ok('POST', '/api/trust/age', { birth: '1990-03-04' });
+  await ok('PUT', '/api/measure', { shown: 1, zone: 'America/New_York' });
   await ok('GET', '/api/rail');
 });
 after(async () => {
   await host?.close();
   await ring?.close();
+  await ph?.close();
   server?.closeAllConnections();
   server?.close();
   fs.rmSync(data, { recursive: true, force: true });
@@ -259,4 +264,11 @@ test('which group, and which calls were seen, last over a restart', async () => 
   await new Promise((r) => { setTimeout(r, 300); });
   assert.equal((await railItem(ana)).unread, 0, 'seen before, and still');
   page.close();
+});
+
+test('calls that are over are counted, each once, and never who was on them', async () => {
+  const calls = () => ph.events.filter((e) => e.event === 'call_ended').map((e) => e.properties);
+  await until('the three', () => calls().length >= 3);
+  assert.deepEqual(calls().map((c) => [c.how, c.whom, c.call, c.minutes]), [['missed', 'people', 'video', '0'], ['missed', 'people', 'audio', '0'], ['answered', 'people', 'audio', '0']]);
+  assert.ok(!/c:|si:|Ana|web-\d/.test(JSON.stringify(ph.events)));
 });

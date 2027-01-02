@@ -6,23 +6,28 @@
 //   door, came how they came in, and that first sign-in while it waits to be said (measure.js, arrived)
 //   first      whether they have to say yes before anything is counted: what their last page or app said of where they are
 //   shown      which words the card had that they were shown, when, and on what
-//   answer     yes or no, to which words, when, on what, and whether they were asked first or told. Older ones: answers.
+//   answer     yes or no, to which words, when, on what, and whether they were asked first, told, or said it on our site.
+//              Older ones: answers.
 //              After a no nothing is kept but this, uuid, id and since.
 //   visitors   the ids they had on our site before they signed in, which PostHog has joined to them
 //   org        the organization's uuid, for a work account
 //   sent       something was sent about them, so there is something to delete
-//   marks      what was said already of what is said only once; answered: a silicon answered them, ever
+//   marks      what was said already of what is said only once
+//   answered   a silicon answered them, ever. Where a yes comes first, the card that asks is shown from then on
 //   again      how often they began anew: after a no or a deletion, or a year away
 //   seen       the last day they were here
 //
-// organizations.json beside them: those that turned it off for everyone in them. before.json: who was here when this began.
+// Beside them: orgs.json, the uuid of each organization; organizations.json, those that turned it off for everyone in them;
+// before.json, who was here when this began.
 // visitors/2027-01.txt: the ids of visitors of our site who were here in that month and are nobody's account, a line for each,
 // to have them deleted after a year.
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as auth from './auth.js';
 import * as carbons from './carbons.js';
 import { config } from './config.js';
+import * as may from './may.js';
 import * as records from './records.js';
 import { now, readJson, writeJson } from './util.js';
 
@@ -33,11 +38,11 @@ const fileOf = (uuid) => path.join(dir, `${uuid}.json`);
 
 // ---------- whose an account is ----------
 
-// THE ONE FUNCTION that says what kind of account this is, which organization it belongs to and whether it is one of
-// ours. The organizations' work gives the rest of it, with whoseIs((account) => ({ account: 'work', org })) or null; until
-// then there are individuals and guests.
+// THE ONE FUNCTION that says what kind of account this is, which organization it belongs to and whether it is one of ours.
+// What organizations know of it is given by measure-hooks.js, with whoseIs((account) => ({ account: 'work', org, role })) or null.
 //   account  'individual', 'work' (a member of an organization) or 'guest' (came to somebody's silicon, has no Home)
-//   org      the organization's uuid, for a work account and a guest of an organization; else null
+//   org      the organization's uuid, for a work account; else null
+//   role     what they are in it: 'owner', 'admin', 'team_admin' or 'member'
 //   who      'team' for Beetle's own people: this host's owners, and the members of BEETLE_ADMIN_ORG
 let more = () => null;
 export function whoseIs(fn) { more = fn; }
@@ -51,7 +56,10 @@ let passed = () => false;
 export function ageIs(fn) { passed = fn; }
 export const ofAge = (account) => passed(account) === true;
 // And whose a silicon is, seen from an account: 'own', 'organization' (their organization's) or 'shared' with them.
-export const siliconIs = (spec, account) => (spec?.owner === account?.id ? 'own' : 'shared');
+export function siliconIs(spec, account) {
+  if (!spec?.owner || !account?.id) return 'shared';
+  return may.isCustodian(spec, account.id) ? 'own' : may.isOrg(spec.owner) && may.keyFor(account.id) === spec.owner ? 'organization' : 'shared';
+}
 
 // ---------- the records ----------
 
@@ -135,6 +143,27 @@ function before() {
   return (here = new Set(list));
 }
 export const seed = () => { before(); };
+function change(fn) { if ((here || fs.existsSync(beforeFile)) && fn(before())) writeJson(beforeFile, { at: readJson(beforeFile, null)?.at || now(), ids: [...here] }); }
+
+// ---------- another id, and gone ----------
+
+// They have another handle now, and may have been here before this began.
+export function renamed(was, id) {
+  const p = people.get(byId.get(was));
+  if (p) { p.id = id; save(p); }
+  byId.delete(was);
+  faces.delete(was);
+  change((ids) => ids.delete(was) && ids.add(id));
+}
+// An account that is gone for good, or may not be here: nothing of it stays.
+export function remove(uuid, id) {
+  const p = get(uuid);
+  for (const x of [id, p?.id]) if (x) { byId.delete(x); faces.delete(x); }
+  people.delete(uuid);
+  dirty.delete(p);
+  if (isUuid(uuid)) fs.rmSync(fileOf(uuid), { force: true });
+  change((ids) => [id, p?.id].map((x) => ids.delete(x)).some(Boolean));
+}
 
 // ---------- visitors of our site ----------
 
@@ -165,7 +194,19 @@ export function oldVisitors() {
   return [...new Set(seen.filter((id) => isUuid(id) && !stay.has(id)))];
 }
 
-// ---------- organizations that don't want it ----------
+// ---------- organizations ----------
+
+// Silicon Organizations names an organization by words its owner chose ("acme"). What goes to PostHog is a uuid made here for it,
+// which means nothing anywhere else. orgs.json: { <its id>: uuid }.
+const idsFile = path.join(dir, 'orgs.json');
+let ids = null;
+export function orgUuid(org, { make = true } = {}) {
+  ids ||= new Map(Object.entries(readJson(idsFile, {})));
+  if (!ids.has(org) && make) { ids.set(org, crypto.randomUUID()); writeJson(idsFile, Object.fromEntries(ids)); }
+  return ids.get(org) || null;
+}
+
+// Those that don't want it.
 
 const orgsFile = path.join(dir, 'organizations.json');
 let orgs = null;
