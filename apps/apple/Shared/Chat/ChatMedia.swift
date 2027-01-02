@@ -71,7 +71,10 @@ enum ChatFiles {
         var name = safe(a.name.isBlank ? "file" : a.name)
         if (name as NSString).pathExtension.isEmpty, let ext = a.mime.flatMap({ UTType(mimeType: $0)?.preferredFilenameExtension }) { name += "." + ext }
         return try await MediaDisk.shared.local(address,name: name,owner: owner,download: download) { [name] file in
-            try await OpenFile.fetch(address, name: name, cache: file)
+            do { let got = try await OpenFile.fetch(address, name: name, cache: file); FileShut.heard(address, nil); return got } catch {
+                if let why = (error as? ApiError).flatMap(FileRefusal.init) { FileShut.heard(address, why) }
+                throw error
+            }
         }
     }
 
@@ -182,7 +185,10 @@ struct ChatPicture: View {
                 else { missing = true }
             }
         } else {
-            RemoteImage(chatSrc(a, preview: preview), pixels: pixels, fit: fit) { Ui.muted }
+            let src = chatSrc(a, preview: preview), shut = FileShut.shared
+            if let why = shut.why(src) { ShutPicture(why: why).onAppear { shut.seen(src) } } else {
+                RemoteImage(src, pixels: pixels, fit: fit) { Ui.muted }.id(shut.tries[src] ?? 0)
+            }
         }
     }
 }
@@ -235,7 +241,8 @@ final class ChatPlayer: NSObject, AVAudioPlayerDelegate {
             } catch {
                 if fetching == id {
                     stop()
-                    Toast.show((error as? ApiError)?.saying ?? "That can’t be played.")
+                    // Why Beetle won't give it is said in its bubble.
+                    if (error as? ApiError).flatMap(FileRefusal.init) == nil { Toast.show((error as? ApiError)?.saying ?? "That can’t be played.") }
                 }
             }
         }
@@ -439,6 +446,7 @@ struct ChatAudio: View {
             } else if !a.voice && !a.name.isBlank {
                 Text(a.name).type(Txt.tiny.color(ink.opacity(0.8))).lineLimit(1).padding(.leading, 10).padding(.bottom, 2)
             }
+            ShutLine(address: id, ink: ink.opacity(0.8)).padding(.leading, 10).padding(.top, 2).padding(.bottom, 4)
         }
         .padding(.leading, 6).padding(.trailing, 14).padding(.vertical, 6)
         .frame(minWidth: 200, maxWidth: 280, alignment: .leading)

@@ -131,6 +131,7 @@ struct Shell: View {
             case .requests: SheetBody(width: 460) { RequestsList() }
             case .hidden: SheetBody(width: 420) { HiddenChats() }
             case .quick: GiveTo()
+            case .join(let token): SheetBody(width: 380) { GroupJoinSheet(token: token) { nav.over = nil } }
             }
         }
         .modifier(AskHost())

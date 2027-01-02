@@ -726,7 +726,7 @@
     if (m.reply) {
       const p = pending.get(m.reply);
       pending.delete(m.reply);
-      if (p) (m.error ? p.reject(Object.assign(new Error(m.error), { quiet: !!m.quiet, status: m.status || 0 })) : p.resolve(m.result));   // quiet: the carbon said no, nothing to tell them
+      if (p) (m.error ? p.reject(Object.assign(new Error(m.error), { quiet: !!m.quiet, status: m.status || 0, code: m.code || '' })) : p.resolve(m.result));   // quiet: the carbon said no, nothing to tell them
       return;
     }
     if (m.event) {
@@ -737,6 +737,7 @@
 
   // ---------- the page ----------
   const refs = {};
+  const whoIsIn = () => state.members.filter((m) => !m.pending && !m.deleted && !m.legacy).map((m) => m.name || m.id).join(', ') || null;
   const hiddenPart = (name) => (custom.hidden || []).includes(name);
   // A built-in piece the silicon hid stays hidden, however late it is drawn.
   const part = (node) => { if (hiddenPart(node.dataset.part)) node.hidden = true; return node; };
@@ -808,7 +809,7 @@
     const settings = !chatMode && !guest;
     const group = chatMode && init.chat?.kind === 'group';
     // What used to sit under the name (a description, an id) is a tooltip now.
-    const tip = group ? state.members.map((m) => m.name || m.id).join(', ') || null
+    const tip = group ? whoIsIn()
       : [s.description, s.handle ? `@${s.handle}` : s.id].filter(Boolean).join('\n') || null;
     refs.status = chatMode ? null : el('span', { class: 'bt-status', 'data-part': 'status' }, el('span', { class: 'bt-dot' }), el('span', { class: 'bt-status-text' }));
     refs.name = el('span', { class: 'bt-name' }, name);
@@ -2816,10 +2817,24 @@
     box.style.aspectRatio = `${width} / ${height}`;
   }
 
+  // Why a file can't be opened, as Beetle says it (server/latecomers.js): it was sent before they joined and its sender
+  // is away, it was deleted, it isn't shared any more. That stands where the file would be, and a press looks again.
+  const REFUSED = new Set(['file_gone', 'file_closed', 'sender_away', 'share_pending', 'not_in_chat', 'file_busy']);
+  const cant = new Map();                                // attachment url -> { code, text }
+  const refused = (a, e) => {
+    if (REFUSED.has(e?.code)) cant.set(a.url, { code: e.code, text: e.message }); else cant.delete(a.url);
+    return cant.has(a.url);
+  };
+  function shutNode(a, again) {
+    const { code, text } = cant.get(a.url);
+    const over = code === 'file_gone';
+    return el(over ? 'div' : 'button', { class: 'bt-shut', type: over ? null : 'button', title: over ? null : 'Try again', onclick: over ? null : again },
+      el('span', { class: 'bt-shut-ic' }, ic(over ? 'file-x' : 'lock-simple')), el('span', { class: 'bt-shut-text' }, a.name && !a.voice ? el('b', {}, a.name) : null, text));
+  }
   // Keep the gallery cell even on failure. The download or link stays usable in the same
   // place, and a successful retry can replace it without shifting its neighbours.
   function missingPicture(a, many) {
-    const box = el('div', { class: 'bt-att-img unshown' }, fileNode(a));
+    const box = el('div', { class: 'bt-att-img unshown' }, cant.has(a.url) ? shutNode(a, () => { unshowable.delete(a.url); cant.delete(a.url); swapPicture(box, imageNode(a, many)); }) : fileNode(a));
     if (!many) sizeMedia(box, a);
     return box;
   }
@@ -2841,7 +2856,8 @@
     const img = el('img', { alt: '', referrerpolicy: 'no-referrer', decoding: 'async' });
     const box = el('button', { type: 'button', class: `bt-att-img${a.kind === 'gif' ? ' gif' : ''}${a.sticker ? ' sticker' : ''}${had ? '' : ' loading'}`, title: a.name || null, 'aria-label': what, onclick: () => { if (packOf(a)) openPack(a); else if (img.src) lightbox(img.src, a); } }, img);
     if (!many && !a.sticker) sizeMedia(box, a);
-    const unshown = () => {
+    const unshown = (e) => {
+      refused(a, e);
       unshowable.set(a.url, Date.now());
       painted.delete(a.url);
       swapPicture(box, missingPicture(a, many));
@@ -2868,6 +2884,7 @@
       if (wait > 0) { setTimeout(() => { if (box.isConnected) watch(); }, wait); return; }
       mediaUrl(a.url).then((u) => new Promise((ok, no) => { const i = new Image(); i.referrerPolicy = 'no-referrer'; i.onload = () => ok(u); i.onerror = no; i.src = u; })).then((u) => {
         unshowable.delete(a.url);
+        cant.delete(a.url);
         if (!painted.has(a.url)) painted.set(a.url, u);
         if (box.isConnected) swapPicture(box, imageNode(a, many));
       }, () => { if (unshowable.has(a.url)) unshowable.set(a.url, Date.now()); });
@@ -2888,6 +2905,7 @@
     const bar = wave || el('div', { class: 'bt-audio-bar' }, fill);
     if (!a.url) btn.disabled = true;
     const time = el('span', { class: 'bt-audio-time' }, a.duration ? mmss(a.duration / 1000) : '');
+    const no = el('div', { class: 'bt-audio-no', role: 'status' });       // why it can't be played
     const paint = () => {
       const t = total();
       const cur = audio ? audio.currentTime : 0;
@@ -2911,7 +2929,12 @@
             paint();
             if (a.voice) voiceTone(playbackCue, false);
           });
-        } catch (e) { audio = null; toast(e.message); return; } finally { loading = false; btn.classList.remove('busy'); }
+          no.remove();
+        } catch (e) {
+          audio = null;
+          if (refused(a, e)) { no.textContent = e.message; btn.closest('.bt-audio')?.append(no); } else toast(e.message);
+          return;
+        } finally { loading = false; btn.classList.remove('busy'); }
       }
       if (audio.paused) {
         if (a.voice) {
@@ -2962,7 +2985,12 @@
         box.classList.add('playing');
         about.remove();
         go.replaceWith(v);
-      } catch (e) { go.disabled = false; toast(e.message); }
+      } catch (e) {
+        go.disabled = false;
+        if (!refused(a, e)) { toast(e.message); return; }
+        box.classList.add('shut');
+        box.replaceChildren(shutNode(a, () => { const next = videoNode(a); box.replaceWith(next); next.querySelector('button').click(); }));
+      }
     });
     return box;
   }
@@ -4427,6 +4455,7 @@
           }
         }
         refs.app?.classList.toggle('bt-group', isGroup());
+        if (refs.id && init.chat?.kind === 'group') refs.id.title = whoIsIn() || '';
         renderThread();
         emit('members', { members: state.members.slice(), title: state.title });
         break;

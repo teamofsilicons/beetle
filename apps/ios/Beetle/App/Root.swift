@@ -100,6 +100,7 @@ struct Page: View {
         case .homeSetup: HomeSetupScreen(onLater: { Beetle.nav.back() }, onDone: { Beetle.nav.back() }).readable(560)
         case .info(let key): InfoScreen(key: key).readable()
         case .shared(let key): ChatSharedScreen(key: key).readable(760)
+        case .links(let key): ChatSharedScreen(key: key, from: .links).readable(760)
         case .pins(let key): ChatPinsScreen(key: key).readable()
         case .search(let key): ChatSearchScreen(key: key).readable()
         case .logs(let handle): LogsScreen(handle: handle).readable(760)

@@ -301,7 +301,7 @@ fun SettingsScreen(nav: Nav) {
 
 /** Whether someone is in the carbon's contacts, and as what: at once, and put back with a word why when Silicon DM could not. */
 @Composable
-private fun ContactPart(who: Who) {
+internal fun ContactPart(who: Who) {
     val scope = rememberCoroutineScope()
     val features by Beetle.repo.features.collectAsState()
     var saved by remember(who.id) { mutableStateOf<Who?>(null) }
@@ -343,6 +343,7 @@ fun InfoScreen(key: String, nav: Nav) {
     val cidKept = item?.cid ?: if (!silicon) key.removePrefix("c:") else null
     var spec by remember { mutableStateOf(handle?.let { keptSilicon(it) }) }
     var info by remember { mutableStateOf(cidKept?.let { Beetle.kept.read("chatinfo:$it", ChatInfo.serializer()) }) }
+    if (!silicon && (item?.isGroup == true || info?.kind == "group")) { GroupScreen(key, nav); return }
     var busy by remember { mutableStateOf<String?>(null) }
     var share by remember { mutableStateOf(false) }
     var access by remember { mutableStateOf(false) }
@@ -350,25 +351,6 @@ fun InfoScreen(key: String, nav: Nav) {
     var preview by remember(key) { mutableStateOf<String?>(null) }
     val phone by Beetle.phone.state.collectAsState()
 
-    // An owner changes the group's picture: Beetle answers the chat as it now is.
-    fun change(what: String, ask: suspend (String) -> ChatInfo) {
-        val cid = info?.id?.takeIf { it.isNotBlank() } ?: item?.cid ?: return
-        busy = "picture"
-        scope.launch {
-            try {
-                info = ask(cid)
-                Toast.makeText(context, what, Toast.LENGTH_SHORT).show()
-                runCatching { Beetle.repo.loadRail() }
-            } catch (e: ApiError) { Toast.makeText(context, e.saying, Toast.LENGTH_LONG).show() }
-            busy = null
-        }
-    }
-    val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) change("Picture changed.") { cid ->
-            val bytes = withContext(Dispatchers.IO) { groupPicture(context, uri) } ?: throw ApiError(400, "invalid_input", "That picture could not be read.")
-            Beetle.api.upload("/api/chats/${Api.enc(cid)}/picture", "image/jpeg", "picture.jpg", bytes.size.toLong(), method = "PUT") { bytes.inputStream() }.decode<ChatInfo>()
-        }
-    }
     LaunchedEffect(key) {
         if (handle != null) runCatching { spec = Beetle.api.get("/api/silicons/${Api.enc(handle)}").decode<SiliconSpec>().also { keepSilicon(it) } }
         val cid = cidKept
@@ -380,11 +362,8 @@ fun InfoScreen(key: String, nav: Nav) {
             if (ev.str("type") == "status") ev.obj("status")?.let { st -> runCatching { st.decode<SiliconStatus>() }.getOrNull() }?.let { st -> spec = spec?.copy(status = st) }
         }
     }
-    val group = item?.isGroup == true || info?.kind == "group"
-    // A group's picture is the one the chat itself has, once that is known: it may have just changed.
     // A silicon's own page is the truth about it (its name and photo may have just changed here).
-    val who = ((if (silicon) spec?.who else null) ?: item?.who ?: Beetle.repo.invitations.value.requestIn(key)?.with ?: info?.takeIf { !group }?.members?.firstOrNull { !it.me } ?: Who(id = key.substringAfter(':'), name = info?.title ?: "")).let { w -> if (group && info != null) w.copy(pfp = info?.pfp) else w }
-    val manages = group && info?.canManage == true
+    val who = (if (silicon) spec?.who else null) ?: item?.who ?: Beetle.repo.invitations.value.requestIn(key)?.with ?: info?.members?.firstOrNull { !it.me } ?: Who(id = key.substringAfter(':'), name = info?.title ?: "")
     val owner = spec != null && spec?.role != "guest"
 
     // A silicon's own picture, by its custodian: Beetle answers the silicon as it now is.
@@ -411,31 +390,31 @@ fun InfoScreen(key: String, nav: Nav) {
     }
 
     Column(Modifier.fillMaxSize().background(Ui.canvas)) {
-        TopBar(if (silicon) "Silicon" else if (group) "Group" else "Chat", onBack = { nav.back() })
+        TopBar(if (silicon) "Silicon" else "Chat", onBack = { nav.back() })
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp).navigationBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
             Spacer(Modifier.height(24.dp))
-            if (manages || (silicon && owner)) Box(
-                Modifier.size(88.dp).clip(Shapes.avatar).clickable(enabled = busy == null, onClickLabel = if (group) "Change the group’s picture" else "Change its avatar", role = Role.Button) { picture = true },
+            if (silicon && owner) Box(
+                Modifier.size(88.dp).clip(Shapes.avatar).clickable(enabled = busy == null, onClickLabel = "Change its avatar", role = Role.Button) { picture = true },
             ) {
-                Avatar(who, size = 88.dp, group = group)
+                Avatar(who, size = 88.dp)
                 // What pressing it does: a small camera at its foot.
                 Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(26.dp).background(Color.Black.copy(alpha = 0.42f)), contentAlignment = Alignment.Center) {
                     if (busy == "picture") Dots(Color.White, 4.dp) else PhIcon(Ph.Camera, size = 14.dp, tint = Color.White)
                 }
-            } else Avatar(who, size = 88.dp, group = group)
+            } else Avatar(who, size = 88.dp)
             Spacer(Modifier.height(12.dp))
-            Text(info?.title?.takeIf { group } ?: who.label, style = Type.heading, textAlign = TextAlign.Center)
-            if (!group) Text(who.id, style = Type.small)
+            Text(who.label, style = Type.heading, textAlign = TextAlign.Center)
+            Text(who.id, style = Type.small)
             spec?.status?.state?.let { s -> Spacer(Modifier.height(6.dp)); Badge(s.replaceFirstChar { it.uppercase() }, if (s == "running") Ui.green else if (s == "crashed") Ui.coral else Ui.amber) }
             Spacer(Modifier.height(16.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (Apps.offered("ring")) {
-                    Button("Call", { Calls.open(context, key, info?.title ?: who.label, who, group) }, look = Look.Secondary, icon = Ph.Phone)
-                    if (films[key] == true) Button("Video", { Calls.open(context, key, info?.title ?: who.label, who, group, video = true) }, look = Look.Secondary, icon = Ph.VideoCamera)
+                    Button("Call", { Calls.open(context, key, info?.title ?: who.label, who, false) }, look = Look.Secondary, icon = Ph.Phone)
+                    if (films[key] == true) Button("Video", { Calls.open(context, key, info?.title ?: who.label, who, false, video = true) }, look = Look.Secondary, icon = Ph.VideoCamera)
                 }
                 if (silicon && owner) Button("Share", { share = true }, look = Look.Secondary, icon = Ph.UserPlus)
             }
-            if (!silicon && !group && (who.id.startsWith("c:") || who.isSilicon)) ContactPart(who)
+            if (!silicon && (who.id.startsWith("c:") || who.isSilicon)) ContactPart(who)
             // Quiet or not: for any chat in the list, at once (Beetle's refusal puts it back).
             if (item != null) {
                 Spacer(Modifier.height(16.dp))
@@ -460,19 +439,6 @@ fun InfoScreen(key: String, nav: Nav) {
             }
             // Everything else its custodian can see and change (ui/Silicon.kt).
             spec?.takeIf { silicon && owner && it.role == "custodian" && handle != null }?.let { s -> SiliconSettings(handle!!, s, nav) { next -> spec = next; keepSilicon(next) } }
-            val members = info?.members.orEmpty()
-            if (group && members.isNotEmpty()) {
-                SectionLabel("${members.count { !it.pending }} people", Modifier.fillMaxWidth())
-                Card {
-                    members.forEachIndexed { i, m ->
-                        ListRow(
-                            if (m.me) "${m.label} (you)" else m.label, detail = if (m.pending) "Invited" else m.id,
-                            leading = { Avatar(m, size = 36.dp) }, divider = i < members.size - 1,
-                            trailing = { if (m.owner) Badge("Owner") },
-                        )
-                    }
-                }
-            }
             Spacer(Modifier.height(32.dp))
         }
     }
@@ -499,12 +465,6 @@ fun InfoScreen(key: String, nav: Nav) {
         if (!spec?.pfp.isNullOrBlank() && !com.teamofsilicons.beetle.data.isIrisDefault(spec?.pfp)) SheetItem(Ph.Trash, "Use its pixel face") {
             picture = false
             face("Its pixel face is back.") { Beetle.api.delete("/api/silicons/${Api.enc(handle!!)}/photo").decode<SiliconSpec>() }
-        }
-    } else if (picture && manages) Sheet({ picture = false }) {
-        SheetItem(Ph.Image, "Choose a picture") { picture = false; pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
-        if (!info?.pfp.isNullOrBlank()) SheetItem(Ph.Trash, "Remove picture", danger = true) {
-            picture = false
-            change("Picture removed.") { cid -> Beetle.api.delete("/api/chats/${Api.enc(cid)}/picture").decode<ChatInfo>() }
         }
     }
     if (share && handle != null) ShareSheet(handle, who.label) { share = false }

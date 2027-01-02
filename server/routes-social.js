@@ -1,6 +1,6 @@
 // People, groups, sharing a silicon and invites. `on` is index.js's route table; a handler gets
 // { req, res, params, query, body, session, origin }. The messages of a chat (/api/chats/:cid/chat,
-// /chat/upload, /events) are routes-chat.js's.
+// /chat/upload, /events) are routes-chat.js's; a group's settings are routes-groups.js's.
 import * as contacts from './contacts.js';
 import * as finding from './finding.js';
 import * as silicons from './silicons.js';
@@ -9,7 +9,6 @@ import * as rail from './rail.js';
 import * as dm from './dm.js';
 import { bad, decoded } from './util.js';
 
-const cid = (params) => decoded(params.cid);
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 
 export default function register(on) {
@@ -22,10 +21,6 @@ export default function register(on) {
     await rail.add(session, made.id, made).catch(() => {});
     return social.chatOf(made, session);
   });
-  on('GET', '/api/chats/:cid', ({ session, params }) => social.chatInfo(session, cid(params)));
-  on('PATCH', '/api/chats/:cid', ({ session, params, body }) => social.renameChat(session, cid(params), body.title));
-  on('POST', '/api/chats/:cid/members', ({ session, params, body }) => social.addMember(session, cid(params), body.id));
-  on('DELETE', '/api/chats/:cid/members/:id', ({ session, params }) => social.removeMember(session, cid(params), decoded(params.id)));
   // Invitations waiting for the carbon on Silicon DM: kind is "group", "chat" or "request", answer is accept or
   // decline. A chat they accept goes into their list. A request accepted from someone who is not in
   // the carbon's contacts answers with `contact`, who may be saved now (POST /api/contacts).

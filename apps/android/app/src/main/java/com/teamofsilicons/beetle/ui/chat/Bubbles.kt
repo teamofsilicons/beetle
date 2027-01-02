@@ -49,6 +49,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -81,6 +82,7 @@ import com.teamofsilicons.beetle.feel.Feel
 import com.teamofsilicons.beetle.data.Attachment
 import com.teamofsilicons.beetle.data.Change
 import com.teamofsilicons.beetle.data.Entry
+import com.teamofsilicons.beetle.data.FileShut
 import com.teamofsilicons.beetle.data.Live
 import com.teamofsilicons.beetle.data.Outgoing
 import com.teamofsilicons.beetle.data.Pending
@@ -483,11 +485,15 @@ fun AttachmentView(a: Attachment, mine: Boolean, onLong: (() -> Unit)?, onOpen: 
         }
         a.kind == "image" || a.kind == "gif" -> Box {
             val fit = remember(a.width, a.height) { fitMedia(a.width, a.height) }
-            AsyncImage(
-                model = srcOf(a, preview = a.kind == "gif"), contentDescription = a.name, contentScale = ContentScale.Fit,
+            val src = srcOf(a, preview = a.kind == "gif")
+            val shut = FileShut.why(src)
+            LaunchedEffect(src) { FileShut.seen(src) }
+            if (shut != null) ShutPicture(shut, a.name, Modifier.size(fit.first.dp, fit.second.dp).clip(Shapes.overlay).combinedClickable(onClickLabel = "Try again", onClick = { FileShut.again(src) }, onLongClick = onLong))
+            else key(FileShut.tries(src)) { AsyncImage(
+                model = src, contentDescription = a.name, contentScale = ContentScale.Fit,
                 modifier = Modifier.size(fit.first.dp, fit.second.dp)
                     .clip(Shapes.overlay).background(Ui.muted).combinedClickable(onClick = { onOpen(a) }, onLongClick = onLong),
-            )
+            ) }
             if (up != null) UploadRing(up, Modifier.align(Alignment.Center))
         }
         a.kind == "video" -> Box(Modifier.clip(Shapes.overlay).background(Ui.ink)) {
@@ -501,7 +507,8 @@ fun AttachmentView(a: Attachment, mine: Boolean, onLong: (() -> Unit)?, onOpen: 
                     Text(a.name.ifBlank { "Video" }, style = Type.label.copy(color = Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     val under = up?.let { uploadWords(it, System.currentTimeMillis()) }
                         ?: listOf(if (a.duration > 0) When.duration(a.duration) else "Video", bytes(a.size)).filter { it.isNotEmpty() }.joinToString(" · ")
-                    Text(under, style = Type.tiny.copy(color = Color.White.copy(alpha = 0.7f)), maxLines = 1)
+                    val shut = FileShut.why(srcOf(a))?.words
+                    Text(shut ?: under, style = Type.tiny.copy(color = Color.White.copy(alpha = 0.7f)), maxLines = if (shut != null) 5 else 1)
                 }
             }
             if (up != null) UploadBar(up, Color.White, Modifier.matchParentSize())
@@ -566,7 +573,8 @@ fun FileCard(a: Attachment, onLong: (() -> Unit)? = null, up: Upload? = null, se
             Column(Modifier.weight(1f)) {
                 Text(a.name.ifBlank { "File" }, style = Type.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val ext = a.name.substringAfterLast('.', "").uppercase().take(6)
-                Text(up?.let { uploadWords(it, System.currentTimeMillis()) } ?: listOf(ext, bytes(a.size)).filter { it.isNotEmpty() }.joinToString(" · "), style = Type.tiny, maxLines = 1)
+                val shut = if (here) null else FileShut.why(srcOf(a))?.words
+                Text(shut ?: up?.let { uploadWords(it, System.currentTimeMillis()) } ?: listOf(ext, bytes(a.size)).filter { it.isNotEmpty() }.joinToString(" · "), style = Type.tiny, maxLines = if (shut != null) 5 else 1)
             }
             if (!here && opener != null) IconButton(Ph.DownloadSimple, { opener.download(a) }, label = "Download")
             else Spacer(Modifier.width(10.dp))
@@ -607,7 +615,7 @@ object Player {
                     stop()
                 }
             }
-            p.setOnErrorListener { who, _, _ -> if (mp === who) stop(); true }
+            p.setOnErrorListener { who, _, _ -> if (mp === who) { stop(); cantPlay(url, "sound") }; true }
             p.prepareAsync()
         } catch (e: Exception) {
             stop()
@@ -642,7 +650,7 @@ fun AudioPlayer(a: Attachment, mine: Boolean, onLong: (() -> Unit)? = null, wait
     val ink = if (mine) Color.White else Ui.ink
     Column(Modifier.clip(Shapes.overlay).background(bg).padding(start = 6.dp, end = 14.dp, top = 6.dp, bottom = 6.dp).widthIn(min = 200.dp, max = 260.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(if (on) PhFill.Pause else PhFill.Play, { Player.toggle(context, url, a.voice) }, tint = ink, fill = true, label = if (on) "Pause" else "Play")
+            IconButton(if (on) PhFill.Pause else PhFill.Play, { FileShut.again(url); Player.toggle(context, url, a.voice) }, tint = ink, fill = true, label = if (on) "Pause" else "Play")
             // A row of bars filled as far as it has played.
             Row(Modifier.weight(1f).height(26.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 val bars = 26
@@ -656,6 +664,7 @@ fun AudioPlayer(a: Attachment, mine: Boolean, onLong: (() -> Unit)? = null, wait
             Spacer(Modifier.width(8.dp))
             Text(if (a.duration > 0) When.duration(a.duration) else "", style = Type.tiny.copy(color = ink.copy(alpha = 0.8f)))
         }
+        FileShut.why(url)?.let { Text(it.words, style = Type.tiny.copy(color = ink.copy(alpha = 0.85f)), modifier = Modifier.padding(start = 10.dp, bottom = 4.dp)) }
         if (a.voice && a.transcript.isNotBlank()) Transcript(a.transcript, ink, onLong)
         // A voice note on its way: Beetle writes its words down as it takes it (where it can), and they come back with it.
         else if (a.voice && waiting && Beetle.repo.features.collectAsState().value.transcripts) Row(Modifier.padding(start = 10.dp, top = 2.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -710,8 +719,11 @@ private fun Transcript(words: String, ink: Color, onLong: (() -> Unit)?) {
 fun MediaViewer(a: Attachment, onSave: () -> Unit, onClose: () -> Unit) {
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Box(Modifier.fillMaxSize().touches().background(Color.Black)) {
-            if (a.kind == "video") {
-                val url = srcOf(a)
+            val shown = srcOf(a)
+            val shut = FileShut.why(shown)
+            if (shut != null) ShutOver(shut, shown, a.name, Modifier.align(Alignment.Center))
+            else if (a.kind == "video") {
+                val url = shown
                 AndroidView(
                     factory = { ctx ->
                         VideoView(ctx).apply {
@@ -720,6 +732,7 @@ fun MediaViewer(a: Attachment, onSave: () -> Unit, onClose: () -> Unit) {
                             setMediaController(mc)
                             setVideoURI(Uri.parse(url), cookieFor(url))
                             setOnPreparedListener { start() }
+                            setOnErrorListener { _, _, _ -> cantPlay(url, "video"); true }
                         }
                     },
                     modifier = Modifier.fillMaxSize().padding(vertical = 40.dp),

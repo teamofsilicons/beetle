@@ -110,6 +110,7 @@ import com.teamofsilicons.beetle.data.Entry
 import com.teamofsilicons.beetle.data.Outgoing
 import com.teamofsilicons.beetle.data.WorkRuns
 import com.teamofsilicons.beetle.data.json
+import com.teamofsilicons.beetle.data.number
 import com.teamofsilicons.beetle.data.pinsNow
 import com.teamofsilicons.beetle.data.str
 import com.teamofsilicons.beetle.net.Api
@@ -410,6 +411,9 @@ fun ChatScreen(
             if (lit == id) lit = null
         }
     }
+    // Found from the group's own page (ui/GroupPage.kt): shown here.
+    val sent = com.teamofsilicons.beetle.ui.JumpTo.at
+    LaunchedEffect(sent, m.loading) { if (sent?.first == key && !m.loading) { com.teamofsilicons.beetle.ui.JumpTo.at = null; jump(sent.second) } }
     // The one other party of the chat, once the list (or the silicon itself) says who that is.
     val other = when { m.group -> null; m.silicon || m.item != null -> m.who; else -> null }
     // Sample the old layout before LazyColumn anchors the visible key in the new list.
@@ -445,7 +449,7 @@ fun ChatScreen(
         m.typing.isNotEmpty() -> "typing…"
         doing != null -> doing.say
         m.silicon -> when (m.state) { "running" -> "Active"; "starting" -> "Starting…"; "paused" -> "Paused"; "stopped" -> "Stopped"; "crashed", "error", "failed" -> "Stopped working"; null -> null; else -> m.state?.replaceFirstChar { it.uppercase() } }
-        m.group -> m.info?.members?.count { !it.pending && !it.deleted }?.let { "$it people" }
+        m.group -> m.info?.number?.words
         else -> null
     }
 

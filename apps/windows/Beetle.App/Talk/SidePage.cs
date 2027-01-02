@@ -12,8 +12,9 @@ public sealed class SidePage : Grid
         var (title, body) = what switch
         {
             "pins" => ("Pinned", Found("pins", "", false, "push-pin", "Nothing is pinned", "Right-click a message to pin it for everyone here.")),
-            "shared" => ("Shared", Shared()),
+            "shared" => ("Shared", Shared(query.OrNull() ?? "all")),
             "search" => ("Search", Search(query)),
+            _ when C.Group => ("Group", new GroupPage(_v)),
             _ => ("About", About()),
         };
         Fill(this, [Col(0, Row(6, Title(title).Grow(), IconBtn("x", "Close (Esc)", () => v.Side(null), 32, Skin.Second)).Pad(18, 11, 10, 7), body.Grow())]);
@@ -70,7 +71,7 @@ public sealed class SidePage : Grid
         return Col(3, Media.FileCard(a, 300), Tiny($"{From(e)} · {When.Short(e.At)}").Pad(4, 0)).Pad(7, 6);
     }
 
-    private FrameworkElement Shared()
+    private FrameworkElement Shared(string from)
     {
         var body = new Border();
         var bar = Row(2);
@@ -81,7 +82,7 @@ public sealed class SidePage : Grid
             foreach (var (k, w) in kinds) bar.Children.Add(Btn(w, Kind.Quiet, null, () => Show(k)).With(b => { b.MinHeight = 28; b.Padding = new(11, 0, 11, 0); if (k == kind) b.Background = b.Hover = Skin.White; }));
             body.Child = Found("shared", "kind=" + kind, true, "files", kind == "links" ? "No links yet" : kind == "audio" ? "No audio yet" : "Nothing shared yet");
         }
-        Show("all");
+        Show(from);
         return Col(8, Round(bar, Skin.Muted, 11, new(3)).Left().Pad(16, 0), body.Grow());
     }
 
@@ -113,26 +114,19 @@ public sealed class SidePage : Grid
         void Show()
         {
             col.Children.Clear();
-            var (info, spec, f) = (c.Info, c.Spec, Here.Repo.Features);
-            var manage = c.Group && info?.CanManage == true;
-            var words = c.Silicon ? spec?.Description : c.Group ? info?.Description : null;
+            var (spec, f) = (c.Spec, Here.Repo.Features);
+            var words = c.Silicon ? spec?.Description : null;
             col.Children.Add(new Avatar(c.Who, 76).Middle());
             col.Children.Add(Heading(c.Title).With(t => t.TextAlignment = TextAlignment.Center).Pad(0, 10, 0, 0));
-            if (!c.Group) col.Children.Add(new Selectable { Text = c.Who.Id, FontFamily = Skin.Font, FontSize = 13, Foreground = Skin.Soft, HorizontalAlignment = HorizontalAlignment.Center });
+            col.Children.Add(new Selectable { Text = c.Who.Id, FontFamily = Skin.Font, FontSize = 13, Foreground = Skin.Soft, HorizontalAlignment = HorizontalAlignment.Center });
             if (!words.IsBlank()) col.Children.Add(Small(words, Skin.Second).With(t => t.TextAlignment = TextAlignment.Center).Pad(0, 6, 0, 0));
-            col.Children.Add(Row(8, Btn("Call", Kind.Second, "phone", () => _v.Call()), manage ? Btn("Edit", Kind.Second, "pencil-simple", EditGroup) : null, c is { Silicon: true, Guest: false } ? Btn("Settings", Kind.Second, "gear-six", () => Here.Shell.Go("silicon/" + c.Handle)) : null).Middle().Pad(0, 14, 0, 0));
+            col.Children.Add(Row(8, Btn("Call", Kind.Second, "phone", () => _v.Call()), c is { Silicon: true, Guest: false } ? Btn("Settings", Kind.Second, "gear-six", () => Here.Shell.Go("silicon/" + c.Handle)) : null).Middle().Pad(0, 14, 0, 0));
             col.Children.Add(Section("This chat"));
             col.Children.Add(Card(
                 f.Pins ? ListRow("Pinned messages", null, "push-pin", click: () => _v.Side("pins")) : null, f.Shared ? ListRow("Files, links and audio", null, "files", click: () => _v.Side("shared")) : null,
                 f.Search ? ListRow("Search", null, "magnifying-glass", click: () => _v.Side("search")) : null,
                 c.Item is { } i ? ListRow("Notifications", null, "bell", null, Toggle(!i.Muted, on => _ = Here.Repo.Mute(i, !on), "Notifications")) : null));
-            if (c.Group && info is not null)
-            {
-                col.Children.Add(Section($"{info.Members.Count} people"));
-                col.Children.Add(Card([manage ? ListRow("Add people", null, "user-plus", click: AddPeople) : null, .. info.Members.Select(m => (UIElement)Member(m, manage))]));
-                col.Children.Add(Card(ListRow("Leave group", null, "sign-out", click: Leave, danger: true)).Pad(0, 18, 0, 0));
-            }
-            else if (c.Item is { } item && !c.Silicon)
+            if (c.Item is { } item && !c.Silicon)
             {
                 if (f.Contacts) { col.Children.Add(Section("Contact")); col.Children.Add(PersonCard.Contact(c.Who)); }
                 col.Children.Add(Card(ListRow("Remove this chat", "From your list. The other person keeps theirs.", "trash", click: () => Here.Do(async () => { if (await Here.Shell.Confirm($"Remove {c.Title}?", "The chat leaves your list. It comes back when one of you writes.", "Remove", true) && await Here.Repo.Remove(item.Key)) Here.Shell.LeaveChat(item.Key); }), danger: true)).Pad(0, 18, 0, 0));
@@ -143,50 +137,6 @@ public sealed class SidePage : Grid
         col.Unloaded += (_, _) => c.Changed -= OnChat;
         _ = c.LoadInfo();
         return Scroll(col);
-    }
-
-    private FrameworkElement Member(Who m, bool manage)
-    {
-        var me = m.Me || m.Id == Here.Repo.MyId;
-        var tag = m.Owner ? Badge("Made it") : m.Pending ? Badge("Asked") : null;
-        var out_ = manage && !me && !m.Owner ? IconBtn("x", $"Take {m.Label} out", null, 28, Skin.Soft).Does(async () =>
-        {
-            if (!await Here.Shell.Confirm($"Take {m.Label} out?", "They stop getting this group’s messages.", "Take out", true)) return;
-            await Here.Api.Delete($"/api/chats/{C.Cid!.Enc()}/members/{m.Id.Enc()}");
-            await C.LoadInfo();
-        }) : null;
-        return ListRow(m.Label + (me ? " (you)" : ""), m.Id, null, new Avatar(m, 32), Row(6, tag, out_), null);
-    }
-
-    private void AddPeople()
-    {
-        var picked = new List<string>();
-        ISheet s = null!;
-        var go = Btn("Add", Kind.Primary);
-        go.IsEnabled = false;
-        go.Does(async () => { await Here.Api.Post($"/api/chats/{C.Cid!.Enc()}/members", J.Obj(("members", J.Texts(picked)))); s.Close(); await C.LoadInfo(); });
-        s = Here.Shell.Sheet("Add people", Col(12, Pickers.People(Views.NewChat.Find, [.. (C.Info?.Members ?? []).Select(m => m.Id)], p => { picked = [.. p.Select(x => x.Id)]; go.IsEnabled = picked.Count > 0; }), go));
-    }
-
-    private void EditGroup()
-    {
-        var info = C.Info!;
-        var name = new Box { Text = info.Named ? info.Title : "", Hint = "Group name" };
-        var about = new Box { Text = info.Description, Hint = "What it is about", AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 80, VerticalContentAlignment = VerticalAlignment.Top };
-        ISheet s = null!;
-        s = Here.Shell.Sheet("Edit group", Col(12, Col(5, Small("Name"), name), Col(5, Small("About"), about), Btn("Save", Kind.Primary).Does(async () =>
-        {
-            await Here.Api.Patch($"/api/chats/{C.Cid!.Enc()}", J.Obj(("title", name.Text.Trim()), ("description", about.Text.Trim())));
-            s.Close();
-            await C.LoadInfo();
-            await Here.Repo.LoadRail();
-        })));
-    }
-
-    private async void Leave()
-    {
-        if (!await Here.Shell.Confirm($"Leave {C.Title}?", "You stop getting its messages. Someone in it can add you again.", "Leave", true)) return;
-        Here.Do(async () => { await Here.Api.Delete($"/api/chats/{C.Cid!.Enc()}/members/{Here.Repo.MyId!.Enc()}"); Here.Shell.LeaveChat(C.Key); await Here.Repo.LoadRail(); });
     }
 }
 

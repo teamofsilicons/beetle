@@ -38,6 +38,8 @@ enum Beside: Hashable { case info, pins, files, search }
 /// What comes up over the window.
 enum Over: Hashable, Identifiable {
     case newChat, newGroup, requests, hidden, quick
+    /// A group's link, by its token.
+    case join(String)
     var id: Self { self }
 }
 

@@ -59,6 +59,8 @@ struct Who: Hashable, Sendable, Identifiable {
     var owner = false
     var pending = false
     var deleted = false
+    /// A DM account from before people had one of Silicon's: nobody can be reached by it.
+    var legacy = false
 
     init(id: String = "", name: String = "", pfp: String? = nil, kind: String? = nil, uuid: String? = nil, seed: String? = nil) {
         self.id = id; self.name = name; self.pfp = pfp; self.kind = kind; self.uuid = uuid; self.seed = seed
@@ -66,7 +68,7 @@ struct Who: Hashable, Sendable, Identifiable {
 
     init(_ j: JSON) {
         id = j.s("id"); name = j.s("name"); pfp = j.so("pfp"); kind = j.so("kind"); uuid = j.so("uuid"); seed = j.so("seed")
-        me = j.b("me"); owner = j.b("owner"); pending = j.b("pending"); deleted = j.b("deleted")
+        me = j.b("me"); owner = j.b("owner"); pending = j.b("pending"); deleted = j.b("deleted"); legacy = j.b("legacy")
     }
 
     var json: JSON { .of(["id": id, "name": name, "pfp": pfp, "kind": kind, "uuid": uuid, "seed": seed]) }
@@ -617,10 +619,12 @@ struct ChatInfo: Hashable, Sendable {
     var pfp: String?
     var members: [Who] = []
     var canManage = false
+    /// What a group has besides (GroupRules.swift).
+    var more = GroupMore()
 
     init(_ j: JSON) {
         id = j.s("id"); kind = j.so("kind") ?? "direct"; title = j.s("title"); named = j.b("named"); description = j.s("description")
-        pfp = j.so("pfp"); members = j.list("members", Who.init); canManage = j.b("canManage")
+        pfp = j.so("pfp"); members = j.list("members", Who.init); canManage = j.b("canManage"); more = GroupMore(j)
     }
 }
 

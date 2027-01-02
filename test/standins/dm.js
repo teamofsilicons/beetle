@@ -12,6 +12,10 @@
 //   dm.fail = (method, path) => ({ status, code, message })   answers with that instead, when it returns one
 //   globalThis.fetch = dm.fetch('https://api.dm.test/api/v1', realFetch)
 //   dm.asked                                                  every request: "PUT /conversations/…"
+//   dm.tokens.set('ana', 'c:ana')                             who a sign-in is (any other: `me`). What a
+//                                                             group's people may do and see is then as in DM
+//   dm.join('g:trip', 'c:ana');  dm.gone('c:ana')             is in it at once; deleted their account
+//   dm.can = { groups: { last_member_may_leave: true } }      what GET /contracts says it has
 import crypto from 'node:crypto';
 
 const enc = encodeURIComponent;
@@ -42,9 +46,10 @@ export function createDm({ me, start = Date.now() } = {}) {
     accounts.set(full.id, full);
     return full;
   };
-  const ME = account(me);
+  let ME = account(me);                   // who asks, for as long as their request is answered
+  const tokens = new Map();                // token -> id
   const who = (id) => accounts.get(id) || [...accounts.values()].find((a) => a.uuid === id) || null;
-  const ref = (id) => { const a = who(id) || account({ id }); return { type: a.type, id: a.id, uuid: a.uuid, display_name: a.display_name, pfp_url: a.pfp_url, ...(a.custodian ? { custodian: ref(a.custodian) } : {}) }; };
+  const ref = (id) => { const a = who(id) || account({ id }); return { type: a.type, id: a.id, uuid: a.uuid, display_name: a.display_name, pfp_url: a.pfp_url, ...(a.deleted ? { deleted: true } : {}), ...(a.custodian ? { custodian: ref(a.custodian) } : {}) }; };
   const need = (v, what = 'conversation') => { if (!v) throw new Refused(404, 'not_found', `No such ${what}.`); return v; };
 
   // ---------- the feed ----------
@@ -74,7 +79,76 @@ export function createDm({ me, start = Date.now() } = {}) {
     return id;
   }
   const direct = (id) => { const cid = [ME.id, id].sort().join('::'); if (!convs.has(cid)) { ref(id); conv(cid, [id]); } return cid; };
-  const group = (id, name, people, owners = [people[0]]) => conv(id, people, { name, description: '', picture_url: null, owners, version: 1, invited: [] });
+  const group = (id, name, people, owners = [people[0]]) => conv(id, people, { name, description: '', picture_url: null, owners, version: 1, invited: [], permissions: { name: 'everyone', description: 'everyone', picture: 'everyone', invite: 'everyone', invite_members: [] } });
+
+  // ---------- a group's people ----------
+  const isOwner = (c, id) => c.group.owners.some((o) => who(o)?.id === id || who(who(o)?.custodian)?.id === id);
+  const inIt = (c, id) => c.people.includes(id);
+  const told = (c, change) => emit({ type: 'conversation', conversation_id: c.id, change });
+  // What GET /groups/{id} says of it. Accounts that are gone are not in it; only owners see who is invited.
+  const details = (c) => ({ ...summary(c).group, members: c.people.filter((id) => !who(id)?.deleted).map(ref), pending_invitations: isOwner(c, ME.id) ? c.group.invited.map(ref) : [] });
+  function join(cid, id) { const c = need(convs.get(cid), 'group'); account(who(id) || { id }); c.group.invited = c.group.invited.filter((x) => x !== id); if (!inIt(c, id)) c.people.push(id); told(c, 'members_changed'); }
+  function gone(id) { need(who(id), 'account').deleted = true; }
+  function people(c, method, what, ids) {
+    const g = c.group;
+    const list = (ids || []).map((id) => need(who(id), 'account').id);
+    const mine = isOwner(c, ME.id);
+    const owners = () => { if (!mine) throw new Refused(403, 'not_group_owner', 'Only the group’s owners manage it.'); };
+    if (what === 'accept' || what === 'decline') {
+      if (!g.invited.includes(ME.id)) throw new Refused(404, 'not_found', 'There is no invitation.');
+      g.invited = g.invited.filter((x) => x !== ME.id);
+      if (what === 'accept') c.people.push(ME.id);
+      told(c, 'members_changed');
+      return what === 'accept' ? summary(c) : null;
+    }
+    if (!inIt(c, ME.id) && !mine) throw new Refused(404, 'not_found', 'No such group.');
+    if (what === 'leave') {
+      const alone = c.people.length === 1 && self.can.groups?.last_member_may_leave;
+      if (g.owners.length === 1 && g.owners[0] === ME.id && !alone) throw new Refused(409, 'last_owner', 'A group keeps one owner.');
+      if (alone) g.invited = [];
+      c.people = c.people.filter((x) => x !== ME.id);
+      g.owners = g.owners.filter((x) => x !== ME.id);
+      emit({ type: 'conversation', conversation_id: c.id, change: 'left' });
+      return null;
+    }
+    if (!list.length || list.length > 100) throw new Refused(400, 'validation_error', 'member_ids must name 1 to 100 accounts per request');
+    if (what === 'owners') {
+      owners();
+      if (method === 'POST') { if (!list.every((id) => inIt(c, id))) throw new Refused(409, 'not_a_member', 'Not a member.'); g.owners = [...new Set([...g.owners, ...list])]; } else {
+        const left = g.owners.filter((x) => !list.includes(x));
+        if (!left.length) throw new Refused(409, 'last_owner', 'A group keeps one owner.');
+        g.owners = left;
+      }
+      told(c, 'owners_changed');
+    } else if (method === 'POST') {
+      if (!mine && g.permissions.invite === 'owners' && !g.permissions.invite_members.some((a) => a.id === ME.id)) throw new Refused(403, 'not_group_owner', 'The owners of this group keep inviting to themselves.');
+      for (const id of list) if (!inIt(c, id) && !g.invited.includes(id)) { if (who(id).custodian && who(who(id).custodian)?.id === ME.id) c.people.push(id); else g.invited.push(id); }
+      told(c, 'members_changed');
+    } else {
+      if (!list.every((id) => who(who(id).custodian)?.id === ME.id)) owners();
+      c.people = c.people.filter((x) => !list.includes(x));
+      g.invited = g.invited.filter((x) => !list.includes(x));
+      g.owners = g.owners.filter((x) => !list.includes(x));
+      told(c, 'members_changed');
+    }
+    return details(c);
+  }
+  function settle(c, d, version) {
+    const g = c.group;
+    const mine = isOwner(c, ME.id);
+    if (!mine && !inIt(c, ME.id)) throw new Refused(404, 'not_found', 'No such group.');
+    if (version === undefined) throw new Refused(400, 'validation_error', 'Changing a group needs an If-Match header.');
+    if (String(version) !== String(g.version)) throw new Refused(409, 'version_conflict', 'Someone changed this group since.');
+    const next = { name: d.name ?? g.name, description: d.description ?? '', picture_url: d.picture_url ?? g.picture_url, permissions: d.permissions ?? g.permissions };
+    for (const [k, p, change] of [['name', 'name', 'renamed'], ['description', 'description', 'description_changed'], ['picture_url', 'picture', 'picture_changed'], ['permissions', null, 'permissions_changed']]) {
+      if (JSON.stringify(next[k]) === JSON.stringify(g[k])) continue;
+      if (!mine && (!p || g.permissions[p] === 'owners')) throw new Refused(403, p ? 'not_group_owner' : 'not_group_owner', 'Only the owners of this group may change that.');
+      g[k] = next[k];
+      told(c, change);
+    }
+    g.version += 1;
+    return details(c);
+  }
 
   const link = (a) => (typeof a === 'string' ? { url: a, name: decodeURIComponent(new URL(a).pathname.split('/').pop() || '') } : { url: a.permanent_url || a.url, name: a.name || '', content_type: a.content_type, size: a.size, width: a.width, height: a.height, duration_milliseconds: a.duration_milliseconds });
   const detail = (a) => ({ kind: a.kind || 'attachment', url: a.url, name: a.name || null, content_type: a.content_type || (a.name ? typeOf(a.name) : null), size: a.size ?? null, ...(a.width ? { width: a.width, height: a.height } : {}), ...(a.duration_milliseconds ? { duration_milliseconds: a.duration_milliseconds } : {}) });
@@ -114,7 +188,7 @@ export function createDm({ me, start = Date.now() } = {}) {
   function summary(c) {
     const last = c.messages.at(-1);
     return {
-      id: c.id, participants: c.people.map(ref), group: c.group ? { name: c.group.name, description: c.group.description, picture_url: c.group.picture_url, owners: c.group.owners.map(ref), version: c.group.version } : null,
+      id: c.id, participants: c.people.map(ref), group: c.group ? { name: c.group.name, description: c.group.description, picture_url: c.group.picture_url, permissions: c.group.permissions, owners: c.group.owners.map(ref), version: c.group.version } : null,
       last_message: last ? render(c, last) : null, last_message_status: last?.sender === ME.id ? (last.read_at ? 'read' : last.delivered_at ? 'delivered' : 'sent') : null,
       last_read_message_id: c.readTo, unread_count: c.unread, draft_version: c.draft?.version || null, created_at: c.messages[0]?.created_at || c.at, updated_at: c.at,
     };
@@ -216,10 +290,15 @@ export function createDm({ me, start = Date.now() } = {}) {
     if (path === '/groups' && method === 'POST') return summary(convs.get(group(`g:${d.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`, d.name, d.member_ids || [], [ME.id])));
     if ((a = m(/^\/groups\/([^/]+)$/))) {
       const c = need(convs.get(a[0]), 'group');
-      if (method === 'PATCH') { Object.assign(c.group, { name: d.name ?? c.group.name, description: d.description ?? c.group.description, picture_url: d.picture_url ?? c.group.picture_url }); c.group.version += 1; emit({ type: 'conversation', conversation_id: c.id, change: 'renamed' }); }
-      return { ...summary(c), group: { ...summary(c).group, members: c.people.map(ref), pending_invitations: [] } };
+      if (method === 'PATCH') return settle(c, d, headers['if-match']);
+      if (c.group.invited.includes(ME.id)) throw new Refused(403, 'invitation_pending', 'You are invited, not in it yet.');
+      if (!inIt(c, ME.id) && !isOwner(c, ME.id)) throw new Refused(404, 'not_found', 'No such group.');
+      return { ...summary(c), group: details(c) };
     }
-    if (path === '/invitations' || path === '/chat-invitations') return { items: [] };
+    if ((a = m(/^\/groups\/([^/]+)\/(members|owners|accept|decline|leave)$/))) return people(need(convs.get(a[0]), 'group'), method, a[1], d.member_ids);
+    if (path === '/contracts') return { features: self.can };
+    if (path === '/invitations') return { items: [...convs.values()].filter((c) => c.group?.invited.includes(ME.id)).map((c) => ({ conversation_id: c.id, name: c.group.name, description: c.group.description, owners: c.group.owners.map(ref) })) };
+    if (path === '/chat-invitations') return { items: [] };
     if (path === '/chat-requests') return { items: [...requests.values()].filter((r) => r.status === 'pending').map((r) => ({ id: r.id, sender: ref(r.sender), created_at: r.created_at })) };
     if ((a = m(/^\/chat-requests\/([^/]+)$/))) {
       const r = need(requests.get(a[0]), 'request');
@@ -282,11 +361,13 @@ export function createDm({ me, start = Date.now() } = {}) {
       const all = [...convs.values()].filter((c) => !only || c.id === only).flatMap(newest).filter(([, x]) => !x.deleted_at && `${x.message} ${x.transcript || ''} ${x.files.map((f) => f.name).join(' ')}`.toLowerCase().includes(words));
       return shown(paged(all.sort((x, y) => y[1].created_at.localeCompare(x[1].created_at)), q));
     }
-    if ((a = m(/^\/presence\/([^/]+)$/))) return { activity: presence.get(a[0]) || null };
+    if ((a = m(/^\/presence\/([^/]+)$/))) { const p = presence.get(a[0]); return { activity: null, availability: 'offline', last_seen_at: null, ...(p && typeof p === 'object' ? p : { activity: p || null }) }; }
     if (path.startsWith('/presence/')) return { ok: true };
     if ((a = m(/^\/conversations\/([^/]+)(?:\/(.*))?$/))) {
       const c = need(convs.get(a[0]));
       const rest = a[1] || '';
+      if (tokens.size && !inIt(c, ME.id)) throw new Refused(404, 'not_found', 'No such conversation.');
+      if (rest === 'presence') return { items: c.people.filter((id) => !who(id)?.deleted).map((id) => ({ member_id: id, member_uuid: who(id).uuid, availability: 'offline', activity: null, last_seen_at: null, ...(typeof presence.get(id) === 'object' ? presence.get(id) : {}) })) };
       if (!rest) return summary(c);
       if (rest === 'messages' && method === 'GET') return shown(paged(newest(c), q));
       if (rest === 'messages') {                           // sent again with its key, it is the message it was
@@ -327,8 +408,8 @@ export function createDm({ me, start = Date.now() } = {}) {
   }
 
   const self = {
-    me: ME, accounts, convs, contacts, requests, packs, settings, asked, presence, fail: null,
-    account, direct, group, put, say, pin, react, edit, remove, receive, contact, ask, emit,
+    me: ME, accounts, convs, contacts, requests, packs, settings, asked, presence, tokens, can: {}, fail: null,
+    account, direct, group, join, gone, put, say, pin, react, edit, remove, receive, contact, ask, emit,
     // One request, as { status, body }. A repeated Idempotency-Key gets the answer it got before.
     async answer(method, path, q = new URLSearchParams(), body = null, headers = {}) {
       asked.push(`${method} ${path}${q.size ? `?${q}` : ''}`);
@@ -337,12 +418,17 @@ export function createDm({ me, start = Date.now() } = {}) {
         if (no) throw new Refused(no.status, no.code, no.message);
         const key = headers['idempotency-key'];
         if (key && answered.has(key)) return { status: 200, body: answered.get(key) };
-        const data = await route(method, path, q, body, headers);
+        // Everything but waiting for news is done before the first await, so nobody else's request sees who asks.
+        ME = who(tokens.get(String(headers.authorization || '').replace(/^Bearer /, ''))) || self.me;
+        const going = route(method, path, q, body, headers);
+        ME = self.me;
+        const data = await going;
         const out = { type: 'ok', data };
         if (key) answered.set(key, out);
         return { status: 200, body: out };
       } catch (e) {
         if (!(e instanceof Refused)) throw e;
+        ME = self.me;
         return { status: e.status, body: { type: 'error', data: { error: { code: e.code, message: e.message } } } };
       }
     },

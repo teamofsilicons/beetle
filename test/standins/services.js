@@ -81,6 +81,7 @@ function briefcase(dir, state, asked) {
     res.writeHead(200, { ...head, 'Content-Length': String(st.size) });
     return fs.createReadStream(real(rel)).pipe(res);
   };
+  const note = (id, action, metadata) => { if (!state.logs.has(id)) state.logs.set(id, []); state.logs.get(id).push({ id: crypto.randomUUID(), actor_type: 'carbon', actor_id: OWNER.uuid, action, metadata, occurred_at: new Date().toISOString() }); };
   const linkOf = (id) => ({ enabled: !!state.links.get(id), effective: isOpen(ids.get(id) || ''), inherited_from: null, can_manage: true, url: state.links.get(id) ? `${SITE}/c:dev/${ids.get(id)}` : null, expires_at: null });
 
   return async (req, res) => {
@@ -97,6 +98,15 @@ function briefcase(dir, state, asked) {
       if (view === 'metadata') return send(res, 200, entry(rel, true));
       if (view === 'contents') return statOf(rel).isDirectory() ? send(res, 200, page(kids(rel).map((k) => entry(k, true)), u.searchParams)) : refuse(res, 400, 'not_a_folder');
       return bytes(req, res, rel, view === 'attachment');
+    }
+    // Somebody else's sign-in (state.people: token -> id): what was shared with them, by its id, and nothing more.
+    const other = state.people.get(bearer(req));
+    if (other) {
+      const rel = parts[0] === 'entries' && parts[1] ? ids.get(parts[1]) : undefined;
+      const may = rel !== undefined && statOf(rel) && (state.shares.get(parts[1]) || []).some((g) => !g.pending_review && g.principal.public_id === other);
+      if (!may) return refuse(res, 404, 'not_found');
+      if (req.method !== 'GET' || !['content', 'download', undefined].includes(parts[2])) return refuse(res, 403, 'permission_denied');
+      return parts[2] ? bytes(req, res, rel, parts[2] === 'download') : send(res, 200, entry(rel));
     }
     if (bearer(req) !== TOKENS.briefcase) return refuse(res, 401, 'unauthorized');
     if (req.method !== 'GET' && !req.headers['idempotency-key']) return refuse(res, 400, 'idempotency_key_required');
@@ -152,11 +162,14 @@ function briefcase(dir, state, asked) {
           if (!/^(c|si):/.test(b.principal?.id || '') || !Array.isArray(b.access)) return refuse(res, 422, 'invalid_input');
           const made = { id: crypto.randomUUID(), principal: { type: b.principal.type, id: uuidOf(b.principal.id), public_id: b.principal.id, name: b.principal.id.split(':')[1] }, access: b.access, expires_at: null, pending_review: state.review === b.principal.id };
           list.push(made);
+          note(id, 'permission.granted.v1', { grant_id: made.id, principal: { type: made.principal.type, id: made.principal.id }, access: made.access });
           invitations.set(key, { ...made });
           return send(res, made.pending_review ? 202 : 201, made);
         }
-        if (req.method === 'DELETE') { const at = list.findIndex((g) => g.id === parts[3]); if (at < 0) return refuse(res, 404, 'not_found'); list.splice(at, 1); res.writeHead(204); return res.end(); }
+        if (req.method === 'DELETE') { const at = list.findIndex((g) => g.id === parts[3]); if (at < 0) return refuse(res, 404, 'not_found'); list.splice(at, 1); note(id, 'permission.revoked.v1', { grant_id: parts[3] }); res.writeHead(204); return res.end(); }
       }
+      // What was done with it, newest first: who was let in and out.
+      if (parts[2] === 'logs') return send(res, 200, page([...(state.logs.get(id) || [])].reverse(), u.searchParams));
     }
     return refuse(res, 404, 'not_found');
   };
@@ -309,7 +322,7 @@ function calc(state, asked) {
 function fresh() {
   const cells = new Map(Object.entries({ A1: 'Item', B1: 'Qty', C1: 'Price', D1: 'Total', A2: 'Pens', B2: '12', C2: '1.5', D2: '=B2*C2', A3: 'Paper', B3: '5', C3: '4.25', D3: '=B3*C3', A4: 'Ink', B4: '2', C4: '19.99', D4: '=B4*C4', A6: 'Sum', D6: '=SUM(D2:D4)' }));
   return {
-    links: new Map(), shares: new Map(), shared: [], assets: new Map(),
+    links: new Map(), shares: new Map(), logs: new Map(), people: new Map(), shared: [], assets: new Map(),
     docs: new Map([
       ['d_plan2026', { id: 'd_plan2026', title: 'Launch plan', role: 'owner', public_access: 'none', seq: 7, members: [], markdown: '# Launch plan\n\nWhat ships, and **when**. See [the site](https://example.com/plan).\n\n- [x] Viewer\n- [ ] Phone sheet\n\n| Week | Goal |\n| --- | --- |\n| 1 | Cards |\n| 2 | Side window |\n\n```js\nconst ready = true;\n```\n' }],
       ['d_public01', { id: 'd_public01', title: 'Public notes', role: 'viewer', public_access: 'view', seq: 2, members: [], markdown: '# Public notes\n\nAnyone with the link can read this.\n' }],

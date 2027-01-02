@@ -40,6 +40,8 @@ enum Open {
     /// A link was tapped. One Beetle may open itself is asked about first (it is quick, and kept);
     /// anything else goes to the browser.
     static func link(_ url: URL) {
+        // A group's link is joined here.
+        if OpenLinks.sameOrigin(url, base: Beetle.api.base), let token = GroupJoin.token(url.fragment) { join(token); return }
         // Into an app this sign-in can't use here: its website, or signing in again for it.
         guard Access.shared.opens(url) else { Access.shared.link(url); return }
         guard OpenLinks.wants(url, base: Beetle.api.base) else { ChatText.browser(url); return }
@@ -297,9 +299,9 @@ enum OpenFile {
         try Task.checkCancellation()
         guard owner == api.store.current else { throw CancellationError() }
         guard let http = res as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-            let said = (try? Data(contentsOf: tmp, options: .mappedIfSafe)).flatMap { JSON.parse($0) }?["error"].so("message")
-            throw ApiError(status: (res as? HTTPURLResponse)?.statusCode ?? 0, code: "file_unavailable",
-                           message: said ?? "That file can’t be downloaded right now.")
+            let said = (try? Data(contentsOf: tmp, options: .mappedIfSafe)).flatMap { JSON.parse($0) }?["error"]
+            throw ApiError(status: (res as? HTTPURLResponse)?.statusCode ?? 0, code: said?.so("code") ?? "file_unavailable",
+                           message: said?.so("message") ?? "That file can’t be downloaded right now.", hint: said?.so("hint"))
         }
         let to = cache ?? ChatFiles.place(named: fileName(name, suggested: http.suggestedFilename))
         do { try FileManager.default.moveItem(at: tmp, to: to) } catch {

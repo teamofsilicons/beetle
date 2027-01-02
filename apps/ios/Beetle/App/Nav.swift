@@ -20,6 +20,7 @@ enum Screen: Hashable {
     case info(String)
     /// A chat's files, links and audio; what is pinned in it; and finding a message in it.
     case shared(String)
+    case links(String)
     case pins(String)
     case search(String)
     /// A silicon's logs, and the parts of its settings (by its handle).

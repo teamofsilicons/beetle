@@ -135,7 +135,7 @@ public sealed partial class ChatView : Grid, IThread
         // Answering this carbon, its steps are in the chat already; what it does otherwise is in Beetle's own few words.
         var doing = c.Silicon && Can("activity") ? Here.Repo.DoingOf(c.Handle, c.State) : null;
         if (c.Live is not null) doing = new Doing("Working", null);
-        if (_under is not null) _under.Text = c.Typing.Names.Count > 0 && !c.Group ? "Typing…" : c.Live is not null ? "Working" : c.Disconnected ? "Connecting…" : doing?.Say ?? state?.Words ?? (c.Group && c.Info is { } i ? $"{i.Members.Count(m => !m.Deleted)} people" : c.Who.Id);
+        if (_under is not null) _under.Text = c.Typing.Names.Count > 0 && !c.Group ? "Typing…" : c.Live is not null ? "Working" : c.Disconnected ? "Connecting…" : doing?.Say ?? state?.Words ?? (c.Group && c.Info is { } i ? i.Number().Words : c.Who.Id);
         _face?.State(Can("status") ? state?.Dot : null, Can("status") ? doing : null);
     }
 

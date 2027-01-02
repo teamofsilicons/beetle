@@ -473,5 +473,6 @@ private fun Root(m: RootModel) {
     // Over whatever page is open: what a silicon asks to use, and a call of theirs sent to this phone.
     AccessPrompt(m.setup, answering = m.allowing)
     com.teamofsilicons.beetle.call.OfferPrompt()
+    com.teamofsilicons.beetle.ui.GroupJoinSheet(nav)
     androidx.compose.foundation.layout.Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.BottomCenter) { com.teamofsilicons.beetle.ui.ToldBar() }
 }

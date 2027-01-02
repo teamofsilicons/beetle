@@ -514,7 +514,7 @@ struct ChatAttachmentView: View {
 
     @ViewBuilder private var picture: some View {
         let fit = mediaSize
-        Button { if !still { on.open(a) } } label: {
+        Button { if !still, !FileShut.shared.again(chatSrc(a, preview: a.kind == "gif")) { on.open(a) } } label: {
             Ui.muted.frame(width: fit.width, height: fit.height)
                 // Lay out the frame with the thread. Only fetch and animate nearby pictures.
                 .background { nearby }
@@ -540,11 +540,13 @@ struct ChatAttachmentView: View {
     }
 
     private var video: some View {
-        Button { if !still { on.open(a) } } label: {
+        let src = chatSrc(a), shut = FileShut.shared.why(src)
+        return Button { if !still, shut?.over != true { FileShut.shared.again(src); on.open(a) } } label: {
             Ui.plate.frame(width: mediaSize.width,height: mediaSize.height)
             .background { nearby }
-            .overlay { if let poster { Image(native: poster).resizable().scaledToFit() } }
+            .overlay { if let shut { ShutPicture(why: shut, name: a.name).onAppear { FileShut.shared.seen(src) } } else if let poster { Image(native: poster).resizable().scaledToFit() } }
             .overlay(alignment: .bottom) {
+            if shut == nil {
             HStack(spacing: 10) {
                 PhIcon(Ph.play, size: 18, tint: .white, fill: true).frame(width: 36, height: 36).background(.white.opacity(0.18), in: Circle())
                 VStack(alignment: .leading, spacing: 0) {
@@ -556,6 +558,7 @@ struct ChatAttachmentView: View {
             }
             .padding(.horizontal, 14).padding(.vertical, 12)
             .background(.black.opacity(0.45))
+            }
             }
             .clipShape(Shapes.overlay)
             .overlay { progress }
@@ -625,6 +628,7 @@ struct ChatFileCard: View {
                             Text(verbatim: up?.words ?? "Starting…").type(Txt.tiny).monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)
                         } else {
                             Text(verbatim: [ext, bytes(a.size)].filter { !$0.isEmpty }.joined(separator: " · ")).type(Txt.tiny)
+                            ShutLine(address: chatSrc(a), ink: Ui.textMuted)
                         }
                     }
                     Spacer(minLength: 0)

@@ -20,6 +20,8 @@ import { mindOptions } from './model-options.js';
 import * as blocked from './blocked.js';
 import registerChat from './routes-chat.js';
 import registerSocial from './routes-social.js';
+import registerGroups from './routes-groups.js';
+import * as groups from './groups.js';
 import registerOpen from './routes-open.js';
 import registerAccess from './access.js';
 import registerSuite from './suite-proxy.js';
@@ -431,11 +433,18 @@ const dropGroupPhoto = (cid, url, origin) => {
   if (/^[\w-]+\.(png|jpg|webp|gif)$/.test(name) && name.startsWith(groupPhoto(cid))) fs.rmSync(path.join(photoDir, name), { force: true });
 };
 on('PUT', '/api/chats/:cid/picture', async ({ params, session, req, origin }) => {
-  const cid = decoded(params.cid);
   const ext = PHOTO[String(req.headers['content-type'] || '').split(';')[0].trim()];
   if (!ext) throw bad('A picture is a PNG, JPEG, WebP or GIF.');
   const data = await readRaw(req, 2e6);
   if (!data.length) throw bad('That file is empty.');
+  return keepGroupPhoto(session, decoded(params.cid), data, ext, origin, req);
+}, { rawBody: true });
+// { seed }: a creature, painted here.
+on('POST', '/api/chats/:cid/picture', ({ params, session, body, req, origin }) => {
+  if (typeof body.seed !== 'string' || !creature.SEED.test(body.seed) || !creature.isColourful(body.seed)) throw bad('Choose a colourful pixel avatar.');
+  return keepGroupPhoto(session, decoded(params.cid), creature.creaturePng(body.seed), 'png', origin, req);
+});
+async function keepGroupPhoto(session, cid, data, ext, origin, req) {
   const name = `${groupPhoto(cid)}${id(5)}.${ext}`;
   const link = addressOf(name, origin);
   if (!/^https?:\/\//.test(link)) throw bad('Group pictures need Beetle’s public address.', 'Set BEETLE_PUBLIC_URL.');
@@ -444,13 +453,13 @@ on('PUT', '/api/chats/:cid/picture', async ({ params, session, req, origin }) =>
   let done;
   try { done = await social.setPicture(session, cid, link); } catch (e) { fs.rmSync(path.join(photoDir, name), { force: true }); throw e; }
   dropGroupPhoto(cid, done.before, origin);
-  return done.info;
-}, { rawBody: true });
-on('DELETE', '/api/chats/:cid/picture', async ({ params, session, origin }) => {
+  return groups.shown(session, done.info, req.headers['user-agent']);
+}
+on('DELETE', '/api/chats/:cid/picture', async ({ params, session, req, origin }) => {
   const cid = decoded(params.cid);
   const done = await social.setPicture(session, cid, '');
   dropGroupPhoto(cid, done.before, origin);
-  return done.info;
+  return groups.shown(session, done.info, req.headers['user-agent']);
 });
 
 on('DELETE', '/api/silicons/:h/photo', (ctx) => pixelFace(ctx));
@@ -654,6 +663,7 @@ on('GET', '/api/silicons/:h/files/:path*', async ({ params, session }) => {
 
 registerChat(on);
 registerSocial(on);
+registerGroups(on);
 registerOpen(on);
 registerAccess(on);
 registerSuite(on);                // Write's and Calc's own front ends ask their APIs here

@@ -45,7 +45,13 @@ public static class Photos
     {
         var d = new Microsoft.Win32.OpenFileDialog { Title = "Choose a photo", Filter = "Pictures|*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp;*.heic" };
         if (d.ShowDialog(Here.Shell) != true) return null;
-        var image = Pictures.Decode(File.ReadAllBytes(d.FileName));
+        return Made(d.FileName);
+    }
+
+    /// <summary>The same of a file that is there already: one that was dropped.</summary>
+    public static (byte[] Data, string Mime)? Made(string file)
+    {
+        var image = Pictures.Decode(File.ReadAllBytes(file));
         if (image is null) { Say.Line("That file isn’t a picture Beetle can show."); return null; }
         var side = Math.Min(image.PixelWidth, image.PixelHeight);
         var cut = new System.Windows.Media.Imaging.CroppedBitmap(image, new Int32Rect((image.PixelWidth - side) / 2, (image.PixelHeight - side) / 2, side, side));

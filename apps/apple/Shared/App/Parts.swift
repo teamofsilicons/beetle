@@ -119,7 +119,7 @@ struct ListRow<Leading: View, Trailing: View>: View {
             if Leading.self != EmptyView.self { leading() } else if let icon { PhIcon(icon, size: Fit.pointer ? 18 : 20, tint: danger ? Ui.danger : iconTint) }
             VStack(alignment: .leading, spacing: 1) {
                 Text(title).type(Txt.body.color(danger ? Ui.danger : Ui.ink))
-                if let detail, !detail.isBlank { Text(detail).type(Txt.small) }
+                if let detail, !detail.isBlank { Text(detail).type(Txt.small).fixedSize(horizontal: false, vertical: true) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             trailing()
@@ -127,6 +127,8 @@ struct ListRow<Leading: View, Trailing: View>: View {
         }
         .padding(.horizontal, 14).padding(.vertical, Fit.pointer ? 8 : 10)
         .frame(minHeight: Fit.pointer ? 44 : 52)
+        // As tall as its words need: in a card with other rows it was squeezed to the least.
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 

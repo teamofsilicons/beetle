@@ -16,6 +16,7 @@ import { Readable } from 'node:stream';
 import { config } from './config.js';
 import { hasApp } from './auth.js';
 import * as briefcase from './briefcase.js';
+import * as latecomers from './latecomers.js';
 import * as dm from './dm.js';
 import { HttpError, bad, id, inside, linkNow, readText, slug, webLink, writeText } from './util.js';
 
@@ -102,7 +103,8 @@ export function briefcaseFile(link) {
 
 const view = (ref) => `/api/media?u=${encodeURIComponent(ref)}`;
 // A read URL needs neither the voice transcript nor the reference that authorizes a send.
-const briefcaseView = (i, n, m, c) => view(seal({ k: 'briefcase', i, n, m, c }));
+// `g` and `e` are the group and the message it came with: who joined since is let in by those (latecomers.js).
+const briefcaseView = (i, n, m, c, { g, e } = {}) => view(seal({ k: 'briefcase', i, n, m, c, g, e }));
 
 // A picture's link as the browser gets it: a group's picture set from Silicon DM's own app is a
 // public file in someone's Briefcase, so it goes through /api/media like a message's file. Any other
@@ -354,7 +356,7 @@ export function fromDm(m) {
     const name = d.name || nameFromUrl(d.url) || 'file';
     const mime = mimeOf(name, d.content_type);
     const upload = uploads.find((p) => p.u === d.url);
-    const at = upload ? { url: briefcaseView(upload.i, name, mime) } : wrap(d.url, name, mime);
+    const at = upload ? { url: briefcaseView(upload.i, name, mime, undefined, String(m.conversation_id).startsWith('g:') ? { g: m.conversation_id, e: m['message-id'] } : {}) } : wrap(d.url, name, mime);
     if (d.kind === 'voice' || d.url === voiceUrl) {
       out.push({ kind: 'audio', voice: true, ...at, name, mime, size: d.size ?? m.voice?.size, duration: m.voice?.duration_milliseconds || 0, transcript: m.voice_transcript || '' });
       continue;
@@ -418,7 +420,7 @@ export async function serve(session, ref, req, res, { download = false } = {}) {
   if (p.k !== 'dm' && p.k !== 'briefcase') throw bad('That file is not one Beetle knows.');
   if (p.c && p.c !== (session.account.uuid || session.account.id)) throw new HttpError(403, 'not_yours', 'That file was sent by someone else.');
   const from = p.k === 'briefcase'
-    ? await briefcase.bytes(session, { id: p.i }, { range, download })
+    ? await latecomers.open(session, p, { uploads: uploadsOf, read: () => briefcase.bytes(session, { id: p.i }, { range, download }) })
     : await fromLink(session, linkNow(p.u), range);
   const type = mimeOf(p.n, from.headers.get('content-type') || p.m);
   const headers = safeHeaders({ ...p, m: p.m && p.m !== 'application/octet-stream' ? p.m : type }, download);
