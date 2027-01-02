@@ -657,7 +657,8 @@ In this order. What a person has to decide or sign is under [What only the compa
 4. The analytics’ default has India in it: `BEETLE_ASK_FIRST=EEA,GB,CH,IN`. Is the setting on the server, it has to say the same.
 
 5. **Nothing of somebody under 18 in an organization either:** its log and activity let go of them too (`also` in `trust-leave.js`, with `why: 'age'`).
-   The privacy page promises it, so it goes out with that.
+   The privacy page promises it, so it goes out with that. It is in since 2 January 2027 (`server/org-forget.js`), and `test/org-forget.test.js`
+   looks through every file for what is left.
 6. **Copies made by hand.** The privacy page says that copies of the server are gone after 7 days. The nightly ones go by themselves
    (`10-beetle` in the infrastructure repository). One that somebody makes before a push, as a way back, has people's records in it
    too: whoever made it deletes it within the 7 days.

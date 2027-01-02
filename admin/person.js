@@ -1,9 +1,9 @@
 // One person (or an organization, which has a Home just the same): how they are, and what can be done for them. It is
 // read from the top when somebody writes "my silicon doesn't answer": what is wrong first, then their silicons and AI
 // accounts, then the rest.
-import { accountCard, reportsAbout, standsBadge } from './account.js';
+import { accountCard, reportsAbout } from './account.js';
 import { changes, mayChange } from './change.js';
-import { ago, ask, badge, card, copier, dateOf, daysAgo, el, empty, face, facts, homeBadge, ic, live, many, meter, pairs, percent, size, span, until, when } from './ui.js';
+import { ago, ask, badge, card, copier, dateOf, daysAgo, el, empty, face, facts, homeBadge, ic, live, many, meter, pairs, percent, size, span, standsBadge, until, when } from './ui.js';
 import { STATE } from './numbers.js';
 import { creature, finding, lastHere, linkTo, siliconBadge, siliconsOf } from './rows.js';
 import { item } from './log.js';
@@ -14,7 +14,7 @@ const ACCOUNT = { connected: ['Connected', 'good'], limit: ['At its limit', 'bad
 const APPS = { dm: 'Silicon DM', ring: 'Silicon Ring', briefcase: 'Silicon Briefcase' };
 const memory = (v) => { const m = /^(\d+)([MG])$/.exec(v || ''); return m ? (m[2] === 'M' && m[1] >= 1024 ? `${Number((m[1] / 1024).toFixed(2))} GB` : `${m[1]} ${m[2]}B`) : v; };
 
-export function open(root, { at, called }) {
+export function open(root, { at, me, called }) {
   const id = at.rest;
   const top = el('a', { class: 'back', href: '#/people' }, ic('caret-left'), 'People');
   const body = el('div', {});
@@ -27,7 +27,7 @@ export function open(root, { at, called }) {
   } });
   const past = live(history_, { every: 60, rows: 1, get: ({ quiet, signal }) => ask('log', { home: id, limit: 5 }, { quiet, signal }), draw: (a) => (a.items.length
     ? [el('ul', { class: 'log small' }, a.items.map((e) => item(e, { short: true }))), a.more && el('a', { class: 'more', href: `#/log?home=${encodeURIComponent(id)}` }, 'All of it')]
-    : el('p', { class: 'dim pad' }, 'Nothing was changed for them here yet.')) });
+    : el('p', { class: 'dim pad' }, me.reads ? 'Nothing was changed for them here yet.' : 'No changes that you can see yet.')) });
   return { stop() { page.stop(); past.stop(); } };
 }
 
@@ -49,7 +49,7 @@ function wrong(a, done) {
   const { findings } = a;
   const serious = findings.filter((f) => f.level !== 'note').length;
   return card(serious ? 'What is wrong' : 'How it looks', { id: 'card-wrong', key: 'wrong' }, el('ul', { class: 'findings' },
-    !serious && !['paused', 'closed', 'leaving'].includes(a.trust.state) && el('li', { class: 'finding' }, el('span', { class: 'level good' }, ic('check-circle', { solid: true })), el('div', { class: 'finding-words' }, el('p', {}, 'Nothing looks wrong from here.'), el('p', { class: 'dim' }, a.silicons.some((s) => s.state === 'running') ? 'If a silicon still doesn’t do what it should, restarting it is safe: what it was told stays.' : 'They have no silicon that should be running.'))),
+    !serious && !a.trust.state && !a.silicons.some((s) => s.ruled) && el('li', { class: 'finding' }, el('span', { class: 'level good' }, ic('check-circle', { solid: true })), el('div', { class: 'finding-words' }, el('p', {}, 'Nothing looks wrong from here.'), el('p', { class: 'dim' }, a.silicons.some((s) => s.state === 'running') ? 'If a silicon still doesn’t do what it should, restarting it is safe: what it was told stays.' : 'They have no silicon that should be running.'))),
     findings.map((f) => finding(f, { home: a.person.id, done, limits: a.home.limits, full: true }))));
 }
 

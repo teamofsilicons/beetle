@@ -40,7 +40,7 @@ test('“my silicon doesn’t answer”: each reason is said in plain words, wor
   const dev = await person('dev2');
   assert.match(first(dev).text, /reached the limit/);
   assert.equal(Date.parse(first(dev).until) > Date.now() + 46 * 60e3, true);
-  assert.match(first(await person('ema')).text, /paused this Home 3 hours ago.*strangers/);
+  assert.match(first(await person('ema')).text, /paused this Home 3 hours ago.*filled the disk/);
   assert.match(first(await person('farid')).text, /No AI account is connected/);
   assert.match((await person('hana')).findings.map((f) => f.text).join(' '), /Silicon DM.*Cove is paused/s);
   const ana = await until('pebble and moss run', async () => { const x = await person('ana'); return x.silicons.every((s) => s.state === 'running') && x; });

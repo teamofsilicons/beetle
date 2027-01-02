@@ -40,6 +40,7 @@ import { inNote, orgTeaser } from './org-join.js';
 import { askPage } from './org-ask.js';
 import { oneHome } from './org-parts.js';
 import { makeBegin } from './start.js';     // the pages that fill the window: another account, the first choice, an organization to make or join
+import * as celebrate from './celebrate.js';
 import './glide.js';                         // the sliding hover of every list here (the chats, menus, pickers)
 import * as dock from './dock.js';           // the side window: what is opened inside Beetle, beside the chat
 import { forgetOpened } from './open/forget.js';
@@ -243,6 +244,7 @@ function onFeed(ev) {
         readMe();
         loadRail();
         tabhost.resync();
+        celebrate.ask();
         // Who is in the open chats, and what they are called, may have changed meanwhile too.
         for (const it of app.rail.items) if (it.key.startsWith('c:') && tabhost.has(it.key)) tellMembers(it.cid);
       } else if (railFailed) loadRail();                   // the read at the start failed: again, now the host answers
@@ -279,6 +281,7 @@ function onFeed(ev) {
     case 'invitations': touch('invitations'); app.rail.invitations = ev.items || []; scheduleSide(); saveSnap(); break;
     case 'elsewhere': app.rail.elsewhere = Number(ev.unread) || 0; scheduleSide(); saveSnap(); break;
     case 'home': checkHome(); break;
+    case 'today': celebrate.ask(); break;                  // what is celebrated changed
     case 'status': noteStatus(ev.handle, ev.status); break;
     case 'doing': noteDoing(ev.handle, ev.doing); break;
     case 'doings': noteDoings(ev.doings || {}); break;
@@ -1155,7 +1158,7 @@ async function putOut(gone, left, { everyone = false, said, alone = '' }) {
   // Drafts and messages not sent go too, as the list does. Being signed out (a session that ran out)
   // keeps them: the carbon did not choose to leave, and gets them back on signing in again.
   await Promise.all([...gone.map((id) => tabhost.forgetKept(id)), forgetOpened()]);
-  for (const id of gone) { dropSnap(id); for (const k of ['last', 'in']) { try { localStorage.removeItem(`beetle:${k}:${id}`); } catch { /* nothing kept */ } } }
+  for (const id of gone) { dropSnap(id); for (const k of ['last', 'in', 'today', 'opened']) { try { localStorage.removeItem(`beetle:${k}:${id}`); } catch { /* nothing kept */ } } }
   await accounts.load().catch(() => {});
   if (left?.next && !everyone) {
     await switchTo(left.next, '#/', { leaving: true });
@@ -1446,6 +1449,7 @@ function renderShell() {
     app.list, app.below, app.foot, sideGrip());
   root.replaceChildren(app.side, app.main);
   root.dataset.pane = narrow() && parseRoute().name === 'start' ? 'list' : 'main';   // until the first route says
+  celebrate.start(app.side, { narrow, redraw: scheduleSide, work: () => !!app.me?.org });
   renderSide();
 }
 // The search as a quick way to a chat: Enter opens the first row, and the list is whole again.
@@ -1640,7 +1644,7 @@ function renderList() {
   } else if (!kids.length) {
     kids.push(h('div', { class: 'side-none' }, all ? 'No chats yet' : requests ? 'No requests' : kinds.has('unread') ? 'Nothing unread' : 'No chats here'));
   }
-  draw(app.list, kids);
+  draw(app.list, [all && !q && celebrate.top(), ...kids].filter(Boolean));
   // Unread on Silicon DM, in chats that are not in Beetle: one quiet line under the list, always in
   // sight at its bottom however long the list is. Not while searching: the search finds those chats.
   const elsewhere = !q && all && app.rail.dm && app.rail.elsewhere > 0;
@@ -1952,7 +1956,7 @@ function welcomePage(box) {
   document.title = 'Beetle';
   const name = firstName(app.me.account.display_name || app.me.account.id.replace(/^c:/, ''));
   box.replaceChildren(h('div', { class: 'welcome' }, app.silicons.length && member()
-    ? h('div', { class: 'welcome-in' }, logo('big'), h('h1', {}, `Hello, ${name}`), h('div', { class: 'row' },
+    ? h('div', { class: 'welcome-in' }, celebrate.head(logo('big'), h('h1', {}, `Hello, ${name}`)), h('div', { class: 'row' },
       makes() ? h('button', { class: 'btn primary lg', type: 'button', onclick: () => go('#/new') }, icon('sparkle'), 'New silicon') : null,
       app.rail.dm ? h('button', { class: 'btn lg', type: 'button', onclick: () => newChat(false) }, 'New chat') : null))
     : firstThing()));
@@ -1962,7 +1966,7 @@ function firstThing() {
   const { org } = app.me;
   const chat = (words) => (app.rail.dm ? h('p', { class: 'welcome-or' }, 'or ', h('button', { class: 'link', type: 'button', 'data-key': 'first-chat', onclick: () => newChat(false) }, words)) : null);
   const main = (label, run, mark = null) => h('button', { class: 'btn primary lg', type: 'button', 'data-key': 'first', onclick: run }, mark ? icon(mark) : null, label);
-  const box = (...kids) => h('div', { class: 'welcome-in' }, org ? orgAvatar(org, 'xl') : logo('big'), ...kids);
+  const box = (...kids) => h('div', { class: 'welcome-in' }, celebrate.head(org ? orgAvatar(org, 'xl') : logo('big')), ...kids);
   if (!member()) return box(h('h1', {}, `Hello, ${firstName(app.me.account.display_name || app.me.account.id.replace(/^c:/, ''))}`), h('p', {}, guestNote()), app.rail.items.length ? null : h('p', {}, 'A silicon someone shares with you shows up here.'));
   if (org && makes()) {
     return box(h('h1', {}, `Make ${org.name}’s first silicon`), h('p', {}, WHAT_IS_IT), h('div', { class: 'row wrap' }, main('Make a silicon', () => go('#/new'), 'sparkle'),
@@ -2020,6 +2024,7 @@ function guestNote() {
 function parseRoute(hash = location.hash) {
   const p = hash.replace(/^#\/?/, '').split('/').filter(Boolean).map((x) => { try { return decodeURIComponent(x); } catch { return x; } });
   if (p[0] === 'new') return { name: 'new' };
+  if (p[0] === 'today') return { name: 'welcome' };        // what the beetle wears leads to its picture (celebrate.js)
   // Settings, and the addresses its pages had before it was one place.
   if (p[0] === 'settings') return { name: 'hub', section: isSection(p[1]) ? p[1] : '', at: p.slice(2).join('/') };
   if (p[0] === 'home') return { name: 'hub', section: 'home', at: p[1] || '', replace: '#/settings/home' };
@@ -2374,6 +2379,7 @@ async function boot(known = null) {
   if (!snap) { delete root.dataset.pane; root.replaceChildren(h('div', { class: 'signin' }, spinner(me.org ? `Opening ${me.org.name}…` : 'Opening Beetle…'))); }
   const homeRead = loadHome();
   const wasNoHome = noHome();
+  celebrate.know(me.account);
   const fresh = Promise.all([loadSilicons().catch(oops), loadRail()]);
   app.fresh = fresh.finally(() => { app.fresh = null; });
   if (!snap) await fresh;

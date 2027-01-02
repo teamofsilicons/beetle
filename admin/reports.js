@@ -1,5 +1,5 @@
 // What people reported, the most urgent first; what was decided, and who doesn't agree; and who leaves Beetle. What each
-// report says is on a page of its own (report.js).
+// report says is on a page of its own (report.js). Who may not read them (docs/admin.md) finds how many wait, and since when.
 import { ask as decide, changes, mayChange } from './change.js';
 import { ask, badge, button, chips, dateOf, el, empty, face, facts, ic, live, many, swap, until, walk, when } from './ui.js';
 import { linkTo } from './rows.js';
@@ -8,7 +8,8 @@ import { decision, reportRow } from './trust.js';
 const TABS = { '': 'Waiting', done: 'Settled', decisions: 'Decisions', leaving: 'Leaving' };
 const STEP = 50;
 
-export function open(root, { at }) {
+export function open(root, { at, me }) {
+  if (!me.reads) return numbers(root);
   const tab = Object.hasOwn(TABS, at.rest) ? at.rest : '';
   const want = { limit: STEP };
   const filters = el('div', {});
@@ -22,13 +23,29 @@ export function open(root, { at }) {
   return list;
 }
 
+// For who may not read them. The server sends this page nothing else either.
+function numbers(root) {
+  const body = el('div', {});
+  root.append(el('h1', {}, 'Reports'), body);
+  const line = (n, icon, text, more) => n > 0 && el('li', { class: 'thing' }, el('span', { class: 'thing-icon' }, ic(icon)), el('div', { class: 'thing-words' }, el('b', {}, text), facts(...more)));
+  return live(body, { every: 30, rows: 3, get: ({ quiet, signal }) => ask('reports', {}, { quiet, signal }), draw: ({ counts: c, told: list }) => {
+    const lines = [
+      line(c.safety.open, 'shield-warning', `${many(c.safety.open, 'report')} about a child’s safety`, ['For those with the right for it']),
+      line(c.open, 'flag', `${many(c.open, 'report waits', 'reports wait')}`, [c.oldest && ['The oldest came ', when(c.oldest)], c.late > 0 && el('strong', {}, `${c.late} late`)]),
+      line(c.objections, 'chat-circle-text', many(c.objections, 'person doesn’t agree with a decision', 'people don’t agree with a decision'), [c.objected && ['The first wrote ', when(c.objected)]]),
+      line(c.stuck, 'trash', many(c.stuck, 'account could not be deleted', 'accounts could not be deleted'), ['Beetle tries again each hour']),
+    ].filter(Boolean);
+    return [lines.length ? el('section', { class: 'panel' }, el('ul', { class: 'things first' }, lines)) : empty('check-circle', 'Nothing waits'),
+      el('p', { class: 'kept-back wide' }, ic('lock-simple'), 'Owners and admins read what is in them, and decide.'), told(list)];
+  } });
+}
+
 // Who hears of a new one, at any time of day.
 function told(list) {
   const names = list.filter((t) => t.devices).map((t) => t.name);
-  const not = list.filter((t) => !t.devices).map((t) => (t.id ? `Nothing reaches ${t.name}: they have no Beetle that notifies them.` : 'One who is named was never signed in to Beetle, so nothing reaches them.'));
-  const reached = names.length > 0;
-  return el('p', { class: `told ${reached ? '' : 'warn'}` }, ic(reached ? 'bell-ringing' : 'bell-slash'), el('span', {}, [
-    reached ? `${names.join(', ')} ${names.length === 1 ? 'hears' : 'hear'} of a new report on their devices, at any time of day.` : 'Nobody hears of a new report right now.',
+  const not = list.filter((t) => !t.devices).map((t) => `${t.name || 'Somebody who is named for it'} has to sign in to Beetle on a phone first.`);
+  return el('p', { class: `told ${names.length ? '' : 'warn'}` }, ic(names.length ? 'bell-ringing' : 'bell-slash'), el('span', {}, [
+    names.length ? `${names.join(', ')} ${names.length === 1 ? 'gets' : 'get'} a notice when a report comes in, at any time of day.` : 'Nobody gets a notice when a report comes in.',
     !list.length && 'Who should is set on the server: BEETLE_ADMIN_NOTICES.', ...new Set(not)].filter(Boolean).join(' ')));
 }
 
