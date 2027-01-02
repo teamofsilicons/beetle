@@ -1,6 +1,6 @@
 # Beetle for Windows
 
-Last updated: 2026-12-30
+Last updated: 2027-01-02
 
 A native Windows app: .NET 8 and WPF. Sign in with the browser, chat, make silicons, take calls, and let a
 silicon work on this PC when you allow it. Its one web view shows documents: Beetle's own viewer page, under a
@@ -10,8 +10,8 @@ native bar.
 | --- | --- |
 | `Beetle.Core` | Everything that is not Windows: Beetle's API, models, live events, drafts and the outbox, calls, the rules for jobs and permissions, terminal screens, and what a silicon's `standard` interface (`docs/standard-interface.md`) and widgets say. Plain `net8.0`. |
 | `Beetle.Core.Tests` | Its tests. They run on any computer. |
-| `Beetle.App` | The app (`Beetle.exe`). `Ui` has the look (Beetle's own menu is `BeetleMenu.cs`), `Talk` the chats, `Views` the pages, `Sys` what is asked of Windows. |
-| `Beetle.App.Tests` | What only Windows can prove: the limits a silicon's programs run in, terminals, other apps' windows, a silicon's panels as they are drawn, documents in their window, and video calls in theirs. |
+| `Beetle.App` | The app (`Beetle.exe`). `Ui` has the look (Beetle's own menu is `BeetleMenu.cs`, and `Float.cs` says where menus, pickers and tips go), `Talk` the chats, `Views` the pages, `Sys` what is asked of Windows. |
+| `Beetle.App.Tests` | What only Windows can prove: the limits a silicon's programs run in, terminals, other apps' windows, a silicon's panels as they are drawn, documents in their window, video calls in theirs, and that nothing that floats is cut off. |
 | `packaging` | The setup and its checksums (`pack.ps1`), and the proof on a build machine (`prove.ps1`; `update.ps1` for the setup, an update and taking Beetle off). |
 
 ## Build and test
@@ -44,8 +44,21 @@ on the loopback address, for that one page and its `state`, until the sign-in is
 lead there (`home`, `pc`, `silicon/…`) and how a setting is found by its words is in `Beetle.Core/SettingsAt.cs`, with tests
 that run anywhere. The parts are in `Views/SettingsParts.cs`, beside the pages that were there before: Home, This PC and a
 silicon's own. A new setting is a row with a `Mark("name", …)` and a line in `SettingsThings`, so that the search finds it.
-`Shell.Go("settings/<part>")` opens one, and so does `Beetle.exe --go settings/<part>`. The foot of the chat list
-(`Views/FootPanel.cs`) opens Settings where they were last, or where something waits.
+`Shell.Go("settings/<part>")` opens one, and so does `Beetle.exe --go settings/<part>`. So do Ctrl+comma, the button
+beside the plus over the chat list, and the menu at its foot.
+
+The foot of the chat list (`Views/FootPanel.cs`) is two buttons. Who you are opens a menu, upwards: the accounts on this PC with a tick at the
+one in use, Settings, Sign out, and over them what silicons ask about this PC. The accounts come from one list, `Views/AccountsHere.cs`, with
+one in it today: switching between several is done there. The rings beside it are your Home, and open it; a guest has none.
+
+## What floats
+
+A menu, a submenu, a picker, a tip: each goes through `Ui/Float.cs`, which gives it the side with room, moves it until all of it is on
+the screen, and makes it smaller when the screen is, so that what is in it scrolls. On Windows each is a window of its own and may leave
+Beetle's: its room is the screen without the taskbar. The sum is in `Beetle.Core/Placing.cs`, the same as the web's (`web/tab/float.js`).
+A new one is `Menu(…).Open(button)`, `row.WithMenu(() => …)` for the right button, or `Float.Open(popup, button, how)`; `PlacingTests` fails
+on one that opens by itself. What lies in the window (`Shell.Sheet`, its notes, `Above` for what is offered over the message box) is never
+larger than the window. `Beetle.App.Tests/FloatTests.cs` opens each kind from a very small window in every corner.
 
 ## Documents
 
@@ -72,7 +85,8 @@ what the page says of itself.
 `Beetle.Core/OnlyOne.cs`, and `Program` in `App.cs`. One Beetle runs at a time, and one click on its button always brings its window.
 
 - **A click while it runs** starts a second Beetle for a moment. That one says what it was opened with, and goes once it hears that the
-  window is up. While Beetle is ending it gets no answer: it waits for the other to be gone and then opens itself.
+  window is up. While Beetle is ending it gets no answer: it waits for the other to be gone and then opens itself. The first can be
+  reached from the moment `Listen` returns, which is before its window is up.
 - **Something at once.** A beetle stands in the middle of the screen from the click until the window is there, over the others but
   without taking the keyboard. Started with Windows (`--quiet`), Beetle shows nothing and waits in the taskbar.
 - **In front.** Windows lets a program take the front only right after a click. Where it doesn't, the window is put over the others all the same and its button flashes.
@@ -132,7 +146,8 @@ One place tells them of what is new: the one they used last. Beetle's server pic
 - **Whether they are here** is said every half minute, and at once when that changes: a hand moved something in the last ten minutes,
   and the PC is not locked, asleep, dark or somebody else's. What a silicon clicks or types is not a hand. Then Beetle says how loud to be.
 - **Quiet** means Windows' list of notifications only: nothing comes up and nothing sounds. What waits for a press on this very PC is said
-  aloud wherever they are, and calls always ring.
+  aloud wherever they are. Calls ring on this PC wherever they are, also where Silicon Ring's own app is installed, until they turn
+  **Ring on this PC** off. Beetle is told of that, so that a page in a browser beside it rings instead.
 - **A chat left open at an empty desk** stays unread, with one soft sound. The next touch reads it. So does one in a window that is not in front.
 - **A stranger's chat** that waits in Requests says nothing, and whoever wrote is not told that it was read.
 - **What was read anywhere** goes from Windows' list, also what an earlier run left there. After a break they are told once of what came in it.

@@ -155,7 +155,7 @@ fun CallPastSheet(card: CallCard, title: String, ring: ((Boolean) -> Unit)?, onD
     }
 
     val call = past?.call ?: card
-    Sheet(onDismiss) {
+    Sheet(onDismiss, own = true) {
         Text(call.text, style = Type.title, modifier = Modifier.padding(horizontal = 20.dp).padding(top = 8.dp).semantics { heading() })
         Text(CallPast.said(call), style = Type.small, modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp))
         val p = past

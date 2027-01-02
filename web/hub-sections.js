@@ -1,9 +1,13 @@
 // What stands in each section of Settings (hub.js), the same order and words as in Beetle's apps. A section is
 // either rows, drawn and searched from one list (`groups`), or a page of its own (`page`) whose single settings
 // are named for the search (`things`). Only what this browser can do is here; what takes an app says which.
-import { api, h, avatar, confirmBox, modal, oops, toast } from './ui.js';
+import { api, h, avatar, modal, oops, toast } from './ui.js';
 import * as prefs from './prefs.js';
+import { like } from './counted.js';
+import * as counting from './measure.js';
+import { onSwitch } from './whose.js';
 import * as notify from './notify.js';
+import * as loudness from './loudness.js';
 import * as here from './here.js';
 import * as phone from './phone.js';
 import * as devices from './devices.js';
@@ -11,22 +15,31 @@ import * as updates from './updates.js';
 import { notice } from './call-notice.js';
 import { homePage } from './home.js';
 import { defaultDnaPage } from './default-dna.js';
-import { note, toggle, pick, seg } from './hub-parts.js';
+import { every, note, toggle, pick, seg } from './hub-parts.js';
+import { ORG_SECTIONS } from './org-sections.js';
+import { hasPrivacy, privacyPage } from './privacy.js';
+import * as trustCard from './trust-card.js';
+import { dataPage } from './my-data.js';
+import { rulesPage } from './report.js';
+import { blockedPage } from './blocks.js';
+import * as celebrations from './celebrate-settings.js';
 import { readAll, asText, asJson, fileName, download } from './chat-save.js';
 
 const enc = encodeURIComponent;
 const mac = /Mac|iP(hone|ad|od)/.test(globalThis.navigator?.userAgent || '');
 const CMD = mac ? '⌘' : 'Ctrl';
-const pref = (id, more) => ({ id, prefs: [id], ...more, end: () => toggle(prefs.get(id), (on) => prefs.set({ [id]: on }), { label: more.title, key: id }) });
+const pref = (id, more) => ({ id, prefs: [id], ...more, end: () => toggle(prefs.get(id), (on) => like({ [id]: on }), { label: more.title, key: id }) });
 
-export const GROUPS = [['', ''], ['silicons', 'Silicons'], ['device', 'This computer'], ['account', 'Account']];
+// The group of an organization has its name.
+export const groupsFor = (ctx) => [['', ''], ['org', ctx.me.org?.name || ''], ['silicons', 'Silicons'], ['device', 'This computer'], ['account', 'Account']];
 
 // ---------- General ----------
 
-function general() {
+function general(ctx, t) {
   return [
     ['Look', [
-      { id: 'text', title: 'Text size', about: 'Of the words in your chats.', words: 'font bigger smaller zoom letters appearance', prefs: ['text'], end: () => seg(prefs.SIZES, prefs.get('text'), (v) => prefs.set({ text: v }), { label: 'Text size' }) },
+      { id: 'text', title: 'Text size', about: 'Of the words in your chats.', words: 'font bigger smaller zoom letters appearance', prefs: ['text'], end: () => seg(prefs.SIZES, prefs.get('text'), (v) => like({ text: v }), { label: 'Text size' }) },
+      ...celebrations.rows(t),
     ]],
     ['Writing', [
       pref('enter', { title: 'Return sends', about: prefs.get('enter') ? 'Shift Return starts a new line.' : `Return starts a new line. ${CMD} Return sends.`, words: 'enter key send new line composer keyboard' }),
@@ -41,10 +54,11 @@ function general() {
 
 let system = 'none';                                        // whether the browser says when they are at the computer
 async function turn(on) {
-  if (!on) { notify.turnOff(); here.changed(); return true; }
+  if (!on) { notify.turnOff(); counting.setting('notifications', 'off'); here.changed(); return true; }
   const got = await notify.turnOn();
   here.changed();
-  if (got === 'blocked') toast('This browser is blocking notifications from Beetle. Allow them in its site settings.', 'bad');
+  if (got === 'on') counting.setting('notifications', 'on');
+  if (got === 'blocked') toast('Your browser doesn’t let us notify you. You can change that in its settings for this site.', 'bad');
   return got === 'on';
 }
 async function phoneHears(when) {
@@ -54,21 +68,23 @@ let chatsFor = '';                                          // the chats looked 
 function notifications(ctx, t) {
   const quiet = phone.state()?.attention?.phone !== 'always';
   const still = prefs.get('still');
-  const time = (key, name) => h('input', { class: 'input hub-time', type: 'time', value: prefs.get(key), 'aria-label': name, 'data-key': key, onchange: (e) => { if (prefs.minutes(e.target.value) != null) prefs.set({ [key]: e.target.value }); } });
+  const time = (key, name) => h('input', { class: 'input hub-time', type: 'time', value: prefs.get(key), 'aria-label': name, 'data-key': key, onchange: (e) => { if (prefs.minutes(e.target.value) != null) like({ [key]: e.target.value }); } });
   const supported = notify.supported();
   const chats = ctx.items().filter((it) => !it.stage || it.stage === 'deployed');
   const q = chatsFor.trim().toLowerCase();
   const shown = q ? chats.filter((it) => `${it.title} ${it.id || ''}`.toLowerCase().includes(q)) : chats;
   const off = chats.filter((it) => it.muted).length;
+  const both = loudness.has(ctx);                           // the account has quiet hours of its own then: those of this browser only go on where they are used
   return [
+    ...loudness.groups(ctx, t),
     ['In this browser', [
-      supported ? { id: 'notify', title: 'Notifications', about: globalThis.Notification?.permission === 'denied' ? 'This browser is blocking them. Allow notifications for this page in its site settings.' : 'For messages and calls that come while you’re elsewhere.', words: 'alerts banners push',
+      supported ? { id: 'notify', title: 'Notifications', about: globalThis.Notification?.permission === 'denied' ? 'Your browser doesn’t let us notify you. You can change that in its settings for this site.' : 'So you don’t miss a message or a call while you’re elsewhere.', words: 'alerts banners push',
         end: () => toggle(notify.isOn(), async (on) => { const ok = await turn(on); t.redraw(); return ok; }, { label: 'Notifications', key: 'notify' }) }
         : { id: 'notify', title: 'Notifications', about: 'This browser can’t show them. Beetle’s app can.', words: 'alerts', href: '#/settings/updates' },
       supported ? pref('words', { title: 'Show what they say', about: 'Off: only who wrote.', words: 'preview message text privacy' }) : null,
       pref('sound', { title: 'Sound', about: 'When a message comes in.', words: 'noise ping mute silent' }),
-      pref('still', { title: 'Quiet hours', about: 'Messages come without a sound or a notification. Calls, and questions that wait for you, still do.', words: 'do not disturb night sleep schedule focus dnd' }),
-      still ? { id: 'stillFrom', prefs: ['stillFrom', 'stillTo'], title: 'From and to', words: 'quiet hours time', end: () => h('span', { class: 'hub-times' }, time('stillFrom', 'From'), 'to', time('stillTo', 'To')) } : null,
+      both && !still ? null : pref('still', { title: both ? 'Quiet hours in this browser' : 'Quiet hours', about: 'Messages come without a sound or a notification. Calls, and questions that wait for you, still do.', words: 'do not disturb night sleep schedule focus dnd' }),
+      still ? { id: 'stillFrom', prefs: ['stillFrom', 'stillTo'], below: true, title: 'From and to', words: 'quiet hours time', end: () => h('span', { class: 'hub-times' }, time('stillFrom', 'From'), 'to', time('stillTo', 'To')) } : null,
     ]],
     phone.installed() ? ['Your phone', [
       { id: 'phone', title: 'Keep my phone quiet while I’m at a computer', about: 'What you haven’t read reaches it when you leave.', words: 'quiet phone notify mobile', end: () => toggle(quiet, async (on) => { const ok = await phoneHears(on ? 'waits' : 'always'); t.redraw(); return ok; }, { label: 'Keep my phone quiet while I’m at a computer', key: 'phone' }) },
@@ -95,11 +111,11 @@ function calls(ctx, t) {
   try { camera = localStorage.getItem(CAMERA) || ''; } catch { /* private window */ }
   return [
     ['In this browser', [
-      pref('rings', { title: 'Ring in this browser', about: 'Off: a call only shows, and rings on your other devices.', words: 'ringtone sound incoming call' }),
+      pref('rings', { title: 'Ring in this browser', about: 'Calls ring here while Beetle is open. Turned off, a call only shows in Beetle, without a sound.', words: 'ringtone sound incoming call' }),
       cameras.length > 1 ? { id: 'camera', title: 'Camera', about: 'The one a video call starts with.', words: 'video webcam', end: () => pick([['', 'The browser’s choice'], ...cameras.map((d) => [d.deviceId, d.label])], cameras.some((d) => d.deviceId === camera) ? camera : '', (v) => { try { if (v) localStorage.setItem(CAMERA, v); else localStorage.removeItem(CAMERA); } catch { /* private window */ } }, { label: 'Camera', key: 'camera' }) } : null,
     ]],
     ['Recording', [
-      { id: 'recording', title: 'Calls are recorded and transcribed', about: notice.agreed() ? 'You said yes to this, and to silicons seeing your video while your camera is on.' : 'Beetle tells you all of it before your first call, and asks.', words: 'consent privacy video transcript deepgram',
+      { id: 'recording', title: 'Calls are recorded and written down', about: notice.agreed() ? 'You said yes to this, and to silicons seeing your camera or your screen while you share them.' : 'Beetle tells you all of it before your first call, and asks.', words: 'consent privacy video transcript transcribed deepgram',
         end: notice.agreed() ? () => h('button', { class: 'btn sm', type: 'button', 'data-key': 'recording', onclick: () => { notice.again(); toast('Beetle asks again before your next call.'); t.redraw(); } }, 'Ask me again') : null },
     ]],
   ];
@@ -146,6 +162,7 @@ function saveDialog(ctx) {
       const all = await readAll(it, { get: api, so: (n) => { line.textContent = `${n.toLocaleString()} messages…`; }, still: () => open }).catch((e) => { line.textContent = ''; throw e; });
       if (!all) return false;
       if (!all.length) { line.textContent = 'Nothing was written there yet.'; return false; }
+      counting.feature('save_chat');
       if (as === 'json') download(fileName(it.title, 'json'), asJson(all, said), 'application/json');
       else download(fileName(it.title, 'txt'), asText(all, said), 'text/plain;charset=utf-8');
       toast(`${it.title} is saved.`, 'good');
@@ -161,20 +178,13 @@ const ready = (s) => !s.stage || s.stage === 'deployed';
 const mine = (ctx) => ctx.silicons.filter((s) => s.role !== 'guest');
 const runs = (s) => ['running', 'starting'].includes(s.status?.state);
 const PARTS = [['general', 'General', 'name photo about pause start remove'], ['models', 'Models', 'claude gpt thinking speed mind'], ['apps', 'Apps', 'installed tools'], ['dna', 'Prompts and DNA', 'instructions genes system prompt'], ['info', 'Info', 'id path version'], ['logs', 'Logs', 'errors activity']];
-async function every(ctx, t, action, list) {
-  if (action === 'pause' && !await confirmBox({ title: 'Pause all your silicons?', text: 'They stop answering until you start them again. Nothing is lost.', action: 'Pause all' })) return;
-  const all = await Promise.allSettled(list.map((s) => api(`/api/silicons/${enc(s.handle)}/action`, { method: 'POST', body: { action } }).then((v) => ctx.patch(v))));
-  const bad = all.find((r) => r.status === 'rejected');
-  if (bad) oops(bad.reason);
-  t.redraw();
-}
 function silicons(ctx, t) {
   const all = mine(ctx);
   const up = all.filter((s) => ready(s) && runs(s));
   const down = all.filter((s) => ready(s) && !runs(s));
   const shared = ctx.silicons.filter((s) => s.role === 'guest' && ready(s));
   const say = (s) => (!ready(s) ? 'Not finished. Press to go on.' : [STATE[s.status?.state] || 'Stopped', s.description].filter(Boolean).join(' · '));
-  const btn = (text, action, list) => (list.length > 1 ? h('button', { class: 'btn sm ghost', type: 'button', 'data-key': action, onclick: () => every(ctx, t, action, list) }, text) : null);
+  const btn = (text, action, list) => (list.length > 1 ? h('button', { class: 'btn sm ghost', type: 'button', 'data-key': action, onclick: () => every(ctx, action, list, t.redraw) }, text) : null);
   return [
     ['Yours', all.map((s) => ({ id: s.handle, lead: avatar(s), title: s.displayName, about: say(s), run: () => ctx.go(ready(s) ? `#/s/${s.handle}/settings` : `#/s/${s.handle}`) })),
       { end: h('span', { class: 'hub-acts' }, btn('Start all', 'resume', down), btn('Pause all', 'pause', up)), empty: note(ctx.me.member ? 'You have none yet.' : 'Making silicons here is for this Beetle’s members.') }],
@@ -185,7 +195,7 @@ function silicons(ctx, t) {
     shared.length ? ['Shared with you', shared.map((s) => ({ id: s.handle, lead: avatar(s), title: s.displayName, about: s.description || s.id, run: () => ctx.go(`#/s/${s.handle}`) }))] : null,
   ].filter(Boolean);
 }
-const partsOf = (ctx) => mine(ctx).filter(ready).flatMap((s) => PARTS.map(([id, name, words]) => ({ id: `${s.handle}-${id}`, title: `${s.displayName}: ${name}`, words: `${words} ${s.handle}`, where: 'Your silicons', go: `#/s/${s.handle}/settings/${id}` })));
+const partsOf = (ctx) => mine(ctx).filter(ready).flatMap((s) => PARTS.map(([id, name, words]) => ({ id: `${s.handle}-${id}`, title: `${s.displayName}: ${name}`, words: `${words} ${s.handle}`, where: ctx.me.org ? 'Silicons' : 'Your silicons', go: `#/s/${s.handle}/settings/${id}` })));
 
 // ---------- Widgets ----------
 
@@ -199,6 +209,7 @@ function widgets() {
 // ---------- Account ----------
 
 let access = null;
+onSwitch(() => { access = null; used = null; chatsFor = ''; });
 async function readAccess(t) { try { access = (await api('/api/access')); } catch { access = null; } t.redraw(); }
 const ACCESS = { allowed: ['Connected', 'good'], not_asked: ['Not asked yet', 'info'], denied: ['You said no', ''], unavailable: ['Doesn’t answer now', 'warn'] };
 const APP_ICON = { briefcase: 'briefcase', write: 'note-pencil', calc: 'table', ring: 'phone', dm: 'chat-circle', present: 'presentation' };
@@ -234,18 +245,19 @@ function help() {
 
 const looksAt = (ctx, t) => { ctx.onLeave(phone.onChange(t.redraw)); if (!phone.state()) phone.load(); };
 export const SECTIONS = [
-  { id: 'general', group: '', label: 'General', icon: 'sliders-horizontal', words: 'look writing keyboard', groups: general },
-  { id: 'notifications', group: '', label: 'Notifications', icon: 'bell', words: 'alerts sounds mute quiet', groups: notifications, open: (ctx, t) => { looksAt(ctx, t); here.systemState().then((s) => { system = s; if (s === 'ask') t.redraw(); }); } },
+  { id: 'general', group: '', label: 'General', icon: 'sliders-horizontal', words: 'look writing keyboard celebrations', groups: general, open: (ctx, t) => celebrations.load(t) },
+  { id: 'notifications', group: '', label: 'Notifications', icon: 'bell', words: 'alerts sounds mute quiet', groups: notifications, open: (ctx, t) => { looksAt(ctx, t); loudness.open(ctx, t); here.systemState().then((s) => { system = s; if (s === 'ask') t.redraw(); }); } },
   { id: 'calls', group: '', label: 'Calls', icon: 'phone', words: 'ring video camera recording', groups: calls, open: (ctx, t) => lookForCameras(t) },
   { id: 'storage', group: '', label: 'Storage', icon: 'hard-drives', words: 'space files export save', groups: storage, open: (ctx, t) => measure(t) },
-  { id: 'home', group: 'silicons', label: 'Home', icon: 'house-simple', words: 'ai accounts usage limits claude chatgpt models', has: (ctx) => ctx.me.member, whole: true, page: (ctx, box) => homePage(ctx, box),
+  { id: 'home', group: 'silicons', label: 'Home', icon: 'house-simple', words: 'ai accounts usage limits claude chatgpt models', has: (ctx) => ctx.me.can?.home ?? ctx.me.member, under: (ctx) => (ctx.me.can?.settings ? 'org-home' : ''), whole: true, page: (ctx, box) => homePage(ctx, box),
     things: (ctx) => [
       { id: 'accounts', title: 'AI accounts', about: 'What your silicons think with, and what is left of each.', words: 'claude chatgpt openai anthropic connect sign in subscription api key', go: '#/settings/home' },
       { id: 'usage', title: 'Usage', about: 'What is left of each account, and the last 24 hours.', words: 'limits quota tokens requests left reset', go: '#/settings/home' },
       { id: 'models', title: 'Which model does what', about: 'For each kind of work, the models your Home tries, in order.', words: 'routing board advanced opus gpt lanes' },
       ...(ctx.home?.connected || []).map((a) => ({ id: a.id, title: a.name, about: a.plan || '', words: `${a.provider} account limits usage`, go: '#/settings/home' })),
     ] },
-  { id: 'silicons', group: 'silicons', label: 'Your silicons', icon: 'sparkle', words: 'agents ais', groups: silicons, things: partsOf,
+  ...ORG_SECTIONS.map((s) => (s.id === 'org-silicons' ? { ...s, things: partsOf } : s)),
+  { id: 'silicons', group: 'silicons', label: 'Your silicons', icon: 'sparkle', words: 'agents ais', has: (ctx) => !ctx.me.org, groups: silicons, things: partsOf,
     pages: { 'default-dna': { label: 'Default DNA', when: (ctx) => ctx.me.owner, page: defaultDnaPage } } },
   { id: 'widgets', group: 'silicons', label: 'Widgets', icon: 'squares-four', words: 'desktop home screen', groups: widgets, open: looksAt },
   { id: 'computer', group: 'device', label: 'Computer use', icon: 'laptop', words: 'permissions rules terminals commands screen files control mac pc', count: () => devices.waiting(), page: (ctx, box, t) => ctx.onLeave(devices.mount(box, { only: 'computers', at: t.at, titled: t.titled })),
@@ -255,6 +267,14 @@ export const SECTIONS = [
       ...(phone.state()?.devices || []).filter((d) => d.computer).map((d) => ({ id: d.id, title: `What silicons may do on ${d.name}`, words: 'permissions allow deny terminal files screen control clipboard apps' })),
     ] },
   { id: 'account', group: 'account', label: 'Account', icon: 'user-circle', words: 'profile sign out name photo', groups: account, open: (ctx, t) => readAccess(t) },
+  { id: 'privacy', group: 'account', label: 'Privacy', icon: 'lock-simple', words: 'what admins see about me activity share how i use beetle counting statistics copy delete', has: hasPrivacy, page: privacyPage },
+  { id: 'blocked', group: 'account', label: 'Blocked', icon: 'prohibit', words: 'block unblock people silicons stop messages calls', page: blockedPage },
+  { id: 'your-data', group: 'account', label: 'Your data', icon: 'database', words: 'copy export download my data gdpr birthday delete my account leave close', page: (ctx, box, t) => dataPage(box, { still: t.still, left: () => ctx.standing() }),
+    things: () => [
+      { id: 'copy', title: 'A copy of what’s yours', about: 'Your chats, calls, silicons and settings, as a file.', words: 'export download backup data' },
+      { id: 'leave', title: 'Delete my Beetle account', words: 'remove close leave erase' },
+    ] },
+  { id: 'rules', group: 'account', label: 'Rules and reports', icon: 'shield-check', words: 'terms report abuse safety privacy policy contact decision object appeal', count: () => trustCard.news(), page: rulesPage },
   { id: 'devices', group: 'account', label: 'Devices', icon: 'devices', words: 'phone tablet computer', page: (ctx, box, t) => ctx.onLeave(devices.mount(box, { at: t.at, titled: t.titled })),
     things: () => [
       { id: 'every', title: 'All devices at once', about: 'Who may use a part on every device.', words: 'permissions location calendar contacts photos everyone' },
@@ -264,6 +284,9 @@ export const SECTIONS = [
   { id: 'help', group: 'account', label: 'Help', icon: 'question', words: 'guide docs support', groups: help },
 ];
 export const sectionsFor = (ctx) => SECTIONS.filter((s) => s.has?.(ctx) ?? true);
+// Its address, and where the silicons stand that a silicon's own settings are a part of.
+export const addressOf = (s) => s.go || `#/settings/${s.id}`;
+export const siliconsAt = (ctx) => sectionsFor(ctx).find((s) => s.id === (ctx.me.org ? 'org-silicons' : 'silicons'));
 
 // The single settings of a section, as the search needs them: { id, title, about, words }.
 export function thingsOf(s, ctx) {

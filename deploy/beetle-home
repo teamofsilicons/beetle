@@ -5,7 +5,8 @@ Beetle runs as an ordinary user and may run exactly this file as root (one sudoe
 only ever:
   - makes a Home's Linux user (bh-...), its folder, its systemd slice and its network namespace;
   - starts a process as that user, always inside the sandbox below, never outside it;
-  - stops those processes, and hands folders to a Home user (or all of them back to Beetle).
+  - stops those processes, and hands folders to a Home user (or all of them back to Beetle);
+  - removes a Home whose person's account is being deleted, once the time to change their mind is over.
 
 Every unit gets the same sandbox: Beetle can't ask for less. Nothing secret is ever put on a command
 line or in a unit's properties (`systemctl show` is readable by anyone on the host); secrets go over
@@ -13,13 +14,21 @@ the unit's stdin.
 
 Usage, as Beetle's user, through `sudo -n`:
   beetle-home setup                        network table and the Homes' parent slice (at boot)
-  beetle-home ensure USER HOME             the user, /var/lib/beetle/homes/HOME, its slice and network
+  beetle-home ensure USER HOME [MEMORY CPU]
+                                           the user, /var/lib/beetle/homes/HOME, its slice and network. An
+                                           organization's Home (o_…) may be given limits of its own, like 2G 150%,
+                                           held to root's ceilings below
   beetle-home run USER HOME KIND NAME [--cwd DIR] [-e NAME=VALUE]... -- ARGV...
                                            KIND: agent (NAME is "agent") or silicon (NAME is its handle)
   beetle-home stop USER HOME KIND NAME     stops that unit
+  beetle-home limit USER HOME MEMORY CPU   what that Home may use: a size in megabytes (512M) and a share of one
+                                           core (50%), or "usual" for what `ensure` gave it; never more than root's
+                                           ceilings below
   beetle-home reset                        stops every Home unit (Beetle starting)
   beetle-home adopt USER HOME DIR          hands DATA/silicons/<handle>, a folder from before Homes, to USER
   beetle-home trash USER HOME DIR NAME     moves one of USER's silicon folders to DATA/trash/NAME
+  beetle-home remove USER HOME UUID        that Home's folder, network and user go for good: only a person's Home,
+                                           and only when DATA/trust/leaving/UUID.json says that its day has come
   beetle-home release-all                  hands every Home folder back to Beetle's user (rollback)
   beetle-home status                       the Homes and their units, as JSON
   beetle-home shot                         a browser for one picture of an interface, driven over this
@@ -27,7 +36,7 @@ Usage, as Beetle's user, through `sudo -n`:
 
 Settings: /etc/beetle/home.conf (root-owned, NAME=value lines); the defaults are below.
 """
-import ipaddress, json, os, pwd, grp, re, shutil, stat, subprocess, sys
+import datetime, hashlib, ipaddress, json, os, pwd, grp, re, shutil, stat, subprocess, sys
 
 CONF_FILE = "/etc/beetle/home.conf"
 DEFAULTS = {
@@ -54,6 +63,9 @@ DEFAULTS = {
     "HOME_MEMORY_MAX": "1280M",
     "HOME_CPU": "100%",
     "HOME_TASKS": "768",
+    # The most one Home can be given by `limit`. Empty: HOME_MEMORY_MAX and HOME_CPU, so it can only be given less.
+    "HOME_MEMORY_CEILING": "",
+    "HOME_CPU_CEILING": "",
     # Connections each Home may have open through the host at once. The host's connection tracking
     # table is shared: without this, one Home could fill it and cut everyone off, Beetle's visitors too.
     "HOME_CONNECTIONS": "2048",
@@ -61,11 +73,13 @@ DEFAULTS = {
 
 USER_RE = re.compile(r"^bh-[a-z0-9][a-z0-9-]{0,27}\Z")
 HOME_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,79}\Z")
-HANDLE_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{1,28}[a-z0-9]\Z")
-TRASH_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,40}-[0-9]{1,16}\Z")
+# A silicon's handle; an organization's has the organization after one dot (pebble.acme).
+HANDLE_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{1,28}[a-z0-9](\.[a-z0-9_-]{3,30})?\Z")
+TRASH_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,40}(\.[a-z0-9_-]{3,30})?-[0-9]{1,16}\Z")
 ENV_NAME_RE = re.compile(r"^[A-Z_][A-Z0-9_]{0,63}\Z")
-UNIT_RE = re.compile(r"^beetle-(home|si)-[0-9]{1,6}(-[a-z0-9_-]{1,30})?\.service\Z")
+UNIT_RE = re.compile(r"^beetle-(home|si)-[0-9]{1,6}(-[a-z0-9_-]{1,30}(\.[a-z0-9_-]{3,30})?)?\.service\Z")
 SIZE_RE = re.compile(r"^([0-9]{1,12}[KMGT]?|infinity|[0-9]{1,3}%)\Z")
+CPU_RE = re.compile(r"^[1-9][0-9]{0,3}%\Z")
 # Where no Home may send anything, nor take anything from: the host, the other Homes, the cloud's
 # metadata service, every private and special range. The internet is everything else.
 PRIVATE = ["0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12",
@@ -95,6 +109,10 @@ def conf():
     for k in ("HOMES_MEMORY_MAX", "HOMES_CPU", "HOMES_TASKS", "HOME_MEMORY_HIGH", "HOME_MEMORY_MAX", "HOME_CPU", "HOME_TASKS"):
         if not SIZE_RE.match(c[k]):
             raise Refused(f"{k}={c[k]} is not a size, a count or a percentage")
+    for k, usual in (("HOME_MEMORY_CEILING", "HOME_MEMORY_MAX"), ("HOME_CPU_CEILING", "HOME_CPU")):
+        c[k] = c[k] or c[usual]
+        if not SIZE_RE.match(c[k]):
+            raise Refused(f"{k}={c[k]} is not a size or a percentage")
     if not re.fullmatch(r"[1-9][0-9]{0,6}", c["HOME_CONNECTIONS"]):
         raise Refused(f"HOME_CONNECTIONS={c['HOME_CONNECTIONS']} is not a count")
     for k in ("DATA", "APP", "RESOLV"):
@@ -488,7 +506,11 @@ def slice_of(uid):
     return f"beetle-homes-{uid}.slice"
 
 
-def ensure(user, home):
+def ensure(user, home, memory=None, cpu=None):
+    if memory is not None:
+        if not home.startswith("o_"):
+            raise Refused("only an organization's Home has limits of its own")
+        memory, cpu, held = own_limits(memory, cpu)
     pw = home_user(user, home, create=True)
     homes = os.path.join(C["DATA"], "homes")
     bu = beetle_uid()
@@ -522,10 +544,55 @@ def ensure(user, home):
     else:
         raise Refused(f"{path} belongs to someone else")
     sh("systemctl", "set-property", "--runtime", slice_of(pw.pw_uid),
-       f"MemoryHigh={C['HOME_MEMORY_HIGH']}", f"MemoryMax={C['HOME_MEMORY_MAX']}",
-       f"CPUQuota={C['HOME_CPU']}", f"TasksMax={C['HOME_TASKS']}")
+       f"MemoryHigh={C['HOME_MEMORY_HIGH']}", f"MemoryMax={memory or C['HOME_MEMORY_MAX']}",
+       f"CPUQuota={cpu or C['HOME_CPU']}", f"TasksMax={C['HOME_TASKS']}")
     ensure_net(pw.pw_uid)
-    return {"user": user, "uid": pw.pw_uid, "home": path, "kept": kept}
+    return {"user": user, "uid": pw.pw_uid, "home": path, "kept": kept, **({"held": held} if memory is not None and held else {})}
+
+
+def own_limits(memory, cpu):
+    """An organization's own limits, never above root's ceilings: one that asks for more gets the ceiling, so its Home
+    still starts, and says so."""
+    if not (re.fullmatch(r"[1-9][0-9]{0,11}[KMGT]?", memory) and CPU_RE.match(cpu)):
+        raise Refused("limits are a size like 2G, and a part of a processor like 150%")
+    held = []
+    given = {"memory": memory, "cpu": cpu}
+    for name, top in (("memory", C["HOME_MEMORY_CEILING"]), ("cpu", C["HOME_CPU_CEILING"])):
+        most = amount(top)
+        if most is not None and amount(given[name]) > most:
+            held.append(f"{name} {given[name]}, held to {top}")
+            given[name] = top
+    return given["memory"], given["cpu"], held
+
+
+def amount(text):
+    """A size in bytes, or a percentage as its number; None for no limit at all."""
+    if text == "infinity":
+        return None
+    if text.endswith("%"):
+        return int(text[:-1])
+    return int(text.rstrip("KMGT")) * 1024 ** " KMGT".index(text[-1] if text[-1] in "KMGT" else " ")
+
+
+def limit(user, home, memory, cpu):
+    """What one Home may use, for as long as the host runs (Beetle sets it again after each `ensure`). Its own slice
+    only, inside the slice of all Homes, and never above root's ceilings."""
+    pw = home_user(user, home)
+    chosen = {}
+    for name, given, top, form, least in (
+            ("MemoryMax", memory, C["HOME_MEMORY_CEILING"], r"[1-9][0-9]{1,5}M", 256 * 1024 ** 2),
+            ("CPUQuota", cpu, C["HOME_CPU_CEILING"], r"[1-9][0-9]{1,3}%", 10)):
+        if given == "usual":
+            continue
+        if not re.fullmatch(form, given):
+            raise Refused(f"{given} is not a limit")
+        most = amount(top)
+        if amount(given) < least or (most is not None and amount(given) > most):
+            raise Refused(f"{given} is out of bounds: {top} at most")
+        chosen[name] = given
+    if chosen:
+        sh("systemctl", "set-property", "--runtime", slice_of(pw.pw_uid), *(f"{k}={v}" for k, v in chosen.items()))
+    return {"user": user, **chosen}
 
 
 # ---------- units ----------
@@ -781,6 +848,106 @@ def trash(args):
     return {"trashed": d, "into": os.path.join(trash_dir, name)}
 
 
+UUID_RE = re.compile(r"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\Z")
+
+
+def note_of(*parts):
+    """One of Beetle's small JSON files below DATA, read without following a link; None when it isn't there."""
+    try:
+        d = open_dir(os.path.join(C["DATA"], *parts[:-1]))
+    except FileNotFoundError:
+        return None
+    try:
+        fd = os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=d)
+    except FileNotFoundError:
+        return None
+    finally:
+        os.close(d)
+    with os.fdopen(fd, "rb") as f:
+        st = os.fstat(f.fileno())
+        if not stat.S_ISREG(st.st_mode) or st.st_uid != beetle_uid() or st.st_size > 1 << 20:
+            raise Refused(f"{parts[-1]} is not a file of Beetle's")
+        try:
+            return json.load(f)
+        except ValueError:
+            raise Refused(f"{parts[-1]} can't be read")
+
+
+def time_of(text):
+    try:
+        return datetime.datetime.fromisoformat(str(text).replace("Z", "+00:00"))
+    except ValueError:
+        raise Refused("that is not a day")
+
+
+def is_over(home, uuid):
+    """Refuses unless Beetle wrote down that the person whose Home this is leaves, that the day has come, that it has
+    begun to delete, and that nobody asked us to keep what is theirs (server/trust-leave.js)."""
+    if not UUID_RE.match(uuid):
+        raise Refused("that is not an account")
+    now = datetime.datetime.now(datetime.timezone.utc)
+    note = note_of("trust", "leaving", f"{uuid}.json")
+    if not isinstance(note, dict) or note.get("uuid") != uuid:
+        raise Refused("nobody asked for this account to be deleted")
+    who = str(note.get("id"))
+    if home not in ([f"c_{who[2:]}"] if re.fullmatch(r"c:[A-Za-z0-9_.-]{1,78}", who) else []) + [f"x_{hashlib.sha256(who.encode()).hexdigest()[:40]}"]:
+        raise Refused("this is not the Home of that account")
+    if note.get("going") is not True or time_of(note.get("on")) > now:
+        raise Refused("the time to change their mind is not over")
+    held = (note_of("trust", "holds.json") or {}).get(uuid)
+    if held and not (held.get("until") and time_of(held["until"]) <= now):
+        raise Refused("what this account has must be kept for now")
+
+
+def erase(parent, name, uids):
+    """One folder in `parent` and all it holds, never following a link. Gone already is fine."""
+    try:
+        fd = open_dir(parent)
+    except FileNotFoundError:
+        return False
+    try:
+        try:
+            st = os.stat(name, dir_fd=fd, follow_symlinks=False)
+        except FileNotFoundError:
+            return False
+        if not stat.S_ISDIR(st.st_mode) or st.st_uid not in uids:
+            raise Refused(f"{name} is not a folder of this Home's")
+        # rm goes down without following links, however deep the tree, from the folder that is open here.
+        subprocess.run(["rm", "-rf", "--one-file-system", "--", name] if sys.platform == "linux" else ["rm", "-rf", "--", name], preexec_fn=lambda: os.fchdir(fd), capture_output=True)
+        try:
+            os.stat(name, dir_fd=fd, follow_symlinks=False)
+        except FileNotFoundError:
+            return True
+        raise Refused(f"{name} is not all gone")
+    finally:
+        os.close(fd)
+
+
+def remove(args):
+    if len(args) != 3:
+        raise Refused("remove USER HOME UUID")
+    user, home, uuid = args
+    if not home.startswith(("c_", "x_")):
+        raise Refused("only a person's Home can be removed")
+    pw = home_user(user, home)
+    is_over(home, uuid)
+    uid = pw.pw_uid
+    units = [u for u in our_units() if re.match(rf"^beetle-(home|si)-{uid}(-|\.)", u)]
+    if units:
+        sh("systemctl", "stop", *units, check=False)
+        sh("systemctl", "reset-failed", *units, check=False)
+    sh("systemctl", "stop", slice_of(uid), check=False)
+    sh("pkill", "-KILL", "-u", str(uid), check=False)
+    gone = erase(os.path.dirname(home_dir(home)), home, (uid, beetle_uid()))
+    erase(C["TMP"], str(uid), (uid,))
+    sh("ip", "netns", "del", netns_of(uid), check=False)
+    sh("ip", "link", "del", f"bhv{uid}", check=False)
+    # The user last: if anything before failed, the next try finds it and goes on.
+    sh("userdel", user)
+    sh("groupdel", user, check=False)
+    return {"removed": user, "folder": gone}
+
+
 def release_all():
     bu = beetle_uid()
     bg = pwd.getpwuid(bu).pw_gid
@@ -823,16 +990,20 @@ def main(argv):
             return 1
         if verb == "setup" and not args:
             out = setup()
-        elif verb == "ensure" and len(args) == 2:
+        elif verb == "ensure" and len(args) in (2, 4):
             out = ensure(*args)
         elif verb == "stop":
             out = stop(args)
+        elif verb == "limit" and len(args) == 4:
+            out = limit(*args)
         elif verb == "reset" and not args:
             out = reset()
         elif verb == "adopt":
             out = adopt(args)
         elif verb == "trash":
             out = trash(args)
+        elif verb == "remove":
+            out = remove(args)
         elif verb == "release-all" and not args:
             out = release_all()
         elif verb == "status" and not args:

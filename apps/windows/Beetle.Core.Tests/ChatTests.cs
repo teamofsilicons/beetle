@@ -724,21 +724,28 @@ public class CallTests
         });
     }
 
+    // Nobody has to turn it on, and nothing else that could ring here is asked about.
     [Theory]
-    [InlineData("ring", true)]
-    [InlineData("beetle", false)]
-    public void Only_one_of_Ring_and_Beetle_rings(string by, bool quiet)
+    [InlineData(null, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public void A_call_rings_here_until_it_is_turned_off_here(bool? chosen, bool rings)
     {
         var (t, b, hub, audio, calls) = Ready();
         using var _t = t;
-        b.On("GET", "/api/calls/rings", J.Obj(("by", by)));
+        if (chosen is { } c) hub.Prefs["ring_here"] = c;
         Pump.Run(async () =>
         {
-            await calls.WhoRings(true);
-            hub.Repo.OnFeed(J.Obj(("type", "call.ring"), ("call", J.Obj(("ringid", "r2"), ("from", J.Obj(("id", "c:bo"), ("name", "Bo")))))));
+            var rang = 0;
+            calls.Rang += _ => rang++;
+            J Coming(int ms) => J.Obj(("type", "call.ring"), ("call", J.Obj(("ringid", "r2"), ("expires_in_ms", ms), ("from", J.Obj(("id", "c:bo"), ("name", "Bo"))))));
+            hub.Repo.OnFeed(Coming(60_000));
             Assert.Single(calls.Rings);
-            Assert.Equal(!quiet, audio.Did.Contains("tone ring"));
+            Assert.Equal((rings, rings ? 1 : 0), (audio.Did.Contains("tone ring"), rang));
             hub.Repo.OnFeed(J.Obj(("type", "call.gone"), ("ringid", "r2")));
+            Assert.Empty(calls.Rings);
+            Assert.DoesNotContain(b.Heard, a => a.Path == "/api/calls/rings");
+            await Task.CompletedTask;
         });
     }
 

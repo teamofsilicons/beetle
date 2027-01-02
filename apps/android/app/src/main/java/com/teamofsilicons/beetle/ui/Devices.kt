@@ -285,7 +285,7 @@ private fun PartSheet(d: Device, c: PhoneCap, setup: PhoneSetup?, onDismiss: () 
         if (c.mode == "off") {
             Text("Off on every device.", style = Type.small, modifier = Modifier.padding(horizontal = 20.dp))
             Button("Turn it on", { Beetle.scope.launch { Beetle.phone.setMode(c.id, "list", here = d.here) } }, Modifier.padding(20.dp).fillMaxWidth(), look = Look.Secondary)
-        } else Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+        } else Column(Modifier.fillMaxWidth()) {
             state.silicons.forEachIndexed { i, s ->
                 val mark = markOn(d, s, c.id)
                 val options = when {

@@ -20,12 +20,15 @@
 //                                                 ask { link, title, what: 'open' | 'edit' }   unsaved { on }
 //     to window.parent (same origin only), webkit.messageHandlers.beetleOpen, and BeetleOpen.postMessage(json)
 //   holder -> page   window.beetleOpen.act('download' | 'external' | 'share' | 'back' | 'do:<an action's id>' | 'theme:dark' …)
+import * as whose from '../whose.js';        // first: ?as= in the address says whose account this is opened for
 import { classify, sitesFrom, SITE_NAMES, opensAs } from './links.js';
 import { kindOf, sizeText } from './kinds.js';
 import { suiteView, canRun, APPS } from './suite-view.js';
 import { accessCard } from './access-view.js';
 import { files, answerPart, warmKind, sparing, WARM_MOST } from './files.js';
+import '../tab/float.js';                  // where everything that floats goes: always whole in the window
 
+const float = globalThis.beetleFloat;
 const root = document.getElementById('open');
 const params = new URLSearchParams(location.hash.slice(1));
 const bare = params.get('bare') === '1';
@@ -69,7 +72,7 @@ let toastTimer = 0;
 function toast(text) {
   document.querySelector('.op-toast')?.remove();
   const t = el('div', { class: 'op-toast', role: 'status' }, text);
-  document.body.append(t);
+  float(t, null, { side: 'bottom', edge: 16, from: 64 });
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => t.remove(), 2600);
 }
@@ -232,10 +235,7 @@ function menu(anchor, items) {
   document.querySelector('.op-menu')?.remove();
   const box = el('div', { class: 'op-menu', role: 'menu' });
   for (const it of items.filter(Boolean)) box.append(it === 'line' ? el('hr') : el('button', { type: 'button', role: 'menuitem', class: 'op-menu-item', onclick: () => { box.remove(); it.run(); } }, ic(it.icon), it.label));
-  document.body.append(box);
-  const r = anchor.getBoundingClientRect();
-  box.style.top = `${Math.min(r.bottom + 4, innerHeight - box.offsetHeight - 8)}px`;
-  box.style.left = `${Math.max(8, Math.min(r.right - box.offsetWidth, innerWidth - box.offsetWidth - 8))}px`;
+  float(box, anchor, { align: 'end', gap: 4 });
   const shut = (e) => {
     if (e.type !== 'blur' && box.contains(e.target)) return;
     box.remove();
@@ -247,16 +247,18 @@ function menu(anchor, items) {
 }
 function shareMenu(anchor, link, title) {
   menu(anchor, [
-    held || channel ? { icon: 'chat-circle', label: 'Send in a chat', run: () => { if (framed || bare) tell('share', { link, title }); else channel?.postMessage({ type: 'share', link, title }); if (!framed && !bare) toast('Pick the chat in Beetle'); } } : null,
+    held || channel ? { icon: 'chat-circle', label: 'Send in a chat', run: () => { if (framed || bare) tell('share', { link, title }); else channel?.postMessage({ type: 'share', as: whose.account(), link, title }); if (!framed && !bare) toast('Pick the chat in Beetle'); } } : null,
     { icon: 'link', label: 'Copy link', run: () => copy(link) },
   ]);
 }
 function sheet(title, node) {
   document.querySelector('.op-sheet-back')?.remove();
   const shut = () => backdrop.remove();
-  const backdrop = el('div', { class: 'op-sheet-back', onpointerdown: (e) => { if (e.target === backdrop) shut(); } },
-    el('section', { class: 'op-sheet', role: 'dialog', 'aria-label': title }, el('header', {}, el('strong', {}, title), btn('x', 'Close', shut)), node));
+  const box = el('section', { class: 'op-sheet', role: 'dialog', 'aria-label': title }, el('header', {}, el('strong', {}, title), btn('x', 'Close', shut)), node);
+  const backdrop = el('div', { class: 'op-sheet-back', onpointerdown: (e) => { if (e.target === backdrop) shut(); } }, box);
   document.body.append(backdrop);
+  // In the middle, or at the foot of a narrow window.
+  float(box, null, { get side() { return innerWidth <= 620 ? 'bottom' : 'center'; }, get edge() { return innerWidth <= 620 ? 0 : 16; } });
   backdrop.addEventListener('keydown', (e) => { if (e.key === 'Escape') shut(); });
   return { shut };
 }
@@ -880,7 +882,7 @@ function suite(link, c, known = {}) {
   const view = suiteView({ el, retitle, tell, follow, save, leave: back, used: () => window.dispatchEvent(new Event('wheel')), external }, link, c, {
     title: known.title, fresh: known.fresh,
     share: (v, more) => accessSheet(v.web, v.title, more),
-    send: (v) => { if (framed || bare) tell('share', { link: v.web, title: v.title }); else { channel?.postMessage({ type: 'share', link: v.web, title: v.title }); toast('Pick the chat in Beetle'); } },
+    send: (v) => { if (framed || bare) tell('share', { link: v.web, title: v.title }); else { channel?.postMessage({ type: 'share', as: whose.account(), link: v.web, title: v.title }); toast('Pick the chat in Beetle'); } },
     // It can't be shown: why, and the one thing to do about it.
     failed: (v, why) => swap(v, { title: v.title, sub: v.sub, icon: v.icon, kind: c.kind, web: v.web, site: v.site, over: true, noAttach: true, node: el('div', { class: 'op-file' }, cantOpen(v, why)) }),
     // Beetle has no token for it, or not any more: which of the reasons it is decides what is offered.
@@ -951,7 +953,7 @@ function attachBack() {
   let heard = false;
   const hear = (e) => { if (e.data?.type === 'attached') { heard = true; window.close(); } };
   channel.addEventListener('message', hear);
-  channel.postMessage({ type: 'attach', hash: keep.toString(), title: v?.title || '', icon: v?.icon || 'file' });
+  channel.postMessage({ type: 'attach', as: whose.account(), hash: keep.toString(), title: v?.title || '', icon: v?.icon || 'file' });
   setTimeout(() => { channel.removeEventListener('message', hear); if (!heard) toast('Open Beetle in a tab first, then attach this back.'); }, 700);
 }
 

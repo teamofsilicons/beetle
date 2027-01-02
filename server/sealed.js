@@ -73,6 +73,14 @@ export function seal(secret, carbon, { key, at }, item) {
     plain = made();
   }
   if (plain.length > ROOM) return null;
+  return locked(secret, carbon, key, at, plain);
+}
+// Words that aren't a message's ({ title, text }), sealed the same way: `key` names what they are of.
+export function sealWords(secret, carbon, { key, at }, { title, text }) {
+  if (!keyFrom(secret)) return null;
+  return locked(secret, carbon, key, at, Buffer.from(JSON.stringify({ title: cut(String(title || ''), 120), text: cut(String(text || ''), 400) })));
+}
+function locked(secret, carbon, key, at, plain) {
   const iv = crypto.randomBytes(12);
   const c = crypto.createCipheriv('aes-256-gcm', Buffer.from(secret, 'base64url'), iv);
   c.setAAD(Buffer.from(aboutOf(carbon, key, at)));

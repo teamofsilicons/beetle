@@ -224,7 +224,7 @@ const NEEDS = {
   markdown: ['/open/r-doc.js', `${V}/marked/marked.umd.js`, `${V}/dompurify/purify.min.js`], code: ['/open/r-doc.js', `${V}/hljs/highlight.min.js`],
   archive: ['/open/r-more.js', `${V}/fflate/fflate.umd.js`],
 };
-const STAGE = ['/open/stage.html', '/open/stage.js', '/open/stage.css'];
+const STAGE = ['/open/stage.html', '/tab/float.js', '/open/stage.js', '/open/stage.css'];
 
 // ---------- the stage's own parts ----------
 // The stage has no origin, so a browser keeps nothing for it: each opening would download pdf.js,

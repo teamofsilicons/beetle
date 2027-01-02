@@ -22,13 +22,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Switch
@@ -170,7 +168,7 @@ fun PanelSheet(panel: ChatPanel, host: PanelHost, group: Boolean, onDismiss: () 
             Text(panel.title, style = Type.title)
             if (group && panel.by != null) Text("By ${host.nameOf(panel.by)}", style = Type.small)
         }
-        Column(Modifier.fillMaxWidth().heightIn(max = 620.dp).verticalScroll(rememberScrollState()).imePadding().padding(horizontal = 20.dp, vertical = 8.dp)) {
+        Column(Modifier.fillMaxWidth().imePadding().padding(horizontal = 20.dp, vertical = 8.dp)) {
             panel.layout?.let { PartView(it, host) }
         }
     }
@@ -486,7 +484,7 @@ private fun Select(p: Bit, host: PanelHost, modifier: Modifier) {
         }
     }
     if (open) Sheet({ open = false }, title = label ?: "Choose") {
-        Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
+        Column {
             options.forEach { (v, words, icon) -> SheetItem(if (v == now) Ph.CheckCircle else glyphOr(icon, Ph.Circle), words) { open = false; choose(v) } }
         }
     }

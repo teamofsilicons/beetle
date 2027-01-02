@@ -132,7 +132,7 @@ public sealed class CallsPart : RowsPart
             var agreed = calls.Notice.Agreed;
             Body.Child = Col(0,
                 Section("On this PC"),
-                Card(Mark("rings", ListRow("Ring on this PC", calls.RingRings ? "The Silicon Ring app rings for you." : "Off: a call rings on your other devices.", null, null, Toggle(!calls.RingRings && Prefs.On("ring_here", true), on => Prefs["ring_here"] = on, "Ring on this PC").Id("ring-here").With(s => s.IsEnabled = !calls.RingRings)))),
+                Card(Mark("rings", ListRow("Ring on this PC", "Calls ring here while Beetle is open. Turned off, a call only shows in Beetle, without a sound.", null, null, Toggle(calls.Aloud, on => Prefs["ring_here"] = on, "Ring on this PC").Id("ring-here")))),
                 Section("Camera and microphone"),
                 Mark("camera", Card(Sense("Microphone", "microphone", "microphone", "ms-settings:privacy-microphone"), Sense("Camera", "video-camera", "webcam", "ms-settings:privacy-webcam"))),
                 Section("Recording"),

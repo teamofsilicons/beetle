@@ -1,8 +1,9 @@
 // How a person likes Beetle in this browser: the size of the words in chats, whether Return sends, what
-// makes a sound, and the hours it stays still. Kept here and nowhere else, as each app keeps its own.
-// Settings (hub.js) changes them; notify.js and the chats (tabhost.js) go by them.
+// makes a sound, and the hours it stays still. Kept here and nowhere else, as each app keeps its own, for each account
+// apart. Settings (hub.js) changes them; notify.js and the chats (tabhost.js) go by them.
 
-const KEY = 'beetle.prefs';
+const OLD = 'beetle.prefs';                  // the one name there was while a browser had one account
+let KEY = OLD;
 export const USUAL = {
   text: 15,                                  // px, of the words in a chat
   enter: true,                               // Return sends; off, it starts a new line and Cmd or Ctrl with it sends
@@ -32,8 +33,21 @@ export function set(change) {
   try { if (Object.keys(kept).length) localStorage.setItem(KEY, JSON.stringify(kept)); else localStorage.removeItem(KEY); } catch { /* private window: it holds while the page is open */ }
   tell();
 }
+// Whose they are from now on. What was chosen before there were several accounts is the person's own one's.
+export function of(id, own = true) {
+  const key = id ? `${OLD}:${id}` : OLD;
+  if (key === KEY) return;
+  KEY = key;
+  try {
+    if (own && localStorage.getItem(KEY) === null && localStorage.getItem(OLD)) { localStorage.setItem(KEY, localStorage.getItem(OLD)); localStorage.removeItem(OLD); }
+  } catch { /* private window */ }
+  now = read(load());
+  tell();
+}
 const tell = () => { for (const fn of [...watchers]) { try { fn(now); } catch (e) { console.error(e); } } };
 export const onChange = (fn) => { watchers.add(fn); return () => watchers.delete(fn); };
+// What another account that is signed in here has chosen in this browser.
+export function ofAccount(id) { if (`${OLD}:${id}` === KEY) return all(); try { return read(localStorage.getItem(`${OLD}:${id}`)); } catch { return read(''); } }
 // Changed in another tab of this browser: this one follows.
 globalThis.addEventListener?.('storage', (e) => { if (e.key === KEY) { now = read(e.newValue); tell(); } });
 

@@ -72,7 +72,7 @@ async function run(width) {
   const init = { silicon: { id: 'si:test', name: 'Test' }, carbon: { id: 'c:test' }, history: { entries: latest, older: 'm100' } };
   init.features = { briefcase: true, maxBytes: 5 * 1024 ** 4, maxInline: 100e6 };
   frame.srcdoc = '<!doctype html><link rel="stylesheet" href="../web/tab/tab.css"><body><script>window.__BEETLE_INIT__=' + JSON.stringify(init) +
-    '<\/script><script src="../web/tab/glide.js"><\/script><script src="../web/tab/tab.js"><\/script>';
+    '<\/script><script src="../web/tab/float.js"><\/script><script src="../web/tab/glide.js"><\/script><script src="../web/tab/tab.js"><\/script>';
   await until(() => ready);
   const doc = frame.contentDocument;
   const sc = doc.querySelector('.bt-messages');

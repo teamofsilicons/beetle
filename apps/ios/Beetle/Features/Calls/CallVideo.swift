@@ -154,7 +154,7 @@ struct CallOwnPicture: View {
 
     var body: some View {
         GeometryReader { g in
-            let size = size(in: g.size)
+            let size = size(in: g.size), at = Self.place(size, in: g.size, corner: leading ? UnitPoint(x: 0, y: corner.y) : corner, top: top, bottom: bottom)
             SwiftUIVideoView(camera.track, layoutMode: .fill, mirrorMode: camera.mirrored ? .mirror : .off)
                 .background(Ui.ink)
                 .overlay(alignment: .bottomTrailing) {
@@ -172,9 +172,9 @@ struct CallOwnPicture: View {
                 .contentShape(Rectangle())
                 .accessibilityElement(children: .contain).accessibilityLabel("Your camera")
                 .frame(width: size.width, height: size.height)
-                .position(place(size, g.size)).offset(drag)
+                .position(x: at.midX, y: at.midY).offset(drag)
                 .gesture(DragGesture().updating($drag) { v, d, _ in d = v.translation }.onEnded { v in
-                    let from = place(size, g.size)
+                    let from = CGPoint(x: at.midX, y: at.midY)
                     corner = UnitPoint(x: from.x + v.predictedEndTranslation.width < g.size.width / 2 ? 0 : 1, y: from.y + v.predictedEndTranslation.height < g.size.height / 2 ? 0 : 1)
                 })
                 .animation(.snappy(duration: 0.28), value: corner).animation(.snappy(duration: 0.28), value: top).animation(.snappy(duration: 0.28), value: bottom)
@@ -189,8 +189,9 @@ struct CallOwnPicture: View {
         return CGSize(width: d.width * k, height: d.height * k)
     }
 
-    private func place(_ s: CGSize, _ room: CGSize) -> CGPoint {
-        CGPoint(x: leading || corner.x == 0 ? 12 + s.width / 2 : room.width - 12 - s.width / 2, y: corner.y == 0 ? top + 8 + s.height / 2 : room.height - bottom - 8 - s.height / 2)
+    /// In this corner, clear of what lies at the top and the bottom, and whole though that leaves too little room.
+    static func place(_ s: CGSize, in room: CGSize, corner: UnitPoint, top: CGFloat, bottom: CGFloat) -> CGRect {
+        Floating.inside(CGRect(x: corner.x == 0 ? 12 : room.width - 12 - s.width, y: corner.y == 0 ? top + 8 : room.height - bottom - 8 - s.height, width: s.width, height: s.height), CGRect(origin: .zero, size: room))
     }
 }
 

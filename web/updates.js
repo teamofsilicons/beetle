@@ -38,7 +38,7 @@ export function notice() {
   return h('div', { class: 'foot-news', 'data-key': 'download' },
     h('button', { class: 'foot-row', type: 'button', onclick: () => (n.scan ? code(n.version ? `${n.label} to ${n.version}` : n.label, n.scan) : getPage(true)) },
       icon('download-simple'), h('span', { class: 'grow' }, n.label), n.version ? h('span', { class: 'badge info' }, n.version) : null),
-    h('button', { class: 'foot-x', type: 'button', 'aria-label': n.version ? `Put away until the version after ${n.version}` : 'Put away', title: 'Put away. It stays in Settings, Updates and apps', onclick: () => { putAway(n.id, n.version || 'all'); redraw(); } }, icon('x')));
+    h('button', { 'data-count': 'app.later', class: 'foot-x', type: 'button', 'aria-label': n.version ? `Put away until the version after ${n.version}` : 'Put away', title: 'Put away. It stays in Settings, Updates and apps', onclick: () => { putAway(n.id, n.version || 'all'); redraw(); } }, icon('x')));
 }
 
 // ---------- Settings, "Updates and apps" ----------
@@ -62,7 +62,7 @@ export function page() {
   const web = h('div', { class: 'dev-rows' });
   const drawWeb = () => web.replaceChildren(line(h('span', { class: 'dev-icon' }, icon('globe-simple')),
     words('Beetle in this browser', fresh.behind() ? 'A new version is ready.' : 'Up to date. It is the newest each time it opens.'),
-    fresh.behind() ? h('button', { class: 'btn sm primary', type: 'button', onclick: fresh.refresh }, 'Refresh') : null));
+    fresh.behind() ? h('button', { 'data-count': 'app.refresh', class: 'btn sm primary', type: 'button', onclick: fresh.refresh }, 'Refresh') : null));
   drawWeb();
   const rest = h('div', { class: 'updates' }, h('p', { class: 'dev-note' }, 'Looking for your apps…'));
   async function load() {

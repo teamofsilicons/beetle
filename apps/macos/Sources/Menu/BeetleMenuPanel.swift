@@ -63,10 +63,8 @@ final class BeetleMenuPanel: NSPanel {
         // (Another app may be in front: then the keys are not Beetle's to hear.)
         takesKeys = NSWorkspace.shared.isVoiceOverEnabled || !NSApp.isActive
         appearance = window.effectiveAppearance
-        let at: NSPoint = { if case .button(let b, _) = place { return NSPoint(x: b.midX, y: b.midY) }; return pointer }()
-        let screen = (NSScreen.screens.first { $0.frame.contains(at) } ?? window.screen ?? NSScreen.main)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1400, height: 900)
-        let f = BeetleMenu.spot(NSSize(width: inside.frame.width, height: min(inside.frame.height, screen.height - 12)), pointer, place, on: screen)
-        setFrame(f, display: false)
+        let at: NSPoint = { if case .button(let b, _, _) = place { return NSPoint(x: b.midX, y: b.midY) }; return pointer }()
+        setFrame(BeetleMenu.spot(inside.frame.size, pointer, place, on: NSScreen.room(at: at, or: window)), display: false)
         contentView = BeetleMenuGround(inside)
         displayIfNeeded()
         Self.now = self
@@ -189,10 +187,12 @@ final class BeetleMenuPanel: NSPanel {
 
 private enum MenuLook {
     static let pad: CGFloat = 5, row: CGFloat = 29, face: CGFloat = 36, gap: CGFloat = 9, icon: CGFloat = 16
+    /// Somebody's picture, and the line it is on.
+    static let who: CGFloat = 28, tall: CGFloat = 42, edge: CGFloat = 6
     static let least: CGFloat = 196, most: CGFloat = 300
     static let corner = Ui.rContainer
     static let inner = Squircle(Ui.rContainer - pad)
-    static let words = Txt.body
+    static let words = Txt.body, small = Txt.small
     /// Left of the icon, between it and the words, and after them.
     static let side: CGFloat = 9, between: CGFloat = 9
 }
@@ -247,7 +247,8 @@ final class BeetleMenuSheet: NSView {
     init(_ menu: BeetleMenu) {
         super.init(frame: .zero)
         let pad = MenuLook.pad
-        let words = menu.lines.map { LineOfMenu.width($0.title) + MenuLook.side * 2 + MenuLook.icon + MenuLook.between + 4 }.max() ?? 0
+        let faces = menu.lines.contains { $0.who != nil }
+        let words = menu.lines.map { LineOfMenu.wants($0, faces) + 4 }.max() ?? 0
         let wide = menu.lines.isEmpty ? CGFloat(menu.faces.count) * (MenuLook.face + 2) : min(MenuLook.most, max(MenuLook.least, words, CGFloat(menu.faces.count) * MenuLook.face))
         var y = pad
         for (i, f) in menu.faces.enumerated() {
@@ -260,10 +261,10 @@ final class BeetleMenuSheet: NSView {
         for g in menu.groups where !g.isEmpty {
             if !cells.isEmpty { rules.append(y + MenuLook.gap / 2); y += MenuLook.gap }
             for l in g {
-                let c = BeetleMenuCell(.line(l), cells.count)
-                c.frame = NSRect(x: pad, y: y, width: wide, height: MenuLook.row)
+                let c = BeetleMenuCell(.line(l), cells.count, faces: faces)
+                c.frame = NSRect(x: pad, y: y, width: wide, height: l.who == nil ? MenuLook.row : MenuLook.tall)
                 cells.append(c)
-                y += MenuLook.row
+                y += c.frame.height
             }
         }
         setFrameSize(NSSize(width: wide + pad * 2, height: y + pad))
@@ -304,14 +305,18 @@ final class BeetleMenuSheet: NSView {
 }
 
 private enum LineOfMenu {
-    static func set(_ s: String, _ color: NSColor = .black) -> NSAttributedString {
+    static func set(_ s: String, _ color: NSColor = .black, _ t: TypeStyle = MenuLook.words) -> NSAttributedString {
         let p = NSMutableParagraphStyle()
         // A file's name keeps its beginning and its end.
         p.lineBreakMode = .byTruncatingMiddle
-        let t = MenuLook.words
         return NSAttributedString(string: s, attributes: [.font: t.native, .foregroundColor: color, .kern: t.tracking * t.size, .paragraphStyle: p])
     }
-    static func width(_ s: String) -> CGFloat { set(s).size().width.rounded(.up) + 1 }
+    static func width(_ s: String, _ t: TypeStyle = MenuLook.words) -> CGFloat { set(s, .black, t).size().width.rounded(.up) + 1 }
+    /// Where the words begin, and what is kept free after them: a tick's place, where there can be one.
+    /// `faces`: somebody's picture is on one of the lines, and every icon is in the middle under it.
+    static func begins(_ faces: Bool) -> CGFloat { faces ? MenuLook.edge + MenuLook.who + MenuLook.between : MenuLook.side + MenuLook.icon + MenuLook.between }
+    static func ends(_ l: BeetleMenu.Line) -> CGFloat { MenuLook.side + (l.on == nil ? 0 : MenuLook.icon + MenuLook.between) }
+    static func wants(_ l: BeetleMenu.Line, _ faces: Bool) -> CGFloat { begins(faces) + max(width(l.title), l.detail.map { width($0, MenuLook.small) } ?? 0) + ends(l) }
 }
 
 /// One thing in a menu that can be chosen.
@@ -323,9 +328,14 @@ final class BeetleMenuCell: NSView {
     var press: () -> Void = {}
     var lit = false { didSet { if lit != oldValue { needsDisplay = true } } }
 
-    init(_ what: What, _ at: Int) {
+    /// Where its words begin, and the middle of its icon.
+    private let begins: CGFloat, middle: CGFloat
+
+    init(_ what: What, _ at: Int, faces: Bool = false) {
         self.what = what
         self.at = at
+        begins = LineOfMenu.begins(faces)
+        middle = faces ? MenuLook.edge + MenuLook.who / 2 : MenuLook.side + MenuLook.icon / 2
         super.init(frame: .zero)
         wantsLayer = true
         layerContentsRedrawPolicy = .onSetNeedsDisplay
@@ -335,9 +345,15 @@ final class BeetleMenuCell: NSView {
         switch what {
         case .face(let f): setAccessibilityLabel(f.says); setAccessibilitySelected(f.on); toolTip = f.icon == nil ? nil : f.says
         case .line(let l):
-            setAccessibilityLabel(l.title)
+            setAccessibilityLabel([l.title, l.detail, l.on == true ? "chosen" : nil].compactMap { $0 }.joined(separator: ", "))
+            setAccessibilitySelected(l.on == true)
             // All of a name that is shortened.
-            if LineOfMenu.width(l.title) > MenuLook.most - MenuLook.side * 2 - MenuLook.icon - MenuLook.between - 4 { toolTip = l.title }
+            if LineOfMenu.wants(l, faces) + 4 > MenuLook.most { toolTip = l.title }
+            if let who = l.who {
+                let face = NSHostingView(rootView: Avatar(who, size: MenuLook.who))
+                face.frame = NSRect(x: MenuLook.edge, y: (MenuLook.tall - MenuLook.who) / 2, width: MenuLook.who, height: MenuLook.who)
+                addSubview(face)
+            }
         }
     }
     required init?(coder: NSCoder) { nil }
@@ -366,9 +382,15 @@ final class BeetleMenuCell: NSView {
         case .line(let l):
             let ink = l.danger ? Ui.danger : Ui.ink
             if lit { ground(shape, l.danger ? Ui.danger.opacity(0.1) : Ui.pressed.opacity(0.75)) }
-            if let i = l.icon { Self.icon(i, MenuLook.icon, NSColor(l.danger ? Ui.danger : Ui.secondary), in: NSRect(x: MenuLook.side, y: 0, width: MenuLook.icon, height: bounds.height)) }
-            let words = LineOfMenu.set(l.title, NSColor(ink)), x = MenuLook.side + MenuLook.icon + MenuLook.between, tall = words.size().height.rounded(.up)
-            words.draw(with: NSRect(x: x, y: ((bounds.height - tall) / 2).rounded(.down), width: bounds.width - x - MenuLook.side, height: tall), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+            if let i = l.icon { Self.icon(i, MenuLook.icon, NSColor(l.danger ? Ui.danger : Ui.secondary), in: NSRect(x: middle - MenuLook.icon / 2, y: 0, width: MenuLook.icon, height: bounds.height)) }
+            let words = [LineOfMenu.set(l.title, NSColor(ink))] + (l.detail.map { [LineOfMenu.set($0, NSColor(Ui.textMuted), MenuLook.small)] } ?? [])
+            let x = begins, tall = words.map { $0.size().height.rounded(.up) }
+            var y = ((bounds.height - tall.reduce(0, +)) / 2).rounded(.down)
+            for (w, t) in zip(words, tall) {
+                w.draw(with: NSRect(x: x, y: y, width: bounds.width - x - LineOfMenu.ends(l), height: t), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+                y += t
+            }
+            if l.on == true { Self.icon(Ph.check, MenuLook.icon, NSColor(Ui.accent), in: NSRect(x: bounds.width - MenuLook.side - MenuLook.icon, y: 0, width: MenuLook.icon, height: bounds.height)) }
         }
     }
 

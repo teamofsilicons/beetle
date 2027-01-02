@@ -70,6 +70,7 @@ struct Sidebar: View {
     private var top: some View {
         HStack(spacing: 2) {
             Spacer()
+            IconBtn(Ph.gearSix, "Settings", tint: Ui.secondary) { SettingsPlace.shared.show() }
             if repo.railDM || repo.me?.member == true {
                 Menu {
                     if repo.railDM {
@@ -81,7 +82,7 @@ struct Sidebar: View {
                         Divider()
                         Button("Hidden Chats") { nav.over = .hidden }
                     }
-                } label: { PhIcon(Ph.notePencil, size: 18, tint: Ui.secondary).frame(width: 30, height: 30).aloneInMenu() }
+                } label: { PhIcon(Ph.plus, size: 18, tint: Ui.secondary).frame(width: 30, height: 30).aloneInMenu() }
                 .menuStyle(.button).buttonStyle(RoundPress()).menuIndicator(.hidden).fixedSize()
                 .help("New chat, group or silicon")
                 .accessibilityLabel("New")
@@ -166,7 +167,7 @@ struct Sidebar: View {
             Empty(Ph.chatCircle, "No chats yet", "Start one with a silicon or a person.") {
                 VStack(spacing: 8) {
                     if repo.me?.member == true { Btn("New silicon", icon: Ph.plus) { nav.go(.newSilicon(resume: nil)) } }
-                    if repo.railDM { Btn("New chat", look: .secondary, icon: Ph.notePencil) { nav.over = .newChat } }
+                    if repo.railDM { Btn("New chat", look: .secondary, icon: Ph.plus) { nav.over = .newChat } }
                 }
             }
         } else if shown.isEmpty && words.isEmpty && repo.railLoaded && !(filter == .requests && !(repo.invitations.isEmpty && SiliconAsks.shared.waiting.isEmpty)) {

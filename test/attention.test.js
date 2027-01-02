@@ -135,7 +135,7 @@ test('nobody anywhere: the phone is told at once, aloud', async () => {
 
 test('at the Mac: it alone speaks; the web and the phone say nothing', async () => {
   const mac = await client(MAC, 'mac-1'); const web = await client(CHROME, 'web-1');
-  mac.here(2); web.gone(300);
+  mac.here(2); web.here(1); web.gone(300);
   assert.equal(mac.how, 'aloud');
   assert.deepEqual([web.how, web.rings], ['not', false]);
   message(); await tick();
@@ -488,13 +488,43 @@ test('a list that does not have the message yet does not say it is read; one tha
   assert.equal(attention.keptFor(ME.id).waits.size, 1);
 });
 
-test('a page whose Mac app Ring was told not to ring, rings', async () => {
+test('a call rings on every device, wherever they are', async () => {
+  const mac = await client(MAC, 'mac-1'); const win = await client(WIN, 'win-1'); const ios = await client(IOS, 'ios-1');
+  const far = await client(CHROME, 'web-1'); const there = await client('Mozilla/5.0 (Windows NT 10.0) Chrome/140', 'web-2');
+  const all = () => [mac.rings, win.rings, ios.rings, far.rings, there.rings];
+  assert.deepEqual(all(), [true, true, true, true, true], 'nobody said anything yet');
+  // At the Mac, on the phone, at a page: the others still ring, a page on another computer too.
+  mac.here(0); assert.deepEqual(all(), [true, true, true, true, true]);
+  later(60000); ios.here(0, { front: true }); assert.deepEqual(all(), [true, true, true, true, true]);
+  later(60000); mac.here(120); far.here(0, { front: true }); assert.deepEqual(all(), [true, true, true, true, true]);
+});
+
+test('one computer rings once: the app, not a page beside it, as long as they are known to share it', async () => {
   const ringing = await import('../server/ringing.js');
   assert.equal(ringing.ringsOn(ME.id, 'mac-1'), true);
   const mac = await client(MAC, 'mac-1'); const web = await client(CHROME, 'web-1');
   mac.here(0); web.here(0, { front: true });
-  assert.equal(web.rings, false);
-  assert.equal(attention.ringsFor({ kind: 'web', tab: 'web-1' }, null), true);
+  assert.deepEqual([mac.rings, web.rings], [true, false]);
+  later(5 * 60000); mac.here(0); web.gone(300);
+  assert.equal(web.rings, false, 'the page is in the back, on the same computer');
+  // Ringing was turned off in the app: then the page beside it rings.
+  mac.here(0, { rings: false }); assert.equal(web.rings, true);
+  mac.here(0, { rings: true }); assert.equal(web.rings, false);
+  // The same browser is used while that Mac lies still: it is another computer's.
+  later(5 * 60000); web.here(0, { front: true }); mac.gone(300);
+  assert.deepEqual([mac.rings, web.rings], [true, true]);
+  // Side by side again, and the app goes: the page rings at once.
+  mac.here(0); web.here(0, { front: true }); assert.equal(web.rings, false);
+  mac.close(); assert.equal(web.rings, true);
+});
+
+test('of two tabs of one browser the one they use rings; another browser’s page rings too', async () => {
+  const one = await client(CHROME, 'web-1'); const two = await client(CHROME, 'web-2', as('web-1')); const far = await client(CHROME, 'web-3');
+  assert.deepEqual([one.rings, two.rings, far.rings], [true, true, true]);
+  one.here(0, { front: true });
+  assert.deepEqual([one.rings, two.rings, far.rings], [true, false, true]);
+  later(60000); one.gone(60); two.here(0, { front: true });
+  assert.deepEqual([one.rings, two.rings, far.rings], [false, true, true]);
 });
 
 test('through Silicon DM itself: an answer nobody sees stays unread, and is read at the first touch', async () => {

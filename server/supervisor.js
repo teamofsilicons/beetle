@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { config } from './config.js';
 import * as silicons from './silicons.js';
+import { isOrg, may } from './may.js';
 import * as omni from './omni.js';
 import * as homes from './home.js';
 import * as records from './records.js';
@@ -16,6 +17,7 @@ import { lateWords } from './news.js';
 import { deployedOptions } from './model-options.js';
 import * as sandbox from './sandbox.js';
 import * as logbook from './logbook.js';
+import * as guard from './trust-guard.js';
 import { HttpError, appendJsonl, eachLine, id, now, readJsonl, tryJson } from './util.js';
 
 const chatsDir = path.join(config.dataDir, 'chats');
@@ -200,6 +202,7 @@ function onOmni(s, session, u) {
   }
   const t = turnFor(s, session, kind !== 'turn_end');
   if (!t) return undefined;
+  if (kind !== 'turn_end') for (const fn of turning) fn(s.handle, carbon, t);
   if (kind === 'agent_thought_chunk') {
     const text = u.content?.text || '';
     let step = t.steps[t.steps.length - 1];
@@ -251,29 +254,39 @@ function onOmni(s, session, u) {
 }
 
 const shortInput = (text) => short(String(text || '').replace(/^\[Beetle chat\][^\n]*\n/, ''), 160);
+// fn(handle, carbon): a silicon finished an answer to somebody.
+const answers = new Set();
+export const onAnswer = (fn) => answers.add(fn);
+// fn(handle, carbon, turn, over): at each step and word of a turn, and when it ended: `over` is then { stopReason, error }. `carbon`
+// is null where it is not known that it answers somebody.
+const turning = new Set();
+export const onTurn = (fn) => turning.add(fn);
 // Whose turn it is, for its lines in the log: the carbon it answers, else the session it runs in.
 const turnWords = (carbon, session) => (carbon ? `for ${carbon}` : `in the background (${short(String(session || 'no session'), 60)})`);
 
-function endTurn(s, session, { stopReason, error }) {
+// `cause` and `detail`, when it is Beetle that words it: what happened ('stopped', 'start'), and what was said about it there.
+function endTurn(s, session, { stopReason, error, cause, detail }) {
   const t = s.turns.get(session);
   if (!t || t.ended) return;
   t.ended = true;
   // A turn the carbon stopped comes back from some providers as a failure with their own error
   // text (Claude Code: "ede_diagnostic ..."). It was asked for, so it is shown as stopped.
-  if ((error || stopReason === 'error') && Date.now() - (s.haltedAt || 0) < 20000) { stopReason = 'cancelled'; error = undefined; }
+  if ((error || stopReason === 'error') && Date.now() - (s.haltedAt || 0) < 20000) { stopReason = 'cancelled'; error = cause = detail = undefined; }
   const carbon = ownerOf(s, session);
   {
     const took = Math.max(0, Math.round((Date.now() - Date.parse(t.startedAt)) / 100) / 10);
-    const how = error ? `failed: ${short(error, 300)}` : stopReason === 'cancelled' ? 'stopped' : stopReason && stopReason !== 'end_turn' ? `stopped: ${stopReason}` : 'ended';
+    const how = error ? `failed: ${short(detail || error, 300)}` : stopReason === 'cancelled' ? 'stopped' : stopReason && stopReason !== 'end_turn' ? `stopped: ${stopReason}` : 'ended';
     log(s, error ? 'error' : 'turn', `Turn ${how} ${turnWords(carbon, session)}: ${t.steps.length} step${t.steps.length === 1 ? '' : 's'}, ${took}s${t.model ? `, ${t.model}` : ''}.`);
   }
   for (const x of t.steps) if (x.status !== 'failed') x.status = 'completed';
+  if (carbon && !error) for (const fn of answers) fn(s.handle, carbon);
+  for (const fn of turning) fn(s.handle, carbon, t, { stopReason, error });
   // Over DM the reply is the message the silicon sends there. What is left of the turn here is
   // the work it took, shown above that message, or nothing when there was none.
   if (dmOf(s, session) && !carbonOf(session)) {
     const failed = error || (stopReason && !['end_turn', 'cancelled'].includes(stopReason) ? `The run stopped: ${stopReason}` : undefined);
     const work = t.steps.length || failed
-      ? { id: t.id, role: 'silicon', text: '', steps: t.steps, startedAt: t.startedAt, at: now(), ms: Date.now() - Date.parse(t.startedAt), model: t.model, stopReason: stopReason || 'end_turn', error: failed }
+      ? { id: t.id, role: 'silicon', text: '', steps: t.steps, startedAt: t.startedAt, at: now(), ms: Date.now() - Date.parse(t.startedAt), model: t.model, stopReason: stopReason || 'end_turn', error: failed, cause, detail }
       : null;
     s.turns.delete(session);
     return publish(s, { type: 'turn.end', session, carbon, entry: work });
@@ -281,7 +294,7 @@ function endTurn(s, session, { stopReason, error }) {
   const entry = {
     id: t.id, role: 'silicon', text: t.text.trim(), steps: t.steps, startedAt: t.startedAt, at: now(),
     ms: Date.now() - Date.parse(t.startedAt), model: t.model, stopReason: stopReason || 'end_turn',
-    error: error || (stopReason && !['end_turn', 'cancelled'].includes(stopReason) ? `The run stopped: ${stopReason}` : undefined),
+    error: error || (stopReason && !['end_turn', 'cancelled'].includes(stopReason) ? `The run stopped: ${stopReason}` : undefined), cause, detail,
   };
   if (carbon) {
     appendJsonl(chatFile(s.handle, carbon), entry);
@@ -303,8 +316,9 @@ function onLog(s, e) {
     const carbon = where.startsWith('beetle:') ? where.slice(7) : null;
     if (carbon) {
       const live = [...s.turns.keys()].find((k) => carbonOf(k) === carbon);
-      if (live) return endTurn(s, live, { stopReason: 'error', error });
-      const entry = { id: id(8), role: 'silicon', text: '', steps: [], at: now(), error: what === 'send' ? `Could not start: ${error}` : error };
+      const words = what === 'send' ? { error: `${called(s)} couldn’t start on this. Please try again.`, cause: 'start', detail: error } : { error };
+      if (live) return endTurn(s, live, { stopReason: 'error', ...words });
+      const entry = { id: id(8), role: 'silicon', text: '', steps: [], at: now(), ...words };
       appendJsonl(chatFile(s.handle, carbon), entry);
       publish(s, { type: 'turn.end', carbon, session: where, entry });
     }
@@ -380,7 +394,7 @@ function tingStep(s, step) {
 const tingSettled = (s) => Promise.race([s.tingSteps, new Promise((resolve) => { setTimeout(resolve, 5000).unref(); })]);
 
 async function detachTing(s) {
-  if (config.dev || config.fakeOmni || s.tingAttached === false) return;
+  if (config.dev || config.standin || config.fakeOmni || s.tingAttached === false) return;
   const home = await homeAgent(s);
   const env = { SILICON_HOME: appHome(s) };
   if (!(await home.exists(path.join(env.SILICON_HOME, '.ting', 'session.json')))) return;     // never signed in to Ting here
@@ -403,7 +417,7 @@ async function detachTing(s) {
 }
 
 async function attachTing(s) {
-  if (config.dev || s.fake || !s.port || !s.stateDir) return;
+  if (config.dev || config.standin || s.fake || !s.port || !s.stateDir) return;
   const port = s.port;
   const home = await homeAgent(s);
   const env = { SILICON_HOME: path.join(s.stateDir, 'home') };
@@ -449,11 +463,33 @@ export function refreshModelOptions(owner) {
   }
 }
 
+// Whose messages and calls an organization's silicon takes (door.js says it, runner/door.py goes by it).
+let doorOf = () => null;
+export const doorBy = (fn) => { doorOf = fn; };
+export function tellDoor(spec) {
+  const s = procs.get(spec.handle);
+  if (!s?.child?.stdin.writable || s.stopping) return;
+  const door = doorOf(spec);
+  if (JSON.stringify(door) === s.door) return;
+  s.door = JSON.stringify(door);
+  s.child.stdin.write(`${JSON.stringify({ door })}\n`);
+}
+
+const HELD = 'Beetle’s team paused this Home. Its silicons start again when the pause is lifted.';
 export function start(handle) {
   const spec = silicons.load(handle);
   const s = stateOf(handle);
   if (s.child) return status(handle);
+  guard.mayRun(spec, (why) => { s.lastError = why; });                    // Beetle's team stopped it, or whose it is is leaving
+  // Beside the stand-ins nothing runs: a silicon is there, and the stand-in for Silicon DM answers for it.
+  if (config.standin) {
+    Object.assign(s, { state: 'running', since: now(), fake: true, owner: spec.owner, lastError: '' });
+    publish(s, { type: 'status', status: status(handle) });
+    return status(handle);
+  }
   if (!config.interpreter) throw new HttpError(503, 'no_interpreter', 'Silicon is not installed on this host.', 'Install it: silicon-apps install silicon --yes');
+  // Beetle's own team paused this Home (admin-actions.js). `desired` stays as it was: lifting the pause starts what ran.
+  if (records.home(spec.owner)?.held) { s.lastError = HELD; throw new HttpError(409, 'home_paused', HELD, 'Write to us if you don’t know why.'); }
   clearTimeout(s.timer);
   s.timer = null;
   s.fake = config.fakeOmni;
@@ -469,9 +505,9 @@ export function start(handle) {
       publish(s, { type: 'status', status: status(handle) });
       let notDeployed = false;
       (async () => {
-        const home = await sandbox.agent(spec.owner);
+        const home = await sandbox.agent(s.owner);
         if (!(await home.exists(silicons.fileOf(handle)))) throw new HttpError(409, 'not_deployed', `${spec.id} has no silicon file yet.`, 'Deploy it first.');
-        if (!s.fake) await omni.ensureDaemon(homes.omniHome(spec.owner)).catch((e) => log(s, 'error', e.hint ? `${e.message} ${e.hint}` : e.message));
+        if (!s.fake) await omni.ensureDaemon(homes.omniHome(s.owner)).catch((e) => log(s, 'error', e.hint ? `${e.message} ${e.hint}` : e.message));
       })().then(() => { s.homeReady = true; }, (e) => {
         s.lastError = e.message;
         notDeployed = e?.code === 'not_deployed';
@@ -502,9 +538,9 @@ export function start(handle) {
   s.turns.clear();
   let child;
   try {
-    child = sandbox.startRunner(spec.owner, handle, {
+    child = sandbox.startRunner(s.owner, handle, {
       file: silicons.fileOf(handle), cwd: silicons.homeOf(handle), fake: s.fake,
-      env: { BEETLE_SILICON: spec.id, OMNI_HOME: homes.omniHome(spec.owner) },
+      env: { BEETLE_SILICON: spec.id, OMNI_HOME: homes.omniHome(s.owner) },
     });
   } catch (e) {
     s.homeReady = false;
@@ -516,9 +552,12 @@ export function start(handle) {
   // Its key is the first line it reads: never in its arguments or its environment, where others on
   // this host could see it.
   child.stdin.on('error', () => {});
+  const door = doorOf(spec);
+  s.door = JSON.stringify(door);
   child.stdin.write(JSON.stringify({
     token: silicons.keyOf(handle) || '', token_env: `SI_${handle.replace(/\W/g, '_').toUpperCase()}_TOKEN`,
-    mindOptions: deployedOptions(spec), categoryOptions: records.home(spec.owner)?.categoryOptions || {},
+    mindOptions: deployedOptions(spec), categoryOptions: records.home(s.owner)?.categoryOptions || {},
+    ...(door ? { door } : {}),
   }) + '\n');
   log(s, 'start', `Starting ${spec.id}${s.fake ? ' (stand-in mode: no models)' : ''}`);
   // What it writes is read in bounded lines: a runner (or anything in its Home) that writes more
@@ -548,7 +587,7 @@ export function start(handle) {
     s.child = null;
     s.homeReady = false;
     tingStep(s, () => detachTing(s)).catch(() => {});
-    for (const key of [...s.turns.keys()]) endTurn(s, key, { stopReason: 'error', error: 'The silicon stopped while it was working.' });
+    for (const key of [...s.turns.keys()]) endTurn(s, key, { stopReason: 'error', error: `${called(s)} stopped before it was done. That wasn’t you. Please ask it again.`, cause: 'stopped' });
     atRest(s);
     s.activityUrl = '';
     const wanted = s.stopping;
@@ -624,12 +663,15 @@ export function history(handle, carbon, limit = 200) {
   return { entries, live: live ? { id: live.id, startedAt: live.startedAt, steps: live.steps, text: live.text } : null, background: s.background.slice(-15) };
 }
 
+const called = (s) => (silicons.exists(s.handle) && silicons.load(s.handle).displayName) || s.handle;
+const notRunning = (s) => new HttpError(409, 'not_running', s.state === 'crashed' ? `${called(s)} isn’t running right now.` : `${called(s)} is paused.`, 'Start it, and it can answer.');
+
 // A ting for the runtime, handed over its stdin: its local port is reachable only inside its Home.
 // `once`: the keys of what it is, which its runner answers for (onNews).
 async function ting(s, type, data, once) {
-  if (!s.child || !s.port) throw new HttpError(409, 'not_running', 'This silicon is not running.', 'Start it, then try again.');
+  if (!s.child || !s.port) throw notRunning(s);
   const pipe = s.child.stdin;
-  if (!pipe || pipe.destroyed || !pipe.writable) throw new HttpError(503, 'not_reachable', 'The silicon did not take the message.', 'Restart it from its settings.');
+  if (!pipe || pipe.destroyed || !pipe.writable) throw new HttpError(503, 'not_reachable', `${called(s)} didn’t get this. Please send it again.`, `If that doesn’t help, restart ${called(s)} in its settings.`);
   pipe.write(`${JSON.stringify({ ting: { type, id: id(8), data, ...(once ? { once } : {}) } })}\n`);
 }
 
@@ -660,7 +702,7 @@ async function give(s, type, data, key) {
   if (done.includes(key)) return { later: false };         // the app sent it again
   if (waiting.some((x) => x.key === key)) return { later: !isUp(s) };
   // Paused, or told to pause: what is written to it now is read by nobody.
-  if (!isUp(s) && !isComing(s)) throw new HttpError(409, 'not_running', 'This silicon is not running.', 'Start it, then try again.');
+  if (!isUp(s) && !isComing(s)) throw notRunning(s);
   keep(s, { key, type, data });
   if (!isUp(s)) return { later: true };
   hand(s, [key], type, data);
@@ -755,7 +797,7 @@ const sessionOf = (handle, conversation) => (silicons.load(handle).oneSession ? 
 export const haltSession = (handle, account, conversation) => ting(halting(handle, account), 'beetle.stop', { from: account.id, conversation_id: sessionOf(handle, conversation) });
 export function freshSession(handle, account, conversation) {
   const spec = silicons.load(handle);
-  if (spec.oneSession && spec.owner !== account.id) throw new HttpError(403, 'custodian_only', 'Only its custodian can start a new session.');
+  if (spec.oneSession && !may(account, 'manage', spec)) throw new HttpError(403, 'custodian_only', 'Only its custodian can start a new session.');
   return ting(stateOf(handle), 'beetle.fresh', { from: account.id, conversation_id: sessionOf(handle, conversation) });
 }
 
@@ -808,13 +850,14 @@ export async function requestTing(handle, carbon, message, data, conversation, k
 
 // What changed under it with a new Beetle, and what to try (updates.js): where it hears everything else when
 // that is one session, and otherwise in a session of its own. Nobody's chat shows it. `key`: heard once.
-export async function updateTing(handle, message, key) {
+// The birthday of its person comes the same way (celebrations.js): `said` is then the line in its log.
+export async function updateTing(handle, message, key, said = 'It was told what changed with this Beetle.') {
   const s = stateOf(handle);
   const spec = silicons.load(handle);
   const text = await silicons.readFile(spec).then((f) => f.text, () => '');
   const known = !text || /^on\s+ting\.beetle\.update\s*:/m.test(text);
-  const given = await give(s, known ? 'beetle.update' : 'beetle.phone', { from: spec.owner, message: known ? message : `(from Beetle itself, not a phone) ${message}`, conversation_id: spec.oneSession ? 'main' : 'beetle-update', trust: 255 }, key);
-  log(s, 'event', 'It was told what changed with this Beetle.');
+  const given = await give(s, known ? 'beetle.update' : 'beetle.phone', { from: isOrg(spec.owner) ? spec.maker?.id || spec.id : spec.owner, message: known ? message : `(from Beetle itself, not a phone) ${message}`, conversation_id: spec.oneSession ? 'main' : 'beetle-update', trust: 255 }, key);
+  log(s, 'event', said);
   return given;
 }
 
@@ -834,6 +877,7 @@ export function notify(handle, event) {
 // A silicon deployed by an older Beetle starts on the file this one writes for it, when that checks,
 // and on this Beetle's prompt. Whatever goes wrong here, it still starts.
 async function refreshFile(spec) {
+  if (config.standin) return;
   const s = stateOf(spec.handle);
   const say = (level, line) => { log(s, level, line); console.log(`[beetle] ${spec.id}: ${line}`); };
   try {

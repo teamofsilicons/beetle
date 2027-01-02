@@ -3,6 +3,7 @@
 // /chat/upload, /events) are routes-chat.js's; a group's settings are routes-groups.js's.
 import * as contacts from './contacts.js';
 import * as finding from './finding.js';
+import { isOrg } from './may.js';
 import * as silicons from './silicons.js';
 import * as social from './social.js';
 import * as rail from './rail.js';
@@ -57,19 +58,29 @@ export default function register(on) {
   on('POST', '/api/contacts', ({ session, body }) => contacts.save(session, body));
   on('DELETE', '/api/contacts/:id', ({ session, params }) => contacts.forget(session, decoded(params.id)));
 
-  // ---------- sharing a silicon (its custodian only) ----------
-  on('GET', '/api/silicons/:h/share', ({ session, params, origin }) => social.shareState(session, silicons.owned(session, params.h), origin));
+  // ---------- sharing a silicon: its custodian, or who may let guests in to an organization's ----------
+  const shared = (session, handle) => silicons.need(session, 'guests', handle);
+  on('GET', '/api/silicons/:h/share', ({ session, params, origin }) => social.shareState(session, shared(session, params.h), origin));
   on('POST', '/api/silicons/:h/share', ({ session, params, body, origin }) => {
-    const spec = silicons.owned(session, params.h);
-    if (body.action === 'link') return social.shareLink(session, spec, origin, { renew: body.renew === true });
+    const spec = shared(session, params.h);
+    if (body.action === 'link') return social.shareLink(session, spec, origin, { renew: body.renew === true, ...Object.fromEntries(['ends_at', 'max', 'ask', 'off'].filter((k) => body[k] !== undefined).map((k) => [k, body[k]])) });
     if (body.action === 'invite' && body.carbon) return social.inviteCarbon(session, spec, body.carbon, origin);
     if (body.action === 'invite' && body.email) return social.inviteEmail(session, spec, body.email, origin);
     throw bad('Actions are link, and invite with a carbon id or an email.');
   });
-  on('DELETE', '/api/silicons/:h/share/guests/:id', ({ session, params, origin }) => social.removeGuest(session, silicons.owned(session, params.h), params.id, origin));
-  on('DELETE', '/api/silicons/:h/share/invites/:id', ({ session, params, origin }) => social.removeInvite(session, silicons.owned(session, params.h), params.id, origin));
+  // An organization's: whoever let them in takes them out as well, and a guest goes by themself.
+  on('DELETE', '/api/silicons/:h/share/guests/:id', ({ session, params, origin }) => {
+    const spec = silicons.reachable(session, params.h);
+    return social.removeGuest(session, isOrg(spec.owner) && social.mayTakeOut(session, spec, decoded(params.id)) ? spec : shared(session, params.h), params.id, origin);
+  });
+  on('POST', '/api/silicons/:h/share/asked/:id', ({ session, params, body, origin }) => {
+    if (!['yes', 'no'].includes(body.answer)) throw bad('Answer yes or no.');
+    return social.answerAsked(session, shared(session, params.h), params.id, body.answer === 'yes', origin);
+  });
+  on('DELETE', '/api/silicons/:h/share/invites/:id', ({ session, params, origin }) => social.removeInvite(session, shared(session, params.h), params.id, origin));
 
   // ---------- an invite link ----------
   on('GET', '/api/invites/:token', ({ session, params }) => social.inviteInfo(session, params.token), { open: true });
-  on('POST', '/api/invites/:token/accept', ({ session, params }) => social.acceptInvite(session, params.token));
+  on('POST', '/api/invites/:token/accept', ({ session, params, body }) => social.acceptInvite(session, params.token, body));
+  on('DELETE', '/api/invites/:token/accept', ({ session, params }) => social.takeBack(session, params.token));
 }

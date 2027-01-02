@@ -11,6 +11,7 @@
 //   text, a table    its first lines or cells (`peek`: the server reads only the file's first 4 KB)
 // Anything else, anything too big, and anything that fails keeps its icon.
 
+import { onSwitch } from './whose.js';
 import { files, answerPart, warmKind, sparing, WARM_MOST } from './open/files.js';
 import { FILES as SUITE } from './open/suite-files.js';
 
@@ -206,6 +207,7 @@ async function draw(c) {
 }
 
 const made = new Map();                    // link -> its picture, or null, while this page lives
+onSwitch(() => made.clear());
 // The small picture for the card of `link` (a Briefcase file), as a Blob; null when it has none.
 export function cardPreview(link) {
   const key = String(link || '');
@@ -252,7 +254,7 @@ function hand(url, name) {
 // once the browser has taken the download over; rejects with words to show when it can't be had.
 export async function cardSave(link) {
   const c = await cardOf(link);
-  if (!c?.download || c.missing) throw new Error(c?.missing ? 'That file isn’t there any more, or it wasn’t shared with you.' : 'Beetle can’t download that.');
+  if (!c?.download || c.missing) throw new Error(c?.missing ? 'This file isn’t there any more, or it isn’t shared with you.' : 'Beetle can’t download that.');
   // Opened a moment ago: it is here already.
   const had = c.file?.src && files.had(c.file.src);
   if (had) {

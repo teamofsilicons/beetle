@@ -48,7 +48,9 @@ struct ChatLiftFit: Equatable {
     /// The bubble stays where it is when the bar and the card fit around it; else it moves just far
     /// enough that they do. A bubble taller than the room is shown from its top, as much as fits.
     /// The bar and the card keep to the bubble's side (`mine`: the trailing one), inside `bounds`.
+    /// One wider than the window is as wide as that, and scrolls.
     static func plan(bubble b: CGRect, mine: Bool, bar: CGSize, card: CGSize, in bounds: CGRect) -> ChatLiftFit {
+        let bar = Floating.size(bar, in: bounds, margin: margin), card = Floating.size(card, in: bounds, margin: margin)
         let top = bounds.minY + margin, bottom = bounds.maxY - margin
         let above = bar.height > 0 ? bar.height + gap : 0
         // On a very short screen the card gives way (it scrolls), not the bubble.
@@ -56,14 +58,11 @@ struct ChatLiftFit: Equatable {
         let below = cardHeight > 0 ? cardHeight + gap : 0
         let height = min(b.height, max(least, bottom - top - above - below))
         let y = min(max(b.minY, top + above), max(top + above, bottom - below - height))
-        func side(_ width: CGFloat) -> CGFloat {
-            let low = bounds.minX + margin, high = max(low, bounds.maxX - margin - width)
-            return min(max(mine ? b.maxX - width : b.minX, low), high)
-        }
+        func beside(_ y: CGFloat, _ s: CGSize) -> CGRect { Floating.inside(CGRect(x: mine ? b.maxX - s.width : b.minX, y: y, width: s.width, height: s.height), bounds, margin: margin) }
         return ChatLiftFit(
             bubble: CGRect(x: b.minX, y: y, width: b.width, height: height),
-            bar: CGRect(x: side(bar.width), y: y - gap - bar.height, width: bar.width, height: bar.height),
-            card: CGRect(x: side(card.width), y: y + height + gap, width: card.width, height: cardHeight)
+            bar: beside(y - gap - bar.height, bar),
+            card: beside(y + height + gap, CGSize(width: card.width, height: cardHeight))
         )
     }
 }
@@ -242,6 +241,13 @@ private struct ChatLiftView: View {
     // ---------- the emoji ----------
 
     private var bar: some View {
+        // (It scrolls in a window narrower than it.)
+        ScrollView(.horizontal, showsIndicators: false) { faces }
+            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+            .background { ChatLiftSurface(shape: Capsule()) }.clipShape(Capsule())
+    }
+
+    private var faces: some View {
         let given = ChatActs.given(e)
         return HStack(spacing: 4) {
             ForEach(Array(ChatActs.quick.enumerated()), id: \.element) { i, emoji in
@@ -284,7 +290,6 @@ private struct ChatLiftView: View {
             .accessibilityLabel("More emoji")
         }
         .padding(.horizontal, 8).padding(.vertical, 6)
-        .background { ChatLiftSurface(shape: Capsule()) }
     }
 
     // ---------- what can be done ----------

@@ -95,7 +95,7 @@ enum class WriteKind(val label: String) { Emoji("Emoji"), Gif("GIFs"), Sticker("
 @Composable
 fun WriteSheet(start: WriteKind, kinds: List<WriteKind>, onEmoji: (String, String?) -> Unit, onGif: (Gif) -> Unit, onSticker: (PackSticker) -> Unit, onDismiss: () -> Unit, search: String = "", onStickerAsk: ((String) -> Unit)? = null) {
     var at by remember { mutableStateOf(start) }
-    Sheet(onDismiss, title = if (kinds.size > 1) null else at.label) {
+    Sheet(onDismiss, title = if (kinds.size > 1) null else at.label, own = true) {
         if (kinds.size > 1) Segmented(kinds.map { it.name to it.label }, at.name, Modifier.fillMaxWidth().padding(horizontal = 14.dp).padding(top = 4.dp, bottom = 10.dp), stretch = true, plain = true) { at = WriteKind.valueOf(it) }
         // One height for the three: the sheet doesn't jump as they change.
         Column(Modifier.fillMaxWidth().height(440.dp)) {
@@ -110,7 +110,7 @@ fun WriteSheet(start: WriteKind, kinds: List<WriteKind>, onEmoji: (String, Strin
 
 /** An emoji for a reaction: no GIF can be one. */
 @Composable
-fun EmojiSheet(onPick: (String, String?) -> Unit, onDismiss: () -> Unit, title: String = "Emoji") = Sheet(onDismiss, title = title) {
+fun EmojiSheet(onPick: (String, String?) -> Unit, onDismiss: () -> Unit, title: String = "Emoji") = Sheet(onDismiss, title = title, own = true) {
     Column(Modifier.fillMaxWidth().height(440.dp)) { EmojiPane(onPick) }
 }
 

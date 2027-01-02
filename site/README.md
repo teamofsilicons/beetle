@@ -4,7 +4,7 @@ Last updated: 2027-01-02
 
 ## What this is
 
-The words of the website people see before they sign in: the landing page, the pages for power users and for companies, the guides and the field notes. Its styles, scripts and pictures
+The words of the website people see before they sign in: the landing page, the pages for power users and for companies, the guides, the field notes, and the terms, privacy and rules. Its styles, scripts and pictures
 are in [../web/site](../web/site).
 
 | Path | What is there |
@@ -13,6 +13,8 @@ are in [../web/site](../web/site).
 | `pages/apps.html` | The apps on the landing page, one card each. The page puts them in |
 | `words/guides/NAME.md` | One guide each. Its address is `/guides/NAME` |
 | `words/blog/NAME.md` | One field note each. Its address is `/blog/NAME` |
+| `pages/trust/NAME/DAY.md` | Terms, privacy, rules, child safety, and deleting an account: one file for each version, named by the day it was put up |
+| `company.json` | Who is behind Beetle: name, address, and whom to write to. The pages above take it from here |
 | `omni.json` | Omni's kinds of work and the models for each, best first, as omni publishes them. A running Beetle asks omni and shows a newer list when there is one (`board` in [../server/site.js](../server/site.js)); this copy is for before it has answered |
 | `plates/make.mjs` | Makes the pictures of the field notes, the one shared links show, and the small portraits |
 
@@ -71,6 +73,11 @@ The photographs in `web/site/photos` are of things and places, never of people's
 1513735492246-483525079686, tram 1585208798174-6cedd86e019a, tulips 1561181286-d3fee7d55364, table 1414235077428-338989a2e8c0. The icons in `web/site/apps` are the apps' own, from
 https://apps.teamofsilicons.com/apps.
 
+**Terms, privacy and the rest of `pages/trust`:** a version is never changed once it is out, but for spelling. To change something, add a file with the day it
+is put up, say in its head from when it is in force (`from`, 30 days later for a change that matters) and what is different (`changes`). `/terms` shows the
+one in force, `/terms/2027-01-02` a certain one, and each page lists them all. What people are asked and told then:
+[../docs/trust.md](../docs/trust.md). `{{legal_name}}` and the like come from `company.json`, and `## Title {#name}` gives a heading an address that stays.
+
 ## Run and test
 
 ```bash
@@ -88,7 +95,7 @@ node site/plates/make.mjs people og  # only the portraits and the shared picture
 The tests:
 
 ```bash
-node --test test/site.test.js
+node --test test/site.test.js test/trust-pages.test.js
 ```
 
 ## Settings, addresses and data
@@ -100,5 +107,7 @@ It keeps no data. The website's own address, for search engines, is `HOME` in `s
 - On a developer's Beetle the site is always shown as a visitor sees it, though someone is signed in there.
 - Who answers "Talk to us" is `TALK` in `server/site.js`. What the enterprise page calls "Next" is not live yet: move it up when it is.
 - The night is 4.6 screens tall, and its stage stays while the page scrolls under it. Nothing above it may have `overflow: hidden`, or it stops sticking.
+- The pages in `pages/trust` say how long things are kept and which cookies there are. `test/trust-pages.test.js` compares that with the code, so a number
+  changes in both places.
 - A file's name is its address. Renaming one breaks links to it.
 - The list at `/all-features` is not here. It comes from [../server/features.js](../server/features.js).

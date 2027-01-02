@@ -7,7 +7,7 @@ export function trouble({ member, home, homeFailed }) {
   if (homeFailed) return 'Check Home';
   if (!home || (home.ready && home.live !== false)) return '';
   if (home.live === false) return 'Home is offline';
-  return home.providers?.some((p) => p.accounts?.length) ? 'Home is signed out' : 'Set up your Home';
+  return home.providers?.some((p) => p.accounts?.length) ? 'Sign in to your AI account' : 'Set up your Home';
 }
 // Up to three: with more, the three nearest a limit, in the order they stand. `left(a)` is what is left of one.
 export function nearest(accounts, left, most = 3) {

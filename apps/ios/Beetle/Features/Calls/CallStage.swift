@@ -63,7 +63,7 @@ enum CallStage {
     /// Where a minimised call's picture is, in a window this big (inside its safe area).
     static func tile(in room: CGSize, _ corner: UnitPoint) -> CGRect {
         let s = CallTile.size
-        return CGRect(x: corner.x == 0 ? CallTile.edge : room.width - CallTile.edge - s.width, y: corner.y == 0 ? tileTop : room.height - tileBottom - s.height, width: s.width, height: s.height)
+        return Floating.inside(CGRect(x: corner.x == 0 ? CallTile.edge : room.width - CallTile.edge - s.width, y: corner.y == 0 ? tileTop : room.height - tileBottom - s.height, width: s.width, height: s.height), CGRect(origin: .zero, size: room))
     }
 
     private static var window: CallWindow?

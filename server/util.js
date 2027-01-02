@@ -276,7 +276,7 @@ export function unmark(text, { copy = false } = {}) {
 }
 
 // A link a browser may be sent to load: https, or in dev mode a server on this machine (a stand-in DM).
-export const webLink = (u) => /^https:\/\//.test(String(u || '')) || (config.dev && /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//.test(String(u || '')));
+export const webLink = (u) => /^https:\/\//.test(String(u || '')) || ((config.dev || config.standin) && /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//.test(String(u || '')));
 
 // A silicon's photo as its account has it, or null when that is only Iris's default picture.
 // Silicon Accounts never shows that address: it draws a silicon without a photo as the creature of

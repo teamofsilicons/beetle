@@ -38,7 +38,9 @@ Use Android Studio's Java: `export JAVA_HOME="/Applications/Android Studio.app/C
 ./gradlew :app:stageRelease
 
 # The phone's own logic, on the JVM (which rules fire, composed ones too, what a part of the phone
-# still needs from Android, what a notification says, what waits to be sent, whose call it is).
+# still needs from Android, what a notification says, what waits to be sent, whose call it is), and the real
+# sheets and menus in very small windows (Robolectric, only in the tests; the first time it loads Android, 200 MB).
+# With BEETLE_PICTURES=<folder> in front these leave a picture of each.
 ./gradlew :app:testDebugUnitTest
 
 # The message box on a real Android: how tall its words stand, and letters typed right after ":smile:"
@@ -119,11 +121,17 @@ waits to be sent and the last lists on the phone, in the app's own storage. Ever
   A long press on a message opens what the web chat's "More" offers (`MessageActs.kt` holds the rules, `MessageSheets.kt`
   the sheets): Reply, Copy, Forward, Edit, Select (several at once), Info, Inspect, Delete. Forward, Edit and Delete
   are Silicon DM's, so only for a message it holds, on a sign-in that carries it (`/api/chat/features`).
+  `ui/ChatsBars.kt`: what stands over the chats (your photo with a menu of the accounts on this phone, Settings and
+  Sign out; then Settings and a plus) and under them (what is left of the AI accounts, which opens Home). The
+  accounts come from `data/Accounts.kt`.
+  `ui/Floating.kt`: nothing that comes up over a page is cut off. A sheet is always a `Sheet` (`ui/Sheets.kt`), which
+  scrolls what doesn't fit; `own = true` is for one with a list that scrolls itself. A menu is always a `Menu`, never
+  Android's `DropdownMenu`. `FloatingWindowsTest` puts them in very small windows and in every corner.
   `ui/Create.kt`: a new silicon, from its name and creature to deployed (and one left unfinished, picked up again);
   `ui/Bring.kt`: one the carbon has already, brought here with its key;
   `ui/SiliconAsks.kt`: one that a silicon asks for, in Requests, on its chat and as a page (`data/SiliconAsks.kt` keeps them).
-- `call/`: calls through Silicon Ring (LiveKit). Who rings when a call comes in, Ring's app or Beetle, is Beetle's
-  server's to say (`Rings.kt`); a call Beetle rings is a phone call to Android too (`SystemPhone.kt`). A call on
+- `call/`: calls through Silicon Ring (LiveKit). A call rings in Beetle until that is turned off on this phone,
+  whether Ring's app is here or not (`Rings.kt`); a call Beetle rings is a phone call to Android too (`SystemPhone.kt`). A call on
   another device can be moved here, and one here sent to another device, which is asked first (`Handoff.kt`, `Offers.kt`).
   Video: when the camera is offered and runs (`Camera.kt`), the pictures (`Stage.kt`), and the camera itself, which
   `CallMedia.kt` opens and closes for the room, so its light is off on every way out.

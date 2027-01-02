@@ -10,21 +10,23 @@
   --background: #fff;
   --surface: #fff;
   --surface-raised: #fff;
-  --canvas: #fafafa;
-  --surface-muted: #f3f3f3;
-  --surface-pressed: #e8e8e8;
+  --canvas: #f8f8f8;
+  --surface-muted: #f1f1f1;
+  --surface-pressed: #e3e3e3;
   /* The sidebar sits on the canvas, where --surface-muted barely shows (1.04:1). What is on it hovers
      a step darker and presses to the pressed grey. */
   --canvas-hover: color-mix(in oklab, var(--foreground) 5%, var(--canvas));
   --canvas-pressed: var(--surface-pressed);
   --foreground: #1b1b1b;
   --text-soft: #353535;
-  --text-secondary: #555;
-  --text-muted: #737373;
+  --text-secondary: #505050;
+  --text-muted: #6b6b6b;
   --text-faint: #a4a4a4;
-  --border: #ebebeb;
+  --border: #e9e9e9;
   --border-subtle: #f3f3f3;
   --border-strong: #cdcdcd;
+  /* The edge of the paper, and how far it lies from the window's (Silicon UI's AppShell). */
+  --page-line: #e5e7eb; --gap: 8px;
   --accent: #3460f0;
   --accent-strong: #2449c9;
   --accent-subtle: #eef2fe;
@@ -115,9 +117,9 @@ code, .mono { font-family: var(--mono); font-size: .92em; letter-spacing: 0; fon
 .ic { display: inline-grid; place-items: center; width: 1em; height: 1em; flex: none; font-size: 17px; line-height: 1; }
 .muted, .faint { color: var(--text-muted); }
 
-/* ---------- the shell: a quiet sidebar, and a white page beside it ---------- */
-#app { display: flex; height: 100%; }
-.main { flex: 1; min-width: 0; position: relative; display: flex; flex-direction: column; background: var(--surface); overflow: hidden; }
+/* ---------- the shell: the list is the base, and what is open lies on it as a sheet of paper, as in Silicon Accounts ---------- */
+#app { display: flex; height: 100%; background: var(--canvas); }
+.main { flex: 1; min-width: 0; position: relative; display: flex; flex-direction: column; margin: var(--gap) var(--gap) var(--gap) 0; border: 1px solid var(--page-line); border-radius: var(--radius-container); background: var(--surface); overflow: hidden; }
 .tab-frame { flex: 1; width: 100%; height: 100%; border: 0; background: var(--surface); display: block; }
 /* Chats kept open in the background sit on top of each other; only the one on screen is shown. */
 .tabs { position: relative; flex: 1; min-height: 0; display: flex; }
@@ -128,14 +130,15 @@ code, .mono { font-family: var(--mono); font-size: .92em; letter-spacing: 0; fon
 /* The way from a page back to the list. Only a narrow screen needs it (see the end of this file). */
 .page-bar { display: none; }
 
-.side { position: relative; width: var(--side-width, 296px); flex: none; display: flex; flex-direction: column; min-height: 0; background: var(--canvas); border-right: 1px solid var(--border); }
-.side-grip { position: absolute; inset: 0 -5px 0 auto; width: 9px; cursor: col-resize; touch-action: none; z-index: 3; }
-.side-grip::after { content: ""; position: absolute; inset: 0 3px; border-radius: 2px; }
-.side-grip:hover::after { background: var(--border-strong); }
-.side-grip.sizing::after, .side-grip:focus-visible::after { background: var(--accent); }
+.side { position: relative; width: var(--side-width, 296px); flex: none; display: flex; flex-direction: column; min-height: 0; background: var(--canvas); }
+/* Between the list and the paper: a short grip, there when the pointer is. */
+.side-grip { position: absolute; inset: 16px -5px 16px auto; width: 13px; outline: none; cursor: col-resize; touch-action: none; z-index: 3; }
+.side-grip::after { content: ""; position: absolute; top: 50%; left: 2px; width: 4px; height: 24px; margin-top: -12px; border-radius: var(--radius-full); corner-shape: round; background: var(--border-strong); opacity: 0; transform: scaleY(.6); transition: opacity var(--duration-fast) var(--ease-standard), transform var(--duration-standard) var(--ease-standard); }
+.side-grip:hover::after, .side-grip.sizing::after, .side-grip:focus-visible::after { opacity: 1; transform: none; }
+.side-grip.sizing::after, .side-grip:focus-visible::after { background: var(--foreground); }
 #app:has(.side-grip.sizing) iframe { pointer-events: none; }
 html.narrow .side-grip { display: none; }
-.side-top { display: flex; align-items: center; gap: 8px; height: 56px; padding: 0 10px 0 14px; flex: none; }
+.side-top { display: flex; align-items: center; gap: 4px; height: 52px; padding: 0 8px 0 14px; flex: none; }
 .brand { display: flex; align-items: center; gap: 9px; min-width: 0; margin-right: auto; color: var(--foreground); font-size: 16px; font-weight: 500; letter-spacing: -.02em; }
 .brand:hover { color: var(--foreground); text-decoration: none; }
 .logo-img { width: 28px; height: 28px; flex: none; object-fit: contain; }
@@ -144,21 +147,32 @@ html.narrow .side-grip { display: none; }
    their menu is open. */
 @media (hover: hover) and (pointer: fine) { .side .btn.ghost:hover:not(:disabled) { background: var(--canvas-hover); } }
 .side .btn.ghost:active:not(:disabled), .side .btn.ghost[aria-expanded="true"] { background: var(--canvas-pressed); color: var(--foreground); }
-.side-search { position: relative; flex: 1; min-width: 0; overflow: hidden; }
-.side-search .btn { position: absolute; top: 1px; right: 1px; }
-.side-search input { width: 100%; height: 32px; padding: 0 32px 0 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-control); background: var(--surface); color: var(--foreground); font-size: 14px; outline: 0; -webkit-appearance: none; appearance: none; transition: border-color var(--duration-fast) var(--ease-standard); }
+/* The search: a quiet field under the name, with its keys; it is written in where it stands. */
+.side-find { flex: none; padding: 0 8px; }
+.side-find-open { display: flex; align-items: center; gap: 8px; width: 100%; height: 32px; padding: 0 6px 0 9px; border: 0; border-radius: var(--radius-control); background: var(--surface-muted); color: var(--text-muted); font-size: 14px; text-align: left; cursor: text; transition: background-color var(--duration-fast) var(--ease-standard); }
+@media (hover: hover) and (pointer: fine) { .side-find-open:hover { background: var(--canvas-hover); } }
+.side-find-open:active { background: var(--canvas-pressed); }
+.side-find-open:focus-visible { outline-offset: -2px; }
+.side-find-open .ic { font-size: 16px; }
+.side-find-open span { flex: 1; }
+.side-find-open kbd { display: grid; place-items: center; height: 20px; padding: 0 5px; border: 1px solid var(--border); border-radius: var(--radius-detail); background: var(--surface); box-shadow: var(--shadow-resting); font: 500 11px/1 var(--font); }
+@media (pointer: coarse) { .side-find-open kbd { display: none; } }
+.side-search { position: relative; min-width: 0; overflow: hidden; }
+.side-search > .ic { position: absolute; left: 9px; top: 8px; color: var(--text-muted); font-size: 16px; pointer-events: none; }
+.side-search .btn { position: absolute; top: 1px; right: 1px; width: 30px; height: 30px; }
+.side-search input { width: 100%; height: 32px; padding: 0 32px 1px 32px; border: 1px solid var(--border-strong); border-radius: var(--radius-control); background: var(--surface); color: var(--foreground); font-size: 14px; outline: 0; -webkit-appearance: none; appearance: none; transition: border-color var(--duration-fast) var(--ease-standard); }
 .side-search input::placeholder { color: var(--text-muted); }
 @media (hover: hover) and (pointer: fine) { .side-search input:hover:not(:focus) { border-color: var(--foreground); } }
 .side-search input:focus { border-color: var(--foreground); }
 .side-search input::-webkit-search-cancel-button { display: none; }
 .side-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 2px 8px 12px; }
-.side-filter { display: flex; align-items: flex-start; gap: 6px; padding: 0 0 6px 15px; color: var(--text-muted); }
+.side-filter { display: flex; align-items: flex-start; gap: 6px; padding: 10px 0 6px 11px; color: var(--text-muted); }
 .side-filter-pills { --before: 0px; --after: 0px; display: flex; min-width: 0; gap: 2px; margin: -3px 0; padding: 3px 12px 3px 3px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--before), #000 calc(100% - var(--after)), transparent); mask-image: linear-gradient(to right, transparent, #000 var(--before), #000 calc(100% - var(--after)), transparent); }
 /* One line, however narrow the list is: it fades where it goes on (one-line.js). */
 .side-filter-pills[data-before] { --before: 24px; }
 .side-filter-pills[data-after] { --after: 24px; }
 .side-filter-pills::-webkit-scrollbar { display: none; }
-.side-filter-pill { flex: none; height: 28px; padding: 0 9px; border: 1px solid transparent; border-radius: var(--radius-full); background: none; color: inherit; font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; white-space: nowrap; }
+.side-filter-pill { flex: none; height: 26px; padding: 0 8px; border: 1px solid transparent; border-radius: var(--radius-control); background: none; color: inherit; font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; white-space: nowrap; }
 .side-filter-pill[aria-pressed="true"] { border-color: var(--border); background: var(--surface); color: var(--foreground); box-shadow: var(--shadow-subtle); }
 .side-filter:focus-within, .side-filter:hover { color: var(--foreground); }
 .side-label { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 6px 0 10px; color: var(--text-muted); font-size: 12px; font-weight: 500; letter-spacing: 0; }
@@ -177,18 +191,17 @@ html.narrow .side-grip { display: none; }
 /* Waiting on something in the list (searching Silicon DM): small, in the list's own measure. */
 .side-scroll .loading { gap: 8px; padding: 6px 10px; font-size: 13px; }
 
-/* One chat in the list: who, when, and the last thing said. The open one is blue, like iMessage. */
-.chat-row { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 10px; width: 100%; min-height: 56px; padding: 7px 10px 7px 8px; border: 0; border-radius: var(--radius-container); background: none; color: var(--foreground); text-align: left; transition: background-color var(--duration-fast) var(--ease-standard); }
+/* One chat in the list: who, when, and the last thing said. The open one is a step darker, and its picture carries the colour. */
+.chat-row { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 10px; width: 100%; min-height: 50px; padding: 6px 10px 6px 8px; border: 0; border-radius: var(--radius-container); background: none; color: var(--foreground); text-align: left; transition: background-color var(--duration-fast) var(--ease-standard); }
 .chat-row + .chat-row { margin-top: 1px; }
 /* A call is going on in this group. */
 .chat-live { display: grid; place-items: center; color: var(--success); }
-.chat-row[aria-current="true"] .chat-live { color: inherit; }
 .chat-pin { display: grid; place-items: center; margin: -5px -3px; padding: 5px; cursor: grab; touch-action: none; }
 .chat-row.dragging { opacity: .55; cursor: grabbing; }
 .chat-row.pin-before { box-shadow: inset 0 2px var(--accent); }
 .chat-row.pin-after { box-shadow: inset 0 -2px var(--accent); }
 .chat-row:focus-visible { outline-offset: -2px; }
-.chat-row .avatar { width: 40px; height: 40px; font-size: 14px; }
+.chat-row .avatar { width: 36px; height: 36px; font-size: 13px; }
 .chat-words { display: grid; gap: 1px; min-width: 0; }
 .chat-top { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 .chat-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 500; }
@@ -196,7 +209,6 @@ html.narrow .side-grip { display: none; }
 .chat-sub { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--text-muted); font-size: 13px; }
 .chat-last { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .draft-label { margin-right: 5px; color: var(--accent-strong); font-weight: 600; }
-.chat-row[aria-current="true"] .draft-label { color: inherit; }
 .chat-tag { flex: none; height: 18px; padding: 0 6px; border-radius: var(--radius-full); background: var(--surface-pressed); color: var(--text-secondary); font-size: 11px; font-weight: 500; line-height: 18px; }
 .chat-count { flex: none; min-width: 18px; height: 18px; padding: 0 5px; border-radius: var(--radius-full); background: var(--accent); color: var(--accent-foreground); font-size: 11px; font-weight: 500; line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; }
 /* The one place Beetle sets 600: a chat with something new in it. */
@@ -219,27 +231,21 @@ html.narrow .side-grip { display: none; }
 }
 .chat-row:active { background: var(--canvas-pressed); transition-duration: 0s; }
 .chat-row:active .pic-dot { border-color: var(--canvas-pressed); transition-duration: 0s; }
-.chat-row[aria-current="true"] { background: var(--accent); color: var(--accent-foreground); }
-.chat-row[aria-current="true"]:active { background: var(--accent-strong); }
-/* All white on the blue: any softer white falls under 4.5:1 for the time and the last line. */
-.chat-row[aria-current="true"] :is(.chat-time, .chat-sub, .chat-last) { color: var(--accent-foreground); }
-.chat-row[aria-current="true"] .chat-count { background: var(--accent-foreground); color: var(--accent-strong); }
-.chat-row[aria-current="true"] .chat-tag { background: color-mix(in oklab, var(--accent-foreground) 18%, transparent); color: var(--accent-foreground); }
-.chat-row[aria-current="true"] .pic-dot { border-color: var(--accent); }
-.chat-row[aria-current="true"]:active .pic-dot { border-color: var(--accent-strong); }
-.chat-row[aria-current="true"]:focus-visible { outline-color: color-mix(in oklab, var(--accent-foreground) 85%, transparent); }
+.chat-row[aria-current="true"] { background: var(--canvas-pressed); }
+/* A darker grey on it, so that the time and the last line stay over 4.5:1. */
+.chat-row[aria-current="true"] :is(.chat-time, .chat-sub, .chat-last) { color: var(--text-secondary); }
+.chat-row[aria-current="true"] .chat-tag { background: color-mix(in oklab, var(--foreground) 10%, transparent); color: var(--text-soft); }
+.chat-row[aria-current="true"] .pic-dot { border-color: var(--canvas-pressed); }
 .chat-row.drop-target { background: var(--accent-subtle); outline: 2px dashed var(--accent); outline-offset: -3px; }
 .chat-row.drop-target .chat-last { display: none; }
 .chat-row.drop-target .chat-sub::before { content: 'Drop to attach'; flex: 1; color: var(--accent-strong); font-weight: 500; }
-.chat-row.drop-target[aria-current="true"] { background: var(--accent); outline-color: var(--accent-foreground); }
-.chat-row.drop-target[aria-current="true"] .chat-sub::before { color: inherit; }
 .chat-row.invites .avatar { background: var(--accent-subtle); color: var(--accent); }
 /* A chat on Silicon DM that isn't in Beetle yet, found by the search (opening it adds it): a little
    smaller than the chats that are. */
-.chat-row.found-dm { min-height: 48px; padding-block: 5px; }
-.chat-row.found-dm .avatar { width: 36px; height: 36px; font-size: 13px; }
+.chat-row.found-dm { min-height: 44px; padding-block: 5px; }
+.chat-row.found-dm .avatar { width: 32px; height: 32px; font-size: 12px; }
 
-.side-foot { flex: none; display: flex; flex-direction: column; gap: 2px; padding: 8px; border-top: 1px solid var(--border); }
+.side-foot { flex: none; display: flex; flex-direction: column; gap: 2px; padding: 8px; }
 .foot-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 4px 8px; border: 0; border-radius: var(--radius-container); background: none; color: var(--foreground); text-align: left; font-size: 14px; transition: background-color var(--duration-fast) var(--ease-standard); }
 @media (hover: hover) and (pointer: fine) { .foot-row:hover { background: var(--canvas-hover); transition-duration: 0s; } }
 .foot-row:active { background: var(--canvas-pressed); transition-duration: 0s; }
@@ -284,7 +290,7 @@ html.narrow .side-grip { display: none; }
 .inspect-facts dd { margin: 0; font-family: var(--mono); font-size: 12.5px; overflow-wrap: anywhere; user-select: all; }
 .inspect-json { max-height: min(44vh, 420px); margin: 0; padding: 12px; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius-container); background: var(--canvas); font-family: var(--mono); font-size: 12px; line-height: 1.5; white-space: pre; tab-size: 2; }
 /* The card a ring glyph shows under the mouse: whose account, and each limit drawn. */
-.tip { position: fixed; z-index: 96; max-width: min(320px, calc(100vw - 16px)); padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-container); background: var(--surface-raised); color: var(--foreground); box-shadow: var(--shadow-floating); font-size: 13px; line-height: 1.4; pointer-events: none; animation: menu-in var(--duration-fast) var(--ease-enter) both; }
+.tip { position: fixed; z-index: 96; max-width: 320px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-container); background: var(--surface-raised); color: var(--foreground); box-shadow: var(--shadow-floating); font-size: 13px; line-height: 1.4; pointer-events: none; animation: menu-in var(--duration-fast) var(--ease-enter) both; }
 .acct-tip { display: flex; flex-direction: column; gap: 6px; min-width: 200px; }
 .acct-tip-head { display: flex; align-items: center; gap: 7px; }
 .acct-tip-head .plogo, .acct-tip-head .ic { width: 15px; height: 15px; font-size: 15px; flex: none; }
@@ -475,18 +481,16 @@ input[type="radio"], input[type="checkbox"] { accent-color: var(--accent); }
 
 /* ---------- dialogs, menus and notices ---------- */
 /* Silicon UI's dialog: an edged panel, a header with a divider and a small close button, roomy body. */
-.modal-back { position: fixed; inset: 0; z-index: 80; display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; padding: 16px; background: var(--scrim); animation: fade var(--duration-fast) var(--ease-enter) both; }
-/* A dialog that grows while you use it (finding people, a chat's info) sits near the top, so the field
-   you type in stays where it is. */
-.modal-back.top { place-items: start center; padding-top: min(12vh, 96px); }
+.modal-back { position: fixed; inset: 0; z-index: 80; background: var(--scrim); animation: fade var(--duration-fast) var(--ease-enter) both; }
+/* Where a dialog goes is the script's to say (ui.js modal, tab/float.js): in the middle, or near the top
+   for one that grows while you use it, so the field you type in stays where it is. */
 /* On its way out: it fades, and clicks already go to what is behind it. */
 .modal-back.closing { pointer-events: none; animation: fade-out var(--duration-fast) var(--ease-standard) forwards; }
-.modal { width: min(480px, 100%); min-width: 0; max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px); display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: var(--radius-overlay); background: var(--surface-raised); color: var(--foreground); box-shadow: var(--shadow-floating); animation: modal-in var(--duration-spring) var(--ease-spring) both; }
-.modal-back.top .modal { max-height: calc(100vh - min(12vh, 96px) - 16px); max-height: calc(100dvh - min(12vh, 96px) - 16px); }
+.modal { width: 480px; min-width: 0; display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: var(--radius-overlay); background: var(--surface-raised); color: var(--foreground); box-shadow: var(--shadow-floating); animation: modal-in var(--duration-spring) var(--ease-spring) both; }
 .modal-back.closing .modal { animation: modal-out var(--duration-fast) var(--ease-standard) forwards; }
 /* The panel takes focus only from script, while what is in it loads: no ring around the whole dialog. */
 .modal:focus { outline: none; }
-.modal.wide { width: min(820px, 100%); }
+.modal.wide { width: 820px; }
 .modal header { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; padding: 24px; border-bottom: 1px solid var(--border); }
 .modal header h2 { min-width: 0; font-size: 18px; line-height: 1.4; font-weight: 500; letter-spacing: var(--tracking-body); overflow-wrap: anywhere; }
 /* A 32px close button, centred on the title's first line. */
@@ -495,6 +499,8 @@ input[type="radio"], input[type="checkbox"] { accent-color: var(--accent); }
 .modal header .btn.icon:active:not(:disabled) { background: var(--surface-muted); color: var(--foreground); }
 .modal-body { display: flex; flex-direction: column; gap: 14px; padding: 24px; overflow-y: auto; overscroll-behavior: contain; font-size: 14px; }
 .modal-body:empty { display: none; }
+/* In a window too short for even its heading and its buttons, all of it scrolls, and this part never goes to nothing. */
+.modal[data-float-tight~="h"] .modal-body { min-height: 80px; }
 .modal footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 0 24px 24px; }
 /* A confirm with nothing more to say than its title: its buttons keep their distance from the divider. */
 .modal header + footer, .modal-body:empty + footer { padding-top: 24px; }
@@ -519,8 +525,8 @@ body:has(> .fresh) > #app { flex: 1; min-height: 0; height: auto; }
 
 /* A note: Silicon UI's toast, a light card with a round status mark. It sits at the top, out of the
    way of every composer and above the dialogs that sit near the top, and under the banners of calls
-   coming in while any shows (tabhost.js keeps --ringings-bottom). Only its button takes clicks. */
-.toast { position: fixed; z-index: 100; top: max(14px, calc(var(--ringings-bottom, 0px) + 8px)); transition: top var(--duration-standard) var(--ease-standard); left: 0; right: 0; display: flex; align-items: flex-start; gap: 12px; width: max-content; max-width: min(26rem, calc(100vw - 32px)); margin-inline: auto; padding: 12px 14px 12px 12px; border: 1px solid var(--border); border-radius: var(--radius-container); background: var(--surface-raised); color: var(--foreground); box-shadow: var(--shadow-floating); font-size: 14px; font-weight: 500; line-height: 1.4; pointer-events: none; animation: toast-in var(--duration-standard) var(--ease-enter) both; }
+   coming in while any shows (ui.js toast, tab/float.js). Only its button takes clicks. */
+.toast { position: fixed; z-index: 100; transition: top var(--duration-standard) var(--ease-standard); display: flex; align-items: flex-start; gap: 12px; width: max-content; max-width: 26rem; padding: 12px 14px 12px 12px; border: 1px solid var(--border); border-radius: var(--radius-container); background: var(--surface-raised); color: var(--foreground); box-shadow: var(--shadow-floating); font-size: 14px; font-weight: 500; line-height: 1.4; pointer-events: none; animation: toast-in var(--duration-standard) var(--ease-enter) both; }
 .toast > .ic { display: grid; place-items: center; width: 30px; height: 30px; border: 1px solid var(--border); border-radius: var(--radius-full); background: var(--surface-muted); color: var(--text-muted); font-size: 16px; }
 .toast.good > .ic { border-color: color-mix(in oklab, var(--success) 24%, var(--border)); background: color-mix(in oklab, var(--success) 10%, var(--surface)); color: var(--success); }
 .toast.bad > .ic { border-color: color-mix(in oklab, var(--danger) 26%, var(--border)); background: color-mix(in oklab, var(--danger) 10%, var(--surface)); color: var(--danger); }
@@ -535,7 +541,7 @@ body:has(> .fresh) > #app { flex: 1; min-height: 0; height: auto; }
 @keyframes toast-out { to { opacity: 0; transform: translateY(-4px); } }
 /* Silicon UI's menu: an edged panel; rows rounded to sit inside its corner; a red tint under a row
    that removes something. */
-.menu { position: fixed; z-index: 90; min-width: 200px; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); overflow-y: auto; padding: 5px; border: 1px solid var(--border); border-radius: var(--radius-container); background: var(--surface-raised); color: var(--foreground); box-shadow: var(--shadow-floating); transform-origin: top center; animation: menu-in var(--duration-fast) var(--ease-enter) both; }
+.menu { position: fixed; z-index: 90; min-width: 200px; overflow-y: auto; padding: 5px; border: 1px solid var(--border); border-radius: var(--radius-container); background: var(--surface-raised); color: var(--foreground); box-shadow: var(--shadow-floating); transform-origin: top center; animation: menu-in var(--duration-fast) var(--ease-enter) both; }
 .menu button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 34px; padding: 0 11px; border: 0; border-radius: calc(var(--radius-container) - 6px); background: none; color: var(--foreground); font-size: 14px; line-height: 1.4; text-align: left; transition: background-color var(--duration-instant) var(--ease-standard); }
 .menu button > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The menu itself takes focus only so arrows work at once; it draws no ring of its own. */
@@ -544,6 +550,8 @@ body:has(> .fresh) > #app { flex: 1; min-height: 0; height: auto; }
 .menu button:focus-visible { background: var(--surface-muted); outline: 0; }
 .menu button:active { background: color-mix(in oklab, var(--foreground) 6%, var(--surface)); }
 .menu button .ic { font-size: 17px; color: var(--text-secondary); }
+.menu button > .avatar.xs { margin-inline: -1.5px; }                /* as wide as an icon, so the words line up */
+.menu button .menu-tick { margin-left: auto; color: var(--foreground); font-size: 15px; }
 .menu button.danger, .menu button.danger .ic { color: var(--danger); }
 @media (hover: hover) and (pointer: fine) { .menu button.danger:hover { background: color-mix(in oklab, var(--danger) 8%, var(--surface)); } }
 .menu button.danger:focus-visible, .menu button.danger:active { background: color-mix(in oklab, var(--danger) 8%, var(--surface)); }
@@ -670,7 +678,11 @@ html.call-dragging iframe { pointer-events: none; }
 .call.mini .call-actions .lbl { display: none; }
 
 /* ---------- a call coming in: a banner over everything, top centre, as on Signal ---------- */
-.ringings { position: fixed; z-index: 95; top: 12px; left: 50%; display: flex; flex-direction: column; gap: 8px; width: min(360px, calc(100vw - 16px)); translate: -50% 0; pointer-events: none; }
+.ringings { position: fixed; z-index: 95; display: flex; flex-direction: column; gap: 8px; width: 360px; pointer-events: none; }
+/* What only shows something lets the pointer through. Once it has to scroll, it takes it. */
+:is(.ringings, .toast, .tip)[data-float-tight] { pointer-events: auto; overscroll-behavior: contain; }
+/* A menu comes out of what it was opened from. */
+:is(.menu, .tip, .app-pick)[data-side="above"] { transform-origin: bottom center; }
 .ringings:empty { display: none; }
 .ringing { display: flex; align-items: center; gap: 10px; padding: 8px; border: 1px solid var(--border); border-radius: var(--radius-overlay); background: var(--surface-raised); box-shadow: var(--shadow-floating); pointer-events: auto; animation: ringing-in var(--duration-spring) var(--ease-spring) both; }
 .ringing.leaving { animation: ringing-out var(--duration-fast) var(--ease-standard) forwards; pointer-events: none; }
@@ -680,6 +692,7 @@ html.call-dragging iframe { pointer-events: none; }
 .ringing .call-ring .avatar { width: 36px; height: 36px; font-size: 13px; box-shadow: none; }
 .ringing-who { display: flex; flex: 1; flex-direction: column; min-width: 0; gap: 1px; }
 .ringing-who b { overflow: hidden; font-size: 14px; font-weight: 600; white-space: nowrap; text-overflow: ellipsis; }
+.ringing-who b span { font-size: inherit; font-weight: 500; }
 .ringing-who span { overflow: hidden; color: var(--text-secondary); font-size: 12.5px; white-space: nowrap; text-overflow: ellipsis; }
 /* What a screen reader is told as it rings (tabhost.js ringIn): not shown. */
 .ringing-say { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -698,7 +711,10 @@ html.call-dragging iframe { pointer-events: none; }
 /* ---------- narrow screens: one pane at a time, like Messages on a phone ---------- */
 /* app.js keeps html.narrow in step with the window, and says on #app which pane is up: the list, or
    the chat or page opened from it. A chat has its own way back, in its header; a page gets .page-bar. */
-html.narrow .side { flex: 1; width: 100%; border-right: 0; }
+/* No room for a sheet on a base: what is open is the whole screen. */
+html.narrow { --gap: 0px; }
+html.narrow .main { border: 0; border-radius: 0; }
+html.narrow .side { flex: 1; width: 100%; }
 html.narrow #app[data-pane="list"] .main, html.narrow #app:not([data-pane]) .main { display: none; }
 html.narrow #app[data-pane="main"] .side { display: none; }
 html.narrow .main[data-showing="pages"] > .page-bar { display: flex; flex: none; align-items: center; min-height: 52px; padding: 6px 10px 6px 6px; border-bottom: 1px solid var(--border); background: var(--surface); }

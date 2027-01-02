@@ -12,6 +12,7 @@
 import { config } from './config.js';
 import * as homes from './home.js';
 import * as omni from './omni.js';
+import * as rights from './may.js';
 import * as records from './records.js';
 import * as sup from './supervisor.js';
 
@@ -75,9 +76,11 @@ export function judge(accounts, { now = Date.now(), more = false } = {}) {
 // another provider when there is one to connect); someone it is shared with can only ask them.
 export function shownTo(found, spec, account) {
   if (!found) return null;
-  const mine = spec.owner === account?.id;
+  // An organization's: whoever may change its Home. The others are told that its admins are the ones to ask.
+  const org = rights.isOrg(spec.owner);
+  const mine = org ? rights.may(account, 'configure') && !!rights.why(account, spec) && rights.keyFor(account.id) === spec.owner : spec.owner === account?.id;
   const out = { reason: found.reason, providers: found.providers, ...(found.resets ? { resets: found.resets } : {}), canFix: mine && (found.reason === 'signed_out' || !!found.more) };
-  if (!mine) out.custodian = names.get(spec.owner) || String(spec.owner || '').replace(/^c:/, '');
+  if (!mine) out.custodian = org ? `${rights.nameOfHome(spec.owner)}’s admins` : names.get(spec.owner) || String(spec.owner || '').replace(/^c:/, '');
   return out;
 }
 
@@ -211,7 +214,7 @@ export function turnEnded(spec, entry, { chat = true } = {}) {
   const account = named.length > 1 && named[0] ? named[0] : `*${spec.handle}`;
   const marks = failures.get(spec.owner);
   if (!entry.error) { if ((entry.stopReason || 'end_turn') === 'end_turn') { marks?.delete(account); if (chat) marks?.delete(`*${spec.handle}`); } return; }
-  const reason = classify(entry.error);
+  const reason = classify(entry.detail || entry.error);
   if (!reason || (!chat && account.startsWith('*'))) return;
   if (!marks) failures.set(spec.owner, new Map([[account, { reason, until: Date.now() + FAILED_MS[reason] }]]));
   else marks.set(account, { reason, until: Date.now() + FAILED_MS[reason] });

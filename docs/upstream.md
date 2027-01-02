@@ -259,15 +259,14 @@ What Beetle still keeps itself (`server/oncall.js`): two tabs of one browser hav
 device to Ring, and `client` tells them apart. Ring also gives the call to whoever asks for its audio, so
 Beetle's `409 call_moved` stays: without it, two apps with bad connections would take it from each other in turns.
 
-## 20. Ring: who rings when Ring and an Interface are on the same device (partly fixed in Ring 1.1.0; Beetle asks the device)
+## 20. Ring: who rings when Ring and an Interface are on the same device (Beetle rings everywhere since January 2027)
 
 Ring rings every device an account has and the Interface too; it does not know that two of them are one
 phone. `GET /v1/devices` gives platform, name, `online`, `ring_enabled`, the kinds of push and, since 1.1.0, `app`:
-"Ring" for Ring's own apps. So Beetle on a phone is no longer taken for Ring on it. Nothing tells yet
-which of two iPhones this one is. So Beetle's apps look whether Ring is installed (Android: the package
-`com.teamofsilicons.ring`; iPhone: its address scheme), and `GET /api/calls/rings` says whether Ring would
-really ring on that kind of device (signed in, not silenced, reachable). With two phones of one kind it
-can be wrong for one of them.
+"Ring" for Ring's own apps. Nothing tells which of two iPhones this one is. Beetle used to guess from that
+whether Ring's app would ring, and then stayed quiet itself. Few people have that app, and a wrong guess was a
+missed call, so Beetle now rings on every device until the person turns it off there. Somebody who has both
+apps on one device hears two.
 
 Smallest fix: `installation` on a device, an ID that Ring's app keeps where another app of the same team can
 read it (an iOS keychain access group; on Android a provider that asks for the same signature), given

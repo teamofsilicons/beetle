@@ -412,11 +412,6 @@ final class LiveTests: XCTestCase {
         try await until("nothing is offered") { calls.elsewhere == nil && !calls.busy }
     }
 
-    func testWhoRingsIsAsked() async throws {
-        let said = try await Beetle.api.get("/api/calls/rings?platform=ios&ring_app=false")
-        XCTAssertEqual(said.so("by"), "beetle")
-    }
-
     func testAccessComputersAndMinds() async throws {
         let access = AppsAccess(try await Beetle.api.get("/api/access"))
         XCTAssertEqual(access.state("present"), .denied)

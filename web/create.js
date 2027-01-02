@@ -3,8 +3,11 @@
 // typed is kept until the silicon is made, through leaving the page and through a create that fails.
 // The shell calls newSilicon(ctx, main), and resumeSilicon(ctx, main, s) for one that was made but
 // never deployed. ctx = { me, silicons, home, go, events, onLeave, patch, refresh }.
-import { api, ApiError, askApproval, h, icon, avatar, toast, spinner, field, debounce, modal, confirmBox } from './ui.js';
+import { useField } from './org-who.js';
+import { sent } from './org-ask.js';
+import { api, ApiError, askApproval, h, icon, avatar, toast, spinner, field, debounce, float, modal, confirmBox } from './ui.js';
 import { newSeed } from './avatar.js';
+import { onSwitch } from './whose.js';
 import { providerIcon } from './home.js';
 import { takeFirst } from './site/first.js';
 import { makingWith, TRYING } from './making.js';
@@ -40,7 +43,7 @@ export const appName = (id) => APP_WORDS[id]?.[0] || id;
 // A picture someone chose, read for a preview and kept to upload once the silicon exists.
 export function photoPicker({ current = null, onPick, size = 'xl', fallback } = {}) {
   const input = h('input', { type: 'file', accept: PHOTO_TYPES.join(','), hidden: true });
-  const tile = h('button', { class: `photo-tile ${size}`, type: 'button', title: 'Choose a photo', 'aria-label': 'Choose a photo' });
+  const tile = h('button', { 'data-count': 'create.photo', class: `photo-tile ${size}`, type: 'button', title: 'Choose a photo', 'aria-label': 'Choose a photo' });
   const show = (src) => {
     if (src) {
       const img = h('img', { src, alt: '', decoding: 'async', referrerpolicy: 'no-referrer' });
@@ -146,23 +149,6 @@ function appPicker(at, { have, onPick, onClose }) {
     onPick(a);
     at.focus({ preventScroll: true });
   }
-  // Under the +, or over it when there is more room there; it follows the page as it scrolls.
-  function place() {
-    if (!at.isConnected) { close(); return; }
-    const r = at.getBoundingClientRect();
-    const w = Math.min(320, innerWidth - 16);
-    const below = innerHeight - r.bottom - 14;
-    const above = r.top - 14;
-    const down = below >= 280 || below >= above;
-    Object.assign(box.style, {
-      width: `${w}px`,
-      left: `${Math.max(8, Math.min(r.left, innerWidth - w - 8))}px`,
-      top: down ? `${r.bottom + 6}px` : '',
-      bottom: down ? '' : `${innerHeight - r.top + 6}px`,
-      maxHeight: `${Math.min(400, down ? below : above)}px`,
-      transformOrigin: down ? 'top left' : 'bottom left',
-    });
-  }
   // Enter takes the first app; the arrows move through the list. Escape or Tab
   // closes it and gives the keyboard back to the +; so does a press anywhere else, minus the focus.
   input.addEventListener('input', draw);
@@ -187,27 +173,23 @@ function appPicker(at, { have, onPick, onClose }) {
   };
   // A press on the + itself is left to the +, which closes it.
   const outside = (e) => { if (!box.contains(e.target) && !at.contains(e.target)) close(); };
-  const follow = (e) => { if (!box.contains(e.target)) place(); };
   function close() {
     if (!open) return;
     open = false;
+    held.stop();
     box.remove();
     document.removeEventListener('keydown', onKey, true);
     document.removeEventListener('pointerdown', outside, true);
     window.removeEventListener('blur', close);
-    window.removeEventListener('scroll', follow, true);
-    window.removeEventListener('resize', place);
     at.setAttribute('aria-expanded', 'false');
     onClose?.();
   }
-  document.body.append(box);
+  // Under the +, or over it when there is more room there; it follows the page as it scrolls.
+  const held = float(box, at, { clear: true, gone: close });
   at.setAttribute('aria-expanded', 'true');
   document.addEventListener('keydown', onKey, true);
   document.addEventListener('pointerdown', outside, true);
   window.addEventListener('blur', close);
-  window.addEventListener('scroll', follow, true);
-  window.addEventListener('resize', place);
-  place();
   draw();
   // A phone would put its keyboard over the list, so there the box waits to be tapped.
   (matchMedia('(pointer: fine)').matches ? input : box).focus({ preventScroll: true });
@@ -252,8 +234,9 @@ async function deploy(ctx, area, { form, spec, apps }) {
   if (!s) {
     mark('account', 'run');
     try {
-      s = await making.account(form.handle, { ...(form.request ? { request: form.request.id } : {}), handle: form.handle, displayName: form.name, description: form.about, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, pfpSeed: form.seed, advanced: advancedOf(form.adv) });
+      s = await making.account(ctx.me.org ? `${form.handle}.${ctx.me.org.org_id}` : form.handle, { ...(form.request ? { request: form.request.id } : {}), handle: form.handle, displayName: form.name, description: form.about, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, pfpSeed: form.seed, advanced: advancedOf(form.adv), ...(ctx.me.org && form.use ? { use: form.use } : {}) });
     } catch (e) { return fail('account', saying(e), [], e); }
+    if (s.request) return { asked: s.request };              // the admin in whose name they make silicons is signed in nowhere
     ctx.patch(s);
     if (form.photo) {
       try { s = await uploadPhoto(s.handle, form.photo); ctx.patch(s); } catch (e) { toast(`${e.message} You can add it later in settings.`, 'bad'); }
@@ -291,7 +274,7 @@ async function deploy(ctx, area, { form, spec, apps }) {
 // An X on one takes it off, the + after them adds one from the store. Silicon's own (`core`) stay.
 // `apps` is the list itself, changed in place; `onChange` hears of each change.
 function appChips(apps, core, onChange) {
-  const add = h('button', { class: 'chip chip-add', type: 'button', title: 'Add an app', 'aria-label': 'Add an app', 'aria-haspopup': 'dialog', 'aria-expanded': 'false' }, icon('plus'));
+  const add = h('button', { 'data-count': 'create.apps', class: 'chip chip-add', type: 'button', title: 'Add an app', 'aria-label': 'Add an app', 'aria-haspopup': 'dialog', 'aria-expanded': 'false' }, icon('plus'));
   const chips = h('div', { class: 'chips app-chips' }, add);
   let shut = null;                                       // closes the picker while it is open
   let still = false;                                     // while it deploys, its apps stay as they are
@@ -350,14 +333,14 @@ function reviewPage(ctx, main, { spec, back, reuse = false }) {
   }
   go.addEventListener('click', async () => {
     if (key?.rotate.checked && !await confirmBox({
-      title: `Create a new STK for ${id}?`,
-      text: 'This revokes all previous STKs and signs this silicon out everywhere. Other copies will need the new key, even if deployment fails.',
-      action: 'Create STK and deploy', danger: true,
+      title: `Give ${id} a new key?`,
+      text: 'Its old keys stop working at once, and it’s signed out everywhere. Wherever else it runs, it needs the new one.',
+      keep: 'Keep the old one', action: 'Make a new key', danger: true,
     })) return;
     chips.shut();
     busy(true);
     if (key) {
-      area.replaceChildren(spinner(key.rotate.checked ? 'Creating a new STK…' : 'Checking the STK…'));
+      area.replaceChildren(spinner(key.rotate.checked ? 'Making a new key…' : 'Checking the STK…'));
       try {
         spec = await api('/api/silicons/adopt', { method: 'POST', body: { handle: spec.handle, uuid: spec.uuid, here: !!spec.stage, confirm: id, ...key.choice() } });
       } catch (e) {
@@ -533,6 +516,7 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 let kept = null;                                           // the form, until its silicon is made
 let aside = null;                                          // the one they were filling in when they took up a silicon's request
+onSwitch(() => { kept = null; aside = null; });
 
 // What a silicon asked for (silicon-requests.js), in the form to be changed before it is made.
 export function fillForm({ request, by, name, handle, about, seed, photo, apps, advanced }) {
@@ -551,11 +535,13 @@ export function newSilicon(ctx, main) {
   about.value = form.about;
   // Its id comes from its name, so it is a line to read; the field shows for who wants another, and
   // when the one from the name can't be had.
+  const { org = null } = ctx.me;                             // in an organization it is the organization's, and has its name
+  const full = (v) => `si:${v}${org ? `.${org.org_id}` : ''}`;
   const idHint = h('span', { class: 'field-hint', 'aria-live': 'polite' });
-  const idField = h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'Id'), h('div', { class: 'prefixed' }, h('span', {}, 'si:'), handle));
+  const idField = h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'Id'), h('div', { class: 'prefixed' }, h('span', {}, 'si:'), handle, org ? h('span', { class: 'after' }, `.${org.org_id}`) : null));
   const idEdit = h('button', { type: 'button', onclick: () => { form.idOpen = true; showId(); handle.focus(); } }, 'Change');
   const showId = () => { idField.hidden = !form.idOpen; idEdit.hidden = form.idOpen || !handle.value; };
-  const next = h('button', { class: 'btn primary lg', type: 'button', disabled: true }, 'Create');
+  const next = h('button', { 'data-count': 'create.make', class: 'btn primary lg', type: 'button', disabled: true }, 'Create');
   let idOk = false;
   let seq = 0;
   let making = false;
@@ -574,11 +560,11 @@ export function newSilicon(ctx, main) {
       if (mine !== seq) return;
       idOk = r.available !== false;
       if (!idOk) form.idOpen = true;
-      setHint(idOk ? `si:${v} is free. ${ID_HINT}` : r.message || `si:${v} is taken. Try another.`, idOk ? '' : 'bad');
+      setHint(idOk ? `${full(v)} is free. ${ID_HINT}` : r.message || `${full(v)} is taken. Try another.`, idOk ? '' : 'bad');
     } catch {
       if (mine !== seq) return;
       idOk = true;                                    // it is checked again when the account is made
-      setHint(`si:${v} couldn’t be checked right now. It’s checked again when you create it.`);
+      setHint(`${full(v)} couldn’t be checked right now. It’s checked again when you create it.`);
     }
     settle();
   }, 350);
@@ -608,7 +594,7 @@ export function newSilicon(ctx, main) {
   about.addEventListener('input', () => { form.about = about.value; });
   // Until a photo is chosen the tile shows its creature; the button beside it gives another.
   const photo = photoPicker({ current: form.photo ? URL.createObjectURL(form.photo) : null, fallback: () => creature(form.seed), onPick: (file) => { form.photo = file; } });
-  const shuffle = h('button', { class: 'btn sm icon ghost photo-shuffle', type: 'button', title: 'Another picture', 'aria-label': 'Another picture' }, icon('shuffle'));
+  const shuffle = h('button', { 'data-count': 'create.picture', class: 'btn sm icon ghost photo-shuffle', type: 'button', title: 'Another picture', 'aria-label': 'Another picture' }, icon('shuffle'));
   shuffle.addEventListener('click', () => {
     if (form.photo) form.photo = null;                    // a chosen photo makes way for the creature it had
     else form.seed = newAvatarSeed();
@@ -616,7 +602,7 @@ export function newSilicon(ctx, main) {
   });
   // The full version unfolds under the simple one, and folds away with everything in it kept.
   let more = null;
-  const moreBtn = h('button', { class: 'btn ghost adv-btn', type: 'button', 'aria-expanded': 'false' }, 'Advanced', icon('caret-down'));
+  const moreBtn = h('button', { 'data-count': 'create.more', class: 'btn ghost adv-btn', type: 'button', 'aria-expanded': 'false' }, 'Advanced', icon('caret-down'));
   const moreAt = h('div', {});
   function unfold(open) {
     form.open = open;
@@ -635,7 +621,8 @@ export function newSilicon(ctx, main) {
     h('div', { class: 'create-top' },
       h('div', { class: 'create-photo' }, photo.node, shuffle),
       h('div', { class: 'stack grow' }, field('Name', name), idField, h('div', { class: 'create-id' }, idHint, idEdit))),
-    field('What is it for?', about));
+    field('What is it for?', about),
+    org ? useField({ ctx, form }) : null);
   const busy = (on) => {
     making = on;
     fields.inert = moreAt.inert = on;
@@ -653,7 +640,8 @@ export function newSilicon(ctx, main) {
     const work = deploy(ctx, area, { form, spec: null, apps: form.apps });
     area.scrollIntoView({ block: 'nearest' });
     const result = await work;
-    if (result.silicon) { kept = aside; aside = null; }   // it exists now, with all of this
+    if (result.silicon || result.asked) { kept = aside; aside = null; }   // it exists now, with all of this
+    if (result.asked) { sent(ctx, main, form.name); return; }
     if (result.ok) { itIsLive(ctx, result.silicon); return; }
     if (result.silicon) {
       // Made, and stopped on the way: from here it is that silicon, tried again.
@@ -682,7 +670,8 @@ export function newSilicon(ctx, main) {
   });
 
   main.replaceChildren(h('div', { class: 'page create-page' }, h('div', { class: 'page-in narrow' },
-    h('div', { class: 'page-head' }, h('h1', {}, 'New silicon'),
+    ctx.silicons.length ? null : ctx.firstSteps?.(2),     // the first one: after the Home it lives in
+    h('div', { class: 'page-head' }, h('h1', {}, 'New silicon'), org ? h('p', {}, `It belongs to ${org.name}.`) : null,
       form.request ? h('p', {}, `${form.request.by} asked for this one. Change what you like, then create it. `, h('button', { class: 'btn sm ghost', type: 'button', onclick: () => { kept = aside; aside = null; newSilicon(ctx, main); } }, 'Start an empty one')) : null),
     fields, moreAt, area,
     h('div', { class: 'create-foot' }, moreBtn, next))));
@@ -734,8 +723,8 @@ function stkChoice(spec, go) {
     saved.checked ? h('label', { class: 'check-row' }, saved, 'Use the STK saved in Beetle') : null,
     h('label', { class: 'check-row' }, have, 'I have the current STK'),
     input,
-    h('label', { class: 'check-row' }, rotate, h('span', {}, 'Create a new STK',
-      h('span', { class: 'field-hint' }, 'Revokes all previous STKs and signs this silicon out everywhere.'))));
+    h('label', { class: 'check-row' }, rotate, h('span', {}, 'Make a new key',
+      h('span', { class: 'field-hint' }, 'Its old keys stop working at once, and it’s signed out everywhere.'))));
   function update() {
     input.hidden = !have.checked;
     if (input.hidden) input.value = '';

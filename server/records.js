@@ -18,10 +18,17 @@ import { now, readJson, readText, writeJson, writeText } from './util.js';
 
 // A carbon as a file name: its Home's folder and record, its chat files. c:<handle> is c_<handle>, as
 // it always was. Any other id gets a name no c:<handle> can have (x_ and a hash of it), so no two
-// carbons ever share a name: anyone may sign in, and their ids are not Beetle's to choose.
+// carbons ever share a name: anyone may sign in, and their ids are not Beetle's to choose. An organization's Home
+// (org:acme) is o_acme.
+// Somebody's files in an organization go by who they are, not by a handle that may be another's later (people.js).
+let filed = () => null;
+export const filedBy = (fn) => { filed = fn; };
+const WORK = /^c:[a-z0-9_-]+\.[a-z0-9_-]{3,30}$/;
 export const safe = (carbon) => {
   const s = String(carbon);
-  if (/^c:[\w.-]{1,78}$/.test(s)) return `c_${s.slice(2)}`;
+  const org = /^org:([a-z0-9_-]{3,30})$/.exec(s);
+  if (org) return `o_${org[1]}`;
+  if (/^c:[\w.-]{1,78}$/.test(s)) return (WORK.test(s) && filed(s)) || `c_${s.slice(2)}`;
   return `x_${crypto.createHash('sha256').update(s).digest('hex').slice(0, 40)}`;
 };
 const dir = path.join(config.dataDir, 'records');
@@ -29,7 +36,10 @@ const homesDir = path.join(dir, 'homes');
 const siliconsDir = path.join(dir, 'silicons');
 for (const d of [dir, homesDir, siliconsDir]) fs.mkdirSync(d, { recursive: true, mode: 0o700 });
 
-const HANDLE = /^[a-z0-9][a-z0-9_-]{1,28}[a-z0-9]$/;
+// A silicon's own handle, and the one Beetle knows it by everywhere: an organization's has the organization after a dot
+// (pebble.acme), so two of them may both have a pebble, and so may an individual.
+export const HANDLE = /^[a-z0-9][a-z0-9_-]{1,28}[a-z0-9]$/;
+export const FULL_HANDLE = /^[a-z0-9][a-z0-9_-]{1,28}[a-z0-9](\.[a-z0-9_-]{3,30})?$/;
 const HOME = /^[\w][\w.-]{0,79}$/;
 
 // ---------- Homes ----------
@@ -64,20 +74,23 @@ export function homes() {
 
 const recordOf = (handle) => path.join(siliconsDir, handle);
 const fileIn = (handle, name) => path.join(recordOf(handle), name);
-export const has = (handle) => HANDLE.test(handle) && fs.existsSync(fileIn(handle, 'spec.json'));
-export const spec = (handle) => (HANDLE.test(handle) ? readJson(fileIn(handle, 'spec.json'), null) : null);
+export const has = (handle) => FULL_HANDLE.test(handle) && fs.existsSync(fileIn(handle, 'spec.json'));
+export const spec = (handle) => (FULL_HANDLE.test(handle) ? readJson(fileIn(handle, 'spec.json'), null) : null);
 export const handles = () => {
   try { return fs.readdirSync(siliconsDir).filter(has); } catch { return []; }
 };
 
 // Its spec, written; never written back into being after its record was removed.
 export function saveSpec(s, { create = false } = {}) {
-  if (!HANDLE.test(s.handle)) throw new Error('That is not a silicon.');
+  if (!FULL_HANDLE.test(s.handle)) throw new Error('That is not a silicon.');
   if (!create && !fs.existsSync(recordOf(s.handle))) return false;
   fs.mkdirSync(recordOf(s.handle), { recursive: true, mode: 0o700 });
   writeJson(fileIn(s.handle, 'spec.json'), s);
+  for (const fn of saved) fn(s);
   return true;
 }
+const saved = new Set();
+export const onSpec = (fn) => saved.add(fn);                       // fn(spec) each time one was written
 
 export const key = (handle) => readJson(fileIn(handle, 'credentials.json'), null)?.stk || null;
 export const saveKey = (handle, stk) => writeJson(fileIn(handle, 'credentials.json'), { stk, saved_at: now() });

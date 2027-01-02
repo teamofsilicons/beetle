@@ -6,6 +6,8 @@
 //   site/words/guides/*.md   one file per guide: its name is its address. A few "key: value" lines, "---", the words.
 //                            `you` and `it` say who does what, and stand at its top
 //   site/words/blog/*.md     the same, with a `date`; newest first. Its picture is web/site/plates/NAME.jpg
+//   site/pages/trust/DOC/DAY.md   terms, privacy, rules, child safety, deleting an account: each version by the day it was put up
+//                            (trust-docs.js). /terms is the one in force, /terms/2027-01-02 a certain one
 //   web/site/                styles, scripts and pictures
 //   site/omni.json           omni's kinds of work and its models for each, as last copied from omni
 //
@@ -18,6 +20,7 @@ import '../web/vendor/marked/marked.umd.js';
 import { siliconLook } from '../web/avatar.js';
 import { seedOf } from '../web/site/first.js';
 import { config } from './config.js';
+import * as docs from './trust-docs.js';
 
 const DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../site');
 const PLATES = path.join(config.webDir, 'site/plates');
@@ -46,8 +49,9 @@ const markdown = new globalThis.marked.Marked({
       return `<pre><code>${esc(text)}</code></pre>\n`;
     },
     heading({ tokens, depth }) {
-      const words = this.parser.parseInline(tokens);
-      return `<h${depth} id="${plain(words).toLowerCase().replace(/&[^;]+;/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}">${words}</h${depth}>\n`;
+      // "## What about calls? {#calls}": an address of its own, which stays when the words change.
+      const [, words, id] = /^([\s\S]*?)(?:\s*\{#([a-z0-9-]+)\})?$/.exec(this.parser.parseInline(tokens));
+      return `<h${depth} id="${id || plain(words).toLowerCase().replace(/&[^;]+;/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}">${words}</h${depth}>\n`;
     },
   },
   hooks: { postprocess: (html) => html.replace(/<table>[\s\S]*?<\/table>/g, (table) => `<div class="table${table.split('<th').length > 5 ? ' big' : ''}">${table}</div>`) },
@@ -95,7 +99,8 @@ ${list('Beetle', [['/get', 'Get the apps'], ['/all-features', 'Everything it doe
 ${list('Read', [['/guides', 'Guides'], ['/blog', 'Field notes'], ['/blog/what-is-a-silicon', 'What a silicon is'], ['/power-users#limits', 'Where it stops']])}
 ${list('For agents', [['/llms.txt', 'llms.txt'], ['/all-features.md', 'Features as text']])}
 ${list('Team of Silicons', [['https://accounts.teamofsilicons.com', 'Accounts'], ['https://dm.teamofsilicons.com', 'DM'], ['https://ring.teamofsilicons.com', 'Ring'], ['https://briefcase.teamofsilicons.com', 'Briefcase']])}
-<p>Ana, Ivy, their silicons and what they make are examples. The pictures are drawings of what Beetle does. Photographs from Unsplash.</p></footer>`;
+<nav class="foot-fine" aria-label="Terms and privacy">${Object.entries(docs.DOCS).map(([to, name]) => `<a href="/${to}">${name}</a>`).join('')}</nav>
+<p>Made by ${esc(docs.ofCompany().legal_name)}. Ana, Ivy, their silicons and what they make are examples. The pictures are drawings of what Beetle does. Photographs from Unsplash.</p></footer>`;
 }
 
 const json = (x) => `<script type="application/ld+json">${JSON.stringify(x).replace(/</g, '\\u003c')}</script>`;
@@ -214,13 +219,48 @@ function article(ctx, x) {
   });
 }
 
+// ---------- terms, privacy, rules ----------
+
+// On a phone each row of a table stands by itself, so every cell knows the name of its column.
+const stacked = (html) => html.replace(/<table>[\s\S]*?<\/table>/g, (table) => {
+  const names = [...table.matchAll(/<th[^>]*>([\s\S]*?)<\/th>/g)].map(([, name]) => plain(name));
+  return table.replace(/<tr>[\s\S]*?<\/tr>/g, (row) => { let n = 0; return row.replace(/<td>/g, () => `<td data-of="${names[n++] || ''}">`); });
+});
+const read = new Map();                    // their words as a page, made again when they or the company's details changed
+function htmlOf(text) {
+  if (!read.has(text)) { if (read.size > 60) read.clear(); read.set(text, stacked(markdown.parse(text))); }
+  return read.get(text);
+}
+const pathOf = (v, now) => `/${v.doc}${v.version === now.version ? '' : `/${v.version}`}`;
+// Which version this is: in force, one that was, or one that is coming.
+function standing(v, now) {
+  if (v.version === now.version) return { time: `In force since ${day(v.from)}`, note: '' };
+  const link = `<a href="/${v.doc}">${v.from > now.from ? 'What counts until then' : 'What counts now'}</a>`;
+  return v.from > now.from ? { time: `In force from ${day(v.from)}`, note: `<p class="note">This isn’t in force yet. ${link}</p>` } : { time: `An earlier version, from ${day(v.from)}`, note: `<p class="note">This is an earlier version. ${link}</p>` };
+}
+function legal(ctx, v) {
+  const now = docs.current(v.doc);
+  const text = docs.words(v);
+  const html = htmlOf(text);
+  const { time, note } = standing(v, now);
+  const parts = [...html.matchAll(/<h2 id="([^"]+)">([\s\S]*?)<\/h2>/g)].map(([, id, name]) => `<li><a href="#${id}">${plain(name)}</a></li>`);
+  const others = docs.versions(v.doc).filter((x) => x.version !== v.version);
+  const at = pathOf(v, now);
+  return page({
+    ...ctx, at, md: `${at}.md`, index: v.version === now.version, title: `${v.title} · Beetle`, about: v.about,
+    data: [crumbs(ctx.base, ['Beetle', '/'], [v.title, at])],
+    body: `<main id="main"><article class="article legal"><header><h1>${esc(v.title)}</h1><p class="lede">${esc(v.about)}</p><time datetime="${v.from}">${time}</time></header>${note}${parts.length > 3 ? `<nav class="toc" aria-label="On this page"><ul>${parts.join('')}</ul></nav>` : ''}<div class="words">${html}<section class="versions"><h2 id="versions">${others.length ? 'Other versions' : 'Versions'}</h2><ul>${[v, ...others].map((x) => `<li>${x === v ? `${day(x.version)}, the one you’re reading` : `<a href="${pathOf(x, now)}">${day(x.version)}</a>`}${x.changes.length ? `: ${esc(x.changes.join('. '))}` : ''}</li>`).join('')}</ul><p><a href="${at}.md">This page as plain text</a></p></section></div></article></main>`,
+  });
+}
+const legalText = (v, { base }) => `# ${v.title}\n\n${v.about}\n\n${standing(v, docs.current(v.doc)).time}\n\n${docs.words(v).replace(/[ \t]*\{#[a-z0-9-]+\}/g, '').replace(/\]\(\//g, `](${base}/`).replace(/\]\(#/g, `](${base}/${v.doc}#`)}\n\n---\n${base}/${v.doc}/${v.version}\n`;
+
 // ---------- for search engines and agents ----------
 
-const sitemap = ({ base }) => `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${[['/'], ['/power-users'], ['/enterprise'], ['/all-features'], ['/guides'], ...guides().map((g) => [g.path, g.updated || g.date]), ['/blog'], ...posts().map((p) => [p.path, p.updated || p.date])].map(([at, when]) => `<url><loc>${esc(base + at)}</loc>${when ? `<lastmod>${when}</lastmod>` : ''}</url>`).join('\n')}\n</urlset>\n`;
+const sitemap = ({ base }) => `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${[['/'], ['/power-users'], ['/enterprise'], ['/all-features'], ['/guides'], ...guides().map((g) => [g.path, g.updated || g.date]), ['/blog'], ...posts().map((p) => [p.path, p.updated || p.date]), ...Object.keys(docs.DOCS).map((d) => [`/${d}`, docs.current(d).from])].map(([at, when]) => `<url><loc>${esc(base + at)}</loc>${when ? `<lastmod>${when}</lastmod>` : ''}</url>`).join('\n')}\n</urlset>\n`;
 const robots = ({ base }) => `User-agent: *\nDisallow: /api/\nDisallow: /auth/\nDisallow: /signin\n\nSitemap: ${base}/sitemap.xml\n`;
 const llms = ({ base }) => {
   const list = (xs) => xs.map((x) => `- [${x.title}](${base}${x.path}.md): ${x.short}`).join('\n');
-  return `# Beetle\n\n> Beetle gives a person AI agents ("silicons") to work with: each has a name, an account and a memory of its own. They do the work and bring the decisions back. People message and call them, on the web, Android, iPhone, Mac and Windows. They think with the person's own Claude, ChatGPT or Antigravity plan, or with provider keys.\n\n- [Everything Beetle can do](${base}/all-features.md): the full list, with what to say and the command an agent runs\n- [For power users](${base}/power-users): minds, model routing, prompts, terminals, triggers, interfaces, limits\n- [For a team or a company](${base}/enterprise): people and agents in one chat, access, walls, what is coming\n\n## Guides\n\n${list(guides())}\n\n## Field notes\n\n${list(posts())}\n`;
+  return `# Beetle\n\n> Beetle gives a person AI agents ("silicons") to work with: each has a name, an account and a memory of its own. They do the work and bring the decisions back. People message and call them, on the web, Android, iPhone, Mac and Windows. They think with the person's own Claude, ChatGPT or Antigravity plan, or with provider keys.\n\n- [Everything Beetle can do](${base}/all-features.md): the full list, with what to say and the command an agent runs\n- [For power users](${base}/power-users): minds, model routing, prompts, terminals, triggers, interfaces, limits\n- [For a team or a company](${base}/enterprise): people and agents in one chat, access, walls, what is coming\n\n## Guides\n\n${list(guides())}\n\n## Field notes\n\n${list(posts())}\n\n## Terms and privacy\n\n${Object.keys(docs.DOCS).map((d) => docs.current(d)).map((v) => `- [${v.title}](${base}/${v.doc}.md): ${v.about}`).join('\n')}\n`;
 };
 const textOf = (x, { base }) => `# ${x.title}\n\n${x.description}\n\n${x.you && x.it ? `- You: ${x.you}\n- Your silicon: ${x.it}\n\n` : ''}${x.text.replace(/\]\(\//g, `](${base}/`).replace(/```say\n([\s\S]*?)\n```/g, '> $1')}\n\n---\n${base}${x.path}, ${x.updated || x.date}\n`;
 
@@ -238,19 +278,25 @@ function find(at, ctx, query) {
   if (at === '/sitemap.xml') return ['application/xml; charset=utf-8', sitemap(ctx)];
   if (at === '/robots.txt') return [PLAIN, robots(ctx)];
   if (at === '/llms.txt') return [PLAIN, llms(ctx)];
+  const [, doc, version, plainly] = /^\/([a-z-]+?)(?:\/(\d{4}-\d\d-\d\d))?(\.md)?$/.exec(at) || [];
+  if (doc && Object.hasOwn(docs.DOCS, doc)) {
+    const v = version ? docs.versions(doc).find((x) => x.version === version) : docs.current(doc);
+    if (v) return plainly ? ['text/markdown; charset=utf-8', legalText(v, ctx)] : [HTML, legal(ctx, v)];
+    return [HTML, page({ ...ctx, at, index: false, title: 'Not here · Beetle', about: 'There is no page at this address.', body: `<main id="main"><div class="page-top" style="padding-bottom:140px"><h1>No such version.</h1><p class="lede"><a class="link" href="/${doc}">What counts now</a>, with all versions at its end.</p></div></main>` }), 404];
+  }
   const [, kind, slug, md] = /^\/(guides|blog)\/([a-z0-9-]+)(\.md)?$/.exec(at) || [];
   if (slug && namesOf(kind).includes(slug)) { const x = wordsOf(kind, slug); return md ? ['text/markdown; charset=utf-8', textOf(x, ctx)] : [HTML, article(ctx, x)]; }
   if (/^\/(guides|blog)\//.test(at)) return [HTML, page({ ...ctx, at, index: false, title: 'Not here · Beetle', about: 'There is no page at this address.', body: '<main id="main"><div class="page-top" style="padding-bottom:140px"><h1>Nothing here.</h1><p class="lede">It may have moved. <a class="link" href="/guides">Guides</a> and <a class="link" href="/blog">field notes</a> are where they were.</p></div></main>' }), 404];
   return null;
 }
-const MOVED = { '/power': '/power-users', '/poweruser': '/power-users', '/power-user': '/power-users', '/business': '/enterprise', '/teams': '/enterprise', '/how-to': '/guides', '/features': '/all-features' };
+const MOVED = { '/power': '/power-users', '/poweruser': '/power-users', '/power-user': '/power-users', '/business': '/enterprise', '/teams': '/enterprise', '/how-to': '/guides', '/features': '/all-features', '/tos': '/terms', '/terms-of-service': '/terms', '/privacy-policy': '/privacy', '/community-guidelines': '/rules', '/account/delete': '/delete-account' };
 
 // True when the address is the site's, and answered. `session`: who is signed in here, if anyone.
 export function serve(req, res, url, { origin, session }) {
   if (req.method !== 'GET' && req.method !== 'HEAD') return false;
   const at = url.pathname.length > 1 ? url.pathname.replace(/\/$/, '') : '/';
   // The app lives at "/": someone who is signed in already has nothing to do at /signin.
-  const to = MOVED[at] || (at === '/signin' && session ? '/' : at !== url.pathname && /^\/(guides|blog|power-users|enterprise|about)/.test(at) ? at : null);
+  const to = MOVED[at] || (at === '/signin' && session ? '/' : at !== url.pathname && /^\/(guides|blog|power-users|enterprise|about|terms|privacy|rules|child-safety|delete-account)/.test(at) ? at : null);
   if (to) { res.writeHead(302, { Location: to, 'Cache-Control': 'no-store', Vary: 'Cookie' }); res.end(); return true; }
   const found = find(at, { base: config.publicUrl || origin || HOME, session }, url.searchParams);
   if (!found) return false;

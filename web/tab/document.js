@@ -28,7 +28,7 @@ export const needs = (c) => ({ parts: hasStandard(c) || writesParts(c), standard
 
 // ---------- the page ----------
 
-// `kit`: Beetle's own files, as text: { css, js, glide, voice, parts: [styles.js, sx.js], standard: { js, css } }.
+// `kit`: Beetle's own files, as text: { css, js, glide (float.js and glide.js), voice, parts: [styles.js, sx.js], standard: { js, css } }.
 export const documentFor = (kit, data, custom) => {
   const need = needs(custom);
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><base target="_blank">

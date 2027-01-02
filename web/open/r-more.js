@@ -203,6 +203,7 @@
     const holder = el('div', { class: 'st-map' });
     const side = el('aside', { class: 'st-map-side', hidden: true });
     ctx.view.append(holder, side);
+    beetleFloat(side, null, { side: 'top', align: 'end', edge: 12 });
     const map = L.map(holder, { attributionControl: false, zoomSnap: 0.25, worldCopyJump: false, preferCanvas: true });
     const accent = getComputedStyle(document.documentElement).getPropertyValue('--st-accent').trim() || '#2563eb';
     const about = (props) => {

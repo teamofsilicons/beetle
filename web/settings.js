@@ -9,6 +9,7 @@ import { logsPanel } from './logs.js';
 import { KINDS, firstUp, modelControls, modelSelect, optionSummary } from './model-options.js';
 import { askScope } from './model-scope.js';
 import { hostStore, mindWords, mindsEditor } from './minds.js';
+import { whoPage } from './org-who.js';
 
 const enc = encodeURIComponent;
 const url = (s) => `/api/silicons/${enc(s.handle)}`;
@@ -18,6 +19,7 @@ const SECTIONS = [
   ['general', 'General', 'identification-card'],
   ['models', 'Models', 'brain'],
   ['apps', 'Apps', 'squares-four'],
+  ['who', 'Who can use it', 'users-three'],                 // one of an organization: its guests are on it too
   ['share', 'Share', 'share-network'],
   // Behind "Advanced", which stays open while one of them is.
   ['dna', 'Prompts and DNA', 'file-code', true],
@@ -35,7 +37,9 @@ function switchBox(on, onChange, { disabled = false, label = '' } = {}) {
 
 export async function settingsPage(ctx, main, s, section = '') {
   document.title = `${s.displayName} settings · Beetle`;
-  const current = SECTIONS.some(([id]) => id === section) ? section : 'general';
+  const has = ([id]) => (id === 'who' ? !!s.org && s.can?.who !== false : id === 'share' ? !s.org : true);
+  const SHOWN = SECTIONS.filter(has);
+  const current = SHOWN.some(([id]) => id === section) ? section : 'general';
   const body = h('div', { class: 'page-in' });
   const bar = h('div', { class: 'apply-wrap' });
   const who = h('div', { class: 'who' });
@@ -83,7 +87,7 @@ export async function settingsPage(ctx, main, s, section = '') {
     drawBar();
   }
 
-  if (SECTIONS.find(([id]) => id === current)[3]) advancedOpen = true;
+  if (SHOWN.find(([id]) => id === current)[3]) advancedOpen = true;
   const tab = ([id, label, ic, deep]) => h('button', {
     class: 'nav-item', type: 'button', 'aria-current': id === current ? 'page' : null, 'data-deep': deep || null, hidden: deep && !advancedOpen,
     onclick: () => (id === 'share' ? ctx.share(e.s) : ctx.go(`#/s/${e.s.handle}/settings/${id}`)),
@@ -99,7 +103,7 @@ export async function settingsPage(ctx, main, s, section = '') {
     who,
     // On a narrow screen the sections are one row that scrolls sideways on its own, so the way
     // back beside it never scrolls out of reach.
-    h('div', { class: 'settings-tabs' }, SECTIONS.filter((x) => !x[3]).map(tab), more, SECTIONS.filter((x) => x[3]).map(tab)));
+    h('div', { class: 'settings-tabs' }, SHOWN.filter((x) => !x[3]).map(tab), more, SHOWN.filter((x) => x[3]).map(tab)));
   main.replaceChildren(h('div', { class: 'settings' }, nav, h('div', { class: 'settings-body' }, bar, body)));
   // Keep the open section in view (in that row, on a narrow screen).
   nav.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -107,13 +111,19 @@ export async function settingsPage(ctx, main, s, section = '') {
   drawBar();
 
   const head = (title) => h('div', { class: 'page-head' }, h('h1', {}, title));
+  // In an organization others write to it too, and every opening is noted there: that is said before its log opens.
+  let logOpen = false;
+  const logWord = () => h('div', { class: 'stack' }, h('p', { class: 'lead' }, `What people wrote to ${e.s.displayName} can be in here. That you opened it is noted in ${ctx.me.org?.name || 'the organization'}’s activity.`),
+    h('div', { class: 'row wrap' }, h('button', { class: 'btn', type: 'button', onclick: () => ctx.go(`#/s/${e.s.handle}/settings`) }, 'Go back'),
+      h('button', { class: 'btn', type: 'button', onclick: () => { logOpen = true; draw(); body.querySelector('h1')?.setAttribute('tabindex', '-1'); body.querySelector('h1')?.focus(); } }, 'Open the log')));
   function draw() {
     if (current === 'general') body.replaceChildren(head('General'), general(e));
     else if (current === 'models') body.replaceChildren(head('Models'), models(e));
     else if (current === 'dna') body.replaceChildren(head('Prompts and DNA'), dna(e));
     else if (current === 'apps') body.replaceChildren(head('Apps'), apps(e));
+    else if (current === 'who') body.replaceChildren(head('Who can use it'), whoPage(e, { still: () => body.isConnected }));
     else if (current === 'info') body.replaceChildren(head('Info'), info(e));
-    else if (current === 'logs') body.replaceChildren(head('Logs'), logsPanel(e));
+    else if (current === 'logs') body.replaceChildren(head('Logs'), e.s.org && !logOpen ? logWord() : logsPanel(e));
     else body.replaceChildren(head('Share'), h('div', {}, h('button', { class: 'btn primary', type: 'button', onclick: () => ctx.share(e.s) }, icon('share-network'), 'Share this silicon')));
   }
   draw();
@@ -163,7 +173,7 @@ function general(e) {
   });
   // Taking a chosen photo away brings its pixel creature back. Its creature (drawn by Iris) is
   // already that, so then the button isn't offered.
-  const customize = h('button', { class: 'btn sm ghost', type: 'button' }, icon('shuffle'), 'Customize avatar');
+  const customize = h('button', { 'data-count': 'silicon.picture', class: 'btn sm ghost', type: 'button' }, icon('shuffle'), 'Customize avatar');
   customize.addEventListener('click', () => {
     let seed = newAvatarSeed();
     const face = () => avatar({ ...s, seed, pfp: null }, 'xl');
@@ -217,7 +227,7 @@ function general(e) {
   }
   redrawRun();
 
-  const remove = h('button', { class: 'btn danger', type: 'button' }, icon('trash'), 'Remove this silicon');
+  const remove = h('button', { 'data-count': 'silicon.remove', class: 'btn danger', type: 'button' }, icon('trash'), 'Remove this silicon');
   remove.addEventListener('click', () => removeBox(ctx, s));
 
   return h('div', { class: 'stack' },
@@ -229,7 +239,7 @@ function general(e) {
         field('Id', h('input', { class: 'input mono', value: s.id, disabled: true, title: 'Its address on Silicon. It can’t be changed.' })),
         field('About', about),
         saved))),
-    h('div', { class: 'remove-row' }, remove));
+    s.can?.remove === false ? null : h('div', { class: 'remove-row' }, remove));
 }
 
 async function removeBox(ctx, s) {
@@ -239,10 +249,10 @@ async function removeBox(ctx, s) {
   const done = await modal({
     title: `Remove ${s.displayName}?`,
     body: h('div', { class: 'stack' },
-      h('p', { class: 'lead' }, 'It’s stopped and taken out of your Home. Its conversations in Beetle go with it.'),
-      dev ? null : h('label', { class: 'check-row' }, also, h('span', {}, h('b', {}, `Also delete the account ${s.id}`), h('span', { class: 'field-hint' }, 'Gone for good. Leave this off to bring it back later.'))),
+      h('p', { class: 'lead' }, `It stops, and its memory, its files and ${s.org ? 'every chat with it go too, for everyone who uses it' : 'your chat with it go too'}. You can’t get them back.`),
+      dev ? null : h('label', { class: 'check-row' }, also, h('span', {}, h('b', {}, `Give up its id, ${s.id}, too`), h('span', { class: 'field-hint' }, 'Leave this off if you may want to make a silicon with this id again. It would start with an empty memory.'))),
       field(`Type ${s.id} to confirm`, typed)),
-    actions: [{ label: 'Cancel' }, { label: 'Remove', kind: 'danger', run: async () => {
+    actions: [{ label: 'Keep it' }, { label: `Remove ${s.displayName}`, kind: 'danger', run: async () => {
       if (typed.value.trim() !== s.id) { toast(`Type ${s.id} to confirm.`, 'bad'); return false; }
       await api(url(s), { method: 'DELETE', body: { confirm: s.id, deleteAccount: also.checked } });
       return true;
@@ -250,7 +260,7 @@ async function removeBox(ctx, s) {
   });
   if (!done) return;
   ctx.dropped(s.handle);
-  toast(`${s.displayName} was removed.`);
+  toast(`${s.displayName} is gone.`);
 }
 
 // ---------- models ----------

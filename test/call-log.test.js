@@ -11,13 +11,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { createDm } from './standins/dm.js';
 import { createHost } from './standins/host.js';
+import { countsTo, createPosthog } from './standins/posthog.js';
 import { createRing } from './standins/ring.js';
 
 const ME = 'c:dev';
 const HOUR = 3600000;
 const T0 = Date.now() - 48 * HOUR;
 const iso = (ms) => new Date(ms).toISOString();
-let ring; let dm; let host; let sid; let data; let server;
+let ring; let dm; let host; let sid; let data; let server; let ph;
 let team; let ana; let trio;
 const enc = encodeURIComponent;
 
@@ -96,12 +97,16 @@ before(async () => {
   fs.mkdirSync(path.join(data, 'call-log'));
   fs.writeFileSync(path.join(data, 'call-log', 'c_dev.json'), JSON.stringify({ since: iso(T0 + 2 * HOUR), seen: [] }));
   const env = { BEETLE_DEV: '0', BEETLE_OWNERS: ME, RING_API_URL: ring.url, ACCOUNTS_URL: ring.url, DM_API_URL: `http://127.0.0.1:${server.address().port}/api/v1`, BEETLE_INTERFACE_ID: 'beetle-test' };
-  host = await createHost({ silicons: [], data, env });
+  ph = await createPosthog();
+  host = await createHost({ silicons: [], data, env: { ...env, ...countsTo(ph) } });
+  await ok('POST', '/api/trust/age', { birth: '1990-03-04' });
+  await ok('PUT', '/api/measure', { shown: 1, zone: 'America/New_York' });
   await ok('GET', '/api/rail');
 });
 after(async () => {
   await host?.close();
   await ring?.close();
+  await ph?.close();
   server?.closeAllConnections();
   server?.close();
   fs.rmSync(data, { recursive: true, force: true });
@@ -203,7 +208,7 @@ test('somebody else’s call is not opened, nor one that goes on read', async ()
 test('live: a missed call comes into the chat and the list, is unread, and seen once the chat is opened', async () => {
   const page = await opened('web-1');
   // The ones from before this page: missed after Beetle began to count them.
-  const was = await until('the list has the calls', async () => { const i = await railItem(ana); return i?.unread > 0 && i; });
+  const was = await until('the list has the calls', async () => { const i = await railItem(ana); return i?.last?.call && i; });
   assert.deepEqual([was.last.text, was.last.call?.ringid, was.unread], ['Missed call from Ana', 'r_live', 2 + 4], 'two missed since then, and four messages');
   assert.equal(was.said, iso(T0 + 3 * HOUR), 'when the last message was');
   await ok('GET', `/api/chats/${enc(ana)}/chat`);
@@ -217,7 +222,7 @@ test('live: a missed call comes into the chat and the list, is unread, and seen 
   await until('missed', () => page.of('call.log').some((e) => e.call.ringid === id && e.call.how === 'missed' && e.call.text === 'Missed video call from Ana'));
   const now = await until('unread', async () => { const i = await railItem(ana); return i.unread === 1 && i; });
   assert.equal(now.last.call.ringid, id);
-  assert.ok(page.of('rail').some((e) => e.item.key === `c:${ana}` && e.item.last.call?.ringid === id), 'the apps’ lists were told');
+  await until('the apps’ lists are told', () => page.of('rail').some((e) => e.item.key === `c:${ana}` && e.item.last.call?.ringid === id));
 
   // Kept here now: another look at the chat asks Ring for nothing.
   ring.asked.length = 0;
@@ -259,4 +264,11 @@ test('which group, and which calls were seen, last over a restart', async () => 
   await new Promise((r) => { setTimeout(r, 300); });
   assert.equal((await railItem(ana)).unread, 0, 'seen before, and still');
   page.close();
+});
+
+test('calls that are over are counted, each once, and never who was on them', async () => {
+  const calls = () => ph.events.filter((e) => e.event === 'call_ended').map((e) => e.properties);
+  await until('the three', () => calls().length >= 3);
+  assert.deepEqual(calls().map((c) => [c.how, c.whom, c.call, c.minutes]), [['missed', 'people', 'video', '0'], ['missed', 'people', 'audio', '0'], ['answered', 'people', 'audio', '0']]);
+  assert.ok(!/c:|si:|Ana|web-\d/.test(JSON.stringify(ph.events)));
 });

@@ -27,12 +27,13 @@ export const isComputer = (kind) => kind === 'macos' || kind === 'windows';
 export const isHandheld = (kind) => kind === 'ios' || kind === 'android';
 
 // What an app or page says of itself. `idle`: seconds since the last input. `speaks`: it can show them
-// a notification. `front`: Beetle is what they look at. `items`: it shows what silicons send a phone.
-export function say(stream, { here = false, idle, speaks = true, front = false, items = false } = {}, at = Date.now()) {
+// a notification. `front`: Beetle is what they look at. `items`: it shows what silicons send a phone. `rings`: false
+// when they turned ringing off there.
+export function say(stream, { here = false, idle, speaks = true, front = false, items = false, rings = true } = {}, at = Date.now()) {
   const quietFor = Math.max(0, Number(idle) || 0) * 1000;
   const on = here === true && quietFor <= (isComputer(stream.kind) || front === true ? NEAR : SURE);
   const had = stream.mind;
-  stream.mind = { on, said: at, used: on || Number.isFinite(idle) ? at - quietFor : had?.used || 0, speaks: speaks !== false, front: front === true, items: items === true };
+  stream.mind = { on, said: at, used: on || Number.isFinite(idle) ? at - quietFor : had?.used || 0, speaks: speaks !== false, front: front === true, items: items === true, rings: rings !== false };
   return on;
 }
 // Whether they are using it now. One that never said anything (an older app) is not known to be.
@@ -80,9 +81,31 @@ export function howFor(stream, { where, app, phones }) {
   return where || phones ? 'quiet' : 'aloud';
 }
 
-// Whether it rings when they are called. Every app does; a page does unless they are somewhere else that will
-// (`where`: the place among those Ring rings).
-export const ringsFor = (stream, where) => stream.kind !== 'web' || !where || where.tab === stream.tab;
+// Whether it rings when they are called. Every app and every page does, wherever they are and whatever else rings:
+// nobody has to turn it on. One computer alone rings once: a page is quiet beside an app of Beetle's on the same
+// computer that rings, and beside a tab of the same browser that they use. `beside`: what is known of who shares a computer.
+export function ringsFor(stream, streams = [], { beside = new Map(), left = [], at = Date.now() } = {}) {
+  if (stream.kind !== 'web') return true;
+  const others = [...streams].filter((s) => s.tab !== stream.tab && !s.sink && !s.closed && s.mind?.rings !== false);
+  if (others.some((s) => isComputer(s.kind) && s.install === beside.get(stream.install))) return false;
+  const tab = (s) => s.kind === 'web' && s.install === stream.install;
+  const where = place([stream, ...others.filter(tab)], left.filter((s) => tab(s) && s.tab !== stream.tab), at);
+  return !where || where.tab === stream.tab;
+}
+
+// Which browser is on the same computer as an app of Beetle's (`beside`: its install -> the app's). An app says when
+// its computer was last touched, in any program: a page touched at that moment is on it, and one touched while that
+// computer lay still is on another. Until it is known they count as two: a call heard twice is better than one missed.
+export function learnBeside(streams, beside, at = Date.now()) {
+  const all = [...streams].filter((s) => !s.sink && !s.closed && s.mind?.used);
+  for (const page of all.filter((s) => s.kind === 'web' && isHere(s, at))) {
+    const apart = (app) => Math.abs(app.mind.used - page.mind.used);
+    const apps = all.filter((s) => isComputer(s.kind) && s.kind === system(page.agent)).sort((a, b) => apart(a) - apart(b));
+    if (apps.length && apart(apps[0]) < BESIDE) { beside.set(page.install, apps[0].install); continue; }
+    const had = apps.find((s) => s.install === beside.get(page.install));
+    if (had && had.mind.said >= page.mind.used && had.mind.used < page.mind.used) beside.delete(page.install);
+  }
+}
 
 // ---------- what waits for the carbon to leave a computer ----------
 //
@@ -103,6 +126,7 @@ export function keptFor(carbon) {
   }
   return kept.get(carbon);
 }
+export const forgetAccount = (carbon) => kept.delete(carbon);             // it left Beetle
 export function save(carbon) {
   const k = keptFor(carbon);
   while (k.last.size > MOST) k.last.delete(k.last.keys().next().value);

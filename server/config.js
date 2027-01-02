@@ -20,9 +20,12 @@ export const config = {
   port: Number(env.BEETLE_PORT || env.PORT || 4747),
   // Dev mode has no sign-in at all, so it only ever listens on this machine.
   dev: env.BEETLE_DEV === '1',
+  // The stand-ins (npm run dev:orgs, test/standins/dev-orgs.js): real sign-ins and real calls, all of them to stand-ins on
+  // this machine. Like dev mode it only listens here, installs nothing and has no walls between Homes.
+  standin: env.BEETLE_STANDIN === '1',
   // No models: a stand-in answers. For trying the interface without any provider signed in.
   fakeOmni: env.BEETLE_FAKE_OMNI === '1',
-  bind: env.BEETLE_DEV === '1' ? '127.0.0.1' : env.BEETLE_BIND || '127.0.0.1',
+  bind: env.BEETLE_DEV === '1' || env.BEETLE_STANDIN === '1' ? '127.0.0.1' : env.BEETLE_BIND || '127.0.0.1',
   publicUrl: (env.BEETLE_PUBLIC_URL || '').replace(/\/$/, ''),
   dataDir: path.resolve(env.BEETLE_DATA || path.join(root, 'data')),
   webDir: path.join(root, 'web'),
@@ -39,6 +42,8 @@ export const config = {
   accountsUrl: (env.ACCOUNTS_URL || 'https://accounts.teamofsilicons.com').replace(/\/$/, ''),
   accountsApiUrl: (env.ACCOUNTS_API_URL || env.ACCOUNTS_URL || 'https://backend.accounts.teamofsilicons.com').replace(/\/$/, ''),
   appsUrl: (env.SILICON_APPS_URL || 'https://backend.apps.teamofsilicons.com').replace(/\/$/, ''),
+  organizationsUrl: (env.ORGANIZATIONS_URL || 'https://organizations.teamofsilicons.com').replace(/\/$/, ''),
+  orgsApiUrl: (env.ORGANIZATIONS_API_URL || 'https://backend.organizations.teamofsilicons.com').replace(/\/$/, ''),
   starterUrl: (env.STARTER_API_URL || 'https://backend.starter.teamofsilicons.com').replace(/\/$/, ''),
   ringUrl: (env.RING_URL || 'https://ring.teamofsilicons.com').replace(/\/$/, ''),
   ringApiUrl: (env.RING_API_URL || 'https://backend.ring.teamofsilicons.com').replace(/\/$/, ''),
@@ -49,6 +54,13 @@ export const config = {
   // Signing in requires a registered Silicon Interface (developers.teamofsilicons.com/interfaces).
   interfaceId: env.BEETLE_INTERFACE_ID || '',
   interfaceSecret: env.BEETLE_INTERFACE_SECRET || '',
+
+  // docs/trust.md. From which day (2027-03-01) an older app, which can't show the age step and the terms, stops for whoever
+  // was here before them; empty: it doesn't. Other limits against abuse than trust-limits.js has ("invites=100/day,calls=90/hour").
+  // And the secret Silicon Accounts signs its news with (trust-hook.js); empty: none is taken.
+  termsBy: env.BEETLE_TERMS_BY || '',
+  limits: env.BEETLE_LIMITS || '',
+  accountsHookSecret: env.BEETLE_ACCOUNTS_HOOK_SECRET || '',
 
   // Push to the Beetle app on carbons' phones (server/push.js): a Firebase service account key for
   // the app's Firebase project, kept root-only like this host's other secrets. Unset: no push.
@@ -81,6 +93,31 @@ export const config = {
   isolate: env.BEETLE_ISOLATE === '1',
   helper: env.BEETLE_HOME_HELPER || '/usr/local/libexec/beetle/beetle-home',
   sandboxPython: env.BEETLE_SANDBOX_PYTHON || '/usr/bin/python3',
+
+  // What the Home of an organization may use, where Homes are walled off: a whole team works in it, so it may use more than
+  // one person's. The helper holds it to the ceilings in the server's own file, HOME_MEMORY_CEILING and HOME_CPU_CEILING
+  // in /etc/beetle/home.conf, which without a word of root's are what every Home gets (deploy/beetle-home).
+  orgHome: { memory: env.BEETLE_ORG_HOME_MEMORY || '2G', cpu: env.BEETLE_ORG_HOME_CPU || '150%' },
+
+  // What Beetle counts, and where it goes (docs/analytics.md). Without the token nothing is counted or sent.
+  posthog: {
+    token: env.BEETLE_POSTHOG_TOKEN || '',                                                        // the project's, which can only write
+    sendUrl: (env.BEETLE_POSTHOG_SEND_URL || 'https://us.i.posthog.com').replace(/\/$/, ''),
+    // Nothing is sent from before this day ("2027-02-01", which begins in UTC) or moment. One that can't be read: nothing at all.
+    from: env.BEETLE_POSTHOG_FROM || '',
+    // For deleting what was counted about somebody, a key that may change persons; for giving them a copy of it, one that may read.
+    url: (env.BEETLE_POSTHOG_URL || 'https://us.posthog.com').replace(/\/$/, ''),
+    project: /^\d{1,12}$/.test(env.BEETLE_POSTHOG_PROJECT || '') ? env.BEETLE_POSTHOG_PROJECT : '',
+    deleteKey: env.BEETLE_POSTHOG_DELETE_KEY || '',
+    readKey: env.BEETLE_POSTHOG_READ_KEY || '',
+    // Where nobody is counted before they said yes: countries by their two letters, `EEA` for all of it, or `ALL`. Wherever
+    // the country is not known it is so too.
+    askFirst: env.BEETLE_ASK_FIRST || 'EEA,GB,CH,IN',
+    // The address somebody uses Beetle from goes along, for PostHog to look up their country and let go of it. Only once
+    // PostHog is set up to keep nothing but that.
+    place: env.BEETLE_MEASURE_PLACE === '1',
+    show: env.BEETLE_MEASURE_SHOW === '1',                                                        // prints what goes out, or would
+  },
 
   // Carbons allowed to use this host, e.g. "c:ana,c:bo". Empty: the first carbon to sign in
   // claims the host, and adds others from Host settings.
@@ -120,7 +157,7 @@ fs.mkdirSync(config.dataDir, { recursive: true, mode: 0o700 });
 // So the command is linked into ~/.apps/bin, where every Silicon app lives. A copy installed from
 // the app store is left alone. Dev mode puts nothing on your machine; the silicon is told the path.
 export function linkInterfaceApp() {
-  if (config.dev) return null;
+  if (config.dev || config.standin) return null;
   const target = path.join(config.binDir, 'beetle-interface');
   const link = path.join(appsBin, 'beetle-interface');
   try {

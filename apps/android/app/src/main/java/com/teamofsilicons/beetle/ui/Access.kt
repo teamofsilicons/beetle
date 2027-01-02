@@ -9,12 +9,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -173,8 +169,7 @@ private fun PermitPrompt(setup: PhoneSetup, answering: String?): Boolean {
     val who = p.silicon ?: Who(id = p.handle.orEmpty(), name = p.handle ?: "Your silicon", kind = "silicon")
     InFront(p.id) { if (it) Beetle.notifier.cancelPermit(p.id) }
     Sheet({ if (!busy) aside += p.id }, about = p.id) {
-        // A long one scrolls: all of it can be read, and the buttons reached.
-        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Avatar(who, size = 56.dp)
             Spacer(Modifier.height(16.dp))
             Text(p.title.ifBlank { asks(who.label, listOfNotNull(p.part), "") }, style = Type.heading, textAlign = TextAlign.Center)
@@ -203,8 +198,7 @@ private fun CommandPrompt(): Boolean {
     val aside = remember { mutableStateListOf<String>() }
     val x = work?.work?.firstOrNull { it.asks && it.id !in aside && com.teamofsilicons.beetle.computers.mayAnswer(it, work?.computers.orEmpty()) } ?: return false
     InFront(x.id) { if (it) Beetle.notifier.cancelCommand(x.id) }
-    // A long one scrolls: all of it can be read, and the buttons reached.
-    Sheet({ aside += x.id }, about = x.id) { Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) { CommandAsk(x, Modifier.padding(horizontal = 6.dp)) } }
+    Sheet({ aside += x.id }, about = x.id) { CommandAsk(x, Modifier.padding(horizontal = 6.dp)) }
     return true
 }
 
@@ -248,7 +242,7 @@ fun ChoiceMenu(cap: String, picked: String?, may: List<String> = choicesFor(cap)
             Spacer(Modifier.width(4.dp))
             PhIcon(Ph.CaretDown, size = 12.dp, tint = Ui.textMuted)
         }
-        DropdownMenu(open, { open = false }, containerColor = Ui.background) {
+        Menu(open, { open = false }) {
             shown.forEach { c ->
                 val can = c in may
                 DropdownMenuItem(
@@ -288,7 +282,7 @@ fun CapSheet(id: String, setup: PhoneSetup, onDismiss: () -> Unit) {
             if (mode == "all") setup.run(listOf(cap.id))
         }
         if (!state.choosing || cap.mode == "off") Text(modeWords(cap.mode), style = Type.small.copy(color = Ui.textMuted), modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 10.dp))
-        if (cap.mode != "off") Column(Modifier.fillMaxWidth().heightIn(max = 380.dp).verticalScroll(rememberScrollState())) {
+        if (cap.mode != "off") Column(Modifier.fillMaxWidth()) {
             state.silicons.forEachIndexed { i, s ->
                 val mark = s.access[cap.id] ?: "ask"
                 ListRow(
@@ -320,7 +314,7 @@ fun SiliconAccessSheet(handle: String, setup: PhoneSetup?, onDismiss: () -> Unit
     val state by Beetle.phone.state.collectAsState()
     val s = state.silicons.firstOrNull { it.handle == handle } ?: return
     Sheet(onDismiss, title = "On your devices") {
-        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) { state.caps.forEachIndexed { i, cap ->
+        state.caps.forEachIndexed { i, cap ->
             val mark = s.access[cap.id] ?: "ask"
             ListRow(
                 cap.label, modifier = Modifier.padding(horizontal = 6.dp),
@@ -338,7 +332,7 @@ fun SiliconAccessSheet(handle: String, setup: PhoneSetup?, onDismiss: () -> Unit
                     }
                 },
             )
-        } }
+        }
     }
 }
 

@@ -1,5 +1,10 @@
 // Small pieces the rest of the shell is built from.
+import * as whose from './whose.js';         // first of all: from here on every request names the account this page is for
 import { siliconLook } from './avatar.js';
+import './tab/float.js';
+
+// Where everything that floats goes, so that nothing is ever cut off (web/tab/float.js).
+export const float = globalThis.beetleFloat;
 
 // replaceChildren prints a null or a false as text. Pages here build their children with "x ? node : null"
 // all the time, so in the shell it drops those and takes lists, the way h() does.
@@ -8,14 +13,16 @@ Element.prototype.replaceChildren = function replaceChildren(...kids) {
   return replaceKids.apply(this, kids.flat(Infinity).filter((k) => k != null && k !== false));
 };
 
+// The account can't go on for now, until something is settled first (trust.js shows what).
+const WAITS = new Set(['agree_first', 'too_young', 'account_paused', 'account_closed', 'account_leaving']);
 // What a failed request says: Beetle's own words when it gave some, else a plain sentence. Never a
 // bare status code: a deploy answers 502 for a moment, and that is not the carbon's problem.
 // Status 0 is a request that never got an answer.
 export class ApiError extends Error {
   constructor(status, body) {
-    super(body?.error?.message || (!status ? 'Can’t reach Beetle. Check your connection.'
-      : status >= 502 && status <= 504 ? 'Beetle isn’t answering right now. Try again in a moment.'
-        : `Something went wrong (${status}). Try again.`));
+    super(body?.error?.message || (!status ? 'We can’t reach Beetle. Is your internet on?'
+      : status >= 502 && status <= 504 ? 'Beetle isn’t answering right now. That’s on our side. Please try again in a moment.'
+        : `That didn’t work${status >= 500 ? ', and it’s on our side' : ''}. Please try again. (${status})`));
     this.status = status;
     this.code = body?.error?.code;
     this.hint = body?.error?.hint;
@@ -37,29 +44,50 @@ export const askApproval = (error) => {
 
 let sawBuild = null;                        // fresh.js: each answer names the host's build
 let whileSending = (work) => work;
+let asked = null;                           // counted.js: what a request that changes something came to
+export const onAsked = (fn) => { asked = fn; };
 export const onBuild = (saw, sending) => { sawBuild = saw; whileSending = sending; };
-export async function api(path, { method = 'GET', body, again = false, keepalive = false } = {}) {
+// What was asked for before another account took the page over is not answered any more: whoever waited for it was busy
+// with the account before, and goes no further. `device`: what is about all accounts of this browser is answered all the
+// same. `as` names another account than the page's own, for what its menu does to one.
+const never = new Promise(() => {});
+export async function api(path, { method = 'GET', body, again = false, keepalive = false, device = false, as = '' } = {}) {
+  const turn = whose.turn();
+  const over = () => !device && turn !== whose.turn();
   let res;
+  let text;
+  const began = performance.now();
+  const told = (status, data) => { if (method !== 'GET' && !again) try { asked?.({ method, path, body, status, code: data?.error?.code, ms: performance.now() - began, mine: !device && (!as || as === whose.account()) }); } catch (e) { console.error(e); } };
   try {
     const sent = (work) => (method === 'GET' ? work : whileSending(work));
-    res = await sent(fetch(path, { method, headers: body !== undefined ? { 'Content-Type': body instanceof Blob ? body.type : 'application/json' } : {}, body: body === undefined || body instanceof Blob ? body : JSON.stringify(body), credentials: 'same-origin', keepalive }));
+    res = await sent(fetch(path, { method, headers: { ...(body !== undefined ? { 'Content-Type': body instanceof Blob ? body.type : 'application/json' } : {}), ...(as ? { 'Beetle-Account': as } : {}) }, body: body === undefined || body instanceof Blob ? body : JSON.stringify(body), credentials: 'same-origin', keepalive }));
+    text = await res.text();
   } catch {
+    if (over()) return never;
+    told(0);
     throw new ApiError(0);
   }
+  if (over()) return never;
   sawBuild?.(res.headers.get('x-beetle-build'));
-  const text = await res.text();
   let data = null;
   try { data = text ? JSON.parse(text) : null; } catch { /* not JSON */ }
+  told(res.status, data);
   if (!res.ok) {
     if (data?.error?.code === 'needs_account_approval' && approver && !again) {
       approving ||= approver(data.error).finally(() => { approving = null; });   // one dialog, however many requests wait on it
-      if (await approving) return api(path, { method, body, again: true });
+      if (await approving) return api(path, { method, body, again: true, as });
     }
-    if (res.status === 401 && path !== '/api/me') window.dispatchEvent(new Event('beetle:signed-out'));
+    if (res.status === 401 && path !== '/api/me' && !as && !device) window.dispatchEvent(new Event('beetle:signed-out'));
+    // Its organization doesn't allow an app Beetle needs: the account waits, as when the live stream says it.
+    if (res.status === 403 && path !== '/api/me' && !as && !device && data?.error?.code === 'organization_blocks_app') window.dispatchEvent(new Event('beetle:signed-out'));
+    if (res.status === 403 && !as && !device && WAITS.has(data?.error?.code)) window.dispatchEvent(new Event('beetle:waits'));
     throw new ApiError(res.status, data);
   }
   return data;
 }
+
+// The same for something that belongs to the account of now (an open chat): once another has the page, it asks nothing more.
+export const apiOfNow = () => { const turn = whose.turn(); return (path, how) => (turn === whose.turn() ? api(path, how) : never); };
 
 export function h(tag, attrs = {}, ...kids) {
   const n = document.createElement(tag);
@@ -145,6 +173,18 @@ export function groupAvatar(g, size = '') {
   return box;
 }
 
+// An organization: its picture, or its first letter on its colour.
+export function orgAvatar(o, size = '') {
+  const first = () => [...String(o.name || o.org_id || '?').trim()][0]?.toUpperCase() || '?';
+  const box = h('span', { class: `avatar org ${size}`, 'aria-hidden': 'true', 'data-tone': o.logo_url ? null : toneOf(o.org_id || o.name) }, o.logo_url ? null : first());
+  if (o.logo_url) {
+    const img = h('img', { src: o.logo_url, alt: '', decoding: 'async', referrerpolicy: 'no-referrer' });
+    img.addEventListener('error', () => { box.dataset.tone = toneOf(o.org_id || o.name); box.replaceChildren(first()); }, { once: true });
+    box.append(img);
+  }
+  return box;
+}
+
 // When something happened, as a list of chats shows it: the time today, then the day, then the date.
 export function when(iso) {
   const d = new Date(iso);
@@ -169,7 +209,8 @@ export const refocus = (el) => {
 };
 
 // A small menu that opens at a button or at the pointer. `items` are { label, icon, run, danger },
-// 'sep', or null (left out). Arrow keys, Home and End move through it; Escape or Tab closes it and
+// 'sep', or null (left out). A row can have a second line (`about`) and something at its end (`tail`). One of several to choose from has `on`: whether it is the one now, which
+// shows a tick. `side`: 'below' (the default) or 'above', where it opens when there is room. Arrow keys, Home and End move through it; Escape or Tab closes it and
 // gives the focus back. Choosing an item closes it first, then runs the item. Returns the function
 // that closes it.
 let shutMenu = null;
@@ -180,7 +221,7 @@ window.addEventListener('blur', () => { shutMenu?.(); dropTip(); });
 // for stops being lit). An item with `opens: true` opens a dialog: the menu then stays on screen
 // under the dialog's shade, that row shown as chosen, until the dialog (the promise `run` answers)
 // is closed, so the way there stays in sight.
-export function menu(at, items, { head = null, onClose = null } = {}) {
+export function menu(at, items, { head = null, onClose = null, side = 'below', align = 'start', label = null } = {}) {
   shutMenu?.();
   // Separators only between things: never first, last, or two in a row.
   const list = [];
@@ -190,20 +231,16 @@ export function menu(at, items, { head = null, onClose = null } = {}) {
   const button = at instanceof Element ? at : null;
   const opener = button || document.activeElement;
   let open = true;
-  const box = h('div', { class: 'menu', role: 'menu', tabindex: '-1' }, head,
-    list.map((it) => (it === 'sep' ? h('hr', { role: 'separator' }) : h('button', { type: 'button', role: 'menuitem', class: it.danger ? 'danger' : null, onclick: (e) => pick(it, e.currentTarget) }, it.icon ? icon(it.icon) : null, h('span', {}, it.label)))));
-  document.body.append(box);
-  const r = button ? button.getBoundingClientRect() : { left: at.x, right: at.x, top: at.y, bottom: at.y };
-  const w = box.offsetWidth;
-  const hgt = box.offsetHeight;
-  const below = r.bottom + 6 + hgt < innerHeight;
-  box.style.left = `${Math.max(8, Math.min(r.left, innerWidth - w - 8))}px`;
-  box.style.top = `${below ? r.bottom + 6 : Math.max(8, r.top - hgt - 6)}px`;
+  const row = (it) => h('button', { type: 'button', role: it.on === undefined ? 'menuitem' : 'menuitemradio', 'data-count': it.count || null, 'aria-checked': it.on === undefined ? null : String(!!it.on), 'aria-label': it.says || null, 'aria-keyshortcuts': it.keys || null, 'data-key': it.key || null, class: it.danger ? 'danger' : null, onclick: (e) => pick(it, e.currentTarget) },
+    it.face || (it.icon ? icon(it.icon) : null), h('span', { class: it.about ? 'menu-two' : null }, it.label, it.about ? h('small', {}, it.about) : null), it.tail || null, it.on ? icon('check', 'menu-tick') : null);
+  const box = h('div', { class: 'menu', role: 'menu', 'aria-label': label, tabindex: '-1' }, head, list.map((it) => (it === 'sep' ? h('hr', { role: 'separator' }) : row(it))));
+  const held = float(box, button || { x: at.x, y: at.y }, { side, align });
 
   function close() {
     if (!open) return;
     open = false;
     if (shutMenu === close) shutMenu = null;
+    held.stop();
     box.remove();
     document.removeEventListener('pointerdown', outside, true);
     document.removeEventListener('keydown', onKey, true);
@@ -242,7 +279,7 @@ export function menu(at, items, { head = null, onClose = null } = {}) {
   };
   const onKey = (e) => {
     if (e.key === 'Escape' || e.key === 'Tab') { e.preventDefault(); e.stopPropagation(); close(); refocus(opener); return; }
-    const all = [...box.querySelectorAll('[role="menuitem"]')];
+    const all = [...box.querySelectorAll('[role^="menuitem"]')];
     const now = all.indexOf(document.activeElement);
     const to = { ArrowDown: now + 1, ArrowUp: (now < 0 ? all.length : now) - 1, Home: 0, End: all.length - 1 }[e.key];
     if (to === undefined || !all.length) return;
@@ -259,7 +296,7 @@ export function menu(at, items, { head = null, onClose = null } = {}) {
   // opened it is past these listeners already (menus open on click or contextmenu).
   document.addEventListener('pointerdown', outside, true);
   document.addEventListener('keydown', onKey, true);
-  (box.querySelector('[role="menuitem"]') || box).focus({ preventScroll: true });
+  (box.querySelector('[aria-checked="true"]') || box.querySelector('[role^="menuitem"]') || box).focus({ preventScroll: true });
   return close;
 }
 function swallowClick(button) {
@@ -282,7 +319,7 @@ function swallowClick(button) {
 // A short note at the top of the window: tone '' (information), 'good' or 'bad'. `action`
 // ({ label, run }) adds one button, like Undo. One at a time: a new note takes the old one's place.
 let note = null;
-export function toast(text, tone = '', { action = null } = {}) {
+export function toast(text, tone = '', { action = null, for: ms = 0 } = {}) {
   note?.drop(true);
   const kind = tone === 'good' || tone === 'bad' ? tone : '';
   const node = h('div', { class: kind ? `toast ${kind}` : 'toast', role: kind === 'bad' ? 'alert' : 'status' },
@@ -296,7 +333,7 @@ export function toast(text, tone = '', { action = null } = {}) {
       Promise.resolve(ran).catch(oops);
     } }, action.label || 'Undo') : null);
   const me = {
-    timer: 0,
+    timer: 0, node,
     drop(now) {
       clearTimeout(me.timer);
       if (note === me) note = null;
@@ -309,8 +346,9 @@ export function toast(text, tone = '', { action = null } = {}) {
     },
   };
   note = me;
-  document.body.append(node);
-  me.timer = setTimeout(() => me.drop(false), kind === 'bad' ? 7000 : action ? 6000 : 3600);
+  // Under the banners of calls coming in, while any shows (tabhost.js keeps how far down they reach).
+  float(node, null, { side: 'top', edge: 14, from: () => { const low = parseFloat(document.documentElement.style.getPropertyValue('--ringings-bottom')); return low ? low + 8 : 14; } });
+  me.timer = setTimeout(() => me.drop(false), ms || (kind === 'bad' ? 7000 : action ? 6000 : 3600));
 }
 export const oops = (e) => toast(e?.hint ? `${e.message} ${e.hint}` : e?.message || String(e), 'bad');
 
@@ -342,6 +380,7 @@ export function modal({ title, body, wide = false, top = false, actions = [] }) 
   actions = actions.filter(Boolean);                     // "x ? { … } : null" leaves a button out
   return new Promise((resolve) => {
     shutMenu?.();
+    dropTip();
     const opener = document.activeElement;
     let over = false;
     // `later`: closed by a press on the backdrop. The browser moves the focus for that press after
@@ -349,6 +388,7 @@ export function modal({ title, body, wide = false, top = false, actions = [] }) 
     const done = (value, later = false) => {
       if (over) return;
       over = true;
+      dialogs.delete(done);
       document.removeEventListener('keydown', onKey);
       back.classList.add('closing');
       // It fades out; with reduced motion there is no animation to wait for.
@@ -370,7 +410,7 @@ export function modal({ title, body, wide = false, top = false, actions = [] }) 
     const box = h('div', { class: `modal${wide ? ' wide' : ''}`, role: 'dialog', 'aria-modal': 'true', 'aria-label': title, tabindex: '-1' },
       h('header', {}, h('h2', {}, title), h('button', { class: 'btn icon ghost', type: 'button', 'aria-label': 'Close', onclick: () => done(undefined) }, icon('x'))),
       body == null ? null : h('div', { class: 'modal-body' }, typeof body === 'function' ? body(done) : body),
-      actions.length ? h('footer', {}, actions.map((a) => h('button', { class: `btn ${a.kind || ''}`.trim(), type: 'button', onclick: async (e) => {
+      actions.length ? h('footer', {}, actions.map((a) => h('button', { class: `btn ${a.kind || ''}`.trim(), type: 'button', 'data-count': a.count || null, 'aria-label': a.spoken || null, onclick: async (e) => {
         if (!a.run) { done(a.value); return; }
         // The button is kept now: once the click has been handled, the event no longer knows it.
         const btn = e.currentTarget;
@@ -379,6 +419,9 @@ export function modal({ title, body, wide = false, top = false, actions = [] }) 
       } }, a.label))) : null);
     const back = h('div', { class: `modal-back${top ? ' top' : ''}`, onpointerdown: (e) => { if (e.target === back) { e.preventDefault(); done(undefined, true); } } }, box);
     document.body.append(back);
+    dialogs.add(done);
+    // In the middle, or near the top where it has room to grow. A tall one scrolls inside.
+    float(box, null, top ? { side: 'top', edge: 16, from: () => Math.min(innerHeight * 0.12, 96) } : { edge: 16 });
     document.addEventListener('keydown', onKey);
     syncInert();
     const typed = [...box.querySelectorAll('input, textarea')].find((x) => !x.disabled && !x.readOnly && (x.tagName === 'TEXTAREA' || TYPED.has(x.type)));
@@ -389,34 +432,41 @@ export function modal({ title, body, wide = false, top = false, actions = [] }) 
 }
 
 // A small card that shows while the mouse rests on `node`: `content()` makes what it says each time.
-// It is only ever something to read (nothing in it can be pressed), sits above the node, and goes
-// when the pointer leaves, on a press, or when the node is gone.
+// It is something to read (nothing in it can be pressed), sits above the node, and goes when the
+// pointer leaves, on a press, or when the node is gone. In a window too small for it, it scrolls: the
+// pointer may then go over to it.
 let tipNow = null;
 export function hoverTip(node, content) {
   let timer = 0;
-  const hide = () => { clearTimeout(timer); if (tipNow?.node === node) { tipNow.box.remove(); tipNow = null; } };
+  const hide = () => { clearTimeout(timer); if (tipNow?.node === node) dropTip(); };
+  const leave = () => { clearTimeout(timer); if (tipNow?.node === node && tipNow.box.hasAttribute('data-float-tight')) timer = setTimeout(hide, 300); else hide(); };
   const show = () => {
     if (!node.isConnected) return;
-    tipNow?.box.remove();
-    const box = h('div', { class: 'tip', role: 'tooltip' }, content());
-    document.body.append(box);
-    const r = node.getBoundingClientRect();
-    const w = box.offsetWidth;
-    const tall = box.offsetHeight;
-    box.style.left = `${Math.round(Math.max(8, Math.min(r.left + r.width / 2 - w / 2, innerWidth - w - 8)))}px`;
-    box.style.top = `${Math.round(r.top - tall - 8 >= 8 ? r.top - tall - 8 : r.bottom + 8)}px`;
-    tipNow = { node, box };
+    dropTip();
+    const box = h('div', { class: 'tip', role: 'tooltip', onpointerenter: () => clearTimeout(timer), onpointerleave: hide }, content());
+    tipNow = { node, box, held: float(box, node, { side: 'above', align: 'center', gap: 8, gone: hide }) };
   };
-  node.addEventListener('pointerenter', (e) => { if (e.pointerType !== 'mouse') return; clearTimeout(timer); timer = setTimeout(show, 120); });
-  node.addEventListener('pointerleave', hide);
+  node.addEventListener('pointerenter', (e) => { if (e.pointerType !== 'mouse') return; clearTimeout(timer); if (tipNow?.node !== node) timer = setTimeout(show, 120); });
+  node.addEventListener('pointerleave', leave);
   node.addEventListener('pointerdown', hide);
   return node;
 }
 // Whatever tip is showing goes: the thing it was about is being drawn again.
-export function dropTip() { tipNow?.box.remove(); tipNow = null; }
+export function dropTip() { tipNow?.held.stop(); tipNow?.box.remove(); tipNow = null; }
 
-export function confirmBox({ title, text = '', action = 'Continue', danger = false }) {
-  return modal({ title, body: text ? h('p', { class: 'lead' }, text) : null, actions: [{ label: 'Cancel' }, { label: action, kind: danger ? 'danger' : 'primary', value: true }] });
+// Another account takes the page over: what lay over it was about the one before.
+const dialogs = new Set();
+whose.onSwitch(() => {
+  shutMenu?.();
+  dropTip();
+  for (const close of [...dialogs]) close(undefined);
+  if (note?.node.querySelector('.toast-action')) note.drop(true);
+  approving = null;
+});
+
+// `keep`: what the other button says, where "Cancel" could mean two things: "Keep it", "Stay".
+export function confirmBox({ title, text = '', action = 'Continue', keep = 'Cancel', danger = false, count = null }) {
+  return modal({ title, body: text ? h('p', { class: 'lead' }, text) : null, actions: [{ label: keep }, { label: action, kind: danger ? 'danger' : 'primary', value: true, count }] });
 }
 
 export function debounce(fn, ms = 300) {

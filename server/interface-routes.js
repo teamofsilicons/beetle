@@ -10,6 +10,7 @@ import * as shot from './interface-shot.js';
 import * as standard from './interface-standard.js';
 import * as sup from './supervisor.js';
 import * as whose from './interface-whose.js';
+import { why } from './may.js';
 import { HttpError, bad, decoded, readText } from './util.js';
 
 const { edit } = custom;
@@ -158,7 +159,7 @@ export function routes(on, iface) {
   iface('POST', '/say', ({ spec, at, body }) => {
     if (!String(body.text || '').trim()) throw bad('Say what? Send the text.');
     // Beetle's own chat is only between a silicon and those it was made for or shared with.
-    if (at.group || (at.carbon !== spec.owner && !(spec.guests || []).includes(at.carbon))) throw new HttpError(409, 'use_dm', `Write to ${whose.words(at)} on Silicon DM.`, `dm messages send ${whose.cidOf(at) || at.carbon} --text '…'`);
+    if (at.group || !why({ id: at.carbon }, spec)) throw new HttpError(409, 'use_dm', `Write to ${whose.words(at)} on Silicon DM.`, `dm messages send ${whose.cidOf(at) || at.carbon} --text '…'`);
     return { ok: true, whose: whose.words(at), id: sup.fromSilicon(spec.handle, at.carbon, body.text).id };
   });
   iface('POST', '/toast', ({ at, body }) => {

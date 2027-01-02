@@ -11,7 +11,7 @@ let known = { at: 0, ids: new Set() };
 
 function read() {
   const ids = new Set();
-  for (const h of records.homes()) if (typeof h.carbon === 'string' && h.carbon) ids.add(h.carbon);
+  for (const h of records.homes()) if (/^c:/.test(String(h.carbon || ''))) ids.add(h.carbon);      // an organization's Home is nobody's alone
   for (const id of auth.carbonsSignedIn()) ids.add(id);
   // A phone's record is named after its carbon (records.safe): c_<handle> is c:<handle>.
   try {

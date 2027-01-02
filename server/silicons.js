@@ -21,6 +21,7 @@ import { compose, composeFromBase, isisOf, beetlePrompt, appsLine, appsOf, oneEn
 import * as home from './home.js';
 import * as catalog from './catalog.js';
 import { modelOptions, nativeLevels } from './model-options.js';
+import * as rights from './may.js';
 import * as minds from './minds.js';
 import * as records from './records.js';
 import * as sandbox from './sandbox.js';
@@ -29,18 +30,18 @@ import { HttpError, bad, id, inside, notFound, now, realPhoto, run } from './uti
 export const siliconsDir = path.join(config.dataDir, 'silicons');
 fs.mkdirSync(siliconsDir, { recursive: true, mode: 0o700 });
 
-const HANDLE = /^[a-z0-9][a-z0-9_-]{1,28}[a-z0-9]$/;
+const { FULL_HANDLE, HANDLE } = records;
 // Its folder, where its record says: in its Home, or data/silicons/<handle> for one made before Homes.
 export function homeOf(handle) {
   const dir = records.spec(handle)?.dir;
-  const ok = typeof dir === 'string' && (dir === path.join('silicons', handle) || /^homes\/[\w][\w.-]{0,79}\/silicons\/[a-z0-9][a-z0-9_-]{1,28}[a-z0-9]$/.test(dir)) && path.basename(dir) === handle;
+  const ok = typeof dir === 'string' && (dir === path.join('silicons', handle) || /^homes\/[\w][\w.-]{0,79}\/silicons\/[a-z0-9][a-z0-9_.-]{1,60}$/.test(dir)) && path.basename(dir) === handle;
   return path.join(config.dataDir, ok ? dir : path.join('silicons', handle));
 }
 export const fileOf = (handle) => path.join(homeOf(handle), `${handle}.silicon`);
 // Beetle's own prompt for a silicon: who it is, and how Beetle, DM, Ring and the phone reach it.
 const promptOf = (handle) => path.join(homeOf(handle), 'prompts', 'beetle.md');
-export const promptFor = (spec) => beetlePrompt(spec, { cli: path.join(config.binDir, 'beetle-interface'), ...(config.publicUrl ? { site: config.publicUrl } : {}) });
-export const anonMode = () => config.dev;                  // dev mode has no accounts, so files say `id = anon`
+export const promptFor = (spec) => beetlePrompt(spec, { ...(rights.isOrg(spec.owner) ? { org: rights.nameOfHome(spec.owner) } : {}), cli: path.join(config.binDir, 'beetle-interface'), ...(config.publicUrl ? { site: config.publicUrl } : {}) });
+export const anonMode = () => config.dev || config.standin;      // dev mode has no accounts (and the stand-ins' are nobody's), so files say `id = anon`
 const homeFor = (spec) => sandbox.agent(spec.owner);
 
 const DEFAULT_MODELS = [
@@ -52,11 +53,11 @@ const DEFAULT_MODELS = [
 ];
 
 export function exists(handle) {
-  return HANDLE.test(handle) && records.has(handle);
+  return FULL_HANDLE.test(handle) && records.has(handle);
 }
 
 export function load(handle) {
-  if (!HANDLE.test(handle)) throw notFound('No such silicon.');
+  if (!FULL_HANDLE.test(handle)) throw notFound('No such silicon.');
   const spec = records.spec(handle);
   if (!spec || typeof spec !== 'object') throw notFound(`si:${handle} is not on this host.`);
   if (spec.omni) spec.omni.mode = 'home';       // accounts live in the carbon's Home, not in the silicon
@@ -85,28 +86,18 @@ export function all() {
   return records.handles().map((h) => { try { return load(h); } catch { return null; } }).filter(Boolean);
 }
 
-export function mine(session) {
-  return all().filter((s) => s.owner === session.account.id);
-}
-
-export function owned(session, handle) {
-  const spec = load(handle);
-  if (spec.owner !== session.account.id) throw new HttpError(403, 'not_custodian', `You are not the custodian of ${spec.id}.`);
-  return spec;
-}
-
-// A silicon someone was invited to: they may talk to it and call it, and nothing else.
-// spec.guests is a list of carbon ids; routes-social.js (sharing) adds and removes them.
-export const isGuest = (spec, session) => (spec.guests || []).includes(session.account.id);
-export function reachable(session, handle) {
-  const spec = load(handle);
-  if (spec.owner !== session.account.id && !isGuest(spec, session)) throw new HttpError(403, 'not_invited', `You have not been invited to ${spec.id}.`);
-  return spec;
-}
-export function shared(session) {
-  return all().filter((s) => s.owner !== session.account.id && isGuest(s, session));
-}
-export const roleOf = (spec, session) => (spec.owner === session.account.id ? 'custodian' : 'guest');
+// Those of the Home this account works in that they may use, and those of anyone else's that they were invited to. Who may
+// do what with one is may.js's to say: `need` with the right it takes.
+export const mine = (session) => all().filter((s) => s.owner === rights.keyOf(session) && rights.may(session, 'use', s));
+export const shared = (session) => all().filter((s) => s.owner !== rights.keyOf(session) && rights.may(session, 'use', s));
+export const need = (session, right, handle) => rights.need(session, right, load(handle));
+export const owned = (session, handle) => need(session, 'manage', handle);
+// A silicon someone may talk to and call. A guest (one it was shared with: spec.guests, ids) may do nothing else.
+export const reachable = (session, handle) => need(session, 'use', handle);
+export const isGuest = (spec, session) => rights.why(session.account, spec) === 'guest';
+// 'custodian' for who looks after it (an organization's: whoever manages it), 'guest' for who may only use it.
+// An app from before organizations has no pages for managing an organization's, so it is a guest there.
+export const roleOf = (spec, session) => (rights.may(session, 'manage', spec) && !(session.old && rights.isOrg(spec.owner)) ? 'custodian' : rights.may(session, 'use', spec) ? 'guest' : null);
 
 // ---------- the beetle-interface app's sign-in ----------
 
@@ -138,7 +129,7 @@ export async function refreshLogin(spec) {
 
 async function writeInterfaceLogin(spec, serverUrl) {
   const have = records.login(spec.handle);
-  const login = { silicon: spec.id, handle: spec.handle, carbon: spec.owner, url: serverUrl, token: have?.token || `bif_${id(24)}` };
+  const login = { silicon: spec.id, handle: spec.handle, carbon: rights.isOrg(spec.owner) ? null : spec.owner, url: serverUrl, token: have?.token || `bif_${id(24)}` };
   // The silicon's own copies, where the app looks: its folder, and the SILICON_HOME the interpreter
   // runs its apps with. Beetle's own copy is saved after them, so a login its Home did not get is
   // written again at the next start (refreshLogin goes by Beetle's copy).
@@ -177,14 +168,15 @@ export const faceOf = (spec) => (spec.pfpMade && spec.pfpSeed ? { pfp: null, see
 
 // `photo`: the creature painted for it ({ pfp, pfpFile, pfpSynced }, index.js), from `pfpSeed`.
 // `setup`: what its maker changed in the advanced form (minds.readSetup), applied once its base is written.
-export function draft({ handle, account, silicon, description, displayName, models, pfpSeed, photo, setup }) {
+// `org`: { owner, maker, use } for one of an organization's: whose it is, who made it, who it is for (may.js).
+export function draft({ handle, account, org, silicon, description, displayName, models, pfpSeed, photo, setup }) {
   if (exists(handle)) throw new HttpError(409, 'exists', `si:${handle} is already on this host.`);
   const spec = {
     version: 1,
     handle,
     id: `si:${handle}`,
     // Its folder, in its carbon's Home. Made by the first file written into it.
-    dir: path.join('homes', records.safe(account.id), 'silicons', handle),
+    dir: path.join('homes', records.safe(org ? org.owner : account.id), 'silicons', handle),
     uuid: silicon.uuid,
     displayName: displayName || silicon.display_name || handle,
     description: description || '',
@@ -194,8 +186,7 @@ export function draft({ handle, account, silicon, description, displayName, mode
     pfp: photo ? photo.pfp : realPhoto(silicon.pfp_url),
     ...(photo ? { pfpOwn: true, pfpFile: photo.pfpFile, pfpSynced: photo.pfpSynced !== false, pfpMade: true, seedDrawn: true } : {}),
     pfpSeed: pfpSeed || null,       // the creature it was made with, which taking a photo away brings back
-    owner: account.id,
-    ownerUuid: account.uuid,
+    ...(org ? { owner: org.owner, maker: org.maker, use: org.use || { who: null, teams: [], people: [] }, open: false } : { owner: account.id, ownerUuid: account.uuid }),
     createdAt: now(),
     stage: 'setup',                 // setup -> deployed
     desired: 'paused',
@@ -612,17 +603,28 @@ export function vacate(handle, into = path.join(config.dataDir, 'trash', `${hand
   }
 }
 
+// An app from before organizations knows only people as owners: it is told who made the silicon (docs/organizations.md, "Older apps").
+const ownerFor = (spec, session) => (rights.isOrg(spec.owner) && session?.old ? spec.maker?.id || spec.owner : spec.owner);
+// Whose it is, and what this person may do with it. An individual's answers stay as they were, with `can` added.
+function inOrg(spec, session) {
+  if (!session || (session.old && !rights.isOrg(spec.owner))) return {};
+  const can = rights.canWith(session, spec);
+  if (!rights.isOrg(spec.owner)) return { org: null, can };
+  const org = rights.orgIn(spec.owner);
+  return { org: { org_id: org, name: rights.nameOfHome(spec.owner) }, ...(rights.why(session.account, spec) === 'guest' ? {} : { maker: spec.maker ? { id: spec.maker.id, name: spec.maker.name || spec.maker.id, ...(spec.maker.as ? { as: { id: spec.maker.as.id, name: spec.maker.as.name } } : {}) } : null }), why: rights.why(session.account, spec), can };
+}
+
 // What the browser may know about a silicon. Never its key.
 export function view(spec, status, session) {
   // What its minds are made of has a page of its own (minds.read): whole prompts are not sent with every list.
   const { ownerUuid, guests, prompts, setup, replaced, lastApply, deployedDna, deployedAs, keeps, ...rest } = spec;
   const role = session ? roleOf(spec, session) : 'custodian';
-  if (role === 'guest') {                                  // a guest sees who it is and whether it is there
-    const { handle, id, uuid, displayName, description, owner, stage } = spec;
-    return { handle, id, uuid, displayName, description, ...faceOf(spec), owner, stage, role, status: { state: status.state, since: status.since, doing: status.doing || null, activityUrl: status.activityUrl || '', busy: [], models: {}, usable: [] }, omni: { models: [], default: '' } };
+  if (role !== 'custodian') {                                  // a guest sees who it is and whether it is there
+    const { handle, id, uuid, displayName, description, stage } = spec;
+    return { handle, id, uuid, displayName, description, ...faceOf(spec), owner: ownerFor(spec, session), stage, role, ...inOrg(spec, session), status: { state: status.state, since: status.since, doing: status.doing || null, activityUrl: status.activityUrl || '', busy: [], models: {}, usable: [] }, omni: { models: [], default: '' } };
   }
   const { dir, walled, ...shown } = rest;                  // where its folder is on this host is Beetle's business
-  return { ...shown, ...faceOf(spec), guests: guests || [], role, hasKey: !!keyOf(spec.handle) || anonMode(), coreApps: CORE_APPS.map((c) => c.id), status };
+  return { ...shown, ...faceOf(spec), ...inOrg(spec, session), guests: guests || [], role, hasKey: !!keyOf(spec.handle) || anonMode(), coreApps: CORE_APPS.map((c) => c.id), status };
 }
 
 export { HANDLE };

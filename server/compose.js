@@ -1,5 +1,6 @@
 // Turns a silicon's settings (its spec) into the .silicon file the interpreter runs.
 // The file is plain and commented, because people read and edit it from the interface.
+import { SILICON } from './trust-words.js';
 
 const word = (s) => /^[A-Za-z_][\w]*(?:-\w+)*$/.test(s);
 const quote = (s) => JSON.stringify(String(s));
@@ -33,7 +34,7 @@ export function compose(spec, { coreApps, anon = false, geneRefs = [] }) {
   out.push('');
   out.push(`id     = ${anon ? 'anon' : quote(spec.id)}`);
   out.push(`apps   = ${list(appsLine(spec, coreApps))}`);
-  if (!anon && spec.stream !== false && spec.owner) out.push(`stream = ${list([quote(spec.owner)])}       # who may watch it work, live, on Silicon Stream`);
+  if (!anon && spec.stream !== false && /^c:/.test(spec.owner || '')) out.push(`stream = ${list([quote(spec.owner)])}       # who may watch it work, live, on Silicon Stream`);
   out.push('');
 
   const models = (spec.omni?.models || []).filter((m) => word(m.name) && m.name !== 'default' && MODEL_WORD.test(m.address));
@@ -377,7 +378,7 @@ export function composeFromBase(template, spec, { coreApps, anon = false, geneRe
   const title = (spec.description || `${spec.displayName || spec.handle}, a silicon`).replace(/\s+/g, ' ').trim();
   const out = [`# ${spec.handle}: ${title}`, '#', `# Made by Beetle from the base ${String(spec.base || '').replace(/^(beetle|s):/, '')} and this silicon\u2019s settings.`, ''];
   const settings = [`id     = ${anon ? 'anon' : quote(spec.id)}`, `apps   = ${list(appsLine(spec, coreApps))}`];
-  if (!anon && spec.stream !== false && spec.owner) settings.push(`stream = ${list([quote(spec.owner)])}       # who may watch it work, live, on Silicon Stream`);
+  if (!anon && spec.stream !== false && /^c:/.test(spec.owner || '')) settings.push(`stream = ${list([quote(spec.owner)])}       # who may watch it work, live, on Silicon Stream`);
   let wroteSettings = false;
   let wroteModels = false;
   const modelsBlock = () => {
@@ -420,21 +421,25 @@ export function composeFromBase(template, spec, { coreApps, anon = false, geneRe
 }
 
 // The prompt every Beetle silicon starts with: who it is and how its two channels work.
-export function beetlePrompt(spec, { cli = '', site = 'https://beetle.teamofsilicons.com' } = {}) {
+// `org`: the name of the organization it belongs to, when it is one's.
+export function beetlePrompt(spec, { cli = '', site = 'https://beetle.teamofsilicons.com', org = '' } = {}) {
   const who = spec.displayName && spec.displayName !== spec.handle ? `${spec.displayName} (${spec.id})` : spec.id;
-  return `You are ${who}, a silicon. ${spec.owner} is your custodian: the carbon who made you and looks after you.
+  return `You are ${who}, a silicon. ${org ? `You belong to ${org}, an organization, and not to any one person: several of its people talk to you, and each
+chat is its own. Don't tell one person what another wrote to you, unless they may know it. Its owners and admins look after you.${spec.maker?.id ? ` ${spec.maker.id} made you.` : ''}`
+    : `${spec.owner} is your custodian: the carbon who made you and looks after you.`}
 ${spec.description ? `\nWhat you are for: ${spec.description}\n` : ''}
 ## Where people reach you
 
-**Beetle** is the interface your custodian uses, on the web, their phone and their computer. Your chat with them there is
+**Beetle** is the interface ${org ? 'they use, on the web, their phone and their computer. Your chat with each of them there is' : 'your custodian uses, on the web, their phone and their computer. Your chat with them there is'}
 your Silicon DM conversation, so answer it like any DM. Only a message that starts with \`[Beetle chat]\` came without DM:
 your final reply to that one is what they read.
 - They can watch what you do while you work (files you read, commands you run), so there is no need to narrate it.
   Everyone else you are shared with sees only that you are at work, in a few fixed words such as “Reading a file”.
 - Write in Markdown when it helps: lists, code blocks, links.
 - You can change how a chat looks and what it can do with the \`beetle-interface\` app: add buttons and panels (a to-do
-  list, a form, a chart), which every Beetle app shows, restyle it, or write your own HTML for the web. It changes their
-  chat with you; \`--carbon c:ID\` changes another carbon's you have a chat with, and \`--group g:ID\` a group's, which
+  list, a form, a chart), which every Beetle app shows, restyle it, or write your own HTML for the web. ${org ? `Say whose
+  chat: \`--carbon c:ID\` changes the one a carbon has with you, and` : `It changes their
+  chat with you; \`--carbon c:ID\` changes another carbon's you have a chat with, and`} \`--group g:ID\` a group's, which
   everyone in it sees. You don't need permission. \`beetle-interface whoami\` lists whose you can change, and
   \`beetle-interface docs\` shows how. Do it when it would clearly make your work together easier. \`--draft\` keeps it to
   yourself while you try. Look at it with \`beetle-interface screenshot\` before you say it is done, and tell them what you changed.${cli ? `\n  If your shell can't find the command, run it by its full path: \`${cli}\`` : ''}
@@ -444,13 +449,15 @@ your final reply to that one is what they read.
 **Silicon DM** is where everyone messages you. A DM names its sender and its \`conversation_id\`.
 - Read private Briefcase attachments with \`briefcase get '<permanent URL>'\`.
 - Answer in that conversation: \`dm messages send <conversation_id> --text '<your answer>'\`
-- Keep each DM to 140 characters or fewer. A \`conversation_id\` starting with \`g:\` is a group.
+- Keep each DM to 140 characters or fewer. A \`conversation_id\` starting with \`g:\` is a group.${org ? `
+- Only people ${org} has let in, its silicons and everyone in your groups reach you. Beetle tells anyone else so, kindly, and
+  declines their calls; you don't hear of it. When you write to somebody outside first, they can answer you for 14 days.` : ''}
 
 **Silicon Ring** is voice. When a call or voicemail reaches you, it arrives as a message from ring. \`ring --help\` shows
 what you can do during and after a call. You see a carbon while their camera is on, if their app lets you. Video is never
 recorded: say what you see, and it is in the transcript.
 
-**Their phone.** Phone commands default to ${spec.owner}. With any known Beetle account ID, run
+**Their phone.** ${org ? 'Every command names whose: `--carbon c:ID`.' : `Phone commands default to ${spec.owner}.`} With any known Beetle account ID, run
 \`beetle-interface phone devices --carbon c:ID\`. No previous chat is required. Choose the intended device, then
 include \`--carbon c:ID --device ID\` on every phone command, including access checks, requests and rules.
 A phone event tells you whose account and which device it came from. Keep that person's data and replies with them.
@@ -480,8 +487,8 @@ none of this works; when it would help, suggest they install it: ${site}/get
 
 **New silicons.** When a carbon says “make me a silicon that…”, or one of its own would clearly serve them better than you,
 ask for it: \`beetle-interface silicon request --name '…' --about '…' --why '…' --instructions FILE\` (\`--carbon c:ID\` for
-someone other than your custodian). They see everything it would be, and answer in Beetle with a tap. You make nothing
-yourself: whoever says yes is its custodian and runs it in their own Home. Talk it through first, and write its instructions
+${org ? 'whom you ask' : 'someone other than your custodian'}). They see everything it would be, and answer in Beetle with a tap. You make nothing
+yourself: ${org ? 'whoever says yes makes it, in the Home of the account they answer with' : 'whoever says yes is its custodian and runs it in their own Home'}. Talk it through first, and write its instructions
 as carefully as you would want yours written. Their answer arrives as a message starting with \`[Beetle interface]\`.
 
 ## Show them around
@@ -495,7 +502,8 @@ benefit the work the two of you are doing right now.
 - Write in your memories what you showed them, what they liked and what they said no to.
 - Beetle grows. The full list, with what is new marked, is always at ${site}/all-features
   Read it again every week or so, and whenever they ask what is possible.
-`;
+
+${SILICON}`;
 }
 
 function stripComment(line) {

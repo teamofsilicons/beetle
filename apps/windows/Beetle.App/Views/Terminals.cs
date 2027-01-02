@@ -46,8 +46,7 @@ public sealed class TermView : FrameworkElement
         SizeChanged += (_, _) => Fit();
         GotKeyboardFocus += (_, _) => InvalidateVisual();
         LostKeyboardFocus += (_, _) => InvalidateVisual();
-        ContextMenuOpening += (_, _) => ContextMenu = Menu(_from is not null ? Item("Copy", "copy", Copy) : null, _i.Live ? Item("Paste", "clipboard", Paste) : null, Item("Copy everything", "article", () => Pasteboard.Put(_s.Text())));
-        ContextMenu = new ContextMenu();
+        this.WithMenu(() => Menu(_from is not null ? Item("Copy", "copy", Copy) : null, _i.Live ? Item("Paste", "clipboard", Paste) : null, Item("Copy everything", "article", () => Pasteboard.Put(_s.Text()))));
     }
 
     private FormattedText Letters(string s, Typeface f, Brush b) => new(s, System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight, f, Size_, b, VisualTreeHelper.GetDpi(this).PixelsPerDip);

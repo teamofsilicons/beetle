@@ -6,6 +6,8 @@
   const init = window.__BEETLE_INIT__;
   // How far Beetle's incoming-call banners reach into this frame: its notes make way for them.
   const setInset = (top) => document.documentElement.style.setProperty('--ringings-bottom', `${Math.max(0, Number(top) || 0)}px`);
+  // Where everything that floats goes (float.js), so that nothing is ever cut off.
+  const float = globalThis.beetleFloat;
   setInset(init.inset);
   // How they like their chats, from Settings: the size of the words, and whether Return sends.
   let look = {};
@@ -30,6 +32,7 @@
     entries: (init.history?.entries || []).slice(),
     older: init.history?.older || null,                  // the cursor of the messages before these; null at the chat's start
     live: init.history?.live || null,
+    shut: init.shut || null,                             // they blocked who it is with: { text, button }
     blocked: init.history?.blocked || null,              // the silicon can't think now: { reason, providers, resets?, canFix, custodian? }
     storage: { ...(custom.storage || {}) },
     problem: init.problem || '',
@@ -650,9 +653,8 @@
     open: (link) => ask('open', link).then((ok) => { if (!ok) window.open(link, '_blank', 'noopener'); }, () => window.open(link, '_blank', 'noopener')),
     nameOf: (id) => (id ? memberOf(id)?.name || (id === state.silicon.id ? nameOf() : id === state.me.id ? 'You' : id.replace(/^(c|si):/, '')) : ''),
     menu(anchor, items) {
-      const r = anchor.getBoundingClientRect();
       const list = el('div', { class: 'bt-menu bt-ctx', role: 'menu' }, items.map(([icon, label, run]) => el('button', { type: 'button', role: 'menuitem', onclick: () => { closeMenu(); run(); } }, ic(icon), el('span', {}, label))));
-      openMenu(list, r.right, r.bottom + 6, true);
+      openMenu(list, anchor, { align: 'end' });
       list.querySelector('button')?.focus({ preventScroll: true });
     },
   }) : null;
@@ -666,8 +668,8 @@
   const threadEvents = new Set(['status', 'doing', 'message', 'message.gone', 'history', 'blocked', 'reaction', 'receipt', 'typing', 'shown', 'unavailable',
     'turn.start', 'turn.step', 'turn.text', 'turn.end', 'storage', 'standard', 'delete.going', 'muted', 'layout', 'look', 'inset', 'jump', 'call.log']);
   const threadMethods = new Set(['files', 'media', 'download', 'open', 'copy', 'card', 'preview', 'warm', 'saveLink', 'gifs', 'emoji', 'emojiAll',
-    'forward', 'edits', 'react', 'deleteMessages', 'inspect', 'back', 'find', 'call', 'mute', 'stop', 'fresh', 'settings', 'home', 'storage', 'action', 'share',
-    'pins', 'pin', 'lookIn', 'who', 'side', 'calls', 'callPast']);
+    'forward', 'edits', 'react', 'deleteMessages', 'deleteUnsent', 'inspect', 'back', 'find', 'call', 'mute', 'stop', 'fresh', 'settings', 'home', 'storage', 'action', 'share',
+    'pins', 'pin', 'lookIn', 'who', 'report', 'side', 'calls', 'callPast']);
   let toThread = [];
   function tellThread(event) {
     if (!refs.view) return;
@@ -705,6 +707,9 @@
         return true;
       }
       case 'drag': showFileDrop(); return true;
+      case 'count': return ask('count', a);
+      // Esc in there, with nothing of its own to close: what this frame has comes next.
+      case 'escape': return ask('escape', a === true || escape());
       // A button of the standard part, in its header or a message's menu: only by a press in there.
       case 'standard': {
         if (document.activeElement !== refs.view || !navigator.userActivation?.isActive) throw Error('Press the button.');
@@ -805,6 +810,9 @@
     dragTimer = setTimeout(() => { refs.drop.hidden = true; }, 1200);
   }
 
+  // What is pressed in a chat is told by the name it has in our code (web/measure.js, which the page around this has).
+  const tally = (name) => { ask('count', name).catch(() => {}); };
+  const counted = (name, run) => (...a) => { tally(name); return run(...a); };
   function mount() {
     const s = state.silicon;
     const name = nameOf();
@@ -820,12 +828,13 @@
       : [s.description, s.handle ? `@${s.handle}` : s.id].filter(Boolean).join('\n') || null;
     refs.status = chatMode ? null : el('span', { class: 'bt-status', 'data-part': 'status' }, el('span', { class: 'bt-dot' }), el('span', { class: 'bt-status-text' }));
     refs.name = el('span', { class: 'bt-name' }, name);
+    const mark = init.ai ? el('span', { class: 'bt-ai' }, 'AI') : null;              // a silicon that isn't their own
     refs.id = el(info || settings ? 'button' : 'div', { class: 'bt-id', title: tip, ...(info || settings ? {
       type: 'button', 'aria-label': settings ? `Settings for ${name}` : `About ${name}`,
       onclick: () => (settings ? beetle.openSettings() : ask('chatInfo')).catch((e) => toast(e.message)),
     } : {}) },
       picture('bt-avatar', { 'data-part': 'avatar', 'aria-hidden': 'true' }),
-      el('span', { class: 'bt-who' }, refs.name, refs.status ? el('span', { class: 'bt-sub' }, refs.status) : null));
+      el('span', { class: 'bt-who' }, mark ? el('span', { class: 'bt-named' }, refs.name, mark) : refs.name, refs.status ? el('span', { class: 'bt-sub' }, refs.status) : null));
     // On a narrow screen the chat fills the window: a way back to the list sits before the name.
     refs.back = el('button', { class: 'bt-back', type: 'button', title: 'Chats', 'aria-label': 'Back to chats', hidden: !init.back, onclick: () => ask('back').catch(() => {}) }, ic('caret-left'));
     const header = el('header', { class: 'bt-header', 'data-part': 'header' },
@@ -833,57 +842,53 @@
       el('div', { class: 'bt-actions' },
         el('div', { 'data-slot': 'header-right' }),
         refs.mute = Object.assign(iconBtn('mute', 'bell-slash', 'Muted. Unmute', 'Muted. Press to unmute', () => setMute(false), ' bt-mute'), { hidden: !state.muted }),
-        refs.video = Object.assign(iconBtn('call', 'video-camera', `Video call ${name}`, `Video call ${name}`, () => beetle.call('video').catch((e) => toast(e.message)), ' bt-call bt-video-call'), { hidden: !state.video }),
-        iconBtn('call', 'phone', `Call ${name}`, `Call ${name}`, () => beetle.call().catch((e) => toast(e.message)), ' bt-call'),
+        refs.video = Object.assign(iconBtn('call', 'video-camera', `Video call ${name}`, `Video call ${name}`, counted('chat.video', () => beetle.call('video').catch((e) => toast(e.message))), ' bt-call bt-video-call'), { hidden: !state.video }),
+        iconBtn('call', 'phone', `Call ${name}`, `Call ${name}`, counted('chat.call', () => beetle.call().catch((e) => toast(e.message))), ' bt-call'),
         // Everything else about the chat is in here: finding things in it, its model, muting, settings.
-        refs.more = el('button', { class: 'bt-btn icon bt-more', type: 'button', 'data-part': 'menu', title: 'More', 'aria-label': 'More', 'aria-haspopup': 'menu', onclick: (e) => chatMenu(e.currentTarget) }, ic('dots-three')),
-        refs.sideBtn = el('button', { class: 'bt-btn icon bt-side-btn', type: 'button', hidden: true, onclick: () => toggleSide() }, ic('sidebar-simple'))));
+        refs.more = el('button', { 'data-count': 'chat.more', class: 'bt-btn icon bt-more', type: 'button', 'data-part': 'menu', title: 'More', 'aria-label': 'More', 'aria-haspopup': 'menu', onclick: (e) => chatMenu(e.currentTarget) }, ic('dots-three')),
+        refs.sideBtn = el('button', { 'data-count': 'chat.side', class: 'bt-btn icon bt-side-btn', type: 'button', hidden: true, onclick: () => toggleSide() }, ic('sidebar-simple'))));
 
     // The conversation, and what floats over it.
     refs.thread = el('div', { class: 'bt-thread', role: 'log', 'aria-label': 'Messages', 'aria-relevant': 'additions' });
-    refs.actReply = el('button', { type: 'button', class: 'bt-act', title: 'Reply', 'aria-label': 'Reply', onclick: () => { const e = actsEntry(); hideActs(); if (e) startReply(e); } }, ic('arrow-bend-up-left'));
+    refs.actReply = el('button', { 'data-count': 'message.reply', type: 'button', class: 'bt-act', title: 'Reply', 'aria-label': 'Reply', onclick: () => { const e = actsEntry(); hideActs(); if (e) startReply(e); } }, ic('arrow-bend-up-left'));
     // Copy is in the menu ("More"); the button here is the reactions, one press away.
-    refs.actReact = el('button', { type: 'button', class: 'bt-act', title: 'React', 'aria-label': 'React', 'aria-haspopup': 'menu', onclick: (ev) => {
+    refs.actReact = el('button', { 'data-count': 'message.react', type: 'button', class: 'bt-act', title: 'React', 'aria-label': 'React', 'aria-haspopup': 'menu', onclick: (ev) => {
       const row = actsRow;
       if (!row) return;
-      const r = ev.currentTarget.getBoundingClientRect();
-      const mine = row.classList.contains('user');
-      reactMenu(row, mine ? r.right : r.left, r.bottom + 6, mine, ev.currentTarget);
+      reactMenu(row, ev.currentTarget);
     } }, ic('smiley'));
-    refs.actMore = el('button', { type: 'button', class: 'bt-act', title: 'More', 'aria-label': 'More', 'aria-haspopup': 'menu', onclick: (ev) => {
+    refs.actMore = el('button', { 'data-count': 'message.more', type: 'button', class: 'bt-act', title: 'More', 'aria-label': 'More', 'aria-haspopup': 'menu', onclick: (ev) => {
       const row = actsRow;
       if (!row) return;
-      const r = ev.currentTarget.getBoundingClientRect();
-      const mine = row.classList.contains('user');
-      messageMenu(row, mine ? r.right : r.left, r.bottom + 6, mine, ev.currentTarget);
+      messageMenu(row, ev.currentTarget);
     } }, ic('dots-three'));
     refs.acts = el('div', { class: 'bt-acts', role: 'toolbar', 'aria-label': 'Message', hidden: true }, refs.actReact, refs.actReply, refs.actMore);
     refs.messages = el('div', { class: 'bt-messages', 'data-part': 'messages' }, refs.thread, refs.acts);
-    refs.newPill = el('button', { class: 'bt-new', type: 'button', hidden: true, onclick: () => toBottom(true) }, ic('arrow-down'), el('span', {}, 'New message'));
-    refs.jump = el('button', { class: 'bt-jump', type: 'button', hidden: true, title: 'Latest messages', 'aria-label': 'Go to the latest messages', onclick: () => toBottom(true) }, ic('arrow-down'));
+    refs.newPill = el('button', { 'data-count': 'chat.latest', class: 'bt-new', type: 'button', hidden: true, onclick: () => toBottom(true) }, ic('arrow-down'), el('span', {}, 'New message'));
+    refs.jump = el('button', { 'data-count': 'chat.latest', class: 'bt-jump', type: 'button', hidden: true, title: 'Latest messages', 'aria-label': 'Go to the latest messages', onclick: () => toBottom(true) }, ic('arrow-down'));
     refs.sr = el('div', { class: 'bt-sr', role: 'status' });
     refs.receipt = el('div', { class: 'bt-receipt' });
 
     // The composer, the way iMessage has it: a field that grows, one button with everything that can
     // be added to a message, and the microphone.
     refs.input = el('textarea', { rows: '1', placeholder: `Message ${name}`, 'aria-label': `Message ${name}`, enterkeyhint: 'send' });
-    refs.attach = tool('attach', 'plus', 'Attach', (e) => (pop && pop.kind !== 'suggest' ? closePop() : addMenu(e.currentTarget)), { 'data-pop': 'add', 'aria-haspopup': 'menu' });
-    refs.mic = el('button', { class: 'bt-tool bt-mic', type: 'button', 'data-part': 'voice', title: 'Voice note', 'aria-label': 'Record a voice note', onclick: () => startVoice() }, ic('microphone'));
-    refs.send = el('button', { class: 'bt-send', type: 'submit', title: 'Send', 'aria-label': 'Send' }, ic('arrow-up', true));
+    refs.attach = tool('attach', 'plus', 'Attach', (e) => (pop && pop.kind !== 'suggest' ? closePop() : addMenu(e.currentTarget)), { 'data-count': 'composer.attach', 'data-pop': 'add', 'aria-haspopup': 'menu' });
+    refs.mic = el('button', { 'data-count': 'composer.voice', class: 'bt-tool bt-mic', type: 'button', 'data-part': 'voice', title: 'Voice note', 'aria-label': 'Record a voice note', onclick: () => startVoice() }, ic('microphone'));
+    refs.send = el('button', { 'data-count': 'composer.send', class: 'bt-send', type: 'submit', title: 'Send', 'aria-label': 'Send' }, ic('arrow-up', true));
     refs.file = el('input', { type: 'file', multiple: true, hidden: true, tabindex: '-1', onchange: () => { addFiles(refs.file.files); refs.file.value = ''; } });
     refs.tray = el('div', { class: 'bt-tray', hidden: true });
     // Emoji, GIFs and stickers, in sight at the field's end: the picker opens where it was left.
-    refs.pick = tool('emoji', 'smiley', kindsNow().length > 1 ? 'Emoji and GIFs' : 'Emoji', () => (pop && pop.kind !== 'suggest' ? closePop() : openPicker()), { 'data-pop': 'pick', 'aria-haspopup': 'dialog' });
+    refs.pick = tool('emoji', 'smiley', kindsNow().length > 1 ? 'Emoji and GIFs' : 'Emoji', () => (pop && pop.kind !== 'suggest' ? closePop() : openPicker()), { 'data-count': 'composer.emoji', 'data-pop': 'pick', 'aria-haspopup': 'dialog' });
     refs.field = el('div', { class: 'bt-field' }, refs.tray,
       el('div', { class: 'bt-input' }, refs.input, el('div', { 'data-slot': 'composer-actions' }), refs.pick));
     refs.row = el('div', { class: 'bt-row' }, el('div', { class: 'bt-side' }, refs.attach), refs.field, el('div', { class: 'bt-side end' }, refs.mic, refs.send));
     refs.recTime = el('span', { class: 'bt-rec-time' }, '0:00');
     refs.recMeter = el('div', { class: 'bt-rec-meter', 'aria-hidden': 'true' });
-    refs.recSend = el('button', { class: 'bt-send', type: 'button', title: 'Send voice note', 'aria-label': 'Send voice note', onclick: () => stopVoice(true) }, ic('arrow-up', true));
+    refs.recSend = el('button', { 'data-count': 'composer.voice_send', class: 'bt-send', type: 'button', title: 'Send voice note', 'aria-label': 'Send voice note', onclick: () => stopVoice(true) }, ic('arrow-up', true));
     refs.rec = el('div', { class: 'bt-rec', hidden: true },
-      el('button', { class: 'bt-tool', type: 'button', title: 'Discard', 'aria-label': 'Discard voice note', onclick: () => stopVoice(false) }, ic('trash')),
+      el('button', { class: 'bt-tool', type: 'button', title: 'Discard', 'data-count': 'composer.voice_discard', 'aria-label': 'Discard voice note', onclick: () => stopVoice(false) }, ic('trash')),
       el('span', { class: 'bt-rec-dot' }), refs.recTime, refs.recMeter,
-      el('button', { class: 'bt-tool', type: 'button', title: 'Stop and save as draft', 'aria-label': 'Stop and save voice note as draft', onclick: parkVoice }, ic('stop')), refs.recSend);
+      el('button', { class: 'bt-tool', type: 'button', title: 'Stop and save as draft', 'data-count': 'composer.voice_keep', 'aria-label': 'Stop and save voice note as draft', onclick: parkVoice }, ic('stop')), refs.recSend);
     refs.form = el('form', { class: 'bt-composer', 'data-part': 'composer', onsubmit: submit }, refs.rec, refs.row, refs.file);
     refs.replyWho = el('span', { class: 'bt-replybar-who' });
     refs.replyText = el('span', { class: 'bt-replybar-text' });
@@ -906,7 +911,7 @@
     refs.draftStatus = el('div', { class: 'bt-notice', role: 'status', hidden: true }, 'Draft hasn’t synced yet. Retrying…');
     refs.nudge = el('div', { class: 'bt-nudge', 'data-part': 'nudge', hidden: true });
     refs.request = el('div', { class: 'bt-request', role: 'group', hidden: true });
-    refs.pop =el('div', { class: 'bt-pop', hidden: true });
+    refs.pop = el('div', { class: 'bt-pop' });
     refs.drop = el('div', { class: 'bt-drop', hidden: true }, ic('paperclip'), 'Drop to attach');
     refs.pinbar = init.threadDoc || !features.pins ? null : el('div', { class: 'bt-pins', role: 'group', 'aria-label': 'Pinned messages', hidden: true });
     refs.seek = el('div', { class: 'bt-seek', role: 'status', hidden: true }, el('span', { class: 'bt-spin' }), el('span', {}, 'Finding that message…'),
@@ -918,7 +923,7 @@
       el('div', { class: 'bt-viewport' }, refs.messages, refs.newPill, refs.jump, refs.seek, refs.sr),
       el('div', { 'data-slot': 'below-messages' }),
       el('div', { class: 'bt-compose-wrap' }, el('div', { 'data-slot': 'above-composer' }), refs.nudge, refs.request, refs.notice, refs.draftStatus, refs.conflict,
-        el('div', { class: 'bt-dock' }, refs.pop, refs.replybar, refs.form), refs.selbar, el('div', { 'data-slot': 'footer' })),
+        refs.dock = el('div', { class: 'bt-dock' }, refs.replybar, refs.form), refs.selbar, el('div', { 'data-slot': 'footer' })),
       refs.drop);
     refs.app = el('div', { id: 'app', class: `bt${chatMode ? ' bt-chat' : ''}${isGroup() ? ' bt-group' : ''}` },
       el('div', { 'data-slot': 'banner' }),
@@ -967,14 +972,13 @@
     document.addEventListener('keydown', (e) => {
       // Cmd/Ctrl+K: find a chat, as it does anywhere else in Beetle.
       if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') { e.preventDefault(); ask('find').catch(() => {}); return; }
-      if (e.key !== 'Escape' || composing(e)) return;      // an input method's Esc cancels its word, nothing else
-      if (voice) parkVoice();
-      else if (sub) closeSub(true);                        // only the second level; the menu it came from stays
-      else if (menu) closeMenu();
-      else if (pop) { closePop(); focusInput(); }
-      else if (sel.size) endSelect();
-      else if (editing) endEdit();
-      else if (state.reply) cancelReply();
+    });
+    document.addEventListener('click', (e) => { const name = e.target.closest?.('[data-count]')?.dataset.count; if (name) tally(name); }, true);
+    // Last of all that hears it, so that what a silicon made of the chat can keep a press for itself (preventDefault).
+    window.addEventListener('keydown', (e) => {
+      // An input method's Esc cancels its word, and a full-screen video's ends full screen: nothing else.
+      if (e.key !== 'Escape' || e.defaultPrevented || e.repeat || composing(e) || document.fullscreenElement) return;
+      if (!escape()) ask('escape', false).catch(() => {});
     });
 
     // Reading back, and what each message offers: a pill on hover, a menu on right-click or a long press.
@@ -997,7 +1001,7 @@
     refs.thread.addEventListener('copy', onCopy);
     // Also hold the reading position through late changes like link cards, fonts and width changes.
     if ('ResizeObserver' in window) {
-      const keep = new ResizeObserver(() => { keepPosition(); fitSuggest(); });
+      const keep = new ResizeObserver(() => { keepPosition(); pop?.held.place(); });
       keep.observe(refs.thread);
       keep.observe(refs.messages);
     }
@@ -1167,8 +1171,8 @@
       } else if (off) {
         const who = state.silicon.name;
         refs.notice.replaceChildren(
-          el('span', {}, st === 'starting' ? `${who} is starting…` : st === 'crashed' ? `${who} stopped unexpectedly. ${state.status.lastError ? state.status.lastError.split('\n').pop() : ''}` : `${who} is ${st === 'paused' ? 'paused' : 'not running'}.`),
-          st === 'starting' || guest ? '' : el('button', { type: 'button', onclick: () => ask('action', st === 'paused' ? 'resume' : 'restart').catch((e) => toast(e.message)) }, st === 'paused' ? 'Resume' : 'Start it'));
+          el('span', {}, st === 'starting' ? `${who} is starting…` : `${who} ${st === 'paused' ? 'is paused' : 'isn’t running right now'}.${guest ? '' : ' Start it, and it can answer.'}`),
+          st === 'starting' || guest ? '' : el('button', { type: 'button', onclick: () => ask('action', st === 'paused' ? 'resume' : 'restart').catch((e) => toast(e.message)) }, `Start ${who}`));
       }
     }
     renderSend();
@@ -1195,6 +1199,7 @@
       refs.send.hidden = mode === 'mic';
       refs.mic.hidden = mode !== 'mic' || hiddenPart('voice');
       refs.send.classList.toggle('stop', mode === 'stop');
+      if (mode === 'stop') refs.send.removeAttribute('data-count'); else refs.send.dataset.count = 'composer.send';
       refs.send.replaceChildren(ic(mode === 'stop' ? 'stop' : 'arrow-up', true));
       refs.send.title = mode === 'stop' ? 'Stop' : 'Send';
       refs.send.setAttribute('aria-label', refs.send.title);
@@ -1209,15 +1214,17 @@
   // every emoji) opens beside it as a second level (openSub) while the menu stays, that row chosen.
   // Escape, or a press on the menu, closes only the second level; a press anywhere else closes both.
   let menu = null;
-  let sub = null;                                        // { node, from }: the second level, and the row it came from
+  let menuHeld = null;                                   // what keeps it in the window (float.js)
+  let sub = null;                                        // { node, from, held }: the second level, and the row it came from
   let shut = null;                                       // { from, at }: a second level just closed by a press on its own row
   let pin = null;                                        // { id, btn }: the message an open menu is about, and the pill's pressed button
   let opener = null;                                     // a button of the header that opened the menu (the model)
   let pinFresh = false;                                  // pinActs ran for the menu about to open
   function closeSub(focusBack = false) {
     if (!sub) return;
-    const { node, from } = sub;
+    const { node, from, held } = sub;
     sub = null;
+    held.stop();
     node.remove();
     from.classList.remove('on');
     from.removeAttribute('aria-expanded');
@@ -1225,6 +1232,8 @@
   }
   function closeMenu() {
     closeSub();
+    menuHeld?.stop();
+    menuHeld = null;
     menu?.remove();
     menu = null;
     document.removeEventListener('pointerdown', outside, true);
@@ -1253,26 +1262,22 @@
     closeMenu();
   }
   // The second level, beside the menu at the height of the row it came from: on the other side when
-  // there is no room, and over the menu's foot when there is room on neither (a narrow screen).
+  // there is no room, and under or over the menu when there is room on neither (a narrow screen).
   function openSub(from, node) {
     if (!menu || !from) return false;
     if (shut && shut.from === from && Date.now() - shut.at < 500) { shut = null; return false; }
     closeSub();
-    sub = { node, from };
+    const beyond = menu;
+    sub = { node, from, held: null };
     from.classList.add('on');
     from.setAttribute('aria-expanded', 'true');
-    document.body.append(node);
     if (node.getAttribute('role') === 'menu') globalThis.beetleGlide?.(node, { items: '.bt-menu > button', skip: '.bt-react-row, .bt-menu-title' });
-    const m = menu.getBoundingClientRect();
-    const r = from.getBoundingClientRect();
-    const w = node.offsetWidth;
-    const h = node.offsetHeight;
-    const right = m.right + 4 + w <= innerWidth - 8;
-    const left = m.left - 4 - w >= 8;
-    node.style.left = `${Math.round(right ? m.right + 4 : left ? m.left - 4 - w : Math.max(8, Math.min(m.left + 12, innerWidth - w - 8)))}px`;
-    const top = right || left ? r.top - 5 : (m.bottom + 4 + h <= innerHeight - 8 ? m.bottom + 4 : m.top - 4 - h);
-    node.style.top = `${Math.round(Math.max(8, Math.min(top, innerHeight - h - 8)))}px`;
-    node.dataset.side = right ? 'right' : left ? 'left' : 'over';
+    sub.held = float(node, () => {
+      if (!beyond.isConnected || !from.isConnected) return null;
+      const m = beyond.getBoundingClientRect();
+      const r = from.getBoundingClientRect();
+      return { left: m.left, right: m.right, top: r.top - 5, bottom: r.bottom };
+    }, { side: 'right', gap: 4, beyond });
     return true;
   }
   // The message a menu is about keeps its pill and a faint light for as long as the menu is open,
@@ -1305,7 +1310,8 @@
     row.classList.add('bt-menu-for');
     if (pin.btn) { actsRow = row; placeActs(row); }
   }
-  function openMenu(node, x, y, alignRight = false, from = null) {
+  // `at`: the button it was opened from, or the pointer ({ x, y }). `from`: a button that shows it is open.
+  function openMenu(node, at, { side = 'below', align = 'start', from = null } = {}) {
     const keep = pinFresh ? pin : null;                    // a menu opened for a message pins it just before it opens
     pinFresh = false;
     if (keep) pin = null;
@@ -1314,14 +1320,9 @@
     opener = from;
     opener?.setAttribute('aria-expanded', 'true');
     menu = node;
-    document.body.append(menu);
     // One highlight glides between its rows (glide.js); the row of reactions keeps its own.
     if (menu.getAttribute('role') === 'menu') globalThis.beetleGlide?.(menu, { items: '.bt-menu > button', skip: '.bt-react-row, .bt-menu-title' });
-    const w = menu.offsetWidth;
-    const h = menu.offsetHeight;
-    const left = alignRight ? x - w : x;
-    menu.style.left = `${Math.max(8, Math.min(left, innerWidth - w - 8))}px`;
-    menu.style.top = `${Math.max(8, y + h > innerHeight - 8 ? y - h : y)}px`;
+    menuHeld = float(menu, at, { side, align, gap: at.nodeType ? 6 : 0 });
     // The reactions are one row, across; every line is a row of its own. It goes round at the ends, and letters go to the
     // line that begins with them, the same letter again to the next one.
     let face = 0;
@@ -1378,9 +1379,9 @@
   function chatItems() {
     const mine = !chatMode && !guest;
     return [
-      features.search ? ['magnifying-glass', 'Search', () => lookIn('search')] : null,
-      features.shared ? ['images', 'Shared files', () => lookIn('shared')] : null,
-      features.pins && pins.list.length ? ['push-pin', 'Pinned messages', () => lookIn('pins')] : null,
+      features.search ? ['magnifying-glass', 'Search', counted('chat.search', () => lookIn('search'))] : null,
+      features.shared ? ['images', 'Shared files', counted('chat.shared', () => lookIn('shared'))] : null,
+      features.pins && pins.list.length ? ['push-pin', 'Pinned messages', counted('chat.pinned', () => lookIn('pins'))] : null,
       'sep',
       picksModel() ? ['brain', 'Model', (from) => { const list = modelList(); if (openSub(from, list)) list.querySelector('[aria-checked="true"]')?.focus({ preventScroll: true }); }, '', 'sub', modelNow()] : null,
       mine && !hiddenPart('fresh') ? ['note-pencil', 'Start fresh', () => ask('fresh', true).catch(say)] : null,
@@ -1388,14 +1389,14 @@
       state.request ? null : state.muted ? ['bell', 'Unmute', () => setMute(false)] : ['bell-slash', 'Mute', () => setMute(true)],
       mine && features.share && !hiddenPart('share') ? ['users', 'Share', () => beetle.share().catch(say)] : null,
       mine && !hiddenPart('settings') ? ['gear-six', 'Settings', () => beetle.openSettings().catch(say)] : null,
+      guest ? ['info', `About ${nameOf()}`, () => ask('who', state.silicon.id).catch(say)] : null,
       chatMode && features.chatInfo ? ['info', isGroup() ? 'Group info' : 'Chat info', () => ask('chatInfo').catch(say)] : null,
     ].filter(Boolean);
   }
   function chatMenu(anchor) {
     if (menu?.dataset.kind === 'chat') { closeMenu(); return; }
     const list = el('div', { class: 'bt-menu bt-ctx', role: 'menu', 'data-kind': 'chat', 'aria-label': 'This chat' }, menuRows(chatItems()));
-    const r = anchor.getBoundingClientRect();
-    openMenu(list, r.right, r.bottom + 6, true, anchor);
+    openMenu(list, anchor, { align: 'end', from: anchor });
     list.querySelector('button')?.focus({ preventScroll: true });
   }
   // What can be added to a message, from the one button beside the box.
@@ -1413,13 +1414,13 @@
   function addItems() {
     const files = !hiddenPart('attach');
     return [
-      files ? ['image', 'Photo or file', () => refs.file.click(), 'blue', 'From this device'] : null,
-      files ? ['camera', 'Camera', openCamera, 'coral', 'Take a photo or a video'] : null,
-      files && !guest && features.briefcase !== false ? ['briefcase', 'Briefcase', pickBriefcase, 'amber', 'A file you keep there'] : null,
+      files ? ['image', 'Photo or file', counted('composer.file', () => refs.file.click()), 'blue', 'From this device'] : null,
+      files ? ['camera', 'Camera', counted('composer.camera', openCamera), 'coral', 'Take a photo or a video'] : null,
+      files && !guest && features.briefcase !== false ? ['briefcase', 'Briefcase', counted('composer.briefcase', pickBriefcase), 'amber', 'A file you keep there'] : null,
       files && !guest && features.write ? ['file-text', 'New document', () => makeDoc('write'), 'violet', 'Written beside the chat'] : null,
       files && !guest && features.calc ? ['table', 'New sheet', () => makeDoc('calc'), 'green', 'Filled in beside the chat'] : null,
-      hiddenPart('gif') || features.gifs === false ? null : ['gif', 'GIF', () => gifPicker(), 'rose', 'Search for one'],
-      hiddenPart('gif') || !features.stickers ? null : ['sticker', 'Sticker', () => stickerPicker(), 'orange', 'From your packs, or a new one'],
+      hiddenPart('gif') || features.gifs === false ? null : ['gif', 'GIF', counted('composer.gif', () => gifPicker()), 'rose', 'Search for one'],
+      hiddenPart('gif') || !features.stickers ? null : ['sticker', 'Sticker', counted('composer.sticker', () => stickerPicker()), 'orange', 'From your packs, or a new one'],
     ].filter(Boolean);
   }
   function addMenu(anchor) {
@@ -1427,15 +1428,13 @@
     const voice = refs.mic && canTalk() && !hiddenPart('voice') ? [['microphone', 'Voice note', () => startVoice(), 'blue', 'Say it instead']] : [];
     const list = el('div', { class: 'bt-menu bt-add', role: 'menu', 'data-kind': 'add', 'aria-label': 'Add to your message' }, [...addItems(), ...voice].map(([icon, name, run, tone, about]) => el('button', { type: 'button', role: 'menuitem', onclick: () => { closeMenu(); run(); } },
       el('span', { class: 'bt-add-icon', 'data-tone': tone }, ic(icon, true)), el('span', { class: 'bt-add-words' }, el('span', {}, name), el('small', {}, about)))));
-    const r = anchor.getBoundingClientRect();
-    openMenu(list, r.left, r.top - 8, false, anchor);
+    openMenu(list, anchor, { side: 'above', from: anchor });
     list.querySelector('button')?.focus({ preventScroll: true });
   }
   function modelMenu(anchor) {
     if (menu?.dataset.kind === 'model') return closeMenu();
     const list = modelList();
-    const r = anchor.getBoundingClientRect();
-    openMenu(list, r.right, r.bottom + 6, r.left > innerWidth / 2, anchor);
+    openMenu(list, anchor, { align: anchor.getBoundingClientRect().left > innerWidth / 2 ? 'end' : 'start', from: anchor });
     list.querySelector('[aria-checked="true"]')?.focus({ preventScroll: true });
     return undefined;
   }
@@ -1454,28 +1453,30 @@
   // Windows): what is done with the message; what else there is; what is known of it; and deleting, by itself.
   const held = (e) => !!e && !!e.code && !e.pending && features.dm !== false && !isLocal(e);
   const selectable = (e) => !!e && bubbly(e) && !e.pending;
-  function messageItems(e, x, y) {
+  function messageItems(e, at) {
     const items = [];
-    if (replyable(e)) items.push(['arrow-bend-up-left', 'Reply', () => startReply(e)]);
-    if (copyable(e)) items.push(['copy', 'Copy', () => copy(copyable(e))]);
-    if (held(e) && features.forward && bubbly(e)) items.push(['arrow-bend-up-right', 'Forward', () => forward([e.id]), '', 'stay']);
-    if (held(e) && e.role === 'user' && e.text && refs.replybar) items.push(['pencil-simple', 'Edit', () => startEdit(e)]);
-    if (held(e) && features.pins && bubbly(e)) items.push(e.pinned ? ['push-pin-slash', 'Unpin', () => setPin(e, false)] : ['push-pin', 'Pin', () => setPin(e, true)]);
-    if (e.pending === 'failed') items.push(['arrow-clockwise', 'Send again', () => retry(e.id)], 'sep', ['trash', 'Delete', () => discard(e.id), 'danger']);
+    if (replyable(e)) items.push(['arrow-bend-up-left', 'Reply', counted('message.reply', () => startReply(e))]);
+    if (copyable(e)) items.push(['copy', 'Copy', counted('message.copy', () => copy(copyable(e)))]);
+    if (held(e) && features.forward && bubbly(e)) items.push(['arrow-bend-up-right', 'Forward', counted('message.forward', () => forward([e.id])), '', 'stay']);
+    if (held(e) && e.role === 'user' && e.text && refs.replybar) items.push(['pencil-simple', 'Edit', counted('message.edit', () => startEdit(e))]);
+    if (held(e) && features.pins && bubbly(e)) items.push(e.pinned ? ['push-pin-slash', 'Unpin', counted('message.pin', () => setPin(e, false))] : ['push-pin', 'Pin', counted('message.pin', () => setPin(e, true))]);
+    if (e.pending === 'failed') items.push(['arrow-clockwise', 'Try again', counted('message.again', () => retry(e.id))], 'sep', ['trash', 'Delete', () => discard(e.id), 'danger']);
     items.push('sep');
-    if (selectable(e)) items.push(['check-circle', 'Select', () => togglePick(e.id)]);
+    if (selectable(e)) items.push(['check-circle', 'Select', counted('message.select', () => togglePick(e.id))]);
     const file = e.pending ? null : e.attachments?.find((a) => downloads(a) && (['file', 'image', 'video'].includes(a.kind) || (a.kind === 'audio' && !a.voice)));
     if (file) items.push(['download-simple', `Save ${file.name || 'file'}`, () => save(file)]);
     if (packOf(e.attachments?.[0])) items.push(['sticker', 'Sticker pack', () => openPack(e.attachments[0])]);
-    if (e.reactions?.length) items.push(['smiley', 'Reactions', (from) => reactionsCard(e, x, y, from), '', 'sub']);
+    if (e.reactions?.length) items.push(['smiley', 'Reactions', (from) => reactionsCard(e, at, from), '', 'sub']);
     if (std && replyable(e) && !e.pending) items.push(...std.forMessage(e.id, stdAct));
     if (bubbly(e) && !e.pending) {
-      items.push('sep', ['info', 'Info', (from) => infoCard(e, x, y, from), '', 'sub']);
+      items.push('sep', ['info', 'Info', counted('message.info', (from) => infoCard(e, at, from)), '', 'sub']);
       if (e.edited && held(e)) items.push(['clock-counter-clockwise', 'Earlier versions', (from) => editsCard(e, from, true), '', 'sub']);
       // All that is kept about it, as it is kept: for the few who want it.
       items.push(['code', 'Inspect', () => ask('inspect', e.id, e).catch(say)]);
     }
-    if (held(e) && e.deletable) items.push('sep', ['trash', 'Delete', () => removeMessages([e.id]), 'danger', 'stay']);
+    const theirs = held(e) && e.role !== 'user' && bubbly(e);
+    if (theirs) items.push('sep', ['flag', 'Report', () => ask('report', e.id).catch(say), '', 'stay']);
+    if (held(e) && e.deletable) items.push(...(theirs ? [] : ['sep']), ['trash', 'Delete', counted('message.delete', () => removeMessages([e.id])), 'danger', 'stay']);
     return items;
   }
   // The quick reactions in a row. A tap gives that emoji, beside any given before; one already
@@ -1486,24 +1487,25 @@
       onclick: () => { closeMenu(); react(e.id, emoji, { remove: given.has(emoji) }); } }, emoji)),
       el('button', { type: 'button', role: 'menuitem', class: 'bt-react-pick more', title: 'More emoji', 'aria-label': 'More emoji', onclick: (ev) => { emojiPicker({ custom: true, beside: ev.currentTarget, onPick: (emoji, image) => { closeMenu(); closePop(); react(e.id, emoji, { image }); } }); } }, ic('plus')));
   }
-  // The same row by itself, from the button beside a message.
-  function reactMenu(row, x, y, alignRight = false, btn = null) {
+  // The same row by itself, from the button beside a message. (On the side its message is on.)
+  const edgeOf = (row, at) => ({ align: at.nodeType && row.classList.contains('user') ? 'end' : 'start' });
+  function reactMenu(row, btn) {
     const e = entryById(row?.dataset.id);
     if (!e || sel.size || !reactable(e)) return;
     pinActs(row, btn);
     const list = el('div', { class: 'bt-menu bt-ctx bt-react-only', role: 'menu', 'data-kind': 'react' }, reactRow(e));
-    openMenu(list, x, y, alignRight);
+    openMenu(list, btn, edgeOf(row, btn));
     list.querySelector('button')?.focus({ preventScroll: true });
   }
-  function messageMenu(row, x, y, alignRight = false, btn = null) {
+  function messageMenu(row, at) {
     const e = entryById(row?.dataset.id);
     if (!e || sel.size) return false;
-    const items = messageItems(e, x, y);
+    const items = messageItems(e, at);
     if (!items.length && !reactable(e)) return false;
-    pinActs(row, btn || refs.actMore);                     // a right-click is "More" pressed, when the pill is on this message
+    pinActs(row, at.nodeType ? at : refs.actMore);                     // a right-click is "More" pressed, when the pill is on this message
     const list = el('div', { class: 'bt-menu bt-ctx', role: 'menu', 'data-kind': 'message' },
       reactable(e) ? reactRow(e) : null, menuRows(items));
-    openMenu(list, x, y, alignRight);
+    openMenu(list, at, edgeOf(row, at));
     list.querySelector('button')?.focus({ preventScroll: true });
     return true;
   }
@@ -1589,7 +1591,7 @@
         jumpTo(e.id);
       }, oncontextmenu: (ev) => {
         ev.preventDefault();
-        openMenu(el('div', { class: 'bt-menu bt-ctx', role: 'menu', 'data-kind': 'pin' }, menuRows([['push-pin-slash', 'Unpin', () => setPin(e, false)], ['list-bullets', 'All pinned messages', () => lookIn('pins')]])), ev.clientX, ev.clientY);
+        openMenu(el('div', { class: 'bt-menu bt-ctx', role: 'menu', 'data-kind': 'pin' }, menuRows([['push-pin-slash', 'Unpin', counted('message.pin', () => setPin(e, false))], ['list-bullets', 'All pinned messages', () => lookIn('pins')]])), { x: ev.clientX, y: ev.clientY });
       } },
         el('span', { class: 'bt-pin-marks', 'aria-hidden': 'true' }, Array.from({ length: marks }, (_, i) => el('i', { class: i === lit ? 'on' : null }))),
         el('span', { class: 'bt-pin-words' }, el('b', {}, n > 1 ? `Pinned · ${pins.at + 1} of ${count}` : 'Pinned'), el('span', { dir: 'auto' }, snippetOf(e) || 'Message'))),
@@ -1627,7 +1629,7 @@
     renderThread();
   }
   // "Reactions": who gave what, each with their face. One of the carbon's own is taken back with a click.
-  function reactionsCard(e, x, y, from = null) {
+  function reactionsCard(e, at, from = null) {
     const rows = (e.reactions || []).flatMap((r) => (r.who?.length ? r.who : (r.names || []).map((name) => ({ id: '', name, me: name === 'You' }))).map((w) => {
       const mark = r.image && /^https:\/\//.test(r.image) ? el('img', { class: 'bt-react-img', src: r.image, alt: r.emoji }) : el('span', { class: 'bt-reactor-emoji' }, r.emoji);
       const who = el('span', { class: 'bt-reactor-name' }, w.me ? 'You' : w.name || w.id);
@@ -1636,11 +1638,11 @@
     }));
     const card = el('div', { class: 'bt-menu bt-info bt-whos', role: 'dialog', 'aria-label': 'Reactions', tabindex: '-1' }, rows);
     if (from) { if (openSub(from, card)) card.focus({ preventScroll: true }); return; }
-    openMenu(card, x, y);
+    openMenu(card, at);
     menu.focus({ preventScroll: true });
   }
   // "Info": when it was sent, and for one of your own whether it has arrived and been read.
-  function infoCard(e, x, y, from = null) {
+  function infoCard(e, at, from = null) {
     const rows = [];
     const add = (k, v) => { if (v) rows.push(el('div', { class: 'bt-info-row' }, el('span', {}, k), el('b', {}, v))); };
     if (e.role !== 'user') add('From', whoName(e));
@@ -1652,14 +1654,13 @@
     if (e.edited) add('Edited', exact(e.edited_at) || 'Yes');
     const card = el('div', { class: 'bt-menu bt-info', role: 'dialog', 'aria-label': 'Message info', tabindex: '-1' }, rows);
     if (from) { if (openSub(from, card)) card.focus({ preventScroll: true }); return; }
-    openMenu(card, x, y);
+    openMenu(card, at);
     menu.focus({ preventScroll: true });
   }
 
   // What an edited message said before, newest first: each with when it began to say so.
   // Beside the row of the menu it came from (`beside`), or under "Edited".
   async function editsCard(e, anchor, beside = false) {
-    const r = anchor.getBoundingClientRect();
     let versions;
     try { versions = await ask('edits', e.id); } catch (err) { toast(err.message); return; }
     if (!Array.isArray(versions) || versions.length < 2) { toast('Nothing earlier was kept.'); return; }
@@ -1668,7 +1669,7 @@
       el('div', { class: 'bt-edit-text' }, v.text || (v.attachments ? 'No words' : '')))).reverse();
     const card = el('div', { class: 'bt-menu bt-info bt-edits', role: 'dialog', 'aria-label': 'Edits', tabindex: '-1' }, rows);
     if (beside) { if (anchor.isConnected && openSub(anchor, card)) card.focus({ preventScroll: true }); return; }
-    openMenu(card, e.role === 'user' ? r.right : r.left, r.bottom + 6, e.role === 'user');
+    openMenu(card, anchor, { align: e.role === 'user' ? 'end' : 'start' });
     menu.focus({ preventScroll: true });
   }
 
@@ -1805,18 +1806,20 @@
   let pop = null;
   function openPop(kind, node) {
     closePop();
-    pop = { kind };
     refs.pop.dataset.kind = kind;
     refs.pop.replaceChildren(node);
-    refs.pop.hidden = false;
+    // Over the field and under the header, never on either: a picker at the field's right end, over its button, and the
+    // lists of what is typed at its left. Too tall for that, it scrolls.
+    pop = { kind, held: float(refs.pop, refs.dock, { side: 'above', align: kind === 'suggest' ? 'start' : 'end', gap: 8, clear: true, inside: refs.main }) };
     document.addEventListener('pointerdown', popOutside, true);
   }
   function closePop() {
     if (!pop) return;
+    pop.held.stop();
     pop = null;
     sug = null;
     for (const a of ['aria-controls', 'aria-activedescendant']) refs.input?.removeAttribute(a);
-    refs.pop.hidden = true;
+    refs.pop.remove();
     refs.pop.replaceChildren();
     document.removeEventListener('pointerdown', popOutside, true);
   }
@@ -1911,19 +1914,12 @@
     refs.pop.replaceChildren(...shown);
     sug = { ...w, items, at };
     nameSuggest();
+    pop.held.place();
     if (at > 0) list.children[at].scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    fitSuggest();
     // The field names the row Enter picks, so a screen reader follows the arrows without the focus leaving it.
     refs.input.setAttribute('aria-autocomplete', 'list');
     refs.input.setAttribute('aria-controls', 'bt-suggest');
     if (at >= 0) refs.input.setAttribute('aria-activedescendant', `bt-suggest-${at}`); else refs.input.removeAttribute('aria-activedescendant');
-  }
-  // On a short window (a phone, its keyboard up) the list keeps to the room above the composer and
-  // scrolls: it never climbs over the header.
-  function fitSuggest() {
-    if (pop?.kind !== 'suggest') return;
-    const room = refs.pop.parentElement.getBoundingClientRect().top - refs.main.getBoundingClientRect().top - 20;
-    refs.pop.style.setProperty('--room', `${Math.max(96, Math.floor(room))}px`);
   }
   function rowOf(type, it) {
     if (type === 'emoji') return it.emoji;
@@ -1997,6 +1993,31 @@
     typed();
     if (e.data === ':' || /:$/.test(refs.input.value.slice(0, refs.input.selectionStart))) { loadEmoji().catch(() => {}); exactEmoji(); }
     suggest();
+  }
+  // Esc: closes the one thing of this chat that is on top, and says whether there was one. Beetle closes what comes after:
+  // what is open beside the chat, and the chat (app.js).
+  function escape() {
+    const over = document.querySelector('.bt-lightbox') || [...document.querySelectorAll('sx-dialog[open], dialog[open]')].at(-1);
+    if (over) { if (over.close) over.close(); else over.querySelector('button:last-child').click(); } else if (voice) parkVoice();
+    else if (sub) closeSub(true);                          // only the second level; the menu it came from stays
+    else if (menu) closeMenu();
+    else if (pop) { closePop(); focusInput(); } else if (sel.size) endSelect();
+    else if (editing) endEdit();
+    else if (state.reply) cancelReply();
+    else if (tray.length) takeOut();
+    else return false;
+    return true;
+  }
+  // The files about to be sent, all at once, and the way back.
+  function takeOut() {
+    const out = [...tray];
+    for (const item of out) drop(item, true);
+    keepDraft();
+    toast(out.length === 1 ? `${out[0].name} is taken out.` : `${out.length} files are taken out.`, () => {
+      for (const item of out) { if (item.attachment) addKept(item.attachment); else if (item.file) addFiles([item.file]); else addKept({ ...item, local: item.ref }); }
+      renderTray();
+      keepDraft();
+    }, 'Undo');
   }
   // The Enter that accepts a word of an input method (Japanese, Chinese) is not a send. Safari
   // ends the composition first, so that Enter arrives with keyCode 229 instead of isComposing.
@@ -2629,7 +2650,7 @@
         v.busy = false;
         v.unsent = true;
         refs.rec.classList.add('unsent');
-        refs.recTime.textContent = 'Not sent';
+        refs.recTime.textContent = NOT_YET;
         refs.recSend.disabled = false;
         if (document.hasFocus()) refs.recSend.focus();
       }
@@ -2639,6 +2660,7 @@
     endVoice();
     deliver('', [note], { replyTo: takeReply() }).catch((e) => toast(e.message));
   }
+  const NOT_YET = 'Not sent yet. It’s still here.';
   function voiceLevel(level) {
     if (!voice || voice.busy || voice.unsent) return;
     const bar = refs.recMeter.firstChild;
@@ -3225,8 +3247,8 @@
     if (e.stopReason === 'cancelled') bits.push(el('span', {}, 'Stopped'));
     if (e.pending === 'sending') bits.push(el('span', waits.has(e.id) ? { 'data-up': e.id } : {}, waits.has(e.id) ? waitWords(e.id) : 'Sending…'));
     if (e.pending === 'failed') {
-      bits.push(el('span', { class: 'bt-failed', title: e.problem || null }, 'Not delivered'), el('span', { class: 'bt-failed', 'aria-hidden': 'true' }, '·'),
-        el('button', { type: 'button', class: 'bt-retry', onclick: () => retry(e.id) }, 'Retry'));
+      bits.push(el('span', { class: 'bt-failed', title: ['This hasn’t gone out yet. It’s safe here.', e.problem].filter(Boolean).join(' ') }, 'Not sent yet'), el('span', { class: 'bt-failed', 'aria-hidden': 'true' }, '·'),
+        el('button', { type: 'button', class: 'bt-retry', onclick: () => retry(e.id) }, 'Try again'));
     }
     return bits.length ? el('div', { class: 'bt-meta' }, bits) : null;
   }
@@ -3236,7 +3258,7 @@
     if (!e.reactions?.length) return null;
     // Who gave it shows on hovering; a right-click (or "Reactions" in the message's menu) lists them with their faces.
     return el('div', { class: 'bt-reacts' }, e.reactions.map((r) => el('button', { type: 'button', class: `bt-react${r.mine ? ' mine' : ''}`, 'aria-pressed': String(!!r.mine), title: `${(r.names || []).join(', ')}${r.image ? ` · ${r.emoji}` : ''}` || null,
-      oncontextmenu: (ev) => { ev.preventDefault(); ev.stopPropagation(); reactionsCard(e, ev.clientX, ev.clientY); },
+      oncontextmenu: (ev) => { ev.preventDefault(); ev.stopPropagation(); reactionsCard(e, { x: ev.clientX, y: ev.clientY }); },
       'aria-label': `${r.emoji}, ${r.count}. ${(r.names || []).join(', ')}. ${r.mine ? 'Take yours back' : 'Give it too'}`, onclick: () => react(e.id, r.emoji, { remove: !!r.mine, image: r.image || '' }) },
       // A custom emoji of Silicon DM's comes with its picture; its name stands in until that loads.
       r.image && /^https:\/\//.test(r.image) ? el('img', { class: 'bt-react-img', src: r.image, alt: r.emoji, loading: 'lazy' }) : el('span', {}, r.emoji), r.count > 1 ? el('b', {}, String(r.count)) : null)));
@@ -3260,7 +3282,7 @@
       // A silicon whose own colours Beetle handed over is tinted with them, like in its own chat.
       const own = si ? ownColor(e.from) : null;
       if (own) { row.classList.add('av'); row.style.setProperty('--si', own); }
-      if (group) row.append(el('div', { class: 'bt-from' }, whoName(e)));
+      if (group) row.append(el('div', { class: 'bt-from' }, whoName(e), si && memberOf(e.from?.id)?.ai !== false ? el('span', { class: 'bt-ai' }, 'AI') : null));
     }
     if (e.pending) row.dataset.pending = e.pending;
     const stack = el('div', { class: 'bt-stack' });
@@ -3271,13 +3293,22 @@
     const body = bodyNode(e);
     if (body) stack.append(body);
     if (body?.querySelector('.wide')) row.classList.add('wide');
-    if (e.error) stack.append(el('div', { class: 'bt-error' }, ic('warning'), el('span', { class: 'bt-error-text' }, e.error)));
+    if (e.error) stack.append(errorNode(e));
     row.append(el('div', { class: 'bt-line' }, side === 'other' && group ? el('div', { class: 'bt-gutter' }) : null, stack));
     const reacts = reactionsNode(e);
     if (reacts) row.append(reacts);
     const meta = metaNode(e);
     if (meta) row.append(meta);
     return row;
+  }
+
+  // An answer that failed, and where Beetle knows why: the same question once more (for the newest one: tab.css), and what
+  // was said about it where it happened.
+  function errorNode(e) {
+    const asked = e.cause && state.entries[state.entries.findLastIndex((x, i) => x.role === 'user' && !isLocal(x) && i < state.entries.findIndex((y) => y.id === e.id))];
+    return el('div', { class: 'bt-error' }, ic('warning'), el('span', { class: 'bt-error-text' }, e.error,
+      e.detail ? el('details', { class: 'bt-error-more' }, el('summary', {}, 'What happened'), el('p', {}, e.detail)) : null),
+    asked?.text && !asked.attachments?.length ? el('button', { type: 'button', class: 'bt-error-go bt-error-again', onclick: (ev) => { ev.currentTarget.disabled = true; beetle.send(asked.text, { replyTo: asked.reply?.id || null }); } }, 'Ask again') : null);
   }
 
   // A message keeps its node for as long as it reads the same, so a voice note or a video that is
@@ -3290,7 +3321,7 @@
   function sigOf(e) {
     let s = sigs.get(e);
     if (s === undefined) {
-      s = JSON.stringify([e.role, e.text, e.attachments || 0, e.steps?.length || 0, e.ms || 0, e.error || '', e.stopReason || '', !!e.edited, e.at,
+      s = JSON.stringify([e.role, e.text, e.attachments || 0, e.steps?.length || 0, e.ms || 0, e.error || '', e.cause || '', e.detail || '', e.stopReason || '', !!e.edited, e.at,
         e.reply ? [e.reply.id, e.reply.text, !!e.reply.gone, e.reply.from?.id, e.reply.from?.name] : 0, e.pending || '', e.problem || '',
         e.from ? [e.from.id, e.from.name, e.from.pfp, e.from.kind] : 0, e.forwarded ? (e.forwarded.silicon ? 2 : 1) : 0,
         e.reactions?.length ? e.reactions.map((r) => [r.emoji, r.count, !!r.mine, (r.names || []).join(','), r.image || '', (r.who || []).map((w) => w.pfp || w.seed || '').join(',')]) : 0,
@@ -3301,7 +3332,7 @@
   }
   function messageNode(e, work, group) {
     const own = e.role === 'other' && bySilicon(e) ? ownColor(e.from) || '' : '';
-    const key = `${sigOf(e)}|${work ? `${work.id}:${work.steps?.length}:${work.ms}` : ''}|${group ? 1 : 0}|${own}`;
+    const key = `${sigOf(e)}|${work ? `${work.id}:${work.steps?.length}:${work.ms}` : ''}|${group ? 1 : 0}|${own}|${group && memberOf(e.from?.id)?.ai === false ? 1 : 0}`;
     const had = drawn.get(e.id);
     if (had && had.key === key) return had.node;
     const node = buildMessage(e, work, group);
@@ -3457,6 +3488,34 @@
     for (const id of stamps.keys()) if (!ids.has(id)) stamps.delete(id);
     for (const k of openWork) if (!ids.has(k.replace(/^in:/, ''))) openWork.delete(k);
   }
+  // In a group, what somebody they blocked writes is one line for as many as follow each other. Pressed, it opens those.
+  const unfolded = new Set();
+  const folds = new Map();                               // the first message's id -> its line
+  const folded = (e) => e.role === 'other' && !!memberOf(e.from?.id)?.blocked && !unfolded.has(e.id);
+  function foldOf(e, kids) {
+    const last = kids.at(-1);
+    if (last?.bt_fold?.who === e.from.id) { last.bt_fold.ids.push(e.id); return; }
+    let n = folds.get(e.id);
+    if (!n) {
+      n = el('button', { type: 'button', class: 'bt-fold', 'aria-expanded': 'false', onclick: () => { for (const id of n.bt_fold.ids) unfolded.add(id); renderThread(); refs.thread.querySelector(`[data-id="${CSS.escape(e.id)}"]`)?.scrollIntoView({ block: 'nearest' }); } }, ic('prohibit'), el('span', {}), ic('caret-down'));
+      folds.set(e.id, n);
+    }
+    n.bt_fold = { who: e.from.id, ids: [e.id] };
+    n.children[1].textContent = whoName(e);
+    kids.push(n);
+  }
+  // They blocked whoever the chat is with: it is folded, and Unblock stands where one writes.
+  function renderShut() {
+    const root = refs.app || document.querySelector('.bt');
+    const wrap = document.querySelector('.bt-compose-wrap');
+    if (!root || !wrap) return;
+    root.classList.toggle('bt-blocked', !!state.shut);
+    if (!state.shut) { refs.shut?.remove(); refs.shut = null; root.classList.remove('bt-blocked-open'); return; }
+    const open = el('button', { type: 'button', 'aria-expanded': String(root.classList.contains('bt-blocked-open')), onclick: () => { const on = root.classList.toggle('bt-blocked-open'); open.setAttribute('aria-expanded', String(on)); open.textContent = on ? 'Hide messages' : 'Show messages'; if (on) toBottom(false); } }, root.classList.contains('bt-blocked-open') ? 'Hide messages' : 'Show messages');
+    const next = el('div', { class: 'bt-blocked-bar', role: 'group' }, el('span', {}, state.shut.text), open, el('button', { type: 'button', onclick: () => ask('unblock').catch(say) }, state.shut.button));
+    if (refs.shut?.isConnected) refs.shut.replaceWith(next); else wrap.append(next);
+    refs.shut = next;
+  }
   function renderThread() {
     const unseen = !refs.thread || hiddenPart('messages');
     if (unseen) stuckOutside();
@@ -3470,6 +3529,7 @@
       if (r.stamp) kids.push(stampNode(r.e.id, r.stamp));
       if (r.type === 'divider') { kids.push(dividerNode(r.e)); continue; }
       if (r.type === 'call') { kids.push(calls.node(r.e)); continue; }
+      if (group && folded(r.e)) { foldOf(r.e, kids); continue; }
       const node = r.turns ? runNode(r.turns) : messageNode(r.e, r.work, group);
       setPos(node, r, group);
       kids.push(node);
@@ -3537,7 +3597,7 @@
   // The row is kept and changed in place, so an open list stays open.
   let liveView = null;
   function liveRow() {
-    if (!liveView || liveView.id !== state.live.id) liveView = makeLive(state.live.id);
+    if (!liveView || liveView.id !== state.live.id) { liveView = makeLive(state.live.id); slowly(false); }
     updateLive(liveView, state.live);
     return liveView.node;
   }
@@ -3556,11 +3616,26 @@
     });
     v.dots = el('div', { class: 'bt-bubble bt-typing bt-top bt-end' }, el('span', { class: 'bt-dots' }, el('i'), el('i'), el('i')));
     v.bubble = el('div', { class: 'bt-bubble bt-prose bt-top bt-end', dir: 'auto', hidden: true });
+    v.slow = el('p', { class: 'bt-slow', role: 'status', hidden: true }, 'Still on it. This one is taking longer.');
     v.node = el('div', { class: 'bt-msg silicon si live', 'data-id': id, 'data-first': '', 'data-last': '', 'aria-busy': 'true' },
-      el('div', { class: 'bt-line' }, el('div', { class: 'bt-stack' }, v.card, el('div', { class: 'bt-content' }, v.dots, v.bubble))));
+      el('div', { class: 'bt-line' }, el('div', { class: 'bt-stack' }, v.card, el('div', { class: 'bt-content' }, v.dots, v.bubble), v.slow)));
     return v;
   }
+  // Nothing new was seen here for three minutes while it works: once in an answer it says that it is still on it, until there
+  // is something new.
+  const LONG = 180000;
+  let slow = { id: null, at: 0, on: false, told: false, timer: 0 };
+  function slowly(fresh) {
+    clearTimeout(slow.timer);
+    const t = state.live;
+    if (!t) return;
+    // A chat opened in the middle of an answer: nothing new since its last step.
+    if (slow.id !== t.id) slow = { id: t.id, at: fresh ? Date.now() : Math.min(Date.now(), Date.parse(t.steps?.at(-1)?.at || t.startedAt) || Date.now()), on: false, told: false, timer: 0 };
+    else if (fresh) { slow.at = Date.now(); if (slow.on) { slow.on = false; renderLive(); } }
+    if (!slow.told) slow.timer = setTimeout(() => { if (state.live?.id === slow.id) { slow.on = slow.told = true; renderLive(); } }, Math.max(0, slow.at + LONG - Date.now()));
+  }
   function updateLive(v, t) {
+    v.slow.hidden = !(slow.on && slow.id === t.id);
     const writing = !!t.text;
     v.node.classList.toggle('writing', writing);
     v.dots.hidden = writing;
@@ -3614,17 +3689,22 @@
   function stuckWords(b) {
     const who = b.providers?.length ? listed(b.providers) : 'its provider';
     const many = b.providers?.length > 1;
-    if (b.reason !== 'limit') return `Can’t answer: ${who} ${many ? 'are' : 'is'} signed out.${!b.canFix && b.custodian ? ` Ask ${b.custodian} to sign it in again.` : ''}`;
+    const said = `${state.silicon.name} can’t answer right now: `;
+    const accounts = `${b.providers?.length ? `${listed(b.providers)} ` : 'AI '}account${many ? 's' : ''}`;
+    if (b.reason !== 'limit') {
+      return said + (b.canFix ? `${b.providers?.length ? who : 'its AI account'} want${many ? '' : 's'} you to sign in again. Once you have, write to ${state.silicon.name} again.`
+        : `its ${accounts} need${many ? '' : 's'} a new sign-in.${b.custodian ? ` ${b.custodian} can do that.` : ''}`);
+    }
     const t = tsOf(b.resets);
-    const back = !t ? '' : daysAgo(t) === 0 ? ` Back at ${clock(t)}.` : ` Back on ${new Date(t).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })} at ${clock(t)}.`;
-    return `Can’t answer: ${who} ${many ? 'have reached their limits' : 'has reached its limit'}.${back}`;
+    const back = !t ? '' : daysAgo(t) === 0 ? ` ${many ? 'They’re' : 'It’s'} back at ${clock(t)}.` : ` ${many ? 'They’re' : 'It’s'} back on ${new Date(t).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })} at ${clock(t)}.`;
+    return `${said}${b.canFix && !state.silicon.org ? 'your' : 'its'} ${accounts} ${many ? 'have reached their limits' : 'has reached its limit'}.${back}`;
   }
   let stuckView = null;
   function stuckRow() {
     const b = state.blocked;
     const key = JSON.stringify(b);
     if (stuckView?.key === key) return stuckView.node;
-    const go = b.canFix ? el('button', { type: 'button', class: 'bt-error-go', onclick: () => ask('home').catch(() => {}) }, b.reason === 'limit' ? 'Add an account' : 'Sign in') : null;
+    const go = b.canFix ? el('button', { type: 'button', class: 'bt-error-go', onclick: () => ask('home').catch(() => {}) }, b.reason === 'limit' ? 'Use another account' : 'Sign in') : null;
     const node = el('div', { class: 'bt-msg silicon si stuck', 'data-first': '', 'data-last': '', role: 'status' },
       el('div', { class: 'bt-line' }, el('div', { class: 'bt-stack' }, el('div', { class: 'bt-error' }, ic('warning'), el('span', { class: 'bt-error-text' }, stuckWords(b)), go))));
     stuckView = { key, node };
@@ -3869,18 +3949,22 @@
     refs.acts.hidden = true;
     actsRow = null;
   }
-  // Beside the message, out of the thread so nothing in it moves.
+  // Beside the message, out of the thread so nothing in it moves. It scrolls with its message, so it lies in what scrolls:
+  // whole in what of that is to be seen, over the message's edge where there is no room beside it.
   function placeActs(row) {
     const body = row.querySelector(':scope > .bt-line .bt-content');
     if (!body) return false;
     const sc = refs.messages;
     const r = body.getBoundingClientRect();
     const box = sc.getBoundingClientRect();
-    const mine = row.classList.contains('user');
-    const top = r.top - box.top + sc.scrollTop + (r.height > 64 ? 20 : r.height / 2);
-    refs.acts.dataset.side = mine ? 'left' : 'right';
-    refs.acts.style.top = `${Math.round(top)}px`;
-    refs.acts.style.left = `${Math.round(mine ? r.left - box.left - 6 : r.right - box.left + 6)}px`;
+    const tall = r.height > 64;
+    const at = { left: r.left, right: r.right, top: tall ? r.top + 20 : r.top + r.height / 2 };
+    const room = { left: box.left + 4, top: box.top + 4, right: box.left + sc.clientWidth - 4, bottom: box.top + sc.clientHeight - 4 };
+    const to = float.spot({ w: refs.acts.offsetWidth, h: refs.acts.offsetHeight }, { ...at, bottom: at.top }, room, { side: row.classList.contains('user') ? 'left' : 'right', align: 'center' });
+    // Where neither side has room, still at its height.
+    const top = Math.min(Math.max(at.top - to.h / 2, room.top), Math.max(room.top, room.bottom - to.h));
+    refs.acts.style.top = `${Math.round(top - box.top + sc.scrollTop)}px`;
+    refs.acts.style.left = `${Math.round(to.left - box.left)}px`;
     return true;
   }
   // The pointer over a message: a small pill beside it, out of the thread so nothing in it moves.
@@ -3892,11 +3976,11 @@
     if (row === actsRow) return;
     const entry = row && entryById(row.dataset.id);
     if (!entry || sel.size || !messageItems(entry).length) { hideActs(); return; }
-    if (!placeActs(row)) { hideActs(); return; }
     actsRow = row;
     refs.actReply.hidden = !replyable(entry);
     refs.actReact.hidden = !reactable(entry);
     refs.acts.hidden = false;
+    if (!placeActs(row)) hideActs();
   }
   function onContext(e) {
     const row = e.target.closest?.('.bt-msg[data-id]:not(.live):not(.typing)');
@@ -3905,7 +3989,7 @@
     if (Date.now() - pressedAt < 700) { e.preventDefault(); return; }                                  // a long press already opened it
     clearTimeout(press?.timer);
     press = null;
-    if (messageMenu(row, e.clientX, e.clientY)) e.preventDefault();
+    if (messageMenu(row, { x: e.clientX, y: e.clientY })) e.preventDefault();
   }
   // On a touch screen a long press opens the same menu.
   let press = null;
@@ -3917,7 +4001,7 @@
     const x = e.clientX;
     const y = e.clientY;
     clearTimeout(press?.timer);
-    press = { x, y, timer: setTimeout(() => { press = null; if (messageMenu(row, x, y)) { pressedAt = Date.now(); navigator.vibrate?.(8); } }, 480) };
+    press = { x, y, timer: setTimeout(() => { press = null; if (messageMenu(row, { x, y })) { pressedAt = Date.now(); navigator.vibrate?.(8); } }, 480) };
   }
   function onPressMove(e) {
     if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 10) endPress();
@@ -4199,7 +4283,8 @@
     attempt(id).catch((err) => toast(err.message));
   }
   // A message that never went, taken off this page. It was never in Beetle, so nothing else changes.
-  function discard(id) {
+  async function discard(id) {
+    if (!await ask('deleteUnsent').catch(() => false)) return;
     const local = entryById(id);
     if (!local || local.pending !== 'failed') return;
     if (notes.has(id)) { ask('voice', 'drop', notes.get(id).ref).catch(() => {}); notes.delete(id); }
@@ -4238,6 +4323,7 @@
     const text = refs.input.value.trim();
     if (editing) { saveEdit(text); return; }
     if (command(text)) return;                           // "/call", "/gif cats": done here, not sent
+    tally('composer.send');
     // Files still uploading go with it: the message shows in the thread now, and is sent once they are up.
     if (text.length > 40000) { toast('That message is too long (40,000 characters at most).'); return; }
     if (tray.some((t) => !t.attachment) && refs.thread && canTalk()) {
@@ -4346,18 +4432,20 @@
     refs.request.setAttribute('aria-label', `${name} isn’t in your contacts`);
     refs.request.replaceChildren(
       el('div', { class: 'bt-request-text' }, el('strong', {}, name), el('span', {}, 'isn’t in your contacts')),
+      el('button', { type: 'button', class: 'bt-request-no', onclick: () => ask('block').catch((e) => toast(e.message)) }, 'Block'),
       el('button', { type: 'button', class: 'bt-request-no', onclick: act('remove') }, 'Decline'),
       el('button', { type: 'button', class: 'bt-request-yes', onclick: act('keep') }, 'Accept'));
   }
 
   let toastTimer = null;
   // `again`: what failed can be tried again from the note itself.
-  function toast(text, again = null) {
+  function toast(text, again = null, label = 'Try again') {
     document.querySelector('.bt-toast')?.remove();
     const retryable = typeof again === 'function';
     const t = el('div', { class: `bt-toast${retryable ? ' act' : ''}`, role: retryable ? 'alert' : 'status' }, el('span', {}, String(text)),
-      retryable ? el('button', { type: 'button', onclick: () => { t.remove(); again(); } }, 'Try again') : null);
-    document.body.append(t);
+      retryable ? el('button', { type: 'button', onclick: () => { t.remove(); again(); } }, label) : null);
+    // Under the banners of calls coming in, while any shows.
+    float(t, null, { side: 'top', edge: 14, from: () => { const low = parseFloat(document.documentElement.style.getPropertyValue('--ringings-bottom')); return low ? low + 8 : 14; } });
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => t.remove(), retryable ? 8000 : 4200);
   }
@@ -4396,6 +4484,7 @@
         stoppedTyping(entry);
         const how = take(entry);
         if (entry.role === 'divider') state.live = null;
+        if (how === 'fresh') slowly(true);
         renderThread();
         if (how === 'fresh') arrived(entry);
         if (how === 'fresh' || changed) emit('message', entry);
@@ -4414,7 +4503,7 @@
         // Beetle hands the thread over only after a read that worked: what kept the chat from talking is over.
         if (state.problem) { state.problem = ''; renderStatus(); }
         // A silicon's thread read again also says whether it is still working on a reply.
-        if (!chatMode && 'live' in ev) { state.live = ev.live || null; liveView = null; renderStatus(); }
+        if (!chatMode && 'live' in ev) { state.live = ev.live || null; liveView = null; slowly(false); renderStatus(); }
         if ('blocked' in ev) state.blocked = ev.blocked || null;
         renderThread();
         emit('history', { entries: state.entries.slice() });
@@ -4469,6 +4558,12 @@
         renderThread();
         emit('members', { members: state.members.slice(), title: state.title });
         break;
+      // Esc, pressed outside this frame.
+      case 'escape':
+        if (escape()) ask('escape', true).catch(() => {});
+        else if (refs.view) tellThread({ type: 'escape' });
+        else ask('escape', false).catch(() => {});
+        break;
       case 'focus':
         // Beetle gave this chat the keyboard: the message box takes it, unless something in here has it.
         if (!document.activeElement || document.activeElement === document.body) focusInput({ preventScroll: true });
@@ -4484,18 +4579,21 @@
         break;
       case 'turn.start':
         state.live = { id: ev.turn.id, startedAt: ev.turn.startedAt, steps: [], text: '' };
+        slowly(true);
         renderStatus(); renderLive(); emit('turn', { state: 'start', id: ev.turn.id });
         break;
       case 'turn.step': {
         if (!state.live) state.live = { id: ev.turnId, startedAt: new Date().toISOString(), steps: [], text: '' };
         const at = state.live.steps.findIndex((x) => x.id === ev.step.id);
         if (at >= 0) state.live.steps[at] = ev.step; else state.live.steps.push(ev.step);
+        slowly(true);
         renderLive(); emit('turn', { state: 'step', step: ev.step });
         break;
       }
       case 'turn.text':
         if (!state.live) state.live = { id: ev.turnId, startedAt: new Date().toISOString(), steps: [], text: '' };
         state.live.text += ev.delta;
+        slowly(true);
         renderLive(); emit('turn', { state: 'text', delta: ev.delta, text: state.live.text });
         break;
       case 'turn.end': {
@@ -4554,6 +4652,10 @@
         if (refs.video && !hiddenPart('call')) refs.video.hidden = !state.video;
         break;
       // Muted or not, as the list has it.
+      case 'shut':
+        state.shut = ev.shut || null;
+        renderShut();
+        break;
       case 'muted':
         state.muted = !!ev.on;
         renderMute();
@@ -4562,14 +4664,14 @@
         // A voice note not sent yet, from before this chat was drawn again: still uploading, or to be
         // sent again or thrown away. Not over one being recorded here.
         if (voice && !voice.unsent) break;
-        if (!refs.rec) { toast('Your voice note was not sent.'); ask('voice', 'cancel').catch(() => {}); break; }
+        if (!refs.rec) { toast('Your voice note didn’t go out, and we couldn’t keep it. We’re sorry.'); ask('voice', 'cancel').catch(() => {}); break; }
         clearInterval(voice?.tick);
         voice = { began: 0, tick: 0, busy: !!ev.sending, unsent: true };
         refs.form.classList.add('recording');
         refs.rec.hidden = false;
         refs.rec.classList.toggle('unsent', !ev.sending);
         refs.recMeter.replaceChildren();
-        refs.recTime.textContent = ev.sending ? 'Sending…' : 'Not sent';
+        refs.recTime.textContent = ev.sending ? 'Sending…' : NOT_YET;
         refs.recSend.disabled = !!ev.sending;
         break;
       case 'attach.files':
@@ -4628,6 +4730,7 @@
         break;
       case 'inset':
         setInset(ev.top);
+        float.again();
         break;
       case 'card.again':                                         // it has a new name
         if (cards.delete(ev.link)) for (const a of refs.thread?.querySelectorAll('a.bt-link') || []) if (a.href === ev.link) { a.classList.remove('named'); (a.classList.contains('big') ? carded : titled)(a.parentNode); }
@@ -4703,6 +4806,7 @@
     root.classList.add('bt-on');
     parent.postMessage({ beetle: 1, ready: true }, '*');
     renderRequest();
+    renderShut();
     if (refs.input) { grow(); focusInput({ preventScroll: true }); toBottom(false); fillOlder(); }
   });
 })();

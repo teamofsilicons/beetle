@@ -19,7 +19,10 @@ import * as rail from './rail.js';
 import * as auth from './auth.js';
 import * as social from './social.js';
 import * as blocked from './blocked.js';
+import * as activity from './org-activity.js';
+import * as taken from './org-taken.js';
 import stickers from './stickers.js';
+import * as guard from './trust-guard.js';
 import { HttpError, bad, decoded } from './util.js';
 
 // A stream whose sign-in ended (signed out on another page, or by Silicon Accounts) is closed at its
@@ -76,6 +79,7 @@ export default function register(on) {
     const spec = silicons.reachable(session, params.h);
     const model = body.model ? String(body.model) : '';
     blocked.chose(spec, session, model);
+    activity.count(session.account, { silicon: spec.handle, sent: 1 });
     if (await dmchat.enabled(session)) return dmchat.say(session, spec, body.text, model, body.attachments, extrasOf(body));
     return chats.localSay(params.h, session, { text: body.text, attachments: body.attachments, ...extrasOf(body) }, model);
   });
@@ -108,6 +112,7 @@ export default function register(on) {
     const guest = silicons.roleOf(spec, session) === 'guest';
     const statusOf = (status) => (guest ? sup.guestStatus(status) : status);
     res.writeHead(200, SSE);
+    taken.during(session, spec, res);
     res.on('error', () => {});
     const send = (event) => { if (!res.destroyed) res.write(`data: ${JSON.stringify(event)}\n\n`); };
     send({ type: 'status', status: statusOf(sup.status(params.h)) });
@@ -164,6 +169,7 @@ export default function register(on) {
   on('POST', '/api/chats/:cid/chat', async ({ params, session, body, query }) => {
     if (query.account != null) checkAccount(session, query.account);
     const cid = await thread(session, params);
+    guard.refuseChat(session, cid);
     chats.contentOf(session, body.text, body.attachments, `chat:${cid}`);    // an empty message adds nothing to the list
     if (!rail.keyOf(session, cid)) await rail.add(session, cid).catch(() => {});
     return chats.say(session, cid, { text: body.text, attachments: body.attachments, ...extrasOf(body) });
@@ -339,6 +345,7 @@ export default function register(on) {
   on('POST', '/api/silicons/:h/call', async ({ params, session, body }) => {
     const spec = silicons.reachable(session, params.h);
     const video = await wantsVideo(session, body, [spec]);
+    guard.take(session, 'calls');
     const placed = await ring.place(session, spec.id, callKey(body), { video, sees: maySee(body) });
     oncall.has(session, placed?.call?.ringid, body);
     return placed;
@@ -370,6 +377,8 @@ export default function register(on) {
         throw new HttpError(409, 'nobody_to_call', gone && info.kind !== 'group' ? 'That account was deleted, so it can’t be called.' : 'There’s nobody else in this chat to call.');
       }
       const how = { video: await wantsVideo(session, body, people), sees: maySee(body) };
+      guard.take(session, 'calls');
+      guard.take(session, 'rung', people.length);
       const placed = people.length === 1 ? await ring.place(session, people[0].id, key, how) : await ring.callAll(session, people, key, hungUp.signal, how);
       oncall.has(session, placed?.call?.ringid, body);
       if (people.length > 1 || info.kind === 'group') ringing.inGroup(placed?.call?.ringid, cid, [session.account.id, ...people.map((p) => p.id)]);

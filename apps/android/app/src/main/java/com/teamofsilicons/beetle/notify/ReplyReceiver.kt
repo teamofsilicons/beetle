@@ -99,8 +99,6 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         Arrivals.again()
         if (Outbox.waiting() || Changes.all.value.any { it.waiting }) Outbox.later(applicationContext)
         runCatching { Beetle.phone.sync() }
-        // Ring's app may have been put here, or signed in or out, with Beetle closed.
-        runCatching { Beetle.calls.rings.ask() }
         if (!Beetle.phone.pushes) runCatching { unread() }
         return Result.success()
     }

@@ -4,7 +4,9 @@
 // cannot do from in there is done here for it: files, GIFs, emoji search and the microphone.
 // `shell` is what app.js lends: { me, home, events(handle, fn) → off, go(hash), patch(view),
 // sent(key, entry), back(), find() }, and, when it has them, share(view) and chatInfo(chat).
-import { api, h, icon, avatar, groupAvatar, lookOf, tint, menu, oops, toast, modal, confirmBox, syncInert, topLayer, refocus, ApiError } from './ui.js';
+import * as measure from './measure.js';
+import * as counted from './counted.js';
+import { api, apiOfNow, float, h, icon, avatar, groupAvatar, lookOf, tint, menu, oops, toast, modal, confirmBox, syncInert, topLayer, refocus, ApiError } from './ui.js';
 import { savePart, readParts, forgetParts, holdParts } from './draft-media.js';
 import { cardPreview, cardSave, cardWarm } from './preview.js';
 import { cameraDialog } from './camera.js';
@@ -20,6 +22,10 @@ import { mayRing } from './notify.js';
 import { EmojiFinder, nameFor } from './emoji-find.js';
 import { packDialog, stickerDialog } from './stickers.js';
 import * as prefs from './prefs.js';
+import * as blocks from './blocks.js';
+import { report } from './report.js';
+import { aiMark, needsMark } from './trust-parts.js';
+import { account, as, onSwitch } from './whose.js';
 import { EMPTY as NO_CUSTOM, documentFor, drawChat, drawnFrom, hasStandard, needs } from './tab/document.js';
 
 // Files of Beetle's own the frame is made of. A fetch that failed is not kept: a deploy answers
@@ -350,6 +356,7 @@ async function mediaBlob(url) {
   return res.blob();
 }
 function download(url, name) {
+  measure.feature('download');
   if (!ownMedia(url)) throw new Error('Beetle can’t open that.');
   const a = h('a', { href: `${url}&download=1`, download: String(name || '') });
   document.body.append(a);
@@ -377,7 +384,7 @@ let stopped = false;
 let warned = false;
 let requestedPersistence = false;
 function storageWarning() {
-  if (!warned) toast('Beetle couldn’t save on this device. Free up space before closing this page.');
+  if (!warned) toast('We can’t save on this device right now. Before you close this page, please copy what you wrote, or make some room.');
   warned = true;
 }
 const parsed = (raw) => { try { const v = JSON.parse(raw); return v && typeof v === 'object' && !Array.isArray(v) ? v : null; } catch { return null; } };
@@ -696,6 +703,28 @@ addEventListener('storage', (e) => {
   if (e.key.startsWith('beetle:draft:') || e.key.startsWith('beetle:custom-draft:')) preview(e.key, parsed(e.newValue), true);
   for (const t of tabs.values()) t.stored(e.key, e.newValue);
 });
+// What signing out of these accounts would lose: messages that haven't gone out, and drafts their account doesn't have yet.
+// A draft typed a moment ago is given a moment to get there.
+export async function wouldLose(ids) {
+  const mine = ids.includes(keptFor);
+  if (mine) {
+    retryDrafts(false);
+    await Promise.race([Promise.allSettled([...running.values()]), new Promise((r) => { setTimeout(r, 1500); })]);
+  }
+  const holds = (d) => !!d && !!(d.text || d.reply || d.files?.length || d.other);
+  let messages = 0;
+  let drafts = 0;
+  for (const id of ids) {
+    for (const kind of ['out', 'custom-out', 'thread-out']) messages += keysFrom(`beetle:${kind}:${id}:`).length;
+    const left = new Set();
+    for (const k of keysFrom(`beetle:draft:${id}:`)) { const d = parsed(read(k)); if (holds(d) && (d.change || d.v === 1 || d.other)) left.add(k); }
+    for (const k of keysFrom(`beetle:custom-draft:${id}:`)) if (holds(parsed(read(k)))) left.add(k);
+    // A voice note that was recorded and never sent.
+    for (const k of keysFrom(`beetle:record:${id}:`)) left.add(k);
+    drafts += left.size;
+  }
+  return { messages, drafts };
+}
 export function forgetKept(id) {
   stopped = true;
   owed.clear();
@@ -798,6 +827,19 @@ export function hideAll() { for (const t of tabs.values()) t.hide(); onScreen = 
 // A chat that went away: what was read ahead of it is not used for the next one with its key.
 export function close(key) { ahead.delete(key); tabs.get(key)?.close(); }
 export function closeAll() { for (const t of [...tabs.values()]) t.close(); }
+// Another account takes the page over: its chats go, and what was read ahead. What was typed is in the browser under its own
+// account (leaving() has sent it on its way), and goes on from there when that account is open again.
+onSwitch(() => {
+  closeAll();
+  onScreen = null;
+  for (const t of scheduled.values()) clearTimeout(t);
+  for (const k of [ahead, photos, scheduled, running, again, unasked, typed, previews, declined]) k.clear();
+  keptFor = '';
+  stopped = false;
+  noDraftsUntil = 0;
+  featuresOnce = null;
+  chatWarmed = false;
+});
 export const has = (key) => tabs.has(key);
 // Something from the live feed for one chat of the list, by its key: a message, a receipt,
 // someone typing, who is in it. A silicon's chat hears its thread from the silicon's own stream
@@ -817,6 +859,8 @@ export function deliver(key, event) {
 }
 // Something the page itself knows of an open chat (a message to go to, one unpinned from a list).
 export const tellChat = (key, event) => tabs.get(key)?.tell(event);
+// Esc pressed outside the chat's frame: what is half done in the chat closes first, if there is anything. False with no chat on screen.
+export function escape() { if (!onScreen) return false; onScreen.tell({ type: 'escape' }); return true; }
 // The live feed was away, or Silicon DM lost its place: every chat reads its thread again, the one
 // on screen now and the others when they are next shown.
 export function resync() { for (const t of tabs.values()) t.resync(); }
@@ -828,6 +872,7 @@ export function layout({ narrow: next = false } = {}) {
 }
 // How they like their chats changed in Settings.
 prefs.onChange(() => { for (const t of tabs.values()) t.tell({ type: 'look', ...prefs.chatLook() }); });
+blocks.onChange(() => { for (const t of tabs.values()) t.blocksChanged(); });
 // Leaving a chat for another place ends a voice note being recorded in it. A call goes on: it is
 // ended only from its own screen.
 export function leaving() {
@@ -849,7 +894,7 @@ const AGAIN = new Set(['message', 'message.gone', 'receipt', 'turn.end']);
 // What only the chat on screen may ask for: it acts on the page around it, the clipboard or the
 // keyboard. A chat kept alive out of sight still runs (a silicon's own code too), so it is refused
 // there. Sending and uploading go on: a send begun on screen may finish after the carbon moved on.
-const ON_SCREEN = new Set(['copy', 'settings', 'share', 'chatInfo', 'back', 'find', 'download', 'forward', 'edit', 'deleteMessages', 'inspect', 'react', 'open', 'briefcasePick', 'makeDoc', 'saveLink', 'pin', 'lookIn', 'camera', 'who']);
+const ON_SCREEN = new Set(['copy', 'settings', 'share', 'chatInfo', 'back', 'find', 'count', 'escape', 'download', 'forward', 'edit', 'deleteMessages', 'deleteUnsent', 'inspect', 'react', 'open', 'briefcasePick', 'makeDoc', 'saveLink', 'pin', 'lookIn', 'camera', 'who', 'report', 'unblock', 'block']);
 
 // "Inspect": one message with everything Beetle and Silicon DM know of it, for finding out why
 // something went the way it did. `shown` is the message as the chat drew it.
@@ -900,6 +945,7 @@ function makeTab(shell, box, target) {
   let s = chat ? null : { ...target };                    // a copy: the shell's own is never written to
   const handle = s?.handle || '';
   const key = keyOf(target);
+  const api = apiOfNow();                                 // this account's chat asks for it alone, whoever has the page by then
   const base = chat ? `/api/chats/${enc(chat.id)}` : `/api/silicons/${enc(handle)}`;
   const me = shell.me.account;
   // Its draft, and the messages on their way, as this browser keeps them for this carbon.
@@ -939,7 +985,7 @@ function makeTab(shell, box, target) {
   let replaced = null;                                    // the chat just drawn over: { win, at } (see onMessage)
   let strayed = false;                                    // while a write of that chat is made
   const marks = new Set();                                // messages told while the thread is being read again
-  const modelKey = `beetle:model:${handle}`;
+  const modelKey = `beetle:model:${me.id}:${handle}`;
   // How much of this chat's top the call banners cover, for the notes it shows up there.
   const inset = () => Math.max(0, ringInset - Math.round(box.getBoundingClientRect().top));
   const nudgeKey = `beetle:nudge:${me.id}:${handle}`;
@@ -1096,7 +1142,21 @@ function makeTab(shell, box, target) {
     const kind = m.kind || (/^si:/.test(m.id) ? 'silicon' : 'carbon');
     const out = { id: m.id, name: m.name || m.id, pfp: /^https:\/\//.test(m.pfp || '') ? m.pfp : null, kind, ...(m.uuid ? { uuid: m.uuid } : {}) };
     if (kind === 'silicon') { const look = lookOf({ id: m.id, uuid: m.uuid, seed: m.seed }); out.avatar = look.fallback; out.colors = look.colors; }
+    if (kind === 'silicon') out.ai = needsMark(m.id);
+    if (blocks.has(m)) out.blocked = true;
     return out;
+  };
+  // The one a chat is with, where there is only one.
+  const otherNow = () => {
+    if (!chat) return s?.id ? { id: s.id, uuid: s.uuid, name: s.displayName } : null;
+    const other = chat.kind === 'group' ? null : chat.members?.find((m) => m.id !== (chat.me || me.id) && m.id !== me.id);
+    return other ? { ...other, name: chat.shownTitle || chat.title || other.name } : null;
+  };
+  // Whether they blocked who it is with: what stands then where one writes.
+  const shutNow = () => { const who = otherNow(); return who && blocks.has(who) ? blocks.saysOf(who.name) : null; };
+  const blocksChanged = () => {
+    if (chat?.members?.length) { chat.members = chat.members.map(({ blocked, ...m }) => (blocks.has(m) ? { ...m, blocked: true } : m)); tell({ type: 'members', members: chat.members }); }
+    tell({ type: 'shut', shut: shutNow() });
   };
   // Who is in it changed, or its name: everywhere it shows (the frame, its header, the window title).
   function setPeople({ members, title } = {}) {
@@ -1221,8 +1281,9 @@ function makeTab(shell, box, target) {
       let early = false;
       let missed = [];
       featuresOnce ||= api('/api/chat/features').catch(() => { featuresOnce = null; return NO_FEATURES; });
-      // glide.js: the sliding hover of the chat's menus and lists (the host page's own, handed over as text). The chat works without it.
-      const [css, js, features, glideJs, states] = await Promise.all([asset('/tab/tab.css'), asset('/tab/tab.js'), featuresOnce, asset('/tab/glide.js').catch(() => ''), shell.appStates?.() || {}]);
+      // float.js: where the chat's menus, pickers and notes go. glide.js: the sliding hover of its lists; the chat works without
+      // that one. Both are the host page's own, handed over as text.
+      const [css, js, features, floatJs, glideJs, states] = await Promise.all([asset('/tab/tab.css'), asset('/tab/tab.js'), featuresOnce, asset('/tab/float.js'), asset('/tab/glide.js').catch(() => ''), shell.appStates?.() || {}]);
       const shared = {
         carbon: { id: me.id, name: me.display_name || me.id }, me: { id: me.id, name: me.display_name || me.id, pfp: /^https:\/\//.test(me.pfp_url || '') ? me.pfp_url : null },
         features: { ...features, briefcase: states.briefcase !== 'denied', write: states.write === 'allowed', calc: states.calc === 'allowed', maxInline: MAX_INLINE, share: !!shell.share, chatInfo: !!shell.chatInfo, forward: !!features.dm && !!shell.forward }, back: narrow, inset: inset(), look: prefs.chatLook(),
@@ -1235,7 +1296,7 @@ function makeTab(shell, box, target) {
         missed = p.missed;
         made = p.custom || NO_CUSTOM;
         custom = drawnFrom(made, { chat: true });
-        init = { mode: 'chat', role: 'member', ...p.start, ...shared, side: sideRead(), status, models: { names: [], map: {}, usable: [], default: '' }, model: '', custom, nudge: { open: false } };
+        init = { mode: 'chat', role: 'member', ...p.start, ...shared, shut: shutNow(), ai: needsMark(otherNow()?.id), side: sideRead(), status, models: { names: [], map: {}, usable: [], default: '' }, model: '', custom, nudge: { open: false } };
       } else {
         // A read ahead that failed is read again. One that worked may be old: a reply it saw being
         // written may be over, so the chat starts without one and the read made below says.
@@ -1249,11 +1310,11 @@ function makeTab(shell, box, target) {
         made = own || NO_CUSTOM;
         custom = drawnFrom(made);
         const models = modelsFor(s, status);
-        const picked = localStorage.getItem(modelKey);
+        const picked = localStorage.getItem(modelKey) || (shell.me.org ? null : localStorage.getItem(`beetle:model:${handle}`));   // (kept without the account before there were several)
         const look = lookOf(s);
         init = {
-          mode: 'silicon', role: s.role || 'custodian', chat: null, ...shared,
-          silicon: { id: (siliconId = String(s.id || '')), handle, name: s.displayName, pfp: photo, avatar: look.fallback, colors: look.colors, description: s.description },
+          mode: 'silicon', role: s.role || 'custodian', chat: null, ...shared, shut: shutNow(), ai: needsMark(s.id),
+          silicon: { id: (siliconId = String(s.id || '')), handle, name: s.displayName, org: !!s.org, pfp: photo, avatar: look.fallback, colors: look.colors, description: s.description },
           side: sideRead(), status, models, model: models.names.includes(picked) ? picked : models.default,
           history: { entries: got?.entries || [], live: early ? null : got?.live || null, older: got?.older ?? null, blocked: stuck !== undefined ? stuck : got?.blocked || null }, custom,
           nudge: { open: !localStorage.getItem(nudgeKey) },
@@ -1269,7 +1330,7 @@ function makeTab(shell, box, target) {
       // A thread that could not be read is read again soon, while the chat is open.
       if (early || (stale && shown)) { stale = false; catchUp(); } else if (init.problem) readAgain();
       const [callsJs, callsCss] = await Promise.all([asset('/tab/calls.js'), asset('/tab/calls.css')]).catch(() => ['', '']);      // the calls between the messages; none without them
-      const kit = { css: `${css}\n${callsCss}`, js, glide: `${glideJs}\n${callsJs}`, voice: voiceTone.toString(), ...await kitFor(custom) };
+      const kit = { css: `${css}\n${callsCss}`, js, glide: `${floatJs}\n${glideJs}\n${callsJs}`, voice: voiceTone.toString(), ...await kitFor(custom) };
       if (closed || mine !== building) return;
       // Only the conversation runs the silicon's code. Build it before adding any composer data.
       const drawnAs = drawChat(kit, init, custom, { chat: !!chat, threadInit: { outbox: outboxOf(threadOut) } });
@@ -1448,6 +1509,9 @@ function makeTab(shell, box, target) {
       const scope = draftAt;
       const redrawn = () => !!once && prefix === outAt && (frame !== asked || busy());
       if (once) inFlight.add(once);
+      const began = performance.now();
+      const files = Array.isArray(attachments) ? attachments : [];
+      if (!chat) wroteAt = began;
       let entry;
       try {
         if (Array.isArray(attachments) && attachments.some((a) => a.local)) {
@@ -1466,7 +1530,11 @@ function makeTab(shell, box, target) {
           text: String(text ?? ''), ...(chat ? {} : { model: model || '' }), attachments: sendable(attachments),
           ...(replyTo ? { reply_to: String(replyTo) } : {}), ...(once ? { nonce: once } : {}),
         } });
+        measure.time('send', performance.now() - began);
+        counted.sent(text, files, { ms: performance.now() - began });
       } catch (err) {
+        wroteAt = 0;
+        counted.sent(text, files, { ms: performance.now() - began, error: err });
         if (redrawn()) tell({ type: 'outbox.failed', nonce: once, problem: err.hint ? `${err.message} ${err.hint}` : err.message || String(err) });
         throw err;
       } finally {
@@ -1540,9 +1608,9 @@ function makeTab(shell, box, target) {
         if (!note) throw new Error('That voice note is gone. Record it again.');
         // Sent again only by a press in the chat, as one is recorded.
         if (!navigator.userActivation) throw new Error('Update your browser to send voice notes.');
-        if (!shown || !pressedNow()) throw new Error('Press Retry to send your voice note.');
+        if (!shown || !pressedNow()) throw new Error('Press Try again to send your voice note.');
         const sure = await sureHere(`Send your voice note to ${s?.displayName || chat?.shownTitle || 'this chat'}?`, 'Send');
-        if (!sure) throw Object.assign(new Error(sure === false ? 'Your voice note was not sent.' : 'Press Retry again in a moment.'), { quiet: sure === false });
+        if (!sure) throw Object.assign(new Error(sure === false ? 'Your voice note was not sent.' : 'Press Try again in a moment.'), { quiet: sure === false });
         if (!shown || closed || !notes.has(named)) throw new Error(STOPPED);
         return sendNote(note);
       }
@@ -1663,10 +1731,12 @@ function makeTab(shell, box, target) {
     // The carbon's own custom emoji on Silicon DM. Like their contacts, never handed to a chat that
     // runs a silicon's own code or its own CSS.
     customEmoji: () => (ownCode() || frame?.styled || loading?.styled ? [] : api('/api/emoji/custom').then((r) => r.items || [], () => [])),
+    // One that never went out: whether to let it go.
+    deleteUnsent: () => { pressedFor('Delete'); return confirmBox({ title: 'Delete this message?', text: 'It hasn’t gone out, so nobody gets it.', keep: 'Keep it', action: 'Delete it', danger: true }); },
     deleteMessages: async (ids) => {
       pressedFor('Delete');
       const codes = codesOf(ids);
-      const sure = await confirmBox({ title: codes.length > 1 ? `Delete ${codes.length} messages?` : 'Delete this message?', text: 'For everyone in this chat.', action: 'Delete', danger: true });
+      const sure = await confirmBox({ ...deleteWords(codes.length, s ? s.displayName : ''), keep: 'Keep it', danger: true });
       if (!sure) return [];
       tell({ type: 'delete.going', ids: codes.map((c) => `dm-${c}`) });   // out of the thread at once; the answer puts back what did not go
       const gone = [];
@@ -1704,6 +1774,15 @@ function makeTab(shell, box, target) {
       shell.who?.(String(id));
       return true;
     },
+    // To our team, about one message of somebody else; about whoever it is with; and who they don't want to hear from. All of
+    // it is asked on Beetle's own page.
+    report: (id) => {
+      pressedFor('Report');
+      report({ type: 'message', chat: chat ? chat.id : key, message: String(id) });
+      return true;
+    },
+    block: () => { pressedFor('Block'); const who = otherNow(); if (who) blocks.ask(who); return true; },
+    unblock: () => { pressedFor('Unblock'); const who = otherNow(); if (who) blocks.unblock(who); return true; },
     // What is pinned in this chat, newest pin first: { items, older }. Pinning is for everyone in it.
     pins: (before) => api(`${base}/chat/pins${before ? `?before=${enc(String(before).slice(0, 1000))}` : ''}`),
     pin: (id, on) => {
@@ -1730,6 +1809,10 @@ function makeTab(shell, box, target) {
     // On a narrow screen: back to the list. Cmd/Ctrl+K in the chat: find another one.
     back: () => { shell.back?.(); return true; },
     find: () => { shell.find?.(); return true; },
+    // A button of the chat was pressed, by the name it has in our code.
+    count: (name) => { if (/^(composer|message|chat)\.[a-z_]{2,20}$/.test(String(name))) measure.control(name); return true; },
+    // Esc in the chat: `did` says that it closed something of its own.
+    escape: (did) => { shell.escape?.(did === true); return true; },
     // A link, or a file sent here ({ media, name, mime, size }), opened inside Beetle: beside the
     // chat, or as a window (dock.js). Only right after a press in the chat. Answers false when
     // Beetle can't open it, and the chat opens it in a tab as before.
@@ -1918,6 +2001,7 @@ function makeTab(shell, box, target) {
   // is on screen: one that was out of sight reads its thread again when it comes back.
   function onEvent(ev) {
     const type = String(ev?.type || '');
+    if (wroteAt && ev.carbon && /^turn\.(step|text|end)$/.test(type)) { measure.time('first_word', performance.now() - wroteAt); wroteAt = 0; }
     if (type === 'status') {
       status = ev.status;
       tell({ type: 'status', status, models: modelsFor(s, status) });
@@ -1940,11 +2024,13 @@ function makeTab(shell, box, target) {
     }
   }
 
+  let wroteAt = 0;                                       // when they sent something that hasn't been answered yet
   const self = {
     key,
     silicon: !chat,
     used: Date.now(),
     tell,
+    blocksChanged,
     inset: () => tell({ type: 'inset', top: inset() }),
     streaming: () => !!off,
     deliver(event) {
@@ -2065,16 +2151,16 @@ export const onCall = () => !!calling && !calling.over();
 // call: placed ('call'), answered ('answer'), joined ('join') or moved here ('move'). The yes is kept by call-notice.js.
 // `gone`: aborted when the call stops ringing (one being answered) or is given up (one being placed),
 // which puts the notice away.
-function recordingNotice(s, how, gone = null) {
-  if (notice.agreed()) return Promise.resolve(true);
+function recordingNotice(s, how, gone = null, me = account()) {
+  if (notice.agreed(me)) return Promise.resolve(true);
   if (gone?.aborted) return Promise.resolve(false);
   return modal({
-    title: how === 'move' ? 'Move the call here' : how === 'join' ? `Join the call in ${s.displayName}` : `${how === 'answer' ? 'Answer' : 'Call'} ${s.displayName}`,
+    title: notice.before(me) ? 'Before your next call' : 'Before your first call',
     body: (done) => {
       gone?.addEventListener('abort', () => done(undefined), { once: true });
-      return [notice.before() ? h('p', {}, CHANGED) : null, ...TEXT.map((t) => h('p', { class: 'lead' }, t))];
+      return [notice.before(me) ? h('p', {}, CHANGED) : null, ...TEXT.map((t) => h('p', { class: 'lead' }, t))];
     },
-    actions: [{ label: 'Not now' }, { label: `Agree and ${how}`, kind: 'primary', run: () => { notice.agree(); return true; } }],
+    actions: [{ label: 'Not now' }, { label: `Agree and ${how}`, kind: 'primary', run: () => { notice.agree(me); return true; } }],
   }).then((v) => v === true);
 }
 
@@ -2208,15 +2294,22 @@ function prerollOn(ctx, node) {
   return me;
 }
 
+// What is asked before messages are deleted. A silicon has read them, if it was there to.
+const deleteWords = (n, reader = '') => ({
+  title: n > 1 ? `Delete ${n} messages?` : 'Delete this message?',
+  text: reader ? (n > 1 ? `They’re gone from the chat. ${reader} has read them, and may still remember them.` : `It’s gone from the chat. ${reader} has read it, and may still remember it.`)
+    : n > 1 ? 'They’re gone for everyone in this chat. Somebody may have read them already.' : 'It’s gone for everyone in this chat. Somebody may have read it already.',
+  action: n > 1 ? 'Delete them' : 'Delete it',
+});
 const micProblem = (e) => {
   const name = e?.name || '';
-  if (name === 'NotAllowedError' || name === 'SecurityError') return 'Beetle can’t use your microphone. Allow it for this site, then call again.';
+  if (name === 'NotAllowedError' || name === 'SecurityError') return 'Your browser doesn’t let Beetle use the microphone. Allow it for this site, then call again.';
   if (name === 'NotFoundError' || name === 'OverconstrainedError') return 'No microphone was found.';
   if (name === 'NotReadableError') return 'Your microphone is in use by another app.';
   return 'Your microphone could not be started.';
 };
 const clock = (ms) => { const t = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
-const ENDED = { completed: 'Call ended', cancelled: 'Call cancelled', declined: 'Declined', missed: 'No answer', busy: 'Busy', failed: 'The call failed', server_restart: 'The call was cut off' };
+const ENDED = { completed: 'Call ended', cancelled: 'Call cancelled', declined: 'Declined', missed: 'No answer', busy: 'Busy', failed: 'The call didn’t go through. Please try again.', server_restart: 'The call was cut off on our side. Please call again.' };
 // A call of several is one with more than one invitation, as Ring counts them. Nobody picking up
 // ends it as its last ring did (declined, missed or busy): for several people, no one picked up.
 const several = (c) => (c?.invitations?.length || 0) > 1;
@@ -2277,7 +2370,7 @@ async function openCall(s, base, viaInterface, answer = null, withVideo = false)
           body: h('p', { class: 'lead' }, viaInterface
             ? 'Calling needs Silicon Ring. Sign in again and allow Silicon Ring when Silicon Accounts asks. Your drafts stay.'
             : 'Calling from Beetle isn’t set up on this host. You can call from Silicon Ring.'),
-          actions: [{ label: 'Close' }, viaInterface ? { label: 'Sign in again', run: () => { location.assign(`/auth/start?again=1&back=${enc(location.pathname + location.search + location.hash)}`); return true; } } : null, info.ringUrl ? { label: 'Open Ring', kind: 'primary', run: () => { window.open(info.ringUrl, '_blank', 'noopener'); return true; } } : null].filter(Boolean),
+          actions: [{ label: 'Close' }, viaInterface ? { label: 'Sign in again', run: () => { location.assign(as(`/auth/start?again=1&back=${enc(location.pathname + location.search + location.hash)}`)); return true; } } : null, info.ringUrl ? { label: 'Open Ring', kind: 'primary', run: () => { window.open(info.ringUrl, '_blank', 'noopener'); return true; } } : null].filter(Boolean),
         });
         return undefined;
       }
@@ -2314,6 +2407,11 @@ async function openCall(s, base, viaInterface, answer = null, withVideo = false)
   let tries = 0;
   let rejoining = false;
   let joinedAt = 0;
+  const pressed = performance.now();
+  let began = 0;                                   // since when they hear each other
+  let most = 0;                                    // how many were on it at once
+  const sounds = [0, 0, 0];                        // how often the connection was good, fair, poor
+  let sound = null;
 
   const phase = h('div', { class: 'phase', 'aria-live': 'polite' });
   const time = h('span', { class: 'call-time' });
@@ -2322,15 +2420,15 @@ async function openCall(s, base, viaInterface, answer = null, withVideo = false)
   const people = h('div', { class: 'call-people', role: 'list', 'aria-label': 'On the call' });
   // Each button's word hides when the call is made small; its name stays for screen readers.
   const word = (text) => h('span', { class: 'lbl' }, text);
-  const mute = h('button', { class: 'btn lg', type: 'button', 'aria-pressed': 'false', 'aria-label': 'Mute', onclick: () => setMuted(!muted) }, icon('microphone'), word('Mute'));
-  const send = h('button', { class: 'btn lg send', type: 'button', hidden: true, onclick: () => (sending ? takeBack() : sendTo()) });
-  const add = h('button', { class: 'btn lg call-add', type: 'button', hidden: true, 'aria-label': 'Add people', onclick: () => addPeople() }, icon('user-plus'), word('Add people'));
-  const hang = h('button', { class: 'btn lg hang', type: 'button', 'aria-label': 'Hang up', onclick: () => end() }, icon('phone'), word('Hang up'));
-  const shrink = h('button', { class: 'btn icon call-min', type: 'button', title: 'Minimise', 'aria-label': 'Minimise', onclick: () => small(true) }, icon('arrows-in-simple'));
+  const mute = h('button', { 'data-count': 'call.mute', class: 'btn lg', type: 'button', 'aria-pressed': 'false', 'aria-label': 'Mute', onclick: () => setMuted(!muted) }, icon('microphone'), word('Mute'));
+  const send = h('button', { 'data-count': 'call.move', class: 'btn lg send', type: 'button', hidden: true, onclick: () => (sending ? takeBack() : sendTo()) });
+  const add = h('button', { 'data-count': 'call.add', class: 'btn lg call-add', type: 'button', hidden: true, 'aria-label': 'Add people', onclick: () => addPeople() }, icon('user-plus'), word('Add people'));
+  const hang = h('button', { 'data-count': 'call.hang_up', class: 'btn lg hang', type: 'button', 'aria-label': 'Hang up', onclick: () => end() }, icon('phone'), word('Hang up'));
+  const shrink = h('button', { 'data-count': 'call.minimise', class: 'btn icon call-min', type: 'button', title: 'Minimise', 'aria-label': 'Minimise', onclick: () => small(true) }, icon('arrows-in-simple'));
   const grow = h('button', { class: 'btn icon call-grow', type: 'button', title: 'Back to the call', 'aria-label': 'Back to the call', onclick: () => small(false) }, icon('arrows-out-simple'));
   const sink = h('div', { hidden: true });
   const video = callVideo({ refresh: () => look(), small: () => small(true), list: listOf, press: (a) => may(a) });
-  const title = h('h2', {}, s.displayName);
+  const title = h('h2', {}, s.displayName, s.group ? null : aiMark(s.id));
   const large = h('div', { class: 'call-ring' }, s.group ? groupAvatar(s, 'xl') : avatar(s, 'xl'));
   const box = tint(h('div', { class: 'call', role: 'dialog', 'aria-modal': 'true', 'aria-label': `Call with ${s.displayName}`, tabindex: '-1' },
     shrink, video.float,
@@ -2358,22 +2456,22 @@ async function openCall(s, base, viaInterface, answer = null, withVideo = false)
     box.setAttribute('aria-modal', String(!on));
     box.tabIndex = on ? 0 : -1;
     video.sized();
-    put(spot);
+    put();
     syncInert();
     if (on) giveBack(opener, box);                 // straight back to the chat, to type
     else { grownAt = performance.now(); mute.focus({ preventScroll: true }); }
   }
-  function put(at) {
-    if (!at || !box.classList.contains('mini')) { box.style.left = box.style.top = box.style.right = ''; return; }
-    const edge = 8;
-    const left = Math.min(Math.max(edge, at.left), window.innerWidth - box.offsetWidth - edge);
-    const top = Math.min(Math.max(edge, at.top), window.innerHeight - box.offsetHeight - edge);
-    box.style.left = `${left}px`;
-    box.style.top = `${top}px`;
-    box.style.right = 'auto';
+  // Where the small card is: where it was dragged to, else where the CSS puts it. Always whole in the window.
+  let held = null;
+  function put() {
+    if (!box.classList.contains('mini')) { held?.clear(); held = null; return; }
+    if (held) { held.place(); return; }
+    held = float(box, () => {
+      if (spot) return { x: spot.left, y: spot.top };
+      box.style.left = box.style.top = box.style.right = '';
+      return { x: box.offsetLeft, y: box.offsetTop };
+    }, { side: 'on' });
   }
-  const onResize = () => put(spot);
-  window.addEventListener('resize', onResize);
   box.addEventListener('pointerdown', (e) => {
     if (!box.classList.contains('mini')) {
       // What is left of the press that made it whole (a double-click's second press) doesn't move the
@@ -2400,7 +2498,7 @@ async function openCall(s, base, viaInterface, answer = null, withVideo = false)
     drag.moved = true;
     box.classList.add('dragging');
     spot = { left: e.clientX - drag.dx, top: e.clientY - drag.dy };
-    put(spot);
+    put();
   });
   const letGo = (e) => {
     if (!drag || e.pointerId !== drag.id) return;
@@ -2522,7 +2620,7 @@ async function openCall(s, base, viaInterface, answer = null, withVideo = false)
     } catch (e) { if (over) return; if (e.code === 'conflict') look(); else oops(e); }      // gone by themselves meanwhile
   }
 
-  const setPhase = (name, text) => { box.dataset.phase = name; if (phase.textContent !== text) phase.textContent = text; };
+  const setPhase = (name, text) => { if (name === 'speaking' && !began) { began = performance.now(); measure.time('join_call', began - pressed); } box.dataset.phase = name; if (phase.textContent !== text) phase.textContent = text; };
   setPhase('thinking', answer ? 'Joining…' : 'Calling…');
   // The time on the call, every second while it is on.
   const showTime = () => {
@@ -2609,6 +2707,7 @@ async function openCall(s, base, viaInterface, answer = null, withVideo = false)
     r.on(lk.RoomEvent.TrackSubscribed, (track) => { if (track.kind === lk.Track.Kind.Audio) sink.append(track.attach()); });
     r.on(lk.RoomEvent.TrackUnsubscribed, (track) => { if (track.kind === lk.Track.Kind.Audio) for (const el of track.detach()) el.remove(); });
     video.watch(lk, r);
+    r.on(lk.RoomEvent.ConnectionQualityChanged, (q, who) => { if (who === r.localParticipant) sound = { excellent: 0, good: 1, poor: 2, lost: 2 }[q] ?? null; });
     r.on(lk.RoomEvent.Disconnected, async (reason) => {
       if (over || room !== r) return;
       room = null;
@@ -2761,6 +2860,7 @@ async function openCall(s, base, viaInterface, answer = null, withVideo = false)
     if (call.state === 'active') {
       // Nobody is told they are on the call before they can be heard on it, nor that it is still
       // joining once that was given up.
+      most = Math.max(most, 1 + company(call, self).filter((x) => x.on).length);
       const ringing = company(call, self).filter((x) => !x.on).map((x) => x.who.display_name || x.who.id);
       if (lost) setPhase('error', 'No audio');
       else if (joined) setPhase('speaking', sending ? `Waiting for ${sending.name}…` : ringing.length ? `Ringing ${listOf(ringing)}…` : 'On the call');
@@ -2776,9 +2876,21 @@ async function openCall(s, base, viaInterface, answer = null, withVideo = false)
     }
   }
 
-  function finish(text) {
+  // How it was on this device, without who it was with (measure.js).
+  function countCall(ended, why) {
+    const all = sounds[0] + sounds[1] + sounds[2];
+    const quality = !all ? 'unknown' : sounds[2] > all / 5 ? 'poor' : sounds[1] + sounds[2] > all / 2 ? 'fair' : 'good';
+    const ms = began ? Math.round(performance.now() - began) : 0;
+    const { video: seen, screen: shared } = video.used();
+    measure.call({ call: seen ? 'video' : 'audio', ms, quality, ended, people: most || undefined, why });
+    measure.feature('call', { ms, ...(ended === 'failed' ? { result: 'failed' } : {}) });
+    if (seen) measure.feature('video');
+    if (shared) measure.feature('screen_share');
+  }
+  function finish(text, ended = lost ? 'lost' : 'over', why = undefined) {
     if (over) return;
     over = true;
+    countCall(ended, why);
     video.end();                                   // the camera first: its light goes off with the call
     clearInterval(timer);
     clearInterval(tick);
@@ -2801,7 +2913,6 @@ async function openCall(s, base, viaInterface, answer = null, withVideo = false)
     hang.className = 'btn lg';
     // Mute, which may have had the keyboard, is gone. A small call leaves it where it is.
     if (had || !box.classList.contains('mini')) hang.focus({ preventScroll: true });
-    put(spot);                                     // what it says now may not be the size it was
     setTimeout(close, 4000);
   }
 
@@ -2818,7 +2929,6 @@ async function openCall(s, base, viaInterface, answer = null, withVideo = false)
     try { room?.disconnect(); } catch { /* already gone */ }
     room = null;
     document.removeEventListener('keydown', onKey);
-    window.removeEventListener('resize', onResize);
     if (drag) { drag = null; document.documentElement.classList.remove('call-dragging'); }
     // The keyboard goes back to the chat only from the call itself: someone typing elsewhere while
     // a small call ends keeps their place.
@@ -2833,7 +2943,7 @@ async function openCall(s, base, viaInterface, answer = null, withVideo = false)
   async function end() {
     if (over) { close(); return undefined; }
     const ringid = call?.ringid;
-    finish('Call ended');
+    finish('Call ended', lost ? 'lost' : 'left');
     // A group call Beetle is still placing: it rings nobody more, and is left.
     if (!ringid && key && s.group) api(`${base}/call/stop`, { method: 'POST', body: { key } }).catch(() => {});
     if (ringid) { try { await api(`${callAt(ringid)}/leave`, { method: 'POST', body: {} }); } catch { /* Ring ends it when the audio leaves */ } }
@@ -2854,6 +2964,7 @@ async function openCall(s, base, viaInterface, answer = null, withVideo = false)
     try {
       const got = await api(`${callAt(call.ringid)}`);
       if (over) return;
+      if (began && sound != null) sounds[sound] += 1;
       if (asked === told) show(got.call);
     } catch (e) {
       if (e.status === 404 || e.status === 403) finish('Call ended');
@@ -2880,7 +2991,7 @@ async function openCall(s, base, viaInterface, answer = null, withVideo = false)
     else if (e.code === 'invitation_not_ringing') finish(NOT_RINGING.get(e.details?.state) || 'The call ended');
     else if (e.code === 'invitation_expired' || e.status === 410) finish('Missed call');
     else if (e.code === 'call_ended') finish('The call ended');
-    else finish(e.hint ? `${e.message} ${e.hint}` : e.message || 'The call didn’t go through.');
+    else finish(e.hint ? `${e.message} ${e.hint}` : e.message || 'The call didn’t go through. Please try again.', 'failed', e.status === 0 ? 'no_connection' : 'other');
   }
   return undefined;
 }
@@ -2890,7 +3001,20 @@ async function openCall(s, base, viaInterface, answer = null, withVideo = false)
 // Answer, and a soft ring while it waits, as on Signal. Answering opens the call screen, joined.
 // One banner a call. It goes when the call stops ringing here (answered or declined on another
 // device, or given up on), and after a while in any case.
-const ringing = new Map();                         // ringid -> { drop() }
+// A ring belongs to an account: the page's own, or another one that is signed in here (`of`). Those go on while the page goes
+// over from one to the other, and say whose they are as long as there are several.
+const ringing = new Map();                         // "c:alex.acme <ringid>" -> { of, ringid, tell(), drop() }
+const at = (ringid, of) => `${of} ${ringid}`;
+let hosts = { to: () => {}, place: () => '' };      // told by app.js: `to(id)` has the page go over to that account, `place(id)` what it is called
+export const accountsAre = (what) => { hosts = what; };
+// The page's account is the one the call is for, before anything is said to Ring. Another call ends first: it is one at a time.
+async function goAs(of) {
+  if (!of || of === account()) return;
+  placing?.abort();
+  placing = null;
+  if (onCall()) calling.end();
+  await hosts.to(of);
+}
 const declined = new Set();                        // invitations declined here: never shown again, as Ring takes a moment to hear of it
 let ringStack = null;
 let ringInset = 0;                                 // how far down the window the banners reach (0: none up)
@@ -2912,20 +3036,22 @@ function banners() {
       const r = stack.getBoundingClientRect();
       ringInset = r.height ? Math.ceil(r.bottom) : 0;
       document.documentElement.style.setProperty('--ringings-bottom', `${ringInset}px`);
+      float.again();
       // A chat's own notes make way too: it is a frame, which this page's CSS doesn't reach.
       for (const t of tabs.values()) t.inset();
     }).observe(stack);
     ringStack = stack;
   }
-  if (!ringStack.isConnected) document.body.append(ringStack);
+  // Many at once are more than a small window has room for: they scroll.
+  if (!ringStack.isConnected) float(ringStack, null, { side: 'top', edge: 12 });
   return ringStack;
 }
 
 // The ring: three rising notes, again every few seconds, while any banner is up. A page nobody has
 // pressed anything on yet may not make a sound: the banner says it alone.
-function ringtone(on) {
-  if (!on) { if (!ringing.size) { chime?.stop(); chime = null; } return; }
-  if (chime || !mayRing()) return;           // it rings where they are (web/notify.js)
+function ringtone() {
+  if (![...ringing.values()].some((r) => mayRing(r.of))) { chime?.stop(); chime = null; return; }       // it rings where they are (web/notify.js)
+  if (chime) return;
   const Ctx = window.AudioContext || window.webkitAudioContext;
   if (!Ctx || navigator.userActivation?.hasBeenActive === false) return;
   const ctx = new Ctx();
@@ -2948,18 +3074,21 @@ function ringtone(on) {
 // `c`: { ringid, invitation, expires_in_ms, from: { id, uuid, kind, name, pfp }, group?, count?,
 // others? }, as the host's feed says it (server/ringing.js). A call of several has `group`, and
 // `others`: who else is on it or rung for it ({ id, name }), the first 20 of `count`. The feed says it
-// again as that changes.
-export function ringIn(c) {
+// again as that changes. `of`: the account that is called.
+export function ringIn(c, of = account()) {
   const ringid = c?.ringid;
   if (!ringid || calling?.ringid?.() === ringid || declined.has(c.invitation)) return;
-  if (ringing.has(ringid)) { ringing.get(ringid).tell(c); return; }
+  const key = at(ringid, of);
+  if (ringing.has(key)) { ringing.get(key).tell(c); return; }
+  const place = hosts.place(of);
   const from = c.from || {};
   const who = { id: from.id || '', uuid: from.uuid || '', displayName: from.name || from.id || 'Someone', pfp: from.pfp || null };
+  const ai = () => aiMark(who.id, of === account() ? '' : of);
   const stack = banners();
   if (!stack.contains(document.activeElement)) ringBack = document.activeElement;
-  const decline = h('button', { class: 'btn decline', type: 'button', title: 'Decline', 'aria-label': `Decline the call from ${who.displayName}`, onclick: () => pick(false) }, icon('phone-disconnect', 'fill'));
-  const answer = h('button', { class: 'btn answer', type: 'button', title: 'Answer', 'aria-label': `Answer ${who.displayName}`, onclick: () => pick(true) }, icon('phone', 'fill'));
-  const seen = h('button', { class: 'btn answer', type: 'button', hidden: true, title: 'Answer with video', 'aria-label': `Answer ${who.displayName} with video`, onclick: () => pick(true, true) }, icon('video-camera', 'fill'));
+  const decline = h('button', { 'data-count': 'call.decline', class: 'btn decline', type: 'button', title: 'Decline', 'aria-label': `Decline the call from ${who.displayName}`, onclick: () => pick(false) }, icon('phone-disconnect', 'fill'));
+  const answer = h('button', { 'data-count': 'call.answer', class: 'btn answer', type: 'button', title: 'Answer', 'aria-label': `Answer ${who.displayName}`, onclick: () => pick(true) }, icon('phone', 'fill'));
+  const seen = h('button', { 'data-count': 'call.answer_video', class: 'btn answer', type: 'button', hidden: true, title: 'Answer with video', 'aria-label': `Answer ${who.displayName} with video`, onclick: () => pick(true, true) }, icon('video-camera', 'fill'));
   const what = h('span', {});
   // What a screen reader is told as the call comes in: who, and whether it is a group call. It is said
   // again only when a call to one becomes a group call; who else is rung changes as they are rung,
@@ -2967,7 +3096,7 @@ export function ringIn(c) {
   const say = h('span', { class: 'ringing-say', role: 'alert' });
   const node = tint(h('div', { class: 'ringing', role: 'group' },
     h('span', { class: 'call-ring' }, avatar(who)),
-    h('span', { class: 'ringing-who' }, h('b', {}, who.displayName), what),
+    h('span', { class: 'ringing-who' }, h('b', {}, who.displayName, ai(), place ? h('span', { class: 'ringing-at' }, ` · ${place}`) : null), what),
     say, decline, answer, seen), who);
   // Who is calling, and what: a call, or a group call with the others named (people by their first
   // name, the first 20 in full in its tooltip, then how many more).
@@ -2978,7 +3107,7 @@ export function ringIn(c) {
     const text = !r?.group ? (r?.video ? 'Video call' : 'Calling…') : `${r.video ? 'Group video call' : 'Group call'}${short.length ? ` with ${listOf(short, total)}` : ''}`;
     if (what.textContent !== text) what.textContent = text;
     if (others.length) what.title = `Group call with ${others.map((o) => o.name).join(', ')}${total > others.length ? ` and ${total - others.length} more` : ''}`; else what.removeAttribute('title');
-    const kind = `${r?.group ? (r.video ? 'Group video call' : 'Group call') : r?.video ? 'Video call' : 'Call'} from ${who.displayName}`;
+    const kind = `${r?.group ? (r.video ? 'Group video call' : 'Group call') : r?.video ? 'Video call' : 'Call'} from ${who.displayName}${ai() ? ', AI' : ''}${place ? `, ${place}` : ''}`;
     node.setAttribute('aria-label', kind);
     if (say.textContent !== kind) say.textContent = kind;
     // Two ways to take a video call: with video, or with sound only.
@@ -2992,13 +3121,15 @@ export function ringIn(c) {
   const expiry = setTimeout(() => me.drop(), (Number.isFinite(left) && left > 0 ? Math.min(left, 120000) : 60000) + 3000);
   const stopped = new AbortController();     // the recording notice, if it is up for this call, goes with it
   const me = {
+    of,
+    ringid,
     tell,
     drop() {
       clearTimeout(expiry);
-      if (ringing.get(ringid) !== me) return;
-      ringing.delete(ringid);
+      if (ringing.get(key) !== me) return;
+      ringing.delete(key);
       stopped.abort();
-      ringtone(false);
+      ringtone();
       // The keyboard, if it was on the banner, goes back to where it was before.
       if (node.contains(document.activeElement)) giveBack(ringBack, node);
       node.classList.add('leaving');
@@ -3007,9 +3138,9 @@ export function ringIn(c) {
       setTimeout(gone, 220);
     },
   };
-  ringing.set(ringid, me);
+  ringing.set(key, me);
   stack.append(node);
-  ringtone(true);
+  ringtone();
 
   let deciding = false;
   async function pick(yes, withVideo = false) {
@@ -3017,29 +3148,29 @@ export function ringIn(c) {
       if (c.invitation) declined.add(c.invitation);
       if (declined.size > 50) declined.delete(declined.values().next().value);
       me.drop();
-      api(`${callAt(ringid)}/decline`, { method: 'POST', body: { invitation: c.invitation || null } }).catch(() => {});
+      api(`${callAt(ringid)}/decline`, { method: 'POST', body: { invitation: c.invitation || null }, as: of, device: true }).catch(() => {});
       return;
     }
     if (deciding) return;
     const opener = ringBack;                  // the call gives the keyboard back there
     // The recording notice first, the first time: the call keeps ringing while it is asked.
     deciding = true;
-    const agreed = await recordingNotice(who, 'answer', stopped.signal);
-    deciding = false;
-    if (!agreed || ringing.get(ringid) !== me) return;          // not now, or it stopped ringing meanwhile
+    const agreed = await recordingNotice(who, 'answer', stopped.signal, of);
+    if (!agreed || ringing.get(key) !== me) { deciding = false; return; }          // not now, or it stopped ringing meanwhile
+    await goAs(of);
     // The call screen opens, taking the keyboard from the banner, and the banner goes, both before Ring
     // is heard from again: its word that the call was answered (here) may come back before the answer does.
     openCall(who, null, false, { ringid, invitation: c.invitation, opener }, withVideo);
     me.drop();
   }
 }
-export function ringGone(ringid) { ringing.get(ringid)?.drop(); }
+export function ringGone(ringid, of = account()) { ringing.get(at(ringid, of))?.drop(); }
 
 // ---------- a call sent to this device ----------
 // They are on it on another of their devices and sent it here: a banner like the one of a call coming in, silent, as
 // it is they who asked. It goes when the offer is over: taken, turned down, taken back, or after a minute.
 // `o`: { ringid, with, group?, count?, from, expires_in_ms } (server/oncall.js).
-const offers = new Map();                          // ringid -> { drop() }
+const offers = new Map();                          // ringid -> { of, drop() }
 export const isAsked = (ringid) => offers.has(ringid);
 export function offerIn(o, here, me) {
   if (!o?.ringid) return;
@@ -3049,16 +3180,17 @@ export function offerIn(o, here, me) {
   const who = { id: o.with?.id || '', uuid: o.with?.uuid || '', displayName: o.with?.name || 'Your call', pfp: o.with?.pfp || null };
   const stack = banners();
   if (!stack.contains(document.activeElement)) ringBack = document.activeElement;
+  const place = hosts.place(me);
   const text = `Take your call here?`;
   const node = tint(h('div', { class: 'ringing', role: 'group', 'aria-label': text },
     h('span', { class: 'call-ring' }, avatar(who)),
-    h('span', { class: 'ringing-who' }, h('b', {}, who.displayName), h('span', {}, text)),
-    h('span', { class: 'ringing-say', role: 'alert' }, `${text} ${who.displayName}`),
-    h('button', { class: 'btn later', type: 'button', title: 'Not here', 'aria-label': 'Not here', onclick: () => { drop(); api(`${callAt(o.ringid)}/send`, { method: 'DELETE' }).catch(() => {}); } }, icon('x')),
-    h('button', { class: 'btn answer', type: 'button', title: 'Take the call', 'aria-label': 'Take the call', onclick: () => take() }, icon('phone', 'fill'))), who);
+    h('span', { class: 'ringing-who' }, h('b', {}, who.displayName, place ? h('span', { class: 'ringing-at' }, ` · ${place}`) : null), h('span', {}, text)),
+    h('span', { class: 'ringing-say', role: 'alert' }, `${text} ${who.displayName}${place ? `, ${place}` : ''}`),
+    h('button', { class: 'btn later', type: 'button', title: 'Not here', 'aria-label': 'Not here', onclick: () => { drop(); api(`${callAt(o.ringid)}/send`, { method: 'DELETE', as: me, device: true }).catch(() => {}); } }, icon('x')),
+    h('button', { 'data-count': 'call.move', class: 'btn answer', type: 'button', title: 'Take the call', 'aria-label': 'Take the call', onclick: () => take() }, icon('phone', 'fill'))), who);
   const left = Number(o.expires_in_ms);
   const expiry = setTimeout(() => drop(), Number.isFinite(left) && left > 0 ? Math.min(left, 60000) : 60000);
-  const mine = { drop };
+  const mine = { of: me, drop };
   const over = new AbortController();              // the recording notice, if it is up for this call, goes with the offer
   let deciding = false;
   async function take() {
@@ -3090,16 +3222,16 @@ export function offerGone(ringid, reason) {
 // The whole set, on every new stream: what is over meanwhile goes.
 export function offersNow(list, me) {
   const now = new Set(list.map((o) => o?.ringid));
-  for (const ringid of [...offers.keys()]) if (!now.has(ringid)) offers.get(ringid).drop();
+  for (const [ringid, o] of [...offers]) if (o.of === me && !now.has(ringid)) o.drop();
   for (const o of list) if (!offers.has(o?.ringid)) offerIn(o, true, me);
 }
-async function agreedTo(who, how, gone = null) {
-  if (notice.agreed()) return true;
+async function agreedTo(who, how, gone = null, me = account()) {
+  if (notice.agreed(me)) return true;
   placing?.abort();
   const asking = new AbortController();            // a call answered meanwhile puts it away, as it does one being placed
   placing = asking;
   gone?.addEventListener('abort', () => asking.abort(), { once: true });
-  const agreed = await recordingNotice(who, how, asking.signal);
+  const agreed = await recordingNotice(who, how, asking.signal, me);
   if (placing === asking) placing = null;
   return agreed && !asking.signal.aborted;
 }
@@ -3120,14 +3252,17 @@ export function callGroup(g, me, seen = false) {
 // where it is while it is asked, and with a no. `gone`: aborted when it is offered here no more.
 export async function moveHere(c, me, opener = document.activeElement, gone = null) {
   const who = { id: c.with?.id || '', uuid: c.with?.uuid || '', displayName: `${c.with?.name || 'Your call'}${c.group && c.count > 0 ? ` and ${c.count} other${c.count === 1 ? '' : 's'}` : ''}`, pfp: c.with?.pfp || null };
-  if (!await agreedTo(who, 'move', gone)) return false;
+  if (!await agreedTo(who, 'move', gone, me)) return false;
+  await goAs(me);
   openCall(who, null, false, { ringid: c.ringid, me, opener });
   return true;
 }
 // A call this page is on went to another of the person's devices (`to`: the Beetle it went to, maybe this one).
 export function callMoved(ringid, device, to) { if (to !== oncall.client && ringid && calling?.ringid?.() === ringid && !calling.over()) calling.moved(device); }
-export function ringsNow(list) {
+export function ringsNow(list, of = account()) {
   const now = new Set(list.map((c) => c?.ringid).filter(Boolean));
-  for (const ringid of [...ringing.keys()]) if (!now.has(ringid)) ringGone(ringid);
-  for (const c of list) ringIn(c);
+  for (const r of [...ringing.values()]) if (r.of === of && !now.has(r.ringid)) r.drop();
+  for (const c of list) ringIn(c, of);
 }
+// Only what is for one of these accounts goes on: the others aren't signed in here any more.
+export function onlyFor(ids) { for (const r of [...ringing.values(), ...offers.values()]) if (!ids.includes(r.of)) r.drop(); }
