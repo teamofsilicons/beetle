@@ -114,7 +114,9 @@ test('copyright asks what the law asks', async () => {
   const asks = { work: 'My poem, example.org/poem', name: 'Ana Ruiz', reach: 'ana@example.org', faith: true };
   assert.equal((await post('ana', '/api/reports', { look: l, kind: 'copyright', asks })).body.error.details.ask, 'right');
   assert.equal((await post('ana', '/api/reports', { look: l, kind: 'copyright', asks: { ...asks, right: true } })).status, 200);
-  assert.equal((await post('ana', '/api/reports', { look: l, kind: 'other' })).status, 400, 'something else has to be said in words');
+  const empty = await post('ana', '/api/reports', { look: l, kind: 'other', words: '  ' });
+  assert.equal(empty.status, 400, 'something else has to be said in words');
+  assert.match(empty.body.error.message, /a few words/);
 });
 
 test('a child’s safety: first in the queue, only for who has the right, written once, and quiet everywhere else', async () => {
