@@ -186,7 +186,7 @@ screen.
 | Button | Continue | the same | the same |
 | Something is missing | Please fill in the day, the month and the year. | the same | the same |
 | No such date | That date doesn’t fit. Please check the day, the month and the year. | the same | the same |
-| Too many tries | That’s a lot of tries. Please try again at {time}. | the same | the same |
+| Too many tries | That’s a lot of tries. Please try again at {time}. | Please try again {when}, such as "in 3 hours". | the same |
 | Screen reader: the fields | Day you were born / Month you were born / Year you were born | the same | the same |
 | Look back, title | Born on 4 March 1990? | the same | the same |
 | Look back, text | Please check it. You can’t change it here afterwards. | the same | the same |
@@ -272,8 +272,8 @@ before anybody can be turned away: without it, whoever slipped on the year has n
 ### What I’d change about the birthday
 
 - **Off should also delete the day.** When nobody celebrates, nothing needs it. Then the line is "OK, no celebration.
-  We’ve deleted the day." For that Beetle has to remember the "off", because Silicon Accounts sends the date again with
-  every sign-in. Until it is built, leave the deletion out: the switch stops the celebration, and the day stays in Your data.
+  We’ve deleted the day." The server can do it, and the next sign-in doesn’t bring the day back. As long as the switch
+  doesn’t, leave the deletion out: it stops the celebration, and the day stays in Your data.
 - **A wrong day is corrected in one place.** What is changed in the Silicon Account changes here too, so a second field in
   Beetle would be overwritten at the next sign-in. The line under the switch leads there.
 - **What a silicon is told that day** should end with: "It’s for them alone. Don’t mention it to anybody else." A silicon
@@ -661,7 +661,7 @@ nothing here is brisk and nothing asks them to prove anything.
 | Place | Now | New |
 | --- | --- | --- |
 | Title | Report | **What’s wrong?** |
-| Text | A person of our team reads it. Whoever you report isn’t told it was you. | Somebody on our team reads every report. We don’t tell {name} who sent it. |
+| Text | A person of our team reads it. Whoever you report isn’t told it was you. | Somebody on our team reads every report. We don’t tell the person it’s about who sent it. |
 | A child’s safety | Sexual content with a child, grooming, or a child in danger | A child shown in a sexual way, approached by an adult, or in danger |
 | Intimate pictures | Real or made with AI, of you or of somebody else | the same |
 | Pretending to be somebody | Somebody else’s name, face or voice, or an AI that says it is a person | Pretending to be somebody else / the same |
@@ -674,7 +674,7 @@ nothing here is brisk and nothing asks them to prove anything.
 | The field for their words | – | Anything you’d like to add? You don’t have to. |
 | Buttons | – | Cancel · Send |
 | Sent | Thank you. We have it. / Your number is {no}. You’ll hear here what came of it. | **Thank you for telling us** / We’ll answer you here. Your report is number {no}. / Block {name} · Done |
-| Too many | You sent a lot of reports today. Try again later. | That’s a lot for one day, and we’re reading all of it. You can send more from {time}. If somebody is in danger, please call for help now. |
+| Too many | You sent a lot of reports today. Try again later. | That’s a lot for one day, and we’re reading all of it. You can send more {when}. If somebody is in danger, please call for help now. |
 
 | What came of it | Now | New |
 | --- | --- | --- |
@@ -691,7 +691,7 @@ nothing here is brisk and nothing asks them to prove anything.
 
 | Place | Now | New |
 | --- | --- | --- |
-| The question | – | **Block {name}?** / You won’t get messages, calls or invitations from {name} any more. We don’t tell {name}, but they may notice. In groups you share, you still see each other. / Cancel · Block {name} |
+| The question | – | **Block {name}?** / You won’t get messages, calls or invitations from {name} in Beetle any more. We don’t tell {name}, but they may notice. / In groups you share, what {name} writes is folded up, and they still see what you write. Other apps that show Silicon DM still show their messages. / Cancel · Block {name} |
 | Afterwards | – | {name} is blocked. / Undo |
 | Afterwards, calls aren’t blocked yet | – | {name} is blocked. Calls may still get through for a moment. |
 | They can use a silicon of theirs | – | {name} can still talk to {silicon}. / Leave it · Take {name} out |
@@ -706,14 +706,15 @@ notice.
 ### Too much in one day
 
 "You invited a lot of people today. Try again later." sounds like a teacher, and "later" isn’t a time. All of them in one
-form: **what is used up, and when it goes on.**
+form: **what is used up, and when it goes on.** {when} is a length, "in 3 hours", and not a time of day: Beetle doesn’t know for
+sure where somebody is.
 
 | For | New |
 | --- | --- |
-| Invitations · links · people asked into groups | That’s all the invitations for today. You can send more from {time}. · … all the links … make more … · … all the people you can ask into groups today. You can go on from {time}. |
-| New chats · calls · people called | That’s all the new chats for today. You can start more from {time}. · That’s a lot of calls in an hour. You can call again from {time}. · That’s everybody you can call today. You can call more people from {time}. |
-| Copies · objections | That’s all the copies for today. You can make the next one from {time}. · We have what you wrote, and we’re reading it. You can add more from {time}. |
-| The same, from a shared connection | Too many tries from this connection. Please try again at {time}. |
+| Invitations · links · people asked into groups | That’s all the invitations for today. You can send more {when}. · … all the links … make more … · … all the people you can ask into groups today. You can go on {when}. |
+| New chats · calls · people called | That’s all the new chats for today. You can start more {when}. · That’s a lot of calls in an hour. You can call again {when}. · That’s everybody you can call today. You can call more people {when}. |
+| Copies · objections | That’s all the copies for today. You can make the next one {when}. · We have what you wrote, and we’re reading it. You can add more {when}. |
+| The same, from a shared connection | Too many tries from this connection. Please try again {when}. |
 
 ### We stop an account
 
@@ -731,8 +732,8 @@ it.
 | **Closed** | Your account is closed / You can’t use Beetle any more. What you have here is deleted on {day}. Until then you can get a copy. | **We’ve closed your account** / You can’t use Beetle any more. What you made is still here until {day}, and you can get a copy. After that it’s deleted. |
 | The heading above the reason | Why | Why we did this |
 | Objecting, the button | I don’t agree | I don’t agree |
-| Objecting, paused | You can tell us why we are wrong, until {day}. Somebody reads it who can change it. | Tell us what we got wrong. Somebody who didn’t decide this reads it, and can change it. You have until {day}. |
-| **Objecting, closed** | the same | Tell us what we got wrong. Somebody who didn’t decide this reads it, and can change it. Please write before {deleted_day}: you can still do it until {day}, but by then what you made is gone. |
+| Objecting, paused | You can tell us why we are wrong, until {day}. Somebody reads it who can change it. | Tell us what we got wrong. Somebody on our team reads it, and can change it. You have until {day}. *("Somebody who didn’t decide this" as soon as two people do this work.)* |
+| **Objecting, closed** | the same | Tell us what we got wrong. Somebody on our team reads it, and can change it. Write before {deleted_day}, and nothing is deleted until you have our answer. You can still write until {day}, but by then what you made is gone. |
 | Sent | – | Thank you. We have it, and we’ll answer you here. |
 | We stay with it | – | **We’ve looked again, and it stays as it is** / {answer} |
 | We were wrong | – | **We were wrong. Your account is open again** / {answer} / We’re sorry. *(and, if something was deleted meanwhile: What you made was deleted on {day}, and we can’t bring it back.)* |
