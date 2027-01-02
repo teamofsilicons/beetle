@@ -332,8 +332,10 @@ public sealed class AskWindow : Window
         string? choice = null;
         void Draw() { choice = Here.Pc.ChoiceOf(who, part); w.Content = Scroll(card(w.Close).Pad(12)); }
         Draw();
+        // In the corner, the next one a little higher. On a small screen it is less tall, and scrolls.
         var a = SystemParameters.WorkArea;
-        w.SizeChanged += (_, _) => (w.Left, w.Top) = (a.Right - w.ActualWidth - 18, a.Bottom - w.ActualHeight - 18 - (All.Count - 1) * 26);
+        w.MaxHeight = Math.Min(w.MaxHeight, a.Height - 36);
+        w.SizeChanged += (_, _) => (w.Left, w.Top) = (a.Right - w.ActualWidth - 18, Math.Max(a.Top + 18, a.Bottom - w.ActualHeight - 18 - (All.Count - 1) * 26));
         // They may have chosen in another question meanwhile: then this one asks only about itself.
         void Look() { if (over()) w.Close(); else if (Here.Pc.ChoiceOf(who, part) != choice) Draw(); }
         Here.Pc.Changed += Look;

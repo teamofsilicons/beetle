@@ -138,7 +138,7 @@ function start() {
 const web = (...p) => path.join(config.root, 'web', ...p);
 const text = (...p) => readText(web(...p));
 const b64 = (...p) => { try { return fs.readFileSync(web(...p)).toString('base64'); } catch { return ''; } };
-const kit = () => ({ css: text('tab', 'tab.css'), js: text('tab', 'tab.js'), glide: text('tab', 'glide.js'), voice: 'function voiceTone() {}', parts: [text('vendor', 'silicon-ui', 'styles.js'), text('tab', 'sx.js')], standard: { js: text('tab', 'standard.js'), css: text('tab', 'standard.css') } });
+const kit = () => ({ css: text('tab', 'tab.css'), js: text('tab', 'tab.js'), glide: `${text('tab', 'float.js')}\n${text('tab', 'glide.js')}`, voice: 'function voiceTone() {}', parts: [text('vendor', 'silicon-ui', 'styles.js'), text('tab', 'sx.js')], standard: { js: text('tab', 'standard.js'), css: text('tab', 'standard.css') } });
 
 const ago = (minutes) => new Date(Date.now() - minutes * 60000).toISOString();
 const SAMPLE = [

@@ -1,6 +1,6 @@
 # Beetle's server
 
-Last updated: 2026-12-26
+Last updated: 2027-01-02
 
 ## What this is
 
@@ -49,6 +49,18 @@ the runner over stdin and stdout only, and starts it again after a crash. `omni.
 
 Each file starts with a comment that says what it is for.
 
+**The admin panel** is the files that begin with `admin`. `admin.js` is asked before anything else in `index.js`, and answers everything on the panel's own
+hostname; on any other there is none of it. [../docs/admin.md](../docs/admin.md) has its rules.
+
+| Files | What they do |
+| --- | --- |
+| `admin.js`, `admin-settings.js`, `admin-limits.js` | The hostname, the addresses `/api/admin/…`, how often one may ask |
+| `admin-auth.js` | Its own sign-in, and asking Silicon Organizations who belongs |
+| `admin-safe.js` | What may leave at all: kinds of errors without their words, references instead of ids, the last look at every answer |
+| `admin-whose.js`, `admin-people.js`, `admin-machine.js`, `admin-watch.js` | Whose a Home is, how they are and what is wrong, the machine, and what has to be remembered for that |
+| `admin-actions.js`, `admin-log.js` | What can be changed, and the log of it |
+| `admin-numbers.js` | The analytics, asked of PostHog |
+
 ## Main addresses
 
 Beetle has no OpenAPI file. What silicons call is described in [beetle-interface-api.md](../web/docs/beetle-interface-api.md).
@@ -68,6 +80,7 @@ Beetle has no OpenAPI file. What silicons call is described in [beetle-interface
 | `/api/get` | The newest version of each app, and what is new in it |
 | `/api/apps` | The same with the person's own devices: which version each has, and whether a newer one waits for it |
 | `/healthz`, `/health` | `ok` as plain text while Beetle runs, for anyone who asks |
+| `/api/admin/…` | The admin panel, on its own hostname only |
 | `/readyz` | `ok` when Beetle can also keep what it is given, else 503 |
 | `/api/interface/v1/…` | For silicons only, with their own token |
 | `/pfp/…` | Silicons' photos and group pictures, open to anyone |
@@ -104,6 +117,7 @@ In files, no database: `./data`, or the folder in `BEETLE_DATA` (`/var/lib/beetl
 | --- | --- |
 | `homes/` | Each person's Home, with their silicons' folders. A silicon can change these |
 | `records/` | Beetle's own record of each Home, silicon, phone and computer. No silicon can reach it |
+| `records/admin/` | The admin panel's log, one file a month, and what it remembers |
 | `sessions.json`, `host.json`, `invites.json` | Sign-ins with their tokens, the owners, links that let people in: all secret |
 | `chats/`, `rail/`, `reactions/`, `mutes/` | What Beetle keeps of chats. The messages themselves are Silicon DM's |
 | `custom/`, `custom-groups/` | What silicons made of their chats |

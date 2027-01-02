@@ -83,7 +83,7 @@ export function foot(session) {
   const list = (name, links) => `<div><h2>${name}</h2><ul>${links.map(([to, what]) => `<li><a href="${to}">${what}</a></li>`).join('')}</ul></div>`;
   return `<footer class="foot"><a class="top-brand" href="${session ? '/about' : '/'}"><img src="/beetle-192.webp" alt="" width="30" height="30" loading="lazy">Beetle</a>
 ${list('Beetle', [['/all-features', 'Everything it does'], ['/power-users', 'Power users'], ['/get', 'Get the apps'], session ? ['/', 'Open Beetle'] : ['/signin', 'Sign in']])}
-${list('Read', [['/guides', 'Guides'], ['/blog', 'Field notes'], ['/power-users#limits', 'Where it stops'], ['https://github.com/teamofsilicons/beetle', 'Source on GitHub']])}
+${list('Read', [['/guides', 'Guides'], ['/blog', 'Field notes'], ['/power-users#limits', 'Where it stops']])}
 ${list('For agents', [['/llms.txt', 'llms.txt'], ['/all-features.md', 'Features as text']])}
 ${list('Team of Silicons', [['https://accounts.teamofsilicons.com', 'Accounts'], ['https://dm.teamofsilicons.com', 'DM'], ['https://ring.teamofsilicons.com', 'Ring'], ['https://briefcase.teamofsilicons.com', 'Briefcase']])}
 <p>Pebble, Ana and the shop are examples.</p></footer>`;

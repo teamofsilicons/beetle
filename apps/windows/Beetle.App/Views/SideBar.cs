@@ -70,8 +70,9 @@ public sealed class SideBar : Grid
     {
         _head.Children.Clear();
         Press add = null!;
-        add = IconBtn("note-pencil", "New (Ctrl+N)", () => Menu(Item("New chat", "chat-circle", NewChat.Open), Item("New group", "users-three", () => NewChat.Open(true)), Item("New silicon", "sparkle", () => _shell.Go("new"))).Open(add), 36).Id("new");
+        add = IconBtn("plus", "New (Ctrl+N)", () => Menu(Item("New chat", "chat-circle", NewChat.Open), Item("New group", "users-three", () => NewChat.Open(true)), Item("New silicon", "sparkle", () => _shell.Go("new"))).Open(add), 36).Id("new");
         _head.Children.Add(Text("Chats", 19, null, FontWeights.SemiBold).Pad(4, 0, 0, 0).Grow());
+        _head.Children.Add(IconBtn("gear-six", "Settings (Ctrl+,)", () => _shell.Go("settings"), 36).Id("settings"));
         _head.Children.Add(add);
     }
 
@@ -168,8 +169,7 @@ public sealed class SideBar : Grid
                 Row(6, draft is null && i.Last is { Call: true } ? Icon("phone-x", 14, Skin.Bad) : null, under.Grow(), i.Asks ? Badge("New", Skin.AccentStrong, Skin.AccentSoft) : null, i.Unread > 0 ? Round(Text(i.Unread > 99 ? "99+" : $"{i.Unread}", 11.5, Skin.White, FontWeights.SemiBold, false).Middle(), i.Muted ? Skin.Faint : Skin.Accent, 7, new(5, 1, 5, 1)).With(b => b.MinWidth = 19) : null)).Grow().At(v: VerticalAlignment.Center)).Pad(9, 8), () => _shell.OpenChat(i.Key), 12)
             .Called($"{i.Name}{(call ? ", on a call" : "")}{(i.Unread > 0 ? $", {i.Unread} new" : "")}. {words}").Id("chat:" + i.Key);
         if (on) { row.Background = Skin.White; row.Hover = Skin.White; row.BorderBrush = Skin.Line; row.BorderThickness = new(1); }
-        row.ContextMenu = new ContextMenu();
-        row.ContextMenuOpening += (_, e) => { row.ContextMenu = MenuOf(i); row.ContextMenu.PlacementTarget = row; row.ContextMenu.IsOpen = true; e.Handled = true; };
+        row.WithMenu(() => MenuOf(i));
         row.MouseDoubleClick += (_, _) => ChatWindow.Open(i.Key);
         Drag(row, i);
         _faces[i.Key] = (face, row);

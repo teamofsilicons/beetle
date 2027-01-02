@@ -25,7 +25,7 @@ public class OnlyOneTests
             {
                 var w = Stopwatch.StartNew();
                 using var o = new OnlyOne(name);
-                Came = o.Open(words, slow: () => Sign = true, most: TimeSpan.FromMilliseconds(most));
+                Came = o.Open(words, slow: () => Sign = true, soon: TimeSpan.FromMilliseconds(Soon), most: TimeSpan.FromMilliseconds(most));
                 After = w.ElapsedMilliseconds;
                 _decided.SetResult();
                 if (Came != Became.Here) return;
@@ -44,6 +44,8 @@ public class OnlyOneTests
         public void Gone() { Closes(); Assert.True(_thread.Join(10_000)); }
     }
 
+    /// <summary>After this many milliseconds a click says that Beetle is coming.</summary>
+    private const int Soon = 200;
     private static string Name() => "beetle-test-" + Guid.NewGuid().ToString("N")[..12];
 
     [Fact]
@@ -55,8 +57,28 @@ public class OnlyOneTests
         var b = new One(name, ["--chat", "c:ann"]).Decided();
         Assert.Equal(Became.There, b.Came);
         Assert.Equal(["--chat", "c:ann"], Assert.Single(a.Took));
-        Assert.False(b.Sign, "It was quick, so nothing had to say that it is coming.");
+        // How fast this machine is now is not what is tested: one of the clicks is quick, and a quick one shows no sign that it is coming.
+        var all = new List<One> { b };
+        for (var w = Stopwatch.StartNew(); all[^1].After >= Soon && w.ElapsedMilliseconds < 20_000;) all.Add(new One(name, ["--raise"]).Decided());
+        Assert.True(all[^1].After < Soon, $"None of {all.Count} clicks was quick.");
+        Assert.False(all[^1].Sign, "It was quick, so nothing had to say that it is coming.");
+        Assert.All(all, x => Assert.Equal(Became.There, x.Came));
         a.Gone();
+    }
+
+    [Fact]
+    public void It_can_be_reached_as_soon_as_it_listens()
+    {
+        for (var i = 0; i < 50; i++)
+        {
+            var name = Name();
+            using var o = new OnlyOne(name);
+            Assert.True(o.Take(TimeSpan.Zero));
+            o.Listen(_ => Task.FromResult(true));
+            using var p = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.CurrentUserOnly);
+            // Once, without waiting for it: it throws when nobody is there.
+            p.Connect(0);
+        }
     }
 
     [Fact]

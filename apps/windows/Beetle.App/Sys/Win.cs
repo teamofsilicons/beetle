@@ -109,6 +109,8 @@ internal static class Win
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] internal struct MONITORINFO { public int Size; public RECT Monitor, Work; public uint Flags; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string Device; }
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] internal static extern bool GetMonitorInfoW(IntPtr monitor, ref MONITORINFO info);
+    /// <summary>The screen most of that is on; <paramref name="how"/> 2: the nearest when it is on none.</summary>
+    [DllImport("user32.dll")] internal static extern IntPtr MonitorFromRect(ref RECT r, uint how);
     [StructLayout(LayoutKind.Sequential)] internal struct BITMAPINFO { public int Size, Width, Height; public short Planes, Bits; public uint Compression, Bytes; public int X, Y; public uint Used, Important, Colour; }
     [DllImport("gdi32.dll")] internal static extern IntPtr CreateDIBSection(IntPtr dc, ref BITMAPINFO info, uint use, out IntPtr bits, IntPtr section, uint offset);
     [DllImport("gdi32.dll")] internal static extern int SetStretchBltMode(IntPtr dc, int mode);

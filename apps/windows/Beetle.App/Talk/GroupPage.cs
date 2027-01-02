@@ -198,7 +198,7 @@ public sealed class GroupPage : Border
         if (dots is not null) dots.Click += (_, _) => menu!.Open(dots);
         var line = Row(11, new Avatar(w, 34) { Opacity = see, Dot = _here.ContainsKey(w.Id) ? Skin.Good : null }, Col(0, name, under.Length > 0 && under != w.Label ? Tiny(under, ink) : null).Grow().At(v: VerticalAlignment.Center), badge, dots).Pad(13, 7, menu is null ? 13 : 7, 7);
         line.Background = Skin.Clear;
-        line.ContextMenu = menu;
+        line.WithMenu(() => menu);
         return line;
     }
 

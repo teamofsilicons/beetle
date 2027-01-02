@@ -141,6 +141,13 @@ internal static class Look
             shell.Go("");
             shell.Go("home");
             await Shot("home");
+            if (Under(shell).OfType<FootPanel>().FirstOrDefault() is { } foot)
+            {
+                await Shot("foot", only: foot);
+                Under(foot).OfType<Press>().First(b => System.Windows.Automation.AutomationProperties.GetAutomationId(b) == "me").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                Must(await Until(() => foot.Opened is { IsOpen: true }, 4000), "who they are opens a menu", log);
+                if (foot.Opened is { IsOpen: true } menu) { await Shot("foot-menu", only: menu); menu.IsOpen = false; }
+            }
             Press_("Advanced: which model does what");
             Must(await Until(() => Under(shell).OfType<FrameworkElement>().Any(e => e.IsVisible && System.Windows.Automation.AutomationProperties.GetAutomationId(e).StartsWith("kind:", StringComparison.Ordinal))), "which model does what is shown", log);
             await Shot("home-advanced");

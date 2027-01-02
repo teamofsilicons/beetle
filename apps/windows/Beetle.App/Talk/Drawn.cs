@@ -250,8 +250,9 @@ public static class Drawn
             pick.Click += (_, _) =>
             {
                 var cal = new Calendar { SelectedDate = DateTime.TryParse(box.Text, out var d) ? d : null };
-                var pop = new System.Windows.Controls.Primitives.Popup { PlacementTarget = pick, StaysOpen = false, AllowsTransparency = true, Child = Round(cal, Skin.White, 12, new(4), Skin.Line), IsOpen = true };
+                var pop = new System.Windows.Controls.Primitives.Popup { StaysOpen = false, Child = Round(Scroll(cal), Skin.White, 12, new(4), Skin.Line) };
                 cal.SelectedDatesChanged += (_, _) => { if (cal.SelectedDate is { } x) box.Text = x.ToString("yyyy-MM-dd"); pop.IsOpen = false; Save(); };
+                Float.Open(pop, pick, new());
             };
             field = Row(4, box.Grow(), pick);
         }

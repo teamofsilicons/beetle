@@ -6,6 +6,8 @@
   const init = window.__BEETLE_INIT__;
   // How far Beetle's incoming-call banners reach into this frame: its notes make way for them.
   const setInset = (top) => document.documentElement.style.setProperty('--ringings-bottom', `${Math.max(0, Number(top) || 0)}px`);
+  // Where everything that floats goes (float.js), so that nothing is ever cut off.
+  const float = globalThis.beetleFloat;
   setInset(init.inset);
   // How they like their chats, from Settings: the size of the words, and whether Return sends.
   let look = {};
@@ -650,9 +652,8 @@
     open: (link) => ask('open', link).then((ok) => { if (!ok) window.open(link, '_blank', 'noopener'); }, () => window.open(link, '_blank', 'noopener')),
     nameOf: (id) => (id ? memberOf(id)?.name || (id === state.silicon.id ? nameOf() : id === state.me.id ? 'You' : id.replace(/^(c|si):/, '')) : ''),
     menu(anchor, items) {
-      const r = anchor.getBoundingClientRect();
       const list = el('div', { class: 'bt-menu bt-ctx', role: 'menu' }, items.map(([icon, label, run]) => el('button', { type: 'button', role: 'menuitem', onclick: () => { closeMenu(); run(); } }, ic(icon), el('span', {}, label))));
-      openMenu(list, r.right, r.bottom + 6, true);
+      openMenu(list, anchor, { align: 'end' });
       list.querySelector('button')?.focus({ preventScroll: true });
     },
   }) : null;
@@ -846,16 +847,12 @@
     refs.actReact = el('button', { type: 'button', class: 'bt-act', title: 'React', 'aria-label': 'React', 'aria-haspopup': 'menu', onclick: (ev) => {
       const row = actsRow;
       if (!row) return;
-      const r = ev.currentTarget.getBoundingClientRect();
-      const mine = row.classList.contains('user');
-      reactMenu(row, mine ? r.right : r.left, r.bottom + 6, mine, ev.currentTarget);
+      reactMenu(row, ev.currentTarget);
     } }, ic('smiley'));
     refs.actMore = el('button', { type: 'button', class: 'bt-act', title: 'More', 'aria-label': 'More', 'aria-haspopup': 'menu', onclick: (ev) => {
       const row = actsRow;
       if (!row) return;
-      const r = ev.currentTarget.getBoundingClientRect();
-      const mine = row.classList.contains('user');
-      messageMenu(row, mine ? r.right : r.left, r.bottom + 6, mine, ev.currentTarget);
+      messageMenu(row, ev.currentTarget);
     } }, ic('dots-three'));
     refs.acts = el('div', { class: 'bt-acts', role: 'toolbar', 'aria-label': 'Message', hidden: true }, refs.actReact, refs.actReply, refs.actMore);
     refs.messages = el('div', { class: 'bt-messages', 'data-part': 'messages' }, refs.thread, refs.acts);
@@ -906,7 +903,7 @@
     refs.draftStatus = el('div', { class: 'bt-notice', role: 'status', hidden: true }, 'Draft hasn’t synced yet. Retrying…');
     refs.nudge = el('div', { class: 'bt-nudge', 'data-part': 'nudge', hidden: true });
     refs.request = el('div', { class: 'bt-request', role: 'group', hidden: true });
-    refs.pop =el('div', { class: 'bt-pop', hidden: true });
+    refs.pop = el('div', { class: 'bt-pop' });
     refs.drop = el('div', { class: 'bt-drop', hidden: true }, ic('paperclip'), 'Drop to attach');
     refs.pinbar = init.threadDoc || !features.pins ? null : el('div', { class: 'bt-pins', role: 'group', 'aria-label': 'Pinned messages', hidden: true });
     refs.seek = el('div', { class: 'bt-seek', role: 'status', hidden: true }, el('span', { class: 'bt-spin' }), el('span', {}, 'Finding that message…'),
@@ -918,7 +915,7 @@
       el('div', { class: 'bt-viewport' }, refs.messages, refs.newPill, refs.jump, refs.seek, refs.sr),
       el('div', { 'data-slot': 'below-messages' }),
       el('div', { class: 'bt-compose-wrap' }, el('div', { 'data-slot': 'above-composer' }), refs.nudge, refs.request, refs.notice, refs.draftStatus, refs.conflict,
-        el('div', { class: 'bt-dock' }, refs.pop, refs.replybar, refs.form), refs.selbar, el('div', { 'data-slot': 'footer' })),
+        refs.dock = el('div', { class: 'bt-dock' }, refs.replybar, refs.form), refs.selbar, el('div', { 'data-slot': 'footer' })),
       refs.drop);
     refs.app = el('div', { id: 'app', class: `bt${chatMode ? ' bt-chat' : ''}${isGroup() ? ' bt-group' : ''}` },
       el('div', { 'data-slot': 'banner' }),
@@ -997,7 +994,7 @@
     refs.thread.addEventListener('copy', onCopy);
     // Also hold the reading position through late changes like link cards, fonts and width changes.
     if ('ResizeObserver' in window) {
-      const keep = new ResizeObserver(() => { keepPosition(); fitSuggest(); });
+      const keep = new ResizeObserver(() => { keepPosition(); pop?.held.place(); });
       keep.observe(refs.thread);
       keep.observe(refs.messages);
     }
@@ -1209,15 +1206,17 @@
   // every emoji) opens beside it as a second level (openSub) while the menu stays, that row chosen.
   // Escape, or a press on the menu, closes only the second level; a press anywhere else closes both.
   let menu = null;
-  let sub = null;                                        // { node, from }: the second level, and the row it came from
+  let menuHeld = null;                                   // what keeps it in the window (float.js)
+  let sub = null;                                        // { node, from, held }: the second level, and the row it came from
   let shut = null;                                       // { from, at }: a second level just closed by a press on its own row
   let pin = null;                                        // { id, btn }: the message an open menu is about, and the pill's pressed button
   let opener = null;                                     // a button of the header that opened the menu (the model)
   let pinFresh = false;                                  // pinActs ran for the menu about to open
   function closeSub(focusBack = false) {
     if (!sub) return;
-    const { node, from } = sub;
+    const { node, from, held } = sub;
     sub = null;
+    held.stop();
     node.remove();
     from.classList.remove('on');
     from.removeAttribute('aria-expanded');
@@ -1225,6 +1224,8 @@
   }
   function closeMenu() {
     closeSub();
+    menuHeld?.stop();
+    menuHeld = null;
     menu?.remove();
     menu = null;
     document.removeEventListener('pointerdown', outside, true);
@@ -1253,26 +1254,22 @@
     closeMenu();
   }
   // The second level, beside the menu at the height of the row it came from: on the other side when
-  // there is no room, and over the menu's foot when there is room on neither (a narrow screen).
+  // there is no room, and under or over the menu when there is room on neither (a narrow screen).
   function openSub(from, node) {
     if (!menu || !from) return false;
     if (shut && shut.from === from && Date.now() - shut.at < 500) { shut = null; return false; }
     closeSub();
-    sub = { node, from };
+    const beyond = menu;
+    sub = { node, from, held: null };
     from.classList.add('on');
     from.setAttribute('aria-expanded', 'true');
-    document.body.append(node);
     if (node.getAttribute('role') === 'menu') globalThis.beetleGlide?.(node, { items: '.bt-menu > button', skip: '.bt-react-row, .bt-menu-title' });
-    const m = menu.getBoundingClientRect();
-    const r = from.getBoundingClientRect();
-    const w = node.offsetWidth;
-    const h = node.offsetHeight;
-    const right = m.right + 4 + w <= innerWidth - 8;
-    const left = m.left - 4 - w >= 8;
-    node.style.left = `${Math.round(right ? m.right + 4 : left ? m.left - 4 - w : Math.max(8, Math.min(m.left + 12, innerWidth - w - 8)))}px`;
-    const top = right || left ? r.top - 5 : (m.bottom + 4 + h <= innerHeight - 8 ? m.bottom + 4 : m.top - 4 - h);
-    node.style.top = `${Math.round(Math.max(8, Math.min(top, innerHeight - h - 8)))}px`;
-    node.dataset.side = right ? 'right' : left ? 'left' : 'over';
+    sub.held = float(node, () => {
+      if (!beyond.isConnected || !from.isConnected) return null;
+      const m = beyond.getBoundingClientRect();
+      const r = from.getBoundingClientRect();
+      return { left: m.left, right: m.right, top: r.top - 5, bottom: r.bottom };
+    }, { side: 'right', gap: 4, beyond });
     return true;
   }
   // The message a menu is about keeps its pill and a faint light for as long as the menu is open,
@@ -1305,7 +1302,8 @@
     row.classList.add('bt-menu-for');
     if (pin.btn) { actsRow = row; placeActs(row); }
   }
-  function openMenu(node, x, y, alignRight = false, from = null) {
+  // `at`: the button it was opened from, or the pointer ({ x, y }). `from`: a button that shows it is open.
+  function openMenu(node, at, { side = 'below', align = 'start', from = null } = {}) {
     const keep = pinFresh ? pin : null;                    // a menu opened for a message pins it just before it opens
     pinFresh = false;
     if (keep) pin = null;
@@ -1314,14 +1312,9 @@
     opener = from;
     opener?.setAttribute('aria-expanded', 'true');
     menu = node;
-    document.body.append(menu);
     // One highlight glides between its rows (glide.js); the row of reactions keeps its own.
     if (menu.getAttribute('role') === 'menu') globalThis.beetleGlide?.(menu, { items: '.bt-menu > button', skip: '.bt-react-row, .bt-menu-title' });
-    const w = menu.offsetWidth;
-    const h = menu.offsetHeight;
-    const left = alignRight ? x - w : x;
-    menu.style.left = `${Math.max(8, Math.min(left, innerWidth - w - 8))}px`;
-    menu.style.top = `${Math.max(8, y + h > innerHeight - 8 ? y - h : y)}px`;
+    menuHeld = float(menu, at, { side, align, gap: at.nodeType ? 6 : 0 });
     // The reactions are one row, across; every line is a row of its own. It goes round at the ends, and letters go to the
     // line that begins with them, the same letter again to the next one.
     let face = 0;
@@ -1394,8 +1387,7 @@
   function chatMenu(anchor) {
     if (menu?.dataset.kind === 'chat') { closeMenu(); return; }
     const list = el('div', { class: 'bt-menu bt-ctx', role: 'menu', 'data-kind': 'chat', 'aria-label': 'This chat' }, menuRows(chatItems()));
-    const r = anchor.getBoundingClientRect();
-    openMenu(list, r.right, r.bottom + 6, true, anchor);
+    openMenu(list, anchor, { align: 'end', from: anchor });
     list.querySelector('button')?.focus({ preventScroll: true });
   }
   // What can be added to a message, from the one button beside the box.
@@ -1427,15 +1419,13 @@
     const voice = refs.mic && canTalk() && !hiddenPart('voice') ? [['microphone', 'Voice note', () => startVoice(), 'blue', 'Say it instead']] : [];
     const list = el('div', { class: 'bt-menu bt-add', role: 'menu', 'data-kind': 'add', 'aria-label': 'Add to your message' }, [...addItems(), ...voice].map(([icon, name, run, tone, about]) => el('button', { type: 'button', role: 'menuitem', onclick: () => { closeMenu(); run(); } },
       el('span', { class: 'bt-add-icon', 'data-tone': tone }, ic(icon, true)), el('span', { class: 'bt-add-words' }, el('span', {}, name), el('small', {}, about)))));
-    const r = anchor.getBoundingClientRect();
-    openMenu(list, r.left, r.top - 8, false, anchor);
+    openMenu(list, anchor, { side: 'above', from: anchor });
     list.querySelector('button')?.focus({ preventScroll: true });
   }
   function modelMenu(anchor) {
     if (menu?.dataset.kind === 'model') return closeMenu();
     const list = modelList();
-    const r = anchor.getBoundingClientRect();
-    openMenu(list, r.right, r.bottom + 6, r.left > innerWidth / 2, anchor);
+    openMenu(list, anchor, { align: anchor.getBoundingClientRect().left > innerWidth / 2 ? 'end' : 'start', from: anchor });
     list.querySelector('[aria-checked="true"]')?.focus({ preventScroll: true });
     return undefined;
   }
@@ -1454,7 +1444,7 @@
   // Windows): what is done with the message; what else there is; what is known of it; and deleting, by itself.
   const held = (e) => !!e && !!e.code && !e.pending && features.dm !== false && !isLocal(e);
   const selectable = (e) => !!e && bubbly(e) && !e.pending;
-  function messageItems(e, x, y) {
+  function messageItems(e, at) {
     const items = [];
     if (replyable(e)) items.push(['arrow-bend-up-left', 'Reply', () => startReply(e)]);
     if (copyable(e)) items.push(['copy', 'Copy', () => copy(copyable(e))]);
@@ -1467,10 +1457,10 @@
     const file = e.pending ? null : e.attachments?.find((a) => downloads(a) && (['file', 'image', 'video'].includes(a.kind) || (a.kind === 'audio' && !a.voice)));
     if (file) items.push(['download-simple', `Save ${file.name || 'file'}`, () => save(file)]);
     if (packOf(e.attachments?.[0])) items.push(['sticker', 'Sticker pack', () => openPack(e.attachments[0])]);
-    if (e.reactions?.length) items.push(['smiley', 'Reactions', (from) => reactionsCard(e, x, y, from), '', 'sub']);
+    if (e.reactions?.length) items.push(['smiley', 'Reactions', (from) => reactionsCard(e, at, from), '', 'sub']);
     if (std && replyable(e) && !e.pending) items.push(...std.forMessage(e.id, stdAct));
     if (bubbly(e) && !e.pending) {
-      items.push('sep', ['info', 'Info', (from) => infoCard(e, x, y, from), '', 'sub']);
+      items.push('sep', ['info', 'Info', (from) => infoCard(e, at, from), '', 'sub']);
       if (e.edited && held(e)) items.push(['clock-counter-clockwise', 'Earlier versions', (from) => editsCard(e, from, true), '', 'sub']);
       // All that is kept about it, as it is kept: for the few who want it.
       items.push(['code', 'Inspect', () => ask('inspect', e.id, e).catch(say)]);
@@ -1486,24 +1476,25 @@
       onclick: () => { closeMenu(); react(e.id, emoji, { remove: given.has(emoji) }); } }, emoji)),
       el('button', { type: 'button', role: 'menuitem', class: 'bt-react-pick more', title: 'More emoji', 'aria-label': 'More emoji', onclick: (ev) => { emojiPicker({ custom: true, beside: ev.currentTarget, onPick: (emoji, image) => { closeMenu(); closePop(); react(e.id, emoji, { image }); } }); } }, ic('plus')));
   }
-  // The same row by itself, from the button beside a message.
-  function reactMenu(row, x, y, alignRight = false, btn = null) {
+  // The same row by itself, from the button beside a message. (On the side its message is on.)
+  const edgeOf = (row, at) => ({ align: at.nodeType && row.classList.contains('user') ? 'end' : 'start' });
+  function reactMenu(row, btn) {
     const e = entryById(row?.dataset.id);
     if (!e || sel.size || !reactable(e)) return;
     pinActs(row, btn);
     const list = el('div', { class: 'bt-menu bt-ctx bt-react-only', role: 'menu', 'data-kind': 'react' }, reactRow(e));
-    openMenu(list, x, y, alignRight);
+    openMenu(list, btn, edgeOf(row, btn));
     list.querySelector('button')?.focus({ preventScroll: true });
   }
-  function messageMenu(row, x, y, alignRight = false, btn = null) {
+  function messageMenu(row, at) {
     const e = entryById(row?.dataset.id);
     if (!e || sel.size) return false;
-    const items = messageItems(e, x, y);
+    const items = messageItems(e, at);
     if (!items.length && !reactable(e)) return false;
-    pinActs(row, btn || refs.actMore);                     // a right-click is "More" pressed, when the pill is on this message
+    pinActs(row, at.nodeType ? at : refs.actMore);                     // a right-click is "More" pressed, when the pill is on this message
     const list = el('div', { class: 'bt-menu bt-ctx', role: 'menu', 'data-kind': 'message' },
       reactable(e) ? reactRow(e) : null, menuRows(items));
-    openMenu(list, x, y, alignRight);
+    openMenu(list, at, edgeOf(row, at));
     list.querySelector('button')?.focus({ preventScroll: true });
     return true;
   }
@@ -1589,7 +1580,7 @@
         jumpTo(e.id);
       }, oncontextmenu: (ev) => {
         ev.preventDefault();
-        openMenu(el('div', { class: 'bt-menu bt-ctx', role: 'menu', 'data-kind': 'pin' }, menuRows([['push-pin-slash', 'Unpin', () => setPin(e, false)], ['list-bullets', 'All pinned messages', () => lookIn('pins')]])), ev.clientX, ev.clientY);
+        openMenu(el('div', { class: 'bt-menu bt-ctx', role: 'menu', 'data-kind': 'pin' }, menuRows([['push-pin-slash', 'Unpin', () => setPin(e, false)], ['list-bullets', 'All pinned messages', () => lookIn('pins')]])), { x: ev.clientX, y: ev.clientY });
       } },
         el('span', { class: 'bt-pin-marks', 'aria-hidden': 'true' }, Array.from({ length: marks }, (_, i) => el('i', { class: i === lit ? 'on' : null }))),
         el('span', { class: 'bt-pin-words' }, el('b', {}, n > 1 ? `Pinned · ${pins.at + 1} of ${count}` : 'Pinned'), el('span', { dir: 'auto' }, snippetOf(e) || 'Message'))),
@@ -1627,7 +1618,7 @@
     renderThread();
   }
   // "Reactions": who gave what, each with their face. One of the carbon's own is taken back with a click.
-  function reactionsCard(e, x, y, from = null) {
+  function reactionsCard(e, at, from = null) {
     const rows = (e.reactions || []).flatMap((r) => (r.who?.length ? r.who : (r.names || []).map((name) => ({ id: '', name, me: name === 'You' }))).map((w) => {
       const mark = r.image && /^https:\/\//.test(r.image) ? el('img', { class: 'bt-react-img', src: r.image, alt: r.emoji }) : el('span', { class: 'bt-reactor-emoji' }, r.emoji);
       const who = el('span', { class: 'bt-reactor-name' }, w.me ? 'You' : w.name || w.id);
@@ -1636,11 +1627,11 @@
     }));
     const card = el('div', { class: 'bt-menu bt-info bt-whos', role: 'dialog', 'aria-label': 'Reactions', tabindex: '-1' }, rows);
     if (from) { if (openSub(from, card)) card.focus({ preventScroll: true }); return; }
-    openMenu(card, x, y);
+    openMenu(card, at);
     menu.focus({ preventScroll: true });
   }
   // "Info": when it was sent, and for one of your own whether it has arrived and been read.
-  function infoCard(e, x, y, from = null) {
+  function infoCard(e, at, from = null) {
     const rows = [];
     const add = (k, v) => { if (v) rows.push(el('div', { class: 'bt-info-row' }, el('span', {}, k), el('b', {}, v))); };
     if (e.role !== 'user') add('From', whoName(e));
@@ -1652,14 +1643,13 @@
     if (e.edited) add('Edited', exact(e.edited_at) || 'Yes');
     const card = el('div', { class: 'bt-menu bt-info', role: 'dialog', 'aria-label': 'Message info', tabindex: '-1' }, rows);
     if (from) { if (openSub(from, card)) card.focus({ preventScroll: true }); return; }
-    openMenu(card, x, y);
+    openMenu(card, at);
     menu.focus({ preventScroll: true });
   }
 
   // What an edited message said before, newest first: each with when it began to say so.
   // Beside the row of the menu it came from (`beside`), or under "Edited".
   async function editsCard(e, anchor, beside = false) {
-    const r = anchor.getBoundingClientRect();
     let versions;
     try { versions = await ask('edits', e.id); } catch (err) { toast(err.message); return; }
     if (!Array.isArray(versions) || versions.length < 2) { toast('Nothing earlier was kept.'); return; }
@@ -1668,7 +1658,7 @@
       el('div', { class: 'bt-edit-text' }, v.text || (v.attachments ? 'No words' : '')))).reverse();
     const card = el('div', { class: 'bt-menu bt-info bt-edits', role: 'dialog', 'aria-label': 'Edits', tabindex: '-1' }, rows);
     if (beside) { if (anchor.isConnected && openSub(anchor, card)) card.focus({ preventScroll: true }); return; }
-    openMenu(card, e.role === 'user' ? r.right : r.left, r.bottom + 6, e.role === 'user');
+    openMenu(card, anchor, { align: e.role === 'user' ? 'end' : 'start' });
     menu.focus({ preventScroll: true });
   }
 
@@ -1805,18 +1795,20 @@
   let pop = null;
   function openPop(kind, node) {
     closePop();
-    pop = { kind };
     refs.pop.dataset.kind = kind;
     refs.pop.replaceChildren(node);
-    refs.pop.hidden = false;
+    // Over the field and under the header, never on either: a picker at the field's right end, over its button, and the
+    // lists of what is typed at its left. Too tall for that, it scrolls.
+    pop = { kind, held: float(refs.pop, refs.dock, { side: 'above', align: kind === 'suggest' ? 'start' : 'end', gap: 8, clear: true, inside: refs.main }) };
     document.addEventListener('pointerdown', popOutside, true);
   }
   function closePop() {
     if (!pop) return;
+    pop.held.stop();
     pop = null;
     sug = null;
     for (const a of ['aria-controls', 'aria-activedescendant']) refs.input?.removeAttribute(a);
-    refs.pop.hidden = true;
+    refs.pop.remove();
     refs.pop.replaceChildren();
     document.removeEventListener('pointerdown', popOutside, true);
   }
@@ -1911,19 +1903,12 @@
     refs.pop.replaceChildren(...shown);
     sug = { ...w, items, at };
     nameSuggest();
+    pop.held.place();
     if (at > 0) list.children[at].scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    fitSuggest();
     // The field names the row Enter picks, so a screen reader follows the arrows without the focus leaving it.
     refs.input.setAttribute('aria-autocomplete', 'list');
     refs.input.setAttribute('aria-controls', 'bt-suggest');
     if (at >= 0) refs.input.setAttribute('aria-activedescendant', `bt-suggest-${at}`); else refs.input.removeAttribute('aria-activedescendant');
-  }
-  // On a short window (a phone, its keyboard up) the list keeps to the room above the composer and
-  // scrolls: it never climbs over the header.
-  function fitSuggest() {
-    if (pop?.kind !== 'suggest') return;
-    const room = refs.pop.parentElement.getBoundingClientRect().top - refs.main.getBoundingClientRect().top - 20;
-    refs.pop.style.setProperty('--room', `${Math.max(96, Math.floor(room))}px`);
   }
   function rowOf(type, it) {
     if (type === 'emoji') return it.emoji;
@@ -3236,7 +3221,7 @@
     if (!e.reactions?.length) return null;
     // Who gave it shows on hovering; a right-click (or "Reactions" in the message's menu) lists them with their faces.
     return el('div', { class: 'bt-reacts' }, e.reactions.map((r) => el('button', { type: 'button', class: `bt-react${r.mine ? ' mine' : ''}`, 'aria-pressed': String(!!r.mine), title: `${(r.names || []).join(', ')}${r.image ? ` · ${r.emoji}` : ''}` || null,
-      oncontextmenu: (ev) => { ev.preventDefault(); ev.stopPropagation(); reactionsCard(e, ev.clientX, ev.clientY); },
+      oncontextmenu: (ev) => { ev.preventDefault(); ev.stopPropagation(); reactionsCard(e, { x: ev.clientX, y: ev.clientY }); },
       'aria-label': `${r.emoji}, ${r.count}. ${(r.names || []).join(', ')}. ${r.mine ? 'Take yours back' : 'Give it too'}`, onclick: () => react(e.id, r.emoji, { remove: !!r.mine, image: r.image || '' }) },
       // A custom emoji of Silicon DM's comes with its picture; its name stands in until that loads.
       r.image && /^https:\/\//.test(r.image) ? el('img', { class: 'bt-react-img', src: r.image, alt: r.emoji, loading: 'lazy' }) : el('span', {}, r.emoji), r.count > 1 ? el('b', {}, String(r.count)) : null)));
@@ -3869,18 +3854,22 @@
     refs.acts.hidden = true;
     actsRow = null;
   }
-  // Beside the message, out of the thread so nothing in it moves.
+  // Beside the message, out of the thread so nothing in it moves. It scrolls with its message, so it lies in what scrolls:
+  // whole in what of that is to be seen, over the message's edge where there is no room beside it.
   function placeActs(row) {
     const body = row.querySelector(':scope > .bt-line .bt-content');
     if (!body) return false;
     const sc = refs.messages;
     const r = body.getBoundingClientRect();
     const box = sc.getBoundingClientRect();
-    const mine = row.classList.contains('user');
-    const top = r.top - box.top + sc.scrollTop + (r.height > 64 ? 20 : r.height / 2);
-    refs.acts.dataset.side = mine ? 'left' : 'right';
-    refs.acts.style.top = `${Math.round(top)}px`;
-    refs.acts.style.left = `${Math.round(mine ? r.left - box.left - 6 : r.right - box.left + 6)}px`;
+    const tall = r.height > 64;
+    const at = { left: r.left, right: r.right, top: tall ? r.top + 20 : r.top + r.height / 2 };
+    const room = { left: box.left + 4, top: box.top + 4, right: box.left + sc.clientWidth - 4, bottom: box.top + sc.clientHeight - 4 };
+    const to = float.spot({ w: refs.acts.offsetWidth, h: refs.acts.offsetHeight }, { ...at, bottom: at.top }, room, { side: row.classList.contains('user') ? 'left' : 'right', align: 'center' });
+    // Where neither side has room, still at its height.
+    const top = Math.min(Math.max(at.top - to.h / 2, room.top), Math.max(room.top, room.bottom - to.h));
+    refs.acts.style.top = `${Math.round(top - box.top + sc.scrollTop)}px`;
+    refs.acts.style.left = `${Math.round(to.left - box.left)}px`;
     return true;
   }
   // The pointer over a message: a small pill beside it, out of the thread so nothing in it moves.
@@ -3892,11 +3881,11 @@
     if (row === actsRow) return;
     const entry = row && entryById(row.dataset.id);
     if (!entry || sel.size || !messageItems(entry).length) { hideActs(); return; }
-    if (!placeActs(row)) { hideActs(); return; }
     actsRow = row;
     refs.actReply.hidden = !replyable(entry);
     refs.actReact.hidden = !reactable(entry);
     refs.acts.hidden = false;
+    if (!placeActs(row)) hideActs();
   }
   function onContext(e) {
     const row = e.target.closest?.('.bt-msg[data-id]:not(.live):not(.typing)');
@@ -3905,7 +3894,7 @@
     if (Date.now() - pressedAt < 700) { e.preventDefault(); return; }                                  // a long press already opened it
     clearTimeout(press?.timer);
     press = null;
-    if (messageMenu(row, e.clientX, e.clientY)) e.preventDefault();
+    if (messageMenu(row, { x: e.clientX, y: e.clientY })) e.preventDefault();
   }
   // On a touch screen a long press opens the same menu.
   let press = null;
@@ -3917,7 +3906,7 @@
     const x = e.clientX;
     const y = e.clientY;
     clearTimeout(press?.timer);
-    press = { x, y, timer: setTimeout(() => { press = null; if (messageMenu(row, x, y)) { pressedAt = Date.now(); navigator.vibrate?.(8); } }, 480) };
+    press = { x, y, timer: setTimeout(() => { press = null; if (messageMenu(row, { x, y })) { pressedAt = Date.now(); navigator.vibrate?.(8); } }, 480) };
   }
   function onPressMove(e) {
     if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 10) endPress();
@@ -4357,7 +4346,8 @@
     const retryable = typeof again === 'function';
     const t = el('div', { class: `bt-toast${retryable ? ' act' : ''}`, role: retryable ? 'alert' : 'status' }, el('span', {}, String(text)),
       retryable ? el('button', { type: 'button', onclick: () => { t.remove(); again(); } }, 'Try again') : null);
-    document.body.append(t);
+    // Under the banners of calls coming in, while any shows.
+    float(t, null, { side: 'top', edge: 14, from: () => { const low = parseFloat(document.documentElement.style.getPropertyValue('--ringings-bottom')); return low ? low + 8 : 14; } });
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => t.remove(), retryable ? 8000 : 4200);
   }
@@ -4628,6 +4618,7 @@
         break;
       case 'inset':
         setInset(ev.top);
+        float.again();
         break;
       case 'card.again':                                         // it has a new name
         if (cards.delete(ev.link)) for (const a of refs.thread?.querySelectorAll('a.bt-link') || []) if (a.href === ev.link) { a.classList.remove('named'); (a.classList.contains('big') ? carded : titled)(a.parentNode); }

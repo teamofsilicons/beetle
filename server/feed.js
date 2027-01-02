@@ -205,13 +205,15 @@ function settle(hub) {
   const { hear, always } = phoneSide(hub.carbon);
   const gone = leftOf(hub);
   const now = { where: attention.place(hub.streams, gone, at), app: attention.hasApp(hub.streams, gone), phones: hear };
-  // Ring may have been told not to ring some of them.
+  // Ring may have been told not to ring some of them: those keep nobody else quiet.
   const rung = (s) => ringing.ringsOn(hub.carbon, s.install);
-  const ringer = attention.place([...hub.streams].filter((s) => !s.sink && rung(s)), gone.filter(rung), at);
+  attention.learnBeside(hub.streams, hub.beside, at);
+  const ringers = [...hub.streams].filter((s) => !s.sink && rung(s));
+  const calls = { beside: hub.beside, left: gone.filter(rung), at };
   for (const s of hub.streams) {
     if (s.sink || !s.ready || s.closed) continue;
     const how = always && attention.isHandheld(s.kind) ? 'aloud' : attention.howFor(s, now);
-    const rings = attention.ringsFor(s, ringer);
+    const rings = attention.ringsFor(s, ringers, calls);
     if (how === s.how && rings === s.rings) continue;
     s.how = how;
     s.rings = rings;
@@ -263,7 +265,7 @@ function hubOf(session) {
   const carbon = session.account.id;
   let hub = hubs.get(carbon);
   if (!hub) {
-    hub = { carbon, session, streams: new Set(), dm: false, told: null, offDm: null, offRings: null, dmEnded: false, sups: new Map(), roles: new Map(), seen: new Map(), receipts: new Map(), reacted: new Map(), typing: new Map(), used: new Map(), unsaw: new Map(), timer: null, every: null, closed: false };
+    hub = { carbon, session, streams: new Set(), dm: false, told: null, offDm: null, offRings: null, dmEnded: false, sups: new Map(), roles: new Map(), seen: new Map(), receipts: new Map(), reacted: new Map(), typing: new Map(), used: new Map(), beside: new Map(), unsaw: new Map(), timer: null, every: null, closed: false };
     hubs.set(carbon, hub);
     hub.ready = start(hub);
   }
@@ -712,7 +714,8 @@ const decode = (v) => { try { return decodeURIComponent(v); } catch { throw bad(
 export function register(on) {
   on('GET', '/api/feed', ({ session, query, req, res }) => open(session, query.tab, req, res, query.says === '1'), { raw: true });
   on('POST', '/api/feed/:tab/focus', ({ session, params, body }) => focus(session, params.tab, body.cid));
-  // { here, idle, speaks, front, items }: whether the carbon is using this page or app now (attention.js).
+  // { here, idle, speaks, front, items, rings }: whether the carbon is using this page or app now, and whether it
+  // rings when they are called (attention.js).
   on('POST', '/api/feed/:tab/here', ({ session, params, body }) => here(session, params.tab, body));
   on('POST', '/api/chats/:cid/typing', async ({ session, params, body }) => {
     const cid = decode(params.cid);
