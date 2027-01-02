@@ -353,6 +353,8 @@ function ringSignIns(hub) {
   ].filter((x) => ringable(x.session));
 }
 // Whether a page or an app is open with this sign-in now.
+// Whether Beetle is open anywhere for this account now.
+export const isOpenFor = (carbon) => [...hubs.get(carbon)?.streams || []].some((s) => !s.sink && !s.closed);
 export const isOpen = (session) => [...hubs.get(session.account.id)?.streams || []].some((s) => !s.sink && !s.closed && auth.installOf(s.session) === auth.installOf(session));
 // The carbon's phones or pages changed: each that is there has a socket at Ring.
 export function installs(carbon) { if (hubs.get(carbon)?.offRings) ringing.wake(carbon); }

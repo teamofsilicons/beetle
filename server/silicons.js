@@ -30,7 +30,7 @@ import { HttpError, bad, id, inside, notFound, now, realPhoto, run } from './uti
 export const siliconsDir = path.join(config.dataDir, 'silicons');
 fs.mkdirSync(siliconsDir, { recursive: true, mode: 0o700 });
 
-const { FULL_HANDLE, HANDLE, homeKey } = records;
+const { FULL_HANDLE, HANDLE } = records;
 // Its folder, where its record says: in its Home, or data/silicons/<handle> for one made before Homes.
 export function homeOf(handle) {
   const dir = records.spec(handle)?.dir;
@@ -42,7 +42,7 @@ export const fileOf = (handle) => path.join(homeOf(handle), `${handle}.silicon`)
 const promptOf = (handle) => path.join(homeOf(handle), 'prompts', 'beetle.md');
 export const promptFor = (spec) => beetlePrompt(spec, { ...(rights.isOrg(spec.owner) ? { org: rights.nameOfHome(spec.owner) } : {}), cli: path.join(config.binDir, 'beetle-interface'), ...(config.publicUrl ? { site: config.publicUrl } : {}) });
 export const anonMode = () => config.dev || config.standin;      // dev mode has no accounts (and the stand-ins' are nobody's), so files say `id = anon`
-const homeFor = (spec) => sandbox.agent(homeKey(spec));
+const homeFor = (spec) => sandbox.agent(spec.owner);
 
 const DEFAULT_MODELS = [
   { name: 'opus', address: 'claude/opus', provider: 'claude' },
@@ -186,7 +186,7 @@ export function draft({ handle, account, org, silicon, description, displayName,
     pfp: photo ? photo.pfp : realPhoto(silicon.pfp_url),
     ...(photo ? { pfpOwn: true, pfpFile: photo.pfpFile, pfpSynced: photo.pfpSynced !== false, pfpMade: true, seedDrawn: true } : {}),
     pfpSeed: pfpSeed || null,       // the creature it was made with, which taking a photo away brings back
-    ...(org ? { owner: org.owner, maker: org.maker, use: org.use || { who: null, teams: [], people: [] }, open: false, room: null } : { owner: account.id, ownerUuid: account.uuid }),
+    ...(org ? { owner: org.owner, maker: org.maker, use: org.use || { who: null, teams: [], people: [] }, open: false } : { owner: account.id, ownerUuid: account.uuid }),
     createdAt: now(),
     stage: 'setup',                 // setup -> deployed
     desired: 'paused',
@@ -281,7 +281,7 @@ export async function change(spec, patch) {
       if (nativeLevels.includes(prefs.effort)) {
         const address = spec.omni?.models?.length
           ? spec.omni.models.find((x) => x.name === (isi.model || spec.omni.default))?.address : isi.model;
-        const catalogNow = await catalog.models(home.omniHome(homeKey(spec)));
+        const catalogNow = await catalog.models(home.omniHome(spec.owner));
         if (!catalogNow.models.some((m) => m.address === address && m.efforts?.includes(prefs.effort))) {
           throw bad('Pin a model that supports this thinking level.');
         }
@@ -546,7 +546,7 @@ async function which(cmd) {
 // everything goes on the host.
 const APP_ID = /^[a-z0-9][a-z0-9_-]{1,29}$/;
 const sharedApp = (app) => !sandbox.isolated || HOST_APPS.includes(app);
-const homeApp = (spec, app) => path.join(sandbox.homeDirOf(homeKey(spec)), '.apps', 'bin', app);
+const homeApp = (spec, app) => path.join(sandbox.homeDirOf(spec.owner), '.apps', 'bin', app);
 
 // Makes sure each app the file names is there for the silicon: on this host, or in its Home.
 export async function installApps(spec, log = () => {}) {
@@ -565,7 +565,7 @@ export async function installApps(spec, log = () => {}) {
     // In a Home no updater is left running: Beetle updates its apps when it starts, and daily (updates.js).
     const r = shared
       ? await run('silicon-apps', ['install', app, '--yes'], { timeout: 300000 })
-      : await a.run(['silicon-apps', 'install', app, '--yes'], { cwd: sandbox.homeDirOf(homeKey(spec)), env: { SILICON_APPS_NO_DAEMON: '1' }, timeout: 300000 });
+      : await a.run(['silicon-apps', 'install', app, '--yes'], { cwd: sandbox.homeDirOf(spec.owner), env: { SILICON_APPS_NO_DAEMON: '1' }, timeout: 300000 });
     const ok = r.ok && (shared ? !!(await which(app)) : await inHome());
     results.push({ app, ok, where: shared ? 'host' : 'home', error: ok ? undefined : (r.missing ? 'Silicon Apps is not installed on this host.' : (r.stderr || r.stdout).split('\n').filter(Boolean).pop() || 'It gave no reason.') });
   }
@@ -586,7 +586,7 @@ export async function trash(spec) {
   if (a && !anonMode() && await a.exists(path.join(apps, '.ting', 'session.json')).catch(() => false)) {
     await a.run(['ting', 'logout', '--json'], { env: { SILICON_HOME: apps }, timeout: 10000 });
   }
-  if (!a || await a.exists(dir).catch(() => true)) await sandbox.trash(homeKey(spec), dir, name);
+  if (!a || await a.exists(dir).catch(() => true)) await sandbox.trash(spec.owner, dir, name);
   records.trash(spec.handle, into);
   tokenIndex = null;
   vacate(spec.handle, into);

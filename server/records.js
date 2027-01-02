@@ -19,12 +19,16 @@ import { now, readJson, readText, writeJson, writeText } from './util.js';
 // A carbon as a file name: its Home's folder and record, its chat files. c:<handle> is c_<handle>, as
 // it always was. Any other id gets a name no c:<handle> can have (x_ and a hash of it), so no two
 // carbons ever share a name: anyone may sign in, and their ids are not Beetle's to choose. An organization's Home
-// (org:acme) is o_acme, and a room of it (org:acme/<room>) o_acme.<room>: an organization's id holds no dot.
+// (org:acme) is o_acme.
+// Somebody's files in an organization go by who they are, not by a handle that may be another's later (people.js).
+let filed = () => null;
+export const filedBy = (fn) => { filed = fn; };
+const WORK = /^c:[a-z0-9_-]+\.[a-z0-9_-]{3,30}$/;
 export const safe = (carbon) => {
   const s = String(carbon);
-  const org = /^org:([a-z0-9_-]{3,30})(?:\/([a-z0-9]{1,16}))?$/.exec(s);
-  if (org) return `o_${org[1]}${org[2] ? `.${org[2]}` : ''}`;
-  if (/^c:[\w.-]{1,78}$/.test(s)) return `c_${s.slice(2)}`;
+  const org = /^org:([a-z0-9_-]{3,30})$/.exec(s);
+  if (org) return `o_${org[1]}`;
+  if (/^c:[\w.-]{1,78}$/.test(s)) return (WORK.test(s) && filed(s)) || `c_${s.slice(2)}`;
   return `x_${crypto.createHash('sha256').update(s).digest('hex').slice(0, 40)}`;
 };
 const dir = path.join(config.dataDir, 'records');
@@ -65,10 +69,6 @@ export function homes() {
   try { names = fs.readdirSync(homesDir).filter((f) => f.endsWith('.json')); } catch { /* none yet */ }
   return names.map((f) => ({ name: f.slice(0, -5), ...readJson(path.join(homesDir, f), {}) })).filter((h) => HOME.test(h.name));
 }
-
-// The key of the Home a silicon runs in: its carbon's id, org:<id> for an organization's, and org:<id>/<room> for one kept
-// apart from the organization's other silicons. Everything that needs its Home asks here, never `owner`.
-export const homeKey = (spec) => (spec.room && String(spec.owner).startsWith('org:') ? `${spec.owner}/${spec.room}` : spec.owner);
 
 // ---------- silicons ----------
 

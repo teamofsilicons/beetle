@@ -162,7 +162,7 @@ async function setLists(handle, lists, from) {
 // Every silicon made from the default base, a few Homes at a time. One that can't be read now is counted apart.
 async function each(fn) {
   const homes = new Map();
-  for (const s of silicons.all()) if (s.base === DEFAULT_BASE) homes.set(records.homeKey(s), [...(homes.get(records.homeKey(s)) || []), s]);
+  for (const s of silicons.all()) if (s.base === DEFAULT_BASE) homes.set(s.owner, [...(homes.get(s.owner) || []), s]);
   const queue = [...homes.values()];
   let unread = 0;
   const work = async () => {
@@ -208,7 +208,7 @@ export async function update(alone, { count = true } = {}) {
     const spec = silicons.load(handle);
     const { behind, relist } = await beside(spec, latest);
     if (!behind.length && !relist.length) return;
-    const agent = await sandbox.agent(records.homeKey(spec));
+    const agent = await sandbox.agent(spec.owner);
     const dna = dnaOf(spec);
     const files = {};
     const wrote = {};
@@ -255,7 +255,7 @@ export async function putBack(alone) {
     const spec = silicons.load(handle);
     const last = spec.lastApply;
     if (last?.by !== 'default' || last.id !== mark.id) return;
-    const agent = await sandbox.agent(records.homeKey(spec));
+    const agent = await sandbox.agent(spec.owner);
     for (const [rel, had] of Object.entries(last.files)) {
       const has = await silicons.readTextFile(spec, rel);
       if (has !== null && defaults.digest(has) === last.wrote[rel]) await agent.write(path.join(silicons.homeOf(handle), rel), had);

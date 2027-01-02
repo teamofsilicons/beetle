@@ -224,7 +224,7 @@ export async function change(spec, body) {
   const patch = dna ? { dna } : {};
   await silicons.change(structuredClone(spec), patch);
   if (dna) {
-    const agent = await sandbox.agent(records.homeKey(spec));
+    const agent = await sandbox.agent(spec.owner);
     const waiting = { ...spec.prompts, ...files };
     const had = new Set(Object.values(dnaOf(spec)).flat());
     for (const e of new Set(Object.values(dna).flat())) {

@@ -16,8 +16,6 @@ import * as rights from './may.js';
 import * as records from './records.js';
 import * as sup from './supervisor.js';
 
-const { homeKey } = records;
-
 // ---------- the judgement itself (no clock, no network: tested in test/blocked.test.js) ----------
 
 // When an account's used-up windows are all back, in ms: 0 when none is used up. A window whose
@@ -131,7 +129,7 @@ async function runners(spec, model) {
   const dflt = live && [].concat(st.default || []).length ? [].concat(st.default) : own[spec.omni?.default] || Object.values(own)[0] || null;
   const route = (model && (live?.[model] || own[model])) || dflt;
   if (!route?.length) return null;
-  const got = await Promise.race([omni.resolve(homes.omniHome(homeKey(spec)), route.map(String)).catch(() => null), late(4000)]);
+  const got = await Promise.race([omni.resolve(homes.omniHome(spec.owner), route.map(String)).catch(() => null), late(4000)]);
   return Array.isArray(got?.candidates) && got.candidates.length ? got.candidates.map((c) => ({ id: c.accountId, healthy: c.healthy })) : null;
 }
 
@@ -140,7 +138,7 @@ const knownOf = (spec, model) => { const k = known.get(`${spec.handle}|${model |
 export async function of(spec, model = '', { maxAge = LOOK_MS } = {}) {
   // A silicon that isn't running says so itself, and its Home's omni is not woken to be asked.
   if (!config.fakeOmni && sup.status(spec.handle).state !== 'running') return null;
-  const [home, which] = await Promise.all([accountsOf(homeKey(spec), maxAge), runners(spec, model).catch(() => null)]);
+  const [home, which] = await Promise.all([accountsOf(spec.owner, maxAge), runners(spec, model).catch(() => null)]);
   if (!home) return knownOf(spec, model);                              // the Home didn't answer: what was known stands
   let accounts = home.accounts;
   if (which) {
@@ -148,11 +146,11 @@ export async function of(spec, model = '', { maxAge = LOOK_MS } = {}) {
     if (narrowed.length) accounts = narrowed;
   }
   // A failed turn of one of its chats that didn't name its account is that account's when only one is signed in to have run it.
-  const failed = failures.get(homeKey(spec));
+  const failed = failures.get(spec.owner);
   const lone = accounts.filter((a) => a.connected).length === 1;
   accounts = accounts.map((a) => ({ ...a, failed: failed?.get(a.id) || (lone && a.connected ? failed?.get(`*${spec.handle}`) : undefined) }));
   const found = judge(accounts, { more: home.more });
-  if (found) known.set(`${spec.handle}|${model}`, { found, at: Date.now(), owner: homeKey(spec) }); else known.delete(`${spec.handle}|${model}`);
+  if (found) known.set(`${spec.handle}|${model}`, { found, at: Date.now(), owner: spec.owner }); else known.delete(`${spec.handle}|${model}`);
   return found;
 }
 
@@ -178,7 +176,7 @@ async function look(w, maxAge) {
   const wait = shown?.resets ? Date.parse(shown.resets) - Date.now() + 1500 : 0;
   if (wait > 0 && wait < 2 ** 31) { w.timer = setTimeout(() => look(w, AGAIN_MS), wait); w.timer.unref?.(); }
 }
-const lookAll = (carbon, maxAge) => { for (const w of watchers) if (homeKey(w.spec) === carbon) look(w, maxAge); };
+const lookAll = (carbon, maxAge) => { for (const w of watchers) if (w.spec.owner === carbon) look(w, maxAge); };
 // The Home is read again for its chats on screen: once, however many of them ask in the same moment.
 const again = new Map();
 function lookAgain(carbon) {
@@ -197,7 +195,7 @@ export function watch(spec, session, send) {
   const off = sup.subscribe(spec.handle, (event) => {
     if (event.type !== 'turn.end' || !event.entry) return;
     turnEnded(spec, event.entry, { chat: !!event.carbon });
-    if (event.entry.error) lookAgain(homeKey(spec));
+    if (event.entry.error) lookAgain(spec.owner);
     else if (w.said && w.said !== 'null') look(w, AGAIN_MS);
   });
   look(w, LOOK_MS);
@@ -214,11 +212,11 @@ setInterval(() => { for (const w of watchers) if (w.said && w.said !== 'null') l
 export function turnEnded(spec, entry, { chat = true } = {}) {
   const named = String(entry?.model || '').split('/');
   const account = named.length > 1 && named[0] ? named[0] : `*${spec.handle}`;
-  const marks = failures.get(homeKey(spec));
+  const marks = failures.get(spec.owner);
   if (!entry.error) { if ((entry.stopReason || 'end_turn') === 'end_turn') { marks?.delete(account); if (chat) marks?.delete(`*${spec.handle}`); } return; }
   const reason = classify(entry.error);
   if (!reason || (!chat && account.startsWith('*'))) return;
-  if (!marks) failures.set(homeKey(spec), new Map([[account, { reason, until: Date.now() + FAILED_MS[reason] }]]));
+  if (!marks) failures.set(spec.owner, new Map([[account, { reason, until: Date.now() + FAILED_MS[reason] }]]));
   else marks.set(account, { reason, until: Date.now() + FAILED_MS[reason] });
 }
 
@@ -227,7 +225,7 @@ export function changed(carbon) {
   looks.delete(carbon);
   failures.delete(carbon);
   for (const [key, k] of known) if (k.owner === carbon) known.delete(key);
-  if ([...watchers].some((w) => homeKey(w.spec) === carbon)) lookAgain(carbon);
+  if ([...watchers].some((w) => w.spec.owner === carbon)) lookAgain(carbon);
 }
 
 // The model picked for a chat's next message.

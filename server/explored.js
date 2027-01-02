@@ -5,7 +5,6 @@ import * as custom from './custom.js';
 import * as home from './home.js';
 import * as phone from './phone.js';
 import * as rail from './rail.js';
-import { homeKey } from './records.js';
 import * as silicons from './silicons.js';
 
 const KINDS = { android: 'Android', ios: 'an iPhone or iPad', macos: 'a Mac', windows: 'a Windows PC' };
@@ -36,7 +35,7 @@ export async function of(spec, origin, me = spec.owner) {
     say('groups', chats.some((c) => c.kind === 'group') && count(chats.filter((c) => c.kind === 'group').length, 'group'));
   });
   await part(async () => {
-    const { connected } = await home.view(homeKey(spec));
+    const { connected } = await home.view(spec.owner);
     const names = (from) => [...new Set(connected.filter((a) => ['claude', 'codex', 'agy'].includes(a.provider) === from).map((a) => a.providerName))];
     say('accounts', list(names(true)));
     say('more-accounts', list(names(false)));

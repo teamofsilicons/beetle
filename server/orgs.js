@@ -96,11 +96,32 @@ export async function askOpen(route) {
   throw new HttpError(r.status, r.error?.code || 'organizations_error', r.error?.message || 'Silicon Organizations refused that.', r.error?.hint);
 }
 
+// ---------- a person's organizations ----------
+
+const asInvite = (i) => ({ id: i.id, org_id: i.org_id, org_name: i.org_name || i.org_id, logo_url: i.logo_url || looked(i.org_id)?.logo_url || null, handle: i.handle, teams: i.teams || [], by: { name: i.invited_by?.display_name || i.by?.name || null }, ends_at: i.expires_at ? new Date(Number(i.expires_at) * 1000).toISOString() : null, url: `${config.publicUrl}/#/org/invite/${i.id}`, accept_url: i.acceptance_url || null });
+const mineKept = new Map();                // uuid -> { at, value }
+// The organizations an individual account is in, and the invitations that wait for it: { orgs, invites }. Asked at most once in ten seconds.
+export async function mine(session, { now: again = false } = {}) {
+  const had = mineKept.get(session.account.uuid);
+  if (had && !again && Date.now() - had.at < RECENT) return had.value;
+  const d = await ask(session, 'GET', '/me');
+  const value = {
+    orgs: (d?.organizations || []).map((o) => ({ org_id: o.org_id, name: o.name, logo_url: o.logo_url || null, work_account: o.work_account ? { id: o.work_account.id, uuid: o.work_account.uuid } : null, role: o.owner ? 'owner' : o.admin ? 'admin' : 'member' })),
+    invites: (d?.invites || []).map(asInvite),
+  };
+  if (mineKept.size > 2000) mineKept.clear();
+  mineKept.set(session.account.uuid, { at: Date.now(), value });
+  return value;
+}
+export const mineChanged = (uuid) => mineKept.delete(uuid);
+export const invite = async (session, which) => { const d = await ask(session, 'GET', `/invites/${encodeURIComponent(which)}`); return { ...asInvite(d), status: d.status, can_accept: d.can_accept }; };
+function looked(org) { return copies().looks[org] || null; }
+
 // ---------- the copy ----------
 
 const personOf = (m) => ({
   uuid: m.uuid, id: m.id, kind: m.kind || 'carbon', name: m.display_name || m.id, pfp: realPhoto(m.pfp_url), owner: !!m.owner,
-  admin: !!(m.owner || m.admin || m.effective_admin), manage_admins: !!(m.owner || (m.manage_admins && (m.admin || m.effective_admin))), joined_at: m.joined_at || null,
+  admin: !!(m.owner || m.admin || m.effective_admin), manage_admins: !!(m.owner || (m.manage_admins && (m.admin || m.effective_admin))), joined_at: m.joined_at ? new Date(Number(m.joined_at) * 1000).toISOString() : null,
 });
 const teamOf = (t) => ({ id: t.id, name: t.name, description: t.description || '', members: t.members || [], admins: t.admins || [], admin_team: !!t.admin_team });
 
@@ -128,8 +149,10 @@ function take(session, view) {
   // Somebody who sees part says for sure only what they are themself: a team they left isn't theirs any more.
   if (!all) for (const t of Object.values(look.teams)) if (!mine.some((x) => x.id === t.id) && t.members.includes(me)) t.members = t.members.filter((u) => u !== me);
   const had = c.standings[me];
+  const id = people[me]?.id || session.account.id;
+  if (id !== session.account.id) { session.account = { ...session.account, id }; say({ org: org.org_id, change: 'id', uuid: me, id }); }      // they were given another handle
   const standing = {
-    uuid: me, id: people[me]?.id || session.account.id, org_id: org.org_id, owner: !!cap.owner, admin: !!cap.admin, manage_admins: !!cap.manage_admins,
+    uuid: me, id, org_id: org.org_id, owner: !!cap.owner, admin: !!cap.admin, manage_admins: !!cap.manage_admins,
     teams: mine.map((t) => t.id), team_admin: cap.team_admins || [], team_members: !!cap.team_members, team_structure: !!cap.team_structure, team_admins_manage: !!cap.team_admins_manage,
     at: Date.now(), state: auth.hasApp(session, APP) ? 'ok' : 'sign_in',
   };
@@ -228,6 +251,8 @@ export function changed(org, change, { by } = {}) {
   for (const s of Object.values(copies().standings)) if (s.org_id === org && s.at > Date.now() - FRESH) s.at = Date.now() - FRESH;
   say({ org, change, by });
 }
+// Somebody has another handle from now on: their sign-ins, and what goes by their id, follow.
+export const idChanged = (org, uuid, id) => say({ org, change: 'id', uuid, id });
 // A person who is out: nothing of them is gone by any more.
 export function forget(uuid) {
   const s = copies().standings[uuid];

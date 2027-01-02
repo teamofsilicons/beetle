@@ -366,7 +366,7 @@ const appHome = (s) => path.join(s.stateDir || path.join(silicons.homeOf(s.handl
 // Its Home's agent, which runs the silicon's apps' commands (Ting, Ring, Silicon Accounts) as the
 // Home, inside it: the apps' sign-ins are in the silicon's folder, and the runtime they point Ting
 // at listens only inside the Home.
-const ownerOf_ = (s) => s.owner || records.homeKey(silicons.load(s.handle));
+const ownerOf_ = (s) => s.owner || silicons.load(s.handle).owner;
 const homeAgent = (s) => sandbox.agent(ownerOf_(s));
 const hookUrl = (h) => String(h.url || h.destination || h.local_url || '');
 const localHook = (h) => /^http:\/\/127\.0\.0\.1:\d+\/ting$/.test(hookUrl(h));
@@ -458,7 +458,7 @@ export function start(handle) {
   clearTimeout(s.timer);
   s.timer = null;
   s.fake = config.fakeOmni;
-  s.owner = records.homeKey(spec);
+  s.owner = spec.owner;
   // It runs in its carbon's Home, on the Home's omni, where their accounts are. The Home's agent has
   // to be up first, and with real models its omni daemon too, or the runtime would start one of its
   // own. Start comes back here once they are.
@@ -526,7 +526,7 @@ export function start(handle) {
   // than Beetle reads is stopped, as a crash.
   const tooMuch = (why) => {
     log(s, 'error', `${spec.id} was stopped: ${why}.`);
-    sandbox.stopRunner(records.homeKey(spec), handle, child);
+    sandbox.stopRunner(spec.owner, handle, child);
   };
   eachLine(child.stdout, (line) => {
     let e;
@@ -909,7 +909,7 @@ async function prepare() {
   // Silicons made before Homes kept their own omni folder. The first one of each carbon that has
   // accounts in it becomes their Home's, so nobody connects again.
   const byOwner = new Map();
-  for (const spec of silicons.all()) byOwner.set(records.homeKey(spec), [...(byOwner.get(records.homeKey(spec)) || []), path.join(silicons.homeOf(spec.handle), '.omni')]);
+  for (const spec of silicons.all()) byOwner.set(spec.owner, [...(byOwner.get(spec.owner) || []), path.join(silicons.homeOf(spec.handle), '.omni')]);
   for (const [owner, folders] of byOwner) {
     try { if (await homes.adopt(owner, folders)) console.log(`[beetle] ${owner}'s Home took over the accounts of one of their silicons.`); } catch (e) { console.error('[beetle] Could not move accounts into a Home:', e.message); }
   }
@@ -923,8 +923,8 @@ async function prepare() {
       // Done once, unless its folder was handed back to Beetle since (beetle-home release-all).
       if (spec.walled && !(legacy && ownedByBeetle(dir))) continue;
       try {
-        await sandbox.ensureHome(records.homeKey(spec));
-        if (legacy) await sandbox.adopt(records.homeKey(spec), dir);
+        await sandbox.ensureHome(spec.owner);
+        if (legacy) await sandbox.adopt(spec.owner, dir);
         const cur = silicons.load(spec.handle);
         cur.walled = true;
         silicons.save(cur);

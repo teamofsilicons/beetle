@@ -1,6 +1,6 @@
 # Organizations in Beetle
 
-The plan for organizations, and the contract every app builds against. Written 2 January 2027; nothing of it is built yet.
+The plan for organizations, and the contract every app builds against. Written 2 January 2027, and kept in step with the server as it is built.
 Names in the examples are made up: the organization `acme`, its people `c:alex.acme` and `c:bea.acme`, its silicon `si:pebble.acme`.
 
 1. [In short](#1-in-short)
@@ -17,7 +17,7 @@ Names in the examples are made up: the organization `acme`, its people `c:alex.a
 12. [Needed from outside Beetle](#12-needed-from-outside-beetle)
 13. [Who builds what](#13-who-builds-what)
 14. [Risks and tests](#14-risks-and-tests)
-15. [To be decided, and to be checked](#15-to-be-decided-and-to-be-checked)
+15. [Decided, and to be checked](#15-decided-and-to-be-checked)
 
 ## 1. In short
 
@@ -55,7 +55,7 @@ To single people or to teams, in Settings → Home and usage.
 | Right | What it opens |
 | --- | --- |
 | `home` See the Home | Its model accounts by name, its silicons and its models. No limits or usage |
-| `usage` See usage | Limits, how much is used, and by which silicon |
+| `usage` See usage | Limits, and how much is used |
 | `configure` Change the Home | Connect and remove model accounts, choose models. Includes the two above |
 | `make` Make silicons | Make silicons, and manage those one made |
 
@@ -398,10 +398,8 @@ With more than one account on the device, a notification says which it is for: t
 
 | What | Why not now |
 | --- | --- |
-| "Keep apart": a silicon whose files no other silicon can reach | Section 11. The ground for it is laid now |
 | Moving or copying an individual's silicon to an organization | The id and the custodian change, so it is a new silicon. Copying needs care with its memory |
 | Limits on usage for a person, team or silicon | Needs usage by person, which the models' accounts don't tell |
-| Several Homes for one organization | Comes with "keep apart" |
 | Notices by email to admins | The log is there first |
 | App access, publishing rights and admin teams inside Beetle | Silicon Organizations has pages for them. Beetle links there |
 | Silicons as admins of an organization | Not asked for, and risky |
@@ -419,6 +417,7 @@ With more than one account on the device, a notification says which it is for: t
 | Join links that make admins | A link can be passed on |
 | Changing an organization's id | Silicon Organizations doesn't |
 | Roles one can define oneself | Four rights and teams cover what was asked |
+| Walls between the silicons of one Home, or several Homes for one organization | Decided: they share one Home and one file system (section 11) |
 
 ## 6. How it is built
 
@@ -465,7 +464,7 @@ Every one that compares `spec.owner` or `guests`, or takes `session.account.id` 
 | `silicons.js` | `owned`, `reachable`, `mine`, `shared`, `roleOf`, `isGuest` ask `may.js`; `view` adds `can`, `org`, `maker`; making, adopting, login |
 | `index.js` | All of `/api/home…` with `may.keyOf` and a right; making, adopting, changing, deploying, acting, removing, files; `/api/me` |
 | `making.js`, `minds.js`, `default-dna.js`, `catalog.js`, `home-chat.js` | The Home's key in place of the owner |
-| `supervisor.js`, `sandbox.js`, `home.js`, `omni.js`, `live.js`, `updates.js` | `homeKey(spec)`; who hears of a state: `audience(spec)` |
+| `supervisor.js`, `sandbox.js`, `home.js`, `omni.js`, `live.js`, `updates.js` | The Home's key in place of the owner; who hears of a state: `audience(spec)` |
 | `chats.js`, `routes-chat.js`, `routes-calls.js`, `interface-routes.js`, `interface-shot.js`, `interface-whose.js`, `logbook.js` | `need(session, 'use' \| 'manage' \| 'log', handle)` |
 | `compose.js` | What a silicon is told: "You belong to Acme. These people look after you" in place of "your custodian"; phone off until asked |
 | `blocked.js` | Who is told to fix it: those with `configure`. Others read "Acme's admins were told" |
@@ -499,7 +498,7 @@ All in files, as now.
 
 | File | Shape | Notes |
 | --- | --- | --- |
-| `records/silicons/<handle>/spec.json` | adds `owner:"org:acme"`, `maker:{uuid,id,name}`, `use:{who:null\|"everyone"\|"chosen", teams:[id], people:[uuid]}`, `open:false`, `room:null` | Goes with the silicon when it is removed |
+| `records/silicons/<handle>/spec.json` | adds `owner:"org:acme"`, `maker:{uuid,id,name}`, `use:{who:null\|"everyone"\|"chosen", teams:[id], people:[uuid]}`, `open:false` | Goes with the silicon when it is removed |
 | `records/homes/o_acme.json` | as an individual's | |
 | `orgs/<org_id>.json` | `{v:1, org_id, use:"everyone"\|"chosen", guests:"admins"\|"managers"\|"everyone", rights:{home:{teams,people},usage:{…},configure:{…},make:{teams,people,by:{"<uuid or team>":"<admin's uuid>"}}}, made_at, by}` | Written when something differs from the start values. People by uuid, teams by id |
 | `org-links.json` | `{links:[{id,token,org,by:{uuid,id,name},teams:[],ask,max,used,ends_at,off,made_at,joined:[{uuid,at}]}], asked:[{id,link,who,handle,note,at}]}` | Secret. Links ended over 30 days ago are dropped |
@@ -785,22 +784,15 @@ When a **silicon is taken back**: it leaves their list on all devices within a s
 
 ## 11. What silicons of one Home share
 
-Silicons of one Home work side by side and can see each other's files, as the site says already. For one person that is useful. In an organization it means: **who can use a silicon decides who talks to it. It doesn't keep what it knows from the other silicons of the Home.**
+The silicons of one Home share one file system, and can see each other's files. That is how a Home is meant, for one person and for an organization. In an organization it means: **who can use a silicon decides who talks to it. It doesn't keep what it knows from the other silicons of the Home.**
 
-**In this release** the app says so where it matters, to owners, admins, and who makes silicons, in Settings → Silicons, Home and usage, and "Who can use it":
+The app says so in plain words, where somebody decides something by it:
 
-> Acme's silicons share one Home and can read each other's files. Don't give a silicon something that people who use another one mustn't learn.
-
-And the first time a silicon is set to "Only who I choose", once, with **OK**:
-
-> Only these people can talk to Pebble. Other silicons of Acme could still read its files.
-
-**After this release: rooms.** "Keep apart" in a silicon's settings puts it in a room of its own: its own Linux user, folder, network, agent and omni, made the way a Home is made. Silicons in different rooms can't reach each other's files. What a room needs: its own sign-in of each model account (a subscription can be signed in several times), and about 30 MB of memory at rest (measured on a Mac). Usage is shown together for the whole Home.
-
-So that rooms need no moving of data later, this release already:
-
-- asks for the Home of a silicon through `homeKey(spec)` everywhere, never through its owner;
-- keeps `room:null` in each organization silicon's record. A room's key is `org:acme/<room>`, its folder `o_acme.<room>`. An organization id has no dot, so the names can't meet.
+| Where | Words |
+| --- | --- |
+| Where the Home is set up (4.3, step 1) and in Settings → Home and usage | "Acme's silicons share one Home and can read each other's files." |
+| Where a silicon is made (4.14, and step 2 of 4.3) | The same, and "Don't give a silicon something that people who use another one mustn't learn." |
+| Where somebody limits who can use one: under "Only who I choose", for as long as it is chosen | "Only these people can talk to Pebble. Other silicons of Acme could still read its files." |
 
 ## 12. Needed from outside Beetle
 
@@ -868,24 +860,25 @@ Nobody changes another's files. Somebody who needs the contract changed says so 
 | A rename or a handle given to somebody new | Files by uuid | Rename, then a new person with the old handle: sees nothing old |
 | Dotted names in units, folders, the root helper | One pattern; the helper checks it itself | Helper's tests with good and bad names; a run on a Linux machine with systemd before the release |
 | An organization blocks one of Beetle's apps | Its own page | The stand-in refuses at sign-in and at renewal |
-| The whole team in one Home: memory | `deploy/beetle-home` gets limits of their own for organizations' Homes, `ORG_HOME_MEMORY_MAX` and `ORG_HOME_CPU`. Without them: as any Home | Ten silicons at work in one Home on the Linux machine |
+| The whole team in one Home: memory | Organizations' Homes have limits of their own, `BEETLE_ORG_HOME_MEMORY` (2G) and `BEETLE_ORG_HOME_CPU` (150%), handed to `deploy/beetle-home` | Ten silicons at work in one Home on the Linux machine |
 | Older apps | `member:false`, roles they know | The last released app of each system against the new server |
 | Idle requests grow with accounts | One stream; nothing is asked on a timer | `test/idle.test.js` with five accounts has the same limits as with one |
 | Going back | Section 7 | The last release started on data written by the new one |
 
 Files: `test/standins/organizations.js`; `test/may.test.js`, `orgs.test.js`, `org-links.test.js`, `org-activity.test.js`, `device-accounts.test.js`, `notify.test.js`, `door.test.js`, `names.test.js`, `org-way-back.test.js`.
 
-## 15. To be decided, and to be checked
+## 15. Decided, and to be checked
 
-**To be decided by the product manager**, with what this plan assumes:
+**Decided**
 
-| Question | Assumed |
+| Question | Answer |
 | --- | --- |
-| Is "keep apart" part of this release? | No. The ground is laid and the app says plainly what is shared |
-| May somebody without the role make silicons in the name of the admin who gave them the right? | Yes, said on the page and in the log. Otherwise every one is a request |
+| Walls between the silicons of an organization | None. They share one Home and one file system, and the app says so (section 11) |
+| May somebody without the role make silicons in the name of the admin who gave them the right? | Yes. The page shows whose name it is, and it is in the log. When that admin can't be asked, it becomes a request |
 | Does an organization's silicon turn away people who weren't let in? | Yes. "Anyone can write to it" opens it |
 | How long is activity kept? | 90 days; changes 12 months |
-| Who opens a silicon's work log? | Who manages it. Each opening is logged, and the joining page says so |
+| A memory limit of its own for organizations' Homes | Yes, a setting: `BEETLE_ORG_HOME_MEMORY` and `BEETLE_ORG_HOME_CPU` |
+| Who opens a silicon's work log? | Who manages it. Each opening is in the log, and the joining page says so |
 | May members invite others to the organization? | No, as at Silicon Organizations. They can be given a link by an admin |
 
 **To be checked in phase 2**

@@ -88,7 +88,8 @@ export const config = {
   sandboxPython: env.BEETLE_SANDBOX_PYTHON || '/usr/bin/python3',
 
   // What the Home of an organization may use, where Homes are walled off: a whole team works in it, so it may use more than
-  // one person's. Handed to the helper, which never gives more than the server's own file allows (deploy/beetle-home).
+  // one person's. The helper holds it to the ceilings in the server's own file, HOME_MEMORY_CEILING and HOME_CPU_CEILING
+  // in /etc/beetle/home.conf, which without a word of root's are what every Home gets (deploy/beetle-home).
   orgHome: { memory: env.BEETLE_ORG_HOME_MEMORY || '2G', cpu: env.BEETLE_ORG_HOME_CPU || '150%' },
 
   // Carbons allowed to use this host, e.g. "c:ana,c:bo". Empty: the first carbon to sign in

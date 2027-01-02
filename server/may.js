@@ -15,7 +15,7 @@ import { HttpError } from './util.js';
 // ---------- whose ----------
 
 export const isOrg = (key) => String(key || '').startsWith('org:');
-export const orgIn = (key) => (isOrg(key) ? String(key).slice(4).split('/')[0] : null);
+export const orgIn = (key) => (isOrg(key) ? String(key).slice(4) : null);
 // The Home this account works in.
 export const keyOf = (session) => keyFor(session.account.id);
 export const keyFor = (id) => { const org = orgs.orgOf(id); return org ? `org:${org}` : id; };

@@ -20,6 +20,10 @@ import * as homeRouting from './home-routing.js';
 import * as minds from './minds.js';
 import * as may from './may.js';
 import * as orgs from './orgs.js';
+import * as people from './people.js';
+import * as deviceAccounts from './device-accounts.js';
+import registerOrgs from './routes-orgs.js';
+import * as activity from './org-activity.js';
 import { mindOptions } from './model-options.js';
 import * as blocked from './blocked.js';
 import registerChat from './routes-chat.js';
@@ -65,14 +69,14 @@ if (config.open && !config.isolate && !config.dev && !config.standin) {
 
 // ---------- account ----------
 
-on('GET', '/api/me', async ({ req }) => {
-  const s = auth.sessionOf(req);
+on('GET', '/api/me', async ({ session: s }) => {
   return {
     // With the carbon's photo (and name) from Silicon DM when the sign-in did not carry them.
     account: s ? await social.withPhoto(s) : null,
     mode: s?.mode || null,
     // A member has a Home here and makes silicons; a guest talks to the ones they were invited to.
-    member: s ? auth.isMember(s.account) : false,
+    // To an app from before organizations a work account is a guest: it has no pages for what an organization's has.
+    member: s ? auth.isMember(s.account) && !(s.old && orgs.isWork(s)) : false,
     owner: s ? auth.isOwner(s.account) : false,            // runs this Beetle: also what new silicons start with (default-dna.js)
     host: {
       dev: config.dev, fakeOmni: config.fakeOmni, interface: !!config.interfaceId, owners: s ? (config.owners.length ? config.owners : auth.host().owners) : [],      // not for someone who hasn't signed in
@@ -80,8 +84,15 @@ on('GET', '/api/me', async ({ req }) => {
     },
     // The app this host hands out, and whether their phone has it yet.
     download: s ? downloadApp(s.account.id) : null,
+    ...(s && !s.old ? deviceAccounts.aboutMe(s) : {}),                // where they work, and what they may do there
   };
 }, { open: true });
+// How somebody new uses Beetle (people.js): as an individual, or in an organization. The other can be had as well, later.
+on('POST', '/api/me/start', ({ session, body }) => {
+  if (!['individual', 'organization'].includes(body.as)) throw bad('Say how you use Beetle: individual or organization.');
+  people.choose(session.account, body.as);
+  return { account: session.account, ...deviceAccounts.aboutMe(session) };
+});
 
 // Beetle's apps (versions.js): the Android, Mac and Windows ones are files here (web/android/Beetle.apk
 // and so on), the iPhone and iPad one a link (BEETLE_IOS_URL). One page, /get, gives a device its own;
@@ -96,7 +107,7 @@ on('GET', '/api/apps', ({ session }) => versions.appsFor(session.account.id));
 
 // `back`: signing in again from somewhere in Beetle comes back there.
 on('GET', '/auth/start', ({ res, origin, query }) => {
-  res.writeHead(302, { Location: auth.interfaceStart(origin, null, query.back) });
+  res.writeHead(302, { Location: auth.interfaceStart(origin, null, query.back, { add: query.add === '1', want: String(query.want || '') }) });
   res.end();
 }, { open: true, raw: true });
 on('GET', '/auth/callback', async ({ req, res, query, secure }) => {
@@ -121,14 +132,13 @@ on('GET', '/auth/app', ({ res, origin, query }) => {
   res.writeHead(302, { Location: to, 'Cache-Control': 'no-store' });
   res.end();
 }, { open: true, raw: true });
-on('POST', '/api/auth/app/redeem', ({ body }) => auth.appRedeem(body), { open: true });
+on('POST', '/api/auth/app/redeem', ({ body, req }) => auth.appRedeem(body, req), { open: true });
 on('POST', '/api/auth/manage/start', ({ session }) => auth.manageStart(session));
 on('POST', '/api/auth/manage/poll', ({ session, body }) => auth.managePoll(session, String(body.handle || '')));
-on('POST', '/api/auth/logout', ({ req, res, session }) => {
-  if (session?.sid) homeChat.closeAll(session.sid).catch(() => {});
-  auth.logout(req, res);
-  return { ok: true };
-}, { open: true });
+on('POST', '/api/auth/logout', ({ req, res, session, body, secure }) => {
+  for (const s of body.all === true ? auth.beside(req) : [session]) if (s?.sid) homeChat.closeAll(s.sid).catch(() => {});
+  return auth.logout(req, res, { all: body.all === true, secure });
+}, { open: true, device: true });
 
 // ---------- the carbon's Home: where their silicons run and their model accounts live ----------
 
@@ -207,7 +217,7 @@ if (config.fakeOmni) on('POST', '/api/dev/home/accounts/:id', ({ session, params
 on('GET', '/api/silicons/:h/models/now', ({ params, session }) => {
   const spec = silicons.owned(session, params.h);
   const stateDir = path.join(silicons.homeOf(spec.handle), '.silicon', (silicons.anonMode() ? 'anon' : spec.id).replace(/[^\w.-]/g, '_'));
-  return catalog.minds(spec, { omniHome: home.omniHome(may.homeKey(spec)), stateDir, file: silicons.fileOf(spec.handle) });
+  return catalog.minds(spec, { omniHome: home.omniHome(spec.owner), stateDir, file: silicons.fileOf(spec.handle) });
 });
 
 on('GET', '/api/host', async () => {
@@ -240,7 +250,7 @@ async function prepare(spec, session) {
   await silicons.applyBase(spec);
   await minds.applySetup(spec);
   if (spec.modelList) {
-    spec.omni.models = await silicons.defaultModels(may.homeKey(spec));
+    spec.omni.models = await silicons.defaultModels(spec.owner);
     spec.omni.default = spec.omni.models[0]?.name || '';
   }
   silicons.save(spec);
@@ -266,6 +276,12 @@ async function withDeployment(handle, run) {
   if (deploying.has(handle)) throw new HttpError(409, 'busy', 'It is already being deployed.');
   deploying.add(handle);
   try { return await run(); } finally { deploying.delete(handle); }
+}
+
+// A line in the log of the organization somebody works in (org-activity.js). Nothing for an individual.
+function orgLog(session, what, did, about) {
+  const org = orgs.orgOf(session.account.id);
+  if (org) activity.log(org, session.account, what, `${session.account.display_name || session.account.id} ${did}`, about);
 }
 
 async function requireHome(session) {
@@ -343,6 +359,8 @@ on('POST', '/api/silicons', siliconRequests.making(async ({ body, session, origi
     const spec = silicons.draft({ handle, account: session.account, org: may.isOrg(key) ? { owner: key, maker: makerOf(session, as), use } : null, silicon, description: String(body.description || '').slice(0, 400), displayName, pfpSeed, photo: { ...photo, pfpSynced }, setup });
     silicons.storeKey(handle, stk);
     setFace(handle);
+    people.choose(session.account, 'individual');         // who makes one of their own uses Beetle as an individual
+    orgLog(session, 'silicon.made', `made ${displayName}${as ? ` in ${as.name}’s name` : ''}.`, { silicon: handle, ...(as ? { person: as.uuid } : {}) });
     // It exists from here on. Should writing its files fail, its next deploy writes them.
     try { return await prepare(spec, session); } catch (e) {
       console.error(`si:${handle}: its files were not written yet (${e.message}).`);
@@ -352,7 +370,8 @@ on('POST', '/api/silicons', siliconRequests.making(async ({ body, session, origi
 }), { member: true });
 
 // Reuse the account the custodian reviewed. A silicon already here keeps its whole record and Home.
-on('POST', '/api/silicons/adopt', async ({ body, session }) => {
+on('POST', '/api/silicons/adopt', (ctx) => adopt(ctx), { member: true });
+async function adopt({ body, session }) {
   const handle = handleFor(session, body.handle);
   if (!handle) throw bad('Which silicon? Give its id, like si:scout.');
   if (may.isOrg(may.keyOf(session))) { await may.fresh(session); may.need(session, 'bring'); }
@@ -377,9 +396,10 @@ on('POST', '/api/silicons/adopt', async ({ body, session }) => {
     if (!local) startClean(handle);
     const spec = local ? readAgain(session, local) : silicons.draft({ handle, account: session.account, org: may.isOrg(may.keyOf(session)) ? { owner: may.keyOf(session), maker: makerOf(session) } : null, silicon });
     if (!saved) silicons.storeKey(handle, stk);
+    if (!local) orgLog(session, 'silicon.brought', `brought ${spec.displayName || sid} to Beetle.`, { silicon: handle });
     return local ? withStatus(spec, session) : prepare(spec, session);
   });
-}, { member: true });
+}
 on('GET', '/api/accounts/silicons', async ({ session }) => {
   if (may.isOrg(may.keyOf(session))) may.need(session, 'bring');
   const list = await accounts.listSilicons(session);
@@ -618,7 +638,7 @@ on('POST', '/api/silicons/:h/deploy', siliconRequests.deploying(({ params, sessi
   const say = (step, detail) => sup.notify(spec.handle, { type: 'deploy', step, detail });
   return withDeployment(spec.handle, async () => {
     // What its Home can run may have changed since it was made: a new account, or one removed.
-    const models = spec.modelList ? await silicons.defaultModels(may.homeKey(spec)).catch(() => null) : null;
+    const models = spec.modelList ? await silicons.defaultModels(spec.owner).catch(() => null) : null;
     if (models?.length) { spec.omni.models = models; if (!models.some((m) => m.name === spec.omni.default)) spec.omni.default = models[0].name; }
     say('files', 'Writing its files');
     const made = await silicons.materialize(spec, { serverUrl: interfaceUrl() });
@@ -775,6 +795,9 @@ actions.routes(on, iface);        // and what they do with its calendar, contact
 computer.routes(on, iface);       // and their Macs and PCs (computer.js): terminals, commands, files, the screen
 siliconRequests.routes(on, iface);  // new silicons it asks a carbon for, which only that carbon makes (silicon-requests.js)
 
+deviceAccounts.routes(on);        // several accounts on one device (device-accounts.js)
+registerOrgs(on, { bring: (session, p) => adopt({ session, body: { handle: p.id, confirm: p.id, uuid: p.uuid, rotate: true } }) });      // organizations (routes-orgs.js)
+
 // ---------- http ----------
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.md': 'text/markdown; charset=utf-8', '.wasm': 'application/wasm', '.vec': 'application/octet-stream', '.apk': 'application/vnd.android.package-archive', '.dmg': 'application/x-apple-diskimage', '.zip': 'application/zip', '.exe': 'application/vnd.microsoft.portable-executable', '.msi': 'application/x-msi', '.msix': 'application/msix', '.msixbundle': 'application/msixbundle' };
@@ -814,7 +837,8 @@ function serveStatic(req, res, pathname) {
   // The download page is its own small page (web/get); every other address without a file is the app.
   if (rel === '/get' || rel === '/get/') rel = '/get/index.html';
   else if (rel === '/open' || rel === '/open/') rel = '/open/index.html';      // the viewer, a page of its own (web/open)
-  else if (rel === '/' || !path.extname(rel)) rel = '/index.html';
+  // An account's own page address, /@alex.acme/: the app, which opens in that account.
+  else if (rel === '/' || /^\/@[\w.-]{1,78}(\/|$)/.test(rel) || !path.extname(rel)) rel = '/index.html';
   const file = path.join(config.webDir, rel);
   const st = file.startsWith(config.webDir + path.sep) ? isFile(file) : null;
   if (!st) {
@@ -914,8 +938,13 @@ async function handle(req, res) {
       throw new HttpError(403, 'origin_not_allowed', 'That request did not come from Beetle.');
     }
     if (route.opts.silicon && req.headers.origin) throw new HttpError(403, 'origin_not_allowed', 'The interface app is not for browsers.');
-    const session = route.opts.open ? auth.sessionOf(req) : auth.requireCarbon(req);
+    // What is about the device and not about one account (`device`) works for whoever is signed in on it.
+    const session = route.opts.device ? auth.sessionOf(req) || auth.beside(req)[0] || null : route.opts.open ? auth.sessionOf(req) : auth.requireCarbon(req);
+    // Named and not signed in here: said, and never answered as somebody else, or as nobody.
+    if (!session && route.opts.open && !route.opts.device && !route.opts.silicon && /^\/api\/(?!auth\/)/.test(url.pathname) && auth.namesAccount(req)) throw auth.whyNone(req);
     if (session && !route.opts.silicon) {
+      people.meet(session.account);
+      auth.touch(session, req);
       session.old = !knowsOrgs(req, url);
       // What they are in their organization is known before anything of it is answered (orgs.js). Signing out needs none of it.
       if (!url.pathname.startsWith('/api/auth/') && url.pathname.startsWith('/api/')) await orgs.ready(session);
@@ -926,7 +955,7 @@ async function handle(req, res) {
     const ctx = { req, res, params, query: Object.fromEntries(url.searchParams), body, session, secure, origin };
     const result = await route.handler(ctx);
     if (route.opts.raw) return undefined;
-    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    res.writeHead(res.statusCode, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });      // 200, unless the route said otherwise
     return res.end(JSON.stringify(result ?? { ok: true }));
   } catch (e) {
     const status = e instanceof HttpError ? e.status : 500;
@@ -958,6 +987,7 @@ server.listen(config.port, config.bind, () => {
   if (!config.interpreter) console.log('[beetle] Silicon is not installed here yet: silicon-apps install silicon --yes');
   linkInterfaceApp();
   sup.boot(() => updates.beforeStart(withDeployment)).then(() => { updates.start(); return home.warm(); }).catch((e) => console.error('[beetle] Could not start the silicons or warm Homes:', e));
+  people.begin();                 // everybody who is here already is written down
   phone.boot();                   // pushes to the carbons' phones, for what comes while no page is open
 });
 

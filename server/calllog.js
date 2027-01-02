@@ -56,6 +56,8 @@ function keepSeen(carbon) {
   for (const id of seen) { if (seen.size <= KEPT) break; seen.delete(id); }
   writeJson(fileOf(carbon), { since: new Date(since).toISOString(), seen: [...seen] });
 }
+// How many missed calls of a chat weren't seen yet, as its list was last made (into).
+export const missedIn = (carbon, key) => logs.get(carbon)?.missed.get(key)?.length || 0;
 // The carbon has the chat `key` in front of them: its missed calls are no news any more. True when some were.
 export function saw(carbon, key) {
   const missed = (key && logs.get(carbon)?.missed.get(key)) || [];

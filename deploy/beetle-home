@@ -15,10 +15,14 @@ Usage, as Beetle's user, through `sudo -n`:
   beetle-home setup                        network table and the Homes' parent slice (at boot)
   beetle-home ensure USER HOME [MEMORY CPU]
                                            the user, /var/lib/beetle/homes/HOME, its slice and network. An
-                                           organization's Home (o_…) may be given limits of its own, like 2G 150%
+                                           organization's Home (o_…) may be given limits of its own, like 2G 150%,
+                                           held to root's ceilings below
   beetle-home run USER HOME KIND NAME [--cwd DIR] [-e NAME=VALUE]... -- ARGV...
                                            KIND: agent (NAME is "agent") or silicon (NAME is its handle)
   beetle-home stop USER HOME KIND NAME     stops that unit
+  beetle-home limit USER HOME MEMORY CPU   what that Home may use: a size in megabytes (512M) and a share of one
+                                           core (50%), or "usual" for what `ensure` gave it; never more than root's
+                                           ceilings below
   beetle-home reset                        stops every Home unit (Beetle starting)
   beetle-home adopt USER HOME DIR          hands DATA/silicons/<handle>, a folder from before Homes, to USER
   beetle-home trash USER HOME DIR NAME     moves one of USER's silicon folders to DATA/trash/NAME
@@ -56,6 +60,9 @@ DEFAULTS = {
     "HOME_MEMORY_MAX": "1280M",
     "HOME_CPU": "100%",
     "HOME_TASKS": "768",
+    # The most one Home can be given by `limit`. Empty: HOME_MEMORY_MAX and HOME_CPU, so it can only be given less.
+    "HOME_MEMORY_CEILING": "",
+    "HOME_CPU_CEILING": "",
     # Connections each Home may have open through the host at once. The host's connection tracking
     # table is shared: without this, one Home could fill it and cut everyone off, Beetle's visitors too.
     "HOME_CONNECTIONS": "2048",
@@ -99,6 +106,10 @@ def conf():
     for k in ("HOMES_MEMORY_MAX", "HOMES_CPU", "HOMES_TASKS", "HOME_MEMORY_HIGH", "HOME_MEMORY_MAX", "HOME_CPU", "HOME_TASKS"):
         if not SIZE_RE.match(c[k]):
             raise Refused(f"{k}={c[k]} is not a size, a count or a percentage")
+    for k, usual in (("HOME_MEMORY_CEILING", "HOME_MEMORY_MAX"), ("HOME_CPU_CEILING", "HOME_CPU")):
+        c[k] = c[k] or c[usual]
+        if not SIZE_RE.match(c[k]):
+            raise Refused(f"{k}={c[k]} is not a size or a percentage")
     if not re.fullmatch(r"[1-9][0-9]{0,6}", c["HOME_CONNECTIONS"]):
         raise Refused(f"HOME_CONNECTIONS={c['HOME_CONNECTIONS']} is not a count")
     for k in ("DATA", "APP", "RESOLV"):
@@ -493,8 +504,10 @@ def slice_of(uid):
 
 
 def ensure(user, home, memory=None, cpu=None):
-    if memory is not None and not (home.startswith("o_") and SIZE_RE.match(memory) and CPU_RE.match(cpu)):
-        raise Refused("only an organization's Home has limits of its own: a size like 2G, and a part of a processor like 150%")
+    if memory is not None:
+        if not home.startswith("o_"):
+            raise Refused("only an organization's Home has limits of its own")
+        memory, cpu, held = own_limits(memory, cpu)
     pw = home_user(user, home, create=True)
     homes = os.path.join(C["DATA"], "homes")
     bu = beetle_uid()
@@ -531,7 +544,52 @@ def ensure(user, home, memory=None, cpu=None):
        f"MemoryHigh={C['HOME_MEMORY_HIGH']}", f"MemoryMax={memory or C['HOME_MEMORY_MAX']}",
        f"CPUQuota={cpu or C['HOME_CPU']}", f"TasksMax={C['HOME_TASKS']}")
     ensure_net(pw.pw_uid)
-    return {"user": user, "uid": pw.pw_uid, "home": path, "kept": kept}
+    return {"user": user, "uid": pw.pw_uid, "home": path, "kept": kept, **({"held": held} if memory is not None and held else {})}
+
+
+def own_limits(memory, cpu):
+    """An organization's own limits, never above root's ceilings: one that asks for more gets the ceiling, so its Home
+    still starts, and says so."""
+    if not (re.fullmatch(r"[1-9][0-9]{0,11}[KMGT]?", memory) and CPU_RE.match(cpu)):
+        raise Refused("limits are a size like 2G, and a part of a processor like 150%")
+    held = []
+    given = {"memory": memory, "cpu": cpu}
+    for name, top in (("memory", C["HOME_MEMORY_CEILING"]), ("cpu", C["HOME_CPU_CEILING"])):
+        most = amount(top)
+        if most is not None and amount(given[name]) > most:
+            held.append(f"{name} {given[name]}, held to {top}")
+            given[name] = top
+    return given["memory"], given["cpu"], held
+
+
+def amount(text):
+    """A size in bytes, or a percentage as its number; None for no limit at all."""
+    if text == "infinity":
+        return None
+    if text.endswith("%"):
+        return int(text[:-1])
+    return int(text.rstrip("KMGT")) * 1024 ** " KMGT".index(text[-1] if text[-1] in "KMGT" else " ")
+
+
+def limit(user, home, memory, cpu):
+    """What one Home may use, for as long as the host runs (Beetle sets it again after each `ensure`). Its own slice
+    only, inside the slice of all Homes, and never above root's ceilings."""
+    pw = home_user(user, home)
+    chosen = {}
+    for name, given, top, form, least in (
+            ("MemoryMax", memory, C["HOME_MEMORY_CEILING"], r"[1-9][0-9]{1,5}M", 256 * 1024 ** 2),
+            ("CPUQuota", cpu, C["HOME_CPU_CEILING"], r"[1-9][0-9]{1,3}%", 10)):
+        if given == "usual":
+            continue
+        if not re.fullmatch(form, given):
+            raise Refused(f"{given} is not a limit")
+        most = amount(top)
+        if amount(given) < least or (most is not None and amount(given) > most):
+            raise Refused(f"{given} is out of bounds: {top} at most")
+        chosen[name] = given
+    if chosen:
+        sh("systemctl", "set-property", "--runtime", slice_of(pw.pw_uid), *(f"{k}={v}" for k, v in chosen.items()))
+    return {"user": user, **chosen}
 
 
 # ---------- units ----------
@@ -833,6 +891,8 @@ def main(argv):
             out = ensure(*args)
         elif verb == "stop":
             out = stop(args)
+        elif verb == "limit" and len(args) == 4:
+            out = limit(*args)
         elif verb == "reset" and not args:
             out = reset()
         elif verb == "adopt":

@@ -14,7 +14,7 @@ import * as media from './media.js';
 import * as briefcase from './briefcase.js';
 import * as social from './social.js';
 import * as contacts from './contacts.js';
-import { homeKey, safe } from './records.js';
+import { safe } from './records.js';
 import * as sandbox from './sandbox.js';
 import * as silicons from './silicons.js';
 import * as sup from './supervisor.js';
@@ -705,7 +705,7 @@ async function sendLocal(handle, session, { text, attachments, replyTo, nonce },
   const deliver = sandbox.isolated ? async (file, name) => {
     const spec = silicons.load(handle);
     const to = path.join(silicons.homeOf(handle), 'attachments', id(6), path.basename(String(name || 'file')).replace(/^\.+/, '') || 'file');
-    await (await sandbox.agent(homeKey(spec))).writeBytes(to, fs.readFileSync(file), 0o600);
+    await (await sandbox.agent(spec.owner)).writeBytes(to, fs.readFileSync(file), 0o600);
     return to;
   } : null;
   const extra = [await media.forLocal(content, deliver), content.gif ? `[GIF: ${content.gif.title || 'untitled'} ${content.gif.url}]` : ''].filter(Boolean).join('\n');

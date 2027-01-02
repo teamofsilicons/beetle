@@ -586,6 +586,16 @@ export async function view(session, { cached = false, dm: viaDm } = {}) {
   return out;
 }
 
+// How much waits in an account that isn't the one on screen: { chats, calls }, unread messages and missed calls. Without the muted ones.
+export async function unreadOf(session) {
+  const viaDm = await dm.available(session).catch(() => false);
+  const slot = viaDm ? await load(session).catch(() => null) : null;
+  const { items } = build(session, slot?.page, viaDm);
+  const loud = items.filter((i) => !i.muted);
+  const calls = loud.reduce((n, i) => n + calllog.missedIn(session.account.id, i.key), 0);
+  return { chats: loud.reduce((n, i) => n + i.unread, 0) - calls, calls };
+}
+
 // The list as it is kept, once DM's first page of it was read.
 export const ready = (session) => load(session);
 

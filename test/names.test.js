@@ -25,15 +25,11 @@ test('a handle is taken with an organization after one dot, and nothing else wit
 });
 
 test('each Home has a name of its own', () => {
-  const names = ['c:acme', 'org:acme', 'org:acme/r1', 'org:acme/r2', 'org:acme-r1', 'c:o_acme', 'c:alex.acme', 'c:alex'].map(records.safe);
+  const names = ['c:acme', 'org:acme', 'org:acme-r1', 'c:o_acme', 'c:alex.acme', 'c:alex'].map(records.safe);
   assert.equal(new Set(names).size, names.length);
   assert.equal(records.safe('c:alex'), 'c_alex');
   assert.equal(records.safe('org:acme'), 'o_acme');
-  assert.equal(records.safe('org:acme/r1'), 'o_acme.r1');
-  for (const odd of ['org:', 'org:a', 'org:acme/../x', 'org:Acme', 'org:acme/', 'org:acme.x']) assert.match(records.safe(odd), /^x_[0-9a-f]{40}$/, odd);
-  assert.equal(records.homeKey({ owner: 'org:acme', room: null }), 'org:acme');
-  assert.equal(records.homeKey({ owner: 'org:acme', room: 'r1' }), 'org:acme/r1');
-  assert.equal(records.homeKey({ owner: 'c:alex', room: 'r1' }), 'c:alex', 'only an organization has rooms');
+  for (const odd of ['org:', 'org:a', 'org:acme/../x', 'org:acme/r1', 'org:Acme', 'org:acme/', 'org:acme.x']) assert.match(records.safe(odd), /^x_[0-9a-f]{40}$/, odd);
 });
 
 test('the part after the dot says which organization', () => {
@@ -60,6 +56,26 @@ print(json.dumps({"handle": [bool(m.HANDLE_RE.match(x)) for x in d["handles"]], 
   assert.deepEqual(got.cpu, [true, false, false, false]);
 });
 
+test('an organization’s own limits are held to what root allows one Home', () => {
+  const ask = `import importlib.util, importlib.machinery, json, sys
+l = importlib.machinery.SourceFileLoader("helper", ${JSON.stringify(path.join(root, 'deploy', 'beetle-home'))})
+m = importlib.util.module_from_spec(importlib.util.spec_from_loader("helper", l)); l.exec_module(m)
+out = []
+for top, cpu_top, memory, cpu in json.load(sys.stdin):
+    m.C = {"HOME_MEMORY_CEILING": top, "HOME_CPU_CEILING": cpu_top}
+    try: out.append(list(m.own_limits(memory, cpu)))
+    except m.Refused as e: out.append(str(e))
+print(json.dumps(out))`;
+  const of = (...rows) => JSON.parse(execFileSync('python3', ['-c', ask], { input: JSON.stringify(rows), encoding: 'utf8' }));
+  const [fits, less, more, none, ...wrong] = of(['2G', '150%', '2G', '150%'], ['2G', '150%', '1280M', '100%'], ['1280M', '100%', '2G', '150%'], ['infinity', '200%', '3G', '150%'],
+    ['2G', '150%', 'infinity', '150%'], ['2G', '150%', '0', '150%'], ['2G', '150%', '2G', '2G'], ['2G', '150%', '150%', '150%'], ['2G', '150%', '2G --x', '150%']);
+  assert.deepEqual(fits, ['2G', '150%', []]);
+  assert.deepEqual(less.slice(0, 2), ['1280M', '100%']);
+  assert.deepEqual(more, ['1280M', '100%', ['memory 2G, held to 1280M', 'cpu 150%, held to 100%']]);
+  assert.deepEqual(none.slice(0, 2), ['3G', '150%']);
+  for (const w of wrong) assert.match(w, /limits are a size/);
+});
+
 test('logs of a silicon with a dot are read from its own unit alone', () => {
   const at = { __REALTIME_TIMESTAMP: '1767312000000000', MESSAGE: 'hello', PRIORITY: '6' };
   assert.ok(logs.lineOf({ ...at, _SYSTEMD_UNIT: 'beetle-si-20001-pebble.acme.service' }, 'pebble.acme'));
@@ -76,7 +92,7 @@ test('nothing but may.js decides by who owns a silicon', () => {
     'may.js': 'the place itself', 'records.js': 'the Home’s key', 'silicons.js': 'the lists, by the Home’s key', 'social.js': 'keeps the list of guests',
     'making.js': 'the Home’s key', 'minds.js': 'the silicons of one Home, by its key', 'blocked.js': 'asks may.js for an organization’s',
     'phone.js': 'nothing of a phone is open to an organization’s by itself: comparing says no', 'silicon-requests.js': 'whom a silicon may ask', 'explored.js': 'what one person uses', 'index.js': 'photos, by the Home’s key',
-    'supervisor.js': 'which Home a runner was started in', 'computer.js': 'after an organization’s has said whose', 'org-settings.js': 'the setting, not a silicon’s list',
+    'supervisor.js': 'which Home a runner was started in', 'computer.js': 'after an organization’s has said whose', 'org-settings.js': 'the setting, not a silicon’s list', 'people.js': 'who was here before, once', 'routes-orgs.js': 'the silicons of one organization, by its key',
   };
   const found = new Set();
   for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.js'))) {

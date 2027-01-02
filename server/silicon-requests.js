@@ -9,6 +9,9 @@
 // plainly can't be asked for: a command in a mind's DNA, a gene read from somewhere else, text with
 // characters nobody sees, and anything beyond making one (their devices, another person's chats).
 //
+// In an organization its silicons ask the organization, and so do its people who may not make one themselves. Those requests are
+// kept under its Home (org:acme), and whichever owner or admin answers first does it for all of them.
+//
 //   data/silicon-requests/<carbon id>.json   { version: 1, carbon, list: [request], blocked: { "<uuid or id>": { id, name, at } } }
 //   data/silicon-requests/pictures/<id>      a picture a silicon sent, until its request is answered
 //
@@ -36,6 +39,7 @@ import * as mutes from './mutes.js';
 import * as phone from './phone.js';
 import * as silicons from './silicons.js';
 import * as rights from './may.js';
+import * as orgs from './orgs.js';
 import * as sup from './supervisor.js';
 import * as whose from './interface-whose.js';
 import { safe } from './records.js';
@@ -87,14 +91,26 @@ function everyone() {
 const open = (e) => e.state === 'waiting' || e.state === 'making';
 const pictureOf = (e) => path.join(pictures, e.id);
 
-// Whether the silicon that asked is still the one with that id here.
+// Whether the silicon that asked is still the one with that id here; of somebody who asked for an organization, whether they are
+// still in it. What is asked of an organization is kept under its Home's key, and any owner or admin answers it.
 function asker(e) {
+  if (e.by.kind === 'carbon') { const p = orgs.person(orgs.orgOf(e.by.id), e.by.uuid); return p ? { id: p.id, uuid: p.uuid, displayName: orgs.look(orgs.orgOf(p.id))?.people?.[p.uuid]?.name || e.by.name, person: true } : null; }
   try { const s = silicons.load(e.by.handle); return !e.by.uuid || !s.uuid || s.uuid === e.by.uuid ? s : null; } catch { return null; }
 }
 const isBy = (e, spec) => e.by.handle === spec.handle && (!e.by.uuid || !spec.uuid || e.by.uuid === spec.uuid);
 const keyOf = (spec) => spec.uuid || spec.id;
 
 const gone = () => new HttpError(404, 'not_found', 'That request isn’t there any more.', 'The silicon may have taken it back.');
+// Everyone who sees what waits with `carbon`: themself, or who runs the organization, and the person who asked.
+const readers = (carbon, e = null) => (rights.isOrg(carbon) ? [...new Set([...rights.homeAudience(carbon, 'settings'), ...(e?.by.kind === 'carbon' ? [e.by.id] : [])])] : [carbon]);
+// The Home a yes of theirs makes it in.
+const homeOf = (carbon) => (rights.isOrg(carbon) ? carbon : rights.keyFor(carbon));
+// The list a request is on, for somebody who looks at it: their own, or the one of the organization they run. `mine`: they asked for it themself.
+const whoseIs = (session, reqId) => {
+  const key = rights.keyOf(session);
+  if (!rights.isOrg(key)) return session.account.id;
+  return of(key).list.some((x) => x.id === reqId && (rights.may(session, 'settings') || x.by.uuid === session.account.uuid)) ? key : session.account.id;
+};
 function find(carbon, reqId) {
   const e = of(carbon).list.find((x) => x.id === reqId);
   if (!e || (e.state === 'waiting' && !asker(e))) throw gone();
@@ -102,7 +118,8 @@ function find(carbon, reqId) {
 }
 
 // Its pages and apps read the list again (`silicon-requests`).
-const tell = (carbon) => feed.tell(carbon, { type: 'silicon-requests' });
+const tell = (carbon, e = null) => { for (const id of readers(carbon, e)) feed.tell(id, { type: 'silicon-requests' }); };
+const takeBack = (carbon, ids) => { for (const id of readers(carbon)) phone.takeBack(id, ids); };
 
 // ---------- what a silicon may ask for ----------
 
@@ -277,7 +294,8 @@ async function setupFor(carbon, w) {
 
 // ---------- whom it may ask ----------
 
-const nameOf = (carbon) => whose.nameOf(carbon);
+const nameOf = (carbon) => (rights.isOrg(carbon) ? rights.nameOfHome(carbon) : whose.nameOf(carbon));
+const idOf = (carbon) => (rights.isOrg(carbon) ? 'its owners and admins' : carbon);
 const signInOf = (carbon) => auth.signIns().filter((s) => s.account.id === carbon).pop();
 // Told to stop, here or on Silicon DM.
 const isBlocked = (spec, carbon) => {
@@ -287,16 +305,16 @@ const isBlocked = (spec, carbon) => {
 };
 function asked(spec, wanted) {
   const none = wanted === undefined || wanted === null || wanted === '';
-  if (none && rights.isOrg(spec.owner)) throw bad('Whom do you ask?', `Add --carbon c:ID. You belong to ${rights.nameOfHome(spec.owner)}: ask one of the people who talk to you.`);
   const who = none ? spec.owner : String(wanted).trim().toLowerCase();
   if (/^si:/.test(who)) throw bad(`${who} is a silicon. Only a carbon can say yes to a new silicon.`, 'Give a carbon’s id, like c:ana.');
   if (!CARBON.test(who)) throw bad(`“${who.slice(0, 80)}” is not a carbon’s id.`, 'It looks like c:ana.');
   if (who === spec.owner) return who;
   if (!carbons.uses(who)) throw new HttpError(404, 'not_on_beetle', `${who} doesn’t use this Beetle, so they can’t be asked here.`, `You can tell them: sign in to Beetle${config.publicUrl ? ` at ${config.publicUrl}` : ''}, and then I can ask you for it there.`);
+  if (orgs.orgOf(who) && !rights.may({ id: who }, 'make')) throw new HttpError(403, 'cannot_make', `${who} can’t make silicons in ${rights.nameOfHome(rights.keyFor(who))}, so they can’t say yes to one.`, rights.keyFor(who) === spec.owner ? 'Ask without --carbon: its owners and admins are asked.' : 'Ask somebody else.');
   if (!auth.isMember({ id: who })) throw new HttpError(403, 'cannot_make', `${who} can’t make silicons on this Beetle, so they can’t say yes to one.`, 'Ask your own custodian, who can share it with them once it is made.');
   return who;
 }
-const knows = (spec, carbon) => whose.reaches(spec, carbon);
+const knows = (spec, carbon) => spec.person || carbon === spec.owner || whose.reaches(spec, carbon);
 
 // How often, in the last day: kind|silicon -> when.
 const times = new Map();
@@ -310,16 +328,19 @@ function often(kind, spec, most) {
 
 const allFrom = (spec) => everyone().flatMap((carbon) => of(carbon).list.filter((e) => isBy(e, spec)).map((e) => ({ carbon, e })));
 
-async function free(handle) {
+async function free(handle, org = null) {
+  if (org) handle = `${handle}.${org}`;
   const taken = (why) => new HttpError(409, 'id_taken', why || `si:${handle} is taken.`, 'Ask with another --id.');
   if (silicons.exists(handle)) throw taken();
-  const r = await accounts.idAvailable({}, `si:${handle}`).catch(() => null);
+  if (org && Object.values(orgs.look(org)?.people || {}).some((p) => p.id === `si:${handle}` || p.id === `c:${handle}`)) throw taken();
+  const r = org ? null : await accounts.idAvailable({}, `si:${handle}`).catch(() => null);
   if (r?.available === false) throw taken(r.message);
 }
 
 // Whether the carbon's devices stay still for it: from one they have no chat with, whose chat they
 // muted, or whose notifications they turned off. It waits in their Requests all the same.
 function isQuiet(spec, carbon) {
+  if (spec.person || carbon === spec.owner && rights.isOrg(carbon)) return false;
   if (!knows(spec, carbon)) return true;
   const mine = !!rights.why({ id: carbon }, spec);
   const cid = whose.cidOf({ handle: spec.handle, carbon });
@@ -337,9 +358,9 @@ const ownView = ({ carbon, e }) => ({
 
 async function ask(spec, body, wanted, origin) {
   const carbon = asked(spec, wanted);
-  const who = `${nameOf(carbon)} (${carbon})`;
+  const who = `${nameOf(carbon)} (${idOf(carbon)})`;
   if (isBlocked(spec, carbon)) throw new HttpError(403, 'blocked', `${who} doesn’t take requests for silicons from you.`, 'Only they can change that, in Beetle.');
-  const { wish, picture } = await read(body, null, rights.isCustodian(spec, carbon) ? carbon : null);
+  const { wish, picture } = await read(body, null, carbon === spec.owner ? carbon : null);
   const mine = allFrom(spec).filter((x) => x.e.state === 'waiting');
   const same = mine.find((x) => x.carbon === carbon && x.e.wish.handle === wish.handle);
   if (same) throw new HttpError(409, 'asked', `You asked ${who} for si:${wish.handle} already, and they have not answered yet.`, `Change that request instead: beetle-interface silicon change ${same.e.id} …`);
@@ -349,7 +370,7 @@ async function ask(spec, body, wanted, origin) {
   if (mine.length >= LIMITS.silicon) throw full(`${LIMITS.silicon} of your requests wait for an answer already.`);
   if (!known && mine.some((x) => x.carbon === carbon)) throw full(`${who} has no chat with you, so only one of your requests can wait with them.`);
   if (waits.length >= LIMITS.carbon || (!known && waits.filter((e) => !knows(asker(e), carbon)).length >= LIMITS.strangers)) throw new HttpError(429, 'too_many', `Too many requests wait with ${who} already.`, 'Try again once they have looked at some.');
-  await free(wish.handle);
+  await free(wish.handle, orgs.orgOf(carbon) || rights.orgIn(carbon));
   often('ask', spec, LIMITS.asks);
   const e = { id: `sr_${id(6)}`, at: now(), state: 'waiting', by: { id: spec.id, handle: spec.handle, uuid: spec.uuid || null, name: spec.displayName || spec.id }, wish };
   keepPicture(e, picture);
@@ -357,12 +378,13 @@ async function ask(spec, body, wanted, origin) {
   save(carbon);
   tell(carbon);
   const quiet = isQuiet(spec, carbon);
-  if (!quiet && phone.hasApp(carbon)) {
-    phone.showOnPhones(carbon, spec, {
+  for (const one of quiet ? [] : readers(carbon).filter((x) => phone.hasApp(x))) {
+    phone.showOnPhones(one, spec, {
       id: e.id, kind: 'notify', title: `${e.by.name} asks to make ${wish.name}`.slice(0, 80), text: wish.about, request: e.id,
       link: `${config.publicUrl || origin}/#/requests/${e.id}`,        // for an app from before this: the page has it
     });
   }
+  if (rights.isOrg(carbon)) return { ok: true, request: ownView({ carbon, e }), note: `${nameOf(carbon)}’s owners and admins see it in their Requests in Beetle. Nothing is made unless one of them says yes. Their answer comes to you as a [Beetle interface] message.` };
   return { ok: true, request: ownView({ carbon, e }), note: `${who} sees it in their Requests in Beetle${known ? ' and in your chat with them' : '. You have no chat with them, so it waits there quietly until they look'}. Nothing is made unless they say yes. Their answer comes to you as a [Beetle interface] message.` };
 }
 
@@ -374,6 +396,30 @@ function keepPicture(e, picture) {
   } else if (!e.wish.picture) fs.rmSync(pictureOf(e), { force: true });
 }
 
+// Somebody of an organization asks for one: { name, handle?, about }. `as`: they may make silicons, but not this moment (the admin
+// whose name it is made in is away), so what they filled in becomes a request.
+export async function askAsPerson(session, body) {
+  const carbon = rights.keyOf(session);
+  const { uuid, id: who } = session.account;
+  const name = session.account.display_name || who;
+  const org = orgs.orgOf(who);
+  const { wish } = await read({ name: body.name ?? body.displayName, ...(body.handle ? { id: String(body.handle).replace(new RegExp(`\\.${org}$`), '') } : {}), about: body.about ?? body.description, why: body.why, ...(body.pfpSeed ? { seed: body.pfpSeed } : {}) }, null, carbon);
+  const waits = of(carbon).list.filter((e) => e.state === 'waiting' && asker(e));
+  const same = waits.find((e) => e.by.uuid === uuid && e.wish.handle === wish.handle);
+  if (same) return { id: same.id, state: same.state };
+  if (waits.filter((e) => e.by.uuid === uuid).length >= LIMITS.silicon || waits.length >= LIMITS.carbon) throw new HttpError(429, 'too_many', 'A lot of requests wait already.', 'Try again once some are answered.');
+  await free(wish.handle, org);
+  const e = { id: `sr_${id(6)}`, at: now(), state: 'waiting', by: { kind: 'carbon', id: who, uuid, name }, wish };
+  of(carbon).list.push(e);
+  save(carbon);
+  tell(carbon, e);
+  for (const fn of askedFor) fn(org, e);
+  return { id: e.id, state: e.state };
+}
+const askedFor = new Set();
+// fn(org, request): a person asks an organization's owners and admins for a silicon.
+export const onPersonAsks = (fn) => askedFor.add(fn);
+
 // The one of its own it means, by the request's id or the new silicon's.
 function ownOne(spec, which) {
   const all = allFrom(spec);
@@ -381,7 +427,7 @@ function ownOne(spec, which) {
   const waits = (x) => x.e.state === 'waiting';
   const one = all.find((x) => x.e.id === text) || all.find((x) => waits(x) && x.e.wish.handle === text.replace(/^si:/, ''));
   if (!one) throw new HttpError(404, 'not_found', `You have no request ${text.slice(0, 60) || 'like that'}.`, 'See yours: beetle-interface silicon requests');
-  if (!waits(one) || busy.has(one.e.id)) throw new HttpError(409, 'answered', `${nameOf(one.carbon)} (${one.carbon}) answered that one already.`, 'See what became of it: beetle-interface silicon requests');
+  if (!waits(one) || busy.has(one.e.id)) throw new HttpError(409, 'answered', `${nameOf(one.carbon)} answered that one already.`, 'See what became of it: beetle-interface silicon requests');
   return one;
 }
 
@@ -391,8 +437,8 @@ const revOf = (e) => e.rev || 0;
 async function change(spec, which, body) {
   const { carbon, e } = ownOne(spec, which);
   if (isBlocked(spec, carbon)) throw gone();
-  const { wish, picture } = await read(body, e.wish, rights.isCustodian(spec, carbon) ? carbon : null);
-  if (wish.handle !== e.wish.handle) await free(wish.handle);
+  const { wish, picture } = await read(body, e.wish, carbon === spec.owner ? carbon : null);
+  if (wish.handle !== e.wish.handle) await free(wish.handle, orgs.orgOf(carbon) || rights.orgIn(carbon));
   often('change', spec, LIMITS.changes);
   ownOne(spec, e.id);                      // answered while it was checked
   e.wish = wish;
@@ -408,7 +454,7 @@ function drop(carbon, e) {
   const f = of(carbon);
   f.list = f.list.filter((x) => x !== e);
   fs.rmSync(pictureOf(e), { force: true });
-  phone.takeBack(carbon, [e.id]);
+  takeBack(carbon, [e.id]);
   save(carbon);
   tell(carbon);
 }
@@ -436,26 +482,39 @@ const stopped = (e) => e.state === 'making' && !busy.has(e.id) && (!!e.problem |
 
 function seenAs(carbon, e) {
   const spec = asker(e);
-  const by = spec ? { id: spec.id, handle: spec.handle, uuid: spec.uuid || null, name: spec.displayName || spec.id, ...silicons.faceOf(spec) } : { ...e.by, pfp: null, seed: null };
+  const by = e.by.kind === 'carbon' ? { id: spec?.id || e.by.id, handle: null, kind: 'carbon', uuid: e.by.uuid, name: spec?.displayName || e.by.name, pfp: orgs.look(orgs.orgOf(e.by.id))?.people?.[e.by.uuid]?.pfp || null, seed: null } : spec ? { id: spec.id, handle: spec.handle, uuid: spec.uuid || null, name: spec.displayName || spec.id, ...silicons.faceOf(spec) } : { ...e.by, pfp: null, seed: null };
   const made = e.made ? at(e.made) : null;
   const name = made?.name || e.made?.name || e.wish.name;
   const stuck = stopped(e);
   const says = {
     waiting: [`${by.name} asks to make ${e.wish.name}`, e.wish.why || e.wish.about],
     making: stuck ? [`${name} hasn’t started yet`, e.problem || 'Open it to finish.'] : [`Making ${name}…`, 'Its chat opens when it is ready.'],
-    made: [`${name} is ready`, `${by.name} asked for it, and you said yes.`],
-    declined: [`You declined ${e.wish.name}`, e.reason ? `You told ${by.name}: “${e.reason}”` : `${by.name} was told.`],
+    made: [`${name} is ready`, `${by.name} asked for it, and ${e.answeredBy ? e.answeredBy.name : 'you'} said yes.`],
+    declined: [`${e.answeredBy ? e.answeredBy.name : 'You'} declined ${e.wish.name}`, e.reason ? `${e.answeredBy ? 'They' : 'You'} told ${by.name}: “${e.reason}”` : `${by.name} was told.`],
   }[e.state];
   return {
     id: e.id, at: e.at, changedAt: e.changedAt || null, rev: revOf(e), state: e.state, stopped: stuck, title: says[0], says: says[1],
     quiet: e.state !== 'waiting' || !spec || isQuiet(spec, carbon), blocked: !!spec && !!of(carbon).blocked[keyOf(spec)],
     card: open(e) || (!e.closed && (!e.made || !!made) && Date.now() - Date.parse(e.answeredAt) < DAY),
-    silicon: by,
-    wish: { name: e.wish.name, id: `si:${e.wish.handle}`, about: e.wish.about, why: e.wish.why, seed: e.wish.seed, pfp: e.wish.picture && e.state === 'waiting' ? `/api/silicon-requests/${e.id}/picture?v=${e.wish.picture.stamp || ''}` : null },
+    silicon: by, ...(rights.isOrg(carbon) ? { org: rights.orgIn(carbon), answeredBy: e.answeredBy || null } : {}),
+    wish: { name: e.wish.name, id: `si:${e.wish.handle}${orgs.orgOf(carbon) || rights.orgIn(carbon) ? `.${orgs.orgOf(carbon) || rights.orgIn(carbon)}` : ''}`, about: e.wish.about, why: e.wish.why, seed: e.wish.seed, pfp: e.wish.picture && e.state === 'waiting' ? `/api/silicon-requests/${e.id}/picture?v=${e.wish.picture.stamp || ''}` : null },
     made,
   };
 }
 
+// Everything that waits with somebody, and what became of the rest. In an organization, with its own requests for who runs it, and
+// for anybody else the ones they made themself (`mine`).
+function viewFor(session) {
+  const key = rights.keyOf(session);
+  const own = view(session.account.id);
+  if (!rights.isOrg(key)) return own;
+  const runs = rights.may(session, 'settings');
+  const theirs = of(key).list.filter((e) => (runs || e.by.uuid === session.account.uuid) && (e.state !== 'waiting' || asker(e)));
+  return {
+    items: [...own.items, ...theirs.map((e) => ({ ...seenAs(key, e), mine: e.by.uuid === session.account.uuid, may_answer: runs }))].sort((a, b) => b.at.localeCompare(a.at)),
+    blocked: [...own.blocked, ...(runs ? view(key).blocked : [])],
+  };
+}
 function view(carbon) {
   const f = of(carbon);
   return {
@@ -467,7 +526,7 @@ function view(carbon) {
 // Everything the new one would be, in parts to read: { id, title, note, items: [{ title, note, text }] }.
 async function parts(carbon, e) {
   const w = e.wish;
-  const { advanced, apps, without, bp } = await setupFor(carbon, w);
+  const { advanced, apps, without, bp } = await setupFor(homeOf(carbon), w);
   const store = await catalog.apps().catch(() => ({ items: [] }));
   const appName = (a) => String(store.items.find((x) => x.id === a)?.name || a).replace(/^Silicon\s+/, '');
   const names = (all) => listed(all.map(appName));
@@ -505,7 +564,7 @@ async function parts(carbon, e) {
 async function detail(carbon, e) {
   const shown = seenAs(carbon, e);
   if (e.state !== 'waiting') return { ...shown, parts: [], form: null, note: '' };
-  return { ...shown, ...(await parts(carbon, e)), note: 'You would be its custodian. It would run in your Home, with what your Home can reach, and think with your accounts.' };
+  return { ...shown, ...(await parts(carbon, e)), note: homeOf(carbon) !== carbon || rights.isOrg(carbon) ? `It would belong to ${rights.nameOfHome(homeOf(carbon))}, run in its Home beside its other silicons, and think with its accounts.` : 'You would be its custodian. It would run in your Home, with what your Home can reach, and think with your accounts.' };
 }
 
 // ---------- the answer ----------
@@ -514,12 +573,19 @@ async function detail(carbon, e) {
 async function answer(carbon, e, message) {
   const spec = asker(e);
   if (!spec) return;
-  const chat = knows(spec, carbon) || rights.isOrg(spec.owner) ? carbon : spec.owner;
+  if (spec.person) { feed.tell(spec.id, { type: 'silicon-requests' }); for (const fn of answeredTo) fn(e, carbon); return; }
+  // An organization's silicon hears it in its chat with who answered, or with who made it.
+  const from = e.answeredBy?.id || (rights.isOrg(carbon) ? spec.maker?.id : carbon);
+  const chat = rights.isOrg(spec.owner) || knows(spec, carbon) ? from : spec.owner;
   const cid = whose.cidOf({ handle: spec.handle, carbon: chat });
-  await sup.requestTing(spec.handle, carbon, message, { kind: 'silicon-request', request: e.id, state: e.state, carbon, silicon: e.made ? `si:${e.made.handle}` : `si:${e.wish.handle}`, ...(e.changed?.length ? { changes: e.changed } : {}), ...(e.reason ? { reason: e.reason } : {}) }, cid || `beetle:${chat}`, `${e.id}:${e.state}`);
+  await sup.requestTing(spec.handle, from, message, { kind: 'silicon-request', request: e.id, state: e.state, carbon, silicon: e.made ? `si:${e.made.handle}` : `si:${e.wish.handle}`, ...(e.changed?.length ? { changes: e.changed } : {}), ...(e.reason ? { reason: e.reason } : {}) }, cid || `beetle:${chat}`, `${e.id}:${e.state}`);
 }
 const told = (carbon, e, message) => answer(carbon, e, message).catch((err) => console.error(`[beetle] ${e.by.id} could not be told of ${e.id}:`, err.message));
-const whoIs = (carbon) => `${nameOf(carbon)} (${carbon})`;
+const answeredTo = new Set();
+// fn(request, key): a person's own request was answered.
+export const onAnswered = (fn) => answeredTo.add(fn);
+const whoIs = (carbon, e) => (e?.answeredBy ? `${e.answeredBy.name} (${e.answeredBy.id})` : `${nameOf(carbon)} (${carbon})`);
+const by = (carbon, session) => (rights.isOrg(carbon) ? { answeredBy: { uuid: session.account.uuid, id: session.account.id, name: session.account.display_name || session.account.id } } : {});
 
 // Answered, so what it was to be is not kept any longer.
 function settle(carbon, e) {
@@ -527,10 +593,10 @@ function settle(carbon, e) {
   if (e.wish.picture) { e.wish.picture = null; fs.rmSync(pictureOf(e), { force: true }); }
 }
 
-function decline(carbon, e, reason) {
-  Object.assign(e, { state: 'declined', answeredAt: now(), ...(reason ? { reason } : {}) });
+function decline(carbon, e, reason, session) {
+  Object.assign(e, { state: 'declined', answeredAt: now(), ...by(carbon, session), ...(reason ? { reason } : {}) });
   settle(carbon, e);
-  phone.takeBack(carbon, [e.id]);
+  takeBack(carbon, [e.id]);
 }
 
 const busy = new Set();                    // requests being made now
@@ -547,7 +613,7 @@ export const photos = (fn) => { photo = fn; return fn; };
 export const making = (fn) => {
   make = fn;
   return async (ctx) => {
-    const carbon = ctx.session.account.id;
+    const carbon = ctx.body.request ? whoseIs(ctx.session, ctx.body.request) : ctx.session.account.id;
     const e = ctx.body.request ? of(carbon).list.find((x) => x.id === ctx.body.request) : null;
     if (!e || e.state === 'declined') return fn(ctx);
     // Sent again by a form that never heard back (making.js): the same silicon, being made or made by now.
@@ -564,7 +630,8 @@ const sorted = (v) => (Array.isArray(v) ? v.map(sorted) : v && typeof v === 'obj
 const same = (a, b) => JSON.stringify(sorted(a ?? null)) === JSON.stringify(sorted(b ?? null));
 
 async function accept(ctx, e, body) {
-  const carbon = ctx.session.account.id;
+  const carbon = whoseIs(ctx.session, e.id);
+  if (rights.isOrg(carbon)) rights.need(ctx.session, 'settings');
   if (busy.has(e.id) || e.state !== 'waiting') throw new HttpError(409, 'answered', `${e.wish.name} is ${e.state === 'made' ? 'made' : 'being made'} already.`, 'Look at your silicons.');
   // What is made is what they saw: where any of it is taken as it was asked for, it is still that one.
   const whole = body.advanced === undefined;
@@ -572,21 +639,21 @@ async function accept(ctx, e, body) {
   if ((whole || asPicture) && body.rev !== revOf(e)) throw new HttpError(409, 'changed', `${e.by.name} changed it since you looked.`, 'Look at it again.');
   busy.add(e.id);
   try {
-    const s = await setupFor(carbon, e.wish);
+    const s = await setupFor(homeOf(carbon), e.wish);
     const advanced = whole ? { ...s.advanced, apps: s.apps } : body.advanced;
     let silicon = await make({ ...ctx, body: { ...body, advanced } });
     // What was asked and what it is made of, as both are kept.
-    const [want, got] = whole ? [null, null] : await Promise.all([minds.readSetup(carbon, s.advanced), minds.readSetup(carbon, advanced)]).catch(() => [null, null]);
+    const [want, got] = whole ? [null, null] : await Promise.all([minds.readSetup(homeOf(carbon), s.advanced), minds.readSetup(homeOf(carbon), advanced)]).catch(() => [null, null]);
     const part = (k) => !same(want?.[k], got?.[k]);
     const models = (x) => Object.fromEntries(Object.entries(x?.minds || {}).map(([n, m]) => [n, [m.model, m.modelOptions]]).filter(([, m]) => m[0] || m[1]));
     const dna = (x) => Object.fromEntries(Object.entries(x?.minds || {}).filter(([, m]) => m.dna).map(([n, m]) => [n, m.dna]));
     const told1 = want?.files?.[INSTRUCTIONS] !== got?.files?.[INSTRUCTIONS];
     const rest = (x) => { const { [INSTRUCTIONS]: _, ...files2 } = x?.files || {}; return files2; };
     Object.assign(e, {
-      state: 'making', answeredAt: now(), made: { handle: silicon.handle, uuid: silicon.uuid || null, name: silicon.displayName },
+      state: 'making', answeredAt: now(), ...by(carbon, ctx.session), made: { handle: silicon.handle, uuid: silicon.uuid || null, name: silicon.displayName },
       parts: [told1 && 'its instructions', (!same(rest(want), rest(got)) || !same(dna(want), dna(got))) && 'its prompts', (!same(models(want), models(got)) || s.without.length > 0) && 'its models', part('genes') && 'its habits'].filter(Boolean),
     });
-    phone.takeBack(carbon, [e.id]);
+    takeBack(carbon, [e.id]);
     save(carbon);
     if (asPicture) silicon = await givePicture(ctx, e).catch(() => silicon);
     tell(carbon);
@@ -600,7 +667,7 @@ export const deploying = (fn) => {
   deploy = fn;
   return async (ctx) => {
     const r = await fn(ctx);
-    if (r.ok) started(ctx.session.account.id, r.silicon.handle);
+    if (r.ok) { started(ctx.session.account.id, r.silicon.handle); const key = rights.keyOf(ctx.session); if (rights.isOrg(key)) started(key, r.silicon.handle); }
     return r;
   };
 };
@@ -625,7 +692,7 @@ function started(carbon, handle) {
     settle(carbon, e);
     save(carbon);
     tell(carbon);
-    told(carbon, e, `${whoIs(carbon)} said yes to the silicon you asked for. ${spec.id} (${spec.displayName}) is made and running, and ${nameOf(carbon)} is its custodian.${e.changed.length ? ` They changed ${listed(e.changed)} before they made it.` : ''}${handle !== w.handle ? ` You had asked for si:${w.handle}.` : ''} You can write to it on Silicon DM at ${spec.id}. If nothing needs saying, reply "no reply needed".`);
+    told(carbon, e, `${whoIs(carbon, e)} said yes to the silicon you asked for. ${spec.id} (${spec.displayName}) is made and running, and ${rights.isOrg(spec.owner) ? `belongs to ${rights.nameOfHome(spec.owner)}` : `${nameOf(carbon)} is its custodian`}.${e.changed.length ? ` They changed ${listed(e.changed)} before they made it.` : ''}${handle !== w.handle ? ` You had asked for si:${w.handle}.` : ''} You can write to it on Silicon DM at ${spec.id}. If nothing needs saying, reply "no reply needed".`);
   };
   usual().then(settled).catch((err) => console.error(`[beetle] ${e.id}:`, err)).finally(() => settling.delete(e.id));
 }
@@ -633,7 +700,7 @@ function started(carbon, handle) {
 // Yes, as it was asked for. It is made at once, so a mistake is said while they look; starting it takes a
 // while and goes on here, whether or not their page stays open.
 async function create(ctx, reqId) {
-  const carbon = ctx.session.account.id;
+  const carbon = whoseIs(ctx.session, reqId);
   const e = find(carbon, reqId);
   const w = e.wish;
   const silicon = await accept(ctx, e, { handle: w.handle, displayName: w.name, description: w.about, pfpSeed: w.seed, timezone: ctx.body.timezone, rev: ctx.body.rev, picture: w.picture ? 'asked' : undefined });
@@ -648,27 +715,36 @@ async function create(ctx, reqId) {
   return { ok: true, request: seenAs(carbon, e), silicon };
 }
 
-async function no(carbon, reqId, body) {
+async function no(session, reqId, body) {
+  const carbon = whoseIs(session, reqId);
   const e = find(carbon, reqId);
+  // Who asked for it takes it back; the rest is for who runs the organization.
+  if (e.by.kind === 'carbon' && e.by.uuid === session.account.uuid && e.state === 'waiting' && !busy.has(e.id)) { drop(carbon, e); return { ok: true, taken_back: e.id, ...viewFor(session) }; }
+  if (rights.isOrg(carbon)) rights.need(session, 'settings');
   if (busy.has(e.id) || e.state !== 'waiting') throw new HttpError(409, 'answered', e.state === 'declined' ? 'You declined that one already.' : `${e.wish.name} is being made already.`);
   const reason = words(body.reason ?? '', 500, 'the reason');
   const spec = asker(e);
   const all = body.block === true ? of(carbon).list.filter((x) => x.state === 'waiting' && isBy(x, spec) && !busy.has(x.id)) : [e];
-  for (const x of all) decline(carbon, x, x === e ? reason : '');
+  for (const x of all) decline(carbon, x, x === e ? reason : '', session);
   if (body.block === true) of(carbon).blocked[keyOf(spec)] = { id: spec.id, name: spec.displayName || spec.id, at: now() };
   save(carbon);
   tell(carbon);
   const others = all.filter((x) => x !== e).map((x) => `si:${x.wish.handle}`);
-  told(carbon, e, `${whoIs(carbon)} declined the silicon you asked for, si:${e.wish.handle} (${e.wish.name}). ${reason ? `Their reason, in their own words: “${reason}”` : 'They gave no reason.'}${others.length ? ` They declined ${listed(others)} too.` : ''}${body.block === true ? ' They don’t want more requests for silicons from you, so don’t ask them again.' : ''} A no is an answer: don’t ask for the same one again unless they say so. If nothing needs saying, reply "no reply needed".`);
-  return { ok: true, request: seenAs(carbon, e), ...view(carbon) };
+  told(carbon, e, `${whoIs(carbon, e)} declined the silicon you asked for, si:${e.wish.handle} (${e.wish.name}). ${reason ? `Their reason, in their own words: “${reason}”` : 'They gave no reason.'}${others.length ? ` They declined ${listed(others)} too.` : ''}${body.block === true ? ' They don’t want more requests for silicons from you, so don’t ask them again.' : ''} A no is an answer: don’t ask for the same one again unless they say so. If nothing needs saying, reply "no reply needed".`);
+  return { ok: true, request: seenAs(carbon, e), ...viewFor(session) };
 }
 
-function allow(carbon, who) {
-  const f = of(carbon);
-  for (const [k, b] of Object.entries(f.blocked)) if (b.id === who || k === who) delete f.blocked[k];
-  save(carbon);
-  tell(carbon);
-  return view(carbon);
+function allow(session, who) {
+  const key = rights.keyOf(session);
+  for (const carbon of [session.account.id, ...(rights.isOrg(key) && rights.may(session, 'settings') ? [key] : [])]) {
+    const f = of(carbon);
+    const had = Object.entries(f.blocked).filter(([k, b]) => b.id === who || k === who);
+    for (const [k] of had) delete f.blocked[k];
+    if (!had.length && carbon !== session.account.id) continue;
+    save(carbon);
+    tell(carbon);
+  }
+  return viewFor(session);
 }
 
 // A silicon is removed: what it asked for goes with it, as its chats do. Where it was asked for itself, and never
@@ -697,25 +773,26 @@ function resume() {
 // ---------- routes ----------
 
 export function routes(on, iface) {
-  on('GET', '/api/silicon-requests', ({ session }) => view(session.account.id));
-  on('GET', '/api/silicon-requests/:id', ({ session, params }) => detail(session.account.id, find(session.account.id, params.id)));
+  on('GET', '/api/silicon-requests', ({ session }) => viewFor(session));
+  on('GET', '/api/silicon-requests/:id', ({ session, params }) => { const key = whoseIs(session, params.id); return detail(key, find(key, params.id)); });
   on('GET', '/api/silicon-requests/:id/picture', ({ session, params, res }) => {
-    const e = find(session.account.id, params.id);
+    const e = find(whoseIs(session, params.id), params.id);
     if (!e.wish.picture) throw gone();
     const data = fs.readFileSync(pictureOf(e));
     res.writeHead(200, { 'Content-Type': e.wish.picture.type, 'Content-Length': data.length, 'Cache-Control': 'private, max-age=86400', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': 'default-src \'none\'; sandbox' });
     res.end(data);
   }, { raw: true });
   on('POST', '/api/silicon-requests/:id/create', (ctx) => create(ctx, ctx.params.id), { member: true });
-  on('POST', '/api/silicon-requests/:id/decline', ({ session, params, body }) => no(session.account.id, params.id, body));
+  on('POST', '/api/silicon-requests/:id/decline', ({ session, params, body }) => no(session, params.id, body));
   // The card about one that is answered is put away.
   on('POST', '/api/silicon-requests/:id/close', ({ session, params }) => {
-    const e = find(session.account.id, params.id);
-    if (!open(e) && !e.closed) { e.closed = true; save(session.account.id); tell(session.account.id); }
+    const key = whoseIs(session, params.id);
+    const e = find(key, params.id);
+    if (!open(e) && !e.closed) { e.closed = true; save(key); tell(key); }
     return { ok: true };
   });
   // A silicon they blocked may ask again.
-  on('DELETE', '/api/silicon-requests/blocked/:silicon', ({ session, params }) => allow(session.account.id, decoded(params.silicon)));
+  on('DELETE', '/api/silicon-requests/blocked/:silicon', ({ session, params }) => allow(session, decoded(params.silicon)));
 
   iface('GET', '/silicon-requests', ({ spec }) => ({ items: allFrom(spec).map(ownView).sort((a, b) => b.at.localeCompare(a.at)) }));
   iface('GET', '/silicon-requests/start', start);
