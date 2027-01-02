@@ -650,7 +650,9 @@ In this order. What a person has to decide or sign is under [What only the compa
 3. **The same release** has the celebration of birthdays and its switch in Settings: the birth date step promises both.
 4. The analytics’ default has India in it: `BEETLE_ASK_FIRST=EEA,GB,CH,IN`. Is the setting on the server, it has to say the same.
 
-5. **Copies made by hand.** The privacy page says that copies of the server are gone after 7 days. The nightly ones go by themselves
+5. **Nothing of somebody under 18 in an organization either:** its log and activity let go of them too (`also` in `trust-leave.js`, with `why: 'age'`).
+   The privacy page promises it, so it goes out with that.
+6. **Copies made by hand.** The privacy page says that copies of the server are gone after 7 days. The nightly ones go by themselves
    (`10-beetle` in the infrastructure repository). One that somebody makes before a push, as a way back, has people's records in it
    too: whoever made it deletes it within the 7 days.
 
@@ -663,16 +665,16 @@ In this order. What a person has to decide or sign is under [What only the compa
 | `BEETLE_ACCOUNTS_HOOK_SECRET` | What registering the webhook answers, the whole `whsec_…` |
 | `BEETLE_LIMITS` | Only to change a limit |
 
-6. **The setup script runs again** with `deploy/push.sh`: it installs the root helper, which can now remove the Home of somebody who left, and
+7. **The setup script runs again** with `deploy/push.sh`: it installs the root helper, which can now remove the Home of somebody who left, and
    keeps the server’s log for a year. Both need it.
-7. With its first start Beetle writes down who was here before (`data/trust/begun.json`), and when the cleaning began
+8. With its first start Beetle writes down who was here before (`data/trust/begun.json`), and when the cleaning began
    (`data/trust/cleaning.json`): what lies in the trash by then goes 30 days later, and nothing at once.
 
 **At Silicon Accounts**, in any order with the release
 
-8. **The webhook:** `silicon-accounts app webhook set https://<beetle>/api/hooks/accounts`, and its secret as above. It brings `account.deleted`, and
+9. **The webhook:** `silicon-accounts app webhook set https://<beetle>/api/hooks/accounts`, and its secret as above. It brings `account.deleted`, and
    `account.updated` when a date of birth was corrected.
-9. **The birth date**, once Silicon Accounts can do it and Silicon Interfaces knows the key `min_age`: in the sign-in settings of Beetle’s registration
+10. **The birth date**, once Silicon Accounts can do it and Silicon Interfaces knows the key `min_age`: in the sign-in settings of Beetle’s registration
    `"required_fields": ["dob"]` and `"min_age": 18`.
 
 **What people see who are here already**
