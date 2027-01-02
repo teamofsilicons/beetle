@@ -17,7 +17,7 @@ JavaScript, CSS and HTML. There is no build step: the server sends these files a
    beside **+** opens it, and so does the menu under your name at the foot of the list. Each section has an address, `#/settings/<section>`; `#/home` and the other old ones lead there.
 5. A file, document or sheet opens in the viewer, a page of its own (`open/`), beside the chat or over it (`dock.js`).
 6. It opens with the list and no chat, also after a reload; a link or a notification opens its chat. Esc closes one thing at a time, the topmost, and the chat last (`escape` in `app.js`).
-6. Everything that floats (a menu, a picker, a card, a dialog, a note) gets its place from `tab/float.js`, in all three of those pages. It takes the side with
+7. Everything that floats (a menu, a picker, a card, a dialog, a note) gets its place from `tab/float.js`, in all three of those pages. It takes the side with
    room, moves until it fits, and is made smaller and scrolls in a window too small for it, so nothing is ever cut off.
 
 | Path | What is there |

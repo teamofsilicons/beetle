@@ -51,7 +51,7 @@ onSwitch((was) => { for (const r of now.items) notify.clear(`wish:${r.id}`, was)
 // What they asked an organization for was answered by one of its owners or admins.
 function answered(r) {
   if (r.state === 'made' && r.made) toast(`${r.made.name} is ready.`, 'good', { action: { label: 'Open', run: () => shell.go(`#/s/${r.made.handle}`) } });
-  else if (r.state === 'declined') toast(`${r.answeredBy?.name || 'An owner or admin'} said no to ${r.wish.name}.`, '', { action: { label: 'See', run: () => shell.go('#/org/silicons') } });
+  else if (r.state === 'declined') toast(`${r.answeredBy?.name || 'An owner or admin'} said no to ${r.wish.name}.${r.reason ? ` “${r.reason}”` : ''}`, '', { action: { label: 'See', run: () => shell.go('#/org/silicons') } });
 }
 // One they said yes to on this page: its chat opens when it is ready, unless they went on to something else.
 async function finished(r) {

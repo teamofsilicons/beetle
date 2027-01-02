@@ -3281,13 +3281,22 @@
     const body = bodyNode(e);
     if (body) stack.append(body);
     if (body?.querySelector('.wide')) row.classList.add('wide');
-    if (e.error) stack.append(el('div', { class: 'bt-error' }, ic('warning'), el('span', { class: 'bt-error-text' }, e.error)));
+    if (e.error) stack.append(errorNode(e));
     row.append(el('div', { class: 'bt-line' }, side === 'other' && group ? el('div', { class: 'bt-gutter' }) : null, stack));
     const reacts = reactionsNode(e);
     if (reacts) row.append(reacts);
     const meta = metaNode(e);
     if (meta) row.append(meta);
     return row;
+  }
+
+  // An answer that failed, and where Beetle knows why: the same question once more (for the newest one: tab.css), and what
+  // was said about it where it happened.
+  function errorNode(e) {
+    const asked = e.cause && state.entries[state.entries.findLastIndex((x, i) => x.role === 'user' && !isLocal(x) && i < state.entries.findIndex((y) => y.id === e.id))];
+    return el('div', { class: 'bt-error' }, ic('warning'), el('span', { class: 'bt-error-text' }, e.error,
+      e.detail ? el('details', { class: 'bt-error-more' }, el('summary', {}, 'What happened'), el('p', {}, e.detail)) : null),
+    asked?.text && !asked.attachments?.length ? el('button', { type: 'button', class: 'bt-error-go bt-error-again', onclick: (ev) => { ev.currentTarget.disabled = true; beetle.send(asked.text, { replyTo: asked.reply?.id || null }); } }, 'Ask again') : null);
   }
 
   // A message keeps its node for as long as it reads the same, so a voice note or a video that is
@@ -3300,7 +3309,7 @@
   function sigOf(e) {
     let s = sigs.get(e);
     if (s === undefined) {
-      s = JSON.stringify([e.role, e.text, e.attachments || 0, e.steps?.length || 0, e.ms || 0, e.error || '', e.stopReason || '', !!e.edited, e.at,
+      s = JSON.stringify([e.role, e.text, e.attachments || 0, e.steps?.length || 0, e.ms || 0, e.error || '', e.cause || '', e.detail || '', e.stopReason || '', !!e.edited, e.at,
         e.reply ? [e.reply.id, e.reply.text, !!e.reply.gone, e.reply.from?.id, e.reply.from?.name] : 0, e.pending || '', e.problem || '',
         e.from ? [e.from.id, e.from.name, e.from.pfp, e.from.kind] : 0, e.forwarded ? (e.forwarded.silicon ? 2 : 1) : 0,
         e.reactions?.length ? e.reactions.map((r) => [r.emoji, r.count, !!r.mine, (r.names || []).join(','), r.image || '', (r.who || []).map((w) => w.pfp || w.seed || '').join(',')]) : 0,

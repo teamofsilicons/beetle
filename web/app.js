@@ -1209,11 +1209,37 @@ async function ended() {
     const row = accounts.all().find((a) => a.account.id === was);
     if (row?.state === 'ok') { boot(); return; }          // it was signed in again meanwhile, in another tab
     dropSnap(was);
+    if (!next && row?.state === 'blocked') { blockedPage(row); return; }      // still signed in: it waits for an admin
     if (!next) { startOver(accounts.endedWords(row)); return; }
     await switchTo(next.account.id, '#/', { leaving: true });
-    if (['removed', 'by_admin'].includes(row?.why)) accounts.opened(row); else toast(`${was.replace(/^c:/, '')} was signed out.`, '', { action: { label: 'Sign in again', run: () => accounts.signInAs(was) } });
+    if (row?.state === 'blocked' || ['removed', 'by_admin'].includes(row?.why)) accounts.opened(row); else toast(`${was.replace(/^c:/, '')} was signed out.`, '', { action: { label: 'Sign in again', run: () => accounts.signInAs(was) } });
   } finally { ending = false; }
 }
+
+// The account in use can't be opened, as its organization doesn't allow an app Beetle needs. It is still signed in: once an admin
+// turns the app on it opens, by **Try again** or by itself.
+let waitsFor = null;                        // whose page this is
+function blockedPage(row) {
+  waitsFor = row.account.id;
+  closeFeed();
+  tabhost.closeAll();
+  hub.shut();
+  begin.shut();
+  app.side = null;
+  delete root.dataset.pane;
+  const other = accounts.ready().find((a) => a.account.id !== row.account.id);
+  const { title, text } = accounts.blockedWords(row);
+  const again = h('button', { class: 'btn lg primary', type: 'button', onclick: async () => {
+    again.disabled = true;
+    await accounts.load().catch(oops);
+    if (waitsFor && again.isConnected) { again.disabled = false; toast(`${accounts.spaceName(row.space)} still hasn’t allowed it.`); }
+  } }, 'Try again');
+  document.title = 'Beetle';
+  root.replaceChildren(h('div', { class: 'signin' }, h('div', { class: 'signin-card' }, logo('big'), h('h1', {}, title), h('p', { class: 'signin-lead' }, text), h('div', { class: 'stack' }, again,
+    other ? h('button', { class: 'btn lg', type: 'button', onclick: () => switchTo(other.account.id, '#/', { leaving: true }) }, 'Use another account') : h('button', { class: 'btn lg', type: 'button', onclick: () => accounts.signInOther() }, 'Use another account')))));
+}
+accounts.onChange(() => { if (waitsFor && waitsFor === whose.account() && accounts.ready().some((a) => a.account.id === waitsFor)) boot(); });
+setInterval(() => { if (waitsFor && !document.hidden) accounts.load().catch(() => {}); }, 60000);
 
 // ---------- another account ----------
 // The page goes over to it without being loaded again: what this browser remembers of it is on screen at once, and what
@@ -2332,6 +2358,7 @@ let boots = 0;
 // `known`: what this browser remembers of the account, when the page goes over to it and doesn't have to ask who it is.
 async function boot(known = null) {
   const run = ++boots;
+  waitsFor = null;
   unreachable = false;
   clearTimeout(retryTimer);
   for (const fn of app.leave.splice(0)) { try { fn(); } catch { /* leaving anyway */ } }
@@ -2370,6 +2397,13 @@ async function boot(known = null) {
     if (err) history.replaceState(null, '', location.pathname + location.hash);
     renderSignin(err || '');
     return undefined;
+  }
+  if (me.org?.state === 'blocked') {
+    whose.be(me.account.id);
+    await accounts.load().catch(() => {});
+    if (run !== boots) return undefined;
+    const row = accounts.last().accounts.find((a) => a.account.id === me.account.id);
+    if (row?.state !== 'ok') { blockedPage(row || { account: me.account, space: me.space }); return undefined; }
   }
   whose.be(me.account.id);
   prefs.of(me.account.id, !me.org);

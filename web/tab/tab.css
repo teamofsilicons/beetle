@@ -496,6 +496,11 @@ button.bt-id:active { background: var(--panel-2); }
 .bt-error-go { flex: none; height: 24px; margin-left: 2px; padding: 0 10px; border: 0; border-radius: var(--radius-control); background: color-mix(in oklab, var(--warn) 13%, var(--bg)); color: var(--warn); font-size: 12.5px; font-weight: 500; white-space: nowrap; transition: background-color var(--duration-fast) var(--ease-standard); }
 @media (hover: hover) and (pointer: fine) { .bt-error-go:hover { background: color-mix(in oklab, var(--warn) 20%, var(--bg)); } }
 .bt-error-go:active { background: color-mix(in oklab, var(--warn) 24%, var(--bg)); }
+/* Asked again is the last question alone: once something came after it, the button goes. */
+.bt-msg:has(~ .bt-msg) .bt-error-again { display: none; }
+.bt-error-more { margin-top: 2px; }
+.bt-error-more > summary { width: fit-content; cursor: default; text-decoration: underline; text-underline-offset: 2px; }
+.bt-error-more > p { margin: 4px 0 0; }
 @media (pointer: coarse) { .bt-error-go { height: 32px; padding: 0 12px; font-size: 13.5px; } }
 .bt-msg.stuck { margin-top: 4px; }
 .bt-msg.stuck .bt-stack { max-width: 100%; }

@@ -56,7 +56,7 @@ function prompt() {
   open = q.id;
   if (!shown.has(q.id)) {
     shown.add(q.id);
-    notify.show(`access:${q.id}`, { id: q.id, title: `${q.silicon.name} asks for access`, body: q.says, sticky: true, onOpen: () => window.focus() });
+    notify.show(`access:${q.id}`, { id: q.id, title: q.title || `${q.silicon.name} asks for access`, body: q.title ? q.text : q.says, sticky: true, onOpen: () => window.focus() });
   }
   // Each part it asks for can be left out. What only the computer itself can allow has no box here.
   const picked = new Set(q.caps);
@@ -74,9 +74,9 @@ function prompt() {
     return got || { gone: true };
   };
   modal({
-    title: `${q.silicon.name} asks for access`,
+    title: q.title || `${q.silicon.name} asks for access`,
     body: h('div', { class: 'ask-access' },
-      h('div', { class: 'ask-who' }, face(q.silicon, 'lg'), h('p', { class: 'ask-why' }, q.says)),
+      h('div', { class: 'ask-who' }, face(q.silicon, 'lg'), h('p', { class: 'ask-why' }, q.title ? q.text : q.says)),
       h('ul', { class: 'cap-list' }, q.caps.map((cap) => capLine(cap, there.includes(cap) ? { note: onlyThere ? '' : `You allow this one on ${q.source.name}` } : { picked: q.caps.length > 1 ? picked : null }))),
       onlyThere ? h('p', { class: 'ask-there' }, icon('laptop'), `To allow it, open Beetle on ${q.source.name}.`) : null),
     actions: [

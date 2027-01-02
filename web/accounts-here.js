@@ -100,8 +100,10 @@ export function signInAs(want, { title = '', text = '', back = '#/', href = '' }
 // A sign-in from before organizations: Silicon Accounts has to be asked once more, for all apps. Answers what to show, or null
 // when the error is about something else.
 export function askedAgain(e, back = '#/') {
-  if (e?.code !== 'organizations_sign_in') return null;
-  const go = () => leave(`${e.details?.start || '/auth/start?again=1'}&back=${enc(`${whose.pageOf(whose.account(), back)}`)}`);
+  return e?.code === 'organizations_sign_in' ? askAgain(e.details?.start, back) : null;
+}
+export function askAgain(start = '', back = '#/') {
+  const go = () => leave(`${start || '/auth/start?again=1'}&back=${enc(`${whose.pageOf(whose.account(), back)}`)}`);
   return h('div', { class: 'note org-again' }, h('p', {}, 'To show your organizations, Silicon Accounts asks once more.'), h('button', { class: 'btn primary', type: 'button', onclick: go }, 'Continue'));
 }
 // One this browser knows nothing of. An individual account is told from a work account by its name.
@@ -140,6 +142,12 @@ export function endedWords(a) {
   if (a?.why === 'by_admin') return `You’ve been signed out of ${spaceName(a.space)}. One of its admins did that. You can sign in again any time.`;
   return 'You were signed out.';
 }
+const APPS = { dm: 'Silicon DM', ring: 'Silicon Ring', briefcase: 'Silicon Briefcase', write: 'Silicon Write', calc: 'Silicon Calc', present: 'Silicon Present', 'silicon-organizations': 'Silicon Organizations', 'silicon-contacts': 'Silicon Contacts' };
+// What its organization has to allow first: an app Beetle needs, or Beetle itself.
+export function blockedWords(a) {
+  const name = spaceName(a.space);
+  return { title: `Beetle can’t open ${name} yet`, text: `${name} hasn’t allowed ${a.why === 'beetle' ? 'Beetle' : `${APPS[a.why] || 'an app'}, and Beetle needs it`}. An owner or admin can turn it on.` };
+}
 // One that ended somewhere else, or that its organization doesn't let in.
 export async function opened(a) {
   const name = spaceName(a.space);
@@ -153,8 +161,8 @@ export async function opened(a) {
   if (a.state === 'blocked') {
     const other = ready()[0];
     const did = await modal({
-      title: `Beetle can’t open ${name} yet`,
-      body: h('p', { class: 'lead' }, `${name} hasn’t allowed ${a.why || 'an app'}, and Beetle needs it. An owner or admin can turn it on.`),
+      title: blockedWords(a).title,
+      body: h('p', { class: 'lead' }, blockedWords(a).text),
       actions: [other ? { label: other.account.id === whose.account() ? 'Close' : 'Use another account', value: 'other' } : null, { label: 'Try again', kind: 'primary', value: 'again' }],
     });
     if (did === 'again') { await load().catch(() => {}); const now = all().find((x) => x.account.uuid === a.account.uuid); return now?.state === 'ok' ? does.open(now.account.id) : toast(`${name} still hasn’t allowed it.`); }
