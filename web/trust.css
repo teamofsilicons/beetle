@@ -74,3 +74,24 @@
 .trust-card h2 { font-size: 14px; font-weight: 550; line-height: 1.3; letter-spacing: -.01em; }
 .trust-card p, .trust-card .trust-list { margin: 4px 0 8px; color: var(--text-secondary, var(--text-muted)); font-size: 13px; line-height: 1.4; text-wrap: pretty; }
 .trust-card a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+
+/* ---------- the mark of a silicon that isn't one's own ---------- */
+.ai-mark { display: inline-block; flex: none; margin-left: 2px; padding: 1px 5px; border: 1px solid currentColor; border-radius: 5px; font-size: 11px; font-weight: 550; line-height: 1.3; letter-spacing: .02em; vertical-align: .12em; opacity: .72; }
+
+/* ---------- reporting ---------- */
+.report { display: flex; flex-direction: column; gap: 14px; outline: none; }
+.report :is(.lead, .report-help):focus { outline: none; }
+.report .hub-row { min-height: 52px; }
+.report-help { padding: 12px 14px; border-radius: var(--radius-control, 10px); background: var(--surface-muted); font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.report-sent { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 14px; border: 1px solid var(--border); border-radius: var(--radius-container); corner-shape: var(--corner-shape); }
+.report-sent dt { color: var(--text-muted); font-size: 13px; }
+.report-sent dd { margin: 1px 0 0; font-size: 14.5px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.report-sent [data-kind="id"] dd { color: var(--text-muted); font-size: 12.5px; }
+.report .tick { padding: 0; font-size: 14px; }
+.report .trust-say { margin: 0; }
+.report .trust-say:empty { display: none; }
+.report > .btn.sm { align-self: flex-start; }
+.report-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.report-link { min-height: 36px; color: var(--text-muted); font-size: 13.5px; font-weight: 400; }
+.hub-card.act + .hub-card.act { margin-top: 14px; }
+.person-more { display: flex; justify-content: center; gap: 8px; margin-top: 4px; }

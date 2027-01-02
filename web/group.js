@@ -8,6 +8,8 @@
 import { api, h, icon, avatar, groupAvatar, menu, toast, oops, modal, confirmBox, spinner, toneOf } from './ui.js';
 import { newAvatarSeed } from './create.js';
 import { onSwitch } from './whose.js';
+import { report, reportLink } from './report.js';
+import { aiMark } from './trust-parts.js';
 import { picker, busy, isBusy, copy, face, saying } from './social.js';
 
 const enc = encodeURIComponent;
@@ -200,7 +202,7 @@ export async function groupPage(does, main, cid) {
     const any = items.some((x) => x && x !== 'sep');
     dots.addEventListener('click', () => menu(dots, items));
     return h('div', { class: 'item group-person', 'data-key': m.id, oncontextmenu: any ? (e) => { e.preventDefault(); menu({ x: e.clientX, y: e.clientY }, items); } : null }, pic,
-      h('div', { class: 'grow' }, h('b', { dir: 'auto' }, m.name, m.me ? h('span', { class: 'group-you' }, ' (you)') : null),
+      h('div', { class: 'grow' }, h('b', { dir: 'auto' }, m.name, m.me ? h('span', { class: 'group-you' }, ' (you)') : aiMark(m.id)),
         now?.doing ? h('p', { class: 'group-doing' }, now.doing) : invited && m.by?.name ? h('p', {}, `Invited by ${m.by.name}`) : m.name !== m.id ? h('p', { class: 'mono' }, m.id) : null),
       h('div', { class: 'item-actions' }, m.owner ? h('span', { class: 'badge info' }, 'Owner') : null, invited ? h('span', { class: 'badge warn', title: 'They join when they accept.' }, 'Invited') : null, any ? dots : null));
   }
@@ -334,6 +336,7 @@ export async function groupPage(does, main, cid) {
       row('eye-slash', 'Hide from Beetle', { detail: 'It stays on Silicon DM, and comes back when you open it.', run: async () => {
         try { await api(`/api/rail/${enc(key)}/hidden`, { method: 'PUT', body: { hidden: true } }); does.left(cid, { hidden: true, title: info.title }); } catch (e) { oops(e); }
       } }),
+      row('flag', 'Report', { run: () => report({ type: 'group', chat: cid }) }),
       info.may?.leave ? row('sign-out', 'Leave group', { danger: true, run: leave }) : null,
       info.may?.end ? row('trash', 'Delete group', { danger: true, run: async () => {
         if (await confirmBox({ title: `Delete ${info.title}?`, text: 'Everyone is taken out, and nobody can read it any more. This can’t be undone.', action: 'Delete', danger: true })) await change(null, () => api(url, { method: 'DELETE', body: {} }));
@@ -491,6 +494,7 @@ export async function joinPage(ctx, main, token) {
   let on = true;
   ctx.onLeave?.(() => { on = false; });
   const at = `/api/join/${enc(token)}`;
+  const link = { type: 'invite', link: `${window.location.origin}/#/join/${token}` };
   const sheet = (...kids) => { if (on) main.replaceChildren(h('div', { class: 'page' }, h('div', { class: 'page-in narrow' }, h('div', { class: 'invite-card' }, ...kids)))); };
   const away = (words = 'Not now') => h('button', { class: 'btn lg ghost', type: 'button', onclick: () => ctx.go('#/') }, words);
   const line = (...kids) => h('div', { class: 'row', style: { justifyContent: 'center' } }, ...kids);
@@ -510,7 +514,7 @@ export async function joinPage(ctx, main, token) {
     const problem = h('div', { class: 'note bad', hidden: true });
     const pic = groupAvatar({ id: g.seed, title: g.title, pfp: g.pfp }, 'xl');
     const about = [h('h1', {}, g.title), g.count ? h('p', { class: 'muted' }, countWords(g)) : null, g.description ? h('p', { class: 'invite-about' }, g.description) : null];
-    if (!i.me) return sheet(pic, about, h('p', { class: 'invite-about' }, `${i.by.name} invited you.`), act(i.ask ? 'Sign in to ask to join' : 'Sign in to join', async () => { keepJoin(token); ctx.signIn(); }));
+    if (!i.me) return sheet(pic, about, h('p', { class: 'invite-about' }, `${i.by.name} invited you.`), act(i.ask ? 'Sign in to ask to join' : 'Sign in to join', async () => { keepJoin(token); ctx.signIn(); }), reportLink(link, { signedIn: false }));
     if (i.me.state === 'in') return sheet(pic, about, h('p', { class: 'invite-about' }, 'You are in this group.'), act('Open', async () => ctx.go(`#/c/${enc(i.chat.id)}`)));
     if (i.me.state === 'asked') return sheet(pic, about, h('p', { class: 'invite-about' }, 'You asked to join. It shows up in your chats when someone there lets you in.'), problem, line(act('Done', async () => ctx.go('#/')), h('button', { class: 'btn lg ghost', type: 'button', onclick: async () => { try { await api(at, { method: 'DELETE', body: {} }); await draw(); } catch (e) { oops(e); } } }, 'Take it back')));
     return sheet(pic, about, h('p', { class: 'invite-about' }, i.ask ? 'Someone there lets you in.' : `${i.by.name} invited you.`), problem, line(away(), act(i.ask ? 'Ask to join' : 'Join', async () => {
@@ -518,7 +522,7 @@ export async function joinPage(ctx, main, token) {
       if (!r.chat) { await draw(); return; }
       await Promise.resolve(ctx.refresh?.()).catch(() => {});
       if (on) ctx.go(`#/c/${enc(r.chat.id)}`);
-    })));
+    })), reportLink(link));
   }
   return draw();
 }

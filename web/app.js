@@ -45,6 +45,9 @@ import * as celebrate from './celebrate.js';
 import { trustPage } from './trust.js';
 import * as myData from './my-data.js';
 import * as trustCard from './trust-card.js';
+import * as blocks from './blocks.js';
+import * as reports from './report.js';
+import { ownIs } from './trust-parts.js';
 import './glide.js';                         // the sliding hover of every list here (the chats, menus, pickers)
 import * as dock from './dock.js';           // the side window: what is opened inside Beetle, beside the chat
 import { forgetOpened } from './open/forget.js';
@@ -248,6 +251,8 @@ function onFeed(ev) {
     case 'account.gone': ended(); break;
     case 'trust': trustCard.read().then((t) => { if (t?.must) mustWait(); }); break;       // the terms, or how the account stands
     case 'my_data': myData.changed(); break;
+    case 'blocks': blocks.load().catch(() => {}); loadRail(); break;
+    case 'report': case 'act': reports.changed(); trustCard.read(); break;
     case 'notify': louder(ev, app.me.account.id); break;
     case 'attention': notify.setHow(ev); break;
     case 'hello': {
@@ -799,6 +804,7 @@ const ctx = {
   // A silicon as an organization's pages name it: what the list knows of it, else what they say.
   faceOfSilicon: (s, size = '') => avatar({ ...(app.silicons.find((x) => x.handle === s.handle) || { id: `si:${s.handle}`, handle: s.handle, displayName: s.displayName || s.name, pfp: s.pfp, seed: s.seed }) }, size),
   tookMe: (m) => tookMe(m),
+  standing: () => mustWait(),
   firstSteps: (at) => firstSteps(at),
   // For a page that shows the silicons and the Home as they are now: told when one of them is another one. Answers how to stop.
   onShell(fn) { const one = { fn, was: shellNow() }; shells.add(one); return () => shells.delete(one); },
@@ -953,6 +959,7 @@ function jumpNow(key) {
   tabhost.tellChat(key, { type: 'jump', id: app.jump.id });
   app.jump = null;
 }
+ownIs((id) => app.silicons.some((s) => s.role !== 'guest' && (s.id === id || `si:${s.handle}` === id)));
 // Who a mention is: a card, from where they can be written to or saved.
 async function whoIs(id) {
   const r = await people.personDialog(app.me.account.id, id, { changed: loadRail });
@@ -2492,6 +2499,7 @@ async function boot(known = null) {
   dock.start({ root, escape: () => escape(), items: () => app.rail.items, picOf, go, renamed: (key, link) => tabhost.deliver(key, { type: 'card.again', link }), me: () => app.me?.account, resizeSide: () => app.resizeSide() });
   counting();
   trustCard.read();
+  blocks.load().catch(() => {});
   openFeed();
   fresh.then(() => { if (run === boots && app.rail.dm) people.everyone(app.me.account.id).catch(() => {}); });   // who can be mentioned, read before it is asked for
   // What was drawn as if there were a Home with an account in it, or as if there were none, is drawn again once it is known.

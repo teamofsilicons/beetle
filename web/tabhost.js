@@ -21,6 +21,9 @@ import { mayRing } from './notify.js';
 import { EmojiFinder, nameFor } from './emoji-find.js';
 import { packDialog, stickerDialog } from './stickers.js';
 import * as prefs from './prefs.js';
+import * as blocks from './blocks.js';
+import { report } from './report.js';
+import { aiMark, needsMark } from './trust-parts.js';
 import { account, as, onSwitch } from './whose.js';
 import { EMPTY as NO_CUSTOM, documentFor, drawChat, drawnFrom, hasStandard, needs } from './tab/document.js';
 
@@ -845,6 +848,7 @@ export function layout({ narrow: next = false } = {}) {
 }
 // How they like their chats changed in Settings.
 prefs.onChange(() => { for (const t of tabs.values()) t.tell({ type: 'look', ...prefs.chatLook() }); });
+blocks.onChange(() => { for (const t of tabs.values()) t.blocksChanged(); });
 // Leaving a chat for another place ends a voice note being recorded in it. A call goes on: it is
 // ended only from its own screen.
 export function leaving() {
@@ -866,7 +870,7 @@ const AGAIN = new Set(['message', 'message.gone', 'receipt', 'turn.end']);
 // What only the chat on screen may ask for: it acts on the page around it, the clipboard or the
 // keyboard. A chat kept alive out of sight still runs (a silicon's own code too), so it is refused
 // there. Sending and uploading go on: a send begun on screen may finish after the carbon moved on.
-const ON_SCREEN = new Set(['copy', 'settings', 'share', 'chatInfo', 'back', 'find', 'count', 'escape', 'download', 'forward', 'edit', 'deleteMessages', 'inspect', 'react', 'open', 'briefcasePick', 'makeDoc', 'saveLink', 'pin', 'lookIn', 'camera', 'who']);
+const ON_SCREEN = new Set(['copy', 'settings', 'share', 'chatInfo', 'back', 'find', 'count', 'escape', 'download', 'forward', 'edit', 'deleteMessages', 'inspect', 'react', 'open', 'briefcasePick', 'makeDoc', 'saveLink', 'pin', 'lookIn', 'camera', 'who', 'report', 'unblock', 'block']);
 
 // "Inspect": one message with everything Beetle and Silicon DM know of it, for finding out why
 // something went the way it did. `shown` is the message as the chat drew it.
@@ -1114,7 +1118,21 @@ function makeTab(shell, box, target) {
     const kind = m.kind || (/^si:/.test(m.id) ? 'silicon' : 'carbon');
     const out = { id: m.id, name: m.name || m.id, pfp: /^https:\/\//.test(m.pfp || '') ? m.pfp : null, kind, ...(m.uuid ? { uuid: m.uuid } : {}) };
     if (kind === 'silicon') { const look = lookOf({ id: m.id, uuid: m.uuid, seed: m.seed }); out.avatar = look.fallback; out.colors = look.colors; }
+    if (kind === 'silicon') out.ai = needsMark(m.id);
+    if (blocks.has(m)) out.blocked = true;
     return out;
+  };
+  // The one a chat is with, where there is only one.
+  const otherNow = () => {
+    if (!chat) return s?.id ? { id: s.id, uuid: s.uuid, name: s.displayName } : null;
+    const other = chat.kind === 'group' ? null : chat.members?.find((m) => m.id !== (chat.me || me.id) && m.id !== me.id);
+    return other ? { ...other, name: chat.shownTitle || chat.title || other.name } : null;
+  };
+  // Whether they blocked who it is with: what stands then where one writes.
+  const shutNow = () => { const who = otherNow(); return who && blocks.has(who) ? blocks.saysOf(who.name) : null; };
+  const blocksChanged = () => {
+    if (chat?.members?.length) { chat.members = chat.members.map(({ blocked, ...m }) => (blocks.has(m) ? { ...m, blocked: true } : m)); tell({ type: 'members', members: chat.members }); }
+    tell({ type: 'shut', shut: shutNow() });
   };
   // Who is in it changed, or its name: everywhere it shows (the frame, its header, the window title).
   function setPeople({ members, title } = {}) {
@@ -1254,7 +1272,7 @@ function makeTab(shell, box, target) {
         missed = p.missed;
         made = p.custom || NO_CUSTOM;
         custom = drawnFrom(made, { chat: true });
-        init = { mode: 'chat', role: 'member', ...p.start, ...shared, side: sideRead(), status, models: { names: [], map: {}, usable: [], default: '' }, model: '', custom, nudge: { open: false } };
+        init = { mode: 'chat', role: 'member', ...p.start, ...shared, shut: shutNow(), ai: needsMark(otherNow()?.id), side: sideRead(), status, models: { names: [], map: {}, usable: [], default: '' }, model: '', custom, nudge: { open: false } };
       } else {
         // A read ahead that failed is read again. One that worked may be old: a reply it saw being
         // written may be over, so the chat starts without one and the read made below says.
@@ -1271,7 +1289,7 @@ function makeTab(shell, box, target) {
         const picked = localStorage.getItem(modelKey) || (shell.me.org ? null : localStorage.getItem(`beetle:model:${handle}`));   // (kept without the account before there were several)
         const look = lookOf(s);
         init = {
-          mode: 'silicon', role: s.role || 'custodian', chat: null, ...shared,
+          mode: 'silicon', role: s.role || 'custodian', chat: null, ...shared, shut: shutNow(), ai: needsMark(s.id),
           silicon: { id: (siliconId = String(s.id || '')), handle, name: s.displayName, pfp: photo, avatar: look.fallback, colors: look.colors, description: s.description },
           side: sideRead(), status, models, model: models.names.includes(picked) ? picked : models.default,
           history: { entries: got?.entries || [], live: early ? null : got?.live || null, older: got?.older ?? null, blocked: stuck !== undefined ? stuck : got?.blocked || null }, custom,
@@ -1723,6 +1741,15 @@ function makeTab(shell, box, target) {
       shell.who?.(String(id));
       return true;
     },
+    // To our team, about one message of somebody else; about whoever it is with; and who they don't want to hear from. All of
+    // it is asked on Beetle's own page.
+    report: (id) => {
+      pressedFor('Report');
+      report({ type: 'message', chat: chat ? chat.id : key, message: String(id) });
+      return true;
+    },
+    block: () => { pressedFor('Block'); const who = otherNow(); if (who) blocks.ask(who); return true; },
+    unblock: () => { pressedFor('Unblock'); const who = otherNow(); if (who) blocks.unblock(who); return true; },
     // What is pinned in this chat, newest pin first: { items, older }. Pinning is for everyone in it.
     pins: (before) => api(`${base}/chat/pins${before ? `?before=${enc(String(before).slice(0, 1000))}` : ''}`),
     pin: (id, on) => {
@@ -1968,6 +1995,7 @@ function makeTab(shell, box, target) {
     silicon: !chat,
     used: Date.now(),
     tell,
+    blocksChanged,
     inset: () => tell({ type: 'inset', top: inset() }),
     streaming: () => !!off,
     deliver(event) {
@@ -2353,7 +2381,7 @@ async function openCall(s, base, viaInterface, answer = null, withVideo = false)
   const grow = h('button', { class: 'btn icon call-grow', type: 'button', title: 'Back to the call', 'aria-label': 'Back to the call', onclick: () => small(false) }, icon('arrows-out-simple'));
   const sink = h('div', { hidden: true });
   const video = callVideo({ refresh: () => look(), small: () => small(true), list: listOf, press: (a) => may(a) });
-  const title = h('h2', {}, s.displayName);
+  const title = h('h2', {}, s.displayName, s.group ? null : aiMark(s.id));
   const large = h('div', { class: 'call-ring' }, s.group ? groupAvatar(s, 'xl') : avatar(s, 'xl'));
   const box = tint(h('div', { class: 'call', role: 'dialog', 'aria-modal': 'true', 'aria-label': `Call with ${s.displayName}`, tabindex: '-1' },
     shrink, video.float,
@@ -2993,6 +3021,7 @@ export function ringIn(c, of = account()) {
   const place = hosts.place(of);
   const from = c.from || {};
   const who = { id: from.id || '', uuid: from.uuid || '', displayName: from.name || from.id || 'Someone', pfp: from.pfp || null };
+  const ai = () => (of === account() ? aiMark(who.id) : /^si:/.test(who.id) ? h('span', { class: 'ai-mark' }, 'AI') : null);
   const stack = banners();
   if (!stack.contains(document.activeElement)) ringBack = document.activeElement;
   const decline = h('button', { class: 'btn decline', type: 'button', title: 'Decline', 'aria-label': `Decline the call from ${who.displayName}`, onclick: () => pick(false) }, icon('phone-disconnect', 'fill'));
@@ -3005,7 +3034,7 @@ export function ringIn(c, of = account()) {
   const say = h('span', { class: 'ringing-say', role: 'alert' });
   const node = tint(h('div', { class: 'ringing', role: 'group' },
     h('span', { class: 'call-ring' }, avatar(who)),
-    h('span', { class: 'ringing-who' }, h('b', {}, who.displayName, place ? h('span', { class: 'ringing-at' }, ` · ${place}`) : null), what),
+    h('span', { class: 'ringing-who' }, h('b', {}, who.displayName, ai(), place ? h('span', { class: 'ringing-at' }, ` · ${place}`) : null), what),
     say, decline, answer, seen), who);
   // Who is calling, and what: a call, or a group call with the others named (people by their first
   // name, the first 20 in full in its tooltip, then how many more).
@@ -3016,7 +3045,7 @@ export function ringIn(c, of = account()) {
     const text = !r?.group ? (r?.video ? 'Video call' : 'Calling…') : `${r.video ? 'Group video call' : 'Group call'}${short.length ? ` with ${listOf(short, total)}` : ''}`;
     if (what.textContent !== text) what.textContent = text;
     if (others.length) what.title = `Group call with ${others.map((o) => o.name).join(', ')}${total > others.length ? ` and ${total - others.length} more` : ''}`; else what.removeAttribute('title');
-    const kind = `${r?.group ? (r.video ? 'Group video call' : 'Group call') : r?.video ? 'Video call' : 'Call'} from ${who.displayName}${place ? `, ${place}` : ''}`;
+    const kind = `${r?.group ? (r.video ? 'Group video call' : 'Group call') : r?.video ? 'Video call' : 'Call'} from ${who.displayName}${ai() ? ', AI' : ''}${place ? `, ${place}` : ''}`;
     node.setAttribute('aria-label', kind);
     if (say.textContent !== kind) say.textContent = kind;
     // Two ways to take a video call: with video, or with sound only.

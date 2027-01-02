@@ -19,3 +19,12 @@ export function longDay(at) {
 export const filled = (text, values) => String(text || '').replace(/\{(\w+)\}/g, (all, key) => values[key] ?? all);
 // What stands before the first colon is bold.
 export const boldStart = (text) => { const at = text.indexOf(':'); return at < 0 ? [text] : [h('b', {}, text.slice(0, at + 1)), text.slice(at + 1)]; };
+
+// ---------- the mark "AI" ----------
+// It stands beside the name of a silicon that isn't one's own, where somebody may not know yet what it is (docs/trust.md, "The
+// mark AI"). app.js says which are one's own.
+let own = () => false;
+export const ownIs = (fn) => { own = fn; };
+export const isOwn = (id) => own(String(id || ''));
+export const needsMark = (id) => /^si:/.test(String(id || '')) && !isOwn(id);
+export const aiMark = (id) => (needsMark(id) ? [' ', h('span', { class: 'ai-mark' }, 'AI')] : null);

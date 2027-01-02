@@ -4,7 +4,10 @@
 // resolves with is written above it.
 import { api, askApproval, h, icon, avatar, groupAvatar, orgAvatar, modal, toast, oops, spinner, debounce, confirmBox, ago, when } from './ui.js';
 import { onSwitch } from './whose.js';
-import { contactLine, everyone, peopleChanged } from './people.js';
+import { aboutActs, contactLine, everyone, peopleChanged } from './people.js';
+import * as blocks from './blocks.js';
+import { reportLink } from './report.js';
+import { aiMark, isOwn } from './trust-parts.js';
 import { OVER, OVER_TEXT, whatTheySeeOfGuest } from './org-parts.js';
 
 const enc = encodeURIComponent;
@@ -767,7 +770,7 @@ export function chatInfoDialog(ctx, chat) {
       const done = (value) => { if (!gone(area)) close(value); };
       function draw(info) {
         const list = h('div', { class: 'list' }, info.members.map((m) => h('div', { class: 'item' }, face(m),
-          h('div', { class: 'grow' }, h('b', {}, m.name), m.name !== m.id ? h('p', { class: 'mono' }, m.id) : null),
+          h('div', { class: 'grow' }, h('b', {}, m.name, aiMark(m.id)), m.name !== m.id ? h('p', { class: 'mono' }, m.id) : null),
           h('div', { class: 'item-actions' }, m.me ? h('span', { class: 'badge' }, 'You') : null))));
         const off = h('button', { class: 'btn ghost', type: 'button', title: 'It stays on Silicon DM.', 'data-key': 'off' }, 'Hide from Beetle');
         off.addEventListener('click', async () => {
@@ -792,6 +795,7 @@ export function chatInfoDialog(ctx, chat) {
           list,
           other && !other.deleted && info.members.length === 2 ? contactLine(other, { changed: () => { changed = true; ctx.refresh?.(); } }) : null,
           mute,
+          other && !other.deleted && !isOwn(other.id) && info.members.length === 2 ? aboutActs(other, () => done()) : null,
           // On a phone the buttons take two lines; Done keeps to the right edge either way.
           h('div', { class: 'row wrap' }, off,
             h('button', { class: 'btn', type: 'button', 'data-key': 'done', style: { marginLeft: 'auto' }, onclick: () => done() }, 'Done')));
@@ -849,15 +853,16 @@ export function invitationsDialog(ctx, rail) {
         const no = h('button', { class: 'btn sm ghost', type: 'button' }, 'Decline');
         const yes = h('button', { class: 'btn sm primary', type: 'button' }, inv.kind === 'request' ? 'Accept' : 'Join');
         const request = inv.kind === 'request';
+        const who = request ? inv.with : inv.by?.id ? inv.by : null;       // whom they may not want to hear from again
         const by = request ? inv.with?.id || 'Chat request' : inv.by?.name || 'Someone';
         const row = h('div', { class: request ? 'item request' : 'item' },
           inv.kind === 'group' ? groupAvatar({ id: inv.id, title: inv.title }) : face(inv.with || { id: inv.id, name: inv.title }),
-          h('div', { class: 'grow' }, h('b', { dir: 'auto' }, inv.title), h('p', {}, `${by}${inv.at ? ` · ${ago(inv.at)}` : ''}`)),
+          h('div', { class: 'grow' }, h('b', { dir: 'auto' }, inv.title, aiMark(inv.with?.id)), h('p', {}, `${by}${inv.at ? ` · ${ago(inv.at)}` : ''}`)),
           request && inv.previewSource === 'history' && h('small', {}, 'Last message', inv.previewAt ? ` · ${ago(inv.previewAt)}` : ''),
           request && (inv.preview
             ? h('div', { class: 'request-message', dir: 'auto' }, inv.preview)
             : h('small', {}, 'No message was delivered with this request.')),
-          h('div', { class: 'item-actions' }, no, yes));
+          h('div', { class: 'item-actions' }, who ? h('button', { class: 'btn sm ghost', type: 'button', onclick: async () => { if (await blocks.ask(who)) done({ changed: true }); } }, 'Block') : null, no, yes));
         no.addEventListener('click', () => answer(inv, false, no, yes, row));
         yes.addEventListener('click', () => answer(inv, true, yes, no, row));
         return row;
@@ -1033,13 +1038,14 @@ export async function invitePage(ctx, main, token) {
   }
   const s = info.silicon;
   const { org } = info;
+  const about = { type: 'invite', link: `${window.location.origin}/#/invite/${token}` };
   if (here && s.name) document.title = `${s.name} · Beetle`;
   const open = () => ctx.go(`#/s/${s.handle}`);
   const pic = avatar({ id: s.id, handle: s.handle, uuid: s.uuid, displayName: s.name, pfp: s.pfp, seed: s.seed }, 'xl');
   const of = org ? h('p', { class: 'invite-org' }, orgAvatar(org, 'xs'), h('span', {}, h('b', {}, s.name), `, a silicon of ${org.name}`)) : null;
   const title = `${info.by.name} invited you to talk to ${s.name}`;
   if (!info.me) {
-    return sheet(pic, h('h1', {}, title), of, h('div', {}, way('Sign in to accept', () => { keepInvite(token); if (ctx.signIn) ctx.signIn(); else window.location.href = '/auth/start'; })));
+    return sheet(pic, h('h1', {}, title, aiMark(s.id)), of, h('div', {}, way('Sign in to accept', () => { keepInvite(token); if (ctx.signIn) ctx.signIn(); else window.location.href = '/auth/start'; })), reportLink(about, { signedIn: false }));
   }
   if (info.me?.role && !ctx.items?.().some((x) => x.key === `s:${s.handle}`)) Promise.resolve(ctx.refresh?.()).catch(() => {});      // let in just now: into the list
   if (info.me?.role) return sheet(pic, h('h1', {}, info.me.role === 'custodian' ? `${s.name} is yours` : `You can talk to ${s.name}`), of, h('div', {}, way(`Open ${s.name}`, open)));
@@ -1078,7 +1084,7 @@ export async function invitePage(ctx, main, token) {
     if (got.state === 'asked') asked(); else open();
   });
   return sheet(pic,
-    h('h1', { title: s.id }, title),
+    h('h1', { title: s.id }, title, aiMark(s.id)),
     of,
     s.description ? h('p', { class: 'invite-about' }, s.description) : null,
     // The one thing most people arriving here don't know yet.
@@ -1087,7 +1093,7 @@ export async function invitePage(ctx, main, token) {
     org ? h('section', { class: 'they-see', 'aria-labelledby': 'they-see' }, h('h2', { id: 'they-see' }, `What ${org.name} can see`), h('p', {}, whatTheySeeOfGuest(org.name, s.name))) : null,
     note ? h('label', { class: 'field invite-note' }, h('span', { class: 'field-label' }, 'A word to who lets you in'), note) : null,
     problem,
-    line(way('Not now', home, 'ghost'), accept));
+    line(way('Not now', home, 'ghost'), accept), reportLink(about));
 }
 
 // What a group's page (group.js) uses of these dialogs.

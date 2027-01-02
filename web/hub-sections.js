@@ -16,6 +16,10 @@ import { defaultDnaPage } from './default-dna.js';
 import { every, note, toggle, pick, seg } from './hub-parts.js';
 import { ORG_SECTIONS } from './org-sections.js';
 import { hasPrivacy, privacyPage } from './privacy.js';
+import * as trustCard from './trust-card.js';
+import { dataPage } from './my-data.js';
+import { rulesPage } from './report.js';
+import { blockedPage } from './blocks.js';
 import * as celebrations from './celebrate-settings.js';
 import { readAll, asText, asJson, fileName, download } from './chat-save.js';
 
@@ -260,6 +264,13 @@ export const SECTIONS = [
     ] },
   { id: 'account', group: 'account', label: 'Account', icon: 'user-circle', words: 'profile sign out name photo', groups: account, open: (ctx, t) => readAccess(t) },
   { id: 'privacy', group: 'account', label: 'Privacy', icon: 'lock-simple', words: 'what admins see about me activity share how i use beetle counting statistics copy delete', has: hasPrivacy, page: privacyPage },
+  { id: 'blocked', group: 'account', label: 'Blocked', icon: 'prohibit', words: 'block unblock people silicons stop messages calls', page: blockedPage },
+  { id: 'your-data', group: 'account', label: 'Your data', icon: 'database', words: 'copy export download my data gdpr birthday delete my account leave close', page: (ctx, box, t) => dataPage(box, { still: t.still, left: () => ctx.standing() }),
+    things: () => [
+      { id: 'copy', title: 'A copy of what’s yours', about: 'Your chats, calls, silicons and settings, as a file.', words: 'export download backup data' },
+      { id: 'leave', title: 'Delete my Beetle account', words: 'remove close leave erase' },
+    ] },
+  { id: 'rules', group: 'account', label: 'Rules and reports', icon: 'shield-check', words: 'terms report abuse safety privacy policy contact decision object appeal', count: () => trustCard.news(), page: rulesPage },
   { id: 'devices', group: 'account', label: 'Devices', icon: 'devices', words: 'phone tablet computer', page: (ctx, box, t) => ctx.onLeave(devices.mount(box, { at: t.at, titled: t.titled })),
     things: () => [
       { id: 'every', title: 'All devices at once', about: 'Who may use a part on every device.', words: 'permissions location calendar contacts photos everyone' },

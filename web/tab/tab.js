@@ -32,6 +32,7 @@
     entries: (init.history?.entries || []).slice(),
     older: init.history?.older || null,                  // the cursor of the messages before these; null at the chat's start
     live: init.history?.live || null,
+    shut: init.shut || null,                             // they blocked who it is with: { text, button }
     blocked: init.history?.blocked || null,              // the silicon can't think now: { reason, providers, resets?, canFix, custodian? }
     storage: { ...(custom.storage || {}) },
     problem: init.problem || '',
@@ -668,7 +669,7 @@
     'turn.start', 'turn.step', 'turn.text', 'turn.end', 'storage', 'standard', 'delete.going', 'muted', 'layout', 'look', 'inset', 'jump', 'call.log']);
   const threadMethods = new Set(['files', 'media', 'download', 'open', 'copy', 'card', 'preview', 'warm', 'saveLink', 'gifs', 'emoji', 'emojiAll',
     'forward', 'edits', 'react', 'deleteMessages', 'inspect', 'back', 'find', 'call', 'mute', 'stop', 'fresh', 'settings', 'home', 'storage', 'action', 'share',
-    'pins', 'pin', 'lookIn', 'who', 'side', 'calls', 'callPast']);
+    'pins', 'pin', 'lookIn', 'who', 'report', 'side', 'calls', 'callPast']);
   let toThread = [];
   function tellThread(event) {
     if (!refs.view) return;
@@ -827,12 +828,13 @@
       : [s.description, s.handle ? `@${s.handle}` : s.id].filter(Boolean).join('\n') || null;
     refs.status = chatMode ? null : el('span', { class: 'bt-status', 'data-part': 'status' }, el('span', { class: 'bt-dot' }), el('span', { class: 'bt-status-text' }));
     refs.name = el('span', { class: 'bt-name' }, name);
+    const mark = init.ai ? el('span', { class: 'bt-ai' }, 'AI') : null;              // a silicon that isn't their own
     refs.id = el(info || settings ? 'button' : 'div', { class: 'bt-id', title: tip, ...(info || settings ? {
       type: 'button', 'aria-label': settings ? `Settings for ${name}` : `About ${name}`,
       onclick: () => (settings ? beetle.openSettings() : ask('chatInfo')).catch((e) => toast(e.message)),
     } : {}) },
       picture('bt-avatar', { 'data-part': 'avatar', 'aria-hidden': 'true' }),
-      el('span', { class: 'bt-who' }, refs.name, refs.status ? el('span', { class: 'bt-sub' }, refs.status) : null));
+      el('span', { class: 'bt-who' }, mark ? el('span', { class: 'bt-named' }, refs.name, mark) : refs.name, refs.status ? el('span', { class: 'bt-sub' }, refs.status) : null));
     // On a narrow screen the chat fills the window: a way back to the list sits before the name.
     refs.back = el('button', { class: 'bt-back', type: 'button', title: 'Chats', 'aria-label': 'Back to chats', hidden: !init.back, onclick: () => ask('back').catch(() => {}) }, ic('caret-left'));
     const header = el('header', { class: 'bt-header', 'data-part': 'header' },
@@ -1386,6 +1388,7 @@
       state.request ? null : state.muted ? ['bell', 'Unmute', () => setMute(false)] : ['bell-slash', 'Mute', () => setMute(true)],
       mine && features.share && !hiddenPart('share') ? ['users', 'Share', () => beetle.share().catch(say)] : null,
       mine && !hiddenPart('settings') ? ['gear-six', 'Settings', () => beetle.openSettings().catch(say)] : null,
+      guest ? ['info', `About ${nameOf()}`, () => ask('who', state.silicon.id).catch(say)] : null,
       chatMode && features.chatInfo ? ['info', isGroup() ? 'Group info' : 'Chat info', () => ask('chatInfo').catch(say)] : null,
     ].filter(Boolean);
   }
@@ -1470,7 +1473,9 @@
       // All that is kept about it, as it is kept: for the few who want it.
       items.push(['code', 'Inspect', () => ask('inspect', e.id, e).catch(say)]);
     }
-    if (held(e) && e.deletable) items.push('sep', ['trash', 'Delete', counted('message.delete', () => removeMessages([e.id])), 'danger', 'stay']);
+    const theirs = held(e) && e.role !== 'user' && bubbly(e);
+    if (theirs) items.push('sep', ['flag', 'Report', counted('message.report', () => ask('report', e.id).catch(say)), '', 'stay']);
+    if (held(e) && e.deletable) items.push(...(theirs ? [] : ['sep']), ['trash', 'Delete', counted('message.delete', () => removeMessages([e.id])), 'danger', 'stay']);
     return items;
   }
   // The quick reactions in a row. A tap gives that emoji, beside any given before; one already
@@ -3275,7 +3280,7 @@
       // A silicon whose own colours Beetle handed over is tinted with them, like in its own chat.
       const own = si ? ownColor(e.from) : null;
       if (own) { row.classList.add('av'); row.style.setProperty('--si', own); }
-      if (group) row.append(el('div', { class: 'bt-from' }, whoName(e)));
+      if (group) row.append(el('div', { class: 'bt-from' }, whoName(e), si && memberOf(e.from?.id)?.ai !== false ? el('span', { class: 'bt-ai' }, 'AI') : null));
     }
     if (e.pending) row.dataset.pending = e.pending;
     const stack = el('div', { class: 'bt-stack' });
@@ -3325,7 +3330,7 @@
   }
   function messageNode(e, work, group) {
     const own = e.role === 'other' && bySilicon(e) ? ownColor(e.from) || '' : '';
-    const key = `${sigOf(e)}|${work ? `${work.id}:${work.steps?.length}:${work.ms}` : ''}|${group ? 1 : 0}|${own}`;
+    const key = `${sigOf(e)}|${work ? `${work.id}:${work.steps?.length}:${work.ms}` : ''}|${group ? 1 : 0}|${own}|${group && memberOf(e.from?.id)?.ai === false ? 1 : 0}`;
     const had = drawn.get(e.id);
     if (had && had.key === key) return had.node;
     const node = buildMessage(e, work, group);
@@ -3481,6 +3486,34 @@
     for (const id of stamps.keys()) if (!ids.has(id)) stamps.delete(id);
     for (const k of openWork) if (!ids.has(k.replace(/^in:/, ''))) openWork.delete(k);
   }
+  // In a group, what somebody they blocked writes is one line for as many as follow each other. Pressed, it opens those.
+  const unfolded = new Set();
+  const folds = new Map();                               // the first message's id -> its line
+  const folded = (e) => e.role === 'other' && !!memberOf(e.from?.id)?.blocked && !unfolded.has(e.id);
+  function foldOf(e, kids) {
+    const last = kids.at(-1);
+    if (last?.bt_fold?.who === e.from.id) { last.bt_fold.ids.push(e.id); return; }
+    let n = folds.get(e.id);
+    if (!n) {
+      n = el('button', { type: 'button', class: 'bt-fold', 'aria-expanded': 'false', onclick: () => { for (const id of n.bt_fold.ids) unfolded.add(id); renderThread(); refs.thread.querySelector(`[data-id="${CSS.escape(e.id)}"]`)?.scrollIntoView({ block: 'nearest' }); } }, ic('prohibit'), el('span', {}), ic('caret-down'));
+      folds.set(e.id, n);
+    }
+    n.bt_fold = { who: e.from.id, ids: [e.id] };
+    n.children[1].textContent = whoName(e);
+    kids.push(n);
+  }
+  // They blocked whoever the chat is with: it is folded, and Unblock stands where one writes.
+  function renderShut() {
+    const root = refs.app || document.querySelector('.bt');
+    const wrap = document.querySelector('.bt-compose-wrap');
+    if (!root || !wrap) return;
+    root.classList.toggle('bt-shut', !!state.shut);
+    if (!state.shut) { refs.shut?.remove(); refs.shut = null; root.classList.remove('bt-shut-open'); return; }
+    const open = el('button', { type: 'button', 'aria-expanded': String(root.classList.contains('bt-shut-open')), onclick: () => { const on = root.classList.toggle('bt-shut-open'); open.setAttribute('aria-expanded', String(on)); open.textContent = on ? 'Hide messages' : 'Show messages'; if (on) toBottom(false); } }, root.classList.contains('bt-shut-open') ? 'Hide messages' : 'Show messages');
+    const next = el('div', { class: 'bt-shut-bar', role: 'group' }, el('span', {}, state.shut.text), open, el('button', { type: 'button', onclick: () => ask('unblock').catch(say) }, state.shut.button));
+    if (refs.shut?.isConnected) refs.shut.replaceWith(next); else wrap.append(next);
+    refs.shut = next;
+  }
   function renderThread() {
     const unseen = !refs.thread || hiddenPart('messages');
     if (unseen) stuckOutside();
@@ -3494,6 +3527,7 @@
       if (r.stamp) kids.push(stampNode(r.e.id, r.stamp));
       if (r.type === 'divider') { kids.push(dividerNode(r.e)); continue; }
       if (r.type === 'call') { kids.push(calls.node(r.e)); continue; }
+      if (group && folded(r.e)) { foldOf(r.e, kids); continue; }
       const node = r.turns ? runNode(r.turns) : messageNode(r.e, r.work, group);
       setPos(node, r, group);
       kids.push(node);
@@ -4375,6 +4409,7 @@
     refs.request.setAttribute('aria-label', `${name} isn’t in your contacts`);
     refs.request.replaceChildren(
       el('div', { class: 'bt-request-text' }, el('strong', {}, name), el('span', {}, 'isn’t in your contacts')),
+      el('button', { type: 'button', class: 'bt-request-no', onclick: () => ask('block').catch((e) => toast(e.message)) }, 'Block'),
       el('button', { type: 'button', class: 'bt-request-no', onclick: act('remove') }, 'Decline'),
       el('button', { type: 'button', class: 'bt-request-yes', onclick: act('keep') }, 'Accept'));
   }
@@ -4590,6 +4625,10 @@
         if (refs.video && !hiddenPart('call')) refs.video.hidden = !state.video;
         break;
       // Muted or not, as the list has it.
+      case 'shut':
+        state.shut = ev.shut || null;
+        renderShut();
+        break;
       case 'muted':
         state.muted = !!ev.on;
         renderMute();
@@ -4740,6 +4779,7 @@
     root.classList.add('bt-on');
     parent.postMessage({ beetle: 1, ready: true }, '*');
     renderRequest();
+    renderShut();
     if (refs.input) { grow(); focusInput({ preventScroll: true }); toBottom(false); fillOlder(); }
   });
 })();
