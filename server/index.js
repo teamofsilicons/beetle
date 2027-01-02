@@ -41,6 +41,7 @@ import * as actions from './actions.js';
 import * as versions from './versions.js';
 import * as creature from './creature.js';
 import * as logbook from './logbook.js';
+import * as admin from './admin.js';
 import { HttpError, bad, decoded, id, notFound, readRaw, realPhoto, run } from './util.js';
 
 const routes = [];
@@ -834,6 +835,8 @@ async function handle(req, res) {
   let url;
   try { url = new URL(req.url, 'http://x'); } catch { return badRequest(res); }      // Node accepts some request lines no URL can be made of ("//[")
   if (['/healthz', '/health', '/readyz'].includes(url.pathname) && ['GET', 'HEAD'].includes(req.method)) return serveHealth(req, res, url.pathname === '/readyz');
+  // The admin panel has a hostname of its own, where nothing else is; anywhere else there is no panel (admin.js).
+  if (admin.serve(req, res, url)) return undefined;
   const secure = req.headers['x-forwarded-proto'] === 'https';
   const origin = `${secure ? 'https' : 'http'}://${req.headers.host}`;
   const isApi = url.pathname.startsWith('/api/') || url.pathname.startsWith('/auth/');
@@ -897,6 +900,7 @@ server.listen(config.port, config.bind, () => {
   if (!config.interpreter) console.log('[beetle] Silicon is not installed here yet: silicon-apps install silicon --yes');
   linkInterfaceApp();
   sup.boot(() => updates.beforeStart(withDeployment)).then(() => { updates.start(); return home.warm(); }).catch((e) => console.error('[beetle] Could not start the silicons or warm Homes:', e));
+  admin.start();
   phone.boot();                   // pushes to the carbons' phones, for what comes while no page is open
 });
 
@@ -907,6 +911,7 @@ for (const sig of ['SIGINT', 'SIGTERM']) {
     closing = true;
     server.close();
     try { home.stopChecks(); } catch (err) { console.error('[beetle] Could not remember active Homes:', err.message); }
+    admin.stop();
     await homeChat.closeAll();
     await sup.shutdown();
     process.exit(0);

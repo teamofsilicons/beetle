@@ -80,11 +80,19 @@ export function ensureHome(carbon) {
       if (!isolated) { fs.mkdirSync(homeDirOf(carbon), { recursive: true, mode: 0o700 }); return; }
       warnKept(carbon, (await helper(['ensure', userOf(carbon), records.safe(carbon)])).kept);
       records.changeHome(carbon, { walled: true });
+      if (records.home(carbon)?.limits) await limit(carbon).catch((e) => console.error(`[beetle] ${carbon}'s Home has the usual limits: ${e.message}`));
     })();
     ensured.set(carbon, p);
     p.catch(() => ensured.delete(carbon));
   }
   return ensured.get(carbon);
+}
+
+// The memory and processor a Home may use, when its record says something else than what every Home gets (the admin panel
+// sets it, admin-actions.js). The helper takes nothing above the ceiling root wrote down for it.
+export function limit(carbon) {
+  const { memory, cpu } = records.home(carbon)?.limits || {};
+  return helper(['limit', userOf(carbon), records.safe(carbon), memory || 'usual', cpu || 'usual']);
 }
 
 // A folder from before Homes (data/silicons/<handle>) handed to its Home's user.

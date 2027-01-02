@@ -449,11 +449,14 @@ export function refreshModelOptions(owner) {
   }
 }
 
+const HELD = 'Beetle’s team paused this Home. Its silicons start again when the pause is lifted.';
 export function start(handle) {
   const spec = silicons.load(handle);
   const s = stateOf(handle);
   if (s.child) return status(handle);
   if (!config.interpreter) throw new HttpError(503, 'no_interpreter', 'Silicon is not installed on this host.', 'Install it: silicon-apps install silicon --yes');
+  // Beetle's own team paused this Home (admin-actions.js). `desired` stays as it was: lifting the pause starts what ran.
+  if (records.home(spec.owner)?.held) { s.lastError = HELD; throw new HttpError(409, 'home_paused', HELD, 'Write to us if you don’t know why.'); }
   clearTimeout(s.timer);
   s.timer = null;
   s.fake = config.fakeOmni;
