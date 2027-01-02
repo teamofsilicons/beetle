@@ -134,6 +134,7 @@ struct NewSiliconPage: View {
                 if m.failed {
                     if m.needsHome { Btn("Open Home", look: .accent, big: true) { Beetle.nav.home() } }
                     Btn("Try again", look: m.needsHome ? .secondary : .accent, icon: Ph.arrowClockwise, big: true) { m.deploy() }
+                    if m.unfinished && m.spec == nil { Btn("Change who it is", look: .ghost, big: true) { m.edit() } }
                 } else if m.deploying { Text("This takes a minute or two. You can leave this page; it goes on.").type(Txt.small) }
             }
             .frame(maxWidth: m.steps.isEmpty ? .infinity : nil).padding(.top, 20)

@@ -215,7 +215,7 @@ export async function ping(carbon, account) {
 
 // A new account for a provider, and the first step of signing it in. An account that was started
 // and never finished is used again rather than leaving empty ones behind.
-export async function connect(carbon, plugin, { account, method, slot } = {}) {
+export async function connect(carbon, plugin, { account, method, slot, listens } = {}) {
   const v = await view(carbon);
   const p = v.providers.find((x) => x.plugin === plugin);
   if (!p) throw new HttpError(400, 'invalid_input', 'No such provider.');
@@ -234,7 +234,8 @@ export async function connect(carbon, plugin, { account, method, slot } = {}) {
     }
     const device = p.plugin === 'codex' || method === 'device_code';
     if (method === 'api_key' || method === 'local') return { provider: p.id, step: { account: id, kind: 'form', id: `fake:${id}`, title: '', fields: [method === 'local' ? { name: 'base_url', label: 'Base URL', placeholder: 'http://localhost:11434', secret: false, required: true } : { name: 'api_key', label: 'API Key', placeholder: '', secret: true, required: true }] } };
-    return { provider: p.id, step: { account: id, kind: device ? 'device_code' : 'oauth', id: `fake:${id}`, url: 'https://example.com/sign-in', userCode: device ? 'BTLE-2026' : null, paste: !device, codeOnly: true, prompt: '', every: 2000, standIn: true } };
+    return { provider: p.id, step: { account: id, kind: device ? 'device_code' : 'oauth', id: `fake:${id}`, url: 'https://example.com/sign-in', userCode: device ? 'BTLE-2026' : null, paste: !device, codeOnly: device || !listens, prompt: '', every: 2000, standIn: true,
+      listen: !device && listens ? { address: `http://localhost:${50000 + Math.floor(Math.random() * 10000)}/callback`, state: `fake-${id}` } : undefined } };
   }
   if (!id) {
     id = await omni.createAccount(plugin, `${p.name} (Beetle)`, omniHome(carbon));
@@ -243,7 +244,7 @@ export async function connect(carbon, plugin, { account, method, slot } = {}) {
     save(carbon, s);
     changed(carbon);
   }
-  return { provider: p.id, step: await omni.signIn(id, { plugin, method, slot, omniHome: omniHome(carbon) }) };
+  return { provider: p.id, step: await omni.signIn(id, { plugin, method, slot, omniHome: omniHome(carbon), listens }) };
 }
 
 function finished(carbon, account) {

@@ -20,6 +20,10 @@ struct ConnectSheet: View {
     @State private var waiting = "Waiting for approval…"
     @State private var over = false
     @State private var round = 0
+    /// Answers where the provider sends the browser at the end, on this Mac, while that can be had (Core/SignInListener.swift).
+    @State private var listener: SignInListener?
+    /// The browser came back, and the Home is given what it brought.
+    @State private var came = false
     @Environment(\.openURL) private var openURL
 
     var body: some View {
@@ -33,7 +37,7 @@ struct ConnectSheet: View {
                     switch step.s("kind") {
                     case "": HStack(spacing: 10) { Dots(dot: 4); Text("Starting \(provider.name) sign-in…").type(Txt.body) }.padding(.vertical, 20)
                     case "device_code": safe; device
-                    case "oauth": safe; paste
+                    case "oauth": safe; if listener != nil || came { back } else { paste }
                     case "form": form
                     default: Text("\(provider.name) asks for something Beetle can’t show here yet (\(step.so("title") ?? step.s("kind"))).").type(Txt.body)
                     }
@@ -43,7 +47,7 @@ struct ConnectSheet: View {
             .padding(.horizontal, 20)
         }
         .task(id: round) { await begin() }
-        .onDisappear { if !over, !step.isNull { let s = step; Task { _ = try? await Self.post("cancel", s) } } }
+        .onDisappear { listener?.stop(); if !over, !step.isNull { let s = step; Task { _ = try? await Self.post("cancel", s) } } }
     }
 
     private var site: String { way?.site ?? provider.by?.nilIfBlank ?? provider.name }
@@ -86,6 +90,29 @@ struct ConnectSheet: View {
             row(2, "Open \(site) and enter it") { Text("Sign in with your \(yours) and approve.").type(Txt.small); openSite }
             row(3, "Come back here") { HStack(spacing: 8) { Dots(color: Ui.textMuted, dot: 4); Text(waiting).type(Txt.small) } }
         }
+    }
+
+    /// Nothing to copy: the browser comes back by itself.
+    private var back: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            row(1, "Open \(site) and sign in") { Text("Pick your \(yours) and allow access.").type(Txt.small); openSite }
+            row(2, "Come back here") {
+                HStack(spacing: 8) { Dots(color: Ui.textMuted, dot: 4); Text(came ? "Finishing…" : "Waiting for you to sign in…").type(Txt.small) }
+                if !came { Btn("Paste the address instead", look: .ghost) { listener?.stop(); listener = nil } }
+            }
+        }
+    }
+
+    private func listen() {
+        listener?.stop()
+        came = false
+        let l = SignInListener(step["listen"])
+        listener = l?.start { address in
+            MainActor.assumeIsolated {
+                listener = nil
+                if let address { came = true; pasted = address; submit() }
+            }
+        } == true ? l : nil
     }
 
     private var paste: some View {
@@ -142,6 +169,8 @@ struct ConnectSheet: View {
     private func took(_ r: JSON) -> Bool {
         guard r.s("kind") == "done" else { return false }
         over = true
+        listener?.stop()
+        listener = nil
         if r.s("status") == "authenticated" { done(r.so("account") ?? "") } else { problem = r.so("message")?.nilIfBlank ?? "That sign-in didn’t go through." }
         return true
     }
@@ -150,10 +179,11 @@ struct ConnectSheet: View {
         guard !asks else { return }
         over = false
         do {
-            let s = try await Beetle.api.post("/api/home/connect", .of(["plugin": provider.plugin, "account": step.so("account") ?? account, "method": way?.method, "slot": way?.slot]))["step"]
+            let s = try await Beetle.api.post("/api/home/connect", .of(["plugin": provider.plugin, "account": step.so("account") ?? account, "method": way?.method, "slot": way?.slot, "listens": true]))["step"]
             if Task.isCancelled { _ = try? await Self.post("cancel", s); return }
             if took(s) { return }
             step = s
+            listen()
         } catch { if !Task.isCancelled { problem = error.saying }; return }
         guard step.s("kind") == "device_code" else { return }
         var misses = 0
@@ -177,7 +207,7 @@ struct ConnectSheet: View {
         if form ? step["fields"].array.contains(where: { $0.b("required") && (fields[$0.s("name")] ?? "").isBlank }) : pasted.isBlank { return }
         busy = true
         Task {
-            defer { busy = false }
+            defer { busy = false; if !over { came = false } }
             do {
                 let more: JSON = form ? .of(["fields": JSON.object(fields.mapValues { .string($0.trimmingCharacters(in: .whitespacesAndNewlines)) })]) : .of(["code": pasted])
                 if !took(try await Self.post("submit", step, more)) { Toast.show(form ? "That wasn’t accepted. Check it and try again." : "Not finished yet. Check what you pasted and try again.") }

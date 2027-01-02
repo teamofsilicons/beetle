@@ -71,6 +71,7 @@ import coil3.compose.AsyncImage
 import com.teamofsilicons.beetle.Beetle
 import com.teamofsilicons.beetle.data.Blueprint
 import com.teamofsilicons.beetle.data.HomeModels
+import com.teamofsilicons.beetle.data.Making
 import com.teamofsilicons.beetle.data.Setup
 import com.teamofsilicons.beetle.data.SiliconId
 import com.teamofsilicons.beetle.data.SiliconSpec
@@ -195,8 +196,11 @@ class CreateModel(val resume: String?, private val start: Boolean = false) : Vie
 
     private var seq = 0
     private var checking: Job? = null
-    /** The request that makes its account was cut off: it may have been made all the same. */
-    private var maybeMade = false
+    /** Nothing was refused, Beetle only didn't answer: the steps stay, and trying again goes on from there. */
+    var unfinished by mutableStateOf(false)
+        private set
+    /** Waits for its two long requests, whatever the line does. */
+    private val making = Making({ method, path, body, slow -> approved { api.request(method, path, body, slow).jsonObject } }, ::noted)
 
     init {
         if (resume != null) viewModelScope.launch { load(); if (start && spec != null) deploy() }
@@ -342,6 +346,15 @@ class CreateModel(val resume: String?, private val start: Boolean = false) : Vie
         page = 1
     }
 
+    /** Back to the form, from steps that stopped before its account was there. */
+    fun edit() {
+        if (deploying || spec != null) return
+        failed = false
+        problem = null
+        steps.clear()
+        page = 1
+    }
+
     // ---------- deploying, with each step shown ----------
 
     fun deploy() {
@@ -351,6 +364,7 @@ class CreateModel(val resume: String?, private val start: Boolean = false) : Vie
         problem = null
         issues = emptyList()
         needsHome = false
+        unfinished = false
         steps.clear()
         steps.addAll(STEPS.filter { (k, _) -> k != "account" || spec == null }.map { (k, label) -> DeployStep(k, label) })
         viewModelScope.launch {
@@ -368,6 +382,12 @@ class CreateModel(val resume: String?, private val start: Boolean = false) : Vie
         if (detail != null) step.detail = detail
     }
 
+    /** A word beside the step that runs; "" takes it away again. */
+    private fun noted(text: String) {
+        val step = steps.firstOrNull { it.state == StepState.Run } ?: return
+        if (text.isNotEmpty() || step.detail == Making.TRYING) step.detail = text
+    }
+
     private fun fail(key: String, text: String, lines: List<String> = emptyList()): SiliconSpec? {
         mark(key, StepState.Bad)
         problem = text
@@ -380,11 +400,10 @@ class CreateModel(val resume: String?, private val start: Boolean = false) : Vie
         if (s == null) {
             mark("account", StepState.Run)
             try {
-                s = alreadyMade() ?: approved {
-                    api.post("/api/silicons", json("handle" to handle, "displayName" to name, "description" to about, "timezone" to TimeZone.getDefault().id, "pfpSeed" to seed, "advanced" to setup.wire())).decode<SiliconSpec>()
-                }
+                s = making.account(handle, json("handle" to handle, "displayName" to name, "description" to about, "timezone" to TimeZone.getDefault().id, "pfpSeed" to seed, "advanced" to setup.wire())).decode<SiliconSpec>()
             } catch (e: ApiError) {
-                if (e.offline) maybeMade = true
+                unfinished = Making.unfinished(e)
+                if (unfinished) return fail("account", e.saying)
                 needsHome = e.code == "home_not_ready"
                 refused(e)
                 return null
@@ -406,24 +425,20 @@ class CreateModel(val resume: String?, private val start: Boolean = false) : Vie
         val made = s!!
         val base = "/api/silicons/${Api.enc(made.handle)}"
         mark("files", StepState.Run)
-        var ran = false
         val follow = viewModelScope.launch {
             api.stream("$base/events").collect { ev ->
                 if (ev.type != "deploy") return@collect
                 val step = ev.str("step") ?: return@collect
-                if (step == "done") { ran = true; return@collect }
+                if (step == "done") return@collect
                 val detail = ev.str("detail").orEmpty()
                 mark(step, StepState.Run, if (step == "apps" && detail.startsWith("Installing ")) detail.removePrefix("Installing ").trim().removeSuffix("…") else null)
             }
         }
         val r: JsonObject
         try {
-            r = approved { api.request("POST", "$base/deploy", json(), slow = true).jsonObject }
+            r = making.deploy(made.handle, if (made.stage == "deployed") made.deployedAt else null)
         } catch (e: ApiError) {
-            // The line dropped while it was deploying: it may have got there all the same.
-            val there = if (e.offline) settled(base) { ran } else null
             follow.cancel()
-            if (there != null) { finished(); return there }
             return fail(steps.firstOrNull { it.state == StepState.Run }?.key ?: "files", e.saying)
         }
         follow.cancel()
@@ -438,22 +453,6 @@ class CreateModel(val resume: String?, private val start: Boolean = false) : Vie
     }
 
     private fun finished() = steps.forEach { it.state = StepState.Done; it.detail = "" }
-
-    /** One the phone asked for and never heard back about: it is there to deploy, not to make again. */
-    private suspend fun alreadyMade(): SiliconSpec? {
-        if (!maybeMade) return null
-        return runCatching { api.get("/api/silicons/${Api.enc(handle)}").decode<SiliconSpec>() }.getOrNull()?.takeIf { it.stage == "setup" && it.role == "custodian" }
-    }
-
-    /** After a dropped line: whether the deploy finished anyway (asked a few times, a little apart). */
-    private suspend fun settled(base: String, ran: () -> Boolean): SiliconSpec? {
-        repeat(6) {
-            delay(2_500)
-            val now = runCatching { api.get(base).decode<SiliconSpec>() }.getOrNull()
-            if (now != null && now.stage == "deployed" && (ran() || now.status?.state == "running")) return now
-        }
-        return null
-    }
 
     // ---------- the one approval Silicon Accounts may ask for ----------
 
@@ -720,7 +719,10 @@ private fun MakingPage(m: CreateModel, nav: Nav) {
         }
         Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 18.dp, vertical = 12.dp)) {
             when {
-                m.failed -> Button("Try again", { Feel.tap(); m.deploy() }, Modifier.fillMaxWidth(), look = Look.Primary, big = true, icon = Ph.ArrowClockwise)
+                m.failed -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button("Try again", { Feel.tap(); m.deploy() }, Modifier.fillMaxWidth(), look = Look.Primary, big = true, icon = Ph.ArrowClockwise)
+                    if (m.unfinished && m.spec == null) Button("Change who it is", { m.edit() }, Modifier.fillMaxWidth(), look = Look.Ghost)
+                }
                 else -> Button("Finish making it", { Feel.send(); m.deploy() }, Modifier.fillMaxWidth(), look = Look.Primary, big = true, busy = m.deploying || m.done != null)
             }
         }

@@ -83,6 +83,9 @@ To measure, use a Release build: a Debug one is several times slower.
 The app calls one address, Beetle's own: `BEETLE_URL` in `project.yml`, read in `../apple/Shared/Core/Session.swift`. The sign-in is in the Keychain. Drafts, files on their way,
 logs, the records of what silicons ran and the copy of the chats are in `~/Library/Application Support/Beetle`.
 
+It listens in one case: a sign-in to an AI account that ends at `http://localhost:PORT/…` (`Sources/Core/SignInListener.swift`). Then it answers there, on
+the loopback address, for that one page and its `state`, until the sign-in is over or ten minutes old. With the port taken, the address is pasted.
+
 ## A new version
 
 `tools/release VERSION BUILD` builds, signs and checks the app with Apple, and puts it in `web/macos`. Its first lines say what it needs.

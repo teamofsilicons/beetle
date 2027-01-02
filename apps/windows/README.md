@@ -35,6 +35,9 @@ PATH, or its path in `BEETLE_LIVEKIT`; they start it themselves, for this comput
 drafts and logs are. Without `BEETLE_SERVER` it talks to `Live` in `Beetle.Core/Api.cs`.
 `Beetle.exe --shots <folder>` walks through every page against a local dev server and keeps a picture of each.
 
+It listens in one case: a sign-in to an AI account that ends at `http://localhost:PORT/…` (`Beetle.Core/SignInListener.cs`). Then it answers there,
+on the loopback address, for that one page and its `state`, until the sign-in is over or ten minutes old. With the port taken, the address is pasted.
+
 ## Settings
 
 `Views/SettingsHub.cs` lies over the window, with the chat left as it was under it. Where each part is, which older names
