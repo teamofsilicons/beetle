@@ -34,7 +34,26 @@ final class ChatPage {
     /// It is the page in the window; and the room it has there.
     private(set) var shown = false
     private(set) var room = PageRoom()
-    func put(in r: PageRoom) { if room != r { room = r } }
+    /// There is room for what its silicon keeps beside the messages too. (Only a page that has such a thing asks.)
+    private(set) var fits = true
+    /// How much of its left side lies under the list. Only what keeps clear of it reads this (`KeepsClear`): it is another
+    /// at each step while the list is made wider.
+    private(set) var under: CGFloat = 0
+    /// (Both as they were said last. Asking the two above here would have whoever says it asked again at every step.)
+    @ObservationIgnored private var said = (room: PageRoom(), fits: true, left: CGFloat(0))
+    func put(full: CGFloat, left l: CGFloat, beside: Beside?, eased: Bool = false) {
+        let r = PageRoom(wide: full - l, beside: beside), f = full - l - r.side >= 760, was = said
+        said = (r, f, l)
+        if was.room != r { room = r }
+        if was.fits != f { fits = f }
+        guard was.left != l else { return }
+        under = l
+        thread?.page.clear(left: l, eased: eased)
+    }
+
+    /// What its silicon keeps beside the messages: there while the messages keep their room.
+    fileprivate var kept: Bool { !model.standard.columns.isEmpty }
+    fileprivate var right: CGFloat { room.side + (kept && fits ? ChatView.kept : 0) }
 
     /// It is in the window now.
     func came() {
@@ -67,7 +86,7 @@ final class ChatPage {
     fileprivate func offer() { if shown, model.offerNotifications, sheet == nil { sheet = .notify } }
 
     /// The rows of its thread.
-    @ObservationIgnored fileprivate weak var thread: ThreadScroll?
+    @ObservationIgnored fileprivate weak var thread: ThreadScroll? { didSet { thread?.page.clear(left: said.left, eased: false) } }
 
     /// The chat in the window, if one is.
     static var current: ChatPage? {
@@ -237,10 +256,23 @@ final class ChatPage {
 /// The room a page of the window has, or will have when what slides beside it is there. A chat lies across the whole
 /// window, under the list, and keeps clear of it: nothing in its thread is laid out again when the list comes or goes.
 struct PageRoom: Equatable {
-    var full: CGFloat = 800
-    var left: CGFloat = 0
     /// What is open beside the messages.
-    var beside: Beside?
+    private(set) var beside: Beside?
+    /// With no room for both, that column comes over the thread instead of beside it.
+    private(set) var narrow = false
+    var side: CGFloat { beside != nil && !narrow ? ChatView.beside : 0 }
+
+    init() {}
+    init(wide: CGFloat, beside: Beside?) {
+        self.beside = beside
+        narrow = wide < 620
+    }
+}
+
+/// Keeps clear of what lies over the sides of a chat. While the list is made wider only this is asked again, and not what is in it.
+private struct KeepsClear: ViewModifier {
+    var page: ChatPage
+    func body(content: Content) -> some View { content.padding(.leading, page.under).padding(.trailing, page.right) }
 }
 
 /// Whether VoiceOver is on.
@@ -277,7 +309,10 @@ struct ChatPop: Hashable {
 struct ChatDeck: NSViewRepresentable {
     /// The chat in the window; nil, another page is.
     var key: String?
-    var room: PageRoom
+    var full: CGFloat
+    /// The list of chats is there.
+    var list: Bool
+    var beside: Beside?
 
     final class Deck: NSView {
         private var pages: [(page: ChatPage, host: NSHostingView<AnyView>)] = []
@@ -297,19 +332,24 @@ struct ChatDeck: NSViewRepresentable {
 
         func ready(_ key: String) {
             guard window != nil, bounds.width > 1, let page = ChatPage.ready(key) else { return }
-            var r = room
-            r.beside = nil
-            page.put(in: r)
+            page.put(full: full, left: left, beside: nil)
             let h = host(page)
             h.layoutSubtreeIfNeeded()
             h.removeFromSuperview()
         }
-        private var room = PageRoom()
+        private var full: CGFloat = 800, list = false, beside: Beside?
+        private var left: CGFloat { list ? ListWidth.shared.now : 0 }
 
-        func show(_ page: ChatPage?, _ room: PageRoom) {
-            self.room = room
+        override init(frame: NSRect) {
+            super.init(frame: frame)
+            ListWidth.shared.moved.append { [weak self] in if let self { self.front?.put(full: self.full, left: self.left, beside: self.beside) } }
+        }
+        required init?(coder: NSCoder) { nil }
+
+        func show(_ page: ChatPage?, full: CGFloat, list: Bool, beside: Beside?, eased: Bool = false) {
+            self.full = full; self.list = list; self.beside = beside
             // (Its room first: it is laid out once.)
-            page?.put(in: room)
+            page?.put(full: full, left: left, beside: beside, eased: eased && page === front)
             guard page !== front else { return }
             let old = front
             front = page
@@ -343,10 +383,10 @@ struct ChatDeck: NSViewRepresentable {
     }
 
     func makeNSView(context: Context) -> Deck { let d = Deck(frame: .zero); Self.deck = d; return d }
-    func updateNSView(_ d: Deck, context: Context) { withTransaction(context.transaction) { d.show(key.map(ChatPage.of), room) } }
+    func updateNSView(_ d: Deck, context: Context) { withTransaction(context.transaction) { d.show(key.map(ChatPage.of), full: full, list: list, beside: beside, eased: context.transaction.animation != nil) } }
     /// (Said at once: to find it out by itself the system walks through all there is in every chat kept.)
     func sizeThatFits(_ p: ProposedViewSize, nsView: Deck, context: Context) -> CGSize? { p.replacingUnspecifiedDimensions(by: CGSize(width: 800, height: 600)) }
-    static func dismantleNSView(_ d: Deck, coordinator: ()) { d.show(nil, PageRoom()) }
+    static func dismantleNSView(_ d: Deck, coordinator: ()) { d.show(nil, full: 800, list: false, beside: nil) }
 }
 
 struct ChatView: View {
@@ -357,24 +397,16 @@ struct ChatView: View {
     @State private var dropping = false
 
     /// The messages and the composer keep to a readable column on a wide window.
-    fileprivate static let most: CGFloat = 820
+    static let most: CGFloat = 820
     static let beside: CGFloat = 310
-    private static let kept: CGFloat = 280
+    fileprivate static let kept: CGFloat = 280
 
     private var whole: some View {
-        // With no room for both, the column comes over the thread instead of beside it.
-        let room = page.room
-        let wide = room.full - room.left
-        let narrow = wide < 620
-        // What its silicon keeps beside the messages: there while the messages keep their room.
-        let kept = !m.standard.columns.isEmpty
-        let side = room.beside != nil && !narrow ? Self.beside : 0
-        let fits = wide - side >= 760
-        let clear = EdgeInsets(top: 0, leading: room.left, bottom: 0, trailing: side + (kept && fits ? Self.kept : 0))
+        let room = page.room, kept = page.kept, fits = !kept || page.fits, side = room.side
         return VStack(spacing: 0) {
-            ChatBar(page: page, m: m, fits: fits).padding(clear)
-            StandardBanners(s: m.standard, run: page.does).padding(clear)
-            ChatMiddle(page: page, m: m, clear: clear, full: room.full)
+            ChatBar(page: page, m: m, fits: fits).modifier(KeepsClear(page: page))
+            StandardBanners(s: m.standard, run: page.does).modifier(KeepsClear(page: page))
+            ChatMiddle(page: page, m: m)
         }
         .overlay(alignment: .trailing) {
             if kept && fits {
@@ -384,7 +416,7 @@ struct ChatView: View {
             }
         }
         .overlay(alignment: .trailing) {
-            SidePanel(shown: room.beside != nil, edge: .trailing, keep: true, soon: true) { ChatBeside(page: page, m: m, over: narrow).environment(\.chatTheme, m.standard.theme) }
+            SidePanel(shown: room.beside != nil, edge: .trailing, keep: true, soon: true) { ChatBeside(page: page, m: m, over: room.narrow).environment(\.chatTheme, m.standard.theme) }
                 .frame(width: Self.beside)
         }
         .clipped()
@@ -463,17 +495,15 @@ struct ChatView: View {
 struct ChatMiddle: View {
     var page: ChatPage
     var m: ChatModel
-    /// What beside it is not its own.
-    var clear: EdgeInsets
-    var full: CGFloat
 
     var body: some View {
+        let clear = KeepsClear(page: page)
         VStack(spacing: 0) {
-            ChatCalling(page: page).padding(clear)
-            ChatPinned(page: page, m: m).padding(clear)
-            ChatThread(page: page, m: m, clear: clear, full: full)
-            ChatTrouble(m: m).padding(clear)
-            ChatFoot(page: page, m: m).padding(clear)
+            ChatCalling(page: page).modifier(clear)
+            ChatPinned(page: page, m: m).modifier(clear)
+            ChatThread(page: page, m: m)
+            ChatTrouble(m: m).modifier(clear)
+            ChatFoot(page: page, m: m).modifier(clear)
         }
     }
 }
@@ -563,11 +593,9 @@ private struct ThreadAbout: Equatable {
 private struct ChatThread: View {
     var page: ChatPage
     var m: ChatModel
-    var clear: EdgeInsets
-    var full: CGFloat
 
     var body: some View {
-        ChatMessages(page: page, m: m, clear: clear, full: full, about: ThreadAbout(
+        ChatMessages(page: page, m: m, about: ThreadAbout(
             group: m.group, silicon: m.silicon ? m.who : nil,
             names: ((m.info?.members.count ?? 0) &* 31 &+ Beetle.repo.items.count) &* 31 &+ Mentions.shared.stamp))
         .equatable()
@@ -577,26 +605,22 @@ private struct ChatThread: View {
 private struct ChatMessages: View, Equatable {
     var page: ChatPage
     var m: ChatModel
-    var clear: EdgeInsets
-    var full: CGFloat
     var about: ThreadAbout
     @State private var place = ThreadPlace()
 
-    nonisolated static func == (a: ChatMessages, b: ChatMessages) -> Bool { a.page === b.page && a.m === b.m && a.clear == b.clear && a.full == b.full && a.about == b.about }
+    nonisolated static func == (a: ChatMessages, b: ChatMessages) -> Bool { a.page === b.page && a.m === b.m && a.about == b.about }
 
     var body: some View {
         let items = ChatItem.build(m)
-        let column = max(200, min(full - clear.leading - clear.trailing, ChatView.most))
-        // A bubble keeps its width while there is room for it, so its lines stay as they are when a panel opens beside the thread.
-        let most = max(180, min(560, column - 40 - 24))
-        ThreadView(keep: { page.thread = $0 }, looks: looks(items, most), dress: ThreadDress(column: column, theme: m.standard.theme, spoken: Spoken.shared.on), left: clear.leading, right: clear.trailing, place: place, jump: page.jump,
+        // (How wide the column and a bubble in it are is the thread's to say, and what lies over its left side it hears by itself: `ThreadPage.reach`.)
+        ThreadView(keep: { page.thread = $0 }, looks: looks(items, ThreadPage.bubble), dress: ThreadDress(column: 0, theme: m.standard.theme, spoken: Spoken.shared.on), right: page.right, place: place, jump: page.jump,
                    eased: !m.writing, view: { draw($0) }, menu: { r in page.sel.isEmpty ? ChatMenus.of(r, page.on) : nil })
             // As wide as the window whatever lies over its sides; its rows go to their place by themselves (ThreadPage.ease).
             .transaction { $0.animation = nil }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .clipped()
-            .overlay { blank(items).frame(maxWidth: .infinity, maxHeight: .infinity).padding(clear) }
-            .overlay { ChatThreadOver(page: page, m: m, place: place, empty: items.isEmpty).padding(clear) }
+            .overlay { blank(items).frame(maxWidth: .infinity, maxHeight: .infinity).modifier(KeepsClear(page: page)) }
+            .overlay { ChatThreadOver(page: page, m: m, place: place, empty: items.isEmpty).modifier(KeepsClear(page: page)) }
             .task(id: "\(m.entries.first?.id ?? "")|\(m.entries.last?.id ?? "")|\(m.pins.first?.id ?? "")") { m.nameMentions() }
     }
 
@@ -614,12 +638,11 @@ private struct ChatMessages: View, Equatable {
             case .day(_, let text): out.append((item.id, .day(text)))
             case .divider(_, let text): out.append((item.id, .divider(text)))
             case .msg(let id, let e, let first, let last, let receipt):
-                let wide = about.group && !e.mine ? most - 42 : most
                 // (Names matter to those who name somebody: for the rest nothing changes when somebody gets one.)
                 let names = e.text.contains("@") ? names : ChatNames.none
                 out.append((id, .msg(ChatMessageRow(
                     e: e, first: first, last: last, group: about.group, silicon: silicon, names: names, receipt: receipt,
-                    selecting: !page.sel.isEmpty, picked: page.sel.contains(e.id), acts: ChatActs.acts(for: e, dm: f.dm, pins: f.pins), wide: wide, on: page.on, marked: page.flash == e.id
+                    selecting: !page.sel.isEmpty, picked: page.sel.contains(e.id), acts: ChatActs.acts(for: e, dm: f.dm, pins: f.pins), wide: most, on: page.on, marked: page.flash == e.id
                 ))))
             case .work(let e): if !quiet || e.errorText != nil { out.append((item.id, .work(e))) }
             case .pending(let o): out.append((item.id, .pending(o, most, names.stamp)))

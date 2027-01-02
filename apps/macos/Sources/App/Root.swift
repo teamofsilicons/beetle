@@ -97,25 +97,23 @@ struct SignInScreen: View {
 /// window, and slides in over the page.
 struct Shell: View {
     @Bindable private var nav = Beetle.nav
-    @State private var side = Prefs.shared.sidebar
 
     var body: some View {
         GeometryReader { room in
-            let beside = nav.sidebar ? side : 0
             let chat = nav.page?.chatKey
             ZStack(alignment: .topLeading) {
                 // A chat keeps clear of the list by itself (`PageRoom`).
-                ChatDeck(key: chat, room: PageRoom(full: room.size.width, left: beside, beside: nav.beside)).frame(width: room.size.width, height: room.size.height)
+                ChatDeck(key: chat, full: room.size.width, list: nav.sidebar, beside: nav.beside).frame(width: room.size.width, height: room.size.height)
                 if chat == nil {
                     Group {
                         if let page = nav.page { Page(screen: page).id(page.identity) } else { NothingOpen() }
                     }
-                    .padding(.leading, beside)
+                    .modifier(BesideList(shown: nav.sidebar))
                     .frame(width: room.size.width, height: room.size.height)
                 }
-                SidePanel(shown: nav.sidebar, edge: .leading, keep: true) { Sidebar() }
-                    .frame(width: side, height: room.size.height)
-                    .overlay(alignment: .trailing) { if nav.sidebar { SidebarEdge(width: $side).transition(.identity) } }
+                // (As wide as it can get: in there it is as wide as it was made, see `ListWidth`.)
+                SidePanel(shown: nav.sidebar, edge: .leading, keep: true, list: true) { Sidebar() }
+                    .frame(width: ListWidth.most + ListWidth.Edge.wide, height: room.size.height)
             }
         }
         .clipped()
@@ -133,27 +131,6 @@ struct Shell: View {
         .modifier(AskHost())
         .sheet(item: Binding(get: { Access.shared.asking }, set: { Access.shared.asking = $0 })) { ask in SheetBody(width: 380) { AccessSheet(ask: ask) } }
         .onDrop(of: [.fileURL], isTargeted: nil) { DropIn.files($0) { Handed.files($0) } }
-    }
-}
-
-/// Where the list ends. Dragged, it makes the list wider or narrower.
-private struct SidebarEdge: View {
-    @Binding var width: Double
-    @State private var from: Double?
-
-    var body: some View {
-        Color.clear.frame(width: 1)
-            .overlay {
-                Color.clear.frame(width: 9).contentShape(Rectangle())
-                    .onHover { $0 ? NSCursor.resizeLeftRight.push() : NSCursor.pop() }
-                    .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
-                        .onChanged { v in
-                            let start = from ?? width
-                            from = start
-                            width = min(440, max(240, start + v.translation.width))
-                        }
-                        .onEnded { _ in from = nil; Prefs.shared.sidebar = width })
-            }
     }
 }
 

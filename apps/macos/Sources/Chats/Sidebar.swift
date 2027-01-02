@@ -1,5 +1,4 @@
 import SwiftUI
-import UniformTypeIdentifiers
 
 /// Which chats the list shows.
 enum ChatFilter: String, CaseIterable, Identifiable {
@@ -25,7 +24,6 @@ struct Sidebar: View {
     @State private var filter: ChatFilter = .all
     @State private var q = ""
     @State private var found = SidebarFinds()
-    @State private var dragging: String?
     @FocusState private var searching: Bool
     @Namespace private var pills
 
@@ -50,21 +48,13 @@ struct Sidebar: View {
                 filters
             }
             .padding(.horizontal, 12).padding(.bottom, 6)
-            ScrollView {
-                LazyVStack(spacing: 1) {
-                    UpdateBanner().padding(.bottom, 6)
-                    if repo.needsHome { homeBanner }
-                    waiting
-                    rows(shown.filter { $0.pin != nil })
-                    if shown.contains(where: { $0.pin != nil }) && shown.contains(where: { $0.pin == nil }) {
-                        Ui.border.frame(height: 1).padding(.horizontal, 10).padding(.vertical, 5)
-                    }
-                    rows(shown.filter { $0.pin == nil })
-                    if !words.isEmpty { SidebarFound(finds: found, done: close) }
-                    nothing(shown)
-                }
-                .padding(.horizontal, 8).padding(.bottom, 10)
-                .animation(.snappy(duration: 0.2), value: filter)
+            ChatList(chats: shown.filter { $0.pin != nil } + shown.filter { $0.pin == nil }, all: Spoken.shared.on) {
+                UpdateBanner().padding(.bottom, 6)
+                if repo.needsHome { homeBanner }
+                waiting
+            } tail: {
+                if !words.isEmpty { SidebarFound(finds: found, done: close) }
+                nothing(shown)
             }
             foot
         }
@@ -171,20 +161,6 @@ struct Sidebar: View {
         }
     }
 
-    private func rows(_ items: [RailItem]) -> some View {
-        ForEach(items) { item in
-            SidebarRow(item: item)
-                .contextMenu { ChatMenu(item: item) }
-                .opacity(dragging == item.key ? 0.4 : 1)
-                .onDrag {
-                    dragging = item.key
-                    return NSItemProvider(object: item.key as NSString)
-                }
-                .onDrop(of: [.fileURL, .text], delegate: RowDrop(item: item, dragging: $dragging))
-                .transition(.opacity)
-        }
-    }
-
     @ViewBuilder private func nothing(_ shown: [RailItem]) -> some View {
         if repo.railLoaded && repo.items.isEmpty && words.isEmpty {
             Empty(Ph.chatCircle, "No chats yet", "Start one with a silicon or a person.") {
@@ -257,32 +233,6 @@ struct Sidebar: View {
     }
 }
 
-/// A chat dropped on another takes its place among the pinned ones; files dropped on one go with
-/// the next message there.
-private struct RowDrop: DropDelegate {
-    let item: RailItem
-    @Binding var dragging: String?
-
-    func validateDrop(info: DropInfo) -> Bool { info.hasItemsConforming(to: [.fileURL]) || (dragging != nil && dragging != item.key && item.pin != nil) }
-    func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: dragging == nil ? .copy : .move) }
-
-    func performDrop(info: DropInfo) -> Bool {
-        defer { dragging = nil }
-        if let from = dragging, let moved = Beetle.repo.item(from) {
-            guard item.pin != nil, from != item.key else { return false }
-            Beetle.repo.pin(moved, true, target: moved.pin == nil ? nil : item)
-            return true
-        }
-        let key = item.key
-        return DropIn.files(info.itemProviders(for: [.fileURL])) { files in
-            let m = ChatModel.of(key)
-            files.forEach(m.attachFile)
-            Beetle.nav.openChat(key)
-            Beetle.nav.writing += 1
-        }
-    }
-}
-
 struct Count: View {
     var n: Int
     var quiet: Bool
@@ -342,15 +292,8 @@ struct StateDot: View {
     }
 }
 
-/// Says what a silicon does with the row or line it is on.
-struct DoesNow: ViewModifier {
-    var state: String?
-    var handle: String?
-    func body(content: Content) -> some View { content.accessibilityValue(AtWork.shared.doing(handle, state)?.say ?? "") }
-}
-
 /// A dot that breathes, drawn by the system's own compositor: it costs Beetle nothing while it goes on.
-private struct Breathing: NSViewRepresentable {
+struct Breathing: NSViewRepresentable {
     @Environment(\.accessibilityReduceMotion) private var still
     var color: NSColor
 
@@ -370,85 +313,15 @@ private struct Breathing: NSViewRepresentable {
         private func go() {
             layer?.removeAnimation(forKey: "breath")
             guard !still, window != nil else { return }
+            layer?.add(Self.breath, forKey: "breath")
+        }
+
+        static var breath: CABasicAnimation {
             let a = CABasicAnimation(keyPath: "opacity")
             a.fromValue = 1; a.toValue = 0.35; a.duration = 1.1; a.autoreverses = true; a.repeatCount = .infinity
             a.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-            layer?.add(a, forKey: "breath")
+            return a
         }
-    }
-}
-
-/// A chat in the list. Only it looks at what is being written there and at whether it is the one open, so a letter
-/// typed or another chat opened draws the rows it is about, not the list.
-private struct SidebarRow: View {
-    var item: RailItem
-
-    var body: some View {
-        let item = item
-        ChatRow(item: item, draft: Beetle.repo.draftPreview(for: item), on: Beetle.nav.page?.chatKey == item.key, atOnce: true) { Beetle.nav.open(item) }.equatable()
-            .onHover { ChatDeck.near($0 ? item.key : nil) }
-    }
-}
-
-struct ChatRow: View, Equatable {
-    var item: RailItem
-    var draft: String?
-    var on = false
-    var atOnce = false
-    var action: () -> Void
-
-    nonisolated static func == (a: ChatRow, b: ChatRow) -> Bool { a.item == b.item && a.draft == b.draft && a.on == b.on && a.atOnce == b.atOnce }
-
-    private var words: String {
-        if let draft { return draft }
-        if item.unfinished { return "Not deployed yet" }
-        guard let last = item.last else { return item.isSilicon ? (item.accountId ?? "") : "" }
-        if last.mine { return "You: \(last.text)" }
-        if item.isGroup, let from = last.from { return "\(from.firstName): \(last.text)" }
-        return last.text
-    }
-
-    var body: some View {
-        Button(action: action) { row }
-            .buttonStyle(RowPress(radius: 11, pressed: atOnce ? action : nil))
-            .background(on ? Ui.accentSubtle : .clear, in: Squircle(11))
-            .accessibilityLabel("\(item.name)\(item.isGroup && Beetle.calls.going(item.key) != nil ? ", on a call" : "")\(item.pin != nil ? ", pinned" : "")\(item.request ? ", new" : "")\(item.muted ? ", muted" : ""). \(draft != nil ? "Draft. " : "")\(words)\(item.unread > 0 ? ". \(item.unread) unread" : "")")
-            .accessibilityAddTraits(on ? .isSelected : [])
-            .modifier(DoesNow(state: item.state, handle: item.isSilicon ? item.handle : nil))
-    }
-
-    private var row: some View {
-        HStack(spacing: 10) {
-            Avatar(item.who, size: 40, group: item.isGroup)
-                .overlay(alignment: .bottomTrailing) {
-                    if item.isSilicon { StateDot(state: item.state, handle: item.handle, on: on ? Ui.accentSubtle : Ui.canvas) }
-                }
-            VStack(alignment: .leading, spacing: 1) {
-                HStack(alignment: .firstTextBaseline, spacing: 5) {
-                    Text(item.name).type(Txt.label.weight(item.unread > 0 ? 650 : 550)).lineLimit(1)
-                    if item.isGroup { CallGoingMark(key: item.key, size: 12) }
-                    if item.pin != nil { PhIcon(Ph.pushPin, size: 11, tint: Ui.faint) }
-                    if item.muted { PhIcon(Ph.bellSlash, size: 11, tint: Ui.faint) }
-                    Spacer(minLength: 4)
-                    if let time = item.last?.at {
-                        Text(When.short(time)).type(Txt.tiny.color(item.unread > 0 && !item.muted ? Ui.accent : Ui.textMuted))
-                            .lineLimit(1).fixedSize()
-                    }
-                }
-                HStack(spacing: 6) {
-                    if draft != nil { Text("Draft").type(Txt.small.weight(600).color(Ui.accent)).fixedSize() }
-                    Text(verbatim: words.replacingOccurrences(of: "\n", with: " ")).type(Txt.small.color(item.unread > 0 ? Ui.soft : Ui.textMuted))
-                        .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-                    if item.request {
-                        // It listed itself: someone on this Beetle wrote first.
-                        Text("New").type(Txt.tiny.weight(600).color(Ui.accent)).padding(.horizontal, 6).padding(.vertical, 1).background(Ui.accentSubtle, in: Squircle(6))
-                    }
-                    if item.unread > 0 { Count(item.unread, quiet: item.muted).transition(.scale.combined(with: .opacity)) }
-                }
-            }
-        }
-        .padding(.horizontal, 10).padding(.vertical, 7)
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

@@ -21,6 +21,32 @@ enum ThreadLook: Equatable {
     var right: Bool { switch self { case .msg(let r): return r.e.mine; case .pending: return true; default: return false } }
     var message: ChatMessageRow? { if case .msg(let r) = self { return r }; return nil }
 
+    /// The same where a bubble may be this wide.
+    func fitted(_ most: CGFloat) -> ThreadLook {
+        switch self {
+        case .msg(var r): r.wide = r.group && !r.e.mine ? most - 42 : most; return .msg(r)
+        case .pending(let o, _, let stamp): return .pending(o, most, stamp)
+        case .busy: return .busy(most)
+        default: return self
+        }
+    }
+
+    /// A column a little wider or narrower leaves it as it is: it only keeps to its side of it.
+    func rides(from: CGFloat, to: CGFloat) -> Bool {
+        switch self {
+        case .msg, .pending, .day, .divider, .older: return true
+        // (Its words go as far as the column does.)
+        case .work, .busy, .stuck, .typing: return to >= from
+        }
+    }
+    /// How far it is moved to keep to it.
+    func ride(from: CGFloat, to: CGFloat) -> CGFloat {
+        switch self {
+        case .day, .divider, .older: return ((to - from) / 2).rounded()
+        default: return right ? to - from : 0
+        }
+    }
+
     /// About how tall it will be, until it is made.
     var guess: CGFloat {
         switch self {
@@ -51,7 +77,7 @@ final class ThreadPlace {
 
 /// The same for every row.
 struct ThreadDress: Equatable {
-    /// How wide the column of messages is.
+    /// How wide the column of messages is (the page finds out).
     var column: CGFloat
     var theme: ChatTheme
     /// VoiceOver is on: each message says what can be done with it.
@@ -87,6 +113,9 @@ private final class ThreadLine {
     /// Its height was measured, not guessed.
     var known = false
     var host: NSView?
+    /// How wide the column was when its view was last made for it, and whether that view is behind what it shows now.
+    var made: CGFloat = 0
+    var behind = false
     /// Only words: a `PlainRow`.
     var plain = false
     /// It was seen coming in.
@@ -102,6 +131,12 @@ final class ThreadPage: NSView {
     private var dress = ThreadDress(column: 0, theme: ChatTheme(), spoken: false)
     /// What lies over its sides: the list of chats, a panel.
     private var left: CGFloat = 0, right: CGFloat = 0
+    /// How wide a bubble may be: as long as there is room for it always the same, so its lines stay as they are when what
+    /// is beside the thread gets wider.
+    static let bubble: CGFloat = 560
+    private var most = ThreadPage.bubble
+    /// The column got another width a moment ago, and may again in the next: its rows are moved with it, and made for it at rest.
+    private var resting: DispatchWorkItem?
     private let column = Column()
     private var changed: Set<ObjectIdentifier> = []
     /// The newest is in sight and stays there as more comes.
@@ -154,19 +189,22 @@ final class ThreadPage: NSView {
     // ---------- what it shows ----------
 
     /// The rows from the oldest to the newest. `eased`: what moves goes there, instead of being there.
-    func show(_ looks: [(String, ThreadLook)], dress new: ThreadDress, left l: CGFloat, right r: CGFloat, eased: Bool) {
+    func show(_ looks: [(String, ThreadLook)], dress new: ThreadDress, right r: CGFloat, eased: Bool) {
+        var new = new
+        new.column = dress.column
         let redress = new != dress
         let before = eased ? spots() : [:]
-        left = l; right = r
         let hold = held()
         if redress {
             dress = new
             for l in lines { l.known = false; l.plain = isPlain(l.look); dressUp(l) }
         }
+        if right != r { right = r; reach() }
         var next: [ThreadLine] = []
         next.reserveCapacity(looks.count)
         var left = byId
         for (id, look) in looks {
+            let look = look.fitted(most)
             guard let l = left.removeValue(forKey: id) else {
                 let l = ThreadLine(id, look)
                 l.plain = isPlain(look)
@@ -189,10 +227,51 @@ final class ThreadPage: NSView {
         if eased { ease(from: before) }
     }
 
+    /// What lies over its left side is this wide now. `eased`: the rows go there.
+    func clear(left l: CGFloat, eased: Bool) {
+        guard l != left else { return }
+        let before = eased ? spots() : [:], hold = held()
+        left = l
+        reach()
+        settle(hold)
+        if eased { ease(from: before) }
+    }
+
+    /// How wide its column is, and a bubble in it, in the room there is. Rows that are as tall as before in another width
+    /// are moved with it; the others are made and measured again, those in sight at once.
+    private func reach() {
+        guard seen.width > 1 else { return }
+        let c = max(200, min(seen.width - left - right, ChatView.most)), m = max(180, min(Self.bubble, c - 64)), was = dress.column
+        if m != most {
+            most = m
+            for l in lines {
+                let look = l.look.fitted(m)
+                if look != l.look { l.look = look; l.known = false; l.behind = true }
+            }
+        }
+        guard c != was else { return }
+        dress.column = c
+        for l in lines where !l.look.rides(from: l.made, to: c) { l.known = false; l.behind = true }
+        guard was > 1 else { return }
+        resting?.cancel()
+        let w = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.rest() } }
+        resting = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: w)
+    }
+
+    /// The column stays as it is for a while: every row is made for it, those in sight now and the others between refreshes.
+    private func rest() {
+        resting = nil
+        for l in lines where l.host != nil && l.made != dress.column { l.known = false; l.behind = true }
+        settle(held())
+    }
+
     private func isPlain(_ look: ThreadLook) -> Bool { look.message.map { PlainRow.shows($0, spoken: dress.spoken) } ?? false }
 
     /// Its view shows what it is now. One of the other kind goes, and is made when it is wanted.
     private func dressUp(_ l: ThreadLine) {
+        l.behind = false
+        if l.host != nil { l.made = dress.column }
         if l.plain, let h = l.host as? PlainRow, let r = l.look.message { h.show(r, theme: dress.theme, column: dress.column) } else if !l.plain, let h = l.host as? ThreadHost {
             h.measuring = true
             h.rootView = root(l)
@@ -203,7 +282,7 @@ final class ThreadPage: NSView {
     private func root(_ l: ThreadLine) -> AnyView {
         var look = l.look
         if case .msg(var r) = look { r.over = over == l.id; r.spoken = dress.spoken; look = .msg(r) }
-        return AnyView(view(look).padding(.horizontal, 20).frame(width: dress.column).fixedSize(horizontal: false, vertical: true)
+        return AnyView(view(look).padding(.horizontal, 20).frame(width: l.made).fixedSize(horizontal: false, vertical: true)
             // Something in it got taller or shorter by itself: a picture's card came, the steps of some work were opened.
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { [weak self, weak l] h in
                 guard let self, let l, l.known, abs(h - l.height) > 1 else { return }
@@ -255,7 +334,7 @@ final class ThreadPage: NSView {
     }
 
     private func put(_ h: NSView, _ l: ThreadLine) {
-        let f = NSRect(x: 0, y: l.top, width: dress.column, height: l.height)
+        let f = NSRect(x: l.look.ride(from: l.made, to: dress.column), y: l.top, width: l.made, height: l.height)
         if h.frame != f { h.frame = f }
     }
 
@@ -302,6 +381,8 @@ final class ThreadPage: NSView {
 
     private func make(_ l: ThreadLine) -> ThreadHost {
         if let h = l.host as? ThreadHost { return h }
+        l.made = dress.column
+        l.behind = false
         let h = ThreadHost(rootView: root(l))
         h.line = l
         h.grew = { [weak self] l in self?.grew(l) }
@@ -315,6 +396,8 @@ final class ThreadPage: NSView {
         let h = PlainRow(frame: NSRect(x: 0, y: l.top, width: dress.column, height: l.height))
         h.show(r, theme: dress.theme, column: dress.column)
         l.host = h
+        l.made = dress.column
+        l.behind = false
         column.addSubview(h)
         if !l.arrived, !r.e.mine, let at = When.parse(r.e.at), abs(Date().timeIntervalSince(at)) < 2.5 { h.arrive() }
         l.arrived = true
@@ -325,8 +408,10 @@ final class ThreadPage: NSView {
         if l.plain, let r = l.look.message {
             l.height = PlainRow.plan(r, theme: dress.theme, column: dress.column).height
             l.known = true
+            if l.behind { dressUp(l) }
             return
         }
+        if l.behind, l.host != nil { dressUp(l) }
         let h = make(l)
         h.measuring = true
         // In the window first: what it takes from there (the screen, light or dark) would have it measured all over again.
@@ -412,7 +497,7 @@ final class ThreadPage: NSView {
 
     /// The next rows in the direction the thread is read are made between two refreshes of the screen, a few at a time.
     private func warm() {
-        guard warming == nil, window != nil, !parked, nextCold() != nil else { return }
+        guard warming == nil, resting == nil, window != nil, !parked, nextCold() != nil else { return }
         let link = displayLink(target: self, selector: #selector(warmed))
         link.add(to: .main, forMode: .common)
         warming = link
@@ -437,6 +522,8 @@ final class ThreadPage: NSView {
     }
 
     @objc private func warmed(_ link: CADisplayLink) {
+        // (What would be made ahead now is another in a moment.)
+        if resting != nil { link.invalidate(); warming = nil; return }
         let until = CACurrentMediaTime() + 0.0025
         let hold = held()
         var any = false, moved = false
@@ -473,7 +560,9 @@ final class ThreadPage: NSView {
 
     /// The room for it changed: wider, narrower, taller.
     func refit() {
-        settle(held())
+        let hold = held()
+        reach()
+        settle(hold)
     }
 
     private func tell() {
@@ -565,7 +654,7 @@ final class ThreadPage: NSView {
         guard id != over else { return }
         let old = over.flatMap { byId[$0] }
         over = id
-        for l in [old, l].compactMap({ $0 }) where l.look.message != nil && !l.plain { dressUp(l) }
+        for l in [old, l].compactMap({ $0 }) where l.look.message != nil && !l.plain { dressUp(l); if let h = l.host { put(h, l) } }
         if let l, l.plain, let r = l.look.message, !r.selecting { offer(r); beside(l) } else { tools?.isHidden = true }
     }
 
@@ -588,8 +677,8 @@ final class ThreadPage: NSView {
     /// In the middle of its bubble, as far as that is in sight.
     private func beside(_ l: ThreadLine) {
         guard let tools, let b = (l.host as? PlainRow)?.plan?.bubble, let r = l.look.message else { return }
-        let s = tools.intrinsicContentSize, side = PlainRow.side
-        let x = r.e.mine ? max(side, b.minX - 6 - s.width) : min(dress.column - side - s.width, b.maxX + 6)
+        let s = tools.intrinsicContentSize, side = PlainRow.side, by = l.look.ride(from: l.made, to: dress.column)
+        let x = r.e.mine ? max(side, by + b.minX - 6 - s.width) : min(dress.column - side - s.width, by + b.maxX + 6)
         let over = max(l.top + b.minY, min(seen.minY, l.bottom)), under = min(l.top + b.maxY, max(seen.maxY, l.top))
         let f = NSRect(x: x, y: (over + under - s.height) / 2, width: s.width, height: s.height).onPixels
         if tools.frame != f { tools.frame = f }
@@ -647,7 +736,6 @@ struct ThreadView: NSViewRepresentable {
     var keep: (ThreadScroll) -> Void
     var looks: [(String, ThreadLook)]
     var dress: ThreadDress
-    var left: CGFloat
     var right: CGFloat
     var place: ThreadPlace
     var jump: ChatJump
@@ -678,7 +766,7 @@ struct ThreadView: NSViewRepresentable {
         s.page.view = view
         s.page.menuOf = menu
         if s.scrollerInsets.right != right { s.scrollerInsets = NSEdgeInsets(top: 0, left: 0, bottom: 0, right: right) }
-        s.page.show(looks, dress: dress, left: left, right: right, eased: eased && c.filled)
+        s.page.show(looks, dress: dress, right: right, eased: eased && c.filled)
         c.filled = !looks.isEmpty
         guard c.jump != jump.n else { return }
         c.jump = jump.n
