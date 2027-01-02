@@ -316,7 +316,7 @@ struct CountedPart: View {
     static var has: Bool { Counted.shared.state?.rows != nil }
 
     var body: some View {
-        Group {
+        VStack(alignment: .leading, spacing: 0) {
             if let s = c.state, let t = s.rows {
                 Card {
                     VStack(alignment: .leading, spacing: 0) {
@@ -376,7 +376,8 @@ private struct CountedFile: Identifiable { let url: URL; var id: String { url.pa
 struct CountedTeam: View {
     @State private var now: JSON?
     var body: some View {
-        Group {
+        // (Not a Group: with nothing in it yet, it would never ask.)
+        VStack(spacing: 0) {
             if let n = now, n.b("here") {
                 Card {
                     VStack(alignment: .leading, spacing: 0) {

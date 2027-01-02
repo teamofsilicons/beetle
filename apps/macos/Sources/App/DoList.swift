@@ -47,6 +47,11 @@ enum DoList {
             if let w = Windows.mainWindow, let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: shift ? [.command, .shift] : .command, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, characters: c, charactersIgnoringModifiers: c, isARepeat: false, keyCode: c == "k" ? 40 : 3) {
                 print("do: combo \(with) \(NSApp.mainMenu?.performKeyEquivalent(with: e) == true ? "taken" : "nobody took it")"); fflush(stdout)
             }
+        case "bottom":   // of the page that is open: the widest thing that scrolls
+            func all(_ v: NSView) -> [NSScrollView] { (v as? NSScrollView).map { [$0] } ?? v.subviews.flatMap(all) }
+            if let w = Windows.mainWindow, let s = ([w] + (w.childWindows ?? []) + w.sheets).compactMap(\.contentView).flatMap(all).filter({ ($0.documentView?.frame.height ?? 0) > $0.contentSize.height }).max(by: { $0.frame.width < $1.frame.width }), let d = s.documentView {
+                s.contentView.scroll(to: NSPoint(x: 0, y: d.isFlipped ? d.frame.height - s.contentSize.height : 0)); s.reflectScrolledClipView(s.contentView)
+            }
         // The list's edge: `edge over`, `edge drag 80`, `edge up`, sent to what the window finds under that point.
         case "edge": edge(with)
         case "close": Windows.mainWindow?.performClose(nil)
