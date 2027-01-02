@@ -24,7 +24,7 @@ import { kindOf } from './attention.js';
 import { config } from './config.js';
 import * as features from './features.js';
 import * as asking from './measure-asking.js';
-import { ALWAYS, EVENTS, LIST, TURN } from './measure-list.js';
+import { ALWAYS, EVENTS, LIST, TURN, isDay } from './measure-list.js';
 import * as people from './measure-people.js';
 import { zoneOf } from './measure-zones.js';
 import { connect } from './posthog.js';
@@ -53,6 +53,7 @@ export function setup({ dev = config.dev, strict = config.dev || !!process.env.N
   asking.setAskFirst(s.askFirst);
   sums.clear();
   waits.clear();
+  lately.clear();
   turns.clear();
   for (const t of tries.values()) clearTimeout(t.timer);
   tries.clear();
@@ -120,9 +121,9 @@ const KIND = {
   uuid: (v) => (people.isUuid(v) ? v : undefined),
   version: (v) => (/^\d{1,4}(\.\d{1,5}){0,3}$/.test(v) ? String(v) : undefined),
   build: (v) => (/^[0-9a-f]{12}$/.test(v) ? v : undefined),
-  page: (v) => (known.pages.has(v) ? v : 'other'),
+  page: (v) => (known.pages.has(v) && !isDay(v) ? v : 'other'),
   route: (v) => (v === 'all' || known.routes.has(v) ? v : undefined),
-  code: (v) => (codes().has(v) ? v : 'other'),
+  code: (v) => (codes().has(v) && !isDay(v) ? v : 'other'),
   place: (v) => { const m = /^([\w./-]{1,60}\.js):\d{1,6}$/.exec(v); return v === 'start' || v === 'running' || (m && webFiles().has(m[1])) ? v : undefined; },
   features: (v) => { if (!Array.isArray(v)) return undefined; const all = usable(); return v.every((id) => all.has(id)) ? [...new Set(v)].sort() : undefined; },
   name: (v, { of }) => (typeof v === 'string' && Object.hasOwn(NAMES[of], v) ? v : undefined),
@@ -139,6 +140,9 @@ const KIND = {
   // Marks are ours to choose. One that looks like somebody, or like a code for somebody, is not taken.
   mark: (v) => { const m = String(v).toLowerCase().trim().replace(/[\s+]+/g, '_'); return /^[a-z0-9][a-z0-9_.-]{0,39}$/.test(m) && !/\d{6}|[0-9a-f]{16}/.test(m) ? m : undefined; },
 };
+// The kinds that are made of names, where a festival or a birthday could stand.
+const NAMED = new Set(['word', 'route', 'place', 'features', 'name', 'value', 'names', 'tally', 'site', 'mark']);
+const festive = (v) => (v && typeof v === 'object' ? (Array.isArray(v) ? v : Object.keys(v)).some(isDay) : isDay(v));
 const no = (name, prop, why) => { throw new Refused(`${name}${prop ? `, ${prop}` : ''}: ${why}`); };
 // The properties as they may be sent. Never says a value: it may be the very thing that should not be here.
 export function check(name, props, list, when = {}) {
@@ -149,6 +153,7 @@ export function check(name, props, list, when = {}) {
     if (!Object.hasOwn(list, key)) no(name, /^\w{1,30}$/.test(key) ? key : null, 'not on the list');
     const good = KIND[list[key].kind](value, list[key], props);
     if (good === undefined) no(name, key, 'not a value on the list');
+    if (NAMED.has(list[key].kind) && festive(good)) no(name, key, 'festivals and birthdays are not counted');
     out[key] = good;
   }
   for (const [key, spec] of Object.entries(list)) {
@@ -238,6 +243,8 @@ export function put(account, name, given, { at = Date.now(), platform = 'other',
   const p = people.get(account.uuid);
   const { account: kind, org, who } = people.whose(account);
   const why = (!counting(at) && 'not_yet') || silence(account, p) || (name === 'setup_step_seen' && (!p.counted || p.answered) && 'not_new');
+  // A silicon answered somebody who was not asked or told yet: nothing is said of it, but from now on they can be asked.
+  if ((why === 'not_asked' || why === 'not_shown') && name === 'silicon_talked' && !p?.answered) { const mine = people.of(account); mine.answered = true; people.save(mine); }
   if (why) { show(name, props, why); return why; }
   if ((p.org || null) !== org) { if (org) p.org = org; else delete p.org; }
   const day = dayOf(account.timezone, at);
@@ -373,7 +380,7 @@ export function source(site, here = '') {
 // Beetle answered a request. `route`: as it is written in the code, never the address asked for. 499 and the like are
 // the asker's own; slow is one second, very slow five.
 export function request(route, { status = 200, code, ms = 0, who = null } = {}) {
-  if (!counting() && !host.strict) return;
+  if ((!counting() && !host.strict) || isDay(route)) return;
   const result = status >= 500 ? 'broken' : status >= 400 ? 'refused' : 'ok';
   const speed = ms < 1000 ? 'quick' : ms < 5000 ? 'slow' : 'very_slow';
   const worth = result === 'broken' || speed !== 'quick';
@@ -390,9 +397,10 @@ export function arrived(account, { door: by = 'other', visitor = null, req = nul
     if (!people.isUuid(account?.uuid)) return;
     const { p, first } = people.meet(account, by);
     if (!host.on && !host.show) return;
-    // What they answered on the site holds here, unless they have an answer with their account.
-    if (visitor && !p.answer && !p.shown) { if (visitor.answer) answer(account, visitor.answer, { words: visitor.words, platform: 'web', first: visitor.first }); else if (visitor.shown) shown(account, visitor.shown, { platform: 'web', first: visitor.first }); }
-    if (visitor?.id && p.answer?.answer === 'no') { forgetVisitor(visitor.id); visitor = { ...visitor, id: null }; }
+    // A no on our site holds here too, unless they have an answer with their account. A yes there is none here, nor is having
+    // been told there: that card spoke of the site alone.
+    if (visitor?.answer === 'no' && !p.answer) answer(account, 'no', { platform: 'web', asked: 'site' });
+    if (p.answer?.answer === 'no') { if (visitor?.id) forgetVisitor(visitor.id); return; }
     p.came = { at: Date.now(), visit: first ? 'first' : 'again', door: by, ...from(req), ...(visitor?.came && { came: visitor.came }), ...(visitor?.id && { visitor: visitor.id }) };
     people.save(p);
     welcome(account, p);
@@ -407,7 +415,10 @@ export function welcome(account, p = people.get(account.uuid)) {
   if (Date.now() - at > DAY || !counting(at)) { if (visitor) forgetVisitor(visitor); return; }
   // PostHog joins what they read on our site to them. It would not join two accounts by it: that id is theirs from here on.
   if (visitor) { p.visitors = [...(p.visitors || []), visitor].slice(-20); out('$identify', { $anon_distinct_id: visitor }, { who: account.uuid, at }); }
-  put(account, 'signed_in', { visit, door: by, ...came }, { at, ...rest });
+  put(account, 'signed_in', { visit, counted: asking.firstOf(account, p) ? 'later' : 'start', door: by, ...came }, { at, ...rest });
+  // Somebody is in an organization from when its account for them is first used. Whoever made it is no new member.
+  const { account: kind, role } = people.whose(account);
+  if (visit === 'first' && kind === 'work' && role !== 'owner') put(account, 'organization_changed', { what: 'member_joined', role }, { at, ...rest });
 }
 
 const looked = new Map();                  // uuid -> when it was last asked which features they use: once an hour while that fails
@@ -456,47 +467,84 @@ export function tried(who, provider, outcome) {
 }
 
 // Somebody wrote to a silicon, and waits. `chat`: which chat, only to find it again; it goes nowhere. `way`: 'chat' or
-// 'group'. `whose`: measure-people.js, siliconIs. `provider`: whose model it thinks with, where that is known. In a group nobody has to answer, so there it is never a failure.
-const waits = new Map();                   // chat -> uuid -> { account, way, whose, hand, at, last, silent }
+// 'group'. `whose`: measure-people.js, siliconIs. `provider`, `model`: what it thinks with, where that is known. `sure`: whether
+// we would hear of an answer and there has to be one; without it none is no failure, as in a group, and with a silicon on another
+// Beetle. `at`: when they sent it, where that is a moment ago.
+const waits = new Map();                   // chat -> uuid -> { account, way, whose, provider, model, sure, first, hand, at, last, spoke, silent }
+const lately = new Map();                  // chat -> when a silicon last answered in it: it can be quicker than `wrote` is said
 const SILENT = 10 * 60e3;
 let waitTimer = null;
-export function wrote(who, { chat, way = 'chat', whose = 'own', provider = 'other', model = '' }, req = null) {
+export function wrote(who, { chat, way = 'chat', whose = 'own', provider = 'other', model = '', sure = way !== 'group', at = Date.now() }, req = null) {
   safely(() => {
     const account = people.accountOf(who);
     if (!account || !counting()) return;
     const inChat = waits.get(chat) || new Map();
     const w = inChat.get(account.uuid);
-    if (w && !w.silent) { w.last = Date.now(); return; }          // they write on: it is one wait, from the first
-    inChat.set(account.uuid, { account, way, whose, provider, model, first: null, hand: from(req), at: Date.now(), last: Date.now(), silent: false });
+    if (w?.spoke) settle(w, 'answered', undefined, { done: w.last });
+    else if (w && !w.silent) { w.last = Date.now(); return; }          // they write on: it is one wait, from the first
+    inChat.set(account.uuid, { account, way, whose, provider, model, sure, first: null, hand: from(req), at, last: Date.now(), spoke: 0, silent: false });
     waits.set(chat, inChat);
+    if (lately.get(chat) > at) return spoke(chat);
     if (!waitTimer) lookLater();
   });
 }
 // The silicon shows that it is at it: a step, a word. The first one is how long they waited for anything to happen.
 export function working(chat) { for (const w of waits.get(chat)?.values() || []) { w.last = Date.now(); w.first ??= w.last - w.at; } }
-// The answer came, or won't. `outcome`: 'answered', 'stopped' or 'failed', then with `reason`: 'signed_out', 'limit' or
-// 'error'. `model`, `tools`: as in turn(). Everyone who waits in that chat is answered. Nobody waits: a silicon that spoke by
-// itself; its turn is said with turn().
-export function answered(chat, { outcome = 'answered', reason, provider, model, tools = 0 } = {}) {
-  safely(() => { const inChat = waits.get(chat); if (!inChat) return; waits.delete(chat); for (const w of inChat.values()) settle(w, outcome, reason, { provider, model, tools }); });
+// A message of a silicon came into the chat: whoever waits there has an answer now. What it took is known when its turn is
+// over (`answered`), or when nothing more comes of it for a minute, as where it thinks on another Beetle.
+export function spoke(chat, { whose } = {}) {
+  safely(() => {
+    if (!counting()) return;
+    if (lately.size > 2000) lately.clear();
+    lately.set(chat, Date.now());
+    for (const w of waits.get(chat)?.values() || []) {
+      if (w.spoke) continue;
+      if (whose) w.whose = typeof whose === 'function' ? whose(w.account) : whose;
+      w.spoke = w.last = Date.now();
+      w.first ??= w.spoke - w.at;
+      put(w.account, 'silicon_talked', { way: w.way, whose: w.whose }, w.hand);
+    }
+    if (waits.size && !waitTimer) lookLater();
+  });
 }
-function settle(w, outcome, reason, { provider = w.provider, model = w.model, tools = 0 } = {}) {
-  const ms = Date.now() - w.at;
-  if (w.way === 'group' && outcome !== 'answered') return;
-  if (outcome === 'answered') put(w.account, 'silicon_talked', { way: w.way, whose: w.whose }, w.hand);
-  else if (outcome !== 'stopped' && !w.silent) put(w.account, 'answer_failed', { reason, provider }, w.hand);
-  if (!w.silent) turn(w.account, { way: w.way, whose: w.whose, outcome, reason: outcome === 'failed' || outcome === 'silent' ? reason : undefined, provider, model, first_ms: w.first ?? (outcome === 'answered' ? ms : undefined), ms, tools }, w.hand);
+// The turn is over, or broke. `outcome`: 'answered', 'stopped' or 'failed', then with `reason`: 'signed_out', 'limit' or
+// 'error'. `model`, `tools`: as in turn(). Everyone who waits in that chat is answered. Says whether somebody did: if not, the
+// silicon worked by itself, and that is said with turn().
+export function answered(chat, { outcome = 'answered', reason, provider, model, tools = 0 } = {}) {
+  let some = false;
+  safely(() => {
+    if (outcome === 'answered' && counting()) lately.set(chat, Date.now());
+    const inChat = waits.get(chat);
+    for (const [uuid, w] of inChat || []) {
+      if (!w.sure && !w.spoke) continue;    // in a group a silicon can also read on and say nothing
+      some = true;
+      inChat.delete(uuid);
+      settle(w, outcome, reason, { provider, model, tools });
+    }
+    if (inChat && !inChat.size) waits.delete(chat);
+  });
+  return some;
+}
+function settle(w, outcome, reason, { provider = w.provider, model = w.model, tools = 0, done = Date.now() } = {}) {
+  if (w.spoke) outcome = 'answered';       // what broke after that is no answer that failed
+  const why = outcome === 'failed' || outcome === 'silent' ? reason : undefined;
+  const ms = done - w.at;
+  if (!w.sure && outcome !== 'answered') return;
+  if (outcome === 'answered' && !w.spoke) put(w.account, 'silicon_talked', { way: w.way, whose: w.whose }, w.hand);
+  else if (why && !w.silent) put(w.account, 'answer_failed', { reason, provider }, w.hand);
+  if (!w.silent) turn(w.account, { way: w.way, whose: w.whose, outcome, reason: why, provider, model, first_ms: w.first ?? (outcome === 'answered' ? ms : undefined), ms, tools }, w.hand);
   // Ours are left out: with few people here, our own trying would be most of it. One that was silent is in it already.
   if (w.silent || people.whose(w.account).who === 'team') return;
-  add('answers', { outcome, reason: outcome === 'failed' || outcome === 'silent' ? reason : undefined, provider, took: took(ms) }, { who: w.account });
+  add('answers', { outcome, reason: why, provider, took: took((w.spoke || Date.now()) - w.at) }, { who: w.account });
 }
 function lookLater(ms = 60e3) { waitTimer = setTimeout(() => { waitTimer = null; lookAtWaits(); }, ms); waitTimer.unref?.(); }
 export function lookAtWaits(now = Date.now()) {
   safely(() => {
     for (const [chat, inChat] of waits) {
       for (const [uuid, w] of inChat) {
+        if (w.spoke) { if (now - w.last >= 60e3) { inChat.delete(uuid); settle(w, 'answered', undefined, { done: w.last }); } continue; }
         if (w.silent ? now - w.at > DAY : now - w.last >= SILENT) {
-          if (w.silent || w.way === 'group') { inChat.delete(uuid); continue; }
+          if (w.silent || !w.sure) { inChat.delete(uuid); continue; }
           settle(w, 'silent', 'silent');
           w.silent = true;                 // an answer may still come: then they talked, though late
         }
@@ -526,12 +574,12 @@ function letGo(p) {
 const past = (p) => { if (p.answer) p.answers = [...(p.answers || []), p.answer].slice(-20); };
 // `words`: the number of the words they had before them (measure-asking.js, WORDS). Others than today's, from a page or an app
 // that is behind, are no yes and no showing. A no is always a no. `first`: whether they have to say yes first, where they are.
-export function answer(account, yesOrNo, { words, platform = 'other', first } = {}) {
+export function answer(account, yesOrNo, { words, platform = 'other', first, asked } = {}) {
   const p = people.of(account);
   if (first !== undefined) p.first = first;
   if (yesOrNo === 'yes' && words !== asking.WORDS) return;
   past(p);
-  p.answer = { answer: yesOrNo === 'yes' ? 'yes' : 'no', words: asking.WORDS, at: new Date().toISOString(), platform, asked: p.first === false ? 'told' : 'first' };
+  p.answer = { answer: yesOrNo === 'yes' ? 'yes' : 'no', words: asking.WORDS, at: new Date().toISOString(), platform, asked: asked || (p.first === false ? 'told' : 'first') };
   if (p.answer.answer === 'no') { letGo(p); return; }
   people.save(p, { now: true });
   safely(() => welcome(account, p));
@@ -552,18 +600,19 @@ export function turnOrg(org, on) {
   people.setOrg(org, !on);
   if (!on) for (const p of people.all()) if (p.org === org) letGo(p);
 }
-// An account that is removed from Beetle, or turned out to be too young.
-export const forget = (uuid) => { const p = people.get(uuid); if (p) letGo(p); };
+// An account that is removed from Beetle, or turned out to be too young: what it answered goes too, and that it was here.
+export function forget(uuid, id) { const p = people.get(uuid); if (p) letGo(p); people.remove(uuid, id); }
 export const forgetVisitor = (...ids) => posthog.forget(...ids.filter(people.isUuid));
 
 // Whether something may be said about them now.
 export const maySay = (account) => counting() && !silence(account, people.get(account.uuid));
 // All of it, for them: what we wrote down, and what PostHog has.
+const NOTE = 'What you did in the last few hours may not be in here yet.';
 export async function copyFor(account, visitor = null) {
-  if (visitor) return { made: new Date().toISOString(), counted: await posthog.copy([visitor]) };
+  if (visitor) return { made: new Date().toISOString(), note: NOTE, counted: await posthog.copy([visitor]) };
   const p = people.get(account.uuid);
   const mine = p?.sent ? await posthog.copy([p.uuid, ...(p.visitors || [])]) : [];
-  return { account: account.uuid, made: new Date().toISOString(), answer: p?.answer || null, earlier_answers: p?.answers || [], card_shown: p?.shown || null, counted: mine };
+  return { account: account.uuid, made: new Date().toISOString(), note: NOTE, kept_by_beetle: p || null, counted: mine };
 }
 
 // For the admin panel: does counting itself work, and how many answered what? How many, and never who: whoever said no is

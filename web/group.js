@@ -7,6 +7,7 @@
 // and groupChanged(cid) when Beetle hears that a group changed.
 import { api, h, icon, avatar, groupAvatar, menu, toast, oops, modal, confirmBox, spinner, toneOf } from './ui.js';
 import { newAvatarSeed } from './create.js';
+import { onSwitch } from './whose.js';
 import { picker, busy, isBusy, copy, face, saying } from './social.js';
 
 const enc = encodeURIComponent;
@@ -28,6 +29,7 @@ const countOf = (members) => {
 };
 
 let open = null;                            // the group whose page is on screen: { cid, again() }
+onSwitch(() => { open = null; });
 export function groupChanged(cid) { if (open?.cid === cid) open.again(); }
 
 // ---------- the page ----------

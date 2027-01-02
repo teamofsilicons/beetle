@@ -514,6 +514,11 @@ function followRings(hub) {
   if (ringing.hears(hub.carbon)) { const [l] = ringSignIns(hub); if (l) calllog.heard(l.session, { type: 'log.read' }, () => soon(hub)); }
 }
 
+// fn(session, heard): what came in for somebody who is here or has an app: { message, key }, a new one in a chat of theirs, also
+// their own; or { call, other }, one that goes on or is over, as the log of calls shows it.
+const hearing = new Set();
+export const onHeard = (fn) => hearing.add(fn);
+
 // A call changed: the chat it belongs to has it where it happened. Missed with that chat in front of them, it is no news.
 function logged(hub, call, each) {
   if (hub.closed) return;
@@ -522,6 +527,7 @@ function logged(hub, call, each) {
   if (!chat) return;
   const item = calllog.view(hub.session, call, place);
   activity.callOver(hub.session.account, item, place?.other?.id);
+  for (const fn of hearing) fn(hub.session, { call: item, other: place?.other?.id });
   if (item.how === 'missed' && chat.cid && focused(hub, chat.cid)) calllog.seen(hub.carbon, [item.ringid]);
   if (calllog.news(hub.carbon, item)) each({ type: 'call.log', ...chat, call: item });
 }
@@ -649,6 +655,7 @@ async function onMessage(hub, page, cid, key, code, only) {
   // DM hands a message over again when someone reacts to it. One this host has not shown before is
   // still not a new message then: nobody is notified of it, and nothing becomes unread.
   const changed = got.changed || (unseen && handedAgain(hub, cid, m));
+  if (!changed && !only) for (const fn of hearing) fn(hub.session, { message: got.entry, key });
   settle(hub);
   // `seen`: it is on screen somewhere, in front of them: nothing sounds for it anywhere.
   const seenNow = !only && !changed && got.entry.role !== 'user' && focused(hub, cid);
