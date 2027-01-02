@@ -560,7 +560,7 @@ function picker({ placeholder, chats = false, kind = null, listed = () => [], ex
 
 // ---------- start a chat or a group ----------
 
-async function startWith(ids, title) {
+export async function startWith(ids, title) {
   const chat = await api('/api/chats', { method: 'POST', body: { members: ids, title } });
   const item = await addToBeetle(chat.id).catch(() => null);
   return { id: chat.id, item };

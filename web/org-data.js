@@ -28,23 +28,29 @@ export function redrawn(box, draw) {
   if (key) box.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
 }
 
-// `from`: { name: address }, what the page needs; one that is false is left out. `draw(data, page)` answers the page.
+// `from`: { name: address }, what the page needs; one that is false is left out, and { path, or } is `or` for who may not read it.
+// A function when it changes with what is chosen on the page. `gone`: { title, to }, for a thing that isn't there any more.
+// `draw(data, page)` answers the page.
 // `page`: { again(): read all of it again, show(): draw it again, set(name, value): what a change answered }.
-export function livePage(ctx, box, { still = () => true, from, draw }) {
-  const need = Object.entries(from).filter(([, path]) => path);
+export function livePage(ctx, box, { still = () => true, from, draw, gone = null }) {
+  const need = () => Object.entries(typeof from === 'function' ? from() : from).filter(([, p]) => p).map(([name, p]) => ({ name, ...(typeof p === 'string' ? { path: p } : p) }));
+  const get = (n) => read(n.path).catch((e) => { if ('or' in n && e.status === 403) return keep(n.path, n.or); throw e; });
+  let asked = 0;
   const { org } = ctx.me;
   let problem = null;
   let late = false;                                        // something came while a field was typed in
   const page = {
-    set(name, value) { keep(from[name], value); page.show(); },
+    set(name, value) { keep(need().find((n) => n.name === name).path, value); page.show(); },
     show() {
       if (!still()) return;
       if (typing(box)) { late = true; return; }
       late = false;
-      const there = need.every(([, path]) => kept.has(path));
+      const all = need();
+      const there = all.every((n) => kept.has(n.path));
       if (problem?.code === 'no_right' || problem?.code === 'organization_only') { box.replaceChildren(closed(ctx, problem)); return; }
+      if (gone && problem?.status === 404) { box.replaceChildren(closed(ctx, { message: gone.title }, gone.to)); return; }
       if (!there) { box.replaceChildren(problem ? failed(problem, page.again) : lines()); return; }
-      const data = Object.fromEntries(need.map(([name, path]) => [name, kept.get(path)]));
+      const data = Object.fromEntries(all.map((n) => [n.name, kept.get(n.path)]));
       const away = org?.state === 'old' || data.org?.state === 'old';
       redrawn(box, () => box.replaceChildren(...[
         problem ? h('div', { class: 'note org-again', role: 'status' }, h('p', {}, `This is from before. ${saying(problem)}`), h('button', { class: 'btn sm', type: 'button', onclick: page.again }, 'Try again')) : null,
@@ -53,7 +59,11 @@ export function livePage(ctx, box, { still = () => true, from, draw }) {
       if (away) for (const n of box.querySelectorAll('[data-changes]')) n.disabled = true;
     },
     async again() {
-      try { await Promise.all(need.map(([, path]) => read(path))); problem = null; } catch (e) { problem = e; }
+      const mine = ++asked;
+      let no = null;
+      try { await Promise.all(need().map(get)); } catch (e) { no = e; }
+      if (mine !== asked) return;                            // something else was chosen meanwhile: its answer draws it
+      problem = no;
       page.show();
     },
   };
@@ -66,7 +76,7 @@ export function livePage(ctx, box, { still = () => true, from, draw }) {
   page.again();
   return page;
 }
-const closed = (ctx, e) => h('div', { class: 'welcome' }, h('div', { class: 'welcome-in' }, h('h1', {}, e.message || 'Only owners and admins can see this.'), h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', onclick: () => ctx.go('#/org') }, 'Back'))));
+const closed = (ctx, e, to = '#/org') => h('div', { class: 'welcome' }, h('div', { class: 'welcome-in' }, h('h1', {}, e.message || 'Only owners and admins can see this.'), h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', onclick: () => ctx.go(to) }, 'Back'))));
 
 // A button that changes something: it waits for its own end, and says what went wrong. Off while Organizations is away.
 export function act(label, run, { kind = '', mark = null, key = null, big = false, name = null, title = null } = {}) {

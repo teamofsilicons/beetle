@@ -734,6 +734,13 @@ const ctx = {
   items: () => app.rail.items,
   picOf: (it) => picOf(it),
   signOut: (all) => signOut(all),
+  leave: (handle) => leaveOrg(handle),
+  // Opens the chat with somebody, and makes it if there is none yet.
+  async writeTo(p) {
+    try { const r = await social.startWith([p.id], ''); if (r.item?.key) upsertItem(r.item); go(r.item?.href || `#/c/${enc(r.id)}`); } catch (e) { oops(e); }
+  },
+  // A silicon as an organization's pages name it: what the list knows of it, else what they say.
+  faceOfSilicon: (s, size = '') => avatar({ ...(app.silicons.find((x) => x.handle === s.handle) || { id: `si:${s.handle}`, handle: s.handle, displayName: s.displayName || s.name, pfp: s.pfp, seed: s.seed }) }, size),
   tookMe: (m) => tookMe(m),
   firstSteps: (at) => firstSteps(at),
   // For a page that shows the silicons and the Home as they are now: told when one of them is another one. Answers how to stop.
@@ -1086,14 +1093,30 @@ async function signOut(everyone = false) {
   const me = app.me.account;
   const many = accounts.several();
   const gone = everyone ? accounts.all().map((a) => a.account.id) : [me.id];
+  const short = me.id.replace(/^c:/, '');
   if (!await confirmBox({
-    title: everyone ? `Sign out of all ${gone.length} accounts?` : many ? `Sign out of ${me.id.replace(/^c:/, '')}?` : 'Sign out of Beetle?',
+    title: everyone ? `Sign out of all ${gone.length} accounts?` : many ? `Sign out of ${short}?` : 'Sign out of Beetle?',
     text: `Signing out deletes unsynced drafts and unsent messages ${many && !everyone ? 'of this account' : ''} from this browser. Synced drafts stay in your account${everyone ? 's' : ''}.`.replace('  ', ' '),
     action: everyone ? 'Sign out of all' : 'Sign out', danger: true,
   })) return;
   let left;
   ending = true;                                           // the feed says the same of it in a moment, and has nothing to do then
   try { left = await api('/api/auth/logout', { method: 'POST', body: everyone ? { all: true } : {} }); } catch (e) { ending = false; oops(e); return; }
+  await putOut(gone, left, { everyone, said: `You’re signed out of ${short}.` });
+}
+// Leaving their organization: as signing out, and the account is over.
+async function leaveOrg(handle) {
+  const me = app.me.account;
+  const { name } = app.me.org;
+  let left;
+  ending = true;
+  try { left = await api('/api/org/leave', { method: 'POST', body: { handle } }); } catch (e) { ending = false; throw e; }
+  hub.shut();
+  await putOut([me.id], left, { said: `You’ve left ${name}.`, alone: `You’ve left ${name}. Your individual account is as it was: sign in with it to go on.` });
+}
+// These accounts aren't signed in here any more: what this browser kept of them goes, and the next one opens, if there is one.
+// `alone` is said on the page for signing in when there is none; without it the front page opens.
+async function putOut(gone, left, { everyone = false, said, alone = '' }) {
   // Drafts and messages not sent go too, as the list does. Being signed out (a session that ran out)
   // keeps them: the carbon did not choose to leave, and gets them back on signing in again.
   await Promise.all([...gone.map((id) => tabhost.forgetKept(id)), forgetOpened()]);
@@ -1102,12 +1125,12 @@ async function signOut(everyone = false) {
   if (left?.next && !everyone) {
     await switchTo(left.next, '#/', { leaving: true });
     ending = false;
-    toast(`You’re signed out of ${me.id.replace(/^c:/, '')}.`);
+    toast(said);
     return;
   }
   accounts.forget();
   history.replaceState(null, '', '/');
-  startOver('');
+  startOver(alone);
 }
 const dropSnap = (id) => { try { localStorage.removeItem(snapOf(id)); } catch { /* nothing kept */ } };
 function startOver(note) {
