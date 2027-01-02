@@ -114,6 +114,14 @@ test('who hears of a silicon: everyone signed in here who may use it, and its gu
   assert.deepEqual(may.homeAudience('c:max'), ['c:max']);
 });
 
+test('a copy is old when Organizations didn’t answer, not when nobody asked', async () => {
+  const orgs = await import('../server/orgs.js');
+  orgs.standing(uuid('owner')).at = Date.now() - 5 * 60000;
+  assert.equal(orgs.stateOf({ sid: '0'.repeat(48), account: account('owner'), tokens: { apps: { 'silicon-organizations': { access_token: 't' } } } }), 'ok');
+  assert.equal(orgs.stateOf({ sid: 's', account: account('owner'), tokens: { apps: {} } }), 'sign_in');
+  orgs.standing(uuid('owner')).at = Date.now();
+});
+
 test('what was last heard of a person counts for a day, and after that only that they are a member', async () => {
   const orgs = await import('../server/orgs.js');
   orgs.flush();

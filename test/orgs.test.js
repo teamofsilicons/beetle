@@ -172,12 +172,21 @@ test('a member asks, and an admin’s yes makes it', async () => {
   assert.equal((await ok(MEMBER, 'POST', '/api/org/silicon-requests', { name: 'Heron', about: 'Again' })).id, asked.id, 'once');
   const { items } = await ok(ADMIN, 'GET', '/api/silicon-requests');
   const one = items.find((x) => x.id === asked.id);
-  assert.deepEqual([one.may_answer, one.mine, one.silicon.name], [true, false, 'Theo Park']);
+  assert.deepEqual([one.may_answer, one.mine, one.silicon.name, one.title], [true, false, 'Theo Park', 'Theo Park asks to make Heron']);
+  const theirs = async (id) => (await ok(MEMBER, 'GET', '/api/silicon-requests')).items.find((x) => x.id === id);
+  assert.deepEqual([(await theirs(asked.id)).title, (await theirs(asked.id)).says], ['You asked for Heron', 'It waits for one of Acme’s owners and admins.']);
   const made = await w.as(ADMIN, 'POST', '/api/silicons', { request: asked.id, rev: one.rev, handle: 'heron', displayName: 'Heron', description: 'Reads the news for Support.' });
   assert.ok([200, 201].includes(made.status), JSON.stringify(made.body).slice(0, 300));
   assert.equal(made.body.handle, 'heron.acme');
   const after = (await ok(MEMBER, 'GET', '/api/silicon-requests')).items.find((x) => x.id === asked.id);
   assert.notEqual(after?.state, 'waiting');
+  const second = await ok(MEMBER, 'POST', '/api/org/silicon-requests', { name: 'Stork', about: 'Brings the post.' });
+  await ok(ADMIN, 'POST', `/api/silicon-requests/${second.id}/decline`, { reason: 'Heron can do that too.' });
+  const no = await theirs(second.id);
+  assert.deepEqual([no.title, no.says, no.reason], [`${no.answeredBy.name} declined Stork`, 'They told you: “Heron can do that too.”', 'Heron can do that too.'], 'to who asked');
+  const said = async (who) => { const x = (await ok(who, 'GET', '/api/silicon-requests')).items.find((i) => i.id === second.id); return [x.title, x.says]; };
+  assert.deepEqual(await said(ADMIN), ['You declined Stork', 'You told Theo Park: “Heron can do that too.”'], 'to who answered');
+  assert.deepEqual(await said(OWNER), [`${no.answeredBy.name} declined Stork`, 'They told Theo Park: “Heron can do that too.”'], 'to another owner');
 });
 test('a silicon of the organization asks its owners and admins', async () => {
   const mine = (await ok(ADMIN, 'GET', '/api/silicon-requests')).items.find((x) => x.silicon.handle === 'pebble.acme');
@@ -268,6 +277,16 @@ test('a team is made, changed and taken away, and says which silicons were only 
 test('an admin signs somebody out, on one device or all', async () => {
   const { items, may_sign_out } = await ok(ADMIN, 'GET', `/api/org/members/${uuid(LEAD)}/sign-ins`);
   assert.ok(items.length && may_sign_out);
+  const own = (await ok(ADMIN, 'GET', `/api/org/members/${uuid(ADMIN)}/sign-ins`)).items;
+  assert.deepEqual([own.filter((i) => i.this).length, items.some((i) => i.this)], [1, false], 'which one is this very one');
+  const chrome = await w.signIn(MEMBER, { agent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36' });
+  const inChrome = (await ok(ADMIN, 'GET', '/api/org/sign-ins')).people.find((p) => p.id === MEMBER).items.find((i) => i.device.name === 'Chrome on Mac');
+  assert.deepEqual([inChrome?.device.kind, inChrome?.this], ['web', false]);
+  await ok(ADMIN, 'DELETE', `/api/org/members/${uuid(MEMBER)}/sign-ins/${inChrome.id}`);
+  assert.equal((await w.with(chrome.cookie, 'GET', '/api/org')).status, 401);
+  assert.equal((await logged('signed_out')).text, 'Ana Ruiz signed Theo Park out on Chrome on Mac.');
+  assert.match((await ok(ADMIN, 'GET', '/api/org')).apps_url, /\/orgs\/\?org=acme&section=access$/);
+  assert.ok(!('apps_url' in await ok(MEMBER, 'GET', '/api/org')));
   const sid = w.sidOf(LEAD);
   assert.ok(!JSON.stringify(items).includes(sid), 'never the sign-in itself');
   await no(MEMBER, 'GET', `/api/org/members/${uuid(LEAD)}/sign-ins`, undefined, 403, 'no_right');
@@ -328,6 +347,18 @@ test('somebody removed is out everywhere at once, and so is who leaves', async (
   assert.deepEqual(await ok(MEMBER, 'POST', '/api/org/leave', { handle: 'theo' }), { ok: true, next: null });
   assert.equal((await w.as(MEMBER, 'GET', '/api/org')).status, 401);
   assert.ok(!(await ok(ADMIN, 'GET', '/api/org/members')).members.some((m) => m.id === MEMBER));
+});
+test('the log and the activity keep the name of who left, and say a thing once', async () => {
+  const all = [];
+  for (let before = '', i = 0; before !== null && i < 50; i += 1) { const p = await ok(ADMIN, 'GET', `/api/org/log?limit=7&before=${encodeURIComponent(before)}`); all.push(...p.items); before = p.before; }
+  const texts = all.map((e) => e.text);
+  assert.equal(new Set(all.map((e) => e.id)).size, all.length);
+  assert.ok(texts.includes('Theo Park left.') && texts.includes('Ana Ruiz removed Mila Novak.'), texts.slice(0, 12).join('\n'));
+  assert.ok(!texts.some((t) => /Somebody who left|undefined/.test(t)), texts.join('\n'));
+  for (const name of ['Cedar', 'Heron', 'Pebble', 'Quill']) assert.equal(texts.filter((t) => t.includes(`made ${name}`) || t === `${name} joined.`).length, 1, `${name} once:\n${texts.filter((t) => t.includes(name)).join('\n')}`);
+  assert.equal(texts.filter((t) => /made Acme/.test(t)).length, 1);
+  const people = (await ok(ADMIN, 'GET', '/api/org/activity')).people.filter((p) => [MEMBER, MAKER].includes(p.id));
+  assert.deepEqual(people.map((p) => p.name).sort(), ['Mila Novak', 'Theo Park']);
 });
 test('an owner signs everyone else out', async () => {
   await no(ADMIN, 'DELETE', '/api/org/sign-ins', undefined, 403, 'no_right');

@@ -37,6 +37,9 @@ the runner over stdin and stdout only, and starts it again after a crash. `omni.
 | --- | --- |
 | `config.js`, `util.js`, `versions.js` | Settings, small helpers, which build this is and the newest apps |
 | `auth.js`, `accounts.js`, `access.js` | Signing in, silicons' accounts, what a sign-in may use of other apps |
+| `may.js`, `orgs.js`, `org-*.js`, `routes-orgs.js`, `people.js`, `renames.js` | Organizations: who may do what (`may.js`, asked by everything else), what Silicon Organizations says, links, activity, and what follows a change there. See [docs/organizations.md](../docs/organizations.md) |
+| `device-accounts.js`, `notify.js` | Several accounts on one device, and how loud each one is |
+| `door.js` | Whom an organization's silicon listens to on Silicon DM and Ring |
 | `home.js`, `home-*.js`, `omni.js`, `minds.js`, `model-options.js` | A person's Home, their model accounts, which model does what |
 | `silicons.js`, `compose.js`, `catalog.js`, `defaults.js`, `updates.js` | Making a silicon, its files, its apps, and bringing it up to date |
 | `silicon-requests.js` | Silicons that silicons ask a person for: what may be asked, and that only the person's yes makes one |
@@ -71,6 +74,8 @@ Beetle has no OpenAPI file. What silicons call is described in [beetle-interface
 | --- | --- |
 | `/auth/start`, `/auth/callback`, `/auth/app` | Signing in on the web, and from the apps |
 | `/api/me`, `/api/access` | Who is signed in, and which other apps they allowed |
+| `/api/device/accounts`, `/api/notify` | The accounts signed in on this device, and how loud each is |
+| `/api/org…`, `/api/orgs…`, `/api/org-links…` | An organization: people, teams, rights, guests, links, activity. Making one, and coming in |
 | `/api/silicons…` | Make, change, start and stop silicons, and chat with them |
 | `/api/silicon-requests…` | The silicons that silicons ask this person for, and the answers |
 | `/api/home…`, `/api/accounts…` | The Home, its model accounts and limits |
@@ -120,16 +125,20 @@ In files, no database: `./data`, or the folder in `BEETLE_DATA` (`/var/lib/beetl
 | `homes/` | Each person's Home, with their silicons' folders. A silicon can change these |
 | `records/` | Beetle's own record of each Home, silicon, phone and computer. No silicon can reach it |
 | `records/admin/` | The admin panel's log, one file a month, what it remembers, and which reports the team was told of |
-| `sessions.json`, `host.json`, `invites.json` | Sign-ins with their tokens, the owners, links that let people in: all secret |
+| `sessions.json`, `host.json`, `invites.json`, `org-links.json` | Sign-ins with their tokens, the owners, links that let people in: all secret |
+| `orgs/`, `org-activity/`, `org-log/` | What an organization chose in Beetle, when it was used (90 days), and what was changed (12 months) |
+| `org-copies.json`, `people.json`, `notify/` | The last answers of Silicon Organizations, whose files are whose, mutes and quiet hours |
 | `chats/`, `rail/`, `reactions/`, `mutes/` | What Beetle keeps of chats. The messages themselves are Silicon DM's |
 | `custom/`, `custom-groups/` | What silicons made of their chats |
 | `pfp/`, `uploads/`, `media.key` | Photos, files on their way, and the key that seals links to files |
-| `logs/`, `trash/` | Every line silicons logged, and removed silicons |
+| `logs/`, `trash/` | Every line silicons logged, and removed silicons, for 30 days |
+| `trust/` | Who passed the age step and agreed to what, reports, decisions, blocks, who is leaving, and copies of people's data: [docs/trust.md](../docs/trust.md) |
 
 ## Things that surprise people
 
 - A restart ends every silicon's turn. They start again by themselves.
 - Beetle trusts nothing inside a Home. It reads and writes there only through the Home's agent, never by opening the file itself.
 - In dev mode Beetle listens on this computer only and nobody signs in.
-- A new address under `/api/` needs a sign-in unless it is marked `open`.
+- A new address under `/api/` needs a sign-in unless it is marked `open`. It works for the account the request names, never for another one of the device.
+- Nothing decides by who owns a silicon or who its guests are: ask `may.js`. A test reads the sources for it.
 - When you add or change a feature, add it to `features.js`. The website and the silicons read it from there.

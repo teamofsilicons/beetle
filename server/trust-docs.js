@@ -14,7 +14,7 @@ import { company, field } from './trust-company.js';
 
 const DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../site/pages/trust');
 export const NOTICE = 30;
-export const DOCS = { terms: 'Terms', privacy: 'Privacy', rules: 'Rules', 'child-safety': 'Child safety' };
+export const DOCS = { terms: 'Terms', privacy: 'Privacy', rules: 'Rules', 'child-safety': 'Child safety', 'delete-account': 'Delete your account' };
 export const TOLD = ['terms', 'rules', 'privacy'];       // a change of these is announced; of the first two it is agreed to
 export const AGREED = ['terms', 'rules'];
 const DAY = /^\d{4}-\d{2}-\d{2}$/;

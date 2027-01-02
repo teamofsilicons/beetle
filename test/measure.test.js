@@ -870,7 +870,7 @@ test('a visitor: no cookie and no id before they may be counted; one visit is on
   const then = JSON.parse(Buffer.from(jar.beetle_visitor, 'base64url')).id;
   for (const headers of [{ 'sec-gpc': '1' }, { dnt: '1' }]) {
     const s = ask(null, 'GET', null, { jar, query: { zone: COLOMBO }, headers });
-    assert.deepEqual([s.card, s.counting, s.on, s.settled, s.text.card, s.text.choices], [null, false, false, 'browser', null, { title: 'Privacy choices', close: 'Close', now: 'Your browser asks sites not to do this, so it’s off here.', card: null }]);
+    assert.deepEqual([s.card, s.counting, s.on, s.settled, s.text.card, s.text.choices], [null, false, false, 'browser', null, { title: 'Privacy choices', close: 'Close', now: 'We look at which pages people read, to improve this site. Your browser asks sites not to, so it’s off here.', card: null }]);
     assert.deepEqual([ask(null, 'PUT', { shown: 1, zone: COLOMBO }, { jar, headers }).counting, ask(null, 'PUT', { answer: 'yes', words: 1, zone: COLOMBO }, { jar, headers }).on, read(['/'], COLOMBO, { headers }).counting], [false, false, false]);
   }
   assert.ok(!jar.beetle_visitor);
@@ -1557,7 +1557,7 @@ test('the page: the card, the two answers, and what leaves it', { skip, timeout:
     await pass(130);
     assert.deepEqual([await words(), posts(), asked.filter(([m]) => m === 'PUT'), (await cdp('Network.getAllCookies')).cookies], ['', [], [], []]);
     await foot();
-    assert.equal(await words(), 'Your browser asks sites not to do this, so it’s off here. Close');
+    assert.equal(await words(), 'We look at which pages people read, to improve this site. Your browser asks sites not to, so it’s off here. Close');
     await shot('browser', { width: 390, height: 700 });
     await press('Close');
     assert.deepEqual([await words(), await focus()], ['', 'count-choices false']);

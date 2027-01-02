@@ -1,5 +1,6 @@
 // Who is behind Beetle, from site/company.json: one file, so that a detail that changes is changed once. The pages name
 // them by their field, as in {{legal_name}} or {{privacy.email}} (trust-docs.js fills them in).
+// `also` beside an email is a second address for the same thing, shown after the first.
 //
 //   node server/trust-company.js --check     says what is missing, and fails as long as a page needs it
 import fs from 'node:fs';

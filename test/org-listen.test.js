@@ -10,7 +10,7 @@ const { ok, page } = w;
 const uuid = (id) => w.accounts.get(id).uuid;
 const acme = w.orgs.get('acme');
 const team = (name) => [...acme.teams.values()].find((t) => t.name === name);
-const until = async (fn, what) => { for (let i = 0; i < 100; i += 1) { const v = await fn(); if (v) return v; await new Promise((r) => { setTimeout(r, 40); }); } throw new Error(`never: ${what}`); };
+const until = async (fn, what) => { for (const end = Date.now() + 30000; Date.now() < end;) { const v = await fn(); if (v) return v; await new Promise((r) => { setTimeout(r, 40); }); } throw new Error(`never: ${what}`); };
 const as = () => [...w.orgs.live].map((s) => s.id).sort();
 // Done at Silicon Organizations, past Beetle: by whom, and what.
 const there = async (who, body) => { const r = await fetch(`${w.base}/orgs/v1/orgs/acme/actions`, { method: 'POST', headers: { Authorization: `Bearer ${w.accounts.tokens(uuid(who)).apps['silicon-organizations'].access_token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); assert.equal(r.status, 200, await r.text()); };

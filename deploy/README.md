@@ -18,6 +18,7 @@ Only `push.sh` is used for it, by Beetle's owner. Nothing deploys by itself.
 | `omni-plugins.sh` | Runs on the server: gets the programs omni needs to use Claude, ChatGPT and others |
 | `beetle-home` | The only program Beetle may run as root. It makes each Home's Linux user and starts everything of that Home in a sandbox |
 | `import-logs.js` | By hand, once: brings a silicon's older log lines in from the system's journal |
+| `links-aside.js` | By hand, before going back to a Beetle from before organizations: puts links with an end or a limit aside, and in again |
 
 ## How it works
 
@@ -57,7 +58,7 @@ admin.beetle.example.com {
 **Both restart Beetle, which ends every silicon's turn.** The setup can be run again safely. [The main README](../README.md#deploy-on-aws) has the whole story, and the commands to
 look at a running server.
 
-Only `import-logs.js` has a test: `node --test test/import-logs.test.js`, from the top folder. The scripts and the walls can only be tried on a Linux server.
+`import-logs.js` and `links-aside.js` have tests: `node --test test/import-logs.test.js test/org-way-back.test.js`, from the top folder. The scripts and the walls can only be tried on a Linux server.
 
 ## Settings
 
@@ -79,6 +80,8 @@ so a Home can only be given less.
 
 ## Things that surprise people
 
+- Going back to a Beetle from before organizations: stop Beetle, run `sudo node deploy/links-aside.js /var/lib/beetle`, then push the older one. An older Beetle
+  would take links that ended, are used up or ask first as open to all. With `--back` they come in again under the newer one.
 - `push.sh` writes `/opt/beetle/pushed.json`: which commit was pushed and when, for the admin panel's page about the machine. A copy with changes that are not
   committed has no commit there.
 - `push.sh` deletes files in `/opt/beetle` that are gone from your copy. It sends your folder as it is, committed or not.

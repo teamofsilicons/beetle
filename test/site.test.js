@@ -12,6 +12,7 @@ import { seedOf } from '../web/site/first.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SESSION = { account: { id: 'c:ana' } };
+const LEGAL = ['/terms', '/privacy', '/rules', '/child-safety', '/delete-account'];      // more on them: trust-pages.test.js
 function get(where, { session = null, method = 'GET', headers = {} } = {}) {
   const out = { status: 0, headers: {}, text: '' };
   const res = { writeHead(status, h) { out.status = status; out.headers = h; }, end(text = '') { out.text = String(text ?? ''); } };
@@ -46,7 +47,7 @@ test('the app, its API and its files are left alone', () => {
 
 test('every page is whole: nothing unfilled, one h1, a title and a description of its own', () => {
   const titles = new Set(); const abouts = new Set();
-  for (const at of ['/', '/power-users', '/guides', '/blog', ...site.guides().map((g) => g.path), ...site.posts().map((p) => p.path)]) {
+  for (const at of ['/', '/power-users', '/guides', '/blog', ...site.guides().map((g) => g.path), ...site.posts().map((p) => p.path), ...LEGAL]) {
     const { status, text } = get(at);
     assert.equal(status, 200, at);
     assert.ok(!/\{\{|undefined|\[object/.test(text), at);
@@ -61,7 +62,7 @@ test('every page is whole: nothing unfilled, one h1, a title and a description o
 
 test('every link and picture on the site leads somewhere', () => {
   const app = new Set(['/', '/signin', '/get', '/all-features', '/all-features.md']);
-  const pages = ['/', '/power-users', '/guides', '/blog', ...site.guides().map((g) => g.path), ...site.posts().map((p) => p.path)];
+  const pages = ['/', '/power-users', '/guides', '/blog', ...site.guides().map((g) => g.path), ...site.posts().map((p) => p.path), ...LEGAL];
   const ids = new Map(pages.map((at) => [at, new Set([...get(at).text.matchAll(/ id="([^"]+)"/g)].map((m) => m[1]))]));
   for (const at of pages) {
     for (const [, to] of get(at).text.matchAll(/(?:href|src)="([/#][^"]*)"/g)) {

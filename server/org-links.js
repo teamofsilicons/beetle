@@ -133,6 +133,24 @@ export function forget(org, uuid) {
   if (JSON.stringify(d) !== n) write(d);
 }
 
+// Whoever asked to come in and goes from Beetle waits no more. Answers the names they gave.
+export function forgetAsked({ uuid, id: who }) {
+  const d = read();
+  const theirs = d.asked.filter((r) => r.who.uuid === uuid || r.who.id === who);
+  if (theirs.length) { d.asked = d.asked.filter((r) => !theirs.includes(r)); write(d); }
+  return theirs.map((r) => r.who.name);
+}
+// Somebody of whom nothing may stay (org-forget.js): the links they made go, and that they came in by one.
+export function forgetPerson({ uuid }) {
+  const d = read();
+  const was = JSON.stringify(d);
+  const theirs = d.links.filter((l) => l.by.uuid === uuid);
+  d.links = d.links.filter((l) => !theirs.includes(l));
+  for (const l of d.links) if (l.joined) l.joined = l.joined.filter((j) => j.uuid !== uuid);
+  if (JSON.stringify(d) !== was) write(d);
+  return theirs.map((l) => l.by.name);
+}
+
 // ---------- who opens one ----------
 
 function linkFor(token) {
@@ -222,7 +240,7 @@ export async function join(session, token, { handle: typed, note } = {}) {
     if (link) { link.used = (link.used || 0) + 1; link.joined = [...(link.joined || []), { uuid: work.uuid, at: now() }].slice(-1000); }
     cur.asked = cur.asked.filter((r) => !(r.org === l.org && r.who.uuid === account.uuid));
     write(cur);
-    activity.log(l.org, { uuid: work.uuid, id: work.id, name }, 'link.joined', `${name} came in by ${l.by.name}’s link.`, { person: work.uuid, link: l.id });
+    activity.log(l.org, { uuid: work.uuid, id: work.id, name }, 'link.joined', `${name} came in by ${l.by.name}’s link.`, { person: work.uuid, who: account.id, name, link: l.id });
     orgs.changed(l.org, 'members');
     return welcome(session, l.org, work);
   } finally { if (coming.get(l.id) > 1) coming.set(l.id, coming.get(l.id) - 1); else coming.delete(l.id); }
@@ -262,7 +280,7 @@ export async function answer(session, which, yes) {
   if (yes && l) { l.used = (l.used || 0) + 1; if (work) l.joined = [...(l.joined || []), { uuid: work.uuid, at: now() }].slice(-1000); }
   write(d);
   const name = session.account.display_name || session.account.id;
-  activity.log(org, session.account, yes ? 'asked.yes' : 'asked.no', yes ? `${name} let ${r.who.name} in.` : `${name} said no to ${r.who.name}.`, { link: r.link, ...(work ? { person: work.uuid } : {}) });
+  activity.log(org, session.account, yes ? 'asked.yes' : 'asked.no', yes ? `${name} let ${r.who.name} in.` : `${name} said no to ${r.who.name}.`, { link: r.link, who: r.who.id, name: r.who.name, ...(work ? { person: work.uuid } : {}) });
   orgs.changed(org, yes ? 'members' : 'invites', { by: session.account.uuid });
   for (const fn of answered) fn(org, r, yes, work);
   return { ok: true, joined: !!work };
