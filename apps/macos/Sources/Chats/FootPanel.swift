@@ -30,10 +30,10 @@ struct FootPanel: View {
 enum AccountMenu {
     static func make() -> BeetleMenu {
         let all = Accounts.shared, me = Beetle.repo.me, several = all.several, org = me?.org
-        guard let mine = all.current ?? all.here.first else { return BeetleMenu() }
+        guard let mine = all.current ?? all.rows.first else { return BeetleMenu() }
         var groups: [[BeetleMenu.Line]] = []
         groups.append([.init(mine.who.label, mine.who, mine.space, detail: several || org != nil ? "\(AccountWords.bare(mine.owner.accountId)) · \(mine.detail)" : nil, on: true) { SettingsPlace.shared.show() }])
-        var more: [BeetleMenu.Line] = all.here.filter { $0.owner != mine.owner }.map { a in
+        var more: [BeetleMenu.Line] = all.rows.filter { $0.owner != mine.owner }.map { a in
             .init(a.place, a.who, a.space, detail: AccountWords.under(a), count: a.state == .ok ? a.unread : 0, hushed: a.state == .ok && a.muted) { all.choose(a) }
         }
         for i in all.near?.invites ?? [] { more.append(.init("\(i.name) invited you", Ph.envelopeSimple) { Begin.shared.open(.invited(i.id)) }) }

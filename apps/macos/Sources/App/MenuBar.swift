@@ -158,7 +158,7 @@ enum MenuBar {
     private static func window() -> NSMenu {
         let m = LiveMenu(title: "Window") {
             // The accounts here, where there are several: each has its chats in this one window.
-            let all = Accounts.shared.several ? Accounts.shared.here : []
+            let all = Accounts.shared.several ? Accounts.shared.rows : []
             return [theirs("Minimize", "performMiniaturize:", "m"), theirs("Zoom", "performZoom:"), line,
                     MenuAction(title: "Beetle", key: "0") { Windows.main() }]
                 + (all.isEmpty ? [] : [line] + all.enumerated().map { i, a in

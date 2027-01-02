@@ -10,6 +10,11 @@ struct Space: Hashable, Sendable {
     var logo: String?
 
     init() {}
+    /// As far as an account's id tells: "c:alex.acme" is in an organization.
+    init(of accountId: String) {
+        guard let org = accountId.split(separator: ".", maxSplits: 1).dropFirst().first.map(String.init) else { return }
+        organization = true; name = org; orgId = org
+    }
     init(_ j: JSON) {
         organization = j.s("kind") == "organization"
         name = j.so("name")?.nilIfBlank ?? (organization ? j.s("org_id") : "Individual")
@@ -91,10 +96,12 @@ struct AccountHere: Identifiable, Hashable, Sendable {
     var muted = false
     var mutedUntil: String?
     var quiet = false
+    /// Not for an individual account that only ever led to an organization: it is signed in, and isn't shown.
+    var chosen = true
 
     var id: Owner { owner }
 
-    init(owner: Owner, who: Who? = nil, space: Space = Space()) { self.owner = owner; self.who = who ?? Who(id: owner.accountId); self.space = space }
+    init(owner: Owner, who: Who? = nil, space: Space? = nil) { self.owner = owner; self.who = who ?? Who(id: owner.accountId); self.space = space ?? Space(of: owner.accountId) }
 
     /// One of `/api/device/accounts`, and as it is kept here.
     init(_ j: JSON, base: String) {
@@ -106,11 +113,12 @@ struct AccountHere: Identifiable, Hashable, Sendable {
         state = State(rawValue: j.s("state")) ?? .ok
         why = j.so("why")
         chats = j["unread"].i("chats"); calls = j["unread"].i("calls")
+        chosen = j["chosen"].boolOrNil ?? true
         muted = j["notify"].b("muted"); mutedUntil = j["notify"].so("muted_until"); quiet = j["notify"].b("quiet_now")
     }
 
     var json: JSON {
-        .of(["account": JSON.of(["id": who.id.isEmpty ? owner.accountId : who.id, "display_name": who.name, "pfp_url": who.pfp, "kind": who.kind, "uuid": who.uuid]), "space": space.json, "role": role?.rawValue,
+        .of(["account": JSON.of(["id": who.id.isEmpty ? owner.accountId : who.id, "display_name": who.name, "pfp_url": who.pfp, "kind": who.kind, "uuid": who.uuid]), "space": space.json, "role": role?.rawValue, "chosen": chosen,
              "state": state.rawValue, "why": why, "unread": JSON.of(["chats": chats, "calls": calls]), "notify": JSON.of(["muted": muted, "muted_until": mutedUntil, "quiet_now": quiet])])
     }
 

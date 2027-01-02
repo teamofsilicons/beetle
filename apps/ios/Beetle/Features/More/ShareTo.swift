@@ -84,7 +84,7 @@ private struct AccountPicks: View {
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                ForEach(Accounts.shared.here.filter { $0.state == .ok }) { a in
+                ForEach(Accounts.shared.rows.filter { $0.state == .ok }) { a in
                     let on = a.owner == now
                     Button { Feel.tick(); pick(a.owner) } label: {
                         HStack(spacing: 7) {

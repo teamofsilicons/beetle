@@ -88,7 +88,7 @@ private struct SignOutAsk: ViewModifier {
                 accounts.leaving = nil
                 AccountUp.shared.menu = false
                 // Forgets the phone's registration, the sign-in and everything kept of it (Accounts.forget tells every part).
-                Task { if all { await accounts.signOutAll() } else if let who = accounts.now { await accounts.signOut(who) } }
+                Task { if all { await accounts.signOutAll() } else if let who = accounts.now { await accounts.leave(who) } }
             }
             Button("Cancel", role: .cancel) { accounts.leaving = nil }
         } message: {
@@ -109,8 +109,8 @@ struct AccountSheet: View {
     private func off(_ run: @escaping () -> Void) -> () -> Void { { Feel.tap(); AccountUp.shared.menu = false; run() } }
 
     var body: some View {
-        if let mine = accounts.current ?? accounts.here.first {
-            let org = repo.me?.org, more = accounts.here.filter { $0.owner != mine.owner }
+        if let mine = accounts.current ?? accounts.rows.first {
+            let org = repo.me?.org, more = accounts.rows.filter { $0.owner != mine.owner }
             VStack(alignment: .leading, spacing: 0) {
                 Button(action: off { Beetle.nav.settings(.account) }) {
                     HStack(spacing: 14) {

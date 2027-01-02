@@ -15,8 +15,6 @@ enum BeginPage: Hashable {
     case make, welcome
     /// An invitation by email, and a link somebody sent.
     case invited(String), join(String)
-    /// The first time in an organization one has joined.
-    case joined
 }
 
 @MainActor
@@ -34,6 +32,11 @@ final class Begin {
     func turn(_ p: BeginPage) { if path.isEmpty { path = [p] } else { path[path.count - 1] = p } }
     func back() { if !path.isEmpty { path.removeLast() } }
     func close() { if !path.isEmpty { path = [] } }
+    /// They said how they use Beetle; what they came for (making a silicon, Home) goes on.
+    func chose() { close(); let t = then; then = nil; t?() }
+    @ObservationIgnored private var then: (@MainActor () -> Void)?
+    /// Does something that needs a Beetle of their own. Who came by a link to one silicon hasn't said yet that they want one.
+    func asked(_ run: @escaping @MainActor () -> Void) { if Beetle.repo.me?.start == .later { then = run; open(.choose) } else { run() } }
 
     /// What an address somebody was sent opens, whoever's Beetle it was copied from; nil when it is none of Beetle's.
     static func page(in link: String) -> BeginPage? {
@@ -56,7 +59,12 @@ struct BeginView: View {
             Group {
                 switch page {
                 case .add: AddAccountPage()
-                case .choose, .orgs, .make, .welcome, .invited, .join, .joined: EmptyView()
+                case .choose: ChoosePage()
+                case .orgs: OrgsPage()
+                case .make: MakePage()
+                case .welcome: WelcomePage()
+                case .invited(let id): InvitedPage(id: id)
+                case .join(let token): JoinPage(token: token)
                 }
             }
             .id(page)
@@ -165,7 +173,7 @@ private struct BeginYou: View {
     }
 
     private var lines: [[MenuLine]] {
-        let others = accounts.here.filter { $0.owner != accounts.now && $0.state == .ok }
+        let others = accounts.rows.filter { $0.owner != accounts.now && $0.state == .ok }
         return [
             others.map { a in MenuLine(a.place, detail: AccountWords.bare(a.owner.accountId)) { Begin.shared.close(); accounts.use(a.owner) } },
             [MenuLine("Another Silicon Account", icon: Ph.userPlus) { SignInFlow.shared.start(add: true) }],
@@ -193,7 +201,7 @@ struct AddAccountPage: View {
 
     @ViewBuilder private var rows: some View {
         let near = accounts.near, orgs = near?.orgs ?? [], invites = near?.invites ?? []
-        let own = accounts.here.contains { !$0.space.organization && $0.owner.accountId != near?.unchosen }
+        let own = accounts.rows.contains { !$0.space.organization && $0.owner.accountId != near?.unchosen }
         if !invites.isEmpty {
             FirstLabel("Invitations")
             Card { ForEach(invites) { i in InviteRow(invite: i, last: i.id == invites.last?.id) { begin.go(.invited(i.id)) } } }

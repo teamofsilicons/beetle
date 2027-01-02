@@ -344,6 +344,6 @@ enum SignOut {
         a.addButton(withTitle: "Sign Out")
         a.addButton(withTitle: "Cancel")
         guard a.runModal() == .alertFirstButtonReturn else { return }
-        Task { if all { await accounts.signOutAll() } else if let who { await accounts.signOut(who) } }
+        Task { if all { await accounts.signOutAll() } else if let who { await accounts.leave(who) } }
     }
 }

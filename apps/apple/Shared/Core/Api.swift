@@ -10,6 +10,8 @@ struct ApiError: Error, Sendable {
     var at: String?
     /// Where a call is instead ("iPhone 17"), when that is why it was refused.
     var device: String?
+    /// Everything else Beetle says about it.
+    var details: JSON = .null
 
     var offline: Bool { status == 0 }
     /// The words to show: the message, then what to do about it.
@@ -222,7 +224,7 @@ final class Api: @unchecked Sendable {
         if (200..<300).contains(status) { return json ?? .null }
         let err = json?["error"] ?? .null
         if status == 401 { refused(req, err.s("code")) }
-        throw ApiError(status: status, code: err.so("code") ?? "http_\(status)", message: err.so("message") ?? "Beetle answered \(status).", hint: err.so("hint"), at: err["details"].so("at"), device: err["details"].so("device"))
+        throw ApiError(status: status, code: err.so("code") ?? "http_\(status)", message: err.so("message") ?? "Beetle answered \(status).", hint: err.so("hint"), at: err["details"].so("at"), device: err["details"].so("device"), details: err["details"])
     }
 
     /// Which Beetle is answering, as every answer says it.

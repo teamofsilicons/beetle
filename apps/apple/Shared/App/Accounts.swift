@@ -13,6 +13,8 @@ final class Accounts {
     private(set) var here: [AccountHere] = []
     /// The organizations one could sign in to, and the invitations.
     private(set) var near: DeviceAccounts?
+    /// Beetle has said so since it started.
+    private(set) var nearKnown = false
     /// What is said or asked over whatever is open: before signing in to one, or that one ended (AccountAsks.swift).
     var asking: AccountAsk?
     /// Asked before signing out: of the account in use, or of all.
@@ -76,8 +78,12 @@ final class Accounts {
     // ---------- what is known of them ----------
 
     var current: AccountHere? { here.first { $0.owner == now } }
+    /// Those there is something to see of.
+    var rows: [AccountHere] { here.filter { $0.chosen || $0.owner == now } }
     /// Only then is anything of several accounts shown.
-    var several: Bool { store.all.count > 1 }
+    var several: Bool { rows.count { $0.state != .ended } > 1 }
+    /// Their individual account, signed in here: organizations are made and joined with it, whichever account is in use.
+    var individual: AccountHere? { here.first { !$0.space.organization && $0.state == .ok } }
     func row(_ who: Owner?) -> AccountHere? { here.first { $0.owner == who } }
     func row(named id: String) -> AccountHere? { here.first { $0.owner.accountId == id } }
 
@@ -116,11 +122,18 @@ final class Accounts {
         }
     }
 
+    /// The same, for who waits for it.
+    func looked() async { if looking { while looking { try? await Task.sleep(for: .milliseconds(60)) } } else { await read() } }
+
+    /// An organization they are in, signed in to here or not, or an invitation to one.
+    var hasOrgs: Bool { rows.contains { $0.space.organization } || near?.orgs.isEmpty == false || near?.invites.isEmpty == false }
+
     private func read() async {
         let api = Api.shared
         guard let j = try? await api.get("/api/device/accounts"), j["accounts"].arrayOrNil != nil, api.signIn != nil else { return }
         let d = DeviceAccounts(j, base: api.base)
         near = d
+        nearKnown = true
         renamed(d.accounts)
         var said = d.accounts.filter { $0.state != .ended }
         for i in said.indices where said[i].owner == now { said[i].chats = Beetle.repo.railLoaded ? Beetle.repo.unread : said[i].chats }
@@ -209,7 +222,7 @@ final class Accounts {
     func choose(_ a: AccountHere) { if a.state == .ok { use(a.owner) } else { asking = .ended(a) } }
 
     /// The one with this place in the list (⌥⌘1 to ⌥⌘9).
-    func choose(at i: Int) { if here.indices.contains(i) { choose(here[i]) } }
+    func choose(at i: Int) { let r = rows; if r.indices.contains(i) { choose(r[i]) } }
 
     /// Whether its organization lets it in by now.
     func ask(again a: AccountHere) async {
@@ -302,6 +315,13 @@ final class Accounts {
         forget(who)
     }
 
+    /// What "Sign out" does. An individual account that only led to an organization isn't what is left then: another one is, or nobody.
+    func leave(_ who: Owner) async {
+        await signOut(who)
+        guard let left = current, !left.chosen else { return }
+        if let next = rows.first(where: { $0.owner != now && $0.state == .ok }) { use(next.owner) } else { await signOutAll() }
+    }
+
     func signOutAll() async { for s in store.all { await signOut(s.owner) } }
 
     /// Forgets everything of a sign-in on this device: it ended, or they signed out.
@@ -324,6 +344,13 @@ final class Accounts {
     /// Beetle says a sign-in is over that nobody ended here.
     func ended(_ who: Owner, why: String, name: String? = nil) {
         guard store.has(who) else { return }
+        // Its organization doesn't allow an app Beetle needs: the sign-in is kept, and all goes on once it does.
+        if why == "blocked" {
+            change(who) { $0.state = .blocked }
+            look()
+            if who == now { Task { await Beetle.repos.of(who).loadMe() } }
+            return
+        }
         let was = row(who), place = name?.nilIfBlank ?? was.map { $0.space.organization ? $0.space.name : $0.who.label } ?? who.accountId
         let alone = !several, shown = who == now
         forget(who)

@@ -177,7 +177,7 @@ struct BeetleCommands: Commands {
             Button("Settings") { main { $0.go(.settings) } }.keyboardShortcut(",").disabled(!on)
         }
         CommandMenu("Accounts") {
-            ForEach(Array(Accounts.shared.here.prefix(9).enumerated()), id: \.element.owner) { i, a in
+            ForEach(Array(Accounts.shared.rows.prefix(9).enumerated()), id: \.element.owner) { i, a in
                 Button(a.place) { Accounts.shared.choose(a); Windows.bring() }
                     .keyboardShortcut(KeyEquivalent(Character("\(i + 1)")), modifiers: [.command, .option]).disabled(a.owner == Accounts.shared.now)
             }

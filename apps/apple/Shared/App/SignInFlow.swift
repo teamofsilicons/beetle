@@ -11,7 +11,14 @@ import CryptoKit
 final class SignInFlow: NSObject, ASWebAuthenticationPresentationContextProviding {
     static let shared = SignInFlow()
     var busy = false {
-        didSet { if oldValue && !busy { let w = waiting; waiting = []; w.forEach { $0.resume() } } }
+        didSet {
+            guard oldValue && !busy else { return }
+            let w = waiting, t = then
+            waiting = []; then = nil
+            w.forEach { $0.resume() }
+            if let t { t(problem == nil && came.map { got in wanted.map { $0 == got } ?? true } == true) }
+            came = nil
+        }
     }
     @ObservationIgnored private var waiting: [CheckedContinuation<Void, Never>] = []
     var problem: String?
@@ -20,11 +27,17 @@ final class SignInFlow: NSObject, ASWebAuthenticationPresentationContextProvidin
     /// What the sign-in under way is for.
     @ObservationIgnored private var adding = false
     @ObservationIgnored private var wanted: String?
+    /// Who came back.
+    @ObservationIgnored private var came: String?
     /// Somebody else came back than was wanted; they are signed in all the same.
     struct Other: Identifiable, Hashable { var got: String; var wanted: String; var id: String { got } }
 
+    /// What goes on once it is over: whether the one that was wanted (or, where none was, anybody) is signed in now.
+    @ObservationIgnored private var then: (@MainActor (Bool) -> Void)?
+
     /// `add`: beside the accounts there are. `want`: the id of the one it is for.
-    func start(add: Bool = false, want: String? = nil) {
+    func start(add: Bool = false, want: String? = nil, then: (@MainActor (Bool) -> Void)? = nil) {
+        self.then = then
         adding = add
         wanted = want
         var bytes = [UInt8](repeating: 0, count: 32)
@@ -81,6 +94,7 @@ final class SignInFlow: NSObject, ASWebAuthenticationPresentationContextProvidin
         Task {
             do {
                 let who = try await Accounts.shared.redeem(code: code, verifier: verifier, add: adding)
+                came = who?.accountId
                 problem = who == nil ? "Beetle didn’t sign you in. Try again." : nil
                 if let who, let wanted, who.accountId != wanted { Accounts.shared.asking = .other(Other(got: who.accountId, wanted: wanted)) }
             } catch {
