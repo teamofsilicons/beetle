@@ -371,7 +371,7 @@ fun ChatsScreen(nav: Nav, beside: Boolean = false) {
             } else ChatsTop(
                 rows, me?.org?.title, acts, hidden = { hidden = true }.takeIf { rail.hidden.isNotEmpty() },
                 settings = { com.teamofsilicons.beetle.count.Count.control("settings.open"); nav.go(Screen.Settings) }, new = { com.teamofsilicons.beetle.count.Count.control("list.new"); creating = true }.takeIf { rail.dm || me?.makes == true || me?.asks == true },
-                hello = hello,
+                hello = hello, beside = beside,
             )
             // Always there: pressed, one writes right in it.
             if (!reordering) Row(Modifier.padding(start = 8.dp, end = if (searching) 0.dp else 8.dp, top = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -620,13 +620,13 @@ fun ChatRow(item: RailItem, small: Boolean = false, ground: Color = LocalGround.
 }
 
 @Composable
-private fun UnreadCount(count: Int, muted: Boolean = false) {
+fun UnreadCount(count: Int, muted: Boolean = false) {
     Box(
         Modifier.clip(Shapes.avatar).background(if (muted) Ui.borderStrong else Ui.accent)
             .sizeIn(minWidth = 20.dp, minHeight = 20.dp).padding(horizontal = 5.dp, vertical = 1.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(count.toString(), style = Type.tiny.copy(color = Color.White, fontWeight = FontWeight(600)), maxLines = 1)
+        Text(if (count > 99) "99+" else "$count", style = Type.tiny.copy(color = Color.White, fontWeight = FontWeight(600)), maxLines = 1)
     }
 }
 

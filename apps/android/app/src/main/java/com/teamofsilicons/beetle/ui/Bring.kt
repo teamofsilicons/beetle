@@ -105,7 +105,7 @@ fun BringSiliconScreen(nav: Nav) {
 
     Column(Modifier.fillMaxSize().background(LocalGround.current).imePadding()) {
         val p = picked
-        TopBar(p?.who?.name ?: "Bring a silicon", onBack = if (busy) null else ({ leave() }))
+        TopBar(p?.who?.name ?: "Bring a silicon", onBack = if (busy) null else ({ leave() }), steps = p != null)
         PageBody {
             val list = items
             when {

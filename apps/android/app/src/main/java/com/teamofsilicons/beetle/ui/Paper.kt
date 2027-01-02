@@ -41,6 +41,9 @@ import com.teamofsilicons.beetle.open.Opener
 /** What a page stands on: the base, or the white of the sheet it lies on. */
 val LocalGround = compositionLocalOf { Ui.canvas }
 
+/** Whether a page's bar shows its way back: beside the list only when another page lies under it in the sheet ([Nav.under]). */
+val LocalArrow = compositionLocalOf { true }
+
 /** The place beside the chat, where there is room for a second sheet: what a document opens in instead of over the chat. */
 class Beside { var opener by mutableStateOf<Opener?>(null) }
 val LocalBeside = staticCompositionLocalOf<Beside?> { null }

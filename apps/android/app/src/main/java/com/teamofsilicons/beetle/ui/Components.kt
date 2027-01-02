@@ -203,11 +203,13 @@ fun TopBar(
     onTitle: (() -> Unit)? = null,
     /** Stands right after the title. */
     mark: (@Composable () -> Unit)? = null,
+    /** Back goes a step back within this page. */
+    steps: Boolean = false,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     Column(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars)) {
         Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (onBack != null) IconButton(Ph.CaretLeft, onBack, label = "Back") else Spacer(Modifier.width(10.dp))
+            if (onBack != null && (steps || LocalArrow.current)) IconButton(Ph.CaretLeft, onBack, label = "Back") else Spacer(Modifier.width(10.dp))
             Row(
                 Modifier.weight(1f).clip(Shapes.control).then(if (onTitle != null) Modifier.clickable(onClick = onTitle) else Modifier).padding(horizontal = 4.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,

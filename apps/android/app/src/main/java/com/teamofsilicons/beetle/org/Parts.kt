@@ -115,7 +115,7 @@ import kotlin.math.roundToInt
 @Composable
 fun BeginPage(title: String, onBack: (() -> Unit)? = null, face: Who? = null, foot: (@Composable ColumnScope.() -> Unit)? = null, under: (@Composable () -> Unit)? = null, body: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxSize().background(Ui.background).windowInsetsPadding(WindowInsets.statusBars).navigationBarsPadding().imePadding().semantics { paneTitle = title }, horizontalAlignment = Alignment.CenterHorizontally) {
-        Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) { if (onBack != null) IconButton(Ph.CaretLeft, onBack, label = "Back") }
+        Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) { if (onBack != null && com.teamofsilicons.beetle.ui.LocalArrow.current) IconButton(Ph.CaretLeft, onBack, label = "Back") }
         Column(Modifier.weight(1f).widthIn(max = 520.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
             Spacer(Modifier.height(8.dp))
             if (face != null) { if (face.kind == "silicon") Row(verticalAlignment = Alignment.CenterVertically) { Avatar(face, size = 72.dp); if (com.teamofsilicons.beetle.trust.aiOf(face)) com.teamofsilicons.beetle.trust.AiMark(Modifier.padding(start = 12.dp)) } else OrgFace(face, size = 72.dp); Spacer(Modifier.height(18.dp)) }

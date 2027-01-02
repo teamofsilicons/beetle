@@ -575,7 +575,7 @@ private fun Account(root: RootModel, m: Pages) {
             if (wide) {
                 Box(Modifier.width(if (across >= 900) 360.dp else 288.dp)) {
                     // Settings takes the chats' place while it is open, also over a chat: its sections stay beside the one that shows.
-                    if (nav.stack.indexOf(Screen.Settings) > nav.stack.indexOfLast { it is Screen.Chat }) SettingsScreen(nav, beside = true) else ChatsScreen(nav, beside = true)
+                    if (nav.sections) SettingsScreen(nav, beside = true) else ChatsScreen(nav, beside = true)
                 }
             }
             CompositionLocalProvider(LocalGround provides if (wide) Ui.background else Ui.canvas, LocalBeside provides beside.takeIf { across >= 1100 && wide }) {
@@ -591,7 +591,10 @@ private fun Account(root: RootModel, m: Pages) {
                         (slideOutHorizontally(tween(280, easing = FastOutSlowInEasing)) { it / 3 } + fadeOut(tween(240)))
                 },
             ) { screen ->
-                CompositionLocalProvider(LocalPage provides this) {
+                // (A page on its way out keeps what it had.)
+                val arrow = remember { booleanArrayOf(true) }
+                nav.under(screen)?.let { arrow[0] = it }
+                CompositionLocalProvider(LocalPage provides this, com.teamofsilicons.beetle.ui.LocalArrow provides (!wide || arrow[0])) {
                     when (screen) {
                         Screen.Chats -> if (choosing) ChooseScreen(nav) else if (wide) BesideChats(nav) else ChatsScreen(nav)
                         is Screen.Chat -> ChatScreen(screen.key, nav)

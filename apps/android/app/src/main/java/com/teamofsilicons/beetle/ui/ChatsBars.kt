@@ -56,17 +56,23 @@ import kotlinx.coroutines.launch
  * makes something new. What is null has nothing to do here.
  */
 @Composable
-fun ChatsTop(accounts: List<AccountHere>, place: String?, menu: AccountActs, hidden: (() -> Unit)?, settings: () -> Unit, new: (() -> Unit)?, hello: String? = null) = BoxWithConstraints(Modifier.fillMaxWidth().padding(start = 10.dp, end = 8.dp)) {
+fun ChatsTop(accounts: List<AccountHere>, place: String?, menu: AccountActs, hidden: (() -> Unit)?, settings: () -> Unit, new: (() -> Unit)?, hello: String? = null, beside: Boolean = false) = BoxWithConstraints(Modifier.fillMaxWidth().padding(start = 10.dp, end = 8.dp)) {
     // In a strip of a screen the word goes, and the buttons stay.
-    val narrow = maxWidth < 280.dp
-    val each = if (narrow) 40.dp else 48.dp
+    // (Beside what is open there is always a name, as large as a chat's over there.)
+    val small = maxWidth < 280.dp
+    val narrow = small && !beside
+    val each = if (small) 40.dp else 48.dp
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         AccountButton(accounts, menu)
         // (Smaller before it is cut: large words.)
         if (narrow) Spacer(Modifier.weight(1f))
         // (A day's greeting stands there for a few seconds; never where an organization's name is.)
         else Crossfade(hello?.takeIf { place == null } ?: place ?: "Chats", Modifier.weight(1f).padding(start = 8.dp), label = "title") { words ->
-            Text(words, style = Type.display, modifier = if (words == hello) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier, maxLines = 1, autoSize = TextAutoSize.StepBased(minFontSize = 12.sp, maxFontSize = Type.display.fontSize))
+            val said = if (words == hello) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier
+            if (beside) Text(words, said, style = Type.title.copy(fontSize = 18.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            else {
+                Text(words, style = Type.display, modifier = said, maxLines = 1, autoSize = TextAutoSize.StepBased(minFontSize = 12.sp, maxFontSize = Type.display.fontSize))
+            }
         }
         if (hidden != null) IconButton(Ph.EyeSlash, hidden, size = each, glyph = 21.dp, label = "Hidden chats")
         IconButton(Ph.GearSix, settings, size = each, glyph = 21.dp, label = "Settings")

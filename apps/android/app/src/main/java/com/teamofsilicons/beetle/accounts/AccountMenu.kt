@@ -120,8 +120,8 @@ fun AccountButton(rows: List<AccountHere>, act: AccountActs, modifier: Modifier 
             MenuLine(Ph.GearSix, "Settings") { then(act.settings) }
             act.orgSettings?.let { MenuLine(Ph.Buildings, "${one.org?.name ?: "Organization"} settings") { then(it) } }
             Between()
-            MenuLine(Ph.SignOut, if (others.isEmpty()) "Sign out" else "Sign out of this account", danger = true) { then(act.signOut) }
-            act.signOutAll?.let { MenuLine(Ph.SignOut, "Sign out of all", danger = true) { then(it) } }
+            MenuLine(Ph.SignOut, if (others.isEmpty()) "Sign out" else "Sign out of this account") { then(act.signOut) }
+            act.signOutAll?.let { MenuLine(Ph.SignOut, "Sign out of all") { then(it) } }
         }
     }
 }
@@ -143,17 +143,16 @@ private fun AccountLine(a: AccountHere, on: Boolean = false, run: () -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (a.muted) PhIcon(Ph.BellSlash, size = 16.dp, tint = Ui.textMuted)
                 if (on) PhIcon(Ph.Check, size = 18.dp, tint = Ui.accent)
-                else if (count > 0) Text(if (count > 99) "99+" else "$count", style = Type.small.copy(color = if (a.muted) Ui.textMuted else Ui.accent))
+                else if (count > 0) com.teamofsilicons.beetle.ui.UnreadCount(count, a.muted)
             }
         }) else null,
     )
 }
 
 @Composable
-private fun MenuLine(icon: String, words: String, danger: Boolean = false, run: () -> Unit) {
-    val ink = if (danger) Ui.danger else Ui.ink
+private fun MenuLine(icon: String, words: String, run: () -> Unit) {
     // (As wide as a photo, so the words start under the name.)
-    DropdownMenuItem({ Text(words, style = Type.body.copy(color = ink)) }, run, leadingIcon = { Box(Modifier.size(30.dp), contentAlignment = Alignment.Center) { PhIcon(icon, size = 20.dp, tint = ink) } })
+    DropdownMenuItem({ Text(words, style = Type.body.copy(color = Ui.ink)) }, run, leadingIcon = { Box(Modifier.size(30.dp), contentAlignment = Alignment.Center) { PhIcon(icon, size = 20.dp, tint = Ui.ink) } })
 }
 
 @Composable

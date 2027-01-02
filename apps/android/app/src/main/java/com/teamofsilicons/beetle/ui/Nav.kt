@@ -108,6 +108,17 @@ class Nav(start: Screen = Screen.Chats) {
         go(p.screen)
     }
 
+    /** Whether the chats' column shows the sections of Settings: Settings was opened, and no chat since. */
+    val sections: Boolean get() = stack.indexOf(Screen.Settings) > stack.indexOfLast { it is Screen.Chat }
+
+    /** Beside the list: whether another page lies under [s] in the sheet. The list doesn't count, nor do the sections that stand there instead. Null: it has gone. */
+    fun under(s: Screen): Boolean? {
+        val at = stack.indexOf(s)
+        if (at < 0) return null
+        val set = if (sections) stack.indexOf(Screen.Settings) else return at > 1
+        return at > if (stack.getOrNull(set + 1) is Screen.Section) set + 1 else set
+    }
+
     /** Leaves [s], with whatever was opened from it. */
     fun leave(s: Screen) { val at = stack.indexOf(s); if (at > 0) while (stack.size > at) pop() }
 

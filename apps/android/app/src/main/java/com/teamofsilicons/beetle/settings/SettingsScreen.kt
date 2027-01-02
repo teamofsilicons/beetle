@@ -79,11 +79,10 @@ import kotlinx.coroutines.launch
 @Composable
 fun wide(): Boolean = LocalConfiguration.current.screenWidthDp >= 640
 
-/** The bar of a page of Settings: no way back where the sections are beside it. */
+/** The bar of a page of Settings. */
 @Composable
 fun SettingsBar(title: String, nav: Nav, actions: @Composable RowScope.() -> Unit = {}) {
-    val beside = wide() && nav.stack.getOrNull(1) == Screen.Settings && nav.stack.size <= 3
-    TopBar(title, onBack = if (beside) null else ({ nav.back() }), actions = actions)
+    TopBar(title, onBack = { nav.back() }, actions = actions)
 }
 
 /**
