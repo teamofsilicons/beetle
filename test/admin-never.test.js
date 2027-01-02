@@ -37,7 +37,7 @@ test('every address of the panel is asked, with people whose silicons fail in ev
   // The silicons are up and have failed with the words in their errors.
   const kinds = { flint: 'out_of_memory', reed: 'signed_out', ember: 'limit' };
   const people = (await ask('GET', '/api/admin/people?limit=200')).body.items;
-  assert.equal(people.length, 10);
+  assert.equal(people.length, 13);
   for (const p of people) {
     await until(async () => {
       const r = await ask('GET', `/api/admin/person?id=${encodeURIComponent(p.id)}`);

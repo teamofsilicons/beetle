@@ -27,8 +27,11 @@ if (env.BEETLE_ADMIN_URL && !address) console.error('[beetle] BEETLE_ADMIN_URL i
 export const isHost = (host) => !!address && typeof host === 'string' && host.toLowerCase().replace(/\.(?=:|$)/, '') === address.host;
 
 // The organization whose members look after people here.
-const ORG = /^[a-z0-9][a-z0-9-]{0,62}$/;
+const ORG = /^[a-z0-9_-]{3,30}$/;
 export const org = ORG.test(env.BEETLE_ADMIN_ORG || '') ? env.BEETLE_ADMIN_ORG : 'tos';
+// A right of its own, besides getting in and besides changing something: what is about children's safety. Whoever has it is
+// named here by the uuid of their account, which nobody can take over; being an owner doesn't give it.
+export const rights = { safety: new Set((env.BEETLE_ADMIN_SAFETY || '').toLowerCase().split(/[\s,]+/).filter((x) => /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(x))) };
 export const organizationsApi = (env.ORGANIZATIONS_API_URL || 'https://backend.organizations.teamofsilicons.com').replace(/\/$/, '');
 
 // PostHog, asked by the server only. The key is a personal one that may read queries; it goes nowhere else.

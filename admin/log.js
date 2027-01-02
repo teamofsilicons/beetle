@@ -11,6 +11,9 @@ const STEP = 50;
 // One line of it. `short`: on a person's own page, where whom it is about is clear.
 export function item(e, { short = false } = {}) {
   const time = when(e.at, short ? undefined : clock);
+  if (e.type === 'opened') {
+    return el('li', { class: 'entry quiet' }, el('span', { class: 'entry-icon' }, ic('eye')), el('div', { class: 'entry-words' }, el('p', {}, el('b', {}, e.by.name || e.by.id), ` opened ${e.title}`, !short && e.home && [', about ', el('a', { href: linkTo(e.home.id) }, e.home.name || e.home.id)]), el('span', { class: 'mono dim' }, e.by.id)), el('span', { class: 'entry-time dim' }, time));
+  }
   if (e.type !== 'change') {
     const [icon, words] = SIGN[e.type] || ['circle', e.type];
     return el('li', { class: 'entry quiet' }, el('span', { class: 'entry-icon' }, ic(icon)), el('div', { class: 'entry-words' }, el('p', {}, el('b', {}, e.by.name || e.by.id), ` ${words}`), el('span', { class: 'mono dim' }, e.by.id)), el('span', { class: 'entry-time dim' }, time));

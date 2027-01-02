@@ -95,7 +95,7 @@ function silicon(s, p) {
     last: last ? { kind: last.kind, words: KINDS[last.kind] || KINDS.other, at: last.at, crash: !!last.crash } : null,
     failures: fails.length, crashes: watch.within(seen.crashes, DAY).length,
     deployedAt: iso(s.deployedAt), madeAt: iso(s.createdAt), pending: deployed && !!s.pending, shared: (s.guests || []).length, log: logbook.kept(s.handle).bytes || 0,
-    minds: (s.isis || []).length,
+    minds: (s.isis || []).length, maker: s.maker?.id ? { id: line(s.maker.id, 80), name: line(s.maker.name || s.maker.id, 80) } : null,
   };
 }
 
@@ -108,7 +108,7 @@ function homeOf(p) {
   return {
     state: h.held ? 'paused' : up ? 'running' : 'stopped', since: iso(h.created_at),
     held: h.held ? { at: iso(h.held.at), by: line(h.held.by, 80), why: line(h.held.why, 300) } : null,
-    disk: watch.disk(p.id), memory: machine.homeMemory(h.user), limits: { memory: h.limits?.memory || null, cpu: h.limits?.cpu || null, can: sandbox.isolated, usual: machine.usual() },
+    disk: watch.disk(p.id), memory: machine.homeMemory(h.user), limits: { memory: h.limits?.memory || null, cpu: h.limits?.cpu || null, can: sandbox.isolated, usual: machine.usual(p.id) },
   };
 }
 
@@ -120,11 +120,14 @@ const many = (n, one, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
 const long = (s) => (s < 10 ? 'a moment' : s < 90 ? `${Math.round(s)} seconds` : s < 5400 ? `${Math.round(s / 60)} minutes` : s < 172800 ? `${Math.round(s / 3600)} hours` : `${Math.round(s / 86400)} days`);
 const gb = (b) => `${(b / 1e9).toFixed(b < 1e10 ? 1 : 0)} GB`;
 
-export function findings({ person, home, accounts, silicons, devices: on }) {
+export function findings({ person, home, accounts, silicons, devices: on, works = null }) {
   const out = [];
   const say = (level, text, more = {}) => out.push({ level, text, ...more });
   if (home.state === 'paused') say('bad', `Beetle’s team paused this Home ${long(age(home.held.at) / 1000)} ago, so none of its silicons can run.${home.held.why ? ` Why: ${home.held.why}` : ''}`, { act: { action: 'home.lift', label: 'Lift the pause' } });
   const should = silicons.filter((s) => s.wanted);
+  const inHome = (what) => `Open Home in Beetle and ${what}.${person.kind === 'organization' ? ' An owner or admin of theirs can.' : ''}`;
+  // Somebody of an organization: what is wrong for them is wrong in its Home.
+  if (works && works.health !== 'well') say(works.health, `Something is wrong in ${works.name}’s Home, where their silicons are. ${works.why}`, { go: { id: works.id, name: works.name } });
 
   // Nothing thinks without an AI account.
   if (should.length && accounts) {
@@ -133,13 +136,13 @@ export function findings({ person, home, accounts, silicons, devices: on }) {
     const limit = list.filter((a) => a.state === 'limit');
     const out_ = list.filter((a) => a.state === 'signed_out');
     if (!connected.length && !limit.length) {
-      if (out_.length) say('bad', `${out_.length === 1 ? `Their only AI account (${out_[0].provider}) is` : `All ${out_.length} of their AI accounts are`} signed out, so no silicon can think.`, { tell: 'Open Home in Beetle and sign the account in again.', act: { action: 'limits.refresh', label: 'Look again' } });
-      else say('bad', 'No AI account is connected, so no silicon can think.', { tell: 'Open Home in Beetle and connect an AI account.' });
+      if (out_.length) say('bad', `${out_.length === 1 ? `Their only AI account (${out_[0].provider}) is` : `All ${out_.length} of their AI accounts are`} signed out, so no silicon can think.`, { tell: inHome('sign the account in again'), act: { action: 'limits.refresh', label: 'Look again' } });
+      else say('bad', 'No AI account is connected, so no silicon can think.', { tell: inHome('connect an AI account') });
     } else if (!connected.length) {
       const back = limit.map((a) => a.meters.filter((m) => m.full).map((m) => m.resets).filter(Boolean).sort().at(-1)).filter(Boolean).sort()[0] || null;
       say('bad', `${limit.length === 1 ? `Their AI account (${limit[0].provider}) has` : 'All of their AI accounts have'} reached the limit, so no silicon can think until it starts over.`, { until: back, tell: 'Wait until it starts over, or connect another AI account in Home.', act: { action: 'limits.refresh', label: 'Read the limits again' } });
     } else {
-      if (out_.length) say('warn', `${many(out_.length, 'AI account')} signed out (${[...new Set(out_.map((a) => a.provider))].join(', ')}). The others still work.`, { tell: 'Open Home in Beetle and sign it in again.' });
+      if (out_.length) say('warn', `${many(out_.length, 'AI account')} signed out (${[...new Set(out_.map((a) => a.provider))].join(', ')}). The others still work.`, { tell: inHome('sign it in again') });
       for (const a of connected.filter((x) => x.trouble)) say('warn', `Their ${a.provider} account could not be read: ${KINDS[a.trouble] || KINDS.other}.`, { act: { action: 'account.check', target: a.ref, label: 'Check it' } });
       const near = connected.filter((a) => a.meters.some((m) => m.used >= 0.9));
       if (near.length && near.length === connected.length) say('warn', 'Every connected AI account is close to its limit.', { tell: 'Connect another AI account in Home to go on without a break.' });
@@ -169,7 +172,7 @@ export function findings({ person, home, accounts, silicons, devices: on }) {
   if (home.disk?.bytes > 10e9) say('note', `This Home takes ${gb(home.disk.bytes)} of the disk.`);
 
   if (person.kind === 'person') {
-    if (!on.some((d) => !d.out)) say(should.length ? 'warn' : 'note', 'They are not signed in to Beetle anywhere.', { tell: 'Open Beetle and sign in.' });
+    if (!on.some((d) => !d.out)) say(should.length || works ? 'warn' : 'note', 'They are not signed in to Beetle anywhere.', { tell: 'Open Beetle and sign in.' });
     else {
       const dm = on.filter((d) => d.without.includes('dm'));
       if (dm.length) say('warn', `${dm.length === on.filter((d) => !d.out).length ? 'They' : `On ${many(dm.length, 'device')} they`} did not allow Silicon DM when they signed in, so messages to people can’t come through there.`, { tell: 'Sign out of Beetle and in again, and leave every app ticked.' });
@@ -191,24 +194,31 @@ export function midst(p, handles = null) {
 }
 
 const who = (p) => ({ id: p.id, uuid: p.uuid, name: p.name, kind: p.kind });
-function look(p, { accounts, out } = {}) {
+// An organization is here when one of its people is.
+const isHere = (p) => feed.isThere(p.id) || p.people.some((x) => feed.isThere(x.id));
+const last = (p) => [p.here, ...p.people.map((x) => x.here)].filter(Boolean).sort().at(-1) || null;
+function look(p, { accounts, out, works } = {}) {
   const on = devices(p, out);
   const home = homeOf(p);
   const silicons = p.silicons.map((s) => silicon(s, p)).sort((a, b) => a.name.localeCompare(b.name));
   const person = who(p);
-  return { person, home, silicons, devices: on, accounts, findings: findings({ person, home, accounts, silicons, devices: on }) };
+  return { person, home, silicons, devices: on, accounts, findings: findings({ person, home, accounts, silicons, devices: on, works }) };
 }
 const heard = (p, on) => [p.here, ...on.map((d) => d.heard)].filter(Boolean).sort().at(-1) || null;
 
 export async function person(id, { force = false } = {}) {
-  const p = whose.ID.test(String(id)) && whose.one(id);
+  const all = whose.everyone();
+  const p = all.get(String(id));
   if (!p) throw notFound('Nobody here has that id.');
-  const accounts = await watch.accounts(p.id, { fresh: true, force });
-  const x = look(p, { accounts });
+  const accounts = p.home ? await watch.accounts(p.id, { fresh: true, force }) : null;
+  const works = p.works ? rowOf(all.get(p.works)).row : null;
+  const x = look(p, { accounts, works });
   const told = readJson(path.join(config.dataDir, 'updates.json'), {})?.silicons || {};
   return {
     ...x,
-    here: feed.isThere(p.id), lastHere: iso(p.here), heard: iso(heard(p, x.devices)), use: numbers.useOf(p.id), calls: ringing.ongoing(p.id).length,
+    works, members: p.members ?? null,
+    people: p.people.map((m) => ({ id: m.id, uuid: m.uuid, name: m.name, kind: m.kind, role: whose.roleOf(m), here: feed.isThere(m.id), lastHere: iso(m.here) })).sort((a, b) => (b.here - a.here) || (b.lastHere || '').localeCompare(a.lastHere || '')),
+    here: isHere(p), lastHere: iso(last(p)), heard: iso(heard(p, x.devices)), use: numbers.useOf(p.id), calls: ringing.ongoing(p.id).length,
     accounts: accounts ? { at: accounts.at, live: watch.mayLook(p.id), limits: accounts.limits !== false, list: accounts.accounts, work: accounts.work || [] } : { at: null, live: watch.mayLook(p.id), limits: true, list: [], work: [] },
     // What waits to be newer: their apps, what they changed and didn't deploy, and whether their silicons heard of this Beetle.
     updates: { apps: x.devices.filter((d) => d.behind && !d.out).length, undeployed: x.silicons.filter((s) => s.pending).length, untold: p.silicons.filter((s) => s.stage === 'deployed' && told[s.handle]?.told !== RELEASE.id && (s.createdAt || '') < (readJson(path.join(config.dataDir, 'updates.json'), {})?.came?.[RELEASE.id] || '')).length, homeApps: sandbox.isolated },
@@ -229,17 +239,19 @@ function chatsOf(p) {
 // ---------- all of them ----------
 
 const worst = (list) => (list.some((f) => f.level === 'bad') ? 'bad' : list.some((f) => f.level === 'warn') ? 'warn' : 'well');
+function rowOf(p, works = null, out = newest()) {
+  const x = look(p, { accounts: watch.lastAccounts(p.id), out });
+  return { p, x, row: {
+    ...x.person, here: isHere(p), lastHere: iso(last(p)) || iso(heard(p, x.devices)), works: works && { id: works.id, name: works.name }, people: p.people.length, home: x.home.state, silicons: x.silicons.length, running: x.silicons.filter((s) => s.state === 'running').length, busy: x.silicons.filter((s) => s.busy).length,
+    devices: [...new Set(x.devices.filter((d) => !d.out).map((d) => d.kind))], health: worst(x.findings), why: x.findings.find((f) => f.level !== 'note')?.text || '',
+  } };
+}
+// What is wrong in an organization's Home stands at the organization, not at each of its people.
 export function everyone() {
   const out = newest();
-  return [...whose.everyone().values()].map((p) => {
-    const x = look(p, { accounts: known(p.id), out });
-    return { p, x, row: {
-      ...x.person, here: feed.isThere(p.id), lastHere: iso(p.here) || iso(heard(p, x.devices)), home: x.home.state, silicons: x.silicons.length, running: x.silicons.filter((s) => s.state === 'running').length, busy: x.silicons.filter((s) => s.busy).length,
-      devices: [...new Set(x.devices.filter((d) => !d.out).map((d) => d.kind))], health: worst(x.findings), why: x.findings.find((f) => f.level !== 'note')?.text || '',
-    } };
-  });
+  const all = whose.everyone();
+  return [...all.values()].map((p) => rowOf(p, all.get(p.works), out));
 }
-const known = (id) => watch.lastAccounts(id);
 
 const ORDER = { bad: 0, warn: 1, well: 2 };
 const SORTS = {

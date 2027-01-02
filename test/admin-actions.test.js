@@ -65,6 +65,29 @@ test('a person is found by name, id, uuid, or what their silicon is called', asy
   assert.equal(now.needs.some((n) => n.person.id === 'c:gus'), true);
 });
 
+test('an organization stands where a person does, and its people lead to it', async () => {
+  const acme = await until('quartz failed', async () => { const x = (await ask('GET', 'person?id=org:acme')).body; return x.silicons[0].last && x; });
+  assert.match(acme.person.name, /^(acme|Acme Studio)$/);            // its name comes with server/orgs.js
+  assert.deepEqual([acme.person.kind, acme.home.state === 'none', acme.silicons[0].maker], ['organization', false, { id: 'c:lena.acme', name: 'Lena Voss' }]);
+  assert.deepEqual(acme.people.map((p) => p.id).sort(), ['c:lena.acme', 'c:omar.acme']);
+  assert.match(acme.findings[0].text, /signed out, so no silicon can think/);
+  assert.match(acme.findings[0].tell, /An owner or admin of theirs can\.$/);
+  const lena = (await ask('GET', 'person?id=c:lena.acme')).body;
+  assert.deepEqual([lena.home.state, lena.silicons.length, lena.accounts.list.length, lena.works.id, lena.works.health], ['none', 0, 0, 'org:acme', 'bad']);
+  assert.deepEqual([lena.findings[0].level, lena.findings[0].go.id], ['bad', 'org:acme']);
+  assert.match(lena.findings[0].text, /^Something is wrong in (acme|Acme Studio)’s Home.*signed out/);
+  // In the lists it stands once, at the organization.
+  const needs = (await ask('GET', 'now')).body.needs.map((n) => n.person.id);
+  assert.deepEqual(needs.filter((id) => id.includes('acme')), ['org:acme']);
+  assert.deepEqual((await ask('GET', 'people?show=organizations')).body.items.map((p) => [p.id, p.people]), [['org:acme', 2]]);
+  assert.deepEqual((await ask('GET', 'people?q=quartz')).body.items.map((p) => p.id), ['org:acme']);
+  assert.equal((await ask('GET', 'people?q=org:acme')).body.items[0].id, 'org:acme');
+  // And it is looked after like anyone.
+  const done = await ask('POST', 'do', { action: 'silicon.restart', home: 'org:acme', target: acme.silicons[0].handle, reason: 'Lena wrote to us', confirm: 'org:acme', despite: true });
+  assert.deepEqual([done.status, done.body.how], [200, 'It is running.']);
+  assert.deepEqual((await ask('GET', 'log?home=org:acme')).body.items.map((e) => [e.title, e.home.id]), [['Restart Quartz', 'org:acme']]);
+});
+
 test('a change needs a reason, the id of whom it is about, and a second yes when it cuts something short', async () => {
   const pid = (await person('ana')).silicons.find((s) => s.handle === 'moss').since;
   assert.equal((await change('silicon.restart', 'ana', 'moss', { reason: '  ' })).body.error.code, 'reason_missing');
@@ -96,6 +119,15 @@ test('the log has who, what, whom, why, when and how it ended, and the silicon�
   assert.match(f.how, /did not come up: it ran out of memory/);
   const kinds = (await ask('GET', 'log?type=sign-ins')).body.items.map((x) => x.type);
   assert.equal(kinds.includes('in'), true);
+});
+
+test('opening something is a line of the log too: who, what and when', async () => {
+  process.env.BEETLE_DATA = data;
+  const log = await import('../server/admin-log.js');
+  log.opened({ id: 'c:mia.tos', name: 'Mia Costa', role: 'member' }, { title: 'report 14', home: { id: 'c:ben', name: 'Ben Okafor' } });
+  const [e] = (await ask('GET', 'log?type=opened')).body.items;
+  assert.deepEqual([e.type, e.by.id, e.title, e.home.id, Date.now() - Date.parse(e.at) < 60e3], ['opened', 'c:mia.tos', 'report 14', 'c:ben', true]);
+  for (const type of ['changes', 'sign-ins']) assert.equal((await ask('GET', `log?type=${type}`)).body.items.some((x) => x.type === 'opened'), false);
 });
 
 test('a change that can’t be written down is not made', async () => {
@@ -176,7 +208,7 @@ test('limits are read again, and one account checked', async () => {
 
 test('the machine, on one page', async () => {
   const m = (await ask('GET', 'machine')).body;
-  assert.equal(m.counts.people, 10);
+  assert.equal(m.counts.people, 12);
   assert.equal(m.counts.silicons, 10);
   assert.equal(m.disk.total > 0 && m.memory.total > 0, true);
   assert.deepEqual(m.services.map((s) => [s.name, s.ok]).filter(([, ok]) => !ok), []);

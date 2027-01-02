@@ -91,7 +91,7 @@ export const homeBadge = (state) => badge(HOME[state]?.[0] || state, HOME[state]
 const TONES = ['blue', 'violet', 'green', 'amber', 'orange', 'coral', 'rose'];
 // Somebody's letters in a colour that is always theirs. No picture is fetched from anywhere.
 export function face(person, cls = '') {
-  const letters = (person.name || person.id).replace(/^[co]:/, '').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => [...w][0].toUpperCase()).join('');
+  const letters = (person.name || person.id).replace(/^(c|org):/, '').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => [...w][0].toUpperCase()).join('');
   const n = [...person.id].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
   return el('span', { class: `face ${TONES[n % TONES.length]} ${person.kind === 'organization' ? 'org' : ''} ${cls}`.trim(), 'aria-hidden': 'true' }, person.kind === 'organization' ? ic('buildings', { solid: true }) : letters);
 }

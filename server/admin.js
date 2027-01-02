@@ -44,7 +44,7 @@ const HEADERS = {
 const text = (v, n = 200) => String(v ?? '').slice(0, n);
 const whole = (v, least, most, or) => { const n = Number(v); return Number.isInteger(n) ? Math.min(most, Math.max(least, n)) : or; };
 const LOOKS = {
-  me: (q, me) => ({ id: me.id, name: me.name, role: me.role, may: me.role !== 'member', org, until: me.until }),
+  me: (q, me) => ({ id: me.id, name: me.name, role: me.role, may: me.role !== 'member', rights: me.rights, org, until: me.until }),
   now: async () => { const rows = people.everyone(); const [host, all] = [await machine.troubles(), people.needs(rows)]; return { at: new Date().toISOString(), host, needs: all.slice(0, 50), more: Math.max(0, all.length - 50), counts: people.counts(rows) }; },
   people: (q) => people.list({ q: text(q.q), show: text(q.show, 20), sort: text(q.sort, 10), limit: whole(q.limit, 1, 200, 50), from: whole(q.from, 0, 1e6, 0) }),
   person: (q) => people.person(text(q.id, 90)),

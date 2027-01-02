@@ -163,7 +163,15 @@ const PEOPLE = [
   { h: 'hana', name: 'Hana Sato', silicons: { cove: 'paused' }, ai: [['claude-code', true]], on: [['web']], without: ['dm'] },
   { h: 'ivo', name: 'Ivo Petrov', silicons: {}, ai: [], on: [['web']] },
   { h: 'june', name: 'June Park', silicons: { fern: 'well' }, ai: [['claude-code', true], ['claude-code', false]], on: [] },
+  // An organization with a Home of its own, and two of its people, who have none.
+  { h: 'acme', org: true, name: 'Acme Studio', silicons: { quartz: 'out' }, ai: [['claude-code', false]], on: [] },
+  { h: 'lena.acme', works: true, name: 'Lena Voss', silicons: {}, ai: [], on: [['macos', '1.3.0', 9, 15]] },
+  { h: 'omar.acme', works: true, name: 'Omar Nasser', silicons: {}, ai: [], on: [['web']] },
 ];
+// The folder and record of whose Home it is, as server/records.js names them: an organization's is o_acme once that file
+// knows organizations.
+const KNOWS = fs.existsSync(path.join(here, '../../server/orgs.js'));
+const safeOf = (id) => (id.startsWith('c:') ? `c_${id.slice(2)}` : KNOWS ? `o_${id.slice(4)}` : `x_${crypto.createHash('sha256').update(id).digest('hex').slice(0, 40)}`);
 // `secret`: words (and keys) put in every place the panel must never show. Answers the sign-ins' ids.
 export function seed(data, { secret = 'what was said', more = 0 } = {}) {
   const sessions = {};
@@ -172,10 +180,10 @@ export function seed(data, { secret = 'what was said', more = 0 } = {}) {
   const stk = `stk-${rand(16)}`;
   let n = 0;
   all.forEach((p, i) => {
-    const id = `c:${p.h}`;
-    const safe = `c_${p.h}`;
+    const id = `${p.org ? 'org' : 'c'}:${p.h}`;
+    const safe = safeOf(id);
     const u = uuid(i + 1);
-    put(path.join(data, 'records/homes', `${safe}.json`), {
+    if (!p.works) put(path.join(data, 'records/homes', `${safe}.json`), {
       carbon: id, created_at: ago(60 * 24 * (20 + i)), labels: Object.fromEntries(p.ai.map((_, k) => [`${p.h}-${k}`, `label ${secret}`])),
       fake: p.ai.map(([plugin, connected, limit], k) => ({ id: `${p.h}-${k}`, plugin, connected, created_at: ago(60 * 24 * 10), ...(limit ? { limitUntil: new Date(Date.now() + limit * 60e3).toISOString() } : {}) })),
       ...(p.held ? { held: { at: ago(180), by: 'Olu Bello', why: 'It sent mail to strangers' } } : {}),
@@ -195,7 +203,7 @@ export function seed(data, { secret = 'what was said', more = 0 } = {}) {
       n += 1;
       const dir = path.join('homes', safe, 'silicons', h);
       const rec = path.join(data, 'records/silicons', h);
-      put(path.join(rec, 'spec.json'), { version: 1, handle: h, id: `si:${h}`, dir, uuid: uuid(500 + n), displayName: h[0].toUpperCase() + h.slice(1), description: `about ${secret}`, prompts: { 'prompts/me.md': secret }, pfpSeed: null, owner: id, ownerUuid: u, createdAt: ago(60 * 24 * 12), deployedAt: ago(60 * 24 * 2), stage: 'deployed', desired: how === 'paused' ? 'paused' : 'running', isis: [{ name: 'main', dna: [`memories/${secret}.md`] }], genes: [], apps: [], omni: { mode: 'home', models: [], default: '' }, fileMode: 'manual', guests: [] });
+      put(path.join(rec, 'spec.json'), { version: 1, handle: h, id: `si:${h}`, dir, uuid: uuid(500 + n), displayName: h[0].toUpperCase() + h.slice(1), description: `about ${secret}`, prompts: { 'prompts/me.md': secret }, pfpSeed: null, owner: id, ...(p.org ? { maker: { uuid: uuid(12), id: 'c:lena.acme', name: 'Lena Voss' } } : { ownerUuid: u }), createdAt: ago(60 * 24 * 12), deployedAt: ago(60 * 24 * 2), stage: 'deployed', desired: how === 'paused' ? 'paused' : 'running', isis: [{ name: 'main', dna: [`memories/${secret}.md`] }], genes: [], apps: [], omni: { mode: 'home', models: [], default: '' }, fileMode: 'manual', guests: [] });
       put(path.join(rec, 'credentials.json'), { stk });
       put(path.join(rec, 'interface.json'), { silicon: `si:${h}`, handle: h, carbon: id, url: 'http://127.0.0.1:1', token: `bif_${rand(24)}` });
       if (how === 'hangs') put(path.join(rec, 'held.json'), { waiting: [{ key: 'a', type: 'say', at: ago(30), data: { text: secret }, tries: 1 }], done: [] });
@@ -205,6 +213,9 @@ export function seed(data, { secret = 'what was said', more = 0 } = {}) {
     }
   });
   put(path.join(data, 'sessions.json'), sessions);
+  // What an owner saw of the organization when they were last here (server/orgs.js).
+  const member = (i, more = {}) => ({ uuid: uuid(i), id: `c:${PEOPLE[i - 1].h}`, kind: 'carbon', name: PEOPLE[i - 1].name, owner: false, admin: false, ...more });
+  put(path.join(data, 'org-copies.json'), { standings: {}, looks: { acme: { org_id: 'acme', name: 'Acme Studio', people: { [uuid(12)]: member(12, { owner: true, admin: true }), [uuid(13)]: member(13) }, teams: {}, at: Date.now(), full_at: Date.now() } } });
   return { sids, stk, sessions };
 }
 

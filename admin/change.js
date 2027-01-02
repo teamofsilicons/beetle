@@ -76,7 +76,7 @@ export async function ask(what) {
       el('select', { class: 'select', id: `ask-${name}`, on: { change: async (e) => {
         value = { ...value, [name]: e.target.value || null };
         try { await look(); says.textContent = first.says; swap(trouble); } catch (x) { swap(trouble, problem(x)); }
-      } } }, el('option', { value: '', ...(current ? {} : { selected: true }) }, `As everyone (${word(usual)})`), options.map((v) => el('option', { value: v, ...(current === v ? { selected: true } : {}) }, word(v)))));
+      } } }, el('option', { value: '', ...(current ? {} : { selected: true }) }, `The usual (${word(usual)})`), options.map((v) => el('option', { value: v, ...(current === v ? { selected: true } : {}) }, word(v)))));
     fields.push(el('div', { class: 'ask-two' },
       choose('Memory', 'memory', limits.usual.memory, sizes(megabytes(limits.usual.memoryMost)).map((n) => `${n}M`), limits.memory, (v) => inWords(megabytes(v))),
       choose('Processor', 'cpu', limits.usual.cpu, shares(limits.usual.cpuMost).map((n) => `${n}%`), limits.cpu, (v) => `${v} of a core`)));

@@ -17,7 +17,7 @@ before(async () => {
   ({ sids } = seed(data));
   const port = await freePort();
   at = { port, admin: `http://admin.localhost:${port}`, Host: `admin.localhost:${port}` };
-  host = await createHost({ silicons: [], data, port, env: envFor(world, { data, admin: at.admin }) });
+  host = await createHost({ silicons: [], data, port, env: { ...envFor(world, { data, admin: at.admin }), BEETLE_ADMIN_SAFETY: `${world.people.mia.uuid}, olu, c:olu.tos` } });
 });
 after(async () => { await host?.close(); await world?.close(); fs.rmSync(data, { recursive: true, force: true }); });
 
@@ -42,6 +42,8 @@ test('owners, admins and members get in, and each is what Organizations says', a
     assert.match(back.cookies.find((c) => c.startsWith('beetle_admin=')), /HttpOnly; SameSite=Strict; Max-Age=28800/);
     const me = (await get('/api/admin/me', cookie)).body;
     assert.deepEqual([me.id, me.role, me.may, me.org], [world.people[who].id, role, may, 'tos']);
+    // A right of its own is given to an account by its uuid, and comes with no role.
+    assert.deepEqual(me.rights, who === 'mia' ? ['safety'] : []);
   }
 });
 

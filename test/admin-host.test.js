@@ -39,11 +39,12 @@ const limit = (conf, asks) => { const r = spawnSync('python3', ['-c', PY, helper
 test('the root helper takes a limit up to root’s own, and nothing else', () => {
   const conf = { HOME_MEMORY_MAX: '1280M', HOME_CPU: '100%', HOME_MEMORY_CEILING: '2G', HOME_CPU_CEILING: '150%' };
   const [out, ran] = limit(conf, [['512M', '50%'], ['usual', 'usual'], ['2048M', '150%'], ['2049M', 'usual'], ['usual', '151%'], ['255M', 'usual'], ['usual', '9%'], ['infinity', 'usual'], ['512M;reboot', 'usual'], ['512', 'usual'], ['512M\n', 'usual'], ['usual', '--help']]);
-  assert.deepEqual(out.slice(0, 3).map((x) => [x.MemoryMax, x.CPUQuota]), [['512M', '50%'], ['1280M', '100%'], ['2048M', '150%']]);
+  assert.deepEqual(out.slice(0, 3).map((x) => [x.MemoryMax, x.CPUQuota]), [['512M', '50%'], [undefined, undefined], ['2048M', '150%']]);
   assert.match(out[3], /out of bounds: 2G at most/);
   assert.match(out[4], /out of bounds: 150% at most/);
   for (const x of out.slice(5)) assert.equal(typeof x, 'string', JSON.stringify(x));
-  // Only the three that were good reached systemd, for that Home's own slice and until the next start only.
-  assert.equal(ran.length, 3);
+  // Only what was good reached systemd, for that Home’s own slice and until the next start only. What is usual stays as
+  // `ensure` gave it: an organization's Home has more than one person's.
+  assert.equal(ran.length, 2);
   assert.deepEqual(ran[0], ['systemctl', 'set-property', '--runtime', 'beetle-homes-1001.slice', 'MemoryMax=512M', 'CPUQuota=50%']);
 });

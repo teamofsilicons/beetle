@@ -9,7 +9,7 @@
 // account. It is asked again every minute of use and before every change. When nobody can be asked, nobody gets in.
 import crypto from 'node:crypto';
 import { config } from './config.js';
-import { LIFE, address, org, organizationsApi } from './admin-settings.js';
+import { LIFE, address, org, organizationsApi, rights } from './admin-settings.js';
 import { Said } from './admin-safe.js';
 import { api, id, safeEqual } from './util.js';
 
@@ -33,7 +33,7 @@ function cookieOf(req, name) {
 
 // "c:ana.tos" is a work account of the organization "tos" (Silicon Accounts, work-accounts.md).
 export const isWorkId = (account, of = org) => {
-  const m = /^c:([a-z0-9][a-z0-9_-]*)\.([a-z0-9][a-z0-9-]*)$/.exec(String(account || ''));
+  const m = /^c:([a-z0-9][a-z0-9_-]*)\.([a-z0-9_-]+)$/.exec(String(account || ''));
   return !!m && m[2] === of;
 };
 
@@ -213,7 +213,7 @@ export async function member(req, { change = false, quiet = false } = {}) {
   }
   if (sessions.get(key) !== s || s.refused) throw ended();         // signed out while it was asked
   if (change && !['owner', 'admin'].includes(s.role)) throw new Said(403, 'look_only', 'You can look at everything here, and change nothing.', `Only owners and admins of ${org} can make changes.`);
-  return { key, id: s.account.id, uuid: s.account.uuid, name: s.account.name, role: s.role, since: new Date(s.since).toISOString(), until: new Date(Math.min(s.until, s.seen + LIFE.idle)).toISOString() };
+  return { key, id: s.account.id, uuid: s.account.uuid, name: s.account.name, role: s.role, rights: Object.keys(rights).filter((r) => rights[r].has(s.account.uuid)), since: new Date(s.since).toISOString(), until: new Date(Math.min(s.until, s.seen + LIFE.idle)).toISOString() };
 }
 
 // Ends the sign-in a request comes with. Answers whose it was.

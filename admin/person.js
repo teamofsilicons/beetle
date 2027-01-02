@@ -4,7 +4,7 @@
 import { changes, mayChange } from './change.js';
 import { ago, ask, badge, card, copier, dateOf, daysAgo, el, empty, face, facts, homeBadge, ic, live, many, meter, pairs, percent, size, span, until, when } from './ui.js';
 import { STATE } from './numbers.js';
-import { creature, finding, lastHere, siliconBadge } from './rows.js';
+import { creature, finding, lastHere, linkTo, row, siliconBadge } from './rows.js';
 import { item } from './log.js';
 
 const DEVICE = { Mac: 'laptop', iPhone: 'device-mobile', iPad: 'device-mobile', Windows: 'desktop', Android: 'device-mobile' };
@@ -39,7 +39,7 @@ function draw(a, { again, past }) {
     !mayChange() && el('p', { class: 'look-only' }, ic('eye'), 'You can look. An owner or admin of the team can do something.'),
     wrong(a, again),
     el('div', { class: 'two' },
-      el('div', { class: 'col' }, silicons(a, again), accounts(a, again), devices(a, again)),
+      el('div', { class: 'col' }, works(a), silicons(a, again), accounts(a, again), people(a), devices(a, again)),
       el('div', { class: 'col narrow-col' }, homeCard(a, again), use(a), el('section', { class: 'panel', 'aria-labelledby': 'card-past' }, el('header', { class: 'panel-head' }, el('h2', { id: 'card-past' }, 'Done for them here')), past))),
   ];
 }
@@ -52,7 +52,23 @@ function wrong(a, done) {
     findings.map((f) => finding(f, { home: a.person.id, done, limits: a.home.limits, full: true }))));
 }
 
+// Somebody with a work account uses their organization's Home: what is done about a silicon of theirs is done there.
+const elsewhere = (a) => a.works && a.home.state === 'none';
+function works(a) {
+  if (!a.works) return '';
+  return card('Their organization', { key: 'works' }, el('p', { class: 'dim pad' }, `The silicons they use, and the AI accounts those think with, are in ${a.works.name}’s Home.`), el('ul', { class: 'rows' }, row(a.works)));
+}
+// Who of an organization is signed in to Beetle.
+const ROLE = { owner: 'Owner', admin: 'Admin' };
+function people(a) {
+  if (a.person.kind !== 'organization') return '';
+  return card('Its people here', { key: 'people', side: a.members != null && el('span', { class: 'dim' }, `${a.people.length} of ${a.members}`) }, a.people.length
+    ? el('ul', { class: 'things' }, a.people.map((p) => el('li', { class: 'thing' }, face(p, 'sm'), el('div', { class: 'thing-words' }, el('div', { class: 'thing-name' }, el('a', { href: linkTo(p.id) }, p.name || p.id), el('span', { class: 'mono' }, p.id), ROLE[p.role] && badge(ROLE[p.role])), facts(lastHere(p))))))
+    : empty('users', 'None of its people is signed in to Beetle'));
+}
+
 function silicons(a, done) {
+  if (elsewhere(a)) return '';
   const home = a.person.id;
   const act = (s) => s.state !== 'setup' && a.home.state !== 'paused' && el('div', { class: 'acts' },
     s.wanted ? [changes('Restart', { action: 'silicon.restart', home, target: s.handle, done }, { icon: 'arrow-clockwise', 'aria-label': `Restart ${s.name}` }), changes('Stop', { action: 'silicon.stop', home, target: s.handle, done }, { 'aria-label': `Stop ${s.name}` })]
@@ -64,7 +80,7 @@ function silicons(a, done) {
       s.busy > 0 && (s.quiet > 60 ? `no sign of life for ${span(s.quiet * 1000)}` : 'gave a sign of life just now'),
       s.waiting > 0 && el('strong', {}, `${many(s.waiting, 'message waits', 'messages wait')}${s.waitingSince ? ` since ${span(Date.now() - Date.parse(s.waitingSince))}` : ''}`),
       s.restarts > 0 && `restarted ${many(s.restarts, 'time')} by itself`,
-      s.shared > 0 && `shared with ${s.shared}`, s.pending && 'has changes that are not deployed');
+      s.maker && `made by ${s.maker.name}`, s.shared > 0 && `shared with ${s.shared}`, s.pending && 'has changes that are not deployed');
   };
   return card('Silicons', { key: 'silicons' }, a.silicons.length ? el('ul', { class: 'things' }, a.silicons.map((s) => el('li', { class: 'thing' }, creature(s),
     el('div', { class: 'thing-words' }, el('div', { class: 'thing-name' }, el('b', {}, s.name), el('span', { class: 'mono' }, s.id), siliconBadge(s)), words(s),
@@ -73,6 +89,7 @@ function silicons(a, done) {
 }
 
 function accounts(a, done) {
+  if (a.home.state === 'none') return '';
   const x = a.accounts;
   const home = a.person.id;
   const worked = (provider) => x.work.find((w) => w.provider === provider);
@@ -91,7 +108,7 @@ function accounts(a, done) {
 }
 
 function devices(a, done) {
-  if (a.person.kind === 'organization' && !a.devices.length) return '';
+  if (a.person.kind === 'organization') return '';
   const home = a.person.id;
   const one = (d) => el('li', { class: 'thing' }, el('span', { class: 'thing-icon' }, ic(deviceIcon(d))),
     el('div', { class: 'thing-words' }, el('div', { class: 'thing-name' }, el('b', {}, d.kind), d.make && !d.make.includes(d.kind) && el('span', { class: 'dim' }, d.make), d.open && badge('Open now', 'good'), d.out && badge('Signed out'), d.behind && !d.out && badge(`${d.behind} is out`, 'warn')),
@@ -103,6 +120,7 @@ function devices(a, done) {
 function homeCard(a, done) {
   const { home: h } = a;
   const home = a.person.id;
+  if (elsewhere(a)) return '';
   if (h.state === 'none') return card('Home', { key: 'home' }, el('p', { class: 'dim pad' }, 'They have no Home yet. It is made with their first silicon.'));
   const { limits: l, disk, memory: m } = h;
   const set = l.memory || l.cpu;
@@ -112,7 +130,7 @@ function homeCard(a, done) {
     pairs([
       m && !m.max && ['Memory', size(m.used)],
       ['Takes', disk.bytes != null ? [size(disk.bytes), el('span', { class: 'dim' }, ' ', when(disk.at))] : disk.measuring ? 'Being measured' : 'Measured while it runs'],
-      ['May use', [`${memory(l.memory || l.usual.memory)}, ${l.cpu || l.usual.cpu} of a core`, el('span', { class: 'dim' }, set ? ' set for them' : ' as everyone')]],
+      ['May use', [`${memory(l.memory || l.usual.memory)}, ${l.cpu || l.usual.cpu} of a core`, el('span', { class: 'dim' }, set ? ' set by us' : ' the usual')]],
       ['Chats in Beetle', size(a.storage.chats)], ['Work logs', size(a.storage.logs)],
       a.updates.undeployed > 0 && ['Not deployed', `Changes of ${many(a.updates.undeployed, 'silicon')}`],
       a.updates.untold > 0 && ['Last update', `${many(a.updates.untold, 'silicon has', 'silicons have')} not been told of it yet`],

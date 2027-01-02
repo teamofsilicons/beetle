@@ -65,7 +65,7 @@ const LEAST = { memory: 256, cpu: 10 };
 function limitsOf(p, value) {
   const memory = value?.memory || null;
   const cpu = value?.cpu || null;
-  const usual = machine.usual();
+  const usual = machine.usual(p.id);
   if (memory && (!SIZE.test(memory) || parseInt(memory, 10) < LEAST.memory)) throw bad(`Memory is a number of megabytes, ${LEAST.memory}M at least.`);
   if (cpu && (!SHARE.test(cpu) || parseInt(cpu, 10) < LEAST.cpu)) throw bad(`The processor is a share of one core, ${LEAST.cpu}% at least.`);
   if (memory && machine.bytes(usual.memoryMost) && machine.bytes(memory) > machine.bytes(usual.memoryMost)) throw bad(`The most memory a Home may have here is ${usual.memoryMost}.`, 'Root sets that: HOME_MEMORY_CEILING in /etc/beetle/home.conf.');
@@ -129,18 +129,18 @@ export const ACTIONS = {
   },
   'home.limit': {
     title: () => 'Set the Home’s limits', takes: limitsOf,
-    says: (p, s, v) => `Together, everything in this Home may use ${v.memory || `${machine.usual().memory} (as everyone)`} of memory and ${v.cpu || `${machine.usual().cpu} (as everyone)`} of a processor core. It counts at once; a Home over its memory has its largest process stopped.`,
+    says: (p, s, v) => `Together, everything in this Home may use ${v.memory || `${machine.usual(p.id).memory} (the usual)`} of memory and ${v.cpu || `${machine.usual(p.id).cpu} (the usual)`} of a processor core. It counts at once; a Home over its memory has its largest process stopped.`,
     async run(p, s, { value }) {
       if (!sandbox.isolated) throw new Said(409, 'no_walls', 'Homes have no limits of their own on this host.');
       if (!p.home) throw notFound('They have no Home.');
       const before = p.home.limits || null;
       const limits = value.memory || value.cpu ? value : null;
       records.changeHome(p.id, (h) => { const { limits: _, ...rest } = h; return limits ? { ...rest, limits } : rest; });
-      try { await sandbox.ensureHome(p.id); await sandbox.limit(p.id); } catch (e) {
+      try { await sandbox.limit(p.id); } catch (e) {
         records.changeHome(p.id, (h) => { const { limits: _, ...rest } = h; return before ? { ...rest, limits: before } : rest; });
         throw new Said(502, 'limit_failed', 'The host did not take these limits. They are as they were.');
       }
-      return limits ? `Set to ${[value.memory, value.cpu].filter(Boolean).join(' and ')}.` : 'It has the same limits as everyone again.';
+      return limits ? `Set to ${[value.memory, value.cpu].filter(Boolean).join(' and ')}.` : 'It has the usual limits again.';
     },
   },
   'limits.refresh': {

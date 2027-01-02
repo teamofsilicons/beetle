@@ -140,7 +140,7 @@ export async function accountFor(id, ref) {
 }
 async function followHomes() {
   // A running Home's board is read every minute anyway (home.js): this takes what is there, two at a time.
-  const queue = [...whose.everyone().keys()].filter(mayLook);
+  const queue = [...whose.everyone().values()].filter((p) => p.home && mayLook(p.id)).map((p) => p.id);
   const worker = async () => { while (queue.length) await accounts(queue.shift(), { fresh: true }); };
   await Promise.all([worker(), worker()]);
 }

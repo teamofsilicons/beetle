@@ -12,6 +12,7 @@ import * as records from './records.js';
 import * as sandbox from './sandbox.js';
 import * as versions from './versions.js';
 import * as watch from './admin-watch.js';
+import * as whose from './admin-whose.js';
 import { KINDS, iso, line } from './admin-safe.js';
 import { organizationsApi, posthog } from './admin-settings.js';
 import { api, readText, run } from './util.js';
@@ -42,11 +43,13 @@ export function homeMemory(user) {
 // What a Home gets unless it is set otherwise, and the most it can be given: root's word (/etc/beetle/home.conf).
 const CONF = '/etc/beetle/home.conf';
 export const bytes = (size) => { const m = /^(\d+)([KMGT]?)$/.exec(size || ''); return m ? Number(m[1]) * 1024 ** ' KMGT'.indexOf(m[2] || ' ') : null; };
-export function usual(file = CONF) {
+// What a Home may use when nobody set anything for it. `id`: whose it is, as an organization's gets more than one person's.
+export function usual(id = '', file = CONF) {
   const c = Object.fromEntries(readText(file).split('\n').map((l) => /^\s*([A-Z_]+)\s*=\s*(\S+)\s*$/.exec(l)).filter(Boolean).map((m) => [m[1], m[2]]));
   const memory = c.HOME_MEMORY_MAX || '1280M';
   const cpu = c.HOME_CPU || '100%';
-  return { memory, cpu, memoryMost: c.HOME_MEMORY_CEILING || memory, cpuMost: c.HOME_CPU_CEILING || cpu };
+  const own = whose.kindOf(id) === 'organization' ? config.orgHome : null;
+  return { memory: own?.memory || memory, cpu: own?.cpu || cpu, memoryMost: c.HOME_MEMORY_CEILING || memory, cpuMost: c.HOME_CPU_CEILING || cpu };
 }
 
 // ---------- the host ----------

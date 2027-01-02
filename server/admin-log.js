@@ -1,12 +1,13 @@
-// What was done in the admin panel, and who signed in to it: data/records/admin/log-<year>-<month>.jsonl, one line each,
+// What was done in the admin panel, what was opened there, and who signed in to it: data/records/admin/log-<year>-<month>.jsonl, one line each,
 // only ever added to. No address of the panel changes or removes a line.
 //
 //   { id, at, type: 'change', by: { id, name, role }, action, title, home: { id, name }, target, reason, despite }
 //   { id, at, type: 'end', ok, how }            how the change with that id ended
+//   { id, at, type: 'opened', by, title, home, target }       somebody looked at what not everybody may just look at, a report
 //   { id, at, type: 'in' | 'out' | 'refused', by: { id, name, role } }
 //
 // A change's first line is written before it is done, and on the disk before it is done: one that can't be written down
-// isn't done. A change without an end was cut off by Beetle stopping.
+// isn't done, and what is opened isn't shown before its line is there. A change without an end was cut off by Beetle stopping.
 import fs from 'node:fs';
 import path from 'node:path';
 import { config } from './config.js';
@@ -39,12 +40,17 @@ export function end(key, ok, how = '') {
   going.delete(key);
   try { write({ id: key, at: now(), type: 'end', ok, how }); } catch { /* said on the console; the change is done by now */ }
 }
+// `title`: what was opened, by its number and never by its words. Throws when it can't be written: then it isn't shown.
+export function opened(by, { title, home = null, target = null }) {
+  write({ id: id(8), at: now(), type: 'opened', by: who(by), title, ...(home ? { home } : {}), ...(target ? { target } : {}) });
+}
 // Signing in is written down too. It isn't refused for a log that can't be written: somebody has to be able to look why.
 export function note(type, by) { try { write({ id: id(8), at: now(), type, by: who(by) }); } catch { /* said on the console */ } }
 
 const files = () => { try { return fs.readdirSync(dir).filter((f) => /^log-\d{4}-\d{2}\.jsonl$/.test(f)).sort().reverse(); } catch { return []; } };
+const ABOUT = new Set(['change', 'opened']);
 const shown = (e, end) => ({
-  id: e.id, at: e.at, type: e.type, by: e.by, ...(e.type === 'change' ? { action: e.action, title: e.title, home: e.home || null, target: e.target || null, reason: e.reason, despite: !!e.despite } : {}),
+  id: e.id, at: e.at, type: e.type, by: e.by, ...(ABOUT.has(e.type) ? { title: e.title, home: e.home || null, target: e.target || null } : {}), ...(e.type === 'change' ? { action: e.action, reason: e.reason, despite: !!e.despite } : {}),
   ...(e.type === 'change' ? { state: end ? (end.ok ? 'done' : 'failed') : going.has(e.id) ? 'going' : 'cut_off', how: end?.how || '', ended: end?.at || null } : {}),
 });
 
@@ -61,7 +67,8 @@ export function read({ q = '', home = '', type = '', before = '', limit = 50 } =
       if (!on) { if (e.id === before) on = true; continue; }
       if (home && e.home?.id !== home) continue;
       if (type === 'changes' && e.type !== 'change') continue;
-      if (type === 'sign-ins' && e.type === 'change') continue;
+      if (type === 'opened' && e.type !== 'opened') continue;
+      if (type === 'sign-ins' && ABOUT.has(e.type)) continue;
       if (words.length) {
         const text = [e.by?.id, e.by?.name, e.home?.id, e.home?.name, e.target, e.title, e.reason].join(' ').toLowerCase();
         if (!words.every((w) => text.includes(w))) continue;

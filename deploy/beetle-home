@@ -18,7 +18,8 @@ Usage, as Beetle's user, through `sudo -n`:
                                            KIND: agent (NAME is "agent") or silicon (NAME is its handle)
   beetle-home stop USER HOME KIND NAME     stops that unit
   beetle-home limit USER HOME MEMORY CPU   what that Home may use: a size in megabytes (512M) and a share of one
-                                           core (50%), or "usual"; never more than root's ceilings below
+                                           core (50%), or "usual" for what `ensure` gave it; never more than root's
+                                           ceilings below
   beetle-home reset                        stops every Home unit (Beetle starting)
   beetle-home adopt USER HOME DIR          hands DATA/silicons/<handle>, a folder from before Homes, to USER
   beetle-home trash USER HOME DIR NAME     moves one of USER's silicon folders to DATA/trash/NAME
@@ -551,11 +552,10 @@ def limit(user, home, memory, cpu):
     only, inside the slice of all Homes, and never above root's ceilings."""
     pw = home_user(user, home)
     chosen = {}
-    for name, given, usual, top, form, least in (
-            ("MemoryMax", memory, C["HOME_MEMORY_MAX"], C["HOME_MEMORY_CEILING"], r"[1-9][0-9]{1,5}M", 256 * 1024 ** 2),
-            ("CPUQuota", cpu, C["HOME_CPU"], C["HOME_CPU_CEILING"], r"[1-9][0-9]{1,3}%", 10)):
+    for name, given, top, form, least in (
+            ("MemoryMax", memory, C["HOME_MEMORY_CEILING"], r"[1-9][0-9]{1,5}M", 256 * 1024 ** 2),
+            ("CPUQuota", cpu, C["HOME_CPU_CEILING"], r"[1-9][0-9]{1,3}%", 10)):
         if given == "usual":
-            chosen[name] = usual
             continue
         if not re.fullmatch(form, given):
             raise Refused(f"{given} is not a limit")
@@ -563,7 +563,8 @@ def limit(user, home, memory, cpu):
         if amount(given) < least or (most is not None and amount(given) > most):
             raise Refused(f"{given} is out of bounds: {top} at most")
         chosen[name] = given
-    sh("systemctl", "set-property", "--runtime", slice_of(pw.pw_uid), *(f"{k}={v}" for k, v in chosen.items()))
+    if chosen:
+        sh("systemctl", "set-property", "--runtime", slice_of(pw.pw_uid), *(f"{k}={v}" for k, v in chosen.items()))
     return {"user": user, **chosen}
 
 
