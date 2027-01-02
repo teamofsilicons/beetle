@@ -213,7 +213,18 @@ test('a device that was not here for 60 days is deleted with all that hangs on i
   assert.ok(!new RegExp(`${old}|long-ago|${M1}|${iphone.push}`).test(fs.readFileSync(file(MAX), 'utf8')));
   online.clear();
   assert.equal(phone.forgetOld(), 0, 'it was here until now');
-  assert.match(fs.readFileSync(new URL('../server/trust-clean.js', import.meta.url), 'utf8'), /phone\.forgetOld\(at\)/);
+  clean();
+});
+test('the hourly cleaning deletes it from the file itself: 61 days ago goes, 59 days ago stays', async () => {
+  const cleaning = await import('../server/trust-clean.js');
+  put(24, 'phone-61-days', iphone);
+  put(24, 'phone-only-59', { ...iphone, name: 'Recent', push: 'ef'.repeat(32) });
+  edit((r) => { r.devices['phone-61-days'].seen_at = ago(61); r.devices['phone-only-59'].seen_at = ago(59); });
+  const onDisk = () => fs.readFileSync(path.join(dir, 'records', 'phones', 'c_max.json'), 'utf8');
+  assert.deepEqual(Object.keys(JSON.parse(onDisk()).devices), ['phone-61-days', 'phone-only-59']);
+  assert.equal((await cleaning.sweep()).devices, 1);
+  assert.deepEqual(Object.keys(JSON.parse(onDisk()).devices), ['phone-only-59']);
+  assert.ok(!onDisk().includes('phone-61-days') && !onDisk().includes(iphone.push));
   clean();
 });
 test('the machine is in no answer', async () => {
