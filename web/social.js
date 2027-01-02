@@ -8,7 +8,7 @@ import { aboutActs, contactLine, everyone, peopleChanged } from './people.js';
 import * as blocks from './blocks.js';
 import { reportLink } from './report.js';
 import { aiMark, isOwn } from './trust-parts.js';
-import { OVER, OVER_TEXT, whatTheySeeOfGuest } from './org-parts.js';
+import { NOT_IN, OVER, OVER_TEXT, whatTheySeeOfGuest } from './org-parts.js';
 
 const enc = encodeURIComponent;
 const face = (p, size = '') => avatar({ id: p.id, uuid: p.uuid, handle: p.handle || undefined, displayName: p.name || p.title || p.id, pfp: p.pfp, seed: p.seed }, size);
@@ -1056,12 +1056,16 @@ export async function invitePage(ctx, main, token) {
       if (!here) return;
       const now = document.hidden ? null : await inviteInfo(token).catch(() => null);
       if (!here) return;
-      if (!now?.me?.role) { setTimeout(look, 5000); return; }
+      if (!now?.me?.role && now?.me?.state !== 'no') { setTimeout(look, 5000); return; }
       invitePage(ctx, main, token);
     };
     setTimeout(look, 5000);
   };
   if (info.me.state === 'asked') return asked();
+  // Shown until they press OK: not who said no, nor why.
+  if (info.me.state === 'no') {
+    return sheet(pic, h('h1', {}, 'You weren’t let in'), of, h('p', { class: 'invite-about' }, NOT_IN), h('div', {}, way('OK', async () => { await api(`/api/invites/${enc(token)}/accept`, { method: 'DELETE' }).catch(() => {}); if (here) home(); })));
+  }
   const problem = h('div', { class: 'note bad', role: 'alert', hidden: true });
   const note = info.ask ? h('textarea', { class: 'textarea', rows: '2', maxlength: '200', placeholder: 'Who you are, or why you’d like to talk to it' }) : null;
   const accept = way(info.ask ? 'Ask to be let in' : 'Accept', async () => {

@@ -3,7 +3,7 @@
 // agreed to. Joining makes a work account, and one tap at Silicon Accounts opens it.
 import { api, h, icon, modal, orgAvatar, spinner, toast } from './ui.js';
 import * as accounts from './accounts-here.js';
-import { OVER, OVER_TEXT, bare, faceOf, failed, idField, list, saying, whatTheySee } from './org-parts.js';
+import { NOT_IN, OVER, OVER_TEXT, bare, faceOf, failed, idField, list, saying, whatTheySee } from './org-parts.js';
 
 const enc = encodeURIComponent;
 const sheet = (...kids) => h('div', { class: 'join' }, kids);
@@ -13,6 +13,18 @@ const from = (by, teams) => [by?.name ? `${by.name} invited you` : '', teams?.le
 
 // The individual account of this browser, or ''. A page that opens with the link is there before the accounts are known.
 const ownId = async () => { if (!accounts.individual()) await accounts.load().catch(() => {}); return accounts.individual()?.account.id || ''; };
+
+// Waiting for a yes or a no: looked for when the live stream says that something changed, for as long as the page is there.
+function waitFor(answered, still, then) {
+  const stop = () => window.removeEventListener('beetle:accounts', look);
+  async function look() {
+    if (!still()) { stop(); return; }
+    if (!await answered()) return;
+    stop();
+    if (still()) then();
+  }
+  window.addEventListener('beetle:accounts', look);
+}
 
 // An error with a page of its own, or the usual line.
 function told(box, t, e, again, back) {
@@ -82,6 +94,7 @@ export async function joinPage(box, t) {
     return;
   }
   if (me.state === 'asked') { asked(); return; }
+  if (me.state === 'no') { notLetIn(); return; }
   t.title(`Join ${org.name} on Beetle`);
   const url = `/api/org-links/${enc(token)}`;
   const note = d.ask ? h('textarea', { class: 'textarea', rows: '2', maxlength: '200', placeholder: 'Who you are, or why you’d like to join' }) : null;
@@ -112,8 +125,15 @@ export async function joinPage(box, t) {
       else say.replaceChildren(accounts.askedAgain(e, location.hash) || failed(e));
     }
   }
+  // Shown until they press OK: not who said no, nor why.
+  function notLetIn() {
+    t.title(`${org.name} didn’t let you in`);
+    box.replaceChildren(sheet(orgAvatar(org, 'xl'), h('p', { class: 'lead' }, NOT_IN)));
+    t.foot(big('OK', async (e) => { e.currentTarget.disabled = true; await api(`/api/org-links/${enc(token)}/join`, { method: 'DELETE', as }).catch(() => {}); if (t.still()) t.go('#/'); }));
+  }
   function asked() {
     t.title('You asked to join');
+    waitFor(async () => { const now = await api(`/api/org-links/${enc(token)}`, { as }).catch(() => null); return !!now && now.me?.state !== 'asked'; }, t.still, () => joinPage(box, t));
     box.replaceChildren(sheet(orgAvatar(org, 'xl'), h('p', { class: 'lead' }, `We’ve asked ${org.name}’s admins. You’ll hear here and by email.`)));
     t.foot(big('OK', () => t.go('#/')), big('Take it back', async (e) => {
       const b = e.currentTarget;
