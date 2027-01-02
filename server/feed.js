@@ -63,6 +63,7 @@ import * as oncall from './oncall.js';
 import * as people from './people.js';
 import * as social from './social.js';
 import * as sup from './supervisor.js';
+import * as guard from './trust-guard.js';
 import { bad, id } from './util.js';
 
 const SSE = { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache, no-transform', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' };
@@ -125,7 +126,7 @@ function open(session, tab, req, res, { says = false, beside = null } = {}) {
 
 // Another account of the device joins the stream of the one in use. It goes on by itself when one of them can't.
 async function join(main, session) {
-  if (auth.blockedOf(session)) return;
+  if (auth.blockedOf(session) || guard.rests(session.account)) return;
   try { await orgs.ready(session); } catch (e) {
     if (e.code === 'not_in_organization') send(main, goneOf(session.account, 'removed'));
     return;

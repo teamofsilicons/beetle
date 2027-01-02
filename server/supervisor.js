@@ -17,6 +17,7 @@ import { lateWords } from './news.js';
 import { deployedOptions } from './model-options.js';
 import * as sandbox from './sandbox.js';
 import * as logbook from './logbook.js';
+import * as guard from './trust-guard.js';
 import { HttpError, appendJsonl, eachLine, id, now, readJsonl, tryJson } from './util.js';
 
 const chatsDir = path.join(config.dataDir, 'chats');
@@ -459,6 +460,7 @@ export function start(handle) {
   const spec = silicons.load(handle);
   const s = stateOf(handle);
   if (s.child) return status(handle);
+  guard.mayRun(spec, (why) => { s.lastError = why; });                    // Beetle's team stopped it, or whose it is is leaving
   // Beside the stand-ins nothing runs: a silicon is there, and the stand-in for Silicon DM answers for it.
   if (config.standin) {
     Object.assign(s, { state: 'running', since: now(), fake: true, owner: spec.owner, lastError: '' });

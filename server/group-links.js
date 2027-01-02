@@ -14,6 +14,7 @@ import * as feed from './feed.js';
 import * as media from './media.js';
 import * as rail from './rail.js';
 import * as social from './social.js';
+import * as guard from './trust-guard.js';
 import { HttpError, bad, id, notFound, now, readJson, writeJson } from './util.js';
 
 const file = () => path.join(config.dataDir, 'group-links.json');
@@ -54,6 +55,7 @@ export async function set(session, cid, origin, { ask, renew } = {}) {
   const info = await mayInvite(session, cid);
   const d = read();
   const had = d.links[cid];
+  if (!had || renew === true) guard.take(session, 'links');
   const { id: who, uuid, display_name: name } = session.account;
   d.links[cid] = had && renew !== true ? { ...had, title: info.title } : { token: id(20), by: { id: who, uuid, name: name || who }, ask: !!had?.ask, at: now(), title: info.title };
   if (typeof ask === 'boolean') d.links[cid].ask = ask;
@@ -157,6 +159,7 @@ export async function join(session, token) {
   const { cid, link } = linkFor(token);
   const me = session.account;
   if (me.kind && me.kind !== 'carbon') throw new HttpError(403, 'carbon_only', 'Only people can come in by a link.');
+  guard.refuse(session, link.by.id);
   if (!(await dm.available(session))) throw social.plain(new HttpError(409, 'dm_unavailable', ''));
   const maker = await makerOf(cid, link);
   if (maker?.info.members.some((m) => same(m, me))) { await rail.add(session, cid).catch(() => {}); return { ok: true, chat: { id: cid } }; }

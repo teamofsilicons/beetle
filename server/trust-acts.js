@@ -12,6 +12,7 @@ import { config } from './config.js';
 import * as feed from './feed.js';
 import * as groupLinks from './group-links.js';
 import * as logbook from './logbook.js';
+import * as may from './may.js';
 import * as records from './records.js';
 import * as silicons from './silicons.js';
 import * as social from './social.js';
@@ -70,10 +71,10 @@ const words = (v, least, name) => { const s = String(v ?? '').replace(/[\u0000-\
 const spec = (handle) => { const h = String(handle || '').replace(/^si:/, ''); if (!records.has(h)) throw notFound('There is no such silicon here.'); return silicons.load(h); };
 const say = (a) => { feed.tell(a.whom.id, { type: 'act', act: shown(a) }); feed.tell(a.whom.id, { type: 'trust' }); };
 export async function still(owner) {
-  for (const s of silicons.all().filter((x) => x.owner === owner && x.stage === 'deployed')) await sup.stop(s.handle).catch(() => {});
+  for (const s of silicons.all().filter((x) => may.isCustodian(x, owner) && x.stage === 'deployed')) await sup.stop(s.handle).catch(() => {});
 }
 export function wake(owner) {
-  for (const s of silicons.all().filter((x) => x.owner === owner && x.stage === 'deployed' && x.desired === 'running')) { try { sup.start(s.handle); } catch { /* it says why itself */ } }
+  for (const s of silicons.all().filter((x) => may.isCustodian(x, owner) && x.stage === 'deployed' && x.desired === 'running')) { try { sup.start(s.handle); } catch { /* it says why itself */ } }
 }
 // Each: what it is about, made from what the panel named, and what is done. `whom` is who gets the reason.
 const DO = {

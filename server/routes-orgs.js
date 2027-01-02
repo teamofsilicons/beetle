@@ -17,6 +17,7 @@ import * as requests from './silicon-requests.js';
 import * as silicons from './silicons.js';
 import * as social from './social.js';
 import * as sup from './supervisor.js';
+import * as guard from './trust-guard.js';
 import { HttpError, bad, decoded, id, notFound, now, readRaw, realPhoto } from './util.js';
 
 const nameOf = (session) => session.account.display_name || session.account.id;
@@ -520,6 +521,7 @@ export default function routes(on, { bring }) {
       const handle = String(one?.handle || to.replace(/^c:/, '').split('@')[0].replace(/[^a-z0-9_-]/g, '-')).toLowerCase();
       try {
         if (!links.HANDLE.test(handle)) throw bad('A handle is 3 to 30 lowercase letters, numbers, hyphens or underscores.');
+        guard.take(session, 'invites');
         const d = await act(session, { action: 'invite', target: to, handle, teams: uuids(one.teams), ...(one.admin === true ? { admin: true } : {}) }, { key: `beetle-invite-${key}-${n}`, change: 'invites' });
         const i = (d.invites || []).find((x) => x.id === d.invite);
         invited(to);

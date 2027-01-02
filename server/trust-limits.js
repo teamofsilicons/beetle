@@ -35,8 +35,8 @@ function parse(text) {
   return out;
 }
 let set = null;
-const limitOf = (what) => { set ||= { ...USUAL, ...parse(config.limits ?? process.env.BEETLE_LIMITS) }; const [n, span] = set[what].split('/'); return { most: Number(n), ms: SPAN[span] }; };
-const off = () => config.dev && !(config.limits ?? process.env.BEETLE_LIMITS);
+const limitOf = (what) => { set ||= { ...USUAL, ...parse(config.limits) }; const [n, span] = set[what].split('/'); return { most: Number(n), ms: SPAN[span] }; };
+const off = () => (config.dev || config.standin) && !config.limits;
 export function setLimits(text) { set = { ...USUAL, ...parse(text) }; used.clear(); }
 
 const used = new Map();                    // "<what>|<who>" -> [{ at, n }], oldest first

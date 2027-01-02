@@ -12,6 +12,7 @@ import * as acts from './trust-acts.js';
 import * as blocks from './trust-blocks.js';
 import * as clean from './trust-clean.js';
 import * as dev from './trust-dev.js';
+import * as guard from './trust-guard.js';
 import * as hook from './trust-hook.js';
 import * as leave from './trust-leave.js';
 import * as limits from './trust-limits.js';
@@ -42,6 +43,8 @@ async function onePerson(session, req) {
     if (theirs.some((o) => o.work_account?.uuid === session.account.uuid) && trust.follow(session.account, own.account)) return;
   }
 }
+// What the other files ask (trust-guard.js).
+guard.answers({ mayRun: acts.mayRun, rests: trust.rests, take: (what, who, n) => limits.take(what, who, n), refuse: blocks.refuse, refuseChat: blocks.refuseChat, reachable: blocks.reachable, refuseSilicon: blocks.refuseSilicon, quiet: blocks.quiet, dress: blocks.dress });
 const open = { open: true };
 const keyOf = (req) => req.headers['beetle-report-key'] || '';
 
@@ -78,7 +81,7 @@ export default function register(on) {
   // ---------- from Silicon Accounts ----------
   on('POST', '/api/hooks/accounts', (ctx) => hook.take(ctx), { open: true, rawBody: true });
 
-  if (config.dev) on('POST', '/api/dev/trust', (ctx) => dev.put(ctx));
+  if (config.dev || config.standin) on('POST', '/api/dev/trust', (ctx) => dev.put(ctx));
 }
 // As Beetle starts.
 export function start() { trust.begin(); clean.start(); }
