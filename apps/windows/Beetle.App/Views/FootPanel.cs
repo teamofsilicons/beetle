@@ -121,7 +121,8 @@ public sealed class UsageRings : Grid
             for (var i = 0; i < rings.Count; i++)
             {
                 var r = (rings.Count == 1 || i == 1 ? 26.6 : 18.8) * unit / 2;
-                d.DrawEllipse(null, new Pen(Skin.Pressed, 2.7 * unit), mid, r, r);
+                // What is used up stays a light tint of the same colour, so that an empty ring is still seen as one.
+                d.DrawEllipse(null, new Pen(new SolidColorBrush(((SolidColorBrush)Ink(rings[i].Left)).Color) { Opacity = 0.22 }, 2.7 * unit), mid, r, r);
                 var part = Math.Clamp(rings[i].Left / 100.0, 0, 1);
                 if (part <= 0) continue;
                 var pen = new Pen(Ink(rings[i].Left), 2.7 * unit) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
