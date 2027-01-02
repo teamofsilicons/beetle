@@ -129,6 +129,7 @@ private fun Switched(name: String, on: Boolean, enabled: Boolean = true, onChang
 private fun GeneralPart() {
     val rail by Beetle.repo.rail.collectAsState()
     EverywhereSection(Everywhere.Ask)
+    com.teamofsilicons.beetle.today.CelebrationRows()
     SectionLabel("Hidden chats")
     Card {
         if (rail.hidden.isEmpty()) ListRow("None", detail = "Press and hold a chat in the list to hide it", icon = Ph.EyeSlash, divider = false)

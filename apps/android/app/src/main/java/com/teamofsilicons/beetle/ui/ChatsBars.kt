@@ -56,7 +56,7 @@ import kotlinx.coroutines.launch
  * makes something new. What is null has nothing to do here.
  */
 @Composable
-fun ChatsTop(accounts: List<AccountHere>, place: String?, menu: AccountActs, hidden: (() -> Unit)?, search: () -> Unit, settings: () -> Unit, new: (() -> Unit)?) = BoxWithConstraints(Modifier.fillMaxWidth().padding(start = 10.dp, end = 8.dp)) {
+fun ChatsTop(accounts: List<AccountHere>, place: String?, menu: AccountActs, hidden: (() -> Unit)?, search: () -> Unit, settings: () -> Unit, new: (() -> Unit)?, hello: String? = null) = BoxWithConstraints(Modifier.fillMaxWidth().padding(start = 10.dp, end = 8.dp)) {
     // In a strip of a screen the word goes, and the buttons stay.
     val narrow = maxWidth < 280.dp
     val each = if (narrow) 36.dp else 40.dp
@@ -64,7 +64,10 @@ fun ChatsTop(accounts: List<AccountHere>, place: String?, menu: AccountActs, hid
         AccountButton(accounts, menu)
         // (Smaller before it is cut: large words.)
         if (narrow) Spacer(Modifier.weight(1f))
-        else Text(place ?: "Chats", style = Type.display, modifier = Modifier.weight(1f).padding(start = 8.dp), maxLines = 1, autoSize = TextAutoSize.StepBased(minFontSize = 12.sp, maxFontSize = Type.display.fontSize))
+        // (A day's greeting stands there for a few seconds; never where an organization's name is.)
+        else Crossfade(hello?.takeIf { place == null } ?: place ?: "Chats", Modifier.weight(1f).padding(start = 8.dp), label = "title") { words ->
+            Text(words, style = Type.display, modifier = if (words == hello) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier, maxLines = 1, autoSize = TextAutoSize.StepBased(minFontSize = 12.sp, maxFontSize = Type.display.fontSize))
+        }
         if (hidden != null) IconButton(Ph.EyeSlash, hidden, size = each, label = "Hidden chats")
         IconButton(Ph.MagnifyingGlass, search, size = each, label = "Search")
         IconButton(Ph.GearSix, settings, size = each, label = "Settings")

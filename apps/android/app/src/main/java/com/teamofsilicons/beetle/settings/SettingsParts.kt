@@ -98,6 +98,8 @@ object SettingsSearch {
         add(SettingsFind("Who answers when you ask", SettingsPart.General, "ask assistant default silicon voice"))
         add(SettingsFind("Hold the power button to ask", SettingsPart.General, "assistant digital default shortcut"))
         add(SettingsFind("Ask from Quick Settings", SettingsPart.General, "tile shortcut"))
+        add(SettingsFind("Celebrations", SettingsPart.General, "festivals holidays new year national days party decorations off"))
+        add(SettingsFind("Celebrate my birthday", SettingsPart.General, "born birth day month cake festive"))
         add(SettingsFind("Hidden chats", SettingsPart.General, "restore bring back archive"))
         add(SettingsFind("Notifications", SettingsPart.Notifications, "messages alerts sounds previews badge"))
         add(SettingsFind("Quiet while I’m at a computer", SettingsPart.Notifications, "mute silent do not disturb focus"))

@@ -8,6 +8,10 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import com.teamofsilicons.beetle.today.Bits
+import com.teamofsilicons.beetle.today.DayRow
+import com.teamofsilicons.beetle.today.Garland
+import com.teamofsilicons.beetle.today.Today
 import com.teamofsilicons.beetle.accounts.AccountActs
 import com.teamofsilicons.beetle.accounts.AccountSheets
 import com.teamofsilicons.beetle.accounts.Seat
@@ -339,7 +343,24 @@ fun ChatsScreen(nav: Nav, beside: Boolean = false) {
         mute = sheets::mute.takeIf { apart && rows.firstOrNull()?.muted == false }, unmute = sheets::unmute.takeIf { apart && rows.firstOrNull()?.muted == true },
     )
 
+    // What is hung up here on a day that is celebrated (today/).
+    val day = Today.now
+    val look = day.now?.look
+    if (!beside) androidx.lifecycle.compose.LifecycleStartEffect(day, rail.loaded) { day.looks(rail.loaded); onStopOrDispose { day.looks(false) } }
+    val still = remember { com.teamofsilicons.beetle.ui.chat.reducedMotion(context) }
+    val opening = remember(look) { day.opens() }
+    var hello by remember(look) { mutableStateOf<String?>(null) }
+    LaunchedEffect(opening) {
+        if (opening == null) return@LaunchedEffect
+        // A moment later, when the page beside the list is there too: where the picture is on screen, it says it already.
+        kotlinx.coroutines.delay(350)
+        if (day.shown == 0 && day.row == null) { hello = opening.words.ifBlank { null }; kotlinx.coroutines.delay(5_000); hello = null }
+    }
+    LaunchedEffect(day.shown > 0 || day.row != null) { if (day.shown > 0 || day.row != null) hello = null }
+
     Column(Modifier.fillMaxSize().background(Ui.background)) {
+        Box {
+        look?.pictures?.garland?.let { Garland(it, comes = opening != null && !still, Modifier.windowInsetsPadding(WindowInsets.statusBars)) }
         Column(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).padding(top = 8.dp)) {
             if (searching) Row(Modifier.padding(start = 18.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 val focus = remember { FocusRequester() }
@@ -350,9 +371,12 @@ fun ChatsScreen(nav: Nav, beside: Boolean = false) {
                 Text("Reorder pins", style = Type.title, modifier = Modifier.weight(1f))
                 Button("Done", { reordering = false }, look = Look.Ghost)
             } else ChatsTop(
-                rows, me?.org?.title, acts, hidden = { hidden = true }.takeIf { rail.hidden.isNotEmpty() }, search = { searching = true },
-                settings = { nav.go(Screen.Settings) }, new = { creating = true }.takeIf { rail.dm || me?.makes == true || me?.asks == true },
+                rows, me?.org?.title, acts, hidden = { hidden = true }.takeIf { rail.hidden.isNotEmpty() }, search = { com.teamofsilicons.beetle.count.Count.control("list.search"); searching = true },
+                settings = { com.teamofsilicons.beetle.count.Count.control("settings.open"); nav.go(Screen.Settings) }, new = { com.teamofsilicons.beetle.count.Count.control("list.new"); creating = true }.takeIf { rail.dm || me?.makes == true || me?.asks == true },
+                hello = hello,
             )
+        }
+        if (opening != null && !still) Bits(opening, Modifier.windowInsetsPadding(WindowInsets.statusBars))
         }
         Box(Modifier.padding(horizontal = 14.dp)) { UpdateBanner() }
         CallBar()
@@ -364,6 +388,8 @@ fun ChatsScreen(nav: Nav, beside: Boolean = false) {
             LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = if (foot) 24.dp else 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())) {
                 // Keep the top anchored when requests arrive above the first chat.
                 item("top") { Spacer(Modifier.height(4.dp)) }
+                // (With no chats it stands on the page that says what to begin with.)
+                if (!beside && !searching && !reordering && rail.items.isNotEmpty()) day.row?.let { x -> item("today") { DayRow(x, over = day.over) } }
                 // Chats with people, and no silicon of their own yet.
                 if (noHome && me?.makes == true && rail.items.isNotEmpty() && !reordering && !searching) item("first") {
                     Row(
@@ -425,7 +451,7 @@ fun ChatsScreen(nav: Nav, beside: Boolean = false) {
                     }
                 }
                 if (rail.loaded && rail.items.isEmpty()) item("empty") {
-                    if (beside) Text("No chats yet", style = Type.small, modifier = Modifier.padding(18.dp)) else FirstThing(nav, rail.dm, Modifier.padding(top = 48.dp))
+                    if (beside) Text("No chats yet", style = Type.small, modifier = Modifier.padding(18.dp)) else FirstThing(nav, rail.dm, Modifier.padding(top = 48.dp), day = day.row.takeIf { !day.over })
                 }
                 rail.error?.let { err -> item("err") { Text(err, style = Type.small.copy(color = Ui.warning), modifier = Modifier.padding(18.dp)) } }
             }
@@ -437,7 +463,6 @@ fun ChatsScreen(nav: Nav, beside: Boolean = false) {
             if (card) com.teamofsilicons.beetle.trust.TrustCard() else com.teamofsilicons.beetle.count.CountCard(seen = nav.top == Screen.Chats || beside)
         }
         if (foot) UsageFoot(home) { Feel.tap(); nav.settings(SettingsPart.Home) }
-    }
     }
     AccountSheets(sheets)
     if (requests) Sheet({ requests = false }, title = "Requests", own = true) {

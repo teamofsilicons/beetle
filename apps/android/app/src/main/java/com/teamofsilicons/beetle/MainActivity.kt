@@ -471,13 +471,25 @@ private fun Counted() {
         Count.came()
         onPauseOrDispose { Count.left() }
     }
+    val day = com.teamofsilicons.beetle.today.Today.now
+    androidx.lifecycle.compose.LifecycleResumeEffect(day) { day.came(); onPauseOrDispose { day.went() } }
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    LaunchedEffect(Unit) {
+        owner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+            var n = 0
+            while (true) { kotlinx.coroutines.delay(1000); Count.now.tick(); if (++n % 60 == 0) Count.now.send() }
+        }
+    }
 }
 
 /** Beside the chats while none is open: what to begin with, when there are none. */
 @Composable
 private fun BesideChats(nav: Nav) = Box(Modifier.fillMaxSize().background(Ui.canvas), contentAlignment = Alignment.Center) {
     val rail by Beetle.repo.rail.collectAsState()
-    if (rail.loaded && rail.items.isEmpty()) com.teamofsilicons.beetle.org.FirstThing(nav, rail.dm, Modifier.widthIn(max = 420.dp)) else Empty(Ph.ChatCircle, "Pick a chat")
+    val (waits, day) = com.teamofsilicons.beetle.today.onPage()
+    if (rail.loaded && rail.items.isEmpty()) com.teamofsilicons.beetle.org.FirstThing(nav, rail.dm, Modifier.widthIn(max = 420.dp), day)
+    else if (day != null) com.teamofsilicons.beetle.today.DayPage(day, 320.dp, com.teamofsilicons.beetle.ui.Type.heading)
+    else if (!waits) Empty(Ph.ChatCircle, "Pick a chat")
 }
 
 @Composable

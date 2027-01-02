@@ -221,13 +221,14 @@ const val WHAT_IS_IT = "A silicon is an AI agent with a name, a memory and work 
 
 /** What there is to do while there is no silicon yet, in the place of the chats. Something may be there already ([small]): then it stands under it, and is said shorter. */
 @Composable
-fun FirstThing(nav: Nav, dm: Boolean, modifier: Modifier = Modifier) {
+fun FirstThing(nav: Nav, dm: Boolean, modifier: Modifier = Modifier, day: com.teamofsilicons.beetle.today.DayThing? = null) {
     val me = Beetle.repo.me.collectAsState().value ?: return
     val org = me.org
     fun silicon() { Feel.tap(); nav.go(Screen.NewSilicon(visit = System.nanoTime())) }
     var inviting by remember { mutableStateOf(false) }
     Column(modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        if (org != null) OrgFace(orgWho(org.orgId, org.name, org.logo), size = 72.dp)
+        if (day != null) com.teamofsilicons.beetle.today.DayPage(day, 250.dp, Type.label)
+        else if (org != null) OrgFace(orgWho(org.orgId, org.name, org.logo), size = 72.dp)
         else androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(com.teamofsilicons.beetle.R.drawable.beetle_mark), null, Modifier.size(84.dp))
         Spacer(Modifier.height(18.dp))
         val title = when {

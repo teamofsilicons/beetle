@@ -299,6 +299,9 @@ class Repo(
             // Something of the organization is another: a page that shows it reads it again.
             "org" -> ev.str("change")?.let { Orgs.changed(it) }
             "accounts" -> com.teamofsilicons.beetle.Beetle.accounts.read()
+            "trust", "act", "report", "blocks", "my_data" -> seat.inside { com.teamofsilicons.beetle.trust.Trust.now.heard(ev.type) }
+            // What is celebrated was closed elsewhere, chosen differently, or switched off.
+            "today" -> seat.inside { com.teamofsilicons.beetle.today.Today.now.changed() }
             "notify" -> com.teamofsilicons.beetle.Beetle.accounts.loud(seat, ev)
             "attention" -> com.teamofsilicons.beetle.Beetle.here.attention(ev.str("how"))
             // A silicon sent this phone something, or changed its places or rules.

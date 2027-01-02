@@ -147,6 +147,7 @@ class Seat(val app: Application, sessions: Sessions, val slot: String) {
             runCatching { File(app.filesDir, at("kept")).deleteRecursively() }
             runCatching { File(app.filesDir, at("actions")).deleteRecursively() }
             app.getSharedPreferences(at("beetle-phone"), Context.MODE_PRIVATE).edit().clear().apply()
+            app.getSharedPreferences(at(com.teamofsilicons.beetle.today.Today.KEPT), Context.MODE_PRIVATE).edit().clear().apply()
             Prefs(app, slot).clearForSignOut()
         }
 

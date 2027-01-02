@@ -43,6 +43,12 @@ Use Android Studio's Java: `export JAVA_HOME="/Applications/Android Studio.app/C
 # With BEETLE_PICTURES=<folder> in front these leave a picture of each.
 ./gradlew :app:testDebugUnitTest
 
+# The real window against a Beetle beside the test (`RealApp`): accounts, organizations, guests, trust, celebrations. Without these
+# names in front of it such tests are skipped. The second is for the card about counting.
+BEETLE_PORT=4940 npm run dev:orgs        # in Beetle's folder; and for the card:
+node test/standins/measure.js --port 4977 --beetle http://127.0.0.1:4940
+BEETLE_STAND_IN=http://127.0.0.1:4940 BEETLE_MEASURE=http://127.0.0.1:4977 ./gradlew :app:testDebugUnitTest -Pbeetle.url=http://127.0.0.1:4940
+
 # The message box on a real Android: how tall its words stand, and letters typed right after ":smile:"
 # (a runner of its own, no test library).
 ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest   # install both APKs, then
@@ -112,6 +118,18 @@ waits to be sent and the last lists on the phone, in the app's own storage. Ever
   after a break in the connection, those of one chat go in turn),
   `Changes.kt` (reactions, edits, deletes, pins, and what the list was told). `Finds.kt`: a chat's pins, files and search.
   `People.kt`: everyone the carbon can mention, and strangers' requests.
+- `accounts/`: several accounts side by side. A `Seat` is one of them with everything kept apart for it (sign-in, chats, drafts,
+  what silicons may use on the phone, its notices); work for one runs in its `scope`, or `inside` it, whichever is on screen.
+  Something a part keeps for each account is `by own { … }`. Who updates from before keeps all they had: the first account has
+  the old places. `AccountMenu.kt`, `AddAccount.kt`, `Shut.kt` (an organization that doesn't let Beetle in), `Loudness.kt` (muting
+  an account, quiet hours). One push token serves them all, and signing out of one leaves the others theirs.
+- `org/`: organizations (`docs/organizations.md`): the first choice, making and joining one (`Start.kt`, `MakeOrg.kt`, `JoinOrg.kt`),
+  its pages in Settings (`OrgPages.kt` and beside it), who can use a silicon (`WhoUses.kt`) and guests (`LetIn.kt`, `GuestIn.kt`).
+  A page shows by what `/api/me` says somebody `can` do, never by their role. `Book.kt` reads and keeps what those pages show.
+- `trust/`: birth date, terms, an account that is stopped, reports, blocking, and one's own data (`docs/trust.md`). The words are Beetle's.
+- `count/`: counting how Beetle is used (`docs/analytics.md`): the card, the switch in Settings → Privacy, and names of screens and controls.
+  Nothing with a title, a name, an id or an address is ever told.
+- `today/`: what the app wears on a day that is celebrated (`docs/celebrations.md`). It knows no festival and no date: Beetle says.
 - `custom/`: what a silicon makes of a chat: its model and taps (`Custom.kt`), and every part drawn (`CustomViews.kt`).
 - `computers/`: the carbon's computers, what silicons run on them, and a terminal's screen (`TermScreen.kt`). A command's
   notification has Allow only on Android 12 and later (it asks for the unlock) and when all of the command shows
@@ -124,6 +142,8 @@ waits to be sent and the last lists on the phone, in the app's own storage. Ever
   `ui/ChatsBars.kt`: what stands over the chats (your photo with a menu of the accounts on this phone, Settings and
   Sign out; then Settings and a plus) and under them (what is left of the AI accounts, which opens Home). The
   accounts come from `data/Accounts.kt`.
+  `ui/Esc.kt`: Esc of a real keyboard closes one thing at a time and in the end the chat; what was typed stays. Beetle opens with
+  the list and no chat, and only what was pressed for a chat opens one.
   `ui/Floating.kt`: nothing that comes up over a page is cut off. A sheet is always a `Sheet` (`ui/Sheets.kt`), which
   scrolls what doesn't fit; `own = true` is for one with a list that scrolls itself. A menu is always a `Menu`, never
   Android's `DropdownMenu`. `FloatingWindowsTest` puts them in very small windows and in every corner.
