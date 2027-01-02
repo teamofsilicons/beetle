@@ -40,7 +40,7 @@ export async function createHost({ silicons = ['scout'], port, data, env = {} } 
   const ends = "data:text/javascript,process.stdin.on('end',()=>{process.emit('SIGTERM');setTimeout(()=>process.exit(1),4000)}).on('error',()=>{}).resume()";
   async function start() {
     const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('BEETLE_')));
-    child = spawn(process.execPath, ['--import', ends, path.join(root, 'server', 'index.js')], { env: { ...clean, BEETLE_PORT: String(at), BEETLE_DATA: dir, BEETLE_DEV: '1', BEETLE_FAKE_OMNI: '1', ...env }, stdio: ['pipe', 'pipe', 'pipe'] });
+    child = spawn(process.execPath, ['--import', ends, path.join(root, 'server', 'index.js')], { env: { ...clean, BEETLE_PORT: String(at), BEETLE_DATA: dir, SILICON_HOME: dir, BEETLE_DEV: '1', BEETLE_FAKE_OMNI: '1', ...env }, stdio: ['pipe', 'pipe', 'pipe'] });
     for (const s of [child.stdout, child.stderr]) s.on('data', (d) => { out = (out + d).slice(-20000); });
     for (let i = 0; i < 100; i++) {
       if (child.exitCode !== null) throw new Error(`Beetle did not start:\n${out}`);

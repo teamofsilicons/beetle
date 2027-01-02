@@ -19,6 +19,7 @@ JavaScript, CSS and HTML. There is no build step: the server sends these files a
 | --- | --- |
 | `app.js`, `ui.js`, `styles.css` | The shell, the small parts everything is built from, the look |
 | `home*.js`, `create.js`, `settings.js`, `minds.js`, `default-dna.js` | The Home, making a silicon, its settings, its prompts |
+| `silicon-requests.js` | Silicons that silicons ask for: the row, the card above a chat (outside its frame), the page with the answers |
 | `tabhost.js`, `tab/` | Chats: the frame, and the page in it |
 | `social.js`, `people.js`, `chat-finds.js` | People, groups, sharing, finding things in a chat |
 | `call-*.js`, `oncall.js`, `camera.js` | Calls and video |

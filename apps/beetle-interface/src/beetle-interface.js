@@ -8,6 +8,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const computer = require('./computer.js');
 const parts = require('./phone-parts.js');
+const asks = require('./silicons.js');
 const tab = require('./interface.js');
 
 const VERSION = '0.7.0';
@@ -71,7 +72,7 @@ ${parts.HELP}
                                                   --alert lights their screen up with the change
   beetle-interface phone live end ID [--title T] [--value V] [--label L] [--note T] [--keep 10m]
                                                   end it; with words, those are its last (kept 5 min unless --keep)
-${computer.HELP}
+${computer.HELP}${asks.HELP}
 Options: --carbon c:ID (your custodian when you name nobody)   --group g:ID   --device ID (phone and computer)   --json   -h, --help   -V, --version
 Slots:   header-left header-right banner sidebar above-messages below-messages above-composer composer-actions footer overlay
 `;
@@ -113,6 +114,7 @@ function parse(argv) {
   flags.list = [];
   flags.given = [];                          // what a rule on their phone waits for, as it was written
   const phones = () => words[0] === 'phone';
+  const silicons = () => words[0] === 'silicon';          // a new silicon's own: --file, --app and --model again and again
   // --open, --on, -m… are the chat commands' own: a phone or computer command keeps its words as they are.
   const ours = () => !['phone', 'computer'].includes(words[0]);
   for (let i = 0; i < argv.length; i += 1) {
@@ -125,9 +127,9 @@ function parse(argv) {
     else if (a.startsWith('--')) {
       const [k, inline] = a.slice(2).split(/=(.*)/s);
       let v = inline;
-      if (v === undefined && (takesValue.has(k) || (tab.VALUES.includes(k) && ours()) || (parts.VALUES.includes(k) && phones()))) { i += 1; v = argv[i] ?? ''; }
+      if (v === undefined && (takesValue.has(k) || (tab.VALUES.includes(k) && ours()) || (parts.VALUES.includes(k) && phones()) || (asks.VALUES.includes(k) && silicons()))) { i += 1; v = argv[i] ?? ''; }
       if (parts.CONDITIONS.has(k) && phones()) flags.given.push([k, v === undefined ? true : v]);
-      if (many.has(k) && v !== undefined) flags.list.push([k, v]);
+      if ((many.has(k) || (silicons() && asks.MANY.includes(k))) && v !== undefined) flags.list.push([k, v]);
       else flags[k] = v === undefined ? true : v;
     } else words.push(a);
   }
@@ -206,6 +208,8 @@ async function main() {
   switch (cmd) {
     case 'phone':
       return phone(sub, rest);
+    case 'silicon':
+      return asks.run({ what: sub, args: rest, flags, call, done, fail });
     case 'computer':
       return computer.run({ what: sub, args: rest, flags, login, fail, readContent });
     default:

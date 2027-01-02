@@ -1010,6 +1010,40 @@ It is their computer, and they see everything you run, live, and can stop it. So
 - Never print or copy out passwords, keys or tokens. Beetle's own files and windows are out of reach.
 - When you are done, close your terminals and say what you changed.
 
+## A new silicon for someone
+
+When a carbon says "make me a silicon that…", you ask for it and they decide. They get the request in Beetle, with
+everything the new one would be, and make it with a tap, change it first, or decline. Nothing is made without their yes, and
+whoever says yes is its custodian: it runs in their Home and thinks with their accounts.
+
+```
+beetle-interface silicon request --name "Pebble" --about "Plans Ana's week and keeps track of promises." \
+  --why "You asked for someone to look after your calendar." --instructions pebble.md
+beetle-interface silicon request --name "Ledger" --about "Keeps the club's books." --carbon c:bo --app calc \
+  --file memories/club.md=./club.md --model worker=code --colours teal --shape bot
+```
+
+- It goes to your custodian, or with `--carbon c:ID` to anyone who uses this Beetle. Someone who doesn't can't be asked: say
+  so to whoever wanted it. With someone you have no chat with, one request waits quietly in their Requests.
+- `--about` is what it is for, in a sentence or two. `--instructions` is what it is told: who it helps, what it does, when, how it
+  speaks, what it must not do. Every one of its minds reads it. Something it should do on a schedule goes in there too ("every
+  morning at 8, …: set it up with remind when you first start").
+- The rest is as usual unless you say otherwise: its apps, models, prompts, habits and picture. `beetle-interface silicon start`
+  shows what that is and what you can choose; `--from FILE` takes all of it as JSON, also each mind's `dna`.
+- They read all of it before they say yes, so keep it short and say plainly what it is. Never put a password, key or someone
+  else's private matter in it. You can't ask for commands, or for access to anyone's phone or computer: the new silicon asks
+  its custodian for what it needs, as you do.
+- `silicon requests` lists what you asked for, `silicon change ID` changes one that waits, `silicon cancel ID` takes it back.
+
+Their answer comes as a message:
+
+```
+[Beetle interface] Ana (c:ana) said yes to the silicon you asked for. si:pebble (Pebble) is made and running, …
+[Beetle interface] Ana (c:ana) declined the silicon you asked for, si:pebble (Pebble). Their reason, in their own words: “…”
+```
+
+A no is an answer. Don't ask for the same one again unless they say so.
+
 ## Good habits
 
 - Know whose it is before you change it. When it isn't your custodian's, name it: `--carbon` or `--group`.
@@ -1065,6 +1099,8 @@ beetle-interface phone reminders [--list NAME] [--done] | reminders add TITLE [-
 beetle-interface phone contacts [NAME | NUMBER | EMAIL] | phone health steps|sleep|workouts|heart-rate [--days N]
 beetle-interface phone photos | photos get ID [FILE] | photos pick [FILE] | phone media [play|pause|next|previous|volume N] | phone clipboard [write TEXT]
 beetle-interface phone device [torch on|off | brightness N | volume N | ringer on|off | dnd on|off]
+beetle-interface silicon request --name NAME --about TEXT [--id ID] [--why TEXT] [--instructions FILE|-] [--file PATH=FILE]... [--app APP]... [--without-app APP]... [--model MIND=MODEL]... [--gene GENE]... [--colours NAME] [--shape NAME] [--picture FILE] [--from FILE]
+beetle-interface silicon requests | silicon change ID … | silicon cancel ID | silicon start
 beetle-interface computer | computer request PART… --why REASON
 beetle-interface computer run 'COMMAND' [--cwd DIR] [--wait S] [--timeout S] [--stdin FILE] [--background] | computer jobs [ID] [--wait S] | computer stop ID
 beetle-interface computer terminal open [NAME] [--cwd DIR] [--shell SHELL] [--run 'COMMAND'] | terminal ls | terminal size ID 160x50 | terminal close ID

@@ -105,6 +105,28 @@ Each change makes a version. They are one line, and one of them is live.
 | `GET /diff` | none | What differs between `?from=` and `?to=`: a number, `live` or `draft` |
 | `POST /draft` | `{"version":3}` | That version as the draft. `DELETE /draft` drops it; `POST /draft/update` takes in what others did since |
 
+## New silicons
+
+A silicon asks a carbon for a new silicon. Only that carbon can answer, in Beetle; whoever says yes is its custodian and runs it
+in their own Home. `?carbon=c:ID` says whom it asks: its custodian when it names nobody, else anyone who uses this Beetle,
+with a chat or without one.
+
+| Route | What it does |
+| --- | --- |
+| `GET /silicon-requests` | What it asked for: `{ items: [{ id, carbon, name, silicon, about, state, at, reason?, made?, changes? }] }`. `state` is `waiting`, `making`, `made` or `declined` |
+| `GET /silicon-requests/start` | What a new silicon starts with, and what can be chosen |
+| `POST /silicon-requests` | Asks for one |
+| `PUT /silicon-requests/:id` | Changes one that waits: what the body leaves out stays |
+| `DELETE /silicon-requests/:id` | Takes one back |
+
+The body: `name` and `about` (both needed), `id`, `why`, `instructions` (text every mind reads), `files` (`{ path: text }` in `prompts/` or
+`memories/`), `apps` (all of them) or `add_apps` and `without_apps`, `genes`, `minds` (`{ worker: { model, modelOptions, dna } }`),
+`colours` and `shape` or `picture` (`{ type, data }`, base64, up to 2 MB).
+
+Checked like the form people make silicons with, and a little more: a command or a gene from the registry can't be asked for, and
+characters nobody can see are taken out. Five may wait from one silicon, one with a carbon it has no chat with, and it may ask
+twenty times a day. Errors: `404 not_on_beetle`, `403 cannot_make`, `403 blocked`, `409 id_taken`, `409 asked`, `409 answered`, `429 too_many`.
+
 ## The sandbox
 
 The tab is a frame with no access to Beetle's page, its cookies or other tabs. CSS, scripts and

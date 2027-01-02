@@ -188,3 +188,7 @@ export const isColourful = (seed) => choiceFrom(String(seed)).palette !== 'mono'
 export function newSeed(uuid) {
   for (;;) { const s = uuid(); if (isColourful(s)) return s; }
 }
+// What one is picked by: the colours it may have (never the grey one) and its shapes. And a seed's own.
+export const COLOURS = PALETTE_NAMES.filter((name) => name !== 'mono');
+export const SHAPES = FORM_NAMES;
+export const coloursOf = (seed) => { const { palette, form } = choiceFrom(String(seed)); return { colours: palette, shape: form }; };

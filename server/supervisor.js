@@ -793,6 +793,19 @@ export async function interfaceTing(handle, carbon, message, data, conversation,
   return given;
 }
 
+// What became of a silicon it asked a carbon for (silicon-requests.js). One that is paused hears it at its next start.
+// `key` is the answer's own, so it is heard once.
+export async function requestTing(handle, carbon, message, data, conversation, key) {
+  const s = stateOf(handle);
+  const text = await silicons.readFile(silicons.load(handle)).then((f) => f.text, () => '');
+  const known = !text || /^on\s+ting\.beetle\.interface\s*:/m.test(text);
+  const type = known ? 'beetle.interface' : 'beetle.phone';
+  const all = { from: carbon, message: known ? message : `(from Beetle, not a phone) ${message}`, conversation_id: conversation, interface: data, trust: 255 };
+  if (!keep(s, { key, type, data: all })) return;
+  log(s, 'event', `${carbon} answered its request for a silicon${isUp(s) ? '' : ' (kept until it is up)'}`);
+  if (isUp(s)) hand(s, [key], type, all);
+}
+
 // What changed under it with a new Beetle, and what to try (updates.js): where it hears everything else when
 // that is one session, and otherwise in a session of its own. Nobody's chat shows it. `key`: heard once.
 export async function updateTing(handle, message, key) {

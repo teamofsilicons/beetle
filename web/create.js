@@ -244,7 +244,7 @@ async function deploy(ctx, area, { form, spec, apps }) {
   if (!s) {
     mark('account', 'run');
     try {
-      s = await api('/api/silicons', { method: 'POST', body: { handle: form.handle, displayName: form.name, description: form.about, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, pfpSeed: form.seed, advanced: advancedOf(form.adv) } });
+      s = await api('/api/silicons', { method: 'POST', body: { ...(form.request ? { request: form.request.id } : {}), handle: form.handle, displayName: form.name, description: form.about, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, pfpSeed: form.seed, advanced: advancedOf(form.adv) } });
     } catch (e) { return fail('account', saying(e), [], e); }
     ctx.patch(s);
     if (form.photo) {
@@ -524,6 +524,14 @@ function advancedForm(ctx, form, { reuse }) {
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 let kept = null;                                           // the form, until its silicon is made
+let aside = null;                                          // the one they were filling in when they took up a silicon's request
+
+// What a silicon asked for (silicon-requests.js), in the form to be changed before it is made.
+export function fillForm({ request, by, name, handle, about, seed, photo, apps, advanced }) {
+  if (kept && !kept.request) aside = kept;
+  const all = [...new Set([...CHAT_APPS, ...apps])];
+  kept = { request: { id: request, by }, name, handle, about, photo, touched: true, apps: all, adv: structuredClone(advanced || {}), open: !!advanced || !same([...all].sort(), [...DEFAULT_APPS].sort()), seed };
+}
 
 export function newSilicon(ctx, main) {
   document.title = 'New silicon · Beetle';
@@ -637,7 +645,7 @@ export function newSilicon(ctx, main) {
     const work = deploy(ctx, area, { form, spec: null, apps: form.apps });
     area.scrollIntoView({ block: 'nearest' });
     const result = await work;
-    if (result.silicon) kept = null;                      // it exists now, with all of this
+    if (result.silicon) { kept = aside; aside = null; }   // it exists now, with all of this
     if (result.ok) { itIsLive(ctx, result.silicon); return; }
     if (result.silicon) {
       // Made, and stopped on the way: from here it is that silicon, tried again.
@@ -666,7 +674,8 @@ export function newSilicon(ctx, main) {
   });
 
   main.replaceChildren(h('div', { class: 'page create-page' }, h('div', { class: 'page-in narrow' },
-    h('div', { class: 'page-head' }, h('h1', {}, 'New silicon')),
+    h('div', { class: 'page-head' }, h('h1', {}, 'New silicon'),
+      form.request ? h('p', {}, `${form.request.by} asked for this one. Change what you like, then create it. `, h('button', { class: 'btn sm ghost', type: 'button', onclick: () => { kept = aside; aside = null; newSilicon(ctx, main); } }, 'Start an empty one')) : null),
     fields, moreAt, area,
     h('div', { class: 'create-foot' }, moreBtn, next))));
   if (form.open) unfold(true);
