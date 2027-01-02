@@ -59,7 +59,7 @@ test('one about a child’s safety: in a list only its number and its clock, and
   assert.deepEqual(Object.keys(mine).sort(), ['again', 'at', 'id', 'label', 'late', 'look_by', 'no', 'result', 'safety', 'settle_by', 'state', 'taken', 'top']);
   const q = await get('mia', 'reports');
   assert.ok(!q.items.some((r) => r.safety || r.id === ids.child));
-  assert.deepEqual(q.counts.safety, { open: 1, late: 0 });
+  assert.deepEqual(q.counts.safety, { open: 1 });
   const before = logged();
   const r = await ask('mia', 'GET', `report?id=${ids.child}`);
   no(r, 'safety_only', 403);
@@ -70,7 +70,10 @@ test('one about a child’s safety: in a list only its number and its clock, and
 });
 
 test('opening one is in the log before it is shown, and not at all when it can’t be written down', async () => {
-  const x = await get('olu', `report?id=${ids.child}`);
+  const door = await get('olu', `report?id=${ids.child}`);
+  assert.deepEqual([door.closed, Object.keys(door), door.report.about], [true, ['closed', 'report'], undefined], 'a link alone doesn’t open it');
+  assert.ok(!logged().includes(`report ${noOf('child')}`));
+  const x = await get('olu', `report?id=${ids.child}&open=1`);
   assert.ok(x.report.words.includes(HIDDEN) && x.report.sends.some((l) => l.value.includes(HIDDEN)));
   assert.deepEqual(x.todo.map((t) => t.key), ['take', 'help', 'stop', 'keep', 'tell', 'passed', 'close', 'settle', 'after']);
   assert.match(x.todo[0].text, /don’t download it/);
@@ -163,7 +166,7 @@ test('pausing an account: everything of theirs stops, they read why, and lifting
   await until('they run again', async () => (await person()).silicons.every((s) => s.state === 'running'));
   const e = (await get('mia', 'log?type=changes&home=c:ana')).items.filter((x) => x.kept && x.state === 'done');
   assert.deepEqual(e.map((x) => [x.title, x.kept, x.reason]), [['Lift the pause', 'decision', ''], ['Pause the account', 'decision', '']]);
-  assert.match(e[0].how, /^Taken back\. Decision a_/);
+  assert.equal(e[0].how, 'It is taken back.');
 });
 
 test('one silicon stopped for a rule: only it, and nobody starts it', async () => {
@@ -199,9 +202,12 @@ test('an objection: while there is one admin they answer it themself, and somebo
   assert.deepEqual([p.trust.state, p.trust.decisions[0].object.answer.kept, p.trust.decisions[0].object.answer.by], [null, false, 'Ada Novak']);
   // The one that comes from a child's safety: Ada hasn't the right, so it stays with Olu, and she hears only that there is one.
   const left = await get('ada', 'decisions');
-  assert.deepEqual([left.objections.length, left.closely], [0, 1]);
-  const close = left.items.find((a) => a.whom.id === 'c:chika');
-  assert.deepEqual([close.hidden, close.may, close.rule, close.words, close.report, close.object.words], [true, false, null, null, null, null]);
+  assert.deepEqual([left.objections.length, left.closely], [0, { all: 1, waiting: 1 }]);
+  assert.ok(!left.items.some((a) => a.whom.id === 'c:chika'), 'not in a list either');
+  // On Chika's page she sees that Reed is stopped, as she would else look for what is wrong with it, and nothing of why.
+  const shown = (await get('ada', 'person?id=c:chika')).trust.decisions[0];
+  assert.deepEqual([shown.what, shown.hidden, shown.may, shown.id, shown.rule, shown.words, shown.report, shown.object], ['silicon_paused', true, false, null, null, null, null, null]);
+  const close = (await get('olu', 'decisions')).items.find((a) => a.whom.id === 'c:chika');
   no(await ask('ada', 'GET', `decision?id=${close.id}`), 'safety_only', 403);
   no(await act('ada', 'trust.answer', { home: 'c:chika', target: close.id }, { kept: 'yes', words: 'It stays as it is.' }), 'safety_only', 403);
   // Who has the right opens it, which is written down too.

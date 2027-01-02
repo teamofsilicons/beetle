@@ -21,7 +21,8 @@ const many = (n, one, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
 const nameOf = (s) => line(s.displayName || s.handle, 80);
 
 // ---------- what is filled in ----------
-// A field for the page to ask for: { name, kind: 'choice' | 'text' | 'long' | 'tick', label, hint, options, start, optional, most }.
+// A field for the page to ask for: { name, kind: 'choice' | 'text' | 'long' | 'tick', label, hint, options, start, needed, optional, most },
+// with `begun` (words begun by what another field says) and `when` (asked only then). admin/fields.js draws them.
 
 const DAYS = { 1: 'For a day', 3: 'For 3 days', 7: 'For a week', 14: 'For two weeks', 30: 'For 30 days' };
 const UNTIL = { name: 'days', kind: 'choice', label: 'How long', options: [['', 'Until we have settled it with them'], ...Object.entries(DAYS)], start: '' };
@@ -31,7 +32,7 @@ const GAP = '…';
 // What the person reads, begun for each rule (docs/sensitive-words.md, "The reason itself"). What happened is still missing:
 // only who looked at it can say that.
 const begun = (did) => Object.fromEntries(Object.entries(RULES).map(([id, title]) => [id, id === 'child' ? `We have to look into something about your account. Our rule is “${title}”. That’s why ${did}.` : `On ${GAP}, ${GAP}. Our rule is “${title}”. That’s why ${did}.`]));
-const RULE = (kind) => ({ name: 'rule', kind: 'choice', label: 'Which rule', options: [['', 'Choose one'], ...Object.entries(RULES)], start: Object.hasOwn(RULES, kind || '') ? kind : '' });
+const RULE = (kind) => ({ name: 'rule', kind: 'choice', label: 'Which rule', needed: true, options: [['', 'Choose one'], ...Object.entries(RULES)], start: Object.hasOwn(RULES, kind || '') ? kind : '' });
 const REASON = (did, whom = 'They read') => ({ name: 'words', kind: 'long', label: `Why: ${whom.toLowerCase()} this`, begun: { by: 'rule', of: begun(did) }, most: 2000,
   hint: 'What happened, as a fact, then the rule and what we did. Not who reported it, not what we think of them, and no “repeatedly” without saying what.' });
 const written = (v, name, least, what) => {
@@ -63,16 +64,16 @@ function siliconOf(p, target) {
   if (!s) throw notFound('They have no such silicon.');
   return s;
 }
-const decides = async (what, me, p, more) => { const a = await saying(() => acts.act(what, { whom: whomOf(p), by: by(me), ...more })); return `Decision ${a.id}.`; };
+const decides = (what, me, p, more) => saying(() => acts.act(what, { whom: whomOf(p), by: by(me), ...more }));
 const LABEL = { paused: 'paused', closed: 'closed', leaving: 'being deleted' };
 
 // Each: `title`, `says` (what it does, to whom), `fields`, `reads` (what the person sees above our words), `of` what it is
 // about, `typed`: their id has to be typed, `run(p, target, { me, value, report })` does it and answers how it ended.
 export const ABOUT = {
   'trust.warn': {
-    title: () => 'Say a word', says: () => 'They read a word about our rules the next time they open Beetle. Nothing changes in their account.',
+    title: () => 'Write to them about our rules', says: () => 'They read it the next time they open Beetle. Nothing changes in their account.',
     fields: (p, t, { kind }) => [RULE(kind), REASON('we’re writing to you')], reads: () => reads('warned'),
-    async run(p, t, { me, value, report }) { return `They will read it. ${await decides('warned', me, p, { rule: ruleOf(value), words: written(value, 'words', 10, WHY), report })}`; },
+    async run(p, t, { me, value, report }) { await decides('warned', me, p, { rule: ruleOf(value), words: written(value, 'words', 10, WHY), report }); return 'They will read it.'; },
   },
   'trust.pause': {
     title: (p) => (isOrg(p) ? 'Pause the organization' : 'Pause the account'), typed: true, interrupts: true,
@@ -80,7 +81,7 @@ export const ABOUT = {
       : `They can’t use Beetle, and their silicons stop${running(p) ? `: ${running(p)} that run${running(p) === 1 ? 's' : ''} now` : ''}. Nothing is deleted. They read why, and can tell us that we are wrong.`),
     fields: (p, t, { kind }) => [RULE(kind), UNTIL, REASON(isOrg(p) ? 'we paused it' : 'we paused your account')], reads: () => reads('account_paused', STOPPED.paused?.text),
     check: (p) => { const s = trusted.stands(p)?.state; if (s === 'paused' || s === 'closed') throw new Said(409, 'stopped', `Their account is ${LABEL[s]} already.`); },
-    async run(p, t, { me, value, report }) { const until = untilOf(value); return `Paused${until ? ` until ${dayOf(until)}` : ''}, and nothing of theirs runs. ${await decides('account_paused', me, p, { rule: ruleOf(value), words: written(value, 'words', 10, WHY), until, report })}`; },
+    async run(p, t, { me, value, report }) { const until = untilOf(value); await decides('account_paused', me, p, { rule: ruleOf(value), words: written(value, 'words', 10, WHY), until, report }); return `Paused${until ? ` until ${dayOf(until)}` : ''}, and nothing of theirs runs.`; },
   },
   'trust.close': {
     title: () => 'Close the account', typed: true, interrupts: true,
@@ -90,7 +91,7 @@ export const ABOUT = {
       if (isOrg(p)) throw new Said(409, 'not_for_organizations', 'An organization can be paused here, and not closed.', 'Close the accounts of the people it is about.');
       if (trusted.stands(p)?.state === 'closed') throw new Said(409, 'stopped', 'Their account is closed already.');
     },
-    async run(p, t, { me, value, report }) { return `Closed. What they have goes on ${dayOf(Date.now() + 30 * DAY)}, unless this is taken back. ${await decides('account_closed', me, p, { rule: ruleOf(value), words: written(value, 'words', 10, WHY), report })}`; },
+    async run(p, t, { me, value, report }) { await decides('account_closed', me, p, { rule: ruleOf(value), words: written(value, 'words', 10, WHY), report }); return `Closed. What they have goes on ${dayOf(Date.now() + 30 * DAY)}, unless this is taken back.`; },
   },
   'trust.silicon': {
     title: (p, s) => `Stop ${nameOf(s)}`, of: siliconOf, handles: (s) => [s.handle], interrupts: true,
@@ -99,7 +100,8 @@ export const ABOUT = {
     check: (p, s) => { if (trusted.stopped(p).has(s.id)) throw new Said(409, 'stopped', `${nameOf(s)} is stopped already.`); },
     async run(p, s, { me, value, report }) {
       if (!['silicon_paused', 'silicon_closed'].includes(value.what)) throw bad('For now, or for good?');
-      return `It is ${value.what === 'silicon_closed' ? 'closed' : 'paused'}. ${await decides(value.what, me, p, { silicon: s.handle, rule: ruleOf(value), words: written(value, 'words', 10, WHY), report })}`;
+      await decides(value.what, me, p, { silicon: s.handle, rule: ruleOf(value), words: written(value, 'words', 10, WHY), report });
+      return `It is ${value.what === 'silicon_closed' ? 'closed' : 'paused'}.`;
     },
   },
   // `target`: silicon:<handle> or group:<cid>, as the report names it.
@@ -108,7 +110,7 @@ export const ABOUT = {
     of: (p, target) => { const [, kind, ref] = /^(silicon|group):(.{1,300})$/.exec(target) || []; if (kind === 'silicon') return { kind, handle: siliconOf(p, ref).handle }; if (kind === 'group' && /^g:/.test(ref)) return { kind, cid: ref }; throw bad('Which link?'); },
     says: () => 'Nobody can come in by these links any more. Who is in already stays. They read why.',
     fields: (p, l, { kind }) => [RULE(kind), REASON('we switched off a link of yours')], reads: () => reads('link_removed'),
-    async run(p, l, { me, value, report, title }) { return `They no longer work. ${await decides('link_removed', me, p, { link: { ...l, ...(l.kind === 'group' ? { title } : {}) }, rule: ruleOf(value), words: written(value, 'words', 10, WHY), report })}`; },
+    async run(p, l, { me, value, report, title }) { await decides('link_removed', me, p, { link: { ...l, ...(l.kind === 'group' ? { title } : {}) }, rule: ruleOf(value), words: written(value, 'words', 10, WHY), report }); return 'They no longer work.'; },
   },
   'trust.lift': {
     title: (p, a) => ({ account_closed: 'Open the account again', account_paused: 'Lift the pause', warned: 'Take it back' }[a.what] || 'Take it back'), of: actOf,
@@ -118,12 +120,12 @@ export const ABOUT = {
       if (a.state === 'over') throw new Said(409, 'over', 'This is over already.');
       if (a.object && !a.object.answer) throw new Said(409, 'objected', 'They wrote that we are wrong, and wait for an answer.', 'Answer that: it can take this back as well.');
     },
-    async run(p, a, { me, value }) { await saying(() => acts.lift(a.id, { words: written(value, 'words', 10, WHY), by: by(me) })); return `Taken back. Decision ${a.id}.`; },
+    async run(p, a, { me, value }) { await saying(() => acts.lift(a.id, { words: written(value, 'words', 10, WHY), by: by(me) })); return 'It is taken back.'; },
   },
   'trust.answer': {
     title: () => 'Answer them', of: actOf,
     says: (p, a, me) => { const who = a.by?.id === me.id; return who ? `You decided this yourself, and somebody else should answer. ${org} has nobody else who could right now, as far as Beetle knows, so you may.` : 'You didn’t decide this, so you can look at it anew. They read your answer.'; },
-    fields: () => [{ name: 'kept', kind: 'choice', label: 'What comes of it', options: [['', 'Choose one'], ['yes', 'It stays as it is'], ['no', 'We were wrong: take it back']], start: '' }, { name: 'words', kind: 'long', label: 'Your answer: they read this', hint: 'Answer what they wrote. If we were wrong, say so, and that we’re sorry.', most: 2000 }],
+    fields: () => [{ name: 'kept', kind: 'choice', label: 'What comes of it', needed: true, options: [['', 'Choose one'], ['yes', 'It stays as it is'], ['no', 'We were wrong: take it back']], start: '' }, { name: 'words', kind: 'long', label: 'Your answer: they read this', hint: 'Answer what they wrote. If we were wrong, say so, and that we’re sorry.', most: 2000 }],
     check(p, a, me) {
       if (!a.object || a.object.answer) throw new Said(409, 'nothing_to_answer', 'Nobody waits for an answer to this.');
       const more = trusted.others(me, a);
@@ -132,7 +134,7 @@ export const ABOUT = {
     async run(p, a, { me, value }) {
       if (!['yes', 'no'].includes(value.kept)) throw bad('Does it stay, or do we take it back?');
       await saying(() => acts.answer(a.id, { kept: value.kept === 'yes', words: written(value, 'words', 10, WHY), by: by(me) }));
-      return `${value.kept === 'yes' ? 'It stays as it is' : 'It is taken back'}. Decision ${a.id}${a.by?.id === me.id ? ', answered by who decided it: there was nobody else' : ''}.`;
+      return `${value.kept === 'yes' ? 'It stays as it is' : 'It is taken back'}${a.by?.id === me.id ? ', answered by who decided it: there was nobody else' : ''}.`;
     },
   },
   'trust.hold': {
@@ -170,7 +172,7 @@ export const REPORT = {
   'report.note': { title: () => 'Write a note', light: true, says: () => 'It stays with the report, for the team. Nobody else reads it.', fields: () => [{ name: 'words', kind: 'long', label: 'Note', most: 4000 }], run: (r, { as, value }) => { reports.note(as, r.id, written(value, 'words', 1, 'something')); return 'Noted.'; } },
   'report.kind': {
     title: () => 'It is something else', says: (r) => `It came as “${kindOf(r.kind)?.label}”. Its clock follows the kind.`,
-    fields: () => [{ name: 'kind', kind: 'choice', label: 'What it is', options: [['', 'Choose one'], ...KINDS.map((k) => [k.id, k.label])], start: '' }, { name: 'sure', kind: 'tick', label: 'It moves to those with the right for children’s safety, for good. Nobody else can open it again.', when: { kind: 'child' } }],
+    fields: () => [{ name: 'kind', kind: 'choice', label: 'What it is', needed: true, options: [['', 'Choose one'], ...KINDS.map((k) => [k.id, k.label])], start: '' }, { name: 'sure', kind: 'tick', label: 'It moves to those with the right for children’s safety, for good. Nobody else can open it again.', when: { kind: 'child' } }],
     check: (r) => { if (r.safety) throw new Said(409, 'stays', 'A report about a child’s safety stays one.', 'Settle it as nothing if it is none.'); },
     run(r, { as, value }) {
       if (!kindOf(value.kind)) throw bad('What is it?');
@@ -187,7 +189,7 @@ export const REPORT = {
   },
   'report.settle': {
     title: (r) => `Settle ${r.no}`, says: (r) => (r.by ? 'Whoever reported it reads the line of what you choose, and your words below it. They can ask once that we look again.' : 'Whoever reported it has a link of their own, and reads there what you choose and your words below it.'),
-    fields: () => [{ name: 'result', kind: 'choice', label: 'What came of it: they read this line', options: [['', 'Choose one'], ...Object.entries(RESULTS)], start: '' }, { name: 'words', kind: 'long', label: 'Your words to them', optional: true, hint: 'Say nothing about the other one that they don’t know already.', most: 2000 }],
+    fields: () => [{ name: 'result', kind: 'choice', label: 'What came of it: they read this line', needed: true, options: [['', 'Choose one'], ...Object.entries(RESULTS)], start: '' }, { name: 'words', kind: 'long', label: 'Your words to them', optional: true, hint: 'Say nothing about the other one that they don’t know already.', most: 2000 }],
     check: (r) => { if (r.state === 'done') throw new Said(409, 'done', 'This one is settled.'); },
     run(r, { as, value, passed }) {
       if (!Object.hasOwn(RESULTS, value.result || '')) throw bad('What came of it?');
@@ -233,7 +235,7 @@ export function prepared(me, body) {
   const a = ABOUT[body.action];
   const r = body.report ? reportFor(me, body.report) : null;
   const id = String(body.home || '');
-  const p = body.action === 'trust.believe' ? stranger(id) : whose.one(id) || trusted.heardOf(id, me) || (r ? whose.known(id) : null);
+  const p = ASKS.has(body.action) ? stranger(id) : whose.one(id) || trusted.heardOf(id, me) || (r ? whose.known(id) : null);
   if (!p) throw notFound('Nobody here has that id.');
   const target = a.of ? a.of(p, String(body.target || ''), me) : null;
   a.check?.(p, target, me);
@@ -247,7 +249,12 @@ const ASKS = new Set(['trust.release', 'trust.believe']);
 // The log says what was done with which report, and never what was written or what kind it is.
 const LINE = { 'report.take': 'Take report', 'report.note': 'Write a note on report', 'report.kind': 'File anew report', 'report.passed': 'Write down whom we told of report', 'report.settle': 'Settle report', 'report.hold': 'Keep longer report' };
 // Somebody who was turned away is known here by nothing but what they wrote to us: their id, or their account's uuid.
-const stranger = (id) => (/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id) ? { id: id.toLowerCase(), uuid: id.toLowerCase(), name: id.toLowerCase(), kind: 'person', silicons: [] } : whose.known(id));
+const stranger = (id) => {
+  if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)) return whose.known(id);
+  const uuid = id.toLowerCase();
+  const p = whose.known(whose.named(uuid)?.id || trust.idOf(uuid));
+  return p ? { ...p, uuid } : { id: uuid, uuid, name: uuid, kind: 'person', silicons: [] };
+};
 
 export const shown = (x) => ({
   title: x.title, says: x.says, fields: x.fields, reads: x.reads || null, warnings: x.warnings, typed: !!x.a.typed, light: !!x.a.light, confirm: x.confirm, kept: x.kept,

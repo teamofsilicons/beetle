@@ -49,13 +49,15 @@ export const isOn = (a) => a.state === 'on' && !(a.until && Date.parse(a.until) 
 export const closely = (a) => a.rule === 'child' || (!!a.report && reportOf(a.report)?.safety === true);
 export function decision(a, me, { open = false } = {}) {
   const close = closely(a);
-  const hidden = close && !(open && sees(me));
+  const may = !close || sees(me);
+  const hidden = close && !(open && may);
   const r = a.report && !hidden ? reportOf(a.report) : null;
   return {
-    id: a.id, at: a.at, what: a.what, label: WHAT[a.what] || a.what, whom: { id: a.whom.id, name: whose.nameOf(a.whom.id) }, about: { type: a.about.type, id: a.about.id, name: line(a.about.name || a.about.id, 120) },
-    until: a.until, by: a.by && { id: a.by.id, name: a.by.name }, mine: a.by?.id === me.id, on: isOn(a), hidden, may: !close || sees(me), over: a.over && { at: a.over.at, by: a.over.by?.name || null, words: hidden ? null : unkeyed(a.over.words) },
+    // Without its id for who may not read it: the log names the ones that were opened, and those are all of this kind.
+    id: may ? a.id : null, at: a.at, what: a.what, label: WHAT[a.what] || a.what, whom: { id: a.whom.id, name: whose.nameOf(a.whom.id) }, about: { type: a.about.type, id: a.about.id, name: line(a.about.name || a.about.id, 120) },
+    until: a.until, by: a.by && { id: a.by.id, name: a.by.name }, mine: a.by?.id === me.id, on: isOn(a), hidden, may, over: a.over && { at: a.over.at, by: a.over.by?.name || null, words: hidden ? null : unkeyed(a.over.words) },
     rule: hidden ? null : { id: a.rule, title: RULES[a.rule] || a.rule }, words: hidden ? null : unkeyed(a.words), report: r && { id: r.id, no: r.no },
-    object: a.object && { at: a.object.at, words: hidden ? null : unkeyed(a.object.words), answer: a.object.answer && { at: a.object.answer.at, kept: a.object.answer.kept, by: a.object.answer.by?.name || null, words: hidden ? null : unkeyed(a.object.answer.words) } },
+    object: may && a.object ? { at: a.object.at, words: hidden ? null : unkeyed(a.object.words), answer: a.object.answer && { at: a.object.answer.at, kept: a.object.answer.kept, by: a.object.answer.by?.name || null, words: hidden ? null : unkeyed(a.object.answer.words) } } : null,
   };
 }
 // One that isn't shown in a list, opened by who has the right.
@@ -84,14 +86,14 @@ export function others(me, a) {
 
 // ---------- how an account stands ----------
 
-const stop = (p) => { const s = acts.accountIs(p); return s && { state: s.state, until: s.on, act: s.act }; };
+const stop = (p) => { const s = acts.accountIs(p); return s && { state: s.state, until: s.on }; };
 const leaving = (p) => { const l = leave.list().find((x) => (p.uuid && x.uuid === p.uuid) || x.id === p.id); return l ? { why: l.why, at: l.at, on: l.on, held: l.held, tries: l.tries, stuck: l.stuck } : null; };
 // { state: 'paused' | 'closed' | 'leaving', until }, or null while nothing stands in its way.
 export function stands(p) {
   const s = stop(p);
   if (s) return s;
   const l = leaving(p);
-  return l ? { state: 'leaving', until: l.on, act: null } : null;
+  return l ? { state: 'leaving', until: l.on } : null;
 }
 // The silicons of theirs that our team stopped: id -> 'silicon_paused' | 'silicon_closed'.
 export const stopped = (p) => new Map(acts.about(p).filter((a) => a.what.startsWith('silicon_') && isOn(a)).reverse().map((a) => [a.about.id, a.what]));
@@ -102,7 +104,7 @@ const holdOf = (uuid, me) => { const h = uuid && leave.holds()[uuid]; if (!h) re
 export function of(p, me) {
   const l = leaving(p);
   return {
-    ...(stands(p) || { state: null, until: null, act: null }), leaving: l && { ...l, words: WHY[l.why] || l.why, stuck: l.stuck && (STEP[l.stuck] || l.stuck) }, hold: holdOf(p.uuid, me),
+    ...(stands(p) || { state: null, until: null }), leaving: l && { ...l, words: WHY[l.why] || l.why, stuck: l.stuck && (STEP[l.stuck] || l.stuck) }, hold: holdOf(p.uuid, me),
     reports: reports.about(p).sort((a, b) => b.at.localeCompare(a.at)).map(row), ...(sees(me) ? { safety: reports.safetyAbout(p) } : {}), decisions: decided(p, me),
   };
 }
@@ -114,24 +116,27 @@ export const heardOf = (id, me) => { const p = whose.known(id); return p && (rep
 const WHY = { asked: 'They asked for it', closed: 'We closed it', age: 'They said they are under 18', accounts: 'Silicon Accounts deleted the account' };
 const STEP = { silicons: 'their silicons', home: 'their Home', others: 'what other parts of Beetle keep', 'sign-ins': 'their sign-ins', shared: 'what was shared with them', files: 'their files', trust: 'what they agreed to' };
 // What waits for somebody of the team, in numbers: for Now and the navigation.
-export function counts() {
+export function counts(me) {
   const q = reports.queue({ safety: false }, { limit: 1 });
-  return { open: q.counts.open, late: q.counts.late, safety: q.safety, objections: acts.objections().length, stuck: leave.list().filter((l) => l.stuck).length };
+  return { open: q.counts.open, late: q.counts.late, safety: sees(me) ? q.safety : { open: q.safety.open }, objections: acts.objections().length, stuck: leave.list().filter((l) => l.stuck).length };
 }
 export function queue(q, me) {
   const state = q.state === 'done' ? 'done' : 'open';
   const limit = Math.min(200, Math.max(1, Number(q.limit) || 50));
   const a = reports.queue(asker(me), { state, before: String(q.before || ''), limit });
-  return { state, items: a.items.map(row), more: a.more, counts: counts(), told: notice.told() };
+  return { state, items: a.items.map(row), more: a.more, counts: counts(me), told: notice.told() };
 }
 export function decisions(q, me) {
   const limit = Math.min(200, Math.max(1, Number(q.limit) || 50));
   const open = acts.objections();
-  const mine = open.filter((a) => sees(me) || !closely(a));      // of the others, how many
-  const all = everyAct();
+  // Of those about a child's safety, who hasn't the right hears how many there are.
+  const shows = (a) => sees(me) || !closely(a);
+  const mine = open.filter(shows);
+  const every = everyAct();
+  const all = every.filter(shows);
   return {
-    objections: mine.map((a) => ({ ...decision(a, me), others: others(me, a) })), closely: open.length - mine.length,
-    items: all.slice(0, limit).map((a) => decision(a, me)), more: all.length > limit, counts: counts(),
+    objections: mine.map((a) => ({ ...decision(a, me), others: others(me, a) })),
+    items: all.slice(0, limit).map((a) => decision(a, me)), more: all.length > limit, closely: { all: every.length - all.length, waiting: open.length - mine.length }, counts: counts(me),
   };
 }
 export function leavings(q, me) {
@@ -139,7 +144,7 @@ export function leavings(q, me) {
   const list = leave.list().sort((a, b) => Number(!!b.stuck) - Number(!!a.stuck) || a.on.localeCompare(b.on));
   return {
     items: list.map((l) => ({ ...named(l.uuid, l.id), why: l.why, words: WHY[l.why] || l.why, at: l.at, on: l.on, held: l.held, tries: l.tries, stuck: l.stuck && (STEP[l.stuck] || l.stuck), hold: holdOf(l.uuid, me) })),
-    holds: Object.keys(leave.holds()).map((uuid) => ({ ...named(uuid, trust.idOf(uuid)), ...holdOf(uuid, me), leaves: list.some((l) => l.uuid === uuid) })), counts: counts(),
+    holds: Object.keys(leave.holds()).map((uuid) => ({ ...named(uuid, trust.idOf(uuid)), ...holdOf(uuid, me), leaves: list.some((l) => l.uuid === uuid) })), counts: counts(me),
   };
 }
 
@@ -153,11 +158,11 @@ function todo(r, { passed, done, whom, made, held }) {
     return [
       { ...take, text: 'You have opened it. Take it. Don’t send it to anybody, don’t download it, don’t take a picture of the screen: in many countries having such a picture is a crime, also for who wants to help.' },
       { key: 'help', text: 'Is a child in danger right now? Call the police where the child is: 112 in India and the EU, 999 in the UK, 911 in the US. In India also Childline, 1098.' },
-      { key: 'stop', text: 'Stop it: pause the account, with the rule “The safety of children” and plain words that don’t say what was reported.', done: made.some((a) => /_(paused|closed)$/.test(a.what)), act: whom ? 'trust.pause' : null },
+      { key: 'stop', text: 'Stop it: pause the account, with the rule “The safety of children” and plain words that don’t say what was reported.', done: !!whom && (!!whom.state && whom.state !== 'leaving'), act: whom ? 'trust.pause' : null },
       { key: 'keep', text: 'Keep it. The report can’t be changed, and nothing of a paused account is deleted. If the account is leaving, hold it.', done: held, act: whom?.leaving && !held ? 'trust.hold' : null },
       { key: 'tell', text: 'Report it, the same day.', list: ['India: the Special Juvenile Police Unit or the nearest police station, or cybercrime.gov.in (“Women/Child Related Crime”).', 'The US, and whatever isn’t tied to one country: NCMEC’s CyberTipline, report.cybertip.org.', 'The UK, when the person or the child is there: the National Crime Agency.'], done: passed },
       { key: 'passed', text: 'Write down to whom it went, and the number they gave.', done: passed, act: 'report.passed' },
-      { key: 'close', text: 'Close the account when the authority has nothing against it.', done: made.some((a) => a.what === 'account_closed'), act: whom ? 'trust.close' : null },
+      { key: 'close', text: 'Close the account when the authority has nothing against it.', done: whom?.state === 'closed', act: whom && whom.kind !== 'organization' ? 'trust.close' : null },
       settle,
       { key: 'after', text: 'It is kept for one year after the last of these steps, longer when an authority asks. Then it goes by itself.', act: 'report.hold' },
     ];
@@ -186,7 +191,7 @@ function can(r, about, whom, silicon) {
   if (silicon) out.push({ action: 'trust.silicon', home: silicon.home, target: silicon.handle, label: `Stop ${silicon.name}` });
   if (about.type === 'invite' && silicon) out.push({ action: 'trust.link', home: silicon.home, target: `silicon:${silicon.handle}`, label: 'Switch off its links' });
   if (/^g:/.test(about.id || '') && whom) out.push({ action: 'trust.link', home: whom.id, target: `group:${about.id}`, label: 'Switch off the group’s links' });
-  if (whom) out.push({ action: 'trust.warn', home: whom.id, label: 'Say a word' }, ...(whom.state ? [] : [{ action: 'trust.pause', home: whom.id, label: 'Pause the account' }]), ...(whom.state === 'closed' || whom.kind === 'organization' ? [] : [{ action: 'trust.close', home: whom.id, label: 'Close the account' }]));
+  if (whom) out.push({ action: 'trust.warn', home: whom.id, label: 'Write to them' }, ...(whom.state ? [] : [{ action: 'trust.pause', home: whom.id, label: 'Pause the account' }]), ...(whom.state === 'closed' || whom.kind === 'organization' ? [] : [{ action: 'trust.close', home: whom.id, label: 'Close the account' }]));
   return out;
 }
 // What was decided because of it, or about the same account since it arrived.
@@ -208,6 +213,8 @@ export async function report(q, me) {
   const r = reportOf(String(q.id || ''));
   if (!r) throw notFound('There is no such report.');
   if (r.safety && !sees(me)) throw new Said(403, 'safety_only', 'This report isn’t open to you.', 'It is for who has the right for it. Nothing about it is shown here.');
+  // One about a child's safety is opened on purpose and never by a link alone.
+  if (r.safety && q.open !== '1') return { closed: true, report: row(r) };
   written(me, `report ${r.no}`);
   const x = await saying(() => reports.open(asker(me), r.id));
   const { sent, sends, asks } = x.report;

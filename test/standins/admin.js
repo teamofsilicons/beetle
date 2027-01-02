@@ -222,7 +222,7 @@ export function seed(data, { secret = 'what was said', more = 0 } = {}) {
 
 // What people reported, what was decided, and who leaves (docs/trust.md), as reports.js and the trust-*.js files keep it.
 // `words`: planted wherever a reporter, the team or somebody who objects wrote something. Answers the reports' ids by name.
-export function seedTrust(data, { words = 'You are worth nothing, and I know where you live', hidden = 'grooming words nobody may read' } = {}) {
+export function seedTrust(data, { words = '', hidden = 'Something only some may read' } = {}) {
   const ids = {};
   const on = (p) => ({ id: p.id, name: p.name });
   const olu = { id: WHO.olu.id, name: WHO.olu.name };
@@ -234,13 +234,13 @@ export function seedTrust(data, { words = 'You are worth nothing, and I know whe
     const id = `r_${String(n).padStart(16, '0')}`;
     ids[name] = id;
     const dir = path.join(data, 'trust', safety ? 'safety' : 'reports', id);
-    put(path.join(dir, 'report.json'), { id, no: `R-TEST${String(n).padStart(3, '0')}`, at: ago(min), kind, about, sent, sends, words: said, asks, by: by && on(by), reach: by ? null : 'somebody@example.org', on: { platform: 'web' } });
+    put(path.join(dir, 'report.json'), { id, no: `R-TEST${String(n).padStart(3, '0')}`, at: ago(min), kind, about, sent, sends: sends.map((l) => (l.kind === 'time' ? { ...l, value: ago(min + 25) } : l)), words: said.trim(), asks, by: by && on(by), reach: by ? null : 'somebody@example.org', on: { platform: 'web' } });
     put(path.join(dir, 'steps.jsonl'), [{ at: ago(min), what: 'arrived', by: null }, ...steps].map((s) => JSON.stringify(s)).join('\n').concat('\n'));
   };
   const message = (from, text, more = {}) => ({
     about: { type: 'message', id: `m${n}`, name: `${from.name} (${from.id})`, chat: 'g:harbour', by: { id: from.id, name: from.name, kind: from.kind } },
-    sends: [{ label: 'Written by', value: `${from.name} (${from.id})`, kind: 'person' }, { label: 'When', value: ago(90), kind: 'time' }, { label: 'Where', value: 'The group Harbour walks', kind: 'text' }, { label: 'The message', value: text, kind: 'words' }], ...more });
-  report('hate', { kind: 'hate', min: 20 * 60, ...message(person('gus'), words), said: `It goes on since Monday. ${words}` });
+    sends: [{ label: 'Written by', value: `${from.name} (${from.id})`, kind: 'person' }, { label: 'When', value: null, kind: 'time' }, { label: 'Where', value: 'The group Harbour walks', kind: 'text' }, { label: 'The message', value: text, kind: 'words' }], ...more });
+  report('hate', { kind: 'hate', min: 20 * 60, ...message(person('gus'), words || 'Nobody wants you here. Stay at home.'), said: `It goes on since Monday. ${words}` });
   report('intimate', { kind: 'intimate', min: 66, ...message(person('farid'), `A picture of me. ${words}`), by: person('hana'), said: 'I never agreed to this.' });
   report('child', { kind: 'child', min: 50, safety: true, ...message(person('ivo'), hidden), by: person('ema'), said: hidden });
   report('scam', { kind: 'scam', min: 50 * 60, about: { type: 'silicon', id: 'si:flint', name: 'Flint' }, sends: [{ label: 'Which silicon', value: 'Flint (si:flint)', kind: 'person' }, { label: 'Whose it is', value: 'c:ben', kind: 'person' }], said: `It wrote the same to forty people. My key was ${POSTHOG_KEY}`, by: person('chika'),
