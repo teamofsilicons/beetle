@@ -60,17 +60,22 @@ final class CallsTests: XCTestCase {
         XCTAssertEqual(OnCall.offered([there, on("r3", nil, device: nil)], client: "mine", left: ["r1"])?.ringid, "r3")
     }
 
-    func testRingRingsOnlyWhereItWould() {
-        // No Ring app here: Beetle, whatever was said before it was removed.
-        XCTAssertTrue(WhoRings.beetle(chosen: nil, ringApp: false, last: nil))
-        XCTAssertTrue(WhoRings.beetle(chosen: nil, ringApp: false, last: "ring"))
-        // Ring's app is here: it rings, unless Beetle said nobody is signed in there, or it is silenced.
-        XCTAssertFalse(WhoRings.beetle(chosen: nil, ringApp: true, last: nil))
-        XCTAssertFalse(WhoRings.beetle(chosen: nil, ringApp: true, last: "ring"))
-        XCTAssertTrue(WhoRings.beetle(chosen: nil, ringApp: true, last: "beetle"))
-        // What the carbon chose comes first.
-        XCTAssertFalse(WhoRings.beetle(chosen: false, ringApp: false, last: "beetle"))
-        XCTAssertTrue(WhoRings.beetle(chosen: true, ringApp: true, last: "ring"))
+    func testCallsRingHereUntilItIsTurnedOffHere() {
+        XCTAssertTrue(WhoRings.beetle(chosen: nil), "nothing chosen is not off")
+        XCTAssertTrue(WhoRings.beetle(chosen: true))
+        XCTAssertFalse(WhoRings.beetle(chosen: false))
+        // What is kept on the device: a choice that was made, never one that wasn't.
+        let prefs = Prefs.shared, was = prefs.ringHere
+        defer { prefs.ringHere = was }
+        prefs.ringHere = nil
+        XCTAssertNil(prefs.ringHere)
+        prefs.ringHere = false
+        XCTAssertEqual(prefs.ringHere, false)
+        // An answer an older Beetle kept of Silicon Ring's app says nothing any more.
+        prefs.ringHere = nil
+        prefs.d.set("ring", forKey: "who_rings")
+        defer { prefs.d.removeObject(forKey: "who_rings") }
+        XCTAssertTrue(Beetle.calls.ringsHere)
     }
 
     func testThisDeviceHasANamePeopleKnow() {

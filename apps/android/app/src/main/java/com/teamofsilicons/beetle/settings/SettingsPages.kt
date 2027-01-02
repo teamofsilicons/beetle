@@ -41,7 +41,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.teamofsilicons.beetle.Beetle
 import com.teamofsilicons.beetle.ask.Ask
 import com.teamofsilicons.beetle.ask.AskActivity
-import com.teamofsilicons.beetle.call.Rings
+import com.teamofsilicons.beetle.call.ringsWords
 import com.teamofsilicons.beetle.data.Who
 import com.teamofsilicons.beetle.feel.Feel
 import com.teamofsilicons.beetle.open.Apps
@@ -161,21 +161,11 @@ private fun NotificationsPart() {
 
 @Composable
 private fun CallsPart() {
-    val context = LocalContext.current
     var here by remember { mutableStateOf(Beetle.calls.ringsHere) }
-    val ringApp = remember { Rings.ringAppSince(context) != null }
-    // Asked as the page opens: Ring's app may have been signed in or out since.
-    LaunchedEffect(Unit) { if (Beetle.prefs.ringHere == null) here = Beetle.calls.rings.ask() }
     SectionLabel("Ringing")
     Card {
         ListRow(
-            "Calls ring in Beetle", icon = Ph.PhoneIncoming, divider = false,
-            detail = when {
-                here && ringApp && Beetle.prefs.ringHere == null -> "Silicon Ring’s app isn’t signed in here"
-                here -> "Answer calls here"
-                ringApp -> "Silicon Ring’s app rings instead"
-                else -> "Off"
-            },
+            "Calls ring in Beetle", icon = Ph.PhoneIncoming, divider = false, detail = ringsWords(here),
             trailing = { Switched("Calls ring in Beetle", here) { Beetle.prefs.ringHere = it; here = it } },
         )
     }

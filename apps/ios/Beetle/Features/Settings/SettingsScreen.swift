@@ -72,7 +72,7 @@ struct SettingsScreen: View {
     private func detail(_ p: SettingsPart) -> String? {
         switch p {
         case .notifications: return notifies.map { $0 ? "On" : "Off" }
-        case .calls: return Beetle.calls.ringsHere ? "Ring here" : "Ring somewhere else"
+        case .calls: return Beetle.calls.ringsHere ? "Ring here" : "Don’t ring here"
         case .home: return repo.me?.member == true ? HomeWords.short(repo.home) : "You are a guest here"
         case .silicons:
             let mine = repo.silicons.filter { $0.role != "guest" && $0.stage == "deployed" }

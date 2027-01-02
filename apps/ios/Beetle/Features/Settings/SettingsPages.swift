@@ -135,11 +135,10 @@ private struct CallsPart: View {
     var body: some View {
         SectionLabel("Ringing")
         Card {
-            ListRow("Calls ring in Beetle", detail: rings ? "Answer calls here" : Calls.ringInstalled ? "The Silicon Ring app rings for you" : "Off", icon: Ph.phoneIncoming, divider: false, trailing: {
+            ListRow("Calls ring in Beetle", detail: WhoRings.words(rings), icon: Ph.phoneIncoming, divider: false, trailing: {
                 Toggler("Calls ring in Beetle", on: Binding(get: { rings }, set: { on in
                     rings = on
-                    // As it would be anyway: left to follow Silicon Ring's app.
-                    Beetle.prefs.ringHere = on == Beetle.calls.ringsHereAnyway ? nil : on
+                    Beetle.prefs.ringHere = on
                     Feel.tick()
                     // Whether this phone takes calls is part of what Beetle knows of it.
                     Beetle.calls.publishToken()

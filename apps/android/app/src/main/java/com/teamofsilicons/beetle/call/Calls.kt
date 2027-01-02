@@ -103,7 +103,6 @@ class Calls(private val app: Application, private val api: Api, private val scop
     val camera = CallCamera(app, scope, media) { val g = gen; scope.launch { if (alive(g)) look(g) } }
     private val tones = Tones()
     private val ringer = Ringer(app)
-    val rings = Rings(app, api, Beetle.prefs, Beetle.store, scope)
     private val phone = SystemPhone(app, scope, Heard())
     /** What Android calls the call on now. */
     private var phoneId = ""
@@ -182,8 +181,8 @@ class Calls(private val app: Application, private val api: Api, private val scop
         scope.launch { camera.sight.collect { if (it.any || it.sharing) loud() } }
     }
 
-    /** Whether calls coming in ring in Beetle: not when Silicon Ring's own app rings here, unless the carbon says so. */
-    val ringsHere: Boolean get() = rings.here
+    /** Whether calls coming in ring in Beetle on this phone: they do, unless the carbon turned that off here. */
+    val ringsHere: Boolean get() = ringsHere(Beetle.prefs.ringHere)
 
     private val asks get() = CallAsks(Beetle.prefs.callClient, phoneName, notice)
 
@@ -252,15 +251,13 @@ class Calls(private val app: Application, private val api: Api, private val scop
         _ringing.update { list -> list.filterNot { it.ringid == r.ringid } + r }
         if (known != null) {
             // It became a video call while it rang (or rings someone more): the screen follows by itself, a notification is told.
-            if (rings.here && known.copy(expiresInMs = null) != r.copy(expiresInMs = null)) Beetle.notifier.incomingCallChanged(r)
+            if (ringsHere && known.copy(expiresInMs = null) != r.copy(expiresInMs = null)) Beetle.notifier.incomingCallChanged(r)
             return
         }
         // Ring stops a ring after a minute and says so; it goes by itself too, in case that word is lost.
         val left = r.expiresInMs?.takeIf { it > 0 }?.coerceAtMost(120_000) ?: 60_000
         scope.launch { delay(left + 3_000); gone(r.ringid) }
-        if (rings.here) { ring(r); return }
-        // Ring's app should ring for this one. It may have been signed out since Beetle last asked: then nobody would.
-        if (Beetle.prefs.ringHere == null) scope.launch { if (rings.ask() && _ringing.value.any { it.ringid == r.ringid }) ring(r) }
+        if (ringsHere) ring(r)
     }
 
     private fun ring(r: Ringing) {
@@ -275,7 +272,7 @@ class Calls(private val app: Application, private val api: Api, private val scop
 
     /** The ringing screen was left: what still rings goes on in notifications, where it can be answered or declined. */
     fun leftRinging() {
-        if (busy || !rings.here) return
+        if (busy || !ringsHere) return
         ringer.stop()
         _ringing.value.forEach { Beetle.notifier.incomingCallLeft(it) }
     }
@@ -392,7 +389,7 @@ class Calls(private val app: Application, private val api: Api, private val scop
         val g = gen
         scope.launch {
             val got = try { api.get("/api/calls/devices").decode<CallDevices>().devices } catch (_: ApiError) { return@launch }   // as it was: asked again in a while
-            if (alive(g)) _places.value = placesOf(got, Rings.ringAppSince(app) != null)
+            if (alive(g)) _places.value = placesOf(got, ringAppHere(app))
         }
     }
 

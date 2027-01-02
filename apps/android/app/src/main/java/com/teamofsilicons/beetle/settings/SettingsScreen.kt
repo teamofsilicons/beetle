@@ -128,7 +128,7 @@ private fun Sections(nav: Nav, beside: Boolean, open: (SettingsPart) -> Unit) {
     /** A few words only where they tell something that changes. */
     fun detail(p: SettingsPart): String? = when (p) {
         SettingsPart.Notifications -> if (notifies) "On" else "Off"
-        SettingsPart.Calls -> if (Beetle.calls.ringsHere) "Ring here" else "Ring somewhere else"
+        SettingsPart.Calls -> if (Beetle.calls.ringsHere) "Ring here" else "Don’t ring here"
         SettingsPart.Home -> if (me?.member == true) HomeWords.short(home) else "You are a guest here"
         SettingsPart.Silicons -> {
             val mine = silicons.filter { it.role != "guest" && it.stage == "deployed" }
