@@ -882,6 +882,20 @@ How each could begin. These are for the tone: what they promise has to match the
 > **/child-safety** — Nothing in Beetle may harm a child. This page says what we don’t allow, how to report it, and what we
 > do then. If a child is in danger right now, call the police first.
 
+**One device, listed once.** Somebody who installs Beetle again would have the same computer in their list twice, so the app
+sends a mark by which it is known again. **Wonder:** *Are they following my computer? Is that still there when I delete the
+app?*
+
+| Place | Words |
+| --- | --- |
+| `/privacy`, "Where you are signed in", what | … when it was last here, the address its notifications go to, and a mark, so that it isn’t listed twice. [More](#cookies) |
+| The same row, how long | Until you sign out there, and for a phone at the latest 60 days after it was last here |
+| `/privacy`, the end of "Do you use cookies?" | So that a computer, iPhone or iPad isn’t listed twice when you install Beetle again, the app sends us a mark. It’s made from your account and numbers that never leave the device, and we can’t work them out from it. On Windows they’re the system’s own. On Apple devices it’s a random one of ours, which stays there when you remove the app. With the mark we replace the old entry and end its sign-in, and we use it for nothing else. |
+| The copy of one’s data, "Not in here" | What only works inside Beetle: the keys of your sign-ins, the addresses your devices get notifications at, and the mark that keeps a device from being listed twice. |
+
+- "End its sign-in" has to be there: without it "for nothing else" isn’t true.
+- "At the latest 60 days" counts on the entry being deleted then, and not only left out of the list.
+
 On `/child-safety` no warmth, no wit and no promises about ourselves. Facts, numbers to call, and who answers.
 
 ## 11. What I’d change in the thing itself
