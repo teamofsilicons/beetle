@@ -86,8 +86,11 @@ export function saveSpec(s, { create = false } = {}) {
   if (!create && !fs.existsSync(recordOf(s.handle))) return false;
   fs.mkdirSync(recordOf(s.handle), { recursive: true, mode: 0o700 });
   writeJson(fileIn(s.handle, 'spec.json'), s);
+  for (const fn of saved) fn(s);
   return true;
 }
+const saved = new Set();
+export const onSpec = (fn) => saved.add(fn);                       // fn(spec) each time one was written
 
 export const key = (handle) => readJson(fileIn(handle, 'credentials.json'), null)?.stk || null;
 export const saveKey = (handle, stk) => writeJson(fileIn(handle, 'credentials.json'), { stk, saved_at: now() });
