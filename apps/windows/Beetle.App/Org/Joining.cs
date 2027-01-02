@@ -53,7 +53,7 @@ public sealed class JoinPage(string at, string? link, string? invite) : BeginPag
                 Page($"You’re in {Name} already", Face(_m.Org!), Begin.Big($"Open {Name}", Kind.Primary, () => { if (_m.Here is { } h) { if (h == Here.Hub) On.Close(); else Here.Accounts.Use(h); } else if (_m.Account is { } a) SigningIn.As(a, _m.Org!, $"Open {Name}"); }).Id("join-open"));
                 break;
             case JoinOrg.At.Asked:
-                Page("You asked to join", Col(20, Face(_m.Org!), OrgParts.Lead($"We’ve asked {Name}’s admins. You’ll hear here and by email.")), Begin.Big("OK", Kind.Primary, On.Close),
+                Page("You asked to join", Col(20, Face(_m.Org!), OrgParts.Lead($"We’ve asked {Name}’s admins. {OrgWords.GuestWaits}")), Begin.Big("OK", Kind.Primary, On.Close),
                     Begin.Big("Take it back", Kind.Quiet).Does(async () => { await _m.No(); Say.Line("Taken back."); On.Close(); }).Id("join-back"));
                 break;
             case JoinOrg.At.No: Page(OrgWords.NotLetIn(Name), OrgParts.Lead(OrgWords.NotLetInText), Begin.Big("OK", Kind.Primary).Does(async () => { await _m.No(); On.Close(); }).Id("join-no")); break;
