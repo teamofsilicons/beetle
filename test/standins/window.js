@@ -98,7 +98,9 @@ export async function openWindow(url, { width = 1100, height = 760, dark = false
       const v = await runAt(at, fn, args).catch(() => null);
       if (v) return v;
     }
-    throw new Error(`Waited too long for ${fn}${said.length ? `\nThe page said: ${said.slice(-3).join('\n')}` : ''}`);
+    // What was there instead says more than that it took too long.
+    const there = await runAt(null, () => [location.hash, ...[...document.querySelectorAll('.modal, .toast, .begin h1, .hub-body')].map((n) => `${n.className}: ${n.innerText.replace(/\s+/g, ' ').slice(0, 200)}`)].join('\n'), []).catch(() => '');
+    throw new Error(`Waited too long for ${fn}\nOn the page: ${there}${said.length ? `\nThe page said: ${said.slice(-3).join('\n')}` : ''}`);
   }
   const mouse = (type, x, y, more = {}) => say('Input.dispatchMouseEvent', { type, x, y, ...more });
   const win = {
