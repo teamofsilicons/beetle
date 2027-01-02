@@ -76,11 +76,17 @@ test('a request refused because of a blocked app makes the page look at its acco
       let n = 0;
       window.addEventListener('beetle:signed-out', (e) => { n += 1; e.stopImmediatePropagation(); }, true);
       const real = window.fetch;
-      window.fetch = () => Promise.resolve(new Response(JSON.stringify({ error: { code: 'organization_blocks_app', message: 'Not allowed.' } }), { status: 403 }));
+      const refused = () => Promise.resolve(new Response(JSON.stringify({ error: { code: 'organization_blocks_app', message: 'Not allowed.' } }), { status: 403 }));
       const { api } = await import('/ui.js');
       const out = [];
-      for (const [path, how] of [['/api/silicons', {}], ['/api/me', {}], ['/api/silicons', { as: 'c:dev' }]]) { n = 0; await api(path, how).catch(() => {}); out.push(n); }
-      window.fetch = real;
+      for (const [path, how] of [['/api/silicons', {}], ['/api/me', {}], ['/api/silicons', { as: 'c:dev' }]]) {
+        n = 0;
+        window.fetch = refused;
+        const asked = api(path, how);                        // it has called fetch by now: what the page asks by itself goes to Beetle
+        window.fetch = real;
+        await asked.catch(() => {});
+        out.push(n);
+      }
       return out;
     });
     assert.deepEqual(heard, [1, 0, 0], 'not for /api/me, which says it itself, nor for another account');
