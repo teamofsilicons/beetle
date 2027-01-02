@@ -26,6 +26,7 @@ const at = (iso, how) => new Date(`${iso}T12:00:00`).toLocaleDateString([], how)
 
 // One column for each day, or for each week when there are many. What one of them stands for is said in the line above it:
 // under the pointer or a finger, and with the arrow keys. The same line says the whole when none is pointed at.
+let stood = '';                                            // where the arrow keys were: a page that draws itself again goes on from there
 export function dayChart(byDay) {
   const week = byDay.length > 45;
   const parts = [];
@@ -38,7 +39,7 @@ export function dayChart(byDay) {
   const says = (c) => [plural(c.sent, 'message'), calls(c)].filter(Boolean).join(', ');
   const big = h('b', {});
   const about = h('span', {});
-  const bars = h('div', { class: 'day-bars', role: 'slider', tabindex: '0', 'aria-label': week ? 'Messages by week' : 'Messages by day', 'aria-valuemin': '1', 'aria-valuemax': String(cols.length) }, cols.map((c) => h('i', {}, c.sent ? h('i', { style: `height:${Math.max(2, (c.sent / top) * 100)}%` }) : null)));
+  const bars = h('div', { class: 'day-bars', role: 'slider', tabindex: '0', 'data-key': 'days', 'aria-label': week ? 'Messages by week' : 'Messages by day', 'aria-valuemin': '1', 'aria-valuemax': String(cols.length) }, cols.map((c) => h('i', {}, c.sent ? h('i', { style: `height:${Math.max(2, (c.sent / top) * 100)}%` }) : null)));
   let lit = -1;
   const light = (i) => {
     bars.children[lit]?.classList.remove('lit');
@@ -60,8 +61,9 @@ export function dayChart(byDay) {
     if (to === undefined) return;
     e.preventDefault();
     light(Math.max(0, Math.min(cols.length - 1, to)));
+    stood = cols[lit].from;
   });
-  bars.addEventListener('focus', () => { if (lit < 0) light(cols.length - 1); });
+  bars.addEventListener('focus', () => { if (lit < 0) { const i = cols.findIndex((c) => c.from === stood); light(i < 0 ? cols.length - 1 : i); } });
   bars.addEventListener('blur', () => light(-1));
   light(-1);
   const mid = cols[Math.floor((cols.length - 1) / 2)];

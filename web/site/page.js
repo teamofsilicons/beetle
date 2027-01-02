@@ -1,5 +1,9 @@
-// What every page of the site does: copy buttons, words that ink in as they are read, and the menu.
-import { calm } from './scenes.js';
+// What every page of the site does: its silicons' faces, copy buttons and the menu.
+import { siliconLook } from '/avatar.js';
+import { seedOf } from './first.js';
+
+// <img data-silicon="kiln"> is the creature that name always has.
+for (const face of document.querySelectorAll('[data-silicon]')) face.src = siliconLook(seedOf(face.dataset.silicon)).src;
 
 for (const button of document.querySelectorAll('[data-copy]')) {
   button.hidden = false;
@@ -10,34 +14,6 @@ for (const button of document.querySelectorAll('[data-copy]')) {
     button.textContent = 'Copied';
     setTimeout(() => { button.textContent = was; }, 1600);
   });
-}
-
-// A manifesto is printed as it is reached: each word turns from grey to ink as it passes the middle of the screen.
-const said = calm() ? null : document.querySelector('[data-ink]');
-if (said) {
-  for (const p of said.querySelectorAll('p')) {
-    for (const node of [...p.childNodes]) {
-      if (node.nodeType !== 3) { node.classList?.add('w'); continue; }
-      node.replaceWith(...node.data.split(/(\s+)/).filter(Boolean).map((t) => {
-        if (/^\s+$/.test(t)) return t;
-        const w = document.createElement('span');
-        w.className = 'w';
-        w.textContent = t;
-        return w;
-      }));
-    }
-  }
-  const words = [...said.querySelectorAll('.w')];
-  said.classList.add('ink-in');
-  const read = () => {
-    const box = said.getBoundingClientRect();
-    const line = innerHeight * .78;
-    const far = Math.max(0, Math.min(1, (line - box.top) / (box.height * .8 + innerHeight * .2)));
-    words.forEach((w, i) => w.classList.toggle('on', i < far * (words.length + 1)));
-  };
-  addEventListener('scroll', read, { passive: true });
-  addEventListener('resize', read);
-  read();
 }
 
 // The top steps aside while someone reads on, and is back as soon as they look for it.

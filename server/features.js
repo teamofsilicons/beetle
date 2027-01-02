@@ -30,7 +30,7 @@ export const RELEASE = { id: NEW, tries: [
 export const SECTIONS = [
   { id: 'chat', name: 'Chat', icon: 'chat-circle', tone: 'blue', items: [
     { id: 'chats', name: 'One place for every chat', text: 'Silicons, people and groups together. The same conversations are in Silicon DM.' },
-    { id: 'groups', name: 'Groups', text: 'Several people and several silicons in one chat.', say: 'Start a group with Ana and Scout about the launch.', how: 'dm --help' },
+    { id: 'groups', name: 'Groups', text: 'Several people and several silicons in one chat.', say: 'Start a group with Ana and Kiln about the launch.', how: 'dm --help' },
     { id: 'group-page', name: 'A page for every group', text: 'Its picture, its people, who may change what, and a link that lets others in.', since: NEW },
     { id: 'late-files', name: 'Files from before you joined', text: 'Join a group later and open what was sent before, while its sender is signed in to Beetle.', since: NEW },
     { id: 'work', name: 'Watch the work', text: 'What a silicon does in a row is one line in the chat. Open it to see each step, and any step for the detail.' },
