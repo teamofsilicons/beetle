@@ -14,6 +14,7 @@
 //                          bluetooth: [ paired devices' names ], battery, charging, inside, location, push, sid,
 //                          spots: [ { id, size, pin, slot } ], shows: { <spot>: <handle>/<id> }, placed,
 //                          machine: which machine it is on, as its app says it (64 hex digits; nobody is ever told it),
+//                          gone_at: when Google or Apple said that the app is no longer on it,
 //                          seen_at, added_at, access: { <handle>: { <part>: yes | no | ask } } } },
 //       contacts: { <handle>: { uuid, owner } }   other silicons using or asking about their devices
 //       access:  { modes: { <what>: all | list | off }, silicons: { <handle>: { <what>: yes | no } } },
@@ -172,9 +173,9 @@ function change(carbon, fn) {
 }
 
 const live = (d) => Date.now() - (Date.parse(d.seen_at) || 0) < SEEN;
-// Those that are there: one whose sign-in ended isn't shown or asked for anything. A phone's is kept all the same: when it
-// signs in again, what was chosen for it is there.
-const devicesOf = (r) => Object.entries(r.devices).filter(([, d]) => live(d) && auth.stands(d.sid));
+// Those that are there: one whose sign-in ended, or whose app was deleted, isn't shown or asked for anything. A phone's is kept all
+// the same: when it is back, what was chosen for it is there.
+const devicesOf = (r) => Object.entries(r.devices).filter(([, d]) => live(d) && !d.gone_at && auth.stands(d.sid));
 
 // Apple's phones and tablets differ from Android's in what they let an app do, and have a thing
 // or two of their own: what a silicon is told says which it is talking to.
@@ -874,6 +875,7 @@ export function register(session, deviceId, body, beside = []) {
     const bluetooth = d.can.bluetooth ? d.bluetooth ?? was.bluetooth ?? [] : [];
     const since = was.added_at;
     r.devices[deviceId] = { ...was, ...d, ...(machine ? { machine } : {}), inside: d.inside ?? was.inside ?? [], bluetooth, sid: session.sid, ...(session.install ? { install: session.install } : {}), seen_at: now() };
+    delete r.devices[deviceId].gone_at;
     earlier = takePlace(r, deviceId, since, session);
     for (const cap of Object.keys(SETTING)) {
       if (SETTING[cap](was.can || {}) || !SETTING[cap](d.can)) continue;
@@ -2806,7 +2808,15 @@ async function pushAll(carbon, data, { ended = false, ...opts } = {}, target) {
     const { gone, failed } = await push.deliver(d, { ...what, for: carbon }, opts);
     if (failed) missed.push(deviceId);
     if (!gone.length) return;
-    change(carbon, (x) => { for (const t of gone) if (x.devices[deviceId]?.[t] === d[t]) x.devices[deviceId][t] = null; });
+    const left = change(carbon, (x) => {
+      const its = x.devices[deviceId];
+      // Its app was deleted, unless the phone was here while this was on its way.
+      const hides = gone.includes('push') && !isComputer(d) && !!its && its.push === d.push && its.seen_at === d.seen_at;
+      for (const t of gone) if (its?.[t] === d[t]) its[t] = null;
+      if (hides) its.gone_at = now();
+      return hides;
+    });
+    if (left) { keepFor(carbon); accessChanged(carbon); feed.tell(carbon, { type: 'app' }); }
     feed.installs(carbon);                 // not to be woken any more: Ring isn't told it is there
   }));
   return missed;
@@ -3137,6 +3147,21 @@ export async function fireTimeRules(at = Date.now()) {
   return fired;
 }
 
+// A phone whose app was said to be deleted asks something after all: it is there again, as it was. One that says which it is, is
+// that one; else it is known by its sign-in, where that is only one's (an iPhone's may outlive the app and be a new install's too).
+function isBack(session, named) {
+  const carbon = session?.account?.id;
+  const all = carbon ? Object.entries(peek(carbon).devices) : [];
+  if (!all.some(([, d]) => d.gone_at)) return;
+  const its = named ? all.filter(([key]) => key === named) : all.filter(([, d]) => d.sid === session.sid);
+  if (its.length !== 1 || !its[0][1].gone_at || its[0][1].sid !== session.sid) return;
+  change(carbon, (r) => { const d = r.devices[its[0][0]]; delete d.gone_at; d.seen_at = now(); });
+  keepFor(carbon);
+  feed.installs(carbon);
+  feed.tell(carbon, { type: 'app' });
+}
+const namedIn = ({ params, query, body }) => [params?.device && decoded(params.device), query?.device, body?.from, body?.device].find((x) => typeof x === 'string' && DEVICE.test(x));
+
 // Once Beetle is up: every carbon with a phone it can push to.
 export function boot() {
   startedAt = Date.now();
@@ -3152,8 +3177,9 @@ export function boot() {
 
 // ---------- routes ----------
 
-export function routes(on, iface) {
+export function routes(plain, iface) {
   // The app, as the carbon.
+  const on = (method, route, fn, ...more) => plain(method, route, (x) => { isBack(x.session, namedIn(x)); return fn(x); }, ...more);
   on('GET', '/api/phone', ({ session, query }) => stateFor(session.account.id, session, typeof query.device === 'string' ? query.device : null));
   on('PUT', '/api/phone/attention', ({ session, body }) => setAttention(session, body));
   on('PUT', '/api/phone/devices/:device/spots', ({ session, params, body }) => setSpots(session, decoded(params.device), body));

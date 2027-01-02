@@ -22,6 +22,7 @@ Object.assign(process.env, { BEETLE_DATA: dir, BEETLE_DEV: '0', BEETLE_OPEN: '1'
 const auth = await import('../server/auth.js');
 const phone = await import('../server/phone.js');
 const feed = await import('../server/feed.js');
+const push = await import('../server/push.js');
 const records = await import('../server/records.js');
 const spec = { handle: 'scout', id: 'si:scout', uuid: '00000000-0000-4000-8000-00000000005c', displayName: 'Scout', owner: MAX.id, stage: 'deployed' };
 records.saveSpec(spec, { create: true });
@@ -139,6 +140,46 @@ test('a sign-in that ends takes its computers along; a phone is hidden, and is a
   put(17, 'phone-ended', iphone);
   assert.equal(phone.stateFor(MAX.id).devices.find((d) => d.platform === 'ios').access.scout.location, 'yes');
   clean();
+});
+test('a phone whose app was deleted is hidden, and is there again with its choices as soon as it asks anything', async () => {
+  const routes = [];
+  phone.routes((method, route, fn) => routes.push({ method, route, fn }), () => {});
+  const ask = (n, method, route, x = {}) => routes.find((r) => r.method === method && r.route === route).fn({ session: as(n), params: {}, query: {}, body: {}, ...x });
+  const pixel = { platform: 'android', name: 'Pixel', push: 'token-of-the-pixel-aaaaaaaaaaaa', can: { notify: true } };
+  let answer = 'gone';
+  let during = () => {};
+  push.standInFor(() => { during(); return answer; });
+  const ring = async () => { phone.onFeed(MAX.id, {}, { type: 'call.gone', ringid: 'r1' }); await new Promise((r) => { setTimeout(r, 30); }); };
+  const fresh = async () => { put(19, 'phone-pixel', pixel); edit((r) => { Object.assign(r.devices['phone-pixel'], { seen_at: ago(1), access: { scout: { location: 'yes' } } }); }); };
+  try {
+    for (const back of [() => ask(19, 'GET', '/api/phone'), () => ask(19, 'GET', '/api/phone/inbox', { query: { device: 'phone-pixel' } }), () => put(19, 'phone-pixel', pixel)]) {
+      await fresh();
+      await ring();
+      assert.deepEqual([shown(), ids()], [0, ['phone-pixel']]);
+      ask(20, 'GET', '/api/phone');
+      assert.equal(shown(), 0, 'another device of theirs says nothing of it');
+      await back();
+      assert.deepEqual(phone.stateFor(MAX.id).devices.map((d) => d.access.scout.location), ['yes']);
+    }
+    // A new install with the same sign-in isn't the old one.
+    await ring();
+    put(19, 'phone-pixel-2', { ...pixel, push: 'token-of-another-bbbbbbbbbbbbbb' });
+    ask(19, 'GET', '/api/phone', { query: { device: 'phone-pixel-2' } });
+    ask(19, 'GET', '/api/phone');
+    assert.deepEqual(phone.stateFor(MAX.id, as(19), 'phone-pixel-2').devices.length, 1);
+    clean();
+    // It was here while the answer was on its way.
+    await fresh();
+    during = () => put(19, 'phone-pixel', pixel);
+    await ring();
+    assert.equal(shown(), 1);
+    clean();
+    during = () => {};
+    answer = 'failed';
+    await fresh();
+    await ring();
+    assert.equal(shown(), 1);
+  } finally { push.standInFor(null); clean(); }
 });
 test('the machine is in no answer', async () => {
   const said = [put(18, 'mac-secret-1', { ...mac, machine: M1 }), phone.stateFor(MAX.id, as(18)), phone.status(spec, MAX.id, 'http://beetle.test'), phone.appsOf(MAX.id)];
