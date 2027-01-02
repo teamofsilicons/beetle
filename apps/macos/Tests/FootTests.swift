@@ -88,4 +88,23 @@ final class FootTests: XCTestCase {
             try keep(v, "card-\(dark ? "dark" : "light")")
         }
     }
+
+    /// A limit that is used up keeps a ring: a light tint of its colour, and not the grey that can't be told from the list behind it.
+    func testAnEmptyRingIsStillSeen() throws {
+        for dark in [false, true] {
+            let all = [account("a", "claude-code", "Claude Max", [1, 1]), account("b", "codex", "ChatGPT Pro", [0.57, 1]), account("c", "codex", "ChatGPT Pro", [0.14])]
+            let v = NSHostingView(rootView: HStack(spacing: 8) { ForEach(all) { UsageRings($0, size: 60) } }.padding(12).background(Ui.canvas))
+            v.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+            v.frame.size = v.fittingSize
+            v.layoutSubtreeIfNeeded()
+            let pic = try XCTUnwrap(v.bitmapImageRepForCachingDisplay(in: v.bounds))
+            v.cacheDisplay(in: v.bounds, to: pic)
+            let scale = CGFloat(pic.pixelsWide) / v.bounds.width
+            func at(_ x: CGFloat, _ y: CGFloat) throws -> NSColor { try XCTUnwrap(pic.colorAt(x: Int(x * scale), y: Int(y * scale))?.usingColorSpace(.sRGB)) }
+            // The outer ring of the first at its left edge, where nothing is left, against what is behind it.
+            let ring = try at(12 + 30 - 26.6, 12 + 30), ground = try at(4, 4)
+            XCTAssertGreaterThan(abs(ring.greenComponent - ground.greenComponent) + abs(ring.blueComponent - ground.blueComponent), 0.1, dark ? "dark" : "light")
+            try keep(v, "rings-empty-\(dark ? "dark" : "light")")
+        }
+    }
 }

@@ -9,6 +9,8 @@
 //           measure.time('start', ms)                or: const done = measure.clock('open_chat'); … done();
 //           measure.notification('message', 'opened')                  measure.call({ call: 'audio', ms, quality, ended })
 //           measure.step('connect')                  a step of setting up is on screen
+//           measure.leave()                          right before another account takes the page over, while requests still name
+//                                                    the one before. Then measure.read(), and say the screen that is open again
 //   site:   measure.site()                           the card in a corner, the page that is open, and "Privacy choices" at the
 //                                                    end of the page's <footer>, which opens the card again
 //
@@ -32,7 +34,8 @@ let build = '';                             // the Beetle this page began with
 let screen_ = null;
 let step_ = null;
 let clock_ = 0;
-const session = crypto.randomUUID?.();
+let turn_ = 0;                              // goes up as another account takes the page over
+let session = crypto.randomUUID?.();
 const broken = new Set();
 
 // ---------- what this device is like ----------
@@ -60,9 +63,16 @@ function about() {
 
 // Not api() of ui.js: a page that can't count says nothing about it, and nobody is signed out or held up by it.
 let asked = 0;
-// Somebody who may be asked later: no card and no yes yet, and nothing that settles it.
-const waits = () => !onSite && state && !state.settled && !state.card && !state.on;
-async function ask(method, body, { quietly = true } = {}) {
+// Somebody who may be asked later: no card and no yes yet, and nothing that settles it. Or the server could not be asked.
+const waits = () => !onSite && (!state || (!state.settled && !state.card && !state.on));
+// What was asked for before another account took the page over is not answered any more, as in api() of ui.js: neither how
+// it stands for the one before, nor what could not be sent, may end up with the next.
+const never = new Promise(() => {});
+async function ask(...what) {
+  const mine = turn_;
+  try { const a = await answerTo(...what); return mine === turn_ ? a : never; } catch (e) { if (mine !== turn_) return never; throw e; }
+}
+async function answerTo(method, body, { quietly = true } = {}) {
   asked = Date.now();
   const res = await fetch(method === 'GET' || method === 'DELETE' ? `/api/measure?zone=${encodeURIComponent(zone || '')}` : '/api/measure', { method, keepalive: method === 'POST', headers: body ? { 'Content-Type': 'application/json' } : {}, body: body && JSON.stringify(body) });
   build ||= res.headers.get('x-beetle-build') || '';
@@ -194,10 +204,25 @@ export const control = (name) => tell({ control: name });
 export const feature = (name, { result = 'done', ms, size, code } = {}) => tell({ feature: name, result, ms, size, code });
 export const setting = (name, value) => tell({ setting: name, value });
 export const time = (name, ms) => tell({ time: name, ms: Math.round(ms) });
-export const clock = (name) => { const at = performance.now(); return () => time(name, performance.now() - at); };
+export const clock = (name) => { const at = performance.now(); const mine = turn_; return () => { if (mine === turn_) time(name, performance.now() - at); }; };
 export const notification = (name, was) => tell({ notification: name, was });
 export const call = (record) => tell(record);
 export function step(name) { if (name !== step_) { step_ = name; tell({ step: name }); } }
+
+// Another account takes the page over: what was collected goes out for the one before, and nothing of it stays. The places
+// that broke are the page's own, and are still told once.
+export function leave() {
+  send();
+  turn_ += 1;
+  state = screen_ = step_ = null;
+  early = [];
+  did = [];
+  front = clock_ = seen = asked = 0;
+  telling = open = false;
+  session = crypto.randomUUID?.();
+  say('');
+  draw();
+}
 
 // For Settings → Privacy. What can't be done throws, with words to show.
 export const now = () => state;
