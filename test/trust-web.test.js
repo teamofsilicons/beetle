@@ -93,7 +93,20 @@ test('a silicon that isn’t one’s own has the mark; reported, blocked and let
     await win.inFrame('#app', () => document.querySelector('.bt-more').click());
     await win.until(() => { const b = [...document.querySelectorAll('.bt-menu button')].find((n) => n.textContent.includes('About Nova')); b?.click(); return !!b; }, inChat);
     await press(win, 'Report', '.person');
-    await win.until(() => { const b = document.querySelector('[data-kind="scam"]'); b?.click(); return !!b; });
+    // "Something else" has a line of its own, and is sent only with words.
+    const kind = (id) => win.until((k) => { const b = document.querySelector(`[data-kind="${k}"]`); b?.click(); return !!b; }, id);
+    const sends = () => win.run(() => ![...document.querySelectorAll('.report button')].find((n) => n.textContent.trim() === 'Send').disabled);
+    await kind('other');
+    await shows(win, '.report .field-label', 'Tell us what’s wrong.');
+    assert.equal(await sends(), false);
+    await type(win, '[data-ask="words"]', 'It writes in my name.');
+    assert.equal(await sends(), true);
+    await press(win, 'Cancel', '.report');
+    await win.until(() => !document.querySelector('.report'));
+    await win.inFrame('#app', () => document.querySelector('.bt-more').click());
+    await win.until(() => { const b = [...document.querySelectorAll('.bt-menu button')].find((n) => n.textContent.includes('About Nova')); b?.click(); return !!b; }, inChat);
+    await press(win, 'Report', '.person');
+    await kind('scam');
     await shows(win, '.report-sent', 'Nova (si:nova)');
     await press(win, 'Send', '.report');
     await shows(win, '.modal', 'Thank you for telling us');
@@ -109,6 +122,15 @@ test('a silicon that isn’t one’s own has the mark; reported, blocked and let
     await shows(win, '[data-report]', 'Scam or spam: Nova');
     assert.deepEqual([...own.said, ...win.said], []);
   } finally { await own.close(); await win.close(); }
+});
+
+test('in an organization everybody but its maker sees the mark on a silicon, its owners too', T, async () => {
+  const inChat = { frame: '#app' };
+  const wins = await Promise.all(['c:ana.acme', 'c:dev.acme', 'c:bochen.acme'].map((who) => open(who, '/#/s/atlas.acme')));
+  try {
+    const seen = await Promise.all(wins.map(async (win) => { await win.until(() => document.querySelector('.bt-who')?.innerText.includes('Atlas'), inChat); return win.inFrame('#app', () => !!document.querySelector('.bt-who .bt-ai')); }));
+    assert.deepEqual(seen, [false, true, true]);
+  } finally { await Promise.all(wins.map((win) => win.close())); }
 });
 
 test('deleting the account takes one’s id, and can be taken back', T, async () => {
