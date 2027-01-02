@@ -107,7 +107,7 @@ waits to be sent and the last lists on the phone, in the app's own storage. Ever
   notification has Allow only on Android 12 and later (it asks for the unlock) and when all of the command shows
   there (`shownWhole`); else a tap opens it in Beetle.
 - `open/`: links and files shown inside Beetle, and which apps this sign-in has (`Apps.kt`).
-- `ui/`: screens; `ui/chat/`: the chat, composer ("@", "/" and ":smile"; everything on its row has one height and one corner), bubbles, links and mentions.
+- `ui/`: screens; `ui/chat/`: the chat, composer ("@", "/" and ":smile"; emoji are found by what they mean with the web's `vendor/emoji/emoji.find`; everything on its row has one height and one corner), bubbles, links and mentions.
   A long press on a message opens what the web chat's "More" offers (`MessageActs.kt` holds the rules, `MessageSheets.kt`
   the sheets): Reply, Copy, Forward, Edit, Select (several at once), Info, Inspect, Delete. Forward, Edit and Delete
   are Silicon DM's, so only for a message it holds, on a sign-in that carries it (`/api/chat/features`).

@@ -62,8 +62,9 @@ what the page says of itself.
 - **One height, one corner.** The buttons, one line of words and the row of a voice note are 38 tall with a corner of 14 (`Composer.Tall_`, `Corner`); the
   card's corner is that and the distance around them. Corners are Windows' own rounded ones, as everywhere in this app.
 - **A line is 22 tall**, whatever is in it: an emoji or another script comes from a taller font. `ComposerTests` measures it.
-- **The smiley** opens one picker with Emoji, GIFs and Stickers, as far as Beetle has them and the silicon's page shows them, where it was left. The plus, "/gif" and "/sticker" open it at theirs.
-- **":smile"** lists what fits (`Beetle.Core/Emojis.cs`), ":smile:" becomes it at once, and Undo brings the name back.
+- **The smiley** opens one picker with Emoji, GIFs and Stickers, as far as Beetle has them and the silicon's page shows them, where it was left. The plus (`Talk/AddMenu.cs`), "/gif" and "/sticker" open it at theirs.
+- **":smile"** shows one row of emoji over the box (`Talk/EmojiStrip.cs`), by name first and then by what they mean (`Beetle.Core/EmojiFinder.cs` reads `web/vendor/emoji/emoji.find`, as every app does), ":smile:" becomes it at once, and Undo brings the name back.
+- **Stickers of one's own** (`Talk/StickerSheet.cs`, `Beetle.Core/StickerArt.cs`): a picture, moved and sized in its square, a plain background taken out, its emoji and its pack. A sticker in a chat opens its pack.
 - The walk uses all of it with a real mouse and real keys (`Look.Writing`). GIFs, stickers and Briefcase are stand-ins there (`packaging/devserver/windows.cjs`).
 
 ## Calls

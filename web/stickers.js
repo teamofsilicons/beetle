@@ -13,7 +13,7 @@ const USUAL = ['😀', '😂', '😍', '👍', '❤️', '🎉', '😢', '😡',
 // Takes a plain background out of `px` ({ data, width, height }, as a canvas gives them): what runs in
 // from the edges in the edges' own colour becomes clear, and the line around what is left soft.
 // Answers false, and changes nothing, when the edges are not of one colour or clear already.
-// The Windows and Android apps do the same (PlainBackground.cs, PlainBackground.kt); Apple's can
+// The Windows and Android apps do the same (StickerArt.cs, StickerCut.kt); Apple's can
 // tell what the picture is of by themselves.
 export function clearBackground({ data, width: w, height: h }) {
   const edge = [];

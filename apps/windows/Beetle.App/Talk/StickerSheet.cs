@@ -12,12 +12,13 @@ public static class StickerSheet
     {
         var mine = into is null ? (await Here.Repo.Stickers()).Where(p => p.Mine).ToList() : [];
         ISheet sheet = null!;
+        FrameworkElement tools = null!;
         var stage = new StickerStage();
         var (emoji, once) = ("", Guid.NewGuid().ToString());
 
         var why = Tiny("");
         var clear = Toggle(false, on => stage.Clear = on, "Take out the background");
-        var tools = Col(12,
+        tools = Col(12,
             Row(4, IconBtn("minus", "Smaller", () => stage.ZoomBy(1 / 1.2), 30, Skin.Second), IconBtn("plus", "Larger", () => stage.ZoomBy(1.2), 30, Skin.Second), new Border().Grow(), Btn("Another picture", Kind.Quiet, null, Choose)),
             Row(10, Col(1, Text("Take out the background", 14, null, FontWeights.Medium), why).Grow(), clear)).Show(false);
         void Choose()
