@@ -50,6 +50,8 @@ private struct ChatPage: View {
     @State private var drawing = false
     @State private var keyboard: CGFloat = 0
     @State private var barHeight: CGFloat = 56
+    /// Hardly any room over the keyboard (a phone on its side): what is being written has all of it.
+    @State private var low = false
     @State private var atBottom = true
     @State private var nearTop = false
     @State private var positioned = false
@@ -214,11 +216,11 @@ private struct ChatPage: View {
 
     private func messages(_ items: [ChatItem], picked: [Entry]) -> some View {
         VStack(spacing: 0) {
-            SiliconAskCards(who: m.silicon && !m.group ? m.who.id : nil)
-            if !Beetle.calls.busy, let c = Beetle.calls.going(m.key) {
+            if !low { SiliconAskCards(who: m.silicon && !m.group ? m.who.id : nil) }
+            if !low, !Beetle.calls.busy, let c = Beetle.calls.going(m.key) {
                 CallGoingBar(call: c) { call() }.transition(.move(edge: .top).combined(with: .opacity))
             }
-            if features.pins, !m.pins.isEmpty {
+            if !low, features.pins, !m.pins.isEmpty {
                 ChatPinsBar(pins: m.pins, names: { m.name($0) }, goTo: { m.goal = ChatGoal(id: $0.id, entry: $0) }, all: { shown = nil; page(.pins(m.key)) }, unpin: { m.pin($0, false) })
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
@@ -256,14 +258,17 @@ private struct ChatPage: View {
                     )
                     .transition(.opacity)
                 } else {
-                    ChatComposer(m: m, recorder: recorder, focus: focus, onPlus: plus, onPhotos: take, onRecorded: finishRecording, onAction: { press($0) })
+                    ChatComposer(m: m, recorder: recorder, focus: focus, low: low, onPlus: plus, onPhotos: take, onRecorded: finishRecording, onAction: { press($0) })
                     .transition(.opacity)
                 }
             }
             .frame(maxWidth: Self.most)
             .frame(maxWidth: .infinity)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barHeight = $0 }
+            // Where there is little room the messages give way, never the box.
+            .layoutPriority(1)
         }
+        .onGeometryChange(for: Bool.self) { $0.size.height < 200 } action: { low = $0 }
         .takesDrops { m.attach(file: $0); focus.focus() }
     }
 

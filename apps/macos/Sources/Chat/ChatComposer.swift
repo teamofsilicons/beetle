@@ -294,13 +294,17 @@ struct ChatComposer: View {
         .animation(.snappy(duration: 0.22), value: m.editing)
         .animation(.snappy(duration: 0.22), value: recorder.recording)
         .overlay(alignment: .top) {
-            // Over the thread, not pushing it: what "@", "/" or ":" offers, right above the box.
+            // Over the thread, not pushing it: what "@", "/" or ":" offers, right above the box, as tall as there is room.
             Color.clear.frame(height: 0).overlay(alignment: .bottom) {
                 if !m.suggestions.isEmpty && !recorder.recording {
-                    Group {
-                        if m.suggestions.first?.kind == "emoji" { ChatEmojiStrip(m: m).padding(.horizontal, 12) } else { ChatSuggestionList(m: m) }
+                    GeometryReader { g in
+                        let over = CGRect(x: 0, y: 0, width: g.size.width, height: max(0, g.frame(in: .global).minY))
+                        Group {
+                            if m.suggestions.first?.kind == "emoji" { ChatEmojiStrip(m: m).padding(.horizontal, 12) } else { ChatSuggestionList(m: m, room: Floating.size(CGSize(width: over.width, height: 8 * 34 + 10), in: over).height) }
+                        }
+                        .padding(.bottom, 4).frame(width: g.size.width, height: 0, alignment: .bottom)
                     }
-                    .padding(.bottom, 4).transition(.opacity.combined(with: .offset(y: 8)))
+                    .frame(height: 0).transition(.opacity.combined(with: .offset(y: 8)))
                 }
             }
         }
@@ -419,6 +423,8 @@ struct ChatComposer: View {
 /// What "@" or "/" offers, right above the box: the arrow keys mark one, Return or Tab takes it.
 private struct ChatSuggestionList: View {
     var m: ChatModel
+    /// The height there is over the box.
+    var room: CGFloat
     /// Where the pointer was last seen: one that only rests where the list opens marks nothing.
     @State private var pointer = NSEvent.mouseLocation
 
@@ -451,7 +457,7 @@ private struct ChatSuggestionList: View {
                 .padding(5)
             }
             .scrollBounceBehavior(.basedOnSize)
-            .frame(height: min(CGFloat(list.count) * 34 + 10, 8 * 34 + 10))
+            .frame(height: min(CGFloat(list.count) * 34 + 10, room))
             .onChange(of: m.suggestionAt) { _, s in if let s { proxy.scrollTo(s.id) } }
         }
         // (On the whole list, the marked line would cast one of its own on those under it.)

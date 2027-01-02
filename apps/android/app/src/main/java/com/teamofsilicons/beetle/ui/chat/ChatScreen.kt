@@ -519,15 +519,17 @@ fun ChatScreen(
                 IconButton(Ph.DotsThree, { menu = true }, label = "More")
             }
         }
+        // With hardly any room over the keyboard, what is being written has all of it.
+        val low = com.teamofsilicons.beetle.ui.lowOverKeyboard()
         // A bubble floats over other apps, and beside the list of chats the list has it.
-        if (!bubble && LocalConfiguration.current.screenWidthDp < 640) CallBar()
+        if (!low && !bubble && LocalConfiguration.current.screenWidthDp < 640) CallBar()
         // A call goes on in this group: they can come onto it at any time.
         val open by Beetle.calls.open.collectAsState()
         val onCall = Beetle.calls.now.collectAsState().value?.over == false
-        if (!onCall && m.group) open.firstOrNull { it.key == key }?.let { CallGoingBar(it) { call() } }
-        if (!bubble && m.silicon) com.teamofsilicons.beetle.ui.SiliconAskCards(m.who.id, nav)
-        own.banners.forEach { BannerStrip(it, host(it)) }
-        if (features.pins && pinned.isNotEmpty()) PinnedBar(pinned, pinAt, { e -> pinAt = (pinAt + 1).mod(pinned.size); jump(e.id) }) { finding = "pins" }
+        if (!low && !onCall && m.group) open.firstOrNull { it.key == key }?.let { CallGoingBar(it) { call() } }
+        if (!low && !bubble && m.silicon) com.teamofsilicons.beetle.ui.SiliconAskCards(m.who.id, nav)
+        if (!low) own.banners.forEach { BannerStrip(it, host(it)) }
+        if (!low && features.pins && pinned.isNotEmpty()) PinnedBar(pinned, pinAt, { e -> pinAt = (pinAt + 1).mod(pinned.size); jump(e.id) }) { finding = "pins" }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when {
                 m.loading && m.entries.isEmpty() && m.outbox.isEmpty() -> Unit

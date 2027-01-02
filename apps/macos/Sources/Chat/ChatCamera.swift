@@ -115,7 +115,7 @@ struct ChatCamera: View {
                     .frame(maxHeight: .infinity, alignment: .top).padding(12)
                 }
             }
-            .frame(width: 640, height: 420)
+            .frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
             HStack {
                 Btn("Cancel", look: .ghost) { done(nil) }.keyboardShortcut(.cancelAction)
                 Spacer()
@@ -150,7 +150,7 @@ struct ChatCamera: View {
             .padding(.horizontal, 14).frame(height: 62)
             if c.silent && c.video { Text("No sound: Beetle can’t use the microphone.").type(Txt.tiny).padding(.bottom, 8) }
         }
-        .frame(width: 640)
+        .sheetSize(width: 640, height: c.silent && c.video ? 506 : 482)
         .background(Ui.background)
         .task { await c.start() }
         .onDisappear { c.stop() }

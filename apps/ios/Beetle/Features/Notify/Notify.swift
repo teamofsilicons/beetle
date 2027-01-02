@@ -504,7 +504,7 @@ enum PhoneLook {
     static func run() async {
         guard Beetle.repo.signedIn, !Beetle.foreground else { return }
         await Beetle.phone.sync()
-        await Beetle.calls.askWhoRings()
+        Beetle.calls.publishToken()
         if !Beetle.phone.pushes { await unread() }
     }
 

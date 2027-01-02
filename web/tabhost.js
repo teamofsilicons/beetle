@@ -4,7 +4,7 @@
 // cannot do from in there is done here for it: files, GIFs, emoji search and the microphone.
 // `shell` is what app.js lends: { me, home, events(handle, fn) → off, go(hash), patch(view),
 // sent(key, entry), back(), find() }, and, when it has them, share(view) and chatInfo(chat).
-import { api, h, icon, avatar, groupAvatar, lookOf, tint, menu, oops, toast, modal, confirmBox, syncInert, topLayer, refocus, ApiError } from './ui.js';
+import { api, float, h, icon, avatar, groupAvatar, lookOf, tint, menu, oops, toast, modal, confirmBox, syncInert, topLayer, refocus, ApiError } from './ui.js';
 import { savePart, readParts, forgetParts, holdParts } from './draft-media.js';
 import { cardPreview, cardSave, cardWarm } from './preview.js';
 import { cameraDialog } from './camera.js';
@@ -1221,8 +1221,9 @@ function makeTab(shell, box, target) {
       let early = false;
       let missed = [];
       featuresOnce ||= api('/api/chat/features').catch(() => { featuresOnce = null; return NO_FEATURES; });
-      // glide.js: the sliding hover of the chat's menus and lists (the host page's own, handed over as text). The chat works without it.
-      const [css, js, features, glideJs, states] = await Promise.all([asset('/tab/tab.css'), asset('/tab/tab.js'), featuresOnce, asset('/tab/glide.js').catch(() => ''), shell.appStates?.() || {}]);
+      // float.js: where the chat's menus, pickers and notes go. glide.js: the sliding hover of its lists; the chat works without
+      // that one. Both are the host page's own, handed over as text.
+      const [css, js, features, floatJs, glideJs, states] = await Promise.all([asset('/tab/tab.css'), asset('/tab/tab.js'), featuresOnce, asset('/tab/float.js'), asset('/tab/glide.js').catch(() => ''), shell.appStates?.() || {}]);
       const shared = {
         carbon: { id: me.id, name: me.display_name || me.id }, me: { id: me.id, name: me.display_name || me.id, pfp: /^https:\/\//.test(me.pfp_url || '') ? me.pfp_url : null },
         features: { ...features, briefcase: states.briefcase !== 'denied', write: states.write === 'allowed', calc: states.calc === 'allowed', maxInline: MAX_INLINE, share: !!shell.share, chatInfo: !!shell.chatInfo, forward: !!features.dm && !!shell.forward }, back: narrow, inset: inset(), look: prefs.chatLook(),
@@ -1269,7 +1270,7 @@ function makeTab(shell, box, target) {
       // A thread that could not be read is read again soon, while the chat is open.
       if (early || (stale && shown)) { stale = false; catchUp(); } else if (init.problem) readAgain();
       const [callsJs, callsCss] = await Promise.all([asset('/tab/calls.js'), asset('/tab/calls.css')]).catch(() => ['', '']);      // the calls between the messages; none without them
-      const kit = { css: `${css}\n${callsCss}`, js, glide: `${glideJs}\n${callsJs}`, voice: voiceTone.toString(), ...await kitFor(custom) };
+      const kit = { css: `${css}\n${callsCss}`, js, glide: `${floatJs}\n${glideJs}\n${callsJs}`, voice: voiceTone.toString(), ...await kitFor(custom) };
       if (closed || mine !== building) return;
       // Only the conversation runs the silicon's code. Build it before adding any composer data.
       const drawnAs = drawChat(kit, init, custom, { chat: !!chat, threadInit: { outbox: outboxOf(threadOut) } });
@@ -2358,22 +2359,22 @@ async function openCall(s, base, viaInterface, answer = null, withVideo = false)
     box.setAttribute('aria-modal', String(!on));
     box.tabIndex = on ? 0 : -1;
     video.sized();
-    put(spot);
+    put();
     syncInert();
     if (on) giveBack(opener, box);                 // straight back to the chat, to type
     else { grownAt = performance.now(); mute.focus({ preventScroll: true }); }
   }
-  function put(at) {
-    if (!at || !box.classList.contains('mini')) { box.style.left = box.style.top = box.style.right = ''; return; }
-    const edge = 8;
-    const left = Math.min(Math.max(edge, at.left), window.innerWidth - box.offsetWidth - edge);
-    const top = Math.min(Math.max(edge, at.top), window.innerHeight - box.offsetHeight - edge);
-    box.style.left = `${left}px`;
-    box.style.top = `${top}px`;
-    box.style.right = 'auto';
+  // Where the small card is: where it was dragged to, else where the CSS puts it. Always whole in the window.
+  let held = null;
+  function put() {
+    if (!box.classList.contains('mini')) { held?.clear(); held = null; return; }
+    if (held) { held.place(); return; }
+    held = float(box, () => {
+      if (spot) return { x: spot.left, y: spot.top };
+      box.style.left = box.style.top = box.style.right = '';
+      return { x: box.offsetLeft, y: box.offsetTop };
+    }, { side: 'on' });
   }
-  const onResize = () => put(spot);
-  window.addEventListener('resize', onResize);
   box.addEventListener('pointerdown', (e) => {
     if (!box.classList.contains('mini')) {
       // What is left of the press that made it whole (a double-click's second press) doesn't move the
@@ -2400,7 +2401,7 @@ async function openCall(s, base, viaInterface, answer = null, withVideo = false)
     drag.moved = true;
     box.classList.add('dragging');
     spot = { left: e.clientX - drag.dx, top: e.clientY - drag.dy };
-    put(spot);
+    put();
   });
   const letGo = (e) => {
     if (!drag || e.pointerId !== drag.id) return;
@@ -2801,7 +2802,6 @@ async function openCall(s, base, viaInterface, answer = null, withVideo = false)
     hang.className = 'btn lg';
     // Mute, which may have had the keyboard, is gone. A small call leaves it where it is.
     if (had || !box.classList.contains('mini')) hang.focus({ preventScroll: true });
-    put(spot);                                     // what it says now may not be the size it was
     setTimeout(close, 4000);
   }
 
@@ -2818,7 +2818,6 @@ async function openCall(s, base, viaInterface, answer = null, withVideo = false)
     try { room?.disconnect(); } catch { /* already gone */ }
     room = null;
     document.removeEventListener('keydown', onKey);
-    window.removeEventListener('resize', onResize);
     if (drag) { drag = null; document.documentElement.classList.remove('call-dragging'); }
     // The keyboard goes back to the chat only from the call itself: someone typing elsewhere while
     // a small call ends keeps their place.
@@ -2912,12 +2911,14 @@ function banners() {
       const r = stack.getBoundingClientRect();
       ringInset = r.height ? Math.ceil(r.bottom) : 0;
       document.documentElement.style.setProperty('--ringings-bottom', `${ringInset}px`);
+      float.again();
       // A chat's own notes make way too: it is a frame, which this page's CSS doesn't reach.
       for (const t of tabs.values()) t.inset();
     }).observe(stack);
     ringStack = stack;
   }
-  if (!ringStack.isConnected) document.body.append(ringStack);
+  // Many at once are more than a small window has room for: they scroll.
+  if (!ringStack.isConnected) float(ringStack, null, { side: 'top', edge: 12 });
   return ringStack;
 }
 

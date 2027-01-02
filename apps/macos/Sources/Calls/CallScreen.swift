@@ -31,7 +31,10 @@ final class CallWindow: NSObject, NSWindowDelegate {
         guard !little, asks || (c.now != nil && c.expanded) else { panel?.orderOut(nil); return }
         let p = panel ?? make()
         shape(p, wide: c.showsVideo)
-        if !p.isVisible { p.orderFrontRegardless() }
+        if !p.isVisible {
+            OnScreen.put(p)
+            p.orderFrontRegardless()
+        }
     }
 
     /// The search field was clicked: the keyboard is the call's until the list goes.
@@ -67,6 +70,7 @@ final class CallWindow: NSObject, NSWindowDelegate {
         p.contentView = host
         p.delegate = self
         if !p.setFrameUsingName("beetle.call"), let s = NSScreen.main?.visibleFrame { p.setFrameOrigin(NSPoint(x: s.maxX - 356, y: s.maxY - 516)) }
+        OnScreen.keep(p)
         panel = p
         return p
     }
@@ -83,9 +87,8 @@ final class CallWindow: NSObject, NSWindowDelegate {
         var to = NSRect(x: 0, y: 0, width: wide ? 800 : 340, height: wide ? 520 : 500)
         if let kept = UserDefaults.standard.string(forKey: Self.place(wide)).map(NSRectFromString), kept.width > 0, NSScreen.screens.contains(where: { $0.visibleFrame.intersects(kept) }) { to = kept } else {
             to.origin = NSPoint(x: was.maxX - to.width, y: was.maxY - to.height)
-            if let s = (p.screen ?? NSScreen.main)?.visibleFrame { to.origin = NSPoint(x: max(s.minX + 8, min(to.minX, s.maxX - to.width - 8)), y: max(s.minY + 8, min(to.minY, s.maxY - to.height - 8))) }
         }
-        p.setFrame(to, display: true, animate: p.isVisible && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+        OnScreen.put(p, at: to, animate: p.isVisible && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
     }
 
     private static func place(_ wide: Bool) -> String { wide ? "beetle.call.wide" : "beetle.call.narrow" }
@@ -404,7 +407,7 @@ private struct CallAdd: View {
     var body: some View {
         VStack(spacing: 0) {
             SheetTitle("Add people") { calls.adding = false }.padding(.top, 14)
-            PeoplePicker(picked: $picked, searching: $searching, without: calls.there, most: CallAdded.most, height: nil)
+            PeoplePicker(picked: $picked, searching: $searching, without: calls.there, most: CallAdded.most)
             HStack {
                 Spacer()
                 Btn("Cancel", look: .ghost) { calls.adding = false }.keyboardShortcut(.cancelAction)

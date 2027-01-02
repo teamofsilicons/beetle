@@ -114,7 +114,6 @@ class BeetleApp : Application(), SingletonImageLoader.Factory {
                     com.teamofsilicons.beetle.data.DraftSync.resume()
                     Beetle.phone.checkIn()
                     Beetle.scope.launch(Dispatchers.Default) { com.teamofsilicons.beetle.notify.Arrivals.again() }
-                    Beetle.calls.rings.check()
                     Beetle.computers.changed()
                 }
             }
@@ -141,8 +140,6 @@ class BeetleApp : Application(), SingletonImageLoader.Factory {
                 }
             }
         }
-        Beetle.calls.rings.watch()
-        Beetle.scope.launch { Beetle.store.signIn.collect { if (it != null && Beetle.foreground) Beetle.calls.rings.ask() } }
         Beetle.scope.launch {
             Beetle.store.signIn.collectLatest { owner ->
                 if (owner == null) { Shortcuts.clear(this@BeetleApp); return@collectLatest }

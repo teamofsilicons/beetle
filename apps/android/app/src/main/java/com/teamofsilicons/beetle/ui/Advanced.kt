@@ -11,13 +11,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -157,7 +154,7 @@ private fun StoreSheet(has: List<String>, core: List<String>, onDismiss: () -> U
     }
     Sheet(onDismiss, title = "Add an app") {
         Field(q, { q = it }, "Search apps", Modifier.padding(horizontal = 20.dp), icon = Ph.MagnifyingGlass)
-        Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()).padding(top = 8.dp)) {
+        Column(Modifier.padding(top = 8.dp)) {
             val rest = got?.items.orEmpty().filter { !it.core && it.id !in core && it.id !in has && it.id !in listOf("silicon", "omni") }
             when {
                 got == null && problem != null -> Text(problem.orEmpty(), style = Type.small.copy(color = Ui.danger), modifier = Modifier.padding(20.dp))

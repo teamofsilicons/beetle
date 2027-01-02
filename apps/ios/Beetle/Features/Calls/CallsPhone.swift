@@ -30,7 +30,7 @@ extension Calls {
 
     static func openSystem(camera: Bool) { if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) } }
 
-    /// Silicon Ring's own app is on this phone (it rings for the carbon's calls itself).
+    /// Silicon Ring's own app is on this phone: a call can be handed to it.
     static var ringInstalled: Bool {
         URL(string: "com.teamofsilicons.ring://").map { UIApplication.shared.canOpenURL($0) } ?? false
     }
@@ -54,7 +54,7 @@ extension Calls {
         }
         nc.addObserver(forName: SessionStore.changed, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated {
-                if SessionStore.shared.current == nil { Beetle.calls.signedOut() } else { Task { await Beetle.calls.askWhoRings(force: true) } }
+                if SessionStore.shared.current == nil { Beetle.calls.signedOut() } else { Beetle.calls.takesRings() }
             }
         }
     }
@@ -102,10 +102,8 @@ extension Calls {
     }
 
     func cameOnScreen() {
-        publishToken()
-        showWaiting()
+        takesRings()
         Beetle.notifier.offerGone()
-        Task { await askWhoRings() }
         guard busy else { return }
         CallPiP.shared.close()
         cameraReturns()

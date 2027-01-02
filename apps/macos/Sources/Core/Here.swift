@@ -13,6 +13,8 @@ final class Here {
         var open = true
         /// Beetle is the window in front.
         var front = false
+        /// A call rings in Beetle here, as long as nobody turned that off.
+        var rings = true
     }
 
     struct Word: Equatable, Sendable {
@@ -21,7 +23,9 @@ final class Here {
         /// Beetle may show notifications here now.
         var speaks: Bool
         var front: Bool
-        var json: JSON { .of(["here": here, "idle": idle, "speaks": speaks, "front": front, "items": true]) }
+        /// With false, a page of Beetle's in a browser on this Mac rings. It is quiet beside an app that does.
+        var rings = true
+        var json: JSON { .of(["here": here, "idle": idle, "speaks": speaks, "front": front, "items": true, "rings": rings]) }
     }
 
     enum How: String { case aloud, quiet, not }
@@ -71,11 +75,11 @@ final class Here {
 
     private func wording(_ speaks: Bool) -> Word {
         let d = desk()
-        return Word(here: d.open && d.idle <= Self.near && !leaving, idle: Int(min(86400, max(0, d.idle))), speaks: speaks, front: d.front && d.open)
+        return Word(here: d.open && d.idle <= Self.near && !leaving, idle: Int(min(86400, max(0, d.idle))), speaks: speaks, front: d.front && d.open, rings: d.rings)
     }
 
     /// Looks how things are, every second or so and whenever the Mac says something changed. Told at once: input that
-    /// comes back, a lock, a screen that goes dark, Beetle coming to the front. Told again every half minute: that
+    /// comes back, a lock, a screen that goes dark, Beetle coming to the front, ringing turned off or on. Told again every half minute: that
     /// somebody is here, and whatever did not get there.
     func look() {
         let was = last
@@ -83,7 +87,7 @@ final class Here {
         if (was.front && was.open) != looking { turned() }
         guard on else { return }
         let back = last.open && was.idle >= Self.back && last.idle < Self.back
-        if back || was.open != last.open || was.front != last.front { return say() }
+        if back || was.open != last.open || was.front != last.front || was.rings != last.rings { return say() }
         if now() >= due, (last.open && last.idle <= Self.near) || arrived?.here != false { say() }
     }
 
@@ -102,7 +106,7 @@ final class Here {
     func leave() { leaving = true; if on { say() } }
     func came() { leaving = false; due = .distantPast; look() }
     /// The same, for one last request that is waited for.
-    var goodbye: Word? { on ? Word(here: false, idle: Int(min(86400, max(0, desk().idle))), speaks: arrived?.speaks ?? true, front: false) : nil }
+    var goodbye: Word? { on ? Word(here: false, idle: Int(min(86400, max(0, desk().idle))), speaks: arrived?.speaks ?? true, front: false, rings: desk().rings) : nil }
 
     /// All that was to be told has gone out.
     func told() async { await out.said() }

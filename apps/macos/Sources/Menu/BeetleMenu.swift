@@ -16,10 +16,19 @@ struct BeetleMenu {
         var title: String
         var icon: String?
         var danger = false
+        /// One of a few, of which one is chosen: that one has a tick.
+        var on: Bool?
+        /// Somebody's picture in place of the icon, and what is said of them under their name.
+        var who: Who?
+        var detail: String?
         var run: @MainActor () -> Void
 
         init(_ title: String, _ icon: String? = nil, danger: Bool = false, run: @escaping @MainActor () -> Void) {
             self.title = title; self.icon = icon; self.danger = danger; self.run = run
+        }
+        /// Somebody to choose.
+        init(_ who: Who, detail: String? = nil, on: Bool, run: @escaping @MainActor () -> Void) {
+            title = who.label; self.who = who; self.detail = detail; self.on = on; self.run = run
         }
     }
 
@@ -43,8 +52,9 @@ struct BeetleMenu {
     enum Place {
         /// Where the pointer is.
         case pointer
-        /// Under a button, which lies here on the screen, or over it where there is no room. `right`: their right sides are in line.
-        case button(NSRect, right: Bool = false)
+        /// Under a button, which lies here on the screen, or over it where there is no room; with `up` over it first. `right`:
+        /// their right sides are in line.
+        case button(NSRect, right: Bool = false, up: Bool = false)
     }
 }
 
@@ -99,21 +109,16 @@ struct BeetleMenuWalk {
 extension BeetleMenu {
     /// Where a menu this big goes, so that all of it is on the screen. (From the lower left corner, as the Mac counts.)
     static func spot(_ size: NSSize, _ pointer: NSPoint, _ place: Place, on screen: NSRect) -> NSRect {
-        let room = screen.insetBy(dx: 6, dy: 6)
-        var at: NSPoint
         switch place {
         case .pointer:
-            at = NSPoint(x: pointer.x + 1, y: pointer.y - 1 - size.height)
-            if at.x + size.width > room.maxX { at.x = pointer.x - 1 - size.width }
-            if at.y < room.minY, pointer.y + 1 + size.height <= room.maxY { at.y = pointer.y + 1 }
-        case .button(let b, let right):
-            at = NSPoint(x: right ? b.maxX - size.width : b.minX, y: b.minY - 4 - size.height)
-            if at.y < room.minY, b.maxY + 4 + size.height <= room.maxY { at.y = b.maxY + 4 }
+            // Right of the pointer, or left of it where there is no room.
+            let left = pointer.x + 1 + size.width > screen.maxX - margin
+            return Floating.beside(NSRect(x: pointer.x + (left ? -1 : 1), y: pointer.y - 1, width: 0, height: 2), size, in: screen, sides: [.under, .over], line: left ? .end : .start, gap: 0, margin: margin, up: true)
+        case .button(let b, let right, let up):
+            return Floating.beside(b, size, in: screen, sides: up ? [.over, .under] : [.under, .over], line: right ? .end : .start, margin: margin, up: true)
         }
-        at.x = max(room.minX, min(at.x, room.maxX - size.width))
-        at.y = max(room.minY, min(at.y, room.maxY - size.height))
-        return NSRect(origin: at, size: size)
     }
+    static let margin: CGFloat = 6
 }
 
 // ---------- in SwiftUI ----------
@@ -129,7 +134,7 @@ private struct BeetleMenuClick: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .overlay { BeetleMenuSpot(held: spot, right: false, pressed: false, menu: menu) }
+            .overlay { BeetleMenuSpot(held: spot, pressed: false, menu: menu) }
             .accessibilityAction(.showMenu) { spot.view?.open() }
     }
 }
@@ -139,6 +144,8 @@ private struct BeetleMenuClick: ViewModifier {
 struct BeetleMenuButton<Label: View>: View {
     /// The menu's right side is in line with the button's.
     var right = false
+    /// It opens over the button: that is at the foot of something.
+    var up = false
     var name: String
     var menu: @MainActor () -> BeetleMenu?
     @ViewBuilder var label: (_ open: Bool, _ over: Bool) -> Label
@@ -146,14 +153,17 @@ struct BeetleMenuButton<Label: View>: View {
     @State private var open = false
     @State private var over = false
 
-    init(_ name: String, right: Bool = false, menu: @escaping @MainActor () -> BeetleMenu?, @ViewBuilder label: @escaping (_ open: Bool, _ over: Bool) -> Label) {
-        self.name = name; self.right = right; self.menu = menu; self.label = label
+    init(_ name: String, right: Bool = false, up: Bool = false, menu: @escaping @MainActor () -> BeetleMenu?, @ViewBuilder label: @escaping (_ open: Bool, _ over: Bool) -> Label) {
+        self.name = name; self.right = right; self.up = up; self.menu = menu; self.label = label
     }
 
     var body: some View {
         label(open, over)
-            .overlay { BeetleMenuSpot(held: spot, right: right, pressed: true, menu: menu, opens: { open = $0 }, hovers: { over = $0 }) }
+            .overlay { BeetleMenuSpot(held: spot, right: right, up: up, pressed: true, menu: menu, opens: { open = $0 }, hovers: { over = $0 }) }
             .help(name)
+            // (Reached with Tab where the Mac's own setting for that is on, as every button is.)
+            .focusable(interactions: .activate)
+            .onKeyPress(keys: [.space, .return, .downArrow, .upArrow]) { _ in spot.view?.open(); return .handled }
             .accessibilityElement()
             .accessibilityLabel(name)
             .accessibilityAddTraits(.isButton)
@@ -166,7 +176,8 @@ private struct BeetleMenuSpot: NSViewRepresentable {
     final class Held { weak var view: Spot? }
 
     var held: Held
-    var right: Bool
+    var right = false
+    var up = false
     /// Any press opens it; else only a right click.
     var pressed: Bool
     var menu: @MainActor () -> BeetleMenu?
@@ -188,7 +199,7 @@ private struct BeetleMenuSpot: NSViewRepresentable {
         func open(_ place: BeetleMenu.Place? = nil) {
             guard let about, let window, let menu = about.menu() else { return }
             about.opens(true)
-            menu.open(place ?? .button(window.convertToScreen(convert(bounds, to: nil)), right: about.right), over: window) { about.opens(false) }
+            menu.open(place ?? .button(window.convertToScreen(convert(bounds, to: nil)), right: about.right, up: about.up), over: window) { about.opens(false) }
         }
 
         override func updateTrackingAreas() {

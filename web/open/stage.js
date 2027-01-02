@@ -126,6 +126,7 @@
     if (!kids.length) { barNow = null; return null; }
     barNow = el('div', { class: 'st-bar', role: 'toolbar' }, kids);
     document.body.append(barNow);
+    beetleFloat(barNow, null, { side: 'bottom', edge: 12, from: 14 });
     return barNow;
   }
   const button = (icon, label, onclick, more = {}) => el('button', { type: 'button', class: 'st-btn', title: label, 'aria-label': label, onclick, ...more }, ic(icon));

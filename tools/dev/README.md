@@ -1,6 +1,6 @@
 # Stand-ins for trying Beetle
 
-Last updated: 2026-12-26
+Last updated: 2027-01-02
 
 Nothing here ships. The people, chats and tokens in these files are made up.
 
@@ -29,6 +29,18 @@ and what was said; its first lines say how to add one.
 ```bash
 node tools/dev/fakering.mjs
 ```
+
+## The admin panel, with people in trouble
+
+`admin.mjs` starts a Beetle with made-up people whose silicons crash, hang or can't think, an organization, and stand-ins of Silicon Accounts, Silicon
+Organizations and PostHog. It prints where to open the panel. The sign-in is the real one: on the stand-in of Silicon Accounts you choose who you are.
+
+```bash
+npm run dev:admin
+```
+
+After `--`: `--port 4880`, `--more 300` for that many people more, `--posthog on|empty|refused|away|busy|off` for what PostHog says. While it runs, the
+addresses it prints (`…/world?down=organizations`, `…/world?posthog=empty`) change who answers. Ctrl+C ends it and removes what it made.
 
 ## The default DNA, in a browser
 

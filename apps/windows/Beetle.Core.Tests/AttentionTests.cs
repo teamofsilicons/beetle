@@ -68,7 +68,7 @@ public class AttentionTests
 
     private static (bool Here, int Idle, bool Speaks, bool Front, bool Items) Of(FakeBeetle.Asked a)
     {
-        Assert.Equal(["front", "here", "idle", "items", "speaks"], a.Body.Fields.Keys.Order());
+        Assert.Equal(["front", "here", "idle", "items", "rings", "speaks"], a.Body.Fields.Keys.Order());
         return (a.Body.B("here"), a.Body.I("idle"), a.Body.B("speaks"), a.Body.B("front"), a.Body.B("items"));
     }
 

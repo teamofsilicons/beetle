@@ -46,7 +46,7 @@ public sealed class Composer : Grid
         _voice = Tool("microphone", "Record a voice note", Record).Id("voice");
         _smile = IconBtn("smiley", "Emoji", () => Pick(null), 30, Skin.Second).Pad(0, 0, 2, (Tall_ - 30) / 2).Id("pick");
         _send = Go("Send", Send).Id("send");
-        _suggestBox = Round(_suggest, Skin.White, 14, new(5), Skin.Line).With(b => { b.Margin = new(0, 0, 0, 6); b.Visibility = Visibility.Collapsed; b.MaxHeight = 320; }).Id("suggestions");
+        _suggestBox = Round(Scroll(_suggest), Skin.White, 14, new(5), Skin.Line).With(b => { b.Margin = new(0, 0, 0, 6); b.Visibility = Visibility.Collapsed; b.MaxHeight = 320; }).Id("suggestions");
         var line = Row(2, _plus.Bottom(), _extra.Bottom(), _box.Grow(), _smile.Bottom(), _modelAt.Bottom(), _voice.Bottom(), _send.Bottom());
         _card = Round(Col(0, _above, line), Skin.White, Around, new(Edge), Skin.Line).Id("composer-card");
         _strip = new(x => { _c.Pick(x); _box.Focus(); }, i => _picked = i);
@@ -221,7 +221,7 @@ public sealed class Composer : Grid
         {
             var x = _c.Suggestions[i];
             var b = Tap(Row(10, x.Who is { } w ? new Avatar(w, 26) : Icon(x.Icon ?? "slash", 17, Skin.Second).With(t => t.Width = 26), Text(x.Title, 14.5, null, FontWeights.Medium, false), Small(x.Detail, null, false).Grow()).Pad(8, 5), () => { _c.Pick(x); _box.Focus(); }).Called(x.Title);
-            if (i == _picked) b.Background = Skin.Muted;
+            if (i == _picked) { b.Background = Skin.Muted; b.Later(b.BringIntoView); }
             _suggest.Children.Add(b);
         }
     }

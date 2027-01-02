@@ -25,7 +25,9 @@ import { kindOf, sizeText } from './kinds.js';
 import { suiteView, canRun, APPS } from './suite-view.js';
 import { accessCard } from './access-view.js';
 import { files, answerPart, warmKind, sparing, WARM_MOST } from './files.js';
+import '../tab/float.js';                  // where everything that floats goes: always whole in the window
 
+const float = globalThis.beetleFloat;
 const root = document.getElementById('open');
 const params = new URLSearchParams(location.hash.slice(1));
 const bare = params.get('bare') === '1';
@@ -69,7 +71,7 @@ let toastTimer = 0;
 function toast(text) {
   document.querySelector('.op-toast')?.remove();
   const t = el('div', { class: 'op-toast', role: 'status' }, text);
-  document.body.append(t);
+  float(t, null, { side: 'bottom', edge: 16, from: 64 });
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => t.remove(), 2600);
 }
@@ -232,10 +234,7 @@ function menu(anchor, items) {
   document.querySelector('.op-menu')?.remove();
   const box = el('div', { class: 'op-menu', role: 'menu' });
   for (const it of items.filter(Boolean)) box.append(it === 'line' ? el('hr') : el('button', { type: 'button', role: 'menuitem', class: 'op-menu-item', onclick: () => { box.remove(); it.run(); } }, ic(it.icon), it.label));
-  document.body.append(box);
-  const r = anchor.getBoundingClientRect();
-  box.style.top = `${Math.min(r.bottom + 4, innerHeight - box.offsetHeight - 8)}px`;
-  box.style.left = `${Math.max(8, Math.min(r.right - box.offsetWidth, innerWidth - box.offsetWidth - 8))}px`;
+  float(box, anchor, { align: 'end', gap: 4 });
   const shut = (e) => {
     if (e.type !== 'blur' && box.contains(e.target)) return;
     box.remove();
@@ -254,9 +253,11 @@ function shareMenu(anchor, link, title) {
 function sheet(title, node) {
   document.querySelector('.op-sheet-back')?.remove();
   const shut = () => backdrop.remove();
-  const backdrop = el('div', { class: 'op-sheet-back', onpointerdown: (e) => { if (e.target === backdrop) shut(); } },
-    el('section', { class: 'op-sheet', role: 'dialog', 'aria-label': title }, el('header', {}, el('strong', {}, title), btn('x', 'Close', shut)), node));
+  const box = el('section', { class: 'op-sheet', role: 'dialog', 'aria-label': title }, el('header', {}, el('strong', {}, title), btn('x', 'Close', shut)), node);
+  const backdrop = el('div', { class: 'op-sheet-back', onpointerdown: (e) => { if (e.target === backdrop) shut(); } }, box);
   document.body.append(backdrop);
+  // In the middle, or at the foot of a narrow window.
+  float(box, null, { get side() { return innerWidth <= 620 ? 'bottom' : 'center'; }, get edge() { return innerWidth <= 620 ? 0 : 16; } });
   backdrop.addEventListener('keydown', (e) => { if (e.key === 'Escape') shut(); });
   return { shut };
 }

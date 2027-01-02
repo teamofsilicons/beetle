@@ -1200,6 +1200,7 @@ function renderShell() {
   const close = h('button', { class: 'btn ghost icon sm', type: 'button', 'aria-label': 'Close search', onclick: () => { toggleSearch(false); app.searchToggle.focus(); } }, icon('x'));
   const field = h('div', { class: 'side-search', hidden: true }, search, close);
   field.addEventListener('focusout', (e) => { if (!search.value && !field.contains(e.relatedTarget)) toggleSearch(false); });
+  const settings = h('button', { class: 'btn ghost icon sm', type: 'button', 'data-key': 'settings', title: 'Settings', 'aria-label': 'Settings', 'aria-haspopup': 'dialog', 'aria-keyshortcuts': 'Control+, Meta+,', onclick: () => go('#/settings/') }, icon('gear-six'));
   app.compose = h('button', { class: 'btn ghost icon sm', type: 'button', title: 'New', 'aria-label': 'New', onclick: (e) => composeMenu(e.currentTarget), onpointerenter: warmNew }, icon('plus'));
   app.list = h('nav', { class: 'side-scroll', 'aria-label': 'Chats', onkeydown: listKeys });
   app.below = h('div', { class: 'side-below', hidden: true });
@@ -1213,7 +1214,7 @@ function renderShell() {
     h('div', { class: 'side-top' },
       h('a', { class: 'brand', href: '#/', title: 'Beetle', 'aria-label': 'Beetle' }, logo(), h('span', {}, 'Beetle')),
       app.searchToggle, field,
-      app.compose),
+      settings, app.compose),
     h('div', { class: 'side-filter' }, filterPills),
     app.list, app.below, app.foot, sideGrip());
   root.replaceChildren(app.side, app.main);
@@ -1675,12 +1676,13 @@ async function refreshDownload() {
 let footSig = '';
 function renderFoot() {
   const me = app.me.account;
-  const sig = JSON.stringify([me, member(), !!hub.on, app.home, app.homeFailed, app.me.download]);
+  const sig = JSON.stringify([me, member(), app.home, app.homeFailed, app.me.download]);
   if (sig === footSig && app.foot.firstChild) return;
+  if (app.foot.querySelector('.foot-me[aria-expanded="true"]')) return;      // its menu is open: drawn a moment after that closes, when the keyboard is back on it
   footSig = sig;
   draw(app.foot, [
     updates.notice(),
-    footPanel({ me, member: member(), home: app.home, homeFailed: app.homeFailed, open: !!hub.on, go }),
+    footPanel({ me, member: member(), home: app.home, homeFailed: app.homeFailed, go, signOut: app.me.host.dev ? null : signOut, closed: scheduleSide }),
   ]);
 }
 
@@ -1926,7 +1928,7 @@ async function route({ files } = {}) {
 // chat on screen isn't drawn again, and a silicon half made is still there. Within it a wide window's history has
 // one entry, so Back closes it; a narrow one goes back section by section.
 const hub = makeHub({ root, ctx, narrow, close: closeHub, replace: hubGo });
-let under = null;                                          // { hash, route, title }: what it lies over
+let under = null;                                          // { hash, route, title, from }: what it lies over, and the button of the list that opened it
 let routedAt = '';                                         // the address of what is under it
 const overWindow = (r) => r.name === 'hub' || r.name === 'settings';
 function hubGo(hash) {
@@ -1942,7 +1944,7 @@ function closeHub() {
 }
 async function openHub(r) {
   if (!hub.on && app.route && !app.route.off) {
-    under = { hash: routedAt, route: app.route, title: document.title };
+    under = { hash: routedAt, route: app.route, title: document.title, from: app.side?.contains(document.activeElement) ? document.activeElement.dataset.key : null };
     if (!history.state?.hub) history.replaceState({ ...history.state, hub: 1 }, '');   // a link came here: one step back is what was there
   }
   tabhost.leaving();
@@ -1970,7 +1972,7 @@ function backUnder() {
   setPane();
   syncFocus();
   renderSide();
-  if (!narrow()) backTo('me');
+  if (!narrow()) backTo(was.from || 'settings');
   return true;
 }
 // A silicon's own settings, in Settings.

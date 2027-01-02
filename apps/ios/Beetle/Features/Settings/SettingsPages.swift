@@ -135,11 +135,10 @@ private struct CallsPart: View {
     var body: some View {
         SectionLabel("Ringing")
         Card {
-            ListRow("Calls ring in Beetle", detail: rings ? "Answer calls here" : Calls.ringInstalled ? "The Silicon Ring app rings for you" : "Off", icon: Ph.phoneIncoming, divider: false, trailing: {
+            ListRow("Calls ring in Beetle", detail: WhoRings.words(rings), icon: Ph.phoneIncoming, divider: false, trailing: {
                 Toggler("Calls ring in Beetle", on: Binding(get: { rings }, set: { on in
                     rings = on
-                    // As it would be anyway: left to follow Silicon Ring's app.
-                    Beetle.prefs.ringHere = on == Beetle.calls.ringsHereAnyway ? nil : on
+                    Beetle.prefs.ringHere = on
                     Feel.tick()
                     // Whether this phone takes calls is part of what Beetle knows of it.
                     Beetle.calls.publishToken()
@@ -258,16 +257,7 @@ private struct AccountPart: View {
         }
         .padding(.top, 22)
         .task { await Access.shared.load() }
-        .confirmationDialog("Sign out of Beetle on this \(Device.kind)?", isPresented: $confirm, titleVisibility: .visible) {
-            Button("Sign out", role: .destructive) {
-                leaving = true
-                // Forgets the phone's registration, the sign-in and everything kept of it (Repo.forget tells every part).
-                Task { await repo.signOut(); leaving = false }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Signing out deletes unsynced drafts and unsent messages from this \(Device.noun). Synced drafts stay in your account.")
-        }
+        .asksSignOut($confirm, leaving: $leaving)
     }
 
     private var accounts: URL? { repo.me?.host.accountsUrl.flatMap(URL.init(string:)).flatMap { $0.scheme == "https" ? $0 : nil } }

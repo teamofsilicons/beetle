@@ -105,10 +105,10 @@ public sealed class Bubble : Grid
     /// <summary>The quick reactions, and a way to all of them.</summary>
     private void Faces(UIElement by)
     {
-        var p = new System.Windows.Controls.Primitives.Popup { PlacementTarget = by, Placement = System.Windows.Controls.Primitives.PlacementMode.Top, StaysOpen = false, AllowsTransparency = true, VerticalOffset = -4 };
+        var p = new System.Windows.Controls.Primitives.Popup { StaysOpen = false };
         p.Child = Round(FaceRow(() => p.IsOpen = false), Skin.White, 20, new(5), Skin.Line);
         p.Closed += (_, _) => { _open = false; if (!IsMouseOver) _bar.Opacity = 0; };
-        p.IsOpen = true;
+        Float.Open(p, by, new(Placing.Side.Above, Gap: 4, Clear: true));
     }
 
     private Flex FaceRow(Action close)
@@ -149,7 +149,7 @@ public sealed class Bubble : Grid
         if (m.Items.Count == 0) return;
         _open = true;
         m.Closed += (_, _) => { _open = false; if (!IsMouseOver) _bar.Opacity = 0; };
-        if (by is null) m.IsOpen = true; else m.Open(by);
+        if (by is null) Float.AtPointer(m, this); else m.Open(by);
     }
 
     private static Selectable? Find(DependencyObject o)

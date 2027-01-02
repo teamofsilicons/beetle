@@ -18,5 +18,5 @@
 
 /* On our site: small, in the corner, above nothing that is read there. */
 .count-corner { position: fixed; z-index: 15; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); width: min(320px, calc(100vw - 32px)); }
-.count-corner .count-card { margin: 0; padding: 14px; box-shadow: 0 6px 18px #00000010, 0 1px 3px #00000009; }
+.count-corner .count-card { margin: 0; padding: 14px; max-height: calc(100dvh - 32px - env(safe-area-inset-bottom)); overflow: auto; overscroll-behavior: contain; box-shadow: 0 6px 18px #00000010, 0 1px 3px #00000009; }
 @media print { .count-place { display: none; } }

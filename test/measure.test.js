@@ -1084,7 +1084,7 @@ test('health and where are features, and are never told', () => {
 
 test('Silicon’s own project id and key are written down nowhere', () => {
   const look = ['server', 'web', 'docs', 'tools', 'test'].flatMap((d) => fs.readdirSync(path.join(root, d), { recursive: true }).map((f) => path.join(root, d, String(f)))).filter((f) => /\.(js|mjs|md|html|json)$/.test(f));
-  for (const f of look) { const text = fs.readFileSync(f, 'utf8'); assert.ok(!/ph[cxs]_[A-Za-z0-9]{20,}/.test(text), f); }
+  for (const f of look) { const text = fs.readFileSync(f, 'utf8'); assert.ok(!/ph[cxs]_(?!standin)[A-Za-z0-9]{20,}/.test(text), f); }
 });
 
 // ---------- the dashboards ----------
@@ -1092,17 +1092,17 @@ test('Silicon’s own project id and key are written down nowhere', () => {
 test('the dashboards: made from the document, and a second time nothing changes', async () => {
   const script = await import('../tools/dev/posthog-dashboards.js');
   const doc = script.read();
-  assert.deepEqual([doc.pages.length, Object.keys(doc.queries).length], [5, 20]);
+  assert.deepEqual([doc.pages.length, Object.keys(doc.queries).length], [7, 33]);
   const shown = new Set(doc.pages.flatMap((p) => p.queries));
   assert.deepEqual(Object.keys(doc.queries).filter((q) => !shown.has(q)), ['blocked_today'], 'every query is on a page, but the one that is only the admin panel’s');
   const given = { url: ph.url, project: ph.project, key: ph.key };
   const count = (done) => done.reduce((c, [what]) => ({ ...c, [what]: (c[what] || 0) + 1 }), {});
   // Looking changes nothing.
-  assert.deepEqual(count(await script.apply(given)), { made: 30, 'no limit': 4 });
+  assert.deepEqual(count(await script.apply(given)), { made: 45, 'no limit': 4 });
   assert.equal(ph.writes, 0);
   const limits = { answers_failed: 1, requests_broken: 2, signed_out: 3, sign_ins_failed: 4 };
-  assert.deepEqual(count(await script.apply({ ...given, limits, write: true })), { made: 34 });
-  assert.deepEqual([ph.dashboards.size, ph.insights.size, ph.alerts.size, ph.writes], [5, 24, 5, 34]);
+  assert.deepEqual(count(await script.apply({ ...given, limits, write: true })), { made: 49 });
+  assert.deepEqual([ph.dashboards.size, ph.insights.size, ph.alerts.size, ph.writes], [7, 37, 5, 49]);
   const weeks = [...ph.insights.values()].find((i) => i.name === 'Regulars by week');
   assert.equal(weeks.query.source.query, doc.queries.regulars_weeks.trim(), 'word for word');
   assert.deepEqual([weeks.query.display, weeks.query.chartSettings.xAxis.column], ['ActionsLineGraph', 'week']);
@@ -1113,12 +1113,12 @@ test('the dashboards: made from the document, and a second time nothing changes'
   assert.ok(alerts.every((a) => a.subscribed_users[0] === 7 && a.insight.query.display === 'BoldNumber'));
   assert.deepEqual(alerts.map((a) => a.threshold.configuration.bounds), [{ lower: 1 }, { upper: 1 }, { upper: 2 }, { upper: 3 }, { upper: 4 }]);
   // Again, with the limits and without.
-  for (const more of [{ limits }, {}]) assert.deepEqual(count(await script.apply({ ...given, ...more, write: true })), { 'as it is': 34 });
-  assert.equal(ph.writes, 34);
+  for (const more of [{ limits }, {}]) assert.deepEqual(count(await script.apply({ ...given, ...more, write: true })), { 'as it is': 49 });
+  assert.equal(ph.writes, 49);
   // Renamed by hand, arranged by hand, something of somebody else's: all left alone.
   weeks.name = 'Our line';
   ph.insights.set(900, { id: 900, name: 'Mine', description: 'by hand', query: {} });
-  assert.deepEqual(count(await script.apply({ ...given, write: true })), { 'as it is': 34 });
+  assert.deepEqual(count(await script.apply({ ...given, write: true })), { 'as it is': 49 });
   // A query changes, a chart goes from the document, and one limit is another.
   const next = { pages: doc.pages.map((p) => ({ ...p, queries: p.queries.filter((q) => q !== 'volume') })), queries: { ...doc.queries, regulars_weeks: `${doc.queries.regulars_weeks}-- changed\n` } };
   const done = await script.apply({ ...given, doc: next, limits: { signed_out: 9 }, write: true });
@@ -1264,6 +1264,15 @@ test('the page: the card, the two answers, and what leaves it', { skip, timeout:
     assert.deepEqual([posts(), (await cdp('Network.getAllCookies')).cookies], [[], []], 'nothing is sent and nothing kept before a yes');
     await shot('site', { width: 900, height: 600 });
     await shot('site-phone', { width: 390, height: 700 });
+    for (const [width, height] of [[320, 260], [300, 560], [760, 200]]) {
+      await cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+      const cut = await evaluate(`(() => {
+        const out = (n, name) => { const r = n.getBoundingClientRect(); return r.width && r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight ? [] : [name + ' ' + [r.left, r.top, r.right, r.bottom].map(Math.round)]; };
+        return [...out(document.querySelector('.count-corner'), 'card'), ...[...document.querySelectorAll('.count-card a, .count-card button')].flatMap((n) => { n.scrollIntoView({ block: 'nearest' }); return out(n, n.innerText); })];
+      })()`);
+      assert.deepEqual(cut, [], `all of the card can be reached in ${width}x${height}`);
+    }
+    await cdp('Emulation.clearDeviceMetricsOverride');
     await open(null, KOLKATA, '/?utm_source=News&utm_term=MARK');
     await until('the page to be told', () => posts().length === 1);
     assert.deepEqual([posts()[0].did, posts()[0].came, posts()[0].session], [[{ page: '/' }], { from: '', marks: { utm_source: 'News' } }, undefined]);

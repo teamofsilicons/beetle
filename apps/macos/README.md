@@ -1,6 +1,6 @@
 # Beetle for Mac
 
-Last updated: 2027-01-01
+Last updated: 2027-01-02
 
 A native Mac app (SwiftUI and AppKit, macOS 14 and later). No web view draws the interface; the only
 pages it shows are files and links that Beetle opens natively everywhere.
@@ -41,7 +41,8 @@ other people need Silicon Ring; `tools/dev/fakering.mjs` in the repository stand
 | [`../apple/Shared`](../apple) | What the iPhone and iPad app has too: the sign-in, the API, the models, drafts, the look, chats and their messages, calls, a silicon's pages |
 | `Sources/Core` | What the Mac does its own way of that, and what only it has: who is at the Mac, how a call's pictures are laid out |
 | `Sources/Look` | The Mac's sizes of words, pictures that move, and the press Beetle's own are printed on |
-| `Sources/Menu` | Beetle's own menu, with a row of reactions, icons and groups: a right click (`.beetleMenu { }`), a button (`BeetleMenuButton`), or `BeetleMenu(…).open(…)` |
+| `Sources/Menu` | Beetle's own menu, with a row of reactions, icons and groups: a right click (`.beetleMenu { }`), a button (`BeetleMenuButton`), or `BeetleMenu(…).open(…)`. An entry can have a tick, and a button's menu opens upwards (`up: true`) |
+| `Sources/Float` | What comes up over a window and can't be cut off: a card beside the pointer (`.hoverCard { }`), how big a sheet may be (`.sheetSize(…)`), small windows that stay on the screen (`OnScreen`) |
 | `Sources/App` | Windows, the menu bar's menus, navigation, notifications, updates, Shortcuts, Services |
 | `Sources/Chats`, `Chat`, `Open`, `Calls` | The list, a chat's page and its message box, the windows for files and links, the call's windows |
 | `Sources/Home`, `Silicon` | AI accounts and the model board; the frame around a silicon's pages |
@@ -52,6 +53,25 @@ other people need Silicon Ring; `tools/dev/fakering.mjs` in the repository stand
 | `Sources/Everywhere`, `Widgets` | The silicons' widgets; the app keeps what they draw in the app group |
 
 Fonts, icon names and sounds come from `../ios/Resources` by reference (`project.yml`).
+
+## Nothing is cut off
+
+What floats asks `Floating` (`../apple/Shared/Look/Floating.swift`) where it goes: to the side that has room, then moved until all
+of it is inside with a margin of 8, and made smaller only where its room is, with what is in it scrolling then. Its room is the
+screen where it is a window of its own (a menu, a card, the call's windows), else the window.
+
+- **A new sheet** gets its size from `.sheetSize(width:height:)`, never from `.frame`: a window can be lower than the sheet.
+- **A new menu** is a `BeetleMenu`, a card about something a `.hoverCard`. Neither lies in the window, so no edge of it cuts them.
+- **What a list may cut** (the tools beside a message) asks `InSight` how much of the list is seen. It answers as the thing comes up
+  and when the list stops moving, never while it moves.
+- What macOS places itself (tooltips, the menu bar, alerts, open and save) is left to it.
+- `Tests/FloatingTests.swift` puts each in a very small window and in every corner. What is new gets a line there.
+
+## Over and under the chats
+
+Over them: Settings, then a plus for something new (`Sidebar.swift`). Under them, two buttons (`FootButtons.swift`): who you are, with a menu
+upwards of the accounts on this Mac, Settings and Sign out; and the rings of what is left, which open Home. While the pointer rests
+on one, a card shows that account's limits. The accounts come from `../apple/Shared/App/Accounts.swift`.
 
 ## How it stays fast
 
@@ -137,6 +157,8 @@ Beetle decides which of the person's devices speaks (`server/attention.js`); the
 - `Core/Here.swift` is all of that without macOS around it (`Tests/HereTests.swift`): what is told and when, how to sound, what to
   sweep away, what is news after the feed was cut off. `App/AtDesk.swift` reads the Mac: seconds since the last input by hand, the
   lock, the screen, the user switched to. What a silicon clicks is posted into the session, so it never counts as somebody here.
+- The Mac also says whether calls ring here (`rings`), at once when that is turned off or on. A page of Beetle's in a browser on the
+  same Mac is quiet beside an app that rings, and has to know when this one doesn't.
 - `App/Notifier.swift` shows them. `quiet` goes to the list only; several within three seconds make one sound; calls, and what asks to
   run something on this very Mac, are always aloud. `App/Notices.swift` shows what silicons send (`phone notify`, `ask`).
 - A chat is read only while Beetle is in front of somebody. `ChatModel.load` asks with `?peek=1` otherwise.

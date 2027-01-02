@@ -177,11 +177,12 @@ button.op-chip:hover { background: var(--muted); }
 .op-menu-item:hover { background: var(--muted); }
 .op-menu hr { margin: 4px 8px; border: 0; border-top: 1px solid var(--border); }
 .op-menu-item i { color: var(--soft); font-size: 16px; }
-.op-sheet-back { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 16px; background: var(--scrim); }
-.op-sheet { width: min(460px, 100%); max-height: min(620px, 100%); display: flex; flex-direction: column; background: var(--bg); border-radius: var(--r3); corner-shape: squircle; box-shadow: var(--shadow-big); overflow: hidden; }
+.op-sheet-back { position: fixed; inset: 0; z-index: 50; background: var(--scrim); }
+.op-sheet { width: 460px; max-height: 620px; display: flex; flex-direction: column; background: var(--bg); border-radius: var(--r3); corner-shape: squircle; box-shadow: var(--shadow-big); overflow: hidden; }
 .op-sheet > header { flex: none; display: flex; align-items: center; gap: 8px; padding: 10px 10px 10px 16px; border-bottom: 1px solid var(--border); }
 .op-sheet > header strong { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .op-access { position: relative; min-height: 140px; overflow: auto; padding: 6px 0 8px; }
+.op-sheet[data-float-tight~="h"] .op-access { min-height: 72px; }
 .op-access.busy { opacity: .55; pointer-events: none; }
 .op-add { display: flex; gap: 6px; padding: 8px 12px; }
 .op-add .op-input { flex: 1; height: 32px; }
@@ -210,11 +211,10 @@ button.op-chip:hover { background: var(--muted); }
 .op-switch[aria-checked="true"] { background: var(--accent); }
 .op-switch[aria-checked="true"]::after { transform: translateX(16px); }
 .op-switch:disabled { opacity: .5; cursor: default; }
-.op-toast { position: fixed; left: 50%; bottom: calc(64px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 70; max-width: calc(100% - 32px); padding: 8px 14px; background: var(--primary); color: var(--primary-fg); border-radius: var(--r2); corner-shape: squircle; font-size: 13.5px; box-shadow: var(--shadow); }
+.op-toast { position: fixed; z-index: 70; width: max-content; padding: 8px 14px; background: var(--primary); color: var(--primary-fg); border-radius: var(--r2); corner-shape: squircle; font-size: 13.5px; box-shadow: var(--shadow); }
 
 @media (max-width: 620px) {
-  .op-sheet-back { place-items: end center; padding: 0; }
-  .op-sheet { width: 100%; border-radius: var(--r3) var(--r3) 0 0; padding-bottom: env(safe-area-inset-bottom); }
+  .op-sheet { width: 100vw; border-radius: var(--r3) var(--r3) 0 0; padding-bottom: env(safe-area-inset-bottom); }
   .op-add { flex-wrap: wrap; }
 }
 

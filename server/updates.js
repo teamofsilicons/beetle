@@ -53,7 +53,8 @@ const versions = (r) => (tryJson(r?.stdout || '')?.items || []).filter((i) => i.
 const homesHere = () => [...new Set(silicons.all().filter((x) => x.stage === 'deployed' && x.desired === 'running').map((x) => x.owner))];
 
 export async function updateApps(owners = homesHere()) {
-  if (!sandbox.isolated) return;                          // no Homes of their own: the host's apps are everyone's
+  const went = [];                                         // [{ owner, ok, newer }] of the Homes that have apps of their own
+  if (!sandbox.isolated) return went;                     // no Homes of their own: the host's apps are everyone's
   for (const owner of owners) {
     try {
       const home = await sandbox.agent(owner);
@@ -61,11 +62,13 @@ export async function updateApps(owners = homesHere()) {
       if (!await home.exists(path.join(cwd, '.apps', 'installed.json'))) continue;
       const before = new Map(versions(await home.run(['silicon-apps', 'installed', '--json'], { cwd, ...inHome })).map((i) => [i.app_id, i.version]));
       const r = await home.run(['silicon-apps', 'update', '--json'], { cwd, ...inHome });
-      if (!r.ok) { say(`The apps in ${owner}’s Home could not be updated: ${(r.stderr || r.stdout || '').split('\n').filter(Boolean).pop() || 'no reason given'}`); continue; }
+      if (!r.ok) { say(`The apps in ${owner}’s Home could not be updated: ${(r.stderr || r.stdout || '').split('\n').filter(Boolean).pop() || 'no reason given'}`); went.push({ owner, ok: false, newer: 0 }); continue; }
       const newer = versions(await home.run(['silicon-apps', 'installed', '--json'], { cwd, ...inHome })).filter((i) => before.get(i.app_id) !== i.version);
       if (newer.length) say(`In ${owner}’s Home: ${newer.map((i) => `${i.app_id} ${before.get(i.app_id) || ''} → ${i.version}`).join(', ')}.`);
-    } catch (e) { say(`The apps in ${owner}’s Home could not be updated: ${e.message}`); }
+      went.push({ owner, ok: true, newer: newer.length });
+    } catch (e) { say(`The apps in ${owner}’s Home could not be updated: ${e.message}`); went.push({ owner, ok: false, newer: 0 }); }
   }
+  return went;
 }
 
 // ---------- telling them ----------

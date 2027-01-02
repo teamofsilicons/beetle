@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Makes the five dashboards and the five alerts in PostHog, from docs/analytics.md: the pages are its table, the charts its
+// Makes the dashboards and the five alerts in PostHog, from docs/analytics.md: the pages are its table, the charts its
 // queries. Run by hand, from a laptop, by whoever has a key that can write. It never runs on the server.
 //
 //   export BEETLE_POSTHOG_WRITE_KEY=…           dashboard:write, insight:write, alert:write, for this project only
@@ -36,6 +36,7 @@ const CHARTS = {
   sign_in_steps: ['Signing in, by door'],
   invites: ['Invitations'],
   organizations: ['Organizations'],
+  organization_steps: ['What organizations set up, 90 days'],
   answers_days: ['Answers, by day', 'ActionsLineGraph', 'date', ['answered', 'failed', 'within_a_minute']],
   failed_reasons: ['Why answers failed, 7 days'],
   requests_bad: ['Broken and slow requests, 7 days'],
@@ -43,8 +44,20 @@ const CHARTS = {
   versions: ['Versions in use, 7 days'],
   calls: ['Calls, 30 days'],
   volume: ['Events this month'],
-  site_pages: ['Pages of the site, 30 days'],
   features: ['Features, among regulars and others', 'ActionsBar', 'feature', ['regulars', 'others']],
+  screens: ['Screens, 30 days'],
+  controls: ['Controls, 30 days'],
+  uses: ['What is done with features, 30 days'],
+  settings_changed: ['Settings that were changed, 90 days'],
+  notices: ['Notifications, 30 days'],
+  turns_models: ['Turns of silicons by model, 7 days'],
+  speed: ['How long things take, 7 days'],
+  call_quality: ['How calls were, 30 days'],
+  sources: ['Where people came from, 90 days'],
+  site_pages: ['Pages of the site, 30 days'],
+  places: ['Countries, 30 days'],
+  languages: ['Languages, 30 days'],
+  devices: ['Devices, 30 days'],
 };
 // What a page shows of a query that answers more: `accounts` is a row for each account, which is the admin panel's. Here it
 // is only how many are in each state.

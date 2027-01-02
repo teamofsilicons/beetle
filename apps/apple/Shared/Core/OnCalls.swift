@@ -33,8 +33,11 @@ struct OnCall: Hashable, Sendable {
     }
 }
 
-/// Who rings for a call coming in: Silicon Ring's own app, or Beetle.
+/// Whether a call coming in rings in Beetle on this device.
 enum WhoRings {
-    /// What the carbon chose, else what Beetle last said (`GET /api/calls/rings`), else Ring if its app is here.
-    static func beetle(chosen: Bool?, ringApp: Bool, last: String?) -> Bool { chosen ?? (!ringApp || last == "beetle") }
+    /// It does everywhere, whether Silicon Ring's own app is here too or not, until the carbon turns it off on this device.
+    /// Nothing chosen (nil) is not off.
+    static func beetle(chosen: Bool?) -> Bool { chosen ?? true }
+    /// Under the switch in Settings.
+    static func words(_ on: Bool) -> String { on ? "Calls ring here, and you can answer them here" : "Off: calls ring everywhere else you use Beetle" }
 }

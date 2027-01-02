@@ -614,7 +614,7 @@ class CallActivity : com.teamofsilicons.beetle.notify.FrontWindow() {
     /** Everybody else on a call of several, and who of them the carbon may take off it. */
     @Composable
     private fun PeopleSheet(people: List<Face>, onRemove: ((Face) -> Unit)?, onAdd: (() -> Unit)?, onDismiss: () -> Unit) {
-        Sheet(onDismiss, "On the call") {
+        Sheet(onDismiss, "On the call", own = true) {
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
                 people.forEach { f ->
                     Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(start = 20.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -640,7 +640,7 @@ class CallActivity : com.teamofsilicons.beetle.notify.FrontWindow() {
         val picked = remember { mutableStateListOf<Who>() }
         // Somebody else on the call may have added them meanwhile.
         LaunchedEffect(there) { picked.removeAll { it.id in there } }
-        Sheet(onDismiss) {
+        Sheet(onDismiss, own = true) {
             Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 14.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Add people", style = Type.title, modifier = Modifier.weight(1f))
                 Button("Add", { onDismiss(); Beetle.calls.add(picked.toList()) }, look = Look.Accent, enabled = picked.isNotEmpty())

@@ -149,7 +149,7 @@ private struct RestoreDefaults: View {
         switch section {
         case .general: return prefs.appearance != "system" || !prefs.enterSends || prefs.chatSize != .usual
         case .notifications: return !prefs.notify || !prefs.notifyWords || !prefs.sounds || prefs.still != MacQuiet()
-        case .calls: return prefs.ringHere != nil
+        case .calls: return prefs.ringHere == false
         default: return false
         }
     }

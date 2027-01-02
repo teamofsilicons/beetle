@@ -148,10 +148,8 @@ final class Calls {
     /// A call is going on (ringing out, joining or on).
     var busy: Bool { now.map { !$0.over } ?? false }
 
-    /// Whether calls coming in ring in Beetle: not when Silicon Ring's own app is here to ring, unless the carbon says so.
-    var ringsHere: Bool { WhoRings.beetle(chosen: Beetle.prefs.ringHere, ringApp: Calls.ringInstalled, last: Beetle.prefs.whoRings) }
-    /// The same, had the carbon chosen nothing.
-    var ringsHereAnyway: Bool { WhoRings.beetle(chosen: nil, ringApp: Calls.ringInstalled, last: Beetle.prefs.whoRings) }
+    /// Whether calls coming in ring in Beetle on this device: they do, unless the carbon turned that off here.
+    var ringsHere: Bool { WhoRings.beetle(chosen: Beetle.prefs.ringHere) }
 
     /// This run of the app, told apart from the carbon's other Beetles (server/oncall.js).
     static let client = UUID().uuidString.lowercased()
@@ -191,7 +189,6 @@ final class Calls {
     @ObservationIgnored var leftThere: Set<String> = []
     /// The call (by its generation) that went to another device: it goes on there, so it is never left from here.
     @ObservationIgnored private var letGo = 0
-    @ObservationIgnored var askedWho = Date.distantPast
 
     // ---------- starting ----------
 
@@ -229,22 +226,16 @@ final class Calls {
         Task { [weak self] in
             for await ev in Beetle.repo.events() { self?.onFeed(ev) }
         }
-        Task { await askWhoRings(force: true) }
+        takesRings()
         #if DEBUG
         pretendFromLaunch()
         #endif
     }
 
-    /// Whether Silicon Ring's app, when it is here, would ring: signed in as the carbon, and not
-    /// silenced. Asked as Beetle starts, after a sign-in and as it comes to the front; the last
-    /// answer is kept, since a call that comes by push has to ring at once.
-    func askWhoRings(force: Bool = false) async {
+    /// Beetle knows that this device takes calls, and one that rings already rings here too. As the app starts, after a
+    /// sign-in and as it comes to the front.
+    func takesRings() {
         guard Beetle.repo.signedIn else { return }
-        if Calls.ringInstalled {
-            guard force || Date().timeIntervalSince(askedWho) > 60 else { return }
-            askedWho = Date()
-            if let by = try? await api.get("/api/calls/rings?platform=\(Calls.platform)&ring_app=true").so("by"), Beetle.repo.signedIn { Beetle.prefs.whoRings = by }
-        } else { Beetle.prefs.whoRings = nil }
         publishToken()
         showWaiting()
     }
@@ -260,8 +251,6 @@ final class Calls {
         offered = nil
         videoChats = []
         leftThere = []
-        Beetle.prefs.whoRings = nil
-        askedWho = .distantPast
     }
 
     // ---------- calls coming in ----------
