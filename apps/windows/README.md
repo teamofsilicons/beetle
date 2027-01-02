@@ -43,7 +43,8 @@ on the loopback address, for that one page and its `state`, until the sign-in is
 `Views/SettingsHub.cs` lies over the window, with the chat left as it was under it. Where each part is, which older names
 lead there (`home`, `pc`, `silicon/…`) and how a setting is found by its words is in `Beetle.Core/SettingsAt.cs`, with tests
 that run anywhere. The parts are in `Views/SettingsParts.cs`, beside the pages that were there before: Home, This PC and a
-silicon's own. A new setting is a row with a `Mark("name", …)` and a line in `SettingsThings`, so that the search finds it.
+silicon's own. A new setting is a row with a `Mark("name", …)` and a line in `SettingsThings`, so that the search finds it (an
+organization's are in `SettingsFind.OfOrg`).
 `Shell.Go("settings/<part>")` opens one, and so does `Beetle.exe --go settings/<part>`. So do Ctrl+comma, the button
 beside the plus over the chat list, and the menu at its foot.
 
@@ -64,7 +65,23 @@ isn't in any other. One is in use, `Here.Hub`. Only its feed is open, and what c
   (`--as`), a call, a question about this PC, an open document. With one account nothing is named anywhere.
 - **Whoever updates** keeps what they had: the one sign-in of before becomes the first, and its folders stay. `AccountsTests` opens a folder that the
   version before this wrote.
+- **An organization can take away an app Beetle needs.** Its account then waits, still signed in (`Repo.Blocked`): a page says why, its notifications go,
+  another account's feed brings what comes for the rest (`Accounts.Hears`), and it goes on by itself once the app is allowed again.
 - A setting is this PC's (the window, sounds, the shortcut) unless it is named in `Prefs.OfTheAccount` (`Beetle.Core/Session.cs`).
+
+## Organizations
+
+What they are and what each address answers is in docs/organizations.md. What is decided is in `Beetle.Core/Org`, without a window and with tests
+(`OrgInsideTests`, `OrgRunTests`); what is drawn is in `Beetle.App/Org`.
+
+- **The pages that fill the window** (`Begin.cs`): how Beetle is used, making an organization, joining one, another account. `Shell.Go("org/new")`.
+- **Its parts in Settings** (`OrgPages.cs`, `People.cs`, `Teams.cs`, `Running.cs`, `ActivityPages.cs`) each read what they need with an `OrgRead` and are
+  drawn by `OrgView`, which has every state a page can be in: grey lines, from before, not theirs, gone, and Silicon Organizations not answering. Then
+  whatever is marked with `.Changes()` is off. So a new page says only what it reads and how it looks when that is there.
+- **Who sees what goes by `can`** of `/api/me`, never by a role: `SettingsAt.Has`. Beetle decides again for each request.
+- **What changes something** answers with a `Did`: what it came to in words, and the way back where there is one. What can't be taken back asks first.
+- **Trying it out.** `npm run dev:orgs` at the top of the repository starts Beetle with stand-ins and an organization with people in it.
+  `BEETLE_ORGS=http://127.0.0.1:<port> dotnet test Beetle.Core.Tests --filter OrgLiveTests` runs this app's own code against it.
 
 ## What floats
 

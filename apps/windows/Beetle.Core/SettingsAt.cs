@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using Beetle.Core.Org;
 
 namespace Beetle.Core;
 
@@ -96,6 +97,25 @@ public sealed record SettingThing(string Title, string At, string About = "", st
 /// <summary>Finding a setting by its words, as on the web (web/hub-find.js): every word has to be somewhere in it, and a hit in its name comes before one in its line, its section or its other words.</summary>
 public static class SettingsFind
 {
+    /// <summary>What there is to find of their organization, as far as it is theirs to open. The names of its parts are found besides.</summary>
+    public static IEnumerable<SettingThing> OfOrg(Me? me)
+    {
+        if (me?.Org is not { } org) return [];
+        List<SettingThing> all =
+        [
+            new("New silicons are for", "org-silicons", "", "everyone chosen default who"), new("Start all, pause all", "org-silicons", "", "stop every silicon resume"),
+            new("Name and photo", "org-profile", $"Of {org.Name}", "logo rename picture icon id"), new("Roles", "org-members", "", "admin owner member make manage promote"), new("Remove somebody", "org-members", "", "kick delete person take out fire"), new("Change a handle", "org-members", "", "rename id username"),
+            new("New team", "org-teams", "", "group department add"), new("Who looks after a team", "org-teams", "", "team admin lead"),
+            new("Invite people", "org-invites", "", "add person member email link join"), new("Links that let people in", "org-invites", "", "url qr code join renew switch off"), new("Who asks to come in", "org-invites", "", "waiting requests approve let in"),
+            new("Who can let guests in", "org-guests", "", "allow outside share"), new("What changed", "org-activity", $"Who did what in {org.Name}", "audit log history export csv"),
+            new("Sign everyone out", "org-security", "", "log out devices stolen lost"), new("Which apps people may use", "org-security", "", "allow block permission access"),
+            new("Offer ownership", "org-owners", "", "hand over transfer give"), new("Step down as an owner", "org-owners", "", "resign quit"), new($"Leave {org.Name}", "org-leave", "", "quit go exit"),
+            new(OrgWords.SeenOfYou(org.Name), "privacy", "", "privacy track watch see activity"),
+            .. HomeRight.All.Select(r => new SettingThing(r.Title, "org-home", r.Id == "make" ? $"In {org.Name}" : $"{org.Name}’s Home", "right who can may allow permission " + r.Id, "right-" + r.Id)),
+        ];
+        return all.Where(t => SettingsAt.Has(t.At, me) && (t.Title != "Sign everyone out" || me.Can.Owners));
+    }
+
     private static string Plain(string s) => new(s.Normalize(NormalizationForm.FormD).Where(c => CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark).Select(char.ToLowerInvariant).ToArray());
     private static List<string> Split(string s)
     {

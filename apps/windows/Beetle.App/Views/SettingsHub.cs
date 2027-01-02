@@ -238,13 +238,7 @@ public static class SettingsThings
     {
         var me = Here.Repo.Me;
         foreach (var s in SettingsAt.For(me)) yield return new(s.Label, s.Id, "", s.Words);
-        if (me?.Org is { } org)
-        {
-            yield return new("New silicons are for", "org-silicons", "", "everyone chosen default who");
-            yield return new("Start all, pause all", "org-silicons", "", "stop every silicon resume");
-            if (SettingsAt.Has("org-home", me))
-                foreach (var r in HomeRight.All) yield return new(r.Title, "org-home", r.Id == "make" ? $"In {org.Name}" : $"{org.Name}’s Home", "right who can may allow permission " + r.Id, "right-" + r.Id);
-        }
+        foreach (var t in SettingsFind.OfOrg(me)) yield return t;
         yield return new("Text size", "general", "Of the words in your chats", "font bigger smaller zoom letters", "text");
         yield return new("Open Beetle when Windows starts", "general", "", "login launch startup boot", "startup");
         yield return new("Keep the PC awake while a silicon works on it", "general", "", "sleep power", "awake");
