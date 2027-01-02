@@ -2,7 +2,10 @@ import XCTest
 
 /// How many are in a group, who may do what there, its link, and why a file won't open (GroupRules.swift).
 final class GroupTests: XCTestCase {
-    private func who(_ id: String, _ more: [String: Any] = [:]) -> JSON { JSON(any: ["id": id, "name": id.dropFirst(2).capitalized, "kind": id.hasPrefix("si:") ? "silicon" : "carbon"].merging(more) { $1 } as [String: Any?]) }
+    private func who(_ id: String, _ more: [String: Any] = [:]) -> JSON {
+        let name: String = String(id.dropFirst(2)).capitalized      // typed: an older Swift takes it for the function of that name
+        return JSON(any: ["id": id, "name": name, "kind": id.hasPrefix("si:") ? "silicon" : "carbon"].merging(more) { $1 } as [String: Any?])
+    }
     private func info(_ members: [JSON], _ more: KeyValuePairs<String, Any?> = [:]) -> ChatInfo { ChatInfo(JSON.of(["id": "g", "kind": "group", "title": "Garden", "named": true, "members": JSON.array(members)]).merging(.of(more))) }
 
     func testTheCountIsBeetlesOwn() {

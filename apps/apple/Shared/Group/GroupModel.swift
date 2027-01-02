@@ -93,6 +93,7 @@ final class GroupModel {
         do {
             let j = try await run()
             if j.b("left") { onLeft(); await Beetle.repo.loadRail(); return true }
+            busy = nil                      // first: a row that comes with the answer would stay as busy as it was born
             took(ChatInfo(j))
             Feel.success()
             if let ok { Toast.show(ok) }
@@ -139,6 +140,7 @@ final class GroupModel {
         defer { busy = nil }
         do {
             let j = try await run()
+            busy = nil                      // first, as in `change`
             withAnimation(.snappy(duration: 0.25)) { link = GroupLink(j) }
             if let ok { Toast.show(ok) }
             return j

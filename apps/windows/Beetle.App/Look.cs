@@ -381,7 +381,7 @@ internal static class Look
         await Shot("box-one-line");
         Must(Level(), $"plus, words and Send stand on one line, {Talk.Composer.Tall_} tall: {Heights()}", log);
         await Type(" :smil");
-        Must(chat.Suggestions.Count > 1 && Id_("suggestions") is not null, $"“:smil” lists what fits: {string.Join(' ', chat.Suggestions.Select(s => s.Id))}", log);
+        Must(chat.Suggestions.Count > 1 && Id_("emoji-strip") is not null, $"“:smil” lists what fits: {string.Join(' ', chat.Suggestions.Select(s => s.Id))}", log);
         await Shot("box-names");
         await Key_(0x28);
         await Key_(0x26);
