@@ -19,7 +19,7 @@ public class AccountsTests : InTown
     {
         await Until(() => Words(a.Shell).Contains("Scout at home"), "the chats");
         var words = Words(a.Shell);
-        Assert.Contains("Chats", words);
+        Assert.Contains("Beetle", words);
         Assert.DoesNotContain("Individual", words);
         Assert.Equal("Beetle", a.Shell.Title);
         Press(Find<Press>(a.Shell, "me")!);
@@ -49,7 +49,7 @@ public class AccountsTests : InTown
         Assert.Contains("Acme", words);
         Assert.DoesNotContain("Scout at home", words);
         Assert.DoesNotContain("Bo", words);
-        Assert.DoesNotContain("Chats", words);
+        Assert.DoesNotContain("Beetle", words);
         Assert.DoesNotContain(Make.Under(shell).OfType<Box>(), b => b.Text == "Half a thou");
         // The same silicon, in this account: another chat, with nothing written in it.
         shell.OpenChat("s:scout");

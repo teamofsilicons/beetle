@@ -16,7 +16,7 @@ public interface ISheet
 public sealed class Shell : Window
 {
     private readonly Grid _root = new(), _main = new(), _over = new(), _hub = new(), _begin = new(), _fills = new();
-    private readonly Border _side = new() { Width = 312, BorderBrush = Skin.Line, BorderThickness = new(0, 0, 1, 0), Background = Skin.Canvas };
+    private readonly Border _side = new() { Width = 312, Background = Skin.Canvas };
     private readonly Border _page = new() { Background = Skin.White };
     // Under a chat's name and above what is said: at the foot they would lie over the message box, and its buttons could not be pressed.
     private readonly StackPanel _lines = new() { VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Center };
@@ -45,9 +45,11 @@ public sealed class Shell : Window
         Place(quiet);
         _main.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         _main.ColumnDefinitions.Add(new());
-        Grid.SetColumn(_page, 1);
+        // The list is the base, and what is open lies on it. Windows' own title bar has the base's colour: the sheet begins right under it.
+        var paper = Paper(_page, new(0, 0, 8, 8)).Id("paper");
+        Grid.SetColumn(paper, 1);
         _main.Children.Add(_side);
-        _main.Children.Add(_page);
+        _main.Children.Add(paper);
         // Each of these lies over the one before it: the chats, Settings, what fills the window for a moment.
         _root.Children.Add(Col(0, _top, Fill(_fills, [_main, _hub, _begin]).Grow()));
         _root.Children.Add(_over);
@@ -60,7 +62,7 @@ public sealed class Shell : Window
         Here.Calls.Changed += CallNow;
         Activated += (_, _) => { Here.Hub.Foreground = true; Covers(); _ = Here.Hub.Access.Load(); if (Chat is { } c) { c.Chat.Resumed(); Here.Repo.Focus(c.Chat.Key, c.Chat.Cid); if (Here.Hub.Attention.InFront) Toasts.Clear(Here.Hub, c.Chat.Key); } };
         Deactivated += (_, _) => { Here.Hub.Foreground = ChatWindow.AnyActive; if (!Here.Hub.Foreground) Here.Repo.Focus(null, null); };
-        SourceInitialized += (_, _) => Native.Frame(this, 0xFAFAFA);
+        SourceInitialized += (_, _) => Native.Frame(this, 0xF8F8F8);
         void Sides() { _side.Width = ActualWidth < 820 ? 256 : 312; _lines.Margin = new((_side.IsVisible ? _side.Width : 0) + 12, 68, 12, 0); }
         SizeChanged += (_, _) => Sides();
         _side.IsVisibleChanged += (_, _) => Sides();

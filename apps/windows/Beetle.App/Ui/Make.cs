@@ -66,6 +66,40 @@ public static class Make
     public static T Id<T>(this T e, string id) where T : DependencyObject { AutomationProperties.SetAutomationId(e, id); return e; }
     public static T Show<T>(this T e, bool on) where T : UIElement { e.Visibility = on ? Visibility.Visible : Visibility.Collapsed; return e; }
 
+    /// <summary>
+    /// What is open, as a sheet of paper on the base: white, with a fine edge and small round corners. It is clipped once,
+    /// so that nothing in it has to know of them.
+    /// </summary>
+    public static Border Paper(FrameworkElement inside, Thickness around)
+    {
+        inside.SizeChanged += (_, e) => inside.Clip = new RectangleGeometry(new Rect(e.NewSize), 7, 7);
+        return Round(inside, Skin.White, 8, null, Skin.Edge).With(b => b.Margin = around);
+    }
+
+    /// <summary>A search that is always there: filled while it rests, with the keys that lead to it, and written in right where it is.</summary>
+    /// <param name="find">Where one writes. It is made bare.</param>
+    /// <param name="keys">"Ctrl K"</param>
+    public static Border Search(Box find, string keys)
+    {
+        (find.Bare, find.FontSize, find.MinHeight, find.Padding, find.VerticalAlignment) = (true, 14, 0, new(0), VerticalAlignment.Center);
+        var key = Round(Text(keys, 11, Skin.Second, FontWeights.Medium, false), Skin.White, 5, new(5, 2, 5, 2), Skin.Line).At(v: VerticalAlignment.Center);
+        var clear = IconBtn("x", "Empty the search", null, 24, Skin.Second);
+        var box = Round(Row(8, Icon("magnifying-glass", 16, Skin.Second).At(v: VerticalAlignment.Center), find.Grow(), key, clear), Skin.Muted, 8, new(9, 0, 4, 0), Skin.Muted).With(b => { b.Height = 32; b.Cursor = Cursors.IBeam; });
+        void Look()
+        {
+            var on = find.IsKeyboardFocusWithin || find.Text.Length > 0;
+            (box.Background, box.BorderBrush) = on ? (Skin.White, Skin.LineStrong) : (Skin.Muted, Skin.Muted);
+            key.Show(!on);
+            clear.Show(find.Text.Length > 0);
+        }
+        clear.Click += (_, _) => { find.Text = ""; find.Focus(); };
+        find.IsKeyboardFocusWithinChanged += (_, _) => Look();
+        find.TextChanged += (_, _) => Look();
+        box.MouseLeftButtonDown += (_, e) => { find.Focus(); e.Handled = true; };
+        Look();
+        return box;
+    }
+
     public static Border Round(UIElement? child, Brush? ground = null, double radius = 11, Thickness? pad = null, Brush? line = null) => new()
     {
         Child = child, Background = ground, CornerRadius = new(radius), Padding = pad ?? new(0), BorderBrush = line, BorderThickness = new(line is null ? 0 : 1),

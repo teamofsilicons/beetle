@@ -35,9 +35,9 @@ public sealed class SideBar : Grid
         };
         _list.PreviewKeyDown += Arrows;
         _find.GotKeyboardFocus += (_, _) => _hub.Measure.Control("list.search");
-        _head = Row(4).Pad(12, 11, 9, 8);
-        _scroll = Scroll(_list.Pad(7, 0, 7, 10));
-        Children.Add(Col(0, _head, _find.Pad(12, 0), new ScrollViewer { Content = _chips.Pad(12, 8, 12, 8), HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false }.With(SideWheel), _scroll.Grow(), new CountCard(), new TrustCard(), new Border { BorderBrush = Skin.Line, BorderThickness = new(0, 1, 0, 0), Child = new FootPanel { Padding = new(6) } }));
+        _head = Row(2).Pad(12, 0, 8, 0).With(h => h.Height = 52);
+        _scroll = Scroll(_list.Pad(8, 0, 8, 10));
+        Children.Add(Col(0, _head, Search(_find, "Ctrl K").Pad(8, 0), new ScrollViewer { Content = _chips.Pad(8, 10, 8, 8), HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false }.With(SideWheel), _scroll.Grow(), new CountCard(), new TrustCard(), new FootPanel { Padding = new(6) }));
         Loaded += (_, _) => { Off(); _hub.Repo.RailChanged += Draw; Here.Calls.Changed += Going; _hub.Repo.DoingChanged += Does; _hub.Repo.InvitationsChanged += Draw; _hub.Repo.MeChanged += Head; _hub.Asks.Changed += Draw; Head(); Draw(); };
         Unloaded += (_, _) => Off();
         // "3 min" goes on by itself.
@@ -80,6 +80,7 @@ public sealed class SideBar : Grid
         _shell.OpenChat(_order[(at < 0 ? (by > 0 ? 0 : _order.Count - 1) : (at + by + _order.Count) % _order.Count)]);
     }
 
+    private static readonly ImageSource? Sign = Pictures.Decode(SignInPage.Asset("Assets/beetle.png"), 112);
     private string? _named;
     private void Head()
     {
@@ -89,9 +90,10 @@ public sealed class SideBar : Grid
         _named = space.ToString();
         _head.Children.Clear();
         Press add = null!;
-        add = IconBtn("plus", "New (Ctrl+N)", () => Menu(Item("New chat", "chat-circle", NewChat.Open).Counts("list.new_chat"), Item("New group", "users-three", () => NewChat.Open(true)).Counts("list.new_group"), Here.Repo.Me?.Can is { Make: false, Ask: true } ? Item("Ask for a silicon", "sparkle", () => _shell.Go("new")) : Item("New silicon", "sparkle", () => _shell.Go("new")).Counts("list.new_silicon")).Open(add), 36).Id("new");
-        _head.Children.Add(space.IsOrg ? Row(9, AccountsHere.Mark(space, 26), Text(space.Name, 18, null, FontWeights.SemiBold, false).Grow()).Called($"Chats in {space.Name}").Id("where").Pad(3, 0, 0, 0).Grow() : Text("Chats", 19, null, FontWeights.SemiBold).Pad(4, 0, 0, 0).Grow());
-        _head.Children.Add(IconBtn("gear-six", "Settings (Ctrl+,)", () => _shell.Go("settings"), 36).Id("settings"));
+        add = IconBtn("plus", "New (Ctrl+N)", () => Menu(Item("New chat", "chat-circle", NewChat.Open).Counts("list.new_chat"), Item("New group", "users-three", () => NewChat.Open(true)).Counts("list.new_group"), Here.Repo.Me?.Can is { Make: false, Ask: true } ? Item("Ask for a silicon", "sparkle", () => _shell.Go("new")) : Item("New silicon", "sparkle", () => _shell.Go("new")).Counts("list.new_silicon")).Open(add), 34).With(b => b.Hover = Skin.Over).At(v: VerticalAlignment.Center).Id("new");
+        _head.Children.Add(Row(9, space.IsOrg ? AccountsHere.Mark(space, 28) : new Image { Source = Sign, Width = 28, Height = 28 }, Text(space.IsOrg ? space.Name : "Beetle", 16, null, FontWeights.SemiBold, false).Grow().At(v: VerticalAlignment.Center))
+            .Called(space.IsOrg ? $"Chats in {space.Name}" : "Your chats").Id("where").At(v: VerticalAlignment.Center).Grow());
+        _head.Children.Add(IconBtn("gear-six", "Settings (Ctrl+,)", () => _shell.Go("settings"), 34).With(b => b.Hover = Skin.Over).At(v: VerticalAlignment.Center).Id("settings"));
         _head.Children.Add(add);
     }
 
@@ -106,7 +108,7 @@ public sealed class SideBar : Grid
             var on = f == Filter.All ? _filters.Count == 0 : _filters.Contains(f);
             var n = f switch { Filter.Requests => Here.Repo.Invitations.Count + items.Count(i => i.Asks) + Here.Hub.Asks.Waiting.Count(), Filter.Unread => items.Count(i => i.Unread > 0), _ => 0 };
             if (f == Filter.Requests && n == 0 && !on && Here.Hub.Asks.Blocked.Count == 0) continue;
-            var b = Tap(Text(n > 0 ? $"{words} {n}" : words, 13, on ? Skin.White : Skin.Second, FontWeights.Medium, false).Pad(10, 5), () =>
+            var b = Tap(Row(6, Text(words, 13, on ? Skin.Ink : Skin.Second, FontWeights.Medium, false).At(v: VerticalAlignment.Center), n > 0 ? Round(Text($"{n}", 11, Skin.White, FontWeights.SemiBold, false).Middle(), Skin.Accent, 5, new(4, 0, 4, 1)).With(x => x.MinWidth = 17).At(v: VerticalAlignment.Center) : null).Pad(8, 0), () =>
             {
                 // One at a time by a press; Ctrl adds another, as everywhere in Windows.
                 if (f == Filter.All) _filters.Clear();
@@ -114,9 +116,9 @@ public sealed class SideBar : Grid
                 else { var only = _filters.Count == 1 && _filters.Contains(f); _filters.Clear(); if (!only) _filters.Add(f); }
                 Here.Hub.Prefs["filters"] = J.Texts(_filters.Select(x => x.ToString()));
                 Draw();
-            }, 9).Called(words).Id("filter-" + f);
-            b.Background = on ? Skin.Primary : Skin.Muted;
-            b.Hover = on ? Skin.B(0x303030) : Skin.Pressed;
+            }, 7).Called(n > 0 ? $"{words}, {n}" : words).Id("filter-" + f);
+            (b.Height, b.BorderThickness, b.BorderBrush) = (26, new(1), on ? Skin.Line : Skin.Clear);
+            if (on) b.Background = b.Hover = Skin.White; else b.Hover = Skin.Over;
             _chips.Children.Add(b);
         }
     }
@@ -180,16 +182,17 @@ public sealed class SideBar : Grid
 
     private FrameworkElement Line(RailItem i, bool on, string? draft)
     {
-        var face = new Avatar(i.Who, 42);
+        var face = new Avatar(i.Who, 36);
         var call = i.IsGroup && Here.Calls.Going(i.Key) is not null;
         var words = i.Unfinished ? "Not finished. Press to go on." : draft is not null ? draft : i.Last is { } l ? (l.Mine ? "You: " : i.IsGroup && l.From is { } f ? f.FirstName + ": " : "") + l.Text.ReplaceLineEndings(" ") : i.Asks ? "Wants to chat" : i.IsSilicon ? "Say hello" : "";
-        var under = Emoji.Line(words, 13.5, i.Unread > 0 && !i.Muted ? Skin.Second : Skin.Soft);
+        var under = Emoji.Line(words, 13, on || i.Unread > 0 && !i.Muted ? Skin.Second : Skin.Soft);
         if (draft is not null) under.Inlines.InsertBefore(under.Inlines.FirstInline ?? Added(under), new System.Windows.Documents.Run("Draft: ") { Foreground = Skin.Accent });
-        var row = Tap(Row(11, face,
-            Col(2, Row(5, Text(i.Name, 15, null, i.Unread > 0 ? FontWeights.SemiBold : FontWeights.Medium, false).Grow(), call ? Icon("phone", 14, Skin.Good, true) : null, i.Muted ? Icon("bell-slash", 13, Skin.Faint) : null, i.Pin is not null ? Icon("push-pin", 13, Skin.Faint) : null, Tiny(When.Short(i.Last?.At ?? i.At))),
-                Row(6, draft is null && i.Last is { Call: true } ? Icon("phone-x", 14, Skin.Bad) : null, under.Grow(), i.Asks ? Badge("New", Skin.AccentStrong, Skin.AccentSoft) : null, i.Unread > 0 ? Round(Text(i.Unread > 99 ? "99+" : $"{i.Unread}", 11.5, Skin.White, FontWeights.SemiBold, false).Middle(), i.Muted ? Skin.Faint : Skin.Accent, 7, new(5, 1, 5, 1)).With(b => b.MinWidth = 19) : null)).Grow().At(v: VerticalAlignment.Center)).Pad(9, 8), () => _shell.OpenChat(i.Key), 12)
+        var row = Tap(Row(10, face,
+            Col(1, Row(5, Text(i.Name, 14, null, i.Unread > 0 ? FontWeights.SemiBold : FontWeights.Medium, false).Grow(), call ? Icon("phone", 14, Skin.Good, true) : null, i.Muted ? Icon("bell-slash", 13, Skin.Faint) : null, i.Pin is not null ? Icon("push-pin", 13, Skin.Faint) : null, Tiny(When.Short(i.Last?.At ?? i.At), on ? Skin.Second : null)),
+                Row(6, draft is null && i.Last is { Call: true } ? Icon("phone-x", 14, Skin.Bad) : null, under.Grow(), i.Asks ? Badge("New", Skin.AccentStrong, Skin.AccentSoft) : null, i.Unread > 0 ? Round(Text(i.Unread > 99 ? "99+" : $"{i.Unread}", 11.5, Skin.White, FontWeights.SemiBold, false).Middle(), i.Muted ? Skin.Faint : Skin.Accent, 7, new(5, 1, 5, 1)).With(b => b.MinWidth = 19) : null)).Grow().At(v: VerticalAlignment.Center)).Pad(8, 0), () => _shell.OpenChat(i.Key), 8)
             .Called($"{i.Name}{(call ? ", on a call" : "")}{(i.Unread > 0 ? $", {i.Unread} new" : "")}. {words}").Id("chat:" + i.Key);
-        if (on) { row.Background = Skin.White; row.Hover = Skin.White; row.BorderBrush = Skin.Line; row.BorderThickness = new(1); }
+        (row.Height, row.Margin) = (50, new(0, 0, 0, 2));
+        if (on) row.Background = row.Hover = Skin.Pressed; else row.Hover = Skin.Over;
         row.WithMenu(() => MenuOf(i));
         row.MouseDoubleClick += (_, _) => ChatWindow.Open(i.Key);
         Drag(row, i);
@@ -296,7 +299,7 @@ public sealed class SideBar : Grid
         var t = new TextBlock { FontFamily = Skin.Font, FontSize = 13.5, Foreground = Skin.Soft, TextWrapping = TextWrapping.Wrap, MaxHeight = 38, TextTrimming = TextTrimming.CharacterEllipsis };
         if (at >= 0) { var from = Math.Max(0, at - 24); t.Inlines.Add(new System.Windows.Documents.Run((from > 0 ? "…" : "") + text[from..at])); t.Inlines.Add(new System.Windows.Documents.Run(text.Substring(at, q.Length)) { Foreground = Skin.Ink, FontWeight = FontWeights.SemiBold }); t.Inlines.Add(new System.Windows.Documents.Run(text[(at + q.Length)..])); }
         else t.Text = text;
-        return Tap(Row(11, new Avatar(i.Who, 32).Top(), Col(1, Row(6, Text(i.Name, 14, null, FontWeights.Medium, false).Grow(), Tiny(When.Short(e.At))), t).Grow()).Pad(9, 7), () => { _shell.OpenChat(i.Key); if (_shell.Chat is { } c && c.Chat.Key == i.Key) Here.Do(() => c.Thread.GoTo(e)); }, 12).Called($"{i.Name}: {text}");
+        return Tap(Row(11, new Avatar(i.Who, 32).Top(), Col(1, Row(6, Text(i.Name, 14, null, FontWeights.Medium, false).Grow(), Tiny(When.Short(e.At))), t).Grow()).Pad(9, 7), () => { _shell.OpenChat(i.Key); if (_shell.Chat is { } c && c.Chat.Key == i.Key) Here.Do(() => c.Thread.GoTo(e)); }, 8).Called($"{i.Name}: {text}").With(b => b.Hover = Skin.Over);
     }
 }
 

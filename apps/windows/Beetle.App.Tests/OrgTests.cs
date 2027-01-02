@@ -32,7 +32,7 @@ public class OrgTests : InTown
         Assert.Contains("From Dev Marlow. To Design", words);
         Assert.Contains("You can add the other at any time.", words);
         // Nothing is under it, and it can't be closed.
-        Assert.DoesNotContain("Chats", words);
+        Assert.Null(Find<FrameworkElement>(a.Shell, "where"));
         Assert.Null(Find<Press>(a.Shell, "begin-close"));
         Proof.Keep(a.Shell, "org-start");
         await Small(a, "org-start-small");

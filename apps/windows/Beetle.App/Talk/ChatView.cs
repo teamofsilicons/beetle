@@ -168,7 +168,7 @@ public sealed partial class ChatView : Grid, IThread
         _sideTurn = Mirrored(IconBtn("sidebar-simple", "Hide side panel", TurnSide, 36)).Id("side-panel");
         acts.Children.Add(_sideTurn);
         Sides();
-        _head.Child = new Border { BorderBrush = Skin.Line, BorderThickness = new(0, 0, 0, 1), Child = Row(6, who.Left().Grow(), acts.At(v: VerticalAlignment.Center)).Pad(9, 5, 11, 5), MinHeight = 56, Background = Skin.White };
+        _head.Child = new Border { BorderBrush = Skin.Line, BorderThickness = new(0, 0, 0, 1), Child = Row(6, who.Left().Grow(), acts.At(v: VerticalAlignment.Center)).Pad(7, 0, 9, 0), MinHeight = 52, Background = Skin.White };
     }
 
     public static Press ActionButton(ChatAction a, Action go, bool row = false)

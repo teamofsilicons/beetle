@@ -41,9 +41,9 @@ public static class Asked
         if (requests && q.Length == 0) foreach (var w in Asks.Blocked) yield return ("b:" + w.Id, w.Label, () => Blocked(w));
     }
 
-    private static FrameworkElement Row_(SiliconAsk a) => Tap(Row(11, new Avatar(a.By, 42),
-        Col(2, Row(5, Text(a.By.Label, 15, null, FontWeights.SemiBold, false).Grow(), Tiny(When.Short(a.At))), Row(6, Small($"Asks to make {a.Wish.Label}", Skin.Second, false).Grow(), Badge("New", Skin.AccentStrong, Skin.AccentSoft))).Grow().At(v: VerticalAlignment.Center)).Pad(9, 8), () => Look(a.Id), 12)
-        .Called($"{a.By.Label} asks to make {a.Wish.Label}").Id("ask:" + a.Id);
+    private static FrameworkElement Row_(SiliconAsk a) => Tap(Row(10, new Avatar(a.By, 36),
+        Col(1, Row(5, Text(a.By.Label, 14, null, FontWeights.SemiBold, false).Grow(), Tiny(When.Short(a.At))), Row(6, Small($"Asks to make {a.Wish.Label}", Skin.Second, false).Grow(), Badge("New", Skin.AccentStrong, Skin.AccentSoft))).Grow().At(v: VerticalAlignment.Center)).Pad(8, 0), () => Look(a.Id), 8)
+        .Called($"{a.By.Label} asks to make {a.Wish.Label}").Id("ask:" + a.Id).With(b => (b.Height, b.Margin, b.Hover) = (50, new(0, 0, 0, 2), Skin.Over));
 
     private static FrameworkElement Blocked(Who w) => Col(2, Small($"{w.Label} can’t ask you for silicons.").With(t => t.TextAlignment = TextAlignment.Center), Allow(w, Kind.Quiet).Middle()).Pad(9, 8);
 

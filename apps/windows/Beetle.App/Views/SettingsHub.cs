@@ -33,14 +33,14 @@ public sealed class SettingsHub : Grid, IDisposable
             if (e.Key == Key.Enter && Found() is [var first, ..]) { e.Handled = true; Open(first); }
             else if (e.Key == Key.Down) { e.Handled = true; _list.MoveFocus(new TraversalRequest(FocusNavigationDirection.First)); }
         };
-        var side = new Border { Width = 232, BorderBrush = Skin.Line, BorderThickness = new(0, 0, 1, 0), Child = Col(0, _find.Pad(12, 14, 12, 8), Scroll(_list.Pad(8, 0, 8, 12)).Grow()) };
-        var inside = Row(0, side, Col(0, _crumbs, _in.Grow()).Grow());
+        var side = new Border { Width = 240, Child = Col(0, Search(_find, "/").Pad(8, 8, 8, 8), Scroll(_list.Pad(8, 0, 8, 12)).Grow()) };
+        var inside = Row(0, side, Paper(Col(0, _crumbs, _in.Grow()), new(0, 8, 8, 8)).Id("settings-paper").Grow());
         // What is in it has a ground of its own: without this its square corners cover the round ones.
-        inside.SizeChanged += (_, e) => inside.Clip = new RectangleGeometry(new Rect(e.NewSize), 17, 17);
-        var panel = Round(inside, Skin.Canvas, 18, null, Skin.LineStrong);
+        inside.SizeChanged += (_, e) => inside.Clip = new RectangleGeometry(new Rect(e.NewSize), 11, 11);
+        var panel = Round(inside, Skin.Canvas, 12, null, Skin.LineStrong);
         (panel.MaxWidth, panel.MaxHeight) = (1180, 900);
         panel.Margin = new(28, 24, 28, 24);
-        SizeChanged += (_, _) => { var small = ActualWidth < 900; panel.Margin = small ? new(12) : new(28, 24, 28, 24); side.Width = small ? 196 : 232; };
+        SizeChanged += (_, _) => { var small = ActualWidth < 900; panel.Margin = small ? new(12) : new(28, 24, 28, 24); side.Width = small ? 204 : 240; };
         Children.Add(panel);
         MouseLeftButtonDown += (_, e) => { if (e.OriginalSource == this) _close(); };
         Loaded += (_, _) => { Listen(false); Listen(true); };
@@ -167,7 +167,7 @@ public sealed class SettingsHub : Grid, IDisposable
             Anew();
         })).With(b => b.MinHeight = 30).Id("settings-defaults"));
         row.Children.Add(IconBtn("x", "Close (Esc)", _close, 32, Skin.Second).Id("settings-close"));
-        _crumbs.Child = row.Pad(18, 10, 12, 6);
+        _crumbs.Child = new Border { Height = 52, BorderBrush = Skin.Line, BorderThickness = new(0, 0, 0, 1), Child = row.Pad(18, 0, 10, 0) };
     }
 
     /// <summary>Brings the setting that was looked for into sight, and lights it for a moment.</summary>
@@ -206,8 +206,8 @@ public sealed class SettingsHub : Grid, IDisposable
             var news = s.Id == "rules" ? _hub.Trust.News : 0;
             UIElement? mark = news > 0 ? Badge($"{news}", Skin.White, Skin.Accent) : s.Id == "computer" && asks > 0 ? Badge($"{asks}", Skin.White, Skin.Accent) : s.Id is "home" or "org-home" && FootPanel.Trouble is not null ? Icon("warning-circle", 15, Skin.Warn) : s.Id == "updates" && Here.Updates.Ready is not null ? Round(null, Skin.Accent, 4).Wide(7).Tall(7).At(v: VerticalAlignment.Center) : null;
             var on = s.Id == now;
-            var b = Tap(Row(9, Icon(s.Icon, 17, on ? Skin.Ink : Skin.Second), Text(s.Label, 14, on ? Skin.Ink : Skin.Second, FontWeights.Medium, false).Grow(), mark).Pad(8, 7), () => Show(s.Id), 9).Called(s.Label).Id("section-" + s.Id);
-            if (on) b.Background = b.Hover = Skin.Pressed;
+            var b = Tap(Row(9, Icon(s.Icon, 17, on ? Skin.Ink : Skin.Second), Text(s.Label, 14, on ? Skin.Ink : Skin.Second, FontWeights.Medium, false).Grow(), mark).Pad(8, 7), () => Show(s.Id), 8).Called(s.Label).Id("section-" + s.Id);
+            if (on) b.Background = b.Hover = Skin.Pressed; else b.Hover = Skin.Over;
             c.Children.Add(b);
         }
         _list.Swap(c);

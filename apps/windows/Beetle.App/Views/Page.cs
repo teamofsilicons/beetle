@@ -10,7 +10,7 @@ public abstract class Page_ : Grid, IDisposable
 
     protected Page_(string title, double wide = 640, Action? back = null)
     {
-        Background = Skin.Canvas;
+        Background = Skin.White;
         _title = Heading(title);
         Head.Margin = new(0, 20, 0, 14);
         if (back is not null) Head.Children.Add(IconBtn("caret-left", "Back", back, 34));
