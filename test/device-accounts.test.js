@@ -131,18 +131,25 @@ test('a message of another account says which chat it is of, also where that one
   const p = await page(['c:dev.globex', 'c:dev'], { beside: true });
   await p.heard('rail.unread', from('c:dev'));
   const heard = (text) => p.heard('message', (e) => e.for === 'c:dev' && e.entry?.text === text);
-  const inList = async (key) => (await ok('c:dev', 'GET', '/api/rail')).items.find((i) => i.key === key);
+  // The list has a message a moment after the pages heard of it.
+  const inList = async (key, starts) => {
+    for (const last = Date.now() + 15000; ; await new Promise((r) => { setTimeout(r, 50); })) {
+      const it = (await ok('c:dev', 'GET', '/api/rail')).items.find((i) => i.key === key);
+      if (it?.last?.text?.startsWith(starts)) return it;
+      if (Date.now() > last) throw new Error(`The list never had "${starts}": ${JSON.stringify(it)}`);
+    }
+  };
   const kim = await ok('c:dev', 'POST', '/api/contacts', { id: 'c:kim' });
   await say('c:dev', 'The first I write to you', 'c:kim');
   const first = await heard('The first I write to you');
-  const { title, kind, id, uuid: of } = await inList(first.key);
+  const { title, kind, id, uuid: of } = await inList(first.key, 'The first I write');
   assert.deepEqual(first.chat, { key: first.key, kind, title, id, uuid: of, seed: null, pfp: null, muted: false, says: 'The first I write to you' });
   assert.deepEqual([first.chat.id, first.request], ['c:kim', undefined], JSON.stringify(kim));
 
   const marked = '**Two** new ones, says @c:kim:\n\n- by the `park`';
   await say('c:dev', marked, 'si:scout');
   const scout = await heard(marked);
-  assert.equal(scout.chat.says, (await inList('s:scout')).last.text);
+  assert.equal(scout.chat.says, (await inList('s:scout', 'Two new ones, says')).last.text);
   assert.ok(scout.chat.says.startsWith('Two new ones, says @Kim'), scout.chat.says);
   const dm = w.dms.of('c:dev');
   const cid = dm.direct('c:kim');

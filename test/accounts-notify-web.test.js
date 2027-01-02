@@ -12,7 +12,21 @@ let world;
 before(async () => { if (!skip) world = await createWorld(); });
 after(async () => { await world?.close(); });
 
-const open = (who, to = '/', size) => openWindow(`${world.url}/api/dev/accounts?as=${who}&to=${encodeURIComponent(to)}`, size);
+// Each window notes what its feed says, and can be given its list of accounts only after a while (`slow`, in milliseconds).
+async function open(who, to = '/', { slow = 0, ...size } = {}) {
+  const win = await openWindow('about:blank', size);
+  await win.say('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
+    const Feed = window.EventSource;
+    window.fed = [];
+    window.EventSource = class extends Feed { constructor(...a) { super(...a); this.addEventListener('message', (m) => window.fed.push(JSON.parse(m.data))); } };
+    const ask = window.fetch;
+    window.fetch = async (...a) => { const got = await ask(...a); if (${slow} && String(a[0]?.url || a[0]).includes('/api/device/accounts')) await new Promise((r) => setTimeout(r, ${slow})); return got; };
+  })()` });
+  await win.go(`${world.url}/api/dev/accounts?as=${who}&to=${encodeURIComponent(to)}`);
+  return win;
+}
+// Its feed is open for this account too. A message or a call made up before that is lost, as the host keeps nothing of it.
+const listens = (win, who) => win.until((id) => window.fed.some((e) => e.type === 'calls' && e.for === id), who);
 const event = (who, body) => world.ok(who, 'POST', '/api/dev/orgs/event', body);
 const shows = (win, sel, text) => win.until((s, t) => [...document.querySelectorAll(s)].some((n) => n.innerText.replace(/\s+/g, ' ').includes(t)), sel, text);
 // Notifications are allowed and noted instead of shown, and the person looks at another window.
@@ -36,6 +50,7 @@ test('a message and a call for another account say whose they are, and open ther
   const win = await open('c:dev.acme,c:dev');
   try {
     await elsewhere(win);
+    await listens(win, 'c:dev');
     await event('c:dev', { type: 'message', from: 'c:ana', text: 'Climbing at **six**?' });
     // The first one of a chat that isn't in the list yet doesn't say which chat it is of: the next one does.
     for (const last = Date.now() + 5000; Date.now() < last && !/"title":"Ana Ruiz"/.test(JSON.stringify(await world.ok('c:dev', 'GET', '/api/rail')));) await new Promise((r) => setTimeout(r, 100));
@@ -59,6 +74,7 @@ test('answering a call for another account goes over to it, after the word about
   const win = await open('c:dev.acme,c:dev', '/', { width: 390, height: 780 });
   try {
     await win.until(() => document.querySelector('.foot-me'));
+    await listens(win, 'c:dev');
     await event('c:dev', { type: 'ring' });
     await win.until(() => { const b = document.querySelector('.ringing .answer'); b?.click(); return !!b; });
     await shows(win, '.modal', 'Silicon Ring records and transcribes every call.');
@@ -67,6 +83,17 @@ test('answering a call for another account goes over to it, after the word about
     await win.until(() => location.pathname === '/@dev/');
     await shows(win, '.call', 'Pebble');
     assert.deepEqual(await win.run(() => [localStorage.getItem('beetle:call-notice:c:dev'), localStorage.getItem('beetle:call-notice:c:dev.acme')]), ['3', null], 'the yes is that account’s alone');
+  } finally { await win.close(); }
+});
+
+test('a call for another account rings also where the list of accounts comes after it', T, async () => {
+  const win = await open('c:dev.acme,c:dev', '/', { width: 390, height: 780, slow: 2500 });
+  try {
+    await listens(win, 'c:dev');
+    await event('c:dev', { type: 'ring' });
+    await win.until(() => window.fed.some((e) => e.type === 'call.ring'));
+    assert.equal(await win.run(() => localStorage.getItem('beetle:accounts')), null, 'the list is still on its way');
+    await shows(win, '.ringing', 'Pebble · Individual');
   } finally { await win.close(); }
 });
 
@@ -88,6 +115,7 @@ test('each account has its own mute and quiet hours, and a muted one says nothin
     await shows(win, '[data-setting^="account-"]', 'Muted');
     assert.deepEqual([(await muteOf('c:dev')).mute, (await muteOf('c:dev.acme')).mute], [{ until: null, calls: true }, null]);
     await elsewhere(win);
+    await listens(win, 'c:dev');
     await event('c:dev', { type: 'message', from: 'c:ana', text: 'Nobody hears this.' });
     await event('c:dev', { type: 'ring' });
     await heard(win, 'Pebble is calling · Individual: Open Beetle to answer.');
