@@ -8,12 +8,13 @@ import * as calllog from './calllog.js';
 import * as contacts from './contacts.js';
 import * as dmchat from './dmchat.js';
 import * as silicons from './silicons.js';
-import { may } from './may.js';
+import { isOrg, may } from './may.js';
 import * as social from './social.js';
 import * as sup from './supervisor.js';
 import { safe } from './records.js';
 import * as media from './media.js';
 import * as mutes from './mutes.js';
+import * as guard from './trust-guard.js';
 import { bad, notFound, now, readJson, realPhoto, writeJson } from './util.js';
 
 const dir = path.join(config.dataDir, 'rail');
@@ -160,7 +161,7 @@ function wanted(session, d, c) {
   const shape = shapeOf(c, session);
   const one = shape.one;
   if (!shape.people.some((a) => isMe(a, session)) || (!shape.group && (!one || one.deleted))) return false;
-  if (one && reachableSilicon(session, one.id)) return false;
+  if (one && (reachableSilicon(session, one.id) || notForThem(session, one.id))) return false;
   const m = c.last_message;
   const fromThem = (!!m && !m.deleted_at && !!m.sender && !isMe(m.sender, session)) || Number(c.unread_count) > 0;
   if (!fromThem) return false;
@@ -488,6 +489,12 @@ function reachableSilicon(session, sid) {
   } catch { return null; }
 }
 
+// An organization's silicon on this host that isn't for them, or isn't any more: its chat stays with Silicon DM, and out of this list.
+function notForThem(session, sid) {
+  if (!/^si:/.test(sid || '') || !silicons.exists(sid.slice(3))) return false;
+  try { const spec = silicons.load(sid.slice(3)); return isOrg(spec.owner) && !may(session, 'use', spec); } catch { return false; }
+}
+
 const directWith = (c, sid, session) => shapeOf(c, session).one?.id === sid;
 
 // Every silicon here the carbon made or was invited to, read in one pass over the host's silicons.
@@ -550,7 +557,7 @@ function build(session, page, viaDm) {
   const items = specs.map((spec) => siliconItem(session, spec, viaDm ? convs.find((c) => directWith(c, spec.id, session)) : null, records.find((r) => r.peer?.id === spec.id), viaDm));
   // A sign-in without DM cannot open the chats kept from DM; they come back with it.
   for (const rec of viaDm ? records : []) {
-    if (rec.kind !== 'group' && rec.peer && reach.has(rec.peer.id)) continue;      // that silicon's own item holds it
+    if (rec.kind !== 'group' && rec.peer && (reach.has(rec.peer.id) || notForThem(session, rec.peer.id))) continue;      // that silicon's own item holds it, or nothing does
     items.push(chatItem(session, rec, convs.find((c) => c.id === rec.cid)));
   }
   const rank = new Map(pins.map((k, i) => [k, i + 1]));
@@ -567,7 +574,7 @@ function build(session, page, viaDm) {
   items.sort((a, b) => (a.pin || Infinity) - (b.pin || Infinity)
     || when(b.last?.at) - when(a.last?.at) || when(b.at) - when(a.at));
   const d = stored(session.account.id);
-  const elsewhere = convs.filter((c) => !listed(session, c, records, reach) && !(wanted(session, d, c) && held(session, c))).reduce((n, c) => n + (Number(c.unread_count) || 0), 0);
+  const elsewhere = convs.filter((c) => !listed(session, c, records, reach) && !notForThem(session, shapeOf(c, session).one?.id) && !(wanted(session, d, c) && held(session, c))).reduce((n, c) => n + (Number(c.unread_count) || 0), 0);
   return { items: items.filter((i) => !away.has(i.key)), hidden: items.filter((i) => away.has(i.key)), elsewhere };
 }
 
@@ -583,18 +590,24 @@ export async function view(session, { cached = false, dm: viaDm } = {}) {
   const invitations = viaDm && slot ? [...requests(session, slot, asked), ...asked] : asked;
   const out = { dm: viaDm, items, hidden, invitations, unread: items.reduce((n, i) => n + (i.muted ? 0 : i.unread), 0), elsewhere };   // a muted chat's unread is its item's alone
   if (viaDm && (!slot?.page || slot.failedAt > slot.at)) out.stale = true;
-  return out;
+  return guard.dress(session, out);
 }
 
 // How much waits in an account that isn't the one on screen: { chats, calls }, unread messages and missed calls. Without the muted ones.
 export async function unreadOf(session) {
   const viaDm = await dm.available(session).catch(() => false);
   const slot = viaDm ? await load(session).catch(() => null) : null;
-  const { items } = build(session, slot?.page, viaDm);
-  const loud = items.filter((i) => !i.muted);
-  const calls = loud.reduce((n, i) => n + calllog.missedIn(session.account.id, i.key), 0);
+  const { items } = guard.dress(session, build(session, slot?.page, viaDm));
+  return countsOf(session.account.id, items);
+}
+export function countsOf(carbon, items) {
+  const loud = items.filter((i) => !i.muted && !i.blocked);
+  const calls = loud.reduce((n, i) => n + calllog.missedIn(carbon, i.key), 0);
   return { chats: loud.reduce((n, i) => n + i.unread, 0) - calls, calls };
 }
+
+// An account left Beetle: nothing of its list stays in memory.
+export const forgetAccount = (carbon) => { files.delete(carbon); pages.delete(carbon); };
 
 // The list as it is kept, once DM's first page of it was read.
 export const ready = (session) => load(session);
@@ -646,7 +659,7 @@ function chatKey(session, cid) {
   const other = directOther(session, cid);
   const spec = other && reachableSilicon(session, other.id);
   if (spec) return `s:${spec.handle}`;
-  return rec ? `c:${rec.cid}` : null;
+  return rec && !(other && notForThem(session, other.id)) ? `c:${rec.cid}` : null;
 }
 
 // Whether it is the chat with a silicon here, in the list or hidden.

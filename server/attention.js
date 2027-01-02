@@ -126,6 +126,7 @@ export function keptFor(carbon) {
   }
   return kept.get(carbon);
 }
+export const forgetAccount = (carbon) => kept.delete(carbon);             // it left Beetle
 export function save(carbon) {
   const k = keptFor(carbon);
   while (k.last.size > MOST) k.last.delete(k.last.keys().next().value);

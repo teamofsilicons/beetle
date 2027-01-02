@@ -155,7 +155,7 @@ test('another carbon’s phone, with nothing but their ID: only once they allow 
   await fails(() => phone.where(hers, ANA.id, {}, ORIGIN), 403);
   assert.equal(phone.request(hers, ANA.id, { caps: ['location', 'triggers'], why: 'to tell you when flowers are near' }, ORIGIN).ok, true);
   const [q] = phone.stateFor(ANA.id, HERS, HER_PHONE).requests;
-  assert.equal(q.says, 'si:scout would like to see your location and set triggers on Ana’s iPhone, to tell you when flowers are near.');
+  assert.equal(q.says, 'si:scout would like to see your location and set triggers on Ana’s iPhone. si:scout says: “To tell you when flowers are near.” It belongs to c:dev.');
   phone.answerRequest(HERS, q.id, { answer: 'allow', device: HER_PHONE });
   const made = add(BY_THE_RIVER, { title: 'Flowers' }, hers, ANA.id);
   assert.equal(made.rule.target, target);

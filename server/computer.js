@@ -399,6 +399,11 @@ function allowed(item) {
   checked.set(item, { rec, at: Date.now(), ok });
   return ok;
 }
+// Somebody has another id: what runs on their computers is theirs under it, and their apps connect again as who they are now.
+export function renamed(was, id) {
+  for (const i of items.values()) if (i.carbon === was) { i.carbon = id; save(i); }
+  for (const [key, s] of [...streams]) if (key.startsWith(`${was}|`)) s.res.end();
+}
 phone.onAccess((carbon) => {
   for (const i of items.values()) if (i.carbon === carbon && !over(i) && i.type !== 'file' && !allowed(i)) stop(i, 'revoked', 'revoked');
   for (const [key, s] of streams) if (key.startsWith(`${carbon}|`)) send(s, 'access');

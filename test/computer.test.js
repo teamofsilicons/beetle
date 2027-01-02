@@ -69,11 +69,11 @@ const add = (list) => (method, pattern, handler) => { const names = []; const re
 // As the carbon (or one of their apps) and as a silicon, through the routes themselves.
 function call(session, method, url, body = {}, more = {}) {
   const { r, params, query } = match(routes, method, url);
-  return r.handler({ session, params, query, body, req: more.req || new EventEmitter(), res: more.res || new EventEmitter(), origin: ORIGIN });
+  return r.handler({ session, params, query, body, req: more.req || Object.assign(new EventEmitter(), { headers: {} }), res: more.res || new EventEmitter(), origin: ORIGIN });
 }
 async function silicon(spec, method, url, body = {}, more = {}) {
   const { r, params, query } = match(iroutes, method, url);
-  return r.handler({ spec, carbon: query.carbon ?? body.carbon, device: query.device ?? body.device, params, query, body, req: more.req || new EventEmitter(), res: more.res || new EventEmitter(), origin: ORIGIN });
+  return r.handler({ spec, carbon: query.carbon ?? body.carbon, device: query.device ?? body.device, params, query, body, req: more.req || Object.assign(new EventEmitter(), { headers: {} }), res: more.res || new EventEmitter(), origin: ORIGIN });
 }
 const fails = async (fn, status, code) => {
   try { await fn(); } catch (e) {
@@ -163,7 +163,8 @@ test('a request says who, what, where and why, and is answered yes only on that 
   const asked = await silicon(scout, 'POST', `/computer/requests${on(MAC)}`, { caps: ['terminal', 'files'], why: 'To run your project.' });
   assert.match(asked.note, /^They see your request in Beetle on MacBook Pro, the only place they can allow Terminal and Files\./);
   const shown = phone.stateFor(ME.id).requests.find((q) => q.id === asked.request);
-  assert.equal(shown.says, 'Scout would like to use the terminal and read and write files on MacBook Pro, to run your project.');
+  assert.equal(shown.says, 'Scout would like to use the terminal and read and write files on MacBook Pro. Scout says: “To run your project.”');
+  assert.deepEqual([shown.title, shown.text], ['Scout would like to use a few things on MacBook Pro', 'Scout says: “To run your project.”']);
   assert.deepEqual(shown.only_there, ['terminal', 'files']);
   await fails(() => call(WEB, 'POST', `/api/phone/requests/${asked.request}`, { answer: 'allow' }), 403, 'only_on_computer');
   await fails(() => call(PHONE_APP, 'POST', `/api/phone/requests/${asked.request}`, { answer: 'allow', device: PHONE }), 404);
@@ -247,7 +248,9 @@ test('another carbon’s computer: nothing until that carbon allows it, there', 
   await fails(() => call(MAC_APP, 'PUT', '/api/phone/access/silicons/scout', { target, device: ANA_MAC, terminal: 'yes' }), 404);
   await fails(() => call(MAC_APP, 'PUT', '/api/phone/access/silicons/scout', { target, device: MAC, terminal: 'yes' }), 404);
   const asked = await silicon(scout, 'POST', `/computer/requests${there}`, { caps: 'terminal', why: 'to fix the build' });
-  assert.equal(phone.stateFor(ANA.id).requests[0].says, 'si:scout would like to use the terminal on Ana’s Mac, to fix the build.');
+  const [hers] = phone.stateFor(ANA.id).requests;
+  assert.equal(hers.says, 'si:scout would like to use the terminal on Ana’s Mac. si:scout says: “To fix the build.” It belongs to c:dev.');
+  assert.deepEqual([hers.title, hers.text], ['si:scout would like to use the terminal', 'On Ana’s Mac. si:scout says: “To fix the build.” It belongs to c:dev.']);
   await call(ANAS_MAC, 'POST', `/api/phone/requests/${asked.request}`, { answer: 'allow', device: ANA_MAC, levels: { terminal: 'always' } });
   const line = connect(ANAS_MAC, ANA_MAC);
   const job = await silicon(scout, 'POST', `/computer/jobs${there}`, { kind: 'run', args: { command: 'ls' }, ...now });

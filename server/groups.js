@@ -10,6 +10,7 @@ import * as silicons from './silicons.js';
 import { may } from './may.js';
 import * as social from './social.js';
 import * as sup from './supervisor.js';
+import * as guard from './trust-guard.js';
 import { HttpError, bad, id, notFound } from './util.js';
 
 const at = (cid) => `/groups/${encodeURIComponent(String(cid))}`;
@@ -90,7 +91,7 @@ export async function change(session, cid, { title, description, permissions } =
 // `who`: one id, or a list of them.
 export async function invite(session, cid, who) {
   social.groupOnly(cid, 'have people added');
-  const ids = social.cleanIds(Array.isArray(who) ? who : [who], session);
+  const ids = guard.adding(session, social.cleanIds(Array.isArray(who) ? who : [who], session), 'added');
   if (!ids.length) throw bad('You are already in this group.');
   if (ids.length > MOST) throw bad('Add up to 100 at once.');
   await social.ask(session, 'POST', `${at(cid)}/members`, { type: 'invite_group_members', data: { member_ids: ids }, key: key('invite') });
