@@ -62,7 +62,7 @@ public class PageTests
         (Here.Hub, Here.Pc) = (hub, new PcLink(hub, new PcFacts(), new WindowsPc(), new Folders(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), [hub.Places.Root]), () => false, "1.0", 1));
         var w = new Window { Width = 860, Height = 1100, Title = "beetle-test", Background = Skin.Canvas, FontFamily = Skin.Font, FontSize = 15 };
         try { w.Show(); await what(house, Here.Pc, w); }
-        finally { (w.Content as IDisposable)?.Dispose(); w.Close(); Here.Pc.May.Dispose(); (Here.Hub, Here.Pc) = was; }
+        finally { (w.Content as IDisposable)?.Dispose(); await Pc.Left(w.Content as FrameworkElement ?? w, w.Close); Here.Pc.May.Dispose(); (Here.Hub, Here.Pc) = was; }
     }).Task.Unwrap().Wait(TimeSpan.FromSeconds(60)), "It did not end.");
 
     private static T? Find<T>(Window w, string id) where T : FrameworkElement => Make.Under(w).OfType<T>().FirstOrDefault(e => AutomationProperties.GetAutomationId(e) == id && e.IsVisible);
@@ -263,7 +263,7 @@ public class PageTests
             hub.Back();
             Assert.Equal(1, closed);
         }
-        finally { w.Content = null; hub.Dispose(); (Here.Updates, Here.Calls) = was; }
+        finally { await Pc.Left(hub, () => w.Content = null); hub.Dispose(); (Here.Updates, Here.Calls) = was; }
     });
 
     [Fact]

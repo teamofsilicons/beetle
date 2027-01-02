@@ -43,7 +43,8 @@ public class PcTests
         }
         Copy(("CanIncludeInClipboardHistory", 1), ("CanUploadToCloudClipboard", 1));
         Assert.Equal("a password", Do("clipboard.read").Result.S("text"));
-        Do("clipboard.write", ("text", ""));
+        // (Windows may be reading this one for its list of what was copied: what is tried here is done, so that is waited for.)
+        Pc.Copy(() => new System.Windows.DataObject(System.Windows.DataFormats.UnicodeText, ""));
     }
 
     [Fact]
