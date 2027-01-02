@@ -741,7 +741,7 @@ All need a work account, else 403 `organization_only`. "Who" is the right needed
 | --- | --- |
 | `GET /api/ids/available?id=si:pebble` | For a work account it asks about `si:pebble.acme`, and answers that `id` |
 | `POST /api/silicons` | Adds `use:{who,teams,people}`. `handle` without the organization. 202 `{request:{id, state}}` when it became a request: the admin in whose name they make silicons is signed in nowhere |
-| `GET /api/silicon-requests` | In an organization: what waits for its owners and admins, and one's own. Each adds `org, mine, may_answer, answeredBy`, and `silicon` is a person (`kind:"carbon"`) where a person asked |
+| `GET /api/silicon-requests` | In an organization: what waits for its owners and admins, and one's own. Each adds `org, mine, may_answer, answeredBy`, and `silicon` is a person (`kind:"carbon"`) where a person asked. `title` and `says` speak to who reads them ("You asked for Heron", "They told you: …"). A "no" that came with a reason has it in `reason` too, for individuals as well |
 | `GET /api/silicons/:h/who` (`who`) | → `{use, org_use:"everyone", open, people:[{uuid,id,name,pfp,why}], all, guests:[…]}` |
 | `PUT /api/silicons/:h/who` (`who`) | `{use?, open?}` → the same with `lost:["Bea"]` |
 | `POST /api/silicons/:h/share` | `{action:"link"}` also takes `ends_at, max, ask, off`. In an organization only with `guests` |
