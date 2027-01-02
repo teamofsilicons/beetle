@@ -335,29 +335,31 @@ const groupOf = (r) => (r.target && isComputer(Object.values(r.devices)[0]) ? 'c
 
 // ---------- who may use what ----------
 
+// `about`: what a silicon can do with it, as a sentence without its full stop: an app may go on after it. Only what is true
+// of every device (docs/sensitive-words.md, section 5).
 export const CAPS = [
-  { id: 'notify', label: 'Notifications', about: 'Notify you, ask you things, offer alarms and timers' },
-  { id: 'location', label: 'Location', about: 'Where you are, and your places' },
-  { id: 'bluetooth', label: 'Bluetooth', about: 'The devices paired with your phone' },
-  { id: 'wifi', label: 'Wi-Fi', about: 'The Wi-Fi network your phone is on' },
-  { id: 'triggers', label: 'Triggers', about: 'Rules that fire at a time, a place or a device' },
-  { id: 'widgets', label: 'Widgets', about: 'Widgets on your home screen' },
+  { id: 'notify', label: 'Notifications', about: 'It can notify you, ask you things, and offer alarms and timers' },
+  { id: 'location', label: 'Location', about: 'It can see where you are, and the places you saved' },
+  { id: 'bluetooth', label: 'Bluetooth', about: 'It can see which devices are paired with your phone' },
+  { id: 'wifi', label: 'Wi-Fi', about: 'It can see which Wi-Fi your phone is on' },
+  { id: 'triggers', label: 'Triggers', about: 'It can remind you, or be told, at a time, at a place or when a device connects' },
+  { id: 'widgets', label: 'Widgets', about: 'It can put widgets on your home screen' },
   // Below, each is off until allowed, silicon by silicon, and only on a device whose app offers it.
-  { id: 'sensors', label: 'Sensors', about: 'Steps, movement, light, pressure and altitude' },
-  { id: 'apps', label: 'Installed apps', about: 'Which apps you have, not what is in them' },
-  { id: 'calendar', label: 'Calendar', about: 'Your events, and adding to them' },
-  { id: 'reminders', label: 'Reminders', about: 'Your reminders, and adding to them' },
-  { id: 'contacts', label: 'Contacts', about: 'The people in your address book' },
-  { id: 'health', label: 'Health', about: 'Steps, sleep, workouts and heart rate' },
-  { id: 'photos', label: 'Photos', about: 'The photos you pick' },
-  { id: 'media', label: 'Media', about: 'What is playing, play and pause, volume' },
-  { id: 'device', label: 'Device settings', about: 'Torch, ringer, do not disturb and brightness' },
-  { id: 'clipboard', label: 'Clipboard', about: 'What you copied, and copying for you' },
-  { id: 'terminal', label: 'Terminal', about: 'Run commands on this computer' },
-  { id: 'files', label: 'Files', about: 'Read and write files on this computer' },
-  { id: 'control', label: 'Control apps', about: 'See and use other apps for you' },
-  { id: 'screen', label: 'Screen', about: 'Take a picture of your screen' },
-  { id: 'automation', label: 'Automation', about: 'Run Shortcuts and scripts that reach into other apps' },
+  { id: 'sensors', label: 'Sensors', about: 'It can see your steps and movement, and the light, air pressure and height around you' },
+  { id: 'apps', label: 'Installed apps', about: 'It can see which apps you have, not what’s in them' },
+  { id: 'calendar', label: 'Calendar', about: 'It can see, add, change and delete your events' },
+  { id: 'reminders', label: 'Reminders', about: 'It can see, add, change and delete your reminders' },
+  { id: 'contacts', label: 'Contacts', about: 'It can see the people in your contacts' },
+  { id: 'health', label: 'Health', about: 'It can see your steps, sleep, workouts and heart rate. It can’t change them' },
+  { id: 'photos', label: 'Photos', about: 'It can see the photos you pick, and no others' },
+  { id: 'media', label: 'Media', about: 'It can see what’s playing, play or pause it, and change the volume' },
+  { id: 'device', label: 'Device settings', about: 'It can turn on the torch, and change the volume, the ringer, do not disturb and the brightness' },
+  { id: 'clipboard', label: 'Clipboard', about: 'It can see what you copied last, and copy something for you' },
+  { id: 'terminal', label: 'Terminal', about: 'It can run commands on this computer, as if you typed them' },
+  { id: 'files', label: 'Files', about: 'It can read and change files on this computer' },
+  { id: 'control', label: 'Control apps', about: 'It can see other apps and use them for you' },
+  { id: 'screen', label: 'Screen', about: 'It can take a picture of everything on your screen' },
+  { id: 'automation', label: 'Automation', about: 'It can run Shortcuts and scripts that reach into other apps' },
 ];
 const CAP_IDS = CAPS.map((c) => c.id);
 const BASE = ['notify', 'location', 'bluetooth', 'wifi', 'triggers', 'widgets'];   // the parts every phone has
@@ -496,23 +498,33 @@ const offOnPhone = (r, caps) => caps.filter((c) => onPhone(r, c) === false);
 // settings), or null where there is nothing to turn on.
 const settingOf = (d, cap) => (!SETTING[cap] ? null : SETTING[cap](d.can || {}) ? 'on' : d.can?.[cap] === 'denied' ? 'denied' : 'ask');
 
-// What a silicon asks for, as one sentence the carbon can answer: who, what, on which device, why.
-// "Pebble would like to use the terminal on MacBook Pro, to run your project."
+// What a silicon asks for, as the carbon is asked: "Pebble would like to use your calendar" and under it "On Pixel. Pebble says: “To
+// plan your week.”". Its reason is in its own words, and in quotation marks: Beetle doesn't vouch for it. `says` is all of it as one
+// text, for apps from before there were two.
 const TO = {
   notify: 'notify you', location: 'see your location', bluetooth: 'see your Bluetooth devices', wifi: 'see your Wi-Fi network', triggers: 'set triggers', widgets: 'make widgets',
   sensors: 'read the sensors', apps: 'see which apps you have', calendar: 'use your calendar', reminders: 'use your reminders', contacts: 'see your contacts', health: 'read your health data',
   photos: 'see photos you pick', media: 'control what is playing', device: 'change device settings', clipboard: 'use the clipboard',
   terminal: 'use the terminal', files: 'read and write files', control: 'see and use your apps', screen: 'take pictures of the screen', automation: 'run automations',
 };
-function askWords(r, q) {
-  const own = specFor(r, q.handle)?.owner === r.carbon;
-  const name = (own && q.silicon?.name) || q.silicon?.id || q.handle;
-  return `${name} would like to ${listed(q.caps.map((c) => TO[c] || labelOf(c)))} on ${sourceFor(r, q.target)?.name || 'your phone'}`;
+function askedFor(r, q) {
+  const spec = specFor(r, q.handle);
+  // Somebody else's goes by its id, which nobody can make up.
+  const known = spec && (spec.owner === r.carbon || (rights.isOrg(spec.owner) && isFor(spec, r.carbon)));
+  const name = (known && q.silicon?.name) || q.silicon?.id || q.handle;
+  const where = sourceFor(r, q.target)?.name || 'your phone';
+  const wants = listed(q.caps.map((c) => TO[c] || labelOf(c)));
+  const why = quoted(q.why);
+  const rest = [why && `${name} says: ${why}`, spec && spec.owner !== r.carbon && `It belongs to ${rights.nameOfHome(spec.owner)}.`].filter(Boolean).join(' ');
+  const whole = `${name} would like to ${wants} on ${where}`;
+  return {
+    title: q.caps.length > 1 ? `${name} would like to use a few things on ${where}` : `${name} would like to ${wants}`,
+    text: [q.caps.length > 1 ? '' : `On ${where}.`, rest].filter(Boolean).join(' '), whole, says: [`${whole}.`, rest].filter(Boolean).join(' '),
+  };
 }
-function askSentence(r, q) {
-  const why = String(q.why || '').trim().replace(/[.\s]+$/, '');
-  if (!why) return `${askWords(r, q)}.`;
-  return /^(to|so|for|because|when|while|if)\b/i.test(why) ? `${askWords(r, q)}, ${why[0].toLowerCase()}${why.slice(1)}.` : `${askWords(r, q)}. “${why}”`;
+function quoted(why) {
+  const text = String(why || '').trim().replace(/^[“"]+|[”"]+$/g, '').trim();
+  return text && `“${text[0].toUpperCase()}${text.slice(1)}${/[.!?…]$/.test(text) ? '' : '.'}”`;
 }
 
 const WAITS = 14 * 86400000;             // a request nobody answered in two weeks is over
@@ -585,8 +597,8 @@ export function stateFor(carbon, session = null, deviceId = null) {
     spots: showsFor(r, id),
     // A request waits only while something it asks for is still not theirs to use.
     requests: waitingOf(r).filter((q) => mine.has(q.handle) && q.caps.some((c) => !may(selected(r, q.target), q.handle, c)))
-      .map((q) => ({ id: q.id, handle: q.handle, source: sourceFor(r, q.target), silicon: whoOf(mine.get(q.handle)), caps: q.caps, why: q.why || '', at: q.at,
-        says: askSentence(r, q), ...(q.levels ? { levels: q.levels } : {}),
+      .map((q) => ({ q, asked: askedFor(r, q) })).map(({ q, asked }) => ({ id: q.id, handle: q.handle, source: sourceFor(r, q.target), silicon: whoOf(mine.get(q.handle)), caps: q.caps, why: q.why || '', at: q.at,
+        title: asked.title, text: asked.text, says: asked.says, ...(q.levels ? { levels: q.levels } : {}),
         // Not from here: only the computer itself can allow these.
         only_there: q.caps.filter((c) => onlyThere(q.target ? deviceFor(r, q.target)?.[1] : null, c)) })),
   };
@@ -1973,7 +1985,7 @@ export function request(spec, carbon, body, origin) {
       q = { id: `x_${id(6)}`, handle: spec.handle, target: spec.target, silicon: whoOf(spec), caps: ask, why, at: now(), state: 'waiting' };
       r.requests = [...r.requests.filter((x) => Date.now() - Date.parse(x.at) < 30 * 86400000), q].slice(-60);
     }
-    addToInbox(r, { id: q.id, kind: 'access', target: spec.target, silicon: whoOf(spec), handle: spec.handle, title: askWords(r, q), text: q.why || '', link: null, chat: chatFor(spec, r), caps: q.caps });
+    addToInbox(r, { id: q.id, kind: 'access', target: spec.target, silicon: whoOf(spec), handle: spec.handle, title: askedFor(r, q).whole, text: quoted(q.why), link: null, chat: chatFor(spec, r), caps: q.caps });
     return { ...q };
   });
   nudge(carbon, true, made.id);

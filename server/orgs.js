@@ -57,7 +57,7 @@ const say = (event) => { for (const fn of listeners) { try { fn(event); } catch 
 // Organizations says it in words: its code is the same as for anything else one may not do.
 const gone = (r) => r.status === 404 || (r.status === 403 && /not a current member/i.test(String(r.error?.message)));
 export const away = (r) => r.status === 0 || r.status >= 500 || r.status === 429;
-export const unavailable = () => new HttpError(503, 'organizations_unavailable', 'Silicon Organizations isn’t answering.', 'You can chat. Changes have to wait.');
+export const unavailable = (org) => new HttpError(503, 'organizations_unavailable', 'Silicon Organizations isn’t answering right now.', `You can chat as always. Changes to ${org ? nameOf(org) : 'your organization'} have to wait.`);
 export const signInAgain = () => new HttpError(409, 'organizations_sign_in', 'To show your organizations, Silicon Accounts asks once more.', 'Sign in again, and allow Silicon Organizations.', { start: '/auth/start?again=1' });
 // What any other app's token may ask of Organizations (its integration addresses). The rest needs its own.
 const VIA_DM = /^\/orgs\/[^/?]+(\/actions)?$/;
@@ -78,7 +78,7 @@ export async function ask(session, method, route, { json, key, body, type, timeo
   if (r.status === 401) r = await send(true);
   if (r.ok) return r.data;
   if (soft) return { refused: r };
-  if (away(r)) throw unavailable();
+  if (away(r)) throw unavailable(orgOf(session.account.id));
   throw new HttpError(r.status, r.error?.code || 'organizations_error', r.error?.message || 'Silicon Organizations refused that.', r.error?.hint, r.error?.details);
 }
 // One of Organizations' actions in the person's own organization. Its answer is the organization as it is then, so the copy is new.
@@ -226,10 +226,10 @@ export function load(session) {
       if (gone(r)) {
         const look = copies().looks[org];
         out(session);
-        throw new HttpError(403, 'not_in_organization', `You’re no longer in ${look?.name || org}.`);
+        throw new HttpError(403, 'not_in_organization', `You’re no longer in ${look?.name || org}.`, `Its chats and silicons are closed to you now. Your individual account is as it was. If you have questions, ask an owner or admin of ${look?.name || org}.`);
       }
-      if (/app_not_allowed|app_access/.test(String(r.error?.code))) throw new HttpError(403, 'organization_blocks_app', r.error.message, r.error.hint, { org, app: r.error?.details?.app_id || APP });
-      if (away(r)) throw unavailable();
+      if (/app_not_allowed|app_access/.test(String(r.error?.code))) throw auth.blocked({ org, app_id: r.error?.details?.app_id || APP });
+      if (away(r)) throw unavailable(org);
       throw new HttpError(r.status, r.error?.code || 'organizations_error', r.error?.message || 'Silicon Organizations refused that.', r.error?.hint);
     }
     return take(session, got);
@@ -279,6 +279,7 @@ export const seenAt = (uuid) => { const s = copies().standings[uuid]; return s ?
 // What is known of an organization: its name, its people and teams, as far as anyone here sees them.
 export const look = (org) => copies().looks[org] || null;
 export const nameOf = (org) => look(org)?.name || org;
+auth.namesOrgs(nameOf);
 // A person of it by uuid or id, signed in here or not: as they said themself, else as an admin last saw them.
 export function person(org, who) {
   const l = look(org);

@@ -938,6 +938,7 @@ const knowsOrgs = (req, url) => /\borgs\b/.test(String(req.headers['beetle-knows
 // Someone who isn't in their organization any more is signed out of it here.
 orgs.watch(({ change, uuid }) => { if (change === 'gone' && uuid) for (const s of auth.signIns()) if (s.account.uuid === uuid) auth.end(s.sid, 'removed').catch(() => {}); });
 
+const OURS = 'That didn’t work, and it’s on our side. Please try again.';
 async function handle(req, res) {
   let url;
   try { url = new URL(req.url, 'http://x'); } catch { return badRequest(res); }      // Node accepts some request lines no URL can be made of ("//[")
@@ -997,7 +998,7 @@ async function handle(req, res) {
     if (res.headersSent) return res.end();
     res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
     // `details`: what an app said beyond its message (Ring: the state a call invitation is in).
-    return res.end(JSON.stringify({ error: { code: e?.code || 'internal', message: status === 500 ? 'Something went wrong on the Beetle host.' : e.message, hint: e?.hint, details: status === 500 ? undefined : e?.details } }));     // anything can be thrown, even null
+    return res.end(JSON.stringify({ error: { code: e?.code || 'internal', message: status === 500 ? OURS : e.message, hint: e?.hint, details: status === 500 ? undefined : e?.details } }));     // anything can be thrown, even null
   }
 }
 
@@ -1012,7 +1013,7 @@ const server = http.createServer({ requestTimeout: TRANSFER_TIMEOUT }, (req, res
     console.error(`[beetle] ${req.method} ${req.url}:`, e);
     if (res.headersSent) return res.destroy();
     res.writeHead(500, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-    return res.end(JSON.stringify({ error: { code: 'internal', message: 'Something went wrong on the Beetle host.' } }));
+    return res.end(JSON.stringify({ error: { code: 'internal', message: OURS } }));
   });
 });
 

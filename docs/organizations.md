@@ -119,8 +119,8 @@ A team can be an *admin team* there: everyone in it is an admin. Beetle shows th
 use the silicon*.
 
 **Making silicons without being an admin.** Silicon Organizations lets only admins and team admins make a silicon. When somebody else has the
-right `make`, Beetle makes it with the sign-in of the admin who gave them the right. The page for giving it says so: "Silicons they make are made
-in your name at Silicon Organizations. Beetle's log says who asked." If that admin is signed out of Beetle or isn't an admin any more, making one
+right `make`, Beetle makes it with the sign-in of the admin who gave them the right. The page for giving it says so: "At Silicon Organizations
+it'll say that you made them. Beetle notes who asked." If that admin is signed out of Beetle or isn't an admin any more, making one
 becomes a request to the owners and admins, and the person is told.
 
 **What a guest gets** is exactly what somebody invited to an individual's silicon gets today: they chat and call from their own account, and the
@@ -132,7 +132,7 @@ silicon can write to them. They see nothing of the organization but its name and
 2. silicons of the same organization,
 3. somebody outside whom it wrote to first, for 14 days after its last message to them.
 
-Anyone else gets one answer a day: "I can only talk with people Acme let in. Ask whoever gave you my name." "Anyone can write to it" in
+Anyone else gets one answer a day: "Hi, I'm Pebble. I can only talk with people Acme has let in. Whoever gave you my name can help with that." "Anyone can write to it" in
 the silicon's settings opens it to all. In a group chat everyone in the group can talk to it, and the page for adding it says so. Silicons of individuals stay as they are.
 
 **Devices.** An organization's silicon asks for every part of a person's phone or computer. Nothing is open by itself, as it is for
@@ -410,6 +410,7 @@ With more than one account on the device, a notification says which it is for: t
 | App access, publishing rights and admin teams inside Beetle | Silicon Organizations has pages for them. Beetle links there |
 | Silicons as admins of an organization | Not asked for, and risky |
 | Taking a whole organization off Beetle with one button | Rare and can't be undone. Silicons and model accounts can be removed one by one |
+| A work log that shows "message from Bea, 240 characters", and the words only to somebody who may read that chat | Today the log is one text that the silicon's runtime writes. It has to say first which lines are somebody's words |
 | Paying | Beetle has no payments |
 | Analytics events, a panel for Beetle's team | Planned elsewhere. `server/org-activity.js` and `server/may.js` are the places to hook in |
 
@@ -582,7 +583,7 @@ Everything under `/api/` works for the account of the request (section 8). Error
 | 401 `account_not_here` | That account isn't signed in on this device | Takes it off the list, or offers to sign in |
 | 403 `no_right` | `details:{right}` | Says the message. Reads `/api/me` again |
 | 403 `not_in_organization` | They left or were removed | "No longer a member" |
-| 403 `organization_blocks_app` | `details:{org,app}` | "Blocked by the organization" |
+| 403 `organization_blocks_app` | `details:{org,app}` | "Blocked by the organization". The message names the organization and the app |
 | 403 `individual_only` | Making or joining an organization with a work account | Offers the individual account |
 | 403 `organization_only` | `/api/org…` with an individual account | Doesn't happen in an app that goes by `/api/me` |
 | 409 `organizations_sign_in` | The sign-in has no token for Organizations; `details:{start}` is the address | "Sign in again" |
@@ -784,6 +785,13 @@ The same addresses; for a work account they are the organization's Home.
 
 `attention` stays what decides whether a device makes a sound. Mute and quiet hours work through its `how` and `rings`, so older apps follow them too.
 
+### A silicon's question, and an answer that failed
+
+For every account, not only an organization's:
+
+- `GET /api/phone` `requests[]` has `title` ("Pebble would like to use your calendar") and `text` ("On Pixel. Pebble says: “To plan your week.” It belongs to Acme."). `says` is both in one, for apps from before. A part's `about` is a sentence that begins with "It can", without a full stop at its end.
+- A failed answer in a chat (`error`) is a sentence for people. Where Beetle words it, it also has `cause`: `stopped` (the silicon stopped halfway; offer **Ask again**) or `start` (it couldn't begin), and with `start` the `detail`, for **What happened**.
+
 ### Push
 
 `PUT /api/phone/devices/:device` is a **device** request: for each account, with its own sign-in in `beetle_sid` and the others in `beetle_also`. Only so do accounts side by side keep the same token. An app that knows this page says `can.orgs:true` there.
@@ -832,8 +840,8 @@ The app says so in plain words, where somebody decides something by it:
 | Where | Words |
 | --- | --- |
 | Where the Home is set up (4.3, step 1) and in Settings → Home and usage | "Acme's silicons share one Home and can read each other's files." |
-| Where a silicon is made (4.14, and step 2 of 4.3) | The same, and "Don't give a silicon something that people who use another one mustn't learn." |
-| Where somebody limits who can use one: under "Only who I choose", for as long as it is chosen | "Only these people can talk to Pebble. Other silicons of Acme could still read its files." |
+| Where a silicon is made (4.14, and step 2 of 4.3) | The same, and "So tell a silicon only what people who use the others may know too." |
+| Where somebody limits who can use one: under "Only who I choose", for as long as it is chosen | "Only these people can talk to Pebble. Acme's other silicons can still read its files, so don't keep secrets in it." |
 
 ## 12. Needed from outside Beetle
 
