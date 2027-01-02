@@ -24,8 +24,8 @@ trust.ask('news', (account, seen) => ({ reports: reports.settledSince(account, s
 auth.onSaid((account, said) => trust.told(account, said));
 // The analytics (measure.js): nothing is said about anybody before they passed the age step, and it goes with them.
 counted.ageIs((account) => trust.passed(account));
-trust.onAge((account, yes) => { if (yes) measure.welcome(account); else measure.forget(account.uuid); });
-leave.also(({ uuid }) => measure.forget(uuid));
+trust.onAge((account, yes) => { if (yes) measure.welcome(account); else measure.forget(account.uuid, account.id); });
+leave.also(({ uuid, id }) => measure.forget(uuid, id));
 myData.part('how-you-use-beetle.json', 'What was counted of how you use Beetle', (session) => measure.copyFor(session.account));
 // The organizations (routes-orgs.js): an only owner hands theirs on before they go.
 const leavingOrgs = async (session) => (auth.hasApp(session, orgs.APP) ? onLeaving(session) : []);

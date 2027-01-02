@@ -1,32 +1,31 @@
 // The foot of the chat list: two buttons.
 //
-//   left    who you are. It opens a menu: the accounts on this device (accounts-here.js), Settings, Sign out
+//   left    who you are, and in which organization. It opens a menu (accounts-here.js): the accounts on this device, Settings,
+//           Sign out. A dot on the photo says that something is unread in another account
 //   right   your Home: what is left of the AI accounts your silicons think with, each as its company's logo inside
 //           rings (the shorter limit inside, the longer outside). Resting the mouse on one says whose it is and when
 //           it starts over. Pressing it opens Home. When something is wrong with Home, it says so here in a few words.
 //           Somebody without a Home of their own (a guest) has only the left one.
 import { h, icon, avatar, hoverTip, dropTip, menu } from './ui.js';
-import { accountsHere } from './accounts-here.js';
+import * as accounts from './accounts-here.js';
 import { tightest, usageRings, usageTip, usageWords } from './home.js';
 import { nearest, trouble } from './foot-say.js';
 
-// `closed`: called when the menu is gone (the foot is not drawn again under an open one).
-export function footPanel({ me, member, home, homeFailed, go, signOut, closed }) {
+// `me` is the answer of /api/me, `sees` whether the Home is theirs to look at. `closed`: called when the menu is gone (the
+// foot is not drawn again under an open one).
+export function footPanel({ me, sees, home, homeFailed, go, signOut, closed }) {
   dropTip();
-  return h('div', { class: 'foot-two' }, you({ me, go, signOut, closed }), member ? yourHome({ home, homeFailed, go }) : null);
+  return h('div', { class: 'foot-two' }, you({ me, go, signOut, closed }), sees ? yourHome({ home, homeFailed, go }) : null);
 }
 
 function you({ me, go, signOut, closed }) {
-  const name = me.display_name || me.id;
-  const open = (at) => menu(at, [
-    ...accountsHere({ me, go }).map((a) => ({ label: a.name, face: avatar(a.face, 'xs'), on: !!a.current, run: a.pick })),
-    'sep',
-    { label: 'Settings', icon: 'gear-six', run: () => go('#/settings/') },
-    signOut ? 'sep' : null,
-    signOut ? { label: 'Sign out', icon: 'sign-out', opens: true, run: signOut } : null,
-  ], { side: 'above', label: 'Your account', onClose: closed });
-  return h('button', { class: 'foot-row foot-me', type: 'button', 'data-key': 'me', 'aria-label': `${name}. Accounts and settings`, 'aria-haspopup': 'menu', 'aria-expanded': 'false', onclick: (e) => open(e.currentTarget) },
-    avatar({ id: me.id, uuid: me.uuid, displayName: name, pfp: me.pfp_url }, 'sm'), h('b', { class: 'grow' }, name));
+  const name = me.account.display_name || me.account.id;
+  const where = me.org ? me.org.name : accounts.several() ? 'Individual' : '';
+  const more = accounts.elsewhere();
+  const open = (at) => menu(at, accounts.menuRows({ me, go, signOut }), { side: 'above', label: 'Your accounts', onClose: closed });
+  return h('button', { class: 'foot-row foot-me', type: 'button', 'data-key': 'me', 'aria-label': [`${name}${where ? `, ${where}` : ''}`, more ? `${more} unread in other accounts` : '', 'Accounts and settings'].filter(Boolean).join('. '), 'aria-haspopup': 'menu', 'aria-expanded': 'false', onclick: (e) => open(e.currentTarget) },
+    h('span', { class: 'foot-face' }, avatar({ id: me.account.id, uuid: me.account.uuid, displayName: name, pfp: me.account.pfp_url }, 'sm'), more ? h('i', { class: 'foot-dot' }) : null),
+    h('span', { class: 'foot-name grow' }, h('b', {}, name), where ? h('small', {}, where) : null));
 }
 
 function yourHome({ home, homeFailed, go }) {
