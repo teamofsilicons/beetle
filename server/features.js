@@ -54,7 +54,7 @@ export const SECTIONS = [
     { id: 'video', name: 'Video', text: 'See each other on calls, and show things to your silicon. The camera is off until you turn it on, and video is never recorded.', since: NOW },
     { id: 'add-to-call', name: 'Add people to a call', text: 'Ring more people and silicons into a call that is already on, and take someone off it again.', since: '2027-01-01' },
     { id: 'join-call', name: 'Join a group’s call late', text: 'While a call goes on in a group, its chat says who is on it, and you can join.', since: '2027-01-01' },
-    { id: 'share-screen', name: 'Share your screen', text: 'Show your screen on a call, and your silicons can see it too once you agreed to it. It is never recorded.', since: '2027-01-01' },
+    { id: 'share-screen', name: 'Share your screen', text: 'Show your screen on a call, and your silicons can see it too once you agreed to it. It is never recorded.', on: ['web', 'android', 'mac', 'windows'], since: '2027-01-01' },
     { id: 'move-call', name: 'Move a call', text: 'Take a call over on another device, or send it there.', since: NOW },
   ] },
   { id: 'silicons', name: 'Your silicons', icon: 'sparkle', tone: 'violet', items: [
