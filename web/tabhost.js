@@ -831,6 +831,8 @@ export function deliver(key, event) {
 }
 // Something the page itself knows of an open chat (a message to go to, one unpinned from a list).
 export const tellChat = (key, event) => tabs.get(key)?.tell(event);
+// Esc pressed outside the chat's frame: what is half done in the chat closes first, if there is anything. False with no chat on screen.
+export function escape() { if (!onScreen) return false; onScreen.tell({ type: 'escape' }); return true; }
 // The live feed was away, or Silicon DM lost its place: every chat reads its thread again, the one
 // on screen now and the others when they are next shown.
 export function resync() { for (const t of tabs.values()) t.resync(); }
@@ -863,7 +865,7 @@ const AGAIN = new Set(['message', 'message.gone', 'receipt', 'turn.end']);
 // What only the chat on screen may ask for: it acts on the page around it, the clipboard or the
 // keyboard. A chat kept alive out of sight still runs (a silicon's own code too), so it is refused
 // there. Sending and uploading go on: a send begun on screen may finish after the carbon moved on.
-const ON_SCREEN = new Set(['copy', 'settings', 'share', 'chatInfo', 'back', 'find', 'download', 'forward', 'edit', 'deleteMessages', 'inspect', 'react', 'open', 'briefcasePick', 'makeDoc', 'saveLink', 'pin', 'lookIn', 'camera', 'who']);
+const ON_SCREEN = new Set(['copy', 'settings', 'share', 'chatInfo', 'back', 'find', 'escape', 'download', 'forward', 'edit', 'deleteMessages', 'inspect', 'react', 'open', 'briefcasePick', 'makeDoc', 'saveLink', 'pin', 'lookIn', 'camera', 'who']);
 
 // "Inspect": one message with everything Beetle and Silicon DM know of it, for finding out why
 // something went the way it did. `shown` is the message as the chat drew it.
@@ -1746,6 +1748,8 @@ function makeTab(shell, box, target) {
     // On a narrow screen: back to the list. Cmd/Ctrl+K in the chat: find another one.
     back: () => { shell.back?.(); return true; },
     find: () => { shell.find?.(); return true; },
+    // Esc in the chat: `did` says that it closed something of its own.
+    escape: (did) => { shell.escape?.(did === true); return true; },
     // A link, or a file sent here ({ media, name, mime, size }), opened inside Beetle: beside the
     // chat, or as a window (dock.js). Only right after a press in the chat. Answers false when
     // Beetle can't open it, and the chat opens it in a tab as before.

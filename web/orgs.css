@@ -325,6 +325,7 @@ html.narrow .asked-acts .btn { flex: 1; }
 .org-number b.words { font-size: 15px; line-height: 1.35; letter-spacing: 0; }
 .org-number:has(> .words) { display: flex; flex-direction: column; justify-content: space-between; }
 html.narrow .hub-end { max-width: 38%; }
+html.narrow .hub-end small { white-space: normal; }
 html.narrow .wide-only, html.narrow .org-person > .dim { display: none; }
 
 .org-log { padding: 4px 16px 10px; }

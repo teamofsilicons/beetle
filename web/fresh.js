@@ -42,5 +42,6 @@ export async function refresh() {
   }
   const until = Date.now() + 8000;
   while (going && Date.now() < until) await new Promise((r) => { setTimeout(r, 50); });
+  try { sessionStorage.setItem('beetle:stay', location.href); } catch { /* it starts at the list then */ }      // a start of our own: they stay where they were
   location.reload();
 }

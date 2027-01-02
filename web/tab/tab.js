@@ -706,6 +706,8 @@
         return true;
       }
       case 'drag': showFileDrop(); return true;
+      // Esc in there, with nothing of its own to close: what this frame has comes next.
+      case 'escape': return ask('escape', a === true || escape());
       // A button of the standard part, in its header or a message's menu: only by a press in there.
       case 'standard': {
         if (document.activeElement !== refs.view || !navigator.userActivation?.isActive) throw Error('Press the button.');
@@ -964,14 +966,12 @@
     document.addEventListener('keydown', (e) => {
       // Cmd/Ctrl+K: find a chat, as it does anywhere else in Beetle.
       if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') { e.preventDefault(); ask('find').catch(() => {}); return; }
-      if (e.key !== 'Escape' || composing(e)) return;      // an input method's Esc cancels its word, nothing else
-      if (voice) parkVoice();
-      else if (sub) closeSub(true);                        // only the second level; the menu it came from stays
-      else if (menu) closeMenu();
-      else if (pop) { closePop(); focusInput(); }
-      else if (sel.size) endSelect();
-      else if (editing) endEdit();
-      else if (state.reply) cancelReply();
+    });
+    // Last of all that hears it, so that what a silicon made of the chat can keep a press for itself (preventDefault).
+    window.addEventListener('keydown', (e) => {
+      // An input method's Esc cancels its word, and a full-screen video's ends full screen: nothing else.
+      if (e.key !== 'Escape' || e.defaultPrevented || e.repeat || composing(e) || document.fullscreenElement) return;
+      if (!escape()) ask('escape', false).catch(() => {});
     });
 
     // Reading back, and what each message offers: a pill on hover, a menu on right-click or a long press.
@@ -1982,6 +1982,31 @@
     typed();
     if (e.data === ':' || /:$/.test(refs.input.value.slice(0, refs.input.selectionStart))) { loadEmoji().catch(() => {}); exactEmoji(); }
     suggest();
+  }
+  // Esc: closes the one thing of this chat that is on top, and says whether there was one. Beetle closes what comes after:
+  // what is open beside the chat, and the chat (app.js).
+  function escape() {
+    const over = document.querySelector('.bt-lightbox') || [...document.querySelectorAll('sx-dialog[open], dialog[open]')].at(-1);
+    if (over) { if (over.close) over.close(); else over.querySelector('button:last-child').click(); } else if (voice) parkVoice();
+    else if (sub) closeSub(true);                          // only the second level; the menu it came from stays
+    else if (menu) closeMenu();
+    else if (pop) { closePop(); focusInput(); } else if (sel.size) endSelect();
+    else if (editing) endEdit();
+    else if (state.reply) cancelReply();
+    else if (tray.length) takeOut();
+    else return false;
+    return true;
+  }
+  // The files about to be sent, all at once, and the way back.
+  function takeOut() {
+    const out = [...tray];
+    for (const item of out) drop(item, true);
+    keepDraft();
+    toast(out.length === 1 ? `${out[0].name} is taken out.` : `${out.length} files are taken out.`, () => {
+      for (const item of out) { if (item.attachment) addKept(item.attachment); else if (item.file) addFiles([item.file]); else addKept({ ...item, local: item.ref }); }
+      renderTray();
+      keepDraft();
+    }, 'Undo');
   }
   // The Enter that accepts a word of an input method (Japanese, Chinese) is not a send. Safari
   // ends the composition first, so that Enter arrives with keyCode 229 instead of isComposing.
@@ -4341,11 +4366,11 @@
 
   let toastTimer = null;
   // `again`: what failed can be tried again from the note itself.
-  function toast(text, again = null) {
+  function toast(text, again = null, label = 'Try again') {
     document.querySelector('.bt-toast')?.remove();
     const retryable = typeof again === 'function';
     const t = el('div', { class: `bt-toast${retryable ? ' act' : ''}`, role: retryable ? 'alert' : 'status' }, el('span', {}, String(text)),
-      retryable ? el('button', { type: 'button', onclick: () => { t.remove(); again(); } }, 'Try again') : null);
+      retryable ? el('button', { type: 'button', onclick: () => { t.remove(); again(); } }, label) : null);
     // Under the banners of calls coming in, while any shows.
     float(t, null, { side: 'top', edge: 14, from: () => { const low = parseFloat(document.documentElement.style.getPropertyValue('--ringings-bottom')); return low ? low + 8 : 14; } });
     clearTimeout(toastTimer);
@@ -4458,6 +4483,12 @@
         if (refs.id && init.chat?.kind === 'group') refs.id.title = whoIsIn() || '';
         renderThread();
         emit('members', { members: state.members.slice(), title: state.title });
+        break;
+      // Esc, pressed outside this frame.
+      case 'escape':
+        if (escape()) ask('escape', true).catch(() => {});
+        else if (refs.view) tellThread({ type: 'escape' });
+        else ask('escape', false).catch(() => {});
         break;
       case 'focus':
         // Beetle gave this chat the keyboard: the message box takes it, unless something in here has it.

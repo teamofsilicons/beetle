@@ -7,7 +7,7 @@
 // empties it. On a narrow screen Beetle is one pane at a time, like messages on a phone: the list,
 // or a chat or a page with a way back to the list.
 import * as whose from './whose.js';
-import { api, h, icon, avatar, groupAvatar, orgAvatar, toast, oops, modal, confirmBox, spinner, setApprover, onBuild, when, menu, debounce } from './ui.js';
+import { api, h, icon, avatar, groupAvatar, orgAvatar, toast, oops, modal, confirmBox, spinner, setApprover, onBuild, when, menu, debounce, topLayer } from './ui.js';
 import * as tabhost from './tabhost.js';
 import * as social from './social.js';
 import * as homeMod from './home.js';
@@ -94,13 +94,20 @@ function saveSnapNow() {
   try { localStorage.setItem(snapKey(), JSON.stringify({ v: 1, me: app.me, rail: app.rail, silicons: app.silicons, home: app.home, wishes: wishes.known() })); } catch { /* full, or private mode */ }
 }
 const saveSnap = debounce(saveSnapNow, 600);
-// The chat that was open last, for each account. The one name there was before is the individual account's.
-const lastKey = () => `beetle:last:${app.me.account.id}`;
-const lastOpen = {
-  get() { try { return localStorage.getItem(lastKey()) || (app.me.org ? null : localStorage.getItem('beetle:last')); } catch { return null; } },
-  set(href) { try { localStorage.setItem(lastKey(), href); if (!app.me.org) localStorage.removeItem('beetle:last'); } catch { /* full, or private mode: the chat opens all the same */ } },
-  drop() { try { localStorage.removeItem(lastKey()); if (!app.me.org) localStorage.removeItem('beetle:last'); } catch { /* nothing kept */ } },
-};
+// Beetle opens with the list and no chat, so that nobody is put into one and nothing is read by opening it. The address of a
+// chat that was on screen carries a mark in the history: a reload, a tab the browser brings back and Back from another site come
+// with it, and start at the list. A link somebody follows or types comes without one, and opens its chat. Beetle's own reload, for
+// a new version, stays where they were (fresh.js).
+const BEEN = 'been';
+function openedAnew() {
+  let stay = false;
+  try {
+    stay = sessionStorage.getItem('beetle:stay') === location.href;
+    sessionStorage.removeItem('beetle:stay');
+    for (const k of Object.keys(localStorage)) if (/^beetle:last(:|$)/.test(k)) localStorage.removeItem(k);      // the chat open last was kept there once
+  } catch { /* a private window: nothing was kept */ }
+  if (!stay && history.state?.[BEEN]) history.replaceState(null, '', '#/');
+}
 function takeNote() {
   try { const note = sessionStorage.getItem(NOTE); sessionStorage.removeItem(NOTE); return note; } catch { return null; }
 }
@@ -357,7 +364,7 @@ const openIn = (of, hash) => (of === whose.account() ? go(hash) : switchTo(of, h
 
 // ---------- the chat on screen ----------
 // The host marks a conversation read while a page has it on screen, and says who is typing in it.
-// On screen means this page's route shows it, the page is visible, and its window is the one in use
+// On screen means this page's route shows it with nothing over it, the page is visible, and its window is the one in use
 // (document.hasFocus() stays true while the chat's frame has the focus; leaving the browser from
 // inside the frame fires nothing here, hence the check every second). The host is told only when
 // that changes, one request at a time, the newest value last.
@@ -368,7 +375,7 @@ let focusBusy = false;
 let focusRetry = 0;
 function postFocus(force = false) {
   if (!app.side || feedGone) return;
-  focusNext = !document.hidden && document.hasFocus() ? app.focus : null;
+  focusNext = !document.hidden && document.hasFocus() && !topLayer() && !dock.covers() ? app.focus : null;      // nor under a dialog, a call or a document
   if (force) focusForce = true;
   pumpFocus();
 }
@@ -546,7 +553,6 @@ async function setMuted(key, on) {
 }
 
 let backing = false;                        // on the way back to the list through the history (dropItem)
-let vacated = false;                        // what was on screen went away, and nothing was picked since
 function dropItem(key) {
   if (!key) return;
   const here = currentKey() === key;
@@ -556,13 +562,12 @@ function dropItem(key) {
   tabhost.close(key);
   scheduleSide();
   saveSnap();
-  // The chat on screen went away: the list, or where Beetle starts, takes its place, never a blank
-  // pane (and never a chat with unread messages: see startRoute). Its entry in the history goes too,
+  // The chat on screen went away: the list, or Beetle's first page, takes its place, never a blank
+  // pane (and never the next chat: nobody asked for it). Its entry in the history goes too,
   // so Back does not bring it back. One opened from the list on a narrow screen is left the way Back
   // leaves it, so the list is not in the history twice; the list shows at once, and a second word of
   // the same removal (the feed's) goes back no further.
   if (here && !backing) {
-    vacated = true;
     if (history.state?.fromList) { backing = true; root.dataset.pane = 'list'; history.back(); } else { history.replaceState(null, '', '#/'); route(); }
   }
 }
@@ -771,7 +776,6 @@ const ctx = {
   },
   dropped(handle) {
     app.silicons = app.silicons.filter((x) => x.handle !== handle);
-    if (lastOpen.get() === `#/s/${handle}`) lastOpen.drop();
     dropItem(`s:${handle}`);
   },
   homeChanged(view) { app.home = view; app.homeFailed = false; scheduleSide(); saveSnap(); },
@@ -866,6 +870,7 @@ const shell = {
     dock.sent(it, entry.text);
   },
   back: () => goList(),
+  escape: (did) => tabEscaped(did),
   find: () => findChat(),
   // Whether a chat is muted, and muting it from inside it (the bell in its header, Chat info).
   muted: (key) => !!itemByKey(key)?.muted,
@@ -982,7 +987,6 @@ const groupDoes = Object.assign(Object.create(ctx), {
   changed: (cid) => { loadRail(); tellMembers(cid); },
   left(cid, { hidden = false, title = '' } = {}) {
     const it = itemByCid(cid) || { key: `c:${cid}`, cid, title, href: `#/c/${enc(cid)}` };
-    vacated = true;                                         // no unread chat opens in its place
     dropItem(it.key);
     go('#/');
     if (hidden) { removedToast(it, false); loadRail(); }
@@ -1240,7 +1244,7 @@ whose.onSwitch(() => {
   railSeq += 1;
   focusTold = undefined;
   focusNext = null;
-  feedGone = focusForce = focusBusy = railFailed = siliconsOld = backing = vacated = sideOwed = pressing = false;
+  feedGone = focusForce = focusBusy = railFailed = siliconsOld = backing = sideOwed = pressing = false;
   railFailing = 0;
   under = sidebarDrop = dropRow = menuKey = null;
   footSig = '';
@@ -2062,16 +2066,6 @@ function parseRoute(hash = location.hash) {
   return { name: 'start' };
 }
 
-// Where Beetle opens on a wide screen: the chat last open, else the newest one, else a welcome. In
-// place of something that went away, only a chat with nothing unread: opening one marks it read.
-function startRoute() {
-  const last = lastOpen.get();
-  const ok = (x) => !vacated || !x.unread;
-  const it = (last && app.rail.items.find((x) => x.href === last && ok(x))) || app.rail.items.find((x) => (!x.stage || x.stage === 'deployed') && ok(x)) || (vacated ? null : app.rail.items[0]);
-  if (!it) return { name: 'welcome' };
-  return it.handle ? { name: 'silicon', handle: it.handle, section: '', replace: it.href } : { name: 'chat', id: it.cid, replace: it.href };
-}
-
 // Which pane a narrow screen shows: the list, or what was opened from it. A wide one shows both.
 function setPane() {
   if (app.side) root.dataset.pane = narrow() && app.route?.name === 'list' ? 'list' : 'main';
@@ -2126,9 +2120,6 @@ async function route({ files } = {}) {
   backing = false;
   if (!app.me?.account || !app.side) return undefined;
   let r = parseRoute();
-  // Somewhere named: a start is an ordinary one again. A start keeps it: after a removal, Beetle may
-  // pass through a start more than once before anything is picked by name.
-  if (r.name !== 'start') vacated = false;
   // A silicon that asks for a silicon, from a notification: over whatever Beetle opens with.
   if (r.name === 'signed-in') { accounts.notWanted(r.want); history.replaceState(history.state, '', '#/'); r = { name: 'start' }; }
   if (r.name === 'request') { wishes.look(r.id); history.replaceState(history.state, '', '#/'); r = { name: 'start' }; }
@@ -2138,8 +2129,8 @@ async function route({ files } = {}) {
   const choose = app.me.start === 'choose' ? !['begin', 'invite', 'join'].includes(r.name) : app.me.start === 'later' && (r.name === 'new' || (r.name === 'hub' && r.section === 'home'));
   if (choose) r = { name: 'begin', page: 'choose', then: r.name === 'new' || r.section === 'home' ? '#/new' : '', replace: '#/start' };
   if (r.name === 'begin' && r.page === 'choose' && app.me.org) r = { name: 'start', replace: '#/' };
-  // A narrow screen starts at the list; a wide one opens a chat beside it.
-  if (r.name === 'start') r = narrow() ? { name: 'list', replace: r.replace } : startRoute();
+  // Where Beetle starts, no chat is open: the list, and on a wide screen its first page beside it.
+  if (r.name === 'start') r = { name: narrow() ? 'list' : 'welcome', replace: r.replace };
   // While there is no Home with an account in it, setting it up is the first step of making a silicon.
   if (noHome() && makes() && r.name === 'hub' && r.section === 'home') r = { name: 'new', replace: '#/new' };
   if (!makes() && !can('ask') && r.name === 'new') r = { name: 'welcome' };
@@ -2195,7 +2186,7 @@ async function route({ files } = {}) {
         }
         target = s;
       }
-      lastOpen.set(r.name === 'chat' ? `#/c/${enc(r.id)}` : `#/s/${r.handle}`);
+      if (!history.state?.[BEEN]) history.replaceState({ ...history.state, [BEEN]: true }, '');
       showTabs();
       const opened = tabhost.openTab(shell, app.tabsBox, target, still);
       jumpNow(currentKey());                                // a message picked in a search is gone to once the chat shows
@@ -2204,20 +2195,19 @@ async function route({ files } = {}) {
       return undefined;
     }
     showPages();
-    if (r.name === 'list') {
-      document.title = 'Beetle';
-      box.replaceChildren();
-      // Back from a chat or a page: the focus goes to its row in the list, and never stays in the
-      // chat now out of sight (a keyboard would type into it).
+    if (r.name === 'list' || r.name === 'welcome') {
+      if (r.name === 'welcome') welcomePage(box); else { document.title = 'Beetle'; box.replaceChildren(); }
+      // Back from a chat or a page: the focus goes to its row in the list, where the arrows go on and Enter opens, and never
+      // stays in the chat now out of sight (a keyboard would type into it).
       const at = document.activeElement;
-      if (!app.side.contains(at)) {
-        const row = from && app.side.querySelector(`[data-key="${CSS.escape(from)}"]`);
-        if (row) row.focus({ preventScroll: true }); else if (at && app.main.contains(at)) at.blur();
+      if (closing || !app.side.contains(at)) {
+        const row = (from && app.side.querySelector(`[data-key="${CSS.escape(from)}"]`)) || (closing && app.list.querySelector('.chat-row'));
+        if (row) { row.focus({ preventScroll: true }); row.scrollIntoView({ block: 'nearest' }); } else if (at && app.main.contains(at)) at.blur();
       }
+      closing = false;
       return undefined;
     }
     if (r.name === 'new') return !makes() ? askPage(ctx, box) : noHome() ? await homeFirst(box, still) : newSilicon(ctx, box);
-    if (r.name === 'welcome') return welcomePage(box);
     if (r.name === 'invite') return await social.invitePage(ctx, box, r.token);
     if (r.name === 'join') return await group.joinPage(ctx, box, r.token);
     if (r.name === 'group') return await group.groupPage(groupDoes, box, r.id);
@@ -2229,8 +2219,6 @@ async function route({ files } = {}) {
     if (r.handle) tabhost.close(`s:${r.handle}`); else if (r.id) tabhost.close(`c:${r.id}`);
     const away = r.handle && e.code === 'no_right';           // it is there, for others in their organization
     if ((e.status === 404 || away) && r.handle) {
-      vacated = true;                                       // it went away: Back from here opens no unread chat either
-      lastOpen.drop();
       await loadSilicons().catch(() => {});
       if (!still()) return undefined;
       loadRail();
@@ -2263,6 +2251,7 @@ function hubGo(hash) {
 }
 function closeHub() {
   const depth = history.state?.hub;
+  if (depth && !under) { history.replaceState(null, '', '#/'); route(); return; }      // loaded again at this address: the chat it lay over stays closed
   if (depth) history.go(-depth); else location.hash = under?.hash || '#/';
 }
 function keepUnder() {
@@ -2399,7 +2388,7 @@ async function boot(known = null) {
   if (!snap) await fresh;
   if (run !== boots) return undefined;
   renderShell();
-  dock.start({ root, items: () => app.rail.items, picOf, go, renamed: (key, link) => tabhost.deliver(key, { type: 'card.again', link }), me: () => app.me?.account, resizeSide: () => app.resizeSide() });
+  dock.start({ root, escape: () => escape(), items: () => app.rail.items, picOf, go, renamed: (key, link) => tabhost.deliver(key, { type: 'card.again', link }), me: () => app.me?.account, resizeSide: () => app.resizeSide() });
   openFeed();
   fresh.then(() => { if (run === boots && app.rail.dm) people.everyone(app.me.account.id).catch(() => {}); });   // who can be mentioned, read before it is asked for
   // What was drawn as if there were a Home with an account in it, or as if there were none, is drawn again once it is known.
@@ -2441,6 +2430,37 @@ document.addEventListener('keydown', (e) => {
   if (key === 'k') { e.preventDefault(); if (hub.on) hub.search(); else findChat(); }
   if (key === ',' && !hub.on && !document.querySelector('.modal-back:not(.closing), .call:not(.mini)')) { e.preventDefault(); go('#/settings'); }
 });
+// ---------- Esc ----------
+// Each press closes one thing, the topmost. What lies over the window sees to itself: a menu, a dialog, a call (which only gets
+// small), Settings. Then, in this order: a document over the chat, the search, what is half done in the chat (its frame knows what,
+// and answers), what is open beside it, and last the chat itself: then the list has the focus, on that chat. What was typed stays
+// as its draft. With no chat open it does nothing.
+let closing = false;                                       // a chat is being closed by Esc: the list takes the focus
+let askedTab = 0;
+function escape(asked = false) {
+  clearTimeout(askedTab);
+  askedTab = 0;
+  if (!app.side || topLayer() || over()) return;
+  const open = document.querySelector('.menu');
+  if (open) { open.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); return; }
+  if (dock.covers() && dock.escape()) return;
+  const r = app.route;
+  const chat = ['chat', 'silicon'].includes(r?.name);
+  if (!narrow() && app.searchToggle.hidden) { toggleSearch(false); return; }
+  if (!asked && chat && tabhost.escape()) { askedTab = setTimeout(() => escape(true), 400); return; }      // a frame that says nothing has nothing open
+  if (dock.escape()) return;
+  if (r?.name === 'group') { closing = false; go(`#/c/${enc(r.id)}`); return; }
+  if (!chat) return;
+  closing = true;
+  goList();
+}
+// The chat's own word: it closed something (`did`), or there was nothing.
+function tabEscaped(did) { clearTimeout(askedTab); askedTab = 0; if (!did) escape(true); }
+window.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || e.defaultPrevented || e.repeat || e.isComposing || e.keyCode === 229 || document.fullscreenElement) return;
+  if (e.target.closest?.('.menu, .count-place, .modal-back')) return;
+  escape();
+});
 // Safari on iPhone shows a press (:active) only where a touch listener exists.
 document.addEventListener('touchstart', () => {}, { passive: true });
 // A press in the sidebar holds its drawing until it is let go, wherever that happens.
@@ -2457,7 +2477,7 @@ window.addEventListener('online', () => {
   for (const [handle, s] of streams) if (s.timer) { clearTimeout(s.timer); connect(handle, s); }
 });
 // Crossing the narrow width: the panes, and the chats' way back, follow. Where Beetle starts
-// differs (the list on a narrow screen, the last chat beside it on a wide one), so a start is made again.
+// differs (the list on a narrow screen, its first page beside it on a wide one), so a start is made again.
 function onLayout() {
   document.documentElement.classList.toggle('narrow', narrow());
   if (!app.side) return;
@@ -2493,4 +2513,5 @@ setInterval(checkHome, 300000);                          // the feed says when i
 document.addEventListener('visibilitychange', checkHome);
 window.addEventListener('online', checkHome);
 
+openedAnew();
 boot();
