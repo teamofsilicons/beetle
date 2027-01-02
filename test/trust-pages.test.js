@@ -140,7 +140,8 @@ test('the rules and the terms promise what the code gives', () => {
   assert.match(textOf('terms'), new RegExp(`\\*\\*${docs.NOTICE} days before\\*\\*`));
   for (const doc of ['rules', 'privacy']) assert.match(textOf(doc), new RegExp(`${docs.NOTICE} days before`));
   assert.equal(Math.max(...words.KINDS.map((k) => k.settle)), 7 * 24);
-  assert.match(textOf('rules'), /decide on it within 7 days at the latest/);
+  assert.ok(words.KINDS.filter((k) => k.top || k.id === 'impersonation').every((k) => k.settle <= 24), 'the urgent ones within a day');
+  assert.match(textOf('rules'), /We decide on those within a day, and on everything else within 7 days at the latest/);
   assert.equal(days('server/trust.js', 'REMIND'), 90); assert.match(textOf('rules'), /Every three months we remind you/);
   assert.match(textOf('child-safety'), /\*\*A child’s safety\*\*/);
   const child = words.KINDS.find((k) => k.id === 'child');
@@ -166,7 +167,7 @@ test('every cookie people get is on the privacy page, with how long it stays', (
 test('the privacy page and what is counted: who is asked first, and what goes with it', () => {
   const first = /BEETLE_ASK_FIRST \|\| '([^']+)'/.exec(code('server/config.js'))[1].split(',');
   const named = { EEA: 'European Union, Iceland, Liechtenstein, Norway', GB: 'United Kingdom', CH: 'Switzerland', IN: 'India' };
-  const line = textOf('privacy').split('\n').find((l) => l.includes('nothing is collected before you say yes'));
+  const line = textOf('privacy').split('\n').find((l) => l.includes('none of this begins before you say yes'));
   for (const c of first) { assert.ok(named[c], `${c} is asked first: the page has to name it`); assert.ok(line.includes(named[c]), named[c]); }
   assert.equal(first.length, Object.keys(named).length);
   // What docs/analytics.md has for the policy is on the page, kind by kind.

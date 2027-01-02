@@ -65,8 +65,8 @@ uses Beetle are left out.
 
 **Abuse of children.** In the US a company reports what it knows of to NCMEC as soon as it can
 ([18 U.S.C. 2258A](https://www.law.cornell.edu/uscode/text/18/2258A)), keeps the contents for a year, and has no duty to search
-private chats. In India whoever knows of it has to tell the police (POCSO Act, section 19; not
-telling is an offence, section 21). In the UK a service reports to the National Crime Agency. What a person does is under
+private chats. In India whoever knows of it, or fears that it is about to happen, has to tell the
+police ([POCSO Act, section 19](https://www.advocatekhoj.com/library/bareacts/childrenprotection/19.php); not telling is an offence, section 21). In the UK a service reports to the National Crime Agency. What a person does is under
 [When a child is in danger](#when-a-child-is-in-danger).
 
 ### Abuse
@@ -519,7 +519,8 @@ A person does this, never the code. Who has the right `safety` keeps this page a
    many countries having the picture is a crime, also for who wants to help.
 2. **Is a child in danger right now?** Call the police where the child is: 112 in India and the EU, 999 in the UK, 911 in the US.
    In India also Childline, 1098.
-3. **Stop it**: pause the account, with the rule `child` and plain words that don’t say what was reported.
+3. **Is it what was reported, or may it be?** If it plainly isn’t, settle the report, and that is all: nothing was stopped. Otherwise **stop
+   it**: pause the account, with the rule `child` and plain words that don’t say what was reported. When in doubt, go on with 4 and 5.
 4. **Keep it**: everything stays as it is. The report can’t be changed, and the account’s data isn’t deleted while it is paused.
    If the account is leaving, hold it.
 5. **Report it**, the same day:
