@@ -12,7 +12,7 @@ public sealed class SignInPage : Grid
     public SignInPage()
     {
         Background = Skin.Canvas;
-        Children.Add(_body.At(HorizontalAlignment.Center, VerticalAlignment.Center).Wide(360));
+        Children.Add(Paper(Fill(new Grid(), [_body.At(HorizontalAlignment.Center, VerticalAlignment.Center).Wide(360)]), new(8, 0, 8, 8)).Id("sign-in-paper"));
         Show();
     }
 

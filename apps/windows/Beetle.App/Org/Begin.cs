@@ -71,7 +71,8 @@ public sealed class Begin : Grid, IDisposable
         var scroll = Scroll(middle);
         // In the middle while all of it fits, and from the top when it doesn't.
         scroll.SizeChanged += (_, e) => middle.MinHeight = Math.Max(0, Math.Floor(e.NewSize.Height) - 1);
-        Children.Add(Col(0, top, scroll.Grow(), You()));
+        // The sheet on the base, as everywhere. Whose page it is stands below it, on the base, as the foot of the list does.
+        Children.Add(Col(0, Paper(Col(0, top, scroll.Grow()), new(8, 0, 8, 8)).Id("begin-paper").Grow(), You()));
     }
 
     /// <summary>Whose page this is, and the way to another account.</summary>
@@ -82,8 +83,7 @@ public sealed class Begin : Grid, IDisposable
         other = Btn("Use another account", Kind.Quiet, null, () => AccountsHere.Another().Open(other, true)).Id("begin-another");
         return new Border
         {
-            Background = Skin.White, BorderBrush = Skin.Line, BorderThickness = new(0, 1, 0, 0),
-            Child = Row(12, AccountsHere.Face(me.Who, Here.Repo.Space, 32), Col(0, Text(me.Name, 14, null, FontWeights.Medium, false), Tiny(me.Id)).Grow().At(v: VerticalAlignment.Center), other).Pad(18, 9),
+            Child = Row(12, AccountsHere.Face(me.Who, Here.Repo.Space, 32), Col(0, Text(me.Name, 14, null, FontWeights.Medium, false), Tiny(me.Id)).Grow().At(v: VerticalAlignment.Center), other).Pad(18, 1, 10, 9),
         };
     }
 

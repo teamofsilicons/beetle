@@ -112,7 +112,7 @@ What is asked, and every word of it, is in docs/trust.md. `Beetle.Core/Trust.cs`
 
 The list and the window around it are the base (`Skin.Canvas`), and what is open lies on it as a sheet (`Make.Paper`): white, a fine edge,
 8 from the window's edges, clipped once. Windows' own title bar has the base's colour and the sheet begins right under it. Settings is made
-the same way. A document has a window of its own, so nothing lies beside a chat's sheet. The list has one width, so there is no grip.
+the same way, and so are the pages that fill the window (`Begin`, `SignInPage`): every page lies on a sheet. A document has a window of its own, so nothing lies beside a chat's sheet. The list has one width, so there is no grip.
 There is no dark look on Windows. `PaperTests` measures it and keeps pictures.
 
 ## What floats

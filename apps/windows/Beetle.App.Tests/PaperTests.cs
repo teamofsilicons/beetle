@@ -51,5 +51,12 @@ public class PaperTests : InTown
         Assert.Equal((8, 8, 8), (Math.Round(inner.Top - outer.Top), Math.Round(outer.Right - inner.Right), Math.Round(outer.Bottom - inner.Bottom)));
         Proof.Keep(shell, "paper-settings");
         await Small(a, "paper-settings-small");
+
+        // And so does a page that fills the window.
+        shell.Go("accounts/add");
+        var whole = Of(await Comes<Border>(a, "begin-paper"), all);
+        Assert.Equal((0, 8, 8), (Math.Round(whole.Top), Math.Round(whole.Left), Math.Round(all.ActualWidth - whole.Right)));
+        await Task.Delay(200);
+        Proof.Keep(shell, "paper-add");
     });
 }
