@@ -83,7 +83,8 @@ function paged(scroller, read, add, none) {
 // ---------- sound, played where it is ----------
 let sounding = null;
 const quietAll = () => { sounding?.pause(); sounding = null; };
-function player(src, seconds = 0) {
+export { quietAll as quiet };
+export function player(src, seconds = 0) {
   let audio = null;
   const play = h('button', { class: 'finds-play', type: 'button', 'aria-label': 'Play' }, icon('play', 'fill'));
   const time = h('span', { class: 'finds-time' }, seconds ? mmss(seconds) : '');
@@ -114,7 +115,13 @@ function player(src, seconds = 0) {
     audio.play().catch(() => play.classList.remove('busy'));
   });
   line.addEventListener('input', () => { if (audio && Number.isFinite(audio.duration)) audio.currentTime = (Number(line.value) / 1000) * audio.duration; });
-  return { play, line, time };
+  // Played from there, in seconds.
+  const from = (at) => {
+    load();
+    const go = () => { audio.currentTime = at; if (audio.paused) play.click(); };
+    if (audio.readyState > 0) go(); else { audio.addEventListener('loadedmetadata', go, { once: true }); audio.load(); }
+  };
+  return { play, line, time, from };
 }
 
 // ---------- what was shared ----------

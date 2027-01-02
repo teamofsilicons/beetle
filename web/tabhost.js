@@ -11,6 +11,7 @@ import { cameraDialog } from './camera.js';
 import { everyone, namedNow, onPeople } from './people.js';
 import * as oncall from './oncall.js';
 import { callVideo } from './call-video.js';
+import { openPast } from './call-past.js';
 import { canFilm } from './call-camera.js';
 import { company, withWhom, renamed, ringsOf, whatBecame, mayRemove, wasRemoved } from './call-people.js';
 import { addToCallDialog } from './social.js';
@@ -772,7 +773,7 @@ function warmChat() {
   if (chatWarmed) return;
   chatWarmed = true;
   featuresOnce ||= api('/api/chat/features').catch(() => { featuresOnce = null; return NO_FEATURES; });
-  Promise.all([asset('/tab/tab.css'), asset('/tab/tab.js'), lend()]).catch(() => { chatWarmed = false; });
+  Promise.all([asset('/tab/tab.css'), asset('/tab/tab.js'), asset('/tab/calls.js'), lend()]).catch(() => { chatWarmed = false; });
 }
 
 // `still()` says whether the route that asked for it is still the one on screen.
@@ -1264,7 +1265,8 @@ function makeTab(shell, box, target) {
       known = true;
       // A thread that could not be read is read again soon, while the chat is open.
       if (early || (stale && shown)) { stale = false; catchUp(); } else if (init.problem) readAgain();
-      const kit = { css, js, glide: glideJs, voice: voiceTone.toString(), ...await kitFor(custom) };
+      const [callsJs, callsCss] = await Promise.all([asset('/tab/calls.js'), asset('/tab/calls.css')]).catch(() => ['', '']);      // the calls between the messages; none without them
+      const kit = { css: `${css}\n${callsCss}`, js, glide: `${glideJs}\n${callsJs}`, voice: voiceTone.toString(), ...await kitFor(custom) };
       if (closed || mine !== building) return;
       // Only the conversation runs the silicon's code. Build it before adding any composer data.
       const drawnAs = drawChat(kit, init, custom, { chat: !!chat, threadInit: { outbox: outboxOf(threadOut) } });
@@ -1770,6 +1772,20 @@ function makeTab(shell, box, target) {
       const going = chat && oncall.going(chat.id);
       if (going && !onCall()) joinCall(going, who, me.id, seen).catch(oops);
       else openCall(who, base, !!shell.me?.host?.interface, null, seen);
+      return true;
+    },
+    // The calls placed in this chat from `since` up to `until`, for the cards between its messages (tab/calls.js).
+    calls: (since, until) => api(`${base}/calls?since=${enc(String(since || '').slice(0, 40))}&until=${enc(String(until || '').slice(0, 40))}`).then((r) => r.calls),
+    // A card pressed: the call it was is opened on Beetle's own page, or the chat is called ('call': back, or onto the one going on).
+    callPast: (what, ringid, video) => {
+      if (!pressedHere()) throw new Error('Press the call.');
+      if (what === 'call') return methods.call(video ? 'video' : '').catch(oops);
+      openPast(String(ringid), { title: chat ? chat.shownTitle || chat.title : s.displayName, callBack: (seen) => {
+        const who = callee();
+        if (!who || !shown || closed) return;
+        const going = chat && oncall.going(chat.id);
+        (going && !onCall() ? joinCall(going, who, me.id, seen) : openCall(who, base, !!shell.me?.host?.interface, null, seen)).catch(oops);
+      } });
       return true;
     },
     // The bar of a chat that listed itself: 'keep' (Continue chat) or 'remove' (Remove from Beetle).

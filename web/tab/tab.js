@@ -654,13 +654,16 @@
   }) : null;
   const stdAct = (id, message = '') => Promise.resolve(init.threadOnly ? ask('standard', id, message) : std.act(id, message)).catch((e) => toast(e.message));
 
+  // The calls of the chat, between its messages (calls.js).
+  const calls = window.beetleCalls && features.callLog ? window.beetleCalls({ el, ic, ask, changed: () => renderThread(), join: !!features.joinCall }) : null;
+
   // Customized conversations run in a separate sandbox. Only the outer frame owns the
   // composer, uploads and drafts. Never relay arbitrary events or requests across this boundary.
   const threadEvents = new Set(['status', 'doing', 'message', 'message.gone', 'history', 'blocked', 'reaction', 'receipt', 'typing', 'shown', 'unavailable',
-    'turn.start', 'turn.step', 'turn.text', 'turn.end', 'storage', 'standard', 'delete.going', 'muted', 'layout', 'inset', 'jump']);
+    'turn.start', 'turn.step', 'turn.text', 'turn.end', 'storage', 'standard', 'delete.going', 'muted', 'layout', 'inset', 'jump', 'call.log']);
   const threadMethods = new Set(['files', 'media', 'download', 'open', 'copy', 'card', 'preview', 'warm', 'saveLink', 'gifs', 'emoji', 'emojiAll',
     'forward', 'edits', 'react', 'deleteMessages', 'inspect', 'back', 'find', 'call', 'mute', 'stop', 'fresh', 'settings', 'home', 'storage', 'action', 'share',
-    'pins', 'pin', 'lookIn', 'who', 'side']);
+    'pins', 'pin', 'lookIn', 'who', 'side', 'calls', 'callPast']);
   let toThread = [];
   function tellThread(event) {
     if (!refs.view) return;
@@ -3414,7 +3417,7 @@
     let prev = null;
     let owed = false;                                     // a quiet half hour inside a run of work: the next row says the time
     // Out of sight, so not between anything: work drawn with its reply, and a turn that failed for the reason said at the thread's end.
-    for (const turns of runsOf(list.filter((e) => !skip.has(e.id) && !stuck?.has(e.id)))) {
+    for (const turns of runsOf((calls && !refs.view ? calls.among(list, state.older) : list).filter((e) => !skip.has(e.id) && !stuck?.has(e.id)))) {
       const e = turns[0];
       if (quietWork && onlyWorked(e)) continue;
       if (e.role === 'divider') { rows.push({ type: 'divider', e }); prev = null; continue; }
@@ -3423,6 +3426,7 @@
       if (stamp) owed = false;
       if (t) lastT = Math.max(lastT, t);
       for (const x of turns.slice(1)) { const at = tsOf(x.at); if (!at) continue; if (at - lastT >= QUIET) owed = true; lastT = Math.max(lastT, at); }
+      if (e.role === 'call') { rows.push({ type: 'call', e, stamp }); prev = null; continue; }
       const who = e.role === 'user' ? 'me' : e.role === 'silicon' ? 'si' : `o:${e.from?.id || e.from?.name || ''}`;
       const joins = !!prev && !stamp && bubbly(e) && prev.bubbly && prev.who === who && Math.abs(t - prev.t) < RUN;
       if (joins) prev.last = false;
@@ -3461,6 +3465,7 @@
     for (const r of layout(stuck)) {
       if (r.stamp) kids.push(stampNode(r.e.id, r.stamp));
       if (r.type === 'divider') { kids.push(dividerNode(r.e)); continue; }
+      if (r.type === 'call') { kids.push(calls.node(r.e)); continue; }
       const node = r.turns ? runNode(r.turns) : messageNode(r.e, r.work, group);
       setPos(node, r, group);
       kids.push(node);
@@ -4366,6 +4371,7 @@
 
   // ---------- what Beetle tells the chat ----------
   function onEvent(ev) {
+    calls?.told(ev);
     switch (ev.type) {
       case 'model':
         state.model = ev.name;

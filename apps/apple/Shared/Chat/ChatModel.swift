@@ -188,6 +188,9 @@ final class ChatModel {
         return s
     }()
 
+    /// Its calls, among the messages.
+    @ObservationIgnored private(set) lazy var calls = ChatCalls(key: key, base: base)
+
     var item: RailItem?
     /// The chat was removed from Beetle (here or on another device): its page closes.
     private(set) var gone = false
@@ -339,6 +342,7 @@ final class ChatModel {
             topKnown = known
             older = kept.older
             endWait()
+            reachCalls(ask: false)
         }
     }
 
@@ -425,6 +429,7 @@ final class ChatModel {
         watchers.forEach { NotificationCenter.default.removeObserver($0) }
         watchers = []
         looking?.cancel()
+        calls.stop()
         typingWatch?.cancel()
         typing.clear()
         suggestions = []
@@ -533,7 +538,7 @@ final class ChatModel {
             result = await Self.combined(entries,list,held: held,above: topKnown && fresh != .some(nil),partial: fresh == nil,receipts: early)
             guard version == readVersion, !Task.isCancelled, let owner, owner == SessionStore.shared.owner else { return false }
             if edition != was { continue }
-            let date = item?.last?.at ?? item?.at ?? result.page.last?.at ?? ""
+            let date = item?.wrote.nilIfBlank ?? result.page.last?.at ?? ""
             ChatWrites.send { [key, page = result.page] in
                 if let fresh { await ChatArchive.shared.page(key,page,older: fresh,owner: owner,checked: date) }
                 else { await ChatArchive.shared.received(key,page,owner: owner) }
@@ -555,6 +560,7 @@ final class ChatModel {
         let had = outbox.count
         outbox.removeAll { result.nonces.contains($0.nonce) }
         if outbox.count != had { saveOutbox() }
+        reachCalls(fresh: true)
         return true
     }
 
@@ -689,6 +695,7 @@ final class ChatModel {
             let name = ev["who"].so("name") ?? info?.members.first { $0.id == id }?.label ?? String(id.split(separator: ":", maxSplits: 1).last ?? Substring(id))
             typing.heard(id: id, name: name, on: ev.b("on"))
             watchTyping()
+        case "call.log": calls.told(ev["call"])
         case "conversation":
             Task { await loadInfo() }
         default: break
@@ -908,6 +915,7 @@ final class ChatModel {
                 if edition != was { continue }
                 entries = next
                 older = h.older == cursor ? nil : h.older
+                reachCalls()
                 break
             }
         } catch {

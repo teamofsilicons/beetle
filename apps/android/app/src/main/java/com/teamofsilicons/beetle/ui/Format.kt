@@ -40,6 +40,15 @@ object When {
 
     fun clock(iso: String?): String = parse(iso)?.atZone(zone)?.format(time).orEmpty()
 
+    /** The day by its name and the time, with the year when it isn't this one: "Friday, 1 January, 10:13 PM". */
+    fun dayAndTime(iso: String?): String {
+        val t = parse(iso)?.atZone(zone) ?: return ""
+        return "${t.format(if (t.year == LocalDate.now(zone).year) longDate else DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy", Locale.getDefault()))}, ${t.format(time)}"
+    }
+
+    /** "Fri 10:13 PM": a time within days. */
+    fun weekday(iso: String?): String = parse(iso)?.atZone(zone)?.let { "${it.format(day)} ${it.format(time)}" }.orEmpty()
+
     /** The line between days in a chat: "Today", "Yesterday", or the date. */
     fun dayLine(iso: String?): String {
         val d = parse(iso)?.atZone(zone)?.toLocalDate() ?: return ""

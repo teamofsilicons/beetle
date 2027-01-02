@@ -298,6 +298,7 @@ private struct ChatPage: View {
                             .modifier(ChatFlash(on: flash == e.id))
                             .modifier(ChatArrive(at: e.at, on: !e.mine))
                         case .work(let turns): ChatWorkLine(turns: turns, toTop: { jump.go(to: $0) })
+                        case .call(let c): ChatCallRow(call: c, joins: features.joinCall && rings, open: { focus.blur(); shown = .call(c) }, ring: { call(video: c.video) })
                         case .pending(let o): ChatPendingRow(o: o, m: m, names: names, wide: wide, on: on, retry: { m.retry(o) }, discard: { withAnimation(.snappy(duration: 0.22)) { m.discard(o) } })
                         case .busy: ChatLiveRow(m: m, wide: wide)
                         case .stuck(let b): ChatStuckRow(blocked: b).transition(.opacity)
@@ -617,6 +618,9 @@ private struct ChatPage: View {
         if !sel.isEmpty { withAnimation(.snappy(duration: 0.22)) { sel = [] } } else if m.editing != nil { m.endEdit() } else if m.reply != nil { m.cancelReply() }
     }
 
+    /// There is a Silicon Ring to call with.
+    private var rings: Bool { Access.shared.offers("ring") }
+
     private func call(video: Bool = false) {
         Feel.tap()
         Access.shared.with("ring") { Beetle.calls.place(key: m.key, title: m.title, who: m.who, group: m.group, video: video) }
@@ -735,6 +739,8 @@ private struct ChatPage: View {
             SheetBody { ChatInfoSheet(e: e, from: e.role == "silicon" ? m.title : (e.from?.label).flatMap { $0.isBlank ? nil : $0 } ?? "Someone") }
         case .inspect(let e):
             ChatInspectSheet(base: m.base, e: e)
+        case .call(let c):
+            CallPastSheet(m: m, card: c, callBack: rings ? { video in shown = nil; call(video: video) } : nil)
         case .found(let e):
             SheetBody { ChatFoundSheet(e: e, m: m) }
         case .share:

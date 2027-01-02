@@ -135,6 +135,8 @@ Beetle decides which of the person's devices speaks (`server/attention.js`); the
 - **What silicons see** (`CallNotice` and `CallWays` in `../apple/Shared/Core/CallRules.swift`): a silicon sees a camera only where its person agreed to today's notice, as the
   account signed in, on this Mac. `CallWays` makes the three requests that hand back a way into a call and says so in them, or says
   nothing; each grant answers whether silicons can see, and the newest one decides the camera's button and the line on the call.
+- **The calls of a chat** (`ChatCalls`, `ChatCallRow`, `CallPastSheet` in `../apple/Shared/Chat`) are rows among its messages, each exactly
+  `ChatCallRow.height` tall, so the thread never measures one. Beetle says what each was, in words (`server/calllog.js`).
 - **The window** (`CallWindow`): narrow for sound, wide for pictures. With Beetle behind other apps it is a small one
   (`CallSmall`) with the other person in it, which a click makes whole again.
 

@@ -60,7 +60,9 @@ public sealed record Who(string Id, string Name, string? Pfp = null, string? Kin
 
 public sealed record Last(string Text, string? At, Who? From, bool Mine, string? Status = null)
 {
-    public Last(J j) : this(j.S("text"), j.So("at"), j.Opt("from", x => new Who(x)), j.B("mine"), j.So("status")) { }
+    /// <summary>It is no message but a call they missed (server/calllog.js).</summary>
+    public bool Call { get; init; }
+    public Last(J j) : this(j.S("text"), j.So("at"), j.Opt("from", x => new Who(x)), j.B("mine"), j.So("status")) => Call = j["call"].IsObject;
 }
 
 /// <summary>One chat in the list: <c>s:handle</c> for a silicon on this Beetle, <c>c:conversation</c> for any other.</summary>
@@ -376,8 +378,10 @@ public sealed record Features(bool Dm, bool Gifs, bool Transcripts, bool People,
     public bool ShareScreen { get; init; }
     /// <summary>Sticker packs of one's own can be made.</summary>
     public bool StickerPacks { get; init; }
+    /// <summary>The calls of a chat among its messages (CallLog.cs).</summary>
+    public bool CallLog { get; init; }
     public Features(J j) : this(j.B("dm"), j.B("gifs"), j.B("transcripts"), j.B("people"), j.B("pins"), j.B("shared"), j.B("search"), j.Lo("maxBytes") ?? 25 * 1024 * 1024, j.B("contacts"), j.B("stickers"), j["briefcase"].Flag != false)
-        => (AddToCall, RemoveFromCall, JoinCall, ShareScreen, StickerPacks) = (j.B("addToCall"), j.B("removeFromCall"), j.B("joinCall"), j.B("shareScreen"), j.B("stickerPacks"));
+        => (AddToCall, RemoveFromCall, JoinCall, ShareScreen, StickerPacks, CallLog) = (j.B("addToCall"), j.B("removeFromCall"), j.B("joinCall"), j.B("shareScreen"), j.B("stickerPacks"), j.B("callLog"));
 }
 
 // ---------- the Home ----------

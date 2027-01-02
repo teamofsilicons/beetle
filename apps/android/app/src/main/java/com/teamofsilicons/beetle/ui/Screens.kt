@@ -559,7 +559,10 @@ fun ChatRow(item: RailItem, onLong: (() -> Unit)? = null, onClick: () -> Unit) {
                         }
                         append(words)
                     }
-                    Text(preview, style = Type.small.copy(color = if (loud) Ui.ink else Ui.textMuted), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    Row(Modifier.weight(1f)) {
+                        if (draft == null && last?.call != null) PhIcon(Ph.PhoneX, size = 14.dp, tint = Ui.coral.ink, modifier = Modifier.padding(top = 2.dp, end = 5.dp))
+                        Text(preview, style = Type.small.copy(color = if (loud) Ui.ink else Ui.textMuted), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
                     if (item.unread > 0) UnreadCount(item.unread, item.muted)
                     else if (item.asksAnswer()) Text("New", style = Type.tiny.copy(color = Ui.accent, fontWeight = FontWeight(600)))
                 }

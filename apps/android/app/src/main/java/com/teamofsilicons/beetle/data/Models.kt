@@ -65,6 +65,8 @@ data class Last(
     val from: Who? = null,
     val mine: Boolean = false,
     val status: String? = null,
+    /** It is no message but a call they missed (server/calllog.js). */
+    val call: CallCard? = null,
 )
 
 /** One chat in the list: `s:<handle>` for a silicon on this Beetle, `c:<conversation>` for any other. */
@@ -366,7 +368,9 @@ data class Features(val dm: Boolean = false, val gifs: Boolean = false, val tran
     /** What this Beetle can do beyond that; one it doesn't name is not there yet, and is not shown. */
     val pins: Boolean = false, val shared: Boolean = false, val search: Boolean = false, val contacts: Boolean = false, val stickers: Boolean = false, val stickerPacks: Boolean = false, val briefcase: Boolean = false,
     /** What can be done with a call that is on: others added to it or taken off it, one of a group joined later, a screen shown. */
-    val addToCall: Boolean = false, val removeFromCall: Boolean = false, val joinCall: Boolean = false, val shareScreen: Boolean = false)
+    val addToCall: Boolean = false, val removeFromCall: Boolean = false, val joinCall: Boolean = false, val shareScreen: Boolean = false,
+    /** The calls of a chat among its messages (data/CallLog.kt). */
+    val callLog: Boolean = false)
 
 @Serializable
 data class PeopleFound(val items: List<Who> = emptyList(), val stale: Boolean = false)

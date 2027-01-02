@@ -4,6 +4,7 @@ import path from 'node:path';
 import { config } from './config.js';
 import * as dm from './dm.js';
 import * as chats from './chats.js';
+import * as calllog from './calllog.js';
 import * as contacts from './contacts.js';
 import * as dmchat from './dmchat.js';
 import * as silicons from './silicons.js';
@@ -560,6 +561,7 @@ function build(session, page, viaDm) {
     item.draftVersion = d?.draftVersion || '';
     item.draftPreview = d?.draftPreview || null;
   }
+  calllog.into(session, items, groupOfThese(session));           // missed calls
   // Creating a silicon or group isn't a message. Keep empty chats below conversations.
   items.sort((a, b) => (a.pin || Infinity) - (b.pin || Infinity)
     || when(b.last?.at) - when(a.last?.at) || when(b.at) - when(a.at));
@@ -881,4 +883,25 @@ export function register(on) {
   on('PUT', '/api/rail/:key/pin', ({ session, params, body }) => pin(session, decode(params.key), body));
   on('PUT', '/api/rail/:key/hidden', ({ session, params, body }) => hide(session, decode(params.key), body.hidden));
   on('PUT', '/api/rail/:key/mute', ({ session, params, body }) => mute(session, decode(params.key), body.muted));
+}
+
+// ---------- where a call belongs (calllog.js) ----------
+
+// people -> the one group of theirs with exactly those people in it, or null.
+export const groupOfThese = (session) => (people) => {
+  const among = (a) => people.some((p) => (p.uuid && a.uuid ? p.uuid === a.uuid : p.id === a.id));
+  const found = (pages.get(session.account.id)?.page?.items || []).filter((c) => { const s = shapeOf(c, session); return s.group && s.people.length === people.length && s.people.every(among); });
+  return found.length === 1 ? found[0].id : null;
+};
+// The chat of a call, as its pages know it: { key, cid }, or null when there is none. `place`: { cid } or { other }.
+export function chatOfCall(session, place) {
+  if (!place) return null;
+  const { chats: records } = stored(session.account.id);
+  if (place.cid) return { key: `c:${place.cid}`, cid: place.cid };
+  const spec = reachableSilicon(session, place.other.id);
+  const conv = (pages.get(session.account.id)?.page?.items || []).find((c) => directWith(c, place.other.id, session));
+  if (spec) return { key: `s:${spec.handle}`, cid: conv?.id || dmchat.known(session, spec) || null };
+  const rec = records.find((r) => r.kind !== 'group' && r.peer && (r.peer.uuid && place.other.uuid ? r.peer.uuid === place.other.uuid : r.peer.id === place.other.id));
+  const cid = rec?.cid || conv?.id || null;
+  return cid ? { key: `c:${cid}`, cid } : null;
 }

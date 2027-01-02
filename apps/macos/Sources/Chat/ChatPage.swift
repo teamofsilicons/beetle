@@ -622,6 +622,7 @@ private struct ChatMessages: View, Equatable {
                     selecting: !page.sel.isEmpty, picked: page.sel.contains(e.id), acts: ChatActs.acts(for: e, dm: f.dm, pins: f.pins, packs: f.stickerPacks), wide: wide, on: page.on, marked: page.flash == e.id
                 ))))
             case .work(let turns): if !quiet || turns.contains(where: { $0.errorText != nil }) { out.append((item.id, .work(turns))) }
+            case .call(let c): out.append((item.id, .call(c, join: f.joinCall && page.canCall)))
             case .pending(let o): out.append((item.id, .pending(o, most, names.stamp)))
             case .busy: out.append((item.id, .busy(most)))
             case .stuck(let b): out.append((item.id, .stuck(b)))
@@ -638,6 +639,7 @@ private struct ChatMessages: View, Equatable {
         case .divider(let text): return AnyView(ChatDividerLine(text: text))
         case .msg(let row): return AnyView(row.modifier(ChatArrive(at: row.e.at, on: !row.e.mine)).animation(.easeInOut(duration: 0.3), value: row.marked))
         case .work(let turns): return AnyView(ChatWorkLine(turns: turns))
+        case .call(let c, let join): return AnyView(ChatCallRow(call: c, joins: join, open: { page.sheet = .call(c) }, ring: { page.call(video: c.video) }))
         case .pending(let o, let wide, let stamp):
             return AnyView(ChatPendingRow(o: o, m: m, names: ChatNames(stamp: stamp, of: { [m] id in m.name(id) }), wide: wide, on: page.on, retry: { [m] in m.retry(o) }, discard: { [m] in m.discard(o) }))
         case .busy(let wide): return AnyView(ChatLiveRow(m: m, wide: wide))

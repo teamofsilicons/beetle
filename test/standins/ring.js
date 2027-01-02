@@ -18,6 +18,7 @@
 //   ring.can.delete('join')         a Ring that can't do that yet: remove, join or screen_share (Beetle asks every 10 minutes)
 //   ring.take(ringid, device)       “Switch to this device”, in Ring's app        ring.end(ringid)
 //   ring.remove(device)             taken off the list from another device
+//   ring.past({ from: 'c:ana', to: 'c:dev', at, … })    a call that was (see there): `t.ago` minutes ago, who joined, what was said
 //   ring.devices()                  what the person sees in Ring     ring.online(device)
 //   ring.asked                      every request and socket: { method, path, headers, body, sees }; `sees`: it said that
 //                                   the app lets silicons see video (X-Ring-Supports), and only then does the grant it
@@ -200,8 +201,47 @@ export async function createRing({ me = { id: 'c:dev', display_name: 'Dev' }, po
     settle(c, 'cancelled');
     return c;
   };
-  t.end = (ringid, reason = 'completed') => { const c = calls.get(ringid); drop(ringid); Object.assign(c, { state: 'ended', end_reason: reason }); for (const i of c.invitations) if (i.state === 'ringing') i.state = 'cancelled'; for (const p of c.participants) p.state = 'left'; all('call.ended', { call: c }); };
+  t.end = (ringid, reason = 'completed') => { const c = calls.get(ringid); drop(ringid); Object.assign(c, { state: 'ended', end_reason: reason, ended_at: at() }); for (const i of c.invitations) if (i.state === 'ringing') i.state = 'cancelled'; for (const p of c.participants) p.state = 'left'; all('call.ended', { call: c }); };
   t.call = (ringid) => calls.get(ringid);
+  // ---------- calls that were ----------
+  // { ringid?, from = me, to, at (ms or ISO), took (ms; 0: nobody took it), state: 'missed' | 'declined' | 'busy', video,
+  //   with: [{ id, after, left, state }] (rung in later, `after` ms; `left`: ms into the call), said: [{ by, ms, text }],
+  //   recording: 'ready' | 'processing' | 'archived' | 'restoring' | 'none', voicemail: { text, ms }, audio: Buffer }
+  const isWav = (b) => b.subarray(0, 4).toString() === 'RIFF';
+  const pasts = new Map();                 // ringid -> { said, recording, voicemail, audio }
+  t.past = ({ ringid = `ring_past_${n += 1}`, from = ME.id, to, at: when = Date.now() - 3600000, took = 240000, state = 'missed', video = false, with: more = [], said = [], recording = took ? 'ready' : 'none', voicemail = null, audio = Buffer.alloc(4000, 7) }) => {
+    const acct = (id) => (id === ME.id ? ME : person(id));
+    const start = typeof when === 'string' ? Date.parse(when) : when;
+    const iso = (ms) => new Date(start + ms).toISOString();
+    const rungFor = 5000;
+    const ends = took ? rungFor + took : 30000;
+    const inv = (who, by, after, s) => ({ invitation_id: `inv_${n += 1}`, ringid, from: acct(by), to: acct(who), state: s, reason: null, silenced: false, created_at: iso(after), expires_at: iso(after + 60000), answered_at: s === 'accepted' ? iso(after + rungFor) : null });
+    const on = [{ id: from, came: 0 }, ...(took ? [{ id: to, came: rungFor }] : []), ...more.filter((m) => (m.state || 'accepted') === 'accepted').map((m) => ({ id: m.id, came: (m.after || 0) + rungFor, left: m.left, removed: m.removed, by: m.by || from }))];
+    const vm = voicemail ? { voicemail_id: `vm_${n += 1}`, ringid, from: acct(from), to: acct(to), reason: 'missed', decline_reason: null, created_at: iso(ends), duration_ms: voicemail.ms || 9000, audio_status: 'ready', transcript: voicemail.text || '', transcript_status: 'ready', read: false } : null;
+    const c = {
+      ringid, state: 'ended', created_at: iso(0), answered_at: took ? iso(rungFor) : null, ended_at: iso(ends), end_reason: took ? 'completed' : state, created_by: acct(from), video,
+      participants: on.map((p) => ({ account: acct(p.id), state: 'left', joined_at: iso(p.came), left_at: iso(p.left ?? ends), invited_by: p.by ? acct(p.by) : null, device: null, media_identity: inRoom(acct(p.id)), ...(p.removed ? { removed: true } : {}) })),
+      invitations: [inv(to, from, 0, took ? 'accepted' : state), ...more.map((m) => inv(m.id, m.by || from, m.after || 0, m.state || 'accepted'))],
+      recording: { status: ['archived', 'restoring'].includes(recording) ? 'ready' : recording, duration_ms: took || null }, voicemail_id: vm?.voicemail_id || null,
+    };
+    calls.set(ringid, c);
+    const entry = (kind, ms, actor, text = null, data = {}) => ({ kind, at: iso(ms), offset_ms: Math.max(0, ms - rungFor), actor: actor ? acct(actor) : null, text, data });
+    const rows = [entry('call_started', 0, from), ...on.slice(1).map((p, i) => entry(i ? 'joined' : 'answered', p.came, p.id)), ...on.filter((p) => p.left !== undefined).map((p) => entry('left', p.left, p.id)), ...said.map((x) => entry('speech', rungFor + x.ms, x.by, x.text)), entry('call_ended', ends, null)];
+    pasts.set(ringid, { said: rows.sort((a, b) => Date.parse(a.at) - Date.parse(b.at)).map((r, i) => ({ seq: i + 1, ...r })), recording, voicemail: vm, audio, ms: took });
+    return ringid;
+  };
+  t.pastOf = (ringid) => pasts.get(ringid);
+  const theirs = (id) => { const c = calls.get(id); if (!c) throw new No(404, 'not_found', 'No such call.'); if (!c.participants.some((p) => p.account.id === ME.id) && !c.invitations.some((i) => i.to.id === ME.id)) throw new No(403, 'not_participant', 'Not yours to see.'); return c; };
+  const recordingOf = (id, headers) => {
+    const c = theirs(id);
+    if (!c.participants.some((p) => p.account.id === ME.id)) throw new No(403, 'not_participant', 'Only who was on the call may play it.');
+    const p = pasts.get(id);
+    const opus = String(headers['x-ring-supports'] || '').includes('opus_audio');
+    if (!p || p.recording === 'none') return { status: 'none', duration_ms: null };
+    if (p.recording === 'processing') return { status: 'processing', duration_ms: null };
+    const storage = ['archived', 'restoring'].includes(p.recording) ? p.recording : 'available';
+    return { status: 'ready', duration_ms: p.ms, storage, mime_type: opus && !isWav(p.audio) ? 'audio/mp4' : 'audio/wav', ...(storage === 'available' ? { url: `${t.url}/files/${id}.${opus ? 'm4a' : 'wav'}`, expires_at: at() } : {}), ...(storage === 'restoring' ? { ready_by: new Date(Date.now() + 12 * 3600000).toISOString() } : {}) };
+  };
   t.newest = () => [...calls.keys()].at(-1);
   t.out = (id) => { const d = devices.get(id); d.outAt = Date.now() + 1000; d.gone = true; for (const s of [...sockets]) if (s.device === id) { say(s, 'session.revoked', {}); shut(s, 4401); } };
   t.remove = t.out;
@@ -219,10 +259,23 @@ export async function createRing({ me = { id: 'c:dev', display_name: 'Dev' }, po
       return shown(d, d.device_id);
     }],
     ['DELETE', '/v1/session', (d) => { t.out(d.device_id); return null; }],
-    ['GET', '/v1/calls', (d, _, __, q) => ({ items: [...calls.values()].filter((c) => (q.get('state') || '').split(',').includes(c.state)) })],
+    ['GET', '/v1/calls', (d, _, __, q) => {
+      const states = q.get('state')?.split(',');
+      const time = (k, none) => (q.get(k) ? Date.parse(q.get(k)) : none);
+      const who = q.get('with');
+      const all = [...calls.values()].filter((c) => (!states || states.includes(c.state)) && Date.parse(c.created_at) >= time('since', 0) && Date.parse(c.created_at) < time('until', Infinity)
+        && (!who || c.participants.some((p) => p.account.id === who) || c.invitations.some((i) => i.to.id === who))).sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+      const from = Number(q.get('cursor')) || 0;
+      const limit = Math.min(200, Number(q.get('limit')) || 50);
+      return { items: all.slice(from, from + limit), next_cursor: all.length > from + limit ? String(from + limit) : null };
+    }],
     ['POST', '/v1/calls', (d, _, body, __, sees) => { const c = begin(ME, person(body.to || 'si:scout'), 'ringing', body.video === true); join(c, d.device_id); if (t.picksUp) t.joins(c.ringid, c.invitations[0].to.id); else all('call.updated', { call: c }); return { call: c, invitation: c.invitations[0], media: grant(d.device_id, sees, c.ringid) }; }],
     ['GET', '/v1/calls/:id', (d, id) => { if (!calls.has(id)) throw new No(404, 'not_found', 'No such call.'); return calls.get(id); }],
-    ['GET', '/v1/calls/:id/transcript', () => ({ items: [], next_after_seq: 0 })],
+    ['GET', '/v1/calls/:id/transcript', (d, id, _, q) => { theirs(id); const after = Number(q.get('after_seq')) || 0; const items = (pasts.get(id)?.said || []).filter((r) => r.seq > after).slice(0, Number(q.get('limit')) || 200); return { items, next_after_seq: items.at(-1)?.seq ?? after }; }],
+    ['GET', '/v1/calls/:id/recording', (d, id, _, __, ___, headers) => recordingOf(id, headers)],
+    ['POST', '/v1/calls/:id/recording/restore', (d, id, _, __, ___, headers) => { const p = pasts.get(id); if (recordingOf(id, headers).status !== 'ready') throw new No(409, 'conflict', 'No recording.'); if (p.recording === 'archived') p.recording = 'restoring'; return recordingOf(id, headers); }],
+    ['GET', '/v1/voicemails/:id', (d, id) => { const [ringid, p] = [...pasts].find(([, x]) => x.voicemail?.voicemail_id === id) || []; if (!p) throw new No(404, 'not_found', 'No such voicemail.'); return { ...p.voicemail, audio_url: `${t.url}/files/${ringid}.vm` }; }],
+    ['PATCH', '/v1/voicemails/:id', (d, id, body) => { const p = [...pasts.values()].find((x) => x.voicemail?.voicemail_id === id); if (!p) throw new No(404, 'not_found', 'No such voicemail.'); p.voicemail.read = body.read === true; return p.voicemail; }],
     ['POST', '/v1/calls/:id/media', (d, id, _, __, sees) => { const c = need(id); if (!mine(c)) throw new No(403, 'not_participant', 'Not in it.'); const handoff = take(c, d.device_id); return { call: c, media: grant(d.device_id, sees, id), ...(handoff && !t.old ? { handoff } : {}) }; }],
     ['POST', '/v1/calls/:id/leave', (d, id) => { const c = need(id); t.leaves(id, ME.id); return { call: c }; }],
     ['POST', '/v1/calls/:id/invite', (d, id, body) => {
@@ -289,6 +342,15 @@ export async function createRing({ me = { id: 'c:dev', display_name: 'Dev' }, po
       try {
         const say2 = t.fail?.(req.method, u.pathname);
         if (say2) throw new No(say2.status, say2.code, say2.message);
+        const file = req.method === 'GET' && /^\/files\/([\w-]+)\.(\w+)$/.exec(u.pathname);      // what a presigned link of its store gives
+        if (file) {
+          const b = pasts.get(file[1]).audio;
+          const r = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range || '');
+          const part = r ? b.subarray(Number(r[1]), r[2] ? Number(r[2]) + 1 : undefined) : b;
+          res.writeHead(r ? 206 : 200, { 'Content-Type': file[2] === 'wav' || isWav(b) ? 'audio/wav' : 'audio/mp4', 'Accept-Ranges': 'bytes', 'Content-Length': part.length, ...(r ? { 'Content-Range': `bytes ${r[1]}-${Number(r[1]) + part.length - 1}/${b.length}` } : {}) });
+          res.end(part);
+          return;
+        }
         if (accounts[u.pathname]) { send(200, accounts[u.pathname](body)); return; }
         for (const [method, pattern, run] of routes) {
           const hit = method === req.method && new RegExp(`^${pattern.replace(':id', '([^/]+)')}$`).exec(u.pathname);
@@ -299,7 +361,7 @@ export async function createRing({ me = { id: 'c:dev', display_name: 'Dev' }, po
           const key = pattern.endsWith('/invite') && req.headers['idempotency-key'] ? `${u.pathname} ${req.headers['idempotency-key']}` : null;
           const was = key && replies.get(key);
           if (was && was.body !== JSON.stringify(body)) throw new No(409, 'idempotency_conflict', 'This key was used for something else.');
-          const out = was ? was.out : run(d, hit[1], body, u.searchParams, supports(req.headers));
+          const out = was ? was.out : run(d, hit[1], body, u.searchParams, supports(req.headers), req.headers);
           if (key && !was) replies.set(key, { body: JSON.stringify(body), out: structuredClone(out) });
           send(out === null ? 204 : pattern.endsWith('/invite') ? 201 : 200, out);
           return;

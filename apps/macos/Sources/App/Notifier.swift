@@ -114,7 +114,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
             guard await allowed() else { return }
             let c = UNMutableNotificationContent()
             c.title = item.isGroup ? item.name : who.label
-            if item.isGroup && words { c.subtitle = who.label }
+            if item.isGroup && words && !last.call { c.subtitle = who.label }
             c.body = words ? (last.text.isBlank ? "New message" : last.text) : "New message"
             c.threadIdentifier = item.key
             c.categoryIdentifier = Kind.message

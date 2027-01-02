@@ -433,7 +433,7 @@ struct ChatRow: View, Equatable {
                     }
                 }
                 HStack(spacing: 6) {
-                    if draft != nil { Text("Draft").type(Txt.small.weight(600).color(Ui.accent)).fixedSize() }
+                    if draft != nil { Text("Draft").type(Txt.small.weight(600).color(Ui.accent)).fixedSize() } else if item.last?.call == true { ChatMissedMark(size: 13) }
                     Text(verbatim: words.replacingOccurrences(of: "\n", with: " ")).type(Txt.small.color(item.unread > 0 ? Ui.soft : Ui.textMuted))
                         .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
                     if item.request {

@@ -38,12 +38,12 @@ actor ChatBackfill {
         let all = (items + hidden).sorted { ($0.last?.at ?? $0.at ?? "") > ($1.last?.at ?? $1.at ?? "") }
         if id != nil, id == feed {
             for item in all {
-                await advance(item.key,to: item.last?.at ?? item.at ?? "",owner: who)
+                await advance(item.key,to: item.wrote,owner: who)
             }
         }
         feed = id
         keys = all.map(\.key)
-        dates = Dictionary(all.map { ($0.key,$0.last?.at ?? $0.at ?? "") }, uniquingKeysWith: { a,_ in a })
+        dates = Dictionary(all.map { ($0.key,$0.wrote) }, uniquingKeysWith: { a,_ in a })
         for key in keys where migrated.insert(key).inserted {
             guard owner == who else { return }
             await archive.migrate(key, from: ChatCache.dir, owner: who)
@@ -86,6 +86,14 @@ actor ChatBackfill {
         worker = Task(priority: .utility) { await run() }
     }
 
+    /// A chat that is all here has its calls here too. They are read once: after that the feed, or the chat when it is opened, tells of more.
+    private func calls(_ key: String, _ who: Owner) async {
+        guard await Beetle.repo.features.callLog else { return }
+        try? await Task.sleep(for: .seconds(1))
+        guard allowed, owner == who, let j = try? await Api.shared.get(chatPath(key) + "/calls"), owner == who else { return }
+        await archive.calls(key,are: j.list("calls",ChatCall.init),from: "",owner: who)
+    }
+
     private func run() async {
         defer {
             worker = nil
@@ -96,7 +104,11 @@ actor ChatBackfill {
             for key in keys where done[key] != dates[key] {
                 let date = dates[key]
                 let token = await archive.frontier(key,checked: date)
-                if token == "" { done[key] = date; continue }
+                if token == "" {
+                    if !(await archive.allCalls(key)) { await calls(key,who) }
+                    done[key] = date
+                    continue
+                }
                 job = (key,token)
                 break
             }

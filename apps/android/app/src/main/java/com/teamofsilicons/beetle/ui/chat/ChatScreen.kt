@@ -105,6 +105,8 @@ import com.teamofsilicons.beetle.open.rememberOpener
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.teamofsilicons.beetle.ui.AskSheet
 import com.teamofsilicons.beetle.data.Attachment
+import com.teamofsilicons.beetle.data.CallCard
+import com.teamofsilicons.beetle.data.CallLog
 import com.teamofsilicons.beetle.data.Changes
 import com.teamofsilicons.beetle.data.Entry
 import com.teamofsilicons.beetle.data.Outgoing
@@ -147,6 +149,7 @@ private sealed interface Item {
     data class Divider(override val id: String, val text: String) : Item
     data class Msg(override val id: String, val e: Entry, val first: Boolean, val last: Boolean, val receipt: String?) : Item
     data class Work(override val id: String, val turns: List<Entry>) : Item
+    data class Rang(override val id: String, val call: CallCard) : Item
     data class Pending(override val id: String, val o: Outgoing) : Item
     data class Busy(override val id: String) : Item
     data class Stuck(override val id: String, val b: com.teamofsilicons.beetle.data.Blocked) : Item
@@ -200,7 +203,15 @@ private fun build(m: ChatModel, leaving: Boolean = false): List<Item> {
     val lastMine = list.lastOrNull { it.mine && it.bubbly }?.id
     val used = HashSet<String>()
     var prevAt: String? = null
+    // The calls, where they happened: one between two messages ends the run they are in (ui/chat/CallRow.kt).
+    val calls = CallLog.among(m.calls.shown, list.map { it.at })
+    fun rang(i: Int) = calls[i]?.forEach { c ->
+        if (prevAt == null || !When.sameDay(prevAt, c.at)) out.add(Item.Day("day-${c.ringid}", When.dayLine(c.at)))
+        prevAt = c.at
+        out.add(Item.Rang("call-${c.ringid}", c))
+    }
     for ((i, e) in list.withIndex()) {
+        rang(i)
         // Said where its run began: what comes after has a day of its own when one went by meanwhile.
         val run = (out.lastOrNull() as? Item.Work)?.turns
         if (run != null && WorkRuns.together(run.last(), e)) { out[out.lastIndex] = Item.Work("w-${run[0].id}", run + e); continue }
@@ -208,11 +219,12 @@ private fun build(m: ChatModel, leaving: Boolean = false): List<Item> {
         prevAt = e.at ?: prevAt
         if (e.role == "divider") { out.add(Item.Divider("dv-${e.id}", e.text.ifBlank { "New session" })); continue }      // /new-session, say
         if (!e.bubbly) { if ("activity" !in m.custom.now.hidden || e.errorText != null) out.add(Item.Work("w-${e.id}", listOf(e))); continue }
-        val before = list.getOrNull(i - 1)?.takeIf { it.bubbly }
-        val after = list.getOrNull(i + 1)?.takeIf { it.bubbly }
+        val before = list.getOrNull(i - 1)?.takeIf { it.bubbly && calls[i] == null }
+        val after = list.getOrNull(i + 1)?.takeIf { it.bubbly && calls[i + 1] == null }
         val receipt = if (e.id == lastMine) when (e.status) { "read" -> "Read"; "delivered" -> "Delivered"; "sent" -> "Sent"; else -> null } else null
         out.add(Item.Msg(rowKey(e, used), e, before == null || !sameRun(before, e), after == null || !sameRun(e, after), receipt))
     }
+    rang(list.size)
     m.outbox.forEach { if (it.nonce !in used) out.add(Item.Pending("o-${it.nonce}", it)) }
     if (m.live != null || (leaving && out.lastOrNull() is Item.Work)) out.add(Item.Busy("live")) else if (stuck != null) m.blocked?.let { out.add(Item.Stuck("stuck", it)) }
     // In a silicon's own chat only it can be typing, and while it works its own row has the dots (web/tab/tab.js typingRow).
@@ -459,6 +471,10 @@ fun ChatScreen(
     val own = m.custom.now
     val look = remember(own.theme) { lookOf(own.theme) }
     fun shows(part: String) = part !in own.hidden
+    // A call of this chat, opened from its card; and calling again from there, where the chat can be called at all.
+    var past by remember { mutableStateOf<CallCard?>(null) }
+    val rings = !bubble && shows("call") && apps.of("ring") != com.teamofsilicons.beetle.open.Apps.DENIED
+    fun ringAgain(video: Boolean) = call(video = video && films[key] == true)
     var panel by rememberSaveable(key) { mutableStateOf<String?>(null) }
     fun host(p: ChatPanel) = PanelHost(
         m.custom, p.id, look.accent ?: Ui.accent, m::called, Beetle.repo.me.value?.account?.id.orEmpty(),
@@ -540,6 +556,7 @@ fun ChatScreen(
                             trouble = m.trouble(it.e.id), onRetry = { c -> Changes.retry(c.id) }, onUndo = { c -> Changes.undo(c.id) },
                         ) }
                         is Item.Work -> WorkLine(it.turns)
+                        is Item.Rang -> CallRow(it.call, features.joinCall, if (rings) ({ ringAgain(it.call.video && it.call.how != "going") }) else null) { focusManager.clearFocus(); past = it.call }
                         is Item.Pending -> PendingRow(it.o, m::name, { m.retry(it.o) }, { m.discard(it.o) }, onOpen = { a -> if (a.sticker == null && a.kind in listOf("image", "gif", "video")) viewing = a })
                         is Item.Busy -> leaving.Row(m.live, m.who)
                         is Item.Stuck -> StuckRow(it.b) { opener.home() }
@@ -624,6 +641,7 @@ fun ChatScreen(
         if (Build.VERSION.SDK_INT >= 30) SheetItem(Ph.PictureInPicture, "Float over other apps") { menu = false; float() }
         SheetItem(Ph.Info, "Chat info") { menu = false; nav.go(Screen.Info(key)) }
     }
+    past?.let { c -> CallPastSheet(c, m.title, if (rings) ({ video -> past = null; ringAgain(video) }) else null) { past = null } }
     when (finding) {
         "search" -> SearchSheet(ReplyReceiver.pathOf(key), m.title, { finding = null; jump(it.id) }) { finding = null }
         "pins" -> PinsSheet(pins, pinned, m.title, { finding = null; jump(it.id) }, { m.pin(it, false) }) { finding = null }

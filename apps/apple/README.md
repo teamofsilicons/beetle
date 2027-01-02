@@ -19,7 +19,7 @@ About three fifths of what the Mac app is made of is here.
 | `Shared/Silicon` | A silicon's pages (General, Models, Apps, Prompts and DNA, Logs), sharing it, and making one |
 | `Shared/Open` | Links and files: their cards, where each leads, which apps the sign-in may use |
 | `Shared/Everywhere` | The widgets silicons make |
-| `Shared/Local` | What is kept on the device: a copy of every chat (`ChatArchive`, filled by `ChatBackfill`), the search in it (`LocalSearch`), what texts mean (`Meaning`), and how much room it all takes (`ChatStorage`) |
+| `Shared/Local` | What is kept on the device: a copy of every chat and its calls (`ChatArchive`, filled by `ChatBackfill`), the search in it (`LocalSearch`), what texts mean (`Meaning`), and how much room it all takes (`ChatStorage`) |
 | `Meaning` | The model behind the search by meaning, packed for `Meaning.swift`, and its licence |
 | `tools` | `meaning.py` packs that model |
 

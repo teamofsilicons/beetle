@@ -16,6 +16,8 @@ enum ChatSheet: Identifiable, Hashable {
     case edits(Entry)
     /// A message too far back to scroll to.
     case found(Entry)
+    /// A call of this chat, opened.
+    case call(ChatCall)
     case share
     case notify
     /// A panel its silicon made.
@@ -34,6 +36,7 @@ enum ChatSheet: Identifiable, Hashable {
         case .reactions(let id): return "reactions-\(id)"
         case .edits(let e): return "edits-\(e.id)"
         case .found(let e): return "found-\(e.id)"
+        case .call(let c): return "call-\(c.ringid)"
         case .share: return "share"
         case .notify: return "notify"
         case .panel(let id): return "panel-\(id)"
@@ -85,6 +88,7 @@ struct ChatSheetBody: View {
             // A panel that is gone closes.
             .onChange(of: m.standard.now) { _, now in if now.panel(id) == nil { close() } }
         case .share: SheetBody(width: 440) { ShareSilicon(handle: m.handle ?? "", name: m.title) }
+        case .call(let c): CallPastSheet(m: m, card: c, callBack: page.canCall ? { video in close(); page.call(video: video) } : nil)
         case .found(let e): SheetBody(width: 480) { ChatFoundSheet(e: e, m: m) }
         case .notify:
             SheetBody(width: 380) {

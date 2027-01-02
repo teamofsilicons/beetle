@@ -9,6 +9,7 @@ enum ChatItem: Identifiable {
     case msg(String, Entry, first: Bool, last: Bool, receipt: String?)
     /// The turns on one line of work: one, or several with nothing said between them.
     case work([Entry])
+    case call(ChatCall)
     case pending(Outgoing)
     case busy
     /// The silicon can't think: said where "Thinking…" would be.
@@ -20,6 +21,7 @@ enum ChatItem: Identifiable {
         case .day(let id, _), .divider(let id, _): return id
         case .msg(let id, _, _, _, _): return id
         case .work(let turns): return "w-\(turns.first?.id ?? "")"
+        case .call(let c): return "call-\(c.ringid)"
         case .pending(let o): return "o-\(o.nonce)"
         case .busy: return "live"
         case .stuck: return "stuck"
@@ -48,15 +50,25 @@ enum ChatItem: Identifiable {
         var prevAt: String?
         var used = Set<String>()
         out.reserveCapacity(list.count + 8)
+        // The calls right before each of them, and after the last. One between two messages keeps them apart.
+        let calls = CallLog.among(m.callsShown, list.map(\.at))
+        func rang(_ i: Int) {
+            for c in calls[i] ?? [] {
+                if prevAt == nil || !When.sameDay(prevAt, c.at) { out.append(.day("day-\(c.ringid)", When.dayLine(c.at))) }
+                prevAt = c.at
+                out.append(.call(c))
+            }
+        }
         for (i, e) in list.enumerated() {
+            rang(i)
             // Said where its run began: what comes after has a day of its own when one went by meanwhile.
             if case .work(let turns)? = out.last, let last = turns.last, WorkRuns.together(last, e) { out[out.count - 1] = .work(turns + [e]); continue }
             if prevAt == nil || !When.sameDay(prevAt, e.at) { out.append(.day("day-\(e.id)", When.dayLine(e.at))) }
             prevAt = e.at ?? prevAt
             if e.role == "divider" { out.append(.divider("dv-\(e.id)", e.text.isBlank ? "New session" : e.text)); continue }      // /new-session, say
             if !e.bubbly { out.append(.work([e])); continue }
-            let before = i > 0 && list[i - 1].bubbly ? list[i - 1] : nil
-            let after = i + 1 < list.count && list[i + 1].bubbly ? list[i + 1] : nil
+            let before = i > 0 && calls[i] == nil && list[i - 1].bubbly ? list[i - 1] : nil
+            let after = i + 1 < list.count && calls[i + 1] == nil && list[i + 1].bubbly ? list[i + 1] : nil
             var receipt: String?
             if e.id == lastMine {
                 switch e.status { case "read": receipt = "Read"; case "delivered": receipt = "Delivered"; case "sent": receipt = "Sent"; default: break }
@@ -65,6 +77,7 @@ enum ChatItem: Identifiable {
             if !used.insert(id).inserted { id = e.id; used.insert(id) }
             out.append(.msg(id, e, first: before.map { !sameRun($0, e) } ?? true, last: after.map { !sameRun(e, $0) } ?? true, receipt: receipt))
         }
+        rang(list.count)
         for o in m.outbox where !used.contains("o-\(o.nonce)") { out.append(.pending(o)) }
         if m.answers { out.append(.busy) } else if over != nil, let b = m.blocked { out.append(.stuck(b)) }
         let typers = m.typing.shown(silicon: m.silicon, working: m.answers)

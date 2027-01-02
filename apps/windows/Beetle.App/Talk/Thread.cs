@@ -5,7 +5,7 @@ public sealed class Thread_ : Grid
 {
     private sealed record Item(string Key, object What, bool First = false, bool Last = false, string? Receipt = null)
     {
-        public bool Same(Item o) => Key == o.Key && First == o.First && Last == o.Last && Receipt == o.Receipt && (ReferenceEquals(What, o.What) || What switch { Entry e => o.What is Entry x && e.Json.Equals(x.Json), string s => o.What is string x && s == x, WorkRun w => o.What is WorkRun x && w.Same(x), Outgoing => false, _ => false });
+        public bool Same(Item o) => Key == o.Key && First == o.First && Last == o.Last && Receipt == o.Receipt && (ReferenceEquals(What, o.What) || What switch { Entry e => o.What is Entry x && e.Json.Equals(x.Json), string s => o.What is string x && s == x, WorkRun w => o.What is WorkRun x && w.Same(x), CallCard c => c.Equals(o.What), Outgoing => false, _ => false });
     }
 
     private readonly Core.Chat _chat;
@@ -57,17 +57,29 @@ public sealed class Thread_ : Grid
         var list = _chat.Entries.Where(e => e.Bubbly || e.Role == "divider" || e.Role == "silicon" && (e.Steps.Count > 0 && work || e.ErrorText is not null)).ToList();
         var mine = list.LastOrDefault(e => e.Mine)?.Id;
         string? day = null;
+        // The calls, where they happened: one between two messages ends the run they are in (CallRow.cs).
+        var calls = CallLog.Among(_chat.Calls.Shown, [.. list.Select(e => e.At)]);
+        void Rang(int i)
+        {
+            foreach (var c in calls.GetValueOrDefault(i) ?? [])
+            {
+                if (When.Parse(c.At) is { } d && d.ToLocalTime().ToString("yyyyMMdd") is var k && k != day) { day = k; o.Add(new("d-" + k, When.DayLine(c.At))); }
+                o.Add(new("call-" + c.RingId, c));
+            }
+        }
         for (var i = 0; i < list.Count; i++)
         {
+            Rang(i);
             var e = list[i];
             if (o.Count > 0 && o[^1].What is WorkRun run && run.Takes(e)) { o[^1] = o[^1] with { What = run.And(e) }; continue; }
             if (e.At is { } at && When.Parse(at) is { } d && d.ToLocalTime().ToString("yyyyMMdd") is var k && k != day) { day = k; o.Add(new("d-" + k, When.DayLine(at))); }
             if (e.Role == "divider") { o.Add(new("dv-" + e.Id, (object)("|" + (e.Text.OrNull() ?? "New session")))); continue; }
             if (!e.Bubbly) { o.Add(new("w-" + e.Id, WorkRun.Of(e))); continue; }
             var receipt = e.Mine && e.Id == mine && _chat.Out.Count == 0 ? e.Status switch { "read" => "Read", "delivered" => "Delivered", "sent" => "Sent", _ => null } : null;
-            var (before, after) = (i > 0 ? list[i - 1] : null, i + 1 < list.Count ? list[i + 1] : null);
+            var (before, after) = (i > 0 && !calls.ContainsKey(i) ? list[i - 1] : null, i + 1 < list.Count && !calls.ContainsKey(i + 1) ? list[i + 1] : null);
             o.Add(new(e.Nonce is { } n ? "m-" + n : "m-" + e.Id, e, before is not { Bubbly: true } || !Run(before, e), after is not { Bubbly: true } || !Run(e, after), receipt));
         }
+        Rang(list.Count);
         o.AddRange(_chat.Out.Select(x => new Item("m-" + x.Nonce, x)));
         if (_chat.Live is { } l) o.Add(new("live", l));
         else if (_chat.Blocked is { } b) o.Add(new("stuck", b));
@@ -81,6 +93,7 @@ public sealed class Thread_ : Grid
         string s when s.StartsWith('|') => Lines.Divider(s[1..]),
         string s => Lines.Day(s),
         WorkRun w => Lines.Work(w, _works),
+        CallCard c => CallRow.Make(_chat, c),
         Entry e => new Bubble(_t, e, i.First, i.Last, i.Receipt),
         Outgoing o => Lines.Going(_chat, o, Wide),
         Live l => Lines.Live(_chat, l),

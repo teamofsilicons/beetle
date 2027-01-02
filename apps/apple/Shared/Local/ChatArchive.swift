@@ -40,6 +40,9 @@ private final class Book {
             CREATE INDEX IF NOT EXISTS edges ON cuts(chat,at,n);
             CREATE TABLE IF NOT EXISTS spans(chat TEXT PRIMARY KEY, cursor TEXT, latest TEXT, highAt TEXT, highN INTEGER, checked TEXT);
             CREATE TABLE IF NOT EXISTS sizes(url TEXT PRIMARY KEY, w INTEGER, h INTEGER);
+            CREATE TABLE IF NOT EXISTS calls(chat TEXT, ringid TEXT, at TEXT, body TEXT, past TEXT, PRIMARY KEY(chat,ringid));
+            CREATE INDEX IF NOT EXISTS called ON calls(chat,at);
+            CREATE TABLE IF NOT EXISTS callspans(chat TEXT PRIMARY KEY);
             """, nil, nil, nil) == SQLITE_OK else { throw Failure.sqlite }
     }
 
@@ -233,6 +236,8 @@ actor ChatArchive: Archive {
             try b.run("INSERT OR REPLACE INTO messages(chat,id) SELECT chat,id FROM messages WHERE chat=? AND body IS NOT NULL", [chat])
             try b.run("DELETE FROM cuts WHERE chat=?", [chat])
             try b.run("DELETE FROM spans WHERE chat=?", [chat])
+            try b.run("DELETE FROM calls WHERE chat=?", [chat])
+            try b.run("DELETE FROM callspans WHERE chat=?", [chat])
         }
         changed()
     }
@@ -246,6 +251,8 @@ actor ChatArchive: Archive {
             try b.run("DELETE FROM cuts")
             try b.run("DELETE FROM spans")
             try b.run("DELETE FROM sizes")
+            try b.run("DELETE FROM calls")
+            try b.run("DELETE FROM callspans")
         }
         try? b.run("VACUUM")
         try? b.run("PRAGMA wal_checkpoint(TRUNCATE)")
@@ -459,5 +466,63 @@ extension ChatArchive {
             changed()
             return true
         } catch { return false }
+    }
+}
+
+// The calls of a chat (Chat/ChatCalls.swift), in a table of their own: the messages' pages and the search know nothing of them.
+extension ChatArchive {
+    private func put(_ b: Book, _ chat: String, _ c: ChatCall) throws {
+        guard !c.ringid.isEmpty, !c.at.isEmpty else { return }
+        try b.run("""
+            INSERT INTO calls(chat,ringid,at,body) VALUES(?,?,?,?)
+            ON CONFLICT(chat,ringid) DO UPDATE SET at=excluded.at,body=excluded.body
+            """, [chat,c.ringid,c.at,c.json.text])
+    }
+
+    /// Those placed from `from` on, oldest first.
+    func calls(_ chat: String, from: String = "", owner: Owner) -> [ChatCall] {
+        guard let b = open(), b.owner == owner else { return [] }
+        var list = [ChatCall]()
+        try? b.run("SELECT body FROM calls WHERE chat=? AND at>=? ORDER BY at,ringid", [chat,from]) {
+            if let j = JSON.parse(column($0,0)) { list.append(ChatCall(j)) }
+        }
+        return list
+    }
+
+    /// The ones Beetle has of a stretch of time take the place of what was here of it. Without `until`: up to now.
+    func calls(_ chat: String, are list: [ChatCall], from: String, until: String? = nil, owner: Owner) {
+        guard let b = open(), b.owner == owner else { return }
+        let ids = Set(list.map(\.ringid))
+        try? b.transaction {
+            var gone = [String]()
+            try b.run("SELECT ringid FROM calls WHERE chat=? AND at>=? AND at<?", [chat,from,until ?? "\u{10ffff}"]) {
+                let id = column($0,0)
+                if !ids.contains(id) { gone.append(id) }
+            }
+            for id in gone { try b.run("DELETE FROM calls WHERE chat=? AND ringid=?", [chat,id]) }
+            for c in list { try put(b,chat,c) }
+            if from.isEmpty { try b.run("INSERT OR IGNORE INTO callspans VALUES(?)", [chat]) }
+        }
+    }
+
+    /// One the feed told of.
+    func call(_ chat: String, _ c: ChatCall, owner: Owner) {
+        guard let b = open(), b.owner == owner else { return }
+        try? put(b,chat,c)
+    }
+
+    /// Whether all there were of the chat have been read once.
+    func allCalls(_ chat: String) -> Bool {
+        guard let b = open() else { return true }
+        return (try? b.number("SELECT EXISTS(SELECT 1 FROM callspans WHERE chat=?)", [chat])) != 0
+    }
+
+    /// What Beetle said of one that was opened, for when it can't be asked. `is`: what it says now, null when it says no more.
+    func past(_ chat: String, _ ringid: String, owner: Owner, is now: JSON? = nil) -> JSON? {
+        guard let b = open(), b.owner == owner else { return nil }
+        if let now { try? b.run("UPDATE calls SET past=? WHERE chat=? AND ringid=?", [now.isObject ? now.text : "",chat,ringid]); return now }
+        var j: JSON?
+        try? b.run("SELECT past FROM calls WHERE chat=? AND ringid=?", [chat,ringid]) { j = JSON.parse(column($0,0)) }
+        return j?.isObject == true ? j : nil
     }
 }
