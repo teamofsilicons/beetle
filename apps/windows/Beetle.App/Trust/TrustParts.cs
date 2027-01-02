@@ -73,12 +73,12 @@ public static class TrustParts
 }
 
 /// <summary>
-/// The mark "AI". It stands beside the name of a silicon that isn't one's own where somebody may not know yet what it is: over
+/// The mark "AI". It stands beside the name of a silicon that somebody else made where somebody may not know yet what it is: over
 /// its chat, in calls, in groups, on invitations. Not in the list of chats.
 /// </summary>
 public static class Ai
 {
-    public static bool Needs(Who? w, Hub? of = null) => w is { IsSilicon: true } && !(of ?? Here.Hub).Repo.Mine(w);
+    public static bool Needs(Who? w, Hub? of = null) => w is { IsSilicon: true } && !(of ?? Here.Hub).Repo.Made(w);
     /// <summary>A name as it is read out.</summary>
     public static string Spoken(Who w, Hub? of = null) => Needs(w, of) ? $"{w.Label}, AI" : w.Label;
 

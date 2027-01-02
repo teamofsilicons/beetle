@@ -42,6 +42,7 @@ public sealed partial class ChatView : Grid, IThread
         chat.Ran += Ran;
         chat.Interface.Said += Say.Line_;
         _repo.DoingChanged += Does;
+        _repo.HomeChanged += Knows;
         _blocks.Changed += Blocks_;
         DragEnter += Over;
         DragOver += Over;
@@ -83,7 +84,7 @@ public sealed partial class ChatView : Grid, IThread
 
     public void Start() { Chat.Start(); Films(); Thread.Refresh(); this.Later(Composer.Focus_, DispatcherPriority.ContextIdle); }
     private void Came(Entry _) => Thread.Arrived();
-    public void Close() { Here.Calls.Changed -= Going; Chat.Changed -= OnChat; Chat.Arrived -= Came; Chat.Ran -= Ran; Chat.Interface.Said -= Say.Line_; _repo.DoingChanged -= Does; _blocks.Changed -= Blocks_; _panel?.Sheet.Close(); Composer.Close(); Chat.Stop(); Player.Stop(); }
+    public void Close() { Here.Calls.Changed -= Going; Chat.Changed -= OnChat; Chat.Arrived -= Came; Chat.Ran -= Ran; Chat.Interface.Said -= Say.Line_; _repo.DoingChanged -= Does; _repo.HomeChanged -= Knows; _blocks.Changed -= Blocks_; _panel?.Sheet.Close(); Composer.Close(); Chat.Stop(); Player.Stop(); }
 
     private void Over(object s, DragEventArgs e)
     {
@@ -129,6 +130,10 @@ public sealed partial class ChatView : Grid, IThread
     // What it is at changes every few seconds: only its dot and these words are drawn again for it.
     private Avatar? _face;
     private TextBlock? _under;
+    // Which silicons are theirs can be known only after the chat is drawn: the mark "AI" goes by it.
+    private string _made = Made();
+    private static string Made() => string.Join('|', Here.Repo.Silicons.Where(s => Here.Repo.Made(s.Who)).Select(s => s.Id));
+    private void Knows() { var now = Made(); if (now == _made) return; _made = now; Head(); Middle(); Thread.Again(); }
     private void Does(string handle) { if (handle == Chat.Handle) How(); }
 
     private void How()

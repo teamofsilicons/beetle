@@ -504,7 +504,8 @@
     "label": "Something else",
     "about": "Anything that breaks our rules or the law",
     "help": null,
-    "asks": []
+    "asks": [],
+    "words": "Tell us what’s wrong. A few words are enough."
    }
   ]
  },

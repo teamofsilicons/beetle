@@ -352,6 +352,56 @@ public class TrustTests
         Assert.Equal((Reporting.Step.Thanks, "Block Bo"), (r.At, r.Said["block"].S("label")));
         Assert.Equal(("without", "They asked for my password."), (t.Of("/api/reports").Last().Body.S("look"), t.Of("/api/reports").Last().Body.S("words")));
     });
+
+    /// <summary>"Something else" says nothing by itself: its own line asks for words, and nothing goes without them.</summary>
+    [Fact]
+    public void A_kind_with_a_line_of_its_own_needs_words() => Town.With(async t =>
+    {
+        _ = new Gate(t);
+        t.B.On("GET", "/api/reports/kinds", O(("words", "Anything to add?"), ("kinds", J.Arr(O(("id", "scam")), O(("id", "other"), ("words", "Tell us what’s wrong."))))))
+            .On("POST", "/api/reports/look", O(("look", "seen"))).On("POST", "/api/reports", O(("thanks", O(("title", "Thank you")))));
+        using var all = t.Open();
+        var r = new Reporting((await Town.In(all, "c:ana")).Hub, About.Group("g1"));
+        await r.Open();
+        r.Pick("scam");
+        Assert.Equal(("Anything to add?", true), (r.Over, r.Ready));
+        r.Pick("other");
+        await r.Next();
+        Assert.Equal(("Tell us what’s wrong.", false), (r.Over, r.Ready));
+        r.More = "  \n ";
+        await r.Send();
+        Assert.Equal((Reporting.Step.Sees, 0), (r.At, t.Of("/api/reports").Count()));
+        r.More = "It writes in my name.";
+        Assert.True(r.Ready);
+        await r.Send();
+        Assert.Equal((Reporting.Step.Thanks, "It writes in my name."), (r.At, t.Of("/api/reports").Single().Body.S("words")));
+    });
+
+    // ---------- the mark "AI" ----------
+
+    /// <summary>Everybody who may use one has it among theirs, and only its maker knows by themself what it is.</summary>
+    [Fact]
+    public void In_an_organization_only_its_maker_goes_without_the_mark() => Town.With(async t =>
+    {
+        static J One(string handle, string role, J? org, string? maker) => O(("handle", handle), ("id", "si:" + handle), ("role", role), ("org", org ?? J.Null), ("maker", maker is null ? J.Null : O(("id", maker), ("name", maker))));
+        var acme = O(("org_id", "acme"), ("name", "Acme"));
+        J[] mine = [One("atlas.acme", "custodian", acme, "c:ana.acme"), One("pebble.acme", "custodian", acme, "c:dev.acme"), One("ledger.acme", "custodian", acme, null)];
+        t.B.On("GET", "/api/silicons", a => O(("items", J.Arr(t.By(a) == "c:ana.acme" ? mine : [One("scout", "custodian", null, null), One("pebble.acme", "guest", null, null)]))));
+        t.Lists["c:ana.acme"] = [Town.Chat("s:heron.acme", "Heron").With("id", "si:heron.acme").With("role", "custodian")];
+        t.Lists["c:ana"] = [Town.Chat("s:nova", "Nova").With("id", "si:nova").With("role", "custodian")];
+        using var all = t.Open();
+        var work = (await Town.In(all, "c:ana.acme")).Hub.Repo;
+        await Until.True(() => work.Silicons.Count == 3 && work.Items.Count == 1);
+        static Who Si(string id) => new("si:" + id, id, null, "silicon");
+        Assert.Equal([true, false, false, false], new[] { "atlas.acme", "pebble.acme", "ledger.acme", "heron.acme" }.Select(h => work.Made(Si(h))));
+        Assert.Equal((true, false), (work.Made(new("s:atlas.acme", "Atlas", null, "silicon")), work.Made(new("s:pebble.acme", "Pebble", null, "silicon"))));
+        // What may be done with one goes by access, as before: none of these is reported or blocked.
+        Assert.All(new[] { "atlas.acme", "pebble.acme", "ledger.acme", "heron.acme" }, h => Assert.True(work.Mine(Si(h))));
+        // Of their own account: each of theirs, also one that only the list of chats knows yet. Not one they are a guest of.
+        var own = (await Town.In(all, "c:ana")).Hub.Repo;
+        await Until.True(() => own.Silicons.Count == 2 && own.Items.Count == 1);
+        Assert.Equal([true, true, false], new[] { "scout", "nova", "pebble.acme" }.Select(h => own.Made(Si(h))));
+    });
 }
 
 /// <summary>The same against Beetle's own server, which puts an account into each state (npm run dev:orgs).</summary>

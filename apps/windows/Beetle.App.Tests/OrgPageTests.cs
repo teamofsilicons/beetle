@@ -14,6 +14,19 @@ namespace Beetle.App.Tests;
 [Faults]
 public class OrgPageTests : InAcme
 {
+    /// <summary>An owner may use every silicon of it, and sees the mark on each that somebody else made.</summary>
+    [Theory]
+    [InlineData("Dev Marlow", true)]
+    [InlineData("Ana Ruiz", false)]
+    public void A_silicon_has_the_mark_for_everybody_but_its_maker(string maker, bool marked) => Inside(async (a, _) =>
+    {
+        a.Shell.OpenChat("s:pebble.acme");
+        await Until(() => Find<TextBlock>(a.Shell, "chat-state") is not null, "the chat");
+        a.Shell.UpdateLayout();
+        Assert.Equal(marked, Find<FrameworkElement>(a.Shell.Chat!, "ai-mark") is not null);
+        Proof.Keep(a.Shell, marked ? "org-ai-mark" : "org-ai-own");
+    }, x => x.PebbleBy = maker);
+
     [Fact]
     public void The_overview_shows_what_it_is_and_what_waits() => Inside(async (a, _) =>
     {
