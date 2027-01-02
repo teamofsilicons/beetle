@@ -16,11 +16,14 @@ JavaScript, CSS and HTML. There is no build step: the server sends these files a
 4. Everything that is not a chat is in Settings (`hub.js`), which opens over the window while the chat under it keeps running. The panel at the foot of the
    list opens it. Each section has an address, `#/settings/<section>`; `#/home` and the other old ones lead there.
 5. A file, document or sheet opens in the viewer, a page of its own (`open/`), beside the chat or over it (`dock.js`).
+6. Everything that floats (a menu, a picker, a card, a dialog, a note) gets its place from `tab/float.js`, in all three of those pages. It takes the side with
+   room, moves until it fits, and is made smaller and scrolls in a window too small for it, so nothing is ever cut off.
 
 | Path | What is there |
 | --- | --- |
 | `app.js`, `ui.js`, `styles.css` | The shell, the small parts everything is built from, the look |
 | `hub*.js`, `hub.css` | Settings: its frame and search, the sections, the rows they are made of |
+| `tab/float.js` | Where everything that floats goes |
 | `foot.js`, `foot-say.js` | The panel at the foot of the list: you, and what is left of your AI accounts |
 | `prefs.js`, `chat-save.js`, `updates.js` | What this browser likes (text size, quiet hours), a chat saved as a file, versions and the other apps |
 | `home*.js`, `create.js`, `settings.js`, `minds.js`, `default-dna.js` | The Home, making a silicon, its settings, its prompts |
@@ -51,7 +54,9 @@ Open http://127.0.0.1:4747 and reload the page after a change.
 node --test test/open-links.test.js test/suite.test.js test/interface-standard.test.js test/settings-find.test.js
 ```
 
-Most tests are about the server. What a page looks like has to be checked in a browser.
+Most tests are about the server. What a page looks like has to be checked in a browser. `test/float.test.js` does one part of that: it opens everything that
+floats in a real window, a very small one too, from each corner, and looks whether all of it is there. It needs Google Chrome or Chromium on this computer and is left out without
+one. `test/standins/window.js` is that window, for other tests as well.
 
 ## Settings and addresses
 
@@ -65,6 +70,7 @@ browser. The sign-in is a cookie that scripts cannot read.
 ## Things that surprise people
 
 - `tab/`, `open/stage.html` and `open/sandbox/` run without an origin. They cannot load everything a normal page can, so `tabhost.js` hands fonts and photos to the frame.
+- Something new that floats goes through `beetleFloat(node, at)` (`float` in `ui.js`), and is added to `test/float.test.js`. That test fails on a `position: fixed` it doesn't know.
 - `open/links.js` and `avatar.js` are also used by the server. They must work without a browser.
 - A section of Settings is an entry in `hub-sections.js`: what it draws, and the words each of its settings is found by. A setting that isn't listed there cannot be searched.
 - `vendor/suite` is built from other repositories by [../tools/suite](../tools/suite). Do not edit it by hand.
