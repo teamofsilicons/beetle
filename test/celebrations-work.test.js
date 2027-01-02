@@ -36,6 +36,7 @@ test('somebody’s own silicon hears of their birthday, and the others don’t',
   await settled();
   assert.deepEqual(times(), first, 'once that day');
   const said = told.map((f) => fs.readFileSync(path.join(w.data, f), 'utf8')).join('\n');
+  assert.match(said, /Don’t write the day down: Beetle tells you again when it comes\./);
   assert.match(said, /It’s for them alone\. Don’t mention it to anybody else\./);
 });
 

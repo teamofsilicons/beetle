@@ -144,7 +144,9 @@ export function head(mark, hello = null) {
 
 // For the top of the list on a narrow screen, first of all its rows: an element, or null. Room is made or taken away only
 // while nobody looks at the list (rest).
-const showing = () => !document.hidden && side?.offsetParent !== null && !!side?.querySelector('.chat-row');
+// Settings and an organization's pages lie over the whole of it there.
+const covered = () => does.narrow() && !!document.querySelector('.hub');
+const showing = () => !document.hidden && side?.offsetParent !== null && !covered() && !!side?.querySelector('.chat-row');
 export function top() {
   if (!does.narrow() || !side) { row = null; return null; }
   const x = thing();
