@@ -106,8 +106,8 @@ public class OrgTests : InTown
         var to = await Comes<Box>(a, "invite-to");
         Assert.Equal("Who else is in Acme?", Title(a));
         Assert.Contains("Skip for now", Words(a.Shell));
-        to.Text = "bo.chen@example.com";
-        Assert.Equal("bo", Find<Box>(a.Shell, "invite-handle")!.Text);
+        to.Text = "ann.chen@example.com";
+        Assert.Equal("ann", Find<Box>(a.Shell, "invite-handle")!.Text);
         // A list in one line becomes a line for each.
         Press(Find<Press>(a.Shell, "invite-more")!);
         await Until(() => Make.Under(a.Shell).OfType<Box>().Count(b => AutomationProperties.GetAutomationId(b) == "invite-to") == 2, "another line");
@@ -310,6 +310,9 @@ public class OrgTests : InTown
     [Fact]
     public void An_invitation_is_in_the_menu_and_its_page_says_whose_it_is() => With([Ana, Work], async a =>
     {
+        // They are read as the line to Beetle is there.
+        await a.Feed.Opened;
+        await a.Feed.Send(O(("type", "hello")));
         await Until(() => a.Accounts.Device.Invites.Count == 1, "the invitation");
         Press(Find<Press>(a.Shell, "me")!);
         Assert.Equal("Globex invited you", Name(Menu(a)[0]));

@@ -148,8 +148,11 @@ public class OrgRunPageTests : InAcme
         // A menu at one of them.
         var more = Find<Press>(a.Shell, "link-more:l1")!;
         Press(more);
-        await Until(() => System.Windows.Input.Keyboard.FocusedElement is MenuItem || more.ContextMenu is not null || Make.Under(a.Shell).Any(), "its menu");
-        a.Shell.CloseSheets();
+        ContextMenu? Its() => Make.Above<ContextMenu>(System.Windows.Input.Keyboard.FocusedElement as DependencyObject);
+        await Until(() => Its() is not null, "its menu");
+        Assert.Contains("Renew", Its()!.Items.OfType<MenuItem>().Select(Name));
+        Its()!.IsOpen = false;
+        await Until(() => Its() is null, "that its menu is closed");
         Press(Find<Press>(a.Shell, "yes:a1")!);
         await Until(() => Says(a, "Noor Aziz is in Acme."), "that they are in");
         Assert.Equal("yes", Body(a, "POST", "/api/org/asked/a1").S("answer"));
@@ -178,7 +181,7 @@ public class OrgRunPageTests : InAcme
     }, null, t =>
     {
         var all = J.Arr(O(("id", "c:sam"), ("name", "Sam Okoye"), ("silicon", O(("handle", "pebble.acme"), ("name", "Pebble"))), ("by", O(("uuid", "u-dev"), ("name", "Dev Marlow"))), ("since", "2026-12-20T10:00:00Z")));
-        t.B.On("GET", "/api/org/guests", _ => O(("guests", all))).On("DELETE", "/api/org/guests/*", _ => { all = J.Arr(); return O(("ok", true)); });
+        t.B.On("GET", "/api/org/guests", _ => O(("guests", all))).On("DELETE", "/api/silicons/pebble.acme/share/guests/*", _ => { all = J.Arr(); return O(("ok", true)); });
     });
 
     [Fact]
@@ -282,7 +285,7 @@ public class OrgRunPageTests : InAcme
         var bars = Find<FrameworkElement>(a.Shell, "day-bars")!;
         bars.Focus();
         bars.RaiseEvent(new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice, PresentationSource.FromVisual(bars)!, 0, System.Windows.Input.Key.Home) { RoutedEvent = UIElement.KeyDownEvent });
-        Assert.Equal("4 Dec: 8 messages, 1 call, 4 min", ((IValueProvider)UIElementAutomationPeer.CreatePeerForElement(bars).GetPattern(PatternInterface.Value)).Value.Split(", 2026").First());
+        Assert.Equal("Friday 4 December: 8 messages, 1 call, 4 min", ((IValueProvider)UIElementAutomationPeer.CreatePeerForElement(bars).GetPattern(PatternInterface.Value)).Value.Split(", 2026").First());
         Proof.Keep(a.Shell, "org-activity-day");
         Press(Find<Press>(a.Shell, "log-more")!);
         await Until(() => Says(a, "Ana Ruiz made Acme."), "the lines from before");

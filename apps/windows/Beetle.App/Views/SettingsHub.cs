@@ -55,10 +55,13 @@ public sealed class SettingsHub : Grid, IDisposable
     }
     private readonly Hub _hub = Here.Hub;
     private (string?, string?, Can?, bool) _may = May;
+    private bool _offered = Here.Repo.Me?.Offered == true;
     private static (string?, string?, Can?, bool) May => (Here.Repo.Me?.Org?.Name, Here.Repo.Me?.Org?.Role, Here.Repo.Me?.Can, Here.Repo.Me?.Terms == true);
     /// <summary>They may do something else in their organization now: other parts are theirs, and the one that is open shows other things.</summary>
     private void Rights()
     {
+        // Ownership was offered, or isn't any more: its page comes or goes in the list, and the one that is open stays as it is.
+        if (_offered != (_hub.Repo.Me?.Offered == true)) { _offered = !_offered; List(); }
         if (_may == May) return;
         _may = May;
         List();

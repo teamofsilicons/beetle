@@ -57,7 +57,7 @@ public sealed class LettingInPart : OrgPart
 
     /// <summary>Somebody who wants to come in, to the organization or to one silicon: what they wrote, and the two answers.</summary>
     public static UIElement Asks(AsksIn a, string about, Func<bool, Task<Did>> answer) => Row(12, new Avatar(a.Who, 34).Top(), Col(1, Text(a.Who.Label, 14.5), Small(about), a.Note is null ? null : Text($"“{a.Note}”", 14, Skin.Second).Pad(0, 3, 0, 0)).Grow().At(v: VerticalAlignment.Center),
-        OrgBits.Act("Say no", () => answer(false), null, Kind.Second, $"Say no to {a.Who.Label}").Id("no:" + a.Id), OrgBits.Act("Let in", () => answer(true), null, Kind.Primary, $"Let {a.Who.Label} in").Id("yes:" + a.Id)).Pad(14, 9).Id("asked:" + a.Id);
+        OrgBits.Act("Say no", () => answer(false), null, Kind.Second, $"Say no to {a.Who.Label}").Id("no:" + a.Id), OrgBits.Act("Let in", () => answer(true), null, Kind.Primary, $"Let {a.Who.Label} in").Id("yes:" + a.Id)).Breaks(150).Pad(14, 9).Id("asked:" + a.Id);
 
     private UIElement One(OrgInvite i)
     {

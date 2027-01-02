@@ -185,7 +185,7 @@ public sealed class Shell : Window
             // (Until now the last chat was kept here.)
             foreach (var old in new[] { "stays", "chat" }) if (!p[old].IsNull) p[old] = J.Null;
         }
-        if (Here.Repo.Space.IsOrg) _ = InNote.Show(false);
+        if (Here.Repo.SignedIn) _ = InNote.Show(false);
     }
 
     /// <summary>Beetle is about to put a newer one in its place, which opens the same chat.</summary>

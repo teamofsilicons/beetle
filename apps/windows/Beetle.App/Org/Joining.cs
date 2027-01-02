@@ -126,6 +126,8 @@ public static class InNote
     public static async Task Show(bool joined)
     {
         var hub = Here.Hub;
+        // What they are in, and their silicons, are read with the rest of the account: on its first day here nothing is known yet.
+        for (var i = 0; i < 40 && !hub.Repo.Loaded; i++) await Task.Delay(150);
         if (hub.Repo.Me?.Org is not { } org || hub.Prefs[Kept].Flag == true) return;
         if (!joined)
         {
@@ -133,8 +135,6 @@ public static class InNote
             try { got = await hub.Api.Get("/api/org"); } catch (ApiError) { return; }
             if (got["me"].S("role") == "owner" || When.Parse(got["me"].Said("joined_at")) is not { } at || at < DateTimeOffset.UtcNow.AddDays(-3)) { hub.Prefs[Kept] = true; return; }
         }
-        // Their silicons are read with the rest of the account.
-        for (var i = 0; i < 40 && !hub.Repo.Loaded; i++) await Task.Delay(150);
         if (Here.Hub != hub || Here.Shell.Begun is not null || hub.Prefs[Kept].Flag == true) return;
         hub.Prefs[Kept] = true;
         var some = hub.Repo.Items.Where(i => i is { IsSilicon: true, Unfinished: false }).Take(8).ToList();

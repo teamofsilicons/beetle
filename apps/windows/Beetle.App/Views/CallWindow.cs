@@ -75,14 +75,15 @@ public sealed class CallWindow : Window
         MouseLeftButtonDown += (_, e) => { if (_as == As.Small) { _press = new(Left, Top); DragMove(); if (_press is { } p && Math.Abs(p.X - Left) + Math.Abs(p.Y - Top) < 4) Shrink(false); _press = null; } };
     }
 
-    private static (double, double) CardSize(Rect screen) => (360, Math.Min(470, screen.Height));
+    // Wide enough for six buttons beside each other, and high enough for all that is said before the first call.
+    private static (double, double) CardSize(Rect screen) => (376, Math.Min(520, screen.Height));
 
     /// <summary>Opens, changes and closes with what the calls say.</summary>
     public static void Follow()
     {
         var c = Here.Calls;
         // A call that is answered has stopped ringing for a moment before it is on: it stays the same window, where they put it.
-        if (Nothing(c)) { _open?.Dispatcher.BeginInvoke(() => { if (!Nothing(Here.Calls)) return; var w = _open; _open = null; w?.Close(); }, DispatcherPriority.Background); return; }
+        if (Nothing(c)) { _open?.Dispatcher.BeginInvoke(() => { if (!Nothing(c)) return; var w = _open; _open = null; w?.Close(); }, DispatcherPriority.Background); return; }
         if (_open is null) { _open = new(); _open.Draw(); _open.Show(); }
         if (c.Rings.Any(c.Heard)) Native.Flash(_open);
         if (c.Waiting is not null) _open.Activate();
@@ -365,8 +366,8 @@ public sealed class CallWindow : Window
         {
             TextBlock Says(string words, Brush ink) => Text(words, 14, ink).With(t => t.TextAlignment = TextAlignment.Center);
             _card.Child = Col(14, Icon("record", 34, Skin.Bad).Middle(), Title(c.Notice.Before ? "Before your next call" : "Before your first call").Middle(),
-                Col(9, c.Notice.Before ? Says(CallNotice.Changed, Skin.Ink).Id("notice-changed") : null, Says(CallNotice.Recorded, Skin.Second), Says(CallNotice.Heard, Skin.Second)),
-                new Border().Grow(), Btn(c.Answers ? "Agree and answer" : "Agree and call", Kind.Primary, null, c.Agree).With(b => b.MinHeight = 40).Id("call-agree"), Btn("Not now", Kind.Quiet, null, c.NotNow).Id("call-not-now"));
+                // (On a small screen, or with large text, the words move and both answers stay.)
+                Scroll(Col(9, c.Notice.Before ? Says(CallNotice.Changed, Skin.Ink).Id("notice-changed") : null, Says(CallNotice.Recorded, Skin.Second), Says(CallNotice.Heard, Skin.Second))).Grow(), Btn(c.Answers ? "Agree and answer" : "Agree and call", Kind.Primary, null, c.Agree).With(b => b.MinHeight = 40).Id("call-agree"), Btn("Not now", Kind.Quiet, null, c.NotNow).Id("call-not-now"));
             return;
         }
         if (c.ToShow.LastOrDefault() is { } r)

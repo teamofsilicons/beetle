@@ -148,7 +148,7 @@ public sealed class UseField : Border
     {
         (_m, _org) = (m, org);
         _read = new(Here.Hub, new("org", "/api/org"), new("teams", "/api/org/teams"), new("members", "/api/org/members"));
-        Loaded += (_, _) => { _read.Changed -= Draw; _read.Changed += Draw; m.Changed -= Renamed; m.Changed += Renamed; };
+        Loaded += (_, _) => { _read.Changed -= Draw; _read.Changed += Draw; m.Changed -= Renamed; m.Changed += Renamed; Draw(); };
         Unloaded += (_, _) => { _read.Changed -= Draw; m.Changed -= Renamed; };
         Draw();
         _ = _read.Again();

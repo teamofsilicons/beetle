@@ -80,7 +80,7 @@ public sealed class PersonPart : OrgPart
         var (org, p, teams) = (Org, _m.Who, _m.Teams);
         var m = p.Member;
         var top = Row(18, new Avatar(m.Who, 72) { Dot = m.Here ? Skin.Good : null }.Top(), Col(2, Text(m.Name, 22, null, FontWeights.SemiBold).Id("person-name"), Small(string.Join(" · ", new[] { AccountMenu.Bare(m.Id), m.Joined is { } t ? $"joined {t.ToLocalTime():d MMMM yyyy}" : null }.OfType<string>())), m.Last.Length == 0 ? null : Small(m.Last)).Grow().At(v: VerticalAlignment.Center),
-            p.Me ? null : Btn("Message", Kind.Second, "chat-circle").Does(() => Write(m)).Id("write")).Pad(0, 14, 0, 0);
+            p.Me ? null : Btn("Message", Kind.Second, "chat-circle").Does(() => Write(m)).Id("write")).Breaks(190).Pad(0, 14, 0, 0);
         var free = _m.Free;
         return Col(0, [top, Section("Role and teams"), Roles(org, p, teams),
             OrgBits.Top("Silicons", free.Count == 0 ? null : OrgBits.Act("Let them use another…", () => LetUse(free), "plus").Id("let-use")),

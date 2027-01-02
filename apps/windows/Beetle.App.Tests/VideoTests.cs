@@ -108,6 +108,8 @@ public class VideoTests
             await room.ConnectAsync(g.Url, g.Token, new RoomOptions { AutoSubscribe = true, Dynacast = true, AdaptiveStream = true });
             return (room, sight);
         }
+        /// <summary>Its window is gone before its calls are: the next one has a window of its own.</summary>
+        public async Task Gone() { Calls.Changed -= CallWindow.Follow; if (CallWindow.Now is { } w) await Pc.Left((FrameworkElement)w.Content, w.Close); }
         public void Dispose() { Rooms.Dispose(); _stage.Dispose(); }
     }
 
@@ -137,7 +139,7 @@ public class VideoTests
     {
         using var a = new Around();
         try { await what(a); }
-        finally { a.Calls.NotNow(); await a.Calls.Close(); if (a.Calls.Now is not null) a.Calls.End(); foreach (var o in a.Calls.Offers.ToList()) a.Calls.NotHere(o.RingId); }
+        finally { a.Calls.NotNow(); await a.Calls.Close(); if (a.Calls.Now is not null) a.Calls.End(); foreach (var o in a.Calls.Offers.ToList()) a.Calls.NotHere(o.RingId); await a.Gone(); }
     }).Task.Unwrap().Wait(TimeSpan.FromSeconds(150)), "It did not end.");
 
     private static async Task Until(Func<bool> so, Func<string> what, int seconds = 20)
@@ -174,6 +176,9 @@ public class VideoTests
         Assert.InRange(w.ActualWidth, 340, 380);
         Assert.NotNull(Find<ButtonBase>(w, "call-video"));
         Assert.Equal(0, a.Eyes.Lit);
+        w.UpdateLayout();
+        var (end, all) = (Find<ButtonBase>(w, "call-end")!, (FrameworkElement)w.Content);
+        Assert.True(end.TransformToAncestor(all).Transform(new(end.ActualWidth, 0)).X <= all.ActualWidth - 21, "The button that ends the call is cut off.");
         Proof.Keep(w, "call-card");
 
         // Noor's camera: the window grows, and nothing of ours turns on.
@@ -447,7 +452,7 @@ public class VideoTests
         var film = Task.Run(async () => { while (!stop.IsCancellationRequested) { noor.Screen.Push(Paint.Made(1280, 960, picture, 1280)); await Task.Delay(66); } });
         await noor.Screen.Publish(1280, 960);
         await Until(() => a.Calls.Seen && w.ActualWidth > 700, () => $"a large window ({w.ActualWidth}, seen: {a.Calls.Seen})");
-        await Until(() => Names() is ["Noor’s screen", "Scout"], () => $"who is shown: {string.Join(", ", Names())}");
+        await Until(() => Names() is ["Noor’s screen", "Scout, AI"], () => $"who is shown: {string.Join(", ", Names())}");
         var stage = Make.Under(w).OfType<CallStage>().Single();
         // (Three by two in a wide window: beside it the ground is seen, and its own colours reach its edges.)
         var tile = Make.Under(stage).OfType<Film>().Where(f => f.IsVisible).OrderByDescending(f => f.ActualWidth).First();

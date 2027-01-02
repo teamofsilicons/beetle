@@ -22,7 +22,7 @@ public sealed class SignInPage : Grid
     internal void Show(string? problem = null, bool waiting = false, bool finishing = false)
     {
         _body.Children.Clear();
-        _body.Children.Add(new Image { Source = Pictures.Decode(Asset("Assets/beetle.png"), 200), Width = 84, Height = 84 }.Middle());
+        _body.Children.Add(new Image { Source = Pictures.Decode(Asset("Assets/mark.png"), 200), Width = 84, Height = 84 }.Middle());
         _body.Children.Add(Text("Beetle", 30, null, FontWeights.SemiBold).Middle().Pad(0, 16, 0, 0));
         _body.Children.Add(Text(finishing ? "Signing you in…" : waiting ? "Finish in your browser. You come back here by yourself." : "Your silicons, and everyone you talk to.", 15, Skin.Second).With(t => t.TextAlignment = TextAlignment.Center).Pad(0, 6, 0, 24));
         if (finishing) { _body.Children.Add(new Dots { HorizontalAlignment = HorizontalAlignment.Center }); return; }

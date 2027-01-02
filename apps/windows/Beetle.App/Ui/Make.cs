@@ -48,6 +48,8 @@ public static class Make
 
     public static T Grow<T>(this T e) where T : UIElement { Flex.SetGrow(e, true); return e; }
     public static T With<T>(this T e, Action<T> how) { how(e); return e; }
+    /// <summary>With less room than this for what grows in it, the rest goes on a line of its own.</summary>
+    public static Flex Breaks(this Flex row, double least) { row.Least = least; return row; }
     public static T Pad<T>(this T e, double all) where T : FrameworkElement { e.Margin = new(all); return e; }
     public static T Pad<T>(this T e, double x, double y) where T : FrameworkElement { e.Margin = new(x, y, x, y); return e; }
     public static T Pad<T>(this T e, double l, double t, double r, double b) where T : FrameworkElement { e.Margin = new(l, t, r, b); return e; }
@@ -124,7 +126,7 @@ public static class Make
         };
         var b = new Press
         {
-            Background = ground, Hover = hover, Down = down, Foreground = ink, BorderBrush = line, BorderThickness = new(line is null ? 0 : 1), Padding = new(14, 0, 14, 0), MinHeight = 34,
+            Background = ground, Hover = hover, Down = down, Foreground = ink, BorderBrush = line, BorderThickness = new(line is null ? 0 : 1), Padding = new(14, 0, 14, 0), MinHeight = 34, VerticalAlignment = VerticalAlignment.Center,
             Content = Row(7, icon is null ? null : Icon(icon, 16, ink), Text(words, 14, ink, FontWeights.Medium, false)).Middle(),
         }.Called(words);
         if (click is not null) b.Click += (_, _) => click();
@@ -166,7 +168,7 @@ public static class Make
         var ink = danger ? Skin.Bad : Skin.Ink;
         var line = Row(12, leading ?? (icon is null ? null : Icon(icon, 19, danger ? Skin.Bad : Skin.Second)),
             Col(1, Text(title, 14.5, ink), detail.IsBlank() ? null : Small(detail)).Grow().At(v: VerticalAlignment.Center), trailing, click is not null && trailing is null ? Icon("caret-right", 14, Skin.Faint) : null).Pad(14, 9);
-        line.MinHeight = 32;
+        (line.MinHeight, line.Least) = (32, 120);
         return click is null ? line : Tap(line, click, 0).Called(title);
     }
 
@@ -236,7 +238,7 @@ public static class Make
     public static Press Choice(IReadOnlyList<(string Value, string Words)> options, string? chosen, Action<string> pick, string? none = null, Func<string, string?>? icon = null)
     {
         var words = Text(options.FirstOrDefault(o => o.Value == chosen).Words ?? none ?? chosen ?? "Choose", 14, null, null, false);
-        var b = new Press { Background = Skin.White, BorderBrush = Skin.Line, BorderThickness = new(1), Padding = new(11, 0, 9, 0), MinHeight = 32, Content = Row(8, chosen is not null && icon?.Invoke(chosen) is { } own ? Icon(own, 16, Skin.Second) : null, words.Grow(), Icon("caret-down", 12, Skin.Soft)) };
+        var b = new Press { Background = Skin.White, BorderBrush = Skin.Line, BorderThickness = new(1), Padding = new(11, 0, 9, 0), MinHeight = 32, VerticalAlignment = VerticalAlignment.Center, Content = Row(8, chosen is not null && icon?.Invoke(chosen) is { } own ? Icon(own, 16, Skin.Second) : null, words.Grow(), Icon("caret-down", 12, Skin.Soft)) };
         b.Click += (_, _) => Menu([.. options.Select(o => (object)Item(o.Words, o.Value == chosen ? "check" : icon?.Invoke(o.Value), () => { chosen = o.Value; words.Text = o.Words; pick(o.Value); }))]).Open(b);
         return b;
     }
@@ -257,7 +259,9 @@ public static class Make
     }
 
     /// <summary>The words a line shows, also when they were put together from pieces.</summary>
-    public static string WordsOf(TextBlock t) => new TextRange(t.ContentStart, t.ContentEnd).Text;
+    public static string WordsOf(TextBlock t) => WordsOf(t.Inlines);
+    // (A range over all of it leaves out a link that stands last.)
+    private static string WordsOf(InlineCollection all) => string.Concat(all.Select(i => i switch { Run r => r.Text, Span s => WordsOf(s.Inlines), LineBreak => "\n", _ => "" }));
 
     /// <summary>Puts a new drawing where the old one was, and the keyboard back on what has the same id in it.</summary>
     public static void Swap(this Border b, FrameworkElement now)

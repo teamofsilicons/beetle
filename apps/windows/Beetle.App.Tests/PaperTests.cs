@@ -59,4 +59,22 @@ public class PaperTests : InTown
         await Task.Delay(200);
         Proof.Keep(shell, "paper-add");
     });
+
+    /// <summary>In a small window words keep room to be read: what stands at their end goes under them.</summary>
+    [Fact]
+    public void A_row_that_gets_too_narrow_puts_its_end_under_its_words() => With([Ana], a =>
+    {
+        var (words, end) = (Make.Text("Who can let guests in from outside"), new Border { Width = 200, Height = 30 });
+        var row = Make.Row(10, new Border { Width = 20, Height = 20 }, words.Grow(), end).Breaks(120);
+        void At(double wide) { row.Measure(new(wide, double.PositiveInfinity)); row.Arrange(new(0, 0, wide, row.DesiredSize.Height)); }
+        At(500);
+        Assert.Equal((300, 0), (Of(end, row).Left, Of(words, row).Top));
+        At(300);
+        Assert.Equal(30, Of(end, row).Left);
+        Assert.True(Of(end, row).Top >= Of(words, row).Bottom && Of(end, row).Bottom <= row.ActualHeight, $"{Of(words, row)} and {Of(end, row)}");
+        Assert.True(words.ActualWidth <= 270 && words.ActualWidth > 120, $"{words.ActualWidth}");
+        At(500);
+        Assert.Equal(300, Of(end, row).Left);
+        return Task.CompletedTask;
+    });
 }

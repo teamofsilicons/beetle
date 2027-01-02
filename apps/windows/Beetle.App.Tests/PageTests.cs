@@ -238,7 +238,10 @@ public class PageTests
         {
             w.Content = hub;
             await Until(() => Find<FrameworkElement>(w, "text-size") is not null, "the first part");
-            foreach (var s in SettingsAt.Sections)
+            // This Beetle asks nobody to agree to anything: what goes with that isn't there.
+            var there = SettingsAt.Sections.Where(s => SettingsAt.Has(s.Id, Here.Repo.Me)).ToList();
+            Assert.Equal(["blocked", "your-data", "rules"], SettingsAt.Sections.Except(there).Select(s => s.Id));
+            foreach (var s in there)
             {
                 hub.Show(s.Id);
                 w.UpdateLayout();
@@ -256,7 +259,7 @@ public class PageTests
             // Back goes through the parts, and out of Settings at their start.
             hub.Back();
             Assert.Equal("help", hub.At);
-            for (var n = 0; n < SettingsAt.Sections.Count - 1; n++) hub.Back();
+            for (var n = 0; n < there.Count - 1; n++) hub.Back();
             Assert.Equal((0, "general"), (closed, hub.At));
             hub.Back();
             Assert.Equal(1, closed);

@@ -253,7 +253,7 @@ public sealed partial class ChatView : Grid, IThread
     {
         var all = Here.Hub.Trust.Blocks.Words;
         return Round(Row(8, Text(TrustWords.Filled(all.S("done"), ("name", Chat.Title)), 14.5).Grow(), Btn(_unfolded ? "Hide messages" : "Show messages", Kind.Second, null, () => { _unfolded = !_unfolded; _footIs = ""; Middle(); Foot(); if (_unfolded) Thread.ToEnd(); }).Id("shut-show"),
-            Btn(all["unblock"].Said("button") ?? "Unblock", Kind.Second, null, () => Blocking.Undo(Chat.Who)).Id("unblock")), Skin.Canvas, 16, new(16, 9, 9, 9), Skin.Line).Pad(22, 0, 22, 16).Id("shut");
+            Btn(all["unblock"].Said("button") ?? "Unblock", Kind.Second, null, () => Blocking.Undo(Chat.Who)).Id("unblock")).Breaks(120), Skin.Canvas, 16, new(16, 9, 9, 9), Skin.Line).Pad(22, 0, 22, 16).Id("shut");
     }
     private void Blocks_() { _unfolded = false; _footIs = ""; Head(); Foot(); Middle(); Thread.Again(); }
 

@@ -113,7 +113,8 @@ public sealed class CountCard : Border
     {
         if (!IsVisible || ActualHeight <= 0) return false;
         var at = TranslatePoint(new(ActualWidth / 2, ActualHeight / 2), w);
-        return w.InputHitTest(at) is DependencyObject hit && (ReferenceEquals(hit, this) || hit is Visual && IsAncestorOf(hit));
+        // (Over words it is the words that are hit, which are no visual of their own.)
+        return Above<CountCard>(w.InputHitTest(at) as DependencyObject) == this;
     }
 
     private void Draw()

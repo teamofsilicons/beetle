@@ -35,7 +35,7 @@ public sealed class TeamPart : OrgPart
         var (org, people) = (Org, _m.People);
         var top = Row(18, OrgBits.TeamFace(72).Top(), Col(2, Text(team.Name, 22, null, FontWeights.SemiBold).Id("team-name"), team.About.Length == 0 ? null : Small(team.About), team.AdminTeam ? Small($"Everyone in it is an admin of {org.Name}.") : null).Grow().At(v: VerticalAlignment.Center),
             _m.MayName ? Btn("Change", Kind.Second, null, () => TeamSheet.Change(_m, team)).Changes().Id("team-change") : null,
-            _m.May && Can.Invite ? Btn("Invite", Kind.Second, "user-plus", () => Here.Do(async () => { if (await InviteBox.Ask(Hub, team.Id) > 0) await _m.Read.Again(); })).Changes().Id("team-invite") : null).Pad(0, 14, 0, 0);
+            _m.May && Can.Invite ? Btn("Invite", Kind.Second, "user-plus", () => Here.Do(async () => { if (await InviteBox.Ask(Hub, team.Id) > 0) await _m.Read.Again(); })).Changes().Id("team-invite") : null).Breaks(190).Pad(0, 14, 0, 0);
         var its = _m.Its;
         return Col(0, top,
             OrgBits.Top(OrgWords.People(team.Members.Count), _m.May ? OrgBits.Act("Add or remove", () => Who(team), "plus").Id("team-people") : null),

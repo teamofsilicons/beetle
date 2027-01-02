@@ -42,6 +42,9 @@ public sealed class SideBar : Grid
         Children.Insert(0, _hangs);
         Loaded += (_, _) => { Off(); _hub.Today.Changed += Wear; _hub.Repo.RailChanged += Draw; Here.Calls.Changed += Going; _hub.Repo.DoingChanged += Does; _hub.Repo.InvitationsChanged += Draw; _hub.Repo.MeChanged += Head; _hub.Asks.Changed += Draw; Head(); Wear(); Draw(); };
         Unloaded += (_, _) => Off();
+        // What is known is there at once, before it is on screen.
+        Head();
+        Draw();
         // "3 min" goes on by itself.
         Media.Every(TimeSpan.FromSeconds(45), this, Draw);
     }
@@ -82,7 +85,7 @@ public sealed class SideBar : Grid
         _shell.OpenChat(_order[(at < 0 ? (by > 0 ? 0 : _order.Count - 1) : (at + by + _order.Count) % _order.Count)]);
     }
 
-    private static readonly ImageSource? Sign = Pictures.Decode(SignInPage.Asset("Assets/beetle.png"), 112);
+    private static readonly ImageSource? Sign = Pictures.Decode(SignInPage.Asset("Assets/mark.png"), 112);
     private string? _named;
     private void Head()
     {

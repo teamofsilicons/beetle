@@ -5,6 +5,10 @@ public sealed class Flex : Panel
 {
     public bool Down { get; init; }
     public double Gap { get; init; }
+    /// <summary>The least that what grows in a row keeps. With less, all that comes after it goes on a line of its own, under it. 0: never.</summary>
+    public double Least { get; set; }
+    private bool _under;
+    private const double Lines = 8;
 
     public static readonly DependencyProperty GrowProperty = DependencyProperty.RegisterAttached("Grow", typeof(bool), typeof(Flex), new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.AffectsParentMeasure));
     public static bool GetGrow(DependencyObject o) => (bool)o.GetValue(GrowProperty);
@@ -27,6 +31,12 @@ public sealed class Flex : Panel
             cross = Math.Max(cross, Cross(c.DesiredSize));
         }
         var grow = list.Where(GetGrow).ToList();
+        _under = false;
+        if (Least > 0 && !Down && grow.Count == 1 && !double.IsInfinity(room.Width) && list[^1] != grow[0] && room.Width - used < Least)
+        {
+            grow[0].Measure(new(double.PositiveInfinity, room.Height));
+            if (_under = grow[0].DesiredSize.Width > room.Width - used) return Under(list, grow[0], room);
+        }
         foreach (var c in grow)
         {
             c.Measure(Make(double.IsInfinity(Main(room)) ? double.PositiveInfinity : Math.Max(0, Main(room) - used) / grow.Count, Cross(room)));
@@ -36,9 +46,30 @@ public sealed class Flex : Panel
         return Make(Math.Min(used, Main(room)), Math.Min(cross, Cross(room)));
     }
 
+    // What is before it stays beside it, and the rest begins where its words do.
+    private Size Under(List<UIElement> list, UIElement grows, Size room)
+    {
+        var n = list.IndexOf(grows);
+        var at = list.Take(n).Sum(c => c.DesiredSize.Width + Gap);
+        var wide = Math.Max(0, room.Width - at);
+        grows.Measure(new(wide, room.Height));
+        var left = wide;
+        foreach (var c in list.Skip(n + 1)) { c.Measure(new(Math.Max(0, left), room.Height)); left -= c.DesiredSize.Width + Gap; }
+        return new(room.Width, Math.Min(room.Height, list.Take(n + 1).Max(c => c.DesiredSize.Height) + Lines + list.Skip(n + 1).Max(c => c.DesiredSize.Height)));
+    }
+
     protected override Size ArrangeOverride(Size size)
     {
         var list = Shown;
+        if (_under)
+        {
+            var n = list.FindIndex(GetGrow);
+            var (x, high) = (0.0, list.Take(n + 1).Max(c => c.DesiredSize.Height));
+            foreach (var c in list.Take(n)) { c.Arrange(new(x, 0, c.DesiredSize.Width, high)); x += c.DesiredSize.Width + Gap; }
+            list[n].Arrange(new(x, 0, Math.Max(0, size.Width - x), high));
+            foreach (var c in list.Skip(n + 1)) { c.Arrange(new(x, high + Lines, c.DesiredSize.Width, Math.Max(0, size.Height - high - Lines))); x += c.DesiredSize.Width + Gap; }
+            return size;
+        }
         var fixedMain = list.Where(c => !GetGrow(c)).Sum(c => Main(c.DesiredSize)) + Gap * Math.Max(0, list.Count - 1);
         var grow = list.Count(GetGrow);
         var each = grow == 0 ? 0 : Math.Max(0, Main(size) - fixedMain) / grow;

@@ -36,7 +36,7 @@ public sealed class Welcome : Border, IDisposable
         this.Swap(none ? First(org, can, repo.Me) : Usual(can, repo.Me));
     }
 
-    private static Image Mark_(double size) => new() { Source = Pictures.Decode(SignInPage.Asset("Assets/beetle.png"), 288), Width = size, Height = size };
+    private static Image Mark_(double size) => new() { Source = Pictures.Decode(SignInPage.Asset("Assets/mark.png"), 288), Width = size, Height = size };
 
     private FrameworkElement Usual(Can can, Me? me) => Col(0, new TodayBox(_spot, Mark_(96), me?.Account?.Who.FirstName is { Length: > 0 } name ? $"Hello, {name}" : "Hello"),
         Row(10, can.Make ? Btn("New silicon", Kind.Primary, "sparkle", () => Here.Shell.Go("new")).With(b => b.MinHeight = 38).Id("welcome-make") : null,
