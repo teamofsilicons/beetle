@@ -623,7 +623,10 @@ export default function routes(on, { bring }) {
   // Beetle's own lines and Silicon Organizations', as one list, newest first. `before` is where the page before it ended.
   async function logPage(session, query, limit) {
     const s = seen(session);
-    if (!s.own.admin && !s.own.team_admin.length) throw may.refuse(session, 'activity');
+    // A member reads what is there about themself, without who did it: nobody else's, and not the whole list.
+    const me = session.account.uuid;
+    const themself = !s.own.admin && !s.own.team_admin.length;
+    if (themself && query.person !== me) throw may.refuse(session, 'activity');
     const mine = reach(session);
     const team = query.team ? s.look.teams[query.team]?.members || [] : null;
     const about = (e, ok) => ok(e.by?.uuid) || ok(e.about?.person);
@@ -631,12 +634,14 @@ export default function routes(on, { bring }) {
     const [ours, theirs] = String(query.before || '').split('~');
     const own = ours === 'end' ? [] : activity.logged(s.org, { before: ours || undefined, limit, may: allowed }).map((e) => ({ ...e, from: 'beetle' }));
     let missing;
+    let refused = false;
     let other = [];
     let more = false;
     if (theirs !== 'end') {
       const q = new URLSearchParams({ order: 'desc', limit: String(limit), ...(theirs ? { before: theirs } : {}), ...(query.person ? { member: query.person } : {}), ...(query.team ? { team: query.team } : {}) });
       try { const d = await orgs.ask(session, 'GET', `/orgs/${s.org}/logs?${q}`); const twice = activity.already(s.org, allowed); other = (d.events || []).map((e) => ({ ...activity.fromOrganizations(s.org, e), twice: twice(e) })); more = d.has_more; } catch (e) {
-        if (!(e instanceof HttpError) || !['organizations_unavailable', 'organizations_sign_in'].includes(e.code)) throw e;
+        refused = themself && e.status === 403;                // Organizations shows its own list to admins alone
+        if (!(e instanceof HttpError) || !(refused || ['organizations_unavailable', 'organizations_sign_in'].includes(e.code))) throw e;
         missing = 'organizations';
       }
     }
@@ -646,7 +651,7 @@ export default function routes(on, { bring }) {
     const ownLeft = own.length === limit || own.some((e) => !items.includes(e));
     const otherLeft = more || other.some((e) => !items.includes(e));
     // What is in both lists is left out only here: where a page ends goes by everything that was read.
-    return { items: items.filter((e) => !e.twice).map(({ twice, ...e }) => e), before: ownLeft || otherLeft ? `${ownLeft ? lastOwn || '' : 'end'}~${otherLeft ? lastOther || '' : 'end'}` : null, ...(missing ? { missing } : {}) };
+    return { items: items.filter((e) => !e.twice).map(({ twice, ...e }) => (themself ? activity.forThem(s.org, e, me) : e)), before: ownLeft || otherLeft ? `${ownLeft ? lastOwn || '' : 'end'}~${otherLeft ? lastOther || '' : 'end'}` : null, ...(missing ? { missing } : {}), ...(refused ? { why: 'admins_only' } : {}) };
   }
   on('GET', '/api/org/log', ({ session, query }) => { here(session); return logPage(session, query, Math.min(200, Math.max(1, Number(query.limit) || 100))); });
   on('GET', '/api/org/log.csv', async ({ session, query, res }) => {

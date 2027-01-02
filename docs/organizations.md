@@ -106,7 +106,7 @@ their own page. Beetle's list alone decides. Putting a silicon in a team at Sili
 | Change name and photo | yes | yes | no | no | no |
 | Change Beetle's settings for it | yes | yes | no | no | no |
 | See activity | all | all | their teams' members | their own | no |
-| See the organization's log | all | all | their teams' members | no | no |
+| See the organization's log | all | all | their teams' members | their own, without who did it | no |
 | Sign a member out of Beetle | yes | members; admins with "manages admins"; never owners | no | themself | no |
 | Offer ownership, step down, vote an owner out | yes | no | no | no | no |
 | Leave | not the last owner | yes | yes | yes | themself |
@@ -714,7 +714,7 @@ All need a work account, else 403 `organization_only`. "Who" is the right needed
 | `POST /api/org/silicon-requests` | `ask` | `{name, handle?, about}` → `{id, state:"waiting"}`. Answered in today's `/api/silicon-requests…` by owners and admins |
 | `GET /api/org/guests` · `DELETE /api/org/guests/:id?silicon=` | `settings`, or manages it | → `{guests:[{id,name,pfp,silicon:{handle,name,pfp,seed},by:{uuid,id,name},since}]}` · `{ok}` |
 | `GET /api/org/activity?from=&to=&person=&team=` | by `can.activity` | → `{from, to, people:[{uuid,id,name,pfp,last_seen,days,sent,got,calls,seconds,devices:["mac"],silicons:[{handle,name,sent,got,calls,seconds}]}], by_day:[{day,sent,calls,seconds,people}]}`. Who left keeps their name |
-| `GET /api/org/log?before=&person=&team=&limit=100` · `/api/org/log.csv` | `activity` all or teams | → `{items:[{id,at,by,what,about,text,from:"beetle"\|"organizations"}], before, missing?:"organizations"}`. `before` is given back as it is; null at the end. Go by it and not by how many lines came: what Beetle and Organizations both noted is there once, so a page can be shorter than `limit`, or empty. Who left keeps their name; one that was never known is "Somebody" |
+| `GET /api/org/log?before=&person=&team=&limit=100` · `/api/org/log.csv` | `activity` all or teams; any member with `person=` their own uuid | → `{items:[{id,at,by,what,about,text,from:"beetle"\|"organizations"}], before, missing?:"organizations", why?:"admins_only"}`. A member reads only lines they did or that are about them. Where somebody else did it, `by` is `{uuid:null,id:null,name:"Somebody"}` and the text says "Somebody signed Theo Park out everywhere.": who it was is for admins. Silicon Organizations may keep its own lines for admins; then `missing` comes with `why:"admins_only"`. `before` is given back as it is; null at the end. Go by it and not by how many lines came: what Beetle and Organizations both noted is there once, so a page can be shorter than `limit`, or empty. Who left keeps their name; one that was never known is "Somebody" |
 | `GET /api/org/owners` | owners; who was offered it | → `{owners:[Member], offers:[{id,to,by,at,mine}], votes:[{id,about,by,yes:[uuid],no:[uuid],needed,of,also_remove,ends_at,mine}]}`. `mine`: offered to me · started by me |
 | `POST /api/org/owners` | owners; `accept` and `decline`: who was offered it | `{do:"offer"\|"accept"\|"decline"\|"step_down"\|"vote"\|"yes"\|"no"\|"cancel", person?, id?, also_remove?}` → the same. `also_remove:false`: the vote takes ownership alone; otherwise they leave the organization too |
 | `POST /api/org/leave` | all | `{handle}` typed to confirm → `{ok, next}` as signing out |
