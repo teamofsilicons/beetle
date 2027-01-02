@@ -164,15 +164,24 @@ function pdf(pages) {
   return `${out}xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${at.map((a) => `${String(a).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
 }
 
-const two = 'new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(d)))';
+// Waits until none of them has moved for four frames: on a busy computer two are not enough to come to rest.
+async function settled(selectors) {
+  const where = () => JSON.stringify(selectors.flatMap((s) => [...document.querySelectorAll(s)]).map((n) => { const r = n.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round); }));
+  let was = where();
+  for (let same = 0, i = 0; same < 4 && i < 180; i += 1) {
+    await new Promise((d) => { requestAnimationFrame(d); });
+    const now = where();
+    same = now === was ? same + 1 : 0;
+    was = now;
+  }
+}
 // Opens something with `open`, looks at it in the window it was opened in, and again when that window has
 // become another size. `frame`: the frame it is in.
 async function check(what, selectors, size, { frame = null, atLeast = 1 } = {}) {
   const run = (fn, ...args) => (frame ? win.inFrame(frame, fn, ...args) : win.run(fn, ...args));
-  const still = new Function(`return ${two}`);
   for (const now of [size, size[0] > 400 ? [300, 560] : [820, 420], size]) {
     await win.size(...now);
-    await run(still);
+    await run(settled, selectors);
     const { seen, out } = await run(wrong, selectors);
     assert.ok(seen >= atLeast, `${what}: ${seen} of ${atLeast} there, in ${now.join('x')}`);
     assert.deepEqual(out, [], `${what}, opened in ${size.join('x')}, now ${now.join('x')}`);
