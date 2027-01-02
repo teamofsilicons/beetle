@@ -90,6 +90,7 @@ struct Page: View {
         case .newChat: NewChatScreen().readable()
         case .newGroup: NewChatScreen(group: true).readable()
         case .newSilicon(let resume): NewSiliconScreen(resume: resume).readable()
+        case .siliconAsk(let id): SiliconAskPage(id: id).readable()
         case .usage: UsageScreen().readable()
         case .settings: SettingsScreen().readable()
         case .phoneTools: PhoneToolsScreen().readable()

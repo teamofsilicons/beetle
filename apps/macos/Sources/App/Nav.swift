@@ -38,6 +38,8 @@ enum Beside: Hashable { case info, pins, files, search }
 /// What comes up over the window.
 enum Over: Hashable, Identifiable {
     case newChat, newGroup, requests, hidden, quick
+    /// What a silicon asked for (SiliconAskMac.swift).
+    case ask(String)
     var id: Self { self }
 }
 

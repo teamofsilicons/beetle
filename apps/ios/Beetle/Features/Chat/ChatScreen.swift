@@ -203,6 +203,7 @@ private struct ChatPage: View {
 
     private func messages(_ items: [ChatItem], picked: [Entry]) -> some View {
         VStack(spacing: 0) {
+            SiliconAskCards(who: m.silicon && !m.group ? m.who.id : nil)
             if !Beetle.calls.busy, let c = Beetle.calls.going(m.key) {
                 CallGoingBar(call: c) { call() }.transition(.move(edge: .top).combined(with: .opacity))
             }

@@ -128,6 +128,7 @@ struct Shell: View {
             case .requests: SheetBody(width: 460) { RequestsList() }
             case .hidden: SheetBody(width: 420) { HiddenChats() }
             case .quick: GiveTo()
+            case .ask(let id): SiliconAskPage(id: id)
             }
         }
         .modifier(AskHost())

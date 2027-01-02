@@ -469,6 +469,7 @@ struct ChatMiddle: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            SiliconAskCards(who: m.silicon && !m.group ? m.who.id : nil).padding(clear)
             ChatCalling(page: page).padding(clear)
             ChatPinned(page: page, m: m).padding(clear)
             ChatThread(page: page, m: m, clear: clear, full: full)

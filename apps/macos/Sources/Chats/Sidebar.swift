@@ -149,25 +149,26 @@ struct Sidebar: View {
     // ---------- the rows ----------
 
     @ViewBuilder private var waiting: some View {
-        let requests = repo.invitations.filter { $0.kind == "request" }
+        let requests = repo.invitations.filter { $0.kind == "request" }, asks = SiliconAsks.shared.waiting
         let invited = repo.invitations.filter { $0.kind != "request" }
         if words.isEmpty, filter == .all || filter == .requests {
-            if !requests.isEmpty {
+            if !requests.isEmpty || !asks.isEmpty {
                 Button { nav.over = .requests } label: {
                     HStack(spacing: 10) {
                         PhIcon(Ph.chatCircle, size: 18, tint: Ui.accent).frame(width: 34, height: 34).background(Ui.accentSubtle, in: Shapes.avatar)
                         VStack(alignment: .leading, spacing: 0) {
                             Text("Requests").type(Txt.label)
-                            Text(requests.map(\.sender.label).joined(separator: ", ")).type(Txt.small).lineLimit(1)
+                            Text((asks.map(\.title) + requests.map(\.sender.label)).joined(separator: ", ")).type(Txt.small).lineLimit(1)
                         }
                         Spacer(minLength: 0)
-                        Count(requests.count)
+                        Count(requests.count + asks.count)
                     }
                     .padding(.horizontal, 10).padding(.vertical, 7)
                 }
                 .buttonStyle(RowPress(radius: 11))
             }
             ForEach(invited) { InvitationRow(inv: $0) }
+            if filter == .requests { SiliconAskBlocked() }
         }
     }
 
@@ -193,7 +194,7 @@ struct Sidebar: View {
                     if repo.railDM { Btn("New chat", look: .secondary, icon: Ph.notePencil) { nav.over = .newChat } }
                 }
             }
-        } else if shown.isEmpty && words.isEmpty && repo.railLoaded && !(filter == .requests && !repo.invitations.isEmpty) {
+        } else if shown.isEmpty && words.isEmpty && repo.railLoaded && !(filter == .requests && !(repo.invitations.isEmpty && SiliconAsks.shared.waiting.isEmpty)) {
             Text(filter == .unread ? "Nothing unread" : filter == .requests ? "No requests" : "None here yet").type(Txt.small).padding(.top, 36)
         } else if shown.isEmpty && !words.isEmpty && found.nothing {
             Text("Nothing for “\(q)”").type(Txt.small).padding(.top, 36)

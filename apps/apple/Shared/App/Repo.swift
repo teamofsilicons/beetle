@@ -373,6 +373,7 @@ final class Repo {
             }
         default: break
         }
+        SiliconAsks.shared.heard(ev)
         own(ev)
         for l in listeners.values { l.yield(ev) }
     }
@@ -607,6 +608,7 @@ final class Repo {
         onScreenCid = nil
         lookedAt = nil
         invitations = []
+        SiliconAsks.shared.forget()
         home = nil
         silicons = []
         Beetle.nav.reset()

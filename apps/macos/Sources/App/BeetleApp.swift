@@ -310,7 +310,7 @@ enum Links {
             let f = url.fragment ?? ""
             if OpenLinks.sameOrigin(url, base: Beetle.api.base), f.hasPrefix("/s/") || f.hasPrefix("/c/"), let id = String(f.dropFirst(3)).removingPercentEncoding, !id.isEmpty {
                 Open.chat((f.hasPrefix("/s/") ? "s:" : "c:") + id)
-            } else { Open.link(url) }
+            } else if let ask = SiliconAsk.linked(url, base: Beetle.api.base) { Windows.main(); nav.look(at: ask) } else { Open.link(url) }
             return
         }
         let parts = url.pathComponents.filter { $0 != "/" }
