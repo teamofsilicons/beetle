@@ -4,7 +4,10 @@
 // its maker is signed in nowhere, people wait, and are let in with the sign-in of whoever says yes.
 //
 //   data/org-links.json   { links: [{ id, token, org, by: { uuid, id, name }, teams: [], ask, max, used, ends_at, off, made_at, joined: [{ uuid, at }] }],
-//     asked: [{ id, link, org, who: { uuid, id, name, pfp }, handle, note, teams, at }] }      mode 600: the tokens let people in
+//     asked: [{ id, link, org, who: { uuid, id, name, pfp }, handle, note, teams, at }],
+//     no: [{ link, uuid, at }] }      mode 600: the tokens let people in
+//
+// `no`: who asked and wasn't let in, until they closed that or 30 days are over. Only that it was a no: not who said it, nor why.
 import path from 'node:path';
 import * as auth from './auth.js';
 import { config } from './config.js';
@@ -15,15 +18,18 @@ import * as guard from './trust-guard.js';
 import { HttpError, bad, id, notFound, now, readJson, realPhoto, writeJson } from './util.js';
 
 const file = path.join(config.dataDir, 'org-links.json');
-const read = () => { const d = readJson(file, {}) || {}; return { links: Array.isArray(d.links) ? d.links : [], asked: Array.isArray(d.asked) ? d.asked : [] }; };
+const read = () => { const d = readJson(file, {}) || {}; return { links: Array.isArray(d.links) ? d.links : [], asked: Array.isArray(d.asked) ? d.asked : [], no: Array.isArray(d.no) ? d.no : [] }; };
 const DAY = 86400000;
 const KEEP = 30 * DAY;                     // an ended link is shown this long
 const WAITING = 200;                       // who may wait for one organization
 function write(d) {
   const old = Date.now() - KEEP;
   d.links = d.links.filter((l) => !(l.off && Date.parse(l.off_at || l.made_at) < old) && !(l.ends_at && Date.parse(l.ends_at) < old));
+  d.no = d.no.filter((x) => !(Date.parse(x.at) < old) && d.links.some((l) => l.id === x.link));
   writeJson(file, d);
 }
+const toldNo = (d, l, uuid) => d.no.some((x) => x.link === l.id && x.uuid === uuid && Date.parse(x.at) > Date.now() - KEEP);
+const withoutNo = (d, l, uuid) => d.no.filter((x) => !(x.link === l.id && x.uuid === uuid));
 export const HANDLE = /^[a-z0-9_-]{3,30}$/;
 const TOKEN = /^[a-f0-9]{40}$/;
 export const isOver = () => new HttpError(410, 'link_over', 'This link doesn’t work any more.', 'Ask whoever sent it for a new one.');
@@ -137,7 +143,8 @@ export function forget(org, uuid) {
 export function forgetAsked({ uuid, id: who }) {
   const d = read();
   const theirs = d.asked.filter((r) => r.who.uuid === uuid || r.who.id === who);
-  if (theirs.length) { d.asked = d.asked.filter((r) => !theirs.includes(r)); write(d); }
+  const no = d.no.filter((x) => x.uuid !== uuid);
+  if (theirs.length || no.length !== d.no.length) { d.asked = d.asked.filter((r) => !theirs.includes(r)); d.no = no; write(d); }
   return theirs.map((r) => r.who.name);
 }
 // Somebody of whom nothing may stay (org-forget.js): the links they made go, and that they came in by one.
@@ -153,22 +160,23 @@ export function forgetPerson({ uuid }) {
 
 // ---------- who opens one ----------
 
-function linkFor(token) {
+// `uuid`: who wasn't let in by it sees that, also when it ended meanwhile.
+function linkFor(token, uuid = null) {
   if (!TOKEN.test(String(token || ''))) throw isOver();
   const d = read();
   const l = d.links.find((x) => x.token === token);
-  if (!l || ['off', 'over'].includes(stateOf(l).state)) throw isOver();
+  if (!l || (['off', 'over'].includes(stateOf(l).state) && !(uuid && toldNo(d, l, uuid)))) throw isOver();
   return { d, l };
 }
 // What a link is known to be for, whoever asks, signed in or not.
 export async function peek(session, token) {
-  const { d, l } = linkFor(token);
+  const { d, l } = linkFor(token, session?.account.uuid);
   const look = orgs.look(l.org);
   let mineIn = null;
   if (session) {
     const { account } = session;
     const state = orgs.orgOf(account.id) === l.org ? 'member' : orgs.orgOf(account.id) ? 'individual_only'
-      : (await orgs.mine(session).catch(() => ({ orgs: [] }))).orgs.some((o) => o.org_id === l.org) ? 'member' : d.asked.some((r) => r.org === l.org && r.who.uuid === account.uuid) ? 'asked' : 'new';
+      : (await orgs.mine(session).catch(() => ({ orgs: [] }))).orgs.some((o) => o.org_id === l.org) ? 'member' : d.asked.some((r) => r.org === l.org && r.who.uuid === account.uuid) ? 'asked' : toldNo(d, l, account.uuid) ? 'no' : 'new';
     mineIn = { id: account.id, state, handle: d.asked.find((r) => r.org === l.org && r.who.uuid === account.uuid)?.handle || orgs.shortOf(account.id).toLowerCase(), ...(state === 'new' && !auth.hasApp(session, orgs.APP) ? { sign_in: '/auth/start?again=1' } : {}) };
   }
   return {
@@ -225,6 +233,7 @@ export async function join(session, token, { handle: typed, note } = {}) {
     cur.asked = cur.asked.filter((r) => !(r.org === l.org && r.who.uuid === account.uuid));
     if (cur.asked.filter((r) => r.org === l.org).length >= WAITING) throw new HttpError(429, 'too_many', 'A lot of people wait to come in already.', 'Try again later.');
     cur.asked.push({ id: id(6), link: l.id, org: l.org, who: { uuid: account.uuid, id: account.id, name, pfp: account.pfp_url || null }, handle, note: String(note || '').replace(/\s+/g, ' ').trim().slice(0, 200), teams: l.teams, at: now() });
+    cur.no = withoutNo(cur, l, account.uuid);
     write(cur);
     orgs.changed(l.org, 'invites');
     for (const fn of askers) fn(l.org, cur.asked.at(-1));
@@ -239,18 +248,24 @@ export async function join(session, token, { handle: typed, note } = {}) {
     const link = cur.links.find((x) => x.id === l.id);
     if (link) { link.used = (link.used || 0) + 1; link.joined = [...(link.joined || []), { uuid: work.uuid, at: now() }].slice(-1000); }
     cur.asked = cur.asked.filter((r) => !(r.org === l.org && r.who.uuid === account.uuid));
+    cur.no = withoutNo(cur, l, account.uuid);
     write(cur);
     activity.log(l.org, { uuid: work.uuid, id: work.id, name }, 'link.joined', `${name} came in by ${l.by.name}’s link.`, { person: work.uuid, who: account.id, name, link: l.id });
     orgs.changed(l.org, 'members');
     return welcome(session, l.org, work);
   } finally { if (coming.get(l.id) > 1) coming.set(l.id, coming.get(l.id) - 1); else coming.delete(l.id); }
 }
+// They ask no more, or have read that it was a no.
 export function takeBack(session, token) {
   const d = read();
   const l = d.links.find((x) => x.token === token);
   const n = d.asked.length;
   d.asked = d.asked.filter((r) => !(r.who.uuid === session.account.uuid && (!l || r.org === l.org)));
-  if (d.asked.length !== n) { write(d); if (l) orgs.changed(l.org, 'invites'); }
+  const no = l ? withoutNo(d, l, session.account.uuid) : d.no;
+  const closed = no.length !== d.no.length;
+  d.no = no;
+  if (d.asked.length !== n || closed) write(d);
+  if (d.asked.length !== n && l) orgs.changed(l.org, 'invites');
   return { ok: true };
 }
 const askers = new Set();
@@ -277,6 +292,7 @@ export async function answer(session, which, yes) {
   const d = read();
   d.asked = d.asked.filter((x) => x.id !== which);
   const l = d.links.find((x) => x.id === r.link);
+  if (!yes && l) d.no = [...withoutNo(d, l, r.who.uuid), { link: l.id, uuid: r.who.uuid, at: now() }];
   if (yes && l) { l.used = (l.used || 0) + 1; if (work) l.joined = [...(l.joined || []), { uuid: work.uuid, at: now() }].slice(-1000); }
   write(d);
   const name = session.account.display_name || session.account.id;

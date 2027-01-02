@@ -82,4 +82,5 @@ export default function register(on) {
   // ---------- an invite link ----------
   on('GET', '/api/invites/:token', ({ session, params }) => social.inviteInfo(session, params.token), { open: true });
   on('POST', '/api/invites/:token/accept', ({ session, params, body }) => social.acceptInvite(session, params.token, body));
+  on('DELETE', '/api/invites/:token/accept', ({ session, params }) => social.takeBack(session, params.token));
 }

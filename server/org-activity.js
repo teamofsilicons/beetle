@@ -162,6 +162,11 @@ function without(e, { uuid, id: who }, names) {
   const text = all.length ? e.text.slice(0, from) + e.text.slice(from).replace(new RegExp(`(?<![\\p{L}\\p{N}])(?:${all.map(escaped).join('|')})(?![\\p{L}\\p{N}_-]|\\.[\\p{L}\\p{N}])`, 'gu'), (_, at) => (at + from ? 'somebody' : 'Somebody')) : e.text;
   return { ...e, by: theirs ? { uuid: null, id: null, name: 'Somebody' } : e.by, about, text };
 }
+// A line about somebody, as they may read it themself: what they did is as it is, and what was done to them doesn't say by whom.
+export function forThem(org, e, uuid) {
+  if (!e.by || e.by.uuid === uuid) return e;
+  return without(e, e.by, [e.by.name, e.by.id, orgs.look(org)?.people?.[e.by.uuid]?.name]);
+}
 // Beetle's own lines, newest first, older than the one named `before`, for which `may(line)` is true.
 export function logged(org, { before, limit = 100, may = () => true }) {
   let months = [];
