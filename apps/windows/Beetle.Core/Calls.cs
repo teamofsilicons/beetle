@@ -87,7 +87,9 @@ public sealed class Calls
     public bool Voice { get; private set; }
     public bool Busy => Now is { Over: false };
     // Somebody else's call rings here: nothing of this one's is played over it.
-    private bool RingsHere => Rings.Count > 0 && !RingRings && _hub.Prefs.On("ring_here", true);
+    private bool RingsHere => Rings.Count > 0 && Aloud;
+    /// <summary>Whether calls ring on this PC: they do, until the person turns it off here.</summary>
+    public bool Aloud => _hub.Prefs.On("ring_here", true);
     public TimeSpan Beat { get; set; } = TimeSpan.FromSeconds(1.5);
 
     /// <summary>Which of the carbon's Beetles this is, and what they call it: Beetle keeps track of who has a call.</summary>
@@ -116,8 +118,6 @@ public sealed class Calls
     public string? Shown => !Sharing ? null : "You’re sharing your screen" + (_silicons.Count == 0 ? "" : $". {NamesOf(_silicons)} {(_sees ? "can" : "can’t")} see it");
     /// <summary>Whether the call's silicons can see this person's video: said from the moment a camera is on, theirs or somebody's.</summary>
     public string? SeenBy => Busy && !Sharing && (Seen || _camera?.Wanted == true) && _silicons.Count > 0 ? $"{NamesOf(_silicons)} {(_sees ? "can" : "can’t")} see your video" : null;
-    /// <summary>Silicon Ring's own app is here and rings: Beetle shows a call and stays quiet.</summary>
-    public bool RingRings { get; private set; }
 
     public event Action? Changed;
     /// <summary>A call started ringing here (for the notification and the incoming window).</summary>
@@ -187,13 +187,6 @@ public sealed class Calls
     /// notice, and Ring lets silicons see their camera because of it: it is there with that yes, and never without.
     /// </summary>
     private J Me(params (string, J?)[] more) => J.Obj([("client", Client), ("name", Device), ("silicon_video", Notice.Agreed ? (J)true : null), .. more]);
-
-    /// <summary>Asked at the start and when Ring's app comes or goes: one of the two rings, not both.</summary>
-    public async Task WhoRings(bool ringApp)
-    {
-        try { RingRings = (await _hub.Api.Get($"/api/calls/rings?platform=windows&ring_app={(ringApp ? "true" : "false")}")).S("by") == "ring"; }
-        catch (ApiError e) { RingRings = ringApp && e.Status != 404; }
-    }
 
     /// <summary>The call goes on here, and the other device lets go of it.</summary>
     public void MoveHere(OnCall c) => Agreed(() =>
@@ -392,11 +385,10 @@ public sealed class Calls
         Rings.Add(r);
         Changed?.Invoke();
         // Said again as others are rung, or as it becomes a video call.
-        if (was is not null) { if (was.Video != r.Video && !RingRings && _hub.Prefs.On("ring_here", true)) Rang?.Invoke(r); return; }
-        if (!_hub.Prefs.On("ring_here", true)) return;
-        if (!RingRings) { _audio.Tone("ring"); Rang?.Invoke(r); }
+        if (was is not null) { if (was.Video != r.Video && Aloud) Rang?.Invoke(r); return; }
         // Ring stops a ring after a minute and says so; it goes by itself too, in case that word is lost.
         Expire(r);
+        if (Aloud) { _audio.Tone("ring"); Rang?.Invoke(r); }
     }
 
     private async void Expire(Ringing r)

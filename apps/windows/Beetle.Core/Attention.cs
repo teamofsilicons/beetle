@@ -32,7 +32,7 @@ public sealed class Attention(Hub hub, Func<DateTimeOffset>? clock = null)
     private static readonly TimeSpan Together = TimeSpan.FromSeconds(3);
 
     private readonly Func<DateTimeOffset> _now = clock ?? (() => DateTimeOffset.UtcNow);
-    private (bool Here, bool Speaks, bool Front)? _told;
+    private (bool Here, bool Speaks, bool Front, bool Rings)? _told;
     private DateTimeOffset _at, _sounded;
     private double _idle;
     private bool _failed, _older, _again, _away, _left;
@@ -59,6 +59,8 @@ public sealed class Attention(Hub hub, Func<DateTimeOffset>? clock = null)
 
     private bool Here => !hub.Desk.Away && hub.Desk.Idle <= Near;
     private bool Speaks => hub.Prefs.On("notify", true) && hub.Desk.Speaks;
+    // A page beside Beetle on this PC stays quiet when a call comes, as long as this rings.
+    private bool Rings => hub.Prefs.On("ring_here", true);
 
     public void Start()
     {
@@ -79,7 +81,7 @@ public sealed class Attention(Hub hub, Func<DateTimeOffset>? clock = null)
         if (_left) return;
         if (gone != _away) { _away = gone; _ = Moved(); return; }
         if (!hub.Repo.Connected || _older) return;
-        var now = (Here, Speaks, hub.Foreground);
+        var now = (Here, Speaks, hub.Foreground, Rings);
         var due = _now() - _at >= Beat;
         if (now != _told || due && (Here || _failed) || Here && was >= Pause && idle < was) _ = Say();
     }
@@ -110,12 +112,12 @@ public sealed class Attention(Hub hub, Func<DateTimeOffset>? clock = null)
 
     private async Task One(bool here)
     {
-        var (speaks, front) = (Speaks, hub.Foreground);
-        (_told, _at) = ((here, speaks, front), _now());
+        var (speaks, front, rings) = (Speaks, hub.Foreground, Rings);
+        (_told, _at) = ((here, speaks, front, rings), _now());
         try
         {
             var r = await hub.Api.Request("POST", $"/api/feed/{hub.Repo.Tab}/here",
-                J.Obj(("here", here), ("idle", (int)Math.Clamp(hub.Desk.Idle, 0, 1e6)), ("speaks", speaks), ("front", front && !hub.Desk.Away), ("items", true)), default, 10);
+                J.Obj(("here", here), ("idle", (int)Math.Clamp(hub.Desk.Idle, 0, 1e6)), ("speaks", speaks), ("front", front && !hub.Desk.Away), ("items", true), ("rings", rings)), default, 10);
             _failed = false;
             if (r.So("how") is { } how) How = how;
         }

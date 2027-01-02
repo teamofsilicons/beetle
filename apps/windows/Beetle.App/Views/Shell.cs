@@ -65,7 +65,7 @@ public sealed class Shell : Window
         Here.Pc.Changed += Strips_;
         Here.Repo.LetIn += Talk.PersonCard.Offer;
         Here.Calls.Changed += CallNow;
-        Activated += (_, _) => { Here.Hub.Foreground = true; App.WhoRings(5); _ = Here.Hub.Access.Load(); if (Chat is { } c) { c.Chat.Resumed(); Here.Repo.Focus(c.Chat.Key, c.Chat.Cid); Toasts.Clear(c.Chat.Key); } };
+        Activated += (_, _) => { Here.Hub.Foreground = true; _ = Here.Hub.Access.Load(); if (Chat is { } c) { c.Chat.Resumed(); Here.Repo.Focus(c.Chat.Key, c.Chat.Cid); Toasts.Clear(c.Chat.Key); } };
         Deactivated += (_, _) => { Here.Hub.Foreground = ChatWindow.AnyActive; if (!Here.Hub.Foreground) Here.Repo.Focus(null, null); };
         SourceInitialized += (_, _) => Native.Frame(this, 0xFAFAFA);
         void Sides() { _side.Width = ActualWidth < 820 ? 256 : 312; _lines.Margin = new(_side.IsVisible ? _side.Width : 0, 68, 0, 0); }

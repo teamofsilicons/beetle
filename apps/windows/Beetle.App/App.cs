@@ -127,7 +127,7 @@ public sealed class App(Places places, string[] args) : Application
         hub.Attention.Sweep += Toasts.Sweep;
         hub.Repo.Fed += ev => { if (ev.Type is "phone" or "computer") _ = pc.Reread(); };
         // There again, or for the first time: what is only read as Beetle starts may have found nobody.
-        hub.Repo.Fed += ev => { if (ev.Type == "hello") { _ = hub.Access.Load(); WhoRings(5); } };
+        hub.Repo.Fed += ev => { if (ev.Type == "hello") _ = hub.Access.Load(); };
         hub.Repo.SignedOut += Ended;
         SignInPage.SignedAgain += Talk.OpenWindow.Renewed;
         Here.Calls.Rang += r => { if (!hub.Foreground) Toasts.Ringing(r); };
@@ -169,20 +169,10 @@ public sealed class App(Places places, string[] args) : Application
         Here.Repo.StartFeed();
         Here.Hub.Attention.Start();
         Here.Pc.Start();
-        WhoRings();
         _ = Here.Hub.Access.Load(true);
         // Once the chat that was open is open again: that one sends its own.
         Here.Shell.Dispatcher.BeginInvoke(() => Here.Hub.Outbox.Start(), DispatcherPriority.Background);
         Clocks.Plan();
-    }
-
-    private static DateTime _askedWhoRings;
-    /// <summary>Ring's own app may have been installed, removed, signed in or silenced since: asked again as they come back to Beetle or the PC wakes, a few minutes apart.</summary>
-    public static void WhoRings(int apart = 0)
-    {
-        if (!Here.Repo.SignedIn || DateTime.UtcNow - _askedWhoRings < TimeSpan.FromMinutes(apart)) return;
-        _askedWhoRings = DateTime.UtcNow;
-        Here.Do(async () => await Here.Calls.WhoRings(await Task.Run(() => WindowsPc.Installed().Any(a => a.Name.Equals("Silicon Ring", StringComparison.OrdinalIgnoreCase)))));
     }
 
     public static async Task SignOut()
@@ -261,7 +251,6 @@ public sealed class App(Places places, string[] args) : Application
             Here.Repo.StopFeed();
             await Task.Delay(2000);
             Here.Hub.Outbox.Online();
-            WhoRings();
             if (!Here.Repo.SignedIn) return;
             Here.Repo.Reconnect();
             await Here.Repo.Load();

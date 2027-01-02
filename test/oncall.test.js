@@ -1,5 +1,5 @@
 // A call moved from one Beetle to another, and to and from Ring's own app (server/oncall.js), and who rings for
-// a call coming in: Ring's app or Beetle.
+// a call coming in: Beetle, also where Ring's app is.
 // Run from the project folder: node --test test/
 //
 // No network: Silicon Ring is a stand-in on this machine that does as Ring's own code does with a request for a
@@ -128,19 +128,11 @@ test('placed here, it is this Beetle’s from the start; over, it is gone', asyn
   await assert.rejects(media({ ...phone, take: true }), (e) => e.code === 'call_ended');
 });
 
-test('who rings: Ring’s app when it is there and would ring; else Beetle', async () => {
+test('who rings: Beetle, on every device, with Ring’s app there or not', async () => {
   const who = (query) => ask('GET', '/api/calls/rings', {}, query);
-  assert.deepEqual(await who({ platform: 'android', ring_app: 'false' }), { by: 'beetle', ring: null });
-  devices = [{ ...US, ring_enabled: true, online: true }, { ...PIXEL, ring_enabled: true, online: false, push: [{ kind: 'fcm' }] }];
-  assert.equal((await who({ platform: 'android', ring_app: 'true' })).by, 'ring');
-  const ios = await who({ platform: 'ios', ring_app: 'true' });
-  assert.deepEqual([ios.by, ios.ring.signed_in], ['beetle', false], 'installed, but nobody signed in there');
-  devices[1].ring_enabled = false;
-  assert.deepEqual([(await who({ platform: 'android', ring_app: 'true' })).by, (await who({ platform: 'android', ring_app: 'true' })).ring.signed_in], ['beetle', true], 'silenced in Ring');
-  devices[1] = { ...PIXEL, ring_enabled: true, online: false, push: [] };
-  assert.equal((await who({ platform: 'android', ring_app: 'true' })).by, 'beetle', 'closed, and Ring can’t wake it');
-  devices = [{ device_id: 'dev_beetle_there', name: 'Pixel 9', platform: 'android', app: 'Beetle', ring_enabled: true, online: true }];
-  assert.deepEqual([(await who({ platform: 'android', ring_app: 'true' })).by, (await who({ platform: 'android', ring_app: 'true' })).ring.signed_in], ['beetle', false], 'Beetle on that phone is in Ring’s list too, and is not Ring’s app');
-  devices = null;
-  assert.equal((await who({ platform: 'android', ring_app: 'true' })).by, 'ring', 'Ring can’t be asked: not both');
+  const all = [[{ ...US, ring_enabled: true, online: true }, { ...PIXEL, app: 'Ring', ring_enabled: true, online: true, push: [{ kind: 'fcm' }] }], [], null];
+  for (const list of all) {
+    devices = list;                                        // Ring's app signed in and ringing, nobody signed in, and Ring away
+    for (const platform of ['ios', 'android', 'macos', 'windows']) for (const ring_app of ['true', 'false']) assert.deepEqual(await who({ platform, ring_app }), { by: 'beetle', ring: null });
+  }
 });

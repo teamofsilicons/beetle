@@ -1,6 +1,6 @@
 # Beetle for Windows
 
-Last updated: 2026-12-30
+Last updated: 2027-01-02
 
 A native Windows app: .NET 8 and WPF. Sign in with the browser, chat, make silicons, take calls, and let a
 silicon work on this PC when you allow it. Its one web view shows documents: Beetle's own viewer page, under a
@@ -72,7 +72,8 @@ what the page says of itself.
 `Beetle.Core/OnlyOne.cs`, and `Program` in `App.cs`. One Beetle runs at a time, and one click on its button always brings its window.
 
 - **A click while it runs** starts a second Beetle for a moment. That one says what it was opened with, and goes once it hears that the
-  window is up. While Beetle is ending it gets no answer: it waits for the other to be gone and then opens itself.
+  window is up. While Beetle is ending it gets no answer: it waits for the other to be gone and then opens itself. The first can be
+  reached from the moment `Listen` returns, which is before its window is up.
 - **Something at once.** A beetle stands in the middle of the screen from the click until the window is there, over the others but
   without taking the keyboard. Started with Windows (`--quiet`), Beetle shows nothing and waits in the taskbar.
 - **In front.** Windows lets a program take the front only right after a click. Where it doesn't, the window is put over the others all the same and its button flashes.
@@ -132,7 +133,8 @@ One place tells them of what is new: the one they used last. Beetle's server pic
 - **Whether they are here** is said every half minute, and at once when that changes: a hand moved something in the last ten minutes,
   and the PC is not locked, asleep, dark or somebody else's. What a silicon clicks or types is not a hand. Then Beetle says how loud to be.
 - **Quiet** means Windows' list of notifications only: nothing comes up and nothing sounds. What waits for a press on this very PC is said
-  aloud wherever they are, and calls always ring.
+  aloud wherever they are. Calls ring on this PC wherever they are, also where Silicon Ring's own app is installed, until they turn
+  **Ring on this PC** off. Beetle is told of that, so that a page in a browser beside it rings instead.
 - **A chat left open at an empty desk** stays unread, with one soft sound. The next touch reads it. So does one in a window that is not in front.
 - **A stranger's chat** that waits in Requests says nothing, and whoever wrote is not told that it was read.
 - **What was read anywhere** goes from Windows' list, also what an earlier run left there. After a break they are told once of what came in it.

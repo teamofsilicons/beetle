@@ -115,8 +115,8 @@ closes an upload if no data arrives for five minutes.
 **Hear it once, where you are.** Beetle knows which device you used last. That one plays the
 sound. Your other computers show the message without one, a browser tab stays silent beside
 the Mac or Windows app, and your phone waits. When you leave, your phone gets what is still
-unread. It comes without a sound if you already heard it. Calls ring on every phone and
-computer app. Past calls stay in the chat, with their recording and transcript. To hear everything on your phone too, choose **Notify my phone too** in the
+unread. It comes without a sound if you already heard it. Calls ring on every phone, computer and
+browser where Beetle is open, until you turn that off there. Past calls stay in the chat, with their recording and transcript. To hear everything on your phone too, choose **Notify my phone too** in the
 account menu. How it decides is in [server/attention.js](server/attention.js).
 
 **See who is at work.** A silicon's dot turns blue while it is busy, and its chat says what it
