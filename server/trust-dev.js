@@ -24,6 +24,7 @@ export const TO = {
   ok: 'nothing to ask',
   coming: 'the terms change in a month',
   remind: 'it is three months since they last read of the rules',
+  birthday: 'nothing to ask, and it is their birthday today (day: another one, like 03-04)',
   away: 'turned away at the age step',
   'away-with-things': 'turned away, with things here that go in two weeks',
   paused: 'our team paused the account',
@@ -63,6 +64,7 @@ export async function put({ session, req, res, body }) {
   else if (to === 'again') { docs.pretend([{ doc: 'terms', from: docs.today(), changes: ['You can pay for more room.', 'Organizations have an agreement of their own.'] }]); put_({ agreed: yes('2026-01-01') }); } else put_({ agreed: yes() });
   if (to === 'coming') docs.pretend([{ doc: 'terms', from: docs.today(Date.now() + 31 * DAY), changes: ['You can pay for more room.', 'Organizations have an agreement of their own.'] }]);
   if (to === 'remind') put_({ agreed: yes(null, new Date(Date.now() - 100 * DAY).toISOString()) });
+  if (to === 'birthday') put_({ agreed: yes(), birthday: /^\d\d-\d\d$/.test(body.day) ? body.day : new Date().toLocaleDateString('en-CA', { timeZone: account.timezone || 'UTC' }).slice(5) });
   if (to.startsWith('away')) trust.pretend(account, null, false, true);
   if (to === 'away-with-things') await leave.begin(account, 'age', Date.now() + leave.DAYS * DAY);
   if (to === 'paused') await acts.act('account_paused', { whom: account, rule: 'scam', words: 'The same message went to many people who didn’t know you.', until: new Date(Date.now() + 7 * DAY).toISOString(), by: TEAM });

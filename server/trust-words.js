@@ -65,6 +65,7 @@ export const STOPPED = {
 // ---------- a copy, and leaving ----------
 export const DATA = {
   title: 'Your data',
+  birthday: { title: 'Your birthday', text: 'The day and the month, so that Beetle can wish you well. We don’t keep the year, and only you see this.' },
   copy: {
     title: 'A copy of what’s yours', text: 'Your chats, calls, silicons and settings, as a file. It takes a few minutes.', button: 'Make a copy', making: 'We’re making it. You can go on: it’ll be here when it’s done.',
     ready: 'It’s ready, until {day}. Keep it somewhere safe: your chats are in it.', get: 'Download', again: 'That didn’t work, and it’s on our side. Please try again.', retry: 'Try again',

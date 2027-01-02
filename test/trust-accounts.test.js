@@ -1,5 +1,5 @@
-// The birth date comes from Silicon Accounts: what it says was really given decides, whatever it makes up counts for nothing, and
-// the date itself is written down nowhere (trust.js `told`, auth.js `onSaid`).
+// The birth date comes from Silicon Accounts: what it says was really given decides, whatever it makes up counts for nothing. Of
+// somebody of 18 and over the day and the month stay, the year nowhere (trust.js `told`, auth.js `onSaid`).
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -30,15 +30,33 @@ async function signIn(who) {
 const everything = () => fs.readdirSync(t.data, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => fs.readFileSync(path.join(f.parentPath ?? f.path, f.name), 'utf8')).join('\n');
 const fresh = (...who) => { for (const w of who) trust.pretend({ id: `c:${w}`, uuid: t.uuids[w] }, null); };
 
-test('a date that was really given, 18 or older: nobody is asked, and only that it is so is kept', async () => {
+test('a date that was really given, 18 or older: nobody is asked, and only that it is so and the birthday are kept', async () => {
   fresh('bo');
   SAID.set('bo', { dob: '1987-06-05', dob_given: true });
   const { body } = await signIn('bo');
   assert.deepEqual([body.state, body.next, body.must], ['ok', 'terms', true], 'the terms come first');
   const { age } = trust.get(t.uuids.bo);
   assert.deepEqual([age.ok, age.by, Object.keys(age).sort()], [true, 'accounts', ['at', 'by', 'ok']]);
-  assert.ok(!/1987|06-05|dob/.test(everything()), 'the date is in no file');
-  assert.ok(!/1987|dob/.test(JSON.stringify([body, (await t.call('bo', 'GET', '/api/me')).body, (await t.call('bo', 'GET', '/api/my-data')).body])), 'and in no answer');
+  assert.ok(!/1987|dob/.test(everything()), 'the year is in no file');
+  const mine = (await t.call('bo', 'GET', '/api/my-data')).body;
+  assert.ok(!/1987|dob/.test(JSON.stringify([body, (await t.call('bo', 'GET', '/api/me')).body, mine])), 'and in no answer');
+  assert.ok(!/06-05/.test(JSON.stringify([body, (await t.call('bo', 'GET', '/api/me')).body])), 'the birthday is in their data, and in no other answer');
+  assert.deepEqual([mine.birthday.day, trust.birthdayOf({ uuid: t.uuids.bo })], ['06-05', '06-05']);
+  const files = fs.readdirSync(t.data, { recursive: true, withFileTypes: true }).filter((f) => f.isFile() && fs.readFileSync(path.join(f.parentPath ?? f.path, f.name), 'utf8').includes('06-05'));
+  assert.deepEqual(files.map((f) => f.name), [`${t.uuids.bo}.json`], 'and in one file only, their own');
+});
+
+test('a birthday: it follows a correction, a work account doesn’t get it, and it goes with the account', async () => {
+  const account = { id: 'c:bo', uuid: t.uuids.bo, timezone: 'Asia/Kolkata' };
+  await trust.told(account, { dob: '1987-06-15', dob_given: true });
+  assert.equal(trust.birthdayOf(account), '06-15');
+  assert.equal(trust.birthdayOf({ uuid: t.uuids.dee }), null, 'nobody knows it yet');
+  const work = { id: 'c:bo.acme', uuid: t.uuidOf('c:bo.acme') };
+  assert.ok(trust.follow(work, account));
+  assert.deepEqual([trust.passed(work), trust.birthdayOf(work)], [true, null]);
+  await trust.told(account, { dob: '1987-06-05', dob_given: true });
+  trust.forget(work.uuid, work.id);
+  assert.equal(trust.birthdayOf(work), null);
 });
 
 test('a made-up date, or an older Silicon Accounts that says nothing of it: Beetle’s own step, as ever', async () => {
@@ -48,7 +66,7 @@ test('a made-up date, or an older Silicon Accounts that says nothing of it: Beet
     const { body } = await signIn(who);
     assert.deepEqual([body.state, body.next], ['ok', 'age'], who);
     assert.equal((await t.call(who, 'POST', '/api/trust/age', { birth: '1990-03-04' })).body.next, 'terms');
-    assert.equal(trust.get(t.uuids[who]).age.by, 'date');
+    assert.deepEqual([trust.get(t.uuids[who]).age.by, trust.birthdayOf({ uuid: t.uuids[who] })], ['date', '03-04']);
   }
   assert.ok(!everything().includes(years(12)));
 });
@@ -84,6 +102,7 @@ test('a date that turns out to be under 18 later: two weeks for who has things h
   t.silicon('nova', { owner: 'c:bo' });
   await trust.told(account, { dob: years(16), dob_given: true });
   assert.deepEqual(leave.list().map((l) => [l.id, l.why]), [['c:bo', 'age']]);
+  assert.equal(trust.birthdayOf(account), null, 'nothing of somebody under 18 is kept');
   assert.equal(trust.state({ account }, { headers: {} }).state, 'away');
   await trust.told(account, { dob: years(16), dob_given: true });
   assert.equal(leave.list().length, 1, 'said twice is the same');

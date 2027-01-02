@@ -55,6 +55,7 @@ test('a copy: made in the background, whole, readable by another app, and for it
   assert.equal(JSON.parse(read('blocked.json'))[0].id, 'c:cy');
   assert.equal(JSON.parse(read('how-you-use-beetle.json')).account, t.uuids.ana);
   assert.equal(JSON.parse(read('account.json')).age.ok, true);
+  assert.ok('birthday' in JSON.parse(read('account.json')));
   assert.equal(JSON.parse(read('silicons/pebble/settings.json')).id, 'si:pebble');
   assert.ok(files.includes('silicons/pebble/log.txt'));
   for (const p of copy.parts) assert.ok(read('README.md').includes(p.file) && !p.note, `${p.file} ${p.note || ''}`);

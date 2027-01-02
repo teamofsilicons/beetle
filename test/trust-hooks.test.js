@@ -12,7 +12,10 @@ before(async () => {
   await t.welcome('ana', 'bo', 'cy', 'dee');
   t.silicon('pebble', { owner: 'c:ana', guests: ['c:dee'] });
 });
-after(() => t.stop());
+after(async () => {
+  await t.stop();
+  setTimeout(() => process.exit(0), 50).unref();      // the kept streams of chats and calls ask again without end: not this test's to wait for
+});
 const post = (who, at, body, headers) => t.call(who, 'POST', at, body, headers);
 const BY = { id: 'c:team', name: 'Team' };
 const of = (who) => ({ id: `c:${who}`, uuid: t.uuids[who] });
@@ -102,6 +105,7 @@ test('somebody who objects to a closed account keeps their things until they hav
   assert.match((await t.call('cy', 'GET', '/api/trust/acts')).body.items[0].object.text, /Write before .+ You can still write until/);
   const { act } = (await post('cy', `/api/trust/acts/${a.id}/object`, { words: 'It was my brother.' })).body;
   assert.match(act.object.said.text, /We have it/);
+  assert.ok(!/1970/.test(JSON.stringify(act)), 'no day is named while none is set');
   const waits = (await t.call('cy', 'GET', '/api/trust')).body;
   assert.deepEqual([waits.state, waits.on, waits.waits, /until you have our answer/.test(waits.words.text)], ['closed', null, true, true]);
   assert.equal((await leave.sweep(Date.now() + 90 * DAY)).gone, 0, 'the clock stands still');

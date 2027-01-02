@@ -3,6 +3,7 @@
 //
 //   data/trust/people/<uuid>.json   { uuid, id,
 //       age: { ok: true, at, by: 'accounts' | 'date' | 'signal', from },            never a date of birth, nor an age
+//       birthday: '03-04',          the day and the month of somebody of 18 and over, to wish them well. Never the year
 //       agreed: [{ what: 'terms' | 'rules' | 'ai', version, at, on: { platform, app } }],   every yes they gave, the newest last
 //       seen: { coming: { terms: '2027-03-01' }, remind: when } }
 //   data/trust/away.json    { "<hash>": { until, by } }     who was turned away, by a keyed hash of their account: no id, no name, no age
@@ -68,6 +69,9 @@ export function get(uuid) {
 // the way of trying the rest, until POST /api/dev/trust puts them somewhere else (`pretend`).
 const TRYING = config.dev || config.standin;
 const passedAlready = (uuid) => ({ uuid, id: null, age: { ok: true, at: now(), by: 'date' }, agreed: [...docs.AGREED.map((d) => ({ what: d, version: docs.current(d).version, at: now(), on: { platform: 'web' } })), { what: 'ai', version: String(words.AI), at: now(), on: { platform: 'web' } }], seen: { remind: now() } });
+// '03-04', or null: for wishing them a happy birthday, and for themself to see (my-data.js). Nobody else is told: no other
+// person, no organization, not the admin panel and not the analytics.
+export const birthdayOf = (account) => get(account?.uuid)?.birthday || null;
 const keyOf = (account) => (UUID.test(String(account?.uuid)) ? account.uuid : null);
 function change(account, fn) {
   const uuid = keyOf(account);
@@ -155,7 +159,8 @@ let heard = () => {};
 export const onAge = (fn) => { heard = fn; };
 export const passed = (account) => get(account?.uuid)?.age?.ok === true;
 
-// `birth`: a date, looked at and let go: it is in no record, log or answer. Or `signal`: what the phone's own system or its
+// `birth`: a date. Of somebody of 18 and over the day and the month are kept, the year of nobody: it is in no record, log or
+// answer. Or `signal`: what the phone's own system or its
 // store says of them, 'adult' or 'minor', which counts as knowing it.
 export async function age({ req, res, session, body, secure }) {
   const { account } = session;
@@ -172,7 +177,10 @@ export async function age({ req, res, session, body, secure }) {
     ok = years >= ADULT;
   }
   if (!ok) return turnedAway(session, req, res, secure, signal ? 'signal' : 'date');
-  change(account, (x) => { x.age = { ok: true, at: now(), by: signal ? 'signal' : 'date', ...(signal ? { from: String(body.from || '').replace(/[^a-z_]/g, '').slice(0, 20) } : {}) }; });
+  change(account, (x) => {
+    x.age = { ok: true, at: now(), by: signal ? 'signal' : 'date', ...(signal ? { from: String(body.from || '').replace(/[^a-z_]/g, '').slice(0, 20) } : {}) };
+    if (!signal) x.birthday = body.birth.slice(5);
+  });
   feed.tell(account.id, { type: 'trust' });
   heard(account, true);
   return state(session, req);
@@ -180,13 +188,14 @@ export async function age({ req, res, session, body, secure }) {
 // Answers the day what they have here goes, or null when there is nothing.
 async function underAge(account, by) {
   const day = await clear({ account });
-  if (day) change(account, (x) => { x.age = null; }); else forget(account.uuid, account.id);
+  if (day) change(account, (x) => { x.age = null; delete x.birthday; }); else forget(account.uuid, account.id);
   turnAway(account, by);
   heard(account, false);
   return day;
 }
 // What Silicon Accounts says of an account, with each sign-in and each fresh token (auth.js) and when it changed
-// (trust-hook.js): `dob` counts only where `dob_given` says that somebody really gave it. It is looked at and let go, as above.
+// (trust-hook.js): `dob` counts only where `dob_given` says that somebody really gave it. Of it is kept what is kept above, and when it is corrected there, the
+// birthday here follows.
 export async function told(account, { dob, dob_given } = {}) {
   if (dob_given !== true || !keyOf(account)) return;
   const years = ageOn(dob, account.timezone);
@@ -201,9 +210,10 @@ export async function told(account, { dob, dob_given } = {}) {
   // second try the step is there to stop. By the date itself it goes when that is corrected, or when they are 18.
   if (mark && mark.by !== 'accounts') return;
   if (mark) believe(account.uuid);
-  if (p?.age?.ok && p.age.by === 'accounts') return;
+  const birthday = dob.slice(5);
+  if (p?.age?.ok && p.age.by === 'accounts') { if (p.birthday !== birthday) change(account, (x) => { x.birthday = birthday; }); return; }
   const before_ = passed(account);
-  change(account, (x) => { x.age = { ok: true, at: now(), by: 'accounts' }; });
+  change(account, (x) => { x.age = { ok: true, at: now(), by: 'accounts' }; x.birthday = birthday; });
   feed.tell(account.id, { type: 'trust' });
   if (!before_) heard(account, true);
 }
@@ -266,7 +276,8 @@ export function agree({ req, session, body }) {
   return state(session, req);
 }
 // A work account of somebody who passed both steps on an account of their own: one person is asked once (routes-trust.js
-// knows that the two belong together). `through`: the account they did it on.
+// knows that the two belong together). `through`: the account they did it on. Their birthday stays there: it is the person's,
+// and nothing of it belongs in what an organization has.
 export function follow(account, other) {
   const from = get(other?.uuid);
   if (!from?.age?.ok || passed(account)) return false;

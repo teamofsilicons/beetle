@@ -58,8 +58,9 @@ const stateOf = (uuid) => {
 const shown = (c) => (c ? { state: c.state, at: c.at, done: c.done || null, until: c.until || null, size: c.size || null, file: c.state === 'ready' ? '/api/my-data/copy/file' : null, parts: c.parts || [] } : null);
 
 export async function look(session) {
-  const { title, copy } = DATA;
-  return { title, copy: { ...(shown(stateOf(session.account.uuid)) || { state: 'none' }), words: copy }, ...(await leave.look(session)) };
+  const { title, copy, birthday } = DATA;
+  const day = trust.birthdayOf(session.account);
+  return { title, birthday: day ? { day, ...birthday } : null, copy: { ...(shown(stateOf(session.account.uuid)) || { state: 'none' }), words: copy }, ...(await leave.look(session)) };
 }
 
 // ---------- what goes in ----------
@@ -169,7 +170,8 @@ const account = (session) => {
   return {
     uuid, id, name, photo: photo || null, time_zone: zone || null, home: !!records.home(id),
     signed_in: auth.signIns().filter((s) => s.account.uuid === uuid || s.account.id === id).map((s) => ({ since: s.created_at || null, apps: Object.keys(s.tokens?.apps || {}) })),
-    age: t?.age ? { ...t.age, note: 'That you are 18 or over, when you told us, and how. We did not keep your date of birth.' } : null, agreed: t?.agreed || [],
+    age: t?.age ? { ...t.age, note: 'That you are 18 or over, when you told us, and how. We did not keep the year you were born.' } : null,
+    birthday: trust.birthdayOf(session.account), agreed: t?.agreed || [],
   };
 };
 
