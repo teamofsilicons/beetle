@@ -87,7 +87,7 @@ police ([POCSO Act, section 19](https://www.advocatekhoj.com/library/bareacts/ch
 | Rule | What it asks | What Beetle does |
 | --- | --- | --- |
 | **GDPR and UK GDPR**, [articles](https://gdpr-info.eu) 5, 6, 7, 12 to 22, 27, 30, 32 to 34 | Say what is collected, why, on what ground, for how long and who gets it. A copy, correction, deletion, objection, within a month. A representative in the EU and one in the UK. A leak told within 72 hours | `/privacy`, `/api/my-data`, [If data gets out](#if-data-gets-out) |
-| **ePrivacy, article 5(3)**; in the UK PECR | Nothing is stored on a device that isn’t needed, without a yes | One cookie to stay signed in. The analytics’ asking: [analytics.md](analytics.md) |
+| **ePrivacy, article 5(3)**; in the UK PECR | Nothing is stored or read on a device that isn’t needed, without a yes. A number of the device counts too, also as a hash: [EDPB, guidelines 2/2023](https://www.edpb.europa.eu/our-work-tools/our-documents/guidelines/guidelines-22023-technical-scope-art-53-eprivacy-directive_en), 39 and 61 to 63 | One cookie to stay signed in. The mark that keeps a device from being listed twice: [For the stores](#for-the-stores). The analytics’ asking: [analytics.md](analytics.md) |
 | **India: the 2023 act**, sections 4 to 14, from 13 May 2027 | **Only consent or a short list of uses**, there is no "legitimate interest". A notice of its own, taking back as easy as giving, a complaint answered within 90 days | See below |
 | **California** | Say what is collected. The larger duties start at sizes Beetle doesn’t have | `/privacy` |
 | **Apple 5.1.1** and [deleting an account](https://developer.apple.com/support/offering-account-deletion-in-your-app/) | A privacy policy in the app and the store; deletion inside the app, without needless hurdles | Settings → Your data |
@@ -177,6 +177,8 @@ Nothing of this is done by code, and nothing was sent to anybody.
 - Whether the second tick (things go to an AI company) may be a condition for using Beetle. We think so: without it there is
   nothing to use.
 - Whether the analytics outside Europe and India may rest on legitimate interest.
+- Whether the mark of a device needs a yes in the EU and the UK. We think not: a correct list of one’s own devices is part of what somebody asks
+  for, and the mark is used for nothing else.
 - India’s rule 8(3), to keep data for a year also of somebody who left, and what of it is for us. Before 1 April 2027.
 - Whether article 50(2) of the AI Act, marking what an AI made, asks more of Beetle than of the AI companies.
 - Whether Beetle falls under the TAKE IT DOWN Act, SB 243, and which parts of the UK’s Online Safety Act.
@@ -604,13 +606,19 @@ somebody lets a silicon have it is collected all the same, because it leaves the
 | Photos or videos, Audio data, Other user content | what somebody sends, voice notes, calls, files, documents | App functionality |
 | Precise location, Coarse location | places for reminders, "where am I", when allowed. The country, for analytics | App functionality; coarse also Analytics |
 | Contacts, Health, Fitness | when allowed to a silicon | App functionality |
-| Device ID | the address for notifications | App functionality |
+| Device ID | the address for notifications; the mark of a computer, iPhone or iPad, so that it isn’t listed twice | App functionality |
 | Customer support | reports, and letters to us | App functionality |
 | Product interaction, Other usage data | [analytics.md](analytics.md) | Analytics |
 | Crash data, Performance data, Other diagnostic data | that something broke and where; how fast it is | Analytics |
 | Other data | calendar and reminders, when allowed; the birthday | App functionality |
 
-`PrivacyInfo.xcprivacy` has ten of these. To add: `EmailsOrTextMessages`, `CoarseLocation`, `ProductInteraction`, `OtherUsageData`, `CrashData`,
+**The mark** (`machine`, one of each device and account) is made on the device and sent as a hash. On an iPhone, iPad and Mac it comes from a
+random id of our own in the Keychain, and **never from a number of the device’s**: Apple’s
+[developer agreement](https://developer.apple.com/support/terms/apple-developer-program-license-agreement/), 3.3.3(B), 29 October 2026, forbids to
+use "any permanent, device-based identifier, or any data derived therefrom, for purposes of uniquely identifying a device", and 3.2 asks
+that of every app, also of one from our own site. It is no tracking in Apple’s sense: it stays with us and is used for the list of devices only.
+
+`PrivacyInfo.xcprivacy` has ten of these, Device ID among them, and the mark needs nothing new there. To add: `EmailsOrTextMessages`, `CoarseLocation`, `ProductInteraction`, `OtherUsageData`, `CrashData`,
 `PerformanceData`, `OtherDiagnosticData`, `CustomerSupport`, `OtherDataTypes`, each `NSPrivacyCollectedDataType…` with `Linked` true and `Tracking`
 false; the analytics ones with the purpose `NSPrivacyCollectedDataTypePurposeAnalytics`, and `UserID` with it as well. The widget,
 share and notification parts have a file of their own where they use such a system call.
@@ -634,7 +642,10 @@ so in the notes for the review.
 
 The Android app comes from our own site today. For the day it goes into the Play Store:
 
-- **Data safety:** the same kinds as above. "Is data encrypted on its way?" yes. "Can people ask for deletion?" yes, `/delete-account`.
+- **Data safety:** the same kinds as above. "Device or other IDs": yes, the address for notifications, for the app to work. The Android app sends
+  no mark: [persistent device identifiers may not be linked](https://support.google.com/googleplay/android-developer/answer/10144311) to
+  other data of a person, and `ANDROID_ID` [is one of them](https://developer.android.com/identity/user-data-ids).
+  "Is data encrypted on its way?" yes. "Can people ask for deletion?" yes, `/delete-account`.
   "Shared with others?" what goes to an AI company the person connected themself, at their wish, and to companies that work for us, isn’t
   "sharing" in Google’s sense; say so where there is room.
 - **Target audience: 18 and over** only. Not for families.
