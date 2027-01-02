@@ -199,16 +199,40 @@ public static class Lines
     public static FrameworkElement Day(string text) => Text(text, 12, Skin.Soft, FontWeights.Medium).Middle().Pad(0, 18, 0, 5);
     public static FrameworkElement Divider(string text) => Row(10, new Border { Height = 1, Background = Skin.Line }.Grow(), Text(text, 12, Skin.Soft, FontWeights.Medium), new Border { Height = 1, Background = Skin.Line }.Grow()).Pad(12, 12);
 
-    /// <summary>What a turn did when its words came by themselves: a quiet line, opened to see its steps.</summary>
-    public static FrameworkElement Work(Entry e)
+    /// <summary>
+    /// What turns did when their words came by themselves, or when they said nothing: a quiet line. Opened, one turn shows
+    /// its steps, several show a line each. <paramref name="open"/>: the turns whose lines are open, so that a line drawn again is as it was left.
+    /// </summary>
+    public static FrameworkElement Work(WorkRun run, HashSet<string> open, bool inside = false)
     {
-        var bad = e.ErrorText;
-        var n = e.Steps.Count;
-        var took = e.Ms is { } ms ? $" {Math.Round(ms / 1000.0)} s" : "";
-        var steps = Steps(e.Steps).Show(false);
-        var caret = n == 0 ? null : Icon("caret-down", 11, Skin.Faint);
-        var head = Tap(Row(6, Icon(bad is null ? "sparkle" : "warning", 14, Skin.Soft), Small(bad ?? $"Worked{took} · {n} step{(n == 1 ? "" : "s")}"), caret), n == 0 ? null : () => { steps.Show(!steps.IsVisible); caret!.Text = Skin.Glyph(steps.Visibility == Visibility.Visible ? "caret-up" : "caret-down"); }, 8, new(6, 3, 6, 3)).Left();
-        return Col(2, head, steps).Pad(0, 5, 0, 1);
+        var turns = run.Turns;
+        var one = turns.Count == 1 ? turns[0] : null;
+        var bad = one?.ErrorText;
+        var opens = turns.Any(e => e.Steps.Count > 0);
+        string Name(Entry e, bool within) => within ? "in:" + e.Id : e.Id;
+        bool Open() => opens && turns.Any(e => open.Contains(Name(e, inside)));
+        var more = new Border();
+        var caret = opens ? Icon("caret-down", 11, Skin.Faint) : null;
+        void Draw()
+        {
+            // Made the first time it is opened.
+            if (Open() && more.Child is null) more.Child = one is not null ? Steps(one.Steps) : new Border { BorderBrush = Skin.Line, BorderThickness = new(1, 0, 0, 0), Margin = new(12, 2, 0, 0), Padding = new(3, 0, 0, 0), Child = Col(0, [.. turns.Select(e => (UIElement)Work(WorkRun.Of(e), open, true))]) };
+            more.Show(Open());
+            if (caret is not null) caret.Text = Skin.Glyph(Open() ? "caret-up" : "caret-down");
+        }
+        Press head = null!;
+        void Turn()
+        {
+            // One turn that is open to its steps is open to them too once it is among several.
+            if (Open()) foreach (var e in turns) { open.Remove(Name(e, inside)); if (one is not null) open.Remove(Name(e, true)); }
+            else { open.Add(Name(turns[0], inside)); if (one is not null) open.Add(Name(one, true)); }
+            Draw();
+            // However much came under it, the line itself stays in sight.
+            if (Open()) head.Later(() => head.BringIntoView(), DispatcherPriority.ContextIdle);
+        }
+        head = Tap(Row(6, inside && bad is null ? null : Icon(bad is null ? "sparkle" : "warning", 14, Skin.Soft), Small(bad ?? run.Words), caret), opens ? Turn : null, 8, new(6, 3, 6, 3)).Left();
+        Draw();
+        return Col(2, head, more).Pad(0, inside ? 0 : 5, 0, inside ? 0 : 1);
     }
 
     public static FrameworkElement Steps(IEnumerable<Step> list) => Col(5, [.. list.Select(s => (UIElement)Col(1,

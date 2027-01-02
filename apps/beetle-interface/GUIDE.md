@@ -76,6 +76,16 @@ beetle-interface action put save --label "Save to trip" --place message --tells
 | `sidebar` | a column beside the messages | the same, from a button Beetle adds |
 | `banner` | a strip along the top | the same |
 
+**A sidebar is theirs to arrange.** They can drag it wider or narrower, put it away and bring it back, and Beetle
+remembers it for that chat on that device. So never draw your own close button or handle, lay it out to read well from
+220 to 640 pixels, and don't count on it being open: what must be seen goes in a message. When one really has to stay
+as it is, say so: `--no-resize`, `--no-toggle` (`"resize": false`, `"toggle": false` in the JSON).
+
+```sh
+beetle-interface panel put todos todos.json --title To-dos --place sidebar
+beetle-interface panel put alarm --no-toggle        # this one is always there (--toggle: theirs again)
+```
+
 A panel's file is its layout: text, progress, charts, lists, switches, choices, fields, tabs, buttons.
 `beetle-interface docs standard` has them all, with three examples to copy.
 
@@ -238,7 +248,7 @@ Slots, from top to bottom:
 | `header-left` | In the top bar, after your name |
 | `header-right` | In the top bar, before the model picker |
 | `above-messages` | Between the top bar and the conversation |
-| `sidebar` | A column on the right of the conversation. It appears when it has a block, and is hidden on narrow screens |
+| `sidebar` | A column on the right of the conversation. It appears when it has a block, and is hidden on narrow screens. They can resize it and put it away, unless you add `--no-resize` or `--no-toggle` |
 | `below-messages` | Between the conversation and the message box |
 | `above-composer` | Directly above the message box |
 | `composer-actions` | In the action row above the private message box |
@@ -246,6 +256,9 @@ Slots, from top to bottom:
 | `overlay` | On top of everything. Position it yourself |
 
 A block may contain `<script>` and `<style>`. Scripts run when the block is shown.
+
+Want something beside the chat? Use the `sidebar` slot, not a column of your own in `css` or `js`: only then can
+they make it wider, put it away and bring it back.
 
 ### Restyle
 
@@ -1031,11 +1044,11 @@ beetle-interface whoami | show [ID] [--draft] [--json] | docs [standard | mobile
 beetle-interface screenshot [N] [--draft] [--size desktop|mobile] [--open ID] [-o FILE]
 beetle-interface action put ID --label L [--icon I] [--place header|composer|message] (--opens PANEL | --sends TEXT | --tells) [--color C] [--on desktop|mobile]
 beetle-interface action rm ID | action show ID | action ls
-beetle-interface panel put ID (FILE | -) [--title T] [--icon I] [--place sheet|sidebar|banner] [--on desktop|mobile]
+beetle-interface panel put ID (FILE | -) [--title T] [--icon I] [--place sheet|sidebar|banner] [--on desktop|mobile] [--no-resize] [--no-toggle]
 beetle-interface panel rm ID | panel show ID | panel ls
 beetle-interface standard show | standard set FILE | standard clear
 beetle-interface components [NAME | all]
-beetle-interface block put ID [--slot SLOT] [--title T] [--order N] (FILE | - | --text HTML)
+beetle-interface block put ID [--slot SLOT] [--title T] [--order N] [--no-resize] [--no-toggle] (FILE | - | --text HTML)
 beetle-interface block rm ID | block show ID | block ls
 beetle-interface css|js|head (set|append) (FILE | - | --text TEXT) | css|js|head show
 beetle-interface theme set NAME=VALUE ... [--everywhere] | theme reset [--everywhere]

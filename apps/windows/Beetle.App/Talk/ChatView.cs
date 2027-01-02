@@ -1,7 +1,7 @@
 namespace Beetle.App.Talk;
 
 /// <summary>One chat: who it is with, its messages, where to write, and what a silicon added to it.</summary>
-public sealed class ChatView : Grid, IThread
+public sealed partial class ChatView : Grid, IThread
 {
     public Core.Chat Chat { get; }
     public Thread_ Thread { get; }
@@ -17,6 +17,7 @@ public sealed class ChatView : Grid, IThread
     public ChatView(Core.Chat chat)
     {
         Chat = chat;
+        _sideIs = new(Here.Hub.Prefs, chat.Key);
         Background = Skin.White;
         AllowDrop = true;
         Thread = new Thread_(this);
@@ -27,8 +28,9 @@ public sealed class ChatView : Grid, IThread
         ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         SetColumn(_custom, 1);
+        SetColumn(_sideEdge, 1);
         SetColumn(_side, 2);
-        Fill(this, [talk, _custom, _side, _drop]);
+        Fill(this, [talk, _custom, Edge(), _side, _drop]);
         _middle.Child = Thread;
         Head();
         Foot();
@@ -44,7 +46,7 @@ public sealed class ChatView : Grid, IThread
         DragOver += Over;
         DragLeave += (_, _) => _drop.Show(false);
         Drop += (_, e) => { _drop.Show(false); if (e.Data.GetData(DataFormats.FileDrop) is string[] f) { Composer.Attach(f); e.Handled = true; } else if (e.Data.GetData(DataFormats.UnicodeText) is string t) { chat.InsertText(t); e.Handled = true; } };
-        SizeChanged += (_, e) => { var w = e.NewSize.Width < 760 ? 1 : 2; if (w != _wide) { _wide = w; Head(); Custom(); } };
+        SizeChanged += (_, e) => { var w = e.NewSize.Width < 760 ? 1 : 2; if (w != _wide) { _wide = w; Head(); Custom(); } else Sides(); };
         Thread.Refresh();
     }
 
@@ -160,6 +162,9 @@ public sealed class ChatView : Grid, IThread
         Press more = null!;
         more = IconBtn("dots-three", "More", () => Menu([.. Rest(own.Skip(room))]).Open(more), 36).Id("chat-more");
         acts.Children.Add(more);
+        _sideTurn = Mirrored(IconBtn("sidebar-simple", "Hide side panel", TurnSide, 36)).Id("side-panel");
+        acts.Children.Add(_sideTurn);
+        Sides();
         _head.Child = new Border { BorderBrush = Skin.Line, BorderThickness = new(0, 0, 0, 1), Child = Row(6, who.Left().Grow(), acts.At(v: VerticalAlignment.Center)).Pad(9, 5, 11, 5), MinHeight = 56, Background = Skin.White };
     }
 
@@ -375,7 +380,8 @@ public sealed class ChatView : Grid, IThread
         var c = Chat.Interface.Now;
         Place(_banners, _strips, c.Panels.Where(p => p.Place == "banner").ToList(), (p, x) => new Border { Child = Named(p, x), Padding = new(20, 9, 20, 9), Background = Skin.Canvas, BorderBrush = Skin.Line, BorderThickness = new(0, 0, 0, 1) }, all => Col(0, all));
         Place(_custom, _columns, _wide == 1 || _open is not null ? [] : c.Panels.Where(p => p.Place == "sidebar").ToList(), (p, x) => Col(12, Head(p), x),
-            all => new Border { Width = 300, BorderBrush = Skin.Line, BorderThickness = new(1, 0, 0, 0), Background = Skin.Canvas, Child = Scroll(Col(24, all).Pad(18)) });
+            all => new Border { BorderBrush = Skin.Line, BorderThickness = new(1, 0, 0, 0), Background = Skin.Canvas, Child = Scroll(Col(24, all).Pad(18)) });
+        Sides();
         // One that is open changes as its silicon changes it, and closes only when it is gone.
         if (_panel is { } open)
         {
@@ -424,16 +430,20 @@ public sealed class ChatView : Grid, IThread
         if (n.Raw.Said("opens") is { } id && Chat.Interface.Now.Panel(id) is { } to) Show(to);
     }
 
-    /// <summary>A panel someone asked for: over the chat, or in the column beside it when it is there already and there is something to do in it.</summary>
-    private void Show(Core.Panel p)
+    /// <summary>
+    /// A panel someone asked for: over the chat, or in the column beside it when it is there already and there is something to do in it.
+    /// <paramref name="turn"/>: the chat's own button for it, which puts the column away too.
+    /// </summary>
+    private void Show(Core.Panel p, bool turn = false)
     {
+        if (_columns.ContainsKey(p.Id) && Chat.Interface.Now.SideCloses && (turn || !_sideIs.Open)) { TurnSide(); if (!_sideIs.Open) return; UpdateLayout(); }
         if (_columns.GetValueOrDefault(p.Id) is { } there && there.MoveFocus(new TraversalRequest(FocusNavigationDirection.First))) there.BringIntoView();
         else OpenPanel(p);
     }
 
     public void Run(ChatAction a, Entry? about = null)
     {
-        if (a.Opens is { } id && Chat.Interface.Now.Panel(id) is { } p) Show(p);
+        if (a.Opens is { } id && Chat.Interface.Now.Panel(id) is { } p) Show(p, true);
         else if (a.Sends is { } words) { Chat.Say(words); Thread.ToEnd(); }
         else if (a.Tells) _ = Chat.Interface.Tap(a, about);
     }

@@ -90,13 +90,13 @@ export const edit = {
     if (by && next.trim()) authors[part] = [...new Set([...(more ? had : []), by])];
     return { ...c, authors, [part]: part === 'page' && !next.trim() ? null : next };
   },
-  block(c, id, { slot = 'sidebar', html = '', title = '', order = 0 } = {}, by) {
+  block(c, id, { slot = 'sidebar', html = '', title = '', order = 0, resize, toggle } = {}, by) {
     if (!/^[a-z0-9][a-z0-9_-]{0,40}$/.test(id)) throw bad('A block id uses lowercase letters, numbers, hyphens and underscores.');
     if (!SLOTS.includes(slot)) throw bad(`There is no slot "${slot}". Slots: ${SLOTS.join(', ')}.`);
     if (typeof html !== 'string' || html.length > LIMIT) throw bad('A block is HTML text.');
     const blocks = c.blocks.filter((b) => b.id !== id);
     if (blocks.length >= 100) throw new HttpError(413, 'too_many', 'A tab holds at most 100 blocks.');
-    return { ...c, blocks: [...blocks, { id, slot, html, title: String(title).slice(0, 80), order: Number(order) || 0, ...(by ? { by } : {}) }] };
+    return { ...c, blocks: [...blocks, { id, slot, html, title: String(title).slice(0, 80), order: Number(order) || 0, ...standard.sideOf({ resize, toggle }, slot === 'sidebar', `block ${id}`), ...(by ? { by } : {}) }] };
   },
   unblock(c, id) {
     const blocks = c.blocks.filter((b) => b.id !== id);

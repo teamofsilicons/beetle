@@ -978,6 +978,8 @@ function makeTab(shell, box, target) {
   // How much of this chat's top the call banners cover, for the notes it shows up there.
   const inset = () => Math.max(0, ringInset - Math.round(box.getBoundingClientRect().top));
   const nudgeKey = `beetle:nudge:${me.id}:${handle}`;
+  const sideKey = `beetle:chat-side:${me.id}:${key}`;
+  const sideRead = () => { try { return JSON.parse(localStorage.getItem(sideKey)) || {}; } catch { return {}; } };
 
   // What is told before a chat is drawn is kept and handed over once it is. While a new frame is
   // drawn to replace the one on screen, both get it: the new one may have been read before it.
@@ -1268,7 +1270,7 @@ function makeTab(shell, box, target) {
         missed = p.missed;
         made = p.custom || NO_CUSTOM;
         custom = drawnFrom(made, { chat: true });
-        init = { mode: 'chat', role: 'member', ...p.start, ...shared, status, models: { names: [], map: {}, usable: [], default: '' }, model: '', custom, nudge: { open: false } };
+        init = { mode: 'chat', role: 'member', ...p.start, ...shared, side: sideRead(), status, models: { names: [], map: {}, usable: [], default: '' }, model: '', custom, nudge: { open: false } };
       } else {
         // A read ahead that failed is read again. One that worked may be old: a reply it saw being
         // written may be over, so the chat starts without one and the read made below says.
@@ -1287,7 +1289,7 @@ function makeTab(shell, box, target) {
         init = {
           mode: 'silicon', role: s.role || 'custodian', chat: null, ...shared,
           silicon: { id: (siliconId = String(s.id || '')), handle, name: s.displayName, pfp: photo, avatar: look.fallback, colors: look.colors, description: s.description },
-          status, models, model: models.names.includes(picked) ? picked : models.default,
+          side: sideRead(), status, models, model: models.names.includes(picked) ? picked : models.default,
           history: { entries: got?.entries || [], live: early ? null : got?.live || null, older: got?.older ?? null, blocked: stuck !== undefined ? stuck : got?.blocked || null }, custom,
           nudge: { open: !localStorage.getItem(nudgeKey) },
         };
@@ -1866,6 +1868,12 @@ function makeTab(shell, box, target) {
       const r = await api(`${base}/custom/tap`, { method: 'POST', body: what && typeof what === 'object' ? what : {} }).catch((e) => { if (e.code === 'changed') readStorageSoon(); throw e; });
       for (const [k, value] of Object.entries(r.storage || {})) tell({ type: 'storage', key: k, value, ...(r.marks?.[k] != null ? { mark: r.marks[k] } : {}) });
       return r;
+    },
+    // How the column its silicons made beside the messages was left (tab/tab.js): `of` is which, for a chat drawn as two frames.
+    side: (of, v) => {
+      if (!['panels', 'blocks'].includes(of)) return false;
+      try { localStorage.setItem(sideKey, JSON.stringify({ ...sideRead(), [of]: { open: v?.open !== false, width: Math.max(0, Math.min(2000, Math.round(Number(v?.width) || 0))) } })); } catch { /* private window */ }
+      return true;
     },
     ...(chat ? { stop: notHere, fresh: notHere, setModel: notHere, settings: notHere, action: notHere, share: notHere, nudge: notHere } : {
       stop: () => api(`${base}/chat/stop`, { method: 'POST', body: {} }),

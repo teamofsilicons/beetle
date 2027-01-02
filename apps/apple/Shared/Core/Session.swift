@@ -151,6 +151,6 @@ final class Prefs: @unchecked Sendable {
 
     func clearForSignOut() {
         for k in ["phone_state", "inbox_seq", "talked_to_silicon", "home_setup_later", "last_unread", "ask_key", "ask_name",
-                  "widget_usage", "widget_chats", "widget_silicon", "rail_cache", "me_cache", "features_cache", "muted_chats", "share_sends"] { d.removeObject(forKey: k) }
+                  "widget_usage", "widget_chats", "widget_silicon", "rail_cache", "me_cache", "features_cache", "muted_chats", "share_sends", "chat_sides"] { d.removeObject(forKey: k) }
     }
 }

@@ -105,17 +105,28 @@ Buttons in the chat, in order. At most 12.
 At most 12.
 
 ```
-{ id, title, icon, place, layout, by, on }
+{ id, title, icon, place, layout, by, on, resize, toggle }
 ```
 
 | `place` | Desktop | Mobile |
 | --- | --- | --- |
 | `sheet` | a dialog over the chat | a bottom sheet |
-| `sidebar` | a column beside the messages, always there | a bottom sheet |
+| `sidebar` | a column beside the messages | a bottom sheet |
 | `banner` | a strip under the header, always there | the same |
 
 A sidebar with no action that opens it gets a header button of its own on mobile (its `icon`, else
 `squares-four`), so nobody loses it. Do the same on a desktop window too narrow for a column.
+
+People make the column wider or narrower, and put it away and bring it back. That is so for every sidebar
+unless it says no:
+
+- `resize: false`: the column keeps its width.
+- `toggle: false`: the column is always there.
+
+Only `false` is ever written, and only on a `sidebar`. The column is one, however many panels are in it, so it
+stays as it is only when every one of them says no. Keep the width and whether it is there for that chat, on that
+device. While it can be put away, show a button that does: “Hide side panel”, then “Show side panel” in the same
+place. An action that opens a sidebar panel shows the column, or puts it away when it is there.
 
 `by` is the silicon that made the item (`si:scout`). In a group, show its name small under the title.
 `on` is `desktop` or `mobile`, or missing for both. With `?on=` you never see the other one.

@@ -88,6 +88,10 @@ final class ChatPage {
     var jump = ChatJump()
     /// In a window too narrow for them, the panels its silicon put beside the messages are opened by hand.
     var panels = false
+    /// There is room for them beside the messages, which keep theirs.
+    var fits: Bool { let wide = room.full - room.left; return wide - (room.beside != nil && wide >= 620 ? ChatView.beside : 0) >= ChatView.kept + StandardSide.messages }
+    /// The panels beside the messages are there, or put away, as it is kept for this chat.
+    func side() { withAnimation(Slide.animation) { model.standard.side.toggle() } }
     @ObservationIgnored let on = ChatHandlers()
     @ObservationIgnored let mark = ChatPageMark()
 
@@ -164,20 +168,24 @@ final class ChatPage {
     // ---------- what its silicon added ----------
 
     func press(_ a: StandardAction, on e: Entry? = nil) {
-        if let id = a.opens { does(.opens(id)) } else if let words = a.sends { does(.sends(words)) } else {
+        if let id = a.opens { opens(id, turn: true) } else if let words = a.sends { does(.sends(words)) } else {
             model.standard.tell(model.standard.now.tapped(a, message: e?.id), from: "action/\(a.id)")
         }
     }
 
     func does(_ what: StandardDoes) {
         switch what {
-        case .opens(let id):
-            guard let p = model.standard.now.panel(id) else { return }
-            if p.place == "sidebar" { withAnimation(Slide.animation) { panels.toggle() } } else { sheet = .panel(id) }
+        case .opens(let id): opens(id)
         case .sends(let words): model.say(words)
         case .link(let u): Open.link(u)
         case .closes: if case .panel = sheet { sheet = nil }
         }
+    }
+
+    /// A panel is shown. `turn`: by its own button in the chat, which puts one that is beside the messages away too.
+    private func opens(_ id: String, turn: Bool = false) {
+        guard let p = model.standard.now.panel(id) else { return }
+        if p.place != "sidebar" { sheet = .panel(id) } else if !fits { if turn || !panels { withAnimation(Slide.animation) { panels.toggle() } } } else if model.standard.now.sideCloses, turn || !model.standard.side.open { side() }
     }
 
     func beside(_ b: Beside) { withAnimation(Slide.animation) { Beetle.nav.beside = Beetle.nav.beside == b ? nil : b } }
@@ -359,7 +367,7 @@ struct ChatView: View {
     /// The messages and the composer keep to a readable column on a wide window.
     fileprivate static let most: CGFloat = 820
     static let beside: CGFloat = 310
-    private static let kept: CGFloat = 280
+    fileprivate static let kept: CGFloat = 280
 
     private var whole: some View {
         // With no room for both, the column comes over the thread instead of beside it.
@@ -369,17 +377,20 @@ struct ChatView: View {
         // What its silicon keeps beside the messages: there while the messages keep their room.
         let kept = !m.standard.columns.isEmpty
         let side = room.beside != nil && !narrow ? Self.beside : 0
-        let fits = wide - side >= 760
-        let clear = EdgeInsets(top: 0, leading: room.left, bottom: 0, trailing: side + (kept && fits ? Self.kept : 0))
+        let fits = page.fits, out = fits && m.standard.sideOut
+        let most = wide - side - StandardSide.messages, column = m.standard.sideWidth(Self.kept, most: most)
+        let clear = EdgeInsets(top: 0, leading: room.left, bottom: 0, trailing: side + (out ? column : 0))
         return VStack(spacing: 0) {
             ChatBar(page: page, m: m, fits: fits).padding(clear)
             StandardBanners(s: m.standard, run: page.does).padding(clear)
             ChatMiddle(page: page, m: m, clear: clear, full: room.full)
         }
         .overlay(alignment: .trailing) {
-            if kept && fits {
-                StandardColumn(s: m.standard, run: page.does).frame(width: Self.kept).padding(.trailing, side).transition(.move(edge: .trailing))
-            } else if kept && page.panels {
+            if out {
+                StandardColumn(s: m.standard, run: page.does).frame(width: column)
+                    .overlay(alignment: .leading) { if m.standard.now.sideResizes { ChatSideEdge(side: m.standard.side, width: column, most: most, closes: m.standard.now.sideCloses) } }
+                    .padding(.trailing, side).transition(.move(edge: .trailing))
+            } else if kept && !fits && page.panels {
                 StandardColumn(s: m.standard, run: page.does).frame(width: Self.kept).padding(.top, Bar.height).shadow(color: .black.opacity(0.14), radius: 18).padding(.trailing, side).transition(.move(edge: .trailing))
             }
         }
@@ -621,7 +632,7 @@ private struct ChatMessages: View, Equatable {
                     e: e, first: first, last: last, group: about.group, silicon: silicon, names: names, receipt: receipt,
                     selecting: !page.sel.isEmpty, picked: page.sel.contains(e.id), acts: ChatActs.acts(for: e, dm: f.dm, pins: f.pins), wide: wide, on: page.on, marked: page.flash == e.id
                 ))))
-            case .work(let e): if !quiet || e.errorText != nil { out.append((item.id, .work(e))) }
+            case .work(let turns): if !quiet || turns.contains(where: { $0.errorText != nil }) { out.append((item.id, .work(turns))) }
             case .pending(let o): out.append((item.id, .pending(o, most, names.stamp)))
             case .busy: out.append((item.id, .busy(most)))
             case .stuck(let b): out.append((item.id, .stuck(b)))
@@ -637,7 +648,7 @@ private struct ChatMessages: View, Equatable {
         case .day(let text): return AnyView(ChatDayLine(text: text))
         case .divider(let text): return AnyView(ChatDividerLine(text: text))
         case .msg(let row): return AnyView(row.modifier(ChatArrive(at: row.e.at, on: !row.e.mine)).animation(.easeInOut(duration: 0.3), value: row.marked))
-        case .work(let e): return AnyView(ChatWorkLine(e: e))
+        case .work(let turns): return AnyView(ChatWorkLine(turns: turns))
         case .pending(let o, let wide, let stamp):
             return AnyView(ChatPendingRow(o: o, m: m, names: ChatNames(stamp: stamp, of: { [m] id in m.name(id) }), wide: wide, on: page.on, retry: { [m] in m.retry(o) }, discard: { [m] in m.discard(o) }))
         case .busy(let wide): return AnyView(ChatLiveRow(m: m, wide: wide))
@@ -712,7 +723,7 @@ private struct ChatThreadOver: View {
 struct ChatBar: View {
     var page: ChatPage
     var m: ChatModel
-    /// There is room for the panels beside the messages, so they need no button.
+    /// There is room for the panels beside the messages: one button for all of them. Else each has its own.
     var fits = true
 
     /// What it is doing for whoever it works for, while it isn't answering here.
@@ -739,7 +750,7 @@ struct ChatBar: View {
 
     var body: some View {
         let f = Beetle.repo.features, s = m.standard
-        let added = s.buttons("header").filter { a in !fits || a.opens.flatMap { s.now.panel($0) }?.place != "sidebar" }
+        let added = s.now.buttons("header", beside: fits).filter { a in !fits || s.now.sideCloses || a.opens.flatMap { s.now.panel($0) }?.place != "sidebar" }
         HStack(spacing: 2) {
             Button { page.beside(.info) } label: {
                 HStack(spacing: 10) {
@@ -777,6 +788,9 @@ struct ChatBar: View {
                 if page.canVideo { IconBtn(Ph.videoCamera, "Video call", tint: Ui.secondary) { page.call(video: true) } }
             }
             if f.search { IconBtn(Ph.magnifyingGlass, "Search in this chat", tint: Ui.secondary) { page.beside(.search) } }
+            if fits, !s.columns.isEmpty, s.now.sideCloses {
+                IconBtn(Ph.squareSplitHorizontal, s.side.open ? "Hide side panel" : "Show side panel", tint: Ui.secondary) { page.side() }
+            }
             IconBtn(Ph.sidebarSimple, "Details", tint: Beetle.nav.beside != nil ? Ui.accentStrong : Ui.secondary) { page.beside(Beetle.nav.beside ?? .info) }
                 .scaleEffect(x: -1)
         }

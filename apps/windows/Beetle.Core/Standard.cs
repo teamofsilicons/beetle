@@ -56,7 +56,10 @@ public sealed record ChatAction(string Id, string Label, string? Icon, string Pl
 
 public sealed record Panel(string Id, string Title, string? Icon, string Place, Node Layout, string? By)
 {
-    public Panel(J j) : this(j.S("id"), j.S("title"), j.Said("icon"), j.So("place") ?? "sheet", new Node(j["layout"]), j.Said("by")) { }
+    public Panel(J j) : this(j.S("id"), j.S("title"), j.Said("icon"), j.So("place") ?? "sheet", new Node(j["layout"]), j.Said("by")) => (Resize, Toggle) = (j["resize"].Flag ?? true, j["toggle"].Flag ?? true);
+    /// <summary>A sidebar can be made wider, and put away, unless its silicon says no.</summary>
+    public bool Resize { get; init; } = true;
+    public bool Toggle { get; init; } = true;
 }
 
 /// <summary>What a silicon added to a chat (docs/standard-interface.md): buttons, panels and colours, never code.</summary>
@@ -76,6 +79,10 @@ public sealed record Standard(IReadOnlyDictionary<string, string> Theme, IReadOn
     public bool IsEmpty => Theme.Count == 0 && Hidden.Count == 0 && Actions.Count == 0 && Panels.Count == 0;
     public bool Hides(string part) => Hidden.Contains(part);
     public Panel? Panel(string id) => Panels.FirstOrDefault(p => p.Id == id);
+    /// <summary>The panels beside the messages. They are one column, so it stays as it is only when every one of them says so.</summary>
+    public IReadOnlyList<Panel> Sidebars => [.. Panels.Where(p => p.Place == "sidebar")];
+    public bool SideResizes => Sidebars.Any(p => p.Resize);
+    public bool SideCloses => Sidebars.Any(p => p.Toggle);
     public IEnumerable<ChatAction> At(string place) => Actions.Where(a => a.Place == place);
 }
 

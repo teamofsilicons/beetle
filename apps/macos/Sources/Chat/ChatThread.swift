@@ -11,7 +11,7 @@ enum ThreadLook: Equatable {
     case older(Bool)
     case day(String), divider(String)
     case msg(ChatMessageRow)
-    case work(Entry)
+    case work([Entry])
     case pending(Outgoing, CGFloat, Int)
     case busy(CGFloat)
     case stuck(Blocked)
@@ -358,13 +358,17 @@ final class ThreadPage: NSView {
         changed = []
         let hold = held(), was = some.map(\.height), before = spots()
         for l in some { measure(l) }
-        guard let at = zip(some, was).first(where: { $0.height != $1 })?.0 else { return }
-        guard case .work = at.look, some.count == 1, !parked, window != nil else { settle(hold); return }
+        let other = zip(some, was).filter { $0.height != $1 }.map(\.0)
+        guard let at = other.first else { return }
+        guard case .work = at.look, other.count == 1, !parked, window != nil else { settle(hold); return }
         // The steps of some work were opened or put away: the line that was pressed stays where it is, or goes up
-        // as far as it takes to see them.
-        let d = at.top - seen.minY
+        // as far as it takes to see them. (Of several turns on one line, each has a line of its own in it.)
+        let d = at.top - seen.minY, p = window.map { convert($0.mouseLocationOutsideOfEventStream, from: nil) } ?? .zero
+        let old = was[some.firstIndex { $0 === at } ?? 0], on = p.y > at.top && p.y < at.top + max(at.height, old) ? p.y - at.top : nil
+        // Where what was opened ends, which is before the end of the row when it was a turn further up in it.
+        let end = on.map { min(at.height, $0 + 30 + max(0, at.height - old)) } ?? at.height
         following = false
-        settle(.row(at, max(min(d, seen.height - at.height - Self.under), min(d, 0))))
+        settle(.row(at, max(min(d, seen.height - end - Self.under), min(d, -max(0, (on ?? 0) - 20)))))
         following = gap <= 1
         tell()
         ease(from: before)

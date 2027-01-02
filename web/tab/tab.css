@@ -239,7 +239,7 @@ button.bt-id:active { background: var(--panel-2); }
 .bt-edit-row:not(:first-child) .bt-edit-text { color: var(--muted); }
 
 /* ---------- the body ---------- */
-.bt-body { flex: 1; display: flex; min-height: 0; }
+.bt-body { position: relative; flex: 1; display: flex; min-height: 0; overflow: hidden; }
 .bt-main { position: relative; flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .bt-view { flex: 1; width: 100%; min-height: 0; border: 0; }
 .bt-view ~ .bt-viewport { flex: 0 1 auto; max-height: 40%; }
@@ -250,6 +250,23 @@ button.bt-id:active { background: var(--panel-2); }
 .bt-thread-only .bt-compose-wrap > [data-slot]:not(:empty), .bt-thread-only .bt-selbar { margin: 6px 12px; }
 .bt-sidebar { width: 300px; flex: none; display: flex; flex-direction: column; gap: 12px; padding: 16px; overflow-y: auto; border-left: 1px solid var(--line); }
 .bt-sidebar:empty { display: none; }
+/* It is made wider and narrower at its edge, and put away over the side of the window. */
+.bt-sidebar[data-away] { visibility: hidden; }
+.bt-sidebar.moving { transition: margin-right 200ms var(--ease-standard); }
+.bt-sidebar.moving[data-away] { transition: margin-right 200ms var(--ease-standard), visibility 0s 200ms; }
+.bt-side-grip { position: relative; z-index: 4; flex: none; width: 0; cursor: col-resize; touch-action: none; outline: 0; }
+.bt-side-grip::before { content: ""; position: absolute; inset: 0 -5px; }
+.bt-side-grip::after { content: ""; position: absolute; inset: 0 -2px 0 -1px; border-radius: 2px; }
+@media (hover: hover) and (pointer: fine) { .bt-side-grip:hover::after { background: var(--line-strong); } }
+.sizing > .bt-side-grip::after, .bt-side-grip:focus-visible::after { background: var(--accent); }
+.bt-body.sizing { cursor: col-resize; user-select: none; }
+.bt-body.sizing iframe { pointer-events: none; }
+.bt-side-btn .ph { transform: scaleX(-1); }
+.bt-side-btn[aria-expanded="true"]:not(:hover, :active) { background: none; color: inherit; }
+.bt-side-tab { position: relative; z-index: 4; flex: none; align-self: flex-start; display: grid; width: 18px; height: 40px; margin: 72px 0 0 -18px; place-items: center; padding: 0; border: 1px solid var(--line); border-right: 0; border-radius: var(--radius-control) 0 0 var(--radius-control); background: var(--bg); color: var(--faint); }
+.bt-side-tab .ph { font-size: 12px; transition: transform var(--duration-standard) var(--ease-standard); }
+.bt-side-tab[aria-expanded="false"] .ph { transform: scaleX(-1); }
+@media (hover: hover) and (pointer: fine) { .bt-side-tab:hover { background: var(--panel-2); color: var(--text); } }
 .bt-block { min-width: 0; }
 .bt-sidebar .bt-block { padding: 14px; border: 1px solid var(--line); border-radius: var(--radius-container); background: var(--bg); font-size: 14px; }
 .bt-block > :first-child { margin-top: 0; }
@@ -438,9 +455,12 @@ button.bt-id:active { background: var(--panel-2); }
 .bt-work-now { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bt-chev { display: grid; flex: none; transition: transform var(--duration-fast) var(--ease-standard); }
 .bt-chev .ph { font-size: 11px; }
-.bt-work[open-state="open"] .bt-chev { transform: rotate(90deg); }
+.bt-work[open-state="open"] > .bt-work-head .bt-chev { transform: rotate(90deg); }
 .bt-steps { display: none; flex-direction: column; max-width: 100%; min-width: 0; margin: 4px 0 4px; padding: 4px 12px; list-style: none; border: 1px solid var(--line); border-radius: var(--radius-container); background: var(--panel); color: var(--text); font-size: 13px; }
-.bt-work[open-state="open"] .bt-steps { display: flex; }
+.bt-work[open-state="open"] > .bt-steps { display: flex; }
+/* Turns that go together: under the one line of them all, each a line of its own. */
+.bt-run > .bt-steps { align-items: flex-start; margin: 0 0 4px 9px; padding: 0 0 0 5px; border: 0; border-left: 1px solid var(--line); border-radius: 0; background: none; color: inherit; font-size: 12px; }
+.bt-run .bt-work { margin: 0; }
 .bt-step { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 8px; align-items: start; padding: 4px 0; }
 .bt-step > .ph { margin-top: 2px; font-size: 15px; color: var(--faint); }
 .bt-step.active > .ph { color: var(--accent); }
@@ -808,6 +828,8 @@ button.bt-file:active { background: var(--panel); color: var(--text); }
 @media (max-width: 860px) {
   .bt-sidebar { display: none; }
 }
+/* A block that is one card is that card, not a box around it. */
+.bt-sidebar .bt-block:has(> sx-card):not(:has(> :not(sx-card, style, script))) { padding: 0; border: 0; background: none; }
 @media (max-width: 640px) {
   .bt-header { gap: 8px; padding: 6px 6px 6px 10px; }
   .bt-msg { padding-left: 10px; padding-right: 10px; }

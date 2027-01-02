@@ -64,16 +64,22 @@ final class ChatStandard {
     private(set) var known = false
     /// What an account is called in this chat.
     @ObservationIgnored var named: (String) -> String? = { _ in nil }
+    /// How the column beside the messages was left here.
+    let side: ChatSide
     private let base: String
     @ObservationIgnored private var reading = false
     @ObservationIgnored private var again = false
 
-    init(base: String) { self.base = base }
+    init(base: String) { self.base = base; side = ChatSide(base) }
 
     func hides(_ part: String) -> Bool { now.hidden.contains(part) }
 
     /// The columns beside the messages, where there is room for them.
     var columns: [StandardPanel] { beside ? now.sidebars : [] }
+    /// They are there now, not put away.
+    var sideOut: Bool { !columns.isEmpty && (side.open || !now.sideCloses) }
+    /// How wide the column is: as it was made by hand, if it may be, and `most` is what the messages leave it.
+    func sideWidth(_ comes: CGFloat, most: CGFloat) -> CGFloat { now.sideResizes ? StandardSide.width(side.width ?? comes, most: most) : comes }
     func buttons(_ place: String) -> [StandardAction] { now.buttons(place, beside: beside) }
 
     func room(_ wide: Bool) {

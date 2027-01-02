@@ -152,10 +152,11 @@ html.narrow .side-grip { display: none; }
 .side-search input:focus { border-color: var(--foreground); }
 .side-search input::-webkit-search-cancel-button { display: none; }
 .side-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 2px 8px 12px; }
-.side-filter { display: flex; align-items: flex-start; gap: 6px; padding: 0 12px 6px 18px; color: var(--text-muted); }
-.side-filter-pills { display: flex; min-width: 0; gap: 4px; overflow-x: auto; scrollbar-width: none; }
-/* With a mouse nothing says the row goes on, so there every filter is in sight. On a phone it is swiped. */
-html:not(.narrow) .side-filter .side-filter-pills { flex-wrap: wrap; gap: 2px; overflow: visible; }
+.side-filter { display: flex; align-items: flex-start; gap: 6px; padding: 0 0 6px 15px; color: var(--text-muted); }
+.side-filter-pills { --before: 0px; --after: 0px; display: flex; min-width: 0; gap: 2px; margin: -3px 0; padding: 3px 12px 3px 3px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--before), #000 calc(100% - var(--after)), transparent); mask-image: linear-gradient(to right, transparent, #000 var(--before), #000 calc(100% - var(--after)), transparent); }
+/* One line, however narrow the list is: it fades where it goes on (one-line.js). */
+.side-filter-pills[data-before] { --before: 24px; }
+.side-filter-pills[data-after] { --after: 24px; }
 .side-filter-pills::-webkit-scrollbar { display: none; }
 .side-filter-pill { flex: none; height: 28px; padding: 0 9px; border: 1px solid transparent; border-radius: var(--radius-full); background: none; color: inherit; font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; white-space: nowrap; }
 .side-filter-pill[aria-pressed="true"] { border-color: var(--border); background: var(--surface); color: var(--foreground); box-shadow: var(--shadow-subtle); }

@@ -27,6 +27,32 @@ final class InterfaceTests: XCTestCase {
         XCTAssertEqual(made().buttons("header").map(\.opens), [nil, "shop"])
     }
 
+    /// One column, whatever is in it: it stays as it is only when all of it says so.
+    func testAColumnIsMadeWiderAndPutAwayUnlessItsSiliconSaysNo() {
+        func column(_ panels: String) -> [Bool] {
+            var s = Standard()
+            s.read(JSON.parse(#"{"version":1,"standard":{"panels":[\#(panels)]}}"#)!)
+            return [s.sideResizes, s.sideCloses]
+        }
+        func panel(_ more: String = "", _ place: String = "sidebar") -> String { #"{"id":"p\#(UUID().uuidString.prefix(6).lowercased())","title":"P","place":"\#(place)","layout":{"type":"text","text":"x"}\#(more)}"# }
+        XCTAssertEqual(column(panel()), [true, true])
+        XCTAssertEqual(column(panel(#","resize":false"#)), [false, true])
+        XCTAssertEqual(column(panel(#","toggle":false"#)), [true, false])
+        XCTAssertEqual(column(panel(#","resize":false,"toggle":false"#) + "," + panel()), [true, true])
+        XCTAssertEqual(column(panel(#","resize":false,"toggle":false"#) + "," + panel("", "sheet")), [false, false])
+        XCTAssertEqual(made().buttons("header", beside: true).map(\.opens), [nil], "beside the messages it needs no button of its own")
+    }
+
+    func testAColumnKeepsToItsBoundsAndLeavesTheMessagesTheirRoom() {
+        XCTAssertEqual(StandardSide.width(400, most: 900), 400)
+        XCTAssertEqual(StandardSide.width(900, most: 900), 640)
+        XCTAssertEqual(StandardSide.width(500, most: 320), 320)
+        XCTAssertEqual(StandardSide.width(90, most: 900), 220)
+        XCTAssertEqual(StandardSide.width(500, most: 100), 220)
+        XCTAssertTrue(StandardSide.shuts(100))
+        XCTAssertFalse(StandardSide.shuts(130))
+    }
+
     func testATickShowsAtOnceAndGivesWayToWhatBeetleSays() {
         var s = made()
         let list = s.panels[0].layout.children[0]

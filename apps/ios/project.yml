@@ -281,6 +281,7 @@ targets:
       - path: ../macos/Tests/ChatArchiveTests.swift
       - path: ../macos/Tests/SearchTests.swift
       - path: ../macos/Tests/CallAddingTests.swift
+      - path: ../macos/Tests/WorkRunsTests.swift
     dependencies:
       - target: Beetle
     settings:

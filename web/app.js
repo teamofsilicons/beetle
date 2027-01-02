@@ -22,6 +22,7 @@ import { sharedDialog, searchDialog, pinsDialog, plainLine, marked } from './cha
 import { newSilicon, resumeSilicon } from './create.js';
 import { settingsPage } from './settings.js';
 import { defaultDnaPage } from './default-dna.js';
+import { oneLine } from './one-line.js';
 import './glide.js';                         // the sliding hover of every list here (the chats, menus, pickers)
 import * as dock from './dock.js';           // the side window: what is opened inside Beetle, beside the chat
 import { forgetOpened } from './open/forget.js';
@@ -1168,11 +1169,11 @@ function renderShell() {
   app.list = h('nav', { class: 'side-scroll', 'aria-label': 'Chats', onkeydown: listKeys });
   app.below = h('div', { class: 'side-below', hidden: true });
   app.foot = h('div', { class: 'side-foot' });
-  const filterPills = h('div', { class: 'side-filter-pills', role: 'toolbar', 'aria-label': 'Chat filters' },
+  const filterPills = oneLine(h('div', { class: 'side-filter-pills', role: 'toolbar', 'aria-label': 'Chat filters' },
     VISIBLE_FILTERS.map((value) => h('button', {
       class: 'side-filter-pill', type: 'button', 'data-filter': value,
       'aria-pressed': String(value === 'all'), onclick: () => pickFilter(value),
-    }, FILTERS[value], value === 'requests' ? h('span', { class: 'side-filter-count', hidden: true }) : null)));
+    }, FILTERS[value], value === 'requests' ? h('span', { class: 'side-filter-count', hidden: true }) : null))));
   app.side.append(
     h('div', { class: 'side-top' },
       h('a', { class: 'brand', href: '#/', title: 'Beetle', 'aria-label': 'Beetle' }, logo(), h('span', {}, 'Beetle')),

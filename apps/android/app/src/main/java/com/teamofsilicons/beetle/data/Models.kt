@@ -224,6 +224,8 @@ data class Entry(
     val nonce: String? = null,
     val ms: Long? = null,
     val error: JsonElement? = null,
+    /** How the turn ended: "cancelled" when it was stopped before it was done. */
+    val stopReason: String? = null,
     val changed: Boolean = false,
     /** The carbon may delete it for everyone: their own, or one of a silicon they look after. */
     val deletable: Boolean = false,
