@@ -7,6 +7,7 @@
 // Beetle sends it a notification and says so here. What reaches into a Mac or PC is allowed on it alone.
 import { api, h, icon, avatar, modal, oops, toast } from './ui.js';
 import * as notify from './notify.js';
+import { onSwitch } from './whose.js';
 
 export const ICONS = {
   notify: 'bell', location: 'map-pin', bluetooth: 'bluetooth', wifi: 'wifi-high', triggers: 'lightning', widgets: 'squares-four',
@@ -45,6 +46,7 @@ export function load() {
 // ---------- a silicon asks ----------
 
 const shown = new Set();                    // requests this browser has put a notification up for
+onSwitch(() => { now = null; open = null; reading = null; passed.clear(); for (const id of shown) notify.clear(`access:${id}`); shown.clear(); });
 
 // One prompt at a time, the oldest first.
 function prompt() {

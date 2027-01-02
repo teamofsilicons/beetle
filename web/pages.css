@@ -287,6 +287,10 @@ pre.file { max-height: 52vh; margin: 0; padding: 14px 16px; overflow: auto; bord
   .settings-tabs { display: flex; flex: 1; gap: 2px; min-width: 0; padding: 0 8px 0 4px; overflow-x: auto; border-left: 1px solid var(--border); scroll-padding-inline: 4px 8px; scrollbar-width: none; }
   .settings-tabs::-webkit-scrollbar { display: none; }
   .settings-tabs .nav-item:focus-visible { outline-offset: -2px; }
+  /* The row scrolls inside the list the sliding box belongs to, so here each section has its own. */
+  .settings-nav > .glide-hl, .settings-nav > .glide-active { display: none; }
+  .settings-nav[data-glide-active] .settings-tabs .nav-item[aria-current="page"] { background: var(--surface-pressed); }
+  @media (hover: hover) and (pointer: fine) { .settings-nav.glide .nav-item:not([aria-current]):hover { background: var(--surface-muted); } }
   .nav-item { width: auto; height: 32px; white-space: nowrap; }
   .nav-item.back { height: 32px; margin: 0 4px 0 0; }
   .settings-body { grid-column: 1 / -1; grid-row: 2; }

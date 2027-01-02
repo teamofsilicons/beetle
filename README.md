@@ -275,7 +275,7 @@ All settings are environment variables.
 | `BEETLE_ORG_HOME_MEMORY`, `BEETLE_ORG_HOME_CPU` | `2G`, `150%` | What an organization's Home may use. Never more than the ceilings in `/etc/beetle/home.conf` |
 | `BEETLE_ORG_STREAMS` | `40` | How many organizations' changes Beetle listens to at once. The others are asked when somebody of them does something |
 | `BEETLE_POSTHOG_READ_KEY`, `BEETLE_POSTHOG_PROJECT`, `BEETLE_POSTHOG_URL` | none; the address is `https://us.posthog.com` | For the admin panel's numbers: a personal key of PostHog's that may read queries and nothing else, and the number of the project. Without them the panel says "not connected yet" |
-| `BEETLE_POSTHOG_TOKEN`, `BEETLE_POSTHOG_FROM`, `BEETLE_POSTHOG_DELETE_KEY`, `BEETLE_ASK_FIRST`, `BEETLE_MEASURE_PLACE` | none; `BEETLE_ASK_FIRST` is `EEA,GB,CH` | For counting how Beetle is used. Without a token nothing is counted and nobody is asked. See [docs/analytics.md](docs/analytics.md) |
+| `BEETLE_POSTHOG_TOKEN`, `BEETLE_POSTHOG_FROM`, `BEETLE_POSTHOG_DELETE_KEY`, `BEETLE_ASK_FIRST`, `BEETLE_MEASURE_PLACE` | none; `BEETLE_ASK_FIRST` is `EEA,GB,CH,IN` | For counting how Beetle is used. Without a token nothing is counted and nobody is asked. See [docs/analytics.md](docs/analytics.md) |
 | `BEETLE_DEV` | off | `1`: no sign-in, this machine only |
 | `BEETLE_FAKE_OMNI` | off | `1`: stand-in models |
 | `BEETLE_PYTHON`, `BEETLE_INTERPRETER` | found automatically | Python and the silicon interpreter |
