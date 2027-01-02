@@ -49,7 +49,7 @@ struct Sidebar: View {
             }
             .padding(.horizontal, 12).padding(.bottom, 6)
             ChatList(chats: shown.filter { $0.pin != nil } + shown.filter { $0.pin == nil }, all: Spoken.shared.on) {
-                if repo.needsHome { homeBanner }
+                if repo.needsHome, !FirstThing.due { homeBanner }
                 waiting
             } tail: {
                 if !words.isEmpty { SidebarFound(finds: found, done: close) }
@@ -172,7 +172,10 @@ struct Sidebar: View {
     }
 
     @ViewBuilder private func nothing(_ shown: [RailItem]) -> some View {
-        if repo.railLoaded && repo.items.isEmpty && words.isEmpty {
+        if repo.railLoaded && repo.items.isEmpty && words.isEmpty && FirstThing.due {
+            // (What there is to do about it stands beside the list.)
+            Text("No chats yet").type(Txt.small).padding(.top, 36)
+        } else if repo.railLoaded && repo.items.isEmpty && words.isEmpty {
             Empty(Ph.chatCircle, "No chats yet", "Start one with a silicon or a person.") {
                 VStack(spacing: 8) {
                     if repo.me?.can.make == true { Btn("New silicon", icon: Ph.plus) { nav.go(.newSilicon(resume: nil)) } }

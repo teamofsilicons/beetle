@@ -8,6 +8,9 @@ struct NewSiliconScreen: View {
     @State private var m: CreateModel
     @State private var bringing = false
     @State private var again = false
+    /// Their Home comes before their first silicon.
+    @State private var homeFirst = false
+    private var repo: Repo { Beetle.repo }
 
     init(resume: String?) {
         self.resume = resume
@@ -17,7 +20,26 @@ struct NewSiliconScreen: View {
     /// While it deploys the page stays.
     private var still: Bool { m.deploying || m.done != nil }
 
+    /// Nothing of it is made yet, and nothing of it is being finished.
+    private var new: Bool { m.resume == nil && m.spec == nil }
+
     var body: some View {
+        Group {
+            if new, m.asked || repo.me?.can.make == false && repo.me?.can.ask == true {
+                ScrollView {
+                    AskSiliconForm(list: { Beetle.nav.reset(); Beetle.nav.go(.settings) }, back: { Beetle.nav.reset() }).padding(.horizontal, 18).padding(.vertical, 16)
+                }
+                .scrollDismissesKeyboard(.interactively).background(Ui.background)
+                .navigationTitle(AskSilicon.now.asked == nil ? "Ask for a silicon" : "").navigationBarTitleDisplayMode(.inline)
+            } else if new, homeFirst {
+                if repo.me?.can.configure == true { HomeScreen { Task { await repo.loadMe() }; withAnimation(.snappy(duration: 0.28)) { homeFirst = false } } }
+                else { HomeNotReady().padding(.top, 60).frame(maxHeight: .infinity, alignment: .top).frame(maxWidth: .infinity).background(Ui.background).navigationTitle("New silicon").navigationBarTitleDisplayMode(.inline) }
+            } else { making }
+        }
+        .onChange(of: repo.homeFirst, initial: true) { if repo.homeFirst { homeFirst = true } }
+    }
+
+    private var making: some View {
         ZStack {
             Ui.background.ignoresSafeArea()
             if m.loading {
@@ -96,6 +118,8 @@ private struct CreateWhoPage: View {
     private func page(_ proxy: ScrollViewProxy) -> some View {
         ScrollView {
             VStack(spacing: 0) {
+                if Beetle.repo.firstSilicon { FirstSteps(at: 2).padding(.top, 14) }
+                if let org = m.org { Text(verbatim: "It belongs to \(org.name).").type(Txt.small).padding(.top, 12) }
                 if let by = m.request?.by {
                     HStack(spacing: 8) {
                         Text(verbatim: "\(by) asked for this one. Change what you like, then create it.").type(Txt.small).frame(maxWidth: .infinity, alignment: .leading)
@@ -133,6 +157,7 @@ private struct CreateWhoPage: View {
                         .textInputAutocapitalization(.sentences)
                         .focused($focus, equals: .about)
                 }
+                if m.org != nil { UseField(name: m.name, use: Binding { m.use } set: { m.use = $0 }).padding(.top, 20) }
                 // A mistake in a part of Advanced is said there.
                 if let text = m.problem, m.wrong == nil {
                     VStack(alignment: .leading, spacing: 10) {

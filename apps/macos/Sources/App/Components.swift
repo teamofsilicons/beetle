@@ -473,6 +473,7 @@ extension View {
     func numbers(_ on: Bool) -> some View { self }
     /// Exactly what is typed.
     func asTyped() -> some View { self }
+    func mail() -> some View { self }
     /// A row of a list that is pressed.
     func listed() -> some View { buttonStyle(RowPress(radius: 10)).padding(.horizontal, 8) }
 }

@@ -30,7 +30,7 @@ struct FailedBox: View {
                 Btn("Continue", look: .secondary) { SignInFlow.shared.start(add: true, want: (who ?? Accounts.shared.now)?.accountId) }
             }
         } else {
-            NoteBox(Text("That didn’t work. ").fontWeight(.semibold) + Text(verbatim: what.text), tone: Ui.red) {
+            NoteBox(Text("That didn’t work. ").fontWeight(.semibold) + Text(verbatim: what.text), tone: Ui.coral) {
                 if let again { Btn("Try again", look: .secondary, action: again) }
             }
             .accessibilityElement(children: .contain)
@@ -39,20 +39,6 @@ struct FailedBox: View {
 }
 
 // ---------- an id, while it is typed ----------
-
-enum OrgId {
-    /// As Silicon Organizations has both an organization's id and a handle in it.
-    static func fits(_ s: String) -> Bool { s.wholeMatch(of: /[a-z0-9_-]{3,30}/) != nil }
-    /// What can be typed of it: small letters, and a dash where a space was meant.
-    static func clean(_ s: String) -> String { String(s.lowercased().replacing(/^(c|si):/, with: "").replacing(/\s/, with: "-").filter { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }.prefix(30)) }
-    /// A name as an id: "Acme & Söhne" is "acme-sohne".
-    static func slug(_ s: String) -> String {
-        let plain = s.applyingTransform(.toLatin, reverse: false)?.applyingTransform(.stripDiacritics, reverse: false) ?? s
-        let out = plain.lowercased().replacing(/[^a-z0-9_-]+/, with: "-").replacing(/^-+/, with: "")
-        return String(String(out.prefix(30)).replacing(/-+$/, with: ""))
-    }
-    static func bare(_ s: String) -> String { String(s.replacing(/^(c|si):/, with: "")) }
-}
 
 /// An id being typed, and whether it can be had: asked 400 ms after the last key; an answer for older words is dropped.
 @MainActor
@@ -378,15 +364,4 @@ struct WhatTheySee: View {
     private func line(_ title: String, _ text: String) -> some View {
         (Text(verbatim: title).fontWeight(.semibold).foregroundColor(Ui.ink) + Text(verbatim: " \(text)")).type(Txt.body.color(Ui.secondary)).fixedSize(horizontal: false, vertical: true)
     }
-}
-
-enum OrgWords {
-    static func guestSees(_ org: String, _ silicon: String) -> String {
-        "\(org) sees when you talk to \(silicon) and how much, not what. But \(silicon) keeps a log of its work, and what you write to it can be in there. Whoever looks after \(silicon) can open that log."
-    }
-    /// The silicons of one Home share their files: said wherever somebody decides something by it.
-    static func oneHome(_ org: String) -> String { "\(org)’s silicons share one Home and can read each other’s files." }
-    static let tellOnly = "So tell a silicon only what people who use the others may know too."
-    static let silicon = "A silicon is an AI agent with a name, a memory and work of its own."
-    static func count(_ n: Int, _ one: String, _ many: String? = nil) -> String { "\(n) \(n == 1 ? one : many ?? one + "s")" }
 }

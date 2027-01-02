@@ -4,6 +4,8 @@ import SwiftUI
 // (one step away) which model does what.
 
 struct HomePage: View {
+    /// The first of the two steps to a first silicon: it says what a Home is, and goes on once an account is connected.
+    var first: (() -> Void)?
     private let api = Beetle.api
     @State private var part = Part.accounts
     @State private var busy: String?
@@ -16,18 +18,25 @@ struct HomePage: View {
     @State private var fresh: String?
     private var repo: Repo { Beetle.repo }
 
+    init(first: (() -> Void)? = nil) { self.first = first }
+
     enum Part: Hashable { case accounts, models }
     enum Check: Equatable { case looking, said(Bool, String) }
     struct ConnectTo: Identifiable { var provider: Provider; var account: String?; var id: String { provider.id + (account ?? "") } }
     struct TryAccount: Identifiable { var provider: Provider; var account: HomeAccount; var id: String { account.id } }
 
     var body: some View {
-        PageBody("Home", detail: status, most: 1080, tools: { tools }) {
+        PageBody(first == nil ? "Home" : "New silicon", detail: first == nil ? status : nil, most: first == nil ? 1080 : 760, tools: { tools }) {
+            if first != nil {
+                FirstSteps(at: 1).padding(.top, 8).padding(.bottom, 18)
+                Text(verbatim: FirstHome.title).type(Txt.heading).accessibilityAddTraits(.isHeader)
+                Text(verbatim: FirstHome.text).type(Txt.body.color(Ui.secondary)).fixedSize(horizontal: false, vertical: true).padding(.top, 4).padding(.bottom, 20)
+            }
             if repo.me?.can.home == false {
                 Empty(Ph.houseSimple, "No Home here", "You are a guest on this Beetle, so its AI accounts aren’t yours to change.")
             } else if let view = repo.home {
                 notes(view)
-                if !view.accounts.isEmpty || part == .models { Segments([(.accounts, "Accounts"), (.models, "Models")], Binding { part } set: { SettingsPlace.shared.swap(SettingsSpot(.home, $0 == .models ? .models : nil)) }).padding(.bottom, 18).padding(.top, 4) }
+                if first == nil, !view.accounts.isEmpty || part == .models { Segments([(.accounts, "Accounts"), (.models, "Models")], Binding { part } set: { SettingsPlace.shared.swap(SettingsSpot(.home, $0 == .models ? .models : nil)) }).padding(.bottom, 18).padding(.top, 4) }
                 if part == .accounts { accounts(view) } else { HomeBoardView(); Activity(view: view).padding(.top, 26) }
             } else if let problem {
                 Empty(Ph.wifiSlash, "Can’t reach your Home", problem) { Btn("Try again", look: .secondary) { Task { await load() } } }
@@ -35,7 +44,7 @@ struct HomePage: View {
                 Dots().frame(maxWidth: .infinity).padding(80)
             }
         }
-        .onChange(of: SettingsPlace.shared.spot, initial: true) { _, at in if at.section == .home { part = at.inside == .models ? .models : .accounts } }
+        .onChange(of: SettingsPlace.shared.spot, initial: true) { _, at in if first == nil, at.section == .home { part = at.inside == .models ? .models : .accounts } }
         .task {
             await load()
             // Limits move while silicons work: read again each minute the page is open.
@@ -80,7 +89,7 @@ struct HomePage: View {
             : problem.map { ($0 + " Showing what was read last.", Ui.amber) }
             ?? (!view.limits ? ("Account limits are unavailable right now.", Ui.amber) : view.standIn ? ("Accounts, replies and activity are simulated in stand-in mode.", Ui.amber) : nil)
         if let say { Text(say.0).type(Txt.body.color(say.1.ink)).padding(12).frame(maxWidth: .infinity, alignment: .leading).background(say.1.tint, in: Shapes.container).padding(.bottom, 14) }
-        if view.accounts.isEmpty && part == .accounts {
+        if view.accounts.isEmpty && part == .accounts && first == nil {
             VStack(alignment: .leading, spacing: 4) {
                 Text("What should your silicons think with?").type(Txt.heading)
                 Text("Connect an AI account you already pay for. One is enough to start.").type(Txt.body.color(Ui.secondary))
@@ -112,10 +121,10 @@ struct HomePage: View {
                 .padding(12).background(Ui.canvas, in: Shapes.container).overlay { Shapes.container.strokeBorder(Ui.borderSubtle) }
             }
         }
-        if !view.accounts.isEmpty {
+        if !view.accounts.isEmpty, first == nil {
             Activity(view: view).padding(.top, 26)
         }
-        if view.ready && !repo.silicons.contains(where: { $0.role != "guest" }) {
+        if let first { FirstHomeFoot(home: view, done: first).padding(.top, 24) } else if view.ready && repo.firstSilicon {
             HStack { Spacer(); Btn("Make your first silicon", look: .accent, icon: Ph.arrowRight, big: true) { Beetle.nav.go(.newSilicon(resume: nil)) } }.padding(.top, 24)
         }
     }

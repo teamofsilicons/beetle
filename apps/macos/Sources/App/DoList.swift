@@ -31,7 +31,8 @@ enum DoList {
         case "open": if let u = URL(string: with) { Links.open(u) }
         case "use": if let o = SessionStore.shared.named(with) { Accounts.shared.use(o) } else { print("do: nobody here is \(with)") }
         case "menu": if let w = Windows.mainWindow { AccountMenu.make().open(.button(NSRect(x: w.frame.minX + 8, y: w.frame.minY + 8, width: 200, height: 44), up: true), over: w) }
-        case "page": if let p = ["add": BeginPage.add, "make": .make, "orgs": .orgs, "welcome": .welcome, "joined": .joined][with] ?? Begin.page(in: with) { Begin.shared.open(p) }
+        case "page": if let p = ["add": BeginPage.add, "make": .make, "orgs": .orgs, "welcome": .welcome, "choose": .choose][with] ?? Begin.page(in: with) { Begin.shared.open(p) }
+        case "new": Beetle.nav.go(.newSilicon(resume: nil))
         case "say": print("do: \(Accounts.shared.now?.accountId ?? "nobody") · \(Beetle.repo.me?.account?.id ?? "-") · \(Beetle.repo.items.count) chats · \(Beetle.nav.page.map { "\($0)" } ?? "nothing open") · \(Accounts.shared.here.map { "\($0.place) \($0.unread)" }.joined(separator: ", "))"); fflush(stdout)
         case "quit": exit(0)
         default: print("do: \(what)?")

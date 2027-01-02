@@ -316,8 +316,3 @@ struct NoteBox<Action: View>: View {
     }
     private var words: some View { text.type(Txt.body.color(tone?.ink ?? Ui.secondary)).fixedSize(horizontal: false, vertical: true) }
 }
-
-extension Array where Element == String {
-    /// "Design", "Design and Support", "Design, Support and Sales".
-    var listed: String { count < 2 ? first ?? "" : "\(dropLast().joined(separator: ", ")) and \(last ?? "")" }
-}

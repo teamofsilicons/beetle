@@ -34,7 +34,6 @@ private struct RootOfAccount: View {
     private var flow = SignInFlow.shared
     @State private var loading = false
     @State private var failed: String?
-    @State private var setupLater = Beetle.prefs.homeSetupLater
     /// Wide enough for the list and a page side by side: an iPad, an iPhone that unfolds or lies on its side.
     @Environment(\.horizontalSizeClass) private var width
 
@@ -53,9 +52,9 @@ private struct RootOfAccount: View {
                         Dots()
                     }
                 }
-            } else if repo.needsHome && setupLater == 0 && nav.path.isEmpty {
-                // Only when the Home is not set up yet: once, before anything else, then as a banner in the list.
-                HomeScreen(onLater: later).readable(560)
+            } else if repo.me?.start == .choose {
+                // Somebody new: how they use Beetle is said before anything else.
+                BeginView(root: .choose).transition(.opacity)
             } else if width == .regular {
                 WideShell().transition(.opacity)
             } else {
@@ -76,11 +75,6 @@ private struct RootOfAccount: View {
             let path = Nav.settled(nav.path, wide: nav.wide)
             if path != nav.path { nav.path = path }
         }
-    }
-
-    private func later() {
-        Beetle.prefs.homeSetupLater = Date().timeIntervalSince1970
-        setupLater = Beetle.prefs.homeSetupLater
     }
 
     private func load() {
@@ -195,13 +189,17 @@ private struct BarMargins: UIViewControllerRepresentable {
 /// Beside the list, before anything is opened.
 private struct NothingOpen: View {
     var body: some View {
-        VStack(spacing: 14) {
-            Image("BeetleMark").resizable().scaledToFit().frame(width: 84, height: 84).saturation(0).opacity(0.18)
-            Text("Pick a chat").type(Txt.small)
+        Group {
+            if FirstThing.due { FirstThing { Beetle.nav.go(.newChat) } } else {
+                VStack(spacing: 14) {
+                    Image("BeetleMark").resizable().scaledToFit().frame(width: 84, height: 84).saturation(0).opacity(0.18)
+                    Text("Pick a chat").type(Txt.small)
+                }
+                .accessibilityElement(children: .combine)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Ui.background)
-        .accessibilityElement(children: .combine)
     }
 }
 

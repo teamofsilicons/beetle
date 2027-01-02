@@ -30,7 +30,7 @@ struct ChatsScreen: View {
         let pins = shown.filter { $0.pin != nil }
         List {
             AppUpdateBanner().plain()
-            if repo.needsHome {
+            if repo.needsHome, !FirstThing.due {
                 Button { nav.home() } label: {
                     HStack(spacing: 12) {
                         PhIcon(Ph.houseSimple, size: 22, tint: Ui.accent)
@@ -62,7 +62,11 @@ struct ChatsScreen: View {
                 }
                 .moveDisabled(!filter.isEmpty || kind != .all || pins.count < 2)
             ForEach(shown.filter { $0.pin == nil }) { item in row(item) }
-            if repo.railLoaded && repo.items.isEmpty {
+            if repo.railLoaded && repo.items.isEmpty && FirstThing.due && !beside {
+                FirstThing { nav.go(.newChat) }.frame(maxWidth: .infinity).padding(.top, 72).plain()
+            } else if repo.railLoaded && repo.items.isEmpty && FirstThing.due {
+                Text("No chats yet").type(Txt.small).frame(maxWidth: .infinity).padding(.top, 48).plain()
+            } else if repo.railLoaded && repo.items.isEmpty {
                 Empty(Ph.chatCircle, "No chats yet", "Start one with a silicon or a person.") {
                     HStack(spacing: 8) {
                         Btn("New chat", look: .primary, icon: Ph.plus) { nav.go(.newChat) }

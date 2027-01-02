@@ -31,6 +31,8 @@ final class Repo {
     /// Beetle has answered who this is and what it can do here; until then both are asked again.
     @ObservationIgnored private(set) var settled = false
     private(set) var silicons: [SiliconSpec] = []
+    /// Beetle has said which there are since this account was opened.
+    private(set) var siliconsKnown = false
 
     /// This app's name for its feed, which Beetle uses to know which chat is on screen.
     /// The same one whichever account shows: it is this app that is looked at.
@@ -189,7 +191,7 @@ final class Repo {
     }
 
     func loadSilicons() async {
-        if let j = try? await api.get("/api/silicons") { silicons = j.list("items", SiliconSpec.init) }
+        if let j = try? await api.get("/api/silicons") { silicons = j.list("items", SiliconSpec.init); siliconsKnown = true }
     }
 
     /// The carbon still has to set up their Home (the same test the desktop makes). Only who may set it up is asked to.
@@ -349,8 +351,9 @@ final class Repo {
             // Beetle answers (again): what waits to be sent goes now, not at its next try.
             Outbox.later()
         case "attention": Beetle.here.heard(ev)
-        case "me": Task { await loadMe() }
+        case "me": Task { await loadMe() }; OrgBook.of(owner).heard()
         case "org":
+            OrgBook.of(owner).heard()
             if ["silicons", "settings", "teams"].contains(ev.s("change")) { Task { await loadSilicons() } }
         case "doings": AtWork.shared.whole(ev["doings"])
         case "doing":

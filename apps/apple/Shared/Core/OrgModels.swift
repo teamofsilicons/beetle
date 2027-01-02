@@ -70,7 +70,9 @@ struct OrgMember: Identifiable, Hashable, Sendable {
     var label: String { name.nilIfBlank ?? handle }
     var who: Who { Who(id: accountId, name: name, pfp: pfp, kind: "carbon", uuid: uuid) }
     init(_ j: JSON) {
-        uuid = j.s("uuid"); accountId = j.s("id"); handle = j.so("handle") ?? OrgId.bare(j.s("id")).split(separator: ".").first.map(String.init) ?? ""
+        uuid = j.s("uuid"); accountId = j.s("id")
+        let bare = OrgId.bare(j.s("id")).split(separator: ".").first
+        handle = j.so("handle") ?? bare.map(String.init) ?? ""
         name = j.s("name"); pfp = j.so("pfp"); role = OrgRole(rawValue: j.s("role")) ?? .member; manageAdmins = j.b("manage_admins")
         teams = j.list("teams") { .init(id: $0.s("id"), name: $0.s("name"), admin: $0.b("admin")) }
         joined = j.so("joined_at"); seen = j.so("last_seen"); here = j.b("here")
@@ -99,10 +101,12 @@ struct OrgLink: Identifiable, Hashable, Sendable {
 
     /// "Into Design · Used 3 of 10 · Ends in 4 days · Asks first".
     func says(gives: Bool = true, now: Date = Date()) -> String {
-        [gives && !teams.isEmpty ? "Into \(teams.map(\.name).listed)" : nil,
-         max.map { "Used \(used) of \($0)" } ?? (used > 0 ? "Used \(OrgWords.count(used, "time"))" : nil),
-         ends.flatMap(When.parse).map { $0 > now ? "Ends \(Self.left($0, now))" : "Ended" } ?? "Doesn’t end",
-         ask ? "Asks first" : nil].compactMap { $0 }.joined(separator: " · ")
+        var all: [String] = []
+        if gives, !teams.isEmpty { all.append("Into \(teams.map(\.name).listed)") }
+        if let max { all.append("Used \(used) of \(max)") } else if used > 0 { all.append("Used \(OrgWords.count(used, "time"))") }
+        if let end = When.parse(ends) { all.append(end > now ? "Ends \(Self.left(end, now))" : "Ended") } else { all.append("Doesn’t end") }
+        if ask { all.append("Asks first") }
+        return all.joined(separator: " · ")
     }
     static func left(_ d: Date, _ now: Date = Date()) -> String {
         let s = d.timeIntervalSince(now)
@@ -140,4 +144,52 @@ struct OrgAsked: Identifiable, Hashable, Sendable {
         id = j.s("id"); let w = j["who"]; who = Who(id: w.s("id"), name: w.s("name"), pfp: w.so("pfp"), kind: w.so("kind"), uuid: w.so("uuid"))
         handle = j.s("handle"); note = j.so("note")?.nilIfBlank; teams = j["teams"].array.compactMap { $0.string ?? $0.so("name") }; at = j.so("at")
     }
+}
+
+/// Who in an organization can use one of its silicons.
+struct OrgUse: Hashable, Sendable {
+    enum Who: Hashable, Sendable {
+        /// As the organization decides for all of them.
+        case like
+        case everyone, chosen
+    }
+    var who = Who.like
+    var teams: [String] = []
+    var people: [String] = []
+    init() {}
+    init(_ who: Who, teams: [String] = [], people: [String] = []) { self.who = who; self.teams = teams; self.people = people }
+    init(_ j: JSON) { who = j.s("who") == "everyone" ? .everyone : j.s("who") == "chosen" ? .chosen : .like; teams = j.strings("teams"); people = j.strings("people") }
+    var json: JSON { .object(["who": who == .like ? .null : .string(who == .everyone ? "everyone" : "chosen"), "teams": .array(teams.map(JSON.string)), "people": .array(people.map(JSON.string))]) }
+}
+
+/// An organization's id, and a handle in it.
+enum OrgId {
+    /// As Silicon Organizations has both an organization's id and a handle in it.
+    static func fits(_ s: String) -> Bool { s.wholeMatch(of: /[a-z0-9_-]{3,30}/) != nil }
+    /// What can be typed of it: small letters, and a dash where a space was meant.
+    static func clean(_ s: String) -> String { String(s.lowercased().replacing(/^(c|si):/, with: "").replacing(/\s/, with: "-").filter { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }.prefix(30)) }
+    /// A name as an id: "Acme & Söhne" is "acme-sohne".
+    static func slug(_ s: String) -> String {
+        let plain = s.applyingTransform(.toLatin, reverse: false)?.applyingTransform(.stripDiacritics, reverse: false) ?? s
+        let out = plain.lowercased().replacing(/[^a-z0-9_-]+/, with: "-").replacing(/^-+/, with: "")
+        return String(String(out.prefix(30)).replacing(/-+$/, with: ""))
+    }
+    static func bare(_ s: String) -> String { String(s.replacing(/^(c|si):/, with: "")) }
+}
+
+/// What is said of organizations in more than one place.
+enum OrgWords {
+    static func guestSees(_ org: String, _ silicon: String) -> String {
+        "\(org) sees when you talk to \(silicon) and how much, not what. But \(silicon) keeps a log of its work, and what you write to it can be in there. Whoever looks after \(silicon) can open that log."
+    }
+    /// The silicons of one Home share their files: said wherever somebody decides something by it.
+    static func oneHome(_ org: String) -> String { "\(org)’s silicons share one Home and can read each other’s files." }
+    static let tellOnly = "So tell a silicon only what people who use the others may know too."
+    static let silicon = "A silicon is an AI agent with a name, a memory and work of its own."
+    static func count(_ n: Int, _ one: String, _ many: String? = nil) -> String { "\(n) \(n == 1 ? one : many ?? one + "s")" }
+}
+
+extension Array where Element == String {
+    /// "Design", "Design and Support", "Design, Support and Sales".
+    var listed: String { count < 2 ? first ?? "" : "\(dropLast().joined(separator: ", ")) and \(last ?? "")" }
 }

@@ -214,6 +214,13 @@ final class CreateModel {
     private(set) var issues: [String] = []
     /// Their Home has no model account yet: the way to set it up is offered.
     private(set) var needsHome = false
+    /// The organization it will belong to, and who in it can use it; nil for an individual's.
+    let org = Beetle.repo.me?.org
+    var use = OrgUse()
+    /// Its id in full, whoever's it is.
+    func full(_ v: String) -> String { "si:\(v)\(org.map { ".\($0.id)" } ?? "")" }
+    /// The admin in whose name it would be made is signed in nowhere: it was asked for instead.
+    private(set) var asked = false
     /// The id was taken after all: back to the first page to pick another.
     private(set) var idTaken = false
     private(set) var approval: CreateApproval?
@@ -288,11 +295,11 @@ final class CreateModel {
                 let r = try await self.api.get("/api/ids/available?id=\("si:\(v)".enc)")
                 guard mine == self.seq else { return }
                 self.idOk = r["available"].boolOrNil != false
-                if self.idOk { self.hinted("si:\(v) is free. \(SiliconId.hint)", .good) } else { self.idOpen = true; self.hinted(r.so("message") ?? "si:\(v) is taken. Try another.", .bad) }
+                if self.idOk { self.hinted("\(self.full(v)) is free. \(SiliconId.hint)", .good) } else { self.idOpen = true; self.hinted(r.so("message") ?? "\(self.full(v)) is taken. Try another.", .bad) }
             } catch {
                 guard mine == self.seq, !(error is CancellationError) else { return }
                 self.idOk = true                                 // it is checked again when the account is made
-                self.hinted("si:\(v) couldn’t be checked right now. It’s checked again when you create it.")
+                self.hinted("\(self.full(v)) couldn’t be checked right now. It’s checked again when you create it.")
             }
         }
     }
@@ -324,7 +331,7 @@ final class CreateModel {
 
     /// Refused before anything was made: back to the form with the reason, beside what it is about.
     private func refused(_ at: String?) {
-        if idTaken { idOk = false; idOpen = true; hinted(problem ?? "si:\(handle) is taken. Try another.", .bad); problem = nil }
+        if idTaken { idOk = false; idOpen = true; hinted(problem ?? "\(full(handle)) is taken. Try another.", .bad); problem = nil }
         wrong = Advanced.part(at)
         if wrong != nil { advancedOpen = true }
         steps = []
@@ -356,7 +363,7 @@ final class CreateModel {
         Task {
             let made = await run()
             deploying = false
-            if let made { done = made } else {
+            if let made { done = made } else if asked { AskSilicon.now.sent(name); steps = [] } else {
                 failed = true
                 Feel.warn()
                 if spec == nil, resume == nil, !unfinished { refused(refusedAt) }
@@ -391,8 +398,10 @@ final class CreateModel {
         if s == nil {
             mark("account", .run)
             do {
-                let body = JSON.of(["request": request?.id, "handle": handle, "displayName": name, "description": about, "timezone": TimeZone.current.identifier, "pfpSeed": seed, "advanced": adv.json ?? (request == nil ? nil : .null)])
-                s = SiliconSpec(try await making.account(handle, body))
+                let body = JSON.of(["request": request?.id, "handle": handle, "displayName": name, "description": about, "timezone": TimeZone.current.identifier, "pfpSeed": seed, "advanced": adv.json ?? (request == nil ? nil : .null), "use": org == nil ? nil : use.json])
+                let got = try await making.account(org.map { "\(handle).\($0.id)" } ?? handle, body)
+                if got["request"].isObject { asked = true; Self.forget(); Task { await SiliconAsks.shared.load() }; return nil }
+                s = SiliconSpec(got)
             } catch {
                 let e = error as? ApiError
                 unfinished = Making.unfinished(error)

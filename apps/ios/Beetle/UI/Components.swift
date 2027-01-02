@@ -313,6 +313,7 @@ extension View {
     func plainMenu() -> some View { self }
     /// Exactly what is typed.
     func asTyped() -> some View { textInputAutocapitalization(.never) }
+    func mail() -> some View { keyboardType(.emailAddress).textContentType(.emailAddress) }
     /// A row of a list that is pressed.
     func listed() -> some View { buttonStyle(RowPress()) }
 }

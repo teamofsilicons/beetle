@@ -224,6 +224,7 @@ enum AppHooks {
         Beetle.widgets.signedIn()
         Accounts.shared.look()
         Task { await Access.shared.load() }
+        OrgIn.shared.opened()
         Links.flush()
         Handed.flush()
     }
@@ -245,6 +246,7 @@ enum AppHooks {
         RunningPanel.shared.look()
         Beetle.calls.switched()
         Accounts.shared.look()
+        OrgIn.shared.opened()
     }
 
     /// Signed in again as the same carbon.

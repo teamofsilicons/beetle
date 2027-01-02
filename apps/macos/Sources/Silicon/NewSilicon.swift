@@ -8,19 +8,38 @@ struct NewSiliconPage: View {
     @State private var m: CreateModel
     @State private var bringing = false
     @State private var starting = false
+    /// Their Home comes before their first silicon.
+    @State private var homeFirst = false
     @FocusState private var naming: Bool
     private var repo: Repo { Beetle.repo }
 
     init(resume: String?) { _m = State(initialValue: CreateModel.current(resume: resume)) }
 
     var body: some View {
+        Group {
+            if m.resume == nil, m.spec == nil, repo.me?.can.make == false, repo.me?.can.ask == true { asking }
+            else if homeFirst, m.resume == nil, m.spec == nil, repo.me?.can.configure == true { HomePage { Task { await repo.loadMe() }; withAnimation(.snappy(duration: 0.25)) { homeFirst = false } } }
+            else { page }
+        }
+        .onChange(of: repo.homeFirst, initial: true) { if repo.homeFirst { homeFirst = true } }
+    }
+
+    private var asking: some View {
+        PageBody(AskSilicon.now.asked == nil ? "Ask for a silicon" : "Asked", most: 560) {
+            AskSiliconForm(list: { SettingsPlace.shared.show() }, back: { Beetle.nav.close(.newSilicon(resume: nil)) }).padding(.top, 12)
+        }
+    }
+
+    private var page: some View {
         PageBody(m.resume != nil ? "Finish \(m.spec?.name ?? "your silicon")" : "New silicon", most: 620, tools: {
             if m.resume == nil && m.page == 1 && m.changed { Btn("Start over", look: .ghost) { starting = true } }
         }) {
             if repo.me?.can.make == false {
                 Empty(Ph.houseSimple, "You are a guest here", "Silicons are made by the people this Beetle belongs to.")
-            } else if repo.needsHome && m.resume == nil && m.spec == nil {
-                Empty(Ph.brain, "First, something to think with", "A silicon thinks with an AI account you already pay for. Connect one, then come back here.") { Btn("Open Home", look: .accent, big: true) { Beetle.nav.go(.home) } }.padding(.top, 60)
+            } else if homeFirst && m.resume == nil && m.spec == nil {
+                HomeNotReady().padding(.top, 60)
+            } else if m.asked {
+                AskSiliconForm(list: { SettingsPlace.shared.show() }, back: { Beetle.nav.close(.newSilicon(resume: nil)) })
             } else if m.loading { Dots().frame(maxWidth: .infinity).padding(80) }
             else if let p = m.loadProblem { Empty(Ph.warningCircle, "It can’t be opened", p) { Btn("Try again", look: .secondary) { Task { await m.load() } } } }
             else if m.page == 2 { making } else { form }
@@ -54,6 +73,8 @@ struct NewSiliconPage: View {
 
     private var form: some View {
         VStack(alignment: .leading, spacing: 0) {
+            if repo.firstSilicon { FirstSteps(at: 2).padding(.top, 4).padding(.bottom, 14) }
+            if let org = m.org { Text(verbatim: "It belongs to \(org.name).").type(Txt.body.color(Ui.secondary)) }
             if let by = m.request?.by { Text(verbatim: "\(by) asked for this one. Change what you like, then create it.").type(Txt.small) }
             HStack(alignment: .top, spacing: 24) {
                 FaceTile(seed: m.seed, photo: m.photo.map(Image.init(native:)), pick: { m.pick($0) }, shuffle: { m.shuffle() })
@@ -70,6 +91,7 @@ struct NewSiliconPage: View {
                 }
             }
             .padding(.top, 14)
+            if m.org != nil { UseField(name: m.name, use: Binding { m.use } set: { m.use = $0 }).padding(.top, 20) }
             // A mistake in a part of Advanced is said there.
             if let text = m.problem, m.wrong == nil {
                 VStack(alignment: .leading, spacing: 10) {
@@ -97,7 +119,7 @@ struct NewSiliconPage: View {
                 Text(verbatim: m.hint).type(Txt.small.color(tone))
             } else if !m.handle.isEmpty {
                 HStack(spacing: 6) {
-                    Text(verbatim: "si:\(m.handle)").type(Txt.mono.color(m.hintTone == .bad ? Ui.danger : Ui.textMuted))
+                    Text(verbatim: m.full(m.handle)).type(Txt.mono.color(m.hintTone == .bad ? Ui.danger : Ui.textMuted))
                     if m.hintTone == .good { PhIcon(Ph.check, size: 13, tint: Ui.success).accessibilityLabel("Free") }
                     Button { m.idOpen = true } label: { Text("Change").type(Txt.small.color(Ui.accent)) }.buttonStyle(PlainPress())
                 }
@@ -118,7 +140,7 @@ struct NewSiliconPage: View {
                 Group { if let p = m.photo { Image(native: p).resizable().scaledToFill() } else { CreatureFace(seed: m.spec?.who.creature ?? m.seed) } }
                     .frame(width: 96, height: 96).clipShape(Shapes.avatar)
                 Text(verbatim: m.spec?.name ?? m.name).type(Txt.heading)
-                Text(verbatim: m.spec?.id ?? "si:\(m.handle)").type(Txt.mono.color(Ui.textMuted))
+                Text(verbatim: m.spec?.id ?? m.full(m.handle)).type(Txt.mono.color(Ui.textMuted))
             }
             .frame(maxWidth: .infinity).padding(.top, 20).padding(.bottom, 26)
             if !m.steps.isEmpty {

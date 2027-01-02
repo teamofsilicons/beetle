@@ -18,11 +18,12 @@ struct AccountHost: ViewModifier {
     private var begin = Begin.shared
     private var up = AccountUp.shared
 
-    private enum Up: Identifiable, Hashable { case menu, begin, ask(AccountAsk); var id: Self { self } }
+    private enum Up: Identifiable, Hashable { case menu, begin, ask(AccountAsk), note(OrgIn.Note); var id: Self { self } }
     private var shown: Up? {
         // (Somebody who hasn't chosen yet has these pages in place of the chats, not over them.)
         if !begin.path.isEmpty, !begin.first { return .begin }
         if let ask = accounts.asking { return .ask(ask) }
+        if let n = OrgIn.shared.note { return .note(n) }
         return up.menu ? .menu : nil
     }
 
@@ -31,11 +32,12 @@ struct AccountHost: ViewModifier {
             .sheet(item: Binding { shown } set: { now in
                 guard now == nil else { return }
                 // Put away by hand: whatever was up is over.
-                switch shown { case .begin: begin.close(); case .ask: accounts.asking = nil; case .menu: up.menu = false; case nil: break }
+                switch shown { case .begin: begin.close(); case .ask: accounts.asking = nil; case .menu: up.menu = false; case .note: OrgIn.shared.note = nil; case nil: break }
             }) { what in
                 switch what {
                 case .menu: SheetBody { AccountSheet() }.signOutAsked()
                 case .ask(let ask): SheetBody { AccountAskCard(ask: ask) }
+                case .note(let n): SheetBody { OrgInNote(note: n) }
                 case .begin:
                     BeginView().modifier(AccountAskHost()).overlay { ToastHost(says: false) }
                         .presentationDragIndicator(.visible).presentationCornerRadius(28).presentationBackground(Ui.background)

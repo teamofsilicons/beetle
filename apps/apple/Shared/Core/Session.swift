@@ -254,7 +254,7 @@ final class Prefs: @unchecked Sendable {
     static let own: Set<String> = ["phone_state", "phone_owed", "phone_permits", "phone_waiting", "phone_setups_done", "inbox_seq", "talked_to_silicon", "home_setup_later", "last_unread",
                                    "ask_key", "ask_name", "widget_usage", "widget_chats", "widget_silicon", "rail_cache", "me_cache", "features_cache", "muted_chats",
                                    "share_sends", "chat_sides", "access", "access.web", "inbox_read", "rules_held", "rules_events", "rules_list",
-                                   "phone_events", "phone_plan", "phone_fired", "phone_near", "phone_held", "bluetooth_seen", "wifi_watched", "wifi_seen", "widget_spots", "widget_events"]
+                                   "phone_events", "phone_plan", "phone_fired", "phone_near", "phone_held", "bluetooth_seen", "wifi_watched", "wifi_seen", "widget_spots", "widget_events", "org_in"]
 
     /// The name something is kept under.
     func name(_ key: String) -> String { Self.own.contains(key) ? key + Self.mark(who ?? SessionStore.shared.owner, d) : key }
@@ -301,6 +301,9 @@ final class Prefs: @unchecked Sendable {
         set { if let newValue { d.set(newValue, forKey: "ring_here") } else { d.removeObject(forKey: "ring_here") } }
     }
     func string(_ key: String) -> String? { d.string(forKey: name(key)) }
+    /// Something that was, once: said, shown or asked.
+    func once(_ key: String) -> Bool { string(key) != nil }
+    func did(_ key: String) { set("1", key) }
     func set(_ value: String?, _ key: String) { if let value { d.set(value, forKey: name(key)) } else { d.removeObject(forKey: name(key)) } }
 
     /// Chat keys only, newest first. Ranking is local to this device.

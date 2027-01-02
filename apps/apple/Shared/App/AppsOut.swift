@@ -43,7 +43,7 @@ struct AppsOutPart: View {
             Card {
                 ForEach(apps.filter { $0.url != nil }) { a in ListRow("Beetle for \(a.name)", detail: a.about, icon: icon(a.id)) }
                 HStack(spacing: 14) {
-                    if Fit.pointer, let code = Self.code(link) {
+                    if Fit.pointer, let code = QRCode.of(link) {
                         Image(decorative: code, scale: 1).interpolation(.none).resizable().frame(width: 76, height: 76)
                             .padding(8).background(.white, in: Shapes.control).overlay { Shapes.control.strokeBorder(Ui.border, lineWidth: 1) }
                             .accessibilityLabel("QR code for Beetle’s apps")
@@ -79,10 +79,14 @@ struct AppsOutPart: View {
         guard let j = try? await api.get("/api/apps") else { return }
         withAnimation(.snappy(duration: 0.2)) { apps = j["apps"].array.compactMap(AppOut.init) }
     }
+}
 
-    private static func code(_ url: URL) -> CGImage? {
+/// An address as a code another phone's camera reads.
+enum QRCode {
+    static func of(_ url: URL) -> CGImage? { of(url.absoluteString) }
+    static func of(_ text: String) -> CGImage? {
         let f = CIFilter.qrCodeGenerator()
-        f.message = Data(url.absoluteString.utf8)
+        f.message = Data(text.utf8)
         guard let out = f.outputImage else { return nil }
         return CIContext().createCGImage(out, from: out.extent)
     }

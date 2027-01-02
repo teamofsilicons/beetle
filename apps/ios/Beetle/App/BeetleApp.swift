@@ -217,6 +217,7 @@ enum AppHooks {
         signed { Beetle.phones.of($0).checkIn(force: $0 == Accounts.shared.now) }
         Push.refresh()
         Accounts.shared.look()
+        OrgIn.shared.opened()
         Links.flush()
         Sharing.shared.arrive()
         Task { await Access.shared.load(now: true) }
@@ -237,6 +238,7 @@ enum AppHooks {
         if Beetle.foreground { Beetle.here.came() }
         Beetle.calls.switched()
         Accounts.shared.look()
+        OrgIn.shared.opened()
         Bridge.save()
     }
 

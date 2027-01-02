@@ -6,8 +6,8 @@ import UIKit
 
 struct HomeScreen: View {
     private let api = Beetle.api
-    /// Before anything else the first time: said as a beginning, and it can wait.
-    var onLater: (() -> Void)?
+    /// The first of the two steps to a first silicon: it says what a Home is, and goes on once an account is connected.
+    var first: (() -> Void)?
     @State private var problem: String?
     @State private var busy = false
     @State private var connecting: ConnectTo?
@@ -18,7 +18,7 @@ struct HomeScreen: View {
     @State private var fresh: String?
     private var repo: Repo { Beetle.repo }
 
-    init(onLater: (() -> Void)? = nil) { self.onLater = onLater }
+    init(first: (() -> Void)? = nil) { self.first = first }
 
     var body: some View {
         ScrollView {
@@ -32,12 +32,11 @@ struct HomeScreen: View {
                 } else {
                     Dots().frame(maxWidth: .infinity).padding(80)
                 }
-                if let onLater { Btn("Not now", look: .ghost, big: true, stretch: true, action: onLater).padding(.top, 14) }
             }
             .padding(.horizontal, 14).padding(.bottom, 32)
         }
         .background(Ui.canvas)
-        .navigationTitle(onLater == nil ? "Home" : "")
+        .navigationTitle(first == nil ? "Home" : "New silicon")
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await load(refresh: true) }
         .task {
@@ -66,13 +65,19 @@ struct HomeScreen: View {
 
     @ViewBuilder private func page(_ home: HomeView) -> some View {
         let with = home.providers.filter { !$0.accounts.isEmpty }, none = with.isEmpty
-        if none {
+        if first != nil {
             VStack(alignment: .leading, spacing: 6) {
-                if onLater != nil { Image("BeetleMark").resizable().scaledToFit().frame(width: 64, height: 64).padding(.bottom, 10).accessibilityHidden(true) }
+                FirstSteps(at: 1).padding(.bottom, 14)
+                Text(verbatim: FirstHome.title).type(Txt.heading).accessibilityAddTraits(.isHeader)
+                Text(verbatim: FirstHome.text).type(Txt.body.color(Ui.secondary)).fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.horizontal, 4).padding(.top, 18).padding(.bottom, 4)
+        } else if none {
+            VStack(alignment: .leading, spacing: 6) {
                 Text("What should your silicons think with?").type(Txt.heading)
                 Text("Connect an AI account you already pay for. One is enough to start. You sign in on its own page, right here.").type(Txt.body.color(Ui.secondary))
             }
-            .padding(.horizontal, 4).padding(.top, onLater == nil ? 18 : 30).padding(.bottom, 4)
+            .padding(.horizontal, 4).padding(.top, 18).padding(.bottom, 4)
         }
         if let say = HomeWords.note(home, problem) {
             Text(verbatim: say.0).type(Txt.body.color(say.1.ink)).frame(maxWidth: .infinity, alignment: .leading).padding(12).background(say.1.tint, in: Shapes.container).padding(.top, 14)
@@ -86,18 +91,20 @@ struct HomeScreen: View {
                 }
             }
         }
-        if !none {
+        if !none, first == nil {
             SectionLabel("What they are for")
             Card {
                 ListRow("Which model does what", detail: "The models each kind of work tries, and in which order", icon: Ph.stack, chevron: true, divider: false) { Beetle.nav.go(.homeModels) }
             }
         }
         add(home, first: none)
-        if home.ready, !repo.silicons.contains(where: { $0.role != "guest" }) {
-            Btn("Make your first silicon", look: .accent, icon: Ph.plus, big: true, stretch: true) { onLater?(); Beetle.nav.go(.newSilicon(resume: nil)) }.padding(.top, 22)
+        if let first {
+            FirstHomeFoot(home: home, done: first).padding(.horizontal, 4).padding(.top, 22)
+        } else if home.ready, repo.firstSilicon {
+            Btn("Make your first silicon", look: .accent, icon: Ph.plus, big: true, stretch: true) { Beetle.nav.go(.newSilicon(resume: nil)) }.padding(.top, 22)
         }
-        if !none { HomeActivity(home: home) }
-        if let at = When.parse(home.checkedAt), !none {
+        if !none, first == nil { HomeActivity(home: home) }
+        if let at = When.parse(home.checkedAt), !none, first == nil {
             Text("\(home.live ? "" : "Offline · ")Checked \(at.formatted(date: .omitted, time: .shortened)). Pull down to check again.").type(Txt.tiny).frame(maxWidth: .infinity).padding(.top, 18)
         }
     }

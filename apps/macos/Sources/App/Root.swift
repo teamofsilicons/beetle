@@ -12,6 +12,7 @@ struct Root: View {
             .overlay { BeginLayer() }
             .overlay { ToastHost() }
             .beetleSheet(item: Binding { accounts.asking } set: { accounts.asking = $0 }, width: 400) { AccountAskCard(ask: $0) }
+            .beetleSheet(item: Binding { OrgIn.shared.note } set: { OrgIn.shared.note = $0 }, width: 440) { OrgInNote(note: $0) }
     }
 }
 
@@ -39,6 +40,9 @@ private struct RootOfAccount: View {
                         Dots()
                     }
                 }
+            } else if repo.me?.start == .choose {
+                // Somebody new: how they use Beetle is said before anything else.
+                BeginView(root: .choose).transition(.opacity)
             } else {
                 Shell().transition(.opacity)
             }
@@ -186,12 +190,14 @@ private struct NothingOpen: View {
     var body: some View {
         ZStack {
             WindowDrag()
-            VStack(spacing: 12) {
-                Image("BeetleMark").resizable().scaledToFit().frame(width: 76, height: 76).saturation(0).opacity(0.2)
-                Text("Pick a chat").type(Txt.small)
+            if FirstThing.due { FirstThing { Beetle.nav.over = .newChat } } else {
+                VStack(spacing: 12) {
+                    Image("BeetleMark").resizable().scaledToFit().frame(width: 76, height: 76).saturation(0).opacity(0.2)
+                    Text("Pick a chat").type(Txt.small)
+                }
+                .accessibilityElement(children: .combine)
             }
         }
-        .accessibilityElement(children: .combine)
     }
 }
 
