@@ -192,7 +192,8 @@ button.bt-id:active { background: var(--panel-2); }
 .bt-ctx { min-width: 168px; }
 .bt-react-row { display: flex; gap: 2px; padding: 2px 2px 4px; margin-bottom: 4px; border-bottom: 1px solid var(--line); }
 .bt-menu .bt-react-pick { flex: 1; justify-content: center; align-items: center; width: auto; min-width: 34px; min-height: 34px; padding: 0; font-size: 19px; line-height: 1; }
-.bt-menu .bt-react-pick[aria-pressed="true"] { background: var(--panel-2); }
+/* The ones they gave: pressed again, it is taken back. */
+.bt-menu .bt-react-pick[aria-pressed="true"] { background: color-mix(in oklab, var(--accent) 10%, var(--bg)); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--accent) 45%, transparent); }
 .bt-reacts { display: flex; flex-wrap: wrap; gap: 4px; padding: 3px 2px 0; }
 .bt-msg.user .bt-reacts { justify-content: flex-end; }
 .bt-group .bt-msg.other .bt-reacts { padding-left: 38px; }
@@ -224,8 +225,6 @@ button.bt-id:active { background: var(--panel-2); }
 .bt-info:focus { outline: none; }
 .bt-info-row { display: flex; align-items: baseline; justify-content: space-between; gap: 20px; padding: 3px 0; }
 .bt-info-row span { color: var(--muted); }
-.bt-info-all { display: block; margin: 6px -4px 0; padding: 4px; border: 0; border-radius: 6px; background: none; color: var(--accent); font: inherit; cursor: pointer; }
-.bt-info-all:hover, .bt-info-all:focus-visible { background: var(--surface-muted); outline: none; }
 .bt-info-row b { font-weight: 500; font-variant-numeric: tabular-nums; text-align: right; overflow-wrap: anywhere; }
 /* "Edited" under a message, and what it said before. */
 .bt-edited { padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; }
@@ -595,11 +594,11 @@ button.bt-file:active { background: var(--panel); color: var(--text); }
 @media (hover: hover) and (pointer: fine) { .bt-jump:hover { background: var(--panel); color: var(--text); } }
 .bt-jump:active { background: var(--panel); color: var(--text); }
 @keyframes bt-rise { from { opacity: 0; transform: translateY(6px); } }
-/* Reply and copy, beside the message under the pointer. A squircle box, and each button lights up as
-   a smaller squircle inside it: its corners sit the box's padding and border in from the box's. */
-.bt-acts { position: absolute; z-index: 5; display: flex; gap: 1px; padding: 2px; border: 1px solid var(--line); border-radius: var(--radius-container); background: var(--bg); box-shadow: var(--shadow-raised); transform: translateY(-50%); }
+/* A reaction, a reply and the rest, beside the message under the pointer. A squircle box, and each button lights up as
+   a smaller squircle inside it, with as much room on every side: its corners sit the box's padding and border in from the box's. */
+.bt-acts { position: absolute; z-index: 5; display: flex; gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: var(--radius-container); background: var(--bg); box-shadow: var(--shadow-raised); transform: translateY(-50%); }
 .bt-acts[data-side="left"] { transform: translate(-100%, -50%); }
-.bt-act { width: 28px; height: 28px; display: grid; place-items: center; padding: 0; border: 0; border-radius: calc(var(--radius-container) - 3px); background: none; color: var(--muted); }
+.bt-act { width: 28px; height: 28px; display: grid; place-items: center; padding: 0; border: 0; border-radius: calc(var(--radius-container) - 4px); background: none; color: var(--muted); }
 @media (hover: hover) and (pointer: fine) { .bt-act:hover { background: var(--panel-2); color: var(--text); } }
 .bt-act:active { background: var(--panel-2); color: var(--text); }
 .bt-act .ph { font-size: 16px; }

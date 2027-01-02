@@ -3,7 +3,7 @@ import SwiftUI
 /// One message: who said it (in a group), what it answers, what came with it, its words, and for the
 /// carbon's last one where it has got to. Its own way for each kind of attachment. While messages are
 /// being picked (`selecting`) a click anywhere on it picks it or lets it go, and nothing else on it answers.
-/// Under the pointer it offers a reaction, a reply and the rest; a right click has everything (`ChatMessageMenu`).
+/// Under the pointer it offers a reaction, a reply and the rest; a right click has everything (`ChatMenus`).
 /// The thread says where the pointer is and asks for the menu, so a row that only goes by has neither.
 struct ChatMessageRow: View, Equatable {
     var e: Entry
@@ -90,12 +90,10 @@ struct ChatMessageRow: View, Equatable {
                         .allowsHitTesting(!selecting)
                     if !mine { pin }
                 }
-                if (over || picking) && !selecting { ChatTools(e: e, acts: acts, wide: wide, on: on, picking: $picking) }
+                if (over || picking) && !selecting { ChatTools(e: e, acts: acts, on: on, picking: $picking) }
             }
             if !e.reactions.isEmpty {
                 ChatReactions(list: e.reactions, mine: mine, enabled: !selecting) { r in on.react(e, ChatActs.tapped(r)) }
-                    // Who gave what.
-                    .contextMenu { Button("Who Reacted") { on.act(.reactions, e) } }
                     .accessibilityAction(named: "Who reacted") { on.act(.reactions, e) }
                     .frame(maxWidth: wide, alignment: mine ? .trailing : .leading)
                     .padding(.leading, showAvatar ? 42 : 0).padding(.leading, mine ? 90 : 0).padding(.horizontal, 2).padding(.top, 3)
@@ -121,15 +119,14 @@ struct ChatMessageRow: View, Equatable {
 struct ChatTools: View {
     var e: Entry
     var acts: [ChatAct]
-    var wide: CGFloat
     var on: ChatHandlers
     /// Its little panel of reactions is open.
     @Binding var picking: Bool
 
     var body: some View {
-        HStack(spacing: 0) {
+        HStack(spacing: 2) {
             if ChatActs.reactable(e) {
-                IconBtn(Ph.smiley, "React", tint: Ui.textMuted, size: 28) { picking = true }
+                tool(Ph.smiley, "React") { picking = true }
                     .popover(isPresented: $picking, arrowEdge: .top) {
                         HStack(spacing: 2) {
                             ForEach(ChatActs.quick, id: \.self) { emoji in
@@ -144,41 +141,23 @@ struct ChatTools: View {
                         .padding(6)
                     }
             }
-            if acts.contains(.reply) { IconBtn(Ph.arrowBendUpLeft, "Reply", tint: Ui.textMuted, size: 28) { on.act(.reply, e) } }
-            Menu { ChatMessageMenu(e: e, acts: acts, on: on) } label: { PhIcon(Ph.dotsThree, size: 17, tint: Ui.textMuted).frame(width: 28, height: 28).aloneInMenu() }
-                .menuStyle(.button).buttonStyle(RoundPress()).menuIndicator(.hidden).fixedSize().accessibilityLabel("More")
+            if acts.contains(.reply) { tool(Ph.arrowBendUpLeft, "Reply") { on.act(.reply, e) } }
+            BeetleMenuButton("More") { ChatMenus.of(e, acts, on) } label: { open, over in
+                face(Ph.dotsThree).background(open ? Ui.pressed : over ? Ui.pressed.opacity(0.7) : .clear, in: Self.inner)
+            }
         }
-        .padding(.horizontal, 2)
-        .background { if tight { Squircle(10).fill(Ui.raised).overlay { Squircle(10).strokeBorder(Ui.border, lineWidth: 1) } } }
+        // As much room on every side between its edge, which is one point of it, and the button under the pointer; and
+        // corners that lie inside each other.
+        .padding(Self.room)
+        .background { Shapes.container.fill(Ui.raised).overlay { Shapes.container.strokeBorder(Ui.border, lineWidth: 1) } }
     }
 
-    /// The thread is too narrow for them beside the longest bubbles: they may lie on its edge.
-    private var tight: Bool { wide < 560 }
-}
+    private static let room: CGFloat = 4
+    private static let inner = Squircle(Ui.rContainer - room)
 
-/// Everything that can be done with a message, as the system's own menu.
-struct ChatMessageMenu: View {
-    var e: Entry
-    var acts: [ChatAct]
-    var on: ChatHandlers
-
-    var body: some View {
-        if ChatActs.reactable(e) {
-            ControlGroup {
-                ForEach(ChatActs.quick, id: \.self) { emoji in Button(emoji) { on.react(e, ChatActs.tapped(emoji, on: e)) } }
-            }
-            .controlGroupStyle(.palette)
-            Button("More Reactions…") { on.act(.react, e) }
-            Divider()
-        }
-        ForEach(ChatActs.items(for: e, acts: acts)) { item in
-            if item.act == .select || item.act == .delete || item.act == .info { Divider() }
-            Button(item.title, role: item.danger ? .destructive : nil) { on.run(item, e) }
-        }
-        if !on.extra.isEmpty && !acts.isEmpty {
-            Divider()
-            ForEach(on.extra) { item in Button(item.title) { on.run(item, e) } }
-        }
+    private func face(_ icon: String) -> some View { PhIcon(icon, size: 17, tint: Ui.textMuted).frame(width: 28, height: 28) }
+    private func tool(_ icon: String, _ name: String, _ go: @escaping () -> Void) -> some View {
+        Button(action: go) { face(icon) }.buttonStyle(RoundPress(shape: Self.inner)).help(name).accessibilityLabel(name)
     }
 }
 

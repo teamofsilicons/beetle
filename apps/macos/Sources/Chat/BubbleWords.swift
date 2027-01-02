@@ -327,8 +327,8 @@ final class BubbleText: NSTextView {
         if e.modifierFlags.contains(.shift) { super.keyDown(with: e) } else { nextResponder?.keyDown(with: e) }
     }
 
-    /// On what is selected, the system's menu for text. Anywhere else, the message's own.
-    private func onPicked(_ e: NSEvent) -> Bool {
+    /// A click on what is selected: then the message's menu has what can be done with that too (ChatMenus.swift).
+    func onPicked(_ e: NSEvent) -> Bool {
         let r = selectedRange()
         guard r.length > 0, let layout = layoutManager, let box = textContainer else { return false }
         let at = convert(e.locationInWindow, from: nil)

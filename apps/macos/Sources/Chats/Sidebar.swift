@@ -174,7 +174,7 @@ struct Sidebar: View {
     private func rows(_ items: [RailItem]) -> some View {
         ForEach(items) { item in
             SidebarRow(item: item)
-                .contextMenu { ChatMenu(item: item) }
+                .beetleMenu { ChatMenu.of(item) }
                 .opacity(dragging == item.key ? 0.4 : 1)
                 .onDrag {
                     dragging = item.key
@@ -296,21 +296,18 @@ struct Count: View {
 }
 
 /// What can be done with a chat from the list.
-struct ChatMenu: View {
-    var item: RailItem
-    private var repo: Repo { Beetle.repo }
-
-    var body: some View {
-        if item.unread > 0 { Button("Mark as Read") { markRead(item) } }
-        Button(item.pin == nil ? "Pin" : "Unpin") { repo.pin(item, item.pin == nil) }
-        if !item.unfinished { Button(item.muted ? "Unmute" : "Mute") { repo.mute(item.key, !item.muted) } }
+@MainActor
+enum ChatMenu {
+    static func of(_ item: RailItem) -> BeetleMenu {
+        let repo = Beetle.repo
+        var first: [BeetleMenu.Line] = [], silicon: [BeetleMenu.Line] = []
+        if item.unread > 0 { first.append(.init("Mark as read", Ph.checkCircle) { markRead(item) }) }
+        first.append(.init(item.pin == nil ? "Pin" : "Unpin", item.pin == nil ? Ph.pushPin : Ph.pushPinSlash) { repo.pin(item, item.pin == nil) })
+        if !item.unfinished { first.append(.init(item.muted ? "Unmute" : "Mute", item.muted ? Ph.bell : Ph.bellSlash) { repo.mute(item.key, !item.muted) }) }
         if let h = item.handle, !item.unfinished {
-            Divider()
-            Button("Silicon Settings") { Beetle.nav.go(.silicon(h, .general)) }
-            Button("Logs") { Beetle.nav.go(.silicon(h, .logs)) }
+            silicon = [.init("Silicon settings", Ph.gearSix) { Beetle.nav.go(.silicon(h, .general)) }, .init("Logs", Ph.article) { Beetle.nav.go(.silicon(h, .logs)) }]
         }
-        Divider()
-        Button("Hide from Beetle") { repo.setHidden(item, true) }
+        return BeetleMenu(groups: [first, silicon, [.init("Hide from Beetle", Ph.eyeSlash) { repo.setHidden(item, true) }]])
     }
 }
 

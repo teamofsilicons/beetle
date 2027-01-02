@@ -203,14 +203,13 @@ public sealed class SideBar : Grid
         static System.Windows.Documents.Inline Added(TextBlock t) { var r = new System.Windows.Documents.Run(""); t.Inlines.Add(r); return r; }
     }
 
-    private ContextMenu MenuOf(RailItem i) => Menu(
+    private ContextMenu MenuOf(RailItem i) => new BeetleMenu().Group([
         Item("Open in its own window", "arrow-square-out", () => ChatWindow.Open(i.Key)),
-        Item(i.Pin is null ? "Pin to the top" : "Unpin", "push-pin", () => _ = Here.Repo.Pin(i, i.Pin is null)),
-        Item(i.Muted ? "Unmute" : "Mute", i.Muted ? "bell" : "bell-slash", () => _ = Here.Repo.Mute(i, !i.Muted)),
-        Item("Hide", "eye-slash", () => { _ = Here.Repo.Hide(i, true); Say.Line($"{i.Name} is hidden.", "Undo", () => _ = Here.Repo.Hide(i, false)); }),
-        new Separator(),
-        i is { IsSilicon: true, Role: "custodian", Handle: { } h } ? Item("Settings", "gear-six", () => _shell.Go("silicon/" + h)) : null,
-        i.IsSilicon ? null : Item("Remove", "trash", () => Here.Do(async () => { if (await _shell.Confirm($"Remove {i.Name}?", i.IsGroup ? "You leave its messages behind in your list. You stay in the group." : "The chat leaves your list. It comes back when one of you writes.", "Remove", true) && await Here.Repo.Remove(i.Key)) _shell.LeaveChat(i.Key); }), true));
+        Item(i.Pin is null ? "Pin to the top" : "Unpin", i.Pin is null ? "push-pin" : "push-pin-slash", () => _ = Here.Repo.Pin(i, i.Pin is null)),
+        Item(i.Muted ? "Unmute" : "Mute", i.Muted ? "bell" : "bell-slash", () => _ = Here.Repo.Mute(i, !i.Muted))])
+        .Group([i is { IsSilicon: true, Role: "custodian", Handle: { } h } ? Item("Settings", "gear-six", () => _shell.Go("silicon/" + h)) : null])
+        .Group([Item("Hide", "eye-slash", () => { _ = Here.Repo.Hide(i, true); Say.Line($"{i.Name} is hidden.", "Undo", () => _ = Here.Repo.Hide(i, false)); }),
+        i.IsSilicon ? null : Item("Remove", "trash", () => Here.Do(async () => { if (await _shell.Confirm($"Remove {i.Name}?", i.IsGroup ? "You leave its messages behind in your list. You stay in the group." : "The chat leaves your list. It comes back when one of you writes.", "Remove", true) && await Here.Repo.Remove(i.Key)) _shell.LeaveChat(i.Key); }), true)]);
 
     /// <summary>Pinned chats are put in order by dragging one onto another; files dropped on a chat go to it.</summary>
     private void Drag(Press row, RailItem i)

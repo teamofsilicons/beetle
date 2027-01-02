@@ -41,6 +41,7 @@ other people need Silicon Ring; `tools/dev/fakering.mjs` in the repository stand
 | [`../apple/Shared`](../apple) | What the iPhone and iPad app has too: the sign-in, the API, the models, drafts, the look, chats and their messages, calls, a silicon's pages |
 | `Sources/Core` | What the Mac does its own way of that, and what only it has: who is at the Mac, how a call's pictures are laid out |
 | `Sources/Look` | The Mac's sizes of words, pictures that move |
+| `Sources/Menu` | Beetle's own menu, with a row of reactions, icons and groups: a right click (`.beetleMenu { }`), a button (`BeetleMenuButton`), or `BeetleMenu(…).open(…)` |
 | `Sources/App` | Windows, the menu bar's menus, navigation, notifications, updates, Shortcuts, Services |
 | `Sources/Chats`, `Chat`, `Open`, `Calls` | The list, a chat's page and its message box, the windows for files and links, the call's windows |
 | `Sources/Home`, `Silicon` | AI accounts and the model board; the frame around a silicon's pages |

@@ -226,6 +226,7 @@ targets:
       - path: Tests
       - path: Sources/Core
       - path: Sources/Look
+      - path: Sources/Menu
       - path: Sources/Computer/Kit
       - path: ../apple/Shared/Core
         group: Apple

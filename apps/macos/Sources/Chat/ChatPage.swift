@@ -254,18 +254,6 @@ final class Spoken {
     }
 }
 
-/// A message's own menu, made when it is asked for.
-@MainActor
-enum ChatMenus {
-    static func of(_ r: ChatMessageRow, _ on: ChatHandlers) -> NSMenu? {
-        guard ChatActs.reactable(r.e) || !r.acts.isEmpty || !on.extra.isEmpty else { return nil }
-        if #available(macOS 14.4, *) { return NSHostingMenu(rootView: ChatMessageMenu(e: r.e, acts: r.acts, on: on)) }
-        let menu = NSMenu()
-        for i in ChatActs.items(for: r.e, acts: r.acts, extra: on.extra) { menu.addItem(MenuAction(title: i.title) { on.run(i, r.e) }) }
-        return menu
-    }
-}
-
 /// What the picker at the composer is open at.
 struct ChatPop: Hashable {
     var kind: ChatKind
@@ -590,7 +578,7 @@ private struct ChatMessages: View, Equatable {
         // A bubble keeps its width while there is room for it, so its lines stay as they are when a panel opens beside the thread.
         let most = max(180, min(560, column - 40 - 24))
         ThreadView(keep: { page.thread = $0 }, looks: looks(items, most), dress: ThreadDress(column: column, theme: m.standard.theme, spoken: Spoken.shared.on), left: clear.leading, right: clear.trailing, place: place, jump: page.jump,
-                   eased: !m.writing, view: { draw($0) }, menu: { r in page.sel.isEmpty ? ChatMenus.of(r, page.on) : nil })
+                   eased: !m.writing, view: { draw($0) }, menu: { r, words in page.sel.isEmpty ? ChatMenus.of(r.e, r.acts, page.on, words: words) : nil })
             // As wide as the window whatever lies over its sides; its rows go to their place by themselves (ThreadPage.ease).
             .transaction { $0.animation = nil }
             .frame(maxWidth: .infinity, maxHeight: .infinity)

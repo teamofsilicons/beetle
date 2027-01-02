@@ -848,7 +848,7 @@
       const mine = row.classList.contains('user');
       messageMenu(row, mine ? r.right : r.left, r.bottom + 6, mine, ev.currentTarget);
     } }, ic('dots-three'));
-    refs.acts = el('div', { class: 'bt-acts', role: 'toolbar', 'aria-label': 'Message', hidden: true }, refs.actReply, refs.actReact, refs.actMore);
+    refs.acts = el('div', { class: 'bt-acts', role: 'toolbar', 'aria-label': 'Message', hidden: true }, refs.actReact, refs.actReply, refs.actMore);
     refs.messages = el('div', { class: 'bt-messages', 'data-part': 'messages' }, refs.thread, refs.acts);
     refs.newPill = el('button', { class: 'bt-new', type: 'button', hidden: true, onclick: () => toBottom(true) }, ic('arrow-down'), el('span', {}, 'New message'));
     refs.jump = el('button', { class: 'bt-jump', type: 'button', hidden: true, title: 'Latest messages', 'aria-label': 'Go to the latest messages', onclick: () => toBottom(true) }, ic('arrow-down'));
@@ -1125,10 +1125,14 @@
     menu?.remove();
     menu = null;
     document.removeEventListener('pointerdown', outside, true);
+    document.removeEventListener('wheel', rolled, true);
     opener?.setAttribute('aria-expanded', 'false');
     opener = null;
     unpinActs();
   }
+  // What the menu is about goes away under it when the thread is scrolled: so does the menu. (Not when the thread moves
+  // by itself, and not for what opened from the menu.)
+  function rolled(e) { if (menu && !e.target.closest?.('.bt-menu, .bt-pop, .bt-picker')) closeMenu(); }
   function outside(e) {
     if (!menu || sub?.node.contains(e.target)) return;
     if (menu.contains(e.target)) {
@@ -1215,19 +1219,47 @@
     const left = alignRight ? x - w : x;
     menu.style.left = `${Math.max(8, Math.min(left, innerWidth - w - 8))}px`;
     menu.style.top = `${Math.max(8, y + h > innerHeight - 8 ? y - h : y)}px`;
+    // The reactions are one row, across; every line is a row of its own. It goes round at the ends, and letters go to the
+    // line that begins with them, the same letter again to the next one.
+    let face = 0;
+    let typed = '';
+    let typedAt = 0;
     menu.addEventListener('keydown', (e) => {
       if (e.key === 'ArrowRight' && document.activeElement?.getAttribute('aria-haspopup') === 'true' && menu.contains(document.activeElement)) { e.preventDefault(); document.activeElement.click(); return; }
-      const items = [...menu.querySelectorAll('button:not([disabled])')];
-      const at = items.indexOf(document.activeElement);
-      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); items[(at + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]?.focus(); }
-      else if (e.key === 'Tab') closeMenu();
+      if (e.key === 'Tab') { closeMenu(); return; }
+      if (e.metaKey || e.ctrlKey || e.altKey || e.target.closest('input, textarea')) return;
+      const faces = [...menu.querySelectorAll('.bt-react-row button')];
+      const lines = [...menu.querySelectorAll('button:not([disabled])')].filter((b) => !faces.includes(b));
+      const f = faces.indexOf(document.activeElement);
+      const at = lines.indexOf(document.activeElement);
+      if (f >= 0) face = f;
+      let next = null;
+      if (e.key === 'ArrowDown') next = f >= 0 ? lines[0] : lines[at + 1] || faces[face] || lines[0];
+      else if (e.key === 'ArrowUp') next = f >= 0 || at < 0 ? lines.at(-1) : lines[at - 1] || faces[face] || lines.at(-1);
+      else if (f >= 0 && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) next = faces[(f + (e.key === 'ArrowRight' ? 1 : -1) + faces.length) % faces.length];
+      else if (e.key === 'Home') next = faces[0] || lines[0];
+      else if (e.key === 'End') next = lines.at(-1) || faces.at(-1);
+      else if (e.key.length === 1 && (e.key !== ' ' || (typed && e.timeStamp - typedAt < 1000))) {
+        const letter = e.key.toLowerCase();
+        typed = e.timeStamp - typedAt < 1000 ? typed + letter : letter;
+        typedAt = e.timeStamp;
+        const begins = (b) => b.textContent.trim().toLowerCase().startsWith(typed);
+        if (!lines.some(begins)) typed = letter;
+        const from = Math.max(0, typed.length === 1 ? at + 1 : at);
+        next = [...lines.slice(from), ...lines.slice(0, from)].find(begins);
+      } else return;
+      if (next || e.key === ' ') e.preventDefault();
+      next?.focus();
     });
     document.addEventListener('pointerdown', outside, true);
+    document.addEventListener('wheel', rolled, { capture: true, passive: true });
   }
   // Rows of a menu: [icon, words, run(row), 'danger' or '', 'sub' (opens beside it) or 'stay', a note at its end].
   // What opens beside the menu ('sub'), or on Beetle's own page ('stay': a dialog), leaves the menu
   // on screen with this row chosen, so the way there stays in sight. Anything else closes it first.
-  const menuRows = (items) => items.filter((it, i, all) => it && !(it === 'sep' && (!i || i === all.length - 1 || all[i - 1] === 'sep'))).map((it) => (it === 'sep' ? el('hr', { role: 'separator' }) : el('button', { type: 'button', role: 'menuitem', class: it[3] || null, 'aria-haspopup': it[4] === 'sub' ? 'true' : null, onclick: (ev) => {
+  // Long words (a file's name) keep their beginning and their end.
+  const short = (words, most = 38) => (words.length > most ? `${words.slice(0, Math.ceil(most / 2)).trimEnd()}…${words.slice(1 - Math.floor(most / 2)).trimStart()}` : words);
+  const menuRows = (items) => items.filter((it, i, all) => it && !(it === 'sep' && (!i || i === all.length - 1 || all[i - 1] === 'sep'))).map((it) => (it === 'sep' ? el('hr', { role: 'separator' }) : el('button', { type: 'button', role: 'menuitem', class: it[3] || null, 'aria-haspopup': it[4] === 'sub' ? 'true' : null, ...(short(it[1]) === it[1] ? {} : { title: it[1], 'aria-label': it[1] }), onclick: (ev) => {
     const from = ev.currentTarget;
     if (it[4] === 'sub') { it[2](from); return; }
     if (it[4] !== 'stay') { closeMenu(); it[2](); return; }
@@ -1236,7 +1268,7 @@
     const mine = menu;
     from.classList.add('on');
     Promise.resolve(it[2]()).finally(() => { if (menu === mine) closeMenu(); });
-  } }, ic(it[0]), el('span', {}, it[1]), it[5] ? el('small', { 'data-note': it[0] === 'brain' ? 'model' : null }, it[5]) : null, it[4] === 'sub' ? ic('caret-right') : null)));
+  } }, ic(it[0]), el('span', {}, short(it[1])), it[5] ? el('small', { 'data-note': it[0] === 'brain' ? 'model' : null }, it[5]) : null, it[4] === 'sub' ? ic('caret-right') : null)));
   const say = (e) => toast(e.message);
   const lookIn = (what) => ask('lookIn', what).catch(say);
   // The chat's own menu: finding things in it first, then how it works, then the chat itself.
@@ -1313,7 +1345,8 @@
   }
   // What can be done with a message: the pill beside it offers the first two and "More", which
   // opens this, as do a right-click and a long press. What Silicon DM does (forward, edit, delete)
-  // is only offered for a message it holds.
+  // is only offered for a message it holds. In groups, the same in the apps (ChatActs.groups on the Mac, Acts.Groups on
+  // Windows): what is done with the message; what else there is; what is known of it; and deleting, by itself.
   const held = (e) => !!e && !!e.code && !e.pending && features.dm !== false && !isLocal(e);
   const selectable = (e) => !!e && bubbly(e) && !e.pending;
   function messageItems(e, x, y) {
@@ -1322,12 +1355,20 @@
     if (copyable(e)) items.push(['copy', 'Copy', () => copy(copyable(e))]);
     if (held(e) && features.forward && bubbly(e)) items.push(['arrow-bend-up-right', 'Forward', () => forward([e.id]), '', 'stay']);
     if (held(e) && e.role === 'user' && e.text && refs.replybar) items.push(['pencil-simple', 'Edit', () => startEdit(e)]);
-    if (held(e) && features.pins && bubbly(e)) items.push(e.pinned ? ['push-pin-slash', 'Unpin', () => setPin(e, false)] : ['push-pin', 'Pin for everyone', () => setPin(e, true)]);
+    if (held(e) && features.pins && bubbly(e)) items.push(e.pinned ? ['push-pin-slash', 'Unpin', () => setPin(e, false)] : ['push-pin', 'Pin', () => setPin(e, true)]);
+    if (e.pending === 'failed') items.push(['arrow-clockwise', 'Send again', () => retry(e.id)], 'sep', ['trash', 'Delete', () => discard(e.id), 'danger']);
+    items.push('sep');
     if (selectable(e)) items.push(['check-circle', 'Select', () => togglePick(e.id)]);
-    if (std && replyable(e) && !e.pending) items.push(...std.forMessage(e.id, stdAct));
-    if (e.pending === 'failed') items.push(['arrow-clockwise', 'Send again', () => retry(e.id)], ['trash', 'Delete', () => discard(e.id), 'danger']);
+    const file = e.pending ? null : e.attachments?.find((a) => downloads(a) && (['file', 'image', 'video'].includes(a.kind) || (a.kind === 'audio' && !a.voice)));
+    if (file) items.push(['download-simple', `Save ${file.name || 'file'}`, () => save(file)]);
     if (e.reactions?.length) items.push(['smiley', 'Reactions', (from) => reactionsCard(e, x, y, from), '', 'sub']);
-    if (bubbly(e) && !e.pending) items.push('sep', ['info', 'Info', (from) => infoCard(e, x, y, from), '', 'sub']);
+    if (std && replyable(e) && !e.pending) items.push(...std.forMessage(e.id, stdAct));
+    if (bubbly(e) && !e.pending) {
+      items.push('sep', ['info', 'Info', (from) => infoCard(e, x, y, from), '', 'sub']);
+      if (e.edited && held(e)) items.push(['clock-counter-clockwise', 'Earlier versions', (from) => editsCard(e, from, true), '', 'sub']);
+      // All that is kept about it, as it is kept: for the few who want it.
+      items.push(['code', 'Inspect', () => ask('inspect', e.id, e).catch(say)]);
+    }
     if (held(e) && e.deletable) items.push('sep', ['trash', 'Delete', () => removeMessages([e.id]), 'danger', 'stay']);
     return items;
   }
@@ -1503,8 +1544,6 @@
       add('Read', exact(e.read_at) || (e.status === 'read' ? 'Yes' : 'Not yet'));
     }
     if (e.edited) add('Edited', exact(e.edited_at) || 'Yes');
-    // All that is kept about it, as it is kept: a step further, for the few who want it.
-    rows.push(el('button', { type: 'button', class: 'bt-info-all', onclick: () => { closeMenu(); ask('inspect', e.id, e).catch((err) => toast(err.message)); } }, 'Inspect'));
     const card = el('div', { class: 'bt-menu bt-info', role: 'dialog', 'aria-label': 'Message info', tabindex: '-1' }, rows);
     if (from) { if (openSub(from, card)) card.focus({ preventScroll: true }); return; }
     openMenu(card, x, y);
@@ -1512,7 +1551,8 @@
   }
 
   // What an edited message said before, newest first: each with when it began to say so.
-  async function editsCard(e, anchor) {
+  // Beside the row of the menu it came from (`beside`), or under "Edited".
+  async function editsCard(e, anchor, beside = false) {
     const r = anchor.getBoundingClientRect();
     let versions;
     try { versions = await ask('edits', e.id); } catch (err) { toast(err.message); return; }
@@ -1520,7 +1560,9 @@
     const rows = versions.map((v, i) => el('div', { class: 'bt-edit-row' },
       el('small', {}, [i === versions.length - 1 ? 'Now' : i ? 'Then' : 'First', exact(v.at)].filter(Boolean).join(' · ')),
       el('div', { class: 'bt-edit-text' }, v.text || (v.attachments ? 'No words' : '')))).reverse();
-    openMenu(el('div', { class: 'bt-menu bt-info bt-edits', role: 'dialog', 'aria-label': 'Edits', tabindex: '-1' }, rows), e.role === 'user' ? r.right : r.left, r.bottom + 6, e.role === 'user');
+    const card = el('div', { class: 'bt-menu bt-info bt-edits', role: 'dialog', 'aria-label': 'Edits', tabindex: '-1' }, rows);
+    if (beside) { if (anchor.isConnected && openSub(anchor, card)) card.focus({ preventScroll: true }); return; }
+    openMenu(card, e.role === 'user' ? r.right : r.left, r.bottom + 6, e.role === 'user');
     menu.focus({ preventScroll: true });
   }
 

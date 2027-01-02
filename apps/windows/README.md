@@ -10,7 +10,7 @@ native bar.
 | --- | --- |
 | `Beetle.Core` | Everything that is not Windows: Beetle's API, models, live events, drafts and the outbox, calls, the rules for jobs and permissions, terminal screens, and what a silicon's `standard` interface (`docs/standard-interface.md`) and widgets say. Plain `net8.0`. |
 | `Beetle.Core.Tests` | Its tests. They run on any computer. |
-| `Beetle.App` | The app (`Beetle.exe`). `Ui` has the look, `Talk` the chats, `Views` the pages, `Sys` what is asked of Windows. |
+| `Beetle.App` | The app (`Beetle.exe`). `Ui` has the look (Beetle's own menu is `BeetleMenu.cs`), `Talk` the chats, `Views` the pages, `Sys` what is asked of Windows. |
 | `Beetle.App.Tests` | What only Windows can prove: the limits a silicon's programs run in, terminals, other apps' windows, a silicon's panels as they are drawn, documents in their window, and video calls in theirs. |
 | `packaging` | The setup and its checksums (`pack.ps1`), and the proof on a build machine (`prove.ps1`; `update.ps1` for the setup, an update and taking Beetle off). |
 

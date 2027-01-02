@@ -41,6 +41,18 @@ public static class Acts
         return o;
     }
 
+    /// <summary>
+    /// The same in four groups, as the menu has them: what is done with the message; what else there is (and what a silicon added
+    /// goes there); what is known of it; and deleting, by itself. (The Mac: ChatActs.groups. The web: messageItems in tab.js.)
+    /// </summary>
+    public static List<Act>[] Groups(IEnumerable<Act> all)
+    {
+        var o = new List<Act>[] { [], [], [], [] };
+        foreach (var a in all)
+            o[a switch { Act.Reply or Act.Copy or Act.Forward or Act.Edit or Act.Pin or Act.Unpin => 0, Act.Info or Act.Edits or Act.Inspect => 2, Act.Delete => 3, _ => 1 }].Add(a);
+        return o;
+    }
+
     /// <summary>The file of a message that "Save" saves.</summary>
     public static Attachment? Saved(Entry e) => e.Attachments.FirstOrDefault(a => a.Kind is "file" or "image" or "video" || a is { Kind: "audio", Voice: false });
 

@@ -23,6 +23,7 @@ public sealed class Bubble : Grid
     private readonly IThread _t;
     private readonly Entry _e;
     private readonly Flex _acts;
+    private readonly Border _bar;
     private readonly Border _flash;
 
     public static CornerRadius Corners(bool mine, bool first) => mine ? new(18, first ? 18 : 5, 5, 18) : new(first ? 18 : 5, 18, 18, 5);
@@ -50,8 +51,10 @@ public sealed class Bubble : Grid
         if (e.Failed && e.ErrorText is { } bad) Put(Row(5, Icon("warning", 13, Skin.Soft), Small(bad).AtMost(wide - 24)));
 
         // Beside the bubble while the pointer is on it: react, answer, and the rest.
-        _acts = Row(1).With(x => { x.Opacity = 0; x.VerticalAlignment = VerticalAlignment.Center; x.Margin = new(6, 0, 6, 0); });
-        var line = mine ? Row(0, _acts, body) : Row(0, body, _acts);
+        // As much room on every side of its buttons, and corners that lie inside each other: theirs are 9. (It is taller than a line of words, and makes none taller.)
+        _acts = Row(2);
+        _bar = Round(_acts, Skin.White, 13, new(3), Skin.Line).With(x => { x.Opacity = 0; x.VerticalAlignment = VerticalAlignment.Center; x.Margin = new(6, -4, 6, -4); });
+        var line = mine ? Row(0, _bar, body) : Row(0, body, _bar);
         line.HorizontalAlignment = body.HorizontalAlignment;
         var all = Col(0);
         if (group && !mine && first) all.Children.Add(Tiny(sender?.Label ?? "Someone").Pad(avatar ? 46 : 12, 0, 0, 2).Left());
@@ -80,10 +83,11 @@ public sealed class Bubble : Grid
             return;
         }
         Children.Add(all);
-        MouseEnter += (_, _) => { Fill(); _acts.Opacity = 1; };
-        MouseLeave += (_, _) => { if (!_open) _acts.Opacity = 0; };
+        MouseEnter += (_, _) => { Fill(); _bar.Opacity = 1; };
+        MouseLeave += (_, _) => { if (!_open) _bar.Opacity = 0; };
         PreviewMouseRightButtonUp += (_, k) => { k.Handled = true; Menu(null, k.OriginalSource); };
-        ContextMenuOpening += (_, k) => { k.Handled = true; Menu(null, k.OriginalSource); };
+        // (Asked for with the keyboard, it has no place of its own.)
+        ContextMenuOpening += (_, k) => { k.Handled = true; Menu(k.CursorLeft < 0 ? body : null, k.OriginalSource); };
     }
 
     private bool _open;
@@ -95,9 +99,7 @@ public sealed class Bubble : Grid
         more = IconBtn("dots-three", "More", () => Menu(more), 28, Skin.Soft);
         Press face = null!;
         face = IconBtn("smiley", "React", () => { _open = true; Faces(face); }, 28, Skin.Soft);
-        var list = new List<UIElement?> { Acts.Reactable(_e) ? face : null, IconBtn("arrow-bend-up-left", "Reply", () => _t.Do(Act.Reply, _e), 28, Skin.Soft), more };
-        if (_e.Mine) list.Reverse();
-        Make.Fill(_acts, list);
+        Make.Fill(_acts, [Acts.Reactable(_e) ? face : null, IconBtn("arrow-bend-up-left", "Reply", () => _t.Do(Act.Reply, _e), 28, Skin.Soft), more]);
     }
 
     /// <summary>The quick reactions, and a way to all of them.</summary>
@@ -105,7 +107,7 @@ public sealed class Bubble : Grid
     {
         var p = new System.Windows.Controls.Primitives.Popup { PlacementTarget = by, Placement = System.Windows.Controls.Primitives.PlacementMode.Top, StaysOpen = false, AllowsTransparency = true, VerticalOffset = -4 };
         p.Child = Round(FaceRow(() => p.IsOpen = false), Skin.White, 20, new(5), Skin.Line);
-        p.Closed += (_, _) => { _open = false; if (!IsMouseOver) _acts.Opacity = 0; };
+        p.Closed += (_, _) => { _open = false; if (!IsMouseOver) _bar.Opacity = 0; };
         p.IsOpen = true;
     }
 
@@ -125,21 +127,28 @@ public sealed class Bubble : Grid
 
     private void Menu(UIElement? by, object? under = null)
     {
-        var m = Make.Menu();
-        if (Acts.Reactable(_e)) { m.Items.Add(new MenuItem { Header = FaceRow(() => m.IsOpen = false), StaysOpenOnClick = true, Focusable = false }); m.Items.Add(new Separator()); }
+        var m = new BeetleMenu();
+        if (Acts.Reactable(_e))
+        {
+            foreach (var x in Acts.Quick)
+            {
+                var given = _e.Reactions.Any(r => r.Mine && Acts.Same(r.Emoji, x));
+                m.Face(Ui.Emoji.Show(x, 23), (given ? "Take back " : "React with ") + x, () => _t.React(_e, Acts.Tapped(x, _e)), given);
+            }
+            m.Face(Icon("plus", 17, Skin.Soft), "More reactions", () => _t.PickEmoji(_e, this));
+        }
+        MenuItem Line(Act a) { var (words, icon) = a == Act.Save ? ("Save " + (Acts.Saved(_e)?.Name.OrNull() ?? "file"), "download-simple") : Words(a); return Item(words, icon, () => _t.Do(a, _e), a == Act.Delete); }
+        var acts = Acts.Groups(Acts.For(_e, Here.Repo.Features));
         // Words selected with the pointer are copied alone.
         var chosen = Find(this)?.Chosen ?? "";
-        if (chosen.Length > 0) m.Items.Add(Item("Copy selection", "copy", () => Pasteboard.Put(chosen)));
-        foreach (var way in ChatFiles.Ways(under, _e.Attachments.Count == 1 && _e.Attachments[0].Kind is "file" or "link" ? _e.Attachments[0] : null)) m.Items.Add(way);
-        foreach (var a in Acts.For(_e, Here.Repo.Features))
-        {
-            var (words, icon) = Words(a);
-            if (a == Act.Delete) m.Items.Add(new Separator());
-            m.Items.Add(Item(words, icon, () => _t.Do(a, _e), a == Act.Delete));
-        }
-        foreach (var a in _t.Chat.Interface.Now.At("message")) m.Items.Add(Item(a.Label, Skin.HasIcon(a.Icon) ? a.Icon : "squares-four", () => _t.Run(a, _e)));
+        m.Group([chosen.Length > 0 ? Item("Copy selection", "copy", () => Pasteboard.Put(chosen)) : null])
+            .Group(acts[0].Select(Line))
+            .Group([.. acts[1].Select(Line), .. ChatFiles.Ways(under, _e.Attachments.Count == 1 && _e.Attachments[0].Kind is "file" or "link" ? _e.Attachments[0] : null),
+                .. _t.Chat.Interface.Now.At("message").Select(a => Item(a.Label, Skin.HasIcon(a.Icon) ? a.Icon : "squares-four", () => _t.Run(a, _e)))])
+            .Group(acts[2].Select(Line)).Group(acts[3].Select(Line));
+        if (m.Items.Count == 0) return;
         _open = true;
-        m.Closed += (_, _) => { _open = false; if (!IsMouseOver) _acts.Opacity = 0; };
+        m.Closed += (_, _) => { _open = false; if (!IsMouseOver) _bar.Opacity = 0; };
         if (by is null) m.IsOpen = true; else m.Open(by);
     }
 
@@ -152,7 +161,7 @@ public sealed class Bubble : Grid
     public static (string, string) Words(Act a) => a switch
     {
         Act.Reply => ("Reply", "arrow-bend-up-left"), Act.Copy => ("Copy", "copy"), Act.Forward => ("Forward", "arrow-bend-up-right"), Act.Edit => ("Edit", "pencil-simple"), Act.Pin => ("Pin", "push-pin"), Act.Unpin => ("Unpin", "push-pin-slash"),
-        Act.Select => ("Select", "check-circle"), Act.Save => ("Save file", "download-simple"), Act.Reactions => ("Who reacted", "smiley"), Act.Info => ("Info", "info"), Act.Edits => ("Earlier versions", "clock-counter-clockwise"),
+        Act.Select => ("Select", "check-circle"), Act.Save => ("Save file", "download-simple"), Act.Reactions => ("Reactions", "smiley"), Act.Info => ("Info", "info"), Act.Edits => ("Earlier versions", "clock-counter-clockwise"),
         Act.Inspect => ("Inspect", "code"), _ => ("Delete", "trash"),
     };
 

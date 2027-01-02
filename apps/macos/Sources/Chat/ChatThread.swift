@@ -127,7 +127,7 @@ final class ThreadPage: NSView {
 
     var place: ThreadPlace?
     var view: (ThreadLook) -> AnyView = { _ in AnyView(EmptyView()) }
-    var menuOf: (ChatMessageRow) -> NSMenu? = { _ in nil }
+    var menuOf: (ChatMessageRow, [BeetleMenu.Line]) -> BeetleMenu? = { _, _ in nil }
 
     private static let over: CGFloat = 10, under: CGFloat = 6
 
@@ -559,8 +559,8 @@ final class ThreadPage: NSView {
     }
 
     private func hover(_ l: ThreadLine?) {
-        // (While its reactions are open a message keeps them.)
-        if picking { return }
+        // (While its reactions or its menu are open a message keeps them.)
+        if picking || BeetleMenu.isOpen { return }
         let id = l?.look.message == nil ? nil : l?.id
         guard id != over else { return }
         let old = over.flatMap { byId[$0] }
@@ -574,7 +574,7 @@ final class ThreadPage: NSView {
     private var picking = false { didSet { if !picking, oldValue { look() } } }
 
     private func offer(_ r: ChatMessageRow) {
-        let all = AnyView(ChatTools(e: r.e, acts: r.acts, wide: r.wide, on: r.on, picking: Binding(get: { [weak self] in self?.picking ?? false }, set: { [weak self] in self?.picking = $0; self?.offerAgain() }))
+        let all = AnyView(ChatTools(e: r.e, acts: r.acts, on: r.on, picking: Binding(get: { [weak self] in self?.picking ?? false }, set: { [weak self] in self?.picking = $0; self?.offerAgain() }))
             .fixedSize().id(r.e.id).environment(\.chatTheme, dress.theme).tint(dress.theme.tint))
         if let tools { tools.rootView = all } else {
             let h = NSHostingView(rootView: all)
@@ -597,7 +597,26 @@ final class ThreadPage: NSView {
         tools.isHidden = false
     }
 
-    override func menu(for e: NSEvent) -> NSMenu? { line(at: e.locationInWindow)?.look.message.flatMap(menuOf) }
+    // ---------- a right click ----------
+
+    /// Anywhere on a message it asks for that message's menu, whatever lies there.
+    override func hitTest(_ p: NSPoint) -> NSView? {
+        let v = super.hitTest(p)
+        guard v != nil, let e = NSApp.currentEvent, e.asksMenu, e.window === window, line(at: e.locationInWindow)?.look.message != nil else { return v }
+        return self
+    }
+    /// (With Control held too, as a right click: at once, though the window isn't in front.)
+    override func acceptsFirstMouse(for e: NSEvent?) -> Bool { e?.asksMenu == true }
+    override func rightMouseDown(with e: NSEvent) { if !offers(e) { super.rightMouseDown(with: e) } }
+    override func mouseDown(with e: NSEvent) { if !e.asksMenu || !offers(e) { super.mouseDown(with: e) } }
+
+    private func offers(_ e: NSEvent) -> Bool {
+        guard let window, let up = superview, let r = line(at: e.locationInWindow)?.look.message else { return false }
+        let words = (super.hitTest(up.convert(e.locationInWindow, from: nil)) as? BubbleText)?.pickedLines(e) ?? []
+        guard let menu = menuOf(r, words) else { return false }
+        menu.open(.pointer, over: window) { [weak self] in self?.look() }
+        return true
+    }
 
     // ---------- the window ----------
 
@@ -654,7 +673,7 @@ struct ThreadView: NSViewRepresentable {
     /// Changes that are shown moving into place. Not while an answer is being written out.
     var eased: Bool
     var view: (ThreadLook) -> AnyView
-    var menu: (ChatMessageRow) -> NSMenu?
+    var menu: (ChatMessageRow, [BeetleMenu.Line]) -> BeetleMenu?
 
     /// One for each time the page says what is in it. (The system comes by with the same again at every step of a scroll.)
     private let turn = Turn()

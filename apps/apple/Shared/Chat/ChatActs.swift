@@ -118,6 +118,21 @@ enum ChatActs {
         return out
     }
 
+    /// The same in groups, as a menu on a desktop has them: what is done with the message; what else there is, with what a
+    /// silicon added; what is known of it; and deleting, by itself. (web/tab/tab.js messageItems, Talk/Bubble.cs on Windows)
+    static func groups(_ items: [ChatActItem]) -> [[ChatActItem]] {
+        var out: [[ChatActItem]] = [[], [], [], []]
+        for i in items {
+            switch i.act {
+            case .reply, .copy, .forward, .edit, .pin, .unpin: out[0].append(i)
+            case .info, .edits, .inspect: out[2].append(i)
+            case .delete: out[3].append(i)
+            default: out[1].append(i)
+            }
+        }
+        return out.filter { !$0.isEmpty }
+    }
+
     static func acts(for e: Entry, dm: Bool, pins: Bool = false) -> [ChatAct] {
         guard e.bubbly else { return [] }
         var out: [ChatAct] = [.reply]
