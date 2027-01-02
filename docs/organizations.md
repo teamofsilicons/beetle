@@ -485,7 +485,7 @@ A test reads the sources and fails when `spec.owner ===`, `.owner !==` or `.gues
 
 ### New files on the server
 
-`may.js` · `orgs.js` (Silicon Organizations: calls, short copy) · `org-listen.js` (its stream of changes) · `org-taken.js` (what ends with a right) · `org-settings.js` · `org-links.js` · `org-activity.js` · `org-news.js` and `org-pushes.js` (who is told) · `people.js` (uuid to file, who chose what) · `renames.js` · `device-accounts.js` · `notify.js` · `routes-orgs.js`. In the runner: `door.py`.
+`may.js` · `orgs.js` (Silicon Organizations: calls, short copy) · `org-listen.js` (its stream of changes) · `org-taken.js` (what ends with a right) · `org-settings.js` · `org-links.js` · `org-activity.js` · `org-forget.js` (nothing of somebody under 18 stays) · `org-news.js` and `org-pushes.js` (who is told) · `people.js` (uuid to file, who chose what) · `renames.js` · `device-accounts.js` · `notify.js` · `routes-orgs.js`. In the runner: `door.py`.
 
 ### Asking Silicon Organizations
 
@@ -516,12 +516,14 @@ All in files, as now.
 | `invites.json` | each link adds `ends_at, max, used, ask, off` | Missing means as today: no end, for anyone |
 | `people.json` | `{"<uuid>":{id, file?, chose:"individual"\|"organization"\|"guest"\|null, at}}` | `file` only for a work account: its files go by its uuid, so a new handle keeps them and the old handle's next holder has none of them |
 | `ended.json` | `{"<sign-in's id>":{account, why, at}}` | So a device can say why it was signed out. 30 days |
-| `org-copies.json` | The last answers of Organizations | So a restart while it doesn't answer locks nobody out |
+| `org-copies.json` | The last answers of Organizations, and `left:{"<uuid>":{id,name,at}}` for each organization | So a restart while it doesn't answer locks nobody out, and the log can name who left. Names of who left: 12 months, as the log |
 | `notify/<person>.json` | `{mute:null\|{until:ISO\|null,calls:true}, quiet:null\|{days:[1..7],from:"22:00",to:"07:00",tz,calls:false}}` | |
 | `org-activity/<org_id>/<day>.jsonl` | one line for each person, device kind, silicon and day, written again through the day: `{who,uuid,device,app,silicon,sent,got,calls,seconds,first,last}` | 90 days, then deleted |
-| `org-log/<org_id>/<month>.jsonl` | `{id,at,by:{uuid,id,name},what,about,text}` | Beetle's own changes. 12 months |
+| `org-log/<org_id>/<month>.jsonl` | `{id,at,by:{uuid,id,name},what,about,text}` | Beetle's own changes. 12 months. Whom `text` names besides `by` is in `about`: `person`, `guest` or `who`, and `name` |
 | `sessions.json` | as it is; adds `device:{kind,app}`, `blocked?` | An older Beetle reads it |
 | In memory | open streams | |
+
+**Who deletes their account** stays in an organization's log and activity for as long as those are kept: they are the organization's record. **Of somebody under 18 nothing stays** (`org-forget.js`): their activity goes, and the log goes on without them, as "Somebody made Quill." What they made stays the organization's, and the links they made end.
 
 **Coming in.** At the first start, `people.json` is written once: everybody with a sign-in, a Home, a silicon or a phone gets `chose:"individual"` for their individual account. No other file is touched. Nobody is signed out.
 
@@ -629,7 +631,7 @@ On the web the browser comes back to the page of the account that was added, `/@
     "role": "owner",                    // owner | admin | member
     "manage_admins": true,
     "teams": [{ "id": "t_1", "name": "Design", "admin": true }],
-    "state": "ok",                      // ok | old (Organizations isn't answering) | sign_in (no token for changes) | blocked
+    "state": "ok",                      // ok | old (Organizations didn't answer the last time it was asked) | sign_in (no token for changes) | blocked
     "fresh_at": "2027-01-02T10:00:00Z"
   },
   "can": { "home": true, "usage": true, "configure": true, "make": true, "ask": false, "invite": true, "members": "all",
@@ -684,7 +686,7 @@ All need a work account, else 403 `organization_only`. "Who" is the right needed
 
 | Address | Who | Request → answer |
 | --- | --- | --- |
-| `GET /api/org` | all | → `{org:{org_id,name,logo_url,made_at,version}, me, can, settings:{use,guests,rights}, counts:{members,teams,silicons,guests,waiting}, admins_manage_teams, state}`. `settings` only with the right `settings`. `counts.members` and `.guests` are null for who doesn't see all |
+| `GET /api/org` | all | → `{org:{org_id,name,logo_url,made_at,version}, me, can, settings:{use,guests,rights}, counts:{members,teams,silicons,guests,waiting}, admins_manage_teams, state, apps_url?}`. `apps_url`, for owners and admins: where Silicon Organizations sets which apps people may use. `settings` only with the right `settings`. `counts.members` and `.guests` are null for who doesn't see all |
 | `PATCH /api/org` | `settings` | `{name?, logo_id?, admins_manage_teams?, version?}` → the same. `logo_id:null` takes the photo away. The third is for owners. With a `version` that isn't the newest: 409 `changed` |
 | `PATCH /api/org/settings` | `settings` | `{use?, guests?, rights?:{home?:{teams,people},…}}` → `{settings}`. A right given replaces the one there |
 | `GET /api/org/members?q=&team=&role=` | all | → `{members:[Member], all:true\|false}`. `all:false`: the person sees only some |
@@ -692,7 +694,7 @@ All need a work account, else 403 `organization_only`. "Who" is the right needed
 | `PATCH /api/org/members/:uuid` | `members` changes | `{handle?, admin?, manage_admins?, teams?:[id], team_admin?:[id]}` → `Member` |
 | `PUT /api/org/members/:uuid/silicons/:h` · `DELETE` | manages it | Lets this person use it, or takes it back. → `{silicons}`. 409 `by_team_or_everyone` when it doesn't come from them being let in |
 | `DELETE /api/org/members/:uuid` | `members` changes | → `{ok}` |
-| `GET /api/org/members/:uuid/sign-ins` | `security`, or oneself | → `{items:[{id, device:{kind:"mac"\|"iphone"\|"ipad"\|"android"\|"windows"\|"web", app:"1.4.0"\|null, name:"Chrome on Mac"\|null}, since, last_seen, here:bool}], may_sign_out}`. `id` isn't the sign-in itself |
+| `GET /api/org/members/:uuid/sign-ins` | `security`, or oneself | → `{items:[{id, device:{kind:"mac"\|"iphone"\|"ipad"\|"android"\|"windows"\|"web", app:"1.4.0"\|null, name:"Chrome on Mac"\|null}, since, last_seen, here:bool, this:bool}], may_sign_out}`. `here`: in use now. `this`: the very one that asks. `id` isn't the sign-in itself |
 | `DELETE /api/org/members/:uuid/sign-ins/:id` · `DELETE …/sign-ins` | `security`, or oneself | → `{ok, ended:2}` |
 | `GET /api/org/sign-ins` · `DELETE /api/org/sign-ins` | `security` · owners | → `{people:[{uuid,id,name,pfp,role,may_sign_out,items:[as above]}]}` · everyone but oneself → `{ok, ended}` |
 | `GET /api/org/teams` | all | → `{teams:[{id,name,description,members:[uuid],admins:[uuid],admin_team,silicons:[handle],rights:["home"]}]}` |
@@ -709,8 +711,8 @@ All need a work account, else 403 `organization_only`. "Who" is the right needed
 | `POST /api/org/silicons/bring` | `bring` | `{uuid}` → the silicon. Gives it a new key |
 | `POST /api/org/silicon-requests` | `ask` | `{name, handle?, about}` → `{id, state:"waiting"}`. Answered in today's `/api/silicon-requests…` by owners and admins |
 | `GET /api/org/guests` · `DELETE /api/org/guests/:id?silicon=` | `settings`, or manages it | → `{guests:[{id,name,pfp,silicon:{handle,name,pfp,seed},by:{uuid,id,name},since}]}` · `{ok}` |
-| `GET /api/org/activity?from=&to=&person=&team=` | by `can.activity` | → `{from, to, people:[{uuid,id,name,pfp,last_seen,days,sent,got,calls,seconds,devices:["mac"],silicons:[{handle,name,sent,got,calls,seconds}]}], by_day:[{day,sent,calls,seconds,people}]}` |
-| `GET /api/org/log?before=&person=&team=&limit=100` · `/api/org/log.csv` | `activity` all or teams | → `{items:[{id,at,by,what,about,text,from:"beetle"\|"organizations"}], before, missing?:"organizations"}`. `before` is given back as it is; null at the end |
+| `GET /api/org/activity?from=&to=&person=&team=` | by `can.activity` | → `{from, to, people:[{uuid,id,name,pfp,last_seen,days,sent,got,calls,seconds,devices:["mac"],silicons:[{handle,name,sent,got,calls,seconds}]}], by_day:[{day,sent,calls,seconds,people}]}`. Who left keeps their name |
+| `GET /api/org/log?before=&person=&team=&limit=100` · `/api/org/log.csv` | `activity` all or teams | → `{items:[{id,at,by,what,about,text,from:"beetle"\|"organizations"}], before, missing?:"organizations"}`. `before` is given back as it is; null at the end. Go by it and not by how many lines came: what Beetle and Organizations both noted is there once, so a page can be shorter than `limit`, or empty. Who left keeps their name; one that was never known is "Somebody" |
 | `GET /api/org/owners` | owners; who was offered it | → `{owners:[Member], offers:[{id,to,by,at,mine}], votes:[{id,about,by,yes:[uuid],no:[uuid],needed,of,also_remove,ends_at,mine}]}`. `mine`: offered to me · started by me |
 | `POST /api/org/owners` | owners; `accept` and `decline`: who was offered it | `{do:"offer"\|"accept"\|"decline"\|"step_down"\|"vote"\|"yes"\|"no"\|"cancel", person?, id?, also_remove?}` → the same. `also_remove:false`: the vote takes ownership alone; otherwise they leave the organization too |
 | `POST /api/org/leave` | all | `{handle}` typed to confirm → `{ok, next}` as signing out |
@@ -775,7 +777,7 @@ The same addresses; for a work account they are the organization's Home.
 
 | Type | Fields | Meaning |
 | --- | --- | --- |
-| any of the types in section 8 | `for` | Belongs to another account of this device. A `message` also has `chat:{key,title,kind,id,uuid,seed,pfp,muted}`, as the page doesn't have that account's list: a muted chat's isn't notified of |
+| any of the types in section 8 | `for` | Belongs to another account of this device. A `message` also has `chat:{key,title,kind,id,uuid,seed,pfp,muted,says}`, as the page doesn't have that account's list: also when its chat comes into the list only with this message. `says` is the words as the list shows them (`last.text`). A muted chat's isn't notified of. One that waits in Requests has `request:true` and no `chat`: `invitations` tells of it |
 | `calls` | `for, ringing, on, offers` | Once for each other account, as the stream opens |
 | `me` | | Read `/api/me` again: role, teams, rights or the organization changed |
 | `org` | `change:"profile"\|"members"\|"teams"\|"invites"\|"silicons"\|"settings"\|"owners"` | Read that page again if it is open |

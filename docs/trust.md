@@ -20,6 +20,7 @@ Nobody who wrote this is a lawyer. What a lawyer should look at is in [its own l
 - [If data gets out](#if-data-gets-out)
 - [For the stores](#for-the-stores)
 - [For the release](#for-the-release)
+- [The day Beetle charges](#the-day-beetle-charges)
 - [Not verified](#not-verified)
 
 ## In short
@@ -152,8 +153,8 @@ Nothing of this is done by code, and nothing was sent to anybody.
 
 1. **Representatives** in the EU (GDPR article 27, DSA article 13) and the UK. Firms do it for a yearly fee. Their names go
    into `eu_representative` and `uk_representative` in `site/company.json`.
-2. **A telephone number** for `site/company.json`. Apple’s terms for apps with terms of their own ask for one, and so do India’s
-   rules for whoever offers a service. **The release stops until it is there.**
+2. **The telephone number** in `site/company.json` is answered by somebody who knows what to do with a call about a report or about data. It is on
+   the public pages since 2 January 2027.
 3. **A copyright agent**, registered at the US Copyright Office: 6 dollars, again every three years. Then `copyright_agent`.
 4. **NCMEC**: register for the CyberTipline, or find out how a company outside the US reports. The UK’s National Crime Agency
    has a portal of its own.
@@ -179,10 +180,12 @@ Nothing of this is done by code, and nothing was sent to anybody.
 - India’s rule 8(3), to keep data for a year also of somebody who left, and what of it is for us. Before 1 April 2027.
 - Whether article 50(2) of the AI Act, marking what an AI made, asks more of Beetle than of the AI companies.
 - Whether Beetle falls under the TAKE IT DOWN Act, SB 243, and which parts of the UK’s Online Safety Act.
-- Who decides about data in the other apps of Silicon (Accounts, DM, Ring, Briefcase and so on), and whether their policies
-  name the same company as ours.
+- The other services (Accounts, DM, Ring, Briefcase and so on) are run by the same company. Whether their own policies and terms say so,
+  and say the same as ours about what goes between them.
 - How a company in India reports abuse of children to NCMEC, and whether telling the police in India is enough.
 - Calls are recorded and written down. Some places want a yes of everybody on a call.
+- Somebody turns out to be under 18, and a silicon that isn’t theirs remembers what they wrote to it. That stays with whoever runs the silicon, and
+  we don’t tell them why somebody left. Whether that is enough.
 - Organizations: the agreement in which a company orders us to handle its people’s data (GDPR article 28). There is none yet.
 
 ## The clocks
@@ -587,6 +590,9 @@ Both stores ask for more than code can answer. This is what is true of Beetle to
 **Everywhere:** privacy policy `/privacy`, terms `/terms`, deleting the account `/delete-account` (and Settings → Your data), safety of
 children `/child-safety`, support and contact: `site/company.json`.
 
+**Never "free"**, in no description, answer or note to who reviews it: Beetle is a paid service that doesn’t charge yet. Nothing is sold in the
+apps today, so the questions about purchases are answered with no. What changes then: [the day Beetle charges](#the-day-beetle-charges).
+
 ### App Store: privacy
 
 Everything is **linked to the person**, nothing is used for **tracking**, and nothing for advertising. What a phone is asked for only once
@@ -644,7 +650,7 @@ In this order. What a person has to decide or sign is under [What only the compa
 
 **Before**
 
-1. `site/company.json`: the telephone number. `node server/trust-company.js --check` says what is missing, and `deploy/push.sh` stops on it.
+1. `site/company.json`: `node server/trust-company.js --check` says what is missing, and `deploy/push.sh` stops on it. Nothing is, since 2 January 2027.
 2. The first versions of the pages are named by their day, `2027-01-02`. When Beetle goes out on another day, rename the five files to it and
    change `from` in `site/company.json`: from then on they are never changed, only followed by another.
 3. **The same release** has the celebration of birthdays and its switch in Settings: the birth date step promises both.
@@ -699,8 +705,66 @@ made-up account arrives in the panel and its notice on the phone; a copy is made
 - TestFlight’s testers don’t come along. They are asked again.
 - The terms are with Silicon Research all along, and need no change.
 
+## The day Beetle charges
+
+Beetle is a paid service that doesn’t charge yet, and `/terms#price` says so. No text of ours calls it free, in the stores neither. This
+is what has to be different on the day it does. Looked up on 2 January 2027. Nothing of it is needed before.
+
+**To decide first**
+
+1. **What is sold, and to whom:** a subscription or something else, for how long, in which countries. Organizations are easier: most of
+   what follows protects consumers.
+2. **What becomes of people who don’t say yes to the price.** The terms promise that nobody pays without a yes. So nobody is moved into
+   paying: their silicons rest, nothing is deleted, and they have at least the 30 days to take a copy.
+3. **Who sells:** we do, with a payment company, or a company that sells for us and takes care of the taxes. In the EU the tax of the
+   buyer’s country is due [from the first sale](https://www.revenue.ie/en/vat/vat-ecommerce/non-union-scheme/index.aspx), without a lower limit for a seller from outside.
+4. **On the iPhone it has to be sold through Apple too.** An app may let people use what they bought on the web only if it also
+   [sells it inside the app](https://developer.apple.com/app-store/review/guidelines/) (3.1.3(b)), and outside the US it may not point to our site for paying. Free of that is only what
+   we sell directly to organizations for their people (3.1.3(c)). Our Android app comes from our own site, so Google’s rule for
+   [paying through Play](https://support.google.com/googleplay/android-developer/answer/9858738) is for the day it is on Google Play.
+
+**In the terms:** a new version, `kind: substance`, put up 30 days before
+
+| Part | What it has to say then |
+| --- | --- |
+| `#price` | The whole price with tax, for how long, when it is taken, that it renews by itself, and how to end it. That the AI company’s price comes on top. How a change of the price is told: 30 days before, and with a new yes. California wants 7 to 30 days ([17602(g)](https://california.public.law/codes/business_and_professions_code_section_17602)) |
+| New: changing one’s mind | In the EU 14 days to withdraw, without a reason. They **can’t be excluded** for a service that adapts to whoever uses it, not even with a tick: [the EU’s Court, 9 July 2026, C-234/25](https://curia.europa.eu/site/upload/docs/application/pdf/2026-07/cp260097en.pdf). Who withdraws pays for the days used. Simplest: the same for everybody, everywhere |
+| New: paying back | When, how fast, and by which way. What was bought from Apple, Apple pays back |
+| `#leaving` | Deleting the account ends the paying. Not with Apple: there [the app has to say so](https://developer.apple.com/support/offering-account-deletion-in-your-app/) and lead to where one ends it. And our 14 days to take back a deletion mustn’t be mixed up with the 14 days to withdraw |
+| `#stopping` | What is paid back when we pause or close an account, and when we were wrong |
+| `#liability` | Who pays may ask for repair, a lower price or their money back when Beetle doesn’t do what was promised |
+| `#organizations` | Who in it may buy, what counts as one person, and what happens when nobody pays: who tells its people, and how long they can take their things |
+| `#changes` | When a change makes Beetle worse for somebody who pays, they may end it within 30 days and get back what is left ([EU 2019/770](https://eur-lex.europa.eu/eli/dir/2019/770/oj), article 19) |
+
+**On the screens**
+
+- The price and what it is for right above the button, and the button says that it costs: "Order and pay", not "Continue". No tick set beforehand,
+  nothing added on the way, no "ends in 10 minutes" ([India’s rules for online shops](https://ibclaw.in/?p=60798), 4(9), and its rules on dark patterns; EU 2011/83, article 8).
+- **Ending it online, as easily as it began**, and no fee for that (India, 4(8); California; UK).
+- **A button "Withdraw from contract here"** for people in the EU, [since 19 June 2026](https://www.klgates.com/New-EU-Withdrawal-Button-Requirement-Practical-Implications-and-Recommendations-for-US-and-Global-Online-Sellers-7-8-2026): easy to see, without signing in, then "Confirm withdrawal", then
+  an email that it arrived. It holds for sellers from outside the EU too.
+- **Reminders before it renews**, and a second 14 days after a trial or at each renewal for a year or more: [UK, from January 2027](https://www.lw.com/en/insights/new-requirements-accelerated-for-uk-consumer-subscription-contracts). Once a year in
+  California. In India the bank tells them [24 hours before each payment](https://rbi.org.in/Scripts/NotificationUser.aspx?Id=13374&Mode=0).
+- An invoice, and a confirmation with the terms in it, by email.
+
+**On the other pages, and in the code**
+
+- `/privacy`: the payment company in the list of who handles data, what it gets, and its cookies. We never see a card’s number.
+- `/privacy` and `/delete-account`: **invoices stay for eight years** ([India’s company law](https://www.incometaxindia.gov.in/w/section-128-81), section 128), also after somebody deleted their account. Today both
+  pages say that all else goes after 14 days. `trust-leave.js`, the copy of one’s data and `trust-words.js` (`DATA.leave.stays`) too.
+- Analytics: what somebody pays isn’t in docs/analytics.md and may not be counted before it is there and on the page.
+- Stores: *Purchases* in Apple’s privacy answers and in `PrivacyInfo.xcprivacy`, *Financial info* at Google if it goes there. The bank and tax forms at
+  Apple, for which the account has to be the company’s by then.
+- The grievance officer: 48 hours to confirm a buyer’s complaint and a month to answer it. `/rules` promises it faster already: 24 hours and 7 days.
+
+**For a lawyer, before that day:** all of this, the tax in each country, and the European rules on accessibility for what is sold online,
+which nobody has looked into yet.
+
 ## Not verified
 
+- [The day Beetle charges](#the-day-beetle-charges): the EU’s directives couldn’t be opened, so they are told from the Court’s press release and from what law firms
+  write. The day the UK’s rules began, 1 January 2027, is from law firms; the government’s page says January. India’s rules for online
+  shops and California’s law were read on private sites, and India’s notice of payments only as a search engine quotes it.
 - The pages of the ICO and of legislation.gov.uk couldn’t be opened. What is said about the UK rests on Ofcom and gov.uk.
 - The Indian act was read on a private site; the ministry’s page refused.
 - Rule 11 of India’s POCSO Rules 2020, and how a company outside the US registers with NCMEC.

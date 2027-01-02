@@ -127,6 +127,35 @@ test('a page has one stream: all of the account in use, and what the others noti
   assert.ok(!p.events.some((e) => !e.for && /For the work account/.test(JSON.stringify(e))), 'nothing of theirs without saying whose');
   p.close();
 });
+test('a message of another account says which chat it is of, also where that one is new, and in the words of the list; a request says that it is one', async () => {
+  const p = await page(['c:dev.globex', 'c:dev'], { beside: true });
+  await p.heard('rail.unread', from('c:dev'));
+  const heard = (text) => p.heard('message', (e) => e.for === 'c:dev' && e.entry?.text === text);
+  const inList = async (key) => (await ok('c:dev', 'GET', '/api/rail')).items.find((i) => i.key === key);
+  const kim = await ok('c:dev', 'POST', '/api/contacts', { id: 'c:kim' });
+  await say('c:dev', 'The first I write to you', 'c:kim');
+  const first = await heard('The first I write to you');
+  const { title, kind, id, uuid: of } = await inList(first.key);
+  assert.deepEqual(first.chat, { key: first.key, kind, title, id, uuid: of, seed: null, pfp: null, muted: false, says: 'The first I write to you' });
+  assert.deepEqual([first.chat.id, first.request], ['c:kim', undefined], JSON.stringify(kim));
+
+  const marked = '**Two** new ones, says @c:kim:\n\n- by the `park`';
+  await say('c:dev', marked, 'si:scout');
+  const scout = await heard(marked);
+  assert.equal(scout.chat.says, (await inList('s:scout')).last.text);
+  assert.ok(scout.chat.says.startsWith('Two new ones, says @Kim'), scout.chat.says);
+  const dm = w.dms.of('c:dev');
+  const cid = dm.direct('c:kim');
+  const { code } = dm.put(cid, 'c:kim', { message: '', attachments: ['https://files.example/garden.jpg'] });
+  dm.emit({ type: 'message', conversation_id: cid, message_id: code });
+  const photo = await p.heard('message', (e) => e.for === 'c:dev' && e.entry?.attachments?.length);
+  assert.deepEqual([photo.entry.text, photo.chat.says], ['', 'Photo']);
+
+  await say('c:dev', 'We have not met', 'c:noor');
+  const asked = await heard('We have not met');
+  assert.deepEqual([asked.request, 'chat' in asked], [true, false]);
+  p.close();
+});
 test('without asking for the others a page hears of one account, as before', async () => {
   const p = await page(['c:dev', 'c:dev.acme']);
   await say('c:dev.acme', 'Nobody here listens');
