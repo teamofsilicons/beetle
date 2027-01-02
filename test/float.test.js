@@ -78,7 +78,7 @@ const FLOATS = {
   file: ['.op-menu', '.op-sheet', '.op-toast', '.we-pop', '.st-bar', '.st-menu', '.st-pdf-findbox', '.st-map-side'],
   site: ['.count-corner'],                                                                          // opened in small windows in measure.test.js
 };
-const FILLS = ['.modal-back', '.hub', '.call', '.bt-lightbox', '.op-sheet-back', '.wp-frame',     // as large as the window, whatever its size
+const FILLS = ['.modal-back', '.hub', '.begin', '.call', '.bt-lightbox', '.op-sheet-back', '.wp-frame',     // as large as the window, whatever its size
   '.dock', 'html.narrow .dock',                                                                     // the side window: a part of the page, which keeps to it
   '.call[data-video]:not(.mini) .heard', '.mcard.ghost', 'body > .bt-msg.bt-stuck-out'];             // words in the call; what is under the pointer as it is dragged; a message on its way out
 test('everything that lies over the page is known here', () => {

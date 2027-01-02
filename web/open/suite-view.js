@@ -13,6 +13,7 @@
 //   failed { status, message, hint }              it can't be shown
 //   used               someone is at it           escape               Escape, with nothing open to close
 //   signin             the app needs its sign-in  broken { message }   it did not start
+import { account } from '../whose.js';
 export const APPS = {
   write: { name: 'Write', icon: 'pencil-simple-line', word: 'Document' },
   calc: { name: 'Calc', icon: 'table', word: 'Sheet' },
@@ -38,6 +39,7 @@ export function suiteView(kit, link, c, { title = '', fresh = false, signin, pla
   const u = new URL(link);
   const q = new URLSearchParams({ path: u.pathname });
   u.searchParams.forEach((v, k) => q.set(k, v));
+  if (account()) q.set('as', account());
   const frame = el('iframe', { class: 'op-suite-frame', title: app.word, allow: 'fullscreen; clipboard-read; clipboard-write; autoplay; microphone', src: `/open/suite/${c.kind}.html?${q}` });
   const soon = shape(el, c.kind, title, fresh);
   const node = el('div', { class: `op-suite op-suite-${c.kind}` }, frame, soon);

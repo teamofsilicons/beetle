@@ -81,8 +81,14 @@ export async function startTrust({ people = ['ana', 'bo'], settings = {}, knows 
       dm.account({ id: spec.id, uuid: spec.uuid, display_name: spec.displayName });
       return spec;
     },
-    // What a test woke up goes with it: a Home that still runs keeps its process, and the test, alive.
-    async stop() { await (await mod('supervisor')).shutdown(); (await mod('sandbox')).stopAll(); beetle.closeAllConnections(); beetle.close(); server.closeAllConnections(); server.close(); dm.stop(); fs.rmSync(data, { recursive: true, force: true, maxRetries: 5 }); },
+    // What a test woke up goes with it, and before its folder does: a Home that is still starting would find nothing there, be
+    // started again and again, and keep the test from ending.
+    async stop() {
+      const homes = await mod('sandbox');
+      await (await mod('supervisor')).shutdown();
+      for (let i = 0; i < 100 && homes.carbons().length; i += 1) { homes.stopAll(); await new Promise((r) => { setTimeout(r, 50); }); }
+      beetle.closeAllConnections(); beetle.close(); server.closeAllConnections(); server.close(); dm.stop(); fs.rmSync(data, { recursive: true, force: true, maxRetries: 5 });
+    },
   };
   return t;
 }

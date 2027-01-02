@@ -4,6 +4,7 @@
 // window of its own, which can attach itself back. What is open is remembered across a reload.
 // See docs/open-natively.md.
 import { api, h, icon, menu, modal, toast } from './ui.js';
+import * as whose from './whose.js';
 import { classify, sitesFrom, opensAs } from './open/links.js';
 
 const MAX_ITEMS = 8;
@@ -47,7 +48,7 @@ const alone = () => narrow() || window.innerWidth <= 980;
 
 function frameFor(item) {
   if (!frames.has(item.id)) {
-    const f = h('iframe', { class: 'dock-frame', title: item.title || 'Preview', allow: 'fullscreen; clipboard-read; clipboard-write; microphone', src: `/open/#${item.hash}&id=${enc(item.id)}${item.pick ? '&pick=1' : ''}${/^u=/.test(item.hash) && item.title ? `&n=${enc(item.title)}` : ''}${item.fresh ? '&new=1' : ''}` });
+    const f = h('iframe', { class: 'dock-frame', title: item.title || 'Preview', allow: 'fullscreen; clipboard-read; clipboard-write; microphone', src: `${whose.as('/open/')}#${item.hash}&id=${enc(item.id)}${item.pick ? '&pick=1' : ''}${/^u=/.test(item.hash) && item.title ? `&n=${enc(item.title)}` : ''}${item.fresh ? '&new=1' : ''}` });
     item.fresh = false;
     frames.set(item.id, f);
     refs.body.append(f);
@@ -167,7 +168,7 @@ function close(id) {
 function popOut(hash, id = '') {
   const w = Math.min(1280, Math.max(720, Math.round(screen.availWidth * 0.7)));
   const hgt = Math.min(900, Math.max(520, Math.round(screen.availHeight * 0.8)));
-  const win = window.open(`/open/#${hash}&win=1`, `beetle-open-${id || Date.now().toString(36)}`, `popup,width=${w},height=${hgt}`);
+  const win = window.open(`${whose.as('/open/')}#${hash}&win=1`, `beetle-open-${id || Date.now().toString(36)}`, `popup,width=${w},height=${hgt}`);
   return !!win;
 }
 
@@ -395,9 +396,30 @@ function dropDenied() {
   draw();
 }
 
-// app.js starts it once the carbon is known: { root, items, picOf, go, me }.
+function ask() { known = api('/api/open/sites').then((got) => { sites = sitesFrom({ ...got.sites, beetle: location.origin }); states = got.access || {}; dropDenied(); }).catch(() => {}); }
+
+// Another account takes the page over: what was open beside its chats is remembered for it, and put away. A page with
+// something typed that isn't saved yet stays, out of sight, until it is: it is that account's own, whoever has the window.
+whose.onSwitch(() => {
+  if (!on) return;
+  if (picking) { picking.done(null); picking = null; }
+  for (const [id, f] of frames) {
+    try { f.contentWindow.beetleOpen?.act('flush'); } catch { /* not up yet */ }
+    if (!unsaved.has(id)) { f.remove(); continue; }
+    f.hidden = true;
+    const wait = setInterval(() => { if (!unsaved.has(id)) { clearInterval(wait); f.remove(); } }, 500);
+  }
+  frames.clear();
+  names.clear();
+  states = {};
+  state = { items: [], active: '', width: 0 };
+  full = false;
+  draw();
+});
+
+// app.js starts it once the carbon is known, and again for each account: { root, items, picOf, go, me }.
 export function start(given) {
-  if (on) return;
+  if (on) { on = given; load(); if (alone()) state.closed = true; if (!box.isConnected) on.root.append(box); draw(); ask(); return; }
   on = given;
   build();
   load();
@@ -414,9 +436,10 @@ export function start(given) {
   window.beetleHere = () => { const it = itemNow(); return it?.id ? { id: it.id, uuid: it.uuid, name: it.title, pfp: it.pfp, seed: it.seed } : null; };
   channel?.addEventListener('message', (e) => {
     const m = e.data || {};
+    if (m.as && m.as !== whose.account()) return;                  // from a window of another account
     if (m.type === 'attach' && typeof m.hash === 'string' && /^(u|m|browse)=/.test(m.hash)) { add(m.hash.replace(/&?(id|win)=[^&]*/g, ''), { title: String(m.title || ''), icon: /^[a-z0-9-]{1,40}$/.test(m.icon || '') ? m.icon : 'file' }); channel.postMessage({ type: 'attached' }); window.focus(); }
     if (m.type === 'share' && typeof m.link === 'string' && document.visibilityState === 'visible') shareTo(m.link, String(m.title || ''));
   });
-  known = api('/api/open/sites').then((got) => { sites = sitesFrom({ ...got.sites, beetle: location.origin }); states = got.access || {}; dropDenied(); }).catch(() => {});
+  ask();
   draw();
 }

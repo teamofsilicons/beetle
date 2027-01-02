@@ -1,6 +1,6 @@
 // What Settings (hub.js) is drawn with: a card of rows, each a name, a line that says what it does, and
 // what it is changed with at the end.
-import { h, icon } from './ui.js';
+import { api, confirmBox, h, icon, oops } from './ui.js';
 
 export const label = (text, end = null) => h('h3', { class: 'hub-label' }, h('span', {}, text), end);
 export const card = (...rows) => h('div', { class: 'hub-card' }, rows);
@@ -34,4 +34,13 @@ export function seg(options, value, change, { label: name = '' } = {}) {
     change(v);
   } }, text)));
   return box;
+}
+
+// Starts or pauses all of some silicons, after a word about it.
+export async function every(ctx, action, list, done) {
+  if (action === 'pause' && !await confirmBox({ title: `Pause all ${ctx.me.org ? `of ${ctx.me.org.name}’s` : 'your'} silicons?`, text: 'They stop answering until you start them again. Nothing is lost.', action: 'Pause all' })) return;
+  const all = await Promise.allSettled(list.map((s) => api(`/api/silicons/${encodeURIComponent(s.handle)}/action`, { method: 'POST', body: { action } }).then((v) => ctx.patch(v))));
+  const bad = all.find((r) => r.status === 'rejected');
+  if (bad) oops(bad.reason);
+  done();
 }

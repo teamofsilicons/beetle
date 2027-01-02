@@ -172,12 +172,21 @@ test('a member asks, and an admin’s yes makes it', async () => {
   assert.equal((await ok(MEMBER, 'POST', '/api/org/silicon-requests', { name: 'Heron', about: 'Again' })).id, asked.id, 'once');
   const { items } = await ok(ADMIN, 'GET', '/api/silicon-requests');
   const one = items.find((x) => x.id === asked.id);
-  assert.deepEqual([one.may_answer, one.mine, one.silicon.name], [true, false, 'Theo Park']);
+  assert.deepEqual([one.may_answer, one.mine, one.silicon.name, one.title], [true, false, 'Theo Park', 'Theo Park asks to make Heron']);
+  const theirs = async (id) => (await ok(MEMBER, 'GET', '/api/silicon-requests')).items.find((x) => x.id === id);
+  assert.deepEqual([(await theirs(asked.id)).title, (await theirs(asked.id)).says], ['You asked for Heron', 'It waits for one of Acme’s owners and admins.']);
   const made = await w.as(ADMIN, 'POST', '/api/silicons', { request: asked.id, rev: one.rev, handle: 'heron', displayName: 'Heron', description: 'Reads the news for Support.' });
   assert.ok([200, 201].includes(made.status), JSON.stringify(made.body).slice(0, 300));
   assert.equal(made.body.handle, 'heron.acme');
   const after = (await ok(MEMBER, 'GET', '/api/silicon-requests')).items.find((x) => x.id === asked.id);
   assert.notEqual(after?.state, 'waiting');
+  const second = await ok(MEMBER, 'POST', '/api/org/silicon-requests', { name: 'Stork', about: 'Brings the post.' });
+  await ok(ADMIN, 'POST', `/api/silicon-requests/${second.id}/decline`, { reason: 'Heron can do that too.' });
+  const no = await theirs(second.id);
+  assert.deepEqual([no.title, no.says, no.reason], [`${no.answeredBy.name} declined Stork`, 'They told you: “Heron can do that too.”', 'Heron can do that too.'], 'to who asked');
+  const said = async (who) => { const x = (await ok(who, 'GET', '/api/silicon-requests')).items.find((i) => i.id === second.id); return [x.title, x.says]; };
+  assert.deepEqual(await said(ADMIN), ['You declined Stork', 'You told Theo Park: “Heron can do that too.”'], 'to who answered');
+  assert.deepEqual(await said(OWNER), [`${no.answeredBy.name} declined Stork`, 'They told Theo Park: “Heron can do that too.”'], 'to another owner');
 });
 test('a silicon of the organization asks its owners and admins', async () => {
   const mine = (await ok(ADMIN, 'GET', '/api/silicon-requests')).items.find((x) => x.silicon.handle === 'pebble.acme');

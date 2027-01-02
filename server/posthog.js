@@ -19,8 +19,8 @@ import { readJson, readJsonl, writeJson } from './util.js';
 const gzip = promisify(zlib.gzip);
 const AGENT = 'beetle-server/1';
 const LATER = new Set([404, 408, 429]);                    // and every 5xx
-// An event as PostHog takes it. `ip`: where it looks up the country, region and city, and then lets go of the address (its
-// setting "discard client IP data"). Without one nothing is looked up, or it would be this server's place.
+// An event as PostHog takes it. `ip`: where it looks up the country, and then lets go of the address (its setting
+// "discard client IP data"). Without one nothing is looked up, or it would be this server's place.
 const sent = ({ person, ip, ...e }) => ({ ...e, properties: { ...e.properties, ...(ip ? { $ip: ip } : { $geoip_disable: true }) }, options: { process_person_profile: person } });
 
 // The times are there to be made short in tests.
