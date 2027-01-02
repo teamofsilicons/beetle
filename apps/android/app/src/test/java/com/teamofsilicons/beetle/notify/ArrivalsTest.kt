@@ -9,6 +9,7 @@ import com.teamofsilicons.beetle.data.Reaction
 import com.teamofsilicons.beetle.data.Sticker
 import com.teamofsilicons.beetle.data.Who
 import com.teamofsilicons.beetle.live.Working
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -112,5 +113,63 @@ class ArrivalsTest {
         val many = (1..12).map { Line(scout, "$it", at(it)) }
         assertEquals(Arrivals.MOST, Arrivals.merge(emptyList(), many).size)
         assertTrue(Arrivals.merge(emptyList(), many).last().text == "12")
+    }
+
+    // ---------- until the words are there ----------
+
+    private fun place(s: Int) = Line(scout, Arrivals.PLACE, at(s), place = true)
+    private fun line(s: Int, text: String) = Line(scout, text, at(s))
+
+    @Test fun `words of a later message don't take away what stands in for an earlier one`() {
+        // Read from the later one's moment on: of the earlier one nothing is known yet.
+        assertEquals(listOf(place(1), line(5, "Two")), Arrivals.merge(listOf(place(1)), listOf(line(5, "Two")), since = at(5)))
+        // Read from the earlier one's moment on, both are there, in the order they came.
+        assertEquals(listOf(line(1, "One"), line(5, "Two")), Arrivals.merge(listOf(place(1), line(5, "Two")), listOf(line(1, "One"), line(5, "Two")), since = at(1)))
+    }
+
+    @Test fun `a message taken back leaves nothing that stands in for it`() {
+        assertEquals(listOf(line(5, "Two")), Arrivals.merge(listOf(place(1), line(5, "Two")), listOf(line(5, "Two")), since = at(1)))
+        assertEquals(emptyList<Line>(), Arrivals.merge(listOf(place(1)), emptyList(), since = at(1)))
+        // And the notification changes for it, without a sound.
+        val told = Tellings.of(listOf(place(1), line(5, "Two")), false, listOf(line(5, "Two")), hush = false, since = at(1))!!
+        assertEquals(listOf(line(5, "Two")), told.lines)
+        assertTrue(told.quiet)
+    }
+
+    @Test fun `the start of a long message, as a push had room for, and all of it are one`() {
+        val long = "It goes on and on, and then it goes on a little longer than a push has room for."
+        val start = line(5, long.take(60).trimEnd() + "…")
+        assertEquals(1, Arrivals.merge(listOf(start), listOf(line(5, long))).size)
+        assertEquals(1, Arrivals.merge(listOf(line(5, long)), listOf(start)).size)
+        assertEquals(2, Arrivals.merge(listOf(start), listOf(line(6, long))).size)
+    }
+
+    @Test fun `words that come late make no second sound, and a new message beside them does`() {
+        assertTrue(Tellings.of(listOf(place(1)), false, listOf(line(1, "One")), hush = false, since = at(1))!!.quiet)
+        assertFalse(Tellings.of(listOf(place(1)), false, listOf(line(1, "One"), line(5, "Two")), hush = false, since = at(1))!!.quiet)
+        // Its own words were in the push, the earlier one's are still to come: it is new, so it is heard.
+        assertFalse(Tellings.of(listOf(place(1)), false, listOf(line(5, "Two")), hush = false, since = at(5))!!.quiet)
+    }
+
+    /** When it was asked, in milliseconds from the push on, and whether that settled it. */
+    private fun asked(within: Long, most: Long = 1_500, ask: (Long) -> Boolean): Pair<Boolean, List<Long>> {
+        val start = System.nanoTime()
+        val tries = mutableListOf<Long>()
+        fun now() = (System.nanoTime() - start) / 1_000_000
+        val settled = runBlocking { Arrivals.patiently(within, ::now, most) { tries += now(); ask(now()) } }
+        return settled to tries
+    }
+
+    @Test fun `a phone that gets its network a moment after the push has the words in that same push`() {
+        // Three tries used to be spent within 2.1 seconds when the network refuses at once, and the rest of the push's time went unused.
+        val (settled, tries) = asked(3_500) { it > 2_600 }
+        assertTrue(settled)
+        assertTrue("tried $tries", tries.size >= 4)
+    }
+
+    @Test fun `it gives up in time for something to show`() {
+        val (settled, tries) = asked(1_000) { false }
+        assertFalse(settled)
+        assertTrue("tried $tries", tries.size >= 2 && tries.last() < 1_000)
     }
 }

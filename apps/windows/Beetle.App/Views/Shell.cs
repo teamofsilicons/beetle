@@ -29,7 +29,8 @@ public sealed class Shell : Window
     public string At { get; private set; } = "";
     public ChatView? Chat => _page.Child as ChatView;
 
-    public Shell()
+    /// <param name="quiet">Started with Windows: in the taskbar only, until it is clicked.</param>
+    public Shell(bool quiet = false)
     {
         Title = "Beetle";
         Icon = System.Windows.Media.Imaging.BitmapFrame.Create(new Uri("pack://application:,,,/Assets/beetle.ico"));
@@ -42,7 +43,7 @@ public sealed class Shell : Window
         UseLayoutRounding = true;
         TextOptions.SetTextFormattingMode(this, TextFormattingMode.Ideal);
         TextOptions.SetTextHintingMode(this, TextHintingMode.Fixed);
-        Place();
+        Place(quiet);
         _main.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         _main.ColumnDefinitions.Add(new());
         Grid.SetColumn(_page, 1);
@@ -69,13 +70,15 @@ public sealed class Shell : Window
         SizeChanged += (_, _) => Sides();
         _side.IsVisibleChanged += (_, _) => Sides();
         Closing += Closes;
+        StateChanged += (_, _) => Sized();
         PreviewKeyDown += Shortcuts;
         Shown();
     }
 
     // ---------- where the window is ----------
 
-    private void Place()
+    private bool _max, _toMax;
+    private void Place(bool quiet)
     {
         var p = Here.Hub.Prefs["window"];
         Width = Math.Clamp(p.D("w") ?? 1160, 640, Math.Max(700, SystemParameters.VirtualScreenWidth));
@@ -83,15 +86,28 @@ public sealed class Shell : Window
         // Where it was, unless that screen is gone.
         if (p.D("x") is { } x && p.D("y") is { } y && x > SystemParameters.VirtualScreenLeft - Width + 120 && x < SystemParameters.VirtualScreenLeft + SystemParameters.VirtualScreenWidth - 120 && y >= SystemParameters.VirtualScreenTop && y < SystemParameters.VirtualScreenTop + SystemParameters.VirtualScreenHeight - 80)
             { Left = x; Top = y; }
+        // Minimised, a window has no screen to be in the middle of: it is said where that is.
+        else if (quiet) { var a = SystemParameters.WorkArea; (Left, Top) = (a.Left + Math.Max(0, (a.Width - Width) / 2), a.Top + Math.Max(0, (a.Height - Height) / 2)); }
         else WindowStartupLocation = WindowStartupLocation.CenterScreen;
-        if (p.B("max")) WindowState = WindowState.Maximized;
+        _max = p.B("max");
+        if (quiet) (WindowState, ShowActivated, _toMax) = (WindowState.Minimized, false, _max);
+        else if (_max) WindowState = WindowState.Maximized;
+    }
+
+    /// <summary>Whether it fills the screen is kept while it is minimised. Started in the taskbar, Windows doesn't know that it did: the first click says it.</summary>
+    private void Sized()
+    {
+        if (WindowState == WindowState.Minimized) return;
+        if (_toMax && WindowState == WindowState.Normal) Dispatcher.BeginInvoke(() => WindowState = WindowState.Maximized);
+        else _max = WindowState == WindowState.Maximized;
+        _toMax = false;
     }
 
     private bool _closing, _asking;
     private async void Closes(object? s, System.ComponentModel.CancelEventArgs e)
     {
         var b = RestoreBounds;
-        if (!b.IsEmpty) Here.Hub.Prefs["window"] = J.Obj(("x", b.X), ("y", b.Y), ("w", b.Width), ("h", b.Height), ("max", WindowState == WindowState.Maximized));
+        if (!b.IsEmpty) Here.Hub.Prefs["window"] = J.Obj(("x", b.X), ("y", b.Y), ("w", b.Width), ("h", b.Height), ("max", _max));
         if (_closing || !Talk.OpenWindow.Any && Here.Pc.Runner.Running.Count == 0) return;
         e.Cancel = true;
         if (_asking) return;
@@ -194,7 +210,7 @@ public sealed class Shell : Window
     public void Raise()
     {
         if (!IsVisible) Show();
-        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        Native.Back(this);
         Activate();
         Native.Front(this);
     }

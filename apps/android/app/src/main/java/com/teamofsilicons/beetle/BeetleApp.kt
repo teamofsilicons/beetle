@@ -113,6 +113,7 @@ class BeetleApp : Application(), SingletonImageLoader.Factory {
                     Beetle.repo.startFeed()
                     com.teamofsilicons.beetle.data.DraftSync.resume()
                     Beetle.phone.checkIn()
+                    Beetle.scope.launch(Dispatchers.Default) { com.teamofsilicons.beetle.notify.Arrivals.again() }
                     Beetle.calls.rings.check()
                     Beetle.computers.changed()
                 }

@@ -41,6 +41,7 @@ import com.teamofsilicons.beetle.call.callWith
 import com.teamofsilicons.beetle.call.offerFrom
 import com.teamofsilicons.beetle.call.offerLasts
 import com.teamofsilicons.beetle.data.AccessRequest
+import com.teamofsilicons.beetle.data.BeetleJson
 import com.teamofsilicons.beetle.data.CallOffer
 import com.teamofsilicons.beetle.data.InboxItem
 import com.teamofsilicons.beetle.data.Rail
@@ -59,6 +60,8 @@ import com.teamofsilicons.beetle.ui.Ui
 import com.teamofsilicons.beetle.widget.PinActivity
 import com.teamofsilicons.beetle.widget.SiliconWidgets
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -125,18 +128,34 @@ class Notifier(private val app: Application) {
     /**
      * What came in [key]'s chat, beside what its notification says already ([Arrivals.merge]). [hush]: without a
      * sound, since they are somewhere else; told once more without that word, it is heard ([Tellings.of]).
+     * [since]: from when on [lines] is all that came. [mend]: it is up already and lacks these words, which make no sound of their own.
      */
-    suspend fun messages(key: String, title: String, group: Boolean, face: Who, lines: List<Line>, hush: Boolean) {
+    suspend fun messages(key: String, title: String, group: Boolean, face: Who, lines: List<Line>, hush: Boolean, since: Long? = null, mend: Boolean = false) = drawing.withLock {
+        draw(key, title, group, face, lines, hush, since, mend)
+    }
+
+    /** One at a time: each reads what is up and adds to it. */
+    private val drawing = Mutex()
+
+    private suspend fun draw(key: String, title: String, group: Boolean, face: Who, lines: List<Line>, hush: Boolean, since: Long?, mend: Boolean) {
         if (!allowed(app)) return
         if (Beetle.here.looking && Beetle.repo.focusedKey == key) return
         val id = idOf(key)
         val add = lines.map { it.copy(text = it.text.ifBlank { "Sent something" }) }
         val before = up(TAG_CHAT, id)
+        // Swiped away or read while its words were on their way: it doesn't come back.
+        if (mend && before == null) return
         val style = before?.let { NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(it) }
             ?: NotificationCompat.MessagingStyle(Person.Builder().setName("You").setKey("me").build())
         // What it held, by place: a line that stays keeps the message Android drew.
         val held = style.messages.map { Line(null, it.text?.toString().orEmpty(), it.timestamp, it.extras.getBoolean(PLACE)) to it }
-        val told = Tellings.of(held.map { it.first }, before?.extras?.getBoolean(HUSHED) == true, add, hush) ?: return
+        val was = before?.extras?.getBoolean(HUSHED) == true
+        val told = Tellings.of(held.map { it.first }, was, add, hush || mend, since ?: add.filter { !it.place }.minOfOrNull { it.at })
+            ?.let { if (mend) it.copy(hushed = was) else it } ?: return
+        // The words don't wait for a photo: one that isn't on the phone and takes its time comes after them ([faces]).
+        val till = SystemClock.elapsedRealtime() + SOON
+        fun wait() = (till - SystemClock.elapsedRealtime()).coerceAtLeast(300)
+        var lacks = false
         style.setConversationTitle(if (group) title else null)
         style.setGroupConversation(group)
         val drawn = told.lines.map { l ->
@@ -144,16 +163,83 @@ class Notifier(private val app: Application) {
                 // A line of a group that names nobody is the group's own.
                 val from = l.from ?: face
                 val person = Person.Builder().setName(from.label).setKey(from.id.ifBlank { key }).setBot(from.isSilicon)
-                    .setIcon(runCatching { Pictures.icon(app, from, group && from.id == face.id) }.getOrNull()).build()
-                NotificationCompat.MessagingStyle.Message(l.text, l.at, person).apply { if (l.place) extras.putBoolean(PLACE, true) }
+                    .setIcon(runCatching { Pictures.icon(app, from, group && from.id == face.id, wait()) }.getOrNull()).build()
+                NotificationCompat.MessagingStyle.Message(l.text, l.at, person).apply {
+                    if (l.place) extras.putBoolean(PLACE, true)
+                    if (Pictures.lacks(from, group && from.id == face.id)) { lacks = true; extras.putString(PHOTO, from.photo) }
+                }
             }
         }
         style.messages.clear()
         drawn.forEach { style.addMessage(it) }
         // A conversation in Android's sense: its shortcut first, so the notification can name it.
-        Shortcuts.ensure(app, key, title, face, group)
-        val icon = runCatching { Pictures.adaptive(app, face, group) }.getOrNull()
-        post(TAG_CHAT, id, chat(key, title, group, style, told.lines.last().text, icon, quiet = told.quiet || !sounds(), hushed = told.hushed))
+        Shortcuts.ensure(app, key, title, face, group, wait())
+        val icon = runCatching { Pictures.adaptive(app, face, group, wait = wait()) }.getOrNull()
+        if (Pictures.lacks(face, group)) lacks = true
+        val extras = Bundle().apply { putBoolean(LACKS, lacks || before?.extras?.getBoolean(LACKS) == true); putString(FACE, BeetleJson.encodeToString(Who.serializer(), face)) }
+        post(TAG_CHAT, id, chat(key, title, group, style, told.lines.last().text, icon, quiet = told.quiet || !sounds(), hushed = told.hushed, more = extras))
+    }
+
+    /** The chats' notifications that lack words ("New message") or a photo. */
+    fun missing(): List<Missing> = runCatching { manager.activeNotifications.filter { it.tag == TAG_CHAT } }.getOrDefault(emptyList()).mapNotNull { s ->
+        val x = s.notification.extras
+        val key = x.getString(KEY) ?: return@mapNotNull null
+        val since = NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(s.notification)?.messages?.filter { it.extras.getBoolean(PLACE) }?.minOfOrNull { it.timestamp }
+        val face = x.getBoolean(LACKS)
+        if (since == null && !face) null else Missing(key, since, face, s.postTime)
+    }
+
+    /** What stood in for words in [key]'s chat has none to come: taken back, or read by now. */
+    suspend fun unsaid(key: String) = drawing.withLock {
+        val id = idOf(key)
+        val n = up(TAG_CHAT, id) ?: return@withLock
+        val style = NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(n) ?: return@withLock
+        if (!style.messages.removeAll { it.extras.getBoolean(PLACE) }) return@withLock
+        // Nothing of anyone else's is left to tell.
+        if (style.messages.none { it.person != null }) clear(id) else again(n, style)
+    }
+
+    /** The photos that were not on the phone when [key]'s notification went up: each takes the place of the face drawn for it. */
+    suspend fun faces(key: String) {
+        val id = idOf(key)
+        val lacking = up(TAG_CHAT, id)?.takeIf { it.extras.getBoolean(LACKS) } ?: return
+        val face = faceOf(lacking)
+        val group = lacking.extras.getBoolean(GROUP)
+        fun photos(n: Notification) = NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(n)?.messages.orEmpty().mapNotNull { m -> m.extras.getString(PHOTO)?.let { whoOf(m, it) } }.distinct()
+        // Brought first, as long as that takes: what comes meanwhile goes up beside it.
+        for (who in photos(lacking)) Pictures.of(app, who, group && who.id == face?.id)
+        face?.let { Pictures.adaptive(app, it, group) }
+        drawing.withLock {
+            val n = up(TAG_CHAT, id) ?: return@withLock
+            val style = NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(n) ?: return@withLock
+            var lacks = face != null && Pictures.lacks(face, group)
+            var came = face != null && !lacks
+            val drawn = style.messages.map { m ->
+                val who = m.extras.getString(PHOTO)?.let { whoOf(m, it) } ?: return@map m
+                if (Pictures.lacks(who, group && who.id == face?.id)) { lacks = true; return@map m }
+                came = true
+                NotificationCompat.MessagingStyle.Message(m.text, m.timestamp, m.person!!.toBuilder().setIcon(Pictures.icon(app, who, group && who.id == face?.id)).build())
+                    .apply { extras.putAll(m.extras); extras.remove(PHOTO) }
+            }
+            // Still none of them: it stays as it is, and is tried again.
+            if (!came && lacks) return@withLock
+            style.messages.clear()
+            drawn.forEach { style.addMessage(it) }
+            if (face != null) Shortcuts.ensure(app, key, n.extras.getString(TITLE).orEmpty(), face, group)
+            again(n, style, lacks)
+        }
+    }
+
+    private fun whoOf(m: NotificationCompat.MessagingStyle.Message, photo: String) = Who(id = m.person?.key.orEmpty(), name = m.person?.name?.toString().orEmpty(), pfp = photo, kind = if (m.person?.isBot == true) "silicon" else null)
+    private fun faceOf(n: Notification): Who? = n.extras.getString(FACE)?.let { runCatching { BeetleJson.decodeFromString(Who.serializer(), it) }.getOrNull() }
+
+    /** What is up goes up once more with [style], without a sound. */
+    private suspend fun again(n: Notification, style: NotificationCompat.MessagingStyle, lacks: Boolean = n.extras.getBoolean(LACKS)) {
+        val key = n.extras.getString(KEY) ?: return
+        val group = n.extras.getBoolean(GROUP)
+        val icon = faceOf(n)?.let { runCatching { Pictures.adaptive(app, it, group, wait = SOON) }.getOrNull() } ?: NotificationCompat.getBubbleMetadata(n)?.icon
+        post(TAG_CHAT, idOf(key), chat(key, n.extras.getString(TITLE).orEmpty(), group, style, style.messages.lastOrNull()?.text?.toString().orEmpty(), icon, quiet = true, hushed = n.extras.getBoolean(HUSHED),
+            more = Bundle().apply { putBoolean(LACKS, lacks); putString(FACE, n.extras.getString(FACE)) }))
     }
 
     private var sounded = 0L
@@ -200,7 +286,9 @@ class Notifier(private val app: Application) {
         style.addMessage(line, System.currentTimeMillis(), null as Person?)
         while (style.messages.size > 8) style.messages.removeAt(0)
         val icon = before?.let { NotificationCompat.getBubbleMetadata(it)?.icon }
-        post(TAG_CHAT, id, chat(key, title, group, style, text, icon, quiet = true))
+        // What it lacks still comes.
+        val more = Bundle().apply { before?.extras?.let { x -> putBoolean(LACKS, x.getBoolean(LACKS)); putString(FACE, x.getString(FACE)) } }
+        post(TAG_CHAT, id, chat(key, title, group, style, text, icon, quiet = true, more = more))
     }
 
     /**
@@ -224,7 +312,7 @@ class Notifier(private val app: Application) {
 
     private fun chat(
         key: String, title: String, group: Boolean, style: NotificationCompat.MessagingStyle, text: String,
-        icon: IconCompat?, quiet: Boolean = false, expand: Boolean = false, hushed: Boolean = false,
+        icon: IconCompat?, quiet: Boolean = false, expand: Boolean = false, hushed: Boolean = false, more: Bundle? = null,
     ): Notification {
         val id = idOf(key)
         val open = PendingIntent.getActivity(app, id, MainActivity.chatIntent(app, key), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
@@ -256,7 +344,7 @@ class Notifier(private val app: Application) {
             .setAutoCancel(true)
             .setOnlyAlertOnce(quiet)
             .setSilent(quiet)
-            .addExtras(Bundle().apply { putBoolean(HUSHED, hushed) })
+            .addExtras(Bundle(more ?: Bundle()).apply { putBoolean(HUSHED, hushed); putString(KEY, key); putString(TITLE, title); putBoolean(GROUP, group) })
         if (icon != null && Build.VERSION.SDK_INT >= 30) {
             // Android 12 and later want a bubble's intent mutable (it fills in the bubble's size).
             val float = PendingIntent.getActivity(app, id, BubbleActivity.intent(app, key), PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
@@ -791,6 +879,16 @@ class Notifier(private val app: Application) {
         private const val PLACE = "beetle.place"
         /** On one that went up without a sound because they were somewhere else. */
         private const val HUSHED = "beetle.hushed"
+        /** On a chat's: which chat, as what, and its face as the list had it. */
+        private const val KEY = "beetle.key"
+        private const val TITLE = "beetle.title"
+        private const val GROUP = "beetle.group"
+        private const val FACE = "beetle.face"
+        /** A photo did not come in time: on the line whose sender's it is, its address; on the notification, that there is one. */
+        private const val PHOTO = "beetle.photo"
+        private const val LACKS = "beetle.lacks"
+        /** How long words wait for the photos beside them. */
+        private const val SOON = 1_500L
         /** On one from a silicon: what it is of (InboxItem). */
         private const val ITEM = "beetle.item"
         private const val KIND = "beetle.kind"

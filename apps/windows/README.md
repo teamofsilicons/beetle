@@ -55,6 +55,19 @@ what the page says of itself.
 `Beetle.Core.Tests/fixtures/open-said.jsonl` is what the real page said, taken down by
 `node Beetle.Core.Tests/viewer/said.mjs <a checkout of Beetle>`: do it again when `web/open` changes.
 
+## Opening it
+
+`Beetle.Core/OnlyOne.cs`, and `Program` in `App.cs`. One Beetle runs at a time, and one click on its button always brings its window.
+
+- **A click while it runs** starts a second Beetle for a moment. That one says what it was opened with, and goes once it hears that the
+  window is up. While Beetle is ending it gets no answer: it waits for the other to be gone and then opens itself.
+- **Something at once.** A beetle stands in the middle of the screen from the click until the window is there, over the others but
+  without taking the keyboard. Started with Windows (`--quiet`), Beetle shows nothing and waits in the taskbar.
+- **In front.** Windows lets a program take the front only right after a click. Where it doesn't, the window is put over the others all the same and its button flashes.
+- **No AppUserModelID.** Beetle's shortcut has none and neither does its window, so Windows takes both for one by the program's path, and a button that
+  somebody pinned is that of the open window. Giving either of them one would split them, for everybody who pinned it before.
+- `StartTests` clicks the real program on the build machine: closed a moment ago, starting, minimised, behind others, started with Windows.
+
 ## The message box
 
 `Talk/Composer.cs`, with what is typed in `Beetle.Core/Chat.cs`.
