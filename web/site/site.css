@@ -176,8 +176,7 @@ figcaption { color: var(--soft); font-size: 15.5px; line-height: 1.45; letter-sp
 
 /* ---------- the foot ---------- */
 .foot { display: grid; grid-template-columns: 1.4fr repeat(4, 1fr); gap: 40px 28px; padding: 56px var(--edge) 48px; border-top: 1px solid var(--line); font-size: 15.5px; }
-@media (max-width: 350px) { .top { gap: 6px; padding-inline: 14px; } }
-@media (max-width: 310px) { .top > .top-brand { gap: 0; padding-right: 8px; font-size: 0; } }
+@media (max-width: 350px) { .top { gap: 6px; padding-inline: 14px; } .top > .top-brand { gap: 0; padding-right: 8px; font-size: 0; } }
 .foot .top-brand { align-self: start; }
 .foot h2 { margin-bottom: 12px; color: var(--faint); font-size: 14.5px; font-weight: 400; letter-spacing: -.01em; line-height: 1.5; }
 .foot li a { display: inline-block; padding: 4px 0; text-decoration: none; }
