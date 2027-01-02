@@ -5,7 +5,7 @@ Where Beetle's own team looks after the people who use it. Last updated: 2 Janua
 It is for one moment above all: somebody writes "my silicon doesn't answer", and a member of the team finds them, sees
 why, and does something about it.
 
-This page is the plan and the rules. The pages are in [`admin/`](../admin/README.md), the server side in
+This page is the rules. The pages are in [`admin/`](../admin/README.md), the server side in
 `server/admin.js` and `server/admin-*.js`. Nothing here is safe because it is unknown: the code can be read by anyone.
 
 ## Where it is
@@ -33,7 +33,7 @@ Everybody else gets a page that says who this is for, and how to switch account.
 ## Looking and doing
 
 Every member may look. Only the organization's owners and admins may change something (Organizations says which,
-`capabilities`). A change needs:
+`capabilities`). A change is asked about again at Organizations right then. It needs:
 
 - a confirmation that names the person, and for a heavy one (pausing a Home) their id typed out;
 - a reason;
@@ -41,6 +41,10 @@ Every member may look. Only the organization's owners and admins may change some
 - a line in the log **before** it is done, and another with how it ended. If the log can't be written, it isn't done.
 
 The log is appended to, and no address changes or removes a line of it. Members' sign-ins, and those turned away, are in it.
+It can also hold who opened what (`opened` in `server/admin-log.js`), for things that not everybody may just look at.
+
+Besides getting in and changing something there is one right of its own, `safety`. It is for accounts named by uuid in
+`BEETLE_ADMIN_SAFETY` and comes with no role, an owner's included. Nothing asks for it yet (see "Room for reports").
 
 What can be done: restart, stop and start a silicon; restart, pause and lift a Home; sign a device out; refresh the limits
 of the AI accounts; check one account; run the apps' update again; set a Home's memory and processor limit. Nothing here
@@ -72,18 +76,21 @@ and reads every address of the panel for them.
 | Numbers | Analytics, asked of PostHog |
 | Log | Every change and sign-in here |
 
-A person is whoever a Home belongs to. `server/admin-whose.js` is the one place that decides that, so an organization's Home
-can stand where a person's does.
+A person is whoever a Home belongs to. `server/admin-whose.js` is the one place that decides that, so an organization
+(`org:acme`) stands where a person does: in the lists, with its silicons, its AI accounts, its limits, and the people of it
+who are signed in. Somebody with a work account (`c:alex.acme`) has no Home of their own; their page leads to their
+organization's, and says so when something is wrong there.
 
 Looking never starts a Home: what is stopped is shown as stopped, with what was last known.
 
 ## Numbers
 
 PostHog is the source of truth. Beetle's server asks it with a personal key (`BEETLE_POSTHOG_READ_KEY`, allowed to read
-queries and nothing else; `BEETLE_POSTHOG_PROJECT`, `BEETLE_POSTHOG_URL`), keeps each answer a few minutes, and never gives
-the key to a browser or a log. PostHog knows people by their account uuid only; the name is put to it here. The pages know
-three states: not connected yet, connected but no events yet, and numbers. The events are those of `docs/analytics.md`, and
-the questions are one table in `server/admin-numbers.js`.
+queries and nothing else; `BEETLE_POSTHOG_PROJECT`, `BEETLE_POSTHOG_URL`), two questions at a time, keeps each answer 15
+minutes, and never gives the key to a browser or a log. When PostHog doesn't answer, the last numbers stay, with their time. PostHog knows people by their account uuid only; the name is put to it here. The pages know
+three states: not connected yet, connected but no events yet, and numbers. The events, the words
+and the questions are those of `docs/analytics.md`: `server/admin-numbers.js` holds its queries word for word, and a test
+compares the two.
 
 ## Safety, in short
 
@@ -96,14 +103,24 @@ only reaches the same door, which still wants the sign-in. `test/admin-doors.tes
 
 1. DNS: a record for the admin hostname, to the same server.
 2. Silicon Developers: add `<BEETLE_ADMIN_URL>/auth/callback` to the redirect addresses of Beetle's Interface.
-3. `deploy/setup-server.sh` with `BEETLE_ADMIN_URL` in its environment writes the Caddy lines and the setting (or add both by
-   hand, see [`deploy/README.md`](../deploy/README.md)).
+3. `deploy/setup-server.sh` with `BEETLE_ADMIN_URL` in its environment writes the Caddy lines and the setting, and keeps them
+   when it is run again. Or add both by hand, see [`deploy/README.md`](../deploy/README.md).
 4. In `/etc/beetle.env`: `BEETLE_POSTHOG_READ_KEY` and `BEETLE_POSTHOG_PROJECT`.
-5. Optional, in `/etc/beetle/home.conf`: the two ceilings, to be able to raise a Home's limits.
+5. Optional, in `/etc/beetle/home.conf`: the two ceilings, to be able to raise a Home's limits. An organization's Home usually
+   gets more than one person's, so the ceilings should be no lower than that.
+
+## Room for reports
+
+Reports from people, and pausing or closing an account, will be handled here too. They have their place:
+
+- a page **Reports**, a line in `PAGES` of `admin/app.js`, after People;
+- on a person's page, **Reports about them** under what is wrong, and **Pause** and **Close** of the account in a card of its
+  own, apart from the Home's (pausing a Home stops its silicons; pausing an account is something else);
+- a look that only `safety` may have checks `me.rights`, and writes `opened` in the log before it answers.
 
 ## On your own machine
 
 `npm run dev:admin` starts Beetle with stand-in people, a stand-in of Silicon Accounts, Organizations and PostHog, and the
 panel at `http://admin.localhost:<port>`. The door is the real one: the stand-in sign-in lets you choose who you are (owner, member,
-somebody of another organization, somebody removed). There is no way around the sign-in in the server's code, in dev mode
+somebody of another organization, somebody removed). [`tools/dev/README.md`](../tools/dev/README.md) has what else it can pretend. There is no way around the sign-in in the server's code, in dev mode
 either. A plain `http://` panel is only possible on a `localhost` name while Beetle listens on this machine alone.
