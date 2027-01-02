@@ -6,30 +6,37 @@ export const AI = 1;
 
 export const AGE = {
   title: 'When were you born?',
-  text: 'We ask everybody this once, and we don’t keep the date.',
-  fields: { day: 'Day', month: 'Month', year: 'Year' },
-  button: 'Next',
-  confirm: { title: 'Is this right?', yes: 'Yes', no: 'Change it' },      // shown to everybody, with the date they gave
-  wrong: 'Please check the date.',
+  text: 'We ask everyone once. We only check your age, and don’t keep the date.',
+  why: { link: 'Why do you ask?', text: 'The law has different rules for different ages, so we ask before anyone begins. We work out your age from the date, then forget the date. Nobody else sees it.' },
+  fields: { day: 'Day', month: 'Month', year: 'Year' },                   // the month is chosen by its name
+  says: { day: 'Day you were born', month: 'Month you were born', year: 'Year you were born' },      // for a screen reader
+  button: 'Continue',
+  missing: 'Please fill in the day, the month and the year.',
+  wrong: 'That date doesn’t fit. Please check the day, the month and the year.',
+  tries: 'That’s a lot of tries. Please try again at {time}.',
+  // Shown to everybody. {date}: what they gave, as their language writes dates, with the month as a word.
+  confirm: { title: 'Born on {date}?', text: 'Please check it. You can’t change it here afterwards.', no: 'Change it', yes: 'Yes, that’s right' },
 };
 export const AWAY = {
-  title: 'Beetle isn’t for you yet',
-  text: 'It is made for people of 18 and over, and we’d be glad to see you then. We didn’t keep your date.',
-  slip: 'Was it a slip? Write to [privacy], and give us your id: {id}.',
-  things: 'What you have here is deleted on {day}. Until then you can get a copy.',      // only for somebody who has something here
+  title: 'See you when you’re 18',
+  text: 'Beetle is for people who are 18 or older, so we can’t let you in yet. We haven’t kept your birth date.',
+  slip: 'Typed the wrong date? Write to [privacy] with your id, {id}, and we’ll look at it.',
+  things: 'What you made here will be deleted on {day}. Until then you can get a copy.',      // only for somebody who has something here
   button: 'OK', copy: 'Get a copy', out: 'Sign out',
 };
 export const TERMS = {
-  first: { title: 'Before you begin', text: 'Your part and ours, in plain words.' },
-  again: { title: 'Our terms have changed', text: 'This is what is different:' },
-  since: { title: 'Beetle has terms now', text: 'You were here before we wrote them down. Your part and ours, in plain words.' },
+  first: { title: 'Before you begin', text: 'What you can count on from us, and what we ask of you.' },
+  again: { title: 'We’ve changed our terms', text: 'Here’s what’s different:' },
+  since: { title: 'Beetle has terms now', text: 'You were here before we wrote them down. What you’ve made stays as it is.' },
   ticks: [
-    { id: 'terms', text: 'I agree to Beetle’s [terms] and its [rules].' },
-    { id: 'ai', text: 'What I send to a silicon goes to the AI company it thinks with, such as Anthropic, OpenAI or Google. That is fine with me.' },
+    { id: 'terms', text: 'I agree to the [terms] and the [rules].' },
+    // Apple asks for a yes of its own before what is somebody's goes to another company's AI (guideline 5.1.2(i)).
+    { id: 'ai', text: 'What I share with a silicon goes to the AI company it thinks with, such as Anthropic, OpenAI or Google. I’m OK with that.', small: 'That’s how a silicon thinks: with your messages and files, and with what you let it see, through the AI account connected in its Home. Calls with a silicon go through OpenAI.' },
   ],
-  more: 'What we keep about you, why and for how long is in our [privacy] page.',
-  button: 'Go on',
-  data: 'Get a copy or delete my account',                                // opens Your data, for somebody who doesn’t want this
+  more: 'What we keep, why and for how long is on the [privacy] page.',
+  button: 'Continue',
+  open: 'Please tick what’s still open. If you’d rather not, there are other ways below.',
+  data: 'I’d rather not: get a copy or delete my account',                // opens Your data
   out: 'Sign out',
   links: { terms: '/terms', rules: '/rules', privacy: '/privacy' },
 };
@@ -58,6 +65,10 @@ export const DATA = {
       'Your Silicon Accounts sign-in stays. You delete it at accounts.teamofsilicons.com/settings, and then it goes everywhere.',
       'Copies of our server go after 7 days. Your id and the day you left stay for 180 days, and a report you made or that is about you for up to a year, because the law or the safety of others asks for it.',
     ],
+    orgs: 'Your account in {name} stays. You leave {name} in its settings.',
+    // {name}: an organization of which they are the only owner, or may be.
+    offer: { text: 'You’re the only owner of {name}. Somebody else has to take it on first.', hint: 'Offer it to them in the settings of {name}. If there’s nobody, write to us.' },
+    sign_in: { text: 'We can’t tell from here whether {name} has another owner.', hint: 'Sign in with your account in {name}, then try again.' },
     silicons: { title: 'Your silicons’ own accounts', keep: 'Keep them, so I can use them elsewhere', delete: 'Delete them too' },
   },
 };

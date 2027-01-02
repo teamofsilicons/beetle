@@ -116,7 +116,7 @@ test('a change in substance is told before, and agreed to when its day has come;
   assert.equal((await t.call('bo', 'POST', '/api/trust/seen', { what: 'coming' })).body.coming, null);
   docs.pretend([{ doc: 'terms', version: '2099-01-01', from: day(0), changes: ['You can pay for more.'] }]);
   const again = (await t.call('bo', 'GET', '/api/trust')).body;
-  assert.deepEqual([again.next, again.words.title, again.words.changes, again.words.ticks.map((x) => x.id)], ['terms', 'Our terms have changed', ['You can pay for more.'], ['terms']]);
+  assert.deepEqual([again.next, again.words.title, again.words.changes, again.words.ticks.map((x) => x.id)], ['terms', 'We’ve changed our terms', ['You can pay for more.'], ['terms']]);
   docs.pretend([{ doc: 'terms', version: '2099-01-01', from: day(0), kind: 'small' }]);
   assert.equal((await t.call('bo', 'GET', '/api/trust')).body.next, null);
   docs.pretend([]);

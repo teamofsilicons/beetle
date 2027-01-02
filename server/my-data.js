@@ -19,6 +19,7 @@ import * as feed from './feed.js';
 import * as home from './home.js';
 import * as logbook from './logbook.js';
 import * as mutes from './mutes.js';
+import * as notify from './notify.js';
 import * as phone from './phone.js';
 import * as rail from './rail.js';
 import * as records from './records.js';
@@ -137,7 +138,7 @@ async function siliconsInto(z, session, say) {
     const at = `silicons/${spec.handle}`;
     const { dir: _, ...settings } = open(spec);
     await z.add(`${at}/settings.json`, pretty(settings));
-    await z.add(`${at}/shared-with.json`, pretty(await social.shareState(null, spec, '')));
+    await z.add(`${at}/shared-with.json`, pretty(await social.shareState(session, spec, '')));
     for (const f of await silicons.listFiles(spec).catch(() => [])) { const text = await silicons.readTextFile(spec, f.path).catch(() => null); if (text !== null) await z.add(`${at}/${f.path}`, text); }
     const look_ = custom.read({ handle: spec.handle, carbon: spec.owner });
     if (look_) await z.add(`${at}/its-page.json`, pretty(custom.contentOf(look_)));
@@ -181,6 +182,7 @@ const PARTS = [
   ['asked-for-silicons.json', 'Silicons that yours asked you to make', (s) => readJson(path.join(config.dataDir, 'silicon-requests', `${records.safe(s.account.id)}.json`), null)],
   ['reports.json', 'What you reported, and what came of it', (s) => reports.mine(s).items],
   ['decisions.json', 'What our team decided about you, and what you answered', (s) => acts.mine(s.account)],
+  ['how-loud.json', 'When your account is muted, and its quiet hours', (s) => { const n = notify.get(s.account.id); return n.mute || n.quiet ? n : null; }],
   ['blocked.json', 'Whom you blocked', (s) => blocks.list(s).items],
 ];
 const FOLDERS = [

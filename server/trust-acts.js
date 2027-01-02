@@ -21,6 +21,9 @@ import * as trust from './trust.js';
 import { ACTS, OBJECT, RULES } from './trust-words.js';
 import { HttpError, bad, id, notFound, now, readJson, writeJson } from './util.js';
 
+// Beetle's team, where a module asks whose sign-in it is: there is none.
+const US = { account: { id: '', uuid: '', display_name: 'Beetle’s team' }, old: false };
+
 const DAY = 86400e3;
 const OBJECT_DAYS = 183;                   // six months, as the EU's rules have it
 const CLOSED_DAYS = 30;                    // after an account was closed: to get a copy, and for us to be wrong
@@ -86,8 +89,8 @@ const DO = {
     run: async (a) => {
       const { link } = a.about;
       if (link.kind === 'group') groupLinks.over(link.cid);
-      else if (link.invite) social.removeInvite(null, spec(link.handle), link.invite, '');
-      else for (const i of (await social.shareState(null, spec(link.handle), '').catch(() => ({ invites: [] }))).invites) social.removeInvite(null, spec(link.handle), i.id, '');
+      else if (link.invite) social.removeInvite(US, spec(link.handle), link.invite, '');
+      else for (const i of (await social.shareState(US, spec(link.handle), '').catch(() => ({ invites: [] }))).invites) social.removeInvite(US, spec(link.handle), i.id, '');
     },
   },
 };

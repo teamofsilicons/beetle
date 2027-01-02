@@ -17,6 +17,7 @@ import * as custom from './custom.js';
 import * as feed from './feed.js';
 import * as home from './home.js';
 import * as mutes from './mutes.js';
+import * as people from './people.js';
 import * as phone from './phone.js';
 import * as rail from './rail.js';
 import * as records from './records.js';
@@ -62,6 +63,9 @@ trust.ask('leaving', (account) => { const l = of(account); return l ? { on: l.on
 // their only owner has to hand it on first, and that a work account leaves by leaving the organization.
 const guards = [];
 export const guard = (fn) => { guards.push(fn); };
+// What becomes of their organizations, for the page: fn(session) -> [{ org_id, name, … }] (docs/organizations.md, onLeaving).
+let orgsOf = async () => [];
+export const organizations = (fn) => { orgsOf = fn; };
 const inTheWay = async (session) => { for (const fn of guards) { const no = await fn(session); if (no) return no; } return null; };
 const mySilicons = (id) => silicons.all().filter((s) => s.owner === id);
 const shown = (l) => (l ? { at: l.at, on: l.on, why: l.why, silicons: l.silicons, keep: l.why === 'asked' } : null);
@@ -71,7 +75,7 @@ export async function look(session) {
   const w = DATA.leave;
   return {
     leaving: shown(of(session.account)),
-    leave: { days: DAYS, confirm: id, words: { ...w, text: w.text.replace('{days}', DAYS), confirm: w.confirm.replace('{id}', id) }, silicons: mySilicons(id).map((s) => ({ id: s.id, name: s.displayName || s.id })), blocked: await inTheWay(session).catch(() => null) },
+    leave: { days: DAYS, confirm: id, words: { ...w, text: w.text.replace('{days}', DAYS), confirm: w.confirm.replace('{id}', id) }, silicons: mySilicons(id).map((s) => ({ id: s.id, name: s.displayName || s.id })), blocked: await inTheWay(session).catch(() => null), orgs: await orgsOf(session).catch(() => []) },
   };
 }
 // { confirm: 'c:alex', silicons: 'keep' | 'delete' }
@@ -210,18 +214,19 @@ const STEPS = [
     for (const d of Object.keys(phone.peek(l.id).devices || {})) phone.unregister({ sid: '', account: { id: l.id, uuid: l.uuid } }, d);      // and Google and Apple are asked nothing more about it
   }],
   ['shared', async (l) => {
-    for (const s of silicons.all()) if ((s.guests || []).includes(l.id)) social.removeGuest(null, silicons.load(s.handle), l.id, '');
+    const self = { account: { id: l.id, uuid: l.uuid, display_name: l.id }, old: false };
+    for (const s of silicons.all()) if ((s.guests || []).includes(l.id)) social.removeGuest(self, silicons.load(s.handle), l.id, '');
     groupLinks(l);
   }],
   ['files', async (l) => {
     const me = records.safe(l.id);
     for (const part of ['phones', 'computers', 'actions']) { rm('records', part, me); rm('records', part, `${me}.json`); }
-    for (const part of ['rail', 'mutes', 'attention', 'call-log', 'silicon-requests']) rm(part, `${me}.json`);
+    for (const part of ['rail', 'mutes', 'attention', 'notify', 'call-log', 'silicon-requests']) rm(part, `${me}.json`);
     for (const h of names(path.join(config.dataDir, 'chats'))) for (const f of names(path.join(config.dataDir, 'chats', h))) if (f === `${me}.jsonl` || f.startsWith(`${me}.`)) rm('chats', h, f);
     for (const h of names(path.join(config.dataDir, 'custom'))) { rm('custom', h, `${me}.json`); rm('custom', h, '.versions', me); }
     rm('records', 'homes', `${me}.json`);
     // What is still in memory: each module's own way to forget, where it has one.
-    mutes.forgetForTests(); calllog.forget(l.id); rail.forget?.(l.id); attention.forget?.(l.id); custom.forgetFor?.(l.id);
+    mutes.forgetForTests(); calllog.forget(l.id); rail.forget?.(l.id); attention.forget?.(l.id); custom.forgetFor?.(l.id); people.forget?.(l);
   }],
   ['trust', async (l) => {
     // Of somebody under 18 nothing stays but the mark that stops a second try (trust.js).

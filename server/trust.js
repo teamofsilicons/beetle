@@ -136,6 +136,9 @@ export function ageOn(birth, zone = 'UTC', at = Date.now()) {
 // day they go, or null when there is nothing.
 let clear = async () => null;
 export const onAway = (fn) => { clear = fn; };
+// fn(account, yes): what else has to know it (routes-trust.js: the analytics).
+let heard = () => {};
+export const onAge = (fn) => { heard = fn; };
 export const passed = (account) => get(account?.uuid)?.age?.ok === true;
 
 // `birth`: a date, looked at and let go: it is in no record, log or answer. Or `signal`: what the phone's own system or its
@@ -157,6 +160,7 @@ export async function age({ req, res, session, body, secure }) {
   if (!ok) return turnedAway(session, req, res, secure, true);
   change(account, (x) => { x.age = { ok: true, at: now(), by: signal ? 'signal' : 'date', ...(signal ? { from: String(body.from || '').replace(/[^a-z_]/g, '').slice(0, 20) } : {}) }; });
   feed.tell(account.id, { type: 'trust' });
+  heard(account, true);
   return state(session, req);
 }
 async function turnedAway(session, req, res, secure, fresh) {
@@ -166,6 +170,7 @@ async function turnedAway(session, req, res, secure, fresh) {
     day = await clear(session);
     if (!day) forget(account.uuid, account.id);
     turnAway(account);
+    heard(account, false);
   }
   const keep = seal('age', { until: Date.now() + AWAY_DEVICE });
   const cookies = [`beetle_age=${keep}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${AWAY_DEVICE / 1000}${secure ? '; Secure' : ''}`];
@@ -207,7 +212,7 @@ export function agree({ req, session, body }) {
   if (body.version !== version) throw new HttpError(409, 'newer_terms', 'The terms have changed since you opened them.', 'Read them again.', { version });
   const ticks = Array.isArray(body.ticks) ? body.ticks : [];
   const open = due.filter((t) => !ticks.includes(t));
-  if (open.length) throw new HttpError(400, 'not_ticked', 'Beetle needs each of these from you.', undefined, { ticks: open });
+  if (open.length) throw new HttpError(400, 'not_ticked', words.TERMS.open, undefined, { ticks: open });
   const yes = { at: now(), on: whereFrom(req) };
   change(session.account, (x) => {
     if (due.includes('terms')) for (const d of docs.AGREED) x.agreed.push({ what: d, version: docs.current(d).version, ...yes });
@@ -216,6 +221,15 @@ export function agree({ req, session, body }) {
   });
   feed.tell(session.account.id, { type: 'trust' });
   return state(session, req);
+}
+// A work account of somebody who passed both steps on an account of their own: one person is asked once (routes-trust.js
+// knows that the two belong together). `through`: the account they did it on.
+export function follow(account, other) {
+  const from = get(other?.uuid);
+  if (!from?.age?.ok || passed(account)) return false;
+  change(account, (x) => { x.age = { ...from.age, through: other.id }; x.agreed = [...x.agreed, ...from.agreed.map((a) => ({ ...a, through: other.id }))]; x.seen = { ...from.seen, ...x.seen }; });
+  heard(account, true);
+  return true;
 }
 // What they were told and have seen: a change that is coming, the reminder.
 export function saw({ req, session, body }) {
@@ -277,7 +291,7 @@ export function state(session, req) {
     const had = lastYes(p, 'terms');
     const changes = had && due.includes('terms') ? docs.AGREED.flatMap((d) => docs.versions(d).filter((v) => v.kind === 'substance' && v.from <= docs.today() && v.version > (lastYes(p, d)?.version || '')).flatMap((v) => v.changes)) : [];
     const head = had ? words.TERMS.again : wasHere(session.account) ? words.TERMS.since : words.TERMS.first;
-    return { ...out, version: terms.version, words: { ...head, changes, ticks: words.TERMS.ticks.filter((t) => due.includes(t.id)), more: words.TERMS.more, button: words.TERMS.button, data: words.TERMS.data, out: words.TERMS.out, links: words.TERMS.links } };
+    return { ...out, version: terms.version, words: { ...head, changes, ticks: words.TERMS.ticks.filter((t) => due.includes(t.id)), more: words.TERMS.more, button: words.TERMS.button, open: words.TERMS.open, data: words.TERMS.data, out: words.TERMS.out, links: words.TERMS.links } };
   }
   const news = docs.TOLD.map((d) => docs.coming(d)).filter((v) => v && p?.seen?.coming?.[v.doc] !== v.version);
   const due = Date.now() - Date.parse(p?.seen?.remind || lastYes(p, 'terms')?.at || 0) > REMIND;
