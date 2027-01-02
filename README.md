@@ -258,6 +258,9 @@ All settings are environment variables.
 | `BEETLE_ADMIN_ORG` | `tos` | The organization whose members get in to the admin panel |
 | `BEETLE_ADMIN_SAFETY` | none | The uuids of the accounts that may open reports about a child's safety in the panel, separated by commas |
 | `BEETLE_ADMIN_NOTICES` | none | The uuids of the accounts that Beetle tells of a new report on their devices, at any time of day |
+| `BEETLE_TERMS_BY` | none | The day, such as `2027-03-01`, from which older apps stop for whoever was here before there were terms and hasn't agreed to them. Empty: they don't stop. See [docs/trust.md](docs/trust.md) |
+| `BEETLE_LIMITS` | see `server/trust-limits.js` | Other limits against abuse, such as `invites=100/day,calls=90/hour`. Off in dev mode unless set |
+| `BEETLE_ACCOUNTS_HOOK_SECRET` | none | The secret Silicon Accounts signs its news with: that an account was deleted, or a date of birth corrected. Without it none is taken |
 | `ORGANIZATIONS_API_URL` | `https://backend.organizations.teamofsilicons.com` | Silicon Organizations' API |
 | `BEETLE_POSTHOG_READ_KEY`, `BEETLE_POSTHOG_PROJECT`, `BEETLE_POSTHOG_URL` | none; the address is `https://us.posthog.com` | For the admin panel's numbers: a personal key of PostHog's that may read queries and nothing else, and the number of the project. Without them the panel says "not connected yet" |
 | `BEETLE_POSTHOG_TOKEN`, `BEETLE_POSTHOG_FROM`, `BEETLE_POSTHOG_DELETE_KEY`, `BEETLE_ASK_FIRST`, `BEETLE_MEASURE_PLACE` | none; `BEETLE_ASK_FIRST` is `EEA,GB,CH` | For counting how Beetle is used. Without a token nothing is counted and nobody is asked. See [docs/analytics.md](docs/analytics.md) |

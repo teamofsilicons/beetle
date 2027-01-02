@@ -212,8 +212,10 @@ How long things are kept is in `KEPT` of `trust-clean.js` and `DAYS` and `GONE` 
 Every Beetle answers all of this: `npm run dev` (http://127.0.0.1:4747, signed in as `c:dev`) and `npm run dev:orgs`
 (http://127.0.0.1:4848, several people beside each other). Everybody there has passed the steps long ago, so that nothing stands
 in the way of trying the rest. Put the account of the request into a state with `POST /api/dev/trust {"to": "…"}`; sent without
-`to` it lists them: `new`, `terms`, `before`, `again`,
-`coming`, `remind`, `away`, `away-with-things`, `paused`, `closed`, `leaving`, `settled`, `ok`.
+`to` it lists them: `new`, `terms`, `before`, `again`, `coming`, `remind`, `birthday` (with `"day": "03-04"` for another one than
+today), `away`, `away-with-things`, `paused`, `closed`, `leaving`, `settled`, `ok`. For a work account also `org-silicon` (with
+`"silicon"` for a certain one) and `org-paused`. And `answered`, once they objected to one of these: with `"kept": true` our team
+stays with it, without it was wrong.
 
 **Every app sends** `Beetle-Knows: trust` with each request (beside `orgs`, divided by a comma). It says that the app can show
 the steps. Somebody new has to pass them in any case; somebody from before is only stopped in an app that can show them, and in
@@ -245,11 +247,19 @@ The feed says `{ "type": "trust" }` when any of it changed: ask again. While `mu
 else does, and so does every new connection to it: a page that shows a step asks again after what it did, and while a copy is being
 made it asks `GET /api/my-data` every few seconds.
 
+**Somebody from before** is the exception. Until the day in `BEETLE_TERMS_BY` their feed, phone, calls and notifications go on while a
+step is due (`/api/feed`, `/api/phone`, `/api/calls`, `/api/notify`), in old apps and new ones: messages are announced and calls
+ring, and only using Beetle waits. Not for an account that was stopped, is leaving or was turned away.
+
 **Everything else** answers 403 while `must` is true: `agree_first` (with `details: { next, url }`), `too_young`,
 `account_paused`, `account_closed`, `account_leaving`. Free in every state: `/api/trust…`, `/api/my-data…`, `/api/reports…`,
 `/api/blocks…`, `/api/auth…`.
 
 ### The birth date: `next: "age"`
+
+Most people never see this step: Silicon Accounts asks for the date as they sign up or in, and when it says that one was really
+given, that decides. The step is for whose date it doesn’t know or doesn’t tell. An app works nothing out: it shows the step when
+`next` says so.
 
 ```jsonc
 "words": { "title": "When were you born?", "text": "…",
@@ -270,15 +280,17 @@ Somebody who shares theirs isn’t asked for a date. An app sends it only when t
 
 **An app sends nothing else about this step**, neither the date nor the result, to anybody: no analytics, no log, no draft.
 
+Of the date the server keeps the day and the month, for a birthday, and nothing else.
+
 ### Turned away: `state: "away"`
 
 ```jsonc
-{ "state": "away", "on": "2027-01-16T…" /* or null */, "keep": "…",
+{ "state": "away", "on": "2027-01-16T…" /* or null */, "keep": "…",              // the words differ when the date came from Silicon Accounts
   "words": { "title": "See you when you’re 18", "text": "…", "slip": "… [privacy] … c:alex …", "links": { "privacy": "mailto:…" },
              "button": "OK" } }                      // with "on" instead: "copy": "Get a copy", "out": "Sign out"
 ```
 
-- `keep` comes once, as the answer to the step. An app keeps it on the device and sends it as `Beetle-Age: <keep>` from then on,
+- `keep` comes with the step, and with `GET /api/trust` for somebody Silicon Accounts’ date turned away. An app keeps it on the device and sends it as `Beetle-Age: <keep>` from then on,
   whoever signs in, also after signing out. A browser has it as a cookie. Somebody who passed already isn’t bothered by it.
 - With `on` there are things of theirs here, which go on that day. They stay signed in so that they can get a copy, and see this
   page **every time they come back**. Without `on` they are signed out.
@@ -306,7 +318,7 @@ A **work account** of somebody who passed both steps on their own account, signe
 
 ```jsonc
 { "state": "ok", "next": null, "version": "2027-01-02", "agreed": "2027-01-02T…",
-  "coming": { "button": "OK", "read": "Read it", "items": [ { "doc": "terms", "title": "Our terms change on 2 February 2027", "from": "2027-02-02", "changes": ["…"], "url": "/terms/2027-02-02" } ] },
+  "coming": { "text": "Here’s what’s different:", "after": "You don’t have to do anything today.", "button": "OK", "read": "Read all of it", "items": [ { "doc": "terms", "title": "Our terms change on 2 February 2027", "from": "2027-02-02", "changes": ["…"], "url": "/terms/2027-02-02" } ] },
   "remind": { "title": "A short reminder", "text": "…", "button": "OK", "links": { … } },      // every three months
   "news": { "reports": 1, "acts": 0 } }                                                          // settled or decided, not looked at yet
 ```
@@ -318,24 +330,37 @@ and the same with `remind`, `reports`, `acts`, once it was read.
 
 `paused` and `closed` have `act` (the decision, below) and `on`: when a pause ends by itself, or when what they have here is
 deleted. Words: `title, text, why, object, copy, out`. Show the decision with its reason, the field to object, a copy, signing out.
+
+`closed` also has `waits` and `gone`. `waits: true`: they objected and have no answer yet, so nothing is deleted and `on` is null.
+`gone: true`: it was deleted. Then there is no copy any more (`words.copy` is null), and they can still object.
+
 `leaving` has `on` and `why`: `asked` (they did it themselves; `keep` takes it back), `closed`, `age` or `accounts`.
 
 `GET /api/trust/acts` → `{ items: [Act] }`, the newest first:
 
 ```jsonc
 { "id": "a_…", "at": "…", "what": "account_paused",      // warned | account_paused | account_closed | silicon_paused | silicon_closed | link_removed
-  "title": "Your account is paused", "about": { "type": "person" | "silicon" | "link", "id": "…", "name": "…" },
+  "title": "We’ve paused your account", "text": "what it means for them now",
+  "org": null,                                            // { "id": "acme", "name": "Acme" }: it is about their organization, see below
+  "about": { "type": "person" | "silicon" | "link", "id": "…", "name": "…" },
   "rule": { "id": "scam", "title": "No scams, no spam", "url": "/rules#scam" }, "words": "why, in our team’s words",
   "until": null, "by": "Beetle’s team", "automatic": false, "reported": true,
-  "state": "on" | "over", "over": { "at": "…", "words": "…" } | null,
-  "object": { "open": true, "until": "…", "text": "…", "button": "Send", "elsewhere": "…", "said": { "at": "…", "words": "…", "answer": { "at": "…", "kept": true, "words": "…" } } | null } }
+  "state": "on" | "over", "over": { "at": "…", "title": "We were wrong. Your account is open again", "text": "We’re sorry.", "words": "from our team, or empty" } | null,
+  "object": { "open": true, "until": "…", "text": "…", "button": "Send", "elsewhere": "…",
+    "said": { "at": "…", "words": "what they wrote", "by": "who of them wrote it", "text": "Thank you. We have it, …" /* until there is an answer */,
+              "answer": { "at": "…", "kept": true, "title": "We’ve looked again, and it stays as it is" /* null when we were wrong */, "words": "…" } | null } | null } }
 ```
 
 `POST /api/trust/acts/:id/object { "words": "…" }` → `{ act }`, once. The feed says `{ "type": "act", "act": Act }`.
 
+**About an organization.** A decision about one of its silicons, or about all of them, goes to its owners and admins. They find it in the
+same list with `org`, each of them may object, and the others then see who did. Nobody’s own account is stopped by it.
+
 ### Reporting
 
-`GET /api/reports/kinds` (also for who isn’t signed in) → `{ title, text, sent: { title, text, without }, kinds: [ { id, label, about, help, asks } ] }`.
+`GET /api/reports/kinds` (also for who isn’t signed in) →
+`{ title, text, sent: { title, text, without }, words, send, cancel, kinds: [ { id, label, about, help, asks } ] }`. `words` is what
+stands over the field for more.
 `help` is shown as soon as the kind is chosen, before anything is sent. `asks` are more fields, for copyright only:
 `[ { id, label, long?, tick? } ]`.
 
@@ -344,8 +369,10 @@ deleted. Words: `title, text, why, object, copy, out`. Show the decision with it
 ```jsonc
 { "look": "…",                                            // sealed: give it back as it is
   "sends": [ { "label": "The message", "value": "…", "kind": "words" }, { "label": "Written by", "value": "Bo (c:bo)", "kind": "person" }, … ],
-  "can": { "without": true, "also": 10, "words": true }, "text": "Nothing else from your chats." }
+  "can": { "without": true, "also": 10, "words": true }, "text": "This, and nothing else from your chats." }
 ```
+
+Somebody who isn’t signed in adds `"kind"` as soon as they chose one: for a child’s safety and for danger no limit counts.
 
 | `about` | |
 | --- | --- |
@@ -358,9 +385,10 @@ deleted. Words: `title, text, why, object, copy, out`. Show the decision with it
 report shows what was really written. Errors: 404 `message_gone`, `invite_gone`.
 
 **2. Send.** `POST /api/reports { "look": "…", "kind": "scam", "words": "…", "asks": { … } }` →
-`{ report: Report, thanks: { title, text }, help }`. Somebody who isn’t signed in may add `"reach": "an email"` and gets a `key`:
+`{ report: Report, thanks: { title, text, button }, block: { id, name, label } | null, help }`. `block` is whom they may want to block now:
+`label` on a button, then `PUT /api/blocks/:id`. Somebody who isn’t signed in may add `"reach": "an email"` and gets a `key`:
 it is shown to them once, and `GET /api/reports/:id` with `Beetle-Report-Key: <key>` says what came of it.
-Errors: 409 `look_again` (older than a day: step 1 again), 400 `asked` (`details.ask`), 429 `too_many`.
+Errors: 409 `look_again` (older than a day: step 1 again), 400 `asked` (`details.ask`), 429 `too_many` (the message says when it goes on, `details.again_at` too).
 
 **3. What came of it.** `GET /api/reports` → `{ items: [Report] }`:
 
@@ -368,18 +396,20 @@ Errors: 409 `look_again` (older than a day: step 1 again), 400 `asked` (`details
 { "id": "r_…", "no": "R-5E39G6Z", "at": "…", "kind": { "id": "scam", "label": "Scam or spam" }, "about": { "type": "person", "name": "Bo" },
   "state": "arrived" | "looking" | "done",
   "result": { "id": "paused", "at": "…", "text": "We stopped them for now.", "words": "from our team, or empty" } | null,
-  "again": { "open": true, "until": "…", "said": null } }
+  "again": { "open": true, "until": "…", "text": "Do you see it differently? …", "said": null } }
 ```
 
 `POST /api/reports/:id/again { "words": "…" }` → `{ report }`: somebody looks once more. The feed says `{ "type": "report", "report": Report }`.
 
 ### Blocking
 
-`GET /api/blocks` → `{ items: [ { id, uuid, name, kind: "person" | "silicon", pfp, at, calls } ] }`. `PUT /api/blocks/:id` →
+`GET /api/blocks` → `{ items: [ { id, uuid, name, kind: "carbon" | "silicon", pfp, at, calls } ], words }`. In `words` is every text of
+blocking: the question before it, what is said after it, the offer about guests, unblocking. `{name}` and `{silicon}` are for the app to
+fill in. `PUT /api/blocks/:id` →
 `{ block, still: { guests: [ { handle, name } ] } }`: silicons of theirs that were shared with the blocked person, whom blocking
 doesn’t take out; offer it. `DELETE /api/blocks/:id`. `calls: false`: calls are still on their way to being blocked.
-The feed says `{ "type": "blocks" }`. In the list of chats a chat with them has `blocked: true` and is quiet: show it folded, with
-Unblock where one writes. In a group their messages are folded to one line that opens.
+The feed says `{ "type": "blocks" }`. In the list of chats a chat with them has `blocked: true`: it shows no count, and nothing in it rings or is announced. Show it
+folded, with Unblock where one writes. In a group their messages are folded to one line that opens.
 Whoever is blocked gets 403 `cannot_reach` for an invitation or a new chat, and nothing says why.
 
 ### One’s data, and leaving
@@ -388,16 +418,20 @@ Whoever is blocked gets 403 `cannot_reach` for an invitation or a new chat, and 
 
 ```jsonc
 { "title": "Your data",
-  "copy": { "state": "none" | "making" | "ready" | "failed", "at", "done", "until", "size", "file": "/api/my-data/copy/file", "parts": [ { "file", "what", "note" } ], "words": { title, text, button, making, ready, get, again } },
+  "birthday": { "day": "03-04", "title": "Your birthday: {date}", "text": "…" } | null,      // {date}: for the app, without a year
+  "copy": { "state": "none" | "making" | "ready" | "failed", "at", "done", "until", "size", "file": "/api/my-data/copy/file", "parts": [ { "file", "what", "note" } ], "words": { title, text, button, making, ready, get, again, retry } },
   "leaving": { "at", "on", "why", "silicons", "keep": true } | null,
   "leave": { "days": 14, "confirm": "c:alex", "silicons": [ { "id", "name" } ],
     "orgs": [ { "org_id", "name", "logo_url", "text": "Your account in Acme stays. …", "must": null } ],
     "blocked": { "code": "offer_ownership" | "sign_in", "message", "hint", "org_id" } | null,      // something has to be settled first
-    "words": { title, text, confirm, button, goes: [], stays: [], silicons: { title, keep, delete } } } }
+    "words": { title, text, confirm, button, keep, goes_title, goes: [], stays_title, stays: [], silicons: { title, keep, delete } } } }
 ```
 
+In `stays` what is before the first colon says where it stays: make it bold.
+
 `POST /api/my-data/copy` starts one; the feed says `{ "type": "my_data" }` when it is there. Three a day, kept for seven days,
-`DELETE` takes it away. `POST /api/my-data/leave { "confirm": "c:alex", "silicons": "keep" | "delete" }`, `DELETE` takes it back.
+`DELETE` takes it away. `POST /api/my-data/leave { "confirm": "c:alex", "silicons": "keep" | "delete" }`, `DELETE` takes it back and answers
+`said`, a line to show once.
 Errors: 409 with the code of `blocked`.
 
 ## What the apps show
@@ -411,9 +445,10 @@ All four: web, Apple, Android, Windows.
 4. **Block** on a person’s page, a silicon that isn’t one’s own, in the report’s thanks, and on a request to chat. **Blocked**, the list,
    in Settings.
 5. **Your data** in Settings: a copy, deleting the account. Two taps from Settings, no more.
-6. **Rules and reports** in Settings: what one reported, what was decided about oneself, links to the four pages, and the contact.
-7. **"AI"** beside a silicon’s name in the head of a chat, in a call, on an invitation, and wherever it writes to somebody for the
-   first time.
+6. **Rules and reports** in Settings: what one reported, what was decided about oneself or the organization one runs, links to the
+   four pages, and the contact.
+7. **"AI"** beside a silicon’s name, [where somebody may not know yet](#the-mark-ai): in the head of a chat with a silicon that isn’t
+   one’s own, in calls, in groups, on invitations and at a first message. Not in the list of chats, not on one’s own.
 8. **The cards** for a coming change and the reminder.
 9. The phones ask their system for the age signal once, before the birth date step, and use it when they get one.
 
@@ -437,10 +472,17 @@ Functions, not addresses: the panel has its own ([admin.md](admin.md), "Room for
 | `trust-acts.js` | `act(what, { whom: { uuid, id, name }, silicon, link, rule, words, until, by, report })` | `words` go to the person. `rule`: a key of `RULES` |
 | | `lift(id, { words, by })` · `answer(id, { kept, words, by })` | take back · answer an objection. By somebody else than who decided |
 | | `objections()` · `about(account)` · `list({ before, limit })` · `get(id)` · `onObjection(fn)` | |
+| | `closesOn(account)` | the day a closed account goes; null while an objection waits for an answer |
 | `trust-leave.js` | `list()` · `hold(uuid, { on, words, until, by })` | who leaves and what is stuck · nothing of theirs is deleted for now |
-| `trust.js` | `believe(id or uuid)` | the birth date was a slip: they are asked again |
+| `trust.js` | `believe(id or uuid)` | the birth date was a slip: they are asked again, and what was going to be deleted because of it stays. When the date came from Silicon Accounts, it has to be corrected there first, or it turns them away again at the next sign-in |
+| | `rests(account)` | what an account has stopped for: `paused`, `closed`, `leaving`, or null |
 
 `Row`: `{ id, no, kind, label, top, safety, again, look_by, settle_by, at, state, late, about, by, result, taken }`.
+
+`whom` is a person’s account, or an organization: `{ id: "org:acme", name: "Acme" }`. Pausing or closing that one stops its silicons and
+nobody’s account; its owners and admins read why.
+
+**Not for the panel:** a birthday. `birthdayOf` is for the person themself and for celebrating it, and nobody of our team sees it there.
 
 Pausing an account here and holding a Home (`held`) are two things: this one has a reason the person reads and can object to.
 The panel should offer this one, and keep `held` for trouble with the machine.
@@ -492,14 +534,163 @@ Two people do this work, not one, and neither does it for long without a break. 
 
 ## If data gets out
 
-*Written in full for the release; the times that count:*
+Somebody got at what isn’t theirs, or it was lost or changed: a server was entered, a key leaked, one person saw another’s chats, a
+laptop with access is gone. One page, for whoever notices first. The clock starts when somebody of us has good reason to believe it, not
+when everything is known.
 
-| Within | Whom | Rule |
+**Who leads:** whoever is named under `privacy` in `site/company.json`, until they hand it to somebody by name. One person leads, another
+writes down.
+
+**1. In the first hour**
+
+- Write down the time, who noticed what and how. From now on everything gets a line with its time.
+- Stop it: take the way in away, and nothing else. Change the keys that may be known: the AWS key, Beetle’s secret at Silicon Accounts,
+  Apple’s and Google’s keys for notifications, PostHog’s, the SSH key. To end every sign-in, ask Silicon Accounts to end Beetle’s.
+- Don’t delete, don’t restart more than you must, don’t clean up. Take a copy of the disk in AWS first.
+- Another app of Silicon, or a company that works for us, may be where it happened: tell them, and ask in writing what they know.
+
+**2. In the first six hours**
+
+- Tell **CERT-In** what is known by then: incident@cert-in.org.in, or 1800-11-4949. The form is on their site. "We don’t know yet" is a
+  fine answer.
+- Find out: whose data, how many people, in which countries, which kinds (chats, files, where somebody is, health, sign-ins), whether it
+  could be read, whether it is still going on. The server’s own log goes back a year, and so does the admin panel’s.
+
+**3. In the first three days**
+
+| Within | Whom | When | Rule |
+| --- | --- | --- | --- |
+| **6 hours** | CERT-In | a leak, a break-in, or an attack on accounts or servers | directions of 28 April 2022 |
+| **72 hours** | the data protection authority of **each** EU country where people are affected: a company without an office there can’t tell just one | unless nobody is likely to come to harm. Later parts may follow | GDPR article 33 |
+| **72 hours** | the ICO in the UK, ico.org.uk | the same | UK GDPR article 33 |
+| **without delay** | the people it is about | when the harm may be serious | GDPR article 34 |
+| **without delay**, details within 72 hours | the Data Protection Board of India, and **everybody** affected, however small the harm | from 13 May 2027 | DPDP Rules, rule 7 |
+| as each asks | organizations whose people or silicons are affected; Apple and Google when it is about their sign-in or notifications; states of the US by their own rules | | |
+
+**4. What people are told.** In Beetle and by email, in plain words, and never together with anything else:
+
+> On {day} somebody could see {what} of yours in Beetle. We noticed on {day} and have stopped it. What it may mean for you: {…}. What we
+> have done: {…}. What you can do: {…}. Questions: {name}, {address}.
+
+No "out of an abundance of caution", no "a small number of users". What we don’t know yet, we say that we don’t know.
+
+**5. Afterwards, within two weeks.** What happened, why it could, what was changed so that it can’t again. Every leak goes into a list, also
+one that nobody had to be told of: what, when, whom we told, and why not (GDPR article 33(5)). The list is not in this repository.
+
+**Once a year** somebody goes through this page with a made-up leak and a clock.
+
+## For the stores
+
+Both stores ask for more than code can answer. This is what is true of Beetle today. When the privacy page changes, these change.
+
+**Everywhere:** privacy policy `/privacy`, terms `/terms`, deleting the account `/delete-account` (and Settings → Your data), safety of
+children `/child-safety`, support and contact: `site/company.json`.
+
+### App Store: privacy
+
+Everything is **linked to the person**, nothing is used for **tracking**, and nothing for advertising. What a phone is asked for only once
+somebody lets a silicon have it is collected all the same, because it leaves the phone then.
+
+| Apple’s kind | What it is | For |
 | --- | --- | --- |
-| 6 hours | CERT-In, incident@cert-in.org.in | India, directions of 28 April 2022 |
-| 72 hours | the authority in the EU and the ICO in the UK, when people may come to harm | GDPR article 33 |
-| without delay | the people it is about, when the harm may be serious | GDPR article 34 |
-| without delay, details within 72 hours | the Data Protection Board of India, and everybody affected | rule 7, from 13 May 2027 |
+| Name, User ID, Email or text messages | the account; messages to people and silicons | App functionality |
+| Photos or videos, Audio data, Other user content | what somebody sends, voice notes, calls, files, documents | App functionality |
+| Precise location, Coarse location | places for reminders, "where am I", when allowed. The country, for analytics | App functionality; coarse also Analytics |
+| Contacts, Health, Fitness | when allowed to a silicon | App functionality |
+| Device ID | the address for notifications | App functionality |
+| Customer support | reports, and letters to us | App functionality |
+| Product interaction, Other usage data | [analytics.md](analytics.md) | Analytics |
+| Crash data, Performance data, Other diagnostic data | that something broke and where; how fast it is | Analytics |
+| Other data | calendar and reminders, when allowed; the birthday | App functionality |
+
+`PrivacyInfo.xcprivacy` has ten of these. To add: `EmailsOrTextMessages`, `CoarseLocation`, `ProductInteraction`, `OtherUsageData`, `CrashData`,
+`PerformanceData`, `OtherDiagnosticData`, `CustomerSupport`, `OtherDataTypes`, each `NSPrivacyCollectedDataType…` with `Linked` true and `Tracking`
+false; the analytics ones with the purpose `NSPrivacyCollectedDataTypePurposeAnalytics`, and `UserID` with it as well. The widget,
+share and notification parts have a file of their own where they use such a system call.
+
+**Health** (guideline 5.1.3): only for what somebody asked a silicon, never for analytics or adverts, and the AI company is named before. Say
+so in the notes for the review.
+
+### App Store: age, and the rest
+
+- **Age rating: 18+**, set by hand above what the questions come to. To answer: messaging and chat **yes**; people’s own content **yes**, with
+  reporting, blocking and somebody who looks at it; social media **no** (no public profiles and no feed); unrestricted access to the web
+  **yes** (a silicon can look things up and open pages); sharing where one is **yes**; gambling, contests, medical treatment **no**; adverts
+  **no**; age assurance **yes** (the birth date, and the system’s signal); parental controls **no**.
+- **Terms:** our own, `/terms`, which have what [Apple asks for](https://www.apple.com/legal/internet-services/itunes/dev/minterms/) in them.
+- **Notes for the review:** an account to try, with a silicon that answers; where reporting, blocking and deleting are; that somebody under
+  18 is turned away; which parts of the phone are asked for, and that each is off until somebody allows it for one silicon.
+- **Digital Services Act:** Apple asks whether we are a trader. Yes, with the company’s address, telephone and email, which Apple shows in
+  the EU.
+
+### Google Play
+
+The Android app comes from our own site today. For the day it goes into the Play Store:
+
+- **Data safety:** the same kinds as above. "Is data encrypted on its way?" yes. "Can people ask for deletion?" yes, `/delete-account`.
+  "Shared with others?" what goes to an AI company the person connected themself, at their wish, and to companies that work for us, isn’t
+  "sharing" in Google’s sense; say so where there is room.
+- **Target audience: 18 and over** only. Not for families.
+- **Child safety standards:** `/child-safety`, and the name and address under `safety` in `site/company.json`.
+- **People’s content, AI-made content:** report and block in the app, also on a message of a silicon.
+- **Permissions that need a reason of their own:** where somebody is while the app is closed (reminders at a place), Health Connect, full-screen
+  notices (calls), exact alarms. And installing packages: an app from the store may not update itself, so that version leaves it out.
+- **Content rating:** the same answers as at Apple.
+
+## For the release
+
+In this order. What a person has to decide or sign is under [What only the company can do](#what-only-the-company-can-do).
+
+**Before**
+
+1. `site/company.json`: the telephone number. `node server/trust-company.js --check` says what is missing, and `deploy/push.sh` stops on it.
+2. The first versions of the pages are named by their day, `2027-01-02`. When Beetle goes out on another day, rename the four files to it and
+   change `from` in `site/company.json`: from then on they are never changed, only followed by another.
+3. **The same release** has the celebration of birthdays and its switch in Settings: the birth date step promises both.
+4. The analytics’ default has India in it: `BEETLE_ASK_FIRST=EEA,GB,CH,IN`. Is the setting on the server, it has to say the same.
+
+**On the server**, in `/etc/beetle.env`
+
+| Setting | |
+| --- | --- |
+| `BEETLE_TERMS_BY` | The day older apps stop for whoever was here before and hasn’t passed the steps. Five or six weeks after the last app is out, like `2027-03-01`. Empty: they never stop |
+| `BEETLE_ADMIN_SAFETY`, `BEETLE_ADMIN_NOTICES` | The uuids of who opens reports about a child’s safety, and of who is told of a new report |
+| `BEETLE_ACCOUNTS_HOOK_SECRET` | What registering the webhook answers, the whole `whsec_…` |
+| `BEETLE_LIMITS` | Only to change a limit |
+
+5. **The setup script runs again** with `deploy/push.sh`: it installs the root helper, which can now remove the Home of somebody who left, and
+   keeps the server’s log for a year. Both need it.
+6. With its first start Beetle writes down who was here before (`data/trust/begun.json`), and when the cleaning began
+   (`data/trust/cleaning.json`): what lies in the trash by then goes 30 days later, and nothing at once.
+
+**At Silicon Accounts**, in any order with the release
+
+7. **The webhook:** `silicon-accounts app webhook set https://<beetle>/api/hooks/accounts`, and its secret as above. It brings `account.deleted`, and
+   `account.updated` when a date of birth was corrected.
+8. **The birth date**, once Silicon Accounts can do it and Silicon Interfaces knows the key `min_age`: in the sign-in settings of Beetle’s registration
+   `"required_fields": ["dob"]` and `"min_age": 18`.
+
+**What people see who are here already**
+
+- Nobody is signed out. At the next visit, in an app that can show it: the birth date, then the terms. Messages and calls go on coming
+  meanwhile.
+- At their next sign-in Silicon Accounts asks for the date, if they never gave one, and for a yes to give it to Beetle. Whoever did
+  Beetle’s own step before is asked again there, because Beetle didn’t keep the year.
+- Somebody whose given date says that they are under 18 is signed out, and turned away.
+
+**Afterwards, on the live server:** the four pages and `/delete-account` open signed in and out; a new account passes the steps; a report from a
+made-up account arrives in the panel and its notice on the phone; a copy is made and opens; an account is deleted and taken back.
+
+**When the Apple developer account moves to the company** (today the store names a person as the seller)
+
+- Before: the company is enrolled, with its D-U-N-S number. Then the app is **transferred**, not made anew, so that it stays on people’s
+  phones.
+- To change then: the name of the seller, the address and telephone for the EU, contact for the review, the copyright line, the agreements and
+  the bank details, the keys for notifications and their `BEETLE_APNS_…` settings, and the team’s number in the apps’ groups and in
+  `deploy`. Sign in with Apple belongs to Silicon Accounts: its people’s ids change with the team, so that one is moved with Accounts, and
+  not with Beetle.
+- TestFlight’s testers don’t come along. They are asked again.
+- The terms are with Silicon Research all along, and need no change.
 
 ## Not verified
 
@@ -507,3 +698,6 @@ Two people do this work, not one, and neither does it for long without a break. 
 - The Indian act was read on a private site; the ministry’s page refused.
 - Rule 11 of India’s POCSO Rules 2020, and how a company outside the US registers with NCMEC.
 - Whether India brings the date of 13 May 2027 forward: a proposal for November 2026 was not in force when last seen.
+- [Rules that are coming](#rules-that-are-coming) rests on what others wrote about them: law firms, trade bodies, the press. So does the
+  end of the grace for article 50(2).
+- CERT-In’s telephone number and the questions of the stores’ forms, which change more often than this page.

@@ -124,7 +124,8 @@ In files, no database: `./data`, or the folder in `BEETLE_DATA` (`/var/lib/beetl
 | `chats/`, `rail/`, `reactions/`, `mutes/` | What Beetle keeps of chats. The messages themselves are Silicon DM's |
 | `custom/`, `custom-groups/` | What silicons made of their chats |
 | `pfp/`, `uploads/`, `media.key` | Photos, files on their way, and the key that seals links to files |
-| `logs/`, `trash/` | Every line silicons logged, and removed silicons |
+| `logs/`, `trash/` | Every line silicons logged, and removed silicons, for 30 days |
+| `trust/` | Who passed the age step and agreed to what, reports, decisions, blocks, who is leaving, and copies of people's data: [docs/trust.md](../docs/trust.md) |
 
 ## Things that surprise people
 
