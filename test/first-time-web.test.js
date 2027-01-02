@@ -16,7 +16,7 @@ after(async () => { await world?.close(); });
 const open = (who, to = '/', size) => openWindow(`${world.url}/api/dev/accounts?as=${who}&to=${encodeURIComponent(to)}`, size);
 const page = (win, name) => win.until((n) => document.querySelector('.begin')?.dataset.page === n && !document.querySelector('.begin .loading') && document.querySelector('.begin h1').textContent, name);
 const press = (win, what) => win.until((t) => { const b = [...document.querySelectorAll('button, a')].filter((n) => n.getClientRects().length && !n.closest('[inert]') && !n.disabled).find((n) => n.dataset.key === t || n.textContent.trim() === t); b?.click(); return !!b; }, what);
-const type = (win, sel, text) => win.run((s, v) => { const n = document.querySelector(s); n.focus(); n.value = v; n.dispatchEvent(new Event('input', { bubbles: true })); }, sel, text);
+const type = (win, sel, text) => win.until((s, v) => { const n = document.querySelector(s); if (!n) return false; n.focus(); n.value = v; n.dispatchEvent(new Event('input', { bubbles: true })); return true; }, sel, text);
 // At the stand-in for Silicon Accounts, the page that asks which account.
 const choose = (win, id) => win.until((who) => { const n = !document.querySelector('.begin') && [...document.querySelectorAll('a, button')].find((x) => x.textContent.includes(who)); if (n) n.click(); return !!n; }, id);
 const words = (win, sel) => win.run((s) => document.querySelector(s)?.innerText.replace(/\s+/g, ' ').trim() || '', sel);

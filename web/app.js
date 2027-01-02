@@ -255,7 +255,7 @@ function onFeed(ev) {
   switch (ev.type) {
     case 'org': orgData.changed(ev.change); if (ev.change === 'silicons') loadSilicons().catch(() => {}); break;
     case 'me': readMe(); orgData.changed('me'); break;                            // their role, their rights or their organization changed
-    case 'accounts': accounts.load().catch(() => {}); break;
+    case 'accounts': accounts.load().catch(() => {}); window.dispatchEvent(new Event('beetle:accounts')); break;
     case 'account.gone': ended(); break;
     case 'trust': trustCard.read().then((t) => { if (t?.must) mustWait(); }); break;       // the terms, or how the account stands
     case 'my_data': myData.changed(); break;
@@ -275,6 +275,7 @@ function onFeed(ev) {
         for (const it of app.rail.items) if (it.key.startsWith('c:') && tabhost.has(it.key)) tellMembers(it.cid);
       } else if (railFailed) loadRail();                   // the read at the start failed: again, now the host answers
       if (!feedSeen) carryQuiet();
+      window.dispatchEvent(new Event('beetle:accounts'));  // whoever waits for a yes looks again
       orgData.changed('again');                            // a page of the organization was read before this stream, or while there was none
       feedSeen = true;
       phone.load();                          // what silicons ask of their phone, waiting or answered meanwhile
@@ -355,6 +356,7 @@ function heardBesides(ev) {
     case 'notify': louder(ev, of); break;
     case 'attention': notify.setHow(ev, of); break;
     case 'message': tellBesides(ev, of); break;
+    case 'accounts': accounts.load().catch(() => {}); window.dispatchEvent(new Event('beetle:accounts')); break;
     default: callSaid(ev, of);
   }
 }
