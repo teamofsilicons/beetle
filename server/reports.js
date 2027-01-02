@@ -25,6 +25,7 @@ import * as may from './may.js';
 import * as records from './records.js';
 import * as silicons from './silicons.js';
 import * as social from './social.js';
+import * as blocks from './trust-blocks.js';
 import * as limits from './trust-limits.js';
 import * as trust from './trust.js';
 import { HELP, KINDS, REPORT, RESULTS, kindOf } from './trust-words.js';
@@ -40,7 +41,10 @@ const folders = { plain: path.join(config.dataDir, 'trust', 'reports'), safety: 
 const ID = /^r_[a-f0-9]{16}$/;
 const CID = /^(c:)(?=(g|c|si):)/;          // a chat's key in the list is its address with "c:" in front
 
-export const kinds = () => ({ title: REPORT.title, text: REPORT.text, sent: REPORT.sent, kinds: KINDS.map(({ id: k, label, about, asks }) => ({ id: k, label, about, help: HELP[k] || null, asks: asks || [] })) });
+export const kinds = () => ({ title: REPORT.title, text: REPORT.text, sent: REPORT.sent, words: REPORT.words, send: REPORT.send, cancel: REPORT.cancel, kinds: KINDS.map(({ id: k, label, about, asks }) => ({ id: k, label, about, help: HELP[k] || null, asks: asks || [] })) });
+
+// No limit stops these: a child's safety, somebody in danger.
+export const always = (kind) => kindOf(kind)?.always === true;
 
 // ---------- the look ----------
 
@@ -55,7 +59,7 @@ const messageOf = (e) => ({ id: e.id, at: e.at, from: { id: e.from?.id || '', na
 // The chat somebody means: `s:<handle>` for one with a silicon, or its address (`cid`, as in the list).
 async function chatOf(session, chat) {
   const v = clean(chat, 400);
-  const own = /^s:([a-z0-9][a-z0-9_-]+)$/.exec(v)?.[1];
+  const own = /^s:([a-z0-9][a-z0-9_.-]+)$/.exec(v)?.[1];
   const viaDm = await dm.available(session).catch(() => false);
   if (own) {
     const spec = silicons.reachable(session, own);
@@ -180,7 +184,8 @@ export function send({ req, session, body }) {
     if (a.tick ? v !== true : !clean(v, 4000)) throw new HttpError(400, 'asked', a.tick ? 'A report about copyright needs both of these from you.' : `${a.label} is missing.`, undefined, { ask: a.id });
     asks[a.id] = a.tick ? true : clean(v, 4000);
   }
-  if (session) limits.take('reports', session.account.uuid || session.account.id); else limits.take('reports_open', limits.from(req));
+  // A child's safety and somebody in danger come through however much was sent before.
+  if (!kind.always) { if (session) limits.take('reports', session.account.uuid || session.account.id); else limits.take('reports_open', limits.from(req)); }
   const key = session ? null : id(24);                                      // who isn't signed in asks with this what came of it
   const at = now();
   const report = {
@@ -190,7 +195,15 @@ export function send({ req, session, body }) {
   write(report, kind.safety ? 'safety' : 'plain');
   const mine = view(one(report.id));
   for (const fn of listeners) { try { fn(news(one(report.id))); } catch { /* one listener's trouble is not the report's */ } }
-  return { report: mine, ...(key ? { key } : {}), thanks: { title: REPORT.thanks.title, text: REPORT.thanks.text.replace('{no}', report.no) }, help: HELP[kind.id] || null };
+  return { report: mine, ...(key ? { key } : {}), thanks: { title: REPORT.thanks.title, text: (key ? REPORT.thanks.key : REPORT.thanks.text).replace('{no}', report.no), button: REPORT.thanks.button }, block: session ? offer(session, seen) : null, help: HELP[kind.id] || null };
+}
+// Whom they may want to block now: who wrote, the person, the silicon, or who sent the invitation.
+function offer(session, { about: a, sent }) {
+  const who = a.type === 'message' ? a.by : a.type === 'invite' ? sent.invite?.by : a.type === 'group' ? null : a;
+  if (!/^(c|si):/.test(who?.id || '') || who.id === session.account.id || blocks.has(session.account.id, who)) return null;
+  const spec = siliconHere(/^si:/.test(who.id) ? who.id : '');
+  if (spec && may.isCustodian(spec, session.account.id)) return null;
+  return { id: who.id, name: who.name || who.id, label: REPORT.thanks.block.replace('{name}', who.name || who.id) };
 }
 
 // ---------- kept ----------
@@ -236,6 +249,7 @@ function clock(x) {
 
 // ---------- what its reporter sees ----------
 
+const longDay = (at) => new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 function view(x) {
   const done = stateOf(x) === 'done' ? last(x, 'done') : null;
   const first = x.steps.filter((s) => s.what === 'done')[0];
@@ -244,8 +258,8 @@ function view(x) {
   const k = kindOf(x.report.kind);
   return {
     id: x.report.id, no: x.report.no, at: x.report.at, kind: { id: k.id, label: k.label }, about: { type: x.report.about.type, name: x.report.about.name }, state: stateOf(x),
-    result: done ? { id: done.result, at: done.at, text: RESULTS[done.result], words: done.words || '' } : null,
-    again: { open: !!done && !again && Date.parse(until) > Date.now(), until, said: again ? { at: again.at, words: again.words } : null },
+    result: done ? { id: done.result, at: done.at, text: done.result === 'nothing' && x.report.about.type === 'group' ? RESULTS.nothing_group : RESULTS[done.result].replace('{name}', () => (x.report.about.type === 'invite' ? 'who sent it' : (x.report.about.by || x.report.about)?.name || 'them')), words: done.words || '' } : null,
+    again: { open: !!done && !again && Date.parse(until) > Date.now(), until, text: done && until ? REPORT.again.replace('{day}', longDay(until)) : null, said: again ? { at: again.at, words: again.words } : null },
   };
 }
 const isMine = (x, account) => !!account && !!x.report.by && ((!!x.report.by.uuid && x.report.by.uuid === account.uuid) || x.report.by.id === account.id);
@@ -338,7 +352,7 @@ export function passed(who, which, { to, number: theirs = '', at = now() }) {
 // { result: a name of RESULTS, words?: for the reporter, acts?: [ids of trust-acts.js] }
 export function settle(who, which, { result, words = '', acts = [] }) {
   const x = mayOpen(one(which), who);
-  if (!Object.hasOwn(RESULTS, result)) throw bad(`What came of it? One of ${Object.keys(RESULTS).join(', ')}.`);
+  if (!Object.hasOwn(RESULTS, result) || result === 'nothing_group') throw bad(`What came of it? One of ${Object.keys(RESULTS).filter((r) => r !== 'nothing_group').join(', ')}.`);
   if (stateOf(x) === 'done') throw new HttpError(409, 'done', 'This one is settled.');
   step(x, 'done', who, { result, words: clean(words, 2000), acts: acts.map(String).slice(0, 20) });
   tellMine(x);
@@ -352,7 +366,7 @@ export function hold(who, which, { until, words }) {
 }
 // Every report about an account, or about a silicon of theirs here, without those about a child's safety: of these only how many.
 export function about(account) {
-  const is = (v) => !!v && ((!!v.uuid && v.uuid === account?.uuid) || (!!v.id && v.id === account?.id) || (/^si:/.test(v.id || '') && !!siliconHere(v.id) && may.isCustodian(siliconHere(v.id), account?.id)));
+  const is = (v) => !!v && ((!!v.uuid && v.uuid === account?.uuid) || (!!v.id && v.id === account?.id) || (/^si:/.test(v.id || '') && !!siliconHere(v.id) && may.isIn(siliconHere(v.id), account?.id)));
   return [...all().values()].filter((x) => x.where !== 'safety' && (is(x.report.about) || is(x.report.about.by))).map(row);
 }
 export const safetyAbout = (account) => [...all().values()].filter((x) => x.where === 'safety' && [x.report.about, x.report.about.by].some((v) => v && ((v.uuid && v.uuid === account?.uuid) || v.id === account?.id))).length;

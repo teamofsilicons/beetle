@@ -30,7 +30,7 @@ import * as social from './social.js';
 import * as sup from './supervisor.js';
 import * as acts from './trust-acts.js';
 import * as blocks from './trust-blocks.js';
-import { DATA } from './trust-words.js';
+import { DATA, LEAVING } from './trust-words.js';
 import * as trust from './trust.js';
 import { HttpError, bad, now, readJson, writeJson } from './util.js';
 
@@ -69,7 +69,9 @@ let orgsOf = async () => [];
 export const organizations = (fn) => { orgsOf = fn; };
 const inTheWay = async (session) => { for (const fn of guards) { const no = await fn(session); if (no) return no; } return null; };
 const mySilicons = (id) => silicons.all().filter((s) => may.isCustodian(s, id));
-const shown = (l) => (l ? { at: l.at, on: l.on, why: l.why, silicons: l.silicons, keep: l.why === 'asked' } : null);
+// The day it all goes. Of an account our team closed it moves: an objection stops the clock (trust-acts.js), null until we answered.
+const dayOf = (l) => { const on = l.why === 'closed' ? acts.closesOn(l) : undefined; return on === undefined ? l.on : on; };
+const shown = (l) => (l ? { at: l.at, on: dayOf(l), why: l.why, silicons: l.silicons, keep: l.why === 'asked' } : null);
 
 export async function look(session) {
   const { id } = session.account;
@@ -106,7 +108,7 @@ export async function stay(session) {
   if (!l) return look(session);
   if (l.why !== 'asked' || l.going) throw new HttpError(409, 'not_yours_to_keep', 'This can’t be taken back here.', 'Write to us if you think it is wrong.');
   back(l);
-  return look(session);
+  return { ...await look(session), said: LEAVING.back };
 }
 function back(l) { drop(l); if (!trust.rests({ id: l.id, uuid: l.uuid })) acts.wake(l.id); feed.tell(l.id, { type: 'trust' }); feed.tell(l.id, { type: 'my_data' }); }
 
@@ -125,6 +127,8 @@ trust.onAway(async (session) => {
   setTimeout(() => sweep(), 1000).unref();                                  // once their answer is out, and they are signed out
   return null;
 });
+// Their date was a slip after all, and our team believes them (trust.js, `believe`): what they have here stays.
+trust.onBelieve((who) => { const l = [...leavings().values()].find((x) => x.why === 'age' && !x.going && (x.uuid === who || x.id === who)); if (l) back(l); return !!l; });
 // Silicon Accounts deleted the account (trust-hook.js): there is no more of it to come back to.
 export async function accountGone(uuid, id) {
   const known = trust.idOf(uuid) || id || auth.signIns().find((s) => s.account.uuid === uuid)?.account.id || silicons.all().find((s) => s.ownerUuid === uuid)?.owner || records.homes().find((h) => h.uuid === uuid)?.carbon;
@@ -183,18 +187,11 @@ function emptyTrash(l) {
     }
   }
 }
-// The Home's folder belongs to a Linux user of its own, and Beetle can't empty it: the Home's agent can. Where the root
-// helper knows how (`beetle-home remove`, docs/trust.md), the folder and its user go as well.
+// The Home's folder belongs to a Linux user of its own: the root helper removes both (deploy/beetle-home, `remove`).
 async function emptyHome(l) {
   if (!records.home(l.id) && !fs.existsSync(sandbox.homeDirOf(l.id))) return;
   for (const a of (await home.view(l.id, { force: true }).catch(() => null))?.connected || []) await home.remove(l.id, a.id).catch(() => {});
-  if (sandbox.remove) await sandbox.remove(l.id);
-  else if (sandbox.isolated) {
-    const a = await sandbox.agent(l.id);
-    const top = sandbox.homeDirOf(l.id);
-    for (const e of await a.walk(top)) if (!String(e.path).includes('/')) await a.remove(path.join(top, e.path), true);
-    a.stop();
-  } else { sandbox.running(l.id)?.stop(); fs.rmSync(sandbox.homeDirOf(l.id), { recursive: true, force: true, maxRetries: 3 }); }
+  await sandbox.remove(l.id, l.uuid);
 }
 // Links to groups that they made, and their place in other groups' waiting lists.
 function groupLinks(l) {
@@ -239,11 +236,12 @@ const STEPS = [
   }],
 ];
 async function go(l) {
-  keep({ ...l, going: true, tries: (l.tries || 0) + 1, last: now() });
+  keep({ ...l, on: dayOf(l) || l.on, going: true, tries: (l.tries || 0) + 1, last: now() });
   const session = auth.signIns().filter((s) => s.account.uuid === l.uuid).at(-1) || null;
   for (const [name, step] of STEPS) {
     try { await step(l, session); } catch (e) { keep({ ...leavings().get(l.uuid), stuck: name }); throw new Error(`${name}: ${e.message}`); }
   }
+  if (l.why === 'closed') acts.emptied(l);
   drop(l);
 }
 let busy = null;
@@ -251,7 +249,7 @@ let busy = null;
 export function sweep(at = Date.now()) {
   busy ||= (async () => {
     const done = { gone: 0, waits: 0 };
-    for (const l of [...leavings().values()].filter((x) => Date.parse(x.on) <= at && !isHeld(x.uuid))) {
+    for (const l of [...leavings().values()].filter((x) => dayOf(x) && Date.parse(dayOf(x)) <= at && !isHeld(x.uuid))) {
       try { await go(l); done.gone += 1; } catch (e) { done.waits += 1; console.error(`[beetle] An account that leaves is not all gone yet (${e.message}). Tried again in an hour.`); }
     }
     for (const f of names(goneDir)) { const g = readJson(path.join(goneDir, f), null); if (!g?.at || Date.parse(g.at) + GONE < at) fs.rmSync(path.join(goneDir, f), { force: true }); }
@@ -260,5 +258,5 @@ export function sweep(at = Date.now()) {
   return busy;
 }
 // For the admin panel: who leaves, why and when, and what is stuck.
-export const list = () => [...leavings().values()].map((l) => ({ uuid: l.uuid, id: l.id, why: l.why, at: l.at, on: l.on, held: isHeld(l.uuid), tries: l.tries || 0, stuck: l.stuck || null }));
+export const list = () => [...leavings().values()].map((l) => ({ uuid: l.uuid, id: l.id, why: l.why, at: l.at, on: dayOf(l), held: isHeld(l.uuid), tries: l.tries || 0, stuck: l.stuck || null }));
 export function forgetForTests(account) { const l = account && of(account); if (l) drop(l); else if (!account) all = null; }
