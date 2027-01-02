@@ -113,6 +113,9 @@ private struct ChatPage: View {
         // A silicon's sidebar stands beside the messages where both have room; else it is a sheet.
         .onGeometryChange(for: Bool.self) { $0.size.width >= Self.column + StandardSide.messages } action: { m.standard.room($0 && tall == .regular && !sheet) }
         .padding(.bottom, keyboard)
+        // As small as the room over the keyboard, whatever it holds: with more than fits there (a silicon's request, a pin)
+        // it is laid out in the middle of that room, and its top goes under the chat's head.
+        .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
         .environment(\.chatTheme, m.standard.theme)
         .tint(m.standard.theme.tint)
         .background {

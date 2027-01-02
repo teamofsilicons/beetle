@@ -226,8 +226,6 @@ struct SiliconAskCards: View {
                     Ui.border.frame(height: 1)
                 }
             }
-            // Its whole height, also while a keyboard leaves the chat little: squeezed, it slid under the chat's head.
-            .fixedSize(horizontal: false, vertical: true)
             .background(Ui.background)
             .transition(.move(edge: .top).combined(with: .opacity))
         }
