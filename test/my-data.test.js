@@ -118,6 +118,7 @@ test('on the day all of it goes, everywhere; what is other people’s stays', as
   const done = await leave.sweep(real() + 15 * DAY);
   assert.deepEqual(done, { gone: 1, waits: 0 });
   assert.deepEqual(told, { uuid: t.uuids.ana, id: 'c:ana', why: 'asked' });
+  assert.equal(t.dm.convs.get(cid).draft.message_content, '', 'what wasn’t sent is cleared at Silicon DM');
   const left = everywhere('c:ana').concat(everywhere('c_ana'), everywhere(t.uuids.ana), everywhere('a1a1a1a1a1')).filter((f) => !/^(unzipped|copy\.zip)/.test(f));
   assert.deepEqual([...new Set(left)].filter(known), [`trust/gone/${t.uuids.ana}.json`]);
   assert.ok(!fs.existsSync(here('records/silicons/pebble')) && !fs.existsSync(here('homes/c_ana')));
@@ -128,6 +129,24 @@ test('on the day all of it goes, everywhere; what is other people’s stays', as
   assert.ok(fs.existsSync(here('trust/gone', `${t.uuids.ana}.json`)));
   await leave.sweep(real() + 181 * DAY);
   assert.deepEqual(everywhere('c:ana').filter((f) => known(f) && !/^(unzipped|copy\.zip)/.test(f)), []);
+});
+
+test('what wasn’t sent is cleared before somebody who leaves signs out of the last place; of nobody else, and a chat that fails holds nothing up', async () => {
+  const [one, two] = ['trip-one', 'trip-two'];
+  for (const at of [one, two]) t.dm.group(at, at, ['c:eve', 'c:bo']);
+  const draft = (at) => t.dm.convs.get(at).draft?.message_content;
+  const write = async (at, text) => assert.equal((await t.call('eve', 'PUT', `/api/chats/${encodeURIComponent(at)}/chat/draft?account=c%3Aeve`, { change: `change-${text.length}-${at.length}`, version: '', draft: { text } })).status, 200);
+  await write(one, 'Dear Bo'); await write(two, 'Dear Dee, and');
+  const eve = () => auth.signIns().find((s) => s.account.id === 'c:eve');
+  await leave.signingOut([eve()]);
+  assert.equal(draft(one), 'Dear Bo', 'they aren’t leaving');
+  await leave.begin({ id: 'c:eve', uuid: t.uuids.eve }, 'asked', Date.now() + 14 * DAY);
+  assert.equal(draft(one), 'Dear Bo', 'until the day everything is still there');
+  t.dm.fail = (method, at) => (method === 'PUT' && at.includes(encodeURIComponent(two)) && at.endsWith('/draft') ? { status: 500, code: 'broken', message: 'No.' } : null);
+  assert.equal((await post('eve', '/api/auth/logout')).status, 200);
+  t.dm.fail = null;
+  assert.deepEqual([draft(one), draft(two), eve()], ['', 'Dear Dee, and', undefined]);
+  assert.equal((await leave.sweep(Date.now() + 15 * DAY)).gone, 1, 'and without a sign-in the rest goes all the same');
 });
 
 test('found to be under 18 with things here: two weeks for a copy, then nothing but the mark', async () => {
