@@ -101,17 +101,18 @@ struct OrgInvitesPage: View {
 
     private func gives(_ l: OrgLink, _ org: MyOrg) -> String { l.teams.isEmpty ? org.name : "\(org.name), \(l.teams.map(\.name).listed)" }
     private func more(_ name: String, _ lines: @escaping @MainActor () -> [[MenuLine]]) -> some View {
-        ChoiceMenu(name, lines) { PhIcon(Ph.dotsThree, size: Fit.glyph, tint: Ui.secondary).frame(width: Fit.press, height: Fit.press).contentShape(Rectangle()) }.changes()
+        ChoiceMenu(name, lines) { PhIcon(Ph.dotsThree, size: Fit.glyph, tint: Ui.secondary).frame(width: Fit.press, height: Fit.press).contentShape(Rectangle()).aloneInMenu() }.changes()
     }
 
     private func invitation(_ i: OrgSent, _ page: OrgPage, _ org: MyOrg, last: Bool) -> some View {
         let waits = i.status == "pending", status = i.status == "expired" ? "It ended." : i.status == "declined" ? "They said no." : i.by.map { "by \($0)" }
-        let again: () async -> Void = { await page.run("Sent to \(i.to) again.") { _ = try await page.book.api.post("\(OrgPath.invites)/\(i.id.enc)/again", .object([:])); await page.again() } }
-        return ListRow(i.to, detail: ["\(i.handle).\(org.id)", i.teams.isEmpty ? nil : i.teams.listed, i.admin ? "as an admin" : nil, status, waits ? i.ends.map { "until \(OrgWhen.short($0))" } : nil].compactMap { $0 }.joined(separator: " · "), icon: Ph.envelopeSimple, divider: !last, trailing: {
-            if !waits { ActBtn("Send again", name: "Send the invitation to \(i.to) again", run: again) }
-            more("More about the invitation for \(i.to)") {
+        let to = AccountWords.bare(i.to)
+        let again: () async -> Void = { await page.run("Sent to \(to) again.") { _ = try await page.book.api.post("\(OrgPath.invites)/\(i.id.enc)/again", .object([:])); await page.again() } }
+        return ListRow(to, detail: ["\(i.handle).\(org.id)", i.teams.isEmpty ? nil : i.teams.listed, i.admin ? "as an admin" : nil, status, waits ? i.ends.map { "until \(OrgWhen.short($0))" } : nil].compactMap { $0 }.joined(separator: " · "), icon: Ph.envelopeSimple, divider: !last, trailing: {
+            if !waits { ActBtn("Send again", name: "Send the invitation to \(to) again", run: again) }
+            more("More about the invitation for \(to)") {
                 [waits ? (i.url.map { u in [MenuLine("Copy link", icon: Ph.copy) { Linked.copy(u) }] } ?? []) + [MenuLine("Send again", icon: Ph.paperPlaneTilt) { Task { await again() } }] : [],
-                 [MenuLine(waits ? "Take back" : "Take off the list", icon: Ph.x, danger: waits) { Task { await page.run("The invitation for \(i.to) is taken back.") { _ = try await page.book.api.delete("\(OrgPath.invites)/\(i.id.enc)"); await page.again() } } }]].filter { !$0.isEmpty }
+                 [MenuLine(waits ? "Take back" : "Take off the list", icon: Ph.x, danger: waits) { Task { await page.run("The invitation for \(to) is taken back.") { _ = try await page.book.api.delete("\(OrgPath.invites)/\(i.id.enc)"); await page.again() } } }]].filter { !$0.isEmpty }
             }
         })
     }

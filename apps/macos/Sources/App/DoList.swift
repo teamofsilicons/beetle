@@ -34,8 +34,26 @@ enum DoList {
         case "page": if let p = ["add": BeginPage.add, "make": .make, "orgs": .orgs, "welcome": .welcome, "choose": .choose][with] ?? Begin.page(in: with) { Begin.shared.open(p) }
         case "new": Beetle.nav.go(.newSilicon(resume: nil))
         case "say": print("do: \(Accounts.shared.now?.accountId ?? "nobody") · \(Beetle.repo.me?.account?.id ?? "-") · \(Beetle.repo.items.count) chats · \(Beetle.nav.page.map { "\($0)" } ?? "nothing open") · \(Accounts.shared.here.map { "\($0.place) \($0.unread)" }.joined(separator: ", "))"); fflush(stdout)
+        // Keys as if they were pressed in the window: `esc`, `down`, `up`, `enter`; `type some words` puts them in where the keys are.
+        case "esc": press(53, "\u{1b}")
+        case "down": press(125, "\u{f701}")
+        case "up": press(126, "\u{f700}")
+        case "enter": press(36, "\r")
+        case "type": (Windows.mainWindow?.firstResponder as? NSTextView)?.insertText(with, replacementRange: NSRange(location: NSNotFound, length: 0))
+        case "close": Windows.mainWindow?.performClose(nil)
+        case "main": Windows.main()
+        case "keys":
+            let at = Windows.mainWindow?.firstResponder, row = at as? ChatListRow
+            print("do: keys \(at.map { "\(type(of: $0))" } ?? "-") \(row?.key ?? "") · open \(Beetle.nav.page?.chatKey ?? "nothing") · beside \(Beetle.nav.beside != nil) · draft \(Beetle.repo.items.compactMap { i in Beetle.repo.draftPreview(for: i).map { "\(i.key)=\($0)" } }) · unread \(Beetle.repo.items.map(\.unread).reduce(0, +))"); fflush(stdout)
         case "quit": exit(0)
         default: print("do: \(what)?")
+        }
+    }
+
+    private static func press(_ code: UInt16, _ c: String) {
+        guard let w = Windows.mainWindow else { return }
+        for t in [NSEvent.EventType.keyDown, .keyUp] {
+            if let e = NSEvent.keyEvent(with: t, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, characters: c, charactersIgnoringModifiers: c, isARepeat: false, keyCode: code) { NSApp.sendEvent(e) }
         }
     }
 

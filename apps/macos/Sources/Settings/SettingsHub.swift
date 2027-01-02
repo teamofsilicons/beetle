@@ -189,6 +189,8 @@ private struct SettingsSide: View {
     @State private var things: [SettingThing] = []
     @FocusState private var looking: Bool
 
+    /// The section that is open, by the name its row has here: the list is taller than the window, and it is scrolled to it.
+    private var here: String { place.at.org.map { "org \($0.section.rawValue)" } ?? "section \(place.at.section.rawValue)" }
     private var found: [SettingThing] { SettingsFind.find(place.words, in: things) }
 
     var body: some View {
@@ -202,6 +204,7 @@ private struct SettingsSide: View {
                     .padding(.horizontal, 10).padding(.bottom, 12)
                 }
                 .onChange(of: chosen) { _, n in to.scrollTo("found \(n)") }
+                .onChange(of: here, initial: true) { _, n in if place.words.isBlank { DispatchQueue.main.async { to.scrollTo(n) } } }
             }
             me
         }
@@ -239,7 +242,7 @@ private struct SettingsSide: View {
             let these = MacSection.allCases.filter { $0.group == g && $0.here }
             if !these.isEmpty {
                 if g != .first { Text(verbatim: g == .org ? Beetle.repo.me?.org?.name ?? g.rawValue : g.rawValue).type(Txt.tiny.size(11.5)).padding(.leading, 10).padding(.top, 14).padding(.bottom, 4).accessibilityAddTraits(.isHeader) }
-                if g == .org { ForEach(OrgSection.mine) { s in orgRow(s) } } else { ForEach(these) { s in row(s) } }
+                if g == .org { ForEach(OrgSection.mine) { s in orgRow(s).id("org \(s.rawValue)") } } else { ForEach(these) { s in row(s).id("section \(s.rawValue)") } }
             }
         }
     }

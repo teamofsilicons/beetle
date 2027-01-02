@@ -16,6 +16,6 @@ struct BeginLayer: View {
 enum BeginRoom {
     static let top: CGFloat = Bar.height
     /// Clear of the window's own buttons.
-    static let left: CGFloat = 76
+    static let left: CGFloat = 84
     static var handle: some View { WindowDrag() }
 }
