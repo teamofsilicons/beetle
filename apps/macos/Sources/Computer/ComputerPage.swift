@@ -24,7 +24,12 @@ struct ComputerPage: View {
                         Btn(mac.grants.off ? "Turn on" : "Turn everything off", look: mac.grants.off ? .accent : .danger) { mac.setOff(!mac.grants.off) }
                     }
                 }
-                .padding(.top, 8)
+                .padding(.top, 8).setting("off")
+                if mac.hasTerminals || all.count > 0 {
+                    Card { ListRow("Terminals", detail: open == 0 ? "None is open. Silicons’ terminals show here live, and your own." : open == 1 ? "1 open, live" : "\(open) open, live", icon: Ph.terminalWindow, chevron: true, divider: false, action: { Beetle.nav.go(.terminals) }) }.padding(.top, 10)
+                }
+                now
+                if all.count > 1 { SectionLabel("Who may do what").setting("table"); WhoMay(silicons: all) }
                 ForEach(all) { s in SiliconParts(who: s) }
                 permissions
                 waitsFor
@@ -38,6 +43,21 @@ struct ComputerPage: View {
     }
 
     private func read() async { lines = await Log.read() }
+
+    private var open: Int { mac.rows.filter { $0.isTerminal && !$0.standing.over }.count }
+
+    /// What silicons do here this moment, each with a way to end it.
+    @ViewBuilder private var now: some View {
+        let all = mac.running.filter { $0.asker != nil }
+        if !all.isEmpty {
+            HStack { SectionLabel("Running now"); if all.count > 1 { Btn("Stop all", look: .ghost) { mac.stopEverything() }.padding(.top, 12) } }
+            Card {
+                ForEach(all) { r in
+                    ListRow(RunningStrip.words([r], r), divider: r.id != all.last?.id, action: r.isTerminal ? { Beetle.nav.go(.terminals) } : nil) { if let a = r.asker { Avatar(ThisMac.who(a), size: 24) } } trailing: { Btn("Stop", look: .secondary) { mac.stop(r) } }
+                }
+            }
+        }
+    }
 
     /// What macOS itself has to let Beetle do, only for what was allowed.
     @ViewBuilder private var permissions: some View {
@@ -78,7 +98,7 @@ struct ComputerPage: View {
     }
 
     @ViewBuilder private var rules: some View {
-        SectionLabel("Always")
+        SectionLabel("Always").setting("always")
         Card {
             VStack(alignment: .leading, spacing: 0) {
                 Fine().padding(14)
@@ -102,7 +122,7 @@ struct ComputerPage: View {
 
     @ViewBuilder private var happened: some View {
         if !lines.isEmpty {
-            SectionLabel("What happened here")
+            SectionLabel("What happened here").setting("happened")
             Card {
                 let shown = Array(lines.prefix(allLines ? 300 : 8))
                 ForEach(shown) { l in DidRow(line: l, last: l.id == shown.last?.id) }
@@ -224,15 +244,10 @@ struct ChoiceRow: View {
                     if grant?.level == .folders { Text(Grant.reach).type(Txt.small).fixedSize(horizontal: false, vertical: true) }
                 }
                 Spacer(minLength: 8)
-                Menu {
-                    choice(.always) { choose(Grant(level: .always)) }
-                    choice(.ask) { choose(Grant(level: .ask)) }
-                    if part.hasFolders { choice(.folders) { pick() } }
-                    choice(.deny) { choose(Grant(level: .deny)) }
-                } label: {
+                GrantMenu(part: part, grant: grant, choose: choose) {
                     HStack(spacing: 4) { Text(name).type(Txt.small.color(grant == nil ? Ui.secondary : Ui.ink)); PhIcon(Ph.caretDown, size: 11, tint: Ui.textMuted) }.padding(.horizontal, 10).frame(height: 28)
                 }
-                .menuStyle(.button).buttonStyle(RoundPress(background: Ui.muted)).menuIndicator(.hidden).fixedSize()
+                .buttonStyle(RoundPress(background: Ui.muted)).fixedSize()
                 .accessibilityLabel("\(part.label): \(name)")
             }
             .padding(.leading, 14).padding(.trailing, 8).padding(.vertical, 9)
@@ -240,20 +255,7 @@ struct ChoiceRow: View {
         }
     }
 
-    private var name: String { grant.map { $0.level == .folders ? "Always in folders" : $0.level.label } ?? "Asks the first time" }
-
-    private func choice(_ l: Level, _ go: @escaping () -> Void) -> some View { Toggle(l.label, isOn: Binding(get: { grant?.level == l }, set: { _ in go() })) }
-
-    private func pick() {
-        let p = NSOpenPanel()
-        p.canChooseDirectories = true; p.canChooseFiles = false; p.allowsMultipleSelection = true; p.canCreateDirectories = true
-        p.prompt = "Allow"
-        p.message = "Choose the folders. \(Grant.reach)"
-        guard p.runModal() == .OK else { return }
-        let folders = p.urls.map { Paths.real($0.path) }.filter { $0 != "/" }
-        if folders.contains(where: { $0 == Paths.home || Paths.inside(Paths.home, [$0]) }) { Toast.show("That is your whole home folder. Pick one inside it."); return }
-        if !folders.isEmpty { choose(Grant(level: .folders, folders: folders)) }
-    }
+    private var name: String { GrantMenu<EmptyView>.name(grant) }
 }
 
 extension Part {

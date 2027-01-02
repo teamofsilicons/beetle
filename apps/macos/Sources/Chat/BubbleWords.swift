@@ -493,6 +493,8 @@ final class Said {
     private static var kept: [Key: (said: Said, at: Int)] = [:]
     private static var now = 0
     private static let most = 1200
+    /// Every size of them is another now.
+    static func forget() { kept = [:] }
 
     static func of(_ id: String, _ text: String, markdown: Bool, ink: Color, mine: Bool, names: ChatNames) -> Said {
         now += 1

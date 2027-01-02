@@ -9,7 +9,8 @@ extension TypeStyle {
 
 enum Txt {
     static let body = TypeStyle(size: 14, line: 20)
-    static let bubble = TypeStyle(size: 14.5, line: 20.5)
+    /// The words in a chat, as big as the person likes them (Settings).
+    static var bubble: TypeStyle { TypeStyle(size: 14.5 * ChatSize.now.by, line: 20.5 * ChatSize.now.by) }
     static let small = TypeStyle(size: 12.5, line: 17, color: Ui.textMuted)
     static let tiny = TypeStyle(size: 11, line: 14, color: Ui.textMuted)
     static let label = TypeStyle(size: 13.5, line: 18, weight: 500)
@@ -18,7 +19,7 @@ enum Txt {
     static let display = TypeStyle(size: 28, line: 34, weight: 700, tracking: -0.03)
     static let mono = TypeStyle(size: 12, line: 17, tracking: 0, mono: true)
     /// A heading in a message, and a smaller one.
-    static let bubbleHeads: (CGFloat, CGFloat) = (17, 15)
+    static var bubbleHeads: (CGFloat, CGFloat) { (17 * ChatSize.now.by, 15 * ChatSize.now.by) }
 }
 
 extension View {

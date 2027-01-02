@@ -97,11 +97,10 @@ enum Windows {
         show(w)
     }
 
-    static func settings(_ tab: SettingsTab? = nil) {
-        if let tab { SettingsPlace.shared.tab = tab }
-        let w = window("settings", size: NSSize(width: 640, height: 560), least: NSSize(width: 600, height: 420)) { SettingsWindow() }
-        w.title = "Settings"
-        show(w)
+    /// Settings, over the chats.
+    static func settings(_ spot: SettingsSpot? = nil) {
+        main()
+        SettingsPlace.shared.show(spot)
     }
 
     private static func show(_ w: NSWindow) {
@@ -270,8 +269,8 @@ enum AppHooks {
 }
 
 /// Links into the app: the end of signing in, a chat from a notification or a widget, a page.
-/// `beetle://chat/<key>`, `beetle://home`, `beetle://usage`, `beetle://settings`, `beetle://computer`,
-/// `beetle://terminals`, `beetle://new`, `beetle://silicon/<handle>[/<part>]`, `beetle://ask[?text=…]`,
+/// `beetle://chat/<key>`, `beetle://settings[/<section>[/<page>]]` (`SettingsSpot`; `home`, `usage`, `computer` and
+/// `terminals` alone lead there too), `beetle://new`, `beetle://silicon/<handle>[/<part>]`, `beetle://ask[?text=…]`,
 /// `beetle://web?u=<https address>`.
 @MainActor
 enum Links {
@@ -310,6 +309,8 @@ enum Links {
             let f = url.fragment ?? ""
             if OpenLinks.sameOrigin(url, base: Beetle.api.base), f.hasPrefix("/s/") || f.hasPrefix("/c/"), let id = String(f.dropFirst(3)).removingPercentEncoding, !id.isEmpty {
                 Open.chat((f.hasPrefix("/s/") ? "s:" : "c:") + id)
+            } else if OpenLinks.sameOrigin(url, base: Beetle.api.base), f == "/settings" || f.hasPrefix("/settings/") {
+                Windows.settings(SettingsSpot(path: f.split(separator: "/").dropFirst().map(String.init)))
             } else { Open.link(url) }
             return
         }
@@ -329,7 +330,8 @@ enum Links {
             if let show = q("show") { nav.beside = show == "pins" ? .pins : show == "files" ? .files : show == "search" ? .search : .info }
         case "home": nav.go(.home)
         case "usage": nav.go(.usage)
-        case "settings": Windows.settings(q("tab").flatMap(SettingsTab.init(rawValue:)))
+        // (`?tab=` is how its four pages were asked for before.)
+        case "settings": Windows.settings(SettingsSpot(path: parts.isEmpty ? [q("tab")].compactMap { $0 } : parts))
         case "computer": nav.go(.computer)
         case "terminals": nav.go(.terminals)
         case "new": nav.over = parts.first == "group" ? .newGroup : .newChat

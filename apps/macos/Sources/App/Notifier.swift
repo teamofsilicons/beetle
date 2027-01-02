@@ -106,7 +106,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         // An old line only now heard of is not news.
         guard !item.muted, !seen, unread(item.key), let when = When.parse(at), missed || Date().timeIntervalSince(when) < 600 else { return }
         // Beetle in front makes only its small sound. Behind the lock nothing is in front.
-        if Beetle.here.looking { if voice() == .aloud, Beetle.prefs.sounds { Sounds.arrived() }; return }
+        if Beetle.here.looking { if voice() == .aloud, !MacQuiet.now, Beetle.prefs.sounds { Sounds.arrived() }; return }
         guard Beetle.prefs.notify else { return }
         let who = item.sender(last)
         let words = Beetle.prefs.notifyWords
@@ -132,8 +132,8 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     private func voice() -> Telling.Voice { Telling.voice(quiet: Beetle.here.quiet, sounded: &sounded) }
 
     /// As loud as it is to be: to the list only, up without a sound, or both.
-    private func voiced(_ c: UNMutableNotificationContent) {
-        let v = voice()
+    private func voiced(_ c: UNMutableNotificationContent, asks: Bool = false) {
+        let v: Telling.Voice = MacQuiet.now && !asks ? .quiet : voice()
         c.interruptionLevel = v == .quiet ? .passive : .active
         c.sound = v == .aloud && Beetle.prefs.sounds ? .default : nil
     }
@@ -158,7 +158,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
             c.categoryIdentifier = Kind.ask + i.choices.joined(separator: "\u{1f}")
         }
         if let who, let face = await Self.face(who) { c.attachments = [face] }
-        voiced(c)
+        voiced(c, asks: i.kind == "ask")
         try? await center.add(UNNotificationRequest(identifier: "item:\(i.id)", content: c, trigger: nil))
     }
 

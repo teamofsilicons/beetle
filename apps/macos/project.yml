@@ -227,6 +227,7 @@ targets:
       - path: Sources/Core
       - path: Sources/Look
       - path: Sources/Computer/Kit
+      - path: Sources/Settings/Kit
       - path: ../apple/Shared/Core
         group: Apple
       - path: ../apple/Shared/Look
