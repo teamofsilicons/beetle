@@ -21,6 +21,8 @@ export const keyOf = (session) => keyFor(session.account.id);
 export const keyFor = (id) => { const org = orgs.orgOf(id); return org ? `org:${org}` : id; };
 // Whether this person is the one a silicon belongs to. Nobody is, for an organization's.
 export const isCustodian = (spec, id) => !isOrg(spec.owner) && spec.owner === id;
+// Whether it is one of the Home with this key, a person's or an organization's.
+export const isIn = (spec, key) => spec.owner === key;
 // A Home's name as people read it.
 export const nameOfHome = (key) => (isOrg(key) ? orgs.nameOf(orgIn(key)) : String(key));
 

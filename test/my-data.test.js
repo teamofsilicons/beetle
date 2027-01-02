@@ -55,6 +55,7 @@ test('a copy: made in the background, whole, readable by another app, and for it
   assert.equal(JSON.parse(read('blocked.json'))[0].id, 'c:cy');
   assert.equal(JSON.parse(read('how-you-use-beetle.json')).account, t.uuids.ana);
   assert.equal(JSON.parse(read('account.json')).age.ok, true);
+  assert.ok('birthday' in JSON.parse(read('account.json')));
   assert.equal(JSON.parse(read('silicons/pebble/settings.json')).id, 'si:pebble');
   assert.ok(files.includes('silicons/pebble/log.txt'));
   for (const p of copy.parts) assert.ok(read('README.md').includes(p.file) && !p.note, `${p.file} ${p.note || ''}`);
@@ -165,6 +166,17 @@ test('what is kept for a time only goes when it is over', async () => {
   const log = here('records/computers/c_bo/log.jsonl');
   fs.mkdirSync(path.dirname(log), { recursive: true });
   fs.writeFileSync(log, [400, 300].map((n) => `${JSON.stringify({ at: new Date(day(n)).toISOString(), what: `${n}` })}\n`).join(''));
+  const month = (n) => `log-${new Date(day(n)).toISOString().slice(0, 7)}.jsonl`;
+  const team = here('records/admin');
+  fs.mkdirSync(team, { recursive: true });
+  for (const n of [430, 300, 0]) fs.writeFileSync(path.join(team, month(n)), '{}\n');
+  const old = () => fs.readdirSync(here('trash')).filter((n) => n.startsWith('old-')).length;
+  await clean.sweep();
+  assert.equal(old(), 2, 'what lay there before this first ran counts its thirty days from then');
+  assert.deepEqual(fs.readdirSync(team).sort(), [month(300), month(0)].sort(), 'and the team’s log goes by whole months, after a year');
+  const first = JSON.parse(fs.readFileSync(here('trust/cleaning.json'), 'utf8')).since;
+  assert.ok(Math.abs(Date.parse(first) - Date.now()) < 600e3);
+  fs.writeFileSync(here('trust/cleaning.json'), JSON.stringify({ since: new Date(day(200)).toISOString() }));
   await clean.sweep();
   assert.deepEqual(fs.readdirSync(here('trash')), [`new-${/new-(\d+)/.exec(fs.readdirSync(here('trash'))[0])[1]}`]);
   assert.ok(!/"400"/.test(fs.readFileSync(log, 'utf8')) && /"300"/.test(fs.readFileSync(log, 'utf8')));

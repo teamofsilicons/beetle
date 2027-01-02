@@ -18,6 +18,7 @@ import * as records from './records.js';
 import * as silicons from './silicons.js';
 import * as social from './social.js';
 import * as trust from './trust.js';
+import { BLOCK } from './trust-words.js';
 import { HttpError, api, bad, now, readJson, writeJson } from './util.js';
 
 const dir = path.join(config.dataDir, 'trust', 'blocks');
@@ -56,7 +57,7 @@ function tellAgain(session) {
 
 // ---------- what they do ----------
 
-export function list(session) { tellAgain(session); return { items: itemsOf(session.account.id).map(shown).sort((a, b) => b.at.localeCompare(a.at)) }; }
+export function list(session) { tellAgain(session); return { items: itemsOf(session.account.id).map(shown).sort((a, b) => b.at.localeCompare(a.at)), words: BLOCK }; }
 export async function block(session, who) {
   const carbon = session.account.id;
   const ref = String(who || '').trim().toLowerCase();
@@ -82,16 +83,16 @@ export async function unblock(session, who) {
   const ref = String(who || '').trim().toLowerCase();
   const x = itemsOf(carbon).find((y) => y.id === ref || y.uuid === ref);
   if (!x) return { ok: true };
-  if (x.calls && !await ring(session, x.uuid || x.id, false).catch(() => false)) throw new HttpError(503, 'ring_unavailable', 'Silicon Ring didn’t answer, so their calls would still be held back.', 'Try again in a moment.');
+  if (x.calls && !await ring(session, x.uuid || x.id, false).catch(() => false)) throw new HttpError(503, 'ring_unavailable', `That didn’t work yet: calls from ${x.name || x.id} still wouldn’t reach you.`, 'Please try again in a moment.');
   write(carbon, itemsOf(carbon).filter((y) => y !== x));
   return { ok: true };
 }
 
 // ---------- what holds them back: one line each in the files named in docs/trust.md, "The hooks" ----------
 
-const REFUSED = () => new HttpError(403, 'cannot_reach', 'You can’t reach them from here.');
+const REFUSED = (name) => new HttpError(403, 'cannot_reach', `You can’t reach ${name} here.`);
 // Before somebody writes to, calls, invites or adds people: throws when one of them blocked them. `who`: an id, or some.
-export function refuse(from, who) { for (const x of [].concat(who || [])) { const id = typeof x === 'string' ? x : x?.id; if (/^c:/.test(String(id)) && has(id, from)) throw REFUSED(); } }
+export function refuse(from, who) { for (const x of [].concat(who || [])) { const id = typeof x === 'string' ? x : x?.id; if (/^c:/.test(String(id)) && has(id, from)) throw REFUSED(x?.name || id); } }
 export const refuseChat = (session, cid) => { if (!String(cid).startsWith('g:')) refuse(session.account, rail.directOther(session, cid)?.id); };
 export const reachable = (from, ids) => ids.filter((id) => !has(id, from));
 // A silicon that wants to use somebody's phone or computer.

@@ -1,6 +1,7 @@
 // Before something is changed for somebody: whom it is about, what it does, what it would interrupt, and why it is done.
 // Nothing happens without all of that. The server asks for the same again, and writes it in the log.
 import { tell } from './ask.js';
+import { form } from './fields.js';
 import { button, el, face, ic, iconButton, say, swap, toast } from './ui.js';
 
 let may = false;
@@ -8,6 +9,8 @@ export const mayChange = (yes) => { if (yes != null) may = yes; return may; };
 
 // Who does several things for one person gives the same reason for each.
 const reasons = new Map();
+// What was being written when somebody closed the question, kept until this page is left.
+const drafts = new Map();
 
 // The button for a change, or nothing for somebody who may only look.
 export const changes = (label, what, { icon, kind = 'sm', key, ...props } = {}) => may && button(label, { icon, kind, key: key || `do-${what.action}-${what.target || ''}`, ...props, on: { click: () => ask(what) } });
@@ -17,10 +20,12 @@ const shares = (most) => { const top = parseInt(most, 10) || 100; return [...new
 const megabytes = (v) => { const m = /^(\d+)([MG])$/.exec(v || ''); return m ? Number(m[1]) * (m[2] === 'G' ? 1024 : 1) : null; };
 const inWords = (mb) => (mb >= 1024 ? `${Number((mb / 1024).toFixed(2))} GB` : `${mb} MB`);
 
-// `what`: { action, home, target, value, done } with home the id of whose it is; `done` is called after it went well.
-// `limits` (home.limit only): what the Home has now and the most it can have.
+// `what`: { action, home, target, report, done } with home the id of whose it is and report the one it is done for; `done`
+// is called after it went well. `limits` (home.limit only): what the Home has now and the most it can have.
 export async function ask(what) {
-  const { action, home, target, limits, done } = what;
+  const { action, home, target, report, limits, done } = what;
+  const draft = [action, home, target, report].join('|');
+  let asked = null;                        // the fields the server wants filled in
   let value = limits ? { memory: limits.memory, cpu: limits.cpu } : undefined;
   let first = null;                        // what the server says it would do
   let busy = false;
@@ -31,6 +36,7 @@ export async function ask(what) {
   const back = document.activeElement?.dataset?.key;
   const close = () => {
     if (busy) return;
+    if (asked) drafts.set(draft, asked.typed());
     dialog.close();
     dialog.remove();
     if (back) [...document.querySelectorAll('[data-key]')].find((x) => x.dataset.key === back)?.focus({ preventScroll: true });
@@ -41,7 +47,7 @@ export async function ask(what) {
   swap(body, el('p', { class: 'dim' }, 'Looking at what this would do…'));
   dialog.showModal();
 
-  const look = async () => { first = await tell('check', { action, home, target, value }); };
+  const look = async () => { first = await tell('check', { action, home, target, report, value }); };
   try { await look(); } catch (e) {
     title.textContent = 'That can’t be done';
     swap(body, problem(e), el('footer', {}, button('Close', { on: { click: close } })));
@@ -49,7 +55,8 @@ export async function ask(what) {
     return;
   }
   if (!dialog.isConnected) return;
-  const { person } = first;
+  const { person, subject } = first;
+  const confirm = first.confirm || person.id;
   title.textContent = first.title;
 
   const says = el('p', { class: 'ask-says' }, first.says);
@@ -68,9 +75,13 @@ export async function ask(what) {
   };
   warn(first.warnings);
 
-  const ready = () => { act.disabled = busy || reason.value.trim().length < 3 || (typed && typed.value.trim() !== person.id) || (!warning.hidden && !despite.checked); };
+  const ready = () => { act.disabled = busy || (!first.kept && reason.value.trim().length < 3) || (asked && !asked.whole()) || (typed && typed.value.trim() !== person.id) || (!warning.hidden && !despite.checked); };
 
   const fields = [];
+  if (first.fields?.length) {
+    asked = form(first.fields, { reads: first.reads, had: drafts.get(draft), changed: () => ready() });
+    fields.push(...asked.nodes);
+  }
   if (limits) {
     const choose = (label, name, usual, options, current, word) => el('div', { class: 'field' }, el('label', { class: 'field-label', for: `ask-${name}` }, label),
       el('select', { class: 'select', id: `ask-${name}`, on: { change: async (e) => {
@@ -83,19 +94,21 @@ export async function ask(what) {
   }
 
   swap(body,
-    el('div', { class: 'ask-who' }, face(person), el('div', {}, el('b', {}, person.name || person.id), el('span', { class: 'mono' }, person.id))),
+    person ? el('div', { class: 'ask-who' }, face(person), el('div', {}, el('b', {}, person.name || person.id), el('span', { class: 'mono' }, person.id)))
+      : el('div', { class: 'ask-who' }, el('span', { class: 'thing-icon' }, ic('flag')), el('div', {}, el('b', {}, subject.label), el('span', { class: 'mono' }, subject.no))),
     says, ...fields, warning,
-    el('div', { class: 'field' }, el('label', { class: 'field-label', for: 'ask-reason' }, 'Why'), reason, el('span', { class: 'field-hint', id: 'ask-reason-hint' }, 'It goes in the log with your name. Everyone on the team can read it.')),
+    first.kept ? el('p', { class: 'field-hint' }, KEPT[first.kept])
+      : el('div', { class: 'field' }, el('label', { class: 'field-label', for: 'ask-reason' }, 'Why'), reason, el('span', { class: 'field-hint', id: 'ask-reason-hint' }, 'It goes in the log with your name. Everyone on the team can read it.')),
     typed && el('div', { class: 'field' }, el('label', { class: 'field-label', for: 'ask-typed' }, 'Type ', el('span', { class: 'mono' }, person.id), ' to confirm'), typed),
     trouble, el('footer', {}, cancel, act));
   ready();
-  (limits ? body.querySelector('select') : reason).focus();
+  (limits ? body.querySelector('select') : asked?.first || (first.kept ? act.disabled ? cancel : act : reason)).focus();
 
   async function go() {
     ready();
     if (act.disabled) return;
     busy = true;
-    reasons.set(home, reason.value.trim());
+    if (!first.kept) reasons.set(home, reason.value.trim());
     const fixed = [...body.querySelectorAll('input, select, textarea'), cancel];
     for (const x of fixed) x.disabled = true;
     act.disabled = true;
@@ -103,10 +116,12 @@ export async function ask(what) {
     act.replaceChildren(ic('circle-notch', { cls: 'turning' }), 'Working on it');
     swap(trouble);
     try {
-      const r = await tell('do', { action, home, target, value, reason: reason.value.trim(), confirm: person.id, despite: !warning.hidden && despite.checked });
+      const r = await tell('do', { action, home, target, report, value: asked ? asked.value() : value, reason: reason.value.trim(), confirm, despite: !warning.hidden && despite.checked });
       busy = false;
+      asked = null;
+      drafts.delete(draft);
       close();
-      toast(`${r.title}, for ${person.name || person.id}: ${r.how}`);
+      toast(person ? `${r.title}, for ${person.name || person.id}: ${r.how}` : `${r.title}: ${r.how}`);
       done?.();
     } catch (e) {
       busy = false;
@@ -119,4 +134,10 @@ export async function ask(what) {
     }
   }
 }
+// Where the reason goes when it isn't for the log.
+const KEPT = {
+  decision: 'The log says who decided it, for whom and when. Why stays with the decision.',
+  report: 'The log says who did it and when. What you write stays with the report.',
+  hold: 'The log says who did it and when. Who asked for it stays with it.',
+};
 const problem = (e) => el('div', { class: 'ask-problem', role: 'alert' }, ic('warning-circle', { solid: true }), el('div', {}, el('p', {}, e.message), e.hint && el('p', { class: 'dim' }, e.hint)));

@@ -2,6 +2,14 @@
 import { ask, count, el, empty, face, levelIcon, live, many, search, swap, walk, say } from './ui.js';
 import { finding, lastHere, linkTo, names, row } from './rows.js';
 
+// Reports have a clock, so they stand before everything else.
+function reports(r) {
+  const open_ = r.open + (r.safety.open || 0);
+  const late = r.late + (r.safety.late || 0);
+  const says = [open_ > 0 && `${many(open_, 'report waits', 'reports wait')}${late ? `, ${late} late` : ''}`, r.objections > 0 && many(r.objections, 'person doesn’t agree with a decision', 'people don’t agree with a decision'), r.stuck > 0 && many(r.stuck, 'account could not be deleted', 'accounts could not be deleted')].filter(Boolean);
+  return says.length > 0 && el('ul', { class: 'host', 'aria-label': 'Reports' }, says.map((text, i) => el('li', { class: late && !i ? 'bad' : 'warn' }, levelIcon(late && !i ? 'bad' : 'warn'), el('span', {}, text))), el('li', { class: 'host-go' }, el('a', { href: '#/reports', 'data-key': 'reports' }, 'Open Reports')));
+}
+
 export function open(root) {
   let finding_ = null;                     // a search on its way
   const found = el('div', { class: 'found', hidden: true });
@@ -28,6 +36,7 @@ export function open(root) {
     return [
       el('p', { class: 'sum' }, [[count(c.all), c.all === 1 ? 'person' : 'people', '#/people'], [count(c.here), 'here now', '#/people?show=here'], [`${count(c.running)} of ${count(c.silicons)}`, 'silicons running', '#/machine'], [count(c.busy), 'at work', '#/machine']].map(([n, words, to]) => el('a', { href: to }, el('b', {}, n), ` ${words}`))),
       a.host.length > 0 && el('ul', { class: 'host', 'aria-label': 'The machine' }, a.host.map((h) => el('li', { class: h.level }, levelIcon(h.level), el('span', {}, h.text))), el('li', { class: 'host-go' }, el('a', { href: '#/machine', 'data-key': 'machine' }, 'Look at the machine'))),
+      reports(a.reports),
       a.needs.length ? el('ul', { class: 'needs' }, a.needs.map((n) => el('li', { class: `need ${n.health}` },
         el('div', { class: 'need-top' }, el('a', { href: linkTo(n.person.id), 'data-key': `need-${n.person.id}` }, face(n.person), names(n.person)), el('span', { class: 'dim' }, lastHere(n))),
         el('ul', { class: 'findings' }, n.findings.map((f) => finding(f, { home: n.person.id, done: () => list.again() }))),

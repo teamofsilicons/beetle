@@ -37,8 +37,10 @@ test('somebody new is asked for their age, then for the terms, and gets nothing 
   assert.deepEqual(kept.agreed.map((a) => [a.what, a.version, a.on]), [['terms', then.version, { platform: 'ios', app: '1.4.0' }], ['rules', docs.current('rules').version, { platform: 'ios', app: '1.4.0' }], ['ai', '1', { platform: 'ios', app: '1.4.0' }]]);
 });
 
-test('the date of birth is kept nowhere, nor an age', () => {
-  assert.ok(!/1990|03-04/.test(everything()));
+test('the year somebody was born is kept nowhere, nor an age: only the day and the month, for a birthday', () => {
+  assert.ok(!/1990/.test(everything()));
+  assert.equal(trust.get(t.uuids.bo).birthday, '03-04');
+  assert.equal(everything().split('03-04').length, 2, 'in one place');
   assert.deepEqual(Object.keys(trust.get(t.uuids.bo).age).sort(), ['at', 'by', 'from', 'ok'].filter((k) => k !== 'from').sort());
 });
 

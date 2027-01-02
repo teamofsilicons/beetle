@@ -329,6 +329,14 @@ function accountFrom(me) {
   return { uuid: a.uuid, id: a.id, kind: a.kind || (String(a.id).startsWith('si:') ? 'silicon' : 'carbon'), display_name: a.display_name || a.name || a.id, pfp_url: a.pfp_url || a.photo_url || null, timezone: a.timezone || null };
 }
 
+// What Silicon Accounts says of somebody with each sign-in and each fresh token, for who has to know more of it than is kept
+// here (trust.js: whether they are of age). fn(account, said): `said` is its answer as it came, and is written down nowhere.
+const hearing = [];
+export const onSaid = (fn) => { hearing.push(fn); };
+async function heard(account, said) { if (said) for (const fn of hearing) await Promise.resolve(fn(account, said)).catch((e) => console.error(`[beetle] What Silicon Accounts said of an account was not understood: ${e.message}`)); }
+// Something of an account is different there: the next thing done with its sign-ins asks for it.
+export function askSoon(uuid) { for (const s of Object.values(sessions)) if (s?.account?.uuid === uuid && s.tokens?.refreshed_at) s.tokens.refreshed_at = 0; }
+
 // ---------- account management for an Interface sign-in ----------
 // For a carbon who did not allow "Create and manage your Silicons" when they signed in through
 // the Interface: they approve one device code from inside Beetle; that first-party token is kept
@@ -442,6 +450,7 @@ export async function interfaceCallback(query, res, secure, req = null) {
   if (!r.ok && r.error.code === 'organization_app_not_allowed') throw blocked(r.error.details);
   if (!r.ok) throw new HttpError(502, r.error.code, `Silicon Accounts refused the sign-in: ${r.error.message}`);
   const account = accountFrom(r.data.account || {});
+  await heard(account, r.data.account);
   const apps = {};
   for (const [app, v] of Object.entries(r.data.apps || {})) apps[app] = { access_token: v.access_token, expires_at: v.expires_at || Date.now() + 1500000 };
   const tokens = { refresh_token: r.data.refresh_token, apps, asked: p.asked, refreshed_at: Date.now() };
@@ -539,6 +548,7 @@ async function refresh(sid, after = 30000) {
         const apps = {};
         for (const [app, v] of Object.entries(r.data.apps || {})) apps[app] = { access_token: v.access_token };
         s.tokens = { refresh_token: r.data.refresh_token, apps, ...(s.tokens.asked ? { asked: s.tokens.asked } : {}), refreshed_at: Date.now() };
+        heard(s.account, r.data.account);
       }
     }
     if (r.ok) { if (s.blocked) { delete s.blocked; if (sessions[sid] === s) saidNo(sid, null); } }

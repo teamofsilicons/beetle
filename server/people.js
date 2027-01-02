@@ -45,6 +45,9 @@ function before() {
   return out;
 }
 
+// The ids of everybody who ever used this Beetle.
+export const everybody = () => Object.values(all()).map((p) => p.id).filter(Boolean);
+
 // What is kept of an account, under its uuid from now on.
 function of(account) {
   const people = all();
