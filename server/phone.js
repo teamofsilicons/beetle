@@ -106,6 +106,7 @@ import * as nearby from './nearby.js';
 import { keyFor, worded } from './news.js';
 import * as conditions from './conditions.js';
 import { fits, newer } from './newer.js';
+import * as guard from './trust-guard.js';
 import { HttpError, bad, decoded, id, notFound, now, readJson, webLink, writeJson } from './util.js';
 
 const dir = path.join(config.dataDir, 'records', 'phones');
@@ -288,6 +289,7 @@ function handheld(r) {
 export function select(spec, carbon = spec.owner, target, listing = false, computer = false) {
   if (rights.isOrg(carbon)) throw bad(`Whose ${computer ? 'computer' : 'phone'}?`, 'Add --carbon c:ID. You belong to an organization, and every person has their own.');
   if (carbon !== spec.owner && (typeof carbon !== 'string' || !/^c:[\w.-]{1,78}$/.test(carbon))) throw bad('Use a Beetle account ID such as c:ana.');
+  guard.refuseSilicon(spec, carbon);
   const r = read(carbon);
   const phones = computer ? devicesOf(r).filter(([, d]) => isComputer(d)) : devicesOf(handheld(r));
   if (target !== undefined && !deviceFor(r, target)) throw noDevice();
@@ -2891,6 +2893,7 @@ const signInKey = (d) => { const s = signInOf(d); return s ? auth.installOf(s) :
 const isInstall = (d, install) => signInKey(d) === install;
 const waitFor = (ms, other) => Math.max(5, Math.ceil((Number(ms) || other) / 1000));
 export function onFeed(carbon, k, e) {
+  if (guard.quiet(carbon, e)) return;                                     // from somebody they blocked
   if (e.type === 'hello') { catchUpSoon(carbon); return; }
   if (e.type === 'message' && e.entry && !e.changed) {
     const en = e.entry;

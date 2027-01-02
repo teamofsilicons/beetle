@@ -15,6 +15,8 @@ const fileOf = (carbon) => path.join(config.dataDir, 'notify', `${safe(carbon)}.
 const kept = new Map();                    // a file's path -> what is in it
 const stored = (carbon) => { const f = fileOf(carbon); if (!kept.has(f)) { const d = readJson(f, null); kept.set(f, { mute: d?.mute || null, quiet: d?.quiet || null }); } return kept.get(f); };
 
+export const forgetAccount = (carbon) => kept.delete(fileOf(carbon));     // it left Beetle
+
 const listeners = new Set();
 // fn(carbon): it is louder or quieter than before.
 export const watch = (fn) => { listeners.add(fn); return () => listeners.delete(fn); };

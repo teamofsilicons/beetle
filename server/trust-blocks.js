@@ -12,6 +12,7 @@ import * as auth from './auth.js';
 import { config } from './config.js';
 import * as contacts from './contacts.js';
 import * as feed from './feed.js';
+import * as may from './may.js';
 import * as rail from './rail.js';
 import * as records from './records.js';
 import * as silicons from './silicons.js';
@@ -61,7 +62,7 @@ export async function block(session, who) {
   if (ref === carbon) throw bad('That is you.');
   const handle = ref.startsWith('si:') ? ref.slice(3) : '';
   const spec = handle && records.has(handle) ? silicons.load(handle) : null;
-  if (spec?.owner === carbon) throw bad(`${spec.displayName || ref} is yours.`, 'Pause it in its settings instead.');
+  if (spec && may.isCustodian(spec, carbon)) throw bad(`${spec.displayName || ref} is yours.`, 'Pause it in its settings instead.');
   const had = itemsOf(carbon).find((x) => x.id === ref);
   if (!had) {
     if (itemsOf(carbon).length >= MOST) throw new HttpError(409, 'too_many', 'You have blocked a lot of accounts already.');
@@ -71,7 +72,7 @@ export async function block(session, who) {
   const x = itemsOf(carbon).find((y) => y.id === ref);
   if (!x.calls && await ring(session, x.uuid || x.id, true).catch(() => false)) write(carbon, itemsOf(carbon).map((y) => (y.id === ref ? { ...y, calls: true } : y)));
   // What a block doesn't undo by itself, for the page to offer: their access to silicons of this person.
-  const guests = silicons.all().filter((s) => s.owner === carbon && (s.guests || []).includes(ref)).map((s) => ({ handle: s.handle, name: s.displayName || s.id }));
+  const guests = silicons.all().filter((s) => may.isCustodian(s, carbon) && silicons.isGuest(s, { account: { id: ref } })).map((s) => ({ handle: s.handle, name: s.displayName || s.id }));
   return { block: shown(itemsOf(carbon).find((y) => y.id === ref)), still: { guests } };
 }
 export async function unblock(session, who) {
@@ -111,5 +112,5 @@ export function dress(session, view) {
     const b = other && itemsOf(carbon).find((x) => is(x, other));
     return b ? { ...i, blocked: true, unread: 0, last: i.last && !i.last.mine && Date.parse(i.last.at || '') > Date.parse(b.at) ? null : i.last } : i;
   });
-  return { ...view, items, invitations: view.invitations.filter((i) => !(from(i) && has(carbon, from(i)))), unread: items.reduce((n, i) => n + (i.muted ? 0 : Number(i.unread) || 0), 0) };
+  return { ...view, items, ...(view.invitations && { invitations: view.invitations.filter((i) => !(from(i) && has(carbon, from(i)))) }), unread: items.reduce((n, i) => n + (i.muted ? 0 : Number(i.unread) || 0), 0) };
 }

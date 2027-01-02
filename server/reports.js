@@ -21,6 +21,7 @@ import * as dm from './dm.js';
 import * as dmchat from './dmchat.js';
 import * as feed from './feed.js';
 import * as groupLinks from './group-links.js';
+import * as may from './may.js';
 import * as records from './records.js';
 import * as silicons from './silicons.js';
 import * as social from './social.js';
@@ -47,7 +48,7 @@ const line = (label, value, kind = 'text') => ({ label, value: String(value).sli
 const clean = (s, n) => String(s ?? '').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, ' ').trim().slice(0, n);
 const named = (x) => (x?.name && x.name !== x.id ? `${x.name} (${x.id})` : x?.id || '');
 const siliconHere = (ref) => { const h = String(ref || '').replace(/^si:/, ''); return records.has(h) ? silicons.load(h) : null; };
-const canSee = (session, spec) => !!session && (spec.owner === session.account.id || silicons.isGuest(spec, session));
+const canSee = (session, spec) => !!session && may.may(session, 'use', spec);
 const filesOf = (e) => (e.attachments || []).map((a) => ({ name: a.name || chats.labelOf([a]), kind: a.voice ? 'voice note' : a.kind, type: a.mime || null, link: a.link || (/^https:/.test(a.url || '') ? a.url : null), ...(a.transcript ? { said: clean(a.transcript, TEXT) } : {}) }));
 const messageOf = (e) => ({ id: e.id, at: e.at, from: { id: e.from?.id || '', name: e.from?.name || '', kind: e.from?.kind || '' }, text: clean(e.text, TEXT), files: filesOf(e) });
 
@@ -351,7 +352,7 @@ export function hold(who, which, { until, words }) {
 }
 // Every report about an account, or about a silicon of theirs here, without those about a child's safety: of these only how many.
 export function about(account) {
-  const is = (v) => !!v && ((!!v.uuid && v.uuid === account?.uuid) || (!!v.id && v.id === account?.id) || (/^si:/.test(v.id || '') && siliconHere(v.id)?.owner === account?.id));
+  const is = (v) => !!v && ((!!v.uuid && v.uuid === account?.uuid) || (!!v.id && v.id === account?.id) || (/^si:/.test(v.id || '') && !!siliconHere(v.id) && may.isCustodian(siliconHere(v.id), account?.id)));
   return [...all().values()].filter((x) => x.where !== 'safety' && (is(x.report.about) || is(x.report.about.by))).map(row);
 }
 export const safetyAbout = (account) => [...all().values()].filter((x) => x.where === 'safety' && [x.report.about, x.report.about.by].some((v) => v && ((v.uuid && v.uuid === account?.uuid) || v.id === account?.id))).length;

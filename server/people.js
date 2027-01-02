@@ -105,6 +105,8 @@ export function choose(account, as) {
   all()[account.uuid || account.id] = { ...had, id: account.id, chose: as, at: had?.at || now() };
   save();
 }
+// It left Beetle: nothing says any more that it was here.
+export function forgetAccount({ uuid, id }) { const people = all(); for (const k of Object.keys(people)) if (k === uuid || k === id || people[k].id === id) delete people[k]; save(); }
 // For trying the first time out beside the stand-ins (dev-orgs.js).
 export function startOver(account, chose = null) { if (config.standin) { all()[account.uuid] = { ...of(account), id: account.id, chose, at: now() }; save(); } }
 export const choseOf = (account) => of(account)?.chose || null;
