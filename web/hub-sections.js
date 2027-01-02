@@ -3,6 +3,8 @@
 // are named for the search (`things`). Only what this browser can do is here; what takes an app says which.
 import { api, h, avatar, modal, oops, toast } from './ui.js';
 import * as prefs from './prefs.js';
+import { like } from './counted.js';
+import * as counting from './measure.js';
 import { onSwitch } from './whose.js';
 import * as notify from './notify.js';
 import * as loudness from './loudness.js';
@@ -26,7 +28,7 @@ import { readAll, asText, asJson, fileName, download } from './chat-save.js';
 const enc = encodeURIComponent;
 const mac = /Mac|iP(hone|ad|od)/.test(globalThis.navigator?.userAgent || '');
 const CMD = mac ? '⌘' : 'Ctrl';
-const pref = (id, more) => ({ id, prefs: [id], ...more, end: () => toggle(prefs.get(id), (on) => prefs.set({ [id]: on }), { label: more.title, key: id }) });
+const pref = (id, more) => ({ id, prefs: [id], ...more, end: () => toggle(prefs.get(id), (on) => like({ [id]: on }), { label: more.title, key: id }) });
 
 // The group of an organization has its name.
 export const groupsFor = (ctx) => [['', ''], ['org', ctx.me.org?.name || ''], ['silicons', 'Silicons'], ['device', 'This computer'], ['account', 'Account']];
@@ -36,7 +38,7 @@ export const groupsFor = (ctx) => [['', ''], ['org', ctx.me.org?.name || ''], ['
 function general(ctx, t) {
   return [
     ['Look', [
-      { id: 'text', title: 'Text size', about: 'Of the words in your chats.', words: 'font bigger smaller zoom letters appearance', prefs: ['text'], end: () => seg(prefs.SIZES, prefs.get('text'), (v) => prefs.set({ text: v }), { label: 'Text size' }) },
+      { id: 'text', title: 'Text size', about: 'Of the words in your chats.', words: 'font bigger smaller zoom letters appearance', prefs: ['text'], end: () => seg(prefs.SIZES, prefs.get('text'), (v) => like({ text: v }), { label: 'Text size' }) },
       ...celebrations.rows(t),
     ]],
     ['Writing', [
@@ -52,9 +54,10 @@ function general(ctx, t) {
 
 let system = 'none';                                        // whether the browser says when they are at the computer
 async function turn(on) {
-  if (!on) { notify.turnOff(); here.changed(); return true; }
+  if (!on) { notify.turnOff(); counting.setting('notifications', 'off'); here.changed(); return true; }
   const got = await notify.turnOn();
   here.changed();
+  if (got === 'on') counting.setting('notifications', 'on');
   if (got === 'blocked') toast('Your browser doesn’t let us notify you. You can change that in its settings for this site.', 'bad');
   return got === 'on';
 }
@@ -65,7 +68,7 @@ let chatsFor = '';                                          // the chats looked 
 function notifications(ctx, t) {
   const quiet = phone.state()?.attention?.phone !== 'always';
   const still = prefs.get('still');
-  const time = (key, name) => h('input', { class: 'input hub-time', type: 'time', value: prefs.get(key), 'aria-label': name, 'data-key': key, onchange: (e) => { if (prefs.minutes(e.target.value) != null) prefs.set({ [key]: e.target.value }); } });
+  const time = (key, name) => h('input', { class: 'input hub-time', type: 'time', value: prefs.get(key), 'aria-label': name, 'data-key': key, onchange: (e) => { if (prefs.minutes(e.target.value) != null) like({ [key]: e.target.value }); } });
   const supported = notify.supported();
   const chats = ctx.items().filter((it) => !it.stage || it.stage === 'deployed');
   const q = chatsFor.trim().toLowerCase();
@@ -159,6 +162,7 @@ function saveDialog(ctx) {
       const all = await readAll(it, { get: api, so: (n) => { line.textContent = `${n.toLocaleString()} messages…`; }, still: () => open }).catch((e) => { line.textContent = ''; throw e; });
       if (!all) return false;
       if (!all.length) { line.textContent = 'Nothing was written there yet.'; return false; }
+      counting.feature('save_chat');
       if (as === 'json') download(fileName(it.title, 'json'), asJson(all, said), 'application/json');
       else download(fileName(it.title, 'txt'), asText(all, said), 'text/plain;charset=utf-8');
       toast(`${it.title} is saved.`, 'good');

@@ -2,6 +2,7 @@
 // silicon that took a while, when it is clear what it is good for. A small card above the foot of the chats, never over
 // anything. A "Not now" stands: Settings → Notifications has it from then on.
 import { h, toast } from './ui.js';
+import * as measure from './measure.js';
 import * as notify from './notify.js';
 import { onSwitch } from './whose.js';
 
@@ -36,6 +37,7 @@ export function answered(handle, name, changed) {
     hide();
     if (!yes) return;
     const got = await notify.turnOn();
+    if (got === 'on') measure.setting('notifications', 'on');
     changed?.();
     if (got === 'blocked') toast('Your browser doesn’t let us notify you. You can change that in its settings for this site.', 'bad');
   };

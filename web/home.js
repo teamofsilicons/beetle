@@ -3,6 +3,7 @@
 // one account of that provider, with how much of its plan is left and when that resets.
 // The shell calls homePage(ctx, main) with ctx = { me, silicons, go(hash), onLeave(fn), homeChanged(view) }.
 import { api, h, icon, modal, toast, oops, spinner, field, confirmBox, menu } from './ui.js';
+import * as measure from './measure.js';
 import { testChat } from './home-chat.js';
 
 const enc = encodeURIComponent;
@@ -149,7 +150,7 @@ async function connectDialog(p, { account, way, org = '' } = {}) {
     // stops listening for Escape and gives the focus back.
     const close = () => shut();
     const stop = () => { open = false; clearTimeout(timer); };
-    const finish = (r) => { result = r; stop(); close(); resolve(r); };
+    const finish = (r) => { result = r; if (r.ok) measure.feature('connect_ai'); stop(); close(); resolve(r); };
     const failed = (err, again = true) => box.replaceChildren(
       h('div', { class: 'note bad' }, saying(err)),
       again ? h('div', {}, h('button', { class: 'btn primary', type: 'button', onclick: () => { stop(); close(); resolve(connectDialog(p, { account: step?.account || account, way, org })); } }, 'Try again')) : null);
@@ -492,17 +493,17 @@ export async function homePage(ctx, main) {
 
   // One account: its name (click to rename), what is left of each limit, and a menu for the rest.
   function card(p, a) {
-    const name = h('button', { class: 'acct-name', type: 'button', title: 'Rename', 'data-key': `name:${a.id}` }, a.name);
+    const name = h('button', { 'data-count': 'home.rename', class: 'acct-name', type: 'button', title: 'Rename', 'data-key': `name:${a.id}` }, a.name);
     name.addEventListener('click', () => rename(a, name));
     const more = h('button', { class: 'btn sm ghost icon acct-more', type: 'button', title: 'More', 'aria-label': `More for ${a.name}`, 'aria-haspopup': 'menu', 'data-key': `more:${a.id}` }, icon('dots-three'));
     more.addEventListener('click', () => menu(more, [
-      a.connected ? { label: 'Check that it works', icon: 'pulse', run: () => ping(a) } : null,
+      a.connected ? { count: 'home.check', label: 'Check that it works', icon: 'pulse', run: () => ping(a) } : null,
       a.connected ? { label: 'Try it in a chat', icon: 'chats-circle', run: () => talk(p, a) } : null,
       'sep',
-      a.connected ? { label: 'Sign in again', icon: 'arrow-clockwise', run: () => connect(p, a.id) } : null,
-      { label: 'Rename', icon: 'pencil-simple', run: () => rename(a, name) },
+      a.connected ? { count: 'home.again', label: 'Sign in again', icon: 'arrow-clockwise', run: () => connect(p, a.id) } : null,
+      { count: 'home.rename', label: 'Rename', icon: 'pencil-simple', run: () => rename(a, name) },
       'sep',
-      { label: 'Remove', icon: 'trash', danger: true, run: () => remove(p, a) },
+      { count: 'home.disconnect', label: 'Remove', icon: 'trash', danger: true, run: () => remove(p, a) },
     ]));
     // With meters on the card the badge would only repeat them, so it shows only for the other states.
     const metered = a.connected && a.meters.length > 0;
@@ -511,7 +512,7 @@ export async function homePage(ctx, main) {
       a.named && a.plan ? h('small', { class: 'acct-note' }, a.plan) : null,
       metered ? h('div', { class: 'meters' }, a.meters.map(meterRow))
         : a.connected ? h('p', { class: 'acct-note' }, a.error ? 'Usage can’t be read right now' : 'No usage reported')
-          : h('div', {}, h('button', { class: 'btn sm primary', type: 'button', 'data-key': `sign-in:${a.id}`, onclick: () => connect(p, a.id) }, 'Sign in')),
+          : h('div', {}, h('button', { 'data-count': 'home.again', class: 'btn sm primary', type: 'button', 'data-key': `sign-in:${a.id}`, onclick: () => connect(p, a.id) }, 'Sign in')),
       a.connected ? checkLine(a) : null);
   }
 
@@ -524,7 +525,7 @@ export async function homePage(ctx, main) {
         h('div', { class: 'grow' }, h('b', {}, p.name), !p.known && p.about ? h('small', {}, p.about) : null)),
       p.accounts.map((a) => card(p, a)),
       p.ready
-        ? h('button', { class: `acct-add${some ? '' : ' lone'}`, type: 'button', 'data-key': `add:${p.id}`, onclick: () => connect(p) }, icon('plus'), some ? 'Add account' : `Connect ${p.name}`)
+        ? h('button', { 'data-count': 'home.connect', class: `acct-add${some ? '' : ' lone'}`, type: 'button', 'data-key': `add:${p.id}`, onclick: () => connect(p) }, icon('plus'), some ? 'Add account' : `Connect ${p.name}`)
         : h('div', { class: 'acct-note boxed' }, icon('warning-circle'), p.message || 'Not installed yet'));
   }
 

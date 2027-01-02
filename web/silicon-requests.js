@@ -38,7 +38,7 @@ function took(got) {
   for (const r of now.items) {
     const was = had.get(r.id);
     const fresh = !was && (!first || Date.now() - Date.parse(r.at) < 600000);
-    if (r.state === 'waiting' && r.may_answer !== false && fresh && !r.quiet) notify.show(`wish:${r.id}`, { id: r.id, title: r.title, body: r.says, sticky: true, onOpen: () => { window.focus(); look(r.id); } });
+    if (r.state === 'waiting' && r.may_answer !== false && fresh && !r.quiet) notify.show(`wish:${r.id}`, { id: r.id, title: r.title, body: r.says, sticky: true, kind: 'request', onOpen: () => { window.focus(); look(r.id); } });
     if (r.state !== 'waiting') notify.clear(`wish:${r.id}`);
     if (said.has(r.id)) finished(r); else if (r.mine && !r.may_answer && was?.state !== r.state && was) answered(r);
   }

@@ -173,7 +173,7 @@ function general(e) {
   });
   // Taking a chosen photo away brings its pixel creature back. Its creature (drawn by Iris) is
   // already that, so then the button isn't offered.
-  const customize = h('button', { class: 'btn sm ghost', type: 'button' }, icon('shuffle'), 'Customize avatar');
+  const customize = h('button', { 'data-count': 'silicon.picture', class: 'btn sm ghost', type: 'button' }, icon('shuffle'), 'Customize avatar');
   customize.addEventListener('click', () => {
     let seed = newAvatarSeed();
     const face = () => avatar({ ...s, seed, pfp: null }, 'xl');
@@ -227,7 +227,7 @@ function general(e) {
   }
   redrawRun();
 
-  const remove = h('button', { class: 'btn danger', type: 'button' }, icon('trash'), 'Remove this silicon');
+  const remove = h('button', { 'data-count': 'silicon.remove', class: 'btn danger', type: 'button' }, icon('trash'), 'Remove this silicon');
   remove.addEventListener('click', () => removeBox(ctx, s));
 
   return h('div', { class: 'stack' },

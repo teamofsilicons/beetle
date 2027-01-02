@@ -3,6 +3,7 @@
 // stays as chats change; an item kept with a chat shows only with that chat. An item can go into a
 // window of its own, which can attach itself back. What is open is remembered across a reload.
 // See docs/open-natively.md.
+import * as measure from './measure.js';
 import { api, h, icon, menu, modal, toast } from './ui.js';
 import * as whose from './whose.js';
 import { classify, sitesFrom, opensAs } from './open/links.js';
@@ -49,6 +50,7 @@ const alone = () => narrow() || window.innerWidth <= 980;
 function frameFor(item) {
   if (!frames.has(item.id)) {
     const f = h('iframe', { class: 'dock-frame', title: item.title || 'Preview', allow: 'fullscreen; clipboard-read; clipboard-write; microphone', src: `${whose.as('/open/')}#${item.hash}&id=${enc(item.id)}${item.pick ? '&pick=1' : ''}${/^u=/.test(item.hash) && item.title ? `&n=${enc(item.title)}` : ''}${item.fresh ? '&new=1' : ''}` });
+    f.addEventListener('load', measure.clock('open_file'), { once: true });
     item.fresh = false;
     frames.set(item.id, f);
     refs.body.append(f);
@@ -199,6 +201,7 @@ export function open(what) {
     const ref = /^\/api\/media\?u=([\w.%~-]+)$/.exec(String(what.media || ''));
     if (!ref) return false;
     const name = String(what.name || 'File').slice(0, 200);
+    measure.feature('open_file');
     add(`m=${ref[1]}&n=${enc(name)}&t=${enc(String(what.mime || '').slice(0, 100))}&s=${Number.isFinite(what.size) ? what.size : ''}`, { title: name });
     return true;
   }

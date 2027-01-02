@@ -204,6 +204,27 @@ test('what people did is there for who may see it, by person and by days; everyb
   } finally { await Promise.all([win.close(), theo.close()]); }
 });
 
+test('a page of the log that comes back empty, with more behind it, is not its end', T, async () => {
+  const win = await open('c:dev.acme', '/#/org');
+  try {
+    await shows(win, '.hub-body', 'Acme');
+    await win.run(() => {
+      const real = window.fetch;
+      const line = (id, text) => ({ id, at: new Date().toISOString(), by: null, what: 'x', about: {}, text, from: 'beetle' });
+      const pages = { '': { items: [], before: 'a' }, a: { items: [], before: 'b' }, b: { items: [line('1', 'The first line.')], before: 'c' }, c: { items: [], before: null } };
+      window.fetch = (at, ...more) => (/^\/api\/org\/log\?/.test(at) ? Promise.resolve(new Response(JSON.stringify(pages[new URLSearchParams(at.split('?')[1]).get('before') || '']), { status: 200 })) : real(at, ...more));
+    });
+    await go(win, '#/org/activity');
+    await shows(win, '.org-page', 'Show more');
+    assert.equal(await win.run(() => document.querySelector('.org-page').innerText.includes('Nothing yet.')), false);
+    await press(win, 'Show more');
+    await shows(win, '.org-log', 'The first line.');
+    await press(win, 'Show more');
+    await win.until(() => !document.querySelector('[data-key="older"]'));
+    assert.deepEqual(win.said, []);
+  } finally { await win.close(); }
+});
+
 test('leaving needs the handle typed, and goes back to one’s own account', T, async () => {
   const win = await open('c:bochen.acme', '/#/org/leave', { width: 320, height: 640 });
   try {

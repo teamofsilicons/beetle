@@ -81,13 +81,20 @@ function logPart(ctx, page, first, path) {
   const show = async (e) => {
     const b = e.currentTarget;
     b.disabled = true;
-    try { const got = await api(`${path}${path.includes('?') ? '&' : '?'}before=${encodeURIComponent(before)}`); older.set(path, { items: [...(kept?.items || []), ...got.items], before: got.before }); page.show(); } catch (err) { oops(err); b.disabled = false; }
+    try {
+      // Lines that are in two lists come once, so a page can be empty with more behind it: it goes on until there is something to show.
+      let at = before;
+      const more = [];
+      for (let i = 0; i < 10 && at && !more.length; i += 1) { const got = await api(`${path}${path.includes('?') ? '&' : '?'}before=${encodeURIComponent(at)}`); more.push(...got.items); at = got.before; }
+      older.set(path, { items: [...(kept?.items || []), ...more], before: at });
+      page.show();
+    } catch (err) { oops(err); b.disabled = false; }
   };
   const csv = as(path.replace('/api/org/log', '/api/org/log.csv').replace(/([?&])limit=\d+&?/, '$1').replace(/[?&]$/, ''));
   return [
     head('What changed', items.length ? h('a', { class: 'btn sm ghost', href: csv, download: '', 'data-key': 'csv' }, icon('download-simple'), 'Download') : null),
     first.missing ? h('div', { class: 'note', role: 'status' }, 'What was changed at Silicon Organizations is missing here right now: it isn’t answering.') : null,
-    items.length ? h('div', { class: 'hub-card org-log' }, days.map((g) => [h('h4', {}, title(g.at)), g.items.map((e) => h('div', { class: 'org-event' }, h('span', { dir: 'auto' }, e.text), h('time', { datetime: e.at }, new Date(e.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }))))])) : note('Nothing yet.'),
+    items.length ? h('div', { class: 'hub-card org-log' }, days.map((g) => [h('h4', {}, title(g.at)), g.items.map((e) => h('div', { class: 'org-event' }, h('span', { dir: 'auto' }, e.text), h('time', { datetime: e.at }, new Date(e.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }))))])) : before ? null : note('Nothing yet.'),
     before ? h('div', { class: 'org-after' }, h('button', { class: 'btn sm', type: 'button', 'data-key': 'older', onclick: show }, 'Show more')) : null,
   ];
 }
