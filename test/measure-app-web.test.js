@@ -4,6 +4,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import fs from 'node:fs';
 import net from 'node:net';
 import { createWorld } from './standins/orgs-world.js';
 import { hasBrowser, openWindow } from './standins/window.js';
@@ -28,6 +29,18 @@ const press = (win, what, sel = 'button') => win.until((s, t) => { const b = [..
 const shows = (win, sel, text) => win.until((s, t) => [...document.querySelectorAll(s)].some((n) => n.innerText.replace(/\s+/g, ' ').includes(t)), sel, text);
 const asked = async () => JSON.stringify(await (await fetch(`${url}/standin`)).json());
 
+test('every name the page counts by is one of ours', () => {
+  const names = JSON.parse(fs.readFileSync('server/measure-names.json', 'utf8'));
+  const code = [...fs.readdirSync('web').filter((f) => f.endsWith('.js')).map((f) => `web/${f}`), 'web/tab/tab.js'].map((f) => [f, fs.readFileSync(f, 'utf8')]);
+  const all = (re) => code.flatMap(([f, text]) => [...text.matchAll(re)].map((m) => [f, m[1]]));
+  const controls = [...all(/'data-count': '([^']+)'/g), ...all(/\bcount: '([^']+)'/g), ...all(/\bcounted\('([^']+)'/g), ...all(/\.dataset\.count = '([^']+)'/g), ...all(/'((?:composer|silicon|create|group|list|invite|home|device|org|settings)\.[a-z_]+)'/g).filter(([f]) => f === 'web/counted.js')];
+  assert.ok(controls.length > 120);
+  assert.deepEqual(controls.filter(([, name]) => !Object.hasOwn(names.controls, name)), []);
+  assert.deepEqual(all(/(?:measure|counting)\.feature\('([^']+)'/g).filter(([, name]) => !Object.hasOwn(names.features, name)), []);
+  assert.deepEqual(all(/measure\.(?:time|clock)\('([^']+)'/g).filter(([, name]) => !Object.hasOwn(names.times, name)), []);
+  assert.deepEqual(all(/\['([a-z]+_[a-z_]+)', /g).filter(([f, name]) => f === 'web/counted.js' && !Object.hasOwn(names.settings, name)), []);
+});
+
 test('nothing is told before a yes; after it, the names of screens and buttons, never words', T, async () => {
   const win = await openWindow(`${url}/api/dev/accounts?as=c:dev&to=${encodeURIComponent('/')}`);
   try {
@@ -47,6 +60,37 @@ test('nothing is told before a yes; after it, the names of screens and buttons, 
     assert.match(told, /"screen":"chat"/);
     assert.match(told, /"control":"chat\.more"/);
     assert.ok(!/Scout|flat/.test(told));
+    assert.deepEqual(win.said, []);
+  } finally { await win.close(); }
+});
+
+test('how long it took, what was done and which choice was made, by their names alone', T, async () => {
+  await fetch(`${url}/standin/as`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"as":"yes"}' });
+  const win = await openWindow(`${url}/api/dev/accounts?as=c:dev&to=${encodeURIComponent('/')}`);
+  const told = async () => [...(await asked()).matchAll(/"did":(\[.*?\])/g)].flatMap((m) => JSON.parse(m[1]));
+  const comes = async (fits, what) => {
+    for (const last = Date.now() + 25000; Date.now() < last; await new Promise((r) => { setTimeout(r, 150); })) {
+      await win.run(() => window.dispatchEvent(new Event('pagehide')));
+      const it = (await told()).find(fits);
+      if (it) return it;
+    }
+    return assert.fail(`${what} was never told: ${JSON.stringify(await told())}`);
+  };
+  try {
+    await win.until(() => document.querySelector('.chat-row[data-key="s:scout"]'));
+    await win.run(() => document.querySelector('.chat-row[data-key="s:scout"]').click());
+    await win.until(() => document.querySelector('.bt-input textarea') && document.querySelectorAll('.bt-msg').length, { frame: '#app' });
+    await comes((r) => r.time === 'open_chat' && Number.isInteger(r.ms), 'opening a chat');
+    await win.inFrame('#app', () => { const n = document.querySelector('.bt-input textarea'); n.focus(); document.execCommand('insertText', false, 'The blue kettle'); });
+    await win.until(() => { const b = document.querySelector('[data-count="composer.send"]'); if (!b || b.hidden || b.disabled) return false; b.click(); return true; }, { frame: '#app' });
+    await comes((r) => r.time === 'send', 'sending');
+    await comes((r) => r.feature === 'text' && r.result === 'done', 'the message');
+    await comes((r) => r.control === 'composer.send', 'the button');
+    await win.run(() => { location.hash = '#/settings/general'; });
+    await comes((r) => r.time === 'open_settings', 'opening Settings');
+    await win.until(() => { const n = document.querySelector('[data-key="enter"]'); n?.click(); return !!n; });
+    await comes((r) => r.setting === 'return_sends' && r.value === 'off', 'the choice');
+    assert.ok(!/kettle|Scout/.test(JSON.stringify(await told())));
     assert.deepEqual(win.said, []);
   } finally { await win.close(); }
 });

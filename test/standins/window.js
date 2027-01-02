@@ -16,6 +16,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { FLAGS, browser } from '../../server/interface-shot.js';
 
+// The most a window is waited for. It goes on as soon as the thing is there: this only ends a test whose thing never comes.
+const LONG = 25000;
+
 export const hasBrowser = () => !!browser();
 const wait = (ms) => new Promise((done) => { setTimeout(done, ms); });
 // The flags of the pictures, without the ones that shut the network off: this one visits a Beetle here.
@@ -89,7 +92,7 @@ export async function openWindow(url, { width = 1100, height = 760, dark = false
   }
   async function until(fn, ...args) {
     const how = args.at(-1)?.frame ? args.pop() : {};
-    for (const last = Date.now() + 8000; Date.now() < last; await wait(40)) {
+    for (const last = Date.now() + LONG; Date.now() < last; await wait(40)) {
       const at = how.frame ? await frame(how.frame) : null;
       if (how.frame && !at) continue;
       const v = await runAt(at, fn, args).catch(() => null);
@@ -106,7 +109,7 @@ export async function openWindow(url, { width = 1100, height = 760, dark = false
       await there;
     },
     async inFrame(has, fn, ...args) {
-      for (const last = Date.now() + 8000; Date.now() < last; await wait(40)) { const at = await frame(has); if (at) return runAt(at, fn, args); }
+      for (const last = Date.now() + LONG; Date.now() < last; await wait(40)) { const at = await frame(has); if (at) return runAt(at, fn, args); }
       throw new Error(`No frame has ${has}`);
     },
     move: (x, y) => mouse('mouseMoved', x, y),

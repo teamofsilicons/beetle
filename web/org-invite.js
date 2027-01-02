@@ -52,7 +52,7 @@ export function inviteBox({ me, open = 'mail', team = null }) {
   function byMail() {
     const rows = h('div', { class: 'invite-lines' });
     const more = h('button', { class: 'btn ghost sm', type: 'button', onclick: () => add().focus() }, icon('plus'), 'Add another');
-    const send = h('button', { class: 'btn primary', type: 'button', disabled: true }, 'Send');
+    const send = h('button', { 'data-count': 'org.invite', class: 'btn primary', type: 'button', disabled: true }, 'Send');
     const say = h('div', { 'aria-live': 'polite' });
     const mayAdmin = org.role === 'owner' || (org.role === 'admin' && org.manage_admins);
     const open = () => [...lines].filter((l) => !l.done);
@@ -151,7 +151,7 @@ export function inviteBox({ me, open = 'mail', team = null }) {
   function byLink() {
     const say = h('div', { 'aria-live': 'polite' });
     const choices = linkChoices({ teams, needsTeam: needsTeam(), team, org, change: () => { make.disabled = !choices.ok(); } });
-    const make = h('button', { class: 'btn primary', type: 'button' }, 'Make link');
+    const make = h('button', { 'data-count': 'org.link', class: 'btn primary', type: 'button' }, 'Make link');
     make.disabled = !choices.ok();
     make.addEventListener('click', async () => {
       make.disabled = true;

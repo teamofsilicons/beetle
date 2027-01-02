@@ -101,3 +101,38 @@ test('before the browser asks about notifications Beetle does, once, and after a
     assert.equal(await win.run(() => an.card().hidden), true, 'and never again');
   } finally { await win.close(); }
 });
+
+test('an answer that takes long says so once, and only until there is something new', T, async () => {
+  const win = await openWindow('about:blank', { width: 375, height: 700 });
+  // The silicon's own stream is spoken into, and three minutes go by in half a second.
+  await win.say('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
+    const Feed = window.EventSource; const later = window.setTimeout;
+    window.feeds = [];
+    window.EventSource = class extends Feed { constructor(...a) { super(...a); window.feeds.push(this); } };
+    window.tellIt = (e) => window.feeds.filter((f) => f.url.includes('/silicons/scout/')).forEach((f) => f.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(e) })));
+    window.setTimeout = (fn, ms, ...a) => later(fn, ms > 170000 && ms <= 180000 ? 500 : ms, ...a);
+  })()` });
+  const event = (e) => win.run((x) => window.tellIt(x), { carbon: 'c:dev', ...e });
+  const says = () => win.inFrame('#app', () => { const n = document.querySelector('.bt-slow'); return n ? n.getClientRects().length > 0 : null; });
+  const until = async (want) => { for (const last = Date.now() + 15000; Date.now() < last; await new Promise((r) => { setTimeout(r, 50); })) if (await says() === want) return; assert.fail(`never ${want}`); };
+  const step = (id) => ({ id, kind: 'command', name: 'command', text: 'Looking', at: new Date().toISOString() });
+  try {
+    await win.go(`${world.url}/api/dev/accounts?as=c:dev&to=${encodeURIComponent('/#/s/scout')}`);
+    await win.until(() => document.querySelector('.bt-msg'), { frame: '#app' });
+    await win.until(() => window.feeds.some((f) => f.url.includes('/silicons/scout/') && f.readyState === 1));
+    await new Promise((r) => { setTimeout(r, 900); });
+    assert.equal(await says(), null, 'nothing while it is not at work');
+    await event({ type: 'turn.start', turn: { id: 't-slow', startedAt: new Date().toISOString() } });
+    await until(true);
+    assert.equal(await win.inFrame('#app', () => document.querySelector('.bt-slow').textContent), 'Still on it. This one is taking longer.');
+    await picture(win, 'w-slow');
+    await event({ type: 'turn.step', turnId: 't-slow', step: step('a') });
+    await until(false);
+    await new Promise((r) => { setTimeout(r, 900); });
+    assert.equal(await says(), false, 'once in an answer');
+    await event({ type: 'turn.end', turnId: 't-slow', entry: null });
+    await until(null);
+    await event({ type: 'turn.start', turn: { id: 't-next', startedAt: new Date().toISOString() } });
+    await until(true);
+  } finally { await win.close(); }
+});

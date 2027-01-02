@@ -663,7 +663,7 @@ function groupBody(close) {
   const chips = h('div', { class: 'chips' });
   const hint = h('p', { class: 'field-hint', hidden: true }, 'People join when they accept.');
   const problem = h('div', { class: 'note bad', hidden: true });
-  const go = h('button', { class: 'btn primary', type: 'button', disabled: true }, 'Create');
+  const go = h('button', { 'data-count': 'group.make', class: 'btn primary', type: 'button', disabled: true }, 'Create');
   // Enter with nothing typed in the people box makes the group. Who is picked sits above the box,
   // as on Messages' To line, so it stays put while the results under it change.
   const find = picker({ placeholder: 'Add people by name or id', taken: (a) => picked.some((p) => p.id === a.id), onPerson: (a) => { picked.push(a); draw(); }, onBlank: () => create() });
@@ -973,7 +973,7 @@ export function shareDialog(ctx, silicon) {
           copied = setTimeout(() => copyBtn.replaceChildren(icon('copy'), 'Copy'), 1600);
         } else { linkBox.focus(); toast('Select the link and copy it.'); }
       });
-      const renew = h('button', { class: 'btn ghost icon', type: 'button', title: 'Make a new link (the old one stops working)', 'aria-label': 'Make a new link' }, icon('arrows-clockwise'));
+      const renew = h('button', { 'data-count': 'silicon.link', class: 'btn ghost icon', type: 'button', title: 'Make a new link (the old one stops working)', 'aria-label': 'Make a new link' }, icon('arrows-clockwise'));
       renew.addEventListener('click', async () => {
         if (isBusy(renew)) return;
         if (!(await confirmBox({ title: 'Make a new link?', text: 'The old one stops working. Who is in already stays in.', action: 'Make a new link' }))) return;
