@@ -57,9 +57,13 @@ export function unseal(what, text) {
 const people = new Map();
 export function get(uuid) {
   if (!UUID.test(String(uuid))) return null;
-  if (!people.has(uuid)) { const p = readJson(fileOf(uuid), null); if (!p) return null; people.set(uuid, p); }
+  if (!people.has(uuid)) { const p = readJson(fileOf(uuid), null); if (!p) return TRYING ? passedAlready(uuid) : null; people.set(uuid, p); }
   return people.get(uuid);
 }
+// Dev mode and beside the stand-ins (npm run dev, dev:orgs): everybody passed the steps long ago, so that nothing stands in
+// the way of trying the rest, until POST /api/dev/trust puts them somewhere else (`pretend`).
+const TRYING = config.dev || config.standin;
+const passedAlready = (uuid) => ({ uuid, id: null, age: { ok: true, at: now(), by: 'date' }, agreed: [...docs.AGREED.map((d) => ({ what: d, version: docs.current(d).version, at: now(), on: { platform: 'web' } })), { what: 'ai', version: String(words.AI), at: now(), on: { platform: 'web' } }], seen: { remind: now() } });
 const keyOf = (account) => (UUID.test(String(account?.uuid)) ? account.uuid : null);
 function change(account, fn) {
   const uuid = keyOf(account);
@@ -86,7 +90,7 @@ const begunFile = path.join(dir, 'begun.json');
 export function begin() {
   const file = begunFile;
   const had = readJson(file, null);
-  if (!had) writeJson(file, { at: now(), ids: [...new Set([...carbons.all(), ...auth.carbonsSignedIn(), ...records.handles().flatMap((h) => records.spec(h)?.guests || [])])].filter((x) => typeof x === 'string' && x !== 'c:dev') });
+  if (!had) writeJson(file, { at: now(), ids: [...new Set([...carbons.all(), ...auth.carbonsSignedIn(), ...records.handles().flatMap((h) => records.spec(h)?.guests || [])])].filter((x) => typeof x === 'string') });
   before = new Set((had || readJson(file, { ids: [] })).ids);
 }
 const wasHere = (account) => { if (!before) begin(); return before.has(account.id); };
@@ -251,7 +255,7 @@ export const ask = (what, fn) => { says[what] = fn; };
 export const rests = (account) => says.stopped(account)?.state || (says.leaving(account) ? 'leaving' : null);
 const knows = (req) => /(^|[\s,])trust([\s,]|$)/.test(req?.headers?.['beetle-knows'] || '');
 // Until when an older app, which has no such step, may go on for whoever was here before. No date: it isn't stopped.
-const grace = () => { const by = config.termsBy ?? process.env.BEETLE_TERMS_BY ?? ''; return /^\d{4}-\d{2}-\d{2}$/.test(by) ? by : null; };
+const grace = () => { const by = config.termsBy; return /^\d{4}-\d{2}-\d{2}$/.test(by) ? by : null; };
 
 function stand(session, req) {
   const { account } = session;
@@ -265,10 +269,11 @@ function stand(session, req) {
 }
 const stops = (session, req, s) => s.state !== 'ok' || (!!s.next && (knows(req) || !wasHere(session.account) || (!!grace() && docs.today() >= grace())));
 
-// In GET /api/me, so that an app knows with its first question.
+// In GET /api/me, so that an app that shows the steps knows with its first question.
 export function brief(session, req) {
+  if (!session || !knows(req)) return {};
   const s = stand(session, req);
-  return { state: s.state, next: s.next, must: stops(session, req, s) };
+  return { trust: { state: s.state, next: s.next, must: stops(session, req, s) } };
 }
 
 // Everything the steps need. One answer for all of them: an app draws `state` if it isn't "ok", else `next`, else whatever
@@ -313,7 +318,7 @@ export function pretend(account, p, here = false, turned = false) {
   forget(account.uuid, null);
   if (here) before.add(account.id); else before.delete(account.id);
   writeJson(begunFile, { ...readJson(begunFile, {}), ids: [...before] });
-  if (p) change(account, (x) => Object.assign(x, p));
+  if (p || TRYING) change(account, (x) => Object.assign(x, { age: null, agreed: [], seen: {} }, p));
   if (turned) turnAway(account);
 }
 

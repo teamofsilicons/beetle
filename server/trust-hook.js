@@ -10,7 +10,7 @@ import { HttpError, now, readJson, readRaw, safeEqual, tryJson, writeJson } from
 
 const FIVE = 300;                          // seconds the signature's time may be off
 const file = path.join(config.dataDir, 'trust', 'hook.json');       // { done: [event ids, the newest last] }
-const secret = () => config.accountsHookSecret ?? process.env.BEETLE_ACCOUNTS_HOOK_SECRET ?? '';
+const secret = () => config.accountsHookSecret;
 
 export function check(headers, raw, at = Date.now()) {
   const time = String(headers['x-accounts-timestamp'] || '');

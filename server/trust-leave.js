@@ -13,10 +13,11 @@ import * as attention from './attention.js';
 import * as auth from './auth.js';
 import * as calllog from './calllog.js';
 import { config } from './config.js';
-import * as custom from './custom.js';
 import * as feed from './feed.js';
 import * as home from './home.js';
+import * as may from './may.js';
 import * as mutes from './mutes.js';
+import * as notify from './notify.js';
 import * as people from './people.js';
 import * as phone from './phone.js';
 import * as rail from './rail.js';
@@ -67,7 +68,7 @@ export const guard = (fn) => { guards.push(fn); };
 let orgsOf = async () => [];
 export const organizations = (fn) => { orgsOf = fn; };
 const inTheWay = async (session) => { for (const fn of guards) { const no = await fn(session); if (no) return no; } return null; };
-const mySilicons = (id) => silicons.all().filter((s) => s.owner === id);
+const mySilicons = (id) => silicons.all().filter((s) => may.isCustodian(s, id));
 const shown = (l) => (l ? { at: l.at, on: l.on, why: l.why, silicons: l.silicons, keep: l.why === 'asked' } : null);
 
 export async function look(session) {
@@ -175,7 +176,7 @@ function emptyTrash(l) {
     const [, handle, at] = /^(.+)-(\d{13})-record$/.exec(r) || [];
     if (!handle) continue;
     const spec = readJson(path.join(trashDir, r, 'spec.json'), null);
-    if (spec?.owner !== l.id && spec?.ownerUuid !== l.uuid) continue;
+    if (!spec || (!may.isCustodian(spec, l.id) && spec.ownerUuid !== l.uuid)) continue;
     for (const n of list) {
       const [, h, t] = /^(.+?)-(\d{13})(?:-(?:record|chats|custom|logs))?$/.exec(n) || [];
       if (h === handle && Math.abs(Number(t) - Number(at)) < 600e3) rm('trash', n);
@@ -215,7 +216,7 @@ const STEPS = [
   }],
   ['shared', async (l) => {
     const self = { account: { id: l.id, uuid: l.uuid, display_name: l.id }, old: false };
-    for (const s of silicons.all()) if ((s.guests || []).includes(l.id)) social.removeGuest(self, silicons.load(s.handle), l.id, '');
+    for (const s of silicons.all()) if (silicons.isGuest(s, self)) social.removeGuest(self, silicons.load(s.handle), l.id, '');
     groupLinks(l);
   }],
   ['files', async (l) => {
@@ -226,7 +227,7 @@ const STEPS = [
     for (const h of names(path.join(config.dataDir, 'custom'))) { rm('custom', h, `${me}.json`); rm('custom', h, '.versions', me); }
     rm('records', 'homes', `${me}.json`);
     // What is still in memory: each module's own way to forget, where it has one.
-    mutes.forgetForTests(); calllog.forget(l.id); rail.forget?.(l.id); attention.forget?.(l.id); custom.forgetFor?.(l.id); people.forget?.(l);
+    mutes.forgetForTests(); calllog.forgetAccount(l.id); rail.forgetAccount(l.id); attention.forgetAccount(l.id); notify.forgetAccount(l.id); people.forgetAccount(l);
   }],
   ['trust', async (l) => {
     // Of somebody under 18 nothing stays but the mark that stops a second try (trust.js).

@@ -161,8 +161,10 @@ decided it.
 
 ## The shapes
 
-`npm run dev:trust` runs a Beetle that answers all of this, at http://127.0.0.1:4747, signed in as `c:dev`. Put the account
-into a state with `POST /api/dev/trust {"to": "…"}`; sent without `to` it lists them: `new`, `terms`, `before`, `again`,
+Every Beetle answers all of this: `npm run dev` (http://127.0.0.1:4747, signed in as `c:dev`) and `npm run dev:orgs`
+(http://127.0.0.1:4848, several people beside each other). Everybody there has passed the steps long ago, so that nothing stands
+in the way of trying the rest. Put the account of the request into a state with `POST /api/dev/trust {"to": "…"}`; sent without
+`to` it lists them: `new`, `terms`, `before`, `again`,
 `coming`, `remind`, `away`, `away-with-things`, `paused`, `closed`, `leaving`, `settled`, `ok`.
 
 **Every app sends** `Beetle-Knows: trust` with each request (beside `orgs`, divided by a comma). It says that the app can show
@@ -176,7 +178,8 @@ everything else is already filled in.
 
 ### How somebody stands
 
-`GET /api/me` has `trust: { state, next, must }` in it, or `null` for nobody. When `must` is true, ask:
+`GET /api/me` has `trust: { state, next, must }` in it, for an app that sends `Beetle-Knows: trust` and for somebody signed in.
+When `must` is true, ask:
 
 `GET /api/trust` →
 
@@ -190,7 +193,9 @@ everything else is already filled in.
 ```
 
 Draw the `state` if it isn’t `ok`, else the step in `next`, else Beetle, with `coming`, `remind` and `news` where they are due.
-The feed says `{ "type": "trust" }` when any of it changed: ask again.
+The feed says `{ "type": "trust" }` when any of it changed: ask again. While `must` is true the feed answers 403 as everything
+else does, and so does every new connection to it: a page that shows a step asks again after what it did, and while a copy is being
+made it asks `GET /api/my-data` every few seconds.
 
 **Everything else** answers 403 while `must` is true: `agree_first` (with `details: { next, url }`), `too_young`,
 `account_paused`, `account_closed`, `account_leaving`. Free in every state: `/api/trust…`, `/api/my-data…`, `/api/reports…`,
@@ -394,39 +399,27 @@ The panel should offer this one, and keep `held` for trouble with the machine.
 
 ## The hooks
 
-Lines that belong in files of others. Until they are in, `tools/dev/trust-front.mjs` does the first four from outside.
+Where the rest of Beetle asks. `server/trust-guard.js` has the questions and reads no other file, so any file may ask it;
+`routes-trust.js` says at the start who answers.
 
 | File | Where | What |
 | --- | --- | --- |
-| `server/index.js` | imports | `import registerTrust, { start as startTrust } from './routes-trust.js'; import * as trust from './trust.js';` |
-| | beside the other `register…(on)` | `registerTrust(on);` |
-| | `handle`, after `auth.requireMember` | `if (session && !route.opts.silicon && !route.opts.open && !route.opts.device) trust.pass(session, req, url.pathname);` |
-| | `GET /api/me` | `trust: s ? trust.brief(s, req) : null,` |
-| | `server.listen`, after `people.begin()` | `startTrust();` |
-| `server/config.js` | settings | `termsBy`, `limits`, `accountsHookSecret` from `BEETLE_TERMS_BY`, `BEETLE_LIMITS`, `BEETLE_ACCOUNTS_HOOK_SECRET` |
-| `server/compose.js` | `beetlePrompt` | `SILICON` of `trust-words.js`, where the other rules are |
-| `server/supervisor.js` | `start`, after the line with `held` | `acts.mayRun(spec);` |
-| `server/phone.js` | `select`, once the carbon is known | `blocks.refuseSilicon(spec, carbon);` |
-| | `onFeed`, first line | `if (blocks.quiet(carbon, e)) return;` |
-| `server/rail.js` | `view`, what it answers | `return blocks.dress(session, out);` |
-| | | `export const forget = (carbon) => { files.delete(carbon); pages.delete(carbon); };` |
-| `server/people.js` | | `export function forget({ uuid, id })`: takes both out of `people.json` |
-| `server/attention.js`, `server/custom.js`, `server/calllog.js` | | what is in memory of an account goes (`forget`, `forgetFor`) |
-| `server/social.js` | `inviteCarbon`, `inviteEmail` | `limits.take('invites', …)`, `blocks.refuse(session.account, carbon)` |
-| | `shareLink`, when it makes one | `limits.take('links', …)` |
-| | `startChat` | `limits.take('chats', …)`, `blocks.refuse` for one, `blocks.reachable` for a group |
-| | `callable` | `blocks.reachable` |
-| `server/group-links.js` | `set`, when it makes one; `join` | `limits.take('links', …)`; `blocks.refuse` against who made it |
-| `server/groups.js` | `invite` | `limits.take('added', …, n)`, `blocks.reachable` |
-| `server/org-links.js`, `server/routes-orgs.js` | making a link, inviting | `limits.take('links' \| 'invites', …)` |
-| `server/routes-chat.js` | `POST /api/chats/:cid/chat` | `blocks.refuseChat(session, cid);` |
-| | the three that start a call | `limits.take('calls', …)`, `limits.take('rung', …, n)` |
-| `deploy/beetle-home`, `server/sandbox.js` | | `remove <user> <home>`: the Linux user and the folder of a Home go |
-| `deploy/setup-server.sh` | the journal | kept for 180 days: `MaxRetentionSec=180day` |
-| `deploy/push.sh` | before anything is sent | `node server/trust-company.js --check` |
+| `server/index.js` | `handle`, after `auth.requireMember` | `trust.pass`: nobody gets past the steps, or into an account that was stopped |
+| | `GET /api/me` | `trust.brief` |
+| | as Beetle starts | `startTrust()`: who was here before is written down once, and the cleaning begins |
+| `server/compose.js` | `beetlePrompt` | `SILICON` of `trust-words.js`, at the end of Beetle’s own rules |
+| `server/supervisor.js` | `start` | `guard.mayRun`: nothing runs that our team stopped, or that belongs to an account that rests |
+| `server/phone.js` | `select` · `onFeed` · `tellOf` | a blocked silicon uses no phone · nobody’s phone rings for whom they blocked · nor while their account rests |
+| `server/feed.js` | `join` | an account that rests doesn’t join the stream of the one in use |
+| `server/rail.js` | `view`, `unreadOf`, `countsOf` | `guard.dress`: the chats of blocked accounts are marked, quiet and not counted |
+| `server/social.js` | `startChat`, `callable`, `shareLink`, `inviteCarbon`, `inviteEmail` | blocks and limits |
+| `server/group-links.js`, `server/groups.js`, `server/org-links.js` | making a link, coming in by one, asking people in | the same |
+| `server/routes-chat.js`, `server/routes-orgs.js` | writing, calling, inviting to an organization | the same |
+| `rail.js`, `people.js`, `attention.js`, `notify.js`, `calllog.js` | `forgetAccount` | what is in memory of an account goes with it |
 
-The analytics and the organizations need none: `routes-trust.js` gives `people.ageIs`, `measure.welcome`, `measure.forget` and
-`measure.copyFor` their place, and asks `onLeaving` before an account goes.
+The analytics and the organizations have theirs in `routes-trust.js`: `people.ageIs`, `measure.welcome`, `measure.forget`,
+`measure.copyFor`, and `onLeaving` before an account goes. A file that starts something new between people (a chat, a call, an
+invitation, a link) asks `guard.refuse` or `guard.adding` first; one that pushes or rings asks `guard.quiet` or `guard.rests`.
 
 ## When a child is in danger
 

@@ -11,6 +11,7 @@ import { config } from './config.js';
 import * as activity from './org-activity.js';
 import * as may from './may.js';
 import * as orgs from './orgs.js';
+import * as guard from './trust-guard.js';
 import { HttpError, bad, id, notFound, now, readJson, realPhoto, writeJson } from './util.js';
 
 const file = path.join(config.dataDir, 'org-links.json');
@@ -96,6 +97,7 @@ export async function make(session, body, origin) {
   const week = body.ends_at === undefined ? { ends_at: new Date(Date.now() + 7 * DAY).toISOString() } : {};
   const l = { id: id(6), token: id(20), org, by: me(session), teams: readTeams(session, body.teams), ...choices({ ...body, ...week }), used: 0, off: false, made_at: now(), joined: [] };
   const d = read();
+  guard.take(session, 'links');
   d.links.push(l);
   write(d);
   activity.log(org, session.account, 'link.made', `${l.by.name} made a link that lets people in${l.teams.length ? ` to ${teamsOf(org, l.teams).map((t) => t.name).join(', ')}` : ''}.`, { link: l.id });

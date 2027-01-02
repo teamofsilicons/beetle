@@ -18,6 +18,7 @@ import * as dm from './dm.js';
 import * as feed from './feed.js';
 import * as home from './home.js';
 import * as logbook from './logbook.js';
+import * as may from './may.js';
 import * as mutes from './mutes.js';
 import * as notify from './notify.js';
 import * as phone from './phone.js';
@@ -133,7 +134,7 @@ async function callsInto(z, session, say) {
   return calls.length >= CALLS ? 'Only the newest 5,000 calls.' : '';
 }
 async function siliconsInto(z, session, say) {
-  const mine = silicons.all().filter((s) => s.owner === session.account.id);
+  const mine = silicons.all().filter((s) => may.isCustodian(s, session.account.id));
   for (const spec of mine) {
     const at = `silicons/${spec.handle}`;
     const { dir: _, ...settings } = open(spec);
@@ -145,7 +146,7 @@ async function siliconsInto(z, session, say) {
     await z.add(`${at}/log.txt`, (out) => logbook.writeAll(spec.handle, out));
     say();
   }
-  await z.add('silicons/shared-with-me.json', pretty(silicons.all().filter((s) => (s.guests || []).includes(session.account.id)).map((s) => ({ id: s.id, name: s.displayName, whose: s.owner }))));
+  await z.add('silicons/shared-with-me.json', pretty(silicons.all().filter((s) => silicons.isGuest(s, session)).map((s) => ({ id: s.id, name: s.displayName, whose: s.owner }))));
   return '';
 }
 // Chats kept here and not on Silicon DM: of a sign-in without it, and from before.
