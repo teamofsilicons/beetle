@@ -32,7 +32,7 @@ public sealed class Shell : Window
     public Shell(bool quiet = false)
     {
         Title = "Beetle";
-        Icon = System.Windows.Media.Imaging.BitmapFrame.Create(new Uri("pack://application:,,,/Assets/beetle.ico"));
+        Icon = System.Windows.Media.Imaging.BitmapFrame.Create(new Uri("pack://application:,,,/Beetle;component/Assets/beetle.ico"));
         Background = Skin.Canvas;
         FontFamily = Skin.Font;
         FontSize = 15;

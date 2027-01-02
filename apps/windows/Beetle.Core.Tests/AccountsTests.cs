@@ -18,7 +18,7 @@ public class AccountsTests
         {
             var at = Path.Combine(root, name);
             Directory.CreateDirectory(Path.GetDirectoryName(at)!);
-            if (f.So("sealed") is { } s) File.WriteAllBytes(at, Convert.FromBase64String(s)); else File.WriteAllText(at, f.S("text").Replace("@ROOT@", root));
+            if (f.So("sealed") is { } s) File.WriteAllBytes(at, Convert.FromBase64String(s)); else File.WriteAllText(at, f.S("text").Replace("@ROOT@", root.Replace("\\", "\\\\")));
         }
         t.Whose["sid-old"] = "c:ana";
         return root;
