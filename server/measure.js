@@ -238,6 +238,8 @@ export function put(account, name, given, { at = Date.now(), platform = 'other',
   const p = people.get(account.uuid);
   const { account: kind, org, who } = people.whose(account);
   const why = (!counting(at) && 'not_yet') || silence(account, p) || (name === 'setup_step_seen' && (!p.counted || p.answered) && 'not_new');
+  // A silicon answered somebody who was not asked or told yet: nothing is said of it, but from now on they can be asked.
+  if ((why === 'not_asked' || why === 'not_shown') && name === 'silicon_talked' && !p?.answered) { const mine = people.of(account); mine.answered = true; people.save(mine); }
   if (why) { show(name, props, why); return why; }
   if ((p.org || null) !== org) { if (org) p.org = org; else delete p.org; }
   const day = dayOf(account.timezone, at);
@@ -390,9 +392,10 @@ export function arrived(account, { door: by = 'other', visitor = null, req = nul
     if (!people.isUuid(account?.uuid)) return;
     const { p, first } = people.meet(account, by);
     if (!host.on && !host.show) return;
-    // What they answered on the site holds here, unless they have an answer with their account.
-    if (visitor && !p.answer && !p.shown) { if (visitor.answer) answer(account, visitor.answer, { words: visitor.words, platform: 'web', first: visitor.first }); else if (visitor.shown) shown(account, visitor.shown, { platform: 'web', first: visitor.first }); }
-    if (visitor?.id && p.answer?.answer === 'no') { forgetVisitor(visitor.id); visitor = { ...visitor, id: null }; }
+    // A no on our site holds here too, unless they have an answer with their account. A yes there is none here, nor is having
+    // been told there: that card spoke of the site alone.
+    if (visitor?.answer === 'no' && !p.answer) answer(account, 'no', { platform: 'web', asked: 'site' });
+    if (p.answer?.answer === 'no') { if (visitor?.id) forgetVisitor(visitor.id); return; }
     p.came = { at: Date.now(), visit: first ? 'first' : 'again', door: by, ...from(req), ...(visitor?.came && { came: visitor.came }), ...(visitor?.id && { visitor: visitor.id }) };
     people.save(p);
     welcome(account, p);
@@ -407,7 +410,7 @@ export function welcome(account, p = people.get(account.uuid)) {
   if (Date.now() - at > DAY || !counting(at)) { if (visitor) forgetVisitor(visitor); return; }
   // PostHog joins what they read on our site to them. It would not join two accounts by it: that id is theirs from here on.
   if (visitor) { p.visitors = [...(p.visitors || []), visitor].slice(-20); out('$identify', { $anon_distinct_id: visitor }, { who: account.uuid, at }); }
-  put(account, 'signed_in', { visit, door: by, ...came }, { at, ...rest });
+  put(account, 'signed_in', { visit, counted: asking.firstOf(account, p) ? 'later' : 'start', door: by, ...came }, { at, ...rest });
 }
 
 const looked = new Map();                  // uuid -> when it was last asked which features they use: once an hour while that fails
@@ -526,12 +529,12 @@ function letGo(p) {
 const past = (p) => { if (p.answer) p.answers = [...(p.answers || []), p.answer].slice(-20); };
 // `words`: the number of the words they had before them (measure-asking.js, WORDS). Others than today's, from a page or an app
 // that is behind, are no yes and no showing. A no is always a no. `first`: whether they have to say yes first, where they are.
-export function answer(account, yesOrNo, { words, platform = 'other', first } = {}) {
+export function answer(account, yesOrNo, { words, platform = 'other', first, asked } = {}) {
   const p = people.of(account);
   if (first !== undefined) p.first = first;
   if (yesOrNo === 'yes' && words !== asking.WORDS) return;
   past(p);
-  p.answer = { answer: yesOrNo === 'yes' ? 'yes' : 'no', words: asking.WORDS, at: new Date().toISOString(), platform, asked: p.first === false ? 'told' : 'first' };
+  p.answer = { answer: yesOrNo === 'yes' ? 'yes' : 'no', words: asking.WORDS, at: new Date().toISOString(), platform, asked: asked || (p.first === false ? 'told' : 'first') };
   if (p.answer.answer === 'no') { letGo(p); return; }
   people.save(p, { now: true });
   safely(() => welcome(account, p));
@@ -559,11 +562,12 @@ export const forgetVisitor = (...ids) => posthog.forget(...ids.filter(people.isU
 // Whether something may be said about them now.
 export const maySay = (account) => counting() && !silence(account, people.get(account.uuid));
 // All of it, for them: what we wrote down, and what PostHog has.
+const NOTE = 'What you did in the last few hours may not be in here yet.';
 export async function copyFor(account, visitor = null) {
-  if (visitor) return { made: new Date().toISOString(), counted: await posthog.copy([visitor]) };
+  if (visitor) return { made: new Date().toISOString(), note: NOTE, counted: await posthog.copy([visitor]) };
   const p = people.get(account.uuid);
   const mine = p?.sent ? await posthog.copy([p.uuid, ...(p.visitors || [])]) : [];
-  return { account: account.uuid, made: new Date().toISOString(), answer: p?.answer || null, earlier_answers: p?.answers || [], card_shown: p?.shown || null, counted: mine };
+  return { account: account.uuid, made: new Date().toISOString(), note: NOTE, kept_by_beetle: p || null, counted: mine };
 }
 
 // For the admin panel: does counting itself work, and how many answered what? How many, and never who: whoever said no is

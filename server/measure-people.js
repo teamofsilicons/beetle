@@ -6,12 +6,14 @@
 //   door, came how they came in, and that first sign-in while it waits to be said (measure.js, arrived)
 //   first      whether they have to say yes before anything is counted: what their last page or app said of where they are
 //   shown      which words the card had that they were shown, when, and on what
-//   answer     yes or no, to which words, when, on what, and whether they were asked first or told. Older ones: answers.
+//   answer     yes or no, to which words, when, on what, and whether they were asked first, told, or said it on our site.
+//              Older ones: answers.
 //              After a no nothing is kept but this, uuid, id and since.
 //   visitors   the ids they had on our site before they signed in, which PostHog has joined to them
 //   org        the organization's uuid, for a work account
 //   sent       something was sent about them, so there is something to delete
-//   marks      what was said already of what is said only once; answered: a silicon answered them, ever
+//   marks      what was said already of what is said only once
+//   answered   a silicon answered them, ever. Where a yes comes first, the card that asks is shown from then on
 //   again      how often they began anew: after a no or a deletion, or a year away
 //   seen       the last day they were here
 //
@@ -23,6 +25,7 @@ import path from 'node:path';
 import * as auth from './auth.js';
 import * as carbons from './carbons.js';
 import { config } from './config.js';
+import * as may from './may.js';
 import * as records from './records.js';
 import { now, readJson, writeJson } from './util.js';
 
@@ -51,7 +54,10 @@ let passed = () => false;
 export function ageIs(fn) { passed = fn; }
 export const ofAge = (account) => passed(account) === true;
 // And whose a silicon is, seen from an account: 'own', 'organization' (their organization's) or 'shared' with them.
-export const siliconIs = (spec, account) => (spec?.owner === account?.id ? 'own' : 'shared');
+export function siliconIs(spec, account) {
+  if (!spec?.owner || !account?.id) return 'shared';
+  return may.isCustodian(spec, account.id) ? 'own' : may.isOrg(spec.owner) && may.keyFor(account.id) === spec.owner ? 'organization' : 'shared';
+}
 
 // ---------- the records ----------
 

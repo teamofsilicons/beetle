@@ -8,8 +8,9 @@
 // Somebody on our site who is not signed in has two cookies at the most, both ours and read by nobody else:
 //   beetle_count     what they answered, to which words and when: "no.1.20270102", "yes…", or "shown…". For a year.
 //   beetle_visitor   a random id, and where they came from the first time. Only once they may be counted, and never where a
-//                    yes has to come first and hasn't. When they sign in, what they read is joined to their account, and the
-//                    cookie goes, so two accounts on one computer are never joined to each other.
+//                    yes has to come first and hasn't. When they sign in, what they read is joined to their account as soon
+//                    as that may be counted, and the cookie goes, so two accounts on one computer are never joined.
+// A browser that asks not to be tracked has said no: no card, and neither of the two is set.
 import crypto from 'node:crypto';
 import * as asking from './measure-asking.js';
 import { ALWAYS, CAME, DEVICE, EVENTS, LIST, MARKS, RECORDS } from './measure-list.js';
@@ -49,16 +50,16 @@ function visitorOf(req) {
   return v;
 }
 const remember = (res, req, said) => setCookie(res, 'beetle_count', `${said}.${asking.WORDS}.${new Date().toISOString().slice(0, 10).replace(/-/g, '')}`, { secure: isSecure(req) });
-const stands = (v, first) => ({ answer: v.answer, words: v.words, shown: v.shown, first });
 // Whether this browser says by itself that somebody may be counted: for what happens before there is a page to ask.
-const mayByCookie = (req) => { const v = visitorOf(req); return v.answer === 'yes' ? v.words === asking.WORDS : v.shown === asking.WORDS && !asking.wantsNone(req); };
+const mayByCookie = (req) => { const v = visitorOf(req); return !asking.wantsNone(req) && (v.answer === 'yes' ? v.words : v.shown) === asking.WORDS; };
 
 // Somebody is signing in from this browser: who they were on our site until now, for measure.arrived. Their id ends here.
 export function leaving(req, res) {
   return measure.leniently(() => {
     const v = visitorOf(req);
+    if (asking.wantsNone(req)) { letGo(v.id, req, res); v.id = v.came = null; }
     if (v.id) { for (const [key, s] of open) if (s.visitor === v.id) end(key); setCookie(res, 'beetle_visitor', '', { secure: isSecure(req) }); people.visitor(v.id, { joined: true }); }
-    return v.id || v.answer || v.shown ? { ...v, first: v.shown ? false : undefined } : null;
+    return v.id || v.answer ? v : null;
   }) || null;
 }
 // A step of signing in, before we know whose it is: only added up, and only for browsers that may be counted.
@@ -71,15 +72,26 @@ export function signIn(step, { door = 'other', platform, req } = {}) {
 const settledFor = (why) => (why === 'age' || why === 'organization' ? why : null);
 // What a page or an app needs to know. `card`: which one to show now, or null. `counting`: whether it may tell anything.
 // `on`: how the switch in Settings stands. `settled`: why there is no switch: 'not_here' (this Beetle counts nothing, or not
-// yet), 'age' (the age step was not passed), 'organization' (its owner turned it off for everyone).
-function answerWith(settled, card, on, counting) {
-  return { card: settled ? null : card, counting: !settled && counting, on: !settled && on, settled, words: asking.WORDS, text: { card: settled || !card ? null : asking.TEXT.card[card], settings: asking.TEXT.settings } };
+// yet), 'age' (the age step was not passed), 'organization' (its owner turned it off for everyone); on our site also 'browser'
+// (it asks not to be tracked). `some`: something was counted before.
+function answerWith(settled, card, on, counting, { where = 'card', some = false, text = {} } = {}) {
+  return { card: settled ? null : card, counting: !settled && counting, on: !settled && on, settled, words: asking.WORDS, text: { card: settled || !card ? null : asking.words(where, card, some), settings: asking.settings(!settled && on), ...text } };
+}
+// The same for a visitor of our site, whose answer is in their browser. `choices`: what the foot of the page opens, whatever
+// was answered: how it stands now, and the card once more.
+function siteState(settled, v, first) {
+  const s = { answer: v.answer, words: v.words, shown: v.shown, first };
+  const [card, on, some] = [asking.cardFor(s), !asking.unsaid(s), !!v.id];
+  const { title, close, ...now } = asking.TEXT.choices;
+  const choices = { title, close, now: settled === 'browser' ? now.browser : on ? now.on : now.off, card: settled ? null : asking.words('site', card || (on && !first ? 'tell' : 'ask'), some) };
+  return answerWith(settled, card, on, on, { where: 'site', some, text: { choices: settled === 'not_here' ? null : choices } });
 }
 function stateFor({ session, req, res, zone }) {
   const ready = measure.isSetUp() && measure.counting();
   if (!session) {
-    const v = stands(visitorOf(req), asking.askedFirst([zone], req));
-    return answerWith(ready ? null : 'not_here', asking.cardFor(v), !asking.unsaid(v), !asking.unsaid(v));
+    const v = visitorOf(req);
+    if (asking.wantsNone(req)) letGo(v.id, req, res);
+    return siteState(!ready ? 'not_here' : asking.wantsNone(req) ? 'browser' : null, v, asking.askedFirst([zone], req));
   }
   const { account } = session;
   const p = people.get(account.uuid);
@@ -87,7 +99,7 @@ function stateFor({ session, req, res, zone }) {
   if (p && zone !== undefined && p.first !== first) { p.first = first; people.save(p); }      // they are somewhere else now
   const now = p || { first };
   const why = asking.silence(account, now);
-  return answerWith(ready ? settledFor(why) || (why === 'nobody' ? 'not_here' : null) : 'not_here', asking.accountCard(account, now), !why, measure.maySay(account));
+  return answerWith(ready ? settledFor(why) || (why === 'nobody' ? 'not_here' : null) : 'not_here', asking.accountCard(account, now), !why, measure.maySay(account), { some: !!p?.sent });
 }
 
 // ---------- sessions ----------
@@ -230,21 +242,20 @@ function put({ session, req, res, body }) {
   const shown = Number.isInteger(body?.shown);
   if (!shown && yesOrNo !== 'yes' && yesOrNo !== 'no') throw bad('Say `answer`, yes or no, or which words were shown.');
   const was = stateFor({ session, req, res, zone });
-  if (was.settled === 'not_here' || was.settled === 'age') return was;
+  if (was.settled === 'not_here' || was.settled === 'age' || was.settled === 'browser') return was;
   const first = asking.askedFirst(session ? [zone, session.account.timezone] : [zone], req);
   const today = body.words === asking.WORDS;
   if (session) {
     const { platform } = measure.from(req);
     if (yesOrNo) measure.answer(session.account, yesOrNo, { words: body.words, platform, first }); else measure.shown(session.account, body.shown, { platform, first });
-    if (platform === 'web' && yesOrNo && (yesOrNo === 'no' || today)) remember(res, req, yesOrNo);      // for our site, once they have signed out
+    if (platform === 'web' && yesOrNo === 'no') remember(res, req, 'no');      // on our site too, once they have signed out. A yes here is none there
   } else {
     const v = visitorOf(req);
     if (yesOrNo === 'no') letGo(v.id, req, res);
     if (yesOrNo === 'no' || (yesOrNo && today)) remember(res, req, yesOrNo);
     else if (shown && body.shown === asking.WORDS && !first && !v.answer) remember(res, req, 'shown');      // where a yes comes first, having seen it is nothing to keep
     const said = yesOrNo === 'no' || (yesOrNo && today) ? { answer: yesOrNo, words: asking.WORDS, shown: null } : { ...v, shown: shown && !first ? body.shown : v.shown };
-    const s = { ...said, first };
-    return answerWith(null, asking.cardFor(s), !asking.unsaid(s), !asking.unsaid(s));
+    return siteState(null, { ...said, id: yesOrNo === 'no' ? null : v.id }, first);
   }
   return stateFor({ session, req, res, zone });
 }
@@ -274,12 +285,12 @@ const copied = new Map();                  // who -> when: once an hour
 async function copy({ session, req, res }) {
   const v = session ? null : visitorOf(req);
   const who = session?.account.uuid || v.id;
-  if (!session && !v.id) throw new HttpError(404, 'nothing_counted', 'Nothing was counted about you in this browser.');
-  if (Date.now() - (copied.get(who) || 0) < 3600e3) throw new HttpError(429, 'too_often', 'You got a copy within the last hour. Try again later.');
+  if (!session && !v.id) throw new HttpError(404, 'nothing_counted', asking.TEXT.copy.nothing);
+  if (Date.now() - (copied.get(who) || 0) < 3600e3) throw new HttpError(429, 'too_often', asking.TEXT.copy.often);
   if (copied.size > 5000) copied.clear();
   copied.set(who, Date.now());
   let all;
-  try { all = await measure.copyFor(session?.account, v?.id); } catch { copied.delete(who); throw new HttpError(503, 'copy_unavailable', 'The copy can’t be made right now. Try again later.'); }
+  try { all = await measure.copyFor(session?.account, v?.id); } catch { copied.delete(who); throw new HttpError(503, 'copy_unavailable', asking.TEXT.copy.notNow); }
   res.setHeader('Content-Disposition', 'attachment; filename="what-beetle-counted.json"');
   return all;
 }

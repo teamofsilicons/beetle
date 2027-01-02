@@ -4,7 +4,8 @@
 //
 //   node test/standins/measure.js [--port 4790] [--as ask] [--beetle http://127.0.0.1:4747]
 //
-//   --as       ask            somewhere where a yes has to come first (the default)
+//   --as       ask            somewhere where a yes has to come first (the default), after a silicon's first answer
+//              new            the same before that answer: no card yet
 //              tell           anywhere else
 //              yes, no        they answered already
 //              organization   its owner turned it off for everyone
@@ -25,7 +26,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const KINDS = ['ask', 'tell', 'yes', 'no', 'organization', 'young', 'off', 'visitor'];
+const KINDS = ['ask', 'new', 'tell', 'yes', 'no', 'organization', 'young', 'off', 'visitor'];
 
 export async function createMeasure({ as = 'ask', port = 0, beetle = '', log = () => {}, soon = 3000 } = {}) {
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'beetle-measure-standin-'));
@@ -51,13 +52,14 @@ export async function createMeasure({ as = 'ask', port = 0, beetle = '', log = (
     s.session = kind === 'visitor' ? null : { sid: 'standin', mode: 'interface', account, tokens: {} };
     if (kind === 'visitor') return;
     people.meet(account, 'home');
+    if (kind === 'ask') people.of(account).answered = true;
     if (kind === 'yes' || kind === 'no') measure.answer(account, kind, { words: 1, platform: 'web', first: true });
     const org = crypto.randomUUID();
     people.whoseIs(() => (kind === 'organization' ? { account: 'work', org } : null));
     if (kind === 'organization') people.setOrg(org, true);
   }
   // Which of the two cards: the stand-in says so, and not where this computer is.
-  const zoneFor = { ask: 'Europe/Berlin', yes: 'Europe/Berlin', no: 'Europe/Berlin' };
+  const zoneFor = { ask: 'Europe/Berlin', new: 'Europe/Berlin', yes: 'Europe/Berlin', no: 'Europe/Berlin' };
   const routes = [];
   windows.register((method, at, fn) => routes.push([method, at, fn]));
   begin(as);

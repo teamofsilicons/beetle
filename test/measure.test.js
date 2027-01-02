@@ -33,10 +33,12 @@ const IPHONE = 'BeetleiOS/1.4.0 (iOS 26.1; iPhone18,1)';
 const KOLKATA = 'Asia/Kolkata';
 let n = 0;
 // A new account each time, that passed the age step. They live where they are told, and were, unless `told` is false.
-function somebody({ told = true, timezone = KOLKATA, ...more } = {}) {
+// `answered`: a silicon answered them already.
+function somebody({ told = true, answered = false, timezone = KOLKATA, ...more } = {}) {
   n += 1;
   const account = { uuid: crypto.randomUUID(), id: `c:mark-${n}`, kind: 'carbon', display_name: 'Mark Secretname', pfp_url: null, timezone, ...more };
   if (told) measure.shown(account, asking.WORDS, { first: asking.askedFirst([timezone]) });
+  if (answered) people.of(account).answered = true;
   return account;
 }
 const session = (account) => ({ sid: 'x', mode: 'interface', account, tokens: {} });
@@ -123,7 +125,7 @@ test('the document names the same events, records, values, settings and words', 
   assert.ok(text.includes('There are 20: sixteen about an account, one about a visitor of the site, and three that are only sums.') && Object.keys(EVENTS).length === 20 && account.length === 16 && sums.length === 3);
   assert.deepEqual(words(/`took` is always one of ([^\n]+)/.exec(text)[1]), EVENTS.answers.props.took.words);
   // Where they came from, the device, a turn: a row for each.
-  const came = rows(part('*Came* is where', 'When they sign in, their visits'));
+  const came = rows(part('*Came* is where', 'When they sign in, the cookie goes'));
   assert.deepEqual(came.flatMap((r) => words(r[0])), Object.keys(CAME));
   assert.deepEqual([words(came[0][1]), words(came[2][1])], [CAME.source.words, Object.values(MARKS)]);
   const table = (from, to, spec) => { const t = rows(part(from, to)); assert.deepEqual(t.map((r) => words(r[0])[0]), Object.keys(spec), from); for (const r of t) { const s = spec[words(r[0])[0]]; if (s.kind === 'word') assert.deepEqual(words(r[1]), s.words, r[0]); } };
@@ -136,10 +138,13 @@ test('the document names the same events, records, values, settings and words', 
   const policy = rows(part('### For the privacy policy', '**Never collected for this:**').replace(/^\| \*\*/gm, '| `x` **'));
   assert.deepEqual([...new Set(policy.flatMap((r) => words(r[1])))].sort(), Object.keys(EVENTS).sort());
   const card = part('### The words, as they are shown', '## Privacy').replace(/\s+/g, ' ');
-  const { ask: a, tell: t } = asking.TEXT.card;
-  const { settings: set } = asking.TEXT;
-  for (const x of [a.title, t.title, a.text, `${a.yes} · ${a.no}`, `${t.yes} · ${t.no}`, a.more.text, `**${set.title}** – *${set.about}*`, `**${set.copy.title}** – *${set.copy.about}*`, `**${set.remove.title}** – *${set.remove.about}*`]) assert.ok(card.includes(x), x);
-  assert.equal(a.text, t.text);
+  const every = (x) => (typeof x === 'string' ? [x] : Object.entries(x).flatMap(([k, v]) => (k === 'link' ? [] : every(v))));
+  for (const x of every(asking.TEXT)) assert.ok(card.includes(x), x);
+  for (const [name, where] of [['In Beetle', 'card'], ['On our site', 'site']]) {
+    const table = card.slice(card.indexOf(`| ${name} |`));
+    const { ask: a, tell: t } = asking.TEXT[where];
+    for (const [row, of_] of [['Title', (c) => c.title], ['Text', (c) => c.text], ['Link', (c) => c.more.text], ['No', (c) => c.no], ['Yes', (c) => c.yes], ['After a no', (c) => c.said.no], ['After a yes', (c) => c.said.yes]]) assert.ok(table.includes(`| ${row} | ${of_(a)} | ${of_(t)} |`), `${name}, ${row}`);
+  }
   // And every setting of the host.
   const config = fs.readFileSync(path.join(root, 'server', 'config.js'), 'utf8');
   const settings = rows(part('Settings of the host', '### The hooks')).flatMap((r) => words(r[0]));
@@ -205,6 +210,16 @@ test('an event as it arrives: the uuid, and nothing that says who it is', async 
   assert.ok(!('version' in of(owner)[0].properties));
 });
 
+test('of the place only the country stays: what PostHog’s lookup adds, without what the document’s list takes away', () => {
+  // What it adds, from its source (posthog, nodejs/src/cdp/templates/_transformations/geoip), on 2 January 2027.
+  const adds = ['city_name', 'city_confidence', 'subdivision_2_name', 'subdivision_2_code', 'subdivision_1_name', 'subdivision_1_code', 'country_name', 'country_code', 'continent_name', 'continent_code', 'postal_code', 'latitude', 'longitude', 'accuracy_radius', 'time_zone'];
+  const text = fs.readFileSync(path.join(root, 'docs', 'analytics.md'), 'utf8');
+  const list = /The list for \*Filter Properties\*[^`]+```text\n([^`]+)```/.exec(text)[1].split(',').map((x) => x.trim());
+  assert.ok(list.every((x) => !/\s/.test(x)), 'one line, to be pasted as it is');
+  for (const at of ['$geoip_', '$set.$geoip_', '$set_once.$initial_geoip_']) assert.deepEqual(adds.filter((k) => !list.includes(at + k)), ['country_name', 'country_code'], at);
+  assert.equal(list.length, 39);
+});
+
 test('the address: the one our proxy wrote down, only when PostHog is set up for it, and on no disk', async () => {
   const from = (remoteAddress, forwarded) => measure.ipOf({ headers: forwarded ? { 'x-forwarded-for': forwarded } : {}, socket: { remoteAddress } });
   assert.deepEqual([from('127.0.0.1', '1.1.1.1, 203.0.113.9'), from('::ffff:127.0.0.1', '2001:db8::1'), from('203.0.113.7', '1.1.1.1'), from('127.0.0.1'), from('127.0.0.1', 'nonsense'), from('192.168.1.4'), from('127.0.0.1', '10.0.0.8'), from('::1', '100.64.1.1'), measure.ipOf(null)],
@@ -243,6 +258,8 @@ test('a whole life: nothing with a mark in it, no id and no address ever arrives
   const leave = { headers: {}, appendHeader: (k, v) => { assert.match(v, /^beetle_visitor=;.*Max-Age=0/); } };
   const visitor = windows.leaving({ ...from, headers: { ...from.headers, cookie: Object.entries(jar).map(([k, v]) => `${k}=${v}`).join('; ') } }, leave);
   measure.arrived(me, { door: measure.door('/#/join/MARKTOKEN'), visitor, req: from });
+  assert.deepEqual([measure.maySay(me), people.get(me.uuid).came.visitor], [false, was], 'what they read waits until they were told here');
+  ask(me, 'PUT', { shown: 1, zone });
   const used = tell(me, [
     { screen: 'chats' }, { screen: 'chats' }, { screen: 'chat' }, { screen: 'MARK' }, { control: 'composer.send' }, { control: 'composer.send' }, { control: 'Send to MARK' },
     { feature: 'file', result: 'done', ms: 1234, size: 7654321 }, { feature: 'file', result: 'done', name: 'MARK.pdf' }, { feature: 'search', result: 'failed', code: 'MARK' },
@@ -335,7 +352,7 @@ test('who has to say yes first: by country, when it is not known, and when a bro
 });
 
 test('where a yes comes first: nothing before it, whatever was shown; and after it all of it, on all devices', async () => {
-  const me = somebody({ told: false, timezone: EUROPE });
+  const me = somebody({ told: false, answered: true, timezone: EUROPE });
   const s = session(me);
   const had = ph.events.filter((e) => e.event === 'answers').length;
   const everything = () => {
@@ -347,8 +364,10 @@ test('where a yes comes first: nothing before it, whatever was shown; and after 
     return tell(me, [{ screen: 'chats' }, { broke: 'crash', place: 'running' }]);
   };
   const state = ask(me, 'GET', null, { query: { zone: EUROPE } });
-  assert.deepEqual([state.card, state.counting, state.on, state.settled, state.words, state.text.card.title], ['ask', false, false, null, asking.WORDS, 'May Beetle count how you use it?']);
-  assert.equal(people.get(me.uuid), null, 'looking writes nothing down');
+  assert.deepEqual([state.card, state.counting, state.on, state.settled, state.words, state.text.card.title], ['ask', false, false, null, asking.WORDS, 'Help us make Beetle better?']);
+  const nobody = somebody({ told: false, timezone: EUROPE });
+  ask(nobody, 'GET', null, { query: { zone: EUROPE } });
+  assert.equal(people.get(nobody.uuid), null, 'looking writes nothing down');
   assert.deepEqual(everything(), { ok: true, counting: false });
   assert.equal(ask(me, 'PUT', { shown: 1, zone: EUROPE }).counting, false);
   assert.equal(ask(me, 'PUT', { shown: 1, zone: KOLKATA }).counting, false, 'the zone of their account counts too');
@@ -373,13 +392,48 @@ test('where a yes comes first: nothing before it, whatever was shown; and after 
   assert.ok(!text.includes('Berlin') && !text.includes('Europe'), 'their zone is not written down');
 });
 
+test('where a yes comes first, the card waits for the first answer of a silicon, and setting up is not counted', async () => {
+  const me = somebody({ told: false, timezone: EUROPE });
+  const look = () => ask(me, 'GET', null, { query: { zone: EUROPE } });
+  measure.arrived(me, { door: 'home', req: req(WEB) });
+  const before_ = look();
+  assert.deepEqual([before_.card, before_.text.card, before_.counting, before_.on, before_.settled], [null, null, false, false, null], 'no card, and the switch in Settings is there');
+  assert.equal(tell(me, [{ step: 'connect' }]).counting, false);
+  measure.trying(me, 'claude');
+  measure.tried(me, 'claude', 'connected');
+  for (const outcome of ['stopped', 'failed']) { measure.wrote(me, { chat: 'f' }); measure.answered('f', { outcome, ...(outcome === 'failed' && { reason: 'error' }) }); }
+  assert.equal(look().card, null, 'only an answer is one');
+  measure.wrote(me, { chat: 'f' });
+  measure.answered('f');
+  assert.equal(look().card, 'ask');
+  people.flush();
+  assert.equal(JSON.parse(fs.readFileSync(path.join(data, 'records', 'people', `${me.uuid}.json`), 'utf8')).answered, true, 'also after a restart');
+  // It is the same for a browser that asks not to be tracked, and a call with a silicon is an answer too.
+  const gpc = somebody({ told: false });
+  const there = (headers) => ask(gpc, 'GET', null, { query: { zone: KOLKATA }, headers }).card;
+  assert.deepEqual([there({ 'sec-gpc': '1' }), there({})], [null, 'tell']);
+  there({ 'sec-gpc': '1' });
+  measure.say(gpc, 'silicon_talked', { way: 'call', whose: 'own' });
+  assert.equal(there({ dnt: '1' }), 'ask');
+  ask(me, 'PUT', { answer: 'yes', words: 1, zone: EUROPE });
+  tell(me, [{ step: 'connect' }, { screen: 'chats' }]);
+  windows.close();
+  await settled();
+  assert.deepEqual([of(gpc), of(me).map((e) => e.event)], [[], ['signed_in', 'session_ended']]);
+  assert.deepEqual([of(me)[0].properties.visit, of(me)[0].properties.counted], ['first', 'later'], 'so they are left out where the way in is counted');
+  // Who is too young, or in an organization that turned it off, is not written down by it.
+  const young = somebody({ told: false, young: true, timezone: EUROPE });
+  measure.say(young, 'silicon_talked', { way: 'chat', whose: 'own' });
+  assert.equal(people.get(young.uuid), null);
+});
+
 test('anywhere else: from when the card was shown; the card stays until they answer; a no deletes', async () => {
   const me = somebody({ told: false });
   const s = session(me);
   const zone = KOLKATA;
   measure.say(s, 'beetle_opened', { notices: 'on' }, WEB);
   const state = ask(me, 'GET', null, { query: { zone } });
-  assert.deepEqual([state.card, state.counting, state.on, state.text.card.yes], ['tell', false, false, 'That’s fine']);
+  assert.deepEqual([state.card, state.counting, state.on, state.text.card.yes], ['tell', false, false, 'Keep it on']);
   assert.equal(ask(me, 'PUT', { shown: 0, zone }).counting, false, 'an app that shows other words');
   const shown = ask(me, 'PUT', { shown: 1, zone });
   assert.deepEqual([shown.card, shown.counting, shown.on], ['tell', true, true]);
@@ -388,7 +442,10 @@ test('anywhere else: from when the card was shown; the card stays until they ans
   assert.equal(of(me).length, 1);
   // They go somewhere where a yes comes first, and back.
   const away = ask(me, 'GET', null, { query: { zone: EUROPE } });
-  assert.deepEqual([away.card, away.counting], ['ask', false]);
+  assert.deepEqual([away.card, away.counting, away.text.settings.remove.about], [null, false, 'It’s off, so nothing new is added.'], 'asked only after an answer');
+  measure.say(s, 'silicon_talked', { way: 'chat', whose: 'own' }, WEB);
+  const asks = ask(me, 'GET', null, { query: { zone: EUROPE } });
+  assert.deepEqual([asks.card, asks.text.card.said.no], ['ask', 'It’s off. We’re deleting what we had.'], 'there is something from before');
   measure.say(s, 'invite_made', { what: 'group' }, WEB);
   assert.deepEqual([ask(me, 'GET', null, { query: { zone } }).counting, measure.maySay(me)], [true, true]);
   const jar = {};
@@ -415,7 +472,7 @@ test('a first sign-in waits for the age step and the answer, and is then said as
   await settled();
   const [e, ...more] = of(me);
   assert.equal(more.length, 0);
-  assert.deepEqual([e.event, e.properties.visit, e.properties.door, e.properties.platform, e.properties.version], ['signed_in', 'first', 'guides', 'ios', '1.4.0']);
+  assert.deepEqual([e.event, e.properties.visit, e.properties.counted, e.properties.door, e.properties.platform, e.properties.version], ['signed_in', 'first', 'start', 'guides', 'ios', '1.4.0']);
   assert.ok(Math.abs(Date.parse(e.timestamp) - at) < 25);
   measure.arrived(me, { door: 'get', req: req(WEB) });
   await settled();
@@ -437,7 +494,11 @@ test('new words: everybody is shown them, a yes to the old ones is none, and a n
   const now = asking.WORDS;
   assert.deepEqual([s('yes', now), s('yes', now - 1), s('no', now - 1), s(null, null), s(null, null, { first: false }), s('yes', now - 1, { first: false }), s('yes', now - 1, { first: false, shown: now }), s(null, null, { shown: now })].map((x) => [asking.cardFor(x), asking.unsaid(x)]),
     [[null, null], ['ask', 'not_asked'], [null, 'no'], ['ask', 'not_asked'], ['tell', 'not_shown'], ['tell', 'not_shown'], ['tell', null], ['ask', 'not_asked']]);
-  for (const card of Object.values(asking.TEXT.card)) assert.ok(card.title.length < 40 && card.text.length < 130 && card.yes.length < 16 && card.no.length < 16 && card.more.link === '/privacy#counting');
+  for (const card of [...Object.values(asking.TEXT.card), ...Object.values(asking.TEXT.site)]) {
+    assert.ok(card.title.length < 40 && card.text.length < 200 && card.yes.length < 16 && card.no.length < 16 && card.more.link === '/privacy#counting');
+    for (const k of ['yes', 'no']) assert.ok(card.spoken[k].startsWith(card[k]), 'what is read out begins with what is on the button');
+    assert.ok(card.spoken.more.startsWith(card.more.text));
+  }
 });
 
 test('BEETLE_POSTHOG_FROM: nothing from before it, no card either, and nothing at all when it can’t be read', async () => {
@@ -599,17 +660,17 @@ test('a copy: their answers, and all that PostHog has of them and of the visitor
   people.get(me.uuid).visitors = [was];
   ph.rows = [['2027-01-02T10:00:00Z', 'beetle_opened', '{"notices":"on"}'], ['2027-01-02T09:00:00Z', 'site_visited', '{}']];
   const copy = await ask(me, 'GET', null, { at: '/api/measure/copy' });
-  assert.deepEqual([copy.account, copy.card_shown.words, copy.counted], [me.uuid, 1, [{ at: '2027-01-02T10:00:00Z', event: 'beetle_opened', properties: { notices: 'on' } }, { at: '2027-01-02T09:00:00Z', event: 'site_visited', properties: {} }]]);
+  assert.deepEqual([copy.account, copy.kept_by_beetle.shown.words, copy.kept_by_beetle.sent, copy.counted], [me.uuid, 1, true, [{ at: '2027-01-02T10:00:00Z', event: 'beetle_opened', properties: { notices: 'on' } }, { at: '2027-01-02T09:00:00Z', event: 'site_visited', properties: {} }]]);
   assert.ok(ph.queries.at(-1).query.query.includes(`'${me.uuid}', '${was}'`));
-  await assert.rejects(ask(me, 'GET', null, { at: '/api/measure/copy' }), (e) => e.status === 429);
+  await assert.rejects(ask(me, 'GET', null, { at: '/api/measure/copy' }), (e) => e.status === 429 && e.message === asking.TEXT.copy.often);
   setup({ readKey: '' });
   const other = somebody();
   measure.say(other, 'beetle_opened', { notices: 'on' }, WEB);
-  for (let i = 0; i < 2; i += 1) await assert.rejects(ask(other, 'GET', null, { at: '/api/measure/copy' }), (e) => e.status === 503 && !/key/.test(e.message));
+  for (let i = 0; i < 2; i += 1) await assert.rejects(ask(other, 'GET', null, { at: '/api/measure/copy' }), (e) => e.status === 503 && e.message === asking.TEXT.copy.notNow);
   setup();
   ph.rows = [];
   const never = await ask(somebody({ told: false }), 'GET', null, { at: '/api/measure/copy' });
-  assert.deepEqual([never.counted, never.answer], [[], null]);
+  assert.deepEqual([never.counted, never.kept_by_beetle], [[], null]);
   const { events, names, always } = ask(null, 'GET', null, { at: '/api/measure/list' });
   assert.deepEqual([events.length, Object.keys(always), names.screens.chats], [Object.keys(EVENTS).length, Object.keys(ALWAYS), 'The list of chats']);
   assert.ok(!JSON.stringify(events).includes('undefined') && events.every((e) => Object.values(e.what).every(Boolean)));
@@ -725,14 +786,16 @@ test('a visitor: no cookie and no id before they may be counted; one visit is on
   const read = (pages, zone, more = {}) => ask(null, 'POST', { session: '8b0f1e7e-4f0e-4f5b-9a51-0a1b2c3d4e5f', front: 20, about: { device: 'computer', system: 'macos', zone }, did: pages.map((page) => ({ page })), ...more.body }, { jar, ...more });
   measure.know({ pages: ['/', '/about'] });
   // Where a yes comes first.
-  assert.equal(ask(null, 'GET', null, { jar, query: { zone: EUROPE } }).card, 'ask');
+  const first = ask(null, 'GET', null, { jar, query: { zone: EUROPE } });
+  assert.deepEqual([first.card, first.text.card.title, first.text.choices.now, first.text.choices.card.no], ['ask', 'Help us make this site better?', 'It’s off in this browser.', 'No thanks']);
   assert.equal(ask(null, 'PUT', { shown: 1, zone: EUROPE }, { jar }).counting, false);
   assert.equal(read(['/'], EUROPE).counting, false);
   assert.deepEqual(jar, {}, 'nothing is kept in their browser, not even that they saw it');
   assert.equal(ask(null, 'GET', null, { jar }).card, 'ask', 'no zone, no country');
   // Elsewhere: once they were shown it.
   assert.equal(read(['/'], KOLKATA).counting, false);
-  assert.equal(ask(null, 'PUT', { shown: 1, zone: KOLKATA }, { jar }).counting, true);
+  const told = ask(null, 'PUT', { shown: 1, zone: KOLKATA }, { jar });
+  assert.deepEqual([told.counting, told.text.card.title, told.text.choices.now, told.text.choices.card.no], [true, 'Your visit helps us improve this site', 'It’s on in this browser.', 'Turn it off']);
   assert.deepEqual(Object.keys(jar), ['beetle_count']);
   assert.equal(read(['/'], KOLKATA, { headers: { dnt: '1' } }).counting, false);
   assert.equal(read(['/'], KOLKATA, { agent: 'Mozilla/5.0 (compatible; GPTBot/1.2)' }).counting, false);
@@ -754,14 +817,27 @@ test('a visitor: no cookie and no id before they may be counted; one visit is on
   assert.equal((await ask(null, 'GET', null, { jar, at: '/api/measure/copy' })).counted.length, 1);
   ph.rows = [];
   const no = ask(null, 'PUT', { answer: 'no', words: 1, zone: KOLKATA }, { jar });
-  assert.deepEqual([no.card, no.counting, Object.keys(jar)], [null, false, ['beetle_count']]);
+  assert.deepEqual([no.card, no.counting, Object.keys(jar), no.text.choices.card.title, no.text.choices.now], [null, false, ['beetle_count'], 'Help us make this site better?', 'It’s off in this browser.']);
   await ph.until(() => !ph.events.some((e) => e.distinct_id === id), 'the deletion');
   assert.equal(read(['/'], KOLKATA).counting, false);
-  await assert.rejects(ask(null, 'GET', null, { jar, at: '/api/measure/copy' }), (e) => e.status === 404);
+  await assert.rejects(ask(null, 'GET', null, { jar, at: '/api/measure/copy' }), (e) => e.status === 404 && e.message === asking.TEXT.copy.nothing);
   assert.equal(ask(null, 'PUT', { answer: 'yes', words: 1, zone: EUROPE }, { jar }).counting, true);
+  // A browser that asks not to be tracked says no by itself: no card, no cookie, no yes, and what was there goes.
+  read(['/'], EUROPE);
+  const then = JSON.parse(Buffer.from(jar.beetle_visitor, 'base64url')).id;
+  for (const headers of [{ 'sec-gpc': '1' }, { dnt: '1' }]) {
+    const s = ask(null, 'GET', null, { jar, query: { zone: KOLKATA }, headers });
+    assert.deepEqual([s.card, s.counting, s.on, s.settled, s.text.card, s.text.choices], [null, false, false, 'browser', null, { title: 'Privacy choices', close: 'Close', now: 'Your browser asks sites not to do this, so it’s off here.', card: null }]);
+    assert.deepEqual([ask(null, 'PUT', { shown: 1, zone: KOLKATA }, { jar, headers }).counting, ask(null, 'PUT', { answer: 'yes', words: 1, zone: KOLKATA }, { jar, headers }).on, read(['/'], KOLKATA, { headers }).counting], [false, false, false]);
+  }
+  assert.ok(!jar.beetle_visitor);
+  await ph.until(() => ph.deletes.some((d) => d.ids.includes(then)), 'what there was of them to be deleted');
+  const clean = {};
+  ask(null, 'GET', null, { jar: clean, query: { zone: KOLKATA }, headers: { 'sec-gpc': '1' } });
+  assert.deepEqual(clean, {});
 });
 
-test('signing in: the visitor is joined once, their answer goes along, and nobody can say they were somebody else', async () => {
+test('signing in: a yes on our site is none here, a no is one; the visitor is joined once, and nobody can say they were somebody else', async () => {
   const leave = (jar) => windows.leaving({ ...req(WEB, { cookie: Object.entries(jar).map(([k, v]) => `${k}=${v}`).join('; ') }), socket: {} }, { appendHeader: (k, v) => { const m = /^(\w+)=([^;]*)/.exec(v); if (m[2]) jar[m[1]] = m[2]; else delete jar[m[1]]; } });
   const visited = () => { const jar = {}; ask(null, 'PUT', { answer: 'yes', words: 1, zone: EUROPE }, { jar }); ask(null, 'POST', { front: 5, about: { zone: EUROPE }, did: [{ page: '/' }] }, { jar }); return [jar, JSON.parse(Buffer.from(jar.beetle_visitor, 'base64url')).id]; };
   const [jar, id] = visited();
@@ -769,11 +845,31 @@ test('signing in: the visitor is joined once, their answer goes along, and nobod
   measure.arrived(me, { door: 'home', visitor: leave(jar), req: req(WEB) });
   await settled();
   assert.deepEqual(Object.keys(jar), ['beetle_count'], 'the next one who signs in here is not them');
-  assert.deepEqual([people.get(me.uuid).answer.answer, people.get(me.uuid).answer.asked, people.get(me.uuid).visitors], ['yes', 'first', [id]]);
-  assert.deepEqual(of(me).map((e) => e.event), ['$identify', 'signed_in']);
+  assert.deepEqual([people.get(me.uuid).answer, measure.maySay(me), of(me)], [undefined, false, []], 'they are asked for themself');
+  people.get(me.uuid).answered = true;
+  assert.equal(ask(me, 'GET', null, { query: { zone: EUROPE } }).card, 'ask');
+  const mine = {};
+  ask(me, 'PUT', { answer: 'yes', words: 1, zone: EUROPE }, { jar: mine });
+  assert.deepEqual(mine, {}, 'nor is a yes here one on our site');
+  await settled();
+  assert.deepEqual([people.get(me.uuid).answer.asked, people.get(me.uuid).visitors, of(me).map((e) => e.event)], ['first', [id], ['$identify', 'signed_in']]);
   assert.ok(ph.events.find((e) => e.distinct_id === id && e.event === 'site_visited'));
   measure.answer(me, 'no');
   await ph.until(() => [me.uuid, id].every((x) => ph.deletes.some((d) => d.ids.includes(x))), 'both to be deleted');
+  // Having been told on our site is not having been told here. A no there holds here, also for who was only told here.
+  const elsewhere = somebody({ told: false });
+  measure.arrived(elsewhere, { door: 'home', visitor: leave({ beetle_count: 'shown.1.20270102' }), req: req(WEB) });
+  assert.deepEqual([people.get(elsewhere.uuid).shown, ask(elsewhere, 'GET', null, { query: { zone: KOLKATA } }).card], [undefined, 'tell']);
+  const no = { beetle_count: 'no.1.20270102' };
+  for (const account of [somebody({ told: false }), somebody()]) {
+    measure.arrived(account, { door: 'home', visitor: leave(no), req: req(WEB) });
+    const p = people.get(account.uuid);
+    assert.deepEqual([p.answer.answer, p.answer.asked, p.came, ask(account, 'GET', null, { query: { zone: KOLKATA } }).card], ['no', 'site', undefined, null]);
+  }
+  const sure = somebody();
+  measure.answer(sure, 'yes', { words: 1 });
+  measure.arrived(sure, { door: 'home', visitor: leave(no), req: req(WEB) });
+  assert.equal(people.get(sure.uuid).answer.answer, 'yes', 'what they answered here stands');
   // An account that said no stays at no, and what the browser knew goes.
   const [jar2, id2] = visited();
   const them = somebody({ told: false, timezone: EUROPE });
@@ -788,6 +884,11 @@ test('signing in: the visitor is joined once, their answer goes along, and nobod
   assert.equal(people.get(young.uuid).came.visitor, id3);
   measure.forget(young.uuid);
   await ph.until(() => ph.deletes.some((d) => d.ids.includes(id3)), 'their visits to be deleted');
+  // A browser that asks not to be tracked: what was read is not joined, and it is no answer for the account.
+  const [jar4, id4] = visited();
+  const quiet = windows.leaving({ ...req(WEB, { 'sec-gpc': '1', cookie: Object.entries(jar4).map(([k, v]) => `${k}=${v}`).join('; ') }), socket: {} }, { appendHeader() {} });
+  assert.deepEqual([quiet.id, quiet.came, quiet.answer], [null, null, 'yes']);
+  await ph.until(() => ph.deletes.some((d) => d.ids.includes(id4)), 'their visits to be deleted');
   // A cookie somebody wrote themself: another's account is no visitor's id.
   const other = somebody();
   for (const fake of [other.uuid, crypto.randomUUID(), 'x']) assert.equal(leave({ beetle_visitor: Buffer.from(JSON.stringify({ id: fake, came: { source: 'direct' } })).toString('base64url') }), null, fake);
@@ -799,7 +900,7 @@ test('steps of signing in: only from browsers that may be counted', async () => 
   const had = () => ph.events.filter((e) => e.event === 'sign_in_steps').reduce((c, e) => c + e.properties.times, 0);
   const was = had();
   for (const cookie of ['', 'beetle_count=no.1.20270102', 'beetle_count=yes.0.20270102', 'beetle_count=nonsense']) windows.signIn('started', { door: 'home', req: req(WEB, { cookie }) });
-  windows.signIn('started', { door: 'home', req: req(WEB, { cookie: 'beetle_count=shown.1.20270102', dnt: '1' }) });
+  for (const said of ['shown', 'yes']) windows.signIn('started', { door: 'home', req: req(WEB, { cookie: `beetle_count=${said}.1.20270102`, dnt: '1' }) });
   for (const cookie of ['beetle_count=yes.1.20270102', 'x=1; beetle_count=shown.1.20270102']) windows.signIn('started', { door: 'home', platform: 'ios', req: req(WEB, { cookie }) });
   measure.sendHour();
   await settled();
@@ -898,6 +999,12 @@ test('the turns of silicons: an hour of them is one event, fifty at the most', a
   measure.answer(me, 'no');
   measure.sendHour();
   assert.equal(measure.health().waiting, 0);
+});
+
+test('whose a silicon is', () => {
+  const me = somebody();
+  assert.deepEqual([{ owner: me.id }, { owner: 'c:somebody' }, { owner: 'org:acme' }, {}, null].map((spec) => people.siliconIs(spec, me)), ['own', 'shared', 'shared', 'shared', 'shared']);
+  assert.equal(people.siliconIs({ owner: 'org:acme' }, { ...me, id: `${me.id}.acme` }), 'organization');
 });
 
 test('a source is one word; a door is one of ours', () => {
@@ -1145,17 +1252,20 @@ test('the page: the card, the two answers, and what leaves it', { skip, timeout:
   let me = null;
   let zone = KOLKATA;
   const asked = [];
+  let nth = 0;                             // each page has a number, so that what the one before still sends isn't taken for it
   const head = '<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width">';
   const app = `${head}<link rel="stylesheet" href="/styles.css"></head><body><div style="width:280px;height:100vh;display:flex;flex-direction:column;background:var(--canvas)"><div style="flex:1"></div><div id="here"></div><div class="side-foot"><button class="foot-row" data-count="account.menu">Mark</button></div></div>
     <button id="b" data-count="composer.send"><span>Write to MARK</span></button>
     <script type="module">import * as measure from '/measure.js'; globalThis.measure = measure; document.getElementById('here').append(measure.card()); measure.screen('chats'); await measure.start({ busy: () => !!globalThis.call }); measure.step('welcome'); globalThis.ready = true;</script></body></html>`;
-  const site = `${head}<link rel="stylesheet" href="/site/site.css"></head><body><main><h1>Beetle</h1><p>Words.</p><a data-count="site.sign_in" href="#x">Sign in</a></main><script type="module">import * as measure from '/measure.js'; globalThis.measure = measure; await measure.site(); globalThis.ready = true;</script></body></html>`;
+  const site = `${head}<link rel="stylesheet" href="/site/site.css"></head><body><main><h1>Beetle</h1><p>Words.</p><a data-count="site.sign_in" href="#x">Sign in</a></main><footer class="foot"><p>Pebble, Ana and the shop are examples.</p></footer><script type="module">import * as measure from '/measure.js'; globalThis.measure = measure; await measure.site(); globalThis.ready = true;</script></body></html>`;
   const server = http.createServer(async (rq, res) => {
     const parts = [];
     for await (const c of rq) parts.push(c);
     const { pathname, searchParams } = new URL(rq.url, 'http://x');
     res.setHeader('x-beetle-build', '0123456789ab');
     const route = routes[`${rq.method} ${pathname}`];
+    const from = /[?&]n=(\d+)/.exec(rq.headers.referer || '')?.[1];
+    if (route && from && Number(from) !== nth) { res.end('{}'); return; }
     if (route) {
       const body = parts.length ? JSON.parse(Buffer.concat(parts)) : {};
       asked.push([rq.method, body, searchParams.get('zone')]);
@@ -1191,18 +1301,30 @@ test('the page: the card, the two answers, and what leaves it', { skip, timeout:
     const evaluate = async (expression) => (await cdp('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })).result?.value;
     const words = () => evaluate(`document.querySelector('.count-card')?.innerText.replace(/\\s+/g, ' ').trim() || ''`);
     const press = (name) => evaluate(`[...document.querySelectorAll('.count-card button')].find((b) => b.innerText === ${JSON.stringify(name)}).click()`);
-    const open = async (who, where, page = '/app') => { await cdp('Page.navigate', { url: 'about:blank' }); await pause(150); me = who; zone = where; asked.length = 0; await cdp('Page.navigate', { url: url + page }); await until('the page', () => evaluate('globalThis.ready === true')); };
+    const open = async (who, where, page = '/app') => { await cdp('Page.navigate', { url: 'about:blank' }); await pause(150); nth += 1; me = who; zone = where; asked.length = 0; await cdp('Page.navigate', { url: `${url}${page}${page.includes('?') ? '&' : '?'}n=${nth}` }); await until('the page', () => evaluate('globalThis.ready === true')); };
     const posts = () => asked.filter(([m]) => m === 'POST').map(([, b]) => b);
     const hide = () => evaluate(`Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true }); document.dispatchEvent(new Event('visibilitychange')); delete document.visibilityState;`);
     const shot = async (name, size) => { if (!process.env.MEASURE_SHOT) return; await pause(300); await cdp('Emulation.setDeviceMetricsOverride', { ...size, deviceScaleFactor: 2, mobile: size.width < 500 }); await pause(200); fs.writeFileSync(`${process.env.MEASURE_SHOT}-${name}.png`, Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64')); await cdp('Emulation.clearDeviceMetricsOverride'); };
     await cdp('Page.enable');
+    await cdp('Network.enable');
     await cdp('Emulation.setFocusEmulationEnabled', { enabled: true });
 
     // Where a yes comes first: the card, and nothing leaves the page, however long it is there.
     const here = somebody({ told: false, timezone: EUROPE });
+    const said = () => evaluate(`document.querySelector('.count-said').textContent`);
+    const back = () => evaluate(`document.dispatchEvent(new Event('visibilitychange'))`);
     measure.arrived(here, { door: 'home', req: req(WEB) });
     await open(here, EUROPE);
-    assert.equal(await words(), 'May Beetle count how you use it? It shows us what helps and what breaks. Never what you or your silicons write. No adverts, and nothing is sold. What is counted No, don’t Yes, count');
+    assert.deepEqual([await words(), await evaluate(`document.querySelector('.count-place').offsetHeight`)], ['', 0], 'not before a silicon answered them, and it takes no room');
+    people.get(here.uuid).answered = true;
+    await back();
+    await pause(300);
+    assert.equal(asked.filter(([m]) => m === 'GET').length, 1, 'asked about once a minute at most');
+    await evaluate('{ const then = Date.now; Date.now = () => then() + 61e3; }');
+    await back();
+    await until('the card', words);
+    assert.equal(await words(), 'Help us make Beetle better? With your OK, Beetle tells us how you use it: which parts, on what device, and what breaks. Never what’s in your chats, calls or files. You can change your mind any time in Settings. What we’d see No thanks Yes, that’s OK');
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.count-card a, .count-card button')].map((n) => n.getAttribute('aria-label'))`), ['What we’d see, on our privacy page', 'No thanks, don’t share how I use Beetle', 'Yes, that’s OK, share how I use Beetle']);
     await shot('ask', { width: 700, height: 420 });
     const same = await evaluate(`(() => { const [a, b] = [...document.querySelectorAll('.count-card button')].map((x) => { const s = getComputedStyle(x); return [s.color, s.backgroundColor, s.borderColor, s.fontSize, s.fontWeight, x.getBoundingClientRect().width, x.getBoundingClientRect().height]; }); return JSON.stringify(a) === JSON.stringify(b) && a[6] >= 32; })()`);
     assert.equal(same, true, 'two buttons of equal weight');
@@ -1210,9 +1332,11 @@ test('the page: the card, the two answers, and what leaves it', { skip, timeout:
     await pause(1500);
     await hide();
     assert.deepEqual([posts(), asked.filter(([m]) => m === 'PUT')], [[], []]);
-    await press('Yes, count');
+    await press('Yes, that’s OK');
     await until('the card to go', async () => !await words());
     assert.equal(people.get(here.uuid).answer.answer, 'yes');
+    assert.deepEqual([await said(), await evaluate(`document.querySelector('.count-said').getAttribute('role')`)], ['Thank you. You can turn it off any time in Settings.', 'status']);
+    await shot('said', { width: 700, height: 420 });
     await evaluate(`document.getElementById('b').firstElementChild.click(); document.querySelector('.foot-row').click(); measure.feature('file', { ms: 12.4, size: 9000 }); measure.clock('open_chat')(); measure.setting('look', 'dark');`);
     // It breaks: in one of our files, in somebody else's, and with a promise. Each place once.
     await evaluate(`(() => {
@@ -1229,7 +1353,7 @@ test('the page: the card, the two answers, and what leaves it', { skip, timeout:
     assert.deepEqual([told.about.device, told.about.system, told.about.browser, told.about.window, told.about.system_version], ['computer', 'macos', 'chrome', 'medium', undefined]);
     windows.close();
     await settled();
-    assert.deepEqual(of(here).map((e) => e.event).sort(), ['app_broke', 'app_broke', 'session_ended', 'setup_step_seen', 'signed_in']);
+    assert.deepEqual(of(here).map((e) => e.event).sort(), ['app_broke', 'app_broke', 'session_ended', 'signed_in']);
     assert.deepEqual(of(here, 'session_ended')[0].properties.controls, { 'composer.send': 1, 'account.menu': 1 });
     await open(here, EUROPE);
     assert.equal(await words(), '', 'once answered, it is gone');
@@ -1237,7 +1361,8 @@ test('the page: the card, the two answers, and what leaves it', { skip, timeout:
     // Anywhere else: counted from when the card was in front of them, not under a call and not at once.
     const there = somebody({ told: false });
     await open(there, KOLKATA);
-    assert.match(await words(), /^Beetle counts how you use it .* Don’t count me That’s fine$/);
+    assert.match(await words(), /^Using Beetle helps improve it .* Turn it off Keep it on$/);
+    await shot('tell', { width: 700, height: 420 });
     await evaluate('globalThis.call = true');
     await pause(1200);
     assert.deepEqual(asked.filter(([m]) => m !== 'GET'), [], 'only just come up, and a call is on');
@@ -1247,8 +1372,9 @@ test('the page: the card, the two answers, and what leaves it', { skip, timeout:
     await hide();
     await until('where they are', () => posts().length === 1);
     assert.deepEqual(posts()[0].did, [{ screen: 'chats' }, { step: 'welcome' }]);
-    await press('Don’t count me');
+    await press('Turn it off');
     await until('the card to go', async () => !await words());
+    assert.equal(await said(), 'It’s off. We’re deleting what we had.');
     await evaluate(`document.getElementById('b').click()`);
     await hide();
     await pause(200);
@@ -1281,13 +1407,43 @@ test('the page: the card, the two answers, and what leaves it', { skip, timeout:
     assert.deepEqual(jar.map((c) => [c.name, c.httpOnly, c.sameSite, c.session]).sort(), [['beetle_count', true, 'Lax', false], ['beetle_visitor', true, 'Lax', false]]);
     await cdp('Page.navigate', { url: `${url}/about` });
     await until('the next page', () => posts().some((p) => p.did.some((d) => d.page === '/about')));
-    assert.match(await words(), /^Beetle counts/, 'the card comes along');
+    assert.match(await words(), /^Your visit helps us improve this site/, 'the card comes along');
     windows.close();
     await settled();
     const visits = ph.events.slice(was).filter((e) => e.event === 'site_visited').map((e) => [e.properties.pages, e.properties.controls, e.properties.campaign_source, e.properties.visit]);
     assert.deepEqual(visits, [[['/', '/about'], { 'site.sign_in': 1 }, 'news', 'first']]);
-    await press('Don’t count me');
+    await press('Turn it off');
     await until('the id to go', async () => !(await cdp('Network.getAllCookies')).cookies.some((c) => c.name === 'beetle_visitor'));
+    // "Privacy choices" opens it again, for a change of mind, and a second press or Escape closes it.
+    const foot = () => evaluate(`document.querySelector('.foot .count-choices').click()`);
+    const focus = () => evaluate(`(document.activeElement.className || document.activeElement.localName) + ' ' + document.querySelector('.count-choices').getAttribute('aria-expanded')`);
+    assert.deepEqual([await words(), await evaluate(`document.querySelector('.foot').innerText.includes('Privacy choices')`)], ['', true]);
+    await foot();
+    assert.match(await words(), /^Help us make this site better\? .* It’s off in this browser\. No thanks Yes, that’s OK$/);
+    assert.equal(await focus(), 'count-card true');
+    await shot('choices', { width: 900, height: 600 });
+    await foot();
+    assert.deepEqual([await words(), await focus()], ['', 'count-choices false']);
+    await foot();
+    await evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+    assert.deepEqual([await words(), await focus()], ['', 'count-choices false']);
+    await foot();
+    await press('Yes, that’s OK');
+    await until('the card to go', async () => !await words());
+    assert.deepEqual([await said(), await focus()], ['Thank you. You can change your mind at the foot of any page.', 'count-choices false']);
+    await foot();
+    assert.match(await words(), /^Your visit helps .* It’s on in this browser\. Turn it off Keep it on$/);
+    // A browser that asks not to be tracked: no card, and the foot says why.
+    await cdp('Network.clearBrowserCookies');
+    await cdp('Network.setExtraHTTPHeaders', { headers: { 'Sec-GPC': '1' } });
+    await open(null, KOLKATA, '/');
+    await pause(1300);
+    assert.deepEqual([await words(), posts(), asked.filter(([m]) => m === 'PUT'), (await cdp('Network.getAllCookies')).cookies], ['', [], [], []]);
+    await foot();
+    assert.equal(await words(), 'Your browser asks sites not to do this, so it’s off here. Close');
+    await shot('browser', { width: 390, height: 700 });
+    await press('Close');
+    assert.deepEqual([await words(), await focus()], ['', 'count-choices false']);
     ws.close();
   } finally {
     chrome.kill();
@@ -1313,8 +1469,8 @@ test('the stand-in: each kind of somebody, what an app told, and the rest from a
     const url = /(http:\S+)\/api\/measure/.exec(out)[1];
     const json = async (method, at, body) => (await fetch(url + at, { method, headers: { 'User-Agent': IPHONE, 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) })).json();
     const cards = {};
-    for (const as of ['ask', 'tell', 'yes', 'no', 'organization', 'young', 'off', 'visitor']) { await json('POST', '/standin/as', { as }); const s = await json('GET', '/api/measure?zone=Europe/Berlin'); cards[as] = [s.card, s.counting, s.on, s.settled]; }
-    assert.deepEqual(cards, { ask: ['ask', false, false, null], tell: ['tell', false, false, null], yes: [null, true, true, null], no: [null, false, false, null], organization: [null, false, false, 'organization'], young: [null, false, false, 'age'], off: [null, false, false, 'not_here'], visitor: ['ask', false, false, null] });
+    for (const as of ['ask', 'new', 'tell', 'yes', 'no', 'organization', 'young', 'off', 'visitor']) { await json('POST', '/standin/as', { as }); const s = await json('GET', '/api/measure?zone=Europe/Berlin'); cards[as] = [s.card, s.counting, s.on, s.settled]; }
+    assert.deepEqual(cards, { ask: ['ask', false, false, null], new: [null, false, false, null], tell: ['tell', false, false, null], yes: [null, true, true, null], no: [null, false, false, null], organization: [null, false, false, 'organization'], young: [null, false, false, 'age'], off: [null, false, false, 'not_here'], visitor: ['ask', false, false, null] });
     await json('POST', '/standin/as', { as: 'yes' });
     assert.deepEqual((await json('POST', '/api/measure', { front: 1, about: { zone: KOLKATA }, did: [{ screen: 'chats' }, { screen: 'nonsense' }] })).refused, ['screen, screen: not a value on the list']);
     const r = await fetch(`${url}/anything?x=1`);

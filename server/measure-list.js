@@ -6,7 +6,7 @@
 //   when      { property: [values] }: the property belongs to these values of another one, and to no other
 //   once      said once in a `day`, `week` or `hour` of the account's, or once for `ever`, for each `by`
 //   window    it may come from a page or an app (POST /api/measure, measure-window.js), not only from the server
-//   place     PostHog looks up the country, region and city for it, and lets go of the address
+//   place     PostHog looks up the country for it, and lets go of the address
 //   visitor   about somebody on our site who is not signed in
 //   sum       about nobody: added up, and sent as a sum with `times`
 //
@@ -87,7 +87,7 @@ export const EVENTS = {
   signed_in: {
     about: 'A new sign-in ended well. Signing in again on the same device says nothing.',
     asks: 'Who arrives, and through which door?',
-    props: { visit: one('first', 'again'), door: DOOR, ...Object.fromEntries(Object.entries(CAME).map(([k, v]) => [k, may(v)])) },
+    props: { visit: one('first', 'again'), counted: one('start', 'later'), door: DOOR, ...Object.fromEntries(Object.entries(CAME).map(([k, v]) => [k, may(v)])) },
   },
   setup_step_seen: {
     about: 'A step of setting up is on screen for the first time. Never after the first answer.',
