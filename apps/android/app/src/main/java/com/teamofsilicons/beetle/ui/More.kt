@@ -6,11 +6,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.clickable
 import androidx.activity.result.PickVisualMediaRequest
-import android.Manifest
-import android.content.Intent
-import android.content.pm.PackageManager
-import android.os.Build
-import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -26,13 +21,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -48,18 +40,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
-import androidx.core.app.NotificationManagerCompat
-import coil3.compose.AsyncImage
 import com.teamofsilicons.beetle.Beetle
 import com.teamofsilicons.beetle.phone.hasWhat
-import com.teamofsilicons.beetle.BuildConfig
 import com.teamofsilicons.beetle.call.Calls
-import com.teamofsilicons.beetle.call.Rings
 import com.teamofsilicons.beetle.data.ChatInfo
-import com.teamofsilicons.beetle.data.HomeAccount
 import com.teamofsilicons.beetle.data.Meter
-import com.teamofsilicons.beetle.data.Provider
 import com.teamofsilicons.beetle.data.SiliconSpec
 import com.teamofsilicons.beetle.data.SiliconStatus
 import com.teamofsilicons.beetle.data.obj
@@ -67,9 +52,6 @@ import com.teamofsilicons.beetle.data.str
 import com.teamofsilicons.beetle.data.People
 import com.teamofsilicons.beetle.data.requestIn
 import com.teamofsilicons.beetle.open.Apps
-import com.teamofsilicons.beetle.open.OpenLinks
-import com.teamofsilicons.beetle.open.OpenSheet
-import com.teamofsilicons.beetle.open.rememberOpener
 import com.teamofsilicons.beetle.data.Who
 import com.teamofsilicons.beetle.data.decode
 import com.teamofsilicons.beetle.data.json
@@ -78,95 +60,14 @@ import com.teamofsilicons.beetle.net.ApiError
 import com.teamofsilicons.beetle.ui.chat.ShareSheet
 import kotlinx.coroutines.launch
 
-// ---------- usage: how much of each AI account is left ----------
-
-private val LOGOS = mapOf("claude" to "claude", "codex" to "openai", "agy" to "antigravity", "gemini" to "gemini")
+// ---------- what is left of an AI account ----------
 
 /** Fine, running low, nearly out (web/home.js levelOf). */
-private fun levelOf(pct: Int?): Ui.Tone? = when {
+fun levelOf(pct: Int?): Ui.Tone? = when {
     pct == null -> null
     pct <= 10 -> Ui.coral
     pct <= 30 -> Ui.amber
     else -> Ui.green
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun UsageScreen(nav: Nav) {
-    val home by Beetle.repo.home.collectAsState()
-    val me by Beetle.repo.me.collectAsState()
-    val scope = rememberCoroutineScope()
-    val opener = rememberOpener(nav)
-    var refreshing by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { Beetle.repo.loadHome() }
-    Column(Modifier.fillMaxSize().background(Ui.canvas)) {
-        TopBar("Usage", onBack = { nav.back() })
-        PullToRefreshBox(refreshing, { refreshing = true; scope.launch { Beetle.repo.loadHome(); refreshing = false } }, Modifier.weight(1f)) {
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp).navigationBarsPadding()) {
-                val h = home
-                val providers = h?.providers?.filter { it.accounts.isNotEmpty() }.orEmpty()
-                when {
-                    me?.member == false -> Empty(Ph.Gauge, "No Home here", "Usage is for the AI accounts in your own Home.")
-                    h == null -> Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) { Dots() }
-                    providers.isEmpty() -> Empty(Ph.Gauge, "No AI accounts yet", "Connect one in your Home on a computer.") {
-                        Button("How to set it up", { nav.go(Screen.HomeSetup) }, look = Look.Secondary)
-                    }
-                    else -> {
-                        Text("How much of each plan is left, and when it starts over.", style = Type.small, modifier = Modifier.padding(start = 4.dp, top = 14.dp))
-                        providers.forEach { p -> ProviderCard(p) { opener.home() } }
-                        Spacer(Modifier.height(18.dp))
-                        Button("Open your Home", { opener.home() }, Modifier.fillMaxWidth(), look = Look.Secondary, icon = Ph.HouseSimple)
-                    }
-                }
-                Spacer(Modifier.height(24.dp))
-            }
-        }
-    }
-    OpenSheet(opener)
-}
-
-@Composable
-private fun ProviderCard(p: Provider, onHome: () -> Unit) {
-    SectionLabel(p.name)
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        p.accounts.forEach { a -> AccountCard(p, a, onHome) }
-    }
-}
-
-@Composable
-private fun AccountCard(p: Provider, a: HomeAccount, onHome: () -> Unit) {
-    Card(padding = androidx.compose.foundation.layout.PaddingValues(14.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(30.dp).clip(Shapes.control).background(Ui.muted), contentAlignment = Alignment.Center) {
-                val logo = LOGOS[p.id]
-                if (logo != null) AsyncImage(model = "${Beetle.api.base}/logos/$logo.svg", contentDescription = p.name, modifier = Modifier.size(18.dp))
-                else PhIcon(Ph.Plugs, size = 18.dp, tint = Ui.secondary)
-            }
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text(a.name.ifBlank { p.name }, style = Type.label)
-                if (!a.plan.isNullOrBlank()) Text(a.plan, style = Type.tiny)
-            }
-            val tight = a.meters.mapNotNull { m -> m.leftPct?.let { m to it } }.minByOrNull { it.second }
-            when {
-                !a.connected -> Badge("Signed out", Ui.amber)
-                a.meters.isEmpty() -> Badge("Connected", Ui.green)
-                tight != null -> Badge("${tight.second}% left", levelOf(tight.second))
-            }
-        }
-        if (a.connected && a.meters.isNotEmpty()) {
-            Spacer(Modifier.height(12.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { a.meters.forEach { MeterRow(it) } }
-        } else if (a.connected) {
-            Text(if (a.error != null) "Usage can’t be read right now" else "No usage reported", style = Type.small, modifier = Modifier.padding(top = 8.dp))
-        } else {
-            // Signing in again is the Home's, and the Home opens here.
-            Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("It needs signing in again.", style = Type.small, modifier = Modifier.weight(1f))
-                Button("Sign in", onHome, look = Look.Secondary)
-            }
-        }
-    }
 }
 
 /** One limit, like a battery: a full green bar means plenty left. */
@@ -192,113 +93,6 @@ fun MeterRow(m: Meter) {
         }
         if (!m.resetAt.isNullOrBlank()) Text("Resets in ${When.until(m.resetAt)}", style = Type.tiny, modifier = Modifier.padding(top = 4.dp))
     }
-}
-
-// ---------- settings ----------
-
-@Composable
-fun SettingsScreen(nav: Nav) {
-    val context = LocalContext.current
-    val me by Beetle.repo.me.collectAsState()
-    val home by Beetle.repo.home.collectAsState()
-    val phone by Beetle.phone.state.collectAsState()
-    val opener = rememberOpener(nav)
-    val scope = rememberCoroutineScope()
-    LaunchedEffect(Unit) { runCatching { Beetle.repo.loadHome() } }
-    var signingOut by remember { mutableStateOf(false) }
-    var confirmOut by remember { mutableStateOf(false) }
-    var notifications by remember { mutableStateOf(NotificationManagerCompat.from(context).areNotificationsEnabled()) }
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        notifications = ok
-        Beetle.prefs.notifyAsked = true
-        Beetle.phone.checkIn(force = true)
-    }
-    Column(Modifier.fillMaxSize().background(Ui.canvas)) {
-        TopBar("Settings", onBack = { nav.back() })
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp).navigationBarsPadding()) {
-            val a = me?.account
-            if (a != null) {
-                Spacer(Modifier.height(16.dp))
-                Card {
-                    ListRow(a.name, detail = a.id, leading = { Avatar(Who(id = a.id, name = a.name, pfp = a.pfpUrl, uuid = a.uuid, kind = "carbon"), size = 44.dp) }, divider = false)
-                }
-            }
-            SectionLabel("Your Home")
-            Card {
-                // Once the Home has an account it opens here; its first setup stays a computer's.
-                val set = me?.member == true && OpenLinks.homeOpens(home)
-                if (set) ListRow("Home", detail = "AI accounts, sign-ins and plans", icon = Ph.HouseSimple, chevron = true) { opener.home() }
-                if (me?.member == true) ListRow("Usage", detail = "What’s left of each AI account", icon = Ph.Gauge, chevron = true, divider = !set) { nav.go(Screen.Usage) }
-                if (!set) ListRow("Set up on a computer", detail = "Connecting the first AI account needs a browser", icon = Ph.Desktop, chevron = true, divider = false) { nav.go(Screen.HomeSetup) }
-            }
-            SectionLabel("This phone")
-            Card {
-                ListRow(
-                    "Notifications", detail = if (notifications) "On for messages and calls" else "Off", icon = Ph.Bell,
-                    trailing = {
-                        Toggle(notifications, { on ->
-                            if (on && Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED && !Beetle.prefs.notifyAsked) {
-                                ask.launch(Manifest.permission.POST_NOTIFICATIONS)
-                            } else {
-                                context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
-                            }
-                        })
-                    },
-                )
-                // One place sounds, the one they used last: said for the person, on all their phones.
-                val quiet = phone.attention
-                if (quiet != null) ListRow(
-                    "Quiet my phone while I’m at a computer",
-                    detail = "Your phone stays quiet while you’re at a computer. What you haven’t read reaches it when you leave.",
-                    icon = Ph.BellZ,
-                    trailing = { Toggle(quiet.phone != "always", { on -> scope.launch { Beetle.phone.setQuiet(on)?.let { Told.say(it) } } }) },
-                )
-                var ringHere by remember { mutableStateOf(Beetle.calls.ringsHere) }
-                val ringApp = remember { Rings.ringAppSince(context) != null }
-                // Asked as the page opens: Ring's app may have been signed in or out since.
-                LaunchedEffect(Unit) { if (Beetle.prefs.ringHere == null) ringHere = Beetle.calls.rings.ask() }
-                ListRow(
-                    "Calls ring in Beetle",
-                    detail = when {
-                        ringHere && ringApp && Beetle.prefs.ringHere == null -> "Silicon Ring’s app isn’t signed in here"
-                        ringHere -> "Answer calls here"
-                        ringApp -> "Silicon Ring’s app rings instead"
-                        else -> "Off"
-                    },
-                    icon = Ph.PhoneIncoming,
-                    trailing = { Toggle(ringHere, { on -> Beetle.prefs.ringHere = on; ringHere = on }) },
-                )
-                ListRow("Devices", detail = "What silicons may use on your phones and computers", icon = Ph.Devices, chevron = true, divider = false) { nav.go(Screen.Devices) }
-            }
-            EverywhereSection()
-            SectionLabel("About")
-            Card {
-                ListRow("Beetle for Android", detail = "Version ${BuildConfig.VERSION_NAME} · ${Beetle.api.base.removePrefix("https://")}", icon = Ph.BugBeetle, divider = false)
-            }
-            Spacer(Modifier.height(22.dp))
-            Card {
-                ListRow(if (signingOut) "Signing out…" else "Sign out", icon = Ph.SignOut, danger = true, divider = false) {
-                    if (!signingOut) confirmOut = true
-                }
-            }
-            Spacer(Modifier.height(32.dp))
-        }
-    }
-    if (confirmOut) AskSheet(Ph.SignOut, "Sign out of Beetle?",
-        "Signing out deletes unsynced drafts and unsent messages from this phone. Synced drafts stay in your account.",
-        "Sign out", onYes = {
-            confirmOut = false
-            signingOut = true
-            scope.launch {
-                // While the sign-in still counts, so the others hear it too.
-                if (Beetle.calls.busy) Beetle.calls.end()
-                Beetle.phone.forget()
-                Beetle.repo.signOut()
-                Beetle.notifier.clearAll()
-                signingOut = false
-            }
-        }, onNo = { confirmOut = false })
-    OpenSheet(opener)
 }
 
 // ---------- about a chat, or a silicon ----------

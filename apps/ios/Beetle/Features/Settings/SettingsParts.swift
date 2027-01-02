@@ -141,8 +141,9 @@ struct SettingsFind: Identifiable, Hashable {
         let q = text.lowercased().split(whereSeparator: \.isWhitespace)
         guard !q.isEmpty else { return [] }
         let hits = all().filter { $0.fits(q) }
-        // What begins with it first, then the rest as the sections have them.
-        let first = q[0]
-        return hits.filter { $0.title.lowercased().hasPrefix(first) } + hits.filter { !$0.title.lowercased().hasPrefix(first) }
+        // What begins with it first, then what has it as it was written, then the rest as the sections have them.
+        let first = q[0], said = [q.joined(separator: " ")[...]]
+        func rank(_ f: SettingsFind) -> Int { f.title.lowercased().hasPrefix(first) ? 0 : f.fits(said) ? 1 : 2 }
+        return (0...2).flatMap { r in hits.filter { rank($0) == r } }
     }
 }

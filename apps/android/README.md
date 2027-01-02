@@ -1,6 +1,6 @@
 # Beetle for Android
 
-Last updated: 2026-12-30
+Last updated: 2027-01-02
 
 The Beetle chat on a phone: chats with silicons, carbons and groups, calls through Silicon Ring,
 usage limits, and the parts of the phone a carbon's silicons can use: notifications, questions answered
@@ -15,8 +15,10 @@ Settings; silicons at work as a Live Update; chats as bubbles and conversation s
 home-screen widgets for chats and usage, and widgets a silicon makes and keeps up to date (a countdown, a
 list to tick, buttons that reach it).
 What a silicon makes of a chat is drawn here from the parts every app has (`docs/standard-interface.md`):
-colours, buttons and panels, never its own HTML. No Home setup: a carbon without a Home is sent to a
-computer for it. On a tablet or an unfolded phone the chats stay on the left.
+colours, buttons and panels, never its own HTML. Settings has the sections it has on the web and on a
+computer, in the same order and words, and the Home is one of them: AI accounts are connected, signed in
+to again and tried from the phone, and the models of each kind of work put in order. On a tablet or an
+unfolded phone the chats stay on the left, and in Settings its sections do.
 
 Kotlin and Jetpack Compose (Material 3 re-skinned with Silicon UI's colours, squircles, the Allo
 typeface and Phosphor icons). Android 8 (API 26) and up. Package `com.teamofsilicons.beetle`.
@@ -111,7 +113,8 @@ waits to be sent and the last lists on the phone, in the app's own storage. Ever
   A long press on a message opens what the web chat's "More" offers (`MessageActs.kt` holds the rules, `MessageSheets.kt`
   the sheets): Reply, Copy, Forward, Edit, Select (several at once), Info, Inspect, Delete. Forward, Edit and Delete
   are Silicon DM's, so only for a message it holds, on a sign-in that carries it (`/api/chat/features`).
-  `ui/Create.kt`: a new silicon, from its name and creature to deployed (and one left unfinished, picked up again).
+  `ui/Create.kt`: a new silicon, from its name and creature to deployed (and one left unfinished, picked up again);
+  `ui/Bring.kt`: one the carbon has already, brought here with its key.
 - `call/`: calls through Silicon Ring (LiveKit). Who rings when a call comes in, Ring's app or Beetle, is Beetle's
   server's to say (`Rings.kt`); a call Beetle rings is a phone call to Android too (`SystemPhone.kt`). A call on
   another device can be moved here, and one here sent to another device, which is asked first (`Handoff.kt`, `Offers.kt`).
@@ -149,6 +152,13 @@ waits to be sent and the last lists on the phone, in the app's own storage. Ever
     (`WifiReceiver`), and the phone getting on mobile data, which is what leaving Wi-Fi mostly
     looks like (`WifiLeftWorker`). A phone with no mobile data notices that it left at Beetle's
     next look in the background (a push, or within a quarter of an hour).
+- `settings/`: the sections (`SettingsPart`), the search over every setting (`SettingsSearch`: a new setting
+  gets a line there, with the words somebody would look for it with), and the pages that are lists of switches.
+  `beetle://settings/<section>` opens one, by the same names on every device.
+- `home/`: the Home. `ConnectSteps` is the talk of a sign-in to an AI account, without a screen: it goes on
+  while the provider's page is in front (a Custom Tab, `Connecting`), and for 15 minutes after Android ended
+  the app. What was copied there is offered, and read only when it is tapped. `HomeLanes` are the models of
+  each kind of work.
 - `ask/`: a silicon's chat in a sheet over any app: the assistant (power button, which listens first),
   selected text (quoted in the composer, with Replace), Quick Settings, the shortcut and the widget.
   It is the app's own chat (`ChatScreen` and its `ChatModel`), not a copy of it.

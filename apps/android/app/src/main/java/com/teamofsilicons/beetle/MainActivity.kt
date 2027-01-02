@@ -66,7 +66,13 @@ import com.teamofsilicons.beetle.ui.Button
 import com.teamofsilicons.beetle.ui.ChatsScreen
 import com.teamofsilicons.beetle.ui.Dots
 import com.teamofsilicons.beetle.ui.Empty
-import com.teamofsilicons.beetle.ui.HomeSetupScreen
+import com.teamofsilicons.beetle.home.HomeLaneScreen
+import com.teamofsilicons.beetle.home.HomeModelsScreen
+import com.teamofsilicons.beetle.home.HomeScreen
+import com.teamofsilicons.beetle.home.HomeTryScreen
+import com.teamofsilicons.beetle.settings.SectionScreen
+import com.teamofsilicons.beetle.settings.SettingsPart
+import com.teamofsilicons.beetle.settings.SettingsScreen
 import com.teamofsilicons.beetle.ui.InfoScreen
 import com.teamofsilicons.beetle.ui.LocalPhoneSetup
 import com.teamofsilicons.beetle.ui.Look
@@ -78,14 +84,12 @@ import com.teamofsilicons.beetle.ui.PhoneSetup
 import com.teamofsilicons.beetle.ui.PhoneSetupHost
 import com.teamofsilicons.beetle.ui.PhoneToolsScreen
 import com.teamofsilicons.beetle.ui.Screen
-import com.teamofsilicons.beetle.ui.SettingsScreen
 import com.teamofsilicons.beetle.ui.SignInFlow
 import com.teamofsilicons.beetle.ui.SignInScreen
 import com.teamofsilicons.beetle.update.Release
 import com.teamofsilicons.beetle.update.Updater
 import com.teamofsilicons.beetle.update.releaseOf
 import com.teamofsilicons.beetle.ui.Ui
-import com.teamofsilicons.beetle.ui.UsageScreen
 import com.teamofsilicons.beetle.ui.chat.ChatScreen
 import kotlinx.coroutines.launch
 
@@ -178,7 +182,13 @@ class RootModel : ViewModel() {
     /** Signed in and the list is there: what waited for that (a chat from a notification, something shared, a widget's screen) opens. */
     fun arrive() {
         openChat?.let { nav.openChat(it); openChat = null }
-        openScreen?.let { nav.go(it); openScreen = null }
+        openScreen?.let { open(it); openScreen = null }
+    }
+
+    /** A page asked for from outside; a section of Settings opens in Settings. */
+    fun open(s: Screen) {
+        val part = SettingsPart.of(s)
+        if (part != null) nav.settings(part) else if (nav.top != s) nav.go(s)
     }
 
     fun openShare(shared: Shared) {
@@ -280,6 +290,11 @@ class MainActivity : FrontWindow() {
             }
             return
         }
+        // A page of Beetle's own by its address: beetle://settings/home, and the ones from before.
+        if (data != null && data.scheme == "beetle" && data.isHierarchical) {
+            SettingsPart.at(data.host, data.pathSegments.firstOrNull() ?: data.getQueryParameter("tab"))?.let { if (Beetle.repo.me.value != null) model.open(it) else model.openScreen = it }
+            return
+        }
         // Shared from another app: to the chat picked in the share sheet's top row, else to "Send to…".
         // Its files are copied into Beetle's storage from this moment (conv/Sharing.kt), while this window holds the leave to read them.
         if (intent != null && ShareIntake.isShare(intent.action)) {
@@ -305,15 +320,8 @@ class MainActivity : FrontWindow() {
             }
             intent.getStringArrayListExtra(SETUP)?.let { Beetle.phone.owedDone(); model.setup.run(it) }
         }
-        val screen = when (intent?.getStringExtra(SCREEN)) {
-            "usage" -> Screen.Usage
-            "settings" -> Screen.Settings
-            "devices" -> Screen.Devices
-            else -> null
-        }
-        if (screen != null) {
-            if (Beetle.repo.me.value != null) { if (model.nav.top != screen) model.nav.go(screen) } else model.openScreen = screen
-        }
+        val screen = intent?.getStringExtra(SCREEN)?.let { SettingsPart.at(it, null) ?: SettingsPart.named(it)?.screen }
+        if (screen != null) { if (Beetle.repo.me.value != null) model.open(screen) else model.openScreen = screen }
     }
 
     companion object {
@@ -343,7 +351,7 @@ class MainActivity : FrontWindow() {
             .putStringArrayListExtra(SETUP, ArrayList(caps))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
 
-        /** Opens Beetle at one of its screens: "usage", "settings". */
+        /** Opens Beetle at Settings ("settings"), or at one of its sections by its name ("home", "devices"; "usage" is the Home). */
         fun screenIntent(context: Context, screen: String): Intent = Intent(context, MainActivity::class.java)
             .setAction("com.teamofsilicons.beetle.SCREEN.$screen")
             .putExtra(SCREEN, screen)
@@ -383,10 +391,8 @@ private fun Root(m: RootModel) {
     // Only when the Home is not set up yet: once, before anything else, then as a banner in the list.
     val needsHome = remember(me, home, silicons) { Beetle.repo.needsHome() }
     if (needsHome && m.setupLater == 0L && m.nav.stack.size == 1) {
-        HomeSetupScreen(
-            onLater = { Beetle.prefs.homeSetupLater = System.currentTimeMillis(); m.setupLater = Beetle.prefs.homeSetupLater },
-            onDone = { Beetle.prefs.homeSetupLater = System.currentTimeMillis(); m.setupLater = Beetle.prefs.homeSetupLater },
-        )
+        HomeScreen(m.nav, onLater = { Beetle.prefs.homeSetupLater = System.currentTimeMillis(); m.setupLater = Beetle.prefs.homeSetupLater })
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) { com.teamofsilicons.beetle.ui.ToldBar() }
         return
     }
     val nav = m.nav
@@ -419,7 +425,10 @@ private fun Root(m: RootModel) {
         CompositionLocalProvider(LocalShared provides this, LocalPhoneSetup provides m.setup) {
             androidx.compose.foundation.layout.Row(Modifier.fillMaxSize().background(Ui.background)) {
             if (wide) {
-                Box(Modifier.width(if (across >= 900) 360.dp else 288.dp)) { ChatsScreen(nav, beside = true) }
+                Box(Modifier.width(if (across >= 900) 360.dp else 288.dp)) {
+                    // Settings takes the chats' place while it is open: its sections stay beside the one that shows.
+                    if (nav.stack.getOrNull(1) == Screen.Settings) SettingsScreen(nav, beside = true) else ChatsScreen(nav, beside = true)
+                }
                 Box(Modifier.fillMaxHeight().width(1.dp).background(Ui.borderSubtle))
             }
             transition.AnimatedContent(
@@ -441,14 +450,17 @@ private fun Root(m: RootModel) {
                         Screen.NewChat -> NewChatScreen(nav)
                         Screen.NewGroup -> NewChatScreen(nav, group = true)
                         is Screen.NewSilicon -> NewSiliconScreen(screen, nav)
-                        Screen.Usage -> UsageScreen(nav)
-                        Screen.Settings -> SettingsScreen(nav)
+                        Screen.BringSilicon -> com.teamofsilicons.beetle.ui.BringSiliconScreen(nav)
+                        Screen.Settings -> if (wide) SectionScreen(SettingsPart.General, nav) else SettingsScreen(nav)
+                        is Screen.Section -> SectionScreen(screen.part, nav)
+                        Screen.HomeModels -> HomeModelsScreen(nav)
+                        is Screen.HomeLane -> HomeLaneScreen(screen.id, nav)
+                        is Screen.HomeTry -> HomeTryScreen(screen.account, nav)
                         Screen.PhoneTools -> PhoneToolsScreen(nav)
                         Screen.Devices -> com.teamofsilicons.beetle.ui.DevicesScreen(nav)
                         is Screen.Device -> com.teamofsilicons.beetle.ui.DeviceScreen(screen.id, nav)
                         is Screen.Terminal -> com.teamofsilicons.beetle.ui.TerminalScreen(screen.id, nav)
                         is Screen.DeviceLog -> com.teamofsilicons.beetle.ui.DeviceLogScreen(screen.id, nav)
-                        Screen.HomeSetup -> HomeSetupScreen(onLater = { nav.back() }, onDone = { nav.back() })
                         is Screen.Info -> InfoScreen(screen.key, nav)
                         is Screen.Minds -> com.teamofsilicons.beetle.ui.MindsScreen(screen.handle, nav)
                         is Screen.Prompts -> com.teamofsilicons.beetle.ui.PromptsScreen(screen.handle, nav)

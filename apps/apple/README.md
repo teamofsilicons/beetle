@@ -1,6 +1,6 @@
 # What Beetle's Apple apps share
 
-Last updated: 2027-01-01
+Last updated: 2027-01-02
 
 ## What this is
 
@@ -17,6 +17,7 @@ About three fifths of what the Mac app is made of is here.
 | `Shared/Chat` | A chat (`ChatModel`), its messages and what can be done with them, emoji, GIFs, stickers, files, requests, what a silicon adds to it |
 | `Shared/Calls` | A call from ringing to the end (`Calls`), its sound and pictures (`CallMedia`), moving one to another device |
 | `Shared/Silicon` | A silicon's pages (General, Models, Apps, Prompts and DNA, Logs), sharing it, and making one |
+| `Shared/Home` | The Home: the steps of signing in to an AI account, the models of each kind of work and how they change, the rings of what is left |
 | `Shared/Open` | Links and files: their cards, where each leads, which apps the sign-in may use |
 | `Shared/Everywhere` | The widgets silicons make |
 | `Shared/Local` | What is kept on the device: a copy of every chat (`ChatArchive`, filled by `ChatBackfill`), the search in it (`LocalSearch`), what texts mean (`Meaning`), and how much room it all takes (`ChatStorage`) |
@@ -46,7 +47,7 @@ About three fifths of what the Mac app is made of is here.
 - A colour has a light and a dark value. The Mac uses both, the iPhone and iPad only the light one.
 
 One for each app, because a phone and a Mac lay them out differently: the windows and the way through them, the list of chats, a chat's
-screen and its message box, the call's screen, settings and usage. Only the Mac has the Home's board, terminals and what silicons may do on it;
+screen and its message box, the call's screen, settings and usage. Each lays out the Home its own way: the Mac as a board, the phone as a list for a finger. Only the Mac has terminals and what silicons may do on it;
 only the iPhone and iPad have phone tools, pushes and Live Activities.
 
 ## Chats on the device, and searching them

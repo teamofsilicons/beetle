@@ -49,6 +49,10 @@ class Kept(context: Context, private val scope: CoroutineScope) {
         scope.launch(writing) { runCatching { dir.listFiles()?.forEach { it.delete() } } }
     }
 
+    /** What is kept of the chats alone: their list and their messages. Who is signed in and their Home are not in it. */
+    fun chats(): List<File> = dir.listFiles()?.filter { f -> CHATS.any { f.name.startsWith(it) } }.orEmpty()
+    fun clearChats() = scope.launch(writing) { runCatching { chats().forEach { it.delete() } } }
+
     companion object {
         /** A file name for [name]: its readable start, and a hash so two names never share a file. */
         fun fileName(name: String): String {
@@ -56,6 +60,8 @@ class Kept(context: Context, private val scope: CoroutineScope) {
             val hash = MessageDigest.getInstance("SHA-256").digest(name.toByteArray()).take(8).joinToString("") { "%02x".format(it) }
             return "$plain-$hash.json"
         }
+
+        private val CHATS = listOf("rail-", "chat", "custom")
 
         /** The newest page of a chat as kept: at most [MAX_ENTRIES] messages, none still on its way. */
         const val MAX_ENTRIES = 60

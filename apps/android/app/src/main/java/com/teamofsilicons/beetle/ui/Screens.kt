@@ -8,7 +8,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.teamofsilicons.beetle.feel.Feel
 import android.app.Activity
-import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -48,7 +47,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -72,8 +70,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.ClipEntry
-import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.SpanStyle
@@ -94,6 +90,8 @@ import com.teamofsilicons.beetle.call.isHere
 import com.teamofsilicons.beetle.call.onCallWords
 import com.teamofsilicons.beetle.call.words
 import com.teamofsilicons.beetle.R
+import com.teamofsilicons.beetle.settings.SettingsFoot
+import com.teamofsilicons.beetle.settings.SettingsPart
 import com.teamofsilicons.beetle.RootModel
 import com.teamofsilicons.beetle.update.Updater
 import com.teamofsilicons.beetle.data.asksAnswer
@@ -247,57 +245,6 @@ fun SignInScreen(busy: Boolean, problem: String?, onSignIn: () -> Unit) {
     }
 }
 
-// ---------- the Home is set up on a computer ----------
-
-/** Setting up a Home means copying codes and links between sites: that happens on a computer. */
-@Composable
-fun HomeSetupScreen(onLater: () -> Unit, onDone: () -> Unit) {
-    val context = LocalContext.current
-    val clipboard = LocalClipboard.current
-    val scope = rememberCoroutineScope()
-    val link = "${Beetle.api.base}/#/home"
-    var checking by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize().background(Ui.background).systemBarsPadding().verticalScroll(rememberScrollState()).padding(24.dp)) {
-        Spacer(Modifier.height(32.dp))
-        Box(Modifier.size(64.dp).clip(Shapes.overlay).background(Ui.accentSubtle), contentAlignment = Alignment.Center) { PhIcon(Ph.Desktop, size = 32.dp, tint = Ui.accent) }
-        Spacer(Modifier.height(20.dp))
-        Text("Set up your Home on a computer", style = Type.heading)
-        Spacer(Modifier.height(8.dp))
-        Text("Your silicons think with the AI accounts in your Home. Connecting them takes a browser on a computer. Open this there:", style = Type.body.copy(color = Ui.secondary))
-        Spacer(Modifier.height(18.dp))
-        Row(
-            Modifier.fillMaxWidth().clip(Shapes.container).background(Ui.muted).padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            PhIcon(Ph.BugBeetle, size = 18.dp, tint = Ui.secondary)
-            Spacer(Modifier.width(10.dp))
-            Text(link.removePrefix("https://"), style = Type.label, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            IconButton(Ph.Copy, {
-                scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Beetle Home", link))) }
-                Toast.makeText(context, "Link copied", Toast.LENGTH_SHORT).show()
-            }, label = "Copy link")
-        }
-        Spacer(Modifier.height(10.dp))
-        Button("Send the link to my computer", {
-            context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, link), "Send the link"))
-        }, Modifier.fillMaxWidth(), look = Look.Secondary, icon = Ph.ShareNetwork)
-        Spacer(Modifier.height(28.dp))
-        Text("Once it’s set up, come back here: your silicons work from the phone too.", style = Type.small)
-        Spacer(Modifier.height(16.dp))
-        Button("I’ve set it up", {
-            checking = true
-            scope.launch {
-                val home = Beetle.repo.loadHome()
-                Beetle.repo.loadSilicons()
-                checking = false
-                if (home?.ready == true) onDone() else Toast.makeText(context, "Your Home has no AI account connected yet.", Toast.LENGTH_SHORT).show()
-            }
-        }, Modifier.fillMaxWidth(), look = Look.Primary, big = true, busy = checking)
-        Spacer(Modifier.height(6.dp))
-        Button("Not now", onLater, Modifier.fillMaxWidth(), look = Look.Ghost)
-    }
-}
-
 // ---------- the list of chats ----------
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -348,9 +295,6 @@ fun ChatsScreen(nav: Nav, beside: Boolean = false) {
                 if (rail.hidden.isNotEmpty()) IconButton(Ph.EyeSlash, { hidden = true }, label = "Hidden chats")
                 IconButton(Ph.MagnifyingGlass, { searching = true }, label = "Search")
                 if (rail.dm || me?.member == true) IconButton(Ph.Plus, { creating = true }, label = "New")
-                Box(Modifier.padding(end = 8.dp).clip(Shapes.avatar).clickable { nav.go(Screen.Settings) }) {
-                    me?.account?.let { a -> Avatar(Who(id = a.id, name = a.name, pfp = a.pfpUrl, uuid = a.uuid, kind = "carbon"), size = 34.dp) }
-                }
             }
         }
         Box(Modifier.padding(horizontal = 14.dp)) { UpdateBanner() }
@@ -365,13 +309,13 @@ fun ChatsScreen(nav: Nav, beside: Boolean = false) {
                 item("top") { Spacer(Modifier.height(4.dp)) }
                 if (needsHome && !reordering) item("home") {
                     Row(
-                        Modifier.padding(horizontal = 14.dp, vertical = 8.dp).fillMaxWidth().clip(Shapes.container).background(Ui.accentSubtle).clickable { nav.go(Screen.HomeSetup) }.padding(14.dp),
+                        Modifier.padding(horizontal = 14.dp, vertical = 8.dp).fillMaxWidth().clip(Shapes.container).background(Ui.accentSubtle).clickable { nav.settings(SettingsPart.Home) }.padding(14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        PhIcon(Ph.Desktop, size = 22.dp, tint = Ui.accent)
+                        PhIcon(Ph.HouseSimple, size = 22.dp, tint = Ui.accent)
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
-                            Text("Set up your Home on a computer", style = Type.label.copy(color = Ui.accentStrong))
+                            Text("Connect an AI account", style = Type.label.copy(color = Ui.accentStrong))
                             Text("So your silicons have something to think with", style = Type.small.copy(color = Ui.accentStrong.copy(alpha = 0.75f)))
                         }
                         PhIcon(Ph.CaretRight, size = 16.dp, tint = Ui.accent)
@@ -434,6 +378,8 @@ fun ChatsScreen(nav: Nav, beside: Boolean = false) {
                 rail.error?.let { err -> item("err") { Text(err, style = Type.small.copy(color = Ui.warning), modifier = Modifier.padding(18.dp)) } }
             }
         }
+        // Who they are and what is left of their AI accounts; not over the keyboard.
+        if (!searching && !reordering) SettingsFoot(nav)
     }
     if (requests) Sheet({ requests = false }, title = "Requests") {
         LazyColumn {

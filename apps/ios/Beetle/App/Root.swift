@@ -93,7 +93,8 @@ struct Page: View {
         case .chat(let key): ChatScreen(key: key)
         case .newChat: NewChatScreen().readable()
         case .newGroup: NewChatScreen(group: true).readable()
-        case .newSilicon(let resume): NewSiliconScreen(resume: resume).readable()
+        // By its name: one that is finished right after a new one is another page, not the same one's.
+        case .newSilicon(let resume): NewSiliconScreen(resume: resume).id(resume).readable()
         // Beside its own sections (an iPad) it opens with the first of them.
         case .settings: if Beetle.nav.wide { SettingsPartScreen(part: .general).readable() } else { SettingsScreen().readable() }
         case .settingsPart(let part): SettingsPartScreen(part: part).readable()

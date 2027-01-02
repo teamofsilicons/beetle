@@ -123,6 +123,17 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="${applicationId}" android:host="signed-in" />
             </intent-filter>
+            <!-- A page of Settings by its address, the same on every device: beetle://settings/home. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="beetle" />
+                <data android:host="settings" />
+                <data android:host="home" />
+                <data android:host="usage" />
+                <data android:host="computer" />
+            </intent-filter>
             <!-- Shared from any app: to a chat picked in Beetle, or straight to one from the share sheet's
                  row of conversations (res/xml/shortcuts.xml). -->
             <!-- Any kind at all, one or many: a kind left out here (several text files or contacts, a mail,

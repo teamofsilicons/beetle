@@ -29,8 +29,11 @@ import com.teamofsilicons.beetle.widget.SiliconWidgets
  * the Quick Settings tile), silicons at work in the status bar, chats floating over other apps,
  * and the home screen's widgets its silicons made. Each row says how it is now and opens what changes it.
  */
+enum class Everywhere { Ask, Notify, Widgets }
+
+/** Its three parts, each in the section of Settings it belongs to. */
 @Composable
-fun EverywhereSection() {
+fun EverywhereSection(show: Everywhere) {
     val context = LocalContext.current
     val rail by Beetle.repo.rail.collectAsState()
     val silicons = remember(rail) { rail.items.filter { it.isSilicon } }
@@ -52,7 +55,7 @@ fun EverywhereSection() {
         onPauseOrDispose {}
     }
 
-    if (silicons.isNotEmpty()) {
+    if (show == Everywhere.Ask && silicons.isNotEmpty()) {
         SectionLabel("Ask from anywhere")
         Card {
             ListRow("Who answers", detail = askName ?: silicons.first().title, icon = Ph.Sparkle, chevron = true) { picking = true }
@@ -68,32 +71,40 @@ fun EverywhereSection() {
         }
     }
 
-    SectionLabel("Around the phone")
-    Card {
-        if (Build.VERSION.SDK_INT >= 36) ListRow(
-            "Live updates", icon = Ph.Pulse, chevron = !promoted,
-            detail = if (promoted) "Silicons at work show in the status bar" else "Show silicons at work in the status bar",
-        ) {
-            open(context, Intent(Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
-        }
-        if (Build.VERSION.SDK_INT >= 30) ListRow(
-            "Floating chats", icon = Ph.PictureInPicture, chevron = true,
-            detail = if (bubbles) "Chats can float over other apps" else "Off",
-        ) {
-            open(context, Intent(Settings.ACTION_APP_NOTIFICATION_BUBBLE_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
-        }
-        val pin = remember { AppWidgetManager.getInstance(context).isRequestPinAppWidgetSupported }
-        val made = phone.widgets
-        if (made.isEmpty()) ListRow("Silicon widgets", detail = "Ask a silicon to make you one", icon = Ph.SquaresFour, divider = false)
-        // Widgets the carbon's silicons made: each can go on the home screen from here too.
-        made.forEachIndexed { i, w ->
-            val on = w.key in siliconPlaced
+    if (show == Everywhere.Notify && Build.VERSION.SDK_INT >= 30) {
+        SectionLabel("Around the phone")
+        Card {
+            if (Build.VERSION.SDK_INT >= 36) ListRow(
+                "Live updates", icon = Ph.Pulse, chevron = !promoted,
+                detail = if (promoted) "Silicons at work show in the status bar" else "Show silicons at work in the status bar",
+            ) {
+                open(context, Intent(Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
+            }
             ListRow(
-                w.title, detail = if (on) "On your home screen" else "From ${w.silicon?.label ?: "a silicon"}",
-                leading = { Avatar(w.silicon ?: Who(name = w.title), size = 26.dp) },
-                divider = i < made.lastIndex,
-                trailing = if (pin && !on) ({ AddPill { SiliconWidgets.pin(context, w.key) } }) else null,
-            )
+                "Floating chats", icon = Ph.PictureInPicture, chevron = true, divider = false,
+                detail = if (bubbles) "Chats can float over other apps" else "Off",
+            ) {
+                open(context, Intent(Settings.ACTION_APP_NOTIFICATION_BUBBLE_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
+            }
+        }
+    }
+
+    if (show == Everywhere.Widgets) {
+        SectionLabel("Made by your silicons")
+        Card {
+            val pin = remember { AppWidgetManager.getInstance(context).isRequestPinAppWidgetSupported }
+            val made = phone.widgets
+            if (made.isEmpty()) ListRow("None yet", detail = "Ask a silicon to make you one", icon = Ph.SquaresFour, divider = false)
+            // Widgets the carbon's silicons made: each can go on the home screen from here too.
+            made.forEachIndexed { i, w ->
+                val on = w.key in siliconPlaced
+                ListRow(
+                    w.title, detail = if (on) "On your home screen" else "From ${w.silicon?.label ?: "a silicon"}",
+                    leading = { Avatar(w.silicon ?: Who(name = w.title), size = 26.dp) },
+                    divider = i < made.lastIndex,
+                    trailing = if (pin && !on) ({ AddPill { SiliconWidgets.pin(context, w.key) } }) else null,
+                )
+            }
         }
     }
 

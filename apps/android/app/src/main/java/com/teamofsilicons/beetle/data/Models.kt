@@ -331,6 +331,8 @@ data class SiliconSpec(
     val genes: List<Gene> = emptyList(),
     val apps: List<String> = emptyList(),
     val baseApps: List<String> = emptyList(),
+    /** Its apps were chosen for it; until then one that never ran is to get the usual ones. */
+    val appsPicked: Boolean = false,
     val coreApps: List<String> = emptyList(),
     val createdAt: String? = null,
     val deployedAt: String? = null,
@@ -375,6 +377,8 @@ data class Meter(
     val remaining: Double? = null,
     val unit: String? = null,
     val resetAt: String? = null,
+    /** How long this limit's window is; the shorter one is drawn inside (home/HomeWords.kt). */
+    val windowSecs: Double? = null,
 ) {
     val leftPct: Int? get() = used?.let { Math.round((1 - it) * 100).toInt() }
 }
@@ -388,6 +392,8 @@ data class HomeAccount(
     val meters: List<Meter> = emptyList(),
     val error: JsonElement? = null,
     val name: String = "",
+    /** The person gave it a name of their own. */
+    val named: Boolean = false,
 )
 
 @Serializable
@@ -401,10 +407,16 @@ data class Provider(
     val about: String = "",
     val message: String = "",
     val accounts: List<HomeAccount> = emptyList(),
+    /** What its accounts did in the last day, and the ways it can be connected (home/HomeWords.kt). */
+    val usage: com.teamofsilicons.beetle.home.ProviderUsage? = null,
+    val ways: List<com.teamofsilicons.beetle.home.ConnectWay> = emptyList(),
 )
 
 @Serializable
-data class HomeView(val ready: Boolean = false, val standIn: Boolean = false, val providers: List<Provider> = emptyList())
+data class HomeView(
+    val ready: Boolean = false, val standIn: Boolean = false, val providers: List<Provider> = emptyList(),
+    val live: Boolean = true, val omni: Boolean = true, val limitsAvailable: Boolean = true, val checkedAt: String? = null,
+)
 
 // ---------- calls ----------
 
