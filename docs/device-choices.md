@@ -20,6 +20,7 @@ The server keeps it as marks and levels, in one place: `choiceOf` in `server/pho
 - Send `can.choices: true` with the registration. Without it the server treats the device as before there were choices.
 - Read `silicons[].choices` (this device) and `devices[].choices` (each device) from `GET /api/phone?device=`.
 - Choose with `PUT /api/phone/access/silicons/:handle` `{ from, target, choices: { calendar: "ask" } }`.
+- Show a request with its `title` and `text`. `says` is both in one, for apps from before.
 - Answer a request with `POST /api/phone/requests/:id` `{ answer: "always" | "each" | "deny" | "later", from }`.
 
 What reaches into a computer (`terminal`, `files`, `control`, `screen`, `automation`, `clipboard`) is given on that computer

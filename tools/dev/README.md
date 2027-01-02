@@ -38,7 +38,7 @@ states ([docs/trust.md](../../docs/trust.md), "The shapes").
 
 ## The admin panel, with people in trouble
 
-`admin.mjs` starts a Beetle with made-up people whose silicons crash, hang or can't think, an organization, and stand-ins of Silicon Accounts, Silicon
+`admin.mjs` starts a Beetle with made-up people whose silicons crash, hang or can't think, an organization, reports, decisions and somebody who leaves, and stand-ins of Silicon Accounts, Silicon
 Organizations and PostHog. It prints where to open the panel. The sign-in is the real one: on the stand-in of Silicon Accounts you choose who you are.
 
 ```bash

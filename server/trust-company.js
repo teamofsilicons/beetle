@@ -13,11 +13,12 @@ export const NEEDED = {
   legal_name: 'the company’s full legal name', address: 'its address, for letters', country: 'the country it is in, whose law the terms name', courts: 'the place whose courts the terms name',
   'privacy.email': 'where questions about data go', 'abuse.email': 'where reports about abuse go',
   'safety.name': 'the person who answers for the safety of children (Google Play asks for a name)', 'safety.email': 'where that person is reached',
+  phone: 'a telephone number (Apple wants one in the terms of an app, and India’s rules for whoever offers a service)',
   'grievance.name': 'the grievance officer India’s rules ask for, by name', 'grievance.email': 'where the grievance officer is reached',
 };
 // The pages say these only when they are there. Who needs them, and when: docs/trust.md, "What only the company can do".
 export const WISHED = {
-  phone: 'a telephone number, which Apple wants in the terms of an app', eu_representative: 'somebody in the EU who represents the company (GDPR, article 27; DSA, article 13)',
+  eu_representative: 'somebody in the EU who represents the company (GDPR, article 27; DSA, article 13)',
   uk_representative: 'the same in the United Kingdom (UK GDPR, article 27)', copyright_agent: 'the agent registered with the US Copyright Office',
 };
 

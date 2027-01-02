@@ -166,44 +166,130 @@ Words in the code: `server/trust-words.js`, on `work/26-trust`.
 
 ### When were you born?
 
-**Wonder:** *Why does a chat app want my birthday? Who sees it? Can they work out who I am?* And on the way back: *Did I get
-it wrong?* The screen must not hint at an answer, so nothing on it names an age, and everybody sees the same next screen.
+What is true, and what the words below count on. Silicon Accounts asks for the whole date when somebody signs up or in,
+and keeps it in their account. Who was signed in before that is asked by Beetle itself. From either, Beetle keeps that
+they are of age, and the day and the month for their birthday. It never keeps the year, and of somebody it turns away it
+keeps no date.
+
+**Wonder:** *Why does a chat app want my birth date? Who sees it? Do I get birthday mail now?* And on the way back: *Did I
+get it wrong?* The screen must not hint at an answer, so nothing on it names an age, and everybody sees the same next
+screen.
 
 | | Now | Version A (take this one) | Version B |
 | --- | --- | --- | --- |
-| Title | When were you born? | **When were you born?** | **Your birthday, please** |
-| Text | We ask everybody this once, and we don’t keep the date. | We ask everyone once. We only check your age, and don’t keep the date. | We use it once to work out your age, then forget it. So no card from us, sorry. |
-| Fields | Day, Month, Year | Day · Month · Year (the month by its name) | the same |
-| Link under the fields | – | Why do you ask? | Why do you ask? |
-| What it opens, on the same screen | – | The law has different rules for different ages, so we ask before anyone begins. We work out your age from the date, then forget the date. Nobody else sees it. | the same |
-| Button | Next | Continue | Continue |
-| Something is missing | Please check the date. | Please fill in the day, the month and the year. | the same |
-| No such date | Please check the date. | That date doesn’t fit. Please check the day, the month and the year. | the same |
-| Too many tries | – | That’s a lot of tries. Please try again at {time}. | the same |
-| Screen reader: the fields | – | Day you were born / Month you were born / Year you were born | the same |
-| Look back, title | Is this right? | **Born on 4 March 1990?** | the same |
-| Look back, text | – | Please check it. You can’t change it here afterwards. | the same |
-| Look back, buttons | Change it · Yes | Change it · Yes, that’s right | the same |
+| Title | When were you born? | **When were you born?** | **When’s your birthday?** |
+| Text | We ask everyone once. We only check your age, and don’t keep the date. | Your birth date lets us check your age, and wish you a happy birthday when the day comes. Beetle keeps the day and the month, not the year. | With the year, please, because we check your age with it. After that Beetle keeps only the day and the month, and celebrates with you when it’s your day. |
+| Fields | Day · Month · Year (the month by its name) | the same | the same |
+| Link under the fields | Why do you ask? | the same | the same |
+| What it opens, on the same screen | The law has different rules for different ages, so we ask before anyone begins. We work out your age from the date, then forget the date. Nobody else sees it. | For two reasons. The law has different rules for different ages, so we ask everybody. And we like birthdays: on yours, Beetle looks a little festive for you, and your own silicons know about it. You can turn that off in Settings. We don’t show the day to anybody else, and Beetle doesn’t keep the year. | the same |
+| … for an account in an organization | – | the same, without "and your own silicons know about it" | the same |
+| Button | Continue | the same | the same |
+| Something is missing | Please fill in the day, the month and the year. | the same | the same |
+| No such date | That date doesn’t fit. Please check the day, the month and the year. | the same | the same |
+| Too many tries | That’s a lot of tries. Please try again at {time}. | the same | the same |
+| Screen reader: the fields | Day you were born / Month you were born / Year you were born | the same | the same |
+| Look back, title | Born on 4 March 1990? | the same | the same |
+| Look back, text | Please check it. You can’t change it here afterwards. | the same | the same |
+| Look back, buttons | Change it · Yes, that’s right | the same | the same |
 | Afterwards | – | nothing: the next step comes up | the same |
 
-**Why A:** the joke in B is friendly to most people and hurts the one who is turned away on the next screen. What is said is
-what the code does: the result and the time are kept, the date isn’t. So never "we keep nothing".
+**Why A:** it gives both reasons in one breath, and the one we need comes first. The birthday is a true reason and a
+friendly one, but it isn’t why somebody has to answer. B begins with the birthday, so the year comes as a surprise, and
+whoever is turned away on the next screen was promised a celebration.
 
-The date in the look back is written the way the person’s own language writes dates, with the month as a word: 03/04 is two
-different days.
+- **Not "we ask once".** Silicon Accounts asks again at their next sign-in, because Beetle didn’t keep the year.
+- **Not "nobody sees it".** On the day their own silicons are told, and with them the AI company they think with. "We
+  don’t show it to anybody else" is true.
+- The date in the look back is written the way the person’s own language writes dates, with the month as a word: 03/04 is two
+  different days.
+
+### The same question in Silicon Accounts
+
+Here it is asked for any app, and the whole date is kept. So nothing of Beetle’s "not the year" belongs on this page. Silicon
+Accounts calls it "date of birth" wherever it shows it, so these pages do too.
+
+**Wonder:** *I only wanted to sign in. Who gets this? Does every app see it now?*
+
+| | New, signing up | New, when an app asks for it |
+| --- | --- | --- |
+| Title | **When were you born?** | **When were you born?** |
+| Text | Some apps have to check your age, and some wish you a happy birthday. The date stays in your account, and an app sees it only after you’ve said yes to that. | {app} asks for your date of birth. We keep it in your account, and {app} sees it if you continue. No other app does, unless you say yes there too. |
+| Link | Why do you ask? | Why do you ask? |
+| What it opens | The law has different rules for different ages, so many apps have to ask. With the date in your account, you don’t have to type it in each of them. You can see it under Personal Info, and which apps may see it. | the same |
+| Button | Continue | Continue |
+| Something is missing, no such date, too many tries | as in Beetle | as in Beetle |
+| Screen reader: the fields | as in Beetle | as in Beetle |
+| Look back, title | **Born on 4 March 1990?** | the same |
+| Look back, text | Please check it. You can’t always change it afterwards. | the same |
+| Look back, buttons | Change it · Yes, that’s right | the same |
+| In the list of what {app} gets | – | Your date of birth: 4 March 1990 |
+| Personal Info, later | **Date of birth** / 4 March 1990 / Only apps you’ve said yes to can see it. | – |
+| Changing it later isn’t allowed | You can’t change this to an earlier date yourself. If it’s wrong, write to [support] with your id, {id}. We can correct it once. | – |
+
+"You can’t *always* change it" is the true line: some dates can be corrected freely and some can’t. Saying which would
+tell people what to type.
+
+**Turned away there.** Two different pages, because different things are true:
+
+| | For one app; the account stays | For Silicon Accounts itself, if an age is ever set |
+| --- | --- | --- |
+| Title | **See you when you’re {min_age}** | **See you when you’re {min_age}** |
+| Text | {app} is for people who are {min_age} or older, so you can’t use it yet. Your account stays yours, with your date of birth in it. We haven’t told {app} the date. | Silicon Accounts is for people who are {min_age} or older, so we can’t make you an account yet. We’ve deleted what you typed here, your date of birth too. |
+| A wrong date | Typed the wrong date? Write to [support] with your id, {id}. We can correct it once. | Typed the wrong date? You can try again after {time}. |
+| Button | OK | OK |
+
+Never "We haven’t kept your date of birth" on the first of them: there it is kept.
+
+**Somebody invited to a work account** is asked as well, and there "an app sees it only after you’ve said yes" isn’t the whole
+truth: the date goes into the work account, by way of Silicon Organizations. So that page needs its own line, and which one is
+true has to be checked before it goes in:
+
+- nobody in the organization can see it: "It goes into your work account. Nobody at {organization} can see it."
+- its admins can: "It goes into your work account, and {organization}’s admins can see it."
+
+### The birthday, in Settings
+
+**Wonder:** *Who will see that? Can I stop it?* Somebody who doesn’t like their birthday gets no "but why?".
+
+| Place | New |
+| --- | --- |
+| The switch | **Celebrate my birthday** / On 4 March Beetle looks a little festive for you, and your own silicons know that it’s your day. We don’t show it to anybody else. |
+| In an organization | **Celebrate my birthday** / On 4 March Beetle looks a little festive for you. We don’t show it to anybody else, and {organization}’s silicons aren’t told. |
+| The day is wrong, under the switch | Is the day wrong? Change it in your [Silicon Account], and it changes here too. |
+| Born on 29 February | … On 29 February, and on the 28th in other years, Beetle looks … |
+| Turned off, said once | OK, 4 March will be a day like any other. |
+| Turned on, said once | OK, we’ll celebrate on 4 March. |
+| Beetle doesn’t know the day | **Celebrate my birthday** / Tell us the day and the month, if you like. We don’t need the year. / Add it |
+| Screen reader: the switch | Celebrate my birthday, on / off |
+| Your data, and in the copy | **Your birthday: 4 March** / From the birth date you gave, Beetle kept the day and the month. |
+| In the copy, beside the age (`server/my-data.js`) | That you are 18 or over, when you told us, and how. From your birth date we kept the day and the month, and not the year. |
+| On `/privacy` | **Your birthday.** The day and the month, not the year, so that Beetle can celebrate with you. On that day your own silicons are told, and with them the AI company they think with. We don’t show it to anybody else, and it isn’t part of what we see of how you use Beetle. It goes when you delete your account. You can turn the celebration off in Settings. |
+
+### What I’d change about the birthday
+
+- **Off should also delete the day.** When nobody celebrates, nothing needs it. Then the line is "OK, no celebration.
+  We’ve deleted the day." For that Beetle has to remember the "off", because Silicon Accounts sends the date again with
+  every sign-in. Until it is built, leave the deletion out: the switch stops the celebration, and the day stays in Your data.
+- **A wrong day is corrected in one place.** What is changed in the Silicon Account changes here too, so a second field in
+  Beetle would be overwritten at the next sign-in. The line under the switch leads there.
+- **What a silicon is told that day** should end with: "It’s for them alone. Don’t mention it to anybody else." A silicon
+  that other people talk to could otherwise tell them, and "we don’t show it to anybody else" would be hollow.
 
 ### Turned away
 
-**Wonder:** *What did I do wrong? Is what I made gone? I only slipped on the year.* No joke, no "unfortunately", no lecture.
+**Wonder:** *What did I do wrong? Is what I made gone? I only slipped on the year.* No joke, no "unfortunately", no
+lecture, and not a word about the birthday.
 
 | | Now | New |
 | --- | --- | --- |
-| Title | Beetle isn’t for you yet | **See you when you’re 18** |
-| Text | It is made for people of 18 and over, and we’d be glad to see you then. We didn’t keep your date. | Beetle is for people who are 18 or older, so we can’t let you in yet. We haven’t kept your birth date. |
-| With things here | What you have here is deleted on {day}. Until then you can get a copy. | What you made here will be deleted on {day}. Until then you can get a copy. |
-| A wrong date | Was it a slip? Write to [privacy], and give us your id: {id}. | Typed the wrong date? Write to [privacy] with your id, {id}, and we’ll look at it. |
-| Button, with nothing here | OK | OK |
-| Buttons, with things here | Get a copy · Sign out | Get a copy · Sign out |
+| Title | See you when you’re 18 | the same |
+| Text, asked in Beetle | Beetle is for people who are 18 or older, so we can’t let you in yet. We haven’t kept your birth date. | the same: of somebody turned away Beetle keeps no date |
+| Text, the date came from Silicon Accounts | the same as above | Beetle is for people who are 18 or older, so we can’t let you in yet. Your birth date is in your Silicon Account. Beetle hasn’t kept it. |
+| With things here | What you made here will be deleted on {day}. Until then you can get a copy. | the same |
+| A wrong date, asked in Beetle | Typed the wrong date? Write to [privacy] with your id, {id}, and we’ll look at it. | the same |
+| A wrong date, from Silicon Accounts | the same as above | Typed the wrong date? Silicon Accounts can correct it once. Write to [support] with your id, {id}. |
+| Button, with nothing here | OK | the same |
+| Buttons, with things here | Get a copy · Sign out | the same |
 | Screen reader | – | the whole text is read when the page opens; the focus is on the title |
 | Coming back | – | The same page, with the same day and the same copy, every time |
 
@@ -272,7 +358,7 @@ offended, or broken, if I say no?*
 | --- | --- | --- | --- |
 | Title | Pebble asks for access | **Pebble would like to use your calendar** | **Your calendar, for Pebble?** |
 | Under it | Pebble would like to use your calendar on Pixel, to plan your week. | On Pixel. Pebble says: “To plan your week.” | Pebble says: “To plan your week.” |
-| The part | Calendar / Your events, and adding to them | **Calendar** / It can see your events and add to them. | It can: see your events, and add to them. It can’t: see anything else on Pixel, unless you allow that too. |
+| The part | Calendar / Your events, and adding to them | **Calendar** / It can see, add, change and delete your events. | It can: see, add, change and delete your events. It can’t: see anything else on Pixel, unless you allow that too. |
 | Small | – | Your yes is for Pebble only. You can change it any time in Devices. | You can change it any time in Devices. |
 | Link | – | What happens with it? | – |
 | What it opens, in the same place | – | Pebble looks at it when it needs it, and thinks about it with its AI company, just as with your messages. It may write down what matters in its files, and your other silicons can read those. Your yes itself counts for Pebble alone. | – |
@@ -306,15 +392,17 @@ Today these are fragments. As short sentences that begin the same way they answe
 | Location | Where you are, and your places | It can see where you are, and the places you saved. |
 | Bluetooth | The devices paired with your phone | It can see which devices are paired with your phone. |
 | Wi-Fi | The Wi-Fi network your phone is on | It can see which Wi-Fi your phone is on. |
-| Triggers | Rules that fire at a time, a place or a device | It can set reminders for a time, a place or a device. |
+| Triggers | Rules that fire at a time, a place or a device | It can remind you, or be told, at a time, at a place or when a device connects. |
+| Widgets | Widgets on your home screen | It can put widgets on your home screen. |
 | Sensors | Steps, movement, light, pressure and altitude | It can see your steps and movement, and the light, air pressure and height around you. |
 | Installed apps | Which apps you have, not what is in them | It can see which apps you have, not what’s in them. |
-| Calendar | Your events, and adding to them | It can see your events and add to them. |
-| Reminders | Your reminders, and adding to them | It can see your reminders and add to them. |
-| Contacts | The people in your address book | It can look up the people in your contacts. |
+| Calendar | Your events, and adding to them | It can see, add, change and delete your events. |
+| Reminders | Your reminders, and adding to them | It can see, add, change and delete your reminders. |
+| Contacts | The people in your address book | It can see the people in your contacts. |
 | Health | Steps, sleep, workouts and heart rate | It can see your steps, sleep, workouts and heart rate. It can’t change them. |
 | Photos | The photos you pick | It can see the photos you pick, and no others. |
 | Media | What is playing, play and pause, volume | It can see what’s playing, play or pause it, and change the volume. |
+| Device settings | Torch, ringer, do not disturb and brightness | It can turn on the torch, and change the volume, the ringer, do not disturb and the brightness. |
 | Clipboard | What you copied, and copying for you | It can see what you copied last, and copy something for you. |
 | Terminal | Run commands on this computer | It can run commands on this computer, as if you typed them. |
 | Files | Read and write files on this computer | It can read and change files on this computer. |
@@ -357,8 +445,8 @@ with an example, and that they choose which silicon.
 | For | Now | New |
 | --- | --- | --- |
 | Contacts | Your silicons can look up the people in your contacts, once you let them. | So a silicon can look somebody up when you ask it to. You choose which silicon may. |
-| Calendar | Your silicons can read your calendar and add to it, once you let them. | So a silicon can see what’s on and add to it for you. You choose which silicon may. |
-| Reminders | Your silicons can read your reminders and add to them, once you let them. | So a silicon can see your reminders and add to them for you. You choose which silicon may. |
+| Calendar | Your silicons can read your calendar and add to it, once you let them. | So a silicon can see what’s on, and add or change events for you. You choose which silicon may. |
+| Reminders | Your silicons can read your reminders and add to them, once you let them. | So a silicon can see your reminders, and add or change them for you. You choose which silicon may. |
 | Health | Your silicons can read your steps, sleep, workouts and heart rate, once you let them. | So a silicon can answer “how did I sleep?”. It only reads, and you choose which silicon may. |
 | Location, with Beetle open | Your silicons can remind you at places you name, and answer “where are you?”, once you let them. | So a silicon can remind you at a place, or answer “where am I?”. You choose which silicon may. |
 | Location, all the time | Reminders at a place fire as you arrive or leave, even with Beetle closed. | So a reminder at a place reaches you there, even with Beetle closed. |
@@ -471,6 +559,7 @@ you write to it can be in there. Whoever looks after Pebble can open that log."
 | A link that is over | This link doesn’t work any more. Ask whoever sent it for a new one. | – | the same |
 | An app is blocked | Acme doesn’t allow all the apps Beetle needs. / Ask an owner or admin of Acme. | *What did I do?* | **Beetle can’t open Acme yet** / Acme hasn’t allowed {app}, and Beetle needs it. An owner or admin can turn it on. / Use another account · Try again |
 | A silicon was taken away | You can’t use Pebble any more. | *Was I punished? By whom?* | **Pebble isn’t available to you any more** / Somebody at Acme changed who can use it. If you still need it, ask an owner or admin. / OK |
+| The same, where we don’t know if they ever could | – | – | This silicon isn’t available to you. If you need it, ask an owner or admin. |
 | The same, for the admin | Bea and 3 others can’t use Pebble any more. / Undo | – | the same |
 | Somebody Pebble mustn’t talk to | I can only talk with people Acme let in. Ask whoever gave you my name. | *Is it rude?* | Hi, I’m Pebble. I can only talk with people Acme has let in. Whoever gave you my name can help with that. |
 | Signed out by an admin | – | *Am I out?* | **You’ve been signed out of Acme** / One of its admins did that. You’re still a member, and can sign in again any time. / OK · Sign in |
@@ -479,7 +568,7 @@ you write to it can be in there. Whoever looks after Pebble can open that log."
 | Removed from the organization | You’re no longer in Acme. Your Acme chats aren’t available any more. / OK | *What happened? What about my own things?* | **You’re no longer in Acme** / Its chats and silicons are closed to you now. Your individual account is as it was. If you have questions, ask an owner or admin of Acme. / OK |
 | Removing somebody | They’re signed out everywhere and lose Acme’s chats. Silicons they made stay. | *Will they know?* | Remove Bea from Acme? / Bea is signed out everywhere and loses Acme’s chats and silicons. What Bea made stays. Beetle tells Bea that they’re no longer in Acme, but not why, so a word from you helps. / Cancel · Remove Bea |
 | Leaving | You lose Acme’s chats and silicons. Silicons you made stay with Acme. You can only come back with a new account. | *What do I lose?* | Leave Acme? / You lose Acme’s chats and silicons, and the silicons you made stay with Acme. bea.acme can’t come back: if you join again, you get a new id. Your individual account stays as it is. / Stay · Leave Acme |
-| The only owner leaves | Make someone else an owner first. / Offer ownership | – | Acme needs an owner. Hand it on first, then you can leave. / Offer ownership |
+| The only owner leaves, or steps down | Make someone else an owner first. / Offer ownership | – | Acme needs an owner. Hand it on first. Then you can leave, or stop being an owner. / Offer ownership |
 | A vote about an owner, for the owners | – | *Is it done already?* | Ask the owners to remove Bea as an owner? / They vote until {day}, and {needed} of {of} have to say yes. Nothing changes before that. / Cancel · Ask them |
 | The same, for the owner it is about | – | *This hurts.* | Alex asked the owners to end your ownership of Acme. They vote until {day}. Until then nothing changes. / See the vote |
 | One Home for all silicons | Acme’s silicons share one Home and can read each other’s files. | *Is it safe to tell it something?* | the same |
@@ -545,6 +634,7 @@ hurt, so that it still means something.
 | A silicon couldn’t begin | Could not start: {error} | {silicon} couldn’t start on this. Please try again. / What happened *(opens {error})* |
 | A silicon didn’t get it | The silicon did not take the message. Restart it from its settings. | {silicon} didn’t get this. Please send it again. If that doesn’t help, restart {silicon} in its settings. |
 | It is paused | This silicon is not running. Start it, then try again. | {silicon} is paused. Start it, and it can answer. / Start {silicon} |
+| It isn’t running, and nobody paused it | the same | {silicon} isn’t running right now. Start it, and it can answer. / Start {silicon} |
 | It takes unusually long, and is at work | – | Still on it. This one is taking longer. |
 | The call broke off because we restarted | The call was cut off | The call was cut off on our side. Please call again. / Call again |
 | The call failed | The call failed | The call didn’t go through. Please try again. / Call again |
@@ -674,7 +764,7 @@ sign-ins and safety copies work.
 | Heading, what goes | – | What’s deleted |
 | | Your silicons, with their memories, prompts, files and logs | Your silicons, with their memories, prompts, files and logs |
 | | Your Home and the AI accounts in it | Your Home, and its link to your AI accounts. The accounts themselves stay yours |
-| | Your list of chats, your settings, and what your phones and computers told Beetle | the same |
+| | Your list of chats, your settings, and what your phones and computers told Beetle | Your list of chats, your settings, your birthday, and what your phones and computers told Beetle |
 | | What was counted about you | What we know about how you used Beetle |
 | **Heading, what stays** | – | **What stays, and where** |
 | | Messages you sent stay with the people who got them, in Silicon DM. Calls stay in Silicon Ring and files in Silicon Briefcase: you delete those there. | **With the people you wrote to:** your messages, as with any letter. They’re in Silicon DM. Calls are in Silicon Ring and files in Silicon Briefcase, and you can delete those there. |

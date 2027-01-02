@@ -51,7 +51,7 @@ test('it asks first, in words, and is allowed there', async () => {
   assert.match(not.stderr, /c:dev hasn’t allowed you Terminal on MacBook Pro yet\.\n {2}Ask them: beetle-interface computer request terminal/);
   assert.match((await ok('request', 'terminal', 'files', 'screen', '--why', 'to run your project')).stdout, /^They see your request in Beetle on MacBook Pro/);
   const state = await mac.api('GET', `/api/phone?device=${mac.device}`);
-  assert.equal(state.requests[0].says, 'Scout would like to use the terminal, read and write files and take pictures of the screen on MacBook Pro, to run your project.');
+  assert.equal(state.requests[0].says, 'Scout would like to use the terminal, read and write files and take pictures of the screen on MacBook Pro. Scout says: “To run your project.”');
   await mac.api('POST', `/api/phone/requests/${state.requests[0].id}`, { answer: 'allow', device: mac.device, levels: { terminal: { level: 'folders', folders: ['~/shop'] }, files: { level: 'folders', folders: ['~/shop'] } } });
   const list = (await ok()).stdout;
   assert.match(list, /MacBook Pro \(macOS 27\.0\), awake/);
