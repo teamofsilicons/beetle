@@ -527,7 +527,7 @@ All in files, as now.
 
 **From now on a work account has no Home of its own.** Its Home is the organization's, made the first time somebody with `configure` connects a model account.
 
-**The way back.** An older Beetle skips silicons with a dot and files it doesn't know. Individuals go on as before. Organizations' silicons stand still, and run again with the newer version. Limits on a silicon's links (`ends_at`, `max`, `ask`) mean nothing to an older Beetle, so going back first moves such links out of `invites.json`: `node deploy/links-aside.js`, part of phase 2.
+**The way back.** An older Beetle skips silicons with a dot and files it doesn't know. Individuals go on as before. Organizations' silicons stand still, and run again with the newer version. Limits on a silicon's links (`ends_at`, `max`, `ask`) mean nothing to an older Beetle, so going back first puts such links aside, while Beetle is stopped: `node deploy/links-aside.js <data>`. With `--back` they come in again under the newer Beetle.
 
 ## 8. Several accounts on one device
 
@@ -587,7 +587,7 @@ Everything under `/api/` works for the account of the request (section 8). Error
 | 401 `account_not_here` | That account isn't signed in on this device | Takes it off the list, or offers to sign in |
 | 403 `no_right` | `details:{right}` | Says the message. Reads `/api/me` again |
 | 403 `not_in_organization` | They left or were removed | "No longer a member" |
-| 403 `organization_blocks_app` | `details:{org,app}` | "Blocked by the organization". The message names the organization and the app |
+| 403 `organization_blocks_app` | `details:{org,app}`. Every address of that account answers it, but for `/api/me`, this device's accounts, signing out and what has to do with their own data | "Blocked by the organization". The message names the organization and the app. **Try again** reads `/api/me` |
 | 403 `individual_only` | Making or joining an organization with a work account | Offers the individual account |
 | 403 `organization_only` | `/api/org…` with an individual account | Doesn't happen in an app that goes by `/api/me` |
 | 409 `organizations_sign_in` | The sign-in has no token for Organizations; `details:{start}` is the address | "Sign in again" |
@@ -654,7 +654,7 @@ Individuals get `can` too, all true but what is for organizations alone. Apps sh
 
 - `chosen:false`: an individual sign-in of somebody who only uses an organization. Not a row, but "Make an individual account".
 - `state:"ended"`: signed out from somewhere else. `why` is `signed_out`, `by_admin`, `removed` or `ended`. The row goes when they sign in with it again, or with `POST /api/auth/logout` and the header `Beetle-Account` naming it. Shown for 30 days.
-- `state:"blocked"`: `why` is the app the organization doesn't allow.
+- `state:"blocked"`: `why` is the app the organization doesn't allow. The sign-in isn't over: **an app keeps it**. Asking for this list, or for `/api/me`, looks whether the app is allowed now.
 
 ### Making and joining organizations. From an individual account
 
@@ -780,7 +780,7 @@ The same addresses; for a work account they are the organization's Home.
 | `me` | | Read `/api/me` again: role, teams, rights or the organization changed |
 | `org` | `change:"profile"\|"members"\|"teams"\|"invites"\|"silicons"\|"settings"\|"owners"` | Read that page again if it is open |
 | `accounts` | | The device's accounts changed: one joined, or its role, its id or its organization's name is another one, or an invitation came: read `/api/device/accounts`. Accounts are known by `uuid`, as an id can change |
-| `account.gone` | `for, why:"signed_out"\|"by_admin"\|"removed"\|"left"\|"ended"\|"blocked", name` | That account has ended here. The stream goes on if the account in use hasn't, and closes if it has. What the page shows of it goes |
+| `account.gone` | `for, why:"signed_out"\|"by_admin"\|"removed"\|"left"\|"ended"\|"blocked", name` | That account has ended here. The stream goes on if the account in use hasn't, and closes if it has. What the page shows of it goes. With `blocked` the sign-in is kept, and `accounts` comes once the app is allowed again |
 | `notify` | `for?, mute, quiet` | Changed on another device |
 | `rail.gone` | `key:"s:pebble.acme"`, as today | Also when a silicon isn't theirs any more. If its chat is open, it closes and says so (section 4); the silicon's `/events` ends, and every address of it answers 403 `no_right` |
 | `rail.unread` | `for, chats, calls` | Another account's numbers: as the stream opens, and whenever they change |
@@ -805,7 +805,7 @@ No new fields: `for` is there already, and an app knows the names of its account
 | `type` | Fields | What the app does |
 | --- | --- | --- |
 | `org` | `for, what, open, at, quiet?, words?` | Shows a notification; a tap opens `open` in the account `for` |
-| `account.gone` | `for, why` | Sent once, then the token is dropped. The app takes the account away, and its notifications |
+| `account.gone` | `for, why` | Sent once, then the token is dropped. The app takes the account away, and its notifications. With `why:"blocked"` the token stays, nothing else is sent until the app is allowed, and the app keeps the sign-in |
 
 `what` is `asked` (somebody asks to come in, to the organization or to a silicon), `let_in` (they were), `silicon_asked` (a person asks for a silicon), `silicon_answered` (they got one, or a no) or `owner_offer`. `words` is `{title, text}`, sealed like a message's: with the phone's `words_key`, and as additional data `<for>\norg:<what>\n<at>`. Without a key there are none, and the app says a sentence of its own for `what`. To an iPhone it is an alert that the app's extension fills in the same way.
 
@@ -832,6 +832,8 @@ They send no `Beetle-Knows`. For them:
 | The organization blocks an app | – | At the next renewal of their sign-in, within the hour |
 
 "At once" means, in this order, when a **sign-in ends**: the next request gets 401; the streams get `account.gone` and close within a second; push gets `account.gone` and the token is dropped; a call they are in through Beetle ends for them; links they made stop (removed) or wait for a hand (signed out). Chats stay with Silicon DM and aren't deleted.
+
+When an **organization blocks an app**, nothing of Beetle works for its accounts from the next renewal on: requests say so, the streams get `account.gone` with `why:"blocked"`, and pushes stop. The sign-in is kept, and everything goes on by itself once the app is allowed again.
 
 When a **silicon is taken back**: it leaves their list on all devices within a second, the chat closes with "Pebble isn't available to you any more", a call with it ends, and the door keeps later messages out. It isn't in the list as an ordinary chat of Silicon DM either. An answer being written is finished but not shown. Messages already sent are in Silicon DM and stay there. Its access to their phone or computer ends at the same moment.
 
@@ -934,7 +936,7 @@ Silicons answer with one sentence of their own; models and calls aren't there (a
 | Idle requests grow with accounts | One stream; nothing is asked on a timer | `test/idle.test.js` with five accounts has the same limits as with one |
 | Going back | Section 7 | The last release started on data written by the new one |
 
-Files: `test/standins/organizations.js`; `test/may.test.js`, `orgs.test.js`, `org-links.test.js`, `org-activity.test.js`, `device-accounts.test.js`, `notify.test.js`, `door.test.js`, `names.test.js`, `org-way-back.test.js`.
+Files: `test/standins/organizations.js`; `test/may.test.js`, `orgs.test.js`, `org-links.test.js`, `org-activity.test.js`, `device-accounts.test.js`, `notify.test.js`, `org-listen.test.js`, `org-taken.test.js`, `org-pushes.test.js`, `org-away.test.js`, `door.test.js`, `names.test.js`, `org-way-back.test.js`.
 
 ## 15. Decided, and to be checked
 

@@ -326,6 +326,7 @@ export function pretend(account, p, here = false, turned = false) {
 
 // What somebody who may not use Beetle still may: these steps, their data, leaving, reports and signing out.
 const FREE = /^\/api\/(trust|my-data|reports|blocks|auth|get|apps|measure|hooks|dev)(\/|$)/;
+export const free = (pathname) => FREE.test(pathname);
 export function pass(session, req, pathname) {
   if (FREE.test(pathname)) return session;
   const s = stand(session, req);

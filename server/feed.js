@@ -112,12 +112,13 @@ const focused = (hub, cid) => [...hub.streams].some((s) => s.focus === cid && at
 function open(session, tab, req, res, { says = false, beside = null } = {}) {
   res.writeHead(200, SSE);
   res.on('error', () => {});
-  const main = enter(session, { tab: TAB.test(String(tab || '')) ? String(tab) : id(6), res, agent: req.headers?.['user-agent'], says, main: null, others: [], beside: !!beside });
+  const main = enter(session, { tab: TAB.test(String(tab || '')) ? String(tab) : id(6), res, agent: req.headers?.['user-agent'], says, main: null, others: [], blocked: new Set(), beside: !!beside });
   // A sign-in that ends (signed out on another page, or by Silicon Accounts) ends its streams too:
   // the page asks again, hears 401 and starts over, rather than going on hearing the carbon's events.
   const beat = setInterval(() => {
     if (!auth.signedIn(session)) { clearInterval(beat); res.destroy(); return; }
     for (const s of [...main.others]) if (!auth.signedIn(s.session)) part(s);
+    for (const s of main.blocked) auth.unblock(s, 300000).catch(() => {});
     write(main, ': keep\n\n');
   }, 25000);
   req.on('close', () => { clearInterval(beat); for (const s of [...main.others]) part(s); main.closed = true; leave(main.hub, main); });
@@ -126,7 +127,8 @@ function open(session, tab, req, res, { says = false, beside = null } = {}) {
 
 // Another account of the device joins the stream of the one in use. It goes on by itself when one of them can't.
 async function join(main, session) {
-  if (auth.blockedOf(session) || guard.rests(session.account)) return;
+  if (auth.blockedOf(session)) { main.blocked.add(session); return; }
+  if (guard.rests(session.account)) return;
   try { await orgs.ready(session); } catch (e) {
     if (e.code === 'not_in_organization') send(main, goneOf(session.account, 'removed'));
     return;
@@ -248,6 +250,20 @@ auth.onEnd(({ sid, account, why }) => {
     if (s.main) { send(s.main, goneOf(account, why)); part(s); continue; }
     if (!s.session.old) send(s, goneOf(account, why));
     s.res.end();
+  }
+});
+// Their organization doesn't allow an app Beetle needs: the same, but the sign-in is kept, and comes back into the stream as soon
+// as the app is allowed.
+auth.onBlocked(({ sid, account, app }) => {
+  for (const hub of app ? [hubs.get(account?.id)].filter(Boolean) : hubs.values()) for (const s of [...hub.streams]) {
+    if (s.sink || s.closed) continue;
+    if (!app) {
+      const session = !s.main && [...s.blocked].find((x) => x.sid === sid);
+      if (session) { s.blocked.delete(session); send(s, { type: 'accounts' }); join(s, session); }
+    } else if (s.session.sid === sid) {
+      if (!s.session.old) send(s.main || s, goneOf(account, 'blocked'));
+      if (s.main) { s.main.blocked.add(s.session); part(s); } else s.res.end();
+    }
   }
 });
 // The pages of a device read the list of its accounts again: one of them is something else now.
