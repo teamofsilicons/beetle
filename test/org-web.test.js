@@ -115,11 +115,10 @@ test('a right to the Home is given to a team, says what it opens, and is taken b
     await press(win, 'Done');
     await shows(win, '[data-setting="usage"] .who-chip', 'Support');
     await shows(win, 'body', 'Saved.');
-    assert.equal(await rights(), had + 1);
+    assert.equal(await rights(), had + 1, 'it says so only once it is');
     await press(win, 'Undo');
     await win.until(() => !document.querySelector('[data-setting="usage"] .who-chip'));
-    await win.until(() => /Saved\./.test(document.body.innerText));
-    assert.equal(await rights(), had);
+    for (const last = Date.now() + 8000; await rights() !== had;) { assert.ok(Date.now() < last, 'taken back'); await new Promise((r) => { setTimeout(r, 50); }); }
     assert.deepEqual(win.said, []);
   } finally { await win.close(); }
 });

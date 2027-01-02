@@ -46,6 +46,8 @@ export function of(id, own = true) {
 }
 const tell = () => { for (const fn of [...watchers]) { try { fn(now); } catch (e) { console.error(e); } } };
 export const onChange = (fn) => { watchers.add(fn); return () => watchers.delete(fn); };
+// What another account that is signed in here has chosen in this browser.
+export function ofAccount(id) { if (`${OLD}:${id}` === KEY) return all(); try { return read(localStorage.getItem(`${OLD}:${id}`)); } catch { return read(''); } }
 // Changed in another tab of this browser: this one follows.
 globalThis.addEventListener?.('storage', (e) => { if (e.key === KEY) { now = read(e.newValue); tell(); } });
 

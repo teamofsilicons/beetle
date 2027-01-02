@@ -26,6 +26,6 @@ export const WORDS = {
   birthday: 'Happy birthday',
   press: 'Blow out the candles',
   // What somebody's own silicons hear that day, once. Each tells it in its own words, and nobody gets five messages at breakfast.
-  silicon: 'This is from Beetle itself, not from a person: nobody waits for an answer. Today is {name}’s birthday. When you next talk with them today, wish them a happy birthday in your own words. Don’t write to them only because of this. It’s for them alone. Don’t mention it to anybody else.',
+  silicon: 'This is from Beetle itself, not from a person: nobody waits for an answer. Today is {name}’s birthday. When you next talk with them today, wish them a happy birthday in your own words. Don’t write to them only because of this. Don’t write the day down: Beetle tells you again when it comes. It’s for them alone. Don’t mention it to anybody else.',
   siliconLog: 'It was told whose birthday it is today.',
 };

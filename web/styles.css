@@ -686,6 +686,7 @@ html.call-dragging iframe { pointer-events: none; }
 .ringing .call-ring .avatar { width: 36px; height: 36px; font-size: 13px; box-shadow: none; }
 .ringing-who { display: flex; flex: 1; flex-direction: column; min-width: 0; gap: 1px; }
 .ringing-who b { overflow: hidden; font-size: 14px; font-weight: 600; white-space: nowrap; text-overflow: ellipsis; }
+.ringing-who b span { font-size: inherit; font-weight: 500; }
 .ringing-who span { overflow: hidden; color: var(--text-secondary); font-size: 12.5px; white-space: nowrap; text-overflow: ellipsis; }
 /* What a screen reader is told as it rings (tabhost.js ringIn): not shown. */
 .ringing-say { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

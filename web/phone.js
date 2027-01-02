@@ -46,7 +46,7 @@ export function load() {
 // ---------- a silicon asks ----------
 
 const shown = new Set();                    // requests this browser has put a notification up for
-onSwitch(() => { now = null; open = null; reading = null; passed.clear(); for (const id of shown) notify.clear(`access:${id}`); shown.clear(); });
+onSwitch((was) => { now = null; open = null; reading = null; passed.clear(); for (const id of shown) notify.clear(`access:${id}`, was); shown.clear(); });
 
 // One prompt at a time, the oldest first.
 function prompt() {
