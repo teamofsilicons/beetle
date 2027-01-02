@@ -154,35 +154,3 @@ private struct UsageTile: View {
         .frame(width: 84)
     }
 }
-
-/// Under the chats: who the carbon is, and the rings of what is left. A press opens Settings.
-struct SettingsFoot: View {
-    private var repo: Repo { Beetle.repo }
-
-    var body: some View {
-        if let a = repo.me?.account, !Beetle.nav.finding {
-            let accounts = (repo.home?.accounts ?? []).filter(\.connected)
-            Button { Feel.tap(); Beetle.nav.go(.settings) } label: {
-                HStack(spacing: 12) {
-                    Avatar(a.who, size: 36)
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text(verbatim: a.name).type(Txt.label).lineLimit(1)
-                        Text(verbatim: words).type(Txt.small).lineLimit(1)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    HStack(spacing: 6) { ForEach(accounts.prefix(4)) { UsageRings($0, size: 30) } }
-                    PhIcon(Ph.gearSix, size: 20, tint: Ui.textMuted)
-                }
-                .padding(.horizontal, 16).padding(.vertical, 9).contentShape(Rectangle())
-            }
-            .buttonStyle(RowPress())
-            .background(Ui.background)
-            .overlay(alignment: .top) { Ui.borderSubtle.frame(height: 1) }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Settings, \(a.name). " + accounts.map(\.usageWords).joined(separator: ". "))
-            .accessibilityAddTraits(.isButton)
-        }
-    }
-
-    private var words: String { repo.me?.member == true ? HomeWords.short(repo.home) ?? "Settings" : "Settings" }
-}

@@ -453,7 +453,8 @@ struct ChatComposer: View {
     }
 }
 
-/// What "@" or "/" offers, right above the box.
+/// What "@" or "/" offers, right above the box: a few lines of it, and fewer where there is less room (a phone on its side with
+/// the keyboard up), for the page gives the message box its room first (ChatScreen.swift).
 private struct ChatSuggestionList: View {
     var m: ChatModel
 
@@ -488,7 +489,7 @@ private struct ChatSuggestionList: View {
               .onChange(of: m.suggestionAt) { _, s in if let s, m.keyed { scroll.scrollTo(s.id) } }
             }
             .scrollBounceBehavior(.basedOnSize)
-            .frame(height: min(CGFloat(list.count) * 42, 214))
+            .frame(maxHeight: min(CGFloat(list.count) * 42, 214))
         }
         .background(Ui.background)
         .overlay(alignment: .top) { Ui.border.frame(height: 1) }

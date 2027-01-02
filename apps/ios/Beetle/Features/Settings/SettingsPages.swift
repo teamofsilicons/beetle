@@ -257,16 +257,7 @@ private struct AccountPart: View {
         }
         .padding(.top, 22)
         .task { await Access.shared.load() }
-        .confirmationDialog("Sign out of Beetle on this \(Device.kind)?", isPresented: $confirm, titleVisibility: .visible) {
-            Button("Sign out", role: .destructive) {
-                leaving = true
-                // Forgets the phone's registration, the sign-in and everything kept of it (Repo.forget tells every part).
-                Task { await repo.signOut(); leaving = false }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Signing out deletes unsynced drafts and unsent messages from this \(Device.noun). Synced drafts stay in your account.")
-        }
+        .asksSignOut($confirm, leaving: $leaving)
     }
 
     private var accounts: URL? { repo.me?.host.accountsUrl.flatMap(URL.init(string:)).flatMap { $0.scheme == "https" ? $0 : nil } }

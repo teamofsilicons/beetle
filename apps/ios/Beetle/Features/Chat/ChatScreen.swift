@@ -262,6 +262,7 @@ private struct ChatPage: View {
             }
             .frame(maxWidth: Self.most)
             .frame(maxWidth: .infinity)
+            .layoutPriority(1)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barHeight = $0 }
         }
         .takesDrops { m.attach(file: $0); focus.focus() }
