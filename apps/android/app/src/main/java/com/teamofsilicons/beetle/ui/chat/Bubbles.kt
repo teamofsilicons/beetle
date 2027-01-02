@@ -500,8 +500,8 @@ fun AttachmentView(a: Attachment, mine: Boolean, onLong: (() -> Unit)?, onOpen: 
     val briefcase = if (a.kind == "file") OpenLinks.briefcaseLink(a) else null
     when {
         briefcase != null -> LinkCard(java.net.URI(briefcase), onLong = onLong)
-        // A sticker stands alone: small, with no frame and nothing to open.
-        a.sticker != null -> Box(Modifier.combinedClickable(onClick = {}, onLongClick = onLong).semantics { contentDescription = a.name.ifBlank { "Sticker" } }) {
+        // A sticker stands alone: small, with no frame. It opens the pack it came from.
+        a.sticker != null -> Box(Modifier.combinedClickable(onClick = { onOpen(a) }, onLongClick = onLong).semantics { contentDescription = a.name.ifBlank { "Sticker" } }) {
             StickerArt(a.preview ?: a.url, a.sticker.emoji, Modifier.size(144.dp))
         }
         a.kind == "image" || a.kind == "gif" -> Box {

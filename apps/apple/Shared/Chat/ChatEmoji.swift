@@ -4,7 +4,7 @@ import SwiftUI
 // DM's custom ones (":name:" with a picture), which are drawn as their pictures in reactions and in a
 // message's words.
 
-/// The emoji, fetched from Beetle once; and the carbon's own custom ones, asked for each time the picker opens.
+/// The emoji, read from the app once; and the carbon's own custom ones, asked for each time the picker opens.
 @MainActor @Observable
 final class ChatEmojiStore {
     static let shared = ChatEmojiStore()
@@ -44,9 +44,8 @@ final class ChatEmojiStore {
         if set == nil, !loading {
             loading = true
             failed = false
-            if let (data, res) = try? await Api.shared.data("/vendor/emoji/emoji.json"), (res as? HTTPURLResponse)?.statusCode == 200,
-               // (Read away from the main thread: the first ":" of a message begins it, with the next letter on its way.)
-               let got = await Task.detached(operation: { JSON.parse(data).flatMap(EmojiSet.init) }).value {
+            // (Read away from the main thread: the first ":" of a message begins it, with the next letter on its way.)
+            if let got = await Task.detached(operation: { EmojiSet.bundled() }).value {
                 set = got
             } else {
                 failed = true

@@ -18,6 +18,7 @@ import * as rail from './rail.js';
 import * as auth from './auth.js';
 import * as social from './social.js';
 import * as blocked from './blocked.js';
+import stickers from './stickers.js';
 import { HttpError, bad, decoded } from './util.js';
 
 // A stream whose sign-in ended (signed out on another page, or by Silicon Accounts) is closed at its
@@ -296,7 +297,7 @@ export default function register(on) {
   on('GET', '/api/chat/features', async ({ session }) => {
     const viaDm = await chats.enabled(session);
     const calls = await ring.available(session) ? await ring.ways(session) : {};
-    return { ...calls, dm: viaDm, gifs: viaDm, stickers: viaDm, transcripts: viaDm, people: viaDm, pins: viaDm, shared: viaDm, search: viaDm, contacts: viaDm, briefcase: auth.hasApp(session, 'briefcase'), maxBytes: media.maxBytes(session) };
+    return { ...calls, dm: viaDm, gifs: viaDm, stickers: viaDm, stickerPacks: viaDm, transcripts: viaDm, people: viaDm, pins: viaDm, shared: viaDm, search: viaDm, contacts: viaDm, briefcase: auth.hasApp(session, 'briefcase'), maxBytes: media.maxBytes(session) };
   });
   // A file from a message, for the carbon who may see it. `u` is the reference its attachment carries.
   on('GET', '/api/media', ({ session, query, req, res }) => media.serve(session, query.u, req, res, { download: query.download === '1' }), { raw: true });
@@ -305,8 +306,7 @@ export default function register(on) {
     if (!(await chats.enabled(session))) throw new HttpError(409, 'dm_unavailable', 'GIFs come from Silicon DM, and this Beetle is not signed in to it for you.', 'Sign in again and allow Silicon DM when Silicon Accounts asks.');
     return { items: await dm.gifs(session, query.q) };
   });
-  // The carbon's sticker packs on Silicon DM. One is sent by itself, as the attachment { sticker: { id } }.
-  on('GET', '/api/stickers', async ({ session }) => ({ items: (await chats.enabled(session)) ? await dm.stickers(session) : [] }));
+  stickers(on, chats.enabled);
 
   // ---------- calling ----------
 

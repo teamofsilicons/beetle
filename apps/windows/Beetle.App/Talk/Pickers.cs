@@ -8,6 +8,8 @@ public sealed record Kinds(string Id, string Words, Func<Action, FrameworkElemen
 public static class Pickers
 {
     private static string _left = "", _pack = "";
+    /// <summary>The pack the stickers open at next.</summary>
+    public static void OpenAt(StickerPack p) => _pack = p.Id;
 
     /// <summary>Emoji, GIFs and stickers side by side, as far as they are there. It opens at <paramref name="at"/>, or where it was left.</summary>
     /// <param name="right">Its right side is that of what it belongs to, else its left.</param>
@@ -105,7 +107,8 @@ public static class Pickers
     }
 
     /// <summary>The carbon's sticker packs, one at a time. A press sends the sticker.</summary>
-    public static FrameworkElement Stickers(Action<Sticker> pick)
+    /// <param name="ask">Opens a sheet of its own: a new sticker (null), or the pack with this id.</param>
+    public static FrameworkElement Stickers(Action<Sticker> pick, Action<string?> ask)
     {
         var tabs = Row(3);
         var grid = new Border { Child = new Dots { HorizontalAlignment = HorizontalAlignment.Center } };
@@ -114,7 +117,9 @@ public static class Pickers
             try
             {
                 var packs = await Here.Repo.Stickers();
-                if (packs.Count == 0) { grid.Child = Small("No stickers yet.").Middle(); return; }
+                var can = Here.Repo.Features.StickerPacks;
+                Press More(string icon, string words, string? id) => Tap(Col(4, Icon(icon, 20, Skin.Second), Tiny(words).Middle()).At(v: VerticalAlignment.Center), () => ask(id), 10).Wide(76).Tall(76).Called(words);
+                if (packs.Count == 0) { grid.Child = Col(8, Small("No stickers yet.").Middle(), can ? More("plus", "New", null).Middle() : null); return; }
                 void Show(StickerPack now)
                 {
                     _pack = now.Id;
@@ -122,6 +127,7 @@ public static class Pickers
                     foreach (var x in packs) tabs.Children.Add(Tap(new Picture(x.Stickers[0].Url, 8, false, 96, true) { Width = 32, Height = 32 }, () => Show(x), 10, new(4)).Called(x.Name).With(b => b.Background = x.Id == now.Id ? Skin.Muted : Skin.Clear));
                     var w = new Wrap { Gap = 6 };
                     foreach (var s in now.Stickers) w.Children.Add(Tap(new Picture(s.Url, 8, false, 200, true) { Width = 70, Height = 70 }, () => pick(s), 10, new(3)).Called(s.Emoji.Length > 0 ? $"Send sticker {s.Emoji}" : "Send sticker"));
+                    if (can) { w.Children.Add(More("plus", "New", null)); w.Children.Add(More(now.Mine ? "pencil-simple" : "info", now.Mine ? "Edit pack" : "This pack", now.Id)); }
                     grid.Child = Scroll(w);
                 }
                 Show(packs.FirstOrDefault(x => x.Id == _pack) ?? packs[0]);

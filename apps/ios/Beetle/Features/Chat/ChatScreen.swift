@@ -278,7 +278,7 @@ private struct ChatPage: View {
                         case .msg(_, let e, let first, let last, let receipt):
                             ChatMessageRow(
                                 e: e, first: first, last: last, group: m.group, silicon: siliconWho, names: names, receipt: receipt,
-                                selecting: !sel.isEmpty, picked: sel.contains(e.id), acts: ChatActs.acts(for: e, dm: dm, pins: pins), wide: wide, on: on
+                                selecting: !sel.isEmpty, picked: sel.contains(e.id), acts: ChatActs.acts(for: e, dm: dm, pins: pins, packs: Beetle.repo.features.stickerPacks), wide: wide, on: on
                             )
                             .equatable()
                             .modifier(ChatFlash(on: flash == e.id))
@@ -483,7 +483,7 @@ private struct ChatPage: View {
     private func appeared() {
         on.act = { act, e in self.act(act, e) }
         on.share = { a in Task { sharing = await ChatShareItem.of(a) } }
-        on.open = { a in focus.blur(); viewing = ChatViewing(a: a) }
+        on.open = { a in focus.blur(); if let pack = StickerAsk.of(a) { shown = .sticker(pack) } else { viewing = ChatViewing(a: a) } }
         on.look = { a in
             // A file that came through Beetle opens in the sheet, where Beetle previews it; one
             // still on this phone (not sent yet) is looked at as before.
@@ -517,8 +517,11 @@ private struct ChatPage: View {
         }
     }
 
+    private func sticker(_ ask: StickerAsk) { shown = .sticker(ask) }
+
     private func act(_ act: ChatAct, _ e: Entry) {
         switch act {
+        case .pack: if let pack = StickerAsk.of(e.attachments.first) { shown = .sticker(pack) }
         case .reply:
             Feel.tick()
             m.startReply(e)
@@ -620,6 +623,7 @@ private struct ChatPage: View {
         case .camera, .video: Task { if await ChatCameraAccess.ok(video: p == .video) { camera = p == .video ? .video : .photo } }
         case .file: files = true
         case .briefcase: briefcase()
+        case .document, .sheet: ChatAdd.make(p == .sheet ? .sheet : .document, in: m) { OpenSheet.show(.link($0)) }
         case .gif: shown = .gifs("")
         case .draw: drawing = true
         case .sticker: shown = .stickers
@@ -669,13 +673,15 @@ private struct ChatPage: View {
         switch s {
         case .panel(let id):
             StandardSheet(id: id, s: m.standard, run: does).presentationDetents([.medium, .large])
-        case .gifs(let q): ChatAddPicker(m: m, start: .gif, words: q) { shown = nil }
-        case .stickers: ChatAddPicker(m: m, start: .sticker) { shown = nil }
+        case .gifs(let q): ChatAddPicker(m: m, start: .gif, words: q, sticker: sticker) { shown = nil }
+        case .stickers: ChatAddPicker(m: m, start: .sticker, sticker: sticker) { shown = nil }
+        // One that was made waits in the picker, open at its pack.
+        case .sticker(let ask): SheetBody { ChatStickerDesk(ask: ask) { _ in shown = .stickers } }
         case .fresh:
             SheetBody {
                 AskSheet(icon: Ph.notePencil, title: "Start fresh?", text: "\(m.title) starts over with a clear head. The messages stay here.", yes: "Start fresh", onYes: { shown = nil; m.fresh() }, onNo: { shown = nil })
             }
-        case .emoji: ChatAddPicker(m: m, start: .emoji) { shown = nil }
+        case .emoji: ChatAddPicker(m: m, start: .emoji, sticker: sticker) { shown = nil }
         case .react(let e):
             // A pick gives it, beside any given before, and closes.
             ChatEmojiPicker { emoji, image in

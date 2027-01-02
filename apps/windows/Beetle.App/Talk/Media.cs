@@ -26,7 +26,7 @@ public static class Media
         var (w, h) = Acts.Fit(a.Width, a.Height, Math.Min(wide, 340), 400);
         var pic = new Picture(a.Local is { } l && File.Exists(l) ? l : a.Kind == "gif" ? a.Preview.OrNull() ?? a.Url : a.Preview.OrNull() ?? a.Url, 14, false, 900, a.Kind == "gif") { Width = w, Height = h };
         var g = Fill(new Grid(), [pic, still ? new Ring(up) : null]);
-        var b = Tap(g, still ? null : () => Here.Shell.View(a), 14).Called(a.Kind == "gif" ? $"GIF: {a.Name}" : $"Photo: {a.Name}");
+        var b = Tap(g, still ? null : () => { if (StickerPacks.From(a, Here.Repo.Features) is { } pack) StickerSheet.Pack(pack); else Here.Shell.View(a); }, 14).Called(a.Sticker is not null ? $"Sticker {a.Sticker.Emoji}".Trim() : a.Kind == "gif" ? $"GIF: {a.Name}" : $"Photo: {a.Name}");
         b.Hover = b.Down = Skin.Clear;
         return b;
     }

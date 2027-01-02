@@ -6,6 +6,8 @@ enum ChatSheet: Identifiable, Hashable {
     case panel(String)
     case gifs(String)
     case stickers
+    /// A new sticker, or a pack's page.
+    case sticker(StickerAsk)
     /// "Start fresh?"
     case fresh
     case emoji
@@ -29,6 +31,7 @@ enum ChatSheet: Identifiable, Hashable {
         case .panel(let id): return "panel-\(id)"
         case .gifs: return "gifs"
         case .stickers: return "stickers"
+        case .sticker(let ask): return "sticker-\(ask.id)"
         case .fresh: return "fresh"
         case .emoji: return "emoji"
         case .models: return "models"

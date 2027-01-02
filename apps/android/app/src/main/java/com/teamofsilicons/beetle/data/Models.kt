@@ -356,7 +356,7 @@ data class ChatInfo(
 @Serializable
 data class Features(val dm: Boolean = false, val gifs: Boolean = false, val transcripts: Boolean = false, val people: Boolean = false, val maxBytes: Long = 25L * 1024 * 1024,
     /** What this Beetle can do beyond that; one it doesn't name is not there yet, and is not shown. */
-    val pins: Boolean = false, val shared: Boolean = false, val search: Boolean = false, val contacts: Boolean = false, val stickers: Boolean = false, val briefcase: Boolean = false,
+    val pins: Boolean = false, val shared: Boolean = false, val search: Boolean = false, val contacts: Boolean = false, val stickers: Boolean = false, val stickerPacks: Boolean = false, val briefcase: Boolean = false,
     /** What can be done with a call that is on: others added to it or taken off it, one of a group joined later, a screen shown. */
     val addToCall: Boolean = false, val removeFromCall: Boolean = false, val joinCall: Boolean = false, val shareScreen: Boolean = false)
 

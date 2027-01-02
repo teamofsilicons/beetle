@@ -928,7 +928,7 @@ class ChatModel(val key: String) : ViewModel() {
         if (closed(at) || q == null || set == null) { suggestions = emptyList(); return }
         val mine = Emojis.mine.filter { EmojiSet.spaced(it.name).contains(EmojiSet.spaced(q)) }.sortedBy { !EmojiSet.spaced(it.name).startsWith(EmojiSet.spaced(q)) }
         show((mine.map { Suggestion("emoji", ":${it.name}:", ":${it.name}:", emoji = ":${it.name}:", image = it.image) } +
-            set.fits(q).map { (e, name) -> Suggestion("emoji", e.emoji, ":$name:", emoji = e.emoji) }).take(8))
+            set.fits(q).map { (e, name) -> Suggestion("emoji", e.emoji, ":$name:", emoji = e.emoji) }).take(40))
     }
 
     /** ":smile:" written in full is 😄 at once ([BoxWords]). The name of one of the carbon's own stays as written. */
@@ -958,7 +958,7 @@ class ChatModel(val key: String) : ViewModel() {
         // A word of these is chosen and confirmed with the same keys: as long as one is held, they are the writing's.
         if (words.state.composition != null && confirmsWords(Beetle.app.getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.currentInputMethodSubtype?.languageTag)) return false
         val list = suggestions
-        when (keyDoes(e.keyCode, plain = !e.isAltPressed && !e.isCtrlPressed && !e.isMetaPressed, shift = e.isShiftPressed, open = list.isNotEmpty(), row = chosen in list.indices)) {
+        when (keyDoes(e.keyCode, plain = !e.isAltPressed && !e.isCtrlPressed && !e.isMetaPressed, shift = e.isShiftPressed, open = list.isNotEmpty(), row = chosen in list.indices, along = list.firstOrNull()?.kind == "emoji")) {
             KeyDoes.Nothing -> return false
             KeyDoes.Up -> chosen = if (chosen <= 0) list.size - 1 else chosen - 1
             KeyDoes.Down -> chosen = (chosen + 1) % list.size

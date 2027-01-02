@@ -44,6 +44,13 @@ targets:
         group: Apple
       - path: ../apple/Meaning
         group: Apple
+      # What finds emoji, here and on the web.
+      - path: ../../web/vendor/emoji/emoji.json
+        group: Apple
+        buildPhase: resources
+      - path: ../../web/vendor/emoji/emoji.find
+        group: Apple
+        buildPhase: resources
       - path: Shared
       - path: Beetle
       - path: Resources

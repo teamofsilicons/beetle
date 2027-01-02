@@ -411,8 +411,8 @@ internal static class Look
             Must(await Until(() => Under(shell).OfType<TextBlock>().Any(t => t.IsVisible && WordsOf(t).Contains("camera", StringComparison.OrdinalIgnoreCase)) || Named("Take photo") is not null, 12_000), "plus → Camera opens it, or says that there is none" + with, log);
             shell.CloseSheets();
             await Settle();
-            await Line_("From Briefcase");
-            Must(await Until(() => All_().OfType<Box>().Any(b => b.Hint == "Search Briefcase"), 6000), "plus → From Briefcase opens it" + with, log);
+            await Line_("Briefcase");
+            Must(await Until(() => All_().OfType<Box>().Any(b => b.Hint == "Search Briefcase"), 6000), "plus → Briefcase opens it" + with, log);
             shell.CloseSheets();
             await Settle();
             await Line_("GIF");

@@ -320,6 +320,7 @@ fun ChatScreen(
     var plus by remember { mutableStateOf(false) }
     // The picker for writing, opened at one of its kinds, with the words a GIF is looked for by ("/gif cats").
     var picking by remember { mutableStateOf<Pair<WriteKind, String>?>(null) }
+    var desk by remember { mutableStateOf<String?>(null) }
     var models by remember { mutableStateOf(false) }
     var share by remember { mutableStateOf(false) }
     var recording by remember(key) { mutableStateOf(false) }
@@ -518,7 +519,7 @@ fun ChatScreen(
                             it.e, it.first, it.last, m.group, other, m::name, it.receipt,
                             onLong = { e, where -> if (held == null) { Feel.tick(context); held = Held(e.id, it.first, it.last, where) } },
                             // A picture or a video has its own viewer; any other file opens in the sheet (and is downloaded where the sheet can't take it).
-                            onOpen = { a -> if (a.kind in listOf("image", "gif", "video")) viewing = a else if (!opener.file(a)) opener.download(a) },
+                            onOpen = { a -> if (a.sticker != null) desk = a.sticker.pack.takeIf { features.stickerPacks && it.isNotBlank() } else if (a.kind in listOf("image", "gif", "video")) viewing = a else if (!opener.file(a)) opener.download(a) },
                             selecting = sel.isNotEmpty(), picked = it.e.id in sel,
                             onPick = { e -> sel = if (e.id in sel) sel - e.id else sel + e.id },
                             onReact = { e, ask -> if (reactable(e)) { Feel.tick(context); m.react(e.id, ask) } },
@@ -528,7 +529,7 @@ fun ChatScreen(
                             trouble = m.trouble(it.e.id), onRetry = { c -> Changes.retry(c.id) }, onUndo = { c -> Changes.undo(c.id) },
                         ) }
                         is Item.Work -> WorkLine(it.e)
-                        is Item.Pending -> PendingRow(it.o, m::name, { m.retry(it.o) }, { m.discard(it.o) }, onOpen = { a -> if (a.kind in listOf("image", "gif", "video")) viewing = a })
+                        is Item.Pending -> PendingRow(it.o, m::name, { m.retry(it.o) }, { m.discard(it.o) }, onOpen = { a -> if (a.sticker == null && a.kind in listOf("image", "gif", "video")) viewing = a })
                         is Item.Busy -> m.live?.let { l -> LiveRow(l, m.who) }
                         is Item.Stuck -> StuckRow(it.b) { opener.home() }
                         is Item.Typing -> TypingRow(it.names)
@@ -629,23 +630,39 @@ fun ChatScreen(
 
     if (plus) Sheet({ plus = false }) {
         besides.drop(2).forEach { b -> SheetItem(glyphOr(b.icon, Ph.SquaresFour), b.label) { plus = false; b.run() } }
-        if (shows("attach")) {
-            SheetItem(Ph.Camera, "Take photo") { plus = false; capture(Shot.Photo) }
-            SheetItem(Ph.VideoCamera, "Record video") { plus = false; capture(Shot.Video) }
-            SheetItem(Ph.Image, "Photos and videos") { plus = false; photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }
-            SheetItem(Ph.Paperclip, "File") { plus = false; files.launch(arrayOf("*/*")) }
+        // The chosen file's link goes in where the caret is, as a word of its own.
+        fun put(link: String) {
+            val before = m.input.text.take(m.input.selection.start.coerceIn(0, m.input.text.length))
+            m.insertText((if (before.isEmpty() || before.last().isWhitespace()) "" else " ") + link + " ")
         }
-        if (shows("attach") && !m.guest && apps.of("briefcase") != com.teamofsilicons.beetle.open.Apps.DENIED) SheetItem(Ph.Briefcase, "From Briefcase") {
+        PlusGrid(Plus.entries.filter {
+            when (it) {
+                Plus.Photos, Plus.File, Plus.Camera, Plus.Video -> shows("attach")
+                Plus.Briefcase -> shows("attach") && !m.guest && apps.of("briefcase") != com.teamofsilicons.beetle.open.Apps.DENIED
+                Plus.Document -> shows("attach") && !m.guest && apps.apps["write"]?.state == "allowed"
+                Plus.Table -> shows("attach") && !m.guest && apps.apps["calc"]?.state == "allowed"
+                Plus.Gif -> features.gifs && shows("gif")
+                Plus.Sticker -> features.stickers && shows("gif")
+                Plus.Voice -> shows("voice")
+                Plus.Emoji -> shows("emoji")
+            }
+        }) {
             plus = false
-            // The chosen file's link goes in where the caret is, as a word of its own.
-            opener.pick { link ->
-                val before = m.input.text.take(m.input.selection.start.coerceIn(0, m.input.text.length))
-                m.insertText((if (before.isEmpty() || before.last().isWhitespace()) "" else " ") + link + " ")
+            when (it) {
+                Plus.Photos -> photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+                Plus.File -> files.launch(arrayOf("*/*"))
+                Plus.Camera -> capture(Shot.Photo)
+                Plus.Video -> capture(Shot.Video)
+                Plus.Briefcase -> opener.pick(::put)
+                Plus.Document, Plus.Table -> scope.launch {
+                    try { makeDoc(it == Plus.Table).let { link -> put(link); opener.link(link) } } catch (e: ApiError) { Toast.makeText(context, e.saying, Toast.LENGTH_LONG).show() }
+                }
+                Plus.Gif -> picking = WriteKind.Gif to ""
+                Plus.Sticker -> picking = WriteKind.Sticker to ""
+                Plus.Voice -> mic()
+                Plus.Emoji -> picking = WriteKind.Emoji to ""
             }
         }
-        if (features.gifs && shows("gif")) SheetItem(Ph.Gif, "GIF") { plus = false; picking = WriteKind.Gif to "" }
-        if (features.stickers && shows("gif")) SheetItem(Ph.Sticker, "Sticker") { plus = false; picking = WriteKind.Sticker to "" }
-        if (shows("emoji")) SheetItem(Ph.Smiley, "Emoji") { plus = false; picking = WriteKind.Emoji to "" }
     }
     if (starting) com.teamofsilicons.beetle.ui.AskSheet(Ph.NotePencil, "Start fresh?", "${m.title} starts over with a clear head. The messages stay here.", "Start fresh", { starting = false; m.fresh() }, { starting = false })
     picking?.let { (start, words) ->
@@ -657,8 +674,11 @@ fun ChatScreen(
             onEmoji = { e, image -> m.insertText(if (image != null) "$e " else e) },
             onGif = { g -> picking = null; m.attachGif(g) },
             onSticker = { s -> picking = null; m.sticker(s) },
+            onStickerAsk = if (features.stickerPacks) { ask -> picking = null; desk = ask } else null,
         )
     }
+    // A new sticker, or a pack's page. One that was made waits in the picker, open at its pack.
+    desk?.let { StickerDesk(it, onMade = { desk = null; picking = WriteKind.Sticker to "" }) { desk = null } }
     reactingTo?.let { id ->
         EmojiSheet(title = "React", onDismiss = { reactingTo = null }, onPick = { e, image ->
             // A pick adds: one that is already theirs stays as it is.
@@ -699,6 +719,7 @@ fun ChatScreen(
                 e.attachments.firstOrNull { it.kind == "file" || it.kind == "image" || it.kind == "video" || (it.kind == "audio" && !it.voice) }?.let { a ->
                     add(MenuItem(Ph.DownloadSimple, "Save ${a.name.ifBlank { "file" }}") { opener.download(a) })
                 }
+                e.attachments.firstOrNull()?.sticker?.pack?.takeIf { features.stickerPacks && it.isNotBlank() }?.let { p -> add(MenuItem(Ph.Sticker, "Sticker pack") { desk = p }) }
                 menuExtra?.invoke(e)?.let(::addAll)
                 own.at("message").forEach { a -> add(MenuItem(glyphOr(a.icon, Ph.Circle), a.label) { act(a, e.id) }) }
                 if (Act.Info in acts) {

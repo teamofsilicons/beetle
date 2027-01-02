@@ -7,79 +7,55 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 
-// Every emoji, as Beetle's web pages have them (web/vendor/emoji/emoji.json): by category, with the
-// names and words they are found by. Nothing here draws: it is the part that can be tried without a phone.
+// Every emoji, as Beetle's web pages have them (web/vendor/emoji/emoji.json): by category, with the names
+// they go by, and what finds them (EmojiFinder). Nothing here draws: it is the part that can be tried without a phone.
 
-data class EmojiItem(val emoji: String, val about: String, val names: List<String>, val category: Int, val tags: List<String>)
+/** [place]: where it stands in the file, which is how [EmojiFinder] calls it. */
+data class EmojiItem(val emoji: String, val about: String, val names: List<String>, val category: Int, val tags: List<String>, val place: Int = -1) {
+    /** The name shown with it for ":q": the one that was typed, or begun (the shortest); else its first. */
+    fun nameFor(q: String): String {
+        val k = EmojiFinder.key(q)
+        return names.firstOrNull { EmojiFinder.key(it) == k } ?: names.filter { EmojiFinder.key(it).startsWith(k) }.minByOrNull { it.length } ?: names.firstOrNull() ?: emoji
+    }
+}
 
-data class EmojiSet(val categories: List<String>, val items: List<EmojiItem>) {
+data class EmojiSet(val categories: List<String>, val items: List<EmojiItem>, val finder: EmojiFinder? = null) {
     /** Each category that has any, with its emoji, in the file's order. */
     val byCategory: List<Pair<String, List<EmojiItem>>> by lazy {
         categories.mapIndexed { i, name -> name to items.filter { it.category == i } }.filter { it.second.isNotEmpty() }
     }
 
-    /** What each emoji is found by, made once: its names, tags and description in small letters. */
-    private val hay: List<String> by lazy { items.map { (it.names + it.tags + it.about).joinToString(" ").lowercase().replace('_', ' ') } }
+    private val byPlace: Map<Int, EmojiItem> by lazy { items.associateBy { it.place } }
 
-    /**
-     * The emoji [q] finds: every word of it somewhere in an emoji's name, description or tags. Those
-     * whose name starts with it come first, then the rest in the file's order.
-     */
-    fun search(q: String, most: Int = 64): List<EmojiItem> {
-        val words = q.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() }
-        if (words.isEmpty()) return emptyList()
-        val whole = words.joinToString("_")
-        return items.filterIndexed { i, _ -> hay[i].let { h -> words.all { w -> h.contains(w) } } }
-            .sortedBy { item -> if (item.names.any { it == whole }) 0 else if (item.names.any { it.startsWith(whole) } || item.about.startsWith(words[0])) 1 else 2 }
-            .take(most)
-    }
+    /** The emoji [q] finds, by name and by what it means, the best first. Those this phone cannot draw are not in [items]. */
+    fun search(q: String, most: Int = 64): List<EmojiItem> = finder?.find(q, Int.MAX_VALUE).orEmpty().asSequence().mapNotNull { byPlace[it] }.take(most).toList()
 
     /** The emoji of a name, as ":smile:" means it. */
     fun named(name: String): String? = byName[name.lowercase()]
     private val byName: Map<String, String> by lazy { buildMap { items.forEach { e -> e.names.forEach { putIfAbsent(it.lowercase(), e.emoji) } } } }
 
-    /** Each emoji's names and tags as [fits] compares them. */
-    private val plain: List<Pair<List<String>, List<String>>> by lazy { items.map { e -> e.names.map(::spaced) to e.tags.map(::spaced) } }
-
     /**
-     * What ":smi" offers, the best first, each with the name it was found by: the whole name, a name that
-     * starts with it (the shortest first), a tag that is it, a tag that starts with it, then the rest.
+     * What ":smi" offers, the best first, each with the name it goes by there. Words after a space belong to it only
+     * while they may be a name or a phrase (":ship it"); past that it is a sentence, and nothing is offered.
      */
-    fun fits(q: String, most: Int = 8): List<Pair<EmojiItem, String>> {
-        val w = spaced(q).trim()
-        if (w.isEmpty()) return emptyList()
-        class Fit(val item: EmojiItem, val name: String, val rank: Int, val length: Int)
-        return items.mapIndexedNotNull { i, e ->
-            if (e.names.isEmpty()) return@mapIndexedNotNull null
-            val (names, tags) = plain[i]
-            val whole = names.indexOf(w)
-            val start = names.indices.filter { names[it].startsWith(w) }.minByOrNull { names[it].length }
-            when {
-                whole >= 0 -> Fit(e, e.names[whole], 0, 0)
-                start != null -> Fit(e, e.names[start], 1, names[start].length)
-                w in tags -> Fit(e, e.names[0], 2, 0)
-                tags.any { it.startsWith(w) } -> Fit(e, e.names[0], 3, 0)
-                names.any { it.contains(w) } || " ${e.about.lowercase()}".contains(" $w") -> Fit(e, e.names[0], 4, 0)
-                else -> null
-            }
-        }.sortedWith(compareBy({ it.rank }, { it.length })).take(most).map { it.item to it.name }
-    }
+    fun fits(q: String, most: Int = 40): List<Pair<EmojiItem, String>> =
+        if (' ' in q && finder?.begins(q) != true) emptyList() else search(q, most).map { it to it.nameFor(q) }
 
     companion object {
         /** "smiley_cat" and "smiley-cat" as "smiley cat". */
         fun spaced(s: String): String = s.lowercase().replace('_', ' ').replace('-', ' ')
 
         /** From the file: `{ categories: [name], items: [[emoji, about, [names], category, [tags]?]] }`. Rows it cannot read are left out. */
-        fun parse(json: JsonElement): EmojiSet {
+        fun parse(json: JsonElement, finder: EmojiFinder? = null): EmojiSet {
             val o = json as? JsonObject ?: return EmojiSet(emptyList(), emptyList())
             val categories = (o["categories"] as? JsonArray).orEmpty().map { (it as? JsonPrimitive)?.contentOrNull.orEmpty() }
             fun words(e: JsonElement?) = (e as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
-            val items = (o["items"] as? JsonArray).orEmpty().mapNotNull { row ->
-                val r = row as? JsonArray ?: return@mapNotNull null
-                val emoji = (r.getOrNull(0) as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-                EmojiItem(emoji, (r.getOrNull(1) as? JsonPrimitive)?.contentOrNull.orEmpty(), words(r.getOrNull(2)), (r.getOrNull(3) as? JsonPrimitive)?.intOrNull ?: 0, words(r.getOrNull(4)))
+            val items = (o["items"] as? JsonArray).orEmpty().mapIndexedNotNull { place, row ->
+                val r = row as? JsonArray ?: return@mapIndexedNotNull null
+                val emoji = (r.getOrNull(0) as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() } ?: return@mapIndexedNotNull null
+                EmojiItem(emoji, (r.getOrNull(1) as? JsonPrimitive)?.contentOrNull.orEmpty(), words(r.getOrNull(2)), (r.getOrNull(3) as? JsonPrimitive)?.intOrNull ?: 0, words(r.getOrNull(4)), place)
             }
-            return EmojiSet(categories, items)
+            return EmojiSet(categories, items, finder)
         }
     }
 }

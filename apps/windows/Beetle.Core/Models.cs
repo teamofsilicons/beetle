@@ -149,13 +149,20 @@ public sealed record Gif(string ProviderId, string Url, string? PreviewUrl, stri
 
 public sealed record Sticker(string Id, string Url, string Emoji)
 {
-    public Sticker(J j) : this(j.S("id"), j.S("url"), j.S("emoji")) { }
-    public J Json => J.Obj(("id", Id), ("url", Url), ("emoji", Emoji));
+    /// <summary>The pack it came from, when somebody sent it.</summary>
+    public string? Pack { get; init; }
+    public Sticker(J j) : this(j.S("id"), j.S("url"), j.S("emoji")) => Pack = j.So("pack").OrNull();
+    public J Json => J.Obj(("id", Id), ("url", Url), ("emoji", Emoji), ("pack", Pack));
 }
 
 public sealed record StickerPack(string Id, string Name, List<Sticker> Stickers)
 {
-    public StickerPack(J j) : this(j.S("id"), j.S("name"), j.List("stickers", x => new Sticker(x))) { }
+    /// <summary>Who made it ("": Silicon DM) and what they say of it; whether that is this carbon, and whether it is among their stickers.</summary>
+    public string By { get; init; } = "";
+    public string About { get; init; } = "";
+    public bool Mine { get; init; }
+    public bool Added { get; init; }
+    public StickerPack(J j) : this(j.S("id"), j.S("name"), j.List("stickers", x => new Sticker(x))) => (By, About, Mine, Added) = (j.S("by"), j.S("about"), j.B("mine"), j.B("added"));
 }
 
 public sealed record Attachment
@@ -362,8 +369,10 @@ public sealed record Features(bool Dm, bool Gifs, bool Transcripts, bool People,
     public bool RemoveFromCall { get; init; }
     public bool JoinCall { get; init; }
     public bool ShareScreen { get; init; }
+    /// <summary>Sticker packs of one's own can be made.</summary>
+    public bool StickerPacks { get; init; }
     public Features(J j) : this(j.B("dm"), j.B("gifs"), j.B("transcripts"), j.B("people"), j.B("pins"), j.B("shared"), j.B("search"), j.Lo("maxBytes") ?? 25 * 1024 * 1024, j.B("contacts"), j.B("stickers"), j["briefcase"].Flag != false)
-        => (AddToCall, RemoveFromCall, JoinCall, ShareScreen) = (j.B("addToCall"), j.B("removeFromCall"), j.B("joinCall"), j.B("shareScreen"));
+        => (AddToCall, RemoveFromCall, JoinCall, ShareScreen, StickerPacks) = (j.B("addToCall"), j.B("removeFromCall"), j.B("joinCall"), j.B("shareScreen"), j.B("stickerPacks"));
 }
 
 // ---------- the Home ----------

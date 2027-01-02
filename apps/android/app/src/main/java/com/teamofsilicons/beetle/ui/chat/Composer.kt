@@ -236,20 +236,19 @@ fun Composer(
                 }
             }
         }
-        // What "@", "/" or ":" offers, right above the box.
-        AnimatedVisibility(visible = m.suggestions.isNotEmpty()) {
+        // What ":" finds lies over the messages, what "@" or "/" offers pushes them up.
+        EmojiStrip(m.suggestions.takeIf { it.firstOrNull()?.kind == "emoji" }.orEmpty(), if (keys) m.chosen else -1, m::pick)
+        AnimatedVisibility(visible = m.suggestions.isNotEmpty() && m.suggestions[0].kind != "emoji") {
             Column(
                 Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp).clip(Shapes.overlay).background(Ui.background).border(1.dp, Ui.border, Shapes.overlay).padding(vertical = 4.dp),
             ) {
-                Text(when (m.suggestions.firstOrNull()?.kind) { "command" -> "Commands"; "emoji" -> "Emoji"; else -> "People" }, style = Type.tiny, modifier = Modifier.padding(start = 12.dp, top = 4.dp, bottom = 2.dp))
+                Text(when (m.suggestions.firstOrNull()?.kind) { "command" -> "Commands"; else -> "People" }, style = Type.tiny, modifier = Modifier.padding(start = 12.dp, top = 4.dp, bottom = 2.dp))
                 // All of them, scrolling when the keyboard leaves little room.
                 Column(Modifier.heightIn(max = 296.dp).verticalScroll(rememberScrollState())) { m.suggestions.forEachIndexed { i, s ->
                     // With a real keyboard, the row Return takes is marked.
                     Row(Modifier.fillMaxWidth().background(if (keys && i == m.chosen) Ui.muted else Color.Transparent).clickable { m.pick(s) }.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         when {
                             s.who != null -> Avatar(s.who, size = 26.dp)
-                            s.image != null -> AsyncImage(model = s.image, contentDescription = null, modifier = Modifier.size(26.dp))
-                            s.emoji != null -> Box(Modifier.size(26.dp), contentAlignment = Alignment.Center) { Text(s.emoji, style = Type.field.copy(fontSize = 20.sp, lineHeight = 26.sp), maxLines = 1) }
                             else -> Box(Modifier.size(26.dp).clip(Shapes.control).background(Ui.muted), contentAlignment = Alignment.Center) { PhIcon(s.icon ?: Ph.Command, size = 15.dp, tint = Ui.secondary) }
                         }
                         Spacer(Modifier.width(10.dp))

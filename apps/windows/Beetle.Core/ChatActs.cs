@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 namespace Beetle.Core;
 
 /// <summary>What a message's menu offers, in its order.</summary>
-public enum Act { Reply, Copy, Forward, Edit, Pin, Unpin, Select, Save, Reactions, Info, Inspect, Edits, Delete }
+public enum Act { Reply, Copy, Forward, Edit, Pin, Unpin, Select, Save, Reactions, Info, Inspect, Edits, Delete, Pack }
 
 /// <summary>An emoji given to a message, or (<paramref name="Remove"/>) taken back. <paramref name="Image"/>: a custom emoji's picture.</summary>
 public sealed record React(string Emoji, string? Image = null, bool Remove = false)
@@ -34,6 +34,7 @@ public static class Acts
         o.Add(Act.Select);
         if (Saved(e) is not null) o.Add(Act.Save);
         if (e.Reactions.Count > 0) o.Add(Act.Reactions);
+        if (StickerPacks.From(e.Attachments.FirstOrDefault(), f) is not null) o.Add(Act.Pack);
         o.Add(Act.Info);
         if (held && e.Edited) o.Add(Act.Edits);
         o.Add(Act.Inspect);

@@ -160,11 +160,11 @@ public class ComposerTests
         for (var i = 0; i < 100 && chat.Suggestions[0].Image is null; i++) await Task.Delay(30);
         Assert.Equal(":smiling_ana:", chat.Suggestions[0].Id);
         a.Window.UpdateLayout();
-        Assert.True(a.Of<Border>("suggestions").IsVisible);
+        Assert.True(a.Of<EmojiStrip>("emoji-strip").IsVisible);
         await a.Type("e:");
         Assert.Equal("Hi 😄", box.Text);
         Assert.Equal(box.Text.Length, box.CaretIndex);
-        Assert.False(a.Of<Border>("suggestions").IsVisible);
+        Assert.False(a.Of<EmojiStrip>("emoji-strip").IsVisible);
         Assert.True(box.Undo());
         Assert.Equal("Hi :smile:", box.Text);
         Assert.Equal("Hi :smile:", chat.Input);
@@ -187,6 +187,19 @@ public class ComposerTests
         await a.Type(":tad");
         a.Press(Key.Tab);
         Assert.Equal("🎉 ", box.Text);
+        // They stand in a row above the box, which stays where it is; the arrows to the sides go along it.
+        a.Write("");
+        var before = a.At(box);
+        await a.Type(":party");
+        Assert.Equal(before, a.At(box));
+        var (strip, second) = (a.At(a.Of<EmojiStrip>("emoji-strip")), chat.Suggestions[1].Id);
+        Assert.True(strip.Bottom <= before.Top && strip.Height < 80);
+        a.Press(Key.Right);
+        a.Press(Key.Right);
+        a.Press(Key.Left);
+        a.Press(Key.Enter);
+        Assert.Equal(second + " ", box.Text);
+        a.Write("");
         // Nothing is listed while something is selected.
         await a.Type(":smil");
         Assert.NotEmpty(chat.Suggestions);

@@ -247,7 +247,32 @@ export function createDm({ me, start = Date.now() } = {}) {
       for (const c of convs.values()) for (const id of c.people) if (id !== ME.id) known.add(id);
       return { items: [...known].map((id) => ({ ...profile(who(id)), display_name: contactOf(id)?.name || who(id).display_name })).filter((p) => `${p.display_name} ${p.id}`.toLowerCase().includes(words)).slice(0, Number(q.get('limit')) || 50) };
     }
-    if (path === '/stickers') return { items: packs };
+    // A pack is { id, name, stickers }, `owner` whose it is (DM's own without) and `away` when it is not among the carbon's.
+    const packed = (p) => ({ description: '', published: false, ...p, owner: p.owner ? ref(p.owner) : undefined, installed: !p.away, editable: p.owner === ME.id, away: undefined });
+    const pack = (id, own) => { const p = need(packs.find((x) => x.id === id), 'sticker pack'); if (own && p.owner !== ME.id) throw new Refused(403, 'forbidden', 'Only its owner changes a pack.'); return p; };
+    const drawn = (s) => { if (!/^https:\/\//.test(s?.image_url || '')) throw new Refused(400, 'validation_error', 'A sticker needs a picture on an https link.'); return { id: uuidOf(`${packs.length}${s.image_url}${Math.random()}`), image_url: s.image_url, ...(s.emoji ? { emoji: s.emoji } : {}) }; };
+    if (path === '/stickers') return { items: packs.filter((p) => !p.away).map(packed) };
+    if ((a = m(/^\/stickers\/([^/]+)$/))) { const p = pack(a[0]); p.away = method === 'DELETE'; return method === 'DELETE' ? { ok: true } : packed(p); }
+    if (path === '/sticker-packs' && method === 'POST') {
+      if (!headers['idempotency-key']) throw new Refused(400, 'idempotency_key_required', 'Send an Idempotency-Key.');
+      if (!d.name || !d.stickers?.length) throw new Refused(400, 'validation_error', 'A pack needs a name and a sticker.');
+      const made = { id: uuidOf(`pack${packs.length}${d.name}`), name: d.name, owner: ME.id, stickers: d.stickers.map(drawn) };
+      packs.unshift(made);
+      return packed(made);
+    }
+    if ((a = m(/^\/sticker-packs\/([^/]+)$/))) {
+      if (method === 'GET') return packed(pack(a[0]));
+      const p = pack(a[0], true);
+      if (method === 'DELETE') { packs.splice(packs.indexOf(p), 1); return { ok: true }; }
+      return packed(Object.assign(p, { name: d.name ?? p.name }));
+    }
+    if ((a = m(/^\/sticker-packs\/([^/]+)\/stickers(?:\/([^/]+))?$/))) {
+      const p = pack(a[0], true);
+      if (method === 'POST') { p.stickers.push(drawn(d)); return packed(p); }
+      if (p.stickers.length < 2) throw new Refused(409, 'last_sticker', 'A pack keeps one sticker at least. Delete the pack instead.');
+      p.stickers = p.stickers.filter((s) => s.id !== a[1]);
+      return packed(p);
+    }
     if (path === '/emojis') return { items: [] };
     if (path === '/gifs/trending' || path === '/gifs/search') return { items: [] };
     if (path === '/search') {

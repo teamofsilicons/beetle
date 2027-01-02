@@ -282,6 +282,7 @@ public sealed class ChatView : Grid, IThread
             case Act.Info: Here.Shell.Sheet("Info", Facts(Acts.InfoRows(e, FromOf(e)))); break;
             case Act.Reactions: Here.Shell.Sheet("Reactions", Card([.. e.Reactions.SelectMany(r => (r.Who.Count > 0 ? r.Who : [.. r.Names.Select(n => new Who("", n))]).Select(w => (UIElement)ListRow(w.Label, null, null, new Avatar(w, 30), Emoji.Show(r.Emoji, 20, r.Image))))])); break;
             case Act.Edits: Here.Shell.SheetFrom("Earlier versions", async () => { var r = await Chat.Edits(e); return Col(10, [.. r["versions"].Items.Reverse().Select((x, i) => (UIElement)Col(3, Tiny((i == 0 ? "Now" : When.Exact(x.So("at")) ?? "Earlier")), Round(Rich.Make(x.S("text"), new RichHow(Skin.Ink, e.Marked)), Skin.Muted, 12, new(11, 8, 11, 8))))]); }); break;
+            case Act.Pack: if (StickerPacks.From(e.Attachments.FirstOrDefault(), Here.Repo.Features) is { } pack) StickerSheet.Pack(pack); break;
             case Act.Inspect: Here.Shell.SheetFrom("Inspect", async () =>
             {
                 J? got = null;

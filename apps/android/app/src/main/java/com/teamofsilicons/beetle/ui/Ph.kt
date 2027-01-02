@@ -105,6 +105,7 @@ object Ph {
     const val MediumLogo = "\ue322"
     const val Microphone = "\ue326"
     const val MicrophoneSlash = "\ue328"
+    const val Minus = "\ue32a"
     const val MusicNotes = "\ue340"
     const val NotePencil = "\ue34c"
     const val NotionLogo = "\ue9a0"
@@ -178,13 +179,23 @@ object Ph {
 }
 
 object PhFill {
-    const val ArrowCircleUp = "\ue030"
     const val BellRinging = "\ue5e8"
+    const val Briefcase = "\ue0ee"
+    const val Camera = "\ue10e"
     const val CheckSquare = "\ue186"
+    const val File = "\ue230"
+    const val FileText = "\ue23a"
+    const val Gif = "\ue274"
+    const val Image = "\ue2ca"
+    const val Microphone = "\ue326"
     const val PaperPlaneRight = "\ue396"
     const val Pause = "\ue39e"
     const val Phone = "\ue3b8"
     const val PhoneDisconnect = "\ue3bc"
     const val Play = "\ue3d0"
+    const val Smiley = "\ue436"
+    const val Sticker = "\ue5ac"
+    const val Table = "\ue476"
     const val UsersThree = "\ue68e"
+    const val VideoCamera = "\ue4da"
 }

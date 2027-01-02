@@ -42,6 +42,8 @@ import com.teamofsilicons.beetle.net.ApiError
 import com.teamofsilicons.beetle.ui.Button
 import com.teamofsilicons.beetle.ui.Dots
 import com.teamofsilicons.beetle.ui.Look
+import com.teamofsilicons.beetle.ui.Ph
+import com.teamofsilicons.beetle.ui.PhIcon
 import com.teamofsilicons.beetle.ui.Shapes
 import com.teamofsilicons.beetle.ui.Type
 import com.teamofsilicons.beetle.ui.Ui
@@ -50,7 +52,9 @@ import kotlinx.serialization.json.jsonObject
 
 /** One of the carbon's sticker packs (`GET /api/stickers`): Silicon DM's, the same in every client. */
 @Serializable
-data class StickerPack(val id: String = "", val name: String = "", val stickers: List<PackSticker> = emptyList())
+data class StickerPack(val id: String = "", val name: String = "", val stickers: List<PackSticker> = emptyList(),
+    /** Who made it ("": Silicon DM) and what they say of it; whether that is this carbon, and whether it is among their stickers. */
+    val by: String = "", val about: String = "", val mine: Boolean = false, val added: Boolean = false)
 
 @Serializable
 data class PackSticker(val id: String = "", val url: String = "", val emoji: String = "")
@@ -58,10 +62,14 @@ data class PackSticker(val id: String = "", val url: String = "", val emoji: Str
 /** The packs as last read, and the one last looked at: the sheet opens on them. */
 private var kept: List<StickerPack> = emptyList()
 private var lastPack: String? = null
+internal fun opened(p: StickerPack) { lastPack = p.id }
 
-/** The carbon's stickers, one pack at a time. A press sends the sticker: it goes by itself, and what is written stays. */
+/**
+ * The carbon's stickers, one pack at a time. A press sends the sticker: it goes by itself, and what is written stays.
+ * [onAsk], where packs can be made: a new sticker (""), or the page of the pack with this id.
+ */
 @Composable
-internal fun ColumnScope.StickerPane(onPick: (PackSticker) -> Unit) {
+internal fun ColumnScope.StickerPane(onPick: (PackSticker) -> Unit, onAsk: ((String) -> Unit)? = null) {
     var packs by remember { mutableStateOf(kept) }
     var loading by remember { mutableStateOf(kept.isEmpty()) }
     var problem by remember { mutableStateOf<String?>(null) }
@@ -84,6 +92,7 @@ internal fun ColumnScope.StickerPane(onPick: (PackSticker) -> Unit) {
             else {
                 Text(problem ?: "No stickers yet.", style = Type.small)
                 if (problem != null) Button("Try again", { loading = true; again++ }, look = Look.Secondary)
+                else if (onAsk != null) Button("New sticker", { onAsk("") }, look = Look.Secondary, icon = Ph.Plus)
             }
         }
         return
@@ -105,8 +114,18 @@ internal fun ColumnScope.StickerPane(onPick: (PackSticker) -> Unit) {
                 contentAlignment = Alignment.Center,
             ) { StickerArt(s.url, s.emoji, Modifier.fillMaxWidth().aspectRatio(1f)) }
         }
+        if (onAsk != null) {
+            item { More(Ph.Plus, "New") { onAsk("") } }
+            item { if (pack.mine) More(Ph.PencilSimple, "Edit pack") { onAsk(pack.id) } else More(Ph.Info, "This pack") { onAsk(pack.id) } }
+        }
     }
 }
+
+@Composable
+private fun More(icon: String, label: String, onClick: () -> Unit) = Column(
+    Modifier.fillMaxWidth().aspectRatio(1f).clip(Shapes.container).clickable(role = Role.Button, onClick = onClick),
+    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+) { PhIcon(icon, size = 21.dp, tint = Ui.secondary); Text(label, style = Type.tiny, maxLines = 1) }
 
 /** A sticker's picture, or what it stands for when its art can't be had. */
 @Composable

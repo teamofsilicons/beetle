@@ -113,6 +113,40 @@ final class ChatTests: XCTestCase {
         XCTAssertEqual(ChatActs.acts(for: local, dm: true), [.reply, .copy, .select, .info, .inspect])
     }
 
+    func testAStickerBringsItsPack() {
+        var e = entry(["code": "m1"])
+        e.attachments = [Sticker(JSON.of(["id": "crab", "emoji": "🦀", "url": "https://dm.test/crab.webp", "pack": "sea"])).attachment]
+        XCTAssertTrue(ChatActs.acts(for: e, dm: true, packs: true).contains(.pack))
+        XCTAssertEqual(ChatActs.items(for: e, acts: [.reply, .select, .pack, .info]).map(\.title), ["Reply", "Select", "Sticker pack", "Info"])
+        // A Beetle that has no packs of one's own yet, and a sticker whose pack it doesn't say.
+        XCTAssertFalse(ChatActs.acts(for: e, dm: true).contains(.pack))
+        e.attachments[0].sticker?.pack = ""
+        XCTAssertFalse(ChatActs.acts(for: e, dm: true, packs: true).contains(.pack))
+    }
+
+    /// The same as the web's editor: a photo fills the square, a cut-out is shown whole, and neither can be lost.
+    func testAPictureInASticker() {
+        var f = StickerFrame(CGSize(width: 800, height: 400), whole: false)
+        XCTAssertEqual(f.zoom, 2)
+        XCTAssertEqual(f.rect, CGRect(x: -200, y: 0, width: 800, height: 400))
+        f.move(to: CGPoint(x: 5000, y: -5000))
+        XCTAssertEqual(f.rect.minX, 360)
+        XCTAssertEqual(f.rect.maxY, 40)
+        f.zoom(to: 9)
+        XCTAssertEqual(f.zoom, StickerFrame.most)
+        XCTAssertEqual(StickerFrame(CGSize(width: 300, height: 600), whole: true).rect, CGRect(x: 100, y: 0, width: 200, height: 400))
+    }
+
+    func testAStickerIsAPngOfItsSquare() throws {
+        let g = try XCTUnwrap(CGContext(data: nil, width: 20, height: 10, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        g.setFillColor(CGColor(red: 1, green: 0, blue: 0, alpha: 1)); g.fill([CGRect(x: 0, y: 0, width: 20, height: 10)])
+        let red = try XCTUnwrap(g.makeImage())
+        let png = try XCTUnwrap(StickerCut.png(red, StickerFrame(CGSize(width: 20, height: 10), whole: true)))
+        let back = try XCTUnwrap(StickerCut.open(png))
+        XCTAssertEqual([back.width, back.height], [400, 400])
+        XCTAssertNil(StickerCut.open(Data("no picture".utf8)))
+    }
+
     func testASiliconsWordsAreCopiedAsTheyRead() {
         let e = entry(["role": "silicon", "text": "**Done.** See `log.txt`"])
         XCTAssertEqual(ChatActs.copyable(e), "Done. See log.txt")
@@ -473,19 +507,12 @@ final class ChatTests: XCTestCase {
         XCTAssertNil(ChatEmojiText.only(":party_cat:", emojis: []))
     }
 
-    func testEveryEmojiIsFoundByItsWords() {
+    func testEveryEmojiIsReadByKind() {
         let file = #"{"dim":1,"categories":["Smileys","Food","Empty"],"items":[["😀","grinning face",["grinning"],0,["smile","happy"]],["🎉","party popper",["tada"],0,["party","celebration"]],["🥳","partying face",["partying_face"],0,["party"]],["🍕","pizza",["pizza"],1],["",""],["x"]]}"#
         let set = EmojiSet(JSON.parse(file)!)!
         XCTAssertEqual(set.items.map(\.emoji), ["😀", "🎉", "🥳", "🍕"])
         XCTAssertEqual(set.byCategory.map(\.name), ["Smileys", "Food"])
         XCTAssertEqual(set.byCategory[0].items.count, 3)
-        // Those whose name starts with it come first.
-        XCTAssertEqual(set.search("party").map(\.emoji), ["🥳", "🎉"])
-        XCTAssertEqual(set.search("Party  FACE").map(\.emoji), ["🥳"])
-        XCTAssertEqual(set.search("piz").map(\.emoji), ["🍕"])
-        XCTAssertTrue(set.search("   ").isEmpty)
-        XCTAssertTrue(set.search("zzz").isEmpty)
-        XCTAssertEqual(set.search("a", most: 2).count, 2)
         XCTAssertEqual(set.items[2].spoken, "partying face")
         XCTAssertNil(EmojiSet(JSON.parse("{}")!))
     }

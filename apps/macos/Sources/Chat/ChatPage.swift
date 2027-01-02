@@ -99,7 +99,7 @@ final class ChatPage {
             let all = m.entries.flatMap(\.attachments).filter { ["image", "video", "gif", "file"].contains($0.kind) }
             Glance.shared.show(a, among: all)
         }
-        on.open = look
+        on.open = { [weak self] a in if let pack = StickerAsk.of(a) { self?.sheet = .sticker(pack) } else { look(a) } }
         on.look = look
         on.react = { [m] e, r in m.react(e, r) }
         on.goTo = { [m] id in m.goal = ChatGoal(id: id) }
@@ -196,6 +196,7 @@ final class ChatPage {
         case .reactions: sheet = .reactions(e.id)
         case .react: sheet = .react(e)
         case .edits: sheet = .edits(e)
+        case .pack: if let pack = StickerAsk.of(e.attachments.first) { sheet = .sticker(pack) }
         }
     }
 
@@ -607,7 +608,7 @@ private struct ChatMessages: View, Equatable {
                 let names = e.text.contains("@") ? names : ChatNames.none
                 out.append((id, .msg(ChatMessageRow(
                     e: e, first: first, last: last, group: about.group, silicon: silicon, names: names, receipt: receipt,
-                    selecting: !page.sel.isEmpty, picked: page.sel.contains(e.id), acts: ChatActs.acts(for: e, dm: f.dm, pins: f.pins), wide: wide, on: page.on, marked: page.flash == e.id
+                    selecting: !page.sel.isEmpty, picked: page.sel.contains(e.id), acts: ChatActs.acts(for: e, dm: f.dm, pins: f.pins, packs: f.stickerPacks), wide: wide, on: page.on, marked: page.flash == e.id
                 ))))
             case .work(let e): if !quiet || e.errorText != nil { out.append((item.id, .work(e))) }
             case .pending(let o): out.append((item.id, .pending(o, most, names.stamp)))

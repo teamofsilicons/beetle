@@ -162,7 +162,7 @@ public sealed class Bubble : Grid
     {
         Act.Reply => ("Reply", "arrow-bend-up-left"), Act.Copy => ("Copy", "copy"), Act.Forward => ("Forward", "arrow-bend-up-right"), Act.Edit => ("Edit", "pencil-simple"), Act.Pin => ("Pin", "push-pin"), Act.Unpin => ("Unpin", "push-pin-slash"),
         Act.Select => ("Select", "check-circle"), Act.Save => ("Save file", "download-simple"), Act.Reactions => ("Reactions", "smiley"), Act.Info => ("Info", "info"), Act.Edits => ("Earlier versions", "clock-counter-clockwise"),
-        Act.Inspect => ("Inspect", "code"), _ => ("Delete", "trash"),
+        Act.Inspect => ("Inspect", "code"), Act.Pack => ("Sticker pack", "sticker"), _ => ("Delete", "trash"),
     };
 
     /// <summary>The words of a message in its bubble.</summary>
