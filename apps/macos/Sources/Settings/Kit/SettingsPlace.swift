@@ -3,10 +3,10 @@ import Observation
 
 /// The parts of Settings, in the order and words every Beetle has them (web/hub-sections.js).
 enum MacSection: String, CaseIterable, Identifiable, Hashable {
-    case general, notifications, calls, storage, home, silicons, widgets, computer, account, privacy, devices, updates, help, org
+    case general, notifications, calls, storage, org, home, silicons, widgets, computer, account, privacy, devices, updates, help
     var id: String { rawValue }
 
-    enum Group: String, CaseIterable { case first = "", silicons = "Silicons", mac = "This Mac", account = "Account", org = "Organization" }
+    enum Group: String, CaseIterable { case first = "", org = "Organization", silicons = "Silicons", mac = "This Mac", account = "Account" }
 
     var group: Group {
         switch self {

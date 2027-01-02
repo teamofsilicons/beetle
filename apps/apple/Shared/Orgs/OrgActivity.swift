@@ -43,6 +43,9 @@ struct DayChart: View {
         }.reversed()
     }
 
+    /// Who steps through the days stays on theirs when the page is updated.
+    static func stays(_ lit: Int?, _ old: [Col], _ now: [Col]) -> Int? { lit.flatMap { i in old.indices.contains(i) ? now.firstIndex { $0.from == old[i].from } : nil } }
+
     private func short(_ d: String) -> String { ActWords.date(d)?.formatted(.dateTime.day().month(.abbreviated)) ?? d }
     private func named(_ c: Col) -> String { week ? "\(short(c.from)) to \(short(c.to))" : OrgWhen.long(ActWords.date(c.from)) }
     private func light(_ x: CGFloat, _ wide: CGFloat) { guard !cols.isEmpty, wide > 0 else { return }; let i = max(0, min(cols.count - 1, Int(x / wide * CGFloat(cols.count)))); if lit != i { lit = i } }
@@ -86,7 +89,7 @@ struct DayChart: View {
             HStack { Text(verbatim: cols.first.map { short($0.from) } ?? "").type(Txt.tiny); Spacer(); if cols.count > 4 { Text(verbatim: short(cols[(cols.count - 1) / 2].from)).type(Txt.tiny); Spacer() }; Text(verbatim: cols.last.map { short($0.from) } ?? "").type(Txt.tiny) }.accessibilityHidden(true)
         }
         .padding(14)
-        .onChange(of: cols) { lit = nil }
+        .onChange(of: cols) { old, now in lit = Self.stays(lit, old, now) }
     }
 }
 

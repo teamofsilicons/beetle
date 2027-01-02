@@ -40,6 +40,15 @@ enum DoList {
         case "up": press(126, "\u{f700}")
         case "enter": press(36, "\r")
         case "type": (Windows.mainWindow?.firstResponder as? NSTextView)?.insertText(with, replacementRange: NSRange(location: NSNotFound, length: 0))
+        case "full": Windows.mainWindow?.toggleFullScreen(nil)
+        // `combo k`, `combo shift f`: that key with Command, through the menu as a real press goes.
+        case "combo":
+            let p = with.split(separator: " ").map(String.init), shift = p.count > 1, c = p.last ?? ""
+            if let w = Windows.mainWindow, let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: shift ? [.command, .shift] : .command, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, characters: c, charactersIgnoringModifiers: c, isARepeat: false, keyCode: c == "k" ? 40 : 3) {
+                print("do: combo \(with) \(NSApp.mainMenu?.performKeyEquivalent(with: e) == true ? "taken" : "nobody took it")"); fflush(stdout)
+            }
+        // The list's edge: `edge over`, `edge drag 80`, `edge up`, sent to what the window finds under that point.
+        case "edge": edge(with)
         case "close": Windows.mainWindow?.performClose(nil)
         case "main": Windows.main()
         case "beside": withAnimation(Slide.animation) { Beetle.nav.beside = ["about": Beside.info, "files": .files, "search": .search][with] }
@@ -54,6 +63,19 @@ enum DoList {
             print("do: keys \(at.map { "\(type(of: $0))" } ?? "-") \(row?.key ?? "") · open \(Beetle.nav.page?.chatKey ?? "nothing") · beside \(Beetle.nav.beside != nil) · draft \(Beetle.repo.items.compactMap { i in Beetle.repo.draftPreview(for: i).map { "\(i.key)=\($0)" } }) · unread \(Beetle.repo.items.map(\.unread).reduce(0, +))"); fflush(stdout)
         case "quit": exit(0)
         default: print("do: \(what)?")
+        }
+    }
+
+    private static func edge(_ with: String) {
+        guard let w = Windows.mainWindow, let v = w.contentView else { return }
+        let p = with.split(separator: " ").map(String.init), at = CGPoint(x: ListWidth.shared.now - 1, y: v.bounds.height / 2)
+        guard let hit = v.hitTest(v.superview?.convert(at, from: nil) ?? at) else { return }
+        func e(_ t: NSEvent.EventType, _ x: CGFloat) -> NSEvent? { NSEvent.mouseEvent(with: t, location: CGPoint(x: x, y: at.y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) }
+        print("do: edge \(type(of: hit)) at \(ListWidth.shared.now)"); fflush(stdout)
+        switch p.first {
+        case "over": if let e = e(.mouseMoved, at.x) { hit.mouseEntered(with: e) }
+        case "drag": if let a = e(.leftMouseDown, at.x), let b = e(.leftMouseDragged, at.x + CGFloat(Double(p.last ?? "") ?? 0)) { hit.mouseDown(with: a); hit.mouseDragged(with: b) }
+        default: if let e = e(.leftMouseUp, at.x) { hit.mouseUp(with: e) }
         }
     }
 

@@ -279,8 +279,7 @@ struct Avatar: View {
     }
 }
 
-/// An organization's picture: square where a person's is round, so the two are told apart before anything is read. Without a
-/// picture it is the first letter of its name on a colour of its own.
+/// An organization's picture, in the shape of a face. Without a picture it is the first letter of its name on a colour of its own.
 struct OrgMark: View {
     var id: String
     var name: String
@@ -291,7 +290,8 @@ struct OrgMark: View {
     init(_ space: Space, size: CGFloat = 40) { id = space.orgId ?? space.name; name = space.name; logo = space.logo; self.size = size }
     init(id: String, name: String, logo: String?, size: CGFloat = 40) { self.id = id; self.name = name; self.logo = logo; self.size = size }
 
-    private var shape: Squircle { Squircle(size * 0.28) }
+    /// The same squircle as a face: one with a bend on only a part of the side looks like a plain square when it is small.
+    private var shape: Squircle { Shapes.avatar }
     var body: some View {
         ZStack {
             if let logo, !failed { RemoteImage(logo, pixels: size * Fit.dense, onFail: { failed = true }) { letter } } else { letter }
@@ -325,7 +325,7 @@ struct AccountFace: View {
             .overlay(alignment: .bottomTrailing) {
                 if space.organization {
                     let mark = (size * 0.5).rounded()
-                    OrgMark(space, size: mark).padding(1.5).background(ground, in: Squircle(mark * 0.28 + 1.5)).offset(x: mark * 0.3, y: mark * 0.24)
+                    OrgMark(space, size: mark).padding(1.5).background(ground, in: Shapes.avatar).offset(x: mark * 0.3, y: mark * 0.24)
                 }
             }
     }

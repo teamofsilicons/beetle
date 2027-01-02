@@ -60,6 +60,10 @@ final class OrgTests: XCTestCase {
         XCTAssertEqual(weeks.last?.sent, 7); XCTAssertEqual(weeks.last?.to, "d89"); XCTAssertEqual(weeks.first?.sent, 6)
         XCTAssertEqual(weeks.reduce(0) { $0 + $1.sent }, 90)
         XCTAssertEqual(DayChart.cols([]).count, 0)
+        // Who steps through the days stays on theirs when a day is added, and when its number changes.
+        let a = DayChart.cols(days(30)), b = Array(a.dropFirst())
+        XCTAssertEqual(DayChart.stays(5, a, b), 4); XCTAssertEqual(DayChart.stays(5, a, a), 5)
+        XCTAssertNil(DayChart.stays(0, a, b)); XCTAssertNil(DayChart.stays(nil, a, b))
     }
 
     @MainActor func testMinutes() {

@@ -107,7 +107,7 @@ struct ChatsScreen: View {
         // In an organization its name stands there: whose chats these are.
         .navigationTitle(repo.me?.org?.name ?? "Chats")
         .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $filter, isPresented: Binding(get: { nav.finding }, set: { nav.finding = $0 }), placement: .navigationBarDrawer(displayMode: .always), prompt: repo.features.search ? "Search chats and messages" : "Search")
+        .searchable(text: $filter, isPresented: Binding(get: { nav.finding }, set: { nav.finding = $0 }), placement: .navigationBarDrawer(displayMode: .always), prompt: "Search")
         .autocorrectionDisabled()
         .task(id: filter) { await find.look(filter) }
         .refreshable {

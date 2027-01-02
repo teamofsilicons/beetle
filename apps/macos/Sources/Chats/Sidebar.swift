@@ -74,7 +74,7 @@ struct Sidebar: View {
             // Whose chats these are. (Clear of the window's own buttons.)
             let org = repo.me?.org
             HStack(spacing: 7) {
-                if let org { OrgMark(id: org.id, name: org.name, logo: org.logo, size: 20) } else { Image("BeetleMark").resizable().scaledToFit().frame(width: 22, height: 22).accessibilityHidden(true) }
+                if let org { OrgMark(id: org.id, name: org.name, logo: org.logo, size: 20) } else { Image("BeetleSmall").accessibilityHidden(true) }
                 Text(verbatim: org?.name ?? "Beetle").type(Txt.label.weight(600)).lineLimit(1).truncationMode(.tail)
             }
             .allowsHitTesting(false).accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
