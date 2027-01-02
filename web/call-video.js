@@ -31,6 +31,8 @@ export function callVideo({ refresh, small, list, press }) {
   let sees = false;                                // silicons on it can see their camera: as the newest grant says
   let lost = false;
   let over = false;
+  let used = false;                                // there was a picture on it, theirs or somebody's
+  let shared = false;
   let shown = [];                                  // who else is on it: { key, name, silicon, feed }
   let onStage = false;
   let heard = null;                                // who was last heard: the one a small call shows
@@ -50,7 +52,7 @@ export function callVideo({ refresh, small, list, press }) {
   const film = (on) => { if (on) screen.stop(); return cam.want(on); };
 
   // ---------- the buttons ----------
-  const share = h('button', { class: 'btn lg call-share', type: 'button', hidden: true, onclick: () => (screen.on ? screen.stop() : screen.start()) });
+  const share = h('button', { 'data-count': 'call.screen', class: 'btn lg call-share', type: 'button', hidden: true, onclick: () => (screen.on ? screen.stop() : screen.start()) });
   function showShare() {
     const others = room && call?.state === 'active' ? othersOn(call, me, mine) : [];
     share.hidden = over || !(screen.on || (maySend && canShare() && !lost && hasButton({ others, sees, on: false, began: false })));
@@ -60,7 +62,7 @@ export function callVideo({ refresh, small, list, press }) {
     share.setAttribute('aria-label', text);
     share.title = screen.on ? text : 'Everyone on the call sees what’s on your screen, notifications too.';
   }
-  const button = h('button', { class: 'btn lg call-cam', type: 'button', hidden: true, onclick: () => film(!cam.on) });
+  const button = h('button', { 'data-count': 'call.camera', class: 'btn lg call-cam', type: 'button', hidden: true, onclick: () => film(!cam.on) });
   function showButton() {
     const others = room && call?.state === 'active' ? othersOn(call, me, mine) : [];
     // A Ring without video says nothing of it in a call.
@@ -77,7 +79,7 @@ export function callVideo({ refresh, small, list, press }) {
   const view = h('video', { class: 'call-own', playsinline: true, autoplay: true, disablepictureinpicture: true, 'aria-hidden': 'true' });
   view.muted = true;
   let cameras = [];
-  const other = h('button', { class: 'btn icon call-other', type: 'button', hidden: true, onclick: () => {
+  const other = h('button', { 'data-count': 'call.flip', class: 'btn icon call-other', type: 'button', hidden: true, onclick: () => {
     if (handheld) { cam.use({ facingMode: cam.back ? 'user' : 'environment' }); return; }
     menu(other, cameras.map((d, i) => ({ icon: d.deviceId === cam.deviceId ? 'check' : 'video-camera', label: d.label || `Camera ${i + 1}`, run: () => {
       try { localStorage.setItem(CHOICE, d.deviceId); } catch { /* asked again next time */ }
@@ -285,6 +287,8 @@ export function callVideo({ refresh, small, list, press }) {
     onStage = shown.some((o) => o.feed);
     box.toggleAttribute('data-video', onStage);
     box.toggleAttribute('data-own', cam.on);
+    used ||= onStage || cam.on;
+    shared ||= screen.on;
     box.toggleAttribute('data-sharing', screen.on);
     box.toggleAttribute('data-pip', onStage && !!floating);
     if (was !== onStage) stir();
@@ -300,6 +304,7 @@ export function callVideo({ refresh, small, list, press }) {
   return {
     // Into the call's box, once it is made. `button` is put among its other buttons by the call itself.
     button, share, float, line, more,
+    used: () => ({ video: used, screen: shared }),
     // Whether Ring takes a screen.
     shares(on) { maySend = on; draw(); },
     mount(el) {

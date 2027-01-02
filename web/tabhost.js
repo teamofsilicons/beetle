@@ -5,6 +5,7 @@
 // `shell` is what app.js lends: { me, home, events(handle, fn) → off, go(hash), patch(view),
 // sent(key, entry), back(), find() }, and, when it has them, share(view) and chatInfo(chat).
 import * as measure from './measure.js';
+import * as counted from './counted.js';
 import { api, apiOfNow, float, h, icon, avatar, groupAvatar, lookOf, tint, menu, oops, toast, modal, confirmBox, syncInert, topLayer, refocus, ApiError } from './ui.js';
 import { savePart, readParts, forgetParts, holdParts } from './draft-media.js';
 import { cardPreview, cardSave, cardWarm } from './preview.js';
@@ -355,6 +356,7 @@ async function mediaBlob(url) {
   return res.blob();
 }
 function download(url, name) {
+  measure.feature('download');
   if (!ownMedia(url)) throw new Error('Beetle can’t open that.');
   const a = h('a', { href: `${url}&download=1`, download: String(name || '') });
   document.body.append(a);
@@ -1507,6 +1509,9 @@ function makeTab(shell, box, target) {
       const scope = draftAt;
       const redrawn = () => !!once && prefix === outAt && (frame !== asked || busy());
       if (once) inFlight.add(once);
+      const began = performance.now();
+      const files = Array.isArray(attachments) ? attachments : [];
+      if (!chat) wroteAt = began;
       let entry;
       try {
         if (Array.isArray(attachments) && attachments.some((a) => a.local)) {
@@ -1525,7 +1530,11 @@ function makeTab(shell, box, target) {
           text: String(text ?? ''), ...(chat ? {} : { model: model || '' }), attachments: sendable(attachments),
           ...(replyTo ? { reply_to: String(replyTo) } : {}), ...(once ? { nonce: once } : {}),
         } });
+        measure.time('send', performance.now() - began);
+        counted.sent(text, files, { ms: performance.now() - began });
       } catch (err) {
+        wroteAt = 0;
+        counted.sent(text, files, { ms: performance.now() - began, error: err });
         if (redrawn()) tell({ type: 'outbox.failed', nonce: once, problem: err.hint ? `${err.message} ${err.hint}` : err.message || String(err) });
         throw err;
       } finally {
@@ -1992,6 +2001,7 @@ function makeTab(shell, box, target) {
   // is on screen: one that was out of sight reads its thread again when it comes back.
   function onEvent(ev) {
     const type = String(ev?.type || '');
+    if (wroteAt && ev.carbon && /^turn\.(step|text|end)$/.test(type)) { measure.time('first_word', performance.now() - wroteAt); wroteAt = 0; }
     if (type === 'status') {
       status = ev.status;
       tell({ type: 'status', status, models: modelsFor(s, status) });
@@ -2014,6 +2024,7 @@ function makeTab(shell, box, target) {
     }
   }
 
+  let wroteAt = 0;                                       // when they sent something that hasn't been answered yet
   const self = {
     key,
     silicon: !chat,
@@ -2396,6 +2407,11 @@ async function openCall(s, base, viaInterface, answer = null, withVideo = false)
   let tries = 0;
   let rejoining = false;
   let joinedAt = 0;
+  const pressed = performance.now();
+  let began = 0;                                   // since when they hear each other
+  let most = 0;                                    // how many were on it at once
+  const sounds = [0, 0, 0];                        // how often the connection was good, fair, poor
+  let sound = null;
 
   const phase = h('div', { class: 'phase', 'aria-live': 'polite' });
   const time = h('span', { class: 'call-time' });
@@ -2404,11 +2420,11 @@ async function openCall(s, base, viaInterface, answer = null, withVideo = false)
   const people = h('div', { class: 'call-people', role: 'list', 'aria-label': 'On the call' });
   // Each button's word hides when the call is made small; its name stays for screen readers.
   const word = (text) => h('span', { class: 'lbl' }, text);
-  const mute = h('button', { class: 'btn lg', type: 'button', 'aria-pressed': 'false', 'aria-label': 'Mute', onclick: () => setMuted(!muted) }, icon('microphone'), word('Mute'));
-  const send = h('button', { class: 'btn lg send', type: 'button', hidden: true, onclick: () => (sending ? takeBack() : sendTo()) });
-  const add = h('button', { class: 'btn lg call-add', type: 'button', hidden: true, 'aria-label': 'Add people', onclick: () => addPeople() }, icon('user-plus'), word('Add people'));
-  const hang = h('button', { class: 'btn lg hang', type: 'button', 'aria-label': 'Hang up', onclick: () => end() }, icon('phone'), word('Hang up'));
-  const shrink = h('button', { class: 'btn icon call-min', type: 'button', title: 'Minimise', 'aria-label': 'Minimise', onclick: () => small(true) }, icon('arrows-in-simple'));
+  const mute = h('button', { 'data-count': 'call.mute', class: 'btn lg', type: 'button', 'aria-pressed': 'false', 'aria-label': 'Mute', onclick: () => setMuted(!muted) }, icon('microphone'), word('Mute'));
+  const send = h('button', { 'data-count': 'call.move', class: 'btn lg send', type: 'button', hidden: true, onclick: () => (sending ? takeBack() : sendTo()) });
+  const add = h('button', { 'data-count': 'call.add', class: 'btn lg call-add', type: 'button', hidden: true, 'aria-label': 'Add people', onclick: () => addPeople() }, icon('user-plus'), word('Add people'));
+  const hang = h('button', { 'data-count': 'call.hang_up', class: 'btn lg hang', type: 'button', 'aria-label': 'Hang up', onclick: () => end() }, icon('phone'), word('Hang up'));
+  const shrink = h('button', { 'data-count': 'call.minimise', class: 'btn icon call-min', type: 'button', title: 'Minimise', 'aria-label': 'Minimise', onclick: () => small(true) }, icon('arrows-in-simple'));
   const grow = h('button', { class: 'btn icon call-grow', type: 'button', title: 'Back to the call', 'aria-label': 'Back to the call', onclick: () => small(false) }, icon('arrows-out-simple'));
   const sink = h('div', { hidden: true });
   const video = callVideo({ refresh: () => look(), small: () => small(true), list: listOf, press: (a) => may(a) });
@@ -2604,7 +2620,7 @@ async function openCall(s, base, viaInterface, answer = null, withVideo = false)
     } catch (e) { if (over) return; if (e.code === 'conflict') look(); else oops(e); }      // gone by themselves meanwhile
   }
 
-  const setPhase = (name, text) => { box.dataset.phase = name; if (phase.textContent !== text) phase.textContent = text; };
+  const setPhase = (name, text) => { if (name === 'speaking' && !began) { began = performance.now(); measure.time('join_call', began - pressed); } box.dataset.phase = name; if (phase.textContent !== text) phase.textContent = text; };
   setPhase('thinking', answer ? 'Joining…' : 'Calling…');
   // The time on the call, every second while it is on.
   const showTime = () => {
@@ -2691,6 +2707,7 @@ async function openCall(s, base, viaInterface, answer = null, withVideo = false)
     r.on(lk.RoomEvent.TrackSubscribed, (track) => { if (track.kind === lk.Track.Kind.Audio) sink.append(track.attach()); });
     r.on(lk.RoomEvent.TrackUnsubscribed, (track) => { if (track.kind === lk.Track.Kind.Audio) for (const el of track.detach()) el.remove(); });
     video.watch(lk, r);
+    r.on(lk.RoomEvent.ConnectionQualityChanged, (q, who) => { if (who === r.localParticipant) sound = { excellent: 0, good: 1, poor: 2, lost: 2 }[q] ?? null; });
     r.on(lk.RoomEvent.Disconnected, async (reason) => {
       if (over || room !== r) return;
       room = null;
@@ -2843,6 +2860,7 @@ async function openCall(s, base, viaInterface, answer = null, withVideo = false)
     if (call.state === 'active') {
       // Nobody is told they are on the call before they can be heard on it, nor that it is still
       // joining once that was given up.
+      most = Math.max(most, 1 + company(call, self).filter((x) => x.on).length);
       const ringing = company(call, self).filter((x) => !x.on).map((x) => x.who.display_name || x.who.id);
       if (lost) setPhase('error', 'No audio');
       else if (joined) setPhase('speaking', sending ? `Waiting for ${sending.name}…` : ringing.length ? `Ringing ${listOf(ringing)}…` : 'On the call');
@@ -2858,9 +2876,21 @@ async function openCall(s, base, viaInterface, answer = null, withVideo = false)
     }
   }
 
-  function finish(text) {
+  // How it was on this device, without who it was with (measure.js).
+  function countCall(ended, why) {
+    const all = sounds[0] + sounds[1] + sounds[2];
+    const quality = !all ? 'unknown' : sounds[2] > all / 5 ? 'poor' : sounds[1] + sounds[2] > all / 2 ? 'fair' : 'good';
+    const ms = began ? Math.round(performance.now() - began) : 0;
+    const { video: seen, screen: shared } = video.used();
+    measure.call({ call: seen ? 'video' : 'audio', ms, quality, ended, people: most || undefined, why });
+    measure.feature('call', { ms, ...(ended === 'failed' ? { result: 'failed' } : {}) });
+    if (seen) measure.feature('video');
+    if (shared) measure.feature('screen_share');
+  }
+  function finish(text, ended = lost ? 'lost' : 'over', why = undefined) {
     if (over) return;
     over = true;
+    countCall(ended, why);
     video.end();                                   // the camera first: its light goes off with the call
     clearInterval(timer);
     clearInterval(tick);
@@ -2913,7 +2943,7 @@ async function openCall(s, base, viaInterface, answer = null, withVideo = false)
   async function end() {
     if (over) { close(); return undefined; }
     const ringid = call?.ringid;
-    finish('Call ended');
+    finish('Call ended', lost ? 'lost' : 'left');
     // A group call Beetle is still placing: it rings nobody more, and is left.
     if (!ringid && key && s.group) api(`${base}/call/stop`, { method: 'POST', body: { key } }).catch(() => {});
     if (ringid) { try { await api(`${callAt(ringid)}/leave`, { method: 'POST', body: {} }); } catch { /* Ring ends it when the audio leaves */ } }
@@ -2934,6 +2964,7 @@ async function openCall(s, base, viaInterface, answer = null, withVideo = false)
     try {
       const got = await api(`${callAt(call.ringid)}`);
       if (over) return;
+      if (began && sound != null) sounds[sound] += 1;
       if (asked === told) show(got.call);
     } catch (e) {
       if (e.status === 404 || e.status === 403) finish('Call ended');
@@ -2960,7 +2991,7 @@ async function openCall(s, base, viaInterface, answer = null, withVideo = false)
     else if (e.code === 'invitation_not_ringing') finish(NOT_RINGING.get(e.details?.state) || 'The call ended');
     else if (e.code === 'invitation_expired' || e.status === 410) finish('Missed call');
     else if (e.code === 'call_ended') finish('The call ended');
-    else finish(e.hint ? `${e.message} ${e.hint}` : e.message || 'The call didn’t go through. Please try again.');
+    else finish(e.hint ? `${e.message} ${e.hint}` : e.message || 'The call didn’t go through. Please try again.', 'failed', e.status === 0 ? 'no_connection' : 'other');
   }
   return undefined;
 }
@@ -3055,9 +3086,9 @@ export function ringIn(c, of = account()) {
   const ai = () => aiMark(who.id, of === account() ? '' : of);
   const stack = banners();
   if (!stack.contains(document.activeElement)) ringBack = document.activeElement;
-  const decline = h('button', { class: 'btn decline', type: 'button', title: 'Decline', 'aria-label': `Decline the call from ${who.displayName}`, onclick: () => pick(false) }, icon('phone-disconnect', 'fill'));
-  const answer = h('button', { class: 'btn answer', type: 'button', title: 'Answer', 'aria-label': `Answer ${who.displayName}`, onclick: () => pick(true) }, icon('phone', 'fill'));
-  const seen = h('button', { class: 'btn answer', type: 'button', hidden: true, title: 'Answer with video', 'aria-label': `Answer ${who.displayName} with video`, onclick: () => pick(true, true) }, icon('video-camera', 'fill'));
+  const decline = h('button', { 'data-count': 'call.decline', class: 'btn decline', type: 'button', title: 'Decline', 'aria-label': `Decline the call from ${who.displayName}`, onclick: () => pick(false) }, icon('phone-disconnect', 'fill'));
+  const answer = h('button', { 'data-count': 'call.answer', class: 'btn answer', type: 'button', title: 'Answer', 'aria-label': `Answer ${who.displayName}`, onclick: () => pick(true) }, icon('phone', 'fill'));
+  const seen = h('button', { 'data-count': 'call.answer_video', class: 'btn answer', type: 'button', hidden: true, title: 'Answer with video', 'aria-label': `Answer ${who.displayName} with video`, onclick: () => pick(true, true) }, icon('video-camera', 'fill'));
   const what = h('span', {});
   // What a screen reader is told as the call comes in: who, and whether it is a group call. It is said
   // again only when a call to one becomes a group call; who else is rung changes as they are rung,
@@ -3156,7 +3187,7 @@ export function offerIn(o, here, me) {
     h('span', { class: 'ringing-who' }, h('b', {}, who.displayName, place ? h('span', { class: 'ringing-at' }, ` · ${place}`) : null), h('span', {}, text)),
     h('span', { class: 'ringing-say', role: 'alert' }, `${text} ${who.displayName}${place ? `, ${place}` : ''}`),
     h('button', { class: 'btn later', type: 'button', title: 'Not here', 'aria-label': 'Not here', onclick: () => { drop(); api(`${callAt(o.ringid)}/send`, { method: 'DELETE', as: me, device: true }).catch(() => {}); } }, icon('x')),
-    h('button', { class: 'btn answer', type: 'button', title: 'Take the call', 'aria-label': 'Take the call', onclick: () => take() }, icon('phone', 'fill'))), who);
+    h('button', { 'data-count': 'call.move', class: 'btn answer', type: 'button', title: 'Take the call', 'aria-label': 'Take the call', onclick: () => take() }, icon('phone', 'fill'))), who);
   const left = Number(o.expires_in_ms);
   const expiry = setTimeout(() => drop(), Number.isFinite(left) && left > 0 ? Math.min(left, 60000) : 60000);
   const mine = { of: me, drop };

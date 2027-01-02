@@ -131,7 +131,7 @@ export function useAnother({ signOut }) {
   return [
     ...others().filter((a) => a.state === 'ok').map((a) => ({ label: spaceName(a.space), about: a.account.id, face: accountFace(a, 'sm'), key: a.account.id, run: () => does.open(a.account.id) })),
     'sep',
-    { label: 'Another Silicon Account', icon: 'user-plus', run: () => signInOther({}) },
+    { count: 'account.add', label: 'Another Silicon Account', icon: 'user-plus', run: () => signInOther({}) },
     signOut ? { label: several() ? 'Sign out of this account' : 'Sign out', icon: 'sign-out', opens: true, run: () => signOut(false) } : null,
   ];
 }
@@ -247,10 +247,10 @@ export function menuRows({ me, go, signOut }) {
       };
     }),
     signOut && invites.length ? { label: invites.length === 1 ? `${invites[0].org_name} invited you` : `${invites.length} invitations`, icon: 'envelope-simple', run: () => go(invites.length === 1 ? `#/org/invite/${enc(invites[0].id)}` : '#/accounts/add') } : null,
-    signOut ? { label: 'Add an account…', icon: 'plus', run: () => go('#/accounts/add') } : null,
+    signOut ? { count: 'account.add', label: 'Add an account…', icon: 'plus', run: () => go('#/accounts/add') } : null,
     'sep',
     said ? mine.notify.muted ? { label: 'Unmute this account', icon: 'bell', run: () => setMute(null) } : { label: 'Mute this account…', icon: 'bell-slash', run: () => muteMenu(document.querySelector('.foot-me')) } : null,
-    { label: 'Settings', icon: 'gear-six', run: () => go('#/settings/') },
+    { count: 'settings.open', label: 'Settings', icon: 'gear-six', run: () => go('#/settings/') },
     org ? { label: `${org.name} settings`, icon: 'buildings', run: () => go('#/org') } : null,
     signOut ? 'sep' : null,
     signOut ? { label: many ? 'Sign out of this account' : 'Sign out', icon: 'sign-out', opens: true, run: () => signOut(false) } : null,

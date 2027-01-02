@@ -114,7 +114,7 @@ export async function groupPage(does, main, cid) {
     if (head.contains(document.activeElement) && document.activeElement.matches('.group-type')) { drawCount(); return; }   // being typed in
     const pic = groupAvatar({ id: cid, title: info.title, pfp: info.pfp }, 'group-pic');
     const may = info.may || {};
-    const change1 = may.picture ? h('button', { class: 'group-pic-btn', type: 'button', title: 'Change the picture', 'aria-label': 'Change the picture' }, pic, h('span', { class: 'group-pic-edit', 'aria-hidden': 'true' }, icon('camera', 'fill'))) : pic;
+    const change1 = may.picture ? h('button', { 'data-count': 'group.picture', class: 'group-pic-btn', type: 'button', title: 'Change the picture', 'aria-label': 'Change the picture' }, pic, h('span', { class: 'group-pic-edit', 'aria-hidden': 'true' }, icon('camera', 'fill'))) : pic;
     if (may.picture) change1.addEventListener('click', async () => { const next = await pictureDialog({ cid, url, info }); if (next) { took(next); does.changed(cid); toast(next.pfp ? 'Picture changed' : 'Picture removed', 'good'); } });
     const acts = [
       ['phone', 'Call', () => does.call({ id: cid, title: info.title, pfp: info.pfp }, false)],
@@ -196,8 +196,8 @@ export async function groupPage(does, main, cid) {
     const items = invited ? [info.may?.invite || info.may?.manage ? { label: 'Take back the invitation', icon: 'x', danger: true, run: () => take(m, dots, true) } : null] : [
       m.me ? null : { label: m.kind === 'silicon' ? 'About this silicon' : 'About this person', icon: 'user', run: () => does.who(m.id) },
       'sep',
-      info.may?.manage && !m.deleted ? (m.owner ? (owners() > 1 ? { label: 'No longer an owner', icon: 'crown-simple', run: () => owner(m, dots, false) } : null) : { label: 'Make an owner', icon: 'crown-simple', run: () => owner(m, dots, true) }) : null,
-      info.may?.manage && !m.me ? { label: 'Take out of the group', icon: 'user-minus', danger: true, run: () => take(m, dots) } : null,
+      info.may?.manage && !m.deleted ? (m.owner ? (owners() > 1 ? { count: 'group.owner', label: 'No longer an owner', icon: 'crown-simple', run: () => owner(m, dots, false) } : null) : { label: 'Make an owner', icon: 'crown-simple', run: () => owner(m, dots, true) }) : null,
+      info.may?.manage && !m.me ? { count: 'group.remove', label: 'Take out of the group', icon: 'user-minus', danger: true, run: () => take(m, dots) } : null,
     ];
     const any = items.some((x) => x && x !== 'sep');
     dots.addEventListener('click', () => menu(dots, items));
@@ -269,7 +269,7 @@ export async function groupPage(does, main, cid) {
     if (linked.hidden) return;
     const set = (btn, work, ok) => async () => { if (btn && isBusy(btn)) return; try { link = await (btn ? busy(btn, work) : work()); if (on) drawLink(); if (ok) toast(ok, 'good'); } catch (e) { oops(e); if (on) drawLink(); } };
     if (!link.link) {
-      const make = h('button', { class: 'btn sm', type: 'button' }, 'Make a link');
+      const make = h('button', { 'data-count': 'group.link', class: 'btn sm', type: 'button' }, 'Make a link');
       make.addEventListener('click', set(make, () => api(`${url}/link`, { method: 'POST', body: {} })));
       linked.replaceChildren(label('Group link'), h('div', { class: 'list' }, row('link-simple', 'Invite with a link', { detail: 'Whoever opens it can join this group.', end: make })));
       return;
@@ -278,7 +278,7 @@ export async function groupPage(does, main, cid) {
     cp.addEventListener('click', async () => { if (await copy(link.link)) toast('Link copied', 'good'); });
     const more = h('button', { class: 'btn ghost icon sm', type: 'button', title: 'More', 'aria-label': 'More about the link' }, icon('dots-three'));
     more.addEventListener('click', () => menu(more, [
-      { label: 'Make a new link', icon: 'arrows-clockwise', run: async () => { if (await confirmBox({ title: 'Make a new link?', text: 'The old one stops working. Who is in already stays in.', action: 'Make a new link' })) await set(null, () => api(`${url}/link`, { method: 'POST', body: { renew: true } }), 'New link made')(); } },
+      { count: 'group.link_new', label: 'Make a new link', icon: 'arrows-clockwise', run: async () => { if (await confirmBox({ title: 'Make a new link?', text: 'The old one stops working. Who is in already stays in.', action: 'Make a new link' })) await set(null, () => api(`${url}/link`, { method: 'POST', body: { renew: true } }), 'New link made')(); } },
       { label: 'Turn off', icon: 'link-break', danger: true, run: set(null, () => api(`${url}/link`, { method: 'DELETE', body: {} }), 'The link is off') },
     ]));
     linked.replaceChildren(label('Group link'), h('div', { class: 'list' },
