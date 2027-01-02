@@ -475,8 +475,12 @@ public static class Opening
     public static void Link(string url, Hub by)
     {
         if (GroupJoin.Token(url, by.Api.Base) is { } group) { Here.Shell.Raise(); Here.Accounts.Use(by); GroupJoinSheet.Open(group); return; }
+        // An invitation to an organization of this Beetle has its page here.
+        if (OrgWords.PageIn(url) is { } page && Begin.Page(page) is not null && Uri.TryCreate(url, UriKind.Absolute, out var u) && u.GetLeftPart(UriPartial.Authority) == new Uri(by.Api.Base).GetLeftPart(UriPartial.Authority)) { Here.Shell.Raise(); Here.Accounts.Use(by); Here.Shell.Go(page); return; }
         Here.Do(async () => Go(by, await by.Openings.Of(url), null, () => Web.Open(url)));
     }
+    /// <summary>The page of an invitation that was pasted. What has none here opens in the browser.</summary>
+    public static void Page(string page, string url) { if (!Here.Shell.Begins(page)) Web.Open(url); }
 
     /// <summary>A file of a chat was opened. False when it is nothing Beetle can show itself.</summary>
     public static bool File(Attachment a, Action otherwise)

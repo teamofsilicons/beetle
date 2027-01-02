@@ -226,6 +226,8 @@ public sealed class Repo(Hub hub)
     }
     /// <summary>There is a Home with something to think with: the first silicon doesn't begin with that any more.</summary>
     public void HomeIsMade() { if (Me is { HomeMade: false }) Took(hub.Prefs["me"].With("home_made", true)); }
+    /// <summary>They have no silicon yet, and there is nothing one could think with: the first silicon begins with the Home.</summary>
+    public bool HomeFirst => Me is { } me && Silicons.Count == 0 && !Items.Any(i => i.IsSilicon && (me.Org is not null || i.Role == "custodian")) && (!me.HomeMade || Home is { Ready: false });
 
     private async Task LoadFeatures()
     {

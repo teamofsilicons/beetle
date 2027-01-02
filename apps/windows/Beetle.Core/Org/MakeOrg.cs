@@ -48,6 +48,8 @@ public sealed class MakeOrg
     }
     /// <summary>It is being opened, or given up: the next one begins anew.</summary>
     public void Done() { if (_by is not null) _by.Prefs[Kept] = J.Null; }
+    /// <summary>One that was made here is open: there is nothing left to go on with.</summary>
+    public static void Opened(Accounts all, string? account) { foreach (var h in all.All) if (account is not null && h.Prefs[Kept].Said("account") == account) h.Prefs[Kept] = J.Null; }
 
     /// <summary>Begins, or goes on where it was.</summary>
     public void Start()

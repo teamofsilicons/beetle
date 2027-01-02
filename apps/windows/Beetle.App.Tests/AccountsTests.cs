@@ -12,60 +12,8 @@ using Town = Beetle.Core.Tests.Town;
 namespace Beetle.App.Tests;
 
 /// <summary>Several accounts on one PC, in Beetle's own window: which one it is, switching, and what reaches one that isn't in use.</summary>
-public class AccountsTests
+public class AccountsTests : InTown
 {
-    private static readonly SignIn Ana = new(Town.At, "sid-ana", "c:ana") { Uuid = "u-ana" }, Work = new(Town.At, "sid-work", "c:ana.acme") { Uuid = "u-work" };
-
-    private sealed class Around(Town town, Stage stage, Shell shell)
-    {
-        public Town Town => town;
-        public Accounts Accounts => stage.Accounts;
-        public Shell Shell => shell;
-        public Hub Of(SignIn s) => Accounts.Find(s.AccountId)!;
-        public FakeBeetle.Pipe Feed => town.Feeds[Accounts.Now.Session.Current!.AccountId];
-    }
-
-    private static void With(SignIn[] who, Func<Around, Task> what) => Assert.True(Pc.One.On.InvokeAsync(async () =>
-    {
-        using var town = new Town();
-        foreach (var s in who) town.Whose[s.Sid] = s.AccountId;
-        town.Lists["c:ana"] = [Town.Chat("s:scout", "Scout at home"), Town.Chat("c:bo", "Bo")];
-        town.Lists["c:ana.acme"] = [Town.Chat("s:scout", "Scout at work", 3), Town.Chat("s:pebble", "Pebble", 1)];
-        using var stage = new Stage("accounts", town.B, who);
-        Here.Calls = new Calls(stage.Hub, new CallAudio());
-        Here.Updates = new Updates(() => Here.Hub, 1);
-        foreach (var h in stage.Accounts.All) Here.Calls.Follow(h);
-        var shell = Here.Shell = new Shell();
-        stage.Accounts.Leaving += _ => shell.Leave();
-        stage.Accounts.Switched += App.Switched;
-        stage.Accounts.Over += AccountsHere.Over;
-        Here.Calls.Changed += CallWindow.Follow;
-        try
-        {
-            shell.Show();
-            if (stage.Hub.Repo.SignedIn) { stage.Accounts.Begin(); shell.SignedIn(); await stage.Hub.Repo.Load(); }
-            await what(new(town, stage, shell));
-        }
-        finally
-        {
-            Here.Calls.Changed -= CallWindow.Follow;
-            CallWindow.Now?.Close();
-            shell.Leave();
-            await Pc.Left((FrameworkElement)shell.Content, shell.Close);
-        }
-    }).Task.Unwrap().Wait(TimeSpan.FromSeconds(90)), "It did not end.");
-
-    private static T? Find<T>(DependencyObject w, string id) where T : FrameworkElement => Make.Under(w).OfType<T>().FirstOrDefault(e => AutomationProperties.GetAutomationId(e) == id && e.IsVisible);
-    private static List<string> Words(Window w) { w.UpdateLayout(); return Make.Under(w).OfType<TextBlock>().Where(t => t.IsVisible).Select(Make.WordsOf).ToList(); }
-    private static void Press(FrameworkElement b) => b.RaiseEvent(new RoutedEventArgs(b is MenuItem ? MenuItem.ClickEvent : ButtonBase.ClickEvent));
-    private static async Task Until(Func<bool> so, string what)
-    {
-        for (var i = 0; i < 200; i++) { if (so()) return; await Task.Delay(50); }
-        Assert.Fail("It never came: " + what);
-    }
-    private static List<MenuItem> Menu(Around a) => Find<FootPanel>(a.Shell, "foot")!.Opened!.Items.OfType<MenuItem>().ToList();
-    private static string Name(MenuItem i) => AutomationProperties.GetName(i).OrNull() ?? i.Header as string ?? "";
-
     [Fact]
     public void Somebody_with_one_account_sees_what_they_saw_before() => With([Ana], async a =>
     {
@@ -137,15 +85,6 @@ public class AccountsTests
         Assert.Equal("(4) Acme · Beetle", a.Shell.Title);
     });
 
-    /// <summary>A menu is a window of its own, which only its own picture shows.</summary>
-    private static void Keep(ContextMenu m, string name)
-    {
-        var at = new Window { Background = Skin.Canvas, Content = new Border { Width = m.ActualWidth, Height = m.ActualHeight, Background = new VisualBrush(m) { Stretch = Stretch.None } }, SizeToContent = SizeToContent.WidthAndHeight, ShowInTaskbar = false, WindowStyle = WindowStyle.None };
-        at.Show();
-        Proof.Keep(at, name);
-        at.Close();
-    }
-
     [Fact]
     public void A_call_for_another_account_says_which_and_answering_goes_there() => With([Ana, Work], async a =>
     {
@@ -181,11 +120,22 @@ public class AccountsTests
         AccountsHere.Add();
         await Until(() => Find<FrameworkElement>(a.Shell, "org:globex") is not null, "their organization");
         var words = Words(a.Shell);
-        Assert.Contains("ana.globex", words);
+        Assert.Contains("Add an account", words);
+        Assert.Contains("ana.globex · Member", words);
         Assert.Contains("Another Silicon Account", words);
         // They are in their own already.
         Assert.DoesNotContain("Your individual account", words);
         Proof.Keep(a.Shell, "accounts-add");
+        // A link that is none says so; one to an organization opens.
+        Find<Box>(a.Shell, "join-link")!.Text = "hello";
+        Press(Find<Press>(a.Shell, "join-link-open")!);
+        Assert.Contains("That isn’t an invitation to Beetle.", Words(a.Shell));
+        a.Town.B.On("GET", "/api/org-links/abcdef1234", _ => FakeBeetle.Wrong(410, "link_over", "This link doesn’t work any more."));
+        Find<Box>(a.Shell, "join-link")!.Text = Town.At + "/#/org/join/abcdef1234";
+        await Until(() => Words(a.Shell).Contains("This link doesn’t work any more"), "its page");
+        Press(Find<Press>(a.Shell, "begin-close")!);
+        Assert.Null(a.Shell.Begun);
+        Assert.Contains("Scout at home", Words(a.Shell));
     });
 
     [Fact]

@@ -200,7 +200,7 @@ public static class Make
     public static Press Choice(IReadOnlyList<(string Value, string Words)> options, string? chosen, Action<string> pick, string? none = null, Func<string, string?>? icon = null)
     {
         var words = Text(options.FirstOrDefault(o => o.Value == chosen).Words ?? none ?? chosen ?? "Choose", 14, null, null, false);
-        var b = new Press { Background = Skin.White, BorderBrush = Skin.Line, BorderThickness = new(1), Padding = new(11, 0, 9, 0), MinHeight = 32, Content = Row(8, chosen is not null && icon?.Invoke(chosen) is { } own ? Icon(own, 16, Skin.Second) : null, words, Icon("caret-down", 12, Skin.Soft)) };
+        var b = new Press { Background = Skin.White, BorderBrush = Skin.Line, BorderThickness = new(1), Padding = new(11, 0, 9, 0), MinHeight = 32, Content = Row(8, chosen is not null && icon?.Invoke(chosen) is { } own ? Icon(own, 16, Skin.Second) : null, words.Grow(), Icon("caret-down", 12, Skin.Soft)) };
         b.Click += (_, _) => Menu([.. options.Select(o => (object)Item(o.Words, o.Value == chosen ? "check" : icon?.Invoke(o.Value), () => { chosen = o.Value; words.Text = o.Words; pick(o.Value); }))]).Open(b);
         return b;
     }

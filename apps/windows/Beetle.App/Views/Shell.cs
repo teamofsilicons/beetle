@@ -15,7 +15,7 @@ public interface ISheet
 /// <summary>Beetle's window: the chats on the left, and what is chosen beside them.</summary>
 public sealed class Shell : Window
 {
-    private readonly Grid _root = new(), _main = new(), _over = new(), _hub = new();
+    private readonly Grid _root = new(), _main = new(), _over = new(), _hub = new(), _begin = new(), _fills = new();
     private readonly Border _side = new() { Width = 312, BorderBrush = Skin.Line, BorderThickness = new(0, 0, 1, 0), Background = Skin.Canvas };
     private readonly Border _page = new() { Background = Skin.White };
     // Under a chat's name and above what is said: at the foot they would lie over the message box, and its buttons could not be pressed.
@@ -23,7 +23,6 @@ public sealed class Shell : Window
     private readonly Border _top = new();
     private readonly List<Sheet_> _sheets = [];
     private SideBar? _bar;
-    private SignInPage? _signIn;
 
     /// <summary>What is on the right: "" (nothing chosen), "chat", "new". Settings lie over it, whatever it is.</summary>
     public string At { get; private set; } = "";
@@ -49,7 +48,8 @@ public sealed class Shell : Window
         Grid.SetColumn(_page, 1);
         _main.Children.Add(_side);
         _main.Children.Add(_page);
-        _root.Children.Add(Col(0, _top, Fill(new Grid(), [_main, _hub]).Grow()));
+        // Each of these lies over the one before it: the chats, Settings, what fills the window for a moment.
+        _root.Children.Add(Col(0, _top, Fill(_fills, [_main, _hub, _begin]).Grow()));
         _root.Children.Add(_over);
         _root.Children.Add(_lines);
         Content = _root;
@@ -122,22 +122,25 @@ public sealed class Shell : Window
 
     // ---------- signed in or not ----------
 
+    /// <summary>The way to sign in, while nobody is.</summary>
+    internal SignInPage? SignIn => _fills.Children.OfType<SignInPage>().FirstOrDefault();
+
     private void Shown()
     {
         CloseSheets();
         CloseSettings();
         if (Here.Repo.SignedIn)
         {
-            _signIn = null;
-            if (_root.Children.OfType<SignInPage>().FirstOrDefault() is { } page) _root.Children.Remove(page);
+            if (SignIn is { } page) _fills.Children.Remove(page);
             _bar ??= new SideBar(this);
             _side.Child = _bar;
-            if (_page.Child is null) Go("");
+            if (_page.Child is null) Place_("");
+            Choosing();
         }
         else
         {
             Leave();
-            if (_signIn is null) { _signIn = new SignInPage(); _root.Children.Insert(1, _signIn); }
+            if (SignIn is null) _fills.Children.Insert(2, new SignInPage());
         }
         Strips_();
     }
@@ -145,6 +148,7 @@ public sealed class Shell : Window
     /// <summary>Another account is about to be in use: what is on screen of this one lets go of it, while it still is the one in use. What was being written is kept.</summary>
     public void Leave()
     {
+        Uncover();
         CloseSheets();
         CloseSettings();
         ChatWindow.CloseAll();
@@ -165,6 +169,7 @@ public sealed class Shell : Window
         Counted();
         if (_to is { } wanted) OpenChat(wanted);
         else if (Here.Hub.Prefs["chat"].Text is { Length: > 0 } key && Here.Repo.Item(key) is not null) OpenChat(key);
+        if (Here.Repo.Space.IsOrg) _ = InNote.Show(false);
     }
 
     private void Counted()
@@ -182,6 +187,56 @@ public sealed class Shell : Window
         Title = $"{(n > 0 ? $"({n}) " : "")}{(Here.Repo.Space.IsOrg ? $"{Here.Repo.Space.Name} · Beetle" : "Beetle")}";
         TaskBar.Count(this, n);
         JumpLists.Set(Here.Repo.Items);
+        Choosing();
+    }
+
+    // ---------- what fills the window for a moment (Org/Begin.cs) ----------
+
+    public Begin? Begun => _begin.Children.OfType<Begin>().FirstOrDefault();
+    /// <summary>They haven't said how they will use Beetle: until then there is nothing else.</summary>
+    private static bool Chooses => Here.Repo.SignedIn && Here.Repo.Me?.Start == "choose";
+
+    /// <summary>Opens a page that fills the window: "accounts/add", "org/new", "org/join/…". False when that is another kind of place.</summary>
+    /// <param name="where">Which one.</param>
+    /// <param name="then">Where it leads once they have chosen.</param>
+    public bool Begins(string where, string? then = null)
+    {
+        if (Begin.Page(where) is not { } page) return false;
+        CloseSheets();
+        CloseSettings();
+        var was = Begun;
+        // The one before lets go first: both may listen to the same.
+        was?.Dispose();
+        _begin.Children.Clear();
+        _begin.Children.Add(new Begin(where, page, !Chooses, then ?? was?.Then));
+        // Nothing under it is read out, or reached with the keyboard.
+        foreach (UIElement e in _fills.Children) if (e != _begin) e.Visibility = Visibility.Hidden;
+        return true;
+    }
+
+    private void Uncover()
+    {
+        if (Begun is not { } b) return;
+        b.Dispose();
+        _begin.Children.Clear();
+        foreach (UIElement e in _fills.Children) e.Visibility = Visibility.Visible;
+    }
+
+    /// <summary>Back to what was under it.</summary>
+    public void EndBegin()
+    {
+        if (Begun is null) return;
+        Uncover();
+        if (Chooses) Begins("start");
+        else if (Chat is { } c) c.Composer.Focus_();
+        else _bar?.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
+    }
+
+    /// <summary>The first choice is asked for, or was made: here, or on another device of theirs.</summary>
+    private void Choosing()
+    {
+        if (Chooses) { if (Begun is null) Begins("start"); }
+        else if (Begun is { At: "start" } b && Here.Repo.Me is { Start: null }) { EndBegin(); if (b.Then is { } then) Go(then); }
     }
 
     // ---------- going places ----------
@@ -190,7 +245,19 @@ public sealed class Shell : Window
 
     public void Go(string where)
     {
-        if (!Here.Repo.SignedIn) return;
+        if (!Here.Repo.SignedIn || Begins(where)) return;
+        // They came by a link to one silicon. Now they want one of their own, or a Home: how they use Beetle is asked first.
+        if (Here.Repo.Me?.Start == "later" && where is "new" or "home") { Begins("start", where); return; }
+        if (!Chooses) Uncover();
+        if (where == "org/in") { _ = InNote.Show(true); return; }
+        Place_(where);
+    }
+
+    /// <summary>To make a silicon, once its Home has something to think with.</summary>
+    internal void Second() => Place_("new", true);
+
+    private void Place_(string where, bool second = false)
+    {
         CloseSheets();
         if (SettingsAt.Of(where) is { } at) { OpenSettings(at); return; }
         CloseSettings();
@@ -199,8 +266,9 @@ public sealed class Shell : Window
         var parts = where.Split('/', 3);
         _page.Child = parts[0] switch
         {
-            "new" => new CreatePage(parts.ElementAtOrDefault(1)),
-            _ => Here.Repo.Items.Count == 0 && Here.Repo.Loaded ? new Welcome() : Empty("chats-circle", "Choose a chat", null, Btn("New chat", Kind.Second, "note-pencil", NewChat.Open)),
+            "new" when parts.Length == 1 && !second && Here.Repo.HomeFirst => new FirstHome(),
+            "new" => new CreatePage(parts.ElementAtOrDefault(1), second),
+            _ => new Welcome(),
         };
         _bar?.Mark();
     }
@@ -216,6 +284,7 @@ public sealed class Shell : Window
             try { Here.Accounts.Use(of); } finally { _to = null; }
             return;
         }
+        if (!Chooses) Uncover();
         if (ChatWindow.Raise(key)) return;
         if (Here.Repo.Item(key) is { Unfinished: true, Handle: { } h }) { Go("new/" + h); return; }
         CloseSheets();
@@ -254,7 +323,7 @@ public sealed class Shell : Window
     }
 
     /// <summary>A chat that is gone, or is shown in a window of its own.</summary>
-    public void LeaveChat(string key) { if (Chat?.Chat.Key == key) Go(""); }
+    public void LeaveChat(string key) { if (Chat?.Chat.Key == key) Place_(""); }
 
     public void Raise()
     {
@@ -400,14 +469,15 @@ public sealed class Shell : Window
     // ---------- keys ----------
 
     private bool Closes_() { CloseSettings(); return true; }
+    private bool Ends() { EndBegin(); return true; }
 
     private void Shortcuts(object s, KeyEventArgs e)
     {
         var (key, mods) = (e.Key == Key.System ? e.SystemKey : e.Key, Keyboard.Modifiers);
-        if (key == Key.Escape && CloseTop(_over)) { e.Handled = true; return; }
+        if (key == Key.Escape && (CloseTop(_over) || Begun is { Closable: true } && Ends())) { e.Handled = true; return; }
         // (The other Alt writes characters with Ctrl on many keyboards.)
         if (key is >= Key.D1 and <= Key.D9 && mods == (ModifierKeys.Control | ModifierKeys.Alt) && !Keyboard.IsKeyDown(Key.RightAlt) && AccountsHere.Open(key - Key.D0)) { e.Handled = true; return; }
-        if (!Here.Repo.SignedIn || _over.Children.Count > 0) return;
+        if (!Here.Repo.SignedIn || _over.Children.Count > 0 || Begun is not null) return;
         if (Settings is { } open)
         {
             // Also where they may be typing: Ctrl+F finds a setting, and the keys for a chat lead back to the chats.
@@ -434,14 +504,6 @@ public sealed class Shell : Window
         }
         e.Handled = hit;
     }
-}
-
-/// <summary>The first thing someone new sees: the one step that makes the rest work.</summary>
-public sealed class Welcome : Grid
-{
-    public Welcome() => Children.Add(Col(0, new Avatar(new Who("si:beetle", "Beetle", null, "silicon"), 84).Middle(), Heading("Make your first silicon").With(t => t.TextAlignment = TextAlignment.Center).Pad(0, 18, 0, 0),
-        Text("An AI of your own, with a name and a place to work. You talk to it here.", 15, Skin.Second).With(t => t.TextAlignment = TextAlignment.Center).AtMost(380).Pad(0, 6, 0, 0),
-        Btn("New silicon", Kind.Primary, "plus", () => Here.Shell.Go("new")).Middle().Pad(0, 20, 0, 0).Id("welcome-new"), Btn("Chat with someone instead", Kind.Quiet, null, NewChat.Open).Middle().Pad(0, 6, 0, 0)).At(HorizontalAlignment.Center, VerticalAlignment.Center));
 }
 
 /// <summary>One chat in a window of its own.</summary>

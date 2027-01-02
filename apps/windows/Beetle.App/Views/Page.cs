@@ -59,14 +59,31 @@ public static class Photos
         return Made(d.FileName);
     }
 
+    /// <summary>The same for an organization's picture, which has its name on it more often than a face: where it isn't square they choose the part that shows.</summary>
+    public static async Task<(byte[] Data, string Mime)?> ChooseSquare()
+    {
+        var d = new Microsoft.Win32.OpenFileDialog { Title = "Choose a photo", Filter = "Pictures|*.png;*.jpg;*.jpeg;*.webp" };
+        if (d.ShowDialog(Here.Shell) != true) return null;
+        if (Read(d.FileName) is not { } image) return null;
+        if (!SquareCut.Needed(image.PixelWidth, image.PixelHeight)) return Cut(image, Middle(image));
+        return await SquareSheet.Ask(image) is { } part ? Cut(image, part) : null;
+    }
+
     /// <summary>The same of a file that is there already: one that was dropped.</summary>
-    public static (byte[] Data, string Mime)? Made(string file)
+    public static (byte[] Data, string Mime)? Made(string file) => Read(file) is { } image ? Cut(image, Middle(image)) : null;
+
+    private static System.Windows.Media.Imaging.BitmapSource? Read(string file)
     {
         var image = Pictures.Decode(File.ReadAllBytes(file));
-        if (image is null) { Say.Line("That file isn’t a picture Beetle can show."); return null; }
-        var side = Math.Min(image.PixelWidth, image.PixelHeight);
-        var cut = new System.Windows.Media.Imaging.CroppedBitmap(image, new Int32Rect((image.PixelWidth - side) / 2, (image.PixelHeight - side) / 2, side, side));
-        var by = Math.Min(1, 640.0 / side);
+        if (image is null) Say.Line("That file isn’t a picture Beetle can show.");
+        return image;
+    }
+    private static Int32Rect Middle(System.Windows.Media.Imaging.BitmapSource i) { var side = Math.Min(i.PixelWidth, i.PixelHeight); return new((i.PixelWidth - side) / 2, (i.PixelHeight - side) / 2, side, side); }
+
+    private static (byte[] Data, string Mime) Cut(System.Windows.Media.Imaging.BitmapSource image, Int32Rect part)
+    {
+        var cut = new System.Windows.Media.Imaging.CroppedBitmap(image, part);
+        var by = Math.Min(1, 640.0 / part.Width);
         var small = new System.Windows.Media.Imaging.TransformedBitmap(cut, new ScaleTransform(by, by));
         var jpg = new System.Windows.Media.Imaging.JpegBitmapEncoder { QualityLevel = 88 };
         // Under a clear picture goes white, not black.

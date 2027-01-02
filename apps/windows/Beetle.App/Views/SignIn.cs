@@ -7,7 +7,7 @@ public sealed class SignInPage : Grid
     private bool _advanced;
 
     /// <summary>The one on screen.</summary>
-    public static SignInPage? Now => (Here.Shell?.Content as Grid)?.Children.OfType<SignInPage>().FirstOrDefault();
+    public static SignInPage? Now => Here.Shell?.SignIn;
 
     public SignInPage()
     {
@@ -60,26 +60,27 @@ public static class SigningIn
 {
     private static SignInFlow? _flow;
     private static string _server = "";
-    private static string? _meant;
+    private static string? _meant, _then;
 
     /// <summary>One that was here already has a newer sign-in, which may open more than the old one.</summary>
     public static event Action<Hub>? Renewed;
 
     /// <param name="meant">The account they were asked to choose.</param>
     /// <param name="add">One more, or one of several: Silicon Accounts asks which, also of somebody who is signed in there.</param>
-    public static void Begin(string? meant = null, bool add = false)
+    /// <param name="then">The page that goes on once they are back: "org/welcome".</param>
+    public static void Begin(string? meant = null, bool add = false, string? then = null)
     {
-        (_flow, _meant) = (new SignInFlow(), meant.OrNull());
+        (_flow, _meant, _then) = (new SignInFlow(), meant.OrNull(), then);
         _server = Here.Repo.SignedIn ? Here.Api.Base : Here.Api.Server;
         Ui.Web.Open(_flow.Address(_server, add, _meant));
-        if (Here.Repo.SignedIn) Say.Line("Finish in your browser. You come back here by yourself.");
+        if (Here.Repo.SignedIn || Here.Shell.Begun is not null) Say.Line("Finish in your browser. You come back here by yourself.");
     }
 
     /// <summary>Signed in already, and once more: for the apps Beetle did not ask for before.</summary>
-    public static void Again(Hub of)
+    public static void Again(Hub of, string? then = null)
     {
         if (of.Session.Current?.AccountId is not { } id) return;
-        if (Here.Accounts.All.Count > 1) As(id, of.Repo.Space, "Sign in again"); else Begin(id);
+        if (Here.Accounts.All.Count > 1) As(id, of.Repo.Space, "Sign in again", then); else Begin(id, false, then);
     }
 
     internal static FrameworkElement Choose(string id) => new TextBlock { FontFamily = Skin.Font, FontSize = 14.5, Foreground = Skin.Second, TextWrapping = TextWrapping.Wrap }.With(t =>
@@ -90,10 +91,10 @@ public static class SigningIn
     });
 
     /// <summary>One certain account: which one is said first.</summary>
-    public static void As(string id, Space space, string? title = null)
+    public static void As(string id, Space space, string? title = null, string? then = null)
     {
         ISheet s = null!;
-        s = Here.Shell.Sheet(title ?? $"Sign in to {(space.IsOrg ? space.Name : AccountMenu.Bare(id))}", Col(18, Choose(id), Row(8, Btn("Cancel", Kind.Second, null, () => s.Close()), Btn("Continue", Kind.Primary, null, () => { s.Close(); Begin(id, true); }).Id("sign-in-go")).Right()), 400);
+        s = Here.Shell.Sheet(title ?? $"Sign in to {(space.IsOrg ? space.Name : AccountMenu.Bare(id))}", Col(18, Choose(id), Row(8, Btn("Cancel", Kind.Second, null, () => s.Close()), Btn("Continue", Kind.Primary, null, () => { s.Close(); Begin(id, true, then); }).Id("sign-in-go")).Right()), 400);
     }
 
     /// <summary>Their own one, of which this PC knows nothing. It is told from one of an organization by its name.</summary>
@@ -119,6 +120,9 @@ public static class SigningIn
         {
             var r = await Here.Accounts.Redeem(_server, code, flow.Verifier, _meant);
             if (r.Meant is { } m) Say.Line($"You signed in as {AccountMenu.Bare(r.Hub.Session.Current?.AccountId ?? "")}, not {AccountMenu.Bare(m)}.", "Try again", () => As(m, Here.Accounts.Ended.FirstOrDefault(e => e.Id == m)?.Space ?? Here.Accounts.Device.Orgs.Where(o => o.Account == m).Select(o => new Space(o.Name, o.Id, o.Logo)).FirstOrDefault() ?? Space.Own));
+            MakeOrg.Opened(Here.Accounts, r.Hub.Session.Current?.AccountId);
+            // Another one than was meant has no use for that page.
+            if (r.Meant is null && _then is { } then) Here.Shell.Go(then);
             if (r.New) return;
             await r.Hub.Access.Load(true);
             if (r.Meant is null && _meant is not null) Say.Line("Signed in again.");

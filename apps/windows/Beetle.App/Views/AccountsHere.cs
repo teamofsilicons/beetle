@@ -43,7 +43,7 @@ public static class AccountsHere
             ? Row(6, a.Muted ? Icon("bell-slash", 15, Skin.Faint) : null, a.Count.Length == 0 ? null : Round(Text(a.Count, 12, Skin.White, FontWeights.Medium, false).Pad(6, 1), a.Muted ? Skin.Faint : Skin.Accent, 9).With(b => b.MinWidth = 20).At(v: VerticalAlignment.Center)) : null,
             a.Place > 0 ? $"Ctrl+Alt+{a.Place}" : "").Id("account:" + a.Id));
         return new BeetleMenu().Called("Your accounts")
-            .Group(first ?? [])
+            .Group([.. first ?? [], Invited()])
             .Group([mine])
             .Group([.. others, Item("Add an account…", "plus", Add).Id("add-account")])
             .Group([said ? muted ? Item("Unmute this account", "bell", () => Here.Do(async () => { await All.Unmute(hub); Say.Line("You hear from this account again."); })) : Item("Mute this account…", "bell-slash", () => by.Dispatcher.BeginInvoke(() => Mutes(hub).Open(by, true), DispatcherPriority.Background)).Id("mute-account") : null,
@@ -93,27 +93,17 @@ public static class AccountsHere
 
     // ---------- one more ----------
 
-    /// <summary>What else can be opened on this PC: the organizations they are in, their own account, or another one.</summary>
-    public static void Add()
-    {
-        if (All.All.Count >= SignIns.Most) { Say.Line("Ten accounts fit on one device. Sign out of one first."); return; }
-        var box = new Border();
-        ISheet s = null!;
-        void Draw()
-        {
-            var d = All.Device;
-            var own = All.All.Any(h => h.Repo.Chosen && !h.Repo.Space.IsOrg);
-            box.Child = Col(0, d.Orgs.Count == 0 ? null : Section("Your organizations").Pad(4, 0, 0, 7),
-                d.Orgs.Count == 0 ? null : Card([.. d.Orgs.Select(o => (UIElement)ListRow(o.Name, o.Account is { } a ? AccountMenu.Bare(a) : null, null, Mark(new(o.Name, o.Id, o.Logo), 32), null, () => { s.Close(); SigningIn.As(o.Account ?? "", new(o.Name, o.Id, o.Logo)); }).Id("org:" + o.Id))]),
-                d.Away ? Small("Your organizations can’t be read now.").Pad(4, 8, 0, 0) : null,
-                Card(own ? null : ListRow("Your individual account", "Your own silicons and chats, in no organization.", "user", null, null, () => { s.Close(); SigningIn.Own(); }).Id("add-own"),
-                    ListRow("Another Silicon Account", "Somebody else’s, or one you have beside this.", "user-plus", null, null, () => { s.Close(); SigningIn.Begin(null, true); }).Id("add-other")).Pad(0, d.Orgs.Count == 0 ? 0 : 18, 0, 0));
-        }
-        Draw();
-        s = Here.Shell.Sheet("Add an account", box, 440);
-        async void Read() { await All.Read(); if (box.IsLoaded) Draw(); }
-        Read();
-    }
+    /// <summary>What else can be opened on this PC: the organizations they are in, their own account, or another one (Org/Choose.cs).</summary>
+    public static void Add() => Here.Shell.Begins("accounts/add");
+
+    /// <summary>At the foot of the pages that fill the window: the others that are here, one more, or none.</summary>
+    public static BeetleMenu Another() => new BeetleMenu().Called("Use another account")
+        .Group(AccountMenu.Others(All).Where(a => a.Gone is null).Select(a => Line(a.Title, a.Id, Face(a.Face, a.Space, 30, a.Hub), a.Says, () => Open(a)).Id("account:" + a.Id)))
+        .Group([Item("Another Silicon Account", "user-plus", () => SigningIn.Begin(null, true)).Id("add-other"), Item(All.Several ? "Sign out of this account" : "Sign out", "sign-out", SettingsPage.SignOut)]);
+
+    /// <summary>Organizations that wait for an answer.</summary>
+    private static MenuItem? Invited() => All.Device.Invites is not { Count: > 0 } some ? null
+        : Item(some.Count == 1 ? $"{some[0].OrgName} invited you" : $"{some.Count} invitations", "envelope-simple", () => Here.Shell.Go(some.Count == 1 ? $"org/invite/{some[0].Id.Enc()}" : "accounts/add")).Id("invited");
 
     /// <summary>Which account something goes out from. Nothing with one.</summary>
     public static FrameworkElement? Chooser(Hub now, Action<Hub> pick)
