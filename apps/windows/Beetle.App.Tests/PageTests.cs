@@ -56,13 +56,10 @@ public class PageTests
     private static void With(Func<House, PcLink, Window, Task> what) => Assert.True(Pc.One.On.InvokeAsync(async () =>
     {
         var house = new House();
-        using var hub = new Hub(new Places(Pc.One.Folder("page-" + Guid.NewGuid().ToString("N")[..6])), new DpapiSeal(), "http://127.0.0.1:9", "test", house);
-        hub.Session.Save(new SignIn("http://127.0.0.1:9", "sid-1", "c:ana"));
-        var was = (Here.Hub, Here.Pc);
-        (Here.Hub, Here.Pc) = (hub, new PcLink(hub, new PcFacts(), new WindowsPc(), new Folders(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), [hub.Places.Root]), () => false, "1.0", 1));
+        using var stage = new Stage("page", house);
         var w = new Window { Width = 860, Height = 1100, Title = "beetle-test", Background = Skin.Canvas, FontFamily = Skin.Font, FontSize = 15 };
         try { w.Show(); await what(house, Here.Pc, w); }
-        finally { (w.Content as IDisposable)?.Dispose(); await Pc.Left(w.Content as FrameworkElement ?? w, w.Close); Here.Pc.May.Dispose(); (Here.Hub, Here.Pc) = was; }
+        finally { (w.Content as IDisposable)?.Dispose(); await Pc.Left(w.Content as FrameworkElement ?? w, w.Close); }
     }).Task.Unwrap().Wait(TimeSpan.FromSeconds(60)), "It did not end.");
 
     private static T? Find<T>(Window w, string id) where T : FrameworkElement => Make.Under(w).OfType<T>().FirstOrDefault(e => AutomationProperties.GetAutomationId(e) == id && e.IsVisible);
@@ -337,9 +334,10 @@ public class PageTests
 
         me.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
         var lines = foot.Opened!.Items.OfType<MenuItem>().ToList();
-        Assert.Equal(["Ana", "Settings", "Sign out"], lines.Select(i => i.Header));
-        Assert.Equal(["Ana, in use", "", ""], lines.Select(Name));
-        Assert.Equal([true, false, false], lines.Select(i => i.IsChecked));
+        // With one account nothing says which it is: there is only the way to add another.
+        Assert.Equal(["Add an account…", "Settings", "Sign out"], lines.Skip(1).Select(i => i.Header));
+        Assert.Equal(["Ana, in use", "", "", ""], lines.Select(Name));
+        Assert.Equal([true, false, false, false], lines.Select(i => i.IsChecked));
         foot.Opened.IsOpen = false;
         Proof.Keep(w, "foot");
 

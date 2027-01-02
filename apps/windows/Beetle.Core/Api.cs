@@ -46,8 +46,12 @@ public sealed class Api : IDisposable
     // Only the sign-in in use can end: an answer to the one before it says nothing about this one.
     private void Ended(HttpRequestMessage asked)
     {
-        if (_store.Current is { } s && asked.Headers.TryGetValues("Cookie", out var c) && c.Contains($"beetle_sid={s.Sid}")) SignedOut?.Invoke();
+        if (_store.Current is { } s && asked.Options.TryGetValue(By, out var sid) && sid == s.Sid) SignedOut?.Invoke();
     }
+    private static readonly HttpRequestOptionsKey<string> By = new("by");
+    /// <summary>The accounts signed in here beside this one. Only what is about the whole PC says them.</summary>
+    internal Func<IEnumerable<SignIn>>? Beside { get; init; }
+    private static readonly string[] OfTheDevice = ["/api/feed", "/api/device/", "/api/auth/", "/api/phone/devices/"];
     /// <summary>The build Beetle says it is, when an answer carries it.</summary>
     public string? Build { get; private set; }
 
@@ -77,8 +81,13 @@ public sealed class Api : IDisposable
         var req = new HttpRequestMessage(method, Url(path));
         req.Headers.TryAddWithoutValidation("User-Agent", _agent);
         // The sign-in goes to Beetle itself and nowhere else: same scheme, host and port.
-        if ((by ?? _store.Current) is { } s && Uri.Compare(req.RequestUri, new Uri(Base), UriComponents.SchemeAndServer, UriFormat.Unescaped, StringComparison.OrdinalIgnoreCase) == 0)
-            req.Headers.TryAddWithoutValidation("Cookie", $"beetle_sid={s.Sid}");
+        if (Uri.Compare(req.RequestUri, new Uri(Base), UriComponents.SchemeAndServer, UriFormat.Unescaped, StringComparison.OrdinalIgnoreCase) != 0) return req;
+        // This app knows organizations: Beetle tells it of them.
+        req.Headers.TryAddWithoutValidation("Beetle-Knows", "orgs");
+        if ((by ?? _store.Current) is not { } s) return req;
+        req.Options.Set(By, s.Sid);
+        var also = by is null && Beside is { } all && OfTheDevice.Any(d => req.RequestUri!.AbsolutePath.StartsWith(d, StringComparison.Ordinal)) ? string.Join('.', all().Where(o => o.Base == s.Base && !o.Same(s)).Select(o => o.Sid).Take(SignIns.Most - 1)) : "";
+        req.Headers.TryAddWithoutValidation("Cookie", also.Length == 0 ? $"beetle_sid={s.Sid}" : $"beetle_sid={s.Sid}; beetle_also={also}");
         return req;
     }
 

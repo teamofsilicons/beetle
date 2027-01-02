@@ -144,26 +144,13 @@ public class SignInAgainTests
         var b = new FakeBeetle();
         b.On("POST", "/api/auth/app/redeem", J.Obj(("sid", "sid-2"), ("account", J.Obj(("id", "c:ana")))));
         b.On("POST", "/api/auth/logout", J.Obj(("ok", true)));
-        var hub = Make.Hub(t, b);
+        var all = Make.Accounts(t, b);
+        var hub = all.Now;
         hub.Chats.Of("s:scout").Typed("Half a thou", 11);
-        await hub.Repo.RedeemAgain("https://beetle.test", "code", "verifier");
+        Assert.Same(hub, (await all.Redeem("https://beetle.test", "code", "verifier", "c:ana")).Hub);
         Assert.Equal("sid-2", hub.Session.Current!.Sid);
         Assert.Equal("Half a thou", hub.Chats.Of("s:scout").Input);
         Assert.Equal("beetle_sid=sid-1", b.Heard.Single(h => h.Path == "/api/auth/logout").Request.Headers.GetValues("Cookie").Single());
-    });
-
-    [Fact]
-    public void Someone_else_is_turned_away() => Pump.Run(async () =>
-    {
-        using var t = new Temp();
-        var b = new FakeBeetle();
-        b.On("POST", "/api/auth/app/redeem", J.Obj(("sid", "sid-2"), ("account", J.Obj(("id", "c:ben")))));
-        b.On("POST", "/api/auth/logout", J.Obj(("ok", true)));
-        var hub = Make.Hub(t, b);
-        var e = await Assert.ThrowsAsync<ApiError>(() => hub.Repo.RedeemAgain("https://beetle.test", "code", "verifier"));
-        Assert.Contains("c:ben", e.Message);
-        Assert.Equal("sid-1", hub.Session.Current!.Sid);
-        Assert.Equal("beetle_sid=sid-2", b.Heard.Single(h => h.Path == "/api/auth/logout").Request.Headers.GetValues("Cookie").Single());
     });
 
     [Fact]

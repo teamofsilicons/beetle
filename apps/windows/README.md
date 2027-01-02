@@ -47,9 +47,24 @@ silicon's own. A new setting is a row with a `Mark("name", …)` and a line in `
 `Shell.Go("settings/<part>")` opens one, and so does `Beetle.exe --go settings/<part>`. So do Ctrl+comma, the button
 beside the plus over the chat list, and the menu at its foot.
 
-The foot of the chat list (`Views/FootPanel.cs`) is two buttons. Who you are opens a menu, upwards: the accounts on this PC with a tick at the
-one in use, Settings, Sign out, and over them what silicons ask about this PC. The accounts come from one list, `Views/AccountsHere.cs`, with
-one in it today: switching between several is done there. The rings beside it are your Home, and open it; a guest has none.
+The foot of the chat list (`Views/FootPanel.cs`) is two buttons. Who you are opens a menu, upwards (`Views/AccountsHere.cs`): the accounts on this
+PC with a tick at the one in use, Add an account, Settings, Sign out, and over them what silicons ask about this PC. The rings beside it are your
+Home, and open it; a guest has none.
+
+## Several accounts
+
+Up to ten accounts are signed in side by side (docs/organizations.md, "Several accounts on one device"). `Beetle.Core/Accounts.cs` has them all:
+each is a `Hub` of its own, with its sign-in, its chats, drafts, files and settings in folders of its own, and a `PcLink` of its own
+(`Computer/Computers.cs`), with its own permissions. So what belongs to one has no way to another, and a part of this PC that is allowed in one account
+isn't in any other. One is in use, `Here.Hub`. Only its feed is open, and what comes for the others comes through it, marked with whose it is.
+
+- **Switching** draws what is known and waits for nothing. `Accounts.Leaving` is when everything on screen lets go of the account it began with, and
+  `Switched` when the next one is there. So whatever listens to an account keeps the `Hub` it began with, and never asks `Here.Hub` again at its end.
+- **Outside the window** everything carries its account: a notification and what is answered in it (`Sys/Toasts.cs`, the word `as`), the taskbar's list
+  (`--as`), a call, a question about this PC, an open document. With one account nothing is named anywhere.
+- **Whoever updates** keeps what they had: the one sign-in of before becomes the first, and its folders stay. `AccountsTests` opens a folder that the
+  version before this wrote.
+- A setting is this PC's (the window, sounds, the shortcut) unless it is named in `Prefs.OfTheAccount` (`Beetle.Core/Session.cs`).
 
 ## What floats
 

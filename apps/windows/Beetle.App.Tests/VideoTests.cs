@@ -85,11 +85,12 @@ public class VideoTests
         public MadeUp Shown { get; } = new();
         public Hub Hub { get; }
         public Calls Calls { get; }
+        private readonly Stage _stage;
         public Around()
         {
             Ring = new Ring(Rooms);
-            Hub = Here.Hub = new Hub(new Places(Path.Combine(Pc.One.Room, "video-" + Guid.NewGuid().ToString("N")[..6])), new DpapiSeal(), "http://127.0.0.1:9", "test", Ring);
-            Hub.Session.Save(new SignIn("http://127.0.0.1:9", "sid-1", "c:ana"));
+            _stage = new Stage("video", Ring);
+            Hub = _stage.Hub;
             (Hub.Prefs["call_notice"], Hub.Prefs["call_notice_by"]) = (CallNotice.Today, Hub.Session.Current!.Name!);
             Hub.Prefs["features"] = J.Obj(("addToCall", true), ("removeFromCall", true), ("joinCall", true), ("shareScreen", true));
             Hub.Repo.Restore();
@@ -106,7 +107,7 @@ public class VideoTests
             await room.ConnectAsync(g.Url, g.Token, new RoomOptions { AutoSubscribe = true, Dynacast = true, AdaptiveStream = true });
             return (room, sight);
         }
-        public void Dispose() { Rooms.Dispose(); Hub.Dispose(); }
+        public void Dispose() { Rooms.Dispose(); _stage.Dispose(); }
     }
 
     /// <summary>Joining lets go of the room before it first, which takes a moment. What they press in it counts.</summary>

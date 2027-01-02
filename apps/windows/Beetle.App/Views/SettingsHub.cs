@@ -15,6 +15,7 @@ public sealed class SettingsHub : Grid, IDisposable
     private readonly Border _list = new(), _in = new(), _crumbs = new();
     private readonly List<string> _before = [];
     private readonly IInputElement? _was = Keyboard.FocusedElement;
+    private readonly Core.Computer.PcLink _pc = Here.Pc;
 
     /// <summary>Where it is: "general", "computer/terminals".</summary>
     public string At { get; private set; } = "";
@@ -33,8 +34,11 @@ public sealed class SettingsHub : Grid, IDisposable
             else if (e.Key == Key.Down) { e.Handled = true; _list.MoveFocus(new TraversalRequest(FocusNavigationDirection.First)); }
         };
         var side = new Border { Width = 232, BorderBrush = Skin.Line, BorderThickness = new(0, 0, 1, 0), Child = Col(0, _find.Pad(12, 14, 12, 8), Scroll(_list.Pad(8, 0, 8, 12)).Grow()) };
-        var panel = Round(Row(0, side, Col(0, _crumbs, _in.Grow()).Grow()), Skin.Canvas, 18, null, Skin.LineStrong);
-        (panel.MaxWidth, panel.MaxHeight, panel.ClipToBounds) = (1180, 900, true);
+        var inside = Row(0, side, Col(0, _crumbs, _in.Grow()).Grow());
+        // What is in it has a ground of its own: without this its square corners cover the round ones.
+        inside.SizeChanged += (_, e) => inside.Clip = new RectangleGeometry(new Rect(e.NewSize), 17, 17);
+        var panel = Round(inside, Skin.Canvas, 18, null, Skin.LineStrong);
+        (panel.MaxWidth, panel.MaxHeight) = (1180, 900);
         panel.Margin = new(28, 24, 28, 24);
         SizeChanged += (_, _) => { var small = ActualWidth < 900; panel.Margin = small ? new(12) : new(28, 24, 28, 24); side.Width = small ? 196 : 232; };
         Children.Add(panel);
@@ -47,7 +51,7 @@ public sealed class SettingsHub : Grid, IDisposable
 
     private void Listen(bool on)
     {
-        if (on) { Here.Pc.Changed += Marks; Here.Updates.Changed += Marks; } else { Here.Pc.Changed -= Marks; Here.Updates.Changed -= Marks; }
+        if (on) { _pc.Changed += Marks; Here.Updates.Changed += Marks; } else { _pc.Changed -= Marks; Here.Updates.Changed -= Marks; }
     }
     // What waits in a part shows beside its name; while they search there is nothing to mark.
     private void Marks() { if (_find.Text.Trim().Length == 0 && !_list.IsKeyboardFocusWithin) List(); }

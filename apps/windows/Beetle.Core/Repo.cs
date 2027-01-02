@@ -28,13 +28,20 @@ public sealed class Hub : IDisposable
     /// <summary>Who is here, what there is to tell them of, and how loudly.</summary>
     public Attention Attention { get; }
 
+    /// <summary>All that are signed in on this PC, this one among them. Null: it stands alone.</summary>
+    public Accounts? Accounts { get; }
+
     public Hub(Places places, ISeal seal, string server, string version = "dev", HttpMessageHandler? handler = null, Func<DateTimeOffset>? clock = null)
+        : this(places, seal, new SessionStore(places, seal), new Prefs(places), server, version, handler, clock, null) { }
+
+    internal Hub(Places places, ISeal seal, SessionStore session, Prefs prefs, string server, string version, HttpMessageHandler? handler, Func<DateTimeOffset>? clock, Accounts? accounts)
     {
         Places = places;
         Seal = seal;
-        Session = new SessionStore(places, seal);
-        Prefs = new Prefs(places);
-        Api = new Api(Session, server, version, handler);
+        Accounts = accounts;
+        Session = session;
+        Prefs = prefs;
+        Api = new Api(Session, server, version, handler) { Beside = accounts is null ? null : () => accounts.SignIns.All };
         Drafts = new Drafts(places, Session);
         Attention = new Attention(this, clock);
         Repo = new Repo(this);
@@ -50,7 +57,7 @@ public sealed class Hub : IDisposable
         Api.SignedOut += () =>
         {
             var ended = Session.Current;
-            void Go() { if (ended is not null && Session.Current == ended) Repo.Forget(); }
+            void Go() { if (ended is null || !ended.Is(Session.Current)) return; if (accounts is null) Repo.Forget(); else accounts.Refused(this); }
             if (home is null) Go(); else home.Post(_ => Go(), null);
         };
     }
@@ -86,7 +93,7 @@ public sealed class Repo(Hub hub)
     public IReadOnlyList<SiliconSpec> Silicons { get; private set; } = [];
     public bool Connected { get; private set; }
     /// <summary>This app's name for its feed, by which Beetle knows which chat is on screen.</summary>
-    public string Tab { get; } = "win-" + Guid.NewGuid().ToString("N")[..8];
+    public string Tab { get; } = hub.Accounts?.Tab ?? "win-" + Guid.NewGuid().ToString("N")[..8];
     public string? Focused { get; private set; }
 
     public bool SignedIn => hub.Session.Current is not null;
@@ -104,8 +111,7 @@ public sealed class Repo(Hub hub)
     /// <summary>What was known last time shows at once; Beetle's answer replaces it a moment later.</summary>
     public void Restore()
     {
-        if (hub.Session.Current is not { } s) return;
-        hub.Prefs[Last] = s.Name;
+        if (hub.Session.Current is null) return;
         if (hub.Prefs["me"] is { IsObject: true } m) Me = new Me(m);
         if (hub.Prefs["features"] is { IsObject: true } f) Features = new Features(f);
         if (hub.Prefs["rail"] is { IsObject: true } r)
@@ -118,38 +124,17 @@ public sealed class Repo(Hub hub)
 
     // ---------- signing in and out ----------
 
-    /// <summary>Takes the one-time code Beetle handed back after Silicon Accounts, with this PC's secret half.</summary>
-    public async Task Redeem(string server, string code, string verifier)
+    /// <summary>The same person signed in once more: for the apps Beetle did not ask for before, or as they chose this account again. Everything on this PC stays.</summary>
+    internal async Task Renewed(SignIn had)
     {
-        var r = await Api.Post("/api/auth/app/redeem", J.Obj(("code", code), ("verifier", verifier)));
-        if (r.Said("sid") is not { } sid) throw new ApiError(500, "bad_answer", "Beetle didn’t finish the sign-in.", "Try again.");
-        var now = new SignIn(server, sid, r["account"].S("id"));
-        // Whoever was here before may have left things for their own next sign-in. They are nobody else's.
-        if (hub.Prefs[Last].Text != now.Name) { Places.Empty(hub.Places.Files); Places.Empty(hub.Places.Cache); }
-        hub.Prefs[Last] = now.Name;
-        hub.Session.Save(now);
-        hub.Drafts.ClearOthers();
-        await Load();
-    }
-    private const string Last = "last_account";
-
-    /// <summary>The same person signs in once more, so Beetle may use the apps it did not ask for before. Everything on this PC stays.</summary>
-    public async Task RedeemAgain(string server, string code, string verifier)
-    {
-        var had = hub.Session.Current ?? throw new ApiError(401, "unauthenticated", "Sign in again.");
-        var r = await Api.Post("/api/auth/app/redeem", J.Obj(("code", code), ("verifier", verifier)));
-        if (r.Said("sid") is not { } sid) throw new ApiError(500, "bad_answer", "Beetle didn’t finish the sign-in.", "Try again.");
-        var id = r["account"].S("id");
-        if (id != had.AccountId) { await Close(new SignIn(server, sid, id)); throw new ApiError(403, "other_account", $"That was {id}. You are signed in here as {had.AccountId}.", "Use the same account, or sign out first."); }
-        hub.Session.Save(new SignIn(server, sid, id));
         // The feed was the old sign-in's, and ends with it.
         if (_feed is not null) { hub.Attention.Dropped(); Reconnect(); }
-        await Close(had);
+        if (!had.Is(hub.Session.Current)) await Close(had);
         await Load();
     }
 
-    // Ends a sign-in that is not the one in use.
-    private async Task Close(SignIn s) { try { await Api.Request("POST", "/api/auth/logout", null, default, 20, s); } catch (ApiError) { } }
+    /// <summary>Ends a sign-in that is not the one in use.</summary>
+    internal async Task Close(SignIn s) { try { await Api.Request("POST", "/api/auth/logout", null, default, 20, s); } catch (ApiError) { } }
 
     public async Task SignOut()
     {
@@ -173,7 +158,7 @@ public sealed class Repo(Hub hub)
         OwnEmoji = [];
         hub.Attention.Forget();
         Me = null; _railRead++; Items = []; Hidden = []; _pendingPreviews.Clear(); Loaded = false; Problem = null;
-        Invitations = []; Home = null; Silicons = []; Features = Features.None; Focused = null; _onScreenCid = null; _doings.Clear();
+        Invitations = []; Home = null; Silicons = []; Features = Features.None; Focused = null; _onScreenCid = null; _doings.Clear(); Counted = null; Quiet = Quiet.None; Blocked = null;
         SignedOut?.Invoke();
         Places.Empty(hub.Places.Cache);
     }
@@ -215,6 +200,7 @@ public sealed class Repo(Hub hub)
         var me = new Me(j);
         if (me.Account is null) { if (SignedIn) Forget(); return false; }
         Me = me;
+        hub.Session.Called(me.Account.Id, me.Account.Uuid);
         Read("me");
         if (!me.Member) Read("home");
         hub.Prefs["me"] = j;
@@ -237,7 +223,7 @@ public sealed class Repo(Hub hub)
             var j = await Api.Get("/api/rail");
             // News of the feed overtook this answer: asked once more, so both are in it.
             if (read == _railRead && version != _railRevision) { version = _railRevision; j = await Api.Get("/api/rail"); }
-            if (owner != hub.Session.Current || read != _railRead) return;
+            if (!owner.Is(hub.Session.Current) || read != _railRead) return;
             if (version != _railRevision && Loaded) { _ = Later(read); return; }
             var r = new Rail(j);
             if (r.Stale)
@@ -272,6 +258,32 @@ public sealed class Repo(Hub hub)
 
     private static J WithoutDrafts(J rows) => J.Arr(rows.Items.Select(i => i.With("draftPreview", null).With("draftVersion", null)));
     private static List<RailItem> Sorted(IEnumerable<RailItem> items) { var l = items.ToList(); return l.OrderBy(x => x, Comparer<RailItem>.Create(RailItem.Compare)).ToList(); }
+
+    /// <summary>For an account that isn't in use: what its list and its number say. The rest is read as it is opened.</summary>
+    internal async Task LoadAside() { if (await LoadMe()) await Task.WhenAll(LoadRail(), LoadInvitations(), hub.Asks.Load()); }
+
+    /// <summary>What waits here as Beetle counts it, while another account is in use. Null: nobody said.</summary>
+    public int? Counted { get; internal set; }
+    internal void Count(int n)
+    {
+        if (Counted == n) return;
+        var less = n < Counted;
+        Counted = n;
+        // Read on another of their devices: which chat it was, the list knows, and what was said of it goes.
+        if (less) _ = LoadRail(); else RailChanged?.Invoke();
+    }
+
+    /// <summary>Where this account works, as last said.</summary>
+    public Space Space => Me?.Space ?? Space.Own;
+    /// <summary>Whether it is muted, on all its devices.</summary>
+    public Quiet Quiet { get; private set; } = Quiet.None;
+    internal void Took(Quiet q) { if (q == Quiet) return; Quiet = q; MeChanged?.Invoke(); }
+    /// <summary>Whether this account is a Beetle of its own, as the list of this PC's accounts says. Null: it hasn't been asked.</summary>
+    internal bool? Choice { get; set; }
+    /// <summary>False: somebody who only uses an organization, and never said that they want a Beetle of their own.</summary>
+    public bool Chosen => Choice ?? Me?.Start != "choose";
+    /// <summary>Its organization doesn't allow an app that Beetle needs: which one, if it is known. Null: nothing is in the way.</summary>
+    public string? Blocked { get; internal set; }
 
     public async Task LoadInvitations()
     {
@@ -374,10 +386,10 @@ public sealed class Repo(Hub hub)
         {
             try
             {
-                await foreach (var ev in Api.Stream($"/api/feed?tab={Tab}&says=1", stop.Token))
+                await foreach (var ev in Api.Stream($"/api/feed?tab={Tab}&says=1{(hub.Accounts is null ? "" : "&beside=1")}", stop.Token))
                 {
-                    if (stop.IsCancellationRequested || owner != hub.Session.Current) return;
-                    if (ev.Type == Api.Dropped) { _dropped = true; Connected = false; hub.Attention.Dropped(); RailChanged?.Invoke(); continue; }
+                    if (stop.IsCancellationRequested || !owner.Is(hub.Session.Current)) return;
+                    if (ev.Type == Api.Dropped) { _dropped = true; Connected = false; hub.Attention.Dropped(); hub.Accounts?.Dropped(); RailChanged?.Invoke(); continue; }
                     if (ev.Type == Api.Opened)
                     {
                         Connected = true;
@@ -393,15 +405,30 @@ public sealed class Repo(Hub hub)
 
     private bool _dropped;
     public void StopFeed() { _feed?.Cancel(); _feed = null; Connected = false; }
+    /// <summary>Another account is in use: its feed brings what comes for this one.</summary>
+    internal void Rest()
+    {
+        StopFeed();
+        hub.Attention.Rest();
+        (Focused, _onScreenCid) = (null, null);
+    }
+    /// <summary>What comes for this account reaches it: by its own feed, or by that of the one in use.</summary>
+    internal bool Live => Connected || hub.Accounts is { } all && all.Now != hub && all.Now.Repo.Connected;
+
     /// <summary>The PC slept: the line from before is gone, though nobody has said so yet.</summary>
     public void Reconnect() { StopFeed(); _dropped = true; StartFeed(); }
 
     /// <summary>One event of the feed. (Open to tests, which have no server to say it.)</summary>
     public void OnFeed(J ev)
     {
+        if (ev.Said("for") is { } whose && hub.Accounts is { } all && (whose != MyId || ev.Type == "account.gone")) { all.Heard(ev, whose); return; }
         switch (ev.Type)
         {
+            case "me": _ = LoadMe(); break;
+            case "notify": Took(new Quiet(ev)); break;
+            case "accounts": _ = hub.Accounts?.Read(); break;
             case "hello":
+                hub.Accounts?.Greeted();
                 _ = Greet();
                 _ = LoadRail();
                 _ = LoadInvitations();
@@ -442,6 +469,8 @@ public sealed class Repo(Hub hub)
                         Unread = e.Mine || (hub.Attention.Knows ? ev.B("seen") : hub.Attention.OnScreen(key)) ? it.Unread : it.Unread + 1,
                         Last = new Last(e.Text.IsBlank() ? e.Label : e.Text, e.At, e.From, e.Mine), At = e.At ?? it.At,
                     });
+                // Of an account that isn't in use only the message itself comes, and not the list's item for a new chat.
+                else if (ev["chat"].IsObject && Item(key) is null) _ = LoadRail();
                 break;
         }
         hub.Attention.Heard(ev);

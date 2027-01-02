@@ -28,7 +28,7 @@ public sealed class PcLink
     private CancellationTokenSource? _run;
     private J _told = J.Null;
     private Task? _reading;
-    private bool _again, _switching;
+    private bool _again, _switching, _off;
 
     public Permissions May { get; }
     public Runner Runner { get; }
@@ -49,13 +49,25 @@ public sealed class PcLink
     public string Device => _hub.Prefs.DeviceId;
     private string At => $"/api/phone/devices/{Device.Enc()}";
 
-    public PcLink(Hub hub, IPcFacts facts, IPc pc, Folders folders, Func<bool> elevated, string version, int code)
+    /// <summary>Whose it is: each account has one of its own.</summary>
+    public Hub Hub => _hub;
+
+    /// <param name="hub">The account.</param>
+    /// <param name="facts">What Windows says of this PC.</param>
+    /// <param name="pc">This PC itself.</param>
+    /// <param name="folders">What no silicon gets to.</param>
+    /// <param name="elevated">Whether Beetle runs as administrator.</param>
+    /// <param name="version">This Beetle's version.</param>
+    /// <param name="code">The same as a number.</param>
+    /// <param name="may">The account's part of who may do what on this PC. Without: the whole of it, for an account that is alone.</param>
+    public PcLink(Hub hub, IPcFacts facts, IPc pc, Folders folders, Func<bool> elevated, string version, int code, Permissions? may = null)
     {
         (_hub, _facts, _version, _code, Folders) = (hub, facts, version, code, folders);
-        May = new Permissions(hub.Places, hub.Seal);
+        May = may ?? new Permissions(hub.Places, hub.Seal);
+        _off = May.Off;
         Log = new JobLog(hub.Places, hub.Session);
         Runner = new Runner(hub.Api, May, new Gate(May, folders, elevated), folders, Log, pc, Device);
-        May.Changed += () => Changed?.Invoke();
+        May.Changed += () => { Switched(); Changed?.Invoke(); };
         Runner.Changed += () => Changed?.Invoke();
         if (May.WasTampered) Log.Note("permissions", new Who("", "Beetle"), "reset", "Who may use this PC was changed from outside Beetle, so all that was chosen is gone.");
     }
@@ -89,6 +101,16 @@ public sealed class PcLink
     {
         Forget();
         try { await _hub.Api.Delete(At); } catch (ApiError) { }
+    }
+
+    /// <summary>The main switch is one for all accounts: it was pressed in another one, or Beetle said so there.</summary>
+    private void Switched()
+    {
+        if (_off == May.Off) return;
+        _off = May.Off;
+        if (_switching) return;
+        if (_off) Runner.StopAll("Everything was turned off on this PC.");
+        if (_run is not null) _ = Reread();
     }
 
     public J Registration()
@@ -178,7 +200,8 @@ public sealed class PcLink
         if (!state.IsObject) return;
         State = state;
         if (_switching) { }
-        else if (Mine.B("off") && !May.Off) { May.Off = true; Runner.StopAll("Everything was turned off on this PC."); }
+        else if (Mine.B("off") && May.OwesOn) _ = Quietly(TellOn());
+        else if (Mine.B("off") && !May.Off) May.Off = true;
         else if (!Mine.IsNull && May.Off && !Mine.B("off")) _ = Quietly(_hub.Api.Put($"/api/phone/access/devices/{Target.Enc()}", J.Obj(("on", false), ("from", Device))));
         var here = state["silicons"].Items.ToDictionary(s => s.S("id"), s => s);
         foreach (var (who, parts) in May.All())
@@ -329,13 +352,19 @@ public sealed class PcLink
     /// <summary>The one switch for all of it.</summary>
     public async Task SetOff(bool off)
     {
-        May.Off = off;
-        if (off) Runner.StopAll();
-        if (Target.Length == 0) return;
         _switching = true;
-        try { await _hub.Api.Put($"/api/phone/access/devices/{Target.Enc()}", J.Obj(("on", !off), ("from", Device))); await Reread(); }
+        try
+        {
+            May.Off = off;
+            if (off) Runner.StopAll();
+            if (Target.Length == 0) return;
+            if (off) await _hub.Api.Put($"/api/phone/access/devices/{Target.Enc()}", J.Obj(("on", false), ("from", Device))); else await TellOn();
+            await Reread();
+        }
         finally { _switching = false; }
     }
+    // Until Beetle took it, what it says of this PC is older than what was pressed here.
+    private async Task<J> TellOn() { var r = await _hub.Api.Put($"/api/phone/access/devices/{Target.Enc()}", J.Obj(("on", true), ("from", Device))); May.OwesOn = false; return r; }
 
     public async Task SetPhoneAsks(bool on) { May.PhoneAsks = on; await Register(true); }
 

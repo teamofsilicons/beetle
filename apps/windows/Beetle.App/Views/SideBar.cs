@@ -6,6 +6,8 @@ namespace Beetle.App.Views;
 public sealed class SideBar : Grid
 {
     private readonly Shell _shell;
+    /// <summary>The account it was made for: another one has a list of its own.</summary>
+    private readonly Hub _hub = Here.Hub;
     private readonly Box _find = new() { Hint = "Search" };
     private readonly Flex _chips = Row(4), _list = Col(0), _head;
     private readonly ScrollViewer _scroll;
@@ -34,7 +36,7 @@ public sealed class SideBar : Grid
         _head = Row(4).Pad(12, 11, 9, 8);
         _scroll = Scroll(_list.Pad(7, 0, 7, 10));
         Children.Add(Col(0, _head, _find.Pad(12, 0), new ScrollViewer { Content = _chips.Pad(12, 8, 12, 8), HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false }.With(SideWheel), _scroll.Grow(), new Border { BorderBrush = Skin.Line, BorderThickness = new(0, 1, 0, 0), Child = new FootPanel { Padding = new(6) } }));
-        Loaded += (_, _) => { Off(); Here.Repo.RailChanged += Draw; Here.Calls.Changed += Going; Here.Repo.DoingChanged += Does; Here.Repo.InvitationsChanged += Draw; Here.Hub.Asks.Changed += Draw; Head(); Draw(); };
+        Loaded += (_, _) => { Off(); _hub.Repo.RailChanged += Draw; Here.Calls.Changed += Going; _hub.Repo.DoingChanged += Does; _hub.Repo.InvitationsChanged += Draw; _hub.Repo.MeChanged += Head; _hub.Asks.Changed += Draw; Head(); Draw(); };
         Unloaded += (_, _) => Off();
         // "3 min" goes on by itself.
         Media.Every(TimeSpan.FromSeconds(45), this, Draw);
@@ -53,7 +55,7 @@ public sealed class SideBar : Grid
         System.Windows.Automation.AutomationProperties.SetHelpText(row, doing?.Say ?? "");
     }
 
-    private void Off() { Here.Repo.RailChanged -= Draw; Here.Calls.Changed -= Going; Here.Repo.DoingChanged -= Does; Here.Repo.InvitationsChanged -= Draw; Here.Hub.Asks.Changed -= Draw; }
+    private void Off() { _hub.Repo.RailChanged -= Draw; Here.Calls.Changed -= Going; _hub.Repo.DoingChanged -= Does; _hub.Repo.InvitationsChanged -= Draw; _hub.Repo.MeChanged -= Head; _hub.Asks.Changed -= Draw; }
     private static void SideWheel(ScrollViewer s) => s.PreviewMouseWheel += (_, e) => { s.ScrollToHorizontalOffset(s.HorizontalOffset - e.Delta / 2.0); e.Handled = true; };
 
     public void Find() { _find.Focus(); _find.SelectAll(); }
@@ -66,12 +68,17 @@ public sealed class SideBar : Grid
         _shell.OpenChat(_order[(at < 0 ? (by > 0 ? 0 : _order.Count - 1) : (at + by + _order.Count) % _order.Count)]);
     }
 
+    private string? _named;
     private void Head()
     {
+        // In an organization its name stands there: that is where one is.
+        var space = _hub.Repo.Space;
+        if (_named == space.ToString()) return;
+        _named = space.ToString();
         _head.Children.Clear();
         Press add = null!;
         add = IconBtn("plus", "New (Ctrl+N)", () => Menu(Item("New chat", "chat-circle", NewChat.Open), Item("New group", "users-three", () => NewChat.Open(true)), Item("New silicon", "sparkle", () => _shell.Go("new"))).Open(add), 36).Id("new");
-        _head.Children.Add(Text("Chats", 19, null, FontWeights.SemiBold).Pad(4, 0, 0, 0).Grow());
+        _head.Children.Add(space.IsOrg ? Row(9, AccountsHere.Mark(space, 26), Text(space.Name, 18, null, FontWeights.SemiBold, false).Grow()).Called($"Chats in {space.Name}").Id("where").Pad(3, 0, 0, 0).Grow() : Text("Chats", 19, null, FontWeights.SemiBold).Pad(4, 0, 0, 0).Grow());
         _head.Children.Add(IconBtn("gear-six", "Settings (Ctrl+,)", () => _shell.Go("settings"), 36).Id("settings"));
         _head.Children.Add(add);
     }
@@ -235,12 +242,13 @@ public sealed class SideBar : Grid
 
     private void Hidden()
     {
-        FrameworkElement List() => Card([.. Here.Repo.Hidden.Select(i => (UIElement)ListRow(i.Name, null, null, new Avatar(i.Who, 32), Btn("Show again", Kind.Second, null, () => { _ = Here.Repo.Hide(i, false); })))]);
+        var repo = _hub.Repo;
+        FrameworkElement List() => Card([.. repo.Hidden.Select(i => (UIElement)ListRow(i.Name, null, null, new Avatar(i.Who, 32), Btn("Show again", Kind.Second, null, () => { _ = repo.Hide(i, false); })))]);
         ISheet s = null!;
         var box = new Border { Child = List() };
-        void Again() { if (Here.Repo.Hidden.Count == 0) s.Close(); else box.Child = List(); }
-        Here.Repo.RailChanged += Again;
-        s = _shell.Sheet("Hidden", box, 420, () => Here.Repo.RailChanged -= Again);
+        void Again() { if (repo.Hidden.Count == 0) s.Close(); else box.Child = List(); }
+        repo.RailChanged += Again;
+        s = _shell.Sheet("Hidden", box, 420, () => repo.RailChanged -= Again);
     }
 
     // ---------- every message ----------

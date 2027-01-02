@@ -497,7 +497,7 @@ public class ChatTests
 
 public class CallTests
 {
-    private sealed class Quiet : ICallAudio
+    internal sealed class Quiet : ICallAudio
     {
         public event Action? Lost;
         public event Action<bool>? Speaking;

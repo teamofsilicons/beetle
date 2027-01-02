@@ -10,16 +10,15 @@ public static class Asked
     /// <summary>Where they are: what is made for them opens only if they are still there.</summary>
     private static string Place => Here.Shell.Chat is { } c ? c.Chat.Key : Here.Shell.At;
 
-    public static void Begin() => Asks.Done += Done;
-
-    private static async void Done(SiliconAsk a, string from)
+    /// <summary>What was asked for is made, or stopped on the way, in any of the accounts here.</summary>
+    public static async void Done(Hub of, SiliconAsk a, string from)
     {
         if (a.Handle is not { } h) return;
-        if (a.Stopped) { Say.Line($"{a.Title}. {a.Says}", "Open", () => Here.Shell.Go("new/" + h)); return; }
-        await Here.Repo.LoadRail();
-        _ = Here.Repo.LoadSilicons();
-        if (Here.Hub.Foreground && Place == from) { Say.Line($"{a.Who.Label} is live. Say hello."); Here.Shell.OpenChat("s:" + h); }
-        else Say.Line($"{a.Who.Label} is live.", "Open", () => Here.Shell.OpenChat("s:" + h));
+        if (a.Stopped) { Say.Line($"{a.Title}. {a.Says}", "Open", () => { Here.Accounts.Use(of); Here.Shell.Go("new/" + h); }); return; }
+        await of.Repo.LoadRail();
+        _ = of.Repo.LoadSilicons();
+        if (of == Here.Hub && of.Foreground && Place == from) { Say.Line($"{a.Who.Label} is live. Say hello."); Here.Shell.OpenChat("s:" + h); }
+        else Say.Line($"{Here.Accounts.With(a.Who.Label, of)} is live.", "Open", () => Here.Shell.OpenChat("s:" + h, of));
     }
 
     /// <summary>A yes to a silicon: only a hand presses it, no program a silicon runs on this PC.</summary>
@@ -48,7 +47,16 @@ public static class Asked
     private static Creating? _maker;
     private static ISheet? _asking;
     private static Approval? _asked;
-    private static Creating Maker() { if (_maker is null) { _maker = new Creating(Here.Hub); _maker.Changed += Approve; } return _maker; }
+    private static Hub? _makes;
+    // One for each account that is in use: what it makes, it makes as that one.
+    private static Creating Maker()
+    {
+        if (_maker is not null && _makes == Here.Hub) return _maker;
+        if (_maker is not null) _maker.Changed -= Approve;
+        (_maker, _makes, _asked, _asking) = (new Creating(Here.Hub), Here.Hub, null, null);
+        _maker.Changed += Approve;
+        return _maker;
+    }
 
     // Silicon Accounts may want the carbon's approval, once, before a silicon is made.
     private static void Approve()

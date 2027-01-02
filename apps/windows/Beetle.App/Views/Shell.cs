@@ -54,18 +54,11 @@ public sealed class Shell : Window
         _root.Children.Add(_lines);
         Content = _root;
         Say.Said += Line;
-        Here.Hub.Said += Say.Line_;
-        Here.Repo.SignedOut += Shown;
-        Here.Repo.SignedOut += Counted;
-        Here.Repo.RailChanged += Counted;
-        Here.Repo.InvitationsChanged += Counted;
-        Here.Hub.Asks.Changed += Counted;
-        Asked.Begin();
+        Here.Accounts.Changed += Counted;
         Here.Updates.Changed += Strips_;
-        Here.Pc.Changed += Strips_;
-        Here.Repo.LetIn += Talk.PersonCard.Offer;
+        Here.Pcs.Changed += Strips_;
         Here.Calls.Changed += CallNow;
-        Activated += (_, _) => { Here.Hub.Foreground = true; _ = Here.Hub.Access.Load(); if (Chat is { } c) { c.Chat.Resumed(); Here.Repo.Focus(c.Chat.Key, c.Chat.Cid); Toasts.Clear(c.Chat.Key); } };
+        Activated += (_, _) => { Here.Hub.Foreground = true; _ = Here.Hub.Access.Load(); if (Chat is { } c) { c.Chat.Resumed(); Here.Repo.Focus(c.Chat.Key, c.Chat.Cid); Toasts.Clear(Here.Hub, c.Chat.Key); } };
         Deactivated += (_, _) => { Here.Hub.Foreground = ChatWindow.AnyActive; if (!Here.Hub.Foreground) Here.Repo.Focus(null, null); };
         SourceInitialized += (_, _) => Native.Frame(this, 0xFAFAFA);
         void Sides() { _side.Width = ActualWidth < 820 ? 256 : 312; _lines.Margin = new((_side.IsVisible ? _side.Width : 0) + 12, 68, 12, 0); }
@@ -82,7 +75,7 @@ public sealed class Shell : Window
     private bool _max, _toMax;
     private void Place(bool quiet)
     {
-        var p = Here.Hub.Prefs["window"];
+        var p = Here.Accounts.Prefs["window"];
         Width = Math.Clamp(p.D("w") ?? 1160, 640, Math.Max(700, SystemParameters.VirtualScreenWidth));
         Height = Math.Clamp(p.D("h") ?? 780, 480, Math.Max(500, SystemParameters.VirtualScreenHeight));
         // Where it was, unless that screen is gone.
@@ -109,8 +102,8 @@ public sealed class Shell : Window
     private async void Closes(object? s, System.ComponentModel.CancelEventArgs e)
     {
         var b = RestoreBounds;
-        if (!b.IsEmpty) Here.Hub.Prefs["window"] = J.Obj(("x", b.X), ("y", b.Y), ("w", b.Width), ("h", b.Height), ("max", _max));
-        if (_closing || !Talk.OpenWindow.Any && Here.Pc.Runner.Running.Count == 0) return;
+        if (!b.IsEmpty) Here.Accounts.Prefs["window"] = J.Obj(("x", b.X), ("y", b.Y), ("w", b.Width), ("h", b.Height), ("max", _max));
+        if (_closing || !Talk.OpenWindow.Any && Here.Pcs.Running.Count == 0) return;
         e.Cancel = true;
         if (_asking) return;
         _asking = true;
@@ -120,7 +113,7 @@ public sealed class Shell : Window
             await Dispatcher.Yield();
             // Something typed in an open document goes with it: that window asks first.
             if (await Talk.OpenWindow.Keeps()) return;
-            if (Here.Pc.Runner.Running.Count > 0 && !await Confirm("Close Beetle?", $"{Words.Listed(Here.Pc.Runner.Running.Select(i => i.Silicon.Label).Distinct().ToList())} still works on this PC. Closing ends that.", "Close and stop", true)) return;
+            if (Here.Pcs.Running.Count > 0 && !await Confirm("Close Beetle?", $"{Words.Listed(Here.Pcs.Running.Select(i => i.Silicon.Label).Distinct().ToList())} still works on this PC. Closing ends that.", "Close and stop", true)) return;
         }
         finally { _asking = false; }
         _closing = true;
@@ -143,26 +136,50 @@ public sealed class Shell : Window
         }
         else
         {
-            LeavePage();
-            _page.Child = null;
-            _bar = null;
-            _side.Child = null;
-            At = "";
+            Leave();
             if (_signIn is null) { _signIn = new SignInPage(); _root.Children.Insert(1, _signIn); }
         }
         Strips_();
     }
 
+    /// <summary>Another account is about to be in use: what is on screen of this one lets go of it, while it still is the one in use. What was being written is kept.</summary>
+    public void Leave()
+    {
+        CloseSheets();
+        CloseSettings();
+        ChatWindow.CloseAll();
+        LeavePage();
+        _page.Child = null;
+        _bar = null;
+        _side.Child = null;
+        At = "";
+    }
+
+    // The chat another account is switched to for.
+    private string? _to;
+
+    /// <summary>The account in use is shown: its chats, and the one that was open in it last. Nobody signed in: the way to sign in.</summary>
     public void SignedIn()
     {
         Shown();
-        if (Here.Hub.Prefs["chat"].Text is { Length: > 0 } key && Here.Repo.Item(key) is not null) OpenChat(key);
+        Counted();
+        if (_to is { } wanted) OpenChat(wanted);
+        else if (Here.Hub.Prefs["chat"].Text is { Length: > 0 } key && Here.Repo.Item(key) is not null) OpenChat(key);
     }
 
     private void Counted()
     {
-        var n = Here.Repo.Unread;
-        Title = n > 0 ? $"({n}) Beetle" : "Beetle";
+        // All accounts' that aren't muted. The list and its numbers can change many times at once: it is drawn when they have.
+        if (_counts) return;
+        _counts = true;
+        Dispatcher.BeginInvoke(DispatcherPriority.DataBind, () => { _counts = false; Count(); });
+    }
+    private bool _counts;
+
+    private void Count()
+    {
+        var n = Here.Accounts.Unread;
+        Title = $"{(n > 0 ? $"({n}) " : "")}{(Here.Repo.Space.IsOrg ? $"{Here.Repo.Space.Name} · Beetle" : "Beetle")}";
         TaskBar.Count(this, n);
         JumpLists.Set(Here.Repo.Items);
     }
@@ -188,9 +205,17 @@ public sealed class Shell : Window
         _bar?.Mark();
     }
 
-    public void OpenChat(string key)
+    /// <param name="key">The chat.</param>
+    /// <param name="of">The account it is of, when that isn't the one in use: then it is from here on.</param>
+    public void OpenChat(string key, Hub? of = null)
     {
         if (!Here.Repo.SignedIn || key.Length == 0) return;
+        if (of is not null && of != Here.Hub)
+        {
+            _to = key;
+            try { Here.Accounts.Use(of); } finally { _to = null; }
+            return;
+        }
         if (ChatWindow.Raise(key)) return;
         if (Here.Repo.Item(key) is { Unfinished: true, Handle: { } h }) { Go("new/" + h); return; }
         CloseSheets();
@@ -201,7 +226,7 @@ public sealed class Shell : Window
         var v = new ChatView(Here.Hub.Chats.Of(key));
         _page.Child = v;
         Here.Hub.Prefs["chat"] = key;
-        Toasts.Clear(key);
+        Toasts.Clear(Here.Hub, key);
         _bar?.Mark();
         v.Start();
     }
@@ -361,7 +386,7 @@ public sealed class Shell : Window
     private string _topIs = "";
     private void Strips_()
     {
-        var run = Here.Pc.Runner.Running;
+        var run = Here.Pcs.Running;
         var up = Here.Updates;
         var want = !Here.Repo.SignedIn ? "" : run.Count > 0 ? "run:" + string.Join('|', run.Select(i => i.Id + i.Job.What)) : Here.Calls.Elsewhere is { } on ? $"on:{on}" : up.Ready is { } u ? $"up:{u.Code}:{up.Part}:{up.Problem}" : "";
         RunSign.Show(run);
@@ -380,6 +405,8 @@ public sealed class Shell : Window
     {
         var (key, mods) = (e.Key == Key.System ? e.SystemKey : e.Key, Keyboard.Modifiers);
         if (key == Key.Escape && CloseTop(_over)) { e.Handled = true; return; }
+        // (The other Alt writes characters with Ctrl on many keyboards.)
+        if (key is >= Key.D1 and <= Key.D9 && mods == (ModifierKeys.Control | ModifierKeys.Alt) && !Keyboard.IsKeyDown(Key.RightAlt) && AccountsHere.Open(key - Key.D0)) { e.Handled = true; return; }
         if (!Here.Repo.SignedIn || _over.Children.Count > 0) return;
         if (Settings is { } open)
         {
@@ -397,7 +424,7 @@ public sealed class Shell : Window
             case (Key.N, ModifierKeys.Control | ModifierKeys.Shift): Go("new"); break;
             case (Key.OemComma, ModifierKeys.Control): Go("settings"); break;
             case (Key.H, ModifierKeys.Control | ModifierKeys.Shift): Go("home"); break;
-            case (Key.OemPeriod, ModifierKeys.Control | ModifierKeys.Shift): Here.Pc.Runner.StopAll(); break;
+            case (Key.OemPeriod, ModifierKeys.Control | ModifierKeys.Shift): Here.Pcs.StopAll(); break;
             case (Key.OemQuestion, ModifierKeys.Control): SettingsPage.ShowKeys(); break;
             case (Key.Down, ModifierKeys.Alt) or (Key.Tab, ModifierKeys.Control): _bar?.Step(1); break;
             case (Key.Up, ModifierKeys.Alt) or (Key.Tab, ModifierKeys.Control | ModifierKeys.Shift): _bar?.Step(-1); break;
@@ -443,7 +470,7 @@ public sealed class ChatWindow : Window
         w.PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape && Here.Shell.CloseTop(w.Over)) e.Handled = true; };
         All[key] = w;
         w.SourceInitialized += (_, _) => Native.Frame(w, 0xFFFFFF);
-        w.Activated += (_, _) => { Here.Hub.Foreground = true; Here.Repo.Focus(key, chat.Cid); Toasts.Clear(key); };
+        w.Activated += (_, _) => { Here.Hub.Foreground = true; Here.Repo.Focus(key, chat.Cid); Toasts.Clear(Here.Hub, key); };
         w.Deactivated += (_, _) => { Here.Hub.Foreground = Here.Shell.IsActive || AnyActive; if (!Here.Hub.Foreground) Here.Repo.Focus(null, null); };
         w.Closed += (_, _) => { All.Remove(key); Here.Shell.CloseSheets(w.Over); v.Close(); };
         w.Show();

@@ -41,7 +41,7 @@ public sealed partial class ChatView : Grid, IThread
         chat.Arrived += Came;
         chat.Ran += Ran;
         chat.Interface.Said += Say.Line_;
-        Here.Repo.DoingChanged += Does;
+        _repo.DoingChanged += Does;
         DragEnter += Over;
         DragOver += Over;
         DragLeave += (_, _) => _drop.Show(false);
@@ -52,6 +52,7 @@ public sealed partial class ChatView : Grid, IThread
 
     // ---------- what is pinned ----------
 
+    private readonly Repo _repo = Here.Repo;
     private List<Entry> _pins = [];
     private string _pinsAre = "";
     private int _pinAt;
@@ -80,7 +81,7 @@ public sealed partial class ChatView : Grid, IThread
 
     public void Start() { Chat.Start(); Films(); Thread.Refresh(); this.Later(Composer.Focus_, DispatcherPriority.ContextIdle); }
     private void Came(Entry _) => Thread.Arrived();
-    public void Close() { Here.Calls.Changed -= Going; Chat.Changed -= OnChat; Chat.Arrived -= Came; Chat.Ran -= Ran; Chat.Interface.Said -= Say.Line_; Here.Repo.DoingChanged -= Does; _panel?.Sheet.Close(); Composer.Close(); Chat.Stop(); Player.Stop(); }
+    public void Close() { Here.Calls.Changed -= Going; Chat.Changed -= OnChat; Chat.Arrived -= Came; Chat.Ran -= Ran; Chat.Interface.Said -= Say.Line_; _repo.DoingChanged -= Does; _panel?.Sheet.Close(); Composer.Close(); Chat.Stop(); Player.Stop(); }
 
     private void Over(object s, DragEventArgs e)
     {

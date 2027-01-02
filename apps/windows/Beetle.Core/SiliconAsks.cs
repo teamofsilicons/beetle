@@ -74,7 +74,7 @@ public sealed class SiliconAsks(Hub hub)
     {
         var (mine, owner) = (++_reads, hub.Session.Current);
         if (owner is null) return;
-        try { var j = await Api.Get("/api/silicon-requests"); if (mine == _reads && owner == hub.Session.Current) Took(j); } catch (ApiError) { }
+        try { var j = await Api.Get("/api/silicon-requests"); if (mine == _reads && owner?.Is(hub.Session.Current) == true) Took(j); } catch (ApiError) { }
     }
 
     private void Took(J j)

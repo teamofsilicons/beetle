@@ -9,6 +9,7 @@ public sealed class TermView : FrameworkElement
     private static readonly Dictionary<Core.Computer.Item, TermScreen> Screens = [];
     private readonly Core.Computer.Item _i;
     private readonly TermScreen _s;
+    private readonly Runner _run;
     private readonly Typeface _face = new(Skin.Mono, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal), _bold = new(Skin.Mono, FontStyles.Normal, FontWeights.Bold, FontStretches.Normal);
     private const double Size_ = 13;
     private double _w = 7.8, _h = 17;
@@ -26,10 +27,11 @@ public sealed class TermView : FrameworkElement
         return s;
     }
 
-    /// <summary>Signed out: what the last one saw in them is nobody else's.</summary>
-    public static void ForgetAll() => Screens.Clear();
+    /// <summary>An account is signed out: what was seen in its terminals is nobody else's.</summary>
+    public static void Forget() { foreach (var i in Screens.Keys.Where(i => Here.Pcs.All.All(p => p.Runner.Find(i.Id) != i)).ToList()) Screens.Remove(i); }
 
-    static TermView() => Here.Pc.Runner.Printed += (i, t) => { if (Screens.TryGetValue(i, out var s)) s.Write(t); };
+    /// <summary>One printed something, whichever account it is of.</summary>
+    public static void Heard(Core.Computer.Item i, string text) { if (Screens.TryGetValue(i, out var s)) s.Write(text); }
 
     public TermView(Core.Computer.Item i)
     {
@@ -41,8 +43,9 @@ public sealed class TermView : FrameworkElement
         ClipToBounds = true;
         this.Called(i.Name);
         InputMethod.SetIsInputMethodEnabled(this, true);
-        Loaded += (_, _) => { Here.Pc.Runner.Printed += Printed; var t = Letters("M", _face, Brushes.Black); (_w, _h) = (t.WidthIncludingTrailingWhitespace, Math.Ceiling(t.Height * 1.08)); Fit(); Focus(); };
-        Unloaded += (_, _) => Here.Pc.Runner.Printed -= Printed;
+        _run = Here.Pcs.Of(i).Runner;
+        Loaded += (_, _) => { _run.Printed -= Printed; _run.Printed += Printed; var t = Letters("M", _face, Brushes.Black); (_w, _h) = (t.WidthIncludingTrailingWhitespace, Math.Ceiling(t.Height * 1.08)); Fit(); Focus(); };
+        Unloaded += (_, _) => _run.Printed -= Printed;
         SizeChanged += (_, _) => Fit();
         GotKeyboardFocus += (_, _) => InvalidateVisual();
         LostKeyboardFocus += (_, _) => InvalidateVisual();
@@ -64,7 +67,7 @@ public sealed class TermView : FrameworkElement
         if (ActualWidth < 50 || ActualHeight < 40) return;
         var (c, r) = (Math.Max(20, (int)((ActualWidth - 16) / _w)), Math.Max(5, (int)((ActualHeight - 12) / _h)));
         // A silicon's terminal keeps its own size unless the person took it over: resizing it would move its words about.
-        if (_i.Live && (_i.Own || _i.Held)) Here.Pc.Runner.Resize(_i, c, r);
+        if (_i.Live && (_i.Own || _i.Held)) _run.Resize(_i, c, r);
         _s.Resize(_i.Cols, _i.Rows);
         InvalidateVisual();
     }
@@ -145,7 +148,7 @@ public sealed class TermView : FrameworkElement
 
     // ---------- typing ----------
 
-    private void Send(string s) { if (s.Length == 0 || !_i.Live) return; _scroll = 0; Here.Pc.Runner.Type(_i, s); }
+    private void Send(string s) { if (s.Length == 0 || !_i.Live) return; _scroll = 0; _run.Type(_i, s); }
 
     private async void Paste()
     {
@@ -186,7 +189,8 @@ public sealed class Terminals : Grid, IDisposable
     private readonly Flex _tabs = Row(3), _bar = Row(8);
     private readonly Border _view = new();
     private Core.Computer.Item? _now;
-    private static Runner Run => Here.Pc.Runner;
+    private readonly PcLink _pc = Here.Pc;
+    private Runner Run => _pc.Runner;
 
     public Terminals()
     {
@@ -219,7 +223,7 @@ public sealed class Terminals : Grid, IDisposable
         {
             _bar.Children.Add(Small(n.Over ? n.Error ?? $"It ended{(n.Exit is { } x ? $" with {x}" : "")}." : n.Cwd, null, false).Grow());
             Press give = null!;
-            var may = Here.Pc.Silicons.Select(s => new Who(s)).Where(s => Here.Pc.May.For(s, Parts.Terminal) is { Level: not Level.Folders }).ToList();
+            var may = _pc.Silicons.Select(s => new Who(s)).Where(s => _pc.May.For(s, Parts.Terminal) is { Level: not Level.Folders }).ToList();
             if (!n.Over) { give = Btn("Hand to a silicon", Kind.Second, "hand-arrow-up", () => { if (may.Count == 0) Say.Line("First choose Ask each time or Always allow for a silicon’s terminal, under Silicons."); else Menu([.. may.Select(s => (object)Item(s.Label, null, () => Here.Do(async () => { try { _now = await Run.HandOver(n, s); Draw(); } catch (PcException e) { Say.Line(e.Message); } })))]).Open(give); }); _bar.Children.Add(give); }
         }
         else

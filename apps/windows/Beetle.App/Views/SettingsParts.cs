@@ -68,8 +68,8 @@ public sealed class NotificationsPart : RowsPart
             Under_("A chat that is off says nothing on any of your devices. It still counts what’s new, and calls still ring."));
         Still();
         Chats();
-        While(() => Here.Pc.Changed += Phone, () => Here.Pc.Changed -= Phone);
-        While(() => Here.Repo.RailChanged += Chats, () => Here.Repo.RailChanged -= Chats);
+        While(Here.Pc, x => x.Changed += Phone, x => x.Changed -= Phone);
+        While(Here.Repo, x => x.RailChanged += Chats, x => x.RailChanged -= Chats);
         Phone();
         // It may have been changed on another device.
         _ = Here.Pc.Reread();
@@ -200,7 +200,7 @@ public sealed class SiliconsPart : RowsPart
     private string _drawn = "";
     public SiliconsPart() : base("Your silicons")
     {
-        While(() => Here.Repo.RailChanged += Draw, () => Here.Repo.RailChanged -= Draw);
+        While(Here.Repo, x => x.RailChanged += Draw, x => x.RailChanged -= Draw);
         Draw();
     }
 
@@ -221,7 +221,7 @@ public sealed class WidgetsPart : RowsPart
     private string _drawn = "";
     public WidgetsPart() : base("Widgets")
     {
-        While(() => Here.Pc.Changed += Draw, () => Here.Pc.Changed -= Draw);
+        While(Here.Pc, x => x.Changed += Draw, x => x.Changed -= Draw);
         Draw();
     }
 
@@ -248,12 +248,14 @@ public sealed class AccountPart : RowsPart
             Section("Your Silicon apps"), Mark("apps", _apps),
             Section("This Beetle"),
             Card(ListRow(new Uri(Here.Api.Base).Authority, me?.Member == true ? "You are a member: you can make silicons here." : "You are a guest here.", "globe-simple")),
-            Mark("out", Card(ListRow("Sign out", "Messages you haven’t sent and drafts on this PC go. What silicons may do here ends.", "sign-out", null, null, SettingsPage.SignOut, true).Id("sign-out"))).Pad(0, 22, 0, 0));
-        While(() => SignInPage.SignedAgain += ReadAccess, () => SignInPage.SignedAgain -= ReadAccess);
+            Mark("out", Card(ListRow(Here.Accounts.Several ? "Sign out of this account" : "Sign out", "Messages you haven’t sent and drafts on this PC go. What silicons may do here ends.", "sign-out", null, null, SettingsPage.SignOut, true).Id("sign-out"),
+                Here.Accounts.Several ? ListRow("Sign out of all", "Every account on this PC.", "sign-out", null, null, SettingsPage.SignOutAll, true).Id("sign-out-all") : null)).Pad(0, 22, 0, 0));
+        While(() => SigningIn.Renewed += Again, () => SigningIn.Renewed -= Again);
         Apps();
         ReadAccess();
     }
 
+    private void Again(Hub _) => ReadAccess();
     private void ReadAccess() => Here.Do(async () => { try { _access = await Here.Api.Get("/api/access"); Here.Hub.Access.Take(_access); } catch (ApiError e) when (e.Status == 404) { _access = J.Obj(("missing", true)); } catch (ApiError) { _access = J.Obj(("away", true)); } Apps(); });
 
     private void Apps()
@@ -270,7 +272,7 @@ public sealed class AccountPart : RowsPart
                 var (words, ink, ground) = a.Value.S("state") switch { "allowed" => ("Connected", Skin.Good, Skin.GoodSoft), "not_asked" => ("Not asked yet", Skin.AccentStrong, Skin.AccentSoft), "denied" => ("You said no", Skin.Second, Skin.Muted), _ => ("Doesn’t answer now", Skin.Warn, Skin.WarnSoft) };
                 return (UIElement)ListRow(a.Value.Said("name") ?? a.Key, a.Value.S("state") == "denied" ? "Its links open its own website." : null, a.Key switch { "briefcase" => "briefcase", "write" => "note-pencil", "calc" => "table", "ring" => "phone", _ => "chat-circle" }, null, Badge(words, ink, ground), a.Key == "briefcase" && a.Value.S("state") == "allowed" ? Talk.Opening.Briefcase : null);
             })]),
-            ask ? Row(10, Small("Sign in again once, and Beetle can open these too. Your drafts stay.").Grow(), Btn("Sign in again", Kind.Primary, null, SignInPage.Again)) : null);
+            ask ? Row(10, Small("Sign in again once, and Beetle can open these too. Your drafts stay.").Grow(), Btn("Sign in again", Kind.Primary, null, () => SigningIn.Again(Here.Hub))) : null);
     }
 }
 
@@ -283,7 +285,7 @@ public sealed class DevicesPart : RowsPart
     public DevicesPart(string? id) : base("Devices")
     {
         _id = id is { Length: > 0 } ? id : null;
-        While(() => Here.Pc.Changed += Draw, () => Here.Pc.Changed -= Draw);
+        While(Here.Pc, x => x.Changed += Draw, x => x.Changed -= Draw);
         Draw();
         _ = Here.Pc.Reread();
     }

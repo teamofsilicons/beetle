@@ -10,6 +10,7 @@ public sealed class PcPage : Page_
     private string _tab, _drawn = "";
     private string? _open;
     private bool _deep;
+    // The account's it was opened in.
     private static PcLink Pc => Here.Pc;
 
     public PcPage(string? tab) : base("This PC", 760)
@@ -18,7 +19,8 @@ public sealed class PcPage : Page_
         _deep = tab == "advanced";
         if (tab?.StartsWith("si:", StringComparison.Ordinal) == true) _open = tab;
         Body.Child = Col(0, _tabs, _in);
-        While(() => { Pc.Changed += Draw; Pc.Log.Changed += Logged; }, () => { Pc.Changed -= Draw; Pc.Log.Changed -= Logged; });
+        var pc = Pc;
+        While(() => { pc.Changed += Draw; pc.Log.Changed += Logged; }, () => { pc.Changed -= Draw; pc.Log.Changed -= Logged; });
         Draw();
         _ = Pc.Register(true);
     }
@@ -177,10 +179,10 @@ public sealed class PcPage : Page_
             c.Children.Add(Card([.. rules.Select(r => (UIElement)ListRow(r.Said("title") ?? Rules.InWords(r["when"]), $"{r["who"].Said("name") ?? r.S("handle")} · {(Rules.CannotTell(r["when"]) is { } no ? $"A PC can’t tell {no}" : r.Said("says") ?? Rules.InWords(r["when"]))}", "lightning", null, Row(6,
                 Toggle(!r.B("paused"), on => Here.Do(async () => { await Here.Api.Patch($"/api/phone/rules/{r.S("id").Enc()}", J.Obj(("paused", !on))); await Pc.Reread(); }), "On"), IconBtn("trash", "Remove this rule", () => Here.Do(async () => { await Here.Api.Delete($"/api/phone/rules/{r.S("id").Enc()}"); await Pc.Reread(); }), 28, Skin.Soft))))]));
         }
-        if (Clocks.Kept is { Count: > 0 } clocks)
+        if (Clocks.Kept(Here.Hub) is { Count: > 0 } clocks)
         {
             c.Children.Add(Section("Alarms and timers"));
-            c.Children.Add(Card([.. clocks.Select(k => (UIElement)ListRow(k.S("title"), Clocks.InWords(k), "alarm", null, IconBtn("trash", "Remove", () => { Clocks.Remove(k.S("id")); _drawn = ""; Draw(); }, 28, Skin.Soft)))]));
+            c.Children.Add(Card([.. clocks.Select(k => (UIElement)ListRow(k.S("title"), Clocks.InWords(k), "alarm", null, IconBtn("trash", "Remove", () => { Clocks.Remove(Here.Hub, k.S("id")); _drawn = ""; Draw(); }, 28, Skin.Soft)))]));
         }
         var others = Pc.State["devices"].Items.Where(d => !d.B("this")).ToList();
         if (others.Count > 0)
@@ -249,22 +251,27 @@ public static class AskCard
         await t;
     });
 
+    /// <summary>With several accounts: whose silicon it is. What is chosen holds in that one alone.</summary>
+    private static TextBlock? Whose(PcLink pc) => Here.Accounts.Tag(pc.Hub) is { } t ? Tiny($"{t} · {AccountMenu.Bare(pc.Hub.Session.Current?.AccountId ?? "")}").Id("ask-whose") : null;
+
     public static FrameworkElement Job(Core.Computer.Item i, Action? answered = null)
     {
+        var pc = Here.Pcs.Of(i);
         var (w, part) = (i.Silicon, i.Job.Part);
-        var choice = Here.Pc.ChoiceOf(w, part);
-        return Round(Col(11, Row(10, new Avatar(w, 34), Col(0, Text($"{w.Label} wants to {Doing(i.Job)}", 15, null, FontWeights.SemiBold), i.Job.Why.IsBlank() ? null : Small(Words.Clip(i.Job.Why, 400))).Grow()),
+        var choice = pc.ChoiceOf(w, part);
+        return Round(Col(11, Row(10, new Avatar(w, 34), Col(0, Text($"{w.Label} wants to {Doing(i.Job)}", 15, null, FontWeights.SemiBold), Whose(pc), i.Job.Why.IsBlank() ? null : Small(Words.Clip(i.Job.Why, 400))).Grow()),
             Whole(i.Job.Shown), i.Leads is { } to ? Small("That leads to " + to).Id("leads") : null, i.Job.Folder is null && i.Job.Args.Said("shell") is null ? null : Small(string.Join(" · ", new[] { i.Job.Folder is { } f ? "In " + (i.Cwd.OrNull() ?? f) : null, i.Job.Args.Said("shell") }.OfType<string>())),
-            i.Job.IsTerminal ? Small($"Once it is open, {w.Label} types in it without asking again.").Id("freely") : null, First(choice, w, part), Answers(choice, a => Do(w, part, a, () => Here.Pc.Answer(i, a), answered))), Skin.White, 18, new(15), Skin.LineStrong).Called($"{w.Label} asks").Id("ask-job");
+            i.Job.IsTerminal ? Small($"Once it is open, {w.Label} types in it without asking again.").Id("freely") : null, First(choice, w, part), Answers(choice, a => Do(w, part, a, () => pc.Answer(i, a), answered))), Skin.White, 18, new(15), Skin.LineStrong).Called($"{w.Label} asks").Id("ask-job");
     }
 
     /// <summary>The same for a part that Beetle keeps, as which apps are installed: its server asks, and goes on by the answer.</summary>
-    public static FrameworkElement Permit(J p, Action? answered = null)
+    public static FrameworkElement Permit(J p, Action? answered = null, PcLink? of = null)
     {
+        var pc = of ?? Here.Pc;
         var (w, part) = (new Who(p["silicon"]), p.S("part"));
-        var choice = Here.Pc.ChoiceOf(w, part);
-        return Round(Col(11, Row(10, new Avatar(w, 34), Text(p.Said("title") ?? $"{w.Label} would like to use {Parts.Name(part)}", 15, null, FontWeights.SemiBold).Grow()), p.Said("text") is { } t ? Small(Words.Clip(t, 1000)) : null,
-            First(choice, w, part), Answers(choice, a => Do(w, part, a, () => Here.Pc.Answer(p, w, a), answered))), Skin.White, 18, new(15), Skin.LineStrong).Called($"{w.Label} asks").Id("ask-permit");
+        var choice = pc.ChoiceOf(w, part);
+        return Round(Col(11, Row(10, new Avatar(w, 34), Col(0, Text(p.Said("title") ?? $"{w.Label} would like to use {Parts.Name(part)}", 15, null, FontWeights.SemiBold), Whose(pc)).Grow()), p.Said("text") is { } t ? Small(Words.Clip(t, 1000)) : null,
+            First(choice, w, part), Answers(choice, a => Do(w, part, a, () => pc.Answer(p, w, a), answered))), Skin.White, 18, new(15), Skin.LineStrong).Called($"{w.Label} asks").Id("ask-permit");
     }
 
     /// <summary>All of what the yes is for. It wraps and scrolls inside its own box, so that the answers stay in reach, and says when there is more below.</summary>
@@ -282,7 +289,7 @@ public static class AskCard
 
     public static FrameworkElement Request(J r)
     {
-        var who = new Who(r["silicon"]);
+        var (pc, who) = (Here.Pc, new Who(r["silicon"]));
         var caps = r.Strings("caps");
         var picked = caps.ToHashSet();
         void Answer(string a) => Here.Do(async () =>
@@ -290,11 +297,11 @@ public static class AskCard
             if (a != "later" && picked.Count == 0) { Say.Line("Turn on at least one of them first."); return; }
             var chosen = caps.Where(picked.Contains).ToList();
             if (a == Choices.Always) foreach (var p in chosen) if (!await Consent.Always(who, p)) return;
-            await Here.Pc.Answer(r, a, chosen.Count > 0 ? chosen : null);
+            await pc.Answer(r, a, chosen.Count > 0 ? chosen : null);
         });
-        return Round(Col(11, Row(10, new Avatar(who, 34), Col(0, Text($"{who.Label} would like to use this PC", 15, null, FontWeights.SemiBold), r.Said("why") is { } why ? Small(why) : null).Grow()),
+        return Round(Col(11, Row(10, new Avatar(who, 34), Col(0, Text($"{who.Label} would like to use this PC", 15, null, FontWeights.SemiBold), Whose(pc), r.Said("why") is { } why ? Small(why) : null).Grow()),
             Card([.. caps.Select(c => (UIElement)ListRow(Parts.Name(c), Parts.About(c), null, null, Toggle(true, on => { if (on) picked.Add(c); else picked.Remove(c); }, Parts.Name(c))))]),
-            Row(8, Btn("Not now", Kind.Quiet, null, () => Answer("later")), No("Deny", "deny", () => Answer(Choices.Deny)), caps.All(c => !Parts.Asks(c) || Here.Pc.CanAsk(who, c)) ? Yes("Ask each time", "each", () => Answer(Choices.Ask), false) : null, Yes("Always allow", "always", () => Answer(Choices.Always))).Right()), Skin.White, 18, new(15), Skin.LineStrong).Called($"{who.Label} asks").Id("ask-access");
+            Row(8, Btn("Not now", Kind.Quiet, null, () => Answer("later")), No("Deny", "deny", () => Answer(Choices.Deny)), caps.All(c => !Parts.Asks(c) || pc.CanAsk(who, c)) ? Yes("Ask each time", "each", () => Answer(Choices.Ask), false) : null, Yes("Always allow", "always", () => Answer(Choices.Always))).Right()), Skin.White, 18, new(15), Skin.LineStrong).Called($"{who.Label} asks").Id("ask-access");
     }
 }
 
@@ -322,24 +329,24 @@ public sealed class AskWindow : Window
     private static readonly Dictionary<string, AskWindow> All = [];
 
     // Also while This PC is open: only two of its tabs show questions, and one that is up there goes from sight with the page.
-    public static void Open(Core.Computer.Item i) => Open(i.Id, i.Silicon, i.Job.Part, close => AskCard.Job(i, close), () => i.Stage != Stage.Asking);
-    public static void Open(J permit) => Open(permit.S("id"), new Who(permit["silicon"]), permit.S("part"), close => AskCard.Permit(permit, close), () => Here.Pc.Permits.All(p => p.S("id") != permit.S("id")));
+    public static void Open(PcLink pc, Core.Computer.Item i) => Open(pc, i.Id, i.Silicon, i.Job.Part, close => AskCard.Job(i, close), () => i.Stage != Stage.Asking);
+    public static void Open(PcLink pc, J permit) => Open(pc, permit.S("id"), new Who(permit["silicon"]), permit.S("part"), close => AskCard.Permit(permit, close, pc), () => pc.Permits.All(p => p.S("id") != permit.S("id")));
 
-    private static void Open(string id, Who who, string part, Func<Action, FrameworkElement> card, Func<bool> over)
+    private static void Open(PcLink pc, string id, Who who, string part, Func<Action, FrameworkElement> card, Func<bool> over)
     {
         if (All.ContainsKey(id)) return;
         var w = new AskWindow { Title = $"{who.Label} asks", Icon = Here.Shell.Icon, Width = 460, SizeToContent = SizeToContent.Height, MaxHeight = 620, ResizeMode = ResizeMode.NoResize, WindowStyle = WindowStyle.ToolWindow, Topmost = true, ShowActivated = false, Background = Skin.Canvas, FontFamily = Skin.Font, UseLayoutRounding = true };
         string? choice = null;
-        void Draw() { choice = Here.Pc.ChoiceOf(who, part); w.Content = Scroll(card(w.Close).Pad(12)); }
+        void Draw() { choice = pc.ChoiceOf(who, part); w.Content = Scroll(card(w.Close).Pad(12)); }
         Draw();
         // In the corner, the next one a little higher. On a small screen it is less tall, and scrolls.
         var a = SystemParameters.WorkArea;
         w.MaxHeight = Math.Min(w.MaxHeight, a.Height - 36);
         w.SizeChanged += (_, _) => (w.Left, w.Top) = (a.Right - w.ActualWidth - 18, Math.Max(a.Top + 18, a.Bottom - w.ActualHeight - 18 - (All.Count - 1) * 26));
         // They may have chosen in another question meanwhile: then this one asks only about itself.
-        void Look() { if (over()) w.Close(); else if (Here.Pc.ChoiceOf(who, part) != choice) Draw(); }
-        Here.Pc.Changed += Look;
-        w.Closed += (_, _) => { All.Remove(id); Here.Pc.Changed -= Look; };
+        void Look() { if (over()) w.Close(); else if (pc.ChoiceOf(who, part) != choice) Draw(); }
+        pc.Changed += Look;
+        w.Closed += (_, _) => { All.Remove(id); pc.Changed -= Look; };
         All[id] = w;
         w.Show();
     }

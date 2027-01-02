@@ -64,54 +64,107 @@ public sealed record Grant(Level Level, List<string> Folders)
 /// way is thrown away, and then nothing is allowed. It is held open while Beetle runs. A "deny" is kept
 /// beside what was allowed; a Beetle from before it reads that as not allowed.
 /// </summary>
+/// <remarks>Each account signed in on this PC has its own part of it: what is allowed in one is never allowed in another, also when it is the same silicon. Only the main switch is one for all.</remarks>
 public sealed class Permissions : IDisposable
 {
-    private readonly string _file;
-    private readonly ISeal _seal;
-    private readonly object _lock = new();
-    private FileStream? _held;
-    private J _all = J.Obj();
+    private readonly Book _book;
+    private readonly string? _account;
+    private readonly object _lock;
 
+    /// <summary>Something changed in this account's part, or the main switch did.</summary>
     public event Action? Changed;
     /// <summary>The file was there and was not one Beetle wrote: all that was chosen is gone, and the page says so.</summary>
-    public bool WasTampered { get; private set; }
+    public bool WasTampered => _book.Tampered;
 
-    public Permissions(Places places, ISeal seal)
+    public Permissions(Places places, ISeal seal) : this(new Book(Path.Combine(places.Private, "permissions"), seal), null) { }
+    private Permissions(Book book, string? account)
     {
-        _file = Path.Combine(places.Private, "permissions");
-        _seal = seal;
-        Load();
+        (_book, _account, _lock) = (book, account, book.Lock);
+        book.Changed += who => { if (who is null || who == (_account ?? "")) Changed?.Invoke(); };
     }
 
-    private void Load()
+    /// <summary>One account's part, by what its folders are called.</summary>
+    public Permissions Of(string account)
     {
-        try
+        // Where it can't be written down, nothing is allowed either.
+        if (!_book.All["accounts"].Has(account)) try { _book.Change(account, a => a.With("accounts", a["accounts"].With(account, J.Obj()))); } catch (IOException) { }
+        return new(_book, account);
+    }
+
+    /// <summary>What was chosen while there was only one account is that one's.</summary>
+    public void Give(string account)
+    {
+        string[] what = ["silicons", "phone_asks", "passed"];
+        var had = J.Obj(what.Select(k => KeyValuePair.Create(k, _book.All[k])).Where(x => !x.Value.IsNull));
+        if (had.Fields.Count == 0) return;
+        if (WasTampered) return;
+        _book.Change(account, a => what.Aggregate(a, (x, k) => x.With(k, null)).With("accounts", a["accounts"].With(account, had.Merge(a["accounts"][account].IsObject ? a["accounts"][account] : J.Obj()))));
+    }
+
+    /// <summary>The file itself, held open for all of them.</summary>
+    private sealed class Book : IDisposable
+    {
+        private readonly ISeal _seal;
+        private readonly FileStream? _held;
+        public readonly object Lock = new();
+        public J All { get; private set; } = J.Obj();
+        public bool Tampered { get; }
+        /// <summary>Whose part it was. "": of the only account there is. Null: everybody's.</summary>
+        public event Action<string?>? Changed;
+
+        public Book(string file, ISeal seal)
         {
-            _held = new FileStream(_file, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-            if (_held.Length == 0) return;
-            var kept = new byte[Math.Min(_held.Length, 4 << 20)];
-            _held.ReadExactly(kept);
-            if (_seal.Open(kept) is { Length: > 32 } plain && CryptographicOperations.FixedTimeEquals(SHA256.HashData(plain.AsSpan(32)), plain.AsSpan(0, 32)) && J.Parse(plain.AsSpan(32)) is { IsObject: true } j) _all = j;
-            else WasTampered = true;
+            _seal = seal;
+            try
+            {
+                _held = new FileStream(file, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+                if (_held.Length == 0) return;
+                var kept = new byte[Math.Min(_held.Length, 4 << 20)];
+                _held.ReadExactly(kept);
+                if (_seal.Open(kept) is { Length: > 32 } plain && CryptographicOperations.FixedTimeEquals(SHA256.HashData(plain.AsSpan(32)), plain.AsSpan(0, 32)) && J.Parse(plain.AsSpan(32)) is { IsObject: true } j) All = j;
+                else Tampered = true;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Tampered = true; }
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { WasTampered = true; }
+
+        public void Change(string? who, Func<J, J> how)
+        {
+            lock (Lock)
+            {
+                All = how(All);
+                var json = All.Utf8();
+                var sealed_ = _seal.Seal([.. SHA256.HashData(json), .. json]);
+                if (_held is null) throw new IOException("Who may do what on this PC could not be kept.");
+                _held.Position = 0;
+                _held.Write(sealed_);
+                _held.SetLength(sealed_.Length);
+                _held.Flush(true);
+            }
+            Changed?.Invoke(who);
+        }
+
+        public void Dispose() => _held?.Dispose();
     }
 
-    private void Save()
+    // This account's part of it.
+    private J _all => _account is null ? _book.All : _book.All["accounts"][_account];
+    private void Change(Func<J, J> how) => _book.Change(_account ?? "", a => _account is null ? how(a) : a.With("accounts", a["accounts"].With(_account, how(a["accounts"][_account] is { IsObject: true } mine ? mine : J.Obj()))));
+
+    /// <summary>The main switch: off, no silicon does anything on this PC, whatever else is chosen and whichever account it is of.</summary>
+    public bool Off
     {
-        var json = _all.Utf8();
-        var sealed_ = _seal.Seal([.. SHA256.HashData(json), .. json]);
-        if (_held is null) throw new IOException("Who may do what on this PC could not be kept.");
-        _held.Position = 0;
-        _held.Write(sealed_);
-        _held.SetLength(sealed_.Length);
-        _held.Flush(true);
+        get => _book.All.B("off");
+        // Each account's Beetle has to hear that it is on again, or its "off" would turn it off once more.
+        set => _book.Change(null, a =>
+        {
+            J Owes(J of) => of.With("owes_on", value || !a.B("off") ? null : true);
+            a = a.With("accounts", a["accounts"].IsObject ? J.Obj(a["accounts"].Fields.Select(x => KeyValuePair.Create(x.Key, Owes(x.Value)))) : null);
+            return (_account is null ? Owes(a) : a).With("off", value);
+        });
     }
+    /// <summary>It was turned on here, and this account's Beetle hasn't taken that yet.</summary>
+    internal bool OwesOn { get => _all.B("owes_on"); set { if (value != OwesOn) Change(a => a.With("owes_on", value ? true : null)); } }
 
-    private void Change(Func<J, J> how) { lock (_lock) { _all = how(_all); Save(); } Changed?.Invoke(); }
-
-    /// <summary>The main switch: off, no silicon does anything on this PC, whatever else is chosen.</summary>
-    public bool Off { get => _all.B("off"); set => Change(a => a.With("off", value)); }
     /// <summary>What waits for a tap may also be answered on the carbon's own signed-in phone.</summary>
     public bool PhoneAsks { get => _all.B("phone_asks"); set => Change(a => a.With("phone_asks", value)); }
     /// <summary>Names of environment variables that look secret and are handed to commands anyway.</summary>
@@ -169,8 +222,9 @@ public sealed class Permissions : IDisposable
 
     /// <summary>All that was allowed goes. What was denied stays so.</summary>
     public void TakeAll() => Change(a => a.With("silicons", J.Obj(a["silicons"].Fields.Select(s => KeyValuePair.Create(s.Key, s.Value.With("parts", OnlyDenied(s.Value["parts"])))).Where(s => s.Value["parts"].Fields.Count > 0))));
-    /// <summary>For whoever is next at this PC.</summary>
-    public void Forget() => Change(a => a.With("silicons", null));
+    /// <summary>Signed out: nothing is allowed in this account any more.</summary>
+    public void Forget() { if (_account is null) Change(a => a.With("silicons", null)); else _book.Change(_account, a => a.With("accounts", a["accounts"].With(_account, null))); }
 
-    public void Dispose() => _held?.Dispose();
+    /// <summary>Lets go of the file, which is held for every account at once.</summary>
+    public void Dispose() => _book.Dispose();
 }

@@ -5,9 +5,14 @@ namespace Beetle.App;
 /// <summary>The app's parts, made once when it starts.</summary>
 public static class Here
 {
-    public static Hub Hub { get; set; } = null!;
+    /// <summary>All that are signed in on this PC.</summary>
+    public static Accounts Accounts { get; set; } = null!;
+    /// <summary>This PC, as each of them has it.</summary>
+    public static Computers Pcs { get; set; } = null!;
+    /// <summary>The one in use. It is another one after a switch: what listens to it keeps the one it began with.</summary>
+    public static Hub Hub => Accounts.Now;
+    public static PcLink Pc => Pcs.Now;
     public static Calls Calls { get; set; } = null!;
-    public static PcLink Pc { get; set; } = null!;
     public static Updates Updates { get; set; } = null!;
     public static Views.Shell Shell { get; set; } = null!;
     public static Repo Repo => Hub.Repo;

@@ -106,45 +106,36 @@ public sealed class App(Places places, string[] args) : Application
         // Closed to silicons' programs before anything of theirs could run.
         Fence.Close(places);
         Look.Reached("closed to others");
-        var hub = Here.Hub = new Hub(places, new DpapiSeal(), Environment.GetEnvironmentVariable("BEETLE_SERVER").OrNull() ?? Api.Live, Here.Version);
-        if (hub.Prefs["server"].Text is { Length: > 0 } other) hub.Api.Server = other;
-        Fence.Kept = hub.Prefs;
-        Pictures.Use(hub);
-        Pictures.Tidy();
+        var all = Here.Accounts = new Accounts(places, new DpapiSeal(), Environment.GetEnvironmentVariable("BEETLE_SERVER").OrNull() ?? Api.Live, Here.Version);
+        Fence.Kept = all.Prefs;
+        Pictures.Use(all.Now);
+        Pictures.Tidy(all);
         var folders = new Folders(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), [places.Root, places.Web, AppContext.BaseDirectory]);
         var facts = new PcFacts();
-        var pc = Here.Pc = new PcLink(hub, facts, new WindowsPc(), folders, () => Elevation.On, Here.Version, Here.Code);
-        Here.Calls = new Calls(hub, new CallAudio(), new Eyes(), new Screens()) { Device = facts.Name };
-        Here.Updates = new Updates(hub, Here.Code, Environment.OSVersion.Version, Here.Version);
-        hub.Repo.Restore();
+        var pcs = Here.Pcs = new Computers(all, (h, may) => new PcLink(h, facts, new WindowsPc(), folders, () => Elevation.On, Here.Version, Here.Code, may));
+        Here.Calls = new Calls(all.Now, new CallAudio(), new Eyes(), new Screens()) { Device = facts.Name };
+        Here.Updates = new Updates(() => Here.Hub, Here.Code, Environment.OSVersion.Version, Here.Version);
         Toasts.Start();
         Look.Reached("notifications");
 
-        hub.Desk = new Desk();
-        hub.Attention.Tell += Toasts.Message;
-        hub.Attention.Ping += Soft.Play;
-        hub.Attention.Read += Toasts.Read;
-        hub.Attention.Sweep += Toasts.Sweep;
-        hub.Repo.Fed += ev => { if (ev.Type is "phone" or "computer") _ = pc.Reread(); };
-        // There again, or for the first time: what is only read as Beetle starts may have found nobody.
-        hub.Repo.Fed += ev => { if (ev.Type == "hello") _ = hub.Access.Load(); };
-        hub.Repo.SignedOut += Ended;
-        SignInPage.SignedAgain += Talk.OpenWindow.Renewed;
-        Here.Calls.Rang += r => { if (!hub.Foreground) Toasts.Ringing(r); };
+        foreach (var h in all.All) Joins(h);
+        all.Came += Joins;
+        all.Went += Ended;
+        all.Over += AccountsHere.Over;
+        all.Leaving += _ => Here.Shell.Leave();
+        all.Switched += Switched;
+        SigningIn.Renewed += Talk.OpenWindow.Renewed;
+        Here.Calls.Rang += r => { if (!(r.By ?? Here.Hub).Foreground) Toasts.Ringing(r); };
         Here.Calls.RingStopped += Toasts.RingGone;
-        Here.Calls.Offered += o => { if (!hub.Foreground) Toasts.Offered(o); };
+        Here.Calls.Offered += o => { if (!(o.By ?? Here.Hub).Foreground) Toasts.Offered(o); };
         Here.Calls.OfferEnded += Toasts.OfferGone;
-        pc.Arrived += Toasts.Arrived;
-        pc.Arrived += i => { if (i.S("kind") == "permit") { AskWindow.Open(i); Native.Flash(Here.Shell); } };
-        pc.Over += Toasts.ItemGone;
-        pc.RuleFired += r => { if (r["notify"].IsObject) Toasts.Arrived(J.Obj(("id", $"r_{Guid.NewGuid():N}"), ("kind", "notify"), ("silicon", r["who"]), ("title", r["notify"].S("title")), ("text", r["notify"].S("text")), ("chat", $"s:{r.S("handle")}"))); };
-        pc.Runner.Asked += i => { AskWindow.Open(i); Native.Flash(Here.Shell); };
-        pc.Changed += () => { Hand.Watch(pc.Runner.Running.Count > 0); Awake.Look(); WidgetWindow.Follow(); };
-        pc.May.Changed += () => Fence.Reclose(pc.May, folders);
+        foreach (var pc in pcs.All) Joins(pc);
+        pcs.Came += pc => { Joins(pc); pc.Start(); };
+        pcs.Changed += () => { Hand.Watch(pcs.Running.Count > 0); Awake.Look(); WidgetWindow.Follow(); };
 
         SystemEvents.SessionSwitch += Locks;
         SystemEvents.PowerModeChanged += Wakes;
-        System.Net.NetworkInformation.NetworkChange.NetworkAvailabilityChanged += (_, n) => { if (n.IsAvailable) Dispatcher.BeginInvoke(() => hub.Outbox.Online()); };
+        System.Net.NetworkInformation.NetworkChange.NetworkAvailabilityChanged += (_, n) => { if (n.IsAvailable) Dispatcher.BeginInvoke(Online); };
 
         // In the taskbar only, and not as the window they are in: nothing in it is on screen yet.
         var quiet = args.Contains("--quiet");
@@ -154,45 +145,79 @@ public sealed class App(Places places, string[] args) : Application
         shell.ContentRendered += (_, _) => { Program.Unsign(); _up.TrySetResult(); };
         shell.Show();
         if (quiet) _up.TrySetResult();
-        Desk.Watch(shell, () => hub.Attention.Look());
+        Desk.Watch(shell, () => Here.Hub.Attention.Look());
         Look.Reached("its window");
-        if (hub.Prefs["hotkey"].Text is { Length: > 0 } hot) HotKey.Set(hot);
+        if (all.Prefs["hotkey"].Text is { Length: > 0 } hot) HotKey.Set(hot);
         _ = Here.Updates.Keep(_ends.Token);
-        if (hub.Repo.SignedIn) { Began(); shell.SignedIn(); _ = hub.Repo.Load(); }
+        if (Here.Repo.SignedIn) { all.Begin(); pcs.Start(); Opened(); shell.SignedIn(); _ = Here.Repo.Load(); }
         Take(args);
         if (Shots is { } to) _ = Look.Take(to, this);
     }
 
-    /// <summary>Signed in: the feed, this PC's line, and what waits to be sent.</summary>
-    public static void Began()
+    /// <summary>One account more: what comes for it is told of as its own, whichever is in use.</summary>
+    private static void Joins(Hub h)
     {
-        Here.Repo.StartFeed();
-        Here.Hub.Attention.Start();
-        Here.Pc.Start();
-        _ = Here.Hub.Access.Load(true);
+        h.Desk = Seen;
+        h.Attention.Tell += (key, e, how) => Toasts.Message(h, key, e, how);
+        h.Attention.Ping += Soft.Play;
+        h.Attention.Read += key => Toasts.Read(h, key);
+        h.Attention.Sweep += unread => Toasts.Sweep(h, unread);
+        h.Repo.Fed += ev =>
+        {
+            if (ev.Type is "phone" or "computer") _ = Here.Pcs.Of(h).Reread();
+            // There again, or for the first time: what is only read as Beetle starts may have found nobody.
+            if (ev.Type == "hello") _ = h.Access.Load();
+        };
+        h.Repo.LetIn += i => { if (h == Here.Hub) Talk.PersonCard.Offer(i); };
+        h.Said += words => { if (h == Here.Hub) Say.Line(words); };
+        h.Asks.Done += (a, from) => Asked.Done(h, a, from);
+        Here.Calls?.Follow(h);
+    }
+    private static readonly Desk Seen = new();
+
+    /// <summary>This PC, as one account has it.</summary>
+    private static void Joins(PcLink pc)
+    {
+        pc.Arrived += i => Toasts.Arrived(pc, i);
+        pc.Arrived += i => { if (i.S("kind") == "permit") { AskWindow.Open(pc, i); Native.Flash(Here.Shell); } };
+        pc.Over += Toasts.ItemGone;
+        pc.RuleFired += r => { if (r["notify"].IsObject) Toasts.Arrived(pc, J.Obj(("id", $"r_{Guid.NewGuid():N}"), ("kind", "notify"), ("silicon", r["who"]), ("title", r["notify"].S("title")), ("text", r["notify"].S("text")), ("chat", $"s:{r.S("handle")}"))); };
+        pc.Runner.Asked += i => { AskWindow.Open(pc, i); Native.Flash(Here.Shell); };
+        pc.Runner.Printed += TermView.Heard;
+        // A folder is open to silicons for as long as one of any account has it.
+        pc.May.Changed += () => Fence.Reclose(Here.Pcs.May, pc.Folders);
+    }
+
+    /// <summary>Another account is in use, or nobody is signed in any more.</summary>
+    internal static void Switched()
+    {
+        Pictures.Use(Here.Hub);
+        Here.Calls.Front(Here.Hub);
+        if (Here.Repo.SignedIn) { Opened(); _ = Here.Pc.Reread(); }
+        Here.Shell.SignedIn();
+    }
+
+    /// <summary>What only the one in use needs.</summary>
+    private static void Opened()
+    {
+        var h = Here.Hub;
+        _ = h.Access.Load(true);
         // Once the chat that was open is open again: that one sends its own.
-        Here.Shell.Dispatcher.BeginInvoke(() => Here.Hub.Outbox.Start(), DispatcherPriority.Background);
+        Here.Shell.Dispatcher.BeginInvoke(() => h.Outbox.Start(), DispatcherPriority.Background);
         Clocks.Plan();
     }
 
-    public static async Task SignOut()
-    {
-        await Here.Pc.SignOut();
-        await Here.Repo.SignOut();
-    }
+    private static void Online() { foreach (var h in Here.Accounts.All) h.Outbox.Online(); }
 
-    // However it ended: here, on the web, or by Silicon Accounts.
-    private static void Ended()
+    // However it ended: here, on the web, or by Silicon Accounts. Of the others nothing goes.
+    private static void Ended(Hub h)
     {
-        Here.Pc.Forget();
-        TermView.ForgetAll();
-        Pictures.Forget();
-        Toasts.ClearAll();
-        WidgetWindow.CloseAll();
-        ChatWindow.CloseAll();
-        Talk.OpenWindow.CloseAll();
-        Here.Hub.Prefs["clocks"] = J.Null;
-        Toasts.Unplan();
+        TermView.Forget();
+        Pictures.Forget(h);
+        Toasts.ClearAll(h);
+        WidgetWindow.Follow();
+        Talk.OpenWindow.CloseAll(h);
+        Clocks.Plan();
     }
 
     private readonly TaskCompletionSource _up = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -212,14 +237,17 @@ public sealed class App(Places places, string[] args) : Application
     {
         if (words.Count == 0) return;
         List<string> files = [];
+        Hub? of = null;
         for (var i = 0; i < words.Count; i++)
         {
             var next = i + 1 < words.Count ? words[i + 1] : null;
-            if (words[i].StartsWith(SignInFlow.Scheme + ":", StringComparison.OrdinalIgnoreCase)) { Here.Shell.Raise(); _ = SignInPage.Returned(words[i]); }
+            if (words[i].StartsWith(SignInFlow.Scheme + ":", StringComparison.OrdinalIgnoreCase)) { Here.Shell.Raise(); _ = SigningIn.Returned(words[i]); }
             // Beetle is being removed from this PC.
             else if (words[i] == "--quit") { Shutdown(); return; }
             else if (words[i] == "--raise") Here.Shell.Raise();
-            else if (words[i] == "--chat" && next is not null) { Here.Shell.Raise(); Here.Shell.OpenChat(next); i++; }
+            // Which account the next word is for (JumpLists).
+            else if (words[i] == "--as" && next is not null) { of = Here.Accounts.Named(next); i++; }
+            else if (words[i] == "--chat" && next is not null) { Here.Shell.Raise(); Here.Shell.OpenChat(next, of); i++; }
             else if (words[i] == "--go" && next is not null && (next == "new" || SettingsAt.Of(next) is not null)) { Here.Shell.Raise(); Here.Shell.Go(next); i++; }
             else if (words[i] == "--shots") i++;
             else if (words[i] != "--send" && !words[i].StartsWith('-') && File.Exists(words[i])) files.Add(Path.GetFullPath(words[i]));
@@ -230,7 +258,7 @@ public sealed class App(Places places, string[] args) : Application
     private void Locks(object s, SessionSwitchEventArgs e)
     {
         if (!Desk.Switched(e.Reason)) return;
-        Dispatcher.BeginInvoke(() => { Here.Hub.Attention.Look(); if (e.Reason is SessionSwitchReason.SessionLock or SessionSwitchReason.SessionUnlock) _ = Here.Pc.Register(); });
+        Dispatcher.BeginInvoke(() => { Here.Hub.Attention.Look(); if (e.Reason is SessionSwitchReason.SessionLock or SessionSwitchReason.SessionUnlock) foreach (var pc in Here.Pcs.All) _ = pc.Register(); });
     }
 
     private void Wakes(object s, PowerModeChangedEventArgs e)
@@ -250,7 +278,7 @@ public sealed class App(Places places, string[] args) : Application
             // The line from before the night is gone, though nobody has said so yet.
             Here.Repo.StopFeed();
             await Task.Delay(2000);
-            Here.Hub.Outbox.Online();
+            Online();
             if (!Here.Repo.SignedIn) return;
             Here.Repo.Reconnect();
             await Here.Repo.Load();
@@ -264,12 +292,12 @@ public sealed class App(Places places, string[] args) : Application
         _ends.Cancel();
         SystemEvents.SessionSwitch -= Locks;
         SystemEvents.PowerModeChanged -= Wakes;
-        Here.Pc.Stop();
+        Here.Pcs.Stop();
         // A call that is on is left, and its camera is off, and Beetle knows that nobody is here, before it is gone; not for longer than two seconds.
         var f = new DispatcherFrame();
         Task.WhenAny(Task.WhenAll(Here.Calls.Close(), Here.Repo.SignedIn ? Here.Hub.Attention.Leave() : Task.CompletedTask), Task.Delay(2000)).ContinueWith(_ => f.Continue = false, TaskScheduler.Default);
         Dispatcher.PushFrame(f);
-        Here.Hub.Dispose();
+        Here.Accounts.Dispose();
         if (Shots is not null) e.ApplicationExitCode = Look.Failed || Broke.Count > 0 ? 1 : 0;
         base.OnExit(e);
     }
@@ -289,17 +317,27 @@ public static class SendFiles
     private static ISheet? _sheet;
 
     /// <summary>A link from an open document: they choose the chat, and it waits in what they write there.</summary>
-    public static void Link(string link)
+    /// <param name="link">What is sent.</param>
+    /// <param name="by">The account it was opened with.</param>
+    public static void Link(string link, Hub by)
     {
         Here.Shell.Raise();
         ISheet s = null!;
-        s = Here.Shell.Sheet("Send in a chat", Talk.Pickers.People(q => Task.FromResult(Acts.ForwardTargets(Here.Repo.Items, q).Select(i => (i.Key, i.Who with { Name = i.Name }, "")).ToList()), [], p =>
+        s = Here.Shell.Sheet("Send in a chat", Chats(by, (of, key) =>
         {
-            if (p.LastOrDefault().Id is not { Length: > 0 } key) return;
             s.Close();
-            Here.Shell.OpenChat(key);
-            Here.Hub.Chats.Of(key).AddLink(link);
+            Here.Shell.OpenChat(key, of);
+            of.Chats.Of(key).AddLink(link);
         }));
+    }
+
+    /// <summary>The chats one can send to. With several accounts, which of them it goes out from stands above, and can be changed.</summary>
+    private static FrameworkElement Chats(Hub of, Action<Hub, string> chosen)
+    {
+        var list = new Border();
+        void Show() => list.Child = Talk.Pickers.People(q => Task.FromResult(Acts.ForwardTargets(of.Repo.Items, q).Select(i => (i.Key, i.Who with { Name = i.Name }, "")).ToList()), [], p => { if (p.LastOrDefault().Id is { Length: > 0 } key) chosen(of, key); else chosen(of, ""); });
+        Show();
+        return Col(12, AccountsHere.Chooser(of, h => { of = h; chosen(h, ""); Show(); }), list);
     }
 
     public static async void Take(IEnumerable<string> files)
@@ -311,18 +349,18 @@ public static class SendFiles
         await Task.Delay(500);
         Here.Shell.Raise();
         if (!Here.Repo.SignedIn) { Waiting.Clear(); return; }
-        var chosen = "";
+        var (by, chosen) = (Here.Hub, "");
         var go = Btn("Add to the chat", Kind.Primary).Id("add-files");
         go.IsEnabled = false;
         go.Click += (_, _) =>
         {
             var all = Waiting.ToList();
             _sheet?.Close();
-            Here.Shell.OpenChat(chosen);
-            var c = Here.Hub.Chats.Of(chosen);
+            Here.Shell.OpenChat(chosen, by);
+            var c = by.Chats.Of(chosen);
             foreach (var f in all) c.Attach(f);
         };
         var names = Waiting.Select(Path.GetFileName).OfType<string>().ToList();
-        _sheet = Here.Shell.Sheet(names.Count == 1 ? names[0] : Words.Count(names.Count, "file"), Col(12, Talk.Pickers.People(q => Task.FromResult(Acts.ForwardTargets(Here.Repo.Items, q).Select(i => (i.Key, i.Who with { Name = i.Name }, "")).ToList()), [], p => { chosen = p.LastOrDefault().Id ?? ""; go.IsEnabled = chosen.Length > 0; }), go), closed: Waiting.Clear);
+        _sheet = Here.Shell.Sheet(names.Count == 1 ? names[0] : Words.Count(names.Count, "file"), Col(12, Chats(by, (of, key) => { (by, chosen) = (of, key); go.IsEnabled = key.Length > 0; }), go), closed: Waiting.Clear);
     }
 }

@@ -12,8 +12,45 @@ public sealed record Account(string? Uuid, string Id, string? Kind, string? Disp
 
 public sealed record Me(Account? Account, string? Mode, bool Member, bool Dev, bool ViaInterface, string? RingUrl, string? DmUrl)
 {
+    /// <summary>"choose": they have to say how they will use Beetle. "later": they came by a link to one silicon, and are asked once they want a Home or a silicon.</summary>
+    public string? Start { get; init; }
+    public Space Space { get; init; } = Space.Own;
+    /// <summary>The organization of this account. Null: it is an individual's.</summary>
+    public MyOrg? Org { get; init; }
+    public Can Can { get; init; } = Can.None;
+    /// <summary>False: there is no Home yet, and the first silicon begins with it.</summary>
+    public bool HomeMade { get; init; } = true;
+
     public Me(J j) : this(j.Opt("account", x => new Account(x)), j.So("mode"), j.B("member"),
-        j["host"].B("dev"), j["host"].B("interface"), j["host"].So("ringUrl"), j["host"].So("dmUrl")) { }
+        j["host"].B("dev"), j["host"].B("interface"), j["host"].So("ringUrl"), j["host"].So("dmUrl"))
+    {
+        Start = j.Said("start");
+        Space = j["space"].IsObject ? new(j["space"]) : Space.Own;
+        Org = j.Opt("org", x => new MyOrg(x));
+        // A Beetle from before organizations says only whether they have a Home.
+        Can = j["can"].IsObject ? new(j["can"]) : Member ? Can.Alone : Can.None;
+        HomeMade = j["home_made"].Flag ?? true;
+    }
+}
+
+/// <summary>What somebody may do in Beetle (<c>can</c> of <c>GET /api/me</c>). Screens go by this and never by a role.</summary>
+public sealed record Can(bool Home, bool Usage, bool Configure, bool Make, bool Ask, bool Invite, string? Members, bool Teams, List<string> TeamAdmin, bool Settings, string? Activity, bool Security, bool Owners, bool Bring)
+{
+    public static readonly Can None = new(false, false, false, false, false, false, null, false, [], false, null, false, false, false);
+    public static readonly Can Alone = None with { Home = true, Usage = true, Configure = true, Make = true };
+    public Can(J j) : this(j.B("home"), j.B("usage"), j.B("configure"), j.B("make"), j.B("ask"), j.B("invite"), j.Said("members"), j.B("teams"), j.Strings("team_admin"), j.B("settings"), j.Said("activity"), j.B("security"), j.B("owners"), j.B("bring")) { }
+    public bool Equals(Can? o) => o is not null && ToString() == o.ToString() && TeamAdmin.SequenceEqual(o.TeamAdmin);
+    public override int GetHashCode() => HashCode.Combine(Home, Usage, Configure, Make, Members, Activity);
+}
+
+/// <summary>A team of theirs, and whether they look after it.</summary>
+public sealed record MyTeam(string Id, string Name, bool Admin) { public MyTeam(J j) : this(j.S("id"), j.S("name"), j.B("admin")) { } }
+
+/// <summary>The organization an account belongs to, and what they are in it.</summary>
+public sealed record MyOrg(string Id, string Name, string? Logo, string Role, bool ManageAdmins, List<MyTeam> Teams, string State)
+{
+    public MyOrg(J j) : this(j.S("org_id"), j.Said("name") ?? j.S("org_id"), j.Said("logo_url"), j.Said("role") ?? "member", j.B("manage_admins"), j.List("teams", x => new MyTeam(x)), j.Said("state") ?? "ok") { }
+    public string RoleWord => Role switch { "owner" => "Owner", "admin" => "Admin", _ => "Member" };
 }
 
 /// <summary>Someone as Beetle's pages show them: a person, a silicon, or (for a list) a group.</summary>
@@ -508,12 +545,16 @@ public sealed record RingDevice(string Id, string? Name, string? Platform, strin
 /// <summary>A call sent from one of the person's devices to another, which has a minute to take it (server/oncall.js).</summary>
 public sealed record CallOffer(string RingId, Who With, bool Group, List<Who> Others, bool Video, RingDevice From, RingDevice To, int? ExpiresInMs)
 {
+    /// <summary>The account whose call it is.</summary>
+    public Hub? By { get; init; }
     public CallOffer(J j) : this(j.S("ringid"), j.Opt("with", x => new Who(x)) ?? new Who("", "Your call"), j.B("group"), j.List("others", x => new Who(x)), j.B("video"), new RingDevice(j["from"]), new RingDevice(j["to"]), j.Io("expires_in_ms")) { }
 }
 
 /// <summary>A call that goes on in a group without the carbon, as the feed says it (server/ringing.js): they can join it. <paramref name="Cid"/>: the group's chat here.</summary>
 public sealed record GroupCall(string RingId, string Cid, int Count, List<Who> On, bool Video)
 {
+    /// <summary>The account whose group it is.</summary>
+    public Hub? By { get; init; }
     public GroupCall(J j) : this(j.S("ringid"), j.S("cid"), j.I("count"), j.List("on", x => new Who(x)), j.B("video")) { }
     public string Key => "c:" + Cid;
 }
@@ -530,6 +571,8 @@ public sealed record OnCall(string RingId, Who With, bool Group, List<Who> Other
 {
     /// <summary>It is on this very PC: Beetle was started again while it was on.</summary>
     public bool Here { get; init; }
+    /// <summary>The account whose call it is.</summary>
+    public Hub? By { get; init; }
     public OnCall(J j) : this(j.S("ringid"), j.Opt("with", x => new Who(x)) ?? new Who("", ""), j.B("group"), j.List("others", x => new Who(x)), j["device"].Said("name") ?? j["device"].Said("app") ?? j.Said("device"), j.Said("client")) => Here = j.B("here");
 }
 
@@ -537,5 +580,7 @@ public sealed record OnCall(string RingId, Who With, bool Group, List<Who> Other
 public sealed record Ringing(string RingId, string? Invitation, int? ExpiresInMs, Who From, bool Group, List<Who> Others)
 {
     public bool Video { get; init; }
+    /// <summary>The account it rings for. Null: the one in use.</summary>
+    public Hub? By { get; init; }
     public Ringing(J j) : this(j.S("ringid"), j.So("invitation"), j.Io("expires_in_ms"), j.Opt("from", x => new Who(x)) ?? new Who("", ""), j.B("group"), j.List("others", x => new Who(x))) => Video = j.B("video");
 }

@@ -47,25 +47,26 @@ public class NextPersonTests
     {
         using var t = new Temp();
         var b = Beetle();
-        var hub = Make.Hub(t, b);
-        var log = new JobLog(hub.Places, hub.Session);
+        var all = Make.Accounts(t, b);
+        var hub = all.Now;
         var scout = new Who("si:scout", "Scout");
         Pump.Run(async () =>
         {
-            hub.Repo.Restore();
+            var log = new JobLog(hub.Places, hub.Session);
             log.Note("j1", scout, "started", "type secret.txt");
             log.Print("j1", "the secret");
             hub.Drafts.Add("s:scout", Outgoing.New("For Ana's eyes"));
             File.WriteAllText(Path.Combine(hub.Places.Files, "Plan.docx"), "a file");
             hub.Repo.Forget();
-            Assert.Single(Left(hub.Places.Files));
+            Assert.Single(Left(all.Places.Files), File.Exists);
 
             b.On("POST", "/api/auth/app/redeem", J.Obj(("sid", "sid-2"), ("account", J.Obj(("id", "c:bo")))));
             b.On("GET", "/api/me", J.Obj(("account", J.Obj(("id", "c:bo"), ("name", "Bo"))), ("member", true)));
-            await hub.Repo.Redeem("https://beetle.test", "code", "verifier");
-            Assert.Empty(Left(hub.Places.Files));
-            Assert.Empty(hub.Drafts.OutboxKeys());
-            Assert.Empty(Directory.GetFiles(hub.Places.Drafts, "*", SearchOption.AllDirectories));
+            var bo = (await all.Redeem("https://beetle.test", "code", "verifier")).Hub;
+            log = new JobLog(bo.Places, bo.Session);
+            Assert.DoesNotContain(Left(all.Places.Files), File.Exists);
+            Assert.Empty(bo.Drafts.OutboxKeys());
+            Assert.Empty(Directory.GetFiles(all.Places.Drafts, "*", SearchOption.AllDirectories));
             Assert.Empty(log.Read());
             Assert.Null(log.Printed("j1"));
             log.Note("j2", scout, "started", "dir");
@@ -78,14 +79,13 @@ public class NextPersonTests
     {
         using var t = new Temp();
         var b = Beetle();
-        var hub = Make.Hub(t, b);
+        var all = Make.Accounts(t, b);
         Pump.Run(async () =>
         {
-            hub.Repo.Restore();
-            hub.Drafts.Add("s:scout", Outgoing.New("Still mine"));
-            hub.Repo.Forget();
+            all.Now.Drafts.Add("s:scout", Outgoing.New("Still mine"));
+            all.Now.Repo.Forget();
             b.On("POST", "/api/auth/app/redeem", J.Obj(("sid", "sid-2"), ("account", J.Obj(("id", "c:ana")))));
-            await hub.Repo.Redeem("https://beetle.test", "code", "verifier");
+            var hub = (await all.Redeem("https://beetle.test", "code", "verifier")).Hub;
             Assert.Equal("Still mine", Assert.Single(hub.Drafts.Outbox("s:scout")).Text);
         });
     }

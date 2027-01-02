@@ -178,11 +178,12 @@ public static class JumpLists
     {
         var chats = all.Where(i => !i.Request && !i.Unfinished).Take(6).ToList();
         // Only when it would read differently: Windows writes a file for each.
-        var sign = string.Join('|', chats.Select(i => i.Key + i.Name));
+        var of = Here.Hub.Places.Account;
+        var sign = $"{of}|{string.Join('|', chats.Select(i => i.Key + i.Name))}";
         if (sign == _is) return;
         _is = sign;
         var l = new System.Windows.Shell.JumpList { ShowFrequentCategory = false, ShowRecentCategory = false };
-        foreach (var i in chats) l.JumpItems.Add(new System.Windows.Shell.JumpTask { Title = i.Name, Arguments = $"--chat \"{i.Key}\"", ApplicationPath = Environment.ProcessPath, IconResourcePath = Environment.ProcessPath, CustomCategory = "Chats" });
+        foreach (var i in chats) l.JumpItems.Add(new System.Windows.Shell.JumpTask { Title = i.Name, Arguments = $"--as {of ?? "nobody"} --chat \"{i.Key}\"", ApplicationPath = Environment.ProcessPath, IconResourcePath = Environment.ProcessPath, CustomCategory = "Chats" });
         l.JumpItems.Add(new System.Windows.Shell.JumpTask { Title = "New silicon", Arguments = "--go new", ApplicationPath = Environment.ProcessPath, IconResourcePath = Environment.ProcessPath });
         System.Windows.Shell.JumpList.SetJumpList(Application.Current, l);
         try { l.Apply(); } catch (Exception e) when (e is InvalidOperationException or System.Runtime.InteropServices.COMException) { }

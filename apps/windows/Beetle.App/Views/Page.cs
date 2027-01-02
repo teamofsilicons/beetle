@@ -30,6 +30,8 @@ public abstract class Page_ : Grid, IDisposable
     protected string Named { set => _title.Text = value; }
     /// <summary>Listens while the page is open.</summary>
     protected void While(Action begin, Action end) { begin(); _after.Add(end); }
+    /// <summary>The same to something of the account in use: it is let go of there, whichever is in use by then.</summary>
+    protected void While<T>(T to, Action<T> begin, Action<T> end) => While(() => begin(to), () => end(to));
     public virtual void Dispose() { foreach (var a in _after) a(); _after.Clear(); }
 
     protected static FrameworkElement Note(string words, bool bad = false) => Round(Text(words, 14, bad ? Skin.Bad : Skin.Warn), bad ? Skin.BadSoft : Skin.WarnSoft, 12, new(13, 10, 13, 10)).Pad(0, 0, 0, 12);

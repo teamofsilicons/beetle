@@ -20,8 +20,13 @@ public sealed record Update(string Name, int Code, string Url, string? Sha256, s
 }
 
 /// <summary>One quiet offer to update: looked for at start and twice a day. Nothing is fetched before a press.</summary>
-public sealed class Updates(Hub hub, int have, Version? os = null, string? version = null)
+public sealed class Updates(Func<Hub> with, int have, Version? os = null, string? version = null)
 {
+    public Updates(Hub hub, int have, Version? os = null, string? version = null) : this(() => hub, have, os, version) { }
+    // Whoever is signed in now asks.
+    private Hub hub => with();
+
+
     /// <summary>The newer one that is offered above everything: not one that was put away.</summary>
     public Update? Ready { get; private set; }
     /// <summary>The newer one, also when it was put away: Settings has it all the same.</summary>
@@ -65,7 +70,7 @@ public sealed class Updates(Hub hub, int have, Version? os = null, string? versi
         if (Newest is not { Sha256: { } sha } u || Part is not null) return null;
         (Part, Problem) = (0, null);
         Changed?.Invoke();
-        var file = Path.Combine(hub.Places.Files, $"Beetle-Setup-{u.Code}.exe");
+        var file = Path.Combine(hub.Places.Device.Files, $"Beetle-Setup-{u.Code}.exe");
         try
         {
             await using (var f = new FileStream(file, FileMode.Create, FileAccess.ReadWrite))

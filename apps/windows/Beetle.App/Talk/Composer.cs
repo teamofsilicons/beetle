@@ -56,7 +56,7 @@ public sealed class Composer : Grid
         InputFromChat();
         Refresh();
         _c.Changed += OnChat;
-        Here.Repo.MeChanged += Refresh;
+        _repo.MeChanged += Refresh;
         Unloaded += (_, _) => { _recorder?.Dispose(); _recorder = null; };
     }
 
@@ -76,7 +76,8 @@ public sealed class Composer : Grid
     }
     private bool _was = true, _telling;
 
-    public void Close() { _c.Changed -= OnChat; Here.Repo.MeChanged -= Refresh; _recorder?.Dispose(); _recorder = null; }
+    private readonly Repo _repo = Here.Repo;
+    public void Close() { _c.Changed -= OnChat; _repo.MeChanged -= Refresh; _recorder?.Dispose(); _recorder = null; }
     public void Focus_() { _box.Focus(); _box.CaretIndex = _box.Text.Length; }
 
     private void OnChat(Part p)

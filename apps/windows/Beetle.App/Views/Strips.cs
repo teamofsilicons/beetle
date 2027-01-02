@@ -15,12 +15,12 @@ public static class RunSign
     {
         var first = run[^1];
         var words = new TextBlock { FontFamily = Skin.Font, FontSize = 13.5, Foreground = Skin.Ink, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center, ToolTip = Words.Clip(first.Job.What, 2000) };
-        words.Inlines.Add(new System.Windows.Documents.Run(first.Silicon.Label + " ") { FontWeight = FontWeights.SemiBold });
+        words.Inlines.Add(new System.Windows.Documents.Run(Here.Accounts.With(first.Silicon.Label, Here.Pcs.Of(first).Hub) + " ") { FontWeight = FontWeights.SemiBold });
         if (first.IsTerminal) words.Inlines.Add(new System.Windows.Documents.Run(About(first)));
         else { words.Inlines.Add(new System.Windows.Documents.Run("on this PC: ")); words.Inlines.Add(new System.Windows.Documents.Run(About(first)) { FontFamily = Skin.Mono, FontSize = 12.5 }); }
         if (run.Count > 1) words.Inlines.Add(new System.Windows.Documents.Run($"  and {run.Count - 1} more") { Foreground = Skin.Soft });
-        var more = floats ? null : Btn("Show", Kind.Quiet, null, () => Here.Shell.Go("pc/activity"));
-        return Row(10, new Avatar(first.Silicon, 24), words.Grow(), more, Btn("Stop everything", Kind.Danger, "stop", () => Here.Pc.Runner.StopAll()).Tip("Stop everything (Ctrl+Shift+.)").Id("stop-everything"));
+        var more = floats ? null : Btn("Show", Kind.Quiet, null, () => { Here.Accounts.Use(Here.Pcs.Of(first).Hub); Here.Shell.Go("pc/activity"); });
+        return Row(10, new Avatar(first.Silicon, 24), words.Grow(), more, Btn("Stop everything", Kind.Danger, "stop", Here.Pcs.StopAll).Tip("Stop everything (Ctrl+Shift+.)").Id("stop-everything"));
     }
 
     public static FrameworkElement Strip(IReadOnlyList<Core.Computer.Item> run) => new Border { Background = Skin.WarnSoft, BorderBrush = Skin.B(0xF1E3C4), BorderThickness = new(0, 0, 0, 1), Padding = new(16, 6, 8, 6), Child = Body(run, false) };
@@ -45,7 +45,7 @@ public static class RunSign
 /// <summary>They are on a call on another device: it can go on here.</summary>
 public static class CallStrip
 {
-    public static FrameworkElement Make(OnCall c) => new Border { Background = Skin.GoodSoft, BorderBrush = Skin.Line, BorderThickness = new(0, 0, 0, 1), Padding = new(16, 6, 8, 6), Child = Row(10, new Avatar(c.With, 24), Text($"On a call with {(c.Group && c.Others.Count > 0 ? Calls.NamesOf([c.With.FirstName, .. c.Others.Select(o => o.FirstName)]) : c.With.Label)}{(c.Device is { } d && !c.Here ? $" · {d}" : "")}", 14, null, null, false).Grow(), Btn(c.Here ? "Go on" : "Move here", Kind.Accent, "phone-incoming", () => Here.Calls.MoveHere(c)).Id("move-call-here")) };
+    public static FrameworkElement Make(OnCall c) => new Border { Background = Skin.GoodSoft, BorderBrush = Skin.Line, BorderThickness = new(0, 0, 0, 1), Padding = new(16, 6, 8, 6), Child = Row(10, new Avatar(c.With, 24), Text($"{(c.By is { } by && by != Here.Hub ? $"{by.Repo.Space.Name}: on" : "On")} a call with {(c.Group && c.Others.Count > 0 ? Calls.NamesOf([c.With.FirstName, .. c.Others.Select(o => o.FirstName)]) : c.With.Label)}{(c.Device is { } d && !c.Here ? $" · {d}" : "")}", 14, null, null, false).Grow(), Btn(c.Here ? "Go on" : "Move here", Kind.Accent, "phone-incoming", () => Here.Calls.MoveHere(c)).Id("move-call-here")) };
 }
 
 /// <summary>A call goes on in this group without the carbon: at the top of its chat, to come onto it.</summary>
@@ -94,7 +94,7 @@ public static class UpdateStrip
         // Without a checksum from Beetle nothing is run from here: the browser fetches it, and the person decides.
         if (r.Sha256 is null) { Web.Open(r.Url); return; }
         if (await Talk.OpenWindow.Keeps() || await Here.Updates.Fetch() is not { } file) return;
-        if (Here.Pc.Runner.Running.Count > 0 && !await Here.Shell.Confirm("Update now?", "A silicon still works on this PC. Updating ends that.", "Update")) return;
+        if (Here.Pcs.Running.Count > 0 && !await Here.Shell.Confirm("Update now?", "A silicon still works on this PC. Updating ends that.", "Update")) return;
         if (Here.Calls.Busy && !await Here.Shell.Confirm("Update now?", "You are on a call. Updating ends it.", "Update")) return;
         if (file.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(file, "/SILENT /NOCANCEL /update=1") { UseShellExecute = true }); Application.Current.Shutdown(); }
         else Talk.ChatFiles.Reveal(file);

@@ -21,7 +21,8 @@ public sealed class SiliconPage : Page_
         Body.Child = Col(0, _bar, _tabs, _in);
         void Status(string h) { if (h == handle) _ = _m.Load(); }
         void Does(string h) { if (h == handle && _tab == "general") _how?.Invoke(); }
-        While(() => { _m.Changed += Draw; _m.Said += Say.Line_; Here.Repo.SiliconChanged += Status; Here.Repo.DoingChanged += Does; }, () => { Here.Repo.DoingChanged -= Does; _m.Changed -= Draw; _m.Said -= Say.Line_; Here.Repo.SiliconChanged -= Status; });
+        var repo = Here.Repo;
+        While(() => { _m.Changed += Draw; _m.Said += Say.Line_; repo.SiliconChanged += Status; repo.DoingChanged += Does; }, () => { repo.DoingChanged -= Does; _m.Changed -= Draw; _m.Said -= Say.Line_; repo.SiliconChanged -= Status; });
         _in.Child = new Dots { HorizontalAlignment = HorizontalAlignment.Center, Margin = new(0, 50, 0, 0) };
         _ = _m.Load();
     }

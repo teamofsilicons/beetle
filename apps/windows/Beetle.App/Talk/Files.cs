@@ -30,14 +30,15 @@ public static class ChatFiles
     public static async Task<string> Fetch(Attachment a, Action<double>? part = null, CancellationToken ct = default)
     {
         if (a.Local is { } l && File.Exists(l)) return l;
-        var at = Path.Combine(Here.Hub.Places.Files, Places.Hash($"{Here.Hub.Session.Current?.AccountId}|{Address(a)}")[..16]);
+        var hub = Here.Hub;
+        var at = Path.Combine(hub.Places.Files, Places.Hash($"{hub.Session.Current?.AccountId}|{Address(a)}")[..16]);
         Directory.CreateDirectory(at);
         var file = Path.Combine(at, SafeName(a.Name, a.Mime));
         if (File.Exists(file)) return file;
         var temp = file + ".part";
         try
         {
-            await using (var f = File.Create(temp)) await Here.Api.Download(Address(a), f, ct, (got, all) => { if ((all ?? a.Size) is > 0 and var n) part?.Invoke((double)got / n); });
+            await using (var f = File.Create(temp)) await hub.Api.Download(Address(a), f, ct, (got, all) => { if ((all ?? a.Size) is > 0 and var n) part?.Invoke((double)got / n); });
             FromTheWeb(temp);
             File.Move(temp, file, true);
         }

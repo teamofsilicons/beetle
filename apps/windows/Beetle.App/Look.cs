@@ -114,10 +114,8 @@ internal static class Look
             var r = await web.GetAsync(flow.Address(Here.Api.Server));
             var (code, problem) = SignInFlow.Read(r.Headers.Location?.OriginalString);
             if (code is null) throw new InvalidOperationException($"No sign-in: {problem ?? r.StatusCode.ToString()}");
-            await Here.Repo.Redeem(Here.Api.Server, code, flow.Verifier);
+            await Here.Accounts.Redeem(Here.Api.Server, code, flow.Verifier);
         }
-        App.Began();
-        Here.Shell.SignedIn();
         Must(await Until(() => Here.Repo.Loaded && Here.Repo.Me?.Account is not null), "signed in and read", log);
     }
 
@@ -309,12 +307,12 @@ internal static class Look
             shell.Go("pc/terminals");
             shell.Activate();
             var ask = new Core.Computer.Item(new Job("look1", "run", Parts.Terminal, J.Obj(("command", "winget upgrade --all"), ("cwd", "~")), "Three of your apps have security updates.", who, false, 600, false, 0));
-            AskWindow.Open(ask);
+            AskWindow.Open(Here.Pc, ask);
             if (Application.Current.Windows.OfType<AskWindow>().FirstOrDefault() is { } q) { log.Add($"ok    a question comes up over the terminals, with Beetle {(shell.IsActive ? "" : "not ")}in front"); await Shot("ask", q); q.Close(); }
             else Must(false, "the question is shown", log);
             Here.Pc.May.Forget();
             var first = new Core.Computer.Item(new Job("look2", "screenshot", Parts.Screen, J.Obj(), "To see what the installer says.", who, true, 600, false, 0));
-            AskWindow.Open(first);
+            AskWindow.Open(Here.Pc, first);
             if (Application.Current.Windows.OfType<AskWindow>().FirstOrDefault() is { } f) { Must(Under(f).OfType<Press>().Count(b => System.Windows.Automation.AutomationProperties.GetAutomationId(b) is "deny" or "each" or "always") == 3, "the first question has the three choices", log); await Shot("ask-first", f); f.Close(); }
             else Must(false, "the first question is shown", log);
         });
@@ -346,7 +344,7 @@ internal static class Look
         await Part_("widgets", log, async () =>
         {
             var widget = J.Obj(("key", "look"), ("title", "Today"), ("tone", "blue"), ("silicon", scout), ("rows", J.Arr([J.Obj(("id", "a"), ("text", "Design review"), ("check", true)), J.Obj(("id", "b"), ("text", "Call the dentist"), ("check", false))])), ("text", "2 things"));
-            shell.Sheet("Widgets", Col(12, WidgetPage.Look(widget, "medium"), WidgetPage.Look(widget, "small")), 460);
+            shell.Sheet("Widgets", Col(12, WidgetPage.Look(widget, "medium", Here.Pc), WidgetPage.Look(widget, "small", Here.Pc)), 460);
             await Shot("widgets");
             shell.CloseSheets();
         });

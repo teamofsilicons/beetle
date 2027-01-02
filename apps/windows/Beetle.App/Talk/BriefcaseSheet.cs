@@ -24,7 +24,7 @@ public static class BriefcaseSheet
             if (mine == turn) list.Child = got;
         }
         FrameworkElement Refused(ApiError e, Action again) => e.Body["error"]["details"].S("state") == "not_asked" ? NotYet() : Col(10, Small(e.Saying), Btn("Try again", Kind.Second, null, again).Left()).Pad(6);
-        FrameworkElement NotYet() => Empty("briefcase", "Sign in again to use Briefcase here", "It was added after you signed in. Your drafts stay.", Btn("Sign in again", Kind.Primary, null, () => { sheet.Close(); SignInPage.Again(); }));
+        FrameworkElement NotYet() => Empty("briefcase", "Sign in again to use Briefcase here", "It was added after you signed in. Your drafts stay.", Btn("Sign in again", Kind.Primary, null, () => { sheet.Close(); SigningIn.Again(Here.Hub); }));
         FrameworkElement Rows(IEnumerable<FrameworkElement> all, string none) => all.ToList() is { Count: > 0 } rows ? Card([.. rows]) : Small(none).Pad(6);
 
         void Into(string name, string web)
@@ -54,7 +54,7 @@ public static class BriefcaseSheet
                 var state = (await Here.Api.Get("/api/access"))["apps"]["briefcase"].S("state");
                 return state switch
                 {
-                    "not_asked" => NotYet(), "denied" => Empty("briefcase", "Briefcase isn’t connected", "You said no when you signed in. To use it here, sign in again and allow it.", Btn("Sign in again", Kind.Second, null, () => { sheet.Close(); SignInPage.Again(); })),
+                    "not_asked" => NotYet(), "denied" => Empty("briefcase", "Briefcase isn’t connected", "You said no when you signed in. To use it here, sign in again and allow it.", Btn("Sign in again", Kind.Second, null, () => { sheet.Close(); SigningIn.Again(Here.Hub); })),
                     _ => Col(10, Small("Briefcase doesn’t answer now."), Btn("Try again", Kind.Second, null, Home).Left()).Pad(6),
                 };
             }

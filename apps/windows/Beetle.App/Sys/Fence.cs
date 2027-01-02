@@ -267,10 +267,10 @@ public static class Fence
     public static Prefs? Kept { get; set; }
 
     /// <summary>Those no silicon has any more go back to how they were.</summary>
-    public static void Reclose(Permissions may, Folders folders)
+    public static void Reclose(IReadOnlyList<Permissions> may, Folders folders)
     {
         if (Kept?["opened"].Strings() is not { Count: > 0 } had) return;
-        var still = may.All().SelectMany(a => a.Parts.Values).Where(g => g.Level == Level.Folders).SelectMany(g => g.Folders).Select(f => folders.Real(f) ?? f).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var still = may.SelectMany(m => m.All()).SelectMany(a => a.Parts.Values).Where(g => g.Level == Level.Folders).SelectMany(g => g.Folders).Select(f => folders.Real(f) ?? f).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var left = had.Where(still.Contains).ToList();
         if (left.Count == had.Count) return;
         Kept["opened"] = J.Texts(left);
