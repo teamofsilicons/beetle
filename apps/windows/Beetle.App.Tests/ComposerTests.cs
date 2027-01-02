@@ -62,6 +62,8 @@ public class ComposerTests
         var chat = hub.Chats.Of("s:scout");
         var view = new ChatView(chat);
         var w = new Window { Width = 700, Height = 700, Title = "beetle-test", Background = Skin.Canvas, FontFamily = Skin.Font, FontSize = 15, UseLayoutRounding = true, Content = view };
+        var gone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        view.Unloaded += (_, _) => gone.TrySetResult();
         try
         {
             w.Show();
@@ -69,7 +71,14 @@ public class ComposerTests
             w.UpdateLayout();
             await what(new Around(house, chat, view, Make.Under(w).OfType<Box>().First(b => AutomationProperties.GetAutomationId(b) == "composer"), w));
         }
-        finally { view.Close(); w.Close(); (Here.Hub, Here.Calls) = (was, calls); }
+        finally
+        {
+            view.Close();
+            w.Close();
+            // What is in a window lets go of Beetle a moment after it closed.
+            await Task.WhenAny(gone.Task, Task.Delay(3000));
+            (Here.Hub, Here.Calls) = (was, calls);
+        }
     }).Task.Unwrap().Wait(TimeSpan.FromSeconds(60)), "It did not end.");
 
     /// <summary>The rows of the picture in which the left half of the first letter has ink: what comes next may reach into the right one.</summary>

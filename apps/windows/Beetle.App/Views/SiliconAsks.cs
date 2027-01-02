@@ -146,23 +146,24 @@ public static class Asked
 public sealed class AskedCards : Border
 {
     private readonly Core.Chat _chat;
+    private readonly Core.SiliconAsks _asks = Here.Hub.Asks;
     private string _is = "";
     private bool _slim;
 
     public AskedCards(Core.Chat chat)
     {
         _chat = chat;
-        Loaded += (_, _) => { Off(); Here.Hub.Asks.Changed += Draw; chat.Changed += Heard; Draw(); };
+        Loaded += (_, _) => { Off(); _asks.Changed += Draw; chat.Changed += Heard; Draw(); };
         Unloaded += (_, _) => Off();
         SizeChanged += (_, _) => { if (_slim != ActualWidth < 660) { _slim = !_slim; Draw(); } };
     }
 
-    private void Off() { Here.Hub.Asks.Changed -= Draw; _chat.Changed -= Heard; }
+    private void Off() { _asks.Changed -= Draw; _chat.Changed -= Heard; }
     private void Heard(Part p) { if (p.HasFlag(Part.Header)) Draw(); }
 
     private void Draw()
     {
-        var all = _chat.Silicon ? Here.Hub.Asks.In(_chat.Who.Id) : [];
+        var all = _chat.Silicon ? _asks.In(_chat.Who.Id) : [];
         var now = $"{_slim}|{string.Join('|', all)}";
         if (now == _is) return;
         _is = now;
