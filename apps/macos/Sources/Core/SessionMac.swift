@@ -128,6 +128,8 @@ final class Shelf: @unchecked Sendable {
         }
     }
 
+    /// The names of what is kept.
+    var names: Set<String> { lock.withLock { Set(kept.keys) } }
     func string(forKey k: String) -> String? { self[k]?.string }
     /// nil when it was never set.
     func flag(_ k: String) -> Bool? { self[k]?.boolOrNil }

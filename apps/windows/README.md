@@ -115,7 +115,7 @@ One place tells them of what is new: the one they used last. Beetle's server pic
 1. Raise `Version` and `BeetleVersionCode` in `Directory.Build.props`.
 2. CI's `beetle-windows` artifact has `Beetle-Setup-<version>-x64.exe`, a zip, their `.sha256` files and `version.json`.
 3. The setup and `version.json` go to `web/windows/` on the server. `GET /api/get` then says so, and every older
-   app shows its one update bar. An update whose checksum is not the one Beetle said is thrown away.
+   app shows its one update bar (its × is for that version; "Updates and apps" in Settings has it all the same). An update whose checksum is not the one Beetle said is thrown away.
 
 CI does this once for real: `packaging/update.ps1` sets this version up, has a local Beetle offer a newer one, presses Update,
 sees that one come back signed in, and takes it off the PC while it is open (it ends first, and nothing stays).

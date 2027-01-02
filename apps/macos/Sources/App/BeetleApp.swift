@@ -34,14 +34,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let unslowed = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "Messages and calls can come at any time")
 
     func applicationDidFinishLaunching(_ n: Notification) {
-        AppHooks.launched()
-        Windows.main()
+        // Opened from its disk or Downloads, it asks first whether it shall move in (MovingIn.swift).
+        MovingIn.shared.first {
+            AppHooks.launched()
+            Windows.main()
+        }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { false }
 
     func applicationShouldHandleReopen(_ app: NSApplication, hasVisibleWindows: Bool) -> Bool {
-        if !hasVisibleWindows { Windows.main() }
+        if !hasVisibleWindows && AppHooks.started { Windows.main() }
         return true
     }
 
@@ -151,7 +154,7 @@ final class BeetleWindow: NSWindow {
 /// signing out and quitting.
 @MainActor
 enum AppHooks {
-    private static var started = false
+    private(set) static var started = false
 
     static func launched() {
         guard !started else { return }
@@ -187,7 +190,7 @@ enum AppHooks {
     /// Beetle is the app in front, with its window to be seen, or it is not.
     static func front(_ active: Bool) {
         let now = active && Windows.visible
-        guard now != Beetle.foreground else { return }
+        guard started, now != Beetle.foreground else { return }
         Beetle.foreground = now
         Beetle.here.look()
         Beetle.repo.looking()
@@ -239,6 +242,7 @@ enum AppHooks {
     }
 
     static func mayQuit() -> NSApplication.TerminateReply {
+        guard started else { return .terminateNow }
         let busy = Beetle.mac.runningCount
         guard busy > 0 || Beetle.calls.busy else { return leave() }
         let a = NSAlert()
@@ -262,6 +266,7 @@ enum AppHooks {
     }
 
     static func quitting() {
+        guard started else { return }
         ChatModel.backgroundDrafts()
         if let word = Beetle.here.goodbye { Beetle.api.goodbye("/api/feed/\(Beetle.repo.tab)/here", word.json) }
         Beetle.mac.quit()

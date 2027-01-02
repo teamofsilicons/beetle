@@ -94,10 +94,16 @@ import kotlinx.coroutines.launch
 class RootModel : ViewModel() {
     // "Send to…" left in any way (back, a notification's chat opened over it) with no chat picked: what waited there is turned down.
     val nav = Nav().apply { onGone = { if (it == Screen.ShareTo) Sharing.left() } }
+    /** The newer Beetle worth a banner. Put away, the next version shows again. */
     var update by mutableStateOf<Release?>(null)
         private set
+    /** The same, also when it was put away: Settings has it. */
+    var waits by mutableStateOf<Release?>(null)
+        private set
+    /** Beetle has said which is the newest. */
+    var answered by mutableStateOf(false)
+        private set
     private var checkedAt = -1L
-    private var dismissed: Long? = null
 
     init {
         // A Beetle that was itself updated may bring a newer app: looked at once, not an hour later.
@@ -107,20 +113,22 @@ class RootModel : ViewModel() {
         }
     }
 
-    fun checkUpdate() {
-        val now = SystemClock.elapsedRealtime()
-        if (checkedAt >= 0 && now - checkedAt < 3_600_000) return
-        checkedAt = now
+    fun checkUpdate(now: Boolean = false) {
+        val at = SystemClock.elapsedRealtime()
+        if (!now && checkedAt >= 0 && at - checkedAt < 3_600_000) return
+        checkedAt = at
         viewModelScope.launch {
             val release = runCatching { Beetle.api.get("/android/version.json") }.getOrNull() as? JsonObject
             if (release == null) { checkedAt = -1; return@launch }
-            val newer = releaseOf(release, BuildConfig.VERSION_CODE)
+            val newer = releaseOf(release, BuildConfig.VERSION_CODE, BuildConfig.VERSION_NAME)
             if (newer == null) Updater.tidy(Beetle.app)
-            update = newer?.takeUnless { it.code == dismissed }
+            answered = true
+            waits = newer
+            update = newer?.takeUnless { it.code == Beetle.prefs.updateAway }
         }
     }
 
-    fun dismissUpdate() { dismissed = update?.code; update = null }
+    fun putUpdateAway() { update?.let { Beetle.prefs.updateAway = it.code }; update = null }
 
     var signingIn by mutableStateOf(false)
     var problem by mutableStateOf<String?>(null)

@@ -166,13 +166,8 @@ private fun UpdateBanner() {
                 Text("Beetle ${release.name} is available", style = Type.label.copy(color = Ui.accentStrong))
                 if (now is Updater.Now.Failed) Text(now.why, style = Type.tiny.copy(color = Ui.accentStrong))
             }
-            val word = when (now) {
-                is Updater.Now.Getting -> now.part?.let { "${(it * 100).toInt()}%" } ?: "Getting it"
-                is Updater.Now.Failed -> "Try again"
-                Updater.Now.Idle -> "Update"
-            }
-            Button(word, { Updater.start(context, release) }, look = Look.Accent, enabled = coming == null)
-            if (coming == null) IconButton(Ph.X, model::dismissUpdate, tint = Ui.accentStrong, label = "Dismiss update")
+            Button(Updater.word(now), { Updater.start(context, release) }, look = Look.Accent, enabled = coming == null)
+            if (coming == null) IconButton(Ph.X, model::putUpdateAway, tint = Ui.accentStrong, label = "Put away. It stays in Settings")
         }
         if (coming != null) Box(Modifier.fillMaxWidth(coming.part ?: 0.02f).height(3.dp).background(Ui.accent))
     }

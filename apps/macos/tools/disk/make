@@ -1,0 +1,33 @@
+#!/bin/bash
+# Makes the disk image people download Beetle for Mac in: the app, the way to Applications, and the picture around them.
+# It signs nothing and asks nobody; `tools/release` does that with what comes out of here. To see one, with any Beetle.app:
+#
+#   apps/macos/tools/disk/make DIR/Beetle.app OUT.dmg
+#   open OUT.dmg
+set -euo pipefail
+app=$(cd "${1:?Give the app, such as build/Beetle.app}" && pwd); to=${2:?Give the disk image to write}
+mkdir -p "$(dirname "$to")"; to=$(cd "$(dirname "$to")" && pwd)/$(basename "$to")
+cd "$(dirname "$0")/../../../.."
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/beetle-disk.XXXXXX"); disk=
+away() { [ -z "$disk" ] || hdiutil detach -quiet "$disk" 2>/dev/null || hdiutil detach -quiet -force "$disk" 2>/dev/null || true; disk=; }
+trap 'away; rm -rf "$tmp"' EXIT
+
+xcrun swiftc -O -o "$tmp/disk" apps/macos/tools/disk/*.swift apps/macos/Sources/Look/{Press,Type}.swift \
+  apps/apple/Shared/Look/{Creature,Native,Shapes,Theme,Ph,Symbols}.swift
+"$tmp/disk" picture "$tmp/Beetle.tiff"
+"$tmp/disk" icon "$tmp/Beetle.iconset"; iconutil -c icns -o "$tmp/Beetle.icns" "$tmp/Beetle.iconset"
+
+# A disk that can still be written, mounted where no Finder shows it. The room that is left over is not in the finished image.
+room=$(( $(du -sm "$app" | cut -f1) * 11 / 10 + 40 ))
+hdiutil create -quiet -volname Beetle -fs APFS -size "${room}m" -type UDIF "$tmp/open.dmg"
+hdiutil attach -plist -nobrowse -noautoopen -owners off "$tmp/open.dmg" > "$tmp/at.plist"
+disk=$(python3 -c 'import plistlib,sys; print(next(e["mount-point"] for e in plistlib.load(open(sys.argv[1],"rb"))["system-entities"] if e.get("mount-point")))' "$tmp/at.plist")
+ditto "$app" "$disk/Beetle.app"
+ln -s /Applications "$disk/Applications"
+mkdir "$disk/.background"; cp "$tmp/Beetle.tiff" "$disk/.background/Beetle.tiff"; cp "$tmp/Beetle.icns" "$disk/.VolumeIcon.icns"
+"$tmp/disk" lay "$disk"
+rm -rf "$disk/.fseventsd" "$disk/.Trashes"; sync
+for i in 1 2 3 4 5; do hdiutil detach -quiet "$disk" && { disk=; break; }; sleep 2; done
+away
+rm -f "$to"
+hdiutil convert -quiet "$tmp/open.dmg" -format ULFO -o "$to"

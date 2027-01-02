@@ -116,6 +116,11 @@ class Prefs(context: Context) : Agreements {
         get() = p.getBoolean("notify_asked", false)
         set(v) = p.edit { putBoolean("notify_asked", v) }
 
+    /** The build of Beetle whose banner was put away. */
+    var updateAway: Long
+        get() = p.getLong("update_away", 0)
+        set(v) = p.edit { putLong("update_away", v) }
+
     /** The carbon talked to a silicon and it answered: the moment to offer notifications. */
     var talkedToSilicon: Boolean
         get() = p.getBoolean("talked_to_silicon", false)
