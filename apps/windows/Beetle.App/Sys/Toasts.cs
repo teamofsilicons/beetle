@@ -202,6 +202,7 @@ public static class Toasts
                 CameraSheet.Open(f => { if (chat is null) return; Here.Shell.OpenChat(chat); Here.Hub.Chats.Of(chat).Attach(f, Path.GetFileName(f), "image/jpeg"); });
                 return;
         }
+        if (SiliconAsk.Linked(Of("link"), Here.Api.Base) is { } asked) { Here.Shell.Raise(); Asked.Look(asked); return; }
         if (Of("link") is { } link) { Talk.Opening.Link(link); return; }
         Here.Shell.Raise();
         if (Of("chat") is { } c) Here.Shell.OpenChat(c);

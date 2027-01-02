@@ -58,6 +58,8 @@ public sealed class Shell : Window
         Here.Repo.SignedOut += Counted;
         Here.Repo.RailChanged += Counted;
         Here.Repo.InvitationsChanged += Counted;
+        Here.Hub.Asks.Changed += Counted;
+        Asked.Begin();
         Here.Updates.Changed += Strips_;
         Here.Pc.Changed += Strips_;
         Here.Repo.LetIn += Talk.PersonCard.Offer;

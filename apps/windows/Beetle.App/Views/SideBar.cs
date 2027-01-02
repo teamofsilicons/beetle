@@ -34,7 +34,7 @@ public sealed class SideBar : Grid
         _head = Row(4).Pad(12, 11, 9, 8);
         _scroll = Scroll(_list.Pad(7, 0, 7, 10));
         Children.Add(Col(0, _head, _find.Pad(12, 0), new ScrollViewer { Content = _chips.Pad(12, 8, 12, 8), HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false }.With(SideWheel), _scroll.Grow(), new Border { BorderBrush = Skin.Line, BorderThickness = new(0, 1, 0, 0), Child = _foot.Pad(8, 6) }));
-        Loaded += (_, _) => { Off(); Here.Repo.RailChanged += Draw; Here.Calls.Changed += Going; Here.Repo.DoingChanged += Does; Here.Repo.InvitationsChanged += Draw; Here.Repo.MeChanged += Head; Here.Pc.Changed += Foot; Head(); Draw(); };
+        Loaded += (_, _) => { Off(); Here.Repo.RailChanged += Draw; Here.Calls.Changed += Going; Here.Repo.DoingChanged += Does; Here.Repo.InvitationsChanged += Draw; Here.Hub.Asks.Changed += Draw; Here.Repo.MeChanged += Head; Here.Pc.Changed += Foot; Head(); Draw(); };
         Unloaded += (_, _) => Off();
         SizeChanged += (_, _) => { if (_slim != ActualWidth < 290) { _slim = !_slim; Foot(); } };
         // "3 min" goes on by itself.
@@ -54,7 +54,7 @@ public sealed class SideBar : Grid
         System.Windows.Automation.AutomationProperties.SetHelpText(row, doing?.Say ?? "");
     }
 
-    private void Off() { Here.Repo.RailChanged -= Draw; Here.Calls.Changed -= Going; Here.Repo.DoingChanged -= Does; Here.Repo.InvitationsChanged -= Draw; Here.Repo.MeChanged -= Head; Here.Pc.Changed -= Foot; }
+    private void Off() { Here.Repo.RailChanged -= Draw; Here.Calls.Changed -= Going; Here.Repo.DoingChanged -= Does; Here.Repo.InvitationsChanged -= Draw; Here.Hub.Asks.Changed -= Draw; Here.Repo.MeChanged -= Head; Here.Pc.Changed -= Foot; }
     private static void SideWheel(ScrollViewer s) => s.PreviewMouseWheel += (_, e) => { s.ScrollToHorizontalOffset(s.HorizontalOffset - e.Delta / 2.0); e.Handled = true; };
 
     public void Find() { _find.Focus(); _find.SelectAll(); }
@@ -111,8 +111,8 @@ public sealed class SideBar : Grid
         foreach (var (f, words) in Names)
         {
             var on = f == Filter.All ? _filters.Count == 0 : _filters.Contains(f);
-            var n = f switch { Filter.Requests => Here.Repo.Invitations.Count + items.Count(i => i.Asks), Filter.Unread => items.Count(i => i.Unread > 0), _ => 0 };
-            if (f == Filter.Requests && n == 0 && !on) continue;
+            var n = f switch { Filter.Requests => Here.Repo.Invitations.Count + items.Count(i => i.Asks) + Here.Hub.Asks.Waiting.Count(), Filter.Unread => items.Count(i => i.Unread > 0), _ => 0 };
+            if (f == Filter.Requests && n == 0 && !on && Here.Hub.Asks.Blocked.Count == 0) continue;
             var b = Tap(Text(n > 0 ? $"{words} {n}" : words, 13, on ? Skin.White : Skin.Second, FontWeights.Medium, false).Pad(10, 5), () =>
             {
                 // One at a time by a press; Ctrl adds another, as everywhere in Windows.
@@ -143,6 +143,8 @@ public sealed class SideBar : Grid
         _order = [.. items.Select(i => i.Key)];
         var rows = new List<UIElement>();
         if (!repo.Connected && repo.Loaded) rows.Add(Keep("away", "away", () => Row(8, new Dots(), Small("Connecting…")).Pad(10, 4, 0, 8)));
+        var asks = Asked.Rows(_filters.Count == 0, _filters.Contains(Filter.Requests), q).ToList();
+        rows.AddRange(asks.Select(a => Keep(a.Key, a.Is, a.Row)));
         if (_filters.Count == 0 || _filters.Contains(Filter.Requests)) rows.AddRange(repo.Invitations.Where(i => q.Length == 0 || $"{i.Title} {i.Sender.Label}".Contains(q, StringComparison.CurrentCultureIgnoreCase)).Select(i => Keep("i:" + i.Key, i.ToString(), () => Asking(i))));
         foreach (var i in items)
         {
@@ -157,7 +159,7 @@ public sealed class SideBar : Grid
         }
         else if (q.Length > 1 && _searching) rows.Add(Row(8, new Dots(), Small("Searching messages…")).Pad(10, 10));
         if (q.Length == 0 && _filters.Count == 0 && repo.Hidden.Count > 0) rows.Add(Btn($"Hidden ({repo.Hidden.Count})", Kind.Quiet, "eye-slash", Hidden).With(b => { b.Margin = new(0, 8, 0, 0); b.HorizontalAlignment = HorizontalAlignment.Left; }));
-        if (rows.Count == 0 || items.Count == 0 && repo.Invitations.Count == 0 && _found.Count == 0 && !_searching)
+        if (rows.Count == 0 || items.Count == 0 && repo.Invitations.Count == 0 && asks.Count == 0 && _found.Count == 0 && !_searching)
             rows.Add(!repo.Loaded && repo.Problem is null ? new Dots { HorizontalAlignment = HorizontalAlignment.Center, Margin = new(0, 40, 0, 0) }
                 : repo.Problem is { } bad ? Empty("cloud-slash", "Can’t reach Beetle", bad, Btn("Try again", Kind.Second, null, () => Here.Do(async () => { if (await repo.Load()) repo.StartFeed(); })))
                 : q.Length > 0 ? Empty("magnifying-glass", "Nothing found", null, Btn("Find a person", Kind.Second, null, NewChat.Open)) : _filters.Count > 0 ? Empty("funnel", _filters.Contains(Filter.Unread) ? "All read" : "None here") : Empty("chats-circle", "No chats yet"));
@@ -170,7 +172,7 @@ public sealed class SideBar : Grid
             _list.Children.Insert(Math.Min(n, _list.Children.Count), rows[n]);
         }
         while (_list.Children.Count > rows.Count) _list.Children.RemoveAt(_list.Children.Count - 1);
-        foreach (var gone in _rows.Keys.Except(items.Select(i => i.Key).Concat(repo.Invitations.Select(i => "i:" + i.Key)).Append("away")).ToList()) { _rows.Remove(gone); _faces.Remove(gone); }
+        foreach (var gone in _rows.Keys.Except(items.Select(i => i.Key).Concat(repo.Invitations.Select(i => "i:" + i.Key)).Concat(asks.Select(a => a.Key)).Append("away")).ToList()) { _rows.Remove(gone); _faces.Remove(gone); }
     }
 
     private UIElement Keep(string key, string sign, Func<UIElement> make)

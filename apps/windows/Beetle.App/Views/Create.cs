@@ -11,6 +11,7 @@ public sealed class CreatePage : Page_
     public CreatePage(string? resume) : base(resume is null ? "New silicon" : "Finish your silicon", 520)
     {
         _m = new Creating(Here.Hub, resume);
+        if (resume is null && Here.Hub.Asks.Take() is { } asked) { _m.Fill(asked); _advanced = asked.Form["advanced"].IsObject; }
         While(() => _m.Changed += Draw, () => _m.Changed -= Draw);
         Draw();
         _ = _m.Load();
@@ -39,7 +40,7 @@ public sealed class CreatePage : Page_
         _photo.Child = _m.Photo is { } p && Pictures.Decode(p.Data, 260) is { } img ? new Border { Width = 104, Height = 104, CornerRadius = new(26), Background = new ImageBrush(img) { Stretch = Stretch.UniformToFill } } : new Avatar(new Who("si:new", _m.Name, null, "silicon", null, _m.Seed), 104);
         _hint.Child = Small(_m.Hint, _m.HintGood switch { true => Skin.Good, false => Skin.Bad, _ => Skin.Soft });
         _foot.Child = Col(10, _m.Problem is { } bad ? Note(bad, true) : null, _m.NeedsHome ? Btn("Connect an AI account", Kind.Second, "plugs-connected", () => Here.Shell.Go("home")) : null,
-            Btn("Create", Kind.Primary).Does(_m.Deploy).With(b => { b.MinHeight = 42; b.IsEnabled = _m.Ready; }).Id("create"));
+            (_m.Asked is null ? Btn("Create", Kind.Primary) : Asked.Yes("Create")).Does(_m.Deploy).With(b => { b.MinHeight = 42; b.IsEnabled = _m.Ready; }).Id("create"));
     }
 
     private void Form()
@@ -51,7 +52,7 @@ public sealed class CreatePage : Page_
         name.Changes(v => { _m.Named(v); if (!_typedId) { setting = true; id.Text = _m.Handle; setting = false; } });
         id.Changes(v => { if (setting) return; _typedId = v.Length > 0; var c = SiliconId.Clean(v); if (c != v) { setting = true; id.Text = c; id.CaretIndex = c.Length; setting = false; } _m.Handled(c); });
         about.Changes(v => _m.About = v);
-        Body.Child = Col(18,
+        Body.Child = Col(18, _m.Asked is { } by ? Row(8, Small($"{by.By} asked for this one. Change what you like, then create it.").Grow(), Btn("Start an empty one", Kind.Quiet, null, () => Here.Shell.Go("new")).Id("start-empty")) : null,
             Col(9, _photo.Middle(), Row(6, Btn("Another face", Kind.Quiet, "shuffle", _m.Shuffle), Btn("Use a photo", Kind.Quiet, "camera", () => { if (Photos.Choose() is { } p) _m.Pick(p.Data, p.Mime); })).Middle()),
             Col(5, Small("Name"), name), Col(5, Small("Id"), Row(6, Text("si:", 15, Skin.Soft), id.Grow()), _hint), Col(5, Small("About"), about),
             More("Advanced", Advanced, _advanced, on => _advanced = on), _foot);
@@ -108,8 +109,9 @@ public sealed class CreatePage : Page_
         if (a == _asked && _asking is not null) return;
         _asked = a;
         _asking?.Close();
-        _asking = Here.Shell.Sheet("Let Beetle make silicons", Col(16, Text("Silicon Accounts asks you once whether Beetle may look after your silicons’ accounts.", 14.5, Skin.Second), a.Problem is { } bad ? Text(bad, 14, Skin.Bad) : null,
-            a.Code is { } code ? Row(10, Small("Your code"), new Selectable { Text = code, FontFamily = Skin.Mono, FontSize = 20, Foreground = Skin.Ink }) : null,
-            a.Link is { } link ? Row(12, Btn("Approve in the browser", Kind.Primary, "arrow-square-out", () => Web.Open(link)), new Dots()) : Btn("Go on", Kind.Primary, null, _m.BeginApproval).Left()), 440, () => { if (_asked == a && _m.Asks == a) { _asked = null; _asking = null; _m.CloseApproval(); } });
+        _asking = Here.Shell.Sheet("Let Beetle make silicons", Approving(_m, a), 440, () => { if (_asked == a && _m.Asks == a) { _asked = null; _asking = null; _m.CloseApproval(); } });
     }
+    internal static FrameworkElement Approving(Creating m, Approval a) => Col(16, Text("Silicon Accounts asks you once whether Beetle may look after your silicons’ accounts.", 14.5, Skin.Second), a.Problem is { } bad ? Text(bad, 14, Skin.Bad) : null,
+            a.Code is { } code ? Row(10, Small("Your code"), new Selectable { Text = code, FontFamily = Skin.Mono, FontSize = 20, Foreground = Skin.Ink }) : null,
+            a.Link is { } link ? Row(12, Btn("Approve in the browser", Kind.Primary, "arrow-square-out", () => Web.Open(link)), new Dots()) : Btn("Go on", Kind.Primary, null, m.BeginApproval).Left());
 }
