@@ -60,6 +60,34 @@ test('a silicon taken back leaves the list on every device, its open chat closes
   await theo.heard('rail', (e) => e.item.key === 's:pebble.acme');
   for (const p of [theo, phone, mila, hers]) p.close();
 });
+test('who is let in to a silicon as a guest sees it come into their list on the page they have open, and go when they are taken out', async () => {
+  for (const [silicon, whose, guest] of [['quill.acme', 'c:mila.acme', 'c:rosa'], ['scout', 'c:dev', 'c:lee']]) {
+    const key = `s:${silicon}`;
+    const at = `/api/silicons/${silicon}/share`;
+    // Whoever may let guests in hears each time that it is different, on a page that knows of it, and nobody else does.
+    const [p, lets, older, other] = await Promise.all([page(guest), page(whose), page(whose, { old: true }), page('c:bochen.acme')]);
+    const isNew = (e) => e.type === 'org' && e.change === 'silicons';
+    const news = async (doing) => { lets.events.length = 0; const r = await doing(); await lets.heard('org', isNew); return r; };
+    const next = async (type, more, doing) => { p.events.length = 0; await news(doing); return p.heard(type, more); };
+    const comes = (doing) => next('rail', (e) => e.item.key === key, doing);
+    const goes = (doing) => next('rail.gone', (e) => e.key === key, doing);
+    const out = () => ok(whose, 'DELETE', `${at}/guests/${encodeURIComponent(guest)}`);
+    if ((await ok(guest, 'GET', '/api/rail')).items.some((i) => i.key === key)) await goes(out);
+    const share = await ok(whose, 'POST', at, { action: 'link', ask: true });
+    const accept = () => ok(guest, 'POST', `/api/invites/${share.link.split('/').pop()}/accept`, {});
+    await news(accept);
+    const [waits] = (await ok(whose, 'GET', at)).asked.filter((a) => a.who.id === guest);
+    const { item } = await comes(() => ok(whose, 'POST', `${at}/asked/${waits.id}`, { answer: 'yes' }));
+    assert.deepEqual([item.role, item.handle], ['guest', silicon], 'by a yes');
+    await goes(out);
+    await comes(() => ok(whose, 'POST', at, { action: 'invite', carbon: guest }));
+    await goes(out);
+    await ok(whose, 'POST', at, { action: 'link', ask: false });
+    await comes(accept);
+    assert.ok(![...older.events, ...other.events, ...p.events].some(isNew));
+    for (const x of [p, lets, older, other]) x.close();
+  }
+});
 test('a call with it ends for them, and one with somebody else goes on', async () => {
   const theo = await page(THEO);
   const device = await until(() => ring.devices().find((d) => d.live ?? d.online ?? true)?.device_id, 'a device at Ring');

@@ -131,7 +131,8 @@ const wayDialog = (p) => new Promise((resolve) => {
 // A provider's sign-in happens on its own website, in the person's own browser. What they have to
 // bring back differs: a code the page shows, the address the browser lands on, or nothing at all.
 // So before sending them over, the dialog says what will happen there, in three steps.
-async function connectDialog(p, { account, way } = {}) {
+// `org`: the organization's name, where the Home is one's.
+async function connectDialog(p, { account, way, org = '' } = {}) {
   if (!way && !p.known && p.ways?.length > 1) {
     way = await wayDialog(p);
     if (!way) return { ok: false };
@@ -151,11 +152,11 @@ async function connectDialog(p, { account, way } = {}) {
     const finish = (r) => { result = r; stop(); close(); resolve(r); };
     const failed = (err, again = true) => box.replaceChildren(
       h('div', { class: 'note bad' }, saying(err)),
-      again ? h('div', {}, h('button', { class: 'btn primary', type: 'button', onclick: () => { stop(); close(); resolve(connectDialog(p, { account: step?.account || account, way })); } }, 'Start again')) : null);
+      again ? h('div', {}, h('button', { class: 'btn primary', type: 'button', onclick: () => { stop(); close(); resolve(connectDialog(p, { account: step?.account || account, way, org })); } }, 'Try again')) : null);
     const took = (r) => {
       if (r.kind !== 'done') return false;
       if (r.status === 'authenticated') finish({ ok: true, account: r.account });
-      else failed({ message: r.message || 'That sign-in didn’t go through.' });
+      else failed({ message: r.message || 'That sign-in didn’t go through. Nothing was changed.' });
       return true;
     };
     const waiting = h('div', { role: 'status' }, spinner('Waiting for approval…'));
@@ -206,7 +207,7 @@ async function connectDialog(p, { account, way } = {}) {
       const yours = p.id === 'agy' ? 'Google account' : `${p.name} account`;
       // Whose page they are about to sign in on, with its logo, and that their password stays there.
       const safe = h('div', { class: 'connect-who' }, h('span', { class: 'logo-tile' }, providerIcon(p.id)),
-        h('p', {}, `You sign in on ${site}’s own page. Beetle never sees your password.`));
+        h('p', {}, `You sign in on ${site}’s own page. Beetle never sees your password. ${org ? `${org}’s` : 'Your'} silicons then think with this account, and use up its limits. You can take it out any time.`));
 
       if (step.kind === 'device_code') {
         box.replaceChildren(safe, h('ol', { class: 'tut' },
@@ -230,7 +231,7 @@ async function connectDialog(p, { account, way } = {}) {
           done.replaceChildren(h('span', { class: 'spin' }), 'Verifying…');
           try {
             const r = await post('submit', { code: code.value });
-            if (!took(r)) toast('Not finished yet. Check what you pasted and try again.', 'bad');
+            if (!took(r)) toast(`${site} didn’t take that code. It may be cut off or too old. Please copy all of it once more.`, 'bad');
           } catch (err) {
             if (err.code === 'sign_in_over') { stop(); failed(err); } else oops(err);
           }
@@ -264,14 +265,14 @@ async function connectDialog(p, { account, way } = {}) {
           save.replaceChildren(h('span', { class: 'spin' }), 'Connecting…');
           try {
             const r = await post('submit', { fields: Object.fromEntries(inputs.map(([f, input]) => [f.name, input.value.trim()])) });
-            if (!took(r)) toast('That wasn’t accepted. Check it and try again.', 'bad');
+            if (!took(r)) toast(`${site} didn’t take that. It may be cut off or too old. Please copy all of it once more.`, 'bad');
           } catch (err) { oops(err); }
           save.disabled = false;
           save.textContent = 'Connect';
         });
         box.replaceChildren(
           ...inputs.map(([f, input]) => field(way?.method === 'api_key' && inputs.length === 1 ? wayName(way) : f.label, input)),
-          h('p', { class: 'field-hint' }, 'Kept in your Home, used only by your silicons.'),
+          h('p', { class: 'field-hint' }, `Kept in ${org ? `${org}’s` : 'your'} Home, used only by ${org ? 'its' : 'your'} silicons.${way?.method === 'api_key' ? ` ${site} may bill ${org || 'you'} for what they use.` : ''}`),
           h('div', {}, save));
         return undefined;
       }
@@ -412,8 +413,8 @@ export async function homePage(ctx, main) {
   async function connect(p, account) {
     if (!p.ready) return toast(p.message || `${p.name} isn’t installed on this Home yet.`, 'bad');
     progress('Connecting ' + p.name + '…');
-    const r = await connectDialog(p, { account });
-    if (r.ok) { fresh = r.account; checks.delete(fresh); toast(`${p.name} is connected.`); }
+    const r = await connectDialog(p, { account, org: ctx.me.org?.name || '' });
+    if (r.ok) { fresh = r.account; checks.delete(fresh); toast(`${p.name} is connected. ${ctx.me.org ? `${ctx.me.org.name}’s` : 'Your'} silicons can use it now.`); }
     if (alive) await load(r.ok ? 'connected' : '');
     return undefined;
   }

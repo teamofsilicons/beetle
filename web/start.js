@@ -18,6 +18,16 @@ const enc = encodeURIComponent;
 const PAGES = { add: addPage, choose: choosePage, orgs: orgsPage, make: makePage, welcome: welcomePage, invited: invitedPage, join: joinPage };
 export const isPage = (name) => name in PAGES;
 
+// Whose page this is: the one thing there is beside the page. It opens the accounts.
+export function youFoot(ctx) {
+  const a = ctx.me?.account;
+  if (!a || ctx.me.host.dev) return null;
+  const mine = accounts.here() || { account: a, space: ctx.me.space };
+  return h('footer', { class: 'begin-foot' }, accounts.accountFace(mine, 'sm'),
+    h('span', { class: 'begin-who' }, h('b', {}, a.display_name || a.id), h('small', {}, a.id)),
+    h('button', { class: 'btn ghost sm', type: 'button', onclick: (e) => menu(e.currentTarget, accounts.useAnother({ signOut: ctx.signOut }), { side: 'above', align: 'end', label: 'Use another account' }) }, 'Use another account'));
+}
+
 export function makeBegin({ root, ctx, close, go }) {
   let node = null;
   let token = 0;
@@ -39,7 +49,7 @@ export function makeBegin({ root, ctx, close, go }) {
       h('header', { class: 'begin-top' }, back, h('span', { class: 'grow' }),
         closable ? h('button', { class: 'btn icon ghost', type: 'button', title: 'Close (Esc)', 'aria-label': 'Close', onclick: close }, icon('x')) : null),
       h('div', { class: 'begin-body' }, h('div', { class: 'begin-col' }, heading, box, foot)),
-      you());
+      youFoot(ctx));
     heading.id = 'begin-title';
     const first = !node;
     if (node) { next.classList.add('on'); node.replaceWith(next); } else root.append(next);
@@ -57,15 +67,6 @@ export function makeBegin({ root, ctx, close, go }) {
     // The heading is read out, and the keyboard goes on from there. A page that has a field to start with takes it itself.
     if (!box.contains(document.activeElement)) heading.focus({ preventScroll: true });
     return first;
-  }
-  // Whose page this is: the one thing there is beside the page. It opens the accounts.
-  function you() {
-    const a = ctx.me?.account;
-    if (!a || ctx.me.host.dev) return null;
-    const mine = accounts.here() || { account: a, space: ctx.me.space };
-    return h('footer', { class: 'begin-foot' }, accounts.accountFace(mine, 'sm'),
-      h('span', { class: 'begin-who' }, h('b', {}, a.display_name || a.id), h('small', {}, a.id)),
-      h('button', { class: 'btn ghost sm', type: 'button', onclick: (e) => menu(e.currentTarget, accounts.useAnother({ signOut: ctx.signOut }), { side: 'above', align: 'end', label: 'Use another account' }) }, 'Use another account'));
   }
   function shut() {
     if (!node) return;

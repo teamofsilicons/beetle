@@ -44,6 +44,8 @@ The log is appended to, and no address changes or removes a line of it. Members'
 So is who opened which report.
 A month of it goes after a year, as the privacy page says (`server/trust-clean.js`).
 
+Reports, decisions and objections are read by owners, admins and whoever has the right `safety`, and by nobody else (see "Who reads them").
+
 Besides getting in and changing something there is one right of its own, `safety`. It is for accounts named by uuid in
 `BEETLE_ADMIN_SAFETY` and comes with no role, an owner's included. It opens what is about a child's safety (see "Reports, and acting on accounts").
 
@@ -74,13 +76,14 @@ they chose to send us, and nothing around it. What looks like a key in it is rep
 
 | Page | What for |
 | --- | --- |
-| Now | Who needs help: silicons that crash or hang, accounts signed out, Homes near their limit, services that don't answer |
+| Now | What matters now, the most urgent first (below); then who needs help: silicons that crash or hang, accounts signed out, Homes near their limit |
 | People | Find anyone by name, id or uuid |
 | A person | What is wrong, in plain words, and what to do; then devices and sign-ins, Home, AI accounts, silicons, updates; reports about them, and how their account stands |
 | Reports | What people reported, most urgent first; what was decided; who doesn't agree; who leaves |
 | One report | The steps in order, what was sent, whom it is about, what was before |
 | Machine | People, Homes, silicons, busy now, memory, disk, load, failed units, errors by kind, services, app versions, pushes |
 | Numbers | Analytics, asked of PostHog |
+| Celebrations | What is on today and in the next 30 days, and the switches: one of them, one country, or all |
 | Log | Every change, every report that was opened, and every sign-in here |
 
 A person is whoever a Home belongs to. `server/admin-whose.js` is the one place that decides that, so an organization
@@ -89,6 +92,29 @@ who are signed in. Somebody with a work account (`c:alex.acme`) has no Home of t
 organization's, and says so when something is wrong there.
 
 Looking never starts a Home: what is stopped is shown as stopped, with what was last known.
+
+### What stands on top of Now
+
+Only what is so: a report about a child's safety, new reports and how old the oldest is, one that is late, somebody who asks us to
+look again; something of Beetle's that fails (a service, a unit, silicons that crash in three Homes or more within an hour); a limit that is nearly
+reached; nobody who would hear of a report; an objection; an account that could not be deleted. A celebration that is on today stands last, with its switch
+right there. Each says what it is and leads to where it is dealt with. While there is nothing, one line says that and the numbers follow.
+
+The page renews itself every 20 seconds. What is new isn't pushed in front of somebody who is about to press something, or who is further down: then
+"1 new" beside the title says so and leads there. `server/admin-news.js` decides what matters and in which order.
+
+## Celebrations
+
+What they are and who sees which is in [celebrations.md](celebrations.md). Here they are switched off for everybody, without a release: for when something
+terrible has happened, or when one of them is a mistake.
+
+- **A switch for each**, and for each "Only in" one country. **One for all of them**, everywhere or in one country. One for birthdays as a whole.
+- **How long:** until it is over, or until somebody switches it on again. All of them together stay off until somebody does, unless chosen otherwise.
+- **It counts within a minute** in every open page and app, and survives a restart. The page shows who switched what off, when, until when and why.
+- It goes like every other change: only owners and admins, with a reason and a confirmation, and a line in the log. From the first page it is two presses:
+  what is on today has its switch there.
+- What was switched off as a whole comes back as a whole. The panel says so before.
+- Whose birthday it is, or how many there are, is in no answer. Nothing of this page goes to the analytics.
 
 ## Numbers
 
@@ -126,6 +152,12 @@ looking at it, then the one for settling it. What is late says by how much. One 
 reporter sent, whom it is about, other reports about them, what was decided before, and what was done so far. A link in a report
 is shown as words and can't be pressed.
 
+**Who reads them.** They hold what people wrote to each other, so as few as possible read them: owners, admins, and whoever has the right
+`safety`. Every other member sees how many wait, how many are late and since when the oldest waits, and nothing of whom they are about. The same goes
+for decisions, objections and who leaves. Of an account that is paused, closed or being deleted they read one line, the same for each: "This account is
+stopped. An owner or admin can tell you more." The log they read leaves out what was done about reports and accounts, and who opened a report.
+`reads` in `server/admin-settings.js` decides it, and the server leaves it out of every answer; `test/admin-members.test.js` reads them all.
+
 **A child's safety.** Only who has the right `safety` (`BEETLE_ADMIN_SAFETY`) sees such a report. Everybody else sees how many
 there are, and nothing more.
 
@@ -133,7 +165,7 @@ there are, and nothing more.
 - That it is opened is in the log first. If that can't be written, it doesn't open.
 - On the page nothing can be marked, copied, dragged or printed, and it closes itself after 10 minutes without use. That is
   against accidents: nothing can stop somebody with a camera.
-- The same goes for a decision that came from such a report or has the rule about children. Who hasn't the right doesn't see it among
+- The same goes for a decision that came from such a report or has the rule about children. An admin without the right doesn't see it among
   the decisions. On the person's page they see that an account or a silicon was stopped, by whom and when, as they would else
   look for a fault, and that the reason isn't shown.
 - The right lets somebody read. To do something they have to be an owner or admin as well.
@@ -165,7 +197,7 @@ account, at any time of day:
 
 It says how urgent it is and until when, in the time of where they are. Not what was reported, not its kind, not about whom, and no number.
 One about a child's safety goes to those of them with the right `safety`; if none of them has it, to all, so that it isn't missed.
-The page Reports says who is told, and warns when nothing would reach them. A phone that is set to silent stays silent, so name two people at least.
+The page Reports says who is told, and Now warns when nothing would reach anybody. A phone that is set to silent stays silent, so name two people at least.
 
 ## On your own machine
 

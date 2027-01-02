@@ -26,6 +26,10 @@ before(async () => {
   t.ring.calls = [{ ringid: 'call-1', state: 'ended', created_at: '2027-01-01T10:00:00Z', participants: [{ id: 'c:ana' }, { id: 'c:bo' }] }];
   t.ring.said['call-1'] = [{ seq: 1, from: 'c:bo', text: 'Can you hear me?' }];
   await t.call('ana', 'PUT', '/api/phone/devices/phone-00000001', { platform: 'ios', name: 'My phone', token: 'a1'.repeat(32) });
+  const phones = here('records', 'phones', fs.readdirSync(here('records', 'phones')).find((f) => f.includes('ana')));
+  const kept = JSON.parse(fs.readFileSync(phones, 'utf8'));
+  kept.devices['phone-00000001'].machine = 'c3'.repeat(32);                    // the mark of a device: kept, and given to nobody
+  fs.writeFileSync(phones, JSON.stringify(kept));
   await t.call('ana', 'PUT', '/api/blocks/c%3Acy');
 });
 after(() => t.stop());
@@ -60,7 +64,7 @@ test('a copy: made in the background, whole, readable by another app, and for it
   assert.ok(files.includes('silicons/pebble/log.txt'));
   for (const p of copy.parts) assert.ok(read('README.md').includes(p.file) && !p.note, `${p.file} ${p.note || ''}`);
   const all = files.map(read).join('\n');
-  for (const no of ['a1a1a1a1a1', t.sids.ana, 'access_token', 'ring-ana']) assert.ok(!all.includes(no), no);
+  for (const no of ['a1a1a1a1a1', 'c3c3c3c3c3', t.sids.ana, 'access_token', 'ring-ana']) assert.ok(!all.includes(no), no);
   assert.match(all, /My phone/);
   assert.ok(!files.some((f) => f.includes('nova/')), 'a silicon shared with them is its owner’s');
   assert.equal((await t.call('bo', 'GET', copy.file)).status, 404);

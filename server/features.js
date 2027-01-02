@@ -119,6 +119,7 @@ export const SECTIONS = [
   { id: 'everywhere', name: 'Everywhere', icon: 'devices', tone: 'blue', items: [
     { id: 'web-notify', name: 'Notifications', text: 'They sound only where you are. Your other devices stay quiet, and your phone catches up when you leave. Mute any chat.', since: NOW },
     { id: 'settings', name: 'Settings in one place', text: 'Everything that is not a chat, with a search. What is left of your AI accounts stands at the foot of your chats.', since: NEW },
+    { id: 'celebrations', name: 'Celebrations', text: 'Beetle looks a little festive on New Year, on the festivals and the national day of where you are, and on your birthday, which nobody else sees. Settings has the switch.', since: ORGS },
     { id: 'panels-size', name: 'Side panels your size', text: 'Drag an edge to make the chat list or the details wider, or put either away.', on: ['web', 'mac', 'windows'], since: NEW },
     { id: 'quiet-hours', name: 'Quiet hours', text: 'No sounds or banners between two times of your choice. Calls and questions still come through.', on: ['web', 'mac', 'windows'], since: NEW },
     { id: 'save-chat', name: 'Save a chat as a file', text: 'Every message in it, to read or to keep.', on: ['web', 'mac', 'windows'], since: NEW },

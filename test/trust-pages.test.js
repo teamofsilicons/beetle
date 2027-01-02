@@ -120,7 +120,7 @@ test('the privacy page says how long things are kept, as the code does', () => {
   assert.equal(mb * Number(/newest (\d+) are kept/.exec(log)[1]), 128);
   assert.match(row('privacy', 'Their work log:'), /newest 128 MB/);
   assert.equal(days('server/phone.js', 'SEEN'), 60);
-  assert.match(row('privacy', 'Where you are signed in:'), /hasn’t been here for 60 days/);
+  assert.match(row('privacy', 'Where you are signed in:'), /for a phone at the latest 60 days after it was last here/);
   assert.match(code('server/phone.js'), /r\.inbox\.filter\(\(i\) => Date\.now\(\) - Date\.parse\(i\.at\) < 7 \* 86400000\)/);
   assert.match(code('server/phone.js'), /r\.requests\.filter\(\(x\) => Date\.now\(\) - Date\.parse\(x\.at\) < 30 \* 86400000\)/);
   assert.match(code('server/computer.js'), /KEPT = 7 \* 24 \* 60 \* MINUTE/);

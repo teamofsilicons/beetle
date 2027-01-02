@@ -2,6 +2,9 @@
 // person's card, and saving someone as a contact. Contacts are Silicon DM's, the same in every client.
 import { api, h, icon, avatar, modal, toast, spinner } from './ui.js';
 import { onSwitch } from './whose.js';
+import * as blocks from './blocks.js';
+import { report } from './report.js';
+import { aiMark, isOwn } from './trust-parts.js';
 
 const enc = encodeURIComponent;
 const gone = (node) => !node.isConnected || !!node.closest('.modal-back.closing');
@@ -84,6 +87,14 @@ export function contactLine(person, options) {
   return node;
 }
 
+// Reporting and blocking somebody: on their card, and where a chat with them says who is in it. `first` runs before either.
+export function aboutActs(p, first = () => {}) {
+  const shut = blocks.has(p);
+  const at = (text, run) => h('button', { class: 'btn ghost sm', type: 'button', onclick: async () => { await first(); run(); } }, text);
+  return h('div', { class: 'person-more' }, at('Report', () => report(/^si:/.test(p.id) ? { type: 'silicon', id: p.id } : { type: 'person', id: p.id })),
+    at(shut ? 'Unblock' : 'Block', () => (shut ? blocks.unblock(p) : blocks.ask(p))));
+}
+
 // ---------- one person ----------
 // Who a mention is. Resolves { open: '#/…' } or { chat: id } to go to, or undefined.
 export function personDialog(me, id, { changed = () => {} } = {}) {
@@ -104,9 +115,10 @@ export function personDialog(me, id, { changed = () => {} } = {}) {
           }
         };
         talk.addEventListener('click', start);
-        area.replaceChildren(face(p, 'xl'), h('b', { class: 'person-name', dir: 'auto' }, self ? `${p.name} (you)` : p.name),
+        area.replaceChildren(face(p, 'xl'), h('b', { class: 'person-name', dir: 'auto' }, self ? `${p.name} (you)` : p.name, aiMark(p.id)),
           h('button', { class: 'person-id mono', type: 'button', title: 'Copy the id', onclick: copyId }, p.id),
-          self ? null : h('div', { class: 'person-acts' }, talk, p.mine ? null : contactLine(p, { changed })));
+          self ? null : h('div', { class: 'person-acts' }, talk, p.mine ? null : contactLine(p, { changed })),
+          self || isOwn(p.id) ? null : aboutActs(p, () => close()));
         if (!self) talk.focus({ preventScroll: true });
       };
       const look = async () => {

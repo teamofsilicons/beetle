@@ -5,6 +5,7 @@ import { api, h, avatar, modal, oops, toast } from './ui.js';
 import * as prefs from './prefs.js';
 import { onSwitch } from './whose.js';
 import * as notify from './notify.js';
+import * as loudness from './loudness.js';
 import * as here from './here.js';
 import * as phone from './phone.js';
 import * as devices from './devices.js';
@@ -14,6 +15,12 @@ import { homePage } from './home.js';
 import { defaultDnaPage } from './default-dna.js';
 import { every, note, toggle, pick, seg } from './hub-parts.js';
 import { ORG_SECTIONS } from './org-sections.js';
+import { hasPrivacy, privacyPage } from './privacy.js';
+import * as trustCard from './trust-card.js';
+import { dataPage } from './my-data.js';
+import { rulesPage } from './report.js';
+import { blockedPage } from './blocks.js';
+import * as celebrations from './celebrate-settings.js';
 import { readAll, asText, asJson, fileName, download } from './chat-save.js';
 
 const enc = encodeURIComponent;
@@ -26,10 +33,11 @@ export const groupsFor = (ctx) => [['', ''], ['org', ctx.me.org?.name || ''], ['
 
 // ---------- General ----------
 
-function general() {
+function general(ctx, t) {
   return [
     ['Look', [
       { id: 'text', title: 'Text size', about: 'Of the words in your chats.', words: 'font bigger smaller zoom letters appearance', prefs: ['text'], end: () => seg(prefs.SIZES, prefs.get('text'), (v) => prefs.set({ text: v }), { label: 'Text size' }) },
+      ...celebrations.rows(t),
     ]],
     ['Writing', [
       pref('enter', { title: 'Return sends', about: prefs.get('enter') ? 'Shift Return starts a new line.' : `Return starts a new line. ${CMD} Return sends.`, words: 'enter key send new line composer keyboard' }),
@@ -47,7 +55,7 @@ async function turn(on) {
   if (!on) { notify.turnOff(); here.changed(); return true; }
   const got = await notify.turnOn();
   here.changed();
-  if (got === 'blocked') toast('This browser is blocking notifications from Beetle. Allow them in its site settings.', 'bad');
+  if (got === 'blocked') toast('Your browser doesn’t let us notify you. You can change that in its settings for this site.', 'bad');
   return got === 'on';
 }
 async function phoneHears(when) {
@@ -63,15 +71,17 @@ function notifications(ctx, t) {
   const q = chatsFor.trim().toLowerCase();
   const shown = q ? chats.filter((it) => `${it.title} ${it.id || ''}`.toLowerCase().includes(q)) : chats;
   const off = chats.filter((it) => it.muted).length;
+  const both = loudness.has(ctx);                           // the account has quiet hours of its own then: those of this browser only go on where they are used
   return [
+    ...loudness.groups(ctx, t),
     ['In this browser', [
-      supported ? { id: 'notify', title: 'Notifications', about: globalThis.Notification?.permission === 'denied' ? 'This browser is blocking them. Allow notifications for this page in its site settings.' : 'For messages and calls that come while you’re elsewhere.', words: 'alerts banners push',
+      supported ? { id: 'notify', title: 'Notifications', about: globalThis.Notification?.permission === 'denied' ? 'Your browser doesn’t let us notify you. You can change that in its settings for this site.' : 'So you don’t miss a message or a call while you’re elsewhere.', words: 'alerts banners push',
         end: () => toggle(notify.isOn(), async (on) => { const ok = await turn(on); t.redraw(); return ok; }, { label: 'Notifications', key: 'notify' }) }
         : { id: 'notify', title: 'Notifications', about: 'This browser can’t show them. Beetle’s app can.', words: 'alerts', href: '#/settings/updates' },
       supported ? pref('words', { title: 'Show what they say', about: 'Off: only who wrote.', words: 'preview message text privacy' }) : null,
       pref('sound', { title: 'Sound', about: 'When a message comes in.', words: 'noise ping mute silent' }),
-      pref('still', { title: 'Quiet hours', about: 'Messages come without a sound or a notification. Calls, and questions that wait for you, still do.', words: 'do not disturb night sleep schedule focus dnd' }),
-      still ? { id: 'stillFrom', prefs: ['stillFrom', 'stillTo'], title: 'From and to', words: 'quiet hours time', end: () => h('span', { class: 'hub-times' }, time('stillFrom', 'From'), 'to', time('stillTo', 'To')) } : null,
+      both && !still ? null : pref('still', { title: both ? 'Quiet hours in this browser' : 'Quiet hours', about: 'Messages come without a sound or a notification. Calls, and questions that wait for you, still do.', words: 'do not disturb night sleep schedule focus dnd' }),
+      still ? { id: 'stillFrom', prefs: ['stillFrom', 'stillTo'], below: true, title: 'From and to', words: 'quiet hours time', end: () => h('span', { class: 'hub-times' }, time('stillFrom', 'From'), 'to', time('stillTo', 'To')) } : null,
     ]],
     phone.installed() ? ['Your phone', [
       { id: 'phone', title: 'Keep my phone quiet while I’m at a computer', about: 'What you haven’t read reaches it when you leave.', words: 'quiet phone notify mobile', end: () => toggle(quiet, async (on) => { const ok = await phoneHears(on ? 'waits' : 'always'); t.redraw(); return ok; }, { label: 'Keep my phone quiet while I’m at a computer', key: 'phone' }) },
@@ -102,7 +112,7 @@ function calls(ctx, t) {
       cameras.length > 1 ? { id: 'camera', title: 'Camera', about: 'The one a video call starts with.', words: 'video webcam', end: () => pick([['', 'The browser’s choice'], ...cameras.map((d) => [d.deviceId, d.label])], cameras.some((d) => d.deviceId === camera) ? camera : '', (v) => { try { if (v) localStorage.setItem(CAMERA, v); else localStorage.removeItem(CAMERA); } catch { /* private window */ } }, { label: 'Camera', key: 'camera' }) } : null,
     ]],
     ['Recording', [
-      { id: 'recording', title: 'Calls are recorded and transcribed', about: notice.agreed() ? 'You said yes to this, and to silicons seeing your video while your camera is on.' : 'Beetle tells you all of it before your first call, and asks.', words: 'consent privacy video transcript deepgram',
+      { id: 'recording', title: 'Calls are recorded and written down', about: notice.agreed() ? 'You said yes to this, and to silicons seeing your camera or your screen while you share them.' : 'Beetle tells you all of it before your first call, and asks.', words: 'consent privacy video transcript transcribed deepgram',
         end: notice.agreed() ? () => h('button', { class: 'btn sm', type: 'button', 'data-key': 'recording', onclick: () => { notice.again(); toast('Beetle asks again before your next call.'); t.redraw(); } }, 'Ask me again') : null },
     ]],
   ];
@@ -231,8 +241,8 @@ function help() {
 
 const looksAt = (ctx, t) => { ctx.onLeave(phone.onChange(t.redraw)); if (!phone.state()) phone.load(); };
 export const SECTIONS = [
-  { id: 'general', group: '', label: 'General', icon: 'sliders-horizontal', words: 'look writing keyboard', groups: general },
-  { id: 'notifications', group: '', label: 'Notifications', icon: 'bell', words: 'alerts sounds mute quiet', groups: notifications, open: (ctx, t) => { looksAt(ctx, t); here.systemState().then((s) => { system = s; if (s === 'ask') t.redraw(); }); } },
+  { id: 'general', group: '', label: 'General', icon: 'sliders-horizontal', words: 'look writing keyboard celebrations', groups: general, open: (ctx, t) => celebrations.load(t) },
+  { id: 'notifications', group: '', label: 'Notifications', icon: 'bell', words: 'alerts sounds mute quiet', groups: notifications, open: (ctx, t) => { looksAt(ctx, t); loudness.open(ctx, t); here.systemState().then((s) => { system = s; if (s === 'ask') t.redraw(); }); } },
   { id: 'calls', group: '', label: 'Calls', icon: 'phone', words: 'ring video camera recording', groups: calls, open: (ctx, t) => lookForCameras(t) },
   { id: 'storage', group: '', label: 'Storage', icon: 'hard-drives', words: 'space files export save', groups: storage, open: (ctx, t) => measure(t) },
   { id: 'home', group: 'silicons', label: 'Home', icon: 'house-simple', words: 'ai accounts usage limits claude chatgpt models', has: (ctx) => ctx.me.can?.home ?? ctx.me.member, under: (ctx) => (ctx.me.can?.settings ? 'org-home' : ''), whole: true, page: (ctx, box) => homePage(ctx, box),
@@ -253,6 +263,14 @@ export const SECTIONS = [
       ...(phone.state()?.devices || []).filter((d) => d.computer).map((d) => ({ id: d.id, title: `What silicons may do on ${d.name}`, words: 'permissions allow deny terminal files screen control clipboard apps' })),
     ] },
   { id: 'account', group: 'account', label: 'Account', icon: 'user-circle', words: 'profile sign out name photo', groups: account, open: (ctx, t) => readAccess(t) },
+  { id: 'privacy', group: 'account', label: 'Privacy', icon: 'lock-simple', words: 'what admins see about me activity share how i use beetle counting statistics copy delete', has: hasPrivacy, page: privacyPage },
+  { id: 'blocked', group: 'account', label: 'Blocked', icon: 'prohibit', words: 'block unblock people silicons stop messages calls', page: blockedPage },
+  { id: 'your-data', group: 'account', label: 'Your data', icon: 'database', words: 'copy export download my data gdpr birthday delete my account leave close', page: (ctx, box, t) => dataPage(box, { still: t.still, left: () => ctx.standing() }),
+    things: () => [
+      { id: 'copy', title: 'A copy of what’s yours', about: 'Your chats, calls, silicons and settings, as a file.', words: 'export download backup data' },
+      { id: 'leave', title: 'Delete my Beetle account', words: 'remove close leave erase' },
+    ] },
+  { id: 'rules', group: 'account', label: 'Rules and reports', icon: 'shield-check', words: 'terms report abuse safety privacy policy contact decision object appeal', count: () => trustCard.news(), page: rulesPage },
   { id: 'devices', group: 'account', label: 'Devices', icon: 'devices', words: 'phone tablet computer', page: (ctx, box, t) => ctx.onLeave(devices.mount(box, { at: t.at, titled: t.titled })),
     things: () => [
       { id: 'every', title: 'All devices at once', about: 'Who may use a part on every device.', words: 'permissions location calendar contacts photos everyone' },

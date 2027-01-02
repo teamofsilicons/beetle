@@ -3,7 +3,7 @@
 // agreed to. Joining makes a work account, and one tap at Silicon Accounts opens it.
 import { api, h, icon, modal, orgAvatar, spinner, toast } from './ui.js';
 import * as accounts from './accounts-here.js';
-import { bare, faceOf, failed, idField, list, saying, whatTheySee } from './org-parts.js';
+import { OVER, OVER_TEXT, bare, faceOf, failed, idField, list, saying, whatTheySee } from './org-parts.js';
 
 const enc = encodeURIComponent;
 const sheet = (...kids) => h('div', { class: 'join' }, kids);
@@ -22,8 +22,8 @@ function told(box, t, e, again, back) {
   t.foot(h('button', { class: 'btn lg', type: 'button', onclick: () => t.go('#/') }, 'Not now'));
 }
 function over(box, t) {
-  t.title('This link doesn’t work any more');
-  box.replaceChildren(h('p', { class: 'lead' }, 'Ask whoever sent it for a new one.'));
+  t.title(OVER);
+  box.replaceChildren(h('p', { class: 'lead' }, OVER_TEXT));
   t.foot(big('OK', () => t.go('#/')));
 }
 function other(box, t) {
@@ -45,6 +45,19 @@ function inNow(box, t, got) {
   box.replaceChildren(sheet(orgAvatar(got.org, 'xl'), h('p', { class: 'lead' }, 'Choose ', h('b', {}, bare(id)), ' on the next page to open it.')));
   t.foot(big('Continue', (e) => { e.currentTarget.disabled = true; location.href = accounts.signInAddress(id, '#/org/in'); }));
   accounts.load().catch(() => {});
+}
+
+// ---------- before signing in ----------
+
+// One line for the sign-in screen: which organization a link leads to, and who sent it. Null when there is nothing to say.
+export async function orgTeaser() {
+  const [, token] = /^#\/org\/join\/([\w-]{8,80})$/.exec(location.hash) || [];
+  if (!token) return null;
+  const line = (face, title, text) => h('div', { class: 'invite-teaser' }, face, h('div', {}, h('b', {}, title), h('p', {}, text)));
+  try {
+    const { org, by, teams } = await api(`/api/org-links/${enc(token)}`);
+    return line(orgAvatar(org), `Join ${org.name} on Beetle`, from(by, teams) ? `${from(by, teams)}.` : 'Sign in to join.');
+  } catch (e) { return e.code === 'link_over' || e.status === 404 ? line(h('span', { class: 'avatar', 'aria-hidden': 'true' }, icon('link-break')), OVER, OVER_TEXT) : null; }
 }
 
 // ---------- a link ----------

@@ -14,6 +14,7 @@ import * as sup from './supervisor.js';
 import * as updates from './updates.js';
 import * as log from './admin-log.js';
 import * as machine from './admin-machine.js';
+import * as celebrate from './admin-celebrations.js';
 import * as decide from './admin-decide.js';
 import * as people from './admin-people.js';
 import * as trusted from './admin-trust.js';
@@ -36,8 +37,8 @@ function siliconOf(p, target) {
 }
 // Nothing starts while the account, or this silicon, was stopped for breaking the rules (admin-decide.js), or is leaving.
 const notStopped = (p, s) => {
-  const at = trusted.stands(p)?.state;
-  if (at) throw new Said(409, 'account_stopped', at === 'leaving' ? 'This account is being deleted.' : `This account is ${at}.`, at === 'leaving' ? undefined : 'Look at “The account” on their page.');
+  // In words that don't say how: they are in the log, which members read too.
+  if (trusted.stands(p)) throw new Said(409, 'account_stopped', 'This account is stopped.', 'Look at “The account” on their page.');
   if (s && trusted.stopped(p).has(s.id)) throw new Said(409, 'silicon_stopped', `We stopped ${nameOf(s)}.`, 'Look at “The account” on their page.');
 };
 const notHeld = (p, s) => { notStopped(p, s); if (p.home?.held) throw new Said(409, 'home_paused', 'This Home is paused.', 'Lift the pause first.'); };
@@ -226,9 +227,13 @@ async function prepared(body) {
   return { a, p, target, value, warnings, title: a.title(p, target) };
 }
 
+// Decisions and celebrations ask for more than a reason, and prepare themselves.
+const own = (action) => [decide, celebrate].find((m) => m.is(action));
+
 // What a change would do, and what it would interrupt: for the page that asks.
 export async function check(body, me) {
-  if (decide.is(body.action)) return { action: body.action, ...decide.shown(decide.prepared(me, body)) };
+  const m = own(body.action);
+  if (m) return { action: body.action, ...m.shown(m.prepared(me, body)) };
   const { a, p, target, value, warnings, title } = await prepared(body);
   return { action: body.action, title, person: { id: p.id, name: p.name, kind: p.kind }, says: a.says(p, target, value), warnings, typed: !!a.heavy, light: !!a.light };
 }
@@ -262,9 +267,11 @@ async function carry(by, body, { on, confirm, warnings, title, entry }, run) {
   } finally { going.delete(on); }
 }
 export async function act(by, body) {
-  if (decide.is(body.action)) {
-    const x = decide.prepared(by, body);
-    return carry(by, body, { on: x.key, confirm: x.confirm, warnings: x.warnings, title: x.title, entry: { title: x.line, home: x.home, target: x.target?.handle ? `si:${x.target.handle}` : null, ...(x.kept ? { kept: x.kept } : { reason: reasonOf(body) }) } }, () => decide.run(by, x));
+  const m = own(body.action);
+  if (m) {
+    const x = m.prepared(by, body);
+    const reason = x.kept ? '' : reasonOf(body);
+    return carry(by, body, { on: x.key, confirm: x.confirm, warnings: x.warnings, title: x.title, entry: { title: x.line, home: x.home, target: x.target?.handle ? `si:${x.target.handle}` : null, ...(x.kept ? { kept: x.kept } : { reason }) } }, () => m.run(by, x, { reason }));
   }
   const reason = reasonOf(body);
   const { a, p, target, value, warnings, title } = await prepared(body);

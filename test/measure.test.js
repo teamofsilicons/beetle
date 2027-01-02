@@ -673,10 +673,9 @@ test('a deletion is kept until PostHog said yes, over a restart; who was never s
   await ph.until(() => !measure.health().toDelete, 'the second asking');
   assert.deepEqual(of(me), []);
   const never = somebody({ told: false });
-  const had = ph.deletes.length;
   measure.answer(never, 'no');
   await pause(60);
-  assert.equal(ph.deletes.length, had);
+  assert.deepEqual(ph.deletes.filter((d) => d.ids.includes(never.uuid)), []);
 });
 
 test('"delete what was counted": all of it goes, and counting goes on', async () => {
@@ -1495,6 +1494,70 @@ test('the page: the card, the two answers, and what leaves it', { skip, timeout:
     await quiet();
     assert.deepEqual([posts().length, people.get(there.uuid).answer.answer], [1, 'no']);
     assert.equal(await evaluate(`measure.turn(true).then((s) => s.on)`), true, 'and the switch in Settings');
+
+    // Another account takes the page over, without loading it again. Each gets its own and nothing of the other's.
+    const [one, two, three] = [somebody(), somebody(), somebody({ told: false })];
+    const change = async (who) => { await evaluate('measure.leave()'); await quiet(); me = who; asked.length = 0; await evaluate('measure.read().then(() => 1)'); await quiet(); };
+    await open(one, COLOMBO);
+    await evaluate(`document.getElementById('b').click(); globalThis.done = measure.clock('open_chat'); 1`);
+    await evaluate('measure.leave()');
+    await until('what the first one did', () => posts().length === 1);
+    const [firsts] = posts();
+    assert.deepEqual(firsts.did, [{ screen: 'chats' }, { step: 'welcome' }, { control: 'composer.send' }]);
+    me = two;
+    asked.length = 0;
+    await evaluate(`measure.screen('chats'); done(); measure.read().then(() => 1)`);
+    await evaluate(`document.querySelector('.foot-row').click()`);
+    await hide();
+    await until('what the second one did', () => posts().length === 1);
+    assert.deepEqual(posts()[0].did, [{ screen: 'chats' }, { control: 'account.menu' }], 'the screen once more, and not how long the first one waited');
+    assert.notEqual(posts()[0].session, firsts.session, 'and nothing says it was the same window');
+    // The first one's records could not be sent, and an answer about them comes late: neither reaches the next one.
+    await evaluate(`(() => {
+      const real = fetch;
+      globalThis.held = [];
+      fetch = (...a) => new Promise((yes, no) => { held.push({ go: () => real(...a).then(yes, no), no }); });
+      measure.control('composer.send');
+      globalThis.late = 'nothing';
+      measure.read().then(() => { late = 'answered'; });
+      measure.leave();
+      fetch = real;
+    })()`);
+    assert.equal(await evaluate('held.length'), 2);
+    me = three;
+    asked.length = 0;
+    await evaluate('measure.read().then(() => 1)');
+    assert.match(await words(), /^Using Beetle helps/, 'the next one has a card of their own');
+    me = two;
+    await evaluate(`held[0].go(); held[1].no(new TypeError('gone')); 1`);
+    await quiet();
+    me = three;
+    assert.deepEqual([await evaluate('late'), await evaluate('measure.now().counting')], ['nothing', false]);
+    assert.match(await words(), /^Using Beetle helps/, 'and it stays theirs');
+    await pass(5);
+    await hide();
+    await quiet();
+    assert.deepEqual(posts().flatMap((p) => p.did), [], 'nothing of the one before');
+    // From a card to somebody who said no: it is gone, and nothing leaves the page.
+    const four = somebody({ told: false });
+    await change(there);
+    await evaluate('measure.turn(false).then(() => 1)');
+    await change(four);
+    assert.match(await words(), /^Using Beetle helps/);
+    await change(there);
+    assert.equal(await words(), '');
+    await evaluate(`document.getElementById('b').click()`);
+    await pass(70);
+    assert.deepEqual(posts(), []);
+    // The server can't be reached as the page changes hands: asked again when they come back to it.
+    await evaluate(`(() => { globalThis.real = fetch; fetch = () => Promise.reject(new TypeError('gone')); measure.leave(); return measure.read().catch(() => 1); })()`);
+    me = one;
+    asked.length = 0;
+    await evaluate('fetch = real; 1');
+    await pass(61);
+    await back();
+    await quiet();
+    assert.equal(await evaluate('measure.now().counting'), true);
 
     // Our site. They are signed out.
     await cdp('Network.clearBrowserCookies');

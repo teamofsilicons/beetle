@@ -208,7 +208,7 @@ test('somebody else’s call is not opened, nor one that goes on read', async ()
 test('live: a missed call comes into the chat and the list, is unread, and seen once the chat is opened', async () => {
   const page = await opened('web-1');
   // The ones from before this page: missed after Beetle began to count them.
-  const was = await until('the list has the calls', async () => { const i = await railItem(ana); return i?.unread > 0 && i; });
+  const was = await until('the list has the calls', async () => { const i = await railItem(ana); return i?.last?.call && i; });
   assert.deepEqual([was.last.text, was.last.call?.ringid, was.unread], ['Missed call from Ana', 'r_live', 2 + 4], 'two missed since then, and four messages');
   assert.equal(was.said, iso(T0 + 3 * HOUR), 'when the last message was');
   await ok('GET', `/api/chats/${enc(ana)}/chat`);
@@ -222,7 +222,7 @@ test('live: a missed call comes into the chat and the list, is unread, and seen 
   await until('missed', () => page.of('call.log').some((e) => e.call.ringid === id && e.call.how === 'missed' && e.call.text === 'Missed video call from Ana'));
   const now = await until('unread', async () => { const i = await railItem(ana); return i.unread === 1 && i; });
   assert.equal(now.last.call.ringid, id);
-  assert.ok(page.of('rail').some((e) => e.item.key === `c:${ana}` && e.item.last.call?.ringid === id), 'the apps’ lists were told');
+  await until('the apps’ lists are told', () => page.of('rail').some((e) => e.item.key === `c:${ana}` && e.item.last.call?.ringid === id));
 
   // Kept here now: another look at the chat asks Ring for nothing.
   ring.asked.length = 0;

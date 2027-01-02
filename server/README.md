@@ -48,6 +48,7 @@ the runner over stdin and stdout only, and starts it again after a crash. `omni.
 | `ring.js`, `ringing.js`, `oncall.js`, `groupcalls.js`, `calllog.js`, `routes-calls.js` | Calls, and the ones a chat had |
 | `phone.js`, `actions.js`, `push.js`, `apns.js`, `widgets.js`, `activity.js`, `computer.js` | People's phones and computers, and what silicons may do there |
 | `custom.js`, `interface-*.js` | What silicons make of their chats |
+| `celebrations.js`, `celebrations-*.js` | What is celebrated today, for whom and with which picture; birthdays; switching it off for everybody. See [docs/celebrations.md](../docs/celebrations.md) |
 | `open.js`, `routes-open.js`, `briefcase.js`, `suite.js`, `suite-proxy.js`, `previews.js`, `fetchweb.js` | Opening files, documents and sheets inside Beetle |
 
 Each file starts with a comment that says what it is for.
@@ -61,10 +62,12 @@ hostname; on any other there is none of it. [../docs/admin.md](../docs/admin.md)
 | `admin-auth.js` | Its own sign-in, and asking Silicon Organizations who belongs |
 | `admin-safe.js` | What may leave at all: kinds of errors without their words, references instead of ids, the last look at every answer |
 | `admin-whose.js`, `admin-people.js`, `admin-machine.js`, `admin-watch.js` | Whose a Home is, how they are and what is wrong, the machine, and what has to be remembered for that |
+| `admin-news.js` | What matters now, for the top of the panel's first page |
 | `admin-actions.js`, `admin-log.js` | What can be changed, and the log of it |
 | `admin-trust.js`, `admin-decide.js` | Reports, decisions and who leaves, as the panel shows them; what the team decides about them |
 | `admin-notice.js` | Tells the team on their devices that a report waits |
 | `admin-numbers.js` | The analytics, asked of PostHog |
+| `admin-celebrations.js` | The switches for celebrations, and what stands behind them in the log |
 
 ## Main addresses
 
@@ -84,6 +87,7 @@ Beetle has no OpenAPI file. What silicons call is described in [beetle-interface
 | `/api/calls…` | Calls, through Ring. The calls of a chat are at `/api/chats/:cid/calls` and `/api/silicons/:h/calls` |
 | `/api/phone…`, `/api/computers…` | The person's devices, and what silicons may use there |
 | `/api/open…`, `/api/media` | Cards and files for the viewer |
+| `/api/today`, `/api/celebrations` | What is celebrated where this person is, closing it, and their choice in Settings |
 | `/api/get` | The newest version of each app, and what is new in it |
 | `/api/apps` | The same with the person's own devices: which version each has, and whether a newer one waits for it |
 | `/healthz`, `/health` | `ok` as plain text while Beetle runs, for anyone who asks |
@@ -132,6 +136,7 @@ In files, no database: `./data`, or the folder in `BEETLE_DATA` (`/var/lib/beetl
 | `custom/`, `custom-groups/` | What silicons made of their chats |
 | `pfp/`, `uploads/`, `media.key` | Photos, files on their way, and the key that seals links to files |
 | `logs/`, `trash/` | Every line silicons logged, and removed silicons, for 30 days |
+| `celebrations/` | What the team switched off (`off.json`), and what each person chose, closed or saw (`people/`) |
 | `trust/` | Who passed the age step and agreed to what, reports, decisions, blocks, who is leaving, and copies of people's data: [docs/trust.md](../docs/trust.md) |
 
 ## Things that surprise people

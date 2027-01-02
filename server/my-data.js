@@ -158,7 +158,7 @@ async function localChatsInto(z, session) {
   }
   return '';
 }
-const SECRET = /^(sid|install)$|push|voip|live_start|token|key|secret|^stk/i;
+const SECRET = /^(sid|install|machine)$|push|voip|live_start|token|key|secret|^stk/i;
 const open = (o) => Object.fromEntries(Object.entries(o).filter(([k]) => !SECRET.test(k)));
 function devices(carbon) {
   const { devices: list, heard, ...rest } = phone.read(carbon);
@@ -198,6 +198,7 @@ const ELSEWHERE = [
   'Recordings of calls are in Silicon Ring: open a call in Beetle to hear it.',
   'Your account itself, with its email and sign-ins: accounts.teamofsilicons.com/settings.',
   'Other files that a silicon made in its folder: ask it to put them in your Briefcase.',
+  'What only works inside Beetle: the keys of your sign-ins, the addresses your devices get notifications at, and the mark that keeps a device from being listed twice.',
 ];
 const readme = (session, parts) => `# Your data in Beetle
 

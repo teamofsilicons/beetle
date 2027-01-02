@@ -173,6 +173,8 @@ html.narrow .begin .hub-row:has(> .btn) { flex-wrap: nowrap; }
 .chip[aria-pressed="true"] .ic { display: inline-block; margin-left: -3px; color: inherit; }
 @media (pointer: coarse) { .chip[aria-pressed] { height: 36px; } }
 .link-gives { flex-direction: column; align-items: stretch; gap: 10px; }
+html.narrow .link-choices > .hub-row:has(.link-pick .input:not([hidden])) { flex-wrap: wrap; }
+html.narrow .link-choices > .hub-row:has(.link-pick .input:not([hidden])) > .hub-words { flex: 1 1 100%; }
 .link-pick { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
 .link-pick .select, .link-pick .input { width: auto; }
 .link-pick input[type="number"] { width: 92px; }
@@ -206,7 +208,8 @@ html.narrow .begin .hub-row:has(> .btn) { flex-wrap: nowrap; }
 .hub-label .hub-acts .btn { color: inherit; }
 .hub-label .hub-acts .btn.ghost:last-child { margin-right: -8px; }
 .hub-note.first { margin: 0 4px 10px; }
-.org-page .hub-note + .hub-card { margin-inline: 0; }
+.hub-note + .hub-card, .hub-note + .field { margin-inline: 0; }
+.hub-note + .org-person { margin: 18px 4px 8px; }
 .hub-end { display: flex; flex: 0 1 auto; flex-direction: column; align-items: flex-end; gap: 1px; max-width: 46%; color: var(--text-secondary); font-size: 13px; text-align: right; }
 .hub-end small { color: var(--text-muted); font-size: 12.5px; }
 .hub-end > * { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -232,9 +235,9 @@ html.narrow .org-faces { grid-template-columns: repeat(auto-fill, minmax(84px, 1
 .org-face { position: relative; display: inline-grid; }
 .here { position: absolute; right: 0; bottom: 0; width: 12px; height: 12px; border: 2px solid var(--surface); border-radius: 50%; corner-shape: round; background: var(--success); }
 .org-rings { display: flex; flex: none; gap: 6px; }
-.org-numbers { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
-.org-number { padding: 16px 18px; }
-.org-number + .org-number { border-left: 1px solid var(--border-subtle); }
+/* The lines between them are the ground showing through, so they are right however the numbers wrap. */
+.org-numbers { display: flex; flex-wrap: wrap; gap: 1px; background: var(--border-subtle); }
+.org-number { flex: 1 1 120px; padding: 16px 18px; background: var(--surface); }
 .org-number b { display: block; font-size: 24px; font-weight: 500; letter-spacing: -.02em; line-height: 1.2; font-variant-numeric: tabular-nums; }
 .org-number small { color: var(--text-muted); font-size: 13px; }
 
@@ -259,3 +262,95 @@ html.narrow .who-chosen { padding-left: 16px; }
 .who-right { align-items: flex-start; }
 .who-right .who-chips { margin-top: 8px; }
 .org-page > .hub-label:first-child { margin-top: 0; }
+
+/* ---------- running an organization ---------- */
+/* One row of what narrows a page down, above all it narrows. */
+.org-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 16px; }
+.org-tools.end { justify-content: flex-end; }
+.org-tools > .input { flex: 1 1 150px; min-width: 0; }
+.org-tools > .select { flex: 0 1 auto; width: auto; max-width: 180px; }
+/* A choice with long words stands under what it is about. */
+html.narrow .hub-row.pick-below { flex-wrap: wrap; }
+html.narrow .hub-row.pick-below > .hub-words { flex: 1 1 100%; }
+html.narrow .hub-row.pick-below > .select { flex: 1 1 auto; max-width: none; }
+.org-page > .note { margin-bottom: 18px; }
+html.narrow .org-tools > .select { order: 1; flex: 1 1 120px; max-width: none; }
+.hub-note + .org-tools { margin: 0 0 14px; }
+.org-after { margin-top: 10px; }
+.org-after > .btn.ghost { margin-left: -10px; }
+.org-card-gap { margin-top: 14px; }
+.org-name { font-size: 22px; font-weight: 500; letter-spacing: -.02em; line-height: 1.25; overflow-wrap: anywhere; }
+.org-name + .hub-note { margin: 8px 0 10px; font-size: 14px; }
+.hub-label:has(> span:only-child:empty) { min-height: 0; margin-block: 14px 0; }
+.as-link { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
+@media (hover: hover) and (pointer: fine) { .as-link:hover, .as-link:hover b { text-decoration: underline; text-underline-offset: 3px; } }
+.org-person { display: flex; align-items: center; gap: 10px; min-height: 32px; margin: 22px 4px 8px; font-size: 14px; }
+.org-person.first { margin-top: 0; margin-bottom: 14px; }
+.org-person > .as-link, .org-person > b { min-width: 0; overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.org-person > .btn:last-child { margin-left: auto; }
+.team-person .hub-pick { width: auto; }
+html.narrow .team-person { flex-wrap: nowrap; }
+html.narrow .team-person > .avatar { display: none; }
+html.narrow .who-row.asked, .asked { flex-wrap: wrap; }
+.asked > .hub-words { flex: 1 1 140px; }
+.asked-note { flex: 1 0 100%; order: 3; margin: 0 0 0 42px; color: var(--text-secondary); font-size: 14px; }
+.asked-acts { display: flex; gap: 8px; }
+html.narrow .asked-note { margin-left: 0; }
+html.narrow .asked-acts { order: 4; width: 100%; }
+html.narrow .asked-acts .btn { flex: 1; }
+.org-offer { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; margin-bottom: 14px; }
+.org-offer > .grow { flex: 1 1 260px; }
+.org-offer p { margin-top: 4px; }
+.check-line { display: flex; align-items: center; gap: 10px; font-size: 14px; }
+.check-line input { width: 18px; height: 18px; margin: 0; accent-color: var(--primary); }
+.who-now { margin: 4px 0 0 -10px; }
+.who-now > .btn { color: var(--text-muted); }
+.who-now ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px 16px; margin: 6px 0 4px 10px; padding: 0; list-style: none; }
+.who-now li { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13.5px; }
+.who-now li > span:not(.avatar) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hub-words .who-now li small { display: inline; flex: none; margin: 0; }
+
+/* Messages by day: one column each, and what it stands for in the line above. */
+.day-card { padding: 16px 18px 12px; }
+.day-chart { margin: 0; }
+.day-chart figcaption { min-height: 30px; color: var(--text-secondary); font-size: 14px; }
+.day-chart figcaption b { color: var(--foreground); font-size: 24px; font-weight: 500; letter-spacing: -.02em; line-height: 1.2; }
+.day-plot { position: relative; margin-top: 12px; padding-top: 18px; }
+.day-plot > small { position: absolute; top: 0; right: 0; color: var(--text-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.day-bars { display: flex; align-items: stretch; height: 120px; border-block: 1px solid var(--border-subtle); border-bottom-color: var(--border); outline-offset: 4px; touch-action: pan-y; }
+.day-bars > i { display: flex; flex: 1 1 0; align-items: flex-end; justify-content: center; min-width: 0; padding-inline: 1px; }
+.day-bars > i.lit { background: var(--surface-muted); }
+.day-bars i > i { width: 100%; max-width: 24px; min-height: 2px; border-radius: 4px 4px 0 0; background: var(--accent); }
+.day-x { display: flex; justify-content: space-between; margin-top: 6px; color: var(--text-muted); font-size: 12px; }
+.org-number b.words { font-size: 15px; line-height: 1.35; letter-spacing: 0; }
+.org-number:has(> .words) { display: flex; flex-direction: column; justify-content: space-between; }
+html.narrow .hub-end { max-width: 38%; }
+html.narrow .hub-end small { white-space: normal; }
+html.narrow .wide-only, html.narrow .org-person > .dim { display: none; }
+
+.org-log { padding: 4px 16px 10px; }
+.org-log h4 { margin: 14px 0 4px; color: var(--text-muted); font-size: 12.5px; font-weight: 500; }
+.org-event { display: flex; gap: 16px; padding: 5px 0; font-size: 14px; line-height: 1.45; }
+.org-event > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.org-event time { flex: none; color: var(--text-muted); font-size: 12.5px; line-height: 20px; font-variant-numeric: tabular-nums; }
+
+/* The days of an account's quiet hours (loudness.js). */
+.day-chips { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.day-chips .chip { min-width: 44px; padding: 0 8px; justify-content: center; }
+html.narrow .hub-row > .day-chips { justify-content: flex-start; }
+
+/* ---------- letting somebody in ---------- */
+.let-ways { display: flex; flex-direction: column; gap: 10px; }
+.let-ways .start-way { display: grid; grid-template-columns: auto 1fr; column-gap: 14px; padding: 16px 18px 18px; font-size: 14px; }
+.let-ways .start-way b { font-size: 16px; }
+.let-ways .let-face { grid-row: 1 / span 2; }
+.link-acts { gap: 4px; margin: 8px 0 0 -8px; }
+.link-acts .btn { padding: 0 8px; }
+.link-none { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.invite-org { display: flex; align-items: center; gap: 8px; }
+.invite-org b { color: var(--foreground); font-weight: 500; }
+.invite-card .they-see { max-width: 46ch; margin: 6px 0; text-align: left; }
+.invite-card .they-see p { color: var(--text-secondary); font-size: 14px; line-height: 1.5; text-wrap: pretty; }
+.invite-note { width: 100%; max-width: 46ch; text-align: left; }
+.team-use { margin-top: 24px; }
+.hub-why { display: block; margin-top: 4px; color: var(--foreground); }
