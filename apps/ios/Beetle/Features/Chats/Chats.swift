@@ -88,7 +88,8 @@ struct ChatsScreen: View {
         .scrollContentBackground(.hidden)
         .background(Ui.background)
         .environment(\.defaultMinListRowHeight, 1)
-        .navigationTitle("Chats")
+        // In an organization its name stands there: whose chats these are.
+        .navigationTitle(repo.me?.org?.name ?? "Chats")
         .navigationBarTitleDisplayMode(.large)
         .searchable(text: $filter, isPresented: Binding(get: { nav.finding }, set: { nav.finding = $0 }), placement: .navigationBarDrawer(displayMode: .automatic), prompt: repo.features.search ? "Search chats and messages" : "Search")
         .autocorrectionDisabled()

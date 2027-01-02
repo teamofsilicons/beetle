@@ -69,7 +69,16 @@ struct Sidebar: View {
 
     private var top: some View {
         HStack(spacing: 2) {
-            Spacer()
+            // Whose chats these are. (Clear of the window's own buttons.)
+            if let org = repo.me?.org {
+                HStack(spacing: 7) {
+                    OrgMark(id: org.id, name: org.name, logo: org.logo, size: 20)
+                    Text(verbatim: org.name).type(Txt.label).lineLimit(1).truncationMode(.tail)
+                }
+                .allowsHitTesting(false).accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
+                .padding(.leading, BeginRoom.left + 4)
+            }
+            Spacer(minLength: 4)
             IconBtn(Ph.gearSix, "Settings", tint: Ui.secondary) { SettingsPlace.shared.show() }
             if repo.railDM || repo.me?.can.make == true {
                 Menu {

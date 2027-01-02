@@ -35,6 +35,8 @@ final class Accounts {
     @ObservationIgnored private var looking = false
     @ObservationIgnored private var lookAgain = false
     @ObservationIgnored private var started = false
+    @ObservationIgnored private var warming: Task<Void, Never>?
+    @ObservationIgnored private var warmed: Set<Owner> = []
 
     private var store: SessionStore { .shared }
     private static let kept = "accounts_cache"
@@ -124,6 +126,24 @@ final class Accounts {
         for i in said.indices where said[i].owner == now { said[i].chats = Beetle.repo.railLoaded ? Beetle.repo.unread : said[i].chats }
         arrange(said + here.filter { $0.state == .ended })
         Beetle.notifier.badge()
+        warm()
+    }
+
+    /// One that was never shown here is read ahead, one after the other and with nothing waiting for it: the first time it is opened
+    /// its chats are there at once, as they are every time after.
+    private func warm() {
+        guard warming == nil else { return }
+        let new = here.filter { $0.state == .ok && $0.owner != now && !warmed.contains($0.owner) && Prefs(of: $0.owner).string("me_cache") == nil }.map(\.owner)
+        guard !new.isEmpty else { return }
+        warming = Task {
+            for who in new {
+                try? await Task.sleep(for: .seconds(1))
+                guard store.has(who), who != now else { continue }
+                warmed.insert(who)
+                _ = await Beetle.repos.of(who).load()
+            }
+            warming = nil
+        }
     }
 
     /// Somebody's id changed (their handle, in an organization): it is the same account, known by its `uuid`. What is kept under the

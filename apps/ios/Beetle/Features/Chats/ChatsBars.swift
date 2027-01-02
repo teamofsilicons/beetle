@@ -13,7 +13,7 @@ struct AccountButton: View {
         if let a = repo.me?.account {
             let more = accounts.elsewhere
             Button { Feel.tap(); AccountUp.shared.menu = true } label: {
-                Avatar(a.who, size: 32).frame(width: 36, height: 36)
+                AccountFace(a.who, repo.me?.space ?? Space(), size: 32, ground: Ui.background).frame(width: 36, height: 36)
                     .overlay(alignment: .topTrailing) { if more > 0 { Circle().fill(Ui.accentFill).frame(width: 10, height: 10).padding(2).background(Ui.background, in: Circle()).offset(x: 2, y: -2) } }
                     .contentShape(Rectangle())
             }
