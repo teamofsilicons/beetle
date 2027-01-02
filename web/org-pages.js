@@ -4,7 +4,7 @@ import { api, h, icon, avatar, modal, oops, orgAvatar, toast, when } from './ui.
 import { tightest, usageRings } from './home.js';
 import { trouble } from './foot-say.js';
 import { every, pick } from './hub-parts.js';
-import { inviteDialog } from './org-invite.js';
+import { inviteTo } from './org-share.js';
 import { act, known, livePage } from './org-data.js';
 import { bare, faceOf, list, oneHome, plural } from './org-parts.js';
 import { chosenChips, named, pickWho, runs } from './org-who.js';
@@ -50,7 +50,7 @@ export function overviewPage(ctx, box, t) {
     const calls = (d.activity?.by_day || []).reduce((n, x) => n + x.calls, 0);
     return [
       h('div', { class: 'org-top' }, orgAvatar(org, 'xl'), h('div', { class: 'org-top-words' }, h('h2', {}, org.name), h('p', {}, facts), h('p', {}, `You’re ${{ owner: 'an owner', admin: 'an admin', member: 'a member' }[org.role]}, as ${bare(account.id)}.`)),
-        h('div', { class: 'org-top-acts' }, can.invite ? h('button', { class: 'btn', type: 'button', 'data-key': 'invite', onclick: () => inviteDialog({ me: ctx.me }).then((n) => n && page.again()) }, icon('user-plus'), 'Invite people') : null,
+        h('div', { class: 'org-top-acts' }, can.invite ? h('button', { class: 'btn', type: 'button', 'data-key': 'invite', onclick: () => inviteTo(ctx).then((n) => n && page.again()) }, icon('user-plus'), 'Invite people') : null,
           can.make || can.ask ? h('button', { class: 'btn primary', type: 'button', 'data-key': 'new', onclick: () => ctx.go('#/new') }, icon('sparkle'), can.make ? 'New silicon' : 'Ask for a silicon') : null)),
       waiting.length ? [head('Waiting for you'), h('div', { class: 'hub-card' }, waiting)] : null,
       head('Silicons', more(ctx, 'All silicons', '#/org/silicons')),

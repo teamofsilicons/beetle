@@ -59,7 +59,7 @@ export function pickWho({ title, text = '', teams = [], people = [], value = { t
       .map((x) => ({ id: x.uuid, face: faceOf(x), name: x.name, about: always(x) || (x.teams || []).map((y) => y.name).join(', '), fixed: always(x) })) }] });
 }
 // Silicons. `about(s)` is the line under a name, `fixed(s)` why one is in it whatever is chosen. Answers their handles.
-export const pickSilicons = ({ title, text = '', silicons, value = [], about = (s) => s.description, fixed = () => '', done, min = 0 }) => pickFrom({ title, text, find: 'Find a silicon', none: 'No silicon by that name.', value: { silicons: value }, done, min, many: silicons.length > 7,
+export const pickSilicons = ({ title, text = '', silicons, value = [], about = (s) => s.description, fixed = () => '', done, min = 0, one = false }) => pickFrom({ title, text, find: 'Find a silicon', none: 'No silicon by that name.', value: { silicons: value }, done, min, one, many: silicons.length > 7,
   groups: (has) => [{ in: 'silicons', rows: silicons.filter((s) => has(s.displayName, s.handle)).map((s) => ({ id: s.handle, face: avatar(s, 'sm'), name: s.displayName, about: fixed(s) || about(s), fixed: fixed(s) })) }] }).then((v) => v?.silicons);
 
 // What is chosen, as chips that can be taken away one by one, and the button that opens the choice.
@@ -134,6 +134,17 @@ export async function takeOut(guest, silicon) {
   } }] }) === true;
 }
 
+// Somebody who waits to be let in, with what they wrote. `answer(yes)` does it.
+export const askedRow = (a, about, answer) => h('div', { class: 'hub-row who-row asked' }, faceOf(a.who), h('span', { class: 'hub-words' }, h('b', {}, a.who.name), about ? h('small', {}, about) : null), a.note ? h('p', { class: 'asked-note' }, `“${a.note}”`) : null,
+  h('span', { class: 'asked-acts' }, [false, true].map((yes) => act(yes ? 'Let in' : 'Say no', () => answer(yes), { kind: yes ? 'primary' : '', name: `${yes ? 'Let in' : 'Say no to'} ${a.who.name}`, key: `${yes ? 'yes' : 'no'}:${a.id}` }))));
+export const shareAt = (s) => `/api/silicons/${enc(s.handle)}/share`;
+// Lets a person in, or says no. Answers the silicon's guests as they are then.
+export async function answerGuest(s, a, yes) {
+  const got = await api(`${shareAt(s)}/asked/${enc(a.id)}`, { method: 'POST', body: { answer: yes ? 'yes' : 'no' } });
+  toast(yes ? `${a.who.name} can talk to ${s.displayName} now.` : `${a.who.name} wasn’t let in.`);
+  return got;
+}
+
 const WHY = (p, teams, org) => (p.why === 'everyone' ? `Everyone in ${org}` : p.why === 'owner' ? 'Owner' : p.why === 'admin' ? 'Admin' : p.why === 'maker' ? 'Made it' : p.why?.startsWith('team:') ? teams.find((t) => `team:${t.id}` === p.why)?.name || 'In a team' : p.why === 'person' ? 'Chosen' : '');
 let everybody = false;                                     // the whole list of who can use one is open
 
@@ -143,7 +154,7 @@ export function whoPage(e, { still }) {
   const { org, account: me } = ctx.me;
   const box = h('div', { class: 'org-page' });
   const at = `/api/silicons/${enc(s.handle)}/who`;
-  livePage(ctx, box, { still, from: { who: at, teams: '/api/org/teams', members: '/api/org/members' }, draw: ({ who, teams: { teams }, members: { members } }, page) => {
+  livePage(ctx, box, { still, from: { who: at, teams: '/api/org/teams', members: '/api/org/members', share: s.can?.guests && shareAt(s) }, draw: ({ who, share, teams: { teams }, members: { members } }, page) => {
     const { use } = who;
     const maker = makerOf(who.people.find((p) => p.why === 'maker'), members, me);          // only while they may make silicons: the server knows
     // At once, and for ten seconds the way back.
@@ -168,7 +179,8 @@ export function whoPage(e, { still }) {
       h('div', { class: 'hub-card' }, shown.map((p) => h('div', { class: 'hub-row who-row' }, faceOf(p), h('span', { class: 'hub-words' }, h('b', {}, p.name)), h('span', { class: 'hub-end' }, WHY(p, teams, org.name)))),
         n > shown.length ? h('button', { class: 'hub-row', type: 'button', 'data-key': 'everybody', onclick: () => { everybody = true; page.show(); } }, h('span', { class: 'hub-words' }, h('b', {}, `All ${n}`)), icon('caret-down', 'tail')) : null),
       who.all === false ? h('p', { class: 'hub-note' }, 'Others you don’t see may be able to use it too.') : null,
-      h('h3', { class: 'hub-label' }, h('span', {}, 'Guests'), s.can?.guests ? act('Invite', () => ctx.share(s), { mark: 'user-plus', key: 'invite-guest' }) : null),
+      h('h3', { class: 'hub-label' }, h('span', {}, 'Guests'), s.can?.guests ? act('Invite', () => { ctx.share(s, { guests: true }).then(page.again); }, { mark: 'user-plus', key: 'invite-guest' }) : null),
+      share?.asked.length ? h('div', { class: 'hub-card org-card-gap' }, share.asked.map((a) => askedRow(a, `asks to talk to ${s.displayName}`, async (yes) => { page.set('share', await answerGuest(s, a, yes)); page.again(); }))) : null,
       who.guests.length ? h('div', { class: 'hub-card' }, who.guests.map((g) => h('div', { class: 'hub-row who-row' }, avatar({ id: g.id, displayName: g.name || g.id, pfp: g.pfp }, 'sm'), h('span', { class: 'hub-words' }, h('b', {}, g.name || g.id), h('small', {}, [g.id, g.by ? `let in by ${g.by.name}` : ''].filter(Boolean).join(', '))),
         act('Take out', async () => { if (await takeOut(g, s)) page.again(); }, { name: `Take ${g.name || g.id} out` }))))
         : h('p', { class: 'hub-note' }, `Nobody from outside ${org.name} talks to ${s.displayName}.`),

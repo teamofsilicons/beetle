@@ -5,6 +5,7 @@ import { api, confirmBox, h, icon, modal, oops, toast, when } from './ui.js';
 import { act, livePage } from './org-data.js';
 import { bare, faceOf, idField, list, plural } from './org-parts.js';
 import { inviteDialog } from './org-invite.js';
+import { inviteTo } from './org-share.js';
 import { toggle } from './hub-parts.js';
 import { pickSilicons, pickWho } from './org-who.js';
 import { RIGHTS, ROLE, head, more, note, number } from './org-pages.js';
@@ -31,7 +32,7 @@ function allPage(ctx, box, t) {
   const input = h('input', { class: 'input', type: 'search', placeholder: 'Find somebody', 'aria-label': 'Find somebody', value: look.q, autocomplete: 'off', spellcheck: 'false', oninput: () => { look.q = input.value; again(); } });
   const role = h('select', { class: 'select', 'aria-label': 'Role', onchange: () => { look.role = role.value; again(); } }, [['', 'All roles'], ['owner', 'Owners'], ['admin', 'Admins'], ['member', 'Members']].map(([v, text]) => h('option', { value: v, selected: v === look.role }, text)));
   const team = h('select', { class: 'select', 'aria-label': 'Team', hidden: true, onchange: () => { look.team = team.value; again(); } });
-  const invite = can.invite ? h('button', { class: 'btn primary', type: 'button', onclick: () => inviteDialog({ me: ctx.me, team: look.team || null }).then((n) => n && page.again()) }, icon('user-plus'), 'Invite') : null;
+  const invite = can.invite ? h('button', { class: 'btn primary', type: 'button', onclick: () => (look.team ? inviteDialog({ me: ctx.me, team: look.team }) : inviteTo(ctx)).then((n) => n && page.again()) }, icon('user-plus'), 'Invite') : null;
   box.append(h('div', { class: 'org-tools' }, input, role, team, invite), at);
   let teamsNow = '';
   const page = livePage(ctx, at, { still: t.still, from: { members: '/api/org/members', teams: '/api/org/teams' }, draw: ({ members: { members, all }, teams: { teams } }) => {

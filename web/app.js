@@ -35,8 +35,8 @@ import { sectionAt } from './org-sections.js';     // and the pages of an organi
 import * as orgData from './org-data.js';
 import { footPanel } from './foot.js';
 import * as accounts from './accounts-here.js';     // everybody signed in on this device
-import { inviteDialog } from './org-invite.js';
-import { inNote } from './org-join.js';
+import { inviteTo, shareSilicon } from './org-share.js';
+import { inNote, orgTeaser } from './org-join.js';
 import { askPage } from './org-ask.js';
 import { oneHome } from './org-parts.js';
 import { makeBegin } from './start.js';     // the pages that fill the window: another account, the first choice, an organization to make or join
@@ -758,7 +758,7 @@ const ctx = {
     dropItem(`s:${handle}`);
   },
   homeChanged(view) { app.home = view; app.homeFailed = false; scheduleSide(); saveSnap(); },
-  share: (s) => social.shareDialog(ctx, s),
+  share: (s, how) => share(s, how),
   signIn: () => { location.href = '/auth/start'; },
   // For Settings: the chats of the list, their pictures, and the way out.
   items: () => app.rail.items,
@@ -819,6 +819,8 @@ function forwardDialog(from, codes) {
   }).then((got) => (got && typeof got === 'object' ? got : null));
 }
 
+// Lets somebody in to a silicon. One of an organization asks first how far (org-share.js).
+const share = (s, how) => (s.org && app.me.org ? shareSilicon(ctx, s, how) : social.shareDialog(ctx, s));
 // What a chat's frame gets to use.
 const shell = {
   get me() { return app.me; },
@@ -826,7 +828,7 @@ const shell = {
   events,
   go,
   patch: (view) => ctx.patch(view),
-  share: (s) => social.shareDialog(ctx, s),
+  share: (s) => share(s),
   chatInfo: (chat) => openChatInfo(chat),
   forward: (from, codes) => forwardDialog(from, codes),
   // A message the carbon just sent moves its chat to the top.
@@ -1087,6 +1089,9 @@ setApprover(() => modal({
 function renderSignin(note) {
   const message = h('p', { class: 'signin-message', role: 'alert' }, note);
   const teaser = h('div', {});
+  // What belongs to an organization is opened again after signing in: its link, an invitation to it.
+  const back = /^#\/org\//.test(location.hash) ? `?back=${enc(`/${location.hash}`)}` : '';
+  orgTeaser().then((node) => { if (node) teaser.replaceChildren(node); });
   social.keepInvite();
   social.inviteTeaser().then((node) => { if (node) teaser.replaceChildren(node); }).catch(() => {});
   group.keepJoin();
@@ -1097,7 +1102,7 @@ function renderSignin(note) {
       message.textContent = 'Silicon Accounts isn’t set up on this host yet.';
       return;
     }
-    location.href = '/auth/start';
+    location.href = `/auth/start${back}`;
   }
 
   delete root.dataset.pane;
@@ -1890,7 +1895,7 @@ function rowActions(it) {
   const s = it.handle && app.silicons.find((x) => x.handle === it.handle);
   if (s && s.role !== 'guest' && s.stage === 'deployed') {
     out.push({ label: 'Settings', icon: 'gear', run: () => go(`#/s/${s.handle}/settings`) });
-    out.push({ label: 'Share', icon: 'user-plus', opens: true, run: () => fromSide(() => social.shareDialog(ctx, s)) });
+    out.push({ label: 'Share', icon: 'user-plus', opens: true, run: () => fromSide(() => share(s)) });
   }
   if (!isDraft(it)) out.push(it.muted ? { label: 'Unmute', icon: 'bell', run: () => setMuted(it.key, false) } : { label: 'Mute', icon: 'bell-slash', run: () => setMuted(it.key, true) });
   if (it.key.startsWith('c:')) {
@@ -1961,7 +1966,7 @@ function firstThing() {
   if (!member()) return box(h('h1', {}, `Hello, ${firstName(app.me.account.display_name || app.me.account.id.replace(/^c:/, ''))}`), h('p', {}, guestNote()), app.rail.items.length ? null : h('p', {}, 'A silicon someone shares with you shows up here.'));
   if (org && makes()) {
     return box(h('h1', {}, `Make ${org.name}’s first silicon`), h('p', {}, WHAT_IS_IT), h('div', { class: 'row wrap' }, main('Make a silicon', () => go('#/new'), 'sparkle'),
-      can('invite') ? h('button', { class: 'btn lg', type: 'button', 'data-key': 'first-invite', onclick: () => inviteDialog({ me: app.me }) }, 'Invite people') : null));
+      can('invite') ? h('button', { class: 'btn lg', type: 'button', 'data-key': 'first-invite', onclick: () => inviteTo(ctx) }, 'Invite people') : null));
   }
   if (org) return box(h('h1', {}, `${org.name} has no silicons for you yet`), can('ask') ? main('Ask for a silicon', () => go('#/new')) : null, chat(`start a chat with someone in ${org.name}`));
   return box(h('h1', {}, 'Make your first silicon'), h('p', {}, WHAT_IS_IT), main('Make a silicon', () => go('#/new'), 'sparkle'), chat('start a chat with someone you know'));
@@ -2305,6 +2310,7 @@ async function siliconSettings(r, { box, ctx: own, still }) {
   if (early && (s === known || shownOf(s) === drawn)) { usable(true); return undefined; }   // on screen as the read found it
   ctx.patch(s);
   if (s.role === 'guest') return go(`#/s/${s.handle}`);
+  if (s.org && !s.can?.manage) { go(`#/s/${s.handle}`); if (r.section === 'who' && s.can?.guests) share(s, { guests: true }); return undefined; }
   if (s.stage !== 'deployed') return go(`#/s/${s.handle}`);
   return settingsPage(own, box, s, r.section);
 }

@@ -3,10 +3,11 @@
 import { api, h, icon, menu, modal, oops, orgAvatar, toast } from './ui.js';
 import { act, livePage } from './org-data.js';
 import { bare, faceOf, list, logoPicker, plural } from './org-parts.js';
-import { copy, inviteDialog, linkChoices, linkMade, linkWords } from './org-invite.js';
+import { copy, linkChoices, linkMade, linkWords } from './org-invite.js';
 import { pick } from './hub-parts.js';
 import { ROLE, head, note } from './org-pages.js';
-import { pickWho, takeOut } from './org-who.js';
+import { askedRow, pickWho, takeOut } from './org-who.js';
+import { inviteTo } from './org-share.js';
 import { day, mayEnd, signInRow, signOutAll, signOutOne } from './org-people.js';
 
 const enc = encodeURIComponent;
@@ -50,11 +51,11 @@ export function invitesPage(ctx, box, t) {
   const page = livePage(ctx, pageBox(box), { still: t.still, from: { all: '/api/org/invites', teams: '/api/org/teams' }, draw: (d) => {
     const { asked, invites, links } = d.all;
     const teams = d.teams.teams.filter((x) => !x.admin_team && (can.members === 'all' || (can.team_admin || []).includes(x.id)));
-    const answer = (a, yes) => act(yes ? 'Let in' : 'Say no', async () => {
+    const answer = async (a, yes) => {
       const got = await api(`/api/org/asked/${enc(a.id)}`, { method: 'POST', body: { answer: yes ? 'yes' : 'no' } });
       toast(!yes ? `${a.who.name} wasn’t let in.` : got.joined ? `${a.who.name} is in ${org.name}.` : `${a.who.name} isn’t signed in right now. An invitation waits for them.`);
       page.again();
-    }, { kind: yes ? 'primary' : '', name: `${yes ? 'Let in' : 'Say no to'} ${a.who.name}` });
+    };
     const resend = async (i) => { await api(`/api/org/invites/${enc(i.id)}/again`, { method: 'POST', body: {} }); toast(`Sent to ${i.to} again.`); page.again(); };
     const back = async (i) => { try { await api(`/api/org/invites/${enc(i.id)}`, { method: 'DELETE', body: {} }); toast(`The invitation for ${i.to} is taken back.`); page.again(); } catch (e) { oops(e); } };
     const STATUS = { expired: 'It ended.', declined: 'They said no.' };
@@ -91,8 +92,8 @@ export function invitesPage(ctx, box, t) {
     const hand = live.filter((l) => l.state === 'by_hand');
     const shown = invites.filter((i) => i.status !== 'cancelled' && i.status !== 'accepted');
     return [
-      h('div', { class: 'org-tools end' }, h('button', { class: 'btn primary', type: 'button', 'data-key': 'invite', onclick: () => inviteDialog({ me: ctx.me }).then((n) => n && page.again()) }, icon('user-plus'), 'Invite people')),
-      asked.length ? [head('Waiting to be let in'), h('div', { class: 'hub-card' }, asked.map((a) => h('div', { class: 'hub-row who-row asked' }, faceOf(a.who), words(a.who.name, [`wants to be ${a.handle}.${org.org_id}`, a.teams?.length ? list(a.teams.map((x) => x.name || x)) : null].filter(Boolean).join(' · ')), a.note ? h('p', { class: 'asked-note' }, `“${a.note}”`) : null, h('span', { class: 'asked-acts' }, answer(a, false), answer(a, true)))))] : null,
+      h('div', { class: 'org-tools end' }, h('button', { class: 'btn primary', type: 'button', 'data-key': 'invite', onclick: () => inviteTo(ctx).then((n) => n && page.again()) }, icon('user-plus'), 'Invite people')),
+      asked.length ? [head('Waiting to be let in'), h('div', { class: 'hub-card' }, asked.map((a) => askedRow(a, [`wants to be ${a.handle}.${org.org_id}`, a.teams?.length ? list(a.teams.map((x) => x.name || x)) : null].filter(Boolean).join(' · '), (yes) => answer(a, yes))))] : null,
       head('Invitations'),
       shown.length ? h('div', { class: 'hub-card' }, shown.map(invite)) : note('Nobody is invited right now.'),
       head('Links'),

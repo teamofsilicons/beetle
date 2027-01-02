@@ -337,3 +337,16 @@ html.narrow .wide-only, html.narrow .org-person > .dim { display: none; }
 .day-chips { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 .day-chips .chip { min-width: 44px; padding: 0 8px; justify-content: center; }
 html.narrow .hub-row > .day-chips { justify-content: flex-start; }
+
+/* ---------- letting somebody in ---------- */
+.let-ways { display: flex; flex-direction: column; gap: 10px; }
+.let-ways .start-way { display: grid; grid-template-columns: auto 1fr; column-gap: 14px; padding: 16px 18px 18px; font-size: 14px; }
+.let-ways .start-way b { font-size: 16px; }
+.let-ways .let-face { grid-row: 1 / span 2; }
+.link-acts { margin: 10px 0 0 -10px; }
+.link-none { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.invite-org { display: flex; align-items: center; gap: 8px; }
+.invite-org b { color: var(--foreground); font-weight: 500; }
+.invite-card .they-see { max-width: 46ch; margin: 6px 0; text-align: left; }
+.invite-card .they-see p { color: var(--text-secondary); font-size: 14px; line-height: 1.5; text-wrap: pretty; }
+.invite-note { width: 100%; max-width: 46ch; text-align: left; }
