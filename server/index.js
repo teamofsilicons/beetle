@@ -27,6 +27,7 @@ import * as activity from './org-activity.js';
 import './org-news.js';                     // what open pages hear of an organization
 import './org-pushes.js';                   // and what the phones of its people are told
 import * as taken from './org-taken.js';     // what ends when a silicon isn't for somebody any more
+import './door.js';                         // whom an organization's silicon listens to outside Beetle
 import './renames.js';                      // and what follows when somebody is given another handle
 import './org-listen.js';                   // what changes at Silicon Organizations, while somebody has Beetle open
 import { mindOptions } from './model-options.js';
@@ -126,7 +127,7 @@ on('GET', '/auth/callback', async ({ req, res, query, secure }) => {
     const { back } = await auth.interfaceCallback(query, res, secure, req);
     res.writeHead(302, { Location: back || '/' });
   } catch (e) {
-    res.writeHead(302, { Location: app ? auth.appError(app, e) : `/?signin_error=${encodeURIComponent(e.message)}` });
+    res.writeHead(302, { Location: app ? auth.appError(app, e) : `/?signin_error=${encodeURIComponent([e.message, e.hint].filter(Boolean).join(' '))}` });
   }
   res.end();
 }, { open: true, raw: true });
@@ -979,6 +980,11 @@ async function handle(req, res) {
       people.meet(session.account);
       auth.touch(session, req);
       session.old = !knowsOrgs(req, url);
+      // Their organization doesn't allow an app Beetle needs: nothing of Beetle works until it does (auth.js).
+      if (!route.opts.device && auth.blockedOf(session)) {
+        await auth.unblock(session, url.pathname === '/api/me' ? 5000 : 30000).catch(() => {});
+        if (!route.opts.open && !trust.free(url.pathname)) auth.needsApps(session);
+      }
       // What they are in their organization is known before anything of it is answered (orgs.js). Signing out needs none of it.
       if (!url.pathname.startsWith('/api/auth/') && url.pathname.startsWith('/api/')) await orgs.ready(session, { now: req.method === 'GET' && /^\/api\/org(\/|$)|\/who$/.test(url.pathname) });
     }

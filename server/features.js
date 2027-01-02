@@ -17,6 +17,7 @@ const COMPUTERS = ['mac', 'windows'];
 const APPLE = ['iphone', 'mac'];
 const NOW = '2026-12-25';
 const NEW = '2027-01-02';
+const ORGS = '2027-01-03';                 // the day the release with organizations goes live
 // What the silicons that are here already are told, once, when this Beetle first runs (updates.js): a new
 // `id` tells them again. Only what they would do differently, each in a line, with the command that shows it.
 export const RELEASE = { id: NEW, tries: [
@@ -104,6 +105,16 @@ export const SECTIONS = [
     { id: 'docs-here', name: 'Write and Calc, beside the chat', text: 'Documents and sheets open next to the conversation, ready to type in, and save themselves. Start a new one from +.', since: NOW },
     { id: 'previews', name: 'Previews', text: 'Links and files show what they are before you open them.', since: NOW },
     { id: 'work-files', name: 'Documents, sheets and slides', text: 'Your silicon writes them, and you both work on the same file.', say: 'Make a one-page proposal from this chat.', how: 'write --help, calc --help, present --help' },
+  ] },
+  { id: 'organizations', name: 'Organizations', icon: 'buildings', tone: 'amber', items: [
+    { id: 'org', name: 'Beetle for your team', text: 'One Home for the whole organization, and silicons that belong to it and not to one person. Make an organization in Beetle, or use the one you have.', since: ORGS },
+    { id: 'org-invite', name: 'Bring people in', text: 'By email, by id, or with a link that ends when you say. A link can ask you first.', since: ORGS },
+    { id: 'org-teams', name: 'Teams', text: 'Group your people, and share a silicon with a whole team at once.', since: ORGS },
+    { id: 'org-who', name: 'Who can use which silicon', text: 'Everyone, some teams, or just the people you choose. Anyone else who writes to it is turned away kindly.', since: ORGS },
+    { id: 'org-guests', name: 'Guests', text: 'Let somebody from outside talk to one silicon, without making them a member.', since: ORGS },
+    { id: 'org-rights', name: 'Who looks after what', text: 'Choose who sees the Home and its limits, who changes it, and who makes silicons.', since: ORGS },
+    { id: 'org-activity', name: 'Activity and sign-ins', text: 'Admins see when and how much Beetle is used, not what is said, and can sign a device out.', since: ORGS },
+    { id: 'accounts-here', name: 'Several accounts at once', text: 'Your individual account and your organizations, side by side. Messages and calls reach you for all of them, and each can be muted or have quiet hours of its own.', since: ORGS },
   ] },
   { id: 'everywhere', name: 'Everywhere', icon: 'devices', tone: 'blue', items: [
     { id: 'web-notify', name: 'Notifications', text: 'They sound only where you are. Your other devices stay quiet, and your phone catches up when you leave. Mute any chat.', since: NOW },

@@ -15,7 +15,13 @@ omni.
 
 **Sign in.** A person lands on the sign-in page and signs in with Silicon Accounts.
 
-**Set up your Home.** Every carbon gets one Home: the place all their silicons run, and where
+**Use it alone or as an organization.** Somebody new chooses. An organization has one Home and its own
+silicons, and everybody in it has a work account of their own (`c:ana.acme`) beside their individual one. Who
+its people are, their roles and its teams are kept by Silicon Organizations; who may use which silicon, see
+the Home or make silicons is chosen in Beetle. Somebody from outside can be a guest of one silicon. Several
+accounts are signed in on one device at once. All of it is in [docs/organizations.md](docs/organizations.md).
+
+**Set up your Home.** Every individual and every organization gets one Home: the place all their silicons run, and where
 their model accounts live. "Configure your Home" is a board. Each column is a provider (Claude,
 ChatGPT and Antigravity first; any other omni plugin from "More providers"), and each card in a
 column is one account of that provider. You can connect several accounts of the same provider.
@@ -235,6 +241,13 @@ The same, with real models through your omni.
 npm start
 ```
 
+```bash
+npm run dev:orgs
+```
+
+Organizations, several accounts and their sign-ins, all beside stand-ins: nobody is asked outside this machine. The page
+it prints signs you in as an owner, an admin, a member, a guest or somebody new.
+
 For real sign-ins, [register a Silicon Interface](#signing-in) first. Both carbons and silicons
 then use Silicon Accounts.
 
@@ -258,7 +271,9 @@ All settings are environment variables.
 | `BEETLE_ADMIN_ORG` | `tos` | The organization whose members get in to the admin panel |
 | `BEETLE_ADMIN_SAFETY` | none | The uuids of the accounts that may open reports about a child's safety in the panel, separated by commas |
 | `BEETLE_ADMIN_NOTICES` | none | The uuids of the accounts that Beetle tells of a new report on their devices, at any time of day |
-| `ORGANIZATIONS_API_URL` | `https://backend.organizations.teamofsilicons.com` | Silicon Organizations' API |
+| `ORGANIZATIONS_API_URL`, `ORGANIZATIONS_URL` | `https://backend.organizations.teamofsilicons.com`, `https://organizations.teamofsilicons.com` | Silicon Organizations' API, and its site |
+| `BEETLE_ORG_HOME_MEMORY`, `BEETLE_ORG_HOME_CPU` | `2G`, `150%` | What an organization's Home may use. Never more than the ceilings in `/etc/beetle/home.conf` |
+| `BEETLE_ORG_STREAMS` | `40` | How many organizations' changes Beetle listens to at once. The others are asked when somebody of them does something |
 | `BEETLE_POSTHOG_READ_KEY`, `BEETLE_POSTHOG_PROJECT`, `BEETLE_POSTHOG_URL` | none; the address is `https://us.posthog.com` | For the admin panel's numbers: a personal key of PostHog's that may read queries and nothing else, and the number of the project. Without them the panel says "not connected yet" |
 | `BEETLE_POSTHOG_TOKEN`, `BEETLE_POSTHOG_FROM`, `BEETLE_POSTHOG_DELETE_KEY`, `BEETLE_ASK_FIRST`, `BEETLE_MEASURE_PLACE` | none; `BEETLE_ASK_FIRST` is `EEA,GB,CH,IN` | For counting how Beetle is used. Without a token nothing is counted and nobody is asked. See [docs/analytics.md](docs/analytics.md) |
 | `BEETLE_DEV` | off | `1`: no sign-in, this machine only |
@@ -276,7 +291,7 @@ All settings are environment variables.
 | `BEETLE_IOS_URL` | none | The link where people get the iPhone app |
 | `BEETLE_PLACES`, `BEETLE_PLACES_URL`, `BEETLE_PLACES_SEARCH_URL` | OpenStreetMap's services | Where kinds of places ("pharmacy") are looked up for rules by place. `BEETLE_PLACES=off` turns it off |
 | `BEETLE_BROWSER` | found automatically | The browser that draws silicons' screenshots of their chats |
-| `BEETLE_INTERFACE_APPS` | `dm,ring,briefcase,write,calc,present` | The apps the Interface registration asks for. Keep it the same as the registration, so Beetle can tell "never asked" from "refused" |
+| `BEETLE_INTERFACE_APPS` | `dm,ring,briefcase,write,calc,present,silicon-organizations` | The apps the Interface registration asks for. Keep it the same as the registration, so Beetle can tell "never asked" from "refused" |
 | `BEETLE_DEV_ACCESS` | none | With `BEETLE_DEV=1` only: JSON of app states to try, such as `{"calc":"not_asked"}` |
 | `BEETLE_DEV_APP_TOKENS` | none | With `BEETLE_DEV=1` only: JSON of app tokens to test against stand-in services, such as `{"ring":"..."}` |
 
@@ -295,8 +310,8 @@ put the registration secret in `BEETLE_INTERFACE_SECRET`. For local development,
 skips sign-in.
 
 Register the Interface with the `silicon-interfaces` app (a carbon or a silicon can), with the
-app IDs `silicon-account-management`, `dm`, `ring`, `silicon-stream`, `briefcase`, `write`, `calc` and
-`present`, the redirect URI
+app IDs `silicon-account-management`, `dm`, `ring`, `silicon-stream`, `briefcase`, `write`, `calc`,
+`present` and `silicon-organizations`, the redirect URI
 `<public address>/auth/callback` and the public address as an allowed origin. `create` shows the
 secret once. If you signed in before one of these was added, Beetle offers **Sign in again**, which keeps your drafts.
 
@@ -426,7 +441,7 @@ untrusted. With `BEETLE_ISOLATE=1` (what `deploy/setup-server.sh` sets up):
   and tasks for all Homes together and for each Home, and how many connections each Home may have
   open at once (`HOME_CONNECTIONS`, 2048). A Home that runs away is stopped inside its own limits.
 
-Silicons of one Home are not walled off from each other: they belong to one carbon.
+Silicons of one Home are not walled off from each other: they belong to one carbon, or to one organization.
 `sudo /usr/local/libexec/beetle/beetle-home release-all` hands every Home folder back to Beetle's
 user, for going back to a Beetle without walls.
 
