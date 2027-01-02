@@ -47,7 +47,7 @@ export const as = (address, who = id) => (who ? address.replace(/^([^?#]*)(\?[^#
 // ---------- naming it on every request ----------
 
 const OURS = /^\/(api|auth)\//;
-const names = () => ({ 'Beetle-Knows': 'orgs', ...(id ? { 'Beetle-Account': id } : {}) });
+const names = () => ({ 'Beetle-Knows': 'orgs, trust', ...(id ? { 'Beetle-Account': id } : {}) });
 const ours = (address) => { try { const u = new URL(address, location.href); return u.origin === location.origin && OURS.test(u.pathname); } catch { return false; } };
 if (globalThis.window?.fetch && !window.fetch.names) {
   const plain = window.fetch.bind(window);

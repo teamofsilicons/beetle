@@ -254,7 +254,7 @@ function hand(url, name) {
 // once the browser has taken the download over; rejects with words to show when it can't be had.
 export async function cardSave(link) {
   const c = await cardOf(link);
-  if (!c?.download || c.missing) throw new Error(c?.missing ? 'That file isn’t there any more, or it wasn’t shared with you.' : 'Beetle can’t download that.');
+  if (!c?.download || c.missing) throw new Error(c?.missing ? 'This file isn’t there any more, or it isn’t shared with you.' : 'Beetle can’t download that.');
   // Opened a moment ago: it is here already.
   const had = c.file?.src && files.had(c.file.src);
   if (had) {

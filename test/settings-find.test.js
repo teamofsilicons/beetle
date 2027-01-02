@@ -82,7 +82,7 @@ test('the file says who wrote what and when, and names what was attached', () =>
 test('the panel at the foot says what is wrong with Home, and shows the accounts nearest a limit', () => {
   const home = (x) => trouble({ member: true, home: x });
   assert.deepEqual([trouble({ member: false, homeFailed: true }), trouble({ member: true, homeFailed: true }), home(null), home({ ready: true })], ['', 'Check Home', '', '']);
-  assert.deepEqual([home({ ready: true, live: false }), home({ ready: false, providers: [] }), home({ ready: false, providers: [{ accounts: [{}] }] })], ['Home is offline', 'Set up your Home', 'Home is signed out']);
+  assert.deepEqual([home({ ready: true, live: false }), home({ ready: false, providers: [] }), home({ ready: false, providers: [{ accounts: [{}] }] })], ['Home is offline', 'Set up your Home', 'Sign in to your AI account']);
   const at = (id, left) => ({ id, left });
   const four = [at('a', 90), at('b', 10), at('c', 50), at('d', 30)];
   assert.deepEqual(nearest(four, (x) => x.left).map((x) => x.id), ['b', 'c', 'd']);

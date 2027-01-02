@@ -24,7 +24,7 @@ export const canFilm = (nav = globalThis.navigator) => typeof nav?.mediaDevices?
 // What stood in the way, in one line. `refused`: there is a way to allow it, which the page offers.
 export function wordsOf(e) {
   const name = e?.name || '';
-  if (name === 'NotAllowedError' || name === 'SecurityError') return { text: 'Beetle can’t use your camera.', refused: true, system: /system/i.test(e.message || '') };
+  if (name === 'NotAllowedError' || name === 'SecurityError') return { text: 'Your browser doesn’t let Beetle use the camera.', refused: true, system: /system/i.test(e.message || '') };
   if (name === 'NotFoundError' || name === 'OverconstrainedError') return { text: 'No camera was found.' };
   if (name === 'NotReadableError' || name === 'AbortError') return { text: 'Your camera is in use by another app.' };
   if (name === 'Unplugged') return { text: 'Your camera was unplugged.' };

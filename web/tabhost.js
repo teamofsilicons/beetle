@@ -4,6 +4,7 @@
 // cannot do from in there is done here for it: files, GIFs, emoji search and the microphone.
 // `shell` is what app.js lends: { me, home, events(handle, fn) → off, go(hash), patch(view),
 // sent(key, entry), back(), find() }, and, when it has them, share(view) and chatInfo(chat).
+import * as measure from './measure.js';
 import { api, apiOfNow, float, h, icon, avatar, groupAvatar, lookOf, tint, menu, oops, toast, modal, confirmBox, syncInert, topLayer, refocus, ApiError } from './ui.js';
 import { savePart, readParts, forgetParts, holdParts } from './draft-media.js';
 import { cardPreview, cardSave, cardWarm } from './preview.js';
@@ -20,6 +21,9 @@ import { mayRing } from './notify.js';
 import { EmojiFinder, nameFor } from './emoji-find.js';
 import { packDialog, stickerDialog } from './stickers.js';
 import * as prefs from './prefs.js';
+import * as blocks from './blocks.js';
+import { report } from './report.js';
+import { aiMark, needsMark } from './trust-parts.js';
 import { account, as, onSwitch } from './whose.js';
 import { EMPTY as NO_CUSTOM, documentFor, drawChat, drawnFrom, hasStandard, needs } from './tab/document.js';
 
@@ -378,7 +382,7 @@ let stopped = false;
 let warned = false;
 let requestedPersistence = false;
 function storageWarning() {
-  if (!warned) toast('Beetle couldn’t save on this device. Free up space before closing this page.');
+  if (!warned) toast('We can’t save on this device right now. Before you close this page, please copy what you wrote, or make some room.');
   warned = true;
 }
 const parsed = (raw) => { try { const v = JSON.parse(raw); return v && typeof v === 'object' && !Array.isArray(v) ? v : null; } catch { return null; } };
@@ -697,6 +701,28 @@ addEventListener('storage', (e) => {
   if (e.key.startsWith('beetle:draft:') || e.key.startsWith('beetle:custom-draft:')) preview(e.key, parsed(e.newValue), true);
   for (const t of tabs.values()) t.stored(e.key, e.newValue);
 });
+// What signing out of these accounts would lose: messages that haven't gone out, and drafts their account doesn't have yet.
+// A draft typed a moment ago is given a moment to get there.
+export async function wouldLose(ids) {
+  const mine = ids.includes(keptFor);
+  if (mine) {
+    retryDrafts(false);
+    await Promise.race([Promise.allSettled([...running.values()]), new Promise((r) => { setTimeout(r, 1500); })]);
+  }
+  const holds = (d) => !!d && !!(d.text || d.reply || d.files?.length || d.other);
+  let messages = 0;
+  let drafts = 0;
+  for (const id of ids) {
+    for (const kind of ['out', 'custom-out', 'thread-out']) messages += keysFrom(`beetle:${kind}:${id}:`).length;
+    const left = new Set();
+    for (const k of keysFrom(`beetle:draft:${id}:`)) { const d = parsed(read(k)); if (holds(d) && (d.change || d.v === 1 || d.other)) left.add(k); }
+    for (const k of keysFrom(`beetle:custom-draft:${id}:`)) if (holds(parsed(read(k)))) left.add(k);
+    // A voice note that was recorded and never sent.
+    for (const k of keysFrom(`beetle:record:${id}:`)) left.add(k);
+    drafts += left.size;
+  }
+  return { messages, drafts };
+}
 export function forgetKept(id) {
   stopped = true;
   owed.clear();
@@ -831,6 +857,8 @@ export function deliver(key, event) {
 }
 // Something the page itself knows of an open chat (a message to go to, one unpinned from a list).
 export const tellChat = (key, event) => tabs.get(key)?.tell(event);
+// Esc pressed outside the chat's frame: what is half done in the chat closes first, if there is anything. False with no chat on screen.
+export function escape() { if (!onScreen) return false; onScreen.tell({ type: 'escape' }); return true; }
 // The live feed was away, or Silicon DM lost its place: every chat reads its thread again, the one
 // on screen now and the others when they are next shown.
 export function resync() { for (const t of tabs.values()) t.resync(); }
@@ -842,6 +870,7 @@ export function layout({ narrow: next = false } = {}) {
 }
 // How they like their chats changed in Settings.
 prefs.onChange(() => { for (const t of tabs.values()) t.tell({ type: 'look', ...prefs.chatLook() }); });
+blocks.onChange(() => { for (const t of tabs.values()) t.blocksChanged(); });
 // Leaving a chat for another place ends a voice note being recorded in it. A call goes on: it is
 // ended only from its own screen.
 export function leaving() {
@@ -863,7 +892,7 @@ const AGAIN = new Set(['message', 'message.gone', 'receipt', 'turn.end']);
 // What only the chat on screen may ask for: it acts on the page around it, the clipboard or the
 // keyboard. A chat kept alive out of sight still runs (a silicon's own code too), so it is refused
 // there. Sending and uploading go on: a send begun on screen may finish after the carbon moved on.
-const ON_SCREEN = new Set(['copy', 'settings', 'share', 'chatInfo', 'back', 'find', 'download', 'forward', 'edit', 'deleteMessages', 'inspect', 'react', 'open', 'briefcasePick', 'makeDoc', 'saveLink', 'pin', 'lookIn', 'camera', 'who']);
+const ON_SCREEN = new Set(['copy', 'settings', 'share', 'chatInfo', 'back', 'find', 'count', 'escape', 'download', 'forward', 'edit', 'deleteMessages', 'deleteUnsent', 'inspect', 'react', 'open', 'briefcasePick', 'makeDoc', 'saveLink', 'pin', 'lookIn', 'camera', 'who', 'report', 'unblock', 'block']);
 
 // "Inspect": one message with everything Beetle and Silicon DM know of it, for finding out why
 // something went the way it did. `shown` is the message as the chat drew it.
@@ -1111,7 +1140,21 @@ function makeTab(shell, box, target) {
     const kind = m.kind || (/^si:/.test(m.id) ? 'silicon' : 'carbon');
     const out = { id: m.id, name: m.name || m.id, pfp: /^https:\/\//.test(m.pfp || '') ? m.pfp : null, kind, ...(m.uuid ? { uuid: m.uuid } : {}) };
     if (kind === 'silicon') { const look = lookOf({ id: m.id, uuid: m.uuid, seed: m.seed }); out.avatar = look.fallback; out.colors = look.colors; }
+    if (kind === 'silicon') out.ai = needsMark(m.id);
+    if (blocks.has(m)) out.blocked = true;
     return out;
+  };
+  // The one a chat is with, where there is only one.
+  const otherNow = () => {
+    if (!chat) return s?.id ? { id: s.id, uuid: s.uuid, name: s.displayName } : null;
+    const other = chat.kind === 'group' ? null : chat.members?.find((m) => m.id !== (chat.me || me.id) && m.id !== me.id);
+    return other ? { ...other, name: chat.shownTitle || chat.title || other.name } : null;
+  };
+  // Whether they blocked who it is with: what stands then where one writes.
+  const shutNow = () => { const who = otherNow(); return who && blocks.has(who) ? blocks.saysOf(who.name) : null; };
+  const blocksChanged = () => {
+    if (chat?.members?.length) { chat.members = chat.members.map(({ blocked, ...m }) => (blocks.has(m) ? { ...m, blocked: true } : m)); tell({ type: 'members', members: chat.members }); }
+    tell({ type: 'shut', shut: shutNow() });
   };
   // Who is in it changed, or its name: everywhere it shows (the frame, its header, the window title).
   function setPeople({ members, title } = {}) {
@@ -1251,7 +1294,7 @@ function makeTab(shell, box, target) {
         missed = p.missed;
         made = p.custom || NO_CUSTOM;
         custom = drawnFrom(made, { chat: true });
-        init = { mode: 'chat', role: 'member', ...p.start, ...shared, side: sideRead(), status, models: { names: [], map: {}, usable: [], default: '' }, model: '', custom, nudge: { open: false } };
+        init = { mode: 'chat', role: 'member', ...p.start, ...shared, shut: shutNow(), ai: needsMark(otherNow()?.id), side: sideRead(), status, models: { names: [], map: {}, usable: [], default: '' }, model: '', custom, nudge: { open: false } };
       } else {
         // A read ahead that failed is read again. One that worked may be old: a reply it saw being
         // written may be over, so the chat starts without one and the read made below says.
@@ -1268,8 +1311,8 @@ function makeTab(shell, box, target) {
         const picked = localStorage.getItem(modelKey) || (shell.me.org ? null : localStorage.getItem(`beetle:model:${handle}`));   // (kept without the account before there were several)
         const look = lookOf(s);
         init = {
-          mode: 'silicon', role: s.role || 'custodian', chat: null, ...shared,
-          silicon: { id: (siliconId = String(s.id || '')), handle, name: s.displayName, pfp: photo, avatar: look.fallback, colors: look.colors, description: s.description },
+          mode: 'silicon', role: s.role || 'custodian', chat: null, ...shared, shut: shutNow(), ai: needsMark(s.id),
+          silicon: { id: (siliconId = String(s.id || '')), handle, name: s.displayName, org: !!s.org, pfp: photo, avatar: look.fallback, colors: look.colors, description: s.description },
           side: sideRead(), status, models, model: models.names.includes(picked) ? picked : models.default,
           history: { entries: got?.entries || [], live: early ? null : got?.live || null, older: got?.older ?? null, blocked: stuck !== undefined ? stuck : got?.blocked || null }, custom,
           nudge: { open: !localStorage.getItem(nudgeKey) },
@@ -1556,9 +1599,9 @@ function makeTab(shell, box, target) {
         if (!note) throw new Error('That voice note is gone. Record it again.');
         // Sent again only by a press in the chat, as one is recorded.
         if (!navigator.userActivation) throw new Error('Update your browser to send voice notes.');
-        if (!shown || !pressedNow()) throw new Error('Press Retry to send your voice note.');
+        if (!shown || !pressedNow()) throw new Error('Press Try again to send your voice note.');
         const sure = await sureHere(`Send your voice note to ${s?.displayName || chat?.shownTitle || 'this chat'}?`, 'Send');
-        if (!sure) throw Object.assign(new Error(sure === false ? 'Your voice note was not sent.' : 'Press Retry again in a moment.'), { quiet: sure === false });
+        if (!sure) throw Object.assign(new Error(sure === false ? 'Your voice note was not sent.' : 'Press Try again in a moment.'), { quiet: sure === false });
         if (!shown || closed || !notes.has(named)) throw new Error(STOPPED);
         return sendNote(note);
       }
@@ -1679,10 +1722,12 @@ function makeTab(shell, box, target) {
     // The carbon's own custom emoji on Silicon DM. Like their contacts, never handed to a chat that
     // runs a silicon's own code or its own CSS.
     customEmoji: () => (ownCode() || frame?.styled || loading?.styled ? [] : api('/api/emoji/custom').then((r) => r.items || [], () => [])),
+    // One that never went out: whether to let it go.
+    deleteUnsent: () => { pressedFor('Delete'); return confirmBox({ title: 'Delete this message?', text: 'It hasn’t gone out, so nobody gets it.', keep: 'Keep it', action: 'Delete it', danger: true }); },
     deleteMessages: async (ids) => {
       pressedFor('Delete');
       const codes = codesOf(ids);
-      const sure = await confirmBox({ title: codes.length > 1 ? `Delete ${codes.length} messages?` : 'Delete this message?', text: 'For everyone in this chat.', action: 'Delete', danger: true });
+      const sure = await confirmBox({ ...deleteWords(codes.length, s ? s.displayName : ''), keep: 'Keep it', danger: true });
       if (!sure) return [];
       tell({ type: 'delete.going', ids: codes.map((c) => `dm-${c}`) });   // out of the thread at once; the answer puts back what did not go
       const gone = [];
@@ -1720,6 +1765,15 @@ function makeTab(shell, box, target) {
       shell.who?.(String(id));
       return true;
     },
+    // To our team, about one message of somebody else; about whoever it is with; and who they don't want to hear from. All of
+    // it is asked on Beetle's own page.
+    report: (id) => {
+      pressedFor('Report');
+      report({ type: 'message', chat: chat ? chat.id : key, message: String(id) });
+      return true;
+    },
+    block: () => { pressedFor('Block'); const who = otherNow(); if (who) blocks.ask(who); return true; },
+    unblock: () => { pressedFor('Unblock'); const who = otherNow(); if (who) blocks.unblock(who); return true; },
     // What is pinned in this chat, newest pin first: { items, older }. Pinning is for everyone in it.
     pins: (before) => api(`${base}/chat/pins${before ? `?before=${enc(String(before).slice(0, 1000))}` : ''}`),
     pin: (id, on) => {
@@ -1746,6 +1800,10 @@ function makeTab(shell, box, target) {
     // On a narrow screen: back to the list. Cmd/Ctrl+K in the chat: find another one.
     back: () => { shell.back?.(); return true; },
     find: () => { shell.find?.(); return true; },
+    // A button of the chat was pressed, by the name it has in our code.
+    count: (name) => { if (/^(composer|message|chat)\.[a-z_]{2,20}$/.test(String(name))) measure.control(name); return true; },
+    // Esc in the chat: `did` says that it closed something of its own.
+    escape: (did) => { shell.escape?.(did === true); return true; },
     // A link, or a file sent here ({ media, name, mime, size }), opened inside Beetle: beside the
     // chat, or as a window (dock.js). Only right after a press in the chat. Answers false when
     // Beetle can't open it, and the chat opens it in a tab as before.
@@ -1961,6 +2019,7 @@ function makeTab(shell, box, target) {
     silicon: !chat,
     used: Date.now(),
     tell,
+    blocksChanged,
     inset: () => tell({ type: 'inset', top: inset() }),
     streaming: () => !!off,
     deliver(event) {
@@ -2085,7 +2144,7 @@ function recordingNotice(s, how, gone = null, me = account()) {
   if (notice.agreed(me)) return Promise.resolve(true);
   if (gone?.aborted) return Promise.resolve(false);
   return modal({
-    title: how === 'move' ? 'Move the call here' : how === 'join' ? `Join the call in ${s.displayName}` : `${how === 'answer' ? 'Answer' : 'Call'} ${s.displayName}`,
+    title: notice.before(me) ? 'Before your next call' : 'Before your first call',
     body: (done) => {
       gone?.addEventListener('abort', () => done(undefined), { once: true });
       return [notice.before(me) ? h('p', {}, CHANGED) : null, ...TEXT.map((t) => h('p', { class: 'lead' }, t))];
@@ -2224,15 +2283,22 @@ function prerollOn(ctx, node) {
   return me;
 }
 
+// What is asked before messages are deleted. A silicon has read them, if it was there to.
+const deleteWords = (n, reader = '') => ({
+  title: n > 1 ? `Delete ${n} messages?` : 'Delete this message?',
+  text: reader ? (n > 1 ? `They’re gone from the chat. ${reader} has read them, and may still remember them.` : `It’s gone from the chat. ${reader} has read it, and may still remember it.`)
+    : n > 1 ? 'They’re gone for everyone in this chat. Somebody may have read them already.' : 'It’s gone for everyone in this chat. Somebody may have read it already.',
+  action: n > 1 ? 'Delete them' : 'Delete it',
+});
 const micProblem = (e) => {
   const name = e?.name || '';
-  if (name === 'NotAllowedError' || name === 'SecurityError') return 'Beetle can’t use your microphone. Allow it for this site, then call again.';
+  if (name === 'NotAllowedError' || name === 'SecurityError') return 'Your browser doesn’t let Beetle use the microphone. Allow it for this site, then call again.';
   if (name === 'NotFoundError' || name === 'OverconstrainedError') return 'No microphone was found.';
   if (name === 'NotReadableError') return 'Your microphone is in use by another app.';
   return 'Your microphone could not be started.';
 };
 const clock = (ms) => { const t = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
-const ENDED = { completed: 'Call ended', cancelled: 'Call cancelled', declined: 'Declined', missed: 'No answer', busy: 'Busy', failed: 'The call failed', server_restart: 'The call was cut off' };
+const ENDED = { completed: 'Call ended', cancelled: 'Call cancelled', declined: 'Declined', missed: 'No answer', busy: 'Busy', failed: 'The call didn’t go through. Please try again.', server_restart: 'The call was cut off on our side. Please call again.' };
 // A call of several is one with more than one invitation, as Ring counts them. Nobody picking up
 // ends it as its last ring did (declined, missed or busy): for several people, no one picked up.
 const several = (c) => (c?.invitations?.length || 0) > 1;
@@ -2346,7 +2412,7 @@ async function openCall(s, base, viaInterface, answer = null, withVideo = false)
   const grow = h('button', { class: 'btn icon call-grow', type: 'button', title: 'Back to the call', 'aria-label': 'Back to the call', onclick: () => small(false) }, icon('arrows-out-simple'));
   const sink = h('div', { hidden: true });
   const video = callVideo({ refresh: () => look(), small: () => small(true), list: listOf, press: (a) => may(a) });
-  const title = h('h2', {}, s.displayName);
+  const title = h('h2', {}, s.displayName, s.group ? null : aiMark(s.id));
   const large = h('div', { class: 'call-ring' }, s.group ? groupAvatar(s, 'xl') : avatar(s, 'xl'));
   const box = tint(h('div', { class: 'call', role: 'dialog', 'aria-modal': 'true', 'aria-label': `Call with ${s.displayName}`, tabindex: '-1' },
     shrink, video.float,
@@ -2894,7 +2960,7 @@ async function openCall(s, base, viaInterface, answer = null, withVideo = false)
     else if (e.code === 'invitation_not_ringing') finish(NOT_RINGING.get(e.details?.state) || 'The call ended');
     else if (e.code === 'invitation_expired' || e.status === 410) finish('Missed call');
     else if (e.code === 'call_ended') finish('The call ended');
-    else finish(e.hint ? `${e.message} ${e.hint}` : e.message || 'The call didn’t go through.');
+    else finish(e.hint ? `${e.message} ${e.hint}` : e.message || 'The call didn’t go through. Please try again.');
   }
   return undefined;
 }
@@ -2986,6 +3052,7 @@ export function ringIn(c, of = account()) {
   const place = hosts.place(of);
   const from = c.from || {};
   const who = { id: from.id || '', uuid: from.uuid || '', displayName: from.name || from.id || 'Someone', pfp: from.pfp || null };
+  const ai = () => aiMark(who.id, of === account() ? '' : of);
   const stack = banners();
   if (!stack.contains(document.activeElement)) ringBack = document.activeElement;
   const decline = h('button', { class: 'btn decline', type: 'button', title: 'Decline', 'aria-label': `Decline the call from ${who.displayName}`, onclick: () => pick(false) }, icon('phone-disconnect', 'fill'));
@@ -2998,7 +3065,7 @@ export function ringIn(c, of = account()) {
   const say = h('span', { class: 'ringing-say', role: 'alert' });
   const node = tint(h('div', { class: 'ringing', role: 'group' },
     h('span', { class: 'call-ring' }, avatar(who)),
-    h('span', { class: 'ringing-who' }, h('b', {}, who.displayName, place ? h('span', { class: 'ringing-at' }, ` · ${place}`) : null), what),
+    h('span', { class: 'ringing-who' }, h('b', {}, who.displayName, ai(), place ? h('span', { class: 'ringing-at' }, ` · ${place}`) : null), what),
     say, decline, answer, seen), who);
   // Who is calling, and what: a call, or a group call with the others named (people by their first
   // name, the first 20 in full in its tooltip, then how many more).
@@ -3009,7 +3076,7 @@ export function ringIn(c, of = account()) {
     const text = !r?.group ? (r?.video ? 'Video call' : 'Calling…') : `${r.video ? 'Group video call' : 'Group call'}${short.length ? ` with ${listOf(short, total)}` : ''}`;
     if (what.textContent !== text) what.textContent = text;
     if (others.length) what.title = `Group call with ${others.map((o) => o.name).join(', ')}${total > others.length ? ` and ${total - others.length} more` : ''}`; else what.removeAttribute('title');
-    const kind = `${r?.group ? (r.video ? 'Group video call' : 'Group call') : r?.video ? 'Video call' : 'Call'} from ${who.displayName}${place ? `, ${place}` : ''}`;
+    const kind = `${r?.group ? (r.video ? 'Group video call' : 'Group call') : r?.video ? 'Video call' : 'Call'} from ${who.displayName}${ai() ? ', AI' : ''}${place ? `, ${place}` : ''}`;
     node.setAttribute('aria-label', kind);
     if (say.textContent !== kind) say.textContent = kind;
     // Two ways to take a video call: with video, or with sound only.

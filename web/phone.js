@@ -48,6 +48,35 @@ export function load() {
 const shown = new Set();                    // requests this browser has put a notification up for
 onSwitch((was) => { now = null; open = null; reading = null; passed.clear(); for (const id of shown) notify.clear(`access:${id}`, was); shown.clear(); });
 
+// What a silicon may do with each part, as in "Pebble can use your calendar now."
+const CAN = {
+  notify: 'notify you', location: 'see your location', bluetooth: 'see your Bluetooth devices', wifi: 'see your Wi-Fi network', triggers: 'set triggers', widgets: 'make widgets',
+  sensors: 'read the sensors', apps: 'see which apps you have', calendar: 'use your calendar', reminders: 'use your reminders', contacts: 'see your contacts', health: 'read your health data',
+  photos: 'see photos you pick', media: 'control what is playing', device: 'change device settings', clipboard: 'use the clipboard',
+  terminal: 'use the terminal', files: 'read and write files', control: 'see and use your apps', screen: 'take pictures of the screen', automation: 'run automations',
+};
+const can = (caps) => (caps.length === 1 && CAN[caps[0]]) || 'use them';
+// What reaches into a computer: asking each time comes first there.
+const DEEP = new Set(['terminal', 'files', 'control', 'automation']);
+// Somebody else's silicon goes by its id here, as the question itself says it.
+const asker = (q) => q.title?.split(' would like to ')[0] || q.silicon.name;
+// The answers that are open, as [word, label, what it does]. None stands out: it is theirs to choose.
+export function answers(q) {
+  const name = asker(q);
+  const deny = ['deny', 'Deny', `${name} can’t use it and won’t ask again`];
+  const each = canAsk(q) ? ['each', 'Ask each time', 'you see each thing first'] : null;
+  const always = q.caps.every((c) => q.only_there.includes(c)) ? null : ['always', 'Always allow', 'without asking'];
+  return (q.caps.some((c) => DEEP.has(c)) ? [each, always, deny] : [deny, each, always]).filter(Boolean);
+}
+export const onlyThere = (q) => `You can only allow this on ${q.source.name} itself, so nobody else can do it from far away. Open Beetle there.`;
+function answered(q, word, caps) {
+  const name = asker(q);
+  toast(word === 'always' ? `${name} can ${can(caps)} now.` : word === 'each' ? `${name} asks you each time.`
+    : word === 'deny' ? `OK. ${name} can’t ${can(caps)}. You can change that in Devices.` : 'It waits for you in Devices.');
+}
+// Said after something is taken back. What was seen already isn't forgotten, and they hear that from us.
+export const back = (name, cap, was, next) => (next === 'deny' && ['always', 'ask', 'folders'].includes(was) ? `Done. ${name} can’t ${can([cap])} any more.${cap === 'notify' || cap === 'widgets' || cap === 'triggers' ? '' : ' What it has seen already, it may still know.'}` : '');
+
 // One prompt at a time, the oldest first.
 function prompt() {
   if (open || !now?.requests?.length) return;
@@ -56,34 +85,37 @@ function prompt() {
   open = q.id;
   if (!shown.has(q.id)) {
     shown.add(q.id);
-    notify.show(`access:${q.id}`, { id: q.id, title: `${q.silicon.name} asks for access`, body: q.says, sticky: true, onOpen: () => window.focus() });
+    notify.show(`access:${q.id}`, { id: q.id, title: q.title || `${q.silicon.name} asks for access`, body: q.title ? q.text : q.says, sticky: true, onOpen: () => window.focus() });
   }
   // Each part it asks for can be left out. What only the computer itself can allow has no box here.
   const picked = new Set(q.caps);
   const there = q.caps.filter((c) => q.only_there.includes(c));
-  const onlyThere = there.length === q.caps.length;
-  const each = canAsk(q);
+  const noneHere = there.length === q.caps.length;
+  const name = asker(q);
+  let said = null;
   const reply = async (word) => {
     const caps = ['always', 'each'].includes(word) ? q.caps.filter((c) => picked.has(c) && !there.includes(c)) : q.caps;
-    if (!caps.length) { toast('Choose at least one.'); return false; }
+    if (!caps.length) { toast('Turn on at least one, or choose Deny.'); return false; }
     const got = await api(`/api/phone/requests/${enc(q.id)}`, { method: 'POST', body: { answer: word, caps } }).catch((e) => {
       if (e.status !== 404) throw e;        // answered on the device meanwhile
       return null;
     });
     notify.clear(`access:${q.id}`);
+    said = [word, caps];
     return got || { gone: true };
   };
   modal({
-    title: `${q.silicon.name} asks for access`,
+    title: q.title || `${q.silicon.name} asks for access`,
     body: h('div', { class: 'ask-access' },
-      h('div', { class: 'ask-who' }, face(q.silicon, 'lg'), h('p', { class: 'ask-why' }, q.says)),
-      h('ul', { class: 'cap-list' }, q.caps.map((cap) => capLine(cap, there.includes(cap) ? { note: onlyThere ? '' : `You allow this one on ${q.source.name}` } : { picked: q.caps.length > 1 ? picked : null }))),
-      onlyThere ? h('p', { class: 'ask-there' }, icon('laptop'), `To allow it, open Beetle on ${q.source.name}.`) : null),
+      h('div', { class: 'ask-who' }, face(q.silicon, 'lg'), h('p', { class: 'ask-why' }, q.title ? q.text : q.says)),
+      h('ul', { class: 'cap-list' }, q.caps.map((cap) => capLine(cap, there.includes(cap) ? { note: noneHere ? '' : `You allow this one on ${q.source.name}` } : { picked: q.caps.length > 1 ? picked : null }))),
+      noneHere ? h('p', { class: 'ask-there' }, icon('laptop'), onlyThere(q)) : null,
+      h('div', { class: 'ask-small' }, h('p', {}, `Your yes is for ${name} only. You can change it any time in Devices.`),
+        h('details', {}, h('summary', {}, 'What happens with it?'),
+          h('p', {}, `${name} looks at it when it needs it, and thinks about it with its AI company, just as with your messages. It may write down what matters in its files, and your other silicons can read those. Your yes itself counts for ${name} alone.`)))),
     actions: [
-      { label: 'Not now', kind: 'ghost', run: () => reply('later') },
-      { label: 'Deny', run: () => reply('deny') },
-      each ? { label: 'Ask each time', run: () => reply('each') } : null,
-      onlyThere ? null : { label: 'Always allow', kind: 'primary', run: () => reply('always') },
+      { label: 'Decide later', kind: 'ghost', run: () => reply('later') },
+      ...answers(q).map(([word, label, does]) => ({ label, spoken: `${label}: ${does}`, run: () => reply(word) })),
     ],
   }).then((got) => {
     open = null;
@@ -91,16 +123,17 @@ function prompt() {
     if (got?.gone) return load();
     if (got?.answered) {
       took(got);
-      onPhone(got.answered.on_phone);
+      if (!onPhone(got.answered.on_phone)) answered(q, ...said);
     } else prompt();
     return null;
   });
 }
 
+const ended = (words) => (words && !/[.!?…]$/.test(words) ? `${words}.` : words);
 function capLine(cap, { picked = null, note = '' } = {}) {
   const c = now.caps.find((x) => x.id === cap) || { id: cap, label: cap, about: '' };
   const kids = [icon(ICONS[cap] || 'device-mobile'),
-    h('div', { class: 'grow' }, h('b', {}, c.label), h('small', {}, note || (c.on_phone === false ? `${c.about}. Turned on from your phone.` : c.about)))];
+    h('div', { class: 'grow' }, h('b', {}, c.label), h('small', {}, note || (c.on_phone === false ? `${ended(c.about)} It’s turned on from your phone.` : ended(c.about))))];
   if (!picked) return h('li', { class: 'cap-line' }, kids);
   return h('li', {}, h('label', { class: 'cap-line' }, kids, h('span', { class: 'switch' }, h('input', { type: 'checkbox', checked: true, 'aria-label': c.label, onchange: (e) => { if (e.target.checked) picked.add(cap); else picked.delete(cap); } }), h('i', {}))));
 }
@@ -117,15 +150,16 @@ export const answer = (q, word) => api(`/api/phone/requests/${enc(q.id)}`, { met
 
 // What was just allowed is off in the phone's own settings: only the phone can turn it on.
 function onPhone(caps) {
-  if (!caps?.length) return;
+  if (!caps?.length) return false;
   const what = listed(caps.map(labelOf));
   modal({
     title: 'One more step, on your phone',
     body: h('div', { class: 'download-get' },
       icon('device-mobile', 'phone-mark'),
-      h('p', { class: 'lead' }, `${what} can only be turned on from the phone itself. Beetle sent it a notification: tap it there.`)),
+      h('p', { class: 'lead' }, `${what} ${caps.length > 1 ? 'are' : 'is'} off in the phone’s own settings. We’ve sent your phone a notification: tap it to turn ${caps.length > 1 ? 'them' : 'it'} on.`)),
     actions: [{ label: 'OK', kind: 'primary' }],
   });
+  return true;
 }
 
 // ---------- who may use what ----------
@@ -152,10 +186,11 @@ export function menu(value, pick, { closed = {}, options = ['always', 'ask', 'de
     options.map((v) => h('option', { value: v, selected: v === now, disabled: (!!closed[v] && v !== now) || null, title: closed[v] || null }, WORDS[v])));
 }
 
-export async function change(path, body) {
+// `said`: what to say once it is so.
+export async function change(path, body, said = '') {
   try {
     const got = await api(path, { method: 'PUT', body });
     took(got);
-    onPhone(got.changed?.on_phone);
+    if (!onPhone(got.changed?.on_phone) && said) toast(said);
   } catch (e) { oops(e); for (const fn of watchers) fn(); }
 }
