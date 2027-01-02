@@ -8,6 +8,7 @@ import * as auth from './auth.js';
 import * as accounts from './accounts.js';
 import * as catalog from './catalog.js';
 import * as silicons from './silicons.js';
+import * as making from './making.js';
 import * as sup from './supervisor.js';
 import * as interfaces from './interface-routes.js';
 import * as whose from './interface-whose.js';
@@ -160,7 +161,7 @@ on('POST', '/api/blueprint/check', async ({ session, body }) => { await minds.re
 // A new account for a provider and the first step of signing it in (a link, and a code to type
 // there or to bring back). `account` continues one that was started and not finished.
 on('POST', '/api/home/connect', async ({ session, body }) => {
-  try { return await home.connect(session.account.id, String(body.plugin || ''), { account: body.account, method: body.method, slot: body.slot }); } finally { modelsChanged(session.account.id); }
+  try { return await home.connect(session.account.id, String(body.plugin || ''), { account: body.account, method: body.method, slot: body.slot, listens: body.listens === true }); } finally { modelsChanged(session.account.id); }
 }, { member: true });
 on('POST', '/api/home/auth', async ({ session, body }) => {
   const step = await home.next(session.account.id, body);
@@ -258,8 +259,20 @@ on('POST', '/api/silicons', async ({ body, session, origin }) => {
   const given = body.pfpSeed ? String(body.pfpSeed) : null;
   if (given && !creature.SEED.test(given)) throw bad('A picture’s seed is a lowercase uuid, like crypto.randomUUID() makes.');
   const pfpSeed = given && creature.isColourful(given) ? given : creature.pickSeed();
-  if (silicons.exists(handle)) throw new HttpError(409, 'exists', `si:${handle} already exists here.`);
-  return withDeployment(handle, async () => {
+  // Asked again while it is being made, or after: their app never heard back. It is the same silicon, as it is typed now.
+  const on = making.joined('make', handle, session.account.id);
+  if (on) return on;
+  if (silicons.exists(handle)) {
+    const there = silicons.load(handle);
+    if (!making.sameOne(there, session.account.id, given)) throw new HttpError(409, 'exists', `si:${handle} already exists here.`);
+    const setup = await minds.readSetup(session.account.id, body.advanced);
+    if (setup) there.setup = setup;                       // its next deploy writes it
+    const nameBefore = there.displayName;
+    await silicons.update(there, { displayName: body.displayName, description: body.description });
+    if (there.displayName !== nameBefore && there.uuid) accounts.updateSilicon(session, there.uuid, { display_name: there.displayName }).catch(() => {});
+    return withStatus(there, session);
+  }
+  return making.make(handle, session.account.id, () => withDeployment(handle, async () => {
     await requireHome(session);
     // What the advanced form changed is checked first: a mistake there leaves no account behind.
     const setup = await minds.readSetup(session.account.id, body.advanced);
@@ -284,7 +297,7 @@ on('POST', '/api/silicons', async ({ body, session, origin }) => {
       console.error(`si:${handle}: its files were not written yet (${e.message}).`);
       return withStatus(silicons.load(handle), session);
     }
-  });
+  }));
 }, { member: true });
 
 // Reuse the account the custodian reviewed. A silicon already here keeps its whole record and Home.
@@ -540,7 +553,7 @@ function syncFaces(session, origin) {
 }
 
 // Writes the silicon's files from its settings, checks them, installs its apps and starts it.
-on('POST', '/api/silicons/:h/deploy', async ({ params, session, body }) => {
+on('POST', '/api/silicons/:h/deploy', ({ params, session }) => making.deploy(silicons.owned(session, params.h), async () => {
   const spec = silicons.owned(session, params.h);
   const say = (step, detail) => sup.notify(spec.handle, { type: 'deploy', step, detail });
   return withDeployment(spec.handle, async () => {
@@ -579,7 +592,7 @@ on('POST', '/api/silicons/:h/deploy', async ({ params, session, body }) => {
     say('done', 'Running');
     return { ok: true, check: checked, apps, missingGenes: made.missingGenes, silicon: withStatus(cur, session) };
   });
-});
+}));
 
 on('POST', '/api/silicons/:h/action', async ({ params, session, body }) => {
   const spec = silicons.owned(session, params.h);

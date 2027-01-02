@@ -161,8 +161,12 @@ public static class ConnectSheet
             if (c.Step is not { } st) return;
             ((TextBlock)wait.Children[1]).Text = c.Interrupted ? "Connection interrupted. Trying again…" : "Waiting for you there…";
             if (c.Note is { } note) Say.Line(note);
-            if (drawn == st.Id + st.Kind) return;
-            drawn = st.Id + st.Kind;
+            // A browser that comes back by itself leaves nothing to copy, until it turns out it has to be pasted after all.
+            var back = c.Listening || c.Working && st.Kind == "oauth" && drawn == st.Id + "back";
+            if (back) ((TextBlock)wait.Children[1]).Text = c.Working ? "Finishing…" : "Waiting for you to sign in…";
+            var now = st.Id + (back ? "back" : st.Kind);
+            if (drawn == now) return;
+            drawn = now;
             var safe = Small($"You sign in on {p.Name}’s own page. Beetle never sees your password.");
             var go = Btn($"Open {p.Name}", Kind.Primary, "arrow-square-out", () => Web.Open(st.Url)).Left().Id("connect-open");
             switch (st.Kind)
@@ -170,9 +174,12 @@ public static class ConnectSheet
                 case "device_code":
                     box.Child = Col(18, safe, Step(1, "Copy this code", Row(8, new Selectable { Text = st.UserCode, FontFamily = Skin.Mono, FontSize = 22, Foreground = Skin.Ink }, Btn("Copy", Kind.Second, "copy", () => { if (Pasteboard.Put(st.UserCode)) Say.Line("Copied."); }))), Step(2, "Open the page and enter it", go), Step(3, "Come back here", wait));
                     break;
+                case "oauth" when back:
+                    box.Child = Col(18, safe, Step(1, "Open the page and sign in", go), Step(2, "Come back here", wait, Btn("Paste the address instead", Kind.Quiet, null, c.Paste).Left()));
+                    break;
                 case "oauth":
                 {
-                    var code = new Box { Hint = st.CodeOnly ? "Paste the code" : "Paste the address or code" };
+                    var code = new Box { Hint = st.CodeOnly ? "Paste the code" : "Paste the address or code", Text = c.Landed ?? "" };
                     var send = Btn("Connect", Kind.Primary).Does(() => code.Text.IsBlank() ? Task.CompletedTask : c.Submit(code.Text));
                     code.Done(_ => send.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)));
                     box.Child = Col(18, safe, Step(1, "Open the page and sign in", go), st.CodeOnly ? Step(2, "Copy the code it shows", Small("All of it.")) : Step(2, "Copy the address you land on", Small("The page won’t load. That’s expected. Copy the whole address from the address bar, or the code if it shows one.")),

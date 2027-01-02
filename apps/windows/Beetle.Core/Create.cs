@@ -136,7 +136,8 @@ public sealed class Setup(Api api) : IMinds
 public sealed class Creating(Hub hub, string? resume = null)
 {
     private Api Api => hub.Api;
-    private bool _touched, _maybeMade, _ran;
+    private bool _touched;
+    private Making? _making;
     private int _seq;
     private TaskCompletionSource<bool>? _approving;
     private CancellationTokenSource? _approval;
@@ -269,6 +270,17 @@ public sealed class Creating(Hub hub, string? resume = null)
         Tell();
     }
 
+    /// <summary>Waits for its two long requests, whatever the line does.</summary>
+    private Making Making => _making ??= new Making((method, path, body, seconds) => Approved(() => Api.Request(method, path, body, default, seconds)), Noted);
+
+    /// <summary>A word beside the step that runs; "" takes it away again.</summary>
+    private void Noted(string text)
+    {
+        if (Steps.FirstOrDefault(x => x.State == StepState.Run) is not { } step || text.Length == 0 && step.Detail != Making.Trying) return;
+        Steps = Steps.Select(x => x == step ? x with { Detail = text } : x).ToList();
+        Tell();
+    }
+
     private SiliconSpec? Fail(string key, string text, List<string>? lines = null) { Mark(key, StepState.Bad); Problem = text; Issues = lines ?? []; Tell(); return null; }
 
     private async Task<SiliconSpec?> Run()
@@ -279,11 +291,10 @@ public sealed class Creating(Hub hub, string? resume = null)
             Mark("account", StepState.Run);
             try
             {
-                s = await AlreadyMade() ?? new SiliconSpec(await Approved(() => Api.Post("/api/silicons", J.Obj(("handle", Handle), ("displayName", Name.Trim()), ("description", About.Trim()), ("timezone", TimeZone), ("pfpSeed", Seed), ("advanced", Setup.Sent)))));
+                s = new SiliconSpec(await Making.Account(Handle, J.Obj(("handle", Handle), ("displayName", Name.Trim()), ("description", About.Trim()), ("timezone", TimeZone), ("pfpSeed", Seed), ("advanced", Setup.Sent))));
             }
             catch (ApiError e)
             {
-                _maybeMade |= e.Offline;
                 NeedsHome = e.Code == "home_not_ready";
                 IdTaken = e.Code == "exists";
                 return Fail("account", e.Saying);
@@ -299,20 +310,11 @@ public sealed class Creating(Hub hub, string? resume = null)
         }
         var at = $"/api/silicons/{s.Handle.Enc()}";
         Mark("files", StepState.Run);
-        _ran = false;
         using var follow = new CancellationTokenSource();
         _ = Follow(at, follow.Token);
         J r;
-        try { r = await Approved(() => Api.Request("POST", $"{at}/deploy", J.Obj(), default, 900)); }
-        catch (ApiError e)
-        {
-            // The line dropped while it was deploying: it may have got there all the same.
-            var there = e.Offline ? await Settled(at) : null;
-            follow.Cancel();
-            if (there is null) return Fail(Steps.FirstOrDefault(x => x.State == StepState.Run)?.Key ?? "files", e.Saying);
-            Finished();
-            return there;
-        }
+        try { r = await Making.Deploy(s.Handle, s.Stage == "deployed" ? s.Raw.So("deployedAt") : null); }
+        catch (ApiError e) { follow.Cancel(); return Fail(Steps.FirstOrDefault(x => x.State == StepState.Run)?.Key ?? "files", e.Saying); }
         follow.Cancel();
         if (!r.B("ok")) return Fail("check", "Its files didn’t pass the check, so it wasn’t started.", r["check"]["issues"].Items.Select(x => x.S("message")).Where(x => x.Length > 0).Take(4).ToList());
         Finished();
@@ -329,7 +331,7 @@ public sealed class Creating(Hub hub, string? resume = null)
             {
                 if (ct.IsCancellationRequested) return;
                 if (ev.Type != "deploy" || ev.So("step") is not { } step) continue;
-                if (step == "done") { _ran = true; continue; }
+                if (step == "done") continue;
                 var d = ev.S("detail");
                 Mark(step, StepState.Run, step == "apps" && d.StartsWith("Installing ", StringComparison.Ordinal) ? AppName(d[11..].Trim().TrimEnd('…')) : null);
             }
@@ -338,23 +340,6 @@ public sealed class Creating(Hub hub, string? resume = null)
     }
 
     private void Finished() { Steps = Steps.Select(s => s with { State = StepState.Done, Detail = "" }).ToList(); Tell(); }
-
-    /// <summary>One this PC asked for and never heard back about: it is there to deploy, not to make again.</summary>
-    private async Task<SiliconSpec?> AlreadyMade()
-    {
-        if (!_maybeMade) return null;
-        try { var s = new SiliconSpec(await Api.Get($"/api/silicons/{Handle.Enc()}")); return s is { Stage: "setup", Role: "custodian" } ? s : null; } catch (ApiError) { return null; }
-    }
-
-    private async Task<SiliconSpec?> Settled(string at)
-    {
-        for (var i = 0; i < 6; i++)
-        {
-            await Task.Delay(2500);
-            try { var s = new SiliconSpec(await Api.Get(at)); if (s.Stage == "deployed" && (_ran || s.State == "running")) return s; } catch (ApiError) { }
-        }
-        return null;
-    }
 
     // ---------- the one approval Silicon Accounts may ask for ----------
 

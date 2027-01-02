@@ -313,7 +313,10 @@ private struct CreateReviewPage: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             Group {
                 if m.failed {
-                    Btn("Try again", look: .primary, icon: Ph.arrowClockwise, big: true, stretch: true) { Feel.tap(); m.deploy() }
+                    VStack(spacing: 8) {
+                        Btn("Try again", look: .primary, icon: Ph.arrowClockwise, big: true, stretch: true) { Feel.tap(); m.deploy() }
+                        if m.unfinished && m.spec == nil { Btn("Change who it is", look: .ghost, stretch: true) { m.edit() } }
+                    }
                 } else if m.resume != nil {
                     Btn("Deploy", look: .primary, icon: Ph.rocketLaunch, busy: m.deploying || m.done != nil, big: true, stretch: true) { Feel.send(); m.deploy() }
                 }
