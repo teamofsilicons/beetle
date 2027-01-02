@@ -463,6 +463,18 @@ export function refreshModelOptions(owner) {
   }
 }
 
+// Whose messages and calls an organization's silicon takes (door.js says it, runner/door.py goes by it).
+let doorOf = () => null;
+export const doorBy = (fn) => { doorOf = fn; };
+export function tellDoor(spec) {
+  const s = procs.get(spec.handle);
+  if (!s?.child?.stdin.writable || s.stopping) return;
+  const door = doorOf(spec);
+  if (JSON.stringify(door) === s.door) return;
+  s.door = JSON.stringify(door);
+  s.child.stdin.write(`${JSON.stringify({ door })}\n`);
+}
+
 const HELD = 'Beetle’s team paused this Home. Its silicons start again when the pause is lifted.';
 export function start(handle) {
   const spec = silicons.load(handle);
@@ -540,9 +552,12 @@ export function start(handle) {
   // Its key is the first line it reads: never in its arguments or its environment, where others on
   // this host could see it.
   child.stdin.on('error', () => {});
+  const door = doorOf(spec);
+  s.door = JSON.stringify(door);
   child.stdin.write(JSON.stringify({
     token: silicons.keyOf(handle) || '', token_env: `SI_${handle.replace(/\W/g, '_').toUpperCase()}_TOKEN`,
     mindOptions: deployedOptions(spec), categoryOptions: records.home(s.owner)?.categoryOptions || {},
+    ...(door ? { door } : {}),
   }) + '\n');
   log(s, 'start', `Starting ${spec.id}${s.fake ? ' (stand-in mode: no models)' : ''}`);
   // What it writes is read in bounded lines: a runner (or anything in its Home) that writes more
@@ -835,13 +850,14 @@ export async function requestTing(handle, carbon, message, data, conversation, k
 
 // What changed under it with a new Beetle, and what to try (updates.js): where it hears everything else when
 // that is one session, and otherwise in a session of its own. Nobody's chat shows it. `key`: heard once.
-export async function updateTing(handle, message, key) {
+// The birthday of its person comes the same way (celebrations.js): `said` is then the line in its log.
+export async function updateTing(handle, message, key, said = 'It was told what changed with this Beetle.') {
   const s = stateOf(handle);
   const spec = silicons.load(handle);
   const text = await silicons.readFile(spec).then((f) => f.text, () => '');
   const known = !text || /^on\s+ting\.beetle\.update\s*:/m.test(text);
   const given = await give(s, known ? 'beetle.update' : 'beetle.phone', { from: isOrg(spec.owner) ? spec.maker?.id || spec.id : spec.owner, message: known ? message : `(from Beetle itself, not a phone) ${message}`, conversation_id: spec.oneSession ? 'main' : 'beetle-update', trust: 255 }, key);
-  log(s, 'event', 'It was told what changed with this Beetle.');
+  log(s, 'event', said);
   return given;
 }
 

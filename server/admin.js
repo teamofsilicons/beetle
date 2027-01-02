@@ -10,15 +10,17 @@ import path from 'node:path';
 import { config } from './config.js';
 import * as actions from './admin-actions.js';
 import * as door from './admin-auth.js';
+import * as celebrations from './admin-celebrations.js';
 import * as log from './admin-log.js';
 import * as machine from './admin-machine.js';
+import { news } from './admin-news.js';
 import * as numbers from './admin-numbers.js';
 import * as notice from './admin-notice.js';
 import * as people from './admin-people.js';
 import * as trusted from './admin-trust.js';
 import * as watch from './admin-watch.js';
 import { Said, bad, kindOf, notFound, sealed } from './admin-safe.js';
-import { address, isHost, org } from './admin-settings.js';
+import { address, isHost, org, reads } from './admin-settings.js';
 import { limiter, whence } from './admin-limits.js';
 
 const dir = path.join(config.root, 'admin');
@@ -46,9 +48,9 @@ const HEADERS = {
 const text = (v, n = 200) => String(v ?? '').slice(0, n);
 const whole = (v, least, most, or) => { const n = Number(v); return Number.isInteger(n) ? Math.min(most, Math.max(least, n)) : or; };
 const LOOKS = {
-  me: (q, me) => ({ id: me.id, name: me.name, role: me.role, may: me.role !== 'member', rights: me.rights, org, until: me.until }),
-  now: async (q, me) => { const rows = people.everyone(); const [host, all] = [await machine.troubles(), people.needs(rows)]; return { at: new Date().toISOString(), host, needs: all.slice(0, 50), more: Math.max(0, all.length - 50), counts: people.counts(rows), reports: trusted.counts(me) }; },
-  people: (q) => people.list({ q: text(q.q), show: text(q.show, 20), sort: text(q.sort, 10), limit: whole(q.limit, 1, 200, 50), from: whole(q.from, 0, 1e6, 0) }),
+  me: (q, me) => ({ id: me.id, name: me.name, role: me.role, may: me.role !== 'member', rights: me.rights, reads: reads(me), org, until: me.until }),
+  now: async (q, me) => { const rows = people.everyone(me); const all = people.needs(rows); return { at: new Date().toISOString(), news: await news(me, rows), needs: all.slice(0, 50), more: Math.max(0, all.length - 50), counts: people.counts(rows) }; },
+  people: (q, me) => people.list(me, { q: text(q.q), show: text(q.show, 20), sort: text(q.sort, 10), limit: whole(q.limit, 1, 200, 50), from: whole(q.from, 0, 1e6, 0) }),
   person: (q, me) => people.person(text(q.id, 90), me),
   waiting: (q, me) => trusted.counts(me),
   reports: (q, me) => trusted.queue(q, me),
@@ -56,9 +58,10 @@ const LOOKS = {
   decisions: (q, me) => trusted.decisions(q, me),
   decision: (q, me) => trusted.opened({ id: text(q.id, 40) }, me),
   leaving: (q, me) => trusted.leavings(q, me),
-  machine: () => machine.page(people.everyone()),
+  celebrations: () => celebrations.look(),
+  machine: (q, me) => machine.page(people.everyone(me)),
   numbers: (q) => numbers.part(text(q.part, 20) || 'regulars_now'),
-  log: (q) => log.read({ q: text(q.q), home: text(q.home, 90), type: text(q.type, 20), before: text(q.before, 40), limit: whole(q.limit, 1, 200, 50) }),
+  log: (q, me) => log.read({ all: reads(me), q: text(q.q), home: text(q.home, 90), type: text(q.type, 20), before: text(q.before, 40), limit: whole(q.limit, 1, 200, 50) }),
 };
 const CHANGES = { check: (body, me) => actions.check(body, me), do: (body, me) => actions.act(me, body) };
 
@@ -101,8 +104,10 @@ function fromHere(req) {
   if (req.headers.origin !== address.origin || (site && site !== 'same-origin')) throw new Said(403, 'origin_not_allowed', 'That did not come from the admin panel.');
 }
 
+// The pictures of celebrations as Beetle shows them, out of web/celebrate. Their address has the version in it.
+const PICTURE = /^\/celebrate\/[a-z0-9-]{1,60}-scene\.svg$/;
 function file(req, res, pathname) {
-  let from = SHARED.has(pathname) ? path.join(config.webDir, SHARED.get(pathname)) : null;
+  let from = SHARED.has(pathname) ? path.join(config.webDir, SHARED.get(pathname)) : PICTURE.test(pathname) ? path.join(config.webDir, pathname) : null;
   if (!from) {
     const name = pathname === '/' ? 'index.html' : pathname.slice(1);
     if (!/^[a-z0-9][a-z0-9-]*\.(html|js|css|svg|png|txt)$/.test(name)) return false;

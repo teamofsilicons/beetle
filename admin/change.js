@@ -95,7 +95,7 @@ export async function ask(what) {
 
   swap(body,
     person ? el('div', { class: 'ask-who' }, face(person), el('div', {}, el('b', {}, person.name || person.id), el('span', { class: 'mono' }, person.id)))
-      : el('div', { class: 'ask-who' }, el('span', { class: 'thing-icon' }, ic('flag')), el('div', {}, el('b', {}, subject.label), el('span', { class: 'mono' }, subject.no))),
+      : el('div', { class: 'ask-who' }, el('span', { class: 'thing-icon' }, ic(subject.icon || 'flag')), el('div', {}, el('b', {}, subject.label), subject.no ? el('span', { class: 'mono' }, subject.no) : el('span', { class: 'dim' }, subject.note))),
     says, ...fields, warning,
     first.kept ? el('p', { class: 'field-hint' }, KEPT[first.kept])
       : el('div', { class: 'field' }, el('label', { class: 'field-label', for: 'ask-reason' }, 'Why'), reason, el('span', { class: 'field-hint', id: 'ask-reason-hint' }, 'It goes in the log with your name. Everyone on the team can read it.')),
@@ -108,7 +108,7 @@ export async function ask(what) {
     ready();
     if (act.disabled) return;
     busy = true;
-    if (!first.kept) reasons.set(home, reason.value.trim());
+    if (!first.kept && home) reasons.set(home, reason.value.trim());
     const fixed = [...body.querySelectorAll('input, select, textarea'), cancel];
     for (const x of fixed) x.disabled = true;
     act.disabled = true;

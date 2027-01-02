@@ -45,7 +45,7 @@ test('every address of the panel is asked, with people whose silicons fail in ev
       return r.body.silicons.every((s) => !kinds[s.handle] || s.last?.kind === kinds[s.handle]);
     });
   }
-  for (const a of ['me', 'now', 'machine', 'log', 'log?q=wombat', 'people?q=wombat', 'people?q=c:ana', 'nothing', 'person?id=c:nobody', `person?id=${SECRET}`]) await ask('GET', `/api/admin/${a}`);
+  for (const a of ['me', 'now', 'celebrations', 'machine', 'log', 'log?q=wombat', 'people?q=wombat', 'people?q=c:ana', 'nothing', 'person?id=c:nobody', `person?id=${SECRET}`]) await ask('GET', `/api/admin/${a}`);
   const PARTS = ['regulars_now', 'answers_days', 'accounts', 'organizations', 'blocked_today', 'versions', 'nope'];
   for (const [i, part] of PARTS.entries()) { world.posthog = ['refused', 'away', 'on', 'on', 'on', 'empty', 'on'][i]; await ask('GET', `/api/admin/numbers?part=${part}`); }
   world.posthog = 'on';

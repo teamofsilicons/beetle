@@ -919,6 +919,11 @@ auth.onEnd(async ({ sid, account, why }) => {
   keepFor(carbon);
 });
 
+// Their organization doesn't allow an app Beetle needs: their apps hear it, and nothing else until it does (pushAll).
+auth.onBlocked(({ sid, account, app }) => {
+  if (app) pushAll(account.id, (d) => (d.can?.orgs ? { type: 'account.gone', why: 'blocked' } : null), { ttl: 86400 }, (d) => d.sid === sid).catch(() => {});
+});
+
 // ---------- the carbon's own changes, from the app ----------
 
 // Everything at once, as the app's one switch per silicon did (1.2 and before).
@@ -2745,7 +2750,7 @@ async function pushAll(carbon, data, opts = {}, target) {
   await Promise.all(devicesOf(r).map(async ([deviceId, d]) => {
     if (typeof target === 'function' ? !target(d) : target && refOf(r, deviceId) !== target) return;
     const what = typeof data === 'function' ? data(d, deviceId) : data;
-    if (!what) return;
+    if (!what || (what.type !== 'account.gone' && auth.blockedOf(d))) return;
     if (!push.reaches(d)) { if (push.waits(d)) missed.push(deviceId); return; }
     const { gone, failed } = await push.deliver(d, { ...what, for: carbon }, opts);
     if (failed) missed.push(deviceId);

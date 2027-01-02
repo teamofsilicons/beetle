@@ -56,8 +56,10 @@ const shown = (e, end) => ({
 });
 
 // Newest first. `q`: words to find in who, whom, what and why. `home`: only what was about that Home. `before`: the id
-// of the last one that was had.
-export function read({ q = '', home = '', type = '', before = '', limit = 50 } = {}) {
+// of the last one that was had. `all` false: without what was done about reports and accounts and who opened a report, for
+// who may not read those (admin-settings.js, `reads`).
+const ofReports = (e) => e.type === 'opened' || /^(report|trust)\./.test(e.action || '');
+export function read({ all = true, q = '', home = '', type = '', before = '', limit = 50 } = {}) {
   const words = String(q).toLowerCase().split(/\s+/).filter(Boolean).slice(0, 8);
   const out = [];
   const ends = new Map();
@@ -66,6 +68,7 @@ export function read({ q = '', home = '', type = '', before = '', limit = 50 } =
     for (const e of readJsonl(path.join(dir, f), 20000).reverse()) {
       if (e.type === 'end') { ends.set(e.id, e); continue; }
       if (!on) { if (e.id === before) on = true; continue; }
+      if (!all && ofReports(e)) continue;
       if (home && e.home?.id !== home) continue;
       if (type === 'changes' && e.type !== 'change') continue;
       if (type === 'opened' && e.type !== 'opened') continue;

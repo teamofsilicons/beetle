@@ -188,6 +188,11 @@ test('an organization, as its owner sets it up: each change once, by a role and 
   const [joined] = await said(work.uuid, 'organization_changed');
   assert.deepEqual([joined.what, joined.role, joined.org], ['member_joined', 'member', all[0].org]);
 
+  // In a work account Settings says that this is one thing and what the organization sees another. In one's own it has no need to.
+  const below = async (who) => (await w.ok(who, 'GET', `/api/measure?zone=${TOLD}`)).text.settings.about;
+  assert.match(await below(work.id), /calls or files\. This is for Beetle’s team\. What Acme’s admins see is separate, and this switch doesn’t change it\.$/);
+  assert.match(await below('c:rosa'), /calls or files\.$/);
+
   // Its owner turns it off for everyone: what there was goes, of all of them, and nobody can turn it on for themself.
   assert.equal((await w.as(work.id, 'PUT', '/api/measure/organization', { on: false })).status, 403);
   assert.equal((await w.ok('c:dev.acme', 'GET', '/api/measure/organization')).on, true);

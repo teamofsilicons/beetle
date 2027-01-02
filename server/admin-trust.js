@@ -4,6 +4,9 @@
 // A report holds what its reporter chose to send us, somebody's words among it: the one place in the panel where such words
 // are. So each opening is a line of the log before it is shown, and no list, notice or log line has any of it.
 //
+// Only owners, admins and whoever has the right `safety` read any of it (admin-settings.js, `reads`). Every other member hears
+// how many wait and since when, and of an account or a silicon that it is stopped: in the same words whatever the reason is.
+//
 // What is about a child's safety has a right of its own (admin-settings.js, `rights`). Whoever lacks it gets a number. With it,
 // a list still says nothing but the number of the report and its clock. A decision that comes from one says only that there
 // is one, and what stands in it is opened like the report: by who has the right, and written down first.
@@ -17,11 +20,13 @@ import * as log from './admin-log.js';
 import * as notice from './admin-notice.js';
 import * as whose from './admin-whose.js';
 import { Said, line, notFound, saying, unkeyed } from './admin-safe.js';
-import { org, rights } from './admin-settings.js';
+import { org, reads, rights } from './admin-settings.js';
 
 // Who asks, as reports.js wants to know it.
 export const asker = (me) => ({ id: me.id, name: me.name, safety: me.rights.includes('safety') });
 const sees = (me) => me.rights.includes('safety');
+// Said before it is known whether there is such a one, so that nothing can be found out by asking.
+function mayRead(me) { if (!reads(me)) throw new Said(403, 'readers_only', 'This isn’t open to you.', 'An owner or admin can open it.'); }
 
 // ---------- a report, by its number ----------
 
@@ -62,6 +67,7 @@ export function decision(a, me, { open = false } = {}) {
 }
 // One that isn't shown in a list, opened by who has the right.
 export function opened(q, me) {
+  mayRead(me);
   const a = everyAct().find((x) => x.id === String(q.id || ''));
   if (!a) throw notFound('There is no such decision.');
   if (closely(a)) {
@@ -95,6 +101,8 @@ export function stands(p) {
   const l = leaving(p);
   return l ? { state: 'leaving', until: l.on } : null;
 }
+// The same for who looks.
+export const standsFor = (p, me) => { const s = stands(p); return s && !reads(me) ? { state: 'stopped', until: null } : s; };
 // The silicons of theirs that our team stopped: id -> 'silicon_paused' | 'silicon_closed'.
 export const stopped = (p) => new Map(acts.about(p).filter((a) => a.what.startsWith('silicon_') && isOn(a)).reverse().map((a) => [a.about.id, a.what]));
 
@@ -102,6 +110,7 @@ const holdOf = (uuid, me) => { const h = uuid && leave.holds()[uuid]; if (!h) re
 // For a person's page. How many reports about a child's safety there are is said to nobody without the right: here it would
 // say about whom.
 export function of(p, me) {
+  if (!reads(me)) return { ...(standsFor(p, me) || { state: null, until: null }), kept: true, leaving: null, hold: null, reports: [], decisions: [] };
   const l = leaving(p);
   return {
     ...(stands(p) || { state: null, until: null }), leaving: l && { ...l, words: WHY[l.why] || l.why, stuck: l.stuck && (STEP[l.stuck] || l.stuck) }, hold: holdOf(p.uuid, me),
@@ -109,24 +118,28 @@ export function of(p, me) {
   };
 }
 // Whether anything is known here of somebody who has neither a Home nor a sign-in: enough to open their page.
-export const heardOf = (id, me) => { const p = whose.known(id); return p && (reports.about(p).length || acts.about(p).length || leaving(p) || (sees(me) && reports.safetyAbout(p))) ? p : null; };
+export const heardOf = (id, me) => { const p = reads(me) ? whose.known(id) : null; return p && (reports.about(p).length || acts.about(p).length || leaving(p) || (sees(me) && reports.safetyAbout(p))) ? p : null; };
 
 // ---------- the lists ----------
 
 const WHY = { asked: 'They asked for it', closed: 'We closed it', age: 'They said they are under 18', accounts: 'Silicon Accounts deleted the account' };
 const STEP = { silicons: 'their silicons', home: 'their Home', others: 'what other parts of Beetle keep', 'sign-ins': 'their sign-ins', shared: 'what was shared with them', files: 'their files', trust: 'what they agreed to' };
-// What waits for somebody of the team, in numbers: for Now and the navigation.
+// What waits for somebody of the team, in numbers: for Now, the navigation, and who may not read what it is. `oldest`, `objected`:
+// since when the first of them waits.
+const first = (list) => list.filter(Boolean).sort()[0] || null;
 export function counts(me) {
-  const q = reports.queue({ safety: false }, { limit: 1 });
-  return { open: q.counts.open, late: q.counts.late, safety: sees(me) ? q.safety : { open: q.safety.open }, objections: acts.objections().length, stuck: leave.list().filter((l) => l.stuck).length };
+  const q = reports.queue({ safety: false }, { limit: 1e6 });
+  return { open: q.counts.open, late: q.counts.late, oldest: first(q.items.map((r) => r.at)), objected: first(acts.objections().map((a) => a.object?.at)), safety: sees(me) ? q.safety : { open: q.safety.open }, objections: acts.objections().length, stuck: leave.list().filter((l) => l.stuck).length };
 }
 export function queue(q, me) {
   const state = q.state === 'done' ? 'done' : 'open';
+  if (!reads(me)) return { state, kept: true, items: [], more: false, counts: counts(me), told: notice.told() };
   const limit = Math.min(200, Math.max(1, Number(q.limit) || 50));
   const a = reports.queue(asker(me), { state, before: String(q.before || ''), limit });
   return { state, items: a.items.map(row), more: a.more, counts: counts(me), told: notice.told() };
 }
 export function decisions(q, me) {
+  if (!reads(me)) return { kept: true, objections: [], items: [], more: false, counts: counts(me) };
   const limit = Math.min(200, Math.max(1, Number(q.limit) || 50));
   const open = acts.objections();
   // Of those about a child's safety, who hasn't the right hears how many there are.
@@ -140,6 +153,7 @@ export function decisions(q, me) {
   };
 }
 export function leavings(q, me) {
+  if (!reads(me)) return { kept: true, items: [], holds: [], counts: counts(me) };
   const named = (uuid, id) => { const k = id ? { id, name: whose.nameOf(id) } : whose.named(uuid); return { uuid, id: k?.id || trust.idOf(uuid), name: k?.name || k?.id || uuid }; };
   const list = leave.list().sort((a, b) => Number(!!b.stuck) - Number(!!a.stuck) || (a.on || '9').localeCompare(b.on || '9'));      // without a day: it waits for our answer
   return {
@@ -212,6 +226,7 @@ function written(me, title) {
 }
 // One report, whole.
 export async function report(q, me) {
+  mayRead(me);
   const r = reportOf(String(q.id || ''));
   if (!r) throw notFound('There is no such report.');
   if (r.safety && !sees(me)) throw new Said(403, 'safety_only', 'This report isn’t open to you.', 'It is for who has the right for it. Nothing about it is shown here.');

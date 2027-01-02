@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { config } from './config.js';
 import * as auth from './auth.js';
+import * as push from './push.js';
 import * as records from './records.js';
 import * as sandbox from './sandbox.js';
 import * as versions from './versions.js';
@@ -101,8 +102,12 @@ function services() {
     const at = (() => { try { return new URL('/healthz', url).href; } catch { return null; } })();
     const r = at ? await api(at, { timeout: 6000 }) : { status: 0 };
     return { name, why, ok: r.status > 0 && r.status < 500, status: r.status || null, ms: Date.now() - began, at: new Date().toISOString() };
-  })));
+  }))).then((list) => [...list, ...pushing()]);
 }
+// Google and Apple, who carry notices to phones: nobody is asked here, they refuse Beetle's key or not as it sends. Only
+// where there is a key.
+const pushing = () => [['Google', 'android', 'Android phones'], ['Apple', 'ios', 'iPhones']].filter(([, p]) => push.configured(p))
+  .map(([name, p, where]) => ({ name, why: `Notices and calls on ${where}`, push: true, ok: push.enabled(p), status: null, ms: null, at: new Date().toISOString() }));
 
 // Beetle's apps as they are on people's devices: how many of each version, and the newest there is.
 function apps(rows) {
@@ -142,18 +147,23 @@ export async function page(rows) {
   };
 }
 
-// The same in one line, for the first page: only what is wrong with it.
+// Only what is wrong with it, for the first page (admin-news.js): what fails, and what is nearly full.
 export async function troubles() {
   const out = [];
+  const limit = (key, level, title, text) => out.push({ key, kind: 'limit', level, title, text });
+  const fails = (key, level, title, text) => out.push({ key, kind: 'failing', level, title, text });
+  const share = (part, of) => `${Math.round((part / of) * 100)}%`;
   const d = disk();
   const m = memory();
+  const homes = sandbox.isolated ? memoryIn(GROUP) : null;
   const load = os.loadavg()[1] / os.cpus().length;
-  if (d && d.free / d.total < 0.1) out.push({ level: d.free / d.total < 0.04 ? 'bad' : 'warn', text: `The disk is ${Math.round((1 - d.free / d.total) * 100)}% full.` });
-  if (process.platform === 'linux' && m.used / m.total > 0.92) out.push({ level: 'warn', text: `The machine’s memory is ${Math.round((m.used / m.total) * 100)}% full.` });
-  if (load > 2) out.push({ level: 'warn', text: `The machine has ${load.toFixed(1)} times more to do than it can at once.` });
+  if (d && d.free / d.total < 0.1) limit('disk', d.free / d.total < 0.04 ? 'bad' : 'warn', `The disk is ${share(d.total - d.free, d.total)} full`, `${(d.free / 1e9).toFixed(1)} GB are left. When it is full, nobody’s silicons can write anything.`);
+  if (process.platform === 'linux' && m.used / m.total > 0.92) limit('memory', 'warn', `The machine’s memory is ${share(m.used, m.total)} full`, 'When it is full, the largest process is stopped.');
+  if (homes?.max && homes.used / homes.max > 0.92) limit('homes', 'warn', `All Homes together use ${share(homes.used, homes.max)} of what they may`, 'When they reach it, one of them loses a process.');
+  if (load > 2) limit('load', 'warn', `The machine has ${load.toFixed(1)} times more to do than it can at once`, 'Everything is slower for now.');
   const [failed, answering] = await Promise.all([units(), services()]);
-  for (const s of answering.filter((x) => !x.ok)) out.push({ level: s.name === 'PostHog' ? 'warn' : 'bad', text: `${s.name} doesn’t answer. ${s.why}.` });
+  for (const s of answering.filter((x) => !x.ok)) fails(`service-${s.name}`, s.name === 'PostHog' ? 'warn' : 'bad', s.push ? `${s.name} refuses Beetle’s key` : `${s.name} doesn’t answer`, `It is needed for: ${s.why[0].toLowerCase()}${s.why.slice(1)}.`);
   const ours = (failed || []).filter((u) => u.home || /beetle|caddy/.test(u.unit));
-  if (ours.length) out.push({ level: 'warn', text: `${ours.length === 1 ? 'A unit' : `${ours.length} units`} of Beetle’s failed: ${ours.slice(0, 3).map((u) => u.unit).join(', ')}.` });
+  if (ours.length) fails('units', 'warn', ours.length === 1 ? 'A unit of Beetle’s failed' : `${ours.length} units of Beetle’s failed`, `${ours.slice(0, 3).map((u) => u.unit).join(', ')}${ours.length > 3 ? ' and others' : ''}.`);
   return out;
 }

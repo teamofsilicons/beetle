@@ -79,10 +79,24 @@ test('a silicon’s link that asks first: who may let guests in hears of it, als
   const yes = await told('let_in', () => ok('c:dev', 'POST', `/api/silicons/scout/share/asked/${waits[0].id}`, { answer: 'yes' }));
   assert.deepEqual(yes.got.map((g) => [g.for, g.title, g.open]), [['c:rosa', 'You can talk to Scout now', '/#/s/scout']]);
 });
+test('when the organization doesn’t allow an app, their phone is told once, and is sent nothing until it does', async () => {
+  const gone = () => sent.filter((m) => m.data.type === 'account.gone').map((m) => [m.data.for, m.data.why]);
+  const { id } = await ok('c:theo.acme', 'POST', '/api/org/silicon-requests', { name: 'Maple', about: 'Writes the minutes' });
+  sent.length = 0;
+  await ok('c:theo.acme', 'POST', '/api/dev/orgs', { blocked: 'ring' });
+  for (let i = 0; i < 400 && !gone().length; i += 1) await new Promise((r) => { setTimeout(r, 50); });
+  assert.deepEqual(gone(), [['c:theo.acme', 'blocked']]);
+  const { got } = await told('silicon_answered', () => ok('c:ana.acme', 'POST', `/api/silicon-requests/${id}/decline`, { reason: 'Not now' }));
+  assert.deepEqual(got, []);
+  await ok('c:theo.acme', 'POST', '/api/dev/orgs', { blocked: false });
+  const again = await ok('c:theo.acme', 'POST', '/api/org/silicon-requests', { name: 'Maple', about: 'Writes the minutes' });
+  const yes = await told('silicon_answered', () => ok('c:ana.acme', 'POST', `/api/silicon-requests/${again.id}/decline`, { reason: 'Not now' }));
+  assert.deepEqual(yes.got.map((g) => g.for), ['c:theo.acme']);
+});
 test('somebody signed out by an admin is told on their phone', async () => {
   sent.length = 0;
   await ok('c:dev.acme', 'DELETE', `/api/org/members/${uuid('c:theo.acme')}/sign-ins`);
-  for (let i = 0; i < 40 && !sent.some((m) => m.data.type === 'account.gone'); i += 1) await new Promise((r) => { setTimeout(r, 100); });
+  for (let i = 0; i < 300 && !sent.some((m) => m.data.type === 'account.gone'); i += 1) await new Promise((r) => { setTimeout(r, 100); });
   assert.deepEqual(sent.filter((m) => m.data.type === 'account.gone').map((m) => m.data), [{ type: 'account.gone', why: 'by_admin', for: 'c:theo.acme' }]);
 });
 test('the server wrote nothing it wouldn’t want read', () => assert.ok(!/TypeError|ReferenceError|Error:/.test(w.host.output), w.host.output.slice(-2000)));

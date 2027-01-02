@@ -93,7 +93,7 @@ export function createOrganizations({ accounts, url = 'https://organizations.tes
     return o;
   }
   const join = (o, person, handle, how = {}) => { const a = member(o, { handle, person, ...how }); note(o, 'member.joined', a.uuid, { member: a.uuid, at: how.at }); return a; };
-  const silicon = (o, handle, display_name, how = {}) => { const a = member(o, { handle, kind: 'silicon', display_name, ...how }); accounts.newKey(a.uuid); note(o, 'silicon.created', how.by || o.first.uuid, { member: a.uuid, at: how.at }); return a; };
+  const silicon = (o, handle, display_name, how = {}) => { const a = member(o, { handle, kind: 'silicon', display_name, ...how }); accounts.newKey(a.uuid); for (const kind of ['silicon.created', 'member.joined']) note(o, kind, how.by || o.first.uuid, { member: a.uuid, at: how.at }); return a; };
   const team = (o, name, members = [], how = {}) => { const t = { id: `t_${uuidOf(`${o.org_id}/${name}`).slice(0, 8)}`, name, description: '', members: [...members], admins: [], admin_team: false, ...how }; o.teams.set(t.id, t); note(o, 'team.created', o.first.uuid, { team: t.id, name, at: how.at }); return t; };
   function remove(o, uuid) {
     const m = o.members.get(uuid);
@@ -223,7 +223,7 @@ export function createOrganizations({ accounts, url = 'https://organizations.tes
         into(b.teams);
         free(b.handle);
         const a = member(o, { handle: b.handle, kind: 'silicon', display_name: str(b.display_name, 100, 'A name'), teams: b.teams || [] });
-        tell('silicon.created', { member: a.uuid });
+        for (const kind of ['silicon.created', 'member.joined']) tell(kind, { member: a.uuid });      // as Organizations writes it
         return { stk: accounts.newKey(a.uuid), account: accounts.shown(a) };
       }
       case 'silicon_update': {

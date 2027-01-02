@@ -1,13 +1,14 @@
 # The runner and the Home agent
 
-Last updated: 2026-12-26
+Last updated: 2027-01-02
 
 ## What this is
 
-Two Python programs that work inside a person's Home. Only Beetle's server starts them ([../server/sandbox.js](../server/sandbox.js)). They need
+Python programs that work inside a person's Home. Only Beetle's server starts them ([../server/sandbox.js](../server/sandbox.js)). They need
 nothing but Python's own library.
 
 - `beetle_runner.py`: runs one silicon. It is the silicon runtime's `silicon run FILE`, and it also tells Beetle everything the silicon does.
+- `door.py`: part of the runner, for an organization's silicon: whose messages and calls reach it. [server/door.js](../server/door.js) tells it who may.
 - `beetle_home.py`: the Home's agent, one for each Home. It does what Beetle needs inside the Home: reading and writing files, running commands, and
   keeping omni's daemon running.
 
@@ -15,8 +16,8 @@ nothing but Python's own library.
 
 **The runner.** Beetle starts it with the silicon's file and `--stdio`, then writes one JSON object per line to its stdin:
 
-1. first the silicon's key, so it is never on a command line
-2. then news for the silicon (`{"ting": …}`), and at the end `{"stop": true}`
+1. first the silicon's key, so it is never on a command line, and for an organization's silicon who may reach it (`door`)
+2. then news for the silicon (`{"ting": …}`) and a changed `door`, and at the end `{"stop": true}`
 
 It answers on stdout, one JSON object per line: `log`, `omni` (each step of a turn), `listening`, `started`, `news`. The runtime itself is not changed: the
 runner wraps a few of its functions. When stdin closes, the silicon stops.
@@ -29,7 +30,7 @@ as the Home's own Linux user, so it can do only what the Home can. When stdin cl
 You rarely start these by hand: `npm run dev` in the top folder does it. The tests, from the top folder:
 
 ```bash
-node --test test/runner-sessions.test.js test/home.test.js
+node --test test/runner-sessions.test.js test/door.test.js test/home.test.js
 ```
 
 ## Settings and data

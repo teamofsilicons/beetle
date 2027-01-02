@@ -111,7 +111,7 @@ test('on the day all of it goes, everywhere; what is other people’s stays', as
   leave.hold(t.uuids.ana, { on: false });
   const done = await leave.sweep(real() + 15 * DAY);
   assert.deepEqual(done, { gone: 1, waits: 0 });
-  assert.deepEqual(told, { uuid: t.uuids.ana, id: 'c:ana' });
+  assert.deepEqual(told, { uuid: t.uuids.ana, id: 'c:ana', why: 'asked' });
   const left = everywhere('c:ana').concat(everywhere('c_ana'), everywhere(t.uuids.ana), everywhere('a1a1a1a1a1')).filter((f) => !/^(unzipped|copy\.zip)/.test(f));
   assert.deepEqual([...new Set(left)].filter(known), [`trust/gone/${t.uuids.ana}.json`]);
   assert.ok(!fs.existsSync(here('records/silicons/pebble')) && !fs.existsSync(here('homes/c_ana')));
@@ -137,7 +137,11 @@ test('found to be under 18 with things here: two weeks for a copy, then nothing 
   assert.equal((await post('fay', '/api/my-data/copy')).body.copy.state, 'making');
   await my.done(t.uuids.fay);
   assert.equal((await t.call('fay', 'DELETE', '/api/my-data/leave')).status, 409, 'not theirs to stop');
+  let told = null;
+  leave.also((a) => { told = a; });
   assert.equal((await leave.sweep(Date.now() + 15 * DAY)).gone, 1);
+  assert.deepEqual(told, { uuid: t.uuids.fay, id: 'c:fay', why: 'age' }, 'an organization keeps nothing of them either, so it has to hear why');
+  assert.ok(trust.isAway({ uuid: t.uuids.fay, id: 'c:fay' }) && !trust.isAway({ uuid: t.uuids.bo, id: 'c:bo' }));
   assert.deepEqual([...everywhere('c:fay'), ...everywhere(t.uuids.fay), ...everywhere('wren')].filter(known), []);
   assert.equal(trust.state({ account: { id: 'c:fay', uuid: t.uuids.fay } }, { headers: {} }).state, 'away');
 });
