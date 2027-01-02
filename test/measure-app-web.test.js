@@ -25,7 +25,7 @@ before(async () => {
 });
 after(async () => { counts?.kill(); await world?.close(); });
 
-const press = (win, what, sel = 'button') => win.until((s, t) => { const b = [...document.querySelectorAll(s)].find((n) => n.getClientRects().length && (n.dataset.key === t || n.textContent.trim() === t)); b?.click(); return !!b; }, sel, what);
+const press = (win, what, sel = 'button') => win.until((s, t) => { const b = [...document.querySelectorAll(s)].find((n) => n.getClientRects().length && !n.closest('[inert]') && (n.dataset.key === t || n.textContent.trim() === t)); b?.click(); return !!b; }, sel, what);
 const shows = (win, sel, text) => win.until((s, t) => [...document.querySelectorAll(s)].some((n) => n.innerText.replace(/\s+/g, ' ').includes(t)), sel, text);
 const asked = async () => JSON.stringify(await (await fetch(`${url}/standin`)).json());
 

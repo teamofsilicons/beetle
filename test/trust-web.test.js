@@ -14,7 +14,7 @@ after(async () => { await world?.close(); });
 const open = (who, to = '/', size) => openWindow(`${world.url}/api/dev/accounts?as=${who}&to=${encodeURIComponent(to)}`, size);
 const put = (who, to) => world.ok(who, 'POST', '/api/dev/trust', { to });
 const shows = (win, sel, text) => win.until((s, t) => [...document.querySelectorAll(s)].some((n) => n.getClientRects().length && n.innerText.replace(/\s+/g, ' ').includes(t)), sel, text);
-const press = (win, what, within = 'body') => win.until((t, w) => { const b = [...document.querySelectorAll(`${w} button, ${w} a`)].find((n) => n.getClientRects().length && !n.disabled && n.textContent.trim() === t); b?.click(); return !!b; }, what, within);
+const press = (win, what, within = 'body') => win.until((t, w) => { const b = [...document.querySelectorAll(`${w} button, ${w} a`)].find((n) => n.getClientRects().length && !n.closest('[inert]') && !n.disabled && n.textContent.trim() === t); b?.click(); return !!b; }, what, within);
 const type = (win, sel, text) => win.run((s, t) => { const n = document.querySelector(s); n.value = t; n.dispatchEvent(new Event('input', { bubbles: true })); }, sel, text);
 const fits = (win) => win.run(() => document.documentElement.scrollWidth <= innerWidth);
 

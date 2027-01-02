@@ -14,7 +14,7 @@ after(async () => { await world?.close(); });
 const open = (who, to = '/', size) => openWindow(`${world.url}/api/dev/accounts?as=${who}&to=${encodeURIComponent(to)}`, size);
 const put = (who, body) => world.ok(who, 'POST', '/api/dev/orgs', body);
 const shows = (win, sel, text) => win.until((s, t) => [...document.querySelectorAll(s)].some((n) => n.innerText.replace(/\s+/g, ' ').includes(t)), sel, text);
-const press = (win, what) => win.until((t) => { const b = [...document.querySelectorAll('button')].find((n) => n.getClientRects().length && !n.disabled && n.textContent.trim() === t); b?.click(); return !!b; }, what);
+const press = (win, what) => win.until((t) => { const b = [...document.querySelectorAll('button')].find((n) => n.getClientRects().length && !n.closest('[inert]') && !n.disabled && n.textContent.trim() === t); b?.click(); return !!b; }, what);
 
 test('an organization that doesn’t allow an app Beetle needs: the account waits, and opens once it is allowed', T, async () => {
   const win = await open('c:theo.acme', '/', { width: 320, height: 700 });
