@@ -616,7 +616,9 @@ somebody lets a silicon have it is collected all the same, because it leaves the
 random id of our own in the Keychain, and **never from a number of the device’s**: Apple’s
 [developer agreement](https://developer.apple.com/support/terms/apple-developer-program-license-agreement/), 3.3.3(B), 29 October 2026, forbids to
 use "any permanent, device-based identifier, or any data derived therefrom, for purposes of uniquely identifying a device", and 3.2 asks
-that of every app, also of one from our own site. It is no tracking in Apple’s sense: it stays with us and is used for the list of devices only.
+that of every app, also of one from our own site. On
+Windows it comes from `MachineGuid` and the Windows user’s SID; Android sends none. It is no tracking in Apple’s sense: it stays with us, and only
+puts a device in the place of its old entry and ends that one’s sign-in.
 
 `PrivacyInfo.xcprivacy` has ten of these, Device ID among them, and the mark needs nothing new there. To add: `EmailsOrTextMessages`, `CoarseLocation`, `ProductInteraction`, `OtherUsageData`, `CrashData`,
 `PerformanceData`, `OtherDiagnosticData`, `CustomerSupport`, `OtherDataTypes`, each `NSPrivacyCollectedDataType…` with `Linked` true and `Tracking`
@@ -670,7 +672,9 @@ In this order. What a person has to decide or sign is under [What only the compa
 5. **Nothing of somebody under 18 in an organization either:** its log and activity let go of them too (`also` in `trust-leave.js`, with `why: 'age'`).
    The privacy page promises it, so it goes out with that. It is in since 2 January 2027 (`server/org-forget.js`), and `test/org-forget.test.js`
    looks through every file for what is left.
-6. **Copies made by hand.** The privacy page says that copies of the server are gone after 7 days. The nightly ones go by themselves
+6. **A device that is gone is deleted,** and not only left out of the list: 60 days after it was last here (`phone.js`). The page says so since the
+   mark came, and both go out together.
+7. **Copies made by hand.** The privacy page says that copies of the server are gone after 7 days. The nightly ones go by themselves
    (`10-beetle` in the infrastructure repository). One that somebody makes before a push, as a way back, has people's records in it
    too: whoever made it deletes it within the 7 days.
 
@@ -683,16 +687,16 @@ In this order. What a person has to decide or sign is under [What only the compa
 | `BEETLE_ACCOUNTS_HOOK_SECRET` | What registering the webhook answers, the whole `whsec_…` |
 | `BEETLE_LIMITS` | Only to change a limit |
 
-7. **The setup script runs again** with `deploy/push.sh`: it installs the root helper, which can now remove the Home of somebody who left, and
+8. **The setup script runs again** with `deploy/push.sh`: it installs the root helper, which can now remove the Home of somebody who left, and
    keeps the server’s log for a year. Both need it.
-8. With its first start Beetle writes down who was here before (`data/trust/begun.json`), and when the cleaning began
+9. With its first start Beetle writes down who was here before (`data/trust/begun.json`), and when the cleaning began
    (`data/trust/cleaning.json`): what lies in the trash by then goes 30 days later, and nothing at once.
 
 **At Silicon Accounts**, in any order with the release
 
-9. **The webhook:** `silicon-accounts app webhook set https://<beetle>/api/hooks/accounts`, and its secret as above. It brings `account.deleted`, and
+10. **The webhook:** `silicon-accounts app webhook set https://<beetle>/api/hooks/accounts`, and its secret as above. It brings `account.deleted`, and
    `account.updated` when a date of birth was corrected.
-10. **The birth date**, once Silicon Accounts can do it and Silicon Interfaces knows the key `min_age`: in the sign-in settings of Beetle’s registration
+11. **The birth date**, once Silicon Accounts can do it and Silicon Interfaces knows the key `min_age`: in the sign-in settings of Beetle’s registration
    `"required_fields": ["dob"]` and `"min_age": 18`.
 
 **What people see who are here already**
