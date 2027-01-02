@@ -152,8 +152,8 @@ Nothing of this is done by code, and nothing was sent to anybody.
 
 1. **Representatives** in the EU (GDPR article 27, DSA article 13) and the UK. Firms do it for a yearly fee. Their names go
    into `eu_representative` and `uk_representative` in `site/company.json`.
-2. **A telephone number** for `site/company.json`. Apple’s terms for apps with terms of their own ask for one, and so do India’s
-   rules for whoever offers a service. **The release stops until it is there.**
+2. **The telephone number** in `site/company.json` is answered by somebody who knows what to do with a call about a report or about data. It is on
+   the public pages since 2 January 2027.
 3. **A copyright agent**, registered at the US Copyright Office: 6 dollars, again every three years. Then `copyright_agent`.
 4. **NCMEC**: register for the CyberTipline, or find out how a company outside the US reports. The UK’s National Crime Agency
    has a portal of its own.
@@ -179,8 +179,8 @@ Nothing of this is done by code, and nothing was sent to anybody.
 - India’s rule 8(3), to keep data for a year also of somebody who left, and what of it is for us. Before 1 April 2027.
 - Whether article 50(2) of the AI Act, marking what an AI made, asks more of Beetle than of the AI companies.
 - Whether Beetle falls under the TAKE IT DOWN Act, SB 243, and which parts of the UK’s Online Safety Act.
-- Who decides about data in the other apps of Silicon (Accounts, DM, Ring, Briefcase and so on), and whether their policies
-  name the same company as ours.
+- The other services (Accounts, DM, Ring, Briefcase and so on) are run by the same company. Whether their own policies and terms say so,
+  and say the same as ours about what goes between them.
 - How a company in India reports abuse of children to NCMEC, and whether telling the police in India is enough.
 - Calls are recorded and written down. Some places want a yes of everybody on a call.
 - Organizations: the agreement in which a company orders us to handle its people’s data (GDPR article 28). There is none yet.
@@ -644,7 +644,7 @@ In this order. What a person has to decide or sign is under [What only the compa
 
 **Before**
 
-1. `site/company.json`: the telephone number. `node server/trust-company.js --check` says what is missing, and `deploy/push.sh` stops on it.
+1. `site/company.json`: `node server/trust-company.js --check` says what is missing, and `deploy/push.sh` stops on it. Nothing is, since 2 January 2027.
 2. The first versions of the pages are named by their day, `2027-01-02`. When Beetle goes out on another day, rename the five files to it and
    change `from` in `site/company.json`: from then on they are never changed, only followed by another.
 3. **The same release** has the celebration of birthdays and its switch in Settings: the birth date step promises both.
