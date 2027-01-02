@@ -27,7 +27,10 @@ JavaScript, CSS and HTML. There is no build step: the server sends these files a
 | `tab/float.js` | Where everything that floats goes |
 | `celebrate.js`, `celebrate-settings.js`, `celebrate/` | What Beetle wears on a day that is celebrated, the choice in Settings, and the pictures. They are drawn by `tools/celebrations`: don't change them here. See [docs/celebrations.md](../docs/celebrations.md) |
 | `foot.js`, `foot-say.js` | The foot of the list, two buttons: you (a menu), and your Home (what is left of your AI accounts) |
-| `accounts-here.js` | The accounts in that menu. One today; switching between several goes here and nowhere else |
+| `accounts-here.js`, `whose.js` | The accounts in that menu, switching between them, and the account every request names |
+| `start.js`, `org-*.js`, `orgs.css` | Another account, making or joining an organization, and its pages: people, activity, who may use a silicon. See [docs/organizations.md](../docs/organizations.md) |
+| `trust*.js`, `report.js`, `blocks.js`, `my-data.js`, `trust.css` | When somebody was born, the terms, an account that is stopped, reporting, blocking, one's own data, and the mark "AI". See [docs/trust.md](../docs/trust.md) |
+| `ask-notify.js`, `notify.js` | Beetle's own question before the browser asks about notifications, and the notifications |
 | `prefs.js`, `chat-save.js`, `updates.js` | What this browser likes (text size, quiet hours), a chat saved as a file, versions and the other apps |
 | `home*.js`, `create.js`, `settings.js`, `minds.js`, `default-dna.js` | The Home, making a silicon, its settings, its prompts |
 | `silicon-requests.js` | Silicons that silicons ask for: the row, the card above a chat (outside its frame), the page with the answers |

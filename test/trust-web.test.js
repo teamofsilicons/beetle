@@ -100,7 +100,7 @@ test('a silicon that isn’t one’s own has the mark; reported, blocked and let
     await press(win, 'Block Nova', '.report');
     await shows(win, '.modal h2', 'Block Nova?');
     await press(win, 'Block Nova', '.modal footer');
-    await win.until(() => document.querySelector('.bt-shut .bt-shut-bar')?.innerText.includes('Nova is blocked.'), inChat);
+    await win.until(() => document.querySelector('.bt-blocked .bt-blocked-bar')?.innerText.includes('Nova is blocked.'), inChat);
     await win.run(() => { location.hash = '#/settings/blocked'; });
     await press(win, 'Unblock', '.hub');
     await press(win, 'Unblock', '.modal footer');

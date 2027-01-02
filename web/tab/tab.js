@@ -3508,10 +3508,10 @@
     const root = refs.app || document.querySelector('.bt');
     const wrap = document.querySelector('.bt-compose-wrap');
     if (!root || !wrap) return;
-    root.classList.toggle('bt-shut', !!state.shut);
-    if (!state.shut) { refs.shut?.remove(); refs.shut = null; root.classList.remove('bt-shut-open'); return; }
-    const open = el('button', { type: 'button', 'aria-expanded': String(root.classList.contains('bt-shut-open')), onclick: () => { const on = root.classList.toggle('bt-shut-open'); open.setAttribute('aria-expanded', String(on)); open.textContent = on ? 'Hide messages' : 'Show messages'; if (on) toBottom(false); } }, root.classList.contains('bt-shut-open') ? 'Hide messages' : 'Show messages');
-    const next = el('div', { class: 'bt-shut-bar', role: 'group' }, el('span', {}, state.shut.text), open, el('button', { type: 'button', onclick: () => ask('unblock').catch(say) }, state.shut.button));
+    root.classList.toggle('bt-blocked', !!state.shut);
+    if (!state.shut) { refs.shut?.remove(); refs.shut = null; root.classList.remove('bt-blocked-open'); return; }
+    const open = el('button', { type: 'button', 'aria-expanded': String(root.classList.contains('bt-blocked-open')), onclick: () => { const on = root.classList.toggle('bt-blocked-open'); open.setAttribute('aria-expanded', String(on)); open.textContent = on ? 'Hide messages' : 'Show messages'; if (on) toBottom(false); } }, root.classList.contains('bt-blocked-open') ? 'Hide messages' : 'Show messages');
+    const next = el('div', { class: 'bt-blocked-bar', role: 'group' }, el('span', {}, state.shut.text), open, el('button', { type: 'button', onclick: () => ask('unblock').catch(say) }, state.shut.button));
     if (refs.shut?.isConnected) refs.shut.replaceWith(next); else wrap.append(next);
     refs.shut = next;
   }
