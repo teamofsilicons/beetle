@@ -644,10 +644,14 @@ In this order. What a person has to decide or sign is under [What only the compa
 **Before**
 
 1. `site/company.json`: the telephone number. `node server/trust-company.js --check` says what is missing, and `deploy/push.sh` stops on it.
-2. The first versions of the pages are named by their day, `2027-01-02`. When Beetle goes out on another day, rename the four files to it and
+2. The first versions of the pages are named by their day, `2027-01-02`. When Beetle goes out on another day, rename the five files to it and
    change `from` in `site/company.json`: from then on they are never changed, only followed by another.
 3. **The same release** has the celebration of birthdays and its switch in Settings: the birth date step promises both.
 4. The analytics’ default has India in it: `BEETLE_ASK_FIRST=EEA,GB,CH,IN`. Is the setting on the server, it has to say the same.
+
+5. **Copies made by hand.** The privacy page says that copies of the server are gone after 7 days. The nightly ones go by themselves
+   (`10-beetle` in the infrastructure repository). One that somebody makes before a push, as a way back, has people's records in it
+   too: whoever made it deletes it within the 7 days.
 
 **On the server**, in `/etc/beetle.env`
 
@@ -658,16 +662,16 @@ In this order. What a person has to decide or sign is under [What only the compa
 | `BEETLE_ACCOUNTS_HOOK_SECRET` | What registering the webhook answers, the whole `whsec_…` |
 | `BEETLE_LIMITS` | Only to change a limit |
 
-5. **The setup script runs again** with `deploy/push.sh`: it installs the root helper, which can now remove the Home of somebody who left, and
+6. **The setup script runs again** with `deploy/push.sh`: it installs the root helper, which can now remove the Home of somebody who left, and
    keeps the server’s log for a year. Both need it.
-6. With its first start Beetle writes down who was here before (`data/trust/begun.json`), and when the cleaning began
+7. With its first start Beetle writes down who was here before (`data/trust/begun.json`), and when the cleaning began
    (`data/trust/cleaning.json`): what lies in the trash by then goes 30 days later, and nothing at once.
 
 **At Silicon Accounts**, in any order with the release
 
-7. **The webhook:** `silicon-accounts app webhook set https://<beetle>/api/hooks/accounts`, and its secret as above. It brings `account.deleted`, and
+8. **The webhook:** `silicon-accounts app webhook set https://<beetle>/api/hooks/accounts`, and its secret as above. It brings `account.deleted`, and
    `account.updated` when a date of birth was corrected.
-8. **The birth date**, once Silicon Accounts can do it and Silicon Interfaces knows the key `min_age`: in the sign-in settings of Beetle’s registration
+9. **The birth date**, once Silicon Accounts can do it and Silicon Interfaces knows the key `min_age`: in the sign-in settings of Beetle’s registration
    `"required_fields": ["dob"]` and `"min_age": 18`.
 
 **What people see who are here already**
@@ -678,7 +682,7 @@ In this order. What a person has to decide or sign is under [What only the compa
   Beetle’s own step before is asked again there, because Beetle didn’t keep the year.
 - Somebody whose given date says that they are under 18 is signed out, and turned away.
 
-**Afterwards, on the live server:** the four pages and `/delete-account` open signed in and out; a new account passes the steps; a report from a
+**Afterwards, on the live server:** the five pages open signed in and out; a new account passes the steps; a report from a
 made-up account arrives in the panel and its notice on the phone; a copy is made and opens; an account is deleted and taken back.
 
 **When the Apple developer account moves to the company** (today the store names a person as the seller)

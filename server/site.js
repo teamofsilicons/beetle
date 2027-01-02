@@ -186,9 +186,14 @@ function article(ctx, x) {
 
 // ---------- terms, privacy, rules ----------
 
+// On a phone each row of a table stands by itself, so every cell knows the name of its column.
+const stacked = (html) => html.replace(/<table>[\s\S]*?<\/table>/g, (table) => {
+  const names = [...table.matchAll(/<th[^>]*>([\s\S]*?)<\/th>/g)].map(([, name]) => plain(name));
+  return table.replace(/<tr>[\s\S]*?<\/tr>/g, (row) => { let n = 0; return row.replace(/<td>/g, () => `<td data-of="${names[n++] || ''}">`); });
+});
 const read = new Map();                    // their words as a page, made again when they or the company's details changed
 function htmlOf(text) {
-  if (!read.has(text)) { if (read.size > 60) read.clear(); read.set(text, markdown.parse(text)); }
+  if (!read.has(text)) { if (read.size > 60) read.clear(); read.set(text, stacked(markdown.parse(text))); }
   return read.get(text);
 }
 const pathOf = (v, now) => `/${v.doc}${v.version === now.version ? '' : `/${v.version}`}`;
