@@ -46,6 +46,16 @@ test('every celebration has its days, its words and a name, and each country onl
   for (const y of [2027, 2028, 2033]) for (const list of days.yearOf(y, 'IN', true).values()) for (const x of list) assert.ok(!x.celebration.nation || x.celebration.country === 'IN', 'somebody who sees all of them sees no other nation’s day');
 });
 
+test('every celebration is drawn, with all its parts', async () => {
+  const { lookOf, LOOKS } = await import('../server/celebrations-looks.js');
+  for (const c of days.ALL) { const l = lookOf(c.look); assert.ok(l?.garland && l.charm && l.scene && l.alt && l.opening.colours.length, `${c.id}: node tools/celebrations/draw.mjs`); }
+  assert.ok(lookOf('birthday').pressed);
+  const used = new Set([...days.ALL.map((c) => c.look), 'birthday']);
+  assert.deepEqual(LOOKS.filter((l) => !used.has(l)), [], 'and nothing is drawn that no day has');
+  const web = path.join(import.meta.dirname, '../web');
+  for (const l of LOOKS) for (const part of ['garland', 'charm', 'scene']) for (const kind of ['svg', 'png']) assert.ok(fs.existsSync(path.join(web, lookOf(l)[part][kind].split('?')[0])), `${l} ${part} ${kind}`);
+});
+
 const on = (day, country, all) => days.on(day, country, all)[0]?.celebration.id || null;
 test('where somebody is decides', () => {
   assert.equal(on('2027-10-29', 'IN'), 'diwali');
@@ -211,7 +221,7 @@ test('one celebration, one country, or everything is off at once, until it is ov
 
 test('birthdays have a switch for everybody too, and everything off is birthdays as well', async () => {
   trust.setBirthday({ uuid: t.uuids.bo, id: 'c:bo' }, '03-04');
-  c.pretend({ day: '2027-03-04', zone: KOLKATA });
+  c.pretend({ day: '2028-03-04', zone: KOLKATA });
   assert.equal((await today('bo')).look.title, 'Happy birthday');
   for (const which of [{ celebration: 'birthday' }, {}]) {
     const line = off.switchOff({ ...which, until: 'on', by });

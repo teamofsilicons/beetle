@@ -39,7 +39,9 @@ export async function ask() {
     const got = await api(`/api/today?zone=${encodeURIComponent(zone())}`);
     if (who !== of) return;
     timer = setTimeout(ask, Math.min(got.again_in * 1000 + 500, 2 ** 31 - 1));
-    if (JSON.stringify(got.look) !== JSON.stringify(now?.look) || JSON.stringify(got.place) !== JSON.stringify(now?.place)) { now = got; wear(); } else now = got;
+    const same = now && JSON.stringify([got.look, got.place]) === JSON.stringify([now.look, now.place]);
+    now = got;
+    if (!same) wear();
     remember();
     open();
   } catch { timer = setTimeout(ask, 60000); }               // not reached: Beetle looks as it did
@@ -94,20 +96,31 @@ async function close(x) {
   try { await api(`/api/today/close?zone=${encodeURIComponent(zone())}`, { method: 'POST', body: { id: x.id } }); } catch { ask(); }
 }
 
-// For the page that shows while nothing is open: the picture with its greeting, or `usual` on all other days. It follows by
-// itself as the day changes, and what is below it never moves.
+// For the page that shows while nothing is open: the picture with its greeting, or `usual` on all other days. What is below it
+// never moves. Beetle opens with this page, so nothing jumps in late: the first answer of a day is waited for, for a moment
+// and with the room kept free; one that takes longer is for the next time the page is drawn. After that it follows by itself,
+// when the day ends or when something is switched off.
+const PATIENCE = 700;
 export function head(...usual) {
   const box = h('div', { class: 'today' });
-  box.fill = () => {
-    if (box.drawn && !box.isConnected) { heads.delete(box); return; }
-    const x = does.narrow() ? null : thing();
-    const sig = x ? x.id + x.title : '';
-    if (box.drawn && box.sig === sig) return;
-    box.sig = sig; box.drawn = true;
+  const draw = (x) => {
+    box.sig = x ? x.id + x.title : '';
     box.classList.toggle('on', !!x);
     box.replaceChildren(...(x ? [h('div', { class: 'today-in' }, picture(x), closer(x)), h('h1', {}, x.title)] : usual));
   };
-  box.fill();
+  const what = () => (does.narrow() ? null : thing());
+  box.fill = () => {
+    if (box.drawn && !box.isConnected) { heads.delete(box); return; }
+    const x = what();
+    if (box.waits && now) { box.waits = false; box.classList.remove('waits'); draw(x); return; }
+    if (box.late) { box.late = false; if (x) return; }
+    if (box.sig !== (x ? x.id + x.title : '')) draw(x);
+  };
+  box.waits = !now;
+  box.classList.toggle('waits', box.waits);
+  draw(what());
+  if (box.waits) setTimeout(() => { if (box.waits) { box.waits = false; box.late = true; box.classList.remove('waits'); } }, PATIENCE);
+  box.drawn = true;
   heads.add(box);
   return box;
 }
@@ -138,8 +151,8 @@ function dropRow() { if (row) { row = null; does.redraw(); } }
 
 // ---------- the opening ----------
 
-// Once a day on this device: the garland comes down, the beetle puts on what it wears, and for a few seconds the greeting
-// stands where the name of Beetle is.
+// Once a day on this device: the garland comes down, the beetle puts on what it wears, and where the picture isn't on
+// screen the greeting stands for a few seconds in the place of Beetle's name.
 function open() {
   const look = now?.look;
   if (!look?.opening || !side || document.hidden || side.offsetParent === null) return;
@@ -147,7 +160,8 @@ function open() {
   try { if (localStorage.getItem('beetle:opened') === mark) return; localStorage.setItem('beetle:opened', mark); } catch { return; }
   const box = side.querySelector('.side-top');
   const { words, moves, shapes, colours } = look.opening;
-  const hello = row?.sig ? null : h('div', { class: 'worn-words', role: 'status' }, words);      // said already, at the top of the list
+  const shown = row?.sig || [...heads].some((x) => x.isConnected && x.sig && x.offsetParent);
+  const hello = shown ? null : h('div', { class: 'worn-words', role: 'status' }, words);      // the picture says it already, where it is on screen
   if (hello) box.append(hello);
   side.setAttribute('data-opening', hello ? 'words' : '');
   const few = ['fall', 'rise', 'burst'].includes(moves) && !matchMedia('(prefers-reduced-motion: reduce)').matches ? bits(moves, shapes, colours) : null;

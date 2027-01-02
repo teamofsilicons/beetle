@@ -43,6 +43,7 @@
    grows upwards, so the buttons below stay where they are. */
 .today { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 14px; }
 .today.on { height: 139px; }
+.today.waits > * { visibility: hidden; }
 .today-in { position: relative; width: 320px; max-width: 100%; }
 .today-scene { display: block; width: 100%; height: auto; }
 .today.on .today-in, .today.on h1 { animation: today-in .5s var(--ease-enter) both; }

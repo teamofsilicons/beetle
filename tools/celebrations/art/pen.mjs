@@ -26,21 +26,31 @@ export function dice(seed) {
   const roll = () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   return Object.assign(roll, { between: (lo, hi) => lo + roll() * (hi - lo), of: (list) => list[Math.floor(roll() * list.length)] });
 }
-export const svg = (w, h, ...kids) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">${kids.flat(9).filter(Boolean).join('')}</svg>\n`;
+// A shape that comes back often is in the file once: most petals, folds and leaves.
+function once(inner) {
+  const counts = new Map();
+  for (const [one] of inner.matchAll(/<(?:path|circle|ellipse|rect)[^>]*\/>/g)) counts.set(one, (counts.get(one) || 0) + 1);
+  const names = new Map([...counts].filter(([one, n]) => n > 2 && one.length > 50).map(([one], i) => [one, `p${i}`]));
+  if (!names.size) return inner;
+  return `<defs>${[...names].map(([one, name]) => one.replace(/^<(\w+)/, `<$1 id="${name}"`)).join('')}</defs>${inner.replace(/<(?:path|circle|ellipse|rect)[^>]*\/>/g, (one) => (names.has(one) ? `<use href="#${names.get(one)}"/>` : one))}`;
+}
+export const svg = (w, h, ...kids) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">${once(kids.flat(9).filter(Boolean).join(''))}</svg>\n`;
 
 // ---------- what hangs along the top of the list ----------
 
 export const GARLAND = { width: 640, height: 24 };
 // A string from hook to hook, each bow a little different, with things hung on it. `things`: [draw(i) -> svg with its
-// hanging point at 0 0, …] taken in turn. `gap` is how far they are apart, `drop` how deep the bows go.
-export function garland({ seed, string = '#b9b1a6', width = 1.1, things, gap = 22, drop = [7, 10], bow = [88, 112], sway = 4, start = -14 }) {
+// hanging point at 0 0, …] taken in turn. `gap` is how far they are apart, `drop` how deep the bows go. It is hooked up right over
+// the beetle, and nothing hangs there, so that its antennae and what it wears have room; `over` can be what is small enough.
+const MARK = { x: 28, room: 19 };
+export function garland({ seed, string = '#b9b1a6', width = 1.1, things, over = null, gap = 22, drop = [7, 10], bow = [88, 112], sway = 4 }) {
   const roll = dice(seed);
   const parts = []; const hung = [];
   const shapes = new Map();                                 // each shape is in the file once, however often it hangs there
   const use = (one) => { if (!shapes.has(one)) shapes.set(one, `s${shapes.size}`); return el('use', { href: `#${shapes.get(one)}` }); };
   let i = 0;
-  for (let x = start; x < GARLAND.width;) {
-    const w = roll.between(...bow); const d = roll.between(...drop);
+  for (let x = MARK.x - bow[0]; x < GARLAND.width;) {
+    const w = x < 0 ? bow[0] : roll.between(...bow); const d = roll.between(...drop);
     const [a, b] = [x, x + w];
     parts.push(line(`M${n(a)} -1Q${n((a + b) / 2)} ${n(d * 2)} ${n(b)} -1`, string, width));
     const count = Math.max(1, Math.round(w / gap));
@@ -48,7 +58,8 @@ export function garland({ seed, string = '#b9b1a6', width = 1.1, things, gap = 2
       const t = (k + 0.5) / count;
       const px = a + w * t; const py = -1 * (1 - t) ** 2 + 2 * t * (1 - t) * d * 2 - t * t;
       const slope = (Math.atan2(2 * (1 - 2 * t) * d * 2, w) * 180) / Math.PI;
-      hung.push(put(px, py, 1, slope * 0.35 + roll.between(-sway, sway), use(things[i % things.length](i))));
+      const deg = slope * 0.35 + roll.between(-sway, sway);
+      if (Math.abs(px - MARK.x) > MARK.room) hung.push(put(px, py, 1, deg, use(things[i % things.length](i)))); else if (over) hung.push(put(px, Math.min(py, 0), 1, deg, use(over(i))));
       i += 1;
     }
     x = b;

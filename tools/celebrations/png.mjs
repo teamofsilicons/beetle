@@ -9,29 +9,29 @@ function chunk(type, data) {
   const end = Buffer.alloc(4); end.writeUInt32BE(crc(Buffer.concat([head.subarray(4), data])));
   return Buffer.concat([head, data, end]);
 }
-// Colours are compared as they look: one that is half clear counts half.
-const seen = (c) => { const a = c[3] / 255; return [c[0] * a, c[1] * a, c[2] * a, c[3] * 1.4]; };
-const gap = (a, b) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2 + (a[3] - b[3]) ** 2;
+// Colours are compared as they look: one that is half clear counts half. Four numbers each, one after the other.
+const gap = (s, i, j) => (s[i] - s[j]) ** 2 + (s[i + 1] - s[j + 1]) ** 2 + (s[i + 2] - s[j + 2]) ** 2 + (s[i + 3] - s[j + 3]) ** 2;
+const KEPT = 48;
 
 export function small(rgba, width, height) {
   const counts = new Map();
   for (let i = 0; i < rgba.length; i += 4) { const k = rgba[i + 3] ? rgba.readUInt32BE(i) : 0; counts.set(k, (counts.get(k) || 0) + 1); }
-  const colours = [...counts].sort((a, b) => b[1] - a[1]).map(([k, count]) => { const c = [k >>> 24, (k >>> 16) & 255, (k >>> 8) & 255, k & 255]; return { k, c, s: seen(c), count }; });
-  const picked = colours.slice(0, 48);
-  if (colours.length <= 256) picked.push(...colours.slice(48));
-  else {
-    // Always the one that is furthest from all picked so far, weighed by how much of it there is.
-    const far = colours.slice(48).map((x) => ({ x, d: Math.min(...picked.map((p) => gap(p.s, x.s))) }));
-    while (picked.length < 256) {
-      const best = far.reduce((a, b) => (b.d * Math.sqrt(b.x.count) > a.d * Math.sqrt(a.x.count) ? b : a));
-      picked.push(best.x); best.d = 0;
-      for (const f of far) if (f.d) f.d = Math.min(f.d, gap(best.x.s, f.x.s));
-    }
-  }
-  const index = new Map(colours.map((x) => { let [at, d] = [0, Infinity]; for (let i = 0; i < picked.length && d; i++) { const e = gap(picked[i].s, x.s); if (e < d) [at, d] = [i, e]; } return [x.k, at]; }));
+  const byCount = [...counts].sort((a, b) => b[1] - a[1]);
+  const n = byCount.length;
+  const c = byCount.map(([k]) => [k >>> 24, (k >>> 16) & 255, (k >>> 8) & 255, k & 255]);
+  const s = new Float32Array(n * 4);
+  c.forEach(([r, g, b, a], i) => { s.set([r * a / 255, g * a / 255, b * a / 255, a * 1.4], i * 4); });
+  // Which picked colour each is nearest to, and how far. Then always the one that is furthest from all picked so far is picked
+  // as well, weighed by how much of it there is.
+  const near = new Uint16Array(n); const far = new Float64Array(n).fill(Infinity); const weight = byCount.map(([, x]) => Math.sqrt(x));
+  const picked = [];
+  const pick = (one) => { picked.push(one); for (let i = 0; i < n; i++) { if (!far[i]) continue; const d = gap(s, i * 4, one * 4); if (d < far[i]) { far[i] = d; near[i] = picked.length - 1; } } };
+  for (let i = 0; i < Math.min(n, n <= 256 ? n : KEPT); i++) pick(i);
+  while (picked.length < Math.min(n, 256)) { let best = 0; for (let i = 1; i < n; i++) if (far[i] * weight[i] > far[best] * weight[best]) best = i; if (!far[best]) break; pick(best); }
+  const index = new Map(byCount.map(([k], i) => [k, near[i]]));
   const rows = Buffer.alloc((width + 1) * height);
   for (let y = 0, i = 0; y < height; y++) for (let x = 0; x < width; x++, i += 4) rows[y * (width + 1) + x + 1] = index.get(rgba[i + 3] ? rgba.readUInt32BE(i) : 0);
   const head = Buffer.alloc(13); head.writeUInt32BE(width); head.writeUInt32BE(height, 4); head[8] = 8; head[9] = 3;
-  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head), chunk('PLTE', Buffer.from(picked.flatMap((p) => p.c.slice(0, 3)))),
-    chunk('tRNS', Buffer.from(picked.map((p) => p.c[3]))), chunk('IDAT', zlib.deflateSync(rows, { level: 9, memLevel: 9 })), chunk('IEND', Buffer.alloc(0))]);
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head), chunk('PLTE', Buffer.from(picked.flatMap((i) => c[i].slice(0, 3)))),
+    chunk('tRNS', Buffer.from(picked.map((i) => c[i][3]))), chunk('IDAT', zlib.deflateSync(rows, { level: 9, memLevel: 9 })), chunk('IEND', Buffer.alloc(0))]);
 }

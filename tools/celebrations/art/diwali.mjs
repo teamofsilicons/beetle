@@ -19,7 +19,7 @@ export const opening = { moves: 'rise', shapes: ['glow', 'dot'], colours: [C.gol
 export const alt = 'Clay lamps burning in front of a rangoli';
 const bloom = (i) => marigold(4.1, i % 4 < 2 ? C.orange : C.gold, i % 4 < 2 ? '#f7a23b' : '#f9c64f', i % 4 < 2 ? C.gold : C.yellow);
 export const pieces = {
-  garland: garland({ seed: 'diwali', string: C.leaf, things: [(i) => bloom(i), (i) => g({}, leaf(11.5, C.leaf, C.deep), bloom(i + 2))], gap: 7.4, drop: [3.6, 5], sway: 3 }),
+  garland: garland({ seed: 'diwali', string: C.leaf, over: (i) => marigold(3.2, i % 4 < 2 ? C.orange : C.gold), things: [(i) => bloom(i), (i) => g({}, leaf(11.5, C.leaf, C.deep), bloom(i + 2))], gap: 7.4, drop: [3.6, 5], sway: 3 }),
   charm: charm(at(27.5, 31.2, diya(15, { dots: null }))),
   scene: scene(
     el('clipPath', { id: 'ground' }, el('rect', { x: 0, y: 0, width: 320, height: 146 })), g({ 'clip-path': 'url(#ground)' }, at(160, 146, rangoli)),
