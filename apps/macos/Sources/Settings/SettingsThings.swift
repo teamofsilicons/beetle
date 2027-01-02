@@ -8,6 +8,7 @@ extension MacSection {
         switch self {
         case .home: return Beetle.repo.me?.member != false
         case .computer: return Beetle.mac.available
+        case .org, .privacy: return Beetle.repo.me?.org != nil
         default: return true
         }
     }
@@ -53,7 +54,7 @@ extension SettingsFind {
         let about: [MacSection: String] = [.general: "look writing keyboard", .notifications: "alerts sounds mute quiet", .calls: "ring video camera recording", .storage: "space files export save",
             .home: "ai accounts usage limits claude chatgpt models", .silicons: "agents ais", .widgets: "desktop home screen", .computer: "permissions rules terminals commands screen files control mac",
             .account: "profile sign out name photo", .devices: "phone tablet computer", .updates: "version download install mac windows iphone android", .help: "guide docs support"]
-        var all = MacSection.allCases.map { t($0, nil, $0.label, "", about[$0] ?? "") }
+        var all = MacSection.allCases.filter { $0 != .org }.map { t($0, nil, $0.label, "", about[$0] ?? "") }
         all += [
             t(.general, "look", "Appearance", "Light, dark, or as this Mac", "theme dark light mode night"),
             t(.general, "text", "Text size", "Of the words in your chats", "font bigger smaller zoom letters"),
@@ -76,7 +77,9 @@ extension SettingsFind {
             t(.help, "features", "Everything Beetle can do", "", "features guide how to"),
             t(.help, "docs", "How Beetle works", "", "docs documentation manual"),
         ]
+        if Loudness.has { all.append(t(.notifications, "account", "Mute \(repo.me?.org?.name ?? "this account")", "And its quiet hours, on all your devices", "silence do not disturb dnd snooze off night sleep schedule weekend account")) }
         if Beetle.mac.phoneWaits != nil { all.append(t(.notifications, "phone", "Keep my phone quiet while I’m at a computer", "", "quiet phone notify mobile")) }
+        all += OrgSection.mine.map { s in SettingThing(title: s.label, about: "", words: s.words, spot: SettingsSpot(OrgRoute(s)), at: nil) }
         if MacSection.home.here {
             all += [t(.home, nil, "AI accounts", "What your silicons think with", "claude chatgpt openai anthropic connect sign in subscription api key"),
                     t(.home, nil, "Usage", "What is left of each account, and when it starts over", "limits quota tokens requests left reset", .usage),
@@ -91,7 +94,7 @@ extension SettingsFind {
                     t(.computer, nil, "Terminals", "Live, and stopped from here", "commands shell running stop", .terminals)]
         }
         for s in repo.silicons where s.role != "guest" && s.stage == "deployed" {
-            for p in [SiliconPart.general, .models, .apps, .dna, .logs] { all.append(t(.silicons, nil, "\(s.name): \(p.title)", "", "\(words[p] ?? "") \(s.handle)", .silicon(s.handle, p))) }
+            for p in [SiliconPart.general, .who, .models, .apps, .dna, .logs] where p != .who || s.org != nil && s.can.who { all.append(t(.silicons, nil, "\(s.name): \(p.title)", "", "\(words[p] ?? "") \(s.handle)", .silicon(s.handle, p))) }
         }
         all += repo.items.filter { !$0.unfinished }.map { t(.notifications, "chat-\($0.key)", $0.name, "Whether it notifies you", "mute") }
         return all.filter { $0.spot.section.here }

@@ -3,17 +3,18 @@ import Observation
 
 /// The parts of Settings, in the order and words every Beetle has them (web/hub-sections.js).
 enum MacSection: String, CaseIterable, Identifiable, Hashable {
-    case general, notifications, calls, storage, home, silicons, widgets, computer, account, devices, updates, help
+    case general, notifications, calls, storage, home, silicons, widgets, computer, account, privacy, devices, updates, help, org
     var id: String { rawValue }
 
-    enum Group: String, CaseIterable { case first = "", silicons = "Silicons", mac = "This Mac", account = "Account" }
+    enum Group: String, CaseIterable { case first = "", silicons = "Silicons", mac = "This Mac", account = "Account", org = "Organization" }
 
     var group: Group {
         switch self {
         case .general, .notifications, .calls, .storage: return .first
         case .home, .silicons, .widgets: return .silicons
         case .computer: return .mac
-        case .account, .devices, .updates, .help: return .account
+        case .account, .privacy, .devices, .updates, .help: return .account
+        case .org: return .org
         }
     }
 
@@ -22,6 +23,7 @@ enum MacSection: String, CaseIterable, Identifiable, Hashable {
         case .silicons: return "Your silicons"
         case .computer: return "Computer use"
         case .updates: return "Updates and apps"
+        case .org: return "Organization"
         default: return rawValue.capitalized
         }
     }
@@ -37,7 +39,9 @@ enum MacSection: String, CaseIterable, Identifiable, Hashable {
         case .widgets: return Ph.squaresFour
         case .computer: return Ph.laptop
         case .account: return Ph.userCircle
+        case .privacy: return Ph.lockSimple
         case .devices: return Ph.devices
+        case .org: return Ph.buildings
         case .updates: return Ph.arrowCircleDown
         case .help: return Ph.question
         }
@@ -45,22 +49,26 @@ enum MacSection: String, CaseIterable, Identifiable, Hashable {
 }
 
 enum SiliconPart: String, Hashable, CaseIterable, Identifiable {
-    case general, dna, models, apps, computer, interface, logs, info
+    case general, who, dna, models, apps, computer, interface, logs, info
     var id: String { rawValue }
 }
 
 /// A place in Settings: a section, or a page inside one.
 struct SettingsSpot: Hashable {
-    enum Inside: Hashable { case models, usage, terminals, device(String), silicon(String, SiliconPart) }
+    enum Inside: Hashable { case models, usage, terminals, device(String), silicon(String, SiliconPart), org(OrgRoute) }
 
     var section: MacSection
     var inside: Inside?
-    init(_ section: MacSection, _ inside: Inside? = nil) { self.section = section; self.inside = inside }
+    /// A page of the organization.
+    init(_ org: OrgRoute) { section = .org; inside = .org(org) }
+    var org: OrgRoute? { if case .org(let r)? = inside { return r }; return section == .org ? OrgRoute(.overview) : nil }
+    init(_ section: MacSection, _ inside: Inside? = nil) { self.section = section; self.inside = section == .org ? inside ?? .org(OrgRoute(.overview)) : inside }
 
     /// Where an address leads: `beetle://settings/computer/terminals` and, on the web, `#/settings/computer`. A word nobody
     /// knows (a newer Beetle's) leads to Settings all the same.
     init?(path: [String]) {
         guard let first = path.first, let s = MacSection(rawValue: first) else { return nil }
+        if s == .org { self.init(OrgRoute(path: Array(path.dropFirst()))); return }
         self.init(s)
         guard path.count > 1 else { return }
         switch (s, path[1]) {
@@ -104,6 +112,9 @@ final class SettingsPlace {
 
     /// Where one was before here; out of Settings at their start.
     func back() { if let last = before.popLast() { pointed = nil; spot = last } else { close() } }
+
+    /// Back from a page that is no more, to the one it was in.
+    func back(to s: SettingsSpot) { while let last = before.popLast() { if last == s { break } }; pointed = nil; spot = s }
 
     func close() {
         guard open else { return }

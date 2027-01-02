@@ -52,7 +52,7 @@ final class OrgBook {
 
 enum OrgPath {
     static let org = "/api/org", members = "/api/org/members", teams = "/api/org/teams", silicons = "/api/org/silicons", invites = "/api/org/invites"
-    static let guests = "/api/org/guests", owners = "/api/org/owners", signIns = "/api/org/sign-ins", settings = "/api/org/settings", links = "/api/org/links"
+    static let guests = "/api/org/guests", activity = "/api/org/activity", owners = "/api/org/owners", signIns = "/api/org/sign-ins", settings = "/api/org/settings", links = "/api/org/links"
     static func member(_ uuid: String) -> String { "\(members)/\(uuid.enc)" }
     static func team(_ id: String) -> String { "\(teams)/\(id.enc)" }
     static func who(_ handle: String) -> String { "/api/silicons/\(handle.enc)/who" }

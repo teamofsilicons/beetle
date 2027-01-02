@@ -192,8 +192,11 @@ final class Phone {
         let d = UIDevice.current
         return .of([
             "name": d.name, "model": d.model, "platform": "ios", "os": d.systemVersion, "app": Config.version, "app_code": Config.build, "tz": TimeZone.current.identifier,
+            "machine": Machine.mark(Beetle.repo.me?.account?.uuid),
             // A push marked quiet makes no sound here (NotifyKit.give).
             "hushes": true,
+            // What pushes of an organization say is locked with it (SealedWords).
+            "words_key": SealedWords.told(SealedWords.key(make: true)),
             "push": prefs.pushToken, "voip": prefs.voipToken, "widgets_push": prefs.string("widget_push_token"),
             // Which of Apple's push services the tokens are for, and the token Beetle starts a silicon's Live Activity with.
             "env": WorkingPush.env, "live_start": SiliconLive.startToken,
@@ -203,7 +206,9 @@ final class Phone {
             // The newer parts say themselves how iOS stands on each.
             "can": JSON.of(["notify": can.notify, "location": can.location, "exact_alarms": PhoneClock.rings, "places": can.places, "bluetooth": false, "wifi": can.wifi, "live": SiliconLive.enabled,
                                // This app knows always allow, ask each time and deny.
-                               "choices": true]).merging(.object(can.told)),
+                               "choices": true,
+                               // And what is pushed about an organization.
+                               "orgs": true]).merging(.object(can.told)),
             "signals": JSON.object(await PhoneSignals.shared.read(wifi: wifi, wifiKnown: can.wifi, sensors: opened("sensors"), apps: opened("apps"))),
             // What a rule may be made of here, and the apps iOS lets Beetle ask about: a rule on any other can't be kept.
             "conditions": JSON.array(Conditions.kinds.map { .string($0) }),

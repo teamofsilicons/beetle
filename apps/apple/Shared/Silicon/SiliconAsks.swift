@@ -28,11 +28,18 @@ struct SiliconAsk: Hashable, Sendable, Identifiable {
     /// What came of it, and its handle here.
     var made: Who?
     var handle: String?
+    /// The organization it is for; whether one asked oneself, and may answer; who answered, and what they wrote to a no.
+    var org: String?
+    var mine = false, mayAnswer = true
+    var answeredBy: String?
+    var reason: String?
 
     init(_ j: JSON) {
+        org = j["org"].so("name") ?? j.so("org"); mine = j.b("mine"); mayAnswer = j["may_answer"].boolOrNil ?? true
+        answeredBy = j["answeredBy"].so("name")?.nilIfBlank; reason = j.so("reason")?.nilIfBlank
         id = j.s("id"); at = j.so("at"); rev = j.i("rev"); state = j.s("state"); stopped = j.b("stopped"); title = j.s("title"); says = j.s("says")
         card = j.b("card"); blocked = j.b("blocked")
-        by = Who(j["silicon"]); by.kind = "silicon"
+        by = Who(j["silicon"]); by.kind = by.kind ?? "silicon"
         wish = Who(j["wish"]); wish.kind = "silicon"
         about = j["wish"].s("about"); why = j["wish"].s("why")
         made = j.opt("made", Who.init); made?.kind = "silicon"; handle = j["made"].so("handle")

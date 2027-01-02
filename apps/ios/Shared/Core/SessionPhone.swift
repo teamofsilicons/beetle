@@ -33,6 +33,8 @@ enum Vault {
     static let more: [String: Any] = [:]
     static func close(_ d: Data) -> Data? { d }
     static func open(_ d: Data) -> Data? { d }
+    /// iOS asks nobody for these.
+    static func quietly<T>(_ work: () -> T) -> T { work() }
 }
 
 extension UserDefaults {

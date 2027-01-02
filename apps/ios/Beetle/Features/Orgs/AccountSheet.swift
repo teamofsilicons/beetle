@@ -142,6 +142,7 @@ struct AccountSheet: View {
                         ChoiceMenu("Mute this account") { [MuteChoices.lines] } label: { SheetLine(Ph.bellSlash, "Mute this account…") }.tint(Ui.ink)
                     }
                 }
+                if let org { SheetItem(Ph.buildings, "\(org.name) settings", action: off { Beetle.nav.org(OrgRoute(.overview)) }) }
                 SheetItem(Ph.gearSix, "Settings", action: off { Beetle.nav.go(.settings) })
                 line
                 SheetItem(Ph.signOut, accounts.several ? "Sign out of this account" : "Sign out") { SignOut.ask() }

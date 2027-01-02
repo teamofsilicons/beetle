@@ -263,7 +263,7 @@ final class ThisMac {
         let can = JSON.of(["choices": true, "permits": true, "triggers": true, "terminal": true, "clipboard": true, "automation": true, "apps": true, "widgets": true, "control": Apps.trusted, "screen": Apps.seesScreen])
         let p = Signals.power
         let body = JSON.of(["platform": "macos", "name": Self.name, "os": Device.os, "model": Device.model, "app": Config.version, "app_code": Config.build, "tz": TimeZone.current.identifier,
-                            "home": Paths.home, "phone_asks": phoneAsks, "can": can, "battery": p.level, "charging": p.charging, "signals": signals.read(apps: tellsApps),
+                            "home": Paths.home, "machine": Machine.mark(Beetle.repo.me?.account?.uuid), "phone_asks": phoneAsks, "can": can, "battery": p.level, "charging": p.charging, "signals": signals.read(apps: tellsApps),
                             "conditions": JSON.array(Conditions.kinds.map { .string($0) })])
         do { took(try await api.put(mine, body)); return true } catch { return (error as? ApiError)?.status == 400 }
     }

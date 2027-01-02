@@ -21,6 +21,7 @@ struct SettingsPartScreen: View {
                     case .silicons: SiliconsPart()
                     case .widgets: EverywhereSection(show: .widgets)
                     case .account: AccountPart()
+                    case .privacy: OwnActivity()
                     case .devices: DevicesPart()
                     case .updates: UpdatesPart()
                     default: HelpPart()
@@ -94,6 +95,7 @@ private struct NotificationsPart: View {
             }
             .padding(.top, 14)
         }
+        LoudnessPart()
         let chats = repo.items.filter { $0.muted || muted.contains($0.key) }
         SectionLabel("Muted chats")
         Card {

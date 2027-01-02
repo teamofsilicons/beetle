@@ -26,7 +26,7 @@ struct NewSiliconPage: View {
 
     private var asking: some View {
         PageBody(AskSilicon.now.asked == nil ? "Ask for a silicon" : "Asked", most: 560) {
-            AskSiliconForm(list: { SettingsPlace.shared.show() }, back: { Beetle.nav.close(.newSilicon(resume: nil)) }).padding(.top, 12)
+            AskSiliconForm(list: { Beetle.nav.org(OrgRoute(.silicons)) }, back: { Beetle.nav.close(.newSilicon(resume: nil)) }).padding(.top, 12)
         }
     }
 
@@ -39,7 +39,7 @@ struct NewSiliconPage: View {
             } else if homeFirst && m.resume == nil && m.spec == nil {
                 HomeNotReady().padding(.top, 60)
             } else if m.asked {
-                AskSiliconForm(list: { SettingsPlace.shared.show() }, back: { Beetle.nav.close(.newSilicon(resume: nil)) })
+                AskSiliconForm(list: { Beetle.nav.org(OrgRoute(.silicons)) }, back: { Beetle.nav.close(.newSilicon(resume: nil)) })
             } else if m.loading { Dots().frame(maxWidth: .infinity).padding(80) }
             else if let p = m.loadProblem { Empty(Ph.warningCircle, "It can’t be opened", p) { Btn("Try again", look: .secondary) { Task { await m.load() } } } }
             else if m.page == 2 { making } else { form }

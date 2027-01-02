@@ -232,7 +232,7 @@ struct InfoScreen: View {
                 }
             }
             if silicon && owner {
-                Btn("Share", look: .secondary, icon: Ph.userPlus) { share = true }
+                Btn("Share", look: .secondary, icon: Ph.userPlus) { if !OrgShare.shared.from(handle) { share = true } }
             }
         }
     }
@@ -287,6 +287,7 @@ struct InfoScreen: View {
             SectionLabel("Silicon")
             Card {
                 ListRow("Name and about", detail: spec.description?.nilIfBlank ?? "What it is called, and what it is for", icon: Ph.identificationCard, chevron: true, action: { naming = true })
+                if spec.org != nil, spec.can.who { ListRow("Who can use it", detail: "People, teams and guests", icon: Ph.users, chevron: true, action: { Beetle.nav.go(.siliconWho(handle)) }) }
                 ListRow("Models", detail: models(spec), icon: Ph.brain, chevron: true, action: { Beetle.nav.go(.siliconModels(handle)) })
                 ListRow("Apps", detail: apps(spec), icon: Ph.squaresFour, chevron: true, action: { Beetle.nav.go(.siliconApps(handle)) })
                 ListRow("Advanced", icon: Ph.slidersHorizontal, divider: deep, action: { withAnimation(.snappy(duration: 0.25)) { deep.toggle() } }, trailing: {

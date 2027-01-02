@@ -27,8 +27,11 @@ struct OrgSignIn: Identifiable, Hashable, Sendable {
     var since: String?
     var seen: String?
     var here: Bool
+    /// The very one that asks.
+    var this: Bool
     init(_ j: JSON) {
-        id = j.s("id"); kind = j["device"].s("kind"); app = j["device"].so("app"); name = j["device"].so("name")?.nilIfBlank
+        this = j.b("this")
+        id = j.s("id"); kind = j["device"].s("kind"); app = j["device"].so("app"); name = (j["device"]["name"].so("name") ?? j["device"].so("name"))?.nilIfBlank
         since = j.so("since"); seen = j.so("last_seen"); here = j.b("here")
     }
     /// "Chrome on Mac", "iPhone · Beetle 1.4.0".
@@ -66,6 +69,8 @@ struct OrgMember: Identifiable, Hashable, Sendable {
     /// Only for who may see that person's activity.
     var seen: String?
     var here: Bool
+    /// Beetle says when they were here, even if that is never.
+    var seenKnown: Bool
     var id: String { uuid }
     var label: String { name.nilIfBlank ?? handle }
     var who: Who { Who(id: accountId, name: name, pfp: pfp, kind: "carbon", uuid: uuid) }
@@ -75,7 +80,7 @@ struct OrgMember: Identifiable, Hashable, Sendable {
         handle = j.so("handle") ?? bare.map(String.init) ?? ""
         name = j.s("name"); pfp = j.so("pfp"); role = OrgRole(rawValue: j.s("role")) ?? .member; manageAdmins = j.b("manage_admins")
         teams = j.list("teams") { .init(id: $0.s("id"), name: $0.s("name"), admin: $0.b("admin")) }
-        joined = j.so("joined_at"); seen = j.so("last_seen"); here = j.b("here")
+        joined = j.so("joined_at"); seen = j.so("last_seen"); here = j.b("here"); seenKnown = j.object?["last_seen"] != nil
     }
 }
 
@@ -86,7 +91,7 @@ struct OrgLink: Identifiable, Hashable, Sendable {
     var url: String
     var teams: [MyOrg.Team]
     var by: String?
-    var byId: String?
+    var byUuid: String?
     var ask: Bool
     var max: Int?
     var used: Int
@@ -95,7 +100,7 @@ struct OrgLink: Identifiable, Hashable, Sendable {
     var why: String?
     init(_ j: JSON) {
         id = j.s("id"); url = j.s("url"); teams = j.list("teams") { .init(id: $0.so("id") ?? $0.string ?? "", name: $0.so("name") ?? $0.string ?? "", admin: false) }
-        by = j["by"].so("name") ?? j.so("by"); byId = j["by"].so("id"); ask = j.b("ask"); max = j.io("max"); used = j.i("used"); ends = j.so("ends_at")
+        by = j["by"].so("name") ?? j.so("by"); byUuid = j["by"].so("uuid"); ask = j.b("ask"); max = j.io("max"); used = j.i("used"); ends = j.so("ends_at")
         state = State(rawValue: j.s("state")) ?? .on; why = j.so("why")
     }
 
@@ -123,12 +128,13 @@ struct OrgSent: Identifiable, Hashable, Sendable {
     var teams: [String]
     var status: String
     var admin: Bool
+    var by: String?
     var url: String?
     var sent: String?
     var ends: String?
     init(_ j: JSON) {
         id = j.s("id"); to = j.s("to"); handle = j.s("handle"); teams = j["teams"].array.compactMap { $0.string ?? $0.so("name") }
-        status = j.so("status") ?? "pending"; admin = j.b("admin"); url = j.so("url"); sent = j.so("sent_at"); ends = j.so("ends_at")
+        status = j.so("status") ?? "pending"; admin = j.b("admin"); by = j["by"].so("name")?.nilIfBlank; url = j.so("url"); sent = j.so("sent_at"); ends = j.so("ends_at")
     }
 }
 

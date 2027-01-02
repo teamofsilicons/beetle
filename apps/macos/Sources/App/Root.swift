@@ -10,6 +10,7 @@ struct Root: View {
     var body: some View {
         RootOfAccount().id(accounts.now)
             .overlay { BeginLayer() }
+            .modifier(OrgShareHost())
             .overlay { ToastHost() }
             .beetleSheet(item: Binding { accounts.asking } set: { accounts.asking = $0 }, width: 400) { AccountAskCard(ask: $0) }
             .beetleSheet(item: Binding { OrgIn.shared.note } set: { OrgIn.shared.note = $0 }, width: 440) { OrgInNote(note: $0) }

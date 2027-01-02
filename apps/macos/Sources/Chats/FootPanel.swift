@@ -43,6 +43,7 @@ enum AccountMenu {
         if several || org != nil {
             about.append(mine.muted ? .init("Unmute this account", Ph.bell) { all.mute(false) } : .init("Mute this account…", Ph.bellSlash) { mute() })
         }
+        if let org { about.append(.init("\(org.name) settings", Ph.buildings) { Beetle.nav.org(OrgRoute(.overview)) }) }
         about.append(.init("Settings", Ph.gearSix) { SettingsPlace.shared.show() })
         groups.append(about)
         var out: [BeetleMenu.Line] = [.init(several ? "Sign out of this account" : "Sign out", Ph.signOut) { SignOut.ask() }]

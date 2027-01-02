@@ -395,3 +395,25 @@ extension View {
         } message: { g in Text("\(g.who.label) can’t talk to \(g.silicon?.name ?? silicon) any more. To come back, \(g.who.label) needs a new invitation.") }
     }
 }
+
+// ---------- its work log ----------
+
+/// Before the work log of an organization's silicon opens: whose words can be in it, and that it is noted who opened it. Nothing of
+/// the log is read before the yes.
+struct LogGate<Content: View>: View {
+    var handle: String
+    var back: () -> Void
+    @ViewBuilder var content: () -> Content
+    @State private var yes = false
+    var body: some View {
+        let s = Beetle.repo.silicon(handle)
+        if yes || Beetle.repo.me?.org == nil || s != nil && s?.org == nil { content() } else {
+            VStack(spacing: 18) {
+                PhIcon(Ph.terminalWindow, size: 32, tint: Ui.textMuted)
+                Text(verbatim: "What people wrote to \(s?.name ?? "it") can be in here. That you opened it is noted in \(Beetle.repo.me?.org?.name ?? "the organization")’s activity.").type(Txt.body).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 8) { Btn("Go back", look: .secondary, action: back); Btn("Open the log") { yes = true } }
+            }
+            .frame(maxWidth: 400).padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+}

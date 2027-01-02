@@ -182,10 +182,14 @@ struct DeviceAccounts: Sendable {
 
 /// When an account keeps quiet: for a while, or every day between two times. It follows the account to every device.
 struct NotifyRules: Hashable, Sendable {
-    struct Mute: Hashable, Sendable { var until: String?; var calls = true }
+    struct Mute: Hashable, Sendable {
+        var until: String?
+        var calls = true
+        func holds(_ now: Date = Date()) -> Bool { until.flatMap(When.parse).map { $0 > now } ?? true }
+    }
     struct Quiet: Hashable, Sendable {
-        /// 0 is Sunday.
-        var days: [Int] = Array(0...6)
+        /// 1 is Monday, 7 is Sunday.
+        var days: [Int] = Array(1...7)
         var from = "22:00", to = "07:00", tz: String?
         var calls = false
     }
@@ -195,7 +199,7 @@ struct NotifyRules: Hashable, Sendable {
     init() {}
     init(_ j: JSON) {
         mute = j.opt("mute") { Mute(until: $0.so("until"), calls: $0["calls"].boolOrNil ?? true) }
-        quiet = j.opt("quiet") { q in Quiet(days: q["days"].arrayOrNil?.compactMap(\.int) ?? Array(0...6), from: q.so("from") ?? "22:00", to: q.so("to") ?? "07:00", tz: q.so("tz"), calls: q.b("calls")) }
+        quiet = j.opt("quiet") { q in Quiet(days: q["days"].arrayOrNil?.compactMap(\.int) ?? Array(1...7), from: q.so("from") ?? "22:00", to: q.so("to") ?? "07:00", tz: q.so("tz"), calls: q.b("calls")) }
     }
     static func json(_ m: Mute?) -> JSON { m.map { .object(["until": $0.until.map(JSON.string) ?? .null, "calls": .bool($0.calls)]) } ?? .null }
     static func json(_ q: Quiet?) -> JSON { q.map { .of(["days": $0.days, "from": $0.from, "to": $0.to, "tz": $0.tz ?? TimeZone.current.identifier, "calls": $0.calls]) } ?? .null }

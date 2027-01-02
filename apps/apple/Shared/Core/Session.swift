@@ -201,6 +201,9 @@ final class SessionStore: @unchecked Sendable {
         return ok
     }
 
+    /// For something else of Beetle's in the Keychain, while this isn't at it.
+    func alone<T>(_ work: () -> T) -> T { writing.sync { lock.withLock(work) } }
+
     func base() -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: Vault.account].merging(Vault.more) { _, new in new }
     }

@@ -32,14 +32,18 @@ struct SettingsHub: View {
         case .terminals?: TerminalsPage()
         case .device(let id)?: DevicePage(id: id).id(id)
         case .silicon(let h, let part)?: SiliconPage(handle: h, part: part).id(h)
+        case .org(let r)?: orgPage(r)
         case .models?, nil:
             switch spot.section {
+            case .org: orgPage(OrgRoute(.overview))
             case .home: HomePage()
             case .computer: ComputerPage()
             default: SettingsColumn { section }.id(spot.section)
             }
         }
     }
+
+    private func orgPage(_ r: OrgRoute) -> some View { SettingsColumn { OrgPageView(route: r) }.id(r) }
 
     @ViewBuilder private var section: some View {
         switch spot.section {
@@ -50,10 +54,11 @@ struct SettingsHub: View {
         case .silicons: SiliconSettings()
         case .widgets: WidgetSettings()
         case .account: AccountSettings()
+        case .privacy: OwnActivity()
         case .devices: DevicesPart()
         case .updates: UpdatesPart()
         case .help: HelpSettings()
-        case .home, .computer: EmptyView()
+        case .home, .computer, .org: EmptyView()
         }
     }
 }
@@ -113,8 +118,15 @@ private struct SettingsTop: View {
         HStack(spacing: 6) {
             crumb("Settings", on: false) { place.show(SettingsSpot(.general)) }
             step
-            crumb(place.at.section.label, on: place.at.inside == nil) { place.show(SettingsSpot(place.at.section)) }
-            if let more { step; crumb(more, on: true) {} }
+            if let r = place.at.org {
+                crumb(Beetle.repo.me?.org?.name ?? r.section.label, on: false) { place.show(SettingsSpot(OrgRoute(.overview))) }
+                step
+                crumb(r.section.label, on: r.at == nil) { place.show(SettingsSpot(OrgRoute(r.section))) }
+                if r.at != nil { step; crumb(r.title, on: true) {} }
+            } else {
+                crumb(place.at.section.label, on: place.at.inside == nil) { place.show(SettingsSpot(place.at.section)) }
+                if let more { step; crumb(more, on: true) {} }
+            }
             Spacer(minLength: 12)
             if place.at.inside == nil { RestoreDefaults(section: place.at.section) }
             IconBtn(Ph.x, "Close Settings", tint: Ui.secondary) { place.close() }
@@ -131,6 +143,7 @@ private struct SettingsTop: View {
     private var more: String? {
         switch place.at.inside {
         case nil, .models?: return nil
+        case .org?: return nil
         case .usage?: return "Usage"
         case .terminals?: return "Terminals"
         case .device(let id)?: return DeviceBook.shared.device(id)?.name ?? "Device"
@@ -225,10 +238,23 @@ private struct SettingsSide: View {
         ForEach(MacSection.Group.allCases, id: \.self) { g in
             let these = MacSection.allCases.filter { $0.group == g && $0.here }
             if !these.isEmpty {
-                if g != .first { Text(g.rawValue).type(Txt.tiny.size(11.5)).padding(.leading, 10).padding(.top, 14).padding(.bottom, 4).accessibilityAddTraits(.isHeader) }
-                ForEach(these) { s in row(s) }
+                if g != .first { Text(verbatim: g == .org ? Beetle.repo.me?.org?.name ?? g.rawValue : g.rawValue).type(Txt.tiny.size(11.5)).padding(.leading, 10).padding(.top, 14).padding(.bottom, 4).accessibilityAddTraits(.isHeader) }
+                if g == .org { ForEach(OrgSection.mine) { s in orgRow(s) } } else { ForEach(these) { s in row(s) } }
             }
         }
+    }
+
+    private func orgRow(_ s: OrgSection) -> some View {
+        let on = place.at.org?.section == s
+        return Button { place.show(SettingsSpot(OrgRoute(s))) } label: {
+            HStack(spacing: 9) {
+                PhIcon(s.icon, size: 17, tint: on ? Ui.ink : Ui.secondary)
+                Text(s.label).type(Txt.body.weight(on ? 550 : 450).color(on ? Ui.ink : Ui.secondary)).lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 10).frame(height: 32).background(on ? Ui.pressed : .clear, in: Squircle(8))
+        }
+        .buttonStyle(RowPress(radius: 8)).accessibilityAddTraits(on ? .isSelected : [])
     }
 
     private func row(_ s: MacSection) -> some View {
@@ -260,7 +286,7 @@ private struct SettingsSide: View {
         ForEach(Array(found.enumerated()), id: \.offset) { i, t in
             Button { open(i) } label: {
                 HStack(spacing: 9) {
-                    PhIcon(t.spot.section.icon, size: 17, tint: Ui.secondary)
+                    PhIcon(t.spot.org?.section.icon ?? t.spot.section.icon, size: 17, tint: Ui.secondary)
                     VStack(alignment: .leading, spacing: 0) {
                         Text(verbatim: t.title).type(Txt.label).lineLimit(2).multilineTextAlignment(.leading)
                         if t.place != t.title { Text(t.place).type(Txt.tiny) }

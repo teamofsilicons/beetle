@@ -101,7 +101,7 @@ struct ChatAbout: View {
             if page.canVideo { ActTile(icon: Ph.videoCamera, words: "Video") { page.call(video: true) } }
             if owner, let h = m.handle {
                 ActTile(icon: Ph.gearSix, words: "Settings") { Beetle.nav.go(.silicon(h, .general)) }
-                ActTile(icon: Ph.userPlus, words: "Share") { page.sheet = .share }
+                ActTile(icon: Ph.userPlus, words: "Share") { if !OrgShare.shared.from(m.handle) { page.sheet = .share } }
             }
         }
     }

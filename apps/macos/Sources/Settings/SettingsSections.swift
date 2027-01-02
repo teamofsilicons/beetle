@@ -76,6 +76,7 @@ struct NotificationSettings: View {
                     })
                 }
             }
+            LoudnessPart().setting("account")
             if let waits = Beetle.mac.phoneWaits {
                 SectionLabel("Your phone")
                 Card {

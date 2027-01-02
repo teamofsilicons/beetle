@@ -23,6 +23,7 @@ struct Root: View {
             .modifier(CallHost())
             .modifier(AskHost())
             .modifier(AccountHost())
+            .modifier(OrgShareHost())
             .overlay { ToastHost() }
     }
 }
@@ -117,11 +118,13 @@ struct Page: View {
         case .links(let key): ChatSharedScreen(key: key, from: .links).readable(760)
         case .pins(let key): ChatPinsScreen(key: key).readable()
         case .search(let key): ChatSearchScreen(key: key).readable()
-        case .logs(let handle): LogsScreen(handle: handle).readable(760)
+        case .logs(let handle): LogGate(handle: handle, back: { Beetle.nav.back() }) { LogsScreen(handle: handle).readable(760) }.background(Ui.canvas).navigationTitle("Logs").navigationBarTitleDisplayMode(.inline)
         case .siliconModels(let handle): SiliconModelsScreen(handle: handle).readable()
         case .siliconApps(let handle): SiliconAppsScreen(handle: handle).readable()
         case .siliconMinds(let handle): SiliconMindsScreen(handle: handle).readable(760)
         case .siliconDetails(let handle): SiliconDetailsScreen(handle: handle).readable(760)
+        case .siliconWho(let handle): SiliconWhoScreen(handle: handle).readable()
+        case .org(let r): OrgScreen(route: r).readable()
         case .shareTo: ShareToScreen().readable()
         }
     }

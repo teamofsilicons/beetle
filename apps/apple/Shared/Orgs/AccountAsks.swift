@@ -12,6 +12,8 @@ enum AccountAsk: Identifiable, Hashable {
     case ended(AccountHere)
     /// It ended while it was open, or while Beetle was closed.
     case over(Accounts.Over)
+    /// A silicon they were talking to isn’t theirs to use any more.
+    case taken(name: String, org: String)
     /// Somebody else came back than was wanted.
     case other(SignInFlow.Other)
 
@@ -62,6 +64,8 @@ struct AccountAskCard: View {
                 Btn("Cancel", look: .secondary) { done() }
                 Btn("Continue") { done(); SignInFlow.shared.start(add: true, want: want) }.keyboardShortcut(.defaultAction)
             }
+        case .taken(let name, let org):
+            card("\(name) isn’t available to you any more", "Somebody at \(org) changed who can use it. If you still need it, ask an owner or admin.") { Btn("OK") { done() }.keyboardShortcut(.defaultAction) }
         case .individual:
             card("Your individual account", "On the next page, choose the account that is only yours. It has no organization after its name.") {
                 Btn("Cancel", look: .secondary) { done() }

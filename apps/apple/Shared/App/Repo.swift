@@ -293,7 +293,7 @@ final class Repo {
                     ChatModel.resumeDrafts()
                 }
                 // Of another account on this device: nothing of it is this one's.
-                if let other = ev.so("for"), other != owner?.accountId { Accounts.shared.beside(ev, of: other); Accounts.shared.heard(ev); continue }
+                if let other = ev.so("for"), other != owner?.accountId { Accounts.shared.other(ev, of: other); continue }
                 await onFeed(ev)
             }
         }
@@ -323,6 +323,14 @@ final class Repo {
         case "invitations": if let list = ev["items"].arrayOrNil { invitations = list.map(Invitation.init) }
         case "message": line(ev, seen: ev.b("seen"))
         default: break
+        }
+    }
+
+    /// A silicon of their organization they were talking to left the list. When that is because who can use it was changed, it says so.
+    private func taken(_ key: String, _ name: String, _ org: String) async {
+        do { _ = try await Api.of(owner).get("/api/silicons/\(key.dropFirst(2).description.enc)") } catch {
+            guard (error as? ApiError)?.code == "no_right", owner == Accounts.shared.now else { return }
+            Accounts.shared.asking = .taken(name: name, org: org)
         }
     }
 
@@ -376,7 +384,11 @@ final class Repo {
             }
         case "rail.gone":
             railRevision += 1
-            if let k = ev.so("key") { items.removeAll { $0.key == k }; Beetle.notifier.clearChat(k, of: owner) }
+            if let k = ev.so("key") {
+                if !ev.b("hidden"), k.hasPrefix("s:"), let org = me?.org, let name = item(k)?.name, owner == Accounts.shared.now, Beetle.nav.shows(k) { Task { await taken(k, name, org.name) } }
+                items.removeAll { $0.key == k }
+                Beetle.notifier.clearChat(k, of: owner)
+            }
         case "rail.hidden":
             railRevision += 1
             hidden = ev.list("items", RailItem.init)

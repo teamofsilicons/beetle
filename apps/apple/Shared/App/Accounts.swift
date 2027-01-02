@@ -190,20 +190,20 @@ final class Accounts {
     // ---------- mute ----------
 
     /// Keeps the account in use quiet: until then, until it is turned on again (`until` nil), or no more. Shown at once.
-    func mute(_ on: Bool, until: Date? = nil, calls: Bool = true) {
-        guard let who = now, let was = current else { return }
+    func mute(_ on: Bool, until: Date? = nil) {
+        guard let who = now else { return }
         let iso = until.map { When.iso($0) }
-        change(who) { $0.muted = on; $0.mutedUntil = on ? iso : nil }
-        let api = Api.of(who)
         Task {
-            do {
-                try await api.put("/api/notify", .object(["mute": NotifyRules.json(on ? .init(until: iso, calls: calls) : nil)]))
-                if who == now { Toast.show(on ? "\(["Muted", AccountWords.until(iso)].compactMap { $0 }.joined(separator: " ")). Messages are only counted, and calls still ring." : "You hear from this account again.") }
-            } catch {
-                change(who) { $0.muted = was.muted; $0.mutedUntil = was.mutedUntil }
-                Toast.show(error.saying)
-            }
+            var calls = true
+            guard await Loudness.shared.set(who, { calls = $0.mute?.calls ?? true; $0.mute = on ? .init(until: iso, calls: calls) : nil }), who == now else { return }
+            Toast.show(on ? "\(["Muted", AccountWords.until(iso)].compactMap { $0 }.joined(separator: " ")). Messages are only counted\(calls ? ", and calls still ring" : "")." : "You hear from this account again.")
         }
+    }
+
+    /// How loud it is to be, as it was chosen here or on another device.
+    func told(_ who: Owner, _ r: NotifyRules) {
+        let m = r.mute.flatMap { $0.holds() ? $0 : nil }
+        change(who) { $0.muted = m != nil; $0.mutedUntil = m?.until }
     }
 
     // ---------- changing between them ----------
@@ -322,6 +322,17 @@ final class Accounts {
         if let next = rows.first(where: { $0.owner != now && $0.state == .ok }) { use(next.owner) } else { await signOutAll() }
     }
 
+    /// Out of its organization: that account is over, here and everywhere. Throws when Beetle says no, and then nothing is changed.
+    func leaveOrg(_ who: Owner, typed: String) async throws {
+        _ = try await Api.of(who).post("/api/org/leave", .of(["handle": typed]))
+        await Acting.on(who) { await AppHooks.goodbye(who) }
+        Drafts(of: who).clearAll()
+        forget(who)
+        look()
+        guard let left = current, !left.chosen else { return }
+        if let next = rows.first(where: { $0.owner != now && $0.state == .ok }) { use(next.owner) } else { await signOutAll() }
+    }
+
     func signOutAll() async { for s in store.all { await signOut(s.owner) } }
 
     /// Forgets everything of a sign-in on this device: it ended, or they signed out.
@@ -376,6 +387,23 @@ final class Accounts {
     }
     func heard(_ ev: JSON) { for e in ears.values { e.yield(ev) } }
 
+    /// What came for accounts that aren't known here yet waits until they have been read.
+    @ObservationIgnored private var early = EarlyEvents()
+    @ObservationIgnored private var catching: Task<Void, Never>?
+    private func knows(_ id: String) -> Bool { store.named(id) != nil }
+
+    /// Everything of the feed that is for another account than the one in use.
+    func other(_ ev: JSON, of id: String) {
+        guard early.holds(ev, of: id, known: knows) else { beside(ev, of: id); heard(ev); return }
+        guard catching == nil else { return }
+        catching = Task {
+            // Twice: a list that was on its way may be from before.
+            for _ in 0..<2 where early.unknown(knows) { await looked() }
+            catching = nil
+            for e in early.release(knows) { beside(e.ev, of: e.of); heard(e.ev) }
+        }
+    }
+
     /// An event for an account that isn't the one in use.
     func beside(_ ev: JSON, of id: String) {
         guard let who = store.named(id) else { return }
@@ -383,7 +411,7 @@ final class Accounts {
         case "rail.unread": change(who) { $0.chats = ev.i("chats"); $0.calls = ev.i("calls") }; Beetle.notifier.badge()
         case "attention": loud[id] = ev.so("how")
         case "account.gone": return ended(who, why: ev.s("why"), name: ev.so("name"))
-        case "notify": look()
+        case "notify": Loudness.shared.heard(who, ev); look()
         default: break
         }
         // Its own list goes on, where it was opened since Beetle started.
@@ -397,7 +425,8 @@ final class Accounts {
     /// An event about the accounts themselves, for the one in use.
     func own(_ ev: JSON, of who: Owner?) {
         switch ev.type {
-        case "accounts", "notify": look()
+        case "accounts": look()
+        case "notify": if let who { Loudness.shared.heard(who, ev) }; look()
         case "account.gone": if let who { ended(who, why: ev.s("why"), name: ev.so("name")) }
         default: break
         }

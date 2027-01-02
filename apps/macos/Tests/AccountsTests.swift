@@ -118,4 +118,91 @@ final class AccountsTests: XCTestCase {
         let member = Can(JSON.parse(#"{"member":true,"can":{"home":false,"ask":true,"make":false}}"#)!)
         XCTAssertFalse(member.home); XCTAssertTrue(member.ask)
     }
+
+    // ---------- events for an account that isn't known yet ----------
+
+    private func ev(_ type: String, _ n: Int = 0) -> JSON { .of(["type": type, "n": n]) }
+
+    func testACallForAnAccountNobodyKnowsYetWaitsAndKeepsItsPlace() {
+        var here: Set<String> = ["c:alex"], e = EarlyEvents()
+        let known = { (id: String) in here.contains(id) }
+        XCTAssertFalse(e.holds(ev("message"), of: "c:alex", known: known), "one that is known is handled at once")
+        XCTAssertTrue(e.holds(ev("call.ring", 1), of: "c:alex.acme", known: known))
+        // The account came meanwhile, and the earlier one still waits: the next one goes behind it.
+        here.insert("c:alex.acme")
+        XCTAssertTrue(e.holds(ev("call.gone", 2), of: "c:alex.acme", known: known))
+        XCTAssertFalse(e.holds(ev("message"), of: "c:alex", known: known), "another account’s don’t wait for it")
+        XCTAssertFalse(e.unknown(known))
+        XCTAssertEqual(e.release(known).map { $0.ev.i("n") }, [1, 2])
+        XCTAssertFalse(e.holds(ev("message", 3), of: "c:alex.acme", known: known), "and from then on nothing waits")
+    }
+
+    func testWhatIsForNobodyHereIsDroppedAndNotGivenToTheOneInUse() {
+        var e = EarlyEvents()
+        XCTAssertTrue(e.holds(ev("call.ring"), of: "c:gone", known: { _ in false }))
+        XCTAssertTrue(e.unknown { _ in false })
+        XCTAssertTrue(e.release { _ in false }.isEmpty)
+        XCTAssertTrue(e.waiting.isEmpty)
+    }
+
+    // ---------- which machine it is ----------
+
+    func testOneMachineSaysTheSameForAnAccountAndSomethingElseForAnother() throws {
+        let a = try XCTUnwrap(Machine.mark("u1", machine: "m"))
+        XCTAssertEqual(a, Machine.mark("u1", machine: "m"), "another install on the same machine")
+        XCTAssertNotEqual(a, Machine.mark("u2", machine: "m"))
+        XCTAssertNotEqual(a, Machine.mark("u1", machine: "n"))
+        // sha256("beetle-machine-1|u1|m|"), as the server and the other apps have it.
+        XCTAssertEqual(a, "89844576a6a3fd307a1f8f46a0c4bf4dbe66beb059c289a266563eef5eb0c5a9")
+        XCTAssertNil(Machine.mark("u1", machine: nil)); XCTAssertNil(Machine.mark(nil, machine: "m"))
+    }
+
+    func testABuildForTryingThingsNeverSaysWhichMachineItIs() {
+        XCTAssertFalse(Machine.tells(debug: true, url: Config.live), "it would sign the person out of their real Beetle")
+        XCTAssertFalse(Machine.tells(debug: false, url: "http://localhost:4770"))
+        XCTAssertTrue(Machine.tells(debug: false, url: Config.live))
+        XCTAssertFalse(Machine.tells(), "this very build")
+        XCTAssertNil(Machine.mark("u1"))
+    }
+
+    // (With a stand-in for the Keychain: a test has another signature than Beetle, and what it made there Beetle couldn't read.)
+    func testAMachineKeepsTheIdItHas() {
+        var kept: Data?, made = 0
+        let add = { (d: Data) in kept = d; made += 1; return true }
+        let find = { kept == nil ? (errSecItemNotFound, nil) : (errSecSuccess, kept) }
+        let first = Machine.id(find: find, add: add)
+        XCTAssertNotNil(first)
+        XCTAssertEqual(first, Machine.id(find: find, add: add), "installed or signed in to anew")
+        XCTAssertEqual(made, 1)
+        for closed in [errSecInteractionNotAllowed, errSecAuthFailed, errSecNotAvailable] {
+            XCTAssertNil(Machine.id(find: { (closed, nil) }, add: add), "it can’t be read now: left out")
+        }
+        XCTAssertEqual(made, 1, "and no second one is made")
+        XCTAssertNil(Machine.id(find: { (errSecItemNotFound, nil) }, add: { _ in false }))
+    }
+
+    // ---------- how loud an account is ----------
+
+    func testQuietHoursCountTheDaysFromMondayAsBeetleDoes() {
+        let r = NotifyRules(.of(["mute": JSON.null, "quiet": JSON.of(["days": [1, 7], "from": "23:30", "to": "06:00", "tz": "Europe/Vienna", "calls": true])]))
+        XCTAssertNil(r.mute); XCTAssertEqual(r.quiet?.days, [1, 7]); XCTAssertEqual(r.quiet?.calls, true)
+        XCTAssertEqual(NotifyRules.json(r.quiet)["days"].array.compactMap(\.int), [1, 7])
+        XCTAssertEqual(NotifyRules.Quiet().days, Array(1...7), "every day, unless they choose")
+        XCTAssertEqual(NotifyRules.Quiet().calls, false); XCTAssertEqual(NotifyRules.Mute().calls, true)
+    }
+
+    func testAMuteIsOverAtItsTime() {
+        XCTAssertTrue(NotifyRules.Mute(until: nil).holds())
+        XCTAssertTrue(NotifyRules.Mute(until: When.iso(Date().addingTimeInterval(60))).holds())
+        XCTAssertFalse(NotifyRules.Mute(until: When.iso(Date().addingTimeInterval(-60))).holds())
+    }
+
+    func testWhereANotificationOfAnOrganizationLeads() {
+        XCTAssertEqual(WebPlace("/#/org/invites"), .org(OrgRoute(.invites)))
+        XCTAssertEqual(WebPlace("/#/s/pebble.acme/settings/who"), .who("pebble.acme"))
+        XCTAssertEqual(WebPlace("/#/s/pebble.acme"), .chat("s:pebble.acme"))
+        XCTAssertEqual(WebPlace("/#/accounts/add"), .addAccount)
+        XCTAssertEqual(WebPlace("/#/"), .list)
+        XCTAssertNil(WebPlace("/#/org/nothing")); XCTAssertNil(WebPlace("https://example.com/"))
+    }
 }

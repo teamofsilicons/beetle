@@ -72,6 +72,7 @@ final class NotificationService: UNNotificationServiceExtension {
         switch b.type {
         case "message": made = await message(content, b)
         case "phone": made = await phone(content, b, id: id)
+        case "org": made = NotifyKit.org(content, b)
         case "call.offer": made = NotifyKit.call(content, CallOffer(b["offer"]))
         default: return content
         }

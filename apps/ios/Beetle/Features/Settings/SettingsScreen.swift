@@ -62,6 +62,22 @@ struct SettingsScreen: View {
                 }
             }
         }
+        organization
+    }
+
+    /// The organization's own, under its name.
+    @ViewBuilder private var organization: some View {
+        if let org = repo.me?.org {
+            let all = OrgSection.mine, now: OrgSection? = { if case .org(let r)? = nav.path.first { return r.section }; return nil }()
+            SectionLabel(org.name)
+            Card {
+                ForEach(all) { s in
+                    let here = beside && now == s
+                    ListRow(s.label, icon: s.icon, iconTint: here ? Ui.accent : Ui.secondary, chevron: !beside, divider: s != all.last, action: { Feel.tap(); nav.org(OrgRoute(s)) })
+                        .background(here ? Ui.accentSubtle : .clear).accessibilityAddTraits(here ? .isSelected : [])
+                }
+            }
+        }
     }
 
     private func on(_ p: SettingsPart) -> Bool { beside && (nav.path.first == .settings ? p == .general : nav.path.first?.part == p) }
@@ -98,8 +114,9 @@ struct SettingsScreen: View {
         } else {
             Card {
                 ForEach(hits) { f in
-                    ListRow(f.title, detail: f.title == f.part.label ? nil : f.part.label, icon: f.part.icon, chevron: true, divider: f != hits.last, action: {
+                    ListRow(f.title, detail: f.org != nil ? repo.me?.org?.name : f.title == f.part.label ? nil : f.part.label, icon: f.org?.icon ?? f.part.icon, chevron: true, divider: f != hits.last, action: {
                         Feel.tap()
+                        if let o = f.org { nav.org(OrgRoute(o)); return }
                         nav.settings(f.part)
                         if let s = f.screen { nav.go(s) }
                     })

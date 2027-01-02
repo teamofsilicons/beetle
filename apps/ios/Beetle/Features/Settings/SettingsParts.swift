@@ -4,7 +4,7 @@ import SwiftUI
 // with a page of its own, and every setting in them by the words somebody would look for it with.
 
 enum SettingsPart: String, CaseIterable, Identifiable, Hashable {
-    case general, notifications, calls, storage, home, silicons, widgets, computer, account, devices, updates, help
+    case general, notifications, calls, storage, home, silicons, widgets, computer, account, privacy, devices, updates, help
     var id: String { rawValue }
 
     var label: String {
@@ -18,6 +18,7 @@ enum SettingsPart: String, CaseIterable, Identifiable, Hashable {
         case .widgets: "Widgets"
         case .computer: "What silicons may do"
         case .account: "Account"
+        case .privacy: "Privacy"
         case .devices: "Devices"
         case .updates: "Updates and apps"
         case .help: "Help"
@@ -35,6 +36,7 @@ enum SettingsPart: String, CaseIterable, Identifiable, Hashable {
         case .widgets: Ph.squaresFour
         case .computer: Device.isPad ? Ph.deviceTablet : Ph.deviceMobile
         case .account: Ph.userCircle
+        case .privacy: Ph.lockSimple
         case .devices: Ph.devices
         case .updates: Ph.downloadSimple
         case .help: Ph.question
@@ -46,7 +48,7 @@ enum SettingsPart: String, CaseIterable, Identifiable, Hashable {
 
     /// How the list is grouped, each group under its heading.
     @MainActor static var groups: [(String?, [SettingsPart])] {
-        [(nil, [.general, .notifications, .calls, .storage]), ("Silicons", [.home, .silicons, .widgets]), ("This \(Device.kind)", [.computer]), ("Account", [.account, .devices, .updates, .help])]
+        [(nil, [.general, .notifications, .calls, .storage]), ("Silicons", [.home, .silicons, .widgets]), ("This \(Device.kind)", [.computer]), ("Account", [.account] + (Beetle.repo.me?.org != nil ? [.privacy] : []) + [.devices, .updates, .help])]
     }
 
     /// From a link: `beetle://settings/<id>`, and `?tab=` as it was before.
@@ -63,7 +65,7 @@ extension Screen {
         }
     }
     /// A page of Settings: beside the chats (an iPad) the sections take the chats' place.
-    var ofSettings: Bool { self == .settings || part != nil }
+    var ofSettings: Bool { if case .org = self { return true }; return self == .settings || part != nil }
 }
 
 /// One thing that can be set, as the search finds it.
@@ -74,7 +76,9 @@ struct SettingsFind: Identifiable, Hashable {
     var words = ""
     /// Its own page, where it has one.
     var screen: Screen?
-    var id: String { "\(part.rawValue) \(title)" }
+    /// A page of the organization, which is no part of these.
+    var org: OrgSection?
+    var id: String { "\(org?.rawValue ?? part.rawValue) \(title)" }
 
     /// Every word of what was typed is in its title, its section or its other words.
     func fits(_ q: [Substring]) -> Bool {
@@ -134,6 +138,7 @@ struct SettingsFind: Identifiable, Hashable {
             .init(title: "Beetle for other devices", part: .updates, words: "download mac windows android iphone ipad app get"),
             .init(title: "Everything Beetle can do", part: .help, words: "features how to guide new"),
         ]
+        if let name = repo.me?.org?.name { out += OrgSection.mine.map { .init(title: $0.label, part: .general, words: "\($0.words) \(name)", screen: .org(OrgRoute($0)), org: $0) } }
         return out
     }
 

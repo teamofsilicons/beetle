@@ -705,7 +705,7 @@ private struct ChatPage: View {
         case "briefcase": briefcase()
         case "voice": mic()
         case "settings", "info": info()
-        case "share": shown = .share
+        case "share": if !OrgShare.shared.from(m.handle) { shown = .share }
         default: break
         }
     }

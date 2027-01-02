@@ -33,6 +33,9 @@ enum Screen: Hashable {
     case siliconApps(String)
     case siliconDetails(String)
     case siliconMinds(String)
+    /// Who in an organization can use a silicon, and the organization's pages.
+    case siliconWho(String)
+    case org(OrgRoute)
     /// What another app shared, waiting for the chat it goes to.
     case shareTo
 }
@@ -46,14 +49,30 @@ final class Nav {
     var top: Screen? { path.last }
 
     func go(_ s: Screen) {
+        // Who came by a link to one silicon is asked how they use Beetle once they want one of their own.
+        if s == .newSilicon(resume: nil), Beetle.repo.me?.start == .later { Begin.shared.asked { [weak self] in self?.go(s) }; return }
         if path.last == s { return }
         // Opening a page that is already open somewhere below goes back to it.
         if let at = path.firstIndex(of: s) { path.removeSubrange((at + 1)...); return }
         path.append(s)
     }
 
+    /// Its chat is open.
+    func shows(_ key: String) -> Bool { path.contains(.chat(key)) }
+
     /// The carbon's Home.
     func home() { settings(.home) }
+
+    /// The organization's pages are in Settings, as its sections are.
+    func org(_ r: OrgRoute) {
+        let s = Screen.org(r)
+        if path.contains(s) { go(s); return }
+        if r.at == nil, path.isEmpty || path.first == .settings || path.first?.ofSettings == true { path = wide ? [s] : [.settings, s] } else { path.append(s) }
+    }
+    /// From one of them that is no more.
+    func orgBack(to r: OrgRoute) { back(); if top != .org(r) { go(.org(r)) } }
+    func who(_ handle: String) { go(.siliconWho(handle)) }
+    func privacy() { settings(.privacy) }
 
     /// A section of Settings, with Settings under it; beside its sections where they stay (an iPad).
     func settings(_ p: SettingsPart) { path = Nav.opening(p, on: path, wide: wide) }

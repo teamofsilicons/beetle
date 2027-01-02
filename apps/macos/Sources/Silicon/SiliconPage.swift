@@ -32,7 +32,7 @@ struct SiliconPage: View {
                 HStack { Text(verbatim: part.title).type(Txt.title); Spacer() }.padding(.horizontal, 28).frame(height: Bar.height).background(WindowDrag())
                 if let s = spec {
                     SiliconApplyBar(spec: s).padding(.horizontal, 20).padding(.bottom, 8)
-                    if part == .logs { LogsPart(handle: s.handle) } else {
+                    if part == .logs { LogGate(handle: s.handle, back: { Beetle.nav.swap(.silicon(s.handle, .general)) }) { LogsPart(handle: s.handle) }.id(s.handle) } else {
                         ScrollView {
                             VStack(alignment: .leading, spacing: 0) { content(s) }
                                 .frame(maxWidth: 660, alignment: .leading).padding(.horizontal, 28).padding(.top, 6).padding(.bottom, 40).frame(maxWidth: .infinity)
@@ -68,8 +68,8 @@ struct SiliconPage: View {
                 }
                 .padding(.horizontal, 8).padding(.bottom, 12)
             }
-            ForEach([SiliconPart.general, .models, .apps]) { row($0) }
-            if spec?.role != "guest" { item("Share", Ph.shareNetwork, on: false) { sharing = true } }
+            ForEach([SiliconPart.general] + (spec?.can.who == true && spec?.org != nil ? [.who] : []) + [.models, .apps]) { row($0) }
+            if spec?.role != "guest" { item("Share", Ph.shareNetwork, on: false) { if !OrgShare.shared.from(handle) { sharing = true } } }
             if added.known { row(.interface) }
             Button { withAnimation(.snappy(duration: 0.2)) { advanced.toggle() } } label: {
                 HStack(spacing: 6) { Text("Advanced").type(Txt.small); PhIcon(Ph.caretDown, size: 11, tint: Ui.textMuted).rotationEffect(.degrees(advanced ? 180 : 0)); Spacer() }.padding(.horizontal, 10).frame(height: 30)
@@ -90,6 +90,7 @@ struct SiliconPage: View {
     @ViewBuilder private func content(_ s: SiliconSpec) -> some View {
         switch part {
         case .general: GeneralPart(s: s)
+        case .who: if s.org != nil { WhoCanUse(spec: s) { _ = OrgShare.shared.from(s.handle, guests: true) } }
         case .models: SiliconModelsScreen(handle: s.handle)
         case .apps: SiliconAppsScreen(handle: s.handle)
         case .interface: InterfacePart(s: added, handle: s.handle, name: s.name)
@@ -102,8 +103,8 @@ struct SiliconPage: View {
 }
 
 extension SiliconPart {
-    var title: String { switch self { case .general: "General"; case .dna: "Prompts and DNA"; case .models: "Models"; case .apps: "Apps"; case .computer: "This Mac"; case .interface: "Its interface"; case .info: "Info"; case .logs: "Logs" } }
-    var icon: String { switch self { case .general: Ph.identificationCard; case .dna: Ph.dna; case .models: Ph.brain; case .apps: Ph.squaresFour; case .computer: Ph.desktop; case .interface: Ph.paintBrush; case .info: Ph.info; case .logs: Ph.terminalWindow } }
+    var title: String { switch self { case .general: "General"; case .who: "Who can use it"; case .dna: "Prompts and DNA"; case .models: "Models"; case .apps: "Apps"; case .computer: "This Mac"; case .interface: "Its interface"; case .info: "Info"; case .logs: "Logs" } }
+    var icon: String { switch self { case .general: Ph.identificationCard; case .who: Ph.users; case .dna: Ph.dna; case .models: Ph.brain; case .apps: Ph.squaresFour; case .computer: Ph.desktop; case .interface: Ph.paintBrush; case .info: Ph.info; case .logs: Ph.terminalWindow } }
 }
 
 // ---------- general ----------

@@ -50,6 +50,14 @@ enum Vault {
     static let more: [String: Any] = [kSecAttrSynchronizable as String: false]
     static func close(_ d: Data) -> Data? { locked(d, with: key(make: true)) }
     static func open(_ d: Data) -> Data? { opened(d, with: key(make: false)) }
+    /// Without macOS ever asking the person for their password: what this app may not read by itself counts as not readable.
+    /// (That holds for the whole app while it lasts, so nothing else of Beetle's is at the Keychain meanwhile.)
+    static func quietly<T>(_ work: () -> T) -> T {
+        SessionStore.shared.alone {
+            SecKeychainSetUserInteractionAllowed(false); defer { SecKeychainSetUserInteractionAllowed(true) }
+            return work()
+        }
+    }
 
     private static let keyFile = Config.support.appendingPathComponent("key")
     private static func key(make: Bool) -> Data? {

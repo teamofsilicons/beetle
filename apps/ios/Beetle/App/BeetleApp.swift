@@ -318,9 +318,27 @@ enum Links {
         Beetle.notifier.continued(a)
     }
 
+    /// A place by its address on the web, in the account in use.
+    static func go(to at: WebPlace) {
+        Windows.bring()
+        let nav = Beetle.nav
+        switch at {
+        case .chat(let key): nav.openChat(key)
+        case .who(let handle): nav.who(handle)
+        case .org(let r): if Beetle.repo.me?.org != nil { nav.org(r) }
+        case .settings(let p): if let part = p.first.flatMap(SettingsPart.named) { nav.settings(part) } else { nav.go(.settings) }
+        case .addAccount: Begin.shared.open(.add)
+        case .list: break
+        }
+    }
+
     private static func go(_ url: URL) {
         // What a link opens, or asks, is in the main window.
         defer { Windows.bring() }
+        if ["http", "https"].contains(url.scheme ?? "") {
+            if OpenLinks.sameOrigin(url, base: Beetle.api.base), let at = WebPlace(url.absoluteString) { go(to: at) }
+            return
+        }
         let nav = Beetle.nav
         let parts = url.pathComponents.filter { $0 != "/" }
         let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
@@ -332,6 +350,7 @@ enum Links {
             }
         case "usage", "home": nav.home()
         // `beetle://settings/<section>`, the same sections everywhere (`?tab=` from before). One this phone has not: Settings itself.
+        case "org": if Beetle.repo.me?.org != nil { nav.org(OrgRoute(path: parts)) }
         case "settings": if let p = SettingsPart.named(parts.first ?? q("tab")) { nav.settings(p) } else { nav.go(.settings) }
         case "phone": nav.go(.phoneTools)
         case "new": nav.go(.newChat)

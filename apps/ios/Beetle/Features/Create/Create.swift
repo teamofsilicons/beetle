@@ -27,7 +27,7 @@ struct NewSiliconScreen: View {
         Group {
             if new, m.asked || repo.me?.can.make == false && repo.me?.can.ask == true {
                 ScrollView {
-                    AskSiliconForm(list: { Beetle.nav.reset(); Beetle.nav.go(.settings) }, back: { Beetle.nav.reset() }).padding(.horizontal, 18).padding(.vertical, 16)
+                    AskSiliconForm(list: { Beetle.nav.reset(); Beetle.nav.org(OrgRoute(.silicons)) }, back: { Beetle.nav.reset() }).padding(.horizontal, 18).padding(.vertical, 16)
                 }
                 .scrollDismissesKeyboard(.interactively).background(Ui.background)
                 .navigationTitle(AskSilicon.now.asked == nil ? "Ask for a silicon" : "").navigationBarTitleDisplayMode(.inline)
