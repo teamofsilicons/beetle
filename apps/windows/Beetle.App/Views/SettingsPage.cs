@@ -6,6 +6,7 @@ namespace Beetle.App.Views;
 public sealed class SettingsPage : Page_
 {
     private readonly Border _apps = new();
+    private readonly UpdatesPart _updates = new();
     private J _access = J.Null;
 
     public SettingsPage() : base("Settings", 600)
@@ -50,7 +51,6 @@ public sealed class SettingsPage : Page_
     private void Draw()
     {
         var me = Here.Repo.Me?.Account;
-        var u = Here.Updates;
         Body.Child = Col(0,
             Card(ListRow(me?.Name ?? "", me?.Id, null, new Avatar(me?.Who ?? new Who("", ""), 40), Btn("Sign out", Kind.Second, null, SignOut).Id("sign-out"))),
             Section("Notifications"),
@@ -63,7 +63,7 @@ public sealed class SettingsPage : Page_
                 ListRow("What silicons may do here", null, "desktop", click: () => Here.Shell.Go("pc"))),
             Section("Your Silicon apps"), _apps,
             More("Advanced", Advanced),
-            Row(10, Small($"Beetle {Here.Version}").Grow(), u.Ready is not null ? Small("A newer one is ready, above.") : Btn("Look for updates", Kind.Quiet).Does(async () => { await u.Look(true); if (u.Ready is null) Say.Line(u.Problem ?? "This is the newest one."); })).Pad(4, 26, 0, 0));
+            _updates);
         Apps();
         Phone();
     }

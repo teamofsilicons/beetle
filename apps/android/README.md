@@ -60,7 +60,7 @@ The release APK (`app/build/outputs/apk/release/app-release.apk`) ships as Beetl
 `web/android/Beetle.apk`. The desktop's "Download App" shows a QR code (`web/get/qr.svg`) for Beetle's `/get` page, which sends an Android phone to this file and an iPhone or iPad to `BEETLE_IOS_URL`.
 For each release, increase `versionCode` and update `versionName` in `app/build.gradle.kts`.
 `stageRelease` copies the signed APK and its generated `version.json` (with the file's SHA-256) into `release/` and Beetle's `web/android/`.
-Publish the APK first, then `version.json`. The app reads that file on foregrounding (at most once an hour) and when Beetle says it has a new build. When the version code is higher, one banner over the chats offers it: its button fetches the APK with its progress, checks it (`update/Updater.kt`) and opens Android's own "Update this app?".
+Publish the APK first, then `version.json`. The app reads that file on foregrounding (at most once an hour) and when Beetle says it has a new build. When the version and its code are higher (`update/Newer.kt`), one banner over the chats offers it: its button fetches the APK with its progress, checks it (`update/Updater.kt`) and opens Android's own "Update this app?". Put away, it stays away for that version, and "Updates and apps" in Settings has it all the same.
 It only signs in to a Beetle that has the app's routes (`/auth/app`, `/api/auth/app/redeem`, `/api/phone/…`).
 
 ## Secrets

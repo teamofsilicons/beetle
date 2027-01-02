@@ -8,11 +8,14 @@ struct Root: View {
     private var flow = SignInFlow.shared
     @State private var loading = false
     @State private var failed: String?
+    @State private var welcome = Welcome.due
 
     var body: some View {
         ZStack {
             Ui.background
-            if repo.signIn == nil {
+            if repo.signIn == nil && welcome {
+                WelcomeScreen { welcome = false }
+            } else if repo.signIn == nil {
                 SignInScreen(busy: flow.busy, problem: flow.problem) { flow.start() }.transition(.opacity)
             } else if repo.me == nil {
                 ZStack {

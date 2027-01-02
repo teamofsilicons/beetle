@@ -63,7 +63,8 @@ Beetle has no OpenAPI file. What silicons call is described in [beetle-interface
 | `/api/calls…` | Calls, through Ring |
 | `/api/phone…`, `/api/computers…` | The person's devices, and what silicons may use there |
 | `/api/open…`, `/api/media` | Cards and files for the viewer |
-| `/api/get` | The newest version of each app |
+| `/api/get` | The newest version of each app, and what is new in it |
+| `/api/apps` | The same with the person's own devices: which version each has, and whether a newer one waits for it |
 | `/healthz`, `/health` | `ok` as plain text while Beetle runs, for anyone who asks |
 | `/readyz` | `ok` when Beetle can also keep what it is given, else 503 |
 | `/api/interface/v1/…` | For silicons only, with their own token |

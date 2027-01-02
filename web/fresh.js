@@ -33,7 +33,9 @@ function show() {
 }
 
 document.addEventListener('input', (e) => { if (e.target instanceof Element && e.target.matches('input:not([type=search]):not([type=checkbox]):not([type=radio]), textarea') && !e.target.closest('.side')) typed = e.target; }, true);
-async function refresh() {
+// For Settings: whether this page is behind, and the same step.
+export const behind = () => !!newest && newest !== mine;
+export async function refresh() {
   if (typed?.isConnected && typed.value) {
     typed.blur();                          // a field that saves itself when it is left does so now
     if (typed.closest('.modal, form, .create') && !await confirmBox({ title: 'Refresh now?', text: 'What you typed here isn’t saved yet.', action: 'Refresh' })) return;

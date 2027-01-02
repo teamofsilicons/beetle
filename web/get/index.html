@@ -26,17 +26,38 @@
     .get-list .ic { font-size: 20px; color: var(--text-secondary); }
     .get-list small { margin-left: auto; color: var(--text-muted); font-weight: 400; }
     .get-phone { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+    /* A computer: the picture over the words, and what to do with the file. */
+    .get-scene { display: none; position: relative; width: 100%; height: 240px; margin-bottom: 28px; overflow: hidden; border-radius: 20px; corner-shape: squircle; background: #0d1338; }
+    .get-scene canvas { display: block; width: 100%; height: 100%; opacity: 0; transition: opacity .5s; }
+    .get-scene canvas.on { opacity: 1; }
+    .wide .signin { justify-content: safe center; }
+    .wide .signin-card { width: min(560px, 100%); }
+    .wide .get-scene { display: block; }
+    .wide .logo-img { display: none; }
+    .wide #area, .wide .btn.again { width: auto; min-width: 260px; }
+    .wide .btn.again { min-width: 0; }
+    .get-steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; width: 100%; margin: 0 0 20px; padding: 0; list-style: none; counter-reset: step; text-align: left; }
+    .get-steps[hidden] { display: none; }
+    .get-steps li { counter-increment: step; display: flex; flex-direction: column; gap: 4px; padding: 14px; border: 1px solid var(--border); border-radius: var(--radius-overlay); transition: border-color .3s, background-color .3s; }
+    .get-steps li::before { content: counter(step); margin-bottom: 6px; color: var(--text-muted); font-size: 13px; font-weight: 500; }
+    .get-steps li.on { border-color: #159a52; background: #f0faf4; }
+    .get-steps li.on::before { color: #0c6b45; }
+    .get-steps b { font-weight: 500; line-height: 1.3; }
+    .get-steps small { color: var(--text-secondary); font-size: 13px; line-height: 1.4; }
+    @media (max-width: 560px) { .get-steps { grid-template-columns: 1fr; } .get-scene { height: 200px; } }
+    @media (prefers-reduced-motion: reduce) { .get-scene canvas, .get-steps li { transition: none; } }
   </style>
 </head>
 <body>
   <!-- The one address for Beetle's apps (the QR code in "Download App" opens it): it looks at the device
-       it is opened on and gives it its own app first. A phone starts at once; a computer has a button,
-       and the code to scan with a phone. The rest is below. What there is comes from the host (/api/get). -->
+       it is opened on and gives it its own app first. A phone starts at once; a computer has a button (with
+       #start it starts at once too), then shows what to do with the file, and the code to scan with a phone. The rest is below. What there is comes from the host (/api/get). -->
   <div class="signin">
     <div class="signin-card" id="card">
+      <div class="get-scene" aria-hidden="true"><canvas id="scene"></canvas></div>
       <img class="logo-img big" src="/beetle-192.webp" srcset="/beetle-192.webp 192w, /beetle-384.webp 384w" sizes="96px" alt="">
-      <h1>Beetle</h1>
-      <p class="signin-lead" id="lead">Finding the app for this device…</p>
+      <h1 id="title">Beetle</h1>
+      <p class="signin-lead" id="lead" aria-live="polite">Finding the app for this device…</p>
       <div class="stack" id="area"></div>
       <p class="get-note" id="note" hidden></p>
       <section class="get-more" id="more" hidden></section>

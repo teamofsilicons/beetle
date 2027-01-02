@@ -157,11 +157,6 @@ private struct AccountSettings: View {
         } else {
             Text("Not signed in").type(Txt.small).padding(.top, 24)
         }
-        SectionLabel("Beetle for Mac")
-        Card {
-            ListRow("Version \(Config.version)", detail: Config.baseURL == Config.live ? nil : Config.baseURL, divider: false) { } trailing: {
-                Btn("Check for updates", look: .secondary) { Beetle.updates.check(told: true) }
-            }
-        }
+        UpdatesPart()
     }
 }

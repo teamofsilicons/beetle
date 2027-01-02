@@ -115,7 +115,7 @@ public sealed class App(Places places, string[] args) : Application
         var facts = new PcFacts();
         var pc = Here.Pc = new PcLink(hub, facts, new WindowsPc(), folders, () => Elevation.On, Here.Version, Here.Code);
         Here.Calls = new Calls(hub, new CallAudio(), new Eyes(), new Screens()) { Device = facts.Name };
-        Here.Updates = new Updates(hub, Here.Code, Environment.OSVersion.Version);
+        Here.Updates = new Updates(hub, Here.Code, Environment.OSVersion.Version, Here.Version);
         hub.Repo.Restore();
         Toasts.Start();
         Look.Reached("notifications");

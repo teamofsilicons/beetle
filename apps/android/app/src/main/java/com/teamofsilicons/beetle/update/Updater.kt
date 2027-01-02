@@ -23,11 +23,15 @@ import java.security.MessageDigest
 /** A newer Beetle for this phone: what `/android/version.json` says of it. */
 data class Release(val name: String, val code: Long, val path: String = "/android/Beetle.apk", val sha256: String? = null)
 
-/** The newer build Beetle offers, or null: this one is as new. Only a file of this Beetle's own is ever fetched. */
-internal fun releaseOf(said: JsonObject, installed: Int): Release? {
+/**
+ * The newer build Beetle offers, or null: this one is as new ([AppVersion]). Android itself refuses a lower build, whatever its
+ * version says, so that is never offered either. Only a file of this Beetle's own is ever fetched.
+ */
+internal fun releaseOf(said: JsonObject, installed: Int, version: String? = null): Release? {
     val code = said.long("versionCode") ?: 0
     if (code <= installed) return null
     val name = said.str("versionName")?.takeIf { it.isNotBlank() && it.length <= 32 } ?: return null
+    if (!AppVersion(version, installed.toLong()).olderThan(AppVersion(name, code))) return null
     val path = said.str("url")?.takeIf { Regex("^/android/[\\w.-]+\\.apk(\\?[\\w=.&-]*)?$").matches(it) } ?: "/android/Beetle.apk"
     return Release(name, code, path, said.str("sha256")?.lowercase()?.takeIf { Regex("^[0-9a-f]{64}$").matches(it) })
 }
@@ -47,6 +51,13 @@ object Updater {
 
     var now by mutableStateOf<Now>(Now.Idle)
         private set
+
+    /** What the button says. */
+    fun word(now: Now): String = when (now) {
+        is Now.Getting -> now.part?.let { "${(it * 100).toInt()}%" } ?: "Getting it"
+        is Now.Failed -> "Try again"
+        Now.Idle -> "Update"
+    }
     private var job: Job? = null
 
     private fun folder(context: Context) = File(context.cacheDir, "updates")

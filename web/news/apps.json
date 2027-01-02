@@ -1,0 +1,29 @@
+{
+  "macos": {
+    "1.3.0": [
+      "One app with the iPhone: the same chats, calls and pages, with what was fixed on one fixed on both.",
+      "“Ask each time” asks you on this Mac again.",
+      "A silicon reaches files with commands you allow. There is no second permission for files any more.",
+      "Changes to a silicon’s prompts are saved."
+    ]
+  },
+  "windows": {
+    "1.2.0": [
+      "For every part of this PC, choose Always allow, Ask each time or Deny, silicon by silicon.",
+      "A silicon that wants something new asks you first, and says why."
+    ]
+  },
+  "ios": {
+    "1.0.1": [
+      "For every part of your iPhone or iPad, choose Always allow, Ask each time or Deny, silicon by silicon.",
+      "One app with the Mac: the same chats, calls and pages.",
+      "Changes to a silicon’s prompts are saved."
+    ]
+  },
+  "android": {
+    "1.14.0": [
+      "For every part of your phone, choose Always allow, Ask each time or Deny, silicon by silicon.",
+      "A silicon that wants something new asks you first, and says why."
+    ]
+  }
+}

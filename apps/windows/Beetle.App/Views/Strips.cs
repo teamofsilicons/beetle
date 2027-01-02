@@ -83,13 +83,14 @@ public static class UpdateStrip
         var u = Here.Updates;
         var r = u.Ready!;
         FrameworkElement end = u.Part is { } part ? Row(10, new Meter_(part).Wide(160).At(v: VerticalAlignment.Center), Small($"{part * 100:0}%"))
-            : Row(6, Btn("Later", Kind.Quiet, null, u.Later), Btn("Update", Kind.Accent).Does(Now).Id("update"));
+            : Row(6, Btn("Update", Kind.Accent).Does(Now).Id("update"), IconBtn("x", "Put away. It stays in Settings", u.Later, 30, Skin.Second).Id("update-away"));
         return new Border { Background = Skin.AccentSoft, BorderBrush = Skin.B(0xDCE4FC), BorderThickness = new(0, 0, 0, 1), Padding = new(16, 6, 8, 6), Child = Row(10, Icon("arrow-circle-up", 19, Skin.AccentStrong), Text(u.Problem ?? $"Beetle {r.Name} is here.", 14, u.Problem is null ? Skin.Ink : Skin.Bad).Grow(), end) };
     }
 
-    private static async Task Now()
+    /// <summary>From here and from Settings (UpdatesPart.cs).</summary>
+    public static async Task Now()
     {
-        var r = Here.Updates.Ready!;
+        if (Here.Updates.Newest is not { } r) return;
         // Without a checksum from Beetle nothing is run from here: the browser fetches it, and the person decides.
         if (r.Sha256 is null) { Web.Open(r.Url); return; }
         if (await Talk.OpenWindow.Keeps() || await Here.Updates.Fetch() is not { } file) return;

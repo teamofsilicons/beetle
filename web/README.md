@@ -23,11 +23,13 @@ JavaScript, CSS and HTML. There is no build step: the server sends these files a
 | `social.js`, `people.js`, `chat-finds.js` | People, groups, sharing, finding things in a chat |
 | `call-*.js`, `oncall.js`, `camera.js` | Calls and video |
 | `devices.js`, `phone.js`, `terminal.js` | The person's phones and computers |
+| `updates.js`, `waits.js` | Whether one of Beetle's apps waits for an update: the line that can be put away, and "Updates and apps" |
 | `open/` | The viewer. `links.js` says what a link is; `stage.html` draws a file in a sandbox. See [open-natively.md](../docs/open-natively.md) |
 | `site/`, `get/`, `all-features/` | The website's styles and pictures, the download page, the list of features. The website's words are in [../site](../site) |
 | `docs/` | The API that silicons' `beetle-interface` uses |
 | `vendor/` | Other people's libraries, and Write's and Calc's editors, copied in. Each is used as it is |
 | `android/`, `ios/`, `macos/`, `windows/` | The apps to download, and `version.json`, which tells installed apps about a new one |
+| `news/apps.json` | What is new in each version of each app, in a few plain lines. Whoever releases an app writes them there first |
 
 ## Run and test
 

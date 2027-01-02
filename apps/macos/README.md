@@ -40,7 +40,7 @@ other people need Silicon Ring; `tools/dev/fakering.mjs` in the repository stand
 | --- | --- |
 | [`../apple/Shared`](../apple) | What the iPhone and iPad app has too: the sign-in, the API, the models, drafts, the look, chats and their messages, calls, a silicon's pages |
 | `Sources/Core` | What the Mac does its own way of that, and what only it has: who is at the Mac, how a call's pictures are laid out |
-| `Sources/Look` | The Mac's sizes of words, pictures that move |
+| `Sources/Look` | The Mac's sizes of words, pictures that move, and the press Beetle's own are printed on |
 | `Sources/Menu` | Beetle's own menu, with a row of reactions, icons and groups: a right click (`.beetleMenu { }`), a button (`BeetleMenuButton`), or `BeetleMenu(…).open(…)` |
 | `Sources/App` | Windows, the menu bar's menus, navigation, notifications, updates, Shortcuts, Services |
 | `Sources/Chats`, `Chat`, `Open`, `Calls` | The list, a chat's page and its message box, the windows for files and links, the call's windows |
@@ -86,6 +86,26 @@ logs, the records of what silicons ran and the copy of the chats are in `~/Libra
 ## A new version
 
 `tools/release VERSION BUILD` builds, signs and checks the app with Apple, and puts it in `web/macos`. Its first lines say what it needs.
+What is new in it goes in [`web/news/apps.json`](../../web/news/apps.json) first: Settings shows those lines on every device.
+
+Whether one is newer is decided by `../apple/Shared/Core/Newer.swift`, as Beetle's server and the other apps do. A different version is not
+a newer one. The line at the top of the list can be put away, for that version; "Updates and apps" in Settings (`Settings/UpdatesPart.swift`) has it all the same.
+
+## The way in
+
+- **The disk image** is made by `tools/disk/make APP OUT.dmg`, which the release calls and which signs nothing: try it with any Beetle.app. The picture, the
+  disk's icon and the places of the two icons are in `tools/disk`. They are drawn there with Beetle's press (`Sources/Look/Press.swift`), so there is no picture to keep.
+  Finder writes the names under the icons black or white, as the Mac is light or dark: the ground under them has to carry both.
+- **Opened from the disk or from Downloads**, Beetle asks once for each version whether it shall move into Applications (`App/MovingIn.swift`; what it says is decided
+  in `Core/Place.swift`). It closes an older one that is open there, takes its place, opens, and puts the disk away.
+- **The very first time**, the beetle brings the sun and it ends at signing in (`App/Welcome.swift`, painted in `Look/Scenes.swift`). Never again after that.
+
+With reduced motion each of these is one still picture. To try the last two in a Debug build, away from the Beetle you use:
+
+```sh
+open -n Beetle.app --args -beetle_url http://localhost:4790 -beetle_welcome 1
+open -n /Volumes/Beetle/Beetle.app --args -beetle_url http://localhost:4790 -beetle_move 1 -beetle_applications ~/somewhere
+```
 
 ## Notifications: one place makes the sound
 

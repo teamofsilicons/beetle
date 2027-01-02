@@ -53,7 +53,6 @@ import androidx.core.app.NotificationManagerCompat
 import coil3.compose.AsyncImage
 import com.teamofsilicons.beetle.Beetle
 import com.teamofsilicons.beetle.phone.hasWhat
-import com.teamofsilicons.beetle.BuildConfig
 import com.teamofsilicons.beetle.call.Calls
 import com.teamofsilicons.beetle.call.Rings
 import com.teamofsilicons.beetle.data.ChatInfo
@@ -271,10 +270,7 @@ fun SettingsScreen(nav: Nav) {
                 ListRow("Devices", detail = "What silicons may use on your phones and computers", icon = Ph.Devices, chevron = true, divider = false) { nav.go(Screen.Devices) }
             }
             EverywhereSection()
-            SectionLabel("About")
-            Card {
-                ListRow("Beetle for Android", detail = "Version ${BuildConfig.VERSION_NAME} · ${Beetle.api.base.removePrefix("https://")}", icon = Ph.BugBeetle, divider = false)
-            }
+            UpdatesPart()
             Spacer(Modifier.height(22.dp))
             Card {
                 ListRow(if (signingOut) "Signing out…" else "Sign out", icon = Ph.SignOut, danger = true, divider = false) {
