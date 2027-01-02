@@ -97,13 +97,16 @@ can press it by what they see. The line afterwards takes the card’s place for 
 | Yes | Yes, that’s OK | Keep it on |
 | Screen reader: no | No thanks, don’t share how I use this site | Turn it off, don’t share how I use this site |
 | Screen reader: yes | Yes, that’s OK, share how I use this site | Keep it on, share how I use this site |
-| Afterwards, no | OK, it stays off. You can change that at the foot of any page. | It’s off. We’re deleting what we had. |
-| Afterwards, yes | Thank you. You can turn it off at the foot of any page. | the same |
+| Afterwards, no | OK, it stays off. | It’s off. We’re deleting what we had. |
+| Afterwards, yes | Thank you. You can change your mind at the foot of any page. | Thank you. You can turn it off at the foot of any page. |
 
 - **Foot of every page:** Privacy choices. It opens the card again as it stands now: the one that tells while it is on,
   otherwise the one that asks. Whoever turns it off there reads "It’s off. We’re deleting what we had."
 - **A copy, when there is nothing:** We have nothing from this browser.
-- **A browser that asks not to be tracked** gets no card. Privacy choices then leads to `/privacy#counting`.
+- **How it stands,** above the buttons in Privacy choices: It’s on in this browser. · It’s off in this browser.
+- **A browser that asks not to be tracked** gets no card. Privacy choices then says: "We look at which pages people read, to
+  improve this site. Your browser asks sites not to, so it’s off here." / Close. Without the first sentence nobody knows
+  what "it" is.
 - The site doesn’t say "We won’t ask again": that answer is kept in this browser only, and only for a year.
 
 ### Settings → Privacy
@@ -111,6 +114,7 @@ can press it by what they see. The line afterwards takes the card’s place for 
 | Place | Now | New |
 | --- | --- | --- |
 | The switch | Count how I use Beetle / Screens, features, speed and errors, so we can make it better. Never what you write, your names or your files. / What is counted | **Share how I use Beetle** / Which parts, on what device, and what breaks, so we know what to fix. Never what’s in your chats, calls or files. / What we see |
+| The same, in an organization | – | … Never what’s in your chats, calls or files, and your organization doesn’t see it. / What we see |
 | Turned on, said once | – | Thank you. |
 | Turned off, said once | Beetle no longer counts how you use it. What was there is being deleted. | It’s off. We’re deleting what we had. |
 | Turned off by an organization | Your organization turned this off for everyone in it. | Your organization turned this off for everyone. |
@@ -123,19 +127,42 @@ can press it by what they see. The line afterwards takes the card’s place for 
 | Deleting, afterwards | It is being deleted. That can take a few days. | We’re deleting it. That can take a few days. |
 | Screen reader: the switch | its title | Share how I use Beetle, on / off |
 
+### An organization’s settings, for its owners
+
+**Wonder:** *Am I giving my people away? Do I get to see what they do?* The switch doesn’t share anything in their name: on
+means that each of them decides. So its title says "let", and the text says who sees it.
+
+| Place | Now | New |
+| --- | --- | --- |
+| The switch | Share how people here use Beetle / Which parts, on what device, and what breaks, so we know what to fix. Never what’s in chats, calls or files. Everyone can turn it off for themself. | **Let people here share how they use Beetle** / Which parts, on what device, and what breaks, so we know what to fix. Never what’s in chats, calls or files. Only Beetle’s team sees it, and everyone can turn it off for themself. / What we see |
+| Turned on, said once | Thank you. Everyone decides for themself again. | Thank you. It’s up to each person again. |
+| Turned off, said once | It’s off for everyone here. We’re deleting what we had. | the same |
+| Screen reader: the switch | – | Let people here share how they use Beetle, on / off |
+
+No question before "off": nobody in the organization loses anything by it, and a no is as easy here as anywhere.
+
 ### The top of `/privacy#counting`
 
-The link in the cards leads here, so its first half has to be as light as the card, and complete.
+The link in the cards leads here, so its first half has to be as light as the card. It names every kind of thing, and the
+table further down has each of them in full. Each line begins with what it is about, so that somebody can look for the one
+they wonder about.
 
 > **What we see when you use Beetle**
 >
-> We see how Beetle gets used, so we can fix what breaks and build what helps. Here is all of it:
+> We see how Beetle gets used, so we can fix what breaks and build what helps. Here it is in short, and the table below has
+> every detail:
 >
-> - Which screens and features you use, on which days, how fast they are, and what breaks.
-> - How your silicons’ answers and your calls went, as numbers: how long, which AI model, whether it worked.
-> - What kind of device you have, its system, language and time zone, and the country you’re in. We look the country up from
->   your internet address and don’t keep the address.
-> - How you first found us.
+> - **What you use:** which screens, features and settings, on which days and for how long, how fast they are, and what
+>   breaks.
+> - **How you got started:** whether connecting an AI account and starting a silicon worked, and where you got stuck.
+> - **Silicons’ answers and your calls, as numbers:** how long they took, which AI model, whether it worked.
+> - **Notifications:** whether they’re on, and that one was shown or opened. Never what it said.
+> - **Invitations:** that you made one or took one up. Never who it was for or from.
+> - **Your device:** what kind it is, its system, language and time zone, and the country you’re in. We look the country up
+>   from your internet address and don’t keep the address.
+> - **How you first found us.**
+> - **If your account belongs to an organization:** which one, your role in it, and that you changed something there, such as
+>   a team. Nobody at your organization sees any of this.
 >
 > **What isn’t part of it:** what you and your silicons write, say and send. Not your messages, not your calls, not your
 > files, and no names from them.
@@ -146,10 +173,14 @@ The link in the cards leads here, so its first half has to be as light as the ca
 > You can turn it off, get a copy or delete it in Settings → Privacy. If you turn it off, we delete what we had.
 >
 > **On our site** we see which pages you read, how you found us and on what device. Two cookies of ours remember this browser
-> and your answer for a year. If you sign in to Beetle later, your visits are joined to your account. Does your browser ask
-> sites not to track you? Then none of this happens on our site.
+> and your answer for a year. If you sign in to Beetle later, your visits are joined to your account, unless you said no.
+> Does your browser ask sites not to track you? Then none of this happens on our site.
 
-Adverts and selling belong here, where somebody is looking for exactly that, and not on a card.
+- **Below the table,** where the page says that PostHog gets a number and not a name: "PostHog gets a number for your account
+  and one for your organization, and no names. Our own server can put names to them, when we want to help you or ask how
+  it’s going."
+- Adverts and selling belong here, where somebody is looking for exactly that, and not on a card.
+- Whatever is counted one day and isn’t in this list goes into the list first.
 
 ### What I’d change in the flow
 
@@ -248,8 +279,8 @@ name and photo.
 | Invited, without an account so far; under the field | It goes into your work account. Nobody at {organization} can see it. |
 | Invited, with an account; the date is taken over and nobody is asked | Your date of birth goes along into your work account. Nobody at {organization} can see it. |
 
-"Write to [support]" only appears once there is an address to write to. The address should be there
-before anybody can be turned away: without it, whoever slipped on the year has no way back.
+"Write to [support]" only appears once there is an address to write to. The address should be there before
+anybody can be turned away: without it, whoever slipped on the year has no way back.
 
 ### The birthday, in Settings
 
@@ -261,23 +292,21 @@ before anybody can be turned away: without it, whoever slipped on the year has n
 | In an organization | **Celebrate my birthday** / On 4 March Beetle looks a little festive for you. We don’t show it to anybody else, and {organization}’s silicons aren’t told. |
 | The day is wrong, under the switch | Is the day wrong? Change it in your [Silicon Account], and it changes here too. |
 | Born on 29 February | … On 29 February, and on the 28th in other years, Beetle looks … |
-| Turned off, said once | OK, 4 March will be a day like any other. |
+| Turned off, said once | OK, no celebration. We’ve deleted the day. |
 | Turned on, said once | OK, we’ll celebrate on 4 March. |
 | Beetle doesn’t know the day | **Celebrate my birthday** / Tell us the day and the month, if you like. We don’t need the year. / Add it |
 | Screen reader: the switch | Celebrate my birthday, on / off |
 | Your data, and in the copy | **Your birthday: 4 March** / From the birth date you gave, Beetle kept the day and the month. |
 | In the copy, beside the age (`server/my-data.js`) | That you are 18 or over, when you told us, and how. From your birth date we kept the day and the month, and not the year. |
-| On `/privacy` | **Your birthday.** The day and the month, not the year, so that Beetle can celebrate with you. On that day your own silicons are told, and with them the AI company they think with. We don’t show it to anybody else, and it isn’t part of what we see of how you use Beetle. It goes when you delete your account. You can turn the celebration off in Settings. |
+| On `/privacy` | **Your birthday.** The day and the month, not the year, so that Beetle can celebrate with you. On that day your own silicons are told, and with them the AI company they think with. We don’t show it to anybody else, and it isn’t part of what we see of how you use Beetle. You can turn the celebration off in Settings, and then we delete the day. It also goes when you delete your account. |
 
-### What I’d change about the birthday
+**What the words count on:**
 
-- **Off should also delete the day.** When nobody celebrates, nothing needs it. Then the line is "OK, no celebration.
-  We’ve deleted the day." The server can do it, and the next sign-in doesn’t bring the day back. As long as the switch
-  doesn’t, leave the deletion out: it stops the celebration, and the day stays in Your data.
-- **A wrong day is corrected in one place.** What is changed in the Silicon Account changes here too, so a second field in
-  Beetle would be overwritten at the next sign-in. The line under the switch leads there.
-- **What a silicon is told that day** should end with: "It’s for them alone. Don’t mention it to anybody else." A silicon
-  that other people talk to could otherwise tell them, and "we don’t show it to anybody else" would be hollow.
+- Off deletes the day. Only the "off" stays, so that the next sign-in doesn’t bring the day back.
+- A wrong day is corrected in the Silicon Account, and only there. A second field in Beetle would be overwritten at the next
+  sign-in.
+- What a silicon is told that day ends with: "It’s for them alone. Don’t mention it to anybody else." A silicon that other
+  people talk to could otherwise tell them, and "we don’t show it to anybody else" would be hollow.
 
 ### Turned away
 
