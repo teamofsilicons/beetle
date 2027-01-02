@@ -15,7 +15,9 @@ The interpreter itself is not changed. Its own hooks are wrapped:
 With --stdio (how Beetle runs it), Beetle talks to it over its own stdin and stdout only:
   stdin, first line     {"token": STK, "token_env": "SI_<NAME>_TOKEN"}: the silicon's key, never in its
                         arguments or Beetle's environment
-  stdin, then           {"ting": {...}}: a ting for the runtime, as Ting's webhook would post it
+                        {..., "door": {...}}: an organization's silicon: whose messages and calls reach it (door.py)
+  stdin, then           {"door": {...}}: the same again, as it changes
+                        {"ting": {...}}: a ting for the runtime, as Ting's webhook would post it
                         {"ting": {..., "once": [keys]}}: news Beetle keeps until it is in its conversation
                         (follow_news); how it went comes back as {"kind": "news", "keys": ..., "state": ...}
                         {"stop": true}, or stdin closing: stop, as Ctrl-C does
@@ -26,7 +28,7 @@ So Beetle never needs the runtime's local port, which only the silicon's own Hom
 
 Usage: beetle_runner.py FILE [--interpreter ZIP] [--events-fd N | --stdio] [--fake] [--port N]
 """
-import argparse, contextlib, datetime, hashlib, json, os, re, select, signal, sys, threading, time
+import argparse, contextlib, datetime, hashlib, importlib.util, json, os, re, select, signal, sys, threading, time
 
 
 LINE_MAX = 16000                                   # a log line longer than this is cut
@@ -375,6 +377,14 @@ class Lines:
         return 2
 
 
+def beside(name):
+    """A file beside this one. Python is started without the script's folder on its path (-I)."""
+    spec = importlib.util.spec_from_file_location(f"beetle_{name}", os.path.join(os.path.dirname(os.path.abspath(__file__)), f"{name}.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("file")
@@ -492,6 +502,9 @@ def main():
     if not a.fake:
         install_model_options(omni, first, session_key, lambda: holder["rt"])
 
+    # ---- who may come in ----
+    door = beside("door").install(runtime, apps, lambda: holder["rt"], first["door"]) if first.get("door") else None
+
     # ---- the port tings arrive on ----
     plain_serve = cli.serve
 
@@ -520,6 +533,10 @@ def main():
                 break
             if isinstance(msg.get("categoryOptions"), dict):
                 first["categoryOptions"] = msg["categoryOptions"]     # each conversation takes it at its next turn
+                continue
+            if "door" in msg:
+                if door:
+                    door.set(msg["door"])
                 continue
             ting = msg.get("ting")
             if isinstance(ting, dict) and "tings" in ting:

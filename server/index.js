@@ -27,6 +27,7 @@ import * as activity from './org-activity.js';
 import './org-news.js';                     // what open pages hear of an organization
 import './org-pushes.js';                   // and what the phones of its people are told
 import * as taken from './org-taken.js';     // what ends when a silicon isn't for somebody any more
+import './door.js';                         // whom an organization's silicon listens to outside Beetle
 import './renames.js';                      // and what follows when somebody is given another handle
 import './org-listen.js';                   // what changes at Silicon Organizations, while somebody has Beetle open
 import { mindOptions } from './model-options.js';

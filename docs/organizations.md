@@ -497,7 +497,11 @@ A test reads the sources and fails when `spec.owner ===`, `.owner !==` or `.gues
 
 ### The door
 
-`runner/door.py` sits in front of the silicon's messages in `beetle_runner.py`. Beetle writes what it goes by into the silicon's record and hands it to the runner at the start and at each change: `{open, people:[uuid and id], guests:[id], org}`, where `people` is "everyone" or a list. A private message from somebody else isn't given to the silicon. For calls, Beetle and the runner decline them.
+`runner/door.py` sits in front of what the apps bring a silicon, in `beetle_runner.py`. Beetle (`server/door.js`) hands the runner what it goes by at the start and at each change: `{org, open, people:[uuid and id], guests:[id], says}`, where `people` is "everyone" or a list. A private message from somebody else isn't given to the silicon: it is answered with `says`, once a day. A call is declined with the same words. Their reactions and voicemails stay out too.
+
+- A group only ever holds a silicon that said yes to it, or that somebody who manages it brought in. So everyone in it is heard. Anyone can begin a conversation of several with a silicon, so there it hears who may, and the others once it wrote there itself.
+- Whom it wrote to, whom it answered and who was let out is remembered in the silicon's own folder (`beetle-door.json`), by id, without a word of what was said. Somebody let out isn't let in again by the reply that was under way.
+- A runner that can't judge something leaves it out, and says so in the silicon's log.
 
 ## 7. Data
 
