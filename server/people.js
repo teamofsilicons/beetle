@@ -105,6 +105,8 @@ export function choose(account, as) {
   all()[account.uuid || account.id] = { ...had, id: account.id, chose: as, at: had?.at || now() };
   save();
 }
+// For trying the first time out beside the stand-ins (dev-orgs.js).
+export function startOver(account, chose = null) { if (config.standin) { all()[account.uuid] = { ...of(account), id: account.id, chose, at: now() }; save(); } }
 export const choseOf = (account) => of(account)?.chose || null;
 // Once, as Beetle starts: everybody who is here already is written down.
 export const begin = () => { all(); };

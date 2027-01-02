@@ -48,6 +48,7 @@ import * as rail from './rail.js';
 import * as whose from './interface-whose.js';
 import * as ringing from './ringing.js';
 import * as links from './group-links.js';
+import * as activity from './org-activity.js';
 import * as oncall from './oncall.js';
 import * as social from './social.js';
 import * as sup from './supervisor.js';
@@ -392,6 +393,7 @@ function logged(hub, call, each) {
   const chat = rail.chatOfCall(hub.session, place);
   if (!chat) return;
   const item = calllog.view(hub.session, call, place);
+  activity.callOver(hub.session.account, item, place?.other?.id);
   if (item.how === 'missed' && chat.cid && focused(hub, chat.cid)) calllog.seen(hub.carbon, [item.ringid]);
   if (calllog.news(hub.carbon, item)) each({ type: 'call.log', ...chat, call: item });
 }

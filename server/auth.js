@@ -116,6 +116,19 @@ export function whyNone(req) {
   return wanted ? notHere(wanted.id) : new HttpError(401, 'unauthenticated', 'Sign in first.');
 }
 
+// Beside the stand-ins (dev-orgs.js): this browser is signed in with these, the first used last. Each keeps the sign-in it has.
+export function signInHere(req, res, got, secure) {
+  if (!config.standin) throw new HttpError(404, 'not_found', 'No such endpoint.');
+  const sids = got.map(({ account, tokens }) => {
+    const had = Object.keys(sessions).find((sid) => sessions[sid].account?.uuid === account.uuid);
+    if (had) { Object.assign(sessions[had], { account: accountFrom(account), tokens: { ...tokens, refreshed_at: Date.now() } }); return had; }
+    return create(accountFrom(account), 'interface', { ...tokens, refreshed_at: Date.now() }, { device: deviceOf(req.headers['user-agent']), seen_at: now() });
+  });
+  save();
+  keepHere(req, res, sids[0], sids, secure);
+  return sids.map((sid) => ({ id: sessions[sid].account.id, sid }));
+}
+
 // What a sign-in is used on: { kind: 'mac' | 'iphone' | 'ipad' | 'android' | 'windows' | 'web', app, agent }.
 const KIND = { macos: 'mac', windows: 'windows', android: 'android', web: 'web' };
 export function deviceOf(agent = '') {

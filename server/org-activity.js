@@ -71,6 +71,20 @@ export function count(account, { device, app, silicon = null, ...add } = {}) {
   timer.unref?.();
 }
 
+// A silicon answered somebody, and a call of theirs is over (`item` as calllog.js shows it): each once.
+export function answered(handle, carbon) {
+  const p = orgs.orgOf(carbon) && orgs.person(orgs.orgOf(carbon), carbon);
+  if (p) count({ id: carbon, uuid: p.uuid }, { silicon: handle, got: 1 });
+}
+const over = new Set();                    // calls counted
+export function callOver(account, item, with_) {
+  const key = `${account.uuid} ${item.ringid}`;
+  if (!item.ended || !item.ms || Date.now() - Date.parse(item.ended) > 10 * 60000 || over.has(key)) return;
+  if (over.size > 5000) over.clear();
+  over.add(key);
+  count(account, { silicon: /^si:/.test(String(with_)) ? with_.slice(3) : null, calls: 1, seconds: Math.round(item.ms / 1000) });
+}
+
 const daysBetween = (from, to) => { const out = []; for (let t = Date.parse(`${from}T00:00:00Z`); t <= Date.parse(`${to}T00:00:00Z`) && out.length <= KEEP_DAYS; t += DAY) out.push(dayOf(t)); return out; };
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 // From when to when a page asks: { from, to }, the last 30 days unless it says.

@@ -252,6 +252,9 @@ function onOmni(s, session, u) {
 }
 
 const shortInput = (text) => short(String(text || '').replace(/^\[Beetle chat\][^\n]*\n/, ''), 160);
+// fn(handle, carbon): a silicon finished an answer to somebody.
+const answers = new Set();
+export const onAnswer = (fn) => answers.add(fn);
 // Whose turn it is, for its lines in the log: the carbon it answers, else the session it runs in.
 const turnWords = (carbon, session) => (carbon ? `for ${carbon}` : `in the background (${short(String(session || 'no session'), 60)})`);
 
@@ -269,6 +272,7 @@ function endTurn(s, session, { stopReason, error }) {
     log(s, error ? 'error' : 'turn', `Turn ${how} ${turnWords(carbon, session)}: ${t.steps.length} step${t.steps.length === 1 ? '' : 's'}, ${took}s${t.model ? `, ${t.model}` : ''}.`);
   }
   for (const x of t.steps) if (x.status !== 'failed') x.status = 'completed';
+  if (carbon && !error) for (const fn of answers) fn(s.handle, carbon);
   // Over DM the reply is the message the silicon sends there. What is left of the turn here is
   // the work it took, shown above that message, or nothing when there was none.
   if (dmOf(s, session) && !carbonOf(session)) {
@@ -455,6 +459,12 @@ export function start(handle) {
   const spec = silicons.load(handle);
   const s = stateOf(handle);
   if (s.child) return status(handle);
+  // Beside the stand-ins nothing runs: a silicon is there, and the stand-in for Silicon DM answers for it.
+  if (config.standin) {
+    Object.assign(s, { state: 'running', since: now(), fake: true, owner: spec.owner, lastError: '' });
+    publish(s, { type: 'status', status: status(handle) });
+    return status(handle);
+  }
   if (!config.interpreter) throw new HttpError(503, 'no_interpreter', 'Silicon is not installed on this host.', 'Install it: silicon-apps install silicon --yes');
   // Beetle's own team paused this Home (admin-actions.js). `desired` stays as it was: lifting the pause starts what ran.
   if (records.home(spec.owner)?.held) { s.lastError = HELD; throw new HttpError(409, 'home_paused', HELD, 'Write to us if you don’t know why.'); }
@@ -838,6 +848,7 @@ export function notify(handle, event) {
 // A silicon deployed by an older Beetle starts on the file this one writes for it, when that checks,
 // and on this Beetle's prompt. Whatever goes wrong here, it still starts.
 async function refreshFile(spec) {
+  if (config.standin) return;
   const s = stateOf(spec.handle);
   const say = (level, line) => { log(s, level, line); console.log(`[beetle] ${spec.id}: ${line}`); };
   try {

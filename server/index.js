@@ -155,6 +155,7 @@ async function homeFor(session, key, query) {
 }
 // The Home somebody works in, when they have the right this takes (may.js). An organization's people share its Home.
 const homeOf = (session, right = 'configure') => { may.need(session, right); return may.keyOf(session); };
+sup.onAnswer((handle, carbon) => activity.answered(handle, carbon));
 home.watch((key) => { for (const id of may.homeAudience(key)) feed.tell(id, { type: 'home' }); });
 on('GET', '/api/home', ({ session, query }) => {
   const key = homeOf(session, 'home');
@@ -714,7 +715,10 @@ on('DELETE', '/api/silicons/:h', async ({ params, session, body }) => {
     // Stopped again right before it is moved: a Restart pressed just before this starts it again as the
     // first stop ends, and anything may have while Accounts answered.
     await sup.stop(spec.handle);
+    const had = may.audience(spec);
     await silicons.trash(spec);
+    if (may.isOrg(spec.owner)) { orgLog(session, 'silicon.removed', `removed ${spec.displayName || spec.id}${account === 'deleted' ? ' and closed its account' : ''}.`, { silicon: spec.handle }); orgs.changed(may.orgIn(spec.owner), 'silicons', { by: session.account.uuid }); }
+    for (const who of had) rail.changed(who);
     sup.forget(spec.handle);
     feed.forget(spec.handle);                             // its pages listen to one made again with its id
     // It is removed by now: invite links that can't be dropped are said in the log, as chats that can't
@@ -727,8 +731,17 @@ on('DELETE', '/api/silicons/:h', async ({ params, session, body }) => {
   }
 });
 
-// Its logs, all that Beetle kept, a page at a time, and as a file (logbook.js). Its custodian's only.
-logbook.register(on, (session, handle) => silicons.need(session, 'log', handle));
+// Its logs, all that Beetle kept, a page at a time, and as a file (logbook.js). Its custodian's only. In an organization who opens
+// one is in its log: once for as long as they go on reading it.
+const reading = new Map();                // "<uuid> <handle>" -> when they last read it
+function opensLog(session, handle) {
+  const spec = silicons.need(session, 'log', handle);
+  const key = `${session.account.uuid} ${handle}`;
+  if (may.isOrg(spec.owner) && Date.now() - (reading.get(key) || 0) > 30 * 60000) orgLog(session, 'silicon.log', `opened ${spec.displayName || spec.id}’s work log.`, { silicon: handle });
+  if (may.isOrg(spec.owner)) { if (reading.size > 5000) reading.clear(); reading.set(key, Date.now()); }
+  return spec;
+}
+logbook.register(on, opensLog);
 
 // ---------- its files, to read ----------
 // The custodian can see what it runs on: the .silicon file and its prompts. Nothing here is edited.
@@ -797,6 +810,7 @@ computer.routes(on, iface);       // and their Macs and PCs (computer.js): termi
 siliconRequests.routes(on, iface);  // new silicons it asks a carbon for, which only that carbon makes (silicon-requests.js)
 
 deviceAccounts.routes(on);        // several accounts on one device (device-accounts.js)
+if (config.standin) (await import('./dev-orgs.js')).default(on);      // trying them out beside the stand-ins
 registerOrgs(on, { bring: (session, p) => adopt({ session, body: { handle: p.id, confirm: p.id, uuid: p.uuid, rotate: true } }) });      // organizations (routes-orgs.js)
 
 // ---------- http ----------
@@ -955,6 +969,8 @@ async function handle(req, res) {
     if (route.opts.member) auth.requireMember(session);
     // A route with rawBody reads or streams the upload itself.
     const body = !route.opts.rawBody && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) ? await readBody(req) : {};
+    // Somebody of an organization is here, on this kind of device. A page that is only open isn't somebody.
+    if (session && !route.opts.silicon && orgs.isWork(session) && (!url.pathname.endsWith('/here') || body.here === true)) { const d = auth.deviceOf(req.headers['user-agent']); activity.count(session.account, { device: d.kind, app: d.app }); }
     const ctx = { req, res, params, query: Object.fromEntries(url.searchParams), body, session, secure, origin };
     const result = await route.handler(ctx);
     if (route.opts.raw) return undefined;
@@ -1004,6 +1020,8 @@ for (const sig of ['SIGINT', 'SIGTERM']) {
     server.close();
     try { home.stopChecks(); } catch (err) { console.error('[beetle] Could not remember active Homes:', err.message); }
     admin.stop();
+    activity.flush();
+    orgs.flush();
     await homeChat.closeAll();
     await sup.shutdown();
     process.exit(0);
