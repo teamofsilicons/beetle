@@ -5,6 +5,7 @@ import { config } from './config.js';
 import * as measure from './measure.js';
 import * as counted from './measure-people.js';
 import * as myData from './my-data.js';
+import * as forget from './org-forget.js';
 import * as orgs from './orgs.js';
 import * as reports from './reports.js';
 import { onLeaving } from './routes-orgs.js';
@@ -26,6 +27,9 @@ auth.onSaid((account, said) => trust.told(account, said));
 counted.ageIs((account) => trust.passed(account));
 trust.onAge((account, yes) => { if (yes) measure.welcome(account); else measure.forget(account.uuid, account.id); });
 leave.also(({ uuid, id }) => measure.forget(uuid, id));
+// What organizations keep of somebody (org-forget.js): of somebody under 18 nothing stays, nor is anything written down again.
+leave.also(({ uuid, id, why }) => (why === 'age' ? forget.forgetPerson({ uuid, id }) : forget.forgetWaiting({ uuid, id })));
+orgs.keepsOf((who) => !trust.isAway(who));
 myData.part('how-you-use-beetle.json', 'What was counted of how you use Beetle', (session) => measure.copyFor(session.account));
 // The organizations (routes-orgs.js): an only owner hands theirs on before they go.
 const leavingOrgs = async (session) => (auth.hasApp(session, orgs.APP) ? onLeaving(session) : []);

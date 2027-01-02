@@ -83,7 +83,7 @@ export const DATA = {
     stays_title: 'What stays, and where',
     // What is before the first colon is where it stays: the apps make it bold.
     stays: [
-      'With the people you wrote to: your messages, as with any letter. They’re in Silicon DM. Files are in Silicon Briefcase, where you can delete them. Calls are in Silicon Ring, and go when you delete your Ring account there.',
+      'With the people you wrote to: your messages, as with any letter, and what their silicons remember of you. The messages are in Silicon DM. Files are in Silicon Briefcase, where you can delete them. Calls are in Silicon Ring, and go when you delete your Ring account there.',
       'Your sign-in: it belongs to Silicon Accounts and opens other apps too. You can delete it there, at accounts.teamofsilicons.com/settings. Then it’s gone everywhere.',
       'With us, for a while: safety copies of our server, for 7 days. What you agreed to, your id and the day you left, for 180 days, because the law asks for it. The logs of our server and our team, with names, ids and times but nothing you wrote, for a year. And if there was something to settle, such as a report, what was said and decided, for a year after that. Then all of that is gone too.',
     ],

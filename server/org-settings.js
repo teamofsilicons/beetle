@@ -66,6 +66,21 @@ function put(org, value, who) {
   seen.delete(org);
   return get(org);
 }
+// Somebody of whom nothing may stay, in any organization (org-forget.js): not in the rights, nor as who gave one. Whoever has a right to
+// make silicons from them goes on having it, and owners and admins are asked until one of them gives it again.
+export function forgetPerson(uuid) {
+  let files = [];
+  try { files = fs.readdirSync(path.join(config.dataDir, 'orgs')).filter((f) => f.endsWith('.json')); } catch { return; }
+  for (const f of files) {
+    const org = f.slice(0, -5);
+    if (!ORG_ID.test(org)) continue;
+    forget(org, uuid);
+    const cur = structuredClone(get(org));
+    const given = Object.entries(cur.rights.make.by).filter(([, by]) => by?.uuid === uuid);
+    for (const [k] of given) delete cur.rights.make.by[k];
+    if (given.length || readJson(file(org), {})?.by?.uuid === uuid) put(org, cur, null);
+  }
+}
 // A team or a person that is gone is nowhere in the rights any more.
 export function forget(org, which) {
   const cur = structuredClone(get(org));
