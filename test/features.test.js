@@ -33,7 +33,7 @@ test('people get a page, silicons the same list as plain text', async () => {
 test('the list is sound: ids once, real dates, commands that exist', () => {
   const ids = features.ids();
   assert.equal(new Set(ids).size, ids.length);
-  const help = ['beetle-interface.js', 'interface.js', 'computer.js', 'phone-parts.js'].map((f) => fs.readFileSync(path.join(root, 'apps/beetle-interface/src', f), 'utf8')).join('\n');
+  const help = ['beetle-interface.js', 'interface.js', 'computer.js', 'phone-parts.js', 'silicons.js'].map((f) => fs.readFileSync(path.join(root, 'apps/beetle-interface/src', f), 'utf8')).join('\n');
   for (const x of features.SECTIONS.flatMap((s) => s.items)) {
     if (x.since) assert.ok(!Number.isNaN(Date.parse(x.since)), x.id);
     const own = /^beetle-interface ([a-z]+)(?: ([a-z]+))?/.exec(x.how || '');
