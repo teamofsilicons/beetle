@@ -74,6 +74,9 @@ enum MenuBar {
         ])
     }
 
+    /// The same under a second key, not shown.
+    private static func also(_ i: NSMenuItem) -> NSMenuItem { i.isHidden = true; i.allowsKeyEquivalentWhenHidden = true; return i }
+
     private static func edit() -> NSMenu {
         func find() { Windows.main(); nav.sidebar = true; nav.searching += 1 }
         return menu("Edit", [
@@ -83,7 +86,8 @@ enum MenuBar {
             MenuAction(title: "Find…", key: "f", on: { signedIn }) {
                 if case .chat? = nav.page, repo.features.search, NSApp.keyWindow === Windows.mainWindow { nav.beside = .search } else { find() }
             },
-            MenuAction(title: "Find in All Chats…", key: "f", with: [.command, .shift], on: { signedIn }) { find() },
+            MenuAction(title: "Find in All Chats…", key: "k", on: { signedIn }) { find() },
+            also(MenuAction(title: "Find in All Chats…", key: "f", with: [.command, .shift], on: { signedIn }) { find() }),
             line,
             sub(menu("Spelling and Grammar", [
                 theirs("Show Spelling and Grammar", "showGuessPanel:", ":"), theirs("Check Document Now", "checkSpelling:", ";"), line,

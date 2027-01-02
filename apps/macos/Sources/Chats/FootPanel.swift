@@ -14,7 +14,7 @@ struct FootPanel: View {
                 FootAccount(who: a.who, place: repo.me?.org?.name ?? (accounts.several ? "Individual" : nil), more: accounts.elsewhere, bare: bad != nil) { AccountMenu.make() }
                 if sees { FootUsage(bad: bad, shown: bad == nil ? FootSay.nearest(repo.home?.accounts.filter(\.connected) ?? []) { $0.rings.map(\.left).min() } : []) { Beetle.nav.home() } }
             }
-            .padding(6)
+            .padding(Paper.gap)
             .task(id: sees) {
                 guard sees else { return }
                 // What is left moves while silicons work.

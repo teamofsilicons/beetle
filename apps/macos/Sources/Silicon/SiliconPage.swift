@@ -74,17 +74,17 @@ struct SiliconPage: View {
             Button { withAnimation(.snappy(duration: 0.2)) { advanced.toggle() } } label: {
                 HStack(spacing: 6) { Text("Advanced").type(Txt.small); PhIcon(Ph.caretDown, size: 11, tint: Ui.textMuted).rotationEffect(.degrees(advanced ? 180 : 0)); Spacer() }.padding(.horizontal, 10).frame(height: 30)
             }
-            .buttonStyle(RowPress(radius: 8)).padding(.top, 8)
+            .buttonStyle(RowPress(radius: Ui.rControl)).padding(.top, 8)
             if advanced { ForEach(Self.deep) { p in if p != .computer || Beetle.mac.available { row(p) } } }
             Spacer()
         }
-        .padding(.horizontal, 10).background(Ui.canvas)
+        .padding(.horizontal, 10)
     }
 
     private func row(_ p: SiliconPart) -> some View { item(p.title, p.icon, on: p == part) { Beetle.nav.swap(.silicon(handle, p)) } }
     private func item(_ title: String, _ icon: String, on: Bool, _ go: @escaping () -> Void) -> some View {
-        Button(action: go) { HStack(spacing: 9) { PhIcon(icon, size: 16, tint: on ? Ui.accentStrong : Ui.secondary); Text(title).type(Txt.body.color(on ? Ui.accentStrong : Ui.ink)); Spacer(minLength: 0) }.padding(.horizontal, 10).frame(height: 32).background(on ? Ui.accentSubtle : .clear, in: Squircle(8)) }
-            .buttonStyle(RowPress(radius: 8)).accessibilityAddTraits(on ? .isSelected : [])
+        Button(action: go) { HStack(spacing: 9) { PhIcon(icon, size: 16, tint: on ? Ui.ink : Ui.secondary); Text(title).type(Txt.body.weight(on ? 550 : 450).color(on ? Ui.ink : Ui.secondary)); Spacer(minLength: 0) }.padding(.horizontal, 10).frame(height: 32).background(on ? Ui.pressed : .clear, in: Shapes.control) }
+            .buttonStyle(RowPress(radius: Ui.rControl)).accessibilityAddTraits(on ? .isSelected : [])
     }
 
     @ViewBuilder private func content(_ s: SiliconSpec) -> some View {

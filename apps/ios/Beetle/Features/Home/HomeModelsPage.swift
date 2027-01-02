@@ -36,7 +36,7 @@ struct HomeModelsScreen: View {
             }
             .padding(.horizontal, 14).padding(.bottom, 32)
         }
-        .background(Ui.canvas)
+        .ground()
         .navigationTitle("Which model does what")
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await m.read() }
@@ -89,7 +89,7 @@ struct HomeLaneScreen: View {
         Group {
             if let lane = m.lane(id) { list(lane) } else if let p = m.problem { Empty(Ph.warningCircle, "It can’t be read", p) { Btn("Try again", look: .secondary) { Task { await m.read() } } }.padding(.top, 40).frame(maxHeight: .infinity, alignment: .top) } else { Dots().frame(maxWidth: .infinity, maxHeight: .infinity) }
         }
-        .background(Ui.canvas)
+        .ground()
         .navigationTitle(m.lane(id)?.label ?? "Models")
         .navigationBarTitleDisplayMode(.inline)
         .task { if m.lane(id) == nil { await m.read() } }

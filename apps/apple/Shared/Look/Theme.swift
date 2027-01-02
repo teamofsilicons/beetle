@@ -6,18 +6,21 @@ import CoreText
 /// (never a gradient), small radii drawn as squircles, Allo as the face and Phosphor for icons.
 enum Ui {
     static let background = Color(0xFFFFFF, 0x1C1C1D)
-    /// The window behind the page: the sidebar, and what a page's cards lie on.
-    static let canvas = Color(0xFAFAFA, 0x161617)
+    /// The base: the list, the window around the sheet that is open (`Paper`), and what a page's cards lie on.
+    static let canvas = Color(0xF8F8F8, 0x161617)
+    /// Pointed at on the base: the ink at 5 % over it.
+    static let canvasHover = Color(0xEDEDED, 0x212122)
+    static let sheetEdge = Color(0xE5E7EB, 0x343436)
     static let raised = Color(0xFFFFFF, 0x252527)
-    static let muted = Color(0xF3F3F3, 0x282829)
+    static let muted = Color(0xF1F1F1, 0x282829)
     static let hover = Color(0xF1F1F1, 0x272728)
-    static let pressed = Color(0xE8E8E8, 0x343436)
+    static let pressed = Color(0xE3E3E3, 0x343436)
     static let ink = Color(0x1B1B1B, 0xF1F1F1)
     static let soft = Color(0x353535, 0xDEDEDE)
-    static let secondary = Color(0x555555, 0xB9B9BB)
-    static let textMuted = Color(0x737373, 0x97979B)
+    static let secondary = Color(0x505050, 0xB9B9BB)
+    static let textMuted = Color(0x6B6B6B, 0x97979B)
     static let faint = Color(0xA4A4A4, 0x6D6D72)
-    static let border = Color(0xEBEBEB, 0x343436)
+    static let border = Color(0xE9E9E9, 0x343436)
     static let borderSubtle = Color(0xF3F3F3, 0x2A2A2C)
     static let borderStrong = Color(0xCDCDCD, 0x4C4C50)
     static let accent = Color(0x3460F0, 0x6BA3FF)

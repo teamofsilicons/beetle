@@ -13,8 +13,8 @@ struct AccountButton: View {
         if let a = repo.me?.account {
             let more = accounts.elsewhere
             Button { Feel.tap(); AccountUp.shared.menu = true } label: {
-                AccountFace(a.who, repo.me?.space ?? Space(), size: 32, ground: Ui.background).frame(width: 36, height: 36)
-                    .overlay(alignment: .topTrailing) { if more > 0 { Circle().fill(Ui.accentFill).frame(width: 10, height: 10).padding(2).background(Ui.background, in: Circle()).offset(x: 2, y: -2) } }
+                AccountFace(a.who, repo.me?.space ?? Space(), size: 32, ground: Ui.canvas).frame(width: 36, height: 36)
+                    .overlay(alignment: .topTrailing) { if more > 0 { Circle().fill(Ui.accentFill).frame(width: 10, height: 10).padding(2).background(Ui.canvas, in: Circle()).offset(x: 2, y: -2) } }
                     .contentShape(Rectangle())
             }
             .accessibilityLabel((["\(a.who.label)\(accounts.says(accounts.now).map { ", \($0)" } ?? ""). Accounts, settings, sign out"] + (more > 0 ? ["\(more) unread in other accounts"] : [])).joined(separator: ". "))
@@ -48,8 +48,7 @@ struct UsageStrip: View {
             .padding(.horizontal, 16).padding(.vertical, 9).frame(minHeight: 48).contentShape(Rectangle())
         }
         .buttonStyle(RowPress())
-        .background(Ui.background)
-        .overlay(alignment: .top) { Ui.borderSubtle.frame(height: 1) }
+        .background(Ui.canvas)
         .accessibilityLabel((["Home", words].compactMap { $0 } + accounts.map(\.usageWords)).joined(separator: ". "))
     }
 }

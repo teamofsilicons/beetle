@@ -32,7 +32,7 @@ struct FootAccount: View {
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 8).frame(minHeight: 44).frame(maxWidth: .infinity, alignment: .leading)
-            .background(open ? Ui.pressed : over ? Ui.hover : .clear, in: Squircle(10))
+            .background(open ? Ui.pressed : over ? Ui.canvasHover : .clear, in: Squircle(10))
         }
     }
 
@@ -63,7 +63,7 @@ struct FootUsage: View {
             }
             .padding(.horizontal, 8).frame(minHeight: 44)
         }
-        .buttonStyle(RowPress(radius: 10))
+        .buttonStyle(RowPress(radius: 10, base: true))
         .help(shown.isEmpty ? "Home" : "")
         .accessibilityLabel((["Home", bad].compactMap { $0 } + shown.map(\.usageWords)).joined(separator: ". "))
     }

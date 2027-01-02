@@ -4,8 +4,6 @@ import SwiftUI
 struct ChatBeside: View {
     var page: ChatPage
     var m: ChatModel
-    /// It lies over the thread, which has no room beside it.
-    var over = false
     /// What it showed last: that stays on it while it slides away.
     @State private var last = Beside.info
     /// What the files open at.
@@ -37,8 +35,6 @@ struct ChatBeside: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .overlay(alignment: .leading) { Ui.border.frame(width: 1) }
-        .background { Rectangle().fill(Ui.background).shadow(color: .black.opacity(over ? 0.14 : 0), radius: 18) }
         .onChange(of: page.room.beside, initial: true) { _, b in if let b { last = b } }
         // Put away, it is About again: what the others list is read anew when they are opened.
         .task(id: page.room.beside == nil) {
@@ -49,7 +45,7 @@ struct ChatBeside: View {
     }
 
     private func tab(_ b: Beside, _ icon: String, _ name: String, _ at: Beside) -> some View {
-        IconBtn(icon, name, tint: at == b ? Ui.accentStrong : Ui.secondary, background: at == b ? Ui.accentSubtle : .clear) { files = .all; Beetle.nav.beside = b }
+        IconBtn(icon, name, tint: at == b ? Ui.ink : Ui.secondary, background: at == b ? Ui.pressed : .clear) { files = .all; Beetle.nav.beside = b }
             .accessibilityAddTraits(at == b ? .isSelected : [])
     }
 }

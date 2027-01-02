@@ -43,6 +43,8 @@ About three fifths of what the Mac app is made of is here.
 | `ChatTallSheet`, `ChatSheetTitle` | `Beetle/Features/Chat/ChatSheet.swift` | `Sources/Chat/ChatSheet.swift` |
 | `CallSystem`, `CallsOwn`, `Calls.looks` and the rest of what a device does in a call | `Beetle/Features/Calls/CallsPhone.swift` | `Sources/Calls/CallsMac.swift` |
 
+- **A page on a sheet** (`Look/Paper.swift`): the list and the window are the base (`Ui.canvas`), and what is open lies on it. `PaperEdge` goes over the page as
+  one layer with the edge and the base's corners in it; nothing on the page is clipped. 8 from every edge (`Paper.gap`).
 - `NativeImage` and `NativeFont` (`Look/Native.swift`) are the device's own pictures and fonts under one name.
 - A colour has a light and a dark value. The Mac uses both, the iPhone and iPad only the light one.
 

@@ -35,7 +35,7 @@ struct PhoneDeviceScreen: View {
             }
             .padding(.horizontal, 14).padding(.bottom, 32)
         }
-        .background(Ui.canvas)
+        .ground()
         .navigationTitle(device?.name ?? "Device")
         .navigationBarTitleDisplayMode(.inline)
         .task { await phone.sync(); await computers.load() }

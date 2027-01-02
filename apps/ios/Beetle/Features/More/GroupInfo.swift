@@ -20,7 +20,7 @@ struct GroupInfo: View {
             search: f.search ? { nav.go(.search(key)) } : nil,
             shared: f.shared ? { nav.go($0 == .links ? .links(key) : .shared(key)) } : nil,
             pins: f.pins ? { nav.go(.pins(key)) } : nil))
-            .background(Ui.canvas)
+            .ground()
             .navigationTitle("Group").navigationBarTitleDisplayMode(.inline)
             .task(id: key) { await look.load() }
             .task(id: key) { await Beetle.calls.askVideo(key) }

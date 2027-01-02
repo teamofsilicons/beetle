@@ -100,7 +100,7 @@ struct InfoScreen: View {
             .animation(.snappy(duration: 0.25), value: spec)
             .animation(.snappy(duration: 0.25), value: info)
         }
-        .background(Ui.canvas)
+        .ground()
         .navigationTitle(silicon ? "Silicon" : "Chat")
         .navigationBarTitleDisplayMode(.inline)
         .task(id: key) { await load() }

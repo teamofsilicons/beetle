@@ -59,7 +59,9 @@ final class CutLine {
     }
     private var drawn: CGFloat = 0
     private static func set(_ s: String, _ style: TypeStyle) -> NSAttributedString {
-        NSAttributedString(string: s, attributes: [.font: style.native, .foregroundColor: NSColor(style.color), .kern: style.tracking * style.size])
+        // (Its colour is settled here: the picture is drawn later, when nothing says any more whether it is light or dark.)
+        let c = NSColor(style.color), now = NSColor(cgColor: c.cgColor) ?? c
+        return NSAttributedString(string: s, attributes: [.font: style.native, .foregroundColor: now, .kern: style.tracking * style.size])
     }
 
     /// (A picture of its own, not the layer's: the system draws a layer again when it likes, and would as it is cut then.)

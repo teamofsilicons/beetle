@@ -32,17 +32,19 @@ struct Pills<Value: Hashable>: View {
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
+            HStack(spacing: 2) {
                 ForEach(items, id: \.0) { value, label in
                     let picked = value == on
                     Button { Feel.tick(); withAnimation(.snappy(duration: 0.2)) { on = value } } label: {
-                        Text(label).type(Txt.small.color(picked ? Ui.accentStrong : Ui.secondary).weight(picked ? 600 : 500))
-                            .padding(.horizontal, 12).frame(height: Fit.pill)
-                            .background(picked ? Ui.accentSubtle : Ui.muted, in: Shapes.avatar)
-                            .contentShape(Shapes.avatar)
+                        Text(label).type(Txt.small.color(picked ? Ui.ink : Ui.textMuted).weight(picked ? 600 : 500))
+                            .padding(.horizontal, Fit.pointer ? 8 : 11).frame(height: Fit.pill)
+                            // The chosen one is a white chip with the sheet's edge.
+                            .background { if picked { Shapes.control.fill(Ui.background).overlay { Shapes.control.strokeBorder(Ui.sheetEdge) } } }
+                            .frame(height: Fit.pointer ? Fit.pill : Fit.control)      // (As tall to a finger as anything.)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(PlainPress())
-                    .pointed(Shapes.avatar)
+                    .pointed(Shapes.control)
                     .accessibilityAddTraits(picked ? .isSelected : [])
                 }
             }

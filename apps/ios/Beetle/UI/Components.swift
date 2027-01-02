@@ -69,7 +69,7 @@ struct RoundPress: ButtonStyle {
 struct RowPress: ButtonStyle {
     var radius: CGFloat = 0
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.background(configuration.isPressed ? Ui.muted : .clear, in: Squircle(radius)).contentShape(Rectangle())
+        configuration.label.background(configuration.isPressed ? Ui.pressed : .clear, in: Squircle(radius)).contentShape(Rectangle())
     }
 }
 
@@ -116,6 +116,27 @@ extension View {
     }
 }
 
+extension EnvironmentValues {
+    /// The page lies on a sheet beside the list (an iPad): it is white, and its cards have only their edge. Alone on the screen a page
+    /// made of cards is the base itself.
+    @Entry var onPaper = false
+}
+
+extension View {
+    /// What a page made of cards, or of rows, lies on.
+    func ground() -> some View { modifier(Ground()) }
+
+    /// What comes up from below: a white sheet with the edge and the corners every sheet has.
+    func paperSheet() -> some View {
+        presentationBackground { Ui.background.overlay { Shapes.container.strokeBorder(Ui.sheetEdge) }.ignoresSafeArea() }.presentationCornerRadius(Ui.rContainer)
+    }
+}
+
+private struct Ground: ViewModifier {
+    @Environment(\.onPaper) private var paper
+    func body(content: Content) -> some View { content.background(paper ? Ui.background : Ui.canvas) }
+}
+
 private extension View {
     /// Where a sheet is a card in the middle (an iPad), as tall as what is in it: iOS takes no detents there.
     @ViewBuilder func cardFits() -> some View {
@@ -143,8 +164,7 @@ struct SheetBody<Content: View>: View {
         .presentationDetents([.height(max(120, height))])
         .cardFits()
         .presentationDragIndicator(.visible)
-        .presentationBackground(Ui.background)
-        .presentationCornerRadius(28)
+        .paperSheet()
     }
 }
 
@@ -244,7 +264,7 @@ enum Fit {
     static let row: CGFloat = 46
     static let check: CGFloat = 40
     /// A tick, the plus of "add", an icon in a button, one on a bar, and the square that one is pressed on.
-    static let tick: CGFloat = 23, plus: CGFloat = 20, glyph: CGFloat = 18, bar: CGFloat = 21, side: CGFloat = 40
+    static let tick: CGFloat = 23, plus: CGFloat = 20, glyph: CGFloat = 18, bar: CGFloat = 21, side: CGFloat = 44
     static let clear: CGFloat = 32, pad: CGFloat = 14, dot: CGFloat = 5
     /// Words nobody gave a size.
     static let words: Double = 15
@@ -252,7 +272,7 @@ enum Fit {
     static let strip: CGFloat = 160
     static let toggle: ControlSize = .regular
     /// A button and a big one; the sign over an empty page; how many dots a point has.
-    static let press: CGFloat = 40, big: CGFloat = 50, sign: CGFloat = 64, dense: CGFloat = 3
+    static let press: CGFloat = 44, big: CGFloat = 50, sign: CGFloat = 64, dense: CGFloat = 3
     /// A few choices side by side take all the width there is.
     static let wideChoices = true
     /// A message of nothing but emoji.
@@ -350,7 +370,7 @@ struct PartPage<Content: View>: View {
             }
             .padding(.horizontal, 14).padding(.bottom, 32)
         }
-        .background(Ui.canvas)
+        .ground()
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
     }

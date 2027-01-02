@@ -127,7 +127,7 @@ struct Page: View {
         case .links(let key): ChatSharedScreen(key: key, from: .links).readable(760)
         case .pins(let key): ChatPinsScreen(key: key).readable()
         case .search(let key): ChatSearchScreen(key: key).readable()
-        case .logs(let handle): LogGate(handle: handle, back: { Beetle.nav.back() }) { LogsScreen(handle: handle).readable(760) }.background(Ui.canvas).navigationTitle("Logs").navigationBarTitleDisplayMode(.inline)
+        case .logs(let handle): LogGate(handle: handle, back: { Beetle.nav.back() }) { LogsScreen(handle: handle).readable(760) }.ground().navigationTitle("Logs").navigationBarTitleDisplayMode(.inline)
         case .siliconModels(let handle): SiliconModelsScreen(handle: handle).readable()
         case .siliconApps(let handle): SiliconAppsScreen(handle: handle).readable()
         case .siliconMinds(let handle): SiliconMindsScreen(handle: handle).readable(760)
@@ -153,6 +153,7 @@ struct WideShell: View {
         // button on an iPad held upright: the chats are always there, as on a Mac.
         GeometryReader { geo in
             HStack(spacing: 0) {
+                // The list is the base; what is open lies on it as a sheet, clear of the edge and of what the system keeps for itself.
                 ZStack {
                     NavigationStack { ChatsScreen(beside: true).background(BarMargins()) }
                     // Settings has its sections where the chats were.
@@ -160,7 +161,6 @@ struct WideShell: View {
                 }
                     .frame(width: Self.list(in: geo.size.width))
                     .environment(\.horizontalSizeClass, .compact)
-                Rectangle().fill(Ui.border).frame(width: 1).ignoresSafeArea()
                 NavigationStack(path: rest) {
                     Group {
                         if let first = nav.path.first {
@@ -171,8 +171,13 @@ struct WideShell: View {
                     }
                     .navigationDestination(for: Screen.self) { Page(screen: $0).background(BarMargins()) }
                 }
+                .environment(\.onPaper, true)
+                .background(Ui.background).clipped()
+                .overlay { PaperEdge().ignoresSafeArea(.keyboard) }
+                .padding([.top, .bottom, .trailing], Paper.gap)
             }
         }
+        .background(Ui.canvas.ignoresSafeArea())
     }
 
     private var rest: Binding<[Screen]> {

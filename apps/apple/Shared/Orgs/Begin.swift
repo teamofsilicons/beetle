@@ -69,10 +69,18 @@ struct BeginView: View {
             }
             .id(page)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Ui.background).modifier(BeginSheet())
             BeginYou()
         }
-        .background(Ui.background)
+        .background(Fit.pointer ? Ui.canvas : Ui.background)
         .environment(\.beginRoot, root != nil)
+    }
+}
+
+/// On a Mac each of them lies on the base as a sheet, as every page there does. (On an iPhone they come up as one.)
+private struct BeginSheet: ViewModifier {
+    func body(content: Content) -> some View {
+        if Fit.pointer { content.overlay { PaperEdge() }.padding(Paper.gap) } else { content }
     }
 }
 
@@ -120,7 +128,7 @@ struct BeginFrame<Content: View, Foot: View>: View {
                     IconBtn(Ph.x, "Close", tint: Ui.textMuted) { begin.close() }.keyboardShortcut(.cancelAction)
                 }
             }
-            .padding(.horizontal, 10).frame(height: BeginRoom.top).padding(.leading, BeginRoom.left)
+            .padding(.horizontal, 10).frame(height: BeginRoom.top).padding(.leading, max(0, BeginRoom.left - (Fit.pointer ? Paper.gap : 0)))
             .background { BeginRoom.handle }
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
@@ -166,9 +174,8 @@ private struct BeginYou: View {
                 }
                 .fixedSize()
             }
-            .padding(.horizontal, 16).padding(.vertical, 9)
+            .padding(.horizontal, 16).padding(.top, Fit.pointer ? 1 : 9).padding(.bottom, 9)
             .background(Ui.canvas.ignoresSafeArea(edges: .bottom))
-            .overlay(alignment: .top) { Ui.border.frame(height: 1) }
         }
     }
 

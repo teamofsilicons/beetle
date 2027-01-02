@@ -150,7 +150,7 @@ final class SettingsView: NSView {
         required init?(coder: NSCoder) { nil }
         func hold(_ v: NSView) { v.frame = ground.bounds; ground.addSubview(v) }
         override func updateLayer() {
-            layer?.backgroundColor = NSColor(Ui.background).cgColor
+            layer?.backgroundColor = NSColor(Ui.canvas).cgColor
             ground.layer?.borderColor = NSColor(Ui.border).cgColor
             layer?.shadowColor = NSColor.black.cgColor
             layer?.shadowOpacity = 0.28

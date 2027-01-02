@@ -42,6 +42,9 @@ enum DoList {
         case "type": (Windows.mainWindow?.firstResponder as? NSTextView)?.insertText(with, replacementRange: NSRange(location: NSNotFound, length: 0))
         case "close": Windows.mainWindow?.performClose(nil)
         case "main": Windows.main()
+        case "beside": withAnimation(Slide.animation) { Beetle.nav.beside = ["about": Beside.info, "files": .files, "search": .search][with] }
+        case "list": withAnimation(Slide.animation) { Beetle.nav.sidebar.toggle() }
+        case "find": Beetle.nav.searching += 1
         // As if somebody had it in front (started so, another app is), and as if it went to the back.
         case "front": Beetle.foreground = true; Counted.shared.front()
         case "back": Beetle.foreground = false; Counted.shared.back()

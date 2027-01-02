@@ -15,14 +15,14 @@ struct SettingsHub: View {
     var body: some View {
         HStack(spacing: 0) {
             SettingsSide().frame(width: 224)
-            Ui.border.frame(width: 1)
             VStack(spacing: 0) {
                 SettingsTop()
                 Ui.borderSubtle.frame(height: 1)
                 page.frame(maxWidth: .infinity, maxHeight: .infinity).environment(\.inSettings, true)
             }
+            .background(Ui.background).overlay { PaperEdge() }.padding([.top, .bottom, .trailing], Paper.gap)
         }
-        .background(Ui.background)
+        .background(Ui.canvas)
         .overlay { ToastHost(says: false) }
     }
 
@@ -195,13 +195,13 @@ private struct SettingsSide: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            search.padding(.horizontal, 10).padding(.top, 10).padding(.bottom, 8)
+            search.padding(.horizontal, 8).padding(.top, 8).padding(.bottom, 8)
             ScrollViewReader { to in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 1) {
                         if place.words.isBlank { sections } else { results }
                     }
-                    .padding(.horizontal, 10).padding(.bottom, 12)
+                    .padding(.horizontal, 8).padding(.bottom, 12)
                 }
                 .onChange(of: chosen) { _, n in to.scrollTo("found \(n)") }
                 .onChange(of: here, initial: true) { _, n in if place.words.isBlank { DispatchQueue.main.async { to.scrollTo(n) } } }
@@ -219,21 +219,20 @@ private struct SettingsSide: View {
     private var search: some View {
         HStack(spacing: 7) {
             PhIcon(Ph.magnifyingGlass, size: 15, tint: Ui.textMuted)
-            TextField("", text: $place.words, prompt: Text("Search settings").foregroundStyle(Ui.faint))
+            TextField("", text: $place.words, prompt: Text("Search settings").foregroundStyle(Ui.textMuted))
                 .textFieldStyle(.plain).type(Txt.body).focused($looking)
                 .onSubmit { open(chosen) }
                 .onKeyPress(.downArrow) { chosen = min(chosen + 1, max(0, found.count - 1)); return .handled }
                 .onKeyPress(.upArrow) { chosen = max(0, chosen - 1); return .handled }
                 .accessibilityLabel("Search settings")
             if place.words.isEmpty {
-                Text("/").type(Txt.tiny).frame(width: 18, height: 18).background(Ui.background, in: Squircle(5)).overlay { Squircle(5).strokeBorder(Ui.border) }.accessibilityHidden(true)
+                KeyBox("/")
             } else {
                 Button { place.words = "" } label: { PhIcon(Ph.x, size: 11, tint: Ui.textMuted).frame(width: 18, height: 18) }.buttonStyle(RoundPress()).accessibilityLabel("Clear")
             }
         }
-        .padding(.leading, 9).padding(.trailing, 7).frame(height: 32)
-        .background(Ui.muted, in: Squircle(9))
-        .overlay { Squircle(9).strokeBorder(looking ? Ui.accent.opacity(0.55) : .clear, lineWidth: 1.5) }
+        .padding(.leading, 9).padding(.trailing, 6).frame(height: 32)
+        .modifier(QuietField(on: looking))
         .contentShape(Rectangle()).onTapGesture { looking = true }
     }
 
@@ -255,9 +254,9 @@ private struct SettingsSide: View {
                 Text(s.label).type(Txt.body.weight(on ? 550 : 450).color(on ? Ui.ink : Ui.secondary)).lineLimit(1)
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 10).frame(height: 32).background(on ? Ui.pressed : .clear, in: Squircle(8))
+            .padding(.horizontal, 10).frame(height: 32).background(on ? Ui.pressed : .clear, in: Shapes.control)
         }
-        .buttonStyle(RowPress(radius: 8)).accessibilityAddTraits(on ? .isSelected : [])
+        .buttonStyle(RowPress(radius: Ui.rControl, base: true)).accessibilityAddTraits(on ? .isSelected : [])
     }
 
     private func row(_ s: MacSection) -> some View {
@@ -270,9 +269,9 @@ private struct SettingsSide: View {
                 mark(s)
             }
             .padding(.horizontal, 10).frame(height: 32)
-            .background(on ? Ui.pressed : .clear, in: Squircle(8))
+            .background(on ? Ui.pressed : .clear, in: Shapes.control)
         }
-        .buttonStyle(RowPress(radius: 8)).accessibilityAddTraits(on ? .isSelected : [])
+        .buttonStyle(RowPress(radius: Ui.rControl, base: true)).accessibilityAddTraits(on ? .isSelected : [])
     }
 
     /// What waits in a section, beside its name.
@@ -297,9 +296,9 @@ private struct SettingsSide: View {
                     Spacer(minLength: 0)
                 }
                 .padding(.horizontal, 10).padding(.vertical, 6)
-                .background(i == chosen ? Ui.pressed : .clear, in: Squircle(8))
+                .background(i == chosen ? Ui.pressed : .clear, in: Shapes.control)
             }
-            .buttonStyle(RowPress(radius: 8)).id("found \(i)").accessibilityAddTraits(i == chosen ? .isSelected : [])
+            .buttonStyle(RowPress(radius: Ui.rControl, base: true)).id("found \(i)").accessibilityAddTraits(i == chosen ? .isSelected : [])
         }
     }
 
@@ -312,11 +311,10 @@ private struct SettingsSide: View {
 
     @ViewBuilder private var me: some View {
         if let a = Beetle.repo.me?.account {
-            Ui.borderSubtle.frame(height: 1).padding(.horizontal, 10)
             Button { place.show(SettingsSpot(.account)) } label: {
                 HStack(spacing: 9) { Avatar(a.who, size: 26); Text(a.who.label).type(Txt.label).lineLimit(1); Spacer(minLength: 0) }.padding(.horizontal, 8).frame(height: 40)
             }
-            .buttonStyle(RowPress(radius: 9)).padding(8)
+            .buttonStyle(RowPress(radius: Ui.rControl, base: true)).padding(8)
         }
     }
 }

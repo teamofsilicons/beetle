@@ -193,7 +193,7 @@ struct AccountSettings: View {
 
 struct HelpSettings: View {
     private static let keys: [(String, String)] = [
-        ("Find a setting, here", "⌘F or /"), ("Settings", "⌘,"), ("Find in a chat", "⌘F"), ("Find in all chats", "⇧⌘F"), ("New chat", "⌘N"), ("New group", "⇧⌘N"), ("New silicon", "⌥⌘N"),
+        ("Find a setting, here", "⌘F or /"), ("Settings", "⌘,"), ("Find in a chat", "⌘F"), ("Find in all chats", "⌘K"), ("New chat", "⌘N"), ("New group", "⇧⌘N"), ("New silicon", "⌥⌘N"),
         ("The first nine chats", "⌘1 to ⌘9"), ("Next and previous chat", "⌥⌘↓ ⌥⌘↑"), ("Write a message", "⌘L"), ("Attach a file", "⇧⌘A"), ("Change your last one", "↑ in an empty message"), ("Stop a reply", "⌘."),
         ("Call, and with video", "⌃⌘C ⌃⌘V"), ("Chat details", "⌘I"), ("Hide the chats", "⌃⌘S"), ("Back and forward", "⌘[ ⌘]"), ("Home", "⇧⌘H"), ("Terminals", "⌃⌘T"), ("Stop everything silicons run here", "⌥⌘."),
     ]

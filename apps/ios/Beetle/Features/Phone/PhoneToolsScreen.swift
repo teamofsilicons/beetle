@@ -64,7 +64,7 @@ struct PhoneToolsScreen: View {
             }
             .padding(.horizontal, 14).padding(.bottom, 32)
         }
-        .background(Ui.canvas)
+        .ground()
         .navigationTitle("What silicons may do")
         .navigationBarTitleDisplayMode(.inline)
         .task { await phone.sync() }

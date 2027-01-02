@@ -28,7 +28,9 @@ struct RowSays: Equatable {
 /// A chat in the list, drawn without SwiftUI, as a message that is only words is (`PlainRow`): who it is with, what was
 /// said last, and how it is there. Everything on it is drawn once; a list made wider or narrower moves it.
 final class ChatListRow: NSView, NSDraggingSource {
-    static let tall: CGFloat = 54
+    static let tall: CGFloat = 50, face: CGFloat = 36
+    /// Where its picture is, and its words.
+    private static let at = CGPoint(x: 8, y: 7), words: CGFloat = 54
     /// A chat on its way to another place in the list.
     static let chat = NSPasteboard.PasteboardType("com.teamofsilicons.beetle.chat")
 
@@ -106,16 +108,18 @@ final class ChatListRow: NSView, NSDraggingSource {
         effectiveAppearance.performAsCurrentDrawingAppearance {
             if was?.who != i.who || was?.isGroup != i.isGroup { drawFace() }
             if was?.name != i.name || (was?.unread ?? 0 > 0) != (i.unread > 0) || was == nil { name.put(i.name, Txt.label.weight(i.unread > 0 ? 650 : 550), scale: scale) }
+            // (On the darker grey of the open chat the quiet words are a step darker.)
+            let turned = old?.on != s.on, blue = s.on ? Ui.accentStrong : Ui.accent
             let hot = i.unread > 0 && !i.muted, at = i.last?.at
-            if was?.last?.at != at || (was.map { $0.unread > 0 && !$0.muted }) != hot {
+            if turned || was?.last?.at != at || (was.map { $0.unread > 0 && !$0.muted }) != hot {
                 time.hidden = at == nil
-                time.put(at.map(When.short) ?? "", Txt.tiny.color(hot ? Ui.accent : Ui.textMuted), scale: scale)
+                time.put(at.map(When.short) ?? "", Txt.tiny.color(hot ? blue : s.on ? Ui.secondary : Ui.textMuted), scale: scale)
             }
-            if old?.words != s.words || (was?.unread ?? 0 > 0) != (i.unread > 0) || was == nil {
-                words.put(s.words.replacingOccurrences(of: "\n", with: " "), Txt.small.color(i.unread > 0 ? Ui.soft : Ui.textMuted), scale: scale)
+            if turned || old?.words != s.words || (was?.unread ?? 0 > 0) != (i.unread > 0) || was == nil {
+                words.put(s.words.replacingOccurrences(of: "\n", with: " "), Txt.small.color(i.unread > 0 ? Ui.soft : s.on ? Ui.secondary : Ui.textMuted), scale: scale)
             }
             draft.hidden = s.draft == nil
-            if s.draft != nil, old?.draft == nil { draft.put("Draft", Txt.small.weight(600).color(Ui.accent), scale: scale) }
+            if s.draft != nil, turned || old?.draft == nil { draft.put("Draft", Txt.small.weight(600).color(blue), scale: scale) }
         }
         let signs: [(String, CGFloat, Color, Bool)] = (s.call ? [(Ph.phone, 12, Ui.green.ink, true)] : []) + (i.pin != nil ? [(Ph.pushPin, 11, Ui.faint, false)] : []) + (i.muted ? [(Ph.bellSlash, 11, Ui.faint, false)] : [])
         for (n, l) in marks.enumerated() {
@@ -155,7 +159,7 @@ final class ChatListRow: NSView, NSDraggingSource {
 
     /// The ground under it: pressed, pointed at, or the chat that is open.
     private func fill() {
-        let c: Color? = pressed ? Ui.pressed : over ? Ui.hover : says?.on == true ? Ui.accentSubtle : nil
+        let c: Color? = pressed || says?.on == true ? Ui.pressed : over ? Ui.canvasHover : nil
         ground.isHidden = c == nil
         guard let c else { return }
         effectiveAppearance.performAsCurrentDrawingAppearance { ground.fillColor = NSColor(c).cgColor }
@@ -163,7 +167,7 @@ final class ChatListRow: NSView, NSDraggingSource {
     }
     private func shape() {
         guard !ground.isHidden, ground.path?.boundingBoxOfPath.size != bounds.size else { return }
-        ground.path = Squircle(11).path(in: bounds).cgPath
+        ground.path = Squircle(Ui.rContainer).path(in: bounds).cgPath
     }
 
     // ---------- who it is ----------
@@ -172,7 +176,7 @@ final class ChatListRow: NSView, NSDraggingSource {
 
     private func drawFace() {
         guard let i = says?.item else { return }
-        let who = i.who, group = i.isGroup, size: CGFloat = 40, scale = dense
+        let who = i.who, group = i.isGroup, size = Self.face, scale = dense
         var img: NativeImage?
         let url = failed ? nil : who.photo.map { $0.hasPrefix("http") || $0.hasPrefix("file:") || $0.hasPrefix("data:") ? $0 : Api.shared.base + $0 }
         if let url {
@@ -190,7 +194,7 @@ final class ChatListRow: NSView, NSDraggingSource {
         if let img, img.moves {
             let v = moving ?? NSHostingView(rootView: Avatar(who, size: size, group: group))
             if moving == nil { v.sizingOptions = []; v.safeAreaRegions = []; moving = v; addSubview(v) } else { v.rootView = Avatar(who, size: size, group: group) }
-            v.frame = NSRect(x: 10, y: 7, width: size, height: size)
+            v.frame = NSRect(x: Self.at.x, y: Self.at.y, width: size, height: size)
             face.isHidden = true
             return
         }
@@ -203,7 +207,7 @@ final class ChatListRow: NSView, NSDraggingSource {
             plain.pfp = nil
             face.put(Stamp.of("face|\(group)|\(who.isSilicon ? who.creature : "")|\(who.uuid ?? "")|\(who.id)|\(who.name)", dark: dark, scale: scale) { Avatar(plain, size: size, group: group) }, scale: scale)
         }
-        face.position = CGPoint(x: 10, y: 7)
+        face.position = Self.at
     }
 
     /// How its silicon is, in the corner of its face, as `StateDot` shows it.
@@ -214,11 +218,11 @@ final class ChatListRow: NSView, NSDraggingSource {
         removeAllToolTips()
         dot.removeAnimation(forKey: "breath")
         guard let tone else { return }
-        let r = CGRect(x: 10 + 40 - 13, y: 7 + 40 - 13, width: 13, height: 13)
+        let r = CGRect(x: Self.at.x + Self.face - 12, y: Self.at.y + Self.face - 12, width: 13, height: 13)
         hole.path = CGPath(ellipseIn: r, transform: nil)
         dot.path = CGPath(ellipseIn: r.insetBy(dx: 2, dy: 2), transform: nil)
         effectiveAppearance.performAsCurrentDrawingAppearance {
-            hole.fillColor = NSColor(s.on ? Ui.accentSubtle : Ui.canvas).cgColor
+            hole.fillColor = NSColor(s.on ? Ui.pressed : Ui.canvas).cgColor
             dot.fillColor = NSColor(tone).cgColor
         }
         if let does = s.does {
@@ -237,7 +241,7 @@ final class ChatListRow: NSView, NSDraggingSource {
 
     private func place() {
         guard let s = says, bounds.width > 1 else { return }
-        let x: CGFloat = 60, edge = bounds.width - 10
+        let x = Self.words, edge = bounds.width - 10
         let low = max(Self.small, count.isHidden ? 0 : count.size.height, chip.isHidden ? 0 : chip.size.height)
         let top = (Self.tall - Self.label - 1 - low) / 2
 
@@ -304,7 +308,7 @@ final class ChatListRow: NSView, NSDraggingSource {
     /// What can be done with it, where the pointer is or, when `beside`, under its name.
     private func offer(beside: Bool = false) {
         guard let window, let i = says?.item else { return }
-        let under = NSRect(x: 60, y: 0, width: max(0, bounds.width - 70), height: bounds.height)
+        let under = NSRect(x: Self.words, y: 0, width: max(0, bounds.width - Self.words - 10), height: bounds.height)
         ChatMenu.of(i).open(beside ? .button(window.convertToScreen(convert(under, to: nil))) : .pointer, over: window)
     }
 
@@ -316,7 +320,7 @@ final class ChatListRow: NSView, NSDraggingSource {
     override var acceptsFirstResponder: Bool { given || NSApp.isFullKeyboardAccessEnabled && NSApp.currentEvent?.type == .keyDown }
     override var canBecomeKeyView: Bool { NSApp.isFullKeyboardAccessEnabled && !isHiddenOrHasHiddenAncestor }
     override var focusRingMaskBounds: NSRect { bounds }
-    override func drawFocusRingMask() { NSBezierPath(cgPath: Squircle(11).path(in: bounds).cgPath).fill() }
+    override func drawFocusRingMask() { NSBezierPath(cgPath: Squircle(Ui.rContainer).path(in: bounds).cgPath).fill() }
     override func becomeFirstResponder() -> Bool { scrollToVisible(bounds); return true }
     override func keyDown(with e: NSEvent) {
         let held = !e.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty

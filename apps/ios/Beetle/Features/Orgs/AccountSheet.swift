@@ -40,7 +40,7 @@ struct AccountHost: ViewModifier {
                 case .note(let n): SheetBody { OrgInNote(note: n) }
                 case .begin:
                     BeginView().modifier(AccountAskHost()).overlay { ToastHost(says: false) }
-                        .presentationDragIndicator(.visible).presentationCornerRadius(28).presentationBackground(Ui.background)
+                        .presentationDragIndicator(.visible).paperSheet()
                 }
             }
             .signOutAsked(unless: up.menu)

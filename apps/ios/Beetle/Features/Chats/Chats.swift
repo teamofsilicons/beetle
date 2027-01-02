@@ -56,7 +56,7 @@ struct ChatsScreen: View {
             }
             if repo.items.count > 1 || !repo.invitations.isEmpty || waiting > 0 {
                 Pills(items: ChatsKind.allCases.map { ($0, $0 == .requests && waiting > 0 ? "\($0.label) \(waiting)" : $0.label) }, on: $kind)
-                    .padding(.vertical, 6).plain()
+                    .plain()
             }
             if filter.isEmpty {
                 if kind == .requests { ForEach(SiliconAsks.shared.waiting) { SiliconAskRow(ask: $0).plain() }; requests; SiliconAskBlocked().plain() } else if kind == .all { invitations }
@@ -82,7 +82,7 @@ struct ChatsScreen: View {
                     }
                 }
                 .padding(.top, 40)
-                .plain()
+              .plain()
             } else if filter.isEmpty && shown.isEmpty && kind != .all && (kind != .requests || waiting == 0) {
                 Text(kind.none).type(Txt.small).frame(maxWidth: .infinity).padding(.top, 40).plain()
             }
@@ -97,17 +97,17 @@ struct ChatsScreen: View {
         .listStyle(.plain)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 0) {
-                if !nav.finding { CountedCard(seen: Beetle.foreground && !Beetle.calls.busy && (beside || nav.path.isEmpty)).background(Ui.background) }
+                if !nav.finding { CountedCard(seen: Beetle.foreground && !Beetle.calls.busy && (beside || nav.path.isEmpty)).background(Ui.canvas) }
                 UsageFoot()
             }
         }
         .scrollContentBackground(.hidden)
-        .background(Ui.background)
+        .background(Ui.canvas)
         .environment(\.defaultMinListRowHeight, 1)
         // In an organization its name stands there: whose chats these are.
         .navigationTitle(repo.me?.org?.name ?? "Chats")
-        .navigationBarTitleDisplayMode(.large)
-        .searchable(text: $filter, isPresented: Binding(get: { nav.finding }, set: { nav.finding = $0 }), placement: .navigationBarDrawer(displayMode: .automatic), prompt: repo.features.search ? "Search chats and messages" : "Search")
+        .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $filter, isPresented: Binding(get: { nav.finding }, set: { nav.finding = $0 }), placement: .navigationBarDrawer(displayMode: .always), prompt: repo.features.search ? "Search chats and messages" : "Search")
         .autocorrectionDisabled()
         .task(id: filter) { await find.look(filter) }
         .refreshable {
@@ -193,7 +193,7 @@ struct ChatsScreen: View {
                 .frame(minHeight: 44).padding(.horizontal, 16).contentShape(Rectangle())
             }
             .buttonStyle(RowPress())
-            .plain()
+          .plain()
         }
         if !waiting.isEmpty {
             SectionLabel("Invitations").plain(insets: EdgeInsets(top: 0, leading: 14, bottom: 0, trailing: 14))
@@ -203,11 +203,11 @@ struct ChatsScreen: View {
 
     private func row(_ item: RailItem) -> some View {
         Button { nav.openSilicon(item.key, unfinished: item.unfinished) } label: {
-            ChatRow(item: item, draft: repo.draftPreview(for: item))
+            ChatRow(item: item, draft: repo.draftPreview(for: item), on: open(item) || marked == item.key)
         }
             .buttonStyle(RowPress())
             .listRowInsets(EdgeInsets()).listRowSeparator(.hidden)
-            .listRowBackground(open(item) || marked == item.key ? AnyView(Shapes.container.fill(marked == item.key ? Ui.pressed : Ui.accentSubtle).padding(.horizontal, 6).padding(.vertical, 1)) : AnyView(Color.clear))
+            .listRowBackground(open(item) || marked == item.key ? AnyView(Shapes.container.fill(Ui.pressed).padding(.horizontal, Paper.gap).padding(.vertical, 1)) : AnyView(Color.clear))
             .id(item.key)
             .hoverEffect(.highlight)
             .swipeActions(edge: .leading, allowsFullSwipe: true) {
@@ -298,6 +298,8 @@ extension View {
 struct ChatRow: View {
     var item: RailItem
     var draft: String?
+    /// It is open beside the list, or the keys are on it.
+    var on = false
 
     private var words: String {
         if let draft { return draft }
@@ -310,9 +312,9 @@ struct ChatRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Avatar(item.who, size: 50, group: item.isGroup)
+            Avatar(item.who, size: 46, group: item.isGroup)
                 .overlay(alignment: .bottomTrailing) {
-                    if item.isSilicon { StateDot(handle: item.handle, state: item.state) }
+                    if item.isSilicon { StateDot(handle: item.handle, state: item.state, on: on ? Ui.pressed : Ui.canvas) }
                 }
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline) {
@@ -324,7 +326,7 @@ struct ChatRow: View {
                     }
                     Spacer(minLength: 6)
                     if let time = item.last?.at {
-                        Text(When.short(time)).type(Txt.tiny.size(12).color(item.unread > 0 && !item.muted ? Ui.accent : Ui.textMuted))
+                        Text(When.short(time)).type(Txt.tiny.size(12).color(item.unread > 0 && !item.muted ? (on ? Ui.accentStrong : Ui.accent) : on ? Ui.secondary : Ui.textMuted))
                             .lineLimit(1).fixedSize(horizontal: true, vertical: false)
                     }
                 }
@@ -334,7 +336,7 @@ struct ChatRow: View {
                             Text("Draft").type(Txt.small.size(14).color(Ui.accentStrong).weight(600))
                                 .fixedSize(horizontal: true, vertical: false)
                         } else if item.last?.call == true { ChatMissedMark(size: 14) }
-                        Text(verbatim: words).type(Txt.small.size(14).color(item.unread > 0 ? Ui.soft : Ui.textMuted))
+                        Text(verbatim: words).type(Txt.small.size(14).color(item.unread > 0 ? Ui.soft : on ? Ui.secondary : Ui.textMuted))
                             .lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
                     }
                     if item.request && item.unread == 0 {
@@ -353,7 +355,7 @@ struct ChatRow: View {
                 }
             }
         }
-        .padding(.horizontal, 14).padding(.vertical, 9)
+        .padding(.horizontal, 16).padding(.vertical, 7)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(item.name)\(item.isGroup && Beetle.calls.going(item.key) != nil ? ", on a call" : "")\(item.pin != nil ? ", pinned" : "")\(item.request ? ", new" : "")\(item.muted ? ", muted" : ""). \(draft != nil ? "Draft. " : "")\(words)\(item.unread > 0 ? ". \(item.unread) unread" : "")")

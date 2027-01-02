@@ -286,7 +286,7 @@ struct PageRoom: Equatable {
     private(set) var beside: Beside?
     /// With no room for both, that column comes over the thread instead of beside it.
     private(set) var narrow = false
-    var side: CGFloat { beside != nil && !narrow ? ChatView.beside : 0 }
+    var side: CGFloat { beside != nil && !narrow ? ChatView.beside + Paper.gap : 0 }
 
     init() {}
     init(wide: CGFloat, beside: Beside?) {
@@ -299,6 +299,12 @@ struct PageRoom: Equatable {
 private struct KeepsClear: ViewModifier {
     var page: ChatPage
     func body(content: Content) -> some View { content.padding(.leading, page.under).padding(.trailing, page.right) }
+}
+
+/// Where the sheet is that a chat lies on: from the list to the window's edge, or to what is open beside it.
+private struct OnSheet: ViewModifier {
+    var page: ChatPage
+    func body(content: Content) -> some View { content.padding(.leading, page.under).padding(.trailing, page.room.beside != nil ? ChatView.beside + Paper.gap : 0) }
 }
 
 /// Whether VoiceOver is on.
@@ -352,7 +358,7 @@ struct ChatDeck: NSViewRepresentable {
             h.removeFromSuperview()
         }
         private var full: CGFloat = 800, list = false, beside: Beside?
-        private var left: CGFloat { list ? ListWidth.shared.now : 0 }
+        private var left: CGFloat { list ? ListWidth.shared.now : Paper.gap }
 
         override init(frame: NSRect) {
             super.init(frame: frame)
@@ -444,9 +450,11 @@ struct ChatView: View {
                 StandardColumn(s: m.standard, run: page.does).frame(width: Self.kept).padding(.top, Bar.height).shadow(color: .black.opacity(0.14), radius: 18).padding(.trailing, side).transition(.move(edge: .trailing))
             }
         }
+        .overlay { PaperEdge().modifier(OnSheet(page: page)) }
+        // (A sheet of its own.)
         .overlay(alignment: .trailing) {
-            SidePanel(shown: room.beside != nil, edge: .trailing, keep: true, soon: true) { ChatBeside(page: page, m: m, over: room.narrow).environment(\.chatTheme, m.standard.theme) }
-                .frame(width: Self.beside)
+            SidePanel(shown: room.beside != nil, edge: .trailing, keep: true, soon: true, paper: true) { ChatBeside(page: page, m: m).environment(\.chatTheme, m.standard.theme) }
+                .frame(width: Self.beside + Paper.gap)
         }
         .clipped()
         .environment(\.chatTheme, m.standard.theme)
@@ -838,7 +846,7 @@ struct ChatBar: View {
             IconBtn(Ph.sidebarSimple, "Details", tint: Beetle.nav.beside != nil ? Ui.accentStrong : Ui.secondary) { page.beside(Beetle.nav.beside ?? .info) }
                 .scaleEffect(x: -1)
         }
-        .padding(.leading, Beetle.nav.sidebar ? 10 : 84).padding(.trailing, 12)
+        .padding(.leading, Beetle.nav.sidebar ? 10 : 84 - Paper.gap).padding(.trailing, 12)
         .frame(height: Bar.height)
         .background(WindowDrag())
         .overlay(alignment: .bottom) { Ui.borderSubtle.frame(height: 1) }

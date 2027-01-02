@@ -81,7 +81,6 @@ struct ChatTallSheet<Content: View>: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .presentationDetents(kind == .picker ? [.fraction(0.62), .large] : [.medium, .large])
             .presentationDragIndicator(.visible)
-            .presentationBackground(Ui.background)
-            .presentationCornerRadius(28)
+            .paperSheet()
     }
 }

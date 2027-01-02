@@ -43,7 +43,7 @@ struct ChatAttachSheet: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .frame(idealWidth: 380, idealHeight: tall)
-        .presentationBackground(Ui.background)
+        .paperSheet()
     }
 
     private var menu: some View {

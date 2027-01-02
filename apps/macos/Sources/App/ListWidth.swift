@@ -36,15 +36,36 @@ final class ListWidth {
 
     /// Where the list ends: dragged, it makes the list wider or narrower; pressed twice, as wide as it usually is.
     final class Edge: NSView {
-        static let wide: CGFloat = 9
-        private var from: (x: CGFloat, width: CGFloat)?
+        /// It lies over the gap between the rows and the sheet, most of it within the list.
+        static let wide: CGFloat = 9, inside: CGFloat = 6
+        private var from: (x: CGFloat, width: CGFloat)? { didSet { shine() } }
+        private var over = false { didSet { if over != oldValue { shine() } } }
+        /// The short bar in the middle of the gap, there under the pointer and while it is dragged.
+        private let bar = CALayer()
 
         override init(frame: NSRect) {
             super.init(frame: frame)
-            addTrackingArea(NSTrackingArea(rect: .zero, options: [.cursorUpdate, .activeInActiveApp, .inVisibleRect], owner: self))
+            wantsLayer = true
+            bar.frame = CGRect(x: 0, y: 0, width: 4, height: 24)
+            bar.cornerRadius = 2
+            bar.opacity = 0
+            layer?.addSublayer(bar)
+            addTrackingArea(NSTrackingArea(rect: .zero, options: [.cursorUpdate, .mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self))
         }
         required init?(coder: NSCoder) { nil }
         override var mouseDownCanMoveWindow: Bool { false }
+        override func mouseEntered(with e: NSEvent) { over = true }
+        override func mouseExited(with e: NSEvent) { over = false }
+        private func shine() {
+            effectiveAppearance.performAsCurrentDrawingAppearance { bar.backgroundColor = NSColor(from != nil ? Ui.ink : Ui.borderStrong).cgColor }
+            bar.opacity = over || from != nil ? 1 : 0
+        }
+        override func setFrameSize(_ s: NSSize) {
+            super.setFrameSize(s)
+            CATransaction.begin(); CATransaction.setDisableActions(true)
+            bar.position = CGPoint(x: 2, y: (s.height / 2).rounded())
+            CATransaction.commit()
+        }
         override func cursorUpdate(with e: NSEvent) { NSCursor.resizeLeftRight.set() }
 
         override func mouseDown(with e: NSEvent) {
@@ -57,8 +78,8 @@ final class ListWidth {
             NSCursor.resizeLeftRight.set()
             ListWidth.shared.put(from.width + e.locationInWindow.x - from.x)
         }
-        override func mouseUp(with e: NSEvent) { letGo(); if from != nil { from = nil; ListWidth.shared.keep() } }
-        override func viewWillMove(toWindow w: NSWindow?) { super.viewWillMove(toWindow: w); if w == nil { letGo() } }
+        override func mouseUp(with e: NSEvent) { letGo(); over = bounds.contains(convert(e.locationInWindow, from: nil)); if from != nil { from = nil; ListWidth.shared.keep() } }
+        override func viewWillMove(toWindow w: NSWindow?) { super.viewWillMove(toWindow: w); if w == nil { letGo(); over = false; from = nil } }
 
         private var held: Steady?
         private func hold() { if held == nil { held = window.map(Steady.init) } }
@@ -96,5 +117,5 @@ final class Steady {
 /// A page that isn't a chat begins where the list ends.
 struct BesideList: ViewModifier {
     var shown: Bool
-    func body(content: Content) -> some View { content.padding(.leading, shown ? ListWidth.shared.seen : 0) }
+    func body(content: Content) -> some View { content.padding(.leading, shown ? ListWidth.shared.seen : Paper.gap) }
 }

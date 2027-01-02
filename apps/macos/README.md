@@ -90,6 +90,8 @@ A Mac's screen may draw 120 times a second, so everything that moves has 8 ms. W
   does is made anew when that gets narrower, and all of them once it rests (`ThreadPage.reach`). While it is dragged, or the list
   slides, the system is kept from finding out at each step where in the window the pointer looks different and where the window could
   be taken hold of (`Steady`): that was a quarter of each step.
+- **The sheet a chat lies on is one layer over it** (`PaperEdge`, kept clear of the list by `OnSheet`): made wider, its picture is stretched and nothing
+  is drawn. Colours of words in a row are settled when they are set (`CutLine.put`), because they are drawn later.
 - **The list and the panel beside a chat slide** (`App/SidePanel.swift`). Everything has its last size at once and the compositor
   moves it; nothing is laid out again on the way.
 

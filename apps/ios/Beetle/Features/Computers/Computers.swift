@@ -149,7 +149,7 @@ struct ComputersScreen: View {
             }
             .padding(.horizontal, 14).padding(.bottom, 32)
         }
-        .background(Ui.canvas)
+        .ground()
         .navigationTitle("Computers")
         .navigationBarTitleDisplayMode(.inline)
         .task { await them.load() }
@@ -288,7 +288,7 @@ struct ComputerLogScreen: View {
             }
             .padding(.horizontal, 18).padding(.bottom, 32)
         }
-        .background(Ui.canvas)
+        .ground()
         .navigationTitle("What silicons did")
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }

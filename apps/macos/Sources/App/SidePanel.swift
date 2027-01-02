@@ -31,6 +31,8 @@ struct SidePanel<Content: View>: NSViewRepresentable {
     var soon = false
     /// The list of chats: as wide as the person made it, with an edge they drag.
     var list = false
+    /// It is a sheet of its own, with a strip of the base before it.
+    var paper = false
     @ViewBuilder var content: () -> Content
 
     /// What slides: the panel's ground, and what is on it. A panel not made yet sets out empty and is filled the moment
@@ -40,8 +42,29 @@ struct SidePanel<Content: View>: NSViewRepresentable {
         override var wantsUpdateLayer: Bool { true }
         override init(frame: NSRect) { super.init(frame: frame); wantsLayer = true }
         required init?(coder: NSCoder) { nil }
-        override func updateLayer() { layer?.backgroundColor = NSColor(Ui.background).cgColor }
-        override func setFrameSize(_ s: NSSize) { super.setFrameSize(s); subviews.forEach { $0.frame = bounds } }
+        private let ground = CALayer(), edge = PaperEdge.Lies(frame: .zero)
+        /// The list: it is the base itself.
+        var base = false { didSet { if base != oldValue { needsDisplay = true } } }
+        var paper = false {
+            didSet {
+                guard paper != oldValue else { return }
+                if paper { layer?.insertSublayer(ground, at: 0); addSubview(edge) }
+                needsDisplay = true
+                lay()
+            }
+        }
+        /// Where what is on it lies.
+        var inner: NSRect { paper ? NSRect(x: Paper.gap, y: 0, width: max(0, bounds.width - Paper.gap), height: bounds.height) : bounds }
+        func hold(_ v: NSView) { v.frame = inner; addSubview(v, positioned: .below, relativeTo: paper ? edge : nil) }
+        override func updateLayer() {
+            layer?.backgroundColor = NSColor(base || paper ? Ui.canvas : Ui.background).cgColor
+            ground.backgroundColor = NSColor(Ui.background).cgColor
+        }
+        private func lay() {
+            CATransaction.begin(); CATransaction.setDisableActions(true); ground.frame = inner; CATransaction.commit()
+            subviews.forEach { $0.frame = inner }
+        }
+        override func setFrameSize(_ s: NSSize) { super.setFrameSize(s); lay() }
     }
 
     final class Holder: NSView {
@@ -59,11 +82,13 @@ struct SidePanel<Content: View>: NSViewRepresentable {
         /// It is the list: where its edge is dragged to it is, at once.
         func drags() {
             guard grip == nil else { return }
+            sheet.base = true
             let g = ListWidth.Edge(frame: .zero)
             grip = g
             ListWidth.shared.moved.append { [weak self] in self?.place() }
             place()
         }
+        func isPaper() { sheet.paper = true }
         private var wide: CGFloat { grip == nil ? bounds.width : ListWidth.shared.now }
 
         private func fill(_ content: AnyView) {
@@ -71,8 +96,7 @@ struct SidePanel<Content: View>: NSViewRepresentable {
             let h = NSHostingView(rootView: content)
             h.sizingOptions = []
             h.safeAreaRegions = []
-            h.frame = sheet.bounds
-            sheet.addSubview(h)
+            sheet.hold(h)
             host = h
         }
 
@@ -125,7 +149,7 @@ struct SidePanel<Content: View>: NSViewRepresentable {
             let f = NSRect(x: shown ? 0 : away, y: 0, width: wide, height: bounds.height)
             if sheet.frame != f { sheet.frame = f }
             guard let grip else { return }
-            grip.frame = NSRect(x: f.maxX - (ListWidth.Edge.wide + 1) / 2, y: 0, width: ListWidth.Edge.wide, height: f.height)
+            grip.frame = NSRect(x: f.maxX - ListWidth.Edge.inside, y: 0, width: ListWidth.Edge.wide, height: f.height)
             if !shown { grip.removeFromSuperview() } else if grip.superview == nil || subviews.last !== grip { addSubview(grip) }
         }
 
@@ -137,6 +161,7 @@ struct SidePanel<Content: View>: NSViewRepresentable {
     func makeNSView(context: Context) -> Holder { Holder(frame: .zero) }
     func updateNSView(_ v: Holder, context: Context) {
         if list { v.drags() }
+        if paper { v.isPaper() }
         v.put(shown, edge, keep: keep, soon: soon, slide: context.transaction.animation != nil) { AnyView(content().tint(Ui.accent).noWritingTools()) }
     }
 }

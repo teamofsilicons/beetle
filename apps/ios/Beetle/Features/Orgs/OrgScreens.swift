@@ -6,7 +6,7 @@ struct OrgScreen: View {
     var route: OrgRoute
     var body: some View {
         ScrollView { OrgPageView(route: route).padding(.horizontal, 14).padding(.bottom, 32) }
-            .background(Ui.canvas).scrollDismissesKeyboard(.interactively)
+            .ground().scrollDismissesKeyboard(.interactively)
             .navigationTitle(route.at == nil && route.section == .overview ? Beetle.repo.me?.org?.name ?? route.title : route.title)
             .navigationBarTitleDisplayMode(.inline)
             .refreshable { OrgBook.now.heard(); try? await Task.sleep(for: .milliseconds(600)) }
@@ -22,7 +22,7 @@ struct SiliconWhoScreen: View {
             }
             .padding(.horizontal, 14).padding(.bottom, 32)
         }
-        .background(Ui.canvas).navigationTitle("Who can use it").navigationBarTitleDisplayMode(.inline)
+        .ground().navigationTitle("Who can use it").navigationBarTitleDisplayMode(.inline)
         .task { if Beetle.repo.silicon(handle) == nil { await Beetle.repo.loadSilicons() } }
     }
 }

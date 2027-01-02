@@ -35,7 +35,7 @@ struct HomeScreen: View {
             }
             .padding(.horizontal, 14).padding(.bottom, 32)
         }
-        .background(Ui.canvas)
+        .ground()
         .navigationTitle(first == nil ? "Home" : "New silicon")
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await load(refresh: true) }

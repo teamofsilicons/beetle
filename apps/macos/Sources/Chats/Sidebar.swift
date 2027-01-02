@@ -25,6 +25,8 @@ struct Sidebar: View {
     @State private var q = ""
     @State private var found = SidebarFinds()
     @FocusState private var searching: Bool
+    /// The field can have the keys. The Mac gives them to the first field of a window that is shown, and nobody asked for this one then.
+    @State private var ready = false
     @Namespace private var pills
 
     /// The chats from top to bottom as they are shown, for going to the next one.
@@ -47,7 +49,7 @@ struct Sidebar: View {
                 }
                 filters
             }
-            .padding(.horizontal, 12).padding(.bottom, 6)
+            .padding(.horizontal, 8).padding(.bottom, 6)
             ChatList(chats: shown.filter { $0.pin != nil } + shown.filter { $0.pin == nil }, all: Spoken.shared.on, left: nav.left) {
                 if repo.needsHome, !FirstThing.due { homeBanner }
                 waiting
@@ -58,9 +60,9 @@ struct Sidebar: View {
             foot
         }
         .background(Ui.canvas)
-        .overlay(alignment: .trailing) { Ui.border.frame(width: 1) }
         .onChange(of: shown.map(\.key), initial: true) { _, keys in Self.order = keys }
-        .onChange(of: nav.searching) { searching = true }
+        .onChange(of: nav.searching) { ready = true; DispatchQueue.main.async { searching = true } }
+        .task { try? await Task.sleep(for: .milliseconds(400)); ready = true }
         .onChange(of: searching || !q.isEmpty || found.said.choosing) { _, on in if !on { found.said.close() } }
         .task(id: words) { await found.look(words) }
     }
@@ -70,14 +72,13 @@ struct Sidebar: View {
     private var top: some View {
         HStack(spacing: 2) {
             // Whose chats these are. (Clear of the window's own buttons.)
-            if let org = repo.me?.org {
-                HStack(spacing: 7) {
-                    OrgMark(id: org.id, name: org.name, logo: org.logo, size: 20)
-                    Text(verbatim: org.name).type(Txt.label).lineLimit(1).truncationMode(.tail)
-                }
-                .allowsHitTesting(false).accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
-                .padding(.leading, BeginRoom.left + 4)
+            let org = repo.me?.org
+            HStack(spacing: 7) {
+                if let org { OrgMark(id: org.id, name: org.name, logo: org.logo, size: 20) } else { Image("BeetleMark").resizable().scaledToFit().frame(width: 22, height: 22).accessibilityHidden(true) }
+                Text(verbatim: org?.name ?? "Beetle").type(Txt.label.weight(600)).lineLimit(1).truncationMode(.tail)
             }
+            .allowsHitTesting(false).accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
+            .padding(.leading, BeginRoom.left + 4)
             Spacer(minLength: 4)
             IconBtn(Ph.gearSix, "Settings", tint: Ui.secondary) { SettingsPlace.shared.show() }
             if repo.railDM || repo.me?.can.make == true {
@@ -97,7 +98,7 @@ struct Sidebar: View {
                 .accessibilityLabel("New")
             }
         }
-        .padding(.trailing, 10)
+        .padding(.trailing, 8)
         .frame(height: Bar.height)
         .background(WindowDrag())
     }
@@ -109,17 +110,16 @@ struct Sidebar: View {
             PhIcon(Ph.magnifyingGlass, size: 15, tint: Ui.textMuted)
             TextField("", text: $q, prompt: Text("Search").foregroundStyle(Ui.textMuted))
                 .textFieldStyle(.plain).type(Txt.body)
-                .focused($searching)
+                .focused($searching).disabled(!ready)
                 .onSubmit { if let first = shown.first { nav.open(first); close() } }
                 .onExitCommand(perform: close)
             if !q.isEmpty || searching {
                 Button(action: close) { PhIcon(Ph.x, size: 12, tint: Ui.textMuted).frame(width: 18, height: 18) }
                     .buttonStyle(RoundPress()).accessibilityLabel("Close search")
-            }
+            } else { KeyBox("⌘K") }
         }
-        .padding(.horizontal, 9).frame(height: 32)
-        .background(Ui.muted, in: Squircle(10))
-        .overlay { Squircle(10).strokeBorder(searching ? Ui.accent.opacity(0.55) : .clear, lineWidth: 1.5) }
+        .padding(.leading, 9).padding(.trailing, 6).frame(height: 32)
+        .modifier(QuietField(on: searching))
         .contentShape(Rectangle())
         .onTapGesture { searching = true }
     }
@@ -132,10 +132,10 @@ struct Sidebar: View {
                         let on = f == filter
                         Button { withAnimation(.snappy(duration: 0.2)) { filter = f; place.scrollTo(f, anchor: .center) } } label: {
                             Text(f.rawValue).type(Txt.small.weight(on ? 550 : 450).color(on ? Ui.ink : Ui.textMuted)).lineLimit(1)
-                                .padding(.horizontal, 10).frame(height: 26)
-                                .background { if on { Shapes.avatar.fill(Ui.pressed).matchedGeometryEffect(id: "filter", in: pills) } }
+                                .padding(.horizontal, 8).frame(height: 26)
+                                .background { if on { Shapes.control.fill(Ui.background).overlay { Shapes.control.strokeBorder(Ui.sheetEdge) }.matchedGeometryEffect(id: "filter", in: pills) } }
                         }
-                        .buttonStyle(RowPress(radius: 999))
+                        .buttonStyle(RowPress(radius: Ui.rControl, base: true))
                         .id(f)
                         .accessibilityAddTraits(on ? .isSelected : [])
                     }
@@ -154,7 +154,7 @@ struct Sidebar: View {
             if !requests.isEmpty || !asks.isEmpty {
                 Button { nav.over = .requests } label: {
                     HStack(spacing: 10) {
-                        PhIcon(Ph.chatCircle, size: 20, tint: Ui.accent).frame(width: 40, height: 40).background(Ui.accentSubtle, in: Shapes.avatar)
+                        PhIcon(Ph.chatCircle, size: 20, tint: Ui.accent).frame(width: 36, height: 36).background(Ui.accentSubtle, in: Shapes.avatar)
                         VStack(alignment: .leading, spacing: 0) {
                             Text("Requests").type(Txt.label)
                             Text((asks.map(\.title) + requests.map(\.sender.label)).joined(separator: ", ")).type(Txt.small).lineLimit(1)
@@ -162,9 +162,9 @@ struct Sidebar: View {
                         Spacer(minLength: 0)
                         Count(requests.count + asks.count)
                     }
-                    .padding(.horizontal, 10).padding(.vertical, 7)
+                    .padding(.leading, 8).padding(.trailing, 10).frame(height: ChatListRow.tall)
                 }
-                .buttonStyle(RowPress(radius: 11))
+                .buttonStyle(RowPress(radius: Ui.rContainer, base: true))
             }
             ForEach(invited) { InvitationRow(inv: $0) }
             if filter == .requests { SiliconAskBlocked() }
@@ -215,7 +215,24 @@ struct Sidebar: View {
             UpdateBanner().padding(.horizontal, 8).padding(.top, 8)
             FootPanel()
         }
-        .overlay(alignment: .top) { Ui.border.frame(height: 1) }
+    }
+}
+
+/// The keys that lead to a field, in a small white box at its end.
+struct KeyBox: View {
+    var keys: String
+    init(_ keys: String) { self.keys = keys }
+    var body: some View {
+        Text(verbatim: keys).type(Txt.tiny.weight(500)).padding(.horizontal, 5).frame(minWidth: 20).frame(height: 20)
+            .background(Ui.background, in: Squircle(6)).overlay { Squircle(6).strokeBorder(Ui.border) }.accessibilityHidden(true)
+    }
+}
+
+/// A search on the base: a quiet fill and no line, white with one while it is written in.
+struct QuietField: ViewModifier {
+    var on: Bool
+    func body(content: Content) -> some View {
+        content.background(on ? Ui.background : Ui.muted, in: Shapes.control).overlay { Shapes.control.strokeBorder(on ? Ui.borderStrong : .clear) }
     }
 }
 
@@ -314,7 +331,7 @@ private struct InvitationRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Avatar(inv.with ?? inv.by ?? Who(id: inv.invitationId, name: inv.title), size: 34, group: inv.kind == "group")
+            Avatar(inv.with ?? inv.by ?? Who(id: inv.invitationId, name: inv.title), size: 36, group: inv.kind == "group")
             VStack(alignment: .leading, spacing: 0) {
                 Text(inv.title).type(Txt.label).lineLimit(1)
                 Text(inv.by.map { "From \($0.label)" } ?? "An invitation").type(Txt.small).lineLimit(1)
@@ -323,7 +340,7 @@ private struct InvitationRow: View {
             Btn("Join", look: .accent) { Beetle.repo.answer(inv, "accept") }
             IconBtn(Ph.x, "Decline", tint: Ui.textMuted, size: 26) { Beetle.repo.answer(inv, "decline") }
         }
-        .padding(.horizontal, 10).padding(.vertical, 6)
+        .padding(.leading, 8).padding(.trailing, 10).frame(height: ChatListRow.tall)
     }
 }
 

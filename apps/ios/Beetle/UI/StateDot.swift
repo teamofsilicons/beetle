@@ -7,13 +7,14 @@ struct StateDot: View {
     var size: CGFloat = 10
     /// The ring around it, in the colour of what is behind.
     var ring: CGFloat = 2.5
+    var on = Ui.background
 
     var body: some View {
         if let doing = AtWork.shared.doing(handle, state) {
-            WorkingDot(size: size).padding(ring).background(Ui.background, in: Circle())
+            WorkingDot(size: size).padding(ring).background(on, in: Circle())
                 .accessibilityElement().accessibilityLabel("At work").accessibilityValue(doing.say)
         } else if let c = stateTone(state) {
-            Circle().fill(c).frame(width: size, height: size).padding(ring).background(Ui.background, in: Circle())
+            Circle().fill(c).frame(width: size, height: size).padding(ring).background(on, in: Circle())
         }
     }
 }

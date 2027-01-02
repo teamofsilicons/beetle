@@ -85,7 +85,7 @@ struct Card<Content: View>: View {
             .frame(maxWidth: .infinity)
             .background(Ui.raised)
             .clipShape(Shapes.container)
-            .overlay { Shapes.container.strokeBorder(Ui.border, lineWidth: 1) }
+            .overlay { Shapes.container.strokeBorder(Ui.sheetEdge, lineWidth: 1) }
     }
 }
 
@@ -125,8 +125,8 @@ struct ListRow<Leading: View, Trailing: View>: View {
             trailing()
             if chevron { PhIcon(Ph.caretRight, size: 16, tint: Ui.faint) }
         }
-        .padding(.horizontal, 14).padding(.vertical, Fit.pointer ? 8 : 10)
-        .frame(minHeight: Fit.pointer ? 44 : 52)
+        .padding(.horizontal, 14).padding(.vertical, 8)
+        .frame(minHeight: Fit.pointer ? 44 : 48)
         // As tall as its words need: in a card with other rows it was squeezed to the least.
         .fixedSize(horizontal: false, vertical: true)
     }
@@ -136,7 +136,7 @@ struct SectionLabel: View {
     var text: String
     init(_ text: String) { self.text = text }
     var body: some View {
-        Text(text).type(Txt.small).frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 4).padding(.top, 22).padding(.bottom, 8)
+        Text(text).type(Txt.small).frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 4).padding(.top, Fit.pointer ? 22 : 18).padding(.bottom, Fit.pointer ? 8 : 6)
     }
 }
 

@@ -24,7 +24,7 @@ struct SettingsScreen: View {
         }
         .background(Ui.canvas)
         .navigationTitle("Settings")
-        .navigationBarTitleDisplayMode(beside ? .inline : .large)
+        .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $find, placement: .navigationBarDrawer(displayMode: .always), prompt: "Find a setting")
         .autocorrectionDisabled()
         .scrollDismissesKeyboard(.immediately)
@@ -53,11 +53,11 @@ struct SettingsScreen: View {
         AccessRow().padding(.top, 10)
         if repo.me?.can.home == true { SettingsUsage(open: { open(.home) }).padding(.top, 10) }
         ForEach(Array(SettingsPart.groups.enumerated()), id: \.offset) { _, group in
-            if let title = group.0 { SectionLabel(title) } else { Color.clear.frame(height: 22) }
+            if let title = group.0 { SectionLabel(title) } else { Color.clear.frame(height: 14) }
             Card {
                 ForEach(group.1) { p in
-                    ListRow(p.label, detail: detail(p), icon: p.icon, iconTint: on(p) ? Ui.accent : Ui.secondary, chevron: !beside, divider: p != group.1.last, action: { open(p) })
-                        .background(on(p) ? Ui.accentSubtle : .clear)
+                    ListRow(p.label, detail: detail(p), icon: p.icon, iconTint: on(p) ? Ui.ink : Ui.secondary, chevron: !beside, divider: p != group.1.last, action: { open(p) })
+                        .background(on(p) ? Ui.pressed : .clear)
                         .accessibilityAddTraits(on(p) ? .isSelected : [])
                 }
             }
@@ -73,8 +73,8 @@ struct SettingsScreen: View {
             Card {
                 ForEach(all) { s in
                     let here = beside && now == s
-                    ListRow(s.label, icon: s.icon, iconTint: here ? Ui.accent : Ui.secondary, chevron: !beside, divider: s != all.last, action: { Feel.tap(); nav.org(OrgRoute(s)) })
-                        .background(here ? Ui.accentSubtle : .clear).accessibilityAddTraits(here ? .isSelected : [])
+                    ListRow(s.label, icon: s.icon, iconTint: here ? Ui.ink : Ui.secondary, chevron: !beside, divider: s != all.last, action: { Feel.tap(); nav.org(OrgRoute(s)) })
+                        .background(here ? Ui.pressed : .clear).accessibilityAddTraits(here ? .isSelected : [])
                 }
             }
         }

@@ -132,12 +132,17 @@ struct Shell: View {
         GeometryReader { room in
             let chat = nav.page?.chatKey
             ZStack(alignment: .topLeading) {
+                // The base. What is open lies on it as a sheet, clear of the window's edge.
+                Ui.canvas.overlay { WindowDrag() }
                 // A chat keeps clear of the list by itself (`PageRoom`).
-                ChatDeck(key: chat, full: room.size.width, list: nav.sidebar, beside: nav.beside).frame(width: room.size.width, height: room.size.height)
+                ChatDeck(key: chat, full: max(0, room.size.width - Paper.gap), list: nav.sidebar, beside: nav.beside)
+                    .frame(width: max(0, room.size.width - Paper.gap), height: max(0, room.size.height - Paper.gap * 2)).padding(.top, Paper.gap)
                 if chat == nil {
                     Group {
                         if let page = nav.page { Page(screen: page).id(page.identity) } else { NothingOpen() }
                     }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity).background(Ui.background).overlay { PaperEdge() }
+                    .padding([.top, .bottom, .trailing], Paper.gap)
                     .modifier(BesideList(shown: nav.sidebar))
                     .frame(width: room.size.width, height: room.size.height)
                 }
