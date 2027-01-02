@@ -269,11 +269,13 @@ public static class Make
         var had = b.IsKeyboardFocusWithin ? Keyboard.FocusedElement as FrameworkElement : null;
         var id = had is null ? "" : AutomationProperties.GetAutomationId(had);
         var (from, length) = had is TextBox t ? (t.SelectionStart, t.SelectionLength) : (0, 0);
+        var place = (had as IKeepsPlace)?.Place;
         b.Child = now;
         if (id.Length == 0) return;
         b.UpdateLayout();
         if (Under(b).OfType<FrameworkElement>().FirstOrDefault(e => AutomationProperties.GetAutomationId(e) == id) is not { } to) return;
         to.Focus();
+        if (to is IKeepsPlace p && place is not null) p.Place = place;
         if (to is TextBox box) { from = Math.Min(from, box.Text.Length); box.Select(from, Math.Min(length, box.Text.Length - from)); }
     }
 
@@ -283,6 +285,9 @@ public static class Make
         return o as T;
     }
 }
+
+/// <summary>Something the arrow keys go about in: where they are goes along to the drawing that takes its place (<see cref="Make.Swap"/>).</summary>
+public interface IKeepsPlace { object? Place { get; set; } }
 
 /// <summary>A line that comes up for a moment at the foot of the window.</summary>
 public static class Say

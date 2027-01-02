@@ -287,6 +287,13 @@ public class OrgRunPageTests : InAcme
         bars.RaiseEvent(new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice, PresentationSource.FromVisual(bars)!, 0, System.Windows.Input.Key.Home) { RoutedEvent = UIElement.KeyDownEvent });
         Assert.Equal("Friday 4 December: 8 messages, 1 call, 4 min", ((IValueProvider)UIElementAutomationPeer.CreatePeerForElement(bars).GetPattern(PatternInterface.Value)).Value.Split(", 2026").First());
         Proof.Keep(a.Shell, "org-activity-day");
+        // Somebody joins meanwhile, and the page is drawn again: they stay at their day.
+        Make.Above<OrgView>(bars)!.Now();
+        a.Shell.UpdateLayout();
+        var again = Find<FrameworkElement>(a.Shell, "day-bars")!;
+        Assert.NotSame(bars, again);
+        Assert.True(again.IsKeyboardFocused);
+        Assert.StartsWith("Friday 4 December", ((IValueProvider)UIElementAutomationPeer.CreatePeerForElement(again).GetPattern(PatternInterface.Value)).Value, StringComparison.Ordinal);
         Press(Find<Press>(a.Shell, "log-more")!);
         await Until(() => Says(a, "Ana Ruiz made Acme."), "the lines from before");
         a.Shell.Go("org/activity/u-mila");

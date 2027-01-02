@@ -135,13 +135,15 @@ public sealed class DayChart : Border
         _about.Text = one is null ? $"{(sent == 1 ? "message" : "messages")} to silicons" : $"{(sent == 1 ? "message" : "messages")}{(calls.Length > 0 ? $", {calls}" : "")} · {one.Named}";
     }
 
-    private sealed class Columns : FrameworkElement
+    private sealed class Columns : FrameworkElement, IKeepsPlace
     {
         private const double High = 96, Gap = 2;
         private readonly IReadOnlyList<DayBar> _all;
         private readonly Action<int> _light;
         private readonly double _top;
         public int Lit { get; private set; } = -1;
+        /// <summary>By its day: another one may have come since.</summary>
+        public object? Place { get => Lit < 0 ? null : _all[Lit].From; set { for (var i = 0; i < _all.Count; i++) if (_all[i].From.Equals(value)) To(i); } }
         public string Says => _all.Count == 0 ? "" : _all[Lit < 0 ? _all.Count - 1 : Lit] is var b ? $"{b.Named}: {b.Says}" : "";
 
         public Columns(IReadOnlyList<DayBar> all, Action<int> light)
