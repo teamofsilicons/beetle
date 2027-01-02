@@ -33,7 +33,10 @@ const stays = async (win, hash) => { await nap(600); assert.equal(await win.run(
 test('Esc closes one thing at a time, the chat last, and keeps what was typed', T, async () => {
   const win = await open('c:dev', '#/s/scout');
   try {
+    // Their own last message has to be there to be edited, and the writing line to have the keys.
+    await inChat(win, () => !!document.querySelector('.bt-msg.user'));
     await write(win, '');
+    await inChat(win, () => document.hasFocus() && document.activeElement?.tagName === 'TEXTAREA');
     await win.press('ArrowUp');
     await inChat(win, () => document.querySelector('.bt-replybar:not([hidden])')?.innerText.includes('Editing'));
     await win.press('Escape');
