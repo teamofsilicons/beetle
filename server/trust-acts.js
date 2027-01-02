@@ -184,7 +184,8 @@ export function shown(a) {
   const open = !a.object && a.state === 'on' && a.what !== 'warned' && Date.parse(until(a)) > Date.now();
   const org = may.orgIn(a.whom.id);
   const fill = (text) => text.replaceAll('{name}', a.about.type === 'silicon' ? a.about.name || a.about.id : org ? may.nameOfHome(a.whom.id) : a.about.name || a.about.id);
-  const ask = (a.what === 'account_closed' && !org && !a.gone ? OBJECT.closed : OBJECT.text).replace('{day}', longDay(until(a))).replace('{deleted_day}', () => longDay(leaveOn(a)));
+  // Until when nothing is deleted: only while they can still object, and there is something to delete.
+  const ask = (a.what === 'account_closed' && !org && !a.gone && !a.object && leaveOn(a) ? OBJECT.closed : OBJECT.text).replace('{day}', longDay(until(a))).replace('{deleted_day}', () => longDay(leaveOn(a)));
   return {
     id: a.id, at: a.at, what: a.what, title: fill(ACTS[kindOf(a)].title), text: fill(ACTS[kindOf(a)].text), org: org ? { id: org, name: may.nameOfHome(a.whom.id) } : null, about: { type: a.about.type, id: a.about.id, name: a.about.name },
     rule: { id: a.rule, title: RULES[a.rule], url: `/rules#${a.rule}` }, words: a.words, until: a.until, by: 'Beetle’s team', automatic: false, reported: !!a.report,

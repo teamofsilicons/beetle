@@ -81,7 +81,8 @@ export async function startTrust({ people = ['ana', 'bo'], settings = {}, knows 
       dm.account({ id: spec.id, uuid: spec.uuid, display_name: spec.displayName });
       return spec;
     },
-    async stop() { beetle.closeAllConnections(); beetle.close(); server.closeAllConnections(); server.close(); dm.stop(); fs.rmSync(data, { recursive: true, force: true, maxRetries: 5 }); },
+    // What a test woke up goes with it: a Home that still runs keeps its process, and the test, alive.
+    async stop() { await (await mod('supervisor')).shutdown(); (await mod('sandbox')).stopAll(); beetle.closeAllConnections(); beetle.close(); server.closeAllConnections(); server.close(); dm.stop(); fs.rmSync(data, { recursive: true, force: true, maxRetries: 5 }); },
   };
   return t;
 }
