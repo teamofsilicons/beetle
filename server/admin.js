@@ -12,6 +12,7 @@ import * as actions from './admin-actions.js';
 import * as door from './admin-auth.js';
 import * as log from './admin-log.js';
 import * as machine from './admin-machine.js';
+import { news } from './admin-news.js';
 import * as numbers from './admin-numbers.js';
 import * as notice from './admin-notice.js';
 import * as people from './admin-people.js';
@@ -47,7 +48,7 @@ const text = (v, n = 200) => String(v ?? '').slice(0, n);
 const whole = (v, least, most, or) => { const n = Number(v); return Number.isInteger(n) ? Math.min(most, Math.max(least, n)) : or; };
 const LOOKS = {
   me: (q, me) => ({ id: me.id, name: me.name, role: me.role, may: me.role !== 'member', rights: me.rights, org, until: me.until }),
-  now: async (q, me) => { const rows = people.everyone(); const [host, all] = [await machine.troubles(), people.needs(rows)]; return { at: new Date().toISOString(), host, needs: all.slice(0, 50), more: Math.max(0, all.length - 50), counts: people.counts(rows), reports: trusted.counts(me) }; },
+  now: async (q, me) => { const rows = people.everyone(); const all = people.needs(rows); return { at: new Date().toISOString(), news: await news(me, rows), needs: all.slice(0, 50), more: Math.max(0, all.length - 50), counts: people.counts(rows) }; },
   people: (q) => people.list({ q: text(q.q), show: text(q.show, 20), sort: text(q.sort, 10), limit: whole(q.limit, 1, 200, 50), from: whole(q.from, 0, 1e6, 0) }),
   person: (q, me) => people.person(text(q.id, 90), me),
   waiting: (q, me) => trusted.counts(me),

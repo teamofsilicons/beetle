@@ -118,8 +118,9 @@ function homeOf(p) {
 // level: bad (they can't use it), warn (soon, or sometimes), note (good to know). `tell`: what to write to them, when it is
 // theirs to do. `act`: what the panel can do.
 
-const many = (n, one, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
-const long = (s) => (s < 10 ? 'a moment' : s < 90 ? `${Math.round(s)} seconds` : s < 5400 ? `${Math.round(s / 60)} minutes` : s < 172800 ? `${Math.round(s / 3600)} hours` : `${Math.round(s / 86400)} days`);
+export const many = (n, one, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
+// Seconds in words.
+export const long = (s) => (s < 10 ? 'a moment' : s < 90 ? `${Math.round(s)} seconds` : s < 5400 ? `${Math.round(s / 60)} minutes` : s < 172800 ? `${Math.round(s / 3600)} hours` : `${Math.round(s / 86400)} days`);
 const gb = (b) => `${(b / 1e9).toFixed(b < 1e10 ? 1 : 0)} GB`;
 
 const RESTS = { paused: 'We paused their account, so they can’t use Beetle and none of their silicons runs.', closed: 'We closed their account, so they can’t use Beetle and none of their silicons runs.', leaving: 'Their account is being deleted, so none of their silicons runs.' };

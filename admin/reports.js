@@ -25,10 +25,9 @@ export function open(root, { at }) {
 // Who hears of a new one, at any time of day.
 function told(list) {
   const names = list.filter((t) => t.devices).map((t) => t.name);
-  const not = list.filter((t) => !t.devices).map((t) => (t.id ? `Nothing reaches ${t.name}: they have no Beetle that notifies them.` : 'One who is named was never signed in to Beetle, so nothing reaches them.'));
-  const reached = names.length > 0;
-  return el('p', { class: `told ${reached ? '' : 'warn'}` }, ic(reached ? 'bell-ringing' : 'bell-slash'), el('span', {}, [
-    reached ? `${names.join(', ')} ${names.length === 1 ? 'hears' : 'hear'} of a new report on their devices, at any time of day.` : 'Nobody hears of a new report right now.',
+  const not = list.filter((t) => !t.devices).map((t) => `${t.name || 'Somebody who is named for it'} has to sign in to Beetle on a phone first.`);
+  return el('p', { class: `told ${names.length ? '' : 'warn'}` }, ic(names.length ? 'bell-ringing' : 'bell-slash'), el('span', {}, [
+    names.length ? `${names.join(', ')} ${names.length === 1 ? 'gets' : 'get'} a notice when a report comes in, at any time of day.` : 'Nobody gets a notice when a report comes in.',
     !list.length && 'Who should is set on the server: BEETLE_ADMIN_NOTICES.', ...new Set(not)].filter(Boolean).join(' ')));
 }
 

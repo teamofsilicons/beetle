@@ -225,6 +225,9 @@ export function end(req, res) {
   return s && !s.refused ? { id: s.account.id, name: s.account.name } : null;
 }
 
+// The name of somebody of the team who is signed in here, by the uuid of their account.
+export const nameOf = (uuid) => [...sessions.values()].find((s) => s.account.uuid === uuid && !s.refused)?.account.name || null;
+
 // Beetle stops: nobody is signed in any more.
 export function close() {
   for (const s of sessions.values()) giveBack(s);

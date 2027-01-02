@@ -74,7 +74,7 @@ they chose to send us, and nothing around it. What looks like a key in it is rep
 
 | Page | What for |
 | --- | --- |
-| Now | Who needs help: silicons that crash or hang, accounts signed out, Homes near their limit, services that don't answer |
+| Now | What matters now, the most urgent first (below); then who needs help: silicons that crash or hang, accounts signed out, Homes near their limit |
 | People | Find anyone by name, id or uuid |
 | A person | What is wrong, in plain words, and what to do; then devices and sign-ins, Home, AI accounts, silicons, updates; reports about them, and how their account stands |
 | Reports | What people reported, most urgent first; what was decided; who doesn't agree; who leaves |
@@ -89,6 +89,16 @@ who are signed in. Somebody with a work account (`c:alex.acme`) has no Home of t
 organization's, and says so when something is wrong there.
 
 Looking never starts a Home: what is stopped is shown as stopped, with what was last known.
+
+### What stands on top of Now
+
+Only what is so: a report about a child's safety, new reports and how old the oldest is, one that is late, somebody who asks us to
+look again; something of Beetle's that fails (a service, a unit, silicons that crash in three Homes or more within an hour); a limit that is nearly
+reached; nobody who would hear of a report; an objection; an account that could not be deleted. Each says what it is and leads to where it is dealt
+with. While there is nothing, one line says that and the numbers follow.
+
+The page renews itself every 20 seconds. What is new isn't pushed in front of somebody who is about to press something, or who is further down: then
+"1 new" beside the title says so and leads there. `server/admin-news.js` decides what matters and in which order.
 
 ## Numbers
 

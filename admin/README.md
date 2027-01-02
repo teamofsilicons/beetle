@@ -19,7 +19,7 @@ stands after the `#` in the address (`#/people/c:ana`), so a page can be kept as
 | `app.js` | The door, the frame, the way between pages, `/` to find somebody |
 | `ask.js` | Asking the server. An answer that says "not signed in" leads to the door from any page |
 | `ui.js` | Making elements, lists that keep themselves new, search, badges, times and sizes in words |
-| `now.js` | Who needs help now, and what is wrong with the machine |
+| `now.js` | What matters now, and who needs help |
 | `people.js`, `rows.js` | Everyone, to be searched; how a person, a silicon's state and a finding look in a list |
 | `person.js` | One person or organization: what is wrong, what to do, their silicons, AI accounts, devices, Home |
 | `account.js` | On a person's page: the reports about them, and how their account stands with us |
@@ -49,7 +49,8 @@ node --test test/admin-*.test.js
 ## Adding a page
 
 Write a file with `export function open(root, { at, me, called, go })` that draws into `root` and answers `{ stop }`, and add a line to `PAGES` in `app.js`.
-`live()` in `ui.js` gives it its loading, error and keeps-itself-new states.
+`live()` in `ui.js` gives it its loading, error and keeps-itself-new states. What it asks for by itself is drawn only while nobody is about to press something in
+it, and keeps what is looked at where it is; `waits` is told when an answer has to wait for that.
 
 ## Things that surprise people
 

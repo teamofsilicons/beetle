@@ -81,7 +81,7 @@ export const percent = (share) => `${Math.round(share * 100)}%`;
 // ---------- small things ----------
 
 const LEVEL = { bad: ['warning-circle', 'bad', 'Trouble'], warn: ['warning', 'warn', 'Look at it'], note: ['info', 'calm', 'Good to know'], well: ['check-circle', 'good', 'Well'] };
-export const levelIcon = (level) => { const [icon, cls, words] = LEVEL[level] || LEVEL.note; return el('span', { class: `level ${cls}` }, ic(icon, { solid: true }), el('span', { class: 'unseen' }, `${words}: `)); };
+export const levelIcon = (level, as) => { const [icon, cls, words] = LEVEL[level] || LEVEL.note; return el('span', { class: `level ${cls}` }, ic(as || icon, { solid: true }), el('span', { class: 'unseen' }, `${words}: `)); };
 export const badge = (text, tone = '', icon = '') => el('span', { class: `badge ${tone}`.trim() }, icon && ic(icon, { solid: true }), text);
 export const dot = (tone) => el('i', { class: `dot ${tone}`, 'aria-hidden': 'true' });
 
@@ -156,9 +156,32 @@ export function swap(into, ...kids) {
 }
 const marking = (into) => { const s = getSelection(); return s && !s.isCollapsed && into.contains(s.anchorNode); };
 
+// Whether somebody is about to press something in here: they moved just now, or the pointer came to rest on a button.
+const JUST = 2500;
+const RESTS = 30e3;
+function hand(into) {
+  let at = -Infinity;
+  for (const what of ['pointerdown', 'pointermove', 'pointerup', 'keydown', 'wheel', 'touchmove']) into.addEventListener(what, () => { at = performance.now(); }, { passive: true });
+  return () => { const still = performance.now() - at; return still < JUST || (still < RESTS && !!into.querySelector('a:hover, button:hover, summary:hover')); };
+}
+// Changes what is in there, and keeps what is looked at where it is, when something comes or goes above it.
+function steady(into, change) {
+  const box = into.closest('main');
+  if (!box?.scrollTop) { change(); return; }
+  const top = box.getBoundingClientRect().top;
+  const at = (x) => x.getBoundingClientRect().top;
+  const seen = [...into.querySelectorAll('[data-key]')].filter((x) => at(x) >= top).map((x) => [x.dataset.key, at(x)]);
+  change();
+  const now = new Map([...into.querySelectorAll('[data-key]')].reverse().map((x) => [x.dataset.key, x]));
+  const same = seen.find(([key]) => now.has(key));
+  if (same) box.scrollTop += at(now.get(same[0])) - same[1];
+}
+
 // A part of a page that is asked for, drawn, and asked for again by itself while somebody looks (`every` 0: never by itself).
-//   get(how) → the answer; draw(answer) → what to show. Answers { again(), draw(), stop(), last }
-export function live(into, { get, draw, every = 20, rows = 4, stale }) {
+// What came by itself is drawn when nobody is about to press anything, and moves nothing that is looked at.
+//   get(how) → the answer; draw(answer) → what to show; waits(answer) is told when an answer has to wait for that.
+//   Answers { again(), draw(), stop(), last }
+export function live(into, { get, draw, every = 20, rows = 4, stale, waits }) {
   let timer = 0;
   let going = null;
   let stopped = false;
@@ -166,7 +189,17 @@ export function live(into, { get, draw, every = 20, rows = 4, stale }) {
   const trouble = el('div', { class: 'stale', role: 'status', hidden: true });
   const body = el('div', { class: 'live' });
   into.append(trouble, body);
-  const show = () => { if (!stopped && me.last && !marking(body)) swap(body, draw(me.last, me)); };
+  const show = () => { clearTimeout(held); if (!stopped && me.last) steady(body, () => swap(body, draw(me.last, me))); };
+  const busy = hand(body);
+  let held = 0;
+  // `first`: not yet said that it waits.
+  function calmly(first = true) {
+    clearTimeout(held);
+    if (stopped) return;
+    if (!busy() && !marking(body)) { show(); return; }
+    if (first) waits?.(me.last);
+    held = setTimeout(calmly, 400, false);
+  }
   const next = () => { clearTimeout(timer); if (every && !stopped) timer = setTimeout(tick, every * 1000); };
   function tick() { if (document.hidden || document.querySelector('dialog[open]')) { next(); return; } run(true); }
   async function run(quiet) {
@@ -181,7 +214,7 @@ export function live(into, { get, draw, every = 20, rows = 4, stale }) {
       me.last = answer;
       me.at = Date.now();
       trouble.hidden = true;
-      show();
+      if (quiet) calmly(); else show();
     } catch (e) {
       if (stopped || going !== mine || e?.name === 'AbortError') return;
       if (!(e instanceof Trouble)) console.error(e);
@@ -193,7 +226,7 @@ export function live(into, { get, draw, every = 20, rows = 4, stale }) {
   document.addEventListener('visibilitychange', back);
   me.again = () => run();
   me.draw = show;
-  me.stop = () => { stopped = true; clearTimeout(timer); going?.abort(); document.removeEventListener('visibilitychange', back); };
+  me.stop = () => { stopped = true; clearTimeout(timer); clearTimeout(held); going?.abort(); document.removeEventListener('visibilitychange', back); };
   me.ready = run();
   return me;
 }
