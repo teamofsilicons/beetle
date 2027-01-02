@@ -134,11 +134,20 @@ export function activityPage(ctx, box, t) {
   } });
 }
 
-// Settings → Privacy, for somebody in an organization: what its admins see about them.
+// Settings → Privacy, for somebody in an organization: what its admins see about them, all of it. Where the list of changes
+// isn't given to them, the page says that the admins have one.
 export function ownActivity(ctx, box, t) {
   const { org, account } = ctx.me;
   const inner = h('div', { class: 'org-page' });
-  box.append(head(`What ${org.name}’s admins see about you`), h('p', { class: 'hub-note first' }, 'The same page they see, with only you on it. We keep it for 90 days.'), h('div', { class: 'org-tools' }, chooseDays(() => { page.show(); page.again(); })), inner);
-  const page = livePage(ctx, inner, { still: t.still, from: () => ({ activity: `/api/org/activity?from=${since(look.days)}&person=${encodeURIComponent(account.uuid)}` }), draw: (d) => [person(ctx, d.activity, d.activity.people[0]),
-    note(`They don’t see your messages. A silicon keeps a log of its work, and what you wrote to it can be in there: whoever looks after that silicon can open it, and that is noted.`)] });
+  const first = h('p', { class: 'hub-note first' }, 'We keep it for 90 days.');
+  const me = encodeURIComponent(account.uuid);
+  const logAt = `/api/org/log?limit=30&person=${me}`;
+  box.append(head(`What ${org.name}’s admins see about you`), first, h('div', { class: 'org-tools' }, chooseDays(() => { page.show(); page.again(); })), inner);
+  const page = livePage(ctx, inner, { still: t.still, from: () => ({ activity: `/api/org/activity?from=${since(look.days)}&person=${me}`, log: { path: logAt, or: null } }), draw: (d, page_) => {
+    first.textContent = `${d.log ? 'The same page they see, with only you on it.' : 'The same numbers they see, only yours.'} We keep it for 90 days.`;
+    const mine = d.activity.people[0];
+    return [mine?.last_seen ? note(`Last here ${when(mine.last_seen)}`) : null, person(ctx, d.activity, mine),
+      d.log ? logPart(ctx, page_, d.log, logAt) : note(`They also have a list of what was changed in ${org.name}, by you or about you.`),
+      note('They don’t see your messages. A silicon keeps a log of its work, and what you wrote to it can be in there: whoever looks after that silicon can open it, and that is noted.')];
+  } });
 }
