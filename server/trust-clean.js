@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { config } from './config.js';
 import * as myData from './my-data.js';
+import * as phone from './phone.js';
 import * as reports from './reports.js';
 import * as acts from './trust-acts.js';
 import * as leave from './trust-leave.js';
@@ -63,7 +64,7 @@ function team(at) {
   }
 }
 export async function sweep(at = Date.now()) {
-  const steps = { acts: () => acts.sweep(at), leave: () => leave.sweep(at), copies: () => myData.sweep(at), reports: () => reports.sweep(at), trash: () => trash(at), asked: () => asked(at), team: () => team(at), away: () => trust.sweep(at) };
+  const steps = { acts: () => acts.sweep(at), leave: () => leave.sweep(at), copies: () => myData.sweep(at), reports: () => reports.sweep(at), trash: () => trash(at), asked: () => asked(at), team: () => team(at), away: () => trust.sweep(at), devices: () => phone.forgetOld(at) };
   const out = {};
   for (const [name, step] of Object.entries(steps)) { try { out[name] = await step(); } catch (e) { console.error(`[beetle] Cleaning up (${name}) went wrong: ${e.message}`); } }
   return out;

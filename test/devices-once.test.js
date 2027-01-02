@@ -181,6 +181,41 @@ test('a phone whose app was deleted is hidden, and is there again with its choic
     assert.equal(shown(), 1);
   } finally { push.standInFor(null); clean(); }
 });
+test('a device that was not here for 60 days is deleted with all that hangs on it, hidden or not; one that is connected stays', () => {
+  put(21, 'mac-long-ago', { ...mac, machine: M1 });
+  put(22, 'phone-long-ago', iphone);
+  put(22, 'phone-hidden', { ...iphone, name: 'Hidden', push: 'cd'.repeat(32) });
+  put(21, 'mac-connected', { ...mac, name: 'Connected', machine: M2 });
+  put(23, 'phone-59-days', { ...iphone, name: 'Recent', push: 'ef'.repeat(32) });
+  const ref = Object.fromEntries(phone.stateFor(MAX.id).devices.map((d) => [d.name, d.id]));
+  const [old, recent] = [ref.iPhone, ref.Recent];
+  const gone = '0123456789abcdef';                      // removed before, by hand
+  edit((r) => {
+    for (const d of Object.values(r.devices)) Object.assign(d, { seen_at: ago(61), access: { scout: { location: 'yes' } } });
+    r.devices['phone-59-days'].seen_at = ago(59);
+    r.devices['phone-hidden'].gone_at = ago(50);
+    r.devices['phone-long-ago'].sid = 'f'.repeat(48);
+    const each = (x) => [[old, 1], [recent, 1], [gone, 61], [gone, 1], [undefined, 70]].map(([target, days], n) => ({ id: `${x}${n}`, handle: 'scout', ...(target ? { target } : {}), at: ago(days) }));
+    for (const k of ['requests', 'rules', 'inbox', 'permits']) r[k] = each(k);
+    for (const k of ['widgets', 'lives']) r[k] = Object.fromEntries(each(k).map((x) => [x.id, { key: x.id, ...x }]));
+    r.lives.lives4.tokens = { 'phone-long-ago': { token: 'x' }, 'phone-59-days': { token: 'y' } };
+    r.events = [{ id: 'e1', at: ago(61), source: { id: old } }, { id: 'e2', at: ago(1), source: { id: recent } }];
+    r.heard = [`${old}:e1`, `${recent}:e2`];
+    r.presence = { place: 'home', event: 'enter', at: ago(61), device: 'phone-long-ago' };
+    r.places = { home: { name: 'home', lat: 1, lng: 1, radius: 100 } };
+  });
+  online.add(`${MAX.id}|mac-connected`);
+  assert.equal(phone.forgetOld(), 3);
+  const r = phone.read(MAX.id);
+  assert.deepEqual(ids(), ['mac-connected', 'phone-59-days']);
+  for (const k of ['requests', 'rules', 'inbox', 'permits', 'widgets', 'lives']) assert.deepEqual(Object.values(r[k]).map((x) => x.id), [`${k}1`, `${k}3`, `${k}4`], k);
+  assert.deepEqual([Object.keys(r.lives.lives4.tokens), r.events.map((e) => e.id), r.heard, r.presence, Object.keys(r.places)], [['phone-59-days'], ['e2'], [`${recent}:e2`], null, ['home']]);
+  assert.ok(!new RegExp(`${old}|long-ago|${M1}|${iphone.push}`).test(fs.readFileSync(file(MAX), 'utf8')));
+  online.clear();
+  assert.equal(phone.forgetOld(), 0, 'it was here until now');
+  assert.match(fs.readFileSync(new URL('../server/trust-clean.js', import.meta.url), 'utf8'), /phone\.forgetOld\(at\)/);
+  clean();
+});
 test('the machine is in no answer', async () => {
   const said = [put(18, 'mac-secret-1', { ...mac, machine: M1 }), phone.stateFor(MAX.id, as(18)), phone.status(spec, MAX.id, 'http://beetle.test'), phone.appsOf(MAX.id)];
   const { deviceAt } = phone;

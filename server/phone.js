@@ -118,7 +118,7 @@ fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
 const DEVICE = /^[\w-]{8,64}$/;
 const PLACE = /^[\p{L}\p{N}][\p{L}\p{N} ._'&-]{0,39}$/u;
 const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
-const SEEN = 60 * 86400000;              // a phone not heard from in 60 days is taken to be gone
+const SEEN = 60 * 86400000;              // a device not heard from in 60 days is taken to be gone, and forgotten (forgetOld)
 const LIMITS = { places: 50, rules: 50, carbonRules: 200, inbox: 100, events: 50, heard: 500, notify: 20, widgets: 10, carbonWidgets: 40, widgetSets: 120, requests: 6, setups: 4, lives: 2, carbonLives: 4, liveSets: 60, permits: 3 };
 
 // ---------- the record ----------
@@ -3145,6 +3145,54 @@ export async function fireTimeRules(at = Date.now()) {
     }
   }
   return fired;
+}
+
+// A device that wasn't here for 60 days is forgotten, whatever it is and also where it was hidden before, with all that hangs on it
+// alone: what silicons were allowed there, what waits for it or came from it, and its addresses for notifications. What was left
+// by devices that were removed goes when it is that old itself. One that is connected now is here. Called each hour
+// (trust-clean.js). Answers how many devices were forgotten.
+export function forgetOld(at = Date.now()) {
+  let names = [];
+  try { names = fs.readdirSync(dir).filter((f) => f.endsWith('.json')); } catch { return 0; }
+  let n = 0;
+  for (const f of names) {
+    const carbon = readJson(path.join(dir, f), null)?.carbon;
+    if (!carbon || fileOf(carbon) !== path.join(dir, f)) continue;
+    try { n += forgetOldOf(carbon, at); } catch (e) { console.error(`[beetle] The devices of ${carbon} that weren’t here for 60 days stay:`, e.message); }
+  }
+  return n;
+}
+function forgetOldOf(carbon, at) {
+  const r = read(carbon);
+  const before = JSON.stringify(r);
+  const isOld = (t) => at - (Date.parse(t) || 0) >= SEEN;
+  const gone = [];
+  for (const [key, d] of Object.entries(r.devices)) {
+    if (!isOld(d.seen_at)) continue;
+    const its = auth.stands(d.sid) && signInOf(d);
+    if (onlineNow(carbon, key)) d.seen_at = now();
+    else if (!its || !feed.isOpen(its)) { gone.push(key); delete r.devices[key]; }
+    // Open with this sign-in: this one, unless another device has the same.
+    else if (Object.values(r.devices).filter((x) => x.sid === d.sid).length === 1) d.seen_at = now();
+  }
+  const refs = new Set(gone.map((key) => refOf(r, key)));
+  const there = new Set(Object.keys(r.devices).map((key) => refOf(r, key)));
+  const stays = (target, t) => !target || there.has(target) || (!refs.has(target) && !isOld(t));
+  const timeOf = (x) => x.updated_at || x.at || x.created_at || x.started_at;
+  for (const k of ['requests', 'rules', 'inbox', 'permits']) r[k] = (r[k] || []).filter((x) => stays(x.target, timeOf(x)));
+  for (const k of ['widgets', 'lives']) r[k] = Object.fromEntries(Object.entries(r[k] || {}).filter(([, x]) => stays(x.target, timeOf(x))));
+  r.events = r.events.filter((e) => stays(e.source?.id, timeOf(e)));
+  r.heard = r.heard.filter((x) => !refs.has(String(x).split(':')[0]));
+  if (gone.includes(r.presence?.device)) r.presence = null;
+  for (const l of Object.values(r.lives)) for (const key of gone) { delete l.tokens?.[key]; delete l.started?.[key]; }
+  if (JSON.stringify(r) === before) return 0;
+  writeJson(fileOf(carbon), r);
+  if (!gone.length) return 0;
+  keepFor(carbon);
+  accessChanged(carbon);
+  feed.installs(carbon);
+  feed.tell(carbon, { type: 'app' });
+  return gone.length;
 }
 
 // A phone whose app was said to be deleted asks something after all: it is there again, as it was. One that says which it is, is
