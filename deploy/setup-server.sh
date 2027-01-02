@@ -232,6 +232,18 @@ CONF
   sudo chmod 0644 /etc/needrestart/conf.d/50-beetle.conf
 fi
 
+# The server's own log: 180 days, as India's CERT-In asks for and the privacy page says, and then it goes. A file a day, as
+# only whole files are let go of.
+sudo mkdir -p /etc/systemd/journald.conf.d
+sudo tee /etc/systemd/journald.conf.d/50-beetle.conf >/dev/null <<'CONF'
+# Written by Beetle's deploy/setup-server.sh (docs/trust.md, "The clocks").
+[Journal]
+Storage=persistent
+MaxRetentionSec=180day
+MaxFileSec=1day
+CONF
+sudo systemctl restart systemd-journald
+
 # Beetle's secrets: systemd reads them as root and hands them to Beetle alone.
 if [ -e /etc/beetle.env ]; then
   sudo chown root:root /etc/beetle.env

@@ -4,7 +4,7 @@
 //   data/trust/people/<uuid>.json   { uuid, id,
 //       age: { ok: true, at, by: 'accounts' | 'date' | 'signal', from },            never a date of birth, nor an age
 //       birthday: '03-04',          the day and the month of somebody of 18 and over, to wish them well. Never the year.
-//                                   null: they don't want it kept, and it isn't written again
+//                                   null: they turned birthdays off, and it isn't written again
 //       agreed: [{ what: 'terms' | 'rules' | 'ai', version, at, on: { platform, app } }],   every yes they gave, the newest last
 //       seen: { coming: { terms: '2027-03-01' }, remind: when } }
 //   data/trust/away.json    { "<hash>": { until, by } }     who was turned away, by a keyed hash of their account: no id, no name, no age
@@ -74,11 +74,17 @@ const passedAlready = (uuid) => ({ uuid, id: null, age: { ok: true, at: now(), b
 // '03-04', or null: for wishing them a happy birthday, and for themself to see (my-data.js). Nobody else is told: no other
 // person, no organization, not the admin panel and not the analytics.
 export const birthdayOf = (account) => get(account?.uuid)?.birthday || null;
-// For who looks after the celebration: somebody says their day themself ('03-04'), or wants none kept (null). Then it goes at
-// once, and what Silicon Accounts says with the next sign-in doesn't bring it back.
+// For the switch in Settings. Off: the day goes at once, only the "off" stays, and what Silicon Accounts says with the next
+// sign-in doesn't bring it back. On again: the next date from there counts, or they give the day themself ('03-04').
+export const celebrates = (account) => get(account?.uuid)?.birthday !== null;
+export function celebrate(account, on) {
+  if (celebrates(account) === !!on) return;
+  change(account, (x) => { if (on) delete x.birthday; else x.birthday = null; });
+  feed.tell(account.id, { type: 'my_data' });
+}
 export function setBirthday(account, day) {
   if (!passed(account)) throw new HttpError(409, 'age_first', 'First say when you were born.');
-  if (day !== null && (!/^\d\d-\d\d$/.test(day) || ageOn(`2000-${day}`) === null)) throw bad('A birthday is a month and a day, like 03-04.');
+  if (!/^\d\d-\d\d$/.test(day) || ageOn(`2000-${day}`) === null) throw bad('A birthday is a month and a day, like 03-04.');
   change(account, (x) => { x.birthday = day; });
   feed.tell(account.id, { type: 'my_data' });
 }
@@ -292,12 +298,12 @@ export function agree({ req, session, body }) {
   return state(session, req);
 }
 // A work account of somebody who passed both steps on an account of their own: one person is asked once (routes-trust.js
-// knows that the two belong together). `through`: the account they did it on. Their birthday isn't carried
-// along: an account has one only where its date was given, to Silicon Accounts or here.
+// knows that the two belong together). `through`: the account they did it on. Their birthday comes
+// along, as somebody may use only the one for work some day: there too only they see it, and nobody of the organization.
 export function follow(account, other) {
   const from = get(other?.uuid);
   if (!from?.age?.ok || passed(account)) return false;
-  change(account, (x) => { x.age = { ...from.age, through: other.id }; x.agreed = [...x.agreed, ...from.agreed.map((a) => ({ ...a, through: other.id }))]; x.seen = { ...from.seen, ...x.seen }; });
+  change(account, (x) => { x.age = { ...from.age, through: other.id }; if (from.birthday !== undefined) x.birthday = from.birthday; x.agreed = [...x.agreed, ...from.agreed.map((a) => ({ ...a, through: other.id }))]; x.seen = { ...from.seen, ...x.seen }; });
   heard(account, true);
   return true;
 }

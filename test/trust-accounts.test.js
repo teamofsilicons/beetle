@@ -46,26 +46,32 @@ test('a date that was really given, 18 or older: nobody is asked, and only that 
   assert.deepEqual(files.map((f) => f.name), [`${t.uuids.bo}.json`], 'and in one file only, their own');
 });
 
-test('a birthday: it follows a correction, a work account doesn’t get it, and it goes with the account', async () => {
+test('a birthday: it follows a correction, a work account has it too, it goes with the account, and off means gone', async () => {
   const account = { id: 'c:bo', uuid: t.uuids.bo, timezone: 'Asia/Kolkata' };
   await trust.told(account, { dob: '1987-06-15', dob_given: true });
   assert.equal(trust.birthdayOf(account), '06-15');
   assert.equal(trust.birthdayOf({ uuid: t.uuids.dee }), null, 'nobody knows it yet');
   const work = { id: 'c:bo.acme', uuid: t.uuidOf('c:bo.acme') };
   assert.ok(trust.follow(work, account));
-  assert.deepEqual([trust.passed(work), trust.birthdayOf(work)], [true, null]);
+  assert.deepEqual([trust.passed(work), trust.birthdayOf(work)], [true, '06-15']);
   trust.forget(work.uuid, work.id);
   assert.equal(trust.birthdayOf(work), null);
-  // Somebody wants none: it goes, and the next sign-in doesn't bring it back. Later they say it themself.
-  trust.setBirthday(account, null);
+  // Off: it goes, and the next sign-in doesn't bring it back. On again: the next date counts, or the one they give.
+  trust.celebrate(account, false);
   await trust.told(account, { dob: '1987-06-05', dob_given: true });
-  assert.equal(trust.birthdayOf(account), null);
+  assert.deepEqual([trust.birthdayOf(account), trust.celebrates(account), (await t.call('bo', 'GET', '/api/my-data')).body.birthday], [null, false, null]);
   assert.ok(!/06-05/.test(everything()));
-  for (const day of ['02-30', '13-01', '1987-06-05', '', undefined, 605]) assert.throws(() => trust.setBirthday(account, day), { status: 400 }, `${day}`);
+  for (const day of ['02-30', '13-01', '1987-06-05', '', undefined, null, 605]) assert.throws(() => trust.setBirthday(account, day), { status: 400 }, `${day}`);
   trust.setBirthday(account, '02-29');
   assert.equal(trust.birthdayOf(account), '02-29');
   assert.throws(() => trust.setBirthday({ id: 'c:nobody', uuid: t.uuidOf('c:nobody') }, '03-04'), { code: 'age_first' });
+  trust.celebrate(account, false);
+  trust.celebrate(account, true);
+  assert.deepEqual([trust.birthdayOf(account), trust.celebrates(account)], [null, true], 'nobody knows it yet');
   await trust.told(account, { dob: '1987-06-05', dob_given: true });
+  assert.equal(trust.birthdayOf(account), '06-05');
+  trust.celebrate(account, true);
+  assert.equal(trust.birthdayOf(account), '06-05', 'on twice changes nothing');
 });
 
 test('the step says why it asks, and to a work account nothing of silicons of its own', async () => {
