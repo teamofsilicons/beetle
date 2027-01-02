@@ -39,7 +39,7 @@ function draw(a) {
           el('tbody', {}, a.largest.map((h) => el('tr', {}, el('td', {}, el('a', { href: linkTo(h.id) }, h.name || h.id)), el('td', { class: 'n' }, size(h.disk) || '–'), el('td', { class: 'n' }, size(h.memory) || '–'))))))),
       el('div', { class: 'col' },
         card('What Beetle needs', { key: 'services', side: el('span', { class: 'dim' }, up === a.services.length ? 'All of it answers' : `${a.services.length - up} of ${a.services.length} don’t answer`) }, el('ul', { class: 'things' }, a.services.map((s) => el('li', { class: 'thing' }, levelIcon(s.ok ? 'well' : 'bad'),
-          el('div', { class: 'thing-words' }, el('b', {}, s.name), facts(s.why)), el('span', { class: 'dim' }, s.ok ? `${count(s.ms)} ms` : s.status ? `Error ${s.status}` : 'No answer'))))),
+          el('div', { class: 'thing-words' }, el('b', {}, s.name), facts(s.why)), el('span', { class: 'dim' }, s.push ? (s.ok ? 'Takes Beetle’s key' : 'Refuses Beetle’s key') : s.ok ? `${count(s.ms)} ms` : s.status ? `Error ${s.status}` : 'No answer'))))),
         card('Beetle on people’s devices', { key: 'apps' }, a.apps.length ? el('table', { class: 'table' }, el('thead', {}, el('tr', {}, el('th', {}, 'App'), el('th', {}, 'Version'), el('th', { class: 'n' }, 'Devices'))),
           el('tbody', {}, a.apps.map((d, i) => el('tr', {}, el('td', {}, a.apps[i - 1]?.system === d.system ? el('span', { class: 'unseen' }, d.system) : d.system), el('td', {}, d.version || 'Not said', ' ', d.behind && badge(`${a.newest.find((n) => n.system === d.system)?.version || 'A newer one'} is out`, 'warn')), el('td', { class: 'n' }, count(d.devices))))))
           : empty('devices', 'No app has been heard of', 'People use Beetle in a browser only, or no app has come by yet.')),

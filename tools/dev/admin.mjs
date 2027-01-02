@@ -4,6 +4,7 @@
 //   npm run dev:admin                      prints where to open it; Ctrl+C ends it and removes what it made
 //   npm run dev:admin -- --port 4880       on another port
 //   npm run dev:admin -- --more 300        with that many people more
+//   npm run dev:admin -- --day 2027-10-29  on another day, for what is celebrated then
 //   npm run dev:admin -- --posthog empty   on (the numbers are made up), empty, refused, away, busy, or off (no key)
 import fs from 'node:fs';
 import os from 'node:os';
@@ -33,6 +34,6 @@ try {
   seed(data, { more: Number(given('more', 0)) });
   seedTrust(data);
   const admin = `http://admin.localhost:${port}`;
-  host = await createHost({ silicons: [], data, port, env: { ...envFor(world, { data, admin }), ...(posthog === 'off' ? { BEETLE_POSTHOG_READ_KEY: '' } : {}) } });
+  host = await createHost({ silicons: [], data, port, env: { ...envFor(world, { data, admin }), ...(given('day') ? { BEETLE_DAY: given('day'), BEETLE_STANDIN: '1' } : {}), ...(posthog === 'off' ? { BEETLE_POSTHOG_READ_KEY: '' } : {}) } });
   console.log(`The admin panel: ${admin}\nWho answers, and what PostHog says: ${world.url}/world?down=organizations  ${world.url}/world?down=  ${world.url}/world?posthog=empty\nEverybody in it is made up. Ctrl+C ends it.`);
 } catch (e) { console.error(e.message); process.exitCode = 1; await end(); }

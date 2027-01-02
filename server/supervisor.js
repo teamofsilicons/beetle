@@ -850,13 +850,14 @@ export async function requestTing(handle, carbon, message, data, conversation, k
 
 // What changed under it with a new Beetle, and what to try (updates.js): where it hears everything else when
 // that is one session, and otherwise in a session of its own. Nobody's chat shows it. `key`: heard once.
-export async function updateTing(handle, message, key) {
+// The birthday of its person comes the same way (celebrations.js): `said` is then the line in its log.
+export async function updateTing(handle, message, key, said = 'It was told what changed with this Beetle.') {
   const s = stateOf(handle);
   const spec = silicons.load(handle);
   const text = await silicons.readFile(spec).then((f) => f.text, () => '');
   const known = !text || /^on\s+ting\.beetle\.update\s*:/m.test(text);
   const given = await give(s, known ? 'beetle.update' : 'beetle.phone', { from: isOrg(spec.owner) ? spec.maker?.id || spec.id : spec.owner, message: known ? message : `(from Beetle itself, not a phone) ${message}`, conversation_id: spec.oneSession ? 'main' : 'beetle-update', trust: 255 }, key);
-  log(s, 'event', 'It was told what changed with this Beetle.');
+  log(s, 'event', said);
   return given;
 }
 

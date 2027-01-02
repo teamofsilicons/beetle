@@ -28,7 +28,7 @@ export function item(e, { short = false } = {}) {
 
 const dayName = (at) => { const d = new Date(at); const back = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / 86400e3); return back === 0 ? 'Today' : back === 1 ? 'Yesterday' : d.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) }); };
 
-export function open(root, { at }) {
+export function open(root, { at, me }) {
   const want = { q: at.query.get('q') || '', type: Object.hasOwn(TYPE, at.query.get('type') || '') ? at.query.get('type') || '' : '', home: at.query.get('home') || '', limit: STEP };
   const filters = el('div', {});
   const body = el('div', {});
@@ -40,9 +40,9 @@ export function open(root, { at }) {
     history.replaceState(null, '', `#/log${q.size ? `?${q}` : ''}`);
     list.again();
   }
-  root.append(el('h1', {}, 'Log'), el('p', { class: 'about' }, 'Everything that was changed here, who opened which report, and who signed in. Nothing in it can be changed.'), el('div', { class: 'tools' }, field), filters, body);
+  root.append(el('h1', {}, 'Log'), el('p', { class: 'about' }, me.reads ? 'Everything that was changed here, who opened which report, and who signed in. Nothing in it can be changed.' : 'What was changed here, and who signed in. Nothing in it can be changed. What was done about reports and accounts is shown to owners and admins.'), el('div', { class: 'tools' }, field), filters, body);
   const list = live(body, { every: 30, rows: 6, get: ({ quiet, signal }) => ask('log', want, { quiet, signal }), draw: (a) => {
-    swap(filters, el('div', { class: 'tools' }, chips('Show', Object.entries(TYPE), want.type, (type) => change({ type })), want.home && button(`Only ${want.home}`, { kind: 'sm', icon: 'x', key: 'home', 'aria-label': `Only about ${want.home}. Show everybody’s`, on: { click: () => change({ home: '' }) } })));
+    swap(filters, el('div', { class: 'tools' }, chips('Show', Object.entries(TYPE).filter(([k]) => me.reads || k !== 'opened'), want.type, (type) => change({ type })), want.home && button(`Only ${want.home}`, { kind: 'sm', icon: 'x', key: 'home', 'aria-label': `Only about ${want.home}. Show everybody’s`, on: { click: () => change({ home: '' }) } })));
     if (!a.items.length) return empty('notebook', want.q || want.type || want.home ? 'Nothing found' : 'Nothing yet', want.q ? 'Look for a name, an id, or a word of the reason.' : 'The first change or sign-in shows up here.');
     const days = [];
     for (const e of a.items) { const d = dayName(e.at); if (days.at(-1)?.d !== d) days.push({ d, list: [] }); days.at(-1).list.push(e); }
