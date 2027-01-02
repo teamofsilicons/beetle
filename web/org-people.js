@@ -68,8 +68,7 @@ const KIND = { mac: ['Mac', 'laptop'], windows: ['Windows computer', 'desktop'],
 export const kindName = (kind) => KIND[kind]?.[0] || 'Device';
 export function signInRow(i, { end = null } = {}) {
   const [name, mark] = KIND[i.device?.kind] || ['Device', 'globe'];
-  const own = i.device?.name?.name || i.device?.name;
-  return h('div', { class: 'hub-row' }, icon(mark, 'hub-lead'), h('span', { class: 'hub-words' }, h('b', {}, typeof own === 'string' ? own : name), h('small', {}, [i.device?.app ? `Beetle ${i.device.app}` : null, i.this ? 'This device' : lastHere(i), i.since ? `signed in ${day(i.since, { day: 'numeric', month: 'short' })}` : null].filter(Boolean).join(' · '))), end);
+  return h('div', { class: 'hub-row' }, icon(mark, 'hub-lead'), h('span', { class: 'hub-words' }, h('b', {}, i.device?.name || name), h('small', {}, [i.device?.app ? `Beetle ${i.device.app}` : null, i.this ? 'This device' : lastHere(i), i.since ? `signed in ${day(i.since, { day: 'numeric', month: 'short' })}` : null].filter(Boolean).join(' · '))), end);
 }
 // This very one is ended from the account menu.
 export const mayEnd = (who, i) => who.may_sign_out && !i.this;
@@ -143,7 +142,7 @@ function onePage(ctx, box, t, uuid) {
 
       may ? [head(''), h('div', { class: 'hub-card' },
         h('button', { class: 'hub-row', type: 'button', 'data-changes': '', 'data-key': 'handle', onclick: () => rename(ctx, who, page) }, icon('identification-card', 'hub-lead'), h('span', { class: 'hub-words' }, h('b', {}, 'Change handle'), h('small', {}, `Now ${bare(who.id)}`)), icon('caret-right', 'tail')),
-        h('button', { class: 'hub-row danger', type: 'button', 'data-changes': '', 'data-key': 'remove', onclick: () => remove(ctx, who) }, icon('user-minus', 'hub-lead'), h('span', { class: 'hub-words' }, h('b', {}, `Remove from ${org.name}`)), icon('caret-right', 'tail')))] : null,
+        h('button', { 'data-count': 'org.remove', class: 'hub-row danger', type: 'button', 'data-changes': '', 'data-key': 'remove', onclick: () => remove(ctx, who) }, icon('user-minus', 'hub-lead'), h('span', { class: 'hub-words' }, h('b', {}, `Remove from ${org.name}`)), icon('caret-right', 'tail')))] : null,
       who.me ? [head(''), h('div', { class: 'hub-card' }, h('button', { class: 'hub-row', type: 'button', onclick: () => ctx.go('#/org/leave') }, icon('sign-out', 'hub-lead'), h('span', { class: 'hub-words' }, h('b', {}, `Leave ${org.name}`)), icon('caret-right', 'tail')))] : null,
     ];
   } });
