@@ -80,9 +80,9 @@ export const ABOUT = {
   },
   'trust.pause': {
     title: (p) => (isOrg(p) ? 'Pause the organization' : 'Pause the account'), typed: true, interrupts: true,
-    says: (p) => (isOrg(p) ? `Its silicons stop, ${running(p)} that run now among them, and nobody can start them until this is lifted. Its people can still sign in. Nothing is deleted. Its owners and admins read why, and can tell us that we are wrong.`
+    says: (p) => (isOrg(p) ? `Its silicons stop${running(p) ? ` (${running(p)} ${running(p) === 1 ? 'runs' : 'run'} now)` : ''}, and nobody can start them until this is lifted. Its people can still sign in. Nothing is deleted. Its owners and admins read why, and can tell us that we are wrong.`
       : `They can’t use Beetle, and their silicons stop${running(p) ? `: ${running(p)} that run${running(p) === 1 ? 's' : ''} now` : ''}. Nothing is deleted. They read why, and can tell us that we are wrong.`),
-    fields: (p, t, { kind }) => [RULE(kind), UNTIL, REASON(isOrg(p) ? 'we paused it' : 'we paused your account')], reads: (p) => (isOrg(p) ? reads('home_paused', p.name) : pausedPages()),
+    fields: (p, t, { kind }) => [RULE(kind), UNTIL, REASON(isOrg(p) ? `we paused the silicons of ${p.name}` : 'we paused your account')], reads: (p) => (isOrg(p) ? reads('home_paused', p.name) : pausedPages()),
     check: (p) => { const s = trusted.stands(p)?.state; if (s === 'paused' || s === 'closed') throw new Said(409, 'stopped', `Their account is ${LABEL[s]} already.`); },
     async run(p, t, { me, value, report }) { const until = untilOf(value); await decides('account_paused', me, p, { rule: ruleOf(value), words: written(value, 'words', 10, WHY), until, report }); return `Paused${until ? ` until ${dayOf(until)}` : ''}, and nothing of theirs runs.`; },
   },

@@ -94,7 +94,7 @@ Looking never starts a Home: what is stopped is shown as stopped, with what was 
 PostHog is the source of truth. Beetle's server asks it with a personal key (`BEETLE_POSTHOG_READ_KEY`, allowed to read
 queries and nothing else; `BEETLE_POSTHOG_PROJECT`, `BEETLE_POSTHOG_URL`), two questions at a time, keeps each answer 15
 minutes, and never gives the key to a browser or a log. When PostHog doesn't answer, the last numbers stay, with their time. PostHog knows people by their account uuid only; the name is put to it here. The pages know
-three states: not connected yet, connected but no events yet, and numbers. The events, the words
+three states: not connected yet, connected but no events yet, and numbers. Who was never asked whether they may be counted is in none of them, and the page says so. The events, the words
 and the questions are those of `docs/analytics.md`: `server/admin-numbers.js` holds its queries word for word, and a test
 compares the two.
 
