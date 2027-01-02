@@ -8,7 +8,8 @@
 // unless told otherwise:
 //   message      an alert its notification extension rewrites with the words, read from Beetle
 //   phone        the same when there is something to show the carbon; else a quiet wake
-//   read, call.gone   a quiet wake
+//   read, call.gone, account.gone   a quiet wake
+//   org          an alert whose words the app opens (phone.js, tellOf)
 //   call         a VoIP push (the system's own incoming-call screen), to the phone's VoIP token;
 //                none to a phone without one (calls ringing is off there)
 //   live         a Live Activity's next state, to that activity's own token
@@ -158,6 +159,8 @@ export async function send({ token, env, type = 'alert', kind = '', priority, tt
   return 'failed';
 }
 
+const ABOUT = { asked: 'Someone asks to come in', let_in: 'You’ve been let in', silicon_asked: 'Someone asks for a silicon', silicon_answered: 'Your request for a silicon was answered', owner_offer: 'You’re offered ownership' };
+
 // What one of Beetle's pushes (`data`, as Android gets it) is for an iPhone: none, one or two
 // pushes, each naming the token of the phone's it goes to (`field`: push, voip or widgets_push).
 // `show`: there is something to show the carbon, so iOS must show a notification.
@@ -181,6 +184,8 @@ export function messagesFor(device, data, { show = false, ttl = 86400, collapse 
   if (data.type === 'message') out.push(shown({ title: 'Beetle', body: 'New message' }, data.key ? { 'thread-id': String(data.key) } : {}));
   // A call they are on, sent to this phone. Not by the call screen: nothing rings until they take it here.
   else if (data.type === 'call.offer') out.push(shown({ title: 'Beetle', body: 'Take your call here?' }, data.offer?.ringid ? { 'thread-id': `call-${data.offer.ringid}` } : {}));
+  // Something of an organization: the app puts the words in, as it does a message's.
+  else if (data.type === 'org') out.push(shown({ title: 'Beetle', body: ABOUT[data.what] || 'Something is new in your organization' }, { 'thread-id': `org-${data.for}` }));
   else if (data.type === 'phone' && show) out.push(shown({ title: 'Beetle', body: 'A silicon has something for you' }, {}, { ...data, urgent: true }));   // `collapse` is its item's id: only a newer push of the same item replaces it
   else out.push(quiet());
   return out;
