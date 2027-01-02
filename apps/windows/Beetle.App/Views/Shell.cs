@@ -151,6 +151,7 @@ public sealed class Shell : Window
         Uncover();
         CloseSheets();
         CloseSettings();
+        Papers.Away();
         ChatWindow.CloseAll();
         LeavePage();
         _page.Child = null;
@@ -199,19 +200,29 @@ public sealed class Shell : Window
     /// <summary>Their organization doesn't allow an app that Beetle needs: nothing else of this account can be shown until it does.</summary>
     private static bool Blocked => Here.Repo is { SignedIn: true, Blocked: not null };
 
+    /// <summary>When they were born or the terms come first, or their account can't be used now: until then there is nothing else of it (Trust/TrustPage.cs).</summary>
+    private static bool Must => Here.Repo.SignedIn && Here.Hub.Trust.Must;
+
     /// <summary>Opens a page that fills the window: "accounts/add", "org/new", "org/join/…". False when that is another kind of place.</summary>
     /// <param name="where">Which one.</param>
     /// <param name="then">Where it leads once they have chosen.</param>
     public bool Begins(string where, string? then = null)
     {
         if (Begin.Page(where) is not { } page) return false;
+        if (where == "trust" && !Must) return true;
+        // What they came for waits until that is settled. Another account they can go to at any time.
+        if (Must && where is not ("trust" or "accounts/add"))
+        {
+            if (Begun is { At: "trust" } first) { first.Then = where; return true; }
+            (where, then, page) = ("trust", where, new TrustPage());
+        }
         CloseSheets();
         CloseSettings();
         var was = Begun;
         // The one before lets go first: both may listen to the same.
         was?.Dispose();
         _begin.Children.Clear();
-        _begin.Children.Add(new Begin(where, page, !Chooses && where != "blocked", then ?? was?.Then));
+        _begin.Children.Add(new Begin(where, page, (!Chooses || Must) && where is not ("blocked" or "trust"), then ?? was?.Then));
         // Nothing under it is read out, or reached with the keyboard.
         foreach (UIElement e in _fills.Children) if (e != _begin) e.Visibility = Visibility.Hidden;
         return true;
@@ -231,6 +242,7 @@ public sealed class Shell : Window
         if (Begun is null) return;
         Uncover();
         if (Blocked) Begins("blocked");
+        else if (Must) Begins("trust");
         else if (Chooses) Begins("start");
         else if (Chat is { } c) c.Composer.Focus_();
         else _bar?.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
@@ -241,7 +253,16 @@ public sealed class Shell : Window
     {
         // (Over another page that fills the window it waits: they may be on their way to another account.)
         if (Blocked) { if (Begun is null or { At: "start" }) Begins("blocked"); }
-        else if (Begun is { At: "blocked" }) EndBegin();
+        else if (Must)
+        {
+            if (Begun?.At is "trust" or "accounts/add") return;
+            // Nothing of the account is left on screen, here or in a window of its own.
+            var then = Begun?.At is null or "start" or "blocked" ? null : Begun.At;
+            ChatWindow.CloseAll();
+            if (Chat is not null) Place_("");
+            Begins("trust", then);
+        }
+        else if (Begun is { At: "blocked" or "trust" } was) { Papers.Away(); EndBegin(); if (was.Then is { } on) Go(on); }
         else if (Chooses) { if (Begun is null) Begins("start"); }
         else if (Begun is { At: "start" } b && Here.Repo.Me is { Start: null }) { EndBegin(); if (b.Then is { } then) Go(then); }
     }
@@ -252,7 +273,7 @@ public sealed class Shell : Window
 
     public void Go(string where)
     {
-        if (!Here.Repo.SignedIn || Begins(where) || Blocked) return;
+        if (!Here.Repo.SignedIn || Begins(where) || Blocked || Must) return;
         // They came by a link to one silicon. Now they want one of their own, or a Home: how they use Beetle is asked first.
         if (Here.Repo.Me?.Start == "later" && where is "new" or "home") { Begins("start", where); return; }
         if (!Chooses) Uncover();
@@ -293,6 +314,7 @@ public sealed class Shell : Window
             try { Here.Accounts.Use(of); } finally { _to = null; }
             return;
         }
+        if (Must) return;
         if (!Chooses) Uncover();
         if (ChatWindow.Raise(key)) return;
         if (Here.Repo.Item(key) is { Unfinished: true, Handle: { } h }) { Go("new/" + h); return; }

@@ -1,0 +1,686 @@
+{
+ "new": {
+  "state": "ok",
+  "next": "age",
+  "must": true,
+  "by": null,
+  "contact": {
+   "privacy": "help@example.com",
+   "abuse": "help@example.com",
+   "safety": "help@example.com",
+   "grievance": "help@example.com"
+  },
+  "words": {
+   "title": "When were you born?",
+   "text": "Your birth date lets us check your age, and wish you a happy birthday when the day comes. Beetle keeps the day and the month, not the year.",
+   "fields": {
+    "day": "Day",
+    "month": "Month",
+    "year": "Year"
+   },
+   "says": {
+    "day": "Day you were born",
+    "month": "Month you were born",
+    "year": "Year you were born"
+   },
+   "button": "Continue",
+   "missing": "Please fill in the day, the month and the year.",
+   "wrong": "That date doesn’t fit. Please check the day, the month and the year.",
+   "tries": "That’s a lot of tries. Please try again at {time}.",
+   "confirm": {
+    "title": "Born on {date}?",
+    "text": "Please check it. You can’t change it here afterwards.",
+    "no": "Change it",
+    "yes": "Yes, that’s right"
+   },
+   "why": {
+    "link": "Why do you ask?",
+    "text": "For two reasons. The law has different rules for different ages, so we ask everybody. And we like birthdays: on yours, Beetle looks a little festive for you, and your own silicons know about it. You can turn that off in Settings. We don’t show the day to anybody else, and Beetle doesn’t keep the year."
+   }
+  }
+ },
+ "terms": {
+  "state": "ok",
+  "next": "terms",
+  "must": true,
+  "by": null,
+  "contact": {
+   "privacy": "help@example.com",
+   "abuse": "help@example.com",
+   "safety": "help@example.com",
+   "grievance": "help@example.com"
+  },
+  "version": "2027-01-02",
+  "words": {
+   "title": "Before you begin",
+   "text": "What you can count on from us, and what we ask of you.",
+   "changes": [],
+   "ticks": [
+    {
+     "id": "terms",
+     "text": "I agree to the [terms] and the [rules]."
+    },
+    {
+     "id": "ai",
+     "text": "What I share with a silicon goes to the AI company it thinks with, such as Anthropic, OpenAI or Google. I’m OK with that.",
+     "small": "That’s how a silicon thinks: with your messages and files, and with what you let it see, through the AI account connected in its Home. Calls with a silicon go through OpenAI."
+    }
+   ],
+   "more": "What we keep, why and for how long is on the [privacy] page.",
+   "button": "Continue",
+   "open": "Please tick what’s still open. If you’d rather not, there are other ways below.",
+   "data": "I’d rather not: get a copy or delete my account",
+   "out": "Sign out",
+   "links": {
+    "terms": "/terms",
+    "rules": "/rules",
+    "privacy": "/privacy"
+   }
+  }
+ },
+ "again": {
+  "state": "ok",
+  "next": "terms",
+  "must": true,
+  "by": null,
+  "contact": {
+   "privacy": "help@example.com",
+   "abuse": "help@example.com",
+   "safety": "help@example.com",
+   "grievance": "help@example.com"
+  },
+  "version": "2027-01-02",
+  "words": {
+   "title": "We’ve changed our terms",
+   "text": "Here’s what’s different:",
+   "changes": [
+    "You can pay for more room.",
+    "Organizations have an agreement of their own.",
+    "These are our first terms",
+    "These are our first rules"
+   ],
+   "ticks": [
+    {
+     "id": "terms",
+     "text": "I agree to the [terms] and the [rules]."
+    }
+   ],
+   "more": "What we keep, why and for how long is on the [privacy] page.",
+   "button": "Continue",
+   "open": "Please tick what’s still open. If you’d rather not, there are other ways below.",
+   "data": "I’d rather not: get a copy or delete my account",
+   "out": "Sign out",
+   "links": {
+    "terms": "/terms",
+    "rules": "/rules",
+    "privacy": "/privacy"
+   }
+  }
+ },
+ "coming": {
+  "state": "ok",
+  "next": null,
+  "must": false,
+  "by": null,
+  "contact": {
+   "privacy": "help@example.com",
+   "abuse": "help@example.com",
+   "safety": "help@example.com",
+   "grievance": "help@example.com"
+  },
+  "version": "2027-01-02",
+  "agreed": "2027-01-02T12:18:45.858Z",
+  "coming": {
+   "text": "Here’s what’s different:",
+   "after": "You don’t have to do anything today.",
+   "button": "OK",
+   "read": "Read all of it",
+   "items": [
+    {
+     "doc": "terms",
+     "title": "Our terms change on 2 February 2027",
+     "from": "2027-02-02",
+     "changes": [
+      "You can pay for more room.",
+      "Organizations have an agreement of their own."
+     ],
+     "url": "/terms/2027-02-02"
+    }
+   ]
+  },
+  "remind": null,
+  "news": {
+   "reports": 1,
+   "acts": 0
+  }
+ },
+ "remind": {
+  "state": "ok",
+  "next": null,
+  "must": false,
+  "by": null,
+  "contact": {
+   "privacy": "help@example.com",
+   "abuse": "help@example.com",
+   "safety": "help@example.com",
+   "grievance": "help@example.com"
+  },
+  "version": "2027-01-02",
+  "agreed": "2026-09-24T12:18:45.867Z",
+  "coming": null,
+  "remind": {
+   "title": "Our rules, as a reminder",
+   "text": "These are our [rules] and our [terms]. When somebody breaks them, we can take down what they shared, or close their account. If you see something that isn’t right, please report it.",
+   "button": "OK",
+   "links": {
+    "rules": "/rules",
+    "terms": "/terms"
+   }
+  },
+  "news": {
+   "reports": 1,
+   "acts": 0
+  }
+ },
+ "away-with-things": {
+  "state": "away",
+  "next": null,
+  "must": true,
+  "on": "2027-01-16T12:18:45.874Z",
+  "words": {
+   "title": "See you when you’re 18",
+   "text": "Beetle is for people who are 18 or older, so we can’t let you in yet. We haven’t kept your birth date. What you made here will be deleted on 16 January 2027. Until then you can get a copy.",
+   "slip": "Typed the wrong date? Write to [privacy] with your id, c:ana, and we’ll look at it.",
+   "copy": "Get a copy",
+   "out": "Sign out",
+   "links": {
+    "privacy": "mailto:help@example.com"
+   }
+  },
+  "contact": {
+   "privacy": "help@example.com",
+   "abuse": "help@example.com",
+   "safety": "help@example.com",
+   "grievance": "help@example.com"
+  },
+  "keep": "sealed"
+ },
+ "paused": {
+  "state": "paused",
+  "next": null,
+  "act": "a_7f64ca6a3038b86e",
+  "on": "2027-01-09T12:18:45.877Z",
+  "must": true,
+  "by": null,
+  "contact": {
+   "privacy": "help@example.com",
+   "abuse": "help@example.com",
+   "safety": "help@example.com",
+   "grievance": "help@example.com"
+  },
+  "words": {
+   "title": "We’ve paused your account",
+   "text": "Everything of yours is still here. But you can’t use Beetle for now, and your silicons have stopped. On 9 January 2027 it all goes on by itself.",
+   "why": "Why we did this",
+   "object": "I don’t agree",
+   "copy": "Get a copy",
+   "out": "Sign out"
+  }
+ },
+ "closed": {
+  "state": "closed",
+  "next": null,
+  "act": "a_5cb5246360e898fd",
+  "on": "2027-02-01T12:18:45.885Z",
+  "waits": false,
+  "gone": false,
+  "must": true,
+  "by": null,
+  "contact": {
+   "privacy": "help@example.com",
+   "abuse": "help@example.com",
+   "safety": "help@example.com",
+   "grievance": "help@example.com"
+  },
+  "words": {
+   "title": "We’ve closed your account",
+   "text": "You can’t use Beetle any more. What you made is still here until 1 February 2027, and you can get a copy. After that it’s deleted.",
+   "why": "Why we did this",
+   "object": "I don’t agree",
+   "copy": "Get a copy",
+   "out": "Sign out"
+  }
+ },
+ "leaving": {
+  "state": "leaving",
+  "next": null,
+  "on": "2027-01-16T12:18:45.890Z",
+  "why": "asked",
+  "must": true,
+  "by": null,
+  "contact": {
+   "privacy": "help@example.com",
+   "abuse": "help@example.com",
+   "safety": "help@example.com",
+   "grievance": "help@example.com"
+  },
+  "words": {
+   "title": "Your account will be deleted on 16 January 2027",
+   "text": "Until then everything is still here, and your silicons rest. You can change your mind.",
+   "keep": "Keep my account",
+   "copy": "Get a copy",
+   "out": "Sign out"
+  }
+ },
+ "settled": {
+  "state": "ok",
+  "next": null,
+  "must": false,
+  "by": null,
+  "contact": {
+   "privacy": "help@example.com",
+   "abuse": "help@example.com",
+   "safety": "help@example.com",
+   "grievance": "help@example.com"
+  },
+  "version": "2027-01-02",
+  "agreed": "2027-01-02T12:18:45.896Z",
+  "coming": null,
+  "remind": null,
+  "news": {
+   "reports": 2,
+   "acts": 1
+  }
+ },
+ "acts": {
+  "items": [
+   {
+    "id": "a_fa3cb465fa45c381",
+    "at": "2027-01-02T12:18:45.906Z",
+    "what": "warned",
+    "title": "A word about our rules",
+    "text": "This is only a word: nothing has changed in your account.",
+    "org": null,
+    "about": {
+     "type": "person",
+     "id": "c:ana",
+     "name": "c:ana"
+    },
+    "rule": {
+     "id": "scam",
+     "title": "No scams, no spam",
+     "url": "/rules#scam"
+    },
+    "words": "A link of yours was posted in many places at once.",
+    "until": null,
+    "by": "Beetle’s team",
+    "automatic": false,
+    "reported": false,
+    "state": "on",
+    "over": null,
+    "object": {
+     "open": false,
+     "until": "2027-07-04T12:18:45.906Z",
+     "text": "Tell us what we got wrong. Somebody on our team reads it, and can change it. You have until 4 July 2027.",
+     "button": "Send",
+     "elsewhere": "You can also turn to somebody else: in India the Grievance Appellate Committee, at gac.gov.in, and anywhere a court.",
+     "said": null
+    }
+   }
+  ]
+ },
+ "reports": {
+  "items": [
+   {
+    "id": "r_8b57919bdfbdc567",
+    "no": "R-YZFBWQG",
+    "at": "2027-01-02T12:18:45.905Z",
+    "kind": {
+     "id": "scam",
+     "label": "Scam or spam"
+    },
+    "about": {
+     "type": "person",
+     "name": "Cy Park"
+    },
+    "state": "done",
+    "result": {
+     "id": "paused",
+     "at": "2027-01-02T12:18:45.905Z",
+     "text": "Thank you. We’ve stopped them for now.",
+     "words": "Thank you. Two others told us as well."
+    },
+    "again": {
+     "open": true,
+     "until": "2027-07-04T12:18:45.905Z",
+     "text": "Do you see it differently? Tell us until 4 July 2027, and we’ll look again.",
+     "said": null
+    }
+   },
+   {
+    "id": "r_4641c791d5d164c5",
+    "no": "R-7CJCSYR",
+    "at": "2027-01-02T12:08:04.680Z",
+    "kind": {
+     "id": "scam",
+     "label": "Scam or spam"
+    },
+    "about": {
+     "type": "person",
+     "name": "Bo"
+    },
+    "state": "arrived",
+    "result": null,
+    "again": {
+     "open": false,
+     "until": null,
+     "text": null,
+     "said": null
+    }
+   }
+  ]
+ },
+ "ok": {
+  "state": "ok",
+  "next": null,
+  "must": false,
+  "by": null,
+  "contact": {
+   "privacy": "help@example.com",
+   "abuse": "help@example.com",
+   "safety": "help@example.com",
+   "grievance": "help@example.com"
+  },
+  "version": "2027-01-02",
+  "agreed": "2027-01-02T12:18:45.916Z",
+  "coming": null,
+  "remind": null,
+  "news": {
+   "reports": 2,
+   "acts": 0
+  }
+ },
+ "kinds": {
+  "title": "What’s wrong?",
+  "text": "Somebody on our team reads every report. We don’t tell the person it’s about who sent it.",
+  "sent": {
+   "title": "This is what we’ll see",
+   "text": "This, and nothing else from your chats.",
+   "without": "Leave the message out"
+  },
+  "words": "Anything you’d like to add? You don’t have to.",
+  "send": "Send",
+  "cancel": "Cancel",
+  "kinds": [
+   {
+    "id": "child",
+    "label": "A child’s safety",
+    "about": "A child shown in a sexual way, approached by an adult, or in danger",
+    "help": "If a child is in danger right now, call the police: 112 in India and the EU, 999 in the UK, 911 in the US. In India, Childline is 1098.",
+    "asks": []
+   },
+   {
+    "id": "danger",
+    "label": "Somebody is in danger",
+    "about": "A threat to somebody’s life, or somebody who may hurt themself",
+    "help": "If somebody is in danger right now, call for help first: 112 in India and the EU, 999 in the UK, 911 in the US. You can talk to somebody too, also if it’s about you: findahelpline.com has numbers for many countries.",
+    "asks": []
+   },
+   {
+    "id": "intimate",
+    "label": "Intimate pictures without consent",
+    "about": "Real or made with AI, of you or of somebody else",
+    "help": "You don’t need to send us the picture. To have it taken down elsewhere too: takeitdown.ncmec.org if you’re under 18 in it, stopncii.org if you’re older.",
+    "asks": []
+   },
+   {
+    "id": "impersonation",
+    "label": "Pretending to be somebody else",
+    "about": "Somebody else’s name, face or voice, or an AI that says it is a person",
+    "help": null,
+    "asks": []
+   },
+   {
+    "id": "hate",
+    "label": "Harassment or hate",
+    "about": "Bullying, threats, stalking, or hate against a group",
+    "help": null,
+    "asks": []
+   },
+   {
+    "id": "violence",
+    "label": "Violence or terror",
+    "about": "Calls for violence, or praise for it",
+    "help": null,
+    "asks": []
+   },
+   {
+    "id": "scam",
+    "label": "Scam or spam",
+    "about": "Tricks to get money or passwords, or the same message to lots of people",
+    "help": null,
+    "asks": []
+   },
+   {
+    "id": "privacy",
+    "label": "Somebody’s private details",
+    "about": "An address, a number, papers or pictures shared without being asked",
+    "help": null,
+    "asks": []
+   },
+   {
+    "id": "copyright",
+    "label": "Copyright",
+    "about": "Your work, used without your permission",
+    "help": null,
+    "asks": [
+     {
+      "id": "work",
+      "label": "Which work is it, and where can we see it?",
+      "long": true
+     },
+     {
+      "id": "name",
+      "label": "Your full name"
+     },
+     {
+      "id": "reach",
+      "label": "An email or address where we reach you"
+     },
+     {
+      "id": "faith",
+      "label": "I believe in good faith that this use isn’t allowed by the owner, its agent or the law.",
+      "tick": true
+     },
+     {
+      "id": "right",
+      "label": "What I say here is accurate, and I own the right or act for its owner. I know I can be liable if it isn’t.",
+      "tick": true
+     }
+    ]
+   },
+   {
+    "id": "other",
+    "label": "Something else",
+    "about": "Anything that breaks our rules or the law",
+    "help": null,
+    "asks": []
+   }
+  ]
+ },
+ "look": {
+  "look": "sealed",
+  "sends": [
+   {
+    "label": "Who",
+    "value": "Bo (c:bo)",
+    "kind": "person"
+   },
+   {
+    "label": "From",
+    "value": "Ana Ruiz (c:ana)",
+    "kind": "person"
+   }
+  ],
+  "can": {
+   "without": false,
+   "also": 0,
+   "words": true
+  },
+  "text": "This, and nothing else from your chats."
+ },
+ "sent": {
+  "report": {
+   "id": "r_d0f73f495d4c71e7",
+   "no": "R-TX5WWZ8",
+   "at": "2027-01-02T12:18:45.923Z",
+   "kind": {
+    "id": "scam",
+    "label": "Scam or spam"
+   },
+   "about": {
+    "type": "person",
+    "name": "Bo"
+   },
+   "state": "arrived",
+   "result": null,
+   "again": {
+    "open": false,
+    "until": null,
+    "text": null,
+    "said": null
+   }
+  },
+  "thanks": {
+   "title": "Thank you for telling us",
+   "text": "We’ll answer you here. Your report is number R-TX5WWZ8.",
+   "button": "Done"
+  },
+  "block": {
+   "id": "c:bo",
+   "name": "Bo",
+   "label": "Block Bo"
+  },
+  "help": null
+ },
+ "blocks": {
+  "items": [],
+  "words": {
+   "title": "Blocked",
+   "none": "You haven’t blocked anybody.",
+   "ask": {
+    "title": "Block {name}?",
+    "text": "You won’t get messages, calls or invitations from {name} in Beetle any more. We don’t tell {name}, but they may notice.",
+    "more": "In groups you share, what {name} writes is folded up, and they still see what you write. Other apps that show Silicon DM still show their messages.",
+    "cancel": "Cancel",
+    "button": "Block {name}"
+   },
+   "done": "{name} is blocked.",
+   "undo": "Undo",
+   "calls": "{name} is blocked. Calls may still get through for a moment.",
+   "still": {
+    "text": "{name} can still talk to {silicon}.",
+    "leave": "Leave it",
+    "out": "Take {name} out"
+   },
+   "unblock": {
+    "title": "Unblock {name}?",
+    "text": "{name} can write to you and call you again.",
+    "cancel": "Cancel",
+    "button": "Unblock"
+   }
+  }
+ },
+ "data": {
+  "title": "Your data",
+  "birthday": null,
+  "copy": {
+   "state": "none",
+   "words": {
+    "title": "A copy of what’s yours",
+    "text": "Your chats, calls, silicons and settings, as a file. It takes a few minutes.",
+    "button": "Make a copy",
+    "making": "We’re making it. You can go on: it’ll be here when it’s done.",
+    "ready": "It’s ready, until {day}. Keep it somewhere safe: your chats are in it.",
+    "get": "Download",
+    "again": "That didn’t work, and it’s on our side. Please try again.",
+    "retry": "Try again"
+   }
+  },
+  "leaving": null,
+  "leave": {
+   "days": 14,
+   "confirm": "c:ana",
+   "words": {
+    "title": "Delete my Beetle account",
+    "text": "You have 14 days to change your mind. After that we can’t bring it back.",
+    "confirm": "Type c:ana to confirm.",
+    "button": "Delete my account",
+    "keep": "Keep my account",
+    "goes_title": "What’s deleted",
+    "goes": [
+     "Your silicons, with their memories, prompts, files and logs",
+     "Your Home, and its link to your AI accounts. The accounts themselves stay yours",
+     "Your list of chats, your settings, your birthday, and what your phones and computers told Beetle",
+     "What we know about how you used Beetle"
+    ],
+    "stays_title": "What stays, and where",
+    "stays": [
+     "With the people you wrote to: your messages, as with any letter, and what their silicons remember of you. The messages are in Silicon DM. Files are in Silicon Briefcase, where you can delete them. Calls are in Silicon Ring, and go when you delete your Ring account there.",
+     "Your sign-in: it belongs to Silicon Accounts and opens other apps too. You can delete it there, at accounts.teamofsilicons.com/settings. Then it’s gone everywhere.",
+     "With us, for a while: safety copies of our server, for 7 days. What you agreed to, your id and the day you left, for 180 days, because the law asks for it. The logs of our server and our team, with names, ids and times but nothing you wrote, for a year. And if there was something to settle, such as a report, what was said and decided, for a year after that. Then all of that is gone too."
+    ],
+    "orgs": "Your account in {name} stays. You leave {name} in its settings.",
+    "offer": {
+     "text": "{name} needs an owner, and you’re the only one.",
+     "hint": "Hand it on first, in the settings of {name}. If there’s nobody, write to us."
+    },
+    "sign_in": {
+     "text": "We can’t tell from here whether {name} has another owner.",
+     "hint": "Sign in with your account in {name}, then try again."
+    },
+    "silicons": {
+     "title": "And your silicons’ ids?",
+     "keep": "Keep them, for other apps",
+     "delete": "Delete them too"
+    }
+   },
+   "silicons": [],
+   "blocked": null,
+   "orgs": []
+  }
+ },
+ "pause": {
+  "id": "a_7f64ca6a3038b86e",
+  "at": "2027-01-02T12:18:45.911Z",
+  "what": "account_paused",
+  "title": "We’ve paused your account",
+  "text": "Everything of yours is still here. But you can’t use Beetle for now, and your silicons have stopped.",
+  "org": null,
+  "about": {
+   "type": "person",
+   "id": "c:ana",
+   "name": "c:ana"
+  },
+  "rule": {
+   "id": "scam",
+   "title": "No scams, no spam",
+   "url": "/rules#scam"
+  },
+  "words": "The same message went to many people who didn’t know you.",
+  "until": "2027-01-09T12:18:45.911Z",
+  "by": "Beetle’s team",
+  "automatic": false,
+  "reported": false,
+  "state": "on",
+  "over": null,
+  "object": {
+   "open": true,
+   "until": "2027-07-04T12:18:45.911Z",
+   "text": "Tell us what we got wrong. Somebody on our team reads it, and can change it. You have until 4 July 2027.",
+   "button": "Send",
+   "elsewhere": "You can also turn to somebody else: in India the Grievance Appellate Committee, at gac.gov.in, and anywhere a court.",
+   "said": null
+  }
+ }
+}

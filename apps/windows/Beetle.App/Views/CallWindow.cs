@@ -273,7 +273,7 @@ public sealed class CallWindow : Window
         var size = all.Count switch { 1 => 96, > 8 => 40, _ => 48 };
         var w = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Center };
         var fits = all.Count > 12 ? 11 : all.Count;
-        foreach (var p in all.Take(fits)) w.Children.Add(Person_(Col(4, new Avatar(p.Who, size, by) { Opacity = p.On ? 1 : 0.4 }, all.Count > 1 ? Tiny(p.Who.FirstName).AtMost(64).Middle() : null), $"{p.Who.Label}, {(p.On ? "on the call" : "ringing")}", [p]).Pad(3));
+        foreach (var p in all.Take(fits)) w.Children.Add(Person_(Col(4, new Avatar(p.Who, size, by) { Opacity = p.On ? 1 : 0.4 }, all.Count > 1 ? Ai.Beside(Tiny(p.Who.FirstName).AtMost(64).Middle(), p.Who, by, null, 9) : null), $"{Ai.Spoken(p.Who, by)}, {(p.On ? "on the call" : "ringing")}", [p]).Pad(3));
         if (all.Count > fits) w.Children.Add(Person_(Round(Text($"+{all.Count - fits}", 13, Skin.Second).Middle(), Skin.Muted, 12).Wide(size).Tall(size), $"{all.Count - fits} more", [.. all.Skip(fits)]).Pad(3).Top());
         return w;
     }
@@ -319,7 +319,7 @@ public sealed class CallWindow : Window
         if (sign == _isOver) return;
         _isOver = sign;
         _time = null;
-        var col = Col(3, Text(Here.Accounts.With(n.Title, n.By), 16, Skin.White, FontWeights.SemiBold, false), _timeOver = Text(Words_(n), 13, Skin.B(0xFFFFFF, 0.85), null, false));
+        var col = Col(3, Ai.Beside(Text(Here.Accounts.With(n.Title, n.By), 16, Skin.White, FontWeights.SemiBold, false), n.Group ? null : n.Who, n.By, Skin.White), _timeOver = Text(Words_(n), 13, Skin.B(0xFFFFFF, 0.85), null, false));
         foreach (var l in Lines_(n, true)) col.Children.Add(l);
         col.Children.Add(Text(Kept(n), 11.5, Skin.B(0xFFFFFF, 0.7), null, false));
         _head.Child = Round(col, Skin.B(0x000000, 0.42), 12, new(13, 9, 13, 10));
@@ -346,7 +346,7 @@ public sealed class CallWindow : Window
         if (r is null && o is null) return;
         if (_as == As.Small) { Shrink(false); return; }
         var (who, by) = (r?.From ?? o!.With, r is null ? o!.By : r.By);
-        _coming.Child = Round(Row(12, new Avatar(who, 40, by), Col(1, Text(Here.Accounts.With(who.Label, by), 15, null, FontWeights.SemiBold, false), Small(r is null ? "Take your call here?" : Calls.WordsFor(r))).At(v: VerticalAlignment.Center).Grow(), r is not null
+        _coming.Child = Round(Row(12, new Avatar(who, 40, by), Col(1, Ai.Beside(Text(Here.Accounts.With(who.Label, by), 15, null, FontWeights.SemiBold, false), who, by), Small(r is null ? "Take your call here?" : Calls.WordsFor(r))).At(v: VerticalAlignment.Center).Grow(), r is not null
             ? Row(8, Btn("Decline", Kind.Second, null, () => c.Decline(r.RingId)), Btn("End and answer", Kind.Primary, null, () => { To(by); c.Answer(r.RingId); }))
             : Row(8, Btn("Not here", Kind.Second, null, () => c.NotHere(o!.RingId)), Btn("End and take it", Kind.Primary, null, () => { To(by); c.Take(o!.RingId); }))), Skin.White, 14, new(12, 9, 9, 9));
         _coming.At(HorizontalAlignment.Center, VerticalAlignment.Top).Pad(12, 12, 12, 0);
@@ -376,7 +376,7 @@ public sealed class CallWindow : Window
             var ways = Row(r.Video ? 26 : 46, Way("phone-disconnect", "Decline", Skin.Bad, () => c.Decline(r.RingId), "call-decline"),
                 Way("phone", r.Video ? "Sound only" : busy ? "End and answer" : "Answer", Skin.Good, () => Take(false), "call-answer"),
                 r.Video ? Way("video-camera", "Video", Skin.Good, () => Take(true), "call-answer-video") : null);
-            _card.Child = Col(6, new Avatar(r.From, 96, r.By).Middle(), Title(Here.Accounts.With(r.From.Label, r.By)).With(t => t.TextAlignment = TextAlignment.Center).Pad(0, 14, 0, 0).Id("call-from"), Small(Calls.WordsFor(r)).With(t => t.TextAlignment = TextAlignment.Center), busy && r.Video ? Small("The call you are on ends when you answer.").Middle() : null, new Border().Grow(), ways.Middle());
+            _card.Child = Col(6, new Avatar(r.From, 96, r.By).Middle(), Ai.Beside(Title(Here.Accounts.With(r.From.Label, r.By)).With(t => t.TextAlignment = TextAlignment.Center).Middle().Pad(0, 14, 0, 0).Id("call-from"), r.From, r.By), Small(Calls.WordsFor(r)).With(t => t.TextAlignment = TextAlignment.Center), busy && r.Video ? Small("The call you are on ends when you answer.").Middle() : null, new Border().Grow(), ways.Middle());
             return;
         }
         if (c.Offers.LastOrDefault() is { } o)
@@ -389,7 +389,7 @@ public sealed class CallWindow : Window
         var state = Small(Words_(n)).With(t => t.TextAlignment = TextAlignment.Center).Id("call-state");
         if (n.Phase == CallPhase.On) _time = state;
         var people = n.People.Count > 0 ? Faces(n.People, n.By) : new Avatar(n.Who, 96, n.By).Middle();
-        var col = Col(6, people, Title(Here.Accounts.With(n.Title, n.By)).With(t => t.TextAlignment = TextAlignment.Center).Pad(0, 14, 0, 0), state, c.Voice && n.Phase == CallPhase.On ? Row(6, new Dots(Skin.Good), Tiny("Talking")).Middle() : null);
+        var col = Col(6, people, Ai.Beside(Title(Here.Accounts.With(n.Title, n.By)).With(t => t.TextAlignment = TextAlignment.Center).Middle().Pad(0, 14, 0, 0), n.Group ? null : n.Who, n.By), state, c.Voice && n.Phase == CallPhase.On ? Row(6, new Dots(Skin.Good), Tiny("Talking")).Middle() : null);
         foreach (var l in Lines_(n, false)) col.Children.Add(l.Middle());
         col.Children.Add(new Border().Grow());
         if (!n.Over && Kept(n) is { Length: > 0 } kept) col.Children.Add(Tiny(kept).Middle().Pad(0, 0, 0, 8));

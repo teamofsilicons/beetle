@@ -28,7 +28,7 @@ public static class GroupJoinSheet
                 })), Wide(Btn("Not now", Kind.Quiet, null, () => s.Close()))],
             };
             box.Child = Col(8, new Avatar(j.Group, 96).Middle(), Heading(j.Group.Name).With(t => t.TextAlignment = TextAlignment.Center), j.Count is { } n ? Small(n.Words).Middle() : null,
-                j.About.IsBlank() ? null : Mid(j.About).With(t => t.MaxHeight = 120), Mid(words), Col(6, acts).Pad(0, 10, 0, 0));
+                j.About.IsBlank() ? null : Mid(j.About).With(t => t.MaxHeight = 120), Mid(words), Col(6, acts).Pad(0, 10, 0, 0), j.State == "in" || ReportSheet.Quiet(About.Invite($"{Here.Api.Base}/#/join/{token}")) is not { } report ? null : report.Middle());
         }
         s = Here.Shell.Sheet("Group", box, 380);
         Here.Do(async () => { try { await Read(); } catch (ApiError e) { box.Child = Col(8, Round(Icon("link-simple", 26, Skin.Soft), Skin.Muted, 16).Wide(58).Tall(58).Middle(), Title("This link doesn’t work").Middle(), Mid(e.Saying), Wide(Btn("Close", Kind.Second, null, () => s.Close())).Pad(0, 10, 0, 0)); } });

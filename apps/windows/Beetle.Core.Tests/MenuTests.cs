@@ -70,7 +70,7 @@ public sealed class MenuTests
         Assert.Equal([Act.Reply, Act.Copy, Act.Forward, Act.Edit, Act.Pin, Act.Unpin], g[0]);
         Assert.Equal([Act.Select, Act.Save, Act.Reactions], g[1].Take(3));
         Assert.Equal([Act.Info, Act.Inspect, Act.Edits], g[2]);
-        Assert.Equal([Act.Delete], g[3]);
+        Assert.Equal([Act.Report, Act.Delete], g[3]);
         Assert.Equal(all.Length, g.Sum(x => x.Count));
     }
 }

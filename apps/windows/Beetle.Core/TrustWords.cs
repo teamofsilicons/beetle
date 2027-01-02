@@ -63,6 +63,13 @@ public static partial class TrustWords
     }
 
     public static IReadOnlyList<string> Months(CultureInfo? by = null) => [.. Plain(by).DateTimeFormat.MonthNames.Take(12)];
+    /// <summary>The next of a list that begins with a letter, after the one that is chosen and round to the first. Null: none does.</summary>
+    public static int? Next(IReadOnlyList<string> all, int at, string letter)
+    {
+        if (letter.IsBlank()) return null;
+        for (var n = 1; n <= all.Count; n++) if (all[(Math.Max(at, -1) + n) % all.Count].StartsWith(letter, StringComparison.CurrentCultureIgnoreCase)) return (Math.Max(at, -1) + n) % all.Count;
+        return null;
+    }
 
     /// <summary>Figures of any script as those the server reads, and nothing else of what was typed.</summary>
     public static string Digits(string? typed) => string.Concat((typed ?? "").Where(char.IsDigit).Select(c => (char)('0' + (int)char.GetNumericValue(c))));

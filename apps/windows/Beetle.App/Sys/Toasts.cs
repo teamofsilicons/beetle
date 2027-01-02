@@ -143,7 +143,7 @@ public static class Toasts
         var by = r.By ?? Here.Hub;
         var face = await Face(r.From, by);
         if (Here.Calls.Rings.All(x => x.RingId != r.RingId)) return;
-        var b = new ToastContentBuilder().SetToastScenario(ToastScenario.IncomingCall).AddArgument("ring", r.RingId).AddText(Here.Accounts.With(r.From.Label, by), hintMaxLines: 1).AddText(r.Group ? r.Video ? "Group video call" : "Group call" : r.Video ? "Beetle video call" : "Beetle call").AddArgument("as", by.Places.Account ?? "").AddAudio(null, silent: true);
+        var b = new ToastContentBuilder().SetToastScenario(ToastScenario.IncomingCall).AddArgument("ring", r.RingId).AddText(Here.Accounts.With(Ai.Spoken(r.From, by), by), hintMaxLines: 1).AddText(r.Group ? r.Video ? "Group video call" : "Group call" : r.Video ? "Beetle video call" : "Beetle call").AddArgument("as", by.Places.Account ?? "").AddAudio(null, silent: true);
         if (face is not null) b.AddAppLogoOverride(new Uri(face), ToastGenericAppLogoCrop.Default);
         b.AddButton(new ToastButton().SetContent("Decline").AddArgument("do", "decline").AddArgument("ring", r.RingId).SetBackgroundActivation());
         // Two ways to take a video call. The one with sound only never opens the camera.

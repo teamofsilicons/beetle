@@ -199,6 +199,9 @@ public sealed class Chat
     /// <summary>Someone on this Beetle wrote first, and the carbon has not kept or removed the chat yet.</summary>
     public bool Asked => (Repo.Loaded ? Repo.Item(Key) : Item)?.Asks == true || Repo.RequestOf(Cid) is not null;
 
+    /// <summary>They blocked whoever it is with: it is folded up, and nothing can be written in it.</summary>
+    public bool Shut => !Group && (_hub.Trust.Blocks is { Known: true } b ? b.Has(Who) : Item?.Blocked == true);
+
     internal Chat(Hub hub, string key)
     {
         _hub = hub;

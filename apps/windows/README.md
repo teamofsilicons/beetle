@@ -96,6 +96,18 @@ What may be counted, when it is asked and every name are in docs/analytics.md. `
 - **The card** in the list of chats and the rows in Settings → Privacy (`Views/Counting.cs`) say what the server sends them. Both answers look the same, and nothing moves the keyboard to them.
 - **Trying it out.** `node test/standins/measure.js --port <port>`, then `BEETLE_MEASURE=http://127.0.0.1:<port> dotnet test Beetle.Core.Tests --filter MeasureLiveTests`.
 
+## Terms, reports, blocking and one's data
+
+What is asked, and every word of it, is in docs/trust.md. `Beetle.Core/Trust.cs` is this app's side, one for each account, and `Beetle.App/Trust/` is its pages.
+
+- **The words are the server's.** They come with each answer. Of our own are only small ones on buttons and rows, such as "Report" and "Show messages".
+- **Until `must` is over nothing else of the account is there.** `Shell.Must` puts the page over the window, closes its chats and holds back what they came for. Another account can still be gone to.
+- **The birth date** goes into the one request that says it. It isn't kept, logged or counted, and no example or hint stands in its fields.
+- **"AI"** (`Ai.Beside`) stands beside a silicon that isn't one's own where somebody may not know yet what it is. Not in the list of chats.
+- **Somebody blocked**: their chat is folded up (`Chat.Shut`), and in a group what they write is one line (`Fold`).
+- **Trying it out.** `npm run dev:orgs`, then `POST /api/dev/trust {"to":"new"}` and the other states. `TrustLiveTests` goes through them.
+  `Beetle.App.Tests/fixtures/trust.json` holds its answers for the window tests.
+
 ## What floats
 
 A menu, a submenu, a picker, a tip: each goes through `Ui/Float.cs`, which gives it the side with room, moves it until all of it is on

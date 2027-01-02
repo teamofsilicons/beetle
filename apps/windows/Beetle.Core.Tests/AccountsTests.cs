@@ -174,7 +174,7 @@ public class AccountsTests
         var feed = t.Of("/api/feed").Last();
         Assert.Equal($"beetle_sid={other}; beetle_also={sid}", Town.Cookie(feed));
         Assert.Contains("beside=1", feed.Path);
-        Assert.All(t.B.Heard, x => Assert.Equal("orgs", x.Request.Headers.GetValues("Beetle-Knows").Single()));
+        Assert.All(t.B.Heard, x => Assert.Equal("orgs, trust", x.Request.Headers.GetValues("Beetle-Knows").Single()));
         // One app, one name for its feed.
         Assert.Equal(ana.Repo.Tab, work.Repo.Tab);
         a.Use(ana);

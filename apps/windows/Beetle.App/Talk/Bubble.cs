@@ -57,7 +57,7 @@ public sealed class Bubble : Grid
         var line = mine ? Row(0, _bar, body) : Row(0, body, _bar);
         line.HorizontalAlignment = body.HorizontalAlignment;
         var all = Col(0);
-        if (group && !mine && first) all.Children.Add(Tiny(sender?.Label ?? "Someone").Pad(avatar ? 46 : 12, 0, 0, 2).Left());
+        if (group && !mine && first) all.Children.Add(Ai.Beside(Tiny(sender?.Label ?? "Someone").Pad(avatar ? 46 : 12, 0, 0, 2).Left(), sender, null, null, 9.5));
         all.Children.Add(avatar ? Row(6, new Border { Width = 36, Child = last && sender is not null ? Tap(new Avatar(sender, 28), () => t.Person(sender.Id)).Left().Called(sender.Label) : null }.Bottom(), line.Grow()) : line);
         if (e.Reactions.Count > 0) all.Children.Add(Reactions(e).Pad(avatar ? 44 : 2, 3, 2, 0));
         var known = e.Code is not null;
@@ -138,7 +138,7 @@ public sealed class Bubble : Grid
             m.Face(Icon("plus", 17, Skin.Soft), "More reactions", () => _t.PickEmoji(_e, this));
         }
         MenuItem Line(Act a) { var (words, icon) = a == Act.Save ? ("Save " + (Acts.Saved(_e)?.Name.OrNull() ?? "file"), "download-simple") : Words(a); return Item(words, icon, () => _t.Do(a, _e), a == Act.Delete).Counts(Counted.Of(a)); }
-        var acts = Acts.Groups(Acts.For(_e, Here.Repo.Features));
+        var acts = Acts.Groups(Acts.For(_e, Here.Repo.Features, ReportSheet.Can));
         // Words selected with the pointer are copied alone.
         var chosen = Find(this)?.Chosen ?? "";
         m.Group([chosen.Length > 0 ? Item("Copy selection", "copy", () => Pasteboard.Put(chosen)) : null])
@@ -162,7 +162,7 @@ public sealed class Bubble : Grid
     {
         Act.Reply => ("Reply", "arrow-bend-up-left"), Act.Copy => ("Copy", "copy"), Act.Forward => ("Forward", "arrow-bend-up-right"), Act.Edit => ("Edit", "pencil-simple"), Act.Pin => ("Pin", "push-pin"), Act.Unpin => ("Unpin", "push-pin-slash"),
         Act.Select => ("Select", "check-circle"), Act.Save => ("Save file", "download-simple"), Act.Reactions => ("Reactions", "smiley"), Act.Info => ("Info", "info"), Act.Edits => ("Earlier versions", "clock-counter-clockwise"),
-        Act.Inspect => ("Inspect", "code"), Act.Pack => ("Sticker pack", "sticker"), _ => ("Delete", "trash"),
+        Act.Inspect => ("Inspect", "code"), Act.Pack => ("Sticker pack", "sticker"), Act.Report => ("Report", "flag"), _ => ("Delete", "trash"),
     };
 
     /// <summary>The words of a message in its bubble.</summary>
@@ -207,6 +207,11 @@ public static class Lines
 {
     public static FrameworkElement Day(string text) => Text(text, 12, Skin.Soft, FontWeights.Medium).Middle().Pad(0, 18, 0, 5);
     public static FrameworkElement Divider(string text) => Row(10, new Border { Height = 1, Background = Skin.Line }.Grow(), Text(text, 12, Skin.Soft, FontWeights.Medium), new Border { Height = 1, Background = Skin.Line }.Grow()).Pad(12, 12);
+
+    /// <summary>Messages of somebody they blocked, in a group: one line that opens them.</summary>
+    public static FrameworkElement Folded(Fold f, Action open) =>
+        Tap(Row(8, Icon("prohibit", 15, Skin.Soft), Small(f.Who.Label, Skin.Soft, false), f.Ids.Count > 1 ? Tiny($"{f.Ids.Count}") : null, Icon("caret-down", 12, Skin.Faint)), open, 10, new(11, 7, 11, 7)).With(b => { b.BorderBrush = Skin.Line; b.BorderThickness = new(1); })
+            .Left().Pad(42, 9, 0, 0).Called($"{Words.Count(f.Ids.Count, "message")} from {f.Who.Label}. Show").Id("fold");
 
     /// <summary>Under an answer that failed: ask the same again, and what was said about it.</summary>
     public static FrameworkElement Failed(Chat chat, FailedTurn x) => Row(8,

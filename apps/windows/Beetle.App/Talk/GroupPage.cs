@@ -196,7 +196,7 @@ public sealed class GroupPage : Border
         if (w.Me) name.Inlines.Add(new Run(" (you)") { Foreground = Skin.Soft, FontWeight = FontWeights.Normal });
         var dots = menu is null ? null : IconBtn("dots-three", $"More about {w.Label}", null, 30, Skin.Soft);
         if (dots is not null) dots.Click += (_, _) => menu!.Open(dots);
-        var line = Row(11, new Avatar(w, 34) { Opacity = see, Dot = _here.ContainsKey(w.Id) ? Skin.Good : null }, Col(0, name, under.Length > 0 && under != w.Label ? Tiny(under, ink) : null).Grow().At(v: VerticalAlignment.Center), badge, dots).Pad(13, 7, menu is null ? 13 : 7, 7);
+        var line = Row(11, new Avatar(w, 34) { Opacity = see, Dot = _here.ContainsKey(w.Id) ? Skin.Good : null }, Col(0, Ai.Beside(name, w), under.Length > 0 && under != w.Label ? Tiny(under, ink) : null).Grow().At(v: VerticalAlignment.Center), badge, dots).Pad(13, 7, menu is null ? 13 : 7, 7);
         line.Background = Skin.Clear;
         line.WithMenu(() => menu);
         return line;
@@ -317,6 +317,7 @@ public sealed class GroupPage : Border
             }),
             i.MayLeave() ? ListRow("Leave group", null, "sign-out", null, Tiny(""), () => { if (may?.Heir == true) Heir(i); else Here.Do(() => Ask($"Leave {i.Title}?", "Someone in the group can invite you back.", "Leave", () => Leave(null))); }, true) : null,
             ends ? ListRow("Delete group", null, "trash", null, Tiny(""), () => Here.Do(() => Ask($"Delete {i.Title}?", "Everyone is taken out, and nobody can read it any more. This can’t be undone.", "Delete", () => Change(Here.Api.Delete(At)))), true) : null).Pad(0, 22, 0, 0));
+        if (ReportSheet.Can && C.Cid is { } cid) col.Children.Add(Card(ListRow("Report", null, "flag", click: () => ReportSheet.Open(About.Group(cid))).Id("report")).Pad(0, 18, 0, 0));
         _rest.Swap(col);
     }
 

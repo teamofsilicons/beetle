@@ -172,8 +172,19 @@ public sealed class Blocks(Hub hub)
     /// <summary>Takes a guest out of a silicon of this account.</summary>
     public Task Out(string handle, string id) => hub.Api.Delete($"/api/silicons/{handle.Enc()}/share/guests/{id.Enc()}");
 
+    /// <summary>A message in a group that is folded up: of somebody they blocked.</summary>
+    public bool Folds(Entry e) => All.Count > 0 && e is { Mine: false, Bubbly: true } && Has(e.From);
+
     /// <summary>Whether somebody can be blocked: not oneself, not a silicon one looks after, and nobody twice.</summary>
     public bool May(Who w) => (w.Id.StartsWith("c:", StringComparison.Ordinal) || w.Id.StartsWith("si:", StringComparison.Ordinal)) && w.Id != hub.Repo.MyId && !hub.Repo.Mine(w) && !Has(w);
+}
+
+/// <summary>What somebody they blocked wrote in a group: one line for as many messages as follow each other, until it is opened.</summary>
+public sealed record Fold(Who Who, IReadOnlyList<string> Ids)
+{
+    public bool Takes(Entry e) => e.From?.Id == Who.Id;
+    public Fold And(Entry e) => this with { Ids = [.. Ids, e.Id] };
+    public bool Same(Fold o) => Who == o.Who && Ids.SequenceEqual(o.Ids);
 }
 
 /// <summary>"Your data": a copy of what is somebody's, and deleting their account. It is asked for again while a copy is made, as an account that was stopped hears nothing.</summary>

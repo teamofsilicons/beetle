@@ -344,9 +344,11 @@ public class OrgInsideTests
     public void The_parts_of_settings_go_by_what_somebody_may_do()
     {
         Me Of(J more) => new(O(("member", true), ("account", O(("id", "c:ana.acme")))).Merge(more));
-        string[] own = ["general", "notifications", "calls", "storage", "home", "silicons", "widgets", "computer", "account", "devices", "updates", "help"];
+        string[] own = ["general", "notifications", "calls", "storage", "home", "silicons", "widgets", "computer", "account", "privacy", "devices", "updates", "help"];
         Assert.Equal(own, SettingsAt.For(Of(J.Obj())).Select(s => s.Id));
         Assert.Equal(own, SettingsAt.For(null).Select(s => s.Id));
+        // A Beetle with terms has three more, for everybody.
+        Assert.Equal([.. own[..10], "blocked", "your-data", "rules", .. own[10..]], SettingsAt.For(Of(O(("trust", O(("must", false)))))).Select(s => s.Id));
         var owner = SettingsAt.For(Of(Mine()));
         Assert.Equal(["general", "notifications", "calls", "storage", "org", "org-profile", "org-members", "org-teams", "org-invites", "org-silicons", "org-home", "org-guests", "org-owners", "org-leave", "home", "widgets", "computer", "account", "privacy", "devices", "updates", "help"], owner.Select(s => s.Id));
         Assert.Equal(["Acme"], owner.Where(s => s.Id.StartsWith("org", StringComparison.Ordinal)).Select(s => s.Group).Distinct());

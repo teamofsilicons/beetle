@@ -25,7 +25,7 @@ public sealed record OpenHost(Api Api, Places Places)
 /// <summary>
 /// One document, open inside Beetle: a file or a folder in Briefcase, a Write document, a Calc sheet,
 /// or a file from a chat. What is shown is Beetle's own viewer page; the bar above it is this window's, drawn from what
-/// the page says of itself (docs/open-natively.md). Everything else in Beetle is native: this is its only web view.
+/// the page says of itself (docs/open-natively.md). Everything else in Beetle is native, but for the pages about its terms (Trust/Papers.cs).
 /// </summary>
 public sealed class OpenWindow : Window
 {

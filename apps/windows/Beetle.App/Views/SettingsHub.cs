@@ -51,11 +51,11 @@ public sealed class SettingsHub : Grid, IDisposable
 
     private void Listen(bool on)
     {
-        if (on) { _pc.Changed += Marks; Here.Updates.Changed += Marks; _hub.Repo.MeChanged += Rights; } else { _pc.Changed -= Marks; Here.Updates.Changed -= Marks; _hub.Repo.MeChanged -= Rights; }
+        if (on) { _pc.Changed += Marks; Here.Updates.Changed += Marks; _hub.Repo.MeChanged += Rights; _hub.Trust.Changed += Marks; _hub.Measure.Changed += Marks; } else { _pc.Changed -= Marks; Here.Updates.Changed -= Marks; _hub.Repo.MeChanged -= Rights; _hub.Trust.Changed -= Marks; _hub.Measure.Changed -= Marks; }
     }
     private readonly Hub _hub = Here.Hub;
-    private (string?, string?, Can?) _may = May;
-    private static (string?, string?, Can?) May => (Here.Repo.Me?.Org?.Name, Here.Repo.Me?.Org?.Role, Here.Repo.Me?.Can);
+    private (string?, string?, Can?, bool) _may = May;
+    private static (string?, string?, Can?, bool) May => (Here.Repo.Me?.Org?.Name, Here.Repo.Me?.Org?.Role, Here.Repo.Me?.Can, Here.Repo.Me?.Terms == true);
     /// <summary>They may do something else in their organization now: other parts are theirs, and the one that is open shows other things.</summary>
     private void Rights()
     {
@@ -130,6 +130,7 @@ public sealed class SettingsHub : Grid, IDisposable
             "org" => new OverviewPart(), "org-profile" => new ProfilePart(), "org-members" => inside is { Length: > 0 } who ? new PersonPart(who) : new MembersPart(), "org-teams" => inside is { Length: > 0 } team ? new TeamPart(team) : new TeamsPart(),
             "org-invites" => new LettingInPart(), "org-silicons" => new OrgSiliconsPart(), "org-home" => new RightsPart(), "org-guests" => new GuestsPart(), "org-activity" => new ActivityPart(inside.OrNull()), "org-security" => new SecurityPart(), "org-owners" => new OwnersPart(), "org-leave" => new LeavePart(),
             "privacy" => Me?.Org is null ? new CountRows().Pad(0, 14, 0, 0) : new OwnPart(),
+            "blocked" => new BlockedPart(), "your-data" => new DataView(), "rules" => new RulesPart(),
             "notifications" => new NotificationsPart(), "calls" => new CallsPart(), "storage" => new StoragePart(), "home" => new HomePage(inside), "silicons" => inside is { Length: > 0 } h ? new SiliconPage(h, p.ElementAtOrDefault(2)) : new SiliconsPart(),
             "widgets" => new WidgetsPart(), "computer" => new PcPage(inside), "account" => new AccountPart(), "devices" => new DevicesPart(inside), "updates" => new UpdatesPart(), "help" => new HelpPart(), _ => new GeneralPart(),
         };
@@ -199,10 +200,11 @@ public sealed class SettingsHub : Grid, IDisposable
         }
         var (now, group) = (SettingsAt.Marked(At, Me), "");
         var asks = Here.Pc.Requests.Count + Here.Pc.Permits.Count + Here.Pc.Runner.Waiting.Count;
-        foreach (var s in SettingsAt.For(Me).Where(s => SettingsAt.Under(s.Id, Me) is null))
+        foreach (var s in SettingsAt.For(Me).Where(s => SettingsAt.Under(s.Id, Me) is null && !(s.Id == "privacy" && SettingsThings.NoPrivacy)))
         {
             if (s.Group != group) { group = s.Group; c.Children.Add(Text(group, 12, Skin.Soft, FontWeights.Medium, false).Pad(8, 14, 0, 4)); }
-            UIElement? mark = s.Id == "computer" && asks > 0 ? Badge($"{asks}", Skin.White, Skin.Accent) : s.Id is "home" or "org-home" && FootPanel.Trouble is not null ? Icon("warning-circle", 15, Skin.Warn) : s.Id == "updates" && Here.Updates.Ready is not null ? Round(null, Skin.Accent, 4).Wide(7).Tall(7).At(v: VerticalAlignment.Center) : null;
+            var news = s.Id == "rules" ? _hub.Trust.News : 0;
+            UIElement? mark = news > 0 ? Badge($"{news}", Skin.White, Skin.Accent) : s.Id == "computer" && asks > 0 ? Badge($"{asks}", Skin.White, Skin.Accent) : s.Id is "home" or "org-home" && FootPanel.Trouble is not null ? Icon("warning-circle", 15, Skin.Warn) : s.Id == "updates" && Here.Updates.Ready is not null ? Round(null, Skin.Accent, 4).Wide(7).Tall(7).At(v: VerticalAlignment.Center) : null;
             var on = s.Id == now;
             var b = Tap(Row(9, Icon(s.Icon, 17, on ? Skin.Ink : Skin.Second), Text(s.Label, 14, on ? Skin.Ink : Skin.Second, FontWeights.Medium, false).Grow(), mark).Pad(8, 7), () => Show(s.Id), 9).Called(s.Label).Id("section-" + s.Id);
             if (on) b.Background = b.Hover = Skin.Pressed;
@@ -234,10 +236,13 @@ public static class Usual
 /// <summary>All there is in Settings now, for the search, with what is there only for some: their silicons, their chats, their accounts.</summary>
 public static class SettingsThings
 {
+    /// <summary>There would be nothing on that page: nobody runs their account, and this Beetle counts nothing.</summary>
+    public static bool NoPrivacy => Here.Repo.Me?.Org is null && !Here.Hub.Measure.Rows;
+
     public static IEnumerable<SettingThing> All()
     {
         var me = Here.Repo.Me;
-        foreach (var s in SettingsAt.For(me)) yield return new(s.Label, s.Id, "", s.Words);
+        foreach (var s in SettingsAt.For(me).Where(s => s.Id != "privacy" || !NoPrivacy)) yield return new(s.Label, s.Id, "", s.Words);
         foreach (var t in SettingsFind.OfOrg(me)) yield return t;
         yield return new("Text size", "general", "Of the words in your chats", "font bigger smaller zoom letters", "text");
         yield return new("Open Beetle when Windows starts", "general", "", "login launch startup boot", "startup");
@@ -268,6 +273,11 @@ public static class SettingsThings
         yield return new("Rules, secrets and answering from my phone", "computer/advanced", "", "variables environment tokens keys alarms timers");
         yield return new("What happened here", "computer/activity", "Every command and terminal", "log activity history running now");
         yield return new("Terminals", "computer/terminals", "Live, and stopped from here", "commands shell powershell running stop");
+        if (me?.Terms == true)
+        {
+            yield return new("A copy of what’s yours", "your-data", "Your chats, calls, silicons and settings, as a file", "export download backup data");
+            yield return new("Delete my Beetle account", "your-data", "", "remove close leave erase");
+        }
         yield return new("Your Silicon apps", "account", "", "briefcase write calc connect access", "apps");
         yield return new("Sign out", "account", "", "log out leave", "out");
         yield return new("Keyboard shortcuts", "help", "", "hotkeys keys", "shortcuts");

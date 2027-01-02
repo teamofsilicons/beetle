@@ -22,7 +22,7 @@ public class SettingsTests
     [Fact]
     public void Every_section_has_an_address_and_stands_where_it_does_everywhere()
     {
-        Assert.Equal(["general", "notifications", "calls", "storage", "home", "silicons", "widgets", "computer", "account", "privacy", "devices", "updates", "help"], SettingsAt.Sections.Select(s => s.Id));
+        Assert.Equal(["general", "notifications", "calls", "storage", "home", "silicons", "widgets", "computer", "account", "privacy", "blocked", "your-data", "rules", "devices", "updates", "help"], SettingsAt.Sections.Select(s => s.Id));
         Assert.All(SettingsAt.Sections, s => Assert.Equal(s.Id, SettingsAt.Of("settings/" + s.Id)));
         Assert.Equal("Computer use", SettingsAt.Section("computer/activity").Label);
     }

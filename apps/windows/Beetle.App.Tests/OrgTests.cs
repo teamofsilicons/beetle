@@ -203,7 +203,9 @@ public class OrgTests : InTown
         await Comes<Press>(a, "guest-go");
         Assert.Equal("Dev Marlow invited you to talk to Pebble", Title(a));
         var words = Words(a.Shell);
-        Assert.Contains("Pebble, a silicon of Acme", words);
+        Assert.Contains("A silicon of Acme", words);
+        // Nobody has met it yet: what it is stands beside its name.
+        Assert.NotNull(Find<FrameworkElement>(a.Shell, "ai-mark"));
         Assert.Contains("What Acme can see", words);
         Proof.Keep(a.Shell, "guest");
         await Small(a, "guest-small");

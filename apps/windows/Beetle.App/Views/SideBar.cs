@@ -36,7 +36,7 @@ public sealed class SideBar : Grid
         _find.GotKeyboardFocus += (_, _) => _hub.Measure.Control("list.search");
         _head = Row(4).Pad(12, 11, 9, 8);
         _scroll = Scroll(_list.Pad(7, 0, 7, 10));
-        Children.Add(Col(0, _head, _find.Pad(12, 0), new ScrollViewer { Content = _chips.Pad(12, 8, 12, 8), HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false }.With(SideWheel), _scroll.Grow(), new CountCard(), new Border { BorderBrush = Skin.Line, BorderThickness = new(0, 1, 0, 0), Child = new FootPanel { Padding = new(6) } }));
+        Children.Add(Col(0, _head, _find.Pad(12, 0), new ScrollViewer { Content = _chips.Pad(12, 8, 12, 8), HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false }.With(SideWheel), _scroll.Grow(), new CountCard(), new TrustCard(), new Border { BorderBrush = Skin.Line, BorderThickness = new(0, 1, 0, 0), Child = new FootPanel { Padding = new(6) } }));
         Loaded += (_, _) => { Off(); _hub.Repo.RailChanged += Draw; Here.Calls.Changed += Going; _hub.Repo.DoingChanged += Does; _hub.Repo.InvitationsChanged += Draw; _hub.Repo.MeChanged += Head; _hub.Asks.Changed += Draw; Head(); Draw(); };
         Unloaded += (_, _) => Off();
         // "3 min" goes on by itself.
@@ -238,7 +238,10 @@ public sealed class SideBar : Grid
         Go(no, false);
         Go(yes, true);
         foreach (var b in new[] { no, yes }) { b.MinHeight = 30; b.Grow(); }
-        return Round(Col(9, Reads(i, Row(10, new Avatar(i.Sender, 38), Col(1, Text(i.Kind == "request" ? i.Sender.Label : i.Title.OrNull() ?? i.Sender.Label, 14.5, null, FontWeights.SemiBold, false), Small(i.Words)).Grow(), i.Unread > 1 ? Tiny(i.Unread.ToString()) : null)), Row(8, no, yes)), Skin.White, 14, new(11), Skin.Line).With(b => b.Margin = new(1, 0, 1, 7)).Called($"Request from {i.Sender.Label}");
+        // Whom they may not want to hear from again.
+        var from = i.Kind == "request" ? i.With : i.By;
+        var block = from is null || !Blocking.About(from) ? null : IconBtn("prohibit", $"Block {from.Label}", () => Blocking.Ask(from, () => Here.Do(async () => { await _hub.Repo.LoadInvitations(); await _hub.Repo.LoadRail(); })), 30, Skin.Second).Id("block-request");
+        return Round(Col(9, Reads(i, Row(10, new Avatar(i.Sender, 38), Col(1, Ai.Beside(Text(i.Kind == "request" ? i.Sender.Label : i.Title.OrNull() ?? i.Sender.Label, 14.5, null, FontWeights.SemiBold, false), i.With), Small(i.Words)).Grow(), i.Unread > 1 ? Tiny(i.Unread.ToString()) : null)), Row(8, block, no, yes)), Skin.White, 14, new(11), Skin.Line).With(b => b.Margin = new(1, 0, 1, 7)).Called($"Request from {i.Sender.Label}");
     }
 
     private void Hidden()

@@ -34,7 +34,7 @@ public sealed class Begin : Grid, IDisposable
     /// <summary>Which page it is: "start", "org/new".</summary>
     public string At { get; }
     /// <summary>Where it leads once that is decided.</summary>
-    public string? Then { get; }
+    public string? Then { get; set; }
     /// <summary>There is something to go back to. Who hasn't chosen yet has nothing under it.</summary>
     public bool Closable { get; }
     public bool Over { get; private set; }
@@ -45,7 +45,7 @@ public sealed class Begin : Grid, IDisposable
         var p = where.Split('/', 3);
         return (p[0], p.ElementAtOrDefault(1), p.ElementAtOrDefault(2)) switch
         {
-            ("start", null, _) => new ChoosePage(), ("start", "org", _) => new OrgsPage(), ("blocked", null, _) => new BlockedPage(), ("accounts", "add", _) => new AddPage(),
+            ("start", null, _) => new ChoosePage(), ("start", "org", _) => new OrgsPage(), ("blocked", null, _) => new BlockedPage(), ("trust", null, _) => new TrustPage(), ("accounts", "add", _) => new AddPage(),
             ("org", "new", _) => new MakePage(), ("org", "welcome", _) => new WhoElsePage(),
             ("org", "join", { Length: > 0 } link) => new JoinPage(where, Uri.UnescapeDataString(link), null),
             ("org", "invite", { Length: > 0 } id) => new JoinPage(where, null, Uri.UnescapeDataString(id)),

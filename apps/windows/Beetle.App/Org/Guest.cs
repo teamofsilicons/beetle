@@ -15,7 +15,7 @@ public sealed class GuestPage(string token) : BeginPage
     private void Chat() { var key = "s:" + _m.Handle; On.Close(); Here.Shell.OpenChat(key); }
 
     /// <summary>Its face, and whose it is.</summary>
-    private FrameworkElement Head() => Row(18, new Avatar(_m.Silicon!, 72), _m.Org is { } o ? Row(7, AccountsHere.Mark(o, 20), Text($"{_m.Name}, a silicon of {o.Name}", 15, Skin.Second).Grow()).Grow() : null).Id("guest-head");
+    private FrameworkElement Head() => Row(18, new Avatar(_m.Silicon!, 72), Col(3, Ai.Beside(Text(_m.Name, 17, null, FontWeights.SemiBold), _m.Silicon), _m.Org is { } o ? Row(7, AccountsHere.Mark(o, 20), Text($"A silicon of {o.Name}", 15, Skin.Second).Grow()) : null).Grow().At(v: VerticalAlignment.Center)).Id("guest-head");
 
     private void Draw()
     {
@@ -51,7 +51,7 @@ public sealed class GuestPage(string token) : BeginPage
         Page(_m.Title, Col(18, Head(), _m.About.IsBlank() ? null : Text(_m.About, 15), Text(_m.What, 14.5, Skin.Second),
             _m.Org is { } o ? Round(Col(8, Text($"What {o.Name} can see", 15, null, FontWeights.SemiBold), Text(OrgWords.SeenOfGuest(o.Name, _m.Name), 14).With(t => t.LineHeight = 20)), Skin.White, 16, new(20, 17, 20, 19), Skin.Line).Id("they-see") : null,
             note is null ? null : Col(5, Small("A word to who lets you in"), note), Fill(new Grid(), [_wrong])),
-            Begin.Big(_m.Asks ? "Ask to be let in" : "Accept", Kind.Primary).Id("guest-go").Does(() => { _went = true; return _m.Accept(note?.Text); }), Close_("Not now", "guest-not-now", Kind.Quiet));
+            Begin.Big(_m.Asks ? "Ask to be let in" : "Accept", Kind.Primary).Id("guest-go").Does(() => { _went = true; return _m.Accept(note?.Text); }), Close_("Not now", "guest-not-now", Kind.Quiet), ReportSheet.Quiet(About.Invite($"{Here.Api.Base}/#/invite/{token}")));
         Wrong();
     }
     private void Wrong() => _wrong.Child = _m.Problem is { } e ? OrgParts.Failed(e, null) : null;

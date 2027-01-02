@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 namespace Beetle.Core;
 
 /// <summary>What a message's menu offers, in its order.</summary>
-public enum Act { Reply, Copy, Forward, Edit, Pin, Unpin, Select, Save, Reactions, Info, Inspect, Edits, Delete, Pack }
+public enum Act { Reply, Copy, Forward, Edit, Pin, Unpin, Select, Save, Reactions, Info, Inspect, Edits, Report, Delete, Pack }
 
 /// <summary>An emoji given to a message, or (<paramref name="Remove"/>) taken back. <paramref name="Image"/>: a custom emoji's picture.</summary>
 public sealed record React(string Emoji, string? Image = null, bool Remove = false)
@@ -22,7 +22,10 @@ public static class Acts
     public static string Copyable(Entry e) => !e.Bubbly ? "" : (e.Marked ? ChatWords.Unmark(e.Text, true) : e.Text).Trim();
     public static bool Reactable(Entry e) => e.Bubbly && e.Id.Length > 0 && !e.Id.StartsWith("local-", StringComparison.Ordinal);
 
-    public static List<Act> For(Entry e, Features f)
+    /// <param name="e">The message.</param>
+    /// <param name="f">What this Beetle has.</param>
+    /// <param name="reports">It takes reports: of what anybody else wrote, a silicon of one’s own too.</param>
+    public static List<Act> For(Entry e, Features f, bool reports = false)
     {
         if (!e.Bubbly) return [];
         var held = Held(e, f.Dm);
@@ -38,19 +41,20 @@ public static class Acts
         o.Add(Act.Info);
         if (held && e.Edited) o.Add(Act.Edits);
         o.Add(Act.Inspect);
+        if (held && reports && !e.Mine) o.Add(Act.Report);
         if (held && e.Deletable) o.Add(Act.Delete);
         return o;
     }
 
     /// <summary>
     /// The same in four groups, as the menu has them: what is done with the message; what else there is (and what a silicon added
-    /// goes there); what is known of it; and deleting, by itself. (The Mac: ChatActs.groups. The web: messageItems in tab.js.)
+    /// goes there); what is known of it; and reporting and deleting, by themselves. (The Mac: ChatActs.groups. The web: messageItems in tab.js.)
     /// </summary>
     public static List<Act>[] Groups(IEnumerable<Act> all)
     {
         var o = new List<Act>[] { [], [], [], [] };
         foreach (var a in all)
-            o[a switch { Act.Reply or Act.Copy or Act.Forward or Act.Edit or Act.Pin or Act.Unpin => 0, Act.Info or Act.Edits or Act.Inspect => 2, Act.Delete => 3, _ => 1 }].Add(a);
+            o[a switch { Act.Reply or Act.Copy or Act.Forward or Act.Edit or Act.Pin or Act.Unpin => 0, Act.Info or Act.Edits or Act.Inspect => 2, Act.Report or Act.Delete => 3, _ => 1 }].Add(a);
         return o;
     }
 

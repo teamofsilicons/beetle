@@ -42,6 +42,7 @@ public sealed partial class ChatView : Grid, IThread
         chat.Ran += Ran;
         chat.Interface.Said += Say.Line_;
         _repo.DoingChanged += Does;
+        _blocks.Changed += Blocks_;
         DragEnter += Over;
         DragOver += Over;
         DragLeave += (_, _) => _drop.Show(false);
@@ -53,6 +54,7 @@ public sealed partial class ChatView : Grid, IThread
     // ---------- what is pinned ----------
 
     private readonly Repo _repo = Here.Repo;
+    private readonly Blocks _blocks = Here.Hub.Trust.Blocks;
     private List<Entry> _pins = [];
     private string _pinsAre = "";
     private int _pinAt;
@@ -81,7 +83,7 @@ public sealed partial class ChatView : Grid, IThread
 
     public void Start() { Chat.Start(); Films(); Thread.Refresh(); this.Later(Composer.Focus_, DispatcherPriority.ContextIdle); }
     private void Came(Entry _) => Thread.Arrived();
-    public void Close() { Here.Calls.Changed -= Going; Chat.Changed -= OnChat; Chat.Arrived -= Came; Chat.Ran -= Ran; Chat.Interface.Said -= Say.Line_; _repo.DoingChanged -= Does; _panel?.Sheet.Close(); Composer.Close(); Chat.Stop(); Player.Stop(); }
+    public void Close() { Here.Calls.Changed -= Going; Chat.Changed -= OnChat; Chat.Arrived -= Came; Chat.Ran -= Ran; Chat.Interface.Said -= Say.Line_; _repo.DoingChanged -= Does; _blocks.Changed -= Blocks_; _panel?.Sheet.Close(); Composer.Close(); Chat.Stop(); Player.Stop(); }
 
     private void Over(object s, DragEventArgs e)
     {
@@ -106,10 +108,10 @@ public sealed partial class ChatView : Grid, IThread
     /// <summary>The thread, or what stands in for it while there is nothing in it.</summary>
     private void Middle()
     {
-        FrameworkElement want = Chat.Entries.Count > 0 || Chat.Calls.Shown.Count > 0 || Chat.Out.Count > 0 || Chat.Live is not null || Chat.Blocked is not null ? Thread
+        FrameworkElement want = Chat.Shut && !_unfolded ? new Border() : Chat.Entries.Count > 0 || Chat.Calls.Shown.Count > 0 || Chat.Out.Count > 0 || Chat.Live is not null || Chat.Blocked is not null ? Thread
             : Chat.Problem is { } bad ? Empty("cloud-slash", "This chat can’t be read now", bad, Btn("Try again", Kind.Second, null, () => _ = Chat.Load()))
             : Chat.Loading ? new Dots { HorizontalAlignment = HorizontalAlignment.Center }
-            : Col(12, new Avatar(Chat.Who, 72).Middle(), Title(Chat.Title).Middle(), Small(Chat.Silicon ? Chat.Spec?.Description.OrNull() ?? "Say hello." : "Say hello.").With(t => t.TextAlignment = TextAlignment.Center).AtMost(360).Middle()).At(HorizontalAlignment.Center, VerticalAlignment.Center);
+            : Col(12, new Avatar(Chat.Who, 72).Middle(), Ai.Beside(Title(Chat.Title).Middle(), Chat.Who), Small(Chat.Silicon ? Chat.Spec?.Description.OrNull() ?? "Say hello." : "Say hello.").With(t => t.TextAlignment = TextAlignment.Center).AtMost(360).Middle()).At(HorizontalAlignment.Center, VerticalAlignment.Center);
         if (want is Thread_ && _middle.Child is Thread_) return;
         _middle.Child = want;
     }
@@ -147,7 +149,7 @@ public sealed partial class ChatView : Grid, IThread
         _under = Can("status") ? Tiny("").Id("chat-state") : null;
         How();
         var custom = c.Interface.Now;
-        var who = Tap(Row(11, _face, Col(0, Text(c.Title, 16, null, FontWeights.SemiBold, false), _under).At(v: VerticalAlignment.Center)), () => Side("info"), 10, new(7, 5, 12, 5)).Called($"About {c.Title}").Id("chat-title");
+        var who = Tap(Row(11, _face, Col(0, c.Group ? Text(c.Title, 16, null, FontWeights.SemiBold, false) : Ai.Beside(Text(c.Title, 16, null, FontWeights.SemiBold, false), c.Who), _under).At(v: VerticalAlignment.Center)), () => Side("info"), 10, new(7, 5, 12, 5)).Called($"About {c.Title}{(!c.Group && Ai.Needs(c.Who) ? ", AI" : "")}").Id("chat-title");
         var acts = Row(1);
         var own = custom.At("header").ToList();
         var room = _wide == 1 ? 1 : 4;
@@ -155,7 +157,7 @@ public sealed partial class ChatView : Grid, IThread
         // A column the window has no room for gets a button, so that nobody loses it.
         if (_wide == 1) foreach (var p in custom.Panels.Where(p => p.Place == "sidebar" && own.Take(room).All(a => a.Opens != p.Id))) acts.Children.Add(IconBtn(Skin.HasIcon(p.Icon) ? p.Icon! : "squares-four", p.Title, () => OpenPanel(p), 36));
         if (c.Live is not null && c.Silicon) acts.Children.Add(IconBtn("stop", "Stop the reply", () => _ = c.StopReply(), 36).Counts("composer.stop"));
-        if (Can("call") && (c.Cid is not null || c.Silicon))
+        if (!c.Shut && Can("call") && (c.Cid is not null || c.Silicon))
         {
             acts.Children.Add(IconBtn("phone", "Call", () => Call(), 36).Id("call"));
             if (_films) acts.Children.Add(IconBtn("video-camera", "Video call", () => Call(true), 36).Id("video-call"));
@@ -233,16 +235,27 @@ public sealed partial class ChatView : Grid, IThread
     private string _footIs = "";
     private void Foot()
     {
-        var want = Selecting ? "select" : Chat.Asked ? "asked" : "write";
-        if (want == _footIs && want != "select") return;
+        var want = Selecting ? "select" : Chat.Shut ? "shut" : Chat.Asked ? "asked" : "write";
+        if (want == _footIs && want is not ("select" or "shut")) return;
         _footIs = want;
         _foot.Child = want switch
         {
             "select" => Picking(),
-            "asked" => Round(Col(12, Text($"{Chat.Title} wants to chat with you", 15, null, FontWeights.SemiBold).Middle(), Row(8, Btn("Remove", Kind.Danger, null, () => _ = Chat.RemoveChat()), Btn("Accept", Kind.Primary, null, () => _ = Chat.Keep()).Id("accept-chat")).Middle(), Tiny("Answering also accepts.").Middle()), Skin.Canvas, 16, new(16), Skin.Line).Pad(22, 0, 22, 18),
+            "shut" => Shut(),
+            "asked" => Round(Col(12, Text($"{Chat.Title} wants to chat with you", 15, null, FontWeights.SemiBold).Middle(), Row(8, Blocking.About(Chat.Who) ? Btn("Block", Kind.Quiet, null, () => Blocking.Ask(Chat.Who)).Id("block") : null, Btn("Remove", Kind.Danger, null, () => _ = Chat.RemoveChat()), Btn("Accept", Kind.Primary, null, () => _ = Chat.Keep()).Id("accept-chat")).Middle(), Tiny("Answering also accepts.").Middle()), Skin.Canvas, 16, new(16), Skin.Line).Pad(22, 0, 22, 18),
             _ => Composer,
         };
     }
+
+    // They blocked whoever this is with: it is folded up, and stays so until they want to read it.
+    private bool _unfolded;
+    private FrameworkElement Shut()
+    {
+        var all = Here.Hub.Trust.Blocks.Words;
+        return Round(Row(8, Text(TrustWords.Filled(all.S("done"), ("name", Chat.Title)), 14.5).Grow(), Btn(_unfolded ? "Hide messages" : "Show messages", Kind.Second, null, () => { _unfolded = !_unfolded; _footIs = ""; Middle(); Foot(); if (_unfolded) Thread.ToEnd(); }).Id("shut-show"),
+            Btn(all["unblock"].Said("button") ?? "Unblock", Kind.Second, null, () => Blocking.Undo(Chat.Who)).Id("unblock")), Skin.Canvas, 16, new(16, 9, 9, 9), Skin.Line).Pad(22, 0, 22, 16).Id("shut");
+    }
+    private void Blocks_() { _unfolded = false; _footIs = ""; Head(); Foot(); Middle(); Thread.Again(); }
 
     private FrameworkElement Picking()
     {
@@ -285,6 +298,7 @@ public sealed partial class ChatView : Grid, IThread
             case Act.Unpin: _ = Chat.Pin(e, false); break;
             case Act.Select: Selecting = true; _picks.Clear(); _picks.Add(e.Id); Thread.Again(); Foot(); break;
             case Act.Save: if (Acts.Saved(e) is { } a) Here.Do(() => ChatFiles.Save(a)); break;
+            case Act.Report: ReportSheet.Open(About.Message(Chat.Cid ?? Chat.Key, e.Id)); break;
             case Act.Delete: Delete([e.Id]); break;
             case Act.Info: Here.Shell.Sheet("Info", Facts(Acts.InfoRows(e, FromOf(e)))); break;
             case Act.Reactions: Here.Shell.Sheet("Reactions", Card([.. e.Reactions.SelectMany(r => (r.Who.Count > 0 ? r.Who : [.. r.Names.Select(n => new Who("", n))]).Select(w => (UIElement)ListRow(w.Label, null, null, new Avatar(w, 30), Emoji.Show(r.Emoji, 20, r.Image))))])); break;

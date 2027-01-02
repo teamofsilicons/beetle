@@ -360,7 +360,7 @@ public class OrgRunTests
         Assert.Equal("general notifications calls storage org org-profile org-members org-teams org-invites org-silicons org-home org-guests org-activity org-security org-owners org-leave home widgets computer account privacy devices updates help", For(Mine()));
         Assert.Equal("general notifications calls storage org org-profile org-members org-teams org-silicons org-leave widgets computer account privacy devices updates help", For(Mine("member", "", "some")));
         var own = SettingsAt.For(new Me(O(("account", O(("id", "c:ana"))), ("member", true)))).Select(s => s.Id).ToList();
-        Assert.DoesNotContain(own, s => s.StartsWith("org", StringComparison.Ordinal) || s == "privacy");
+        Assert.DoesNotContain(own, s => s.StartsWith("org", StringComparison.Ordinal));
         // The search finds what is theirs, and nothing that would say "only owners and admins can see this".
         string[] Finds(string q, J mine) => [.. SettingsFind.Find(q, SettingsFind.OfOrg(new Me(mine.With("account", O(("id", "c:ana.acme"))).With("member", true)))).Select(x => x.Title)];
         Assert.Equal(["Sign everyone out"], Finds("stolen", Mine()));
