@@ -301,8 +301,9 @@ fun SecurityPart(nav: Nav) {
         val people = page.value!!.people
         Hint("Where people are signed in to Beetle as somebody from ${org.title}.")
         people.forEach { p ->
-            Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.weight(1f).clip(Shapes.control).clickable(onClickLabel = "Open ${p.name}’s page", role = Role.Button) { nav.go(Screen.OrgMember(p.uuid)) }.padding(vertical = 6.dp, horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            // (With large text the button goes under the name instead of squeezing it.)
+            FlowRow(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 4.dp), horizontalArrangement = Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.clip(Shapes.control).clickable(onClickLabel = "Open ${p.name}’s page", role = Role.Button) { nav.go(Screen.OrgMember(p.uuid)) }.padding(vertical = 6.dp, horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Avatar(p.who, size = 28.dp)
                     Text(p.name, style = Type.label, modifier = Modifier.padding(start = 10.dp))
                     if (p.role != "member") Text(roleName(p.role), style = Type.small, modifier = Modifier.padding(start = 8.dp))

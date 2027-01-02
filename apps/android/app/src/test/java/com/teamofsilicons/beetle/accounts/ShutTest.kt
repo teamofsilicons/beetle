@@ -67,6 +67,7 @@ class ShutTest : RealApp() {
     }
 
     @Test fun `each account is as loud as they say`() {
+        for (s in signIns("c:dev.acme", "c:dev")) ask("PUT", "/api/notify", """{"quiet":null,"mute":null}""", s.sid)
         val all = open("c:dev.acme", "c:dev")
         see("Atlas")
         compose.runOnUiThread { all.now.value.let { s -> com.teamofsilicons.beetle.Beetle.front.show(s) } }

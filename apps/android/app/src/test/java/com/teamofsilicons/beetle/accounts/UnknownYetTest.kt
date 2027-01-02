@@ -10,6 +10,7 @@ import com.teamofsilicons.beetle.Beetle
 import com.teamofsilicons.beetle.data.Account
 import com.teamofsilicons.beetle.data.Me
 import com.teamofsilicons.beetle.data.SignIn
+import com.teamofsilicons.beetle.net.Api
 import com.teamofsilicons.beetle.push.PushService
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -57,8 +58,9 @@ class UnknownYetTest {
             }
             start()
         }
+        Api.at = at
     }
-    @After fun stop() { Beetle.accounts.all.value.forEach { s -> s.inside { s.repo.stopFeed() } }; beetle.stop(0) }
+    @After fun stop() { Beetle.accounts.all.value.forEach { s -> s.inside { s.repo.stopFeed() } }; beetle.stop(0); Api.at = com.teamofsilicons.beetle.BuildConfig.BASE_URL }
 
     /** Two accounts; the second one's handle was changed while the app was closed, which the phone hasn't heard. */
     private fun two(): Seat {

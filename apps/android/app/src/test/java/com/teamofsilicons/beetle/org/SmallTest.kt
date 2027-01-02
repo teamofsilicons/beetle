@@ -46,7 +46,7 @@ class SmallTest : RealApp() {
         see("Atlas"); rest(); picture("s10-list")
         see("Accounts, settings, sign out").performClick(); rest(300); picture("s11-menu"); back(); rest(300)
         for ((n, page) in listOf("general", "notifications", "org", "org-members", "org-silicons", "org-invites", "org-security", "data", "rules", "privacy").withIndex()) { go("settings/$page"); picture("s2$n-$page") }
-        back(); back(); rest(500); picture("s12-list-again")
+        repeat(4) { if (compose.onAllNodes(androidx.compose.ui.test.hasText("Settings")).fetchSemanticsNodes().isNotEmpty() || it < 2) { back(); rest(300) } }; picture("s12-list-again")
         see("Ana Ruiz").performClick(); rest(600); picture("s13-chat")
         see("Ana Ruiz").performClick(); see("Report").performScrollTo().performClick(); rest(); picture("s14-report")
     }

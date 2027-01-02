@@ -92,7 +92,7 @@ data class SignInOver(val sid: String, val code: String?)
  * cookie, and only to Beetle: never to another host (a picture's link, say).
  */
 class Api(private val store: SessionStore) {
-    val base: String = BuildConfig.BASE_URL.trimEnd('/')
+    val base: String = at.trimEnd('/')
     private val origin = base.toHttpUrl()
     private fun ours(url: HttpUrl) = url.scheme == origin.scheme && url.host == origin.host && url.port == origin.port
     private val agent = "BeetleAndroid/${BuildConfig.VERSION_NAME} (Android ${Build.VERSION.RELEASE}; ${Build.MODEL})"
@@ -376,6 +376,8 @@ class Api(private val store: SessionStore) {
     }
 
     companion object {
+        /** Where Beetle is: always what the app was built for. Only a test sets another. */
+        internal var at: String = BuildConfig.BASE_URL
         /** What this app understands beyond what the first ones did (docs/organizations.md). */
         const val KNOWS = "orgs, trust"
         private val SID = Regex("beetle_sid=([^;]+)")

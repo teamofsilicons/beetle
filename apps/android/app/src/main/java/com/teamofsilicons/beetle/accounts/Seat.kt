@@ -24,13 +24,16 @@ import com.teamofsilicons.beetle.phone.Phone
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.asContextElement
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.job
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.coroutines.ContinuationInterceptor
 import kotlin.coroutines.CoroutineContext
 import kotlin.properties.ReadOnlyProperty
 import kotlin.properties.ReadWriteProperty
@@ -115,8 +118,12 @@ class Seat(val app: Application, sessions: Sessions, val slot: String) {
         try { return work() } finally { working.set(was) }
     }
 
-    /** The same, for work that waits. */
-    suspend fun <T> within(work: suspend () -> T): T = withContext(bound) { work() }
+    /**
+     * The same, for work that waits. Where what drives the caller isn't a dispatcher (a clock of its own, as in tests), coroutines
+     * would leave this account set behind them on that thread; then the work goes through the main one's.
+     */
+    suspend fun <T> within(work: suspend () -> T): T =
+        withContext(if (currentCoroutineContext()[ContinuationInterceptor] is CoroutineDispatcher) bound else bound + Dispatchers.Main.immediate) { work() }
 
     private val own = ConcurrentHashMap<Any, Any>()
     @Suppress("UNCHECKED_CAST")

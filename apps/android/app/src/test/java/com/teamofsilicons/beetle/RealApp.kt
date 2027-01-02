@@ -50,7 +50,7 @@ abstract class RealApp {
 
     @Before fun there() = assumeTrue("no stand-in", at != null)
     /** The next test has the screen to itself, and nothing of this one goes on. */
-    @org.junit.After fun shut() { if (::window.isInitialized) window.close(); runCatching { Beetle.accounts.all.value.forEach { it.scope.coroutineContext[kotlinx.coroutines.Job]?.cancel() } } }
+    @org.junit.After fun shut() { com.teamofsilicons.beetle.net.Api.at = BuildConfig.BASE_URL; if (::window.isInitialized) window.close(); runCatching { Beetle.accounts.all.value.forEach { it.scope.coroutineContext[kotlinx.coroutines.Job]?.cancel() } } }
 
     protected fun ask(method: String, path: String, body: String? = null, sid: String? = null): JsonObject {
         val r = Request.Builder().url(at + path).method(method, body?.toRequestBody("application/json".toMediaType()))
@@ -66,6 +66,7 @@ abstract class RealApp {
     /** Beetle opens on this phone, with these people signed in, the first one on screen. */
     protected fun open(vararg ids: String): Accounts {
         val app = RuntimeEnvironment.getApplication()
+        com.teamofsilicons.beetle.net.Api.at = at!!
         val accounts = Fresh.start(app)
         SingletonImageLoader.setUnsafe((BeetleApp().newImageLoader(app)))
         if (ids.isNotEmpty()) signIns(*ids).map { accounts.add(it) }.first().let { accounts.use(it) }
