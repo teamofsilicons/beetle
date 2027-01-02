@@ -41,7 +41,7 @@ const folders = { plain: path.join(config.dataDir, 'trust', 'reports'), safety: 
 const ID = /^r_[a-f0-9]{16}$/;
 const CID = /^(c:)(?=(g|c|si):)/;          // a chat's key in the list is its address with "c:" in front
 
-export const kinds = () => ({ title: REPORT.title, text: REPORT.text, sent: REPORT.sent, words: REPORT.words, send: REPORT.send, cancel: REPORT.cancel, kinds: KINDS.map(({ id: k, label, about, asks }) => ({ id: k, label, about, help: HELP[k] || null, asks: asks || [] })) });
+export const kinds = () => ({ title: REPORT.title, text: REPORT.text, sent: REPORT.sent, words: REPORT.words, send: REPORT.send, cancel: REPORT.cancel, kinds: KINDS.map(({ id: k, label, about, asks, words }) => ({ id: k, label, about, help: HELP[k] || null, asks: asks || [], ...(words ? { words } : {}) })) });
 
 // No limit stops these: a child's safety, somebody in danger.
 export const always = (kind) => kindOf(kind)?.always === true;
@@ -177,7 +177,7 @@ export function send({ req, session, body }) {
   const seen = trust.unseal('report', body.look);
   if (!seen || Date.now() - seen.at > DAY || (seen.by?.id || null) !== (session?.account.id || null)) throw new HttpError(409, 'look_again', 'Look at what is sent once more.', 'It was some time ago.');
   const words = clean(body.words, 4000);
-  if (kind.id === 'other' && !words) throw bad('Say what is wrong with it.');
+  if (kind.words && !words) throw bad('Say what is wrong with it.');
   const asks = {};
   for (const a of kind.asks || []) {
     const v = body.asks?.[a.id];
