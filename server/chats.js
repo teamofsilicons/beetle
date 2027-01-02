@@ -734,6 +734,8 @@ export function localEvent(handle, event) {
   return { ...event, entry: { ...dress(event.entry, rest), status: 'sent', ...(nonce ? { nonce } : {}) } };
 }
 
+// The words of a message as the list of chats shows them.
+export const saysOf = (e) => snippet(e.role === 'user' ? e.text : unmark(e.text), 140) || labelOf(e.attachments);
 // The newest message of a silicon's chat on this channel, for the list of chats. Read again
 // only when the chat's files changed.
 const lasts = new Map();                  // chat file -> { stamp, last }
@@ -750,7 +752,7 @@ export function localLast(spec, account) {
   const e = localHistory(spec.handle, account.id).entries.reverse().find((x) => ['user', 'silicon'].includes(x.role) && (x.text || x.attachments?.length));
   const own = e?.role === 'user';
   const last = e ? {
-    text: snippet(own ? e.text : unmark(e.text), 140) || labelOf(e.attachments), at: e.at || null, mine: own,
+    text: saysOf(e), at: e.at || null, mine: own,
     from: own ? { id: account.id, name: account.display_name || account.id } : { id: spec.id, name: spec.displayName || spec.id },
     status: own ? e.status || 'sent' : null,
   } : null;

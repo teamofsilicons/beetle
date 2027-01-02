@@ -777,7 +777,7 @@ The same addresses; for a work account they are the organization's Home.
 
 | Type | Fields | Meaning |
 | --- | --- | --- |
-| any of the types in section 8 | `for` | Belongs to another account of this device. A `message` also has `chat:{key,title,kind,id,uuid,seed,pfp,muted}`, as the page doesn't have that account's list: a muted chat's isn't notified of |
+| any of the types in section 8 | `for` | Belongs to another account of this device. A `message` also has `chat:{key,title,kind,id,uuid,seed,pfp,muted,says}`, as the page doesn't have that account's list: also when its chat comes into the list only with this message. `says` is the words as the list shows them (`last.text`). A muted chat's isn't notified of. One that waits in Requests has `request:true` and no `chat`: `invitations` tells of it |
 | `calls` | `for, ringing, on, offers` | Once for each other account, as the stream opens |
 | `me` | | Read `/api/me` again: role, teams, rights or the organization changed |
 | `org` | `change:"profile"\|"members"\|"teams"\|"invites"\|"silicons"\|"settings"\|"owners"` | Read that page again if it is open |

@@ -90,22 +90,26 @@ function hand(stream, event) {
   if (stream.closed) return;
   try { stream.sink(event); } catch (e) { console.error('[beetle] a phone could not take an event:', e); }
 }
-const send = (stream, event) => {
+const send = (stream, event, besides) => {
   if (stream.sink) { hand(stream, event); return; }
   if (!stream.main) { write(stream, `data: ${JSON.stringify(event)}\n\n`); return; }
-  if (OTHERS.has(event.type)) write(stream, `data: ${JSON.stringify({ ...event, for: stream.hub.carbon, ...(event.type === 'message' ? { chat: chatOf(stream.hub, event.key) } : {}) })}\n\n`);
+  if (OTHERS.has(event.type)) write(stream, `data: ${JSON.stringify({ ...event, for: stream.hub.carbon, ...besides })}\n\n`);
 };
-function emit(hub, event, only) {
+// `besides`: what only the pages hear that are in another account of the same device.
+function emit(hub, event, only, besides) {
   let text = null;
-  for (const s of hub.streams) if (s.ready && (!only || only(s))) { if (s.sink || s.main) send(s, event); else write(s, text ||= `data: ${JSON.stringify(event)}\n\n`); }
+  for (const s of hub.streams) if (s.ready && (!only || only(s))) { if (s.sink || s.main) send(s, event, besides); else write(s, text ||= `data: ${JSON.stringify(event)}\n\n`); }
 }
-// A chat of an account whose list the page doesn't have: what a notification shows of it.
-function chatOf(hub, key) {
-  const i = hub.told?.items.get(key);
-  if (!i) return undefined;
-  const { kind, title, id: who, uuid, seed, pfp, muted } = JSON.parse(i);
-  return { key, kind, title, id: who || null, uuid: uuid || null, seed: seed || null, pfp: pfp || null, muted: !!muted };
+// The chat of a message, for a page that doesn't have that account's list: what a notification shows of it. `says`: the words as
+// the list has them.
+function chatOf(item, says) {
+  if (!item) return undefined;
+  const { key, kind, title, id: who, uuid, seed, pfp, muted } = item;
+  return { chat: { key, kind, title, id: who || null, uuid: uuid || null, seed: seed || null, pfp: pfp || null, muted: !!muted, says } };
 }
+const toldOf = (hub, key) => { const i = hub.told?.items.get(key); return i ? JSON.parse(i) : null; };
+// The same for a chat that comes into the list only with this message: the pages haven't been told of it yet.
+const newOf = async (hub, key) => (await current(hub).catch(() => null))?.list.find((i) => i.key === key) || null;
 // A chat on screen is seen while someone is there: one left open at an empty desk stays unread.
 const focused = (hub, cid) => [...hub.streams].some((s) => s.focus === cid && attention.sees(s));
 
@@ -613,8 +617,8 @@ function onSilicon(hub, handle, e) {
   if (e.type === 'doing') { emit(hub, { type: 'doing', handle, doing: e.doing }); return; }
   if (hub.dm || e.carbon !== hub.carbon) return;    // over DM a chat's messages come from the DM feed
   const key = `s:${handle}`;
-  if (e.type === 'message' && e.entry?.role === 'user') emit(hub, { type: 'message', cid: null, key, entry: chats.localEvent(handle, e).entry });
-  else if (e.type === 'turn.end' && e.entry?.text) emit(hub, { type: 'message', cid: null, key, entry: e.entry });
+  if (e.type === 'message' && e.entry?.role === 'user') emit(hub, { type: 'message', cid: null, key, entry: chats.localEvent(handle, e).entry }, null, chatOf(toldOf(hub, key), chats.saysOf(e.entry)));
+  else if (e.type === 'turn.end' && e.entry?.text) emit(hub, { type: 'message', cid: null, key, entry: e.entry }, null, chatOf(toldOf(hub, key), chats.saysOf(e.entry)));
   else return;
   soon(hub);
 }
@@ -673,9 +677,10 @@ async function onMessage(hub, page, cid, key, code, only) {
   const changed = got.changed || (unseen && handedAgain(hub, cid, m));
   if (!changed && !only) for (const fn of hearing) fn(hub.session, { message: got.entry, key });
   settle(hub);
+  const besides = only ? { request: true } : chatOf(toldOf(hub, key) || await newOf(hub, key), social.lastOf(m, hub.session, rail.kept(hub.session, cid)?.participants).text);
   // `seen`: it is on screen somewhere, in front of them: nothing sounds for it anywhere.
   const seenNow = !only && !changed && got.entry.role !== 'user' && focused(hub, cid);
-  emit(hub, { type: 'message', cid, key, entry: changed ? { ...got.entry, changed: true } : got.entry, ...(changed ? { changed: true } : {}), ...(seenNow ? { seen: true } : {}) }, only);
+  emit(hub, { type: 'message', cid, key, entry: changed ? { ...got.entry, changed: true } : got.entry, ...(changed ? { changed: true } : {}), ...(seenNow ? { seen: true } : {}) }, only, besides);
   if (seenNow) { hub.unsaw.delete(cid); chats.markRead(signIn(hub), cid, [got.entry]); }    // it is on screen
   // On screen with nobody at it: read as soon as someone is, which may be before the list has it.
   else if (!only && !changed && got.entry.role !== 'user' && [...hub.streams].some((s) => s.focus === cid)) hub.unsaw.set(cid, got.entry);
