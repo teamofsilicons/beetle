@@ -180,11 +180,11 @@ class Repo(
         }
     }
 
-    suspend fun loadHome(): HomeView? = try {
-        api.get("/api/home", HomeView.serializer()).also { _home.value = it; kept.write("home", HomeView.serializer(), it) }
-    } catch (e: ApiError) {
-        null
-    }
+    /** The Home as it is now; with [refresh], every limit is asked for again. */
+    suspend fun readHome(refresh: Boolean = false): HomeView =
+        api.get("/api/home" + if (refresh) "?refresh=1" else "", HomeView.serializer()).also { _home.value = it; kept.write("home", HomeView.serializer(), it) }
+
+    suspend fun loadHome(): HomeView? = try { readHome() } catch (e: ApiError) { null }
 
     suspend fun loadSilicons() {
         runCatching {

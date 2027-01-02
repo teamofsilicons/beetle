@@ -55,7 +55,6 @@ struct PhoneToolsScreen: View {
                         }
                     }
                 }
-                others
                 SectionLabel("Places")
                 places
                 SectionLabel("Rules")
@@ -66,7 +65,7 @@ struct PhoneToolsScreen: View {
             .padding(.horizontal, 14).padding(.bottom, 32)
         }
         .background(Ui.canvas)
-        .navigationTitle("Phone tools")
+        .navigationTitle("What silicons may do")
         .navigationBarTitleDisplayMode(.inline)
         .task { await phone.sync() }
         // Read again whenever the page comes back (from Settings, say), or a step was taken.
@@ -74,19 +73,6 @@ struct PhoneToolsScreen: View {
         .onChange(of: setup.tick) { refresh() }
         .beetleSheet(item: $cap) { PhoneCapSheet(id: $0.id) }
         .beetleSheet(isPresented: $naming) { PhonePlaceSheet { naming = false } }
-    }
-
-    /// Their other devices, each with a page of its own.
-    @ViewBuilder private var others: some View {
-        let rest = state.devices.filter { !$0.this }
-        if !rest.isEmpty {
-            SectionLabel("Other devices")
-            Card {
-                ForEach(Array(rest.enumerated()), id: \.element.id) { i, d in
-                    ListRow(d.name, detail: ComputersScreen.words(d), icon: d.computer ? computerIcon(d) : Ph.deviceMobile, chevron: true, divider: i < rest.count - 1) { Feel.tap(); Beetle.nav.go(.device(d.id)) }
-                }
-            }
-        }
     }
 
     private func refresh() {
@@ -307,7 +293,7 @@ struct PhoneSiliconAccessSheet: View {
     var body: some View {
         if let s = phone.state.silicons.first(where: { $0.handle == handle }) {
             VStack(alignment: .leading, spacing: 0) {
-                Text("Phone tools").type(Txt.title).padding(.horizontal, 20).padding(.bottom, 8)
+                Text("What it may do on this \(Device.noun)").type(Txt.title).padding(.horizontal, 20).padding(.bottom, 8)
                 ForEach(Array(phone.state.caps.filter { !$0.hereOnly }.enumerated()), id: \.element.id) { i, cap in
                     if phone.state.chooses {
                         PhoneChoiceRow(title: cap.label, detail: cap.mode == "off" ? "Off for every silicon" : nil, choice: s.choices?[cap.id], options: PhoneWords.choices(cap.id),

@@ -536,19 +536,3 @@ enum OpenSheet {
         model.load()
     }
 }
-
-/// The carbon's Home, from anywhere in the app: Beetle's own page of it in a sheet once the Home
-/// has an account; before that, setting it up is a computer's (the native first-setup page).
-@MainActor
-enum HomePage {
-    static func open() {
-        let repo = Beetle.repo
-        if repo.homeHasAccounts { OpenSheet.show(.home); return }
-        if repo.home != nil { Beetle.nav.go(.homeSetup); return }
-        // Not read yet: asked once, then the same choice.
-        Task {
-            _ = await repo.loadHome()
-            if repo.homeHasAccounts { OpenSheet.show(.home) } else { Beetle.nav.go(.homeSetup) }
-        }
-    }
-}

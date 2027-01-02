@@ -48,6 +48,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -118,7 +119,7 @@ class Approval {
 enum class HintTone { Plain, Good, Bad }
 
 /** A silicon being made (or, with [resume], one made earlier and never deployed, being finished). */
-class CreateModel(val resume: String?) : ViewModel() {
+class CreateModel(val resume: String?, private val start: Boolean = false) : ViewModel() {
     private val api = Beetle.api
 
     var page by mutableIntStateOf(if (resume != null) 2 else 1)
@@ -198,7 +199,7 @@ class CreateModel(val resume: String?) : ViewModel() {
     private var maybeMade = false
 
     init {
-        if (resume != null) viewModelScope.launch { load() }
+        if (resume != null) viewModelScope.launch { load(); if (start && spec != null) deploy() }
         else {
             kept?.let { f ->
                 name = f.name; handle = f.handle; about = f.about; seed = f.seed; photo = f.photo; photoBytes = f.bytes; photoMime = f.mime
@@ -214,9 +215,23 @@ class CreateModel(val resume: String?) : ViewModel() {
         }
     }
 
+    /** Something was filled in or chosen: it can be let go of ([startOver]). */
+    val changed: Boolean get() = name.isNotBlank() || about.isNotBlank() || photo != null || setup != Setup()
+
+    fun startOver() {
+        seq += 1
+        checking?.cancel()
+        name = ""; handle = ""; about = ""; touched = false; idOpen = false; idOk = false
+        seed = Creature.newSeed(); photo = null; photoBytes = null; photoMime = null
+        setup = Setup(); advanced = false
+        hinted(SiliconId.HINT)
+        settled()
+        issues = emptyList(); needsHome = false
+    }
+
     /** Left before it was made: what was filled in is there the next time. */
     override fun onCleared() {
-        if (resume == null && spec == null && (name.isNotBlank() || about.isNotBlank() || photo != null || setup != Setup())) {
+        if (resume == null && spec == null && changed) {
             kept = Form(Beetle.store.current?.accountId, name, handle, about, seed, photo, photoBytes, photoMime, touched, idOpen, setup, advanced)
         }
     }
@@ -509,8 +524,9 @@ private fun java.io.InputStream.readNBytesCompat(max: Int): ByteArray {
 
 @Composable
 fun NewSiliconScreen(screen: Screen.NewSilicon, nav: Nav) {
-    val m: CreateModel = viewModel(key = "create:${screen.resume.orEmpty()}:${screen.visit}") { CreateModel(screen.resume) }
+    val m: CreateModel = viewModel(key = "create:${screen.resume.orEmpty()}:${screen.visit}") { CreateModel(screen.resume, screen.start) }
     val context = LocalContext.current
+    var again by remember { mutableStateOf(false) }
 
     LaunchedEffect(m.notice) {
         val n = m.notice ?: return@LaunchedEffect
@@ -538,7 +554,9 @@ fun NewSiliconScreen(screen: Screen.NewSilicon, nav: Nav) {
 
     Column(Modifier.fillMaxSize().background(Ui.background)) {
         val still = m.deploying || m.done != null
-        TopBar(if (m.page == 1) "New silicon" else m.spec?.name ?: m.name, onBack = if (still) null else ({ nav.back() }))
+        TopBar(if (m.page == 1) "New silicon" else m.spec?.name ?: m.name, onBack = if (still) null else ({ nav.back() })) {
+            if (m.page == 1 && m.changed) Button("Start over", { again = true }, look = Look.Ghost)
+        }
         when {
             m.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Dots() }
             m.resume != null && m.spec == null -> Empty(Ph.WarningCircle, "It can’t be read right now", m.loadProblem, Modifier.padding(top = 40.dp)) {
@@ -548,6 +566,7 @@ fun NewSiliconScreen(screen: Screen.NewSilicon, nav: Nav) {
             else -> MakingPage(m, nav)
         }
     }
+    if (again) AskSheet(Ph.ArrowCounterClockwise, "Start over?", "What you wrote and chose here goes.", "Start over", onYes = { again = false; m.startOver() }, onNo = { again = false })
     m.approval?.let { ApprovalSheet(it, onAgain = { m.beginApproval() }, onClose = { m.closeApproval() }) }
 }
 
@@ -596,6 +615,7 @@ private fun FormPage(m: CreateModel, nav: Nav) {
             if (m.wrong == null) m.problem?.let { Problem(it, m, nav) }
             val bp = m.blueprint
             if (m.advanced && bp != null) AdvancedParts(m, bp)
+            Button("Bring one you already have", { nav.go(Screen.BringSilicon) }, Modifier.align(Alignment.CenterHorizontally).padding(top = 22.dp), look = Look.Ghost, icon = Ph.ArrowSquareIn)
             Spacer(Modifier.height(24.dp))
         }
         Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 8.dp, end = 18.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -619,7 +639,7 @@ private fun Problem(text: String, m: CreateModel, nav: Nav) {
         Text(text, style = Type.body.copy(color = Ui.coral.ink))
         m.issues.forEach { Text(it, style = Type.small.copy(color = Ui.coral.ink), modifier = Modifier.padding(top = 6.dp)) }
     }
-    if (m.needsHome) Button("Set up your Home", { nav.go(Screen.HomeSetup) }, Modifier.padding(top = 10.dp), look = Look.Secondary, icon = Ph.Desktop)
+    if (m.needsHome) Button("Connect an AI account", { nav.settings(com.teamofsilicons.beetle.settings.SettingsPart.Home) }, Modifier.padding(top = 10.dp), look = Look.Secondary, icon = Ph.HouseSimple)
 }
 
 @Composable
@@ -687,6 +707,7 @@ private fun MakingPage(m: CreateModel, nav: Nav) {
             if (!shown) {
                 Spacer(Modifier.height(18.dp))
                 Card {
+                    if (m.resume != null && spec != null) ReviewApps(spec, nav)
                     ListRow("Thinks with", trailing = { Fact(if (accounts.isEmpty()) "The accounts in your Home" else accounts.joinToString(", ")) })
                     ListRow("Custodian", divider = false, trailing = { Fact("You") })
                 }

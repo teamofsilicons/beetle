@@ -7,16 +7,18 @@ enum Screen: Hashable {
     case newChat, newGroup
     /// Making a silicon; with `resume`, finishing one that was made and never deployed.
     case newSilicon(resume: String?)
-    case usage
     case settings
+    /// A section of Settings, the Home's models, and the models of one kind of work.
+    case settingsPart(SettingsPart)
+    case homeModels
+    case homeLane(String)
     case phoneTools
     /// The carbon's computers, a terminal or job on one of them (by its id), and what silicons did there.
     case computers
     case terminal(String)
     case computerLog
-    /// Another device's own page in Phone tools (by its id among the devices).
+    /// Another device's own page in Settings (by its id among the devices).
     case device(String)
-    case homeSetup
     case info(String)
     /// A chat's files, links and audio; what is pinned in it; and finding a message in it.
     case shared(String)
@@ -49,7 +51,24 @@ final class Nav {
     }
 
     /// The carbon's Home.
-    func home() { HomePage.open() }
+    func home() { settings(.home) }
+
+    /// A section of Settings, with Settings under it; beside its sections where they stay (an iPad).
+    func settings(_ p: SettingsPart) { path = Nav.opening(p, on: path, wide: wide) }
+
+    nonisolated static func opening(_ p: SettingsPart, on path: [Screen], wide: Bool) -> [Screen] {
+        if wide { return [p.screen] }
+        if let at = path.firstIndex(of: .settings) { return Array(path[...at]) + [p.screen] }
+        if let at = path.firstIndex(of: p.screen) { return Array(path[...at]) }
+        return (path.isEmpty ? [.settings] : path) + [p.screen]
+    }
+
+    /// The same pages after the window became wide, or narrow: the sections of Settings are then beside them, or under them.
+    nonisolated static func settled(_ path: [Screen], wide: Bool) -> [Screen] {
+        if wide, path.count > 1, path[0] == .settings, path[1].part != nil { return Array(path.dropFirst()) }
+        if !wide, path.first?.part != nil { return [.settings] + path }
+        return path
+    }
 
     /// Opens a chat on top of the list, whatever was open.
     func openChat(_ key: String) {

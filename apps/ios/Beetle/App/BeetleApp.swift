@@ -301,8 +301,9 @@ enum Links {
             if let key = parts.first {
                 if let item = Beetle.repo.item(key), item.unfinished { nav.openSilicon(key, unfinished: true) } else { nav.openChat(key) }
             }
-        case "usage": nav.go(.usage)
-        case "settings": nav.go(.settings)
+        case "usage", "home": nav.home()
+        // `beetle://settings/<section>`, the same sections everywhere (`?tab=` from before). One this phone has not: Settings itself.
+        case "settings": if let p = SettingsPart.named(parts.first ?? q("tab")) { nav.settings(p) } else { nav.go(.settings) }
         case "phone": nav.go(.phoneTools)
         case "new": nav.go(.newChat)
         case "share": Sharing.shared.opened()
@@ -324,12 +325,11 @@ enum Links {
         // `beetle://open?u=<link>`: as if that link was tapped in a chat; without `u`, Briefcase from the top.
         case "open":
             if let u = q("u").flatMap(URL.init(string:)) { Open.link(u) } else { OpenSheet.show(.browse(pick: false)) }
-        // `beetle://logs/scout`, `beetle://silicon/scout/models|apps|details`, `beetle://home`.
+        // `beetle://logs/scout`, `beetle://silicon/scout/models|apps|details`.
         case "logs":
             if let h = parts.first { nav.go(.logs(h)) }
         case "silicon":
             if let h = parts.first { nav.go(parts.last == "models" ? .siliconModels(h) : parts.last == "apps" ? .siliconApps(h) : .siliconDetails(h)) }
-        case "home": HomePage.open()
         #endif
         default: break
         }

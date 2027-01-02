@@ -328,7 +328,7 @@ struct InfoScreen: View {
 
     @ViewBuilder private var phoneTools: some View {
         let mine = phone.state.silicons.first { $0.handle == handle }
-        SectionLabel("Phone tools")
+        SectionLabel("This \(Device.noun)")
         Card {
             // Part by part; from a Beetle before that, one switch for everything.
             if let mine, !phone.state.caps.isEmpty {

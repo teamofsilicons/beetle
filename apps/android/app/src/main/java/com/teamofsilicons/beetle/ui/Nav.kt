@@ -1,6 +1,7 @@
 package com.teamofsilicons.beetle.ui
 
 import androidx.compose.runtime.mutableStateListOf
+import com.teamofsilicons.beetle.settings.SettingsPart
 
 /** Where the carbon is in the app. */
 sealed interface Screen {
@@ -8,17 +9,23 @@ sealed interface Screen {
     data class Chat(val key: String) : Screen
     data object NewChat : Screen
     data object NewGroup : Screen
-    /** Making a silicon; with [resume], finishing one that was made and never deployed. [visit] tells one opening from the next. */
-    data class NewSilicon(val resume: String? = null, val visit: Long = 0) : Screen
-    data object Usage : Screen
+    /** Making a silicon; with [resume], finishing one that was made and never deployed ([start]: at once). [visit] tells one opening from the next. */
+    data class NewSilicon(val resume: String? = null, val visit: Long = 0, val start: Boolean = false) : Screen
+    /** One of the carbon's silicons that isn't on this Beetle yet, brought here. */
+    data object BringSilicon : Screen
     data object Settings : Screen
+    /** A section of Settings; the Home's models, the ones of one kind of work, and a few words with one account. */
+    data class Section(val part: SettingsPart) : Screen
+    data object HomeModels : Screen
+    data class HomeLane(val id: String) : Screen
+    data class HomeTry(val account: String) : Screen
+    /** What silicons may do on this phone. */
     data object PhoneTools : Screen
     /** The carbon's phones and computers; one of them; a terminal or command on a computer, live; what was done (on one, or all). */
     data object Devices : Screen
     data class Device(val id: String) : Screen
     data class Terminal(val id: String) : Screen
     data class DeviceLog(val id: String?) : Screen
-    data object HomeSetup : Screen
     data class Info(val key: String) : Screen
     /** A silicon's custodian's pages: what each mind runs on, its apps, what it is made of, its logs. */
     data class Minds(val handle: String) : Screen
@@ -38,7 +45,8 @@ class Nav(start: Screen = Screen.Chats) {
     /** Hears each page as it leaves the stack, however it left. */
     var onGone: ((Screen) -> Unit)? = null
 
-    private fun pop() { onGone?.invoke(stack.removeAt(stack.lastIndex)) }
+    // Taken off first: in `onGone?.invoke(…)` it would stay when nobody listens.
+    private fun pop() { val s = stack.removeAt(stack.lastIndex); onGone?.invoke(s) }
 
     fun go(s: Screen) {
         if (stack.last() == s) return
@@ -58,6 +66,17 @@ class Nav(start: Screen = Screen.Chats) {
     fun openSilicon(key: String, unfinished: Boolean) {
         if (unfinished) go(Screen.NewSilicon(resume = key.removePrefix("s:"), visit = System.nanoTime())) else go(Screen.Chat(key))
     }
+
+    /** A section of Settings: with Settings under it from the chats, else on top of what it was asked for from. */
+    fun settings(p: SettingsPart) {
+        val at = stack.indexOf(Screen.Settings)
+        if (at >= 0) { if (stack.size == at + 2 && stack.last() == p.screen) return; while (stack.size > at + 1) pop() }
+        else if (stack.size == 1) stack.add(Screen.Settings)
+        go(p.screen)
+    }
+
+    /** Leaves [s], with whatever was opened from it. */
+    fun leave(s: Screen) { val at = stack.indexOf(s); if (at > 0) while (stack.size > at) pop() }
 
     fun back(): Boolean {
         if (stack.size <= 1) return false

@@ -1,6 +1,6 @@
 # Beetle for iPhone and iPad
 
-Last updated: 2027-01-01
+Last updated: 2027-01-02
 
 ## What this is
 
@@ -28,7 +28,7 @@ phone they allowed. It talks to Beetle's server only. Calls carry sound and vide
 
 ### What silicons may do with the phone
 
-- In Phone tools, each part (calendar, location…) has one menu for each silicon: **Always allow**, **Ask each time**, **Deny**. Notifications have no Ask each time.
+- In Settings, What silicons may do, each part (calendar, location…) has one menu for each silicon: **Always allow**, **Ask each time**, **Deny**. Notifications have no Ask each time.
 - Until something is chosen, the first thing a silicon wants brings up that choice. With Ask each time, the answers are Allow, Don't allow and Always allow.
 - With Beetle open this is a sheet, else a notification with the same buttons. From the lock screen, a yes takes the phone unlocked; a no does not. Swiping the sheet away refuses only that one thing.
 - After a yes, Beetle asks iOS for the part itself if it has to, or opens its page in Settings if iOS was told no before. What the silicon wanted waits for that. If the part stays off, the silicon is told so.
@@ -61,7 +61,14 @@ BEETLE_PORT=4770 npm run dev
 2. `tools/testflight` builds the app and uploads it to TestFlight.
 3. When testers have it, `node tools/ios-release.mjs` writes `web/ios/version.json`, which tells installed apps about it. [UPDATES.md](tools/UPDATES.md) says how.
 
-## Settings and addresses
+## Settings in the app
+
+- The sections are `SettingsPart` (`Beetle/Features/Settings/SettingsParts.swift`): the same ones, in the same order and words, as on the web and on a computer. `beetle://settings/<section>` opens one.
+- A new setting gets a line in `SettingsFind`, with the words somebody would look for it with. That is what the search finds.
+- On an iPad that is wide enough the sections take the place of the chats, and the open one is beside them.
+- The Home (`Beetle/Features/Home`) connects AI accounts on the phone. The provider's page opens in the system's sign-in sheet, and the steps (`../apple/Shared/Home`) go on behind it.
+
+## Addresses and keys
 
 Beetle's address is `BEETLE_URL` in `project.yml`, read in `../apple/Shared/Core/Session.swift`. A debug build takes another with the launch argument `-beetle_url http://localhost:4790`.
 `tools/testflight` needs the team's App Store Connect key, which is never in the repository.
