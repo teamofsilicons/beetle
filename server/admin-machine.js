@@ -145,8 +145,8 @@ export async function troubles() {
   const d = disk();
   const m = memory();
   const load = os.loadavg()[1] / os.cpus().length;
-  if (d && d.free / d.total < 0.1) out.push({ level: d.free / d.total < 0.04 ? 'bad' : 'warn', text: `The disk is ${Math.round((1 - d.free / d.total) * 100)} % full.` });
-  if (process.platform === 'linux' && m.used / m.total > 0.92) out.push({ level: 'warn', text: `The machine’s memory is ${Math.round((m.used / m.total) * 100)} % full.` });
+  if (d && d.free / d.total < 0.1) out.push({ level: d.free / d.total < 0.04 ? 'bad' : 'warn', text: `The disk is ${Math.round((1 - d.free / d.total) * 100)}% full.` });
+  if (process.platform === 'linux' && m.used / m.total > 0.92) out.push({ level: 'warn', text: `The machine’s memory is ${Math.round((m.used / m.total) * 100)}% full.` });
   if (load > 2) out.push({ level: 'warn', text: `The machine has ${load.toFixed(1)} times more to do than it can at once.` });
   const [failed, answering] = await Promise.all([units(), services()]);
   for (const s of answering.filter((x) => !x.ok)) out.push({ level: s.name === 'PostHog' ? 'warn' : 'bad', text: `${s.name} doesn’t answer. ${s.why}.` });

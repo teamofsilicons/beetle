@@ -151,7 +151,7 @@ export const ACTIONS = {
       const a = await watch.accounts(p.id, { fresh: true, force: true });
       const list = a?.accounts || [];
       const n = (state) => list.filter((x) => x.state === state).length;
-      return `${n('connected')} connected, ${n('limit')} at the limit, ${n('signed_out')} signed out.`;
+      return list.length ? `${[['connected', 'connected'], ['limit', 'at the limit'], ['signed_out', 'signed out'], ['unfinished', 'not signed in yet']].filter(([k]) => n(k)).map(([k, words]) => `${n(k)} ${words}`).join(', ')}.` : 'There is no AI account in their Home.';
     },
   },
   'account.check': {

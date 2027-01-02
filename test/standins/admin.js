@@ -8,7 +8,8 @@
 //   world.posthog = 'on' | 'empty' | 'refused' | 'away' | 'busy'
 //   seed(data, { secret })                        people, Homes, silicons, sign-ins and devices, in a data folder
 //   await signIn(host, world, 'olu')              the whole way in, as a browser goes it: { cookie, location }
-//   envFor(world, host)                           what Beetle has to be started with
+//   envFor(world, { data, admin })                what Beetle has to be started with
+//   createWorld({ pretty: true })                 a sign-in page to choose who to be and who is down, for trying it by hand
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -69,7 +70,13 @@ export async function createWorld({ port = 0, pretty = false } = {}) {
       if (!pretty) return no(404, 'not_found');
       if (url.searchParams.has('as')) { res.writeHead(302, { Location: codeFor(url.searchParams.get('as'), url.searchParams) }); return res.end(); }
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-      return res.end(`<!doctype html><meta charset=utf-8><title>Stand-in Silicon Accounts</title><body style="font:16px system-ui;max-width:30rem;margin:10vh auto;padding:0 1rem"><h1 style="font-size:1.3rem">Stand-in of Silicon Accounts</h1><p>Nothing here is real. Who are you?</p>${Object.entries(people).map(([k, p]) => `<p><a href="?${url.searchParams}&as=${k}">${p.name}</a> <small>${p.id}. ${p.about}</small></p>`).join('')}`);
+      return res.end(`<!doctype html><meta charset=utf-8><title>Stand-in Silicon Accounts</title><body style="font:16px system-ui;max-width:30rem;margin:10vh auto;padding:0 1rem"><h1 style="font-size:1.3rem">Stand-in of Silicon Accounts</h1><p>Nothing here is real. Who are you?</p>${Object.entries(people).map(([k, p]) => `<p><a href="?${url.searchParams}&as=${k}">${p.name}</a> <small>${p.id}. ${p.about}</small></p>`).join('')}<p style="margin-top:3rem"><small>Who answers: ${[['', 'everybody'], ['organizations', 'not Organizations'], ['accounts', 'not Accounts']].map(([k, w]) => `<a href="/world?down=${k}">${w}</a>`).join(', ')}.<br>PostHog: ${['on', 'empty', 'refused', 'away', 'busy'].map((k) => `<a href="/world?posthog=${k}">${k}</a>`).join(', ')}.</small></p>`);
+    }
+    // Only for trying the panel by hand: what is down, and what PostHog says.
+    if (pretty && url.pathname === '/world') {
+      if (url.searchParams.has('down')) world.down = url.searchParams.get('down') || null;
+      if (url.searchParams.has('posthog')) world.posthog = url.searchParams.get('posthog');
+      return send(200, { down: world.down, posthog: world.posthog });
     }
     if (url.pathname.startsWith('/v1/interface-auth/')) {
       if (world.down === 'accounts') return no(503, 'unavailable');

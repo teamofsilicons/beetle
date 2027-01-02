@@ -140,7 +140,7 @@ function refuse(s) {
   s.role = null;
   s.until = Math.min(s.until, Date.now() + LIFE.refused);
 }
-const refusal = (s) => Object.assign(new Said(403, 'not_a_member', 'This is for the people who look after Beetle.', 'Sign in with your work account.'), { account: { id: s.account.id, name: s.account.name } });
+const refusal = (s) => Object.assign(new Said(403, 'not_a_member', 'This is for the people who look after Beetle.', 'Sign in with your work account.', { accounts: config.accountsUrl }), { account: { id: s.account.id, name: s.account.name } });
 
 // ---------- a sign-in ----------
 

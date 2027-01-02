@@ -155,7 +155,7 @@ export function findings({ person, home, accounts, silicons, devices: on }) {
     else if (s.state !== 'running' && s.state !== 'starting') say('bad', `${s.name} should be running and isn’t.${why}`, { act: { action: 'silicon.start', target: s.handle, label: `Start ${s.name}` } });
     else if (s.slow) say('bad', `${s.name} has been starting for ${long(age(s.since) / 1000)}.`, again);
     else if (s.stuck) say('bad', `${s.name} has been at work without a sign of life for ${long(s.quiet)}. It may hang.`, again);
-    else if (s.waits) say('bad', `${many(s.waiting, 'message waits', 'messages wait')} for ${s.name} since ${long(age(s.waitingSince) / 1000)}, and it is doing nothing.`, again);
+    else if (s.waits) say('bad', `${many(s.waiting, 'message has', 'messages have')} waited ${long(age(s.waitingSince) / 1000)} for ${s.name}, which is doing nothing.`, again);
     else if (s.crashes >= 3) say('warn', `${s.name} runs, and crashed ${s.crashes} times in the last day.${why}`);
     else if (s.last && age(s.last.at) < HOUR) say('warn', `${s.name} runs. Its last turn failed ${long(age(s.last.at) / 1000)} ago: ${s.last.words}.`);
     if (s.pending) say('note', `${s.name} has changes that are not deployed.`, { tell: 'Press Deploy in its settings.' });
@@ -164,7 +164,7 @@ export function findings({ person, home, accounts, silicons, devices: on }) {
   if (home.memory) {
     const { used, max, kills } = home.memory;
     if (kills) say('warn', `This Home ran out of memory ${many(kills, 'time')} since it started; its largest process was stopped each time.`, { act: { action: 'home.limit', label: 'Set its limits' } });
-    else if (max && used / max > 0.9) say('warn', `Its memory is ${Math.round((used / max) * 100)} % full.`, { act: { action: 'home.restart', label: 'Restart the Home' } });
+    else if (max && used / max > 0.9) say('warn', `Its memory is ${Math.round((used / max) * 100)}% full.`, { act: { action: 'home.restart', label: 'Restart the Home' } });
   }
   if (home.disk?.bytes > 10e9) say('note', `This Home takes ${gb(home.disk.bytes)} of the disk.`);
 

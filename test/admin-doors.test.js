@@ -118,7 +118,7 @@ test('Beetle’s own sign-in opens nothing here, and this one nothing in Beetle'
   assert.equal((await get('/api/admin/people', beetle)).status, 401);
   assert.equal((await get('/api/admin/people', beetle.replace('beetle_sid', 'beetle_admin'))).status, 401);
   assert.equal((await get('/api/me', beetle)).status, 404);                 // none of Beetle's own addresses is on this hostname
-  for (const a of ['/api/silicons', '/auth/logout', '/all-features', '/app.js', '/get', '/guides']) assert.equal((await get(a, beetle)).status, 404, a);
+  for (const a of ['/api/silicons', '/auth/logout', '/all-features', '/hub.js', '/styles.css', '/get', '/guides']) assert.equal((await get(a, beetle)).status, 404, a);
   const { cookie } = await signIn(at, world, 'olu');
   const main = { Host: `127.0.0.1:${at.port}` };
   assert.equal((await raw(at.port, 'GET', '/api/silicons', { ...main, Cookie: cookie.replace('beetle_admin', 'beetle_sid') })).status, 401);
@@ -206,7 +206,21 @@ test('what every answer says to the browser', async () => {
   const page = (await get('/')).text;
   assert.doesNotMatch(page, /<script(?![^>]*\bsrc=)|\son\w+=|\sstyle=|<style|https?:\/\//i);
   // Files of the server never go out, however they are asked for.
-  for (const a of ['/../server/admin.js', '/%2e%2e/server/admin.js', '/shared/../app.js', '/shared/app.js', '/README.md', '/admin.js/../../package.json', '/.env']) assert.equal((await get(a)).status, 404, a);
+  for (const a of ['/../server/admin.js', '/%2e%2e/server/admin.js', '/shared/../hub.js', '/shared/app.js', '/README.md', '/admin.js/../../package.json', '/.env']) assert.equal((await get(a)).status, 404, a);
+});
+
+test('the pages have every file they ask for, and put nothing in as HTML', async () => {
+  const dir = new URL('../admin/', import.meta.url);
+  const files = fs.readdirSync(dir).filter((f) => /\.(html|js|css)$/.test(f));
+  const asked = new Set();
+  for (const f of files) {
+    const text = fs.readFileSync(new URL(f, dir), 'utf8');
+    for (const m of text.matchAll(/(?:from|import|href=|src=|src:|href:)\s*['"](\.?\/[\w./-]+\.\w+)['"]/g)) asked.add(new URL(m[1], 'http://x/').pathname);
+    assert.equal((await get(`/${f}`)).status, 200, f);
+    if (f.endsWith('.js')) assert.doesNotMatch(text, /innerHTML|outerHTML|insertAdjacentHTML|document\.write|DOMParser|createContextualFragment|\beval\(|new Function|setAttribute\('style|localStorage/, f);
+  }
+  assert.ok(asked.size > 12, [...asked].join(' '));
+  for (const a of asked) assert.equal((await get(a)).status, 200, a);
 });
 
 test('it can only be tried so often', async () => {

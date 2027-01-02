@@ -160,7 +160,7 @@ test('a device signed out is out of Beetle at once, and nothing else of theirs i
 });
 
 test('limits are read again, and one account checked', async () => {
-  assert.equal((await change('limits.refresh', 'dev2')).body.how, '0 connected, 1 at the limit, 0 signed out.');
+  assert.equal((await change('limits.refresh', 'dev2')).body.how, '1 at the limit.');
   const dev = await person('dev2');
   const r = await change('account.check', 'dev2', dev.accounts.list[0].ref);
   assert.deepEqual([r.status, r.body.error.message], [502, 'The account is at its limit.']);

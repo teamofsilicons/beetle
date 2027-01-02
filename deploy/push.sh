@@ -5,10 +5,13 @@
 #
 # With only the address, it copies the code and restarts Beetle, leaving the setup as it is.
 # Give the owners again with the address: the setup writes them into Beetle's unit afresh.
+# BEETLE_ADMIN_URL=https://admin.beetle.example.com with the address sets the admin panel up too (docs/admin.md).
 set -euo pipefail
 IP=${1:?Give the server address}
 PUBLIC_URL=${2:-}
 shift; shift || true
+ADMIN_URL=${BEETLE_ADMIN_URL:-}
+[[ "$ADMIN_URL" =~ ^(https://[a-z0-9.-]+)?$ ]] || { echo "BEETLE_ADMIN_URL is an address like https://admin.beetle.example.com" >&2; exit 1; }
 KEY=${BEETLE_KEY:-$HOME/.ssh/${BEETLE_NAME:-beetle}-ec2.pem}
 SSH="ssh -i $KEY -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15"
 here=$(cd "$(dirname "$0")/.." && pwd)
@@ -31,8 +34,14 @@ rsync -az --delete -e "$SSH" \
 $SSH "ubuntu@$IP" 'mkdir -p /opt/beetle/runner'
 rsync -az -e "$SSH" "$here/runner/beetle_runner.py" "ubuntu@$IP:/opt/beetle/runner/beetle_runner.new"
 
+# What was pushed and when, for the admin panel's page of the machine. Files that are not committed have no commit to
+# name; the panel then shows only the build.
+commit=$(git -C "$here" rev-parse --verify -q HEAD || true)
+[ -z "$(git -C "$here" status --porcelain 2>/dev/null)" ] || commit=
+$SSH "ubuntu@$IP" "echo '{\"commit\":\"$commit\",\"at\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}' > /opt/beetle/pushed.json" || echo "   the admin panel will not know which commit this is"
+
 if [ -n "$PUBLIC_URL" ]; then
-  $SSH "ubuntu@$IP" "bash /opt/beetle/deploy/setup-server.sh '$PUBLIC_URL' $*"
+  $SSH "ubuntu@$IP" "BEETLE_ADMIN_URL='$ADMIN_URL' bash /opt/beetle/deploy/setup-server.sh '$PUBLIC_URL' $*"
 else
   # The root helper that walls the Homes in runs from root's own copy, made again from the new code.
   $SSH "ubuntu@$IP" 'if [ -d /usr/local/libexec/beetle ]; then sudo install -m 0755 -o root -g root /opt/beetle/deploy/beetle-home /usr/local/libexec/beetle/beetle-home; fi; mv -f /opt/beetle/runner/beetle_runner.new /opt/beetle/runner/beetle_runner.py; sudo systemctl restart beetle && sleep 1 && systemctl is-active beetle'
