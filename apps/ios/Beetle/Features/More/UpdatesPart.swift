@@ -4,6 +4,7 @@ import UIKit
 /// "Updates and apps" in Settings: this Beetle's version and whether a newer one waits (also one that was put away at the
 /// top of the chats), what is new in it, and Beetle for other devices.
 struct UpdatesPart: View {
+    private let api = Beetle.api
     @Environment(\.openURL) private var openURL
     private let updates = AppUpdates.shared
 
@@ -22,7 +23,7 @@ struct UpdatesPart: View {
 
     private var detail: String {
         let now = updates.release != nil ? "You have \(Config.version) (\(Config.build))" : updates.looking ? "Looking…" : updates.answered ? "Up to date" : "Beetle couldn’t be asked"
-        return Beetle.api.base == Config.live ? now : "\(now) · \(Beetle.api.base.replacingOccurrences(of: "http://", with: ""))"
+        return api.base == Config.live ? now : "\(now) · \(api.base.replacingOccurrences(of: "http://", with: ""))"
     }
 }
 
@@ -51,6 +52,7 @@ struct AppUpdate: Equatable {
 @MainActor
 @Observable
 private final class AppUpdates {
+    @ObservationIgnored private let api = Beetle.api
     static let shared = AppUpdates()
     /// The newer one, also when it was put away: Settings has it all the same.
     private(set) var release: AppUpdate?
@@ -65,7 +67,7 @@ private final class AppUpdates {
         checked = Date()
         looking = true
         defer { looking = false }
-        guard let links = try? await Beetle.api.get("/api/get"), !Task.isCancelled else { checked = .distantPast; return }
+        guard let links = try? await api.get("/api/get"), !Task.isCancelled else { checked = .distantPast; return }
         answered = true
         release = AppUpdate(links, installed: Config.version, build: Config.build, os: UIDevice.current.systemVersion)
         offered = release.flatMap { $0.mark == Beetle.prefs.d.string(forKey: "update_away") ? nil : $0 }

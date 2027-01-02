@@ -125,7 +125,7 @@ struct CallFaces: View {
         return HStack(spacing: 4) {
             ForEach(people.prefix(shown)) { f in
                 CallFaceMenu(calls: calls, faces: [f]) {
-                    Avatar(Beetle.repo.faced(f.who), size: 32)
+                    Avatar(Beetle.calls.repo.faced(f.who), size: 32)
                         .opacity(f.on ? 1 : 0.45)
                         .background { AvatarRim(out: 2).fill(Ui.background) }
                         .padding(2)
@@ -150,7 +150,7 @@ struct CallFaces: View {
             ForEach(shown) { f in
                 CallFaceMenu(calls: calls, faces: [f]) {
                     VStack(spacing: 6) {
-                        Avatar(Beetle.repo.faced(f.who), size: 56)
+                        Avatar(Beetle.calls.repo.faced(f.who), size: 56)
                             .background { AvatarRim(out: 3).fill(Ui.background) }
                             .padding(3)
                         Text(f.who.label).type(Txt.tiny.color(Ui.secondary)).lineLimit(1)
@@ -307,7 +307,7 @@ struct CallPill: View {
     var body: some View {
         Button(action: open) {
             HStack(spacing: 8) {
-                Avatar(Beetle.repo.faced(ui.who), size: 24, group: ui.group)
+                Avatar(Beetle.calls.repo.faced(ui.who), size: 24, group: ui.group)
                 Text(ui.title.isBlank ? ui.who.label : ui.title).type(Txt.label.color(.white)).lineLimit(1)
                 Group {
                     if ui.phase == .on, ui.joined, let at = ui.answeredAt {
@@ -385,7 +385,7 @@ struct CallElsewherePill: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Avatar(Beetle.repo.faced(call.who), size: asked && Fit.pointer ? 32 : 24, group: call.group)
+            Avatar(Beetle.calls.repo.faced(call.who), size: asked && Fit.pointer ? 32 : 24, group: call.group)
             VStack(alignment: .leading, spacing: 0) {
                 Text(title).type(Txt.label).lineLimit(2)
                 Text(verbatim: line).type(Txt.tiny).lineLimit(asked ? 2 : 1)

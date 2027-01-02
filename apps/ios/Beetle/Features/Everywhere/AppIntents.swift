@@ -65,7 +65,7 @@ struct OpenChatIntent: AppIntent {
     @MainActor
     func perform() async throws -> some IntentResult {
         Ask.close()
-        Beetle.nav.openChat(chat.id)
+        Links.open(NamedChat(chat.id).url)
         return .result()
     }
 }

@@ -24,7 +24,7 @@ extension Calls {
     /// the chat opens. (`silicon_video=1` only asks what there is, and says nothing of what the carbon agreed to.)
     func askVideo(_ key: String) async {
         guard Beetle.repo.signedIn else { return }
-        guard let j = try? await api.get(CallChoice.path(chatPath(key))) else { return }
+        guard let j = try? await Beetle.api.get(CallChoice.path(chatPath(key))) else { return }
         if CallChoice(j).video { videoChats.insert(key) } else { videoChats.remove(key) }
     }
 

@@ -5,6 +5,7 @@ import Observation
 @MainActor
 @Observable
 final class TerminalWatch {
+    @ObservationIgnored private let api = Beetle.api
     private(set) var lines: [TerminalScreen.Line] = []
     private(set) var cols = 80
     private(set) var live = false
@@ -26,7 +27,7 @@ final class TerminalWatch {
         missed = have > 0
         plain = w.kind == .job
         let from = have, kind = plain ? "job" : "terminal"
-        for await ev in Beetle.api.stream("/api/computers/\(kind)s/\(w.id.enc)/stream?since=\(from)") {
+        for await ev in api.stream("/api/computers/\(kind)s/\(w.id.enc)/stream?since=\(from)") {
             if Task.isCancelled { break }
             switch ev.type {
             case "_open": live = true

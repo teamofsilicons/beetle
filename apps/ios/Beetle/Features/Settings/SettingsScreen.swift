@@ -32,7 +32,7 @@ struct SettingsScreen: View {
             if beside { ToolbarItem(placement: .topBarLeading) { Button { nav.reset() } label: { HStack(spacing: 4) { PhIcon(Ph.caretLeft, size: 18, tint: Ui.accent); Text("Chats").type(Txt.body.color(Ui.accent)) } } } }
         }
         .task {
-            async let a: HomeView? = repo.me?.member == true ? repo.loadHome() : nil
+            async let a: HomeView? = repo.me?.can.home == true ? repo.loadHome() : nil
             async let b: Void = repo.loadSilicons()
             async let c: Void = Computers.shared.load()
             _ = await (a, b, c)
@@ -51,7 +51,7 @@ struct SettingsScreen: View {
             .contextMenu { Button { UIPasteboard.general.string = a.id; Toast.show("Id copied") } label: { Label("Copy id", systemImage: "doc.on.doc") } }
         }
         AccessRow().padding(.top, 10)
-        if repo.me?.member == true { SettingsUsage(open: { open(.home) }).padding(.top, 10) }
+        if repo.me?.can.home == true { SettingsUsage(open: { open(.home) }).padding(.top, 10) }
         ForEach(Array(SettingsPart.groups.enumerated()), id: \.offset) { _, group in
             if let title = group.0 { SectionLabel(title) } else { Color.clear.frame(height: 22) }
             Card {
@@ -73,7 +73,7 @@ struct SettingsScreen: View {
         switch p {
         case .notifications: return notifies.map { $0 ? "On" : "Off" }
         case .calls: return Beetle.calls.ringsHere ? "Ring here" : "Don’t ring here"
-        case .home: return repo.me?.member == true ? HomeWords.short(repo.home) : "You are a guest here"
+        case .home: return repo.me?.can.home == true ? HomeWords.short(repo.home) : "You are a guest here"
         case .silicons:
             let mine = repo.silicons.filter { $0.role != "guest" && $0.stage == "deployed" }
             let off = mine.filter { let s = $0.status?.state; return s != "running" && s != "starting" }.count

@@ -1,0 +1,59 @@
+#if DEBUG
+import AppKit
+import SwiftUI
+
+/// `-beetle_do "wait 2; shot one.png; use c:dev.acme; wait 1; shot two.png; quit"`: does these one after the other, to look at the
+/// app where nobody can press a key in it. Pictures go to the folder `-beetle_shots`.
+///
+///   wait <seconds>   shot <name>   size <width>x<height>   look light|dark   open <beetle link>   use <account>
+///   menu             the accounts' menu at the foot, open        add       "Add an account"
+///   say              prints what the window shows: the account, how many chats, what is open
+@MainActor
+enum DoList {
+    static func start() {
+        guard let all = UserDefaults.standard.string(forKey: "beetle_do") else { return }
+        Task {
+            for one in all.split(separator: ";").map({ $0.trimmingCharacters(in: .whitespaces) }) where !one.isEmpty {
+                let p = one.split(separator: " ", maxSplits: 1).map(String.init)
+                await act(p[0], p.count > 1 ? p[1] : "")
+            }
+        }
+    }
+
+    private static func act(_ what: String, _ with: String) async {
+        switch what {
+        case "wait": try? await Task.sleep(for: .seconds(Double(with) ?? 1))
+        case "shot": shot(with)
+        case "size":
+            let s = with.split(separator: "x").compactMap { Double($0) }
+            if s.count == 2, let w = Windows.mainWindow { w.setContentSize(NSSize(width: s[0], height: s[1])) }
+        case "look": Prefs.shared.appearance = with; Appearance.apply()
+        case "open": if let u = URL(string: with) { Links.open(u) }
+        case "use": if let o = SessionStore.shared.named(with) { Accounts.shared.use(o) } else { print("do: nobody here is \(with)") }
+        case "menu": if let w = Windows.mainWindow { AccountMenu.make().open(.button(NSRect(x: w.frame.minX + 8, y: w.frame.minY + 8, width: 200, height: 44), up: true), over: w) }
+        case "page": if let p = ["add": BeginPage.add, "make": .make, "orgs": .orgs, "welcome": .welcome, "joined": .joined][with] ?? Begin.page(in: with) { Begin.shared.open(p) }
+        case "say": print("do: \(Accounts.shared.now?.accountId ?? "nobody") · \(Beetle.repo.me?.account?.id ?? "-") · \(Beetle.repo.items.count) chats · \(Beetle.nav.page.map { "\($0)" } ?? "nothing open") · \(Accounts.shared.here.map { "\($0.place) \($0.unread)" }.joined(separator: ", "))"); fflush(stdout)
+        case "quit": exit(0)
+        default: print("do: \(what)?")
+        }
+    }
+
+    /// The window, with what lies over it in windows of its own.
+    private static func shot(_ name: String) {
+        guard let main = Windows.mainWindow, let to = UserDefaults.standard.string(forKey: "beetle_shots") else { return }
+        let over = NSApp.windows.filter { $0 !== main && $0.isVisible && $0.contentView != nil && $0.frame.width > 20 && ($0.sheetParent === main || $0 is BeetleMenuPanel || $0.parent === main) }
+        let all = ([main] + over).reduce(main.frame) { $0.union($1.frame) }, scale: CGFloat = 2
+        guard let pic = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(all.width * scale), pixelsHigh: Int(all.height * scale), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return }
+        pic.size = all.size
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: pic)
+        for w in [main] + over {
+            guard let v = w.contentView, let r = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { continue }
+            v.cacheDisplay(in: v.bounds, to: r)
+            r.draw(in: NSRect(x: w.frame.minX - all.minX, y: w.frame.minY - all.minY, width: v.bounds.width, height: v.bounds.height))
+        }
+        NSGraphicsContext.restoreGraphicsState()
+        try? pic.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: to).appendingPathComponent(name))
+    }
+}
+#endif

@@ -207,6 +207,7 @@ struct ModelAsk: Identifiable {
 /// A change in one silicon's settings reaches that silicon alone, which people don't expect: so it asks
 /// whether it is for this one, or for every silicon that lets the Home pick, and shows who those are.
 struct ModelScopeSheet: View {
+    private let api = Beetle.api
     var spec: SiliconSpec
     var ask: ModelAsk
     /// "one", "all" (the Home is changed already), or nil when it was closed.
@@ -265,8 +266,8 @@ struct ModelScopeSheet: View {
 
     private func load() async {
         do {
-            async let a = Beetle.api.get("/api/home/followers")
-            async let b = Beetle.api.get("/api/home/routing")
+            async let a = api.get("/api/home/followers")
+            async let b = api.get("/api/home/routing")
             let (f, r) = try await (a, b)
             guard let k = r["categories"].array.first(where: { $0.s("id") == ask.kind }) else { problem = "Your Home has no list for this kind of work."; return }
             for s in f["silicons"].array {
@@ -290,7 +291,7 @@ struct ModelScopeSheet: View {
                 if let a = ask.model?.s("address") { models = [a] + models.filter { $0 != a } }
                 let options = kind["options"].merging(ask.options.json)
                 func put(_ revision: String, _ m: [String], _ o: JSON) async throws -> JSON {
-                    try await Beetle.api.put("/api/home/routing", .of(["lists": JSON.object([kind.s("id"): .of(["revision": revision, "models": JSON.array(m.map(JSON.string)), "options": o])])]))
+                    try await api.put("/api/home/routing", .of(["lists": JSON.object([kind.s("id"): .of(["revision": revision, "models": JSON.array(m.map(JSON.string)), "options": o])])]))
                 }
                 let saved = try await put(kind.s("revision"), models, options)["categories"].array.first { $0.s("id") == kind.s("id") }
                 Feel.success()

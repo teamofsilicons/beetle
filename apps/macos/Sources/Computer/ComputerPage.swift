@@ -42,7 +42,7 @@ struct ComputerPage: View {
         .onAppear { passes = mac.grants.passes.joined(separator: ", "); mac.nudged() }
     }
 
-    private func read() async { lines = await Log.read() }
+    private func read() async { lines = await Log(Accounts.shared.now).read() }
 
     private var open: Int { mac.rows.filter { $0.isTerminal && !$0.standing.over }.count }
 
@@ -130,7 +130,7 @@ struct ComputerPage: View {
             HStack {
                 if lines.count > 8 && !allLines { Btn("Show more", look: .ghost) { allLines = true } }
                 Spacer()
-                Btn("Clear", look: .ghost) { Log.clear() }
+                Btn("Clear", look: .ghost) { Log(Accounts.shared.now).clear() }
             }
             .padding(.top, 6)
             Text("Kept on this Mac only.").type(Txt.tiny)

@@ -27,7 +27,7 @@ struct SiliconSettings: View {
                 }
             }
         }
-        if repo.me?.member == true {
+        if repo.me?.can.make == true {
             SectionLabel("New silicons")
             Card { ListRow("New silicon", detail: "An AI of your own, with a name and a place to work", icon: Ph.sparkle, chevron: true, divider: false, action: { Beetle.nav.go(.newSilicon(resume: nil)) }).setting("new") }
         } else if mine.isEmpty && shared.isEmpty { Empty(Ph.sparkle, "No silicons here", "A silicon that is shared with you shows here.").padding(.top, 40) }

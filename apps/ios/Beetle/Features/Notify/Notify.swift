@@ -29,7 +29,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     func foreground() {
         badge()
         // The chat on screen needs no notification of its own.
-        clearChat(Beetle.repo.focusedKey)
+        clearChat(Beetle.repo.focusedKey, of: Beetle.repo.owner)
     }
 
     func background() {
@@ -38,27 +38,55 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         PhoneLook.schedule()
     }
 
-    func clearAll() {
-        center.removeAllDeliveredNotifications()
-        center.removeAllPendingNotificationRequests()
-        center.setBadgeCount(0)
-        donated.removeAll()
-        INInteraction.deleteAll()
+    /// Nothing of an account stays up that isn't signed in here any more; `last`: nor is any other.
+    func clear(of who: Owner, last: Bool) {
+        if last {
+            center.removeAllDeliveredNotifications()
+            center.removeAllPendingNotificationRequests()
+            center.setBadgeCount(0)
+            donated.removeAll()
+            INInteraction.deleteAll()
+            return
+        }
+        for name in donated.keys where NamedChat(name).owner == who { donated[name] = nil }
+        for item in Beetle.repos.of(who).items { INInteraction.delete(with: NamedChat(item.key, of: who).name, completion: nil) }
+        let plain = Prefs.plain(who)
+        Task {
+            NotifyKit.take(await NotifyKit.shown(of: who, plain: plain).map(\.id))
+            await plan([], of: who)
+        }
     }
 
     /// The notifications of one chat go away (it was opened or read, here or on another device).
-    func clearChat(_ key: String?) {
+    func clearChat(_ key: String?, of who: Owner?) {
         guard let key else { return }
         let now = Date()
         Task {
-            NotifyKit.take(NotifyKit.read(await NotifyKit.shown().filter { $0.key == key }, in: [], asked: now))
+            NotifyKit.take(NotifyKit.read(await NotifyKit.shown(of: who).filter { $0.key == key }, in: [], asked: now))
             badge()
         }
     }
 
-    /// After a full read of the list, `asked` for then: messages of chats that have nothing unread go.
-    func sweep(_ chats: [RailItem], asked: Date) {
-        Task { NotifyKit.take(NotifyKit.read(await NotifyKit.shown(), in: chats, asked: asked)) }
+    /// After a full read of an account's list, `asked` for then: messages of chats that have nothing unread go.
+    func sweep(_ chats: [RailItem], asked: Date, of who: Owner?) {
+        Task { NotifyKit.take(NotifyKit.read(await NotifyKit.shown(of: who), in: chats, asked: asked)) }
+    }
+
+    /// What the feed says of an account that isn't in use. A push tells of its messages, or else this does.
+    func beside(_ ev: JSON, of who: Owner) {
+        switch ev.type {
+        case "message":
+            let chat = ev["chat"]
+            guard let key = ev.so("key"), ev["entry"].isObject, !chat.b("muted"), !ev.b("seen"), Accounts.shared.row(who)?.muted != true, !Beetle.phones.of(who).pushes else { return }
+            let e = Entry(ev["entry"])
+            guard !e.mine, !e.changed, e.bubbly, e.role == "silicon" || e.role == "other" else { return }
+            var item = Beetle.repos.made(who)?.item(key) ?? RailItem(chat.merging(["key": .string(key), "unread": 1]))
+            item.last = Last(text: e.text.isBlank ? e.label : e.text, at: e.at, from: e.from, mine: false)
+            Task { await tell(item, of: who) }
+        // All of it was read somewhere.
+        case "rail.unread": if ev.i("chats") == 0 { sweep([], asked: Date(), of: who) }
+        default: break
+        }
     }
 
     /// Beetle may show notifications here now: allowed, and not turned down to nothing in Settings.
@@ -67,16 +95,18 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         return [.authorized, .provisional, .ephemeral].contains(s.authorizationStatus) && (s.alertSetting == .enabled || s.notificationCenterSetting == .enabled)
     }
 
-    /// The app's badge: how many messages wait unread.
+    /// The app's badge: how many messages wait unread in every account, a muted chat's or account's not among them.
     func badge() {
-        guard Beetle.repo.signedIn, Beetle.repo.railLoaded else { return }
-        center.setBadgeCount(Beetle.repo.unread)
+        guard let now = Accounts.shared.now else { return }
+        let repo = Beetle.repos.of(now)
+        let here = repo.railLoaded ? repo.unread : Accounts.shared.row(now)?.chats
+        if let here { center.setBadgeCount(here + Accounts.shared.elsewhere) }
     }
 
     /// Siri or a notification handed the app something to continue (a message intent).
     func continued(_ activity: NSUserActivity) {
-        guard let intent = activity.interaction?.intent as? INSendMessageIntent, let key = intent.conversationIdentifier else { return }
-        Links.open(Links.chat(key))
+        guard let intent = activity.interaction?.intent as? INSendMessageIntent, let name = intent.conversationIdentifier else { return }
+        Links.open(NamedChat(name).url)
     }
 
     /// Whether the carbon lets Beetle show notifications.
@@ -93,23 +123,24 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         Beetle.prefs.notifyAsked = true
         let ok = (try? await center.requestAuthorization(options: [.alert, .sound, .badge])) ?? false
         Push.refresh()
-        Beetle.phone.settingsChanged()
+        AppHooks.signed { Beetle.phones.of($0).settingsChanged() }
         return ok
     }
 
     /// The carbon sent a message in this chat: told to the system, so the chat is offered in the
     /// share sheet and by Siri.
-    func sent(key: String, title: String, who: Who, group: Bool) {
-        guard let owner = SessionStore.shared.current else { return }
-        Beetle.prefs.sent(to: key)
-        if let last = donated[key], Date().timeIntervalSince(last) < 600 { return }
-        donated[key] = Date()
+    func sent(key: String, title: String, who: Who, group: Bool, of owner: Owner?) {
+        guard let owner, Beetle.store.has(owner) else { return }
+        Prefs(of: owner).sent(to: key)
+        let name = NamedChat(key, of: owner).name
+        if let last = donated[name], Date().timeIntervalSince(last) < 600 { return }
+        donated[name] = Date()
         Task {
-            let intent = await NotifyKit.intent(key: key, title: title, group: group, from: who, text: "", incoming: false)
-            guard SessionStore.shared.current == owner else { return }
+            let intent = await Acting.on(owner) { await NotifyKit.intent(key: key, title: title, group: group, from: who, text: "", incoming: false) }
+            guard Beetle.store.has(owner) else { return }
             let interaction = INInteraction(intent: intent, response: nil)
             interaction.direction = .outgoing
-            interaction.groupIdentifier = key
+            interaction.groupIdentifier = name
             try? await interaction.donate()
         }
     }
@@ -118,31 +149,42 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
 
     /// A message in `key`'s chat that no push told of (Beetle's look in the background found it).
     /// Nothing shows for the chat on screen.
-    func message(key: String, title: String, group: Bool, picture: String? = nil, from: Who, text: String, at: Double) async {
-        if !Beetle.foreground { Bridge.save() }
+    func message(key: String, title: String, group: Bool, picture: String? = nil, from: Who, text: String, at: Double, of who: Owner?) async {
+        if !Beetle.foreground { Bridge.save(of: who) }
         guard await allowed() else { return }
-        if Beetle.repo.seeing(key) { return }
+        let repo = Beetle.repos.of(who)
+        if repo.seeing(key) { return }
         // A muted chat is never told of.
-        if Beetle.repo.muted(key) || MutedChats.has(key) { return }
-        let id = "chat:\(key):\(Int(at))"
+        if repo.muted(key) || Acting.on(who, { MutedChats.has(key) }) { return }
+        let id = "chat:\(NamedChat(key, of: who).name):\(Int(at))"
         // Told twice of one message: it shows once.
         if await center.deliveredNotifications().contains(where: { $0.request.identifier == id }) { return }
-        let content = await NotifyKit.message(UNMutableNotificationContent(), key: key, title: title, group: group, picture: picture, from: from, text: text, at: at, voice: NotifyKit.voice(quiet: Beetle.here.quiet))
+        let content = await Acting.on(who) { await NotifyKit.message(Self.blank(who), key: key, title: title, group: group, picture: picture, from: from, text: text, at: at, voice: NotifyKit.voice(quiet: quiet(who))) }
         try? await center.add(UNNotificationRequest(identifier: id, content: content, trigger: nil))
     }
 
+    /// A notification's content that says whose it is.
+    private static func blank(_ who: Owner?) -> UNMutableNotificationContent {
+        let c = UNMutableNotificationContent()
+        c.userInfo = NotifyKit.info(["for": who?.accountId])
+        return c
+    }
+
+    /// Nothing of this account is to sound here now.
+    private func quiet(_ who: Owner?) -> Bool { who == Accounts.shared.now ? Beetle.here.quiet : who.map(Accounts.shared.quiet) ?? false }
+
     /// The newest line of a chat, as a notification.
-    func tell(_ item: RailItem) async {
+    func tell(_ item: RailItem, of who: Owner?) async {
         guard let last = item.last else { return }
         let at = (When.parse(last.at ?? item.at) ?? Date()).timeIntervalSince1970 * 1000
-        await message(key: item.key, title: item.name, group: item.isGroup, picture: item.pfp, from: item.sender(last), text: last.text, at: at)
+        await message(key: item.key, title: item.name, group: item.isGroup, picture: item.pfp, from: item.sender(last), text: last.text, at: at, of: who)
     }
 
     // ---------- from silicons, through the phone tools ----------
 
-    private func noticeContent(id: String, silicon: Who?, title: String, text: String, link: String?, chat: String?, urgent: Bool) async -> UNNotificationContent? {
+    private func noticeContent(id: String, silicon: Who?, title: String, text: String, link: String?, chat: String?, urgent: Bool, of who: Owner?) async -> UNNotificationContent? {
         let item = InboxItem(.of(["id": id, "kind": "notify", "silicon": silicon?.json, "title": title, "text": text, "link": link, "chat": chat]))
-        guard let made = await NotifyKit.fill(UNMutableNotificationContent(), item: item, state: Beetle.phone.state, deviceId: Beetle.prefs.deviceId, placed: nil) else { return nil }
+        guard let made = await Acting.on(who, { await NotifyKit.fill(Self.blank(who), item: item, state: Beetle.phones.of(who).state, deviceId: Beetle.prefs.deviceId, placed: nil) }) else { return nil }
         guard urgent, let m = made.mutableCopy() as? UNMutableNotificationContent else { return made }
         // A reminder the carbon asked for: through a Focus, as Reminders' own are.
         m.interruptionLevel = .timeSensitive
@@ -151,30 +193,29 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
 
     /// What a silicon sends this phone: a reminder, a heads-up. Tapping it opens `link` if it has
     /// one, else the silicon's chat.
-    func notice(id: String, silicon: Who?, title: String, text: String, link: String?, chat: String?, urgent: Bool = false) async {
-        guard await allowed(), let content = await noticeContent(id: id, silicon: silicon, title: title, text: text, link: link, chat: chat, urgent: urgent) else { return }
-        try? await center.add(UNNotificationRequest(identifier: id, content: content, trigger: nil))
+    func notice(id: String, silicon: Who?, title: String, text: String, link: String?, chat: String?, urgent: Bool = false, of who: Owner?) async {
+        guard await allowed(), let content = await noticeContent(id: id, silicon: silicon, title: title, text: text, link: link, chat: chat, urgent: urgent, of: who) else { return }
+        try? await center.add(UNNotificationRequest(identifier: Self.rule(id, who), content: content, trigger: nil))
     }
 
     /// Something a silicon put on the phone (a notice, a question, a photo request, an alarm, a
     /// widget, a request for access, settings to turn on), unless it shows already. `quiet` puts it
     /// back without a sound.
-    func show(_ item: InboxItem, state: PhoneState, quiet: Bool = false) async {
+    func show(_ item: InboxItem, state: PhoneState, quiet hushed: Bool = false, of who: Owner?) async {
         guard await allowed() else { return }
         // One per silicon for settings to turn on: asked again for more, the newer one takes its place.
         let id = item.kind == "setup" ? "setup:\(item.handle ?? item.silicon?.id ?? "all")" : item.id
-        if !quiet {
+        if !hushed {
             // The notification extension showed it from its push a moment ago.
             if NotifyKit.wasShown(item.id) { return }
             if await center.deliveredNotifications().contains(where: { $0.request.identifier == id || NotifyKit.beetle($0.request.content.userInfo).so("id") == item.id }) { return }
         }
-        guard let content = await NotifyKit.fill(UNMutableNotificationContent(), item: item, state: state, deviceId: Beetle.prefs.deviceId, placed: await Bridge.placed(),
-                                                 voice: NotifyKit.voice(quiet: quiet || Beetle.here.quiet)) else { return }
+        let placed = await Bridge.placed(), voice = NotifyKit.voice(quiet: hushed || quiet(who))
+        guard let content = await Acting.on(who, { await NotifyKit.fill(Self.blank(who), item: item, state: state, deviceId: Beetle.prefs.deviceId, placed: placed, voice: voice) }) else { return }
         NotifyKit.markShown(item.id)
         try? await center.add(UNNotificationRequest(identifier: id, content: content, trigger: nil))
         // A push that said only "A silicon has something for you" has had its say.
-        let plain = await center.deliveredNotifications().filter { NotifyKit.beetle($0.request.content.userInfo).type == "phone" }.map(\.request.identifier)
-        if !plain.isEmpty { center.removeDeliveredNotifications(withIdentifiers: plain) }
+        NotifyKit.take(await NotifyKit.shown(of: who).filter { $0.type == "phone" }.map(\.id))
     }
 
     /// What a silicon put on the phone is answered, or gone: its notification goes too.
@@ -189,21 +230,18 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
 
     /// What silicons put on the phone and was answered on another device, or taken back: its notification goes.
     /// The inbox was `read` just now: a push that said only "A silicon has something for you" has had its say.
-    func sweepItems(_ requests: [AccessRequest], read: Date) async {
-        let shown = await NotifyKit.shown()
+    func sweepItems(_ requests: [AccessRequest], read: Date, of who: Owner?) async {
+        let shown = await NotifyKit.shown(of: who)
         NotifyKit.take(shown.filter { $0.type == "phone" && $0.date < read }.map(\.id))
         guard let from = NotifyKit.from(shown) else { return }
         let asked = Date()
-        guard let got = try? await Beetle.api.get(Beetle.prefs.inboxPath(after: from)) else { return }
+        guard let got = try? await Api.of(who).get(Prefs(of: who).inboxPath(after: from)) else { return }
         NotifyKit.take(NotifyKit.over(shown, inbox: got["items"].array, requests: requests, asked: asked))
     }
 
     /// The "turn on…" notices are answered in the app: their notifications go.
-    func cancelSetups() {
-        Task {
-            let ids = await center.deliveredNotifications().filter { NotifyKit.beetle($0.request.content.userInfo).type == "setup" }.map(\.request.identifier)
-            if !ids.isEmpty { center.removeDeliveredNotifications(withIdentifiers: ids) }
-        }
+    func cancelSetups(of who: Owner?) {
+        Task { NotifyKit.take(await NotifyKit.shown(of: who).filter { $0.type == "setup" }.map(\.id)) }
     }
 
     /// A call that was offered here is not any more: its notification goes. Without `ringid`, those whose minute is over
@@ -220,15 +258,23 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
-    /// Sets iOS to show exactly `notices`, each at its moment, and nothing else of the kind.
-    func plan(_ notices: [PlannedNotice]) async {
-        let waiting = await center.pendingNotificationRequests().map(\.identifier).filter { $0.hasPrefix("rule:") }
+    /// A rule's notification is the account's whose rule it is: another than the first has its name in the id.
+    private static func rule(_ id: String, _ who: Owner?) -> String {
+        guard id.hasPrefix("rule:"), let who, !Prefs.plain(who) else { return id }
+        return "rule:@\(who.accountId)|\(id.dropFirst(5))"
+    }
+
+    /// Sets iOS to show exactly `notices` for an account, each at its moment, and nothing else of the kind.
+    func plan(_ all: [PlannedNotice], of who: Owner?) async {
+        let notices = all.map { var n = $0; n.id = Self.rule(n.id, who); return n }
+        let mine = Self.rule("rule:", who)
+        let waiting = await center.pendingNotificationRequests().map(\.identifier).filter { $0.hasPrefix(mine) && (mine != "rule:" || !$0.hasPrefix("rule:@")) }
         let want = Set(notices.map(\.id))
         let gone = waiting.filter { !want.contains($0) }
         if !gone.isEmpty { center.removePendingNotificationRequests(withIdentifiers: gone) }
         guard !notices.isEmpty, await allowed() else { return }
         for n in notices where !waiting.contains(n.id) && n.at > Date() {
-            guard let content = await noticeContent(id: n.id, silicon: n.silicon, title: n.title, text: n.text, link: nil, chat: n.chat, urgent: true) else { continue }
+            guard let content = await noticeContent(id: n.id, silicon: n.silicon, title: n.title, text: n.text, link: nil, chat: n.chat, urgent: true, of: who) else { continue }
             let parts = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second], from: n.at)
             try? await center.add(UNNotificationRequest(identifier: n.id, content: content, trigger: UNCalendarNotificationTrigger(dateMatching: parts, repeats: false)))
         }
@@ -245,6 +291,9 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         var passive: Bool
         var action = ""
         var typed: String?
+
+        /// The account it is for, if that is still signed in here. One that doesn't say is the first account's.
+        var whose: Owner? { beetle.so("for").map(SessionStore.shared.named) ?? NamedChat("").owner ?? SessionStore.shared.signIns.inUse }
     }
 
     // The completion-handler forms, answered on the main thread: UIKit takes the answer to a tap
@@ -270,11 +319,17 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     /// Beetle is on screen and a notification arrives: whether it shows.
     func present(_ n: Told) async -> UNNotificationPresentationOptions {
         let b = n.beetle
+        // (An alarm is the phone's own.)
+        guard let who = n.whose ?? Accounts.shared.now else { return [] }
         // Told to be quiet (the push itself, or the feed since): it goes to the list only. Not a reminder or an alarm of this phone's own.
         let own = n.id.hasPrefix("rule:") || n.id.hasPrefix("beetle.clock.")
-        let show: UNNotificationPresentationOptions = !own && (n.passive || Beetle.here.quiet) ? [.list] : [.banner, .list, .sound]
-        guard Beetle.repo.signedIn else { return [] }
-        if let f = b.so("for"), let me = Beetle.store.current?.accountId, !me.isEmpty, f != me { return [] }
+        let show: UNNotificationPresentationOptions = !own && (n.passive || quiet(who)) ? [.list] : [.banner, .list, .sound]
+        // What the page asks is asked only on the page of its account.
+        let over = Windows.mainShows && who == Accounts.shared.now
+        return await Acting.on(who) { await present(n, b, who, show: show, over: over) }
+    }
+
+    private func present(_ n: Told, _ b: JSON, _ who: Owner, show: UNNotificationPresentationOptions, over: Bool) async -> UNNotificationPresentationOptions {
         switch b.type {
         case "message":
             // Nothing for the chat on screen, while somebody is there to see it.
@@ -285,7 +340,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
             return show
         case "call.offer":
             // With Beetle open it is asked over the page.
-            Beetle.calls.offerCame(CallOffer(b["offer"]), here: true)
+            Beetle.calls.offerCame(CallOffer(b["offer"]).of(who), here: true)
             center.removeDeliveredNotifications(withIdentifiers: [n.id])
             return []
         case "access", "setup", "phone", "computer", "permit":
@@ -294,7 +349,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
             // and shown as what it is.
             Task { await Beetle.phone.sync() }
             // On an iPad that page can be behind a chat's own window, or closed: the notification stays, and its tap brings it.
-            if b.type != "phone", !Windows.mainShows {
+            if b.type != "phone", !over {
                 if n.pushed, let id = b.so("id"), await center.deliveredNotifications().contains(where: { $0.request.identifier == id }) { return [] }
                 return show
             }
@@ -314,18 +369,28 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
 
     /// A notification was tapped, answered or swiped away.
     private func act(_ n: Told) async {
+        // Of an account that has left this phone since: Beetle only opens.
+        guard let who = n.whose else { return }
+        // All of it is done as the account it is for.
+        await Acting.on(who) { await act(n, who) }
+        badge()
+    }
+
+    private func act(_ n: Told, _ who: Owner) async {
         let b = n.beetle
         let key = b.so("key")
         let id = b.so("id") ?? n.id
         let item = NotifyKit.item(b)
-        guard Beetle.repo.signedIn else { return }
-        // What these open, or ask, is in the main window.
-        if [UNNotificationDefaultActionIdentifier, NotifyKit.Action.allow, NotifyKit.Action.take, NotifyKit.Action.set].contains(n.action) || b.b("opens") && n.action.hasPrefix(NotifyKit.Action.permit) { Windows.bring() }
+        // What these open, or ask, is in the main window, and in their account.
+        if [UNNotificationDefaultActionIdentifier, NotifyKit.Action.allow, NotifyKit.Action.take, NotifyKit.Action.set].contains(n.action) || b.b("opens") && n.action.hasPrefix(NotifyKit.Action.permit) {
+            Windows.bring()
+            Accounts.shared.during(who) {}
+        }
         switch n.action {
         case UNNotificationDefaultActionIdentifier:
             switch b.type {
-            case "message": if let key { Links.open(Links.chat(key)) }
-            case "ask", "alarm", "widget": if let item { Beetle.phone.offer = item } else if let key { Links.open(Links.chat(key)) }
+            case "message": if let key { Links.open(NamedChat(key, of: who).url) }
+            case "ask", "alarm", "widget": if let item { Beetle.phone.offer = item } else if let key { Links.open(NamedChat(key, of: who).url) }
             case "photo": if let item { Beetle.phone.camera = item }
             case "permit":
                 // Asked over the page, unless it was answered meanwhile.
@@ -340,7 +405,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
             default:
                 if let link = b.so("link"), let u = URL(string: link), let ask = SiliconAsk.linked(u, base: Beetle.api.base) { Windows.bring(); Beetle.nav.look(at: ask) }
                 else if let link = b.so("link"), let u = URL(string: link), ["http", "https"].contains(u.scheme ?? "") { await UIApplication.shared.open(u) }
-                else if let key { Links.open(Links.chat(key)) }
+                else if let key { Links.open(NamedChat(key, of: who).url) }
             }
         case UNNotificationDismissActionIdentifier:
             // Swiped away: its silicon hears "not now".
@@ -353,17 +418,17 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
                 let c = UNMutableNotificationContent()
                 c.title = b.so("title") ?? Beetle.repo.item(key)?.name ?? "Beetle"
                 c.body = "“\(text)” sends when you’re online."
-                c.threadIdentifier = key
+                c.threadIdentifier = NamedChat(key, of: who).name
                 c.interruptionLevel = .passive
-                c.userInfo = NotifyKit.info(["type": "message", "key": key])
-                try? await center.add(UNNotificationRequest(identifier: "waiting:\(key)", content: c, trigger: nil))
+                c.userInfo = NotifyKit.info(["type": "message", "key": key, "for": who.accountId])
+                try? await center.add(UNNotificationRequest(identifier: "waiting:\(NamedChat(key, of: who).name)", content: c, trigger: nil))
             }
         case NotifyKit.Action.read:
             guard let key else { return }
             Beetle.repo.readHere(key)
             // Reading a chat's history (not just peeking at it) is what marks it read (server/chats.js).
             _ = try? await Beetle.api.get("\(chatPath(key))/chat")
-            clearChat(key)
+            clearChat(key, of: who)
         case NotifyKit.Action.typed:
             if let text = n.typed?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty { await Beetle.phone.answer(id, choice: text, typed: true) }
         case NotifyKit.Action.take:
@@ -381,12 +446,12 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         case NotifyKit.Action.runIt, NotifyKit.Action.dontRun:
             guard let ask = b.so("ask")?.nilIfBlank else { return }
             if let problem = await Computers.shared.answer(ask, allow: n.action == NotifyKit.Action.runIt) {
-                await notice(id: "computer:\(ask)", silicon: nil, title: "That wasn’t allowed", text: problem, link: nil, chat: nil)
+                await notice(id: "computer:\(ask)", silicon: nil, title: "That wasn’t allowed", text: problem, link: nil, chat: nil, of: who)
             }
         case NotifyKit.Action.takeCall:
-            if let ringid = b["offer"].so("ringid") { await Beetle.calls.take(ringid: ringid) }
+            if let ringid = b["offer"].so("ringid") { await Beetle.calls.take(ringid: ringid, of: who) }
         case NotifyKit.Action.notHere:
-            if let ringid = b["offer"].so("ringid") { Beetle.calls.notHere(ringid) }
+            if let ringid = b["offer"].so("ringid") { Beetle.calls.notHere(ringid, of: who) }
         case NotifyKit.Action.later:
             _ = await Beetle.phone.answerRequest(id, "later", parts: b.strings("caps"))
         case let a where a.hasPrefix(NotifyKit.Action.permit):
@@ -402,7 +467,6 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
             let options = b.strings("options")
             if options.indices.contains(i) { await Beetle.phone.answer(id, choice: options[i]) }
         }
-        badge()
     }
 }
 
@@ -420,7 +484,7 @@ enum Push {
 
     /// Asks APNs for a token again (after signing in, or once notifications are allowed).
     static func refresh() {
-        guard Beetle.repo.signedIn else { return }
+        guard !SessionStore.shared.all.isEmpty else { return }
         UIApplication.shared.registerForRemoteNotifications()
     }
 
@@ -430,7 +494,7 @@ enum Push {
             // A new token: Beetle hears of it with the phone's registration.
             guard hex != Beetle.prefs.pushToken else { return }
             Beetle.prefs.pushToken = hex
-            Beetle.phone.checkIn(force: true)
+            AppHooks.signed { Beetle.phones.of($0).checkIn(force: true) }
         }
     }
 
@@ -443,25 +507,31 @@ enum Push {
     /// `call.gone` when a call stopped ringing.
     /// `b` is what the push carries for Beetle (`NotifyKit.beetle`).
     static func arrived(_ b: JSON) async -> UIBackgroundFetchResult {
-        guard Beetle.repo.signedIn else { return .noData }
-        // Each push names the carbon it is for: one sent before this phone changed accounts is dropped.
-        if let f = b.so("for"), let me = Beetle.store.current?.accountId, !me.isEmpty, f != me { return .noData }
+        // Each push names the account it is for: of one that isn't signed in here any more it is dropped.
+        guard let who = b.so("for").map(SessionStore.shared.named) ?? SessionStore.shared.signIns.inUse else { return .noData }
+        return await Acting.on(who) { await arrived(b, who) }
+    }
+
+    private static func arrived(_ b: JSON, _ who: Owner) async -> UIBackgroundFetchResult {
         switch b.type {
         case "message":
             if Beetle.repo.me != nil { await Beetle.repo.loadRail() }
             Beetle.notifier.badge()
-            Bridge.save()
+            Bridge.save(of: who)
         case "read":
-            if let key = b.so("key") { Beetle.repo.readHere(key); Beetle.notifier.clearChat(key) }
+            if let key = b.so("key") { Beetle.repo.readHere(key); Beetle.notifier.clearChat(key, of: who) }
         case "phone":
             await Beetle.phone.sync()
         case "call":
             let r = b["ringing"].isObject ? b["ringing"] : (b.so("ringing").flatMap(JSON.parse) ?? .null)
-            if r.isObject { Beetle.calls.ringIn(Ringing(r)) }
+            if r.isObject { Beetle.calls.ringIn(Ringing(r).of(who)) }
         case "call.gone":
             if let id = b.so("ringid") { Beetle.calls.gone(id) }
         case "call.offer.gone":
             if let id = b.so("ringid") { Beetle.calls.offerGone(id, reason: b.so("reason"), here: true) }
+        // Signed out from somewhere else, or the organization ended it.
+        case "account.gone":
+            Accounts.shared.ended(who, why: b.s("why"), name: b.so("name"))
         default:
             return .noData
         }
@@ -493,7 +563,7 @@ enum PhoneLook {
     }
 
     static func schedule() {
-        guard Beetle.repo.signedIn else { return }
+        guard !SessionStore.shared.all.isEmpty else { return }
         let r = BGAppRefreshTaskRequest(identifier: id)
         r.earliestBeginDate = Date().addingTimeInterval(15 * 60)
         try? BGTaskScheduler.shared.submit(r)
@@ -502,32 +572,44 @@ enum PhoneLook {
     static func cancel() { BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: id) }
 
     static func run() async {
-        guard Beetle.repo.signedIn, !Beetle.foreground else { return }
-        await Beetle.phone.sync()
+        guard !Beetle.foreground else { return }
         Beetle.calls.publishToken()
-        if !Beetle.phone.pushes { await unread() }
+        // iOS gives this little time: every account at once.
+        await withTaskGroup(of: Void.self) { g in
+            for s in SessionStore.shared.all {
+                let who = s.owner
+                g.addTask { @MainActor in
+                    await Acting.on(who) {
+                        await Beetle.phone.sync()
+                        if !Beetle.phone.pushes { await unread(who) }
+                    }
+                }
+            }
+        }
+        Beetle.notifier.badge()
     }
 
     /// Chats with more unread than at the last look get a notification with their newest line.
-    private static func unread() async {
+    private static func unread(_ who: Owner) async {
         let asked = Date()
         guard let j = try? await Beetle.api.get("/api/rail") else { return }
         let rail = Rail(j)
-        if !rail.stale { Beetle.notifier.sweep(rail.items + rail.hidden, asked: asked) }
-        let before = Beetle.prefs.lastUnread.flatMap(JSON.parse)
-        Beetle.prefs.lastUnread = JSON.object(Dictionary(rail.items.map { ($0.key, JSON.number(Double($0.unread))) }, uniquingKeysWith: { a, _ in a })).text
+        if !rail.stale { Beetle.notifier.sweep(rail.items + rail.hidden, asked: asked, of: who) }
+        Accounts.shared.counted(rail.badge, who)
+        let prefs = Prefs(of: who), before = prefs.lastUnread.flatMap(JSON.parse)
+        prefs.lastUnread = JSON.object(Dictionary(rail.items.map { ($0.key, JSON.number(Double($0.unread))) }, uniquingKeysWith: { a, _ in a })).text
         guard let before, before.isObject else { return }
         for item in rail.items {
             guard let last = item.last, item.unread > before.i(item.key), !last.mine, !item.muted, !item.request else { continue }
-            await Beetle.notifier.tell(item)
+            await Beetle.notifier.tell(item, of: who)
         }
-        try? await UNUserNotificationCenter.current().setBadgeCount(rail.badge)
     }
 
     /// What the list says now, so the next look in the background tells only of what is newer.
     static func remember() {
-        let items = Beetle.repo.items
-        guard !items.isEmpty else { return }
-        Beetle.prefs.lastUnread = JSON.object(Dictionary(items.map { ($0.key, JSON.number(Double($0.unread))) }, uniquingKeysWith: { a, _ in a })).text
+        AppHooks.signed { who in
+            guard let items = Beetle.repos.made(who)?.items, !items.isEmpty else { return }
+            Prefs(of: who).lastUnread = JSON.object(Dictionary(items.map { ($0.key, JSON.number(Double($0.unread))) }, uniquingKeysWith: { a, _ in a })).text
+        }
     }
 }

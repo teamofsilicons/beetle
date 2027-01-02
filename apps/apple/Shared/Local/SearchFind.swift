@@ -67,8 +67,8 @@ final class SearchFind {
 
     /// `path`: where Beetle is asked for words, and for the page after one; nil when it can't search. `forgets`: no words
     /// is the search closed, where nothing else says so.
-    init(chat: String? = nil, path: @escaping @MainActor (String, String?) -> String?, forgets: Bool = false, ask: @escaping @Sendable (String) async throws -> JSON = { try await Api.shared.get($0) }, here: @escaping @Sendable () -> LocalSearch? = { LocalSearch.here }) {
-        self.chat = chat; self.path = path; self.forgets = forgets; self.ask = ask; self.here = here
+    init(chat: String? = nil, path: @escaping @MainActor (String, String?) -> String?, forgets: Bool = false, ask: (@Sendable (String) async throws -> JSON)? = nil, here: @escaping @Sendable () -> LocalSearch? = { LocalSearch.here }) {
+        self.chat = chat; self.path = path; self.forgets = forgets; self.ask = ask ?? { [api = Beetle.api] in try await api.get($0) }; self.here = here
     }
 
     /// The search is closed: nothing of it stays, the time neither.

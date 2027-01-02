@@ -40,7 +40,7 @@ struct CallScreen: View {
 
     private var face: Face {
         var f = shown
-        f.who = Beetle.repo.faced(f.who)
+        f.who = Beetle.calls.repo.faced(f.who)
         return f
     }
 

@@ -27,11 +27,11 @@ final class RoundSixTests: XCTestCase {
     }
 
     func testMutedChatsAreKeptForTheNotificationExtension() {
-        MutedChats.save(["s:scout", "c:g1"])
+        MutedChats.save(["s:scout", "c:g1"], of: Beetle.store.owner)
         XCTAssertTrue(MutedChats.has("s:scout"))
         XCTAssertTrue(MutedChats.has("c:g1"))
         XCTAssertFalse(MutedChats.has("s:moss"))
-        MutedChats.save([])
+        MutedChats.save([], of: Beetle.store.owner)
         XCTAssertFalse(MutedChats.has("s:scout"))
     }
 

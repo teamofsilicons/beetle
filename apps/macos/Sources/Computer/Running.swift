@@ -1,12 +1,12 @@
 import SwiftUI
 
-/// What a silicon does here now, in a line along the bottom of the window, with the one button that ends it all.
+/// What a silicon does here now, in a line along the bottom of the window, with the one button that ends it all. It is about
+/// this Mac, so it is every account's: of one that isn't in use it says whose.
 struct RunningStrip: View {
-    private var mac: ThisMac { Beetle.mac }
     var body: some View {
-        let all = mac.running.filter { $0.asker != nil }
+        let macs = ThisMac.all, all = ThisMac.silicons
         VStack(spacing: 0) {
-            if let t = mac.turning.first {
+            if let mac = macs.first(where: { !$0.turning.isEmpty }), let t = mac.turning.first {
                 HStack(spacing: 10) {
                     PhIcon(Ph.warningCircle, size: 16, tint: Ui.warning)
                     VStack(alignment: .leading, spacing: 0) {
@@ -20,11 +20,11 @@ struct RunningStrip: View {
                 .padding(.leading, 16).padding(.trailing, 8).frame(height: 50)
                 .background(Ui.background).overlay(alignment: .top) { Ui.borderSubtle.frame(height: 1) }
             }
-            if !mac.wishes.isEmpty || !mac.requests.isEmpty, mac.looking == nil {
-                Button { mac.review(nil) } label: {
+            if let mac = ThisMac.waiting, mac.looking == nil {
+                Button { Accounts.shared.during(mac.owner) { mac.review(nil) } } label: {
                     HStack(spacing: 8) {
                         PhIcon(Ph.handPalm, size: 16, tint: Ui.accentStrong)
-                        Text(verbatim: waiting).type(Txt.label.color(Ui.accentStrong)).lineLimit(1)
+                        Text(verbatim: waiting(mac)).type(Txt.label.color(Ui.accentStrong)).lineLimit(1)
                         Spacer()
                         Text("Review").type(Txt.label.color(Ui.accentStrong).weight(600))
                     }
@@ -37,8 +37,8 @@ struct RunningStrip: View {
                     RunningFaces(rows: all)
                     Text(verbatim: RunningStrip.words(all, r)).type(Txt.small.color(Ui.ink)).lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 8)
-                    if all.contains(where: \.isTerminal) { Btn("Watch", look: .ghost) { Beetle.nav.go(.terminals) } }
-                    Btn("Stop everything", look: .danger) { mac.stopEverything() }
+                    if let t = all.first(where: \.isTerminal) { Btn("Watch", look: .ghost) { ThisMac.watch(t) } }
+                    Btn("Stop everything", look: .danger) { ThisMac.stopAll() }
                 }
                 .padding(.leading, 16).padding(.trailing, 8).frame(height: 42)
                 .background(Ui.background).overlay(alignment: .top) { Ui.borderSubtle.frame(height: 1) }
@@ -48,13 +48,14 @@ struct RunningStrip: View {
         .animation(.snappy(duration: 0.25), value: all.count)
     }
 
-    private var waiting: String {
+    private func waiting(_ mac: ThisMac) -> String {
         let n = mac.wishes.count + mac.requests.count
-        return n == 1 ? mac.wishes.first?.title ?? mac.requests.first.map { "\($0.who.name) would like to \($0.parts.map(\.wish).joined(separator: " and "))" } ?? "" : "\(n) things wait for you"
+        let what = n == 1 ? mac.wishes.first?.title ?? mac.requests.first.map { "\($0.who.name) would like to \($0.parts.map(\.wish).joined(separator: " and "))" } ?? "" : "\(n) things wait for you"
+        return mac.place.map { "\($0): \(what)" } ?? what
     }
 
     static func words(_ all: [ThisMac.Row], _ r: ThisMac.Row) -> String {
-        let who = r.asker?.name ?? "You"
+        let who = (r.asker?.name ?? "You") + (ThisMac.place(of: r).map { " · \($0)" } ?? "")
         let what = r.isTerminal ? (r.standing.busy ? "\(r.standing.program.isEmpty ? "something" : r.standing.program) in “\(r.name)”" : "has “\(r.name)” open") : r.what.components(separatedBy: "\n").first ?? r.what
         let more = all.count > 1 ? "  and \(all.count - 1) more" : ""
         return "\(who)\(r.isTerminal && !r.standing.busy ? " " : ": ")\(what)\(more)"
@@ -91,7 +92,7 @@ final class RunningPanel {
                 NotificationCenter.default.addObserver(forName: n, object: nil, queue: .main) { _ in Task { @MainActor in RunningPanel.shared.look() } }
             }
         }
-        let on = (Beetle.mac.running.contains { $0.asker != nil } || !Beetle.mac.turning.isEmpty) && !(NSApp.isActive && Windows.visible)
+        let on = (!ThisMac.silicons.isEmpty || ThisMac.all.contains { !$0.turning.isEmpty }) && !(NSApp.isActive && Windows.visible)
         if on, panel == nil {
             let p = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 360, height: 48), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
             p.level = .statusBar
@@ -112,8 +113,8 @@ final class RunningPanel {
 
     private struct Sign: View {
         var body: some View {
-            let all = Beetle.mac.running.filter { $0.asker != nil }
-            if let t = Beetle.mac.turning.first {
+            let all = ThisMac.silicons
+            if let t = ThisMac.all.lazy.compactMap(\.turning.first).first {
                 HStack(spacing: 10) {
                     Avatar(ThisMac.who(t.asker), size: 26)
                     VStack(alignment: .leading, spacing: 0) {
@@ -126,7 +127,7 @@ final class RunningPanel {
                 .background(Color(hex: 0x1B1C20), in: Squircle(16))
             } else if let r = all.last(where: \.active) ?? all.last {
                 HStack(spacing: 10) {
-                    Button { Windows.main(); if all.contains(where: \.isTerminal) { Beetle.nav.go(.terminals) } } label: {
+                    Button { Windows.main(); if let t = all.first(where: \.isTerminal) { ThisMac.watch(t) } } label: {
                         HStack(spacing: 10) {
                             RunningFaces(rows: all, size: 26)
                             Text(verbatim: RunningStrip.words(all, r)).type(Txt.small.color(.white)).lineLimit(2).truncationMode(.middle).frame(maxWidth: .infinity, alignment: .leading)
@@ -134,7 +135,7 @@ final class RunningPanel {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(PlainPress()).help("Show in Beetle")
-                    Button { Beetle.mac.stopEverything() } label: { Text("Stop everything").type(Txt.small.color(.white).weight(600)).padding(.horizontal, 10).frame(height: 28).background(Ui.dangerFill, in: Shapes.avatar) }
+                    Button { ThisMac.stopAll() } label: { Text("Stop everything").type(Txt.small.color(.white).weight(600)).padding(.horizontal, 10).frame(height: 28).background(Ui.dangerFill, in: Shapes.avatar) }
                         .buttonStyle(PlainPress())
                 }
                 .padding(.horizontal, 10).frame(width: 360, height: 48)

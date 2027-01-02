@@ -17,7 +17,7 @@ struct NewSiliconPage: View {
         PageBody(m.resume != nil ? "Finish \(m.spec?.name ?? "your silicon")" : "New silicon", most: 620, tools: {
             if m.resume == nil && m.page == 1 && m.changed { Btn("Start over", look: .ghost) { starting = true } }
         }) {
-            if repo.me?.member == false {
+            if repo.me?.can.make == false {
                 Empty(Ph.houseSimple, "You are a guest here", "Silicons are made by the people this Beetle belongs to.")
             } else if repo.needsHome && m.resume == nil && m.spec == nil {
                 Empty(Ph.brain, "First, something to think with", "A silicon thinks with an AI account you already pay for. Connect one, then come back here.") { Btn("Open Home", look: .accent, big: true) { Beetle.nav.go(.home) } }.padding(.top, 60)
@@ -184,6 +184,7 @@ struct FaceTile: View {
 
 /// Picking one of the carbon's own silicons, then how Beetle signs it in.
 private struct BringSheet: View {
+    private let api = Beetle.api
     var done: (SiliconSpec?) -> Void
     @State private var items: [JSON]?
     @State private var problem: String?
@@ -235,7 +236,7 @@ private struct BringSheet: View {
 
     private func load() async {
         problem = nil
-        do { items = try await Beetle.api.get("/api/accounts/silicons")["items"].array.filter { $0.so("uuid") != nil } } catch { problem = error.saying }
+        do { items = try await api.get("/api/accounts/silicons")["items"].array.filter { $0.so("uuid") != nil } } catch { problem = error.saying }
     }
 
     private func bring(_ p: JSON) {
@@ -245,7 +246,7 @@ private struct BringSheet: View {
         Task {
             defer { busy = false }
             do {
-                let s = SiliconSpec(try await Beetle.api.post("/api/silicons/adopt", .of(["handle": id.hasPrefix("si:") ? String(id.dropFirst(3)) : id, "uuid": p.so("uuid"), "here": mine?.stage != nil, "confirm": id,
+                let s = SiliconSpec(try await api.post("/api/silicons/adopt", .of(["handle": id.hasPrefix("si:") ? String(id.dropFirst(3)) : id, "uuid": p.so("uuid"), "here": mine?.stage != nil, "confirm": id,
                     "saved": way == .saved ? true : nil, "rotate": way == .fresh ? true : nil, "stk": way == .have ? key.trimmingCharacters(in: .whitespacesAndNewlines) : nil])))
                 key = ""
                 done(s)

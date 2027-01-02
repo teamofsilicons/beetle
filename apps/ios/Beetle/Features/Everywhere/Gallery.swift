@@ -28,7 +28,7 @@ enum EverywhereGallery {
                 if live == "real" {
                     // The real thing: a message to Scout, and the wait the chat would note. Leave the app to see it.
                     let who = Beetle.repo.item("s:scout")?.who ?? Who(id: "si:scout", name: "Scout", kind: "silicon")
-                    Working.expect(key: "s:scout", title: "Scout", who: who)
+                    Working.expect(key: "s:scout", title: "Scout", who: who, of: Beetle.repo.owner)
                     _ = try? await Beetle.api.post("/api/silicons/scout/chat", JSON.of(["text": "Plan a weekend in Lisbon for me"]))
                 } else if live == "cab" {
                     SiliconLive.demoCab()
@@ -37,11 +37,11 @@ enum EverywhereGallery {
                     let one = { (value: String, share: Double) in JSON.parse(#"{"lives":[{"key":"scout/order","id":"order","handle":"scout","chat":"s:scout","silicon":{"id":"si:scout","name":"Scout","kind":"silicon","seed":"scout-7"},"title":"Dinner from Toit","note":"","icon":"bowl-food","tone":"green","value":"\#(value)","label":"On its way","progress":\#(share),"progress_label":"Ravi · KA 01 2233","until":0,"updated_at":"\#(When.iso())"}]}"#)! }
                     // (Beetle's own answers at launch come first: a real one lists none, and would end it.)
                     try? await Task.sleep(nanoseconds: 9_000_000_000)
-                    SiliconLive.adopt(one("12 min", 0.3))
+                    SiliconLive.adopt(one("12 min", 0.3), of: Beetle.repo.owner)
                     try? await Task.sleep(nanoseconds: 6_000_000_000)
-                    SiliconLive.adopt(one("5 min", 0.75))
+                    SiliconLive.adopt(one("5 min", 0.75), of: Beetle.repo.owner)
                     try? await Task.sleep(nanoseconds: 30_000_000_000)
-                    SiliconLive.adopt(JSON.parse(#"{"lives":[]}"#)!)
+                    SiliconLive.adopt(JSON.parse(#"{"lives":[]}"#)!, of: Beetle.repo.owner)
                 } else {
                     Working.demo()
                 }

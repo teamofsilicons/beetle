@@ -39,10 +39,20 @@ struct Me: Hashable, Sendable {
     var mode: String?
     var member = false
     var host = HostInfo()
+    /// What a new person has yet to say: whether they use Beetle by themselves or with an organization.
+    enum Start: String, Sendable { case choose, later }
+    var start: Start?
+    var space = Space()
+    var org: MyOrg?
+    var can = Can()
+    /// There is a Home already: the first silicon doesn't begin with making one.
+    var homeMade = true
 
     init(_ j: JSON) {
         account = j.opt("account", Account.init); mode = j.so("mode"); member = j.b("member")
         host = j.opt("host", HostInfo.init) ?? HostInfo()
+        start = Start(rawValue: j.s("start")); space = Space(j["space"]); org = j.opt("org", MyOrg.init); can = Can(j)
+        homeMade = j["home_made"].boolOrNil ?? true
     }
 }
 
@@ -603,10 +613,23 @@ struct SiliconSpec: Hashable, Sendable, Identifiable {
     var models: [OmniModel] = []
     var defaultModel: String?
     var status: SiliconStatus?
+    /// The organization it belongs to; nil for an individual's.
+    struct Org: Hashable, Sendable { var id: String; var name: String }
+    var org: Org?
+    /// Who made it, where it is an organization's.
+    var maker: String?
+    /// What this account may do with it.
+    struct Can: Hashable, Sendable { var manage = true, log = true, files = true, who = false, guests = true, remove = true }
+    var can = Can()
     /// Everything Beetle said, for the pages that read more of it.
     var raw: JSON = .null
 
     init(_ j: JSON) {
+        org = j.opt("org") { Org(id: $0.s("org_id"), name: $0.so("name")?.nilIfBlank ?? $0.s("org_id")) }
+        maker = j["maker"].so("name")
+        if let c = j.opt("can", { $0 }) {
+            can = Can(manage: c.b("manage"), log: c.b("log"), files: c.b("files"), who: c.b("who"), guests: c.b("guests"), remove: c.b("remove"))
+        } else { let mine = j.s("role") != "guest"; can = Can(manage: mine, log: mine, files: mine, guests: mine, remove: mine) }
         handle = j.s("handle"); id = j.s("id"); uuid = j.so("uuid"); seed = j.so("seed"); displayName = j.so("displayName")
         description = j.so("description"); pfp = j.so("pfp"); owner = j.so("owner"); stage = j.so("stage"); role = j.so("role")
         models = j["omni"].list("models", OmniModel.init); defaultModel = j["omni"].so("default")
@@ -913,8 +936,11 @@ struct Ringing: Hashable, Sendable, Identifiable {
     var group = false
     var others: [Who] = []
     var video = false
+    /// The account of this device it rings for.
+    var owner: Owner?
 
     var id: String { ringid }
+    func of(_ who: Owner?) -> Ringing { var r = self; r.owner = who; return r }
 
     init(_ j: JSON) {
         ringid = j.s("ringid"); invitation = j.so("invitation"); expiresInMs = j.io("expires_in_ms")

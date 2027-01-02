@@ -36,5 +36,8 @@ final class Toast {
         run?()
     }
 
+    /// Nothing of an account that isn't shown any more stays up.
+    static func clear() { shared.hide?.cancel(); shared.text = nil; shared.again = nil }
+
     func close() { withAnimation(.easeOut(duration: 0.25)) { text = nil; again = nil } }
 }

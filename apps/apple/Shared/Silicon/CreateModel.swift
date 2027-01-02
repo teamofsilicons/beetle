@@ -86,8 +86,9 @@ enum CreateHintTone { case plain, good, bad }
 @MainActor
 @Observable
 final class CreateModel {
+    @ObservationIgnored private let api = Beetle.api
+    @ObservationIgnored private let repo = Beetle.repo
     let resume: String?
-    private var api: Api { Beetle.api }
 
     var page: Int
     private(set) var name = ""
@@ -119,7 +120,9 @@ final class CreateModel {
     private(set) var wrong: String?
 
     /// The one being filled in, until its silicon is made.
-    @ObservationIgnored private static var kept: CreateModel?
+    private final class Form { var kept: CreateModel?, aside: CreateModel? }
+    @ObservationIgnored private static let forms = Each { Form() }
+    private static var kept: CreateModel? { get { forms.now.kept } set { forms.now.kept = newValue } }
     static func current(resume: String?) -> CreateModel {
         if resume != nil { return CreateModel(resume: resume) }
         if let k = kept, k.spec == nil { return k }
@@ -132,7 +135,7 @@ final class CreateModel {
 
     /// What a silicon asked for (SiliconAsks.swift) is on this form, to be changed before it is made.
     private(set) var request: (id: String, by: String)?
-    @ObservationIgnored private static var aside: CreateModel?
+    private static var aside: CreateModel? { get { forms.now.aside } set { forms.now.aside = newValue } }
     static func fill(_ form: JSON, photo: Data?, request: String, by: String) {
         if let k = kept, k.request == nil, k.spec == nil, k.changed { aside = k }
         let m = CreateModel(resume: nil)
@@ -158,7 +161,7 @@ final class CreateModel {
             async let b = api.get("/api/blueprint")
             async let m = api.get("/api/home/models")
             let (bp, got) = try await (b, m)
-            if Beetle.repo.home == nil { _ = await Beetle.repo.loadHome() }
+            if repo.home == nil { _ = await repo.loadHome() }
             let print = Blueprint(bp)
             minds = parts(print)
             homeModels = got
@@ -402,7 +405,7 @@ final class CreateModel {
             Self.forget()                                        // it exists now, with all of this
             // The seed Beetle kept is the one its creature is drawn from (it picks another for a grey one).
             if let kept = s?.seed, !kept.isBlank { seed = kept }
-            Task { await Beetle.repo.loadRail(); await Beetle.repo.loadSilicons() }
+            Task { await repo.loadRail(); await repo.loadSilicons() }
             if let data = photoData, let h = s?.handle {
                 do {
                     let mime = photoMime ?? "image/jpeg"
@@ -417,7 +420,7 @@ final class CreateModel {
         let base = "/api/silicons/\(made.handle.enc)"
         mark("files", .run)
         let follow = Task { [weak self] in
-            for await ev in Beetle.api.stream("\(base)/events") {
+            for await ev in api.stream("\(base)/events") {
                 guard let self, !Task.isCancelled else { return }
                 guard ev.type == "deploy", let step = ev.so("step") else { continue }
                 if step == "done" { continue }

@@ -4,6 +4,7 @@ import SwiftUI
 // (one step away) which model does what.
 
 struct HomePage: View {
+    private let api = Beetle.api
     @State private var part = Part.accounts
     @State private var busy: String?
     @State private var problem: String?
@@ -22,7 +23,7 @@ struct HomePage: View {
 
     var body: some View {
         PageBody("Home", detail: status, most: 1080, tools: { tools }) {
-            if repo.me?.member == false {
+            if repo.me?.can.home == false {
                 Empty(Ph.houseSimple, "No Home here", "You are a guest on this Beetle, so its AI accounts aren’t yours to change.")
             } else if let view = repo.home {
                 notes(view)
@@ -120,7 +121,7 @@ struct HomePage: View {
     }
 
     private func load(refresh: Bool = false, quiet: Bool = false) async {
-        guard repo.me?.member != false else { return }
+        guard repo.me?.can.home != false else { return }
         if !quiet { busy = repo.home == nil ? "Opening your Home…" : "Checking accounts and limits…" }
         do { try await repo.readHome(refresh: refresh); problem = nil } catch { if !(error is CancellationError) { problem = error.saying } }
         busy = nil
@@ -142,13 +143,13 @@ struct HomePage: View {
     private func ping(_ a: HomeAccount) {
         checks[a.id] = .looking
         Task {
-            do { let r = try await Beetle.api.post("/api/home/accounts/\(a.id.enc)/ping"); checks[a.id] = .said(r.b("ok"), r.s("message")) } catch { checks[a.id] = .said(false, error.saying) }
+            do { let r = try await api.post("/api/home/accounts/\(a.id.enc)/ping"); checks[a.id] = .said(r.b("ok"), r.s("message")) } catch { checks[a.id] = .said(false, error.saying) }
         }
     }
 
     private func rename(_ a: HomeAccount, _ name: String) {
         Task {
-            do { try await Beetle.api.patch("/api/home/accounts/\(a.id.enc)", .of(["name": name])) } catch { Toast.show(error.saying) }
+            do { try await api.patch("/api/home/accounts/\(a.id.enc)", .of(["name": name])) } catch { Toast.show(error.saying) }
             await load(quiet: true)
         }
     }
@@ -156,7 +157,7 @@ struct HomePage: View {
     private func remove(_ a: HomeAccount) {
         busy = "Removing \(a.name)…"
         Task {
-            do { try await Beetle.api.delete("/api/home/accounts/\(a.id.enc)"); checks[a.id] = nil; Toast.show("\(a.name) was removed.") } catch { Toast.show(error.saying) }
+            do { try await api.delete("/api/home/accounts/\(a.id.enc)"); checks[a.id] = nil; Toast.show("\(a.name) was removed.") } catch { Toast.show(error.saying) }
             await load()
         }
     }
@@ -265,7 +266,7 @@ struct UsagePage: View {
     var body: some View {
         let providers = (Beetle.repo.home?.providers ?? []).filter { !$0.accounts.isEmpty }
         PageBody("Usage", detail: "What is left of each plan, and when it starts over", tools: { Btn("Open Home", look: .secondary, icon: Ph.houseSimple) { Beetle.nav.go(.home) } }) {
-            if Beetle.repo.me?.member == false { Empty(Ph.gauge, "No Home here", "Usage is for the AI accounts in your own Home.") }
+            if Beetle.repo.me?.can.home == false { Empty(Ph.gauge, "No Home here", "Usage is for the AI accounts in your own Home.") }
             else if Beetle.repo.home == nil { if let problem { Empty(Ph.wifiSlash, "Can’t reach Beetle", problem) { Btn("Try again", look: .secondary) { Task { await load() } } } } else { Dots().frame(maxWidth: .infinity).padding(60) } }
             else if providers.isEmpty { Empty(Ph.gauge, "No AI accounts yet", "Connect one in your Home.") { Btn("Open Home") { Beetle.nav.go(.home) } } }
             else {

@@ -5,7 +5,10 @@ import Observation
 @MainActor
 @Observable
 final class Contacts {
-    static let shared = Contacts()
+    private static let each = Each { Contacts() }
+    static var shared: Contacts { each.now }
+    @ObservationIgnored private let api = Beetle.api
+    @ObservationIgnored private let repo = Beetle.repo
 
     private(set) var list: [Who] = []
     /// Read once at least: until then nobody is said not to be one.
@@ -19,7 +22,7 @@ final class Contacts {
     }
 
     func load() async {
-        guard Beetle.repo.features.contacts, let j = try? await Beetle.api.get("/api/contacts"), j["available"].boolOrNil != false else { return }
+        guard repo.features.contacts, let j = try? await api.get("/api/contacts"), j["available"].boolOrNil != false else { return }
         list = j.list("items", Who.init)
         read = true
     }
@@ -33,11 +36,11 @@ final class Contacts {
         withAnimation(.snappy(duration: 0.2)) { list = list.filter { $0.id != who.id } + [next] }
         Task {
             do {
-                let got = try await Beetle.api.post("/api/contacts", .of(["id": who.id, "name": next.name]))
+                let got = try await api.post("/api/contacts", .of(["id": who.id, "name": next.name]))
                 if let c = got.opt("contact", Who.init) { list = list.filter { $0.id != who.id } + [c] }
                 if !known { Toast.show("\(next.name) is in your contacts.") }
                 Mentions.shared.learn([next])
-                await Beetle.repo.loadRail()
+                await repo.loadRail()
             } catch {
                 withAnimation(.snappy(duration: 0.2)) { list = was }
                 Feel.warn()
@@ -50,7 +53,7 @@ final class Contacts {
         let was = list
         withAnimation(.snappy(duration: 0.2)) { list.removeAll { $0.id == who.id } }
         Task {
-            do { try await Beetle.api.request("DELETE", "/api/contacts/\(who.id.enc)", .of([:])); await Beetle.repo.loadRail() } catch {
+            do { try await api.request("DELETE", "/api/contacts/\(who.id.enc)", .of([:])); await repo.loadRail() } catch {
                 withAnimation(.snappy(duration: 0.2)) { list = was }
                 Feel.warn()
                 Toast.show(error.saying, again: { self.forget(who) })

@@ -145,6 +145,7 @@ enum NotifyKit {
         guard !o.ringid.isBlank else { return content }
         let who = o.group && !o.others.isEmpty ? "\(o.with.label) and \(o.others.count) more" : o.with.label
         content.title = "Take your call here?"
+        content.subtitle = AccountHere.says(SessionStore.shared.owner) ?? ""
         content.body = "\(o.video ? "Video call" : "Call") with \(who)\(o.from.name.nilIfBlank.map { ", on \($0)" } ?? "")"
         content.categoryIdentifier = Category.call
         content.threadIdentifier = "call-\(o.ringid)"
@@ -266,9 +267,9 @@ enum NotifyKit {
         await faceData(who, group: group).map { INImage(imageData: $0) }
     }
 
-    private static func person(_ who: Who, key: String, image: INImage?) -> INPerson {
+    private static func person(_ who: Who, key: String, name: String? = nil, image: INImage?) -> INPerson {
         let id = who.id.isBlank ? key : who.id
-        return INPerson(personHandle: INPersonHandle(value: id, type: .unknown), nameComponents: nil, displayName: who.label,
+        return INPerson(personHandle: INPersonHandle(value: id, type: .unknown), nameComponents: nil, displayName: name ?? who.label,
                         image: image, contactIdentifier: nil, customIdentifier: id, isMe: false, suggestionType: .none)
     }
 
@@ -281,13 +282,13 @@ enum NotifyKit {
     /// `picture`: a group's own picture, when it has one (else its mark is drawn).
     static func intent(key: String, title: String, group: Bool, picture: String? = nil, from: Who, text: String, incoming: Bool) async -> INSendMessageIntent {
         let whole = Who(id: key, name: title, pfp: group ? picture : nil, kind: "group")
-        let sender = incoming ? person(from, key: key, image: await face(from)) : nil
-        let other = person(group ? whole : from, key: key, image: incoming ? nil : await face(from, group: group))
+        let sender = incoming ? person(from, key: key, name: group ? nil : placed(from.label), image: await face(from)) : nil
+        let other = person(group ? whole : from, key: key, name: placed((group ? whole : from).label), image: incoming ? nil : await face(from, group: group))
         let intent = INSendMessageIntent(
             recipients: incoming ? (group ? [me, other] : [me]) : [other],
             outgoingMessageType: .outgoingMessageText, content: text.isEmpty ? nil : text,
-            speakableGroupName: group ? INSpeakableString(spokenPhrase: title) : nil,
-            conversationIdentifier: key, serviceName: "Beetle", sender: sender, attachments: nil)
+            speakableGroupName: group ? INSpeakableString(spokenPhrase: placed(title)) : nil,
+            conversationIdentifier: NamedChat(key, of: SessionStore.shared.owner).name, serviceName: "Beetle", sender: sender, attachments: nil)
         if group, let mark = await face(whole, group: true) {
             intent.setImage(mark, forParameterNamed: \.speakableGroupName)
         }
@@ -304,16 +305,21 @@ enum NotifyKit {
         return (try? content.updating(from: intent)) ?? content
     }
 
+    /// A name with the account it is in, where there are several.
+    private static func placed(_ name: String) -> String { AccountHere.says(SessionStore.shared.owner).map { "\(name) · \($0)" } ?? name }
+
     // ---------- messages ----------
 
     /// A message in `key`'s chat: a communication notification, grouped with the chat's others.
     static func message(_ content: UNMutableNotificationContent, key: String, title: String, group: Bool, picture: String? = nil, from: Who, text: String, at: Double?, voice: Voice = .aloud) async -> UNNotificationContent {
         let line = text.isBlank ? "Sent something" : text
-        content.title = group ? title : from.label
+        // With several accounts here it says which one it is for: "Pebble · Acme". (iOS shows no second line for a message.)
+        content.title = placed(group ? title : from.label)
         content.subtitle = group ? from.label : ""
         content.body = line
-        content.threadIdentifier = key
-        content.filterCriteria = key                             // a Focus set to only some chats (BeetleFocusFilter)
+        let name = NamedChat(key, of: SessionStore.shared.owner).name
+        content.threadIdentifier = name
+        content.filterCriteria = name                            // a Focus set to only some chats (BeetleFocusFilter)
         content.categoryIdentifier = Category.message
         give(content, voice)
         var b = (content.userInfo["beetle"] as? [String: Any]) ?? [:]
@@ -431,14 +437,15 @@ enum NotifyKit {
             return nil
         }
 
+        let place = AccountHere.says(SessionStore.shared.owner) ?? ""
         content.title = plainTitle
-        content.subtitle = ""
+        content.subtitle = place
         content.body = plainBody
         content.categoryIdentifier = category
         give(content, voice())
         content.threadIdentifier = "silicon:" + (item.handle ?? who?.id ?? "all")
         var b: [String: Any] = ["type": item.kind, "id": item.id, "item": pack(item)]
-        if let chat { b["key"] = chat; content.filterCriteria = chat }
+        if let chat { b["key"] = chat; content.filterCriteria = NamedChat(chat, of: SessionStore.shared.owner).name }
         if let link = item.link { b["link"] = link }
         if let old = content.userInfo["beetle"] as? [String: Any], let f = old["for"] { b["for"] = f }
         for (k, v) in extra { b[k] = v }
@@ -453,7 +460,7 @@ enum NotifyKit {
         let dressed = await asFrom(content, key: chat ?? who.id, title: who.label, group: false, who: who, text: said)
         if dressed === content {
             // iOS would not dress it: back to words that name the silicon themselves.
-            content.title = plainTitle; content.subtitle = ""; content.body = plainBody
+            content.title = plainTitle; content.subtitle = place; content.body = plainBody
         }
         return dressed
     }

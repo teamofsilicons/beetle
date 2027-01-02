@@ -10,6 +10,7 @@ import CryptoKit
 @MainActor
 @Observable
 final class OpenPdfPages {
+    @ObservationIgnored private let api = Beetle.api
     static let shared = OpenPdfPages()
 
     /// The largest file fetched for its first page (the web's own limit).
@@ -73,7 +74,7 @@ final class OpenPdfPages {
         defer { leave() }
         if Task.isCancelled { return }
         do {
-            let (data, res) = try await Api.shared.data(address)
+            let (data, res) = try await api.data(address)
             let status = (res as? HTTPURLResponse)?.statusCode ?? 0
             guard (200..<300).contains(status) else {
                 // Refused or gone: not asked again. Busy or failing on Beetle's side: another time.

@@ -23,6 +23,7 @@ private struct ChatViewing: Identifiable {
 }
 
 private struct ChatPage: View {
+    private let api = Beetle.api
     var m: ChatModel
     var sheet: Bool
     var window: Bool
@@ -517,7 +518,7 @@ private struct ChatPage: View {
         on.look = { a in
             // A file that came through Beetle opens in the sheet, where Beetle previews it; one
             // still on this phone (not sent yet) is looked at as before.
-            if let what = OpenWhat.media(a, base: Beetle.api.base) {
+            if let what = OpenWhat.media(a, base: api.base) {
                 focus.blur()
                 OpenSheet.show(what)
                 return

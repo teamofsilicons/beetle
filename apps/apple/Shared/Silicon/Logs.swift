@@ -188,6 +188,7 @@ struct LogBook: Equatable {
 @MainActor
 @Observable
 final class LogsModel {
+    @ObservationIgnored private let api = Beetle.api
     let handle: String
     private(set) var book = LogBook()
     /// The filter as it was last asked for.
@@ -233,7 +234,7 @@ final class LogsModel {
         retry?.cancel()
         Task {
             do {
-                let j = try await Beetle.api.get(LogWords.path(handle, limit: page, q: q))
+                let j = try await api.get(LogWords.path(handle, limit: page, q: q))
                 guard mine == run else { return }
                 var b = LogBook()
                 b.start(j)
@@ -258,7 +259,7 @@ final class LogsModel {
         busy = true
         Task {
             do {
-                let j = try await Beetle.api.get(LogWords.path(handle, limit: page, before: before, q: q))
+                let j = try await api.get(LogWords.path(handle, limit: page, before: before, q: q))
                 guard mine == run else { return }
                 book.earlier(j)
                 busy = false
@@ -282,7 +283,7 @@ final class LogsModel {
         guard live == nil else { return }
         live = Task { [weak self, handle] in
             var opened = false
-            for await ev in Beetle.api.stream("/api/silicons/\(handle.enc)/events") {
+            for await ev in api.stream("/api/silicons/\(handle.enc)/events") {
                 guard let self else { return }
                 if ev == Api.open {
                     // Back after a drop: what was logged meanwhile was not sent on it.
@@ -326,7 +327,7 @@ final class LogsModel {
         guard ready, !busy else { return }
         let mine = run
         Task {
-            guard let j = try? await Beetle.api.get(LogWords.path(handle, limit: 500, q: q)), mine == run else { return }
+            guard let j = try? await api.get(LogWords.path(handle, limit: 500, q: q)), mine == run else { return }
             let items = j["items"].array
             if book.isEmpty || book.knows(any: items) || j.so("older") == nil {
                 if following { book.add(items); flush() } else { waiting = items + waiting }
@@ -347,9 +348,9 @@ final class LogsModel {
         Task {
             defer { saving = false; saved = nil }
             do {
-                var req = URLRequest(url: Beetle.api.url("/api/silicons/\(handle.enc)/logs/download"))
+                var req = URLRequest(url: api.url("/api/silicons/\(handle.enc)/logs/download"))
                 req.timeoutInterval = 300
-                Beetle.api.dress(&req)
+                api.dress(&req)
                 let watch = DownloadWatch { [weak self] p in Task { @MainActor in self?.saved = p } }
                 let (tmp, res) = try await URLSession.shared.download(for: req, delegate: watch)
                 let status = (res as? HTTPURLResponse)?.statusCode ?? 0

@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 import LocalAuthentication
 import Observation
 
@@ -68,7 +69,8 @@ enum Answer { case once, no, always, inFolder, each, deny }
 
 /// This Mac as one of the carbon's computers: what silicons may do on it, what they do now, and what
 /// waits for a tap. The carbon chooses for each silicon and each part, here, and is asked until they did; all of
-/// it is checked here again whatever Beetle says (Kit/Grants.swift, Kit/Fence.swift).
+/// it is checked here again whatever Beetle says (Kit/Grants.swift, Kit/Fence.swift). There is one for each account signed in
+/// here: what was allowed in one is never allowed in another.
 @MainActor
 @Observable
 final class ThisMac {
@@ -107,6 +109,25 @@ final class ThisMac {
     }
 
     struct Silicon: Identifiable, Hashable { var id: String; var handle: String; var name: String; var pfp: String?; var asker: Asker { Asker(id: id, handle: handle, name: name, pfp: pfp) } }
+
+    let owner = SessionStore.shared.owner
+    @ObservationIgnored private let api = Beetle.api
+    /// What happened on this Mac for this account.
+    @ObservationIgnored private let log = Log(SessionStore.shared.owner)
+    private var shows: Bool { owner == Accounts.shared.now }
+    /// Every account's.
+    static var all: [ThisMac] { SessionStore.shared.all.compactMap { Beetle.macs.made($0.owner) } }
+    /// What silicons run here now, whichever account they are in.
+    static var silicons: [Row] { all.flatMap { $0.running.filter { $0.asker != nil } } }
+    /// One something waits in: the account in use first.
+    static var waiting: ThisMac? { let some = all.filter { !$0.wishes.isEmpty || !$0.requests.isEmpty }; return some.first(where: \.shows) ?? some.first }
+    static func stopAll() { all.forEach { $0.stopEverything() } }
+    private static func has(_ r: Row) -> ThisMac? { all.first { $0.rows.contains { $0 === r } } }
+    /// Which account it is in, where that isn't the one in use.
+    var place: String? { shows ? nil : Accounts.shared.row(owner)?.place }
+    static func place(of r: Row) -> String? { has(r)?.place }
+    /// A terminal, in the account it is in.
+    static func watch(_ r: Row) { Accounts.shared.during(has(r)?.owner) { Beetle.nav.go(.terminals) } }
 
     private(set) var grants = Grants()
     private(set) var rows: [Row] = []
@@ -160,7 +181,11 @@ final class ThisMac {
         return d
     }()
     nonisolated static var logs: URL { place.logs }
-    private nonisolated static let file = folder.appendingPathComponent("allowed.json")
+    /// The first account's is where the only one's was.
+    private let file: URL = {
+        let mark = Prefs.mark(SessionStore.shared.owner, Config.kept)
+        return folder.appendingPathComponent(mark.isEmpty ? "allowed.json" : "allowed-\(Data(SHA256.hash(data: Data(mark.utf8))).hex.prefix(16)).json")
+    }()
     private nonisolated static let children = folder.appendingPathComponent("running.json")
 
     /// What is closed to everything a silicon runs or reads: all of Beetle's own on this Mac.
@@ -175,7 +200,7 @@ final class ThisMac {
 
     /// Once someone is signed in: what they allowed here, if the file is as Beetle left it.
     private func recall() {
-        guard let d = try? Data(contentsOf: Self.file) else { return }
+        guard let d = try? Data(contentsOf: file) else { return }
         if let key = SessionStore.shared.sealing(), let g = Seal.open(d, key: key) { grants = g } else { grants = Grants() }
     }
 
@@ -185,8 +210,8 @@ final class ThisMac {
         grants = g
         defer { settle(was) }
         // Not kept, the old one goes too: what was taken back must not be there again.
-        guard let key = SessionStore.shared.sealing(), let d = Seal.close(g, key: key), (try? d.write(to: Self.file, options: .atomic)) != nil else { try? FileManager.default.removeItem(at: Self.file); return }
-        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: Self.file.path)
+        guard let key = SessionStore.shared.sealing(), let d = Seal.close(g, key: key), (try? d.write(to: file, options: .atomic)) != nil else { try? FileManager.default.removeItem(at: file); return }
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
     }
 
     // ---------- being one of their computers ----------
@@ -200,20 +225,20 @@ final class ThisMac {
         Self.endLeftovers()
         signals.changed = { [weak self] in self?.rules.weigh(); self?.tellSoon() }
         signals.start()
-        // Not cleared when they sign out: what ends a moment later is still theirs.
-        Prefs.shared.d.set(Beetle.repo.signIn?.accountId, forKey: "log_of")
+        rules.nudged = { [weak self] in self?.nudged() }
+        rules.named = { [weak self] h in self?.silicons.first { $0.handle == h }.map { ThisMac.who($0.asker) } }
         guard stream == nil else { return }
         recall()
         stream = Task { [weak self] in
             // An older Beetle would take a Mac for a phone: only one that has computers hears of it.
             while !Task.isCancelled {
-                do { _ = try await Beetle.api.get("/api/computers"); break } catch let e as ApiError where e.status == 404 { self?.available = false; return } catch { try? await Task.sleep(nanoseconds: 20_000_000_000) }
+                do { _ = try await api.get("/api/computers"); break } catch let e as ApiError where e.status == 404 { self?.available = false; return } catch { try? await Task.sleep(nanoseconds: 20_000_000_000) }
             }
             guard let self, !Task.isCancelled else { return }
             self.available = true
             self.rules.start { [weak self] in self?.facts() ?? DeviceFacts() }
             while !Task.isCancelled { if await self.register() { break }; try? await Task.sleep(nanoseconds: 10_000_000_000) }
-            for await ev in Beetle.api.stream(self.mine + "/jobs/stream") {
+            for await ev in api.stream(self.mine + "/jobs/stream") {
                 if Task.isCancelled { break }
                 self.heard(ev)
                 if ev.type == "replaced" { break }
@@ -240,7 +265,7 @@ final class ThisMac {
         let body = JSON.of(["platform": "macos", "name": Self.name, "os": Device.os, "model": Device.model, "app": Config.version, "app_code": Config.build, "tz": TimeZone.current.identifier,
                             "home": Paths.home, "phone_asks": phoneAsks, "can": can, "battery": p.level, "charging": p.charging, "signals": signals.read(apps: tellsApps),
                             "conditions": JSON.array(Conditions.kinds.map { .string($0) })])
-        do { took(try await Beetle.api.put(mine, body)); return true } catch { return (error as? ApiError)?.status == 400 }
+        do { took(try await api.put(mine, body)); return true } catch { return (error as? ApiError)?.status == 400 }
     }
 
     /// Which apps there are goes out with everything this Mac tells of itself, so only where nobody has to be asked, or just after a yes.
@@ -276,14 +301,14 @@ final class ThisMac {
     func phone(waits: Bool) {
         let was = phoneWaits
         phoneWaits = waits
-        Task { do { try await Beetle.api.put("/api/phone/attention", .of(["phone": waits ? "waits" : "always"])) } catch { phoneWaits = was; Toast.show(error.saying) } }
+        Task { do { try await api.put("/api/phone/attention", .of(["phone": waits ? "waits" : "always"])) } catch { phoneWaits = was; Toast.show(error.saying) } }
     }
 
-    private func read() async { if let j = try? await Beetle.api.get("/api/phone?device=\(device.enc)") { took(j) } }
+    private func read() async { if let j = try? await api.get("/api/phone?device=\(device.enc)") { took(j) } }
 
     private func took(_ j: JSON) {
         guard j.isObject else { return }
-        Beetle.widgets.took(j)
+        Beetle.widgets.took(j, of: owner)
         phoneWaits = j["attention"].so("phone").map { $0 != "always" }
         let me = j["devices"].array.first { $0.b("this") }
         let new = target == nil
@@ -300,7 +325,7 @@ final class ThisMac {
         asked = j["requests"].array.filter { q in target != nil && q["source"].so("id") == target }.compactMap { PartRequest($0) }
         came(asked, was: was)
         // What waited since before Beetle was open is only for this Mac once it knows itself and the silicons.
-        if new, target != nil { Beetle.inbox.look() }
+        if new, target != nil { Beetle.inboxes.of(owner).look() }
     }
 
     /// What waits for a yes of the parts Beetle keeps for this Mac: all of it, as its list has it now.
@@ -316,21 +341,21 @@ final class ThisMac {
     private func came(_ now: [PartRequest], was: Set<String>) {
         for q in now where !was.contains(q.id) && !seen.contains(q.id) {
             seen.insert(q.id)
-            if Beetle.foreground, looking == nil { looking = q.id }
-            if !Beetle.here.looking {
+            if Beetle.foreground, shows, looking == nil { looking = q.id }
+            if !Beetle.here.looking || !shows {
                 let fits = Shown.fits(q.why), first = isFirst(q)
-                Beetle.notifier.say("access:\(q.id)", q.says.nilIfBlank ?? "\(q.who.name) would like to \(q.parts.map(\.wish).joined(separator: " and "))", q.why, who: Self.who(q.who), kind: first ? (fits ? Notifier.Kind.access : Notifier.Kind.accessLong) : fits ? Notifier.Kind.job : Notifier.Kind.long, info: ["id": q.id])
+                Beetle.notifier.say("access:\(q.id)", q.says.nilIfBlank ?? "\(q.who.name) would like to \(q.parts.map(\.wish).joined(separator: " and "))", q.why, who: Self.who(q.who), kind: first ? (fits ? Notifier.Kind.access : Notifier.Kind.accessLong) : fits ? Notifier.Kind.job : Notifier.Kind.long, info: ["id": q.id], of: owner)
             }
         }
         for id in was where !now.contains(where: { $0.id == id }) { Beetle.notifier.take(back: "access:\(id)"); if looking == id { looking = nil } }
     }
 
-    static func who(_ a: Asker) -> Who { Beetle.repo.item("s:\(a.handle)")?.who ?? Who(JSON.of(["id": a.id, "name": a.name, "pfp": a.pfp, "kind": "silicon"])) }
+    static func who(_ a: Asker) -> Who { ThisMac.all.lazy.compactMap { Beetle.repos.made($0.owner)?.item("s:\(a.handle)")?.who }.first ?? Beetle.repo.item("s:\(a.handle)")?.who ?? Who(JSON.of(["id": a.id, "name": a.name, "pfp": a.pfp, "kind": "silicon"])) }
 
     /// Signing out: Beetle forgets this Mac, and what runs here ends.
     func leave() async {
         stopEverything()
-        if available { _ = try? await Beetle.api.delete(mine) }
+        if available { _ = try? await api.delete(mine) }
     }
 
     func forget() {
@@ -340,13 +365,11 @@ final class ThisMac {
         rules.forget()
         rows = []; wishes = []; asked = []; permits = []; appsUntil = .distantPast; turning = []; choices = false; silicons = []; available = false; online = false; phoneWaits = nil; looking = nil; target = nil; seen = []; early = [:]
         keep(Grants())
-        // Another person signing in on this Mac is another computer to Beetle.
-        Prefs.shared.d.removeObject(forKey: "device_id")
     }
 
     // ---------- what it is told to do ----------
 
-    private func post(_ kind: String, _ id: String) -> Uplink.Post { let path = "\(mine)/\(kind)s/\(id.enc)"; return { try await Api.shared.post(path, $0) } }
+    private func post(_ kind: String, _ id: String) -> Uplink.Post { let path = "\(mine)/\(kind)s/\(id.enc)"; let api = api; return { try await api.post(path, $0) } }
     private func say(_ kind: String, _ id: String, _ body: JSON) { let p = post(kind, id); Task { _ = try? await Api.retrying { try await p(body) } } }
 
     private func heard(_ ev: JSON) {
@@ -421,7 +444,7 @@ final class ThisMac {
         let w: (([String]?) -> Wish) = { Wish(id: id, asker: who, part: part, kind: kind, whole: Shown.plain(Self.words(kind, ev)), folder: real, why: ev.s("why"), folders: $0, event: ev) }
         switch verdict {
         case .refuse(let why):
-            Log.add(id, who, kind, Shown.cut(Shown.plain(Self.words(kind, ev)), 4000), folder: real, "refused", note: why)
+            log.add(id, who, kind, Shown.cut(Shown.plain(Self.words(kind, ev)), 4000), folder: real, "refused", note: why)
             say(path, id, ["state": "refused", "error": .string(why)])
         case .go(let folders): let wish = w(folders); Task { await go(wish, folders: folders) }
         case .ask(let folders):
@@ -431,10 +454,10 @@ final class ThisMac {
             if phoned { tapped(wish); return }
             wishes.append(wish)
             say(path, id, ["state": "asking"])
-            if Beetle.foreground, looking == nil { looking = id }
-            if !Beetle.here.looking {
+            if Beetle.foreground, shows, looking == nil { looking = id }
+            if !Beetle.here.looking || !shows {
                 let all = [wish.whole, wish.folder.map { "In \(Paths.short($0))" }, wish.after].compactMap { $0 }.joined(separator: "\n")
-                Beetle.notifier.say("job:\(id)", wish.title, Shown.cut(all, 400), who: Self.who(who), kind: isFirst(wish) ? (Shown.fits(all) ? Notifier.Kind.first : Notifier.Kind.firstLong) : Shown.fits(all) ? Notifier.Kind.job : Notifier.Kind.long, info: ["id": id])
+                Beetle.notifier.say("job:\(id)", wish.title, Shown.cut(all, 400), who: Self.who(who), kind: isFirst(wish) ? (Shown.fits(all) ? Notifier.Kind.first : Notifier.Kind.firstLong) : Shown.fits(all) ? Notifier.Kind.job : Notifier.Kind.long, info: ["id": id], of: owner)
             }
         }
     }
@@ -475,7 +498,7 @@ final class ThisMac {
         switch how {
         case .no:
             drop(w)
-            Log.add(w.id, w.asker, w.kind, w.what, folder: w.folder, "refused", note: "You said no")
+            log.add(w.id, w.asker, w.kind, w.what, folder: w.folder, "refused", note: "You said no")
             say(w.isTerminal ? "terminal" : "job", w.id, ["state": "refused"])
         case .once: tapped(w)
         case .deny: deny([w.part], for: w.asker)
@@ -556,11 +579,11 @@ final class ThisMac {
         case .off:
             let why = Permission.needed(w.kind)?.missing ?? ""
             say(kind, w.id, ["state": "failed", "error": .string(why)])
-            Log.add(w.id, w.asker, w.kind, w.what, folder: w.folder, "failed", note: why)
+            log.add(w.id, w.asker, w.kind, w.what, folder: w.folder, "failed", note: why)
             return
         case .gone:
             if case .refuse(let why) = grants.verdict(w.asker.id, w.part, folder: w.folder) { say(kind, w.id, ["state": "refused", "error": .string(why)]) }
-            Log.add(w.id, w.asker, w.kind, w.what, folder: w.folder, "stopped", note: "Before it started")
+            log.add(w.id, w.asker, w.kind, w.what, folder: w.folder, "stopped", note: "Before it started")
             return
         }
         let row = Row(w.id, w.asker, kind: w.kind, name: w.isTerminal ? w.event.s("name") : w.asker.name, what: w.isTerminal ? w.event.s("name") : w.what)
@@ -579,11 +602,11 @@ final class ThisMac {
         // Taken back, or all turned off, while Beetle was asked.
         if case .refuse(let why) = grants.verdict(w.asker.id, w.part, folder: w.folder) {
             say(kind, w.id, ["state": "stopped"])
-            Log.add(w.id, w.asker, w.kind, w.what, folder: w.folder, "stopped", note: why)
+            log.add(w.id, w.asker, w.kind, w.what, folder: w.folder, "stopped", note: why)
             rows.removeAll { $0.id == w.id }
             return
         }
-        Log.add(w.id, w.asker, w.kind, w.what, folder: w.folder, "began")
+        log.add(w.id, w.asker, w.kind, w.what, folder: w.folder, "began")
         awake()
         RunningPanel.shared.look()
         let have = answer.i("have")
@@ -598,14 +621,14 @@ final class ThisMac {
                         let text = got.s("_text")
                         await up.end(["state": "done", "seq": 0, "output": .string(text), "exit": .null].filter { $0.key != "exit" })
                     } else { await up.end(["state": "done", "result": got]) }
-                    Log.add(w.id, w.asker, w.kind, w.what, folder: w.folder, "done")
+                    log.add(w.id, w.asker, w.kind, w.what, folder: w.folder, "done")
                 } catch is CancellationError {
-                    await up.end(["state": "stopped"]); Log.add(w.id, w.asker, w.kind, w.what, folder: w.folder, "stopped")
+                    await up.end(["state": "stopped"]); log.add(w.id, w.asker, w.kind, w.what, folder: w.folder, "stopped")
                 } catch {
                     let no = (error as? Apps.No)?.refused ?? false
                     let words = (error as? LocalizedError)?.errorDescription ?? (error as? ApiError)?.saying ?? error.localizedDescription
                     await up.end(["state": no ? "refused" : "failed", "error": .string(words)])
-                    Log.add(w.id, w.asker, w.kind, w.what, folder: w.folder, no ? "refused" : "failed", note: words)
+                    log.add(w.id, w.asker, w.kind, w.what, folder: w.folder, no ? "refused" : "failed", note: words)
                 }
                 self?.over(row)
             }
@@ -624,7 +647,7 @@ final class ThisMac {
         } catch {
             let words = (error as? LocalizedError)?.errorDescription ?? "It could not be started."
             say(w.isTerminal ? "terminal" : "job", w.id, ["state": w.isTerminal ? "closed" : "failed", "error": .string(words)])
-            Log.add(w.id, w.asker, w.kind, w.what, folder: w.folder, "failed", note: words)
+            log.add(w.id, w.asker, w.kind, w.what, folder: w.folder, "failed", note: words)
             over(row)
         }
     }
@@ -654,13 +677,13 @@ final class ThisMac {
                 let was = row.standing
                 if was != s { row.standing = s }
                 if s.over {
-                    Log.add(row.id, row.asker, row.kind, row.what, folder: work.cwd, s.error != nil ? "stopped" : "ended", note: s.error?.nilIfBlank, exit: s.exit.map(Int.init))
+                    self?.log.add(row.id, row.asker, row.kind, row.what, folder: work.cwd, s.error != nil ? "stopped" : "ended", note: s.error?.nilIfBlank, exit: s.exit.map(Int.init))
                     self?.over(row)
                 } else if was.busy != s.busy { self?.awake(); RunningPanel.shared.look() }
                 if s.secret && !was.secret && row.asker != nil { self?.secret(row) }
             }
         }
-        Self.note(running.compactMap { $0.work?.held })
+        Self.note(Self.all.flatMap { $0.running.compactMap { $0.work?.held } })
         awake()
         RunningPanel.shared.look()
     }
@@ -692,13 +715,13 @@ final class ThisMac {
     /// A program asks for a password: only the person types it, here.
     private func secret(_ row: Row) {
         guard !Beetle.foreground || !SettingsPlace.shared.shows(SettingsSpot(.computer, .terminals)) else { return }
-        Beetle.notifier.say("secret:\(row.id)", "“\(row.name)” asks for a password", "Only you can type it. \(row.asker?.name ?? "") waits.", who: row.asker.map(Self.who), kind: Notifier.Kind.job + ".look", info: ["terminal": row.id])
+        Beetle.notifier.say("secret:\(row.id)", "“\(row.name)” asks for a password", "Only you can type it. \(row.asker?.name ?? "") waits.", who: row.asker.map(Self.who), kind: Notifier.Kind.job + ".look", info: ["terminal": row.id], of: owner)
     }
 
     private func over(_ row: Row) {
         row.standing.over = true
         row.task = nil
-        Self.note(running.compactMap { $0.work?.held })
+        Self.note(Self.all.flatMap { $0.running.compactMap { $0.work?.held } })
         awake()
         RunningPanel.shared.look()
         // A command leaves the list by itself; an ended terminal stays until it is closed.
@@ -766,7 +789,7 @@ final class ThisMac {
     }
 
     /// A picture of the screen, on its way to the silicon.
-    private func send(_ d: Data, as file: String) async throws { _ = try await Api.shared.raw("PUT", "\(mine)/files/\(file.enc)?at=0&total=\(d.count)", d) }
+    private func send(_ d: Data, as file: String) async throws { _ = try await api.raw("PUT", "\(mine)/files/\(file.enc)?at=0&total=\(d.count)", d) }
 
     // ---------- the person's own ----------
 
@@ -786,14 +809,14 @@ final class ThisMac {
     func hand(_ row: Row, to s: Silicon) async {
         guard let w = row.work, row.asker == nil, grants.allows(s.id, .terminal) else { return }
         do {
-            let j = try await Beetle.api.post(mine + "/terminals", JSON.of(["silicon": s.handle, "name": row.name, "cwd": w.standing.cwd, "cols": w.cols, "rows": w.rows]))
+            let j = try await api.post(mine + "/terminals", JSON.of(["silicon": s.handle, "name": row.name, "cwd": w.standing.cwd, "cols": w.cols, "rows": w.rows]))
             let id = j.s("id")
             guard !id.isEmpty else { return }
             let next = Row(id, s.asker, kind: "terminal", name: row.name, what: row.name)
             next.standing = w.standing
             if let i = rows.firstIndex(where: { $0 === row }) { rows[i] = next }
             attach(next, w, Uplink(tape: w.tape, have: j.i("have"), post: post("terminal", id), stopped: { w.stop() }))
-            Log.add(id, s.asker, "terminal", row.name, folder: w.standing.cwd, "handed over")
+            log.add(id, s.asker, "terminal", row.name, folder: w.standing.cwd, "handed over")
             await next.uplink?.tell(["busy": .bool(w.standing.busy)])
         } catch { Toast.show(error.saying) }
     }
@@ -806,7 +829,7 @@ final class ThisMac {
         refused.insert(row.id)
         unheard[row.id] = nil
         say(row.isTerminal ? "terminal" : "job", row.id, ["state": "stopped"])
-        Log.add(row.id, row.asker, row.kind, row.what, folder: nil, "stopped", note: "Before it started")
+        log.add(row.id, row.asker, row.kind, row.what, folder: nil, "stopped", note: "Before it started")
         over(row)
     }
 
@@ -853,7 +876,7 @@ final class ThisMac {
         if level == .deny { chosen() }
         if !["no", "deny"].contains(word) { appsUntil = Date().addingTimeInterval(660); await register() }
         do {
-            let j = try await Beetle.api.post("/api/phone/permits/\(q.id.enc)", JSON.of(["answer": word, "from": device]))
+            let j = try await api.post("/api/phone/permits/\(q.id.enc)", JSON.of(["answer": word, "from": device]))
             chosen()
             gone(q)
             took(j)
@@ -879,8 +902,8 @@ final class ThisMac {
         do {
             let j: JSON
             if let request, let g = parts.values.first {
-                j = try await Beetle.api.post("/api/phone/requests/\(request.enc)", Grant.answered(Array(parts.keys), g, choices: choices).merging(["from": .string(device)]))
-            } else { j = try await Beetle.api.put("/api/phone/access/silicons/\(handle.enc)", Grant.told(parts, choices: choices).merging(["from": .string(device)])) }
+                j = try await api.post("/api/phone/requests/\(request.enc)", Grant.answered(Array(parts.keys), g, choices: choices).merging(["from": .string(device)]))
+            } else { j = try await api.put("/api/phone/access/silicons/\(handle.enc)", Grant.told(parts, choices: choices).merging(["from": .string(device)])) }
             var g = grants
             for (p, v) in parts { g[who.id, p] = v }
             keep(g)
@@ -902,7 +925,7 @@ final class ThisMac {
         let body = request == nil ? Grant.told(Dictionary(parts.map { ($0, Grant(level: .deny)) }, uniquingKeysWith: { a, _ in a }), choices: choices) : Grant.answered(parts, Grant(level: .deny), choices: choices)
         Task {
             do {
-                if let request { took(try await Beetle.api.post("/api/phone/requests/\(request.enc)", body.merging(from))) } else { took(try await Beetle.api.put("/api/phone/access/silicons/\(handle.enc)", body.merging(from))) }
+                if let request { took(try await api.post("/api/phone/requests/\(request.enc)", body.merging(from))) } else { took(try await api.put("/api/phone/access/silicons/\(handle.enc)", body.merging(from))) }
             } catch { Toast.show("It is off here. \(error.saying)") }
         }
     }
@@ -916,7 +939,7 @@ final class ThisMac {
             if off { keep(g); stopEverything() }
             guard let target else { if !off { keep(g) }; return }
             do {
-                let j = try await Beetle.api.put("/api/phone/access/devices/\(target.enc)", .of(["on": !off, "from": device]))
+                let j = try await api.put("/api/phone/access/devices/\(target.enc)", .of(["on": !off, "from": device]))
                 keep(g)
                 took(j)
             } catch { Toast.show(off ? "Everything is off here. \(error.saying)" : error.saying) }
@@ -954,7 +977,7 @@ final class ThisMac {
             case .go(let folders): drop(w); Task { await go(w, folders: folders) }
             case .refuse(let why):
                 drop(w)
-                Log.add(w.id, w.asker, w.kind, w.what, folder: w.folder, "refused", note: why)
+                log.add(w.id, w.asker, w.kind, w.what, folder: w.folder, "refused", note: why)
                 say(w.isTerminal ? "terminal" : "job", w.id, ["state": "refused", "error": .string(why)])
             }
         }
@@ -998,7 +1021,11 @@ final class ThisMac {
 }
 
 /// What happened here, on this Mac only: who asked for what, where, and how it ended. The full output of each is beside it.
-enum Log {
+/// Whose silicons it was goes with each line: the next person to sign in on this Mac, or another account of theirs, doesn't see it.
+struct Log {
+    private let of: String
+    init(_ who: Owner?) { of = who?.accountId ?? "" }
+
     struct Line: Identifiable, Hashable {
         var id: String; var at: Date; var asker: String; var askerId: String; var kind: String; var what: String; var folder: String?; var how: String; var note: String?; var exit: Int?
         var output: URL { ThisMac.logs.appendingPathComponent("\(id).txt") }
@@ -1006,12 +1033,10 @@ enum Log {
     private static let file = ThisMac.folder.appendingPathComponent("log.jsonl")
     private static let q = DispatchQueue(label: "beetle.log")
     static let changed = Notification.Name("beetle.log.changed")
-    /// Whose silicons it was: the next person to sign in on this Mac doesn't see it.
-    private static var of: String { Prefs.shared.d.string(forKey: "log_of") ?? "" }
 
-    static func add(_ id: String, _ who: Asker?, _ kind: String, _ what: String, folder: String?, _ how: String, note: String? = nil, exit: Int? = nil) {
-        let j = JSON.of(["id": id, "at": Date().timeIntervalSince1970, "asker": who?.name ?? "You", "asker_id": who?.id ?? "", "kind": kind, "what": String(what.prefix(20000)), "folder": folder, "how": how, "note": note, "exit": exit, "of": of])
-        q.async {
+    func add(_ id: String, _ who: Asker?, _ kind: String, _ what: String, folder: String?, _ how: String, note: String? = nil, exit: Int? = nil) {
+        let j = JSON.of(["id": id, "at": Date().timeIntervalSince1970, "asker": who?.name ?? "You", "asker_id": who?.id ?? "", "kind": kind, "what": String(what.prefix(20000)), "folder": folder, "how": how, "note": note, "exit": exit, "of": of]), file = Self.file, changed = Self.changed
+        Self.q.async {
             if !FileManager.default.fileExists(atPath: file.path) { FileManager.default.createFile(atPath: file.path, contents: nil, attributes: [.posixPermissions: 0o600]) }
             if let h = try? FileHandle(forWritingTo: file) { _ = try? h.seekToEnd(); try? h.write(contentsOf: j.data + Data("\n".utf8)); try? h.close() }
             DispatchQueue.main.async { NotificationCenter.default.post(name: changed, object: nil) }
@@ -1019,10 +1044,10 @@ enum Log {
     }
 
     /// Newest first, each thing once, as it stands last.
-    static func read(_ most: Int = 300) async -> [Line] {
-        let mine = of
+    func read(_ most: Int = 300) async -> [Line] {
+        let mine = of, file = Self.file
         return await withCheckedContinuation { c in
-            q.async {
+            Self.q.async {
                 var out: [String: Line] = [:], order: [String] = []
                 for l in ((try? String(contentsOf: file, encoding: .utf8)) ?? "").split(separator: "\n").suffix(4000) {
                     guard let j = JSON.parse(String(l)), j.s("of") == mine else { continue }
@@ -1039,9 +1064,9 @@ enum Log {
     }
 
     /// Only their own: what another person's silicons did here stays theirs.
-    static func clear() {
-        let mine = of
-        q.async {
+    func clear() {
+        let mine = of, file = Self.file, changed = Self.changed
+        Self.q.async {
             var keep: [Substring] = [], gone = Set<String>()
             for l in ((try? String(contentsOf: file, encoding: .utf8)) ?? "").split(separator: "\n") {
                 if let j = JSON.parse(String(l)), j.s("of") != mine { keep.append(l) } else if let id = JSON.parse(String(l))?.so("id") { gone.insert(id) }

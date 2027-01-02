@@ -58,6 +58,7 @@ struct ChatBeside: View {
 
 /// Who the chat is with, and what can be done with it. (A group has a page of its own: GroupBeside.swift.)
 struct ChatAbout: View {
+    private let api = Beetle.api
     var page: ChatPage
     var m: ChatModel
 
@@ -89,7 +90,7 @@ struct ChatAbout: View {
         }
         .task(id: open) {
             guard open else { return }
-            if let h = m.handle, let j = try? await Beetle.api.get("/api/silicons/\(h.enc)"), j.isObject { repo.took(SiliconSpec(j)) }
+            if let h = m.handle, let j = try? await api.get("/api/silicons/\(h.enc)"), j.isObject { repo.took(SiliconSpec(j)) }
             if m.cid != nil { await m.loadInfo() }
         }
     }
@@ -167,7 +168,7 @@ struct ChatAbout: View {
         acting = what
         Task {
             defer { acting = nil }
-            do { repo.took(SiliconSpec(try await Beetle.api.post("/api/silicons/\(h.enc)/action", .of(["action": what])))) } catch { Toast.show(error.saying) }
+            do { repo.took(SiliconSpec(try await api.post("/api/silicons/\(h.enc)/action", .of(["action": what])))) } catch { Toast.show(error.saying) }
         }
     }
 }

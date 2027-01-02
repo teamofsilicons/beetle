@@ -93,6 +93,7 @@ struct CreateAdvanced: View {
 
 /// The store's apps it doesn't have yet, with a search box.
 private struct CreateAddApp: View {
+    private let api = Beetle.api
     var m: CreateModel
     @State private var q = ""
     @State private var items: [JSON]?
@@ -129,7 +130,7 @@ private struct CreateAddApp: View {
         }
         .task {
             do {
-                let r = try await Beetle.api.get("/api/catalog/apps")
+                let r = try await api.get("/api/catalog/apps")
                 if r["store_ok"].boolOrNil == false { problem = "The app store can’t be reached right now." }
                 items = r["items"].array
             } catch { problem = error.saying }

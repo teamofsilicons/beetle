@@ -26,6 +26,7 @@ enum InfoPhoneWords {
 }
 
 struct InfoScreen: View {
+    private let api = Beetle.api
     var key: String
 
     private var repo = Beetle.repo
@@ -130,7 +131,7 @@ struct InfoScreen: View {
                             Task {
                                 defer { picturing = false }
                                 do {
-                                    pictured(try await Beetle.api.put("/api/silicons/\(handle.enc)/avatar", .of(["pfpSeed": avatarSeed])))
+                                    pictured(try await api.put("/api/silicons/\(handle.enc)/avatar", .of(["pfpSeed": avatarSeed])))
                                     choosingAvatar = false
                                 } catch { Feel.warn(); Toast.show(error.saying) }
                             }
@@ -342,8 +343,8 @@ struct InfoScreen: View {
     }
 
     private func load() async {
-        if let handle, let j = try? await Beetle.api.get("/api/silicons/\(handle.enc)"), j.isObject { repo.took(SiliconSpec(j)) }
-        if let cid, let j = try? await Beetle.api.get("/api/chats/\(cid.enc)") { info = ChatInfo(j) }
+        if let handle, let j = try? await api.get("/api/silicons/\(handle.enc)"), j.isObject { repo.took(SiliconSpec(j)) }
+        if let cid, let j = try? await api.get("/api/chats/\(cid.enc)") { info = ChatInfo(j) }
     }
 
     /// The photo picked becomes the silicon's: made small enough first, then sent as it is.
@@ -356,7 +357,7 @@ struct InfoScreen: View {
             return
         }
         do {
-            let j = try await Beetle.api.upload("/api/silicons/\(handle.enc)/photo", mime: fit.mime, name: "picture", data: fit.data, method: "PUT")
+            let j = try await api.upload("/api/silicons/\(handle.enc)/photo", mime: fit.mime, name: "picture", data: fit.data, method: "PUT")
             pictured(j)
             // Kept here, but Silicon Accounts didn't take it yet: Beetle gives it again when this silicon is next opened.
             if j["pfpSynced"].boolOrNil == false { Toast.show("Saved here. Other apps still show the old one.") }
@@ -368,7 +369,7 @@ struct InfoScreen: View {
         picturing = true
         Task {
             defer { picturing = false }
-            do { pictured(try await Beetle.api.delete("/api/silicons/\(handle.enc)/photo")) } catch { Feel.warn(); Toast.show(error.saying) }
+            do { pictured(try await api.delete("/api/silicons/\(handle.enc)/photo")) } catch { Feel.warn(); Toast.show(error.saying) }
         }
     }
 
@@ -391,7 +392,7 @@ struct InfoScreen: View {
         Feel.tick()
         Task {
             do {
-                try await Beetle.api.put("/api/phone/silicons/\(handle.enc)", .of(["allowed": on]))
+                try await api.put("/api/phone/silicons/\(handle.enc)", .of(["allowed": on]))
                 await Beetle.phone.sync()
             } catch {
                 allowedHere = nil

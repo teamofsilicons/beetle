@@ -13,6 +13,7 @@ struct ChatSearchScreen: View {
 }
 
 struct ChatSharedScreen: View {
+    private let api = Beetle.api
     var key: String
     var from = SharedKind.all
     @State private var viewing: SharedThing?
@@ -21,7 +22,7 @@ struct ChatSharedScreen: View {
     var body: some View {
         SharedList(m: ChatModel.of(key), from: from) { t, _ in
             if t.media { viewing = t } else if let a = t.a {
-                if let what = OpenWhat.media(a, base: Beetle.api.base) { OpenSheet.show(what) } else { pass(a) }
+                if let what = OpenWhat.media(a, base: api.base) { OpenSheet.show(what) } else { pass(a) }
             }
         } save: { pass($0) }
             .navigationTitle("Files and links").navigationBarTitleDisplayMode(.inline)

@@ -122,6 +122,11 @@ final class Measure: NSObject {
                 if !Beetle.nav.sidebar { Beetle.nav.sidebar = true }
             case "window":
                 await during("resize the window", long) { t in w.setFrame(NSRect(x: was.minX, y: w.frame.minY, width: 1040 - 100 * cos(t * 2 * .pi / 1.6), height: w.frame.height), display: true) }
+            case "switch":
+                // From one account to the next, twice a second.
+                let all = SessionStore.shared.all.map(\.owner)
+                var n = 0
+                await during("switch accounts", long) { t in if Int(t / 0.5) > n - 1 { n += 1; Accounts.shared.use(all[n % all.count]) } }
             case "rest": await during("nothing at all", long) { _ in }
             default: break
             }

@@ -42,8 +42,11 @@ enum Ask {
 
     /// Brings the sheet up (or, when it is up, points it at this). `text` is what is asked about:
     /// with `send` it goes as a message at once (Siri heard it), else the carbon says what to do with it.
-    static func summon(key: String? = nil, text: String? = nil, voice: Bool = false, send: Bool = false) {
-        var (key, text, voice, send) = (key, text?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfBlank, voice, send)
+    /// `key`: a chat by its key, or with its account (`NamedChat`), which is in use from then on.
+    static func summon(key named: String? = nil, text: String? = nil, voice: Bool = false, send: Bool = false) {
+        let chat = named.map { NamedChat($0) }
+        if named?.hasPrefix("@") == true, let who = chat?.owner { Accounts.shared.during(who) {} }
+        var (key, text, voice, send) = (chat?.key, text?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfBlank, voice, send)
         // The same summons arriving twice (a link read in two places) is one.
         if let l = last, Date().timeIntervalSince(l.at) < 0.6 { key = key ?? l.key; text = text ?? l.text; voice = voice || l.voice; send = send || l.send }
         last = (Date(), key, text, voice, send)
@@ -150,7 +153,7 @@ final class AskModel {
         guard let item, !text.isBlank, !sending else { return }
         sending = true
         Feel.send()
-        Working.expect(key: item.key, title: item.name, who: item.who)
+        Working.expect(key: item.key, title: item.name, who: item.who, of: Beetle.repo.owner)
         await Outbox.send(key: item.key, text: text)
         sending = false
         selection = nil

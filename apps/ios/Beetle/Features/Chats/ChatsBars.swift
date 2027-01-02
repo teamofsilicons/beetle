@@ -3,46 +3,21 @@ import SwiftUI
 // What stands over and under the chats: who you are with everything about that, the ways to Settings and to something new,
 // and what is left of the AI accounts.
 
-/// Your photo at the top: the accounts on this device, Settings and the way out.
+/// Your photo at the top: the accounts on this device, Settings and the way out (AccountSheet.swift). A dot on it says that something
+/// waits in another account.
 struct AccountButton: View {
     private var repo: Repo { Beetle.repo }
-    @State private var leaving = false
-    @State private var confirm = false
+    private var accounts = Accounts.shared
 
     var body: some View {
         if let a = repo.me?.account {
-            let all = Accounts.here, now = Accounts.now
-            Menu {
-                Section {
-                    ForEach(all) { a in
-                        // (A switch in a menu is a line with a tick.)
-                        Toggle(isOn: Binding(get: { a.id == now }, set: { _ in Feel.tick(); Accounts.choose(a) })) {
-                            Text(verbatim: a.who.label)
-                            if let detail = a.detail { Text(verbatim: detail) }
-                        }
-                    }
-                }
-                Section { Button { Beetle.nav.go(.settings) } label: { Label("Settings", systemImage: "gearshape") } }
-                Section { Button(role: .destructive) { confirm = true } label: { Label("Sign out", systemImage: "rectangle.portrait.and.arrow.right") }.disabled(leaving) }
-            } label: { Avatar(a.who, size: 32).frame(width: 36, height: 36).contentShape(Rectangle()) }
-            .accessibilityLabel("\(a.who.label). Accounts, settings, sign out")
-            .asksSignOut($confirm, leaving: $leaving)
-        }
-    }
-}
-
-extension View {
-    /// Asked before signing out, wherever that was pressed.
-    func asksSignOut(_ on: Binding<Bool>, leaving: Binding<Bool>) -> some View {
-        confirmationDialog("Sign out of Beetle on this \(Device.kind)?", isPresented: on, titleVisibility: .visible) {
-            Button("Sign out", role: .destructive) {
-                leaving.wrappedValue = true
-                // Forgets the phone's registration, the sign-in and everything kept of it (Repo.forget tells every part).
-                Task { await Beetle.repo.signOut(); leaving.wrappedValue = false }
+            let more = accounts.elsewhere
+            Button { Feel.tap(); AccountUp.shared.menu = true } label: {
+                Avatar(a.who, size: 32).frame(width: 36, height: 36)
+                    .overlay(alignment: .topTrailing) { if more > 0 { Circle().fill(Ui.accentFill).frame(width: 10, height: 10).padding(2).background(Ui.background, in: Circle()).offset(x: 2, y: -2) } }
+                    .contentShape(Rectangle())
             }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Signing out deletes unsynced drafts and unsent messages from this \(Device.noun). Synced drafts stay in your account.")
+            .accessibilityLabel((["\(a.who.label)\(accounts.says(accounts.now).map { ", \($0)" } ?? ""). Accounts, settings, sign out"] + (more > 0 ? ["\(more) unread in other accounts"] : [])).joined(separator: ". "))
         }
     }
 }
@@ -52,7 +27,7 @@ struct UsageFoot: View {
     private var repo: Repo { Beetle.repo }
 
     var body: some View {
-        if repo.me?.member == true, !Beetle.nav.finding {
+        if repo.me?.can.home == true, !Beetle.nav.finding {
             UsageStrip(accounts: (repo.home?.accounts ?? []).filter(\.connected), words: HomeWords.short(repo.home)) { Feel.tap(); Beetle.nav.home() }
         }
     }

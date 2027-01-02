@@ -19,7 +19,7 @@ enum Bridge {
         guard !watching else { return }
         watching = true
         watch()
-        if Beetle.repo.signedIn { save() }
+        AppHooks.signed { save(of: $0) }
         #if DEBUG
         EverywhereGallery.openIfAsked()
         #endif
@@ -27,6 +27,7 @@ enum Bridge {
 
     private static func watch() {
         withObservationTracking {
+            _ = Accounts.shared.now
             _ = Beetle.repo.items
             _ = Beetle.repo.home
             _ = Beetle.repo.me
@@ -43,9 +44,14 @@ enum Bridge {
         }
     }
 
-    static func save() {
+    static func save(of whose: Owner? = nil) {
+        guard let who = whose ?? Accounts.shared.now, Beetle.store.has(who) else { return }
+        Acting.on(who) { write(shows: who == Accounts.shared.now) }
+    }
+
+    /// What of this account's (`Acting`) is seen outside the app. `shows`: it is the one in use, whose chats the icon's menu has.
+    private static func write(shows: Bool) {
         let repo = Beetle.repo
-        guard repo.signedIn else { return }
         var changed: [String] = []
         let ask = Ask.defaultSilicon()
         if repo.railLoaded || !repo.items.isEmpty {
@@ -63,8 +69,9 @@ enum Bridge {
         }
 
         if !changed.isEmpty { redraw(changed) }
-        quickActions(repo.items, ask: ask)
-        if repo.railLoaded { Spotlight.save(repo.items) }
+        if repo.railLoaded { Spotlight.save(repo.items, of: repo.owner) }
+        guard shows else { return }
+        quickActions(repo.items, ask: ask, of: repo.owner)
         around(ask: ask)
     }
 
@@ -84,7 +91,7 @@ enum Bridge {
     }
 
     /// Touch and hold Beetle's icon: Ask, and the newest chats.
-    private static func quickActions(_ items: [RailItem], ask: RailItem?) {
+    private static func quickActions(_ items: [RailItem], ask: RailItem?, of who: Owner?) {
         var out: [UIApplicationShortcutItem] = []
         if let ask {
             out.append(UIApplicationShortcutItem(type: "ask", localizedTitle: "Ask \(ask.title)", localizedSubtitle: nil,
@@ -93,7 +100,7 @@ enum Bridge {
         for item in items.filter({ !$0.unfinished && !$0.title.isBlank }).prefix(3) {
             let symbol = item.isGroup ? "person.3" : item.isSilicon ? "sparkle" : "person"
             out.append(UIApplicationShortcutItem(type: "chat", localizedTitle: item.title, localizedSubtitle: item.unread > 0 ? "\(item.unread) unread" : nil,
-                                                 icon: UIApplicationShortcutIcon(systemImageName: symbol), userInfo: ["url": Links.chat(item.key).absoluteString as NSString]))
+                                                 icon: UIApplicationShortcutIcon(systemImageName: symbol), userInfo: ["url": NamedChat(item.key, of: who).url.absoluteString as NSString]))
         }
         if UIApplication.shared.shortcutItems != out { UIApplication.shared.shortcutItems = out }
     }
@@ -112,7 +119,7 @@ enum Bridge {
             BeetleShortcuts.updateAppShortcutParameters()
         }
         Task {
-            await WidgetStore.flush()
+            for s in Beetle.store.all { await Acting.on(s.owner) { _ = await WidgetStore.flush() } }
             var tell = false
             // Widgets take pushes from iOS 26.
             if #available(iOS 26.0, *), let token = await WidgetCenter.shared.currentPushInfo?.token.map({ String(format: "%02x", $0) }).joined(), token != Beetle.prefs.string("widget_push_token") {
@@ -123,41 +130,39 @@ enum Bridge {
             if let was = lastSpots, was != now { tell = true }
             lastSpots = now
             // A widget newly on the home screen (its silicon hears of it), or a new push token for them.
-            if tell { Beetle.phone.checkIn(force: true) }
+            if tell { AppHooks.signed { Beetle.phones.of($0).checkIn(force: true) } }
         }
     }
 
-    /// Signed out: nothing of the carbon's stays outside the app.
-    static func clear() {
+    /// An account signed out: nothing of it stays outside the app. `last`: nor is any other signed in.
+    static func clear(_ who: Owner, last: Bool) {
         soon?.cancel()
         art?.cancel()
-        lastSpots = nil
         lastAsk = nil
         lastSilicons = []
-        WidgetStore.clear()
-        Spotlight.clear()
+        WidgetStore.clear(who, last: last)
+        Spotlight.clear(who)
         UIApplication.shared.shortcutItems = []
+        if last { lastSpots = nil }
         reloadControls()
         BeetleShortcuts.updateAppShortcutParameters()
-        Working.forget()
-        SiliconLive.forget()
+        Working.forget(who)
+        SiliconLive.forget(who, last: last)
         Ask.close()
     }
 
     /// The Beetle widgets for silicons' own on this phone's home and lock screens, as Beetle hears of them.
     static func spots() async -> [WidgetSpot] {
         let out = await WidgetSpot.placed() ?? WidgetStore.spots()
-        WidgetStore.keep(spots: out)
+        for s in Beetle.store.all { Acting.on(s.owner) { WidgetStore.keep(spots: out) } }
         return out
     }
 
     /// The silicons' widgets that show on this phone's home screen now, by key (`<handle>/<id>`).
     static func placed() async -> [String] {
-        let shows = Beetle.phone.shows ?? WidgetStore.made()?.spots ?? [:]
-        let state = Beetle.phone.state
-        let all = state.raw.isNull ? (WidgetStore.made()?.widgets ?? []) : state.widgets
-        let keys = Set(await spots().compactMap { $0.pin ?? shows[$0.id] })
-        return keys.filter { key in all.contains { $0.key == key } }.sorted()
+        let now = await spots(), made = WidgetStore.everyMade()
+        let keys = Set(now.compactMap { spot in spot.pin ?? made.lazy.compactMap { $0.made.spots?[spot.id] }.first })
+        return keys.filter { key in made.contains { $0.made.widgets.contains { $0.key == key } } }.sorted()
     }
 
     /// Beetle's widgets as they are on this phone now.

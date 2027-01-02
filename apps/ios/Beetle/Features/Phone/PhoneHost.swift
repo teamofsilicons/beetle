@@ -386,18 +386,20 @@ private struct PhoneCamera: UIViewControllerRepresentable {
 
     final class Taker: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
         let item: InboxItem
+        /// The account it was asked in, whichever is in use by the time it is taken.
+        private let phone = Beetle.phone
         init(_ item: InboxItem) { self.item = item }
 
         func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
             let image = info[.originalImage] as? UIImage
-            Beetle.phone.camera = nil
-            if let image { Beetle.phone.took(image, for: item) }
+            phone.camera = nil
+            if let image { phone.took(image, for: item) }
         }
 
         func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
-            Beetle.phone.camera = nil
+            phone.camera = nil
             // Not taken: the request waits in its notification again, without a sound.
-            Task { await Beetle.notifier.show(item, state: Beetle.phone.state, quiet: true) }
+            Task { await Beetle.notifier.show(item, state: phone.state, quiet: true, of: phone.owner) }
         }
     }
 }

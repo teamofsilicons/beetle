@@ -5,6 +5,7 @@ import WidgetKit
 /// done on them told to Beetle.
 @MainActor
 final class MacWidgets {
+    private let api = Beetle.api
     private var sending = false
     private var again = false
     private var fetching: Task<Void, Never>?
@@ -12,7 +13,7 @@ final class MacWidgets {
     private var told: [WidgetSpot]?
 
     /// `state` is what Beetle says of this Mac (`/api/phone`): its widgets, and what each spot shows.
-    func took(_ state: JSON) {
+    func took(_ state: JSON, of who: Owner?) {
         listen()
         guard state["widgets"].arrayOrNil != nil else { return }
         let m = WidgetShelf.Made(at: WidgetShelf.now, signedIn: true, widgets: state.list("widgets", SiliconWidget.init), spots: (state["spots"].object ?? [:]).compactMapValues(\.string))
@@ -32,7 +33,7 @@ final class MacWidgets {
         if !m.signedIn { m.signedIn = true; if WidgetShelf.save(m) { WidgetCenter.shared.reloadAllTimelines() } }
     }
 
-    func clear() { fetching?.cancel(); told = nil; WidgetShelf.clear(); WidgetCenter.shared.reloadAllTimelines() }
+    func clear(_ who: Owner, last: Bool) { guard last else { return }; fetching?.cancel(); told = nil; WidgetShelf.clear(); WidgetCenter.shared.reloadAllTimelines() }
 
     private func fetch(_ m: WidgetShelf.Made) {
         var want = Set(m.widgets.compactMap { $0.silicon?.photo })
@@ -43,7 +44,7 @@ final class MacWidgets {
         fetching = Task {
             var got = false
             for u in missing {
-                if let d = await Pictures.shared.bytes(u.hasPrefix("http") ? u : Beetle.api.base + u) { WidgetShelf.keep(d, picture: u); got = true }
+                if let d = await Pictures.shared.bytes(u.hasPrefix("http") ? u : api.base + u) { WidgetShelf.keep(d, picture: u); got = true }
                 if Task.isCancelled { return }
             }
             if got { WidgetCenter.shared.reloadAllTimelines() }
@@ -63,7 +64,7 @@ final class MacWidgets {
             }
             out.sort { $0.id < $1.id }
             guard out != told else { return }
-            guard let j = try? await Beetle.api.put("/api/phone/devices/\(Beetle.mac.device.enc)/spots", .of(["spots": JSON.array(out.map(\.json))])) else { return }
+            guard let j = try? await api.put("/api/phone/devices/\(Beetle.mac.device.enc)/spots", .of(["spots": JSON.array(out.map(\.json))])) else { return }
             told = out
             var m = WidgetShelf.made()
             m.at = WidgetShelf.now
@@ -81,7 +82,7 @@ final class MacWidgets {
         sending = true
         Task {
             do {
-                try await Beetle.api.post("/api/phone/events", .of(["device": Beetle.mac.device, "events": JSON.array(all)]))
+                try await api.post("/api/phone/events", .of(["device": Beetle.mac.device, "events": JSON.array(all)]))
                 WidgetShelf.done(all)
             } catch let e as ApiError where !e.offline && e.status < 500 { WidgetShelf.done(all) } catch {}
             sending = false

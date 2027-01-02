@@ -4,7 +4,8 @@ import CryptoKit
 
 /// Signing in goes through Beetle, which signs the device in with Silicon Accounts as it does a
 /// browser (so the sign-in carries Silicon DM and Ring), then hands a one-time code back to this app
-/// at com.teamofsilicons.beetle://signed-in. Only this app holds the secret the code is redeemed with.
+/// at com.teamofsilicons.beetle://signed-in. Only this app holds the secret the code is redeemed with. An account can be added to
+/// those signed in here (`add`), and one of them be wanted: Silicon Accounts can't pick it, so who comes back is compared.
 @MainActor
 @Observable
 final class SignInFlow: NSObject, ASWebAuthenticationPresentationContextProviding {
@@ -16,15 +17,23 @@ final class SignInFlow: NSObject, ASWebAuthenticationPresentationContextProvidin
     var problem: String?
     @ObservationIgnored private var verifier: String?
     @ObservationIgnored private var session: ASWebAuthenticationSession?
+    /// What the sign-in under way is for.
+    @ObservationIgnored private var adding = false
+    @ObservationIgnored private var wanted: String?
+    /// Somebody else came back than was wanted; they are signed in all the same.
+    struct Other: Identifiable, Hashable { var got: String; var wanted: String; var id: String { got } }
 
-    func start() {
+    /// `add`: beside the accounts there are. `want`: the id of the one it is for.
+    func start(add: Bool = false, want: String? = nil) {
+        adding = add
+        wanted = want
         var bytes = [UInt8](repeating: 0, count: 32)
         _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
         let verifier = Data(bytes).base64url
         let challenge = Data(SHA256.hash(data: Data(verifier.utf8))).base64url
         self.verifier = verifier
         problem = nil
-        guard let url = URL(string: "\(Config.baseURL)/auth/app?challenge=\(challenge)&app=\(Config.scheme.enc)") else { return }
+        guard let url = URL(string: "\(Config.baseURL)/auth/app?challenge=\(challenge)&app=\(Config.scheme.enc)" + (add ? "&add=1" : "") + (want.map { "&want=\($0.enc)" } ?? "")) else { return }
         let done: (URL?, Error?) -> Void = { [weak self] back, error in
             Task { @MainActor in
                 guard let self else { return }
@@ -49,9 +58,11 @@ final class SignInFlow: NSObject, ASWebAuthenticationPresentationContextProvidin
         if !s.start() { busy = false; problem = "The sign-in page couldn’t be opened." }
     }
 
-    /// Signs in again, and is done when that is over: well, turned back from, or with a `problem`.
-    func again() async {
-        if !busy { start() }
+    /// Signs in again, and is done when that is over: well, turned back from, or with a `problem`. With several accounts here it
+    /// says which one it is for.
+    func again(_ who: Owner? = nil) async {
+        let several = Accounts.shared.several
+        if !busy { start(add: several, want: several ? (who ?? Accounts.shared.now)?.accountId : nil) }
         if busy { await withCheckedContinuation { waiting.append($0) } }
     }
 
@@ -69,7 +80,9 @@ final class SignInFlow: NSObject, ASWebAuthenticationPresentationContextProvidin
         busy = true
         Task {
             do {
-                problem = try await Beetle.repo.redeem(code: code, verifier: verifier) ? nil : "Beetle didn’t sign you in. Try again."
+                let who = try await Accounts.shared.redeem(code: code, verifier: verifier, add: adding)
+                problem = who == nil ? "Beetle didn’t sign you in. Try again." : nil
+                if let who, let wanted, who.accountId != wanted { Accounts.shared.asking = .other(Other(got: who.accountId, wanted: wanted)) }
             } catch {
                 problem = error.saying
             }

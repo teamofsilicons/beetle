@@ -8,6 +8,7 @@ import Observation
 @MainActor
 @Observable
 final class ConnectSteps {
+    @ObservationIgnored private let api = Beetle.api
     let provider: Provider
     /// The account it is for: one that is signed in again, else the one Beetle makes.
     private(set) var account: String?
@@ -116,7 +117,7 @@ final class ConnectSteps {
     private func start() async {
         over = false
         do {
-            let s = try await Beetle.api.post("/api/home/connect", .of(["plugin": provider.plugin, "account": account, "method": way?.method, "slot": way?.slot]))["step"]
+            let s = try await api.post("/api/home/connect", .of(["plugin": provider.plugin, "account": account, "method": way?.method, "slot": way?.slot]))["step"]
             if Task.isCancelled { _ = try? await Self.post("cancel", s); return }
             if let a = s.so("account")?.nilIfBlank { account = a }
             if took(s) { return }

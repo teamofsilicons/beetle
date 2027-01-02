@@ -54,7 +54,7 @@ extension Calls {
         }
         nc.addObserver(forName: SessionStore.changed, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated {
-                if SessionStore.shared.current == nil { Beetle.calls.signedOut() } else { Beetle.calls.takesRings() }
+                if SessionStore.shared.signIns.now != nil { Beetle.calls.takesRings() }
             }
         }
     }
@@ -98,7 +98,7 @@ extension Calls {
         let want = ringsHere ? kit.token : nil
         guard Beetle.prefs.voipToken != want else { return }
         Beetle.prefs.voipToken = want
-        if Beetle.repo.signedIn { Beetle.phone.checkIn(force: true) }
+        AppHooks.signed { Beetle.phones.of($0).checkIn(force: true) }
     }
 
     func cameOnScreen() {
@@ -167,7 +167,7 @@ extension Calls {
                 try? await Task.sleep(for: .seconds(3))
                 guard let self, !Task.isCancelled, self.ringing.contains(where: { $0.ringid == r.ringid }) else { return }
                 do {
-                    let c = RingCall(try await self.api.get("/api/calls/\(r.ringid.enc)")["call"])
+                    let c = RingCall(try await Api.of(r.owner ?? Accounts.shared.now).get("/api/calls/\(r.ringid.enc)")["call"])
                     if Task.isCancelled || c.ringid.isBlank { continue }
                     if c.state != "ringing" && c.state != "active" {
                         self.gone(r.ringid, reason: c.endReason ?? "cancelled")
@@ -236,13 +236,18 @@ extension Calls {
     @discardableResult
     func continued(_ activity: NSUserActivity) -> Bool {
         guard let intent = activity.interaction?.intent as? INStartCallIntent,
-              let handle = intent.contacts?.first?.personHandle?.value, !handle.isBlank else { return false }
+              let said = intent.contacts?.first?.personHandle?.value, !said.isBlank else { return false }
         let video = intent.callCapability == .videoCall
         // The camera button on the system's own call screen.
         if video, busy { expanded = true; setCamera(true); return true }
-        let items = Beetle.repo.items
-        let item = items.first { $0.key == handle }
-            ?? items.first { !$0.isGroup && ($0.accountId == handle || ($0.handle.map { "si:\($0)" } == handle)) }
+        // The account it was in, which the system keeps with it; one from before there could be several doesn't say.
+        let named = NamedChat(said), handle = named.key
+        func find(_ items: [RailItem]) -> RailItem? {
+            items.first { $0.key == handle } ?? items.first { !$0.isGroup && ($0.accountId == handle || ($0.handle.map { "si:\($0)" } == handle)) }
+        }
+        let who = named.owner.flatMap { Beetle.store.has($0) ? $0 : nil } ?? Accounts.shared.now
+        let item = find(Beetle.repos.of(who).items)
+        Accounts.shared.during(who) {}
         if let item, !item.unfinished {
             place(key: item.key, title: item.name, who: item.who, group: item.isGroup, video: video)
         } else if handle.hasPrefix("si:") {
@@ -260,20 +265,24 @@ extension Calls {
     /// The notification was opened, or Beetle came to the front: what is asked of this device now.
     func askOffers() async {
         Beetle.notifier.offerGone()
-        guard Beetle.repo.signedIn, let j = try? await api.get("/api/calls") else { return }
-        j.list("offers", CallOffer.init).forEach { offerCame($0, here: true) }
+        for s in Beetle.store.all {
+            guard let j = try? await Api.of(s.owner).get("/api/calls") else { continue }
+            j.list("offers", CallOffer.init).forEach { offerCame($0.of(s.owner), here: true) }
+        }
     }
 
     /// "Take" on the notification. The offer may be over by then: the call can still come here while it goes on.
-    func take(ringid: String) async {
+    func take(ringid: String, of who: Owner?) async {
         Beetle.notifier.offerGone(ringid)
         if busy, now?.ringid == ringid { expanded = true; return }
         if let o = offered, o.ringid == ringid { takeOffer(); return }
-        let j = try? await api.get("/api/calls")
-        if let o = j?.list("offers", CallOffer.init).first(where: { $0.ringid == ringid }) { take(o); return }
-        if let c = j?.list("calls", OnCall.init).first(where: { $0.ringid == ringid && $0.state == "active" }) {
+        let who = who ?? Accounts.shared.now
+        let j = try? await Api.of(who).get("/api/calls")
+        if let o = j?.list("offers", CallOffer.init).first(where: { $0.ringid == ringid }) { take(o.of(who)); return }
+        if var c = j?.list("calls", OnCall.init).first(where: { $0.ringid == ringid && $0.state == "active" }) {
             guard card == nil, incoming == nil, !busy else { return }
-            proceed(.move(CallElsewhere(c)))
+            c.owner = who
+            Accounts.shared.during(who) { proceed(.move(CallElsewhere(c))) }
         } else {
             Toast.show(j == nil ? "Beetle can’t be reached now." : "That call is over.")
         }

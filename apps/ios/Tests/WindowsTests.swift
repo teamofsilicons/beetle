@@ -11,7 +11,7 @@ final class WindowsTests: XCTestCase {
 
     override func setUp() async throws {
         UserDefaults.standard.set("http://127.0.0.1:9", forKey: "beetle_url")
-        repo.adopt(SignIn(base: "http://127.0.0.1:9", sid: "none", accountId: "c:windows"))
+        Accounts.shared.alone(SignIn(base: "http://127.0.0.1:9", sid: "none", accountId: "c:windows"))
         Beetle.foreground = true
     }
 

@@ -12,7 +12,7 @@ final class DrawnWideTests: XCTestCase {
         guard let folder = env["BEETLE_DRAW"], let at = env["BEETLE_LIVE"], at.hasPrefix("http://127.0.0.1:") else { throw XCTSkip("Nowhere to draw") }
         UserDefaults.standard.set(at, forKey: "beetle_url")
         defer { UserDefaults.standard.removeObject(forKey: "beetle_url") }
-        Beetle.repo.adopt(SignIn(base: at, sid: "dev", accountId: "c:dev"))
+        Accounts.shared.alone(SignIn(base: at, sid: "dev", accountId: "c:dev"))
         Calls.noMic = true
         // The app's own window, made that big: a second one of ours would be an iPad's extra window.
         let scene = try XCTUnwrap(Windows.shared.scene), app = try XCTUnwrap(scene.windows.first { $0.windowLevel == .normal && !$0.isHidden })

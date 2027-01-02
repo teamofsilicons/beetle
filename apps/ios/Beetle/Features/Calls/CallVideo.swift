@@ -84,12 +84,12 @@ struct CallPictures: View {
 
     private func tile(_ f: CallFace?, _ feed: CameraFeed?, big: Bool = false, face: CGFloat = 72) -> some View {
         ZStack {
-            (feed == nil ? CallLook.wash(Beetle.repo.faced(f?.who ?? Who()), group: false) : Ui.ink)
+            (feed == nil ? CallLook.wash(Beetle.calls.repo.faced(f?.who ?? Who()), group: false) : Ui.ink)
             // Behind other apps nothing is drawn here, nor asked for.
             if let track = feed?.track, !behind {
                 CallPicture(track: track, whole: feed?.screen == true).id(ObjectIdentifier(track))
             } else if let f {
-                Avatar(Beetle.repo.faced(f.who), size: big ? 120 : face).opacity(f.on ? 1 : 0.45)
+                Avatar(Beetle.calls.repo.faced(f.who), size: big ? 120 : face).opacity(f.on ? 1 : 0.45)
             }
         }
         .accessibilityElement(children: .ignore)
@@ -207,7 +207,7 @@ struct CallTile: View {
         let track = feed?.track
         ZStack {
             Ui.ink
-            if let track { CallPicture(track: track, always: true, whole: feed?.screen == true).id(ObjectIdentifier(track)) } else if let face { Avatar(Beetle.repo.faced(face.who), size: 56) }
+            if let track { CallPicture(track: track, always: true, whole: feed?.screen == true).id(ObjectIdentifier(track)) } else if let face { Avatar(Beetle.calls.repo.faced(face.who), size: 56) }
         }
         .background { CallPiPPlace() }
         .frame(width: Self.size.width, height: Self.size.height)

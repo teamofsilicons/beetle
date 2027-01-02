@@ -6,29 +6,35 @@ import Observation
 @MainActor
 @Observable
 final class Rules {
+    @ObservationIgnored private let api = Beetle.api
+    @ObservationIgnored private let owner = SessionStore.shared.owner
+    @ObservationIgnored private let prefs = Prefs(of: SessionStore.shared.owner)
+    /// (Of the Mac these are kept for: ThisMac.swift.)
+    @ObservationIgnored var nudged: () -> Void = {}
+    @ObservationIgnored var named: (String) -> Who? = { _ in nil }
+    private var signedIn: Bool { SessionStore.shared.of(owner) != nil }
     private(set) var all: [Rule] = []
 
     @ObservationIgnored private var ticking: Task<Void, Never>?
     @ObservationIgnored private var sending = false
     @ObservationIgnored private var facts: () -> DeviceFacts = { DeviceFacts() }
-    private var d: Shelf { Beetle.prefs.d }
 
     /// What each held when it was last looked at, by the rule and its very condition.
     private var held: [String: Bool] {
-        get { (d["rules_held"]?.object ?? [:]).compactMapValues(\.boolOrNil) }
-        set { d["rules_held"] = newValue.isEmpty ? nil : .object(newValue.mapValues { .bool($0) }) }
+        get { (prefs["rules_held"]?.object ?? [:]).compactMapValues(\.boolOrNil) }
+        set { prefs["rules_held"] = newValue.isEmpty ? nil : .object(newValue.mapValues { .bool($0) }) }
     }
     /// What Beetle has not heard yet.
     private var pending: [JSON] {
-        get { d["rules_events"]?.array ?? [] }
-        set { d["rules_events"] = newValue.isEmpty ? nil : .array(Array(newValue.suffix(200))) }
+        get { prefs["rules_events"]?.array ?? [] }
+        set { prefs["rules_events"] = newValue.isEmpty ? nil : .array(Array(newValue.suffix(200))) }
     }
 
     func start(_ facts: @escaping () -> DeviceFacts) {
         self.facts = facts
         guard ticking == nil else { return }
         // As Beetle last had them, until it says again: a time comes with no network too.
-        if all.isEmpty { all = (d["rules_list"]?.array ?? []).map(Rule.init) }
+        if all.isEmpty { all = (prefs["rules_list"]?.array ?? []).map(Rule.init) }
         ticking = Task { [weak self] in
             while !Task.isCancelled {
                 self?.weigh()
@@ -40,21 +46,21 @@ final class Rules {
     }
 
     func stop() { ticking?.cancel(); ticking = nil; all = [] }
-    func forget() { stop(); held = [:]; pending = []; d["rules_list"] = nil }
+    func forget() { stop(); held = [:]; pending = []; prefs["rules_list"] = nil }
 
     /// Beetle's list, only of those this Mac can keep.
     func took(_ list: [JSON]) {
         let kept = list.filter { j in Conditions.leaves(Rule(j).when).allSatisfy { Conditions.kinds.contains($0.kind) } }
         let new = kept.map(Rule.init)
         if new != all { all = new }
-        d["rules_list"] = kept.isEmpty ? nil : .array(kept)
+        prefs["rules_list"] = kept.isEmpty ? nil : .array(kept)
         if kept.isEmpty { held = [:] }
         weigh()
         Task { await flush() }
     }
 
     func weigh() {
-        guard Beetle.repo.signedIn, !all.isEmpty else { return }
+        guard signedIn, !all.isEmpty else { return }
         let f = facts(), got = Conditions.news(all, f, held: held)
         if got.held != held { held = got.held }
         for r in got.fired { fire(r, f.now) }
@@ -65,9 +71,9 @@ final class Rules {
         let at = Conditions.moment(r, now)
         let stamp = at.map { Int($0.timeIntervalSince1970 / 60) } ?? Int(now.timeIntervalSince1970 * 1000)
         let title = r.notifyTitle?.nilIfBlank, text = r.notifyText?.nilIfBlank
-        if Beetle.prefs.notify, title != nil || text != nil {
-            let who = r.who ?? Beetle.mac.silicons.first { $0.handle == r.handle }.map { ThisMac.who($0.asker) }
-            Beetle.notifier.say("rule:\(r.id)", title ?? who?.label ?? "Beetle", title == nil ? text ?? "" : text ?? who?.label ?? "", who: who, info: r.handle.map { ["key": "s:\($0)"] } ?? [:])
+        if prefs.notify, title != nil || text != nil {
+            let who = r.who ?? r.handle.flatMap(named)
+            Beetle.notifier.say("rule:\(r.id)", title ?? who?.label ?? "Beetle", title == nil ? text ?? "" : text ?? who?.label ?? "", who: who, info: r.handle.map { ["key": "s:\($0)"] } ?? [:], of: owner)
         }
         let iso = When.iso(at ?? now)
         // Marked here at once: Beetle's list may still say otherwise for a moment.
@@ -81,11 +87,11 @@ final class Rules {
     /// Tells Beetle what fired; what fails for now waits for the next time.
     func flush() async {
         let list = pending
-        guard !list.isEmpty, !sending, Beetle.repo.signedIn else { return }
+        guard !list.isEmpty, !sending, signedIn else { return }
         sending = true
         defer { sending = false }
         let ids = Set(list.map { $0.s("id") })
-        do { try await Beetle.api.post("/api/phone/events", .of(["device": Beetle.prefs.deviceId, "events": JSON.array(list)])) } catch {
+        do { try await api.post("/api/phone/events", .of(["device": prefs.deviceId, "events": JSON.array(list)])) } catch {
             guard let e = error as? ApiError, (400...499).contains(e.status), e.status != 401, e.status != 429 else { return }
         }
         pending = pending.filter { !ids.contains($0.s("id")) }
@@ -95,11 +101,11 @@ final class Rules {
 
     func pause(_ r: Rule, _ on: Bool) {
         if let i = all.firstIndex(where: { $0.id == r.id }) { all[i].paused = on }
-        Task { do { _ = try await Beetle.api.patch("/api/phone/rules/\(r.id.enc)", .of(["paused": on])) } catch { Toast.show(error.saying) }; Beetle.mac.nudged() }
+        Task { do { _ = try await api.patch("/api/phone/rules/\(r.id.enc)", .of(["paused": on])) } catch { Toast.show(error.saying) }; nudged() }
     }
 
     func remove(_ r: Rule) {
         all.removeAll { $0.id == r.id }
-        Task { do { _ = try await Beetle.api.delete("/api/phone/rules/\(r.id.enc)") } catch { Toast.show(error.saying) }; Beetle.mac.nudged() }
+        Task { do { _ = try await api.delete("/api/phone/rules/\(r.id.enc)") } catch { Toast.show(error.saying) }; nudged() }
     }
 }

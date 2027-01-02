@@ -56,6 +56,7 @@ struct CallElsewhere: Equatable, Sendable {
     var device: String?
     /// On this device itself, from before Beetle was started again.
     var here = false
+    var owner: Owner?
 }
 
 /// What a call waits to do until the carbon has agreed to the recording notice and the microphone.
@@ -70,6 +71,15 @@ enum CallAsk: Equatable, Sendable {
     /// A call already on, answered from the system's call screen before this device had agreed: it
     /// goes on with the microphone off until then.
     case answered
+
+    /// The account it is in, where that isn't simply the one in use.
+    var owner: Owner? {
+        switch self {
+        case .answer(let r, _): return r.owner
+        case .move(let e): return e.owner
+        default: return nil
+        }
+    }
 }
 
 /// What stands in front of a call: the call notice, or the microphone being refused.
@@ -95,7 +105,9 @@ enum CallEndCause: Sendable { case remoteEnded, answeredElsewhere, declinedElsew
 @Observable
 final class Calls {
     /// The call on this device.
-    private(set) var now: CallUi? { didSet { if now?.phase != oldValue?.phase { looks() } } }
+    private(set) var now: CallUi? { didSet { if now == nil { whose = nil }; if now?.phase != oldValue?.phase { looks() } } }
+    /// The account it is in, for as long as it is on: another one may be used meanwhile.
+    private(set) var whose: Owner?
     /// Calls ringing this carbon now, newest last.
     var ringing: [Ringing] = []
     /// The call ringing on Beetle's own screen (while the app is in front; the system rings otherwise).
@@ -154,7 +166,8 @@ final class Calls {
     /// This run of the app, told apart from the carbon's other Beetles (server/oncall.js).
     static let client = UUID().uuidString.lowercased()
     /// The carbon signed in said yes to the call notice as it reads today, on this device.
-    static var agreed: Bool { Beetle.prefs.agreedToCalls(Beetle.store.owner) }
+    static var agreed: Bool { agreed(Beetle.calls.whose) }
+    static func agreed(_ who: Owner?) -> Bool { Beetle.prefs.agreedToCalls(who ?? Beetle.store.owner) }
     /// Placing a call, answering one and asking for its audio. Made for each request: what they agreed to is read then.
     static var ways: CallWays { CallWays(client: client, name: Device.name, agreed: agreed) }
 
@@ -163,7 +176,9 @@ final class Calls {
     @ObservationIgnored var kit: CallSystem { .shared }
     /// What the app itself keeps of calls.
     @ObservationIgnored let own = CallsOwn()
-    @ObservationIgnored var api: Api { Beetle.api }
+    @ObservationIgnored var api: Api { Api.of(whose ?? Beetle.store.owner) }
+    /// The chats and people of the account the call is in.
+    var repo: Repo { whose.map(Beetle.repos.of) ?? Beetle.repo }
     @ObservationIgnored private var started = false
     /// Each call placed or answered here is a generation; what an older one still does is dropped.
     @ObservationIgnored var gen = 0
@@ -184,7 +199,8 @@ final class Calls {
     @ObservationIgnored private var expiries: [String: Task<Void, Never>] = [:]
     @ObservationIgnored var pretending = false
     /// The calls the carbon is on, wherever, as Beetle last said.
-    @ObservationIgnored private var on: [OnCall] = []
+    @ObservationIgnored private var on: [OnCall] { onOf.values.flatMap { $0 } }
+    @ObservationIgnored private var onOf: [Owner?: [OnCall]] = [:]
     /// Not wanted here, or hung up here: not offered again.
     @ObservationIgnored var leftThere: Set<String> = []
     /// The call (by its generation) that went to another device: it goes on there, so it is never left from here.
@@ -224,7 +240,7 @@ final class Calls {
         listenToSharing()
         prepare()
         Task { [weak self] in
-            for await ev in Beetle.repo.events() { self?.onFeed(ev) }
+            for await ev in Accounts.shared.events() { self?.onFeed(ev) }
         }
         takesRings()
         #if DEBUG
@@ -240,46 +256,52 @@ final class Calls {
         showWaiting()
     }
 
-    /// Nobody is signed in any more: nothing rings and nothing is on.
-    func signedOut() {
-        if busy { hangUp() }
-        for r in ringing { gone(r.ringid, reason: "cancelled") }
-        card = nil
-        on = []
+    /// An account is signed in no more: nothing of it rings and nothing is on.
+    func signedOut(_ who: Owner) {
+        if busy, (whose ?? who) == who { hangUp() }
+        for r in ringing where (r.owner ?? who) == who { gone(r.ringid, reason: "cancelled") }
+        if let c = card, (c.ask.owner ?? who) == who { card = nil }
+        onOf[who] = nil
+        if offered?.owner == who { offered = nil }
+        offer()
+        switched()
+    }
+
+    /// Another account shows: what is known of its chats comes with its feed.
+    func switched() {
         open = []
-        elsewhere = nil
-        offered = nil
         videoChats = []
-        leftThere = []
     }
 
     // ---------- calls coming in ----------
 
     private func onFeed(_ ev: JSON) {
+        // Calls ring in every account here.
+        let other = ev.so("for").flatMap { SessionStore.shared.named($0) }, who = other ?? Accounts.shared.now
         switch ev.type {
         case "calls":
-            let list = ev.list("ringing", Ringing.init)
+            let list = ev.list("ringing", Ringing.init).map { $0.of(who) }
             let ids = Set(list.map(\.ringid))
-            for r in ringing where !ids.contains(r.ringid) && !Calls.isPretend(r.ringid) { gone(r.ringid, reason: nil) }
+            for r in ringing where r.owner == who && !ids.contains(r.ringid) && !Calls.isPretend(r.ringid) { gone(r.ringid, reason: nil) }
             list.forEach(ringIn)
-            heardOn(ev["on"])
-            heardOpen(ev["open"])
+            heardOn(ev["on"], who)
+            if other == nil || other == Accounts.shared.now { heardOpen(ev["open"]) }
             // What was asked of this device while the feed was away, or is no longer.
             if ev["offers"].arrayOrNil != nil {
-                let offers = ev.list("offers", CallOffer.init)
-                if let o = offered, !offers.contains(where: { $0.ringid == o.ringid }) { offerGone(o.ringid, reason: nil, here: true) }
+                let offers = ev.list("offers", CallOffer.init).map { $0.of(who) }
+                if let o = offered, o.owner == who, !offers.contains(where: { $0.ringid == o.ringid }) { offerGone(o.ringid, reason: nil, here: true) }
                 offers.forEach { offerCame($0, here: true) }
             }
             feedCame()
-        case "call.on": heardOn(ev["on"])
+        case "call.on": heardOn(ev["on"], who)
         case "call.open": heardOpen(ev["open"])
         case "call.ring":
-            if ev["call"].isObject { ringIn(Ringing(ev["call"])) }
+            if ev["call"].isObject { ringIn(Ringing(ev["call"]).of(who)) }
         case "call.gone":
             if let id = ev.so("ringid") { gone(id, reason: ev.so("reason")) }
         case "call.moved":
             if let id = ev.so("ringid"), ev.so("client") != Calls.client, id == now?.ringid, busy { movedAway(ev["to"].isObject ? CallDevice(ev["to"]).label : ev.so("device")) }
-        case "call.offer": offerCame(CallOffer(ev["offer"]), here: ev.b("here"))
+        case "call.offer": offerCame(CallOffer(ev["offer"]).of(who), here: ev.b("here"))
         case "call.offer.gone":
             if let id = ev.so("ringid") { offerGone(id, reason: ev.so("reason"), here: ev.b("here")) }
         default: break
@@ -305,9 +327,9 @@ final class Calls {
 
     // ---------- a call on another device ----------
 
-    private func heardOn(_ list: JSON) {
+    private func heardOn(_ list: JSON, _ who: Owner?) {
         guard let list = list.arrayOrNil else { return }
-        on = list.map(OnCall.init)
+        onOf[who] = list.map { var c = OnCall($0); c.owner = who; return c }
         // One put aside is offered again only as another call.
         leftThere.formIntersection(on.map(\.ringid))
         offer()
@@ -346,7 +368,7 @@ final class Calls {
     /// "Move here": the call goes on with this device's microphone and speaker, and leaves the other device.
     func moveHere() {
         guard let e = elsewhere, !busy, card == nil else { return }
-        proceed(.move(e))
+        Accounts.shared.during(e.owner) { proceed(.move(e)) }
     }
 
     func leaveThere() {
@@ -356,6 +378,7 @@ final class Calls {
     }
 
     private func beginMove(_ e: CallElsewhere) {
+        whose = e.owner ?? Beetle.store.owner
         invitation = nil
         held = false
         var ui = CallUi(uuid: UUID(), key: e.key, title: e.title, who: e.who, group: e.group)
@@ -372,6 +395,7 @@ final class Calls {
 
     /// A group's call that goes on without them: they come onto it as they are, and nobody is rung.
     private func beginJoin(_ c: GroupCall, title: String, who: Who, video: Bool) {
+        whose = Beetle.store.owner
         invitation = nil
         held = false
         var ui = CallUi(uuid: UUID(), key: c.key, title: title, who: who, group: true)
@@ -410,10 +434,10 @@ final class Calls {
         }
     }
 
-    func decline(_ r: Ringing) { decline(ringid: r.ringid, invitation: r.invitation) }
+    func decline(_ r: Ringing) { decline(ringid: r.ringid, invitation: r.invitation, of: r.owner) }
 
-    func decline(ringid: String, invitation: String? = nil) {
-        let inv = invitation ?? ringing.first { $0.ringid == ringid }?.invitation
+    func decline(ringid: String, invitation: String? = nil, of owner: Owner? = nil) {
+        let r = ringing.first { $0.ringid == ringid }, inv = invitation ?? r?.invitation, api = Api.of(r?.owner ?? owner ?? Beetle.store.owner)
         gone(ringid, reason: "declined")
         guard !Calls.isPretend(ringid) else { return }
         background { [api] in _ = try? await api.post("/api/calls/\(ringid.enc)/decline", .of(["invitation": inv])) }
@@ -421,7 +445,7 @@ final class Calls {
 
     /// Answer, on Beetle's own incoming screen: the recording notice first if it was never agreed to, then the microphone.
     /// The camera opens only when it was answered with video.
-    func answer(_ r: Ringing, camera: Bool = false) { proceed(.answer(r, camera: camera)) }
+    func answer(_ r: Ringing, camera: Bool = false) { Accounts.shared.during(r.owner) { proceed(.answer(r, camera: camera)) } }
 
     /// Answers a call ringing here; a call on now ends, as "End & Accept" does on a phone. The system's screen
     /// has one button for it, which says nothing about a camera: that one stays off until it is pressed in Beetle.
@@ -433,10 +457,13 @@ final class Calls {
         ringing.removeAll { $0.ringid == r.ringid }
         if incoming?.ringid == r.ringid { incoming = nil }
         if busy { hangUp() }
+        // The account it rings for shows from now on: its chats are beside the call.
+        Accounts.shared.during(r.owner) {}
+        whose = r.owner ?? Beetle.store.owner
         invitation = inv
         // Answered on the system's screen, where the notice can't be shown. Never agreed to: on, but unheard. Agreed to
         // before silicons could see: on with its sound, and no silicon sees (`from`). Beetle asks before the next call.
-        held = viaSystem && !Calls.agreed && !Beetle.prefs.agreedToOlderNotice(Beetle.store.owner)
+        held = viaSystem && !Calls.agreed && !Beetle.prefs.agreedToOlderNotice(whose)
         var ui = CallUi(uuid: Calls.uuid(for: r.ringid), key: nil, title: r.from.label, who: r.from, group: r.group)
         ui.incoming = true
         ui.video = r.video
@@ -471,7 +498,7 @@ final class Calls {
 
     /// The recording notice, the first time; then the microphone; then the call.
     func proceed(_ ask: CallAsk) {
-        guard Calls.agreed else { card = .notice(ask); return }
+        guard Calls.agreed(ask.owner) else { card = .notice(ask); return }
         #if DEBUG
         if Calls.noMic { go(ask); return }
         #endif
@@ -511,7 +538,7 @@ final class Calls {
     /// "Agree" on the recording notice.
     func agree() {
         guard case .notice(let ask) = card else { return }
-        Beetle.prefs.agreeToCalls(Beetle.store.owner)
+        Beetle.prefs.agreeToCalls(ask.owner ?? (ask == .answered ? whose : nil) ?? Beetle.store.owner)
         card = nil
         Feel.success()
         if ask == .answered {
@@ -538,6 +565,7 @@ final class Calls {
     }
 
     private func startPlacing(key: String, title: String, who: Who, group: Bool, video: Bool) {
+        whose = Beetle.store.owner
         let at = chatPath(key)
         let callKey = UUID().uuidString.lowercased()
         invitation = nil
@@ -547,13 +575,13 @@ final class Calls {
         ui.video = video
         // They are seen from the first ring on, as in a mirror, and can turn it off before anyone answers.
         ui.canVideo = video
-        begin(ui, origin: .outgoing, camera: video) { [weak self, api] in
+        begin(ui, origin: .outgoing, camera: video) { [weak self, api, repo] in
             let there = CallChoice(try await api.get(CallChoice.path(at)))
             if !there.available {
                 #if DEBUG
-                if Beetle.repo.me?.host.dev == true { throw CallPretendSignal() }
+                if repo.me?.host.dev == true { throw CallPretendSignal() }
                 #endif
-                let viaInterface = Beetle.repo.me?.host.viaInterface == true
+                let viaInterface = repo.me?.host.viaInterface == true
                 throw ApiError(status: 409, code: "ring_unavailable",
                                message: viaInterface ? "Calling needs Silicon Ring. Sign out and in again, and allow Silicon Ring when Silicon Accounts asks." : "Calling from Beetle isn’t set up here.", hint: nil)
             }
@@ -600,7 +628,7 @@ final class Calls {
             kit.answer(ui.uuid, ring: r)
         case .answeredBySystem: break
         }
-        Task {
+        Task { [api] in
             let placed: PlacedCall
             do {
                 placed = try await ask()
@@ -1015,7 +1043,7 @@ final class Calls {
             try? await Task.sleep(for: .seconds(2))
             if kind == "elsewhere" {
                 heardOn(.array([JSON.of(["ringid": "pretend-elsewhere", "state": "active", "client": "another", "beetle": true, "device": JSON.of(["name": "iPhone 17"]),
-                                         "with": JSON.of(["id": "si:scout", "kind": "silicon", "name": "Scout", "uuid": "08e2060e-a138-457c-8d2d-a864a75eb9ac"])])]))
+                                         "with": JSON.of(["id": "si:scout", "kind": "silicon", "name": "Scout", "uuid": "08e2060e-a138-457c-8d2d-a864a75eb9ac"])])]), Accounts.shared.now)
                 return
             }
             let group = kind == "group"

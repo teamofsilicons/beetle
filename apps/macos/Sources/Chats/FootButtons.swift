@@ -5,17 +5,41 @@ import SwiftUI
 /// Who you are. A press opens what there is to do about that, upwards.
 struct FootAccount: View {
     var who: Who
+    /// The organization this account is in, or "Individual" where there are several accounts to tell apart.
+    var place: String?
+    /// How many are unread in the other accounts here: a dot on the photo.
+    var more = 0
+    /// Something long stands beside it. Where the name has no room for a few letters it is left out, and the photo stays.
+    var bare = false
     var menu: @MainActor () -> BeetleMenu
 
+    private var says: String {
+        ([[who.label, place].compactMap { $0 }.joined(separator: ", ")] + (more > 0 ? ["\(more) unread in other accounts"] : []) + ["Accounts, settings, sign out"]).joined(separator: ". ")
+    }
+
     var body: some View {
-        BeetleMenuButton("\(who.label): accounts, settings, sign out", up: true) { menu() } label: { open, over in
+        BeetleMenuButton(says, up: true) { menu() } label: { open, over in
             HStack(spacing: 9) {
                 Avatar(who, size: 28)
-                Text(verbatim: who.label).type(Txt.label).lineLimit(1).truncationMode(.tail)
+                    .overlay(alignment: .topTrailing) {
+                        if more > 0 { Circle().fill(Ui.accentFill).frame(width: 8, height: 8).padding(2).background(Ui.canvas, in: Circle()).offset(x: 3, y: -3) }
+                    }
+                ViewThatFits(in: .horizontal) {
+                    // (Room for five letters or so: less says nothing.)
+                    name.frame(minWidth: bare ? 48 : 0, idealWidth: bare ? 48 : 0, maxWidth: .infinity, alignment: .leading)
+                    Color.clear.frame(width: 0, height: 0)
+                }
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 8).frame(minHeight: 44).frame(maxWidth: .infinity, alignment: .leading)
             .background(open ? Ui.pressed : over ? Ui.hover : .clear, in: Squircle(10))
+        }
+    }
+
+    private var name: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(verbatim: who.label).type(Txt.label).lineLimit(1).truncationMode(.tail)
+            if let place { Text(verbatim: place).type(Txt.tiny.color(Ui.secondary)).lineLimit(1).truncationMode(.tail) }
         }
     }
 }

@@ -11,6 +11,7 @@ extension Config {
     /// Where `Prefs` are. A file of Beetle's own rather than the Mac's preferences: any command can change those, for any
     /// app, and nothing a silicon runs here may change Beetle's settings (Fence.swift).
     static let kept = Shelf(support.appendingPathComponent("settings.json"))
+    typealias Kept = Shelf
     /// How a file with what somebody wrote is written.
     static let writing: Data.WritingOptions = [.atomic]
 
@@ -86,6 +87,8 @@ extension SessionStore {
 }
 
 extension Prefs {
+    subscript(key: String) -> JSON? { get { d[name(key)] } set { d[name(key)] = newValue } }
+
     /// What the carbon chose in Settings.
     var notify: Bool { get { d.flag("notify") ?? true } set { d.set(newValue, forKey: "notify") } }
     var notifyWords: Bool { get { d.flag("notify_words") ?? true } set { d.set(newValue, forKey: "notify_words") } }
@@ -136,7 +139,8 @@ final class Shelf: @unchecked Sendable {
     func bool(forKey k: String) -> Bool? { flag(k) }
     func double(forKey k: String) -> Double { self[k]?.double ?? 0 }
     func stringArray(forKey k: String) -> [String]? { self[k]?.arrayOrNil?.compactMap { $0.string } }
-    func set(_ v: Any?, forKey k: String) { self[k] = v.map { JSON(any: $0) } }
+    func object(forKey k: String) -> Any? { self[k] }
+    func set(_ v: Any?, forKey k: String) { self[k] = v.map { ($0 as? JSON) ?? JSON(any: $0) } }
     func removeObject(forKey k: String) { self[k] = nil }
 }
 

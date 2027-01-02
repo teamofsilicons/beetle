@@ -6,7 +6,10 @@ import Observation
 @MainActor
 @Observable
 final class Computers {
-    static let shared = Computers()
+    private static let each = Each { Computers() }
+    static var shared: Computers { each.now }
+    @ObservationIgnored private let api = Beetle.api
+    @ObservationIgnored private let repo = Beetle.repo
 
     private(set) var state = ComputersState()
     /// Beetle has computers to tell of (nil until it said; false on a Beetle from before them).
@@ -21,11 +24,11 @@ final class Computers {
 
     /// Reads it all again; calls that come while one runs share its answer.
     func load() async {
-        guard Beetle.repo.signedIn else { return }
+        guard repo.signedIn else { return }
         if let loading { await loading.value; return }
         let t = Task {
             do {
-                state = ComputersState(try await Beetle.api.get("/api/computers"))
+                state = ComputersState(try await api.get("/api/computers"))
                 known = true
                 aside.formIntersection(Set(state.asking.map(\.id)))
             } catch { if (error as? ApiError)?.status == 404 { known = false; state = ComputersState() } }
@@ -54,7 +57,7 @@ final class Computers {
         answering = id
         defer { answering = nil }
         do {
-            try await Beetle.api.post("/api/computers/asks/\(id.enc)", .of(["answer": allow ? "allow" : "deny", "device": Beetle.prefs.deviceId]))
+            try await api.post("/api/computers/asks/\(id.enc)", .of(["answer": allow ? "allow" : "deny", "device": Beetle.prefs.deviceId]))
             await load()
             return nil
         } catch {
@@ -68,7 +71,7 @@ final class Computers {
 
     func stop(_ w: ComputerWork) async {
         do {
-            try await Beetle.api.post("/api/computers/\(w.kind == .terminal ? "terminals" : "jobs")/\(w.id.enc)/stop")
+            try await api.post("/api/computers/\(w.kind == .terminal ? "terminals" : "jobs")/\(w.id.enc)/stop")
             Feel.success()
         } catch { if (error as? ApiError)?.status != 404 { Feel.warn(); Toast.show(error.saying) } }
         await load()
@@ -77,7 +80,7 @@ final class Computers {
     /// Everything silicons have going, on one computer or on all of them.
     func stopAll(_ computer: String? = nil) async {
         do {
-            let got = try await Beetle.api.post("/api/computers/stop", .of(["computer": computer]))
+            let got = try await api.post("/api/computers/stop", .of(["computer": computer]))
             Feel.success()
             state = ComputersState(got)
         } catch { Feel.warn(); Toast.show(error.saying) }
@@ -259,6 +262,7 @@ struct ComputerAskSheet: View {
 
 /// Everything silicons asked of the computers, newest first.
 struct ComputerLogScreen: View {
+    private let api = Beetle.api
     @State private var notes: [ComputerNote]?
     @State private var problem: String?
 
@@ -292,6 +296,6 @@ struct ComputerLogScreen: View {
     }
 
     private func load() async {
-        do { notes = try await Beetle.api.get("/api/computers/log").list("entries", ComputerNote.init) } catch { problem = error.saying }
+        do { notes = try await api.get("/api/computers/log").list("entries", ComputerNote.init) } catch { problem = error.saying }
     }
 }

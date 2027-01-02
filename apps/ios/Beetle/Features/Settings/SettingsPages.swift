@@ -174,7 +174,7 @@ private struct SiliconsPart: View {
     var body: some View {
         let mine = repo.silicons.filter { $0.role != "guest" }, live = mine.filter { $0.stage == "deployed" }, begun = mine.filter { $0.stage != "deployed" }
         let others = repo.items.filter { $0.key.hasPrefix("s:") && $0.role == "guest" }
-        if repo.me?.member == true {
+        if repo.me?.can.make == true {
             Card {
                 ListRow("New silicon", icon: Ph.plus, iconTint: Ui.accent, chevron: true) { Beetle.nav.go(.newSilicon(resume: nil)) }
                 ListRow("Bring one you already have", detail: "One of your account that isn’t on this Beetle yet", icon: Ph.arrowSquareIn, iconTint: Ui.accent, chevron: true, divider: false) { Feel.tap(); BringSilicon.wanted = true; Beetle.nav.go(.newSilicon(resume: nil)) }
@@ -208,7 +208,7 @@ private struct SiliconsPart: View {
                 }
             }
         }
-        if mine.isEmpty && others.isEmpty && repo.me?.member != true { Empty(Ph.robot, "No silicons yet", "Ones somebody shares with you show here.").padding(.top, 30) }
+        if mine.isEmpty && others.isEmpty && repo.me?.can.make != true { Empty(Ph.robot, "No silicons yet", "Ones somebody shares with you show here.").padding(.top, 30) }
         Color.clear.frame(height: 0)
             .task { await repo.loadSilicons() }
     }
@@ -218,8 +218,6 @@ private struct SiliconsPart: View {
 
 private struct AccountPart: View {
     private var repo: Repo { Beetle.repo }
-    @State private var leaving = false
-    @State private var confirm = false
 
     var body: some View {
         if let a = repo.me?.account {
@@ -253,11 +251,11 @@ private struct AccountPart: View {
             }
         }
         Card {
-            ListRow(leaving ? "Signing out…" : "Sign out", icon: Ph.signOut, danger: true, divider: false, action: { if !leaving { confirm = true } }, trailing: { if leaving { Dots() } })
+            ListRow(Accounts.shared.several ? "Sign out of this account" : "Sign out", icon: Ph.signOut, danger: true, divider: Accounts.shared.several, action: { SignOut.ask() })
+            if Accounts.shared.several { ListRow("Sign out of all", icon: Ph.signOut, danger: true, divider: false, action: { SignOut.ask(all: true) }) }
         }
         .padding(.top, 22)
         .task { await Access.shared.load() }
-        .asksSignOut($confirm, leaving: $leaving)
     }
 
     private var accounts: URL? { repo.me?.host.accountsUrl.flatMap(URL.init(string:)).flatMap { $0.scheme == "https" ? $0 : nil } }
@@ -299,7 +297,8 @@ private struct DevicesPart: View {
 // ---------- help ----------
 
 private struct HelpPart: View {
-    private func page(_ path: String) { if let u = URL(string: Beetle.api.base + path) { ChatText.browser(u) } }
+    private let api = Beetle.api
+    private func page(_ path: String) { if let u = URL(string: api.base + path) { ChatText.browser(u) } }
 
     var body: some View {
         SectionLabel("Learn")

@@ -21,10 +21,19 @@ struct BeetleMenu {
         /// Somebody's picture in place of the icon, and what is said of them under their name.
         var who: Who?
         var detail: String?
+        /// The organization this is somebody's account in: its mark is on their picture.
+        var space: Space?
+        /// How many are unread there, and that it is muted: at the end of the line.
+        var count = 0
+        var hushed = false
         var run: @MainActor () -> Void
 
         init(_ title: String, _ icon: String? = nil, danger: Bool = false, run: @escaping @MainActor () -> Void) {
             self.title = title; self.icon = icon; self.danger = danger; self.run = run
+        }
+        /// An account of this Mac.
+        init(_ title: String, _ who: Who, _ space: Space, detail: String?, on: Bool? = nil, count: Int = 0, hushed: Bool = false, run: @escaping @MainActor () -> Void) {
+            self.title = title; self.who = who; self.space = space; self.detail = detail; self.on = on; self.count = count; self.hushed = hushed; self.run = run
         }
         /// Somebody to choose.
         init(_ who: Who, detail: String? = nil, on: Bool, run: @escaping @MainActor () -> Void) {
@@ -169,6 +178,26 @@ struct BeetleMenuButton<Label: View>: View {
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { spot.view?.open() }
     }
+}
+
+/// A button that opens a few lines to choose from, as what both apps share says them.
+struct ChoiceMenu<Label: View>: View {
+    var name: String
+    var up: Bool
+    var groups: @MainActor () -> [[MenuLine]]
+    @ViewBuilder var label: () -> Label
+
+    init(_ name: String, up: Bool = false, _ groups: @escaping @MainActor () -> [[MenuLine]], @ViewBuilder label: @escaping () -> Label) { self.name = name; self.up = up; self.groups = groups; self.label = label }
+
+    var body: some View {
+        BeetleMenuButton(name, right: true, up: up) { BeetleMenu(groups: groups().map { $0.map(BeetleMenu.Line.init) }) } label: { open, over in
+            label().background(open ? Ui.pressed : over ? Ui.hover : .clear, in: Shapes.control)
+        }
+    }
+}
+
+extension BeetleMenu.Line {
+    init(_ l: MenuLine) { self.init(l.title, l.icon, danger: l.danger, run: l.run); detail = l.detail; on = l.on }
 }
 
 /// Hears the click that opens a menu, and knows where that is. Everything else goes to what lies under it.

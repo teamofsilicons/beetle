@@ -71,13 +71,13 @@ struct Sidebar: View {
         HStack(spacing: 2) {
             Spacer()
             IconBtn(Ph.gearSix, "Settings", tint: Ui.secondary) { SettingsPlace.shared.show() }
-            if repo.railDM || repo.me?.member == true {
+            if repo.railDM || repo.me?.can.make == true {
                 Menu {
                     if repo.railDM {
                         Button("New Chat") { nav.over = .newChat }
                         Button("New Group") { nav.over = .newGroup }
                     }
-                    if repo.me?.member == true { Button("New Silicon") { nav.go(.newSilicon(resume: nil)) } }
+                    if repo.me?.can.make == true { Button("New Silicon") { nav.go(.newSilicon(resume: nil)) } }
                     if !repo.hidden.isEmpty {
                         Divider()
                         Button("Hidden Chats") { nav.over = .hidden }
@@ -166,7 +166,7 @@ struct Sidebar: View {
         if repo.railLoaded && repo.items.isEmpty && words.isEmpty {
             Empty(Ph.chatCircle, "No chats yet", "Start one with a silicon or a person.") {
                 VStack(spacing: 8) {
-                    if repo.me?.member == true { Btn("New silicon", icon: Ph.plus) { nav.go(.newSilicon(resume: nil)) } }
+                    if repo.me?.can.make == true { Btn("New silicon", icon: Ph.plus) { nav.go(.newSilicon(resume: nil)) } }
                     if repo.railDM { Btn("New chat", look: .secondary, icon: Ph.plus) { nav.over = .newChat } }
                 }
             }
@@ -235,9 +235,10 @@ enum ChatMenu {
 }
 
 @MainActor func markRead(_ item: RailItem) {
-    Beetle.repo.readHere(item.key)
-    Beetle.notifier.clearChat(item.key)
-    Task { _ = try? await Beetle.api.get("\(chatPath(item.key))/chat") }
+    let repo = Beetle.repo
+    repo.readHere(item.key)
+    Beetle.notifier.clearChat(item.key, of: repo.owner)
+    Task { _ = try? await repo.api.get("\(chatPath(item.key))/chat") }
 }
 
 /// How a silicon is, as a dot: green while it is there, blue and breathing while it works. Only the dot looks at what
@@ -318,6 +319,7 @@ private struct InvitationRow: View {
 /// What a search finds past the names in the list: people on Silicon DM, and words in any chat.
 @MainActor @Observable
 final class SidebarFinds {
+    @ObservationIgnored private let api = Beetle.api
     private(set) var people: [Who] = []
     private var asking = false
     let said = SearchFind(path: SearchFind.everywhere)
@@ -334,7 +336,7 @@ final class SidebarFinds {
         asking = true
         try? await Task.sleep(nanoseconds: 220_000_000)
         if Task.isCancelled { return }
-        let got = try? await Beetle.api.get("/api/people/search?q=\(q.enc)")
+        let got = try? await api.get("/api/people/search?q=\(q.enc)")
         if Task.isCancelled { return }
         let have = Set(Beetle.repo.items.compactMap(\.accountId))
         people = got?.list("items", Who.init).filter { !$0.me && !have.contains($0.id) } ?? []

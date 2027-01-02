@@ -5,7 +5,10 @@ import Observation
 @MainActor
 @Observable
 final class Access {
-    static let shared = Access()
+    private static let each = Each { Access() }
+    static var shared: Access { each.now }
+    @ObservationIgnored private let api = Beetle.api
+    @ObservationIgnored private let repo = Beetle.repo
 
     private(set) var apps = AppsAccess()
     /// The app the carbon is asked about: signing in again adds it, or it does not answer. Each app shows it (`asks`).
@@ -38,11 +41,11 @@ final class Access {
 
     /// Asked at each start and return, a minute apart at most (`now`: whatever the hour).
     func load(now: Bool = false) async {
-        guard Beetle.repo.signedIn, !reading, now || read.map({ Date().timeIntervalSince($0) > 60 }) ?? true else { return }
+        guard repo.signedIn, !reading, now || read.map({ Date().timeIntervalSince($0) > 60 }) ?? true else { return }
         reading = true
         defer { reading = false }
         do {
-            let j = try await Beetle.api.get("/api/access")
+            let j = try await api.get("/api/access")
             read = Date()
             let next = AppsAccess(j)
             if next != apps { apps = next; OpenCards.shared.forget() }

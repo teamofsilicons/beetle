@@ -79,7 +79,7 @@ final class ChoicesTests: XCTestCase {
         server.answer = answer
         let before = UserDefaults.standard.string(forKey: "beetle_url")
         UserDefaults.standard.set(server.url, forKey: "beetle_url")
-        Beetle.repo.adopt(SignIn(base: server.url, sid: "dev", accountId: "c:dev"))
+        Accounts.shared.alone(SignIn(base: server.url, sid: "dev", accountId: "c:dev"))
         Beetle.phone.forget()
         defer {
             Beetle.phone.forget()

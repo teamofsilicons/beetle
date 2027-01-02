@@ -52,7 +52,7 @@ final class Here {
     }
 
     private static func post(_ w: Word) async -> Bool {
-        do { try await Beetle.api.post("/api/feed/\(Beetle.repo.tab)/here", w.json); return true } catch let e as ApiError { return e.status == 404 } catch { return false }
+        do { try await Beetle.api.post("/api/feed/\(Repo.tab)/here", w.json); return true } catch let e as ApiError { return e.status == 404 } catch { return false }
     }
 
     /// Beetle came to the front.

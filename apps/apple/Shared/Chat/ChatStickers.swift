@@ -35,6 +35,7 @@ struct ChatStickerDesk: View {
 /// A sticker from a picture: moved and sized in its square, with its background taken out, the emoji it stands for and
 /// the pack it goes in (web/stickers.js stickerDialog).
 struct StickerMaker: View {
+    private let api = Beetle.api
     /// The pack it is for; nil, it is asked.
     var into: StickerPack?
     var done: (StickerPack) -> Void
@@ -105,7 +106,7 @@ struct StickerMaker: View {
         .padding(.horizontal, 20).padding(.bottom, 8)
         .task {
             await store.load()
-            guard into == nil, let all = try? await Beetle.api.get("/api/stickers").list("items", StickerPack.init) else { return }
+            guard into == nil, let all = try? await api.get("/api/stickers").list("items", StickerPack.init) else { return }
             mine = all.filter(\.mine)
             if pack.isEmpty, name.isEmpty, let first = mine.first { pack = first.id }
         }
@@ -219,7 +220,7 @@ struct StickerMaker: View {
         defer { busy = false }
         do {
             let path = id.isEmpty ? "/api/sticker-packs?name=\(title.enc)&" : "/api/sticker-packs/\(id.enc)/stickers?"
-            let got = try await Beetle.api.upload("\(path)emoji=\(emoji.enc)&once=\(once)", mime: "image/png", name: "sticker.png", data: png)
+            let got = try await api.upload("\(path)emoji=\(emoji.enc)&once=\(once)", mime: "image/png", name: "sticker.png", data: png)
             guard let pack = got.opt("pack", StickerPack.init) else { return }
             Feel.send()
             UserDefaults.standard.set(pack.id, forKey: "sticker_pack")
@@ -246,6 +247,7 @@ private struct StickerSquares: View {
 /// A pack's stickers, who made it, and what may be done with it: one of the carbon's own is renamed, added to and taken
 /// apart here, anybody else's added to theirs or taken off (web/stickers.js packDialog).
 struct StickerPackPage: View {
+    private let api = Beetle.api
     var id: String
     /// Another sticker for it.
     var more: (StickerPack) -> Void
@@ -264,10 +266,10 @@ struct StickerPackPage: View {
         }
         .padding(.horizontal, 20).padding(.bottom, 8)
         .task {
-            do { take(try await Beetle.api.get(at)) } catch { problem = (error as? ApiError)?.status == 404 ? "This pack is gone: whoever made it deleted it." : error.saying }
+            do { take(try await api.get(at)) } catch { problem = (error as? ApiError)?.status == 404 ? "This pack is gone: whoever made it deleted it." : error.saying }
         }
         .alert("Delete \(pack?.name ?? "")?", isPresented: $deleting) {
-            Button("Delete pack", role: .destructive) { run { try await Beetle.api.delete(at) } then: { _ in dismiss() } }
+            Button("Delete pack", role: .destructive) { run { try await api.delete(at) } then: { _ in dismiss() } }
             Button("Cancel", role: .cancel) {}
         } message: { Text("Everybody who added it loses it too. Stickers already sent stay in their chats.") }
     }
@@ -302,7 +304,7 @@ struct StickerPackPage: View {
                     .overlay(alignment: .topTrailing) {
                         // A pack keeps one sticker at least: the last goes with the pack.
                         if p.mine && p.stickers.count > 1 {
-                            Button { run { try await Beetle.api.delete("\(at)/stickers/\(s.id.enc)") } } label: {
+                            Button { run { try await api.delete("\(at)/stickers/\(s.id.enc)") } } label: {
                                 PhIcon(Ph.x, size: 11, tint: Ui.onPrimary).frame(width: 22, height: 22).background(Ui.ink, in: Circle()).padding(4).contentShape(Rectangle())
                             }
                             .buttonStyle(PlainPress()).offset(x: 8, y: -8).accessibilityLabel("Take out \(s.label)")
@@ -313,12 +315,12 @@ struct StickerPackPage: View {
         }
         if p.mine { Btn("Delete pack", look: .danger, icon: Ph.trash) { deleting = true } }
         else if p.added {
-            Btn("Take off my stickers", look: .secondary, busy: busy) { run { try await Beetle.api.delete("/api/stickers/\(id.enc)") } then: { _ in self.pack?.added = false } }
-        } else { Btn("Add to my stickers", icon: Ph.plus, busy: busy) { run { try await Beetle.api.put("/api/stickers/\(id.enc)", .of([:])) } } }
+            Btn("Take off my stickers", look: .secondary, busy: busy) { run { try await api.delete("/api/stickers/\(id.enc)") } then: { _ in self.pack?.added = false } }
+        } else { Btn("Add to my stickers", icon: Ph.plus, busy: busy) { run { try await api.put("/api/stickers/\(id.enc)", .of([:])) } } }
     }
 
     private func take(_ j: JSON) { if let p = j.opt("pack", StickerPack.init) { pack = p; name = p.name } }
-    private func rename(_ to: String) { if !to.isEmpty && to != pack?.name { run { try await Beetle.api.patch(at, .of(["name": to])) } } }
+    private func rename(_ to: String) { if !to.isEmpty && to != pack?.name { run { try await api.patch(at, .of(["name": to])) } } }
 
     private func run(_ what: @escaping () async throws -> JSON, then: ((JSON) -> Void)? = nil) {
         if busy { return }

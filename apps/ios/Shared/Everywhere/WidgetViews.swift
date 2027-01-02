@@ -510,6 +510,7 @@ struct WorkingLockView: View {
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 5) {
                         widgetText(attributes.title, 15.5, 650, Ui.ink).lineLimit(1)
+                        if let place = attributes.place { widgetText(place, 12.5, 450, Ui.textMuted).lineLimit(1) }
                         if state.finished { widgetIcon(Ph.checkCircle, 15, Ui.success) }
                     }
                     if state.finished {
@@ -524,7 +525,7 @@ struct WorkingLockView: View {
                     VStack(alignment: .trailing, spacing: 4) {
                         WorkingClock(since: attributes.startedAt, size: 15, color: Ui.ink, width: 56)
                         if live {
-                            Button(intent: StopWorkIntent(key: attributes.key)) { stop }.buttonStyle(.plain)
+                            Button(intent: StopWorkIntent(key: attributes.name)) { stop }.buttonStyle(.plain)
                         } else { stop }
                     }
                 }
@@ -566,7 +567,7 @@ struct WorkingIslandBottom: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     let stop = widgetText("Stop", 13, 620, .white).padding(.horizontal, 14).frame(height: 32).background(.white.opacity(0.18), in: Shapes.avatar)
-                    if live { Button(intent: StopWorkIntent(key: attributes.key)) { stop }.buttonStyle(.plain) } else { stop }
+                    if live { Button(intent: StopWorkIntent(key: attributes.name)) { stop }.buttonStyle(.plain) } else { stop }
                 }
             }
         }

@@ -4,7 +4,8 @@ import SwiftUI
 /// Each has a place of its own, so only its dot (and its chat's header) is drawn again when it changes, never the list.
 @MainActor
 final class AtWork {
-    static let shared = AtWork()
+    private static let each = Each { AtWork() }
+    static var shared: AtWork { each.now }
 
     @Observable
     final class One { fileprivate(set) var doing: Doing? }

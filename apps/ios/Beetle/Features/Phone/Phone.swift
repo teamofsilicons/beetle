@@ -33,6 +33,8 @@ struct PhoneOwed: Hashable, Sendable, Identifiable {
 /// devices and Wi-Fi networks. A rule that fires shows its notification here at once and goes to
 /// its silicon as a ting. Which silicon may use which part is the carbon's to say: a silicon asks,
 /// and the carbon answers here (the requests).
+///
+/// There is one for each account signed in here (`Each`): what a silicon of one account was let do never counts for another's.
 @MainActor
 @Observable
 final class Phone {
@@ -69,7 +71,7 @@ final class Phone {
     /// Parts just allowed here that Beetle is asking iOS for: what a silicon does with them waits for the answer.
     @ObservationIgnored private var opening: Set<String> = []
 
-    @ObservationIgnored let places = PhonePlaces()
+    @ObservationIgnored let places: PhonePlaces
     @ObservationIgnored private let links = PhoneLinks()
     @ObservationIgnored private var lastCheckIn = Date.distantPast
     @ObservationIgnored private var lastCan = ""
@@ -86,11 +88,18 @@ final class Phone {
         set { if newValue.isEmpty { store.removeObject(forKey: "phone_waiting") } else { store.set(JSON.array(newValue).text, forKey: "phone_waiting") } }
     }
 
-    private var api: Api { Beetle.api }
-    private var prefs: Prefs { Beetle.prefs }
-    private var store: UserDefaults { Config.defaults }
+    /// Whose silicons these are.
+    let owner = SessionStore.shared.owner
+    @ObservationIgnored private let api: Api
+    @ObservationIgnored private let prefs: Prefs
+    @ObservationIgnored private let store: OwnDefaults
+    private var signedIn: Bool { SessionStore.shared.has(owner) }
+    /// What is asked over the page is seen: it is this account's page, and it shows.
+    private var over: Bool { Beetle.foreground && Windows.mainShows && owner == Accounts.shared.now }
 
     init() {
+        api = Api.of(owner); prefs = Prefs(of: owner); store = OwnDefaults(prefs: prefs)
+        places = PhonePlaces(of: owner)
         if let j = prefs.phoneState.flatMap(JSON.parse) { state = PhoneState(j) }
         owed = store.string(forKey: "phone_owed").flatMap(JSON.parse).flatMap(PhoneOwed.init)
         permits = store.string(forKey: "phone_permits").flatMap(JSON.parse)?.array.compactMap { $0.string.flatMap(JSON.parse).map(InboxItem.init) } ?? []
@@ -100,7 +109,7 @@ final class Phone {
         places.onChange = { [weak self] in self?.settingsChanged() }
         places.onMoved = { [weak self] in Task { await self?.look() } }
         links.onRoute = { [weak self] in Task { await self?.look() } }
-        PhoneSignals.shared.onChange = { [weak self] in Task { await self?.weigh() } }
+        PhoneSignals.shared.onChange.append { [weak self] in Task { await self?.weigh() } }
     }
 
     /// Beetle can push to this phone: new messages need no look in the background.
@@ -112,7 +121,7 @@ final class Phone {
     /// Not more than once in a while unless `force`, or unless what the phone allows changed (in
     /// Settings, say), which silicons should know at once.
     func checkIn(force: Bool = false) {
-        guard Beetle.repo.signedIn else { return }
+        guard signedIn else { return }
         Task {
             let can = await readCan()
             let words = canWords(can)
@@ -210,7 +219,7 @@ final class Phone {
 
     /// Reads the phone's state and inbox from Beetle and acts on what is new.
     func sync() async {
-        guard Beetle.repo.signedIn else { return }
+        guard signedIn else { return }
         await run {
             // What the phone allows changed since Beetle last heard (or this is a new start): it hears now.
             let can = await self.readCan()
@@ -332,7 +341,7 @@ final class Phone {
 
     /// An answer given in a notification did not reach Beetle: said where the carbon is.
     private func wentWrong(_ id: String, _ problem: String) async {
-        if Beetle.foreground { Toast.show(problem) } else { await Beetle.notifier.notice(id: "unanswered:\(id)", silicon: nil, title: "Your answer didn’t go through", text: problem, link: nil, chat: nil) }
+        if Beetle.foreground { Toast.show(problem) } else { await Beetle.notifier.notice(id: "unanswered:\(id)", silicon: nil, title: "Your answer didn’t go through", text: problem, link: nil, chat: nil, of: owner) }
     }
 
     // ---------- one thing a silicon wants to do now ----------
@@ -391,14 +400,14 @@ final class Phone {
     func turnOn(_ caps: [String], notice: String? = nil) {
         if let notice, !notice.isEmpty { setupsDone = setupsDone + [notice] }
         owed = nil
-        Beetle.notifier.cancelSetups()
+        Beetle.notifier.cancelSetups(of: owner)
         setup.run(caps)
     }
 
     /// Not now: not asked again until a silicon asks again.
     func notNow() {
         owed = nil
-        Beetle.notifier.cancelSetups()
+        Beetle.notifier.cancelSetups(of: owner)
     }
 
     /// Everything on one of their devices off in one press (this one, or another), or on again as it was.
@@ -458,13 +467,16 @@ final class Phone {
         if mine { shows = got.spots }
         state = got
         prefs.phoneState = got.raw.text
+        let needed = (before.places.isEmpty && Near.rules(before.rules).isEmpty) != !watches
         if before.places != got.places || before.rules != got.rules || !fencesSet { fences() }
+        // Now one more account (or one less) has places to watch: the others' share is another.
+        if needed { AppHooks.signed { if $0 != owner { Beetle.phones.made($0)?.fences() } } }
         // A rule on a kind of place arrived, changed or went: the places around are looked up for it.
         if Near.wanted(before.rules) != Near.wanted(got.rules) || !nearSet { Task { await nearLook() } }
         Task { await plan() }
-        if before.raw != got.raw || showed != shows { Bridge.save() }
+        if before.raw != got.raw || showed != shows { Bridge.save(of: owner) }
         // What silicons keep on the lock screen, made to match what Beetle lists now.
-        SiliconLive.adopt(got.raw)
+        SiliconLive.adopt(got.raw, of: owner)
         // A request answered (here or anywhere) is no longer asked in a notification.
         for q in before.requests where !got.requests.contains(where: { $0.id == q.id }) { Beetle.notifier.cancel(q.id) }
         links.watch(bluetooth: watchesBluetooth || !weighed.isEmpty)
@@ -503,8 +515,8 @@ final class Phone {
         let first = prefs.inboxSeq == 0
         let asked = Date()
         guard let got = try? await api.get(prefs.inboxPath) else { return }
-        // Asked over the page while that is seen; on an iPad it can be behind a chat's own window.
-        let over = Beetle.foreground && Windows.mainShows
+        // Asked over the page while that is seen; on an iPad it can be behind a chat's own window, and another account's page doesn't ask it.
+        let over = over
         for j in got["items"].array.sorted(by: { $0.i("seq") < $1.i("seq") }) {
             let item = InboxItem(j)
             // This install's first look: what waited for days, or was answered on another phone, is old news.
@@ -516,13 +528,13 @@ final class Phone {
                 // A silicon wants to use a part now: asked over the page, or in a notification with the same buttons.
                 case "permit":
                     ask(item)
-                    if !over { await Beetle.notifier.show(item, state: state) }
+                    if !over { await Beetle.notifier.show(item, state: state, of: owner) }
                 // A silicon asks to use parts of the phone: with Beetle open the request shows there (PhoneHost).
-                case "access": if !over { await Beetle.notifier.show(item, state: state) }
+                case "access": if !over { await Beetle.notifier.show(item, state: state, of: owner) }
                 // A command on a computer waits for a tap: over the page when Beetle is open.
                 case "computer":
-                    if Beetle.foreground { await Computers.shared.load() }
-                    if !over { await Beetle.notifier.show(item, state: state) }
+                    if over { await Computers.shared.load() }
+                    if !over { await Beetle.notifier.show(item, state: state, of: owner) }
                 // A silicon reads or changes something of a part it was allowed.
                 // They take their time to pick a photo: nothing else waits for that.
                 case "action": if opening.contains(item.part) || (item.part == "photos" && item.action == "pick") { Task { await opened(up: item.part); await perform(j) } } else { await perform(j) }
@@ -532,16 +544,16 @@ final class Phone {
                     let off = item.device == prefs.deviceId || setupsDone.contains(item.id) ? [] : PhoneWords.lacking(item.caps, can)
                     if !off.isEmpty {
                         owed = owed?.adding(off, silicon: item.silicon) ?? PhoneOwed(caps: off, silicon: item.silicon)
-                        if !over { await Beetle.notifier.show(item, state: state) }
+                        if !over { await Beetle.notifier.show(item, state: state, of: owner) }
                     }
-                default: await Beetle.notifier.show(item, state: state)
+                default: await Beetle.notifier.show(item, state: state, of: owner)
                 }
             }
             prefs.inboxSeq = max(prefs.inboxSeq, item.seq)
         }
         if got.i("seq") > prefs.inboxSeq { prefs.inboxSeq = got.i("seq") }
         await sweepPermits()
-        await Beetle.notifier.sweepItems(state.requests, read: asked)
+        await Beetle.notifier.sweepItems(state.requests, read: asked, of: owner)
     }
 
     /// Answers "where are you?"; without a place in it, its silicon hears that location is off or has no fix.
@@ -567,20 +579,27 @@ final class Phone {
     }
 
     /// The chat with a silicon of this Beetle, by who it is (si:<id> is shown as s:<handle> in the list).
-    func chat(of who: Who) -> String? { Beetle.repo.items.first { $0.isSilicon && $0.accountId == who.id }?.key }
+    func chat(of who: Who) -> String? { Beetle.repos.of(owner).items.first { $0.isSilicon && $0.accountId == who.id }?.key }
 
     // ---------- rules: places ----------
 
     /// Every place gets a fence (entering and leaving), so silicons know whether the carbon is there.
     func fences() {
         fencesSet = true
-        guard Beetle.repo.signedIn else { places.fence([], rules: []); return }
-        places.fence(state.places, rules: state.rules, near: Near.fences(state.rules, nearKept?.found ?? [:], most: Near.regions))
+        guard signedIn else { places.fence([], rules: []); return }
+        places.fence(state.places, rules: state.rules, near: Near.fences(state.rules, nearKept?.found ?? [:], most: Near.regions), room: Phone.room)
     }
+
+    /// iOS watches twenty places for the whole app: the accounts that need any share them.
+    static var room: Int {
+        let n = SessionStore.shared.all.filter { Beetle.phones.of($0.owner).watches }.count
+        return Near.regions / max(1, n)
+    }
+    private var watches: Bool { !state.places.isEmpty || watchesNear }
 
     /// The phone arrived at a place or left it.
     func onPlace(_ name: String, entered: Bool) async {
-        guard Beetle.repo.signedIn else { return }
+        guard signedIn else { return }
         let event = entered ? "enter" : "exit"
         let fired = state.rules.filter { !$0.paused && $0.when.kind == "place" && $0.when.place == name && ($0.when.event ?? "enter") == event }
         if fired.isEmpty {
@@ -607,7 +626,7 @@ final class Phone {
     /// and has iOS watch the nearest. Apple's map is asked first; Beetle's for the rules it found
     /// nothing for. Then: is the phone near one already?
     func nearLook(force: Bool = false) async {
-        guard Beetle.repo.signedIn, !nearLooking else { return }
+        guard signedIn, !nearLooking else { return }
         nearSet = true
         let rules = Near.rules(state.rules)
         guard !rules.isEmpty, places.level != "off" else {
@@ -681,7 +700,7 @@ final class Phone {
 
     /// iOS says the phone came near a place it watches for a rule (Beetle may have been closed), or left it.
     func onNear(_ id: String, entered: Bool) async {
-        guard Beetle.repo.signedIn, let (ruleId, i) = Near.parse(id), var k = nearKept, let list = k.found[ruleId], list.indices.contains(i) else { return }
+        guard signedIn, let (ruleId, i) = Near.parse(id), var k = nearKept, let list = k.found[ruleId], list.indices.contains(i) else { return }
         let place = list[i], key = Near.key(ruleId, place)
         if !entered {
             if k.inside.remove(key) != nil { nearKept = k }
@@ -721,7 +740,7 @@ final class Phone {
     /// connected to now against what it was last time. iOS wakes no app for a Bluetooth device or a
     /// Wi-Fi network by itself, so these rules fire when Beetle next looks, not always on the moment.
     func look() async {
-        guard Beetle.repo.signedIn else { return }
+        guard signedIn else { return }
         await due()
         if watchesNear || nearKept != nil { await nearLook() }
         var changed = false
@@ -776,7 +795,7 @@ final class Phone {
     /// fires. What holds already as a rule arrives is not news.
     func weigh() async {
         let rules = weighed
-        guard Beetle.repo.signedIn, !rules.isEmpty else { store.removeObject(forKey: "phone_held"); return }
+        guard signedIn, !rules.isEmpty else { store.removeObject(forKey: "phone_held"); return }
         guard !weighing else { return }
         weighing = true
         defer { weighing = false }
@@ -816,7 +835,7 @@ final class Phone {
     /// While Beetle is open, times and signals inside a condition are looked at every half minute.
     private func watch() {
         ticking?.cancel()
-        guard Beetle.repo.signedIn, !weighed.isEmpty else { return }
+        guard signedIn, !weighed.isEmpty else { return }
         ticking = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 30_000_000_000)
@@ -845,7 +864,7 @@ final class Phone {
             waitingActions = Array((waitingActions.filter { $0.s("id") != item.id } + [j]).suffix(20))
             await tell(item, state: "waiting")
             // (Unless Beetle's push said it a moment ago.)
-            await Beetle.notifier.show(item, state: state)
+            await Beetle.notifier.show(item, state: state, of: owner)
             return
         }
         do { await tell(item, state: "done", result: try await PhoneParts.act(item.part, item.action, item.args)) } catch let p as PartProblem {
@@ -885,7 +904,7 @@ final class Phone {
     /// and the phone offline. Their silicons hear of them when Beetle next wakes (`due`).
     func plan() async {
         await due()
-        guard Beetle.repo.signedIn else { await Beetle.notifier.plan([]); planned = []; return }
+        guard signedIn else { await Beetle.notifier.plan([], of: owner); planned = []; return }
         let now = Date()
         var want: [(rule: Rule, at: Date)] = []
         var late = false
@@ -907,7 +926,7 @@ final class Phone {
             let title = w.rule.notifyTitle ?? "", text = w.rule.notifyText ?? ""
             guard !(title.isBlank && text.isBlank) else { return nil }
             return PlannedNotice(id: Self.ruleNotice(w.rule.id, w.at), at: w.at, silicon: who(of: w.rule), title: title, text: text, chat: w.rule.handle.map { "s:\($0)" })
-        })
+        }, of: owner)
     }
 
     static func ruleNotice(_ rule: String, _ at: Date) -> String { "rule:\(rule):\(Int(at.timeIntervalSince1970 / 60))" }
@@ -942,7 +961,7 @@ final class Phone {
     private func fire(_ r: Rule, place: String? = nil, event: String? = nil, device: String? = nil, network: String? = nil, near: NearPlace? = nil) async {
         let title = r.notifyTitle ?? "", text = r.notifyText ?? ""
         if !(title.isBlank && text.isBlank) {
-            await Beetle.notifier.notice(id: "rule:\(r.id):\(Self.stamp() / 60_000)", silicon: who(of: r), title: title, text: text, link: nil, chat: r.handle.map { "s:\($0)" }, urgent: true)
+            await Beetle.notifier.notice(id: "rule:\(r.id):\(Self.stamp() / 60_000)", silicon: who(of: r), title: title, text: text, link: nil, chat: r.handle.map { "s:\($0)" }, urgent: true, of: owner)
         }
         let at = Date()
         mark(r, at: at)
@@ -974,7 +993,7 @@ final class Phone {
     /// Sends what Beetle has not heard yet; anything that fails waits for the next time Beetle is awake and online.
     func flush() async {
         let list = pending
-        guard !list.isEmpty, Beetle.repo.signedIn else { return }
+        guard !list.isEmpty, signedIn else { return }
         let ids = Set(list.map { $0.s("id") })
         do {
             try await api.post("/api/phone/events", .of(["device": prefs.deviceId, "events": JSON.array(list)]))
@@ -990,7 +1009,7 @@ final class Phone {
 
     /// As the app starts: what was known last time, and the fences and reminders that depend on it.
     func restore() {
-        guard Beetle.repo.signedIn else { return }
+        guard signedIn else { return }
         fences()
         links.watch(bluetooth: watchesBluetooth)
         places.moves(watchesWifi || watchesBluetooth || watchesNear || !weighed.isEmpty)
@@ -998,8 +1017,8 @@ final class Phone {
         Task { await readCan(); await plan(); await look() }
     }
 
-    /// Signed out: nothing of the carbon's stays on the phone.
-    func forget() {
+    /// This account signed out: nothing of it stays on the phone. `last`: nobody else is signed in here either.
+    func forget(last: Bool) {
         places.fence([], rules: [])
         places.moves(false)
         links.watch(bluetooth: false)
@@ -1008,10 +1027,15 @@ final class Phone {
         state = PhoneState()
         shows = nil
         offer = nil; camera = nil; answering = nil; owed = nil; permits = []
-        for k in ["phone_setups_done", "phone_events", "phone_plan", "phone_fired", "phone_near", "bluetooth_seen", "wifi_watched", "wifi_seen", "phone_held", "photos_album"] { store.removeObject(forKey: k) }
-        NotifyKit.forget()
+        for k in ["phone_setups_done", "phone_events", "phone_plan", "phone_fired", "phone_near", "bluetooth_seen", "wifi_watched", "wifi_seen", "phone_held"] { store.removeObject(forKey: k) }
         lastCan = ""; lastCheckIn = .distantPast; fencesSet = false; nearSet = false
-        Task { await Beetle.notifier.plan([]) }
+        Task { [owner] in await Beetle.notifier.plan([], of: owner) }
+        guard last else { return }
+        Config.defaults.removeObject(forKey: "photos_album")
+        NotifyKit.forget()
         PhoneLook.cancel()
     }
+
+    /// They sign out themselves: Beetle forgets this phone for that account while it may still be asked.
+    func leave() async { _ = try? await api.delete("/api/phone/devices/\(prefs.deviceId.enc)") }
 }

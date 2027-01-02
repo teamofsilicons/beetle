@@ -94,7 +94,7 @@ extension Calls {
     /// A call starts to ring: its window comes up without taking the keyboard, with a notification beside it when Beetle is not in front.
     func rings(_ r: Ringing) {
         callLog("call \(r.ringid) rings")
-        if !Beetle.here.looking || busy || incoming != nil { Beetle.notifier.ringing(r, words: Calls.wordsFor(r)) }
+        if !Beetle.here.looking || busy || incoming != nil { Beetle.notifier.ringing(r, words: Calls.wordsFor(r), of: r.owner) }
         guard !busy, incoming == nil, card == nil else { return }
         incoming = r
         tones.startRingtone()
@@ -113,7 +113,7 @@ extension Calls {
         guard incoming?.ringid == r.ringid else { return }
         incoming = nil
         tones.stopRingtone()
-        Beetle.notifier.ringing(r, words: Calls.wordsFor(r))
+        Beetle.notifier.ringing(r, words: Calls.wordsFor(r), of: r.owner)
     }
 
     /// From its notification.

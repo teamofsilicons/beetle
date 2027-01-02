@@ -315,7 +315,12 @@ private enum LineOfMenu {
     /// Where the words begin, and what is kept free after them: a tick's place, where there can be one.
     /// `faces`: somebody's picture is on one of the lines, and every icon is in the middle under it.
     static func begins(_ faces: Bool) -> CGFloat { faces ? MenuLook.edge + MenuLook.who + MenuLook.between : MenuLook.side + MenuLook.icon + MenuLook.between }
-    static func ends(_ l: BeetleMenu.Line) -> CGFloat { MenuLook.side + (l.on == nil ? 0 : MenuLook.icon + MenuLook.between) }
+    static func ends(_ l: BeetleMenu.Line) -> CGFloat { MenuLook.side + (l.on == nil ? 0 : MenuLook.icon + MenuLook.between) + (l.count > 0 ? count(l).width + MenuLook.between : 0) + (l.hushed ? MenuLook.icon + MenuLook.between : 0) }
+    /// How many are unread, on the accent, at the end of a line.
+    static func count(_ l: BeetleMenu.Line) -> (words: NSAttributedString, width: CGFloat) {
+        let w = set(l.count > 99 ? "99+" : "\(l.count)", .white, Txt.tiny.weight(600))
+        return (w, max(20, w.size().width.rounded(.up) + 12))
+    }
     static func wants(_ l: BeetleMenu.Line, _ faces: Bool) -> CGFloat { begins(faces) + max(width(l.title), l.detail.map { width($0, MenuLook.small) } ?? 0) + ends(l) }
 }
 
@@ -345,13 +350,15 @@ final class BeetleMenuCell: NSView {
         switch what {
         case .face(let f): setAccessibilityLabel(f.says); setAccessibilitySelected(f.on); toolTip = f.icon == nil ? nil : f.says
         case .line(let l):
-            setAccessibilityLabel([l.title, l.detail, l.on == true ? "chosen" : nil].compactMap { $0 }.joined(separator: ", "))
+            setAccessibilityLabel([l.title, l.detail, l.count > 0 ? "\(l.count) unread" : nil, l.hushed ? "muted" : nil, l.on == true ? "chosen" : nil].compactMap { $0 }.joined(separator: ", "))
             setAccessibilitySelected(l.on == true)
             // All of a name that is shortened.
             if LineOfMenu.wants(l, faces) + 4 > MenuLook.most { toolTip = l.title }
             if let who = l.who {
-                let face = NSHostingView(rootView: Avatar(who, size: MenuLook.who))
-                face.frame = NSRect(x: MenuLook.edge, y: (MenuLook.tall - MenuLook.who) / 2, width: MenuLook.who, height: MenuLook.who)
+                // (The mark of an organization reaches a little over the corner of the photo.)
+                let out: CGFloat = 6
+                let face = NSHostingView(rootView: AccountFace(who, l.space ?? Space(), size: MenuLook.who).padding(out))
+                face.frame = NSRect(x: MenuLook.edge - out, y: (MenuLook.tall - MenuLook.who) / 2 - out, width: MenuLook.who + out * 2, height: MenuLook.who + out * 2)
                 addSubview(face)
             }
         }
@@ -390,6 +397,15 @@ final class BeetleMenuCell: NSView {
                 w.draw(with: NSRect(x: x, y: y, width: bounds.width - x - LineOfMenu.ends(l), height: t), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
                 y += t
             }
+            var end = bounds.width - MenuLook.side
+            if l.count > 0 {
+                let (w, wide) = LineOfMenu.count(l), pill = NSRect(x: end - wide, y: ((bounds.height - 20) / 2).rounded(), width: wide, height: 20), s = w.size()
+                NSColor(Ui.accent).setFill()
+                NSBezierPath(roundedRect: pill, xRadius: 10, yRadius: 10).fill()
+                w.draw(at: NSPoint(x: pill.midX - s.width / 2, y: pill.midY - s.height / 2))
+                end -= wide + MenuLook.between
+            }
+            if l.hushed { Self.icon(Ph.bellSlash, MenuLook.icon, NSColor(Ui.faint), in: NSRect(x: end - MenuLook.icon, y: 0, width: MenuLook.icon, height: bounds.height)) }
             if l.on == true { Self.icon(Ph.check, MenuLook.icon, NSColor(Ui.accent), in: NSRect(x: bounds.width - MenuLook.side - MenuLook.icon, y: 0, width: MenuLook.icon, height: bounds.height)) }
         }
     }

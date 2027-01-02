@@ -7,7 +7,9 @@ import SwiftUI
 /// The emoji, read from the app once; and the carbon's own custom ones, asked for each time the picker opens.
 @MainActor @Observable
 final class ChatEmojiStore {
-    static let shared = ChatEmojiStore()
+    private static let each = Each { ChatEmojiStore() }
+    static var shared: ChatEmojiStore { each.now }
+    @ObservationIgnored private let api = Beetle.api
 
     private(set) var set: EmojiSet?
     private(set) var failed = false
@@ -40,7 +42,7 @@ final class ChatEmojiStore {
     #endif
 
     func load() async {
-        async let mine = try? Api.shared.get("/api/emoji/custom")
+        async let mine = try? api.get("/api/emoji/custom")
         if set == nil, !loading {
             loading = true
             failed = false

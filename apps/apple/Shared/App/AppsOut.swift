@@ -4,6 +4,7 @@ import CoreImage.CIFilterBuiltins
 /// What "Updates and apps" says beside this app's own version (each app's UpdatesPart.swift): what is new in it, the
 /// other devices Beetle is on and whether a newer one waits for them, and where to have it for the rest.
 struct AppsOutPart: View {
+    private let api = Beetle.api
     /// This app, as Beetle names it: "macos" or "ios".
     var here: String
     @State private var apps: [AppOut] = []
@@ -75,7 +76,7 @@ struct AppsOutPart: View {
 
     private func load() async {
         // A Beetle from before this says nothing: the link is there all the same.
-        guard let j = try? await Api.shared.get("/api/apps") else { return }
+        guard let j = try? await api.get("/api/apps") else { return }
         withAnimation(.snappy(duration: 0.2)) { apps = j["apps"].array.compactMap(AppOut.init) }
     }
 

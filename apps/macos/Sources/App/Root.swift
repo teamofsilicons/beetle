@@ -2,8 +2,21 @@ import SwiftUI
 import AuthenticationServices
 import CryptoKit
 
-/// The app's window: signing in, then the chats on the left and what is open beside them.
+/// The app's window: what belongs to the account in use, drawn anew when another one is (each keeps the pages it had open), and over
+/// it what is there for all of them.
 struct Root: View {
+    private var accounts = Accounts.shared
+
+    var body: some View {
+        RootOfAccount().id(accounts.now)
+            .overlay { BeginLayer() }
+            .overlay { ToastHost() }
+            .beetleSheet(item: Binding { accounts.asking } set: { accounts.asking = $0 }, width: 400) { AccountAskCard(ask: $0) }
+    }
+}
+
+/// Signing in, then the chats on the left and what is open beside them.
+private struct RootOfAccount: View {
     private var repo = Beetle.repo
     private var flow = SignInFlow.shared
     @State private var loading = false
@@ -32,7 +45,6 @@ struct Root: View {
         }
         .animation(.easeInOut(duration: 0.25), value: repo.signIn == nil)
         .animation(.easeInOut(duration: 0.2), value: repo.me == nil)
-        .overlay { ToastHost() }
         .task(id: repo.signIn) { load() }
     }
 

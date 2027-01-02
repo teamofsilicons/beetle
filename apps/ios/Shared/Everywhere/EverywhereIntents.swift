@@ -44,6 +44,14 @@ struct WorkingAttributes: ActivityAttributes {
     /// Its photo's address, when it has one (the app keeps the bytes where the widget can read them).
     var photo: String?
     var startedAt: Date
+    /// The account it was asked in, and its name where there are several. (Nil on one that began before there could be.)
+    var account: String?
+    var place: String?
+
+    var owner: Owner? { account.flatMap(SessionStore.shared.named) }
+    var name: String { NamedChat(key, of: owner).name }
+    /// The chat a tap opens, in its account.
+    var url: URL { NamedChat(key, of: owner).url }
 
     var who: Who { Who(id: key, name: title, pfp: photo, kind: "silicon", seed: seed) }
 }
@@ -145,11 +153,15 @@ struct BeetleChatEntity: AppEntity, Sendable {
     var kind: String
     var seed: String?
 
-    init(_ c: WidgetStore.Chat) { id = c.key; title = c.title; kind = c.kind; seed = c.isSilicon ? c.who.creature : nil }
+    /// The account it is in, by name, where there are several.
+    var place: String?
+
+    init(_ c: WidgetStore.Chat, of who: Owner?) { id = NamedChat(c.key, of: who).name; title = c.title; kind = c.kind; seed = c.isSilicon ? c.who.creature : nil; place = AccountHere.says(who) }
     init(id: String, title: String, kind: String = "silicon", seed: String? = nil) { self.id = id; self.title = title; self.kind = kind; self.seed = seed }
 
     var displayRepresentation: DisplayRepresentation {
-        let subtitle: LocalizedStringResource = kind == "silicon" ? "Silicon" : kind == "group" ? "Group" : "Chat"
+        let what = kind == "silicon" ? "Silicon" : kind == "group" ? "Group" : "Chat"
+        let subtitle: LocalizedStringResource = "\(place.map { "\(what) · \($0)" } ?? what)"
         if let seed, let png = Creature.image(seed, side: 60, face: true, round: true).pngData() {
             return DisplayRepresentation(title: "\(title)", subtitle: subtitle, image: .init(data: png))
         }
@@ -158,22 +170,19 @@ struct BeetleChatEntity: AppEntity, Sendable {
 }
 
 struct BeetleChatQuery: EntityStringQuery {
-    private func all() async -> [WidgetStore.Chat] {
-        if let c = WidgetStore.chats(), !c.items.isEmpty { return c.items }
-        return await WidgetStore.freshChats(force: true)?.items ?? []
-    }
+    private func all() async -> [BeetleChatEntity] { await WidgetStore.everyChat().map { BeetleChatEntity($0.chat, of: $0.who) } }
 
     func entities(for identifiers: [String]) async throws -> [BeetleChatEntity] {
         let items = await all()
-        return identifiers.compactMap { id in items.first { $0.key == id }.map(BeetleChatEntity.init) }
+        return identifiers.compactMap { id in items.first { $0.id == id } }
     }
 
     func entities(matching string: String) async throws -> [BeetleChatEntity] {
         let q = string.lowercased()
-        return await all().filter { $0.title.lowercased().contains(q) }.map(BeetleChatEntity.init)
+        return await all().filter { $0.title.lowercased().contains(q) }
     }
 
-    func suggestedEntities() async throws -> [BeetleChatEntity] { await all().map(BeetleChatEntity.init) }
+    func suggestedEntities() async throws -> [BeetleChatEntity] { await all() }
 }
 
 /// A silicon the carbon can ask.
@@ -185,34 +194,33 @@ struct BeetleSiliconEntity: AppEntity, Sendable {
     var title: String
     var seed: String
 
-    init(_ c: WidgetStore.Chat) { id = c.key; title = c.title; seed = c.who.creature }
+    var place: String?
+
+    init(_ c: WidgetStore.Chat, of who: Owner?) { id = NamedChat(c.key, of: who).name; title = c.title; seed = c.who.creature; place = AccountHere.says(who) }
 
     var displayRepresentation: DisplayRepresentation {
+        let subtitle: LocalizedStringResource? = place.map { "\($0)" }
         if let png = Creature.image(seed, side: 60, face: true, round: true).pngData() {
-            return DisplayRepresentation(title: "\(title)", image: .init(data: png))
+            return DisplayRepresentation(title: "\(title)", subtitle: subtitle, image: .init(data: png))
         }
-        return DisplayRepresentation(title: "\(title)")
+        return DisplayRepresentation(title: "\(title)", subtitle: subtitle)
     }
 }
 
 struct BeetleSiliconQuery: EntityStringQuery {
-    private func all() async -> [WidgetStore.Chat] {
-        var items = WidgetStore.chats()?.items ?? []
-        if items.isEmpty { items = await WidgetStore.freshChats(force: true)?.items ?? [] }
-        return items.filter(\.isSilicon)
-    }
+    private func all() async -> [BeetleSiliconEntity] { await WidgetStore.everyChat().filter(\.chat.isSilicon).map { BeetleSiliconEntity($0.chat, of: $0.who) } }
 
     func entities(for identifiers: [String]) async throws -> [BeetleSiliconEntity] {
         let items = await all()
-        return identifiers.compactMap { id in items.first { $0.key == id }.map(BeetleSiliconEntity.init) }
+        return identifiers.compactMap { id in items.first { $0.id == id } }
     }
 
     func entities(matching string: String) async throws -> [BeetleSiliconEntity] {
         let q = string.lowercased()
-        return await all().filter { $0.title.lowercased().contains(q) }.map(BeetleSiliconEntity.init)
+        return await all().filter { $0.title.lowercased().contains(q) }
     }
 
-    func suggestedEntities() async throws -> [BeetleSiliconEntity] { await all().map(BeetleSiliconEntity.init) }
+    func suggestedEntities() async throws -> [BeetleSiliconEntity] { await all() }
 }
 
 // ---------- which of the silicons' widgets a home-screen widget shows ----------
@@ -227,7 +235,10 @@ struct MadeWidgetEntity: AppEntity, Sendable {
     /// The line under it: who made it.
     var note: String?
 
-    init(_ w: SiliconWidget) { id = w.key; title = w.title; note = w.silicon.map { "From \($0.label)" } }
+    init(_ w: SiliconWidget, of who: Owner?) {
+        id = w.key; title = w.title
+        note = [w.silicon.map { "From \($0.label)" }, AccountHere.says(who)].compactMap { $0 }.joined(separator: " · ").nilIfBlank
+    }
     init(id: String, title: String, note: String? = nil) { self.id = id; self.title = title; self.note = note }
 
     var displayRepresentation: DisplayRepresentation {
@@ -237,9 +248,10 @@ struct MadeWidgetEntity: AppEntity, Sendable {
 }
 
 struct MadeWidgetQuery: EntityQuery {
-    private func all() async -> [SiliconWidget] {
-        if let m = WidgetStore.made(), !m.widgets.isEmpty { return m.widgets }
-        return await WidgetStore.freshMade(force: true)?.widgets ?? []
+    private func all() async -> [MadeWidgetEntity] {
+        var all = WidgetStore.everyMade()
+        if all.allSatisfy(\.made.widgets.isEmpty) { all = await WidgetStore.freshEvery(force: true) }
+        return all.flatMap { one in one.made.widgets.map { MadeWidgetEntity($0, of: one.who) } }
     }
 
     /// Beetle picks what it shows: a widget that shows nowhere else on this home screen yet.
@@ -249,11 +261,11 @@ struct MadeWidgetQuery: EntityQuery {
     func entities(for identifiers: [String]) async throws -> [MadeWidgetEntity] {
         let all = await all()
         return identifiers.map { id in
-            id == WidgetSpot.auto ? Self.automatic : all.first { $0.key == id }.map(MadeWidgetEntity.init) ?? MadeWidgetEntity(id: id, title: "Gone")
+            id == WidgetSpot.auto ? Self.automatic : all.first { $0.id == id } ?? MadeWidgetEntity(id: id, title: "Gone")
         }
     }
 
-    func suggestedEntities() async throws -> [MadeWidgetEntity] { [Self.automatic] + (await all()).map(MadeWidgetEntity.init) }
+    func suggestedEntities() async throws -> [MadeWidgetEntity] { [Self.automatic] + (await all()) }
 
     /// A new widget is on Any. (iOS keeps what this answers with the widget, and two widgets
     /// alike are one to it: a widget cannot be told apart from another of its size this way.)
@@ -304,9 +316,11 @@ struct WidgetTickIntent: AppIntent {
     init(key: String, row: String, checked: Bool) { self.key = key; self.row = row; self.checked = checked }
 
     func perform() async throws -> some IntentResult {
-        WidgetStore.tick(key, row, checked)
-        WidgetStore.queue(widget: key, row: row, checked: checked)
-        await WidgetStore.patiently(4) { await WidgetStore.flush() }
+        await WidgetStore.asOwner(of: key) {
+            WidgetStore.tick(key, row, checked)
+            WidgetStore.queue(widget: key, row: row, checked: checked)
+            await WidgetStore.patiently(4) { await WidgetStore.flush() }
+        }
         // The same widget may be on the home screen twice: iOS only draws the one that was tapped again.
         WidgetStore.reload(BeetleWidgetKind.silicons)
         return .result()
@@ -325,9 +339,11 @@ struct WidgetTapIntent: AppIntent {
     init(key: String, button: String) { self.key = key; self.button = button }
 
     func perform() async throws -> some IntentResult {
-        WidgetStore.tap(key, button)
-        WidgetStore.queue(widget: key, button: button)
-        await WidgetStore.patiently(4) { await WidgetStore.flush() }
+        await WidgetStore.asOwner(of: key) {
+            WidgetStore.tap(key, button)
+            WidgetStore.queue(widget: key, button: button)
+            await WidgetStore.patiently(4) { await WidgetStore.flush() }
+        }
         return .result()
     }
 }
@@ -396,17 +412,20 @@ struct StopWorkIntent: LiveActivityIntent {
     static let title: LocalizedStringResource = "Stop"
     static let isDiscoverable = false
 
+    /// The chat, with its account (`NamedChat`).
     @Parameter(title: "Chat") var key: String
 
     init() {}
     init(key: String) { self.key = key }
 
     func perform() async throws -> some IntentResult {
-        if key.hasPrefix("s:") { _ = try? await Api.shared.post("\(chatPath(key))/chat/stop") }
+        SessionStore.shared.reload()
+        let chat = NamedChat(key), who = chat.owner ?? SessionStore.shared.owner
+        if chat.key.hasPrefix("s:") { _ = try? await Api.of(who).post("\(chatPath(chat.key))/chat/stop") }
         #if !BEETLE_EXTENSION
-        await MainActor.run { Working.answered(key: key) }
+        await MainActor.run { Working.answered(key: chat.key, of: who) }
         #endif
-        for a in Activity<WorkingAttributes>.activities where a.attributes.key == key {
+        for a in Activity<WorkingAttributes>.activities where a.attributes.name == key {
             await a.end(nil, dismissalPolicy: .immediate)
         }
         return .result()

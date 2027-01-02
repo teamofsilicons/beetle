@@ -3,6 +3,7 @@ import SwiftUI
 // ---------- the list of chats ----------
 
 struct ChatsScreen: View {
+    private let api = Beetle.api
     private var repo = Beetle.repo
     private var nav: Nav { Beetle.nav }
     @State private var filter = ""
@@ -66,7 +67,7 @@ struct ChatsScreen: View {
                     HStack(spacing: 8) {
                         Btn("New chat", look: .primary, icon: Ph.plus) { nav.go(.newChat) }
                         // Members have a Home here and make silicons; a guest talks to the ones they were invited to.
-                        if repo.me?.member == true { Btn("New silicon", look: .secondary, icon: Ph.plus) { nav.go(.newSilicon(resume: nil)) } }
+                        if repo.me?.can.make == true { Btn("New silicon", look: .secondary, icon: Ph.plus) { nav.go(.newSilicon(resume: nil)) } }
                     }
                 }
                 .padding(.top, 40)
@@ -122,13 +123,13 @@ struct ChatsScreen: View {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 if pins.count > 1 && filter.isEmpty { EditButton() }
                 Button { Feel.tap(); nav.go(.settings) } label: { PhIcon(Ph.gearSix, size: 21) }.accessibilityLabel("Settings")
-                if repo.railDM || repo.me?.member == true || !repo.hidden.isEmpty {
+                if repo.railDM || repo.me?.can.make == true || !repo.hidden.isEmpty {
                     Menu {
                         if repo.railDM {
                             Button { nav.go(.newChat) } label: { Label("New chat", systemImage: "message") }
                             Button { nav.go(.newGroup) } label: { Label("New group", systemImage: "person.3") }
                         }
-                        if repo.me?.member == true {
+                        if repo.me?.can.make == true {
                             Button { nav.go(.newSilicon(resume: nil)) } label: { Label("New silicon", systemImage: "sparkles") }
                         }
                         if !repo.hidden.isEmpty {
@@ -214,7 +215,7 @@ struct ChatsScreen: View {
                     Button { repo.mute(item.key, !item.muted) } label: { Label(item.muted ? "Unmute" : "Mute", systemImage: item.muted ? "bell" : "bell.slash") }
                 }
                 if !item.unfinished { Button { nav.go(.info(item.key)) } label: { Label("Info", systemImage: "info.circle") } }
-                if !item.unfinished, Windows.several { Button { openWindow(id: "chat", value: item.key) } label: { Label("Open in new window", systemImage: "macwindow.badge.plus") } }
+                if !item.unfinished, Windows.several { Button { openWindow(id: "chat", value: NamedChat(item.key, of: repo.owner).name) } label: { Label("Open in new window", systemImage: "macwindow.badge.plus") } }
             }
     }
 
@@ -226,7 +227,7 @@ struct ChatsScreen: View {
 
     private func markRead(_ item: RailItem) {
         repo.readHere(item.key)
-        Task { _ = try? await Beetle.api.get("\(chatPath(item.key))/chat") }
+        Task { _ = try? await api.get("\(chatPath(item.key))/chat") }
     }
 }
 
@@ -377,6 +378,7 @@ private struct InvitationRow: View {
 // ---------- a new chat ----------
 
 struct NewChatScreen: View {
+    private let api = Beetle.api
     private let group: Bool
     private var title: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var ready: Bool { !picked.isEmpty && (!group || picked.count > 1 || !title.isEmpty) && title.count <= 120 }
@@ -399,7 +401,7 @@ struct NewChatScreen: View {
         } below: {
             if !group && picked.count > 1 { Field($name, "Group name (optional)", icon: Ph.usersThree) }
         } first: {
-            if !group && repo.me?.member == true {
+            if !group && repo.me?.can.make == true {
                 Button { nav.go(.newSilicon(resume: nil)) } label: {
                     HStack(spacing: 12) {
                         PhIcon(Ph.plus, size: 18, tint: Ui.soft).frame(width: 40, height: 40).background(Ui.muted, in: Shapes.avatar)
@@ -434,7 +436,7 @@ struct NewChatScreen: View {
         busy = true
         Task {
             do {
-                let chat = try await Beetle.api.post("/api/chats", .of(["members": picked.map(\.id), "title": (group || picked.count > 1) && !title.isEmpty ? title : nil]))
+                let chat = try await api.post("/api/chats", .of(["members": picked.map(\.id), "title": (group || picked.count > 1) && !title.isEmpty ? title : nil]))
                 guard let cid = chat.so("id") else { throw ApiError(status: 500, code: "no_chat", message: "That chat couldn’t be started.") }
                 await repo.loadRail()
                 nav.openChat("c:\(cid)")

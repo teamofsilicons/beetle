@@ -336,13 +336,14 @@ struct GiveTo: View {
 
 @MainActor
 enum SignOut {
-    static func ask() {
-        let a = NSAlert()
-        a.messageText = "Sign out of Beetle on this Mac?"
-        a.informativeText = Beetle.mac.runningCount > 0 ? "What silicons are running here stops, and unsent drafts on this Mac are removed." : "Unsent drafts on this Mac are removed. What silicons were let into here is turned off."
+    /// Out of the account in use, or (`all`) out of every one here.
+    static func ask(all: Bool = false) {
+        let accounts = Accounts.shared, who = accounts.now, a = NSAlert(), name = accounts.says(who)
+        a.messageText = all ? "Sign out of all accounts on this Mac?" : name.map { "Sign out of \($0 == "Individual" ? "your individual account" : $0) on this Mac?" } ?? "Sign out of Beetle on this Mac?"
+        a.informativeText = (all ? !ThisMac.silicons.isEmpty : Beetle.mac.runningCount > 0) ? "What silicons are running here stops, and unsent drafts on this Mac are removed." : "Unsent drafts on this Mac are removed. What silicons were let into here is turned off."
         a.addButton(withTitle: "Sign Out")
         a.addButton(withTitle: "Cancel")
         guard a.runModal() == .alertFirstButtonReturn else { return }
-        Task { await Beetle.repo.signOut() }
+        Task { if all { await accounts.signOutAll() } else if let who { await accounts.signOut(who) } }
     }
 }

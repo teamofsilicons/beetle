@@ -5,7 +5,7 @@ import SwiftUI
 extension Calls {
     /// Ring lets whoever is on a call add to it: while it is on, and while it still rings for the one who placed it.
     var canAdd: Bool {
-        (pretending ? !there.isEmpty : Beetle.repo.features.addToCall) && stands
+        (pretending ? !there.isEmpty : repo.features.addToCall) && stands
     }
 
     private var stands: Bool {
@@ -20,7 +20,7 @@ extension Calls {
 
     /// Whether the carbon may take this one off the call, or stop their ring. On a call of two they hang up instead.
     func canRemove(_ f: CallFace) -> Bool {
-        guard Beetle.repo.features.removeFromCall || pretending, stands, let ui = now, !ui.people.isEmpty, let call else { return false }
+        guard repo.features.removeFromCall || pretending, stands, let ui = now, !ui.people.isEmpty, let call else { return false }
         return !asking.contains { $0.id == f.who.id } && call.mayRemove(f.who, me: me?.key ?? "")
     }
 

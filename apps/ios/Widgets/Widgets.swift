@@ -85,14 +85,14 @@ struct SiliconProvider: AppIntentTimelineProvider {
         guard WidgetStore.signedIn else { return [SiliconEntry(date: Date(), kind: .signedOut)] }
         // Its spot: the one its carbon set it to, else whatever Beetle says widgets of its size show.
         let spot = WidgetSpot(size: SiliconWidgetView.size(family), pin: configuration.widget?.id, slot: slot)
-        var made = fresh ? await WidgetStore.freshMade() : WidgetStore.made()
-        if fresh, let told = await WidgetStore.tell(spot, placed: placed) { made = told }
-        let all = made?.widgets ?? []
+        if fresh { _ = await WidgetStore.freshEvery(); await WidgetStore.tell(spot, placed: placed) }
+        let made = WidgetStore.everyMade().map(\.made)
+        let all = made.flatMap(\.widgets)
         // A spot Beetle gave nothing (every widget is shown in another, or iOS still counts this
         // widget as it was before it was resized, and that holds on to what it showed) is not left
         // empty: it shows a widget no spot was set to, else the first.
         let set = Set(WidgetStore.spots().compactMap(\.pin))
-        let key = spot.pin ?? made?.spots?[spot.id] ?? (all.first { !set.contains($0.key) } ?? all.first)?.key
+        let key = spot.pin ?? made.lazy.compactMap { $0.spots?[spot.id] }.first ?? (all.first { !set.contains($0.key) } ?? all.first)?.key
         guard let w = all.first(where: { $0.key == key }) else {
             return [SiliconEntry(date: Date(), kind: spot.pin != nil ? .gone : .none)]
         }
@@ -148,7 +148,7 @@ struct WorkingLiveActivity: Widget {
             WorkingLockView(attributes: context.attributes, state: context.state)
                 .activityBackgroundTint(Ui.background)
                 .activitySystemActionForegroundColor(Ui.ink)
-                .widgetURL(ChatsWidgetView.chatURL(context.attributes.key))
+                .widgetURL(context.attributes.url)
         } dynamicIsland: { context in
             let a = context.attributes
             let s = context.state
@@ -192,7 +192,7 @@ struct WorkingLiveActivity: Widget {
                 WidgetFace(who: a.who, photo: photo, size: 22)
             }
             .keylineTint(color)
-            .widgetURL(ChatsWidgetView.chatURL(a.key))
+            .widgetURL(a.url)
         }
     }
 }

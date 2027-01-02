@@ -4,7 +4,9 @@ import SwiftUI
 @MainActor
 @Observable
 final class OpenCards {
-    static let shared = OpenCards()
+    private static let each = Each { OpenCards() }
+    static var shared: OpenCards { each.now }
+    @ObservationIgnored private let api = Beetle.api
 
     private var known: [String: OpenCard] = [:]
     @ObservationIgnored private var asking: [String: Task<OpenCard?, Never>] = [:]
@@ -17,7 +19,7 @@ final class OpenCards {
         if let c = known[key] { return c }
         if let t = asking[key] { return await t.value }
         let t = Task { () -> OpenCard? in
-            guard let j = try? await Beetle.api.get("/api/open/card?u=\(key.enc)"), j.isObject, j["error"].isObject == false else { return nil }
+            guard let j = try? await api.get("/api/open/card?u=\(key.enc)"), j.isObject, j["error"].isObject == false else { return nil }
             return OpenCard(j)
         }
         asking[key] = t
@@ -76,6 +78,7 @@ enum Open {
 /// A link as its card: what it is called, its kind and size and whose it is, and a deck's first
 /// slide (web/tab/tab.js carded). Until Beetle has said, and when it has nothing to say, `plain`.
 struct OpenCardView<Plain: View>: View {
+    private let api = Beetle.api
     var url: URL
     var wide: CGFloat = 320
     @ViewBuilder var plain: () -> Plain
@@ -85,7 +88,7 @@ struct OpenCardView<Plain: View>: View {
             if let c = OpenCards.shared.card(url), c.drawn { OpenCardFace(card: c, wide: wide) { Open.follow(c, url) } } else { plain() }
         }
         .task(id: url) {
-            if Access.shared.opens(url), OpenLinks.wants(url, base: Beetle.api.base) { _ = await OpenCards.shared.ask(url) }
+            if Access.shared.opens(url), OpenLinks.wants(url, base: api.base) { _ = await OpenCards.shared.ask(url) }
         }
     }
 }
@@ -167,7 +170,9 @@ struct OpenCardFace: View {
 @MainActor
 @Observable
 final class OpenPreviews {
-    static let shared = OpenPreviews()
+    private static let each = Each { OpenPreviews() }
+    static var shared: OpenPreviews { each.now }
+    @ObservationIgnored private let api = Beetle.api
 
     private var peeks: [String: OpenPeek] = [:]
     @ObservationIgnored private var none: Set<String> = []
@@ -183,7 +188,7 @@ final class OpenPreviews {
         asking.insert(address)
         defer { asking.remove(address) }
         do {
-            let j = try await Beetle.api.get(address)
+            let j = try await api.get(address)
             if let p = OpenPeek(j) {
                 if peeks.count > 300 { peeks.removeAll() }
                 peeks[address] = p
@@ -287,9 +292,9 @@ enum OpenFile {
         return n
     }
 
-    static func fetch(_ address: String, name: String, cache: URL? = nil, watch: DownloadWatch? = nil) async throws -> URL {
-        let api = Api.shared
-        let owner = api.store.current
+    /// (As the account in use, or the one of `api`.)
+    static func fetch(_ address: String, name: String, cache: URL? = nil, as api: Api = .shared, watch: DownloadWatch? = nil) async throws -> URL {
+        let owner = api.signIn
         let url = api.url(address)
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 600)
         request.httpShouldHandleCookies = false
@@ -297,7 +302,7 @@ enum OpenFile {
         let (tmp, res) = try await URLSession.shared.download(for: request, delegate: watch)
         defer { try? FileManager.default.removeItem(at: tmp) }
         try Task.checkCancellation()
-        guard owner == api.store.current else { throw CancellationError() }
+        guard owner == api.signIn else { throw CancellationError() }
         guard let http = res as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             let said = (try? Data(contentsOf: tmp, options: .mappedIfSafe)).flatMap { JSON.parse($0) }?["error"]
             throw ApiError(status: (res as? HTTPURLResponse)?.statusCode ?? 0, code: said?.so("code") ?? "file_unavailable",

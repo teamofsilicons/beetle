@@ -107,6 +107,9 @@ final class CallKitCenter: NSObject {
         return u
     }
 
+    /// "Pebble · Acme", where several accounts are signed in here.
+    private static func placed(_ name: String, _ who: Owner?) -> String { Accounts.shared.says(who).map { "\(name) · \($0)" } ?? name }
+
     private func update(for r: Ringing) -> CXCallUpdate {
         let name: String
         if r.group {
@@ -115,7 +118,7 @@ final class CallKitCenter: NSObject {
         } else {
             name = r.from.label
         }
-        return update(name: name, handle: r.from.id, video: r.video)
+        return update(name: Self.placed(name, r.owner), handle: NamedChat(r.from.id, of: r.owner).name, video: r.video)
     }
 
     // ---------- what Calls tells the system ----------
@@ -155,7 +158,7 @@ final class CallKitCenter: NSObject {
     func answer(_ uuid: UUID, ring r: Ringing) {
         if ringing.contains(uuid) { requestAnswer(uuid, r); return }
         guard !carrying.contains(uuid) else { return }
-        guard Self.carries else { began(uuid, handle: r.from.id, name: r.from.label); return }
+        guard Self.carries else { began(uuid, handle: r.from.id, name: r.from.label, of: r.owner); return }
         ringing.insert(uuid)
         provider.reportNewIncomingCall(with: uuid, update: update(for: r)) { error in
             Task { @MainActor in
@@ -163,7 +166,7 @@ final class CallKitCenter: NSObject {
                 if error == nil { kit.requestAnswer(uuid, r); return }
                 // A Focus filters it: the call goes on without CallKit's incoming call.
                 kit.ringing.remove(uuid)
-                kit.began(uuid, handle: r.from.id, name: r.from.label)
+                kit.began(uuid, handle: r.from.id, name: r.from.label, of: r.owner)
             }
         }
     }
@@ -175,13 +178,15 @@ final class CallKitCenter: NSObject {
             Task { @MainActor in
                 let kit = CallKitCenter.shared
                 if kit.ringing.remove(uuid) != nil { kit.provider.reportCall(with: uuid, endedAt: Date(), reason: .answeredElsewhere) }
-                kit.began(uuid, handle: r.from.id, name: r.from.label)
+                kit.began(uuid, handle: r.from.id, name: r.from.label, of: r.owner)
             }
         }
     }
 
     /// This phone started carrying a call the system did not ring for: one placed here.
-    func began(_ uuid: UUID, handle: String, name: String, video: Bool = false) {
+    func began(_ uuid: UUID, handle plain: String, name called: String, video: Bool = false, of whose: Owner? = nil) {
+        let who = whose ?? Beetle.calls.whose
+        let handle = NamedChat(plain, of: who).name, name = Self.placed(called, who)
         guard !isKnown(uuid) else { return }
         guard Self.carries else {
             byHand.insert(uuid)
@@ -227,6 +232,7 @@ final class CallKitCenter: NSObject {
 
     /// The call goes by another name: somebody was added to it, or left.
     func named(_ uuid: UUID, _ name: String) {
+        let name = Self.placed(name, calls?.whose)
         names[uuid]?.name = name
         guard carrying.contains(uuid) else { return }
         let u = CXCallUpdate()
@@ -443,12 +449,11 @@ extension CallKitCenter: @preconcurrency PKPushRegistryDelegate {
     /// `ringing` being what the feed's call.ring carries (server/ringing.js).
     private func took(_ payload: [AnyHashable: Any], mustReport: Bool, completion: @escaping () -> Void) {
         let b = JSON(any: payload["beetle"])
-        let r = Ringing(b["ringing"])
+        let named = b.so("for"), who = named.map(SessionStore.shared.named) ?? SessionStore.shared.signIns.inUse
+        let r = Ringing(b["ringing"]).of(who)
         let uuid = r.ringid.isBlank ? UUID() : Calls.uuid(for: r.ringid)
-        let mine = SessionStore.shared.current?.accountId ?? ""
-        let forMe = b.so("for").map { mine.isBlank || $0 == mine } ?? true
-        guard let calls, SessionStore.shared.current != nil, forMe, b.s("type") == "call", !r.ringid.isBlank else {
-            // Signed out, another account's, or not a call: PushKit is still owed a call.
+        guard let calls, who != nil, b.s("type") == "call", !r.ringid.isBlank else {
+            // Of an account that isn't signed in here any more, or not a call: PushKit is still owed a call.
             if mustReport { reportAndEnd(uuid, name: "Beetle", handle: "Beetle", cause: .failed, completion: completion) } else { completion() }
             return
         }

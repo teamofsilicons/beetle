@@ -98,7 +98,7 @@ struct SettingsFind: Identifiable, Hashable {
             .init(title: "What is kept on this \(it)", part: .storage, words: "space clear cache chats photos media size delete"),
             .init(title: "Keep media for", part: .storage, words: "days photos videos download"),
         ]
-        if repo.me?.member == true {
+        if repo.me?.can.home == true {
             out += [
                 .init(title: "AI accounts", part: .home, words: "add connect provider claude chatgpt codex gemini google openai anthropic opencode pi subscription"),
                 .init(title: "What is left of each account", part: .home, words: "usage limits weekly hour resets starts over percent"),

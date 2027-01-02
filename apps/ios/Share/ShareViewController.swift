@@ -45,18 +45,20 @@ final class ShareViewController: UIViewController {
         guard !started else { return }
         started = true
         // Signed out: keep the share until the user signs in and chooses a destination.
-        let owner = SessionStore.shared.current
+        let signedIn = SessionStore.shared.current != nil
         let providers = (extensionContext?.inputItems as? [NSExtensionItem] ?? []).flatMap { $0.attachments ?? [] }
         let words = (extensionContext?.inputItems as? [NSExtensionItem] ?? []).compactMap { $0.attributedContentText?.string.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
         // Shared on a suggested conversation: the chat is known already.
-        let key = owner == nil ? nil : (extensionContext?.intent as? INSendMessageIntent)?.conversationIdentifier
+        let chat = signedIn ? (extensionContext?.intent as? INSendMessageIntent)?.conversationIdentifier.map { NamedChat($0) } : nil
         Task {
             let folder = SharedBox.open()
-            let items = await ShareGather.gather(providers, words: words, key: key, into: folder)
+            var items = await ShareGather.gather(providers, words: words, key: chat?.key, into: folder)
+            items.account = chat?.owner?.accountId
             // Written last: from here on the app can take it, whether it is opened from here or by hand.
-            guard owner == SessionStore.shared.reload() else {
+            SessionStore.shared.reload()
+            if let who = chat?.owner, !SessionStore.shared.has(who) {
                 SharedBox.discard(folder)
-                say("The account changed. Share again to choose a chat.")
+                say("You’re signed out of that account. Share again to choose a chat.")
                 return
             }
             guard !items.isEmpty, SharedBox.save(items, in: folder) else {

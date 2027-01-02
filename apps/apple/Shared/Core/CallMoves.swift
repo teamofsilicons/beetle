@@ -49,6 +49,9 @@ struct CallOffer: Hashable, Sendable {
     var to = CallDevice()
     var video = false
     var expiresInMs = 60_000
+    /// The account of this device the call is in.
+    var owner: Owner?
+    func of(_ who: Owner?) -> CallOffer { var o = self; o.owner = who; return o }
 
     init(ringid: String, with: Who, to: CallDevice) { self.ringid = ringid; self.with = with; self.to = to }
 

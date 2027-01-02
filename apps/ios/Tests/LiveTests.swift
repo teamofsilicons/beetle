@@ -12,7 +12,7 @@ final class LiveTests: XCTestCase {
         guard let at = ProcessInfo.processInfo.environment["BEETLE_LIVE"], at.hasPrefix("http://127.0.0.1:") else { throw XCTSkip("No Beetle to try this on") }
         base = at
         UserDefaults.standard.set(at, forKey: "beetle_url")
-        Beetle.repo.adopt(SignIn(base: at, sid: "dev", accountId: "c:dev"))
+        Accounts.shared.alone(SignIn(base: at, sid: "dev", accountId: "c:dev"))
         Beetle.foreground = true
     }
 

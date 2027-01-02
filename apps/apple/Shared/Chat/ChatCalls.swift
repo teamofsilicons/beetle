@@ -21,7 +21,11 @@ final class ChatCalls {
     /// What the feed said while Beetle was asked: newer than its answer.
     @ObservationIgnored private var heard: [ChatCall] = []
 
-    init(key: String, base: String) { self.key = key; self.base = base }
+    @ObservationIgnored private let owner: Owner?
+    @ObservationIgnored private let api: Api
+    @ObservationIgnored private let repo: Repo
+
+    init(key: String, base: String, of repo: Repo) { self.key = key; self.base = base; self.repo = repo; owner = repo.owner; api = repo.api }
 
     /// The ones to show among messages that go back to `from`, with more of the chat before them or not.
     func shown(from: String?, whole: Bool) -> [ChatCall] {
@@ -52,12 +56,12 @@ final class ChatCalls {
     private func show(_ next: [ChatCall]) { if next != list { list = next } }
 
     private func recall(_ from: String) {
-        guard let owner = SessionStore.shared.owner, kept == nil || from < kept! else { return }
+        guard let owner, kept == nil || from < kept! else { return }
         kept = from
         Task {
             // (One that went on when it was last heard of is over by now, or Beetle says so itself.)
             let old = await ChatArchive.shared.calls(key, from: from, owner: owner).filter(\.over)
-            guard owner == SessionStore.shared.owner, !old.isEmpty else { return }
+            guard SessionStore.shared.has(owner), !old.isEmpty else { return }
             let there = Set(list.map(\.ringid))
             show(CallLog.with(old.filter { c in !there.contains(c.ringid) && (have.map { c.at < $0 } ?? true) }, in: list))
         }
@@ -65,14 +69,14 @@ final class ChatCalls {
 
     private func read() async {
         // What this Beetle can do may still be on its way when a chat is the first thing opened.
-        for _ in 0..<50 where !Beetle.repo.featuresKnown { try? await Task.sleep(for: .milliseconds(100)) }
+        for _ in 0..<50 where !repo.featuresKnown { try? await Task.sleep(for: .milliseconds(100)) }
         var wait = 0
-        while !Task.isCancelled, Beetle.repo.features.callLog, let owner = SessionStore.shared.owner, let from = want, have == nil || from < have! {
+        while !Task.isCancelled, repo.features.callLog, let owner, let from = want, have == nil || from < have! {
             let until = have, asked = turn
             heard = []
             do {
-                let j = try await Beetle.api.get("\(base)/calls?since=\(from.enc)" + (until.map { "&until=\($0.enc)" } ?? ""))
-                guard !Task.isCancelled, owner == SessionStore.shared.owner else { return }
+                let j = try await api.get("\(base)/calls?since=\(from.enc)" + (until.map { "&until=\($0.enc)" } ?? ""))
+                guard !Task.isCancelled, SessionStore.shared.has(owner) else { return }
                 let got = CallLog.with(heard, in: j.list("calls", ChatCall.init))
                 show(CallLog.with(got, from: from, until: until, in: list))
                 ChatWrites.send { [key] in await ChatArchive.shared.calls(key, are: got, from: from, until: until, owner: owner) }

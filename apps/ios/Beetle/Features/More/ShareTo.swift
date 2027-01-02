@@ -7,6 +7,8 @@ import UIKit
 struct ShareToScreen: View {
     private var repo = Beetle.repo
     private var sharing = Sharing.shared
+    private var accounts = Accounts.shared
+    @State private var who = Accounts.shared.now
     @State private var search = ""
 
     private var chats: [RailItem] {
@@ -21,6 +23,7 @@ struct ShareToScreen: View {
             if let shared = sharing.pending {
                 List {
                     SharedPreview(items: shared).plain(insets: EdgeInsets(top: 6, leading: 14, bottom: 10, trailing: 14))
+                    if accounts.several, search.isBlank { AccountPicks(now: who) { sharing.look(in: $0) }.plain() }
                     if search.isBlank {
                         let suggestions = ShareSuggestions.ranked(chats, recent: Beetle.prefs.shareSends)
                         if !suggestions.isEmpty {
@@ -63,12 +66,43 @@ struct ShareToScreen: View {
         .navigationTitle("Send to…")
         .navigationBarTitleDisplayMode(.inline)
         // Left without picking a chat: what was shared is let go. (Picked, it is no longer waiting here.)
-        .onDisappear { sharing.drop() }
+        // (Nor when another account's chats are looked at: it goes along.)
+        .onDisappear { if who == accounts.now { sharing.drop() } }
     }
 
     private func pick(_ key: String) {
         Feel.tap()
         sharing.send(to: key)
+    }
+}
+
+/// Which account's chats these are, and the others to pick from.
+private struct AccountPicks: View {
+    var now: Owner?
+    var pick: (Owner) -> Void
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(Accounts.shared.here.filter { $0.state == .ok }) { a in
+                    let on = a.owner == now
+                    Button { Feel.tick(); pick(a.owner) } label: {
+                        HStack(spacing: 7) {
+                            AccountFace(a, size: 24)
+                            Text(verbatim: a.place).type(on ? Txt.label : Txt.label.color(Ui.secondary)).lineLimit(1)
+                        }
+                        .padding(.leading, 6).padding(.trailing, 12).frame(height: 38)
+                        .background(on ? Ui.muted : .clear, in: Shapes.control)
+                        .overlay { Shapes.control.strokeBorder(Ui.border, lineWidth: on ? 0 : 1) }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Chats in \(a.place)")
+                    .accessibilityAddTraits(on ? .isSelected : [])
+                }
+            }
+            .padding(.horizontal, 14).padding(.vertical, 6)
+        }
     }
 }
 

@@ -66,7 +66,7 @@ enum SiliconLive {
                     let hex = data.map { String(format: "%02x", $0) }.joined()
                     guard hex != startToken else { continue }
                     Beetle.prefs.set(hex, tokenKey)
-                    Beetle.phone.checkIn(force: true)
+                    AppHooks.signed { Beetle.phones.of($0).checkIn(force: true) }
                 }
             }
         }
@@ -77,24 +77,35 @@ enum SiliconLive {
 
     /// Beetle is on screen again: what silicons made meanwhile shows now.
     static func onForeground() {
-        guard Beetle.repo.signedIn, enabled else { return }
-        Task { await Beetle.phone.sync() }
+        guard enabled else { return }
+        AppHooks.signed { who in Task { await Beetle.phones.of(who).sync() } }
     }
 
     /// A fresh phone state came from Beetle.
-    static func adopt(_ raw: JSON) {
+    static func adopt(_ raw: JSON, of who: Owner?) {
         guard let lives = lives(in: raw) else { return }
         let before = chain
-        chain = Task { await before?.value; await sync(lives) }
+        chain = Task { await before?.value; await sync(lives, of: who) }
     }
 
-    /// Signed out: nothing of the carbon's stays on the lock screen.
-    static func forget() {
-        for list in watched.values { list.forEach { $0.cancel() } }
-        watched = [:]; tokens = [:]; told = [:]
-        Config.defaults.removeObject(forKey: swipedKey)
-        let all = Activity<SiliconLiveAttributes>.activities
+    /// An account signed out: nothing of it stays on the lock screen. `last`: nor is any other signed in.
+    static func forget(_ who: Owner, last: Bool) {
+        let all = Activity<SiliconLiveAttributes>.activities.filter { last || owner(of: $0.attributes.key) == who }
+        for a in all {
+            watched.removeValue(forKey: a.id)?.forEach { $0.cancel() }
+            tokens[a.attributes.key] = nil; told[a.attributes.key] = nil
+        }
+        if last { Config.defaults.removeObject(forKey: swipedKey) }
         Task { for a in all { await end(a) } }
+    }
+
+    /// The account whose silicon keeps this: a silicon's handle is its own, whichever account knows it. (Beetle starts some by a push,
+    /// which doesn't say.)
+    private static func owner(of key: String) -> Owner? {
+        let signed = Beetle.store.all.map(\.owner), handle = String(key.prefix { $0 != "/" })
+        if signed.count < 2 { return signed.first }
+        return signed.first { lives(in: Beetle.phones.of($0).state.raw)?.contains { $0.key == key } == true }
+            ?? signed.first { who in Beetle.phones.of(who).state.silicons.contains { $0.handle == handle } || Beetle.repos.of(who).item("s:" + handle) != nil }
     }
 
     // ---------- keeping in step ----------
@@ -103,12 +114,14 @@ enum SiliconLive {
 
     /// What is on the lock screen, made to match what Beetle lists: changed, started (only while the
     /// app is in front: iOS starts none otherwise), or ended.
-    static func sync(_ lives: [Item]) async {
+    static func sync(_ lives: [Item], of who: Owner?) async {
         let listed = Set(lives.map(\.key))
         var have: [String: Activity<SiliconLiveAttributes>] = [:]
         for a in Activity<SiliconLiveAttributes>.activities where running(a) {
             let key = a.attributes.key
             if demo(key) { continue }
+            // Another account's is for that one to say.
+            if !listed.contains(key), let whose = owner(of: key), whose != who { continue }
             if !listed.contains(key) || have[key] != nil { await end(a) } else { have[key] = a }
         }
         for item in lives {
@@ -165,10 +178,10 @@ enum SiliconLive {
 
     /// Beetle hears the activity's push token (again, if it did not get through before).
     private static func tell(_ key: String) {
-        guard let token = tokens[key], told[key] != token, Beetle.repo.signedIn, let path = path(key) else { return }
+        guard let token = tokens[key], told[key] != token, let who = owner(of: key), let path = path(key) else { return }
         Task {
             let body = JSON.of(["device": Beetle.prefs.deviceId, "token": token, "env": WorkingPush.env])
-            if (try? await Beetle.api.put(path, body)) != nil, tokens[key] == token { told[key] = token }
+            if (try? await Api.of(who).put(path, body)) != nil, tokens[key] == token { told[key] = token }
         }
     }
 
@@ -177,8 +190,8 @@ enum SiliconLive {
         all[key] = When.iso()
         Config.defaults.set(all, forKey: swipedKey)
         tokens[key] = nil; told[key] = nil
-        guard Beetle.repo.signedIn, let path = path(key) else { return }
-        Task { _ = try? await Beetle.api.request("DELETE", path, .of(["device": Beetle.prefs.deviceId])) }
+        guard let who = owner(of: key), let path = path(key) else { return }
+        Task { _ = try? await Api.of(who).request("DELETE", path, .of(["device": Beetle.prefs.deviceId])) }
     }
 
     /// The carbon swiped this one away, and its silicon has not changed it since: it stays away.

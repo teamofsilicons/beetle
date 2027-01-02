@@ -7,6 +7,7 @@ import SwiftUI
 
 /// A silicon's settings: their list on the left, the part that is open beside it.
 struct SiliconPage: View {
+    private let api = Beetle.api
     var handle: String
     var part: SiliconPart
     private var repo: Repo { Beetle.repo }
@@ -54,7 +55,7 @@ struct SiliconPage: View {
     }
 
     private func load() async {
-        do { repo.took(SiliconSpec(try await Beetle.api.get(SiliconSave.path(handle)))); problem = nil } catch { problem = error.saying }
+        do { repo.took(SiliconSpec(try await api.get(SiliconSave.path(handle)))); problem = nil } catch { problem = error.saying }
     }
 
     private var nav: some View {

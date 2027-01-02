@@ -405,6 +405,7 @@ struct DiffLines: View {
 
 /// Prompts and DNA of a silicon that exists. Each change is saved as it is made and waits for a restart.
 struct SiliconMindsScreen: View {
+    private let api = Beetle.api
     var handle: String
     @State private var store: MindsStore?
     @State private var problem: String?
@@ -435,12 +436,12 @@ struct SiliconMindsScreen: View {
 
     private func load() async {
         do {
-            let v = MindsView(try await Beetle.api.get(at))
+            let v = MindsView(try await api.get(at))
             problem = nil
             if let store { store.took(v); return }
             let at = at, handle = handle
-            store = MindsStore(v, running: repo.silicon(handle)?.stage == "deployed", again: { MindsView(try await Beetle.api.get(at)) }) { e, now in
-                let got = MindsView(try await SiliconSave.write { try await Beetle.api.patch(at, e.json.merging(.of(["revision": now.revision]))) })
+            store = MindsStore(v, running: repo.silicon(handle)?.stage == "deployed", again: { MindsView(try await api.get(at)) }) { e, now in
+                let got = MindsView(try await SiliconSave.write { try await api.patch(at, e.json.merging(.of(["revision": now.revision]))) })
                 Task { await SiliconSave.refresh(handle) }
                 return got
             }
@@ -453,7 +454,7 @@ struct SiliconMindsScreen: View {
         Task {
             defer { undoing = false }
             do {
-                store.took(MindsView(try await Beetle.api.post("\(at)/undo", .object([:]))))
+                store.took(MindsView(try await api.post("\(at)/undo", .object([:]))))
                 store.typed = [:]
                 Feel.success()
                 Toast.show(waits ? "Your changes were dropped." : "What it had before is back. It applies when it restarts.")

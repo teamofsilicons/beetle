@@ -160,13 +160,15 @@ enum AppHooks {
     static func launched() {
         guard !started else { return }
         started = true
+        Accounts.shared.start()
         Beetle.notifier.start()
         Beetle.here.turned = { Beetle.repo.looking() }
         Beetle.desk.start()
         Beetle.calls.start()
         Outbox.start()
-        NotificationCenter.default.addObserver(forName: Api.signedOut, object: nil, queue: .main) { _ in
-            Task { @MainActor in if Beetle.repo.signedIn { Beetle.repo.forget() } }
+        NotificationCenter.default.addObserver(forName: Api.signedOut, object: nil, queue: .main) { n in
+            let end = n.object as? Api.Ended
+            Task { @MainActor in if let end { Accounts.shared.refused(end) } }
         }
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { _ in
             Task { @MainActor in woke() }
@@ -175,14 +177,13 @@ enum AppHooks {
             Task { @MainActor in front(NSApp.isActive) }
         }
         #if DEBUG
-        // A development Beetle (BEETLE_DEV=1) has no sign-in: `-beetle_sid dev` skips the sign-in page.
-        if let sid = UserDefaults.standard.string(forKey: "beetle_sid"), !sid.isEmpty {
-            Beetle.repo.adopt(SignIn(base: Config.baseURL, sid: sid, accountId: "c:dev"))
-            Beetle.repo.recall()
-        }
+        // A development Beetle (BEETLE_DEV=1) has no sign-in: `-beetle_sid dev` skips the sign-in page. With
+        // `npm run dev:orgs` there are several: `-beetle_sid c:dev=<sid>,c:dev.acme=<sid>`.
+        if let sid = UserDefaults.standard.string(forKey: "beetle_sid"), !sid.isEmpty { Accounts.shared.adopt(sid) }
         // `-beetle_open beetle://home` opens a page at launch, without the system asking first.
         if let link = UserDefaults.standard.string(forKey: "beetle_open"), let url = URL(string: link) { Links.open(url) }
         Measure.start()
+        DoList.start()
         #endif
         Beetle.updates.start()
         Handed.start()
@@ -209,43 +210,70 @@ enum AppHooks {
     private static func woke() {
         guard Beetle.repo.signedIn else { return }
         Beetle.repo.refeed()
-        Beetle.mac.woke()
+        signed { Beetle.macs.of($0).woke() }
     }
+
+    /// For each account signed in here.
+    static func signed(_ run: (Owner) -> Void) { for s in SessionStore.shared.all { run(s.owner) } }
 
     /// Signed in, and everything is read: what waited for it happens now.
     static func ready() {
         ChatModel.resumeDrafts()
         Beetle.repo.startFeed()
-        Beetle.mac.start()
+        signed { Beetle.macs.of($0).start() }
         Beetle.widgets.signedIn()
+        Accounts.shared.look()
         Task { await Access.shared.load() }
         Links.flush()
         Handed.flush()
     }
 
+    /// Another account is about to show: what is over the window goes, and the drafts are kept.
+    static func leaving() {
+        ChatModel.backgroundDrafts()
+        Beetle.repo.rests()
+        SettingsPlace.shared.close()
+        Beetle.nav.over = nil
+        Toast.clear()
+        BeetleMenu.close()
+    }
+
+    /// Another account shows now. Its window is drawn by what was known of it (Root.swift asks for the rest).
+    static func arrived() {
+        Beetle.notifier.badge()
+        Beetle.here.turned()
+        RunningPanel.shared.look()
+        Beetle.calls.switched()
+        Accounts.shared.look()
+    }
+
     /// Signed in again as the same carbon.
     static func again() {
         Beetle.repo.startFeed()
-        Beetle.mac.woke()
+        Beetle.macs.of(Beetle.repo.owner).woke()
         OpenCards.shared.forget()
         OpenWindow.again()
         Task { await Access.shared.load(now: true) }
     }
 
-    static func signedOut() {
-        Beetle.notifier.clearAll()
-        Beetle.mac.forget()
-        Beetle.widgets.clear()
-        Beetle.calls.signedOut()
-        OpenWindow.closeAll()
+    /// They sign out of an account themselves: Beetle forgets this Mac for it while it still may be asked.
+    static func goodbye(_ who: Owner) async { await Beetle.macs.of(who).leave() }
+
+    /// An account is signed in no more on this Mac; `last`: nor is any other. (What is there for each account goes with it, see `Each`.)
+    static func signedOut(_ who: Owner, last: Bool) {
+        Beetle.notifier.clear(of: who, last: last)
+        Beetle.macs.of(who).forget()
+        // Another person signing in on this Mac is another computer to Beetle.
+        if last { Prefs.shared.d.removeObject(forKey: "device_id") }
+        Beetle.widgets.clear(who, last: last)
+        Beetle.calls.signedOut(who)
+        OpenWindow.closeAll(of: who)
         Access.shared.forget()
-        ChatEmojiStore.shared.forget()
-        Mentions.shared.forget()
     }
 
     static func mayQuit() -> NSApplication.TerminateReply {
         guard started else { return .terminateNow }
-        let busy = Beetle.mac.runningCount
+        let busy = ThisMac.silicons.count
         guard busy > 0 || Beetle.calls.busy else { return leave() }
         let a = NSAlert()
         a.messageText = Beetle.calls.busy ? "You’re in a call. Quit Beetle?" : busy == 1 ? "A silicon is working on this Mac. Quit Beetle?" : "Silicons are working on this Mac. Quit Beetle?"
@@ -270,8 +298,8 @@ enum AppHooks {
     static func quitting() {
         guard started else { return }
         ChatModel.backgroundDrafts()
-        if let word = Beetle.here.goodbye { Beetle.api.goodbye("/api/feed/\(Beetle.repo.tab)/here", word.json) }
-        Beetle.mac.quit()
+        if let word = Beetle.here.goodbye { Beetle.api.goodbye("/api/feed/\(Repo.tab)/here", word.json) }
+        ThisMac.all.forEach { $0.quit() }
         Beetle.calls.end()
     }
 }
@@ -298,6 +326,7 @@ enum Links {
 
     static func open(_ url: URL) {
         if url.host == "signed-in", !web(url) { SignInFlow.shared.returned(url); return }
+        Accounts.shared.turn(to: url)
         guard Beetle.repo.me != nil else { waiting.append(url); return }
         go(url)
     }
@@ -421,7 +450,7 @@ enum DockMenu {
         }
         if menu.items.count > 0 { menu.addItem(.separator()) }
         add("New Chat") { Windows.main(); Beetle.nav.over = .newChat }
-        if Beetle.mac.runningCount > 0 { add("Stop Everything") { Beetle.mac.stopEverything() } }
+        if !ThisMac.silicons.isEmpty { add("Stop Everything") { ThisMac.stopAll() } }
         return menu
     }
 }

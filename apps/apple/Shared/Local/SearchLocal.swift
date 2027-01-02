@@ -124,23 +124,26 @@ final class LocalSearch: Sendable {
     /// Empties it. It is made again at once, in the background.
     func clear() async { await index.clear(); pokes.yield() }
 
+    /// Looks again whether there is anything to do: its account is in use once more.
+    func wake() { pokes.yield() }
+
     /// Signed out: it stops and its folder goes.
     func remove() async { work.cancel(); pokes.finish(); await index.remove() }
 }
 
-// ---------- the one of whoever is signed in ----------
+// ---------- one for each account signed in ----------
 
 extension LocalSearch {
     private final class Place: @unchecked Sendable {
         let lock = NSLock()
-        var search: LocalSearch?, owner: Owner?, archive: Archive?, embedder: Embedder?
+        var searches: [Owner: LocalSearch] = [:], owner: Owner?, archive: Archive?, embedder: Embedder?
         var front = true, turn: Task<Void, Never>?
     }
     private static let place = Place()
     private static let root = Config.own.appendingPathComponent("Search", isDirectory: true)
 
-    /// nil while nobody is signed in, or nothing is kept here.
-    static var here: LocalSearch? { place.lock.withLock { place.owner == SessionStore.shared.owner ? place.search : nil } }
+    /// Of the account in use. nil while nobody is signed in, or nothing is kept here.
+    static var here: LocalSearch? { SessionStore.shared.owner.flatMap { who in place.lock.withLock { place.searches[who] } } }
 
     /// Once, as the app starts. From then on it goes by who is signed in.
     @MainActor static func start(_ archive: Archive, _ embedder: Embedder? = nil) {
@@ -158,32 +161,36 @@ extension LocalSearch {
 
     /// The embedder for whoever is signed in now and later.
     static func use(_ embedder: Embedder?) async {
-        let now = place.lock.withLock { place.embedder = embedder; return place.search }
-        await now?.use(embedder)
+        let now = place.lock.withLock { place.embedder = embedder; return Array(place.searches.values) }
+        for s in now { await s.use(embedder) }
     }
 
-    /// One after the other: the last one's folder is gone before the next one's is made, which may be the same.
+    /// Only the account in use has its index kept up. One that signed out has its folder taken away: one after the other, so it
+    /// is gone before the next one's is made, which may be the same.
     private static func look() {
-        let owner = SessionStore.shared.owner
+        let all = SessionStore.shared.signIns, owner = all.inUse
         place.lock.withLock {
-            guard owner != place.owner else { return }
-            let old = place.search, before = place.turn
-            place.search = nil
+            if let owner { place.searches[owner]?.wake() }
+            let gone = place.searches.keys.filter { all.of($0) == nil }
+            guard owner != place.owner || !gone.isEmpty else { return }
+            let old = gone.compactMap { place.searches.removeValue(forKey: $0) }, before = place.turn
             place.owner = owner
             place.turn = Task.detached(priority: .utility) {
                 await before?.value
-                await old?.remove()
+                for s in old { await s.remove() }
                 guard let owner else { return }
-                let own = SHA256.hash(data: Data((owner.base + "|" + owner.accountId).utf8)).map { String(format: "%02x", $0) }.joined()
                 // What a sign-out that was cut short left behind.
-                for f in (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? [] where f.lastPathComponent != own { try? FileManager.default.removeItem(at: f) }
+                let kept = Set(SessionStore.shared.all.map { name($0.owner) })
+                for f in (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? [] where !kept.contains(f.lastPathComponent) { try? FileManager.default.removeItem(at: f) }
                 place.lock.withLock {
-                    guard place.owner == owner, let archive = place.archive else { return }
-                    place.search = LocalSearch(archive, place.embedder, folder: root.appendingPathComponent(own, isDirectory: true), mine: { SessionStore.shared.owner == owner }, rests: { resting() })
+                    guard place.searches[owner] == nil, SessionStore.shared.has(owner), let archive = place.archive else { return }
+                    place.searches[owner] = LocalSearch(archive, place.embedder, folder: root.appendingPathComponent(name(owner), isDirectory: true), mine: { SessionStore.shared.signIns.inUse == owner }, rests: { resting() })
                 }
             }
         }
     }
+
+    private static func name(_ o: Owner) -> String { SHA256.hash(data: Data((o.base + "|" + o.accountId).utf8)).map { String(format: "%02x", $0) }.joined() }
 
     /// Hot, short of power, or (on a phone) not in front.
     private static func resting() -> Bool {

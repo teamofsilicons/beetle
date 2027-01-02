@@ -6,6 +6,7 @@ import Observation
 @MainActor
 @Observable
 final class GroupModel {
+    @ObservationIgnored private let api = Beetle.api
     let cid: String
     var key: String { "c:\(cid)" }
     private(set) var info: ChatInfo?
@@ -53,7 +54,7 @@ final class GroupModel {
 
     func load() async {
         do {
-            took(ChatInfo(try await Beetle.api.get(at)))
+            took(ChatInfo(try await api.get(at)))
         } catch let e as ApiError {
             let gone = e.status == 403 || e.status == 404
             // What is on screen still holds when Beetle is only out of reach.
@@ -66,17 +67,17 @@ final class GroupModel {
         problem = nil; out = false
         if info != next { withAnimation(.snappy(duration: 0.25)) { info = next } }
         onInfo(next)
-        if next.more.may?.invite == true { Task { if let j = try? await Beetle.api.get("\(at)/link") { withAnimation(.snappy(duration: 0.25)) { link = GroupLink(j) } } } } else { link = nil }
+        if next.more.may?.invite == true { Task { if let j = try? await api.get("\(at)/link") { withAnimation(.snappy(duration: 0.25)) { link = GroupLink(j) } } } } else { link = nil }
     }
 
     private func look() async {
-        guard info?.more.may != nil, let j = try? await Beetle.api.get("\(at)/here") else { return }
+        guard info?.more.may != nil, let j = try? await api.get("\(at)/here") else { return }
         let now = Dictionary(j["items"].array.map { ($0.s("id"), $0.so("doing") ?? "") }, uniquingKeysWith: { a, _ in a })
         if now != here { withAnimation(.snappy(duration: 0.25)) { here = now } }
     }
 
     private func readRecent() async {
-        guard Beetle.repo.features.shared, let j = try? await Beetle.api.get(FindPaths.shared(chatPath(key), .all)) else { return }
+        guard Beetle.repo.features.shared, let j = try? await api.get(FindPaths.shared(chatPath(key), .all)) else { return }
         let all = j["items"].array.flatMap { $0.list("attachments", Attachment.init) }.map(Access.shared.shown)
         let pictures = all.filter { $0.kind == "image" && !$0.url.isEmpty && $0.sticker == nil }
         withAnimation(.snappy(duration: 0.25)) { recent = Array(pictures.prefix(6)) }
@@ -102,17 +103,17 @@ final class GroupModel {
         } catch is CancellationError { return false } catch { Feel.warn(); Toast.show(error.saying); return false }
     }
 
-    func rename(_ title: String) async -> Bool { await change("name") { try await Beetle.api.patch(at, .of(["title": title])) } }
-    func describe(_ words: String) async -> Bool { await change("description") { try await Beetle.api.patch(at, .of(["description": words])) } }
+    func rename(_ title: String) async -> Bool { await change("name") { try await api.patch(at, .of(["title": title])) } }
+    func describe(_ words: String) async -> Bool { await change("description") { try await api.patch(at, .of(["description": words])) } }
     func rule(_ r: GroupRule, owners: Bool) async {
-        await change(r.rawValue) { try await Beetle.api.patch(at, .of(["permissions": JSON.of([r.rawValue: owners ? "owners" : "everyone"])])) }
+        await change(r.rawValue) { try await api.patch(at, .of(["permissions": JSON.of([r.rawValue: owners ? "owners" : "everyone"])])) }
     }
 
-    func add(_ w: Who) async -> Bool { await change(w.id) { try await Beetle.api.post("\(at)/members", .of(["id": w.id])) } }
-    func takeOut(_ w: Who) async { await change(w.id) { try await Beetle.api.delete("\(at)/members/\(w.id.enc)") } }
+    func add(_ w: Who) async -> Bool { await change(w.id) { try await api.post("\(at)/members", .of(["id": w.id])) } }
+    func takeOut(_ w: Who) async { await change(w.id) { try await api.delete("\(at)/members/\(w.id.enc)") } }
     func owner(_ w: Who, _ on: Bool) async {
         await change(w.id, ok: on ? "\(w.label) is an owner now" : "\(w.label) is no longer an owner") {
-            try await Beetle.api.request(on ? "PUT" : "DELETE", "\(at)/owners/\(w.id.enc)")
+            try await api.request(on ? "PUT" : "DELETE", "\(at)/owners/\(w.id.enc)")
         }
     }
 
@@ -120,16 +121,16 @@ final class GroupModel {
     func leave(next: String? = nil) async {
         await change("leave") {
             // A Beetle from before this takes a member out by their own id alone.
-            info?.more.may == nil ? try await Beetle.api.delete("\(at)/members/me") : try await Beetle.api.post("\(at)/leave", .of(["owner": next]))
+            info?.more.may == nil ? try await api.delete("\(at)/members/me") : try await api.post("\(at)/leave", .of(["owner": next]))
         }
     }
-    func end() async { await change("end") { try await Beetle.api.delete(at) } }
+    func end() async { await change("end") { try await api.delete(at) } }
 
     func picture(_ data: Data, mime: String) async -> Bool {
-        await change("picture", ok: "Picture changed") { try await Beetle.api.upload("\(at)/picture", mime: mime, name: "picture", data: data, method: "PUT") }
+        await change("picture", ok: "Picture changed") { try await api.upload("\(at)/picture", mime: mime, name: "picture", data: data, method: "PUT") }
     }
-    func picture(seed: String) async -> Bool { await change("picture", ok: "Picture changed") { try await Beetle.api.post("\(at)/picture", .of(["seed": seed])) } }
-    func noPicture() async -> Bool { await change("picture", ok: "Picture removed") { try await Beetle.api.delete("\(at)/picture") } }
+    func picture(seed: String) async -> Bool { await change("picture", ok: "Picture changed") { try await api.post("\(at)/picture", .of(["seed": seed])) } }
+    func noPicture() async -> Bool { await change("picture", ok: "Picture removed") { try await api.delete("\(at)/picture") } }
 
     // ---------- its link ----------
 
@@ -147,10 +148,10 @@ final class GroupModel {
         } catch is CancellationError { return nil } catch { Feel.warn(); Toast.show(error.saying); return nil }
     }
 
-    func makeLink() async { await relink("link") { try await Beetle.api.post("\(at)/link") } }
-    func newLink() async { await relink("link", ok: "New link made") { try await Beetle.api.post("\(at)/link", .of(["renew": true])) } }
-    func noLink() async { await relink("link", ok: "The link is off") { try await Beetle.api.delete("\(at)/link") } }
-    func askFirst(_ on: Bool) async { await relink("ask") { try await Beetle.api.post("\(at)/link", .of(["ask": on])) } }
+    func makeLink() async { await relink("link") { try await api.post("\(at)/link") } }
+    func newLink() async { await relink("link", ok: "New link made") { try await api.post("\(at)/link", .of(["renew": true])) } }
+    func noLink() async { await relink("link", ok: "The link is off") { try await api.delete("\(at)/link") } }
+    func askFirst(_ on: Bool) async { await relink("ask") { try await api.post("\(at)/link", .of(["ask": on])) } }
 
     /// The link on the clipboard, made first when the group has none yet.
     func copyLink() async {
@@ -160,7 +161,7 @@ final class GroupModel {
     }
 
     func answer(_ a: GroupLink.Ask, _ yes: Bool) async {
-        guard let j = await relink(a.id, { try await Beetle.api.post("\(at)/requests/\(a.id.enc)/\(yes ? "accept" : "decline")") }) else { return }
+        guard let j = await relink(a.id, { try await api.post("\(at)/requests/\(a.id.enc)/\(yes ? "accept" : "decline")") }) else { return }
         if yes { Feel.success(); Toast.show(j.b("joined") ? "\(a.who.label) is in the group" : "\(a.who.label) is invited") }
         await load()
     }

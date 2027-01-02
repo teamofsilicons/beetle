@@ -6,6 +6,7 @@ import SwiftUI
 // can be connected in several ways, and one of them is chosen before that.
 
 struct ConnectSheet: View {
+    private let api = Beetle.api
     var provider: Provider
     var account: String?
     /// The account that was connected, or nil when it was left.
@@ -176,7 +177,7 @@ struct ConnectSheet: View {
         guard !asks else { return }
         over = false
         do {
-            let s = try await Beetle.api.post("/api/home/connect", .of(["plugin": provider.plugin, "account": step.so("account") ?? account, "method": way?.method, "slot": way?.slot, "listens": true]))["step"]
+            let s = try await api.post("/api/home/connect", .of(["plugin": provider.plugin, "account": step.so("account") ?? account, "method": way?.method, "slot": way?.slot, "listens": true]))["step"]
             if Task.isCancelled { _ = try? await Self.post("cancel", s); return }
             if took(s) { return }
             step = s
@@ -217,6 +218,7 @@ struct ConnectSheet: View {
 
 /// A few messages straight to one account, to see that it answers. Kept nowhere: the session ends with the sheet.
 struct TrySheet: View {
+    private let api = Beetle.api
     var provider: Provider
     var account: HomeAccount
     var standIn: Bool
@@ -271,13 +273,13 @@ struct TrySheet: View {
         .sheetSize(width: 520, height: 520).background(Ui.background)
         .background { Button("") { close() }.keyboardShortcut(.cancelAction).opacity(0).accessibilityHidden(true) }
         .task { await load() }
-        .onDisappear { if let key { Task { _ = try? await Beetle.api.delete("/api/home/chats/\(key.enc)") } } }
+        .onDisappear { if let key { Task { _ = try? await api.delete("/api/home/chats/\(key.enc)") } } }
     }
 
     private func load() async {
         problem = nil
         do {
-            let all = try await Beetle.api.get("/api/home/targets").array.map(HomeModel.init).filter { $0.account == account.id }
+            let all = try await api.get("/api/home/targets").array.map(HomeModel.init).filter { $0.account == account.id }
             models = all
             model = all.first?.address ?? ""
             if all.isEmpty { problem = "This account has no available models yet. Check its sign-in and refresh Home." }
@@ -292,11 +294,11 @@ struct TrySheet: View {
         Task {
             defer { busy = false }
             do {
-                if key == nil { key = try await Beetle.api.post("/api/home/chats", .of(["account": account.id, "address": model])).so("key") }
-                let r = try await Beetle.api.post("/api/home/chats/\((key ?? "").enc)", .of(["text": say]))
+                if key == nil { key = try await api.post("/api/home/chats", .of(["account": account.id, "address": model])).so("key") }
+                let r = try await api.post("/api/home/chats/\((key ?? "").enc)", .of(["text": say]))
                 lines.append(.init(mine: false, text: r.s("text"), note: "\(models?.first { $0.address == model }?.label ?? model) · \(r.i("ms")) ms"))
             } catch {
-                if let k = key { key = nil; _ = try? await Beetle.api.delete("/api/home/chats/\(k.enc)") }
+                if let k = key { key = nil; _ = try? await api.delete("/api/home/chats/\(k.enc)") }
                 lines.append(.init(mine: false, text: error.saying, note: "The next message starts a new chat.", bad: true))
                 if text.isEmpty { text = say }
             }

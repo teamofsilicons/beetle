@@ -5,6 +5,7 @@ import UIKit
 // over, and (one step away) which model does what. Everything the computer's Home does, in one column.
 
 struct HomeScreen: View {
+    private let api = Beetle.api
     /// Before anything else the first time: said as a beginning, and it can wait.
     var onLater: (() -> Void)?
     @State private var problem: String?
@@ -22,7 +23,7 @@ struct HomeScreen: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                if repo.me?.member == false {
+                if repo.me?.can.home == false {
                     Empty(Ph.houseSimple, "No Home here", "You are a guest on this Beetle, so its AI accounts aren’t yours to change.").padding(.top, 40)
                 } else if let home = repo.home {
                     page(home)
@@ -121,7 +122,7 @@ struct HomeScreen: View {
     // ---------- what is done ----------
 
     private func load(refresh: Bool = false) async {
-        guard repo.me?.member != false else { return }
+        guard repo.me?.can.home != false else { return }
         busy = true
         do { try await repo.readHome(refresh: refresh); problem = nil } catch { if !(error is CancellationError) { problem = error.saying } }
         if repo.silicons.isEmpty { await repo.loadSilicons() }
@@ -145,7 +146,7 @@ struct HomeScreen: View {
         Feel.tap()
         checks[a.id] = .looking
         Task {
-            do { let r = try await Beetle.api.post("/api/home/accounts/\(a.id.enc)/ping"); checks[a.id] = .said(r.b("ok"), r.s("message")) } catch { checks[a.id] = .said(false, error.saying) }
+            do { let r = try await api.post("/api/home/accounts/\(a.id.enc)/ping"); checks[a.id] = .said(r.b("ok"), r.s("message")) } catch { checks[a.id] = .said(false, error.saying) }
             if case .said(let ok, _) = checks[a.id] { ok ? Feel.success() : Feel.warn() }
         }
     }
@@ -153,14 +154,14 @@ struct HomeScreen: View {
     private func rename(_ a: HomeAccount, _ name: String) {
         guard name != a.name else { return }
         Task {
-            do { try await Beetle.api.patch("/api/home/accounts/\(a.id.enc)", .of(["name": name])) } catch { Toast.show(error.saying) }
+            do { try await api.patch("/api/home/accounts/\(a.id.enc)", .of(["name": name])) } catch { Toast.show(error.saying) }
             await load()
         }
     }
 
     private func remove(_ a: HomeAccount) {
         Task {
-            do { try await Beetle.api.delete("/api/home/accounts/\(a.id.enc)"); checks[a.id] = nil; Toast.show("\(a.name) was removed.") } catch { Toast.show(error.saying) }
+            do { try await api.delete("/api/home/accounts/\(a.id.enc)"); checks[a.id] = nil; Toast.show("\(a.name) was removed.") } catch { Toast.show(error.saying) }
             await load()
         }
     }
@@ -320,6 +321,7 @@ struct HomeActivity: View {
 
 /// A few messages straight to one account, to see that it answers. Kept nowhere: the session ends with the page.
 struct HomeTryPage: View {
+    private let api = Beetle.api
     var provider: Provider
     var account: HomeAccount
     var standIn: Bool
@@ -380,13 +382,13 @@ struct HomeTryPage: View {
         }
         .tint(Ui.accent)
         .task { await load() }
-        .onDisappear { if let key { Task { _ = try? await Beetle.api.delete("/api/home/chats/\(key.enc)") } } }
+        .onDisappear { if let key { Task { _ = try? await api.delete("/api/home/chats/\(key.enc)") } } }
     }
 
     private func load() async {
         problem = nil
         do {
-            let all = try await Beetle.api.get("/api/home/targets").array.map(HomeModel.init).filter { $0.account == account.id }
+            let all = try await api.get("/api/home/targets").array.map(HomeModel.init).filter { $0.account == account.id }
             models = all
             model = all.first?.address ?? ""
             if all.isEmpty { problem = "This account has no models yet. Check its sign-in, and read your Home again." }
@@ -402,12 +404,12 @@ struct HomeTryPage: View {
         Task {
             defer { busy = false }
             do {
-                if key == nil { key = try await Beetle.api.post("/api/home/chats", .of(["account": account.id, "address": model])).so("key") }
-                let r = try await Beetle.api.post("/api/home/chats/\((key ?? "").enc)", .of(["text": say]))
+                if key == nil { key = try await api.post("/api/home/chats", .of(["account": account.id, "address": model])).so("key") }
+                let r = try await api.post("/api/home/chats/\((key ?? "").enc)", .of(["text": say]))
                 Feel.receive()
                 lines.append(.init(mine: false, text: r.s("text"), note: "\(models?.first { $0.address == model }?.label ?? model) · \(String(format: "%.1f", Double(r.i("ms")) / 1000)) s"))
             } catch {
-                if let k = key { key = nil; _ = try? await Beetle.api.delete("/api/home/chats/\(k.enc)") }
+                if let k = key { key = nil; _ = try? await api.delete("/api/home/chats/\(k.enc)") }
                 lines.append(.init(mine: false, text: error.saying, note: "The next message starts a new chat.", bad: true))
                 if text.isEmpty { text = say }
             }

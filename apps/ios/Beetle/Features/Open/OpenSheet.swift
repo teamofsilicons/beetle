@@ -10,6 +10,7 @@ import WebKit
 @MainActor
 @Observable
 final class OpenSheetModel: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
+    @ObservationIgnored private let api = Beetle.api
     private(set) var what: OpenWhat
     private(set) var bar = OpenMessage.Bar()
     /// The page has not said what it shows yet.
@@ -23,7 +24,7 @@ final class OpenSheetModel: NSObject, WKNavigationDelegate, WKUIDelegate, WKDown
     @ObservationIgnored var onPicked: ((String, String) -> Void)?
     /// How the carbon signs in again (a test says so without the browser).
     @ObservationIgnored var signIn: () async -> Void = { await SignInFlow.shared.again() }
-    @ObservationIgnored private let base = Beetle.api.base
+    private var base: String { api.base }
     @ObservationIgnored private var tickets = 0
     @ObservationIgnored private var closed = false
     /// Files the web view itself is bringing down (one the page made), and where each goes.
@@ -75,7 +76,7 @@ final class OpenSheetModel: NSObject, WKNavigationDelegate, WKUIDelegate, WKDown
             do {
                 // The Home's page has a ticket of its own kind, and no parameters.
                 let home = what == .home
-                let t = try await Beetle.api.post("/api/open/ticket", home ? .of(["to": "home"]) : nil)
+                let t = try await api.post("/api/open/ticket", home ? .of(["to": "home"]) : nil)
                 guard !closed else { return }
                 guard let path = t.so("path"), path.hasPrefix("/"), let url = URL(string: base + path + (home ? "" : "#" + what.hash)) else {
                     throw ApiError(status: 500, code: "no_ticket", message: "Beetle can’t open this right now.")

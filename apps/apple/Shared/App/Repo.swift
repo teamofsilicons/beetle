@@ -1,12 +1,14 @@
 import SwiftUI
 import Observation
 
-/// Everything the app shows that is not one chat: who is signed in, their list of chats, what waits
-/// for their answer, their Home, and Beetle's live feed while the app is open (server/feed.js).
+/// Everything the app shows of one account that is not one chat: who they are, their list of chats, what waits
+/// for their answer, their Home, and Beetle's live feed while the app is open (server/feed.js). There is one for each account
+/// signed in here (`Each`); the one in use is `Beetle.repo`, and only that one follows the feed.
 @MainActor
 @Observable
 final class Repo {
-    private(set) var signIn: SignIn? = SessionStore.shared.current
+    let owner = SessionStore.shared.owner
+    var signIn: SignIn? { SessionStore.shared.of(owner) }
     private(set) var me: Me?
     private(set) var items: [RailItem] = []
     private(set) var hidden: [RailItem] = []
@@ -31,7 +33,9 @@ final class Repo {
     private(set) var silicons: [SiliconSpec] = []
 
     /// This app's name for its feed, which Beetle uses to know which chat is on screen.
-    let tab = Device.tag + UUID().uuidString.lowercased().prefix(8)
+    /// The same one whichever account shows: it is this app that is looked at.
+    static let tab = Device.tag + UUID().uuidString.lowercased().prefix(8)
+    var tab: String { Self.tab }
     @ObservationIgnored private var feed: Task<Void, Never>?
     @ObservationIgnored private var feedID: UUID?
     @ObservationIgnored private var listeners: [UUID: AsyncStream<JSON>.Continuation] = [:]
@@ -44,18 +48,24 @@ final class Repo {
     func seeing(_ key: String) -> Bool { Beetle.watched && showing(key) && Beetle.here.attended }
 
     var signedIn: Bool { signIn != nil }
-    private var api: Api { Beetle.api }
-    private var prefs: Prefs { Beetle.prefs }
+    /// It is the one the windows show.
+    var shows: Bool { owner == Accounts.shared.now }
+    @ObservationIgnored let api: Api
+    @ObservationIgnored private let prefs: Prefs
+    @ObservationIgnored private let drafts: Drafts
 
-    init() { recall() }
+    init() {
+        api = Api.of(owner); prefs = Prefs(of: owner); drafts = Drafts(of: owner)
+        recall()
+    }
 
     /// What was known last time shows at once; Beetle's answer replaces it a moment later.
-    func recall() {
+    private func recall() {
         if signIn != nil {
             if let j = prefs.string("me_cache").flatMap(JSON.parse) { me = Me(j) }
             if let j = prefs.string("features_cache").flatMap(JSON.parse) { features = Features(j) }
             if let j = prefs.string("rail_cache").flatMap(JSON.parse) {
-                let r = Beetle.drafts.restoringPreviews(in: Rail(j))
+                let r = drafts.restoringPreviews(in: Rail(j))
                 items = r.items
                 hidden = r.hidden
                 railDM = r.dm
@@ -72,11 +82,7 @@ final class Repo {
             railError = error.saying
             return false
         }
-        let me = Me(j)
-        guard me.account != nil else { return false }
-        self.me = me
-        prefs.set(j.text, "me_cache")
-        met(j)
+        guard took(me: j) else { return false }
         Task { await loadRail() }
         Task { await loadInbox() }
         Task { await loadSilicons() }
@@ -91,13 +97,35 @@ final class Repo {
             }
             featuresKnown = true
         }
-        if me.member { Task { await loadHome() } }
+        if me?.can.home == true { Task { await loadHome() } }
         return true
+    }
+
+    /// Beetle's answer to who this is and what they may do here.
+    @discardableResult
+    func took(me j: JSON) -> Bool {
+        let me = Me(j)
+        guard me.account != nil, signedIn else { return false }
+        self.me = me
+        prefs.set(j.text, "me_cache")
+        met(j)
+        Accounts.shared.met(me, owner)
+        return true
+    }
+
+    /// Their role, their rights or the organization changed.
+    func loadMe() async {
+        guard let j = try? await api.get("/api/me") else { return }
+        let could = me?.can
+        took(me: j)
+        guard could != me?.can else { return }
+        if me?.can.home == true { await loadHome() } else { home = nil }
+        await loadSilicons()
     }
 
     /// `missed`: the feed was cut off and is back. What came meanwhile is told of, once, where no push does it.
     func loadRail(missed: Bool = false) async {
-        guard let owner = signIn else { return }
+        guard let owner, signedIn else { return }
         if missed, feedID != nil { feedID = UUID() }
         let connection = feedID
         railRead += 1
@@ -112,7 +140,7 @@ final class Repo {
                 asked = Date()
                 j = try await api.get("/api/rail")
             }
-            guard owner == signIn, read == railRead, version == railRevision || !railLoaded else { return }
+            guard signedIn, read == railRead, version == railRevision || !railLoaded else { return }
             let r = Rail(j)
             if r.stale {
                 let previous = Dictionary((items + hidden).map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
@@ -123,11 +151,11 @@ final class Repo {
                 setItems(r.items)
                 hidden = r.hidden
                 let id = cutOff || connection != feedID ? nil : connection
-                ChatWrites.send { await ChatBackfill.shared.list(r.items,r.hidden,for: owner.owner,feed: id) }
-                Beetle.notifier.sweep(items + hidden, asked: asked)
+                if shows { ChatWrites.send { await ChatBackfill.shared.list(r.items,r.hidden,for: owner,feed: id) } }
+                Beetle.notifier.sweep(items + hidden, asked: asked, of: owner)
                 if !news.isEmpty { self.missed(news) }
                 prefs.set(Rail.cache(j).text, "rail_cache")
-                ChatModel.refreshDrafts(in: items + hidden)
+                ChatModel.refreshDrafts(in: items + hidden, of: owner)
             }
             if let list = r.invitations { invitations = list; asksWithRail = true }
             saveMuted()
@@ -164,11 +192,11 @@ final class Repo {
         if let j = try? await api.get("/api/silicons") { silicons = j.list("items", SiliconSpec.init) }
     }
 
-    /// The carbon still has to set up their Home (the same test the desktop makes).
+    /// The carbon still has to set up their Home (the same test the desktop makes). Only who may set it up is asked to.
     var needsHome: Bool {
         guard let me, let home else { return false }
-        let own = silicons.contains { $0.owner == me.account?.id }
-        return me.member && !home.ready && !own
+        let own = silicons.contains { $0.org != nil || $0.owner == me.account?.id }
+        return me.can.configure && me.start == nil && !home.ready && !own
     }
 
     /// The Home has an AI account in it, signed in or not: it is past its first setup, and its own
@@ -251,17 +279,19 @@ final class Repo {
 
     /// Follows the feed while the app is on screen; `stopFeed` when it leaves.
     func startFeed() {
-        guard feed == nil, let owner = signIn else { return }
+        guard feed == nil, shows, let at = signIn else { return }
         feed = Task { [weak self] in
             guard let self else { return }
             var disconnected = false
-            for await ev in api.stream("/api/feed?tab=\(tab)&says=1") {
-                if Task.isCancelled || owner != signIn { break }
+            for await ev in api.stream("/api/feed?tab=\(tab)&says=1&beside=1") {
+                if Task.isCancelled || at != signIn { break }
                 if ev.type == "_disconnected" { disconnected = true; cutOff = true; feedID = nil }
                 if ev.type == "_open" && disconnected {
                     disconnected = false
                     ChatModel.resumeDrafts()
                 }
+                // Of another account on this device: nothing of it is this one's.
+                if let other = ev.so("for"), other != owner?.accountId { Accounts.shared.beside(ev, of: other); Accounts.shared.heard(ev); continue }
                 await onFeed(ev)
             }
         }
@@ -285,8 +315,17 @@ final class Repo {
     /// The feed was lost with Beetle open, and what came meanwhile is not known yet.
     @ObservationIgnored private var cutOff = false
 
+    /// What the feed of another account on this device says for this one: its list goes on, unseen.
+    func heardBeside(_ ev: JSON) {
+        switch ev.type {
+        case "invitations": if let list = ev["items"].arrayOrNil { invitations = list.map(Invitation.init) }
+        case "message": line(ev, seen: ev.b("seen"))
+        default: break
+        }
+    }
+
     private func onFeed(_ ev: JSON) async {
-        if let who = signIn?.owner, let key = ev.so("key") {
+        if let who = owner, let key = ev.so("key") {
             switch ev.type {
             case "message" where ev["entry"].isObject:
                 ChatWrites.send { [feedID] in await ChatBackfill.shared.message(key,ev,owner: who,feed: feedID) }
@@ -310,6 +349,9 @@ final class Repo {
             // Beetle answers (again): what waits to be sent goes now, not at its next try.
             Outbox.later()
         case "attention": Beetle.here.heard(ev)
+        case "me": Task { await loadMe() }
+        case "org":
+            if ["silicons", "settings", "teams"].contains(ev.s("change")) { Task { await loadSilicons() } }
         case "doings": AtWork.shared.whole(ev["doings"])
         case "doing":
             if let handle = ev.so("handle") { AtWork.shared.heard(handle, ev["doing"]) }
@@ -320,22 +362,22 @@ final class Repo {
                 let added = !items.contains { $0.key == next.key }
                 upsert(ev.b("stale") ? next.keepingPreview(of: item(next.key)) : next)
                 if !ev.b("stale") {
-                    if added, let who = signIn?.owner {
+                    if added, let who = owner {
                         ChatWrites.send { [items,hidden,feedID] in
                             await ChatBackfill.shared.list(items,hidden,for: who,feed: feedID)
                         }
                     }
-                    ChatModel.refreshDrafts(in: [next])
-                    if next.unread == 0 { Beetle.notifier.clearChat(next.key) }
+                    ChatModel.refreshDrafts(in: [next], of: owner)
+                    if next.unread == 0 { Beetle.notifier.clearChat(next.key, of: owner) }
                 }
             }
         case "rail.gone":
             railRevision += 1
-            if let k = ev.so("key") { items.removeAll { $0.key == k }; Beetle.notifier.clearChat(k) }
+            if let k = ev.so("key") { items.removeAll { $0.key == k }; Beetle.notifier.clearChat(k, of: owner) }
         case "rail.hidden":
             railRevision += 1
             hidden = ev.list("items", RailItem.init)
-            ChatModel.refreshDrafts(in: hidden)
+            ChatModel.refreshDrafts(in: hidden, of: owner)
             saveMuted()
         case "invitations":
             if let list = ev["items"].arrayOrNil { invitations = list.map(Invitation.init) }
@@ -356,23 +398,10 @@ final class Repo {
             }
         case "message":
             // The list's own item arrives as `rail` too; until then the newest line moves the chat up.
-            if let key = ev.so("key"), ev["entry"].isObject {
-                let entry = Entry(ev["entry"])
-                if entry.bubbly, !entry.changed, let i = items.firstIndex(where: { $0.key == key }),
-                   (entry.at ?? "") >= (items[i].last?.at ?? "") {
-                    railRevision += 1
-                    var item = items[i]
-                    // Beetle says which were seen; an older one doesn't.
-                    let seen = ev.b("seen") || !Beetle.here.knows && seeing(key)
-                    if !(entry.mine || seen) && !entry.changed { item.unread += 1 }
-                    item.last = Last(text: entry.text.isBlank ? entry.label : entry.text, at: entry.at, from: entry.from, mine: entry.mine)
-                    item.at = entry.at ?? item.at
-                    upsert(item)
-                    if !(entry.mine || seen) { unseen(item) }
-                }
-            }
+            // Beetle says which were seen; an older one doesn't.
+            if let key = ev.so("key") { line(ev, seen: ev.b("seen") || !Beetle.here.knows && seeing(key)) }
         case "call.log":
-            if let key = ev.so("key"), let who = signIn?.owner {
+            if let key = ev.so("key"), let who = owner {
                 ChatWrites.send { await ChatArchive.shared.call(key, ChatCall(ev["call"]), owner: who) }
             }
         default: break
@@ -380,6 +409,22 @@ final class Repo {
         SiliconAsks.shared.heard(ev)
         own(ev)
         for l in listeners.values { l.yield(ev) }
+        Accounts.shared.heard(ev)
+        Accounts.shared.own(ev, of: owner)
+    }
+
+    /// The newest line of a chat moves it up, and counts when nobody saw it.
+    private func line(_ ev: JSON, seen: Bool) {
+        guard let key = ev.so("key"), ev["entry"].isObject else { return }
+        let entry = Entry(ev["entry"])
+        guard entry.bubbly, !entry.changed, let i = items.firstIndex(where: { $0.key == key }), (entry.at ?? "") >= (items[i].last?.at ?? "") else { return }
+        railRevision += 1
+        var item = items[i]
+        if !(entry.mine || seen) { item.unread += 1 }
+        item.last = Last(text: entry.text.isBlank ? entry.label : entry.text, at: entry.at, from: entry.from, mine: entry.mine)
+        item.at = entry.at ?? item.at
+        upsert(item)
+        if shows, !(entry.mine || seen) { unseen(item) }
     }
 
     // ---------- a chat that listed itself ----------
@@ -392,7 +437,7 @@ final class Repo {
 
     /// "Decline": the chat leaves the list, and does not list itself again.
     func remove(chat key: String) async throws {
-        let who = signIn?.owner
+        let who = owner
         try await api.request("DELETE", "/api/rail/\(key.enc)", .of([:]))
         if let who {
             ChatWrites.send {
@@ -443,7 +488,7 @@ final class Repo {
         guard let i = items.firstIndex(where: { $0.key == key }), items[i].muted != on else { return }
         withAnimation(.snappy(duration: 0.2)) { items[i].muted = on }
         saveMuted()
-        if on { Beetle.notifier.clearChat(key); Working.answered(key: key) }
+        if on { Beetle.notifier.clearChat(key, of: owner); Working.answered(key: key, of: owner) }
         Task {
             do { try await api.put("/api/rail/\(key.enc)/mute", .of(["muted": on])) } catch {
                 if let i = items.firstIndex(where: { $0.key == key }) { withAnimation(.snappy(duration: 0.2)) { items[i].muted = !on } }
@@ -457,25 +502,24 @@ final class Repo {
     func muted(_ key: String) -> Bool { item(key)?.muted == true }
 
     /// What is muted or unread changed.
-    private func saveMuted() { counted() }
+    private func saveMuted() { counted(); if railLoaded { Accounts.shared.counted(unread, owner) } }
 
     /// An invitation was answered: it leaves the list at once. Beetle's refusal puts it back.
     func answer(_ inv: Invitation, _ how: String, then: (() -> Void)? = nil) {
         guard let at = invitations.firstIndex(where: { $0.id == inv.id }) else { return }
-        let owner = signIn
         withAnimation(.snappy(duration: 0.22)) { invitations.remove(at: at) }
         Task {
-            guard owner == signIn else { return }
+            guard signedIn else { return }
             do {
                 let got = try await api.post("/api/chat-invitations/\(inv.kind)/\(inv.invitationId.enc)/\(how)")
-                guard owner == signIn else { return }
+                guard signedIn else { return }
                 await loadInbox()
                 await loadRail()
                 then?()
                 // Someone who isn't saved yet: they may be, under their own name.
                 if how == "accept", features.contacts, let who = got.opt("contact", Who.init) { Contacts.shared.offer(who) }
             } catch {
-                guard owner == signIn else { return }
+                guard signedIn else { return }
                 if !invitations.contains(where: { $0.id == inv.id }) {
                     withAnimation(.snappy(duration: 0.22)) { invitations.insert(inv, at: min(at, invitations.count)) }
                 }
@@ -517,7 +561,7 @@ final class Repo {
         let now = Beetle.watched ? focusedKey : nil
         guard now != lookedAt else { return }
         lookedAt = now
-        if let now { readHere(now); Beetle.notifier.clearChat(now) }
+        if let now { readHere(now); Beetle.notifier.clearChat(now, of: owner) }
         tellFocus()
     }
     @ObservationIgnored private var lookedAt: String?
@@ -542,6 +586,7 @@ final class Repo {
     func readHere(_ key: String) {
         guard let i = items.firstIndex(where: { $0.key == key }), items[i].unread != 0 else { return }
         items[i].unread = 0
+        if railLoaded { Accounts.shared.counted(unread, owner) }
     }
 
     /// How many unread messages there are, for the app's badge. A muted chat's are not counted.
@@ -556,70 +601,12 @@ final class Repo {
         _ = try? await api.post("/api/feed/\(tab)/focus", .of(["cid": Beetle.watched ? onScreenCid : nil]))
     }
 
-    // ---------- signing in and out ----------
-
-    /// Takes the one-time code Beetle handed back after Silicon Accounts, with this device's secret half.
-    func redeem(code: String, verifier: String) async throws -> Bool {
-        let r = try await api.post("/api/auth/app/redeem", .of(["code": code, "verifier": verifier]))
-        guard let sid = r.so("sid") else { return false }
-        let s = SignIn(base: Config.baseURL, sid: sid, accountId: r["account"].s("id"))
-        let old = signIn
-        // Somebody else: what is held here of the last one goes first, as when signing out.
-        if let old, old.owner != s.owner { await signOut() }
-        Beetle.store.save(s)
-        signIn = s
-        guard await load() else { return false }
-        // The same carbon, signed in again: everything open stays as it is, drafts and all, and goes
-        // on under the new session. The old one is ended.
-        if let old, old.owner == s.owner {
-            stopFeed()
-            AppHooks.again()
-            if old.sid != s.sid { Task { await api.leave(old) } }
-        }
-        return true
-    }
-
-    #if DEBUG
-    /// A sign-in that was not redeemed from a code (a development Beetle has none).
-    func adopt(_ s: SignIn) { if signIn != s { stopFeed() }; Beetle.store.adopt(s); signIn = s }
-    #endif
-
-    func signOut() async {
-        await leaving()
-        _ = try? await api.post("/api/auth/logout")
-        Beetle.drafts.clearAll()
-        forget()
-    }
-
-    /// Forgets everything of the sign-in on this device (it ended, or the carbon signed out).
-    func forget() {
+    /// Another account shows now: this one stays as it is, and nothing in it is being looked at.
+    func rests() {
         stopFeed()
-        Beetle.store.clear()
-        if let who = signIn?.owner { ChatCache.signOut(who) }
-        signIn = nil
-        asked = false
-        settled = false
-        prefs.clearForSignOut()
-        me = nil
-        railRead += 1
-        items = []
-        hidden = []
-        pendingPreviews = [:]
-        railLoaded = false
-        railError = nil
         onScreen = []
         focusedKey = nil
         onScreenCid = nil
         lookedAt = nil
-        invitations = []
-        SiliconAsks.shared.forget()
-        home = nil
-        silicons = []
-        Beetle.nav.reset()
-        gone()
-        AppHooks.signedOut()
-        // Now, not when it is noticed: somebody else may be signed in a moment later.
-        ChatModel.forgetAll()
-        ChatFiles.clearCache()
     }
 }

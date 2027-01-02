@@ -65,13 +65,13 @@ enum ChatFiles {
     static func local(_ a: Attachment, download: Bool = true) async throws -> URL {
         if let l = localFile(a) { return l }
         guard let owner = SessionStore.shared.owner else { throw CancellationError() }
-        let address = chatSrc(a)
+        let address = chatSrc(a), api = Api.of(owner)
         // A Briefcase path can change contents or permissions since a previous save.
-        if OpenLinks.briefcaseFile(a) != nil { return try await OpenFile.fetch(address, name: a.name) }
+        if OpenLinks.briefcaseFile(a) != nil { return try await OpenFile.fetch(address, name: a.name, as: api) }
         var name = safe(a.name.isBlank ? "file" : a.name)
         if (name as NSString).pathExtension.isEmpty, let ext = a.mime.flatMap({ UTType(mimeType: $0)?.preferredFilenameExtension }) { name += "." + ext }
         return try await MediaDisk.shared.local(address,name: name,owner: owner,download: download) { [name] file in
-            do { let got = try await OpenFile.fetch(address, name: name, cache: file); FileShut.heard(address, nil); return got } catch {
+            do { let got = try await OpenFile.fetch(address, name: name, cache: file, as: api); FileShut.heard(address, nil); return got } catch {
                 if let why = (error as? ApiError).flatMap(FileRefusal.init) { FileShut.heard(address, why) }
                 throw error
             }

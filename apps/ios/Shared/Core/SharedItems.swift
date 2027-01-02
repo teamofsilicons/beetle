@@ -25,20 +25,22 @@ struct SharedItems: Hashable, Sendable {
     var files: [File] = []
     /// The chat it was shared to (a suggested conversation in the share sheet), if one was picked there.
     var key: String?
+    /// The account that chat is in, when it was picked there.
+    var account: String?
 
     var isEmpty: Bool { (text ?? "").isBlank && files.isEmpty }
 
-    init(text: String? = nil, files: [File] = [], key: String? = nil) {
-        self.text = text; self.files = files; self.key = key
+    init(text: String? = nil, files: [File] = [], key: String? = nil, account: String? = nil) {
+        self.text = text; self.files = files; self.key = key; self.account = account
     }
 
     init(_ j: JSON) {
-        text = j.so("text"); key = j.so("key")
+        text = j.so("text"); key = j.so("key"); account = j.so("account")
         files = j.list("files") { File(stored: $0.s("stored"), name: $0.s("name"), mime: $0.s("mime")) }
     }
 
     var json: JSON {
-        .of(["text": text, "key": key,
+        .of(["text": text, "key": key, "account": account,
              "files": JSON.array(files.map { .of(["stored": $0.stored, "name": $0.name, "mime": $0.mime]) })])
     }
 
@@ -49,7 +51,7 @@ struct SharedItems: Hashable, Sendable {
         for t in [text, later.text].compactMap({ $0?.trimmingCharacters(in: .whitespacesAndNewlines) }) where !t.isEmpty && !lines.contains(t) { lines.append(t) }
         var all = files
         for f in later.files where !all.contains(f) { all.append(f) }
-        return SharedItems(text: lines.isEmpty ? nil : lines.joined(separator: "\n"), files: all, key: later.key ?? key)
+        return SharedItems(text: lines.isEmpty ? nil : lines.joined(separator: "\n"), files: all, key: later.key ?? key, account: later.key == nil ? account : later.account)
     }
 }
 

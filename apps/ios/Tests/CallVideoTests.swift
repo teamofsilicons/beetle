@@ -107,7 +107,7 @@ final class SiliconVideoTests: XCTestCase {
         UserDefaults.standard.removeObject(forKey: "beetle_url")
     }
 
-    private func signIn(_ account: String) { Beetle.repo.adopt(SignIn(base: server.url, sid: "none", accountId: account)) }
+    private func signIn(_ account: String) { Accounts.shared.alone(SignIn(base: server.url, sid: "none", accountId: account)) }
 
     private func says(_ a: LocalServer.Asked) -> (Int, String)? {
         if a.path.hasPrefix("/rtc") { return (401, "{}") }
@@ -345,7 +345,7 @@ final class AddToCallTests: XCTestCase {
         UserDefaults.standard.set(server.url, forKey: "beetle_url")
         Calls.noMic = true
         Beetle.foreground = true
-        Beetle.repo.adopt(SignIn(base: server.url, sid: "none", accountId: "c:one"))
+        Accounts.shared.alone(SignIn(base: server.url, sid: "none", accountId: "c:one"))
         Beetle.prefs.agreeToCalls(Beetle.store.owner)
     }
 

@@ -6,7 +6,9 @@ import Observation
 @MainActor
 @Observable
 final class DeviceBook {
-    static let shared = DeviceBook()
+    private static let each = Each { DeviceBook() }
+    static var shared: DeviceBook { each.now }
+    @ObservationIgnored private let api = Beetle.api
 
     struct Cap: Identifiable, Hashable { var id: String, label: String, about: String, mode: String, hereOnly: Bool }
     struct Silicon: Identifiable, Hashable { var handle: String, who: Who, denied: Set<String>; var id: String { handle } }
@@ -35,7 +37,7 @@ final class DeviceBook {
     func device(_ id: String) -> Device? { devices.first { $0.id == id } }
 
     func read() async {
-        do { took(try await Beetle.api.get("/api/phone?device=\(Beetle.mac.device.enc)")); problem = nil } catch { if !(error is CancellationError) { problem = error.saying } }
+        do { took(try await api.get("/api/phone?device=\(Beetle.mac.device.enc)")); problem = nil } catch { if !(error is CancellationError) { problem = error.saying } }
     }
 
     func took(_ j: JSON) {
@@ -53,12 +55,12 @@ final class DeviceBook {
     func thereOnly(_ d: Device, _ c: Cap) -> Bool { d.computer && (c.hereOnly || c.id == "clipboard") }
 
     func choose(_ d: Device, _ c: Cap, _ s: Silicon, _ word: String) async {
-        do { took(try await Beetle.api.put("/api/phone/access/silicons/\(s.handle.enc)", .of(["choices": [c.id: word], "target": d.id]))) } catch { Toast.show(error.saying) }
+        do { took(try await api.put("/api/phone/access/silicons/\(s.handle.enc)", .of(["choices": [c.id: word], "target": d.id]))) } catch { Toast.show(error.saying) }
         await read()
     }
 
     func turn(_ d: Device, on: Bool) async {
-        do { took(try await Beetle.api.put("/api/phone/access/devices/\(d.id.enc)", .of(["on": on]))) } catch { Toast.show(error.saying) }
+        do { took(try await api.put("/api/phone/access/devices/\(d.id.enc)", .of(["on": on]))) } catch { Toast.show(error.saying) }
         await read()
     }
 

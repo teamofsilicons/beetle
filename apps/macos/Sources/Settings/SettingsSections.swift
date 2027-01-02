@@ -182,7 +182,7 @@ struct AccountSettings: View {
                 Card { ListRow("Silicon Accounts", detail: "Your name, photo and sign-in are kept there", icon: Ph.identificationCard, divider: false, action: { NSWorkspace.shared.open(u) }, trailing: { PhIcon(Ph.arrowSquareOut, size: 15, tint: Ui.faint) }).setting("accounts") }.padding(.top, 10)
             }
             SectionLabel("This Beetle")
-            Card { ListRow(URL(string: Config.baseURL)?.host ?? Config.baseURL, detail: repo.me?.member == true ? "You are a member: you can make silicons here" : "You are a guest here", icon: Ph.bug, divider: false) }
+            Card { ListRow(URL(string: Config.baseURL)?.host ?? Config.baseURL, detail: repo.me?.can.make == true ? "You are a member: you can make silicons here" : "You are a guest here", icon: Ph.bug, divider: false) }
             Card { ListRow("Sign out", detail: "Unsent drafts on this Mac are removed. What silicons were let into here is turned off.", icon: Ph.signOut, danger: true, divider: false, action: { SignOut.ask() }).setting("out") }.padding(.top, 22)
         } else {
             Text("Not signed in").type(Txt.small).padding(.top, 24)

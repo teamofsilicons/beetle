@@ -2,16 +2,10 @@ import SwiftUI
 import AuthenticationServices
 import CryptoKit
 
-/// The app's one window: signing in, then the list of chats with each page on top of it.
+/// The app's one window: what belongs to the account in use, drawn anew when another one is (each keeps the pages it had open),
+/// and over it what is there for all of them: a call, a message, what is asked about the accounts themselves.
 struct Root: View {
-    private var repo = Beetle.repo
-    @Bindable private var nav = Beetle.nav
-    private var flow = SignInFlow.shared
-    @State private var loading = false
-    @State private var failed: String?
-    @State private var setupLater = Beetle.prefs.homeSetupLater
-    /// Wide enough for the list and a page side by side: an iPad, an iPhone that unfolds or lies on its side.
-    @Environment(\.horizontalSizeClass) private var width
+    private var accounts = Accounts.shared
     @Environment(\.scenePhase) private var phase
     @State private var token = Windows.Token()
     /// Another window is the main one: this one holds a chat of its own.
@@ -24,6 +18,27 @@ struct Root: View {
     }
 
     private var main: some View {
+        RootOfAccount().id(accounts.now)
+            // Over whatever page is open: a call, a silicon's chat in a sheet.
+            .modifier(CallHost())
+            .modifier(AskHost())
+            .modifier(AccountHost())
+            .overlay { ToastHost() }
+    }
+}
+
+/// Signing in, then the list of chats with each page on top of it.
+private struct RootOfAccount: View {
+    private var repo = Beetle.repo
+    @Bindable private var nav = Beetle.nav
+    private var flow = SignInFlow.shared
+    @State private var loading = false
+    @State private var failed: String?
+    @State private var setupLater = Beetle.prefs.homeSetupLater
+    /// Wide enough for the list and a page side by side: an iPad, an iPhone that unfolds or lies on its side.
+    @Environment(\.horizontalSizeClass) private var width
+
+    var body: some View {
         ZStack {
             Ui.background.ignoresSafeArea()
             if repo.signIn == nil {
@@ -53,11 +68,8 @@ struct Root: View {
         }
         .animation(.easeInOut(duration: 0.25), value: repo.signIn == nil)
         .animation(.easeInOut(duration: 0.2), value: repo.me == nil)
-        // Over whatever page is open: a call, what a silicon asks to use, a silicon's chat in a sheet.
-        .modifier(CallHost())
+        // Over whatever page is open: what a silicon of this account asks to use.
         .modifier(PhoneHost())
-        .modifier(AskHost())
-        .overlay { ToastHost() }
         .task(id: repo.signIn) { load() }
         .onChange(of: width, initial: true) { _, now in
             nav.wide = now == .regular

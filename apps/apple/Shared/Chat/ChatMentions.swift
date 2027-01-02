@@ -7,7 +7,10 @@ import Observation
 @MainActor
 @Observable
 final class Mentions {
-    static let shared = Mentions()
+    private static let each = Each { Mentions() }
+    static var shared: Mentions { each.now }
+    @ObservationIgnored private let api = Beetle.api
+    @ObservationIgnored private let repo = Beetle.repo
 
     /// By id, as last heard. A name that is not known yet is asked for once.
     private(set) var known: [String: Who] = [:]
@@ -17,7 +20,6 @@ final class Mentions {
     /// An older Beetle has only the search among contacts.
     @ObservationIgnored private var older = false
 
-    private var api: Api { Beetle.api }
 
     func who(_ id: String) -> Who? { known[id] }
 
@@ -33,7 +35,7 @@ final class Mentions {
                 older = true
             }
         }
-        guard Beetle.repo.features.people else { return nil }
+        guard repo.features.people else { return nil }
         let name = q.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false).last.map(String.init) ?? q
         guard let list = try? await api.get("/api/people/search?q=\(name.enc)").list("items", Who.init) else { return nil }
         learn(list)

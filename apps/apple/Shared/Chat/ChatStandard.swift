@@ -51,6 +51,7 @@ extension EnvironmentValues {
 @MainActor
 @Observable
 final class ChatStandard {
+    @ObservationIgnored private let api = Beetle.api
     private(set) var now = Standard() { didSet { if now.theme != oldValue.theme { theme = ChatTheme(now.theme) } } }
     private(set) var theme = ChatTheme()
     /// Told to its silicon a moment ago, or on its way: its button says so.
@@ -94,7 +95,7 @@ final class ChatStandard {
         repeat {
             again = false
             // A Beetle from before this has none: the chat is as it always was.
-            guard let j = try? await Beetle.api.get("\(base)/custom?on=\(beside ? "desktop" : "mobile")"), j.isObject else { break }
+            guard let j = try? await api.get("\(base)/custom?on=\(beside ? "desktop" : "mobile")"), j.isObject else { break }
             known = j.object?["standard"] != nil
             var next = now
             next.read(j)
@@ -119,7 +120,7 @@ final class ChatStandard {
         Task {
             defer { if let button { busy.remove(button) } }
             do {
-                let got = try await Api.settling { try await Beetle.api.post("\(self.base)/custom/tap", t.body) }
+                let got = try await Api.settling { try await api.post("\(self.base)/custom/tap", t.body) }
                 now.finish(t.id, got)
                 if button != nil, got.so("why") == nil { Feel.success() }
                 if let words = Standard.said(got, name: got.so("by").flatMap(named), pressed: button != nil) { Toast.show(words) }
@@ -136,7 +137,7 @@ final class ChatStandard {
     /// Back to Beetle's own look (a group's goes back for everyone in it).
     func reset() async {
         do {
-            try await Beetle.api.delete("\(base)/custom")
+            try await api.delete("\(base)/custom")
             Feel.success()
             await load()
         } catch { Feel.warn(); Toast.show(error.saying) }

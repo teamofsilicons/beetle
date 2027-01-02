@@ -48,16 +48,25 @@ final class Sharing {
     /// (nothing is sent until the carbon sends it); naming none, it joins what waits.
     func took(_ items: SharedItems) {
         guard !items.isEmpty else { return }
+        // The chat picked in the share sheet may be in another account than the one in use.
+        if let who = items.account.flatMap(SessionStore.shared.named) { Accounts.shared.during(who) {} }
         if let key = items.key, known(key) {
             let all = pending.map { $0.adding(items) } ?? items
             pending = nil
             deliver(all, key)
         } else {
             var all = pending.map { $0.adding(items) } ?? items
-            all.key = nil
+            all.key = nil; all.account = nil
             pending = all
             ask()
         }
+    }
+
+    /// The chats of another account to pick from: what was shared goes along.
+    func look(in who: Owner) {
+        guard who != Accounts.shared.now else { return }
+        Accounts.shared.use(who)
+        ask()
     }
 
     /// Something of the app's own to send in a chat (a link from the viewer, a photo taken for a

@@ -5,7 +5,7 @@ import Network
 /// A small server of this machine for a test: it keeps what it was asked and answers what the test says, or never.
 @MainActor
 final class LocalServer {
-    struct Asked { var method: String; var path: String; var body: JSON }
+    struct Asked { var method: String; var path: String; var body: JSON; var account = ""; var sid = "" }
 
     private(set) var asked: [Asked] = []
     /// The answer to a request (status, JSON); nil leaves it waiting for one.
@@ -63,6 +63,8 @@ final class LocalServer {
         guard d.distance(from: end.upperBound, to: d.endIndex) >= long else { return nil }
         let to = d.index(end.upperBound, offsetBy: long), first = (head.first ?? "").split(separator: " ").map(String.init)
         guard first.count > 1 else { return nil }
-        return (Asked(method: first[0], path: first[1], body: JSON.parse(String(decoding: d[end.upperBound..<to], as: UTF8.self)) ?? .null), Data(d[to...]))
+        func said(_ name: String) -> String { head.first { $0.lowercased().hasPrefix(name + ":") }.map { String($0.dropFirst(name.count + 1)).trimmingCharacters(in: .whitespaces) } ?? "" }
+        let sid = said("cookie").components(separatedBy: "; ").first { $0.hasPrefix("beetle_sid=") }.map { String($0.dropFirst(11)) } ?? ""
+        return (Asked(method: first[0], path: first[1], body: JSON.parse(String(decoding: d[end.upperBound..<to], as: UTF8.self)) ?? .null, account: said("beetle-account"), sid: sid), Data(d[to...]))
     }
 }

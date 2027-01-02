@@ -240,6 +240,7 @@ struct SharedThing: Identifiable, Hashable {
 
 /// What was sent in a chat, by month. `look` opens one of them (told everything that is listed), `save` keeps a file.
 struct SharedList: View {
+    private let api = Beetle.api
     var m: ChatModel
     /// What it opens at.
     var from = SharedKind.all
@@ -312,7 +313,7 @@ struct SharedList: View {
         busy = true
         defer { busy = false }
         do {
-            let page = EntryPage(try await Beetle.api.get(FindPaths.shared(m.base, kind, before: before)))
+            let page = EntryPage(try await api.get(FindPaths.shared(m.base, kind, before: before)))
             pages[kind] = more ? (pages[kind] ?? EntryPage()).adding(page) : page
             problem = nil
         } catch {
@@ -370,7 +371,7 @@ struct SharedList: View {
             .listed()
             .contextMenu { menu(t) }
             .dragsOut(t.a)
-            .task(id: link?.url) { if let u = link?.url, Access.shared.opens(u), OpenLinks.wants(u, base: Beetle.api.base) { _ = await OpenCards.shared.ask(u) } }
+            .task(id: link?.url) { if let u = link?.url, Access.shared.opens(u), OpenLinks.wants(u, base: api.base) { _ = await OpenCards.shared.ask(u) } }
         }
     }
 

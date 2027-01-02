@@ -50,7 +50,7 @@ extension NotifyKit {
     /// more: read somewhere else by now, the carbon's own from another device, or a chat they muted.
     static func message(_ content: UNMutableNotificationContent, key: String, rail: Rail) async -> UNNotificationContent {
         let b = beetle(content.userInfo)
-        content.badge = NSNumber(value: rail.badge)
+        content.badge = NSNumber(value: rail.badge + AccountHere.elsewhere(but: SessionStore.shared.owner))
         guard let item = (rail.items + rail.hidden).first(where: { $0.key == key }) else { return rail.stale ? content : hush(content) }
         let muted = item.muted || rail.hidden.contains { $0.key == key }
         guard let last = item.last else { return muted || b.b("quiet") ? hush(content) : content }
@@ -82,9 +82,13 @@ extension NotifyKit {
         var date: Date
     }
 
-    static func shown() async -> [Shown] {
-        await UNUserNotificationCenter.current().deliveredNotifications().map { n in
+    /// Those of one account: of the one something is done for, or the one in use. One that doesn't say whose it is was shown
+    /// before there could be several, so it is the first account's (`plain`).
+    static func shown(of who: Owner? = SessionStore.shared.owner, plain: Bool? = nil) async -> [Shown] {
+        let plain = plain ?? Prefs.plain(who)
+        return await UNUserNotificationCenter.current().deliveredNotifications().compactMap { n in
             let b = beetle(n.request.content.userInfo)
+            guard b.isObject, b.so("for").map({ $0 == who?.accountId }) ?? plain else { return nil }
             let i = b.type == "message" || b.type == "phone" ? nil : item(b)
             return Shown(id: n.request.identifier, type: b.type, key: b.so("key"), item: i?.id, seq: i?.seq ?? 0, date: n.date)
         }

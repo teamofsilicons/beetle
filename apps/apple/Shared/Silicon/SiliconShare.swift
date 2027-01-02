@@ -4,6 +4,7 @@ import SwiftUI
 @MainActor
 @Observable
 final class SiliconShare {
+    @ObservationIgnored private let api = Beetle.api
     struct Guest: Identifiable, Hashable {
         var who: Who
         var since: String?
@@ -35,8 +36,8 @@ final class SiliconShare {
 
     func load() async {
         do {
-            took(try await Beetle.api.get(at))
-            if link == nil { took(try await Beetle.api.post(at, .of(["action": "link"]))) }
+            took(try await api.get(at))
+            if link == nil { took(try await api.post(at, .of(["action": "link"]))) }
             if link == nil { problem = "Beetle gave no link. Try again." }
         } catch { problem = error.saying }
     }
@@ -49,14 +50,14 @@ final class SiliconShare {
         do { let j = try await run(); took(j); return j } catch { Toast.show(error.saying); return nil }
     }
 
-    func renew() async { if await ask({ try await Beetle.api.post(at, .of(["action": "link", "renew": true])) }) != nil { Toast.show("Made a new link.") } }
-    func remove(_ g: Guest) async { await ask { try await Beetle.api.delete("\(at)/guests/\(g.id.enc)") } }
-    func cancel(_ i: Invite) async { await ask { try await Beetle.api.delete("\(at)/invites/\(i.id.enc)") } }
+    func renew() async { if await ask({ try await api.post(at, .of(["action": "link", "renew": true])) }) != nil { Toast.show("Made a new link.") } }
+    func remove(_ g: Guest) async { await ask { try await api.delete("\(at)/guests/\(g.id.enc)") } }
+    func cancel(_ i: Invite) async { await ask { try await api.delete("\(at)/invites/\(i.id.enc)") } }
 
     /// By email, or by their Beetle id. True once Beetle has it; `write` opens a mail to them when Beetle can't send one.
     func invite(_ to: String, write: (URL) -> Void) async -> Bool {
         let mail = to.contains("@") && to.contains(".")
-        guard let j = await ask({ try await Beetle.api.post(at, .of(["action": "invite", mail ? "email" : "carbon": to])) }) else { return false }
+        guard let j = await ask({ try await api.post(at, .of(["action": "invite", mail ? "email" : "carbon": to])) }) else { return false }
         if j["already"].boolOrNil == true { Toast.show("They already have access.") }
         else if mail, j["sent"].boolOrNil != true, let m = j.so("mailto"), let u = URL(string: m) { write(u) }
         else { Toast.show("Invited.") }

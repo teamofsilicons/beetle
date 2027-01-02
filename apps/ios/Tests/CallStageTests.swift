@@ -17,7 +17,7 @@ class StageCase: XCTestCase {
         FakeCamera.forced = true
         Calls.noMic = true
         Beetle.repo.stopFeed()      // the one of whoever was signed in here before
-        Beetle.repo.adopt(SignIn(base: base, sid: said.s("sid"), accountId: "c:bo"))
+        Accounts.shared.alone(SignIn(base: base, sid: said.s("sid"), accountId: "c:bo"))
         Beetle.prefs.agreeToCalls(Beetle.store.owner)
         Beetle.foreground = true
         Beetle.repo.startFeed()

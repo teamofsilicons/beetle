@@ -7,7 +7,7 @@ extension Calls {
     /// The button for it shows: Ring takes a screen, and there is somebody to see it.
     var canShare: Bool {
         guard let ui = now, ui.phase == .on, ui.joined, CallShare.can else { return false }
-        return sharing || ui.canVideo && Beetle.repo.features.shareScreen && !pretending
+        return sharing || ui.canVideo && repo.features.shareScreen && !pretending
     }
 
     func toggleSharing() {

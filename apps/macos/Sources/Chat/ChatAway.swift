@@ -31,8 +31,8 @@ extension ChatCache {
 /// The Mac has no Live Activities: the chat and its window show a silicon at work.
 @MainActor
 enum Working {
-    static func expect(key: String, title: String, who: Who) {}
-    static func answered(key: String) {}
+    static func expect(key: String, title: String, who: Who, of owner: Owner?) {}
+    static func answered(key: String, of owner: Owner?) {}
 }
 
 extension ChatModel {

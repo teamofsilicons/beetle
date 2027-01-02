@@ -104,22 +104,43 @@ struct MainWindowMark: UIViewRepresentable {
     func updateUIView(_ v: Mark, context: Context) {}
 }
 
-/// A window with one chat in it; without one yet, the chats to pick from.
+/// A window with one chat in it; without one yet, the chats to pick from. Its chat is in one account: while Beetle shows another, it
+/// says so, and brings that one back.
 struct ChatWindow: View {
-    var key: String?
-    private var repo = Beetle.repo
+    /// The chat, with its account (`NamedChat`).
+    var name: String?
+    private var accounts = Accounts.shared
     @SceneStorage("window_chat") private var picked = ""
 
-    init(key: String? = nil) { self.key = key }
+    init(_ name: String? = nil) { self.name = name }
+
+    var body: some View {
+        let chat = (name ?? picked.nilIfBlank).map { NamedChat($0) }
+        if let who = chat?.owner, who != accounts.now, let a = accounts.row(who), a.state == .ok {
+            Empty(Ph.chatCircle, "This chat is in \(a.place)", "Beetle shows \(accounts.current?.place ?? "another account") now.") {
+                Btn("Switch to \(a.place)", look: .secondary) { accounts.use(who) }
+            }
+        } else {
+            ChatWindowOfAccount(key: chat?.key) { picked = $0 }.id(accounts.now)
+        }
+    }
+}
+
+private struct ChatWindowOfAccount: View {
+    var key: String?
+    var pick: (String) -> Void
+    private var repo = Beetle.repo
+
+    init(key: String?, pick: @escaping (String) -> Void) { self.key = key; self.pick = pick }
 
     var body: some View {
         NavigationStack {
             if repo.signedIn, repo.me != nil {
-                if let k = key ?? picked.nilIfBlank, let item = repo.item(k) {
+                if let k = key, let item = repo.item(k) {
                     ChatScreen(key: k, window: true).navigationTitle(item.title)
                 } else {
                     List(repo.items.filter { !$0.unfinished }) { item in
-                        Button { picked = item.key } label: { ChatRow(item: item, draft: repo.draftPreview(for: item)) }
+                        Button { pick(NamedChat(item.key, of: repo.owner).name) } label: { ChatRow(item: item, draft: repo.draftPreview(for: item)) }
                             .buttonStyle(RowPress()).hoverEffect(.highlight)
                             .listRowInsets(EdgeInsets()).listRowSeparator(.hidden)
                     }
@@ -150,10 +171,18 @@ struct BeetleCommands: Commands {
         CommandGroup(replacing: .newItem) {
             Button("New chat") { main { $0.go(.newChat) } }.keyboardShortcut("n").disabled(!on || !repo.railDM)
             Button("New group") { main { $0.go(.newGroup) } }.keyboardShortcut("n", modifiers: [.command, .shift]).disabled(!on || !repo.railDM)
-            Button("New silicon") { main { $0.go(.newSilicon(resume: nil)) } }.keyboardShortcut("n", modifiers: [.command, .option]).disabled(repo.me?.member != true)
+            Button("New silicon") { main { $0.go(.newSilicon(resume: nil)) } }.keyboardShortcut("n", modifiers: [.command, .option]).disabled(repo.me?.can.make != true)
         }
         CommandGroup(replacing: .appSettings) {
             Button("Settings") { main { $0.go(.settings) } }.keyboardShortcut(",").disabled(!on)
+        }
+        CommandMenu("Accounts") {
+            ForEach(Array(Accounts.shared.here.prefix(9).enumerated()), id: \.element.owner) { i, a in
+                Button(a.place) { Accounts.shared.choose(a); Windows.bring() }
+                    .keyboardShortcut(KeyEquivalent(Character("\(i + 1)")), modifiers: [.command, .option]).disabled(a.owner == Accounts.shared.now)
+            }
+            Divider()
+            Button("Add an account…") { Begin.shared.open(.add); Windows.bring() }.disabled(!on)
         }
         CommandMenu("Chats") {
             Button("Search") { main { $0.find() } }.keyboardShortcut("k").disabled(!on)

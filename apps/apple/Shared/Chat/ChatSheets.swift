@@ -9,6 +9,7 @@ enum ChatTall { case picker, list, reading }
 // ---------- GIFs, stickers and emoji ----------
 
 struct ChatGifSheet: View {
+    private let api = Beetle.api
     var start: String
     var onPick: (Gif) -> Void
     @State private var q = ""
@@ -46,7 +47,7 @@ struct ChatGifSheet: View {
             if !q.isEmpty { try? await Task.sleep(nanoseconds: 300_000_000) }
             if Task.isCancelled { return }
             do {
-                let r = try await Beetle.api.get("/api/gifs" + (q.isBlank ? "" : "?q=\(q.enc)"))
+                let r = try await api.get("/api/gifs" + (q.isBlank ? "" : "?q=\(q.enc)"))
                 if Task.isCancelled { return }
                 items = r.list("items", Gif.init)
                 problem = nil
@@ -62,6 +63,7 @@ struct ChatGifSheet: View {
 /// The carbon's sticker packs on Silicon DM, one at a time. A tap sends the sticker: it goes by
 /// itself, and what is written or attached stays for the next message.
 struct ChatStickerSheet: View {
+    private let api = Beetle.api
     /// Making one, and the page of the pack that is open.
     var onAsk: (StickerAsk) -> Void = { _ in }
     var onPick: (Sticker) -> Void
@@ -118,7 +120,7 @@ struct ChatStickerSheet: View {
 
     private func load() async {
         problem = nil
-        do { packs = try await Beetle.api.get("/api/stickers").list("items", StickerPack.init).filter { !$0.stickers.isEmpty } } catch { problem = error.saying }
+        do { packs = try await api.get("/api/stickers").list("items", StickerPack.init).filter { !$0.stickers.isEmpty } } catch { problem = error.saying }
     }
 }
 
@@ -270,6 +272,7 @@ struct ChatModelsSheet: View {
 /// "Forward": the chats to pass messages on to. They go as copies; each says it was forwarded.
 /// `handle` or `cid` say which chat they are in, `codes` which messages.
 struct ChatForwardSheet: View {
+    private let api = Beetle.api
     var handle: String?
     var cid: String?
     var codes: [String]
@@ -331,7 +334,7 @@ struct ChatForwardSheet: View {
         onDone(true)
         Task {
             do {
-                let got = try await Beetle.api.post("/api/chat/forward", body)
+                let got = try await api.post("/api/chat/forward", body)
                 let sent = got.io("sent") ?? to.count
                 let problem = got["failed"].array.first?.so("message")
                 Toast.show(ChatActs.forwardSaying(sent: sent, asked: to.count, problem: problem))
@@ -369,6 +372,7 @@ struct ChatInfoSheet: View {
 /// "Inspect": one message with everything Beetle and Silicon DM know of it, for finding out why
 /// something went the way it did. `base` is the chat's own part of the API.
 struct ChatInspectSheet: View {
+    private let api = Beetle.api
     var base: String
     var e: Entry
     @State private var got: JSON?
@@ -412,7 +416,7 @@ struct ChatInspectSheet: View {
         .task(id: e.id) {
             guard let code else { return }
             reading = true
-            do { got = try await Beetle.api.get("\(base)/chat/messages/\(code.enc)") } catch { problem = error.saying }
+            do { got = try await api.get("\(base)/chat/messages/\(code.enc)") } catch { problem = error.saying }
             reading = false
         }
     }
@@ -449,6 +453,7 @@ struct ChatEdits {
 }
 
 struct ChatEditsSheet: View {
+    private let api = Beetle.api
     var base: String
     var e: Entry
 
@@ -488,7 +493,7 @@ struct ChatEditsSheet: View {
             #endif
             guard let code = e.code else { reading = false; return }
             do {
-                let got = ChatEdits.versions(try await Beetle.api.get("\(base)/chat/messages/\(code.enc)/edits"))
+                let got = ChatEdits.versions(try await api.get("\(base)/chat/messages/\(code.enc)/edits"))
                 withAnimation(.snappy(duration: 0.2)) { versions = got; reading = false }
             } catch {
                 reading = false

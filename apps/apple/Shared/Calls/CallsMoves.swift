@@ -5,7 +5,7 @@ import SwiftUI
 /// `call.moved` comes, and this device lets go of the audio (Calls.movedAway).
 extension Calls {
     /// Silicon Ring's own app is on this very device too, and can take the call.
-    var ringCanTake: Bool { Calls.ringInstalled && Beetle.repo.signedIn }
+    var ringCanTake: Bool { Calls.ringInstalled && Accounts.shared.now != nil }
 
     /// Where this call can go now: "Send to…" shows only when there is somewhere.
     var targets: [CallDevice] { devices.filter { $0.reachable && !isRingHere($0) } }
@@ -35,7 +35,7 @@ extension Calls {
         sent = asked
         Task {
             do {
-                let o = CallOffer(try await api.post("/api/calls/\(ringid.enc)/send", .of(["device": d.id]))["offer"])
+                let o = CallOffer(try await api.post("/api/calls/\(ringid.enc)/send", .of(["device": d.id]))["offer"]).of(whose)
                 if sent == asked { sent = o; waits(for: o) } else if sent == nil, alive(g) { withdraw(ringid) }     // taken back meanwhile
             } catch {
                 if sent == asked { sent = nil }
@@ -50,8 +50,8 @@ extension Calls {
         withdraw(o.ringid)
     }
 
-    private func withdraw(_ ringid: String) {
-        background { [api] in _ = try? await api.request("DELETE", "/api/calls/\(ringid.enc)/send") }
+    private func withdraw(_ ringid: String, of owner: Owner? = nil) {
+        background { [api = owner.map(Api.of) ?? api] in _ = try? await api.request("DELETE", "/api/calls/\(ringid.enc)/send") }
     }
 
     /// Ring says when nobody took it; it goes by itself too, in case that word is lost.
@@ -115,32 +115,32 @@ extension Calls {
     func declineOffer() {
         guard let o = offered else { return }
         withAnimation(.snappy) { offered = nil }
-        notHere(o.ringid)
+        notHere(o.ringid, of: o.owner)
     }
 
     /// "Not here", also from the notification. Then it isn't offered again as "Move here" either.
-    func notHere(_ ringid: String) {
+    func notHere(_ ringid: String, of owner: Owner? = nil) {
         leftThere.insert(ringid)
         offer()
         offerNoticeGone(ringid)
-        withdraw(ringid)
+        withdraw(ringid, of: owner)
     }
 
     func take(_ o: CallOffer) {
         guard card == nil, incoming == nil else { return }
         if busy { hangUp() }
-        proceed(.move(CallElsewhere(o)))
+        Accounts.shared.during(o.owner) { proceed(.move(CallElsewhere(o))) }
     }
 }
 
 @MainActor extension CallElsewhere {
     init(_ o: CallOffer) {
         self.init(ringid: o.ringid, who: o.with, title: o.group ? Calls.namesOf(([o.with] + o.others.filter { $0.id != o.with.id }).map(\.label)) : o.with.label, group: o.group,
-                  key: o.group ? nil : Beetle.repo.items.first { !$0.isGroup && $0.accountId == o.with.id }?.key, device: o.from.name.nilIfBlank)
+                  key: o.group ? nil : (o.owner.map(Beetle.repos.of) ?? Beetle.repo).items.first { !$0.isGroup && $0.accountId == o.with.id }?.key, device: o.from.name.nilIfBlank, owner: o.owner)
     }
 
     init(_ c: OnCall) {
         self.init(ringid: c.ringid, who: c.with, title: c.group ? Calls.namesOf(([c.with] + c.others.filter { $0.id != c.with.id }).map(\.label)) : c.with.label,
-                  group: c.group, key: c.group ? nil : Beetle.repo.items.first { !$0.isGroup && $0.accountId == c.with.id }?.key, device: c.device, here: c.here)
+                  group: c.group, key: c.group ? nil : (c.owner.map(Beetle.repos.of) ?? Beetle.repo).items.first { !$0.isGroup && $0.accountId == c.with.id }?.key, device: c.device, here: c.here, owner: c.owner)
     }
 }

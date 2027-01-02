@@ -3,6 +3,7 @@ import SwiftUI
 /// A call, opened from its card in a chat: who was on it and when they came and left, its recording, what was said, and
 /// a voicemail. Each only as far as Silicon Ring lets this person have it. What Beetle said last is kept on the device.
 struct CallPastSheet: View {
+    private let api = Beetle.api
     var m: ChatModel
     var card: ChatCall
     /// Calls the chat again, with video or not. Nil: nobody here to call.
@@ -165,7 +166,7 @@ struct CallPastSheet: View {
         problem = nil
         if past == nil, let j = await ChatArchive.shared.past(m.key, card.ringid, owner: owner) { show(j) }
         do {
-            let j = try await Beetle.api.get("\(at)/past?\(Self.kind)")
+            let j = try await api.get("\(at)/past?\(Self.kind)")
             guard !Task.isCancelled, owner == SessionStore.shared.owner else { return }
             show(j)
             if CallPast(j).call.over { _ = await ChatArchive.shared.past(m.key, card.ringid, owner: owner, is: j) }
@@ -182,14 +183,14 @@ struct CallPastSheet: View {
         while recording?.state == "making", !Task.isCancelled {
             try? await Task.sleep(for: .seconds(4))
             guard !Task.isCancelled else { return }
-            if let j = try? await Beetle.api.get("\(at)/recording?\(Self.kind)") { recording = j.opt("recording", CallRecording.init) }
+            if let j = try? await api.get("\(at)/recording?\(Self.kind)") { recording = j.opt("recording", CallRecording.init) }
         }
     }
 
     private func restore() async {
         asking = true
         defer { asking = false }
-        do { recording = try await Beetle.api.post("\(at)/recording/restore?\(Self.kind)").opt("recording", CallRecording.init) } catch { Feel.warn(); Toast.show(error.saying) }
+        do { recording = try await api.post("\(at)/recording/restore?\(Self.kind)").opt("recording", CallRecording.init) } catch { Feel.warn(); Toast.show(error.saying) }
     }
 
     private func save(_ path: String, _ name: String) {

@@ -71,10 +71,10 @@ actor MediaDisk {
             return data
         }
         let asked = round
-        guard owner == SessionStore.shared.owner,
-              let (data, res) = try? await Api.shared.data(url), let http = res as? HTTPURLResponse else { return nil }
+        guard SessionStore.shared.still(owner),
+              let (data, res) = try? await Api.of(owner).data(url), let http = res as? HTTPURLResponse else { return nil }
         if http.statusCode >= 400, let why = FileRefusal(data, status: http.statusCode) { FileShut.heard(url, why) }
-        guard (200..<300).contains(http.statusCode), !data.isEmpty, asked == round, owner == SessionStore.shared.owner else { return nil }
+        guard (200..<300).contains(http.statusCode), !data.isEmpty, asked == round, SessionStore.shared.still(owner) else { return nil }
         if let file {
             try? Self.folder(file.deletingLastPathComponent())
             try? data.write(to: file, options: Config.writing)
@@ -83,13 +83,13 @@ actor MediaDisk {
     }
 
     func local(_ url: String, name: String, owner: Owner, download: Bool, fetch: @escaping @Sendable (URL) async throws -> URL) async throws -> URL {
-        guard owner == SessionStore.shared.owner else { throw CancellationError() }
+        guard SessionStore.shared.has(owner) else { throw CancellationError() }
         let dir = Self.dir(owner).appendingPathComponent(Owner.digest(url) + ".files")
         let file = dir.appendingPathComponent(name)
         let asked = round
         if let task = downloads[file] {
             let saved = try await task.value
-            guard asked == round, owner == SessionStore.shared.owner else { throw CancellationError() }
+            guard asked == round, SessionStore.shared.has(owner) else { throw CancellationError() }
             return saved
         }
         if FileManager.default.fileExists(atPath: file.path) { Self.touch(file); return file }
@@ -99,7 +99,7 @@ actor MediaDisk {
         downloads[file] = task
         defer { if asked == round { downloads[file] = nil } }
         let saved = try await task.value
-        guard asked == round, owner == SessionStore.shared.owner else { throw CancellationError() }
+        guard asked == round, SessionStore.shared.has(owner) else { throw CancellationError() }
         #if os(iOS)
         try FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: file.path)
         #endif
@@ -138,7 +138,7 @@ final class Pictures: @unchecked Sendable {
     func bytes(_ url: String) async -> Data? {
         let owner = SessionStore.shared.owner
         let data = await MediaDisk.shared.bytes(url,owner: owner)
-        return owner == SessionStore.shared.owner ? data : nil
+        return SessionStore.shared.still(owner) ? data : nil
     }
 
     /// Signed out: the pictures of their chats go with them.
@@ -156,11 +156,11 @@ final class Pictures: @unchecked Sendable {
         let key = key(url,pixels,owner)
         if let hit = memory.object(forKey: key as NSString) {
             if let owner, !url.hasPrefix("data:") { await MediaDisk.shared.seen(url,owner: owner) }
-            return owner == SessionStore.shared.owner ? hit : nil
+            return hit
         }
         let task = request(url,pixels,owner,key)
         let out = await task.value
-        return owner == SessionStore.shared.owner ? out : nil
+        return SessionStore.shared.still(owner) ? out : nil
     }
 
     private func request(_ url: String, _ pixels: CGFloat, _ owner: Owner?, _ key: String) -> Task<NativeImage?,Never> {
@@ -178,7 +178,7 @@ final class Pictures: @unchecked Sendable {
                 img = Pictures.decode(data, pixels: pixels)
                 if img == nil, let owner { try? FileManager.default.removeItem(at: MediaDisk.file(url,owner: owner)) }
             }
-            guard let img, owner == SessionStore.shared.owner else { return nil }
+            guard let img, SessionStore.shared.still(owner) else { return nil }
             let cost = Int(img.size.width * img.size.height * 4) * img.frameCount
             return lock.withLock {
                 guard round == asked else { return nil }

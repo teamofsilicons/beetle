@@ -153,21 +153,35 @@ struct DraftState: Equatable, Sendable {
 /// A whole record is replaced atomically among the app's own files (`Config.support`), which nothing purges.
 /// Session expiry keeps the account's records isolated until it signs in again.
 final class Drafts: @unchecked Sendable {
-    static let shared = Drafts()
-    private let lock = NSLock()
-    private let root: URL
+    /// Of the account in use, or of whom something is done for (`Acting`).
+    static let shared: Drafts = { let d = Drafts(of: nil); d.takeOver(); return d }()
+    private static let writing = NSLock()
+    private var lock: NSLock { Self.writing }
+    private static let root = Config.support.appendingPathComponent("ChatDrafts", isDirectory: true)
+    private let who: Owner?
 
-    private func hash(_ key: String) -> String {
-        SHA256.hash(data: Data(key.utf8)).map { String(format: "%02x", $0) }.joined()
-    }
+    private static func hash(_ key: String) -> String { SHA256.hash(data: Data(key.utf8)).map { String(format: "%02x", $0) }.joined() }
+    private func hash(_ key: String) -> String { Self.hash(key) }
+    private var root: URL { Self.root }
+    private static func folder(_ who: Owner) -> URL { root.appendingPathComponent(hash(who.base + "|" + who.accountId), isDirectory: true) }
 
     private var folder: URL? {
-        guard let s = SessionStore.shared.current else { return nil }
-        return root.appendingPathComponent(hash(s.base + "|" + s.accountId), isDirectory: true)
+        guard let s = who ?? SessionStore.shared.owner, SessionStore.shared.has(s) else { return nil }
+        return Self.folder(s)
     }
 
-    init() {
-        root = Config.support.appendingPathComponent("ChatDrafts", isDirectory: true)
+    /// An account's id changed: what was written there goes on under the new one.
+    static func rename(_ old: Owner, _ new: Owner) {
+        writing.withLock {
+            let fm = FileManager.default, to = folder(new)
+            guard fm.fileExists(atPath: folder(old).path), !fm.fileExists(atPath: to.path) else { return }
+            try? fm.moveItem(at: folder(old), to: to)
+        }
+    }
+
+    init(of who: Owner?) { self.who = who }
+
+    private func takeOver() {
         #if os(iOS)
         // From when they were among the preferences.
         let d = Config.defaults

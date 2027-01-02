@@ -2,6 +2,7 @@ import SwiftUI
 
 /// What a group's link opens: the group, who gave the link, and joining it or asking to (web/group.js joinPage).
 struct GroupJoinSheet: View {
+    private let api = Beetle.api
     var token: String
     var done: () -> Void
     @State private var join: GroupJoin?
@@ -47,11 +48,11 @@ struct GroupJoinSheet: View {
         case .inside: Btn("Open", look: .accent, big: true, stretch: true) { if let c = j.chat { open(c) } }
         case .asked:
             Btn("Done", look: .accent, big: true, stretch: true, action: done)
-            Btn("Take it back", look: .ghost, busy: busy, stretch: true) { run { try await Beetle.api.delete(at); await read() } }.padding(.top, 6)
+            Btn("Take it back", look: .ghost, busy: busy, stretch: true) { run { try await api.delete(at); await read() } }.padding(.top, 6)
         case .invited, .out:
             Btn(j.ask ? "Ask to join" : "Join", look: .accent, busy: busy, big: true, stretch: true) {
                 run {
-                    let r = try await Beetle.api.post(at)
+                    let r = try await api.post(at)
                     Feel.success()
                     if let c = r["chat"].so("id") { await Beetle.repo.loadRail(); open(c) } else { await read() }
                 }
@@ -61,7 +62,7 @@ struct GroupJoinSheet: View {
     }
 
     private func read() async {
-        do { join = GroupJoin(try await Beetle.api.get(at)) } catch { if join == nil { problem = error.saying } }
+        do { join = GroupJoin(try await api.get(at)) } catch { if join == nil { problem = error.saying } }
     }
 
     private func run(_ what: @escaping () async throws -> Void) {

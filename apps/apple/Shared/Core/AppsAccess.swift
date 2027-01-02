@@ -34,12 +34,3 @@ struct AppsAccess: Equatable, Sendable {
     /// The ones signing in again would add.
     var askable: [String] { apps.filter { $0.value.state == .notAsked }.keys.sorted() }
 }
-
-/// Whose sign-in: signing in again as the same carbon is still them, though the session is another.
-struct Owner: Hashable, Sendable {
-    var base: String
-    var accountId: String
-}
-
-extension SignIn { var owner: Owner { Owner(base: base, accountId: accountId) } }
-extension SessionStore { var owner: Owner? { current?.owner } }

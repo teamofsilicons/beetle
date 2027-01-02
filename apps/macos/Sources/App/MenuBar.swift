@@ -20,7 +20,8 @@ enum MenuBar {
     private static var page: ChatPage? { ChatPage.current }
     private static var item: RailItem? { nav.page?.chatKey.flatMap { repo.item($0) } }
     private static var signedIn: Bool { repo.me != nil }
-    private static var member: Bool { repo.me?.member == true }
+    private static var makes: Bool { repo.me?.can.make == true }
+    private static var hasHome: Bool { repo.me?.can.home == true }
 
     private static func menu(_ title: String, _ items: [NSMenuItem]) -> NSMenu {
         let m = LiveMenu(title: title)
@@ -65,7 +66,7 @@ enum MenuBar {
         menu("File", [
             MenuAction(title: "New Chat", key: "n", on: { signedIn }, run: inWindow { nav.over = .newChat }),
             MenuAction(title: "New Group", key: "n", with: [.command, .shift], on: { signedIn }, run: inWindow { nav.over = .newGroup }),
-            MenuAction(title: "New Silicon", key: "n", with: [.command, .option], on: { member }, run: inWindow { nav.go(.newSilicon(resume: nil)) }),
+            MenuAction(title: "New Silicon", key: "n", with: [.command, .option], on: { makes }, run: inWindow { nav.go(.newSilicon(resume: nil)) }),
             line,
             MenuAction(title: "Attach File…", key: "a", with: [.command, .shift], on: { page != nil }) { page?.files() },
             line, theirs("Close", "performClose:", "w"),
@@ -133,14 +134,14 @@ enum MenuBar {
     private static func silicons() -> NSMenu {
         LiveMenu(title: "Silicons") {
             var out: [NSMenuItem] = [
-                MenuAction(title: "Home", key: "h", with: [.command, .shift], on: { member }, run: inWindow { nav.go(.home) }),
-                MenuAction(title: "Usage", on: { member }, run: inWindow { nav.go(.usage) }),
+                MenuAction(title: "Home", key: "h", with: [.command, .shift], on: { hasHome }, run: inWindow { nav.go(.home) }),
+                MenuAction(title: "Usage", on: { hasHome }, run: inWindow { nav.go(.usage) }),
             ]
             if Beetle.mac.available {
                 out += [line,
                         MenuAction(title: "Computer Use", on: { signedIn }, run: inWindow { nav.go(.computer) }),
                         MenuAction(title: "Terminals", key: "t", with: [.command, .control], on: { signedIn }, run: inWindow { nav.go(.terminals) }),
-                        MenuAction(title: "Stop Everything", key: ".", with: [.command, .option], on: { Beetle.mac.runningCount > 0 }) { Beetle.mac.stopEverything() }]
+                        MenuAction(title: "Stop Everything", key: ".", with: [.command, .option], on: { !ThisMac.silicons.isEmpty }) { ThisMac.stopAll() }]
             }
             let mine = repo.silicons.prefix(12)
             if !mine.isEmpty { out.append(line) }
@@ -155,11 +156,16 @@ enum MenuBar {
     }
 
     private static func window() -> NSMenu {
-        let m = menu("Window", [
-            theirs("Minimize", "performMiniaturize:", "m"), theirs("Zoom", "performZoom:"), line,
-            MenuAction(title: "Beetle", key: "0") { Windows.main() },
-            line, theirs("Bring All to Front", "arrangeInFront:"),
-        ])
+        let m = LiveMenu(title: "Window") {
+            // The accounts here, where there are several: each has its chats in this one window.
+            let all = Accounts.shared.several ? Accounts.shared.here : []
+            return [theirs("Minimize", "performMiniaturize:", "m"), theirs("Zoom", "performZoom:"), line,
+                    MenuAction(title: "Beetle", key: "0") { Windows.main() }]
+                + (all.isEmpty ? [] : [line] + all.enumerated().map { i, a in
+                    MenuAction(title: "\(a.place) (\(AccountWords.bare(a.owner.accountId)))", key: i < 9 ? "\(i + 1)" : "", with: [.command, .option], run: inWindow { Accounts.shared.choose(a) })
+                })
+                + [line, theirs("Bring All to Front", "arrangeInFront:")]
+        }
         NSApp.windowsMenu = m
         return m
     }

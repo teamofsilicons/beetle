@@ -105,35 +105,42 @@ actor ChatArchive: Archive {
     static let shared = ChatArchive()
     private let root: () -> URL
     private let current: () -> Owner?
-    private var book: Book?
+    /// Whether they are signed in here: nothing is kept of anybody else.
+    private let has: (Owner) -> Bool
+    private var books: [Owner: Book] = [:]
     private var listeners = [UUID: AsyncStream<Void>.Continuation]()
     private var pending = false
     private var revisions = [String:Int]()
     func revision(_ chat: String) -> Int { revisions[chat,default: 0] }
 
     init(root: @escaping () -> URL = { Config.own.appendingPathComponent("threads") },
-         current: @escaping () -> Owner? = { SessionStore.shared.owner }) {
+         current: @escaping () -> Owner? = { SessionStore.shared.owner }, has: ((Owner) -> Bool)? = nil) {
         self.root = root
         self.current = current
+        self.has = has ?? { $0 == current() || SessionStore.shared.has($0) }
     }
 
-    private func open() -> Book? {
-        guard let who = current() else { return nil }
-        if book?.owner != who { book = try? Book(who, root().appendingPathComponent(who.localKey)) }
-        return book
+    /// The account in use's, or `who`'s: what comes for another account of this device is kept in its own.
+    private func open(_ who: Owner? = nil) -> Book? {
+        guard let who = who ?? current(), has(who) else { return nil }
+        if let b = books[who] { return b }
+        let b = try? Book(who, root().appendingPathComponent(who.localKey))
+        books[who] = b
+        return b
     }
 
     /// What a sign-out that was cut short left behind. Once, as the app starts.
     func sweep() {
-        guard let b = open() else { return }
+        guard current() != nil else { return }
+        let kept = Set(SessionStore.shared.all.map(\.owner.localKey) + [current()?.localKey].compactMap { $0 })
         for f in (try? FileManager.default.contentsOfDirectory(at: root(),includingPropertiesForKeys: [.isDirectoryKey])) ?? []
-            where f.lastPathComponent != b.owner.localKey && (try? f.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
+            where !kept.contains(f.lastPathComponent) && (try? f.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
             try? FileManager.default.removeItem(at: f)
         }
     }
 
     func signedOut(_ owner: Owner) {
-        if book?.owner == owner { book = nil }
+        books[owner] = nil
         try? FileManager.default.removeItem(at: root().appendingPathComponent(owner.localKey))
         changed()
     }
@@ -189,7 +196,7 @@ actor ChatArchive: Archive {
     }
 
     func heard(_ chat: String, owner: Owner, entry: Entry? = nil, gone: [String] = [], forget removed: Bool = false) {
-        guard let b = open(), b.owner == owner else { return }
+        guard let b = open(owner) else { return }
         if removed { forget(b,chat) }
         else if let entry { put(b,chat,[entry]) }
         else { drop(b,chat,gone) }
@@ -201,7 +208,7 @@ actor ChatArchive: Archive {
     }
 
     func received(_ chat: String, _ list: [Entry], owner: Owner) {
-        guard let b = open(), b.owner == owner else { return }
+        guard let b = open(owner) else { return }
         put(b,chat,list)
     }
 
@@ -262,7 +269,7 @@ actor ChatArchive: Archive {
     func size() -> Int64 { open().map { MediaDisk.bytes($0.dir) } ?? 0 }
 
     func dimensions(_ url: String, owner: Owner, save: CGSize? = nil) -> CGSize? {
-        guard let b = open(), b.owner == owner, !url.isEmpty else { return nil }
+        guard let b = open(owner), !url.isEmpty else { return nil }
         if let save, save.width > 0, save.height > 0 {
             try? b.run("INSERT OR IGNORE INTO sizes VALUES(?,?,?)", [url,Int(save.width),Int(save.height)])
             return save
@@ -366,19 +373,19 @@ extension ChatArchive {
     }
 
     func retry(_ chat: String, owner: Owner) {
-        guard let b = open(), b.owner == owner else { return }
+        guard let b = open(owner) else { return }
         try? b.run("UPDATE spans SET checked=NULL WHERE chat=?", [chat])
     }
 
     // Only a page we had already checked can be kept current by an uninterrupted feed.
     func advance(_ chat: String, from old: String, to date: String, owner: Owner) {
-        guard let b = open(), b.owner == owner else { return }
+        guard let b = open(owner) else { return }
         try? b.run("UPDATE spans SET checked=? WHERE chat=? AND checked=?", [date,chat,old])
     }
 
     func opening(_ chat: String, owner: Owner) -> (History,Bool) {
         var h = History(.null)
-        guard let b = open(), b.owner == owner else { return (h,false) }
+        guard let b = open(owner) else { return (h,false) }
         var known = false
         try? b.run("SELECT latest FROM spans WHERE chat=?", [chat]) {
             known = true
@@ -393,7 +400,7 @@ extension ChatArchive {
 
     /// The page before `token`, or all of them back to the one with the message `id`, when nothing is missing on the way.
     func cached(_ chat: String, before token: String, owner: Owner, to id: String? = nil) -> History? {
-        guard let b = open(), b.owner == owner, let last = frontier(chat), last != token,
+        guard let b = open(owner), let last = frontier(chat), last != token,
               let upper = try? point(b,chat,token) else { return nil }
         var lower = Point.start, under = "<", from = upper
         if let id {
@@ -418,7 +425,7 @@ extension ChatArchive {
     @discardableResult
     func page(_ chat: String, _ list: [Entry], before token: String? = nil, older: String?, owner: Owner,
               checked: String? = nil, revision: Int? = nil) -> Bool {
-        guard let b = open(), b.owner == owner, revision == nil || revision == self.revision(chat) else { return false }
+        guard let b = open(owner), revision == nil || revision == self.revision(chat) else { return false }
         let was = frontier(chat)
         let upper: Point
         if let token {
@@ -481,7 +488,7 @@ extension ChatArchive {
 
     /// Those placed from `from` on, oldest first.
     func calls(_ chat: String, from: String = "", owner: Owner) -> [ChatCall] {
-        guard let b = open(), b.owner == owner else { return [] }
+        guard let b = open(owner) else { return [] }
         var list = [ChatCall]()
         try? b.run("SELECT body FROM calls WHERE chat=? AND at>=? ORDER BY at,ringid", [chat,from]) {
             if let j = JSON.parse(column($0,0)) { list.append(ChatCall(j)) }
@@ -491,7 +498,7 @@ extension ChatArchive {
 
     /// The ones Beetle has of a stretch of time take the place of what was here of it. Without `until`: up to now.
     func calls(_ chat: String, are list: [ChatCall], from: String, until: String? = nil, owner: Owner) {
-        guard let b = open(), b.owner == owner else { return }
+        guard let b = open(owner) else { return }
         let ids = Set(list.map(\.ringid))
         try? b.transaction {
             var gone = [String]()
@@ -507,7 +514,7 @@ extension ChatArchive {
 
     /// One the feed told of.
     func call(_ chat: String, _ c: ChatCall, owner: Owner) {
-        guard let b = open(), b.owner == owner else { return }
+        guard let b = open(owner) else { return }
         try? put(b,chat,c)
     }
 
@@ -519,7 +526,7 @@ extension ChatArchive {
 
     /// What Beetle said of one that was opened, for when it can't be asked. `is`: what it says now, null when it says no more.
     func past(_ chat: String, _ ringid: String, owner: Owner, is now: JSON? = nil) -> JSON? {
-        guard let b = open(), b.owner == owner else { return nil }
+        guard let b = open(owner) else { return nil }
         if let now { try? b.run("UPDATE calls SET past=? WHERE chat=? AND ringid=?", [now.isObject ? now.text : "",chat,ringid]); return now }
         var j: JSON?
         try? b.run("SELECT past FROM calls WHERE chat=? AND ringid=?", [chat,ringid]) { j = JSON.parse(column($0,0)) }

@@ -44,7 +44,8 @@ final class NotificationService: UNNotificationServiceExtension {
     /// The push as it came, for when Beetle can't be asked: what the app last knew of the chat holds.
     private static func plain(_ c: UNNotificationContent) -> UNNotificationContent {
         let b = NotifyKit.beetle(c.userInfo)
-        return b.type == "message" && b.so("key").map(MutedChats.has) == true ? NotifyKit.hush(c) : c
+        let who = b.so("for").flatMap(SessionStore.shared.named)
+        return b.type == "message" && b.so("key").map({ key in Acting.on(who) { MutedChats.has(key) } }) == true ? NotifyKit.hush(c) : c
     }
 
     /// What happened to a push, for whoever reads the phone's log (never what it said).
@@ -58,10 +59,15 @@ final class NotificationService: UNNotificationServiceExtension {
         let b = NotifyKit.beetle(content.userInfo)
         guard b.isObject else { return content }
         // The app may have signed in or out since this extension last ran.
-        guard let me = SessionStore.shared.reload() else { note("\(b.type): not signed in"); return NotifyKit.hush(content) }
-        // Each push names the carbon it is for: one sent before this phone changed accounts says no more than it came with.
-        if let f = b.so("for"), !me.accountId.isEmpty, f != me.accountId { note("\(b.type): for another account"); return NotifyKit.hush(content) }
+        guard SessionStore.shared.reload() != nil else { note("\(b.type): not signed in"); return NotifyKit.hush(content) }
+        // Each push names the account it is for: of one that isn't signed in here any more it says no more than it came with.
+        guard let who = b.so("for").map(SessionStore.shared.named) ?? SessionStore.shared.owner else { note("\(b.type): for an account that isn't here"); return NotifyKit.hush(content) }
         NotifyKit.register()
+        // Asked and read as that account, and as no other.
+        return await Acting.on(who) { await dress(content, b, id: id) }
+    }
+
+    private static func dress(_ content: UNMutableNotificationContent, _ b: JSON, id: String) async -> UNNotificationContent {
         let made: UNNotificationContent
         switch b.type {
         case "message": made = await message(content, b)
@@ -77,8 +83,9 @@ final class NotificationService: UNNotificationServiceExtension {
 
     private static func message(_ content: UNMutableNotificationContent, _ b: JSON) async -> UNNotificationContent {
         guard let key = b.so("key") else { return content }
-        content.threadIdentifier = key
-        content.filterCriteria = key
+        let name = NamedChat(key, of: SessionStore.shared.owner).name
+        content.threadIdentifier = name
+        content.filterCriteria = name
         content.categoryIdentifier = NotifyKit.Category.message
         // A phone that just woke often has no network for a moment, and the list may not have the message yet: asked again, as long as there is time.
         var asked = Date(), got: Rail?
@@ -108,7 +115,7 @@ final class NotificationService: UNNotificationServiceExtension {
     // ---------- what a silicon put on the phone ----------
 
     private static func phone(_ content: UNMutableNotificationContent, _ b: JSON, id: String) async -> UNNotificationContent {
-        let prefs = Prefs.shared
+        let prefs = Prefs(of: SessionStore.shared.owner)
         let asked = Date()
         let shown = await NotifyKit.shown()
         async let stateJ = try? Api.shared.get(prefs.phonePath)

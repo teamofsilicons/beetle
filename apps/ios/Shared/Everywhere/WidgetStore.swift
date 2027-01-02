@@ -146,11 +146,48 @@ enum WidgetStore {
     /// How many chats are kept: the large widget shows six, Spotlight and Siri know them all.
     static let kept = 12
 
+    /// Of the account something is done for, or the one in use. (What the widgets themselves keep is under names no two accounts share.)
     private static var prefs: Prefs { Prefs.shared }
     private static var now: Double { Date().timeIntervalSince1970 * 1000 }
 
     /// Whether anyone is signed in, read afresh (the app may have signed in or out since this process began).
     static var signedIn: Bool { SessionStore.shared.reload() != nil }
+
+    // ---------- the accounts, side by side ----------
+
+    /// The home screen is the phone's, not one account's: widgets of silicons in every account can be on it.
+    static func everyMade() -> [(who: Owner, made: Made)] {
+        SessionStore.shared.all.compactMap { s in Acting.on(s.owner) { made() }.map { (s.owner, $0) } }
+    }
+
+    static func freshEvery(force: Bool = false) async -> [(who: Owner, made: Made)] {
+        SessionStore.shared.reload()
+        await withTaskGroup(of: Void.self) { g in
+            for s in SessionStore.shared.all { let who = s.owner; g.addTask { _ = await Acting.on(who) { await freshMade(force: force) } } }
+        }
+        return everyMade()
+    }
+
+    /// Done as the account whose silicon made this widget.
+    static func asOwner(of key: String, _ run: () async -> Void) async {
+        SessionStore.shared.reload()
+        await Acting.on(everyMade().first { $0.made.widgets.contains { $0.key == key } }?.who, run)
+    }
+
+    /// Every account's newest chats, one account after the other.
+    static func everyChat() async -> [(who: Owner, chat: Chat)] {
+        SessionStore.shared.reload()
+        var out: [(Owner, Chat)] = []
+        for s in SessionStore.shared.all {
+            let who = s.owner
+            let items = await Acting.on(who) { () async -> [Chat] in
+                if let c = chats(), !c.items.isEmpty { return c.items }
+                return await freshChats(force: true)?.items ?? []
+            }
+            out += items.map { (who, $0) }
+        }
+        return out
+    }
 
     static func usage() -> Usage? { prefs.widgetUsage.flatMap(JSON.parse).map(Usage.init) }
     static func chats() -> Chats? { prefs.widgetChats.flatMap(JSON.parse).map(Chats.init) }
@@ -201,12 +238,14 @@ enum WidgetStore {
         return before?.widgets != next.widgets || before?.spots != next.spots
     }
 
-    /// Signed out: no widget keeps showing (or remembers) anything of the carbon's.
-    static func clear() {
+    /// An account signed out: no widget keeps showing (or remembers) anything of it. `last`: nor is any other signed in.
+    static func clear(_ who: Owner?, last: Bool = true) {
+        let prefs = Prefs(of: who)
         prefs.widgetChats = nil
         prefs.widgetUsage = nil
         prefs.widgetSilicon = nil
-        for k in [tappedKey, shownKey, eventsKey, spotsKey, turnedKey, "widget_push_token"] { prefs.set(nil, k) }
+        for k in [eventsKey, spotsKey] { prefs.set(nil, k) }
+        if last { for k in [tappedKey, shownKey, turnedKey, "widget_push_token"] { prefs.set(nil, k) } }
         reload()
     }
 
@@ -280,7 +319,12 @@ enum WidgetStore {
     /// home screen, set to another widget, or taken off, while the app sleeps), Beetle is told now,
     /// and what it then says every spot shows is kept and given back. For a while after a widget is
     /// resized or set to another, iOS counts it as it was before as well.
-    static func tell(_ spot: WidgetSpot, placed: [WidgetSpot]?) async -> Made? { await teller.tell(spot, placed) }
+    /// (Every account hears of it: each keeps its own count of what its silicons may fill.)
+    static func tell(_ spot: WidgetSpot, placed: [WidgetSpot]?) async {
+        await withTaskGroup(of: Void.self) { g in
+            for s in SessionStore.shared.all { let who = s.owner; g.addTask { _ = await Acting.on(who) { await teller.tell(spot, placed) } } }
+        }
+    }
 
     /// One at a time: two widgets drawn together would each tell the same.
     private actor Teller {
@@ -321,7 +365,7 @@ enum WidgetStore {
         taps.lock(); defer { taps.unlock() }
         var all = turned()
         // Only the widgets that are still there keep theirs.
-        let keys = Set(made()?.widgets.map(\.key) ?? [])
+        let keys = Set(everyMade().flatMap(\.made.widgets).map(\.key))
         all = all.filter { k, _ in keys.contains { k.hasPrefix($0 + "/") } }
         all["\(key)/\(pages)"] = ((all["\(key)/\(pages)"] ?? 0) + by) % 40320
         prefs.set(JSON.object(all.mapValues { .number(Double($0)) }).text, turnedKey)

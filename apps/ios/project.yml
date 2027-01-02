@@ -290,6 +290,7 @@ targets:
       - path: ../macos/Tests/CallAddingTests.swift
       - path: ../macos/Tests/NewerTests.swift
       - path: ../macos/Tests/WorkRunsTests.swift
+      - path: ../macos/Tests/AccountsTests.swift
     dependencies:
       - target: Beetle
     settings:

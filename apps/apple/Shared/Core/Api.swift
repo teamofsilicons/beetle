@@ -23,54 +23,83 @@ extension Error {
     var saying: String { (self as? ApiError)?.saying ?? "Something went wrong. Try again." }
 }
 
-/// Beetle's API, as this device's sign-in. Every request carries the session as Beetle's own cookie,
-/// and only to Beetle: never to another host (a picture's link, say).
+/// Beetle's API, as one account of this device. Every request carries its session as Beetle's own cookie,
+/// and only to Beetle: never to another host (a picture's link, say). What was begun as one account goes on as that one:
+/// whoever asks more than once keeps the `Api` they began with.
 final class Api: @unchecked Sendable {
-    static let shared = Api()
-    /// Beetle answered 401: the sign-in ended (signed out elsewhere, or by Silicon Accounts).
+    /// Of the account in use, or of whom something is done for (`Acting`).
+    static var shared: Api { of(SessionStore.shared.owner) }
+    /// Beetle answered 401: that sign-in ended (signed out elsewhere, or by Silicon Accounts). `object` is an `Ended`.
     static let signedOut = Notification.Name("beetle.api.signedOut")
+    final class Ended: NSObject { let owner: Owner; let code: String; init(_ o: Owner, _ c: String) { owner = o; code = c } }
+
+    private static let eachLock = NSLock()
+    private static var each: [Owner?: Api] = [:]
+    static func of(_ who: Owner?) -> Api {
+        eachLock.withLock {
+            if let a = each[who] { return a }
+            let a = Api(of: who)
+            each[who] = a
+            return a
+        }
+    }
 
     let store: SessionStore
-    private let agent: String
-    let http: URLSession
-    private let streaming: URLSession
-    private let patient: URLSession
-    let transfers: URLSession
+    /// Whose; nil before anyone signed in.
+    let owner: Owner?
+    private let agent = Device.agent
+    let http = Lines.http
+    private let streaming = Lines.streaming
+    private let patient = Lines.patient
+    let transfers = Lines.transfers
 
-    init(store: SessionStore = .shared) {
-        self.store = store
-        agent = Device.agent
-        func session(_ timeout: TimeInterval, _ resource: TimeInterval) -> URLSession {
+    init(of owner: Owner?, store: SessionStore = .shared) { self.owner = owner; self.store = store }
+
+    /// The same few connections for every account.
+    private enum Lines {
+        private static func session(_ timeout: TimeInterval, _ resource: TimeInterval, lines: Int? = nil) -> URLSession {
             let c = URLSessionConfiguration.ephemeral
             c.httpShouldSetCookies = false
             c.httpCookieAcceptPolicy = .never
             c.timeoutIntervalForRequest = timeout
             c.timeoutIntervalForResource = resource
             c.waitsForConnectivity = false
+            if let lines { c.httpMaximumConnectionsPerHost = lines }
             return URLSession(configuration: c)
         }
-        http = session(45, 300)
-        transfers = session(360, 3600)
+        static let http = session(45, 300)
+        static let transfers = session(360, 3600)
         // Beetle sends a keep-alive every 25 s, so 75 s of silence means the line is gone.
-        streaming = session(75, 60 * 60 * 24)
+        static let streaming = session(75, 60 * 60 * 24, lines: 24)
         // For the few answers that take minutes (deploying a silicon installs its apps before it answers).
-        patient = session(15 * 60, 20 * 60)
+        static let patient = session(15 * 60, 20 * 60)
     }
 
+    /// This account's sign-in as it is now: nil once it has signed out, and then it asks as nobody.
+    var signIn: SignIn? { store.of(owner) }
+
     /// The Beetle the sign-in came from; before signing in, the one this build was made for.
-    var base: String { store.current?.base ?? Config.baseURL }
+    var base: String { owner?.base ?? Config.baseURL }
 
     func url(_ path: String) -> URL {
         URL(string: path.hasPrefix("http") ? path : base + path) ?? URL(string: base)!
     }
 
-    /// The app's name and, for Beetle only, the sign-in.
+    /// The app's name and, for Beetle only, the sign-in and which account it is. What is about the whole device says also who
+    /// else is signed in on it.
     func dress(_ req: inout URLRequest) {
         req.setValue(agent, forHTTPHeaderField: "User-Agent")
-        if let sid = store.current?.sid, let host = req.url?.host, host == URL(string: base)?.host {
-            req.setValue("beetle_sid=\(sid)", forHTTPHeaderField: "Cookie")
-        }
+        guard let host = req.url?.host, host == URL(string: base)?.host else { return }
+        req.setValue("orgs", forHTTPHeaderField: "Beetle-Knows")
+        guard let me = signIn else { return }
+        let also = Api.forDevice(req.url?.path ?? "") ? store.all.filter { $0.base == me.base && $0.sid != me.sid }.map(\.sid) : []
+        req.setValue("beetle_sid=\(me.sid)" + (also.isEmpty ? "" : "; beetle_also=" + also.prefix(9).joined(separator: ".")), forHTTPHeaderField: "Cookie")
+        // (The list of the accounts here is asked for as the device: an id may have changed, and that is where it is said.)
+        if !me.accountId.isEmpty, req.url?.path != "/api/device/accounts" { req.setValue(me.accountId, forHTTPHeaderField: "Beetle-Account") }
     }
+
+    /// Requests about this device rather than one account.
+    static func forDevice(_ path: String) -> Bool { ["/api/device/", "/api/auth/", "/api/feed", "/api/phone/devices"].contains { path.hasPrefix($0) } }
 
     @discardableResult
     func request(_ method: String, _ path: String, _ body: JSON? = nil, slow: Bool = false) async throws -> JSON {
@@ -161,14 +190,17 @@ final class Api: @unchecked Sendable {
     }
 
     /// The sign-in ended, as far as this request shows: one made with an earlier session of the same
-    /// carbon (they signed in again meanwhile) says nothing about the one held now.
-    private func refused(_ req: URLRequest) {
-        if let sid = store.current?.sid, req.value(forHTTPHeaderField: "Cookie") != "beetle_sid=\(sid)" { return }
-        NotificationCenter.default.post(name: Api.signedOut, object: nil)
+    /// account (they signed in again meanwhile) says nothing about the one held now.
+    private func refused(_ req: URLRequest, _ code: String = "") {
+        guard let owner, sent(req) else { return }
+        NotificationCenter.default.post(name: Api.signedOut, object: Ended(owner, code))
     }
 
     /// Whether a request carried the sign-in held now.
-    private func sent(_ req: URLRequest) -> Bool { store.current.map { req.value(forHTTPHeaderField: "Cookie") == "beetle_sid=\($0.sid)" } ?? false }
+    private func sent(_ req: URLRequest) -> Bool {
+        guard let sid = signIn?.sid, let c = req.value(forHTTPHeaderField: "Cookie") else { return false }
+        return c == "beetle_sid=\(sid)" || c.hasPrefix("beetle_sid=\(sid);")
+    }
 
     /// Ends an earlier session of this device at Beetle, once another has taken its place.
     func leave(_ old: SignIn) async {
@@ -188,8 +220,8 @@ final class Api: @unchecked Sendable {
         let status = (res as? HTTPURLResponse)?.statusCode ?? 0
         let json = JSON.parse(data)
         if (200..<300).contains(status) { return json ?? .null }
-        if status == 401 { refused(req) }
         let err = json?["error"] ?? .null
+        if status == 401 { refused(req, err.s("code")) }
         throw ApiError(status: status, code: err.so("code") ?? "http_\(status)", message: err.so("message") ?? "Beetle answered \(status).", hint: err.so("hint"), at: err["details"].so("at"), device: err["details"].so("device"))
     }
 
@@ -221,7 +253,7 @@ final class Api: @unchecked Sendable {
                     do {
                         let (bytes, res) = try await self.streaming.bytes(for: req)
                         let status = (res as? HTTPURLResponse)?.statusCode ?? 0
-                        if status == 401 { self.refused(req); if self.store.current == nil || self.sent(req) { break }; throw URLError(.userAuthenticationRequired) }
+                        if status == 401 { self.refused(req); if self.signIn == nil || self.sent(req) { break }; throw URLError(.userAuthenticationRequired) }
                         guard (200..<300).contains(status) else { throw URLError(.badServerResponse) }
                         attempt = 0
                         continuation.yield(Api.open)

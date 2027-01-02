@@ -6,6 +6,7 @@ import Observation
 @MainActor
 @Observable
 final class CallSound {
+    @ObservationIgnored private let api = Beetle.api
     private(set) var playing = false
     /// How far it is, in seconds.
     private(set) var at: Double = 0
@@ -51,10 +52,10 @@ final class CallSound {
     }
 
     private func make(_ path: String) -> AVPlayer {
-        let url = Beetle.api.url(path)
+        let url = api.url(path)
         var options: [String: Any] = [:]
         // The sign-in, as every other request carries it: to Beetle only.
-        if let sid = Beetle.api.store.current?.sid, let host = url.host,
+        if let sid = api.store.current?.sid, let host = url.host,
            let cookie = HTTPCookie(properties: [.name: "beetle_sid", .value: sid, .domain: host, .path: "/"]) { options[AVURLAssetHTTPCookiesKey] = [cookie] }
         let item = AVPlayerItem(asset: AVURLAsset(url: url, options: options))
         let p = AVPlayer(playerItem: item)

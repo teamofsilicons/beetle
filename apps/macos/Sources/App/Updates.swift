@@ -24,6 +24,7 @@ struct MacRelease: Hashable, Sendable {
 /// Beetle says it is, then opened in Finder. Nothing is installed by itself.
 @MainActor @Observable
 final class Updates {
+    @ObservationIgnored private let api = Beetle.api
     enum Stage: Equatable { case idle, getting(Double), ready(URL), failed(String) }
 
     private(set) var release: MacRelease?
@@ -68,7 +69,7 @@ final class Updates {
         looking = true
         defer { looking = false }
         // An older Beetle has no word for the Mac app, or none has been published: nothing is offered.
-        guard let j = try? await Api.shared.get("/api/get") else { return }
+        guard let j = try? await api.get("/api/get") else { return }
         looked = Date()
         let r = MacRelease(j["macos"]).flatMap { $0.fits(.here, os: Device.os) ? $0 : nil }
         // Another one is out since this was downloaded.

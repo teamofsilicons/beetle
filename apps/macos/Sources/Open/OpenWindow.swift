@@ -11,6 +11,9 @@ import WebKit
 @MainActor
 @Observable
 final class OpenWindowModel: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
+    @ObservationIgnored private let api = Beetle.api
+    /// Whose it is: a document stays open, as that account, while another one is used.
+    @ObservationIgnored let owner = SessionStore.shared.owner
     private(set) var what: OpenWhat
     private(set) var bar = OpenMessage.Bar()
     /// The page has not said what it shows yet.
@@ -26,7 +29,7 @@ final class OpenWindowModel: NSObject, WKNavigationDelegate, WKUIDelegate, WKDow
     @ObservationIgnored private var tickets = 0
     @ObservationIgnored private var closed = false
     /// How the carbon signs in again.
-    @ObservationIgnored var signIn: () async -> Void = { await SignInFlow.shared.again() }
+    @ObservationIgnored lazy var signIn: () async -> Void = { [owner] in await SignInFlow.shared.again(owner) }
     /// Files the web view itself is bringing down (one the page made), and where each goes.
     @ObservationIgnored private var coming: [WKDownload: URL] = [:]
 
@@ -70,7 +73,7 @@ final class OpenWindowModel: NSObject, WKNavigationDelegate, WKUIDelegate, WKDow
             do {
                 // The Home's page has a ticket of its own kind, and no parameters.
                 let home = what == .home
-                let t = try await Beetle.api.post("/api/open/ticket", home ? .of(["to": "home"]) : nil)
+                let t = try await api.post("/api/open/ticket", home ? .of(["to": "home"]) : nil)
                 guard !closed else { return }
                 guard let path = t.so("path"), path.hasPrefix("/"), let url = URL(string: base + path + (home ? "" : "#" + what.hash)) else {
                     throw ApiError(status: 500, code: "no_ticket", message: "Beetle can’t open this right now.")
@@ -478,7 +481,9 @@ struct OpenWindowView: View {
 /// The windows documents are open in: one each, and the same one again for the same thing.
 @MainActor
 enum OpenWindow {
-    private static var held: [OpenWhat: (NSWindow, Closing)] = [:]
+    private static var held: [Key: (NSWindow, Closing)] = [:]
+    /// The same thing opened from two accounts is two windows.
+    private struct Key: Hashable { var what: OpenWhat; var who: Owner? }
 
     private final class Closing: NSObject, NSWindowDelegate {
         let model: OpenWindowModel
@@ -499,14 +504,15 @@ enum OpenWindow {
         }
         func windowWillClose(_ n: Notification) {
             model.ended()
-            let what = what
-            Task { @MainActor in OpenWindow.held[what] = nil }
+            let key = Key(what: what, who: model.owner)
+            Task { @MainActor in OpenWindow.held[key] = nil }
         }
     }
 
     /// `picked`: told the Briefcase file chosen (its link and name), when it was opened to choose one.
     static func show(_ what: OpenWhat, picked: ((String, String) -> Void)? = nil) {
-        if let (w, c) = held[what] {
+        let key = Key(what: what, who: SessionStore.shared.owner)
+        if let (w, c) = held[key] {
             c.model.onPicked = picked
             w.makeKeyAndOrderFront(nil)
             return
@@ -518,7 +524,7 @@ enum OpenWindow {
         w.delegate = c
         w.title = what.title.isBlank ? "Beetle" : what.title
         model.host = w
-        held[what] = (w, c)
+        held[key] = (w, c)
         w.makeKeyAndOrderFront(nil)
         model.load()
     }
@@ -545,11 +551,11 @@ enum OpenWindow {
     }
 
     /// Signed in again: each shows the same thing under the new sign-in.
-    static func again() { for (_, c) in held.values { c.model.again() } }
+    static func again() { for (_, c) in held.values where c.model.owner == Accounts.shared.now { c.model.again() } }
 
     /// The document window the keys go to, for the menus.
     static var front: OpenWindowModel? { held.values.first { $0.0 === NSApp.keyWindow }?.1.model }
 
     /// Signed out: nothing opened with that sign-in stays.
-    static func closeAll() { for (w, _) in held.values { w.close() } }
+    static func closeAll(of who: Owner) { for (w, c) in held.values where c.model.owner == who { w.close() } }
 }

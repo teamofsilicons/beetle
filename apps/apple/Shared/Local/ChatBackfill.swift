@@ -33,7 +33,7 @@ actor ChatBackfill {
     }
 
     func list(_ items: [RailItem], _ hidden: [RailItem], for who: Owner, feed id: UUID?) async {
-        guard who == SessionStore.shared.owner else { return }
+        guard who == SessionStore.shared.signIns.inUse else { return }
         if owner != who { done = [:]; migrated = []; owner = who; feed = nil }
         let all = (items + hidden).sorted { ($0.last?.at ?? $0.at ?? "") > ($1.last?.at ?? $1.at ?? "") }
         if id != nil, id == feed {
@@ -75,7 +75,7 @@ actor ChatBackfill {
     }
 
     private var allowed: Bool {
-        online && front && !ProcessInfo.processInfo.isLowPowerModeEnabled && owner != nil && owner == SessionStore.shared.owner
+        online && front && !ProcessInfo.processInfo.isLowPowerModeEnabled && owner != nil && owner == SessionStore.shared.signIns.inUse
     }
 
     func update(online ok: Bool? = nil, front active: Bool? = nil) {
@@ -88,9 +88,9 @@ actor ChatBackfill {
 
     /// A chat that is all here has its calls here too. They are read once: after that the feed, or the chat when it is opened, tells of more.
     private func calls(_ key: String, _ who: Owner) async {
-        guard await Beetle.repo.features.callLog else { return }
+        guard await Beetle.repos.of(who).features.callLog else { return }
         try? await Task.sleep(for: .seconds(1))
-        guard allowed, owner == who, let j = try? await Api.shared.get(chatPath(key) + "/calls"), owner == who else { return }
+        guard allowed, owner == who, let j = try? await Api.of(who).get(chatPath(key) + "/calls"), owner == who else { return }
         await archive.calls(key,are: j.list("calls",ChatCall.init),from: "",owner: who)
     }
 
@@ -119,7 +119,7 @@ actor ChatBackfill {
                 guard allowed, owner == who, keys.contains(key) else { continue }
                 let revision = await archive.revision(key)
                 let route = chatPath(key) + "/chat?peek=1" + (token.map { "&before=" + $0.enc } ?? "")
-                let result = try await Api.shared.get(route)
+                let result = try await Api.of(who).get(route)
                 guard result["entries"].arrayOrNil != nil else { throw ApiError.unreachable }
                 let h = History(result)
                 guard allowed, !Task.isCancelled, keys.contains(key), owner == who else { continue }

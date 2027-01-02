@@ -8,6 +8,7 @@ extension Config {
     static var defaults: UserDefaults { UserDefaults(suiteName: group) ?? .standard }
     /// Where `Prefs` are: the place the app's widgets and extensions read too.
     static var kept: UserDefaults { defaults }
+    typealias Kept = UserDefaults
     /// The app's own files, which iOS never clears: the folder it shares with its extensions.
     static var support: URL {
         let fm = FileManager.default
@@ -62,17 +63,17 @@ extension Prefs {
     /// APNs' token for this install (hex), and PushKit's for calls.
     var pushToken: String? { get { d.string(forKey: "push_token") } set { d.set(newValue, forKey: "push_token") } }
     var voipToken: String? { get { d.string(forKey: "voip_token") } set { d.set(newValue, forKey: "voip_token") } }
-    var phoneState: String? { get { d.string(forKey: "phone_state") } set { d.set(newValue, forKey: "phone_state") } }
-    var inboxSeq: Int { get { d.integer(forKey: "inbox_seq") } set { d.set(newValue, forKey: "inbox_seq") } }
+    var phoneState: String? { get { d.string(forKey: name("phone_state")) } set { d.set(newValue, forKey: name("phone_state")) } }
+    var inboxSeq: Int { get { d.integer(forKey: name("inbox_seq")) } set { d.set(newValue, forKey: name("inbox_seq")) } }
     /// Unread counts per chat at the last look in the background, to tell what is new.
-    var lastUnread: String? { get { d.string(forKey: "last_unread") } set { d.set(newValue, forKey: "last_unread") } }
+    var lastUnread: String? { get { d.string(forKey: name("last_unread")) } set { d.set(newValue, forKey: name("last_unread")) } }
     /// The silicon that answers "Ask" (Siri, the Action button, Control Centre, the widget): its chat key and name.
-    var askKey: String? { get { d.string(forKey: "ask_key") } set { d.set(newValue, forKey: "ask_key") } }
-    var askName: String? { get { d.string(forKey: "ask_name") } set { d.set(newValue, forKey: "ask_name") } }
+    var askKey: String? { get { d.string(forKey: name("ask_key")) } set { d.set(newValue, forKey: name("ask_key")) } }
+    var askName: String? { get { d.string(forKey: name("ask_name")) } set { d.set(newValue, forKey: name("ask_name")) } }
     /// What the widgets show, as Beetle last read it (they draw from this first, then the network).
-    var widgetUsage: String? { get { d.string(forKey: "widget_usage") } set { d.set(newValue, forKey: "widget_usage") } }
-    var widgetChats: String? { get { d.string(forKey: "widget_chats") } set { d.set(newValue, forKey: "widget_chats") } }
-    var widgetSilicon: String? { get { d.string(forKey: "widget_silicon") } set { d.set(newValue, forKey: "widget_silicon") } }
+    var widgetUsage: String? { get { d.string(forKey: name("widget_usage")) } set { d.set(newValue, forKey: name("widget_usage")) } }
+    var widgetChats: String? { get { d.string(forKey: name("widget_chats")) } set { d.set(newValue, forKey: name("widget_chats")) } }
+    var widgetSilicon: String? { get { d.string(forKey: name("widget_silicon")) } set { d.set(newValue, forKey: name("widget_silicon")) } }
 }
 
 /// What kind of device this is, for the words that name it ("this phone", "this iPad").
@@ -103,15 +104,71 @@ enum Device {
     static var this: String { "This \(noun)" }
 }
 
-/// Which chats the carbon muted, kept where whatever shows a notification can read it without the
-/// app (the notification extension): nothing is shown or sounded for those.
-enum MutedChats {
-    private static let name = "muted_chats"
+/// What the phone keeps for one account: under the plain names for the first of them, and for every other under its own (`Prefs.own`).
+struct OwnDefaults {
+    let prefs: Prefs
+    private var d: UserDefaults { Config.defaults }
+    func string(forKey k: String) -> String? { d.string(forKey: prefs.name(k)) }
+    func stringArray(forKey k: String) -> [String]? { d.stringArray(forKey: prefs.name(k)) }
+    func dictionary(forKey k: String) -> [String: Any]? { d.dictionary(forKey: prefs.name(k)) }
+    func object(forKey k: String) -> Any? { d.object(forKey: prefs.name(k)) }
+    func bool(forKey k: String) -> Bool { d.bool(forKey: prefs.name(k)) }
+    func set(_ v: Any?, forKey k: String) { d.set(v, forKey: prefs.name(k)) }
+    func removeObject(forKey k: String) { d.removeObject(forKey: prefs.name(k)) }
+}
 
-    static func save(_ keys: [String]) {
-        let d = Config.defaults
+/// A chat as it is named where iOS keeps the name for Beetle: a notification's group, a suggestion of the share sheet, a Shortcut, a
+/// search result. The same chat can be in two accounts, so its account goes with it. The first account's are named as they always were.
+struct NamedChat: Hashable, Sendable {
+    var key: String
+    /// nil where it isn't said: the first account's, or the one in use when that one is gone.
+    var owner: Owner?
+
+    init(_ key: String, of who: Owner?) { self.key = key; owner = who }
+
+    init(_ name: String) {
+        guard name.hasPrefix("@"), let cut = name.firstIndex(of: "|") else {
+            let d = Config.defaults.string(forKey: "first_account")
+            self.init(name, of: SessionStore.shared.all.first { "\($0.base)|\($0.accountId)" == d }?.owner)
+            return
+        }
+        let id = String(name[name.index(after: name.startIndex)..<cut])
+        self.init(String(name[name.index(after: cut)...]), of: SessionStore.shared.named(id) ?? Owner(base: Config.baseURL, accountId: id))
+    }
+
+    var name: String { owner.map { Prefs.plain($0) ? key : "@\($0.accountId)|\(key)" } ?? key }
+
+    /// What opens it in the app.
+    var url: URL { URL(string: "beetle://chat/\(key.enc)" + (owner.map { "?as=\($0.accountId.enc)" } ?? ""))! }
+}
+
+extension AccountHere {
+    /// The accounts as the app last knew them, for what runs without it (the widgets, the share sheet, a notification).
+    static func kept() -> [AccountHere] {
+        let signed = Set(SessionStore.shared.all.map(\.owner))
+        return (Config.defaults.string(forKey: "accounts_cache").flatMap(JSON.parse)?.array ?? []).map { AccountHere($0, base: $0.so("base") ?? Config.baseURL) }.filter { signed.contains($0.owner) }
+    }
+
+    /// The name of an account's place, where there are several and it has to be said.
+    static func says(_ who: Owner?) -> String? {
+        guard SessionStore.shared.all.count > 1 else { return nil }
+        return kept().first { $0.owner == who }?.place.nilIfBlank
+    }
+
+    /// What waits unread in the other accounts, one that is muted not among them.
+    static func elsewhere(but who: Owner?) -> Int { kept().reduce(0) { $0 + ($1.owner == who || $1.muted || $1.state != .ok ? 0 : $1.unread) } }
+}
+
+/// Which chats the carbon muted, kept where whatever shows a notification can read it without the
+/// app (the notification extension): nothing is shown or sounded for those. Each account has its own.
+enum MutedChats {
+    private static var name: String { Prefs.shared.name("muted_chats") }
+
+    static func save(_ keys: [String], of who: Owner?) {
+        let d = Config.defaults, name = Prefs(of: who).name("muted_chats")
         if keys.isEmpty { d.removeObject(forKey: name) } else if d.stringArray(forKey: name) != keys { d.set(keys, forKey: name) }
     }
 
+    /// For the account something is done for, or the one in use.
     static func has(_ key: String) -> Bool { Config.defaults.stringArray(forKey: name)?.contains(key) == true }
 }

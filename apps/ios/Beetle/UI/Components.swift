@@ -263,6 +263,42 @@ enum Fit {
     static let bar4 = EdgeInsets(top: 8, leading: 6, bottom: 8, trailing: 6)
 }
 
+/// A button that opens a few lines to choose from, as what both apps share says them.
+struct ChoiceMenu<Label: View>: View {
+    var name: String
+    var groups: @MainActor () -> [[MenuLine]]
+    @ViewBuilder var label: () -> Label
+
+    init(_ name: String, up: Bool = false, _ groups: @escaping @MainActor () -> [[MenuLine]], @ViewBuilder label: @escaping () -> Label) { self.name = name; self.groups = groups; self.label = label }
+
+    var body: some View {
+        Menu {
+            let all = groups()
+            ForEach(all.indices, id: \.self) { i in
+                Section { ForEach(all[i].indices, id: \.self) { j in ChoiceLine(line: all[i][j]) } }
+            }
+        } label: { label() }
+        .accessibilityLabel(name)
+    }
+}
+
+private struct ChoiceLine: View {
+    var line: MenuLine
+    var body: some View {
+        // (A switch in a menu is a line with a tick.)
+        if let on = line.on { Toggle(isOn: Binding { on } set: { _ in Feel.tick(); line.run() }) { words } } else {
+            Button(role: line.danger ? .destructive : nil) { Feel.tap(); line.run() } label: {
+                words
+                if let icon = line.icon { ChatGlyph.image(icon) }
+            }
+        }
+    }
+    @ViewBuilder private var words: some View {
+        Text(verbatim: line.title)
+        if let detail = line.detail { Text(verbatim: detail) }
+    }
+}
+
 /// An icon on a bar.
 struct BarPress: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View { configuration.label.opacity(configuration.isPressed ? 0.5 : 1).contentShape(Rectangle()).hoverEffect(.highlight) }

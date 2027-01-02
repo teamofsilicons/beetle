@@ -47,7 +47,10 @@ struct LaneReset: Identifiable {
 @MainActor
 @Observable
 final class HomeLanes {
-    static let shared = HomeLanes()
+    private static let each = Each { HomeLanes() }
+    static var shared: HomeLanes { each.now }
+    @ObservationIgnored private let api = Beetle.api
+    @ObservationIgnored private let repo = Beetle.repo
     private(set) var lanes: [ModelLane] = []
     private(set) var models: [HomeModel] = []
     private(set) var newer: Int?
@@ -89,14 +92,14 @@ final class HomeLanes {
     }
 
     func read() async {
-        if whose != Beetle.repo.me?.account?.id { lanes = []; models = []; whose = Beetle.repo.me?.account?.id }
+        if whose != repo.me?.account?.id { lanes = []; models = []; whose = repo.me?.account?.id }
         await line?.value
-        do { took(try await Beetle.api.get(Self.url)); problem = nil; readOrders() } catch { if lanes.isEmpty { problem = error.saying } }
+        do { took(try await api.get(Self.url)); problem = nil; readOrders() } catch { if lanes.isEmpty { problem = error.saying } }
     }
 
     private func readOrders() {
         Task {
-            guard let j = try? await Beetle.api.get("/api/home/models") else { return }
+            guard let j = try? await api.get("/api/home/models") else { return }
             let kinds = j.list("categories", ModelKind.init)
             // With accounts but no order for any of them, Omni didn't say in time: nothing is claimed then.
             orders = models.isEmpty || kinds.contains { !$0.order.isEmpty } ? Dictionary(kinds.map { ($0.id, $0.order) }, uniquingKeysWith: { a, _ in a }) : [:]
@@ -123,7 +126,7 @@ final class HomeLanes {
             await last?.value
             do {
                 let lists = JSON.object(Dictionary(uniqueKeysWithValues: sent.map { l in (l.id, JSON.of(["models": JSON.array(l.models.map { .string($0) }), "options": l.options.json, "revision": revisions[l.id], "automatic": l.family && l.models.isEmpty])) }))
-                let got = try await Beetle.api.put(Self.url, .of(["lists": lists])).list("categories", ModelLane.init)
+                let got = try await api.put(Self.url, .of(["lists": lists])).list("categories", ModelLane.init)
                 for l in got {
                     revisions[l.id] = l.revision
                     if edits[l.id] == mine[l.id], let i = lanes.firstIndex(where: { $0.id == l.id }) { lanes[i] = l }
@@ -131,7 +134,7 @@ final class HomeLanes {
                 readOrders()
             } catch {
                 Toast.show(error.saying)
-                if let j = try? await Beetle.api.get(Self.url) { took(j) }
+                if let j = try? await api.get(Self.url) { took(j) }
             }
         }
     }
@@ -167,7 +170,7 @@ final class HomeLanes {
         Task {
             await line?.value
             do {
-                let j = try await Beetle.api.post(Self.url + "/reset/preview", .of(["to": to]))
+                let j = try await api.post(Self.url + "/reset/preview", .of(["to": to]))
                 let changes = j.list("changes", LaneChange.init).filter { only == nil || $0.id == only }
                 if changes.isEmpty { Toast.show(to == "latest" ? "You already have the latest lists." : "Nothing to reset. Every list is Omni’s own."); if to == "latest" { await read() }; return }
                 reset = LaneReset(to: to, changes: changes, stamp: j["stamp"], newer: j.b("newer"), only: only)
@@ -177,7 +180,7 @@ final class HomeLanes {
 
     func apply(_ r: LaneReset, _ ids: Set<String>) async {
         do {
-            took(try await Beetle.api.post(Self.url + "/reset", .of(["to": r.to, "only": JSON.array(ids.map { .string($0) }), "stamp": r.stamp])))
+            took(try await api.post(Self.url + "/reset", .of(["to": r.to, "only": JSON.array(ids.map { .string($0) }), "stamp": r.stamp])))
             reset = nil
             var back: [String: (models: [String]?, options: MindOptions?)] = [:]
             for c in r.changes where ids.contains(c.id) && lane(c.id) != nil && (!c.now.isEmpty || lane(c.id)!.family) { back[c.id] = (c.now, c.nowOptions) }

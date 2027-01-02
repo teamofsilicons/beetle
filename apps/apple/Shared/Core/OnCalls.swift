@@ -19,6 +19,8 @@ struct OnCall: Hashable, Sendable {
     /// On this very install: the app was started again, or another window has it.
     var here = false
     var video = false
+    /// The account of this device the carbon is on it with.
+    var owner: Owner?
 
     init(_ j: JSON) {
         ringid = j.s("ringid"); state = j.s("state"); with = Who(j["with"]); group = j.b("group"); others = j.list("others", Who.init)

@@ -10,7 +10,7 @@ final class OutboxTests: XCTestCase {
     override func setUp() async throws {
         server = try await LocalServer()
         UserDefaults.standard.set(server.url, forKey: "beetle_url")
-        Beetle.repo.adopt(SignIn(base: server.url, sid: "none", accountId: "c:outbox"))
+        Accounts.shared.alone(SignIn(base: server.url, sid: "none", accountId: "c:outbox"))
     }
 
     override func tearDown() async throws {

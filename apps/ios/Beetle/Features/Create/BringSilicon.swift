@@ -4,6 +4,7 @@ import SwiftUI
 // (web/create.js, reviewPage). Beetle needs its key to run it: the one it has, one the carbon kept, or a new one.
 
 struct BringSilicon: View {
+    private let api = Beetle.api
     /// The silicon once it is here, or nil when nothing was brought.
     var done: (SiliconSpec?) -> Void
     /// Asked for from Settings: the page that makes silicons opens with this over it.
@@ -79,7 +80,7 @@ struct BringSilicon: View {
 
     private func load() async {
         problem = nil
-        do { items = try await Beetle.api.get("/api/accounts/silicons")["items"].array.filter { $0.so("uuid") != nil } } catch { if !(error is CancellationError) { problem = error.saying } }
+        do { items = try await api.get("/api/accounts/silicons")["items"].array.filter { $0.so("uuid") != nil } } catch { if !(error is CancellationError) { problem = error.saying } }
     }
 
     private func bring(_ p: JSON) {
@@ -88,7 +89,7 @@ struct BringSilicon: View {
         Task {
             defer { busy = false }
             do {
-                let s = SiliconSpec(try await Beetle.api.post("/api/silicons/adopt", .of([
+                let s = SiliconSpec(try await api.post("/api/silicons/adopt", .of([
                     "handle": id.hasPrefix("si:") ? String(id.dropFirst(3)) : id, "uuid": p.so("uuid"), "here": mine?.stage != nil, "confirm": id,
                     "saved": way == .saved ? true : nil, "rotate": way == .fresh ? true : nil, "stk": way == .have ? key.trimmingCharacters(in: .whitespacesAndNewlines) : nil])))
                 key = ""
@@ -102,6 +103,7 @@ struct BringSilicon: View {
 
 /// On the page that looks a silicon over before it starts: its apps, which can still be changed.
 struct ReviewApps: View {
+    private let api = Beetle.api
     var spec: SiliconSpec
     @State private var busy = false
     private var now: SiliconSpec { Beetle.repo.silicon(spec.handle) ?? spec }
@@ -121,10 +123,10 @@ struct ReviewApps: View {
         Task {
             defer { busy = false }
             do {
-                let b = try await Beetle.api.get("/api/blueprint")["apps"]
+                let b = try await api.get("/api/blueprint")["apps"]
                 let core = Set(b.strings("core")), all = b.strings("default").filter { !core.contains($0) }
                 let own = now.raw.strings("apps")
-                let got = try await Beetle.api.patch("/api/silicons/\(spec.handle.enc)", .of(["apps": JSON.array((all + own.filter { !all.contains($0) }).map(JSON.string))]))
+                let got = try await api.patch("/api/silicons/\(spec.handle.enc)", .of(["apps": JSON.array((all + own.filter { !all.contains($0) }).map(JSON.string))]))
                 if got.so("handle") != nil { Beetle.repo.took(SiliconSpec(got)) }
                 Beetle.nav.go(.siliconApps(spec.handle))
             } catch { Toast.show(error.saying) }

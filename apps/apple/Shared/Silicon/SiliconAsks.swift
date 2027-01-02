@@ -71,7 +71,11 @@ struct SiliconAskWhole: Hashable, Sendable {
 @MainActor
 @Observable
 final class SiliconAsks {
-    static let shared = SiliconAsks()
+    private static let each = Each { SiliconAsks() }
+    static var shared: SiliconAsks { each.now }
+    @ObservationIgnored private let api = Beetle.api
+    @ObservationIgnored private let repo = Beetle.repo
+    @ObservationIgnored private let nav = Beetle.nav
     private(set) var items: [SiliconAsk] = []
     /// Those that can't ask any more.
     private(set) var blocked: [Who] = []
@@ -80,7 +84,6 @@ final class SiliconAsks {
     /// Said yes to here, and where they were then: its chat opens when it is ready, unless they went on to something else.
     @ObservationIgnored private var said: [String: AnyHashable] = [:]
     @ObservationIgnored private lazy var reading = Latest { [weak self] in await self?.read() }
-    private var api: Api { Beetle.api }
 
     var waiting: [SiliconAsk] { items.filter(\.waits) }
     /// The cards on top of the chat with `id`.
@@ -91,7 +94,7 @@ final class SiliconAsks {
     func forget() { items = []; blocked = []; said = [:] }
 
     private func read() async {
-        guard let who = Beetle.repo.signIn, let j = try? await api.get("/api/silicon-requests"), who == Beetle.repo.signIn else { return }
+        guard let who = repo.signIn, let j = try? await api.get("/api/silicon-requests"), who == repo.signIn else { return }
         took(j)
     }
 
@@ -106,12 +109,12 @@ final class SiliconAsks {
         said[a.id] = nil
         guard let h = a.handle else { return }
         let name = a.made?.label ?? a.wish.label
-        if a.stopped { Toast.show("\(a.title). \(a.says)", label: "Open") { Beetle.nav.openSilicon("s:\(h)", unfinished: true) }; return }
+        if a.stopped { Toast.show("\(a.title). \(a.says)", label: "Open") { [nav] in nav.openSilicon("s:\(h)", unfinished: true) }; return }
         Task {
-            await Beetle.repo.loadRail()
-            Task { await Beetle.repo.loadSilicons() }
-            if Beetle.foreground, Beetle.nav.place == from { Toast.show("\(name) is live. Say hello."); Beetle.nav.openChat("s:\(h)") }
-            else { Toast.show("\(name) is live.", label: "Open") { Beetle.nav.openChat("s:\(h)") } }
+            await repo.loadRail()
+            Task { await repo.loadSilicons() }
+            if Beetle.foreground, nav.place == from { Toast.show("\(name) is live. Say hello."); nav.openChat("s:\(h)") }
+            else { Toast.show("\(name) is live.", label: "Open") { [nav] in nav.openChat("s:\(h)") } }
         }
     }
 
@@ -137,7 +140,7 @@ final class SiliconAsks {
         return .yes
     }
     /// The page it was said on has closed: where they are now is where they wait for it.
-    func awaits(_ a: SiliconAsk) { said[a.id] = Beetle.nav.place; reading.say() }
+    func awaits(_ a: SiliconAsk) { said[a.id] = nav.place; reading.say() }
 
     /// The form people make silicons with, filled in with it.
     func change(_ a: SiliconAsk, _ whole: SiliconAskWhole? = nil) async {
@@ -149,7 +152,7 @@ final class SiliconAsks {
             if let p = form.so("pfp") { photo = try await api.data(p).0 }
             CreateModel.fill(form, photo: photo, request: a.id, by: a.by.label)
             filled += 1
-            Beetle.nav.go(.newSilicon(resume: nil))
+            nav.go(.newSilicon(resume: nil))
         } catch { Toast.show(error.saying) }
     }
 

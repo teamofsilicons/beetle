@@ -11,8 +11,12 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
 
     /// Nothing is asked of the system where there is no app bundle around this code (tests).
     private lazy var center = UNUserNotificationCenter.current()
-    /// The newest line told of in each chat, so nothing is said twice.
+    /// The newest line told of in each chat (of each account), so nothing is said twice.
     private var told: [String: String] = [:]
+    /// The name a chat goes by here: two accounts can have the same one.
+    private static func name(_ key: String, _ who: Owner?) -> String { "\(who?.accountId ?? "")|\(key)" }
+    /// With several accounts here each says which it is for: the organization, or "Individual".
+    private static func place(_ who: Owner?) -> String? { Accounts.shared.several ? Accounts.shared.row(who)?.place : nil }
     /// When one last made a sound: several at once make one.
     private var sounded = Date.distantPast
 
@@ -71,42 +75,60 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     // ---------- what is told ----------
 
     /// An event of the live feed: a message that came while its chat was not being looked at.
-    func heard(_ ev: JSON) {
+    func heard(_ ev: JSON, of repo: Repo) {
         switch ev.type {
         case "rail":
             guard ev["item"].isObject, !ev.b("stale") else { return }
             let item = RailItem(ev["item"])
-            if item.unread == 0 { clearChat(item.key); return }
+            if item.unread == 0 { clearChat(item.key, of: repo.owner); return }
             guard let last = item.last, !last.mine, let at = last.at else { return }
-            tell(item, last, at: at, seen: ev.b("seen"))
+            tell(item, last, at: at, seen: ev.b("seen"), in: repo)
         case "message":
             // A silicon's answer comes only here; anyone else's as its chat's `rail` too, told once.
             guard let key = ev.so("key"), ev["entry"].isObject else { return }
             let e = Entry(ev["entry"])
-            guard !e.mine, !e.changed, e.bubbly, e.role == "silicon" || e.role == "other", let at = e.at, let item = Beetle.repo.item(key) else { return }
-            tell(item, Last(text: e.text.isBlank ? e.label : e.text, at: at, from: e.from, mine: false), at: at, seen: ev.b("seen"))
+            guard !e.mine, !e.changed, e.bubbly, e.role == "silicon" || e.role == "other", let at = e.at, let item = repo.item(key) else { return }
+            tell(item, Last(text: e.text.isBlank ? e.label : e.text, at: at, from: e.from, mine: false), at: at, seen: ev.b("seen"), in: repo)
         default: break
         }
         badge()
     }
 
+    /// What the feed says of an account that isn't in use: it is told of as ever, with whose it is.
+    func beside(_ ev: JSON, of who: Owner) {
+        switch ev.type {
+        case "message":
+            // (Beetle names the chat with it: that account's list may never have been read here.)
+            let chat = ev["chat"]
+            guard let key = ev.so("key"), ev["entry"].isObject, !chat.b("muted"), Accounts.shared.row(who)?.muted != true else { return }
+            let e = Entry(ev["entry"])
+            guard !e.mine, !e.changed, e.bubbly, e.role == "silicon" || e.role == "other", let at = e.at else { return }
+            let item = Beetle.repos.made(who)?.item(key) ?? RailItem(chat.merging(["key": .string(key), "unread": 1]))
+            tell(item, Last(text: e.text.isBlank ? e.label : e.text, at: at, from: e.from, mine: false), at: at, seen: ev.b("seen"), in: Beetle.repos.of(who))
+        // All of it was read somewhere.
+        case "rail.unread": if ev.i("chats") == 0 { sweep([], asked: Date(), of: who) }
+        default: break
+        }
+    }
+
     /// They wrote in a chat: it is known as one they write to.
-    func sent(key: String, title: String, who: Who, group: Bool) { Beetle.prefs.sent(to: key) }
+    func sent(key: String, title: String, who: Who, group: Bool, of owner: Owner?) { Prefs(of: owner).sent(to: key) }
 
     /// What came while Beetle was cut off, and waits unread (Repo.loadRail).
-    func tell(of item: RailItem) {
+    func tell(of item: RailItem, in repo: Repo) {
         guard let last = item.last, let at = last.at else { return }
-        tell(item, last, at: at, seen: false, missed: true)
+        tell(item, last, at: at, seen: false, missed: true, in: repo)
     }
 
     /// `seen`: it is on screen, here or elsewhere, with them in front of it.
-    private func tell(_ item: RailItem, _ last: Last, at: String, seen: Bool, missed: Bool = false) {
-        guard at > (told[item.key] ?? "") else { return }
-        told[item.key] = at
+    private func tell(_ item: RailItem, _ last: Last, at: String, seen: Bool, missed: Bool = false, in repo: Repo) {
+        let whose = repo.owner, name = Self.name(item.key, whose)
+        guard at > (told[name] ?? "") else { return }
+        told[name] = at
         // An old line only now heard of is not news.
-        guard !item.muted, !seen, unread(item.key), let when = When.parse(at), missed || Date().timeIntervalSince(when) < 600 else { return }
+        guard !item.muted, !seen, unread(item.key, repo), let when = When.parse(at), missed || Date().timeIntervalSince(when) < 600 else { return }
         // Beetle in front makes only its small sound. Behind the lock nothing is in front.
-        if Beetle.here.looking { if voice() == .aloud, !MacQuiet.now, Beetle.prefs.sounds { Sounds.arrived() }; return }
+        if Beetle.here.looking, repo.shows { if voice(whose) == .aloud, !MacQuiet.now, Beetle.prefs.sounds { Sounds.arrived() }; return }
         guard Beetle.prefs.notify else { return }
         let who = item.sender(last)
         let words = Beetle.prefs.notifyWords
@@ -116,32 +138,37 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
             c.title = item.isGroup ? item.name : who.label
             if item.isGroup && words && !last.call { c.subtitle = who.label }
             c.body = words ? (last.text.isBlank ? "New message" : last.text) : "New message"
-            c.threadIdentifier = item.key
+            if let place = Self.place(whose) { c.subtitle = c.subtitle.isEmpty ? place : "\(c.subtitle) · \(place)" }
+            c.threadIdentifier = name
             c.categoryIdentifier = Kind.message
-            c.userInfo = ["key": item.key]
+            c.userInfo = Self.info(["key": item.key], whose)
             if let face = await Self.face(who) { c.attachments = [face] }
             // Read meanwhile, here or on another device.
-            guard unread(item.key) else { return }
-            voiced(c)
-            try? await center.add(UNNotificationRequest(identifier: "chat:\(item.key):\(at)", content: c, trigger: nil))
+            guard unread(item.key, repo) else { return }
+            voiced(c, whose)
+            try? await center.add(UNNotificationRequest(identifier: "chat:\(name):\(at)", content: c, trigger: nil))
         }
     }
 
-    private func unread(_ key: String) -> Bool { (Beetle.repo.item(key)?.unread ?? 1) > 0 }
+    private func unread(_ key: String, _ repo: Repo) -> Bool { (repo.item(key)?.unread ?? 1) > 0 }
+    private static func info(_ info: [String: String], _ who: Owner?) -> [String: String] { who.map { info.merging(["for": $0.accountId]) { a, _ in a } } ?? info }
 
-    private func voice() -> Telling.Voice { Telling.voice(quiet: Beetle.here.quiet, sounded: &sounded) }
+    private func voice(_ who: Owner?) -> Telling.Voice {
+        let quiet = who == Accounts.shared.now ? Beetle.here.quiet : who.map(Accounts.shared.quiet) ?? false
+        return Telling.voice(quiet: quiet, sounded: &sounded)
+    }
 
     /// As loud as it is to be: to the list only, up without a sound, or both.
-    private func voiced(_ c: UNMutableNotificationContent, asks: Bool = false) {
-        let v: Telling.Voice = MacQuiet.now && !asks ? .quiet : voice()
+    private func voiced(_ c: UNMutableNotificationContent, _ who: Owner?, asks: Bool = false) {
+        let v: Telling.Voice = MacQuiet.now && !asks ? .quiet : voice(who)
         c.interruptionLevel = v == .quiet ? .passive : .active
         c.sound = v == .aloud && Beetle.prefs.sounds ? .default : nil
     }
 
     /// What a silicon sent: something to know, or a question with its answers as buttons.
-    func show(_ i: SentItem) async {
+    func show(_ i: SentItem, of owner: Owner?) async {
         guard await speaks() else { return }
-        let who = i.handle.flatMap { Beetle.repo.item("s:\($0)")?.who } ?? i.silicon
+        let who = i.handle.flatMap { Beetle.repos.of(owner).item("s:\($0)")?.who } ?? i.silicon
         let c = UNMutableNotificationContent()
         c.title = who?.label ?? "Beetle"
         if !i.title.isBlank, !i.text.isBlank { c.subtitle = i.title }
@@ -150,7 +177,8 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         var info = ["id": i.id]
         info["key"] = i.chat ?? i.handle.map { "s:\($0)" }
         info["link"] = i.link
-        c.userInfo = info
+        c.userInfo = Self.info(info, owner)
+        if let place = Self.place(owner) { c.subtitle = c.subtitle.isEmpty ? place : "\(c.subtitle) · \(place)" }
         if i.kind == "ask" {
             var asks = Beetle.prefs.d["asks"]?.array ?? []
             let these = JSON.array(i.choices.map { .string($0) })
@@ -158,19 +186,19 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
             c.categoryIdentifier = Kind.ask + i.choices.joined(separator: "\u{1f}")
         }
         if let who, let face = await Self.face(who) { c.attachments = [face] }
-        voiced(c, asks: i.kind == "ask")
+        voiced(c, owner, asks: i.kind == "ask")
         try? await center.add(UNNotificationRequest(identifier: "item:\(i.id)", content: c, trigger: nil))
     }
 
     /// A call that rings: stays until it is answered or gone.
-    func ringing(_ r: Ringing, words: String) {
+    func ringing(_ r: Ringing, words: String, of owner: Owner?) {
         Task {
             guard await allowed() else { return }
             let c = UNMutableNotificationContent()
-            c.title = r.from.label
+            c.title = [r.from.label, Self.place(owner)].compactMap { $0 }.joined(separator: " · ")
             c.body = words
             c.categoryIdentifier = r.video ? Kind.video : Kind.call
-            c.userInfo = ["ringid": r.ringid]
+            c.userInfo = Self.info(["ringid": r.ringid], owner)
             c.interruptionLevel = .timeSensitive
             if let face = await Self.face(r.from) { c.attachments = [face] }
             try? await center.add(UNNotificationRequest(identifier: "ring:\(r.ringid)", content: c, trigger: nil))
@@ -178,14 +206,15 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     }
 
     /// Something that wants a decision (a part of this Mac, a command), or just to be known. Always aloud: it is about this very Mac.
-    func say(_ id: String, _ title: String, _ body: String, who: Who?, kind: String = Kind.plain, info: [String: String] = [:]) {
+    func say(_ id: String, _ title: String, _ body: String, who: Who?, kind: String = Kind.plain, info: [String: String] = [:], of owner: Owner? = nil) {
         Task {
             guard await allowed() else { return }
             let c = UNMutableNotificationContent()
             c.title = title
             c.body = body
+            if let place = Self.place(owner) { c.subtitle = place }
             c.categoryIdentifier = kind
-            c.userInfo = info
+            c.userInfo = Self.info(info, owner)
             if Beetle.prefs.sounds { c.sound = .default }
             if let who, let face = await Self.face(who) { c.attachments = [face] }
             try? await center.add(UNNotificationRequest(identifier: id, content: c, trigger: nil))
@@ -194,35 +223,47 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
 
     func take(back id: String) { center.removeDeliveredNotifications(withIdentifiers: [id]); center.removePendingNotificationRequests(withIdentifiers: [id]) }
 
-    func clearChat(_ key: String?) {
+    func clearChat(_ key: String?, of who: Owner?) {
         guard let key else { return }
+        let name = Self.name(key, who)
         Task {
-            let ids = await center.deliveredNotifications().filter { $0.request.content.threadIdentifier == key }.map(\.request.identifier)
+            let ids = await center.deliveredNotifications().filter { $0.request.content.threadIdentifier == name || $0.request.content.threadIdentifier == key }.map(\.request.identifier)
             if !ids.isEmpty { center.removeDeliveredNotifications(withIdentifiers: ids) }
         }
         badge()
     }
 
     /// After the whole list was read, asked for at `asked`: what has nothing unread behind it goes.
-    func sweep(_ list: [RailItem], asked: Date) {
+    func sweep(_ list: [RailItem], asked: Date, of who: Owner?) {
+        let mine = Self.name("", who)
         Task {
-            let up = await center.deliveredNotifications().filter { $0.request.identifier.hasPrefix("chat:") }
-                .map { Telling.Shown(id: $0.request.identifier, key: $0.request.content.threadIdentifier, at: $0.date) }
+            let up = await center.deliveredNotifications().filter { $0.request.identifier.hasPrefix("chat:\(mine)") }
+                .map { Telling.Shown(id: $0.request.identifier, key: String($0.request.content.threadIdentifier.dropFirst(mine.count)), at: $0.date) }
             let over = Telling.over(up, list: list, asked: asked)
             if !over.isEmpty { center.removeDeliveredNotifications(withIdentifiers: over) }
         }
     }
 
-    func clearAll() {
-        center.removeAllDeliveredNotifications()
-        center.removeAllPendingNotificationRequests()
-        told = [:]
-        NSApp.dockTile.badgeLabel = nil
+    /// Nothing of an account stays up that isn't signed in here any more.
+    func clear(of who: Owner, last: Bool) {
+        if last {
+            center.removeAllDeliveredNotifications()
+            center.removeAllPendingNotificationRequests()
+            told = [:]
+            NSApp.dockTile.badgeLabel = nil
+            return
+        }
+        told = told.filter { !$0.key.hasPrefix(Self.name("", who)) }
+        let id = who.accountId
+        Task {
+            let ids = await center.deliveredNotifications().filter { $0.request.content.userInfo["for"] as? String == id }.map(\.request.identifier)
+            if !ids.isEmpty { center.removeDeliveredNotifications(withIdentifiers: ids) }
+        }
     }
 
-    /// The Dock's count: messages that wait unread, a muted chat's not among them.
+    /// The Dock's count: messages that wait unread in every account, a muted chat's or account's not among them.
     func badge() {
-        let n = Beetle.repo.signedIn ? Beetle.repo.unread : 0
+        let n = (Beetle.repo.signedIn ? Beetle.repo.unread : 0) + Accounts.shared.elsewhere
         let label = n == 0 ? nil : n > 999 ? "999+" : "\(n)"
         if NSApp?.dockTile.badgeLabel != label { NSApp?.dockTile.badgeLabel = label }
     }
@@ -249,14 +290,19 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         let key = info["key"] as? String, ring = info["ringid"] as? String, id = info["id"] as? String, link = info["link"] as? String
         let kind = r.notification.request.content.categoryIdentifier
         let typed = (r as? UNTextInputNotificationResponse)?.userText
+        let named = info["for"] as? String
         let action = r.actionIdentifier
         Task { @MainActor in
-            await self.act(action, kind: kind, key: key, ring: ring, id: id, link: link, typed: typed)
-            done()
+            defer { done() }
+            // Of an account that has left this Mac since.
+            let who = named.flatMap { SessionStore.shared.named($0) } ?? (named == nil ? Accounts.shared.now : nil)
+            guard let who else { Windows.main(); return }
+            // All of it is done as the account it is for.
+            await Acting.on(who) { await self.act(action, who, kind: kind, key: key, ring: ring, id: id, link: link, typed: typed) }
         }
     }
 
-    private func act(_ action: String, kind: String, key: String?, ring: String?, id: String?, link: String?, typed: String?) async {
+    private func act(_ action: String, _ who: Owner, kind: String, key: String?, ring: String?, id: String?, link: String?, typed: String?) async {
         if kind.hasPrefix(Kind.ask), let id {
             let options = kind.dropFirst(Kind.ask.count).components(separatedBy: "\u{1f}")
             if action.hasPrefix(Act.choice), let n = Int(action.dropFirst(Act.choice.count)), options.indices.contains(n) { return Beetle.inbox.answer(id, options[n]) }
@@ -267,7 +313,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         case Act.reply:
             guard let key, let text = typed?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return }
             if !(await Outbox.send(key: key, text: text)) {
-                say("waiting:\(key)", Beetle.repo.item(key)?.name ?? "Beetle", "“\(text)” sends when you’re online.", who: nil, info: ["key": key])
+                say("waiting:\(key)", Beetle.repo.item(key)?.name ?? "Beetle", "“\(text)” sends when you’re online.", who: nil, info: ["key": key], of: who)
             }
         case Act.read: if let key, let item = Beetle.repo.item(key) { markRead(item) }
         case Act.answer: if let ring { Beetle.calls.answer(ringid: ring) }
@@ -281,6 +327,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         case UNNotificationDismissActionIdentifier: break
         default:
             Windows.main()
+            Accounts.shared.during(who) {}
             if let link, let url = URL(string: link) { Links.open(url); return }
             if kind == Kind.job + ".look" { Beetle.nav.go(.terminals) } else if let key { Links.open(Links.chat(key)) } else if [Kind.job, Kind.long, Kind.first, Kind.firstLong, Kind.access, Kind.accessLong].contains(kind) { Beetle.mac.review(id) }
         }

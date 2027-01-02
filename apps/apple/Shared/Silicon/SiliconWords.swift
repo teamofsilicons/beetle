@@ -144,6 +144,7 @@ enum SiliconSave {
 
 /// Changes to a running silicon wait for it to be restarted with them.
 struct SiliconApplyBar: View {
+    private let api = Beetle.api
     var spec: SiliconSpec
     @State private var busy = false
     @State private var issues: [String]?
@@ -176,7 +177,7 @@ struct SiliconApplyBar: View {
             if Fit.pointer { try? await Task.sleep(for: .milliseconds(700)) }
             for _ in 0..<50 where SiliconSave.writing > 0 { try? await Task.sleep(for: .milliseconds(100)) }
             do {
-                let r = try await Beetle.api.request("POST", "\(SiliconSave.path(spec.handle))/deploy", .of([:]), slow: true)
+                let r = try await api.request("POST", "\(SiliconSave.path(spec.handle))/deploy", .of([:]), slow: true)
                 if r["silicon"].isObject { Beetle.repo.took(SiliconSpec(r["silicon"])) }
                 if !r.b("ok") {
                     Feel.warn()

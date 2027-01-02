@@ -10,6 +10,10 @@ import ActivityKit
 enum Working {
     struct Wait: Sendable {
         var key: String
+        /// The account it was asked in.
+        var owner: Owner?
+        /// What tells it from the same silicon's work in another account.
+        var name: String { NamedChat(key, of: owner).name }
         var title: String
         var who: Who
         var since: Date
@@ -49,16 +53,18 @@ enum Working {
     }
 
     /// The carbon wrote to a silicon and waits for its answer.
-    static func expect(key: String, title: String, who: Who) {
+    static func expect(key: String, title: String, who: Who, of owner: Owner?) {
         // (A muted silicon's work is not followed on the lock screen.)
-        guard key.hasPrefix("s:"), !Beetle.repo.muted(key) else { return }
-        waits[key] = Wait(key: key, title: title.isBlank ? who.label : title, who: who, since: Date())
+        guard key.hasPrefix("s:"), !Beetle.repos.of(owner).muted(key) else { return }
+        let w = Wait(key: key, owner: owner, title: title.isBlank ? who.label : title, who: who, since: Date())
+        waits[w.name] = w
     }
 
     /// The answer came (or the work stopped).
-    static func answered(key: String) {
-        waits[key] = nil
-        if let run = runs[key] { finish(run, answer: nil, linger: 0) }
+    static func answered(key: String, of owner: Owner?) {
+        let name = NamedChat(key, of: owner).name
+        waits[name] = nil
+        if let run = runs[name] { finish(run, answer: nil, linger: 0) }
     }
 
     static func pending() -> [Wait] {
@@ -72,8 +78,8 @@ enum Working {
     // ---------- leaving and coming back ----------
 
     private static func leaving() {
-        guard Beetle.repo.signedIn, enabled else { return }
-        for wait in pending() where runs[wait.key] == nil { begin(wait) }
+        guard enabled else { return }
+        for wait in pending() where runs[wait.name] == nil && Beetle.store.has(wait.owner) { begin(wait) }
     }
 
     /// Beetle left the screen: the work is followed for as long as iOS lets the app run.
@@ -100,11 +106,10 @@ enum Working {
         for run in Array(runs.values) { finish(run, answer: nil, linger: 0, keepWait: true) }
     }
 
-    /// Signed out: nothing of the carbon's stays on the lock screen.
-    static func forget() {
-        waits = [:]
-        for run in Array(runs.values) { finish(run, answer: nil, linger: 0) }
-        Task { await endAll(except: []) }
+    /// An account signed out: nothing of it stays on the lock screen.
+    static func forget(_ who: Owner) {
+        waits = waits.filter { $0.value.owner != who }
+        for run in Array(runs.values) where run.wait.owner == who { finish(run, answer: nil, linger: 0) }
     }
 
     /// iOS is about to stop the app. What Beetle keeps current by push stays; what it does not (push
@@ -129,7 +134,7 @@ enum Working {
 
     private static func begin(_ wait: Wait) {
         let run = Run(wait)
-        let attributes = WorkingAttributes(key: wait.key, title: wait.title, seed: wait.who.creature, photo: wait.who.photo, startedAt: wait.since)
+        let attributes = WorkingAttributes(key: wait.key, title: wait.title, seed: wait.who.creature, photo: wait.who.photo, startedAt: wait.since, account: wait.owner?.accountId, place: Accounts.shared.says(wait.owner))
         let state = WorkingAttributes.ContentState()
         do {
             run.activity = try Activity.request(
@@ -142,21 +147,21 @@ enum Working {
             return
         }
         run.shown = state
-        runs[wait.key] = run
-        let key = wait.key
+        runs[wait.name] = run
+        let key = wait.key, owner = wait.owner, api = Api.of(owner)
         run.tokens = Task {
             guard let activity = run.activity else { return }
             for await token in activity.pushTokenUpdates {
                 let hex = token.map { String(format: "%02x", $0) }.joined()
                 let body = JSON.of(["device": Beetle.prefs.deviceId, "token": hex, "env": WorkingPush.env])
-                guard let got = try? await Beetle.api.put("/api/phone/live/\(key.enc)", body) else { continue }
+                guard let got = try? await api.put("/api/phone/live/\(key.enc)", body) else { continue }
                 // Muted meanwhile (here or on another device): Beetle follows nothing, and the activity ends.
-                if got.b("muted") { answered(key: key); return }
+                if got.b("muted") { answered(key: key, of: owner); return }
                 run.pushed = true
             }
         }
         run.follow = Task {
-            for await ev in Beetle.api.stream("\(chatPath(key))/events") {
+            for await ev in api.stream("\(chatPath(key))/events") {
                 if Task.isCancelled { break }
                 onEvent(run, ev)
             }
@@ -164,7 +169,7 @@ enum Working {
     }
 
     private static func onEvent(_ run: Run, _ ev: JSON) {
-        guard runs[run.wait.key] === run, !ChatModel.elsewhere(ev) else { return }
+        guard runs[run.wait.name] === run, !ChatModel.elsewhere(ev) else { return }
         switch ev.type {
         case "history":
             let since = run.wait.since.addingTimeInterval(-2)
@@ -220,10 +225,10 @@ enum Working {
     }
 
     private static func finish(_ run: Run, answer: String?, linger: TimeInterval, keepWait: Bool = false) {
-        let key = run.wait.key
-        guard runs[key] === run else { return }
-        runs[key] = nil
-        if !keepWait { waits[key] = nil }
+        let key = run.wait.key, name = run.wait.name, api = Api.of(run.wait.owner)
+        guard runs[name] === run else { return }
+        runs[name] = nil
+        if !keepWait { waits[name] = nil }
         run.follow?.cancel()
         run.tokens?.cancel()
         let pushed = run.pushed
@@ -238,13 +243,13 @@ enum Working {
                     await activity.end(nil, dismissalPolicy: .immediate)
                 }
             }
-            if pushed { _ = try? await Beetle.api.delete("/api/phone/live/\(key.enc)") }
+            if pushed { _ = try? await api.delete("/api/phone/live/\(key.enc)") }
         }
         if runs.isEmpty { release() }
     }
 
     private static func endAll(except keep: Set<String>) async {
-        for a in Activity<WorkingAttributes>.activities where !keep.contains(a.attributes.key) && runs[a.attributes.key]?.activity?.id != a.id {
+        for a in Activity<WorkingAttributes>.activities where !keep.contains(a.attributes.name) && runs[a.attributes.name]?.activity?.id != a.id {
             await a.end(nil, dismissalPolicy: .immediate)
         }
     }
@@ -252,7 +257,7 @@ enum Working {
     #if DEBUG
     /// For the debug gallery: a made-up silicon at work, stepping along by itself.
     static func demo() {
-        let wait = Wait(key: "s:scout", title: "Scout", who: Who(id: "si:scout", name: "Scout", kind: "silicon", seed: "scout-7"), since: Date())
+        let wait = Wait(key: "s:scout", owner: nil, title: "Scout", who: Who(id: "si:scout", name: "Scout", kind: "silicon", seed: "scout-7"), since: Date())
         guard let activity = try? Activity.request(
             attributes: WorkingAttributes(key: wait.key, title: wait.title, seed: wait.who.creature, photo: nil, startedAt: wait.since),
             content: ActivityContent(state: WorkingAttributes.ContentState(), staleDate: nil), pushType: nil) else { Toast.show("Live Activities are off"); return }

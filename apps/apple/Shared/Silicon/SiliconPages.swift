@@ -8,6 +8,7 @@ import SwiftUI
 /// Which model each of its minds uses. A change is shown the moment it is picked, and put back if
 /// Beetle refuses it.
 struct SiliconModelsScreen: View {
+    private let api = Beetle.api
     var handle: String
     private var repo = Beetle.repo
     @State private var home: JSON?
@@ -73,12 +74,12 @@ struct SiliconModelsScreen: View {
 
     private func readHome() async {
         if repo.home == nil { _ = await repo.loadHome() }
-        do { home = try await Beetle.api.get("/api/home/models") } catch { problem = error.saying }
+        do { home = try await api.get("/api/home/models") } catch { problem = error.saying }
     }
 
     private func readNow() async {
         asked = Date()
-        now = try? await Beetle.api.get("\(SiliconSave.path(handle))/models/now")
+        now = try? await api.get("\(SiliconSave.path(handle))/models/now")
     }
 
     /// Every account of the Home by the name its Home page shows.
@@ -182,6 +183,7 @@ struct SiliconModelsScreen: View {
 
 /// The apps it has, each a switch: shown the moment it is flipped, put back if Beetle refuses.
 struct SiliconAppsScreen: View {
+    private let api = Beetle.api
     var handle: String
     private var repo = Beetle.repo
     @State private var q = ""
@@ -299,7 +301,7 @@ struct SiliconAppsScreen: View {
     private func load() async {
         let asked = q.trimmingCharacters(in: .whitespaces)
         do {
-            let r = try await Beetle.api.get("/api/catalog/apps\(asked.isEmpty ? "" : "?q=\(asked.enc)")")
+            let r = try await api.get("/api/catalog/apps\(asked.isEmpty ? "" : "?q=\(asked.enc)")")
             guard asked == q.trimmingCharacters(in: .whitespaces) else { return }
             withAnimation(.snappy(duration: 0.2)) { items = r["items"].array }
             storeOk = r["store_ok"].boolOrNil ?? true
@@ -325,6 +327,7 @@ struct SiliconAppsScreen: View {
 // ---------- what it is, to read ----------
 
 struct SiliconDetailsScreen: View {
+    private let api = Beetle.api
     var handle: String
     private var repo = Beetle.repo
     @State private var files: [String] = []
@@ -445,7 +448,7 @@ struct SiliconDetailsScreen: View {
     }
 
     private func list() async {
-        guard let j = try? await Beetle.api.get("\(SiliconSave.path(handle))/files") else { return }
+        guard let j = try? await api.get("\(SiliconSave.path(handle))/files") else { return }
         files = j["items"].array.compactMap { $0.string ?? $0.so("path") }.filter { !$0.hasSuffix(".silicon") }
     }
 
@@ -455,7 +458,7 @@ struct SiliconDetailsScreen: View {
         reading = true
         let at = path.isEmpty ? "\(SiliconSave.path(handle))/file" : "\(SiliconSave.path(handle))/files/\(path.split(separator: "/").map { String($0).enc }.joined(separator: "/"))"
         let got: String
-        do { got = (try await Beetle.api.get(at)).so("text").flatMap { $0.isEmpty ? nil : $0 } ?? "(empty)" } catch { got = error.saying }
+        do { got = (try await api.get(at)).so("text").flatMap { $0.isEmpty ? nil : $0 } ?? "(empty)" } catch { got = error.saying }
         guard open == path else { return }
         text = got
         reading = false
@@ -510,6 +513,7 @@ struct Flow: Layout {
 
 /// "Remove this silicon": its id typed to confirm, as on the web.
 struct SiliconRemoveSheet: View {
+    private let api = Beetle.api
     var spec: SiliconSpec
     var done: (Bool) -> Void
     @State private var typed = ""
@@ -548,7 +552,7 @@ struct SiliconRemoveSheet: View {
         busy = true
         Task {
             do {
-                try await Beetle.api.request("DELETE", SiliconSave.path(spec.handle), .of(["confirm": spec.id, "deleteAccount": also]), slow: true)
+                try await api.request("DELETE", SiliconSave.path(spec.handle), .of(["confirm": spec.id, "deleteAccount": also]), slow: true)
                 Feel.success()
                 done(true)
                 Beetle.repo.dropped(silicon: spec.handle)

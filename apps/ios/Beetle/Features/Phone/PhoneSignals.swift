@@ -39,19 +39,19 @@ final class PhoneSignals {
 
     private let monitor = NWPathMonitor()
     private var path: NWPath?
-    /// The kind of network changed while Beetle was awake.
-    var onChange: () -> Void = {}
+    /// The kind of network, the battery or its charging changed while Beetle was awake: told to every account's rules.
+    var onChange: [() -> Void] = []
 
     private init() {
         monitor.pathUpdateHandler = { p in Task { @MainActor in
             let was = PhoneSignals.shared.network
             PhoneSignals.shared.path = p
-            if PhoneSignals.shared.network != was, was != nil { PhoneSignals.shared.onChange() }
+            if PhoneSignals.shared.network != was, was != nil { PhoneSignals.shared.onChange.forEach { $0() } }
         } }
         monitor.start(queue: DispatchQueue(label: "com.teamofsilicons.beetle.signals", qos: .utility))
         UIDevice.current.isBatteryMonitoringEnabled = true
         for n in [UIDevice.batteryLevelDidChangeNotification, UIDevice.batteryStateDidChangeNotification, .NSProcessInfoPowerStateDidChange] {
-            NotificationCenter.default.addObserver(forName: n, object: nil, queue: .main) { _ in Task { @MainActor in PhoneSignals.shared.onChange() } }
+            NotificationCenter.default.addObserver(forName: n, object: nil, queue: .main) { _ in Task { @MainActor in PhoneSignals.shared.onChange.forEach { $0() } } }
         }
     }
 

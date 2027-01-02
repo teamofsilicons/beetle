@@ -175,6 +175,28 @@ struct Empty<Action: View>: View {
     }
 }
 
+/// How a row of a sheet's menu looks.
+struct SheetLine: View {
+    var icon: String
+    var title: String
+    var detail: String?
+    var danger = false
+    init(_ icon: String, _ title: String, detail: String? = nil, danger: Bool = false) { self.icon = icon; self.title = title; self.detail = detail; self.danger = danger }
+
+    var body: some View {
+        HStack(spacing: Fit.pointer ? 12 : 16) {
+            PhIcon(icon, size: Fit.pointer ? 18 : 22, tint: danger ? Ui.danger : Ui.ink)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).type(Txt.body.color(danger ? Ui.danger : Ui.ink))
+                if let detail { Text(detail).type(Txt.small) }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, Fit.pointer ? 12 : 20).padding(.vertical, Fit.pointer ? 9 : 13)
+        .contentShape(Rectangle())
+    }
+}
+
 /// A row of a sheet's menu.
 struct SheetItem: View {
     var icon: String
@@ -188,17 +210,7 @@ struct SheetItem: View {
     }
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: Fit.pointer ? 12 : 16) {
-                PhIcon(icon, size: Fit.pointer ? 18 : 22, tint: danger ? Ui.danger : Ui.ink)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(title).type(Txt.body.color(danger ? Ui.danger : Ui.ink))
-                    if let detail { Text(detail).type(Txt.small) }
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, Fit.pointer ? 12 : 20).padding(.vertical, Fit.pointer ? 9 : 13)
-        }
+        Button(action: action) { SheetLine(icon, title, detail: detail, danger: danger) }
         .buttonStyle(RowPress(radius: Fit.pointer ? 9 : 0))
     }
 }
@@ -264,6 +276,83 @@ struct Avatar: View {
                     .font(Font(Fonts.allo(size * 0.36, 500))).foregroundStyle(tone.ink)
             }
         }
+    }
+}
+
+/// An organization's picture: square where a person's is round, so the two are told apart before anything is read. Without a
+/// picture it is the first letter of its name on a colour of its own.
+struct OrgMark: View {
+    var id: String
+    var name: String
+    var logo: String?
+    var size: CGFloat = 40
+    @State private var failed = false
+
+    init(_ space: Space, size: CGFloat = 40) { id = space.orgId ?? space.name; name = space.name; logo = space.logo; self.size = size }
+    init(id: String, name: String, logo: String?, size: CGFloat = 40) { self.id = id; self.name = name; self.logo = logo; self.size = size }
+
+    private var shape: Squircle { Squircle(size * 0.28) }
+    var body: some View {
+        ZStack {
+            if let logo, !failed { RemoteImage(logo, pixels: size * Fit.dense, onFail: { failed = true }) { letter } } else { letter }
+        }
+        .frame(width: size, height: size)
+        .clipShape(shape)
+        .overlay { shape.strokeBorder(Ui.ink.opacity(0.09), lineWidth: 1) }
+        .onChange(of: logo) { failed = false }
+        .accessibilityHidden(true)
+    }
+
+    private var letter: some View {
+        let tone = toneOf(id)
+        return ZStack { tone.tint; Text(verbatim: String(name.trimmingCharacters(in: .whitespaces).prefix(1)).uppercased()).font(Font(Fonts.allo(size * 0.48, 600))).foregroundStyle(tone.ink) }
+    }
+}
+
+/// An account: the person's photo, and in an organization its mark on the corner. Two accounts of one person look alike otherwise.
+struct AccountFace: View {
+    var who: Who
+    var space: Space
+    var size: CGFloat = 40
+    /// What is behind it: the mark is set off from the photo with it.
+    var ground: Color = Ui.raised
+
+    init(_ a: AccountHere, size: CGFloat = 40, ground: Color = Ui.raised) { who = a.who; space = a.space; self.size = size; self.ground = ground }
+    init(_ who: Who, _ space: Space, size: CGFloat = 40, ground: Color = Ui.raised) { self.who = who; self.space = space; self.size = size; self.ground = ground }
+
+    var body: some View {
+        Avatar(who, size: size)
+            .overlay(alignment: .bottomTrailing) {
+                if space.organization {
+                    let mark = (size * 0.5).rounded()
+                    OrgMark(space, size: mark).padding(1.5).background(ground, in: Squircle(mark * 0.28 + 1.5)).offset(x: mark * 0.3, y: mark * 0.24)
+                }
+            }
+    }
+}
+
+/// How many are unread, on the accent.
+struct CountBadge: View {
+    var n: Int
+    init(_ n: Int) { self.n = n }
+    var body: some View {
+        Text(verbatim: n > 99 ? "99+" : "\(n)").type(Txt.tiny.color(.white).weight(600)).monospacedDigit()
+            .padding(.horizontal, 6).frame(minWidth: 20, minHeight: 20).background(Ui.accentFill, in: Capsule()).accessibilityLabel("\(n) unread")
+    }
+}
+
+/// One line of a menu that a button opens (`ChoiceMenu`, which each app draws as its menus are).
+struct MenuLine {
+    var title: String
+    var detail: String?
+    var icon: String?
+    /// One of a few, of which one is chosen: that one has a tick.
+    var on: Bool?
+    var danger = false
+    var run: @MainActor () -> Void
+
+    init(_ title: String, detail: String? = nil, icon: String? = nil, on: Bool? = nil, danger: Bool = false, run: @escaping @MainActor () -> Void) {
+        self.title = title; self.detail = detail; self.icon = icon; self.on = on; self.danger = danger; self.run = run
     }
 }
 
