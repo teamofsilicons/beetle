@@ -264,17 +264,18 @@ export const onTurn = (fn) => turning.add(fn);
 // Whose turn it is, for its lines in the log: the carbon it answers, else the session it runs in.
 const turnWords = (carbon, session) => (carbon ? `for ${carbon}` : `in the background (${short(String(session || 'no session'), 60)})`);
 
-function endTurn(s, session, { stopReason, error }) {
+// `cause` and `detail`, when it is Beetle that words it: what happened ('stopped', 'start'), and what was said about it there.
+function endTurn(s, session, { stopReason, error, cause, detail }) {
   const t = s.turns.get(session);
   if (!t || t.ended) return;
   t.ended = true;
   // A turn the carbon stopped comes back from some providers as a failure with their own error
   // text (Claude Code: "ede_diagnostic ..."). It was asked for, so it is shown as stopped.
-  if ((error || stopReason === 'error') && Date.now() - (s.haltedAt || 0) < 20000) { stopReason = 'cancelled'; error = undefined; }
+  if ((error || stopReason === 'error') && Date.now() - (s.haltedAt || 0) < 20000) { stopReason = 'cancelled'; error = cause = detail = undefined; }
   const carbon = ownerOf(s, session);
   {
     const took = Math.max(0, Math.round((Date.now() - Date.parse(t.startedAt)) / 100) / 10);
-    const how = error ? `failed: ${short(error, 300)}` : stopReason === 'cancelled' ? 'stopped' : stopReason && stopReason !== 'end_turn' ? `stopped: ${stopReason}` : 'ended';
+    const how = error ? `failed: ${short(detail || error, 300)}` : stopReason === 'cancelled' ? 'stopped' : stopReason && stopReason !== 'end_turn' ? `stopped: ${stopReason}` : 'ended';
     log(s, error ? 'error' : 'turn', `Turn ${how} ${turnWords(carbon, session)}: ${t.steps.length} step${t.steps.length === 1 ? '' : 's'}, ${took}s${t.model ? `, ${t.model}` : ''}.`);
   }
   for (const x of t.steps) if (x.status !== 'failed') x.status = 'completed';
@@ -285,7 +286,7 @@ function endTurn(s, session, { stopReason, error }) {
   if (dmOf(s, session) && !carbonOf(session)) {
     const failed = error || (stopReason && !['end_turn', 'cancelled'].includes(stopReason) ? `The run stopped: ${stopReason}` : undefined);
     const work = t.steps.length || failed
-      ? { id: t.id, role: 'silicon', text: '', steps: t.steps, startedAt: t.startedAt, at: now(), ms: Date.now() - Date.parse(t.startedAt), model: t.model, stopReason: stopReason || 'end_turn', error: failed }
+      ? { id: t.id, role: 'silicon', text: '', steps: t.steps, startedAt: t.startedAt, at: now(), ms: Date.now() - Date.parse(t.startedAt), model: t.model, stopReason: stopReason || 'end_turn', error: failed, cause, detail }
       : null;
     s.turns.delete(session);
     return publish(s, { type: 'turn.end', session, carbon, entry: work });
@@ -293,7 +294,7 @@ function endTurn(s, session, { stopReason, error }) {
   const entry = {
     id: t.id, role: 'silicon', text: t.text.trim(), steps: t.steps, startedAt: t.startedAt, at: now(),
     ms: Date.now() - Date.parse(t.startedAt), model: t.model, stopReason: stopReason || 'end_turn',
-    error: error || (stopReason && !['end_turn', 'cancelled'].includes(stopReason) ? `The run stopped: ${stopReason}` : undefined),
+    error: error || (stopReason && !['end_turn', 'cancelled'].includes(stopReason) ? `The run stopped: ${stopReason}` : undefined), cause, detail,
   };
   if (carbon) {
     appendJsonl(chatFile(s.handle, carbon), entry);
@@ -315,8 +316,9 @@ function onLog(s, e) {
     const carbon = where.startsWith('beetle:') ? where.slice(7) : null;
     if (carbon) {
       const live = [...s.turns.keys()].find((k) => carbonOf(k) === carbon);
-      if (live) return endTurn(s, live, { stopReason: 'error', error });
-      const entry = { id: id(8), role: 'silicon', text: '', steps: [], at: now(), error: what === 'send' ? `Could not start: ${error}` : error };
+      const words = what === 'send' ? { error: `${called(s)} couldn’t start on this. Please try again.`, cause: 'start', detail: error } : { error };
+      if (live) return endTurn(s, live, { stopReason: 'error', ...words });
+      const entry = { id: id(8), role: 'silicon', text: '', steps: [], at: now(), ...words };
       appendJsonl(chatFile(s.handle, carbon), entry);
       publish(s, { type: 'turn.end', carbon, session: where, entry });
     }
@@ -570,7 +572,7 @@ export function start(handle) {
     s.child = null;
     s.homeReady = false;
     tingStep(s, () => detachTing(s)).catch(() => {});
-    for (const key of [...s.turns.keys()]) endTurn(s, key, { stopReason: 'error', error: 'The silicon stopped while it was working.' });
+    for (const key of [...s.turns.keys()]) endTurn(s, key, { stopReason: 'error', error: `${called(s)} stopped before it was done. That wasn’t you. Please ask it again.`, cause: 'stopped' });
     atRest(s);
     s.activityUrl = '';
     const wanted = s.stopping;
@@ -646,12 +648,15 @@ export function history(handle, carbon, limit = 200) {
   return { entries, live: live ? { id: live.id, startedAt: live.startedAt, steps: live.steps, text: live.text } : null, background: s.background.slice(-15) };
 }
 
+const called = (s) => (silicons.exists(s.handle) && silicons.load(s.handle).displayName) || s.handle;
+const notRunning = (s) => new HttpError(409, 'not_running', s.state === 'crashed' ? `${called(s)} isn’t running right now.` : `${called(s)} is paused.`, 'Start it, and it can answer.');
+
 // A ting for the runtime, handed over its stdin: its local port is reachable only inside its Home.
 // `once`: the keys of what it is, which its runner answers for (onNews).
 async function ting(s, type, data, once) {
-  if (!s.child || !s.port) throw new HttpError(409, 'not_running', 'This silicon is not running.', 'Start it, then try again.');
+  if (!s.child || !s.port) throw notRunning(s);
   const pipe = s.child.stdin;
-  if (!pipe || pipe.destroyed || !pipe.writable) throw new HttpError(503, 'not_reachable', 'The silicon did not take the message.', 'Restart it from its settings.');
+  if (!pipe || pipe.destroyed || !pipe.writable) throw new HttpError(503, 'not_reachable', `${called(s)} didn’t get this. Please send it again.`, `If that doesn’t help, restart ${called(s)} in its settings.`);
   pipe.write(`${JSON.stringify({ ting: { type, id: id(8), data, ...(once ? { once } : {}) } })}\n`);
 }
 
@@ -682,7 +687,7 @@ async function give(s, type, data, key) {
   if (done.includes(key)) return { later: false };         // the app sent it again
   if (waiting.some((x) => x.key === key)) return { later: !isUp(s) };
   // Paused, or told to pause: what is written to it now is read by nobody.
-  if (!isUp(s) && !isComing(s)) throw new HttpError(409, 'not_running', 'This silicon is not running.', 'Start it, then try again.');
+  if (!isUp(s) && !isComing(s)) throw notRunning(s);
   keep(s, { key, type, data });
   if (!isUp(s)) return { later: true };
   hand(s, [key], type, data);

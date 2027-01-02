@@ -20,6 +20,7 @@ import * as auth from './auth.js';
 import * as social from './social.js';
 import * as blocked from './blocked.js';
 import * as activity from './org-activity.js';
+import * as taken from './org-taken.js';
 import stickers from './stickers.js';
 import * as guard from './trust-guard.js';
 import { HttpError, bad, decoded } from './util.js';
@@ -111,6 +112,7 @@ export default function register(on) {
     const guest = silicons.roleOf(spec, session) === 'guest';
     const statusOf = (status) => (guest ? sup.guestStatus(status) : status);
     res.writeHead(200, SSE);
+    taken.during(session, spec, res);
     res.on('error', () => {});
     const send = (event) => { if (!res.destroyed) res.write(`data: ${JSON.stringify(event)}\n\n`); };
     send({ type: 'status', status: statusOf(sup.status(params.h)) });

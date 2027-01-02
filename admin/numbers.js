@@ -100,7 +100,7 @@ export function open(root) {
     const list = a.list.filter((p) => (!view.state || p.state === view.state) && (!view.q || `${p.name} ${p.id}`.toLowerCase().includes(view.q))).sort((x, y) => rank(x) - rank(y));
     const present = Object.keys(STATE).filter((s) => a.states[s]);
     return [el('div', { class: 'tools pad' }, chips('Show', [['', 'Everyone', a.list.length], ...present.map((s) => [s, STATE[s][0], a.list.filter((p) => p.state === s).length])], view.state, (s) => { view.state = s; parts.accounts.draw(); }), field),
-      view.state && el('p', { class: 'dim pad' }, STATE[view.state][2]),
+      el('p', { class: 'dim pad' }, view.state ? `${STATE[view.state][2]} ` : '', ['', 'stuck'].includes(view.state) && 'Where the law wants a yes first, people are asked only after a silicon’s first answer. Who gets stuck there before that is in no number.'),
       list.length ? el('ul', { class: 'rows dials', on: { keydown: walk } }, list.slice(0, 100).map((p) => el('li', {}, el('a', { class: 'dial', href: linkTo(p.id), 'data-row': '', 'data-key': `call-${p.id}` }, face(p), names(p),
         el('span', { class: 'dial-state', title: STATE[p.state][2] }, badge(STATE[p.state][0], STATE[p.state][1]), blocked.has(p.id) && badge('Can’t think today', 'bad')),
         el('span', { class: 'dim' }, p.talked ? `Talked ${daysAgo(p.talked)}, on ${p.days7} of 7 days and ${p.days28} of 28` : p.opened ? `Never talked, opened Beetle ${daysAgo(p.opened)}` : 'Never talked'),

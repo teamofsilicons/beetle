@@ -165,6 +165,12 @@ test('what is kept for a time only goes when it is over', async () => {
   const log = here('records/computers/c_bo/log.jsonl');
   fs.mkdirSync(path.dirname(log), { recursive: true });
   fs.writeFileSync(log, [400, 300].map((n) => `${JSON.stringify({ at: new Date(day(n)).toISOString(), what: `${n}` })}\n`).join(''));
+  const old = () => fs.readdirSync(here('trash')).filter((n) => n.startsWith('old-')).length;
+  await clean.sweep();
+  assert.equal(old(), 2, 'what lay there before this first ran counts its thirty days from then');
+  const first = JSON.parse(fs.readFileSync(here('trust/cleaning.json'), 'utf8')).since;
+  assert.ok(Math.abs(Date.parse(first) - Date.now()) < 600e3);
+  fs.writeFileSync(here('trust/cleaning.json'), JSON.stringify({ since: new Date(day(200)).toISOString() }));
   await clean.sweep();
   assert.deepEqual(fs.readdirSync(here('trash')), [`new-${/new-(\d+)/.exec(fs.readdirSync(here('trash'))[0])[1]}`]);
   assert.ok(!/"400"/.test(fs.readFileSync(log, 'utf8')) && /"300"/.test(fs.readFileSync(log, 'utf8')));

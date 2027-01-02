@@ -516,6 +516,19 @@ test('a first sign-in waits for the age step and the answer, and is then said as
   measure.arrived(old, { door: 'home', req: req(WEB) });
   await settled();
   assert.deepEqual([of(late).length, of(old)[0].properties.visit], [0, 'again']);
+  // With another handle they are who they were. And when they go for good, nothing here says that they ever came.
+  const list = path.join(data, 'records', 'people', 'before.json');
+  const kept = () => JSON.parse(fs.readFileSync(list, 'utf8'));
+  const began = kept().at;
+  people.renamed('c:old', 'c:old-2');
+  assert.deepEqual([kept(), people.get(old.uuid).id], [{ at: began, ids: ['c:old-2'] }, 'c:old-2']);
+  measure.forget(old.uuid, 'c:old-2');
+  assert.deepEqual([kept().ids, people.get(old.uuid), people.accountOf('c:old-2')], [[], null, null]);
+  await ph.until(() => !of(old).length, 'the deletion');
+  people.flush();
+  const ours = path.dirname(list);
+  const files = fs.readdirSync(ours, { recursive: true }).filter((f) => fs.statSync(path.join(ours, f)).isFile());
+  assert.deepEqual(files.filter((f) => f.includes(old.uuid) || /c:old|Secretname/.test(fs.readFileSync(path.join(ours, f), 'utf8'))), []);
 });
 
 test('new words: everybody is shown them, a yes to the old ones is none, and a no stays one', () => {
@@ -912,8 +925,9 @@ test('signing in: a yes on our site is none here, a no is one; the visitor is jo
   const young = somebody({ told: false, young: true });
   measure.arrived(young, { door: 'home', visitor: leave(jar3), req: req(WEB) });
   assert.equal(people.get(young.uuid).came.visitor, id3);
-  measure.forget(young.uuid);
+  measure.forget(young.uuid, young.id);
   await ph.until(() => ph.deletes.some((d) => d.ids.includes(id3)), 'their visits to be deleted');
+  assert.deepEqual([people.get(young.uuid), fs.existsSync(path.join(data, 'records', 'people', `${young.uuid}.json`))], [null, false], 'nor that they were here');
   // A browser that asks not to be tracked: what was read is not joined, and it is no answer for the account.
   const [jar4, id4] = visited();
   const quiet = windows.leaving({ ...req(WEB, { 'sec-gpc': '1', cookie: Object.entries(jar4).map(([k, v]) => `${k}=${v}`).join('; ') }), socket: {} }, { appendHeader() {} });

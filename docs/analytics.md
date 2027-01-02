@@ -1435,8 +1435,9 @@ with the names of the event and the property, never the value, and the same line
 - "Delete what we have" does the same and leaves the answer as it is.
 - A yes after that starts from nothing, once that deletion is done.
 - An account that is removed from Beetle, or has not been seen for a year, is deleted there in the same way, and so is a
-  visitor after a year. PostHog lets events go after a year by itself, but it keeps the person until someone deletes
-  them. A paid plan keeps two years, so the privacy page changes first.
+  visitor after a year. Of an account that is removed nothing stays on our server either: not its answer, and not that
+  it was here. PostHog lets events go after a year by itself, but it keeps the person until someone deletes them. A paid
+  plan keeps two years, so the privacy page changes first.
 - An organization's owner can turn it off for everyone in it. Nobody can turn it on for someone else.
 - **The copy** is a file with what PostHog has about them, as it is there, and all that our server keeps about them for
   this. What they did in the last few hours may not be in it yet, and it says so. Once an hour for each person. It needs

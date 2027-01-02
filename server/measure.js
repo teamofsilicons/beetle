@@ -600,8 +600,8 @@ export function turnOrg(org, on) {
   people.setOrg(org, !on);
   if (!on) for (const p of people.all()) if (p.org === org) letGo(p);
 }
-// An account that is removed from Beetle, or turned out to be too young.
-export const forget = (uuid) => { const p = people.get(uuid); if (p) letGo(p); };
+// An account that is removed from Beetle, or turned out to be too young: what it answered goes too, and that it was here.
+export function forget(uuid, id) { const p = people.get(uuid); if (p) letGo(p); people.remove(uuid, id); }
 export const forgetVisitor = (...ids) => posthog.forget(...ids.filter(people.isUuid));
 
 // Whether something may be said about them now.

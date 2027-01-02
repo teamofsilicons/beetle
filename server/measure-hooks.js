@@ -17,6 +17,7 @@ import * as people from './measure-people.js';
 import * as windows from './measure-window.js';
 import * as measure from './measure.js';
 import * as orgs from './orgs.js';
+import * as members from './people.js';
 import * as rail from './rail.js';
 import * as records from './records.js';
 import * as silicons from './silicons.js';
@@ -41,6 +42,9 @@ people.whoseIs((account) => {
   const org = orgs.orgOf(account?.id);
   return org && { account: 'work', org: people.orgUuid(org), role: roleIn(orgs.person(org, account.uuid)), ...(org === adminOrg && { who: 'team' }) };
 });
+
+// Somebody was given another handle.
+members.watch(({ was, id }) => people.renamed(was, id));
 
 // ---------- signing in ----------
 

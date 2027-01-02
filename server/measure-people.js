@@ -143,6 +143,27 @@ function before() {
   return (here = new Set(list));
 }
 export const seed = () => { before(); };
+function change(fn) { if ((here || fs.existsSync(beforeFile)) && fn(before())) writeJson(beforeFile, { at: readJson(beforeFile, null)?.at || now(), ids: [...here] }); }
+
+// ---------- another id, and gone ----------
+
+// They have another handle now, and may have been here before this began.
+export function renamed(was, id) {
+  const p = people.get(byId.get(was));
+  if (p) { p.id = id; save(p); }
+  byId.delete(was);
+  faces.delete(was);
+  change((ids) => ids.delete(was) && ids.add(id));
+}
+// An account that is gone for good, or may not be here: nothing of it stays.
+export function remove(uuid, id) {
+  const p = get(uuid);
+  for (const x of [id, p?.id]) if (x) { byId.delete(x); faces.delete(x); }
+  people.delete(uuid);
+  dirty.delete(p);
+  if (isUuid(uuid)) fs.rmSync(fileOf(uuid), { force: true });
+  change((ids) => [id, p?.id].map((x) => ids.delete(x)).some(Boolean));
+}
 
 // ---------- visitors of our site ----------
 

@@ -178,6 +178,7 @@ function enter(session, more) {
     focusLater.delete(`${hub.carbon}|${stream.tab}`);
     if (later && Date.now() - later.at < 60000) setFocus(hub, stream, later.cid);
   });
+  came(hub.carbon);
   return stream;
 }
 
@@ -230,6 +231,12 @@ export function tellNew(carbon, event) {
 // The accounts that have Beetle open now, of those `which(id)` says yes to.
 export const withStreams = (which) => [...hubs.keys()].filter(which);
 export const openOf = (which) => [...hubs.keys()].filter((id) => which(id) && isOpenFor(id));
+// The sign-ins that have a page or an app open now, in use or beside another, of the accounts `which(id)` says yes to.
+export const sessionsOpen = (which) => [...hubs.values()].filter((h) => which(h.carbon)).flatMap((h) => [...h.streams].filter((s) => !s.sink && !s.closed).map((s) => s.session));
+// fn(carbon): a page or an app of theirs came, or went.
+const comings = new Set();
+export const onComing = (fn) => { comings.add(fn); };
+const came = (carbon) => { for (const fn of comings) { try { fn(carbon); } catch (e) { console.error('[beetle] the live feed:', e); } } };
 // How loud an account is changed: each of its pages is told how to notify them now.
 export const resettle = (carbon) => { const hub = hubs.get(carbon); if (hub && !hub.closed) settle(hub); };
 
@@ -376,6 +383,7 @@ function leave(hub, stream) {
     watchTyping(hub);
     if (hub.offRings) ringing.wake(hub.carbon);
   } else stop(hub);
+  if (!stream.sink) came(hub.carbon);
 }
 
 // ---------- the hub: one per carbon, while any of their pages is open ----------

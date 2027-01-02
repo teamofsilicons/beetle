@@ -7,14 +7,13 @@
 // A name is known from the sign-ins there are now, and from what was written down when they were last here
 // (admin-watch.js keeps that); an organization's from what its people see of it (orgs.js).
 import * as auth from './auth.js';
+import * as counted from './measure-people.js';
 import * as orgs from './orgs.js';
 import * as records from './records.js';
 import * as silicons from './silicons.js';
+import * as acts from './trust-acts.js';
+import * as leave from './trust-leave.js';
 import { line } from './admin-safe.js';
-
-// The analytics (measure-people.js) are made beside this panel. Until they are here it does without what only they know;
-// then this becomes a plain import.
-const counted = await import('./measure-people.js').catch((e) => { if (e.code !== 'ERR_MODULE_NOT_FOUND') throw e; return null; });
 
 export const ID = /^(c:[\w.-]{1,78}|org:[a-z0-9_-]{3,30})$/;
 export const kindOf = (id) => (String(id).startsWith('org:') ? 'organization' : 'person');
@@ -49,6 +48,9 @@ export function everyone() {
     p.uuid = s.account.uuid || p.uuid;
     if (s.account.display_name) p.name = s.account.display_name;
   }
+  // Whoever we paused or closed, and whoever leaves, is somebody to look after, also when they are signed out everywhere.
+  for (const a of acts.list({ limit: 1e6 }).items) if (a.what.startsWith('account_') && acts.accountIs(a.whom)) { const p = at(a.whom.id); if (p) p.uuid ||= a.whom.uuid; }
+  for (const l of leave.list()) { const p = at(l.id); if (p) p.uuid ||= l.uuid; }
   const known = book();
   for (const p of all.values()) {
     const k = known[p.id];
@@ -61,18 +63,28 @@ export function everyone() {
   }
   return all;
 }
+// A name for an id, without looking through everybody.
+export const nameOf = (id) => line(auth.signIns().find((s) => s.account.id === id)?.account.display_name || (String(id).startsWith('org:') && orgName(id)) || book()[id]?.name || bare(id), 80);
+export const uuidOf = (id) => book()[id]?.uuid || null;
 export const one = (id) => everyone().get(id) || null;
+// The same for somebody who has nothing here, whose id a report or a decision names: `stranger`.
+export function known(id) {
+  const had = ID.test(String(id)) ? one(id) : null;
+  if (had || !ID.test(String(id))) return had;
+  const k = book()[id];
+  return { id, kind: kindOf(id), uuid: k?.uuid || null, name: line(k?.name || (kindOf(id) === 'organization' && orgName(id)) || bare(id), 80), home: null, silicons: [], signIns: [], works: null, people: [], here: k?.here || null, stranger: true };
+}
 
 // Whose a uuid is: PostHog knows nothing else of an account. The analytics keep that for everybody they count, guests too;
 // else it is in what was written down when they were here.
 export function named(uuid) {
   const known = book();
-  const id = counted?.idOf(uuid) || Object.keys(known).find((x) => uuid && known[x].uuid === uuid);
+  const id = counted.idOf(uuid) || Object.keys(known).find((x) => uuid && known[x].uuid === uuid);
   return id ? { id, name: line(known[id]?.name || bare(id), 80) } : null;
 }
 // The same for an organization: whoever of it is counted says which it is.
 export function organization(uuid) {
-  const id = worksIn(counted?.all().find((p) => uuid && p.org === uuid && worksIn(p.id))?.id || '');
+  const id = worksIn(counted.all().find((p) => uuid && p.org === uuid && worksIn(p.id))?.id || '');
   return id ? { id, name: line(orgName(id) || book()[id]?.name || bare(id), 80), members: membersOf(id) } : null;
 }
 

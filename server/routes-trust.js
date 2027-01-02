@@ -21,10 +21,11 @@ import * as trust from './trust.js';
 import { decoded } from './util.js';
 
 trust.ask('news', (account, seen) => ({ reports: reports.settledSince(account, seen?.reports), acts: acts.newSince(account, seen?.acts) }));
+auth.onSaid((account, said) => trust.told(account, said));
 // The analytics (measure.js): nothing is said about anybody before they passed the age step, and it goes with them.
 counted.ageIs((account) => trust.passed(account));
-trust.onAge((account, yes) => { if (yes) measure.welcome(account); else measure.forget(account.uuid); });
-leave.also(({ uuid }) => measure.forget(uuid));
+trust.onAge((account, yes) => { if (yes) measure.welcome(account); else measure.forget(account.uuid, account.id); });
+leave.also(({ uuid, id }) => measure.forget(uuid, id));
 myData.part('how-you-use-beetle.json', 'What was counted of how you use Beetle', (session) => measure.copyFor(session.account));
 // The organizations (routes-orgs.js): an only owner hands theirs on before they go.
 const leavingOrgs = async (session) => (auth.hasApp(session, orgs.APP) ? onLeaving(session) : []);
@@ -50,7 +51,7 @@ const keyOf = (req) => req.headers['beetle-report-key'] || '';
 
 export default function register(on) {
   // ---------- age, terms, and how they stand ----------
-  on('GET', '/api/trust', async ({ session, req }) => { await onePerson(session, req); return trust.state(session, req); });
+  on('GET', '/api/trust', async (ctx) => { await onePerson(ctx.session, ctx.req); return trust.look(ctx); });
   on('POST', '/api/trust/age', (ctx) => trust.age(ctx));
   on('POST', '/api/trust/agree', (ctx) => trust.agree(ctx));
   on('POST', '/api/trust/seen', (ctx) => trust.saw(ctx));
@@ -59,7 +60,7 @@ export default function register(on) {
 
   // ---------- reports: an invitation can be reported by anybody who has its link ----------
   on('GET', '/api/reports/kinds', () => reports.kinds(), open);
-  on('POST', '/api/reports/look', ({ session, req, body }) => { if (!session) limits.take('looks_open', limits.from(req)); return reports.look(session, body); }, open);
+  on('POST', '/api/reports/look', ({ session, req, body }) => { if (!session && !reports.always(body.kind)) limits.take('looks_open', limits.from(req)); return reports.look(session, body); }, open);
   on('POST', '/api/reports', (ctx) => reports.send(ctx), open);
   on('GET', '/api/reports', ({ session }) => reports.mine(session));
   on('GET', '/api/reports/:id', ({ session, params, req }) => reports.read(session, params.id, keyOf(req)), open);

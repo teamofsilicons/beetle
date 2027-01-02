@@ -256,7 +256,8 @@ All settings are environment variables.
 | `BEETLE_INTERFACE_ID`, `BEETLE_INTERFACE_SECRET` | none | A registered Silicon Interface. See "Signing in" below |
 | `BEETLE_ADMIN_URL` | none | The address of the admin panel, such as `https://admin.beetle.example.com`: a hostname of its own, with https. Without it there is no panel. See [docs/admin.md](docs/admin.md) |
 | `BEETLE_ADMIN_ORG` | `tos` | The organization whose members get in to the admin panel |
-| `BEETLE_ADMIN_SAFETY` | none | The uuids of the accounts that have the panel's right `safety` |
+| `BEETLE_ADMIN_SAFETY` | none | The uuids of the accounts that may open reports about a child's safety in the panel, separated by commas |
+| `BEETLE_ADMIN_NOTICES` | none | The uuids of the accounts that Beetle tells of a new report on their devices, at any time of day |
 | `ORGANIZATIONS_API_URL` | `https://backend.organizations.teamofsilicons.com` | Silicon Organizations' API |
 | `BEETLE_POSTHOG_READ_KEY`, `BEETLE_POSTHOG_PROJECT`, `BEETLE_POSTHOG_URL` | none; the address is `https://us.posthog.com` | For the admin panel's numbers: a personal key of PostHog's that may read queries and nothing else, and the number of the project. Without them the panel says "not connected yet" |
 | `BEETLE_POSTHOG_TOKEN`, `BEETLE_POSTHOG_FROM`, `BEETLE_POSTHOG_DELETE_KEY`, `BEETLE_ASK_FIRST`, `BEETLE_MEASURE_PLACE` | none; `BEETLE_ASK_FIRST` is `EEA,GB,CH,IN` | For counting how Beetle is used. Without a token nothing is counted and nobody is asked. See [docs/analytics.md](docs/analytics.md) |

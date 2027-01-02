@@ -7,12 +7,14 @@ import { button, clock, el, face, ic, say, when } from './ui.js';
 import * as now from './now.js';
 import * as people from './people.js';
 import * as person from './person.js';
+import * as reports from './reports.js';
+import * as report from './report.js';
 import * as machine from './machine.js';
 import * as numbers from './numbers.js';
 import * as log from './log.js';
 
 const PAGES = [
-  ['', 'Now', 'first-aid-kit', now], ['people', 'People', 'users', people], ['machine', 'Machine', 'hard-drives', machine],
+  ['', 'Now', 'first-aid-kit', now], ['people', 'People', 'users', people], ['reports', 'Reports', 'flag', reports], ['machine', 'Machine', 'hard-drives', machine],
   ['numbers', 'Numbers', 'chart-line-up', numbers], ['log', 'Log', 'notebook', log],
 ];
 const app = document.getElementById('app');
@@ -35,7 +37,7 @@ function show({ focus = true } = {}) {
   const at = place();
   const found = PAGES.find(([name]) => name === at.name) || PAGES[0];
   const [name, title] = found;
-  const page = name === 'people' && at.rest ? person : found[3];
+  const page = name === 'people' && at.rest ? person : name === 'reports' && at.rest.startsWith('r_') ? report : found[3];
   document.querySelector('dialog[open]')?.remove();
   open?.stop?.();
   for (const a of app.querySelectorAll('.nav a')) if (a.dataset.page === name) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
@@ -49,6 +51,24 @@ function show({ focus = true } = {}) {
   // (Not where a finger is the pointer: a keyboard would come up over the page.)
   const types = matchMedia('(hover: hover) and (pointer: fine)').matches;
   if (focus && !root.contains(document.activeElement)) ((types && root.querySelector('[data-first]')) || main).focus({ preventScroll: true });
+}
+
+// How many reports wait, beside their page's name. Asked quietly, so it keeps nobody signed in.
+let counting = 0;
+async function waits() {
+  clearTimeout(counting);
+  if (!me) return;
+  if (!document.hidden) {
+    try {
+      const a = await ask('waiting', {}, { quiet: true });
+      const n = a.open + a.objections + (a.safety.late === undefined ? 0 : a.safety.open);
+      const late = a.late + (a.safety.late || 0);
+      const at = document.querySelector('.nav a[data-page="reports"]');
+      at?.querySelector('.waits')?.remove();
+      if (n && at) at.append(el('span', { class: `waits ${late ? 'late' : ''}` }, String(n), el('span', { class: 'unseen' }, late ? ` waiting, ${late} late` : ' waiting')));
+    } catch { /* the page itself says what is wrong */ }
+  }
+  counting = setTimeout(waits, 60e3);
 }
 
 // ---------- the frame ----------
@@ -164,10 +184,11 @@ async function enter() {
   try { const to = sessionStorage.getItem('to'); sessionStorage.removeItem('to'); if (to && location.hash.length < 3) history.replaceState(null, '', `/${to}`); } catch { /* Now, then */ }
   frame();
   show({ focus: false });
+  waits();
   say(`Signed in as ${me.name}.`);
 }
 
-addEventListener('hashchange', () => { if (me) show(); });
+addEventListener('hashchange', () => { if (me) { show(); if (location.hash.startsWith('#/reports')) waits(); } });
 addEventListener('keydown', (e) => {
   if (!me || e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey || document.querySelector('dialog[open]')) return;
   if (/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName)) return;
