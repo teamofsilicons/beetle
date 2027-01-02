@@ -308,7 +308,7 @@ function swallowClick(button) {
 // A short note at the top of the window: tone '' (information), 'good' or 'bad'. `action`
 // ({ label, run }) adds one button, like Undo. One at a time: a new note takes the old one's place.
 let note = null;
-export function toast(text, tone = '', { action = null } = {}) {
+export function toast(text, tone = '', { action = null, for: ms = 0 } = {}) {
   note?.drop(true);
   const kind = tone === 'good' || tone === 'bad' ? tone : '';
   const node = h('div', { class: kind ? `toast ${kind}` : 'toast', role: kind === 'bad' ? 'alert' : 'status' },
@@ -337,7 +337,7 @@ export function toast(text, tone = '', { action = null } = {}) {
   note = me;
   // Under the banners of calls coming in, while any shows (tabhost.js keeps how far down they reach).
   float(node, null, { side: 'top', edge: 14, from: () => { const low = parseFloat(document.documentElement.style.getPropertyValue('--ringings-bottom')); return low ? low + 8 : 14; } });
-  me.timer = setTimeout(() => me.drop(false), kind === 'bad' ? 7000 : action ? 6000 : 3600);
+  me.timer = setTimeout(() => me.drop(false), ms || (kind === 'bad' ? 7000 : action ? 6000 : 3600));
 }
 export const oops = (e) => toast(e?.hint ? `${e.message} ${e.hint}` : e?.message || String(e), 'bad');
 

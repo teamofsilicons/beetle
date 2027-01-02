@@ -16,7 +16,8 @@ const said = new Map();                     // requests they said yes to here ->
 
 export const box = h('div', { class: 'wish-box', hidden: true });
 export function start(s) { shell = s; }
-export const waiting = () => now.items.filter((r) => r.state === 'waiting');
+// What waits for them to answer. What they asked an organization for themself waits for somebody else.
+export const waiting = () => now.items.filter((r) => r.state === 'waiting' && r.may_answer !== false);
 export const blocked = () => now.blocked;
 // What this browser remembers of it from last time, until Beetle says what is true now.
 export const known = () => now;
@@ -37,9 +38,9 @@ function took(got) {
   for (const r of now.items) {
     const was = had.get(r.id);
     const fresh = !was && (!first || Date.now() - Date.parse(r.at) < 600000);
-    if (r.state === 'waiting' && fresh && !r.quiet) notify.show(`wish:${r.id}`, { id: r.id, title: r.title, body: r.says, sticky: true, onOpen: () => { window.focus(); look(r.id); } });
+    if (r.state === 'waiting' && r.may_answer !== false && fresh && !r.quiet) notify.show(`wish:${r.id}`, { id: r.id, title: r.title, body: r.says, sticky: true, onOpen: () => { window.focus(); look(r.id); } });
     if (r.state !== 'waiting') notify.clear(`wish:${r.id}`);
-    if (said.has(r.id)) finished(r);
+    if (said.has(r.id)) finished(r); else if (r.mine && !r.may_answer && was?.state !== r.state && was) answered(r);
   }
   for (const id of had.keys()) if (!now.items.some((r) => r.id === id)) notify.clear(`wish:${id}`);
   first = false;
@@ -47,6 +48,11 @@ function took(got) {
 }
 onSwitch(() => { turn += 1; now = { items: [], blocked: [] }; first = true; open = null; said.clear(); show(null); });
 
+// What they asked an organization for was answered by one of its owners or admins.
+function answered(r) {
+  if (r.state === 'made' && r.made) toast(`${r.made.name} is ready.`, 'good', { action: { label: 'Open', run: () => shell.go(`#/s/${r.made.handle}`) } });
+  else if (r.state === 'declined') toast(`${r.answeredBy?.name || 'An owner or admin'} said no to ${r.wish.name}.`, '', { action: { label: 'See', run: () => shell.go('#/org/silicons') } });
+}
 // One they said yes to on this page: its chat opens when it is ready, unless they went on to something else.
 async function finished(r) {
   const openIt = () => shell.go(`#/s/${r.made.handle}`);
@@ -87,7 +93,7 @@ const wanted = (r) => ({ id: r.wish.id, displayName: r.wish.name, seed: r.wish.s
 let drawn = '';
 // The cards for the chat on screen: `id` is who it is with, null for no chat.
 export function show(id) {
-  const mine = id ? now.items.filter((r) => r.card && r.silicon.id === id).slice(0, 3) : [];
+  const mine = id ? now.items.filter((r) => r.card && r.may_answer !== false && r.silicon.id === id).slice(0, 3) : [];
   const as = JSON.stringify(mine);
   if (as === drawn) return;
   drawn = as;
@@ -124,7 +130,7 @@ export async function look(id) {
     const then = await modal({
       title: r.title, wide: true,
       body: h('div', { class: 'ask-access wish', tabindex: '-1', autofocus: true },     // to read first: Enter doesn't make it
-        h('div', { class: 'ask-who' }, avatar(r.silicon, 'lg'), h('div', {}, h('p', { class: 'ask-why', dir: 'auto' }, r.wish.why || `${r.silicon.name} would like to make this silicon for you.`), h('small', { class: 'mono muted' }, r.silicon.id))),
+        h('div', { class: 'ask-who' }, avatar(r.silicon, 'lg'), h('div', {}, h('p', { class: 'ask-why', dir: 'auto' }, r.wish.why || (r.silicon.id.startsWith('c:') ? `${r.silicon.name} would like ${shell.ctx.me.org?.name || 'you'} to have this silicon.` : `${r.silicon.name} would like to make this silicon for you.`)), h('small', { class: 'mono muted' }, r.silicon.id))),
         h('div', { class: 'wish-who' }, avatar(wanted(r), 'xl'), h('div', { class: 'grow' }, h('h3', { dir: 'auto' }, r.wish.name), h('div', { class: 'mono muted' }, r.wish.id), h('p', { dir: 'auto' }, r.wish.about))),
         r.parts.map(part),
         h('p', { class: 'note' }, r.note)),

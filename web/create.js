@@ -3,6 +3,8 @@
 // typed is kept until the silicon is made, through leaving the page and through a create that fails.
 // The shell calls newSilicon(ctx, main), and resumeSilicon(ctx, main, s) for one that was made but
 // never deployed. ctx = { me, silicons, home, go, events, onLeave, patch, refresh }.
+import { useField } from './org-who.js';
+import { sent } from './org-ask.js';
 import { api, ApiError, askApproval, h, icon, avatar, toast, spinner, field, debounce, float, modal, confirmBox } from './ui.js';
 import { newSeed } from './avatar.js';
 import { onSwitch } from './whose.js';
@@ -232,8 +234,9 @@ async function deploy(ctx, area, { form, spec, apps }) {
   if (!s) {
     mark('account', 'run');
     try {
-      s = await making.account(form.handle, { ...(form.request ? { request: form.request.id } : {}), handle: form.handle, displayName: form.name, description: form.about, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, pfpSeed: form.seed, advanced: advancedOf(form.adv) });
+      s = await making.account(ctx.me.org ? `${form.handle}.${ctx.me.org.org_id}` : form.handle, { ...(form.request ? { request: form.request.id } : {}), handle: form.handle, displayName: form.name, description: form.about, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, pfpSeed: form.seed, advanced: advancedOf(form.adv), ...(ctx.me.org && form.use ? { use: form.use } : {}) });
     } catch (e) { return fail('account', saying(e), [], e); }
+    if (s.request) return { asked: s.request };              // the admin in whose name they make silicons is signed in nowhere
     ctx.patch(s);
     if (form.photo) {
       try { s = await uploadPhoto(s.handle, form.photo); ctx.patch(s); } catch (e) { toast(`${e.message} You can add it later in settings.`, 'bad'); }
@@ -532,8 +535,10 @@ export function newSilicon(ctx, main) {
   about.value = form.about;
   // Its id comes from its name, so it is a line to read; the field shows for who wants another, and
   // when the one from the name can't be had.
+  const { org = null } = ctx.me;                             // in an organization it is the organization's, and has its name
+  const full = (v) => `si:${v}${org ? `.${org.org_id}` : ''}`;
   const idHint = h('span', { class: 'field-hint', 'aria-live': 'polite' });
-  const idField = h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'Id'), h('div', { class: 'prefixed' }, h('span', {}, 'si:'), handle));
+  const idField = h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'Id'), h('div', { class: 'prefixed' }, h('span', {}, 'si:'), handle, org ? h('span', { class: 'after' }, `.${org.org_id}`) : null));
   const idEdit = h('button', { type: 'button', onclick: () => { form.idOpen = true; showId(); handle.focus(); } }, 'Change');
   const showId = () => { idField.hidden = !form.idOpen; idEdit.hidden = form.idOpen || !handle.value; };
   const next = h('button', { class: 'btn primary lg', type: 'button', disabled: true }, 'Create');
@@ -555,11 +560,11 @@ export function newSilicon(ctx, main) {
       if (mine !== seq) return;
       idOk = r.available !== false;
       if (!idOk) form.idOpen = true;
-      setHint(idOk ? `si:${v} is free. ${ID_HINT}` : r.message || `si:${v} is taken. Try another.`, idOk ? '' : 'bad');
+      setHint(idOk ? `${full(v)} is free. ${ID_HINT}` : r.message || `${full(v)} is taken. Try another.`, idOk ? '' : 'bad');
     } catch {
       if (mine !== seq) return;
       idOk = true;                                    // it is checked again when the account is made
-      setHint(`si:${v} couldn’t be checked right now. It’s checked again when you create it.`);
+      setHint(`${full(v)} couldn’t be checked right now. It’s checked again when you create it.`);
     }
     settle();
   }, 350);
@@ -616,7 +621,8 @@ export function newSilicon(ctx, main) {
     h('div', { class: 'create-top' },
       h('div', { class: 'create-photo' }, photo.node, shuffle),
       h('div', { class: 'stack grow' }, field('Name', name), idField, h('div', { class: 'create-id' }, idHint, idEdit))),
-    field('What is it for?', about));
+    field('What is it for?', about),
+    org ? useField({ ctx, form }) : null);
   const busy = (on) => {
     making = on;
     fields.inert = moreAt.inert = on;
@@ -634,7 +640,8 @@ export function newSilicon(ctx, main) {
     const work = deploy(ctx, area, { form, spec: null, apps: form.apps });
     area.scrollIntoView({ block: 'nearest' });
     const result = await work;
-    if (result.silicon) { kept = aside; aside = null; }   // it exists now, with all of this
+    if (result.silicon || result.asked) { kept = aside; aside = null; }   // it exists now, with all of this
+    if (result.asked) { sent(ctx, main, form.name); return; }
     if (result.ok) { itIsLive(ctx, result.silicon); return; }
     if (result.silicon) {
       // Made, and stopped on the way: from here it is that silicon, tried again.
@@ -664,7 +671,7 @@ export function newSilicon(ctx, main) {
 
   main.replaceChildren(h('div', { class: 'page create-page' }, h('div', { class: 'page-in narrow' },
     ctx.silicons.length ? null : ctx.firstSteps?.(2),     // the first one: after the Home it lives in
-    h('div', { class: 'page-head' }, h('h1', {}, 'New silicon'),
+    h('div', { class: 'page-head' }, h('h1', {}, 'New silicon'), org ? h('p', {}, `It belongs to ${org.name}.`) : null,
       form.request ? h('p', {}, `${form.request.by} asked for this one. Change what you like, then create it. `, h('button', { class: 'btn sm ghost', type: 'button', onclick: () => { kept = aside; aside = null; newSilicon(ctx, main); } }, 'Start an empty one')) : null),
     fields, moreAt, area,
     h('div', { class: 'create-foot' }, moreBtn, next))));

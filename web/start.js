@@ -95,7 +95,7 @@ function choosePage(box, t) {
   const say = h('div', { 'aria-live': 'polite' });
   const waiting = h('div', {});
   let busy = false;
-  const way = (key, name, text, mark, run) => h('button', { class: 'way', type: 'button', 'data-key': key, onclick: async (e) => {
+  const way = (key, name, text, mark, run) => h('button', { class: 'start-way', type: 'button', 'data-key': key, onclick: async (e) => {
     if (busy) return;
     const b = e.currentTarget;
     busy = true;
@@ -104,9 +104,9 @@ function choosePage(box, t) {
     try { await run(); } catch (err) { say.replaceChildren(failed(err)); }
     b.removeAttribute('aria-busy');
     busy = false;
-  } }, h('span', { class: 'way-mark', 'aria-hidden': 'true' }, icon(mark), h('span', { class: 'spin' })), h('b', {}, name), h('span', {}, text));
+  } }, h('span', { class: 'start-mark', 'aria-hidden': 'true' }, icon(mark), h('span', { class: 'spin' })), h('b', {}, name), h('span', {}, text));
   box.replaceChildren(waiting,
-    h('div', { class: 'ways' },
+    h('div', { class: 'start-ways' },
       way('individual', 'Individual', 'A Home and silicons of your own.', 'user', async () => {
         const got = await api('/api/me/start', { method: 'POST', body: { as: 'individual' } });
         t.ctx.tookMe({ ...t.ctx.me, ...got });             // what the choice changed, not all there is about them
@@ -114,8 +114,8 @@ function choosePage(box, t) {
         t.go(t.r.then || '#/');
       }),
       way('organization', 'Organization', 'One Home and silicons shared with your team.', 'buildings', async () => { await accounts.load().catch(() => {}); t.go(accounts.hasOrgs() ? '#/start/org' : '#/org/new'); })),
-    h('p', { class: 'ways-note' }, 'You can add the other at any time.'), say);
-  const draw = () => { const { invites } = accounts.last(); waiting.replaceChildren(...(invites.length ? [invitesCard(invites, t)] : [])); waiting.className = invites.length ? 'ways-invites' : ''; };
+    h('p', { class: 'start-note' }, 'You can add the other at any time.'), say);
+  const draw = () => { const { invites } = accounts.last(); waiting.replaceChildren(...(invites.length ? [invitesCard(invites, t)] : [])); waiting.className = invites.length ? 'start-invites' : ''; };
   draw();
   t.leave(accounts.onChange(draw));
 }

@@ -29,10 +29,14 @@ import { settingsPage } from './settings.js';
 import { oneLine } from './one-line.js';
 import * as group from './group.js';        // a group's own page, and the page its link opens
 import { makeHub, isSection } from './hub.js';     // Settings: everything that is not a chat
+import { addressOf } from './hub-sections.js';
+import { sectionAt } from './org-sections.js';     // and the pages of an organization in it
+import * as orgData from './org-data.js';
 import { footPanel } from './foot.js';
 import * as accounts from './accounts-here.js';     // everybody signed in on this device
 import { inviteDialog } from './org-invite.js';
 import { inNote } from './org-join.js';
+import { askPage } from './org-ask.js';
 import { oneHome } from './org-parts.js';
 import { makeBegin } from './start.js';     // the pages that fill the window: another account, the first choice, an organization to make or join
 import './glide.js';                         // the sliding hover of every list here (the chats, menus, pickers)
@@ -225,7 +229,8 @@ function toChat(ev, event) {
 function onFeed(ev) {
   if (ev.for && ev.for !== app.me?.account?.id) { besides(ev); return; }
   switch (ev.type) {
-    case 'me': readMe(); break;                            // their role, their rights or their organization changed
+    case 'org': orgData.changed(ev.change); if (ev.change === 'silicons') loadSilicons().catch(() => {}); break;
+    case 'me': readMe(); orgData.changed('me'); break;                            // their role, their rights or their organization changed
     case 'accounts': accounts.load().catch(() => {}); break;
     case 'account.gone': ended(); break;
     case 'notify': accounts.heard(app.me.account.id, { notify: mutedNow(ev) }); break;
@@ -258,6 +263,7 @@ function onFeed(ev) {
       saveSnap();
       break;
     case 'rail.gone':
+      if (!ev.hidden && currentKey() === ev.key && ev.key.startsWith('s:')) taken(ev.key);
       if (!ev.hidden && String(ev.key || '').startsWith('s:')) app.silicons = app.silicons.filter((x) => `s:${x.handle}` !== ev.key);
       dropItem(ev.key);
       break;
@@ -514,6 +520,14 @@ function dropItem(key) {
   }
 }
 
+// A silicon of their organization they were talking to left the list: when that is because who can use it was changed, it says so.
+async function taken(key) {
+  const name = app.me.org && itemByKey(key)?.title;           // the list of silicons may have been read again already, without it
+  const why = name && await api(`/api/silicons/${enc(key.slice(2))}`).then(() => null, (e) => e.code);
+  if (why !== 'no_right') return;
+  modal({ title: `${name} isn’t available to you any more`, body: h('p', { class: 'lead' }, `Somebody at ${app.me.org.name} changed who can use it. If you still need it, ask an owner or admin.`), actions: [{ label: 'OK', kind: 'primary' }] });
+}
+
 // A host from before the list existed: the silicons alone.
 const fromSilicons = () => app.silicons.map((s) => ({
   key: `s:${s.handle}`, kind: 'silicon', href: `#/s/${s.handle}`, cid: null, title: s.displayName, id: s.id, uuid: s.uuid || null, pfp: s.pfp || null, seed: s.seed || null,
@@ -722,7 +736,12 @@ const ctx = {
   signOut: (all) => signOut(all),
   tookMe: (m) => tookMe(m),
   firstSteps: (at) => firstSteps(at),
+  // For a page that shows the silicons and the Home as they are now: told when one of them is another one. Answers how to stop.
+  onShell(fn) { const one = { fn, was: shellNow() }; shells.add(one); return () => shells.delete(one); },
 };
+const shells = new Set();
+const shellNow = () => JSON.stringify([app.silicons.map((s) => [s.handle, s.displayName, s.description, s.pfp, s.seed, s.stage, s.status?.state, s.use]), app.home?.connected?.map((a) => [a.id, a.name, a.meters?.map((m) => m.used)]), app.home?.ready, wishes.known().items.map((r) => [r.id, r.state, r.stopped])]);
+function tellShells() { if (!shells.size) return; const now = shellNow(); for (const s of [...shells]) if (s.was !== now) { s.was = now; s.fn(); } }
 
 // What a message with no words says in the chat list: what it carries.
 const SENT_WORD = { image: 'Photo', gif: 'GIF', video: 'Video', audio: 'Audio', link: 'Link' };
@@ -1399,6 +1418,7 @@ function renderSide() {
   renderList();
   renderFoot();
   countUnread();
+  tellShells();
 }
 
 // "New" offers what this carbon can start; with one thing it just starts it, with none it is not there.
@@ -1417,6 +1437,7 @@ function renderTop() {
   if (app.brand.dataset.of !== sig) {
     app.brand.dataset.of = sig;
     app.brand.title = name;
+    app.brand.href = org ? '#/org' : '#/';                   // in an organization its name leads to its overview
     app.brand.setAttribute('aria-label', name);
     app.brand.replaceChildren(org ? orgAvatar(org, 'sm') : logo(), h('span', { class: 'brand-name', hidden: !app.searchToggle || app.searchToggle.hidden }, name));
   }
@@ -1953,6 +1974,7 @@ function parseRoute(hash = location.hash) {
   if (p[0] === 'org' && p[1] === 'join' && p[2]) return { name: 'begin', page: 'join', token: p[2] };
   if (p[0] === 'org' && p[1] === 'invite' && p[2]) return { name: 'begin', page: 'invited', id: p[2] };
   if (p[0] === 'org' && p[1] === 'in') return { name: 'in' };
+  if (p[0] === 'org') return { name: 'hub', section: sectionAt(p[1]), at: p.slice(2).join('/'), up: p[2] ? `#/org/${p[1]}` : '' };
   // Back from Silicon Accounts with another account than the one that was wanted.
   if (p[0]?.startsWith('signed-in')) return { name: 'signed-in', want: new URLSearchParams(hash.split('?')[1] || '').get('want') || '' };
   if (p[0] === 'join' && p[1]) return { name: 'join', token: p[1] };
@@ -2043,12 +2065,12 @@ async function route({ files } = {}) {
   if (r.name === 'start') r = narrow() ? { name: 'list', replace: r.replace } : startRoute();
   // While there is no Home with an account in it, setting it up is the first step of making a silicon.
   if (noHome() && makes() && r.name === 'hub' && r.section === 'home') r = { name: 'new', replace: '#/new' };
-  if (!makes() && r.name === 'new') r = { name: 'welcome' };
+  if (!makes() && !can('ask') && r.name === 'new') r = { name: 'welcome' };
+  // An organization's pages are for who is in one, and its silicons stand in the place of one's own.
+  if (r.name === 'hub' && r.section === 'silicons' && app.me.org) r = { name: 'hub', section: 'org-silicons', at: '', replace: '#/org/silicons' };
+  if (r.name === 'hub' && r.section.startsWith('org') && !app.me.org) r = { name: 'hub', section: '', at: '', replace: '#/settings' };
   // Settings with no section named: its list on a narrow screen, the section open last on a wide one.
-  if (r.name === 'hub' && ((!r.section && !narrow()) || (r.section === 'home' && !seesHome()))) {
-    const section = hub.last === 'home' && !seesHome() ? 'general' : hub.last;
-    r = { name: 'hub', section, at: '', replace: `#/settings/${section}` };
-  }
+  if (r.name === 'hub' && ((!r.section && !narrow()) || (r.section === 'home' && !seesHome()))) { const s = hub.lastOne(); r = { name: 'hub', section: s.id, at: '', replace: addressOf(s) }; }
   // A chat with one of the carbon's silicons is that silicon's tab.
   if (r.name === 'chat') { const it = itemByCid(r.id); if (it?.handle) r = { name: 'silicon', handle: it.handle, section: '', replace: it.href }; }
   if (r.replace && location.hash !== r.replace) history.replaceState(history.state, '', r.replace);
@@ -2117,7 +2139,7 @@ async function route({ files } = {}) {
       }
       return undefined;
     }
-    if (r.name === 'new') return noHome() ? await homeFirst(box, still) : newSilicon(ctx, box);
+    if (r.name === 'new') return !makes() ? askPage(ctx, box) : noHome() ? await homeFirst(box, still) : newSilicon(ctx, box);
     if (r.name === 'welcome') return welcomePage(box);
     if (r.name === 'invite') return await social.invitePage(ctx, box, r.token);
     if (r.name === 'join') return await group.joinPage(ctx, box, r.token);
@@ -2128,13 +2150,15 @@ async function route({ files } = {}) {
     for (const fn of app.leave.splice(0)) { try { fn(); } catch (err) { console.error(err); } }   // nor running: what it started stops
     syncFocus();
     if (r.handle) tabhost.close(`s:${r.handle}`); else if (r.id) tabhost.close(`c:${r.id}`);
-    if (e.status === 404 && r.handle) {
+    const away = r.handle && e.code === 'no_right';           // it is there, for others in their organization
+    if ((e.status === 404 || away) && r.handle) {
       vacated = true;                                       // it went away: Back from here opens no unread chat either
       lastOpen.drop();
       await loadSilicons().catch(() => {});
       if (!still()) return undefined;
       loadRail();
     }
+    if (away) return sorry('This silicon isn’t available to you', 'If you need it, ask an owner or admin.');
     sorry(e.status === 404 ? (r.name === 'chat' ? 'That chat isn’t here' : 'That silicon isn’t here') : 'Couldn’t open that', e.hint ? `${e.message} ${e.hint}` : e.message);
   }
   return undefined;

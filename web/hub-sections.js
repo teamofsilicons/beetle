@@ -1,7 +1,7 @@
 // What stands in each section of Settings (hub.js), the same order and words as in Beetle's apps. A section is
 // either rows, drawn and searched from one list (`groups`), or a page of its own (`page`) whose single settings
 // are named for the search (`things`). Only what this browser can do is here; what takes an app says which.
-import { api, h, avatar, confirmBox, modal, oops, toast } from './ui.js';
+import { api, h, avatar, modal, oops, toast } from './ui.js';
 import * as prefs from './prefs.js';
 import { onSwitch } from './whose.js';
 import * as notify from './notify.js';
@@ -12,7 +12,8 @@ import * as updates from './updates.js';
 import { notice } from './call-notice.js';
 import { homePage } from './home.js';
 import { defaultDnaPage } from './default-dna.js';
-import { note, toggle, pick, seg } from './hub-parts.js';
+import { every, note, toggle, pick, seg } from './hub-parts.js';
+import { ORG_SECTIONS } from './org-sections.js';
 import { readAll, asText, asJson, fileName, download } from './chat-save.js';
 
 const enc = encodeURIComponent;
@@ -20,7 +21,8 @@ const mac = /Mac|iP(hone|ad|od)/.test(globalThis.navigator?.userAgent || '');
 const CMD = mac ? '⌘' : 'Ctrl';
 const pref = (id, more) => ({ id, prefs: [id], ...more, end: () => toggle(prefs.get(id), (on) => prefs.set({ [id]: on }), { label: more.title, key: id }) });
 
-export const GROUPS = [['', ''], ['silicons', 'Silicons'], ['device', 'This computer'], ['account', 'Account']];
+// The group of an organization has its name.
+export const groupsFor = (ctx) => [['', ''], ['org', ctx.me.org?.name || ''], ['silicons', 'Silicons'], ['device', 'This computer'], ['account', 'Account']];
 
 // ---------- General ----------
 
@@ -162,20 +164,13 @@ const ready = (s) => !s.stage || s.stage === 'deployed';
 const mine = (ctx) => ctx.silicons.filter((s) => s.role !== 'guest');
 const runs = (s) => ['running', 'starting'].includes(s.status?.state);
 const PARTS = [['general', 'General', 'name photo about pause start remove'], ['models', 'Models', 'claude gpt thinking speed mind'], ['apps', 'Apps', 'installed tools'], ['dna', 'Prompts and DNA', 'instructions genes system prompt'], ['info', 'Info', 'id path version'], ['logs', 'Logs', 'errors activity']];
-async function every(ctx, t, action, list) {
-  if (action === 'pause' && !await confirmBox({ title: 'Pause all your silicons?', text: 'They stop answering until you start them again. Nothing is lost.', action: 'Pause all' })) return;
-  const all = await Promise.allSettled(list.map((s) => api(`/api/silicons/${enc(s.handle)}/action`, { method: 'POST', body: { action } }).then((v) => ctx.patch(v))));
-  const bad = all.find((r) => r.status === 'rejected');
-  if (bad) oops(bad.reason);
-  t.redraw();
-}
 function silicons(ctx, t) {
   const all = mine(ctx);
   const up = all.filter((s) => ready(s) && runs(s));
   const down = all.filter((s) => ready(s) && !runs(s));
   const shared = ctx.silicons.filter((s) => s.role === 'guest' && ready(s));
   const say = (s) => (!ready(s) ? 'Not finished. Press to go on.' : [STATE[s.status?.state] || 'Stopped', s.description].filter(Boolean).join(' · '));
-  const btn = (text, action, list) => (list.length > 1 ? h('button', { class: 'btn sm ghost', type: 'button', 'data-key': action, onclick: () => every(ctx, t, action, list) }, text) : null);
+  const btn = (text, action, list) => (list.length > 1 ? h('button', { class: 'btn sm ghost', type: 'button', 'data-key': action, onclick: () => every(ctx, action, list, t.redraw) }, text) : null);
   return [
     ['Yours', all.map((s) => ({ id: s.handle, lead: avatar(s), title: s.displayName, about: say(s), run: () => ctx.go(ready(s) ? `#/s/${s.handle}/settings` : `#/s/${s.handle}`) })),
       { end: h('span', { class: 'hub-acts' }, btn('Start all', 'resume', down), btn('Pause all', 'pause', up)), empty: note(ctx.me.member ? 'You have none yet.' : 'Making silicons here is for this Beetle’s members.') }],
@@ -186,7 +181,7 @@ function silicons(ctx, t) {
     shared.length ? ['Shared with you', shared.map((s) => ({ id: s.handle, lead: avatar(s), title: s.displayName, about: s.description || s.id, run: () => ctx.go(`#/s/${s.handle}`) }))] : null,
   ].filter(Boolean);
 }
-const partsOf = (ctx) => mine(ctx).filter(ready).flatMap((s) => PARTS.map(([id, name, words]) => ({ id: `${s.handle}-${id}`, title: `${s.displayName}: ${name}`, words: `${words} ${s.handle}`, where: 'Your silicons', go: `#/s/${s.handle}/settings/${id}` })));
+const partsOf = (ctx) => mine(ctx).filter(ready).flatMap((s) => PARTS.map(([id, name, words]) => ({ id: `${s.handle}-${id}`, title: `${s.displayName}: ${name}`, words: `${words} ${s.handle}`, where: ctx.me.org ? 'Silicons' : 'Your silicons', go: `#/s/${s.handle}/settings/${id}` })));
 
 // ---------- Widgets ----------
 
@@ -240,14 +235,15 @@ export const SECTIONS = [
   { id: 'notifications', group: '', label: 'Notifications', icon: 'bell', words: 'alerts sounds mute quiet', groups: notifications, open: (ctx, t) => { looksAt(ctx, t); here.systemState().then((s) => { system = s; if (s === 'ask') t.redraw(); }); } },
   { id: 'calls', group: '', label: 'Calls', icon: 'phone', words: 'ring video camera recording', groups: calls, open: (ctx, t) => lookForCameras(t) },
   { id: 'storage', group: '', label: 'Storage', icon: 'hard-drives', words: 'space files export save', groups: storage, open: (ctx, t) => measure(t) },
-  { id: 'home', group: 'silicons', label: 'Home', icon: 'house-simple', words: 'ai accounts usage limits claude chatgpt models', has: (ctx) => ctx.me.member, whole: true, page: (ctx, box) => homePage(ctx, box),
+  { id: 'home', group: 'silicons', label: 'Home', icon: 'house-simple', words: 'ai accounts usage limits claude chatgpt models', has: (ctx) => ctx.me.can?.home ?? ctx.me.member, under: (ctx) => (ctx.me.can?.settings ? 'org-home' : ''), whole: true, page: (ctx, box) => homePage(ctx, box),
     things: (ctx) => [
       { id: 'accounts', title: 'AI accounts', about: 'What your silicons think with, and what is left of each.', words: 'claude chatgpt openai anthropic connect sign in subscription api key', go: '#/settings/home' },
       { id: 'usage', title: 'Usage', about: 'What is left of each account, and the last 24 hours.', words: 'limits quota tokens requests left reset', go: '#/settings/home' },
       { id: 'models', title: 'Which model does what', about: 'For each kind of work, the models your Home tries, in order.', words: 'routing board advanced opus gpt lanes' },
       ...(ctx.home?.connected || []).map((a) => ({ id: a.id, title: a.name, about: a.plan || '', words: `${a.provider} account limits usage`, go: '#/settings/home' })),
     ] },
-  { id: 'silicons', group: 'silicons', label: 'Your silicons', icon: 'sparkle', words: 'agents ais', groups: silicons, things: partsOf,
+  ...ORG_SECTIONS.map((s) => (s.id === 'org-silicons' ? { ...s, things: partsOf } : s)),
+  { id: 'silicons', group: 'silicons', label: 'Your silicons', icon: 'sparkle', words: 'agents ais', has: (ctx) => !ctx.me.org, groups: silicons, things: partsOf,
     pages: { 'default-dna': { label: 'Default DNA', when: (ctx) => ctx.me.owner, page: defaultDnaPage } } },
   { id: 'widgets', group: 'silicons', label: 'Widgets', icon: 'squares-four', words: 'desktop home screen', groups: widgets, open: looksAt },
   { id: 'computer', group: 'device', label: 'Computer use', icon: 'laptop', words: 'permissions rules terminals commands screen files control mac pc', count: () => devices.waiting(), page: (ctx, box, t) => ctx.onLeave(devices.mount(box, { only: 'computers', at: t.at, titled: t.titled })),
@@ -266,6 +262,9 @@ export const SECTIONS = [
   { id: 'help', group: 'account', label: 'Help', icon: 'question', words: 'guide docs support', groups: help },
 ];
 export const sectionsFor = (ctx) => SECTIONS.filter((s) => s.has?.(ctx) ?? true);
+// Its address, and where the silicons stand that a silicon's own settings are a part of.
+export const addressOf = (s) => s.go || `#/settings/${s.id}`;
+export const siliconsAt = (ctx) => sectionsFor(ctx).find((s) => s.id === (ctx.me.org ? 'org-silicons' : 'silicons'));
 
 // The single settings of a section, as the search needs them: { id, title, about, words }.
 export function thingsOf(s, ctx) {
