@@ -72,8 +72,9 @@ actor MediaDisk {
         }
         let asked = round
         guard owner == SessionStore.shared.owner,
-              let (data, res) = try? await Api.shared.data(url), let http = res as? HTTPURLResponse,
-              (200..<300).contains(http.statusCode), !data.isEmpty, asked == round, owner == SessionStore.shared.owner else { return nil }
+              let (data, res) = try? await Api.shared.data(url), let http = res as? HTTPURLResponse else { return nil }
+        if http.statusCode >= 400, let why = FileRefusal(data, status: http.statusCode) { FileShut.heard(url, why) }
+        guard (200..<300).contains(http.statusCode), !data.isEmpty, asked == round, owner == SessionStore.shared.owner else { return nil }
         if let file {
             try? Self.folder(file.deletingLastPathComponent())
             try? data.write(to: file, options: Config.writing)

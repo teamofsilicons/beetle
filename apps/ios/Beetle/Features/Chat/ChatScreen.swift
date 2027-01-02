@@ -86,7 +86,7 @@ private struct ChatPage: View {
             case let s?: return s.prefix(1).uppercased() + s.dropFirst()
             }
         }
-        if m.group, let n = m.info?.members.filter({ !$0.pending && !$0.deleted }).count { return "\(n) people" }
+        if m.group, let info = m.info { return info.count.words }
         return nil
     }
 

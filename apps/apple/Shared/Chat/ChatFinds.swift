@@ -241,6 +241,8 @@ struct SharedThing: Identifiable, Hashable {
 /// What was sent in a chat, by month. `look` opens one of them (told everything that is listed), `save` keeps a file.
 struct SharedList: View {
     var m: ChatModel
+    /// What it opens at.
+    var from = SharedKind.all
     var look: (SharedThing, [Attachment]) -> Void
     var save: (Attachment) -> Void
     @State private var kind = SharedKind.all
@@ -288,6 +290,7 @@ struct SharedList: View {
             }
         }
         .background(Ui.background)
+        .onChange(of: from, initial: true) { kind = from }
         .task(id: kind) { if pages[kind] == nil { await load() } }
         .refreshable { await load() }
         .onDisappear { ChatPlayer.shared.stop() }

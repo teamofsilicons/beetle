@@ -14,11 +14,12 @@ struct ChatSearchScreen: View {
 
 struct ChatSharedScreen: View {
     var key: String
+    var from = SharedKind.all
     @State private var viewing: SharedThing?
     @State private var sharing: ChatShareItem?
 
     var body: some View {
-        SharedList(m: ChatModel.of(key)) { t, _ in
+        SharedList(m: ChatModel.of(key), from: from) { t, _ in
             if t.media { viewing = t } else if let a = t.a {
                 if let what = OpenWhat.media(a, base: Beetle.api.base) { OpenSheet.show(what) } else { pass(a) }
             }
