@@ -46,7 +46,7 @@ function took(got) {
   first = false;
   shell?.changed();
 }
-onSwitch(() => { turn += 1; now = { items: [], blocked: [] }; first = true; open = null; said.clear(); show(null); });
+onSwitch((was) => { for (const r of now.items) notify.clear(`wish:${r.id}`, was); turn += 1; now = { items: [], blocked: [] }; first = true; open = null; said.clear(); show(null); });
 
 // What they asked an organization for was answered by one of its owners or admins.
 function answered(r) {
