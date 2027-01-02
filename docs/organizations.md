@@ -533,7 +533,7 @@ Every request says which account it is for, in this order:
 
 1. the header `Beetle-Account: c:alex.acme`, which `api()` in `web/ui.js` always sends;
 2. `?as=c:alex.acme`, for addresses a header can't be given to: EventSource, downloads, and frames;
-3. for a GET alone, the page's own address in `Referer`, `/@alex.acme/…`: pictures and what frames load;
+3. for a GET alone, the page’s own address in `Referer`, `/@alex.acme/…`, or `/open/…?as=c:alex.acme` for a page that shows a file: pictures, videos, downloads and what frames load;
 4. none of these: `beetle_sid`.
 
 The server looks among the sign-ins in the two cookies. None for that account: 401 `account_not_here` with `details.account`. It never falls back to another one, so a message can't go out from the wrong account.

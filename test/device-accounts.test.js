@@ -26,6 +26,10 @@ test('a request is for the account it names, by header, address or page, and nev
   assert.equal(await id({ 'Beetle-Account': 'c:dev' }), 'c:dev');
   assert.equal(await id({}, '/api/me?as=c:dev.globex'), 'c:dev.globex');
   assert.equal(await id({ Referer: `${w.url}/@dev.globex/` }), 'c:dev.globex');
+  for (const page of ['/open/?as=c:dev.globex', '/open/suite/sheet.html?x=1&as=c%3Adev.globex']) assert.equal(await id({ Referer: w.url + page }), 'c:dev.globex', 'what a viewer’s page loads');
+  for (const page of ['/open/', '/files/?as=c:dev.globex', '/open/?as=']) assert.equal(await id({ Referer: w.url + page }), 'c:dev.acme');
+  const posted = await w.as(three, 'PUT', '/api/notify', { mute: null }, { Referer: `${w.url}/open/?as=c:ana.acme` });
+  assert.equal(posted.status, 200, 'what changes something says it in the header, never by its page');
   assert.equal(await id({ 'Beetle-Account': 'c:ana.acme' }), 'account_not_here');
   const r = await w.as(three, 'POST', '/api/contacts', { id: 'c:lee' }, { 'Beetle-Account': 'c:ana.acme' });
   assert.deepEqual([r.status, r.body.error.code, r.body.error.details.account], [401, 'account_not_here', 'c:ana.acme']);
@@ -71,9 +75,9 @@ test('an app’s web view goes over to the account the app is in, and holds no o
 // ---------- what open pages hear ----------
 
 // A page that is open: its events so far, and one to wait for.
-async function page(who, { old = false } = {}) {
+async function page(who, { old = false, beside = false, agent = 'BeetleMac/1.5.0 (macOS 26.2)', tab = `t${Math.random().toString(36).slice(2)}` } = {}) {
   const stop = new AbortController();
-  const r = await fetch(`${w.url}/api/feed?tab=t${Math.random().toString(36).slice(2)}&says=1`, { headers: { cookie: w.jar(who), ...(old ? {} : { 'Beetle-Knows': 'orgs' }) }, signal: stop.signal });
+  const r = await fetch(`${w.url}/api/feed?tab=${tab}&says=1${beside ? '&beside=1' : ''}`, { headers: { cookie: w.jar(who), 'User-Agent': agent, ...(old ? {} : { 'Beetle-Knows': 'orgs' }) }, signal: stop.signal });
   const events = [];
   const waiting = new Set();
   let over = false;
@@ -85,7 +89,7 @@ async function page(who, { old = false } = {}) {
   })();
   const until = (fn, ms = 4000) => new Promise((yes, no) => { const t = setTimeout(() => { waiting.delete(look); no(new Error(`not heard; heard: ${JSON.stringify(events).slice(0, 600)}`)); }, ms); const look = () => { const got = fn(events, over); if (got) { clearTimeout(t); waiting.delete(look); yes(got); } }; waiting.add(look); look(); });
   await until((e) => e.some((x) => x.type === 'hello'));
-  return { events, until, heard: (type, more = () => true) => until((e) => e.find((x) => x.type === type && more(x))), close: () => stop.abort() };
+  return { tab, events, until, over: () => over, heard: (type, more = () => true) => until((e) => e.find((x) => x.type === type && more(x))), close: () => stop.abort() };
 }
 test('open pages hear that something of the organization changed, and that they themselves are another', async () => {
   const [theo, ana, old, sam] = await Promise.all([page('c:theo.acme'), page('c:ana.acme'), page('c:theo.acme', { old: true }), page('c:sam')]);
@@ -114,6 +118,109 @@ test('what is sent from the stand-in for an app to try arrives', async () => {
   me.close();
 });
 
+// ---------- one stream for all of them ----------
+
+const at = (p, who, here = {}) => ok(who, 'POST', `/api/feed/${p.tab}/here`, { here: true, idle: 0, speaks: true, front: true, ...here });
+const from = (who) => (e) => e.for === who;
+const say = (account, text, by) => ok('c:dev.acme', 'POST', '/api/dev/orgs/event', { type: 'message', account, text, ...(by ? { from: by } : {}) });
+test('a page has one stream: all of the account in use, and what the others notify of', async () => {
+  const p = await page(['c:dev', 'c:dev.acme', 'c:dev.globex'], { beside: true });
+  const unread = await p.heard('rail.unread', from('c:dev.acme'));
+  const row = (await ok(three, 'GET', '/api/device/accounts')).accounts.find((a) => a.account.id === 'c:dev.acme');
+  assert.deepEqual([unread.chats, unread.calls], [row.unread.chats, row.unread.calls]);
+  assert.deepEqual((await p.heard('calls', from('c:dev.acme'))).ringing, []);
+  await p.heard('rail.unread', from('c:dev.globex'));
+  await say('c:dev.acme', 'For the work account');
+  const m = await p.heard('message', (e) => e.entry?.text === 'For the work account');
+  assert.deepEqual([m.for, m.chat.key, m.chat.kind, m.chat.muted, typeof m.chat.title], ['c:dev.acme', m.key, 'carbon', false, 'string']);
+  await p.heard('rail.unread', (e) => e.for === 'c:dev.acme' && e.chats === unread.chats + 1);
+  await say('c:dev', 'For the individual one', 'c:ana');
+  assert.ok(!('for' in await p.heard('message', (e) => e.entry?.text === 'For the individual one')));
+  await p.heard('rail');
+  const others = p.events.filter((e) => e.for).map((e) => e.type);
+  assert.ok(others.every((t) => ['calls', 'rail.unread', 'attention', 'message', 'receipt', 'invitations'].includes(t)), others.join(' '));
+  assert.equal(p.events.filter((e) => e.type === 'hello').length, 1);
+  assert.ok(!p.events.some((e) => !e.for && /For the work account/.test(JSON.stringify(e))), 'nothing of theirs without saying whose');
+  p.close();
+});
+test('without asking for the others a page hears of one account, as before', async () => {
+  const p = await page(['c:dev', 'c:dev.acme']);
+  await say('c:dev.acme', 'Nobody here listens');
+  await say('c:dev', 'This one is heard', 'c:ana');
+  await p.heard('message', (e) => e.entry?.text === 'This one is heard');
+  assert.ok(!p.events.some((e) => e.for || /Nobody here/.test(JSON.stringify(e))));
+  p.close();
+});
+test('somebody at a device is there for all its accounts, and each is as loud as it is set to', async () => {
+  const p = await page(['c:dev', 'c:dev.acme', 'c:dev.globex'], { beside: true, agent: 'BeetleiOS/1.0 (iOS 26.1; iPhone18,1)' });
+  const how = (who, want, rings) => p.until((l) => { const e = l.filter((x) => x.type === 'attention' && x.for === who).at(-1); return e?.how === want && e.rings === rings; });
+  const other = await page('c:dev.acme');
+  await at(other, 'c:dev.acme', { idle: 30 });
+  await how('c:dev.acme', 'quiet', true);
+  await at(p, 'c:dev');
+  await Promise.all([how(undefined, 'aloud', true), how('c:dev.acme', 'aloud', true), how('c:dev.globex', 'not', true)]);
+  await other.until((l) => l.filter((x) => x.type === 'attention').at(-1).how === 'quiet');
+  other.close();
+  // Muted from another device, calls too.
+  await ok('c:dev.acme', 'PUT', '/api/notify', { mute: { until: null, calls: false } });
+  assert.deepEqual((await p.heard('notify', from('c:dev.acme'))).mute, { until: null, calls: false });
+  await how('c:dev.acme', 'not', false);
+  // Quiet hours that hold now: shown, without a sound.
+  const clock = (ms) => new Date(Date.now() + ms).toISOString().slice(11, 16);
+  await ok('c:dev.acme', 'PUT', '/api/notify', { mute: null, quiet: { days: [1, 2, 3, 4, 5, 6, 7], from: clock(-3600000), to: clock(3600000), tz: 'UTC' } });
+  await how('c:dev.acme', 'quiet', false);
+  await ok('c:dev.acme', 'PUT', '/api/notify', { quiet: null });
+  await how('c:dev.acme', 'aloud', true);
+  assert.equal(p.events.filter((x) => x.type === 'attention' && !x.for).at(-1).how, 'aloud', 'the one in use is as it was');
+  p.close();
+});
+test('when the account in use changes, the same page opens its stream anew and the old one is over', async () => {
+  const p = await page(['c:dev', 'c:dev.acme'], { beside: true });
+  await p.heard('calls', from('c:dev.acme'));
+  const now = await page(['c:dev.acme', 'c:dev'], { beside: true, tab: p.tab });
+  await p.until((l, over) => over);
+  await now.heard('rail.unread', from('c:dev'));
+  await say('c:dev.acme', 'In use now');
+  assert.ok(!(await now.heard('message', (e) => e.entry?.text === 'In use now')).for);
+  await say('c:dev', 'Beside it now', 'c:ana');
+  assert.equal((await now.heard('message', (e) => e.entry?.text === 'Beside it now')).for, 'c:dev');
+  assert.equal(now.events.filter((e) => e.type === 'message' && e.entry.text === 'In use now').length, 1);
+  now.close();
+});
+test('the list of accounts is read again when one joins, or is something else now', async () => {
+  const first = await w.signIn('c:ines.acme');
+  const p = await page([/beetle_sid=(\w+)/.exec(first.cookie)[1]], { beside: true });
+  const both = await w.signIn('c:noor', { cookie: first.cookie, add: true, want: 'c:noor' });
+  await p.heard('accounts');
+  await p.heard('calls', from('c:noor'));
+  p.events.length = 0;
+  await ok('c:dev.acme', 'PATCH', `/api/org/members/${uuid('c:ines.acme')}`, { admin: true });
+  await p.heard('accounts');
+  p.events.length = 0;
+  await ok('c:ana.acme', 'POST', '/api/org/invites', { people: [{ to: 'c:noor', handle: 'noor' }] });
+  await p.heard('accounts');
+  const list = (await w.with(both.cookie, 'GET', '/api/device/accounts')).body;
+  assert.deepEqual([list.accounts.find((a) => a.account.id === 'c:ines.acme').role, list.invites.map((i) => i.org_id)], ['admin', ['acme']]);
+  p.close();
+});
+test('one that ends goes from the stream, which goes on; the one in use takes it along', async () => {
+  const jar = (await w.signIn('c:bochen.acme', { cookie: (await w.signIn('c:noor')).cookie, add: true })).cookie;
+  const sids = [/beetle_also=(\w+)/.exec(jar)[1], /beetle_sid=(\w+)/.exec(jar)[1]];
+  const p = await page(sids, { beside: true });
+  await p.heard('calls', from('c:bochen.acme'));
+  const admin = await ok('c:dev.acme', 'GET', `/api/org/sign-ins?person=${uuid('c:bochen.acme')}`);
+  for (const d of admin.people.find((x) => x.id === 'c:bochen.acme').items) assert.equal(d.here, false, 'open beside another account isn’t using it');
+  await ok('c:dev.acme', 'DELETE', `/api/org/members/${uuid('c:bochen.acme')}/sign-ins`);
+  const gone = await p.heard('account.gone');
+  assert.deepEqual([gone.for, gone.why, typeof gone.name], ['c:bochen.acme', 'by_admin', 'string']);
+  p.events.length = 0;
+  await say('c:noor', 'Still here', 'c:ana');
+  await p.heard('message', (e) => e.entry?.text === 'Still here');
+  assert.ok(!p.over());
+  await w.with(`beetle_sid=${sids[0]}`, 'POST', '/api/auth/logout', {});
+  assert.deepEqual([(await p.heard('account.gone')).for, await p.until((l, over) => over)], ['c:noor', true]);
+  w.holds('c:bochen.acme', /beetle_sid=(\w+)/.exec((await w.signIn('c:bochen.acme')).cookie)[1]);
+});
 // ---------- the stand-in's sign-ins ----------
 
 test('a browser is signed in with the accounts it asks for, and an app is given them', async () => {
@@ -184,5 +291,17 @@ test('who was removed at Organizations’ own site is out here as well, and is t
   const row = (await w.with(w.jar('c:mila.acme'), 'GET', '/api/device/accounts')).body.accounts[0];
   assert.deepEqual([row.state, row.why, row.account.id], ['ended', 'removed', 'c:mila.acme']);
   mila.close();
+});
+test('who gets another handle has it on all their open pages', async () => {
+  const jar = (await w.signIn('c:theo.acme', { cookie: (await w.signIn('c:noor')).cookie, add: true })).cookie;
+  const p = await page([/beetle_also=(\w+)/.exec(jar)[1], /beetle_sid=(\w+)/.exec(jar)[1]], { beside: true });
+  await p.heard('calls', from('c:theo.acme'));
+  const own = await page('c:theo.acme');
+  const u = uuid('c:theo.acme');
+  await ok('c:dev.acme', 'PATCH', `/api/org/members/${u}`, { handle: 'theodor' });
+  await p.heard('accounts');
+  await p.heard('calls', from('c:theodor.acme'));
+  await own.until((l, over) => over);
+  p.close();
 });
 test('the server wrote nothing it wouldn’t want read', () => assert.ok(!/TypeError|ReferenceError|Error:/.test(w.host.output), w.host.output.slice(-2000)));

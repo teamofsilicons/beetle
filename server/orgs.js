@@ -113,7 +113,8 @@ export async function mine(session, { now: again = false } = {}) {
   mineKept.set(session.account.uuid, { at: Date.now(), value });
   return value;
 }
-export const mineChanged = (uuid) => mineKept.delete(uuid);
+// It is in another one now, or was invited to one: asked anew, and its devices hear of it.
+export const mineChanged = (uuid) => { mineKept.delete(uuid); say({ change: 'mine', uuid }); };
 export const invite = async (session, which) => { const d = await ask(session, 'GET', `/invites/${encodeURIComponent(which)}`); return { ...asInvite(d), status: d.status, can_accept: d.can_accept }; };
 function looked(org) { return copies().looks[org] || null; }
 
