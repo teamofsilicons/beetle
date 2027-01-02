@@ -264,9 +264,12 @@ function selected(r, target) {
     events: r.events.filter((e) => e.source?.id === target), widgets: matching(r.widgets), lives: matching(r.lives) };
 }
 
+// An organization's silicon reaches the devices of people who may use it, and of nobody else.
+const isFor = (spec, carbon) => !rights.isOrg(spec.owner) || !!rights.why({ id: carbon }, spec);
 function eligible(r, spec) {
   if (!spec) return false;
   if (spec.owner === r.carbon) return true;
+  if (!isFor(spec, r.carbon)) return false;
   const contact = r.contacts?.[spec.handle];
   return !!contact && contact.uuid === spec.uuid && contact.owner === spec.owner;
 }
@@ -305,7 +308,7 @@ export function select(spec, carbon = spec.owner, target, listing = false, compu
       target = refOf(r, phones[0][0]);
     }
     if (!eligible(r, spec)) {
-      if (r.contacts?.[spec.handle]) throw denied();
+      if (r.contacts?.[spec.handle] || !isFor(spec, carbon)) throw denied();
       change(carbon, (rec) => {
         rec.contacts ||= {};
         rec.contacts[spec.handle] = { uuid: spec.uuid, owner: spec.owner };
@@ -906,6 +909,14 @@ export const onAccess = (fn) => { watchers.add(fn); };
 function accessChanged(carbon) {
   settlePermits(carbon);
   for (const fn of watchers) { try { fn(carbon); } catch (e) { console.error('[beetle] after a change of access:', e); } }
+}
+// A silicon may not reach their devices any more, as it isn't for them now (org-taken.js): what it has running there ends, what it waits
+// for is a no, and their phones read anew what they show. What they once allowed it holds again should they get it back.
+export function lost(carbon) {
+  if (!devicesOf(read(carbon)).length) return;
+  accessChanged(carbon);
+  settleLives(carbon);
+  nudge(carbon, false);
 }
 // Whether a computer's app is connected now, as computer.js knows it.
 let onlineNow = () => null;
