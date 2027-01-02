@@ -4,7 +4,7 @@
 import { changes, mayChange } from './change.js';
 import { ago, ask, badge, card, copier, dateOf, daysAgo, el, empty, face, facts, homeBadge, ic, live, many, meter, pairs, percent, size, span, until, when } from './ui.js';
 import { STATE } from './numbers.js';
-import { creature, finding, lastHere, linkTo, row, siliconBadge } from './rows.js';
+import { creature, finding, lastHere, linkTo, siliconBadge, siliconsOf } from './rows.js';
 import { item } from './log.js';
 
 const DEVICE = { Mac: 'laptop', iPhone: 'device-mobile', iPad: 'device-mobile', Windows: 'desktop', Android: 'device-mobile' };
@@ -56,7 +56,10 @@ function wrong(a, done) {
 const elsewhere = (a) => a.works && a.home.state === 'none';
 function works(a) {
   if (!a.works) return '';
-  return card('Their organization', { key: 'works' }, el('p', { class: 'dim pad' }, `The silicons they use, and the AI accounts those think with, are in ${a.works.name}’s Home.`), el('ul', { class: 'rows' }, row(a.works)));
+  const o = a.works;
+  return card('Their organization', { key: 'works' }, el('ul', { class: 'things' }, el('li', { class: 'thing' }, face(o), el('div', { class: 'thing-words' },
+    el('div', { class: 'thing-name' }, el('a', { href: linkTo(o.id) }, o.name), el('span', { class: 'mono' }, o.id), homeBadge(o.home)),
+    facts(siliconsOf(o), `${many(o.people, 'person', 'people')} signed in`), el('p', { class: 'dim' }, 'The silicons they use, and the AI accounts those think with, are in its Home.')))));
 }
 // Who of an organization is signed in to Beetle.
 const ROLE = { owner: 'Owner', admin: 'Admin' };

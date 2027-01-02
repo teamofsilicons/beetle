@@ -209,7 +209,7 @@ test('limits are read again, and one account checked', async () => {
 test('the machine, on one page', async () => {
   const m = (await ask('GET', 'machine')).body;
   assert.equal(m.counts.people, 12);
-  assert.equal(m.counts.silicons, 10);
+  assert.equal(m.counts.silicons, 11);
   assert.equal(m.disk.total > 0 && m.memory.total > 0, true);
   assert.deepEqual(m.services.map((s) => [s.name, s.ok]).filter(([, ok]) => !ok), []);
   assert.equal(m.errors.some((e) => e.kind === 'limit' && e.times > 0), true);
