@@ -29,7 +29,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
@@ -170,7 +169,7 @@ private fun StickerMaker(into: StickerPack?, onDone: (StickerPack) -> Unit, onDi
     LaunchedEffect(q) { found = if (q.isBlank()) USUAL else runCatching { Emojis.all().search(q, 24).map { it.emoji } }.getOrDefault(emptyList()) }
 
     Sheet(onDismiss, title = into?.let { "New sticker in ${it.name}" } ?: "New sticker") {
-        Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 if (now == null) Column(
                     Modifier.size(220.dp).clip(Shapes.container).border(1.dp, Ui.border, Shapes.container).clickable(role = Role.Button, onClick = choose),
@@ -271,7 +270,7 @@ private fun PackSheet(id: String, onMore: (StickerPack) -> Unit, onDismiss: () -
     Sheet(onDismiss, title = "Sticker pack") {
         val p = pack
         if (p == null) { Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { problem?.let { Text(it, style = Type.body) } ?: Dots() }; return@Sheet }
-        Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (p.mine) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Field(name, { name = it.take(64) }, "Name of the pack", Modifier.weight(1f))

@@ -43,6 +43,7 @@ import com.teamofsilicons.beetle.ask.Ask
 import com.teamofsilicons.beetle.ask.AskActivity
 import com.teamofsilicons.beetle.call.ringsWords
 import com.teamofsilicons.beetle.data.Who
+import com.teamofsilicons.beetle.data.asWho
 import com.teamofsilicons.beetle.feel.Feel
 import com.teamofsilicons.beetle.open.Apps
 import com.teamofsilicons.beetle.ui.AskSheet
@@ -60,12 +61,14 @@ import com.teamofsilicons.beetle.ui.Ph
 import com.teamofsilicons.beetle.ui.Screen
 import com.teamofsilicons.beetle.ui.SectionLabel
 import com.teamofsilicons.beetle.ui.SignInFlow
+import com.teamofsilicons.beetle.ui.SignOutSheet
 import com.teamofsilicons.beetle.ui.Toggle
 import com.teamofsilicons.beetle.ui.Told
 import com.teamofsilicons.beetle.ui.Type
 import com.teamofsilicons.beetle.ui.Ui
 import com.teamofsilicons.beetle.ui.UpdatesPart
 import com.teamofsilicons.beetle.ui.chat.Links
+import com.teamofsilicons.beetle.ui.rememberSigningOut
 import kotlinx.coroutines.launch
 
 // The sections of Settings that are lists of switches and ways on. The Home, the devices and what silicons may do on
@@ -279,11 +282,9 @@ private fun list(names: List<String>) = if (names.size < 2) names.joinToString()
 @Composable
 private fun AccountPart() {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val me by Beetle.repo.me.collectAsState()
     val apps by Apps.all.collectAsState()
-    var leaving by remember { mutableStateOf(false) }
-    var confirm by remember { mutableStateOf(false) }
+    val out = rememberSigningOut()
     LaunchedEffect(Unit) { Apps.read() }
     me?.account?.let { a ->
         Column(Modifier.fillMaxWidth().padding(top = 22.dp, bottom = 18.dp).semantics(mergeDescendants = true) {}, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -313,19 +314,8 @@ private fun AccountPart() {
         }
     }
     Spacer(Modifier.height(22.dp))
-    Card { ListRow(if (leaving) "Signing out…" else "Sign out", icon = Ph.SignOut, danger = true, divider = false) { if (!leaving) confirm = true } }
-    if (confirm) AskSheet(Ph.SignOut, "Sign out of Beetle?", "Signing out deletes unsynced drafts and unsent messages from this phone. Synced drafts stay in your account.", "Sign out", onYes = {
-        confirm = false
-        leaving = true
-        scope.launch {
-            // While the sign-in still counts, so the others hear it too.
-            if (Beetle.calls.busy) Beetle.calls.end()
-            Beetle.phone.forget()
-            Beetle.repo.signOut()
-            Beetle.notifier.clearAll()
-            leaving = false
-        }
-    }, onNo = { confirm = false })
+    Card { ListRow(if (out.leaving) "Signing out…" else "Sign out", icon = Ph.SignOut, danger = true, divider = false) { out.ask() } }
+    SignOutSheet(out)
 }
 
 // ---------- help ----------

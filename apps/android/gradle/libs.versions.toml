@@ -58,6 +58,9 @@ coil-network-okhttp = { module = "io.coil-kt.coil3:coil-network-okhttp", version
 coil-gif = { module = "io.coil-kt.coil3:coil-gif", version.ref = "coil" }
 coil-svg = { module = "io.coil-kt.coil3:coil-svg", version.ref = "coil" }
 junit = { module = "junit:junit", version = "4.13.2" }
+# Only for the tests: sheets and menus laid out and drawn on the JVM, in windows of any size.
+robolectric = { module = "org.robolectric:robolectric", version = "4.19" }
+compose-ui-test = { module = "androidx.compose.ui:ui-test-junit4" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

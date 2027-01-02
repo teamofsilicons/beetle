@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -224,7 +225,8 @@ private fun Bar(e: Entry, held: Held, reduced: Boolean, mine: Boolean, modifier:
             .clip(Shapes.avatar).background(Ui.background)
             // A tap between two emoji is not a tap outside.
             .pointerInput(Unit) { detectTapGestures { } }
-            .height(BarHeight).padding(horizontal = 6.dp),
+            // Narrower than all of them, they go past sideways.
+            .height(BarHeight).horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // The pop starts at the bubble's side. After the six, a plus: every other emoji.

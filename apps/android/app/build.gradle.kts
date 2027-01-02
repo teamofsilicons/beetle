@@ -124,6 +124,9 @@ android {
         resValues = true
     }
 
+    // What is laid out in a test has the app's own type and colours (FloatingWindowsTest).
+    testOptions { unitTests.isIncludeAndroidResources = true }
+
     packaging {
         resources.excludes += listOf("META-INF/*.version", "META-INF/LICENSE*", "META-INF/NOTICE*", "DebugProbesKt.bin")
     }
@@ -162,6 +165,9 @@ dependencies {
     implementation(libs.coil.gif)
     implementation(libs.coil.svg)
     testImplementation(libs.junit)
+    testImplementation(platform(libs.compose.bom))
+    testImplementation(libs.compose.ui.test)
+    testImplementation(libs.robolectric)
 }
 
 // Stage the signed APK first, then announce that exact build to existing installations.

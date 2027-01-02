@@ -37,6 +37,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -54,6 +56,7 @@ import androidx.compose.ui.unit.min
 import androidx.compose.ui.viewinterop.AndroidView
 import com.teamofsilicons.beetle.Beetle
 import com.teamofsilicons.beetle.ui.Avatar
+import com.teamofsilicons.beetle.ui.Floating
 import com.teamofsilicons.beetle.ui.Ph
 import com.teamofsilicons.beetle.ui.PhIcon
 import com.teamofsilicons.beetle.ui.Shapes
@@ -145,6 +148,16 @@ private fun Cover(ground: Color, face: @Composable () -> Unit) {
     Box(Modifier.fillMaxSize().background(ground), contentAlignment = Alignment.Center) { face() }
 }
 
+/** Where the corner of their own picture ([size]) may be: [edge] inside the [room], clear of what stands over ([top]) and under it ([bottom]) as long as there is room for that. */
+fun ownRoom(room: Size, size: Size, top: Float, bottom: Float, edge: Float): Rect {
+    val clear = room.height - top - bottom - edge * 2 >= size.height
+    val from = if (clear) top + edge else edge
+    val to = room.height - edge - if (clear) bottom else 0f
+    val x = Floating.inside(edge, size.width, 0f, room.width)
+    val y = Floating.inside(from, size.height, 0f, room.height)
+    return Rect(x, y, maxOf(x, room.width - edge - size.width), maxOf(y, to - size.height))
+}
+
 /** Their own camera, in a corner: dragged to another one. Mirrored when it looks at them, for them alone. */
 @Composable
 fun BoxWithConstraintsScope.OwnPicture(camera: OwnCamera, top: Dp, bottom: Dp, flips: Boolean) {
@@ -160,19 +173,16 @@ fun BoxWithConstraintsScope.OwnPicture(camera: OwnCamera, top: Dp, bottom: Dp, f
     val edge = 12.dp
     val height = min(min(maxHeight * 0.3f, 176.dp), min(maxWidth * 0.36f, 176.dp) / aspect)
     val width = height * aspect
-    val y0 = with(density) { (top + edge).toPx() }
-    val x0 = with(density) { edge.toPx() }
-    val reachX = with(density) { (maxWidth - width - edge * 2).toPx() }.coerceAtLeast(0f)
-    val reachY = with(density) { (maxHeight - height - edge * 2 - top - bottom).toPx() }.coerceAtLeast(0f)
+    val at = with(density) { ownRoom(Size(maxWidth.toPx(), maxHeight.toPx()), Size(width.toPx(), height.toPx()), top.toPx(), bottom.toPx(), edge.toPx()) }
     // The drag below outlives a change of the screen's size.
-    val reach by rememberUpdatedState(Offset(reachX, reachY))
+    val reach by rememberUpdatedState(Offset(at.width, at.height))
 
     Box(
         Modifier
             .offset {
                 IntOffset(
-                    (x0 + ((if (right) reach.x else 0f) + drag.x).coerceIn(0f, reach.x)).roundToInt(),
-                    (y0 + ((if (low) reach.y else 0f) + drag.y).coerceIn(0f, reach.y)).roundToInt(),
+                    (at.left + ((if (right) reach.x else 0f) + drag.x).coerceIn(0f, reach.x)).roundToInt(),
+                    (at.top + ((if (low) reach.y else 0f) + drag.y).coerceIn(0f, reach.y)).roundToInt(),
                 )
             }
             .size(width, height)

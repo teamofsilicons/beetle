@@ -3,9 +3,12 @@ package com.teamofsilicons.beetle.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import com.teamofsilicons.beetle.data.Accounts
 import com.teamofsilicons.beetle.feel.Feel
 import android.app.Activity
 import android.content.Context
@@ -90,7 +93,6 @@ import com.teamofsilicons.beetle.call.isHere
 import com.teamofsilicons.beetle.call.onCallWords
 import com.teamofsilicons.beetle.call.words
 import com.teamofsilicons.beetle.R
-import com.teamofsilicons.beetle.settings.SettingsFoot
 import com.teamofsilicons.beetle.settings.SettingsPart
 import com.teamofsilicons.beetle.RootModel
 import com.teamofsilicons.beetle.update.Updater
@@ -276,23 +278,24 @@ fun ChatsScreen(nav: Nav, beside: Boolean = false) {
     fun closeSearch() { filter = ""; searching = false }
     BackHandler(searching || reordering) { closeSearch(); reordering = false }
     fun move(key: String, target: String) { repo.pin(key, true, target) }
+    val foot = me?.member == true && !searching && !reordering
+    val out = rememberSigningOut()
 
     Column(Modifier.fillMaxSize().background(Ui.background)) {
-        Column(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).padding(start = 18.dp, end = 8.dp, top = 8.dp)) {
-            if (searching) Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).padding(top = 8.dp)) {
+            if (searching) Row(Modifier.padding(start = 18.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 val focus = remember { FocusRequester() }
                 Field(filter, { filter = it }, "Search chats", modifier = Modifier.weight(1f).focusRequester(focus), icon = Ph.MagnifyingGlass)
                 IconButton(Ph.X, ::closeSearch, label = "Close search")
                 LaunchedEffect(Unit) { focus.requestFocus() }
-            } else if (reordering) Row(verticalAlignment = Alignment.CenterVertically) {
+            } else if (reordering) Row(Modifier.padding(start = 18.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Reorder pins", style = Type.title, modifier = Modifier.weight(1f))
                 Button("Done", { reordering = false }, look = Look.Ghost)
-            } else Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Chats", style = Type.display, modifier = Modifier.weight(1f))
-                if (rail.hidden.isNotEmpty()) IconButton(Ph.EyeSlash, { hidden = true }, label = "Hidden chats")
-                IconButton(Ph.MagnifyingGlass, { searching = true }, label = "Search")
-                if (rail.dm || me?.member == true) IconButton(Ph.Plus, { creating = true }, label = "New")
-            }
+            } else ChatsTop(
+                Accounts.here(me), Accounts.now(me), hidden = { hidden = true }.takeIf { rail.hidden.isNotEmpty() }, search = { searching = true },
+                settings = { nav.go(Screen.Settings) }, new = { creating = true }.takeIf { rail.dm || me?.member == true },
+                choose = { Accounts.choose(it, me) }, signOut = out::ask,
+            )
         }
         Box(Modifier.padding(horizontal = 14.dp)) { UpdateBanner() }
         CallBar()
@@ -301,7 +304,7 @@ fun ChatsScreen(nav: Nav, beside: Boolean = false) {
             refreshing = true
             scope.launch { com.teamofsilicons.beetle.data.SiliconAsks.load(); repo.loadRail(); repo.loadHome(); refreshing = false }
         }, modifier = Modifier.weight(1f)) {
-            LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = 24.dp)) {
+            LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = if (foot) 24.dp else 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())) {
                 // Keep the top anchored when requests arrive above the first chat.
                 item("top") { Spacer(Modifier.height(4.dp)) }
                 if (needsHome && !reordering) item("home") {
@@ -375,10 +378,11 @@ fun ChatsScreen(nav: Nav, beside: Boolean = false) {
                 rail.error?.let { err -> item("err") { Text(err, style = Type.small.copy(color = Ui.warning), modifier = Modifier.padding(18.dp)) } }
             }
         }
-        // Who they are and what is left of their AI accounts; not over the keyboard.
-        if (!searching && !reordering) SettingsFoot(nav)
+        // What is left of their AI accounts; not over the keyboard. A guest has no Home here.
+        if (foot) UsageFoot(home) { Feel.tap(); nav.settings(SettingsPart.Home) }
     }
-    if (requests) Sheet({ requests = false }, title = "Requests") {
+    SignOutSheet(out)
+    if (requests) Sheet({ requests = false }, title = "Requests", own = true) {
         LazyColumn {
             items(asks.waiting, key = { it.id }) { a -> SiliconAskRow(a) { requests = false; nav.go(Screen.SiliconAsk(a.id)) } }
             items(invitations, key = { it.kind + it.id }) { inv ->
@@ -398,7 +402,7 @@ fun ChatsScreen(nav: Nav, beside: Boolean = false) {
             nav.go(Screen.NewSilicon(visit = System.nanoTime()))
         }
     }
-    if (hidden) Sheet({ hidden = false }, title = "Hidden chats") {
+    if (hidden) Sheet({ hidden = false }, title = "Hidden chats", own = true) {
         val pending by Beetle.drafts.pending.collectAsState()
         if (rail.hidden.isEmpty()) Text("No hidden chats", style = Type.small, modifier = Modifier.padding(20.dp))
         LazyColumn {

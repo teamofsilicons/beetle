@@ -30,7 +30,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -378,7 +377,7 @@ private fun More(label: String, choices: @Composable (close: () -> Unit) -> Unit
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton(Ph.DotsThree, { open = true }, tint = Ui.textMuted, label = label)
-        DropdownMenu(open, { open = false }, containerColor = Ui.background) { choices { open = false } }
+        Menu(open, { open = false }) { choices { open = false } }
     }
 }
 
@@ -396,7 +395,7 @@ private fun WhoMay(owners: Boolean, label: String, onPick: (Boolean) -> Unit) {
             Spacer(Modifier.width(4.dp))
             PhIcon(Ph.CaretDown, size = 12.dp, tint = Ui.textMuted)
         }
-        DropdownMenu(open, { open = false }, containerColor = Ui.background) {
+        Menu(open, { open = false }) {
             Choice("Everyone", on = !owners) { open = false; if (owners) onPick(false) }
             Choice("Owners", on = owners) { open = false; if (!owners) onPick(true) }
         }
@@ -538,10 +537,10 @@ private fun AddSheet(g: GroupModel, done: () -> Unit) {
     }
     val known = (g.info?.members.orEmpty().map { it.id } + g.info?.guests.orEmpty().map { it.id }).toSet()
     val list = found.orEmpty().filter { it.id !in known }
-    Sheet(done, title = "Add people") {
+    Sheet(done, title = "Add people", own = true) {
         Field(q, { q = it.take(80) }, "Name or id", Modifier.padding(horizontal = 20.dp), icon = Ph.MagnifyingGlass)
         said?.let { Text(it, style = Type.small.copy(color = Ui.green.ink), modifier = Modifier.padding(horizontal = 20.dp).padding(top = 10.dp).fillMaxWidth().clip(Shapes.control).background(Ui.green.tint).padding(horizontal = 12.dp, vertical = 9.dp)) }
-        LazyColumn(Modifier.fillMaxWidth().height(300.dp).padding(top = 6.dp)) {
+        LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false).height(300.dp).padding(top = 6.dp)) {
             items(list, key = { it.id }) { w ->
                 Row(Modifier.fillMaxWidth().clickable(enabled = g.busy == null, onClickLabel = "Add ${w.label}") { scope.launch { if (g.add(w)) said = "${w.label} is invited. They join when they accept." } }.padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Avatar(w, size = 40.dp)
@@ -591,9 +590,9 @@ private fun HeirSheet(g: GroupModel, done: () -> Unit) {
     val scope = rememberCoroutineScope()
     val others = g.info?.heirs.orEmpty()
     var next by remember { mutableStateOf(others.firstOrNull()?.id) }
-    Sheet(done, title = "Leave ${g.info?.title.orEmpty()}?") {
+    Sheet(done, title = "Leave ${g.info?.title.orEmpty()}?", own = true) {
         Text("You are its only owner. Choose who owns it next.", style = Type.body.copy(color = Ui.secondary), modifier = Modifier.padding(horizontal = 20.dp))
-        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 320.dp).padding(horizontal = 6.dp, vertical = 8.dp)) { items(others, key = { it.id }) { w -> PersonRow(w, w.id == next) { next = w.id } } }
+        LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 320.dp).padding(horizontal = 6.dp, vertical = 8.dp)) { items(others, key = { it.id }) { w -> PersonRow(w, w.id == next) { next = w.id } } }
         Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button("Cancel", done, Modifier.weight(1f), look = Look.Secondary)
             Button("Leave", { scope.launch { g.leave(next); done() } }, Modifier.weight(1f), look = Look.Danger, enabled = next != null, busy = g.busy == "leave")

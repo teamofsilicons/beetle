@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -44,8 +43,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.teamofsilicons.beetle.Beetle
 import com.teamofsilicons.beetle.BuildConfig
-import com.teamofsilicons.beetle.data.Account
-import com.teamofsilicons.beetle.data.Who
+import com.teamofsilicons.beetle.data.asWho
 import com.teamofsilicons.beetle.feel.Feel
 import com.teamofsilicons.beetle.home.HomeScreen
 import com.teamofsilicons.beetle.home.HomeWords
@@ -80,8 +78,6 @@ fun SettingsBar(title: String, nav: Nav, actions: @Composable RowScope.() -> Uni
     val beside = wide() && nav.stack.getOrNull(1) == Screen.Settings && nav.stack.size <= 3
     TopBar(title, onBack = if (beside) null else ({ nav.back() }), actions = actions)
 }
-
-fun Account.asWho() = Who(id = id, name = name, pfp = pfpUrl, uuid = uuid, kind = "carbon")
 
 /**
  * Settings: everything that can be set, section by section, with what is left of the AI accounts on top and a search
@@ -185,36 +181,6 @@ private fun WhatIsLeft(onOpen: () -> Unit) {
                     }
                 }
             }
-        }
-    }
-}
-
-/** Under the chats, where a thumb is: who the carbon is, and the rings of what is left. A press opens Settings. */
-@Composable
-fun SettingsFoot(nav: Nav) {
-    val me by Beetle.repo.me.collectAsState()
-    val home by Beetle.repo.home.collectAsState()
-    val a = me?.account ?: return
-    val on = home?.providers.orEmpty().flatMap { p -> p.accounts.filter { it.connected }.map { p to it } }
-    fun open() { Feel.tap(); nav.go(Screen.Settings) }
-    Column(Modifier.fillMaxWidth().background(Ui.background)) {
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Ui.borderSubtle))
-        Row(
-            Modifier.fillMaxWidth().clickable(onClick = ::open).navigationBarsPadding().padding(horizontal = 16.dp, vertical = 9.dp).clearAndSetSemantics {
-                contentDescription = "Settings, ${a.name}. " + on.joinToString(". ") { it.second.usageWords }
-                role = Role.Button
-                onClick { open(); true }
-            },
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Avatar(a.asWho(), size = 36.dp)
-            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                Text(a.name, style = Type.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text((if (me?.member == true) HomeWords.short(home) else null) ?: "Settings", style = Type.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { on.take(4).forEach { (p, x) -> UsageRings(x, p.id) } }
-            Spacer(Modifier.width(10.dp))
-            PhIcon(Ph.GearSix, size = 20.dp, tint = Ui.textMuted)
         }
     }
 }

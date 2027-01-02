@@ -10,12 +10,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -64,7 +61,7 @@ fun modelChoices(got: HomeModels, names: Map<String, String>, value: String?, ba
 @Composable
 fun PickSheet(title: String, choices: List<Choice>, value: String, onDismiss: () -> Unit, more: @Composable ColumnScope.() -> Unit = {}, onPick: (String) -> Unit) {
     Sheet(onDismiss, title = title) {
-        Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState())) {
+        Column {
             choices.forEachIndexed { i, c ->
                 if (c.group.isNotEmpty() && c.group != choices.getOrNull(i - 1)?.group) Text(c.group, style = Type.small.copy(color = Ui.textMuted), modifier = Modifier.padding(start = 20.dp, top = 12.dp, bottom = 4.dp))
                 val on = c.value == value
@@ -166,7 +163,7 @@ fun ScopeSheet(handle: String, name: String, deployed: Boolean, kind: String, mo
     }
 
     Sheet({ if (!busy) onDismiss() }, title = if (model != null) "Use ${model.title} for…" else "Change this for…") {
-        Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
+        Column(Modifier.padding(horizontal = 20.dp)) {
             Whom(!all, "Only $name", if (deployed) "The others stay as they are. It changes when it restarts." else "The others stay as they are.") { all = false }
             Whom(all, "Every silicon in your Home", null, enabled = list != null) { all = true }
             Column(Modifier.padding(start = 34.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
