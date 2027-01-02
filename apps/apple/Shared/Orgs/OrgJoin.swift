@@ -133,11 +133,19 @@ struct JoinPage: View {
                 switch state {
                 case "member": member(org)
                 case "asked": asked(org)
+                case "no": no(org)
                 default: form(org)
                 }
             }
         }
         .task(id: accounts.individual?.owner) { await load() }
+        .onChange(of: accounts.heard) { if state == "asked", other == nil { Task { await answered() } } }
+    }
+
+    /// Somebody may have said yes or no to what they asked. (It stays as it is when that can't be read now.)
+    private func answered() async {
+        guard let d = try? await api.get(url), state == "asked", !busy, let now = d["me"].so("state"), now != "asked" else { return }
+        state = now
     }
 
     private func load() async {
@@ -221,6 +229,14 @@ struct JoinPage: View {
                 }
             }
             Btn("OK", big: true) { begin.close() }.keyboardShortcut(.defaultAction)
+        }
+    }
+
+    /// They asked and weren't let in. Not who said it, nor why: Beetle doesn't know more than that either. OK closes it for good.
+    private func no(_ o: JoinOrg) -> some View {
+        BeginFrame("\(o.name) didn’t let you in", lead: Text("If you think that’s a mistake, talk to whoever sent you the link.")) { OrgMark(id: o.id, name: o.name, logo: o.logo, size: 64) } foot: {
+            Spacer(minLength: 0)
+            Btn("OK", big: true) { let api = api, url = url; begin.close(); Task { _ = try? await api.delete("\(url)/join") } }.keyboardShortcut(.defaultAction)
         }
     }
 }

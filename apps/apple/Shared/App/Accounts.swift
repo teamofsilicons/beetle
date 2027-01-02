@@ -122,6 +122,9 @@ final class Accounts {
         }
     }
 
+    /// How often Beetle said that something about their accounts is new: a page with a question of theirs that waits asks again then.
+    private(set) var heard = 0
+
     /// The same, for who waits for it.
     func looked() async { if looking { while looking { try? await Task.sleep(for: .milliseconds(60)) } } else { await read() } }
 
@@ -425,7 +428,7 @@ final class Accounts {
     /// An event about the accounts themselves, for the one in use.
     func own(_ ev: JSON, of who: Owner?) {
         switch ev.type {
-        case "accounts": look()
+        case "accounts": heard += 1; look()
         case "notify": if let who { Loudness.shared.heard(who, ev) }; look()
         case "account.gone": if let who { ended(who, why: ev.s("why"), name: ev.so("name")) }
         default: break
