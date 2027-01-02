@@ -18,7 +18,7 @@ public static class Pickers
         if (kinds.Count == 0 || JustShut(by)) return null;
         const double w = 352;
         var (tabs, body) = (Row(2), new Border());
-        var p = new Popup { PlacementTarget = by, Placement = PlacementMode.Top, StaysOpen = false, AllowsTransparency = true, VerticalOffset = -8, HorizontalOffset = right ? by.RenderSize.Width - w : 0 };
+        var p = new Popup { StaysOpen = false };
         void To(Kinds k)
         {
             if (kinds.Count > 1) _left = k.Id;
@@ -32,7 +32,7 @@ public static class Pickers
         p.Child = Round(Col(8, kinds.Count > 1 ? Round(tabs, Skin.Muted, 12, new(3)).Left() : null, body.Grow()), Skin.White, 16, new(10), Skin.Line).Wide(w).Tall(kinds.Count > 1 ? 420 : 380).Id("picker");
         p.PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) { p.IsOpen = false; e.Handled = true; } };
         p.ShutWith(Popup.IsOpenProperty, by);
-        p.IsOpen = true;
+        Float.Open(p, by, new(Placing.Side.Above, right ? Placing.Line.End : Placing.Line.Start, 8, Clear: true));
         return p;
     }
 

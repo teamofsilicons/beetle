@@ -165,7 +165,26 @@
 
   <Style TargetType="ToolTip">
     <Setter Property="FontFamily" Value="{x:Static ui:Skin.Font}" />
-    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ToolTip"><Border Background="{x:Static ui:Skin.Primary}" CornerRadius="7" Padding="8,4"><ContentPresenter TextElement.Foreground="White" TextElement.FontSize="12.5" /></Border></ControlTemplate></Setter.Value></Setter>
+    <!-- Where it goes, and how large it gets: Ui/Float.cs. -->
+    <Setter Property="ui:Float.Tip" Value="True" />
+    <Setter Property="MaxWidth" Value="380" />
+    <Setter Property="Background" Value="{x:Static ui:Skin.Primary}" />
+    <Setter Property="Foreground" Value="White" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Padding" Value="8,4" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ToolTip">
+          <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="7" Padding="{TemplateBinding Padding}">
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+              <ContentPresenter TextElement.Foreground="{TemplateBinding Foreground}" TextElement.FontSize="12.5">
+                <ContentPresenter.Resources><Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap" /></Style></ContentPresenter.Resources>
+              </ContentPresenter>
+            </ScrollViewer>
+          </Border>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
   </Style>
 
   <!-- A menu is there at once: it doesn't slide or fade in. -->
@@ -179,7 +198,7 @@
         <ControlTemplate TargetType="ContextMenu">
           <Border Background="White" BorderBrush="{x:Static ui:Skin.Line}" BorderThickness="1" CornerRadius="12" Padding="5" Margin="6">
             <Border.Effect><DropShadowEffect BlurRadius="14" ShadowDepth="3" Opacity="0.12" Direction="270" /></Border.Effect>
-            <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="520"><ui:MenuRows IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle" /></ScrollViewer>
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False" MaxHeight="520" MaxWidth="440"><ui:MenuRows IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle" /></ScrollViewer>
           </Border>
         </ControlTemplate>
       </Setter.Value>
@@ -194,19 +213,23 @@
             <Grid>
               <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
               <ContentPresenter ContentSource="Icon" Margin="0,0,9,0" VerticalAlignment="Center" />
-              <ContentPresenter Grid.Column="1" ContentSource="Header" VerticalAlignment="Center" />
+              <ContentPresenter Grid.Column="1" ContentSource="Header" VerticalAlignment="Center">
+                <ContentPresenter.Resources><Style TargetType="TextBlock"><Setter Property="TextTrimming" Value="CharacterEllipsis" /></Style></ContentPresenter.Resources>
+              </ContentPresenter>
               <TextBlock Grid.Column="2" Text="{TemplateBinding InputGestureText}" Foreground="{x:Static ui:Skin.Faint}" Margin="18,0,0,0" VerticalAlignment="Center" />
               <Path x:Name="More" Grid.Column="2" Data="M0,0 L4,4 L0,8" Stroke="{x:Static ui:Skin.Faint}" StrokeThickness="1.4" VerticalAlignment="Center" HorizontalAlignment="Right" Visibility="Collapsed" />
-              <Popup x:Name="PART_Popup" Placement="Right" HorizontalOffset="10" VerticalOffset="-12" AllowsTransparency="True" Focusable="False" IsOpen="{Binding IsSubmenuOpen, RelativeSource={RelativeSource TemplatedParent}}">
+              <Path x:Name="Chosen" Grid.Column="2" Data="M0,4.5 L3.8,8.2 L10.5,0.8" Stroke="{x:Static ui:Skin.Ink}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Margin="18,0,0,0" VerticalAlignment="Center" HorizontalAlignment="Right" Visibility="Collapsed" />
+              <Popup x:Name="PART_Popup" ui:Float.Submenu="True" PlacementTarget="{Binding RelativeSource={RelativeSource TemplatedParent}}" AllowsTransparency="True" Focusable="False" IsOpen="{Binding IsSubmenuOpen, RelativeSource={RelativeSource TemplatedParent}}">
                 <Border Background="{x:Static ui:Skin.White}" BorderBrush="{x:Static ui:Skin.Line}" BorderThickness="1" CornerRadius="13" Padding="5" Margin="6,6,14,16">
                   <Border.Effect><DropShadowEffect BlurRadius="18" ShadowDepth="4" Direction="270" Opacity="0.13" /></Border.Effect>
-                  <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle" />
+                  <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False" MaxHeight="520" MaxWidth="440"><ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle" /></ScrollViewer>
                 </Border>
               </Popup>
             </Grid>
           </Border>
           <ControlTemplate.Triggers>
             <Trigger Property="HasItems" Value="True"><Setter TargetName="More" Property="Visibility" Value="Visible" /></Trigger>
+            <Trigger Property="IsChecked" Value="True"><Setter TargetName="Chosen" Property="Visibility" Value="Visible" /></Trigger>
             <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Ground" Property="Background" Value="{x:Static ui:Skin.Muted}" /></Trigger>
             <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Ground" Property="Opacity" Value="0.45" /></Trigger>
           </ControlTemplate.Triggers>

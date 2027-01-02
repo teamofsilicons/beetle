@@ -86,14 +86,13 @@ button.hub-row:focus-visible, a.hub-row:focus-visible { outline-offset: -2px; }
 .hub-acts { display: flex; gap: 4px; }
 .hub .hub-kbd { height: 24px; color: var(--text-secondary); font-size: 12.5px; }
 
-/* ---------- the panel at the foot of the list ---------- */
-.foot-me { min-height: 48px; }
-.foot-me .grow { display: flex; flex-direction: column; gap: 1px; }
-.foot-me .grow b { overflow: hidden; font-weight: 500; text-overflow: ellipsis; }
-.foot-me .grow small { display: flex; align-items: center; gap: 4px; overflow: hidden; color: var(--warning); font-size: 12.5px; text-overflow: ellipsis; }
-.foot-me .grow small .ic { font-size: 14px; }
-.foot-me.warn { color: var(--foreground); }
-.foot-me > .tail { color: var(--text-muted); font-size: 18px; }
+/* ---------- the foot of the list: you, and your Home ---------- */
+.foot-two { display: flex; gap: 4px; }
+.foot-two .foot-row { width: auto; min-height: 48px; }
+.foot-two .foot-me { flex: 1 1 0; min-width: 0; }
+.foot-me b { font-weight: 500; }
+.foot-two .foot-home { flex: none; justify-content: center; gap: 7px; min-width: 48px; }
+.foot-bad { max-width: 84px; font-size: 12.5px; line-height: 1.25; text-wrap: balance; }
 
 /* ---------- narrow: the sections, then one of them ---------- */
 html.narrow .hub { padding: 0; }

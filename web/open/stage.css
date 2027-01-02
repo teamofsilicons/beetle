@@ -47,7 +47,7 @@ button { font: inherit; color: inherit; }
 .st-note.st-foot { padding: 12px 20px 72px; font-size: 13px; }
 
 /* The floating bar: zoom, pages, tabs. */
-.st-bar { position: fixed; left: 50%; bottom: calc(14px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 1000; display: flex; align-items: center; gap: 2px; max-width: calc(100% - 24px); padding: 4px; background: var(--st-bg); border: 1px solid var(--st-border); border-radius: 10px; corner-shape: squircle; box-shadow: var(--st-shadow); }
+.st-bar { position: fixed; z-index: 1000; display: flex; align-items: center; gap: 2px; width: max-content; padding: 4px; background: var(--st-bg); border: 1px solid var(--st-border); border-radius: 10px; corner-shape: squircle; box-shadow: var(--st-shadow); }
 .st-btn { width: 32px; height: 32px; flex: none; display: grid; place-items: center; border: 0; border-radius: var(--st-r); corner-shape: squircle; background: transparent; cursor: pointer; font-size: 17px; }
 .st-btn:hover { background: var(--st-muted); }
 .st-btn:active, .st-btn[aria-pressed="true"] { background: var(--st-pressed); }
@@ -99,7 +99,7 @@ button.st-pdf-fold { cursor: pointer; }
 .st-pdf-to { flex: 1; min-width: 0; padding: 5px 6px; border: 0; border-radius: var(--st-r); background: transparent; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
 .st-pdf-to:hover { background: var(--st-muted); }
 .st-pdf-to.strong { font-weight: 600; }
-.st-pdf-findbox { position: absolute; top: 10px; right: 14px; z-index: 5; display: flex; align-items: center; gap: 2px; max-width: calc(100% - 28px); padding: 4px; background: var(--st-bg); border: 1px solid var(--st-border); border-radius: 10px; corner-shape: squircle; box-shadow: var(--st-shadow); }
+.st-pdf-findbox { position: fixed; z-index: 5; display: flex; align-items: center; gap: 2px; padding: 4px; background: var(--st-bg); border: 1px solid var(--st-border); border-radius: 10px; corner-shape: squircle; box-shadow: var(--st-shadow); }
 .st-pdf-find { width: 200px; min-width: 80px; height: 32px; padding: 0 8px; border: 0; outline: none; background: transparent; color: var(--st-fg); font: 400 14px var(--st-ui); }
 .st-pdf-count { min-width: 62px; padding: 0 6px; text-align: right; font-size: 12.5px; color: var(--st-faint); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .st-pdf-findbox.none .st-pdf-count { color: var(--st-danger); }
@@ -107,7 +107,7 @@ button.st-pdf-fold { cursor: pointer; }
 .st-pdf-lock-icon { width: 52px; height: 52px; display: grid; place-items: center; border-radius: var(--st-r2); corner-shape: squircle; background: var(--st-muted); font-size: 24px; color: var(--st-soft); }
 .st-pdf-key { width: 220px; height: 36px; padding: 0 10px; border: 1px solid var(--st-border); border-radius: var(--st-r); background: var(--st-bg); color: var(--st-fg); font-size: 16px; outline: none; }
 .st-pdf-go { height: 34px; padding: 0 16px; border: 0; border-radius: var(--st-r); corner-shape: squircle; background: var(--st-fg); color: var(--st-bg); cursor: pointer; font-weight: 500; }
-.st-menu { position: fixed; left: 50%; bottom: calc(62px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 1001; min-width: 180px; padding: 4px; background: var(--st-bg); border: 1px solid var(--st-border); border-radius: 10px; corner-shape: squircle; box-shadow: var(--st-shadow); }
+.st-menu { position: fixed; z-index: 1001; min-width: 180px; padding: 4px; background: var(--st-bg); border: 1px solid var(--st-border); border-radius: 10px; corner-shape: squircle; box-shadow: var(--st-shadow); }
 .st-menu-item { display: flex; align-items: center; gap: 9px; width: 100%; height: 36px; padding: 0 10px; border: 0; border-radius: var(--st-r); background: transparent; cursor: pointer; font-size: 14px; text-align: left; }
 .st-menu-item > .ph { font-size: 17px; color: var(--st-soft); }
 .st-menu-item > .ph-check { margin-left: auto; }
@@ -117,7 +117,7 @@ button.st-pdf-fold { cursor: pointer; }
   .st-pdf-thumbs { flex-direction: row; flex-wrap: wrap; justify-content: center; align-content: flex-start; }
   .st-pdf-tree { font-size: 15px; }
   .st-pdf-pct { display: none; }
-  .st-pdf-findbox { left: 10px; right: 10px; }
+  .st-pdf-findbox { width: 100%; }
   .st-pdf:has(.st-pdf-findbox) .st-pdf-scroll { top: 58px; }                /* what was found is never under the box */
   .st-pdf-find { flex: 1; font-size: 16px; }
   .st-pdf-at { font-size: 16px; height: 28px; }
@@ -284,7 +284,7 @@ html[data-kind="model"] body, html[data-kind="geo"] body { background: var(--st-
 .st-model-canvas:active { cursor: grabbing; }
 .st-map, .st-map.leaflet-container { position: absolute; inset: 0; background-color: var(--st-canvas); background-image: linear-gradient(var(--st-border) 1px, transparent 1px), linear-gradient(90deg, var(--st-border) 1px, transparent 1px); background-size: 48px 48px; font-family: var(--st-ui); }
 .st-map .leaflet-control-zoom a { color: var(--st-fg); background: var(--st-bg); border-color: var(--st-border); }
-.st-map-side { position: absolute; top: 12px; right: 12px; z-index: 900; width: min(300px, calc(100% - 24px)); max-height: calc(100% - 90px); overflow: auto; padding: 12px 14px; background: var(--st-bg); border: 1px solid var(--st-border); border-radius: var(--st-r2); corner-shape: squircle; box-shadow: var(--st-shadow); font-size: 13.5px; }
+.st-map-side { position: fixed; z-index: 900; width: 300px; max-height: calc(100% - 90px); overflow: auto; padding: 12px 14px; background: var(--st-bg); border: 1px solid var(--st-border); border-radius: var(--st-r2); corner-shape: squircle; box-shadow: var(--st-shadow); font-size: 13.5px; }
 .st-map-side dl { margin: 0; }
 .st-map-side dt { color: var(--st-faint); font-size: 12px; margin-top: 8px; }
 .st-map-side dt:first-child { margin-top: 0; }

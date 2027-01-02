@@ -431,8 +431,10 @@
         const r = this.refs;
         say(r.title, this.attr('heading'));
         say(r.text, this.attr('text'));
-        if (this.hasAttribute('open')) { if (!r.box.open && this.isConnected) r.box.showModal(); } else if (r.box.open) r.box.close();
+        if (this.hasAttribute('open')) { if (!r.box.open && this.isConnected) { r.box.showModal(); this.hold(); } } else if (r.box.open) r.box.close();
       }
+      // In the middle, or a sheet at the foot of a narrow window; always whole in it (float.js).
+      hold() { this.held = globalThis.beetleFloat?.(this.refs.box, null, { get side() { return innerWidth <= 560 ? 'bottom' : 'center'; }, get edge() { return innerWidth <= 560 ? 0 : 10; } }); }
       show() { this.setAttribute('open', ''); }
       close() { this.refs.box?.close(); }
     },

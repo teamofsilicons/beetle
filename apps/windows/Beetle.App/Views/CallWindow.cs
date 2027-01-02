@@ -28,7 +28,8 @@ public sealed class CallWindow : Window
     {
         Title = "Call";
         Icon = Here.Shell?.Icon;
-        (Width, Height) = Card_;
+        var a = SystemParameters.WorkArea;
+        (Width, Height) = CardSize(a);
         ResizeMode = ResizeMode.CanMinimize;
         Background = Skin.White;
         FontFamily = Skin.Font;
@@ -38,8 +39,7 @@ public sealed class CallWindow : Window
         _adding.Show(false);
         foreach (var e in new UIElement[] { _stage, _card, _self, _head, _foot, _coming, _adding }) _root.Children.Add(e);
         SourceInitialized += (_, _) => Native.Frame(this, _as == As.Card ? 0xFFFFFF : 0x161616);
-        var a = SystemParameters.WorkArea;
-        (Left, Top) = (a.Right - Width - 24, a.Bottom - Height - 24);
+        (Left, Top) = (a.Right - Width - 24, Math.Max(a.Top, a.Bottom - Height - 24));
         Talk.Media.Every(TimeSpan.FromSeconds(1), _root, Time);
         _hush.Tick += (_, _) => Hush();
         StateChanged += (_, _) => _stage.Ask();
@@ -73,7 +73,7 @@ public sealed class CallWindow : Window
         MouseLeftButtonDown += (_, e) => { if (_as == As.Small) { _press = new(Left, Top); DragMove(); if (_press is { } p && Math.Abs(p.X - Left) + Math.Abs(p.Y - Top) < 4) Shrink(false); _press = null; } };
     }
 
-    private static readonly (double, double) Card_ = (360, 470);
+    private static (double, double) CardSize(Rect screen) => (360, Math.Min(470, screen.Height));
 
     /// <summary>Opens, changes and closes with what the calls say.</summary>
     public static void Follow()
@@ -105,7 +105,7 @@ public sealed class CallWindow : Window
         (MinWidth, MinHeight) = (0, 0);
         WindowStyle = now == As.Small ? WindowStyle.None : WindowStyle.SingleBorderWindow;
         ResizeMode = now switch { As.Card => ResizeMode.CanMinimize, As.Large => ResizeMode.CanResize, _ => ResizeMode.NoResize };
-        (Width, Height) = now switch { As.Card => Card_, As.Large => (Math.Min(_large.Width, a.Width - 20), Math.Min(_large.Height, a.Height - 20)), _ => (320, 180) };
+        (Width, Height) = now switch { As.Card => CardSize(a), As.Large => (Math.Min(_large.Width, a.Width - 20), Math.Min(_large.Height, a.Height - 20)), _ => (320, 180) };
         if (now == As.Large) (MinWidth, MinHeight) = (480, 340);
         // Its far corner stays where it was, as far as the screen goes.
         (Left, Top) = (Math.Clamp(right - Width, a.Left, Math.Max(a.Left, a.Right - Width)), Math.Clamp(bottom - Height, a.Top, Math.Max(a.Top, a.Bottom - Height)));
@@ -233,8 +233,8 @@ public sealed class CallWindow : Window
         var most = Small($"{Adding.Most} at once at the most.", Skin.Warn).Show(false);
         var go = Btn("Add", Kind.Accent, null, () => { NoAdding(); Here.Calls.Add([.. picked.Select(p => p.Who with { Id = p.Id })]); }).Id("call-add-them");
         go.IsEnabled = false;
-        _adding.Child = Round(Col(10, Row(8, Title("Add people").Grow(), IconBtn("x", "Close", NoAdding, 30).Id("call-add-close")),
-            Talk.Pickers.People(NewChat.Find, _there, p => { picked = [.. p]; most.Show(p.Count > Adding.Most); go.IsEnabled = p.Count is > 0 and <= Adding.Most; }, "Name, or an id like c:name", Math.Clamp(ActualHeight - 250, 90, 330)), most, go), Skin.White, 0, new(18, 14, 18, 16));
+        _adding.Child = Round(Scroll(Col(10, Row(8, Title("Add people").Grow(), IconBtn("x", "Close", NoAdding, 30).Id("call-add-close")),
+            Talk.Pickers.People(NewChat.Find, _there, p => { picked = [.. p]; most.Show(p.Count > Adding.Most); go.IsEnabled = p.Count is > 0 and <= Adding.Most; }, "Name, or an id like c:name", Math.Clamp(ActualHeight - 250, 90, 330)), most, go)), Skin.White, 0, new(18, 14, 18, 16));
         AddsAt();
         _adding.Show(true);
         Activate();
@@ -249,8 +249,8 @@ public sealed class CallWindow : Window
         var (large, b) = (_as == As.Large, (Border)_adding.Child);
         _adding.Background = large ? Skin.B(0x000000, 0.35) : Skin.White;
         b.CornerRadius = new(large ? 16 : 0);
-        b.Width = large ? Math.Min(400, Width - 40) : double.NaN;
-        b.At(large ? HorizontalAlignment.Center : HorizontalAlignment.Stretch, large ? VerticalAlignment.Center : VerticalAlignment.Stretch);
+        (b.MaxWidth, b.Margin) = (large ? 400 : double.PositiveInfinity, new(large ? 20 : 0));
+        b.VerticalAlignment = large ? VerticalAlignment.Center : VerticalAlignment.Stretch;
     }
 
     private void NoAdding() { _adding.Show(false); _adding.Child = null; Stir(); }
@@ -343,10 +343,10 @@ public sealed class CallWindow : Window
         if (r is null && o is null) return;
         if (_as == As.Small) { Shrink(false); return; }
         var who = r?.From ?? o!.With;
-        _coming.Child = Round(Row(12, new Avatar(who, 40), Col(1, Text(who.Label, 15, null, FontWeights.SemiBold, false), Small(r is null ? "Take your call here?" : Calls.WordsFor(r))).At(v: VerticalAlignment.Center), r is not null
+        _coming.Child = Round(Row(12, new Avatar(who, 40), Col(1, Text(who.Label, 15, null, FontWeights.SemiBold, false), Small(r is null ? "Take your call here?" : Calls.WordsFor(r))).At(v: VerticalAlignment.Center).Grow(), r is not null
             ? Row(8, Btn("Decline", Kind.Second, null, () => c.Decline(r.RingId)), Btn("End and answer", Kind.Primary, null, () => c.Answer(r.RingId)))
             : Row(8, Btn("Not here", Kind.Second, null, () => c.NotHere(o!.RingId)), Btn("End and take it", Kind.Primary, null, () => c.Take(o!.RingId)))), Skin.White, 14, new(12, 9, 9, 9));
-        _coming.At(HorizontalAlignment.Center, VerticalAlignment.Top).Pad(0, 12, 0, 0);
+        _coming.At(HorizontalAlignment.Center, VerticalAlignment.Top).Pad(12, 12, 12, 0);
     }
 
     private void Card()

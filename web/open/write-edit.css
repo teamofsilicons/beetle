@@ -103,7 +103,7 @@
 .we-swatches { display: grid; grid-template-columns: repeat(4, 28px); gap: 6px; padding: 2px; }
 .we-swatch { width: 28px; height: 28px; padding: 0; border: 1px solid #0000001f; border-radius: 50%; cursor: pointer; }
 .we-swatch[aria-pressed="true"] { outline: 2px solid var(--accent); outline-offset: 2px; }
-.we-slash { max-height: min(320px, 50vh); overflow-y: auto; }
+.we-slash { max-height: 320px; overflow-y: auto; }
 .we-slash .op-menu-item[aria-selected="true"] { background: var(--muted); }
 .we-ask-box { display: grid; gap: 12px; padding: 14px 16px 16px; }
 .we-ask-box p { margin: 0; }

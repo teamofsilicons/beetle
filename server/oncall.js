@@ -1,4 +1,4 @@
-// A call the carbon is on, moved from one of their devices to another, and who rings for a call coming in.
+// A call the carbon is on, moved from one of their devices to another.
 //
 // Ring moves a call between its devices, and each Beetle is one (ring.js): whoever asks for the call's audio
 // (POST /v1/calls/{ringid}/media) has it from then on, and the device that had it hears `call.handoff`. One device
@@ -29,9 +29,9 @@
 //   feed: call.offer { offer, here }          `here`: this device is asked
 //         call.offer.gone { ringid, reason, here }   reason: taken, declined, withdrawn, expired, ended, replaced
 //
-//   GET  /api/calls/rings?platform=ios&ring_app=true   -> { by: 'ring' | 'beetle', ring: { signed_in, devices } }
-//        who should ring on a device that has Ring's app, or not: Ring's own app if it is there, signed in as them
-//        and not silenced; else Beetle
+//   GET  /api/calls/rings   -> { by: 'beetle', ring: null }
+//        who rings for a call coming in: Beetle, on every device, also where Silicon Ring's own app is installed. Until
+//        January 2027 it could say 'ring', and the apps from before then still ask and stay quiet when it does
 import * as auth from './auth.js';
 import * as ring from './ring.js';
 import * as ringing from './ringing.js';
@@ -103,21 +103,6 @@ export async function send(session, ringid, body) {
   return { offer: ringing.offerOf(session.account.id, got.call, got.offer) };
 }
 
-const PLATFORM = { ios: ['ios', 'ipados'], android: ['android'], macos: ['macos'], windows: ['windows'] };
-// Ring rings an app that is closed only through a push, and an open one through its socket.
-const canRing = (d) => d.ring_enabled !== false && (d.online === true || !!d.push?.length);
-export async function rings(session, query) {
-  const app = query.ring_app === '1' || query.ring_app === 'true';
-  if (!app) return { by: 'beetle', ring: null };
-  let list;
-  // Ring can't be asked now: its app is there, so it is left to ring, and nobody hears two.
-  try { list = (await ring.devices(session))?.items || []; } catch { return { by: 'ring', ring: null }; }
-  // Ring's own app alone: Beetle on that phone is in the list too. (An older Ring says no `app`.)
-  const mine = list.filter((d) => (d.app === undefined || d.app === 'Ring') && PLATFORM[query.platform]?.includes(String(d.platform || '').toLowerCase()));
-  const devices = mine.map((d) => ({ name: d.name || null, rings: canRing(d), seen_at: d.last_seen_at || null }));
-  return { by: devices.some((d) => d.rings) ? 'ring' : 'beetle', ring: { signed_in: devices.length > 0, devices } };
-}
-
 // The calls they are on, as one of their Beetles is told of them: whether it is the device they are on.
 export function here(carbon, install, on) {
   const mine = ringing.deviceOf(carbon, install);
@@ -129,5 +114,5 @@ export function routes(on) {
   on('GET', '/api/calls/devices', ({ session }) => devices(session));
   on('POST', '/api/calls/:ringid/send', ({ session, params, body }) => send(session, params.ringid, body));
   on('DELETE', '/api/calls/:ringid/send', ({ session, params }) => ring.withdraw(session, params.ringid).then(() => ({ ok: true })));
-  on('GET', '/api/calls/rings', ({ session, query }) => rings(session, query));
+  on('GET', '/api/calls/rings', () => ({ by: 'beetle', ring: null }));
 }

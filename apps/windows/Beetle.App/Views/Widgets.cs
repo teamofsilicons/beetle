@@ -63,8 +63,7 @@ public sealed class WidgetWindow : Window
         _in.Tag = size;
         SourceInitialized += (_, _) => { Native.Quiet(this); Native.Behind(this); };
         MouseLeftButtonDown += (_, e) => { if (e.ButtonState != MouseButtonState.Pressed) return; DragMove(); Native.Behind(this); Places = Places.With(key, Places[key].With("x", Left).With("y", Top)); };
-        ContextMenuOpening += (_, _) => ContextMenu = Menu(Item("Small", null, () => Resize("small"), on: size == "small"), Item("Medium", null, () => Resize("medium"), on: size == "medium"), Item("Large", null, () => Resize("large"), on: size == "large"), new Separator(), Item("Take off the desktop", "x", () => PutAway(key)));
-        ContextMenu = new ContextMenu();
+        this.WithMenu(() => Menu(Item("Small", null, () => Resize("small"), on: size == "small"), Item("Medium", null, () => Resize("medium"), on: size == "medium"), Item("Large", null, () => Resize("large"), on: size == "large"), new Separator(), Item("Take off the desktop", "x", () => PutAway(key))));
     }
 
     private void Resize(string size) { Places = Places.With(_key, Places[_key].With("size", size)); All.Remove(_key); Close(); Follow(); }

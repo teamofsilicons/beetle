@@ -39,7 +39,7 @@
 .side-scroll.glide .chat-row[data-glide-lit]:not([aria-current="true"], :active) .pic-dot { border-color: var(--canvas-hover); transition-duration: 0s; }
 .side-scroll[data-glide-active] .chat-row[aria-current="true"]:not(:active) { background: none; }
 /* Menus: the highlight follows the pointer and the arrow keys, red under a row that removes something. */
-.menu.glide > button[role="menuitem"]:hover, .menu.glide > button[role="menuitem"]:focus-visible { background: none; }
+.menu.glide > button[role^="menuitem"]:hover, .menu.glide > button[role^="menuitem"]:focus-visible { background: none; }
 /* A silicon's settings: the open section's box is the stronger one, as in Silicon Accounts. */
 .settings-nav.glide .nav-item:hover { background: none; }
 .settings-nav[data-glide-active] .nav-item[aria-current="page"] { background: none; }
@@ -73,7 +73,7 @@ body.home-bare .page-head h1 { font-size: 26px; }
 .chat-row[aria-current="true"] .chat-muted { color: color-mix(in oklab, var(--accent-foreground) 70%, transparent); }
 .chat-row { -webkit-touch-callout: none; }
 /* The row a menu was opened for, and a menu's row whose dialog is open. */
-.menu [role="menuitem"].on { background: var(--surface-muted); }
+.menu [role^="menuitem"].on { background: var(--surface-muted); }
 .chat-row.menu-for:not([aria-current="true"]), .side-scroll.glide .chat-row.menu-for:not([aria-current="true"]):hover:not(:active) { background: var(--canvas-hover); }
 /* A menu whose row opened a dialog stays under the dialog's shade until the dialog closes (ui.js menu()). */
 .menu.under { z-index: 70; }
