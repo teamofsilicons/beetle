@@ -26,7 +26,7 @@ struct HomePage: View {
                 Empty(Ph.houseSimple, "No Home here", "You are a guest on this Beetle, so its AI accounts aren’t yours to change.")
             } else if let view = repo.home {
                 notes(view)
-                if !view.accounts.isEmpty || part == .models { Segments([(.accounts, "Accounts"), (.models, "Models")], $part).padding(.bottom, 18).padding(.top, 4) }
+                if !view.accounts.isEmpty || part == .models { Segments([(.accounts, "Accounts"), (.models, "Models")], Binding { part } set: { SettingsPlace.shared.swap(SettingsSpot(.home, $0 == .models ? .models : nil)) }).padding(.bottom, 18).padding(.top, 4) }
                 if part == .accounts { accounts(view) } else { HomeBoardView(); Activity(view: view).padding(.top, 26) }
             } else if let problem {
                 Empty(Ph.wifiSlash, "Can’t reach your Home", problem) { Btn("Try again", look: .secondary) { Task { await load() } } }
@@ -34,6 +34,7 @@ struct HomePage: View {
                 Dots().frame(maxWidth: .infinity).padding(80)
             }
         }
+        .onChange(of: SettingsPlace.shared.spot, initial: true) { _, at in if at.section == .home { part = at.inside == .models ? .models : .accounts } }
         .task {
             await load()
             // Limits move while silicons work: read again each minute the page is open.

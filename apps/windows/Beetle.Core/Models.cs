@@ -386,9 +386,9 @@ public sealed record Features(bool Dm, bool Gifs, bool Transcripts, bool People,
 
 // ---------- the Home ----------
 
-public sealed record Meter(string? Label, double? Used, string? ResetAt)
+public sealed record Meter(string? Label, double? Used, string? ResetAt, double? Window = null)
 {
-    public Meter(J j) : this(j.So("label"), j.D("used"), j.So("resetAt")) { }
+    public Meter(J j) : this(j.So("label"), j.D("used"), j.So("resetAt"), j.D("windowSecs")) { }
     public int? LeftPercent => Used is { } u ? (int)Math.Round((1 - u) * 100) : null;
 }
 
@@ -425,9 +425,9 @@ public sealed record Provider(string Id, string? Plugin, string Name, bool Ready
     public IReadOnlyList<ConnectWay> Choices => Known || Ways is not { Count: > 1 } all ? [] : all.Where(w => w.Method != "oauth" || !all.Any(x => x.Slot == w.Slot && x.Method == "device_code")).ToList();
 }
 
-public sealed record HomeView(bool Ready, bool StandIn, List<Provider> Providers)
+public sealed record HomeView(bool Ready, bool StandIn, List<Provider> Providers, bool Live = true)
 {
-    public HomeView(J j) : this(j.B("ready"), j.B("standIn"), j.List("providers", x => new Provider(x))) { }
+    public HomeView(J j) : this(j.B("ready"), j.B("standIn"), j.List("providers", x => new Provider(x)), j["live"].Flag ?? true) { }
 }
 
 // ---------- calls ----------

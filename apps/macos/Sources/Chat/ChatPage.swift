@@ -20,6 +20,8 @@ final class ChatPage {
     }
 
     static func isHeld(_ p: ChatPage) -> Bool { held.contains { $0 === p } }
+    /// Made anew when they are next wanted (`ChatDeck.again`).
+    static func letGo() { held = [] }
 
     /// Makes one ready that is likely to be opened next (the pointer is on it in the list).
     static func ready(_ key: String) -> ChatPage? {
@@ -320,6 +322,16 @@ struct ChatDeck: NSViewRepresentable {
             pages.removeAll { !ChatPage.isHeld($0.page) && $0.page !== page }
         }
 
+        /// The words have another size: every chat is made anew, the one in the window now.
+        func again() {
+            let now = front?.model.key
+            show(nil, room)
+            pages.forEach { $0.host.removeFromSuperview() }
+            pages = []
+            ChatPage.letGo()
+            if let now { show(ChatPage.of(now), room) }
+        }
+
         override func setFrameSize(_ s: NSSize) {
             super.setFrameSize(s)
             for p in pages where p.page === front && p.host.frame != bounds { p.host.frame = bounds }
@@ -338,6 +350,8 @@ struct ChatDeck: NSViewRepresentable {
         next = w
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.07, execute: w)
     }
+
+    static func again() { deck?.again() }
 
     func makeNSView(context: Context) -> Deck { let d = Deck(frame: .zero); Self.deck = d; return d }
     func updateNSView(_ d: Deck, context: Context) { withTransaction(context.transaction) { d.show(key.map(ChatPage.of), room) } }

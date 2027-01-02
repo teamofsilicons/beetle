@@ -691,7 +691,7 @@ final class ThisMac {
 
     /// A program asks for a password: only the person types it, here.
     private func secret(_ row: Row) {
-        guard !Beetle.foreground || Beetle.nav.page != .terminals else { return }
+        guard !Beetle.foreground || !SettingsPlace.shared.shows(SettingsSpot(.computer, .terminals)) else { return }
         Beetle.notifier.say("secret:\(row.id)", "“\(row.name)” asks for a password", "Only you can type it. \(row.asker?.name ?? "") waits.", who: row.asker.map(Self.who), kind: Notifier.Kind.job + ".look", info: ["terminal": row.id])
     }
 

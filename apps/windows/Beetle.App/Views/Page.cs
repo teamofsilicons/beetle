@@ -18,6 +18,15 @@ public abstract class Page_ : Grid, IDisposable
         Children.Add(Scroll(Col(0, Head, Body).AtMost(wide).Pad(28, 0, 28, 44)));
     }
 
+    /// <summary>In Settings its name and the way back stand above it already.</summary>
+    public Page_ InSettings()
+    {
+        foreach (var b in Head.Children.OfType<Press>().Where(b => b.ToolTip as string == "Back")) b.Show(false);
+        if (Head.Children.OfType<Press>().All(b => b.Visibility != Visibility.Visible)) Head.Show(false);
+        else { _title.Visibility = Visibility.Hidden; Head.Margin = new(0, 0, 0, 2); }
+        return this;
+    }
+
     protected string Named { set => _title.Text = value; }
     /// <summary>Listens while the page is open.</summary>
     protected void While(Action begin, Action end) { begin(); _after.Add(end); }

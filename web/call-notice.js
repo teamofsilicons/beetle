@@ -30,6 +30,8 @@ export function callNotice(storage = () => globalThis.localStorage) {
     // They agreed to an older notice, so what is new is said first.
     before: () => !!read(OLD) || (!!account && Number(read(keyOf(account))) > 0 && !agreed()),
     agree() { if (account) keep(keyOf(account), TODAY); },
+    // Asked once more before the next call (Settings → Calls). Until then no silicon may see them.
+    again() { if (account) try { storage().removeItem(keyOf(account)); } catch { /* storage is off: it was never kept */ } },
     word: () => (agreed() ? { silicon_video: true } : {}),
   };
 }

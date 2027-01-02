@@ -54,7 +54,7 @@ enum MenuBar {
             MenuAction(title: "About Beetle") { NSApp.orderFrontStandardAboutPanel(options: [.applicationName: "Beetle", .credits: NSAttributedString(string: "")]) },
             MenuAction(title: "Check for Updates…") { Beetle.updates.check(told: true) },
             line,
-            MenuAction(title: "Settings…", key: ",") { Windows.settings() },
+            MenuAction(title: "Settings…", key: ",", on: { signedIn }) { Windows.settings() },
             line, s, line,
             theirs("Hide Beetle", "hide:", "h"), theirs("Hide Others", "hideOtherApplications:", "h", [.command, .option]), theirs("Show All", "unhideAllApplications:"),
             line, theirs("Quit Beetle", "terminate:", "q"),
@@ -100,8 +100,8 @@ enum MenuBar {
             MenuAction(title: "Pinned Messages", key: "p", with: [.command, .option], on: { page != nil && repo.features.pins }) { beside(.pins) },
             MenuAction(title: "Files and Links", key: "l", with: [.command, .option], on: { page != nil && repo.features.shared }) { beside(.files) },
             line,
-            MenuAction(title: "Back", key: "[", on: { !nav.before.isEmpty }) { nav.back() },
-            MenuAction(title: "Forward", key: "]", on: { !nav.after.isEmpty }) { nav.forward() },
+            MenuAction(title: "Back", key: "[", on: { SettingsPlace.shared.open || !nav.before.isEmpty }) { if SettingsPlace.shared.open { SettingsPlace.shared.back() } else { nav.back() } },
+            MenuAction(title: "Forward", key: "]", on: { !SettingsPlace.shared.open && !nav.after.isEmpty }) { nav.forward() },
             line,
             sub(menu("Appearance", [look("As This Mac", "system"), look("Light", "light"), look("Dark", "dark")])),
             // Full screen: the system adds it.
@@ -138,7 +138,7 @@ enum MenuBar {
             ]
             if Beetle.mac.available {
                 out += [line,
-                        MenuAction(title: "Computer Access", on: { signedIn }, run: inWindow { nav.go(.computer) }),
+                        MenuAction(title: "Computer Use", on: { signedIn }, run: inWindow { nav.go(.computer) }),
                         MenuAction(title: "Terminals", key: "t", with: [.command, .control], on: { signedIn }, run: inWindow { nav.go(.terminals) }),
                         MenuAction(title: "Stop Everything", key: ".", with: [.command, .option], on: { Beetle.mac.runningCount > 0 }) { Beetle.mac.stopEverything() }]
             }
@@ -165,7 +165,7 @@ enum MenuBar {
     }
 
     private static func help() -> NSMenu {
-        let m = menu("Help", [MenuAction(title: "Beetle Help") { if let u = URL(string: "\(Config.baseURL)/docs/") { NSWorkspace.shared.open(u) } }])
+        let m = menu("Help", [MenuAction(title: "Help and Shortcuts", on: { signedIn }) { Windows.settings(SettingsSpot(.help)) }, MenuAction(title: "Beetle Help") { if let u = URL(string: "\(Config.baseURL)/docs/") { NSWorkspace.shared.open(u) } }])
         NSApp.helpMenu = m
         return m
     }

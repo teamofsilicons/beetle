@@ -122,6 +122,8 @@ struct Shell: View {
             }
         }
         .clipped()
+        // Settings lie over all of it but the strip: what silicons run here, and what waits for a yes, stays in sight.
+        .overlay { SettingsLayer() }
         .safeAreaInset(edge: .bottom, spacing: 0) { RunningStrip() }
         .overlay { CallHost() }
         .sheet(item: $nav.over) { over in
@@ -184,11 +186,7 @@ struct Page: View {
         switch screen {
         case .chat: EmptyView()       // (`ChatDeck` has those.)
         case .newSilicon(let resume): NewSiliconPage(resume: resume)
-        case .silicon(let handle, let part): SiliconPage(handle: handle, part: part)
-        case .home: HomePage()
-        case .usage: UsagePage()
-        case .computer: ComputerPage()
-        case .terminals: TerminalsPage()
+        case .silicon, .home, .usage, .computer, .terminals: EmptyView()       // (Settings have those: `SettingsHub`.)
         }
     }
 }

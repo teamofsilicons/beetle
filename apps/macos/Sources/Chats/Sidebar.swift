@@ -52,7 +52,6 @@ struct Sidebar: View {
             .padding(.horizontal, 12).padding(.bottom, 6)
             ScrollView {
                 LazyVStack(spacing: 1) {
-                    UpdateBanner().padding(.bottom, 6)
                     if repo.needsHome { homeBanner }
                     waiting
                     rows(shown.filter { $0.pin != nil })
@@ -221,39 +220,11 @@ struct Sidebar: View {
     // ---------- the foot ----------
 
     private var foot: some View {
-        HStack(spacing: 2) {
-            if let a = repo.me?.account {
-                Menu {
-                    Text(a.who.id)
-                    Divider()
-                    if repo.me?.member == true { Button("Usage") { nav.go(.usage) } }
-                    if Beetle.mac.available { Button("Computer Access") { nav.go(.computer) } }
-                    Button("Settings…") { Windows.settings() }
-                    Divider()
-                    Button("Sign Out") { SignOut.ask() }
-                } label: {
-                    HStack(spacing: 8) {
-                        Avatar(a.who, size: 26)
-                        Text(a.who.label).type(Txt.label).lineLimit(1)
-                    }
-                    .padding(.leading, 5).padding(.trailing, 9).padding(.vertical, 4)
-                }
-                .menuStyle(.button).buttonStyle(RowPress(radius: 10)).menuIndicator(.hidden)
-                .accessibilityLabel("You: \(a.who.label)")
-            }
-            Spacer(minLength: 0)
-            if repo.me?.member == true { place(Ph.houseSimple, "Home", .home) }
-            // Not on the first screen: here once a silicon was let in, or a terminal is open.
-            if Beetle.mac.hasTerminals || !Beetle.mac.grants.silicons.isEmpty { place(Ph.terminalWindow, "Terminals and computer access", Beetle.mac.hasTerminals ? .terminals : .computer) }
-            IconBtn(Ph.gearSix, "Settings", tint: Ui.secondary) { Windows.settings() }
+        VStack(spacing: 0) {
+            UpdateBanner().padding(.horizontal, 8).padding(.top, 8)
+            FootPanel()
         }
-        .padding(.horizontal, 8).padding(.vertical, 7)
         .overlay(alignment: .top) { Ui.border.frame(height: 1) }
-    }
-
-    private func place(_ icon: String, _ label: String, _ to: Screen) -> some View {
-        let on = nav.page?.identity == to.identity
-        return IconBtn(icon, label, tint: on ? Ui.accent : Ui.secondary, fill: on, background: on ? Ui.accentSubtle : .clear) { nav.go(to) }
     }
 }
 

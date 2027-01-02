@@ -5,8 +5,9 @@ public sealed class HomePage : Page_
 {
     private readonly HomeModel _m = new(Here.Hub);
 
-    public HomePage() : base("Home")
+    public HomePage(string? inside = null) : base("Home")
     {
+        _routing = inside == "models";
         Head.Children.Add(IconBtn("arrow-clockwise", "Look again", () => _ = _m.Load(true)));
         While(() => _m.Changed += Draw, () => _m.Changed -= Draw);
         Talk.Media.Every(TimeSpan.FromMinutes(1), this, () => _ = _m.Load());

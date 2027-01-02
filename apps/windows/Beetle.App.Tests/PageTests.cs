@@ -203,15 +203,13 @@ public class PageTests
     [Fact]
     public void Quieting_the_phone_is_one_switch_and_is_kept_by_beetle() => With(async (house, pc, w) =>
     {
-        var was = Here.Updates;
-        Here.Updates = new Updates(Here.Hub, 1);
         try
         {
-            w.Content = new SettingsPage();
+            w.Content = new NotificationsPart();
             await Until(() => Find<Switch>(w, "quiet-phone") is not null, "the switch");
             var s = Find<Switch>(w, "quiet-phone")!;
             Assert.True(s.IsChecked);
-            Assert.Contains("Quiet my phone while I’m at a computer", Words(w));
+            Assert.Contains("Keep my phone quiet while I’m at a computer", Words(w));
             Proof.Keep(w, "settings-notifications");
             s.IsChecked = false;
             s.RaiseEvent(new(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
@@ -222,18 +220,50 @@ public class PageTests
             house.Phone = "waits";
             await pc.Reread();
             Assert.True(Find<Switch>(w, "quiet-phone")!.IsChecked);
-            // The page is drawn again as soon as a newer Beetle was looked for, and keeps it.
-            var page = Find<FrameworkElement>(w, "sign-out");
-            await Here.Updates.Look();
-            Assert.NotSame(page, Find<FrameworkElement>(w, "sign-out"));
-            Assert.True(Find<Switch>(w, "quiet-phone")!.IsChecked);
             // With no phone there is nothing to quiet.
             house.HasPhone = false;
             await pc.Reread();
             w.UpdateLayout();
             Assert.Null(Find<Switch>(w, "quiet-phone"));
         }
-        finally { (w.Content as IDisposable)?.Dispose(); w.Content = null; Here.Updates = was; }
+        finally { (w.Content as IDisposable)?.Dispose(); w.Content = null; }
+    });
+
+    [Fact]
+    public void Settings_open_every_part_and_find_a_setting_by_its_words() => With(async (_, _, w) =>
+    {
+        var was = (Here.Updates, Here.Calls);
+        (Here.Updates, Here.Calls) = (new Updates(Here.Hub, 1), new Calls(Here.Hub, new CallAudio()));
+        var closed = 0;
+        var hub = new SettingsHub("general", () => closed++);
+        try
+        {
+            w.Content = hub;
+            await Until(() => Find<FrameworkElement>(w, "text-size") is not null, "the first part");
+            foreach (var s in SettingsAt.Sections)
+            {
+                hub.Show(s.Id);
+                w.UpdateLayout();
+                Assert.Equal(s.Id, hub.At);
+                Proof.Keep(w, "settings-" + s.Id);
+            }
+            // The search leads to the one row, in its own part.
+            var find = Find<Box>(w, "settings-find")!;
+            find.Text = "quiet hours";
+            Assert.NotNull(Find<Press>(w, "found"));
+            Find<Press>(w, "found")!.RaiseEvent(new(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            Assert.Equal("notifications", hub.At);
+            Assert.Equal("", find.Text);
+            Assert.NotNull(Find<Switch>(w, "quiet-hours"));
+            // Back goes through the parts, and out of Settings at their start.
+            hub.Back();
+            Assert.Equal("help", hub.At);
+            for (var n = 0; n < SettingsAt.Sections.Count - 1; n++) hub.Back();
+            Assert.Equal((0, "general"), (closed, hub.At));
+            hub.Back();
+            Assert.Equal(1, closed);
+        }
+        finally { w.Content = null; hub.Dispose(); (Here.Updates, Here.Calls) = was; }
     });
 
     [Fact]
