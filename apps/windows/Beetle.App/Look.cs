@@ -139,6 +139,9 @@ internal static class Look
             shell.Go("");
             shell.Go("home");
             await Shot("home");
+            // (The picture of a window has no title bar: this one of the screen shows it above the sheet.)
+            try { shell.Activate(); await Task.Delay(400); File.WriteAllBytes(Path.Combine(_to, $"{++_n:00}-title-bar.png"), Sys.WindowsPc.Picture(J.Obj()).Item2!); }
+            catch (Exception e) when (e is not OutOfMemoryException) { Reached("no picture of the screen: " + e.Message); }
             if (Under(shell).OfType<FootPanel>().FirstOrDefault() is { } foot)
             {
                 await Shot("foot", only: foot);
