@@ -34,6 +34,14 @@ test('before: they are in it in many places', async () => {
   await ok(ADMIN, 'PATCH', '/api/org/settings', { rights: { usage: { teams: [], people: [uuid(MILA)] } } });
   await ok(ADMIN, 'PUT', `/api/org/members/${uuid(MILA)}/silicons/atlas.acme`);
   await ok(MILA, 'POST', '/api/org/silicon-requests', { name: 'Heron', about: 'Reads the news.' }).catch(() => null);         // she may make them herself: refused is fine
+  // Sam asked twice and wasn't let in: to the organization, and to one silicon.
+  const link = await ok(OWNER, 'POST', '/api/org/links', { ask: true });
+  await ok(SAM, 'POST', `/api/org-links/${link.url.split('/').pop()}/join`, { handle: 'sam' });
+  await ok(OWNER, 'POST', `/api/org/asked/${(await ok(OWNER, 'GET', '/api/org/invites')).asked.find((a) => a.who.id === SAM).id}`, { answer: 'no' });
+  const share = await ok(OWNER, 'POST', '/api/silicons/atlas.acme/share', { action: 'link', ask: true });
+  await ok(SAM, 'POST', `/api/invites/${share.link.split('/').pop()}/accept`, {});
+  await ok(OWNER, 'POST', `/api/silicons/atlas.acme/share/asked/${(await ok(OWNER, 'GET', '/api/silicons/atlas.acme/share')).asked.find((a) => a.who.id === SAM).id}`, { answer: 'no' });
+  for (const f of ['org-links.json', 'invites.json']) assert.ok(JSON.parse(fs.readFileSync(path.join(w.data, f), 'utf8')).no.length, f);
   const { items } = await ok(ADMIN, 'GET', `/api/org/members/${uuid(MILA)}/sign-ins`);
   assert.ok(items.length);
   await new Promise((r) => { setTimeout(r, 600); });                          // the copies are written a moment later

@@ -88,6 +88,24 @@ test('who is let in to a silicon as a guest sees it come into their list on the 
     for (const x of [p, lets, older, other]) x.close();
   }
 });
+test('who asked and isn’t let in hears on the page they have open that there is an answer, and not which or whose', async () => {
+  const p = await page('c:lee');
+  const only = async (doing) => { p.events.length = 0; await doing(); assert.deepEqual(await p.heard('accounts'), { type: 'accounts' }); };
+  const share = await ok('c:dev', 'POST', '/api/silicons/scout/share', { action: 'link', ask: true });
+  const one = `/api/invites/${share.link.split('/').pop()}`;
+  if ((await ok('c:lee', 'GET', one)).me.role) await ok('c:dev', 'DELETE', '/api/silicons/scout/share/guests/c%3Alee');
+  await ok('c:lee', 'POST', `${one}/accept`, {});
+  const [a] = (await ok('c:dev', 'GET', '/api/silicons/scout/share')).asked.filter((x) => x.who.id === 'c:lee');
+  await only(() => ok('c:dev', 'POST', `/api/silicons/scout/share/asked/${a.id}`, { answer: 'no' }));
+  assert.equal((await ok('c:lee', 'GET', one)).me.state, 'no');
+  const link = await ok('c:dev.acme', 'POST', '/api/org/links', { ask: true });
+  const all = `/api/org-links/${link.url.split('/').pop()}`;
+  await ok('c:lee', 'POST', `${all}/join`, { handle: 'lee' });
+  const b = (await ok('c:dev.acme', 'GET', '/api/org/invites')).asked.find((x) => x.who.id === 'c:lee');
+  await only(() => ok('c:dev.acme', 'POST', `/api/org/asked/${b.id}`, { answer: 'no' }));
+  assert.equal((await ok('c:lee', 'GET', all)).me.state, 'no');
+  p.close();
+});
 test('a call with it ends for them, and one with somebody else goes on', async () => {
   const theo = await page(THEO);
   const device = await until(() => ring.devices().find((d) => d.live ?? d.online ?? true)?.device_id, 'a device at Ring');
