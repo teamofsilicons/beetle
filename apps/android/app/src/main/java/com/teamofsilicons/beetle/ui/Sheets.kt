@@ -70,16 +70,20 @@ private fun OneSheet(onDismiss: () -> Unit, title: String?, own: Boolean, conten
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val here = rememberCoroutineScope()
     val activity = LocalActivity.current
+    // Swiped down but kept, as while it is busy: it comes back up. Down, it would still take every touch.
+    val dismissed = { onDismiss(); here.launch { delay(600); if (activity?.isFinishing != true) state.show() }; Unit }
     ModalBottomSheet(
-        // Swiped down but kept, as while it is busy: it comes back up. Down, it would still take every touch.
-        onDismissRequest = { onDismiss(); here.launch { delay(600); if (activity?.isFinishing != true) state.show() } },
+        onDismissRequest = dismissed,
         modifier = Modifier.touches(),
         sheetState = state,
         shape = Shapes.sheet,
         containerColor = Ui.background,
         scrimColor = Ui.scrim,
         dragHandle = { SheetHandle() },
-    ) { SheetRoom(title, own, content) }
+    ) {
+        EscCloses { here.launch { state.hide(); dismissed() } }
+        SheetRoom(title, own, content)
+    }
 }
 
 @Composable

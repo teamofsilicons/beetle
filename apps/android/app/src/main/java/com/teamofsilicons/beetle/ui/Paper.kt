@@ -28,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -62,7 +63,9 @@ fun SheetHandle(color: Color = Ui.borderStrong, edge: Color = Ui.edge) = Box(
         val w = 1.dp.toPx()
         // (Longer than what is seen of it: its lower edge lies outside.)
         val line = Shapes.sheet.createOutline(Size(size.width, size.height * 3), layoutDirection, this)
-        onDrawBehind { clipRect { drawOutline(line, edge, style = Stroke(w * 2)) } }
+        // Round the corners and a little way down the sides, where it fades.
+        val fades = Brush.verticalGradient(0f to edge, 0.4f to edge, 1f to edge.copy(alpha = 0f), endY = size.height)
+        onDrawBehind { clipRect { drawOutline(line, fades, style = Stroke(w * 2)) } }
     },
     contentAlignment = Alignment.Center,
 ) { Box(Modifier.size(36.dp, 4.dp).clip(CircleShape).background(color)) }

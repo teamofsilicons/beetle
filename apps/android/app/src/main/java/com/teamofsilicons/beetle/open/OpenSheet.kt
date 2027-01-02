@@ -182,6 +182,7 @@ fun OpenSheet(opener: Opener) {
         // Back goes one step back inside the page first (below).
         properties = ModalBottomSheetProperties(shouldDismissOnBackPress = false),
     ) {
+        com.teamofsilicons.beetle.ui.EscCloses(document = ask != OpenAsk.Home, close)
         // Nearly the whole screen: the chat stays visible above it, under the status bar. The sheet
         // itself moves up over the keyboard (Material does that), so the keyboard's room comes off the
         // page's height: the bar stays where it was and what is typed stays in view.

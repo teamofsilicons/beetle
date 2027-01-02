@@ -53,6 +53,14 @@ class EscTest : RealApp() {
         see(writes).performTextReplacement(""); rest(900)
     }
 
+    @Test fun `Esc closes a sheet from below, and not the chat under it`() {
+        open("c:dev")
+        see("Scout").performClick(); see(writes)
+        see("More").performClick(); see("Shared files"); rest(500); esc()
+        gone("Shared files"); see(writes)
+        esc(); until { fields() == 0 }
+    }
+
     @Test fun `starting marks nothing as read`() {
         open("c:dev.acme")
         see("Atlas"); rest(3000)
