@@ -60,6 +60,14 @@ test('each has the way it notifies to itself, told to its other devices', async 
   assert.deepEqual(await ok('c:dev', 'PUT', '/api/notify', { mute: null, quiet: null }), { mute: null, quiet: null });
 });
 
+test('an app’s web view goes over to the account the app is in, and holds no other', async () => {
+  const opened = async (jar, as, headers) => { const { path } = await ok(as, 'POST', '/api/open/ticket', {}); const r = await fetch(w.url + path, { redirect: 'manual', headers: { cookie: jar, ...headers } }); return [r.headers.get('location'), r.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ')]; };
+  const jar = w.jar(['c:dev', 'c:dev.globex']);
+  assert.deepEqual(await opened(jar, 'c:dev.acme', { 'Beetle-Knows': 'orgs' }), ['/open/', `beetle_sid=${w.sidOf('c:dev.acme')}; beetle_also=`]);
+  assert.deepEqual(await opened(jar, 'c:dev.acme', {}), ['/open/#expired=1', ''], 'a link somebody made swaps nobody’s account');
+  assert.deepEqual(await opened('', 'c:dev.acme', {}), ['/open/', `beetle_sid=${w.sidOf('c:dev.acme')}`], 'an app from before');
+});
+
 // ---------- what open pages hear ----------
 
 // A page that is open: its events so far, and one to wait for.

@@ -6,6 +6,7 @@
 //   await w.as(['c:dev.acme', 'c:dev'], 'GET', '/api/device/accounts')     a device with both, the first used last
 //   await w.ok('c:ana.acme', 'GET', '/api/org/members')            the body, when it was a yes
 //   await w.signIn('c:noor')                                       through the page of Silicon Accounts, as a browser does: a jar
+//   w.holds('c:ana.acme', sid)                                     from now on `as` uses this sign-in for them
 //   w.accounts, w.orgs, w.dms                                      the stand-ins, to look at and change
 //   await w.silicon('pebble.acme', 'POST', '/silicon-requests', {…})      as the silicon, with its own token
 //   await w.close()
@@ -60,10 +61,11 @@ export async function createWorld({ port, standinPort = 0, env = {}, before = ()
       RING_URL: `${base}/ring`, RING_API_URL: `${base}/ring`, SILICON_APPS_URL: `${base}/apps`, STARTER_API_URL: `${base}/starter`, ...env,
     },
   });
-  const jar = (who) => { const sids = [who].flat().map((x) => (/^c:/.test(x) ? sidOf(x) : x)); return [`beetle_sid=${sids[0]}`, ...(sids.length > 1 ? [`beetle_also=${sids.slice(1).join('.')}`] : [])].join('; '); };
+  const held = new Map();                 // who signed in again since it began, with what
+  const jar = (who) => { const sids = [who].flat().map((x) => (/^c:/.test(x) ? held.get(x) || sidOf(x) : x)); return [`beetle_sid=${sids[0]}`, ...(sids.length > 1 ? [`beetle_also=${sids.slice(1).join('.')}`] : [])].join('; '); };
   const read = async (r) => { const text = await r.text(); let body = text; try { body = JSON.parse(text); } catch { /* not JSON */ } return { status: r.status, body, headers: r.headers, cookies: r.headers.getSetCookie() }; };
   Object.assign(world, {
-    host, data: dir, base, sidOf, jar,
+    host, data: dir, base, sidOf, jar, holds: (id, sid) => held.set(id, sid),
     async as(who, method, route, body, headers = {}) {
       const plain = body === undefined || body instanceof Uint8Array || typeof body === 'string';
       return read(await fetch(url + route, { method, redirect: 'manual', headers: { ...(who ? { cookie: jar(who) } : {}), 'Beetle-Knows': 'orgs', 'User-Agent': 'BeetleMac/1.5.0 (macOS 26.2)', Origin: url, ...(plain ? {} : { 'Content-Type': 'application/json' }), ...headers }, body: plain ? body : JSON.stringify(body) }));

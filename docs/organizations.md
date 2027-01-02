@@ -180,7 +180,7 @@ foot with **Use another account**.
 | **Organization** | "One Home and silicons shared with your team." | 4.4 |
 
 If invitations wait for this account, they are above the cards: "Acme invited you" **Join**. Both can be had later; a line under the cards says "You can add the other at any time."
-States: saving (the card's own spinner), error under the cards. Coming back before choosing shows this page again.
+States: saving (the card's own spinner), error under the cards. Coming back before choosing shows this page again. What Beetle asks of everybody once (age, terms) comes before this page.
 
 ### 4.3 Individual
 
@@ -503,12 +503,14 @@ All in files, as now.
 | `orgs/<org_id>.json` | `{v:1, org_id, use:"everyone"\|"chosen", guests:"admins"\|"managers"\|"everyone", rights:{home:{teams,people},usage:{…},configure:{…},make:{teams,people,by:{"<uuid or team>":"<admin's uuid>"}}}, made_at, by}` | Written when something differs from the start values. People by uuid, teams by id |
 | `org-links.json` | `{links:[{id,token,org,by:{uuid,id,name},teams:[],ask,max,used,ends_at,off,made_at,joined:[{uuid,at}]}], asked:[{id,link,who,handle,note,at}]}` | Secret. Links ended over 30 days ago are dropped |
 | `invites.json` | each link adds `ends_at, max, used, ask, off` | Missing means as today: no end, for anyone |
-| `people.json` | `{"<uuid>":{file:"c_alex", chose:"individual"\|"organization"\|null, at}}` | |
+| `people.json` | `{"<uuid>":{id, file?, chose:"individual"\|"organization"\|"guest"\|null, at}}` | `file` only for a work account: its files go by its uuid, so a new handle keeps them and the old handle's next holder has none of them |
+| `ended.json` | `{"<sign-in's id>":{account, why, at}}` | So a device can say why it was signed out. 30 days |
+| `org-copies.json` | The last answers of Organizations | So a restart while it doesn't answer locks nobody out |
 | `notify/<person>.json` | `{mute:null\|{until:ISO\|null,calls:true}, quiet:null\|{days:[1..7],from:"22:00",to:"07:00",tz,calls:false}}` | |
 | `org-activity/<org_id>/<day>.jsonl` | one line for each person, device kind, silicon and day, written again through the day: `{who,uuid,device,app,silicon,sent,got,calls,seconds,first,last}` | 90 days, then deleted |
 | `org-log/<org_id>/<month>.jsonl` | `{id,at,by:{uuid,id,name},what,about,text}` | Beetle's own changes. 12 months |
 | `sessions.json` | as it is; adds `device:{kind,app}`, `blocked?` | An older Beetle reads it |
-| In memory | organizations' answers, open streams | |
+| In memory | open streams | |
 
 **Coming in.** At the first start, `people.json` is written once: everybody with a sign-in, a Home, a silicon or a phone gets `chose:"individual"` for their individual account. No other file is touched. Nobody is signed out.
 
@@ -578,7 +580,11 @@ Everything under `/api/` works for the account of the request (section 8). Error
 | 403 `individual_only` | Making or joining an organization with a work account | Offers the individual account |
 | 403 `organization_only` | `/api/org…` with an individual account | Doesn't happen in an app that goes by `/api/me` |
 | 409 `organizations_sign_in` | The sign-in has no token for Organizations; `details:{start}` is the address | "Sign in again" |
-| 409 `home_not_ready` | As today | Step 1 of 4.3 |
+| 409 `home_not_ready` | As today. In an organization the hint says whether this person can connect an account or has to ask | Step 1 of 4.3 |
+| 409 `too_many_accounts` | An eleventh account on one device | Says the message |
+| 409 `in_organization` | Somebody of the organization is let in to one of its silicons as a guest; `details:{id}` | Offers 4.14 in place of it |
+| 409 `by_team_or_everyone` | A silicon is taken back from somebody who has it by their team, their role or as everyone; `details:{why}` | Offers 4.14 |
+| 409 `ask_first` | An older app opens a link that asks first | Says the message |
 | 409 `handle_taken`, `org_taken`, `already_member`, `already_invited`, `last_owner`, `changed` | As they say. `changed`: somebody else changed it, read it again | On the field, or reads again |
 | 410 `link_over` | A link that ended, for whatever reason | One text |
 | 429 `too_many` | `details:{again_at}` | Says when |
@@ -595,7 +601,9 @@ Other errors from Silicon Organizations come through with their code and message
 | `GET /auth/start?again=1&back=` | As today: asks again for all apps. Renews the same account's sign-in |
 | `POST /api/auth/logout` `{all?:true}` **device** | Signs out this account, or all of this device. → `{ok, next:"<account id>"\|null}` |
 
-On the web, when another account came back than wanted: `back` gets `#/signed-in?want=c:alex.acme`.
+On the web the browser comes back to the page of the account that was added, `/@alex.acme/`, with the `#…` of `back`. Another account than the one wanted: `/@<its handle>/#/signed-in?want=c:alex.acme`.
+
+**An app's web views.** `GET /auth/open` gets the sign-in of the account in use as today. With the header `Beetle-Knows: orgs` the web view goes over to that account, whichever it was signed in with before, and holds no other.
 
 ### `GET /api/me`, added fields
 
@@ -603,7 +611,7 @@ On the web, when another account came back than wanted: `back` gets `#/signed-in
 {
   "account": { "uuid": "…", "id": "c:alex.acme", "kind": "carbon", "display_name": "Alex", "pfp_url": "…", "timezone": "…" },
   "member": true,                       // without Beetle-Knows: false for a work account, see "Older apps"
-  "start": null,                        // "choose": show 4.2
+  "start": null,                        // "choose": show 4.2. "later": came by a link to one silicon; show 4.2 once they want a Home or a silicon
   "space": { "kind": "organization", "name": "Acme", "org_id": "acme", "logo_url": "…" },   // or {kind:"individual", name:"Individual"}
   "org": {                              // null for an individual
     "org_id": "acme", "name": "Acme", "logo_url": "…",
@@ -628,8 +636,14 @@ Individuals get `can` too, all true but what is for organizations alone. Apps sh
 
 | Address | Answer |
 | --- | --- |
-| `GET /api/device/accounts` **device** | `{max:10, accounts:[{account, space, role, state:"ok"\|"ended"\|"blocked", unread:{chats, calls}, notify:{muted_until, quiet_now}, last_used}], orgs:[{org_id,name,logo_url,work_account,role}], invites:[Invite], individual:null\|{id, chosen:false}}`. `orgs`: those the person is in that aren't signed in here. `individual`: there is a sign-in, but they never chose one |
+| `GET /api/device/accounts` **device** | `{max:10, accounts:[DeviceAccount], orgs:[{org_id,name,logo_url,work_account:{id,uuid},role}], invites:[Invite], away?:true, individual:null\|{id, chosen:false}}`. The account used last is first. `orgs`: those the person is in that aren't signed in here. `away`: Organizations didn't say. `individual`: there is a sign-in, but they never chose one |
 | `POST /api/device/accounts/use` `{account}` **device** | Web: makes it the one `/` opens. → `{ok}` |
+
+`DeviceAccount` = `{account:{uuid,id,kind,display_name,pfp_url}, space, role:null|"owner"|"admin"|"member", chosen, state:"ok"|"ended"|"blocked", why?, unread:{chats,calls}, notify:{muted,muted_until,quiet_now}, last_used}`.
+
+- `chosen:false`: an individual sign-in of somebody who only uses an organization. Not a row, but "Make an individual account".
+- `state:"ended"`: signed out from somewhere else. `why` is `signed_out`, `by_admin`, `removed` or `ended`. The row goes when they sign in with it again, or with `POST /api/auth/logout` and the header `Beetle-Account` naming it. Shown for 30 days.
+- `state:"blocked"`: `why` is the app the organization doesn't allow.
 
 ### Making and joining organizations. From an individual account
 
@@ -637,17 +651,19 @@ Individuals get `can` too, all true but what is for organizations alone. Apps sh
 | --- | --- | --- | --- |
 | `GET /api/orgs` | | `{orgs:[{org_id,name,logo_url,work_account,role}], invites:[Invite]}` | `organizations_sign_in` |
 | `GET /api/orgs/available?id=acme&name=` | | `{id, available, why?, ideas:["acme-hq"]}` | |
-| `POST /api/orgs/logo` | the picture, `Content-Type`, up to 2 MB | `{logo_id, url, ends_at}` | 413, 415, `too_many` |
+| `POST /api/orgs/logo` | the picture, `Content-Type` PNG, JPEG or WebP, up to 2 MB | `{logo_id, url, ends_at}` | 413, 415, `too_many` |
 | `POST /api/orgs` | `{key, org_id, name, handle, logo_id?}` | 201 `{org:{org_id,name,logo_url}, work_account:{id,uuid}, next:"/auth/start?add=1&want=…"}`. The same `key` gives the same answer | `org_taken`, `individual_only` |
 | `GET /api/orgs/making?key=` | | `{state:"none"\|"pending"\|"complete", …}` as above when complete | |
 | `GET /api/org-invites/:id` | | `Invite` | 404, 403 `other_account` |
 | `POST /api/org-invites/:id/accept` · `/decline` | `{}` | `{org, work_account, next}` · `{ok}` | `link_over`, `handle_taken` |
-| `GET /api/org-links/:token` open to all | | `{org:{org_id,name,logo_url}, by:{name,pfp}, teams:["Design"], ask, ends_at, me:null\|{id, state:"new"\|"member"\|"asked"\|"individual_only", handle:"bea"}}` | `link_over` |
+| `GET /api/org-links/:token` open to all | | `{org:{org_id,name,logo_url}, by:{name,pfp}, teams:["Design"], ask, ends_at, me:null\|{id, state:"new"\|"member"\|"asked"\|"individual_only", handle:"bea", sign_in?}}` | `link_over`, `too_many` |
 | `GET /api/org-links/:token/handle?handle=bea` | | `{handle, available, why?}` | |
 | `POST /api/org-links/:token/join` | `{handle, note?}` | `{state:"in", org, work_account, next}` or `{state:"asked"}` | `link_over`, `handle_taken`, `already_member`, `individual_only`, `organizations_sign_in` |
 | `DELETE /api/org-links/:token/join` | | takes the question back. `{ok}` | |
 
-`Invite` = `{id, org_id, org_name, logo_url, handle, teams, by:{name}, ends_at, url}`; `url` is `…/#/org/invite/<id>`.
+`Invite` = `{id, org_id, org_name, logo_url, handle, teams, by:{name}, ends_at, url, accept_url}`; `url` is `…/#/org/invite/<id>`, `accept_url` the page of Silicon Organizations. `teams` and `by.name` can be empty where Organizations doesn't say them to who is invited.
+
+`sign_in` on a link's `me`: this sign-in is from before organizations. It is the address that asks Silicon Accounts once more, before joining.
 
 **How a link lets somebody in.** Beetle has Organizations invite exactly this account with the **maker's own** sign-in, then accepts with the joiner's. The maker's role is checked at that moment: if they may not invite any more, the link is over. If the maker is signed in nowhere, or the link asks first, the person waits, and the sign-in of whoever lets them in is used. Never another person's without their doing. If the joiner is signed out by the time somebody says yes, the invitation waits for them and they accept it themself. Each join is in the log, with the link and its maker.
 
@@ -657,40 +673,42 @@ All need a work account, else 403 `organization_only`. "Who" is the right needed
 
 | Address | Who | Request → answer |
 | --- | --- | --- |
-| `GET /api/org` | all | → `{org:{org_id,name,logo_url,made_at,version}, me, can, settings:{use,guests,rights}, counts:{members,teams,silicons,guests,waiting}, admins_manage_teams, state}`. `settings` only with the right `settings` |
-| `PATCH /api/org` | `settings` | `{name?, logo_id?, admins_manage_teams?, version}` → the same. The third is for owners |
+| `GET /api/org` | all | → `{org:{org_id,name,logo_url,made_at,version}, me, can, settings:{use,guests,rights}, counts:{members,teams,silicons,guests,waiting}, admins_manage_teams, state}`. `settings` only with the right `settings`. `counts.members` and `.guests` are null for who doesn't see all |
+| `PATCH /api/org` | `settings` | `{name?, logo_id?, admins_manage_teams?, version?}` → the same. `logo_id:null` takes the photo away. The third is for owners. With a `version` that isn't the newest: 409 `changed` |
 | `PATCH /api/org/settings` | `settings` | `{use?, guests?, rights?:{home?:{teams,people},…}}` → `{settings}`. A right given replaces the one there |
 | `GET /api/org/members?q=&team=&role=` | all | → `{members:[Member], all:true\|false}`. `all:false`: the person sees only some |
-| `GET /api/org/members/:uuid` | all, for whom they see | → `Member` + `{silicons:[{handle,name,why}], rights:{home:"admin"\|"team:t_1"\|"person"\|null,…}, sign_ins?, activity?}` |
+| `GET /api/org/members/:uuid` | all, for whom they see | → `Member` + `{silicons:[{handle,name,why}], rights?:{home:"admin"\|"team:t_1"\|"person"\|null,…}, me, sign_ins?, may_sign_out?, activity?}`. `activity` is the last 30 days, in the shape of `/api/org/activity` |
 | `PATCH /api/org/members/:uuid` | `members` changes | `{handle?, admin?, manage_admins?, teams?:[id], team_admin?:[id]}` → `Member` |
 | `PUT /api/org/members/:uuid/silicons/:h` · `DELETE` | manages it | Lets this person use it, or takes it back. → `{silicons}`. 409 `by_team_or_everyone` when it doesn't come from them being let in |
 | `DELETE /api/org/members/:uuid` | `members` changes | → `{ok}` |
-| `GET /api/org/members/:uuid/sign-ins` | `security`, or oneself | → `{items:[{id, device:{kind:"mac"\|"iphone"\|"ipad"\|"android"\|"windows"\|"web", app:"1.4.0"}, since, last_seen, here:bool}]}`. `id` isn't the sign-in itself |
+| `GET /api/org/members/:uuid/sign-ins` | `security`, or oneself | → `{items:[{id, device:{kind:"mac"\|"iphone"\|"ipad"\|"android"\|"windows"\|"web", app:"1.4.0"\|null, name:"Chrome on Mac"\|null}, since, last_seen, here:bool}], may_sign_out}`. `id` isn't the sign-in itself |
 | `DELETE /api/org/members/:uuid/sign-ins/:id` · `DELETE …/sign-ins` | `security`, or oneself | → `{ok, ended:2}` |
-| `GET /api/org/sign-ins` · `DELETE /api/org/sign-ins` | `security` · owners | All, by person · everyone but oneself |
+| `GET /api/org/sign-ins` · `DELETE /api/org/sign-ins` | `security` · owners | → `{people:[{uuid,id,name,pfp,role,may_sign_out,items:[as above]}]}` · everyone but oneself → `{ok, ended}` |
 | `GET /api/org/teams` | all | → `{teams:[{id,name,description,members:[uuid],admins:[uuid],admin_team,silicons:[handle],rights:["home"]}]}` |
 | `POST /api/org/teams` | `teams` | `{name,description?,members?}` → 201 team |
 | `PATCH /api/org/teams/:id` | `teams`, or its team admins for members | `{name?,description?,add?:[uuid],remove?:[uuid],admins?:[uuid]}` → team |
 | `DELETE /api/org/teams/:id` | `teams` | → `{ok, silicons:[handle]}`: those that were only for it |
-| `GET /api/org/invites` | `invite` | → `{invites:[Invite+{to,status,admin}], links:[Link], asked:[{id,who:{id,name,pfp},handle,note,teams,at,link}]}` |
+| `GET /api/org/invites` | `invite` | → `{invites:[Invite+{to,status:"pending"\|"expired"\|"declined"\|"cancelled",admin,sent_at}], links:[Link], asked:[{id,who:{id,name,pfp},handle,note,teams,at,link}]}` |
 | `POST /api/org/invites` | `invite` | `{key, people:[{to, handle, teams?, admin?}]}`, up to 20 → `{results:[{to, ok, invite?, error?}]}` |
 | `POST /api/org/invites/:id/again` · `DELETE /api/org/invites/:id` | `invite` | → `{invite}` · `{ok}` |
-| `POST /api/org/links` | `invite` | `{teams?, ends_at?, max?, ask?}` → 201 `Link` = `{id,url,teams,by,ask,max,used,ends_at,state:"on"\|"off"\|"over"\|"by_hand",why?,made_at}` |
+| `POST /api/org/links` | `invite` | `{teams?, ends_at?, max?, ask?}` → 201 `Link` = `{id,url,teams,by,ask,max,used,ends_at,state:"on"\|"off"\|"over"\|"by_hand",why?,made_at}`. `why`: `off`, `maker` (they may not invite any more), `ended`, `used_up`, `maker_signed_out`. Without `ends_at` it lasts 7 days; `ends_at:null` has no end |
 | `PATCH /api/org/links/:id` | its maker, `settings` | `{teams?,ends_at?,max?,ask?,off?,renew?:true}` → `Link`. Renewing makes whoever renews its maker |
-| `POST /api/org/asked/:id` | `invite` | `{answer:"yes"\|"no"}` → `{ok}` |
-| `GET /api/org/silicons` | all | → `{silicons:[Silicon], elsewhere?:[{uuid,id,name,pfp}]}`; `elsewhere` with `bring` |
+| `POST /api/org/asked/:id` | `invite` | `{answer:"yes"\|"no"}` → `{ok, joined}`. `joined:false` after a yes: they are signed out, and an invitation waits for them |
+| `GET /api/org/silicons` | all | → `{silicons:[Silicon+{use, for:"Design, Mila", guests_count}], elsewhere?:[{uuid,id,name,pfp}]}`; the three for who manages it, `elsewhere` with `bring` |
 | `POST /api/org/silicons/bring` | `bring` | `{uuid}` → the silicon. Gives it a new key |
 | `POST /api/org/silicon-requests` | `ask` | `{name, handle?, about}` → `{id, state:"waiting"}`. Answered in today's `/api/silicon-requests…` by owners and admins |
-| `GET /api/org/guests` · `DELETE /api/org/guests/:id?silicon=` | `settings`, or manages it | → `{guests:[{id,name,pfp,silicon,by,since}]}` · `{ok}` |
-| `GET /api/org/activity?from=&to=&person=&team=` | by `can.activity` | → `{people:[{uuid,id,name,pfp,last_seen,days,sent,got,calls,seconds,devices:["mac"],silicons:[{handle,name,sent,got,calls,seconds}]}], by_day:[{day,sent,calls,seconds,people}]}` |
-| `GET /api/org/log?before=&person=&team=&limit=100` · `/api/org/log.csv` | `activity` all or teams | → `{items:[{id,at,by,what,about,text,from:"beetle"\|"organizations"}], before, missing?:"organizations"}` |
-| `GET /api/org/owners` | owners | → `{owners:[Member], offers:[{id,to,ends_at}], votes:[{id,about,by,yes:[uuid],needed,ends_at}]}` |
-| `POST /api/org/owners` | owners; `accept` and `decline`: who was offered it | `{do:"offer"\|"accept"\|"decline"\|"step_down"\|"vote"\|"yes"\|"no"\|"cancel", person?, id?}` → the same |
-| `POST /api/org/leave` | all | `{handle}` typed to confirm → `{ok}` |
+| `GET /api/org/guests` · `DELETE /api/org/guests/:id?silicon=` | `settings`, or manages it | → `{guests:[{id,name,pfp,silicon:{handle,name,pfp,seed},by:{uuid,id,name},since}]}` · `{ok}` |
+| `GET /api/org/activity?from=&to=&person=&team=` | by `can.activity` | → `{from, to, people:[{uuid,id,name,pfp,last_seen,days,sent,got,calls,seconds,devices:["mac"],silicons:[{handle,name,sent,got,calls,seconds}]}], by_day:[{day,sent,calls,seconds,people}]}` |
+| `GET /api/org/log?before=&person=&team=&limit=100` · `/api/org/log.csv` | `activity` all or teams | → `{items:[{id,at,by,what,about,text,from:"beetle"\|"organizations"}], before, missing?:"organizations"}`. `before` is given back as it is; null at the end |
+| `GET /api/org/owners` | owners; who was offered it | → `{owners:[Member], offers:[{id,to,by,at,mine}], votes:[{id,about,by,yes:[uuid],no:[uuid],needed,of,also_remove,ends_at,mine}]}`. `mine`: offered to me · started by me |
+| `POST /api/org/owners` | owners; `accept` and `decline`: who was offered it | `{do:"offer"\|"accept"\|"decline"\|"step_down"\|"vote"\|"yes"\|"no"\|"cancel", person?, id?, also_remove?}` → the same. `also_remove:false`: the vote takes ownership alone; otherwise they leave the organization too |
+| `POST /api/org/leave` | all | `{handle}` typed to confirm → `{ok, next}` as signing out |
 
 `Member` = `{uuid,id,handle,name,pfp,role,manage_admins,teams:[{id,name,admin}],joined_at,last_seen?,here?}`. People only. An email address never comes back.
 
-`last_seen`, `sign_ins` and `activity` are only there for who may see that person's activity.
+`last_seen`, `here` and `activity` are only there for who may see that person's activity; `sign_ins` and `rights` for admins and oneself.
+
+**Before somebody closes their account** the server asks `onLeaving(session)` (`server/routes-orgs.js`): `[{org_id, name, role, last_owner, others, must:"offer_ownership"|"sign_in"|null, …}]`. An organization never ends because somebody goes. Its only owner offers ownership to somebody else first; `sign_in` means that only their work account can tell, and it isn't signed in here.
 
 ### Silicons: what changes
 
@@ -702,7 +720,7 @@ All need a work account, else 403 `organization_only`. "Who" is the right needed
   "owner": "org:acme",
   "role": "custodian",                         // custodian: manages it. guest: uses it
   "org": { "org_id": "acme", "name": "Acme" }, // null for an individual's
-  "maker": { "id": "c:alex.acme", "name": "Alex" },
+  "maker": { "id": "c:alex.acme", "name": "Alex" },   // and "as": { id, name }, made in that admin's name. Not for guests
   "why": "everyone",
   "can": { "use": true, "manage": true, "log": true, "files": true, "who": true, "guests": true, "remove": true }
 }
@@ -711,15 +729,17 @@ All need a work account, else 403 `organization_only`. "Who" is the right needed
 | Address | Change |
 | --- | --- |
 | `GET /api/ids/available?id=si:pebble` | For a work account it asks about `si:pebble.acme`, and answers that `id` |
-| `POST /api/silicons` | Adds `use:{who,teams,people}`. `handle` without the organization. 202 `{request:{id}}` when it became a request |
+| `POST /api/silicons` | Adds `use:{who,teams,people}`. `handle` without the organization. 202 `{request:{id, state}}` when it became a request: the admin in whose name they make silicons is signed in nowhere |
+| `GET /api/silicon-requests` | In an organization: what waits for its owners and admins, and one's own. Each adds `org, mine, may_answer, answeredBy`, and `silicon` is a person (`kind:"carbon"`) where a person asked |
 | `GET /api/silicons/:h/who` (`who`) | → `{use, org_use:"everyone", open, people:[{uuid,id,name,pfp,why}], all, guests:[…]}` |
 | `PUT /api/silicons/:h/who` (`who`) | `{use?, open?}` → the same with `lost:["Bea"]` |
-| `POST /api/silicons/:h/share` | The link takes `ends_at, max, ask, off, renew`. In an organization only with `guests` |
-| `GET /api/silicons/:h/share` | Adds to each link `ends_at, max, used, ask, state`, and `asked:[…]` |
-| `GET /api/invites/:token` | Adds `org:{name,logo_url}` and `ask` |
+| `POST /api/silicons/:h/share` | `{action:"link"}` also takes `ends_at, max, ask, off`. In an organization only with `guests` |
+| `GET /api/silicons/:h/share` | The link's row in `invites` adds `url, by, ends_at, max, used, ask, state`; guests add `by`; `asked:[{id,who,note,at}]` |
+| `POST /api/silicons/:h/share/asked/:id` | `{answer:"yes"\|"no"}` → the same |
+| `GET /api/invites/:token` | Adds `org:{name,logo_url}`, `ask`, `ends_at`, and `me.state:"new"\|"asked"\|"in"` |
 | `POST /api/invites/:token/accept` | May answer `{state:"asked"}` to apps that say `Beetle-Knows: orgs`. To others 409 `ask_first` with a message to open the link in a browser |
 | `DELETE /api/silicons/:h` | Needs `remove`. `deleteAccount` closes its account at Silicon Organizations |
-| `…/files`, `…/file`, `…/logs…`, `…/minds`, `…/models/now` | Need `manage` or `log`. Each opening of a work log in an organization is in the log |
+| `…/files`, `…/file`, `…/logs…`, `…/minds`, `…/models/now` | Need `manage` or `log`. Opening a work log in an organization is in the log, once in half an hour for each person and silicon |
 
 ### Home: what changes
 
@@ -732,7 +752,7 @@ The same addresses; for a work account they are the organization's Home.
 | `configure` | All others, and `POST /api/home/chats…` |
 | `make` or `configure` | `GET /api/blueprint`, `POST /api/blueprint/check` |
 
-`GET /api/home` adds `{key_name:"Acme's Home", made:true|false, can:{usage,configure}}`. With `made:false` nothing is made by reading it. `POST /api/home/connect` makes it.
+`GET /api/home` adds `{key_name:"Acme's Home"|"Your Home", made:true|false, can:{usage,configure}}`, for individuals too. With `made:false` nothing is made by reading it. `POST /api/home/connect` makes it.
 
 ### Notifications
 
@@ -745,10 +765,10 @@ The same addresses; for a work account they are the organization's Home.
 | Type | Fields | Meaning |
 | --- | --- | --- |
 | any of the types in section 8 | `for` | Belongs to another account of this device |
-| `me` | | Read `/api/me` again: role, rights or the organization changed |
+| `me` | | Read `/api/me` again: role, teams, rights or the organization changed |
 | `org` | `change:"profile"\|"members"\|"teams"\|"invites"\|"silicons"\|"settings"\|"owners"` | Read that page again if it is open |
 | `accounts` | | The device's accounts changed: read `/api/device/accounts` |
-| `account.gone` | `for, why:"signed_out"\|"by_admin"\|"removed"\|"blocked", name` | That account has ended here. The stream goes on if the account in use hasn't |
+| `account.gone` | `for, why:"signed_out"\|"by_admin"\|"removed"\|"left"\|"ended"\|"blocked", name` | That account has ended here. The stream goes on if the account in use hasn't, and closes if it has |
 | `notify` | `for?, mute, quiet` | Changed on another device |
 | `rail.unread` | `for, chats, calls` | Another account's numbers |
 
@@ -832,13 +852,29 @@ Nobody changes another's files. Somebody who needs the contract changed says so 
 
 **The server's order.** 1 `may.js`, names with a dot, every caller, with no organization yet: individuals' tests all pass unchanged. 2 The stand-in and the shapes of section 9 with real answers from it. **The apps start here.** 3 Several accounts, feed, push. 4 Links, guests, activity, security. 5 The door, requests. 6 Blocked apps, no answer from Organizations, the way back.
 
-**The stand-in.** `npm run dev:orgs` opens Beetle without a sign-in, with `c:dev` (individual), `c:dev.acme` (owner of Acme), `c:dev.globex` (member of Globex), people, teams, silicons, guests, links and 30 days of activity. Only in dev mode:
+**The stand-in.** `npm run dev:orgs` starts Beetle at `http://127.0.0.1:4848` and, beside it, stand-ins for Silicon Accounts, Organizations and DM (`BEETLE_PORT` moves both). It prints an address for each of its people. Everything starts anew each time. Signing in works the real way too: the page to choose an account is the stand-in's.
+
+| Account | Who |
+| --- | --- |
+| `c:dev`, `c:dev.acme`, `c:dev.globex` | One person: an individual, owner of Acme, member of Globex (muted). Also in Northwind, not signed in, and invited to Initech |
+| `c:ana.acme` | Admin who may change admins |
+| `c:omar.acme` | The other owner. Not signed in |
+| `c:ines.acme` | Looks after the team Support |
+| `c:mila.acme` | In Operations: sees the Home, makes silicons in Dev's name. Made Quill |
+| `c:bochen.acme`, `c:theo.acme` | In Design · in Support, may only ask for silicons |
+| `c:sam` | An individual, guest of Quill, who also wrote to both of Dev's accounts |
+| `c:noor` | New: has chosen nothing yet |
+| `c:lee`, `c:rosa`, `c:kim` | Invited as an admin · waits to be let in · invited by email |
 
 | Address | Does |
 | --- | --- |
-| `POST /api/dev/accounts` `{accounts:["c:dev.acme"]}` | Who is signed in on this device |
-| `POST /api/dev/orgs` `{away?:true, blocked?:true, role?:"member", removed?:true, new?:true}` | Puts on each state of section 4 |
-| `POST /api/dev/orgs/event` `{type, …}` | Sends one of the feed's events, a message or a ring for another account |
+| `GET /api/dev/accounts?as=c:dev.acme,c:dev&to=/` | Signs this browser in with these, the first used last, and goes there. Without `as`: who there is |
+| `POST /api/dev/accounts` `{accounts:["c:dev.acme"]}` | The same for an app → `{accounts:[{id, sid}]}` |
+| `POST /api/dev/orgs` `{away?, blocked?, role?, removed?, sign_in?, new?}` | Puts on each state of section 4 for the account of the request: Organizations doesn't answer · an app is blocked · another role · taken out · a sign-in from before organizations · first time. `false` ends it |
+| `POST /api/dev/orgs/event` `{type, account?, …}` | `message`, `ring`, `invite`, `org`, `me`, `accounts`, `account.gone`, `notify`, `rail.unread`: one of the feed's events, a message or a ring, also for another account |
+| `GET /api/dev/leaving` | What stands in the way of closing this account |
+
+Silicons answer with one sentence of their own; models and calls aren't there (a ring is only the event).
 
 **In each app, in this order:** the list of sign-ins; account menu and switching; notifications with `for`; choosing and first page; joining; organization settings; who can use a silicon; activity. Web also owns the pages before signing in. On iPhone, iPad and Mac the screens are shared SwiftUI in `apps/apple/Shared`.
 
@@ -860,7 +896,7 @@ Nobody changes another's files. Somebody who needs the contract changed says so 
 | A rename or a handle given to somebody new | Files by uuid | Rename, then a new person with the old handle: sees nothing old |
 | Dotted names in units, folders, the root helper | One pattern; the helper checks it itself | Helper's tests with good and bad names; a run on a Linux machine with systemd before the release |
 | An organization blocks one of Beetle's apps | Its own page | The stand-in refuses at sign-in and at renewal |
-| The whole team in one Home: memory | Organizations' Homes have limits of their own, `BEETLE_ORG_HOME_MEMORY` (2G) and `BEETLE_ORG_HOME_CPU` (150%), handed to `deploy/beetle-home` | Ten silicons at work in one Home on the Linux machine |
+| The whole team in one Home: memory | Organizations' Homes have limits of their own, `BEETLE_ORG_HOME_MEMORY` (2G) and `BEETLE_ORG_HOME_CPU` (150%), handed to `deploy/beetle-home`, and held there to what root allows one Home (`HOME_MEMORY_CEILING`, `HOME_CPU_CEILING` in `/etc/beetle/home.conf`) | Ten silicons at work in one Home on the Linux machine |
 | Older apps | `member:false`, roles they know | The last released app of each system against the new server |
 | Idle requests grow with accounts | One stream; nothing is asked on a timer | `test/idle.test.js` with five accounts has the same limits as with one |
 | Going back | Section 7 | The last release started on data written by the new one |

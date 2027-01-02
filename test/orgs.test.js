@@ -179,6 +179,24 @@ test('a member asks, and an admin’s yes makes it', async () => {
   const after = (await ok(MEMBER, 'GET', '/api/silicon-requests')).items.find((x) => x.id === asked.id);
   assert.notEqual(after?.state, 'waiting');
 });
+test('a silicon of the organization asks its owners and admins', async () => {
+  const mine = (await ok(ADMIN, 'GET', '/api/silicon-requests')).items.find((x) => x.silicon.handle === 'pebble.acme');
+  assert.deepEqual([mine.wish.name, mine.may_answer, mine.org], ['Porter', true, 'acme'], 'asked as the stand-in began');
+  assert.ok(!(await ok(MEMBER, 'GET', '/api/silicon-requests')).items.some((x) => x.id === mine.id));
+  await ok(ADMIN, 'POST', `/api/silicon-requests/${mine.id}/decline`, { reason: 'Not now.' });
+  const theirs = (await w.silicon('pebble.acme', 'GET', '/silicon-requests')).body.items[0];
+  assert.deepEqual([theirs.state, theirs.reason], ['declined', 'Not now.']);
+});
+test('whoever let somebody make silicons is away: it becomes a question', async () => {
+  await ok(OWNER, 'DELETE', `/api/org/members/${uuid(OWNER)}/sign-ins`);
+  const r = await w.as(MAKER, 'POST', '/api/silicons', { handle: 'elm', displayName: 'Elm', description: 'Plants trees.' });
+  assert.deepEqual([r.status, r.body.request.state], [202, 'waiting']);
+  const one = (await ok(ADMIN, 'GET', '/api/silicon-requests')).items.find((x) => x.id === r.body.request.id);
+  assert.deepEqual([one.wish.name, one.wish.id, one.silicon.id], ['Elm', 'si:elm.acme', MAKER]);
+  const { accounts } = (await w.as(null, 'POST', '/api/dev/accounts', { accounts: [OWNER] })).body;
+  w.holds(OWNER, accounts[0].sid);
+  await ok(OWNER, 'GET', '/api/org');
+});
 test('one in the organization that isn’t in Beetle is brought, with a new key', async () => {
   const { elsewhere } = await ok(ADMIN, 'GET', '/api/org/silicons');
   assert.deepEqual(elsewhere.map((x) => x.id), ['si:echo.acme']);
@@ -272,6 +290,13 @@ test('a guest is let in and taken out again, and goes with nothing', async () =>
 
 // ---------- owners, and going ----------
 
+test('closing an account asks first what becomes of its organizations', async () => {
+  const of = async (who) => Object.fromEntries((await ok(who, 'GET', '/api/dev/leaving')).orgs.map((o) => [o.org_id, [o.role, o.last_owner, o.must]]));
+  assert.deepEqual(await of('c:dev'), { acme: ['owner', false, null], globex: ['member', false, null], northwind: ['admin', false, null] });
+  assert.deepEqual(await of('c:noor'), { fern: ['owner', true, 'offer_ownership'] }, 'its only owner hands it on first');
+  assert.deepEqual(await of('c:lee'), { globex: ['owner', null, 'sign_in'] }, 'only their work account can say it');
+  assert.deepEqual(await of(MEMBER), { acme: ['member', false, null] });
+});
 test('ownership is offered and accepted, and the last owner stays', async () => {
   const offer = await ok(OWNER, 'POST', '/api/org/owners', { do: 'offer', person: uuid(ADMIN) });
   assert.equal(offer.offers[0].to.id, ADMIN);

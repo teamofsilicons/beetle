@@ -5,11 +5,13 @@
 //   POST /api/dev/accounts { accounts: ['c:dev.acme'] } the same; answers { accounts: [{ id, sid }] }, which an app can keep
 //   GET  /api/dev/accounts                              who there is
 //   POST /api/dev/orgs { away?, blocked?, role?, removed?, sign_in?, new? }       for the account of the request
+//   GET  /api/dev/leaving                               what stands in the way of closing this account (onLeaving)
 //   POST /api/dev/orgs/event { type, … }                one event of the feed, a message, or a ring, also for another account
 import * as auth from './auth.js';
 import * as feed from './feed.js';
 import * as orgs from './orgs.js';
 import * as people from './people.js';
+import { onLeaving } from './routes-orgs.js';
 import { HttpError, api, bad, id } from './util.js';
 
 const base = process.env.BEETLE_STANDIN_URL;
@@ -48,6 +50,7 @@ export default function routes(on) {
     return { ok: true };
   });
 
+  on('GET', '/api/dev/leaving', async ({ session }) => ({ orgs: await onLeaving(session) }));
   on('POST', '/api/dev/orgs/event', async ({ session, body }) => {
     const me = session.account;
     const to = String(body.account || me.id).toLowerCase();                // whose event it is

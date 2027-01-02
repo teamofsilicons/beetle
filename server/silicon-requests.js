@@ -306,9 +306,9 @@ const isBlocked = (spec, carbon) => {
 function asked(spec, wanted) {
   const none = wanted === undefined || wanted === null || wanted === '';
   const who = none ? spec.owner : String(wanted).trim().toLowerCase();
+  if (who === spec.owner) return who;          // its custodian, or its organization's owners and admins
   if (/^si:/.test(who)) throw bad(`${who} is a silicon. Only a carbon can say yes to a new silicon.`, 'Give a carbon’s id, like c:ana.');
   if (!CARBON.test(who)) throw bad(`“${who.slice(0, 80)}” is not a carbon’s id.`, 'It looks like c:ana.');
-  if (who === spec.owner) return who;
   if (!carbons.uses(who)) throw new HttpError(404, 'not_on_beetle', `${who} doesn’t use this Beetle, so they can’t be asked here.`, `You can tell them: sign in to Beetle${config.publicUrl ? ` at ${config.publicUrl}` : ''}, and then I can ask you for it there.`);
   if (orgs.orgOf(who) && !rights.may({ id: who }, 'make')) throw new HttpError(403, 'cannot_make', `${who} can’t make silicons in ${rights.nameOfHome(rights.keyFor(who))}, so they can’t say yes to one.`, rights.keyFor(who) === spec.owner ? 'Ask without --carbon: its owners and admins are asked.' : 'Ask somebody else.');
   if (!auth.isMember({ id: who })) throw new HttpError(403, 'cannot_make', `${who} can’t make silicons on this Beetle, so they can’t say yes to one.`, 'Ask your own custodian, who can share it with them once it is made.');
