@@ -315,9 +315,9 @@ anybody can be turned away: without it, whoever slipped on the year has no way b
   sign-in.
 - "Whether you see festivals", not "which": the choice is where I am, all of them, or off. "Which" sounds as if we kept
   somebody’s faith.
-- A silicon can write the day into its memories, and then it may say "happy birthday" a year after somebody turned that
-  off. **To change in what it is told:** add "Don’t write the day down: Beetle tells you again when it comes." Somebody who
-  tells a silicon their birthday themself isn’t touched by that. The line on `/privacy` stays true either way.
+- A silicon that writes the day into its memories may say "happy birthday" a year after somebody turned that off. So it is
+  told: "Don’t write the day down: Beetle tells you again when it comes." That makes it less likely and can’t rule it out, so
+  the line on `/privacy` stays. Somebody who tells a silicon their birthday themself isn’t touched by it.
 - What a silicon is told that day ends with: "It’s for them alone. Don’t mention it to anybody else." A silicon that other
   people talk to could otherwise tell them, and "we don’t show it to anybody else" would be hollow.
 
@@ -910,8 +910,8 @@ computer read my chats? What do I do before I give it away?*
 > you can go on on another device.
 
 - "A phone", not "an iPhone": Android keeps the newest messages of each chat that was opened, and its calls.
-- **To change in the app:** on an iPhone and iPad somebody who deletes Beetle expects to be signed out. At the first start after
-  that, the app could let go of a sign-in from before. Then the sentence is about the Mac alone.
+- Whoever deletes Beetle from an iPhone or iPad and installs it again stays signed in. That is decided, so "Apple devices keep
+  your sign-in" has to stay: many expect to be signed out.
 
 On `/child-safety` no warmth, no wit and no promises about ourselves. Facts, numbers to call, and who answers.
 
