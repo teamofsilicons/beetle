@@ -36,12 +36,6 @@ public sealed record SiliconAsk(string Id, string? At, int Rev, string State, bo
     public bool ForMe => Waits && MayAnswer;
     /// <summary>What is said for the one who asks, when they said nothing themself.</summary>
     public string WhyWords(string? org) => Why.OrNull() ?? (By.IsSilicon ? $"{By.Label} would like to make this silicon for you." : $"{By.Label} would like {org ?? "you"} to have this silicon.");
-    /// <summary>To who asked for it: how it stands.</summary>
-    public string MineWords => State switch
-    {
-        "waiting" => "Owners and admins were asked.", "making" => Stopped ? Says : "It’s being made.", "made" => $"{Answered ?? "An owner or admin"} said yes.",
-        "declined" => $"{Answered ?? "An owner or admin"} said no.{(Reason is null ? "" : $" “{Reason}”")}", _ => Says,
-    };
 
     public bool Waits => State == "waiting";
     public bool Making => State == "making" && !Stopped;

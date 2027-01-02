@@ -265,10 +265,10 @@ public class OrgInsideTests
     [Fact]
     public void Who_cant_make_one_asks_for_it_and_hears_what_became_of_it() => In(async (t, _, hub) =>
     {
-        J Ask(string state, params (string, J?)[] more) => J.Obj(("items", J.Arr(O([("id", "sr_1"), ("state", state), ("title", "You asked for Heron"), ("org", "acme"), ("mine", true), ("may_answer", false), ("card", true),
+        J Ask(string state, string title, string says, params (string, J?)[] more) => J.Obj(("items", J.Arr(O([("id", "sr_1"), ("state", state), ("title", title), ("says", says), ("org", "acme"), ("mine", true), ("may_answer", false), ("card", true),
             ("silicon", O(("id", "c:theo.acme"), ("kind", "carbon"), ("name", "Theo"))), ("wish", O(("id", "si:heron.acme"), ("name", "Heron"))), .. more]))));
         var now = J.Obj(("items", J.Arr()));
-        t.B.On("GET", "/api/silicon-requests", _ => now).On("POST", "/api/org/silicon-requests", _ => { now = Ask("waiting"); return J.Obj(("id", "sr_1"), ("state", "waiting")); });
+        t.B.On("GET", "/api/silicon-requests", _ => now).On("POST", "/api/org/silicon-requests", _ => { now = Ask("waiting", "You asked for Heron", "It waits for one of Acme’s owners and admins."); return J.Obj(("id", "sr_1"), ("state", "waiting")); });
         await hub.Asks.Load();
         var w = hub.Org.Wish;
         w.Name = " Heron ";
@@ -281,13 +281,14 @@ public class OrgInsideTests
         // It waits for somebody else: it is no number of theirs, and no question at the top of a chat.
         Assert.Empty(hub.Asks.Waiting);
         Assert.Empty(hub.Asks.In("c:theo.acme"));
-        Assert.Equal("Owners and admins were asked.", hub.Asks.OfOrg.Single().MineWords);
+        // Its words speak to who reads them, and are shown as they come.
+        Assert.Equal(("You asked for Heron", "It waits for one of Acme’s owners and admins."), (hub.Asks.OfOrg.Single().Title, hub.Asks.OfOrg.Single().Says));
         List<string> told = [];
-        hub.Asks.Told += a => told.Add(a.MineWords);
-        now = Ask("declined", ("answeredBy", O(("name", "Ana"))), ("reason", "We have one."));
+        hub.Asks.Told += a => told.Add($"{a.Title}. {a.Says}");
+        now = Ask("declined", "Ana declined Heron", "They told you: “We have one.”", ("answeredBy", O(("name", "Ana"))), ("reason", "We have one."));
         await hub.Asks.Load();
         await hub.Asks.Load();
-        Assert.Equal(["Ana said no. “We have one.”"], told);
+        Assert.Equal(["Ana declined Heron. They told you: “We have one.”"], told);
         // What couldn't be sent stays as it was typed.
         t.B.On("POST", "/api/org/silicon-requests", _ => FakeBeetle.Wrong(503, "organizations_unavailable", "Not now."));
         (hub.Org.Wish.Name, hub.Org.Wish.About) = ("Porter", "Carries things.");

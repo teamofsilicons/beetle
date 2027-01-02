@@ -173,10 +173,10 @@ public class OrgLiveTests
         var ask = dev.Asks.Waiting.Single(x => x.Wish.Name == name);
         Assert.Equal(("Theo Park", false), (ask.By.Name, ask.By.IsSilicon));
         List<string> told = [];
-        theo.Asks.Told += x => told.Add(x.MineWords);
+        theo.Asks.Told += x => told.Add($"{x.Title}. {x.Says}");
         await dev.Asks.Decline(ask, "We have one.", false);
         await theo.Asks.Load();
-        Assert.Equal(["Dev Marlow said no. “We have one.”"], told);
+        Assert.Equal([$"Dev Marlow declined {name}. They told you: “We have one.”"], told);
 
         // One that is made belongs to the organization.
         var m = new Creating(dev);

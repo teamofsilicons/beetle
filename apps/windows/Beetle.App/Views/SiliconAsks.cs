@@ -120,7 +120,7 @@ public static class Asked
             if (a.ForMe) { s.Name(a.Title); return All(w, () => s.Close()); }
             // It was answered meanwhile: there is nothing left to answer.
             s.Close();
-            if (a.Handle is not { } h) Say.Line(a.Mine && !a.MayAnswer ? a.MineWords : $"{a.Title}. {a.Says}"); else if (a.State == "made") Here.Shell.OpenChat("s:" + h); else Here.Shell.Go("new/" + h);
+            if (a.Handle is not { } h) Say.Line($"{a.Title}. {a.Says}"); else if (a.State == "made") Here.Shell.OpenChat("s:" + h); else Here.Shell.Go("new/" + h);
             return Col(0);
         }, 560);
     }

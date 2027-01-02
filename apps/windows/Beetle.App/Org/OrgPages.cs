@@ -112,7 +112,7 @@ public sealed class OrgSiliconsPart : OrgPart
     }
 
     private static UIElement Ask(SiliconAsk a) => a.ForMe ? ListRow(a.Title, a.Says, null, new Avatar(a.Wish, 34), null, () => Asked.Look(a.Id)).Id("asks:" + a.Id)
-        : ListRow(a.Who.Label, a.MineWords, null, new Avatar(a.Who, 34), a.State == "made" ? null : Tiny(When.Short(a.At)), a is { State: "made", Handle: { } h } ? () => Here.Shell.OpenChat("s:" + h) : null).Id("asks:" + a.Id);
+        : ListRow(a.Title, a.Says, null, new Avatar(a.Who, 34), a.State == "made" ? null : Tiny(When.Short(a.At)), a is { State: "made", Handle: { } h } ? () => Here.Shell.OpenChat("s:" + h) : null).Id("asks:" + a.Id);
 
     private async Task Bring(Elsewhere s)
     {
