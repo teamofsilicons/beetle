@@ -39,7 +39,7 @@ export const TEXT = {
       { yes: 'Thank you. You can turn it off at the foot of any page.', no: OFF }),
   },
   // At the foot of every page of the site: it opens the card again, with how it stands above the buttons.
-  choices: { title: 'Privacy choices', on: 'It’s on in this browser.', off: 'It’s off in this browser.', browser: 'Your browser asks sites not to do this, so it’s off here.', close: 'Close' },
+  choices: { title: 'Privacy choices', on: 'It’s on in this browser.', off: 'It’s off in this browser.', browser: 'We look at which pages people read, to improve this site. Your browser asks sites not to, so it’s off here.', close: 'Close' },
   settings: {
     title: 'Share how I use Beetle', about: 'Which parts, on what device, and what breaks, so we know what to fix. Never what’s in your chats, calls or files.', more: more('What we see'),
     organization: 'Your organization turned this off for everyone.',
@@ -49,8 +49,8 @@ export const TEXT = {
   },
   // For an organization's owner, among its settings: a switch for everyone in it. Off holds for all; on leaves it to each of them.
   organization: {
-    title: 'Share how people here use Beetle', about: 'Which parts, on what device, and what breaks, so we know what to fix. Never what’s in chats, calls or files. Everyone can turn it off for themself.', more: more('What we see'),
-    on: 'Thank you. Everyone decides for themself again.', off: 'It’s off for everyone here. We’re deleting what we had.',
+    title: 'Let people here share how they use Beetle', about: 'Which parts, on what device, and what breaks, so we know what to fix. Never what’s in chats, calls or files. Only Beetle’s team sees it, and everyone can turn it off for themself.', more: more('What we see'),
+    on: 'Thank you. It’s up to each person again.', off: 'It’s off for everyone here. We’re deleting what we had.',
   },
   // Below `remove` while the switch is off. Something can still be there, when somebody came to a country that asks first.
   removeWhileOff: 'It’s off, so nothing new is added.',

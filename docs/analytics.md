@@ -1224,7 +1224,7 @@ no on the card that asks says *It’s off. We’re deleting what we had.*
 | --- | --- |
 | At the foot of the page | Privacy choices |
 | How it stands | It’s on in this browser. · It’s off in this browser. |
-| The browser asks not to be tracked | Your browser asks sites not to do this, so it’s off here. |
+| The browser asks not to be tracked | We look at which pages people read, to improve this site. Your browser asks sites not to, so it’s off here. |
 | To close that | Close |
 
 | Settings → Privacy | |
@@ -1248,10 +1248,10 @@ no on the card that asks says *It’s off. We’re deleting what we had.*
 
 | An organization’s settings, for its owners | |
 | --- | --- |
-| The switch | Share how people here use Beetle |
-| Below it | Which parts, on what device, and what breaks, so we know what to fix. Never what’s in chats, calls or files. Everyone can turn it off for themself. |
+| The switch | Let people here share how they use Beetle |
+| Below it | Which parts, on what device, and what breaks, so we know what to fix. Never what’s in chats, calls or files. Only Beetle’s team sees it, and everyone can turn it off for themself. |
 | Its link | What we see |
-| Turned on | Thank you. Everyone decides for themself again. |
+| Turned on | Thank you. It’s up to each person again. |
 | Turned off | It’s off for everyone here. We’re deleting what we had. |
 
 ## Privacy
