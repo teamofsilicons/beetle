@@ -88,10 +88,17 @@ export const config = {
     sendUrl: (env.BEETLE_POSTHOG_SEND_URL || 'https://us.i.posthog.com').replace(/\/$/, ''),
     // Nothing is sent from before this day ("2027-02-01", which begins in UTC) or moment. One that can't be read: nothing at all.
     from: env.BEETLE_POSTHOG_FROM || '',
-    // For deleting what was counted about somebody: a key that may change persons, and nothing else.
+    // For deleting what was counted about somebody, a key that may change persons; for giving them a copy of it, one that may read.
     url: (env.BEETLE_POSTHOG_URL || 'https://us.posthog.com').replace(/\/$/, ''),
     project: /^\d{1,12}$/.test(env.BEETLE_POSTHOG_PROJECT || '') ? env.BEETLE_POSTHOG_PROJECT : '',
     deleteKey: env.BEETLE_POSTHOG_DELETE_KEY || '',
+    readKey: env.BEETLE_POSTHOG_READ_KEY || '',
+    // Where nobody is counted before they said yes: countries by their two letters, `EEA` for all of it, or `ALL`. Wherever
+    // the country is not known it is so too.
+    askFirst: env.BEETLE_ASK_FIRST || 'EEA,GB,CH',
+    // The address somebody uses Beetle from goes along, for PostHog to look up their country and city and let go of it. Only
+    // once PostHog is set up to keep nothing finer than that.
+    place: env.BEETLE_MEASURE_PLACE === '1',
     show: env.BEETLE_MEASURE_SHOW === '1',                                                        // prints what goes out, or would
   },
 

@@ -9,6 +9,7 @@
 //                                               'busy' (429 with Retry-After: ph.after seconds), 'full' (402), 'refuse' (401), 'odd' (200 and nothing in it)
 //   ph.results = (event) => 'retry'             what becomes of single events: ok, warning, drop, retry
 //   ph.deleting = false                         deleting fails
+//   ph.rows = [[…]]                             what it answers to any query; ph.queries: what it was asked
 //   ph.dashboards  ph.insights  ph.alerts       what was made, by id; ph.writes counts what changed something
 //   await ph.close()
 import crypto from 'node:crypto';
@@ -22,7 +23,7 @@ const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 export async function createPosthog({ token = 'phc_standin', key = 'phx_standin', project = '1' } = {}) {
   const ph = {
     token, key, project, mode: 'ok', slow: 300, after: 1, results: () => 'ok', deleting: true,
-    events: [], requests: [], deletes: [], calls: 0, dashboards: new Map(), insights: new Map(), alerts: new Map(), writes: 0, queries: [],
+    events: [], requests: [], deletes: [], calls: 0, dashboards: new Map(), insights: new Map(), alerts: new Map(), writes: 0, queries: [], rows: [],
   };
   const seen = new Set();
   const held = new Set();
@@ -102,7 +103,7 @@ export async function createPosthog({ token = 'phc_standin', key = 'phx_standin'
       if (body.delete_events) ph.events = ph.events.filter((e) => !gone.has(e.distinct_id));
       return [202, { persons_found: gone.size, persons_queued_for_deletion: gone.size, persons_deleted: 0, events_queued_for_deletion: had - ph.events.length, recordings_queued_for_deletion: false, deletion_errors: [] }];
     }
-    if (what === 'query' && req.method === 'POST') { ph.queries.push(body); return [200, { results: [], columns: [] }]; }
+    if (what === 'query' && req.method === 'POST') { ph.queries.push(body); return [200, { results: ph.rows, columns: [] }]; }
     const kind = Object.hasOwn(MADE, what) && MADE[what];
     if (!kind) return [404, {}];
     if (req.method === 'GET' && !id) return [200, list(kind.map, Object.assign(url.searchParams, { path: url.pathname }))];

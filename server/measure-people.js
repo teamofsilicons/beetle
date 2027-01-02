@@ -4,15 +4,20 @@
 //   uuid, id   whose it is: the admin panel puts a name to a uuid with this (idOf), also for guests, who have no Home
 //   since      when they first signed in here; null for those who were here before this was written down
 //   door, came how they came in, and that first sign-in while it waits to be said (measure.js, arrived)
-//   told       which notice about counting they were shown, and when. Nothing is sent about them before.
-//   off        since when they don't want it; nothing but uuid, id, since and this is kept then
+//   first      whether they have to say yes before anything is counted: what their last page or app said of where they are
+//   shown      which words the card had that they were shown, when, and on what
+//   answer     yes or no, to which words, when, on what, and whether they were asked first or told. Older ones: answers.
+//              After a no nothing is kept but this, uuid, id and since.
+//   visitors   the ids they had on our site before they signed in, which PostHog has joined to them
 //   org        the organization's uuid, for a work account
 //   sent       something was sent about them, so there is something to delete
 //   marks      what was said already of what is said only once; answered: a silicon answered them, ever
-//   again      how often they began anew: turned it back on, or came back after a year
+//   again      how often they began anew: after a no or a deletion, or a year away
 //   seen       the last day they were here
 //
 // organizations.json beside them: those that turned it off for everyone in them. before.json: who was here when this began.
+// visitors/2027-01.txt: the ids of visitors of our site who were here in that month and are nobody's account, a line for each,
+// to have them deleted after a year.
 import fs from 'node:fs';
 import path from 'node:path';
 import * as auth from './auth.js';
@@ -29,14 +34,22 @@ const fileOf = (uuid) => path.join(dir, `${uuid}.json`);
 // ---------- whose an account is ----------
 
 // THE ONE FUNCTION that says what kind of account this is, which organization it belongs to and whether it is one of
-// ours. The organizations' work fills it in; until then there are individuals and guests.
+// ours. The organizations' work gives the rest of it, with whoseIs((account) => ({ account: 'work', org })) or null; until
+// then there are individuals and guests.
 //   account  'individual', 'work' (a member of an organization) or 'guest' (came to somebody's silicon, has no Home)
 //   org      the organization's uuid, for a work account and a guest of an organization; else null
 //   who      'team' for Beetle's own people: this host's owners, and the members of BEETLE_ADMIN_ORG
+let more = () => null;
+export function whoseIs(fn) { more = fn; }
 export function whose(account) {
   const guest = !auth.isMember(account) || (get(account.uuid)?.door === 'invite' && !records.home(account.id));
-  return { account: guest ? 'guest' : 'individual', org: null, who: auth.isOwner(account) ? 'team' : 'person' };
+  return { account: guest ? 'guest' : 'individual', org: null, who: auth.isOwner(account) ? 'team' : 'person', ...more(account) };
 }
+// THE OTHER ONE: whether somebody passed the age step (18 or older). Whoever keeps that gives the way to ask; until then
+// nobody has passed it, and nothing is said about anybody.
+let passed = () => false;
+export function ageIs(fn) { passed = fn; }
+export const ofAge = (account) => passed(account) === true;
 // And whose a silicon is, seen from an account: 'own', 'organization' (their organization's) or 'shared' with them.
 export const siliconIs = (spec, account) => (spec?.owner === account?.id ? 'own' : 'shared');
 
@@ -122,6 +135,35 @@ function before() {
   return (here = new Set(list));
 }
 export const seed = () => { before(); };
+
+// ---------- visitors of our site ----------
+
+const visitorsDir = path.join(dir, 'visitors');
+let month = { name: '', ids: new Set() };
+// A visitor is here (once for each month), or is somebody's account from now on and no visitor any more: `joined`.
+export function visitor(id, { joined = false } = {}) {
+  const name = now().slice(0, 7);
+  if (month.name !== name) month = { name, ids: new Set() };
+  const line = `${joined ? '-' : ''}${id}`;
+  if (month.ids.has(line)) return;
+  month.ids.add(line);
+  fs.mkdirSync(visitorsDir, { recursive: true, mode: 0o700 });
+  fs.appendFile(path.join(visitorsDir, `${name}.txt`), `${line}\n`, { mode: 0o600 }, () => {});
+}
+// Those who were last here more than a year ago. Asked once a day; they are named only once.
+export function oldVisitors() {
+  let files = [];
+  try { files = fs.readdirSync(visitorsDir).filter((f) => /^\d{4}-\d\d\.txt$/.test(f)).sort(); } catch { return []; }
+  const edge = new Date(Date.now() - 396 * 24 * 3600e3).toISOString().slice(0, 7);      // a month is over before its year is
+  const old = files.filter((f) => f.slice(0, 7) <= edge);
+  if (!old.length) return [];
+  const lines = (list) => list.flatMap((f) => fs.readFileSync(path.join(visitorsDir, f), 'utf8').split('\n'));
+  const bare = (line) => line.replace(/^-/, '');
+  const seen = lines(old);
+  const stay = new Set([...seen.filter((x) => x.startsWith('-')), ...lines(files.filter((f) => !old.includes(f)))].map(bare));
+  for (const f of old) fs.rmSync(path.join(visitorsDir, f));
+  return [...new Set(seen.filter((id) => isUuid(id) && !stay.has(id)))];
+}
 
 // ---------- organizations that don't want it ----------
 
