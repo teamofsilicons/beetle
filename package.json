@@ -9,6 +9,7 @@
     "start": "node server/index.js",
     "dev": "BEETLE_DEV=1 BEETLE_FAKE_OMNI=1 node server/index.js",
     "dev:models": "BEETLE_DEV=1 node server/index.js",
+    "dev:trust": "node tools/dev/trust.mjs",
     "dev:orgs": "node test/standins/dev-orgs.js",
     "dev:admin": "node tools/dev/admin.mjs"
   }

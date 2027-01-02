@@ -55,6 +55,8 @@ export function now(carbon, at = Date.now()) {
   const still = within(quiet, at) > 0;
   return { muted, quiet: still, rings: (!muted || mute.calls !== false) && (!still || quiet.calls === true) };
 }
+// Whether anything is set at all.
+export const isSet = (carbon) => { const { mute, quiet } = stored(carbon); return !!(mute || quiet); };
 // When what holds now ends by itself: in how many ms, or null.
 export function changes(carbon, at = Date.now()) {
   const { mute, quiet } = stored(carbon);

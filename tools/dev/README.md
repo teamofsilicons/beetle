@@ -30,6 +30,15 @@ and what was said; its first lines say how to add one.
 node tools/dev/fakering.mjs
 ```
 
+## The age step, terms, reports and the rest
+
+```
+npm run dev:trust
+```
+
+Beetle with everything of [docs/trust.md](../../docs/trust.md) switched on, at http://127.0.0.1:4747 (`BEETLE_PORT` moves it).
+`POST /api/dev/trust {"to": "new"}` puts the account where you want to see something; without `to` it lists the states.
+
 ## The admin panel, with people in trouble
 
 `admin.mjs` starts a Beetle with made-up people whose silicons crash, hang or can't think, an organization, and stand-ins of Silicon Accounts, Silicon

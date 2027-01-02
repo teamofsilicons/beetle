@@ -716,6 +716,9 @@ const left = new Set();
 // fn(spec, request): somebody asks to talk to a silicon by a link that asks first. fn(spec, id): a guest was taken out.
 export const onAsked = (fn) => asking.add(fn);
 export const onGuestOut = (fn) => left.add(fn);
+const letThem = new Set();
+// fn(spec, { uuid, id, name }): somebody who asked may talk to it now.
+export const onLetIn = (fn) => letThem.add(fn);
 // Whoever may let guests in says yes or no to who asked.
 export function answerAsked(session, spec, which, yes, origin) {
   const d = read();
@@ -727,5 +730,6 @@ export function answerAsked(session, spec, which, yes, origin) {
   }
   d.asked = d.asked.filter((x) => x !== a);
   write(d);
+  if (yes) for (const fn of letThem) fn(spec, a.who);
   return stateOf(d, spec, origin, session.old);
 }
