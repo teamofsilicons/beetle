@@ -50,7 +50,7 @@ final class DeviceBook {
     func thereOnly(_ d: Device, _ c: Cap) -> Bool { d.computer && (c.hereOnly || c.id == "clipboard") }
 
     func choose(_ d: Device, _ c: Cap, _ s: Silicon, _ word: String) async {
-        do { took(try await Beetle.api.put("/api/phone/access/silicons/\(s.handle.enc)", .of(["choices": .of([c.id: .string(word)]), "target": .string(d.id)]))) } catch { Toast.show(error.saying) }
+        do { took(try await Beetle.api.put("/api/phone/access/silicons/\(s.handle.enc)", .of(["choices": [c.id: word], "target": d.id]))) } catch { Toast.show(error.saying) }
         await read()
     }
 

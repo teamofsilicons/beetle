@@ -34,8 +34,6 @@ final class SettingsView: NSView {
     }
     required init?(coder: NSCoder) { nil }
 
-    /// The panel keeps clear of the window's three buttons, and leaves a rim of the window in sight.
-
     override func setFrameSize(_ s: NSSize) { super.setFrameSize(s); place() }
     private func place() {
         dim.frame = bounds
