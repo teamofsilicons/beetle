@@ -185,10 +185,9 @@ test('a device signed out is out of Beetle at once, and nothing else of theirs i
   assert.deepEqual([r.status, r.body.title], [200, 'Sign out Mac, MacBook Pro']);
   assert.equal((await theirs(sids.ana, '/api/silicons')).status, 401);
   assert.equal((await theirs(sids.ana1, '/api/silicons')).status, 200);
-  const after = (await person('ana')).devices.find((d) => d.kind === 'Mac');
-  assert.deepEqual([after.out, after.ref], [true, null]);
+  assert.ok(!(await person('ana')).devices.some((d) => d.kind === 'Mac'), 'a computer goes with its sign-in');
   assert.equal((await change('device.signout', 'ana', mac.ref)).status, 404);
-  assert.ok(JSON.parse(fs.readFileSync(path.join(data, 'records/phones/c_ana.json'), 'utf8')).devices['device-ana-0']);      // what they set up there is kept
+  assert.ok(!JSON.parse(fs.readFileSync(path.join(data, 'records/phones/c_ana.json'), 'utf8')).devices['device-ana-0']);
 });
 
 test('limits are read again, and one account checked', async () => {
