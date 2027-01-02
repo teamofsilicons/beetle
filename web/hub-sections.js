@@ -55,7 +55,7 @@ async function turn(on) {
   if (!on) { notify.turnOff(); here.changed(); return true; }
   const got = await notify.turnOn();
   here.changed();
-  if (got === 'blocked') toast('This browser is blocking notifications from Beetle. Allow them in its site settings.', 'bad');
+  if (got === 'blocked') toast('Your browser doesn’t let us notify you. You can change that in its settings for this site.', 'bad');
   return got === 'on';
 }
 async function phoneHears(when) {
@@ -75,7 +75,7 @@ function notifications(ctx, t) {
   return [
     ...loudness.groups(ctx, t),
     ['In this browser', [
-      supported ? { id: 'notify', title: 'Notifications', about: globalThis.Notification?.permission === 'denied' ? 'This browser is blocking them. Allow notifications for this page in its site settings.' : 'For messages and calls that come while you’re elsewhere.', words: 'alerts banners push',
+      supported ? { id: 'notify', title: 'Notifications', about: globalThis.Notification?.permission === 'denied' ? 'Your browser doesn’t let us notify you. You can change that in its settings for this site.' : 'So you don’t miss a message or a call while you’re elsewhere.', words: 'alerts banners push',
         end: () => toggle(notify.isOn(), async (on) => { const ok = await turn(on); t.redraw(); return ok; }, { label: 'Notifications', key: 'notify' }) }
         : { id: 'notify', title: 'Notifications', about: 'This browser can’t show them. Beetle’s app can.', words: 'alerts', href: '#/settings/updates' },
       supported ? pref('words', { title: 'Show what they say', about: 'Off: only who wrote.', words: 'preview message text privacy' }) : null,
@@ -112,7 +112,7 @@ function calls(ctx, t) {
       cameras.length > 1 ? { id: 'camera', title: 'Camera', about: 'The one a video call starts with.', words: 'video webcam', end: () => pick([['', 'The browser’s choice'], ...cameras.map((d) => [d.deviceId, d.label])], cameras.some((d) => d.deviceId === camera) ? camera : '', (v) => { try { if (v) localStorage.setItem(CAMERA, v); else localStorage.removeItem(CAMERA); } catch { /* private window */ } }, { label: 'Camera', key: 'camera' }) } : null,
     ]],
     ['Recording', [
-      { id: 'recording', title: 'Calls are recorded and transcribed', about: notice.agreed() ? 'You said yes to this, and to silicons seeing your video while your camera is on.' : 'Beetle tells you all of it before your first call, and asks.', words: 'consent privacy video transcript deepgram',
+      { id: 'recording', title: 'Calls are recorded and written down', about: notice.agreed() ? 'You said yes to this, and to silicons seeing your camera or your screen while you share them.' : 'Beetle tells you all of it before your first call, and asks.', words: 'consent privacy video transcript transcribed deepgram',
         end: notice.agreed() ? () => h('button', { class: 'btn sm', type: 'button', 'data-key': 'recording', onclick: () => { notice.again(); toast('Beetle asks again before your next call.'); t.redraw(); } }, 'Ask me again') : null },
     ]],
   ];

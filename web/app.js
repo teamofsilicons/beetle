@@ -45,6 +45,7 @@ import * as celebrate from './celebrate.js';
 import { trustPage } from './trust.js';
 import * as myData from './my-data.js';
 import * as trustCard from './trust-card.js';
+import * as askNotify from './ask-notify.js';
 import * as blocks from './blocks.js';
 import * as reports from './report.js';
 import { ownIs } from './trust-parts.js';
@@ -178,6 +179,7 @@ function noteStatus(handle, status) {
 // handle. Every new stream says the whole set. Only their dots change with it, so the list isn't drawn again.
 const atWork = new Map();
 function noteDoing(handle, doing) {
+  askNotify.works(handle, !!doing);
   if (doing) atWork.set(handle, doing); else if (!atWork.delete(handle)) return;
   for (const dot of document.querySelectorAll(`.pic-dot[data-of="${CSS.escape(handle)}"]`)) dotSays(dot, app.rail.items.find((x) => x.handle === handle));
 }
@@ -512,6 +514,7 @@ function tellOf(was, next) {
   const last = next.last;
   if (!app.hasRail || !last?.at || last.mine || String(last.at) <= String(was?.last?.at || '')) return;
   if (next.muted) return;                                  // a muted chat says nothing
+  if (next.handle) askNotify.answered(next.handle, next.title, here.changed);
   if (currentKey() === next.key && here.looking()) return;                                          // they are looking at it
   if (app.rail.dm && !next.unread) return;                 // read already (on another device), or an old one only now heard of
   tell({ ...next, of: app.me.account.id, at: last.at, from: last.from?.name, text: last.text });
@@ -959,7 +962,8 @@ function jumpNow(key) {
   tabhost.tellChat(key, { type: 'jump', id: app.jump.id });
   app.jump = null;
 }
-ownIs((id) => app.silicons.some((s) => s.role !== 'guest' && (s.id === id || `si:${s.handle}` === id)));
+// Of another account Beetle knows them from when it was open here last. Not known: the mark stands.
+ownIs((id, of) => ((of ? snapped(of)?.silicons : app.silicons) || []).some((s) => s.role !== 'guest' && (s.id === id || `si:${s.handle}` === id)));
 // Who a mention is: a card, from where they can be written to or saved.
 async function whoIs(id) {
   const r = await people.personDialog(app.me.account.id, id, { changed: loadRail });
@@ -1163,10 +1167,12 @@ async function signOut(everyone = false) {
   const many = accounts.several();
   const gone = everyone ? accounts.all().map((a) => a.account.id) : [me.id];
   const short = me.id.replace(/^c:/, '');
+  const { messages, drafts } = await tabhost.wouldLose(gone);
+  const lost = [messages ? `${messages} message${messages > 1 ? 's haven’t' : ' hasn’t'} gone out yet` : '', drafts ? `${drafts} draft${drafts > 1 ? 's aren’t' : ' isn’t'} in your account yet` : ''].filter(Boolean).join(', ');
   if (!await confirmBox({
     title: everyone ? `Sign out of all ${gone.length} accounts?` : many ? `Sign out of ${short}?` : 'Sign out of Beetle?',
-    text: `Signing out deletes unsynced drafts and unsent messages ${many && !everyone ? 'of this account' : ''} from this browser. Synced drafts stay in your account${everyone ? 's' : ''}.`.replace('  ', ' '),
-    action: everyone ? 'Sign out of all' : 'Sign out', danger: true,
+    text: lost ? `${lost.replace(', ', ' and ')}, and would be lost. Everything else is there when you come back.` : 'Everything is there when you come back.',
+    keep: 'Stay', action: everyone ? 'Sign out of all' : 'Sign out', danger: !!lost,
   })) return;
   let left;
   ending = true;                                           // the feed says the same of it in a moment, and has nothing to do then
@@ -1538,7 +1544,7 @@ function renderShell() {
       app.searchToggle, field,
       settings, app.compose),
     h('div', { class: 'side-filter' }, filterPills),
-    app.list, app.below, measure.card(), trustCard.card(), app.foot, sideGrip());
+    app.list, app.below, askNotify.card(), trustCard.card(), measure.card(), app.foot, sideGrip());
   root.replaceChildren(app.side, app.main);
   root.dataset.pane = narrow() && parseRoute().name === 'start' ? 'list' : 'main';   // until the first route says
   celebrate.start(app.side, { narrow, redraw: scheduleSide, work: () => !!app.me?.org });

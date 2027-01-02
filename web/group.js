@@ -193,7 +193,7 @@ export async function groupPage(does, main, cid) {
     const now = here.get(m.id);
     const pic = h('span', { class: 'group-face' }, face(m), now && !invited ? h('i', { class: 'group-dot', title: 'Here now' }) : null);
     const dots = h('button', { class: 'btn ghost icon sm', type: 'button', title: 'More', 'aria-label': `More about ${m.name}` }, icon('dots-three'));
-    const items = invited ? [info.may?.invite || info.may?.manage ? { label: 'Withdraw invitation', icon: 'x', danger: true, run: () => take(m, dots, true) } : null] : [
+    const items = invited ? [info.may?.invite || info.may?.manage ? { label: 'Take back the invitation', icon: 'x', danger: true, run: () => take(m, dots, true) } : null] : [
       m.me ? null : { label: m.kind === 'silicon' ? 'About this silicon' : 'About this person', icon: 'user', run: () => does.who(m.id) },
       'sep',
       info.may?.manage && !m.deleted ? (m.owner ? (owners() > 1 ? { label: 'No longer an owner', icon: 'crown-simple', run: () => owner(m, dots, false) } : null) : { label: 'Make an owner', icon: 'crown-simple', run: () => owner(m, dots, true) }) : null,
@@ -231,8 +231,8 @@ export async function groupPage(does, main, cid) {
   }
   const owner = (m, btn, yes) => change(btn, () => api(`${url}/owners/${enc(m.id)}`, { method: yes ? 'PUT' : 'DELETE', body: {} }), yes ? `${m.name} is an owner now` : `${m.name} is no longer an owner`);
   async function take(m, btn, invited = false) {
-    const sure = await confirmBox(invited ? { title: `Withdraw ${m.name}’s invitation?`, action: 'Withdraw', danger: true }
-      : { title: `Take ${m.name} out?`, text: `${m.name} won’t see this group any more. What they sent stays.`, action: 'Take out', danger: true });
+    const sure = await confirmBox(invited ? { title: `Take back ${m.name}’s invitation?`, text: `${m.name} may have seen it already, but can’t come in with it any more.`, keep: 'Keep it', action: 'Take it back', danger: true }
+      : { title: `Take ${m.name} out?`, text: `${m.name} won’t see this group any more. What ${m.name} wrote stays.`, action: `Take ${m.name} out`, danger: true });
     if (sure) await change(btn, () => api(`${url}/members/${enc(m.id)}`, { method: 'DELETE', body: {} }));
   }
   async function addPeople() {
@@ -278,7 +278,7 @@ export async function groupPage(does, main, cid) {
     cp.addEventListener('click', async () => { if (await copy(link.link)) toast('Link copied', 'good'); });
     const more = h('button', { class: 'btn ghost icon sm', type: 'button', title: 'More', 'aria-label': 'More about the link' }, icon('dots-three'));
     more.addEventListener('click', () => menu(more, [
-      { label: 'Make a new link', icon: 'arrows-clockwise', run: async () => { if (await confirmBox({ title: 'Make a new link?', text: 'The old one stops working.', action: 'Make a new link' })) await set(null, () => api(`${url}/link`, { method: 'POST', body: { renew: true } }), 'New link made')(); } },
+      { label: 'Make a new link', icon: 'arrows-clockwise', run: async () => { if (await confirmBox({ title: 'Make a new link?', text: 'The old one stops working. Who is in already stays in.', action: 'Make a new link' })) await set(null, () => api(`${url}/link`, { method: 'POST', body: { renew: true } }), 'New link made')(); } },
       { label: 'Turn off', icon: 'link-break', danger: true, run: set(null, () => api(`${url}/link`, { method: 'DELETE', body: {} }), 'The link is off') },
     ]));
     linked.replaceChildren(label('Group link'), h('div', { class: 'list' },
@@ -339,12 +339,12 @@ export async function groupPage(does, main, cid) {
       row('flag', 'Report', { run: () => report({ type: 'group', chat: cid }) }),
       info.may?.leave ? row('sign-out', 'Leave group', { danger: true, run: leave }) : null,
       info.may?.end ? row('trash', 'Delete group', { danger: true, run: async () => {
-        if (await confirmBox({ title: `Delete ${info.title}?`, text: 'Everyone is taken out, and nobody can read it any more. This can’t be undone.', action: 'Delete', danger: true })) await change(null, () => api(url, { method: 'DELETE', body: {} }));
+        if (await confirmBox({ title: `Delete ${info.title} for everyone?`, text: 'Nobody can read it any more, you included, and it can’t be brought back.', keep: 'Keep it', action: 'Delete it', danger: true })) await change(null, () => api(url, { method: 'DELETE', body: {} }));
       } }) : null));
   }
   async function leave() {
     if (!info.may.heir) {
-      if (await confirmBox({ title: `Leave ${info.title}?`, text: 'Someone in the group can invite you back.', action: 'Leave', danger: true })) await change(null, () => api(`${url}/leave`, { method: 'POST', body: {} }));
+      if (await confirmBox({ title: `Leave ${info.title}?`, text: 'You won’t see it any more, and what you wrote stays. Somebody in the group can invite you back.', keep: 'Stay', action: 'Leave', danger: true })) await change(null, () => api(`${url}/leave`, { method: 'POST', body: {} }));
       return;
     }
     // Its only owner: somebody else owns it from then on.
@@ -352,8 +352,8 @@ export async function groupPage(does, main, cid) {
     let next = others[0]?.id;
     const list = h('div', { class: 'list group-heirs', role: 'radiogroup', 'aria-label': 'Who owns it next' }, others.map((m) => h('label', { class: 'item' }, face(m), h('span', { class: 'grow' }, h('b', {}, m.name), m.name !== m.id ? h('p', { class: 'mono' }, m.id) : null),
       h('input', { type: 'radio', name: 'heir', checked: m.id === next, onchange: () => { next = m.id; } }))));
-    await modal({ title: `Leave ${info.title}?`, body: h('div', { class: 'stack' }, h('p', { class: 'lead' }, 'You are its only owner. Choose who owns it next.'), list),
-      actions: [{ label: 'Cancel' }, { label: 'Leave', kind: 'danger', run: () => change(null, () => api(`${url}/leave`, { method: 'POST', body: { owner: next } })) }] });
+    await modal({ title: `Leave ${info.title}?`, body: h('div', { class: 'stack' }, h('p', { class: 'lead' }, 'You’re its only owner. Who should look after it next?'), list),
+      actions: [{ label: 'Stay' }, { label: 'Hand on and leave', kind: 'danger', run: () => change(null, () => api(`${url}/leave`, { method: 'POST', body: { owner: next } })) }] });
   }
 
   let first = true;

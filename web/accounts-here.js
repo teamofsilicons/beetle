@@ -140,7 +140,7 @@ export function useAnother({ signOut }) {
 export function endedWords(a) {
   if (a?.why === 'removed') return `You’re no longer in ${spaceName(a.space)}. Its chats and silicons are closed to you now.`;
   if (a?.why === 'by_admin') return `You’ve been signed out of ${spaceName(a.space)}. One of its admins did that. You can sign in again any time.`;
-  return 'You were signed out.';
+  return 'You’ve been signed out. Sign in again and you’re back where you were.';
 }
 const APPS = { dm: 'Silicon DM', ring: 'Silicon Ring', briefcase: 'Silicon Briefcase', write: 'Silicon Write', calc: 'Silicon Calc', present: 'Silicon Present', 'silicon-organizations': 'Silicon Organizations', 'silicon-contacts': 'Silicon Contacts' };
 // What its organization has to allow first: an app Beetle needs, or Beetle itself.

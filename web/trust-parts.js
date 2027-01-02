@@ -25,6 +25,7 @@ export const boldStart = (text) => { const at = text.indexOf(':'); return at < 0
 // mark AI"). app.js says which are one's own.
 let own = () => false;
 export const ownIs = (fn) => { own = fn; };
-export const isOwn = (id) => own(String(id || ''));
-export const needsMark = (id) => /^si:/.test(String(id || '')) && !isOwn(id);
-export const aiMark = (id) => (needsMark(id) ? [' ', h('span', { class: 'ai-mark' }, 'AI')] : null);
+// `of`: for another account of this browser than the page's own.
+export const isOwn = (id, of = '') => own(String(id || ''), of);
+export const needsMark = (id, of = '') => /^si:/.test(String(id || '')) && !isOwn(id, of);
+export const aiMark = (id, of = '') => (needsMark(id, of) ? [' ', h('span', { class: 'ai-mark' }, 'AI')] : null);

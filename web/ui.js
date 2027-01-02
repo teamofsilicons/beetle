@@ -20,9 +20,9 @@ const WAITS = new Set(['agree_first', 'too_young', 'account_paused', 'account_cl
 // Status 0 is a request that never got an answer.
 export class ApiError extends Error {
   constructor(status, body) {
-    super(body?.error?.message || (!status ? 'Can’t reach Beetle. Check your connection.'
-      : status >= 502 && status <= 504 ? 'Beetle isn’t answering right now. Try again in a moment.'
-        : `Something went wrong (${status}). Try again.`));
+    super(body?.error?.message || (!status ? 'We can’t reach Beetle. Is your internet on?'
+      : status >= 502 && status <= 504 ? 'Beetle isn’t answering right now. That’s on our side. Please try again in a moment.'
+        : `That didn’t work${status >= 500 ? ', and it’s on our side' : ''}. Please try again. (${status})`));
     this.status = status;
     this.code = body?.error?.code;
     this.hint = body?.error?.hint;
@@ -402,7 +402,7 @@ export function modal({ title, body, wide = false, top = false, actions = [] }) 
     const box = h('div', { class: `modal${wide ? ' wide' : ''}`, role: 'dialog', 'aria-modal': 'true', 'aria-label': title, tabindex: '-1' },
       h('header', {}, h('h2', {}, title), h('button', { class: 'btn icon ghost', type: 'button', 'aria-label': 'Close', onclick: () => done(undefined) }, icon('x'))),
       body == null ? null : h('div', { class: 'modal-body' }, typeof body === 'function' ? body(done) : body),
-      actions.length ? h('footer', {}, actions.map((a) => h('button', { class: `btn ${a.kind || ''}`.trim(), type: 'button', onclick: async (e) => {
+      actions.length ? h('footer', {}, actions.map((a) => h('button', { class: `btn ${a.kind || ''}`.trim(), type: 'button', 'aria-label': a.spoken || null, onclick: async (e) => {
         if (!a.run) { done(a.value); return; }
         // The button is kept now: once the click has been handled, the event no longer knows it.
         const btn = e.currentTarget;
@@ -456,8 +456,9 @@ whose.onSwitch(() => {
   approving = null;
 });
 
-export function confirmBox({ title, text = '', action = 'Continue', danger = false }) {
-  return modal({ title, body: text ? h('p', { class: 'lead' }, text) : null, actions: [{ label: 'Cancel' }, { label: action, kind: danger ? 'danger' : 'primary', value: true }] });
+// `keep`: what the other button says, where "Cancel" could mean two things: "Keep it", "Stay".
+export function confirmBox({ title, text = '', action = 'Continue', keep = 'Cancel', danger = false }) {
+  return modal({ title, body: text ? h('p', { class: 'lead' }, text) : null, actions: [{ label: keep }, { label: action, kind: danger ? 'danger' : 'primary', value: true }] });
 }
 
 export function debounce(fn, ms = 300) {

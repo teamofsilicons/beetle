@@ -668,7 +668,7 @@
   const threadEvents = new Set(['status', 'doing', 'message', 'message.gone', 'history', 'blocked', 'reaction', 'receipt', 'typing', 'shown', 'unavailable',
     'turn.start', 'turn.step', 'turn.text', 'turn.end', 'storage', 'standard', 'delete.going', 'muted', 'layout', 'look', 'inset', 'jump', 'call.log']);
   const threadMethods = new Set(['files', 'media', 'download', 'open', 'copy', 'card', 'preview', 'warm', 'saveLink', 'gifs', 'emoji', 'emojiAll',
-    'forward', 'edits', 'react', 'deleteMessages', 'inspect', 'back', 'find', 'call', 'mute', 'stop', 'fresh', 'settings', 'home', 'storage', 'action', 'share',
+    'forward', 'edits', 'react', 'deleteMessages', 'deleteUnsent', 'inspect', 'back', 'find', 'call', 'mute', 'stop', 'fresh', 'settings', 'home', 'storage', 'action', 'share',
     'pins', 'pin', 'lookIn', 'who', 'report', 'side', 'calls', 'callPast']);
   let toThread = [];
   function tellThread(event) {
@@ -1171,8 +1171,8 @@
       } else if (off) {
         const who = state.silicon.name;
         refs.notice.replaceChildren(
-          el('span', {}, st === 'starting' ? `${who} is starting…` : st === 'crashed' ? `${who} stopped unexpectedly. ${state.status.lastError ? state.status.lastError.split('\n').pop() : ''}` : `${who} is ${st === 'paused' ? 'paused' : 'not running'}.`),
-          st === 'starting' || guest ? '' : el('button', { type: 'button', onclick: () => ask('action', st === 'paused' ? 'resume' : 'restart').catch((e) => toast(e.message)) }, st === 'paused' ? 'Resume' : 'Start it'));
+          el('span', {}, st === 'starting' ? `${who} is starting…` : `${who} ${st === 'paused' ? 'is paused' : 'isn’t running right now'}.${guest ? '' : ' Start it, and it can answer.'}`),
+          st === 'starting' || guest ? '' : el('button', { type: 'button', onclick: () => ask('action', st === 'paused' ? 'resume' : 'restart').catch((e) => toast(e.message)) }, `Start ${who}`));
       }
     }
     renderSend();
@@ -1459,7 +1459,7 @@
     if (held(e) && features.forward && bubbly(e)) items.push(['arrow-bend-up-right', 'Forward', counted('message.forward', () => forward([e.id])), '', 'stay']);
     if (held(e) && e.role === 'user' && e.text && refs.replybar) items.push(['pencil-simple', 'Edit', counted('message.edit', () => startEdit(e))]);
     if (held(e) && features.pins && bubbly(e)) items.push(e.pinned ? ['push-pin-slash', 'Unpin', counted('message.pin', () => setPin(e, false))] : ['push-pin', 'Pin', counted('message.pin', () => setPin(e, true))]);
-    if (e.pending === 'failed') items.push(['arrow-clockwise', 'Send again', counted('message.again', () => retry(e.id))], 'sep', ['trash', 'Delete', () => discard(e.id), 'danger']);
+    if (e.pending === 'failed') items.push(['arrow-clockwise', 'Try again', counted('message.again', () => retry(e.id))], 'sep', ['trash', 'Delete', () => discard(e.id), 'danger']);
     items.push('sep');
     if (selectable(e)) items.push(['check-circle', 'Select', counted('message.select', () => togglePick(e.id))]);
     const file = e.pending ? null : e.attachments?.find((a) => downloads(a) && (['file', 'image', 'video'].includes(a.kind) || (a.kind === 'audio' && !a.voice)));
@@ -2649,7 +2649,7 @@
         v.busy = false;
         v.unsent = true;
         refs.rec.classList.add('unsent');
-        refs.recTime.textContent = 'Not sent';
+        refs.recTime.textContent = NOT_YET;
         refs.recSend.disabled = false;
         if (document.hasFocus()) refs.recSend.focus();
       }
@@ -2659,6 +2659,7 @@
     endVoice();
     deliver('', [note], { replyTo: takeReply() }).catch((e) => toast(e.message));
   }
+  const NOT_YET = 'Not sent yet. It’s still here.';
   function voiceLevel(level) {
     if (!voice || voice.busy || voice.unsent) return;
     const bar = refs.recMeter.firstChild;
@@ -3245,8 +3246,8 @@
     if (e.stopReason === 'cancelled') bits.push(el('span', {}, 'Stopped'));
     if (e.pending === 'sending') bits.push(el('span', waits.has(e.id) ? { 'data-up': e.id } : {}, waits.has(e.id) ? waitWords(e.id) : 'Sending…'));
     if (e.pending === 'failed') {
-      bits.push(el('span', { class: 'bt-failed', title: e.problem || null }, 'Not delivered'), el('span', { class: 'bt-failed', 'aria-hidden': 'true' }, '·'),
-        el('button', { type: 'button', class: 'bt-retry', onclick: () => retry(e.id) }, 'Retry'));
+      bits.push(el('span', { class: 'bt-failed', title: ['This hasn’t gone out yet. It’s safe here.', e.problem].filter(Boolean).join(' ') }, 'Not sent yet'), el('span', { class: 'bt-failed', 'aria-hidden': 'true' }, '·'),
+        el('button', { type: 'button', class: 'bt-retry', onclick: () => retry(e.id) }, 'Try again'));
     }
     return bits.length ? el('div', { class: 'bt-meta' }, bits) : null;
   }
@@ -3672,17 +3673,22 @@
   function stuckWords(b) {
     const who = b.providers?.length ? listed(b.providers) : 'its provider';
     const many = b.providers?.length > 1;
-    if (b.reason !== 'limit') return `Can’t answer: ${who} ${many ? 'are' : 'is'} signed out.${!b.canFix && b.custodian ? ` Ask ${b.custodian} to sign it in again.` : ''}`;
+    const said = `${state.silicon.name} can’t answer right now: `;
+    const accounts = `${b.providers?.length ? `${listed(b.providers)} ` : 'AI '}account${many ? 's' : ''}`;
+    if (b.reason !== 'limit') {
+      return said + (b.canFix ? `${b.providers?.length ? who : 'its AI account'} want${many ? '' : 's'} you to sign in again. Once you have, write to ${state.silicon.name} again.`
+        : `its ${accounts} need${many ? '' : 's'} a new sign-in.${b.custodian ? ` ${b.custodian} can do that.` : ''}`);
+    }
     const t = tsOf(b.resets);
-    const back = !t ? '' : daysAgo(t) === 0 ? ` Back at ${clock(t)}.` : ` Back on ${new Date(t).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })} at ${clock(t)}.`;
-    return `Can’t answer: ${who} ${many ? 'have reached their limits' : 'has reached its limit'}.${back}`;
+    const back = !t ? '' : daysAgo(t) === 0 ? ` ${many ? 'They’re' : 'It’s'} back at ${clock(t)}.` : ` ${many ? 'They’re' : 'It’s'} back on ${new Date(t).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })} at ${clock(t)}.`;
+    return `${said}${b.canFix && !state.silicon.org ? 'your' : 'its'} ${accounts} ${many ? 'have reached their limits' : 'has reached its limit'}.${back}`;
   }
   let stuckView = null;
   function stuckRow() {
     const b = state.blocked;
     const key = JSON.stringify(b);
     if (stuckView?.key === key) return stuckView.node;
-    const go = b.canFix ? el('button', { type: 'button', class: 'bt-error-go', onclick: () => ask('home').catch(() => {}) }, b.reason === 'limit' ? 'Add an account' : 'Sign in') : null;
+    const go = b.canFix ? el('button', { type: 'button', class: 'bt-error-go', onclick: () => ask('home').catch(() => {}) }, b.reason === 'limit' ? 'Use another account' : 'Sign in') : null;
     const node = el('div', { class: 'bt-msg silicon si stuck', 'data-first': '', 'data-last': '', role: 'status' },
       el('div', { class: 'bt-line' }, el('div', { class: 'bt-stack' }, el('div', { class: 'bt-error' }, ic('warning'), el('span', { class: 'bt-error-text' }, stuckWords(b)), go))));
     stuckView = { key, node };
@@ -4261,7 +4267,8 @@
     attempt(id).catch((err) => toast(err.message));
   }
   // A message that never went, taken off this page. It was never in Beetle, so nothing else changes.
-  function discard(id) {
+  async function discard(id) {
+    if (!await ask('deleteUnsent').catch(() => false)) return;
     const local = entryById(id);
     if (!local || local.pending !== 'failed') return;
     if (notes.has(id)) { ask('voice', 'drop', notes.get(id).ref).catch(() => {}); notes.delete(id); }
@@ -4637,14 +4644,14 @@
         // A voice note not sent yet, from before this chat was drawn again: still uploading, or to be
         // sent again or thrown away. Not over one being recorded here.
         if (voice && !voice.unsent) break;
-        if (!refs.rec) { toast('Your voice note was not sent.'); ask('voice', 'cancel').catch(() => {}); break; }
+        if (!refs.rec) { toast('Your voice note didn’t go out, and we couldn’t keep it. We’re sorry.'); ask('voice', 'cancel').catch(() => {}); break; }
         clearInterval(voice?.tick);
         voice = { began: 0, tick: 0, busy: !!ev.sending, unsent: true };
         refs.form.classList.add('recording');
         refs.rec.hidden = false;
         refs.rec.classList.toggle('unsent', !ev.sending);
         refs.recMeter.replaceChildren();
-        refs.recTime.textContent = ev.sending ? 'Sending…' : 'Not sent';
+        refs.recTime.textContent = ev.sending ? 'Sending…' : NOT_YET;
         refs.recSend.disabled = !!ev.sending;
         break;
       case 'attach.files':

@@ -38,7 +38,7 @@ export const behind = () => !!newest && newest !== mine;
 export async function refresh() {
   if (typed?.isConnected && typed.value) {
     typed.blur();                          // a field that saves itself when it is left does so now
-    if (typed.closest('.modal, form, .create') && !await confirmBox({ title: 'Refresh now?', text: 'What you typed here isn’t saved yet.', action: 'Refresh' })) return;
+    if (typed.closest('.modal, form, .create') && !await confirmBox({ title: 'Refresh now?', text: 'What you typed here isn’t saved yet and would be lost.', keep: 'Keep writing', action: 'Refresh' })) return;
   }
   const until = Date.now() + 8000;
   while (going && Date.now() < until) await new Promise((r) => { setTimeout(r, 50); });

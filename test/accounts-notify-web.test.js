@@ -62,7 +62,7 @@ test('a message and a call for another account say whose they are, and open ther
     assert.equal(await win.run(() => window.noted.filter((n) => /seven/.test(n.body))[0].tag.startsWith('beetle:c:dev ')), true, 'the same in a tab of the other account, so two tabs show one');
     await event('c:dev', { type: 'ring' });
     await heard(win, 'Pebble is calling · Individual: Open Beetle to answer.');
-    await shows(win, '.ringing', 'Pebble · Individual');
+    await shows(win, '.ringing', 'Pebble AI · Individual');
     assert.equal(await win.run(() => location.pathname), '/@dev.acme/');
     await win.run(() => { window.looks = true; window.noted.find((n) => /seven/.test(n.body)).onclick(); });
     await win.until(() => location.pathname === '/@dev/' && location.hash.startsWith('#/c/'));
@@ -77,7 +77,7 @@ test('answering a call for another account goes over to it, after the word about
     await listens(win, 'c:dev');
     await event('c:dev', { type: 'ring' });
     await win.until(() => { const b = document.querySelector('.ringing .answer'); b?.click(); return !!b; });
-    await shows(win, '.modal', 'Silicon Ring records and transcribes every call.');
+    await shows(win, '.modal', 'Every call is recorded and written down');
     assert.equal(await win.run(() => location.pathname), '/@dev.acme/', 'nothing changes before the yes');
     await win.until(() => { const b = [...document.querySelectorAll('.modal footer button')].find((n) => n.textContent === 'Agree and answer'); b?.click(); return !!b; });
     await win.until(() => location.pathname === '/@dev/');
@@ -93,7 +93,7 @@ test('a call for another account rings also where the list of accounts comes aft
     await event('c:dev', { type: 'ring' });
     await win.until(() => window.fed.some((e) => e.type === 'call.ring'));
     assert.equal(await win.run(() => localStorage.getItem('beetle:accounts')), null, 'the list is still on its way');
-    await shows(win, '.ringing', 'Pebble · Individual');
+    await shows(win, '.ringing', 'Pebble AI · Individual');
   } finally { await win.close(); }
 });
 

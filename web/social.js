@@ -935,11 +935,11 @@ export function shareDialog(ctx, silicon) {
         });
       };
       // The x on a row: asks first when `text` says what happens, then shows it is working.
-      const remove = (title, text, key, path) => {
+      const remove = (title, text, key, path, words = { action: 'Remove' }) => {
         const b = h('button', { class: 'btn sm ghost icon', type: 'button', title, 'aria-label': title, 'data-key': key }, icon('x'));
         b.addEventListener('click', async () => {
           if (isBusy(b)) return;
-          if (text && !(await confirmBox({ title, text, action: 'Remove', danger: true }))) return;
+          if (text && !(await confirmBox({ title, text, ...words, danger: true }))) return;
           const had = document.activeElement === b;
           try { await busy(b, () => ask(path, { method: 'DELETE', body: {} })); } catch (e) { oops(e); return; }
           if (had && !b.isConnected && !gone(people)) people.closest('.modal')?.focus({ preventScroll: true });   // its row is gone
@@ -961,7 +961,7 @@ export function shareDialog(ctx, silicon) {
             remove(`Remove ${g.name}`, `${g.name} will no longer see ${name} in Beetle.`, `guest:${g.id}`, `${url}/guests/${enc(g.id)}`))),
           waiting.map((i) => h('div', { class: 'item' }, h('span', { class: 'avatar', 'data-tone': 'blue' }, icon('envelope-simple', 'fill')),
             h('div', { class: 'grow' }, h('b', {}, i.to), h('p', {}, `Invited ${ago(i.created_at)}`)),
-            remove(`Withdraw the invite to ${i.to}`, '', `invite:${i.id}`, `${url}/invites/${enc(i.id)}`))));
+            remove(`Take back the invitation to ${i.to}`, `${i.to} may have seen it already, but can’t come in with it any more.`, `invite:${i.id}`, `${url}/invites/${enc(i.id)}`, { keep: 'Keep it', action: 'Take it back' }))));
         if (had) people.querySelector(`[data-key="${CSS.escape(had)}"]`)?.focus({ preventScroll: true });
       }
 
@@ -976,7 +976,7 @@ export function shareDialog(ctx, silicon) {
       const renew = h('button', { class: 'btn ghost icon', type: 'button', title: 'Make a new link (the old one stops working)', 'aria-label': 'Make a new link' }, icon('arrows-clockwise'));
       renew.addEventListener('click', async () => {
         if (isBusy(renew)) return;
-        if (!(await confirmBox({ title: 'Make a new link?', text: 'The old link stops working. People who already have access keep it.', action: 'Make a new link' }))) return;
+        if (!(await confirmBox({ title: 'Make a new link?', text: 'The old one stops working. Who is in already stays in.', action: 'Make a new link' }))) return;
         try { await busy(renew, () => ask(url, { method: 'POST', body: { action: 'link', renew: true } })); toast('New link made.', 'good'); } catch (e) { oops(e); }
       });
 
