@@ -126,7 +126,7 @@ let away = null;
 const aways = () => (away ||= readJson(awayFile, {}) || {});
 const hashes = (account) => [account?.uuid, account?.id].filter(Boolean).map((x) => mac(`away|${String(x).toLowerCase()}`));
 const markOf = (account) => hashes(account).map((h) => aways()[h]).find((m) => m?.until > Date.now()) || null;
-const isAway = (account) => !!markOf(account);
+export const isAway = (account) => !!markOf(account);      // whoever keeps names asks this first: none of theirs may be kept
 // `by`: who said so, 'date' (they did, here), 'signal' or 'accounts'.
 function turnAway(account, by) {
   const until = Date.now() + AWAY_ACCOUNT;

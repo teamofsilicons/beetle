@@ -156,7 +156,8 @@ export function hold(uuid, { on = true, words = '', until = null, by }) {
 // ---------- the day ----------
 
 const others = [];
-// fn({ uuid, id }): what another module keeps about somebody goes (the analytics, organizations).
+// fn({ uuid, id, why }): what another module keeps about somebody goes (the analytics, organizations). `why` as in leaving/<uuid>.json:
+// of somebody under 18 ('age') nothing may stay anywhere, not even what an organization's log keeps of everybody else who left.
 export const also = (fn) => { others.push(fn); };
 const trashDir = path.join(config.dataDir, 'trash');
 const names = (folder) => { try { return fs.readdirSync(folder); } catch { return []; } };
@@ -206,7 +207,7 @@ function groupLinks(l) {
 const STEPS = [
   ['silicons', async (l, session) => { for (const s of mySilicons(l.id)) await removeSilicon(s, session, l); emptyTrash(l); }],
   ['home', emptyHome],
-  ['others', async (l) => { for (const fn of others) await fn({ uuid: l.uuid, id: l.id }); }],
+  ['others', async (l) => { for (const fn of others) await fn({ uuid: l.uuid, id: l.id, why: l.why }); }],
   ['sign-ins', async (l) => {
     for (const s of auth.signIns().filter((x) => x.account.uuid === l.uuid || x.account.id === l.id)) if (!config.dev) auth.logout({ headers: { cookie: `beetle_sid=${s.sid}` } }, { setHeader() {} });
     for (const d of Object.keys(phone.peek(l.id).devices || {})) phone.unregister({ sid: '', account: { id: l.id, uuid: l.uuid } }, d);      // and Google and Apple are asked nothing more about it
