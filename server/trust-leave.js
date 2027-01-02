@@ -235,7 +235,7 @@ export async function signingOut(sessions) {
 }
 const STEPS = [
   ['drafts', async (l) => {
-    if (l.why === 'accounts') return;                                       // no sign-in of theirs is good any more
+    if (l.why === 'accounts') return;                                       // no sign-in of theirs is good any more, and Silicon DM deletes them itself then
     for (const s of signInsOf(l)) { try { await clearDrafts(s); return; } catch { /* another sign-in of theirs may still work */ } }
   }],
   ['silicons', async (l, session) => { for (const s of mySilicons(l.id)) await removeSilicon(s, session, l); emptyTrash(l); }],
