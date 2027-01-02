@@ -38,10 +38,10 @@ export const KEEP = 32;
 const BEFORE = 1000000;
 const MAX_LINE = 16000;
 const FILE = /^(p?)(\d{6})\.jsonl$/;
-const HANDLE = /^[a-z0-9][a-z0-9_-]{1,28}[a-z0-9]$/;
+const HANDLE = /^[a-z0-9][a-z0-9_-]{1,28}[a-z0-9](\.[a-z0-9_-]{3,30})?$/;
 export const nameOf = (seq) => (seq < 0 ? `p${String(BEFORE + seq).padStart(6, '0')}.jsonl` : `${String(seq).padStart(6, '0')}.jsonl`);
 const seqOf = (name) => { const m = FILE.exec(name); return m ? (m[1] ? Number(m[2]) - BEFORE : Number(m[2])) : null; };
-const unitOf = (handle) => new RegExp(`^beetle-si-\\d+-${handle.replace(/[-]/g, '\\-')}\\.service$`);
+const unitOf = (handle) => new RegExp(`^beetle-si-\\d+-${handle.replace(/[-.]/g, '\\$&')}\\.service$`);
 
 // ---------- one journal entry -> one log line ----------
 

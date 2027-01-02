@@ -1,5 +1,7 @@
 package com.teamofsilicons.beetle.ui.chat
 
+import com.teamofsilicons.beetle.ui.Floating
+
 // Where things sit when a message is pressed and held (ui/chat/MessageLift.kt draws it): the part
 // that can be tried without a phone. All in pixels, down from the top of the room there is.
 
@@ -23,17 +25,16 @@ object Lift {
         val room = (bottom - top).coerceAtLeast(0f)
         val above = if (bar > 0f) bar + gap else 0f
         val keep = minOf(least, bubbleHeight)
-        val cardHeight = minOf(card, (room - above - gap - keep).coerceAtLeast(0f))
+        val cardHeight = Floating.length(card, top + above + keep + gap, bottom)
         val shown = minOf(bubbleHeight, (room - above - gap - cardHeight).coerceAtLeast(keep))
         val highest = top + above
         val lowest = bottom - gap - cardHeight - shown
-        val y = if (lowest < highest) highest else bubbleTop.coerceIn(highest, lowest)
+        val y = Floating.inside(bubbleTop, shown, highest, lowest + shown)
         return Lifted(bar = y - above, bubble = y, shown = shown, card = y + shown + gap, cardHeight = cardHeight)
     }
 
     /** Where a bar or card [width] wide starts: at the bubble's own side ([mine]: its right edge), kept inside [left]..[right]. */
     fun side(mine: Boolean, bubbleLeft: Float, bubbleRight: Float, width: Float, left: Float, right: Float): Float {
-        val x = if (mine) bubbleRight - width else bubbleLeft
-        return if (right - width < left) left else x.coerceIn(left, right - width)
+        return Floating.inside(if (mine) bubbleRight - width else bubbleLeft, width, left, right)
     }
 }

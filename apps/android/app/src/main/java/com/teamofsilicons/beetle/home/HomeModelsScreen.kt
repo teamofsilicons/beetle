@@ -195,7 +195,7 @@ private fun ModelSheet(lane: Lane, a: String, onDismiss: () -> Unit) {
     val free = m.lanes.filter { it.id != lane.id && it.family == lane.family && a !in it.models }
     val picked = copy
     Sheet(onDismiss, title = when (picked) { null -> m.words(a).title; true -> "Also use it for"; false -> "Move it to" }) {
-        Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
+        Column {
             if (picked != null) free.forEach { l -> SheetItem(l.icon, l.label) { onDismiss(); m.move(lane.id, a, l.id, l.models.size, copy = picked) } }
             else {
                 if (lane.models.firstOrNull() != a) SheetItem(Ph.ArrowUp, "Use first") { onDismiss(); m.move(lane.id, a, lane.id, 0) }
@@ -217,7 +217,7 @@ private fun AddSheet(lane: Lane, onDismiss: () -> Unit) {
     val groups = m.addable(lane.id, q)
     Sheet(onDismiss, title = "Add to ${lane.label}") {
         Field(q, { q = it }, "Search models", Modifier.padding(horizontal = 20.dp), icon = Ph.MagnifyingGlass)
-        Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()).padding(horizontal = 6.dp)) {
+        Column(Modifier.padding(horizontal = 6.dp)) {
             groups.forEach { (name, list) ->
                 SectionLabel(name, Modifier.padding(start = 10.dp))
                 list.forEach { a -> val w = m.words(a); ListRow(w.title, detail = w.detail, leading = { ProviderMark(w.provider, 20.dp) }, divider = false) { Feel.tick(); onDismiss(); m.add(lane.id, a) } }
@@ -235,7 +235,7 @@ private fun ResetSheet() {
     val scope = rememberCoroutineScope()
     var on by remember(r) { mutableStateOf(r.changes.filter { !(r.latest && it.yours) }.map { it.id }.toSet()) }
     var busy by remember(r) { mutableStateOf(false) }
-    Sheet({ if (!busy) m.reset = null }, title = if (r.latest) "The latest lists" else if (r.only != null) "Put it back" else "Put the lists back") {
+    Sheet({ if (!busy) m.reset = null }, title = if (r.latest) "The latest lists" else if (r.only != null) "Put it back" else "Put the lists back", own = true) {
         Column(Modifier.weight(1f, fill = false).heightIn(max = 480.dp).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text(
                 if (r.latest) "Omni, which picks the models, changed what it suggests." + if (r.changes.any { it.yours }) " Lists you changed stay as they are unless you turn them on here." else ""

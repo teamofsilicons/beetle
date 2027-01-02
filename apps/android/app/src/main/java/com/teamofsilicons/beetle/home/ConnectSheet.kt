@@ -13,11 +13,9 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -78,7 +76,7 @@ fun ConnectSheet(s: ConnectSteps, onDone: (ConnectSteps) -> Unit) {
         }
         LaunchedEffect(s.connected) { if (s.connected != null) { Feel.receive(context); Connecting.done()?.let(onDone) } }
 
-        Column(Modifier.fillMaxWidth().heightIn(max = 640.dp).verticalScroll(rememberScrollState()).imePadding().padding(horizontal = 20.dp)) {
+        Column(Modifier.fillMaxWidth().imePadding().padding(horizontal = 20.dp)) {
             Row(Modifier.semantics(mergeDescendants = true) { heading() }, verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(44.dp).clip(Shapes.control).background(Ui.muted), contentAlignment = Alignment.Center) { ProviderMark(s.provider.id, 24.dp) }
                 Column(Modifier.padding(start = 12.dp)) {

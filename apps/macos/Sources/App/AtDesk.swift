@@ -32,7 +32,7 @@ final class AtDesk {
         locked = s == nil || s?["CGSSessionScreenIsLocked"] as? Bool == true || s?[kCGSessionOnConsoleKey as String] as? Bool == false || CGDisplayIsAsleep(CGMainDisplayID()) != 0
     }
 
-    func now() -> Here.Desk { Here.Desk(idle: Self.idle, open: !locked && !asleep, front: Beetle.foreground) }
+    func now() -> Here.Desk { Here.Desk(idle: Self.idle, open: !locked && !asleep, front: Beetle.foreground, rings: Beetle.calls.ringsHere) }
 
     /// Seconds since the last input from a keyboard, mouse or trackpad. What a silicon clicks for its person is not in it (Apps.press).
     static var idle: TimeInterval {

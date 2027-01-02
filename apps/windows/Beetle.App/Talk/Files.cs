@@ -97,7 +97,7 @@ public static class ChatFiles
         {
             if (Above<Bubble>(e) is not null) return;
             k.Handled = true;
-            if (Ways(null, a) is { Count: > 0 } all) Menu([.. all]).IsOpen = true;
+            if (Ways(null, a) is { Count: > 0 } all) Float.AtPointer(Menu([.. all]), e, k.CursorLeft < 0);
         };
         return e;
     }

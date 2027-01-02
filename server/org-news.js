@@ -1,0 +1,29 @@
+// What the open pages and apps of an organization's people hear of it, as it happens: that something of it is different (they read
+// that page again), and that they themselves are (their role, their rights, how loud the account is). Nothing of what changed is in
+// the event, so nobody learns more by it than by asking. Apps from before organizations hear none of this.
+//
+//   { type: 'org', change: 'profile' | 'members' | 'teams' | 'invites' | 'silicons' | 'settings' | 'owners' }
+//   { type: 'me' }                        read /api/me again
+//   { type: 'notify', mute, quiet }       how loud it is, changed here or on another of their devices
+import * as auth from './auth.js';
+import * as feed from './feed.js';
+import * as notify from './notify.js';
+import * as orgs from './orgs.js';
+import * as people from './people.js';
+
+const CHANGES = new Set(['profile', 'members', 'teams', 'invites', 'silicons', 'settings', 'owners']);
+// What somebody may do comes from these, so with them /api/me can be another one.
+const MINE = new Set(['profile', 'settings']);
+
+orgs.watch(({ org, change, uuid }) => {
+  if (change === 'standing') { const p = orgs.person(org, uuid); if (p) feed.tellNew(p.id, { type: 'me' }); return; }
+  if (!CHANGES.has(change)) return;
+  for (const carbon of feed.openOf((id) => orgs.orgOf(id) === org)) {
+    feed.tellNew(carbon, { type: 'org', change });
+    if (MINE.has(change)) feed.tellNew(carbon, { type: 'me' });
+  }
+});
+people.watch(({ id }) => feed.tellNew(id, { type: 'me' }));
+notify.watch((carbon) => { feed.resettle(carbon); feed.tellNew(carbon, { type: 'notify', ...notify.get(carbon) }); });
+// Silicon Accounts ended a work account's sign-in: it may be that they were taken out. Whoever sees everybody looks again.
+auth.onEnd(({ account, why }) => { const org = why === 'ended' && orgs.orgOf(account?.id); if (org) orgs.changed(org, 'members'); });

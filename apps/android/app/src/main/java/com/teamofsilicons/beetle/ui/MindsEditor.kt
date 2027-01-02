@@ -248,7 +248,7 @@ fun MindsEditor(store: MindStore, start: String? = null) {
 
     reading?.let { (title, text) ->
         Sheet({ reading = null }, title = title) {
-            Column(Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) { Text(text, style = Type.mono.copy(fontSize = 12.sp, lineHeight = 17.sp)); Spacer(Modifier.height(12.dp)) }
+            Column(Modifier.padding(horizontal = 20.dp)) { Text(text, style = Type.mono.copy(fontSize = 12.sp, lineHeight = 17.sp)); Spacer(Modifier.height(12.dp)) }
         }
     }
     menu?.let { i ->
@@ -358,7 +358,7 @@ private fun AddFile(view: MindView, m: MindDna, onDismiss: () -> Unit, onAdd: (p
     val path = newFilePath(name)
     val problem = when (path) { null -> null; "prompts/beetle.md" -> "Beetle uses that name. Choose another."; in has -> "This mind already reads that file."; else -> null }
     Sheet(onDismiss, title = "Add a file") {
-        Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()).imePadding()) {
+        Column(Modifier.imePadding()) {
             Row(Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
                 Field(name, { name = it.take(40) }, "Tone of voice", Modifier.weight(1f))
                 Spacer(Modifier.width(8.dp))

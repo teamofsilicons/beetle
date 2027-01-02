@@ -100,8 +100,9 @@ files sent before they came, while the one who sent them is signed in to Beetle
 (`server/latecomers.js`).
 
 **Settings hold the rest.** Settings is one place for everything that is not a chat, with a
-search, in every app. At the foot of the chat list stands how much of each AI account is used; on
-the web, the Mac and Windows that panel opens Settings.
+search, in every app. On the web, the Mac and Windows its button stands beside **+**. The foot of the
+chat list there has two more: your name opens a menu with your accounts, Settings and **Sign out**,
+and the rings, how much of each AI account is used, open your Home.
 
 **Attach a file.** On the web, drag files onto a chat in the sidebar to open it and
 add them to its draft. Review the attachments before you press **Send**.
@@ -115,8 +116,8 @@ closes an upload if no data arrives for five minutes.
 **Hear it once, where you are.** Beetle knows which device you used last. That one plays the
 sound. Your other computers show the message without one, a browser tab stays silent beside
 the Mac or Windows app, and your phone waits. When you leave, your phone gets what is still
-unread. It comes without a sound if you already heard it. Calls ring on every phone and
-computer app. Past calls stay in the chat, with their recording and transcript. To hear everything on your phone too, choose **Notify my phone too** in the
+unread. It comes without a sound if you already heard it. Calls ring on every phone, computer and
+browser where Beetle is open, until you turn that off there. Past calls stay in the chat, with their recording and transcript. To hear everything on your phone too, choose **Notify my phone too** in the
 account menu. How it decides is in [server/attention.js](server/attention.js).
 
 **See who is at work.** A silicon's dot turns blue while it is busy, and its chat says what it
@@ -253,6 +254,12 @@ All settings are environment variables.
 | `BEETLE_HOME_HELPER` | `/usr/local/libexec/beetle/beetle-home` | With `BEETLE_ISOLATE=1`: the root helper Beetle runs through `sudo -n` |
 | `BEETLE_SANDBOX_PYTHON` | `/usr/bin/python3` | With `BEETLE_ISOLATE=1`: the Python a Home's agent and runners run on |
 | `BEETLE_INTERFACE_ID`, `BEETLE_INTERFACE_SECRET` | none | A registered Silicon Interface. See "Signing in" below |
+| `BEETLE_ADMIN_URL` | none | The address of the admin panel, such as `https://admin.beetle.example.com`: a hostname of its own, with https. Without it there is no panel. See [docs/admin.md](docs/admin.md) |
+| `BEETLE_ADMIN_ORG` | `tos` | The organization whose members get in to the admin panel |
+| `BEETLE_ADMIN_SAFETY` | none | The uuids of the accounts that have the panel's right `safety` |
+| `ORGANIZATIONS_API_URL` | `https://backend.organizations.teamofsilicons.com` | Silicon Organizations' API |
+| `BEETLE_POSTHOG_READ_KEY`, `BEETLE_POSTHOG_PROJECT`, `BEETLE_POSTHOG_URL` | none; the address is `https://us.posthog.com` | For the admin panel's numbers: a personal key of PostHog's that may read queries and nothing else, and the number of the project. Without them the panel says "not connected yet" |
+| `BEETLE_POSTHOG_TOKEN`, `BEETLE_POSTHOG_FROM`, `BEETLE_POSTHOG_DELETE_KEY`, `BEETLE_ASK_FIRST`, `BEETLE_MEASURE_PLACE` | none; `BEETLE_ASK_FIRST` is `EEA,GB,CH` | For counting how Beetle is used. Without a token nothing is counted and nobody is asked. See [docs/analytics.md](docs/analytics.md) |
 | `BEETLE_DEV` | off | `1`: no sign-in, this machine only |
 | `BEETLE_FAKE_OMNI` | off | `1`: stand-in models |
 | `BEETLE_PYTHON`, `BEETLE_INTERPRETER` | found automatically | Python and the silicon interpreter |
@@ -368,6 +375,7 @@ Each of these folders has a README of its own: what it is, how it works, how to 
 | --- | --- |
 | [server/](server) | The server. `index.js` routes, `auth.js` sign-in, `accounts.js` Silicon Accounts, `home.js` a carbon's Home, `omni.js` providers, accounts and models, `silicons.js` and `compose.js` write `.silicon` files from the base, `minds.js` the prompts, DNA and genes in them, `defaults.js` and `default-dna.js` what every new silicon starts with, `supervisor.js` runs silicons, `routes-chat.js`, `chats.js`, `dmchat.js`, `dm.js` and `media.js` chat over Silicon DM, `ring.js` calls, `routes-social.js` and `social.js` people, groups, sharing and invites, `custom.js` and `interface-*.js` what silicons make of their chats, `catalog.js` genes and apps, `sandbox.js` how Beetle reaches into a Home, `records.js` what Beetle keeps about each Home and silicon |
 | [web/](web) | The interface. `app.js` shell and sidebar, `home.js` the Home page, `home-board.js` which model does what, `create.js` making a silicon, `minds.js` the prompts and DNA editor, `default-dna.js` the page of what new silicons start with, `model-scope.js` whom a model change is for, `settings.js` a silicon's settings, `social.js` people and sharing, `tabhost.js` the frame a chat lives in, `tab/` the page inside it |
+| [admin/](admin) | The pages of the admin panel, where Beetle's own team looks after the people who use it, on a hostname of its own |
 | [runner/](runner) | `beetle_runner.py` starts the silicon runtime for one silicon and reports what it does; `beetle_home.py` is a Home's agent, which does everything Beetle needs inside a Home |
 | [apps/](apps) | The Android, iOS, macOS and Windows clients |
 | [apps/beetle-interface/](apps/beetle-interface) | The app silicons use to change their chats and reach phones and computers, its guide and its build script. Published on Silicon Apps as `beetle-interface`; its API is described in [web/docs/beetle-interface-api.md](web/docs/beetle-interface-api.md) |

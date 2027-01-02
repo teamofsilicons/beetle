@@ -95,7 +95,7 @@ function calls(ctx, t) {
   try { camera = localStorage.getItem(CAMERA) || ''; } catch { /* private window */ }
   return [
     ['In this browser', [
-      pref('rings', { title: 'Ring in this browser', about: 'Off: a call only shows, and rings on your other devices.', words: 'ringtone sound incoming call' }),
+      pref('rings', { title: 'Ring in this browser', about: 'Calls ring here while Beetle is open. Turned off, a call only shows in Beetle, without a sound.', words: 'ringtone sound incoming call' }),
       cameras.length > 1 ? { id: 'camera', title: 'Camera', about: 'The one a video call starts with.', words: 'video webcam', end: () => pick([['', 'The browser’s choice'], ...cameras.map((d) => [d.deviceId, d.label])], cameras.some((d) => d.deviceId === camera) ? camera : '', (v) => { try { if (v) localStorage.setItem(CAMERA, v); else localStorage.removeItem(CAMERA); } catch { /* private window */ } }, { label: 'Camera', key: 'camera' }) } : null,
     ]],
     ['Recording', [

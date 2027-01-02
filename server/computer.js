@@ -93,6 +93,7 @@ import * as feed from './feed.js';
 import { keyFor } from './news.js';
 import * as phone from './phone.js';
 import * as records from './records.js';
+import * as rights from './may.js';
 import { Scroll, plain } from './scroll.js';
 import { HttpError, appendJsonl, bad, decoded, id, notFound, now, readJson, readText, writeJson } from './util.js';
 
@@ -447,6 +448,7 @@ const publicSilicon = (spec) => phone.siliconOf(spec);
 // The computer meant, with this part of it allowed (throws, saying what to ask for, if not).
 function at(spec, wanted, device, cap, origin) {
   // Shared with others, "my computer" may be theirs: it says whose it means, or it would be its custodian's.
+  if (!wanted && rights.isOrg(spec.owner)) throw bad('Whose computer?', 'Add --carbon c:ID. Only the person whose computer it is may ask for anything on it.');
   if (!wanted && spec.guests?.length) throw bad('Whose computer?', `Add --carbon. ${spec.owner} is your custodian; someone else’s is --carbon c:ID. Only the person whose computer it is may ask for anything on it.`);
   const { carbon, target } = phone.select(spec, wanted, device, false, true);
   const where = phone.computerFor(spec, carbon, target, origin, cap);
@@ -467,7 +469,7 @@ function make(spec, where, cap, more) {
 // A command that waits for a tap may be answered on the carbon's phone, where they turned that on.
 function askPhones(item, spec, d) {
   if (!item.needs || !d.phone_asks || item.choice === null) return;
-  const who = spec.owner === item.carbon ? spec.displayName || spec.id : spec.id;
+  const who = rights.isCustodian(spec, item.carbon) ? spec.displayName || spec.id : spec.id;
   const folder = item.args?.cwd || item.cwd;
   phone.showOnPhones(item.carbon, spec, { id: `c_${id(6)}`, kind: 'computer', ask: item.id, title: isTerminal(item) ? `${who} would like to open a terminal on ${item.source.name}` : `${who} would like to do this on ${item.source.name}`,
     text: [isTerminal(item) ? 'Once it is open, it types in it without asking again.' : cut(shownOf(item)), folder ? `In ${folder}` : '', item.why ? `Why: ${item.why}` : ''].filter(Boolean).join('\n') });

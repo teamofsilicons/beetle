@@ -9,6 +9,9 @@
 # Each carbon's Home is walled off: a Linux user of its own (bh-…), and everything it runs is
 # sandboxed by deploy/beetle-home, the one program Beetle may run as root. BEETLE_ISOLATE=0 in the
 # environment of this script leaves the walls out, for a host only one person uses.
+#
+# BEETLE_ADMIN_URL=https://admin.beetle.example.com in its environment also sets up the admin panel, for the team of this
+# Beetle (docs/admin.md). Once given, it is kept. Its hostname needs a DNS record to this server first.
 set -euo pipefail
 PUBLIC_URL=${1:?Give the public address, like https://beetle.example.com}
 shift || true
@@ -18,6 +21,15 @@ ME=$(id -un)
 APP=/opt/beetle
 DATA=/var/lib/beetle
 ISOLATE=${BEETLE_ISOLATE:-1}
+# The admin panel's address: as given now, or as it was: by hand in /etc/beetle.env, or by the last setup in the unit.
+ADMIN_URL=${BEETLE_ADMIN_URL:-}
+[ -n "$ADMIN_URL" ] || ADMIN_URL=$(sudo sed -n 's/^BEETLE_ADMIN_URL=//p' /etc/beetle.env 2>/dev/null | tail -1)
+[ -n "$ADMIN_URL" ] || ADMIN_URL=$(sed -n 's/^Environment=BEETLE_ADMIN_URL=//p' /etc/systemd/system/beetle.service 2>/dev/null | tail -1)
+ADMIN_HOST=${ADMIN_URL#https://}; ADMIN_HOST=${ADMIN_HOST%%/*}
+if [ -n "$ADMIN_URL" ] && { [ "$ADMIN_URL" = "$ADMIN_HOST" ] || [ "$ADMIN_HOST" = "$HOST" ] || ! [[ "$ADMIN_HOST" =~ ^[a-z0-9.-]+$ ]]; }; then
+  echo "The admin panel needs an https address of its own, like https://admin.beetle.example.com, not $ADMIN_URL" >&2
+  exit 1
+fi
 HELPER=/usr/local/libexec/beetle/beetle-home
 export DEBIAN_FRONTEND=noninteractive
 
@@ -192,6 +204,7 @@ Environment=BEETLE_BIND=127.0.0.1
 Environment=BEETLE_DATA=$DATA
 Environment=BEETLE_PUBLIC_URL=$PUBLIC_URL
 Environment=BEETLE_OWNERS=$OWNERS
+Environment=BEETLE_ADMIN_URL=$ADMIN_URL
 Environment=BEETLE_ISOLATE=$ISOLATE
 Environment=BEETLE_HOME_HELPER=$HELPER
 Environment=HOME=$HOME
@@ -234,6 +247,17 @@ $HOST {
 }
 CADDY
 
+# The admin panel: the same Beetle under a hostname of its own. Beetle tells them apart by the hostname, which Caddy passes
+# on as it was asked for, and answers the panel on no other.
+if [ -n "$ADMIN_HOST" ]; then
+  sudo tee -a /etc/caddy/Caddyfile >/dev/null <<CADDY
+$ADMIN_HOST {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:4747
+}
+CADDY
+fi
+
 # Keep old Beetle links working after the public host moved from plural to singular.
 OLD_HOST=${HOST/#beetle./beetles.}
 if [ "$OLD_HOST" != "$HOST" ]; then
@@ -253,3 +277,4 @@ sudo systemctl reload caddy || sudo systemctl restart caddy
 sleep 2
 systemctl is-active beetle caddy $HOMES_UNIT
 echo "Beetle is at $PUBLIC_URL"
+[ -z "$ADMIN_URL" ] || echo "Its admin panel is at $ADMIN_URL"

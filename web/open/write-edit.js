@@ -14,6 +14,9 @@
 // schema, never from its HTML, and the page's policy lets no script in but Beetle's.
 import { Editor, Extension, Node, Mark, mergeAttributes, StarterKit, TableKit, TaskList, TaskItem, Image, TextStyle, Color, Highlight, InlineMath, BlockMath, Placeholder } from '/vendor/tiptap/tiptap.min.js';
 import { toMarkdown } from './write-md.js';
+import '../tab/float.js';
+
+const { beetleFloat } = globalThis;        // where everything that floats goes: always whole in the window
 
 const enc = encodeURIComponent;
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
@@ -214,12 +217,8 @@ export async function startEditor({ link, d, pm, kit, onState = () => {}, readOn
     document.querySelector('.op-menu')?.remove();
     const box = el('div', { class: `we-pop ${cls}`.trim() }, content);
     box.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') { unpop(); editor.commands.focus(); } });
-    document.body.append(box);
     popped = box;
-    const r = anchor.getBoundingClientRect();
-    const top = low ? r.top - box.offsetHeight - 6 : r.bottom + 6;
-    box.style.top = `${Math.max(8, Math.min(top, innerHeight - box.offsetHeight - 8))}px`;
-    box.style.left = `${Math.max(8, Math.min(r.left, innerWidth - box.offsetWidth - 8))}px`;
+    beetleFloat(box, anchor, { side: low ? 'above' : 'below' });
     const shut = (e) => {
       if (e.type !== 'blur' && box.contains(e.target)) return;
       if (popped === box) unpop();
@@ -312,7 +311,7 @@ export async function startEditor({ link, d, pm, kit, onState = () => {}, readOn
     { word: 'Code', icon: 'code-block', keys: ['snippet'], run: () => chain().toggleCodeBlock().run() },
     ...INSERTS.filter((i) => i.word !== 'Inline maths'),
   ];
-  let slash = null;                          // { box, items, at, from }
+  let slash = null;                          // { box, held, items, at, pick }
   const unslash = () => { slash?.box.remove(); slash = null; };
   function slashNow() {
     const { selection } = editor.state;
@@ -327,13 +326,12 @@ export async function startEditor({ link, d, pm, kit, onState = () => {}, readOn
     const pick = (b) => { const from = $from.start(); unslash(); editor.chain().focus().deleteRange({ from, to: editor.state.selection.from }).run(); b.run(); };
     const box = slash?.box || el('div', { class: 'op-menu we-slash', role: 'listbox', 'aria-label': 'Insert' });
     box.replaceChildren(...items.map((b, i) => el('button', { type: 'button', role: 'option', class: 'op-menu-item', 'aria-selected': String(i === at), onpointerdown: (e) => e.preventDefault(), onclick: () => pick(b) }, ic(b.icon), b.word)));
-    if (!box.isConnected) document.body.append(box);
-    const c = editor.view.coordsAtPos(selection.from);
-    const top = c.bottom + 6 + box.offsetHeight > innerHeight - 8 ? c.top - box.offsetHeight - 6 : c.bottom + 6;
-    box.style.top = `${Math.max(8, top)}px`;
-    box.style.left = `${Math.max(8, Math.min(c.left, innerWidth - box.offsetWidth - 8))}px`;
+    // By the caret, wherever the page is scrolled to, and never over the line that is typed in.
+    const caret = () => { if (editor.isDestroyed) return null; const c = editor.view.coordsAtPos(editor.state.selection.from); return { left: c.left, right: c.left, top: c.top, bottom: c.bottom }; };
+    if (slash) slash.held.place();
+    const held = slash?.held || beetleFloat(box, caret, { clear: true });
     box.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
-    slash = { box, items, at, pick };
+    slash = { box, held, items, at, pick };
   }
   const slashKey = (e) => {
     if (!slash) return false;

@@ -78,13 +78,30 @@ export function ensureHome(carbon) {
   if (!ensured.has(carbon)) {
     const p = (async () => {
       if (!isolated) { fs.mkdirSync(homeDirOf(carbon), { recursive: true, mode: 0o700 }); return; }
-      warnKept(carbon, (await helper(['ensure', userOf(carbon), records.safe(carbon)])).kept);
+      // An organization's may use more than one person's, and never more than root wrote down for this host (`held` says so).
+      const made = await helper(['ensure', userOf(carbon), records.safe(carbon), ...(String(carbon).startsWith('org:') ? [config.orgHome.memory, config.orgHome.cpu] : [])]);
+      warnKept(carbon, made.kept);
+      if (made.held) console.warn(`[beetle] ${carbon}'s Home asks for more than this host gives one (/etc/beetle/home.conf): ${made.held.join('; ')}.`);
       records.changeHome(carbon, { walled: true });
+      await ownLimits(carbon).catch((e) => console.error(`[beetle] ${carbon}'s Home has the usual limits: ${e.message}`));
     })();
     ensured.set(carbon, p);
     p.catch(() => ensured.delete(carbon));
   }
   return ensured.get(carbon);
+}
+
+// The memory and processor a Home may use, when its record says something else than what it usually gets (the admin panel
+// sets it, admin-actions.js). The helper takes nothing above the ceiling root wrote down for it.
+async function ownLimits(carbon) {
+  const { memory, cpu } = records.home(carbon)?.limits || {};
+  if (memory || cpu) await helper(['limit', userOf(carbon), records.safe(carbon), memory || 'usual', cpu || 'usual']);
+}
+// Its limits are others now: the usual ones again, and then its own. Throws when the host doesn't take them.
+export async function limit(carbon) {
+  ensured.delete(carbon);
+  await ensureHome(carbon);
+  await ownLimits(carbon);
 }
 
 // A folder from before Homes (data/silicons/<handle>) handed to its Home's user.

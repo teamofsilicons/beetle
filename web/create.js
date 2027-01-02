@@ -3,7 +3,7 @@
 // typed is kept until the silicon is made, through leaving the page and through a create that fails.
 // The shell calls newSilicon(ctx, main), and resumeSilicon(ctx, main, s) for one that was made but
 // never deployed. ctx = { me, silicons, home, go, events, onLeave, patch, refresh }.
-import { api, ApiError, askApproval, h, icon, avatar, toast, spinner, field, debounce, modal, confirmBox } from './ui.js';
+import { api, ApiError, askApproval, h, icon, avatar, toast, spinner, field, debounce, float, modal, confirmBox } from './ui.js';
 import { newSeed } from './avatar.js';
 import { providerIcon } from './home.js';
 import { takeFirst } from './site/first.js';
@@ -146,23 +146,6 @@ function appPicker(at, { have, onPick, onClose }) {
     onPick(a);
     at.focus({ preventScroll: true });
   }
-  // Under the +, or over it when there is more room there; it follows the page as it scrolls.
-  function place() {
-    if (!at.isConnected) { close(); return; }
-    const r = at.getBoundingClientRect();
-    const w = Math.min(320, innerWidth - 16);
-    const below = innerHeight - r.bottom - 14;
-    const above = r.top - 14;
-    const down = below >= 280 || below >= above;
-    Object.assign(box.style, {
-      width: `${w}px`,
-      left: `${Math.max(8, Math.min(r.left, innerWidth - w - 8))}px`,
-      top: down ? `${r.bottom + 6}px` : '',
-      bottom: down ? '' : `${innerHeight - r.top + 6}px`,
-      maxHeight: `${Math.min(400, down ? below : above)}px`,
-      transformOrigin: down ? 'top left' : 'bottom left',
-    });
-  }
   // Enter takes the first app; the arrows move through the list. Escape or Tab
   // closes it and gives the keyboard back to the +; so does a press anywhere else, minus the focus.
   input.addEventListener('input', draw);
@@ -187,27 +170,23 @@ function appPicker(at, { have, onPick, onClose }) {
   };
   // A press on the + itself is left to the +, which closes it.
   const outside = (e) => { if (!box.contains(e.target) && !at.contains(e.target)) close(); };
-  const follow = (e) => { if (!box.contains(e.target)) place(); };
   function close() {
     if (!open) return;
     open = false;
+    held.stop();
     box.remove();
     document.removeEventListener('keydown', onKey, true);
     document.removeEventListener('pointerdown', outside, true);
     window.removeEventListener('blur', close);
-    window.removeEventListener('scroll', follow, true);
-    window.removeEventListener('resize', place);
     at.setAttribute('aria-expanded', 'false');
     onClose?.();
   }
-  document.body.append(box);
+  // Under the +, or over it when there is more room there; it follows the page as it scrolls.
+  const held = float(box, at, { clear: true, gone: close });
   at.setAttribute('aria-expanded', 'true');
   document.addEventListener('keydown', onKey, true);
   document.addEventListener('pointerdown', outside, true);
   window.addEventListener('blur', close);
-  window.addEventListener('scroll', follow, true);
-  window.addEventListener('resize', place);
-  place();
   draw();
   // A phone would put its keyboard over the list, so there the box waits to be tapped.
   (matchMedia('(pointer: fine)').matches ? input : box).focus({ preventScroll: true });

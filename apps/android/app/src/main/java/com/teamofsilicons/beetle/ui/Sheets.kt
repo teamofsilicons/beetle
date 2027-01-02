@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -59,14 +58,15 @@ fun Modifier.touches(): Modifier = pointerInput(Unit) {
 
 /**
  * A sheet from the bottom: Beetle's white, squircle top corners, a small grey handle. Where one question follows
- * another, [about] is what this one asks about: the next comes up as a sheet of its own.
+ * another, [about] is what this one asks about: the next comes up as a sheet of its own. What doesn't fit scrolls; [own]
+ * says the content sees to that itself, as a list does (SheetRoom).
  */
 @Composable
-fun Sheet(onDismiss: () -> Unit, title: String? = null, about: Any? = null, content: @Composable ColumnScope.() -> Unit) = key(about) { OneSheet(onDismiss, title, content) }
+fun Sheet(onDismiss: () -> Unit, title: String? = null, about: Any? = null, own: Boolean = false, content: @Composable ColumnScope.() -> Unit) = key(about) { OneSheet(onDismiss, title, own, content) }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun OneSheet(onDismiss: () -> Unit, title: String?, content: @Composable ColumnScope.() -> Unit) {
+private fun OneSheet(onDismiss: () -> Unit, title: String?, own: Boolean, content: @Composable ColumnScope.() -> Unit) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val here = rememberCoroutineScope()
     val activity = LocalActivity.current
@@ -79,12 +79,7 @@ private fun OneSheet(onDismiss: () -> Unit, title: String?, content: @Composable
         containerColor = Ui.background,
         scrimColor = Ui.scrim,
         dragHandle = { Box(Modifier.padding(top = 8.dp, bottom = 6.dp).size(36.dp, 4.dp).clip(CircleShape).background(Ui.border)) },
-    ) {
-        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 12.dp)) {
-            if (title != null) Text(title, style = Type.title, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
-            content()
-        }
-    }
+    ) { SheetRoom(title, own, content) }
 }
 
 @Composable

@@ -13,6 +13,7 @@ import * as carbons from './carbons.js';
 import * as dm from './dm.js';
 import * as rail from './rail.js';
 import * as silicons from './silicons.js';
+import * as rights from './may.js';
 import { HttpError, bad } from './util.js';
 
 const GROUP = /^g:[a-z0-9_:-]{1,140}$/;
@@ -32,12 +33,14 @@ export function nameOf(carbon) {
 const isThis = (peer, spec) => !!peer && (peer.id === spec.id || (!!peer.uuid && peer.uuid === spec.uuid));
 const chatOf = (carbon, spec) => rail.recordsOf(carbon).find((r) => r.kind !== 'group' && isThis(r.peer, spec)) || null;
 
-// Every carbon it has a chat with here: its custodian first.
+// Every carbon it has a chat with here: its custodian first. An organization's has none: whoever may use it, here now.
 export function carbonsOf(spec) {
-  const ids = [spec.owner, ...(spec.guests || []), ...carbons.all().filter((c) => chatOf(c, spec))];
-  return [...new Set(ids)].map((id) => ({ id, name: nameOf(id), ...(id === spec.owner ? { custodian: true } : {}) }));
+  const ids = [...rights.audience(spec), ...carbons.all().filter((c) => chatOf(c, spec))];
+  return [...new Set(ids)].map((id) => ({ id, name: nameOf(id), ...(rights.isCustodian(spec, id) ? { custodian: true } : {}) }));
 }
-export const reaches = (spec, carbon) => carbon === spec.owner || (spec.guests || []).includes(carbon) || (carbons.uses(carbon) && !!chatOf(carbon, spec));
+export const reaches = (spec, carbon) => !!rights.why({ id: carbon }, spec) || (carbons.uses(carbon) && !!chatOf(carbon, spec));
+// Whose sign-in may say what a silicon is in: its custodian's, or those who manage an organization's.
+const keepers = (spec) => rights.audience(spec, 'manage').slice(0, 5);
 
 // ---------- groups ----------
 
@@ -118,11 +121,12 @@ async function groupsAround(carbon) {
 export async function groupsOf(spec) {
   let quiet = false;
   const listed = auth.signIns().flatMap((s) => rail.recordsOf(s.account.id).filter((r) => r.kind === 'group' && isGroup(r.cid)).map((r) => r.cid));
-  const around = await groupsAround(spec.owner).catch(() => { quiet = true; return []; });
+  const first = keepers(spec);
+  const around = (await Promise.all(first.map((c) => groupsAround(c).catch(() => { quiet = true; return []; })))).flat();
   const cids = [...new Set([...around, ...listed])].slice(0, 200);
   const out = [];
   for (let i = 0; i < cids.length; i += 6) {
-    const got = await Promise.all(cids.slice(i, i + 6).map((cid) => groupOf(cid, { within: LISTED, first: [spec.owner] }).catch(() => { quiet = true; return null; })));
+    const got = await Promise.all(cids.slice(i, i + 6).map((cid) => groupOf(cid, { within: LISTED, first }).catch(() => { quiet = true; return null; })));
     out.push(...got.filter((g) => isIn(g, spec)));
   }
   return { groups: out, quiet };
@@ -137,16 +141,18 @@ export async function target(spec, { carbon, group } = {}) {
   if (group) {
     const cid = String(group).trim();
     if (!isGroup(cid)) throw bad(`“${cid}” is not a group’s id.`, `It starts with g:. See yours with: ${COMMAND}`);
-    const info = await groupOf(cid, { first: [spec.owner] });
+    const info = await groupOf(cid, { first: keepers(spec) });
     // The same words for a group it is not in and one that isn't there: it learns nothing from asking.
     if (!isIn(info, spec)) throw new HttpError(403, 'not_your_group', `${spec.id} is not in a group ${cid} with anyone on this Beetle.`, `You can change a group’s interface while you are a member of it. See yours with: ${COMMAND}`);
     return { group: info.id, born: info.born, name: info.name, members: info.members };
   }
-  const id = carbon === undefined || carbon === null || carbon === '' ? spec.owner : String(carbon).trim();
+  const none = carbon === undefined || carbon === null || carbon === '';
+  if (none && rights.isOrg(spec.owner)) throw bad('Whose chat?', `Add --carbon c:ID or --group g:ID. You belong to ${rights.nameOfHome(spec.owner)}, and several people talk to you. See them with: ${COMMAND}`);
+  const id = none ? spec.owner : String(carbon).trim();
   if (/^si:/.test(id)) throw new HttpError(403, 'not_a_carbon', 'Another silicon’s interface is not yours to change.', `Give a carbon you have a chat with. See yours with: ${COMMAND}`);
   if (!CARBON.test(id)) throw bad(`“${id}” is not a carbon’s id.`, `It looks like c:ana. See yours with: ${COMMAND}`);
   if (!reaches(spec, id)) throw new HttpError(403, 'not_your_carbon', `${spec.id} has no chat with ${id} on this Beetle.`, `See who you can change it for with: ${COMMAND}`);
-  return { handle: spec.handle, carbon: id, name: id === spec.owner || carbons.uses(id) ? nameOf(id) : id.replace(/^c:/, '') };
+  return { handle: spec.handle, carbon: id, name: rights.isCustodian(spec, id) || carbons.uses(id) ? nameOf(id) : id.replace(/^c:/, '') };
 }
 // The DM conversation it is about: the group's, or their direct chat with the silicon when they have one.
 export function cidOf(at) {

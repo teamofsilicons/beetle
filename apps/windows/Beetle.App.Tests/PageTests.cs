@@ -317,6 +317,40 @@ public class PageTests
         Assert.True(a.Works.At);
     });
 
+    /// <summary>Who you are, with a menu, and beside it your Home. Somebody without a Home has only the first.</summary>
+    [Fact]
+    public void The_foot_of_the_chat_list_is_two_buttons() => With(async (_, _, w) =>
+    {
+        void Am(bool member) { Here.Hub.Prefs["me"] = J.Parse($$"""{"account":{"id":"c:ana","kind":"carbon","display_name":"Ana"},"member":{{(member ? "true" : "false")}}}""")!; Here.Repo.Restore(); }
+        static string Name(FrameworkElement e) => AutomationProperties.GetName(e);
+        Am(true);
+        var foot = new FootPanel { Padding = new(6), Width = 256, VerticalAlignment = VerticalAlignment.Bottom, HorizontalAlignment = HorizontalAlignment.Left };
+        w.Content = new Grid { Children = { foot } };
+        await Until(() => Make.Under(foot).OfType<UsageRings>().Any(), "the AI account from Home");
+        var (me, home) = (Find<Press>(w, "me")!, Find<Press>(w, "home")!);
+        Assert.Equal("Ana. Accounts and settings", Name(me));
+        Assert.Equal("Home. Claude Max #1", Name(home));
+        // Side by side, and the keyboard comes to them in that order.
+        Assert.True(me.TranslatePoint(new(me.ActualWidth, 0), foot).X <= home.TranslatePoint(new(), foot).X);
+        Assert.Equal([me, home], Make.Under(foot).OfType<Press>());
+        Assert.All(new[] { me, home }, b => Assert.True(b is { Focusable: true, IsTabStop: true }));
+
+        me.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        var lines = foot.Opened!.Items.OfType<MenuItem>().ToList();
+        Assert.Equal(["Ana", "Settings", "Sign out"], lines.Select(i => i.Header));
+        Assert.Equal(["Ana, in use", "", ""], lines.Select(Name));
+        Assert.Equal([true, false, false], lines.Select(i => i.IsChecked));
+        foot.Opened.IsOpen = false;
+        Proof.Keep(w, "foot");
+
+        // A guest.
+        Am(false);
+        foot = new FootPanel();
+        w.Content = new Grid { Children = { foot } };
+        await Until(() => Find<Press>(w, "me") is not null, "who they are");
+        Assert.Null(Find<Press>(w, "home"));
+    });
+
     [Fact]
     public void With_a_beetle_that_knows_no_computers_nothing_is_offered_that_would_not_be_kept() => With(async (house, pc, w) =>
     {

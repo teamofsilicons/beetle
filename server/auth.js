@@ -5,6 +5,7 @@
 // refresh and sign out. Device codes now only grant account management to an existing session.
 import crypto from 'node:crypto';
 import path from 'node:path';
+import * as attention from './attention.js';
 import { config } from './config.js';
 import { HttpError, api, id, now, readJson, safeEqual, writeJson } from './util.js';
 
@@ -21,7 +22,7 @@ const A = config.accountsApiUrl;
 // sign-in with a token for each app the carbon allowed and says nothing about the others, so the
 // ones it was asked for are written down with the sign-in: one that was asked for and has no token
 // was refused; one that is not in that list was never asked about (access.js).
-export const ASKED = (process.env.BEETLE_INTERFACE_APPS || 'dm,ring,briefcase,write,calc,present').split(',').map((s) => s.trim()).filter(Boolean);
+export const ASKED = (process.env.BEETLE_INTERFACE_APPS || 'dm,ring,briefcase,write,calc,present,silicon-organizations').split(',').map((s) => s.trim()).filter(Boolean);
 
 export function host() {
   return readJson(hostFile, { owners: [] });
@@ -51,13 +52,104 @@ function cookieOf(req) {
   return m ? m[1] : null;
 }
 
+// ---------- several accounts on one device ----------
+// Each is a sign-in of its own. A browser holds the one used last in `beetle_sid`, as it always did, and the others in
+// `beetle_also`, joined with dots. An app holds them itself, and sends the same two where a request is about the device.
+
+export const MOST = 10;                    // accounts on one device
+const SID = /^[a-f0-9]{48}$/;
+const alsoOf = (req) => (/(?:^|;\s*)beetle_also=([a-f0-9.]{0,500})/.exec(req.headers.cookie || '')?.[1] || '').split('.').filter((x) => SID.test(x));
+const sidsOf = (req) => [...new Set([cookieOf(req), ...alsoOf(req)].filter(Boolean))].slice(0, MOST);
+// Every account signed in on this device, the one used last first. One account is there once.
+export function beside(req) {
+  if (config.dev) return [sessionOf(req)];
+  const seen = new Set();
+  return sidsOf(req).filter((sid) => sessions[sid]).map((sid) => ({ sid, ...sessions[sid] })).filter((s) => !seen.has(s.account.uuid) && seen.add(s.account.uuid));
+}
+// The account a request names: a header, `?as=` where no header can be given, or the address of the page a picture is on.
+function wantedIn(req) {
+  const named = req.headers['beetle-account'];
+  if (named) return { id: String(named).trim().toLowerCase() };
+  const q = String(req.url || '').split('?')[1];
+  const as = q && /(?:^|&)as=/.test(q) ? new URLSearchParams(q).get('as') : null;
+  if (as) return { id: as.trim().toLowerCase() };
+  if (!['GET', 'HEAD', undefined].includes(req.method)) return null;
+  const page = /^https?:\/\/[^/]+\/@([\w.-]{1,78})(?:[/?#]|$)/.exec(req.headers.referer || '');
+  return page ? { id: `c:${page[1].toLowerCase()}`, page: true } : null;
+}
+const cookie = (name, value, secure) => `${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${value ? 60 * 60 * 24 * 60 : 0}${secure ? '; Secure' : ''}`;
+// What this browser holds from now on: `first` is the one used last.
+function keepHere(req, res, first, others, secure) {
+  const live = (sid) => (sessions[sid] ? 0 : 1);
+  const rest = [...new Set(others)].filter((sid) => sid !== first && (sessions[sid] || endedFor(sid))).sort((a, b) => live(a) - live(b)).slice(0, MOST - 1);
+  const one = cookie('beetle_sid', first || '', secure);
+  res.setHeader('Set-Cookie', rest.length || (req && alsoOf(req).length) ? [one, cookie('beetle_also', rest.join('.'), secure)] : one);
+}
+// Makes one of them the account that "/" opens.
+export function use(req, res, accountId, secure) {
+  const all = beside(req);
+  const s = all.find((x) => x.account.id === accountId);
+  if (!s) throw notHere(accountId);
+  if (!config.dev) keepHere(req, res, s.sid, sidsOf(req), secure);
+  return { ok: true };
+}
+const notHere = (account) => new HttpError(401, 'account_not_here', `${account} isn’t signed in on this device.`, 'Sign in with it again.', { account });
+
+// The sign-in a request is for. It is the account it names or none: never another one's, so nothing goes out from the wrong
+// account. One that names none is for the account used last.
 export function sessionOf(req) {
   // One sign-in for all of dev mode; `install` tells its apps and browsers apart where that matters (ringDevice).
   if (config.dev) return { sid: 'dev', account: DEV, mode: 'dev', tokens: {}, install: cookieOf(req) || 'dev' };
+  const wanted = wantedIn(req);
+  if (wanted) return beside(req).find((s) => s.account.id === wanted.id) || null;
   const sid = cookieOf(req);
   const s = sid && sessions[sid];
-  if (!s) return null;
+  // The one used last ended somewhere else: a page opens the one before it. Nothing is changed or sent by it unasked.
+  if (!s) return ['GET', 'HEAD'].includes(req.method) ? beside(req)[0] || null : null;
   return { sid, ...s };
+}
+// Whether a request says which account it is for, other than by the page a picture is on.
+export const namesAccount = (req) => { const w = config.dev ? null : wantedIn(req); return !!w && !w.page; };
+// Why there is none, for who asked.
+export function whyNone(req) {
+  const wanted = config.dev ? null : wantedIn(req);
+  return wanted ? notHere(wanted.id) : new HttpError(401, 'unauthenticated', 'Sign in first.');
+}
+
+// Beside the stand-ins (dev-orgs.js): this browser is signed in with these, the first used last. Each keeps the sign-in it has.
+export function signInHere(req, res, got, secure) {
+  if (!config.standin) throw new HttpError(404, 'not_found', 'No such endpoint.');
+  const sids = got.map(({ account, tokens }) => {
+    const had = Object.keys(sessions).find((sid) => sessions[sid].account?.uuid === account.uuid);
+    if (had) { Object.assign(sessions[had], { account: accountFrom(account), tokens: { ...tokens, refreshed_at: Date.now() } }); return had; }
+    return create(accountFrom(account), 'interface', { ...tokens, refreshed_at: Date.now() }, { device: deviceOf(req.headers['user-agent']), seen_at: now() });
+  });
+  save();
+  keepHere(req, res, sids[0], sids, secure);
+  return sids.map((sid) => ({ id: sessions[sid].account.id, sid }));
+}
+
+// Beside them too: a sign-in their organization blocked is tried at once, not in half a minute.
+export function askAgain(session) { const s = config.standin && sessions[session.sid]; if (s?.blocked) s.blocked.at = 0; }
+
+// What a sign-in is used on: { kind: 'mac' | 'iphone' | 'ipad' | 'android' | 'windows' | 'web', app, agent }.
+const KIND = { macos: 'mac', windows: 'windows', android: 'android', web: 'web' };
+export function deviceOf(agent = '') {
+  const ua = String(agent).slice(0, 200);
+  const kind = attention.kindOf(ua);
+  return { kind: kind === 'ios' ? (/iPad/.test(ua) ? 'ipad' : 'iphone') : KIND[kind], app: /^Beetle\w+\/([\w.-]{1,20})/.exec(ua)?.[1] || null, agent: ua };
+}
+// A sign-in was used just now. Written down every ten minutes at most.
+const SEEN_EVERY = 10 * 60000;
+export function touch(session, req) {
+  const s = session && sessions[session.sid];
+  if (!s) return;
+  const agent = req.headers['user-agent'];
+  const at = Date.parse(s.seen_at || '') || 0;
+  if (Date.now() - at < SEEN_EVERY && (!agent || s.device?.agent === String(agent).slice(0, 200))) return;
+  s.seen_at = now();
+  if (agent) s.device = deviceOf(agent);
+  save();
 }
 
 // A sign-in by its id, while it lasts: what Beetle does for the carbon with no request at hand
@@ -75,7 +167,7 @@ export function requireMember(session) {
 
 export function requireCarbon(req) {
   const s = sessionOf(req);
-  if (!s) throw new HttpError(401, 'unauthenticated', 'Sign in first.');
+  if (!s) throw whyNone(req);
   return s;
 }
 
@@ -89,18 +181,27 @@ function create(account, mode, tokens, more = {}) {
 
 // `again`: the browser's present sign-in, when the carbon signs in once more (an app was added since).
 // The same carbon keeps it, with the new tokens, so whatever holds on to it (their phone, an open
-// tab) goes on; the old tokens are given back.
-function open(res, account, mode, tokens, secure, again = null) {
-  const old = again && sessions[again];
-  const same = old && old.mode === mode && old.account?.uuid && old.account.uuid === account.uuid;
-  if (same) {
-    giveBack(old);
-    sessions[again] = { ...old, account, tokens };
-    save();
-  } else if (old) sayGoodbye(again, old);                       // someone else signs in here: this is no device of the first one's now
-  const sid = same ? again : create(account, mode, tokens);
-  res.setHeader('Set-Cookie', `beetle_sid=${sid}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${60 * 60 * 24 * 60}${secure ? '; Secure' : ''}`);
+// tab) goes on; the old tokens are given back. `add`: it joins the others on this device. Without, someone else who
+// signs in takes the place of the account used last, as ever.
+function open(res, account, mode, tokens, secure, req = null, add = false) {
+  const here = req ? sidsOf(req) : [];
+  const again = req && cookieOf(req);
+  const mine = renew(here, account, mode, tokens);
+  const old = !mine && !add && again ? sessions[again] : null;
+  if (old) sayGoodbye(again, old);                              // someone else signs in here: this is no device of the first one's now
+  const sid = mine || create(account, mode, tokens, req ? { device: deviceOf(req.headers['user-agent']), seen_at: now() } : {});
+  keepHere(req, res, sid, old ? here.filter((x) => x !== again) : here, secure);
   return sessions[sid];
+}
+// The sign-in this account has here already, with the new tokens. Null when it has none.
+function renew(sids, account, mode, tokens) {
+  const sid = sids.find((x) => sessions[x]?.mode === mode && sessions[x].account?.uuid && sessions[x].account.uuid === account.uuid);
+  if (!sid) return null;
+  giveBack(sessions[sid]);
+  const { blocked, ...old } = sessions[sid];
+  sessions[sid] = { ...old, account, tokens };
+  save();
+  return sid;
 }
 
 // Tells Silicon Accounts that a sign-in's tokens are done with.
@@ -145,16 +246,64 @@ const sayGoodbye = (sid, s) => Promise.race([
   new Promise((r) => { setTimeout(r, 6000).unref(); }),
 ]);
 
-export function logout(req, res) {
-  const sid = cookieOf(req);
-  const s = sid && sessions[sid];
-  if (s) {
-    sayGoodbye(sid, s).then(() => giveBack(s));                     // the page is not kept waiting for it
-    if (s.manage?.refresh_token) api(`${A}/v1/oauth/revoke`, { method: 'POST', form: { token: s.manage.refresh_token, client_id: 'silicon-accounts' } });
+// Signs out the account of the request, or with `all` every account of this device. Answers the one used before it.
+// `why`: what their other apps and pages are told.
+export function logout(req, res, { all = false, secure = false, why = 'signed_out' } = {}) {
+  const here = beside(req);
+  const one = sessionOf(req);
+  for (const { sid } of all ? here : one ? [one] : []) {
+    const s = sessions[sid];
+    if (!s) continue;
     delete sessions[sid];
-    save();
+    sayGoodbye(sid, { ...s, why }).then(() => giveBack(s));                     // the page is not kept waiting for it
+    if (s.manage?.refresh_token) api(`${A}/v1/oauth/revoke`, { method: 'POST', form: { token: s.manage.refresh_token, client_id: 'silicon-accounts' } });
   }
-  res.setHeader('Set-Cookie', 'beetle_sid=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0');
+  save();
+  // One that had ended already goes from the list.
+  const named = wantedIn(req)?.id;
+  for (const sid of sidsOf(req)) if (endedFor(sid) && (all || (!one && over[sid].account.id === named))) forgetEnded(sid);
+  const next = all ? null : here.find((s) => sessions[s.sid]) || null;
+  keepHere(req, res, next?.sid, sidsOf(req), secure);
+  return { ok: true, next: next?.account.id || null };
+}
+
+// A sign-in that ended somewhere else than on its own device: whose it was, and why. Kept a month under its id, which is good for
+// nothing any more, so that device can say it and offer to sign in again.
+//   data/ended.json   { "<sid>": { account: { uuid, id, display_name, pfp_url }, why, at } }      why: signed_out | by_admin | removed | ended
+const endedFile = path.join(config.dataDir, 'ended.json');
+let over = null;
+function remember(sid, s, why) {
+  over ||= readJson(endedFile, {});
+  const { uuid, id: who, display_name, pfp_url } = s.account || {};
+  over[sid] = { account: { uuid, id: who, display_name, pfp_url }, why, at: now() };
+  const since = Date.now() - 30 * 86400000;
+  over = Object.fromEntries(Object.entries(over).filter(([, e]) => Date.parse(e.at) > since).slice(-5000));
+  writeJson(endedFile, over);
+}
+function endedFor(sid) { over ||= readJson(endedFile, {}); return (!sessions[sid] && over[sid]?.account?.id && over[sid]) || null; }
+function forgetEnded(sid) { delete over[sid]; writeJson(endedFile, over); }
+export const endedHere = (req) => (config.dev ? [] : sidsOf(req).map(endedFor).filter(Boolean));
+// The organization of a sign-in doesn't allow an app Beetle needs, as of its last renewal: { org, app, at }.
+export const blockedOf = (session) => sessions[session?.sid]?.blocked || null;
+
+// Ends a sign-in from here, whoever asks for it: its person is no longer in the organization, or an admin signed them out.
+// `why` is what its devices are told (onEnd).
+export async function end(sid, why = 'signed_out') {
+  const s = sessions[sid];
+  if (!s) return false;
+  delete sessions[sid];
+  save();
+  remember(sid, s, why);
+  await sayGoodbye(sid, { ...s, why });
+  giveBack(s);
+  return true;
+}
+// Someone's id changed (an organization gave them another handle): their sign-ins say the new one.
+export function renamed(uuid, accountId) {
+  let had = false;
+  for (const s of Object.values(sessions)) if (s?.account?.uuid === uuid && s.account.id !== accountId) { s.account = { ...s.account, id: accountId }; had = true; }
+  if (had) save();
+  return had;
 }
 
 function accountFrom(me) {
@@ -240,16 +389,21 @@ async function manageToken(sid) {
 // ---------- registered Interface (PKCE) ----------
 
 // `app`: the sign-in is the Android app's ({ scheme, challenge }), handed back to it at the end.
-// `back`: where in Beetle the carbon was, for signing in again from there.
-export function interfaceStart(origin, app = null, back = '') {
+// `back`: where in Beetle the carbon was, for signing in again from there. `add`: it joins the accounts of this device, so
+// Silicon Accounts is opened at its own page for choosing one; `want` is the one meant, which it can't be told.
+export function interfaceStart(origin, app = null, back = '', { add = false, want = '' } = {}) {
   if (!config.interfaceId) throw new HttpError(400, 'not_configured', 'No Silicon Interface is registered for this host.');
   const state = id(16);
   const verifier = crypto.randomBytes(32).toString('base64url');
   const challenge = crypto.createHash('sha256').update(verifier).digest('base64url');
   const redirect_uri = `${config.publicUrl || origin}/auth/callback`;
   for (const [k, p] of pending) if (p.expires < Date.now()) pending.delete(k);
-  pending.set(state, { kind: 'interface', verifier, redirect_uri, expires: Date.now() + 600000, app, asked: ASKED, back: samePath(back) });
+  pending.set(state, { kind: 'interface', verifier, redirect_uri, expires: Date.now() + 600000, app, asked: ASKED, back: samePath(back), add, want: /^c:[\w.-]{1,78}$/.test(want) ? want : '' });
   const q = new URLSearchParams({ interface_id: config.interfaceId, redirect_uri, state, code_challenge: challenge, code_challenge_method: 'S256' });
+  if (add) {
+    const request = JSON.stringify({ interface_id: config.interfaceId, redirect_uri, state, code_challenge: challenge });
+    return `${config.accountsUrl}/sign-in?${new URLSearchParams({ return_to: `/interface-authorize?${q}`, interface_id: config.interfaceId, interface_request: request, prompt: 'select_account' })}`;
+  }
   return `${config.accountsUrl}/interface-authorize?${q}`;
 }
 
@@ -260,20 +414,34 @@ export async function interfaceCallback(query, res, secure, req = null) {
   const p = pending.get(query.state);
   pending.delete(query.state);
   if (!p || p.kind !== 'interface' || p.expires < Date.now()) throw new HttpError(400, 'bad_state', 'That sign-in expired or was already used.');
+  if (query.error === 'organization_app_not_allowed') throw blocked(query);
   if (query.error) throw new HttpError(403, query.error, 'The sign-in was not approved.');
   const r = await api(`${A}/v1/interface-auth/token`, {
     method: 'POST',
     headers: { 'Idempotency-Key': id(12) },
     json: { grant_type: 'authorization_code', interface_id: config.interfaceId, client_secret: config.interfaceSecret || undefined, redirect_uri: p.redirect_uri, code: query.code, code_verifier: p.verifier },
   });
+  if (!r.ok && r.error.code === 'organization_app_not_allowed') throw blocked(r.error.details, r.error.message);
   if (!r.ok) throw new HttpError(502, r.error.code, `Silicon Accounts refused the sign-in: ${r.error.message}`);
   const account = accountFrom(r.data.account || {});
   const apps = {};
   for (const [app, v] of Object.entries(r.data.apps || {})) apps[app] = { access_token: v.access_token, expires_at: v.expires_at || Date.now() + 1500000 };
   const tokens = { refresh_token: r.data.refresh_token, apps, asked: p.asked, refreshed_at: Date.now() };
   if (p.app) return { account, back: handOff(p.app, account, 'interface', tokens) };
-  open(res, account, 'interface', tokens, secure, req && cookieOf(req));
-  return { account, back: p.back || null };
+  if (p.add && req && beside(req).length >= MOST && !beside(req).some((s) => s.account.uuid === account.uuid)) {
+    giveBack({ mode: 'interface', tokens });
+    throw new HttpError(409, 'too_many_accounts', 'Ten accounts fit on one device.', 'Sign out of one first.');
+  }
+  open(res, account, 'interface', tokens, secure, req, p.add);
+  if (!p.add) return { account, back: p.back || null };
+  // Back in the account that was added: its own page address, and said when it is another than the one meant.
+  const hash = p.want && p.want !== account.id ? `#/signed-in?want=${encodeURIComponent(p.want)}` : p.back.includes('#') ? p.back.slice(p.back.indexOf('#')) : '';
+  return { account, back: `/@${account.id.replace(/^c:/, '')}/${hash}` };
+}
+// An organization doesn't allow an app Beetle needs: Accounts then gives no sign-in at all.
+function blocked(d, message) {
+  const app = d?.app_id || d?.app || '';
+  return new HttpError(403, 'organization_blocks_app', message || 'This organization doesn’t allow all the apps Beetle needs.', 'Ask an owner or admin of the organization.', { org: d?.org || d?.org_id || '', app });
 }
 
 // ---------- the Android app ----------
@@ -305,10 +473,11 @@ export function appStart(origin, query) {
   if (!APPS.includes(scheme)) throw new HttpError(400, 'unknown_app', 'That app can’t sign in to Beetle.');
   if (!/^[\w-]{43}$/.test(challenge)) throw new HttpError(400, 'invalid_input', 'The sign-in needs the app’s challenge.', 'Start again from the app.');
   if (config.dev) return handOff({ scheme, challenge }, DEV, 'dev', {});
-  return interfaceStart(origin, { scheme, challenge });
+  return interfaceStart(origin, { scheme, challenge }, '', { add: query.add === '1', want: String(query.want || '') });
 }
 
-export function appRedeem(body) {
+// `req`: an app that has accounts already sends their sign-ins with it. One that is there already is renewed, not made twice.
+export function appRedeem(body, req = null) {
   const code = String(body.code || '');
   const h = handoffs.get(code);
   handoffs.delete(code);
@@ -317,7 +486,8 @@ export function appRedeem(body) {
   if (!safeEqual(made, h.challenge)) throw new HttpError(403, 'wrong_app', 'That sign-in was started somewhere else.', 'Sign in again from the app.');
   // Dev mode has no sign-ins to keep: every request is the dev carbon's.
   if (h.mode === 'dev') return { sid: id(24), account: h.account };
-  return { sid: create(h.account, h.mode, h.tokens, { client: 'android' }), account: h.account };
+  const device = req ? { device: deviceOf(req.headers['user-agent']), seen_at: now() } : {};
+  return { sid: renew(req ? sidsOf(req) : [], h.account, h.mode, h.tokens) || create(h.account, h.mode, h.tokens, { client: 'android', ...device }), account: h.account };
 }
 
 // ---------- tokens for calls made on the carbon's behalf ----------
@@ -333,6 +503,7 @@ async function refresh(sid) {
   const s = sessions[sid];
   if (!s) throw new HttpError(401, 'unauthenticated', 'Sign in again.');
   if (refreshing.has(sid)) return refreshing.get(sid);
+  if (Date.now() - (s.blocked?.at || 0) < 30000) throw blocked(s.blocked);
   const work = (async () => {
     let r;
     if (s.mode === 'device') {
@@ -346,13 +517,21 @@ async function refresh(sid) {
         s.tokens = { refresh_token: r.data.refresh_token, apps, ...(s.tokens.asked ? { asked: s.tokens.asked } : {}), refreshed_at: Date.now() };
       }
     }
-    if (!r.ok) {
+    if (r.ok) delete s.blocked;
+    else {
       if (isOver(r)) {
         if (sessions[sid] !== s) return;                                                      // they signed in again meanwhile: that one stands
         delete sessions[sid];
         save();
-        sayGoodbye(sid, s);
+        remember(sid, s, 'ended');
+        sayGoodbye(sid, { ...s, why: 'ended' });
         throw new HttpError(401, 'session_expired', 'Your Silicon Accounts sign-in ended.', 'Sign in again.');
+      }
+      if (r.error.code === 'organization_app_not_allowed') {                 // it isn't over: it goes on once the organization allows the app
+        const no = blocked(r.error.details, r.error.message);
+        s.blocked = { ...no.details, at: Date.now() };
+        save();
+        throw no;
       }
       throw new HttpError(503, 'accounts_unavailable', `Silicon Accounts is not answering: ${r.error.message}`);
     }

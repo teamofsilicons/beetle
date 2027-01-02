@@ -138,7 +138,7 @@ function start() {
 const web = (...p) => path.join(config.root, 'web', ...p);
 const text = (...p) => readText(web(...p));
 const b64 = (...p) => { try { return fs.readFileSync(web(...p)).toString('base64'); } catch { return ''; } };
-const kit = () => ({ css: text('tab', 'tab.css'), js: text('tab', 'tab.js'), glide: text('tab', 'glide.js'), voice: 'function voiceTone() {}', parts: [text('vendor', 'silicon-ui', 'styles.js'), text('tab', 'sx.js')], standard: { js: text('tab', 'standard.js'), css: text('tab', 'standard.css') } });
+const kit = () => ({ css: text('tab', 'tab.css'), js: text('tab', 'tab.js'), glide: `${text('tab', 'float.js')}\n${text('tab', 'glide.js')}`, voice: 'function voiceTone() {}', parts: [text('vendor', 'silicon-ui', 'styles.js'), text('tab', 'sx.js')], standard: { js: text('tab', 'standard.js'), css: text('tab', 'standard.css') } });
 
 const ago = (minutes) => new Date(Date.now() - minutes * 60000).toISOString();
 const SAMPLE = [
@@ -156,7 +156,7 @@ async function messagesOf(at, spec) {
   const cid = whose.cidOf(at);
   const session = auth.signIns().filter((s) => s.account.id === at.carbon).pop();
   try {
-    const here = at.carbon === spec.owner || (spec.guests || []).includes(at.carbon) ? chats.localHistory(at.handle, at.carbon).entries : [];
+    const here = why({ id: at.carbon }, spec) ? chats.localHistory(at.handle, at.carbon).entries : [];
     if (!cid || !session || !(await dm.available(session))) return here.length ? here : null;
     const { entries } = await chats.historyPage(session, cid, { silicon: true, target: spec.id }, { peek: true });
     return entries.length ? entries : null;
@@ -165,7 +165,7 @@ async function messagesOf(at, spec) {
 function photoOf(spec) {
   const file = path.basename(String(spec.pfp || ''));
   const type = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' }[file.split('.').pop()];
-  try { if (type && /^[\w-]+\.\w+$/.test(file)) return `data:${type};base64,${fs.readFileSync(path.join(config.dataDir, 'pfp', file)).toString('base64')}`; } catch { /* drawn below */ }
+  try { if (type && /^[\w-]+(\.[\w-]+)?\.\w+$/.test(file)) return `data:${type};base64,${fs.readFileSync(path.join(config.dataDir, 'pfp', file)).toString('base64')}`; } catch { /* drawn below */ }
   try { return `data:image/png;base64,${creature.creaturePng(spec.pfpSeed || spec.uuid, 96).toString('base64')}`; } catch { return null; }
 }
 

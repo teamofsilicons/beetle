@@ -1,12 +1,12 @@
 # Tools for working on Beetle
 
-Last updated: 2026-12-26
+Last updated: 2027-01-02
 
 Nothing here runs on the server or ships in an app. Each tool is a Node script, run from the top folder of the repository.
 
 | Folder | What it is for |
 | --- | --- |
-| [dev/](dev) | Stand-ins for Silicon DM, Ring and Briefcase with made-up people, to try chats and calls on your own computer. Also a page that shows what new silicons start with. [Its README](dev/README.md) has the commands |
+| [dev/](dev) | Stand-ins for Silicon DM, Ring and Briefcase with made-up people, to try chats and calls on your own computer. The admin panel with made-up people. Also a page that shows what new silicons start with. [Its README](dev/README.md) has the commands |
 | [suite/](suite) | Builds Write's and Calc's editors for Beetle's viewer |
 | [silicon-ui/](silicon-ui) | Copies the look of Silicon UI's parts for what silicons draw in a chat |
 

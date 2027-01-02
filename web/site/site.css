@@ -68,7 +68,7 @@ h3 { font-size: 20px; font-weight: 550; letter-spacing: -.026em; line-height: 1.
   .top-more { display: block; position: relative; }
   .top-more summary { list-style: none; }
   .top-more summary::-webkit-details-marker { display: none; }
-  .top-more div { position: absolute; right: 0; top: 48px; min-width: 220px; padding: 6px; border: 1px solid var(--line); border-radius: 12px; corner-shape: squircle; background: #fff; color: var(--ink); }
+  .top-more div { position: absolute; right: 0; top: 48px; min-width: 220px; max-width: calc(100vw - 2 * var(--edge)); max-height: calc(100vh - 72px); max-height: calc(100dvh - 72px); overflow-y: auto; padding: 6px; border: 1px solid var(--line); border-radius: 12px; corner-shape: squircle; background: #fff; color: var(--ink); }
   .top-more a { display: flex; align-items: center; min-height: 46px; padding: 0 12px; border-radius: 8px; text-decoration: none; }
   .top-more a:active { background: var(--plate); }
   .top-do .b:not(.ink, .menu) { display: none; }

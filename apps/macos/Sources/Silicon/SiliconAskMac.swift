@@ -21,7 +21,7 @@ struct SiliconAskPage: View {
             Ui.border.frame(height: 1)
             SiliconAskAnswers(r: r) { Beetle.nav.over = nil }.padding(.horizontal, 20).padding(.vertical, 14)
         }
-        .frame(width: 580, height: 640)
+        .sheetSize(width: 580, height: 640)
         .background(Ui.background)
         .modifier(SheetManners())
         .task { load() }

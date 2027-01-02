@@ -99,6 +99,7 @@ import * as sealed from './sealed.js';
 import * as ringing from './ringing.js';
 import * as records from './records.js';
 import * as silicons from './silicons.js';
+import * as rights from './may.js';
 import * as sup from './supervisor.js';
 import * as widgets from './widgets.js';
 import * as nearby from './nearby.js';
@@ -285,6 +286,7 @@ function handheld(r) {
 // Only phone and computer routes accept a different account. No DM or invitation is needed.
 // `computer`: one of their computers is meant, and always one in particular.
 export function select(spec, carbon = spec.owner, target, listing = false, computer = false) {
+  if (rights.isOrg(carbon)) throw bad(`Whose ${computer ? 'computer' : 'phone'}?`, 'Add --carbon c:ID. You belong to an organization, and every person has their own.');
   if (carbon !== spec.owner && (typeof carbon !== 'string' || !/^c:[\w.-]{1,78}$/.test(carbon))) throw bad('Use a Beetle account ID such as c:ana.');
   const r = read(carbon);
   const phones = computer ? devicesOf(r).filter(([, d]) => isComputer(d)) : devicesOf(handheld(r));
@@ -310,7 +312,7 @@ export function select(spec, carbon = spec.owner, target, listing = false, compu
   return { carbon, target };
 }
 
-const chatFor = (spec, r) => spec.owner === r.carbon || spec.guests?.includes(r.carbon)
+const chatFor = (spec, r) => rights.why({ id: r.carbon }, spec)
   ? `s:${spec.handle}` : `c:${[r.carbon, spec.id].sort().join('::')}`;
 
 // "their phone", or the computer by its name, in what a silicon is told.

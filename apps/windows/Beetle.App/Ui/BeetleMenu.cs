@@ -4,7 +4,7 @@ namespace Beetle.App.Ui;
 
 /// <summary>
 /// Beetle's own menu for what can be done with something: a row of faces that can be pressed, then lines with their icons in
-/// groups. It opens where the pointer is (<c>IsOpen = true</c>) or at a button (<see cref="Make.Open"/>).
+/// groups. It opens where the pointer is (<see cref="Float.AtPointer"/>) or at a button (<see cref="Make.Open"/>).
 /// <code>new BeetleMenu().Face(Emoji.Show("👍", 23), "React with 👍", React).Group([Item("Reply", "arrow-bend-up-left", Reply)]).Group([Item("Delete", "trash", Delete, true)])</code>
 /// The arrows, the first letters, Home and End go through it, Return chooses, Escape, a click beside it and the wheel close it.
 /// </summary>
@@ -76,6 +76,8 @@ public sealed class BeetleMenu : ContextMenu
     protected override void OnPreviewMouseWheel(MouseWheelEventArgs e)
     {
         base.OnPreviewMouseWheel(e);
+        // (A submenu is a window of its own, with a wheel of its own.)
+        if (e.OriginalSource is Visual v && PresentationSource.FromVisual(v) != PresentationSource.FromVisual(this)) return;
         if (!new Rect(RenderSize).Contains(e.GetPosition(this))) { e.Handled = true; IsOpen = false; }
     }
 }

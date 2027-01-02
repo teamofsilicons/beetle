@@ -263,6 +263,8 @@ struct ChatComposer: View {
     var m: ChatModel
     var recorder: ChatRecorder
     var focus: ChatFocus
+    /// Hardly any room over the keyboard: names over what is offered go.
+    var low = false
     var onPlus: (ChatPlus) -> Void
     var onPhotos: ([PhotosPickerItem]) -> Void
     var onRecorded: (VoiceAction) -> Void
@@ -302,7 +304,7 @@ struct ChatComposer: View {
                     }
                     .accessibilityLabel("\(issue). Retry draft sync")
                 }
-                if let first = m.suggestions.first, first.kind != "emoji" { ChatSuggestionList(m: m).transition(.opacity) }
+                if let first = m.suggestions.first, first.kind != "emoji" { ChatSuggestionList(m: m, low: low).transition(.opacity) }
                 if let e = m.editing {
                     banner("Editing", e.snippet, cancel: "Cancel") { m.endEdit() }
                 } else if let r = m.reply {
@@ -453,14 +455,16 @@ struct ChatComposer: View {
     }
 }
 
-/// What "@" or "/" offers, right above the box.
+/// What "@" or "/" offers, right above the box: a few lines of it, and fewer where there is less room (a phone on its side with
+/// the keyboard up), for the page gives the message box its room first (ChatScreen.swift).
 private struct ChatSuggestionList: View {
     var m: ChatModel
+    var low: Bool
 
     var body: some View {
         let list = m.suggestions
         VStack(alignment: .leading, spacing: 0) {
-            Text(list.first?.kind == "command" ? "Commands" : "People").type(Txt.tiny).padding(.leading, 16).padding(.top, 8).padding(.bottom, 2)
+            if !low { Text(list.first?.kind == "command" ? "Commands" : "People").type(Txt.tiny).padding(.leading, 16).padding(.top, 8).padding(.bottom, 2) }
             ScrollViewReader { scroll in
               ScrollView {
                 VStack(spacing: 0) {
@@ -488,7 +492,7 @@ private struct ChatSuggestionList: View {
               .onChange(of: m.suggestionAt) { _, s in if let s, m.keyed { scroll.scrollTo(s.id) } }
             }
             .scrollBounceBehavior(.basedOnSize)
-            .frame(height: min(CGFloat(list.count) * 42, 214))
+            .frame(maxHeight: min(CGFloat(list.count) * 42, 214))
         }
         .background(Ui.background)
         .overlay(alignment: .top) { Ui.border.frame(height: 1) }

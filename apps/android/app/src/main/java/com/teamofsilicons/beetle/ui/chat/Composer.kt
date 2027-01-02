@@ -238,11 +238,12 @@ fun Composer(
         }
         // What ":" finds lies over the messages, what "@" or "/" offers pushes them up.
         EmojiStrip(m.suggestions.takeIf { it.firstOrNull()?.kind == "emoji" }.orEmpty(), if (keys) m.chosen else -1, m::pick)
-        AnimatedVisibility(visible = m.suggestions.isNotEmpty() && m.suggestions[0].kind != "emoji") {
+        // (The box gets its room first: with a phone on its side and the keyboard up there is little for both.)
+        AnimatedVisibility(visible = m.suggestions.isNotEmpty() && m.suggestions[0].kind != "emoji", modifier = Modifier.weight(1f, fill = false)) {
             Column(
                 Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp).clip(Shapes.overlay).background(Ui.background).border(1.dp, Ui.border, Shapes.overlay).padding(vertical = 4.dp),
             ) {
-                Text(when (m.suggestions.firstOrNull()?.kind) { "command" -> "Commands"; else -> "People" }, style = Type.tiny, modifier = Modifier.padding(start = 12.dp, top = 4.dp, bottom = 2.dp))
+                if (!com.teamofsilicons.beetle.ui.lowOverKeyboard()) Text(when (m.suggestions.firstOrNull()?.kind) { "command" -> "Commands"; else -> "People" }, style = Type.tiny, modifier = Modifier.padding(start = 12.dp, top = 4.dp, bottom = 2.dp))
                 // All of them, scrolling when the keyboard leaves little room.
                 Column(Modifier.heightIn(max = 296.dp).verticalScroll(rememberScrollState())) { m.suggestions.forEachIndexed { i, s ->
                     // With a real keyboard, the row Return takes is marked.

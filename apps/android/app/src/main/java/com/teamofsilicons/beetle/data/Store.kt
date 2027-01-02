@@ -193,12 +193,7 @@ class Prefs(context: Context) : Agreements {
     /** This Beetle's name to the carbon's other ones, for a call that moves between them (server/oncall.js). */
     val callClient: String get() = "android-$deviceId"
 
-    /** Who rings here, as Beetle last said, with the install of Ring's app it was said of (call/Rings.kt). */
-    var ringSaid: String?
-        get() = p.getString("ring_said", null)
-        set(v) = p.edit { putString("ring_said", v) }
-
-    /** Calls ring in Beetle: null leaves it to whether Silicon Ring's own app rings on this phone. */
+    /** Calls ring in Beetle on this phone: what the carbon chose here; null as long as they chose nothing (call/Rings.kt). */
     var ringHere: Boolean?
         get() = if (p.contains("ring_here")) p.getBoolean("ring_here", true) else null
         set(v) = p.edit { if (v == null) remove("ring_here") else putBoolean("ring_here", v) }

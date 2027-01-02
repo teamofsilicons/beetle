@@ -687,7 +687,7 @@ final class ThreadPage: NSView {
         let s = tools.intrinsicContentSize, side = PlainRow.side, by = l.look.ride(from: l.made, to: dress.column)
         let x = r.e.mine ? max(side, by + b.minX - 6 - s.width) : min(dress.column - side - s.width, by + b.maxX + 6)
         let over = max(l.top + b.minY, min(seen.minY, l.bottom)), under = min(l.top + b.maxY, max(seen.maxY, l.top))
-        let f = NSRect(x: x, y: (over + under - s.height) / 2, width: s.width, height: s.height).onPixels
+        let f = NSRect(x: x, y: Floating.middle(over, under, s.height, in: seen.minY...max(seen.minY, seen.maxY)), width: s.width, height: s.height).onPixels
         if tools.frame != f { tools.frame = f }
         if tools.superview == nil || column.subviews.last !== tools { column.addSubview(tools) }
         tools.isHidden = false

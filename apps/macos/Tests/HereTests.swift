@@ -29,7 +29,23 @@ final class HereTests: XCTestCase {
         desk = .init(idle: 7, open: true, front: true)
         h.opened(); await h.told()
         XCTAssertEqual(sent, [.init(here: true, idle: 7, speaks: true, front: true)])
-        XCTAssertEqual(sent.last?.json, JSON.of(["here": true, "idle": 7, "speaks": true, "front": true, "items": true]))
+        XCTAssertEqual(sent.last?.json, JSON.of(["here": true, "idle": 7, "speaks": true, "front": true, "items": true, "rings": true]))
+    }
+
+    /// A page in a browser on this Mac rings then instead.
+    func testRingingTurnedOffIsToldAtOnce() async {
+        let h = here()
+        h.opened(); await h.told()
+        desk.rings = false
+        h.look(); await h.told()
+        XCTAssertEqual(sent.map(\.rings), [true, false])
+        XCTAssertEqual(sent.last?.json["rings"].boolOrNil, false)
+        XCTAssertEqual(h.goodbye?.rings, false)
+        await pass(h, 30, touched: true)
+        XCTAssertEqual(sent.map(\.rings), [true, false, false], "and with every word after it")
+        desk.rings = true
+        h.look(); await h.told()
+        XCTAssertEqual(sent.last?.rings, true)
     }
 
     func testEveryHalfMinuteWhileSomebodyIsHere() async {

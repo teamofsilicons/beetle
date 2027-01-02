@@ -53,19 +53,12 @@ extension Calls {
             Task { @MainActor in
                 CallWindow.shared.look()
                 if Beetle.calls.now?.micOff == true { await Beetle.calls.restoreMicrophone(asking: false) }
-                await Beetle.calls.askWhoRings()
+                Beetle.calls.takesRings()
             }
         }
         // Behind other apps a video call goes small.
         nc.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { _ in
             Task { @MainActor in CallWindow.shared.look() }
-        }
-        for n in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
-            NSWorkspace.shared.notificationCenter.addObserver(forName: n, object: nil, queue: .main) { note in
-                guard (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleIdentifier == Calls.ringApp else { return }
-                // (Ring takes a moment to say it is there, or gone.)
-                Task { @MainActor in try? await Task.sleep(for: .seconds(4)); await Beetle.calls.askWhoRings(force: true) }
-            }
         }
         #if DEBUG
         // `-beetle_call_consent 0|old|1`, once the development sign-in is there: a yes belongs to an account.
@@ -80,7 +73,7 @@ extension Calls {
         CallAsked.shared.look()
     }
 
-    func feedCame() { Task { await askWhoRings() } }
+    func feedCame() { takesRings() }
     /// (Calls come here over the feed, not by a push.)
     func publishToken() {}
     func idle() { showWaiting() }

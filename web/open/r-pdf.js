@@ -178,7 +178,7 @@
         item('frame-corners', 'Fit the page', () => { viewer.currentScaleValue = 'page-fit'; }),
         item('book-open', 'Two pages', () => { viewer.spreadMode = two ? 0 : 1; viewer.currentScaleValue = 'page-width'; }, two),
         item('arrow-clockwise', 'Turn', () => { viewer.pagesRotation = (viewer.pagesRotation + 90) % 360; for (const t of thumbs) t.drawn = false; watchThumbs(); }));
-      document.body.append(menu);
+      beetleFloat(menu, moreBtn, { side: 'above', align: 'center', gap: 10 });
       setTimeout(() => document.addEventListener('pointerdown', outside, true));
     }
     const outside = (e) => { if (menu && !menu.contains(e.target) && !moreBtn.contains(e.target)) shutMore(); };
@@ -199,6 +199,7 @@
       findBox.input = input;
       findBox.count = count;
       ctx.view.append(findBox);
+      beetleFloat(findBox, null, { side: 'top', align: 'end', edge: 10 });
       input.focus();
       input.select();
       if (query) ask('');

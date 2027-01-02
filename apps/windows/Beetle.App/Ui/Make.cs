@@ -193,9 +193,7 @@ public static class Make
     {
         if (JustShut(by)) return;
         m.ShutWith(ContextMenu.IsOpenProperty, by);
-        m.PlacementTarget = by;
-        m.Placement = above ? System.Windows.Controls.Primitives.PlacementMode.Top : System.Windows.Controls.Primitives.PlacementMode.Bottom;
-        m.IsOpen = true;
+        Float.Open(m, by, new(above ? Placing.Side.Above : Placing.Side.Below));
     }
 
     /// <summary>A choice out of a few: shows the one chosen, and opens as a menu.</summary>

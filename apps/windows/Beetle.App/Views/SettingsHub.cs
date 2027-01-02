@@ -59,7 +59,10 @@ public sealed class SettingsHub : Grid, IDisposable
         Keyboard.ClearFocus();
         (_in.Child as IDisposable)?.Dispose();
         _in.Child = null;
-        (_was as UIElement)?.Focus();
+        // (The button that opened them may have been drawn again since.)
+        if (_was is FrameworkElement { IsLoaded: false } gone && System.Windows.Automation.AutomationProperties.GetAutomationId(gone) is { Length: > 0 } id)
+            Under(Here.Shell).OfType<FrameworkElement>().FirstOrDefault(e => System.Windows.Automation.AutomationProperties.GetAutomationId(e) == id)?.Focus();
+        else (_was as UIElement)?.Focus();
     }
 
     // ---------- going about in it ----------

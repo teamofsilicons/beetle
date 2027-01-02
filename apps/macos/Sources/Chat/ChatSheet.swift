@@ -62,7 +62,7 @@ struct ChatSheetBody: View {
                 SheetTitle("React", close: close).padding(.top, 14).padding(.bottom, -6)
                 ChatEmojiPicker { emoji, image in close(); m.react(e, ChatReact(emoji: emoji, image: image)) }
             }
-            .frame(width: 380, height: 420)
+            .sheetSize(width: 380, height: 420)
         case .sticker(let ask):
             // One that was made waits in the picker, open at its pack.
             SheetBody(width: 400) { ChatStickerDesk(ask: ask) { _ in close(); page.add(.sticker) } }
@@ -83,7 +83,7 @@ struct ChatSheetBody: View {
         case .info(let e): SheetBody(width: 360) { SheetTitle("Message", close: close); ChatInfoSheet(e: e, from: e.mine ? "You" : m.sender(e).label) }
         case .inspect(let e): ChatInspectSheet(base: m.base, e: e)
         case .panel(let id):
-            StandardSheet(id: id, s: m.standard, run: page.does).frame(width: 460).frame(minHeight: 160, maxHeight: 620).fixedSize(horizontal: false, vertical: true)
+            StandardSheet(id: id, s: m.standard, run: page.does).sheetSize(width: 460, least: 160, most: 620)
                 .overlay(alignment: .topTrailing) { IconBtn(Ph.x, "Close", tint: Ui.textMuted, size: 26, action: close).padding(16) }
             // A panel that is gone closes.
             .onChange(of: m.standard.now) { _, now in if now.panel(id) == nil { close() } }
@@ -132,8 +132,16 @@ struct ChatTallSheet<Content: View>: View {
             content()
         }
         .padding(.top, kind == .picker ? Fit.pad : 16)
-        .frame(width: kind == .picker ? 380 : kind == .list ? 400 : 560, height: kind == .picker ? 420 : kind == .list ? 520 : 560, alignment: .top)
+        .modifier(ChatTallSize(kind: kind))
         .background(kind == .picker ? .clear : Ui.background)
         .modifier(SheetManners())
+    }
+}
+
+/// What is picked from hangs on its button, the others on the window.
+private struct ChatTallSize: ViewModifier {
+    var kind: ChatTall
+    func body(content: Content) -> some View {
+        if kind == .picker { content.popoverSize(width: 380, height: 420) } else { content.sheetSize(width: kind == .list ? 400 : 560, height: kind == .list ? 520 : 560) }
     }
 }

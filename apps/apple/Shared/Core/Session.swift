@@ -132,9 +132,7 @@ final class Prefs: @unchecked Sendable {
     /// The carbon talked to a silicon and it answered: the moment to offer notifications.
     var talkedToSilicon: Bool { get { d.flag("talked_to_silicon") ?? false } set { d.set(newValue, forKey: "talked_to_silicon") } }
     var homeSetupLater: Double { get { d.double(forKey: "home_setup_later") } set { d.set(newValue, forKey: "home_setup_later") } }
-    /// Who Beetle last said rings for calls here ("ring" or "beetle"): a call that comes can't wait to ask.
-    var whoRings: String? { get { d.string(forKey: "who_rings") } set { d.set(newValue, forKey: "who_rings") } }
-    /// Calls ring in Beetle: nil leaves it to whether Silicon Ring's own app would ring on this device.
+    /// Calls ring in Beetle on this device: what the carbon chose here; nil as long as they chose nothing (`WhoRings`).
     var ringHere: Bool? {
         get { d.flag("ring_here") }
         set { if let newValue { d.set(newValue, forKey: "ring_here") } else { d.removeObject(forKey: "ring_here") } }

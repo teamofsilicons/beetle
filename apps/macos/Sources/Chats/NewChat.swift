@@ -29,7 +29,7 @@ struct NewChat: View {
             .padding(.horizontal, 20).padding(.vertical, 12)
             .overlay(alignment: .top) { Ui.border.frame(height: 1) }
         }
-        .frame(width: 440)
+        .sheetSize(width: 440, height: group ? 520 : 480)
         .background(Ui.background)
         .onAppear { searching = true }
     }
@@ -44,15 +44,13 @@ struct NewChat: View {
     }
 }
 
-/// A search field, who was picked, and the silicons and people to pick from.
+/// A search field, who was picked, and the silicons and people to pick from: as tall as there is room.
 struct PeoplePicker<Above: View>: View {
     @Binding var picked: [Who]
     @FocusState.Binding var searching: Bool
     /// Not offered, by their ids; and how many can be picked.
     var without: Set<String> = []
     var most = Int.max
-    /// How tall the list is; nil: as tall as there is room.
-    var height: CGFloat? = 320
     @ViewBuilder var above: () -> Above
     @State private var q = ""
     @State private var found: [Who] = []
@@ -67,22 +65,27 @@ struct PeoplePicker<Above: View>: View {
                 Field($q, "Name or id", icon: Ph.magnifyingGlass) { if let first = others.first ?? mine.first(where: match) { toggle(first) } }
                     .focused($searching)
                 if !picked.isEmpty {
-                    FlowRow(spacing: 6) {
-                        ForEach(picked) { w in
-                            Button { toggle(w) } label: {
-                                HStack(spacing: 5) {
-                                    Avatar(w, size: 18)
-                                    Text(w.firstName).type(Txt.small.color(Ui.accent))
-                                    PhIcon(Ph.x, size: 10, tint: Ui.accent)
+                    // (Many of them scroll: the list keeps its room.)
+                    ScrollView {
+                        FlowRow(spacing: 6) {
+                            ForEach(picked) { w in
+                                Button { toggle(w) } label: {
+                                    HStack(spacing: 5) {
+                                        Avatar(w, size: 18)
+                                        Text(w.firstName).type(Txt.small.color(Ui.accent))
+                                        PhIcon(Ph.x, size: 10, tint: Ui.accent)
+                                    }
+                                    .padding(.leading, 4).padding(.trailing, 8).padding(.vertical, 3)
+                                    .background(Ui.accentSubtle, in: Shapes.avatar)
                                 }
-                                .padding(.leading, 4).padding(.trailing, 8).padding(.vertical, 3)
-                                .background(Ui.accentSubtle, in: Shapes.avatar)
+                                .buttonStyle(PlainPress())
+                                .accessibilityLabel("Remove \(w.label)")
                             }
-                            .buttonStyle(PlainPress())
-                            .accessibilityLabel("Remove \(w.label)")
                         }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .defaultScrollAnchor(.bottom).scrollBounceBehavior(.basedOnSize)
+                    .frame(maxHeight: 84).fixedSize(horizontal: false, vertical: true)
                 }
             }
             .padding(.horizontal, 20)
@@ -102,7 +105,7 @@ struct PeoplePicker<Above: View>: View {
                 }
                 .padding(.horizontal, 12).padding(.bottom, 8)
             }
-            .frame(height: height)
+            .frame(maxHeight: .infinity)
         }
         .task(id: q) {
             try? await Task.sleep(nanoseconds: 200_000_000)
@@ -130,8 +133,8 @@ struct PeoplePicker<Above: View>: View {
 }
 
 extension PeoplePicker where Above == EmptyView {
-    init(picked: Binding<[Who]>, searching: FocusState<Bool>.Binding, without: Set<String>, most: Int, height: CGFloat?) {
-        self.init(picked: picked, searching: searching, without: without, most: most, height: height) { EmptyView() }
+    init(picked: Binding<[Who]>, searching: FocusState<Bool>.Binding, without: Set<String>, most: Int) {
+        self.init(picked: picked, searching: searching, without: without, most: most) { EmptyView() }
     }
 }
 
@@ -320,9 +323,8 @@ struct GiveTo: View {
                 }
                 .padding(12)
             }
-            .frame(height: 320)
         }
-        .frame(width: 400)
+        .sheetSize(width: 400, height: 428)
         .background(Ui.background)
         .onAppear { searching = true }
         .onExitCommand { close() }

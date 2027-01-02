@@ -12,6 +12,7 @@
 import { config } from './config.js';
 import * as homes from './home.js';
 import * as omni from './omni.js';
+import * as rights from './may.js';
 import * as records from './records.js';
 import * as sup from './supervisor.js';
 
@@ -75,9 +76,11 @@ export function judge(accounts, { now = Date.now(), more = false } = {}) {
 // another provider when there is one to connect); someone it is shared with can only ask them.
 export function shownTo(found, spec, account) {
   if (!found) return null;
-  const mine = spec.owner === account?.id;
+  // An organization's: whoever may change its Home. The others are told that its admins are the ones to ask.
+  const org = rights.isOrg(spec.owner);
+  const mine = org ? rights.may(account, 'configure') && !!rights.why(account, spec) && rights.keyFor(account.id) === spec.owner : spec.owner === account?.id;
   const out = { reason: found.reason, providers: found.providers, ...(found.resets ? { resets: found.resets } : {}), canFix: mine && (found.reason === 'signed_out' || !!found.more) };
-  if (!mine) out.custodian = names.get(spec.owner) || String(spec.owner || '').replace(/^c:/, '');
+  if (!mine) out.custodian = org ? `${rights.nameOfHome(spec.owner)}’s admins` : names.get(spec.owner) || String(spec.owner || '').replace(/^c:/, '');
   return out;
 }
 

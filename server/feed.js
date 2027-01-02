@@ -31,6 +31,8 @@
 //   attention { how, rings }                    how this page or app notifies them from now on: `aloud`, `quiet`
 //                                               (shown without sound) or `not`; `rings`: a call sounds here (attention.js)
 //   home                                        what the page shows of their Home changed: it reads it again
+//   org { change }, me, notify { mute, quiet }  an organization's, for apps that know of them (org-news.js)
+//   account.gone { for, name, why }             this account's sign-in ended (the same apps), and its stream with it
 //   phone                                       a silicon sent the carbon's phone something, or changed
 //                                               its places or rules: the app reads them again
 // `cid` is the DM conversation, null for a silicon's chat on Beetle's own channel; `key` is the
@@ -48,6 +50,7 @@ import * as rail from './rail.js';
 import * as whose from './interface-whose.js';
 import * as ringing from './ringing.js';
 import * as links from './group-links.js';
+import * as activity from './org-activity.js';
 import * as oncall from './oncall.js';
 import * as social from './social.js';
 import * as sup from './supervisor.js';
@@ -158,6 +161,26 @@ export function tell(carbon, event) {
   if (hub && !hub.closed) { settle(hub); emit(hub, event); }
 }
 
+// Something apps from before organizations don't know: their open pages and apps that do are told.
+export function tellNew(carbon, event) {
+  const hub = hubs.get(carbon);
+  if (hub && !hub.closed) emit(hub, event, (s) => !s.sink && !s.session.old);
+}
+// The accounts that have Beetle open now, of those `which(id)` says yes to.
+export const openOf = (which) => [...hubs.keys()].filter((id) => which(id) && isOpenFor(id));
+// How loud an account is changed: each of its pages is told how to notify them now.
+export const resettle = (carbon) => { const hub = hubs.get(carbon); if (hub && !hub.closed) settle(hub); };
+
+// A sign-in ended, here or at Silicon Accounts: its pages are told why and close at once, rather than at their next beat.
+auth.onEnd(({ sid, account, why }) => {
+  const hub = hubs.get(account?.id);
+  for (const s of hub ? [...hub.streams] : []) {
+    if (s.sink || s.closed || s.session.sid !== sid) continue;
+    if (!s.session.old) send(s, { type: 'account.gone', for: account.id, name: account.display_name || account.id, why });
+    s.res.end();
+  }
+});
+
 // The list's item `key` as the carbon's pages were last told it, while any are open.
 export function itemOf(carbon, key) {
   const raw = hubs.get(carbon)?.told?.items.get(key);
@@ -205,13 +228,15 @@ function settle(hub) {
   const { hear, always } = phoneSide(hub.carbon);
   const gone = leftOf(hub);
   const now = { where: attention.place(hub.streams, gone, at), app: attention.hasApp(hub.streams, gone), phones: hear };
-  // Ring may have been told not to ring some of them.
+  // Ring may have been told not to ring some of them: those keep nobody else quiet.
   const rung = (s) => ringing.ringsOn(hub.carbon, s.install);
-  const ringer = attention.place([...hub.streams].filter((s) => !s.sink && rung(s)), gone.filter(rung), at);
+  attention.learnBeside(hub.streams, hub.beside, at);
+  const ringers = [...hub.streams].filter((s) => !s.sink && rung(s));
+  const calls = { beside: hub.beside, left: gone.filter(rung), at };
   for (const s of hub.streams) {
     if (s.sink || !s.ready || s.closed) continue;
     const how = always && attention.isHandheld(s.kind) ? 'aloud' : attention.howFor(s, now);
-    const rings = attention.ringsFor(s, ringer);
+    const rings = attention.ringsFor(s, ringers, calls);
     if (how === s.how && rings === s.rings) continue;
     s.how = how;
     s.rings = rings;
@@ -263,7 +288,7 @@ function hubOf(session) {
   const carbon = session.account.id;
   let hub = hubs.get(carbon);
   if (!hub) {
-    hub = { carbon, session, streams: new Set(), dm: false, told: null, offDm: null, offRings: null, dmEnded: false, sups: new Map(), roles: new Map(), seen: new Map(), receipts: new Map(), reacted: new Map(), typing: new Map(), used: new Map(), unsaw: new Map(), timer: null, every: null, closed: false };
+    hub = { carbon, session, streams: new Set(), dm: false, told: null, offDm: null, offRings: null, dmEnded: false, sups: new Map(), roles: new Map(), seen: new Map(), receipts: new Map(), reacted: new Map(), typing: new Map(), used: new Map(), beside: new Map(), unsaw: new Map(), timer: null, every: null, closed: false };
     hubs.set(carbon, hub);
     hub.ready = start(hub);
   }
@@ -352,6 +377,8 @@ function ringSignIns(hub) {
     ...phones.filter((p) => p.wakes).map((p) => ({ session: p.session, about: p.about, open: false })),
   ].filter((x) => ringable(x.session));
 }
+// Whether Beetle is open anywhere for this account now.
+export const isOpenFor = (carbon) => [...hubs.get(carbon)?.streams || []].some((s) => !s.sink && !s.closed);
 // Whether a page or an app is open with this sign-in now.
 export const isOpen = (session) => [...hubs.get(session.account.id)?.streams || []].some((s) => !s.sink && !s.closed && auth.installOf(s.session) === auth.installOf(session));
 // The carbon's phones or pages changed: each that is there has a socket at Ring.
@@ -388,6 +415,7 @@ function logged(hub, call, each) {
   const chat = rail.chatOfCall(hub.session, place);
   if (!chat) return;
   const item = calllog.view(hub.session, call, place);
+  activity.callOver(hub.session.account, item, place?.other?.id);
   if (item.how === 'missed' && chat.cid && focused(hub, chat.cid)) calllog.seen(hub.carbon, [item.ringid]);
   if (calllog.news(hub.carbon, item)) each({ type: 'call.log', ...chat, call: item });
 }
@@ -710,7 +738,8 @@ const decode = (v) => { try { return decodeURIComponent(v); } catch { throw bad(
 export function register(on) {
   on('GET', '/api/feed', ({ session, query, req, res }) => open(session, query.tab, req, res, query.says === '1'), { raw: true });
   on('POST', '/api/feed/:tab/focus', ({ session, params, body }) => focus(session, params.tab, body.cid));
-  // { here, idle, speaks, front, items }: whether the carbon is using this page or app now (attention.js).
+  // { here, idle, speaks, front, items, rings }: whether the carbon is using this page or app now, and whether it
+  // rings when they are called (attention.js).
   on('POST', '/api/feed/:tab/here', ({ session, params, body }) => here(session, params.tab, body));
   on('POST', '/api/chats/:cid/typing', async ({ session, params, body }) => {
     const cid = decode(params.cid);

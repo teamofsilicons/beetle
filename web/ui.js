@@ -1,5 +1,9 @@
 // Small pieces the rest of the shell is built from.
 import { siliconLook } from './avatar.js';
+import './tab/float.js';
+
+// Where everything that floats goes, so that nothing is ever cut off (web/tab/float.js).
+export const float = globalThis.beetleFloat;
 
 // replaceChildren prints a null or a false as text. Pages here build their children with "x ? node : null"
 // all the time, so in the shell it drops those and takes lists, the way h() does.
@@ -169,7 +173,8 @@ export const refocus = (el) => {
 };
 
 // A small menu that opens at a button or at the pointer. `items` are { label, icon, run, danger },
-// 'sep', or null (left out). Arrow keys, Home and End move through it; Escape or Tab closes it and
+// 'sep', or null (left out). One of several to choose from has `on`: whether it is the one now, which
+// shows a tick. `side`: 'below' (the default) or 'above', where it opens when there is room. Arrow keys, Home and End move through it; Escape or Tab closes it and
 // gives the focus back. Choosing an item closes it first, then runs the item. Returns the function
 // that closes it.
 let shutMenu = null;
@@ -180,7 +185,7 @@ window.addEventListener('blur', () => { shutMenu?.(); dropTip(); });
 // for stops being lit). An item with `opens: true` opens a dialog: the menu then stays on screen
 // under the dialog's shade, that row shown as chosen, until the dialog (the promise `run` answers)
 // is closed, so the way there stays in sight.
-export function menu(at, items, { head = null, onClose = null } = {}) {
+export function menu(at, items, { head = null, onClose = null, side = 'below', align = 'start', label = null } = {}) {
   shutMenu?.();
   // Separators only between things: never first, last, or two in a row.
   const list = [];
@@ -190,20 +195,16 @@ export function menu(at, items, { head = null, onClose = null } = {}) {
   const button = at instanceof Element ? at : null;
   const opener = button || document.activeElement;
   let open = true;
-  const box = h('div', { class: 'menu', role: 'menu', tabindex: '-1' }, head,
-    list.map((it) => (it === 'sep' ? h('hr', { role: 'separator' }) : h('button', { type: 'button', role: 'menuitem', class: it.danger ? 'danger' : null, onclick: (e) => pick(it, e.currentTarget) }, it.icon ? icon(it.icon) : null, h('span', {}, it.label)))));
-  document.body.append(box);
-  const r = button ? button.getBoundingClientRect() : { left: at.x, right: at.x, top: at.y, bottom: at.y };
-  const w = box.offsetWidth;
-  const hgt = box.offsetHeight;
-  const below = r.bottom + 6 + hgt < innerHeight;
-  box.style.left = `${Math.max(8, Math.min(r.left, innerWidth - w - 8))}px`;
-  box.style.top = `${below ? r.bottom + 6 : Math.max(8, r.top - hgt - 6)}px`;
+  const row = (it) => h('button', { type: 'button', role: it.on === undefined ? 'menuitem' : 'menuitemradio', 'aria-checked': it.on === undefined ? null : String(!!it.on), class: it.danger ? 'danger' : null, onclick: (e) => pick(it, e.currentTarget) },
+    it.face || (it.icon ? icon(it.icon) : null), h('span', {}, it.label), it.on ? icon('check', 'menu-tick') : null);
+  const box = h('div', { class: 'menu', role: 'menu', 'aria-label': label, tabindex: '-1' }, head, list.map((it) => (it === 'sep' ? h('hr', { role: 'separator' }) : row(it))));
+  const held = float(box, button || { x: at.x, y: at.y }, { side, align });
 
   function close() {
     if (!open) return;
     open = false;
     if (shutMenu === close) shutMenu = null;
+    held.stop();
     box.remove();
     document.removeEventListener('pointerdown', outside, true);
     document.removeEventListener('keydown', onKey, true);
@@ -242,7 +243,7 @@ export function menu(at, items, { head = null, onClose = null } = {}) {
   };
   const onKey = (e) => {
     if (e.key === 'Escape' || e.key === 'Tab') { e.preventDefault(); e.stopPropagation(); close(); refocus(opener); return; }
-    const all = [...box.querySelectorAll('[role="menuitem"]')];
+    const all = [...box.querySelectorAll('[role^="menuitem"]')];
     const now = all.indexOf(document.activeElement);
     const to = { ArrowDown: now + 1, ArrowUp: (now < 0 ? all.length : now) - 1, Home: 0, End: all.length - 1 }[e.key];
     if (to === undefined || !all.length) return;
@@ -259,7 +260,7 @@ export function menu(at, items, { head = null, onClose = null } = {}) {
   // opened it is past these listeners already (menus open on click or contextmenu).
   document.addEventListener('pointerdown', outside, true);
   document.addEventListener('keydown', onKey, true);
-  (box.querySelector('[role="menuitem"]') || box).focus({ preventScroll: true });
+  (box.querySelector('[aria-checked="true"]') || box.querySelector('[role^="menuitem"]') || box).focus({ preventScroll: true });
   return close;
 }
 function swallowClick(button) {
@@ -309,7 +310,8 @@ export function toast(text, tone = '', { action = null } = {}) {
     },
   };
   note = me;
-  document.body.append(node);
+  // Under the banners of calls coming in, while any shows (tabhost.js keeps how far down they reach).
+  float(node, null, { side: 'top', edge: 14, from: () => { const low = parseFloat(document.documentElement.style.getPropertyValue('--ringings-bottom')); return low ? low + 8 : 14; } });
   me.timer = setTimeout(() => me.drop(false), kind === 'bad' ? 7000 : action ? 6000 : 3600);
 }
 export const oops = (e) => toast(e?.hint ? `${e.message} ${e.hint}` : e?.message || String(e), 'bad');
@@ -342,6 +344,7 @@ export function modal({ title, body, wide = false, top = false, actions = [] }) 
   actions = actions.filter(Boolean);                     // "x ? { … } : null" leaves a button out
   return new Promise((resolve) => {
     shutMenu?.();
+    dropTip();
     const opener = document.activeElement;
     let over = false;
     // `later`: closed by a press on the backdrop. The browser moves the focus for that press after
@@ -379,6 +382,8 @@ export function modal({ title, body, wide = false, top = false, actions = [] }) 
       } }, a.label))) : null);
     const back = h('div', { class: `modal-back${top ? ' top' : ''}`, onpointerdown: (e) => { if (e.target === back) { e.preventDefault(); done(undefined, true); } } }, box);
     document.body.append(back);
+    // In the middle, or near the top where it has room to grow. A tall one scrolls inside.
+    float(box, null, top ? { side: 'top', edge: 16, from: () => Math.min(innerHeight * 0.12, 96) } : { edge: 16 });
     document.addEventListener('keydown', onKey);
     syncInert();
     const typed = [...box.querySelectorAll('input, textarea')].find((x) => !x.disabled && !x.readOnly && (x.tagName === 'TEXTAREA' || TYPED.has(x.type)));
@@ -389,31 +394,27 @@ export function modal({ title, body, wide = false, top = false, actions = [] }) 
 }
 
 // A small card that shows while the mouse rests on `node`: `content()` makes what it says each time.
-// It is only ever something to read (nothing in it can be pressed), sits above the node, and goes
-// when the pointer leaves, on a press, or when the node is gone.
+// It is something to read (nothing in it can be pressed), sits above the node, and goes when the
+// pointer leaves, on a press, or when the node is gone. In a window too small for it, it scrolls: the
+// pointer may then go over to it.
 let tipNow = null;
 export function hoverTip(node, content) {
   let timer = 0;
-  const hide = () => { clearTimeout(timer); if (tipNow?.node === node) { tipNow.box.remove(); tipNow = null; } };
+  const hide = () => { clearTimeout(timer); if (tipNow?.node === node) dropTip(); };
+  const leave = () => { clearTimeout(timer); if (tipNow?.node === node && tipNow.box.hasAttribute('data-float-tight')) timer = setTimeout(hide, 300); else hide(); };
   const show = () => {
     if (!node.isConnected) return;
-    tipNow?.box.remove();
-    const box = h('div', { class: 'tip', role: 'tooltip' }, content());
-    document.body.append(box);
-    const r = node.getBoundingClientRect();
-    const w = box.offsetWidth;
-    const tall = box.offsetHeight;
-    box.style.left = `${Math.round(Math.max(8, Math.min(r.left + r.width / 2 - w / 2, innerWidth - w - 8)))}px`;
-    box.style.top = `${Math.round(r.top - tall - 8 >= 8 ? r.top - tall - 8 : r.bottom + 8)}px`;
-    tipNow = { node, box };
+    dropTip();
+    const box = h('div', { class: 'tip', role: 'tooltip', onpointerenter: () => clearTimeout(timer), onpointerleave: hide }, content());
+    tipNow = { node, box, held: float(box, node, { side: 'above', align: 'center', gap: 8, gone: hide }) };
   };
-  node.addEventListener('pointerenter', (e) => { if (e.pointerType !== 'mouse') return; clearTimeout(timer); timer = setTimeout(show, 120); });
-  node.addEventListener('pointerleave', hide);
+  node.addEventListener('pointerenter', (e) => { if (e.pointerType !== 'mouse') return; clearTimeout(timer); if (tipNow?.node !== node) timer = setTimeout(show, 120); });
+  node.addEventListener('pointerleave', leave);
   node.addEventListener('pointerdown', hide);
   return node;
 }
 // Whatever tip is showing goes: the thing it was about is being drawn again.
-export function dropTip() { tipNow?.box.remove(); tipNow = null; }
+export function dropTip() { tipNow?.held.stop(); tipNow?.box.remove(); tipNow = null; }
 
 export function confirmBox({ title, text = '', action = 'Continue', danger = false }) {
   return modal({ title, body: text ? h('p', { class: 'lead' }, text) : null, actions: [{ label: 'Cancel' }, { label: action, kind: danger ? 'danger' : 'primary', value: true }] });
