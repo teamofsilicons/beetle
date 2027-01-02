@@ -5,8 +5,8 @@ import SwiftUI
 /// Beetle opened from its disk image or from Downloads: it asks once, and kindly, whether it shall move into Applications,
 /// does it, opens there and puts the disk away. What it says is decided in Core/Place.swift.
 ///
-/// A debug build asks only with `-beetle_move 1`, and takes `-beetle_applications DIR` for Applications, so that trying it
-/// never touches the Beetle somebody uses.
+/// A debug build asks only with `-beetle_move 1` (with `-beetle_move go` it says yes by itself), and takes
+/// `-beetle_applications DIR` for Applications, so that trying it never touches the Beetle somebody uses.
 @MainActor @Observable
 final class MovingIn {
     static let shared = MovingIn()
@@ -25,7 +25,8 @@ final class MovingIn {
     func first(_ then: @escaping () -> Void) {
         let app = Origin.of(Bundle.main.bundleURL), prefs = Beetle.prefs.d
         #if DEBUG
-        guard UserDefaults.standard.bool(forKey: "beetle_move") else { Self.putDiskAway(); then(); return }
+        guard let move = UserDefaults.standard.string(forKey: "beetle_move") else { Self.putDiskAway(); then(); return }
+        if move == "go" { prefs.set(nil as String?, forKey: "move_asked") }
         #endif
         from = Place.from(app, home: FileManager.default.homeDirectoryForCurrentUser, readOnly: Self.readOnly(app))
         say = Place.say(from, mine: .here, there: Self.version(at: Self.target), asked: prefs.string(forKey: "move_asked"))
@@ -43,6 +44,9 @@ final class MovingIn {
         NSApp.activate()
         w.makeKeyAndOrderFront(nil)
         window = w
+        #if DEBUG
+        if move == "go" { go() }
+        #endif
     }
 
     func stay() {
